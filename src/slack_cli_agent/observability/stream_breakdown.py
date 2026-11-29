@@ -27,6 +27,10 @@ from ..engine.transcript import TranscriptEvent
 
 log = logging.getLogger(__name__)
 
+#: Below this |r| between a call's cache reads and its residual time, cache
+#: reads do not explain the residual, so body and prefill are not told apart.
+CACHE_CORRELATION_MIN = 0.3
+
 
 @dataclass(frozen=True)
 class CallDetail:
@@ -40,6 +44,21 @@ class CallDetail:
     thinking_tokens: int
     cache_read_tokens: int
     tool_names: tuple[str, ...]
+    #: True when any stream duration was recorded for this round trip.
+    measured: bool = False
+    #: Set by __post_init__ when the stream durations were cut down to wall.
+    scaled: bool = field(default=False, init=False)
+
+    def __post_init__(self) -> None:
+        # Recorded stream durations can exceed the wall time (clock skew,
+        # whole-second timestamps); shrink both by the same ratio.
+        wall = max(0.0, self.end_ts - self.start_ts)
+        streamed = self.thinking_sec + self.tool_input_sec
+        if streamed > wall:
+            ratio = wall / streamed
+            object.__setattr__(self, "thinking_sec", self.thinking_sec * ratio)
+            object.__setattr__(self, "tool_input_sec", self.tool_input_sec * ratio)
+            object.__setattr__(self, "scaled", True)
 
     @property
     def wall_sec(self) -> float:
@@ -80,10 +99,22 @@ class StreamBreakdown:
     #: Cache-read tokens per second of prefill, taken from the tool-call
     #: round trips. None when none of them had a residual to divide by.
     cache_read_rate: float | None = None
+    #: Pearson r of (cache reads, residual sec) over tool-call round trips.
+    #: None when it could not be computed.
+    cache_read_correlation: float | None = None
+    #: False when the correlation was too weak to split body from prefill.
+    residual_split: bool = True
+    #: Residual time left as one share when residual_split is False.
+    unsplit_sec: float = 0.0
+    scaled_calls: int = 0
+    unmeasured_calls: int = 0
 
     @property
     def total_sec(self) -> float:
-        return self.thinking_sec + self.tool_input_sec + self.body_sec + self.prefill_sec
+        return (
+            self.thinking_sec + self.tool_input_sec + self.body_sec
+            + self.prefill_sec + self.unsplit_sec
+        )
 
     @property
     def thinking_rate(self) -> float | None:
@@ -132,6 +163,21 @@ class _Accumulator:
     measured: bool = False
 
 
+def pearson(xs: Sequence[float], ys: Sequence[float]) -> float | None:
+    """None when fewer than three points or either side has no variance."""
+    count = len(xs)
+    if count < 3 or count != len(ys):
+        return None
+    mean_x = sum(xs) / count
+    mean_y = sum(ys) / count
+    var_x = sum((x - mean_x) ** 2 for x in xs)
+    var_y = sum((y - mean_y) ** 2 for y in ys)
+    if var_x <= 0 or var_y <= 0:
+        return None
+    cov = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True))
+    return cov / (var_x * var_y) ** 0.5
+
+
 class StreamBreakdownCalculator:
     """Builds a StreamBreakdown from a transcript, or None when it cannot.
 
@@ -157,7 +203,7 @@ class StreamBreakdownCalculator:
         calls = self._calls(ordered, since_ts, until_ts)
         if not calls:
             return None
-        if not any(call.thinking_sec or call.tool_input_sec for call in calls):
+        if not any(call.measured for call in calls):
             return None
 
         thinking = sum(call.thinking_sec for call in calls)
@@ -169,24 +215,42 @@ class StreamBreakdownCalculator:
         tool_cache = sum(call.cache_read_tokens for call in with_tools)
         rate = tool_cache / tool_residual if tool_residual > 0 and tool_cache > 0 else None
 
-        body = 0.0
-        for call in text_only:
-            # Without a rate there is nothing to take out, so the whole
-            # remainder is booked as body rather than guessed at.
-            share = call.cache_read_tokens / rate if rate else 0.0
-            body += max(0.0, call.residual_sec - share)
-        prefill = sum(call.residual_sec for call in calls) - body
+        correlation = pearson(
+            [float(call.cache_read_tokens) for call in with_tools],
+            [call.residual_sec for call in with_tools],
+        )
+        split = correlation is None or abs(correlation) >= CACHE_CORRELATION_MIN
+        total_residual = sum(call.residual_sec for call in calls)
 
+        body = 0.0
+        prefill = 0.0
+        unsplit = 0.0
+        if split:
+            for call in text_only:
+                # Without a rate there is nothing to take out, so the whole
+                # remainder is booked as body rather than guessed at.
+                share = call.cache_read_tokens / rate if rate else 0.0
+                body += max(0.0, call.residual_sec - share)
+            prefill = max(0.0, total_residual - body)
+        else:
+            unsplit = total_residual
+
+        measured_calls = [call for call in calls if call.measured]
         return StreamBreakdown(
             thinking_sec=thinking,
             tool_input_sec=tool_input,
             body_sec=body,
-            prefill_sec=max(0.0, prefill),
+            prefill_sec=prefill,
             calls=tuple(calls),
-            thinking_tokens=sum(call.thinking_tokens for call in calls),
-            body_tokens=sum(call.output_tokens - call.thinking_tokens for call in text_only),
+            thinking_tokens=sum(call.thinking_tokens for call in measured_calls),
+            body_tokens=sum(max(0, call.output_tokens - call.thinking_tokens) for call in text_only),
             cache_read_tokens=sum(call.cache_read_tokens for call in calls),
             cache_read_rate=rate,
+            cache_read_correlation=correlation,
+            residual_split=split,
+            unsplit_sec=unsplit,
+            scaled_calls=sum(1 for call in calls if call.scaled),
+            unmeasured_calls=len(calls) - len(measured_calls),
         )
 
     @staticmethod
@@ -249,13 +313,16 @@ class StreamBreakdownCalculator:
                 thinking_tokens=group.thinking_tokens,
                 cache_read_tokens=group.cache_read_tokens,
                 tool_names=tuple(group.tool_names),
+                measured=group.measured,
             ))
         return calls
 
 
 __all__ = [
+    "CACHE_CORRELATION_MIN",
     "CallDetail",
     "KindTotal",
     "StreamBreakdown",
     "StreamBreakdownCalculator",
+    "pearson",
 ]

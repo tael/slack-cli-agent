@@ -18,6 +18,8 @@ still has the transcript-based split to publish.
 from __future__ import annotations
 
 import logging
+import math
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -90,18 +92,58 @@ class LangfuseTrace:
         return None
 
 
+#: Slack on both ends of the request window. The hook stamps events from the
+#: engine's own clock, which drifts from the request bounds by fractions of a
+#: second; a cut exactly at the boundary drops the first call.
+_CLOCK_SKEW_MARGIN_SEC = 2.0
+
+#: Rows kept per SELECT. A session has a handful of subagents, tool names and
+#: scopes; the cap only bounds a runaway result.
+_ROW_LIMIT = 200
+
+#: Server-side memory cap for one query, in bytes.
+_MAX_MEMORY_BYTES = 1_000_000_000
+
+#: The server aborts this many seconds before the client gives up, so the
+#: query stops even when the `docker exec` wrapper is killed first.
+_SERVER_TIMEOUT_HEADROOM_SEC = 2.0
+
+_STDERR_LOG_CHARS = 80
+
+_CREDENTIAL = re.compile(
+    r"([\w-]*(?:password|passwd|secret|key|token)[\w-]*)(?:\s*[=:]\s*|\s+)\S+",
+    re.IGNORECASE,
+)
+# ClickHouse echoes the failing query in its errors.
+_QUERY_ECHO = re.compile(r"\b(?:SELECT|WITH|FROM)\b.*", re.IGNORECASE | re.DOTALL)
+
+
+def _safe_stderr(text: str) -> str:
+    """Stderr cut for logging: query echo dropped, credentials masked."""
+    text = _QUERY_ECHO.sub("", text.strip())
+    text = _CREDENTIAL.sub(r"\1=***", text)
+    return text[:_STDERR_LOG_CHARS]
+
+
+def _server_timeout_sec(client_timeout_sec: float) -> int:
+    """max_execution_time, always below the client timeout."""
+    return max(1, int(client_timeout_sec - _SERVER_TIMEOUT_HEADROOM_SEC))
+
+
 #: Repeated at the head of each statement: a WITH clause is scoped to its own
 #: statement, so the three cannot share one.
 _SCOPED = """
 WITH scoped AS (
-    SELECT * FROM events_core
+    SELECT span_id, parent_span_id, name, type, start_time, end_time, usage_details
+    FROM events_core
     WHERE session_id = {session:String} AND is_deleted = 0
       AND start_time BETWEEN {since:DateTime64(3)} AND {until:DateTime64(3)}
+      AND (end_time IS NULL OR end_time <= {until:DateTime64(3)})
 ),
 sub AS (SELECT span_id, name FROM scoped WHERE type = 'SPAN' AND name LIKE 'Subagent:%')
 """
 
-_QUERY = _SCOPED + """
+_QUERY = (_SCOPED + """
 SELECT 'SUB' AS section, span.name, round(span.wall, 1), gen.calls, round(gen.sec, 1),
        gen.out_tok, gen.cache_read, tool.calls, round(tool.sec, 1)
 FROM (
@@ -120,21 +162,21 @@ LEFT JOIN (
            sum(dateDiff('millisecond', start_time, end_time)) / 1000 AS sec
     FROM scoped WHERE type = 'TOOL' GROUP BY pid
 ) AS tool ON tool.pid = span.span_id
-ORDER BY span.wall DESC;
+ORDER BY span.wall DESC LIMIT @ROWS@;
 """ + _SCOPED + """
 SELECT 'TOOL' AS section,
        if(parent_span_id IN (SELECT span_id FROM sub), '하위', '메인') AS scope,
        replaceOne(name, 'Tool: ', '') AS tool_name, count(),
        round(sum(dateDiff('millisecond', start_time, end_time)) / 1000, 1),
        round(max(dateDiff('millisecond', start_time, end_time)) / 1000, 1)
-FROM scoped WHERE type = 'TOOL' GROUP BY scope, tool_name ORDER BY 5 DESC;
+FROM scoped WHERE type = 'TOOL' GROUP BY scope, tool_name ORDER BY 5 DESC LIMIT @ROWS@;
 """ + _SCOPED + """
 SELECT 'GEN' AS section,
        if(parent_span_id IN (SELECT span_id FROM sub), '하위', '메인') AS scope,
        count(), round(sum(dateDiff('millisecond', start_time, end_time)) / 1000, 1),
        sum(usage_details['output']), sum(usage_details['cache_read_input_tokens'])
-FROM scoped WHERE type = 'GENERATION' GROUP BY scope ORDER BY scope;
-"""
+FROM scoped WHERE type = 'GENERATION' GROUP BY scope ORDER BY scope LIMIT @ROWS@;
+""").replace("@ROWS@", str(_ROW_LIMIT))
 
 
 class LangfuseTraceReader:
@@ -160,14 +202,13 @@ class LangfuseTraceReader:
     ) -> LangfuseTrace | None:
         if not self._enabled or not session_id:
             return None
-        # A margin on both ends: the hook stamps an event from the engine's
-        # own clock, which drifts from the request's start and end by fractions
-        # of a second, and a cut exactly at the boundary drops the first call.
         query = _QUERY
         params = [
             f"--param_session={session_id}",
-            f"--param_since={_as_clickhouse_time(since_ts - 2)}",
-            f"--param_until={_as_clickhouse_time(until_ts + 2)}",
+            f"--param_since={_as_clickhouse_time(since_ts - _CLOCK_SKEW_MARGIN_SEC)}",
+            f"--param_until={_as_clickhouse_time(until_ts + _CLOCK_SKEW_MARGIN_SEC)}",
+            f"--max_execution_time={_server_timeout_sec(self._timeout_sec)}",
+            f"--max_memory_usage={_MAX_MEMORY_BYTES}",
         ]
         try:
             done = subprocess.run(
@@ -175,12 +216,16 @@ class LangfuseTraceReader:
                 capture_output=True, text=True, timeout=self._timeout_sec, check=False,
             )
         except (OSError, subprocess.SubprocessError) as exc:
-            log.warning("랭퓨즈 트레이스 조회에 실패했다 %s : %s", session_id[:8], exc)
+            # The exception text carries the whole argv; log only its type.
+            log.warning(
+                "랭퓨즈 트레이스 조회에 실패했다 %s : %s (제한 %.1f초)",
+                session_id[:8], type(exc).__name__, self._timeout_sec,
+            )
             return None
         if done.returncode != 0:
             log.warning(
                 "랭퓨즈 트레이스 조회가 %d 로 끝났다 %s : %s",
-                done.returncode, session_id[:8], (done.stderr or "").strip()[:200],
+                done.returncode, session_id[:8], _safe_stderr(done.stderr or ""),
             )
             return None
         trace = self._parse(done.stdout)
@@ -193,35 +238,51 @@ class LangfuseTraceReader:
         subagents: list[SubagentSpan] = []
         tools: list[ToolTotal] = []
         generations: list[GenerationTotal] = []
+        skipped = 0
         for line in stdout.splitlines():
             cells = line.split("\t")
             section = cells[0] if cells else ""
             try:
                 if section == "SUB" and len(cells) >= 9:
                     subagents.append(SubagentSpan(
-                        name=cells[1], wall_sec=float(cells[2]), llm_calls=int(cells[3]),
-                        llm_sec=float(cells[4]), output_tokens=int(cells[5]),
+                        name=cells[1], wall_sec=_finite(cells[2]), llm_calls=int(cells[3]),
+                        llm_sec=_finite(cells[4]), output_tokens=int(cells[5]),
                         cache_read_tokens=int(cells[6]), tool_calls=int(cells[7]),
-                        tool_sec=float(cells[8]),
+                        tool_sec=_finite(cells[8]),
                     ))
                 elif section == "TOOL" and len(cells) >= 6:
                     tools.append(ToolTotal(
                         scope=cells[1], name=cells[2], calls=int(cells[3]),
-                        total_sec=float(cells[4]), max_sec=float(cells[5]),
+                        total_sec=_finite(cells[4]), max_sec=_finite(cells[5]),
                     ))
                 elif section == "GEN" and len(cells) >= 6:
                     generations.append(GenerationTotal(
-                        scope=cells[1], calls=int(cells[2]), total_sec=float(cells[3]),
+                        scope=cells[1], calls=int(cells[2]), total_sec=_finite(cells[3]),
                         output_tokens=int(cells[4]), cache_read_tokens=int(cells[5]),
                     ))
+                elif section in _SECTION_MIN_CELLS:
+                    skipped += 1
             except ValueError:
                 # One unparseable row shouldn't drop the rest of the report.
-                continue
+                skipped += 1
+        if skipped:
+            log.warning("랭퓨즈 결과에서 읽지 못해 건너뛴 행이 %d 개 있다", skipped)
         if not (subagents or tools or generations):
             return None
         return LangfuseTrace(
             subagents=tuple(subagents), tools=tuple(tools), generations=tuple(generations),
         )
+
+
+_SECTION_MIN_CELLS = {"SUB": 9, "TOOL": 6, "GEN": 6}
+
+
+def _finite(cell: str) -> float:
+    """float() that rejects nan and inf, which would print into the report."""
+    value = float(cell)
+    if not math.isfinite(value):
+        raise ValueError(cell)
+    return value
 
 
 def _as_clickhouse_time(ts: float) -> str:
