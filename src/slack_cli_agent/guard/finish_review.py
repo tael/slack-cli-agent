@@ -315,9 +315,15 @@ _NONE_LEFT_RE = re.compile(r"없(?:습니다|어요|음|다)")
 _WATCH_TAG_RE = re.compile(r"\[\[WATCH:")
 
 
+#: "왜 그랬을까요", "뭐 먹을까요" ask an open question, not leave to act.
+_OPEN_QUESTION_RE = re.compile(r"(?:^|\s)(?:왜|뭐|무엇|무슨|어디|어디서|언제|누가|누구|어느|어떤)(?:\s|$|를|을|가|이|에)")
+
+
 def _asks_to_proceed(line: str) -> str | None:
     """The "-ㄹ까요" question in `line`, if it asks the person whether to act."""
     for match in re.finditer(r"([가-힣]+)까요", line):
+        if _OPEN_QUESTION_RE.search(line[: match.start()]):
+            continue
         stem = match.group(1)
         if (ord(stem[-1]) - _HANGUL_BASE) % _HANGUL_FINALS != _FINAL_RIEUL:
             continue

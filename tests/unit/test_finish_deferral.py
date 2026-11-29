@@ -158,3 +158,15 @@ class TestLedgerCarriesSkippedCheck:
         assert "한 줄로만 남긴다" not in text
         for word in ("삭제", "외부 발송", "비용", "운영 반영", "[[ASK]]"):
             assert word in text
+
+
+class TestOpenQuestion:
+    @pytest.mark.parametrize("answer", [
+        "점심 뭐 먹을까요? 저는 국밥이 좋습니다.",
+        "왜 그랬을까요? 로그를 보면 타임아웃이었습니다.",
+    ])
+    def test_open_question_is_not_a_request_to_act(self, answer: str):
+        assert finish_review.deferred(_turn(answer, owner=True)) is None
+
+    def test_still_blocks_question_to_proceed(self):
+        assert _blocked_by_deferred(_turn("수정했습니다.\n이어서 커밋할까요?", owner=True))
