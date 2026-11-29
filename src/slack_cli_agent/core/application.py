@@ -104,13 +104,12 @@ from ..learning.render import ProposalRenderer
 from ..learning.schedule import DailyBatchSchedule
 from ..observability.app_snapshot import ApplicationSnapshotSource
 from ..observability.audit import AuditLog, IncidentKind
+from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
 from ..observability.model_cost import record_engine_spend
 from ..observability.notices import NoticeCatalog
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
-from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
-from ..observability.stream_breakdown import StreamBreakdownCalculator
 from ..observability.slow_report import (
     ElapsedDiagnostician,
     SessionContextCalculator,
@@ -120,6 +119,7 @@ from ..observability.slow_report import (
     UsageRowBuilder,
 )
 from ..observability.state_snapshot import StateSnapshotBuilder, StateSnapshotWriter
+from ..observability.stream_breakdown import StreamBreakdownCalculator
 from ..plugin.base import BotPlugin
 from ..plugin.hooks import (
     BackgroundJob,
@@ -173,9 +173,9 @@ from ..reliability.outage import NetworkOutageEscalation, OutageTracker
 from ..reliability.pending_report import PendingReportStore, assemble_recovery_report
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, ApplyRequest, ApplyRequestWatch
 from ..reliability.startup import StartupCatchup
+from ..reliability.watch_processes import process_snapshot_note
 from ..reliability.watchjobs import WatchJob, WatchJobQueue
 from ..reliability.watchresult import WatchOutcome, WatchResultReader
-from ..reliability.watch_processes import process_snapshot_note
 from ..reliability.watchrunner import (
     WatchJobChecker,
     extra_report_targets,
@@ -2323,7 +2323,6 @@ class Application:
         empty system prompt left the engine with no format, no "do not modify"
         rule and no persona.
         """
-        paths = self._profile.paths
         channel = self._profile.troubleshoot_channel
         principal = Principal(
             user_id=self._profile.owner_user_id,
