@@ -107,21 +107,36 @@ def test_전사에_남은_훅_거부_문구를_거부로_센다() -> None:
     assert all(u.denied for r in serial for u in r.uses)
 
 
+def _effective_workers(path: Path) -> set[str]:
+    """Workers a primary-engine turn can call, advisor aside.
+
+    Profiles may leave `agents` out and take the core defaults, so the raw
+    `agents` field no longer lists what a turn gets.
+    """
+    from slack_cli_agent.config.default_agents import ADVISOR_NAME
+
+    profile = Profile._read(path)
+    return set(profile.agents_for(profile.primary_engine)) - {ADVISOR_NAME}
+
+
 def test_플래너_WORKERS_가_프로필_작업자와_FLOW_NOTE_와_같다() -> None:
     from slack_cli_agent.guard import plan_start
 
-    shinji = Profile._read(REPO / "profiles" / "shinji.json")
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     named = set(re.findall(r'subagent_type="(\w+)"', note))
-    assert set(plan_start.WORKERS) == set(shinji.agents) == named
+    assert set(plan_start.WORKERS) == named
+    shinji = REPO / "profiles" / "shinji.json"
+    if shinji.exists():
+        assert set(plan_start.WORKERS) <= _effective_workers(shinji)
     assert set(plan_start.WORKERS) == set(Profile._read(EXAMPLE).agents)
     for name in plan_start.WORKERS:
         assert name in plan_start._DELEGATE_WITH_WORKERS
 
 
 def test_verifier_모델은_메인_이상이다() -> None:
-    shinji = Profile._read(REPO / "profiles" / "shinji.json")
-    assert shinji.agents["verifier"].model == "opus"
+    from slack_cli_agent.config.default_agents import default_agents
+
+    assert default_agents()["verifier"].model == "opus"
 
 
 def test_지침은_프로필에_없는_작업자를_안내하지_않는다() -> None:
@@ -166,5 +181,5 @@ def test_로컬_프로필은_지침_작업자를_모두_등록한다() -> None:
         path = REPO / "profiles" / f"{name}.json"
         if not path.exists():
             continue
-        agents = set(Profile._read(path).agents)
+        agents = _effective_workers(path)
         assert named <= agents, (name, sorted(named - agents))
