@@ -123,9 +123,9 @@ FALLBACK_WORKFLOW = "deep"
 CONFIDENCES = ("low", "medium", "high")
 #: Resumed-turn context: the last N text messages of the transcript, each cut
 #: to a limit, and a limit on the whole block.
-CONTEXT_MESSAGES = 4
-CONTEXT_MESSAGE_CHARS = 300
-CONTEXT_TOTAL_CHARS = 1_200
+CONTEXT_MESSAGES = 8
+CONTEXT_MESSAGE_CHARS = 600
+CONTEXT_TOTAL_CHARS = 4_000
 #: Only this much of the transcript's end is read to find them.
 CONTEXT_READ_BYTES = 400_000
 
