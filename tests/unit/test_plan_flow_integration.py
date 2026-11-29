@@ -122,3 +122,49 @@ def test_플래너_WORKERS_가_프로필_작업자와_FLOW_NOTE_와_같다() -> 
 def test_verifier_모델은_메인_이상이다() -> None:
     shinji = Profile._read(REPO / "profiles" / "shinji.json")
     assert shinji.agents["verifier"].model == "opus"
+
+
+def test_지침은_프로필에_없는_작업자를_안내하지_않는다() -> None:
+    from slack_cli_agent.prompt.sections import registered_lines
+
+    note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
+    kept = registered_lines(note, ("lookup", "analyst"))
+    assert set(re.findall(r'subagent_type="(\w+)"', kept)) == {"lookup", "analyst"}
+    assert "위임 지시문은" in kept and "종료 기한" in kept
+    assert registered_lines(note, tuple(plan_start_workers())) == note
+
+
+def plan_start_workers() -> tuple[str, ...]:
+    from slack_cli_agent.guard import plan_start
+    return plan_start.WORKERS
+
+
+def test_플래너는_등록된_작업자만_고르게_한다() -> None:
+    from slack_cli_agent.guard import plan_start
+
+    env = {plan_start.AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
+    assert plan_start.registered_workers(env) == ("lookup", "analyst")
+    assert plan_start.registered_workers({plan_start.AGENT_DELEGATION_ENV: "1"}) == plan_start.WORKERS
+    line = plan_start.delegate_line(("lookup", "analyst"))
+    assert "lookup" in line and "coder" not in line
+    assert plan_start.delegate_line(plan_start.WORKERS) == plan_start._DELEGATE_WITH_WORKERS
+
+
+def test_위임_지침은_진단과_수정을_나누고_종료_기한을_둔다() -> None:
+    note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
+    assert "진단과 수정을 한 작업자에게 함께 맡기지 않는다" in note
+    assert "종료 기한" in note
+
+
+def test_로컬_프로필은_지침_작업자를_모두_등록한다() -> None:
+    """A local profile with agents (gitignored, so absent in CI) must
+    register every worker the delegation note names, else the main is told
+    about agents that do not exist (FlowSection still filters them)."""
+    note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
+    named = set(re.findall(r'subagent_type="(\w+)"', note))
+    for name in ("asuka", "shinji"):
+        path = REPO / "profiles" / f"{name}.json"
+        if not path.exists():
+            continue
+        agents = set(Profile._read(path).agents)
+        assert named <= agents, (name, sorted(named - agents))

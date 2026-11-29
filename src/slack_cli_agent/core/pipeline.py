@@ -1383,6 +1383,7 @@ class RequestPipeline:
             turn_reads_only=reach[0],
             turn_acting_tools=reach[1],
             delegation=delegation,
+            workers=self._worker_names() if delegation else (),
             request_header=request_header,
         )
 
@@ -1466,7 +1467,17 @@ class RequestPipeline:
         as ctx.delegation. Independent of
         PLAN_GATE: the serial-read denial applies on every turn. Absent means
         the hooks leave delegation wording out."""
-        return {AGENT_DELEGATION_ENV: "1"} if self._can_delegate(tools) else {}
+        if not self._can_delegate(tools):
+            return {}
+        # The names let the planner offer only workers this profile registers
+        # (plan_start.registered_workers).
+        return {AGENT_DELEGATION_ENV: ",".join(self._worker_names()) or "1"}
+
+    def _worker_names(self) -> tuple[str, ...]:
+        """The subagent names of the engine's profile; () on a test double."""
+        profile = getattr(self._engine, "profile", None)
+        agents = getattr(profile, "agents", None) or {}
+        return tuple(agents) if isinstance(agents, dict) or hasattr(agents, "keys") else ()
 
     def _can_delegate(self, tools: ToolSelection) -> bool:
         """Whether this turn is told it can delegate: the tool list has Agent

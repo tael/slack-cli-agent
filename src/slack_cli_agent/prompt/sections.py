@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -148,6 +149,9 @@ class CompositionContext:
     #: (lookup, analyst) can be called (ToolSelection.can_delegate). Drives the
     #: delegation lines of FlowSection; part of the instruction fingerprint.
     delegation: bool = False
+    #: Subagent names the profile registers. FlowSection drops delegation
+    #: lines naming any other; () keeps them all.
+    workers: tuple[str, ...] = ()
     chat_level: str = "normal"
     silent_mark: str = SILENT_MARK
     library: PromptLibrary | None = None
@@ -927,6 +931,23 @@ def flow_applies(tier: str, *, chat: bool, aside: bool = False) -> bool:
 FLOW_DELEGATION_SLOT = "FLOW_DELEGATION"
 
 
+_SUBAGENT_NAME = re.compile(r'subagent_type="(\w+)"')
+
+
+def registered_lines(text: str, workers: tuple[str, ...]) -> str:
+    """`text` without the lines that name a subagent outside `workers`.
+
+    The delegation note lists every worker any profile has. A profile with
+    fewer must not be told about the rest, or the main calls an agent that
+    does not exist and falls back to a general one.
+    """
+    keep = set(workers)
+    return "".join(
+        line for line in text.splitlines(keepends=True)
+        if all(name in keep for name in _SUBAGENT_NAME.findall(line))
+    )
+
+
 class FlowSection(PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
@@ -953,6 +974,8 @@ class FlowSection(PromptSection):
         # The slot takes its whole line. A state-dir flow_note.md without the
         # slot keeps its own text.
         lines = library.text("FLOW_DELEGATION_NOTE").rstrip("\n") + "\n" if ctx.delegation else ""
+        if lines and ctx.workers:
+            lines = registered_lines(lines, ctx.workers)
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
 

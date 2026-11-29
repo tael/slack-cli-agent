@@ -121,6 +121,42 @@ CONTEXT_READ_BYTES = 400_000
 #: access, so it must equal the agents in profiles/shinji.json (a test checks it).
 WORKERS = ("lookup", "analyst", "coder", "vault", "probe", "verifier", "writer", "slack")
 
+def registered_workers(env: dict[str, str] | os._Environ[str] | None = None) -> tuple[str, ...]:
+    """WORKERS the profile of this turn really registers.
+
+    The pipeline puts the profile's agent names in AGENT_DELEGATION as a
+    comma list (core/pipeline._delegation_env). A plain "1" carries no names
+    and keeps all of WORKERS. Offering a worker the profile lacks makes the
+    main call an agent that does not exist and fall back to a general one.
+    """
+    raw = str((env if env is not None else os.environ).get(AGENT_DELEGATION_ENV, "")).strip()
+    names = {part.strip() for part in raw.split(",") if part.strip()}
+    if not names or names <= {"1"}:
+        return WORKERS
+    return tuple(name for name in WORKERS if name in names)
+
+
+#: One planner line per worker; delegate_line keeps the registered ones.
+WORKER_ROLES = {
+    "lookup": "lookup 파일·웹 조회",
+    "analyst": "analyst git·gh·집계 실행",
+    "probe": "probe 봇 로그·세션·트레이스·state",
+    "slack": "slack 슬랙 읽기",
+    "coder": "coder 저장소 코드 수정",
+    "vault": "vault 볼트 노트",
+    "writer": "writer 긴 문서 초안",
+    "verifier": "verifier 낸 결론 재대조",
+}
+
+
+def delegate_line(workers: tuple[str, ...]) -> str:
+    """The planner's delegate rule naming only `workers`."""
+    if tuple(workers) == WORKERS:
+        return _DELEGATE_WITH_WORKERS
+    roles = ", ".join(WORKER_ROLES[name] for name in WORKER_ROLES if name in workers)
+    return "- delegate : 도구 호출이 3회 이상 들 갈래만 작업자에게 맡긴다. 그보다 작으면 none. " + roles + "\n"
+
+
 def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
     """AGENT_DELEGATION on: set and not "0". Absent or empty means off."""
     raw = (env if env is not None else os.environ).get(AGENT_DELEGATION_ENV, "")
@@ -281,7 +317,7 @@ def schema(
 
 
 def _base_schema(delegation: bool) -> dict[str, Any]:
-    workers = list(WORKERS) if delegation else []
+    workers = list(registered_workers()) if delegation else []
     return {
         "type": "object",
         "properties": {
@@ -499,7 +535,7 @@ def planner_prompt(
             head + workflow_section(workflows or {}) + (_COMBINED_REFINE_SECTION if combined else "")
             + intake_text + marker + rest
         )
-    return _PLANNER_HEAD + (_DELEGATE_WITH_WORKERS if delegation else _DELEGATE_NONE) + tail
+    return _PLANNER_HEAD + (delegate_line(registered_workers()) if delegation else _DELEGATE_NONE) + tail
 
 
 SCHEMA: dict[str, Any] = schema(False)

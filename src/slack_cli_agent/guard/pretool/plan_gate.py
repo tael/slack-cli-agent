@@ -46,8 +46,8 @@ INJECT_HEAD = "[작업 순서] 이 요청은 아래 갈래로 나눠 처리한�
 
 INJECT_TAIL_HEAD = "- 의존이 없는 갈래는 다음 응답에서 함께 부른다. 이미 끝낸 갈래는 다시 하지 않는다\n"
 INJECT_TAIL_DELEGATION = (
-    "- 위임이 적힌 갈래는 Agent(subagent_type=\"<위임>\")에 범위, 목표, 금지 조건, 반환 형식 "
-    "네 항목으로 맡긴다\n"
+    "- 위임이 적힌 갈래는 Agent(subagent_type=\"<위임>\")에 범위, 목표, 금지 조건, 반환 형식, 종료 기한 "
+    "다섯 항목으로 맡긴다\n"
 )
 FORCE_PARALLEL_ENV = "SCA_PLAN_FORCE_PARALLEL"
 #: One branch has nothing to run beside it.
