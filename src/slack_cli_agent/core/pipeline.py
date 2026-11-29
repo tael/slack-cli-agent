@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +135,7 @@ from .pipeline_ports import (
     TranscriptPort,
 )
 from .ports import HandleOutcome
+from .timezones import KST
 from .unposted_render import (
     NOTICE_UNPOSTED_RENDER,
     rendered_and_posted,
@@ -363,6 +365,9 @@ class RequestPipeline:
         # (engine name, session id, workdir, turn start epoch) -> subagent names
         # the turn delegated to, None when unreadable. Feeds the stats footer.
         turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
+        # Seconds from registration to the latest first watch check. None
+        # leaves the "다음 확인" line off.
+        watch_eta_sec: float | None = None,
         # Optional to avoid an extra Slack lookup where it's not needed.
         participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None,
         linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool], str] | None = None,
@@ -490,6 +495,7 @@ class RequestPipeline:
         self._request_timing = request_timing
         self._turn_tools = turn_tools
         self._turn_subagents = turn_subagents
+        self._watch_eta_sec = watch_eta_sec
         self._participants = participants
         self._linked_threads = linked_threads
         self._late_addendum = late_addendum
@@ -1048,6 +1054,7 @@ class RequestPipeline:
                 return text
             return self._publisher.apply_elapsed_model_line(text, shown_model, rich)
 
+        body = self._with_watch_eta(body, closing, watch_desc, run_id, earlier_run_id, watch_due_raw)
         unfootered_body = body
         body = with_footer(body)
         # Right before the post, confirm the question is still in its thread.
@@ -1773,6 +1780,26 @@ class RequestPipeline:
             return None
         thread_ts = None if flat else ctx.thread_ts
         return self._generated_images.upload(ctx.channel, thread_ts, images)
+
+    def _with_watch_eta(
+        self, body: str, closing: bool, watch_desc: str, run_id: str, earlier_run_id: str,
+        due_raw: str | None,
+    ) -> str:
+        """Adds the latest time the first watch check runs, so a reply that
+        leaves something to wait on always says until when. The check loop
+        picks a job only after min_gap has passed and wakes every interval,
+        so created + min_gap + interval is the upper bound."""
+        if self._watch_eta_sec is None or self._watch_queue is None or closing:
+            return body
+        if not watch_desc and not self._watch_results.launched(self._watch_run_id(run_id, earlier_run_id)):
+            return body
+        due_at = watch_due_at(due_raw)
+        now = self._now()
+        at = (due_at if due_at is not None and due_at > now else now) + self._watch_eta_sec
+        stamp = datetime.fromtimestamp(at, tz=KST)
+        same_day = stamp.date() == datetime.fromtimestamp(now, tz=KST).date()
+        shown = stamp.strftime("%H:%M" if same_day else "%m-%d %H:%M")
+        return body.rstrip() + f"\n\n> 다음 확인 : {shown} 까지"
 
     def _footer_subagents(
         self, response: EngineResponse, decision: Any, workdir: Path | None, start: float,

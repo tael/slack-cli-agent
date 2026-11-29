@@ -1063,6 +1063,7 @@ class Application:
                 request_timing=RequestTimingCalculator(self.transcript_reader),
                 turn_tools=self._turn_tool_names,
                 turn_subagents=self._turn_subagent_names,
+                watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
                 # Workflow classification in the plan file lands in the request
                 # row (record only).
                 plan_result=self._read_plan_result,
