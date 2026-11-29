@@ -945,3 +945,72 @@ class TestSlowReportFormatter발생시각:
         # rows[0] is the table head; the "|---" separator is filtered out.
         rows = [line for line in summary.splitlines() if line.startswith("| ")]
         assert rows[1].startswith("| 발생 |")
+
+
+class Test턴_신호:
+    """Causes the time split cannot show, read from the transcript."""
+
+    @staticmethod
+    def _reader(tmp_path, lines, timing=()):
+        import json as _json
+
+        from slack_cli_agent.engine.transcript import TimingEvent
+
+        path = tmp_path / "s.jsonl"
+        path.write_text("\n".join(_json.dumps(line, ensure_ascii=False) for line in lines))
+
+        class Reader(FakeTranscriptReader):
+            def transcript_path(self, session_id: str):
+                return path
+
+            def read_timing(self, session_id: str, since_ts=None):
+                return [TimingEvent(ts=ts, kind=kind) for ts, kind in timing]
+
+        return Reader([])
+
+    def test_없는_작업자_위임과_검수_차단을_센다(self, tmp_path) -> None:
+        from slack_cli_agent.observability.slow_report import read_turn_signals
+
+        lines = [
+            {"timestamp": "2026-11-29T06:16:10Z", "type": "user", "message": {"content": [
+                {"type": "tool_result", "is_error": True,
+                 "content": "Agent type 'coder' not found. Available agents: analyst, lookup"}]}},
+            {"timestamp": "2026-11-29T05:00:00Z", "type": "user", "message": {"content": [
+                {"type": "tool_result", "content": "Agent type 'writer' not found."}]}},
+        ]
+        since = 1795932900.0  # epoch of the first line's minute
+        reader = self._reader(tmp_path, lines, [(since + 5, "stop_block"), (since + 9, "stop_block"),
+                                                (since - 99, "stop_block")])
+        signals = read_turn_signals(reader, "s", since, since + 900)
+        assert signals.missing_agents == ("coder",)
+        assert signals.stop_blocks == 2
+
+    def test_개선_방안_첫머리에_신호를_적는다(self) -> None:
+        from slack_cli_agent.observability.slow_report import TurnSignals
+
+        formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
+        breakdown = TimeBreakdown(start_ts=0.0, end_ts=10.0, tool_sec=2.0, think_sec=3.0, wait_sec=5.0)
+        meta = SlowRequestMeta(
+            elapsed_wall=800.0, mono_elapsed=790.0, started=0.0, model="claude-x",
+            model_actual=None, effort="high", num_turns=3, reason=None,
+            session_id="세션1", resume=True, channel="C1", channel_name="테스트채널", text="원문",
+        )
+        diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
+        _, detail = formatter.format(
+            meta, diagnosis, breakdown, signals=TurnSignals(missing_agents=("coder",), stop_blocks=2),
+        )
+        remedies = detail.split("*개선 방안*", 1)[1]
+        assert remedies.strip().startswith("- 등록되지 않은 작업자 coder")
+        assert "마감 검수가 답을 2회 막아" in remedies
+
+    def test_신호가_없으면_기존_방안만_낸다(self) -> None:
+        formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
+        breakdown = TimeBreakdown(start_ts=0.0, end_ts=10.0, tool_sec=2.0, think_sec=3.0, wait_sec=5.0)
+        meta = SlowRequestMeta(
+            elapsed_wall=800.0, mono_elapsed=790.0, started=0.0, model="claude-x",
+            model_actual=None, effort="high", num_turns=3, reason=None,
+            session_id="세션1", resume=True, channel="C1", channel_name="테스트채널", text="원문",
+        )
+        diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
+        _, detail = formatter.format(meta, diagnosis, breakdown)
+        assert "등록되지 않은 작업자" not in detail and "마감 검수" not in detail

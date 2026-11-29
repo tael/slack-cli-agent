@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import itertools
+import json
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Protocol
 
 from ..config.settings import RuntimeSettings
 from ..core.timezones import KST
 from ..engine.base import Usage
 from ..engine.transcript import SessionTranscriptReader, TranscriptEvent
+from ..engine.transcript import _read_timestamped_lines as _timestamped_lines
 from ..render.table import as_table
 from ..slack.text import clean_excerpt
 from .langfuse_trace import LangfuseTrace, LangfuseTraceReader
@@ -24,6 +28,43 @@ from .stream_breakdown import StreamBreakdown, StreamBreakdownCalculator
 TranscriptReaderResolver = Callable[[str], SessionTranscriptReader]
 
 log = logging.getLogger(__name__)
+
+#: The engine's reply when Agent names a subagent the turn was not given.
+_MISSING_AGENT_RE = re.compile(r"Agent type '([\w-]+)' not found")
+
+
+@dataclass(frozen=True)
+class TurnSignals:
+    """Causes the time split cannot show: a delegation to an unregistered
+    worker, and finish-review blocks that made the answer be rewritten."""
+
+    missing_agents: tuple[str, ...] = ()
+    stop_blocks: int = 0
+
+
+def read_turn_signals(
+    reader: SessionTranscriptReader, session_id: str, since_ts: float | None, until_ts: float | None,
+) -> TurnSignals:
+    """TurnSignals of one request window; empty parts where the format has none."""
+    def inside(ts: float) -> bool:
+        return (since_ts is None or ts >= since_ts) and (until_ts is None or ts <= until_ts)
+
+    stop_blocks = sum(
+        1 for event in reader.read_timing(session_id, since_ts=since_ts)
+        if event.kind == "stop_block" and inside(event.ts)
+    )
+    missing: list[str] = []
+    path_of = getattr(reader, "transcript_path", None) or getattr(reader, "find_transcript_path", None)
+    path = path_of(session_id) if callable(path_of) else None
+    if path is not None and Path(path).exists():
+        for ts, data in _timestamped_lines(Path(path)):
+            if not inside(ts):
+                continue
+            for name in _MISSING_AGENT_RE.findall(json.dumps(data, ensure_ascii=False)):
+                if name not in missing:
+                    missing.append(name)
+    return TurnSignals(missing_agents=tuple(missing), stop_blocks=stop_blocks)
+
 
 #: Row cap for the Langfuse subagent and tool tables.
 _TRACE_TABLE_MAX_ROWS = 10
@@ -397,6 +438,7 @@ class SlowReportFormatter:
         usage_rows: Sequence[tuple[str, str]] = (),
         measured: StreamBreakdown | None = None,
         trace: LangfuseTrace | None = None,
+        signals: TurnSignals | None = None,
     ) -> tuple[str, str]:
         rows: list[tuple[str, str]] = [
             ("발생", self._occurred_at(meta)),
@@ -415,7 +457,7 @@ class SlowReportFormatter:
 
         summary = "*느린 요청 트러블슈팅*\n\n" + as_table(rows) + "\n\n시간 분해와 원인은 이 스레드에 이어 답니다."
 
-        detail = self._format_detail(meta, breakdown, show_assumed=measured is None)
+        detail = self._format_detail(meta, breakdown, show_assumed=measured is None, signals=signals)
         extra = "\n\n".join(
             part for part in (self._format_measured(measured), self._format_trace(trace)) if part
         )
@@ -571,6 +613,7 @@ class SlowReportFormatter:
 
     def _format_detail(
         self, meta: SlowRequestMeta, breakdown: TimeBreakdown | None, *, show_assumed: bool = True,
+        signals: TurnSignals | None = None,
     ) -> str:
         if breakdown is None:
             return "*시간 분해*\n\n계산하지 못했습니다. 세션 기록이 없습니다."
@@ -687,8 +730,32 @@ class SlowReportFormatter:
         else:
             lines.append("- 특정 구간에 시간이 몰리지 않고 고르게 분산돼 있습니다.")
 
-        lines += ["", "*개선 방안*", "", *self._remedies(breakdown, tool_pct, think_pct, wait_pct, retry_pct)]
+        remedies = [
+            *self._signal_remedies(signals),
+            *self._remedies(breakdown, tool_pct, think_pct, wait_pct, retry_pct),
+        ]
+        lines += ["", "*개선 방안*", "", *remedies]
         return "\n".join(lines)
+
+    @staticmethod
+    def _signal_remedies(signals: TurnSignals | None) -> list[str]:
+        """Remedies for causes found in the transcript itself; they lead
+        because they name what went wrong, not only where time went."""
+        if signals is None:
+            return []
+        lines: list[str] = []
+        if signals.missing_agents:
+            names = ", ".join(signals.missing_agents)
+            lines.append(
+                f"- 등록되지 않은 작업자 {names} 를 불러 위임이 실패했습니다. 지침과 플래너가 안내하는 "
+                "작업자를 프로필 agents 에 등록하거나, 등록된 작업자만 안내하도록 맞춥니다."
+            )
+        if signals.stop_blocks:
+            lines.append(
+                f"- 마감 검수가 답을 {signals.stop_blocks}회 막아 답을 다시 썼습니다. 첫 답에서 미루기 표현과 "
+                "이번 턴에 조회하지 않은 단정을 빼면 재작성 시간이 줄어듭니다."
+            )
+        return lines
 
     @staticmethod
     def _remedies(
@@ -841,8 +908,15 @@ class SlowRequestReporter:
             reader=reader, session_id=meta.session_id, model=meta.model,
         )
         measured, trace = self._measured_parts(reader, meta)
+        signals: TurnSignals | None = None
+        try:
+            until = (meta.started + meta.elapsed_wall) if meta.started is not None else None
+            signals = read_turn_signals(reader, meta.session_id, meta.started, until)
+        except Exception as exc:  # noqa: BLE001 — a signal failure must not drop the report
+            log.warning("턴 신호를 읽지 못했다 %s : %s", meta.session_id[:8], exc)
         summary, detail = self._formatter.format(
             meta, diagnosis, breakdown, usage_rows=usage_rows, measured=measured, trace=trace,
+            signals=signals,
         )
 
         parent_ts = self._publisher.post(self._troubleshoot_channel, None, summary, rich=True)
@@ -895,6 +969,8 @@ __all__ = [
     "TimeBreakdownCalculator",
     "TranscriptEvent",
     "TranscriptReaderResolver",
+    "TurnSignals",
     "UsageRowBuilder",
     "detect_retries",
+    "read_turn_signals",
 ]
