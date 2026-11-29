@@ -125,7 +125,7 @@ CONFIDENCES = ("low", "medium", "high")
 #: to a limit, and a limit on the whole block.
 CONTEXT_MESSAGES = 8
 CONTEXT_MESSAGE_CHARS = 600
-CONTEXT_TOTAL_CHARS = 4_000
+CONTEXT_TOTAL_CHARS = 5_000
 #: Only this much of the transcript's end is read to find them.
 CONTEXT_READ_BYTES = 400_000
 
