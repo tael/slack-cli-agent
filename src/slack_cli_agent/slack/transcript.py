@@ -273,28 +273,40 @@ class TranscriptBuilder:
             if total > max_chars and kept:
                 break
             kept.append(line)
-        return TranscriptRead(body="\n\n".join(reversed(kept)), read_ok=True)
+        body = "\n\n".join(reversed(kept))
+        dropped = len(lines) - len(kept)
+        if dropped:
+            body = f"[앞선 메시지 {dropped}건은 길이 상한으로 생략됨]\n\n{body}"
+        return TranscriptRead(body=body, read_ok=True)
 
     def _read_all_replies(
         self, channel: str, thread_ts: str, limit: int
     ) -> list[dict[str, Any]]:
         """Follows conversations_replies' next_cursor so replies past the
-        first page aren't lost. Replies come oldest-first, so a thread
-        longer than `limit` would otherwise drop its most recent messages —
-        the ones that matter most. Bounded by history_max_pages."""
+        first page aren't lost. Slack pages arrive newest-first and repeat
+        the parent on every page, so the result is deduplicated by ts and
+        sorted oldest-first here; truncation downstream keeps the tail.
+        Bounded by history_max_pages."""
         msgs: list[dict[str, Any]] = []
+        seen: set[str] = set()
         cursor = ""
         for _ in range(max(1, self._settings.history_max_pages)):
             kwargs: dict[str, Any] = {"channel": channel, "ts": thread_ts, "limit": limit}
             if cursor:
                 kwargs["cursor"] = cursor
             resp = self._client.conversations_replies(**kwargs)
-            msgs.extend(resp.get("messages", []))
+            for m in resp.get("messages", []):
+                ts = str(m.get("ts") or "")
+                if ts and ts in seen:
+                    continue
+                seen.add(ts)
+                msgs.append(m)
             if not resp.get("has_more"):
                 break
             cursor = (resp.get("response_metadata") or {}).get("next_cursor") or ""
             if not cursor:
                 break
+        msgs.sort(key=lambda m: float(m.get("ts") or 0))
         return msgs
 
     def tag_current(self, current: CurrentMessage) -> str:

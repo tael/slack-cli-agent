@@ -237,14 +237,32 @@ def test_read_full_thread_follows_next_cursor_to_the_last_page() -> None:
 def test_read_full_thread_drops_parent_repeated_on_later_pages() -> None:
     """뒤 페이지 맨 앞에 부모 메시지가 다시 오면 한 번만 남긴다."""
     parent = {"ts": "1700000000.000000", "user": "U1"}
-    pages = [[parent, {"ts": "1.0"}], [parent, {"ts": "2.0"}]]
+    pages = [[parent, {"ts": "1700000001.0"}], [parent, {"ts": "1700000002.0"}]]
     client = PagedRepliesClient(pages)
     port = _make_port(client)
 
     result = port.read_full_thread("C123", "1700000000.000000", 2)
 
     assert result is not None
-    assert [m["ts"] for m in result] == ["1700000000.000000", "1.0", "2.0"]
+    assert [m["ts"] for m in result] == ["1700000000.000000", "1700000001.0", "1700000002.0"]
+
+
+def test_read_full_thread_sorts_newest_first_pages_oldest_first() -> None:
+    """Slack 이 최신 쪽 페이지부터 줘도 ts 오름차순으로 돌려준다."""
+    parent = {"ts": "1700000000.000000"}
+    pages = [
+        [parent, {"ts": "1700000030.0"}, {"ts": "1700000020.0"}],
+        [parent, {"ts": "1700000010.0"}],
+    ]
+    client = PagedRepliesClient(pages)
+    port = _make_port(client)
+
+    result = port.read_full_thread("C123", "1700000000.000000", 2)
+
+    assert result is not None
+    assert [m["ts"] for m in result] == [
+        "1700000000.000000", "1700000010.0", "1700000020.0", "1700000030.0",
+    ]
 
 
 def test_read_full_thread_returns_none_when_a_later_page_fails() -> None:

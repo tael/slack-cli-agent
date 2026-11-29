@@ -73,9 +73,10 @@ class SlackHistoryPort:
     ) -> list[Mapping[str, Any]] | None:
         """Reads a whole thread page by page; None when it can't.
 
-        Replies come oldest-first, so a thread past one page would
-        otherwise lose its most recent messages, including the bot's own
-        replies, and catch-up would treat an answered mention as missed.
+        A thread past one page would otherwise lose its most recent
+        messages, including the bot's own replies, and catch-up would treat
+        an answered mention as missed. Pages may arrive newest-first, so
+        the result is sorted oldest-first by ts.
         A failed page, or a thread still going at max_pages, returns None
         rather than a truncated list, so the caller can tell "couldn't
         read" apart from "nothing there". Each page may repeat the parent
@@ -104,6 +105,7 @@ class SlackHistoryPort:
                     msgs.append(m)
                 cursor = (res.get("response_metadata") or {}).get("next_cursor") or ""
                 if not res.get("has_more") or not cursor:
+                    msgs.sort(key=lambda m: float(m.get("ts") or 0))
                     return msgs
         except Exception:  # noqa: BLE001 - caller maps None to "couldn't tell"
             return None
