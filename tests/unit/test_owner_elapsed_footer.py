@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from test_pipeline import FakePublisher, build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.channel import ChannelConfig
@@ -44,6 +46,9 @@ def test_기본값은_False(tmp_path: Path) -> None:
 
 
 def test_shinji_json_은_True() -> None:
+    # profiles/*.json is gitignored, so CI has no shinji.json.
+    if not (PROFILES / "shinji.json").exists():
+        pytest.skip("local-only profile")
     assert Profile.load("shinji", [PROFILES]).owner_elapsed_footer is True
 
 
