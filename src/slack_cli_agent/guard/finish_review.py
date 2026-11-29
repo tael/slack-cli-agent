@@ -2140,8 +2140,15 @@ PLAN_OUTPUT_MODES = ("record", "block", "block_form")
 FORM_BLOCK_FORMS = ("한두줄",)
 OUTPUT_CHECK_DEFAULT_MODEL = "haiku"
 OUTPUT_FORMS = ("한두줄", "문단", "목록", "표", "긴글")
-OUTPUT_TAIL_NOTE = "도구 결과가 기대 결과와 맞지 않으면 요청을 따르고 사유를 한 문장으로 적는다"
+OUTPUT_TAIL_NOTE = (
+    "도구 결과가 기대 결과와 맞지 않으면 요청을 따른다. "
+    "답 형태를 이 기준과 달리 쓴 사유는 답 본문에 적지 않는다"
+)
 _OUTPUT_LIST_LINE_RE = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])[ \t]+\S")
+#: A numbered choice the user picks from. Two or more of them make the answer a
+#: multiple-choice question, which must stay on separate lines.
+_OUTPUT_CHOICE_LINE_RE = re.compile(r"^[ \t]*\d+[.)][ \t]+\S")
+_OUTPUT_CHOICE_MIN = 2
 _OUTPUT_FORM_MAX_LINES = {"한두줄": 2, "문단": 6}
 
 _OUTPUT_CHECK_PROMPT = (
@@ -2197,12 +2204,17 @@ def plan_output_spec(plan: object) -> dict[str, Any] | None:
 def form_violation(form: str, answer: str) -> str | None:
     """`form` when the answer breaks it, for 한두줄 and 문단 only: a bullet or
     numbered line, or too many non-blank lines. Marker and WATCH lines are
-    not content."""
+    not content. An answer offering two or more numbered choices is exempt:
+    choices the user picks from are read line by line, so the form must not
+    push them back into one line."""
     limit = _OUTPUT_FORM_MAX_LINES.get(form)
     if limit is None:
         return None
     body, _ = strip_control_tags(answer or "")
     lines = [line for line in body.split("\n") if line.strip()]
+    choices = sum(1 for line in lines if _OUTPUT_CHOICE_LINE_RE.match(line))
+    if choices >= _OUTPUT_CHOICE_MIN:
+        return None
     if any(_OUTPUT_LIST_LINE_RE.match(line) for line in lines):
         return form
     return form if len(lines) > limit else None

@@ -83,6 +83,14 @@ class TestForm:
         assert fr.form_violation("한두줄", ANSWER + "\n둘째 줄\n[[NOWATCH]]") is None
         assert fr.form_violation("한두줄", ANSWER + "\n둘째 줄\n[[WATCH: 내일 확인]]") is None
 
+    def test_선택지_두_개_이상이면_면제(self):
+        answer = "질문 : 지금 상태는?\n1. 충전 중\n2. 분리함\n3. 꺼짐\n추천 : 1~3 중 선택"
+        assert fr.form_violation("한두줄", answer) is None
+        assert fr.form_violation("문단", answer) is None
+
+    def test_선택지가_하나면_면제되지_않는다(self):
+        assert fr.form_violation("한두줄", "질문 : 지금 상태는?\n1. 충전 중") == "한두줄"
+
     def test_문단은_불릿만_막는다(self):
         assert fr.form_violation("문단", "가나다\n라마바") is None
         assert fr.form_violation("문단", "가나다\n* 라마바") == "문단"
@@ -181,7 +189,7 @@ class TestOutcome:
         for part in (
             "미확인으로 남긴 항목은 도구로 찾아 채운다: 채널",
             "형태는 한두줄 이다",
-            "도구 결과가 기대 결과와 맞지 않으면 요청을 따르고 사유를 한 문장으로 적는다",
+            fr.OUTPUT_TAIL_NOTE,
         ):
             assert part in reason
 
