@@ -82,7 +82,7 @@ def test_감사_행은_Agent_가_열린_턴에만_Agent_를_남긴다(tmp_path: 
 def test_FLOW_NOTE_가_부르는_작업자가_견본_정의에_있다() -> None:
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     named = set(re.findall(r'subagent_type="(\w+)"', note))
-    assert named == {"lookup", "analyst", "probe", "coder", "vault", "writer", "verifier"}
+    assert named == {"lookup", "analyst", "probe", "coder", "vault", "writer", "verifier", "slack"}
     assert named <= set(Profile._read(EXAMPLE).agents)
     for name in named:
         assert (REPO / "profiles" / "agents" / f"{name}.md").is_file()
@@ -105,3 +105,20 @@ def test_전사에_남은_훅_거부_문구를_거부로_센다() -> None:
 
     serial = srg.responses_since_prompt(turn(srg.MARKER + " x", 2))
     assert all(u.denied for r in serial for u in r.uses)
+
+
+def test_플래너_WORKERS_가_프로필_작업자와_FLOW_NOTE_와_같다() -> None:
+    from slack_cli_agent.guard import plan_start
+
+    shinji = Profile._read(REPO / "profiles" / "shinji.json")
+    note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
+    named = set(re.findall(r'subagent_type="(\w+)"', note))
+    assert set(plan_start.WORKERS) == set(shinji.agents) == named
+    assert set(plan_start.WORKERS) == set(Profile._read(EXAMPLE).agents)
+    for name in plan_start.WORKERS:
+        assert name in plan_start._DELEGATE_WITH_WORKERS
+
+
+def test_verifier_모델은_메인_이상이다() -> None:
+    shinji = Profile._read(REPO / "profiles" / "shinji.json")
+    assert shinji.agents["verifier"].model == "opus"

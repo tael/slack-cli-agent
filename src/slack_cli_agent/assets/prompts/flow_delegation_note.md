@@ -2,6 +2,7 @@
   - 파일과 웹 조회만 하는 갈래는 `Agent(subagent_type="lookup")`
   - 조회에 더해 git, gh, 집계 스크립트 실행이 필요하면 `Agent(subagent_type="analyst")`
   - 봇 로그, 세션 기록, 랭퓨즈 트레이스, state 를 뒤져 수치를 내면 `Agent(subagent_type="probe")`
+  - 부릉·tael 슬랙의 채널·스레드·검색을 이어 읽으면 `Agent(subagent_type="slack")`. 읽기 전용이고 ask·wait 는 쓰지 않는다
   - 저장소 파일을 고치고 시험·린트·주석 규약 검사까지 돌리면 `Agent(subagent_type="coder")`. 커밋과 푸시는 내가 한다
   - 볼트 지식 노트를 쓰거나 고치고 색인·링크까지 맞추면 `Agent(subagent_type="vault")`
   - 보고서, 제안서, 1pager 같은 긴 문서 초안을 파일로 쓰면 `Agent(subagent_type="writer")`

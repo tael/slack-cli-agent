@@ -144,7 +144,7 @@ class TestPlanStartPlanner:
 
     def test_위임_가능이면_작업자가_enum_과_지시문에_있다(self) -> None:
         enum = ps.schema(True)["properties"]["branches"]["items"]["properties"]["delegate"]["enum"]
-        assert enum == ["none", "lookup", "analyst"]
+        assert enum == ["none", *ps.WORKERS]
         assert "lookup" in ps.planner_prompt(True)
 
     def test_환경변수로_고른다(self) -> None:

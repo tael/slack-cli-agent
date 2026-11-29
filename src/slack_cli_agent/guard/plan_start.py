@@ -117,8 +117,9 @@ CONTEXT_MESSAGE_CHARS = 600
 CONTEXT_TOTAL_CHARS = 5_000
 CONTEXT_READ_BYTES = 400_000
 
-#: Agent worker names the flow note delegates to (profiles/agents/*.md).
-WORKERS = ("lookup", "analyst")
+#: Agent worker names the planner may pick. Runs as a script with no profile
+#: access, so it must equal the agents in profiles/shinji.json (a test checks it).
+WORKERS = ("lookup", "analyst", "coder", "vault", "probe", "verifier", "writer", "slack")
 
 def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
     """AGENT_DELEGATION on: set and not "0". Absent or empty means off."""
@@ -321,8 +322,10 @@ _PLANNER_HEAD = (
     "- depends_on : 먼저 끝나야 하는 갈래 번호(1부터). 없으면 빈 배열\n"
 )
 _DELEGATE_WITH_WORKERS = (
-    "- delegate : 도구 호출이 3회 이상 들 갈래만 작업자에게 맡긴다. 조회만이면 lookup, "
-    "집계 스크립트 실행이 필요하면 analyst, 그보다 작으면 none\n"
+    "- delegate : 도구 호출이 3회 이상 들 갈래만 작업자에게 맡긴다. 그보다 작으면 none. "
+    "lookup 파일·웹 조회, analyst git·gh·집계 실행, probe 봇 로그·세션·트레이스·state, "
+    "slack 슬랙 읽기, coder 저장소 코드 수정, vault 볼트 노트, writer 긴 문서 초안, "
+    "verifier 낸 결론 재대조\n"
 )
 _DELEGATE_NONE = "- delegate : 항상 none 으로 적는다. 이 턴에는 작업자가 없다\n"
 _PLANNER_TAIL = (
