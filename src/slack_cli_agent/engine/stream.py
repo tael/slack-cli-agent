@@ -4,10 +4,8 @@ Every engine run goes through here, with or without the callback. The
 callback is for engines that write their own progress events to stdout
 (Engine.streams_progress); the deadline below is why the runs without one
 come here too. subprocess.run() enforces its limit through
-Popen.wait(timeout=), which is exactly the call that did not come back on
-10-16, and it leaves the engine's own tool subprocesses untouched. The
-full stdout is still collected and returned, so Engine.parse() sees
-exactly what subprocess.run() would have given it.
+Popen.wait(timeout=), and it leaves the engine's own tool subprocesses
+untouched.
 
 Both pipes are drained by reader threads. Doing stdout in this thread and
 stderr nowhere would deadlock as soon as an engine fills the stderr pipe
@@ -27,21 +25,13 @@ from typing import IO
 
 log = logging.getLogger(__name__)
 
-#: How long to wait for the reader threads after the process exits. They
-#: end when their pipes close, which the exit already did; this only keeps
-#: a stuck thread from holding the request.
+#: Reader threads end when their pipes close; this only keeps a stuck
+#: thread from holding the request.
 _DRAIN_TIMEOUT_SEC = 5.0
 
 
 def _kill_group(process: subprocess.Popen[str]) -> None:
     """SIGKILL the whole session the engine was started in.
-
-    2026-10-16: an agy turn ran 27,558s against a 900s limit and
-    Popen.wait(timeout=) never came back, so the engine was never killed.
-    Each stale-job reclaim then started another one against the same
-    request while the earlier ones stayed alive, and all of them kept
-    writing the same progress log -- the thread showed an endless run of
-    "답 쓰는 중 / 명령 실행 중" (sca-rei-spin).
 
     A deadline timer owned by this module does not depend on wait()
     waking up, and killing the group rather than the child reaches the
@@ -50,8 +40,8 @@ def _kill_group(process: subprocess.Popen[str]) -> None:
     try:
         os.killpg(os.getpgid(process.pid), signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
-        # Already gone, or not ours to signal. Fall back to the child alone
-        # so a group that cannot be reached still loses its leader.
+        # Fall back to the child alone so a group that cannot be reached
+        # still loses its leader.
         try:
             process.kill()
         except ProcessLookupError:
@@ -86,7 +76,7 @@ def run_streaming(
         cmd,
         cwd=cwd,
         # Engine CLIs read stdin before the prompt argument; an inherited open
-        # stdin never gives EOF and the call hangs until timeout (H67).
+        # stdin never gives EOF and the call hangs until timeout.
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -111,8 +101,7 @@ def run_streaming(
         log.warning("제한 %.0f초를 넘겨 엔진 프로세스 그룹을 강제 종료한다 : pid=%d", timeout, process.pid)
         _kill_group(process)
 
-    # The enforcer, not a backstop: wait(timeout=) has been seen not to
-    # return at all, and this timer is what actually ends the turn.
+    # The enforcer, not a backstop: this timer is what actually ends the turn.
     deadline = threading.Timer(timeout, _on_deadline)
     deadline.daemon = True
     deadline.start()
@@ -122,7 +111,7 @@ def run_streaming(
         deadline.cancel()
     if expired.is_set():
         # Reported the same way subprocess.run() would, so the runner's
-        # existing timeout branch produces the reply and the audit reason.
+        # existing timeout branch handles it.
         for reader in readers:
             reader.join(_DRAIN_TIMEOUT_SEC)
         raise subprocess.TimeoutExpired(

@@ -28,38 +28,32 @@ where = ["src"]
 # written any org-specific prompt files under the state directory.
 "slack_cli_agent.assets" = ["prompts/*.md", "engine/*.json", "*.png"]
 # Marks the package as typed. Without it mypy treats every import of this
-# package from outside src/ as untyped, so the test suite could not be
-# type-checked at all (sca-rzk).
+# package from outside src/ as untyped, so the test suite is not type-checked.
 "slack_cli_agent" = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "."]  # tests.* 교차 import 용. 단독 pytest 는 cwd 를 sys.path 에 넣지 않는다
+pythonpath = ["src", "."]  # plain pytest does not put cwd on sys.path, so tests.* imports need it
 markers = [
     "integration: 실제 프로세스를 SIGKILL 로 죽이는 등 느린 통합 시험",
     "real_cli: 실제 엔진 CLI 를 부른다. 로그인 상태와 요금에 의존하므로 기본 실행에서 제외한다",
 ]
-# real_cli 는 명시적으로 지정해야 돈다: pytest tests/real_cli -m real_cli
+# real_cli runs only when asked for: pytest tests/real_cli -m real_cli
 addopts = "-n 12 -m 'not real_cli'"
 
 [tool.ruff]
-# 120 은 이 환경의 공통값이다. 이전 값 100 은 강제된 적이 없었다 - 넘는 줄이
-# 403개였다. 지키지 않는 상한은 아무것도 거르지 않으므로 실제로 지킬 수 있는
-# 값으로 내리고 강제한다.
+# 120 is this environment's shared cap, and unlike the older 100 it is enforced.
 line-length = 120
 target-version = "py311"
 
-# select 를 안 적으면 ruff 판이 올라갈 때마다 강제되는 규칙이 바뀐다. 실제로
-# 0.16 에서 기본 집합이 크게 넓어져, 고치지 않았는데 통과하던 것이 실패할 수
-# 있는 상태였다(sca-vut). 켤 것을 여기에 적어 둔다.
-#
-# 뺀 것과 그 이유. 숫자는 2026-09-17 실측 위반 수다.
-#   N(3932) PLC2401(4200)  한글 식별자를 쓴다. 시험 이름과 대역 이름이 한국어다
-#   PLR2004(304)           시험의 기대값 리터럴이다. 상수로 빼면 오히려 안 읽힌다
-#   PLC0415(238)           함수 안 import 를 일부러 쓴다(순환 참조·시험 격리)
-#   ARG(607)               대역의 미사용 인자가 대부분이다. 서명은 실물을 따라야 한다
-#   TRY(158)               별건으로 본다. 예외 처리 방식 변경이라 동작이 바뀐다
-#   PT(48) PTH(20)         착수 가능. 규모가 있어 따로 뗀다
+# Listed explicitly: without select, a ruff upgrade changes which rules are
+# enforced. Rules left out, and why:
+#   N PLC2401       identifiers are Korean, in test names and fake classes
+#   PLR2004         expected-value literals in tests read worse as constants
+#   PLC0415         function-level imports are deliberate (cycles, test isolation)
+#   ARG             unused args are mostly fakes, whose signatures must match
+#   TRY             changing exception handling changes behaviour
+#   PT PTH          worth doing, but as separate work
 [tool.ruff.lint]
 select = [
     "A",     # 내장 이름 가리기
@@ -83,22 +77,22 @@ select = [
     "W",     # pycodestyle 경고
 ]
 ignore = [
-    # 한글과 라틴 문자가 섞인 것을 오타 후보로 본다. 이 코드베이스는 한국어로
-    # 쓰므로 전부 오탐이다.
+    # Flags Korean mixed with Latin letters as a typo; here it is all false
+    # positives.
     "RUF001",
     "RUF002",
     "RUF003",
-    # 조건이 긴 자리에서 삼항으로 바꾸면 한 줄이 100자를 넘어가 오히려 안
-    # 읽힌다. 짧을 때 쓰는 것은 막지 않되 강제하지 않는다.
+    # A ternary for a long condition reads worse than the if/else; allowed where
+    # it is short, but not required.
     "SIM108",
-    # 바깥 반복 안의 조건부 append 를 컴프리헨션으로 바꾸라고 한다. 그 자리는
-    # 중첩이 깊어져 읽기 어려워진다. 실제 성능 차이도 이 규모에서는 없다.
+    # Turning a conditional append inside an outer loop into a comprehension
+    # deepens the nesting, with no measurable gain at this size.
     "PERF401",
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# 분할기 시험의 기대값이 한 줄짜리 긴 리터럴이다. 입력과 기대 출력이 한눈에
-# 대조돼야 해서 줄을 나누면 오히려 못 읽는다.
+# The splitter tests' expected values are long single-line literals: input and
+# expected output have to line up side by side.
 "tests/unit/test_render.py" = ["E501"]
 
 [tool.mypy]
@@ -120,7 +114,7 @@ mypy_path = "src:tests:tests/unit"
 # Annotation-requiring rules are off by default and turned back on for the
 # package below. They cannot be scoped the other way round: mypy only accepts
 # whole components as wildcards, so there is no pattern matching `test_*`, and
-# the helper modules above have no package prefix to match on either (sca-rzk).
+# the helper modules above have no package prefix to match on either.
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = false

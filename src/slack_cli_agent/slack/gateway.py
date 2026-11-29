@@ -16,7 +16,6 @@ from ..reliability.connection import ConnectionEpochRecorder, ConnectionKind
 
 log = logging.getLogger(__name__)
 
-# 기기(모바일·PC) 판별용 payload 구조 로깅 대상. 본문은 남기지 않는다.
 OWNER_USER_ID = "U07CEJAV8"
 
 
@@ -36,10 +35,9 @@ def describe_event_shape(payload: Mapping[str, Any], event: Mapping[str, Any]) -
 
 Connector = Callable[["SlackGateway", str], Any]
 
-# How often the background watch checks whether the socket is actually up.
-# Not the process's own heartbeat — apps.connections.open plus the
-# websocket handshake can take a couple of seconds, so this only needs to
-# be short enough that the first "connected" log doesn't lag noticeably.
+# apps.connections.open plus the websocket handshake can take a couple of
+# seconds, so this only needs to be short enough that the first "connected"
+# log doesn't lag noticeably.
 _CONNECTION_POLL_SEC = 2.0
 
 
@@ -255,9 +253,7 @@ def _socket_mode_connect(gateway: SlackGateway, app_token: str) -> None:
     socket.connect()
 
     # connect() returns as soon as it kicks off the handshake, not once the
-    # socket is actually up — is_connected() is the real observation point.
-    # Polling (rather than a one-shot check) also catches any later
-    # reconnect after a drop, which would otherwise go unlogged.
+    # socket is actually up. Polling also catches any later reconnect.
     def poll_connection() -> None:
         gateway.observe_connection(bool(socket.is_connected()))
 

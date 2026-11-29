@@ -73,7 +73,7 @@ class ApiRouter:
         self._prompts_for = prompts_for
         self._knowledge_for = knowledge_for
         # Separate from knowledge: the learning batch appends here and a human
-        # only ever removes a wrong line (sca-jl4.5).
+        # only ever removes a wrong line.
         self._learned_for = learned_for
         self._metrics_for = metrics_for
         self._roster = roster

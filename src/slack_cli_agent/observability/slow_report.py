@@ -50,19 +50,19 @@ class TimeBreakdown:
     """Retry timestamp -> tokens left behind by the aborted attempt. See detect_retries()."""
     splits_tool_time: bool = True
     """False when the transcript has no tool-call/tool-result pair, so tool_sec
-    is unknown rather than zero (sca-ebp). Comes from the reader, not the events."""
+    is unknown rather than zero. Comes from the reader, not the events."""
     reports_output_tokens: bool = True
     """False when the transcript has no per-turn output tokens, so think_sec is
-    unknown and wait_sec absorbs it (sca-y36). Also from the reader."""
+    unknown and wait_sec absorbs it. Also from the reader."""
     reports_cache_usage: bool = True
     """False when the transcript has no per-request cache numbers, so retries
-    cannot be inferred at all and the verdict column stays empty (sca-ron)."""
+    cannot be inferred at all and the verdict column stays empty."""
 
     @property
     def total_span(self) -> float:
         # A transcript that records whole seconds only shortens the span while
-        # leaving the gaps intact, and the shares then read past 100 percent
-        # (sca-be2). The parts are what the table shows, so they set the floor.
+        # leaving the gaps intact, and the shares then read past 100 percent.
+        # The parts are what the table shows, so they set the floor.
         parts = self.tool_sec + self.think_sec + self.wait_sec + self.retry_sec
         return max(self.end_ts - self.start_ts, parts, 0.001)  # floor to avoid division by zero
 
@@ -211,7 +211,7 @@ class SlowRequestMeta:
     This goes to the troubleshooting channel, which is not the channel the
     request came from, so nothing here may hold engine output or file contents:
     stdout carries the engine's reply body, which can quote the originating
-    conversation, a file it read, or a linked thread (sca-r25). Keeping raw out
+    conversation, a file it read, or a linked thread. Keeping raw out
     of the type rather than filtering at the formatter means a field added later
     can't leak by default.
     """
@@ -334,8 +334,8 @@ class UsageRowBuilder:
         if usage is None:
             return ("토큰", "기록 없음, 실패로 끝나 사용량이 남지 않았습니다")
         # An engine that doesn't report a field at all (e.g. Gemini's cache
-        # creation) marks it unavailable. Printing 0 there would read as a
-        # measured zero, and adding it to the total would say the same.
+        # creation) marks it unavailable; a printed 0 would read as a real
+        # zero, and so would adding it to the total.
         parts = []
         total = 0
         for name, label in _USAGE_LABELS:
@@ -390,8 +390,8 @@ class SlowReportFormatter:
         ]
         if meta.num_turns:
             rows.append(("모델 턴 수", str(meta.num_turns)))
-        # 자르기 전에 푼다. 이스케이프를 풀면 길이가 줄어, 순서를 바꾸면
-        # 200자 상한이 원문 기준이 되어 결과가 그보다 짧아진다.
+        # Unescape before truncating, or the cap applies to the raw text and
+        # the excerpt comes out shorter than it should.
         rows.append(("요청", (clean_excerpt(meta.text) or "")[:200]))
 
         summary = "*느린 요청 트러블슈팅*\n\n" + as_table(rows) + "\n\n시간 분해와 원인은 이 스레드에 이어 답니다."
@@ -420,15 +420,11 @@ class SlowReportFormatter:
             rows.append(("도구 실행", f"{breakdown.tool_sec:.1f}초", f"{tool_pct:.1f}퍼센트"))
         if breakdown.reports_output_tokens:
             rows += [
-                # 이 값은 출력 토큰 수를 처리 속도로 나눈 근사다. 모델 내부의
-                # 사고를 잰 것이 아니므로 이름에 "사고" 를 쓰지 않는다.
                 ("출력 토큰으로 설명되는 시간", f"{breakdown.think_sec:.1f}초", f"{think_pct:.1f}퍼센트"),
                 ("출력 토큰으로 설명 안 되는 시간", f"{breakdown.wait_sec:.1f}초", f"{wait_pct:.1f}퍼센트"),
             ]
         else:
             model_sec = breakdown.think_sec + breakdown.wait_sec
-            # "모델 처리" 는 과장이다. 도구도 못 가르는 엔진이면 이 값에 도구
-            # 실행까지 섞여 있다. 미분리라는 것을 이름에 적는다.
             rows.append(("엔진 처리(미분리)", f"{model_sec:.1f}초", f"{100 * model_sec / total_span:.1f}퍼센트"))
         rows.append(("재시도로 버린 시간", f"{breakdown.retry_sec:.1f}초", f"{retry_pct:.1f}퍼센트"))
 
@@ -446,12 +442,10 @@ class SlowReportFormatter:
                 "가른 근사치입니다. 실측이 아닙니다"
             )
         else:
-            # 사고 0초는 계산 결과일 뿐 관측이 아니다. 나누지 않은 것을 밝힌다.
             lines.append(
                 "- 이 엔진의 기록은 턴별 출력 토큰을 남기지 않아, 사고와 대기를 나누지 않았습니다"
             )
         if not breakdown.splits_tool_time:
-            # 0 으로 적으면 도구를 안 썼다는 뜻으로 읽힌다. 모른다는 것을 적는다.
             lines.append(
                 "- 이 엔진의 기록은 도구 호출과 결과가 한 단계라, 도구 실행과 대기를 가를 수 없습니다"
             )
@@ -488,15 +482,14 @@ class SlowReportFormatter:
         # Lead with retry time when present — attributing it to thinking/wait instead
         # would wrongly suggest lowering effort as the fix.
         if retry_pct > 30:
-            # 30퍼센트는 "대부분" 이 아니다. 절반을 넘을 때만 그렇게 적는다.
             head = "시간 대부분이 끊겼다 다시 부르느라 버린 시간입니다. " if retry_pct > 50 else ""
             lines.append(
                 f"- {head}끊겼다 다시 부르느라 버린 시간이 {breakdown.retry_sec:.1f}초, "
                 f"전체의 {retry_pct:.0f}퍼센트입니다. 캐시 사용량으로 역산한 값입니다."
             )
         elif not breakdown.reports_output_tokens and think_pct + wait_pct > 50:
-            # 비중을 안 보고 "대부분" 이라고 하면 도구가 70퍼센트인 기록에도
-            # 같은 문장이 나간다.
+            # Without the share check, "mostly" would go out even when tools
+            # took the bulk of the time.
             model_pct = think_pct + wait_pct
             lines.append(
                 f"- 시간 대부분이 엔진 처리 구간입니다. "
@@ -530,8 +523,8 @@ class SlowReportFormatter:
 
     @staticmethod
     def _gap_head(breakdown: TimeBreakdown) -> tuple[str, ...]:
-        # Columns derived from output tokens are dropped rather than shown as
-        # a column of dashes, which reads as "measured, and it was zero".
+        # Columns derived from output tokens are dropped rather than filled
+        # with dashes, which would read as a real zero.
         verdict = ("판정",) if breakdown.reports_cache_usage else ()
         if not breakdown.reports_output_tokens:
             return ("순위", "소요", "직전 도구", *verdict)

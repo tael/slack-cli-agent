@@ -2,7 +2,7 @@
 
 A bot with `settings.inherit_operator_mcp` reads the user-scope `mcpServers`
 of ~/.claude.json at boot, so the owner gets the tools of their own Claude
-Code session without a second copy of that config in the profile (sca-kf6j).
+Code session without a second copy of that config in the profile.
 Other turns stay on the profile's servers alone.
 """
 
@@ -62,8 +62,7 @@ def inherit_operator_mcp(profile: Profile, path: Path | None = None) -> Profile:
 def owner_mcp_tool_patterns(mcp_servers: Mapping[str, McpServerSpec]) -> tuple[str, ...]:
     """Allowlist entries opening each owner-only server whole.
 
-    --allowedTools takes mcp__<server>__* under dontAsk (measured 2026-10-03,
-    claude 2.1.281, 10 servers and 180 tools, no ToolSearch needed).
+    --allowedTools takes mcp__<server>__* under dontAsk.
     """
     return tuple(
         f"mcp__{name}__*" for name, spec in mcp_servers.items() if spec.owner_only and not spec.disabled

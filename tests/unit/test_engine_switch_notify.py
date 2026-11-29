@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from test_engine import (  # 기존 대역 재사용
+from test_engine import (
     SETTINGS,
     EngineRunner,
     FakeCompleted,
@@ -41,7 +41,6 @@ def _resp(**over: Any) -> EngineResponse:
     return EngineResponse(**base)
 
 
-# -- B24: DM 본문 생성 (순수 함수)
 
 
 class TestSwitchDmBody:
@@ -52,10 +51,10 @@ class TestSwitchDmBody:
             probe_ok=True, probe_detail="OK", switched_at=1_700_000_000.0,
         )
         assert "구치파치 실행기를 claude 로 바꿨습니다" in body
-        assert "구독 한도 소진" in body  # 사유
-        assert "KST" in body            # 시각
-        assert "weekly limit · resets 3am" in body  # 원문
-        assert "전환 확인 : claude 가 응답합니다" in body  # 확인결과
+        assert "구독 한도 소진" in body
+        assert "KST" in body
+        assert "weekly limit · resets 3am" in body
+        assert "전환 확인 : claude 가 응답합니다" in body
         assert "엔진 승인" in body and "엔진 거부" in body
 
     def test_로그인_만료_전환은_다른_사유를_쓴다(self) -> None:
@@ -84,7 +83,6 @@ class TestSwitchDmBody:
         assert "KST" in body
 
 
-# -- B25·B26: FallbackEngine 배선
 
 
 class _Notifier:

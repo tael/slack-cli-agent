@@ -2,8 +2,7 @@
 
 This goes in the user prompt, not the system prompt: codex omits the system
 prompt when resuming a session, so a per-turn piece of evidence placed there
-would reach the model on the first request of a thread and never again. The
-original bot appends it to the tagged prompt for the same reason.
+would reach the model on the first request of a thread and never again.
 """
 
 from __future__ import annotations
@@ -67,9 +66,7 @@ class LinkedThreadNote:
     def _capped(self, note: str) -> str:
         """노트 합계가 상한을 넘으면 앞부분만 남기고 자른 사실을 적는다.
 
-        링크 하나의 본문만 잘리고 합계는 무제한이라, 링크 여러 개가 걸린 턴은
-        노트만으로 수만 자가 들어갔다. 앞부분을 남기는 것은 링크가 본문에 적힌
-        순서대로 실리기 때문이다.
+        앞부분을 남기는 것은 링크가 본문에 적힌 순서대로 실리기 때문이다.
         """
         limit = self._max_chars
         if limit <= 0 or len(note) <= limit:

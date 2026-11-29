@@ -1,15 +1,7 @@
-"""Answers a non-owner's DM with an isolated read-only turn (E1-E5).
+"""Answers a non-owner's DM with an isolated read-only turn.
 
-mametchi refused every non-owner DM in the main path and answered it in a
-separate `claude -p` with only lookup tools and no session (bot.py:7220
-_dm_guide_reply, 7472 notify_dm_redirect). This keeps that boundary: the
-turn here never joins the request queue, never resumes a session, and its
-tools come from the read-only selection the caller builds (A10's lookup
-bundle, no browser action, no bare write tool).
-
-Per DM, in order: the daily cap (E2), the turn, the fixed notice when the
-turn fails or gives nothing (E3), the post, an audit row (E7), the owner's
-full copy (E5), then the probe count and warning (E4).
+The turn never joins the request queue, never resumes a session, and its
+tools come from the read-only selection the caller builds.
 """
 
 from __future__ import annotations
@@ -32,12 +24,9 @@ from .probe import DailyCounter, is_probe
 
 log = logging.getLogger(__name__)
 
-#: Longest DM sent to the turn, as in mametchi (text[:4000]).
 MAX_QUESTION_CHARS = 4000
-#: Longest text kept per audit field, as in mametchi (question[:2000]).
 MAX_AUDIT_CHARS = 2000
-#: Lines an organisation's instructions append to every answer (mametchi
-#: dropped its Vooster line the same way, bot.py:7253).
+#: Lines an organisation's instructions append to every answer.
 _NOISE_MARKS: tuple[str, ...] = ("Vooster",)
 _JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -103,22 +92,20 @@ class DmReplyService:
     def __init__(
         self,
         *,
-        # (prompt) -> the turn's result. Runs the engine with read-only tools.
+        # Runs the engine with read-only tools.
         run_turn: Callable[[str], TurnResult],
-        # (channel, text): posts to the DM itself.
         post: Callable[[str, str], object],
         audit: Callable[..., None],
         notices: NoticeCatalog,
         daily_limit: int,
         # The owner's DM. None sends no digest or warning.
         notify_owner: Callable[[str], object] | None = None,
-        # Wraps the engine call in the shared concurrency slot (A16).
+        # Wraps the engine call in the shared concurrency slot.
         slot: Callable[[], AbstractContextManager[None]] = nullcontext,
         # (user) -> the <recent_channels> block for that person, or "".
         context: Callable[[str], str] = lambda user: "",
         # (channel, user, text) -> the <dm_history> block of earlier messages
-        # in this DM, or "". Without it each turn saw only the newest line
-        # (2026-11-16: "그걸 어떻게 보는데?" answered as if out of nowhere).
+        # in this DM, or "". Without it each turn sees only the newest line.
         history: Callable[[str, str, str], str] = lambda channel, user, text: "",
         probe_warn_at: Sequence[int] = (2, 5),
         clock: Callable[[], float] = time.time,
@@ -163,9 +150,7 @@ class DmReplyService:
             self._record_probe(channel, user, text or "", day)
 
     def _answer(self, channel: str, user: str, text: str) -> DmAnswer:
-        # 2026-11-19: the DM turn had csv_post_from_sql but no channel to give
-        # it, so a 568-row list request ended "목록은 아직 뽑지 못했어요".
-        # The coordinate lets the turn upload files into this DM itself.
+        # The channel lets the turn upload files into this DM itself.
         prompt = (
             f"<dm_channel>{channel}</dm_channel>\n"
             + self._context(user) + self._safe_history(channel, user, text)
@@ -197,8 +182,8 @@ class DmReplyService:
         return True
 
     def _digest(self, user: str, answer: DmAnswer, question: str, reply: str, fallback: bool) -> None:
-        """The full text both ways, not a summary (mametchi 2026-11-03: a
-        summary rewrote the original and hid what was actually said)."""
+        """The full text both ways, not a summary: a summary rewrote the
+        original and hid what was actually said."""
         if self._notify_owner is None:
             return
         body = self._notices.render(

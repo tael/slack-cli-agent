@@ -1,14 +1,8 @@
 """Web console metrics collection, backed by the new store (SQLite + StatePaths).
 
-The original dashboard (mametchi-slack-bot/dashboard/metrics.py) read four
-separate sources: audit.jsonl, sessions.db, postmortems.json, channels.json.
-Here those collapse into state.db (audit/sessions/reviews tables) plus
-ChannelRegistry, so this queries the DB directly instead of re-parsing files.
-
-The new audit "request" payload doesn't carry the user id, question/answer
-text, cost, turn count, or tool names that the original had. Metrics that
-depend on those are left as None (or grouped under not_applicable) rather
-than filled with 0 or an estimate.
+The audit "request" payload doesn't carry the user id, question/answer text,
+cost, turn count, or tool names. Metrics that depend on those are left as None
+(or grouped under not_applicable) rather than filled with 0 or an estimate.
 """
 
 from __future__ import annotations
@@ -48,9 +42,8 @@ from ..storage.database import Database
 
 KST = timezone(timedelta(hours=9))
 
-# The snapshot is rewritten every health_interval_sec. A threshold shorter than
-# that period marks every bot stale for part of each cycle, so the bar is
-# derived from the profile and allows two missed writes.
+# The snapshot is rewritten every health_interval_sec, so a threshold shorter
+# than that period marks every bot stale for part of each cycle.
 SNAPSHOT_STALE_CYCLES = 2.5
 SLOW_SEC = 300
 
@@ -59,21 +52,13 @@ CCUSAGE_TIMEOUT_SEC = 20
 
 _NO_USER_ID = "감사 기록에 사용자 식별자가 없다"
 
-# usage.by_user / usage.turns_median were added to the audit record after it
-# already had traffic — sca-qi5.2. Rows written before that carry neither
-# field at all, so a 0 count in the window can mean "not instrumented yet"
-# as easily as "really zero". _usage_field_first_seen() tells them apart the
-# same way quality.tracked_since does for incident kinds; those entries
-# are removed from the dict dynamically once a field's first appearance is known.
+# Rows written before a field existed carry it not at all, so a 0 count in the
+# window can mean "not instrumented yet" as easily as "really zero".
+# _usage_field_first_seen() tells them apart.
 NOT_APPLICABLE_REASONS: dict[str, str] = {
     "usage.by_user": _NO_USER_ID,
-    # Unit price differs by model and changes over time — computing a total
-    # here would bake in a stale rate with no way to tell when it applied.
-    # Token counts (usage.tokens) are recorded instead; deriving cost from
-    # those is left to a reporting layer that can date its price table.
-    # The cost shown is the engine's own costUSD per model (A14), never one
-    # computed here from a price table. An engine that reports none (codex,
-    # gemini) keeps this reason.
+    # The cost shown is the engine's own costUSD per model, never one computed
+    # here from a price table. An engine that reports none keeps this reason.
     "usage.cost_total_usd": "감사 기록에 엔진이 보고한 모델별 비용이 없다",
     "usage.turns_median": "감사 기록에 턴 수가 없다",
     "usage.question_len_median": "감사 기록에 질문 원문이 없다",
@@ -87,8 +72,7 @@ NOT_APPLICABLE_REASONS: dict[str, str] = {
 }
 USAGE_BLOCK_NOT_APPLICABLE_REASON = "이 엔진의 사용량은 ccusage 가 세지 않는다"
 
-# Quality/reliability incident kinds this collector counts. REQUEST is the
-# baseline traffic kind, tallied separately by `_read_requests`.
+# REQUEST is the baseline traffic kind, tallied separately by `_read_requests`.
 _INCIDENT_KINDS: tuple[IncidentKind, ...] = (
     IncidentKind.LATE_ADDENDUM,
     IncidentKind.WRONG_ADDRESSEE,
@@ -131,7 +115,7 @@ def _byte_count(value: object) -> int | None:
 
     The audit takes whatever the recorder passed, so a bug upstream can leave
     NaN, a string or a negative here. Dropping the row keeps one unreadable
-    record from taking the whole console down (sca-ygd).
+    record from taking the whole console down.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -146,8 +130,8 @@ def _has_measured_tokens(usage: Mapping[str, Any]) -> bool:
     A failed engine call still writes a usage dict: gemini and codex build a
     Usage with no native data, which is all zeros with every field listed in
     `unavailable`. Counting it raises the sample without raising the sum, so
-    the average reads lower than it was (sca-y2s3). Records written before
-    the `unavailable` key existed have no way to say, and stay counted.
+    the average reads lower than it was. Records written before the
+    `unavailable` key existed have no way to say, and stay counted.
     """
     unavailable = usage.get("unavailable")
     if not isinstance(unavailable, list):
@@ -221,7 +205,7 @@ class MetricsCollector:
     def collect(self, days: int) -> dict[str, Any]:
         """Closes the connection it opens. The console polls every few
         seconds, and a leaked handle per request eventually exhausts the
-        process (127 open state.db handles in 5 hours, 2026-09-15)."""
+        process."""
         db = Database(self._profile.paths.database)
         try:
             return self._collect(db, days)
@@ -270,8 +254,6 @@ class MetricsCollector:
             "dm": dm,
         }
 
-    # --- 원천 읽기 -----------------------------------------------------
-
     def _read_requests(
         self, db: Database, cutoff: float
     ) -> tuple[list[dict[str, Any]], collections.Counter[str], list[dict[str, Any]]]:
@@ -295,7 +277,7 @@ class MetricsCollector:
             kind = normalize_kind(row["kind"])
             if kind == PAYLOAD_KIND:
                 # Parsed rather than only tallied: the sizes are the point of
-                # this kind, and a count alone answers nothing (sca-ygd).
+                # this kind, and a count alone answers nothing.
                 try:
                     사이즈 = json.loads(row["payload"])
                 except json.JSONDecodeError:
@@ -322,7 +304,7 @@ class MetricsCollector:
         return out, incidents, payloads
 
     def _model_spend(self, db: Database, cutoff: float) -> dict[str, Any]:
-        """Per-model tokens and engine-reported cost in the window (A14).
+        """Per-model tokens and engine-reported cost in the window.
 
         Request, review, watch-check and engine-spend rows carry the session-cumulative
         table. Rows from LOOKBACK_SEC before the window are read too, only so
@@ -353,7 +335,7 @@ class MetricsCollector:
 
     def _watch_verdicts(self, db: Database, cutoff: float) -> dict[str, int]:
         """Counts how published replies landed on the watch question in the
-        window, by the `verdict` field of each watch_verdict row (J9).
+        window, by the `verdict` field of each watch_verdict row.
 
         watch_verdict is baseline traffic, so _read_requests only tallies it
         by kind; the per-verdict breakdown lives in the payload and is read
@@ -378,7 +360,7 @@ class MetricsCollector:
         return counts
 
     def _dm(self, db: Database, cutoff: float) -> dict[str, Any]:
-        """Non-owner DM traffic in the window (E7): rows per dm_ kind, the
+        """Non-owner DM traffic in the window: rows per dm_ kind, the
         model's classes, how many got the fixed notice, the people who
         wrote and the probe count. Reads payloads, so a bad row is skipped
         rather than counted."""
@@ -442,12 +424,12 @@ class MetricsCollector:
         `turns`, `truncated` or `context_reset` key at all (regardless of
         value), unbounded by the window.
 
-        These two fields were added to the audit record after request
-        traffic already existed (sca-qi5.2), so a row can be missing the
-        key entirely rather than carrying an empty/None value — presence of
-        the key, not truthiness of the value, marks when instrumentation
-        started. Without this, a window that predates the change would read
-        as "0 사용자" instead of "collection hadn't started yet".
+        These fields were added to the audit record after request traffic
+        already existed, so a row can be missing the key entirely rather than
+        carrying an empty/None value — presence of the key, not truthiness of
+        the value, marks when instrumentation started. Without this, a window
+        that predates the change would read as "0 사용자" instead of
+        "collection hadn't started yet".
         """
         rows = db.connect().execute(
             "SELECT at, payload FROM audit WHERE kind = ? ORDER BY id", (REQUEST_KIND,)
@@ -496,8 +478,7 @@ class MetricsCollector:
     def _count_corrections(self) -> int | None:
         """Counts both directories. New lines go to `learned`, but a bot that ran
         before the two sources were split still has its old ones under
-        `knowledge`; reading only one would drop the count at that date
-        (sca-jl4.5).
+        `knowledge`; reading only one would drop that count.
         """
         paths = self._profile.paths
         found = False
@@ -510,8 +491,6 @@ class MetricsCollector:
             found = True
             total += sum(1 for line in text.splitlines() if line.startswith("- "))
         return total if found else None
-
-    # --- 지표 계산 -------------------------------------------------------
 
     def _bot_fields(
         self, field_first_seen: Mapping[str, float], model_spend: Mapping[str, Any],
@@ -535,7 +514,6 @@ class MetricsCollector:
             "display_name": self._profile.display_name,
             "engine": engine.type,
             "default_model": engine.model,
-            # A13 부터 소유자 대화도 채널 model 이나 기본 model 로 돈다.
             # model_owner 는 부검 기본값으로만 남아 있어 부검 모델을 보인다.
             "postmortem_model": engine.model_for_postmortem(),
             "not_applicable": not_applicable,
@@ -610,8 +588,8 @@ class MetricsCollector:
             for r in sorted(failed, key=lambda x: str(x.get("ts_kst") or ""), reverse=True)[:10]
         ]
         incidents = [{"kind": kind, "count": count} for kind, count in incident_counts.most_common()]
-        # The key is absent on rows written before sca-l279, so a 0 here would
-        # read the same as "the count hadn't started yet" (sca-gcc1).
+        # The key is absent on older rows, so a 0 here would read the same as
+        # "the count hadn't started yet".
         truncated_tracked = "truncated" in field_first_seen
         truncated = sum(1 for r in requests if r.get(TRUNCATED_RAW_KEY) is True)
         context_reset_tracked = "context_reset" in field_first_seen
@@ -708,11 +686,9 @@ class MetricsCollector:
                 IncidentKind.PROGRESS_UNKNOWN_TOOL.value, 0
             ),
             "blocks_resplit": incident_counts.get(IncidentKind.BLOCKS_RESPLIT.value, 0),
-            # NOWATCH 판정률 (J9): per-verdict breakdown + explicit-decision rate.
             "nowatch": nowatch_block,
-            # Per sca-qi5.1 item 5: None means this kind has never fired in
-            # this store, so a 0 count in the window can't be told apart
-            # from "not instrumented yet" without this.
+            # None means this kind has never fired in this store, so a 0 count
+            # in the window can't be told apart from "not instrumented yet".
             "tracked_since": tracked_since,
         }
 
@@ -778,8 +754,8 @@ class MetricsCollector:
             "user_count": len(by_user_counter) if user_tracked_since else None,
             "by_model": [{"model": m, "count": n} for m, n in by_model.most_common()],
             "by_effort": [{"effort": e, "count": n} for e, n in by_effort.most_common()],
-            # Engine-reported cost, summed per model from each row's own
-            # spend (A14). The advisor model is its own line here.
+            # Engine-reported cost, summed per model from each row's own spend.
+            # The advisor model is its own line here.
             "cost_total_usd": model_spend.get("cost_total_usd"),
             "cost_median_usd": model_spend.get("cost_median_usd"),
             "cost_by_day": list(model_spend.get("cost_by_day") or []),
@@ -797,7 +773,7 @@ class MetricsCollector:
             "tokens_sample": seen,
             # None means this field has never been recorded in this store —
             # a 0 count above can't otherwise be told apart from "not
-            # instrumented in this window yet". Per sca-qi5.2.
+            # instrumented in this window yet".
             "tracked_since": {
                 "by_user": _kst(field_first_seen["by_user"]) if user_tracked_since else None,
                 "turns_median": _kst(field_first_seen["turns_median"]) if turns_tracked_since else None,
@@ -825,9 +801,8 @@ class MetricsCollector:
         """How much text each engine call carried, and how much of it was paid
         again on a resumed turn.
 
-        replayed_instruction_bytes_total is what sca-ygd is about: with the
-        instructions folded into the prompt, every resume pays for them again,
-        and that sum is what a cap would have to act on.
+        With the instructions folded into the prompt, every resume pays for
+        them again, which is what replayed_instruction_bytes_total sums.
         """
         by_engine: collections.Counter[str] = collections.Counter()
         by_transport: collections.Counter[str] = collections.Counter()
@@ -982,7 +957,7 @@ class MetricsCollector:
     def _ccusage_covers_engine(self) -> bool:
         """ccusage reports Claude Code's own consumption. Asking the engine
         rather than naming it keeps a new engine from silently inheriting
-        another engine's numbers (sca-cs0). An engine we don't know about is
+        another engine's numbers. An engine we don't know about is
         treated as not covered."""
         if self._covered is None:
             registry = registry_for_profile(self._profile)
@@ -1049,7 +1024,7 @@ class MetricsCollector:
 def _explicit_model(conf: ChannelConfig | None) -> str:
     """The model the channel names itself, empty when it inherits the default.
 
-    Same order as AccessPolicy.model_for (A13): an advisor channel runs on its
+    Same order as AccessPolicy.model_for: an advisor channel runs on its
     executor, and an advisor without an executor falls back to the default,
     not to the channel's model.
     """

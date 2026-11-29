@@ -1,14 +1,8 @@
 """Decides what kind of message a Slack event represents.
 
-Filtering by `subtype`/`bot_id` used to live separately in four places
-with different criteria — the socket listener accepted file-attached
-messages as new human input, but recovery, addendum collection, and
-transcripts all rejected anything with a subtype. A request with a
-file attachment was only processed when it arrived live over the
-socket; the same request during a restart was lost.
-
 Centralizing this here means there's exactly one place to update the
-accepted subtype list.
+accepted subtype list, so a file-attached message cannot count as new
+human input on one path and not on another.
 """
 
 from __future__ import annotations
@@ -19,8 +13,7 @@ from typing import Any
 #: Subtypes that still count as new human input despite carrying one.
 #: `file_share` is a message with an attached file; `thread_broadcast` is a
 #: thread reply also sent to the channel -- the same person talking, not a
-#: new kind of event. Matches mametchi bot.py `HUMAN_SUBTYPES`. This is the
-#: only definition; `guard.mentions` imports it (A15).
+#: new kind of event.
 HUMAN_SUBTYPES = frozenset({"file_share", "thread_broadcast"})
 
 

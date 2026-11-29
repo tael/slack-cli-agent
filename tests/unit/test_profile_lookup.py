@@ -131,7 +131,7 @@ class Test진입점_조립:
         code = SlackCliAgent().run(["preflight", "--profile", "봇"], stdout=out)
         # 점검 자체는 통과해도 되고 실패해도 된다. 확인하는 것은 프로필을 읽어
         # 점검을 돌렸다는 것이다. 못 찾으면 ConfigError 를 잡아 2 가 나오고
-        # 점검 보고가 한 줄도 안 나온다(코덱스 2차 리뷰).
+        # 점검 보고가 한 줄도 안 나온다.
         assert code != 2, out.getvalue()
         assert "기동" in out.getvalue()
 

@@ -1,10 +1,8 @@
 """Per-channel progress for one day's learning batch.
 
-Marking a day done regardless of per-channel failures lost that channel's
-learning permanently; retrying the whole day instead re-analyzed the channels
-that already succeeded, every tick (sca-b4o). Progress is therefore tracked per
-channel: a later tick only re-analyzes what is still outstanding, and the day's
-proposal is rebuilt from stored results plus the new ones.
+Progress is tracked per channel: a later tick only re-analyzes what is still
+outstanding, and the day's proposal is rebuilt from stored results plus the new
+ones.
 """
 
 from __future__ import annotations
@@ -19,9 +17,7 @@ from pathlib import Path
 
 from .decoder import ChannelAnalysisResult
 
-# How many times a plain analysis failure is retried before the day gives up on
-# that channel. Without a ceiling a permanently broken channel keeps the day
-# incomplete, and schedule.py keeps offering it every tick.
+# Without a ceiling a permanently broken channel keeps the day incomplete.
 MAX_ATTEMPTS = 3
 
 
@@ -40,7 +36,6 @@ class FailureKind(StrEnum):
     def waits_for_approval(self) -> bool:
         """Whether this clears by itself once someone acts, rather than by retrying.
 
-        인증 실패도 사람이 다시 로그인하거나 엔진 전환을 승인해야 풀린다.
         재시도 횟수를 깎으면 그 채널이 사람 손이 닿기 전에 포기된다.
         """
         return self in (FailureKind.USAGE_LIMIT, FailureKind.AUTH_FAILURE)
@@ -78,8 +73,8 @@ class ChannelFailure:
     kind: FailureKind
     detail: str
     #: Counts consecutive plain failures only. A usage limit is exempt from the
-    #: ceiling, so letting it increment this would make one limit hit eat into
-    #: the retries a plain failure is entitled to (sca-b4o review).
+    #: ceiling, so letting it increment this would eat into the retries a plain
+    #: failure is entitled to.
     attempts: int = 1
     #: None means it may be tried on the next tick.
     next_retry_at: datetime | None = None
@@ -107,9 +102,8 @@ class ChannelFailure:
 
     @classmethod
     def from_dict(cls, channel: str, data: Mapping[str, object]) -> ChannelFailure:
-        # Every key is required and every value is validated here. Repairing a
-        # broken field in place would leave the day looking finished, and the
-        # policy for an unreadable file is to re-analyze it (sca-b4o review).
+        # Repairing a broken field in place would leave the day looking
+        # finished; the policy for an unreadable file is to re-analyze it.
         return cls(
             channel=channel,
             kind=FailureKind(_as_str(data["kind"])),
@@ -120,8 +114,7 @@ class ChannelFailure:
 
 
 def _as_str(value: object) -> str:
-    # str() would accept anything, which makes the readable=False policy vacuous
-    # for every scalar in the file (sca-b4o review).
+    # str() would accept anything, making the readable=False policy vacuous.
     if not isinstance(value, str):
         raise TypeError(f"문자열이 아닙니다 : {value!r}")
     return value
@@ -182,10 +175,10 @@ class DayProgress:
     failures: Mapping[str, ChannelFailure] = field(default_factory=dict)
     notified: frozenset[str] = frozenset()
     #: Channels whose analysis has already gone out. Announcing only the round
-    #: that just ran loses a channel whose delivery failed (sca-b4o review).
+    #: that just ran loses a channel whose delivery failed.
     announced: frozenset[str] = frozenset()
     #: False when the file existed but couldn't be read. An unreadable day must
-    #: not look finished, or it drops out of the retry candidates (sca-b4o review).
+    #: not look finished, or it drops out of the retry candidates.
     readable: bool = True
 
     def pending(self, channels: Iterable[str], now: datetime) -> tuple[str, ...]:
@@ -201,7 +194,7 @@ class DayProgress:
 
         A message that never went out counts as outstanding: marking the day
         done takes it out of the schedule's candidates for good, so the
-        undelivered summary would never be retried (sca-b4o review).
+        undelivered summary would never be retried.
         """
         if not self.readable:
             return False
@@ -213,9 +206,9 @@ class DayProgress:
         """Whether the day has retries left but none of them may run yet.
 
         A waiting day must yield its turn, or a day held open by a usage limit
-        keeps older unfinished days from ever being picked (sca-b4o review). A
-        message that has not gone out is work the day can do right now, so it
-        is not waiting on anything.
+        keeps older unfinished days from ever being picked. A message that has
+        not gone out is work the day can do right now, so it is not waiting on
+        anything.
         """
         if self.unannounced_results() or self.unnotified_failures():
             return False
@@ -291,7 +284,7 @@ class DayProgress:
         overlap = sorted(set(completed) & set(failures))
         if overlap:
             # Such a channel is never re-analyzed yet holds the day open, so the
-            # day is picked again on every tick with nothing to do (sca-b4o review).
+            # day is picked again on every tick with nothing to do.
             raise ValueError(f"완료와 실패에 함께 있는 채널 : {overlap}")
         return cls(
             day=day, completed=completed, failures=failures,
@@ -324,7 +317,7 @@ class ProgressStore:
             return DayProgress.from_dict(day, data)
         except (OSError, ValueError, KeyError, TypeError):
             # The worst case has to be re-analyzing channels that already
-            # succeeded — never treating the day as finished (sca-b4o review).
+            # succeeded — never treating the day as finished.
             return DayProgress(day=day, readable=False)
 
     def is_waiting(self, day: str, now: datetime) -> bool:
@@ -335,7 +328,7 @@ class ProgressStore:
 
         The schedule only looks at today and yesterday on its own, so a day
         held open by a usage limit would roll out of range and never be
-        retried once approval arrives (sca-b4o review).
+        retried once approval arrives.
         """
         if not self._dir.is_dir():
             return ()

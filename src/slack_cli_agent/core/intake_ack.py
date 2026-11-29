@@ -65,14 +65,13 @@ def read_plan(path: Path | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-#: The planner has no tools, so an ack that denies a named product's existence or ownership is a guess stated as fact.
+#: The planner has no tools, so an ack that denies a named product's existence or ownership
+#: is a guess stated as fact.
 _DENIAL_RE = re.compile(r"(제품|서비스|모델|회사|앱|이름)[은는이가]?\s*(아니|아닌|없|존재하지)")
 #: Posted in place of such an ack, so the user still gets a first message.
 NEUTRAL_ACK = "요청에 적힌 이름이 무엇인지 먼저 확인할게요"
-#: 2026-11-27 rnd-pe팀-private: the planner (no tools) wrote "주기 자동 실행은 이
-#: 턴에서 설정할 수 없어요" while the turn itself went on to arm the hourly
-#: report. A first message cannot know what the turn can do, so a sentence that
-#: claims inability or a permission limit is dropped from the ack.
+#: A first message cannot know what the turn will turn out to be able to do, so a sentence
+#: claiming inability or a permission limit is dropped from the ack.
 _CAPABILITY_DENIAL_RE = re.compile(
     r"수\s*없(어|습|다|음|는)|불가(능|해|하|합|입|예)|못\s*(해|하|합|드)|권한\s*(밖|이\s*없)"
 )
@@ -137,10 +136,8 @@ class IntakeAck:
         alive: Callable[[], bool | None] | None = None,
     ) -> None:
         self._resolve_plan = resolve_plan
-        # 2026-11-25 private-taeil: the asker deleted the question mid-turn.
-        # The final answer was withheld (origin_deleted) but the ack had
-        # already gone up, and with its parent gone it stood alone in the
-        # channel. ``alive`` is checked right before the ack posts; only a
+        # The asker can delete the question mid-turn, leaving the ack alone in the channel
+        # with its parent gone. ``alive`` is checked right before the ack posts; only a
         # definite deletion (False) skips, an unknown (None) still posts.
         self._alive = alive
         #: ts of each message the ack put up, so a later origin_deleted can

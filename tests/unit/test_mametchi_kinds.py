@@ -11,9 +11,7 @@ from slack_cli_agent.observability.mametchi_kinds import (
     MAMETCHI_KIND_UNPORTED,
 )
 
-# Collected 2026-11-07 from mametchi-slack-bot *.py `audit(kind=...)` calls
-# and the distinct kinds in ~/.mametchi/logs/audit.jsonl. "" is the kindless
-# request row.
+# "" is the kindless request row.
 MAMETCHI_KINDS = frozenset({
     "", "awaiting_reply", "blocks_rejected", "board_closed", "channel_join",
     "control_tag_leak", "debug_trace_format", "delegation_accepted",

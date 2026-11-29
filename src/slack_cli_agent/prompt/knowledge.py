@@ -12,18 +12,15 @@ from pathlib import Path
 # request text contains one of the trigger words listed after it; files
 # without this marker are always loaded.
 WHEN_MARK = "<!-- when:"
-#: A line the nightly learner appended ("- ... <!-- learn:2026-10-22 -->").
-#: These are dated incident notes, not standing rules, and they were 41% of
-#: an owner turn's always-loaded knowledge (135KB of 330KB, 2026-11-07 실측).
-#: Every API call in a turn re-reads the whole system prompt, and a 159k-token
-#: cached prefix measured 6.4-8.5s per call against 1.1-2.2s for a 2.8k one,
-#: so they leave the prompt and stay one Grep away in the file they live in.
+#: A line the nightly learner appended ("- ... <!-- learn:... -->").
+#: These are dated incident notes, not standing rules, so they leave the
+#: prompt and stay one Grep away in the file they live in.
 LEARN_MARK = "<!-- learn:"
 
 #: The wiki index the knowledge mirror writes into `knowledge/` for a loader
 #: that could not read `wiki/index.md` itself. Once the loader reads the index,
 #: this copy would put the same text in the prompt twice, so it is skipped
-#: whenever the index itself is there (H5).
+#: whenever the index itself is there.
 WIKI_INDEX_MIRROR = "_위키목차.md"
 
 _SKIPPED_HEADER = (
@@ -33,7 +30,7 @@ _SKIPPED_HEADER = (
 )
 #: Left out for lack of room, not for lack of relevance. Kept apart from
 #: _SKIPPED_HEADER because telling the model "this didn't match your words"
-#: about a file that did match would be a lie (sca-ygd).
+#: about a file that did match would be a lie.
 BUDGET_OMITTED_HEADER = (
     "# 자리가 없어 싣지 못한 지식\n\n"
     "아래 파일은 지침 상한에 걸려 이번에는 싣지 않았다.\n"
@@ -43,7 +40,7 @@ _CHANNEL_HEADER = "# 이 채널의 지식\n\n앞에 적힌 것과 다르게 적�
 #: A per-bot channel rule that the knowledge mirror must not overwrite. The
 #: mirror copies a sibling bot's `knowledge/` over this bot's every night, so a
 #: rule meant for one bot only lives in `local/` instead and loads last, over
-#: everything the mirror could have replaced (마메치 load_persona 대응).
+#: everything the mirror could have replaced.
 _LOCAL_HEADER = (
     "# 이 봇만의 채널 규정\n\n앞에 적힌 것과 다르게 적힌 항목이 있으면 여기를 따른다.\n\n"
 )
@@ -72,7 +69,7 @@ class KnowledgeDocument:
     #: Loaded because its `when:` words matched this request, not on every
     #: turn. The system prompt puts these after the fixed sections so the
     #: part every request in a channel shares stays byte-identical for the
-    #: prompt cache (S4 2nd round, KnowledgeSection part="selected").
+    #: prompt cache.
     selected: bool = False
 
     @property
@@ -80,7 +77,6 @@ class KnowledgeDocument:
         return len(self.text.encode("utf-8"))
 
 
-#: KnowledgeLoader.knowledge_selection parts.
 KNOWLEDGE_ALL = "all"
 KNOWLEDGE_FIXED = "fixed"
 KNOWLEDGE_SELECTED = "selected"
@@ -99,18 +95,16 @@ class KnowledgeLoader:
         defer_learn_lines: bool = True,
     ) -> None:
         # True keeps learner-appended lines out of the prompt and leaves a
-        # pointer to grep them (LEARN_MARK). False is the pre-2026-11-07 shape.
+        # pointer to grep them (LEARN_MARK).
         self._defer_learn_lines = defer_learn_lines
         self._persona_file = persona_file
         self._knowledge_dir = knowledge_dir
         self._domain_file = domain_file
-        # None means this bot has no separate learned directory, which is the
-        # shape every caller had before the two sources were split.
         self._learned_dir = learned_dir
         # None means this bot keeps no mirror-exempt overlay. When set, a
         # `<channel>.md` here loads last, after knowledge and learned, so it wins
         # over anything the nightly mirror could have replaced. Channel-scoped
-        # only: common `_*.md` belongs in the mirrored `knowledge/` (sca).
+        # only: common `_*.md` belongs in the mirrored `knowledge/`.
         self._local_dir = local_dir
         # Common knowledge files named after one of these (stem with its
         # leading "_" stripped, e.g. "_metabase.md" -> "metabase") load even
@@ -141,8 +135,7 @@ class KnowledgeLoader:
 
         Whole documents rather than a character cut: a knowledge file is one
         unit of meaning and cutting it mid-sentence detaches the exception from
-        the rule it belongs to. None means no cap, which is the shape every
-        caller had before the budget existed (sca-ygd).
+        the rule it belongs to. None means no cap.
         """
         return self.knowledge_selection(channel_slug, prompt, budget)[0]
 
@@ -153,19 +146,16 @@ class KnowledgeLoader:
         """The text plus what the budget left out, for the caller that has to
         report it. A budget of 0 or less renders nothing at all -- printing the
         omission list there would add bytes to a prompt that already has none
-        to spare (리뷰 2026-09-19).
+        to spare.
 
         `part` narrows it to the documents that load on every turn
         (KNOWLEDGE_FIXED) or to the ones this request's words picked plus the
         list of the ones they did not (KNOWLEDGE_SELECTED). The two together
         carry what KNOWLEDGE_ALL carries.
 
-        `chat` is a chat channel's request (`mode: chat` or `chat: active`),
-        which loads the way mametchi load_persona did (bot.py:3596): learner
-        lines stay in, and `always_skills` does not pull in a topic file its
-        `when:` words did not match. Both were added for work turns; in a
-        chat channel they cut the incident notes the old bot answered from
-        and added lookup guidance it never had (2026-11-10 비교)."""
+        `chat` is a chat channel's request (`mode: chat` or `chat: active`):
+        learner lines stay in, and `always_skills` does not pull in a topic
+        file its `when:` words did not match."""
         documents, skipped = self.documents(channel_slug, prompt, chat=chat)
         if part == KNOWLEDGE_FIXED:
             documents, skipped = tuple(d for d in documents if not d.selected), ()
@@ -220,7 +210,7 @@ class KnowledgeLoader:
     def _wiki_index(self) -> list[KnowledgeDocument]:
         """The wiki index with `~/` paths spelled out. Read takes absolute paths
         only, so a `~/.<bot>/persona/wiki/<page>.md` left as written is a page
-        the model cannot open (마메치 load_persona 의 replace 대응)."""
+        the model cannot open."""
         if self._wiki_dir is None:
             return []
         index = self._wiki_dir / "index.md"
@@ -251,10 +241,8 @@ class KnowledgeLoader:
                 text = _read_or_none(common)
                 if text is None:
                     # An iCloud symlink target that is not downloaded yet raises
-                    # OSError 11, and raising here stopped every request in the
-                    # bot until the file came back (2026-11-24 11:15-11:17,
-                    # 요청 3건 실패). One unreadable knowledge file is a gap in
-                    # the prompt, not a reason to answer nothing.
+                    # OSError 11. One unreadable knowledge file is a gap in the
+                    # prompt, not a reason to answer nothing.
                     skipped.append(common)
                     continue
                 triggers = self._triggers(text)
@@ -300,9 +288,8 @@ def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
     moved = len(lines) - len(kept)
     if moved == 0:
         return doc
-    # No line count: a learned line added at night changed the number and
-    # with it the system prompt from ~38 KB on, so every new thread rewrote
-    # the whole cached block (2026-11-12, orchestration E).
+    # No line count: a learned line added at night changed the number and with
+    # it the system prompt, so every new thread rewrote the whole cached block.
     note = (
         "\n(학습 기록은 지침에서 뺐다. 이 주제의 과거 정정이 필요하면 "
         f"Grep 으로 {doc.path} 에서 키워드와 'learn:' 을 찾는다.)\n"
@@ -313,8 +300,8 @@ def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
 def _read_or_none(path: Path) -> str | None:
     """None when the file is not there to read. A slug migration renames this
     file while a request is being served, so exists() then read_text() can hit
-    the gap between the two (sca-8aow), and a missing knowledge file must not
-    stop the reply."""
+    the gap between the two, and a missing knowledge file must not stop the
+    reply."""
     try:
         return path.read_text(encoding="utf-8")
     except OSError:
@@ -354,7 +341,7 @@ def _within_budget(
 
     The size measured is the rendered text, headers and blank lines included.
     Counting document bodies alone let the omission note push the result past
-    the budget it was supposed to keep (리뷰 2026-09-19).
+    the budget it was supposed to keep.
     """
     if budget is None:
         return list(documents), []

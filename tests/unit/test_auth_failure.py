@@ -150,7 +150,6 @@ class Test클로드_API_상태코드_401:
     않는다.
     """
 
-    #: 2026-11-07 마메치 운영 로그의 실제 result 이벤트에서 키만 추렸다.
     운영결과: ClassVar[dict[str, object]] = {
         "type": "result", "subtype": "success", "is_error": True,
         "api_error_status": 401, "terminal_reason": "api_error",

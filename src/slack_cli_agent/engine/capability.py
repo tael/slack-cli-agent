@@ -2,7 +2,6 @@
 # asked for. claude takes an exact tool allowlist, codex takes a sandbox mode,
 # agy takes --dangerously-skip-permissions and enforces nothing. A caller that
 # builds allowed_tools and assumes it holds is right on one engine of the three.
-#
 # The three axes stay separate on purpose. An exact allowlist and a read-only
 # sandbox are not stronger and weaker forms of one thing -- the first limits
 # which tools exist, the second limits what the process may touch.
@@ -20,16 +19,14 @@ class ToolRestriction(StrEnum):
     #: Exact for the built-in set, per server for MCP. claude's --tools closes
     #: built-ins by name, but MCP tools only close with a per-server wildcard:
     #: a server holding one allowed tool stays open whole and its other tools
-    #: are left to the approval rules (2026-09-20 measurement, sca-6ewc). Below
-    #: EXACT_ALLOWLIST because the allowlist does not hold at tool granularity
-    #: there (sca-vo05).
+    #: are left to the approval rules. Below EXACT_ALLOWLIST because the
+    #: allowlist does not hold at tool granularity there.
     SERVER_SCOPED_ALLOWLIST = "server_scoped_allowlist"
     EXACT_ALLOWLIST = "exact_allowlist"
     #: No tools at all -- the allowlist taken to zero, so it belongs at the
     #: top of this axis rather than on one of its own. Only claude holds it,
-    #: with --disallowedTools=* (2026-09-19 measurement: the debug log stops
-    #: loading tools and tool_use never appears). Denying tools by name is
-    #: not this -- the model reaches the same file through another tool.
+    #: with --disallowedTools=*. Denying tools by name is not this -- the
+    #: model reaches the same file through another tool.
     ALL_FORBIDDEN = "all_forbidden"
 
 
@@ -62,8 +59,8 @@ class EngineCapabilities:
     instruction_boundary: InstructionBoundary = InstructionBoundary.UNAVAILABLE
 
 
-#: Axis names, as the dataclass fields spell them. Here rather than in the
-#: runner so a caller can name an axis without importing the run path.
+#: Here rather than in the runner so a caller can name an axis without
+#: importing the run path.
 TOOL_AXIS = "tool_restriction"
 ISOLATION_AXIS = "execution_isolation"
 BOUNDARY_AXIS = "instruction_boundary"
@@ -77,7 +74,7 @@ class ExecutionRequirements:
     instruction_boundary: InstructionBoundary | None = None
     #: Axes the caller will give up if the engine can't hold them, provided the
     #: downgrade is recorded. Per axis rather than one flag: a tool-only setting
-    #: must not also lower isolation, which is a separate guarantee (sca-igu).
+    #: must not also lower isolation, which is a separate guarantee.
     #: Empty by default -- a default-on relief valve is the same as no
     #: enforcement, since nobody turns it off.
     downgradable_axes: frozenset[str] = frozenset()

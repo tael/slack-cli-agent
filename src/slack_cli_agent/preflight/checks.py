@@ -36,7 +36,7 @@ from ..engine.mcp_health import broken_mcp_servers, foreign_bot_mcp_paths, forei
 from ..engine.registry import default_registry
 from .check import CheckResult, PreflightCheck, PreflightContext
 
-#: Group and other bits. A login file readable past its owner is not isolated.
+#: A login file readable past its owner is not isolated.
 _SHARED_BITS = stat.S_IRWXG | stat.S_IRWXO
 
 
@@ -83,7 +83,7 @@ class WorkdirCheck(PreflightCheck):
 
     def run(self, ctx: PreflightContext) -> CheckResult:
         # Compared as paths, not strings: a string prefix reads
-        # /Users/example-work as living inside /Users/example (sca-2wt).
+        # /Users/example-work as living inside /Users/example.
         home = Path.home().resolve()
         targets = [ctx.profile.work_root, *(ctx.profile.work_root / d for d in self._extra_dirs)]
         bad: list[str] = []
@@ -133,7 +133,7 @@ class ChannelUserToolsCheck(PreflightCheck):
 
     A mistyped key grants nothing and logs nothing — the person just never
     gets the tool. Tool names themselves aren't checked: what counts as a
-    valid one differs per engine (sca-34o).
+    valid one differs per engine.
     """
 
     name: ClassVar[str] = "channel_user_tools"
@@ -155,7 +155,7 @@ class UsageCheckCommandCheck(PreflightCheck):
     """Checks the operator's usage check command can actually be run.
 
     A wrong path only shows up as an hourly warning in the log, which nobody
-    reads. `fatal=False` — the bot answers fine without this check (sca-3p7).
+    reads. `fatal=False` — the bot answers fine without this check.
     """
 
     name: ClassVar[str] = "usage_check_command"
@@ -189,9 +189,8 @@ class ProfileUnknownKeysCheck(PreflightCheck):
     `from_dict` takes the keys it knows and drops the rest, and
     `RuntimeSettings.override` ignores unknown `settings` keys the same way.
     A key that is one character off therefore boots fine with its feature
-    off, which looks exactly like not configuring it at all -- sca-39c was
-    that shape. `fatal=False`: a typo is not a reason to keep the bot down
-    (sca-4dr).
+    off, which looks exactly like not configuring it at all. `fatal=False`:
+    a typo is not a reason to keep the bot down.
     """
 
     name: ClassVar[str] = "profile_unknown_keys"
@@ -232,7 +231,7 @@ class OwnerSettingsInertCheck(PreflightCheck):
     applying. `fatal=False` — this only prevents misreading the config, it
     doesn't block boot.
 
-    A channel's `model` (and `advisor.executor`) is not checked: since A13
+    A channel's `model` (and `advisor.executor`) is not checked:
     AccessPolicy.model_for applies it to the owner too, so warning about it
     would say the opposite of what happens.
 
@@ -261,12 +260,11 @@ class ChannelSettingsReadableCheck(PreflightCheck):
     """Warns at boot about channel values the read path could not read.
 
     The read path parses every channel on every request, so it falls back to
-    the safe side for a bad value rather than stopping unrelated channels
-    (sca-xe0). That leaves only a log line, which nobody opens. This is the
-    one place the operator is told the file says something the code ignores.
+    the safe side for a bad value rather than stopping unrelated channels.
+    That leaves only a log line, which nobody opens. This is the one place
+    the operator is told the file says something the code ignores.
 
-    fatal=False -- the affected channel already runs on the strict fallback,
-    and taking the bot down for one typo is what this issue removed.
+    fatal=False -- the affected channel already runs on the strict fallback.
     """
 
     name: ClassVar[str] = "channel_settings_readable"
@@ -299,11 +297,11 @@ class ToolAllowlistEnforcementCheck(PreflightCheck):
     claude passes it to the CLI as an allowlist. Codex takes a sandbox mode --
     a different axis, not a weaker allowlist -- and agy enforces nothing. The
     fact belongs at configuration time: recording it per request would repeat
-    the same sentence on every request that bot ever serves (sca-dyb.11).
+    the same sentence on every request that bot ever serves.
 
     A claude profile with an MCP server attached is reported too: the
-    allowlist drops to server granularity for every request on it (sca-qqtl),
-    and calling that "enforced" states more than the bot can hold.
+    allowlist drops to server granularity for every request on it, and
+    calling that "enforced" states more than the bot can hold.
 
     fatal=False -- running without an allowlist is a choice an operator may
     have made knowingly, and blocking boot would take the bot down for it.
@@ -348,7 +346,7 @@ class McpCredentialCheck(PreflightCheck):
 
     Resolution happens when the engine command is built, so an unresolved
     reference would surface as one failed request at a time rather than as
-    a configuration problem (sca-dn4).
+    a configuration problem.
     """
 
     name: ClassVar[str] = "mcp_credentials"
@@ -437,8 +435,7 @@ class EngineSettingsCheck(PreflightCheck):
 
     claude reads these through --settings, which build_command assembles per
     request. A broken file therefore passes boot and fails every request
-    after it, and the requester only sees a failure reaction. The original
-    exits at startup when its settings file is missing (bot.py:7133).
+    after it, and the requester only sees a failure reaction.
 
     Absent is a warning, not fatal: a freshly installed bot has no
     operational files yet. Present but unreadable is fatal -- the operator
@@ -456,7 +453,7 @@ class EngineSettingsCheck(PreflightCheck):
             # Merged rather than per file: the deny baseline lives on the
             # document a turn runs under, so reading the files one by one
             # would leave it to be taken at that level's first request
-            # instead of here (sca-e34p).
+            # instead of here.
             for level in TrustLevel:
                 load_merged_settings(common, paths.engine_settings(f"claude.{level.name.lower()}"))
         except ConfigError as e:
@@ -483,7 +480,7 @@ class EngineHomeCredentialCheck(PreflightCheck):
     Splitting CODEX_HOME/HOME per bot works, but a fresh directory has no
     login in it and the engine then fails only when a request arrives —
     the bot looks alive and answers nothing. Which files an engine needs
-    is declared on its environment policy (sca-kos.6).
+    is declared on its environment policy.
     """
 
     name: ClassVar[str] = "engine_home_credentials"
@@ -504,7 +501,7 @@ class EngineHomeCredentialCheck(PreflightCheck):
             try:
                 # Built, not just read: an engine that has no per-bot home
                 # concept rejects home_dir here, and reading CREDENTIAL_FILES
-                # alone would call that profile bootable (코덱스 리뷰).
+                # alone would call that profile bootable.
                 policy(profile_name=ctx.profile.name, home_dir=spec.home_dir)
             except ConfigError as exc:
                 bad.append(f"{label} 엔진 : {exc}")
@@ -543,27 +540,16 @@ class EngineHomeCredentialCheck(PreflightCheck):
                 bad.append(f"{label} 엔진 자격 파일의 권한을 600 으로 바꿔라 : {path}")
             elif not mode & stat.S_IRUSR:
                 # Nobody-can-read is as broken as everybody-can-read: the
-                # engine fails at request time either way (코덱스 리뷰).
+                # engine fails at request time either way.
                 bad.append(f"{label} 엔진 자격 파일을 소유자가 읽을 수 없다 : {path}")
         return bad
-
-
-# ---------------------------------------------------------------------------
-# 마메치 check.py 기동 점검의 이식. 아래 9종은 그 소스를 읽고 관측 동작에
-# 맞춰 일반화한 것이다 — 조직 특화 값(어떤 낱말이 어떤 도구를 약속하는지,
-# 어떤 서버 이름이 같은 시스템을 가리키는지, 등급 체계 자체)은 생성자
-# 주입점으로 남겨 조직이 채우도록 하고, 공통 골격에는 박지 않는다.
-# ---------------------------------------------------------------------------
 
 
 def _undefined_name_lines(tree: ast.AST) -> dict[str, int]:
     """Names referenced (``Load``) that nothing in the module ever defines.
 
-    Mirrors the two-pass walk the original ``check.py`` does over ``bot.py``:
-    collect every name assignment, def, import, argument, except-binding and
-    comprehension target first, then flag any ``Load`` not in that set. A
-    plain compile only catches a bad name once execution reaches that line;
-    this catches it before the process starts (코덱스 리뷰 — 원본 참고).
+    A plain compile only catches a bad name once execution reaches that line;
+    this catches it before the process starts.
     """
     import builtins as _builtins
 
@@ -613,11 +599,10 @@ class CoreImportCheck(PreflightCheck):
 
     worker and ingress import `core.application` only after the suite reports
     기동 가능. A broken core (a syntax error, a missing dependency, an
-    exception at module level) therefore passed every check and then died with
-    an ImportError, exit code 1, which launchd answers with a restart every
-    10 seconds. Restarting does not fix a broken install, so the failure has
-    to surface here, where a fatal result becomes EX_CONFIG (78) and run.sh
-    leaves a block marker.
+    exception at module level) would otherwise pass every check and then die
+    with an ImportError, which launchd answers with a restart. Restarting does
+    not fix a broken install, so the failure has to surface here, where a
+    fatal result becomes EX_CONFIG and run.sh leaves a block marker.
     """
 
     name: ClassVar[str] = "core_import"
@@ -737,13 +722,7 @@ class SourceTreeCheck(PreflightCheck):
 class CompileCheck(PreflightCheck):
     """`py_compile`s every configured plugin module before boot.
 
-    Parity with the original `apply.sh`/`restart.sh` gate `python -m
-    py_compile bot.py`, which refused to restart the bot on a syntax error.
-    The org-written code imported at boot here is the set of `profile.plugins`
-    modules, not one monolithic file, so each is compiled in turn.
-
-    This sits deliberately *before* `PluginAstCheck` in the suite — the same
-    order `apply.sh` ran `py_compile` and then `check.py`. It matters: an
+    This sits deliberately *before* `PluginAstCheck` in the suite: an
     `ast.parse` of broken source raises `SyntaxError`, and PluginAstCheck
     treats that as "can't read, not my job" and passes (its concern is
     undefined names, not whether the file compiles). So without this check a
@@ -789,10 +768,8 @@ class PluginAstCheck(PreflightCheck):
 
     A syntax error is caught at compile time; an undefined name is not — it
     passes `python -m py_compile` and blows up the first time the branch that
-    references it actually runs, which may be long after boot (sca parity
-    with the original `check.py`'s scan of `bot.py`). Here the equivalent
-    org-written code loaded at boot is a plugin module, not a single
-    monolithic file, so each `profile.plugins` entry is scanned in turn.
+    references it actually runs, which may be long after boot. Each
+    `profile.plugins` entry is scanned in turn.
 
     Degrades to a pass when a module can't be found or its source can't be
     read: locating the module is `PluginLoader`'s job, and this check must
@@ -872,10 +849,7 @@ class CodexConfigLoadCheck(PreflightCheck):
     with the arguments this bot would actually pass — a bad MCP server
     block only shows up when something calls `codex mcp list` against it.
     Left unchecked, the first real request is where that surfaces, as a
-    silently missing tool rather than a boot failure (parity with the
-    original `check_codex_config_loads()`, minus the org-specific extra
-    CLI flags it passed — those are the caller's own arguments to add via
-    a subclass or a plugin-supplied check, not this package's concern).
+    silently missing tool rather than a boot failure.
     """
 
     name: ClassVar[str] = "codex_config_load"
@@ -893,7 +867,7 @@ class CodexConfigLoadCheck(PreflightCheck):
         bad: list[str] = []
         for spec in targets:
             home_dir = spec.home_dir
-            assert home_dir is not None  # narrowed by the filter above
+            assert home_dir is not None
             config = home_dir / "config.toml"
             if not config.exists():
                 bad.append(f"Codex 설정 없음 : {config}")
@@ -938,9 +912,7 @@ class McpScriptOwnershipCheck(PreflightCheck):
     never receives the profile object a bot-side check reads from. Any path
     it needs is written straight into the script, and copying one bot's
     server to start another's carries that path along silently -- the clone
-    posts to Slack, or returns data, under the original bot's identity
-    (parity with the original `check_mcp_ownership()`; sca found this exact
-    shape costing six days of undetected cross-posting).
+    posts to Slack, or returns data, under the original bot's identity.
 
     Comparison needs another profile to compare against, which only exists
     once this profile was itself loaded from a file -- a profile built in
@@ -1007,8 +979,8 @@ class PromptToolConsistencyCheck(PreflightCheck):
     ("I can search the web") has to work for every principal too. If the
     tool that feature needs only lives in an owner-only extra list, the
     first non-owner who asks gets a refusal the bot then has to explain,
-    which risks explaining internal configuration to them (parity with the
-    original `check_prompt_tools()`). Which words promise which tools is
+    which risks explaining internal configuration to them. Which words
+    promise which tools is
     org-specific persona writing, not something this package should guess
     at, so both the promise table and what counts as "the common tool list"
     are constructor arguments -- empty by default, meaning nothing is
@@ -1055,8 +1027,7 @@ class DuplicateMcpSystemCheck(PreflightCheck):
     When two servers answer for the same system, which one a request lands
     on is whichever the model happens to pick, and the two don't always
     return the same shape of answer -- a field present on one is silently
-    missing from the other's response (parity with the original
-    `check_duplicate_systems()`, which hardcoded `jira`/`confluence`). Which
+    missing from the other's response. Which
     server names refer to the same system is org knowledge this package has
     no way to infer from a bare name, so the grouping table is a
     constructor argument -- empty by default, meaning nothing is grouped
@@ -1094,7 +1065,7 @@ class FullDiskAccessCheck(PreflightCheck):
     A turn that touches a protected folder makes macOS pop a "python3.13
     wants to access another app's data" dialog, and that read then blocks
     until a person at the keyboard clicks it -- on a headless bot, nobody
-    ever will (parity with the original `check_fda()`). Granting Full Disk
+    ever will. Granting Full Disk
     Access ahead of time avoids the dialog, but the grant is tied to one
     binary's exact path, and `uv`-managed interpreters move when `uv`
     re-provisions one, silently invalidating a grant that still looks fine
@@ -1173,12 +1144,8 @@ class ScriptCapabilityGradeCheck(PreflightCheck):
     outside the allowed set or a script that isn't actually there.
 
     A shell tool with no declared tier is reachable by whatever default the
-    permission system falls back to, which on more than one occasion was
-    wide open rather than closed -- a new operational script four different
-    times reached everyone's turn before anyone meant it to (parity with the
-    original `check_capabilities()`; the cross-check against a specific
-    allowlist constant it also did is org-specific wiring left for the
-    caller's own check). The directory and registry file are constructor
+    permission system falls back to, which can be wide open rather than
+    closed. The directory and registry file are constructor
     arguments; either being unset means there's nothing declared yet to
     check against, not a failure.
     """
@@ -1240,8 +1207,8 @@ class SlackApiRegistrationCheck(PreflightCheck):
     validation the higher-level client would have done -- it passes syntax
     and name-reference checks just as easily misspelled as correct, and a
     method that silently doesn't work in the context it's called from (a
-    thread, say) only shows up once nobody is watching the error logs
-    (parity with the original `check_slack_api()`). Which files make these
+    thread, say) only shows up once nobody is watching the error logs.
+    Which files make these
     calls and where the registry lives are constructor arguments; with
     neither given there's nothing to scan yet, not a failure.
     """

@@ -1,9 +1,8 @@
 """Renders a learning proposal as human-readable text.
 
-Two renderings exist because the admin-command view and the batch DM
-historically ordered sections differently (writing style / corrections /
-channel knowledge vs. writing style / channel knowledge / corrections); this
-keeps each order under its own method name rather than unifying them.
+Two renderings exist because the admin-command view and the batch DM order
+sections differently; each order keeps its own method name rather than being
+unified.
 """
 
 from __future__ import annotations
@@ -38,9 +37,8 @@ class ProposalRenderer:
     def render_batch_summary(
         self, proposal: LearningProposal, failures: Sequence[ChannelFailure],
     ) -> str:
-        """The batch DM. Failures show regardless of whether anything was picked —
-        a channel that failed used to disappear whenever another one succeeded
-        (sca-b4o).
+        """The batch DM. Failures show regardless of whether anything was picked,
+        or a channel that failed disappears whenever another one succeeds.
         """
         body = self.render_summary(proposal)
         if not failures:

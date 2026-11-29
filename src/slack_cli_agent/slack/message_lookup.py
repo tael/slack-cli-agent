@@ -3,9 +3,7 @@
 conversations.history doesn't return thread replies, and review
 reactions almost always land on one, so this uses conversations.replies
 — which returns the thread containing the message, and the message
-itself when it has no thread. The original bot.py did the same; the
-rewrite switched to history and reviews then silently found nothing
-(2026-09-15).
+itself when it has no thread.
 """
 
 from __future__ import annotations

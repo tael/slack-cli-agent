@@ -3,10 +3,6 @@ and whether the bot's last message was left awaiting a reply.
 
 The regexes are shaped to avoid backtracking blowup; see the comments
 on REACTION_WORD for why no alternative there gets its own `+`.
-
-ELAPSED_LINE strips the timing footer before checking for a question.
-It comes from core.markers rather than the guard layer, since gate has
-no reason to depend on guard.
 """
 
 from __future__ import annotations
@@ -17,16 +13,12 @@ from slack_cli_agent.core.markers import ELAPSED_LINE
 
 # Matches the bot's own text ending in a question mark or a Korean
 # question-ending suffix.
-# 2026-11-10 : 질문 문장을 굵게("**진행할까요?**") 쓰므로 끝의 강조 기호도 건너뛴다
+# 질문 문장을 굵게("**진행할까요?**") 쓰므로 끝의 강조 기호도 건너뛴다
 ASKED_BACK = re.compile(r"(?:[?？]|까요|을까|ㄹ까|나요|린가요|드릴까)[\s.!*_~]*$")
 
 # A plain-statement way of leaving a decision to the human, without a
-# question mark (bot.py:8251-8264, 2026-09-19). "진행할지 말씀 주시면 그때
-# 실행하겠습니다." isn't a question by ASKED_BACK's pattern, so a "좋아"
-# answering it got discarded as a reaction — this workspace's default way of
-# asking for approval is the plain-statement form, not a question mark.
-# Second-line defense: the model's own `[[ASK]]` tag (core/markers.py) is
-# the first.
+# question mark. "진행할지 말씀 주시면 그때 실행하겠습니다." isn't a question by
+# ASKED_BACK's pattern, so a "좋아" answering it is discarded as a reaction.
 AWAITING_DECISION = re.compile(
     r"(?:말씀\s*(?:주시면|주세요|주시는\s*대로|부탁)"
     r"|알려\s*주(?:시면|세요)"
@@ -37,14 +29,11 @@ AWAITING_DECISION = re.compile(
     r"[^\n]{0,40}$"
 )
 
-# Reaction words that don't expect a reply. A message made up only of
-# these is just an acknowledgment.
-#
+# Reaction words that don't expect a reply.
 # No alternative here gets its own `+`. REACTION_ONLY wraps this whole
 # group in `+` below, so an inner `+` would produce a form like
 # (?:ㅋ+)+, where the number of ways to split the same string doubles
-# per character. Repetition is expressed only via the outer `+` — "오오오"
-# still matches, as the alternative "오" repeated three times.
+# per character.
 REACTION_WORD = (
     r"(?:오|와|우와|헐|아|어|음|흠|네|넵|예|응|good|굿|"
     r"감사(?:합니다|해요|요)?|고맙(?:습니다|다)|반가(?:워요|워|웠어요)|"
@@ -57,17 +46,13 @@ REACTION_WORD = (
 # — including them would let this class overlap with the word
 # alternatives above and blow up backtracking.
 REACTION_GAP = r"[\s.!~,]*"
-# One or more reaction words strung together isn't something awaiting a reply.
 REACTION_ONLY = re.compile(rf"^\s*(?:{REACTION_WORD}{REACTION_GAP})+$")
-# Caps backtracking cost, not realistic input length. Keep this even
-# if REACTION_WORD grows more alternatives. Longer input just skips
-# the reaction check and falls through to answering — the safer
-# default.
+# Caps backtracking cost, not realistic input length. Longer input just
+# skips the reaction check and falls through to answering.
 REACTION_MAX_LEN = 120
 
-# A message entirely wrapped in one pair of parentheses, like
-# (딴생각) or (하품) — a self-directed aside, not something addressed
-# to the bot.
+# A message entirely wrapped in one pair of parentheses, like (딴생각) —
+# a self-directed aside, not something addressed to the bot.
 MUTTER_ONLY = re.compile(r"^[\(（].*[\)）]$", re.DOTALL)
 
 
@@ -78,17 +63,13 @@ class ResponseGate:
         """Decide whether to jump into a thread the bot wasn't addressed in.
 
         Filters by vocabulary, not length — Korean commands are short
-        ("올려", "보내", "취소해", none over 15 characters), and a
-        length cutoff dropped three real approvals in a row on
-        2026-08-25. Anything that isn't purely reaction words gets
-        forwarded to the model, including the judgment that this
-        isn't a place to speak up.
+        ("올려", "보내", "취소해"). Anything that isn't purely reaction
+        words gets forwarded to the model, including the judgment that
+        this isn't a place to speak up.
 
         `has_files` overrides every filter below, including the empty-text
-        and mutter-only checks (bot.py:8402-8417, 2026-10-22: "메시지가
-        없다고 입막음하면 안 된다" — a screenshot or file that answered a
-        question was silently dropped because the body alone looked empty
-        or reaction-only) (E7).
+        and mutter-only checks: a screenshot or file can answer a question
+        even when the body alone looks empty or reaction-only.
         """
         if has_files:
             return True
@@ -113,9 +94,9 @@ class ResponseGate:
     def asked_back(self, text: str) -> bool:
         """Whether the bot's last message was left awaiting a reply.
 
-        Strips the timing footer first — on 2026-09-02 a trailing "네"
-        after "지금 반영할까요." was misread as a reaction because the
-        footer sat between them.
+        Strips the timing footer first — otherwise a trailing "네" after
+        "지금 반영할까요." is misread as a reaction because the footer sits
+        between them.
 
         Checks both a question-ending suffix (ASKED_BACK) and the
         plain-statement approval request (AWAITING_DECISION) — either one

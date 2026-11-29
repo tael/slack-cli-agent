@@ -1,26 +1,10 @@
 """Chooses which environment variables to pass to an engine process.
 
-Ports two spots from the original bot.py:
-
-- codex_environment() (bot.py:1524) — Codex's environment, allowlist
-  style. Only a minimal PATH/LANG/HOME plus BOT_PROFILE and the
-  engine's own home path (CODEX_HOME) get through; Slack tokens and
-  other engines' credentials were never in the list to begin with.
-- _run_claude() (bot.py:1678-1681) — Claude's environment, originally
-  denylist style: copied the whole environment and stripped only
-  ANTHROPIC_API_KEY/ANTHROPIC_AUTH_TOKEN to force the OAuth token path.
-
-That denylist shape was re-examined for cross-bot isolation
-(2026-09-15, sca-kos.5) by listing this session's own os.environ key
-names. It let through CLAUDE_CODE_MESSAGING_SOCKET/_TOKEN (another
-Claude Code session's IPC channel), CLAUDE_CODE_SESSION_ID/CHILD_SESSION,
-SLACK_MCP_XOXC_TOKEN/XOXD_TOKEN, GEMINI_API_KEY, and other unrelated
-credentials — any parent-process variable not on the two-item denylist
-reaches the child unfiltered. ClaudeEnvironmentPolicy was switched to
-allowlist, the same shape as Codex/Gemini, so a new risky variable
-appearing in the parent process can't silently leak in; the OAuth token
-path is kept working by explicitly allowing CLAUDE_CODE_OAUTH_TOKEN
-through.
+Every engine's environment is allowlist style: only a minimal
+PATH/LANG/HOME plus BOT_PROFILE and the engine's own home path get
+through, so a risky variable appearing in the parent process can't
+silently leak in. Claude's OAuth token path is kept working by
+explicitly allowing CLAUDE_CODE_OAUTH_TOKEN through.
 
 Skipping the engine's own home path lets it fall through to the user's
 personal config, session, and auth — breaking isolation, which is the
@@ -43,11 +27,10 @@ from pathlib import Path
 
 from ..core.errors import ConfigError
 
-#: Fixed values that stop git and gh from waiting on a terminal (C11). A bot
+#: Fixed values that stop git and gh from waiting on a terminal. A bot
 #: turn has no one at the keyboard: a credential prompt or a gh confirmation
-#: holds the process until the turn timeout kills it. Ported from mametchi's
-#: turn_budget_env (bot.py). Not credentials, so every engine gets them, and
-#: they overwrite whatever the parent process had.
+#: holds the process until the turn timeout kills it. Not credentials, so
+#: every engine gets them, and they overwrite whatever the parent had.
 NON_INTERACTIVE_ENV: Mapping[str, str] = {
     "GIT_TERMINAL_PROMPT": "0",
     "GH_PROMPT_DISABLED": "1",
@@ -57,28 +40,25 @@ NON_INTERACTIVE_ENV: Mapping[str, str] = {
 #: Fixed on every claude turn. A headless turn ends at its result event, so a
 #: background task (Agent's default async launch, Bash run_in_background)
 #: comes back as a <task-notification> user row and a second result in the
-#: same process; the guard hooks read that row as human input and the turn's
-#: elapsed counts only the last result (2026-11-16 agent-exp-shinji run2).
-#: With this set the Agent call waits for its result and parallel calls in
-#: one response still overlap (run3, claude 2.1.325). Production transcripts
-#: had no run_in_background call in 378 sessions before this was set.
+#: same process; the guard hooks read that row as human input. With this set
+#: the Agent call waits for its result and parallel calls in one response
+#: still overlap.
 CLAUDE_SYNC_TASKS_ENV: Mapping[str, str] = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
 
 #: Seconds left at the end of a turn for writing the answer. Must equal
 #: guard/pretool/turn_budget.DEFAULT_WRAPUP_SEC; a test pins the two together.
 TURN_WRAPUP_SEC = 60
 
-#: Claude Code's MCP tool-call limit in ms when the parent sets none. Matches
-#: mametchi (bot.py MCP_TOOL_TIMEOUT 300000): slow Snowflake/CSV tools run up to
-#: 280 s inside, so the default would cut them off first.
+#: Claude Code's MCP tool-call limit in ms when the parent sets none. Slow
+#: Snowflake/CSV tools run long inside, so the default would cut them off
+#: first.
 DEFAULT_MCP_TOOL_TIMEOUT_MS = "300000"
 
 
 #: Comma-separated extra names the turn ID is also exported under, read from
 #: the bot process's own environment (the profile's run.sh). Helper scripts
-#: written for another runtime read the turn key under their own name --
-#: mametchi's mb_card.py writes MAMETCHI_TURN into its audit row -- and would
-#: otherwise log an empty turn (C10). The list itself is not passed on.
+#: written for another runtime read the turn key under their own name and
+#: would otherwise log an empty turn. The list itself is not passed on.
 TURN_ID_ALIASES_ENV = "SCA_TURN_ID_ALIASES"
 
 _ALIAS_NAME_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -94,7 +74,6 @@ _RESERVED_ALIAS_NAMES = frozenset({
 
 _log = logging.getLogger(__name__)
 
-#: 2026-11-15 오너 지시, /tmp 대신 봇 전용 tmp (#228 심링크 경로 불일치 후속).
 #: Files older than this under the bot's own tmp are pruned. mtime based.
 TMP_MAX_AGE_SEC = 7 * 24 * 3600
 #: Prune runs at most once a day; this file's mtime is the last run.
@@ -161,8 +140,8 @@ def _with_turn_id(
     guarded: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """Add TURN_ID ("channel:ts") when the runner stamped one: a turn writes it
-    as the apply-request marker's second line (reliability/restart.py), the
-    same as mametchi apply.sh with MAMETCHI_TURN. Not a credential.
+    as the apply-request marker's second line (reliability/restart.py). Not a
+    credential.
 
     Each valid name in SCA_TURN_ID_ALIASES gets the same value, so a wrapper
     launched from the engine's shell finds the turn under the name it reads.
@@ -198,7 +177,7 @@ class EngineEnvironmentPolicy(ABC):
     #: Login files the engine expects inside its home, as (path under
     #: home_dir, path under the operator's own home) pairs. A fresh
     #: per-bot home has none of them and the engine then fails at answer
-    #: time rather than at boot, so preflight reads this (sca-kos.6).
+    #: time rather than at boot, so preflight reads this.
     #: Paired so the place to copy from cannot drift from the place it
     #: goes. Empty means the engine keeps credentials elsewhere.
     CREDENTIAL_FILES: tuple[tuple[str, str], ...] = ()
@@ -225,10 +204,9 @@ class EngineEnvironmentPolicy(ABC):
     def _tmp_env(self, *, claude: bool = False) -> dict[str, str]:
         """TMPDIR (and CLAUDE_CODE_TMPDIR for claude) pointing at the bot's tmp.
 
-        2026-11-15 오너 지시, /tmp 대신 봇 전용 tmp (#228 심링크 경로 불일치
-        후속). claude ignores TMPDIR alone and writes background-task output
-        under CLAUDE_CODE_TMPDIR/claude-<uid>/<cwd slug>/<session>/tasks/
-        (measured 2026-11-15). Creating and pruning are best effort."""
+        claude ignores TMPDIR alone and writes background-task output under
+        CLAUDE_CODE_TMPDIR/claude-<uid>/<cwd slug>/<session>/tasks/.
+        Creating and pruning are best effort."""
         if self.tmp_dir is None:
             return {}
         try:
@@ -237,8 +215,8 @@ class EngineEnvironmentPolicy(ABC):
         except OSError:
             _log.warning("봇 tmp 생성 실패: %s", self.tmp_dir, exc_info=True)
         env = {"TMPDIR": str(self.tmp_dir)}
-        # finish_review.retired_name 이 <state_dir>/retired_names.txt 를 읽는다
-        # (2026-11-23 폐기 봇 언급 차단). 경로일 뿐 자격증명이 아니다.
+        # finish_review.retired_name 이 <state_dir>/retired_names.txt 를 읽는다.
+        # 경로일 뿐 자격증명이 아니다.
         env["SCA_STATE_DIR"] = str(self.tmp_dir.parent)
         if claude:
             env["CLAUDE_CODE_TMPDIR"] = str(self.tmp_dir)
@@ -256,7 +234,7 @@ class EngineEnvironmentPolicy(ABC):
 
 
 class CodexEnvironmentPolicy(EngineEnvironmentPolicy):
-    """Codex's process environment — allowlist, same as the original codex_environment()."""
+    """Codex's process environment — allowlist."""
 
     HOME_ENV_VAR = "CODEX_HOME"
     CREDENTIAL_FILES = (("auth.json", ".codex/auth.json"),)
@@ -295,12 +273,9 @@ class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
     _AGY_TOKEN = ".gemini/antigravity-cli/antigravity-oauth-token"
     #: Optional, not required: agy falls back to the macOS keychain
     #: ("Antigravity Safe Storage") when the file is absent, and the keychain
-    #: is per-login-user so overwriting HOME does not cut it off. Measured
-    #: 2026-11-24: 레이 answered 11:17-11:24 with no such file in its home and
-    #: none in ~/.gemini either, its engine log reading "keyringAuth: loaded
-    #: token ... ChainedAuth: authenticated via keyring". Requiring the file
-    #: made preflight exit 78 on the next restart and left the bot down with
-    #: an instruction to copy a file that does not exist anywhere.
+    #: is per-login-user so overwriting HOME does not cut it off. Requiring the
+    #: file made preflight exit 78 and left the bot down with an instruction to
+    #: copy a file that does not exist anywhere.
     OPTIONAL_CREDENTIAL_FILES = ((_AGY_TOKEN, _AGY_TOKEN),)
 
     def _base_env(self, source_env: Mapping[str, str]) -> dict[str, str]:
@@ -317,10 +292,7 @@ class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
 def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str] | None:
     """Re-read the Claude subscription token named by CLAUDE_ACCOUNT_FILE, per turn.
 
-    The launcher used to read the token once into CLAUDE_CODE_OAUTH_TOKEN, so
-    switching accounts (a bot account vs a personal one, e.g. when one hits its
-    usage limit) needed a restart. When CLAUDE_ACCOUNT_FILE names a file holding
-    an account name, the token is looked up as <dir>/<name> in each directory of
+    The token is looked up as <dir>/<name> in each directory of
     CLAUDE_TOKEN_DIRS (colon-separated) on every turn, so an external switcher
     only rewrites that one file. Any miss keeps the launcher's token. The token
     value is never logged. Returns (account name, token).
@@ -350,11 +322,8 @@ def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str] | None
 class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
     """Claude's process environment — allowlist, same shape as Codex/Gemini.
 
-    Was a denylist that copied the whole parent environment through
-    except ANTHROPIC_API_KEY/ANTHROPIC_AUTH_TOKEN. Converted to allowlist
-    for cross-bot isolation (see module docstring); CLAUDE_CODE_OAUTH_TOKEN
-    is explicitly carried through so the OAuth subscription auth path the
-    denylist was originally built for keeps working.
+    CLAUDE_CODE_OAUTH_TOKEN is explicitly carried through so the OAuth
+    subscription auth path keeps working.
     """
 
     #: Vars beyond the fixed PATH/LANG/HOME/BOT_PROFILE set that are
@@ -364,21 +333,16 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
     ADDITIONAL_ALLOWED_VARS: frozenset[str] = frozenset({
         "CLAUDE_CODE_OAUTH_TOKEN",
         # Without USER the CLI reports "Not logged in · Please run /login"
-        # even with HOME set (checked against the real CLI 2026-09-15).
-        # SHELL, LOGNAME and TMPDIR made no difference.
+        # even with HOME set.
         "USER",
         # guard/finish_review.py's built-in Stop hook reads these to decide
-        # block vs. release (time_left()) and to resolve whether the
-        # current channel requires an advisor call (resolve_advisor_channel:
-        # POST_CHANNEL is the current channel, ADVISOR_CHANNELS the set that
-        # requires one) or a code lookup before a doc-based answer
-        # (resolve_code_first_channel: CODE_FIRST_CHANNELS, G13). All read-only
-        # facts the hook needs, not credentials, so they're safe to let through
-        # the same allowlist as everything else here.
+        # block vs. release and to resolve whether the current channel
+        # requires an advisor call or a code lookup before a doc-based answer.
+        # Read-only facts the hook needs, not credentials.
         "TURN_DEADLINE",
         "TURN_DEADLINE_MONO",
-        # From turn_budget_env (C11): the wrap-up margin the PreToolUse guard
-        # subtracts, and Claude Code's own Bash timeout ceiling for this turn.
+        # The wrap-up margin the PreToolUse guard subtracts, and Claude Code's
+        # own Bash timeout ceiling for this turn.
         "TURN_WRAPUP_SEC",
         "BASH_MAX_TIMEOUT_MS",
         # MCP tool-call limit; defaulted below when the parent sets none.
@@ -391,19 +355,18 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # without 님 is caught too. A name, not a credential.
         "OWNER_NAME",
         # guard/pretool/plan_gate: the response number from which a call needs
-        # a `[계획]` block first. Set per turn by the pipeline (W4); a number.
+        # a `[계획]` block first. Set per turn by the pipeline.
         "PLAN_GATE",
         # The turn's tool list has Agent or Task, so guard hooks and the
-        # planner may name the profile's subagents (ToolSelection.can_delegate).
-        # "1" or absent.
+        # planner may name the profile's subagents.
         "AGENT_DELEGATION",
-        # guard/plan_start: planner model override (default haiku). A model name.
+        # guard/plan_start: planner model override (default haiku).
         "SCA_PLAN_MODEL",
         # guard/plan_start: JSON {workflow id: description} the planner
-        # classifies the request into (record only). Names and prose.
+        # classifies the request into.
         "SCA_PLAN_WORKFLOWS",
         # guard/plan_start: "1" asks the planner for intent, assumptions, ack
-        # and checks too (record only).
+        # and checks too.
         "SCA_PLAN_INTAKE",
         # guard/plan_start: "separate" or "combined" refines the request before
         # planning; SCA_PLAN_SOURCES is the JSON list of tool names this turn has.
@@ -418,7 +381,7 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PLAN_INTAKE_INJECT",
         # guard/plan_start: "2" asks for inputs/output instead of the v1 intake fields.
         "SCA_PLAN_INTAKE_SCHEMA",
-        # Stop hook plan-check switch and its own block cap (finish_review N6).
+        # Stop hook plan-check switch and its own block cap (finish_review).
         "SCA_PLAN_INTAKE_CHECK",
         # Stop hook v2 output check: "record" or "block" (finish_review).
         "SCA_PLAN_OUTPUT_CHECK",
@@ -444,7 +407,7 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_FIGURATIVE_MODEL",
         "SCA_FIGURATIVE_TIMEOUT",
         # Where the self-restart guard points a turn instead (apply-request
-        # marker) and which labels it treats as the bot itself (H3). Paths and
+        # marker) and which labels it treats as the bot itself. Paths and
         # launchd labels, not credentials.
         "RESTART_GUARD_MARKER",
         "RESTART_GUARD_LABELS",
@@ -559,7 +522,7 @@ def create_environment_policy(
 def turn_budget_env(
     timeout_sec: float, *, now_wall: float, now_monotonic: float,
 ) -> dict[str, str]:
-    """The turn deadline as env vars for the engine child process (A28).
+    """The turn deadline as env vars for the engine child process.
 
     The engine's own Stop hook (guard/finish_review.time_left) and the Bash
     PreToolUse guard (guard/pretool/turn_budget) both read TURN_DEADLINE_MONO
@@ -567,17 +530,12 @@ def turn_budget_env(
     TURN_DEADLINE (wall clock). Both are absolute epochs, not durations, so a
     child that re-reads them mid-turn still computes the right remaining time.
 
-    Ported from mametchi's MAMETCHI_TURN_DEADLINE[_MONO] (bot.py), renamed to
-    organization-neutral names. ClaudeEnvironmentPolicy's allowlist already
-    carries both names through, so stamping them here is all the child needs to
-    finish inside its budget rather than being killed mid-write at timeout.
+    ClaudeEnvironmentPolicy's allowlist already carries both names through, so
+    stamping them here is all the child needs to finish inside its budget
+    rather than being killed mid-write at timeout.
 
-    TURN_WRAPUP_SEC and BASH_MAX_TIMEOUT_MS come from mametchi too (C11). A
-    single Bash call may not use the wrap-up margin, so Claude Code's Bash
-    ceiling is the budget minus that margin, floored at 60 s as in bot.py.
-
-    A pure function (clocks are passed in, not read) so a test can assert the
-    exact deadline without touching the wall or monotonic clock.
+    A single Bash call may not use the wrap-up margin, so Claude Code's Bash
+    ceiling is the budget minus that margin, floored at 60 s.
     """
     usable = max(int(timeout_sec) - TURN_WRAPUP_SEC, 60)
     return {

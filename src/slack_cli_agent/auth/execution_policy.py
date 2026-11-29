@@ -3,7 +3,7 @@
 The check lives in EngineRunner, but the requirement has to be set where the
 request is assembled. Keeping that in one class rather than in pipeline
 branches means every caller that builds an EngineRequest -- pipeline, watch,
-review, learning -- asks the same question (sca-98k).
+review, learning -- asks the same question.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ class ExecutionPolicy:
 
     A Slack message, a trust level or a model's own output never does: the
     tool list is already decided by ToolPolicy from the trust level, and
-    re-reading it here would block the owner's ordinary requests on rei.
+    re-reading it here would block the owner's ordinary requests.
     """
 
     def requirements_for(

@@ -16,8 +16,7 @@ step as it goes:
 ``fail`` replans the remaining steps with one tool-less planner call, up to
 MAX_REPLANS times; past that the ledger halts and the step must be reported.
 
-Approval is enforced in code, not asked of the model (2026-11-28 owner
-decision 4A: payment, send and delete steps wait for approval in Slack):
+Approval is enforced in code, not asked of the model:
 
 - ``start`` refuses an approval step that is not approved
 - ``approve`` is refused in the turn that wrote the ledger and on any tier
@@ -59,9 +58,7 @@ REPLAN_TIMEOUT_SEC = 30.0
 OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch"})
 APPROVED_FLAG = "--approved"
-#: 2026-11-28 실제 사이트 시험 : 메인이 Playwright 스크립트를 직접 짜 browser 스킬의 승인
-#: 검사와 장부를 건너뛰고 주문을 완료했다. 장부가 살아 있는 동안 브라우저를 직접 다루는
-#: 코드는 막는다. 브라우저 동작은 browser 스킬 명령으로만 한다.
+#: 브라우저 동작은 browser 스킬 명령으로만 한다.
 DIRECT_BROWSER_MARKERS = ("playwright", "puppeteer", "connectovercdp", "chromium.connect", "9333", "devtools")
 
 PENDING, RUNNING, DONE, FAILED, SKIPPED = "pending", "running", "done", "failed", "skipped"
@@ -225,9 +222,6 @@ def command_prefix(path: Path) -> str:
     return " ".join(shlex.quote(p) for p in (sys.executable, str(HOOK_SCRIPT), "--ledger", str(path)))
 
 
-# ---- commands -------------------------------------------------------------
-
-
 class StepError(Exception):
     """A refused command; the message is shown to the model."""
 
@@ -259,7 +253,6 @@ def cmd_start(ledger: dict[str, Any], n: int) -> str:
 
 def cmd_done(ledger: dict[str, Any], n: int, note: str) -> str:
     step = _step(ledger, n)
-    # 2026-11-28 실제 사이트 시험 : start 없이 done 을 몰아 불러 승인 단계가 승인 없이 완료됐다.
     if step.get("status") != RUNNING:
         raise StepError(f"{n}단계는 시작되지 않았다. start {n} 을 먼저 부른다")
     step["status"] = DONE
@@ -293,7 +286,6 @@ def cmd_cancel(ledger: dict[str, Any]) -> str:
     return "남은 단계를 취소했다"
 
 
-#: 2026-11-28 owner decision 4A: only payment, send and delete steps wait.
 APPROVAL_RULE = (
     "- approval : 결제·구매 확정·송금, 제3자에게 가는 발송(메일, 다른 채널 메시지), 파일·데이터 삭제 단계만 true 다. "
     "조회, 입력, 페이지 이동, 로그인, git 커밋과 push 는 false 다\n"
@@ -376,9 +368,8 @@ def cmd_fail(ledger: dict[str, Any], n: int, reason: str, *, replanner: Any = _c
 def cmd_hold(path: Path, what: str, env: dict[str, str] | os._Environ[str]) -> tuple[int, str]:
     """A one-step approval ledger for a risky click the plan did not foresee.
 
-    2026-11-28 실제 사이트 시험 : 계획에 장부가 없자 봇이 --approved 를 스스로 붙여
-    주문을 완료했다. 이제 --approved 는 승인된 장부 단계가 있어야 통하고, 장부가 없으면
-    이 명령으로 승인 단계를 만든 뒤 답을 끝내 다음 소유자 말에서 승인받는다.
+    --approved 는 승인된 장부 단계가 있어야 통하고, 장부가 없으면 이 명령으로 승인
+    단계를 만든 뒤 답을 끝내 다음 소유자 말에서 승인받는다.
     """
     current = read(path)
     if current is not None and current.get("status") == "active":
@@ -426,9 +417,6 @@ def run_command(path: Path, argv: list[str], env: dict[str, str] | os._Environ[s
     return 0, out
 
 
-# ---- PreToolUse gate ------------------------------------------------------
-
-
 def _approved_click(command: str) -> bool:
     """The browser skill's approved flag on a browser command, not the word in a commit message."""
     return APPROVED_FLAG in command.split() and ("browser" in command or "$B" in command)
@@ -438,7 +426,7 @@ def _is_ledger_command(command: str) -> bool:
     return str(HOOK_SCRIPT) in command or "plan_steps.py" in command
 
 
-#: 스크립트를 실행하는 명령. 이것 없이 낱말만 들어간 grep 같은 조회는 막지 않는다.
+#: 이것 없이 낱말만 들어간 grep 같은 조회는 막지 않는다.
 INTERPRETERS = ("node", "python", "python3", "npx", "deno", "bun", "tsx")
 #: 이 아래 파일은 스킬과 봇 코드다. 고치는 일은 막지 않는다.
 CODE_HOMES = ("/skills/installed/", "/slack-cli-agent/")
@@ -456,9 +444,7 @@ def _runs_script(command: str) -> bool:
     return False
 
 
-#: 단계 실행 중 Bash 에 허용하는 명령 머리. 스킬 명령, 장부 명령, 읽기만 하는 명령이다.
-#: 2026-11-28 httpbin 신청 시험 : 장부를 건너뛰고 curl POST 로 바로 제출했다. 위험
-#: 동작을 하나씩 막는 대신, 장부가 도는 동안은 허용 목록 밖을 막는다.
+#: 위험 동작을 하나씩 막는 대신, 장부가 도는 동안은 허용 목록 밖을 막는다.
 STEP_BASH_HEADS = frozenset({
     "browser.mjs", "vault.sh", "$B", "$V", "ls", "cat", "head", "tail", "grep", "rg", "wc", "echo",
     "printf", "date", "pwd", "true", "test", "[",
@@ -469,7 +455,7 @@ def _step_bash_ok(command: str) -> bool:
     for segment in re.split(r"[;&|\n]+", command):
         words = segment.split()
         while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
-            words = words[1:]  # B=/path/browser.mjs
+            words = words[1:]
         if not words:
             continue
         head = words[0].strip("\"'")
@@ -494,8 +480,7 @@ def _script_text(command: str) -> str:
 
 def _direct_browser(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     if tool == "Bash":
-        # 파일로 저장만 하는 명령(cat > x.mjs <<EOF)도 본다. 저장과 실행을 나눠 부르면
-        # 실행 명령에는 표식이 없다. 실행 명령은 가리키는 스크립트 파일 내용까지 읽는다.
+        # 저장과 실행을 나눠 부르면 실행 명령에는 표식이 없다.
         writes_file = ">" in command
         if not _runs_script(command) and not writes_file:
             return False
@@ -533,8 +518,7 @@ def gate(data: dict[str, Any], env: dict[str, str] | os._Environ[str] | None = N
     command = str(tool_input.get("command") or "") if tool == "Bash" else ""
     if command and _is_ledger_command(command):
         return ""
-    # 2026-11-28 saucedemo 3차 시험 : 재계획 상한으로 장부가 halted 가 되자 가드가 꺼졌고,
-    # 봇이 Playwright 스크립트를 직접 돌렸다. 직접 조작 차단은 장부 상태와 무관하게 건다.
+    # 직접 조작 차단은 장부 상태와 무관하게 건다.
     if _direct_browser(tool, tool_input, command):
         return (
             "브라우저를 직접 다루는 스크립트는 쓰거나 실행하지 않는다. browser 스킬 명령(browser.mjs)으로 "
@@ -554,8 +538,7 @@ def gate(data: dict[str, Any], env: dict[str, str] | os._Environ[str] | None = N
             "approve 를 기록하고 진행한다. 지금은 멈추고 승인을 구한다"
         )
     turn = (env.get("TURN_ID") or "").strip()
-    # 단계를 실행하는 턴 : 계획을 세운 턴과 승인을 기록한 턴. 승인을 기다리는 동안 들어온
-    # 다른 요청 턴은 막지 않는다.
+    # 승인을 기다리는 동안 들어온 다른 요청 턴은 막지 않는다.
     running = not turn or turn in (ledger.get("turn"), ledger.get("approved_turn"))
     if running and tool not in READ_TOOLS and not _step_tool_ok(tool, tool_input, command):
         return (
@@ -566,8 +549,7 @@ def gate(data: dict[str, Any], env: dict[str, str] | os._Environ[str] | None = N
     if step is None or tool in READ_TOOLS:
         return ""
     if (env.get("TURN_ID") or "").strip() and env.get("TURN_ID") != ledger.get("turn"):
-        # 2026-11-28 두 턴 시험 : 승인 턴에서 approve 전에 executor 를 불러, executor 가
-        # 장부 거부를 받고 빈손으로 돌아왔다. 승인 기록이 먼저다.
+        # 승인 기록이 먼저다.
         if tool == "Agent" and tool_input.get("subagent_type") == "executor":
             return (
                 f"{step['n']}단계 '{step['do']}' 의 승인이 아직 장부에 없다. 소유자의 이번 말이 승인이면 "

@@ -1,11 +1,10 @@
-"""Supervisor that carries out a turn's apply request (H2).
+"""Supervisor that carries out a turn's apply request.
 
 A turn can't restart its own bot (reliability/restart.py), so it leaves an
 apply-request marker. This loop runs as its own launchd job, outside any
 turn's sandbox: it claims the marker by renaming it to apply-running,
-runs the pre-restart check if one is configured (H3, the py_compile and
-regression run mametchi apply.sh did inside the turn), kickstarts every
-service, and judges success by PID replacement. When nothing is left
+runs the pre-restart check if one is configured, kickstarts every service,
+and judges success by PID replacement. When nothing is left
 serving it runs the rollback step, if one is configured, and starts the
 services again. The outcome goes to the owner's DM.
 
@@ -13,9 +12,6 @@ It also writes the request itself when the install checkout moves on main,
 since not every bot sharing an editable install restarts after an update.
 That request waits until no job is running, so an update doesn't cut a turn
 short; past a ceiling it is written anyway, so a busy bot still updates.
-
-Until now mametchi watchdog.py take_over_sca_apply did this for the bot from
-another repository, so stopping mametchi would have taken it away.
 """
 
 from __future__ import annotations
@@ -34,25 +30,22 @@ from .restart import ApplyRequest, restart_confirmed, should_rollback
 
 log = logging.getLogger(__name__)
 
-#: A marker this young may still be mid-write. Same as watchdog.py.
+#: A marker this young may still be mid-write.
 APPLY_REQUEST_GRACE_SEC = 15.0
 #: An apply-running older than this was left by a supervisor that died
-#: mid-restart, and is claimed again. Longer than the worker's 360s exit
-#: timeout plus a rollback.
+#: mid-restart, and is claimed again.
 APPLY_RUN_TTL_SEC = 900.0
-#: How long to wait for new PIDs. kickstart -k makes the worker drain in-flight
-#: work (up to 330s) before it exits, so this exceeds launchd's ExitTimeOut.
+#: kickstart -k makes the worker drain in-flight work before it exits, so this
+#: exceeds launchd's ExitTimeOut.
 CONFIRM_TIMEOUT_SEC = 400.0
-#: Lines of a failed check's output carried into the DM.
 CHECK_TAIL_LINES = 15
 #: An ingress restart also ends that process's review threads. A "진행" row
-#: newer than this defers the restart (watchdog.py SCA_REVIEW_ACTIVE_SEC).
+#: newer than this defers the restart.
 REVIEW_ACTIVE_SEC = 1800.0
-#: How often the install checkout's HEAD is read again.
 INSTALL_CHECK_SEC = 60.0
 GIT_TIMEOUT_SEC = 5.0
 #: How long an install update waits for the worker to have no running job
-#: before it asks for the restart anyway. RuntimeSettings.restart_idle_max_wait_sec.
+#: before it asks for the restart anyway.
 RESTART_IDLE_MAX_WAIT_SEC = 1800.0
 
 GitRunner = Callable[[list[str]], str | None]
@@ -229,7 +222,7 @@ class ApplySupervisor:
             outcome = "check_failed" if not self._checked() else self._apply()
         finally:
             # Only apply-running: a request written while this ran is the next
-            # restart, and deleting it would drop it silently (apply-restart.sh).
+            # restart, and deleting it would drop it silently.
             self._running.unlink(missing_ok=True)
         self._report(outcome, request)
         return outcome
@@ -253,9 +246,7 @@ class ApplySupervisor:
 
         The request waits for a moment with no running job. Writing it makes
         the worker stop claiming, and the kickstart's TERM kills a turn that
-        outlasts the shutdown grace, which then reruns from scratch
-        (2026-11-07..11-13: four turns lost 2,981s). HEAD is read every
-        install_check_sec; the idle check runs on every tick.
+        outlasts the shutdown grace, which then reruns from scratch.
         """
         if self._git is None:
             return
@@ -358,9 +349,9 @@ class ApplySupervisor:
     def _changed_age(self, path: Path) -> float | None:
         """Time since the file was last written, renamed or touched.
 
-        A rename keeps st_mtime, so a request another supervisor (mametchi
-        watchdog.py) has just moved into apply-running still carries the
-        request's age, which after a long review deferral exceeds the TTL.
+        A rename keeps st_mtime, so a request another supervisor has just
+        moved into apply-running still carries the request's age, which after
+        a long review deferral exceeds the TTL.
         The rename does update st_ctime, so the newer of the two is used.
         """
         try:

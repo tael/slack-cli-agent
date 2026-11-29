@@ -40,7 +40,6 @@ def _engine(tmp_path: Path) -> CodexEngine:
     return CodexEngine(codex_profile(tmp_path), SETTINGS)
 
 #: 도구 출력에 크레딧 문구가 있고 다른 이유(스트림 끊김)로 실패한 턴.
-#: 봇이 이 리포나 마메치 bot.py 의 CODEX_CREDIT_HINTS 줄을 읽은 경우다.
 TOOL_OUTPUT_STDOUT = "\n".join([
     json.dumps({"type": "thread.started", "thread_id": "th-tool"}),
     json.dumps({"type": "item.completed", "item": {

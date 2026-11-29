@@ -21,14 +21,12 @@ class HttpDownloader:
         self._timeout = timeout
 
     def __call__(self, url: str) -> DownloadResult:
-        # Fetch the token on every call. Reading it once at construction
-        # would keep using a stale value after rotation.
+        # Reading the token once at construction would keep using a stale
+        # value after rotation.
         token = self._token_provider()
         request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-        # Let transport exceptions propagate. AttachmentStore.save() already
-        # wraps each downloader call in its own try/except and skips just
-        # that file, so catching here too would duplicate that decision and
-        # only add risk of leaking the token into a new error message.
+        # Let transport exceptions propagate. Catching here would risk
+        # leaking the token into a new error message.
         with self._opener(request, timeout=self._timeout) as response:
             data = response.read()
             raw_content_type = response.headers.get("Content-Type") or ""

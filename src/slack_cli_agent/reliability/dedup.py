@@ -2,9 +2,8 @@
 
 This sits in front of the queue's own `UNIQUE(channel, message_ts)`, which
 only prevents double-enqueueing — this catches the duplicate before it gets
-that far. Entries are kept in memory and cleared wholesale past `max_entries`;
-not a proper LRU, but the cap comfortably covers real-world redelivery
-windows (seconds to minutes).
+that far. Entries are kept in memory and cleared wholesale past
+`max_entries`; not a proper LRU.
 """
 
 from __future__ import annotations
@@ -33,7 +32,7 @@ class DeduplicationTracker:
 
         Slack ACKs the socket event before the handler runs, so a request the
         ingress failed to store is only recoverable if the redelivery isn't
-        suppressed here (sca-if6).
+        suppressed here.
         """
         with self._lock:
             self._seen.discard((channel, ts))

@@ -1,31 +1,18 @@
 """PreToolUse guard: one Bash call must not eat the whole turn.
 
-Ports the turn-budget judgment from mametchi's turn_budget_hook.py
-(read-only reference at ~/.mametchi/turn_budget_hook.py) as an engine
-built-in, so a bot built from this repo gets the same protection with zero
-profile config: the engine propagates the wall-clock time a turn is cut off
-at as TURN_DEADLINE (and, when available, the sleep-proof monotonic
-equivalent as TURN_DEADLINE_MONO -- engine/environment.py's
-ADDITIONAL_ALLOWED_VARS already allowlists both), and this hook denies a
-Bash call whose own `timeout` would run past what is left once a wrap-up
-margin is set aside. Whatever the Bash call is stuck on, it cannot eat a
-turn that never gets to send an answer.
+The engine propagates the wall-clock time a turn is cut off at as
+TURN_DEADLINE (and, when available, the sleep-proof monotonic equivalent as
+TURN_DEADLINE_MONO), and this hook denies a Bash call whose own `timeout`
+would run past what is left once a wrap-up margin is set aside. Whatever the
+Bash call is stuck on, it cannot eat a turn that never gets to send an answer.
 
 A call with no `timeout` is read as Claude Code's own default of 120s.
 `run_in_background` calls do not hold the turn open, so they are exempt.
 
-Differences from the mametchi original:
-- Env var names are this repo's organization-neutral TURN_DEADLINE /
-  TURN_DEADLINE_MONO, not mametchi's MAMETCHI_TURN_DEADLINE[_MONO] (same
-  reasoning as engine/environment.py's allowlist comment).
-- The judgment log path is opt-in (argv[1] or the TURN_BUDGET_LOG env var)
-  instead of a hardcoded ~/.mametchi/logs path, and is silently skipped
-  when neither is given -- this repo has no state-dir convention of its
-  own yet (see guard/finish_review.py's module docstring for the same
-  point about its own counter file).
+The judgment log path is opt-in (argv[1] or the TURN_BUDGET_LOG env var) and
+is silently skipped when neither is given.
 
-Standalone and import-free beyond the standard library, for the same
-reason observability/progress_hook.py is: invoked as
+Standalone and import-free beyond the standard library: invoked as
 ``<python> <this file> [log path]`` by the engine's own subprocess, whose
 environment is a deliberately minimal allowlist.
 
@@ -42,15 +29,13 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as observability/progress_hook.py's HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
 #: Claude Code's own default Bash timeout when a call doesn't pass one.
 DEFAULT_BASH_MS = 120_000
 
 #: Seconds reserved at the end of the turn for the model to read the Bash
-#: result and write/send an answer, after the Bash call itself finishes.
+#: result and write/send an answer.
 DEFAULT_WRAPUP_SEC = 60
 
 

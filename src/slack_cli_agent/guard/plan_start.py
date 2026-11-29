@@ -1,13 +1,9 @@
 """UserPromptSubmit hook: start the engine's plan call alongside the turn.
 
-2026-11-10 W5: plan_gate asked the model for a `[계획]` block and denied the
-third tool-calling response without one. All 15 runs ended in two denials
-and gave_up. Claude Code 2.1.321 writes a response's text and tool_use lines
-to the transcript 50-110 ms after its PreToolUse hook starts, so a plan
-written in the same response as the call is invisible to the hook, and the
-model wrote no text with its first call in 15 of 15 runs anyway
-(tasks/guchipachi-orchestration/plan_gate_rca.md). The plan is now made by
-code instead of being asked of the model.
+Claude Code writes a response's text and tool_use lines to the transcript
+after its PreToolUse hook starts, so a plan written in the same response as
+the call is invisible to the hook. The plan is made by code instead of being
+asked of the model.
 
 On each request of a turn the pipeline set PLAN_GATE for, this hook removes
 the previous request's plan files and starts a detached planner process,
@@ -57,25 +53,22 @@ PLAN_GATE_ENV = "PLAN_GATE"
 PLAN_NESTED_ENV = "SCA_PLAN_NESTED"
 #: Set inside the finish-review verify claude (finish_review.VERIFY_NESTED_ENV).
 VERIFY_NESTED_ENV = "SCA_VERIFY_NESTED"
-#: Set by the pipeline when this turn's tool list has Agent or Task. Only then
-#: may the planner name a worker; otherwise every branch's delegate is "none".
+#: Set by the pipeline when this turn's tool list has Agent or Task.
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
-#: Planner model override. haiku measured 4.3-6.6 s for four plans (RCA 재현 6).
 PLAN_MODEL_ENV = "SCA_PLAN_MODEL"
 DEFAULT_MODEL = "haiku"
-#: Planner call limit. Past this the turn is usually well under way.
+#: Past this the turn is usually well under way.
 TIMEOUT_SEC = 20.0
-#: Tail of the request handed to the planner. The pipeline's prompt carries
-#: thread history before the request itself, so the end matters most.
+#: The pipeline's prompt carries thread history before the request itself, so
+#: the end matters most.
 PROMPT_TAIL_CHARS = 12_000
 
 #: Set by the pipeline: JSON object ``{workflow id: description}`` of the
-#: candidates the planner may choose from. Absent or invalid means the planner
-#: classifies nothing and the plan file has no workflow fields.
+#: candidates the planner may choose from.
 WORKFLOWS_ENV = "SCA_PLAN_WORKFLOWS"
 #: Set by the pipeline to "1" when the profile's plan_intake is on: the plan
 #: also records the request's interpretation, assumed and missing inputs, an
-#: ack for the user, the expected output and checks. Absent or "0" means off.
+#: ack for the user, the expected output and checks.
 INTAKE_ENV = "SCA_PLAN_INTAKE"
 INTAKE_TEXT_FIELDS = ("intent", "ask", "expected_output", "ack")
 INTAKE_LIST_FIELDS = ("assumed", "missing")
@@ -97,11 +90,10 @@ OUTPUT_ITEMS_MAX = 6
 OUTPUT_ITEMS_SHORT_MAX = 2
 #: Set by the pipeline from the profile's plan_refine: "separate" runs one
 #: extra tool-less call that rewrites the request before the planner,
-#: "combined" asks the planner itself to refine first. Anything else is off.
+#: "combined" asks the planner itself to refine first.
 REFINE_ENV = "SCA_PLAN_REFINE"
 REFINE_MODES = ("separate", "combined")
 REFINE_FIELDS = ("refined", "resolved", "unresolved")
-#: Refine call limit in separate mode; on a miss the raw request is planned.
 REFINE_TIMEOUT_SEC = 15.0
 #: Set by the pipeline (with intake on): JSON list of the tool names this turn
 #: can use. The planner then picks `source` only from it.
@@ -118,15 +110,11 @@ STEPS_MAX = 12
 PLAN_STEPS_SCRIPT = Path(__file__).resolve().parent / "plan_steps.py"
 KST = timezone(timedelta(hours=9), "KST")
 WEEKDAYS = "월화수목금토일"
-#: The fallback workflow when the planner is not confident.
 FALLBACK_WORKFLOW = "deep"
 CONFIDENCES = ("low", "medium", "high")
-#: Resumed-turn context: the last N text messages of the transcript, each cut
-#: to a limit, and a limit on the whole block.
 CONTEXT_MESSAGES = 8
 CONTEXT_MESSAGE_CHARS = 600
 CONTEXT_TOTAL_CHARS = 5_000
-#: Only this much of the transcript's end is read to find them.
 CONTEXT_READ_BYTES = 400_000
 
 #: Agent worker names the flow note delegates to (profiles/agents/*.md).
@@ -511,16 +499,11 @@ def planner_prompt(
     return _PLANNER_HEAD + (_DELEGATE_WITH_WORKERS if delegation else _DELEGATE_NONE) + tail
 
 
-#: Without delegation, the default.
 SCHEMA: dict[str, Any] = schema(False)
 PLANNER_PROMPT = planner_prompt(False)
 
 
-#: Root-cause requests are never "short". On 2026-11-13 haiku planned a
-#: "서버 부하 관점으로 5why" request as short with no branches, so no plan was
-#: injected and the turn ran without workers (오너 지시 "5why를 short 단답형
-#: 으로 간주하면 안됨"). The prompt rule above asks for it; this pattern is the
-#: final check: a short verdict on such a request gets one more planner call.
+#: Root-cause requests are never "short".
 RCA_PATTERN = re.compile(
     r"5\s*-?\s*why|부검|rca\b|근본\s*원인|재발\s*방지|원인\s*(분석|규명|조사)",
     re.IGNORECASE,
@@ -543,10 +526,8 @@ _CONVERSATION_LINE = re.compile(r"^\[(?:\d{4}-\d{2}-\d{2} )?\d{1,2}:\d{2}(?::\d{
 
 
 def strip_request_header(prompt: str) -> str:
-    """The prompt without the bot-added request header. On 2026-11-27 the
-    planner read the watch note's example ("첫째_검사 | tail -40") as the
-    request and posted that reading as the ack. Kept as is when there is no
-    header or no conversation line after it."""
+    """The prompt without the bot-added request header. Kept as is when there
+    is no header or no conversation line after it."""
     if not prompt.lstrip().startswith(REQUEST_HEADER_TITLE):
         return prompt
     match = _CONVERSATION_LINE.search(prompt)
@@ -653,12 +634,9 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 #: Env var that makes start() plan inside the hook and return the plan as the
 #: prompt's additionalContext, before the first model response. Absent, empty
-#: or "0" keeps the detached planner. In A' replay (2026-11-16) the detached
-#: plan arrived after 2-5 direct tool calls and 2 of 9 runs called Agent twice
-#: in one response (tasks/shinji-workflow/h8-force-parallel/RESULT.md).
+#: or "0" keeps the detached planner.
 PLAN_SYNC_ENV = "SCA_PLAN_SYNC"
-#: Per planner call in sync mode. The prompt waits for it; planner elapsed was
-#: at most 13.5 s over 279 plan files (2026-11-16).
+#: Per planner call in sync mode. The prompt waits for it.
 SYNC_TIMEOUT_SEC = 15.0
 #: guard/pretool/plan_gate.py, loaded by path: both files run as scripts.
 PLAN_GATE_SCRIPT = Path(__file__).resolve().parent / "pretool" / "plan_gate.py"
@@ -855,10 +833,7 @@ def result_event(stdout: str) -> dict[str, Any] | None:
     """The result object of a CLI ``--output-format json`` run.
 
     The CLI emits either a single result object or an array of events ending
-    in one (engine/claude.py _result_event has the same rule). 2026-11-16: the
-    operator's verbose setting reached the plan call despite
-    --setting-sources "", and all 26 recorded plans were error:cli. The
-    2.1.325 CLI prints the array by default (N9, 2026-11-19).
+    in one (engine/claude.py _result_event has the same rule).
     """
     try:
         result = json.loads(stdout)
@@ -1001,7 +976,7 @@ NEUTRAL_ACK_TEXT = "요청에 적힌 이름이 무엇인지 먼저 확인할게�
 _PATH_RE = re.compile(r"\S*[/\\]\S*")
 #: A file name is a location too (CLAUDE.md, settings.py, channels.json).
 _FILE_NAME_RE = re.compile(r"\.(md|py|json|jsonl|txt|ya?ml|sh|csv|sql|log)$", re.I)
-#: 2026-11-29: the tool and worker names the planner writes when it picks a source.
+#: The tool and worker names the planner writes when it picks a source.
 _TOOL_NAMES = frozenset(
     {
         "websearch",
@@ -1030,8 +1005,6 @@ _TOOL_NAMES = frozenset(
 def _product_name_tokens(value: str, reason: str) -> list[str]:
     """The tokens of a guess that could be a product name claim.
 
-    2026-11-29: all seven demotions in 598 recorded plans were tool names,
-    guideline file names, path parts and plain English words, never a product.
     The reason field states why the planner chose the value, so its tokens are
     not part of the claim. A lower-case token is a common word here; a product
     name the request did not write reaches the plan capitalised (Neon, Postgres).
@@ -1143,9 +1116,7 @@ def _write_ledger(transcript: str, raw_steps: Any, request: str) -> str:
     steps = module.clean_steps(raw_steps)
     current = module.read(path)
     skills = skills_from_env()
-    # 2026-11-28 소유자 결정 : 단계 실행은 스킬(browser, vault 등) 단계가 있는
-    # 요청에만 쓴다. 조회와 개발 요청에 단계 장부를 붙이면 느려지고, 소유자가
-    # 직접 시킨 일에도 확인 단계가 끼어들었다.
+    # 단계 실행은 스킬(browser, vault 등) 단계가 있는 요청에만 쓴다.
     names = {s["name"] for s in skills}
     # The planner writes "vault, browser" or "browser 스킬" too.
     uses_skill = any(name in str(step.get("tool") or "") for step in steps for name in names)
@@ -1251,8 +1222,7 @@ def main(argv: list[str]) -> int:
 def _waiting_context(data: dict[str, Any]) -> str:
     """A step from an earlier turn that waits for approval, told before the
     first model response. The PreToolUse notice arrives with the first tool
-    call, too late: the 2026-11-28 two-turn probe called executor first and
-    the gate had to deny it."""
+    call, too late."""
     if not steps_enabled() or (os.environ.get("TURN_TIER") or "").strip() not in {"owner", "owner_trusted"}:
         return ""
     with contextlib.suppress(Exception):

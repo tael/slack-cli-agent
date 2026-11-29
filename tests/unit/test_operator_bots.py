@@ -16,7 +16,7 @@ def test_star_and_operators_never_cover_bots():
 
 def test_controller_named_only_in_operator_bots_is_operator():
     # 컨트롤러 봇은 is_bot=False 로 판정된다. operators 없이 operator_bots 에만
-    # 있어도 operator 다 (2026-11-15 private-taeil 구치파치 → read 등급 결함).
+    # 있어도 operator 다.
     cfg = ChannelConfig.from_dict("C1", {"operator_bots": ["UCTRL"], "operator_full": True})
     assert is_channel_operator(cfg, "UCTRL", is_bot=False)
     assert not is_channel_operator(cfg, "UOTHER", is_bot=False)

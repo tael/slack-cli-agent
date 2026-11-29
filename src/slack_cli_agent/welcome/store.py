@@ -1,9 +1,8 @@
-"""Who was welcomed where, and who still waits for one (G2).
+"""Who was welcomed where, and who still waits for one.
 
-Kept in state.db like the other machine-written state (F5), not in a JSON
-file as mametchi did (welcome_state.json, welcome_requests.json). The tables
-are created here with IF NOT EXISTS rather than as a numbered migration, so
-this module does not fight other changes over the next schema version.
+Kept in state.db like the other machine-written state. The tables are created
+here with IF NOT EXISTS rather than as a numbered migration, so this module
+does not fight other changes over the next schema version.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from ..storage.database import Database
 from ..storage.repository import SqliteRepository
 
 #: Slack can deliver the same join twice; a re-join after this is welcomed
-#: again (mametchi bot.py:9762-9764, 600 seconds).
+#: again.
 DUPLICATE_WINDOW_SEC = 600.0
 
 _TABLES = (
@@ -58,7 +57,7 @@ class WelcomeStore(SqliteRepository):
 
     def release(self, channel: str, user: str) -> None:
         """Undoes a claim whose welcome never went out. Left in place, that
-        person would not be welcomed on a retry (bot.py:9785)."""
+        person would not be welcomed on a retry."""
         self._execute(
             "UPDATE welcomes SET welcomed_at = 0 WHERE channel = ? AND user = ?", (channel, user)
         )
@@ -71,7 +70,7 @@ class WelcomeStore(SqliteRepository):
 
     def recent(self, channel: str, limit: int) -> list[str]:
         """Opening lines of this channel's latest welcomes, oldest first.
-        Per channel: one list mixed another channel's name in (bot.py:9771)."""
+        Per channel, or a list mixes another channel's name in."""
         rows = self._fetch_all(
             "SELECT first_line FROM welcomes WHERE channel = ? AND first_line != '' "
             "ORDER BY welcomed_at DESC LIMIT ?",

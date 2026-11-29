@@ -541,7 +541,7 @@ class Test복구보고:
         합친것 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
         assert "연결 복구" in 합친것
         assert "DNS" in 합친것 or "Wi-Fi" in 합친것, 합친것
-        assert "5분" in 합친것, 합친것  # 300초 = 5분, 네트워크 장애 기간
+        assert "5분" in 합친것, 합친것
 
     def test_짧게_끊겼으면_네트워크_수준_장애로_보지_않는다(
         self, profile: Profile, client: FakeSlackClient
@@ -936,7 +936,6 @@ class Test소유자세션설정누락:
         assert owner is not None
         assert owner.token == "xoxc-1"
         assert owner.headers["Cookie"] == "d=xoxd-2"
-        # 실제 WebClient 대신 가짜로 바꿔 경로만 본다.
         app._owner_client = _소유자세션()
         hook = app.pipeline()._linked_threads
         assert hook is not None

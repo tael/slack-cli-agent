@@ -55,10 +55,10 @@ from .switcher import EngineSwitcher
 
 SubprocessRunner = Callable[..., Any]
 
-#: Audit kind for the capability record. Matches IncidentKind.CAPABILITY;
-#: kept as a literal here so this module doesn't import observability.
 log = logging.getLogger(__name__)
 
+#: Audit kind for the capability record. Matches IncidentKind.CAPABILITY;
+#: kept as a literal here so this module doesn't import observability.
 CAPABILITY_KIND = "capability"
 #: Matches IncidentKind.PAYLOAD, kept as a literal for the same reason.
 PAYLOAD_KIND = "payload"
@@ -70,17 +70,18 @@ ENGINE_CONFIG_REASON = "engine_config"
 
 #: How much of a timed-out turn's output to keep. The whole stream can be
 #: huge; the tail holds what the engine was doing when it stopped, which is
-#: what a human reads to find the cause (B11, bot.py 의 800자 꼬리와 같은 폭).
+#: what a human reads to find the cause.
 TAIL_CHARS = 800
 
-#: 모델 폴백 재시도에 최소로 필요한 남은 시간(초). 이보다 적게 남았으면 다음
-#: 모델을 돌리지 않는다 - 시작하자마자 또 끊겨 슬롯만 축낸다 (B17).
+#: Seconds that must be left to start a model-fallback retry. With less than
+#: this the next model is not run -- it gets cut off right after starting and
+#: only burns a slot.
 MODEL_RETRY_MIN_SEC = 60
 
 
 #: How much of a nonzero-exit run's output to keep. A CLI that exits early
 #: writes why at the top - usage, a config error, a stack trace - so the head
-#: is what a human reads, not the tail (C8, bot.py 의 stdout 앞 2000자와 같은 폭).
+#: is what a human reads, not the tail.
 HEAD_CHARS = 2000
 
 
@@ -135,8 +136,8 @@ OUTCOME_DOWNGRADED = "downgraded"
 OUTCOME_BLOCKED = "blocked"
 
 
-#: TURN_ID for a call made outside a Slack turn, same as mametchi's
-#: MAMETCHI_TURN=unknown (bot.py), which restart.ApplyRequest reads as no turn.
+#: TURN_ID for a call made outside a Slack turn, which
+#: restart.ApplyRequest reads as no turn.
 UNKNOWN_TURN_ID = "unknown"
 
 
@@ -282,8 +283,7 @@ class EngineRunner:
             # Resolved before prepare() so an engine with no policy fails before
             # writing its config file. engine.spec (for the model name below)
             # and capabilities_for() can raise the same way, so they share this
-            # try -- none of the three ever reached the block below uncaught
-            # (코덱스 6차 리뷰 결함3).
+            # try -- none of the three may reach the block below uncaught.
             policy = self._environment_policy or engine.environment_policy()
             if request.session_id is None:
                 # Only here is the concrete engine known: FallbackEngine picks
@@ -292,7 +292,7 @@ class EngineRunner:
                 request = dataclasses.replace(request, session_id=engine.new_session_id())
             if not request.model:
                 # Same reason as session_id: model naming is per-engine and the
-                # concrete engine is only known here (sca-dyb.10).
+                # concrete engine is only known here.
                 request = dataclasses.replace(request, model=engine.spec.model)
             actual = engine.capabilities_for(request)
         except ConfigError as e:
@@ -305,13 +305,13 @@ class EngineRunner:
         # and counting it would put bytes nobody sent into the measurement.
         timeout = timeout_sec if timeout_sec is not None else self._settings.request_timeout_sec
         # Set before build_command: an engine that passes its own limit to the
-        # CLI has to name the one enforced here (sca-ocie).
+        # CLI has to name the one enforced here.
         request = dataclasses.replace(request, timeout_sec=timeout)
         request = _with_default_turn_id(request)
         self._record_payload(engine, request)
         base_source = self._source_env if self._source_env is not None else os.environ
         # Stamp the turn deadline so the child engine's Stop hook and Bash
-        # PreToolUse guard can see how much turn budget is left (A28). Computed
+        # PreToolUse guard can see how much turn budget is left. Computed
         # once per turn from the enforced timeout; the env policy's allowlist
         # carries TURN_DEADLINE[_MONO] through to the child. The caller's
         # per-turn facts (request.engine_env: current channel, advisor and
@@ -347,9 +347,9 @@ class EngineRunner:
     ) -> EngineResponse:
         """The model-candidate loop of `run`, split out so `run` can remove
         the per-call knowledge file however the loop ends."""
-        # B9/B17 — 모델 하나의 일시 장애면 같은 엔진 안에서 폴백 모델로 순차
-        # 재시도한다. 폴백 목록이 없으면(기본) candidates 가 요청 모델 하나뿐이라
-        # 루프가 한 번만 돌아 예전과 같은 동작이다.
+        # A transient outage of one model is retried on the engine's fallback
+        # models in order. Without a fallback list candidates holds only the
+        # requested model, so the loop runs once.
         candidates = self._model_candidates(engine, request)
         loop_started = time.monotonic()
         last: EngineResponse | None = None
@@ -358,8 +358,8 @@ class EngineRunner:
             if index == 0:
                 attempt_timeout = timeout
             else:
-                # 폴백 시도는 남은 시간 안에서만 돈다. 시도마다 처음 상한을 새로
-                # 주지 않는다 - 한 요청이 슬롯을 끝없이 쥐지 않게 한다.
+                # A retry runs inside the time left, never on a fresh limit of
+                # its own, so one request cannot hold a slot indefinitely.
                 remaining = timeout - (time.monotonic() - loop_started)
                 if remaining < MODEL_RETRY_MIN_SEC:
                     break
@@ -380,8 +380,8 @@ class EngineRunner:
                     cmd, cwd=str(attempt.workdir), timeout=attempt_timeout, **extra,
                 )
             except subprocess.TimeoutExpired as expired:
-                # 타임아웃은 모델 장애 폴백 계기가 아니다 - 다른 모델도 비슷한
-                # 시간이 걸릴 수 있고 남은 시간은 더 짧다. 그대로 중단 응답을 낸다.
+                # A timeout is not a model-outage trigger: another model can
+                # take just as long and has less time left.
                 return self._timeout_response(engine, attempt, expired, attempt_timeout)
             wall_elapsed = time.monotonic() - started
             # Stamped here rather than in each Engine.parse() so every engine
@@ -392,7 +392,7 @@ class EngineRunner:
                 model_asked=attempt.model or "",
             )
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
-            # sca-cfa — some engines (Codex) never report their own elapsed time.
+            # Some engines (Codex) never report their own elapsed time.
             # Only fill in the runner's wall-clock measurement when the engine
             # left it unknown; an engine-reported value is more precise (it can
             # exclude time this process itself spent, e.g. queueing).
@@ -402,8 +402,9 @@ class EngineRunner:
                 )
             last = response
             if completed.returncode != 0:
-                # 종료코드만으로는 왜 실패했는지 알 수 없다. 원문은 로그-세이프
-                # 경계를 지켜 FailureDetail 엔 넣지 않고 앞 2KB 만 로그로 남긴다 (C8).
+                # The exit code alone does not say why it failed. The raw text
+                # stays out of FailureDetail, which is log-safe, and only the
+                # head goes to the log.
                 log.warning(
                     "엔진 %s 가 종료코드 %d 로 끝났습니다 (%s). 출력(앞 %d자)"
                     " stdout=%r stderr=%r",
@@ -412,11 +413,11 @@ class EngineRunner:
                     redact(head_chars(_as_text(completed.stdout))),
                     redact(head_chars(_as_text(completed.stderr))),
                 )
-            # C15 — 성공한 턴이 세션에 실은 지침을 적어 둔다. 다음 재개 턴은
-            # 그중 바뀌지 않은 블록을 다시 싣지 않는다.
+            # Records what a successful turn put in the session, so the next
+            # resumed turn can leave the unchanged blocks out.
             engine.note_delivered(attempt, response)
-            # 모델 하나의 장애이고, 도구가 안 돌았고, 다음 모델이 남았으면 넘어간다.
-            # 도구가 이미 돈 턴을 다시 돌리면 같은 쓰기가 두 번 난다.
+            # Moves on only for a model outage with no tool run yet: retrying a
+            # turn whose tools already ran performs the same write twice.
             if (not response.ok and not is_last
                     and engine.detect_model_outage(completed.stdout, completed.stderr)
                     and not engine.tools_already_ran(completed.stdout)):
@@ -426,8 +427,8 @@ class EngineRunner:
                 )
                 continue
             return response
-        # 폴백을 돌 시간이 모자라 멈춘 경우 - 마지막 실패를 그대로 돌려준다.
-        assert last is not None  # candidates 는 최소 요청 모델 하나라 늘 채워진다
+        # The loop stopped for lack of time, so the last failure stands.
+        assert last is not None  # candidates always holds the requested model
         return last
 
     @staticmethod
@@ -439,8 +440,8 @@ class EngineRunner:
             spec = engine.spec
         except ConfigError:
             return [primary]
-        # getattr 기본값으로 둔다 - model_fallbacks 가 없는 엔진 구현이나 대역도
-        # 폴백 없이 요청 모델 하나로만 돈다.
+        # getattr with a default: an engine implementation or double without
+        # model_fallbacks runs the requested model alone.
         fallbacks = getattr(spec, "model_fallbacks", ())
         candidates = [primary]
         for model in fallbacks:
@@ -454,9 +455,9 @@ class EngineRunner:
         expired: subprocess.TimeoutExpired, timeout: float,
     ) -> EngineResponse:
         timeout_int = int(timeout)
-        # 중단될 때 받은 출력은 '무엇을 하다 멈췄나'의 유일한 단서다.
-        # 원문은 로그-세이프 경계를 지켜 FailureDetail 엔 넣지 않고(수만 센다)
-        # 꼬리 800자만 로그로 남긴다 (B11).
+        # The output received at the kill is the only clue to what it was doing.
+        # The raw text stays out of FailureDetail, which is log-safe and counts
+        # characters only; the tail goes to the log.
         out_text = _as_text(expired.stdout)
         err_text = _as_text(expired.stderr)
         if out_text or err_text:
@@ -548,7 +549,7 @@ class EngineRunner:
             return None
         # The relief valve is an *audited* downgrade. With nowhere to record it,
         # granting it anyway would leave no trace that the guarantee was given
-        # up, which is the one thing the name promises (sca-gpe).
+        # up, which is the one thing the name promises.
         audit_missing = False
         record_failed = False
         if required.downgraded(unmet):
@@ -571,7 +572,7 @@ class EngineRunner:
         if audit_missing:
             # Naming only the engine limit would read as an engine problem when
             # the direct condition is that this runner was built without an
-            # audit recorder -- an assembly issue, not the engine's (sca-gpe).
+            # audit recorder -- an assembly issue, not the engine's.
             body += " 완화가 허용된 요청이지만 감사 기록기가 구성되지 않아 완화를 적용하지 않았습니다."
         if record_failed:
             body += " 완화가 허용된 요청이지만 감사 기록을 남기지 못해 완화를 적용하지 않았습니다."
@@ -582,7 +583,7 @@ class EngineRunner:
             elapsed=0.0, turns=None, usage=None,
             raw={}, failure_reason=CAPABILITY_UNMET_REASON,
             # Written for the person who asked: without it they only see the
-            # failure mark and can't tell this from a crash (sca-5sc).
+            # failure mark and can't tell this from a crash.
             user_facing=True,
             # One axis, not a joined string: the audit reads this against an
             # allowlist and a joined value lands in it as unknown.
@@ -645,17 +646,17 @@ class EngineRunner:
             "downgradable_axes": sorted(required.downgradable_axes),
             "policy": required.policy,
             # Permitted and authorized are different questions. Counting
-            # relieved requests needs the second one (sca-98k). Only axes the
+            # relieved requests needs the second one. Only axes the
             # caller named are counted, so a tool-only policy can't read as
             # having relieved isolation too.
             "downgraded_axes": list(downgraded),
             # Named for what this record can know. It is written before the run,
             # so a later prepare() or process failure leaves it standing: it
             # says the downgrade was authorized, not that the request finished
-            # under it (sca-ckm).
+            # under it.
             "downgrade_authorized": bool(downgraded),
             # One value for the counting side. Deriving it from unmet and the
-            # downgrade list means every reader rewrites that rule (sca-98k).
+            # downgrade list means every reader rewrites that rule.
             # Same time frame as downgrade_authorized -- this is the capability
             # decision, not how the request ended.
             "outcome": _outcome(unmet, downgraded),
@@ -678,9 +679,9 @@ class EngineRunner:
     ) -> subprocess.CompletedProcess[str]:
         # Both with and without the callback. subprocess.run() was the other
         # branch here, and its limit is the Popen.wait(timeout=) that did not
-        # return on the 27,558s agy turn (sca-rei-spin) -- a channel with
-        # progress turned off supplies no callback, so that branch was the one
-        # run with no enforced limit at all. run_streaming also kills the
+        # always return -- a channel with progress turned off supplies no
+        # callback, so that branch was the one run with no enforced limit at
+        # all. run_streaming also kills the
         # process group, which reaches the tool subprocesses.
         #
         # engine.parse() interprets returncode directly — turning it into an
@@ -711,10 +712,11 @@ class EngineRunPort(Protocol):
     def run(self, engine: Engine, request: EngineRequest) -> EngineResponse: ...
 
 
-#: 단일 엔진에서 로그인이 풀렸을 때 스레드에 남기는 한 줄.
+#: The line left in the thread when a single engine's login has expired.
 DIRECT_AUTH_FAILURE_REPLY = "엔진 로그인이 풀려 이 요청을 처리하지 못했습니다. 관리자에게 알렸습니다."
 
-#: 로그인이 풀린 동안 들어오는 요청마다 DM 이 나가지 않게 막는 간격.
+#: Interval that keeps a DM from going out for every request that arrives
+#: while the login is expired.
 DIRECT_AUTH_NOTIFY_INTERVAL_SEC = 3600.0
 
 
@@ -740,16 +742,16 @@ class DirectInvoker(EngineInvoker):
                origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
         # No fallback means no recovery probe, so origin has nothing to gate.
         response = self._runner.run(self._engine, request)
-        # 성공은 판정할 것이 없다. 실행기 대역이 응답 아닌 값을 돌려주는 시험도
-        # 그대로 통과시킨다.
+        # A success has nothing to judge, and a runner double returning
+        # something that is not a response passes through unchanged.
         if not isinstance(response, EngineResponse) or response.ok:
             return response
         note = self._engine.detect_auth_failure(response)
         if note is None:
             return response
         self._notify_auth_failure(note)
-        # auth_failure 는 NO_RETRY_REASONS 에 있어 새 세션 재시도로 같은
-        # 자격을 한 번 더 태우지 않는다.
+        # auth_failure is in NO_RETRY_REASONS, so the new-session retry does
+        # not burn the same credential once more.
         return dataclasses.replace(
             response, body=DIRECT_AUTH_FAILURE_REPLY, user_facing=True,
             failure_reason=AUTH_FAILURE_REASON,
@@ -764,7 +766,7 @@ class DirectInvoker(EngineInvoker):
         self._last_auth_notice = now
         try:
             self._notify(f"*{self._engine.name} 로그인이 풀렸습니다*\n\n- {note}")
-        except Exception:  # 알림 실패가 요청 처리를 끝내면 안 된다
+        except Exception:  # a failed notice must not end the request
             log.exception("로그인 풀림 알림에 실패했다")
 
 
@@ -793,10 +795,8 @@ class FallbackEngine(Engine):
     name = "fallback"
 
     # Short request confirming the fallback engine is actually usable.
-    # Same as the original ENGINE_PROBE_PROMPT.
     PROBE_PROMPT = "준비됐으면 OK 두 글자만 답해라."
-    # Timeout for the probe only. Same as the original
-    # ENGINE_PROBE_TIMEOUT. Using the full request_timeout_sec here
+    # Timeout for the probe only. Using the full request_timeout_sec here
     # would make a human wait just as long when the fallback engine is
     # unresponsive.
     PROBE_TIMEOUT_SEC = 120.0
@@ -810,8 +810,8 @@ class FallbackEngine(Engine):
         self.secondary = secondary
         self.switcher = switcher
         self.runner = runner
-        # 전환·복귀를 소유자 DM 으로 알린다. 없으면(소유자 미설정) 발송만 생략하고
-        # 전환 자체는 그대로 일어난다. 알림 실패가 요청 처리를 끝내선 안 된다.
+        # None (no owner configured) only skips the DM; the switch itself still
+        # happens, and a failed notice must not end the request.
         self._notify = notify
         self._clock = clock
         # Delegate target for callers that invoke build_command/parse
@@ -819,9 +819,8 @@ class FallbackEngine(Engine):
         # actually active and updates this.
         self._active: Engine = primary
 
-    # -- Engine contract. Delegates for callers that use build_command
-    # /parse directly on this class instead of going through
-    # EngineRunner. Real callers use run().
+    # Delegates for callers that use build_command/parse directly on this class
+    # instead of going through EngineRunner. Real callers use run().
     def build_command(self, request: EngineRequest) -> list[str]:
         return self._active.build_command(request)
 
@@ -885,7 +884,6 @@ class FallbackEngine(Engine):
             log.warning("실행 엔진에 맞춰 요청을 고치지 못했다", exc_info=True)
             return request
 
-    # -- The real entry point.
     def run(self, request: EngineRequest,
             origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
         """Checks switch state and runs on primary or secondary accordingly."""
@@ -905,8 +903,9 @@ class FallbackEngine(Engine):
                     model_actual=None, elapsed=0.0, turns=None, usage=None,
                     user_facing=True,
                     raw={"engine_switch": approval},
-                    # 무엇 때문에 전환했는지가 실패 기록에 남아야 한다. 인증
-                    # 실패까지 usage_limit 으로 세면 한도 통계가 거짓이 된다.
+                    # The failure record has to say what caused the switch:
+                    # counting an auth failure as usage_limit makes the limit
+                    # statistics false.
                     failure_reason=self.switcher.reason(), engine=self.primary.name,
                     failure_detail=FailureDetail(code=approval),
                     model_asked=request.model or "",
@@ -928,9 +927,10 @@ class FallbackEngine(Engine):
         response = self.runner.run(self.primary, self._fit(self.primary, request))
         limit = self.primary.detect_usage_limit(response)
         if limit is not None:
-            # 한도는 승인을 기다릴 일이 아니다 (2026-10-25, 2026-11-06 오너 지시).
-            # 2차가 확인 요청에 답하면 바로 승인하고, 한도를 만난 이 턴부터
-            # 2차로 답한다. 2차도 답하지 않을 때만 안내문을 낸다.
+            # A usage limit does not wait for approval: once the secondary
+            # answers the probe it is approved at once and this very turn is
+            # answered on it. The notice goes out only if the secondary is
+            # silent too.
             state = self._begin_switch(request, EngineSwitcher.USAGE_LIMIT, limit.detail,
                                        auto_approve=True)
             if state.get("approval") == "approved":
@@ -938,9 +938,9 @@ class FallbackEngine(Engine):
             return self._announce_switch(response)
         auth_failure = self.primary.detect_auth_failure(response)
         if auth_failure is not None:
-            # 로그인 만료도 한도와 같이 바로 2차로 답한다 (2026-11-07 오너 지시).
-            # 승인 대기로 두면 2026-11-07 07:49-15:44 처럼 2차가 확인 요청에 답하는데도
-            # 모든 요청이 안내문으로 끝난다. 다시 로그인하는 일은 소유자 DM 이 알린다.
+            # An expired login is answered on the secondary at once, like a
+            # limit. Left pending, every request ends in the notice even while
+            # the secondary answers the probe. The owner DM asks for the login.
             state = self._begin_switch(request, EngineSwitcher.AUTH_FAILURE, auth_failure,
                                        auto_approve=True)
             if state.get("approval") == "approved":
@@ -972,7 +972,8 @@ class FallbackEngine(Engine):
         state = self.switcher.begin_switch(
             detail, engine_name=self.secondary.name, reason=reason,
             probe_ok=probe_ok, probe_detail=probe_detail,
-            # 확인 요청이 실패한 2차를 승인하면 모든 요청이 2차 실패로 끝난다.
+            # Approving a secondary that failed the probe would end every
+            # request in the secondary's failure.
             auto_approve=auto_approve and probe_ok,
         )
         self._notify_switch(state, reason, detail, probe_ok, probe_detail)
@@ -1041,25 +1042,25 @@ class FallbackEngine(Engine):
             delegated=request.delegated,
             # The boundary the caller asked for does not stop applying because
             # the primary ran out of quota. Dropping it turned a rate limit into
-            # a permission bypass (sca-93u).
+            # a permission bypass.
             requirements=request.requirements,
             # Same request with the same person waiting on it. Dropping this
             # would leave the already-open progress display stuck on its
             # opening line for the whole fallback turn.
             progress_log=request.progress_log,
             # The same reason in the audit: this is the next attempt at one
-            # request, not a second request (sca-4ol).
+            # request, not a second request.
             request_id=request.request_id,
             # Per-turn facts are the same turn's on either engine: dropping them
             # lost TURN_ID, the Stop hook's channel sets and the MCP turn_env
-            # tokens for every turn served by the fallback (C10).
+            # tokens for every turn served by the fallback.
             turn_context=request.turn_context,
             engine_env=request.engine_env,
             # The fallback engine's Stop hook verifies against the same
             # loaded knowledge.
             review_knowledge=request.review_knowledge,
             # The tier the capability record names. Dropped, a fallback turn's
-            # record lost it (A12 review).
+            # record lost it.
             turn_tier=request.turn_tier,
             retarget=request.retarget,
         )
@@ -1075,11 +1076,12 @@ class FallbackEngine(Engine):
         self._active = self.primary
         response = self.runner.run(self.primary, self._fit(self.primary, request))
         if not response.ok and request.resume:
-            # 전환 중에 이 스레드에 기록된 세션은 2차 엔진 것이다. 1차로 그
-            # ID 를 이으면 "No conversation found" 로 실패하고, 그 실패를
-            # 1차 미복구로 읽어 2차에 계속 머문다 (2026-11-13 19:51 구치파치).
-            # 1차 세션이 맞았던 경우를 위해 먼저 이어 보고, 실패하면 새 세션으로
-            # 한 번 더 확인한다.
+            # A session recorded on this thread during the switch belongs to
+            # the secondary. Resuming that ID on the primary fails with "No
+            # conversation found", and reading that as "primary not recovered"
+            # keeps the bot on the secondary. So the resume is tried first, for
+            # the case where the session was the primary's, and a new session
+            # probes once more on failure.
             fresh = dataclasses.replace(request, session_id=None, resume=False)
             response = self.runner.run(self.primary, self._fit(self.primary, fresh))
         self.switcher.mark_probed(time.time())

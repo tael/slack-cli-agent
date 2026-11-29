@@ -24,8 +24,7 @@ class AdminRouter:
     def help_text(self) -> str:
         """Command listing built from the registered commands.
 
-        A hardcoded listing went stale — 15 commands were wired and the
-        help named 3 (2026-09-15), so the rest were undiscoverable.
+        A hardcoded listing goes stale and leaves the rest undiscoverable.
         """
         lines = [
             f"- {c.usage} : {c.description}"
@@ -37,7 +36,7 @@ class AdminRouter:
     def matches(self, text: str) -> bool:
         """Whether any command would take this text. Lets a caller decide
         before building context or writing a claim row, without running the
-        command (sca-8m5p)."""
+        command."""
         return any(c.matches(text) for c in self._commands)
 
     def dispatch(self, text: str, ctx: AdminContext) -> AdminResult | None:
@@ -62,7 +61,7 @@ class AdminRouter:
             except ConfigError as exc:
                 # The ingress swallows exceptions and only logs them, so a
                 # command that stops on a bad config file would look to the
-                # user exactly like one that worked (sca-zvk).
+                # user exactly like one that worked.
                 log.warning("관리 명령 중단 : %s : %s", command.name, exc)
                 return AdminResult(message=f"설정을 읽지 못해 실행하지 않았습니다. {exc}", applied=False)
         return None

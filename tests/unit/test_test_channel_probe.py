@@ -144,7 +144,7 @@ class Test스레드_읽기:
         })
         결과, 답 = probe.thread_state("C1", "1.1", "t", "c")
         assert 결과 == probe.DONE
-        # ts 도 함께 돌려준다 - 점검이 끝나면 그 답을 지운다 (sca-9bwx).
+        # ts 도 함께 돌려준다 - 점검이 끝나면 그 답을 지운다.
         assert [text for _ts, text in 답] == ["봇 답"]
 
 

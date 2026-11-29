@@ -22,11 +22,10 @@ log = logging.getLogger(__name__)
 
 class Database:
     #: PRAGMA journal_mode=WAL rewrites the file header and needs the
-    #: database to itself. Two processes opening the same brand-new file at
-    #: once collide there, and rei's first boot spent the whole busy timeout
-    #: waiting before ingress died (sca-fly). Each failed attempt can spend
-    #: that whole timeout, so the retry count stays small -- boot must not
-    #: hang for minutes on a database nobody is going to release.
+    #: database to itself, so two processes opening the same brand-new file at
+    #: once collide there. Each failed attempt can spend the whole busy
+    #: timeout, so the retry count stays small -- boot must not hang for
+    #: minutes on a database nobody is going to release.
     WAL_ATTEMPTS: int = 3
     WAL_RETRY_SEC: float = 0.5
 
@@ -54,7 +53,7 @@ class Database:
             # select-then-update atomic.
             # The budget has to be read here, not by a caller that already has a
             # connection: this thread's first DB statement is _enable_wal below,
-            # and it must already be under the budget (sca-9l1). timeout= and
+            # and it must already be under the budget. timeout= and
             # busy_timeout set the same lock wait; both are set from one value so
             # they can't drift.
             wait_ms = self._busy_timeout_ms()
@@ -77,8 +76,8 @@ class Database:
         For the socket handler threads: they ack the Slack event before the
         handler runs, so a long lock wait does not delay that event's ack, but
         it holds one of the ten pool slots and delays every event behind it
-        (sca-9l1). Everything else -- migrations, the WAL switch, the worker --
-        keeps the long wait.
+        Everything else -- migrations, the WAL switch, the worker -- keeps the
+        long wait.
 
         Thread-local, like the connection it applies to.
         """
@@ -105,7 +104,7 @@ class Database:
         if str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal":
             return
         # Under a latency budget the retry sleeps alone would outlast it, and
-        # the caller is a socket handler thread holding a pool slot (sca-9l1).
+        # the caller is a socket handler thread holding a pool slot.
         attempts = 1 if getattr(self._local, "budget_ms", None) is not None else self.WAL_ATTEMPTS
         for attempt in range(1, attempts + 1):
             try:
@@ -125,7 +124,7 @@ class Database:
         if current > SCHEMA_VERSION:
             # editable 설치에서 한쪽 프로세스만 재기동하면 그 프로세스가 스키마를
             # 올리고 다른 쪽은 옛 코드로 계속 돈다. 마이그레이션은 덧붙이는
-            # 형태라 대개 호환되므로 막지 않고 알리기만 한다 (sca-4cg).
+            # 형태라 대개 호환되므로 막지 않고 알리기만 한다.
             log.warning(
                 "DB 스키마가 이 코드보다 새롭다. DB v%d, 코드 v%d", current, SCHEMA_VERSION
             )
@@ -140,7 +139,7 @@ class Database:
                 # Read again under the write lock: ingress and worker boot
                 # together, and the one that read the old version first would
                 # re-run what the other just applied, failing on a duplicate
-                # column (2026-11-09 tier column).
+                # column.
                 if int(tx.execute("PRAGMA user_version").fetchone()[0]) >= version:
                     continue
                 for statement in statements:

@@ -57,7 +57,6 @@ def _no_ambient_env(monkeypatch: Any) -> None:
     monkeypatch.delenv(DELEGATION_ENV, raising=False)
 
 
-# ---- ToolSelection.can_delegate ---------------------------------------------
 
 
 class TestCanDelegate:
@@ -77,7 +76,6 @@ class TestCanDelegate:
         assert selection.can_delegate is False
 
 
-# ---- 지침 ----------------------------------------------------------------
 
 
 class TestFlowSectionDelegation:
@@ -100,7 +98,6 @@ class TestFlowSectionDelegation:
         assert len(FlowSection().render(_ctx(delegation=True)).splitlines()) <= 60
 
 
-# ---- 훅 -----------------------------------------------------------------
 
 
 def _write_plan(transcript: str, **fields: Any) -> None:
@@ -218,7 +215,6 @@ class TestParallelNudgeMessage:
         assert "Agent" in pn.build_message(3, delegation=True)
 
 
-# ---- 파이프라인 -----------------------------------------------------------
 
 
 OWNER_TOOLS_WITH_AGENT = ("Bash", "Agent", "Read")
@@ -256,7 +252,6 @@ class TestPipelineDelegation:
         assert request.engine_env.get("PLAN_GATE") == "3"
 
     def test_Agent_가_있어도_프로필_작업자가_없으면_싣지_않는다(self, tmp_path: Path) -> None:
-        # 2026-11-16 실제 상태: owner_tools 에 Agent 가 있고 profile.agents 는 비었다.
         # --agents 가 안 붙어 lookup 을 부를 수 없으니 안내도 끈다.
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITH_AGENT, subagents=False)
         assert DELEGATION_ENV not in request.engine_env

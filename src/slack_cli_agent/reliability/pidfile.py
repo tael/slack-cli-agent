@@ -1,10 +1,7 @@
 """Records a running process's PID in the state directory.
 
-bot.py:  a single long-lived process wrote one `bot.pid` so an operator (and
-the watchdog) could tell a live bot from a dead state directory. This engine
-splits that into an ingress and a worker process, so a shared `bot.pid` would
-have the two clobber each other; each writes its own `<role>.pid` instead
-(StatePaths.pid_file).
+An ingress and a worker process run separately, so a shared `bot.pid` would
+have the two clobber each other; each writes its own `<role>.pid` instead.
 
 The file is removed on a clean exit, but only if it still holds our own PID:
 if a newer process has already claimed the slot, deleting the file would erase

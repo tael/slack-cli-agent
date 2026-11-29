@@ -1,11 +1,8 @@
 """PreToolUse guard: stop a run of one-at-a-time lookups by denying the next one.
 
 guard/posttool/parallel_nudge.py reminds the model to batch independent
-lookups after every third single-call response. Measured on 2026-11-08
-(93 guchipachi sessions) the reminder was ignored: 449 of 531 tool-calling
-responses made exactly one call, and runs went on to 6, 9, 12 and 18 in a
-row after the reminder fired. Each response is one more model round trip
-(median 4.8s), so a run of single lookups is the largest avoidable cost.
+lookups after every third single-call response. Each response is one more
+model round trip, so a run of single lookups is the largest avoidable cost.
 
 This hook turns the reminder into a decision. Within the current request
 (everything after the last human input):
@@ -25,8 +22,7 @@ Escape hatches:
   response a second or two apart and starts running the first one before the
   rest are written, so before denying the hook re-reads the transcript for up
   to ``SIBLING_WAIT_SEC`` seconds. A batch whose siblings still are not on
-  record by then gets its first call denied; that costs one round trip and is
-  counted by the offline replay (tools/serial_read_replay.py).
+  record by then gets its first call denied.
 
 Reads are judged by parallel_nudge.is_read so the two hooks agree on what a
 lookup is.
@@ -57,17 +53,9 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard.posttool.parallel_nudge import delegation_enabled, is_read
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as the other guard/pretool modules' HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
-#: Single-read responses in a row before the next read is denied. The spec
-#: started at 4; replaying 2026-11-08's 93 guchipachi sessions
-#: (tools/serial_read_replay.py) put the share of denies whose call really
-#: needed the previous result at 63% for 4, 29% for 5 (36% read by hand) and
-#: 22% for 6, against a 30% ceiling. Re-run over 2026-11-06..08 (865
-#: requests): 57.8% for 4, 37.2% for 5 (21 of 44 read by hand were plain
-#: dependent calls or batches) and 32.0% for 6, so it stays at 6.
+#: Single-read responses in a row before the next read is denied.
 DEFAULT_RUN = 6
 
 #: Seconds to keep re-reading the transcript for sibling tool_use lines of
@@ -92,8 +80,7 @@ REASON_DELEGATION = (
     "Agent(subagent_type=\"lookup\")에 범위, 목표, 금지 조건, 반환 형식을 적어 맡겨라. "
 )
 REASON_TAIL = "앞 결과가 꼭 필요하면 같은 호출을 그대로 다시 불러라."
-#: The reason without delegation, the default. Callers match denied results on
-#: MARKER, which every variant starts with.
+#: Callers match denied results on MARKER, which every variant starts with.
 REASON = REASON_HEAD + REASON_TAIL
 
 
@@ -141,10 +128,8 @@ def _result_text(block: dict[str, Any]) -> str:
 
 
 #: Claude Code writes a PreToolUse deny into the transcript as
-#: "PreToolUse:<Tool> hook error: <reason>" (claude 2.1.321, 2026-11-10 W5),
-#: so the reason does not start the tool_result. Without stripping this no
-#: denial was recognised: "repeat the denied call" never passed here, and
-#: repeat_guard, which parses with its own marker, never saw its denies.
+#: "PreToolUse:<Tool> hook error: <reason>", so the reason does not start the
+#: tool_result.
 _HOOK_ERROR_PREFIX = re.compile(r"^PreToolUse:\S+ hook error:\s*")
 
 

@@ -138,7 +138,6 @@ class TestClaimRepresentative:
 
         assert job is not None and job.context.ts == "1.2"
         assert [b.ts for b in buried] == ["1.0", "1.1"]
-        # 대표는 RUNNING, 나머지는 큐에서 사라져(완료) 다시 안 나온다
         assert queue.counts() == {"RUNNING": 1, "COMPLETED": 2}
         assert queue.claim_next("w2") is None
 
@@ -160,7 +159,6 @@ class TestClaimRepresentative:
 
         job, buried = queue.claim_next_representative("w1")
 
-        # 가장 오래 기다린 스레드(T1)를 먼저 집고, T2 는 건드리지 않는다
         assert job is not None and job.context.thread_ts == "T1"
         assert buried == []
         other, _ = queue.claim_next_representative("w2")

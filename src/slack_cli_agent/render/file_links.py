@@ -2,14 +2,13 @@
 
 When a message body carries a Slack file link (`<team>.slack.com/files/...`),
 Slack attaches that file to the message again, even with unfurl_links and
-unfurl_media off (mametchi measured both on 2026-10-27). A reply that names
-the PDF it just uploaded therefore posts the same file card twice in the
-thread. Only the link's address is removed; its label stays as plain text.
+unfurl_media off. A reply that names the PDF it just uploaded therefore posts
+the same file card twice in the thread. Only the link's address is removed;
+its label stays as plain text.
 
 Message permalinks (`/archives/...`) are not file links and are left alone.
 
-MessagePublisher.post/update call this on every outgoing body, the same
-place mametchi's bot.py post() does it (bot.py:6494).
+MessagePublisher.post/update call this on every outgoing body.
 """
 
 from __future__ import annotations

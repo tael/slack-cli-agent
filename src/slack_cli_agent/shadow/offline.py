@@ -1,4 +1,4 @@
-"""Offline shadow evaluation (G5, mametchi shadow_eval.py).
+"""Offline shadow evaluation.
 
 Runs the shadow answer for past source questions with the same prompt and
 channel guidance as the live loop, then judges it against the real thread

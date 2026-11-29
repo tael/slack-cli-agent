@@ -54,7 +54,6 @@ def make_executable(path: Path) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-# check.py — 계약 자체
 
 
 class TestCheckResult:
@@ -73,7 +72,6 @@ class TestPreflightCheckContract:
             PreflightCheck()  # type: ignore[abstract]
 
 
-# PromptFileCheck
 
 
 class TestPromptFileCheck:
@@ -109,7 +107,6 @@ class TestPromptFileCheck:
         assert result.ok is True
 
 
-# WorkdirCheck
 
 
 class TestWorkdirCheck:
@@ -169,7 +166,6 @@ class TestWorkdirCheck:
         assert result.ok is True
 
 
-# EngineBinaryCheck
 
 
 class TestEngineBinaryCheck:
@@ -218,7 +214,6 @@ class TestEngineBinaryCheck:
         assert "2차" in result.detail
 
 
-# McpServerCheck — 이식 대상. mcp_ready() 본문 특성화
 
 
 class TestMcpCredentialCheck:
@@ -419,7 +414,6 @@ class TestEngineSettingsCheck:
         assert "사라" in result.detail
 
 
-# PreflightRunner
 
 
 class _AlwaysOk(PreflightCheck):
@@ -468,7 +462,6 @@ class TestPreflightRunner:
         assert len(report.results) == 3
 
 
-# OwnerSettingsInertCheck — 이식 대상. 원본 warn_inert_owner_settings() 특성화
 
 
 def write_channels(profile: Profile, data: dict) -> None:
@@ -536,7 +529,6 @@ class TestOwnerSettingsInertCheck:
         assert "low" in result.detail
 
 
-# EngineHomeCredentialCheck
 
 
 class TestEngineHomeCredentialCheck:
@@ -686,7 +678,6 @@ class TestEngineHomeCredentialCheck:
         assert 결과.ok
 
 
-# suite.py — 표준 점검 목록을 한 자리에
 
 
 class Test도구강제_점검은_프로필_값을_본다:
@@ -741,8 +732,7 @@ class TestPreflightSuite:
             "mcp_credentials",
             "core_import",
             "source_tree",
-            # B6 — 마메치 check.py 와 짝 맞춘 점검 (tests/unit/test_preflight_parity.py).
-            # plugin_compile 은 apply.sh 의 py_compile 게이트(G43/G51)로, 이름 검사
+            # plugin_compile 은 apply.sh 의 py_compile 게이트로, 이름 검사
             # 앞에 선다.
             "plugin_compile",
             "plugin_ast_names",
@@ -985,7 +975,6 @@ class Test검사_목록_주입:
         assert "_checks" not in inspect.getsource(preflight_support)
 
 
-# ToolAllowlistEnforcementCheck — 허용목록을 강제하지 못하는 엔진을 기동 때 알린다
 
 
 class TestToolAllowlistEnforcementCheck:

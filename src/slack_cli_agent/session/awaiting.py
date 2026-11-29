@@ -1,6 +1,5 @@
 """Per-thread "waiting on a human decision" state.
 
-Ports bot.py:1513-1518, 8281-8312 (`AWAITING_FILE`/`set_awaiting`/`is_awaiting`).
 A short approval ("좋아", "네", "ㅇㅇ") only reads as answering a pending
 decision, not a stray reaction, when the bot's own last turn in that thread
 actually asked for one. That fact has to survive a restart since the
@@ -23,8 +22,7 @@ from typing import Protocol, runtime_checkable
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
 
-#: Matches bot.py:1517's AWAITING_MAX_AGE_SEC. A question nobody answered
-#: should not wait on a reply forever.
+#: A question nobody answered should not wait on a reply forever.
 DEFAULT_AWAITING_MAX_AGE_SEC = 24 * 3600
 
 
@@ -32,8 +30,7 @@ DEFAULT_AWAITING_MAX_AGE_SEC = 24 * 3600
 class AwaitingPort(Protocol):
     def set_awaiting(self, channel: str, thread_ts: str, waiting: bool) -> None:
         """Overwrites this thread's awaiting state. A turn that isn't
-        waiting on a reply clears it -- the next turn's state always wins,
-        same as bot.py's `set_awaiting`."""
+        waiting on a reply clears it -- the next turn's state always wins."""
 
     def is_awaiting(self, channel: str, thread_ts: str) -> bool:
         """Whether that thread is still within the max age of its last

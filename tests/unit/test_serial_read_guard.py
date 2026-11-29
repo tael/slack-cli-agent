@@ -124,7 +124,7 @@ class TestSerialReadGuardHook:
         assert result is None
 
     def test_전사의_훅_거부_접두가_붙어도_재호출을_통과시킨다(self, tmp_path: Path) -> None:
-        # claude 2.1.321 은 거부를 "PreToolUse:<도구> hook error: <사유>" 로 남긴다 (2026-11-10 W5).
+        # claude 2.1.321 은 거부를 "PreToolUse:<도구> hook error: <사유>" 로 남긴다.
         path = tmp_path / "t.jsonl"
         records = [
             _human(), *_singles(4),

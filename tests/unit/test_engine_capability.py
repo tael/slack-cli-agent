@@ -185,7 +185,6 @@ class Test선언_누락을_막는다:
         assert isinstance(engine_cls.capabilities, EngineCapabilities), engine_cls
 
 
-# 2단계 — 요구와 실제 보장을 감사에 기록한다. 아직 차단하지 않는다.
 
 
 class _감사:
@@ -361,7 +360,7 @@ class Test폴백은_실제로_도는_엔진의_보장을_낸다:
         폴백 = self._폴백(tmp_path)
         assert 폴백.capabilities_for(request()) == ClaudeEngine.capabilities
         # 실행 전에도 묻는다 (pipeline.turn_reach). 직전 턴의 _active 가 아니라
-        # 전환 상태로 이번 턴에 돌 엔진을 고른다 (A12 리뷰).
+        # 전환 상태로 이번 턴에 돌 엔진을 고른다.
         폴백.switcher.begin_switch("weekly limit", engine_name="gemini")
         폴백.switcher.approve()
         assert 폴백.capabilities_for(request()) == GeminiEngine.capabilities
@@ -445,7 +444,6 @@ class Test감사_종류:
         assert IncidentKind.CAPABILITY not in INCIDENT_KINDS
 
 
-# 3단계 — 도구 제한 불일치를 실행 전 실패로 만든다. 다른 축은 아직 안 막는다.
 
 
 class _준비기록엔진(RecordingEngine):

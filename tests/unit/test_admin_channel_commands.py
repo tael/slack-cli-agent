@@ -59,7 +59,6 @@ def read_channel(tmp_path: Path, channel: str = "C1") -> dict:
     return json.loads(path.read_text(encoding="utf-8"))[channel]
 
 
-# 말수 3종
 
 
 class TestChatActiveCommand:
@@ -110,7 +109,6 @@ class TestChatCommandsAreMutuallyExclusive:
         assert cmd.matches("말수 적게") is False
 
 
-# 호명 정책
 
 
 class TestUnaddressedOnCommand:
@@ -148,7 +146,6 @@ class TestUnaddressedCommandsAreMutuallyExclusive:
         assert UnaddressedOffCommand(NoticeCatalog()).matches("끼어들기 허용") is False
 
 
-# 코치 모드
 
 
 class TestCoachModeCommand:
@@ -168,7 +165,6 @@ class TestCoachModeCommand:
         assert result.applied is True
 
 
-# 기본 모드
 
 
 class TestDefaultModeCommand:
@@ -184,7 +180,6 @@ class TestDefaultModeCommand:
         assert read_channel(tmp_path)["mode"] == "private"
 
 
-# 채널 해제
 
 
 class TestChannelUnregisterCommand:
@@ -237,7 +232,6 @@ class TestApiModeCommand:
         assert "api_helpdesk" in KNOWN_MODES
 
 
-# 미등록 채널 보호
 
 
 SETTING_COMMANDS = [

@@ -43,13 +43,12 @@ from slack_cli_agent.session.ports import SessionKey, SessionRecord
 from slack_cli_agent.slack.policy import addresses_someone_else
 from slack_cli_agent.slack.publisher import PostReceipt
 
-# 대역
 
 
 class FakeAccessPolicy:
     def __init__(self, owner_user_id: str = "UOWNER") -> None:
         self._owner_user_id = owner_user_id
-        #: Channels whose disclose_mechanism a test turns on (A11).
+        #: Channels whose disclose_mechanism a test turns on.
         self.disclose_channels: set[str] = set()
 
     def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
@@ -206,7 +205,7 @@ class FakePublisher:
     ) -> None:
         # posted_ts is the thread parent the real MessagePublisher.post hands
         # back; message_ts is what each chunk actually got. They differ in a
-        # thread, and keeping them equal here hid the B6 answer_ts bug.
+        # thread.
         self._posted_ts = posted_ts
         self._message_ts = message_ts
         self.posted: list[dict[str, Any]] = []
@@ -365,7 +364,6 @@ class _Explodes:
         )
 
 
-# 조립 도움 함수
 
 
 def build_pipeline(
@@ -531,7 +529,6 @@ def fail_response(
     )
 
 
-# 시험
 
 
 class TestAsk표식:
@@ -867,7 +864,6 @@ class Test세션이어받기실패:
 
         assert outcome.ok is True
         assert len(deps["runner"].calls) == 2
-        # 두 번째 호출은 새 세션이고 이어받지 않는다
         assert deps["runner"].calls[1].resume is False
         assert deps["runner"].calls[1].session_id != deps["runner"].calls[0].session_id
 
@@ -1123,7 +1119,6 @@ class Test가드사건기록:
 
 
     def test_게시_뒤_교정은_먼저_게시하고_고친_본문으로_갱신한다(self, tmp_path: Path) -> None:
-        # 2026-11-11 (orchestration D): settings.figurative_after_post.
         from slack_cli_agent.guard.figurative import FigurativeGuard
 
         body = "이번 배치는 정산 파이프라인과 맞닿은 지점에서 실패했습니다. " * 3
@@ -1145,7 +1140,7 @@ class Test가드사건기록:
         assert fix and fix[0]["after_post"] is True
 
     def test_Stop_훅_판정이_있으면_가드가_교정기를_부르지_않는다(self, tmp_path: Path) -> None:
-        # 2026-11-12: guard/figurative.Precompute writes the verdict beside verify.
+        # guard/figurative.Precompute writes the verdict beside verify.
         import json as _json
 
         from slack_cli_agent.guard.figurative import OUT_ENV, FigurativeGuard, body_key
@@ -1556,7 +1551,7 @@ class Test느린요청보고_첨부값:
                 return []
 
         게시자 = 기록게시자()
-        # 보고는 소유자 전용 채널에만 나간다(sca-dh6). 여기서 안 넣으면
+        # 보고는 소유자 전용 채널에만 나간다. 여기서 안 넣으면
         # 게시가 0건이 되고 이 시험은 아무것도 안 본다.
         settings = RuntimeSettings(slow_report_sec=0.0, owner_only_channels=frozenset({"TS"}))
         보고기 = SlowRequestReporter(
@@ -2444,7 +2439,6 @@ class Test엔진호출경로:
         assert "self._runner.run(" not in 본문
 
 
-# 응답 기록
 
 
 class FakeResponseArchive:
@@ -2485,7 +2479,7 @@ def test_올린_응답을_채널_이름으로_기록한다():
 
 
 def test_flat_reply_채널은_게시자에_flat을_참으로_넘긴다():
-    # A17: flat_reply 채널은 publisher.post(flat=True) 로 스레드 없이 올린다.
+    # flat_reply 채널은 publisher.post(flat=True) 로 스레드 없이 올린다.
     pipeline, deps = build_pipeline(
         responses=[ok_response("답변")],
         channels={"C1": ChannelConfig(channel_id="C1", name="피드", flat_reply=True)},
@@ -3083,7 +3077,6 @@ class Test요청값머리블록:
 
 
 def test_소유자_턴은_검수_차단을_한_번으로_묶는다() -> None:
-    # 2026-11-13: 개선 후 운영 104턴 중 62턴이 검수에서 두 번 막혔다.
     from slack_cli_agent.core.pipeline import RequestPipeline
     from slack_cli_agent.guard.finish_review import VERIFY_MAX_BLOCKS_ENV
 

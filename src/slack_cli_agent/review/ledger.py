@@ -4,12 +4,10 @@
 # (hand-edited or left over from an older format) is treated as empty
 # rather than raising.
 #
-# A row in "진행" only blocks a retry for a while. The review runs the engine
-# for minutes; a restart in that window leaves a row neither completed nor
-# dropped, and treating it like a completed one made re-adding the emoji do
-# nothing, permanently -- while retry_hint() kept promising a retry (observed
-# on rei, 2026-09-16). Blocking for a bounded window still keeps a review that
-# is genuinely running from being started twice.
+# A row in "진행" only blocks a retry for a while. A restart mid-run leaves a
+# row neither completed nor dropped, and treating it like a completed one makes
+# re-adding the emoji do nothing, permanently. Blocking for a bounded window
+# still keeps a review that is genuinely running from being started twice.
 
 from __future__ import annotations
 
@@ -21,8 +19,7 @@ from dataclasses import dataclass
 from slack_cli_agent.storage.database import Database
 from slack_cli_agent.storage.repository import SqliteRepository
 
-#: Status values stored in `result`. Kept as constants because is_reviewed()
-#: compares against them and the dashboard reads the same strings.
+#: Status values stored in `result`.
 IN_PROGRESS = "진행"
 DONE = "완료"
 

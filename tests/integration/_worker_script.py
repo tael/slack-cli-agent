@@ -17,8 +17,6 @@ import sys
 import time
 from pathlib import Path
 
-# 이 파일은 <repo>/tests/integration/_worker_script.py 에 있다.
-# parents[2] 가 저장소 루트이고 그 아래 src 에 패키지가 있다.
 _SRC = Path(__file__).resolve().parents[2] / "src"
 sys.path.insert(0, str(_SRC))
 

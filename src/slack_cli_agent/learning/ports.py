@@ -17,8 +17,8 @@ class DayArchives:
 
     Skipping an unreadable channel makes it indistinguishable from one with no
     history, and callers act on that difference: dropping a channel's learning
-    progress on that basis loses its retry for good (sca-b4o review). Both come
-    from a single scan so the two never disagree.
+    progress on that basis loses its retry for good. Both come from a single
+    scan so the two never disagree.
     """
 
     texts: Mapping[str, str] = field(default_factory=dict)

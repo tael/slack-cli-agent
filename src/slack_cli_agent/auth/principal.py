@@ -35,14 +35,12 @@ class Principal:
 
 
 class TurnTier(StrEnum):
-    """What one turn actually ran as, finer than TrustLevel (A12).
+    """What one turn actually ran as, finer than TrustLevel.
 
     TrustLevel says who spoke; the tier says what the turn was handed. The
-    model only sees the tools it got and guessed the rest, so it wrote "there
-    is no way to do that" for a tool that was merely out of this turn's reach
-    (mametchi 2026-10-14). The same nine values as mametchi authz.tier, so the
-    audit rows of both bots read alike. DELEGATED comes from
-    Principal.delegated (the delegation ledger).
+    model only sees the tools it got and guesses the rest, so without the tier
+    an audit row cannot tell a refusal from a tool merely out of this turn's
+    reach. DELEGATED comes from Principal.delegated (the delegation ledger).
     """
 
     READONLY = "readonly"

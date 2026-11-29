@@ -1,10 +1,5 @@
 """PreToolUse guard: calling a binary by absolute path when PATH holds a wrapper for it denies.
 
-2026-11-23 private-taeil. The bot's ssh/scp/sftp reached MB-peteam only through
-PATH wrappers that add the bot's own ssh config. ``/usr/bin/ssh host`` skips the
-wrapper and is refused again (Permission denied), so the fix silently stops
-holding the moment a turn types the absolute path.
-
 Generic rule, no host or bot name hardcoded: if a Bash command invokes
 ``/usr/bin/X`` (or /bin, /usr/sbin, /sbin) and an earlier PATH directory holds
 a script named X that itself delegates to that same absolute path, the call

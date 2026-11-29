@@ -41,7 +41,7 @@ class TestToolLabelMapper:
     @pytest.mark.parametrize(
         ("tool", "label"),
         [
-            # codex — item.type (2026-09-19 실측)
+            # codex — item.type
             ("command_execution", "명령 실행 중"),
             ("file_change", "파일 고치는 중"),
             ("web_search", "웹 찾는 중"),

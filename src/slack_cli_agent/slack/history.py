@@ -1,8 +1,7 @@
 """Slack's conversations_history can return ok=True with an empty
-`messages` list. On 2026-09-11, 956 of 3000 sampled timestamps (about
-31%) had 7 decimal digits; sending one of those as `oldest` makes
-Slack silently return an empty list, indistinguishable from a channel
-that's genuinely empty.
+`messages` list. A timestamp with 7 decimal digits sent as `oldest`
+makes Slack silently return an empty list, indistinguishable from a
+channel that's genuinely empty.
 
 Retrying alone can't tell the two apart: a channel with no messages in
 the window returns empty on every try, so retries read as "couldn't
@@ -91,12 +90,9 @@ class HistoryReader:
             empty += 1
             if attempt < tries - 1:
                 self._sleep(self._settings.history_read_pause_sec)
-        # A quiet channel (no top-level post inside the window) is genuinely
-        # empty, yet used to raise here forever and page the owner after 30
-        # minutes (2026-11-09, 법영-api-헬프데스크: last post 18 days old,
-        # lookback 7 days). Ask for the newest message without `oldest` --
-        # that sidesteps the malformed-oldest glitch this retry guards
-        # against. If it is older than the window, the empty read was true.
+        # Ask for the newest message without `oldest` -- that sidesteps the
+        # malformed-oldest glitch this retry guards against. If it is older
+        # than the window, the empty read was true.
         if self._latest_is_before(channel, oldest):
             return []
         raise HistoryUnavailable(

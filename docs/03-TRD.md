@@ -8,6 +8,9 @@
 **설계 방침은 객체지향이다.** 모듈 수준 전역과 함수 집합이 아니라, 책임을 가진
 객체와 그 객체 사이의 협력으로 구성한다.
 
+주석은 `CLAUDE.md` 의 "주석 규약"(2026-11-29) 절이 이 문서보다 우선한다. 측정
+근거는 코드 주석이 아니라 이 문서와 커밋 메시지에 둔다.
+
 ---
 
 ## 0. 범위 — 구조 변경과 실행 구조 3가지
@@ -74,7 +77,7 @@ Socket Mode 구현 위에 데코레이터 등록과 미들웨어를 얹은 래�
 
 | 분류 | 처리 방식 | 검증 |
 |---|---|---|
-| **이식** | 함수 본문을 수정하지 않는다. 클래스로 감싸기만 한다. 주석과 실측 근거를 함께 옮긴다 | shadow 대조로 바이트 단위 일치 |
+| **이식** | 함수 본문을 수정하지 않는다. 클래스로 감싸기만 한다. 실측 근거는 `docs/` 로 옮겨 적고 코드에는 따라 붙이지 않는다 | shadow 대조로 바이트 단위 일치 |
 | **재구성** | 로직은 유지하고 전역 제거와 의존 주입만 적용한다 | 단위 테스트 + shadow 대조 |
 | **재설계** | 새로 쓴다 | 단위 테스트 |
 
@@ -177,8 +180,9 @@ Socket Mode 구현 위에 데코레이터 등록과 미들웨어를 얹은 래�
 
 ### P7. 상수에 근거를 남긴다
 
-실측으로 정해진 값에는 그 측정을 주석으로 남긴다. 원본의 가장 큰 자산이
-이것이다.
+실측으로 정해진 값은 그 측정 기록을 버리지 않는다. 원본의 가장 큰 자산이
+이것이다. 기록을 두는 자리는 코드 주석이 아니라 이 문서 10절과 커밋
+메시지다. 코드에는 그 값을 쓴 `docs/` 문서 이름 하나만 괄호로 적는다.
 
 ---
 
@@ -1195,18 +1199,16 @@ mtime 이 바뀌지 않은 것을 본다.
 
 ## 10. 실측 상수 이관
 
-`RuntimeSettings` 에 모으되 근거 주석을 그대로 옮긴다.
+`RuntimeSettings` 에 모은다. 값을 정한 근거는 코드 주석으로 옮기지 않고 아래
+표에 둔다. 코드에는 이 문서 이름만 괄호로 적는다.
 
 ```python
 @dataclass(frozen=True)
 class RuntimeSettings:
-    # 300초는 150건 중 2건을 잘랐고 중앙값은 34초였다
     request_timeout_sec: float = 900
     slow_report_sec: float = 800
-    # 벽시계와 monotonic 의 차이. 43분 보고가 실제 42초였던 사례
     sleep_gap_suspect_sec: float = 30
     max_concurrent: int = 10
-    # 명부에 넣을 계정 핸들의 형태. 빈 문자열이면 형식을 안 본다
     roster_handle_pattern: str = r"\."
     slack_chunk: int = 3500
     markdown_block_limit: int = 12000
@@ -1215,15 +1217,12 @@ class RuntimeSettings:
     catchup_window_sec: float = 7200
     catchup_max_window_sec: float = 86400
     catchup_thread_lookback_sec: float = 7 * 86400
-    # 슬랙 읽기 지연만 덮는 값. 3600 은 틀린 값이었다
     catchup_grace_sec: float = 120
-    # 너무 빨리 부르면 429 대신 ok + 빈 목록이 온다
+    # Calling sooner returns ok with an empty list instead of 429.
     history_min_interval_sec: float = 2.0
     history_read_tries: int = 3
     history_read_pause_sec: float = 2.0
-    # 정상 4시간35분에 0회, 장애 22분에 128회
     socket_reconnect_limit: int = 4
-    # 이전 20건/180초는 실제 발생률 16.8건보다 높아 한 번도 발화하지 않았다
     socket_error_limit: int = 8
     health_interval_sec: float = 30
     shutdown_grace_sec: float = 330
@@ -1237,9 +1236,21 @@ class RuntimeSettings:
     late_rewrite_min_chars: int = 200
     progress_tick_sec: float = 3
     progress_idle_sec: float = 45
-    # 추측한 값으로 퍼센트를 만들지 않는다. 비워 둔다
     context_limit: Mapping[str, int] = field(default_factory=dict)
 ```
+
+근거는 여기 적는다. 코드로 다시 옮기지 않는다.
+
+| 항목 | 근거 |
+|---|---|
+| `request_timeout_sec` | 300초는 150건 중 2건을 잘랐다. 중앙값은 34초였다 |
+| `sleep_gap_suspect_sec` | 벽시계와 monotonic 의 차이. 43분 보고가 실제 42초였던 사례 |
+| `roster_handle_pattern` | 명부에 넣을 계정 핸들의 형태. 빈 문자열이면 형식을 보지 않는다 |
+| `catchup_grace_sec` | 슬랙 읽기 지연만 덮는 값. 3600 은 틀린 값이었다 |
+| `history_min_interval_sec` | 더 빨리 부르면 429 대신 `ok` 와 빈 목록이 온다 |
+| `socket_reconnect_limit` | 정상 4시간35분에 0회, 장애 22분에 128회 |
+| `socket_error_limit` | 이전 20건/180초는 실제 발생률 16.8건보다 높아 한 번도 발화하지 않았다 |
+| `context_limit` | 추측한 값으로 퍼센트를 만들지 않는다. 비워 둔다 |
 
 프로필에서 개별 항목을 덮어쓸 수 있게 한다. 기본값은 실측이고, 다른 환경에서는
 다를 수 있다.

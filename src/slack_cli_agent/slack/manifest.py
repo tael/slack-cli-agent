@@ -2,10 +2,8 @@
 
 An app's settings are as much a part of how the bot behaves as its code, but
 they live in Slack rather than in this repo — so nothing here could see them.
-That gap is what sca-1v7 was: `features.app_home` was missing on all three
-apps, Slack read that as "Messages tab off", and the owner could not open a DM
-at all. Every unit test passed the whole time, because the code path
-(`listener.py`, `channel_type == "im"`) was correct.
+A missing `features.app_home` reads to Slack as "Messages tab off", and no
+unit test over the code can see it.
 
 Two callers read the same contract so they cannot drift:
 
@@ -15,7 +13,7 @@ Two callers read the same contract so they cannot drift:
 
 Deliberately not a preflight check: reading the live manifest needs a network
 call and a config-token refresh, and a Slack outage must not stop a bot from
-booting (코덱스 리뷰).
+booting.
 """
 
 from __future__ import annotations
@@ -50,8 +48,7 @@ class AppManifest:
         return self._data
 
     #: Placeholders `slack-apps/_template.json` carries, and the keyword each
-    #: one is filled from. Declared here rather than in the shell script that
-    #: used to do this, so the substitution is reachable by a test (sca-4zy).
+    #: one is filled from.
     TEMPLATE_SLOTS: ClassVar[tuple[str, ...]] = ("__NAME__", "__DISPLAY__")
 
     @classmethod
@@ -146,12 +143,9 @@ class ManifestContract:
     REQUIRED_EVENTS: tuple[str, ...] = ("message.im",)
 
     #: Scope -> what stops working without it. Paired so the failure message
-    #: says what breaks rather than only which key is absent, and so adding a
-    #: scope forces stating why it is required.
-    #:
+    #: says what breaks rather than only which key is absent.
     #: chat:write belongs here even though it is not DM-specific: a bot that
-    #: receives a DM and cannot answer looks, to the owner, exactly like one
-    #: whose Messages tab is off (코덱스 리뷰).
+    #: receives a DM and cannot answer looks like one whose Messages tab is off.
     REQUIRED_SCOPES: ClassVar[dict[str, str]] = {
         "im:history": "DM 에서 오간 메시지를 읽을 수 없다",
         "im:read": "DM 채널을 알아볼 수 없다",
@@ -218,12 +212,10 @@ class ManifestDiff:
     which point nobody reads it and a real drift hides in the noise. Those
     paths are listed below rather than ignored as a class: ignoring every
     remote-only key also ignores a feature somebody switched on in Slack's UI,
-    which is exactly the kind of change this command exists to surface
-    (sca-ce2).
+    which is exactly the kind of change this command exists to surface.
     """
 
-    #: Paths Slack adds to an exported manifest on its own. 2026-09-17 실측 —
-    #: 세 앱의 live 매니페스트를 정본과 대조하니 원격에만 있는 키가 0건이었다.
+    #: Paths Slack adds to an exported manifest on its own.
     #: Slack adds manifest keys over time, so a new key showing up here as a
     #: difference is the signal to update the checked-in copy, not to widen
     #: this list. Widen it only for a field Slack generates by itself.

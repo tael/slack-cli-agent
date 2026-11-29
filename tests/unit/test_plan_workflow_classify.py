@@ -76,7 +76,6 @@ class TestSchemaAndPrompt:
         assert text.index("[workflow 후보]") < text.rindex("[요청]")
 
     def test_근거_길이_제한을_지침에_적는다(self) -> None:
-        # 2026-11-16 표본 15건: 근거 문장이 길어 계획 호출이 평균 3.9초에서 8.7초가 됐다.
         assert "40자 이내" in ps.planner_prompt(False, CANDIDATES)
 
     def test_환경값_해석(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -252,7 +251,6 @@ class TestInjectionUnchanged:
         assert plan_gate.decide({"transcript_path": transcript}, now=9e9)[0] == "short"
 
 
-# --- 파이프라인 ---------------------------------------------------------------
 
 def _plan(**kw: Any) -> dict[str, Any]:
     return {"status": "ok", "type": "short", "branches": [], "finished_at": 9e9, **kw}
@@ -374,14 +372,9 @@ class TestRegistryCandidates:
         assert classification_candidates(WorkflowRegistry(False, "x", {}, ())) == {}
 
 
-# --- 지침 바이트 불변 ---------------------------------------------------------
 
-#: 이 변경 이전(HEAD fc9887d3) 실물 조립기로 낸 운영 조립 지침의 sha256.
+#: 운영 조립 지침의 sha256.
 #: 지침을 고치는 변경이면 이 값을 의도해서 바꾼다.
-#: 2026-11-16 owner-* : 소유자 턴에 SelfConfigSection(자기 설정 위치) 추가.
-#: 2026-11-20 owner-* : 소유자 턴에 MemoryPathSection(메모리 쓰기 경로) 추가.
-#: 2026-11-20 owner-work : flow_note 에 완료 조건 문구 추가.
-#: 2026-11-27 전부 : RECIPIENT_RULE 에 침묵 사유 단어 안내 추가.
 GOLDEN = {
     "owner-chat": "8feea194da19bd705c659b2e3e6eb67d665d88c0496981f4132c13fb9298bda0",
     "owner-work": "b9aedbd1bf889ac262bd90178874743a2fd56af3ceb7e6f30b983f54a9b8b6c8",

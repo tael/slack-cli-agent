@@ -1,4 +1,4 @@
-"""Shadow evaluation (G4, bot.py shadow_loop).
+"""Shadow evaluation.
 
 A shadow channel names a source channel in its `shadow_source` key. Each new
 top-level question in the source is posted to the shadow channel as a link,
@@ -36,8 +36,8 @@ from .store import ShadowStore
 
 log = logging.getLogger(__name__)
 
-JUDGE_HOUR = 10  # judge from this hour KST on the day after the question
-JUDGE_GIVEUP_DAYS = 3  # close as "판정 불가" when no answer came by then
+JUDGE_HOUR = 10  # KST, on the day after the question
+JUDGE_GIVEUP_DAYS = 3
 MAX_ATTEMPTS = 3
 FAILED_NOTICE = "답을 만들지 못했어요. 실행이 실패했어요."
 _TOOL_CALL_TYPES = frozenset({"tool_use", "function_call", "custom_tool_call"})
@@ -195,7 +195,7 @@ class ShadowService:
                 break
         questions = sorted((m for m in msgs if is_question(m)), key=lambda m: float(m["ts"]))
         # Links go up in question order first; the answers then run together,
-        # each waiting for a shared slot (bot.py shadow_poll).
+        # each waiting for a shared slot.
         jobs = [(m, item) for m in questions if (item := self._prepare(target, source, m)) is not None]
         if jobs:
             with ThreadPoolExecutor(max_workers=min(len(jobs), self._max_parallel)) as pool:
@@ -213,7 +213,7 @@ class ShadowService:
             return None
         # Counted here, before the link and the turn, so a link that cannot be
         # posted, a turn that raises or a process killed mid-turn still reaches
-        # MAX_ATTEMPTS (bot.py shadow_prepare).
+        # MAX_ATTEMPTS.
         item = self._store.update(source, ts, target=target, status="posting",
                                   attempts=int(prev.get("attempts", 0)) + 1,
                                   created_at=prev.get("created_at", self._now()))
@@ -377,7 +377,7 @@ def shadow_pairs(channels: Mapping[str, Any]) -> dict[str, str]:
 
 class ShadowPlugin(BotPlugin):
     """Runs the service as a worker background job, so its engine turns
-    share the request slots (G1)."""
+    share the request slots."""
 
     name: ClassVar[str] = "shadow"
 

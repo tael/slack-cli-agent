@@ -1,10 +1,7 @@
 """Real Slack adapters satisfying the Protocols in review/base.py.
 
-ReviewTask only takes MessageLookupPort/TranscriptPort/PermalinkPort/
-PublisherPort as Protocols; no concrete adapter existed, so wiring
-couldn't connect postmortems, debug traces, or format review to
-anything. These four classes are that adapter — all constructor-
-injected, none creates its own Slack client.
+These four classes are the adapter ReviewTask's Protocols need — all
+constructor-injected, none creates its own Slack client.
 
 Each adapter also absorbs the places where
 TranscriptBuilder.thread_transcript and MessagePublisher.post differ

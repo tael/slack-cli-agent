@@ -6,7 +6,7 @@ per linked thread and re-asking on every request hits the rate limit.
 
 Both kinds of cache entry expire, failures sooner: a moment of rate limiting
 would otherwise pin a channel to its ID for as long as the process lives, and
-a rename would never be picked up (sca-ops).
+a rename would never be picked up.
 """
 
 from __future__ import annotations
@@ -24,9 +24,7 @@ class ChannelInfoClient(Protocol):
 
 
 class ChannelNameResolver:
-    #: 채널 이름이 바뀌는 일은 드물어 자주 다시 볼 이유가 없다.
     DEFAULT_TTL_SEC = 6 * 3600.0
-    #: 조회 실패는 대개 잠깐이다. 다음 링크에서 다시 본다.
     DEFAULT_FAILURE_TTL_SEC = 300.0
 
     def __init__(
@@ -58,10 +56,7 @@ class ChannelNameResolver:
             return cached[0] or channel
         found = self._lookup(channel)
         self._cache[channel] = (found, self._now())
-        # 조회에 실패하면 빈 문자열 대신 채널 ID 를 돌려준다 (bot.py:3634
-        # fetch_channel_name). 캐시에는 실패를 뜻하는 빈 문자열을 그대로 남겨
-        # 짧은 만료 뒤 다시 조회하게 둔다 — 채널 ID 를 성공으로 캐시하면 잠깐의
-        # rate limit 이 그 채널을 ID 표기로 굳히고 rename 도 못 잡는다.
+        # 채널 ID 를 성공으로 캐시하면 잠깐의 rate limit 이 그 채널을 ID 표기로 굳힌다.
         return found or channel
 
     def _ttl_of(self, name: str) -> float:

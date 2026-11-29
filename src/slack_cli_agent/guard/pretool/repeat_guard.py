@@ -20,10 +20,7 @@ instead of polling turn by turn.
   ``SIMILARITY`` (default 0.9, REPEAT_GUARD_SIMILARITY; 1.0 means exact
   matches only). For Bash only the command counts, whitespace collapsed.
 
-"Stuck" is what keeps a run of similar calls that make progress out:
-replaying two weeks of sessions (tools/repeat_replay.py) without it, most
-denies were queries paging through a table by key or reads of different
-files under one long directory, each returning something new.
+"Stuck" is what keeps a run of similar calls that make progress out.
 
 A prior response counts towards the run when any of its calls is similar to
 this one, so a polled command stays caught when it rides in a small batch.
@@ -71,12 +68,9 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
         responses_since_prompt,
     )
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as the other guard/pretool modules' HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
-#: Prior responses with an essentially-same call before the next one is
-#: denied. 3 means the fourth identical round trip is stopped.
+#: Prior responses with an essentially-same call before the next one is denied.
 DEFAULT_RUN = 3
 
 #: Minimum difflib ratio between two normalized inputs of the same tool.
@@ -92,9 +86,8 @@ DISTINCT_KEYS = (
     "offset", "page", "cursor", "start", "start_line", "page_token",
 )
 
-#: After the common prefix and suffix are taken off, middles longer than this
-#: are not compared: SequenceMatcher is quadratic in the worst case (0.4s on
-#: 8000 repetitive chars) and the hook must stay cheap.
+#: Middles longer than this are not compared: SequenceMatcher is quadratic in
+#: the worst case.
 MAX_FUZZY_CHARS = 2000
 
 #: Start of every denial reason. The denied call's tool_result carries this

@@ -1,13 +1,12 @@
 """Stop hook entry script: wires guard/finish_review.py's judgments into
 Claude Code's Stop event.
 
-This is the wiring finish_review.py's module docstring asks for (B4): read
+This is the wiring finish_review.py's module docstring asks for: read
 the hook JSON from stdin, build a `Turn` from the transcript, resolve how
 much turn budget is left, look up (and persist) how many times this same
 turn has already been blocked, call `decide()`, and print the result.
 
-Per-turn block counting mirrors mametchi's finish_work_hook.py
-(count_file()): the counter file is keyed by session_id plus the first
+Per-turn block counting: the counter file is keyed by session_id plus the first
 row's `uuid` (falling back to its `timestamp`) of the rows since the last
 real human message, i.e. a key that changes once a new turn starts -- so a
 turn that gets released or allowed does not leave a stale block_count >= 2
@@ -82,8 +81,7 @@ from slack_cli_agent.guard.finish_review import (
 )
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as observability/progress_hook.py's HOOK_SCRIPT).
+#: For the engine adapter that builds the hook command.
 HOOK_SCRIPT = Path(__file__).resolve()
 
 
@@ -225,7 +223,7 @@ def _run_plan_check(
     *, turn: Turn, transcript_path: str, state_dir: Path | None, key: str, decision: StopDecision,
     seconds_left: float | None, model: str, session_id: object,
 ) -> StopDecision | None:
-    """N6: the answer against the plan's checks. A block decision, or None to
+    """The answer against the plan's checks. A block decision, or None to
     leave `decision` as it is. Never raises into the stop."""
     if not plan_check_enabled(os.environ) or not transcript_path or not turn.has_transcript:
         return None
@@ -327,7 +325,7 @@ def _run_plan_output_check(
     *, turn: Turn, transcript_path: str, state_dir: Path | None, key: str, decision: StopDecision,
     seconds_left: float | None, model: str, session_id: object,
 ) -> StopDecision | None:
-    """v2 7th step: the answer against the plan's output. "record" hands the
+    """The answer against the plan's output. "record" hands the
     judging to a detached process (no Stop latency), "block" judges inline and
     blocks within the cap. Never raises into the stop."""
     mode = plan_output_mode(os.environ)
@@ -475,8 +473,7 @@ def _is_recipient_retry_turn(rows: Sequence[Mapping[str, Any]]) -> bool:
     """True when the latest non-meta text input is the missing-recipient
     reprompt. That rerun runs with every tool forbidden and only its tag is
     used (pipeline._retry_recipient_tag), so a claim check there has no
-    evidence to read and blocks the whole body; the model then answered
-    empty and the reply was lost (2026-11-09 private-taeil 20:31)."""
+    evidence to read and blocks the whole body."""
     head = missing_recipient_prompt().split("\n", 1)[0][:40]
     for entry in reversed(rows):
         if entry.get("type") != "user" or entry.get("isMeta"):
@@ -553,7 +550,7 @@ def main(argv: list[str]) -> int:
         verify_on, verify_model = resolve_verify_settings(os.environ)
         verifier = ModelClaimVerifier(model=verify_model, ask_left=turn.is_owner_turn) if verify_on else None
         # The figurative corrector runs on this same draft while decide()
-        # (mostly the model verify) runs; see guard/figurative.Precompute.
+        # (mostly the model verify) runs.
         figurative = None
         with contextlib.suppress(Exception):
             figurative = Precompute.start(

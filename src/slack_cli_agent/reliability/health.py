@@ -83,11 +83,6 @@ class HealthMonitor:
     Reconnect count is the primary signal — a healthy connection sees zero
     reconnects over hours, so any repeated reconnecting is anomalous. Error
     count is secondary since it varies with the library's log wording.
-
-    Thresholds are calibrated from measurement: a healthy 4h35m window saw 0
-    reconnects, a 22-minute outage saw 128. The previous error threshold
-    (20/180s) never fired because real-world outages ran at ~16.8/window;
-    socket_error_limit=8 corrects for that.
     """
 
     def __init__(

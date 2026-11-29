@@ -37,7 +37,6 @@ from slack_cli_agent.slack.listener import EventListener
 from slack_cli_agent.slack.mentions import SelfMentionStripper
 from slack_cli_agent.slack.reactions import ReactionMarker
 
-# 대역들
 
 
 class FakeWebClient:
@@ -291,7 +290,6 @@ def dm_event(ts: str = "1.0", text: str = "안녕", user: str = "U1", channel: s
     }
 
 
-# 시험
 
 
 class TestQueueing:

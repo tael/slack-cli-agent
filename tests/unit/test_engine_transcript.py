@@ -616,7 +616,7 @@ class Test병합된사용량을_관찰계산이_기대대로_읽는다:
         retries = detect_retries(events)
         assert len(retries) == 1
         orphan = next(iter(retries.values()))
-        assert orphan == 50  # 200 - (50 + 100)
+        assert orphan == 50
 
     def test_time_breakdown_calculator가_codex_기록에서_도구_구간을_계산한다(self, tmp_path: Path) -> None:
         from slack_cli_agent.observability.slow_report import TimeBreakdownCalculator

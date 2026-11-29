@@ -2,8 +2,7 @@
 
 Ingress owns the socket but the worker runs catch-up, so "the socket just
 reconnected" cannot reach the worker as a function call. Ingress records the
-fact; the worker claims it and sweeps. The original single-process bot got
-this for free — restarting the process was the same event as reconnecting.
+fact; the worker claims it and sweeps.
 
 Catch-up stays on the worker side: a history sweep takes tens of seconds, and
 several workers may run, so claiming has to be decided in one shared place.
@@ -91,9 +90,8 @@ class ConnectionCatchupCoordinator:
     """Turns a socket reconnect into a catch-up sweep.
 
     Distinct from OutageTracker on purpose: that one is Web API reachability
-    as seen from the worker, this one is the socket ingress holds. The API
-    stayed reachable through a dead socket in the 2026-09-16 measurement, so
-    one verdict can't serve both.
+    as seen from the worker, this one is the socket ingress holds. The API can
+    stay reachable through a dead socket, so one verdict can't serve both.
     """
 
     def __init__(

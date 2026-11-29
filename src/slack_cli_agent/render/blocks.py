@@ -1,6 +1,5 @@
 # `SPLIT_MARKER` is a self-reported split boundary the model inserts into
-# its own answer; `render/splitter.py` and `render/verifier.py` import it
-# from here to stay in sync.
+# its own answer.
 
 from __future__ import annotations
 
@@ -55,9 +54,10 @@ class BlockBuilder:
             plain = self._plain(line)
             if plain:
                 return plain[:150]
-        # An answer made only of headings or only of a table used to notify as
-        # "<봇> 답변", which says nothing about what arrived. Those lines are
-        # skipped above because they render badly, not because they are empty.
+        # An answer made only of headings or only of a table would otherwise
+        # notify as "<봇> 답변", which says nothing about what arrived. Those
+        # lines are skipped above because they render badly, not because they
+        # are empty.
         for line in lines:
             if line.startswith("#"):
                 heading = self._plain(line.lstrip("# ").strip())
@@ -97,8 +97,7 @@ class BlockBuilder:
     #: Prefix for a paragraph that follows a list in its own markdown block.
     #: A separate rich_text block still renders flush under the last bullet,
     #: and Slack drops a leading newline. A zero-width space line survives
-    #: conversion and renders as one blank line. 2026-11-10 #test-agent
-    #: screenshots: split alone and a leading newline stayed glued, this did not.
+    #: conversion and renders as one blank line.
     LIST_GAP = "\u200b\n"
 
     #: A list item line: "- x", "* x", "+ x", "1. x", "1) x", any indent.
@@ -110,10 +109,9 @@ class BlockBuilder:
         Slack converts one markdown block into one rich_text block. A
         paragraph right after a list lands in that same rich_text block as a
         section whose leading newline the client drops, so it renders glued
-        under the last (often nested) bullet. 2026-11-10 private-taeil : the
-        closing bold question stuck to a sub-bullet even with a blank line
-        between them. Giving the paragraph its own markdown block makes Slack
-        store a separate rich_text block, which renders at block level.
+        under the last (often nested) bullet, even with a blank line between
+        them. Giving the paragraph its own markdown block makes Slack store a
+        separate rich_text block, which renders at block level.
 
         A line starts a new part when it sits at column 0, is not a list item,
         heading, quote, table row or fence, and the last non-blank line before

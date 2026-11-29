@@ -126,7 +126,7 @@ def test_입장_알림에_채널_본문으로_한_번_환영한다(tmp_path: Pat
     channel, thread_ts, text, flat = publisher.posts[0]
     assert (channel, thread_ts, flat) == (CH, "", True)
     assert "UNEW1" in text
-    # 채널 이름과 성격, 프로필이 프롬프트에 실린다 (bot.py:9692)
+    # 채널 이름과 성격, 프로필이 프롬프트에 실린다
     assert "잡담" in prompts[0] and "수다" in prompts[0] and "엔지니어" in prompts[0]
 
 
@@ -219,7 +219,7 @@ def test_소급_환영_명령은_소유자_전용이고_대기열에_넣는다(t
 
 def test_채널을_적지_않은_환영_인사는_관리_명령이_가로채지_않는다(tmp_path: Path) -> None:
     # 일반 구성원이 새 사람에게 "환영 @사람" 으로 인사하면 권한 거절이 아니라
-    # 평소 요청으로 넘어가야 한다. 마메치에는 이 명령이 없었다.
+    # 평소 요청으로 넘어가야 한다.
     service, _, _ = _service(tmp_path)
     router = AdminRouter(_plugin(service).admin_commands())
     ctx = _ctx(TrustLevel.GENERAL, "", _Channels({}))
@@ -262,7 +262,6 @@ def test_애플리케이션이_환영을_훅과_관리_명령으로_건다(tmp_p
     )
     assert selection.names == tuple(readonly)
     assert not {"Bash", "Edit", "Write"} & set(selection.names)
-    # 마메치는 is_owner=False 로 불러 일반 모델을 썼다 (bot.py process_welcome_requests)
     assert caller.model == profile.primary_engine.model
     assert caller.effort == DEFAULT_EFFORT
     assert "<<USER>>" in (Path(__file__).parents[2] / "src/slack_cli_agent/assets/prompts/welcome.md").read_text()

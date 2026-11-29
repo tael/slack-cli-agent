@@ -1,11 +1,6 @@
-"""Background jobs and event hooks a plugin can add (G1).
+"""Background jobs and event hooks a plugin can add.
 
-The original bot.py hung its welcome, shadow evaluation and DM report on
-periodic loops and socket events, and ran every engine-calling path under
-one `_slots` semaphore (bot.py:1151-1170). Without these hooks a plugin
-could only add those by editing core code.
-
-A slot from the pool the worker's requests and the ingress reviews use (A16)
+A slot from the pool the worker's requests and the ingress reviews use
 is taken only inside `with engine():`, the section that calls the engine. A
 tick that only checks whether something is due, or a hook that decides to
 ignore an event, takes none: the core reviews follow the same rule (a refused
@@ -36,8 +31,8 @@ from .base import BotPlugin
 
 log = logging.getLogger(__name__)
 
-#: The two long-running processes. Each job runs in exactly one, so two
-#: processes never run the same job at once.
+#: Each job runs in exactly one, so two processes never run the same job at
+#: once.
 PROCESSES = ("worker", "ingress")
 
 #: What a job or hook calls around its engine call: `with engine(): ...`.
@@ -56,8 +51,7 @@ class BackgroundJob:
     run: Callable[[EngineSlot], object]
     interval_sec: float
     initial_delay_sec: float = 0.0
-    # The worker by default: it is the process that already runs the
-    # engine-calling loops (watch, learning batch).
+    # The worker is the process that already runs the engine-calling loops.
     process: str = "worker"
 
     def __post_init__(self) -> None:
@@ -155,7 +149,7 @@ def background_job_runner(
     name: str, job: BackgroundJob, slots: ConcurrencySlots, wait_sec: float,
 ) -> PeriodicRunner:
     """One job's runner, for a core job that needs the same slot handling as
-    a plugin's (E8's daily DM report)."""
+    a plugin's."""
     return _job_runner(name, job, slots, wait_sec)
 
 

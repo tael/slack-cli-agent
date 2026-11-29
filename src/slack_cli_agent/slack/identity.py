@@ -3,15 +3,9 @@ telling its own messages apart from other bots'.
 
 Other Slack bots answer in the same channels. Treating any `bot_id` as
 this bot's own would count another bot's replies as this bot's, and
-recovery would then skip real unanswered mentions — the bug the
-original bot.py's is_self() was fixed for, on 2026-09-02.
+recovery would then skip real unanswered mentions.
 
 This lives in one class rather than being duplicated per consumer.
-During the rewrite, the same _is_self logic got implemented separately
-in Application, TranscriptBuilder, and EventListener, and wiring only
-passed bot_id to one of them. The other two defaulted to an empty
-string, silently fell back to the old broken behavior, and their unit
-tests passed the whole time.
 """
 
 from __future__ import annotations
@@ -104,14 +98,11 @@ class SlackBotIdentity(BotIdentity):
     def is_self(self, msg: Mapping[str, Any]) -> bool:
         """Whether this bot posted that message.
 
-        Returns False if identity isn't known yet — the original fell
-        back to bool(msg.get("bot_id")), the exact behavior that
-        caused the 2026-09-02 bug. Between the two ways to be wrong,
-        this leans toward the one with a safety net: misreading this
-        bot's own message as someone else's still gets caught by the
-        jobs table's (channel, message_ts) uniqueness constraint when
-        recovery tries to re-register it, while the other direction
-        has nothing to catch it and just loses an unanswered mention.
+        Returns False if identity isn't known yet. Misreading this bot's
+        own message as someone else's still gets caught by the jobs
+        table's (channel, message_ts) uniqueness constraint when recovery
+        tries to re-register it, while the other direction just loses an
+        unanswered mention.
         """
         if not self.known:
             return False

@@ -4,10 +4,8 @@ Slack, not the Claude session file, is the source of truth for the
 conversation — sessions expire, disconnect, or get reissued, but this
 can always reconstruct from Slack.
 
-Speaker name resolution used to go through a global cache and
-company-specific constants; now name_resolver is constructor-injected,
-and building the speaker display string itself lives in SpeakerNamer,
-shared with LateAddendumChecker so both use the same judgment.
+Building the speaker display string lives in SpeakerNamer, shared with
+LateAddendumChecker so both use the same judgment.
 """
 
 from __future__ import annotations
@@ -35,10 +33,8 @@ class CurrentMessage:
     """The message being answered, with what the head needs to name its speaker.
 
     with_history takes this instead of a plain string so no caller can hand in
-    a body with no speaker head. On 2026-09-21 the current utterance reached
-    the model as bare text -- a thread with no history carried no bracketed
-    head at all, and a subject-less Korean sentence got read with the speaker
-    and the listener swapped.
+    a body with no speaker head: a subject-less Korean sentence then gets read
+    with the speaker and the listener swapped.
     """
 
     ts: str
@@ -64,8 +60,7 @@ def _clock(ts: str | float) -> str:
 @dataclass(frozen=True)
 class TranscriptRead:
     """A read that failed and a thread with nothing to transcribe both produce
-    an empty body. Callers that tell the model what happened need them apart
-    (sca-678)."""
+    an empty body. Callers that tell the model what happened need them apart."""
 
     body: str
     read_ok: bool
@@ -182,10 +177,7 @@ class TranscriptBuilder:
         self._client = client
         self._settings = settings
         self._notices = notices
-        # Self-message detection must use the same identity source
-        # everywhere — holding it separately per component would let
-        # wiring miss one and silently fall back to old behavior
-        # while unit tests still pass.
+        # Self-message detection must use the same identity source everywhere.
         self._identity = identity
         # Speaker display delegates to the SpeakerNamer shared with
         # late_addendum, so both use the same judgment.
@@ -196,13 +188,10 @@ class TranscriptBuilder:
             owner_user_id=owner_user_id,
             owner_display_name=owner_display_name,
         )
-        # Message classification lives in one place; duplicating it
-        # here would let the criteria drift.
         self._kind = MessageKind()
         # The body stays as Slack sent it and the direction goes in the line
-        # head, the same as the original (bot.py:2874). Rewriting the body
-        # made the model copy that form into its own reply, where a bare name
-        # does not link and the person called never finds out (sca-ddkf).
+        # head. Rewriting the body makes the model copy that form into its own
+        # reply, where a bare name does not link.
         self._called = CalledNames(name_resolver, group_resolver)
 
     def thread_transcript(
@@ -222,8 +211,7 @@ class TranscriptBuilder:
 
         exclude_self drops this bot's own messages. A resumed session already
         holds the replies it wrote, so reading them back sends the previous
-        answer twice: in 32 of 32 resumed shinji turns checked on 2026-11-16
-        the history block was exactly that one reply and nothing else.
+        answer twice.
         """
         return self.read_thread(
             channel, thread_ts, before_ts, scope=scope, after_ts=after_ts, exclude_self=exclude_self,
@@ -327,14 +315,11 @@ class TranscriptBuilder:
         """Prepends past conversation ahead of the current message,
         with an explicit instruction not to re-answer it."""
         if not isinstance(current, CurrentMessage):
-            # A plain string used to be accepted here, and that is exactly how
-            # the current utterance reached the model with no speaker head.
+            # A plain string would reach the model with no speaker head.
             raise TypeError("with_history 는 CurrentMessage 를 받는다")
         tagged = self.tag_current(current)
         if not transcript:
             return tagged
-        # "맥락을 잡는 데만 쓴다" demoted the thread to background, so a bot called
-        # mid-thread read a short question literally (2026-11-25, A/B 0-3/6 vs 6/6).
         # The hint sits right before the current message and stays conditional so
         # topic-switching questions are not dragged back.
         return (

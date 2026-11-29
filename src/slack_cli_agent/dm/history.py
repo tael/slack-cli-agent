@@ -1,11 +1,9 @@
 """Earlier messages of a colleague's DM, handed to the next DM turn.
 
-Each DM turn runs alone with no session (service.py), so the model saw only
-the newest line. On 2026-11-16 a colleague asked "그걸 어떻게 보는데?" and
-"뭔소리야? 이해가 안돼" right after the bot's own answers, and the bot
-replied that it could not tell what "그걸" meant. This reads the DM's recent
-history from Slack and renders it as a <dm_history> block, so the turn can
-resolve references to what was just said.
+Each DM turn runs alone with no session (service.py), so the model sees only
+the newest line and cannot resolve a reference to what was just said. This
+reads the DM's recent history from Slack and renders it as a <dm_history>
+block.
 
 A DM channel has two parties only: messages from `user` are the colleague's,
 everything else is the bot's. Any failure returns "" and the turn runs as
@@ -27,7 +25,6 @@ WINDOW_SEC = 6 * 3600
 FETCH_LIMIT = 30
 #: Earlier messages kept in the block, oldest first.
 KEEP_MESSAGES = 16
-#: Longest text kept per message, and for the whole block.
 MAX_MESSAGE_CHARS = 1200
 MAX_BLOCK_CHARS = 8000
 

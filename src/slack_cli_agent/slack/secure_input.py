@@ -32,8 +32,7 @@ REVEAL_INPUT_ACTION_ID = "secure_reveal_value"
 BLOCK_ID = "secure_input_block"
 INPUT_ACTION_ID = "secure_input_value"
 KEYCHAIN_ACCOUNT = "value"
-#: 키체인 서비스 이름 앞부분. 봇 프로필 이름을 넘긴다. 예전에는 한 봇 이름으로 고정돼
-#: 다른 봇의 슬랙 알림에도 그 이름이 보였다 (2026-11-27 김태일 지적).
+#: 키체인 서비스 이름 앞부분. 봇 프로필 이름을 넘긴다.
 DEFAULT_PREFIX = "slack-cli-agent"
 DEFAULT_TTL_SEC = 600
 
@@ -268,8 +267,8 @@ class SecureInput:
         )
         if action is None:
             return
-        # 클릭 수신을 남긴다. 성공 경로에 기록이 없어 "눌러도 무응답" 을 재기동 공백과
-        # 처리 실패 중 무엇인지 가를 수 없었다 (2026-11-27 김태일 지적)
+        # 성공 경로에 기록이 없으면 "눌러도 무응답" 을 재기동 공백과 처리 실패
+        # 중 무엇인지 가를 수 없다.
         log.info("보안 입력 버튼 클릭 : value=%s", action.get("value"))
         if not self._is_owner(payload):
             log.info("보안 입력 버튼 : 소유자 아님 user=%s", (payload.get("user") or {}).get("id"))
@@ -433,9 +432,8 @@ class SecureInput:
         thread_ts = str(meta.get("thread_ts") or "")
         posted_ts = ""
         try:
-            # 버튼 메시지를 "입력 받음" 으로 바꾸면 그것이 알림이다. 새 글을 또 올리면
-            # 같은 문구가 두 번 보였다 (2026-11-27 김태일 지적 "두번이나 뜨네").
-            # 새 글은 버튼 메시지를 못 바꿨을 때만 올린다.
+            # 버튼 메시지를 "입력 받음" 으로 바꾸면 그것이 알림이다. 새 글은
+            # 버튼 메시지를 못 바꿨을 때만 올린다.
             if meta.get("ts"):
                 try:
                     self._client.chat_update(

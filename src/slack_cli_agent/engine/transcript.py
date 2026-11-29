@@ -1,7 +1,6 @@
 """Per-engine session transcript readers, for turn-duration breakdown.
 
-Splits out the file-path resolution and event-parsing part of the
-original bot.py's claude_transcript()/time_breakdown(). Since this
+Since this
 package treats the engine as swappable (see engine/base.py), the
 Claude Code CLI's jsonl format is kept contained to this module. A
 different engine with a different transcript format just needs a
@@ -50,8 +49,7 @@ class TranscriptEvent:
 
     A dropped-and-retried request leaves no failure event in the
     transcript — it can only be inferred from a discontinuity in cache
-    usage. Same three values the original bot.py's time_breakdown()
-    (around line 3260) tracked together.
+    usage.
     """
 
 
@@ -84,9 +82,8 @@ class TimingEvent:
 def _parse_iso_ts(value: Any) -> float | None:
     """Converts an ISO8601 timestamp to epoch seconds, or None on failure.
 
-    Same as the original bot.py's _parse_iso_ts() (line 3066). Shared by
-    every reader in this module since every engine's jsonl transcript
-    uses the same top-level "timestamp" field and format.
+    Shared by every reader in this module since every engine's jsonl
+    transcript uses the same top-level "timestamp" field and format.
     """
     if not value:
         return None
@@ -164,7 +161,7 @@ class SessionTranscriptReader(ABC):
 
         Without that pair the duration breakdown cannot book tool
         execution, and reporting it as 0 would read as "spent no time in
-        tools" rather than "cannot tell" (sca-ebp).
+        tools" rather than "cannot tell".
         """
         return True
 
@@ -173,7 +170,7 @@ class SessionTranscriptReader(ABC):
         """Whether the transcript records output tokens per model turn.
 
         Without them the thinking/waiting split collapses to all waiting,
-        which reads as "this engine generates no tokens" (sca-y36).
+        which reads as "this engine generates no tokens".
         """
         return True
 
@@ -182,7 +179,7 @@ class SessionTranscriptReader(ABC):
         """Whether the transcript records per-request cache read/creation.
 
         Retries are inferred from those numbers alone, so without them the
-        verdict column is always empty rather than "no retry" (sca-ron).
+        verdict column is always empty rather than "no retry".
         """
         return True
 
@@ -190,9 +187,8 @@ class SessionTranscriptReader(ABC):
 def claude_project_slug(workdir: Path) -> str:
     """The directory name Claude Code derives from a work directory.
 
-    `/` and `.` in the absolute path become `-`. Same rule as the original
-    bot.py's claude_transcript() (line 3076). Both the session transcript and
-    the memory directory sit under `<home>/.claude/projects/<this slug>`, so
+    `/` and `.` in the absolute path become `-`. Both the session transcript
+    and the memory directory sit under `<home>/.claude/projects/<this slug>`, so
     the rule is named once here (engine/claude.py prepare()).
     """
     return str(workdir).replace("/", "-").replace(".", "-")
@@ -202,9 +198,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
     """Reads the jsonl session transcript the Claude Code CLI writes.
 
     Path: <home>/.claude/projects/<slugified workdir>/<session_id>.jsonl.
-    The slug replaces "/" and "." in the absolute workdir path with
-    "-". Same rule as the original bot.py's claude_transcript()
-    (line 3076).
+    The slug replaces "/" and "." in the absolute workdir path with "-".
     """
 
     def __init__(self, workdir: Path, home: Path | None = None) -> None:
@@ -212,8 +206,8 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         self._home = home or Path.home()
 
     def transcript_path(self, session_id: str) -> Path:
-        # 2026-11-15 E2E 시험 : CLI 는 심링크를 푼 실경로(/tmp -> /private/tmp)로 slug 를
-        # 만든다. 적힌 경로에 기록이 없으면 실경로 slug 를 쓴다.
+        # CLI 는 심링크를 푼 실경로(/tmp -> /private/tmp)로 slug 를 만든다.
+        # 적힌 경로에 기록이 없으면 실경로 slug 를 쓴다.
         path = self._path_for(self._workdir, session_id)
         if not path.exists():
             try:
@@ -232,9 +226,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         path = self.transcript_path(session_id)
         events: list[TranscriptEvent] = []
         # Sorted before parsing, not after — see CodexTranscriptReader.read()'s
-        # docstring for why merge-sensitive readers need this order. Claude's
-        # reader has no cross-line merge today, but keeping both readers on the
-        # same discipline means a future one doesn't have to relearn this.
+        # docstring for why merge-sensitive readers need this order.
         for ts, data in sorted(_read_timestamped_lines(path), key=lambda item: item[0]):
             message = data.get("message")
             if not isinstance(message, dict):
@@ -304,8 +296,8 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         """Every main-thread line the time attribution needs, oldest first.
 
         Reads from the end of the file and stops past since_ts: a resumed
-        session file holds every earlier request too (12 MB was seen), and
-        this runs on every request, not only on slow ones.
+        session file holds every earlier request too, and this runs on every
+        request, not only on slow ones.
         """
         path = self.transcript_path(session_id)
         try:
@@ -436,10 +428,9 @@ def _text_of(content: Any, block_type: str) -> str | None:
 def recover_handoff_over_silence(path: Path) -> str | None:
     """The handoff text a background task-notification step buried in silence.
 
-    2026-11-15 휴가 위임 거짓 보고: the model answered with a recipient-tagged
-    handoff, a task-notification woke it for one more step, and it ended on
-    `[[침묵]]`. Only the last text reaches the result event, so the handoff was
-    never posted.
+    Only the last text reaches the result event, so a recipient-tagged handoff
+    followed by a task-notification step that ends on `[[침묵]]` is never
+    posted.
 
     Reads only the segment after the last real user prompt (a user text that
     is not a task-notification). The earlier text is returned only when the
@@ -488,9 +479,7 @@ class CodexTranscriptReader(SessionTranscriptReader):
     """Reads the jsonl rollout file the Codex CLI (`codex exec`) writes.
 
     Path: <sessions root>/<year>/<month>/<day>/rollout-<started
-    at>-<session_id>.jsonl. Confirmed 2026-09-16 against real rollout
-    files under ~/.codex/sessions produced by this repo's own `codex
-    exec` runs (session_meta.payload.originator == "codex_exec"). The
+    at>-<session_id>.jsonl. The
     date-path prefix isn't derivable from session_id alone, so the
     file is located by searching for a name ending in the session_id
     rather than computed the way ClaudeTranscriptReader.transcript_path
@@ -510,7 +499,7 @@ class CodexTranscriptReader(SessionTranscriptReader):
     folds it onto the most recently read event so detect_retries() and
     SessionContextCalculator, both of which only look at role=="assistant"
     events, still see it. Raw lines are sorted by timestamp before this
-    merge runs (not after, the way the final list used to be) — the
+    merge runs — the
     merge target is "the assistant event whose ts precedes this usage
     record", and only holds true if lines are visited in chronological
     order. A file whose lines arrive out of ts order would otherwise let
@@ -655,9 +644,9 @@ def _gemini_step_ts(metadata: bytes | None) -> float | None:
     reverse-engineering those adds a second thing to break per CLI update
     for no extra signal.
 
-    Seconds and nanos are both read. Truncating to whole seconds pushed
+    Seconds and nanos are both read: truncating to whole seconds pushed
     every step onto a second boundary, and the gaps then summed past the total
-    span — a review reported 101 percent (sca-be2).
+    span.
     """
     if not metadata:
         return None
@@ -741,8 +730,8 @@ def _proto_varint_field(data: bytes, field: int) -> int | None:
 
 
 #: step_payload nests the tool call as field 5 -> field 4, and the name is
-#: field 2 of that (field 1 is the call id). Read off a real conversation DB
-#: on 2026-09-19; there is no published schema to check this against.
+#: field 2 of that (field 1 is the call id). There is no published schema to
+#: check this against.
 GEMINI_TOOL_PATH = (5, 4, 2)
 
 
@@ -767,10 +756,7 @@ class GeminiTranscriptReader(SessionTranscriptReader):
 
     Path: <home>/.gemini/antigravity-cli/conversations/<session_id>.db,
     where session_id is the conversation_id the engine returns
-    (engine/gemini.py). Confirmed 2026-09-19 against real files under
-    ~/.rei; before that gemini fell through to NullTranscriptReader and
-    every slow-request report from a gemini bot had an empty time
-    breakdown (sca-ebp).
+    (engine/gemini.py).
 
     The format is internal to the CLI and undocumented, so this reads the
     least it can: one timestamp and one step kind per row. A row it cannot
@@ -801,8 +787,8 @@ class GeminiTranscriptReader(SessionTranscriptReader):
 
     @property
     def reports_output_tokens(self) -> bool:
-        # Checked the whole conversation DB on 2026-09-19: neither steps,
-        # gen_metadata nor executor_metadata carries a token count.
+        # Neither steps, gen_metadata nor executor_metadata carries a token
+        # count.
         return False
 
     @property
@@ -867,12 +853,7 @@ class NullTranscriptReader(SessionTranscriptReader):
     An unregistered name is treated the same as a genuinely
     transcript-less engine: a duration-breakdown failure shouldn't
     wreck handling of an already-completed request (see
-    TranscriptReaderRegistry). No longer used for "codex" (see
-    CodexTranscriptReader) or "gemini" (see GeminiTranscriptReader).
-
-    sca-dyb.3's note that gemini may have nothing to read was wrong:
-    the Antigravity CLI does return one JSON object per call, but it
-    also writes a sqlite conversation per session on disk (sca-ebp).
+    TranscriptReaderRegistry).
     """
 
     def __init__(self, workdir: Path, home: Path | None = None, spec: EngineSpec | None = None) -> None:
@@ -891,7 +872,7 @@ class NullTranscriptReader(SessionTranscriptReader):
 #: engine-specific home path (e.g. CODEX_HOME) that Engine's own
 #: EngineEnvironmentPolicy actually points the CLI at — without it, a
 #: reader for an isolated profile looks in the wrong place, since it
-#: never sees where the engine process itself was told to write (sca-kos.1).
+#: never sees where the engine process itself was told to write.
 ReaderFactory = Callable[[Path, "Path | None", "EngineSpec | None"], SessionTranscriptReader]
 
 #: The shape factories had before spec was added. Still accepted by register().

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from slack_cli_agent.guard.finish_review import ToolCall, Turn, causal_chain, decide
 
-#: 14:48 게시 답 요지. 슬랙 보고만 읽고 원천 조회 0회였다.
 ORIGINAL = """prime-baemin 이 공지 121688 의 동시 조회 버스트를 받아 응답이 4-7초로 늘어난 장애임.
 
 ## 5 Why

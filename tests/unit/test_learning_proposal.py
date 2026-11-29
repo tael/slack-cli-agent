@@ -94,7 +94,6 @@ class TestProposalStore:
         path = store.save(proposal)
         assert path == tmp_path / "2026-09-14.json"
         assert json.loads(path.read_text(encoding="utf-8")) == make_data()
-        # 임시 파일이 남지 않는다
         assert not (tmp_path / "2026-09-14.json.tmp").exists()
 
     def test_save한_뒤_latest로_그대로_읽힌다(self, tmp_path: Path) -> None:

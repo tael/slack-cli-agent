@@ -44,7 +44,6 @@ from slack_cli_agent.slack.reactions import (
 )
 from slack_cli_agent.slack.transcript import CurrentMessage, TranscriptBuilder
 
-# 대역 슬랙 클라이언트
 
 
 class FakeWebClient:
@@ -135,7 +134,6 @@ class SlackApiError(Exception):
 BLOCK_LIMIT_ERRORS = ["no more than 50 items allowed [json-pointer:/blocks]"]
 
 
-# HistoryReader
 
 
 class FakeClock:
@@ -265,7 +263,6 @@ class TestHistoryReader:
             reader.read_history("C1", "1793615645.000000", 40)
 
 
-# ReactionMarker
 
 
 class TestReactionMarker:
@@ -323,7 +320,6 @@ class TestReactionMarker:
         assert marker.already_handled({}) is False
 
 
-# MessagePublisher
 
 
 @pytest.fixture
@@ -467,7 +463,7 @@ class TestMessagePublisher:
     def test_flat_채널은_스레드로_접지_않고_채널에_바로_올린다(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
-        # flat_reply (A17): 일반 채널이라도 스레드를 열지 않고 채널에 바로 쓴다.
+        # flat_reply : 일반 채널이라도 스레드를 열지 않고 채널에 바로 쓴다.
         client = FakeWebClient()
         client.queue_post({"ts": "111.000000"})
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
@@ -490,7 +486,7 @@ class TestMessagePublisher:
     def test_csv_코드블록은_본문대신_BOM_파일로_올린다(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
-        # J14: ```csv 블록은 길이와 무관하게 파일로 올린다.
+        # ```csv 블록은 길이와 무관하게 파일로 올린다.
         client = FakeWebClient()
         client.queue_post({"ts": "111.000000"})
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
@@ -610,7 +606,7 @@ class TestMessagePublisher:
             client, settings, markdown, splitter, verifier, block_builder, audit=audit
         )
         # 실제 분할기는 표 헤더도 코드 펜스도 뒤 조각에 다시 붙여 주므로
-        # 게시 경로로는 손상을 못 만든다(2026-09-19 실측). 원장에 무엇이
+        # 게시 경로로는 손상을 못 만든다. 원장에 무엇이
         # 남는지를 보는 시험이라 분할만 대역으로 바꾼다
         pub._splitter = 펜스를_가르는_분할기(settings, block_builder)
         pub.post("C1", "100.0", "설명\n```python\nprint(1)\n```", rich=True)
@@ -654,7 +650,6 @@ class TestMessagePublisher:
         assert out == "답변\n> 실행 모델 : new-model"
 
 
-# SlackGateway
 
 
 class Test이모지실패_흔적:
@@ -1039,7 +1034,6 @@ class Test연결_상태_전환_감지:
         assert detector.on_poll(False) is None
 
 
-# EventListener
 
 
 @pytest.fixture
@@ -1211,7 +1205,7 @@ class TestEventListener:
     def test_answer_top_level_채널은_멘션없는_최상위글도_받는다(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
-        # A18: 스레드가 아닌 최상위 글(thread_ts 없음)도 answer_top_level 채널은 받는다.
+        # 스레드가 아닌 최상위 글(thread_ts 없음)도 answer_top_level 채널은 받는다.
         channels_file = tmp_path / "channels.json"
         channels_file.write_text('{"C1": {"answer_top_level": true}}', encoding="utf-8")
         registry = ChannelRegistry(channels_file)
@@ -1434,7 +1428,6 @@ class TestEventListener:
         assert listener.from_reaction(event, frozenset({POSTMORTEM_EMOJI})) is None
 
 
-# TranscriptBuilder
 
 
 @pytest.fixture
@@ -1566,8 +1559,6 @@ class TestTranscriptBuilder:
     def test_with_history는_짧은_질문을_직전_주제에서_해석하라고_현재_발언_바로_앞에_적는다(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
-        # 2026-11-25: called mid-thread, "구치파치는 켜져있니?" was read as a liveness
-        # check although the thread was about the system_prompt_split option.
         out = self._builder(settings, notices).with_history(
             "[10:00 김철수]\n옵션을 켜자",
             CurrentMessage(ts="1700000000.000001", user="U1", raw_text="켜져있니?", body="켜져있니?"),
@@ -1594,7 +1585,6 @@ class TestTranscriptBuilder:
             self._builder(settings, notices).with_history("", "지금 말")  # type: ignore[arg-type]
 
 
-# AttachmentStore
 
 
 class TestAttachmentStore:

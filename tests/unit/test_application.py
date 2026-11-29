@@ -275,7 +275,6 @@ class TestWiring:
         gateway = app.gateway()
         app.ingress().register(gateway)
         assert gateway.handler_count("app_mention") == 1
-        # 코어 처리기와 입장 환영 훅 (G2)
         assert gateway.handler_count("message") == 2
         assert gateway.handler_count("reaction_added") == 1
 
@@ -588,7 +587,7 @@ class TestReviewReactions:
         target = ReviewTarget(
             channel="C_ONE", ts="1.0", by_user="U_OWNER", channel_name="하나", rich=True
         )
-        # 교정 명령은 원문 기록이 있을 때만 준다. 없으면 알림 미리보기로 덮어쓴다(B6).
+        # 교정 명령은 원문 기록이 있을 때만 준다. 없으면 알림 미리보기로 덮어쓴다.
         프롬프트 = app.review_tasks()["pencil2"].build_prompt(
             target, transcript="", flagged="답변", question="", record={"answer": "답변"}
         )
@@ -971,7 +970,6 @@ class Test응답엔진별_기록_리더:
         리더로 돌리면 다른 엔진의 숫자를 이 엔진 것으로 내놓는다."""
         app = Application(self._profile(tmp_path), FakeSlackClient())
         # 등록된 이름을 쓰면 이 시험이 그 리더가 생기는 순간 조용히 뜻을 잃는다.
-        # 실제로 제미나이로 적어 뒀다가 sca-ebp 에서 그렇게 됐다.
         reader = app.transcript_reader("등록되지않은엔진")
         assert isinstance(reader, NullTranscriptReader)
         assert reader.read("어떤세션") == []
@@ -1857,7 +1855,7 @@ class Test폴백엔진연결:
         application = Application(self._폴백있는프로필(tmp_path), client)
         paths = application._profile.paths
         for task in application.review_tasks().values():
-            # 부검이 자기 코드를 열 수 있게 소스 리포 루트도 읽는다 (2026-11-07)
+            # 부검이 자기 코드를 열 수 있게 소스 리포 루트도 읽는다
             from slack_cli_agent.core.application import _CODE_ROOT
             assert task._engine._readable_dirs == (*application.readable_dirs, _CODE_ROOT)
             assert (_CODE_ROOT / "src" / "slack_cli_agent").is_dir()
@@ -2185,7 +2183,6 @@ class Test학습배치:
         assert app.learning_batch()._archives is app.response_archive()
 
     def test_admin_채널로_알린다(self, app: Application) -> None:
-        # 2026-11-13 오너 지시 : 학습 보고는 admin 채널(troubleshoot_channel)로 보낸다
         assert app.learning_batch()._notify == app._notify_admin
 
     def test_발송_실패는_False_로_돌려준다(self, app: Application) -> None:
@@ -2726,7 +2723,7 @@ class Test들어온_본문에서_자기_멘션만_지운다:
         client.auth_test = lambda **kw: {  # type: ignore[method-assign]
             "ok": True, "user_id": "U_BOT", "bot_id": "B_BOT", "team_id": "T1",
         }
-        # 접수 경로의 접근 판정이 미등록 채널의 제삼자를 거른다 (sca-a8pp).
+        # 접수 경로의 접근 판정이 미등록 채널의 제삼자를 거른다.
         app._channels.register("C1", "테스트")
         app.ingress()._process(
             RequestContext(
@@ -2998,7 +2995,6 @@ class TestReviewRequesterScope:
         from slack_cli_agent.engine.tool_selection import ToolAccess
 
         app = self._앱(profile, client)
-        # 운영 프로필처럼 소유자 턴에 맨 Write, Edit, Bash 가 있다.
         monkeypatch.setattr(app.tool_policy(), "_owner_tools", ("Write", "Edit", "Bash"))
         request, 문맥 = self._요청(app, monkeypatch, "pencil2", "U_OWNER")
         names = request.tools.names
@@ -3028,7 +3024,6 @@ class TestReviewRequesterScope:
         from slack_cli_agent.engine.claude import ClaudeEngine
 
         app = self._앱(profile, client)
-        # 운영 프로필처럼 소유자 턴에 맨 Write, Edit, Bash 가 있다.
         monkeypatch.setattr(app.tool_policy(), "_owner_tools", ("Write", "Edit", "Bash"))
         request, _ = self._요청(app, monkeypatch, "pencil2", "U_OWNER")
         args = ClaudeEngine(profile.primary_engine, profile)._tool_args(request, {})
@@ -3264,7 +3259,6 @@ class Test운영_보고_admin_채널:
     def test_모든_소유자_알림이_admin_채널로_간다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        # 2026-11-13 오너 지시 : 오너 DM 으로 가던 알림도 모두 admin 채널로
         app = Application(write_profile(tmp_path, owner_dm="D_FIXED"), client=client)
 
         assert app._notify_owner("엔진 전환") is True

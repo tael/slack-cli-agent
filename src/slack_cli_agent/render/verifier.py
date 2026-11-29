@@ -13,7 +13,7 @@ from .splitter import split_by_block_budget
 TABLE_LINE = re.compile(r"^\s*\|.*\|\s*$")
 #: A GFM table separator row. The pipe may be followed by spaces and the
 #: alignment colons are optional, so "|-" as a prefix test rejects the form
-#: models actually write -- "| --- | --- |" (sca-3pr).
+#: models actually write -- "| --- | --- |".
 TABLE_DIVIDER = re.compile(r"^\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?\s*$")
 FENCE_LINE = re.compile(r"^\s*```")
 
@@ -22,9 +22,8 @@ FENCE_LINE = re.compile(r"^\s*```")
 class SplitProblem:
     """One verification failure, with enough of the source to reproduce it.
 
-    The reason alone was not enough: a chunk that fails verification goes
-    through safe_fallback, so the thread keeps only the downgraded output and
-    the original markdown is gone. Investigating one meant guessing (sca-9uj).
+    A chunk that fails verification goes through safe_fallback, so the thread
+    keeps only the downgraded output and the original markdown is gone.
     """
 
     reason: str
@@ -51,9 +50,9 @@ def _outside_fences(part: str) -> list[tuple[int, str]]:
 def _fence_lines(text: str) -> list[int]:
     """1-based numbers of the lines that open or close a code fence.
 
-    Only a line that opens or closes one counts. Counting every occurrence
-    made an inline code span carrying the three backticks mid-sentence read
-    as an unclosed fence (sca-a3b).
+    Only a line that opens or closes one counts: counting every occurrence
+    makes an inline code span carrying three backticks mid-sentence read as
+    an unclosed fence.
     """
     return [no for no, line in enumerate(text.split("\n"), start=1) if FENCE_LINE.match(line)]
 
@@ -62,7 +61,7 @@ def _header_less_rows(text: str) -> list[tuple[int, str]]:
     """Rows that open a table with no divider line following them.
 
     Lines inside a fence are dropped first: a table shown as an example there
-    is not a table Slack renders (sca-a3b).
+    is not a table Slack renders.
     """
     lines = _outside_fences(text)
     found: list[tuple[int, str]] = []
@@ -95,7 +94,7 @@ class SplitVerifier:
         source = text.replace(SPLIT_MARKER, "")
         preexisting = {line.strip() for _, line in _header_less_rows(source)}
         # An answer that opens a fence and ends is the model's own output, not
-        # damage the split caused, and safe_fallback cannot close it (sca-oga).
+        # damage the split caused, and safe_fallback cannot close it.
         source_fence_odd = len(_fence_lines(source)) % 2 == 1
         kept = sum(len(c) for c in chunks)
         missing = len(source.strip()) - kept
@@ -114,9 +113,9 @@ class SplitVerifier:
                     f"{i}번 조각 코드블록 펜스 짝 안 맞음", fences[-1], _excerpt(part, fences[-1])
                 ))
             # A row the source already opened without a divider is the
-            # answer's own formatting, not damage the split caused. Flagging
-            # it sent an unsplit answer through safe_fallback, which cannot
-            # restore the table and only costs the rest of the markup (sca-iyq).
+            # answer's own formatting, not damage the split caused.
+            # safe_fallback cannot restore the table and would only cost the
+            # rest of the markup.
             for no, line in _header_less_rows(part):
                 if line.strip() in preexisting:
                     continue
@@ -184,7 +183,7 @@ class SplitVerifier:
 
         That cause is about length, not shape: the same content posts fine in
         smaller pieces. Other invalid_blocks causes do not, so they keep going
-        down to plain text (sca-2k7).
+        down to plain text.
         """
         if not self.blocks_rejected(exc):
             return False

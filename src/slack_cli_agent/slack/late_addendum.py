@@ -8,13 +8,9 @@ Slack reads go through the injected reliability.ports.HistoryReader
 port rather than directly — this module only turns the result into a
 transcript string.
 
-2026-09-09 incident: when messages land in a thread in quick
-succession, two code paths could consume the same one — the pre-send
-recheck absorbed it in one run, then the queue processed the same
-message again in a separate run, with no shared state between them.
-Two of three replies ended up re-explaining the first. ThreadConsumption
-records the timestamp already absorbed so both paths see the same
-watermark.
+When messages land in a thread in quick succession, two code paths
+could consume the same one. ThreadConsumption records the timestamp
+already absorbed so both paths see the same watermark.
 """
 
 from __future__ import annotations
@@ -80,12 +76,9 @@ class LateAddendumChecker:
         self._history = history
         self._notices = notices
         self._settings = settings
-        # Speaker display delegates to the SpeakerNamer shared with
-        # TranscriptBuilder. MessageKind.is_human already filters out
-        # bot messages before they reach here, but we don't lean on
-        # that — if it ever changes, this bot's own messages would
-        # silently show up as "unknown bot" and nobody would notice
-        # until they looked at the actual thread.
+        # MessageKind.is_human already filters out bot messages before they
+        # reach here, but we don't lean on that — if it ever changes, this
+        # bot's own messages would show up as "unknown bot".
         self._speaker = SpeakerNamer(
             name_resolver=name_resolver,
             is_self=identity.is_self,
@@ -93,11 +86,9 @@ class LateAddendumChecker:
             owner_user_id=owner_user_id,
             owner_display_name=owner_display_name,
         )
-        # Message classification lives in one place; duplicating it
-        # here would let the criteria drift.
         self._kind = MessageKind()
         # Same shape as the transcript: body raw, direction in the head.
-        # Two different shapes would read as two different people (sca-ddkf).
+        # Two different shapes would read as two different people.
         self._called = CalledNames(name_resolver, group_resolver)
 
     def check(
@@ -111,9 +102,7 @@ class LateAddendumChecker:
 
         Returns (transcript, last message ts), or ("", None) if
         there's nothing new — including when the read itself is
-        inconclusive. "Don't know" is treated the same as "nothing
-        new" here, matching the original's behavior of just logging a
-        warning and moving on.
+        inconclusive. "Don't know" is treated the same as "nothing new".
         """
         base_ts = float(ts)
         limit = self._settings.history_max_msgs
@@ -149,12 +138,8 @@ def late_addendum_prompt(addendum: str) -> str:
     model to fold them into the not-yet-posted reply.
 
     States up front, explicitly, that the earlier reply hasn't been
-    posted and nobody has seen it. On 2026-09-11 this premise was
-    missing: told that "if the new message is already covered, just
-    point to it and stop," the model took that literally, discarded a
-    completed answer, and pointed to content that didn't exist on
-    Slack yet. That instruction only holds once the earlier reply is
-    actually visible to the human.
+    posted and nobody has seen it. Told otherwise, the model points to
+    content that isn't on Slack yet.
     """
     return (
         "방금 답을 만들었고 아직 슬랙에 올리지 않았다.\n"

@@ -16,7 +16,7 @@ from slack_cli_agent.review.base import ReviewTarget, ReviewTask, run_info_rows
 log = logging.getLogger(__name__)
 
 #: Where a non-owner review puts the corrected body. The bot, not the engine,
-#: writes it to the flagged message (A18 review).
+#: writes it to the flagged message.
 FIX_OPEN = "===== 교정본 ====="
 FIX_CLOSE = "===== 교정본 끝 ====="
 _FIX_BLOCK = re.compile(re.escape(FIX_OPEN) + r"\n?(.*?)\n?" + re.escape(FIX_CLOSE), re.DOTALL)
@@ -56,8 +56,7 @@ class FormatReviewTask(ReviewTask):
     ) -> None:
         super().__init__(**kwargs)
         # A non-owner's turn has no shell and no Write (Codex: read-only), so
-        # the bot writes its correction. A prefix grant on the rewrite command
-        # left --channel, --update and the file argument open (A18 review).
+        # the bot writes its correction.
         self._rewriter = rewriter
         self._bot_display_name = bot_display_name
         self._persona_dir = persona_dir
@@ -82,14 +81,13 @@ class FormatReviewTask(ReviewTask):
         # On a rich channel the message text Slack hands back is the
         # notification preview, not the stored body. Rewriting from it wipes
         # the message, so the stored answer is the source, and without one
-        # the review points things out but never runs --update
-        # (bot.py _run_format_review, 2026-10-19).
+        # the review points things out but never runs --update.
         answer = (record or {}).get("answer") or ""
         body_src = answer or flagged
         # A long rich answer posts as several messages and the record holds
         # the whole body. --update rewrites one message, so writing the
         # whole correction into one chunk would repeat the others and break
-        # the thread (B6 review).
+        # the thread.
         parts = len((record or {}).get("answer_parts") or ())
         if answer and parts > 1:
             fix_rule = (

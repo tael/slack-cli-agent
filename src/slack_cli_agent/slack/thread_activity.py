@@ -4,9 +4,9 @@ duplicate check needs.
 
 A watch's check turn and the thread it watches run independently. The
 main answer can land in the gap between a check turn starting and its
-report posting, so both reports end up in the channel minutes apart
-(the 2026-09-30 23:17 duplicate `WatchJobChecker._superseded` guards).
-That guard stays a no-op until something satisfies its
+report posting, so both reports end up in the channel minutes apart —
+the duplicate `WatchJobChecker._superseded` guards. That guard stays a
+no-op until something satisfies its
 `ThreadActivityPort` — this is that something, reading Slack directly.
 """
 

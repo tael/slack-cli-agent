@@ -23,21 +23,16 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Lower means shallower thinking. A channel's effort value is a ceiling for
-# other users, not a floor for the owner — an owner request never drops
-# below OWNER_EFFORT_MIN.
+# Lower means shallower thinking.
 EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 OWNER_EFFORT_MIN = "medium"
 DEFAULT_EFFORT = "medium"
 
 #: Bare tool names a channel's `operator_full` flag gates. A scoped grant like
 #: `Bash(ops_ctl.sh:*)` is a different string and is never touched here -- only
-#: the unrestricted name needs the flag, the same way mametchi's bot.py only
-#: handed back bare `Bash` to an operator_full channel's operator (bot.py:
-#: 2297-2299) while a scoped allowlist entry was never the thing that bug was
-#: about. engine/claude.py reads this same set to decide whether the
-#: settings-layer deny must step aside for a name this method already let
-#: through -- one flag, one set of names, both axes.
+#: the unrestricted name needs the flag. engine/claude.py reads this same set
+#: to decide whether the settings-layer deny must step aside for a name this
+#: method already let through -- one flag, one set of names, both axes.
 OPERATOR_TOOLS: frozenset[str] = frozenset({"Bash", "Edit", "Write", "NotebookEdit"})
 
 #: operator_level results. Empty means not an operator.
@@ -54,7 +49,7 @@ def turn_tier(
     delegated: bool = False,
     readonly: bool = False,
 ) -> TurnTier:
-    """The tier this turn runs as, in mametchi authz.tier's order (A12).
+    """The tier this turn runs as.
 
     readonly first: a postmortem or watch check strips tools whoever asked.
     The owner splits on full authority (own DM or a full_authority channel).
@@ -136,12 +131,11 @@ class AccessPolicy:
         return found is not None
 
     def accepts_request(self, principal: Principal) -> bool:
-        """Whether this conversation gets an answer at all (bot.py:3695).
+        """Whether this conversation gets an answer at all.
 
         The owner passes anywhere. Any other DM is refused, and a channel
         passes only if it is registered. An empty owner_user_id makes nobody
-        the owner, which is stricter than the original -- there `user` and
-        `OWNER_USER_ID` both being empty would have passed.
+        the owner.
         """
         if principal.trust is TrustLevel.OWNER or principal.is_controller:
             return True
@@ -164,17 +158,17 @@ class AccessPolicy:
         return self.is_full_authority(principal)
 
     def model_for(self, principal: Principal) -> str:
-        """Model to use, the same for every requester (mametchi model_for,
-        bot.py). An advisor channel runs on its executor model, then the
-        channel's model, then the engine default. The owner is not forced to
-        the owner model any more: that ran chat channels on the big model and
-        kept a channel's model from reaching the owner (오너, 2026-10-22).
+        """Model to use, the same for every requester.
+
+        An advisor channel runs on its executor model, then the channel's
+        model, then the engine default. The owner is not forced to the owner
+        model: that would keep a channel's model from reaching the owner.
         Reviews pick their own model (review/engine_adapter.py)."""
         config = self._channels.get(principal.channel)
         default = self._profile.primary_engine.model
         if config is not None and advisor_enabled(config):
-            # Same as bot.py advisor_executor: an empty executor falls back
-            # to the default model, not to the channel's model.
+            # An empty executor falls back to the default model, not to the
+            # channel's model.
             return str(config.extra["advisor"].get("executor") or default)
         if config and config.model:
             return config.model
@@ -210,20 +204,17 @@ class AccessPolicy:
     def channel_tools_for(self, principal: Principal) -> tuple[str, ...]:
         """Extra tools this channel grants this user: `extra_tools` for every
         turn, then -- for a non-owner only -- the user's `user_tools` and the
-        airflow_ctl wrapper when `airflow_admins` lists them (mametchi
-        channel_extra_tools, is_airflow_admin). The owner gets only
-        `extra_tools`: owner tools already cover the rest (bot.py:110).
+        airflow_ctl wrapper when `airflow_admins` lists them. The owner gets
+        only `extra_tools`: owner tools already cover the rest.
 
         A bare entry in OPERATOR_TOOLS (Bash, Edit, Write, NotebookEdit) only
         reaches a non-owner when the channel's `operator_full` is on. Without
         it the name is dropped here, before ToolPolicy ever sees it -- so an
         admin naming "Bash" for someone in an ordinary channel does nothing,
         rather than opening the tool-name axis while the settings-layer deny
-        (engine/claude.py) still blocks it. That mismatch between the two axes
-        is the 2026-10-02~10-14 mametchi bug this flag is named after; tying
-        both to the same flag keeps them from drifting apart again. A scoped
-        grant like `Bash(ops_ctl.sh:*)` is a different string from `Bash` and
-        is never dropped here.
+        (engine/claude.py) still blocks it. A scoped grant like
+        `Bash(ops_ctl.sh:*)` is a different string from `Bash` and is never
+        dropped here.
         """
         config = self._channels.get(principal.channel)
         if not config:
@@ -245,11 +236,10 @@ class AccessPolicy:
 
         A user the channel's `operators` names (or anyone, under "*") may make
         the bot act: ToolPolicy hands them the profile's operator tools, holding
-        the bare write tools back unless the channel is `operator_full` (mametchi
-        build_command can_act / full_op). A bot is never an operator by the
-        list; a controller bot is one only for a message the delegation ledger
-        vouches for (mametchi bot.py:7855 operator=bool(delegated) or
-        is_operator). The owner needs no level -- owner tools already apply.
+        the bare write tools back unless the channel is `operator_full`. A bot
+        is never an operator by the list; a controller bot is one only for a
+        message the delegation ledger vouches for. The owner needs no level --
+        owner tools already apply.
         """
         if principal.trust is TrustLevel.OWNER:
             return ""
@@ -260,10 +250,7 @@ class AccessPolicy:
             return ""
         # A delegated turn is work the owner handed over through a controller
         # bot in the owner's own turn, so it runs with the shell regardless of
-        # the channel's operator_full. 2026-11-08 test-weather-simul : the
-        # ledger vouched for 12:39 마메치 위임 (tier=delegated) but the channel
-        # had no operator_full, bare Bash was held back and the turn answered
-        # "don't ask mode" twice. 오너 지시로 위임 턴은 셸을 연다.
+        # the channel's operator_full.
         if principal.delegated:
             return OPERATOR_FULL
         return OPERATOR_FULL if config and config.operator_full else OPERATOR

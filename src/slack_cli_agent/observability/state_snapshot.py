@@ -24,7 +24,7 @@ class SnapshotSource(Protocol):
 
     def active_events(self, now: float) -> Sequence[Mapping[str, Any]]:
         """The in-flight requests with channel, ts, and elapsed seconds, so an
-        operator can see what is being handled right now (B51). Empty is a
+        operator can see what is being handled right now. Empty is a
         valid answer -- nothing in flight."""
         ...
 
@@ -32,7 +32,7 @@ class SnapshotSource(Protocol):
 
     def socket_error_timestamps(self) -> Sequence[float] | None:
         """None means this process cannot see the socket at all, which is not
-        the same as having seen no errors (sca-qi5.3)."""
+        the same as having seen no errors."""
         ...
 
     def socket_reconnect_timestamps(self) -> Sequence[float]: ...

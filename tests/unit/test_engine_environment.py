@@ -421,7 +421,7 @@ class TestTurnBudgetEnv:
         }
 
     def test_Bash_상한은_제한에서_정리여유를_뺀_밀리초다(self) -> None:
-        # 마메치 bot.py turn_budget_env 와 같은 값: max(timeout - 60, 60) * 1000.
+        # max(timeout - 60, 60) * 1000.
         env = turn_budget_env(900.0, now_wall=0.0, now_monotonic=0.0)
         assert env["TURN_WRAPUP_SEC"] == str(TURN_WRAPUP_SEC) == "60"
         assert env["BASH_MAX_TIMEOUT_MS"] == "840000"

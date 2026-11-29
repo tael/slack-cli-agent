@@ -1,4 +1,4 @@
-"""Shadow evaluation state in state.db (G4)."""
+"""Shadow evaluation state in state.db."""
 
 from __future__ import annotations
 

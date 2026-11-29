@@ -167,7 +167,6 @@ class TestNoticeCatalog:
         catalog = NoticeCatalog(overrides={NoticeKey.BUSY: "다른 문구"})
         assert catalog.render(NoticeKey.BUSY) == "다른 문구"
         assert catalog.is_notice("다른 문구") is True
-        # 기본 문구는 더 이상 이 인스턴스의 안내문 목록에 없다
         assert catalog.is_notice("앞 요청을 처리 중입니다. 끝나면 이어서 답하겠습니다.") is False
 
     def test_모르는_키를_render하면_예외(self, catalog: NoticeCatalog) -> None:

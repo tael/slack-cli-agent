@@ -4,17 +4,15 @@ controller_user_ids only says which bot accounts may file a request. Whether
 a given request carries execution tools is decided here: the delegating bot
 writes the ts of each message it posted to hand work over, in its own turn
 for the owner, into a local file only it writes. A Slack message alone opens
-nothing -- posting the same text again leaves no row (mametchi delegation.py,
-2026-10-22). Without that, a bot talking to this one was enough to open the
-execution path, which is why mametchi took its peer back out of operators on
-2026-09-21.
+nothing -- posting the same text again leaves no row. Without that, a bot
+talking to this one is enough to open the execution path.
 
-The file format is mametchi's ~/.mametchi/delegations.json: a JSON list of
-rows with channel, message_ts, to, by, created and expires. DelegationLedger
-reads it; any failure reads as "no delegation", so the turn falls back to
-read-only rather than opening anything. DelegationRecorder is the writing
-side, for a profile that delegates (mametchi delegation.record): the
-pipeline calls it only after an owner turn posted a reply addressed to a bot.
+The file is a JSON list of rows with channel, message_ts, to, by, created and
+expires, shared with the delegating bot's own process. DelegationLedger reads
+it; any failure reads as "no delegation", so the turn falls back to read-only
+rather than opening anything. DelegationRecorder is the writing side, for a
+profile that delegates: the pipeline calls it only after an owner turn posted
+a reply addressed to a bot.
 """
 
 from __future__ import annotations
@@ -33,13 +31,12 @@ log = logging.getLogger(__name__)
 #: with the same figure; checking `created` too keeps a row with an inflated
 #: expiry from living past it.
 TTL_SEC = 1800
-#: mametchi cuts the stored scope (the posted body) at the same length.
+#: Where the stored scope (the posted body) is cut. The delegating process
+#: cuts at the same length.
 SCOPE_MAX = 500
 #: How long after a message was posted the ledger may still be catching up.
 #: The delegator can only write the row after chat.postMessage returns the
-#: ts, so the receiving bot's event can arrive first. 2026-11-08 15:36:57 the
-#: delegation for #test-bw-sop was looked up at 15:36:59.8 and written at
-#: 15:37:01.6; the turn ran read-only and gave up (오너 "권한없다고 포기").
+#: ts, so the receiving bot's event can arrive first.
 WRITE_GRACE_SEC = 20.0
 #: Poll step while waiting inside the grace window.
 WRITE_POLL_SEC = 0.5
@@ -60,16 +57,15 @@ class DelegationLedger:
     ) -> None:
         self._path = path
         #: Set when this bot is the delegator and accepts only replies to work
-        #: it handed out (mametchi lookup_reply): the row must be kind=reply
-        #: and its origin_ts a message this bot wrote, in this file, for the
-        #: replying bot. None keeps the plain delegation check.
+        #: it handed out: the row must be kind=reply and its origin_ts a
+        #: message this bot wrote, in this file, for the replying bot. None
+        #: keeps the plain delegation check.
         self._reply_origin = reply_origin
         self._sleep = sleep
         self._write_grace = write_grace
         self._self_user_id = self_user_id
         self._own_name = own_name
-        #: The only `by` accepted, as mametchi lookup accepts only
-        #: by == DELEGATOR. Another bot's row in the same file is not ours.
+        #: The only `by` accepted. Another bot's row in the same file is not ours.
         self._delegator = delegator
         self._clock = clock
 
@@ -84,7 +80,7 @@ class DelegationLedger:
                 origin = self._reply_origin
                 if origin is None:
                     # A reply row answers work this bot handed out; it is not a
-                    # hand-over to this bot (mametchi lookup never sees kind).
+                    # hand-over to this bot.
                     if row.get("kind"):
                         continue
                 elif not self._answers_own(origin, row, channel, from_user):
@@ -176,11 +172,10 @@ def _read_rows(path: Path) -> list[Mapping[str, Any]]:
 class DelegationRecorder:
     """Writes one row per posted message ts that handed work to another bot.
 
-    Same rows as mametchi delegation.record: expired rows are pruned on each
-    write, the file is replaced atomically under an exclusive lock on a
-    sibling `.lock`, so this and a mametchi process can share one file.
-    `delegator` is this profile's name; the receiving bot accepts only rows
-    whose `by` matches its own delegation_by.
+    Expired rows are pruned on each write and the file is replaced atomically
+    under an exclusive lock on a sibling `.lock`, so this and the other bot's
+    process can share one file. `delegator` is this profile's name; the
+    receiving bot accepts only rows whose `by` matches its own delegation_by.
     """
 
     def __init__(self, path: Path, *, delegator: str, clock: Callable[[], float] = time.time) -> None:
@@ -201,9 +196,9 @@ class DelegationRecorder:
         """Appends the rows and returns how many were written.
 
         `kind="reply"` marks a row a delegated turn wrote for its result
-        message back to the delegator (2026-11-08 오너 "마메치 턴도 권한이
-        있어야해"). The delegator opens execution tools only for that one
-        message and only after matching `origin_ts` against its own ledger.
+        message back to the delegator. The delegator opens execution tools
+        only for that one message and only after matching `origin_ts` against
+        its own ledger.
         """
         if not (self._delegator and channel and message_ts and to_user):
             return 0

@@ -46,7 +46,7 @@ class Test봇_수신자_멘션강제:
 
     def test_봇화자에게_표식없이_답하면_그_봇을_멘션한다(self, tmp_path: Path) -> None:
         # 이어받은 세션은 첫 턴의 소유자 지침만 보고 표식과 멘션을 빠뜨린다.
-        # 게시 단계에서 말을 건 봇을 깨운다 (2026-11-06 구치파치 -> 마메치).
+        # 게시 단계에서 말을 건 봇을 깨운다.
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="Dear 마메치님, 시험을 돌리고 있습니다.")],
             asker_is_bot=_is_bot({"UPEER"}),
@@ -296,7 +296,7 @@ class TestApplication배선_J11:
         assert app.pipeline()._require_recipient is True
 
     def test_설정이_없으면_파이프라인은_켜짐이다(self, tmp_path: Path) -> None:
-        # B1: 페르소나가 표식을 항상 요구하므로(RECIPIENT_RULE) 기본값은 켜짐이다.
+        # 페르소나가 표식을 항상 요구하므로(RECIPIENT_RULE) 기본값은 켜짐이다.
         from test_application import FakeSlackClient, write_profile
 
         from slack_cli_agent.core.application import Application

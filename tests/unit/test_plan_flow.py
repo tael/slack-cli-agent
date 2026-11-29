@@ -91,7 +91,6 @@ class TestFlowSection:
         assert flow_applies("read", chat=False) is False
 
 
-# ---- plan_start / plan_gate ------------------------------------------
 
 
 _PLAN = {
@@ -124,8 +123,8 @@ class TestPlannerParse:
         assert ps.parse(json.dumps({"is_error": True}))[0] == "error:cli"
 
     def test_이벤트_배열_출력에서도_계획을_꺼낸다(self) -> None:
-        # 2026-11-16: 운영자 settings 의 verbose: true 가 --setting-sources "" 로도
-        # 안 빠져 CLI 가 이벤트 배열을 냈고, 계획 호출 26건이 전부 error:cli 였다.
+        # 운영자 settings 의 verbose: true 가 --setting-sources "" 로도
+        # 안 빠져 CLI 가 이벤트 배열을 낸다.
         result = json.loads(_cli_result(_PLAN))
         events = [{"type": "system", "subtype": "init"}, {"type": "assistant"}, {"type": "result", **result}]
         status, plan = ps.parse(json.dumps(events))
@@ -430,7 +429,6 @@ class TestPlanGateHook:
         assert ps.PLAN_MODEL_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
 
 
-# ---- serial_read_guard 문구 ---------------------------------------------
 
 
 def test_연속_조회_거부_문구가_계획_갱신과_위임을_안내한다() -> None:
@@ -441,7 +439,6 @@ def test_연속_조회_거부_문구가_계획_갱신과_위임을_안내한다(
     assert "같은 호출을 그대로 다시 불러라" in reason
 
 
-# ---- 계획 블록이 게시되지 않는다 ------------------------------------------
 
 
 class TestPlanBlockStrip:
@@ -470,7 +467,6 @@ class TestPlanBlockStrip:
         assert dropped == ["[계획]", "[[ASK]]"]
 
 
-# ---- 파이프라인이 PLAN_GATE 를 싣는다 --------------------------------------
 
 
 class TestPipelinePlanGateEnv:

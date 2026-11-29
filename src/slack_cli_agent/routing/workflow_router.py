@@ -39,7 +39,6 @@ FOLLOWUP = "followup"
 #: followup 으로 볼 최대 글자 수(멘션 제거·공백 정리 뒤). 근거는 router-backfill/REPORT.md.
 FOLLOWUP_MAX_CHARS = 30
 
-#: 명시 접두사 -> workflow
 PREFIXES: dict[str, str] = {
     "!웹": WEB_LOOKUP,
     "!신지": SHINJI_MAINTENANCE,

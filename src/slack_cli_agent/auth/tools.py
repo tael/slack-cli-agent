@@ -32,19 +32,17 @@ log = logging.getLogger(__name__)
 
 #: Tools a read-only turn may use. An allowlist rather than a list of write
 #: tools: a new write tool, or an MCP tool whose name says nothing about what
-#: it does, would pass a denylist silently (sca-gy0). Used as the fallback too:
-#: an empty list is not a ban but the absence of one, and the turn then runs
-#: with nothing closed at all (sca-6ewc).
+#: it does, would pass a denylist silently. Used as the fallback too: an empty
+#: list is not a ban but the absence of one.
 READ_ONLY_TOOLS: tuple[str, ...] = ("Read", "Grep", "Glob", "WebFetch", "WebSearch")
 
 #: MCP tools a read-only turn may keep, listed by exact name. A watch check is
 #: a read-only turn, and most watches look at Slack, Jira or a database: with
-#: only the built-in tools it could never see the result and answered "still
-#: running" until the job aged out (2026-11-06, watch job 22 on guchipachi).
-#: Names, not server wildcards: mcp__snowflake-rw__* or a post tool on the same
-#: server must not ride in. Metabase stays out -- that server also creates
-#: dashboards. Each is kept only when the profile's base tools already carry
-#: it, so a read-only turn never gains a server the profile did not have.
+#: only the built-in tools it could never see the result. Names, not server
+#: wildcards: mcp__snowflake-rw__* or a post tool on the same server must not
+#: ride in. Metabase stays out -- that server also creates dashboards. Each is
+#: kept only when the profile's base tools already carry it, so a read-only
+#: turn never gains a server the profile did not have.
 READ_ONLY_MCP_TOOLS: tuple[str, ...] = (
     "mcp__slack__slack_list_channels",
     "mcp__slack__slack_channel_history",
@@ -67,8 +65,7 @@ def is_read_only_tool(name: str) -> bool:
 
 #: Browser tools that act on a page rather than read it. The browser profile
 #: keeps the owner's logins, so a non-owner never gets these, whatever a
-#: profile or channel lists (A9 review: mametchi's non-owner click/type/evaluate
-#: was a defect left behind, not a feature to carry over).
+#: profile or channel lists.
 BROWSER_ACTION_TOOLS: frozenset[str] = frozenset({
     "browser_click", "browser_type", "browser_evaluate", "browser_fill_form",
     "browser_press_key", "browser_select_option", "browser_drag", "browser_drop",
@@ -89,9 +86,8 @@ def _granted_server(name: str) -> str | None:
     a tool pattern such as mcp__<s>__browser_*, mcp__<s> with no tool part,
     mcp__* (every server, returned as "*"), and a bare server name such as
     "gmail" -- engine/claude.py widens that to mcp__<s>__* and codex reads
-    profile names that way (A9 review: only the first form was caught).
-    Built-in tools are PascalCase and scoped grants carry "(", so neither is
-    taken for a server.
+    profile names that way. Built-in tools are PascalCase and scoped grants
+    carry "(", so neither is taken for a server.
     """
     if "(" in name:
         return None
@@ -155,16 +151,11 @@ def _under_home(path: str) -> bool:
 def _is_read_wrapper(name: str) -> bool:
     """Whether a scoped grant is Bash(<path to a wrapper under the home>...).
 
-    Bash(curl:*) or Bash(python3:*) passed the bare-name filter, and
-    engine/claude.py then lifts the bare Bash deny for any scoped Bash grant,
-    so a non-owner turn ran that command (A10 review). A path alone was not
-    enough either: Bash(/usr/bin/awk:*), Bash(/bin/ksh93:*) and
-    Bash(/usr/bin/git:*) passed, and each runs commands or writes files (A10
-    re-review). So the check allows rather than blocks: a wrapper is a script
-    under the user's home, as mametchi's READ_SHELL_TOOLS are, not in a
-    bin/sbin/libexec directory, not named like a shell or general program,
-    with no glob, ".." segment or interpreter. Any other scoped grant
-    (Edit(...), Write(...)) is not a lookup either.
+    engine/claude.py lifts the bare Bash deny for any scoped Bash grant, so
+    the check allows rather than blocks: a wrapper is a script under the
+    user's home, not in a bin/sbin/libexec directory, not named like a shell
+    or general program, with no glob, ".." segment or interpreter. Any other
+    scoped grant (Edit(...), Write(...)) is not a lookup either.
     """
     tool, _, rest = name.partition("(")
     if tool != "Bash" or not rest.endswith(")"):
@@ -186,12 +177,9 @@ def _is_read_wrapper(name: str) -> bool:
 
 
 def _lookup_bundle(names: Sequence[str]) -> tuple[str, ...]:
-    """The profile's readonly_tools as a non-owner may get them (A10).
+    """The profile's readonly_tools as a non-owner may get them.
 
-    mametchi hands every non-owner its lookup MCP tools and read wrappers
-    (bot.py:486 ALLOWED_TOOLS, 788 READ_SHELL_TOOLS); sca gave Read, Grep and
-    Glob only, so a non-owner asking for a Snowflake figure had no way to look
-    it up. Which tools count as lookups is organisation configuration, so the
+    Which tools count as lookups is organisation configuration, so the
     profile names them. A server wildcard (any spelling) would open the send
     and delete tools on the same server, a browser action works the owner's
     logins, a bare Bash/Edit/Write writes, and a scoped grant that is not a
@@ -241,18 +229,16 @@ class ToolPolicy:
         asker_is_bot: bool = False,
     ) -> tuple[str, ...]:
         if readonly:
-            # Skill is left off as well -- it can run anything, which is the
-            # same hole in a different place. Read-only MCP tools come from what
-            # this principal would get on a normal turn: guchipachi keeps its
-            # MCP servers under owner_tools, so base_tools alone gave a watch
-            # check no Slack at all (2026-11-06, watch job 22).
+            # Skill is left off as well -- it can run anything. Read-only MCP
+            # tools come from what this principal would get on a normal turn:
+            # a profile may keep its MCP servers under owner_tools, and
+            # base_tools alone would then give a watch check no Slack at all.
             granted = self.tool_list_for(principal, prompt=prompt, asker_is_bot=asker_is_bot)
             return self._readonly_tools(granted)
         tools: list[str] = list(self._base_tools)
         if principal.trust is TrustLevel.OWNER or principal.delegated:
-            # 위임 턴은 소유자 턴에서 시작된 일이라 소유자 도구를 그대로 받는다
-            # (2026-11-08 오너 지시). operator_tools 로는 Snowflake 쓰기, 노션,
-            # 메타베이스, 슬랙, 시트 등이 빠져 구치파치가 권한 없다며 멈췄다.
+            # 위임 턴은 소유자 턴에서 시작된 일이라 소유자 도구를 그대로 받는다.
+            # operator_tools 로는 Snowflake 쓰기, 노션, 슬랙 등이 빠진다.
             tools += self._owner_tools
             if self._channel_tools is not None:
                 tools += [t for t in self._channel_tools(principal) if t not in tools]
@@ -274,15 +260,13 @@ class ToolPolicy:
             ):
                 # A bot the channel lists in operator_bots keeps its Bash.
                 # Any scoped Bash grant makes engine/claude.py lift the bare
-                # Bash deny, and Claude Code then runs read-only commands such
-                # as date outside the allowlist (2026-11-09, #test-agent).
+                # Bash deny, and Claude Code then runs commands outside the
+                # allowlist.
                 tools = [t for t in tools if t.split("(", 1)[0] != "Bash"]
         if not aside and skills_enabled:
             tools.append(SKILL_TOOL)
         # Standing-clearance skills reach the turn even when the channel has
-        # skills off (I83; mametchi's ALWAYS_SKILLS -> Skill(<name>) grants,
-        # bot.py:793). Skipped only when the broad Skill tool is already on,
-        # which subsumes every named grant.
+        # skills off.
         if SKILL_TOOL not in tools:
             for skill in self._always_skills:
                 grant = f"{SKILL_TOOL}({skill})"
@@ -301,13 +285,11 @@ class ToolPolicy:
         """The names in this turn's list that count as reads, not actions.
 
         ToolSelection.can_act knows only READ_ONLY_TOOLS and
-        READ_ONLY_MCP_TOOLS, so the bundle's wrappers and metabase or notion
-        lookups made every non-owner turn an action turn, and claude and gemini
-        set an MCP server's can_act write gate to "1" for it (A10 review).
-        mametchi keeps can_act = is_owner or (operator and not aside) and False
-        for everyone else (bot.py build_command); this hands the bundle over
-        as reads on exactly those turns. A read-only turn counts it as reads
-        for anyone, the owner's watch check included.
+        READ_ONLY_MCP_TOOLS, so without this the bundle's wrappers and
+        metabase or notion lookups make every non-owner turn an action turn,
+        and claude and gemini set an MCP server's can_act write gate for it.
+        A read-only turn counts the bundle as reads for anyone, the owner's
+        watch check included.
         """
         if readonly:
             return self._readonly_grant
@@ -322,14 +304,13 @@ class ToolPolicy:
         return self._readonly_grant
 
     def _operator_tools(self, principal: Principal, is_bot: bool) -> tuple[str, ...]:
-        """The profile's operator_tools for a channel operator (mametchi
-        OWNER_EXTRA_TOOLS, build_command can_act).
+        """The profile's operator_tools for a channel operator.
 
         An explicit list rather than owner_tools: owner_tools names whole
         servers (mcp__gmail__*, mcp__kubernetes__*), and handing those to an
-        operator opened the owner's mail and cluster to anyone a channel lists
-        (A9 review). A server wildcard is dropped here even when the profile
-        writes one, and so is a browser action. The bare write tools stay back
+        operator would open the owner's mail and cluster to anyone a channel
+        lists. A server wildcard is dropped here even when the profile writes
+        one, and so is a browser action. The bare write tools stay back
         unless the channel is operator_full -- the same flag engine/claude.py
         reads to lift its settings deny.
         """
@@ -356,9 +337,6 @@ class ToolPolicy:
         mcp = tuple(
             name for name in READ_ONLY_MCP_TOOLS if _granted_by(name, tuple(self._base_tools) + tuple(granted))
         )
-        # mametchi gives postmortem, debug and no_act turns ALLOWED_TOOLS +
-        # READ_SHELL_TOOLS too (bot.py base_tools); a watch check without the
-        # wrappers had fewer means than mametchi's (A10 review).
         kept_so_far = builtin + mcp
         return kept_so_far + tuple(name for name in self._readonly_grant if name not in kept_so_far)
 

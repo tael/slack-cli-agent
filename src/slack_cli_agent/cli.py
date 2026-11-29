@@ -53,7 +53,7 @@ class CliCommand(ABC):
 
 
 def _search_dirs(given: list[str] | None) -> list[Path]:
-    """One resolution for every command that takes --profile-dir (sca-jl4.3)."""
+    """One resolution for every command that takes --profile-dir."""
     if given:
         return [Path(p).expanduser() for p in given]
     return list(default_profile_dirs())
@@ -96,8 +96,7 @@ class ProfileAwareCommand(CliCommand):
 
 
 #: Boot refused for a config reason. sysexits.h EX_CONFIG. run.sh turns this
-#: into a block marker and the plist's PathState stops the restart loop; if
-#: the two ever disagree the gate blocks but the restarts continue (sca-y4q).
+#: into a block marker and the plist's PathState stops the restart loop.
 BLOCKED_EXIT = 78
 
 
@@ -112,10 +111,9 @@ class PreflightGatedServiceCommand(ProfileAwareCommand):
     building a profile that happens to pass every real check.
     """
 
-    #: Slack tokens this role cannot work without. Checked at the gate rather
-    #: than where they're used: a worker without a bot token assembles fine and
-    #: only fails at its first Slack call, which looks to launchd like a
-    #: healthy process and never triggers a restart (sca-q2k).
+    #: Checked at the gate rather than where they're used: a worker without a
+    #: bot token assembles fine and only fails at its first Slack call, which
+    #: looks to launchd like a healthy process and never triggers a restart.
     required_tokens: ClassVar[tuple[str, ...]] = ()
 
     def __init__(
@@ -327,8 +325,7 @@ def default_work_root(name: str) -> Path:
 
     A work directory under $HOME pulls the user's global instructions into
     every turn, so the boot gate refuses it. The default has to satisfy that
-    or a fresh install is blocked before its first request; new-bot.sh uses
-    the same location (sca-xay).
+    or a fresh install is blocked before its first request.
     """
     return Path("/Users/Shared") / f"{name}-work"
 
@@ -396,8 +393,8 @@ class InitCommand(CliCommand):
         )
         work_root = Path(args.work_root).expanduser() if args.work_root else default_work_root(name)
         # state_dir goes into the profile JSON verbatim, so this is the same
-        # rule Profile.from_dict applies — enforced before the write rather
-        # than at every print below (코덱스 리뷰).
+        # rule Profile.from_dict applies, enforced before the write rather
+        # than at every print below.
         for label, value in (
             ("--profile-dir", str(profile_dir)),
             ("--state-dir", str(state_dir)),
@@ -474,8 +471,7 @@ ApplicationFactory = Callable[[Profile, CredentialResolver], Any]
 
 Takes the resolver rather than building one: each resolver caches the
 credentials file on its own, so a command that already read a token would
-otherwise get the rest from a second read of a file that may have changed
-(코덱스 리뷰).
+otherwise get the rest from a second read of a file that may have changed.
 """
 
 
@@ -526,8 +522,6 @@ class IngressCommand(PreflightGatedServiceCommand):
                 # Must be enabled before start: the socket connection only exists in
                 # this process, so a drop would otherwise go unnoticed.
                 app.connection_watch()
-                # Periodic runners start as a bundle, so adding a new one can't be
-                # forgotten at a call site that starts them one by one.
                 with app.ingress_services(app.self_restarter()):
                     gateway.start(token)
             finally:
@@ -584,17 +578,12 @@ class WorkerCommand(PreflightGatedServiceCommand):
         # One file per worker id, so two workers (or a worker and the ingress)
         # don't overwrite each other's record.
         try:
-            # Periodic runners (state updates, watch checks, finished-job
-            # cleanup) start as a bundle, since adding one by hand here has
-            # been forgotten before.
             with PidFile(profile.paths.pid_file(args.worker_id)), app.worker_services(worker):
                 worker.reclaim()
                 # A mention that arrives during a restart doesn't replay as a
                 # socket event, so the startup_catchup runner in
-                # worker_services sweeps on its first tick, right as the
-                # services start. Sweeping here as well held the first claim
-                # back 53-96s after every start (2026-11-13). --once has no
-                # loop for the runner to feed, so it still sweeps first.
+                # worker_services sweeps on its first tick. --once has no loop
+                # for the runner to feed, so it still sweeps here.
                 if args.once and args.catch_up:
                     worker.catch_up(app.channel_ids())
                 try:
@@ -649,10 +638,6 @@ class LearnCommand(ProfileAwareCommand):
 
 class RewriteCommand(ProfileAwareCommand):
     """Rewrites one message this bot already posted.
-
-    The format review's whole point is correcting the message it flagged, and
-    until this existed the review prompt named a command that didn't exist —
-    it could find a violation and had no way to fix it (2026-09-18 부검).
 
     Rendering goes through `MessagePublisher.update()`, the same object that
     posted the original, so the correction is rendered in the channel's own
@@ -826,8 +811,7 @@ def _run_rollback(argv: list[str]) -> bool:
 def _run_check(argv: list[str]) -> tuple[bool, str]:
     import subprocess
 
-    # The pre-restart check (H3, mametchi apply.sh's py_compile and regression
-    # run). A hung or missing command fails the check, and the bot keeps
+    # A hung or missing check command fails the check, and the bot keeps
     # running the code it already loaded.
     try:
         done = subprocess.run(
@@ -869,8 +853,7 @@ def _owner_dm_sender(profile: Profile) -> Callable[[str], object]:
 
 def _admin_sender(profile: Profile) -> Callable[[str], object]:
     """Posts the restart report to the admin channel (troubleshoot_channel),
-    falling back to the owner DM when it is unset or the post fails.
-    2026-11-13 오너 지시 : 재기동 결과 보고는 admin 채널로 보낸다."""
+    falling back to the owner DM when it is unset or the post fails."""
     owner = _owner_dm_sender(profile)
 
     def send(text: str) -> None:
@@ -945,10 +928,10 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
 
 
 class SuperviseCommand(ProfileAwareCommand):
-    """Carries out apply requests from outside any turn's sandbox (H2).
+    """Carries out apply requests from outside any turn's sandbox.
 
-    Runs as its own launchd job (tools/register-launchd.sh <name> supervisor),
-    not inside the worker: a kickstart from a turn's descendant is refused by
+    Runs as its own launchd job, not inside the worker: a kickstart from a
+    turn's descendant is refused by
     the sandbox, and the worker can't restart itself while it drains.
     """
 
@@ -1037,9 +1020,9 @@ class SlackCliAgent:
             return command.execute(args, stdout)
         except ConfigError as exc:
             # Same code the gate uses: a config error is not fixed by starting
-            # again, so it has to reach run.sh as a block rather than a crash
-            # (sca-q2k). Profile loading happens before the gate runs, so this
-            # is the only place that can classify it.
+            # again, so it has to reach run.sh as a block rather than a crash.
+            # Profile loading happens before the gate runs, so this is the only
+            # place that can classify it.
             print(f"오류 : {exc}", file=stdout)
             stdout.flush()
             return BLOCKED_EXIT
@@ -1058,10 +1041,9 @@ def configure_logging(source_env: Mapping[str, str] | None = None) -> None:
     """루트 로거에 stderr 핸들러를 붙이고 수준을 INFO 로 내린다.
 
     파이썬 기본 수준이 WARNING 이라, 설정이 없으면 log.info 가 전부
-    버려진다. 기동 성공 로그가 운영에서 한 줄도 안 나온 원인이었다
-    (2026-09-15 실측). launchd 가 stderr 를 파일로 보내므로 핸들러는
-    stderr 로 낸다. 이미 핸들러가 있으면 건드리지 않는다 - 시험이나
-    상위 프로그램이 잡은 설정을 덮지 않기 위해서다.
+    버려진다. launchd 가 stderr 를 파일로 보내므로 핸들러는 stderr 로
+    낸다. 이미 핸들러가 있으면 건드리지 않는다 - 시험이나 상위
+    프로그램이 잡은 설정을 덮지 않기 위해서다.
     """
     env = os.environ if source_env is None else source_env
     level_name = env.get(_LOG_LEVEL_ENV, "INFO").upper()

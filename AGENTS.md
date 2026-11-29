@@ -1,5 +1,7 @@
 # Agent Instructions
 
+**Comments:** read the 주석 규약 section in [CLAUDE.md](CLAUDE.md) before you write or edit code here. Code is not a log — no dates, incident stories, measurements, ticket ids, or restatements of the line below. Everyone and every agent editing this repo follows it.
+
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
 > **Architecture in one line:** Issues live in a local Dolt database

@@ -57,7 +57,7 @@ class GuardContext:
     is_rewrite_retry: bool = False
     # Bot the reply's trailing [[RECIPIENT]] tag names. BotMentionGuard keeps
     # that bot's leading mention: swapping it for a name made RecipientResolver
-    # re-add the mention in front, so the name showed twice (2026-11-10).
+    # re-add the mention in front, so the name showed twice.
     recipient_bot_id: str = ""
     # The Stop hook's figurative verdict for this turn's draft
     # (guard/figurative.Precompute), read by FigurativeGuard. None runs the

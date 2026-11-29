@@ -36,7 +36,6 @@ def test_DM은_ts가_달라도_같은_세션으로_이어진다() -> None:
     pipeline.handle(make_ctx(channel="D1", user="U1", thread_ts="1700000001.000100"))
     pipeline.handle(make_ctx(channel="D1", user="U1", thread_ts="1700000002.000200"))
 
-    # thread 스코프에는 아무 세션도 열리지 않았다.
     thread_rec = parts["sessions"]._store.get(
         SessionKey(scope="thread", key="D1:1700000001.000100")
     )

@@ -101,7 +101,6 @@ class TestRewriteBackup:
         assert len(saved) == 1
         assert saved[0].read_text() == "원래 본문"
         assert "chat_update" in client.kinds()
-        # 백업은 chat_update 앞에 일어난다.
         assert client.kinds().index("conversations_replies") < client.kinds().index("chat_update")
 
     def test_markdown블록이_없으면_message_text를_백업한다(self, tmp_path: Path) -> None:

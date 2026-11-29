@@ -1,13 +1,12 @@
-"""The owner's daily DM anomaly report (E8, mametchi bot.py:7525
-dm_daily_report and 7567 dm_daily_loop).
+"""The owner's daily DM anomaly report.
 
 Once a day at or after `run_hour` KST, yesterday's dm_ audit rows go to a
 tool-less turn, and its reading goes to the owner's DM. No rows sends a
 "기록 없음" line; a failed turn sends the failure with the row count, so a
 silent day and a broken report never look the same.
 
-The day is marked done right before the turn runs, as in mametchi: a turn
-that hangs or fails is not retried every tick. A tick that gets no engine
+The day is marked done right before the turn runs, so a turn that hangs or
+fails is not retried every tick. A tick that gets no engine
 slot marks nothing and tries again on the next one.
 """
 
@@ -29,8 +28,8 @@ from .service import TurnResult
 
 log = logging.getLogger(__name__)
 
-#: Fields sent to the analysis, as in mametchi. The rest (channel ids,
-#: epoch times) only costs tokens.
+#: Fields sent to the analysis. The rest (channel ids, epoch times) only
+#: costs tokens.
 REPORT_FIELDS: tuple[str, ...] = (
     "kind", "user", "dm_kind", "fallback", "probe", "question", "reply",
     "restriction", "error", "count_today", "ts_kst",
@@ -44,7 +43,6 @@ class DmDailyReport:
     def __init__(
         self,
         *,
-        # (start, end, prefix) -> audit rows, AuditLog.rows_between.
         rows: Callable[[float, float, str], Sequence[Mapping[str, Any]]],
         run_turn: Callable[[str], TurnResult],
         notify_owner: Callable[[str], object],
@@ -79,7 +77,7 @@ class DmDailyReport:
 
     def tick(self, engine: Callable[[], AbstractContextManager[None]]) -> None:
         """One check, run by the background job. `engine` is the slot
-        section (G1); SlotUnavailable from it leaves the day unmarked."""
+        section; SlotUnavailable from it leaves the day unmarked."""
         day = self.due_day()
         if day is None:
             return

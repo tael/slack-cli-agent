@@ -19,38 +19,32 @@ from ..core.errors import ConfigError
 log = logging.getLogger(__name__)
 
 #: Rendering and progress defaults, named once because the dataclass field and
-#: from_dict() both need them -- they were two literals and drifted, so a
-#: channels.json entry without the key came back False while the dataclass
-#: default said True (sca-75v).
+#: from_dict() both need them.
 DEFAULT_RICH = True
 DEFAULT_PROGRESS = True
 
-#: The shared slug every DM uses (bot.py:133).
 DM_SLUG = "dm"
 
 #: Called with the old and the new slug when a channel's slug moves. Only an
 #: explicit False means "still under the old slug, come back to it" -- a
-#: callback that returns nothing is taken as done, which is what every
-#: notification-shaped callback does.
+#: callback that returns nothing is taken as done.
 SlugChange = Callable[[str, str], bool | None]
 
 SLUG_RETRY_INTERVAL_SEC = 60.0
 """How long to wait before retrying a move the callback reported as failed.
 
-An attempt cap would turn a long outage into a permanent miss, which is the
-defect sca-tl2q fixed, so the retry never stops -- only its rate is bounded.
-Without a bound every get/is_registered/all pays the migrator's lock timeout
-again (sca-c2e7). A move whose target slug is different from the one that
-failed is a new event and is attempted at once.
+An attempt cap would turn a long outage into a permanent miss, so the retry
+never stops -- only its rate is bounded. Without a bound every
+get/is_registered/all pays the migrator's lock timeout again. A move whose
+target slug is different from the one that failed is a new event and is
+attempted at once.
 """
 
 SLUG_RETRY_MARKER_SUFFIX = ".slug-retry"
 """Marker file holding the next retry deadline, kept beside the channel file.
 
-The deadline used to be instance state, so every process paid the migrator's
-lock timeout once per interval and the wait added up with the process count
-(sca-vtqq). It is a wall-clock epoch because monotonic clocks are not
-comparable between processes.
+It is a wall-clock epoch because monotonic clocks are not comparable between
+processes.
 """
 
 
@@ -74,35 +68,11 @@ KNOWN_KEYS = frozenset(
 )
 """Channel-setting keys the core reads. Org-specific keys (like org_admins)
 aren't here — plugins read those from `extra`.
-
-I82 — disposition of mametchi channels.json keys that are *not* core fields:
-
-* ``advisor`` — routing key. The advisor model belongs to the org, so it
-  stays in ``extra``; the core reads it only through advisor_enabled below.
-* ``operators`` / ``airflow_admins`` / ``extra_tools`` — promoted to core
-  fields (A9): they now decide the turn's tool list (auth/policy.py), so a
-  bad value must be caught by preflight rather than read silently.
-* ``broadcast`` — a per-channel flag an org's post MCP reads (mametchi
-  mermaid_render.py) to allow posting into the channel body, not just a
-  thread; ``extra`` only.
-* ``shadow_source`` — the paired source channel a shadow/mirror channel
-  mirrors (mametchi shadow_source_api); ``extra`` only. shadow/service.py
-  reads it, and ``shadow_judge`` beside it, to run shadow evaluation (G4).
-* ``mention_only`` — *not* a replacement key. It used to be absorbed by the
-  core default; since 2026-11-17 ``answer_unaddressed`` defaults to on, so a
-  channel that must answer only when named sets ``answer_unaddressed: false``
-  explicitly. ``mention_only`` itself stays in ``extra`` and changes nothing.
-* ``added_at`` — bookkeeping metadata the join flow writes, never
-  behaviour; harmless in ``extra``.
-* ``join`` — ``true`` makes the bot call conversations.join on the channel at
-  every start (mametchi join_registered_channels); ``extra`` only.
-  reliability/channel_join.py reads it (G3).
 """
 
 #: How hard an engine must enforce this channel's tool list. `audited` lets an
 #: engine that can't hold an exact allowlist run anyway with the downgrade
-#: recorded; `strict` refuses instead. Default is `audited` so the codex and
-#: gemini bots keep working, and a channel that must be protected opts in.
+#: recorded; `strict` refuses instead.
 TOOL_ENFORCEMENT_AUDITED = "audited"
 TOOL_ENFORCEMENT_STRICT = "strict"
 TOOL_ENFORCEMENT_LEVELS = (TOOL_ENFORCEMENT_AUDITED, TOOL_ENFORCEMENT_STRICT)
@@ -128,29 +98,26 @@ class ChannelConfig:
     trusted_users: frozenset[str] = frozenset()
     user_tools: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """Per-user extra tools. The org-specific value (an ops script, say) lives
-    in the channel file, not in the installed package (sca-ww4)."""
+    in the channel file, not in the installed package."""
     answer_unaddressed: bool = True
-    """Answers a mention-less *thread reply* in this channel. On by default
-    (2026-11-17 오너 "스레드에서 멘션없이 답하는걸 기본값으로 해줘"): a
-    thread the bot already speaks in reads as a conversation, so requiring a
-    mention on every follow-up dropped plain replies. A channel that must
-    answer only when named sets it to false explicitly. Top-level mention-less
-    messages stay closed; `answer_top_level` is the separate key for those."""
+    """Answers a mention-less *thread reply* in this channel. On by default: a
+    thread the bot already speaks in reads as a conversation. A channel that
+    must answer only when named sets it to false explicitly. Top-level
+    mention-less messages stay closed; `answer_top_level` is the separate key
+    for those."""
     peer_turn_limit: int | None = None
     """Bot-to-bot exchange cap for this channel's threads. None keeps the
-    process default, 0 turns the cap off (2026-11-08 오너 "무제한턴 방지를
-    끄는 옵션을 채널별로 두어야겠네")."""
+    process default, 0 turns the cap off."""
     answer_top_level: bool = False
     """Answers a mention-less *top-level* message (not a thread reply) in this
     channel. `answer_unaddressed` only releases thread replies; a top-level
     message with no mention is otherwise dropped unconditionally. A team
     channel where people talk to each other must leave this off so the bot
     doesn't butt in -- a separate key from `answer_unaddressed` for exactly
-    that reason (mametchi answer_top_level, bot.py:10089)."""
+    that reason."""
     model_footer: bool = True
     """Ends a rich reply with the short "실행 모델" line. False drops it, and
-    stats_footer is ignored too, since that footer also names the model
-    (2026-11-17 오너 지시, ask-vroong-data-agent 푸터 제거)."""
+    stats_footer is ignored too, since that footer also names the model."""
     stats_footer: bool = False
     """Ends each reply with elapsed time, model, effort, token count and cache
     hit rate instead of the short elapsed/model line."""
@@ -160,8 +127,7 @@ class ChannelConfig:
     flat_reply: bool = False
     """Posts the reply straight to the channel instead of opening a thread off
     the triggering message. DMs already post flat; this extends that to a
-    channel that reads as a feed rather than a conversation (mametchi
-    flat_reply, bot.py:6458)."""
+    channel that reads as a feed rather than a conversation."""
     session_scope: str = "thread"
     disclose_mechanism: bool = False
     full_authority: bool = False
@@ -178,40 +144,32 @@ class ChannelConfig:
     drops it before it reaches the engine's tool list. Both axes key off this
     one flag: it also tells engine/claude.py's settings overlay not to deny
     the tool once the name axis let it through, so naming a tool and actually
-    getting it never disagree again (that disagreement is the mametchi bug
-    this is named after, bot.py's `operator_full`, closed 2026-10-14 there
-    after being open 2026-10-02~10-14). Scoped grants like
-    `Bash(ops_ctl.sh:*)` are unaffected either way -- only the bare tool name
-    needs this flag."""
+    getting it never disagree. Scoped grants like `Bash(ops_ctl.sh:*)` are
+    unaffected either way -- only the bare tool name needs this flag."""
     operators: frozenset[str] = frozenset()
-    """Users who may make this bot act here (mametchi operators). A non-owner
-    listed here, or anyone when it holds ``"*"``, gets the profile's
-    operator_tools minus the bare write tools (``operator_full`` returns
-    those). A bot never counts here; see ``operator_bots``."""
+    """Users who may make this bot act here. A non-owner listed here, or anyone
+    when it holds ``"*"``, gets the profile's operator_tools minus the bare
+    write tools (``operator_full`` returns those). A bot never counts here; see
+    ``operator_bots``."""
     operator_bots: frozenset[str] = frozenset()
     """Bot accounts that act here as operators, named one by one ("*" is not
-    honored for bots). Standing, unlike the delegation ledger's 30 minutes,
-    so it is meant for an owner-only channel. 2026-11-10 오너 지시로
-    private-taeil 에서 구치파치가 마메치·데이전트 설정을 바꿀 수 있게 했다."""
+    honored for bots). Standing, unlike the delegation ledger, so it is meant
+    for an owner-only channel."""
     airflow_admins: frozenset[str] = frozenset()
     """Users who get the profile's airflow_ctl wrapper as a scoped Bash grant."""
     extra_tools: tuple[str, ...] = ()
-    """Tools every turn in this channel gets, owner included (mametchi
-    extra_tools). A bare write tool still needs ``operator_full`` for a non-owner."""
+    """Tools every turn in this channel gets, owner included. A bare write tool
+    still needs ``operator_full`` for a non-owner."""
     skills: bool = False
     light_context: bool = False
     rich: bool = DEFAULT_RICH
-    """Markdown blocks are the default rendering. The original bot.py had this
-    on for one hardcoded channel; opting in per channel meant a bot with no
-    channel file answered in stripped-down mrkdwn (sca-75v). A channel that
-    needs plain text turns it off."""
+    """Markdown blocks are the default rendering. A channel that needs plain
+    text turns it off."""
     chat: str = CHAT_DEFAULT
     tool_enforcement: str = TOOL_ENFORCEMENT_AUDITED
     progress: bool = DEFAULT_PROGRESS
-    """Whether to show progress for long-running work. On by default for the
-    same reason as `rich`: opting in per channel meant the task card almost
-    never appeared and a long request looked like nothing was happening
-    (sca-stj). A channel that wants a quiet thread turns it off."""
+    """Whether to show progress for long-running work. A channel that wants a
+    quiet thread turns it off."""
     bot_mentions: bool = False
     """Whether this bot may call another bot by mention. Off by default: a
     mention another bot posts wakes this one, so two bots naming each other
@@ -220,11 +178,10 @@ class ChannelConfig:
     the leg that closes the loop."""
     code_first: bool = False
     """Whether an answer leaning on documents must first look at the code and
-    cite the code host (G13). Off by default: only a channel whose questions
-    are about current behaviour (where a tracker can lag the code) wants it.
-    The deployment turns the set of code-first channels into the
-    CODE_FIRST_CHANNELS env the Stop hook reads (finish_review.code_first_doc_only);
-    mametchi code_first_hook.py, bot.py."""
+    cite the code host. Off by default: only a channel whose questions are
+    about current behaviour (where a tracker can lag the code) wants it. The
+    deployment turns the set of code-first channels into the
+    CODE_FIRST_CHANNELS env the Stop hook reads."""
     extra: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -244,7 +201,7 @@ class ChannelConfig:
 
         For the read path, which parses every channel on every request. Failing
         the whole file there means one channel's typo stops requests in channels
-        that have nothing to do with it (sca-xe0). The fallback is the strict
+        that have nothing to do with it. The fallback is the strict
         side, not the permissive default, so a typo can't quietly drop
         enforcement.
         """
@@ -293,7 +250,7 @@ class ChannelConfig:
     @staticmethod
     def _tool_enforcement(channel_id: str, data: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
         """An unknown value never reads as the permissive default. A typo in
-        `strict` would otherwise drop enforcement without a word (sca-98k)."""
+        `strict` would otherwise drop enforcement without a word."""
         if "tool_enforcement" not in data:
             return TOOL_ENFORCEMENT_AUDITED, ()
         level = data["tool_enforcement"]
@@ -316,18 +273,16 @@ class HasRich(Protocol):
 def channel_is_rich(config: HasRich | None) -> bool:
     """Rendering mode for a channel that may not be registered. A bot answers a
     mention anywhere, so `config is None` means "not in channels.json", not
-    "plain text" -- reading it as the latter stripped every answer of a bot with
-    no channel file (sca-75v)."""
+    "plain text"."""
     return ChannelConfig(channel_id="").rich if config is None else config.rich
 
 
 def advisor_enabled(config: ChannelConfig | None) -> bool:
     """Whether the channel turned the advisor structure on.
 
-    The key lives in ``extra`` as ``"advisor": {"executor": "<model>"}``
-    (I82: the model name belongs to the org). Only the dict shape counts,
-    same as mametchi advisor_executor (bot.py): a stray ``true`` or string
-    does not switch the advisor prompt and the Stop-hook judgement on.
+    The key lives in ``extra`` as ``"advisor": {"executor": "<model>"}``.
+    Only the dict shape counts: a stray ``true`` or string does not switch the
+    advisor prompt and the Stop-hook judgement on.
     """
     return config is not None and isinstance(config.extra.get("advisor"), Mapping)
 
@@ -340,8 +295,8 @@ def _id_set(raw: Any) -> frozenset[str]:
 
 
 def _tool_names(raw: Any) -> tuple[str, ...]:
-    """A list of tool names; non-strings and blanks are dropped (mametchi
-    channel_extra_tools), and a non-list reads as none."""
+    """A list of tool names; non-strings and blanks are dropped, and a non-list
+    reads as none."""
     if not isinstance(raw, (list, tuple)):
         return ()
     return tuple(t.strip() for t in raw if isinstance(t, str) and t.strip())
@@ -349,7 +304,7 @@ def _tool_names(raw: Any) -> tuple[str, ...]:
 
 def airflow_admins(config: ChannelConfig | None) -> frozenset[str]:
     """Slack user IDs the channel lists under ``airflow_admins``.
-    Unlisted channels give nobody the Airflow role (mametchi authz.airflow_admins)."""
+    Unlisted channels give nobody the Airflow role."""
     if config is None:
         return frozenset()
     return config.airflow_admins
@@ -358,16 +313,15 @@ def airflow_admins(config: ChannelConfig | None) -> frozenset[str]:
 def is_channel_operator(config: ChannelConfig | None, user: str, *, is_bot: bool = False) -> bool:
     """True when the channel's ``operators`` list names the user or
     holds ``"*"``. A bot is never an operator: letting a bot's mention open the
-    operator path erases the permission boundary (mametchi authz.is_operator)."""
+    operator path erases the permission boundary."""
     if config is None or not user:
         return False
     if is_bot:
         # Only a bot the channel names in operator_bots; "*" never covers bots.
         return user in config.operator_bots
     # A controller bot reaches here with is_bot=False (pipeline._restricted_bot
-    # treats it like a person, 2026-11-10). A channel that names it only under
-    # operator_bots must still count it: private-taeil lists 구치파치 there and
-    # has no operators, so its handoff ran as tier=read (2026-11-15 휴가 상신).
+    # treats it like a person), so a channel that names it only under
+    # operator_bots must still count it.
     return "*" in config.operators or user in config.operators or user in config.operator_bots
 
 
@@ -384,9 +338,7 @@ class ChannelRegistry:
         self._configs: dict[str, ChannelConfig] = {}
         self._on_slug_change = on_slug_change
         #: Slug per channel as of the last parse. Empty before the first one,
-        #: which makes every registered channel read as "was the channel ID" --
-        #: exactly the state a bot starts in when it was registered while the
-        #: process was down (sca-do8s).
+        #: which makes every registered channel read as "was the channel ID".
         self._slugs: dict[str, str] = {}
         #: Moves the callback refused, per channel. Read to tell a retry from
         #: a slug that moved again, which must not wait for the interval.
@@ -419,9 +371,8 @@ class ChannelRegistry:
             return self._configs[channel_id]
 
     def register(self, channel_id: str, name: str = "") -> bool:
-        """Registers a channel the owner called the bot in (bot.py:2356).
-        False means it was already registered, so nothing was written and no
-        notice is due.
+        """Registers a channel the owner called the bot in. False means it was
+        already registered, so nothing was written and no notice is due.
 
         The mode is `default`, not the original's `private`: an unregistered
         channel already answers under `default` here, and writing `private`
@@ -432,8 +383,8 @@ class ChannelRegistry:
             existing = raw.get(channel_id)
             if existing is not None:
                 # 이전 조회 실패로 이름 자리에 채널 ID(또는 빈 값)가 남아 있으면
-                # 실제 이름이 들어온 지금 보정한다 (bot.py:3645 register_channel).
-                # 새 등록은 아니므로 False 를 돌려 재안내를 막는다.
+                # 실제 이름이 들어온 지금 보정한다. 새 등록은 아니므로 False 를
+                # 돌려 재안내를 막는다.
                 if name and name != channel_id and existing.get("name") in ("", channel_id):
                     entry = dict(existing)
                     entry["name"] = name
@@ -460,7 +411,7 @@ class ChannelRegistry:
 
         A file that exists but can't be read raises. The callers replace the
         whole file, so reading a broken one as empty would drop every other
-        channel's settings on the next command (sca-zvk). A missing file is
+        channel's settings on the next command. A missing file is
         different — that is the first registration.
         """
         if not self._path.exists():
@@ -521,7 +472,7 @@ class ChannelRegistry:
             return False
         deadline = self._read_retry_deadline()
         # An unreadable or missing marker reads as due: a failed move that
-        # never retries is the permanent miss sca-tl2q fixed.
+        # never retries is a permanent miss.
         return deadline is None or _now() >= deadline
 
     def _read_retry_deadline(self) -> float | None:
@@ -582,15 +533,14 @@ class ChannelRegistry:
             if not due and self._slug_retry_pending.get(cid) == (old, new):
                 # The same move that already failed. Gated here rather than at
                 # the caller because a config command rewrites the channel
-                # file, and reading the mtime change as a new event made every
-                # command pay the migrator's lock timeout (sca-vtqq).
+                # file, so its mtime change must not read as a new event.
                 self._slugs[cid] = old
                 pending[cid] = (old, new)
                 continue
             if self._on_slug_change(old, new) is False:
                 # Recording the new slug here would mean this channel never
                 # reads as moved again, turning one failed attempt into a
-                # permanent miss (sca-tl2q).
+                # permanent miss.
                 self._slugs[cid] = old
                 pending[cid] = (old, new)
                 failed = True
@@ -624,9 +574,8 @@ class ChannelRegistry:
 def _first_alias(value: object) -> str:
     """The knowledge alias, which is one slug.
 
-    An earlier pass parsed this as a tuple, so a deployed file may hold a
-    list. Reading the first entry keeps such a file loading; the rest is
-    dropped because there is nowhere to put a second slug.
+    A deployed file may hold a list. Reading the first entry keeps such a file
+    loading; the rest is dropped because there is nowhere to put a second slug.
     """
     if isinstance(value, str):
         return value
@@ -638,9 +587,9 @@ def _first_alias(value: object) -> str:
 def channel_slug(channel: str, config: ChannelConfig | None) -> str:
     """The name for this channel's knowledge file and response archive.
 
-    Matches bot.py:131. Every DM shares one name so personal conversations do
-    not each grow their own knowledge file. `knowledge` comes before `name` so
-    a pair of channels can share what they know.
+    Every DM shares one name so personal conversations do not each grow their
+    own knowledge file. `knowledge` comes before `name` so a pair of channels
+    can share what they know.
     """
     if is_direct_message_channel(channel):
         return DM_SLUG

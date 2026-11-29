@@ -1,4 +1,4 @@
-"""How many DM replies one person gets a day (E2, mametchi DM_GUIDE_DAILY_LIMIT)."""
+"""How many DM replies one person gets a day."""
 
 from __future__ import annotations
 

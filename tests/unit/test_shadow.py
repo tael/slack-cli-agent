@@ -31,7 +31,6 @@ from slack_cli_agent.shadow.store import ShadowStore
 from slack_cli_agent.storage.database import Database
 
 SOURCE, TARGET = "CSRC", "CSHADOW"
-# 2026-11-02 10:00 KST
 Q_TS = f"{datetime(2026, 11, 2, 10, 0, tzinfo=KST).timestamp():.6f}"
 
 

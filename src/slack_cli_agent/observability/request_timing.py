@@ -1,13 +1,12 @@
-"""Per-request time attribution for the audit row (S0 계측).
+"""Per-request time attribution for the audit row.
 
-The slow-report breakdown (slow_report.TimeBreakdownCalculator) splits the
-span between the first and last transcript line of a request into tool /
-think / wait. It explained 21.6 percent of a 959 second request with 0.2
-seconds of wait, because most of that request sat outside the span it looks
-at: before the engine wrote its first line, which no item covered. It also
-drops intervals between two consecutive tool results, books a subagent or
-MCP call as an ordinary tool, and has no item for the finish review's Stop
-hook rewrites.
+The slow-report breakdown (slow_report.TimeBreakdownCalculator) splits only
+the span between the first and last transcript line of a request into tool /
+think / wait. Most of a request can sit outside the span it looks at: before
+the engine wrote its first line, which no item covered. It also drops
+intervals between two consecutive tool results, books a subagent or MCP call
+as an ordinary tool, and has no item for the finish review's Stop hook
+rewrites.
 
 This module partitions the request's wall time instead. Every second from
 the handler's start to the engine's return lands in exactly one item, so the
@@ -233,8 +232,8 @@ def count_tool_round_trips(window: Sequence[TimingEvent]) -> tuple[int | None, i
 
     A round trip is one distinct message id among lines that open a tool call:
     the CLI splits one response's tool_use blocks over several lines with the
-    same id (claude-code #81918), so counting lines would overcount parallel
-    calls. A tool line without an id makes the count unreliable, hence None.
+    same id, so counting lines would overcount parallel calls. A tool line
+    without an id makes the count unreliable, hence None.
     """
     tool_events = [event for event in window if event.kind == "tool_use"]
     if not window:

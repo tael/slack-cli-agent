@@ -50,8 +50,6 @@ def make_executable(path: Path, body: str = "#!/bin/sh\necho ok\n") -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-# PluginAstCheck — G29. bot.py AST 미정의이름 검사의 이식. 이 저장소에는 단일
-# bot.py 가 없고, 기동 때 임포트되는 조직 코드는 플러그인 모듈이다.
 
 
 class TestPluginAstCheck:
@@ -112,10 +110,6 @@ class TestPluginAstCheck:
         assert result.ok is True
 
 
-# CompileCheck — G43/G51. 마메치 apply.sh/restart.sh 의 `py_compile bot.py`
-# 게이트 이식. 재기동 전 조직 코드(플러그인)가 컴파일되는지 본다. PluginAstCheck
-# 는 SyntaxError 를 일부러 삼키므로(이름 검사 전용), 이 점검이 없으면 구문이
-# 깨진 플러그인이 기동 점검을 통과한 뒤 임포트에서 터진다.
 
 
 class TestCompileCheck:
@@ -191,7 +185,6 @@ class TestCompileCheck:
         assert CompileCheck().run(ctx).ok is False
 
 
-# SkillSymlinkCheck — G31. ALWAYS_SKILLS 심링크 실재 점검의 이식.
 
 
 class TestSkillSymlinkCheck:
@@ -244,7 +237,6 @@ class TestSkillSymlinkCheck:
         assert result.ok is True
 
 
-# CodexConfigLoadCheck — G32. 대체엔진(Codex) 설정 실로드 검증의 이식.
 
 
 class TestCodexConfigLoadCheck:
@@ -351,7 +343,6 @@ class TestCodexConfigLoadCheck:
         assert "config.toml" in result.detail
 
 
-# McpScriptOwnershipCheck — G33. mcp 스크립트 타봇 상태경로 참조 점검의 이식.
 
 
 class TestMcpScriptOwnershipCheck:
@@ -405,8 +396,6 @@ class TestMcpScriptOwnershipCheck:
         assert result.ok is True
 
 
-# PromptToolConsistencyCheck — G35. 프롬프트 약속-도구 일치 점검. 낱말→도구
-# 약속 표는 조직 지식이라 생성자 주입으로 받는다.
 
 
 class TestPromptToolConsistencyCheck:
@@ -461,8 +450,6 @@ class TestPromptToolConsistencyCheck:
         assert result.ok is True
 
 
-# DuplicateMcpSystemCheck — G36. 같은 시스템 중복 MCP 서버 점검. 어떤 서버
-# 이름들이 같은 시스템을 가리키는지는 조직 지식이라 생성자 주입으로 받는다.
 
 
 class TestDuplicateMcpSystemCheck:
@@ -503,7 +490,6 @@ class TestDuplicateMcpSystemCheck:
         assert result.ok is True
 
 
-# FullDiskAccessCheck — G38. venv 바이너리 FDA 여부/실경로 추적의 이식.
 
 
 class TestFullDiskAccessCheck:
@@ -575,8 +561,6 @@ class TestFullDiskAccessCheck:
         assert data["path"] == str(tmp_path / "python")
 
 
-# ScriptCapabilityGradeCheck — G40. 최상위 스크립트 전부 capabilities 등급
-# 보유 점검의 이식. 등급 체계와 대상 디렉터리는 조직 설정이라 주입으로 받는다.
 
 
 class TestScriptCapabilityGradeCheck:
@@ -664,8 +648,6 @@ class TestScriptCapabilityGradeCheck:
         assert result.ok is True
 
 
-# SlackApiRegistrationCheck — G39. api_call() slack_api_methods.json 등재
-# 점검의 이식. 호출부 파일 목록과 등록부 위치는 조직 설정이라 주입으로 받는다.
 
 
 class TestSlackApiRegistrationCheck:
@@ -738,7 +720,6 @@ class TestSlackApiRegistrationCheck:
         assert result.ok is True
 
 
-# 표준 점검 목록에 9종이 전부 들어 있는지 — sca-s5r 과 같은 이유.
 
 
 class TestPreflightSuite확장:

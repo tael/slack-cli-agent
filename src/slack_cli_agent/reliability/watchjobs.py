@@ -111,7 +111,7 @@ class WatchJobPort(Protocol):
 
     def active_watch(self, channel: str, msg_ts: str) -> bool:
         """Whether that message is being watched right now. reclaim reads this
-        to pick the mark (sca-o1e)."""
+        to pick the mark."""
 
     def hold_report(self, job_id: int, body: str) -> None:
         """Keeps a completion report whose post failed, for a later retry."""
@@ -163,7 +163,7 @@ class WatchJobQueue(SqliteRepository):
             return cursor.lastrowid
         # The partial unique index rejected it: this message already has an
         # active watch. A rerun after a crash must not add a second one, which
-        # would report twice (sca-efe).
+        # would report twice.
         existing = self._fetch_one(
             "SELECT id FROM watch_jobs WHERE done = 0 AND channel = ? AND msg_ts = ?",
             (channel, msg_ts),
@@ -177,9 +177,8 @@ class WatchJobQueue(SqliteRepository):
         self, channel: str, thread_ts: str, condition: str, due_at: float | None,
     ) -> None:
         """Closes an existing active watch in this thread that names the same
-        target, before a new one is inserted. Matches bot.py:10834-10845's
-        replace-on-update behavior in `register_watch_job`: the conversation
-        is updating one promise, not accumulating a new one on top of it. A
+        target, before a new one is inserted. The conversation is updating one
+        promise, not accumulating a new one on top of it. A
         deadlined watch only replaces another deadlined one, and an
         undeadlined watch only replaces another undeadlined one -- mixing the
         two would silently drop a commitment the other kind made.
@@ -212,14 +211,6 @@ class WatchJobQueue(SqliteRepository):
     ) -> str:
         """Merges still-open condition watches of this thread into the new one.
 
-        2026-11-06 test-agent: a restart was watched twice in one thread.
-        Job 25 checked the pid file, the request file and the account value;
-        job 26, added two minutes later after old workers were seen alive,
-        checked that those workers were gone. `same_watch_target` compares
-        long identifier tokens only, so the two never matched. Job 25 then
-        finished on its own and posted "restart confirmed" while job 26 was
-        still open, and the thread read the restart as done.
-
         A new condition watch in a thread that already has one is the
         conversation tightening what "done" means, not a second unrelated
         promise. The old conditions are carried into the new row and the old
@@ -229,7 +220,7 @@ class WatchJobQueue(SqliteRepository):
         The same deadline-class rule as `_supersede_same_target` applies.
         Watches that clearly name another target (two different dag runs)
         stay separate, and a rerun of the same message is left to the
-        unique-index path that keeps enqueue idempotent (sca-efe): when this
+        unique-index path that keeps enqueue idempotent: when this
         message already has an active watch nothing is folded, since the
         insert will be rejected and the folded rows would be lost.
         Only rows of the same trust level fold: the check turn runs with the
@@ -305,7 +296,7 @@ class WatchJobQueue(SqliteRepository):
             "AND (? - COALESCE(last_run, created_at)) >= ? "
             # A deadline not yet reached means don't look at all — not "look
             # less often". A week-long promise would otherwise still wake the
-            # engine every min_gap seconds for nothing (bot.py:10936-10939).
+            # engine every min_gap seconds for nothing.
             "AND (due_at IS NULL OR due_at <= ?)"
         )
         params: tuple[Any, ...] = (now, min_gap, now)
@@ -358,7 +349,7 @@ class WatchJobQueue(SqliteRepository):
     def expired(self, now: float, max_age: float, max_checks: int | None = None) -> list[WatchJob]:
         # The age clock starts at the deadline, not at registration, when one
         # is set — the waiting period before a deadline must not eat into the
-        # time budget for giving up (bot.py:11028-11030).
+        # time budget for giving up.
         sql = (
             f"SELECT {_SELECT_COLUMNS} FROM watch_jobs WHERE done = 0 "
             "AND ((? - COALESCE(due_at, created_at)) >= ?"

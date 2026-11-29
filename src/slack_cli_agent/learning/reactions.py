@@ -32,7 +32,7 @@ class ReactionCollector:
 
     def collect(self, texts: Mapping[str, str]) -> Mapping[str, tuple[Mapping[str, object], ...]]:
         """Takes the day's history the caller already read — reading it again
-        here would mix reactions with a different snapshot (sca-b4o review).
+        here would mix reactions with a different snapshot.
         """
         result: dict[str, tuple[Mapping[str, object], ...]] = {}
         for channel_name, text in texts.items():

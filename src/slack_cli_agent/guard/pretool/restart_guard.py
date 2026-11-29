@@ -1,19 +1,16 @@
-"""PreToolUse guard: a self-restart command from inside a turn denies (G50).
+"""PreToolUse guard: a self-restart command from inside a turn denies.
 
 A bot turn runs inside that turn's sandbox, and restarting the bot process
 *from within the turn* deadlocks: the restart waits for the turn's in-flight
 request to finish, and that request is the very one that triggered the
-restart. reliability/restart.py's module docstring records the two measured
-failures this caused in mametchi (sandboxed ``launchctl kickstart`` on
-2026-09-22 23:01, a no-op restart leaving 10-hour-old code running on
-2026-09-22 22:02). The design rule there is absolute: a turn never restarts
-itself; it only writes an apply-request marker for a supervisor process
-(started by launchd, outside any turn's sandbox) to act on later.
+restart. The design rule is absolute: a turn never restarts itself; it only
+writes an apply-request marker for a supervisor process (started by launchd,
+outside any turn's sandbox) to act on later.
 
-restart.py gives the engine the *marker* side of that rule. This guard is
-the enforcement side mametchi never had as explicit code (gaps.md G50): a
-Bash call that would stop, replace, or reload the running bot is denied
-before it runs, with the message pointing at the marker path instead.
+restart.py gives the engine the *marker* side of that rule. This guard is the
+enforcement side: a Bash call that would stop, replace, or reload the running
+bot is denied before it runs, with the message pointing at the marker path
+instead.
 
 What denies:
 - ``launchctl`` with a mutating subcommand (kickstart / stop / bootout /
@@ -23,16 +20,11 @@ What denies:
   ``launchctl list|print|blame|dumpstate`` is left alone -- a turn asking
   "is the worker up?" is fine; a turn kicking it is not.
 
-  2026-11-08: the guard used to deny every mutating launchctl call whatever
-  the target. deagent's owner told it to register its own hourly
-  autoupdate job (local.deagent.autoupdate); the guard denied
-  ``launchctl bootstrap`` of that new job three turns running, and the bot
-  handed the command back to the owner each time. Registering or kicking a
-  job that is not the running bot cannot deadlock the turn, so only the
-  bot's own service labels are denied now. With no service list configured
-  the guard keeps the old deny-all behaviour.
+  Registering or kicking a job that is not the running bot cannot deadlock
+  the turn, so only the bot's own service labels are denied. With no service
+  list configured every mutating call denies.
 - a bot restart/apply script (``apply-restart.sh``, ``restart.sh``, or
-  ``apply.sh`` -- mametchi's turn-external restart scripts).
+  ``apply.sh``).
 - ``kill``/``pkill``/``killall`` whose target names a configured bot
   process label or the bot's own pid (see RESTART_GUARD_LABELS).
 
@@ -41,9 +33,8 @@ INSTALL_DESPITE_EXISTING, the deadlock here is not a false positive the
 operator can knowingly accept -- the only correct path is the marker, so
 the guard always routes there.
 
-Standalone and import-free beyond the standard library, for the same reason
-observability/progress_hook.py is. Never fails the tool call -- every path
-here ends in exit 0.
+Standalone and import-free beyond the standard library. Never fails the tool
+call -- every path here ends in exit 0.
 """
 
 from __future__ import annotations
@@ -54,26 +45,17 @@ import re
 import sys
 from pathlib import Path
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as the other guard/pretool/ modules).
 HOOK_SCRIPT = Path(__file__).resolve()
 
-#: launchctl subcommands that change what is running. A turn calling one of
-#: these against anything is a restart primitive; the read-only ones below
-#: are not matched and pass through untouched.
+#: launchctl subcommands that change what is running; read-only ones such as
+#: list|print|blame|dumpstate are not matched and pass through.
 _LAUNCHCTL_MUTATING = re.compile(
     r"\blaunchctl\s+(kickstart|stop|bootout|bootstrap|unload|load|remove"
     r"|kill|disable|enable)\b"
 )
 
-#: mametchi's turn-external restart/apply scripts. Any invocation of one of
-#: these from inside a turn is the deadlock the marker exists to dodge.
-#: 2026-11-10: the pattern used to match the script name anywhere, so a
-#: read such as ``test -e .../apply.sh`` or ``grep x apply.sh`` was denied
-#: as a restart. Only a command position counts now: the start of a
-#: segment (after ; & | ( or an opening quote, e.g. ``sh -c './apply.sh'``),
-#: optionally behind VAR=val assignments and a runner
-#: (sudo/nohup/exec/time/env/bash/sh/zsh/source/.).
+#: Only a command position counts, so a read such as ``test -e .../apply.sh``
+#: or ``grep x apply.sh`` is not denied as a restart.
 _RESTART_SCRIPT = re.compile(
     r"""(?:^|[;&|(`'"]|\$\()\s*"""
     r"""(?:\w+=\S*\s+)*"""
@@ -81,22 +63,18 @@ _RESTART_SCRIPT = re.compile(
     r"""(?:\S*/)?(?:apply-restart|restart|apply)\.sh\b"""
 )
 
-#: Process-targeting kill commands. Only deny when the target names a
-#: configured bot label (RESTART_GUARD_LABELS) or the bot's own pid --
-#: killing an unrelated subprocess is legitimate turn work.
+#: Only deny when the target names a configured bot label or the bot's own
+#: pid -- killing an unrelated subprocess is legitimate turn work.
 _KILL_CMD = re.compile(r"\b(kill|pkill|killall)\b")
 
-#: Comma/space-separated process labels that identify the bot's own
-#: launchd jobs or pidfiles, e.g. "local.guchipachi.worker,guchipachi".
-#: Org-specific, so it comes from the environment rather than being
-#: hardcoded (the engine is bot-neutral; the labels are not).
+#: Comma/space-separated labels for the bot's own launchd jobs or pidfiles.
+#: Org-specific, so it comes from the environment rather than being hardcoded.
 _LABELS = [
     lbl for lbl in re.split(r"[,\s]+", os.environ.get("RESTART_GUARD_LABELS", "")) if lbl
 ]
 
-#: The bot's own launchd service labels (e.g. "local.deagent.worker,
-#: local.deagent.ingress"). Mutating launchctl only denies when it names one of
-#: these. Empty means unknown, and then every mutating call denies as before.
+#: Mutating launchctl only denies when it names one of these. Empty means
+#: unknown, and then every mutating call denies.
 _SERVICES = [
     s for s in re.split(r"[,\s]+", os.environ.get("RESTART_GUARD_SERVICES", "")) if s
 ]
@@ -104,9 +82,8 @@ _SERVICES = [
 #: gui/<uid> domain spellings that are not an unresolved target.
 _UID_FORMS = re.compile(r"\$\(\s*id\s+-u\s*\)|\$\{?UID\}?|\$\(\s*id\s+-u\s+-n\s*\)")
 
-#: Path of the apply-request marker to point the model at instead. The
-#: supervisor polls this; writing it is how a turn asks for a restart
-#: without killing itself. Overridable for a bot's own state convention.
+#: The supervisor polls this marker; writing it is how a turn asks for a
+#: restart without killing itself.
 _MARKER_PATH = os.environ.get("RESTART_GUARD_MARKER", "")
 
 
@@ -122,9 +99,7 @@ def deny(reason: str) -> None:
 
 #: Marker body: epoch seconds, then this turn's "channel:ts" from TURN_ID, then
 #: the change summary. The second line is how the worker knows not to wait on
-#: or rerun this turn; the summary goes into the supervisor's completion DM
-#: (mametchi apply.sh's required note). The supervisor runs the check, so a
-#: turn never tests-and-restarts on its own (H3).
+#: or rerun this turn; the summary goes into the supervisor's completion DM.
 _MARKER_BODY = "printf '%s\\n%s\\n%s\\n' \"$(date +%s)\" \"$TURN_ID\" \"<변경 요약>\""
 
 _NOTE_HINT = (
@@ -160,7 +135,6 @@ def _launchctl_targets_self(cmd: str) -> bool:
     for m in _LAUNCHCTL_MUTATING.finditer(cmd):
         if not _SERVICES:
             return True
-        # The rest of this shell command, up to the next separator.
         segment = re.split(r"&&|\|\||;|\||\n", cmd[m.end():], maxsplit=1)[0]
         if any(_names_service(segment, lbl) for lbl in _SERVICES):
             return True

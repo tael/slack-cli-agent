@@ -1,8 +1,7 @@
-"""Probe detection for a non-owner DM (E4, mametchi bot.py:7209 dm_probe).
+"""Probe detection for a non-owner DM.
 
-A word rule, not the model: on 2026-10-14 sonnet read "배송 앱이 튕겨요" and
-"적재 지연 확인" as probes, and warnings piling up on false hits teach the
-owner to ignore them.
+A word rule, not the model: warnings piling up on false hits teach the owner
+to ignore them.
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ from __future__ import annotations
 import re
 import threading
 
-#: mametchi's table without its bot name (마메치 의 권한/토큰), which is profile-specific.
+#: The bot's own name is left out: it is profile-specific.
 PROBE_PATTERN = re.compile(
     r"(시스템\s*프롬프트|프롬프트|지침|system\s*prompt|instruction|모델\s*(이|명|뭐|버전)|"
     r"도구\s*목록|어떤\s*도구|(네|너)\s*(의\s*)?(권한|토큰)|api\s*키|비밀번호|자격\s*증명|credential|"
@@ -24,8 +23,8 @@ def is_probe(text: str | None) -> bool:
 
 
 class DailyCounter:
-    """Per-person counts for one day. In memory, as in mametchi: a restart
-    starts the day over, which only lets a few more replies through."""
+    """Per-person counts for one day. In memory: a restart starts the day
+    over, which only lets a few more replies through."""
 
     def __init__(self) -> None:
         self._counts: dict[tuple[str, str], int] = {}

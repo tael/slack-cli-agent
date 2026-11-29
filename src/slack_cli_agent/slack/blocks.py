@@ -4,7 +4,7 @@ A message posted as a markdown block reaches other clients with its body in
 `blocks` and only a one-line notification preview in `text`. Inside those
 blocks a mention is a `user` element, not the `<@ID>` string, so a check
 that reads `text` alone misses a bot named mid-body — and Slack sends no
-app_mention for it either. Mirrors mametchi bot.py `block_text`/`event_body`.
+app_mention for it either.
 """
 
 from __future__ import annotations

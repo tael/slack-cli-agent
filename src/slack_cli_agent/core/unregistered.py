@@ -24,7 +24,6 @@ from .timezones import KST
 log = logging.getLogger(__name__)
 
 NOTICE_COOLDOWN_SEC = 6 * 3600
-#: How long, and how many, attempts are kept per person (bot.py:7367, 7395).
 ATTEMPT_KEEP_SEC = 3 * 86400
 ATTEMPT_KEEP_COUNT = 10
 

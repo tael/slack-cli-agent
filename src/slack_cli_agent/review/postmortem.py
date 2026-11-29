@@ -36,7 +36,6 @@ class PostmortemTask(ReviewTask):
         )
 
     def content_problems(self, detail: str) -> list[str]:
-        # The prompt alone didn't keep the 5 Why a chain (mametchi 2026-09-22).
         return check_five_why(detail)
 
     def rewrite_rejected(self, rewrite: str, original: str) -> bool:

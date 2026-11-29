@@ -86,7 +86,7 @@ def _profile(engine_type: str) -> Profile:
 
 def _command(engine_type: str, tools: ToolSelection, workdir: Path) -> str:
     engine = _ENGINES[engine_type](_profile(engine_type), RuntimeSettings())
-    # 소유자 턴이다. codex 는 비소유자 턴을 read-only 로 내려 행동 게이트를 빼므로 (A9),
+    # 소유자 턴이다. codex 는 비소유자 턴을 read-only 로 내려 행동 게이트를 빼므로,
     # 게이트 배선을 보려면 행동할 수 있는 요청자로 둔다.
     request = EngineRequest(
         prompt="프롬프트", system_prompt="지침",
@@ -108,7 +108,7 @@ class TestTurnEnvWiring:
     def test_행동_턴이면_명령에_게이트가_실린다(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        # 서버 이름이 허용목록에 있어야 claude 가 붙인다 (S2 1단계).
+        # 서버 이름이 허용목록에 있어야 claude 가 붙인다.
         본문 = _command(
             engine_type, ToolSelection.allow(["Read", "Bash", "mcp__jira__search"]), tmp_path
         )

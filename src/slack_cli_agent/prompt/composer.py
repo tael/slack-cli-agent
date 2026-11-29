@@ -57,9 +57,8 @@ class PromptBudgetReport:
 
 log = logging.getLogger(__name__)
 
-#: Derived in docs/지침-예산.md from the smallest supported context and what
-#: must stay free for history, input and the answer -- never from how large
-#: the prompt happens to be today (sca-ygd).
+#: Derived in docs/지침-예산.md from the smallest supported context, never from
+#: how large the prompt happens to be today.
 DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES = 65536
 
 
@@ -83,22 +82,18 @@ class SystemPromptComposer:
         self._library = library
         self._knowledge = knowledge
         self._sections = tuple(sections)
-        # None means no cap. The value comes from docs/지침-예산.md, never from
-        # the observed size distribution: a cap set from the numbers it is
-        # meant to bound would bound nothing (sca-ygd).
-        # 0 or less means off, so an operator can undo the cap without a
-        # code change if it ever cuts something it should not have.
+        # None means no cap. 0 or less means off, so an operator can undo the
+        # cap without a code change if it ever cuts something it should not have.
         self._budget_bytes = budget_bytes if budget_bytes and budget_bytes > 0 else None
 
     def compose(self, ctx: CompositionContext) -> str:
         return self.compose_with_report(ctx)[0]
 
     def compose_with_report(self, ctx: CompositionContext) -> tuple[str, PromptBudgetReport]:
-        # SlackFormatSection doesn't append its output directly -- instead
-        # it fills the <<SLACK_FORMAT>> placeholder wherever other sections
-        # left it, so it must resolve after everything else is concatenated.
-        # NEVER_DISCLOSE placeholders are cleared last for the same reason,
-        # once AuthoritySection has had a chance to fill them in.
+        # SlackFormatSection fills the <<SLACK_FORMAT>> placeholder other
+        # sections left rather than appending its output, so it must resolve
+        # after everything else is concatenated. NEVER_DISCLOSE placeholders are
+        # cleared last for the same reason, once AuthoritySection could fill them.
         full_ctx = replace(ctx, library=self._library, knowledge=self._knowledge)
         parts: list[str] = []
         format_value = ""
@@ -120,7 +115,7 @@ class SystemPromptComposer:
             parts.append(rendered)
         # Measured after substitution rather than by summing each section: the
         # format body replaces a placeholder that is itself already in parts,
-        # so adding both would count that text twice (리뷰 2026-09-19).
+        # so adding both would count that text twice.
         fixed_bytes = len(
             self._substitute("".join(parts), full_ctx, format_value).encode("utf-8")
         )
@@ -211,7 +206,7 @@ class SystemPromptComposer:
         omitted_count = omitted_bytes = 0
         # Each section is offered everything left rather than a fixed 1/N
         # share: an even split leaves the first section's unused bytes
-        # stranded while the next one is cut (리뷰 2026-09-19).
+        # stranded while the next one is cut.
         for index, section in deferred:
             result = section.render_within(ctx, remaining)
             parts[index] = result.text

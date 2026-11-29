@@ -224,7 +224,6 @@ def test_call_matches_resolve() -> None:
     assert client.call_count == 1
 
 
-# BotUserResolver (sca-c4m)
 
 
 def _bot_profile(*, is_bot: bool = False, user_id: str = "U1") -> dict[str, Any]:

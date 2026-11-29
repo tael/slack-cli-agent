@@ -13,10 +13,10 @@ request; it's written to a file, and this class only writes it.
 Telling the model where the file is is prompt.sections.RosterSection's
 job.
 
-refresh() does one pass. The periodic loop (the original's
-people_loop) doesn't live in this class — an infinite loop inside it
-would make unit-testing a single pass impossible. The caller re-runs
-refresh() every RuntimeSettings.roster_refresh_sec instead.
+refresh() does one pass. The periodic loop doesn't live in this class —
+an infinite loop inside it would make unit-testing a single pass
+impossible. The caller re-runs refresh() every
+RuntimeSettings.roster_refresh_sec instead.
 """
 
 from __future__ import annotations
@@ -30,8 +30,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-# Same value as transcript.py's KST; imported separately here to avoid
-# depending on that module.
 from ..core.timezones import KST
 
 logger = logging.getLogger(__name__)
@@ -52,9 +50,7 @@ class RosterEntry:
 
 
 class RosterBuilder:
-    #: 계정 핸들이 맞아야 하는 형태. 기본값은 회사 워크스페이스의 이름.성
-    #: 형식이고, 다른 워크스페이스는 프로필에서 바꾼다 (sca-evt). 빈 문자열은
-    #: 형식을 안 본다는 뜻이다.
+    #: 계정 핸들이 맞아야 하는 형태. 빈 문자열은 형식을 안 본다는 뜻이다.
     DEFAULT_HANDLE_PATTERN = r"\."
 
     def __init__(
@@ -94,8 +90,7 @@ class RosterBuilder:
 
         if not entries:
             if seen:
-                # 조회는 됐고 제외 규칙이 전부 걸러낸 경우다. 조회 실패와 같은
-                # 문구를 쓰면 스코프나 네트워크를 의심하게 된다 (sca-4pf).
+                # 조회 실패와 같은 문구를 쓰면 스코프나 네트워크를 의심하게 된다.
                 logger.warning(
                     "명부에 넣을 사람이 없다. 조회 %d명 중 규칙에 맞는 사람이 0명이다."
                     " 기존 파일을 그대로 둔다.",
@@ -139,8 +134,7 @@ class RosterBuilder:
             return None, f"{raw} : {exc}"
 
     def _to_entry(self, member: Mapping[str, Any]) -> RosterEntry | None:
-        """Same exclusion rules as the original. Any one of these
-        drops the person from the roster:
+        """Any one of these drops the person from the roster:
 
         - bots/app users have no account-handle concept
         - an empty handle or name leaves nothing to join

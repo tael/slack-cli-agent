@@ -1,8 +1,4 @@
-"""Picks which day the learning batch should analyze on a given tick.
-
-Backfill is limited to one prior day — reaching further back would re-apply
-old history whose content no longer matches its day tag.
-"""
+"""Picks which day the learning batch should analyze on a given tick."""
 
 from __future__ import annotations
 
@@ -39,16 +35,13 @@ class DailyBatchSchedule:
         today = now.strftime(_DAY_FORMAT)
         yesterday = (now - timedelta(days=1)).strftime(_DAY_FORMAT)
         # Today takes priority over a pending yesterday; a backlog day just
-        # becomes the candidate again on the next tick. Days a batch left
-        # unfinished stay eligible past the one-day window — the concern that
-        # limited backfill, re-running old history whole, no longer applies
-        # since only the channels that never finished are analyzed.
+        # becomes the candidate again on the next tick.
         candidates = [today] if now.hour >= self._run_hour else []
         candidates.append(yesterday)
         candidates.extend(self._unsettled_days())
         for day in candidates:
             # A day whose retries are all still on hold would otherwise keep
-            # its turn every tick and starve the older ones (sca-b4o review).
+            # its turn every tick and starve the older ones.
             if not self._is_done(day) and not self._is_waiting(day, now):
                 return day
         return None

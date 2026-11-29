@@ -1,10 +1,10 @@
 """Keeps a resumed turn from re-sending instruction blocks the session already has.
 
-codex and gemini fold this turn's instructions into the resumed prompt (sca-ivs),
-so every resume pays the whole system prompt again -- channel knowledge alone is
-65KB on private-taeil. The content has to stay current, so the prompt is still
-composed in full each turn; only blocks whose bytes are identical to one the
-session already received are swapped for a short reference to that block.
+codex and gemini fold this turn's instructions into the resumed prompt, so
+every resume pays the whole system prompt again. The content has to stay
+current, so the prompt is still composed in full each turn; only blocks whose
+bytes are identical to one the session already received are swapped for a
+short reference to that block.
 
 A block is what the composer writes under one top-level heading: the text
 from a line starting with ``# `` (after a blank line) up to the next. A block changes as a
@@ -27,14 +27,12 @@ from dataclasses import dataclass, field
 
 #: Blocks at or under this size are always sent in full.
 MIN_REFERENCED_BLOCK_BYTES = 1024
-#: Sessions remembered per engine. Oldest are forgotten first; a forgotten
-#: session only loses the saving, its next resume sends everything.
+#: Oldest are forgotten first; a forgotten session only loses the saving,
+#: its next resume sends everything.
 MAX_SESSIONS = 4096
 
-#: Top-level headings only. Splitting at every ``##`` cut the 24 knowledge
-#: files on guchipachi into 279 blocks, most under the reference threshold, and
-#: a resumed turn still carried 90897 of 646453 bytes; at ``# `` it was 5924
-#: (2026-11-07 측정).
+#: Top-level headings only. Splitting at every ``##`` leaves most blocks
+#: under the reference threshold.
 _BLOCK_START = re.compile(r"\n\n(?=# )")
 
 
@@ -78,9 +76,7 @@ class _Session:
     #: heading -> id of the version the session saw last under it, None when
     #: one text carried two versions. A heading is the only key the model has,
     #: so a block is referenced only while it is the latest version under its
-    #: heading. Prompt library sections have no ``# `` line, so the owner and
-    #: non-owner notes ride in whatever block precedes them and that block
-    #: changes with the asker within one thread.
+    #: heading.
     latest: dict[str, str | None] = field(default_factory=dict)
     #: Resumed turns sent with references since the last full send.
     referenced_turns: int = 0

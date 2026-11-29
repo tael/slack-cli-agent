@@ -49,7 +49,6 @@ class Test판정:
         mgr.resolve(KEY, engine="claude", tier="delegated")
         record = store.get(KEY)
         assert record is not None and record.tier == "delegated"
-        # 이어받은 위임 턴 다음의 소유자 턴도 다시 새 세션이다.
         assert mgr.resolve(KEY, engine="claude", tier="owner").resume is False
 
     def test_등급이_없는_예전_기록은_이어받지_않는다(self, database) -> None:

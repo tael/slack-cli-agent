@@ -14,18 +14,15 @@ from ..core.secrets import contains_secret, redact
 from .paths import StatePaths
 from .secret_ref import resolve_mapping
 
-# 저장소에 올리는 견본 프로필. 실제 봇이 아니므로 검색에서 뺀다.
+# 저장소에 올리는 견본 프로필이라 검색에서 뺀다.
 EXAMPLE_SUFFIX = ".example.json"
 
 # The profile may point at a credentials file but never hold a token itself.
-# .gitignore only reduces accidental commits; it does not stop a forced add, a
-# copy, a backup, or the web console reading and rewriting the profile
-# (sca-jl4.4).
 _SECRET_KEY_SUFFIX = "_token"
 _SECRET_KEY_NAME = "token"
-# mcp_servers.<id>.env is a documented pass-through to a third-party process
-# that has no other way to receive its own credentials, so key names are not
-# checked inside it. Slack-shaped values still are (sca-jl4.4).
+# mcp_servers.<id>.env is a pass-through to a third-party process that has no
+# other way to receive its own credentials, so key names are not checked inside
+# it. Slack-shaped values still are.
 _SECRET_KEY_EXEMPT_BLOCK = "mcp_servers"
 
 
@@ -41,7 +38,7 @@ KNOWN_KEYS = frozenset(
     }
 )
 """Top-level keys `from_dict` reads. Anything else is dropped, so a mistyped
-key turns its feature off while boot still succeeds (sca-4dr)."""
+key turns its feature off while boot still succeeds."""
 
 
 # A profile name becomes a filename. Anything outside this set either escapes
@@ -51,8 +48,7 @@ _PROFILE_NAME_RE = re.compile(r"[\w.-]+", re.UNICODE)
 
 def validate_profile_name(name: str) -> str:
     """Every entry point that turns a name into `<name>.json` goes through
-    here — the CLI, and the web console which takes it straight from a URL
-    (코덱스 리뷰)."""
+    here — the CLI, and the web console which takes it straight from a URL."""
     if not name:
         raise ConfigError("프로필 이름이 비어 있다")
     if not _PROFILE_NAME_RE.fullmatch(name) or name.startswith(".") or ".." in name:
@@ -71,12 +67,10 @@ class EngineSpec:
     binary: Path
     model: str
     model_owner: str = ""
-    #: 같은 엔진 안에서 모델 하나가 일시 장애일 때 순서대로 시도할 대체 모델들.
-    #: 비어 있으면(기본) 모델 폴백을 쓰지 않고 model 하나로만 돈다. 계정 한도는
-    #: 모델을 바꿔도 같으므로 이 목록은 모델 단위 장애에만 쓰인다 (B9/B17).
+    #: 비어 있으면 모델 폴백을 쓰지 않고 model 하나로만 돈다. 계정 한도는 모델을
+    #: 바꿔도 같으므로 이 목록은 모델 단위 장애에만 쓰인다.
     model_fallbacks: tuple[str, ...] = ()
-    #: 부검(dango)에만 쓰는 모델. 비어 있으면 model_for_owner() 다. 마메치
-    #: bot_profile.postmortem_model 과 같은 규칙이다 (A13).
+    #: 부검에만 쓰는 모델. 비어 있으면 model_for_owner() 다.
     postmortem_model: str = ""
     options: Mapping[str, Any] = field(default_factory=dict)
     # Engine-specific home path (e.g. CODEX_HOME). Keeps sessions/auth
@@ -120,17 +114,13 @@ class McpServerSpec:
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
     #: Env vars set from this turn's context rather than a fixed value, keyed
-    #: env-var-name -> context key. Three keys are honored: `can_act` sets the
-    #: var to "1" on an action turn and drops it on a read-only one (the write
-    #: gate); `is_owner` sets the var to "1" on an owner turn and drops it
-    #: otherwise (the owner override that lifts a guard); `channel` sets the var
-    #: to this turn's opaque channel token and drops it when the token is empty
-    #: (the per-channel render guard); `turn_id` sets the var to this turn's
-    #: "channel:ts" and drops it when absent (C10: a server's audit row names
-    #: the request that called it -- Codex hands MCP servers none of its own
-    #: env, so TURN_ID never reaches them otherwise). The var names and the servers are
-    #: organization config; the gating is the common skeleton for mametchi's
-    #: per-turn WRITE_ENABLED, MAMETCHI_POST_ANY, and MAMETCHI_POST_CHANNEL env.
+    #: env-var-name -> context key. Keys honored: `can_act` sets the var to "1"
+    #: on an action turn and drops it on a read-only one; `is_owner` sets the
+    #: var to "1" on an owner turn and drops it otherwise; `channel` sets the
+    #: var to this turn's opaque channel token and drops it when the token is
+    #: empty; `turn_id` sets the var to this turn's "channel:ts" and drops it
+    #: when absent -- Codex hands MCP servers none of its own env, so TURN_ID
+    #: never reaches them otherwise.
     turn_env: Mapping[str, str] = field(default_factory=dict)
     cwd: Path | None = None
     url: str = ""
@@ -138,15 +128,11 @@ class McpServerSpec:
     disabled: bool = False
     disabled_tools: tuple[str, ...] = ()
     #: Attached on owner turns only. Set for servers taken from the operator's
-    #: own Claude Code config, never read from a profile (sca-kf6j).
+    #: own Claude Code config, never read from a profile.
     owner_only: bool = False
 
     #: Turn-context keys turn_env may point at. Kept small on purpose: an
-    #: unknown key is a profile typo that would silently never fire. `can_act`
-    #: is the tool-axis write gate and `is_owner` the trust-axis owner override —
-    #: both boolean gates the engine derives from the request; `channel` is the
-    #: opaque per-turn channel token the caller supplies through
-    #: EngineRequest.turn_context.
+    #: unknown key is a profile typo that would silently never fire.
     _TURN_ENV_KEYS: ClassVar[frozenset[str]] = frozenset(
         {"can_act", "is_owner", "channel", "turn_id"}
     )
@@ -241,18 +227,17 @@ class AgentPrompt:
         return cls(title=title, message=message)
 
 
-# An agent name becomes the Agent tool's subagent_type. Lowercase, digits,
-# hyphen and underscore: the shape claude's own built-in agents use.
+# An agent name becomes the Agent tool's subagent_type, in the shape claude's
+# own built-in agents use.
 _AGENT_NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
 
 @dataclass(frozen=True)
 class AgentDefinition:
-    """One subagent claude receives through --agents (W3).
+    """One subagent claude receives through --agents.
 
     Only the claude engine reads these; codex and gemini have no such flag and
-    leave the block unused. Measured 2026-11-10 (claude 2.1.321,
-    w3_inheritance.md): the subagent's tools are this list intersected with
+    leave the block unused. The subagent's tools are this list intersected with
     the turn's --tools, MCP approval follows the turn's --allowedTools, and
     --append-system-prompt does not reach the subagent -- `prompt` is all the
     standing instruction it gets.
@@ -262,8 +247,7 @@ class AgentDefinition:
     description: str
     prompt: str
     model: str = ""
-    #: None inherits every tool of the turn, the Agent tool included. A
-    #: definition should name its tools; None exists because the CLI accepts it.
+    #: None inherits every tool of the turn, the Agent tool included.
     tools: tuple[str, ...] | None = None
     #: Where `prompt` came from. A relative path is resolved against the
     #: profile file's directory when the profile is loaded from disk; until
@@ -352,8 +336,7 @@ class PeerProfile:
     A bot that has gone down cannot announce its own death; the owner asks the
     survivor, which then needs — in words — where the peer's state, pid and logs
     are and how to restart it. Only org-specific locations live here; the
-    guidance text that uses them is common code (PeerRecoverySection). See
-    mametchi peer_recovery_note, bot.py:2614.
+    guidance text that uses them is common code (PeerRecoverySection).
     """
 
     name: str
@@ -361,11 +344,10 @@ class PeerProfile:
     state_dir: Path
     work_root: Path
     launch_label: str
-    # Process layout. The default is an sca peer: one launchd job per service
+    # Process layout. The default is one launchd job per service
     # (<label>.worker, <label>.ingress) and <state_dir>/<service>.pid. A peer on
-    # another runtime (mametchi bot.py: one label, bot.pid, logs/stderr.log,
-    # restart.sh) sets services to [] and names its own files and command, so
-    # the guidance never points at labels or files that do not exist (C12).
+    # another runtime sets services to [] and names its own files and command,
+    # so the guidance never points at labels or files that do not exist.
     services: tuple[str, ...] = ("worker", "ingress")
     pid_files: tuple[Path, ...] = ()
     log_files: tuple[Path, ...] = ()
@@ -441,23 +423,20 @@ class Profile:
     #: Bot accounts whose requests this bot accepts. Acceptance only: their
     #: turns are GENERAL unless delegation_ledger vouches for the message.
     controller_user_ids: frozenset[str] = frozenset()
-    #: 2026-11-18 오너 지시 : 소유자를 이관하지 않고 추가한다. 여기 든 사람도
-    #: 채널과 무관하게 OWNER 다. 소유자 DM, 알림, 소유자 슬랙 세션처럼 한 사람에게만
-    #: 가야 하는 것은 계속 owner_user_id 하나가 받는다.
+    #: 여기 든 사람도 채널과 무관하게 OWNER 다. 소유자 DM, 알림, 소유자 슬랙
+    #: 세션처럼 한 사람에게만 가야 하는 것은 계속 owner_user_id 하나가 받는다.
     co_owner_user_ids: frozenset[str] = frozenset()
-    #: The delegating bot's ledger file (mametchi ~/.mametchi/delegations.json
-    #: format), read only. None means no controller turn is ever delegated.
+    #: The delegating bot's ledger file, read only. None means no controller
+    #: turn is ever delegated.
     delegation_ledger: Path | None = None
-    #: The `by` a ledger row must carry (mametchi writes "mametchi").
-    #: Required with delegation_ledger.
+    #: The `by` a ledger row must carry. Required with delegation_ledger.
     delegation_by: str = ""
-    #: Ledger this bot writes when an owner turn hands work to another bot
-    #: (mametchi delegation.record, A8). Rows carry `by` = this profile's
-    #: name. None means this bot never delegates.
+    #: Ledger this bot writes when an owner turn hands work to another bot.
+    #: Rows carry `by` = this profile's name. None means this bot never delegates.
     delegation_record: Path | None = None
     #: Accept from delegation_ledger only replies to work this bot handed out:
-    #: kind=reply rows whose origin_ts is in delegation_record (mametchi
-    #: lookup_reply). False keeps the plain delegation check.
+    #: kind=reply rows whose origin_ts is in delegation_record. False keeps the
+    #: plain delegation check.
     delegation_reply_only: bool = False
     plugins: tuple[str, ...] = ()
     #: Operator-supplied usage check command. Empty means the check is off.
@@ -467,41 +446,35 @@ class Profile:
     #: Agent panel suggested prompts. Empty leaves whatever the app manifest declares.
     agent_prompts: tuple[AgentPrompt, ...] = ()
     settings_override: Mapping[str, Any] = field(default_factory=dict)
-    # Empty by default — an installed bot must not carry another bot's MCP
-    # servers along. See docs/패키징-경계.md.
+    # An installed bot must not carry another bot's MCP servers along.
+    # See docs/패키징-경계.md.
     mcp_servers: Mapping[str, McpServerSpec] = field(default_factory=dict)
     # Path only. Defaults to StatePaths.credentials when unset.
     credentials_file: Path | None = None
     # Company domain knowledge appended to the persona when the work directory
-    # is a real repo outside home (see pipeline._domain_applies). The path is an
-    # org-specific value, so it lives in the profile, not the package. None
-    # leaves the persona with no domain file, which is every bot that has none.
+    # is a real repo outside home (see pipeline._domain_applies). None leaves
+    # the persona with no domain file.
     domain_file: Path | None = None
-    # Lighter work directory for non-owner turns in a light_context channel
-    # (A11, mametchi workdir_for bot.py:282). Running there drops the heavy home
-    # CLAUDE.md and the company domain file, so chat-only channels don't pay for
-    # domain context the owner alone needs. An org-specific path, so it lives in
-    # the profile; None leaves light_context inert and every turn uses the full
-    # work directory.
+    # Lighter work directory for non-owner turns in a light_context channel.
+    # Running there drops the heavy home CLAUDE.md and the company domain file.
+    # None leaves light_context inert and every turn uses the full work
+    # directory.
     light_workdir: Path | None = None
     # Path to the Airflow control script that fills <<AIRFLOW_CTL>> in the
-    # Airflow note. Org-specific, so it lives in the profile. None leaves the
-    # slot unfilled, which only matters to a bot whose prompts use it.
+    # Airflow note. None leaves the slot unfilled.
     airflow_ctl: Path | None = None
     # Directories outside the state dir every engine call may also read, such as
-    # API spec repos a helpdesk channel answers from (mametchi bot.py:473-477).
-    # Org-specific paths, so they live in the profile.
+    # API spec repos a helpdesk channel answers from.
     extra_readable_dirs: tuple[Path, ...] = ()
     # A sibling bot this one can revive on the owner's word. None means there is
     # no peer, and the revival guidance is left out of the prompt entirely
-    # (PeerRecoverySection). Org-specific locations, so it lives in the profile.
+    # (PeerRecoverySection).
     peer: PeerProfile | None = None
     # Subagents passed to claude as --agents on turns whose tool set has the
-    # Agent tool. Empty sends nothing, which is every profile without the key.
+    # Agent tool. Empty sends nothing.
     agents: Mapping[str, AgentDefinition] = field(default_factory=dict)
-    # The file this was read from. None when built straight from a dict, which
-    # is every test and the init command -- checks about the file itself have
-    # nothing to look at then.
+    # The file this was read from. None when built straight from a dict --
+    # checks about the file itself have nothing to look at then.
     source_file: Path | None = None
 
     @property
@@ -535,7 +508,7 @@ class Profile:
                     continue
                 # A file placed by hand can carry anything. load() would
                 # reject such a name anyway, so listing it only exposes it
-                # in the web console (코덱스 리뷰).
+                # in the web console.
                 try:
                     found.add(validate_profile_name(path.stem))
                 except ConfigError:
@@ -551,7 +524,7 @@ class Profile:
             if candidate.is_file():
                 return cls._read(candidate)
         # Redacted here too: this runs before any profile is read, so the
-        # value check cannot have seen these strings (코덱스 리뷰).
+        # value check cannot have seen these strings.
         searched = ", ".join(redact(str(p)) for p in search_paths)
         raise ConfigError(f"프로필 {redact(name)} 을 찾지 못했다. 검색 경로: {searched}")
 
@@ -600,14 +573,13 @@ class Profile:
         if credentials_file:
             credentials_file = Path(str(credentials_file)).expanduser()
             # Rejected here, not when the resolver is built: the web console
-            # saves profiles and would otherwise store an unbootable one
-            # (코덱스 리뷰).
+            # saves profiles and would otherwise store an unbootable one.
             if not credentials_file.is_absolute():
                 raise ConfigError(
                     f"credentials_file 은 절대경로여야 한다 : {redact(str(credentials_file))}"
                 )
         # Without the delegator's name the ledger would accept a row any bot
-        # wrote into the file (mametchi lookup checks by == DELEGATOR).
+        # wrote into the file.
         if data.get("delegation_ledger") and not data.get("delegation_by"):
             raise ConfigError("delegation_ledger 를 쓰려면 delegation_by 에 위임자 이름을 적는다")
         if data.get("delegation_reply_only") is True and not data.get("delegation_record"):
@@ -679,9 +651,9 @@ class Profile:
     @staticmethod
     def _reject_secrets(data: Mapping[str, Any]) -> None:
         """Nested blocks are walked too: `settings` is kept verbatim, so a
-        top-level-only check let {"settings": {"bot_token": ...}} through
-        (코덱스 리뷰). The offending key is not echoed — a token pasted as a
-        key would print itself.
+        top-level-only check let {"settings": {"bot_token": ...}} through.
+        The offending key is not echoed — a token pasted as a key would print
+        itself.
         """
         for path, reason in Profile._secret_findings(data, (), check_keys=True):
             raise ConfigError(
@@ -702,7 +674,7 @@ class Profile:
                 text = str(key)
                 low = text.lower()
                 # Lowercased: SLACK_BOT_TOKEN is the real environment variable
-                # name and is easy to copy in as-is (코덱스 리뷰).
+                # name and is easy to copy in as-is.
                 if check_keys and (low.endswith(_SECRET_KEY_SUFFIX) or low == _SECRET_KEY_NAME):
                     yield ".".join(path), "키 이름"
                     continue

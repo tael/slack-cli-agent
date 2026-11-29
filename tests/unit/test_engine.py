@@ -100,7 +100,6 @@ class FakeCompleted:
         self.returncode = returncode
 
 
-# 값 객체
 
 
 class TestUsage:
@@ -215,7 +214,6 @@ class TestEngineRequestResponse:
         assert resp.elapsed_source == ElapsedSource.UNKNOWN
 
 
-# Engine ABC 와 Registry
 
 
 class TestEngineABC:
@@ -287,7 +285,6 @@ class TestEngineRegistry:
         assert registry.available() == ["claude", "codex"]
 
 
-# ClaudeEngine
 
 
 class TestClaudeEngineBuildCommand:
@@ -424,7 +421,7 @@ class TestClaudeEngineBuildCommand:
         engine = ClaudeEngine(profile, SETTINGS)
         cmd = engine.build_command(request(progress_log=tmp_path / "p.log"))
         실린것 = json.loads(cmd[cmd.index("--settings") + 1])
-        # 운영자 훅 + 진행 훅 + B4 Bash 가드 그룹 + 연속 단건 조회 가드 = 4
+        # 운영자 훅 + 진행 훅 + Bash 가드 그룹 + 연속 단건 조회 가드 = 4
         assert len(실린것["hooks"]["PreToolUse"]) == 4
         assert any(g["matcher"] == "Bash" for g in 실린것["hooks"]["PreToolUse"])
 
@@ -691,8 +688,7 @@ class TestClaudeEngineParse:
         assert resp.body == "답변 본문"
         assert resp.session_id == "s1"
         assert resp.turns == 3
-        # usage 사전에 cache 키가 없어 그 두 필드는 판정 불가다(claude 도
-        # 2026-09-16 이후 from_native 를 쓴다 — 코덱스 리뷰 지적 3번).
+        # usage 사전에 cache 키가 없어 그 두 필드는 판정 불가다.
         assert resp.usage == Usage(
             input_tokens=1, output_tokens=2,
             unavailable=frozenset({"cache_creation_tokens", "cache_read_tokens"}),
@@ -851,7 +847,6 @@ class TestClaudeEngineDetectUsageLimit:
         assert "resets" in limit.detail
 
 
-# CodexEngine
 
 
 def codex_profile(tmp_path: Path, options: dict | None = None) -> Profile:
@@ -904,7 +899,7 @@ class TestCodexEngineBuildCommand:
         assert any(tok.startswith("developer_instructions=") for tok in cmd)
         assert any(tok.startswith("sandbox_mode=") for tok in cmd)
         assert "-C" in cmd
-        # 제약 문구가 앞에 붙으므로 끝으로 본다 (sca-f9k0).
+        # 제약 문구가 앞에 붙으므로 끝으로 본다.
         assert cmd[-1].endswith("안녕")
 
     def test_읽기_전용_허용목록이면_프로필과_무관하게_read_only_로_내린다(self, tmp_path: Path) -> None:
@@ -1089,7 +1084,7 @@ class TestCodexEngineBuildCommand:
                                            session_id="thread-abc"))
         assert cmd[1] == "exec"
         assert cmd[2] == "resume"
-        # CLI 가 재개 세션의 지침을 안 바꾼다(2026-09-19 실측). 그 자리에 실어도
+        # CLI 가 재개 세션의 지침을 안 바꾼다. 그 자리에 실어도
         # 첫 턴 지침이 그대로 쓰이므로 안 싣는다.
         assert not any(tok.startswith("developer_instructions=") for tok in cmd)
         assert any("sandbox_mode=" in tok for tok in cmd)
@@ -1178,7 +1173,7 @@ class TestCodexEngineBuildCommand:
         ))
         assert 'sandbox_mode="workspace-write"' in cmd
         # workspace-write is the one mode that needs MCP tools to actually
-        # run under codex's headless approval_policy=never (2026-09-30).
+        # run under codex's headless approval_policy=never.
         assert "--approve-for-me" in cmd
 
     def test_effort가_비어도_추론_강도를_명시한다(self, tmp_path: Path) -> None:
@@ -1503,11 +1498,6 @@ class TestCodexEngineTurnBehavior:
         assert engine.readable_paths_note(()) == ""
 
 
-# GeminiEngine — 계약 시험(tests/engine/test_engine_contract.py, test_gemini_engine.py)이
-# 이미 다루는 것은 다시 안 만든다. 프롬프트가 마지막 인자라는 제약, --print-timeout
-# 계산, 정규화한 effort 값, --dangerously-skip-permissions 는 test_gemini_engine.py
-# 에 있다. 여기서는 sca-cfa/sca-dyb.4 로 새로 생긴 elapsed_source·unavailable
-# 판정과, 어느 쪽에도 없던 build_command 인자들을 본다(sca-usnn).
 
 
 class TestGeminiEngineBuildCommand:
@@ -1642,7 +1632,6 @@ class TestGeminiEngineUsageAndElapsed:
         assert resp.elapsed_source == "unknown"
 
 
-# EngineSwitcher
 
 
 class TestEngineSwitcher:
@@ -1704,7 +1693,6 @@ class TestEngineSwitcher:
         assert "weekly limit" in switcher.limit_reply()
 
 
-# EngineRunner
 
 
 class RecordingEngine(Engine):
@@ -1765,8 +1753,8 @@ class TestEngineRunner:
         assert resp.ok is True
         assert resp.body == "답변"
         assert calls[0][0] == ["fake-bin", "안녕"]
-        # timeout_sec 은 실행기가 채운다 - 그 값이 실제로 적용되는 제한이다 (sca-ocie).
-        # 턴 밖 호출에는 턴키가 없어 "unknown" 이 채워진다 (C10).
+        # timeout_sec 은 실행기가 채운다 - 그 값이 실제로 적용되는 제한이다.
+        # 턴 밖 호출에는 턴키가 없어 "unknown" 이 채워진다.
         assert engine.built == [request(
             timeout_sec=SETTINGS.request_timeout_sec,
             engine_env={"TURN_ID": "unknown"}, turn_context={"turn_id": "unknown"},
@@ -1980,7 +1968,6 @@ class TestEngineRunner:
         assert resp.elapsed_source == "engine"
 
 
-# FallbackEngine
 
 
 class TestFallbackEngine:
@@ -2172,7 +2159,7 @@ class TestFallbackEngine:
             elapsed=0, turns=None, usage=None, failure_reason="usage_limit",
             # 실제 claude 의 한도 응답은 사람에게 그대로 나간다(claude.py 의
             # user_facing=is_limit). 비공개로 두면 이 시험이 답 없이 끝나는
-            # 경우를 정상으로 굳힌다 (sca-3hh4).
+            # 경우를 정상으로 굳힌다.
             user_facing=True,
         )
         probe_response = EngineResponse(ok=True, body="OK", session_id=None,
@@ -2264,7 +2251,6 @@ class TestFallbackEngine:
         assert resp.body == "다시 됩니다"
         assert switcher.is_switched() is False
 
-    # -- 로그인 만료로 전환하는 경로 (2026-09-19 asuka 실측)
 
     def _인증실패_1차(self, tmp_path: Path, secondary_ok: bool = True):
         """1차가 종료코드 1 로 끝나고 그 실패가 로그인 만료인 경우.
@@ -2319,7 +2305,6 @@ class TestFallbackEngine:
         assert switcher.reason() == EngineSwitcher.AUTH_FAILURE
         assert switcher.is_approved() is True
         assert resp.ok is True and resp.body == "OK"
-        # 확인 요청 1회와 실제 요청 1회
         assert len(secondary.built) == 2
 
     def test_1차_로그인이_풀리면_전환_상태를_남긴다(self, tmp_path: Path) -> None:
@@ -2770,7 +2755,6 @@ class Test실패_사유의_진단값:
         assert not engine.parse(json.dumps(payload), "", 0).failure_detail
 
 
-# sca-8ks — codex·gemini 의 진행 단계
 
 
 class Test엔진_stdout에서_도구_이름을_읽는다:

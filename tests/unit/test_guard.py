@@ -23,7 +23,6 @@ from slack_cli_agent.guard.watch import (
     watch_due_at,
 )
 
-# base.py — 계약 자체
 
 
 class _AlwaysChanges(OutputGuard):
@@ -59,7 +58,6 @@ class TestGuardContext:
         assert ctx.is_rewrite_retry is False
 
 
-# mentions.py — PlainMentionGuard (원본 fix_plain_mentions 이식)
 
 
 class TestPlainMentionGuard:
@@ -109,7 +107,6 @@ class TestPlainMentionGuard:
         assert result.body == body
 
 
-# mentions.py — AddresseeGuard (원본 guard_wrong_addressee 이식 + 발신 문구 결합)
 
 
 class TestAddresseeGuard:
@@ -209,7 +206,6 @@ class TestAddresseeGuard:
         assert result.body == body
 
 
-# rewrite.py — RewriteLossGuard (원본 late_rewrite_lost_content 이식 + 병합)
 
 
 class TestRewriteLossGuard:
@@ -249,7 +245,6 @@ class TestRewriteLossGuard:
         assert result.body == after
 
 
-# watch.py — WatchPromiseGuard (원본 WATCH_RE·PROMISE_WITHOUT_WATCH_RE 이식)
 
 
 class TestWatchPromiseGuard:
@@ -405,11 +400,9 @@ class TestSameWatchTarget:
 
 class TestWatchSupersededTag:
     def test_표식_문자열이_같다(self) -> None:
-        # 원본 bot.py:1525 WATCH_SUPERSEDED_TAG
         assert WATCH_SUPERSEDED_TAG == "[[WATCH_SUPERSEDED]]"
 
 
-# pipeline.py — GuardPipeline
 
 
 class TestGuardPipeline:
@@ -442,7 +435,6 @@ class TestGuardPipeline:
         assert result.rerun is not None
         assert result.rerun.reason == "test"
         assert result.rerun.rewrite_prompt == "다시 써라"
-        # 뒤에 놓인 가드는 실행되지 않았다 — 본문이 바뀌지 않았다.
         assert result.body == "본문"
         assert result.changed is False
 
@@ -454,7 +446,6 @@ class TestGuardPipeline:
         assert result.rerun.guard_name == "watch_promise"
 
 
-# dropline.py — ConfiguredLineDropGuard (원본 drop_vooster 이식, 문구는 설정으로 받는다)
 
 
 class TestConfiguredLineDropGuard:
@@ -519,7 +510,6 @@ class TestConfiguredLineDropGuard:
         assert result.detail["dropped"] == ["문구2"]
 
 
-# mentions.py — BotMentionGuard (sca-c4m)
 
 
 class _가짜봇판정:

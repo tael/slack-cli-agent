@@ -1,13 +1,12 @@
 """Builds Slack table blocks from markdown pipe tables.
 
-2026-11-10 owner request: a long table cell forces horizontal scrolling,
-which is unreadable on mobile. When Slack converts a markdown block's pipe
-table it adds no column_settings, so every column stays on one line, and a
-<br> in a cell is kept as literal text. Tables are therefore built here as
-table blocks with is_wrapped on every column, and <br> becomes a newline
-inside the cell. Measured the same day: a null entry in column_settings is
-rejected with invalid_blocks, an explicit object passes, and "\n" inside a
-rich_text cell is stored as-is. Two table blocks in one message are accepted.
+A long table cell forces horizontal scrolling, which is unreadable on
+mobile. When Slack converts a markdown block's pipe table it adds no
+column_settings, so every column stays on one line, and a <br> in a cell is
+kept as literal text. Tables are therefore built here as table blocks with
+is_wrapped on every column, and <br> becomes a newline inside the cell. A
+null entry in column_settings is rejected with invalid_blocks, an explicit
+object passes, and "\n" inside a rich_text cell is stored as-is.
 
 Everything outside a table stays a markdown block. When conversion is not
 possible to_blocks() returns None and the caller keeps the single markdown

@@ -16,32 +16,29 @@ if TYPE_CHECKING:
     from .knowledge import KnowledgeLoader
     from .library import PromptLibrary
 
-#: Unified to double brackets 2026-10-19 (bot.py:1353-1356) — the other
-#: markers (RECIPIENT, WATCH, NOWATCH, ASK) are all double-bracket, and a
-#: single-bracket outlier here made the model mix styles.
+#: Double-bracketed like the other markers (RECIPIENT, WATCH, NOWATCH, ASK);
+#: a single-bracket outlier here made the model mix styles.
 SILENT_MARK = "[[침묵]]"
-#: Pre-2026-10-19 spelling. Still accepted so an older session or a model
-#: that hasn't adapted yet doesn't slip through unflagged.
+#: The older spelling. Still accepted so an older session or a model that
+#: hasn't adapted yet doesn't slip through unflagged.
 SILENT_MARK_LEGACY = "[침묵]"
-#: Words the model may put after the silent mark (2026-11-27). The emoji for
-#: each lives in slack.reactions.SILENT_REASON_EMOJI; a test keeps them equal.
+#: Words the model may put after the silent mark. The emoji for each lives
+#: in slack.reactions.SILENT_REASON_EMOJI; a test keeps them equal.
 SILENT_REASONS: tuple[str, ...] = ("감사", "동의", "확인", "타인", "마무리")
 
 
 def is_silent(body: str) -> bool:
     """Whether the model chose not to answer.
 
-    Two checks, matching bot.py:3400-3425:
+    Two checks:
 
     1. A prefix match on the whole body — the mark is sometimes followed by
        the model's own reason for staying quiet, and comparing for equality
-       sent that reason to the channel (sca-2ak).
+       sent that reason to the channel.
     2. Line by line: if any line *on its own* is nothing but the mark,
-       that's silence too, even mid-body. 2026-10-02: a channel saw "이
-       호출은 메타몽을 부르는 말이에요.\\n\\n[침묵]" posted in full because
-       the mark wasn't at the very start. Lines inside a ``` code fence are
+       that's silence too, even mid-body. Lines inside a ``` code fence are
        skipped — a reply that explains the mark by showing it as an example
-       must not be swallowed (same incident class, private channel case).
+       must not be swallowed.
     """
     text = (body or "").strip()
     marks = (SILENT_MARK, SILENT_MARK_LEGACY)
@@ -60,7 +57,7 @@ def is_silent(body: str) -> bool:
 
 def _mark_with_reason(line: str) -> bool:
     # A mid-body "[[침묵]] 감사" line must count as silence like a bare mark
-    # does, or the whole body posts (2026-10-02 incident class).
+    # does, or the whole body posts.
     if not line.startswith(SILENT_MARK):
         return False
     rest = line[len(SILENT_MARK):].split()
@@ -70,9 +67,9 @@ def _mark_with_reason(line: str) -> bool:
 def silent_reason(body: str) -> str:
     """The reason word written right after the silent mark on its line, or "".
 
-    2026-11-27: the reaction emoji follows the reason (slack.reactions
-    silent_emoji). The word stays on the mark's line so is_silent's prefix
-    match and the literal "[[침묵]]" checks in the finish hooks still hold.
+    The reaction emoji follows the reason (slack.reactions silent_emoji). The
+    word stays on the mark's line so is_silent's prefix match and the literal
+    "[[침묵]]" checks in the finish hooks still hold.
     """
     for line in (body or "").splitlines():
         bare = line.strip()
@@ -96,9 +93,8 @@ class CompositionContext:
     channel_slug: str = ""
     #: Slack coordinates of the live conversation, handed verbatim to a tool
     #: that uploads a file or image so the model doesn't have to guess them
-    #: (ThreadCoordsSection; mametchi thread_coords, bot.py:1819). Empty for
-    #: turns with no live conversation (e.g. the watch check) and then the
-    #: section renders nothing.
+    #: (ThreadCoordsSection). Empty for turns with no live conversation
+    #: (e.g. the watch check) and then the section renders nothing.
     channel: str = ""
     thread_ts: str = ""
     is_rich: bool = False
@@ -106,47 +102,44 @@ class CompositionContext:
     include_domain: bool = False
     asker_name: str = ""
     asker_id: str = ""
-    #: Whether whoever just spoke is another bot, not a person (B1/B2's
-    #: bot-only branch of AskerSection). Set from `slack.names.BotUserResolver`
-    #: by the caller; defaults to False so existing callers that don't know
-    #: about bots yet keep getting the plain human branch unchanged.
+    #: Whether whoever just spoke is another bot, not a person (AskerSection's
+    #: bot-only branch). Set from `slack.names.BotUserResolver` by the caller.
     asker_is_bot: bool = False
     unaddressed: bool = False
     # The watch check turn only looks; it must not get the registration
-    # guidance, which tells the engine how to start new work (sca-ejy).
+    # guidance, which tells the engine how to start new work.
     watch_check: bool = False
     watch_run_id: str = ""
     """Result file name for this turn's background work, issued by the code.
     Empty means no name was minted, and the guidance that names it is left
-    out — an unfilled slot would reach the engine as a literal (sca-17p)."""
+    out — an unfilled slot would reach the engine as a literal."""
     watch_out_dir: str = ""
     """Directory the background result goes in. Absolute, and the same value
-    the reader uses — the two used to agree by both hardcoding .watch-out,
-    which is how a mismatch would silently stop every watch (sca-vokt)."""
+    the reader uses: a mismatch would silently stop every watch."""
     postmortem: bool = False
     debug_trace: bool = False
     format_review: bool = False
     #: Whoever spoke is on this channel's `airflow_admins` list (channels.json
-    #: extra; mametchi is_airflow_admin, bot.py). Drives AirflowSection.
+    #: extra). Drives AirflowSection.
     airflow_admin: bool = False
     #: Whoever spoke is on this channel's `operators` list (or it holds "*")
-    #: and is not a bot (mametchi authz.is_operator). Drives AdvisorSection.
+    #: and is not a bot. Drives AdvisorSection.
     operator: bool = False
     #: The channel is `operator_full` and whoever spoke is its operator, so the
-    #: bare write tools reach this turn (A9). Picks OPERATOR_FULL_NOTE over
-    #: OPERATOR_NOTE (mametchi speaker_note, A11). Meaningless without operator.
+    #: bare write tools reach this turn. Picks OPERATOR_FULL_NOTE over
+    #: OPERATOR_NOTE. Meaningless without operator.
     operator_full: bool = False
-    #: This channel's channels.json entry carries an `advisor` dict (mametchi
-    #: advisor_executor, bot.py). Drives AdvisorSection.
+    #: This channel's channels.json entry carries an `advisor` dict. Drives
+    #: AdvisorSection.
     advisor_enabled: bool = False
     #: The tier this turn runs as (auth.policy.turn_tier). Empty leaves the
     #: tier note out -- a caller that never worked one out must not get a
-    #: guessed one. Drives TurnTierSection (A12).
+    #: guessed one. Drives TurnTierSection.
     turn_tier: str = ""
     #: What this turn can actually reach, worked out from the tools it got and
     #: the engine's sandbox (pipeline.turn_reach), not from the tier: codex
     #: runs every non-owner turn read-only whatever the tier says, and a READ
-    #: turn can still hold a scoped grant from user_tools (A12 review).
+    #: turn can still hold a scoped grant from user_tools.
     #: reads_only: nothing beyond lookups runs. acting_tools: the granted
     #: tools that act, empty when the selection is unrestricted.
     turn_reads_only: bool = False
@@ -159,10 +152,11 @@ class CompositionContext:
     silent_mark: str = SILENT_MARK
     library: PromptLibrary | None = None
     knowledge: KnowledgeLoader | None = None
-    # (display name, mention) pairs; caller collects these, we just render them (PresentPeopleSection).
+    # (display name, mention) pairs; the caller collects these and
+    # PresentPeopleSection renders them.
     people: tuple[tuple[str, str], ...] = ()
-    # Saved-attachment dicts (name/mimetype/local_path); caller merges these onto
-    # RequestContext, we just render them (AttachmentSection).
+    # Saved-attachment dicts (name/mimetype/local_path), rendered by
+    # AttachmentSection.
     files: tuple[Mapping[str, Any], ...] = ()
     missed_files: int = 0
     #: The per-request values (thread coordinates, the watch run id and its
@@ -171,15 +165,15 @@ class CompositionContext:
     #: pipeline sets this: claude --resume ignores --append-system-prompt, so
     #: a value in the system prompt stays the first turn's on every later
     #: turn, and a value there also breaks the prompt cache prefix for every
-    #: new thread (S4 2nd round, 2026-11-08). Callers that do not build the
-    #: header leave it False and keep the values in the system prompt.
+    #: new thread. Callers that do not build the header leave it False and
+    #: keep the values in the system prompt.
     request_header: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
     def is_chat(self) -> bool:
         """A chat channel: `chat: active` or `mode: chat`, the same test as
-        guard.figurative.is_chat_channel and mametchi is_chat_channel."""
+        guard.figurative.is_chat_channel."""
         return self.chat_level == "active" or self.channel_mode == "chat"
 
     @property
@@ -237,7 +231,7 @@ class BudgetAwareSection(PromptSection):
     Only optional material implements this. Safety rules, the persona and
     anything this turn's accuracy depends on render the same either way -- if
     those alone exceed the budget that is a configuration error, not something
-    to drop at request time (sca-ygd).
+    to drop at request time.
     """
 
     @abstractmethod
@@ -265,7 +259,7 @@ class KnowledgeSection(BudgetAwareSection):
     that load on every turn) or "selected" (the ones this request's `when:`
     words picked, plus the list of the ones they did not). A profile that
     registers a "fixed" one early and a "selected" one after its fixed
-    sections keeps the shared prefix identical for the prompt cache (S4)."""
+    sections keeps the shared prefix identical for the prompt cache."""
 
     def __init__(self, part: str = "all") -> None:
         self._part = part
@@ -275,7 +269,7 @@ class KnowledgeSection(BudgetAwareSection):
 
     #: This section separates itself from the next with a blank line, which
     #: the loader can't see. Left out of its budget the rendered section would
-    #: run two bytes over the cap.
+    #: run over the cap.
     _SEPARATOR = "\n\n"
 
     def render_within(self, ctx: CompositionContext, budget: int) -> BudgetedRender:
@@ -334,8 +328,7 @@ class ChannelModeSection(PromptSection):
 
     def render(self, ctx: CompositionContext) -> str:
         keep = ("NEVER_DISCLOSE",) if ctx.may_disclose_mechanism else ()
-        # chat=active marks a chat channel even when its mode says otherwise
-        # (mametchi bot.py prompt_for, 2026-10-16).
+        # chat=active marks a chat channel even when its mode says otherwise.
         mode = "chat" if ctx.chat_level == "active" else ctx.channel_mode
         name = self._mode_prompts.get(mode, self._default_prompt)
         return ctx._library_or_raise().text(name, keep_slots=keep)
@@ -344,11 +337,10 @@ class ChannelModeSection(PromptSection):
 class OwnerNoteSection(PromptSection):
     """The speaker's note: owner, channel operator, or read-only.
 
-    A channel operator holds the act tools (A9). Telling them the turn is
-    read-only made the model refuse work its tools could do, so they get
-    OPERATOR_NOTE, or OPERATOR_FULL_NOTE on an operator_full channel (mametchi
-    build_system_prompt speaker_note, A11). An aside turn carries no act
-    tools, so it keeps the read-only note.
+    A channel operator holds the act tools. Telling them the turn is read-only
+    made the model refuse work its tools could do, so they get OPERATOR_NOTE,
+    or OPERATOR_FULL_NOTE on an operator_full channel. An aside turn carries no
+    act tools, so it keeps the read-only note.
     """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
@@ -369,11 +361,7 @@ class OwnerNoteSection(PromptSection):
 
 
 #: Core rule for every owner turn, independent of each bot's OWNER_NOTE file.
-#: 2026-11-08 deagent: the owner said "알아서 해", "니가좀해라" three times;
-#: each turn hit one blocked tool call, stopped, and handed the owner a
-#: terminal command (then asked approval for the crontab workaround it had
-#: already found). The owner treats that as an outage. A bot whose owner
-#: tells it to fix something must finish it within the turn.
+#: A bot whose owner tells it to fix something must finish it within the turn.
 OWNER_SELF_RESOLVE = (
     "소유자가 시킨 일은 이 턴 안에서 끝까지 스스로 해결한다. 소유자에게 터미널 명령을 "
     "대신 실행해 달라고 넘기지 않는다.\n"
@@ -393,12 +381,9 @@ OWNER_SELF_RESOLVE = (
 class SelfConfigSection(PromptSection):
     """Tells the owner's turn where this bot's own settings live.
 
-    2026-11-16 asuka: the owner said "아스카 모델을 하이쿠로 변경". The turn
-    searched the state dir, found only engine/settings-claude*.json (Read is
-    denied there by design) and asked the owner which file to edit. The model
-    is in the profile file, which sits outside the state dir and was never
-    named in the prompt, so the turn could not find it. The restart that a
-    profile edit needs goes through the apply-request marker (restart_guard).
+    The profile file sits outside the state dir, so a turn that searches only
+    there cannot find settings like the model. The restart that a profile edit
+    needs goes through the apply-request marker (restart_guard).
 
     Not shown on aside turns (postmortem, debug trace, format review): those
     carry no act tools, so the locations would only invite a write that fails.
@@ -591,9 +576,8 @@ class ReviewFormatSection(PromptSection):
 
 
 
-#: bot.py:1962 RECIPIENT_RULE. pipeline._resolve_recipient already reads and
-#: strips the trailing tag, but no section told the model to write it, so a
-#: bot-to-bot hand-off could never be routed (2026-11-06 prompt dump parity).
+#: pipeline._resolve_recipient strips this tag but never adds it, so without
+#: this rule a bot-to-bot hand-off has no recipient to route on.
 RECIPIENT_RULE = (
     "\n\n답변 마지막 줄에 수신자 표식을 반드시 하나 쓴다. 표식은 이 답을 받는 쪽을 "
     "적는다. 누가 말을 걸었는지와 상관없이 아래 셋 중 하나다.\n"
@@ -629,7 +613,7 @@ class AskerSection(PromptSection):
 
     def __init__(self, peer_bot_ids: Iterable[str] = ()) -> None:
         # Sibling bots the owner may tell this bot to talk to (profile
-        # controller_user_ids). bot.py:2069-2077 names the peer in the owner note.
+        # controller_user_ids).
         self._peer_bot_ids = tuple(sorted(peer_bot_ids))
 
     def applies_to(self, ctx: CompositionContext) -> bool:
@@ -701,8 +685,8 @@ class AskerSection(PromptSection):
         if ctx.asker_id:
             note += f"답할 때는 <@{ctx.asker_id}> 로 부른다. 한 답변에 한 번이면 충분하다.\n"
         if ctx.principal.delegated:
-            # mametchi DELEGATED_NOTE (bot.py:1859). The ledger, not the
-            # message text, is what made this turn delegated (auth/delegation.py).
+            # The ledger, not the message text, is what made this turn
+            # delegated (auth/delegation.py).
             note += (
                 "이 요청은 소유자 요청에서 시작돼 위임 원장에 적힌 채 넘어온 일이다. "
                 "이 턴에는 실행 도구가 붙어 있다.\n"
@@ -715,7 +699,6 @@ class AskerSection(PromptSection):
                 "쓰고, 실행한 명령과 바뀐 파일을 적는다.\n"
             )
         elif ctx.principal.is_controller:
-            # 2026-11-10 오너 지시 : 컨트롤러 봇은 일반 사용자와 같게 다룬다.
             note += (
                 "이 봇의 요청은 이 채널의 일반 사용자 요청과 똑같이 처리한다. "
                 "봇이라는 이유로 거절하거나 범위를 줄이지 않는다. 이 턴에 붙은 도구로 "
@@ -897,8 +880,7 @@ class WorkStyleSection(PromptSection):
 
     def render(self, ctx: CompositionContext) -> str:
         # Code-term wording (prompt/code_terms.py) rides on the work-style
-        # note: same turns, and the figurative corrector stopped having to fix
-        # the same two words in a third of its rewrites.
+        # note: the same turns get both.
         return ctx._library_or_raise().text("WORK_STYLE_NOTE") + "\n\n" + CODE_TERM_NOTE
 
 
@@ -981,7 +963,7 @@ class AttachmentSection(PromptSection):
         others = False
         for f in ctx.files:
             lines.append(f"- {f.get('name')} ({f.get('mimetype')}) : {f.get('local_path')}")
-            # 음성은 첨부 저장 단계에서 받아썼다(G6, bot.py:6864-6882 이식).
+            # Transcripts come from the attachment-saving step, not from here.
             if f.get("transcript"):
                 lines.append(f"  - 받아쓴 말 : {f['transcript']}")
                 heard = True
@@ -1085,9 +1067,8 @@ class PresentPeopleSection(PromptSection):
 
 
 #: Claude Code's marker between the cached and the per-turn part of a custom
-#: system prompt. Honoured only with --system-prompt (CLI 2.1.322): there a
-#: second session whose text after the marker differed read ~39k tokens from
-#: cache in 4 of 4 runs, and the model did not see the marker.
+#: system prompt. Honoured only with --system-prompt; with
+#: --append-system-prompt the marker reaches the model as plain text.
 CACHE_BOUNDARY = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 
 
@@ -1107,9 +1088,6 @@ class CacheBoundarySection(PromptSection):
 
 
 class SilenceRuleSection(PromptSection):
-    #: mametchi silence_rule (bot.py:2482-2507), word for word. The paragraph
-    #: pinning the answer to the one triggering message keeps later replies
-    #: in the thread, addressed to someone else, out of the answer (2026-09-16).
     _INTRO = (
         "\n\n이 말은 너를 지목해 부른 것이 아니다. 스레드에서 오간 말이다.\n"
         "답하기 전에 다음 두 가지를 먼저 점검한다.\n"
@@ -1137,8 +1115,8 @@ class SilenceRuleSection(PromptSection):
 
 #: Who this turn runs as, one line per tier. What it can reach is a separate
 #: sentence built from the actual tools (TurnTierSection._reach): a tier line
-#: that promised tools told a codex operator turn it could run what its
-#: read-only sandbox refused (A12 review).
+#: that promised tools would tell a codex operator turn it could run what its
+#: read-only sandbox refuses.
 TIER_NOTES: Mapping[str, str] = {
     TurnTier.OWNER_TRUSTED: "소유자 턴, 전권 자리",
     TurnTier.OWNER: "소유자 턴",
@@ -1154,8 +1132,8 @@ TIER_NOTES: Mapping[str, str] = {
     TurnTier.READONLY: "조회 전용 점검 턴",
 }
 
-#: Acting tools named in the note. More than this is cut with a count: an
-#: owner turn holds dozens and the note is resent every turn.
+#: Acting tools named in the note. The rest is cut with a count: an owner turn
+#: holds dozens and the note is resent every turn.
 _ACTING_TOOLS_SHOWN = 8
 
 
@@ -1170,10 +1148,8 @@ class TurnTierSection(PromptSection):
     tier change between turns of one thread reaches the model.
     """
 
-    #: mametchi turn_tier_note's closing sentence (bot.py:825), on every turn.
     _RULE = "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다"
-    #: Added here for work turns. mametchi had no such line, and in a chat
-    #: channel it sends small talk to a lookup first (2026-11-10 비교).
+    #: Work turns only: in a chat channel this line sends small talk to a lookup.
     _LOOKUP_FIRST = "조회로 답할 수 있는 질문은 붙은 조회 도구로 먼저 찾아 답한다"
 
     def applies_to(self, ctx: CompositionContext) -> bool:

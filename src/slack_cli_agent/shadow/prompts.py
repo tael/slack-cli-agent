@@ -1,6 +1,6 @@
-"""Prompts for the blind answer and the next-day verdict (bot.py
-build_shadow_answer_prompt, build_shadow_judge_prompt). Only the blind rules
-live in code; how to word the answer belongs to the channel's guidance."""
+"""Prompts for the blind answer and the next-day verdict. Only the blind
+rules live in code; how to word the answer belongs to the channel's
+guidance."""
 
 from __future__ import annotations
 
@@ -57,8 +57,8 @@ def judge_prompt(*, bot: str, question: str, answer: str, replies: str) -> str:
 
 
 def offline_judge_prompt(*, bot: str, question: str, answer: str, replies: str) -> str:
-    """The offline evaluator's verdict (mametchi shadow_eval.py judge_prompt):
-    the live verdict's content criteria plus a tone axis, as one JSON line."""
+    """The offline evaluator's verdict: the live verdict's content criteria
+    plus a tone axis, as one JSON line."""
     return (
         f"원본 채널 질문에 {bot}가 실제 답을 보지 않고 낸 답이 있다. 원본 스레드의 실제 답과 대조한다.\n\n"
         f"질문 :\n{question}\n\n{bot} 답 :\n{answer}\n\n원본 스레드의 실제 답 :\n{replies}\n\n"

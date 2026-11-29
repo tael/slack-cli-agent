@@ -31,17 +31,13 @@ log = logging.getLogger(__name__)
 
 BOT_TOKEN_ENV = "SLACK_BOT_TOKEN"
 APP_TOKEN_ENV = "SLACK_APP_TOKEN"
-# 오너 개인 세션 토큰. 봇 토큰으로 못 보는 채널(미초대 공개 채널)을 읽을 때만
-# 쓰는 폴백이라 다른 둘과 성질이 다르지만, 같은 파일·같은 우선순위 규칙을
-# 쓰는 것이 그 파일이 둘로 갈라지는 것보다 낫다(gaps.md C40).
+# 봇 토큰으로 못 보는 채널(미초대 공개 채널)을 읽을 때만 쓰는 폴백이다.
 USER_TOKEN_ENV = "SLACK_USER_TOKEN"
-# 브라우저 세션 토큰(xoxc)은 d 쿠키(xoxd)가 함께 가야 통한다. 소유자 턴의
-# 링크 선읽기가 쓴다(D5). xoxp 토큰이면 비워 둔다.
+# 브라우저 세션 토큰(xoxc)은 d 쿠키(xoxd)가 함께 가야 통한다. xoxp 토큰이면
+# 비워 둔다.
 USER_COOKIE_ENV = "SLACK_USER_COOKIE"
-# 소유자 세션 토큰의 보관 원천은 macOS 키체인이다. 자격 파일과 환경이 비면
-# 여기서 읽는다. 이 값이 빈 문자열이면 키체인을 보지 않는다. 2026-11-28 12:03
-# 부터 11-29 01:19 까지 자격 파일에 user_token 이 없어 소유자 세션이 꺼진 채
-# 돌았고, 키체인에는 값이 있었다.
+# 자격 파일과 환경이 비면 macOS 키체인에서 읽는다. 이 값이 빈 문자열이면
+# 키체인을 보지 않는다.
 USER_KEYCHAIN_ENV = "SLACK_USER_KEYCHAIN_SERVICE"
 #: 키체인 서비스 하나에 계정 이름으로 두 값이 들어 있다.
 KEYCHAIN_ACCOUNTS = {"user_token": "xoxc", "user_cookie": "xoxd"}
@@ -92,8 +88,7 @@ class CredentialResolver:
         default_path: Path,
         configured_path: Path | None,
         env: Mapping[str, str] | None = None,
-        # 키체인에서 한 항목을 읽는다. (서비스, 계정) 을 받아 값이나 빈
-        # 문자열을 낸다. 테스트가 security 명령 없이 돌게 주입으로 둔다.
+        # 테스트가 security 명령 없이 돌게 주입으로 둔다.
         keychain_reader: Callable[[str, str], str] | None = None,
     ) -> None:
         if configured_path is not None and not configured_path.is_absolute():
@@ -114,7 +109,7 @@ class CredentialResolver:
 
     def user_token(self, given: str | None = None) -> str:
         """오너 개인 세션 토큰. 설정돼 있지 않으면 빈 문자열이다 — 그 자체가
-        폴백을 끄는 스위치다(gaps.md C40, 기본값 아니오)."""
+        폴백을 끄는 스위치다."""
         return self._resolve(given, USER_TOKEN_ENV, "user_token")
 
     def user_cookie(self, given: str | None = None) -> str:
@@ -155,15 +150,15 @@ class CredentialResolver:
 
     def _read_file(self) -> SlackCredentials:
         raw_path = self._configured_path or self._default_path
-        # The path itself can carry a token — someone names the file after it
-        # (코덱스 리뷰). Every message below prints this, not the real path.
+        # The path itself can carry a token — someone names the file after it.
+        # Every message below prints this, not the real path.
         path = redact(str(raw_path))
         try:
             # O_NOFOLLOW plus fstat on the open descriptor: checking the path
             # and then opening it again would let the file be swapped for a
             # symlink in between. O_NONBLOCK because opening a FIFO read-only
             # blocks until a writer appears, which would hang startup with no
-            # log line — the regular-file check runs after the open (코덱스 리뷰).
+            # log line — the regular-file check runs after the open.
             fd = os.open(raw_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
             if self._configured_path is not None:
@@ -196,7 +191,7 @@ class CredentialResolver:
     @staticmethod
     def _parse(payload: bytes, path: str) -> SlackCredentials:
         # Nothing read out of this file reaches an error message, key names
-        # included: a token pasted as a key would otherwise print (코덱스 리뷰).
+        # included: a token pasted as a key would otherwise print.
         try:
             data = json.loads(payload.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -223,14 +218,12 @@ class CredentialResolver:
 
 def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "") -> object | None:
     """소유자 사용자 세션으로 슬랙을 읽는 클라이언트. user_token 이 없으면 None 이고,
-    그러면 소유자 턴의 링크 선읽기도 봇 토큰만 쓴다(D5).
+    그러면 소유자 턴의 링크 선읽기도 봇 토큰만 쓴다.
 
     호출하는 쪽이 소유자 턴에서만 쓴다. 이 클라이언트는 소유자가 멤버인 비공개
     대화까지 읽는다.
 
-    owner_user_id 가 있는데 세션을 만들지 못하면 경고를 남긴다. 2026-11-07 실측에서
-    #114 머지 뒤에도 운영 자격 파일에 user_token 이 없어 이 경로가 꺼진 채 떴고,
-    그 사실이 로그에 없어 원인을 바로 찾지 못했다.
+    owner_user_id 가 있는데 세션을 만들지 못하면 경고를 남긴다.
     """
     token = resolver.user_token()
     if not token:
@@ -243,8 +236,7 @@ def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "
         return None
     cookie = resolver.user_cookie()
     if token.startswith("xoxc-") and not cookie:
-        # 브라우저 세션 토큰은 d 쿠키 없이 invalid_auth 다. 매 링크마다 실패할
-        # 클라이언트를 만드는 대신 기동 시점에 한 번 밝히고 끈다.
+        # 브라우저 세션 토큰은 d 쿠키 없이 invalid_auth 다.
         log.warning(
             "소유자 세션 토큰이 xoxc 인데 user_cookie(%s) 가 없어 소유자 세션을 끈다",
             USER_COOKIE_ENV,

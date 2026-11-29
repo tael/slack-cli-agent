@@ -458,7 +458,7 @@ class Test전역_MCP_서버가_안_붙는다:
         assert "--strict-mcp-config" in self.cmd(tmp_path)
 
     def test_서버가_있으면_그것만_붙인다(self, tmp_path) -> None:
-        # 허용목록이 이 서버를 가리켜야 붙는다 (S2: 이름 없는 서버는 안 붙인다).
+        # 허용목록이 이 서버를 가리켜야 붙는다. 이름 없는 서버는 안 붙인다.
         cmd = self.cmd(
             tmp_path, tools=ToolSelection.allow(["Read", "mcp__jira__search"]),
             mcp_servers={"jira": {"command": "jira-mcp"}},
@@ -724,7 +724,7 @@ class Test허용문구가_실제_명령에_실린다:
 
         from slack_cli_agent.auth.principal import TrustLevel
 
-        # 두 요청 모두 소유자다. codex 는 비소유자 허용목록 턴을 read-only 로 내려 (A9)
+        # 두 요청 모두 소유자다. codex 는 비소유자 허용목록 턴을 read-only 로 내려
         # developer_instructions 의 쓰기 경로 안내가 무제한 요청과 달라진다. 그 차이는
         # 프롬프트 밖에 실리므로 여기서 비교하려는 바이트가 아니다.
         engine = self._엔진들(tmp_path)[자리]

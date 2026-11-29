@@ -1,13 +1,11 @@
 """Engine switch state machine.
 
 engine_state.json is a plain file, not a database — a human sometimes
-opens it directly to check or roll back state (path:
-StatePaths.engine_state).
+opens it directly to check or roll back state.
 
 Switching happens immediately; the bot only replies with a limit
 notice until a human approves it. Changing which engine answers is a
-decision about how answers get made, so a human makes it — same as
-the original's 2026-09-11 decision.
+decision about how answers get made, so a human makes it.
 """
 
 from __future__ import annotations
@@ -23,13 +21,10 @@ from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
 
 
 class EngineSwitcher:
-    # How often to re-probe whether the primary has recovered. Same as the original ENGINE_PROBE_SEC.
     DEFAULT_PROBE_INTERVAL_SEC = 600.0
-    # 인증 실패는 시간이 지나도 안 풀린다. 사람이 다시 로그인해야 풀리고,
-    # 확인 자체가 실제 요청이라 주기마다 사람 하나가 1차 실패를 기다린 뒤
-    # 2차로 간다. 한도와 같은 주기를 쓰면 그 대기가 10분마다 생긴다.
+    # 인증 실패는 사람이 다시 로그인해야 풀리고, 확인 자체가 실제 요청이라
+    # 사람 하나가 1차 실패를 기다린다. 한도와 같은 주기를 쓰면 그 대기가 반복된다.
     AUTH_PROBE_INTERVAL_SEC = 3600.0
-    #: 전환 계기. 상태 파일의 reason 값이자 실패 기록에 쓰는 이름이다.
     #: 세션 재시도 판정이 같은 문자열을 보므로 정의를 한 자리에 둔다.
     USAGE_LIMIT = USAGE_LIMIT_REASON
     AUTH_FAILURE = AUTH_FAILURE_REASON
@@ -125,9 +120,8 @@ class EngineSwitcher:
     def limit_reply(self) -> str:
         """What to tell a human while approval is pending or denied.
 
-        계기마다 사람이 할 일이 다르다. 한도는 기다리면 풀리고 인증 실패는
-        다시 로그인해야 풀린다. 같은 문구로 내면 로그인이 풀린 것을 한도로
-        읽어 아무도 손대지 않는다.
+        계기마다 사람이 할 일이 다르다. 같은 문구로 내면 로그인이 풀린 것을
+        한도로 읽어 아무도 손대지 않는다.
         """
         state = self.load()
         detail = (state.get("detail") or "").strip()

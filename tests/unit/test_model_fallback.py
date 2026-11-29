@@ -54,7 +54,6 @@ def fallback_profile(tmp_path: Path, fallbacks: list[str]) -> Profile:
     return profile_with(primary, tmp_path=tmp_path)
 
 
-# -- B9: 모델 장애 감지
 
 
 class TestDetectModelOutage:
@@ -86,7 +85,6 @@ class TestDetectModelOutage:
         assert engine.tools_already_ran("아무 일도 없었다") is False
 
 
-# -- B17: 폴백 모델 순차 재시도
 
 
 class TestModelFallbackLoop:
@@ -158,7 +156,7 @@ class TestModelFallbackLoop:
 
     def test_폴백_미설정이면_한_번만_돈다(self, tmp_path: Path) -> None:
         # 기본(폴백 목록 없음)은 재시도 없이 예전 그대로 한 번만 실행한다.
-        profile = codex_profile(tmp_path)  # codex 는 fallback_engine, model_fallbacks 없음
+        profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []
 

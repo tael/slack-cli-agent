@@ -1,7 +1,7 @@
 """Building the one value claude's --settings takes.
 
-That flag accepts a single file or a single JSON string (claude 2.1.263),
-but three things have to reach it: the bot's own settings, the overlay for
+That flag accepts a single file or a single JSON string, but three
+things have to reach it: the bot's own settings, the overlay for
 this request's trust level, and the progress hook, whose log path differs
 per request. So the merge happens here rather than by handing claude
 several sources.
@@ -65,17 +65,15 @@ def _join(base: list[Any], overlay: list[Any]) -> list[Any]:
 
 
 #: Per path, whether it was there the last time this process read it. The
-#: boot check reads every settings path (preflight/checks.py
-#: EngineSettingsCheck), so the first entries are the boot-time picture
-#: without a separate snapshot call; a process that skips preflight still
-#: gets its baseline from the first request.
+#: boot check reads every settings path, so the first entries are the
+#: boot-time picture without a separate snapshot call.
 _LEDGER: dict[Path, bool] = {}
 
 #: Per set of files, whether the document they merge into denied anything.
 #: Kept apart from _LEDGER because a deny list is a property of the document
-#: that actually reaches claude, not of any one file it was assembled from
-#: (sca-e34p). The paths are the key: the same file names under two profiles
-#: are two documents.
+#: that actually reaches claude, not of any one file it was assembled from.
+#: The paths are the key: the same file names under two profiles are two
+#: documents.
 _DENY_LEDGER: dict[tuple[Path, ...], bool] = {}
 
 
@@ -94,13 +92,13 @@ def load_settings_file(path: Path) -> dict[str, Any]:
 
     Absent *after* this process already read it is not normal either. The
     boot check only looks once, so a file removed afterwards would leave
-    every later turn running with no deny and nothing in the log (sca-1aji).
+    every later turn running with no deny and nothing in the log.
     Restarting clears the baseline, which is how an operator retires a
     settings file on purpose.
 
     Whether a deny list shrank is not judged here. One file is a fragment,
     and an overlay may empty its own deny while the merged document still
-    denies; that judgment belongs to load_merged_settings (sca-e34p).
+    denies; that judgment belongs to load_merged_settings.
     """
     seen = _LEDGER.get(path)
     if not path.exists():
@@ -128,7 +126,7 @@ def load_merged_settings(*paths: Path) -> dict[str, Any]:
     The deny check sits on the merged result rather than on each file. Per
     file it refused a legitimate narrowing: an operator emptying an
     overlay's deny still leaves the common file's entries in the document
-    that reaches claude (sca-e34p).
+    that reaches claude.
 
     The baseline is per path set. Trust levels merge different overlays, so
     they are different documents and each keeps its own; one baseline for

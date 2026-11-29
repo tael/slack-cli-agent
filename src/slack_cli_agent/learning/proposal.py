@@ -25,8 +25,7 @@ _DAY_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _str_tuple(value: object) -> tuple[str, ...]:
-    # Trusts the on-disk contract that elements are strings; we write this
-    # file ourselves, so no runtime check is added here.
+    # Trusts the on-disk contract that elements are strings; we write the file.
     return tuple(value or ())  # type: ignore[arg-type]
 
 
@@ -66,7 +65,7 @@ class LearningProposal:
         """Merges per-channel results into one day's proposal.
 
         Only reasons a successful analysis gave for finding nothing go into
-        note; operational failures are the batch's business (sca-b4o).
+        note; operational failures are the batch's business.
         """
         writing_style: list[str] = []
         channel_knowledge: dict[str, tuple[str, ...]] = {}
@@ -117,8 +116,8 @@ class ProposalStore:
     def latest(self) -> Outcome[LearningProposal]:
         if not self._dir.exists():
             return Outcome.absent()
-        # Only YYYY-MM-DD.json. The directory also holds per-day batch state,
-        # and a loose glob read a progress file as an empty proposal (sca-b4o).
+        # The directory also holds per-day batch state, and a loose glob reads
+        # a progress file as an empty proposal.
         files = sorted(p for p in self._dir.glob("*.json") if _DAY_PATTERN.fullmatch(p.stem))
         if not files:
             return Outcome.absent()
@@ -170,8 +169,7 @@ class ProposalStore:
     ) -> bool:
         # Lock file uses O_CREAT|O_EXCL for atomic create-if-absent. A lock
         # older than stale_after is assumed left behind by a dead process
-        # and reclaimed. `now` is passed in rather than read from the clock
-        # so callers control time in tests.
+        # and reclaimed.
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._lock_path(day)
         if self._try_create_lock(path):

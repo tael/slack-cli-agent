@@ -144,7 +144,6 @@ def test_라우터_버전은_규칙을_바꾸면_올린다():
     assert ROUTER_VERSION == "rule-v3"
 
 
-# --- followup (rule-v3) ---
 
 _RESUMED = ThreadContext(has_prior_bot_reply=True)
 

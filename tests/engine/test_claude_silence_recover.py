@@ -46,7 +46,6 @@ def request() -> EngineRequest:
 
 
 def single_dict_stdout(result: str = "[[침묵]]") -> str:
-    # 2026-11-15 실측: 배열이 아니라 단일 dict
     return json.dumps({
         "type": "result", "subtype": "success", "is_error": False, "result": result,
         "session_id": SESSION, "num_turns": 3, "usage": {"input_tokens": 2, "output_tokens": 30},
@@ -93,7 +92,6 @@ def test_사건_transcript_단일_dict_출력에서_위임_답을_채택한다(
 
 def test_task_notification_이_아닌_user_메시지가_끼면_채택하지_않는다(tmp_path: Path) -> None:
     rows = fixture_rows()
-    # task-notification 자리를 사람이 한 말로 바꾼다
     rows[4] = text_row("user", "그거 말고 다른 걸로 해줘", rows[4]["timestamp"])
     put_transcript(tmp_path, rows)
 
@@ -121,7 +119,7 @@ def test_수신자_표식이_없으면_침묵이_남는다(tmp_path: Path) -> No
 
 
 def test_철회된_초안은_채택하지_않는다(tmp_path: Path) -> None:
-    # 초안 바로 뒤에 Stop hook feedback 이 오면 그 초안은 철회된 것이다 (사건 transcript 의 첫 초안)
+    # 초안 바로 뒤에 Stop hook feedback 이 오면 그 초안은 철회된 것이다
     rows = fixture_rows()
     retracted = [rows[0], rows[1], rows[2]]
     tail = [rows[4], rows[5], rows[6], rows[7]]
@@ -181,7 +179,7 @@ def test_러너가_실행_뒤_transcript_복구를_거친다(tmp_path: Path, mon
 
 
 def test_dict_출력만으로는_parse_가_침묵을_바꾸지_않는다() -> None:
-    # #226 의 배열 경로는 dict 출력에서 무동작이다. 복구는 transcript 경로가 맡는다.
+    # 배열 경로는 dict 출력에서 무동작이다. 복구는 transcript 경로가 맡는다.
     assert engine().parse(single_dict_stdout(), "", 0).body == "[[침묵]]"
 
 

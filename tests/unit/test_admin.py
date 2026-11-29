@@ -49,7 +49,6 @@ def make_context(
     return AdminContext(principal=principal, channel=channel, thread_ts="1.0", channels=registry, profile=profile)
 
 
-# AdminCommand 계약
 
 
 class TestAdminCommandContract:
@@ -75,7 +74,6 @@ class TestAdminResult:
         assert AdminResult(message="x").applied is True
 
 
-# AdminRouter — 매칭과 권한 대조
 
 
 class _EchoCommand(AdminCommand):
@@ -120,7 +118,6 @@ class TestAdminRouter:
         assert result.applied is True
 
 
-# HelpCommand
 
 
 class TestHelpCommand:
@@ -151,7 +148,6 @@ class TestApplicationHelpCoverage:
             assert command.usage in result.message, command.name
 
 
-# ChannelListCommand
 
 
 class TestChannelListCommand:
@@ -188,7 +184,6 @@ class TestChannelListCommand:
         assert "호명 : 불러야 답함, 세션 : 스레드" in result.message
 
 
-# EngineStatusCommand
 
 
 class TestEngineStatusCommand:
@@ -211,7 +206,6 @@ class TestEngineStatusCommand:
         assert "한도 소진" in result.message
 
 
-# InflightStatusCommand
 
 
 class TestInflightStatusCommand:
@@ -244,7 +238,6 @@ class TestInflightStatusCommand:
         result = InflightStatusCommand(now=lambda: 103.0).execute(ctx)
         assert "C9:7.7" in result.message
         assert "경과 42초" in result.message
-        # 스냅샷이 3초 전에 적혔으니 기준 신선도를 함께 알린다.
         assert "3초 전 기준" in result.message
 
     def test_손상된_상태_파일은_없는_것으로_본다(self, tmp_path: Path) -> None:

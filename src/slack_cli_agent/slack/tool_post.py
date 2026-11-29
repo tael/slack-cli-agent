@@ -3,11 +3,8 @@
 An engine that answers with a file posts it itself, mid-turn, through an MCP
 tool (csv_post_from_sql, mermaid_render_and_post, image_post_*). That upload
 lands in the thread as a message of its own, with the tool's comment as its
-text. The pipeline then posted the final answer as a second message, so one
-question got two replies: the file with a half-written comment, and the real
-answer below it. 2026-11-06 데이전트 did this on every CSV request in the test
-channel (17:10, 17:22), 구치파치 the same, and mametchi had it until bot.py
-0dcd540 dropped the second post.
+text. Posting the final answer as a second message gives one question two
+replies: the file with a half-written comment, and the real answer below it.
 
 Dropping the second post keeps the tool's comment as the answer, and that
 comment is often process talk ("이 스레드의 원 요청과 CSV 수신 위치를

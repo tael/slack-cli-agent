@@ -60,8 +60,7 @@ OUTCOMES: tuple[tuple[str, str], ...] = (
 EXIT_CODES = {DONE: 0, SILENT: 0, FAILED: 1, NO_REACTION: 3}
 UNFINISHED_EXIT = 4
 
-#: 슬랙에 못 닿은 것은 봇 실패가 아니다. 2026-09-19 20:00 점검에서 HTTP 500
-#: 하나가 종료코드 1 로 나가 봇이 답을 못 낸 것과 같아 보였다 (sca-oaty).
+#: 슬랙에 못 닿은 것은 봇 실패가 아니다.
 TRANSPORT_EXIT = 5
 
 #: 다시 해 보면 달라지는 것만 고른다. 서버 오류와 rate limit, 그리고 연결

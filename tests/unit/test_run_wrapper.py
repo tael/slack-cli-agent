@@ -86,7 +86,7 @@ class Test차단표식:
         결과 = _실행(_wrapper(tmp_path, 봇), tmp_path, role)
         assert 결과.returncode == 78, 결과.stderr
         assert _표식(봇, role).is_file()
-        # 다른 역할까지 막으면 복구 범위가 쓸데없이 커진다 (코덱스 리뷰).
+        # 다른 역할까지 막으면 복구 범위가 쓸데없이 커진다
         다른역할 = "ingress" if role == "worker" else "worker"
         assert not _표식(봇, 다른역할).exists()
 
@@ -315,7 +315,7 @@ class Test표식을_못_쓰는_경우:
     @pytest.fixture(autouse=True)
     def _권한이_실제로_막는지(self) -> None:
         # root 는 쓰기 권한 비트를 무시한다. 그 환경에서는 이 시험이
-        # 아무것도 안 보므로 통과로 남기지 않는다 (코덱스 리뷰).
+        # 아무것도 안 보므로 통과로 남기지 않는다.
         if os.geteuid() == 0:
             pytest.skip("root 에서는 권한 비트가 쓰기를 막지 않는다")
 

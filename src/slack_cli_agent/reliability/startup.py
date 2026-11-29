@@ -3,13 +3,11 @@
 The outage-triggered sweep only fires when Slack itself became unreachable
 and came back. A process restart isn't that — Slack stays reachable, and a
 mention sent while the socket is down produces no event and no outage, so
-nothing ever looks for it. Measured 2026-09-15: a mention sent 3 seconds
-before the socket connected was never answered.
+nothing ever looks for it.
 
-The original bot.py ran catch_up twice at startup for this reason, the
-second pass after the freshness grace period, because the first pass
-deliberately skips a mention younger than catchup_grace_sec and no later
-pass would see it.
+Catch-up runs twice at startup, the second pass after the freshness grace
+period, because the first pass deliberately skips a mention younger than
+catchup_grace_sec and no later pass would see it.
 """
 
 from __future__ import annotations

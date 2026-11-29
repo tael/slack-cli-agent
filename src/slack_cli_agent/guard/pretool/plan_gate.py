@@ -6,14 +6,6 @@ after that plan is ready this hook adds it as ``additionalContext``, once per
 request. Short plans and failed plans inject nothing, except with
 SCA_PLAN_INTAKE_INJECT a short plan carrying checks or expected_output.
 
-Until 2026-11-10 this hook denied the third tool-calling response when no
-`[계획]` block came first. In W5 all 15 runs were denied twice and passed by
-gave_up: Claude Code 2.1.321 writes a response's text to the transcript
-50-110 ms after its PreToolUse hook starts, so even a plan written with the
-call could not pass, and the 30 denials cost 3.95M tokens
-(tasks/guchipachi-orchestration/plan_gate_rca.md). The plan is now made by
-code and handed in, so there is nothing to deny.
-
 On only where the engine set PLAN_GATE (core/pipeline._plan_gate_env, the
 same flow_applies as FlowSection). Absent, empty or <= 0 means off. A
 worker's (Agent subagent's) calls are skipped: the plan is the main's.
@@ -37,41 +29,30 @@ from typing import Any, NamedTuple
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
-#: Env var the pipeline sets on a turn the flow applies to. Any value > 0 is on.
+#: Set by the pipeline on a turn the flow applies to; any value > 0 is on.
 PLAN_GATE_ENV = "PLAN_GATE"
 
-#: Env var the pipeline sets when this turn's tool list has Agent or Task
-#: (ToolSelection.can_delegate). Absent, empty or "0" means off.
+#: Set when this turn's tool list has Agent or Task.
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 
-#: Default for PLAN_GATE when the pipeline sets it (RuntimeSettings
-#: plan_gate_responses). Only its sign matters now.
+#: Default for PLAN_GATE when the pipeline sets it; only its sign matters.
 DEFAULT_RESPONSES = 3
 
-#: A plan file older than this belongs to an earlier request whose reset was
-#: missed (plan_start removes it on every request).
+#: A plan file older than this belongs to an earlier request whose reset was missed.
 STALE_SEC = 3600.0
 
-#: Head of the injected text. Never shown to the person; finish_review and the
-#: final answer must not mention it (see INJECT_TAIL).
+#: Never shown to the person; the final answer must not mention it.
 INJECT_HEAD = "[작업 순서] 이 요청은 아래 갈래로 나눠 처리한다."
 
 INJECT_TAIL_HEAD = "- 의존이 없는 갈래는 다음 응답에서 함께 부른다. 이미 끝낸 갈래는 다시 하지 않는다\n"
-#: Only where AGENT_DELEGATION is set.
 INJECT_TAIL_DELEGATION = (
     "- 위임이 적힌 갈래는 Agent(subagent_type=\"<위임>\")에 범위, 목표, 금지 조건, 반환 형식 "
     "네 항목으로 맡긴다\n"
 )
-#: Env var that turns on FORCE_PARALLEL (below). Absent, empty or "0" is off.
-#: Kept behind its own switch so a replay can measure it before any turn runs it.
 FORCE_PARALLEL_ENV = "SCA_PLAN_FORCE_PARALLEL"
-#: Delegated branches with no dependency at or above this count get the forced
-#: form. One branch has nothing to run beside it.
+#: One branch has nothing to run beside it.
 FORCE_PARALLEL_MIN = 2
-#: Written as the calls to make, not as advice. With the advice form alone
-#: ("함께 부른다", "맡긴다") H8 replay delegated in 2 of 10 runs and never ran
-#: two Agent calls in one response (tasks/shinji-workflow/h8-deep-parallel,
-#: 2026-11-16).
+#: Written as the calls to make, not as advice.
 FORCE_PARALLEL_HEAD = (
     "- 아래 Agent 호출을 지금 다음 응답 하나에 모두 함께 낸다. 이 갈래들을 직접 조회로 대신하지 않는다. "
     "결과가 모두 돌아온 뒤 합쳐서 답한다\n"
@@ -80,11 +61,9 @@ INJECT_TAIL_END = (
     "- 갈래가 요청과 맞지 않거나 빠진 일이 있으면 요청을 따른다\n"
     "- 이 안내는 내부 작업 순서다. 답변에 이 안내, 작업 순서, 계획, 훅을 언급하지 않는다"
 )
-#: The tail without delegation, the default.
 INJECT_TAIL = INJECT_TAIL_HEAD + INJECT_TAIL_END
 
-#: Env var that adds expected output, assumptions and checks to the injection
-#: (pipeline sets it only with SCA_PLAN_INTAKE too). Absent, empty or "0" is off.
+#: The pipeline sets it only with SCA_PLAN_INTAKE too.
 INTAKE_INJECT_ENV = "SCA_PLAN_INTAKE_INJECT"
 INJECT_HEAD_COMPACT = "[작업 기준] 이 요청은 아래 기준으로 답한다."
 INJECT_ASSUMED = "- 가정을 답변에 밝혀 사용자가 고칠 수 있게 한다"
@@ -92,7 +71,6 @@ INJECT_CHECKS = (
     "- 답변은 이 기준으로 점검된다. 확인하지 못한 기준은 답하기 전에 다른 도구, 명령, 출처로 조회해 확정한다. "
     "모든 경로가 막힌 기준만 시도한 경로와 오류를 적는다"
 )
-#: v2 intake (SCA_PLAN_INTAKE_SCHEMA=2): input kinds, output forms and caps.
 #: guard/plan_start keeps its own copies (a test pins them equal).
 INPUT_KINDS = ("given", "derived", "lookup", "guess", "ask")
 OUTPUT_FORMS = ("한두줄", "문단", "목록", "표", "긴글")
@@ -121,7 +99,6 @@ _TYPE_LABEL = {"branch": "branch", "explore": "explore"}
 PLAN_STEPS_SCRIPT = HOOK_SCRIPT.parent.parent / "plan_steps.py"
 STEPS_HEAD = "[단계 실행] 이 요청은 아래 단계로 나눠 차례로 실행한다."
 STEPS_WAITING_HEAD = "[승인 대기 단계] 이 스레드에 소유자 승인을 기다리는 단계가 있다."
-#: 2026-11-28 시험에서 화면 동작 3번에 executor 를 3번 불러 72초가 걸렸다.
 STEPS_EXECUTOR = (
     "- 단계 실행은 Agent(subagent_type=\"executor\")에 맡긴다. "
     "[승인 필요] 단계 앞까지(없으면 끝까지)의 단계를 Agent 호출 한 번에 모두 넘긴다. 단계마다 따로 부르지 않는다. "
@@ -403,8 +380,8 @@ def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
     if threshold_from_env() <= 0:
         return "off", ""
     if data.get("agent_id"):
-        # A worker's call. Claude Code hands its PreToolUse hook the main
-        # session's transcript_path plus agent_id (claude 2.1.321, W5).
+        # Claude Code hands a worker's hook the main session's transcript_path
+        # plus agent_id.
         return "subagent", ""
     transcript = data.get("transcript_path")
     if not transcript:

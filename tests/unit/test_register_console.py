@@ -39,7 +39,7 @@ def _준비(tmp_path: Path, *, 포트점유: str = "", 건강: bool = True) -> d
     # Already installed from this repo, so the script must not run pip.
     (home / ".console" / "repo").write_text(str(REPO) + "\n", encoding="utf-8")
     # Stubs also sit first on PATH: a script that ignores the env override
-    # still must not reach the real launchctl (a red run registered a live job).
+    # still must not reach the real launchctl.
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     기록 = tmp_path / "launchctl.기록"

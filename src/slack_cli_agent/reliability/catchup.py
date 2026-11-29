@@ -29,17 +29,15 @@ from .ports import HistoryReader
 
 _UNKNOWN_IDENTITY_REASON = "봇 신원을 몰라 부름 판정 불가"
 
-# Marks the bot puts on a message once it's answered or decided not to.
 SILENT_MARK_EMOJI = "zipper_mouth_face"
 DONE_EMOJI: frozenset[str] = frozenset({"white_check_mark", SILENT_MARK_EMOJI})
-# Reason emojis (+1, ok_hand ...) are common human reactions, so they count as
-# done only when this bot put them there.
+# Reason emojis are common human reactions, so they count as done only when
+# this bot put them there.
 SILENT_REASON_MARKS: frozenset[str] = frozenset(SILENT_REASON_EMOJI.values())
 
 # Retry backoff (seconds). History reads returning empty is usually transient,
 # so retries start fast and back off.
 CATCHUP_RETRY_BACKOFF: tuple[int, ...] = (30, 60, 120, 300, 600)
-# Beyond this, a human should be alerted.
 CATCHUP_ALERT_AFTER_SEC: float = 1800
 CATCHUP_MAX_THREADS_PER_CHANNEL = 60
 
@@ -156,8 +154,7 @@ class CatchupService:
         self._identity = identity
         self._attachments = attachments
         # The live path strips this through ingress. Built from the same class
-        # so a body recovered here reads like one received on the socket
-        # (sca-za2a).
+        # so a body recovered here reads like one received on the socket.
         self._self_mention = SelfMentionStripper(identity)
         self._message_text = message_text
         self._now = now
@@ -165,30 +162,25 @@ class CatchupService:
         # channel -> (first-failure time, attempt count)
         self._pending: dict[str, tuple[float, int]] = {}
         self._kind = MessageKind()
-        # Same lookup the listener's calls_other_bot/talking_to_peer use
-        # (C16, C17). The default treats nobody as a bot, which keeps the
-        # older behavior for a caller that doesn't wire it.
+        # The default treats nobody as a bot, which keeps the older behavior
+        # for a caller that doesn't wire it.
         self._is_bot = is_bot
         # bots.info lookup for a bot_id-only post, the same correction the
-        # live path makes (listener._bot_user_id). Without it a recovered peer
-        # request had an empty asker: no controller trust, asker_is_bot False,
-        # and AddresseeGuard stripping the mention the peer needs (C3).
+        # live path makes. Without it a recovered peer request had an empty
+        # asker: no controller trust, asker_is_bot False, and AddresseeGuard
+        # stripping the mention the peer needs.
         self._bot_user_of = bot_user_of
-        # The listener's bot-to-bot cap (C19), shared. A peer mention the live
-        # path dropped over the cap gets no mark, so without this the next
-        # catch-up answered it anyway (mametchi bot.py peer_turn_allowed).
+        # A peer mention the live path dropped over the bot-to-bot cap gets no
+        # mark, so without this the next catch-up answered it anyway.
         self._peer_limiter = peer_limiter
 
-    #: Subtypes a peer bot's request can carry (listener._BOT_POST_SUBTYPES).
     _BOT_POST_SUBTYPES = frozenset({"bot_message"}) | HUMAN_SUBTYPES
 
     def _peer_request(self, msg: Mapping[str, Any]) -> bool:
-        """Whether another bot named this bot in this message (C3).
+        """Whether another bot named this bot in this message.
 
-        The live path takes these through app_mention (C26). Catch-up used to
-        drop every bot-authored message, so a peer's call cut off by a restart
-        was never answered: no human is in that thread to ask again
-        (mametchi bot.py `addressed_by_bot`).
+        Dropping every bot-authored message would leave a peer's call cut off
+        by a restart unanswered: no human is in that thread to ask again.
         """
         if not msg.get("bot_id") or self._identity.is_self(msg):
             return False
@@ -214,8 +206,8 @@ class CatchupService:
         One unreadable thread (a failed later page, or the page cap on a long
         thread) must not throw away the rest of the channel. Returning early
         would leave every other thread's missed mention unrecovered until the
-        retry gives up with an alert (PR #124 review). The caller still keeps
-        the channel on the retry list while the count is non-zero.
+        retry gives up with an alert. The caller still keeps the channel on the
+        retry list while the count is non-zero.
         """
         if not self._identity.known:
             # Without identity we can't judge what counts as a mention. Returning
@@ -279,7 +271,7 @@ class CatchupService:
                 if not peer and not self._kind.is_human(m):
                     continue
                 # The body, not `text`: a rich post's `text` is only its
-                # notification preview, so a mention mid-body went unseen (C3).
+                # notification preview, so a mention mid-body went unseen.
                 text = event_body(m)
                 called = self._identity.is_mentioned(text)
                 bot_asked = asked_before.get(m.get("ts"), False)
@@ -292,10 +284,9 @@ class CatchupService:
                     bot_in_thread and self._gate.worth_answering(text, bot_asked)
                 ):
                     continue
-                # A message naming another bot anywhere is that bot's (C16),
-                # and so is an unnamed follow-up after a human last addressed
-                # another bot (C17). The live path skips both; without these
-                # the next catch-up round answered them right after a restart.
+                # A message naming another bot anywhere is that bot's, and so
+                # is an unnamed follow-up after a human last addressed another
+                # bot. The live path skips both.
                 if not called and calls_other_bot(self._is_bot, self._identity.user_id, text):
                     continue
                 if (
@@ -344,24 +335,22 @@ class CatchupService:
                 text=self._self_mention.remove_self(event_body(m)),
                 # Raw event files carried through untouched; downloading here
                 # would fetch every candidate's attachment even though only
-                # the thread's representative survives _pick_representatives
-                # (코덱스 8차 리뷰, sca-b8gn).
+                # the thread's representative survives _pick_representatives.
                 files=tuple(m.get("files") or ()),
                 missed_files=0,
                 # Mirrors listener.py's from_app_mention (mentioned ->
                 # unaddressed=False) vs from_message (thread continuation
                 # without a mention -> True). Left unset, SilenceRuleSection
-                # never applies to a recovered continuation (코덱스 8차
-                # 리뷰, sca-f6ii).
+                # never applies to a recovered continuation.
                 unaddressed=not called,
                 # Marks a peer's request so the bot-to-bot cap can count it
-                # in _pick_representatives, as bot.py keeps bot_id (C3).
-                # 원문은 현재 줄 머리의 "-> 이 봇" 을 그리는 데 쓴다 (ingress 와 같은 이유).
+                # in _pick_representatives. 원문은 현재 줄 머리의 "-> 이 봇" 을
+                # 그리는 데 쓴다.
                 extra={**({"bot_id": bot_id} if bot_id else {}), "raw_text": event_body(m)},
             )
-            # The socket path asks back instead of queueing this (sca-yb8q);
-            # without the same judgment here the call costs an engine turn
-            # anyway, just one outage later (sca-zct1).
+            # The socket path asks back instead of queueing this; without the
+            # same judgment here the call costs an engine turn anyway, just
+            # one outage later.
             if recovered.has_no_request:
                 continue
             missed.append(recovered)
@@ -421,11 +410,11 @@ class CatchupService:
     def _peer_turn_allowed(self, items: list[RequestContext]) -> bool:
         """Applies the live path's bot-to-bot cap to one thread's backlog.
 
-        Any human candidate starts the count over (C18), named or not, as
+        Any human candidate starts the count over, named or not, as
         listener.from_message resets on every human thread turn; narrowing
         it to named turns would drop the human's own unnamed question along
         with the capped peer request. The peer request about to be answered
-        then counts one turn (C19). Only the representative counts: it is
+        then counts one turn. Only the representative counts: it is
         the one turn actually answered.
         """
         if self._peer_limiter is None:
@@ -439,7 +428,7 @@ class CatchupService:
 
     def _with_attachments(self, ctx: RequestContext) -> RequestContext:
         """Downloads attachments only for the representative a thread group
-        actually keeps, not every candidate find_missed produced (sca-b8gn)."""
+        actually keeps, not every candidate find_missed produced."""
         if self._attachments is None or not ctx.files:
             return ctx
         files, missed_files = self._attachments.download({"ts": ctx.ts, "files": list(ctx.files)})

@@ -1,8 +1,8 @@
 """owner_only_channels 선언이 실제 멤버 구성과 맞는지 주기적으로 본다.
 
-소유자 전용 선언은 그 채널에 소유자와 봇밖에 없다는 실측에서 나왔다. 그것은
-선언한 시점의 사실이고, 나중에 사람이 초대되면 조용히 어긋난다. 그 채널로
-느린 요청 보고가 나가므로 어긋난 상태가 곧 유출이다(sca-d2s).
+소유자 전용 선언은 선언한 시점의 사실이라 나중에 사람이 초대되면 조용히
+어긋난다. 그 채널로
+느린 요청 보고가 나가므로 어긋난 상태가 곧 유출이다.
 
 기동 점검에 넣지 않는다. 슬랙 조회가 실패하는 동안 봇이 못 뜨면, 설정이
 맞는데도 장애 시간이 늘어난다.
@@ -47,10 +47,7 @@ class OwnerOnlyChannelAudit:
     ) -> None:
         self._channels = tuple(channels)
         self._owner_user_id = owner_user_id
-        # controller 봇도 내부인이다. 소유자가 함께 돌리는 봇이라 소유자 전용
-        # 채널의 정당한 멤버이므로 유출로 세지 않는다. 권한 등급과는 무관하다.
-        # AccessPolicy 는 controller 를 GENERAL 로 두고 위임 원장에 있는 턴만
-        # 위임 도구를 준다 (auth/delegation.py).
+        # controller 봇은 소유자 전용 채널의 정당한 멤버이므로 유출로 세지 않는다.
         self._insiders = frozenset((owner_user_id, *controller_user_ids))
         self._list_members = list_members
         self._is_bot = is_bot

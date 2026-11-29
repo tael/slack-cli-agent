@@ -39,9 +39,9 @@ class WebConsole:
         return WebServer(port=port, router=self.router(), assets_dir=ASSETS_DIR)
 
     def _channels(self, bot: str) -> ChannelRegistry:
-        """Renaming a channel here moves its files too. Wiring this only in
-        application.py left a web rename writing under the old name until the
-        worker happened to reparse (sca-a26x)."""
+        """Renaming a channel here moves its files too. Wired here as well as
+        in application.py, or a web rename writes under the old name until the
+        worker happens to reparse."""
         paths = self._profile(bot).paths
         return ChannelRegistry(
             paths.channels,

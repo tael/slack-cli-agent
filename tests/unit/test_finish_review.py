@@ -88,7 +88,6 @@ class TestGaveUp:
         assert finish_review.decide(turn).action == "block"
 
     def test_blocks_once_even_after_repeated_bash(self):
-        # 2026-11-09: four ssh lookups on a stale file, then "확인하지 못했습니다".
         turn = _turn(
             "현재 사용량은 확인하지 못했습니다.",
             tool_calls=(
@@ -324,7 +323,7 @@ class TestAdvisorSkipped:
         turn = _turn("### 방안\n1. A안\n2. B안\n[[ASK]]", is_advisor_channel=True)
 
         assert finish_review.advisor_skipped(turn) is True
-        # 2026-11-10 : 종료 검수에서 뺐으므로 판정이 True 여도 막지 않는다
+        # 종료 검수에서 뺐으므로 판정이 True 여도 막지 않는다
         assert finish_review.decide(turn).action != "block"
 
     def test_allows_when_fable_was_called_this_turn(self):
@@ -337,7 +336,7 @@ class TestAdvisorSkipped:
         assert finish_review.advisor_skipped(turn) is False
 
     def test_allows_when_fable_was_called_through_claude_cli(self):
-        # Agent 도구가 꺼진 세션에서 CLI 로 조언자를 부른 경우 (2026-11-06)
+        # Agent 도구가 꺼진 세션에서 CLI 로 조언자를 부른 경우
         cmd = 'cd /tmp && timeout 300 ~/.local/bin/claude -p --model claude-fable-5-1 --tools "" < p.txt'
         turn = _turn(
             "### 방안\n1. A안\n2. B안\n[[ASK]]",
@@ -668,8 +667,6 @@ class TestModelVerify:
         assert len(runner.calls) == 1
 
     def test_past_max_blocks_new_unsupported_claim_still_blocks(self):
-        # 2026-11-10: a rewrite after two blocks carried a stale knowledge line
-        # ("사무실 IP 는 API허브에서 차단 중") and shipped with no model check.
         claim = "이 IP는 11/08부터 기상청 API허브에서도 TCP 차단 중임"
         payload = json.dumps({"unsupported": [{"sentence": claim, "why": "메모 한 줄뿐"}]}, ensure_ascii=False)
         runner = _fake_runner(stdout=payload)
@@ -683,8 +680,6 @@ class TestModelVerify:
         assert finish_review.verify_claim_keys(decision) == {claim}
 
     def test_rewrite_check_skips_sentence_carried_over_from_blocked_draft(self):
-        # 2026-11-11 (orchestration D): 182 of 278 sentences flagged on a
-        # rewrite were already in the blocked draft.
         claim = "배정 경로별 건수는 **AI 제안 12건**, 셀프 3건임"
         payload = json.dumps({"unsupported": [{"sentence": claim, "why": "x"}]}, ensure_ascii=False)
         verifier = finish_review.ModelClaimVerifier(
@@ -1102,7 +1097,7 @@ def test_spent_gave_up_does_not_skip_verify_on_rewrite():
 
 
 def test_hard_cap_one_lets_the_rewrite_through_without_a_check():
-    # 2026-11-13: SCA_FINISH_VERIFY_MAX_BLOCKS=1 on owner turns.
+    # SCA_FINISH_VERIFY_MAX_BLOCKS=1 on owner turns.
     calls: list[str] = []
 
     def verifier(answer, evidence):
@@ -1119,8 +1114,6 @@ def test_hard_cap_one_lets_the_rewrite_through_without_a_check():
 
 
 def test_owner_cap_counts_only_verify_blocks():
-    # 2026-11-20 신지 "재발방지" 턴: gave_up 이 한 번 막아 count 가 1 이 되자,
-    # 오너 턴 한도 1 이 소진된 것으로 읽혀 재작성 답이 검증 없이 게시됐다.
     calls: list[str] = []
 
     def verifier(answer, evidence):

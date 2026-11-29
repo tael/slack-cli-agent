@@ -110,8 +110,6 @@ def install(
 #: 본보기에서 deny 를 뺄 때 이 표에 함께 적는다.
 RETIRED: dict[str, dict[str, str]] = {
     "settings-claude.json": {
-        # 2026-11-18 신지 운영물에 이 줄이 남아 소유자 턴이 자기 memory 와
-        # 세션 기록을 못 읽었다. 본보기 수정 9일 뒤에 발견했다.
         "Read(~/.claude/**)": "2026-11-09 c6f8355f 소유자 밖 수준 덧씌움으로 옮김",
     },
 }

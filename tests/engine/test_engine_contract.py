@@ -47,7 +47,6 @@ class EngineFixture(NamedTuple):
     id: str
     engine_class: type[Engine]
     configured_profile: Callable[[Path], Profile]
-    # A profile where this engine has no block at all — the ConfigError case.
     unconfigured_profile: Callable[[Path], Profile]
     resend_system_prompt_on_resume: bool
     # A token that must be present in the command when resume=True and absent
@@ -55,7 +54,6 @@ class EngineFixture(NamedTuple):
     resume_token: str
     native_usage: dict[str, Any]
     expected_usage: Usage
-    # Builds (stdout, stderr, returncode) for engine.parse() from a native usage dict.
     build_stdout: Callable[[dict[str, Any]], tuple[str, str, int]]
 
 
@@ -137,8 +135,8 @@ ENGINE_FIXTURES: list[EngineFixture] = [
         configured_profile=_codex_configured,
         unconfigured_profile=_codex_unconfigured,
         # developer_instructions is pinned to the first turn: the CLI ignores a
-        # new value on resume (measured 2026-09-19). So codex carries this turn's
-        # instructions in the prompt instead, like gemini (sca-ivs).
+        # new value on resume. So codex carries this turn's
+        # instructions in the prompt instead, like gemini.
         resend_system_prompt_on_resume=True,
         resume_token="resume",
         native_usage={"input_tokens": 5, "output_tokens": 6},

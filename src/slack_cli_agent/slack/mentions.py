@@ -1,10 +1,8 @@
 """Mention markup helpers: who a message called, and this bot's own mention.
 
 Message bodies keep Slack's markup as sent. Who was called is named in the
-transcript head instead (CalledNames), the way mametchi readable_mentions
-(bot.py:4577) does: a body with names put in made the model copy the bare
-name into its reply, which neither links nor notifies (2026-08-26). Without
-the head the model could not tell who called whom (sca-hkmb).
+transcript head instead (CalledNames): a body with names put in makes the
+model copy the bare name into its reply, which neither links nor notifies.
 """
 
 from __future__ import annotations
@@ -13,7 +11,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-#: Slack's <@U123> / <@U123|display name> and <!subteam^S1> / <!subteam^S1|@handle>.
+#: User and group mention markup, with or without the trailing display name.
 #: One pass over the text: substituting in two passes would let a resolved
 #: name that happens to contain markup be rewritten a second time.
 MENTION = re.compile(r"<(@|!subteam\^)([A-Z0-9]+)(?:\|([^>]*))?>")
@@ -29,8 +27,7 @@ BROADCAST_DEFAULT = "채널 모두"
 
 #: Fallback for an unresolved identity. Only the leading mention: on the
 #: events this runs on, that position is this bot. Removing every mention
-#: would throw away who else was called, which is what this class exists to
-#: keep (codex review).
+#: would throw away who else was called.
 _LEADING_MENTION = re.compile(r"^\s*<@[^>\s]+>")
 
 
@@ -47,9 +44,8 @@ def resolve_name(resolver: Callable[[str], str] | None, key: str) -> str:
 class SelfMentionStripper:
     """Removes this bot's own mention from an incoming message.
 
-    Every mention used to go with it (bot.py:4973), so the body reaching the
-    model no longer said who had been called. Other people's mentions are kept
-    as markup; the transcript head names who they call (sca-za2a).
+    Other people's mentions are kept as markup; the transcript head names
+    who they call.
 
     An unresolved identity falls back to removing the leading mention only:
     this text is what the admin router matches, and a leading `<@U...>` stops
@@ -83,14 +79,10 @@ class SelfMentionStripper:
 class CalledNames:
     """Collects who a message called, for the transcript head.
 
-    The body itself stays as Slack sent it. Substituting names into it made
+    The body itself stays as Slack sent it. Substituting names into it makes
     the model copy that form into its own reply, and a bare name does not
-    link -- the person called never finds out (bot.py:2722, incidents on
-    2026-08-26 12:02 and 12:05). The original carries the direction in the
-    line head instead: `[time speaker -> called]` (bot.py:2874).
-
-    Users first, then groups, then broadcasts -- the original's scan order,
-    kept so the same conversation reads the same way here.
+    link -- the person called never finds out. The direction goes in the line
+    head instead: `[time speaker -> called]`.
     """
 
     def __init__(
@@ -104,8 +96,7 @@ class CalledNames:
     def called_in(self, text: str) -> tuple[str, ...]:
         """Deduplicates by who was called, not by the name shown. Two people
         who share a display name are two people, and `<!channel>` next to
-        `<!everyone>` is two calls -- the original counts ids and keywords
-        (bot.py:2733, 2749)."""
+        `<!everyone>` is two calls."""
         if not text:
             return ()
         users: list[tuple[str, str]] = []
@@ -113,8 +104,8 @@ class CalledNames:
         for match in MENTION.finditer(text):
             key = match.group(2)
             if match.group(1) == _GROUP_MARK:
-                # The handle written into the markup is what the original
-                # falls back to when the group lookup fails (bot.py:2707).
+                # The handle written into the markup is the fallback when the
+                # group lookup fails.
                 name = (resolve_name(self._group, key) or (match.group(3) or "")).strip().lstrip("@")
                 groups.append((key, f"@{name} 그룹" if name else ""))
             else:

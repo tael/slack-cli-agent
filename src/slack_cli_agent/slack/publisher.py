@@ -3,12 +3,6 @@ per channel (rich markdown blocks vs. plain mrkdwn), chunk
 verification with a safe fallback, falling back to plain text when
 Slack rejects rich blocks, and a partial-delivery notice on failed
 chunk sends.
-
-ELAPSED_MODEL_LINE generalizes what used to be a company-specific
-footer appending the model name for one hardcoded channel — now it's
-driven by ChannelConfig.rich, so any rich channel gets it. The regex
-itself comes from core.markers, not the guard layer, since the
-publisher has no reason to depend on guard.
 """
 
 from __future__ import annotations
@@ -48,7 +42,6 @@ from slack_cli_agent.render.verifier import SplitVerifier
 
 log = logging.getLogger(__name__)
 
-# Color-codes status so success vs. failure is visible before reading the text.
 COLOR_FAIL = "#d64541"
 
 
@@ -56,8 +49,7 @@ def _has_block_markup(text: str) -> bool:
     """True when the body holds a heading, table, or divider -- markup Slack
     stores as its own block (header/table/divider) rather than folding into
     rich_text. Code fences are skipped: a divider or pipe shown as an example
-    there is content, not markup. Mirrors mametchi post_rich.separate_blocks,
-    which decides whether a rich_text-only rewrite means conversion failed."""
+    there is content, not markup."""
     fenced = False
     for line in text.splitlines():
         stripped = line.strip()
@@ -81,9 +73,8 @@ class PostReceipt:
 
     parent_ts: str
     message_ts: tuple[str, ...]
-    # The text that went up, after ```csv blocks became a file note. A format
-    # review rewrites the message from the stored body, and the original
-    # would put the csv back inline (B6 review).
+    # A format review rewrites the message from the stored body, and the
+    # original would put the csv back inline.
     body: str = ""
 
 
@@ -128,9 +119,7 @@ class MessagePublisher:
         self._blocks = blocks
         self._bot_display_name = bot_display_name
         self._audit = audit or (lambda **_: None)
-        # Where a pre-edit body is saved before chat.update overwrites it.
-        # None (tests, callers that don't configure it) skips backup+verify
-        # and keeps the plain chat.update path.
+        # None skips backup and verify, keeping the plain chat.update path.
         self._backup_dir = backup_dir
         self._clock = clock
 
@@ -149,8 +138,7 @@ class MessagePublisher:
     def apply_stats_footer(self, body: str, model: str, rich: bool, *, elapsed, effort, usage) -> str:
         """Mametchi 와 같은 푸터: 걸린 시간, 실행 모델 · effort, 토큰, 캐시 적중률.
 
-        2026-11-08 오너 지시 "응답에 마메치처럼 모델과 시간등을 표기해라. 똑같이".
-        모델이 흉내 낸 줄은 먼저 지운다. 값은 실행기가 잰 것만 쓴다.
+        모델이 흉내 낸 줄은 먼저 지운다.
         """
         if not rich or not model:
             return body
@@ -174,12 +162,7 @@ class MessagePublisher:
         return out
 
     def _rich_payload(self, part: str, *, split_note: bool) -> RichPayload:
-        """Renders one chunk into Slack arguments for a rich channel.
-
-        post() and update() share this so a correction is rendered exactly
-        the way the original answer was — two copies of this would let the
-        two drift apart one edit at a time.
-        """
+        """Renders one chunk into Slack arguments for a rich channel."""
         note = ""
         if split_note:
             part, note = self._blocks.split_context(part)
@@ -189,18 +172,17 @@ class MessagePublisher:
         converted = False
         if part.strip():
             # A paragraph after a list gets its own markdown block, or Slack
-            # glues it under the last bullet (BlockBuilder.split_after_lists).
-            # Slack caps a message at 50 blocks; past a safe count keep one.
+            # glues it under the last bullet. Slack caps a message at 50
+            # blocks; past a safe count keep one.
             pieces = self._blocks.split_after_lists(part)
             if len(pieces) > 20:
                 pieces = [part]
             for i, piece in enumerate(pieces):
                 # A split alone still renders flush under the bullet; the
-                # zero-width line gives one blank line (BlockBuilder.LIST_GAP).
+                # zero-width line gives one blank line.
                 if i:
                     piece = self._blocks.LIST_GAP + piece
                 markdown_blocks.append({"type": "markdown", "text": piece})
-                # Tables become table blocks with wrapped columns (table_blocks).
                 table = None
                 try:
                     table = table_blocks.to_blocks(piece)
@@ -249,7 +231,7 @@ class MessagePublisher:
             return self._client.chat_postMessage(**kwargs)
 
     def _redact(self, channel: str, thread_ts: str, text: str) -> str:
-        """Masks credentials before anything is sent (A17).
+        """Masks credentials before anything is sent.
 
         Runs ahead of csv extraction and splitting, so the uploaded file, every
         chunk and the plain-text fallback all start from the masked body. The
@@ -272,8 +254,6 @@ class MessagePublisher:
         if not leaked:
             return text
         log.warning("내부 표식이 본문에 남아 있었다. 떼고 올린다 : %s", leaked)
-        # Same split as the main pipeline's _strip_publish_markers, so an
-        # invented marker lands under unknown_tag whichever path posted it.
         known, unknown = split_leaked_tags(leaked)
         if known:
             self._audit(
@@ -303,7 +283,7 @@ class MessagePublisher:
         return text
 
     def _strip_file_links(self, channel: str, thread_ts: str, text: str) -> str:
-        """Removes Slack file permalinks (D4). Slack re-attaches a linked file
+        """Removes Slack file permalinks. Slack re-attaches a linked file
         to the message, so leaving the link posts the same file card twice.
 
         When the body is nothing but file links, stripping would leave it empty
@@ -339,27 +319,26 @@ class MessagePublisher:
 
         The receipt keeps the thread parent apart from the ts of each message
         actually posted. In a thread they differ: an answer's own ts is the
-        first chunk's, and recording the parent instead pointed a format
-        review of the parent at a later reply's body (B6 review).
+        first chunk's.
 
         Rich channels get the markdown source verbatim in a markdown
         block; everything else gets it downgraded to mrkdwn. Channels
         reply in a thread; DMs post directly, and so does a `flat` channel
-        (flat_reply, A17) that reads as a feed rather than a conversation.
+        (flat_reply) that reads as a feed rather than a conversation.
 
         A ```csv fenced block is always pulled out and uploaded as a file
-        instead of being posted inline (J14, bot.py:6279-6322): a csv left in
-        the message can't be downloaded and opened in a spreadsheet. The body
-        keeps a one-line note where the block was; the file is attached to the
-        same thread once the text has posted.
+        instead of being posted inline: a csv left in the message can't be
+        downloaded and opened in a spreadsheet. The body keeps a one-line note
+        where the block was; the file is attached to the same thread once the
+        text has posted.
 
         Notion page links missing `p/` are fixed first, here rather than in
         the guard pipeline, so every caller (watch reports, review results,
-        engine failure bodies) gets it (bot.py:6532).
+        engine failure bodies) gets it.
         """
         # Last gate before any send: watch reports, reviews and notices reach
         # here without the main pipeline's marker pass, so one path forgetting
-        # to strip would leak the marker (B4, bot.py:6511-6530).
+        # to strip would leak the marker.
         cleaned = self._strip_control_tags(channel, thread_ts, text)
         if cleaned is None:
             return None
@@ -392,7 +371,7 @@ class MessagePublisher:
 
         # An empty body makes split_for_blocks() return nothing, and the send
         # loop below then does nothing at all — indistinguishable from a
-        # successful post. The caller decides what to do; this only records it.
+        # successful post.
         if not any(chunk.strip() for chunk in chunks):
             log.warning("빈 본문이라 게시하지 않았다 : 채널 %s, 스레드 %s", channel, thread_ts or "없음")
             return None
@@ -408,13 +387,13 @@ class MessagePublisher:
         sent = 0
         posted: list[str] = []
         # A rejected chunk can be replaced in place by smaller pieces, so this
-        # walks a mutable list rather than the original chunks (sca-2k7).
+        # walks a mutable list rather than the original chunks.
         pending = list(chunks)
         idx = 0
         while idx < len(pending):
             part = pending[idx]
-            # username 을 주지 않는다 (2026-11-10). 덮어쓰면 user 없는 bot_message 로 저장돼
-            # 봇 사용자 명의 글과 한 스레드에 "구치파치" 가 두 명으로 보인다.
+            # username 을 주지 않는다. 덮어쓰면 user 없는 bot_message 로 저장돼
+            # 봇 사용자 명의 글과 한 스레드에 두 명으로 보인다.
             kwargs: dict[str, Any] = {"channel": channel}
             note = ""
             if rich:
@@ -499,7 +478,7 @@ class MessagePublisher:
         self, channel: str, parent_ts: str | None, payloads: list[CsvFilePayload]
     ) -> None:
         """Uploads each extracted ```csv block as a file under the posted
-        message (bot.py:6302-6323 upload_snippets).
+        message.
 
         A failed upload is not swallowed: the body already says "uploaded as a
         file", so a missing file would read as content that silently vanished.
@@ -557,8 +536,7 @@ class MessagePublisher:
         if cleaned is None:
             raise SlackError("교정본에 내부 표식만 있어 갱신하지 않았다")
         text = self._redact(channel, ts, cleaned)
-        # Same Notion `p/` fix and file-link strip as post(), so a correction
-        # can't post a dead link or re-attach a file.
+        # So a correction can't post a dead link or re-attach a file.
         text = self._fix_notion_links(channel, ts, text)
         text = self._strip_file_links(channel, ts, text)
         if rich:
@@ -586,10 +564,7 @@ class MessagePublisher:
         else:
             kwargs["text"] = chunks[0]
 
-        # Save the pre-edit body before chat.update overwrites it. A format-fix
-        # rewrite used to erase the only copy of what the message said, so a
-        # wrong fix left nothing to compare against (J7). A fetch failure aborts
-        # the edit rather than overwriting blind.
+        # A fetch failure aborts the edit rather than overwriting blind.
         self._backup_original(channel, ts)
 
         try:
@@ -607,7 +582,7 @@ class MessagePublisher:
         except Exception as exc:
             # chat.update touches one ts, so a rejected block payload can't be
             # split the way post() does it. Dropping the blocks is the only
-            # retry left, and it beats losing the correction (sca-a23).
+            # retry left.
             if rich and self._verifier.blocks_rejected(exc):
                 self._audit(
                     kind=IncidentKind.BLOCKS_REJECTED.value, channel=channel,
@@ -621,16 +596,14 @@ class MessagePublisher:
                     return []
                 except Exception as retry_exc:  # noqa: BLE001 - fold the retry failure into the original for failure reporting
                     exc = retry_exc
-            # Recorded under the same incident kind as a failed post: this
-            # writes to a channel the same way, and a correction that never
-            # landed has to be visible in the audit log (sca-psr).
+            # Recorded under the same incident kind as a failed post, so a
+            # correction that never landed is visible in the audit log.
             self._audit(
                 kind=IncidentKind.POST_FAILED.value, channel=channel, thread_ts=ts,
                 sent=0, total=1, error=str(exc),
             )
             raise SlackError(str(exc)) from exc
         # A 200 from chat.update doesn't prove Slack rendered the markdown.
-        # Re-read and check (J7).
         self._verify_rewrite(channel, ts, text, rich)
         return [str(block["type"]) for block in kwargs.get("blocks", [])]
 
@@ -655,8 +628,7 @@ class MessagePublisher:
 
         The markdown block's text is the original the human wrote; without any
         markdown block the message text is used. A fetch miss aborts the edit
-        (SlackError) so a rewrite never overwrites a body it couldn't save
-        (mametchi post_rich.backup_original)."""
+        (SlackError) so a rewrite never overwrites a body it couldn't save."""
         if self._backup_dir is None:
             return None
         msg = self._fetch_message(channel, ts)
@@ -675,8 +647,8 @@ class MessagePublisher:
     def _verify_rewrite(self, channel: str, ts: str, text: str, rich: bool) -> None:
         """Re-reads the edited message and flags a conversion that didn't take:
         only rich_text came back while the body carried a heading/table/divider
-        Slack renders as its own block (mametchi post_rich.verify). Logged and
-        audited, not raised -- the edit already landed."""
+        Slack renders as its own block. Logged and audited, not raised -- the
+        edit already landed."""
         if self._backup_dir is None or not rich:
             return
         msg = self._fetch_message(channel, ts)

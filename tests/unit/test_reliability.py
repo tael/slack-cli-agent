@@ -24,7 +24,6 @@ from slack_cli_agent.reliability.catchup import StuckCause
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.identity import SlackBotIdentity
 
-# dedup.py — DeduplicationTracker
 
 
 class TestDeduplicationTracker:
@@ -49,7 +48,7 @@ class TestDeduplicationTracker:
         assert tracker.already_seen_event("C2", "1.1") is False
 
     def test_상한을_넘기면_통째로_비운다(self) -> None:
-        # 원본 _SEEN_EVENTS_MAX = 2000 과 같은 동작. 상한에 닿으면 비우고
+        # 상한에 닿으면 비우고
         # 새 항목을 넣으므로, 상한 직후 다시 보는 항목은 새로 등록된 것으로 본다.
         from slack_cli_agent.reliability.dedup import DeduplicationTracker
 
@@ -62,7 +61,6 @@ class TestDeduplicationTracker:
         assert tracker.already_seen_event("C", "1") is False
 
 
-# catchup.py — 순수 판정 함수 (원본 실행 결과로 기대값을 얻었다)
 
 
 class TestReactionsOn:
@@ -70,7 +68,6 @@ class TestReactionsOn:
         from slack_cli_agent.reliability.catchup import reactions_on
 
         msg = {"reactions": [{"name": "white_check_mark"}, {"name": "eyes"}]}
-        # 실행 결과: {'eyes', 'white_check_mark'}
         assert reactions_on(msg) == {"eyes", "white_check_mark"}
 
     def test_리액션이_없으면_빈_집합이다(self) -> None:
@@ -83,7 +80,7 @@ class TestAlreadyHandled:
     @pytest.mark.parametrize(
         "reactions,expected",
         [
-            # 실행 결과: already_handled 는 white_check_mark 가 있으면 True
+            # already_handled 는 white_check_mark 가 있으면 True
             ([{"name": "white_check_mark"}, {"name": "eyes"}], True),
             # zipper_mouth_face(침묵 표식)도 끝난 것으로 본다
             ([{"name": "zipper_mouth_face"}], True),
@@ -117,7 +114,6 @@ class TestUnanswered:
             {"ts": "120.0", "bot_id": "B123", "text": "답변", "user": "U_BOT"},
         ]
         asked = [thread[0], thread[1]]
-        # 실행 결과: [{'ts': '110.0', ...}] — 13시와 13시11분 예시와 같은 형태
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["110.0"]
 
@@ -135,7 +131,7 @@ class TestUnanswered:
         ]
         asked = [thread[0]]
         notices = NoticeCatalog()
-        # 실행 결과: [{'ts': '200.0', ...}] — 안내문이 답으로 세어지지 않는다
+        # 안내문이 답으로 세어지지 않는다
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=notices.is_notice)
         assert [m["ts"] for m in result] == ["200.0"]
 
@@ -149,7 +145,7 @@ class TestUnanswered:
             {"ts": "321.0", "bot_id": "B123", "text": "답변 파트2", "user": "U_BOT"},
         ]
         asked = [thread[0], thread[1]]
-        # 실행 결과: [{'ts': '310.0', ...}] — 조각난 긴 답이 하나로 묶인다
+        # 조각난 긴 답이 하나로 묶인다
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["310.0"]
 
@@ -161,12 +157,11 @@ class TestUnanswered:
             {"ts": "410.0", "bot_id": "B_OTHER", "text": "다른봇 말", "user": "U_OTHER"},
         ]
         asked = [thread[0]]
-        # 실행 결과: [{'ts': '400.0', ...}] — 다른 봇 말은 답도 흐름 차단도 아니다
+        # 다른 봇 말은 답도 흐름 차단도 아니다
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["400.0"]
 
 
-# catchup.py — CatchupService
 
 
 @dataclass
@@ -780,7 +775,6 @@ class TestRetryPending:
         assert [s.cause for s in statuses] == [StuckCause.UNKNOWN_IDENTITY]
 
 
-# health.py — SocketErrorWatch, HealthMonitor
 
 
 class TestSocketErrorWatch:
@@ -898,7 +892,6 @@ class TestHealthMonitor:
         assert event.outage_sec == 90.0
 
     def test_재연결_상한을_넘으면_재기동한다(self) -> None:
-        # 실측 근거: 정상 4시간35분 0회 vs 장애 22분 128회. 상한 4.
         from slack_cli_agent.reliability.health import (
             HealthEventKind,
             HealthMonitor,
@@ -975,7 +968,6 @@ class TestHealthMonitor:
         assert event.kind is HealthEventKind.RESTARTED
 
 
-# watchjobs.py — WatchJobQueue
 
 
 @dataclass

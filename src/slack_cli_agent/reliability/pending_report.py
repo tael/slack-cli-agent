@@ -34,8 +34,6 @@ class PendingReportStore:
         self._now = now
 
     def save(self, text: str) -> None:
-        # Overwrites any previous unsent report; this slot tracks only the
-        # most recent one, not a history.
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps({"at": self._now(), "text": text}, ensure_ascii=False))
@@ -148,8 +146,7 @@ def assemble_recovery_report(
     """Builds the text a recovery announcement sends, folding in whatever
     the plain restart reason wouldn't otherwise say: work that was cut off
     mid-turn, and -- when the cause was network-level -- how long that
-    outage ran (G59 widens notification scope to DNS/Wi-Fi outages, not
-    just Slack-API-level ones).
+    outage ran.
     """
     lines = [f"- 사유 : {reason}"]
     if network_outage_sec is not None:

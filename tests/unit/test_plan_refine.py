@@ -22,7 +22,7 @@ REFINE_OK: dict[str, Any] = {
     "resolved": [{"from": "어제", "to": "2026-11-18", "basis": "현재 시각 2026-11-19"}],
     "unresolved": ["3시가 오전인지 오후인지"],
 }
-NOW = datetime(2026, 11, 18, 16, 40, tzinfo=UTC)  # 2026-11-19 01:40 KST
+NOW = datetime(2026, 11, 18, 16, 40, tzinfo=UTC)
 
 
 def _cli(plan: dict[str, Any]) -> subprocess.CompletedProcess[str]:

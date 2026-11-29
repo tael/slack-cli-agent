@@ -43,9 +43,8 @@ class SlackHistoryPort:
             result = self._reader.read_history(channel, oldest_str, limit)
         except HistoryUnavailable:
             return None
-        # list[dict] isn't a subtype of list[Mapping] — list is
-        # invariant in its element type. The elements really are
-        # dicts, which do satisfy Mapping, so that's asserted here only.
+        # list[dict] isn't a subtype of list[Mapping] — list is invariant in
+        # its element type, so the Mapping element type is asserted here only.
         return cast("list[Mapping[str, Any]]", result)
 
     def read_thread(

@@ -12,9 +12,8 @@ eyes/hourglass/x survive a process crash, since none of them mean
 adding white_check_mark counts the same way, as a manual override.
 
 Reaction API failures don't propagate: one failed reaction shouldn't halt
-the rest of processing. They are logged at debug level — swallowing them
-without a trace left no way to tell a failed call from one that was never
-made (sca-aj3).
+the rest of processing. They are logged at debug level so a failed call can
+still be told from one that was never made.
 """
 
 from __future__ import annotations
@@ -28,8 +27,8 @@ from slack_cli_agent.guard.watch import WATCH_MARK_EMOJI
 log = logging.getLogger(__name__)
 
 SILENT_MARK_EMOJI = "zipper_mouth_face"
-# Silence reason -> emoji (2026-11-27 owner request). A closed set so every
-# silent mark can be listed in DONE_EMOJI; anything else falls back to zipper.
+# A closed set so every silent mark can be listed in DONE_EMOJI; anything
+# else falls back to zipper.
 SILENT_REASON_EMOJI: Mapping[str, str] = {
     "감사": "bow",
     "동의": "+1",
@@ -43,13 +42,11 @@ DONE_EMOJI = frozenset({"white_check_mark", SILENT_MARK_EMOJI, *SILENT_REASON_EM
 def silent_emoji(reason: str) -> str:
     return SILENT_REASON_EMOJI.get(reason, SILENT_MARK_EMOJI)
 UNFINISHED_EMOJI = frozenset({"eyes", "hourglass", "x"})
-"""Same value as the original bot.py:618; the parity test pins it. Recovery
-does not read this — catchup.already_handled goes by DONE_EMOJI."""
+"""Recovery does not read this — catchup.already_handled goes by DONE_EMOJI."""
 
 STALE_ON_SETTLE = UNFINISHED_EMOJI | {WATCH_MARK_EMOJI}
 """What a final mark clears. The watch mark is unfinished too, so leaving it
-on puts mag and x on the same message. Kept separate from the original
-constant so its value stays visible and the extension is named (sca-3p6)."""
+on puts mag and x on the same message."""
 
 # A human reacting with this emoji triggers a postmortem review of that reply.
 POSTMORTEM_EMOJI = "dango"
@@ -72,7 +69,7 @@ class ReactionMarker:
 
         Slack answers no_reaction when it was never there, which is the state
         the caller wanted; anything else leaves it on and the caller has to be
-        able to tell (sca-3p6).
+        able to tell.
         """
         try:
             self._client.reactions_remove(channel=channel, timestamp=ts, name=name)
@@ -110,9 +107,7 @@ class ReactionMarker:
         for stale in sorted(STALE_ON_SETTLE):
             if stale == mark:
                 continue
-            # 지워졌는지 확인 못 하면 한 번만 더 시도한다. 흔한 원인은 요청이
-            # 몰릴 때의 일시적 슬랙 실패라, 바로 다시 부르면 대개 성공한다.
-            # 영영 남은 미완료 표식은 사람 눈에 아직 처리 중으로 읽힌다 (sca-3p6).
+            # 영영 남은 미완료 표식은 사람 눈에 아직 처리 중으로 읽힌다.
             if not self.remove(channel, ts, stale) and not self.remove(channel, ts, stale):
                 남은.append(stale)
         self.add(channel, ts, mark)

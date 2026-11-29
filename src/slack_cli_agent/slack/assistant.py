@@ -1,8 +1,7 @@
 """Slack agent panel (top bar) thread events.
 
 Opening a new thread in the panel sends assistant_thread_started. Slack posts
-nothing of its own there, so without this the panel opens empty and the person
-has no idea what this bot can be asked (sca-kos.7).
+nothing of its own there, so without this the panel opens empty.
 
 Greeting and suggested prompts are per bot, so both come from the profile.
 """
@@ -17,7 +16,6 @@ from ..config.profile import AgentPrompt
 
 log = logging.getLogger(__name__)
 
-#: Used when the profile sets no greeting of its own.
 DEFAULT_GREETING = "무엇을 도와드릴까요? 이 스레드에 그대로 적어 주십시오."
 
 # (channel, thread_ts, text)
@@ -53,8 +51,7 @@ class AssistantPanel:
         self._set_prompts(channel, thread_ts)
 
     def _set_prompts(self, channel: str, thread_ts: str) -> None:
-        # An empty list would clear the prompts the manifest declares, so a bot
-        # with none configured leaves this call out entirely.
+        # An empty list would clear the prompts the manifest declares.
         if not self._prompts:
             return
         try:

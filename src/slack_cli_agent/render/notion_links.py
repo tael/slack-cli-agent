@@ -7,10 +7,9 @@ notion-query-data-sources returns its url column in that broken shape, so
 copying a query result verbatim posts a dead link. Readers only find out by
 clicking, and a posted link can't be taken back, so it is fixed here.
 
-MessagePublisher.post/update call this on every outgoing body, the same
-place mametchi's bot.py post() does it. Doing it in the guard pipeline
-missed every path that posts without it: watch reports, review results,
-and the engine's user-facing failure body.
+MessagePublisher.post/update call this on every outgoing body. Doing it in
+the guard pipeline would miss every path that posts without it: watch
+reports, review results, and the engine's user-facing failure body.
 
 Only links whose path ends in a page id are touched. Adding `p/` to other
 paths (login, install) would break those instead.

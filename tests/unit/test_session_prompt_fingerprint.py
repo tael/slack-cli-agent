@@ -54,7 +54,6 @@ class Test판정:
         assert changed.reset_reason == SYSTEM_PROMPT_RESET_REASON
         record = store.get(KEY)
         assert record is not None and record.prompt_fingerprint == "b"
-        # 새 지문으로 연 세션은 다음 턴에 이어진다.
         assert mgr.resolve(KEY, engine="claude", tier="owner", fingerprint="b").resume is True
 
     @staticmethod
@@ -177,7 +176,7 @@ class Test지문안정성:
             "규칙\n- 정정 1 <!-- learn:2026-11-09 -->\n- 정정 2 <!-- learn:2026-11-10 -->\n",
             encoding="utf-8",
         )
-        # 2026-11-12: the deferred note no longer carries the count, so a
+        # The deferred note no longer carries the count, so a
         # learned line added at night leaves a work-channel prompt unchanged;
         # a chat channel still carries the lines themselves.
         if channel_mode == "chat":

@@ -87,17 +87,13 @@ class AttachmentStore:
                 where.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(result.data)
             except OSError:
-                # 한 파일의 쓰기 실패가 나머지 첨부까지, 나아가 catchup 이면
-                # sweep() 밖 try 없이 이 메서드를 부르므로 채널 전체 처리를
-                # 끊는다 (코덱스 8차 리뷰).
+                # 한 파일의 쓰기 실패가 채널 전체 처리를 끊는다.
                 log.warning("첨부 저장 실패 : %s", name)
                 continue
             saved.append(
                 SavedAttachment(
                     # Absolute regardless of how attach_dir was configured --
-                    # the engine subprocess's cwd is workdir, not whatever
-                    # this process's cwd was when a relative attach_dir got
-                    # resolved (코덱스 9차 리뷰).
+                    # the engine subprocess's cwd is workdir, not this process's.
                     path=str(dest.resolve()),
                     name=f.get("name") or name,
                     kind=f.get("mimetype") or result.content_type,
@@ -108,14 +104,11 @@ class AttachmentStore:
     def download(self, event: Mapping[str, Any]) -> tuple[tuple[dict[str, Any], ...], int]:
         """Downloads an event's files and merges the local path back onto
         Slack's own file fields, so callers keep whatever shape Slack sent
-        plus `local_path`/`mimetype`. Shared by the live path (ingress) and
-        catch-up recovery so a recovered request gets the same attachment
-        handling a live one does (sca-h2dr)."""
+        plus `local_path`/`mimetype`."""
         saved = self.save(event)
         requested = len(event.get("files") or ())
         # Missed count travels even when nothing was saved: a prompt section
-        # reads it to tell the model it's answering without having seen a
-        # file that was attached (sca-q45r).
+        # reads it to tell the model a file was attached but not seen.
         missed = max(0, requested - len(saved))
         if not saved:
             return (), missed
@@ -130,8 +123,7 @@ class AttachmentStore:
         return tuple(merged), missed
 
     def cleanup(self, now: float | None = None) -> int:
-        """지운 파일 수를 돌려준다. 건수가 없으면 0건과 아예 안 돈 것이
-        로그에서 같아 보인다(sca-mf6)."""
+        """지운 파일 수를 돌려준다."""
         cut = (now if now is not None else time.time()) - self._keep_hours * 3600
         removed = 0
         try:
@@ -148,30 +140,19 @@ class AttachmentStore:
         return removed
 
 
-# ---------------------------------------------------------------------------
-# attachments 본문 재구성 — slack 조회 MCP 서버(mcp/slack_readonly.py)와
-# LinkedThreadReader 의 실시간 조회 실패 폴백이 함께 쓴다(gaps.md C39/C40).
-#
 # Slack 의 `attachments` 필드는 두 가지 전혀 다른 용도로 쓰인다.
-#
 # 1. 사람이 링크를 붙여넣으면 슬랙이 그 메시지를 미리보기로 "펼친다"(unfurl).
 #    `is_msg_unfurl` 또는 `from_url` 이 있고, 그 안의 `text`/`fallback` 은
 #    "링크가 가리키는 메시지"의 본문이다.
 # 2. 알림 앱(Grafana 등)은 최상위 `text` 를 비워 두고 본문 전체를
-#    `attachments` 의 pretext/title/text/fields 에 싣는다. 2026-11-03
-#    모니터링-부릉-내부 grafana 알림이 이 형태였는데 text 만 보고 "본문 없음"
-#    으로 읽었다.
-#
-# 둘을 섞으면 알림 본문에 "링크 미리보기" 라벨이 붙거나, 링크 미리보기가
-# 알림인 것처럼 섞여 나온다 — 그래서 함수를 나눈다.
-# ---------------------------------------------------------------------------
+#    `attachments` 의 pretext/title/text/fields 에 싣는다.
+# 둘을 섞으면 알림 본문에 "링크 미리보기" 라벨이 붙는다 — 그래서 함수를 나눈다.
 
 
 def is_unfurl_attachment(attachment: Mapping[str, Any]) -> bool:
     """링크를 붙여넣어 슬랙이 직접 펼친 미리보기인가.
 
-    알림 앱의 경보성 첨부는 이 둘을 달지 않는다 — 참이면 그 메시지가
-    "링크 미리보기" 쪽, 거짓이면 "경보 본문" 쪽이다.
+    알림 앱의 경보성 첨부는 이 둘을 달지 않는다.
     """
     return bool(attachment.get("is_msg_unfurl") or attachment.get("from_url"))
 
@@ -182,8 +163,7 @@ def unfurled_messages(
     """링크 미리보기 첨부에서 그 링크가 가리키는 메시지의 본문을 되살린다.
 
     읽을 수 없는 채널의 링크라도 그걸 붙인 사람의 메시지에는 슬랙이 이미
-    펼친 본문이 실려 있다. 2026-10-29 sandbox-rnd 에서 text 만 넘겨 허지우님
-    요청 본문이 통째로 빠진 사례가 기준이다.
+    펼친 본문이 실려 있다.
     """
     out: list[dict[str, Any]] = []
     for a in attachments or ():
@@ -206,8 +186,7 @@ def attachment_body_texts(
 ) -> tuple[str, ...]:
     """경보성(비(非) 언퍼얼) 첨부에서 본문을 되살린다.
 
-    알림 앱은 최상위 text 를 비우고 본문 전체를 여기에 싣는다. 비워 두면
-    "본문이 없다" 고 잘못 읽는다(2026-11-03 grafana 사례).
+    알림 앱은 최상위 text 를 비우고 본문 전체를 여기에 싣는다.
     """
     out: list[str] = []
     for a in attachments or ():
@@ -225,7 +204,7 @@ def file_metadata(files: Iterable[Mapping[str, Any]] | None) -> tuple[dict[str, 
     """첨부 파일의 존재를 알리는 최소 정보만 추린다.
 
     내용은 여기서 받지 않는다 — files 가 있다는 사실 자체를 빼면 본문에
-    글자가 없는 것을 내용이 없는 것으로 읽는다(2026-10-22 식단표 이미지 사례).
+    글자가 없는 것을 내용이 없는 것으로 읽는다.
     """
     return tuple(
         {"id": f.get("id"), "name": f.get("name"), "mimetype": f.get("mimetype")}
@@ -238,9 +217,7 @@ def unfurl_matches(attachment: Mapping[str, Any], channel: str, thread_ts: str) 
 
     `from_url` 에 박힌 permalink 로 대조한다. 문자열 동등 비교가 아니라
     `parse_slack_links` 로 같은 규칙을 한 번 더 태워, 쿼리 문자열의
-    thread_ts 유무 같은 표기 차이에 흔들리지 않게 한다. 실시간 스레드 조회가
-    실패한 링크를 이 첨부로 복원하는 LinkedThreadReader 의 폴백이 쓴다
-    (gaps.md C39).
+    thread_ts 유무 같은 표기 차이에 흔들리지 않게 한다.
     """
     if not is_unfurl_attachment(attachment):
         return False

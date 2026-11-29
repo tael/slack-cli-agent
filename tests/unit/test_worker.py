@@ -169,7 +169,6 @@ class TestActiveRegistry:
         @dataclass
         class SnapshotHandler:
             def handle(self, context: RequestContext) -> HandleOutcome:
-                # 처리 도중에는 이 요청이 레지스트리에 보여야 한다.
                 seen.extend(registry.snapshot(now=1000.0))
                 return HandleOutcome(ok=True)
 
@@ -181,7 +180,6 @@ class TestActiveRegistry:
         worker.run_once()
 
         assert seen == [{"channel": "C9", "ts": "1.1", "elapsed_sec": 0.0}]
-        # 처리가 끝나면 목록에서 빠진다.
         assert registry.snapshot(now=1000.0) == []
 
 
@@ -194,7 +192,6 @@ class TestRunOnceSuccess:
 
         assert worker.run_once() is True
 
-        # 첫 반응 시각(B38)만 더 찍히고 나머지는 그대로다.
         assert handler.received == [original.with_first_reaction(1000.0)]
         assert queue.counts() == {"COMPLETED": 1}
 
@@ -259,7 +256,7 @@ class TestRunOnceException:
         assert result is True
         assert queue.counts() == {"FAILED": 1}
         assert ("add", "C1", "1.1", "x") in client.calls
-        # 큐에 RUNNING 으로 남지 않아야 그 스레드의 다음 작업이 나올 수 있다
+        # Nothing may stay RUNNING, or the next job on that thread never claims.
         queue.enqueue(ctx("1.2", "1.1"))
         assert worker.run_once() is True
 
@@ -356,7 +353,6 @@ class TestHeartbeat:
         thread.start()
         assert blocking.entered_event.wait(timeout=2)
 
-        # 처리 중 최초 heartbeat_ts 값을 잡아 두고, 갱신되는지 관찰한다
         row = queue._fetch_all("SELECT heartbeat_ts FROM jobs WHERE id = 1", ())[0]
         first_ts = row["heartbeat_ts"]
 
@@ -402,7 +398,7 @@ class TestReclaim:
 
         assert result.requeued == [requeued_ctx]
         assert result.failed == [failed_ctx]
-        # 큐로 되돌아갔으니 표식도 대기로 되돌린다
+        # Back in the queue, so the reaction has to go back to waiting too.
         assert ("remove", "C1", "1.1", "eyes") in client.calls
         assert ("add", "C1", "1.1", "hourglass") in client.calls
         assert ("add", "C1", "2.1", "x") in client.calls
@@ -436,7 +432,7 @@ class TestReclaim:
 
         assert handler.결과 is not None
         assert handler.결과.total == 0
-        # 되돌려졌다면 점유가 바뀌어 이 시도의 완료 기록이 떨어져 나간다.
+        # A requeue would change the holder and drop this attempt's completion.
         assert queue.counts() == {"COMPLETED": 1}
 
     def test_다른_프로세스가_두고_간_작업은_그대로_회수한다(self, database) -> None:
@@ -507,14 +503,13 @@ class TestReclaim:
 class TestCatchUpDedup:
     def test_큐에_이미_대기중인_대표건은_큐에_안_들어간다(self, database) -> None:
         worker, queue, _client = make_worker(database=database)
-        queue.enqueue(ctx("1.1", "T1"))  # 이미 대기 중
+        queue.enqueue(ctx("1.1", "T1"))  # already pending
 
         report = CatchupReport(missed=[ctx("1.1", "T1")], skipped=[], unchecked_channels=[])
         worker._catchup = FakeCatchup(report)
 
         worker.catch_up(["C1"])
 
-        # 처음 넣은 1건 그대로다 — 이미 대기 중인 대표건은 다시 등록되지 않는다
         assert len(queue.pending()) == 1
 
     def test_지금_실행중인_대표건은_큐에_안_들어간다(self, database) -> None:
@@ -544,7 +539,6 @@ class TestCatchUpDedup:
         thread.join(timeout=2)
 
         assert result.missed == []
-        # 대표건이 실행 중이었으므로 다시 등록되지 않는다 — pending 에 새 행이 없다
         assert queue.pending() == []
 
     def test_소켓으로_들어와_끝난_건은_캐치업이_다시_돌리지_않는다(self, database) -> None:
@@ -553,7 +547,7 @@ class TestCatchUpDedup:
         완료 행으로 막는다(job_retention_sec 7일 > catchup_window_sec 2시간)."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler)
-        assert queue.enqueue(ctx("1.1", "T1")) is True  # 소켓 경로
+        assert queue.enqueue(ctx("1.1", "T1")) is True  # socket path
         assert worker.run_once() is True
 
         worker._catchup = FakeCatchup(
@@ -573,7 +567,7 @@ class TestCatchUpDedup:
         )
         worker.catch_up(["C1"])
 
-        # 접수기(IngressService._store)도 같은 queue.enqueue 를 부른다
+        # IngressService._store goes through this same queue.enqueue.
         assert queue.enqueue(ctx("1.1", "T1")) is False
         assert worker.run_once() is True
         assert worker.run_once() is False
@@ -619,9 +613,7 @@ class TestQueue대표건묶음:
 
         assert worker.run_once() is True
 
-        # 최신 1건만 처리기에 넘어간다
         assert [c.ts for c in handler.received] == ["1.2"]
-        # 나머지 2건은 대표와 같은 완료 표식을 받는다
         assert ("add", "C1", "1.2", "white_check_mark") in client.calls
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
         assert ("add", "C1", "1.0", "white_check_mark") in client.calls
@@ -681,7 +673,7 @@ class Test대표건이_걸러져도_묻힌_건은_따라간다:
         worker, queue, client = make_worker(database=database, handler=handler)
         rep = ctx("1.2", "T1")
         skip = ctx("1.1", "T1")
-        # 접수 경로가 이미 넣은 상태를 만든다.
+        # Stand in for the ingress path having enqueued it already.
         queue.enqueue(rep)
         worker._catchup = FakeCatchup(
             CatchupReport(missed=[rep], skipped=[skip], unchecked_channels=[])
@@ -747,7 +739,8 @@ class Test빈큐대기:
         )
         멈춤 = [False, False, True]
         worker.run_forever(lambda: 멈춤.pop(0))
-        # 심장박동 스레드도 같은 대역으로 쉰다. 빈 큐 대기값만 세어 구분한다.
+        # The heartbeat thread sleeps on the same call, so only the idle-queue
+        # value tells the two apart.
         쉰횟수 = [t for t in 기다린시간 if t == settings.queue_idle_sleep_sec]
         assert 쉰횟수 == [settings.queue_idle_sleep_sec] * 2
 
@@ -776,7 +769,7 @@ class Test빈큐대기:
         queue.enqueue(ctx("2.0"))
         멈춤 = [False, False, True]
         worker.run_forever(lambda: 멈춤.pop(0))
-        # 두 건 다 집혔다. 첫 건의 예외가 반복을 끝내지 않았다.
+        # Both were claimed: the first one's exception did not end the loop.
         assert queue.claim_next("other") is None
 
 
@@ -940,8 +933,8 @@ class Test동시처리상한:
     기다린다. 실측에서 최대 42분이었다. max_concurrent 를 상한으로 쓴다
     (sca-si6)."""
 
-    #: 사건이 영영 안 오는 결함을 만나도 시험이 멈추지 않게 하는 상한이다.
-    #: 통과 경로는 이 값에 닿지 않는다.
+    #: Cap so a defect that never fires the event cannot hang the test. The
+    #: passing path never reaches it.
     _마감초 = 10.0
 
     def _세_건이_다_진입할_때까지(self, handler: Any, 건수: int) -> Callable[[], bool]:
@@ -954,9 +947,8 @@ class Test동시처리상한:
         return lambda: handler.완료 >= 건수 or time.monotonic() > 마감
 
     def test_상한만큼_동시에_처리한다(self, database) -> None:
-        # 먼저 든 두 건이 5초 기본 대기로 풀려 나가면 셋째가 늦게 든 느린
-        # 러너에서 동시최대가 2로 끝났다 (2026-11-23, 11-25 CI). 통과 경로는
-        # 셋이 모이는 순간 풀리므로 대기 상한을 시험 마감과 맞춘다.
+        # On a slow runner the first two drain under the default idle sleep
+        # before the third arrives, so the wait cap tracks the test deadline.
         handler = 동시계측핸들러(expected=3, timeout=self._마감초)
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=3)
         worker, queue, _client = make_worker(
@@ -964,8 +956,8 @@ class Test동시처리상한:
         )
         for i in range(3):
             queue.enqueue(ctx(f"{i}.0", thread=f"t{i}"))
-        # 폴링 횟수로 끊지 않는다. 빈 폴링이 한 번만 섞여도 세 번째 건을
-        # 집기 전에 루프가 끝나 동시최대가 3에 못 미친다 (sca-2n2).
+        # Not bounded by poll count: one empty poll would end the loop before
+        # the third job is claimed.
         worker.run_forever(self._세_건이_다_진입할_때까지(handler, 3))
         assert handler.동시최대 == 3
 
@@ -1012,7 +1004,7 @@ class Test점검과_상한을_나눠_쓴다:
 
         handler = FakeHandler()
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=2)
-        # 다른 프로세스(접수)의 점검 둘이 자리를 다 쥔 상태다.
+        # Another process (ingress) holds every slot.
         review = FileSlots(tmp_path / "slots", 2)
         held = [review.acquire(timeout=0), review.acquire(timeout=0)]
         worker, queue, _client = make_worker(

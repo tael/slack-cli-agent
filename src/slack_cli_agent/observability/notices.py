@@ -10,20 +10,8 @@ from typing import Any
 
 
 class NoticeKey(StrEnum):
-    # LATE, BUSY and FULL are in the table but nothing emits them, checked
-    # against the original rather than assumed (sca-vww0):
-    #   LATE, BUSY -- bot.py:798-799 defines them and bot.py:810-811 lists them
-    #     in NOTICE_TEXTS, and no other line references either. BUSY was dropped
-    #     on 2026-08-25 (bot.py:5048) because a notice posted as the bot's own
-    #     reply made catch-up count the request as answered. Emitting it here
-    #     would bring that loss back; the hourglass mark carries the same news.
-    #   FULL -- bot.py:5050, posted when the concurrency semaphore could not be
-    #     acquired within TIMEOUT_SEC and the request was then dropped. The port
-    #     has no such drop: the job sits in the durable queue and the worker
-    #     takes it when a slot frees (core/worker.py:140-150), so the condition
-    #     this notice reports does not occur.
-    # They stay in the table because is_notice() has to keep recognizing text
-    # already posted in Slack by older versions.
+    # LATE, BUSY and FULL stay in the table because is_notice() has to keep
+    # recognizing text already posted in Slack by older versions.
     LATE = "late"
     BUSY = "busy"
     FULL = "full"
@@ -43,7 +31,6 @@ class NoticeKey(StrEnum):
     UNREGISTERED_MENTION = "unregistered_mention"
     UNREGISTERED_INVITE = "unregistered_invite"
     UNREGISTERED_OWNER_DM = "unregistered_owner_dm"
-    #: Non-owner DM replies (E1-E5, E8).
     DM_FALLBACK = "dm_fallback"
     DM_CAPPED = "dm_capped"
     DM_OWNER_DIGEST = "dm_owner_digest"
@@ -82,8 +69,8 @@ DEFAULT_NOTICES: Mapping[NoticeKey, str] = {
         "미등록 채널 알림 : {who} <#{channel}> 채널에서 {bot}를 {action}. 채널 이름 {name}.\n"
         "{thread}그 채널에서 {bot}를 한 번 부르시면 등록됩니다. 채널 멤버가 아니면 채널 안 멘션 알림은 받지 못합니다."
     ),
-    # E3: posted when the isolated turn fails or gives nothing. Fixed text, so
-    # a failure never shows the engine's own error string to a colleague.
+    # Fixed text, so a failure never shows the engine's own error string to a
+    # colleague.
     NoticeKey.DM_FALLBACK: (
         "지금은 DM 답을 만들지 못했어요. 업무 문의는 관련된 분들이 함께 볼 수 있게 "
         "공개 채널에서 저를 불러 주세요."

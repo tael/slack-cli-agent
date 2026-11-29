@@ -1,10 +1,8 @@
 """Decides whether an incoming request is an admin command, in one place.
 
-The socket path ran this check and the catch-up path did not, so an admin
-command that arrived while the bot was down came back as a normal request
-and went to the model (sca-oyku). The original has one entry point for
-both: catch-up calls handle_request, which runs handle_admin first
-(bot.py:4990, 7082).
+Both the socket path and the catch-up path must run this check, or an admin
+command that arrived while the bot was down comes back as a normal request
+and goes to the model.
 """
 
 from __future__ import annotations
@@ -46,8 +44,8 @@ class AdminAdmission:
         # None means no marking: a missing injection must not stop commands
         # from being handled.
         markers: ReactionMarker | None = None,
-        # None keeps the old behavior: the two processes are not coordinated
-        # and can run the same command twice.
+        # None leaves the two processes uncoordinated: the same command can
+        # run twice.
         claims: AdminClaims | None = None,
         owner: str = "",
     ) -> None:
@@ -68,7 +66,7 @@ class AdminAdmission:
             return False
         # The claim is a DB write, so it is taken only once the text is known
         # to be a command -- every request paying for one would put the socket
-        # handler thread on the database lock (sca-9l1).
+        # handler thread on the database lock.
         if not self._claimed(ctx):
             # Someone else already ran it and posted the reply. Reported as
             # handled so it does not reach the model, and left unmarked --
@@ -94,12 +92,9 @@ class AdminAdmission:
             log.warning("관리 명령 답을 보내지 못했다 : %s:%s : %s", ctx.channel, ctx.ts, exc)
         # Nothing else marks a command -- it never enters the queue. Catch-up
         # reads the marks, not this process's memory, so without one it finds
-        # the message again and runs the command a second time. The original
-        # marks it here too (bot.py:4989) (sca-sk9t).
-        #
+        # the message again and runs the command a second time.
         # Only when this process still owns the claim: the stale sweep may
-        # have closed it as failed and posted x, and overwriting that with a
-        # done mark would undo the sweep (codex review).
+        # have closed it as failed, and a done mark would undo the sweep.
         if self._close(ctx, ok=True) and self._markers is not None:
             self._markers.mark_done(ctx.channel, ctx.ts)
         return True
@@ -112,9 +107,7 @@ class AdminAdmission:
         except Exception as exc:
             # Running it anyway would let the other process run it too, which
             # is exactly what the ledger exists to stop. Raised rather than
-            # swallowed: leaving it unmarked is not recovery by itself, since
-            # the socket path has already recorded the event as seen and
-            # catch-up only reaches back one window (codex review).
+            # swallowed: leaving it unmarked is not recovery by itself.
             log.warning("관리 명령 점유 실패로 실행하지 않는다 : %s:%s : %s", ctx.channel, ctx.ts, exc)
             raise ClaimUnavailable(str(exc)) from exc
 

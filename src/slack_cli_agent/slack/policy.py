@@ -1,9 +1,5 @@
 """Decides whether a thread reply that didn't name the bot gets answered.
 
-These criteria used to sit inline in `EventListener.from_message`, where
-they were mixed with Slack event parsing. That left no place to vary them
-per channel, and no way to test the decision without a fake Slack client.
-
 `considers` is split out from `answers` on purpose: it only reads channel
 config, so the caller can skip the `conversations_replies` lookup (a Slack
 API call) for channels that never answer unaddressed messages.
@@ -25,11 +21,9 @@ from slack_cli_agent.slack.gate import ResponseGate
 # Every caller rules out this bot's own mention before asking, so a leading
 # mention reaching here always names a third party — another bot or another
 # person in the thread.
-#
 # Only the leading position counts. A mention inside a sentence ("아까
 # <@U1> 가 말한 것 확인해줘") refers to a person rather than addressing them,
 # and treating that as someone else's request would drop real work.
-#
 # Channel-wide calls (`<!here>`, `<!channel>`) use a different form and are
 # not matched: those do include this bot.
 _ADDRESSEE = re.compile(r"^\s*(?:<@[UW][^|>]*(?:\|[^>]*)?>[\s,:]*)+")
@@ -38,10 +32,8 @@ _ADDRESSEE = re.compile(r"^\s*(?:<@[UW][^|>]*(?:\|[^>]*)?>[\s,:]*)+")
 def addresses_someone_else(text: str) -> bool:
     """Whether this message names a third party as its addressee.
 
-    2026-09-19 18:44: the owner posted `<@아스카> ... 리뷰해주세요` in a
-    thread this bot had already spoken in, and this bot took the request
-    as its own. `answer_unaddressed` was only asking "was anyone named?",
-    never "was someone *else* named?".
+    Asking only "was anyone named?" makes this bot take a request
+    addressed to another participant as its own.
     """
     return bool(_ADDRESSEE.match(text or ""))
 
@@ -71,7 +63,7 @@ class ResponsePolicy:
         """Whether this channel answers a mention-less *top-level* message
         (not a thread reply). A separate key from `answer_unaddressed`: that
         one releases thread replies, this one the top-level feed, so a team
-        channel can open one without the other (mametchi, bot.py:10089). An
+        channel can open one without the other. An
         unregistered channel (config is None) never does. The caller still
         rules out a self-mention (app_mention owns those) and a message
         naming another bot before acting on this.
@@ -92,11 +84,11 @@ class ResponsePolicy:
         behaviour every channel had before this setting was read here, so
         a channel that never set `chat` sees no change.
 
-            quiet   only a reply to the bot's own question (or has_files, E7)
+            quiet   only a reply to the bot's own question (or has_files)
             normal  a thread the bot is already in, if the message wants an answer
             active  any thread in the channel, same message filter
 
-        `has_files` (E7, bot.py:8402-8417) is forwarded to the gate so an
+        `has_files` is forwarded to the gate so an
         attachment can override the vocabulary filter, but it doesn't
         bypass `addresses_someone_else` or the `joined` requirement below —
         an attachment posted to a message naming someone else, or dropped

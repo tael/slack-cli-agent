@@ -1,9 +1,5 @@
 """어느 앱이 어느 정본에 대응하는지의 운영 기록, 그리고 그 전체를 도는 감사.
 
-`tools/slack-app.py diff` 는 봇 하나의 차이를 볼 뿐이고, 어느 봇이 있는지는
-아무 데도 없었다. new-bot.sh 는 app ID 를 화면에 찍고 버린다. 그래서 대조는
-사람이 기억해서 손으로 돌려야 하는 일이었다(sca-4eo).
-
 레지스트리는 app ID 와 워크스페이스 이름을 담는다. 조직 고유값이라 저장소에
 넣지 않고 설정 토큰과 같은 `~/.slack-app-config/` 에 같은 권한으로 둔다.
 """
@@ -16,7 +12,6 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-#: 설정 토큰이 있는 자리. 레지스트리도 소유자만 읽는다.
 log = logging.getLogger(__name__)
 
 DEFAULT_REGISTRY_PATH = Path.home() / ".slack-app-config" / "registry.json"
@@ -70,8 +65,7 @@ class AppRegistry:
         self._path.chmod(0o600)
 
     def is_configured(self) -> bool:
-        """Whether the registry file exists at all. Zero entries from a file
-        that exists is an accident, not an empty install (sca-hr8)."""
+        """Whether the registry file exists at all."""
         return self._path.exists()
 
     def _load(self) -> dict[str, dict[str, str]]:

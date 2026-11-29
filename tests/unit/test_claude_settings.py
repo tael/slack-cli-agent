@@ -138,7 +138,7 @@ class Test모양이_어긋나면_거부한다:
         '{"hooks": {"PreToolUse": {"matcher": "*"}}}',
         '{"env": []}',
         # null 은 값이 없는 것이 아니라 종류가 어긋난 것이다. 병합에서 기본
-        # 파일의 deny 를 통째로 지운다 (codex 리뷰).
+        # 파일의 deny 를 통째로 지운다.
         '{"permissions": null}',
         '{"permissions": {"deny": null}}',
         '{"hooks": null}',

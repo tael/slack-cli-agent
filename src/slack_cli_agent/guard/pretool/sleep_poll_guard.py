@@ -1,11 +1,8 @@
 """PreToolUse Bash guard: refuse in-turn polling loops that sleep while waiting.
 
 The instructions already say "do not poll a long external job with a sleep
-loop inside the turn; check once and hand it to WATCH". In a measured thread
-(2026-11-08, 2-region weather report) three foreground calls still waited in
-``for ...: time.sleep(1)`` loops for a background fetch or a log line, taking
-100s, 49s and 42s of one 426s request. A reminder does not stop that, so this
-guard denies the call itself.
+loop inside the turn; check once and hand it to WATCH". A reminder does not
+stop that, so this guard denies the call itself.
 
 Behaviour
 - Deny a foreground Bash command that sleeps inside a loop: a shell
@@ -33,19 +30,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as observability/progress_hook.py's HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
-#: Shell wait loops: while/until with a sleep in the body.
 SHELL_WAIT_LOOP = re.compile(r"\b(while|until)\b[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
-#: Shell for-loops over a long counted range (seq N, N >= POLL_MIN_ITER) that sleep.
 SHELL_SEQ_LOOP = re.compile(r"\bfor\b[^\n]*\$\(seq\s+(?:\d+\s+)?(\d+)\)[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
 PY_SLEEP = re.compile(r"\b(time\.)?sleep\s*\(")
 PY_WHILE = re.compile(r"(^|[\s;:])while\b", re.MULTILINE)
 PY_RANGE = re.compile(r"\bfor\s+\w+\s+in\s+range\(\s*(?:\d+\s*,\s*)?(\d+)")
-#: A short counted loop with a sleep is a retry with backoff, not a wait; the
-#: measured waits used range(90), range(270) and range(280).
+#: A short counted loop with a sleep is a retry with backoff, not a wait.
 POLL_MIN_ITER = 20
 #: Heredoc whose body only gets written to a file (cat > f <<EOF, tee f <<EOF):
 #: the loop inside is not run by this command.

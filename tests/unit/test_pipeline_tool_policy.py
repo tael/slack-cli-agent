@@ -51,7 +51,7 @@ def test_정책이_없으면_도구_목록이_비어_있다() -> None:
     pipeline.handle(make_ctx(user="U1"))
 
     # 이름만 보면 '전부 금지' 와 구분이 안 된다. 일반 대화 경로가 실수로
-    # 금지를 넘겨 도구를 다 막아도 그 시험은 통과한다 (리뷰 2026-09-19).
+    # 금지를 넘겨 도구를 다 막아도 그 시험은 통과한다.
     assert parts["runner"].calls[0].tools.access is ToolAccess.UNRESTRICTED
 
 
@@ -133,7 +133,6 @@ def test_위임_판정에_요청_메시지_ts_가_넘어가고_엔진_요청에_
     assert call.delegated is True
     assert call.trust_level is TrustLevel.GENERAL
     # Write 는 operator_full 채널에서만 열린다
-    # 위임 턴은 소유자 도구를 받는다 (2026-11-08 오너 지시)
     assert call.tools.names == ("Read", "Write", "mcp__jira__*")
 
 

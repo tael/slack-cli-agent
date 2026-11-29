@@ -1,11 +1,7 @@
-"""Joins the registered channels marked `"join": true` once at start (G3).
+"""Joins the registered channels marked `"join": true` once at start.
 
-mametchi did this from its bot process at startup (bot.py
-join_registered_channels, added 2026-10-14 for data-support): a turn can't
-read the bot token, so only the process that holds it can call
-conversations.join. A bot removed from such a channel came back on the next
-restart. The core had no conversations.join call at all, so a channel joined
-that way stayed lost once the bot was removed.
+A turn can't read the bot token, so only the process that holds it can call
+conversations.join.
 
 Slack answers ok for a channel the bot is already in, so running this on
 every start is safe. DMs and private channels can't be joined this way; a DM
@@ -25,7 +21,7 @@ from ..observability.audit import IncidentKind
 
 log = logging.getLogger(__name__)
 
-#: The channel-file key, kept in ChannelConfig.extra (config/channel.py I82).
+#: The channel-file key, kept in ChannelConfig.extra.
 JOIN_KEY = "join"
 
 

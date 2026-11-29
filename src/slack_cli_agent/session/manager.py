@@ -28,19 +28,17 @@ CAPABILITY_UNMET_REASON = "capability_unmet"
 #: 똑같이 실패한다. EngineSwitcher 가 전환 계기 이름으로도 이 값을 쓴다.
 AUTH_FAILURE_REASON = "auth_failure"
 #: settings 파일이 없거나 비어 명령을 못 만든 상태다. 새 세션을 열어도 같은
-#: 파일이 그대로다. Must match EngineRunner.ENGINE_CONFIG_REASON (코덱스 6차
-#: 리뷰 결함4) -- kept a literal here rather than imported, same reason as
-#: USAGE_LIMIT_REASON above.
+#: 파일이 그대로다. Must match EngineRunner.ENGINE_CONFIG_REASON -- kept a
+#: literal here rather than imported, same reason as USAGE_LIMIT_REASON above.
 ENGINE_CONFIG_REASON = "engine_config"
 
 #: 모델이 프롬프트 자체를 거부한 상태다. 같은 프롬프트면 새 세션에서도 같은
-#: 거부가 돌아온다 (2026-11-16 디버그 흐름 실측 — 같은 문구를 두 세션에서
-#: 돌렸고 둘 다 reasoning_extraction 으로 끊겼다). 고칠 대상은 프롬프트 문구다.
+#: 거부가 돌아온다. 고칠 대상은 프롬프트 문구다.
 #: Must match ClaudeEngine.parse 의 failure_reason 리터럴.
 MODEL_REFUSAL_REASON = "model_refusal"
 
-#: Failures a new session can't get past. All five are properties of the
-#: engine, the account, its settings, or the prompt text -- not of the session.
+#: Failures a new session can't get past -- properties of the engine, the
+#: account, its settings, or the prompt text, not of the session.
 NO_RETRY_REASONS = frozenset({
     USAGE_LIMIT_REASON, CAPABILITY_UNMET_REASON, AUTH_FAILURE_REASON, ENGINE_CONFIG_REASON,
     MODEL_REFUSAL_REASON,
@@ -58,7 +56,6 @@ class SessionDecision:
     #: 새 세션을 연 까닭. "threshold" 는 컨텍스트 임계 리셋이다. "" 는 그냥
     #: 기록이 없거나 만료된 경우다.
     reset_reason: str = ""
-    #: 임계 리셋일 때 직전 세션의 호출당 컨텍스트 토큰.
     previous_context_tokens: int = 0
 
 #: SessionDecision.reset_reason 값. 감사 기록 context_reset_reason 에 그대로 간다.
@@ -70,7 +67,7 @@ SYSTEM_PROMPT_RESET_REASON = "system_prompt"
 def _default_new_session_id() -> str:
     """Only for callers that build a manager without an engine. Real wiring
     passes the engine's own generator -- a format this side invents is a guess
-    about what that engine accepts (sca-k6s)."""
+    about what that engine accepts."""
     return str(uuid.uuid4())
 
 
@@ -80,7 +77,6 @@ class SessionManager:
         store: SessionStore,
         settings: RuntimeSettings,
         now: Callable[[], float] = time.time,
-        # The engine's own generator. See _default_new_session_id.
         new_session_id: Callable[[], str] = _default_new_session_id,
     ) -> None:
         self._store = store
@@ -100,23 +96,19 @@ class SessionManager:
         last-seen becomes `after_ts`.
 
         The tier check exists because a resumed session keeps the opening
-        turn's instructions. claude 2.1.319 drops --append-system-prompt on
-        --resume: the delegated turn of session 4efce5d9 (2026-11-07) sent
-        the owner turn's system text unchanged, OWNER_NOTE included. A turn
-        of another tier would run under those. The full rebuild reads the
+        turn's instructions. claude drops --append-system-prompt on --resume,
+        so a turn of another tier would run under those. The full rebuild reads the
         thread back from Slack, so the conversation still carries. An empty
         `tier` skips the check, for callers that have no speaker.
 
         `fingerprint` is the same check for the instruction text itself: the
         system prompt with its per-turn values left out. A prompt file edited
         after the session opened gives a different fingerprint, and resuming
-        would keep the old text (2026-11-10: 11:55 prompt_chat.md edit, 12:17
-        answer still under the old one). An empty `fingerprint` skips the
+        would keep the old text. An empty `fingerprint` skips the
         check: the caller has none, or its engine re-sends this turn's
         instructions on a resumed turn anyway (codex, gemini). A row from
         before the column holds "", which no fingerprint matches, so it opens
-        a new session once: which instructions it opened with is unknown,
-        and a session opened under the old text is cleared by the deploy.
+        a new session once: which instructions it opened with is unknown.
         """
         now = self._now()
         record = self._store.get(key)

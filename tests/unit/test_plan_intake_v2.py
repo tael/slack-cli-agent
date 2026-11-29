@@ -270,7 +270,6 @@ class TestFinishReviewView:
 
 
 def test_v2_prompt_keeps_write_targets_out_of_guess() -> None:
-    # N3 schema2: haiku filled write targets (channel, date) as guess and left ask empty (s25 s28 s29).
     prompt = ps.planner_prompt(intake=True, intake_version=2)
     assert "쓰기·전송·삭제의 대상은 guess 로 채우지 않는다" in prompt
 
@@ -283,7 +282,7 @@ def test_v2_prompt_lists_interpretation_inputs_and_identifying_items() -> None:
 
 
 def test_v2_one_or_two_line_output_keeps_two_items() -> None:
-    # 11-19 replay: 한두줄 plans listed 3-4 items, so the output check found "missing" items the request never asked.
+    # 한두줄 plans listed 3-4 items, so the output check found "missing" items the request never asked.
     plan = {"output": {"form": "한두줄", "items": ["기온", "날씨", "습도", "풍속"]}}
     ps.check_intake_v2(plan)
     assert plan["output"]["items"] == ["기온", "날씨"]

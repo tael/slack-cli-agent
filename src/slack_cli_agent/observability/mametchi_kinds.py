@@ -1,10 +1,5 @@
-# Correspondence between mametchi audit kinds and this core's (G7).
-#
-# mametchi wrote every `audit(kind=...)` row to ~/.mametchi/logs/audit.jsonl;
-# a request row carried no kind at all. Reading both bots' logs side by side
-# needs one table that says, for each mametchi kind, which kind this core
-# writes instead -- or why it writes none. A mametchi kind in neither table
-# is a gap, and the unit test fails on it.
+# Correspondence between mametchi audit kinds and this core's. A mametchi
+# kind in neither table is a gap, and the unit test fails on it.
 
 from __future__ import annotations
 
@@ -21,7 +16,7 @@ MAMETCHI_KIND_MAP: Mapping[str, K] = {
     "channel_join": K.CHANNEL_JOIN,
     "control_tag_leak": K.CONTROL_TAG_LEAK,
     "debug_trace_format": K.REVIEW_FORMAT,
-    # The delegated turn's request row carries tier="delegated" (A12).
+    # The delegated turn's request row carries tier="delegated".
     "delegation_accepted": K.REQUEST,
     "delegation_recorded": K.DELEGATION_RECORDED,
     "dm_probe": K.DM_PROBE,
@@ -57,7 +52,7 @@ MAMETCHI_KIND_MAP: Mapping[str, K] = {
     "render_without_post": K.RENDER_WITHOUT_POST,
     "shadow_answered": K.SHADOW_ANSWERED,
     "shadow_judged": K.SHADOW_JUDGED,
-    # Only ```csv blocks become files here; a failed one is this kind.
+    # Only ```csv blocks become files here.
     "snippet_failed": K.CSV_UPLOAD_FAILED,
     "split": K.SPLIT,
     "split_broken": K.SPLIT_BROKEN,
@@ -69,7 +64,7 @@ MAMETCHI_KIND_MAP: Mapping[str, K] = {
     "welcome_failed": K.WELCOME_FAILED,
     "welcome_posted": K.WELCOME_POSTED,
     "wrong_addressee": K.WRONG_ADDRESSEE,
-    # One row here: the strip is silent, so no separate notice row (B2).
+    # One row here: the strip is silent, so no separate notice row.
     "wrong_addressee_stripped": K.WRONG_ADDRESSEE,
 }
 

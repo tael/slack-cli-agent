@@ -24,11 +24,9 @@ class _ChannelSettingCommand(AdminCommand):
 
     The registration check is here rather than in each command because
     `ChannelRegistry.update` creates a missing entry, so any one of them ran in
-    an unregistered channel registered it as a side effect: third-party
-    requests then passed there without the registration notice ever going out,
-    and in a DM the DM id was written into the channel file (sca-5z6h).
-    Registration stays where it was in the original -- the owner calling the
-    bot in the channel (bot.py:4996).
+    an unregistered channel registers it as a side effect: third-party
+    requests then pass there without the registration notice ever going out,
+    and in a DM the DM id is written into the channel file.
     """
 
     def __init__(self, notices: NoticeCatalog) -> None:

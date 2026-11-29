@@ -20,8 +20,8 @@ from ..reliability.connection import (
 from .database import Database
 from .repository import SqliteRepository
 
-# Writing every poll would mean a write every 2 seconds. The gap estimate is
-# off by at most this interval, which the catch-up grace absorbs.
+# The gap estimate is off by at most this interval, which the catch-up grace
+# absorbs.
 DEFAULT_HEARTBEAT_SEC = 15.0
 
 PENDING = "PENDING"
@@ -41,8 +41,6 @@ class SqliteConnectionEpochs(SqliteRepository, ConnectionEpochRecorder, CatchupT
         self._now = now
         self._heartbeat_sec = heartbeat_sec
         self._last_written = 0.0
-
-    # Ingress side ----------------------------------------------------------
 
     def record_connection(self, kind: ConnectionKind) -> ConnectionEpoch:
         now = self._now()
@@ -83,16 +81,13 @@ class SqliteConnectionEpochs(SqliteRepository, ConnectionEpochRecorder, CatchupT
         """Connect times of reconnect epochs, oldest first.
 
         Read by the state snapshot, which the worker writes: the socket lives in
-        ingress, so counting from this process's own logs is always zero
-        (sca-qi5.3).
+        ingress, so counting from this process's own logs is always zero.
         """
         rows = self._fetch_all(
             "SELECT connected_at FROM connection_epochs WHERE kind = ? ORDER BY generation",
             (ConnectionKind.RECONNECT.value,),
         )
         return tuple(float(r["connected_at"]) for r in rows)
-
-    # Worker side -----------------------------------------------------------
 
     def pending(self) -> list[ConnectionEpoch]:
         rows = self._fetch_all(

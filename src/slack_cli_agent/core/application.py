@@ -264,17 +264,18 @@ from .unregistered import UnregisteredNoticeLog
 from .usage_check import UsageCheck, run_command
 from .worker import Worker
 
-#: 이 패키지 소스 리포 루트. 부검과 뇌 추적이 "코드는 여기" 라고 알려 주고 읽게 하는 위치다.
+#: Source repo root of this package, handed to postmortem and trace turns as the code
+#: location they may read.
 _CODE_ROOT = Path(__file__).resolve().parents[3]
 
 log = logging.getLogger(__name__)
 
-#: Local file tools a non-owner's DM turn does not get (mametchi DM_TOOLS).
+#: Local file tools a non-owner's DM turn does not get.
 _DM_LOCAL_FILE_TOOLS: frozenset[str] = frozenset({"Read", "Grep", "Glob"})
 
 #: Server-name fragments of a browser server. A DM turn gets no browser tool,
 #: reading ones included: the browser holds the owner's logins, and navigate
-#: or tabs moves it (advisor_plan.md 32, mametchi bot.py:7194-7197 defect).
+#: or tabs moves it.
 _DM_BROWSER_MARKS: tuple[str, ...] = ("browser", "playwright")
 
 
@@ -303,9 +304,6 @@ def dm_requirements(tools: ToolSelection) -> ExecutionRequirements:
 
 # One prompt file per channel mode, by naming convention — mode "agent_coach"
 # maps to prompts/prompt_agent_coach.md without needing a lookup table.
-# "chat" is the casual-banter mode: a channel where business/internal-system
-# requests are declined but everything else (small talk, search, writing
-# help) answers normally — mapped the same way, to prompts/prompt_chat.md.
 DEFAULT_PROMPT = "PROMPT_DEFAULT"
 KNOWN_MODES: tuple[str, ...] = ("private", "agent_coach", "api_helpdesk", "chat")
 
@@ -318,7 +316,7 @@ ALWAYS_SKILLS: tuple[str, ...] = ()
 
 # Loggers whose socket-connection warnings the connection watch attaches to.
 SOCKET_LOGGERS: tuple[str, ...] = ("slack_sdk.socket_mode", "slack_bolt")
-# bot.py:6939 delays the first usage check so one sample is stored before any judgement.
+# Delays the first usage check so one sample is stored before any judgement.
 USAGE_CHECK_FIRST_DELAY_SEC = 60.0
 
 
@@ -330,9 +328,9 @@ def mode_prompt_names(modes: Sequence[str] = KNOWN_MODES) -> dict[str, str]:
 def _stuck_cause_text(status: RetryStatus) -> str:
     """Explains, per cause, why catch-up for a channel can't finish.
 
-    The alert used to always blame an empty channel history, which was
-    wrong once an unreadable long thread also kept a channel on the retry
-    list (PR #124): the owner would look for a Slack outage that wasn't there.
+    An unreadable long thread keeps a channel on the retry list too, so
+    blaming an empty channel history would send the owner looking for a
+    Slack outage that isn't there.
     """
     if status.cause == StuckCause.UNREADABLE_THREAD:
         return (
@@ -370,7 +368,7 @@ class Application:
     ) -> None:
         self._profile = profile
         self._client = client
-        # 소유자 사용자 세션 클라이언트. 소유자 턴의 링크 선읽기에만 쓴다(D5).
+        # The owner's user-session client, used only to pre-read links on owner turns.
         self._owner_client = owner_client
         self._owner_channel_name_resolver: ChannelNameResolver | None = None
         # injected so tests can control identity-refresh timing
@@ -405,9 +403,9 @@ class Application:
         self._user_namer: UserNamer | None = None
         self._group_names = UserGroupNameResolver(client)
         self._bot_users = BotUserResolver(client)
-        # One bot-to-bot cap for the listener and catch-up (C3, C19); two
-        # counters would let catch-up answer a mention the live path capped.
-        # channels.json peer_turn_limit 로 채널별 한도를 바꾸거나 끈다 (0). 2026-11-08.
+        # One bot-to-bot cap for the listener and catch-up; two counters would
+        # let catch-up answer a mention the live path capped.
+        # channels.json peer_turn_limit overrides the cap per channel, or 0 turns it off.
         self._peer_exchange = PeerExchangeLimiter(
             limit_for=lambda ch: getattr(self._channels.get(ch), "peer_turn_limit", None),
         )
@@ -421,7 +419,7 @@ class Application:
         # state file always reports 0 in-flight.
         self.inflight = InflightCounter()
         # Worker records each handling request here and the state snapshot
-        # reads it, so an operator can see what is in flight (B51). Shared
+        # reads it, so an operator can see what is in flight. Shared
         # for the same reason as the counter above.
         self.active_inflight = InflightRegistry()
         self._started_at = time.time()
@@ -451,8 +449,8 @@ class Application:
         self._roster_refresher: PeriodicRunner | None = None
         self._connection_watch: SocketErrorWatch | None = None
         self._health_runner: PeriodicRunner | None = None
-        # 각 정리 작업의 연속 0건 횟수와 누적 삭제 수를 이 프로세스가 사는
-        # 동안 들고 있는다. 매번 새로 만들면 그 수가 늘 1 로 보인다.
+        # Held for the life of the process: rebuilt per sweep, each log would restart
+        # its streak and total every time.
         self._job_purge_log = SweepLog("끝난 작업")
         self._epoch_purge_log = SweepLog("끝난 연결 세대")
         self._admin_claim_purge_log = SweepLog("끝난 관리 명령 점유")
@@ -470,7 +468,7 @@ class Application:
         self._outage_tracker: OutageTracker | None = None
         # Decides when a sustained Slack-API outage is long enough to read as a
         # network-level (DNS/Wi-Fi) problem below the socket, so the recovery
-        # report can say so (G59). Stateless, so a single shared instance.
+        # report can say so. Stateless, so a single shared instance.
         self._network_escalation = NetworkOutageEscalation()
         self._connection_epochs: SqliteConnectionEpochs | None = None
         self._transcript_reader_cache: dict[str, SessionTranscriptReader] = {}
@@ -579,8 +577,8 @@ class Application:
                     secondary,
                     EngineSwitcher(self._profile.paths.engine_state),
                     runner,
-                    # 전환·복귀를 소유자 DM 으로 push (B24~B26). 소유자 미설정이면
-                    # 발송만 생략하고 전환 자체는 그대로 일어난다.
+                    # With no owner configured only the notice is skipped; the switch
+                    # itself still happens.
                     notify=self._notify_owner if self._profile.owner_user_id else None,
                 )
                 self._engine = fallback
@@ -607,7 +605,7 @@ class Application:
     @property
     def execution_policy(self) -> ExecutionPolicy:
         """One answer to 'what must the engine guarantee' for every caller
-        that builds an EngineRequest outside the pipeline (sca-98k)."""
+        that builds an EngineRequest outside the pipeline."""
         if self._execution_policy is None:
             self._execution_policy = ExecutionPolicy()
         return self._execution_policy
@@ -638,16 +636,12 @@ class Application:
     @property
     def readable_dirs(self) -> tuple[Path, ...]:
         """Directories every engine call may read. One place so the watch
-        check and the normal path cannot drift apart (sca-0ab).
-
-        The watch results moved out of the work directory, so the check turn
-        now reads them from outside its cwd (sca-vokt).
+        check and the normal path cannot drift apart.
 
         attach_dir is deliberately not here: it holds every conversation's
         saved files under one root, so listing it would let one request's
         engine browse every other conversation's attachments. The pipeline
-        adds only the specific subdirectory a request's own files live in
-        (코덱스 8차 리뷰, sca-h2dr)."""
+        adds only the specific subdirectory a request's own files live in."""
         return (
             self._profile.paths.persona,
             self._profile.paths.prompts,
@@ -676,7 +670,7 @@ class Application:
         # (speaker name, people, channel/thread_ts, watch run id, attachments)
         # go last. The prompt cache reuses the longest identical prefix, so a
         # thread_ts in the middle used to make every new thread rewrite the
-        # rest of the prompt (S4, 2026-11-08). Knowledge is split the same
+        # rest of the prompt. Knowledge is split the same
         # way: documents every turn carries go early, the ones a request's
         # `when:` words picked go after TurnTier. AirflowSection still follows
         # AuthoritySection, and SilenceRuleSection stays the closing note.
@@ -701,10 +695,7 @@ class Application:
             FlowSection(enabled=self._settings.plan_flow),
             TurnTierSection(),
             # Fixed text first, then what changes per speaker, then what
-            # changes per request. 2026-11-12 (orchestration E): the selected
-            # documents sat before WatchSection and AskerSection, so every
-            # new request's prefix ended ~8 KB early, and 309 distinct
-            # instruction blocks in 598 turns each rewrote the cached block.
+            # changes per request.
             WatchSection(),
             CacheBoundarySection(enabled=self._settings.system_prompt_split),
             AskerSection(peer_bot_ids=self._profile.controller_user_ids),
@@ -723,7 +714,7 @@ class Application:
         slots are filled the same way on the channel and the DM path."""
         placeholders = {"OWNER_MENTION": f"<@{self._profile.owner_user_id}>"}
         # The Airflow control tool is an org-specific path, so it comes from
-        # the profile (mametchi bot.py prompt_text fills the same slot).
+        # the profile.
         if self._profile.airflow_ctl is not None:
             placeholders["AIRFLOW_CTL"] = str(self._profile.airflow_ctl)
         return PromptLibrary(
@@ -772,7 +763,7 @@ class Application:
     def _is_bot_or_peer(self, user_id: str) -> bool:
         """A controller is a bot even when users_info fails. Both mention
         guards read this one verdict, so a peer that AddresseeGuard keeps at
-        the head has already been through BotMentionGuard's channel check (B2)."""
+        the head has already been through BotMentionGuard's channel check."""
         return user_id in self._profile.controller_user_ids or self._bot_users.is_bot(user_id)
 
     def _guards(self) -> GuardPipeline:
@@ -831,7 +822,7 @@ class Application:
         return self._gateway
 
     def restart_guard_env(self) -> dict[str, str]:
-        """What the self-restart guard needs to send a turn to the marker (H3):
+        """What the self-restart guard needs to send a turn to the marker:
         this profile's apply-request path and the launchd labels of its own
         services. Without it the guard's hint carries no path to write to."""
         request, _running = self._profile.paths.apply_requests
@@ -842,7 +833,7 @@ class Application:
             "RESTART_GUARD_LABELS": self._profile.launch_label,
             # Exact service labels: launchctl is denied only against these, so
             # a turn can still register or kick its own side jobs
-            # (local.deagent.autoupdate, 2026-11-08).
+            # (local.deagent.autoupdate).
             "RESTART_GUARD_SERVICES": ",".join(
                 f"{self._profile.launch_label}.{svc}" for svc in ("worker", "ingress")
             ),
@@ -881,18 +872,15 @@ class Application:
         one is the `progress` flag in channels.json, read per request.
 
         The task card is primary and the rewrite sink is the fallback, so a
-        workspace that rejects task_card still gets the plain step lines.
-        The user id the streaming sink needed as a recipient is unused now."""
+        workspace that rejects task_card still gets the plain step lines."""
         if self._progress is None:
             self._progress = ProgressCoordinator(
                 settings=self._settings,
-                # 2026-11-07 오너 지시 : 진행 카드 대신 마메치처럼 "앱이 작업 중"
-                # 상태 표시만 쓴다. 상태가 거부되면 카드, 카드도 거부되면 줄 표시로 내려간다.
                 sink_factory=lambda channel, thread_ts, _user: FallbackProgressSink(
                     lambda: SlackAgentStatusProgressSink(self._client, channel, thread_ts),
                     lambda: FallbackProgressSink(
-                        # 끝난 카드가 "작업 완료" 로 답 위에 남아 답이 두 개처럼 읽혔다
-                        # (2026-09-30 DE에이전트 시험). 끝나면 지워 스레드에 답만 남긴다.
+                        # A finished card left above the answer reads as a second
+                        # answer, so it is removed and only the reply stays.
                         lambda: SlackTaskCardProgressSink(
                             self._client, channel, thread_ts, self._profile.display_name,
                             keep_on_close=False,
@@ -910,7 +898,7 @@ class Application:
     def user_namer(self) -> UserNamer:
         """What to call a user id. Every place that shows a name shares this
         one object, so the same person cannot appear under two names in one
-        transcript (sca-inw8).
+        transcript.
 
         The bot user ID it compares against is read per call, not here --
         resolving it during assembly would make wiring alone call Slack.
@@ -1016,8 +1004,8 @@ class Application:
                 session_manager=SessionManager(
                     SqliteSessionStore(self._database),
                     self._settings,
-                    # Session ID format is per engine. Minting it out here made
-                    # all three happen to agree on UUID (sca-k6s).
+                    # Session ID format is per engine. Minting it out here makes
+                    # all three happen to agree on UUID.
                     new_session_id=self.engine.new_session_id,
                 ),
                 engine=self.engine,
@@ -1043,17 +1031,15 @@ class Application:
                 co_owner_user_ids=self._profile.co_owner_user_ids,
                 reactions=self.reactions(),
                 name_resolver=self.user_namer(),
-                # AskerSection's bot-only branch (B1/B2). Shares the resolver the
+                # AskerSection's bot-only branch. Shares the resolver the
                 # output BotMentionGuard uses, so one lookup serves both.
                 asker_is_bot=self._bot_users.is_bot,
-                # J11: opt-in recipient enforcement. Off unless a profile's
-                # settings turn it on, so a bot without RECIPIENT-tag persona
-                # wiring degrades to "publish anyway" rather than to silence.
                 require_recipient=self._settings.require_recipient,
-                # S2: 요청 종류로 붙일 MCP 서버를 고른다. 없으면 전부.
+                # Picks the MCP servers to attach from the kind of request; empty
+                # attaches all of them.
                 mcp_routing=self._settings.mcp_routing,
                 turn_token_warn=self._settings.turn_token_warn,
-                # W4 plan_gate: 0 when the profile turned the flow off.
+                # 0 when the profile turned the flow off.
                 plan_gate_responses=(
                     self._settings.plan_gate_responses if self._settings.plan_flow else 0
                 ),
@@ -1068,12 +1054,11 @@ class Application:
                 mention_table=self._names.name_table,
                 slow_reporter=self._slow_reporter(),
                 # Resolved per request like the slow report: the engine that
-                # answered decides the transcript format (S0 계측).
+                # answered decides the transcript format.
                 request_timing=RequestTimingCalculator(self.transcript_reader),
                 turn_tools=self._turn_tool_names,
                 # Workflow classification in the plan file lands in the request
-                # row (record only). Candidates stay empty until the workflow
-                # registry is wired in, so this reader is idle for now.
+                # row (record only).
                 plan_result=self._read_plan_result,
                 plan_file=self._plan_file_path,
                 intake_ack=self._settings.intake_ack,
@@ -1110,9 +1095,10 @@ class Application:
                 # answer and not a stray reaction — see session/awaiting.py.
                 awaiting=SqliteAwaitingStore(self._database),
                 restart_env=self.restart_guard_env(),
-                # 워커에서 받아쓴다. 접수 경로에서 돌면 소켓 핸들러가 밀린다(G6).
+                # Transcribed in the worker: on the intake path it would hold up the
+                # socket handler.
                 transcriber=Transcriber(),
-                # A8: this bot hands work to another bot through the ledger
+                # This bot hands work to another bot through the ledger
                 # that bot reads. Off unless the profile names the file.
                 delegation_recorder=(
                     DelegationRecorder(self._profile.delegation_record, delegator=self._profile.name)
@@ -1255,8 +1241,8 @@ class Application:
 
         The startup reclaim only covers the process that just restarted. With
         more than one worker, a crashed worker's RUNNING jobs would sit there
-        until the next restart of that same worker, which may never come
-        (sca-vlx). Marker updates go through Worker.reclaim so a periodic
+        until the next restart of that same worker, which may never come.
+        Marker updates go through Worker.reclaim so a periodic
         sweep leaves the same reaction state a startup sweep does.
         """
         return PeriodicRunner(
@@ -1293,7 +1279,7 @@ class Application:
 
     def admin_claim_purge_runner(self) -> PeriodicRunner:
         """Closed claims are a dedup record, so they outlive the catch-up
-        window the same way job rows do (sca-8m5p)."""
+        window the same way job rows do."""
         return PeriodicRunner(
             self._purge_admin_claims,
             self._settings.admin_claim_purge_interval_sec,
@@ -1311,7 +1297,7 @@ class Application:
     def admin_claim_reclaim_runner(self) -> PeriodicRunner:
         """A claim left RUNNING by a process that died blocks its message
         forever: no mark was posted, so catch-up keeps finding it, and the
-        claim stops anyone from running it (sca-8m5p)."""
+        claim stops anyone from running it."""
         return PeriodicRunner(
             self._reclaim_stale_admin_claims,
             self._settings.admin_claim_purge_interval_sec,
@@ -1328,8 +1314,7 @@ class Application:
 
     def epoch_purge_runner(self) -> PeriodicRunner:
         """Closed connection epochs are only a record of a gap already caught
-        up, but purge_done had no caller at all, so the table only grew
-        (sca-zb9).
+        up, but without a purge_done caller the table only grows.
         """
         return PeriodicRunner(
             self._purge_done_epochs,
@@ -1352,9 +1337,9 @@ class Application:
         return self._watch_jobs
 
     def watch_results(self) -> WatchResultReader:
-        """One reader for the whole bot. The directory is not workdir-relative
-        any more, so there is a single place for the prompt note, the reader
-        and the cleanup to agree on (sca-vokt)."""
+        """One reader for the whole bot. The directory is not workdir-relative,
+        so there is a single place for the prompt note, the reader and the
+        cleanup to agree on."""
         if self._watch_results is None:
             self._watch_results = WatchResultReader(self._profile.paths.watch_out)
             self._watch_results.ensure_dir()
@@ -1384,27 +1369,27 @@ class Application:
             reactions=self.reactions(),
             notify_owner=self._notify_owner if self._profile.owner_user_id else None,
             # checks/last_run are current state only. Without this there is no
-            # record that a watch ever ran (sca-j3d).
+            # record that a watch ever ran.
             audit=self.audit(),
             # The pre-post duplicate check. Both collaborators together, or the
-            # check stays off and the report posts as always (F40/F41): the main
-            # answer could land in the gap between a check starting and its
-            # report posting, and both would reach the channel.
+            # check stays off and the report posts as always: the main answer
+            # could land in the gap between a check starting and its report
+            # posting, and both would reach the channel.
             thread_activity=self.thread_activity(),
             run_supersede_check=self._run_watch_supersede_check,
             # The already-reported verdict, in its own tool-less turn: the
             # thread text is not the registrant's, so it stays out of the
-            # check turn that has read tools (C6 review).
+            # check turn that has read tools.
             run_reported_check=self._run_watch_reported_check,
             # A question deleted between registration and report would leave
-            # the report in a thread that is no longer the asker's (C6).
+            # the report in a thread that is no longer the asker's.
             origin_alive=SlackOriginAliveChecker(self._client),
         )
 
     def watch_result_cleanup_runner(self) -> PeriodicRunner:
         # A run_id is issued per request, so work started without a watch tag --
-        # or whose registration failed -- leaves result files nobody reads
-        # (sca-y6g). No completion path passes those, so this is the only trigger.
+        # or whose registration failed -- leaves result files nobody reads.
+        # No completion path passes those, so this is the only trigger.
         return PeriodicRunner(
             self._watch_result_cleanup_tick,
             self._settings.watch_result_cleanup_interval_sec,
@@ -1437,7 +1422,6 @@ class Application:
         if self._pending_report is None:
             self._pending_report = PendingReportStore(
                 path=self._profile.state_dir / "pending_report.json",
-                # 2026-11-13 오너 지시 : 소유자 알림은 admin 채널 우선
                 sender=self._post_admin_or_owner,
             )
         return self._pending_report
@@ -1476,8 +1460,6 @@ class Application:
         """Posts to the admin channel (troubleshoot_channel), falling back to
         the owner DM when it is unset or the post fails. Raises only when
         both fail.
-
-        2026-11-13 오너 지시 : 소유자 DM 으로 가던 알림은 모두 admin 채널로 보낸다.
         """
         channel = self._profile.troubleshoot_channel
         if channel:
@@ -1527,7 +1509,7 @@ class Application:
         결과파일 = self.watch_results().path_for(job.run_id)
         prompt = watch_check_prompt(job.condition, outcome, str(결과파일) if 결과파일 else "")
         # The runner posts to any other thread the condition names; say so,
-        # or the read-only turn reports that it lacked the right (job 35).
+        # or the read-only turn reports that it lacked the right.
         prompt += extra_targets_note(extra_report_targets(job))
         watch_tools = ToolSelection.from_names(
             self.tool_policy().tool_list_for(
@@ -1539,7 +1521,7 @@ class Application:
             prompt=prompt,
             system_prompt="",
             # Left empty on purpose: the engine that ends up running this
-            # check mints one in its own format (sca-56y).
+            # check mints one in its own format.
             session_id=None,
             resume=False,
             model=self.access_policy.model_for(principal),
@@ -1547,19 +1529,19 @@ class Application:
             workdir=workdir,
             # readonly: the check only looks. Owner extras and Skill would let
             # this turn start new work, which `watch_check_prompt` forbids.
-            # Left empty before, and an empty list is not a ban -- it is the
-            # absence of one, so nothing would be closed (sca-6ewc).
+            # An empty list is not a ban -- it is the absence of one, so
+            # nothing would be closed.
             tools=watch_tools,
             requirements=self.execution_policy.requirements_for(
                 config=config, tools=watch_tools,
             ),
             # This check turn belongs to one watch run. Without it the audit
-            # cannot say which watch a capability record came from (sca-4ol).
+            # cannot say which watch a capability record came from.
             request_id=f"watch-{job.id}-{job.run_id}",
             readable_dirs=self.readable_dirs,
             trust_level=job.trust,
-            # readonly tools, so the readonly tier (A12 review): without it
-            # the check turn had no tier note and no tier in its audit.
+            # readonly tools, so the readonly tier: without it the check turn
+            # has no tier note and no tier in its audit.
             turn_tier=TurnTier.READONLY.value,
         )
         return self.engine_invoker.invoke(
@@ -1580,7 +1562,7 @@ class Application:
             is_rich=channel_is_rich(config),
             chat_level=config.chat if config else "normal",
             # This turn only looks: the registration guidance would tell it how
-            # to start new work, which watch_check_prompt forbids (sca-ejy).
+            # to start new work, which watch_check_prompt forbids.
             watch_check=True,
             turn_tier=request.turn_tier,
             turn_reads_only=reads_only,
@@ -1659,7 +1641,7 @@ class Application:
             queue=self.queue(),
             # The snapshot is written by the worker, which has no socket. Its
             # own log watch would count zero forever and that reads as "no
-            # errors" (sca-qi5.3). Reconnects come from the ledger ingress writes.
+            # errors". Reconnects come from the ledger ingress writes.
             socket_watch=None,
             connection_epochs=self.connection_epochs(),
             watch_jobs=self.watch_jobs(),
@@ -1694,7 +1676,6 @@ class Application:
                 settings=self._settings,
                 identity=self.identity,
                 attachments=self.attachments(),
-                # The listener's C16/C17 checks use this lookup too (C3).
                 is_bot=self._bot_users.is_bot,
                 bot_user_of=self._bot_users.user_of_bot,
                 peer_limiter=self._peer_exchange,
@@ -1702,13 +1683,13 @@ class Application:
         return self._catchup_service
 
     def concurrency_slots(self) -> ConcurrencySlots:
-        """The one cap the worker's requests and the reviews share
-        (A16). Each call opens its own handle; the lock files are what is
+        """The one cap the worker's requests and the reviews share.
+        Each call opens its own handle; the lock files are what is
         shared, so the ingress and worker processes see the same pool."""
         return FileSlots(self._profile.paths.root / "slots", self._settings.max_concurrent)
 
     def plugin_job_runners(self, process: str) -> list[PeriodicRunner]:
-        """Plugin background jobs for one process (G1). An engine-calling
+        """Plugin background jobs for one process. An engine-calling
         job waits for the same slots as requests and reviews, at most as
         long as one request may run."""
         return background_runners(
@@ -1719,7 +1700,7 @@ class Application:
         )
 
     def shadow_runners(self) -> list[PeriodicRunner]:
-        """Shadow evaluation (G4): mirrors questions from each channel's
+        """Shadow evaluation: mirrors questions from each channel's
         `shadow_source` into it and answers them blind. Its engine turns wait
         for the same slots as requests, like a plugin job."""
         owner = self._owner_client
@@ -1785,7 +1766,7 @@ class Application:
             trust_level=TrustLevel.GENERAL,
         ), CallOrigin.BACKGROUND)
         # Shadow answers and judgements spend tokens with no request row of
-        # their own; the per-model rollup reads this one instead (A14).
+        # their own; the per-model rollup reads this one instead.
         record_engine_spend(self.audit().record, response, purpose="shadow_turn", channel=channel)
         calls = None
         if response.ok and response.session_id:
@@ -1794,11 +1775,9 @@ class Application:
             calls = tool_calls_in(find(response.session_id) if find else None)
         return TurnResult(ok=response.ok, body=response.body, tool_calls=calls)
 
-    # --- 비소유자 DM 응대 (E1-E8) ----------------------------------------
-
     def dm_reply_service(self) -> DmReplyService | None:
         """None unless `dm_reply` is on and an owner is set: without an owner
-        nobody would see the full copy of what a colleague was told (E5)."""
+        nobody would see the full copy of what a colleague was told."""
         if not self._settings.dm_reply or not self._profile.owner_user_id:
             return None
         if self._dm_reply is None:
@@ -1823,7 +1802,7 @@ class Application:
 
     def _dm_attempt_logged(self) -> bool:
         """Refused DMs are recorded instead of answered: `dm_reply` off,
-        `dm_attempt_log` on and an owner to report to (2026-11-11)."""
+        `dm_attempt_log` on and an owner to report to."""
         return (
             not self._settings.dm_reply
             and self._settings.dm_attempt_log
@@ -1832,9 +1811,8 @@ class Application:
 
     def _dm_attempt_callback(self) -> Callable[[str, str, str], None] | None:
         """A refused DM with replies off: recorded when `dm_attempt_log` is on,
-        answered with the profile's `dm_off_notice` when it has one. Before
-        2026-11-13 the person got nothing back and took the bot for broken
-        (11/12 조한솔님 "왜 답변이 지워지는거야")."""
+        answered with the profile's `dm_off_notice` when it has one. Without
+        the notice the person gets nothing back and takes the bot for broken."""
         if self._settings.dm_reply:
             return None
         logged = self._dm_attempt_logged()
@@ -1861,11 +1839,10 @@ class Application:
         return attempt
 
     def dm_turn_tools(self, user: str, channel: str) -> ToolSelection:
-        """The read-only selection a non-owner's DM turn gets: A10's lookup
+        """The read-only selection a non-owner's DM turn gets: the lookup
         bundle and read-only MCP tools, no Skill, no browser tool, no bare
-        write tool. Read, Grep and Glob are dropped as in mametchi (DM_TOOLS):
-        the local files hold the owner's own records. Nothing left is a ban,
-        never an open turn."""
+        write tool. Read, Grep and Glob are dropped: the local files hold the
+        owner's own records. Nothing left is a ban, never an open turn."""
         principal = Principal(
             user_id=user, channel=channel, trust=TrustLevel.GENERAL, is_direct_message=True,
         )
@@ -1938,7 +1915,7 @@ class Application:
         ), CallOrigin.BACKGROUND)
 
     def dm_report_runners(self) -> list[PeriodicRunner]:
-        """The daily DM report as a G1 background job on the worker, so its
+        """The daily DM report as a background job on the worker, so its
         engine call waits for the same slots as requests. Empty unless DM
         replies are on, or attempts are recorded with replies off."""
         attempts_only = self._dm_attempt_logged()
@@ -1975,7 +1952,7 @@ class Application:
             worker_id=worker_id,
             inflight=self.inflight,
             active=self.active_inflight,
-            # reclaim picks the mark from this (sca-o1e).
+            # reclaim picks the mark from this.
             watch_jobs=self.watch_jobs(),
             admin=self._admin_admission(),
             slots=self.concurrency_slots(),
@@ -1984,8 +1961,8 @@ class Application:
         # that produced it; following it again would loop.
         # Only an OWNER turn can be the requester the marker names; any other
         # turn that could write it must not get someone's request completed.
-        # OWNER is the access policy's verdict. controller_user_ids are GENERAL
-        # (A7): a delegated controller turn gets operator tools, not the
+        # OWNER is the access policy's verdict. controller_user_ids are
+        # GENERAL: a delegated controller turn gets operator tools, not the
         # owner's, so it is not a restart requester either.
         policy = self.access_policy
         worker.watch_restart_requests(
@@ -2004,7 +1981,7 @@ class Application:
 
     def _hook_plugins(self) -> tuple[BotPlugin, ...]:
         """Profile plugins plus the core modules built on the same hooks:
-        the welcome (G2). Kept out of `plugins`, which lists what the profile
+        the welcome. Kept out of `plugins`, which lists what the profile
         loaded."""
         if self._welcome is None:
             self._welcome = WelcomePlugin(self._channels, self.welcome_service)
@@ -2012,9 +1989,9 @@ class Application:
 
     def welcome_service(self) -> WelcomeService:
         """A read-only turn: it looks the joiner up and writes one post; the
-        post itself goes through the publisher (G2). Owner tools cut to the
-        read-only set, but the general model and effort: mametchi called it
-        with is_owner=False, and any joiner starts one."""
+        post itself goes through the publisher. Owner tools cut to the
+        read-only set, but the general model and effort: any joiner starts
+        one."""
         if self._welcome_service is None:
             owner = Principal(
                 user_id=self._profile.owner_user_id, channel="",
@@ -2045,7 +2022,7 @@ class Application:
 
     def _admin_admission(self) -> AdminAdmission:
         """Built once and shared: the socket path and catch-up have to reach
-        the same decision, and two instances would drift (sca-oyku)."""
+        the same decision, and two instances would drift."""
         if self._admin is None:
             self._admin = AdminAdmission(
                 router=self._admin_router(),
@@ -2070,7 +2047,7 @@ class Application:
     def _reply(self, channel: str, thread_ts: str, message: str) -> None:
         # admin command replies are always plain text, regardless of channel rich-mode config.
         # A flat_reply channel still gets them at top level, where its answers
-        # land (B3, mametchi bot.py:6565).
+        # land.
         config = self._channels.get(channel)
         flat = bool(config and config.flat_reply)
         self.publisher().post(channel, thread_ts, message, rich=False, flat=flat)
@@ -2079,8 +2056,7 @@ class Application:
         """Posts one line to the troubleshoot channel when a thread's
         bot-to-bot exchange first goes past the cap and this bot stops answering.
 
-        2026-11-08 오너 지시 : 핑퐁 한도에서 멈추는 것은 괜찮지만 아무도 모르게
-        버려지면 안 된다. 어드민 채널(troubleshoot_channel)에 알린다.
+        한도에서 멈추는 것은 괜찮지만 아무도 모르게 버려지면 안 된다.
         """
         target = self._profile.troubleshoot_channel
         if not target:
@@ -2118,12 +2094,12 @@ class Application:
                     # awaiting — including across a restart, or when the turn
                     # signalled only through the (now-stripped) [[ASK]] tag.
                     awaiting=SqliteAwaitingStore(self._database),
-                    # Activates the bot-aware gates (C16/C17/C26): a message
-                    # naming only other bots, or an unaddressed reply that
-                    # follows a human's address to a peer, is left to that bot.
+                    # Activates the bot-aware gates: a message naming only
+                    # other bots, or an unaddressed reply that follows a
+                    # human's address to a peer, is left to that bot.
                     is_bot=self._bot_users.is_bot,
-                    # Caps bot-to-bot roundtrips in a thread (C19), reset when
-                    # a human speaks (C18), so two bots can't wake each other
+                    # Caps bot-to-bot roundtrips in a thread, reset when a
+                    # human speaks, so two bots can't wake each other
                     # forever if the outgoing mention-strip ever misses.
                     peer_limiter=self._peer_exchange,
                     audit=self.audit().record,
@@ -2136,7 +2112,7 @@ class Application:
                 ),
                 # The one place the access check runs. Catch-up needs no second
                 # one: it only sweeps channels that are already registered
-                # (channel_ids()), which every user passes anyway (sca-a8pp).
+                # (channel_ids()), which every user passes anyway.
                 access=RequestAccess(
                     policy=self.access_policy,
                     channels=self._channels,
@@ -2174,7 +2150,7 @@ class Application:
                 dm_reply=self._dm_reply_callback(),
                 dm_attempt=self._dm_attempt_callback(),
                 # The handler runs on one of slack-sdk's ten pool threads, so a
-                # long lock wait here delays every event behind it (sca-9l1).
+                # long lock wait here delays every event behind it.
                 lock_budget=lambda: self.database.latency_budget(
                     self._settings.ingress_lock_budget_sec
                 ),
@@ -2206,8 +2182,8 @@ class Application:
         if self._review_ledger_instance is None:
             self._review_ledger_instance = ReviewLedger(
                 self._database,
-                # 점검은 엔진을 두 번까지 부른다(구분선 누락 재시도).
-                # 그보다 짧게 잡으면 도는 점검을 중복 실행한다.
+                # A review calls the engine up to twice (the retry for a missing
+                # separator); anything shorter re-runs a review already in progress.
                 stale_after_sec=self._settings.request_timeout_sec * 2,
             )
         return self._review_ledger_instance
@@ -2220,7 +2196,8 @@ class Application:
         )
 
     def stale_review_runner(self) -> PeriodicRunner:
-        # 기동 시 1회로는 부족하다 — 점검이 중단되는 계기는 재기동만이 아니다.
+        # Once at startup is not enough: a restart is not the only thing that can
+        # interrupt a review.
         return PeriodicRunner(
             self.stale_review_reporter().sweep,
             self._settings.stale_review_sweep_interval_sec,
@@ -2239,18 +2216,15 @@ class Application:
                 "publisher": ReviewPublisher(self.publisher()),
                 "troubleshoot_channel": self._profile.troubleshoot_channel,
                 "owner_only_channels": self._settings.owner_only_channels,
-                # 워커 요청과 같은 상한(A16). 권한·원장 판정을 지난 점검만
-                # 자리를 기다린다. 거절된 리액션은 자리를 잡지 않는다.
+                # Same cap as worker requests. Only a review past the permission and
+                # ledger checks waits for a slot; a refused reaction takes none.
                 "slots": self.concurrency_slots(),
                 "slot_wait_sec": self._settings.request_timeout_sec,
-                # 점검은 몇 분이 걸린다. 표시가 없으면 도는 것과 죽은 것이
-                # 사용자에게 같아 보인다(sca-tfd).
+                # Without a display, a running review and a dead one look the same.
                 "progress": ReviewProgressDisplay(self.progress(), self._channels),
-                # 점검 한 건이 엔진을 몇 분씩 쓴다. 남기지 않으면 제한시간을
-                # 어떻게 잡을지 정할 근거가 없다(sca-fy5).
                 "audit": self.audit(),
-                # 숫자만 남기면 느려진 것을 아무도 모른다. 요청 쪽과 같은
-                # 보고자를 쓰되 기준값만 점검용으로 갈아 끼운다(sca-xck).
+                # Same reporter as the request path, with only the threshold swapped
+                # for the review one.
                 "slow_reporter": self._slow_reporter(
                     self._settings.override(
                         {"slow_report_sec": self._settings.review_slow_report_sec}
@@ -2314,10 +2288,7 @@ class Application:
 
         The review prompts say "follow the format in the system prompt", so an
         empty system prompt left the engine with no format, no "do not modify"
-        rule and no persona. The original bot.py built these turns through
-        build_system_prompt with postmortem/debug_trace/format_review set, on
-        the troubleshoot channel as the owner (bot.py _run_postmortem,
-        _run_debug_trace, _run_format_review).
+        rule and no persona.
         """
         paths = self._profile.paths
         channel = self._profile.troubleshoot_channel
@@ -2328,13 +2299,12 @@ class Application:
             is_direct_message=is_direct_message_channel(channel),
         )
         # ReviewEngineCaller passes no tools, so a review runs unrestricted as
-        # the owner; the tier says that rather than readonly, which mametchi
-        # uses because its review strips tools (A12 review).
+        # the owner; the tier says that rather than readonly.
         # Worked out per call like model below: review_tasks() is cached, and
         # a value fixed here would miss a channels.json edit until a restart.
         review_tools = ToolSelection.unrestricted()
 
-        # A non-owner's review (A18) runs with that person's read-only tools,
+        # A non-owner's review runs with that person's read-only tools,
         # so its tier and reach are worked out from the requester and the
         # tools the turn actually got, not from the owner's.
         def tier(
@@ -2363,14 +2333,13 @@ class Application:
             return self._composer().compose(CompositionContext(
                 principal=reviewer,
                 # The review prompt carries the transcript; its words pick the
-                # topic knowledge, as bot.py load_persona did with the prompt.
+                # topic knowledge.
                 prompt=prompt,
                 channel_mode=config.mode if config else "default",
                 channel_slug=slug_for(channel, config),
                 # channel is left empty on purpose: a review turn has no thread
                 # of its own, so ThreadCoordsSection would print an empty
                 # thread_ts and an upload would land at the channel top level.
-                # bot.py added thread_coords only on the normal reply path.
                 is_rich=channel_is_rich(config),
                 chat_level=config.chat if config else "normal",
                 authority_granted=self.access_policy.is_full_authority(reviewer),
@@ -2436,22 +2405,17 @@ class Application:
             profile=self._profile,
             workdir=self._profile.work_root,
             system_prompt=system_prompt,
-            # 2026-11-07 오너 "권한막힌게 왜이렇게 많니". 부검 지시는 코드를 열어 보라는데
-            # 코드 위치를 work_root 로 알려 주고 실제 코드 폴더는 읽기 경로에 없어 Read 가 거부됐다.
             scoped=scoped,
             owner_tools=owner_format_tools if format_review else None,
-            # 2026-11-13 키키 대조 : persona/knowledge 가 ~/.mametchi/persona 로 가는 링크라
-            # 부검 턴의 지식 파일 Read 가 dontAsk 로 거부됐다. 일반 턴과 같은 읽기 경로를 준다.
+            # The same read paths a normal turn gets, plus the code root: a review is
+            # told the code lives there, and persona/knowledge are symlinks whose
+            # targets would otherwise be outside every allowed path.
             readable_dirs=(*self.readable_dirs, _CODE_ROOT),
             tools=review_tools,
             turn_tier=tier,
-            # 부검만 전용 모델이다 (마메치 model_for postmortem=True). 디버그
-            # 추적과 서식 점검은 보고 채널의 일반 규칙(어드바이저 실행자, 채널
-            # model, 기본 model)을 따른다. 마메치 run_claude 가 이 둘을
-            # model_for(TROUBLESHOOT_CHANNEL, is_owner) 로 고르는 것과 같다.
-            # 호출할 때마다 고른다. review_tasks() 가 캐시되므로 값으로 넘기면
-            # 보고 채널 model 이나 advisor.executor 수정이 재기동 전까지
-            # 점검에만 반영되지 않는다.
+            # Only a postmortem has its own model; trace and format reviews follow the
+            # report channel's usual rules. Chosen per call, since review_tasks() is
+            # cached and a value fixed here would miss a config edit until a restart.
             model=(
                 self._profile.primary_engine.model_for_postmortem if postmortem
                 else lambda: self.access_policy.model_for(principal)
@@ -2466,14 +2430,10 @@ class Application:
         task = self.review_tasks().get(emoji)
         if task is None:
             return
-        # The original bot.py had no permission check here (bot.py:6144), but a
-        # review runs at medium effort or higher (postmortem on the postmortem
-        # model, trace and format review on the report channel's model_for), so
-        # anyone adding the emoji repeatedly spends that. Owner and the channel's
-        # trusted_users only (사용자 결정 2026-09-18, sca-cg9).
-        # `accepts_request` on top of that: trust alone let a DM entry in the
-        # channel file hand a non-owner a conversation a normal request would
-        # have been refused in (sca-gr5n).
+        # A review is a full engine turn, so anyone adding the emoji repeatedly spends
+        # that: owner and the channel's trusted_users only. `accepts_request` on top of
+        # trust, since trust alone let a DM entry in the channel file hand a non-owner a
+        # conversation a normal request would have been refused in.
         principal = self.access_policy.principal_for(channel, by_user)
         if principal.trust is TrustLevel.GENERAL or not self.access_policy.accepts_request(
             principal
@@ -2489,7 +2449,7 @@ class Application:
                     by_user=by_user,
                     channel_name=getattr(config, "name", "") or channel,
                     rich=channel_is_rich(config),
-                    # The review runs at this person's level, not the owner's (A18).
+                    # The review runs at this person's level, not the owner's.
                     requester=principal,
                 )
             )
@@ -2617,15 +2577,15 @@ class Application:
         audit = OwnerOnlyChannelAudit(
             channels=sorted(self._settings.owner_only_channels),
             owner_user_id=self._profile.owner_user_id,
-            # controller 는 소유자와 같은 최고 권한을 받으므로 소유자 전용 채널의
-            # 정당한 멤버다. 외부인(유출 대상)으로 오탐하지 않게 함께 넘긴다.
-            # 공동 소유자도 소유자 전용 채널의 정당한 멤버다 (2026-11-18).
+            # Controllers hold the same top-level rights as the owner, and co-owners
+            # are members of an owner-only channel in their own right, so both are
+            # passed in and not flagged as outsiders.
             controller_user_ids=(
                 *self._profile.controller_user_ids, *self._profile.co_owner_user_ids,
             ),
             list_members=self._channel_members,
-            # 슬랙 멤버 목록은 봇도 사용자 ID 로 준다. 사람인지는 users.info 의
-            # is_bot 으로만 갈린다.
+            # Slack's member list gives bots as user IDs too; only users.info's is_bot
+            # tells a person from a bot.
             is_bot=self._is_bot_user,
             notify=self._notify_owner if self._profile.owner_user_id else None,
             user_name=self._names.resolve,
@@ -2665,8 +2625,8 @@ class Application:
                 return members
 
     def _is_bot_user(self, user_id: str) -> bool:
-        # 조회가 안 되면 봇으로 본다. 사람으로 보면 조회 실패가 곧 위반 경고가
-        # 되어, 고칠 것이 없는데 매 주기 알림이 나간다.
+        # A failed lookup counts as a bot: read as a person, every failure would raise a
+        # violation notice each cycle with nothing to fix.
         try:
             user = self.client.users_info(user=user_id).get("user") or {}
         except Exception as exc:  # noqa: BLE001 — 한 사람의 조회 실패가 점검을 끊으면 안 된다
@@ -2848,8 +2808,8 @@ class Application:
             f"- 복구 시각 : {datetime.now(KST).strftime('%m-%d %H:%M:%S')} KST",
         ]
         if catchup_failed:
-            # 0건과 "캐치업 자체가 실패" 는 다른 상황이다. 전자로 보이면
-            # 운영자가 그 구간이 회수됐다고 오해한다.
+            # Zero recovered and "catch-up itself failed" are different states; shown
+            # as the former, an operator reads the gap as swept.
             lines.append("- 캐치업 실패 : 끊긴 구간의 요청을 회수하지 못했습니다")
         else:
             lines.append(f"- 캐치업으로 처리한 요청 : {recovered}건")
@@ -2861,10 +2821,9 @@ class Application:
             lines += [f"- {name}" for name in broken]
             lines += ["", "도구가 빠진 채로 답하게 됩니다. 확인이 필요합니다."]
         if network_outage_sec is not None:
-            # 소켓 아래 계층(DNS/Wi-Fi)까지 닿지 않은 지속 장애는 슬랙 API 블립과
-            # 다른 사고다. 2026-11-02 의 Errno 49 처럼 프로세스는 살아 있는데
-            # 이름해석·경로가 끊긴 상황을 운영자가 구분할 수 있게 그 사실과 기간을
-            # 따로 싣는다 (G59). assemble_recovery_report 가 그 줄을 조립한다.
+            # A sustained outage below the socket (DNS/Wi-Fi) is a different fault from
+            # a Slack API blip: the process is alive while name resolution or routing
+            # is gone, so the fact and its duration are reported on their own line.
             lines += [
                 "",
                 assemble_recovery_report(
@@ -2881,11 +2840,9 @@ class Application:
         if outage_sec is not None:
             # A report left unsent during a restart is most often the restart
             # announcement itself, which failed because the socket was unstable
-            # -- exactly the instability this recovery resolves. Flush it now,
-            # in the same tick, instead of leaving it for the independent
-            # pending_report runner (up to its interval later). Matches
-            # bot.py:11147-11148, where the health loop flushes before catch-up
-            # (the fix for a 2026-08-26 report that sat unsent for 139 minutes).
+            # -- exactly the instability this recovery resolves. Flush it now, in the
+            # same tick, instead of leaving it for the independent pending_report
+            # runner, which would hold it for up to its own interval.
             self.pending_report().flush()
             # events during the outage never re-arrive via the socket, so we
             # must catch up now or lose them permanently
@@ -2894,10 +2851,9 @@ class Application:
             # recovery can never be re-detected. The owner notification must
             # go out even if catch-up throws — otherwise a catch_up exception
             # swallows the only signal that the outage happened at all.
-            # A Slack-API outage that outlasts capture_after_sec is, by the
-            # 2026-11-02 incident's logic, long past a transient API blip and
-            # most likely network-level (DNS/Wi-Fi). Flag it so the recovery
-            # report names that layer; a short blip stays a plain reconnect.
+            # An outage that outlasts capture_after_sec is past a transient API blip
+            # and most likely network-level (DNS/Wi-Fi). Flag it so the recovery report
+            # names that layer; a short blip stays a plain reconnect.
             network_outage_sec = (
                 outage_sec
                 if self._network_escalation.needs_capture(

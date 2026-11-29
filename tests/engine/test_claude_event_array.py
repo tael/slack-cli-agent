@@ -84,7 +84,6 @@ HANDOFF = "마메치에게 맡겼습니다.\n[[RECIPIENT:BOT:U0BS6LBPHJ6]]"
 
 
 def test_수신자_표식_답_뒤의_침묵은_앞_답을_최종_답으로_쓴다() -> None:
-    # 2026-11-15 휴가 위임 거짓 보고
     stdout = json.dumps([
         {"type": "system", "subtype": "init", "session_id": "sess-abc"},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": HANDOFF}]}},

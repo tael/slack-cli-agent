@@ -29,11 +29,10 @@ class HelpCommand(AdminCommand):
         )
 
 
-# Channel mode as the user sees it. The stored value is a code-internal
-# name and shouldn't reach the user.
+# The stored value is a code-internal name and shouldn't reach the user.
 _MODE_LABELS = {"": "기본", "agent_coach": "코치", "api_helpdesk": "연동 API", "private": "비공개"}
 
-# Session scope as the user sees it, same reason as _MODE_LABELS.
+# Same reason as _MODE_LABELS.
 _SCOPE_LABELS = {"channel": "채널", "thread": "스레드"}
 
 
@@ -120,7 +119,7 @@ class EngineStatusCommand(AdminCommand):
 
 
 class InflightStatusCommand(AdminCommand):
-    """Lists the requests being handled right now (B51).
+    """Lists the requests being handled right now.
 
     Reads the state snapshot the worker writes, not memory: the worker's
     in-flight registry lives in another process and the socket side can't

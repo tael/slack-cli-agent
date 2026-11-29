@@ -1,8 +1,6 @@
 """Catches a reply that refers back to a cited location by its line number.
 
-2026-11-17 private-taeil: a reply listed `PERSONA.md:127` and `PERSONA.md:159`
-as labels, then wrote "127 때문에 넓게 확인해야 함" and "159 쪽이 밀렸음" in the
-body. The owner reads "127" as an identifier with no meaning attached and has
+The owner reads a bare "127" as an identifier with no meaning attached and has
 to scroll back to the label to decode the sentence. The fix is to name the rule
 by what it says, so the sentence stands on its own.
 
@@ -25,20 +23,15 @@ from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard, R
 
 log = logging.getLogger(__name__)
 
-# `PERSONA.md:127`, `src/core/pipeline.py:1629`, `bot.py:8249-8255`
 LABEL_RE = re.compile(
     r"(?P<label>[\w./-]+\.(?:md|markdown|py|json|jsonl|ya?ml|toml|txt|sh|ts|tsx|js|sql)):(?P<line>\d{1,6})"
 )
 _CODE_RE = re.compile(r"```.*?```|`[^`\n]*`|<?https?://\S+>?", re.DOTALL)
 
-# A two-digit number standing alone is a measurement far more often than a
-# line reference: scanning 50 archived reply files, every bare match below
-# this bound was a count or a duration (08-20 의 "1초", "12", "88", "4 커밋"),
-# so only three-digit-and-up line numbers are checked.
+# A standalone two-digit number is usually a quantity, not a line reference.
 MIN_LINE = 100
-# How far from its label a bare number still reads as that label. The
-# 2026-11-17 case had 190 characters between them; a number further off in a
-# long reply is its own value, not shorthand for the citation.
+# How far from its label a bare number still reads as that label. A number
+# further off in a long reply is its own value, not shorthand for the citation.
 MAX_DISTANCE = 1500
 
 

@@ -105,7 +105,6 @@ def test_읽을_수_없는_파일은_그_항목만_거부한다(tmp_path):
     assert [r.name for r in load.rejected] == ["bin"]
 
 
-# ---- health
 
 def _src(**over: str):
     return parse_source(_text(**over), "web", Path("x"))
@@ -162,7 +161,6 @@ def test_꺼진_소스는_점검하지_않는다():
     assert r.status == "skip" and "enabled" in r.detail
 
 
-# ---- 1회 점검 (유도 시험 포함)
 
 def test_점검은_실패가_있으면_exit_1(tmp_path):
     _put(tmp_path / "sources", "web", _text())

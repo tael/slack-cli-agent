@@ -51,7 +51,6 @@ class TestFindBareRefs:
         assert find_bare_refs("PERSONA.md:127 확인. `head -127` 로 봤다") == {}
 
     def test_two_digit_line_is_not_checked(self) -> None:
-        # 50개 응답 아카이브 스캔에서 두 자리 단독 숫자는 모두 수치였다.
         assert find_bare_refs("engine/environment.py:88 을 봤다. 전체 88 가운데 일부다") == {}
 
     def test_slash_separated_series_is_not_a_reference(self) -> None:

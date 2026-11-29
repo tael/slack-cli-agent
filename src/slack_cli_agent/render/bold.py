@@ -2,8 +2,8 @@
 
 CommonMark closes ** only when it is right-flanking: a closing ** right after
 punctuation must be followed by whitespace or punctuation. "**8%**였고" fails
-that test and Slack shows the asterisks (2026-11-27). Moving the edge
-punctuation outside the span keeps the text and makes the delimiters valid.
+that test and Slack shows the asterisks. Moving the edge punctuation outside
+the span keeps the text and makes the delimiters valid.
 """
 
 from __future__ import annotations

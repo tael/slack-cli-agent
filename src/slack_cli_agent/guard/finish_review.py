@@ -1,8 +1,7 @@
 """Stop-hook judgments that catch a turn ending without doing the work.
 
-Ports the *common* judgments from mametchi's finish_work_hook.py (read-only
-reference at ~/.mametchi/finish_work_hook.py) as an engine built-in, so a bot
-built from this repo gets end-of-turn review with zero profile config:
+The *common* judgments as an engine built-in, so a bot built from this repo
+gets end-of-turn review with zero profile config:
 
 - gave_up: said a lookup failed and never tried it again
 - not_opened: said it skipped opening something it could have opened
@@ -15,35 +14,16 @@ built from this repo gets end-of-turn review with zero profile config:
   the advisor this turn
 - verify: flags fact sentences the turn's own tool results don't support
 
-Domain-specific judgments (mametchi's lastmile enum codes, Snowflake vs.
-lastmile freshness, AWS profile fan-out, 5-why causal-chain grading, ...)
-are deliberately left out. They don't generalize past one organization's
-systems, so they belong in a profile plugin that calls
-``registry.register(name, check, guidance)`` on `default_registry` (or
-builds its own `JudgmentRegistry`), the same extension shape
-engine/environment.py's `EngineEnvironmentPolicyRegistry` already uses.
+Domain-specific judgments are deliberately left out. They don't generalize
+past one organization's systems, so they belong in a profile plugin that
+calls ``registry.register(name, check, guidance)`` on `default_registry`
+(or builds its own `JudgmentRegistry`).
 
 Every judgment is a plain function over `Turn`/`ToolCall` value objects,
 not a transcript parser — building a `Turn` from a real Claude Code
 transcript (JSONL rows read from the Stop hook's `transcript_path`) is a
 separate, thin step (`turn_from_transcript_rows`) so the judgments
 themselves are trivial to unit test without a transcript file on disk.
-
-Wiring note for whoever wires this into engine/claude.py's hook settings
-(ownership.md: B4, after this module lands): the Stop hook process should
-1. read the hook JSON from stdin (`session_id`, `transcript_path`,
-   `last_assistant_message`),
-2. build a `Turn` via `turn_from_transcript_rows`,
-3. compute `seconds_left` via `time_left(os.environ)` and `block_count`
-   from wherever the per-turn block counter is persisted (mametchi keyed
-   it by session_id + first row's uuid, under its own state dir — this
-   module takes no position on where that file lives, since this repo
-   has no state-dir convention of its own yet),
-4. call `decide(turn, block_count=..., seconds_left=...)`, and
-5. print `decision.to_hook_json()` (nothing when it's `{}`) to stdout.
-TURN_DEADLINE/TURN_DEADLINE_MONO and POST_CHANNEL need to reach that
-process; engine/environment.py's `ClaudeEnvironmentPolicy` now allowlists
-them.
 """
 
 from __future__ import annotations
@@ -65,9 +45,6 @@ from slack_cli_agent.guard import pending_ledger as _ledger
 from slack_cli_agent.guard.plan_start import result_event
 from slack_cli_agent.guard.pretool.plan_gate import intake_view
 
-#: Absolute path to this file. A real wiring (see module docstring) invokes
-#: this module as a standalone script the same way
-#: observability/progress_hook.py's HOOK_SCRIPT is invoked for PreToolUse.
 HOOK_SCRIPT = Path(__file__).resolve()
 
 #: Claude Code re-injects a blocked Stop hook's own `reason` text as a
@@ -76,17 +53,10 @@ HOOK_SCRIPT = Path(__file__).resolve()
 #: boundaries / block counting on every single block.
 STOP_HOOK_FEEDBACK_PREFIX = "Stop hook feedback"
 
-#: A line that is nothing but a `[[TAG]]` marker — never part of the prose
-#: a judgment reads.
 _TAG_LINE = re.compile(r"^\s*\[\[[^\]]*\]\]\s*$")
 #: Quoted spans are usually a reply *naming* a forbidden phrase ("the banned
 #: line was X"), not using it — judgments strip these out first.
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”|\'[^\'\n]*\'')
-
-
-# --------------------------------------------------------------------------
-# Value objects
-# --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -108,8 +78,7 @@ class Turn:
     """
 
     answer: str
-    #: The text the person asked this turn. Only `absence_unopened` reads
-    #: it (it needs to know whether *they* said something was ready).
+    #: The text the person asked this turn.
     user_prompt: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     #: False for a transcript-less turn (e.g. a DM notice sent with
@@ -121,18 +90,15 @@ class Turn:
     #: concern — the caller resolves it and passes the answer in.
     is_advisor_channel: bool = False
     #: Whether this channel requires a code lookup before a doc-based answer
-    #: ships (G13). Resolved by the caller from channel config, same split as
-    #: `is_advisor_channel` — this module only reads the already-resolved fact.
+    #: ships. Resolved by the caller from channel config.
     is_code_first_channel: bool = False
     #: True only for the configured owner's own turn. Authorization carried
     #: by another user must never unlock an external write.
     is_owner_turn: bool = False
-    #: The knowledge-file text this turn's system prompt actually carried
-    #: (KnowledgeSection's rendered output, handed over by the engine through
-    #: KNOWLEDGE_FILE_ENV). Only `verify` reads it: a code table or mapping
-    #: the bot answered from is in the prompt, not in any tool result, and
-    #: without it the check flagged those sentences as unsupported
-    #: (2026-11-10: dispatch_policy 4 = LEGACY_AI, status 4 = 배송완료).
+    #: The knowledge-file text this turn's system prompt actually carried,
+    #: handed over by the engine through KNOWLEDGE_FILE_ENV. Only `verify`
+    #: reads it: a code table or mapping the bot answered from is in the
+    #: prompt, not in any tool result.
     knowledge: str = ""
     #: TURN_TIER owner_trusted: the owner's DM or a full_authority channel.
     is_full_authority: bool = False
@@ -146,11 +112,6 @@ class Finding:
     name: str
     detail: str
     guidance: str
-
-
-# --------------------------------------------------------------------------
-# Transcript -> Turn
-# --------------------------------------------------------------------------
 
 
 def _message_text(entry: Mapping[str, object]) -> str:
@@ -245,8 +206,7 @@ def turn_from_transcript_rows(
 
     `last_assistant_message` takes priority when the hook payload already
     carries one (Claude Code's Stop event provides it); otherwise this
-    falls back to scanning the transcript itself, same as mametchi's hook
-    does when that field is absent.
+    falls back to scanning the transcript itself.
     """
     this_turn = rows_since_last_human_input(rows)
     answer = last_assistant_message if last_assistant_message is not None else _last_assistant_text(this_turn)
@@ -278,25 +238,16 @@ def _input_blob(input_mapping: Mapping[str, object]) -> str:
         return str(input_mapping)
 
 
-# --------------------------------------------------------------------------
-# offer — ended by offering the next step instead of doing it
-# --------------------------------------------------------------------------
-
 _OFFER_RE = re.compile(
-    # 2026-11-20: "궁금하면 그 부분만 조회해서 답함" ended a reply by asking the
-    # owner to re-request a lookup this turn could have run. "궁금하면"/"원하면"
-    # and the 요약체 endings ("답함", "조회함") were both missing here.
     r"(원하시면|원하면|필요하시면|필요하면|궁금하면|궁금하시면|말씀 주시면|말씀해 주시면|알려주시면|알려주면)[^\n]*?"
     r"(볼게요|드릴게요|할게요|하겠습니다|드리겠습니다|보겠습니다|이어서|확인해|조사해|파볼"
     r"|말씀해\s*주세요|말씀\s*주세요|답함|답하겠|조회함|조회해|확인함|알려드림|정리함)"
     r"|(더|이어서|추가로|바로)[^\n]{0,20}?(확인|조사|살펴|파|찾아|조회)\S*\s*(볼까요|드릴까요|할까요)"
     r"|(돌려|집계해|확인해|조회해|찾아|살펴|분석해|대조해|재\s?볼|모으면|모아\s?보면)"
     r"[^\n]{0,6}?(볼\s?수\s?있어요|볼\s?수\s?있습니다|잴\s?수도\s?있어요|잴\s?수\s?있어요"
-    # 2026-11-10 : 명사형 요약체 답("~볼 수 있음")도 같은 제안형 마무리로 본다
+    # 명사형 요약체 답("~볼 수 있음")도 같은 제안형 마무리로 본다
     r"|볼\s?수\s?있음|잴\s?수\s?있음)"
-    # 2026-11-26 : "진행해도 되는지 확인 필요함", "다음 턴에 이어서 진행함" 으로
-    # 복구 가능한 노트 정리를 승인 요청이나 다음 턴으로 넘겼다. 소유자가 두 번
-    # 지적해서야 시작했다. 승인 요청형과 이월형 마무리를 같은 제안형으로 본다.
+    # 승인 요청형과 이월형 마무리를 같은 제안형으로 본다
     r"|(진행|반영|적용|시작|수정|처리)\s?(해도|할지|할까)[^\n]{0,15}(확인\s?필요|여부|말씀|알려|물어)"
     r"|다음\s?(턴|번)에\s?(이어서|진행|처리|마저)"
 )
@@ -316,13 +267,8 @@ def offer(turn: Turn) -> str | None:
     return None
 
 
-# --------------------------------------------------------------------------
-# named_turn — a turn's role described by a person's name
-# --------------------------------------------------------------------------
-
 #: "<이름>님 턴" names the person instead of the role. The owner is profile
-#: config, not a fixed person, so turn tiers are written as 오너 턴 / 요청자 턴
-#: (2026-11-09 private-taeil: the owner was named in a turn-tier explanation).
+#: config, not a fixed person, so turn tiers are written as 오너 턴 / 요청자 턴.
 _NAMED_TURN_RE = re.compile(r"[가-힣A-Za-z]{2,10}님\s?(?:의\s?)?턴")
 
 
@@ -353,13 +299,8 @@ def named_turn(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     return None
 
 
-# ---------------------------------------------------------------------------
-# retired_name — the answer names a retired bot nobody asked about
-# ---------------------------------------------------------------------------
-#: 2026-11-23 private-taeil 오너 지시 "데이전트는 폐기됨. 자꾸 언급하지 않도록".
-#: 폐기 직후 묻지 않은 답에 "## 데이전트 상태" 절이 붙었다. 이름 목록은
-#: 프로필 데이터라 코드에 박지 않고 봇 상태 디렉터리의 retired_names.txt
-#: (한 줄에 하나, # 주석) 에서 읽는다. 상태 디렉터리는 SCA_STATE_DIR.
+#: 폐기된 이름 목록은 프로필 데이터라 코드에 박지 않고 상태 디렉터리의
+#: retired_names.txt (한 줄에 하나, # 주석) 에서 읽는다.
 RETIRED_NAMES_FILE = "retired_names.txt"
 STATE_DIR_ENV = "SCA_STATE_DIR"
 
@@ -393,20 +334,6 @@ def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None
             return name
     return None
 
-
-# --------------------------------------------------------------------------
-# fix_unverified — "재발방지/해결" claimed without proof the fix holds
-# --------------------------------------------------------------------------
-# 2026-11-23 private-taeil 오너 지시 "재발방지를 제대로 못하는 문제를 재발방지해".
-# 15:39 MB-peteam ssh 거부 건을 "해결함" 으로 보고했다. 실제로 한 일은 지식 파일
-# 한 줄 추가뿐이었고, 고친 뒤 원래 거부된 호출 형태(주소 직접 지정)를 다시 실행하지
-# 않았다. 15:43 재시험에서 같은 호출이 그대로 거부됐다. 세 가지를 막는다.
-#   doc_only    : 고친 대상이 지침·지식·메모리 파일뿐인데 재발방지·막았다고 씀
-#   no_recheck  : 마지막 수정 뒤에 다시 실행한 확인 호출이 없음
-#   target_miss : 요청에 적힌 실패 대상(호스트, IP, 식별자)을 수정 뒤 호출에 넣지 않음
-#   target_bypass : 대상은 넣었지만 처음 실패한 형태가 아니라 우회 옵션(-F, -i, -S,
-#                   -o IdentityFile)을 붙여서만 다시 돌림. 2026-11-23 "끝까지 해결해" 로
-#                   15:53 답이 남긴 공백을 막는다. 우회로 붙으면 원래 형태는 여전히 거부된다
 
 _FIX_CLAIM_RE = re.compile(
     r"재발\s?방지(?!\s?(?:를|가)?\s?(?:못|안|않|되지|하지|없))"
@@ -456,7 +383,7 @@ def fix_unverified(turn: Turn) -> str | None:
     calls = turn.tool_calls
     writes = [(i, t) for i, c in enumerate(calls) if (t := _write_target(c)) is not None]
     if not writes:
-        return None  # 이 턴에 고친 것이 없으면 이 판정 대상이 아니다
+        return None
     if all(_DOC_PATH_RE.search(t) and "\n" not in t and len(t) < 300 for _, t in writes):
         return f'doc_only:"{claim.group(0)}"'
     last = writes[-1][0]
@@ -482,10 +409,6 @@ def fix_unverified(turn: Turn) -> str | None:
     return None
 
 
-# --------------------------------------------------------------------------
-# handoff — handed off to a person without a real permission wall
-# --------------------------------------------------------------------------
-
 _HANDOFF_WALL_RE = re.compile(r"권한\s?밖|이\s?턴[^.\n]{0,12}(?:할\s?수\s?없|안\s?돼|불가)")
 _HANDOFF_ASK_RE = re.compile(
     r"(?:요청해\s?주세요|요청해\s?주시|문의해\s?주세요|확인해\s?주세요|확인을\s?요청해\s?주|"
@@ -493,10 +416,9 @@ _HANDOFF_ASK_RE = re.compile(
 )
 #: Claude Code's own tool-permission denial strings, plus the Korean
 #: equivalents a bot might render them as. Not AWS- or any-vendor-specific.
-# 2026-11-06: Codex reports a sandbox refusal as ``patch rejected: writing
-# is blocked by read-only sandbox; rejected by user approval settings``.
-# It contains neither the old ``permission denied`` phrase nor a successful
-# tool result, so the refusal used to pass the end-of-turn review.
+# Codex reports a sandbox refusal as ``patch rejected: writing is blocked by
+# read-only sandbox; rejected by user approval settings``, which carries no
+# ``permission denied`` phrase.
 _DENIED_RE = re.compile(
     r"has been denied|Permission to use|권한이 거부|permission denied|"
     r"writing is blocked by [^\n]*sandbox|rejected by user approval settings",
@@ -513,8 +435,8 @@ def handoff(turn: Turn) -> str | None:
     answer = turn.answer
     if not answer:
         return None
-    # 2026-11-26: on a full-authority turn a guard denial is the cue to find
-    # another path in the same turn, not a reason to hand the call back.
+    # On a full-authority turn a guard denial is the cue to find another path
+    # in the same turn, not a reason to hand the call back.
     if not turn.is_full_authority and any(_DENIED_RE.search(call.result) for call in turn.tool_calls):
         return None
     lines = [line for line in answer.splitlines() if line.strip() and not _TAG_LINE.match(line)]
@@ -524,13 +446,6 @@ def handoff(turn: Turn) -> str | None:
         if _HANDOFF_ASK_RE.search(window):
             return window.strip()[:140]
     return None
-
-
-# --------------------------------------------------------------------------
-# left_pending / ledger_unworked — work left open on an owner turn
-# (2026-11-26 shinji: "정해 주면 진행함", "남은 일 3건임" passed every judgment
-# and each owner push moved the bot one step; see guard/pending_ledger)
-# --------------------------------------------------------------------------
 
 
 def left_pending(turn: Turn) -> str | None:
@@ -565,22 +480,14 @@ def ledger_unworked(turn: Turn) -> str | None:
     return " | ".join(turn.pending_ledger)[:400]
 
 
-# --------------------------------------------------------------------------
-# gave_up — said a lookup failed and never tried it again
-# --------------------------------------------------------------------------
-
 #: gave_up blocks a turn at most this many times; see gave_up().
 GAVE_UP_MAX_BLOCKS = 1
-#: 2026-11-20: the summary-style endings the persona asks for ("확인 못 함",
-#: "조회하지 않아 확인 못 함") never matched the "하지 못" form, so a reply that
-#: skipped four lookups it could have run went out unflagged. The owner's
-#: reading: "확인해 봐 -> 확인 못 했다" hands the lookup back to the asker.
-#: "안 함"/"않아" are included because not trying reads the same to the asker
-#: as trying and failing.
+#: Summary-style endings ("확인 못 함", "조회하지 않아 확인 못 함") count too: not
+#: trying reads the same to the asker as trying and failing.
 #: The 못 함/안 함/불가 forms take a particle when they name an earlier state
-#: instead of declaring one now ("확인 못 함으로 넘겼던 두 건을 조회했고"). Those
-#: are reports of a lookup already done — without this exclusion the judgment
-#: fires on the very answer that went back and ran the lookup.
+#: instead of declaring one now ("확인 못 함으로 넘겼던 두 건을 조회했고"), which is a
+#: report of a lookup already done — without the exclusion the judgment fires on
+#: the very answer that went back and ran the lookup.
 _GAVE_UP_RE = re.compile(
     r"(조회|확인|열람)"
     r"(하지\s?못|하지\s?않아|할 수 없었"
@@ -600,24 +507,11 @@ def gave_up(turn: Turn) -> str | None:
     match = _GAVE_UP_RE.search(_QUOTED.sub("", answer))
     if not match:
         return None
-    # 2026-11-09: the old exemption ("any tool called twice") let every turn
-    # with two Bash calls through. guchipachi ran four ssh lookups on the same
-    # stale session file and shipped "현재 사용량은 확인하지 못했습니다"; one
-    # more lookup 18 seconds later found the live value. Bash is too generic
-    # for a call count to mean "tried another way", so the phrase now always
-    # flags, and decide() blocks it once only (GAVE_UP_MAX_BLOCKS): the rewrite
-    # either retries and drops the phrase, or keeps it and is let through.
+    # Bash is too generic for a call count to mean "tried another way", so the
+    # phrase always flags and decide() blocks it once only (GAVE_UP_MAX_BLOCKS).
     return match.group(0)
 
 
-# --------------------------------------------------------------------------
-# stopped_unfinished — ended a do-it task with "couldn't / no means"
-# (2026-11-04 TOP40 구독 해지 : "구독 삭제는 아직 실행하지 못했습니다. Tableau에
-# 로그인할 수단이 없어서예요" 로 끝났다. 실제로는 SSO 로그인이 됐고 막힘은 권한이었다)
-# --------------------------------------------------------------------------
-
-# 2026-11-06: "마메치 실제 경로 시험은 끝내지 못했어요" 가 위 동사 목록에 없어
-# 통과했다. 시험, 검증, 점검, 완료와 "끝내지 못", "마치지 못" 문형을 더한다.
 _STOPPED_RE = re.compile(
     r"(실행|처리|삭제|해지|진행|반영|적용|전환|시험|테스트|검증|점검|완료)"
     r"(하지 못|할 수 없|을 못|를 못|못\s?했)[^\n]{0,20}"
@@ -636,10 +530,6 @@ def stopped_unfinished(turn: Turn) -> str | None:
     match = _STOPPED_RE.search(_QUOTED.sub("", answer))
     return match.group(0) if match else None
 
-
-# --------------------------------------------------------------------------
-# redundant_approval — asked again after the owner already authorized work
-# --------------------------------------------------------------------------
 
 _PAST_CONVERSATION_END = "===== 여기까지가 지난 대화다 ====="
 _CURRENT_SLACK_LINE_RE = re.compile(
@@ -699,13 +589,6 @@ def redundant_approval(turn: Turn) -> str | None:
     return match.group(0) if match else None
 
 
-# --------------------------------------------------------------------------
-# unable_unlooked — claimed "can't see / can't tell" with zero tool calls
-# (2026-11-10 sandbox-rnd 19:01 : "새 이미지는 직접 볼 수 없어 평가는 못 함" 을
-# 도구 호출 0회로 냈다. users.info → image_512 → curl → Read 로 열 수 있었다.
-# 2026-11-11 재생 시험에서 기존 검사 8종 모두 None 이었다)
-# --------------------------------------------------------------------------
-
 #: An inability claim. The judgment's weight is on "zero tool calls this
 #: turn", not on this list: any turn that called a tool at all passes, so the
 #: list only has to catch how an inability is phrased, not every variant of
@@ -737,16 +620,10 @@ def unable_unlooked(turn: Turn) -> str | None:
     return None
 
 
-# --------------------------------------------------------------------------
-# not_opened — admitted skipping an open it could have done
-# --------------------------------------------------------------------------
-
 _NOT_OPENED_RE = re.compile(r"(열어\s?보지|읽어\s?보지|열람하지|열지|읽지)\s*(않|못)[^\n]{0,30}")
 _NOT_OPENED_TARGET_RE = re.compile(r"(판단|대조|확인|본문|내용|완료조건|있는지|없는지|안내)")
-#: 2026-11-06 : "원본 메시지를 열어 보지 않아 이름까지는 모릅니다" 는 위 대상 단어가 없어
-#: 통과했고, 구치파치가 원본을 열지 않은 채 "워크플로나 예약 발송" 추정을 게시했다.
-#: 원본, 원문, 첨부를 열지 않았다고 과거형으로 자백하거나 그래서 모른다고 쓴 문장도 잡는다.
-#: 두 봇 감사 로그 답 5,342건 재생에서 추가로 잡힌 11건이 모두 실제 미열람 자백이었다.
+#: A past-tense confession carries no target word of its own ("원본 메시지를 열어
+#: 보지 않아 이름까지는 모릅니다"), so it is matched separately.
 _NOT_OPENED_PAST_RE = re.compile(
     r"(열어\s?보지|읽어\s?보지|열람하지|열지|읽지)\s*(않았(?!다고|다는)|않아서|않아\s|못했(?!다고|다는)|못해|못한|않음|못함)[^\n]{0,30}"
 )
@@ -774,10 +651,6 @@ def not_opened(turn: Turn) -> str | None:
         return match.group(0)
     return None
 
-
-# --------------------------------------------------------------------------
-# absence_unopened — told "it's ready", answered "nothing's there", opened nothing
-# --------------------------------------------------------------------------
 
 _READY_RE = re.compile(
     r"(수집\s?되었|수집\s?됐|수집했|수집한|올라왔|올려\s?뒀|올렸으니|업로드\s?됐|업로드\s?되었|받아\s?뒀|받았으니|"
@@ -816,21 +689,15 @@ def absence_unopened(turn: Turn) -> str | None:
     return None
 
 
-# --------------------------------------------------------------------------
-# advisor_skipped — gave a decision in an advisor channel, skipped the advisor
-# --------------------------------------------------------------------------
-
 _DECISION_MARK_RE = re.compile(
     r"^\s*#{1,4}\s*(제안|추천|옵션|방안|비교|선택지)|^\s*\|\s*(번호|옵션|방안)\s*\|", re.MULTILINE
 )
 _ASK_LINE_RE = re.compile(r"^[ \t]*\[\[ASK\]\][ \t]*$", re.MULTILINE)
 
 
-#: A Bash call that ran the claude CLI with `--model <...advisor...>`. Some
-#: sessions run with the Agent tool disabled (2026-11-06 private-taeil: "Agent
-#: is disabled for this session"), so the advisor was called through the CLI
-#: and the old Agent/Task-only check blocked the answer three times with no
-#: way to pass. A CLI call with the advisor model is the same advisor call.
+#: A Bash call that ran the claude CLI with `--model <...advisor...>`. A session
+#: with the Agent tool disabled can only reach the advisor through the CLI, and
+#: that call counts as the same advisor call.
 _CLI_ADVISOR_RE = re.compile(r"\bclaude\b[^\n|;&]*--model[ =]\S*")
 
 
@@ -855,10 +722,6 @@ def advisor_skipped(turn: Turn, *, advisor_model_hint: str = "fable") -> bool:
     return not any(_is_advisor_call(call, advisor_model_hint) for call in turn.tool_calls)
 
 
-# --------------------------------------------------------------------------
-# code_first — answered from docs alone where the channel wants code first
-# --------------------------------------------------------------------------
-
 #: Default signals for "the answer leans on a document". A doc-source MCP
 #: tool (notion.*) or a doc link in the answer. These are organization-neutral
 #: defaults — a profile plugin that uses a different doc store can register a
@@ -876,8 +739,7 @@ _CODE_HOST_LINK_RE = re.compile(r"github\.com/", re.IGNORECASE)
 _CODE_BASH_RE = re.compile(r"(?:^|[\s;&|(])(?:gh|git)\s|/Projects/|_read\.sh\b")
 _CODE_PATH_RE = re.compile(r"/Projects/")
 #: Doc words that, when they open the first paragraph, mark a doc-centered
-#: answer even if a code-host link appears first by position
-#: (mametchi code_first_hook.py DOC_WORDS, the 2026-10-23 reproduction).
+#: answer even if a code-host link appears first by position.
 _DOC_WORD_RE = re.compile(r"트래커|노션|notion|PRD|문서", re.IGNORECASE)
 
 
@@ -932,10 +794,6 @@ def code_first_doc_only(turn: Turn) -> str | None:
     return " / ".join(missing)
 
 
-# --------------------------------------------------------------------------
-# denied_unretried — a tool denial that was never retried another way
-# --------------------------------------------------------------------------
-
 _UNCONFIRMED_RE = re.compile(
     r"(확인하지 못|확인되지 않|확인 못|조회하지 못|막혀 있|조회가 막|권한이 없|"
     r"반영되지 않|계속 차단|쓰기가 [^.\n]{0,12}차단|확인\s?불가|조회\s?불가)"
@@ -963,10 +821,8 @@ def denied_unretried(turn: Turn) -> str | None:
         targets = _call_targets(call)
         if not targets:
             continue
-        # A second call that is denied in the same way is not recovery.  The
-        # old check counted the call itself and let "retried twice, still
-        # blocked" ship as a finished answer.  Require a later non-denied
-        # result for the same target before treating the refusal as handled.
+        # A second call denied in the same way is not recovery, so require a
+        # later non-denied result for the same target.
         recovered = any(
             (_call_targets(other) & targets)
             and bool(other.result.strip())
@@ -978,10 +834,6 @@ def denied_unretried(turn: Turn) -> str | None:
     return None
 
 
-# --------------------------------------------------------------------------
-# verify — fact sentences this turn's own tool results don't support
-# --------------------------------------------------------------------------
-
 _CLAIM_MARK_RE = re.compile(
     r"원인|원천|때문|읽어|읽는|참조|수집|계산|적재|계보|합계|비율|건수|\d{2,}|[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+"
 )
@@ -992,45 +844,23 @@ _NUM_RE = re.compile(r"(?<![\w.])\d(?:[\d,]*\d)?(?:\.\d+)?")
 #: Below this length, needs_verification() doesn't bother — a short answer
 #: has no room for an unsupported claim worth flagging, and running the
 #: check on every reply costs a model call and a rewrite round trip.
-#: mametchi raised this 200 -> 400 after the median reply time tripled from
-#: block-then-rewrite loops on short answers.
 VERIFY_MIN_LEN = 400
 #: Length is the wrong gate for one shape of claim: a self-assessment ratio
 #: ("준수율이 아직 100%가 아님", "정확도 24/24") fits in one short line and is
-#: exactly the sentence no tool result backs. 2026-11-20 a 300-char reply
-#: asserted an unmeasured compliance rate and cited an unrelated benchmark as
-#: its evidence; needs_verification() skipped it on length alone. Answers
-#: matching this run the check regardless of length.
+#: exactly the sentence no tool result backs, so an answer matching this runs
+#: the check whatever its length.
 _SELF_RATE_RE = re.compile(
     r"(?:준수율|정확도|성공률|품질\s*점수|재현율|일치율)"
     r"|(?<![\w.])\d{1,3}(?:\.\d+)?\s*(?:%|퍼센트)"
     r"|(?<![\w.])\d{1,4}\s*/\s*\d{1,4}(?![\w.])"
 )
 #: The verify judgment blocks a turn at most this many times before the
-#: `prior_flagged` filter starts. 2026-11-06:
-#: with 1, the rewrite after the first block was never checked, and
-#: guchipachi's rewrite swapped the flagged claims for new unqueried
-#: guesses ("워크플로나 예약 발송") that went out unverified. 2 checks the
-#: rewrite once, matching mametchi's finish_work_hook.
+#: `prior_flagged` filter starts.
 VERIFY_MAX_BLOCKS = 1
-#: 2026-11-11 (orchestration D): lowered 2 -> 1. From 11-10 21:00 to 11-11
-#: 18:00 the model check blocked 146 of 150 runs; 75 checks of a rewrite
-#: blocked again, and 182 of the 278 sentences they flagged were already in
-#: the blocked draft (the check returns at most three per run, so the rest
-#: surfaced one rewrite later). Past this count the check now blocks only on
-#: sentences that are new in the rewrite (`prior_drafts`) and were not
-#: flagged before (`prior_flagged`).
-#: 2026-11-10: past VERIFY_MAX_BLOCKS the model check used to be skipped
-#: outright, and a rewrite carrying a stale knowledge-file line ("사무실 IP
-#: 는 API허브에서 차단 중") went out unchecked. Now the check keeps running up
-#: to this hard cap, but past VERIFY_MAX_BLOCKS it blocks only on sentences
-#: no earlier block in the same turn flagged (`prior_flagged`), so a rewrite
-#: can't keep bouncing on the same claim.
-#: 2026-11-10: lowered 4 -> 2. 76% of one day's 368 checks blocked, and each
-#: block made the rewrite run more lookups and add new derived sentences that
-#: drew the next block; finish_review took 30% of 7 days' turn time.
-#: SCA_FINISH_VERIFY_MAX_BLOCKS=4 restores the old cap
-#: (resolve_verify_max_blocks).
+#: Hard cap on verify blocks. Past VERIFY_MAX_BLOCKS the check keeps running
+#: rather than being skipped, but blocks only on sentences new in the rewrite
+#: (`prior_drafts`) that no earlier block flagged (`prior_flagged`), so a
+#: rewrite can't keep bouncing on the same claim.
 VERIFY_HARD_MAX_BLOCKS = 2
 #: Env var that overrides VERIFY_HARD_MAX_BLOCKS.
 VERIFY_MAX_BLOCKS_ENV = "SCA_FINISH_VERIFY_MAX_BLOCKS"
@@ -1065,10 +895,9 @@ def needs_verification(answer: str) -> bool:
     stripped = body.strip()
     if not stripped:
         return False
-    # The publisher's footer (slack/publisher.py) is quoted lines carrying its
-    # own numbers ("캐시 적중률 : 64퍼센트", "토큰 : 127,230개"). Those are
-    # measured by the publisher, not claimed by the model, so a quoted line
-    # never triggers the self-assessment gate.
+    # The publisher's footer arrives as quoted lines carrying its own numbers,
+    # measured by the publisher rather than claimed by the model, so a quoted
+    # line never triggers the self-assessment gate.
     prose = "\n".join(line for line in stripped.splitlines() if not line.lstrip().startswith(">"))
     if _SELF_RATE_RE.search(prose):
         return True
@@ -1076,10 +905,9 @@ def needs_verification(answer: str) -> bool:
 
 
 #: `answer, evidence text -> unsupported sentences`. The engine's Stop hook
-#: uses `ModelClaimVerifier` (a nested `claude -p` call, ported from
-#: mametchi's unsupported_claims()); `heuristic_claim_verifier` is the
-#: subprocess-free default of the pure `unsupported_claims()` function so
-#: unit tests never spawn a model.
+#: uses `ModelClaimVerifier` (a nested `claude -p` call);
+#: `heuristic_claim_verifier` is the subprocess-free default of the pure
+#: `unsupported_claims()` function so unit tests never spawn a model.
 ClaimVerifier = Callable[[str, str], Sequence[str]]
 
 
@@ -1204,19 +1032,11 @@ _VERIFY_PROMPT = (
     "확인하지 못했다는 한계 문장, 의견, 제안, 인사는 사실 주장이 아니므로 제외한다.\n"
     "[근거] 에 비슷한 단어가 있어도 문장이 말하는 관계 자체가 없으면 근거 없음이다. 예를 들어 "
     "A 정의만 조회했는데 답이 B 의 원천이 A 라고 하면 근거 없음이다.\n"
-    # 2026-11-10: code-table readings (dispatch_policy 4 = LEGACY_AI) were
-    # flagged four times in one turn although the mapping sat in a knowledge
-    # file loaded that turn; the check never saw it.
     "지식 파일에 적힌 코드표, 값과 이름의 대응, 용어 정의, 절차, 위치 같은 고정된 정의는 근거로 인정한다. "
     "답의 문장이 지식 파일의 그 정의를 옮겨 쓴 것이면 근거 있음이다.\n"
-    # 2026-11-10: a knowledge-file note dated 11/08 ("API허브 TCP 차단") went
-    # out as "차단 중임" with no lookup this turn; the check ranked it below
-    # three other findings. Stale-state claims now go first.
     "차단, 장애, 진행, 정지, 실패 같은 상태를 '~중', '현재', '지금' 처럼 지금 상태로 단정한 문장은 "
     "[근거] 의 조회 결과가 지금 그 상태임을 직접 보여 주지 않으면 근거 없음이다. 메모, 지식, 과거 기록에 "
     "날짜와 함께 적힌 상태는 지금 상태의 근거가 아니다. 이런 문장은 다른 문장보다 먼저 낸다.\n"
-    # 2026-11-11 (orchestration D): "edited X, restarted at 22:35" was flagged
-    # because the check saw results only, not the calls that made them.
     "[이번 턴 도구 호출 입력] 은 봇이 이번 턴에 실행한 명령, 연 파일, 고친 내용이다. 무엇을 실행했다, "
     "어느 파일을 열었다, 어느 파일을 어떻게 고쳤다는 보고 문장은 이 입력으로 확인되면 근거 있음이다. "
     "그 실행의 결과, 수치, 상태는 조회 결과로만 판정한다.\n"
@@ -1224,8 +1044,8 @@ _VERIFY_PROMPT = (
     "없으면 빈 배열.\n\n"
 )
 
-#: 2026-11-26: the same nested call also judges work left open on an owner
-#: turn, so the online check adds output lines, not a second call.
+#: The same nested call also judges work left open on an owner turn, so the
+#: online check adds output lines rather than a second call.
 _LEFT_QUESTION = (
     "[답] 이 소유자의 실행 지시에 대한 답이라고 보고 한 가지를 더 본다. 봇이 이번 턴에 스스로 할 수 있었는데 "
     "남겨 둔 일, 또는 봇이 판단해 실행할 수 있는 되돌릴 수 있는 결정을 소유자에게 넘긴 문장을 가려낸다. "
@@ -1409,11 +1229,6 @@ def _unsupported_claims_check(turn: Turn) -> str | None:
     return " | ".join(claims) if claims else None
 
 
-# --------------------------------------------------------------------------
-# Guidance text — what gets fed back to the model in a block
-# --------------------------------------------------------------------------
-
-
 def _offer_guidance(hit: str) -> str:
     return (
         f'답이 "{hit}" 로 끝난다. 조회, 분석, 로그 확인처럼 되돌릴 수 있는 다음 단계를 사람에게 넘기지 않는다. '
@@ -1544,10 +1359,6 @@ def _code_first_guidance(hit: str) -> str:
 
 
 def _verify_guidance(hit: str) -> str:
-    # 2026-11-10: the old text forbade dropping a claim instead of querying
-    # it, so the rewrite ran more lookups and added new derived sentences that
-    # drew the next block. A sentence the question does not need may now be
-    # dropped; a sentence that answers the question still has to be confirmed.
     return (
         f"다음 문장은 이번 턴 조회 결과와 지식 파일에 근거가 없다 : {hit}. "
         "그 문장이 질문에 답하는 데 필요 없는 해석이나 부연이면 조회하지 않고 지운다. "
@@ -1559,10 +1370,6 @@ def _verify_guidance(hit: str) -> str:
         "이 차단으로 막힌 초안은 게시되지 않았다. 다시 쓴 답에서 그 초안을 앞선 답으로 가리키거나 정정하지 않는다."
     )
 
-
-# --------------------------------------------------------------------------
-# Registry — the extension point profile plugins hook domain rules into
-# --------------------------------------------------------------------------
 
 #: `Turn -> detail string or None`. `None` means this rule found nothing.
 JudgmentCheck = Callable[[Turn], str | None]
@@ -1612,17 +1419,6 @@ class JudgmentRegistry:
                 findings.append(Finding(name=rule.name, detail=hit, guidance=rule.guidance(hit)))
         return findings
 
-
-# --------------------------------------------------------------------------
-# causal_chain — a "- 왜" bullet chain whose steps aren't backed by this
-# turn's tool results
-# --------------------------------------------------------------------------
-#
-# 2026-11-13 sandbox-rnd 14:48 "서버 부하 관점으로 5why" 답이 남의 슬랙 보고만
-# 옮기고 k8s, 로그 조회를 한 번도 하지 않은 채 게시됐다. mametchi 의
-# finish_work_hook.py causal_problems(2026-10-25) 가 막던 유형인데, sca 로
-# 옮길 때 review/five_why.py 의 표 형식 검사만 넘어와 불릿 형식 사슬은 아무
-# 검사도 받지 않았다. 그 판정을 이식하고 "확인 필요" 로 넘긴 검증 항목을 더한다.
 
 _CC_WHY_LINE_RE = re.compile(r"^-\s*(왜|why)\b", re.I)
 _CC_HEDGE_RE = re.compile(
@@ -1724,8 +1520,7 @@ def causal_chain(turn: Turn) -> str | None:
     nums = _cc_tool_numbers(turn)
     corpus = "\n".join(call.result or "" for call in turn.tool_calls)
     probs: list[str] = []
-    # 슬랙 보고만 읽은 사슬은 남의 분석을 옮긴 것이다. 14:48 답의 72,001건,
-    # 4-7초 같은 수치는 전부 장애 채널 보고에서 왔고 원천 조회는 0회였다.
+    # A chain built only on Slack reports is someone else's analysis copied over.
     if not any(_cc_is_primary(call.name) for call in turn.tool_calls):
         probs.append("원천 조회 0회. 슬랙 보고만 읽고 사슬을 세움")
     for b in blocks:
@@ -1779,8 +1574,8 @@ def _build_common_registry() -> JudgmentRegistry:
     common.register("left_pending", left_pending, _left_pending_guidance)
     common.register("ledger_unworked", ledger_unworked, _ledger_unworked_guidance)
     common.register("denied_unretried", denied_unretried, _denied_unretried_guidance)
-    # advisor_skipped 는 등록하지 않는다. 2026-11-10 오너 지시 "조언자 강제 훅을 제거하세요".
-    # 판정 함수(advisor_skipped)는 남겨 두고 종료 검수에서만 뺀다.
+    # advisor_skipped stays unregistered on purpose: the judgment function is
+    # kept for callers, but finish review does not run it.
     common.register("code_first", code_first_doc_only, _code_first_guidance)
     common.register("named_turn", named_turn, _named_turn_guidance)
     common.register("retired_name", retired_name, _retired_name_guidance)
@@ -1790,16 +1585,10 @@ def _build_common_registry() -> JudgmentRegistry:
     return common
 
 
-#: This module's default registry — the seven common judgments, built in.
-#: A profile plugin extends it via `default_registry.register(name, check,
-#: guidance)` instead of editing this module, the same pattern
-#: engine/environment.py's module-level `registry` singleton uses.
+#: This module's default registry — the common judgments, built in. A profile
+#: plugin extends it via `default_registry.register(name, check, guidance)`
+#: instead of editing this module.
 default_registry = _build_common_registry()
-
-
-# --------------------------------------------------------------------------
-# Decision
-# --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -1946,9 +1735,8 @@ def decide(
         findings = _drop_spent_gave_up(
             tuple(active_registry.evaluate(turn, skip=("verify",))), block_count
         )
-        # Model verify (mametchi's order): only when nothing cheaper already
-        # flagged the turn, at most VERIFY_MAX_BLOCKS blocks per request, and
-        # never so close to the deadline that the rewrite can't land.
+        # Model verify runs only when nothing cheaper already flagged the turn,
+        # and never so close to the deadline that the rewrite can't land.
         budget_ok = seconds_left is None or seconds_left > release_sec + VERIFY_TIMEOUT
         if not findings and budget_ok and verify_block_count < verify_hard_max_blocks:
             claims = unsupported_claims(turn, verifier=claim_verifier)
@@ -1961,8 +1749,8 @@ def decide(
                 hit = " | ".join(claims)
                 findings = (Finding(name="verify", detail=hit, guidance=_verify_guidance(hit)),)
             left = list(getattr(claim_verifier, "left", None) or [])
-            # Offline 2026-11-26: the model flagged 25 of 45 owner answers, so
-            # it blocks a turn once only; the ledger carries what is left.
+            # The model flags owner answers often enough that this blocks a turn
+            # once only; the ledger carries what is left.
             if left and block_count == 0 and turn.is_owner_turn and not _ledger.has_ask(turn.answer):
                 hit = " | ".join(left)
                 findings = (*findings, Finding(name="left_model", detail=hit, guidance=_left_pending_guidance(hit)))
@@ -2017,15 +1805,11 @@ def verify_claim_keys(decision: StopDecision) -> set[str]:
     return keys
 
 
-# --------------------------------------------------------------------------
-# N6: the turn's result against the plan's own checks
-# --------------------------------------------------------------------------
-
 #: Switch set by the pipeline only with plan_intake on (core/pipeline._plan_gate_env).
 PLAN_CHECK_ENV = "SCA_PLAN_INTAKE_CHECK"
 PLAN_CHECK_MAX_BLOCKS_ENV = "SCA_PLAN_CHECK_MAX_BLOCKS"
-#: Own cap, never shared with verify's: a shared cap leaves no recheck after
-#: the block, so "unmet, then met" could not be measured.
+#: Own cap, never shared with verify's: a shared cap leaves no recheck after the
+#: block, so a check that went from unmet to met would never be seen.
 PLAN_CHECK_MAX_BLOCKS = 1
 PLAN_CHECK_TIMEOUT = 90
 VERDICT_MET, VERDICT_UNMET, VERDICT_UNKNOWN = "충족", "미충족", "확인불가"
@@ -2181,15 +1965,12 @@ def plan_check_outcome(
     return PlanCheckOutcome("; ".join(parts), frozenset(unmet + unknown))
 
 
-# --------------------------------------------------------------------------
-# v2: the answer against the plan's `output` (docs/입출력-절차-v2-설계.md (c))
-# --------------------------------------------------------------------------
-
 #: "" off, "record" judge in a detached process and only record, "block" judge
 #: inline and block once. Set by the pipeline only with plan_intake on.
 PLAN_OUTPUT_CHECK_ENV = "SCA_PLAN_OUTPUT_CHECK"
 PLAN_OUTPUT_MODES = ("record", "block", "block_form")
-#: Forms whose violation block_form blocks. 문단 answers in the owner's bullet style are not a fault (11-20 check).
+#: Forms whose violation block_form blocks. A 문단 answer in the owner's bullet
+#: style is not a fault, so it is left out.
 FORM_BLOCK_FORMS = ("한두줄",)
 OUTPUT_CHECK_DEFAULT_MODEL = "haiku"
 OUTPUT_FORMS = ("한두줄", "문단", "목록", "표", "긴글")
@@ -2336,8 +2117,8 @@ def plan_output_outcome(
     if block_count >= cap:
         return PlanCheckOutcome(None)
     verdict = verdict or {}
-    # missing_items, extra and undisclosed stay in the record only: on the 11-19 replay and the 11-20 hand check
-    # of 25 real turns they were mostly false (undisclosed 0/14).
+    # missing_items, extra and undisclosed stay in the record only: on real turns
+    # they are mostly false positives.
     parts = []
     if verdict.get("unconfirmed_items"):
         parts.append("미확인으로 남긴 항목은 도구로 찾아 채운다: " + ", ".join(verdict["unconfirmed_items"]))

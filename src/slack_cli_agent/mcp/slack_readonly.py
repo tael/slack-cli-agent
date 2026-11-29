@@ -1,15 +1,7 @@
 """슬랙 조회 전용 MCP 서버 — 읽기만 한다.
 
-마메치의 `~/.mametchi/mcp/slack_readonly.py` 를 동작 기준으로 참고했다(읽기
-전용, 수정하지 않음). 그 파일은 봇마다 홈 아래 손으로 복사해 두는 운영물이었고,
-그래서 토큰 경로·채널 판정 같은 조직 고유값이 코드에 박혀 있었다. 여기서는
-그 반대로 간다 — 이 파일은 설치물이고, 조직 고유값은 프로필의 `mcp_servers`
-env 와 `SLACK_BOT_TOKEN`/`SLACK_USER_TOKEN`/자격 파일로만 받는다.
-
-이 서버가 내는 도구는 하나, `slack_message_lookup` 뿐이다. 마메치의
-slack_list_channels/slack_search/slack_post_message 같은 나머지 도구는
-"공통 조회수단" 이 아니라 user_tools 등재값(부릉 특수 설정)이라 여기 두지
-않는다(ownership.md 조언자 메모 참조).
+조직 고유값은 프로필의 `mcp_servers` env 와
+`SLACK_BOT_TOKEN`/`SLACK_USER_TOKEN`/자격 파일로만 받는다.
 
 재구성 로직(순수 함수)과 네트워크 I/O 를 갈라 둔다 — 시험이 가짜 payload 로
 네트워크 없이 재구성 로직만 볼 수 있게 하기 위해서다.
@@ -34,15 +26,13 @@ from ..slack.transcript import blocks_to_text
 API = "https://slack.com/api/"
 TIMEOUT = 20
 
-# 프로필이 자격 파일 경로를 가리킬 때 쓰는 환경변수. MCP 서버는 별도
-# 프로세스로 뜨므로 Profile 객체를 못 받는다 — 경로는 env 로만 넘어온다.
+# MCP 서버는 별도 프로세스로 뜨므로 Profile 객체를 못 받는다 — 경로는 env 로만
+# 넘어온다.
 CREDENTIALS_FILE_ENV = "SLACK_CLI_AGENT_MCP_CREDENTIALS_FILE"
-# 자격 파일 자체가 없을 때의 자리. 실제로는 환경변수나 설정된 경로로
-# 대체되는 경우가 대부분이라 이 경로가 열릴 일은 드물다.
 _DEFAULT_CREDENTIALS_PATH = Path.home() / ".slack-cli-agent" / "credentials.json"
-# 이 턴이 프로필 소유자의 턴인지 알리는 환경변수. 프로필의 mcp_servers.<id>.turn_env
-# 에 {"SLACK_CLI_AGENT_MCP_OWNER_TURN": "is_owner"} 로 이어 두면 소유자 턴에만
-# "1" 이 실린다. 없으면 비소유자 턴으로 본다(D5).
+# 프로필의 mcp_servers.<id>.turn_env 에
+# {"SLACK_CLI_AGENT_MCP_OWNER_TURN": "is_owner"} 로 이어 두면 소유자 턴에만
+# "1" 이 실린다. 없으면 비소유자 턴으로 본다.
 OWNER_TURN_ENV = "SLACK_CLI_AGENT_MCP_OWNER_TURN"
 
 # 봇이 그 채널을 "못 본다" 고 판단하는 오류들. 이 경우에만 사용자 토큰
@@ -51,25 +41,20 @@ OWNER_TURN_ENV = "SLACK_CLI_AGENT_MCP_OWNER_TURN"
 _NOT_VISIBLE_ERRORS = frozenset({"not_in_channel", "channel_not_found", "missing_scope"})
 
 
-# ---------------------------------------------------------------------------
-# 내용 재구성 — 순수 함수. payload 만 받고 네트워크를 타지 않는다.
-# ---------------------------------------------------------------------------
-
-
 def reconstruct_message(msg: Mapping[str, Any]) -> dict[str, Any]:
     """메시지 하나를 text 뿐 아니라 attachments/blocks/files/thread_ts 까지
     포함한 모양으로 펼친다.
 
-    마메치 fmt() 의 관찰 가능한 모양을 따른다: blocks_text 는 text 가 빈
-    메시지에만 채운다(알림 봇이 text 자리를 비워 두는 경우를 노린 것이라,
-    text 가 있는 보통 메시지에까지 블록 본문을 겹쳐 내면 오히려 소음이다).
+    blocks_text 는 text 가 빈 메시지에만 채운다. 알림 봇이 text 자리를 비워
+    두는 경우를 노린 것이라, text 가 있는 보통 메시지에까지 블록 본문을
+    겹쳐 내면 오히려 소음이다.
     """
     out: dict[str, Any] = {"ts": msg.get("ts"), "text": msg.get("text") or ""}
     if msg.get("subtype"):
         out["subtype"] = msg["subtype"]
     # "채널에도 보내기" 로 올린 스레드 답글(thread_broadcast)은 채널 기록에
     # 최상위 글처럼 섞여 나온다. thread_ts 가 ts 와 다를 때만 실어, 어느
-    # 스레드의 말인지 알 수 있게 한다(2026-11-01).
+    # 스레드의 말인지 알 수 있게 한다.
     if msg.get("thread_ts") and msg.get("thread_ts") != msg.get("ts"):
         out["thread_ts"] = msg["thread_ts"]
     files = file_metadata(msg.get("files"))
@@ -88,12 +73,8 @@ def reconstruct_message(msg: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# 토큰 선택 — 봇 토큰 우선, 채널을 못 보는 오류일 때만 사용자 토큰으로.
-# ---------------------------------------------------------------------------
-
-#: (method, params, token) -> 슬랙 API 응답. 실제 구현은 urllib 로 호출하고,
-#: 시험은 네트워크 없이 가짜 dict 를 돌려주는 함수를 넣는다.
+#: (method, params, token) -> 슬랙 API 응답. 시험은 네트워크 없이 가짜 dict 를
+#: 돌려주는 함수를 넣는다.
 Caller = Callable[[str, Mapping[str, str], str], Mapping[str, Any]]
 
 
@@ -124,7 +105,7 @@ def _user_token_refusal(
 
     공개 채널은 조직 구성원 누구나 보는 곳이라 어느 턴이든 연다. 비공개 채널은
     소유자가 멤버인 곳까지 열리므로 소유자 턴에만 연다. 개인 대화는 열지 않는다.
-    종류를 확인하지 못하면 열지 않는다(D5).
+    종류를 확인하지 못하면 열지 않는다.
     """
     resp = call("conversations.info", {"channel": channel}, user_token)
     if not resp.get("ok"):
@@ -150,10 +131,9 @@ def lookup_message(
 
     봇 토큰으로 먼저 본다. 봇이 그 채널에 없어서 막힌 경우(not_in_channel 등)
     에만, 설정된 사용자 토큰으로 한 번 더 본다. 공개 채널은 조직 구성원
-    누구나 볼 수 있어 사용자 토큰으로 읽어도 접근 범위가 넓어지지 않는다
-    (gaps.md C40). 비공개 채널은 owner_turn 일 때만, 개인 대화는 어느 턴에도
-    사용자 토큰으로 읽지 않는다(D5). 사용자 토큰이 없으면 사유를 남기고
-    물러선다.
+    누구나 볼 수 있어 사용자 토큰으로 읽어도 접근 범위가 넓어지지 않는다.
+    비공개 채널은 owner_turn 일 때만, 개인 대화는 어느 턴에도 사용자 토큰으로
+    읽지 않는다. 사용자 토큰이 없으면 사유를 남기고 물러선다.
     """
     params = {
         "channel": channel,
@@ -161,7 +141,6 @@ def lookup_message(
         # 최상위 메시지는 thread_ts 가 없으므로 ts 자신이 앵커가 된다 —
         # 슬랙은 답글 없는 메시지도 자신만의 스레드로 다룬다.
         "ts": thread_ts or ts,
-        # 그 중 정확히 이 ts 의 메시지로 좁힌다.
         "latest": ts,
         "oldest": ts,
         "inclusive": "true",
@@ -202,11 +181,6 @@ def lookup_message(
         reason=f"봇 토큰 조회 실패({bot_err}) 후 사용자 토큰으로도 실패했다 : {user_err}",
     )
 
-
-# ---------------------------------------------------------------------------
-# 도구 등재 — JSON-RPC 쪽에 노출하는 도구는 이 파일 밖 어디에도 조직 고유값을
-# 두지 않는다. 채널/토큰은 모두 호출 인자와 환경변수에서 온다.
-# ---------------------------------------------------------------------------
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -257,11 +231,6 @@ def handle_lookup(
 HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "slack_message_lookup": handle_lookup,
 }
-
-
-# ---------------------------------------------------------------------------
-# 네트워크 I/O + JSON-RPC 루프 — 여기서부터는 실제 프로세스로 띄워졌을 때만 돈다.
-# ---------------------------------------------------------------------------
 
 
 def _credentials() -> CredentialResolver:

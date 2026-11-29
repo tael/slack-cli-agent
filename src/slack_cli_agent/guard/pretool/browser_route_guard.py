@@ -1,11 +1,5 @@
 """PreToolUse guard: a browser tool opening a host the bot must reach another way denies.
 
-2026-11-27 private-taeil. The ERP (erp/uc hosts) is logged in only in a
-separate browser agent CLI; the bot's own headless browser lands on the login
-page. A turn opened it with the browser MCP anyway and reported the login page
-as a blocker instead of switching tools, though a guideline already named the
-right tool.
-
 No host is hardcoded here (packaging boundary): routes come from
 ``$SCA_STATE_DIR/browser_routes.json``, a list of
 ``{"hosts": [...], "use": "<tool to use instead>", "why": "<optional>"}``.

@@ -1,11 +1,10 @@
 """미완 항목 장부. 답이 남긴 일을 세션별로 적어 두고 다음 턴에 되돌려 준다.
 
-2026-11-26 shinji: an owner turn ended on "남은 일 3건임" or "정해 주면 진행함" and
-every follow-up push moved it exactly one step. Rules in the persona did not
-change that, so the leftover is carried in state instead: the Stop hook writes
-what the allowed answer left open, the UserPromptSubmit hook (plan_start) puts
-it in front of the next turn, and finish_review.ledger_unworked blocks a next
-turn that ends without touching it.
+Rules in the persona did not keep an answer from leaving work open, so the
+leftover is carried in state instead: the Stop hook writes what the allowed
+answer left open, the UserPromptSubmit hook (plan_start) puts it in front of
+the next turn, and finish_review.ledger_unworked blocks a next turn that ends
+without touching it.
 
 Keyed by the engine session id, which a resumed thread keeps. Standard
 library only: plan_start imports this on every prompt.

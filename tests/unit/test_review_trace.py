@@ -68,7 +68,7 @@ class Test머리말:
         assert header.startswith("# 디버그 : 회의방\n")
         assert "| 요청한 사람 | <@U1> |" in header
         assert "https://slack/x" in header
-        # 세 점검의 머리말 형태를 표 한 벌로 맞췄다. 디버그만 불릿이었다.
+        # 세 점검의 머리말 형태를 표 한 벌로 맞췄다.
         assert_header_is_one_table(header)
 
     def test_링크가없으면그줄을뺀다(self) -> None:

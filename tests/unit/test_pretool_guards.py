@@ -768,7 +768,6 @@ class TestSleepPollGuard:
     def _bash(command: str, **extra: Any) -> dict[str, Any]:
         return {"tool_name": "Bash", "session_id": "sp", "tool_input": {"command": command, **extra}}
 
-    # 2026-11-08 기상할증 스레드에서 100초를 쓴 실제 명령 모양
     WAIT_PY = (
         'timeout 100 python -c "\nimport time,glob\nfor i in range(90):\n'
         "    fs=sorted(glob.glob('hsr2/*.json'))\n    if len(fs)>=30: break\n"

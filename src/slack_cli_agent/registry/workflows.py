@@ -171,7 +171,6 @@ def render_workflow_block(workflow: Workflow) -> str:
 class ResumeDecision:
     workflow_id: str
     capabilities: tuple[str, ...]
-    #: 열린 workflow 의 능력보다 넓어졌는가.
     widened: bool
 
 
@@ -193,8 +192,8 @@ def resume_decision(registry: WorkflowRegistry, *, opened: str, routed: str) -> 
     1. core/mcp_routing.py 가 재개 턴에 앞서 붙인 서버를 계속 붙이는 것과 같은
        이유다. 대화 기록의 도구 호출이 가리키는 도구가 허용 목록에서 사라지면
        이어 가는 맥락이 깨진다. 넓히기만 하면 한 번 허용된 도구는 세션 동안 남는다.
-    2. 재개 턴이 61% 다(검토자 보고, 미실측). 짧은 후속 질문("그래서?")은 라우터가
-       매 턴 다른 workflow 로 판정할 수 있어, 따라가면 도구 집합이 턴마다 흔들린다.
+    2. 짧은 후속 질문("그래서?")은 라우터가 매 턴 다른 workflow 로 판정할 수 있어,
+       따라가면 도구 집합이 턴마다 흔들린다.
        좁히지 않으므로 흔들림은 넓어지는 방향 한 번뿐이다.
     3. 단순 유지는 웹 조회로 연 세션에서 개인 자료를 묻는 후속 질문이 도구가 없어
        실패하거나 새 세션을 강제한다. 넓히기는 그 경우를 통과시킨다.

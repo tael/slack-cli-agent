@@ -3,7 +3,7 @@ instead of relying on the model to go open the link itself.
 
 Each entry carries read_ok separately from the body, because a failed read and
 a thread with nothing to transcribe both produce an empty body and the section
-tells the model something different about each (sca-678).
+tells the model something different about each.
 """
 
 from __future__ import annotations
@@ -61,10 +61,9 @@ class LinkedThreadReader:
         self._transcript = transcript
         self._channel_name = channel_name
         self._max_links = max_links
-        # 소유자 사용자 세션으로 읽는 대화록. 봇이 초대되지 않은 비공개 대화는
-        # 봇 토큰으로 channel_not_found 가 나지만 소유자가 멤버면 열린다.
-        # 소유자 턴(as_owner)에서만 쓴다. 비소유자 턴에 쓰면 소유자만 볼 수
-        # 있는 대화가 그 사람의 답에 실린다(D5, 마메치 linked_thread_context).
+        # 봇이 초대되지 않은 비공개 대화는 봇 토큰으로 channel_not_found 가 나지만
+        # 소유자가 멤버면 열린다. 비소유자 턴에 쓰면 소유자만 볼 수 있는 대화가
+        # 그 사람의 답에 실린다.
         self._owner_transcript = owner_transcript
         self._owner_channel_name = owner_channel_name
 
@@ -79,10 +78,10 @@ class LinkedThreadReader:
         """`attachments` is the triggering event's own unfurl attachments (not
         the linked thread's), used only when the live read fails — e.g. a
         public channel the bot was never invited to shares a message whose
-        link Slack already unfurled for us (gaps.md C39/C40)."""
+        link Slack already unfurled for us."""
         blocks: list[LinkedThread] = []
-        # The cap applies to the links found, not to the ones kept — same as the
-        # original, so a self-link doesn't pull a further link into the window.
+        # The cap applies to the links found, not to the ones kept, so a
+        # self-link doesn't pull a further link into the window.
         for link in parse_slack_links(text)[: self._max_links]:
             # A link back into this very conversation is already attached as past history.
             if self_channel and link.channel == self_channel:
@@ -91,15 +90,12 @@ class LinkedThreadReader:
             name = self._name_of(self._channel_name, link.channel)
             if not read.read_ok and as_owner:
                 if self._owner_transcript is None:
-                    # 꺼진 이유가 로그에 없으면 실측 실패를 추적하지 못한다(D5).
                     log.warning(
                         "소유자 턴이지만 소유자 세션이 설정되지 않아 다시 읽지 않았다 : %s",
                         link.channel,
                     )
                 elif link.channel.startswith("D"):
-                    # 개인 대화 링크는 소유자 세션으로도 읽지 않는다. 비공개 채널을
-                    # 읽게 하려는 경로이고, 소유자의 DM 이 다른 사람이 보는 답에 실릴
-                    # 수 있다. MCP 조회도 개인 대화를 열지 않는다(D5).
+                    # 소유자의 DM 이 다른 사람이 보는 답에 실릴 수 있다.
                     log.info("개인 대화 링크라 소유자 세션으로 읽지 않는다 : %s", link.channel)
                 else:
                     read = self._read_of(self._owner_transcript, link.channel, link.thread_ts)
@@ -119,7 +115,7 @@ class LinkedThreadReader:
             if not unfurl_matches(a, link.channel, link.thread_ts):
                 continue
             # A rich message's unfurl keeps its full body in blocks and only a
-            # preview in `text` (C2, bot.py unfurled_message_blocks).
+            # preview in `text`.
             body = _unfurl_body(a)
             if body:
                 return body

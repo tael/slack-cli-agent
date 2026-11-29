@@ -1,9 +1,7 @@
 """Resolves a Slack user ID to a human-readable display name.
 
-A failed lookup is not cached as a name, only throttled. The original
-(bot.py:4035 asker_display_name) cached the failure as an empty string for
-the life of the process, so one transient users.info error left that
-speaker -- often another bot -- shown by raw ID from then on (B10).
+A failed lookup is not cached as a name, only throttled: caching it would
+leave that speaker shown by raw ID after one transient users.info error.
 """
 
 from __future__ import annotations
@@ -144,11 +142,11 @@ class BotUserResolver:
         return bool(user.get("is_bot") or user.get("id") == "USLACKBOT")
 
     def user_of_bot(self, bot_id: str) -> str:
-        """The bot user behind a bot_id-only post (C3).
+        """The bot user behind a bot_id-only post.
 
         A bot posting with chat:write.customize has no `user` field. The live
-        path maps it through bots.info (listener._bot_user_id); catch-up needs
-        the same answer or a recovered peer request has no asker. A failed
+        path maps it through bots.info; catch-up needs the same answer or a
+        recovered peer request has no asker. A failed
         lookup is empty and retried after the same interval as `is_bot`.
         """
         if not bot_id:
@@ -174,14 +172,12 @@ class BotUserResolver:
         return user_id
 
     def known(self, user_id: str) -> bool:
-        """Cache-only verdict: never calls Slack, not even on a cache miss (C25).
+        """Cache-only verdict: never calls Slack, not even on a cache miss.
 
-        bot.py:4094-4105 `known_bot_user`. Some callers (prompt composition,
-        for one) don't hold a `client` at all, or can't afford to block one
-        on a network round trip. A miss here just means "not confirmed a bot
-        yet" -- it costs that caller one conservative paragraph of guidance,
-        not a hung request, and `is_bot` still fills the cache for later
-        callers that do have a client.
+        Some callers don't hold a `client` at all, or can't afford to block
+        one on a network round trip. A miss here just means "not confirmed a
+        bot yet", and `is_bot` still fills the cache for later callers that
+        do have a client.
         """
         if not user_id:
             return False
@@ -191,8 +187,8 @@ class BotUserResolver:
 class UserGroupNameResolver:
     """Slack user group ID to its handle.
 
-    One usergroups.list call fills the whole table; groups change rarely
-    (bot.py:2695). A miss is what triggers a refresh -- a group created after
+    One usergroups.list call fills the whole table; groups change rarely.
+    A miss is what triggers a refresh -- a group created after
     startup would otherwise stay unresolved until a restart. The refresh is
     rate-limited to retry_interval_sec, so a token without usergroups:read,
     or a mention of a group that does not exist, does not call Slack once per
@@ -249,13 +245,8 @@ class UserGroupNameResolver:
 class UserNamer:
     """What to call a user id, decided in one place.
 
-    The speaker label used profile.display_name for this bot while the
-    mention markup went through users.info, so the same bot appeared under
-    two names in one transcript (sca-inw8). The original had no such gap --
-    bot.py:2710 name_of_user held the judgment and both the speaker label
-    and readable_mentions went through it. It could do that with constants;
-    here the names come from the profile, so the judgment is shared as an
-    object instead.
+    Deciding this per caller let the same bot appear under two names in one
+    transcript, so the judgment is shared as an object instead.
 
     The bot's own id is read per call rather than at construction: the
     lookup goes to Slack, and resolving it during assembly would make

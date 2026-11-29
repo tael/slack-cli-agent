@@ -1,8 +1,7 @@
 # The values needed to build an `EngineRequest` for a review differ from a
 # normal chat request: workdir points at the bot's own code/docs, and
-# model/effort are floored at the owner minimum since these reviews shouldn't
-# be done half-heartedly. Trust follows whoever reacted (A18): the owner gets
-# the owner turn as before, anyone else gets the turn `scoped` builds.
+# model/effort are floored at the owner minimum. Trust follows whoever reacted:
+# the owner gets the owner turn, anyone else gets the turn `scoped` builds.
 
 from __future__ import annotations
 
@@ -44,7 +43,6 @@ class ReviewEngineCaller:
         self._workdir = workdir
         self._system_prompt = system_prompt
         self._readable_dirs = tuple(readable_dirs)
-        # 소유자에게 큰 모델을 강제하지 않는다 (A13). 점검별 모델은 호출부가 정한다.
         # callable 이면 실행할 때마다 다시 고른다. 점검 객체는 캐시되므로
         # 생성 시점 값으로 두면 channels.json 수정이 재기동 전까지 반영되지 않는다.
         self._model_source = model
@@ -56,12 +54,11 @@ class ReviewEngineCaller:
         self._scoped = scoped
         # The owner turn's tools, given the review prompt. None keeps `tools`.
         # Unrestricted names nothing to claude, and its dontAsk mode then
-        # refuses every call that needs approval: Write, Bash and the Slack
-        # lookups all came back denied on an owner's format review (B6).
+        # refuses every call that needs approval.
         self._owner_tools = owner_tools
         self._execution_policy = ExecutionPolicy()
         # Recorded on the capability row: a review writes no request row, so
-        # without it the audit cannot say what the turn ran as (A12 review).
+        # without it the audit cannot say what the turn ran as.
         self._turn_tier = turn_tier
 
     @property
@@ -92,8 +89,8 @@ class ReviewEngineCaller:
                 else self._system_prompt
             )
         else:
-            # Falling back to the owner turn here is what A18 removed: anyone a
-            # channel trusts ran the owner's tools by adding an emoji.
+            # Falling back to the owner turn would let anyone a channel trusts
+            # run the owner's tools by adding an emoji.
             if self._scoped is None:
                 raise RuntimeError("비소유자 점검 범위가 연결되지 않아 점검을 돌리지 않는다")
             tools, system_prompt = self._scoped(requester, prompt)
@@ -115,7 +112,7 @@ class ReviewEngineCaller:
             trust_level=trust,
             progress_log=progress_log,
             # One review calls the engine twice (main and split retry). Same
-            # key so the audit reads them as one review (sca-4ol).
+            # key so the audit reads them as one review.
             request_id=request_id,
             turn_tier=(
                 self._turn_tier(scoped_requester, tools) if callable(self._turn_tier)

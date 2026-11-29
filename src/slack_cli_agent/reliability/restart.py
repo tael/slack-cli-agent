@@ -1,8 +1,7 @@
 """Apply-delegated restart: request handoff, PID-replacement judgment, rollback.
 
 A bot turn runs inside that turn's sandbox, and `launchctl kickstart` is
-rejected from inside it ("Operation not permitted" — measured against
-~/Projects/mametchi-slack-bot on 2026-09-22 23:01). Calling the restart
+rejected from inside it ("Operation not permitted"). Calling the restart
 directly from a turn also deadlocks: the restart waits for the turn's
 in-flight request to finish, and that request is the one that triggered the
 restart. So a turn never restarts itself; it only writes a request marker
@@ -12,9 +11,6 @@ to pick up and act on later.
 PID replacement, not liveness, is the restart's success signal. A quiet
 no-op kickstart leaves the old process (and its PID file) untouched, which
 looks identical to "still healthy" if only liveness is checked.
-~/Projects/mametchi-slack-bot's apply-restart.sh hit exactly this on
-2026-09-22 22:02: 10-hour-old code kept running and was reported as a
-completed restart.
 
 Rollback is gated on whether *anything* is still serving, not on whether
 the new PID came up. Restoring the previous copy while a process is still
@@ -35,25 +31,19 @@ from pathlib import Path
 
 
 #: Env var carrying "channel:ts" of the running turn to the engine child, for
-#: the marker's second line. mametchi bot.py MAMETCHI_TURN.
+#: the marker's second line.
 TURN_ID_ENV = "TURN_ID"
 
 #: How long a worker holds new claims for a marker nobody picks up. The
-#: supervisor (mametchi watchdog.py, every 60s, 15s grace) restarts the worker
-#: and ingress itself; the worker never exits on the marker, or one request
-#: restarts it twice. Past this, no supervisor is assumed and claims resume.
+#: supervisor restarts the worker and ingress itself; the worker never exits
+#: on the marker, or one request restarts it twice. Past this, no supervisor
+#: is assumed and claims resume.
 APPLY_HOLD_MAX_SEC = 180.0
 
 #: How long a drain or shutdown still waits on the turn that wrote the
 #: marker. That turn is meant to end right after writing it; waiting longer
-#: turns into the deadlock the marker exists to avoid. mametchi bot.py
-#: APPLY_REQUESTER_GRACE_SEC, after 2026-10-16 15:21 burned the full 330s.
-#:
-#: Raised 30 -> 240 on 2026-11-26: a turn's answer is posted only after its
-#: engine returns, so the marker is always written before the reply goes out.
-#: At 30s the 12:40 turn (C0CJP8MR2G0) was killed 54s in, while still writing
-#: its report, and shutdown recorded it done -- no reply, no retry. Stays
-#: under shutdown_grace_sec (330), so the restart is still bounded.
+#: turns into the deadlock the marker exists to avoid. Stays under
+#: shutdown_grace_sec, so the restart is still bounded.
 APPLY_REQUESTER_GRACE_SEC = 240.0
 
 
@@ -61,8 +51,7 @@ APPLY_REQUESTER_GRACE_SEC = 240.0
 class ApplyRequest:
     requested_at: float
     turn_id: str | None = None
-    #: What changed, from the third line on, carried into the completion DM
-    #: (mametchi apply.sh's apply-note.txt, merged into the marker here).
+    #: What changed, from the third line on, carried into the completion DM.
     note: str = ""
 
     def render(self) -> str:
@@ -86,7 +75,7 @@ class ApplyRequest:
             return None
         turn = lines[1].strip() if len(lines) > 1 else ""
         note = "\n".join(lines[2:]).strip()
-        # mametchi's apply.sh writes "unknown" when it ran outside a turn.
+        # The apply script writes "unknown" when it ran outside a turn.
         return cls(
             requested_at=requested_at,
             turn_id=turn if turn not in ("", "unknown") else None,
@@ -105,8 +94,8 @@ class ApplyRequestWatch:
     """Whether an apply request arrived since this process started.
 
     Reads both names: the supervisor picks a request up by renaming it to
-    apply-running (mametchi bot.py apply_requester_key). A marker older than
-    the process is not this process's to act on: the restart it asked for has
+    apply-running. A marker older than the process is not this process's to
+    act on: the restart it asked for has
     already happened, and honoring it again would drain every new worker in
     turn (restart loop).
     """

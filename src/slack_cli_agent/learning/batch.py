@@ -102,9 +102,9 @@ class LearningBatch:
         # archive of its own, so it counts as present for that day.
         due = self._gate.due_channels(day, carry) if self._gate is not None else set()
         # A channel the reader had to skip still counts as present, or its
-        # progress is dropped as if it had no history (sca-b4o review). One
-        # already analyzed stays: its archive may be gone once the carry that
-        # justified it is cleared, and dropping it would lose the result.
+        # progress is dropped as if it had no history. One already analyzed
+        # stays: its archive may be gone once the carry that justified it is
+        # cleared, and dropping it would lose the result.
         known = set(archives.texts) | archives.unreadable | due | set(progress.completed)
         if known:
             progress = progress.restricted_to(known)
@@ -112,7 +112,7 @@ class LearningBatch:
             # Mark done even with no history, or this date stays pending
             # forever. A day still holding an undelivered summary falls
             # through instead: a read error looks the same as no history, and
-            # finishing here would drop that message (sca-b4o review).
+            # finishing here would drop that message.
             self._store.mark_done(day)
             return BatchReport(day=day, ran=False, reason="응답 기록이 없다", proposal=None)
 
@@ -136,9 +136,8 @@ class LearningBatch:
             results: Mapping[str, ChannelAnalysisResult] = {}
             failures: tuple[ChannelFailure, ...] = unreadable
             if pending:
-                # Only the outstanding channels are re-analyzed. Re-running the
-                # whole day would re-apply and re-announce channels that already
-                # succeeded (sca-b4o).
+                # Re-running the whole day would re-apply and re-announce
+                # channels that already succeeded.
                 round_result = self._builder.build(
                     day, {name: analysis_texts[name] for name in pending},
                     self._collect(day, {**archives.texts, **analysis_texts}),
@@ -148,7 +147,7 @@ class LearningBatch:
             progress = progress.with_round(results, failures, now)
             # Written before applying: dying after apply with no record of the
             # finished channels would re-analyze them, and a reworded result
-            # slips past the applier's duplicate check (sca-b4o review).
+            # slips past the applier's duplicate check.
             self._progress.save(progress)
             self._clear_carried(results, merged)
 
@@ -169,28 +168,23 @@ class LearningBatch:
         fresh = progress.unannounced_results()
         # Applying runs on the whole day, so a round that only recovers an
         # earlier round's failed apply has nothing fresh — reporting the day's
-        # results is what makes that message make sense (sca-b4o review).
+        # results is what makes that message make sense.
         reportable = fresh or (progress.completed if applied else {})
         if reportable or progress.unnotified_failures():
-            # The stored proposal covers the whole day, but announcing it again
-            # would repeat the channels an earlier round already reported. What
-            # went out is tracked on the progress record rather than taken from
-            # this round, so a failed delivery is retried (sca-b4o review). The
-            # failure list stays whole: it is the day's current state, not an
-            # event log, and dropping the channels still stuck would read as if
-            # they had recovered.
+            # Announcing the stored day-wide proposal again would repeat the
+            # channels an earlier round already reported. The failure list stays
+            # whole: it is the day's current state, and dropping the channels
+            # still stuck would read as if they had recovered.
             notified = self._announce(
                 day, LearningProposal.from_results(day, reportable), applied, failures,
             )
-            # Only a delivered message counts. Recording it either way would
-            # suppress that failure forever (sca-b4o review).
+            # Recording delivery either way would suppress that failure forever.
             if notified:
                 progress = progress.with_reported()
                 self._progress.save(progress)
 
-        # Done only once nothing is worth retrying, and after the progress file
-        # is on disk: the other order leaves a done day whose state is a round
-        # behind (sca-b4o).
+        # After the progress file is on disk: the other order leaves a done day
+        # whose state is a round behind.
         if progress.settled:
             self._store.mark_done(day)
 
@@ -225,7 +219,6 @@ class LearningBatch:
         for name in pending:
             earlier = tuple(d for d in carry.get(name, ()) if d < day)
             if day in carry.get(name, ()) and name not in failures:
-                # Decided on an earlier tick of this day.
                 skipped[name] = "이미 이월됨"
                 continue
             today = archives.texts.get(name, "")

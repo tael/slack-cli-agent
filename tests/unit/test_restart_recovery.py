@@ -270,7 +270,7 @@ class Test복구보고_조립:
         text = assemble_recovery_report(reason="네트워크 장애", now=1000.0, pending=pending, network_outage_sec=900.0)
 
         assert "배포 점검" in text
-        assert "15분" in text  # 900초 = 15분, 네트워크 장애 기간
+        assert "15분" in text
 
 
 class Test재기동_흐름_결합:

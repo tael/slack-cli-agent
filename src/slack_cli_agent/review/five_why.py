@@ -1,7 +1,5 @@
 """Mechanical check that a postmortem's 5 Why table forms one causal chain.
 
-Ported from mametchi bot.py `check_five_why` (2026-09-22 지적: 이전 단계의
-답을 다음 물음으로 받으라는 지침이 지켜지지 않은 부검이 그대로 올라갔다).
 A rule written only in the prompt has no effect when it is broken, so the
 review flow checks the table before posting and asks for one rewrite.
 
@@ -10,12 +8,11 @@ that repeats its question, adjacent answers that say the same thing, an
 answer not carried into the next question, and a root cause that doesn't
 summarize Why 5. The depth of the argument is not judged here.
 
-Difference from mametchi: a detail without a `## 5 Why` section passes.
-The bundled postmortem_note.md has no 5 Why section; only a profile prompt
-that asks for one (guchipachi's does) opts into the check. A rewrite that
-drops or renames the section, or keeps the heading but loses Why rows, is
-not taken (`five_why_dropped`): it would count fewer problems while hiding
-the table.
+A detail without a `## 5 Why` section passes. The bundled postmortem_note.md
+has no 5 Why section; only a profile prompt that asks for one opts into the
+check. A rewrite that drops or renames the section, or keeps the heading but
+loses Why rows, is not taken (`five_why_dropped`): it would count fewer
+problems while hiding the table.
 """
 
 from __future__ import annotations

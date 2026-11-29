@@ -1,8 +1,8 @@
-"""Hangs the welcome on the G1 hooks: the join event, a retry job and the
-owner's retroactive command (G2).
+"""Hangs the welcome on the plugin hooks: the join event, a retry job and
+the owner's retroactive command.
 
-Core, not an org plugin (advisor_plan 5-7): nothing here is org-specific,
-and with no `"welcome": true` channel it does nothing.
+Core, not an org plugin: nothing here is org-specific, and with no
+`"welcome": true` channel it does nothing.
 """
 
 from __future__ import annotations
@@ -26,9 +26,8 @@ _USER = re.compile(r"<@([UW][A-Z0-9]+)")
 
 
 class WelcomeCommand(AdminCommand):
-    """Queues a welcome for people whose join event was missed (bot.py
-    process_welcome_requests). The worker job writes them, so the command
-    itself answers at once."""
+    """Queues a welcome for people whose join event was missed. The worker
+    job writes them, so the command itself answers at once."""
 
     name: ClassVar[str] = "welcome"
     usage: ClassVar[str] = "환영 #채널 @사람"

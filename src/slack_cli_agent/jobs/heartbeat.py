@@ -31,9 +31,8 @@ class WorkerHeartbeat:
         Staleness is read off the wall clock, and this machine suspends: after
         a wake the heartbeat row is hours old while the job is still alive,
         because the beating thread has not come out of its sleep yet. Without
-        this exclusion that live attempt was requeued and started a second
-        time, and its own result was later dropped for a stale lease
-        (sca-rei-spin).
+        this exclusion that live attempt is requeued and started a second
+        time, and its own result is dropped for a stale lease.
         """
         deadline = self._now() - self._settings.heartbeat_stale_sec
         result = self._queue.reclaim_stale(

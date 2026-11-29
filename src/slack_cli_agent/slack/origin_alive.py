@@ -3,11 +3,9 @@
 While a reply is being produced the asker can delete the question and
 repost it elsewhere; the coordinates captured at intake then point at a
 different thread, and posting there drops the answer onto strangers'
-messages (bot.py:4540 origin_alive, after a dispatch-policy answer landed
-in a settlement thread the finance team was sitting in, 2026-09-24).
+messages.
 
-A deleted message comes back as an error. In the 2026-09-24 measurement a
-deleted reply returned ``thread_not_found`` and a live one returned
+A deleted reply comes back as ``thread_not_found`` and a live one returns
 itself. Only those two error codes are read as "gone"; every other
 failure, and a call that succeeds but doesn't list the ts, stays unknown
 so a lookup hiccup never discards a good answer.
@@ -34,7 +32,7 @@ class OriginAliveChecker(Protocol):
 ORIGIN_ALIVE_LIMIT = 50
 
 #: The Slack error codes that mean the message is truly gone, as opposed to
-#: a transient lookup failure. Kept narrow on purpose (bot.py:4566).
+#: a transient lookup failure. Kept narrow on purpose.
 _DELETED_ERRORS = frozenset({"thread_not_found", "message_not_found"})
 
 

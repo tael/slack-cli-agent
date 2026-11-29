@@ -3,9 +3,9 @@
 Each engine's parse() normalizes the CLI's own output format, but what the
 model wrote arrives verbatim in `response.body`. Whether it comes fenced, with
 a sentence before it, or with the schema from the prompt repeated back differs
-per engine, so that difference is absorbed here rather than in each engine
-(sca-vpv). Keeping it in the learning domain also means a new engine needs an
-adapter, not a second copy of these rules.
+per engine, so that difference is absorbed here rather than in each engine.
+Keeping it in the learning domain also means a new engine needs an adapter,
+not a second copy of these rules.
 """
 
 from __future__ import annotations
@@ -23,10 +23,9 @@ _LIST_FIELDS = ("writing_style", "channel_facts", "corrections")
 #: other JSON in the reply, not a proposal that happens to be empty.
 _KNOWN_FIELDS = (*_LIST_FIELDS, "note")
 
-#: How many `{` positions decode() will try before giving up. Each failed try
-#: re-reads the rest of the body, so a reply full of unclosed braces costs
-#: O(N^2) (codex review). A length cap would also reject a long but valid
-#: reply; this only rejects one that is mostly unparseable.
+#: Each failed try re-reads the rest of the body, so a reply full of unclosed
+#: braces costs O(N^2). A length cap would also reject a long but valid reply;
+#: this only rejects one that is mostly unparseable.
 _MAX_SCAN_ATTEMPTS = 500
 
 

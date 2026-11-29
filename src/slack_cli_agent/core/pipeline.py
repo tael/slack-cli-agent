@@ -144,14 +144,13 @@ log = logging.getLogger(__name__)
 
 
 def turn_reach(engine: Engine, request: EngineRequest) -> tuple[bool, tuple[str, ...]]:
-    """(reads_only, acting tool names) for the tier note (A12 review).
+    """(reads_only, acting tool names) for the tier note.
 
     From the request, not the tier: codex runs every non-owner turn under a
     read-only sandbox with MCP calls closed (codex._non_owner_reads_only), and
     a READ turn can still carry a scoped user_tools grant such as
-    Bash(ops_ctl.sh:*). A note written from the tier alone promised tools the
-    sandbox refused and hid tools the turn had. Skill grants are left out:
-    they run no command (codex._is_skill_grant).
+    Bash(ops_ctl.sh:*). Skill grants are left out: they run no command
+    (codex._is_skill_grant).
     """
     try:
         isolation = engine.capabilities_for(request).execution_isolation
@@ -183,9 +182,8 @@ def tier_note_retarget(
     """Rewrites the tier note for the engine that actually runs the request.
 
     The note is composed before run() from the engine the switch state points
-    at, and the fallback engine is always the other kind. A mid-turn switch or
-    a recovery probe then ran one engine on a note written for the other: a
-    'Bash ... 실행 도구' line reached codex's read-only sandbox (A12 review).
+    at, and the fallback engine is always the other kind, so a mid-turn switch
+    or a recovery probe can run one engine on a note written for the other.
     A request carries only two possible notes, read-only or its acting tools,
     so whichever is not the running engine's is replaced by the one that is.
     """
@@ -215,10 +213,8 @@ def tier_note_retarget(
 def _domain_applies(workdir: Path | None, home: Path) -> bool:
     """Whether to append the profile's domain knowledge this turn.
 
-    The original loaded its company domain file only when the work directory
-    was a real repository outside home, not for the bot's own home -- domain
-    facts belong to work in a codebase, not to a chat in the bot's dir. No
-    configured workdir reads as home, so nothing is appended.
+    Domain facts belong to work in a codebase, not to a chat in the bot's
+    own home directory.
     """
     if workdir is None:
         return False
@@ -234,18 +230,10 @@ LAUNCHED_WATCH_DESC = "코드가 발급한 이름으로 띄운 백그라운드 �
 
 Fixed on purpose. The description is interpolated into the check turn's
 prompt as an instruction, so putting the request text there would let a
-sentence in it become that turn's instruction. What the work did comes from
-the result file, not from here (codex review).
+sentence in it become that turn's instruction.
 """
 
 
-
-#: 2026-11-15 휴가 위임 거짓 보고: 위임 초안이 [[침묵]] 에 밀려 게시되지 않았는데 재실행에서
-#: 모델이 세션에 남은 초안을 게시된 것으로 보고 "마메치에게 넘겼음" 이라고 답했다. 그래서 두
-#: 재실행 문구 모두 앞 초안이 게시되지 않았음을 말한다.
-#: 2026-11-08 소유자가 멘션 없는 최상위 글로 남긴 지시를 봇이 [[침묵]] 으로 넘겼다.
-#: 멘션 없는 최상위 글을 맡은 채널(answer_top_level)에서 소유자 최상위 글은 이 봇에게
-#: 온 말이다. 침묵하면 같은 세션으로 한 번 다시 돌린다.
 OWNER_TOP_LEVEL_SILENCE_NOTE = (
     "방금 [[침묵]] 으로 끝냈다. 이 채널에서 멘션 없는 최상위 글은 이 봇이 맡는다. "
     "소유자의 최상위 글은 이 봇에게 한 말이다. 다른 봇이나 다른 세션의 일처럼 보여도 넘기지 않는다. "
@@ -257,9 +245,6 @@ OWNER_TOP_LEVEL_SILENCE_NOTE = (
 )
 
 
-#: 2026-11-10 14:10 오너가 마메치와 대화하던 스레드에서 구치파치를 멘션해 "조사해서 원인분석"
-#: 을 지시했는데 [[침묵]] 으로 끝났다. 14:18 "포카요케". 사람이 이 봇을 직접 멘션한 말은 이
-#: 봇에게 온 말이다. 침묵하면 같은 세션으로 한 번 다시 돌린다.
 MENTIONED_SILENCE_NOTE = (
     "방금 [[침묵]] 으로 끝냈다. 이 말은 이 봇을 직접 멘션해 한 말이다. "
     "스레드의 앞 대화가 다른 봇과 오간 것이어도 이 말의 수신자는 이 봇이다. "
@@ -293,7 +278,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
 
 @dataclass
 class _RequestScope:
-    """Per-request state `_record` needs but is not handed (N4)."""
+    """Per-request state `_record` needs but is not handed."""
 
     workdir: Path | None = None
     ack: IntakeAck | None = None
@@ -319,27 +304,25 @@ class RequestPipeline:
         audit: AuditPort,
         channels: ChannelLookupPort,
         default_workdir: Path,
-        # Lighter work directory for non-owner turns in a light_context channel
-        # (A11). None leaves the feature off and every turn uses default_workdir.
+        # Lighter work directory for non-owner turns in a light_context channel.
+        # None leaves the feature off and every turn uses default_workdir.
         light_workdir: Path | None = None,
         owner_user_id: str = "",
         co_owner_user_ids: frozenset[str] = frozenset(),
         reactions: ReactionPort | None = None,
         name_resolver: Callable[[str], str] = lambda user_id: user_id,
-        # Whether the asker is a bot, for AskerSection's bot-only branch
-        # (B1/B2). Default never-a-bot keeps the generic non-owner note when
-        # unwired. Looked up only for non-owner askers, since the owner is a
-        # person by definition.
+        # For AskerSection's bot-only branch. Looked up only for non-owner
+        # askers, since the owner is a person by definition.
         asker_is_bot: Callable[[str], bool] = lambda user_id: False,
-        # J11/B1: when True, a reply with no `[[RECIPIENT:...]]` tag gets one
-        # tool-less re-ask for the tag alone; still none, and the turn ends
-        # silent. The deployment default is on (RuntimeSettings); this
-        # component default stays off so a pipeline built without settings
-        # publishes rather than goes quiet.
+        # When True, a reply with no `[[RECIPIENT:...]]` tag gets one tool-less
+        # re-ask for the tag alone; still none, and the turn ends silent. The
+        # deployment default is on (RuntimeSettings); this component default
+        # stays off so a pipeline built without settings publishes rather than
+        # goes quiet.
         require_recipient: bool = False,
         # > 0 turns on the engine planner (guard/plan_start) and its one-time
         # injection (guard/pretool/plan_gate). Set as PLAN_GATE on turns
-        # FlowSection applies to; 0 (the component default) leaves it off.
+        # FlowSection applies to; 0 leaves it off.
         plan_gate_responses: int = 0,
         # {workflow id: description} the planner classifies each request into
         # (guard/plan_start, record only). Empty leaves classification off.
@@ -360,16 +343,16 @@ class RequestPipeline:
         # Lets the request row carry the classification; None leaves the row
         # without plan_* fields.
         plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None = None,
-        # (engine, session id, cwd the engine ran in) -> plan file path (N4 ack).
+        # (engine, session id, cwd the engine ran in) -> plan file path.
         plan_file: Callable[[str, str, Path], Path | None] | None = None,
         # Posts the planner's ack once when the answer is still unfinished
-        # intake_ack_after_sec after the request started. Off by default.
+        # intake_ack_after_sec after the request started.
         intake_ack: bool = False,
         intake_ack_after_sec: float = 12.0,
         mention_table: Callable[[], Mapping[str, str]] = dict,
         slow_reporter: SlowRequestReporter | None = None,
         # Splits each request's wall time into named items for its audit row
-        # (time_breakdown). None leaves the row without one (S0 계측).
+        # (time_breakdown). None leaves the row without one.
         request_timing: RequestTimingCalculator | None = None,
         # (engine name, session id) -> names of the tools the turn called, None
         # when unreadable. Feeds the audit-only handoff claim check.
@@ -380,14 +363,14 @@ class RequestPipeline:
         # Optional to avoid an extra Slack lookup where it's not needed.
         late_addendum: LateAddendumChecker | None = None,
         # Confirms the question message is still in its thread right before the
-        # reply is posted (C34). Optional: without it the reply publishes as
-        # before, so a profile with no wiring degrades to "publish anyway".
+        # reply is posted. Optional: without it the reply publishes as before,
+        # so a profile with no wiring degrades to "publish anyway".
         origin_alive: OriginAliveChecker | None = None,
         # Writes the final answer over a file message the engine already
-        # posted through a tool this turn, instead of a second reply
-        # (2026-11-06 duplicate replies). None posts as before.
+        # posted through a tool this turn, instead of a second reply. None
+        # posts as before.
         tool_post_merger: ToolPostMerger | None = None,
-        # Uploads pictures a codex turn made and never posted (D2). The tool
+        # Uploads pictures a codex turn made and never posted. The tool
         # post merger then writes the answer over that file message. None
         # leaves them on disk as before.
         generated_images: GeneratedImagePoster | None = None,
@@ -400,7 +383,7 @@ class RequestPipeline:
         tool_policy: ToolPolicy | None = None,
         # Sets the guarantee this request demands of the engine. Defaulted
         # rather than injected so no assembly path can leave it unset and
-        # silently drop enforcement (sca-98k).
+        # silently drop enforcement.
         execution_policy: ExecutionPolicy | None = None,
         readable_dirs: tuple[Path, ...] = (),
         # Feeds the learning batch — without it, that batch has nothing to read.
@@ -421,19 +404,19 @@ class RequestPipeline:
         # the posted body would expose an internal protocol marker.
         awaiting: AwaitingPort | None = None,
         # Fixed per profile: the apply-request marker path and launchd labels
-        # the self-restart guard reads (H3). None leaves the guard pathless.
+        # the self-restart guard reads. None leaves the guard pathless.
         restart_env: Mapping[str, str] | None = None,
-        # 음성 첨부 받아쓰기(G6). 접수가 아니라 여기서 부른다: 클립마다 최대
-        # 180초라 소켓 핸들러에서 돌면 접수 표식과 뒤 이벤트가 밀린다.
-        # None 이면 음성 첨부에 실패 사유를 싣는다.
+        # Transcribes voice attachments. Called here rather than at intake: on the
+        # socket handler thread it would hold up the intake mark and later events.
+        # None carries a failure reason on the attachment instead.
         transcriber: TranscribeFn | None = None,
         # Writes the ts of an owner-turn reply addressed to a bot into the
-        # delegation ledger that bot reads (A8). None: this bot never delegates.
+        # delegation ledger that bot reads. None: this bot never delegates.
         delegation_recorder: DelegationRecorder | None = None,
-        # S2: settings.mcp_routing. None 이면 MCP 서버를 고르지 않는다 (전부).
+        # settings.mcp_routing. None selects nothing, leaving every MCP server on.
         mcp_routing: Mapping[str, Any] | None = None,
-        # settings.turn_token_warn. 이 턴의 토큰 합이 이 값 이상이면 로그에
-        # 경고를 남긴다. 0 이하는 끈다. 답은 막지 않는다.
+        # settings.turn_token_warn. Logs a warning once this turn's token total reaches
+        # it; 0 or less turns it off. The answer is never blocked.
         turn_token_warn: int = 0,
         # settings.figurative_after_post: the figurative check runs after the
         # post and fixes the message in place. None keeps it in the guards.
@@ -466,8 +449,8 @@ class RequestPipeline:
         self._new_request_id = new_request_id
         self._watch_results = watch_results
         self._owner_user_id = owner_user_id
-        # 공동 소유자까지 담은 OWNER 판정 집합 (2026-11-18). 소유자 슬랙 세션처럼
-        # 주 소유자 한 사람만 받아야 하는 곳은 계속 _owner_user_id 를 쓴다.
+        # Anything that must reach the primary owner alone, such as the owner's Slack
+        # session, keeps using _owner_user_id.
         self._owner_ids = frozenset(
             u for u in (owner_user_id, *co_owner_user_ids) if u
         )
@@ -493,7 +476,7 @@ class RequestPipeline:
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
         # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
         # for validating a BOT:id. Forces the leading mention for bot recipients
-        # and drops a wrong leading bot-mention from owner/asker replies (D3).
+        # and drops a wrong leading bot-mention from owner/asker replies.
         self._recipient_resolver = RecipientResolver(asker_is_bot)
         self._mention_table = mention_table
         self._slow_reporter = slow_reporter
@@ -526,8 +509,7 @@ class RequestPipeline:
         except Exception as exc:
             failure = str(exc) or exc.__class__.__name__
             # With the reason string alone there is no way to tell where it
-            # came from; a frozenset serialization error cost a whole
-            # investigation for exactly that (sca-btw).
+            # came from.
             log.exception("요청 처리 실패 : %s %s", ctx.channel, ctx.ts)
             self._record_best_effort(ctx, failure)
             return HandleOutcome(ok=False, failure=failure)
@@ -592,7 +574,7 @@ class RequestPipeline:
     def _attachment_dirs(ctx: RequestContext) -> tuple[Path, ...]:
         """Scopes read access to this request's own saved files, not the
         whole attach_dir tree -- that would let one request's engine browse
-        every other conversation's attachments (코덱스 8차 리뷰, sca-h2dr)."""
+        every other conversation's attachments."""
         dirs: list[Path] = []
         for f in ctx.files:
             local_path = f.get("local_path")
@@ -609,8 +591,7 @@ class RequestPipeline:
         A controller bot (profile controller_user_ids) is treated like an
         ordinary user of the channel: the same operators list, "*" included,
         the same tools and tier a person gets there. Only other bots stay on
-        the read-only bot tier. 2026-11-10 오너 지시 "구치파치가 마메치와
-        데이전트를 어디서든 통제할 수 있어야 함, 일반 유저와 동일하게".
+        the read-only bot tier.
         A delegated turn is decided before this and keeps its own tier.
         """
         if principal.trust is TrustLevel.OWNER or principal.is_controller:
@@ -624,9 +605,9 @@ class RequestPipeline:
         if self._tool_policy is None:
             return ToolSelection.unrestricted()
         # The bot check only matters off the owner path: operators never
-        # names a bot (mametchi authz.is_operator). The event's bot_id decides
-        # first; the users_info lookup reads a failed call as "a person", so
-        # it only adds a bot the event did not mark (bot.py:7855).
+        # names a bot. The event's bot_id decides first; the users_info lookup
+        # reads a failed call as "a person", so it only adds a bot the event
+        # did not mark.
         is_bot = self._restricted_bot(principal, from_bot)
         return ToolSelection.from_names(
             self._tool_policy.tool_list_for(
@@ -661,9 +642,8 @@ class RequestPipeline:
     def _retract_ack(self, ctx: RequestContext) -> int:
         """Deletes the intake ack when the question is gone; returns how many.
 
-        2026-11-25 private-taeil: the question was deleted, the answer was
-        withheld, and the ack ("...찾아본 뒤 설명드릴게요") stayed as a lone
-        message with nothing to answer. A deleted question leaves no reply.
+        A deleted question leaves no reply, so the ack must not stay behind as
+        a lone message with nothing to answer.
         """
         scope = _REQUEST_SCOPE.get()
         ack = scope.ack if scope is not None else None
@@ -684,7 +664,8 @@ class RequestPipeline:
         # Wall clock alone can't distinguish "actually slow" from "device slept".
         mono_start = self._monotonic()
         self._mark_processing(ctx)
-        # 처리 표식을 단 뒤에 받아쓴다. 받아쓰는 동안에도 화면에 진행이 보인다.
+        # Transcribed after the processing mark is on, so progress stays visible
+        # while it runs.
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
@@ -695,7 +676,7 @@ class RequestPipeline:
         config = self._channels.get(ctx.channel)
         light_turn = self._light_workdir_for(config, principal)
         # Resolved so the recorded path means the same thing in the check
-        # process, which has its own current directory (sca-6zt).
+        # process, which has its own current directory.
         if light_turn is not None:
             workdir = light_turn.resolve()
         else:
@@ -703,16 +684,16 @@ class RequestPipeline:
         _REQUEST_SCOPE.set(_RequestScope(workdir=workdir))
         rich = channel_is_rich(config)
         # A flat_reply channel posts straight to the channel, not a thread off
-        # the triggering message (A17, mametchi bot.py:6458).
+        # the triggering message.
         flat = bool(config and config.flat_reply)
         channel_mode = config.mode if config else "default"
         channel_slug = slug_for(ctx.channel, config)
         chat_level = config.chat if config else "normal"
         # A DM has no threads: every message is a top-level message with its
         # own ts, so thread scope would mint a fresh session per message and
-        # the conversation would never carry (mametchi: DM is always channel
-        # scope, bot.py:3064). The config default (THREAD) only makes sense in
-        # a real channel; a DM with no config would otherwise invert to thread.
+        # the conversation would never carry. The config default (THREAD) only
+        # makes sense in a real channel; a DM with no config would otherwise
+        # invert to thread.
         if is_direct_message_channel(ctx.channel):
             scope = SessionScope.CHANNEL.value
         else:
@@ -721,7 +702,7 @@ class RequestPipeline:
         # Worked out once: the note tells the model which tier it runs as and
         # the audit row keeps the same value, so the dashboard reads what the
         # turn ran as rather than re-deriving it from a config that may have
-        # changed since (A12, mametchi bot.py:7967).
+        # changed since.
         tier = turn_tier(
             principal, config,
             full_authority=self._access.is_full_authority(principal),
@@ -758,21 +739,22 @@ class RequestPipeline:
 
         # Minted before the turn so the prompt can name the exact result file.
         # Leaving the name to the engine lets two watches share one file, and
-        # then the check turn has no file to look at (sca-17p).
+        # then the check turn has no file to look at.
         run_id = self._new_run_id()
         # Separate from run_id, which names a result file and is re-minted for
         # the retry. This one has to survive the retry and the fallback so the
-        # audit can group one request's attempts (sca-4ol).
+        # audit can group one request's attempts.
         request_id = self._new_request_id()
 
         prompt = self._build_prompt(ctx, scope, decision)
         if decision.reset_reason == THRESHOLD_RESET_REASON:
-            # 새 세션이 스레드 기록을 처음부터 다시 읽었다(_build_prompt 의
-            # 전체 재구성). 모델이 이어 가는 대화임을 알게 한 줄 붙인다.
+            # The new session re-read the thread from the start (_build_prompt rebuilt
+            # the whole transcript).
             prompt = f"{_THRESHOLD_RESET_NOTE}\n\n{prompt}"
         elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
             prompt = f"{_SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
-        # 재개 턴은 그 세션이 앞서 붙인 서버를 유지한다 (core/mcp_routing.py).
+        # A resumed turn keeps the servers its session attached earlier
+        # (core/mcp_routing.py).
         mcp_selection = select_mcp_servers(
             self._mcp_routing, ctx.text, decision.mcp_servers if decision.resume else "",
         )
@@ -803,14 +785,13 @@ class RequestPipeline:
             turn_tier=tier,
             mcp_selection=mcp_selection,
             # Opaque to the engine layer: forwarded only so an MCP server whose
-            # turn_env names a `channel` key gets this turn's channel as env
-            # (mametchi's per-turn MAMETCHI_POST_CHANNEL render guard), and one
-            # naming `turn_id` gets this turn's key for its audit row (C10).
+            # turn_env names a `channel` key gets this turn's channel as env,
+            # and one naming `turn_id` gets this turn's key for its audit row.
             turn_context={"channel": ctx.channel, "turn_id": f"{ctx.channel}:{ctx.ts}"},
             engine_env={
                 # Owner turns only: knowing the marker path is what lets a
                 # turn ask for a restart, so another grade or a delegated turn
-                # never gets it (H3).
+                # never gets it.
                 **(
                     self._restart_env
                     if principal.trust is TrustLevel.OWNER and not principal.delegated
@@ -839,11 +820,11 @@ class RequestPipeline:
         )
         # Counted rather than derived: the reset is the only trace a broken
         # resume leaves, and without it nothing can say how often context is
-        # lost (sca-er9n, bot.py:5142).
+        # lost.
         context_reset = decision.reset_reason in (THRESHOLD_RESET_REASON, SYSTEM_PROMPT_RESET_REASON)
         context_reset_reason = decision.reset_reason if context_reset else ""
         # The run_id of the attempt before a session reset, kept so its
-        # background work stays watched after the retry mints a new name (C14).
+        # background work stays watched after the retry mints a new name.
         earlier_run_id = ""
         # Covers the retry too: a new-session retry is the same wait for the
         # person watching, and closing the display between the two attempts
@@ -858,8 +839,8 @@ class RequestPipeline:
         )
         with self._progress_session(ctx, progress_log), ack_session:
             # Bracketing each engine call lets the audit row tell bot-side
-            # preparation from engine startup (S0 계측). The retry overwrites
-            # both, so a failed first attempt is booked as pre-engine time.
+            # preparation from engine startup. The retry overwrites both, so a
+            # failed first attempt is booked as pre-engine time.
             engine_start = self._timing_stamp()
             response = self._invoker.invoke(request)
             engine_end = self._timing_stamp()
@@ -875,18 +856,18 @@ class RequestPipeline:
                 prompt = self._build_prompt(ctx, scope, decision)
                 # A fresh name: the first attempt may already have launched the
                 # background command, and reusing the name puts two processes
-                # on one result file (codex review).
+                # on one result file.
                 earlier_run_id = run_id
                 run_id = self._new_run_id()
                 # The new session never saw the first attempt, and the thread
                 # transcript holds nothing of it either since it never posted.
                 # Without this note the retry starts the same work again: a dag
-                # trigger runs twice (C14).
+                # trigger runs twice.
                 earlier_note = self._earlier_launch_note(earlier_run_id)
                 if earlier_note:
                     prompt = f"{prompt}\n\n{earlier_note}"
-                # The tier goes again: without it the retry lost the note while
-                # its audit row still named the tier (A12 review).
+                # The tier goes again: without it the retry loses the note while
+                # its audit row still names the tier.
                 retry_prompt, retry_budget, retry_header, retry_knowledge = (
                     self._compose_system_prompt(
                         ctx, principal, channel_mode, channel_slug, rich, chat_level, run_id,
@@ -919,9 +900,8 @@ class RequestPipeline:
                 self._publisher.post(ctx.channel, ctx.thread_ts, response.body, rich, flat=flat)
             self._record(
                 ctx, decision, model, effort, elapsed,
-                # A failed turn spends tokens too (sca-3g3a). gemini and codex
-                # both fill usage on their failure responses; leaving it out
-                # made the usage rollup read lower than actual.
+                # A failed turn spends tokens too: gemini and codex both fill
+                # usage on their failure responses.
                 ok=False, usage=response.usage, turns=response.turns, failure=failure,
                 model_actual=response.model_actual, model_usage=_turn_model_usage([response]),
                 failure_detail=response.failure_detail,
@@ -955,8 +935,7 @@ class RequestPipeline:
         response = self._rerun_mentioned_silence(ctx, request, decision, response)
 
         if is_silent(response.body):
-            # A silent answer still owes the picture the turn made; mametchi
-            # uploaded it without a comment.
+            # A silent answer still owes the picture the turn made.
             self._upload_generated_images(ctx, start, [response], flat)
             self._record(ctx, decision, model, effort, elapsed, ok=True, usage=response.usage,
                      turns=response.turns, model_actual=response.model_actual,
@@ -980,13 +959,12 @@ class RequestPipeline:
         body = self._apply_ask_tag(body, ctx)
         # The model ends a reply that needs no watch with `[[NOWATCH]]`; it is a
         # signal, not content. Strip it here, after guards and the ask tag, so
-        # it never reaches the channel in any render path (sca: rich_render fed
-        # the bare tag into a table message's fallback text).
+        # it never reaches the channel in any render path.
         body, had_nowatch = take_nowatch_tag(body)
         # Resolve the trailing `[[RECIPIENT:...]]` tag before the generic
         # marker strip: a bot recipient gets its leading mention forced here,
         # and with enforcement on a missing tag withholds the body entirely so
-        # the owner never relays an answer to the wrong party (D3/J11). Runs
+        # the owner never relays an answer to the wrong party. Runs
         # after ASK/NOWATCH are taken so the tag the resolver sees is trailing.
         body, blocked_recipient, recipient = self._resolve_recipient(body, ctx)
         if blocked_recipient:
@@ -995,10 +973,8 @@ class RequestPipeline:
             )
         if (blocked_recipient and ctx.user in self._owner_ids and not ctx.from_bot
                 and take_recipient_tag(body)[0].strip()):
-            # 2026-11-09 private-taeil 20:31: the tag was lost and the retry came
-            # back empty, so the owner's own question got no answer at all. On an
-            # owner turn the asker is the owner, so ASKER can't reach a wrong
-            # party; publish to the owner rather than drop the body.
+            # On an owner turn the asker is the owner, so ASKER can't reach a
+            # wrong party; publish to the owner rather than drop the body.
             held, _ = take_recipient_tag(body)
             body, blocked_recipient, recipient = self._resolve_recipient(
                 f"{held.rstrip()}\n[[RECIPIENT:ASKER]]", ctx)
@@ -1010,7 +986,7 @@ class RequestPipeline:
         if blocked_recipient:
             # Neither the body nor a notice goes out: the body has no settled
             # recipient, and a notice on a turn the model meant to keep quiet
-            # is noise of its own (bot.py:8113-8117). The silent outcome still
+            # is noise of its own. The silent outcome still
             # marks the request done, so catch-up doesn't re-run it.
             self._record(
                 ctx, decision, model, effort, elapsed, ok=True, usage=response.usage,
@@ -1031,7 +1007,6 @@ class RequestPipeline:
         shown_model = self._footer_model(model, response)
 
         def with_footer(text: str) -> str:
-            # model_footer=false 채널은 모델명이 들어가는 푸터를 붙이지 않는다 (2026-11-17)
             if footer_config is not None and not footer_config.model_footer:
                 return text
             if footer_config is not None and footer_config.stats_footer and hasattr(
@@ -1046,7 +1021,7 @@ class RequestPipeline:
         # Right before the post, confirm the question is still in its thread.
         # If the asker deleted it mid-turn, the intake coordinates now point at
         # whatever thread took its place, and posting there strands the answer
-        # among strangers' messages (C34, bot.py:8170). Only a definite
+        # among strangers' messages. Only a definite
         # deletion (``alive`` is False) withholds; an unknown (None) publishes,
         # so a lookup hiccup never discards a good answer. The check sits here,
         # last, so no later rewrite step can re-widen the gap it closes.
@@ -1106,25 +1081,24 @@ class RequestPipeline:
                      # The format review rewrites a message from this body: on a
                      # rich channel Slack only hands back the notification
                      # preview, and without the stored body it must not
-                     # rewrite at all (review/records.py, B6).
+                     # rewrite at all (review/records.py).
                      answer=_AnswerFields(body=posted_body, question=ctx.text, parts=answer_parts))
         watch_run_id = self._watch_run_id(run_id, earlier_run_id)
         watch_desc = watch_desc or self._watch_desc_for_launched(workdir, watch_run_id)
         watching = bool(watch_desc) and self._register_watch(
             ctx, principal, watch_desc, workdir, watch_run_id, watch_due_at(watch_due_raw),
         )
-        # Record how this reply landed on the watch question so the NOWATCH
-        # 판정률 can be aggregated (J9): a registered watch, an explicit
-        # [[NOWATCH]], or neither (the model left it ambiguous).
+        # Records how this reply landed on the watch question, so the NOWATCH verdict
+        # rate can be aggregated.
         self._audit.record(
             IncidentKind.WATCH_VERDICT.value, channel=ctx.channel, thread_ts=ctx.thread_ts,
             verdict="watch" if watching else ("nowatch" if had_nowatch else "missing"),
         )
         # The final mark belongs to the worker: it owns queue completion and the
-        # buried-message groups, and marking here too duplicated the Slack call
-        # and let the worker's done mark overwrite the watch mark (sca-5sb,
-        # sca-t1g). watching=True keeps the message out of the done state, which
-        # would exclude it from catch-up recovery.
+        # buried-message groups, and marking here too duplicates the Slack call
+        # and lets the worker's done mark overwrite the watch mark.
+        # watching=True keeps the message out of the done state, which would
+        # exclude it from catch-up recovery.
         return HandleOutcome(ok=True, posted_ts=posted_ts, watching=watching)
 
     def _correct_after_post(
@@ -1165,7 +1139,6 @@ class RequestPipeline:
     def _audit_handoff_claim(
         self, ctx: RequestContext, body: str, response: EngineResponse, decision: SessionDecision,
     ) -> None:
-        # 2026-11-15 휴가 위임 거짓 보고: "넘겼다" with no Slack post in the turn.
         # Audit only; a failure here never touches the answer that is already up.
         if self._turn_tools is None:
             return
@@ -1194,17 +1167,14 @@ class RequestPipeline:
                 # Re-read rather than reuse the slug pinned at the start of the
                 # request: a rename that lands mid-request already moved the
                 # archive directory, and writing the old name recreates the
-                # directory that was just emptied (sca-8aow).
+                # directory that was just emptied.
                 channel_slug=slug_for(ctx.channel, self._channels.get(ctx.channel)),
                 user=ctx.user,
                 thread_ts=ctx.thread_ts,
                 question=ctx.text,
                 body=body,
                 ok=True,
-                # Pipeline-measured wall-clock time, same value the audit log
-                # records — not response.elapsed, which some engines (codex)
-                # never fill in (always 0.0), leaving the archive at 0.0초 while
-                # the audit log showed the real duration.
+                # Not response.elapsed: some engines (codex) never fill it in.
                 elapsed_sec=elapsed,
                 turns=response.turns,
             )
@@ -1227,16 +1197,15 @@ class RequestPipeline:
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope,
             )
         # The body keeps Slack's <@ID> markup, as past transcript lines do;
-        # who was called goes in the bracketed head (CalledNames). A body
-        # with names put in made the model copy the bare name into its reply,
-        # which neither links nor notifies (mametchi readable_mentions,
-        # bot.py:4577, incidents 2026-08-26 12:02 and 12:05).
+        # who was called goes in the bracketed head (CalledNames). A body with
+        # names put in makes the model copy the bare name into its reply,
+        # which neither links nor notifies.
         body = ctx.text
         note = self._linked_thread_note(ctx)
         if note:
             body = f"{body}\n\n{note}"
         # The head goes on inside with_history, from ts and user -- a caller
-        # cannot hand over a bare body and leave the speaker unstated (sca 2026-09-21).
+        # cannot hand over a bare body and leave the speaker unstated.
         return self._transcript.with_history(
             transcript,
             CurrentMessage(
@@ -1250,10 +1219,9 @@ class RequestPipeline:
     ) -> Path | None:
         """The lighter work directory this turn should use, or None for the full
         one. A light_context channel routes non-owner turns to it; the owner
-        always gets the full directory (A11, mametchi workdir_for bot.py:282).
-        None when the channel isn't light_context, the asker is the owner, or no
-        light_workdir is configured — so the feature stays inert until an org
-        sets the path."""
+        always gets the full directory. None when the channel isn't
+        light_context, the asker is the owner, or no light_workdir is
+        configured — so the feature stays inert until an org sets the path."""
         if config and config.light_context and principal.trust is not TrustLevel.OWNER:
             return self._light_workdir
         return None
@@ -1265,13 +1233,12 @@ class RequestPipeline:
         try:
             # The event's own unfurl attachments ride along so a link into a
             # channel the bot can't read is still recovered from the preview
-            # the sharer's message already carries (C39).
+            # the sharer's message already carries.
             # The last argument turns on the owner's own Slack session for a
-            # link the bot cannot read. Only the profile owner's turn gets it:
-            # controller_user_ids are GENERAL (A7) and never get the owner's
+            # link the bot cannot read. Only an owner turn gets it:
+            # controller_user_ids are GENERAL and never get the owner's
             # session, and a non-owner turn would carry a private
-            # conversation only the owner can see into its answer (D5).
-            # 공동 소유자도 오너 세션을 쓴다. 오너 세션은 PEAGENT 계정으로 옮길 예정 (2026-11-20 오너 지시)
+            # conversation only the owner can see into its answer.
             as_owner = ctx.user in self._owner_ids
             return self._linked_threads(
                 ctx.text, ctx.channel, ctx.unfurl_attachments, as_owner
@@ -1302,9 +1269,9 @@ class RequestPipeline:
         The header carries the per-request values (thread coordinates, watch
         run id, attachments) when the composer can build one. It goes on the
         user prompt of every turn, resumed or not: claude --resume ignores
-        --append-system-prompt, so these values in the system prompt stayed
-        the first turn's, and they made every new thread's prompt prefix
-        differ for the prompt cache (S4 2nd round). A composer without
+        --append-system-prompt, so these values in the system prompt stay
+        the first turn's, and they make every new thread's prompt prefix
+        differ for the prompt cache. A composer without
         request_header (a test double, a plugin) keeps them in the system
         prompt as before and the header is "".
         """
@@ -1345,7 +1312,7 @@ class RequestPipeline:
                 ctx, principal, channel_mode, channel_slug, rich, chat_level,
                 tier=tier, delegation=delegation, request_header=True, stable=True,
             ))
-        except Exception:  # 지문이 없으면 비교만 건너뛴다
+        except Exception:  # with no fingerprint, only the comparison is skipped
             log.warning("시스템 지침 지문을 만들지 못했다", exc_info=True)
             return ""
         return value if isinstance(value, str) else ""
@@ -1376,10 +1343,9 @@ class RequestPipeline:
             principal.is_controller or ctx.from_bot or self._asker_is_bot(ctx.user)
         )
         config = self._channels.get(ctx.channel)
-        # mametchi bot.py:7855 operator=bool(delegated) or is_operator(...):
-        # the ledger, not the operators list, is what lets a bot act here.
+        # The ledger, not the operators list, is what lets a bot act here.
         # A delegated turn holds the operator tools (ToolPolicy.operator_level),
-        # so it takes the operator note too (A11).
+        # so it takes the operator note too.
         operator = principal.delegated or is_channel_operator(
             config, ctx.user, is_bot=asker_is_bot and not principal.is_controller,
         )
@@ -1398,10 +1364,9 @@ class RequestPipeline:
             chat_level=chat_level,
             authority_granted=self._access.is_full_authority(principal),
             # The channel's disclose_mechanism (or an extension) opens the
-            # mechanism note; without this the flag never reached the prompt (A11).
+            # mechanism note; without this the flag never reaches the prompt.
             mechanism_open=self._access.may_disclose_mechanism(principal),
-            # A light turn carries no company domain knowledge, just as the
-            # original's light workdir omitted the domain file (A11).
+            # A light turn carries no company domain knowledge.
             include_domain=(
                 self._light_workdir_for(config, principal) is None
                 and _domain_applies(config.workdir if config else None, Path.home())
@@ -1426,7 +1391,7 @@ class RequestPipeline:
         """Per-turn env the engine's built-in Stop hook reads (finish_review):
         POST_CHANNEL is this turn's channel, ADVISOR_CHANNELS and
         CODE_FIRST_CHANNELS the comma-separated channel IDs whose channels.json
-        entry turned the advisor structure (G16) or code_first (G13) on.
+        entry turned the advisor structure or code_first on.
 
         Read per turn so an edit to channels.json applies without a restart.
         A lookup that can only answer `get` (a test double, a plugin store)
@@ -1446,16 +1411,11 @@ class RequestPipeline:
             "CODE_FIRST_CHANNELS": ",".join(
                 sorted(cid for cid, c in configs.items() if c.code_first)
             ),
-            # finish_review.named_turn also blocks "<오너 이름> 턴" written
-            # without 님 (2026-11-09 private-taeil: 오너를 실명으로 특정).
+            # finish_review.named_turn also blocks "<owner name> 턴" written without 님.
             "OWNER_NAME": self._owner_name(),
         }
 
     #: Tiers whose turn the Stop hook's model verify blocks at most once.
-    #: 2026-11-13: after D, 62 of 104 production turns were still blocked
-    #: twice (finish_review 22.9% of turn time); each block costs a check and
-    #: a rewrite. The owner reads these answers and asked for speed over the
-    #: second check; other tiers keep the default cap.
     VERIFY_ONE_BLOCK_TIERS: frozenset[str] = frozenset({"owner_trusted", "owner"})
 
     def _verify_cap_env(self, tier: str) -> dict[str, str]:
@@ -1654,7 +1614,7 @@ class RequestPipeline:
         turn_calls: list[EngineResponse],
     ) -> str:
         # A diagram rendered to a local PNG never reaches the thread on its
-        # own (D1). One rerun in the same session with the same tools asks for
+        # own. One rerun in the same session with the same tools asks for
         # the post; the first answer stays the answer, and the tool post merger
         # writes it over the file message. If the rerun still doesn't post, the
         # body says so, so nobody goes looking for a picture that isn't there.
@@ -1662,7 +1622,7 @@ class RequestPipeline:
         # the channel guard refused left nothing in the thread.
         if not rendered_without_posting(turn_calls):
             return body
-        # A deleted question gets no answer (C34); the rerun would still put
+        # A deleted question gets no answer; the rerun would still put
         # the diagram into whatever thread now holds these coordinates.
         if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
             return body
@@ -1678,7 +1638,7 @@ class RequestPipeline:
             ))
             # Later steps read what the turn posted; the rerun is part of it.
             # The rerun also spends tokens in the same session, so the audit
-            # row takes its usage table too (A14).
+            # row takes its usage table too.
             turn_calls.append(rerun)
             posted = rerun.ok and rendered_and_posted(rerun)
         else:
@@ -1701,7 +1661,7 @@ class RequestPipeline:
         flat: bool,
     ) -> tuple[str, str | None]:
         # Codex's image generation leaves the picture on disk; the model
-        # doesn't always post it (D2). Uploaded before the answer; the ts of
+        # doesn't always post it. Uploaded before the answer; the ts of
         # the file message goes to the tool post merger so the answer lands
         # in it.
         upload = self._upload_generated_images(ctx, since, turn_calls, flat)
@@ -1722,20 +1682,14 @@ class RequestPipeline:
         images = self._generated_images.pending(since, turn_calls)
         if not images:
             return None
-        # A deleted question gets no answer (C34), and no picture either.
+        # A deleted question gets no answer, and no picture either.
         if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
             return None
         thread_ts = None if flat else ctx.thread_ts
         return self._generated_images.upload(ctx.channel, thread_ts, images)
 
     def _footer_model(self, model: str, response: EngineResponse) -> str:
-        """하단에 적을 모델. 채널 설정값이 아니라 실제로 돈 모델이다.
-
-        대체 실행기로 넘어간 턴에 설정값(claude-opus-5-5)을 그대로 적어,
-        사람과 봇 모두 Codex 턴을 Opus 턴으로 읽었다 (2026-11-13 20:39).
-        CLI 가 모델을 알려 주면 그 값을, 2차 엔진 턴이면 2차에 요청한 모델과
-        엔진 이름을 적는다.
-        """
+        """하단에 적을 모델. 채널 설정값이 아니라 실제로 돈 모델이다."""
         if response.model_actual:
             return response.model_actual
         secondary = getattr(self._engine, "secondary", None)
@@ -1804,12 +1758,12 @@ class RequestPipeline:
             turn_calls.append(rerun_response)
         # A rewrite that comes back silent is a refusal, not a rewrite. Sending
         # it would put the mark itself in the channel, and RewriteLossGuard
-        # would then merge it onto the previous body (sca-2ak).
+        # would then merge it onto the previous body.
         if not rerun_response.ok or is_silent(rerun_response.body):
             self._record_guard_incidents(ctx, result.details)
             body_out = result.body
             # An untagged promise whose rewrite never arrived still must not
-            # go out as-is: cut it like a failed retry does (bot.py:8249-8255).
+            # go out as-is: cut it like a failed retry does.
             if result.rerun.guard_name == BareLineRefGuard.name:
                 # No rewrite arrived, so expand the bare numbers here: the
                 # sentence then at least says which file and line it means.
@@ -1868,8 +1822,7 @@ class RequestPipeline:
         draft a guard might still rewrite. Writes the state unconditionally
         when a store is wired — a turn that isn't waiting on a reply has to
         clear the thread's previous mark, or an old "awaiting" stays stuck
-        on from a prior turn that was never resolved (bot.py's
-        `set_awaiting` overwrites every turn for the same reason).
+        on from a prior turn that was never resolved.
         """
         clean, had_tag = take_ask_tag(body)
         if self._awaiting is not None:
@@ -1891,7 +1844,7 @@ class RequestPipeline:
         body: str,
     ) -> None:
         """Writes the posted ts into the delegation ledger when the owner's
-        own turn just addressed a bot (A8, mametchi bot.py:8435-8446).
+        own turn just addressed a bot.
 
         Only the owner's turn writes a delegation. A delegated turn writes
         only a kind=reply row back to the bot that started it, which no
@@ -1906,9 +1859,8 @@ class RequestPipeline:
             # A delegated turn handing its result back to the bot that
             # delegated it. Recorded as kind=reply with origin_ts = the
             # delegating message, so the delegator can open execution tools
-            # for this one result message only (2026-11-08 오너 "마메치
-            # 턴도 권한이 있어야해"). Any delegated turn writes this row,
-            # including the delegator's own reply turn. It opens nothing by
+            # for this one result message only. Any delegated turn writes this
+            # row, including the delegator's own reply turn. It opens nothing by
             # itself: a plain receiver ignores kind=reply rows, and the
             # delegator accepts one only when origin_ts is a kind-less
             # owner-turn row in its own ledger. A reply row answering a
@@ -1927,8 +1879,8 @@ class RequestPipeline:
                 self._audit.record(
                     IncidentKind.DELEGATION_RECORDED.value, channel=ctx.channel,
                     thread_ts=ctx.thread_ts, message_ts=ctx.ts, to=recipient.bot_id,
-                    # AuditLog.record 의 첫 인자 이름이 kind 라 같은 이름을 넘기면
-                    # TypeError 로 요청 전체가 실패로 남았다 (2026-11-08 16:10 실측).
+                    # AuditLog.record's first parameter is itself named kind, so the
+                    # keyword cannot be reused here without a TypeError.
                     posted=list(posted), delegation_kind="reply",
                 )
             return
@@ -1955,13 +1907,13 @@ class RequestPipeline:
     ) -> tuple[str, bool, Recipient | None]:
         """Resolves the trailing `[[RECIPIENT:...]]` tag into a concrete
         recipient and forces the leading mention a bot recipient needs to be
-        notified (D3, bot.py:5425-5471 take_recipient_tag).
+        notified.
 
         Returns `(body, blocked, recipient)`. When the tag names a bot (or an ASKER that
         turns out to be a bot), the body comes back with a `<@id>` prefix and
         any wrong leading bot-mention stripped. When there is no resolvable
         recipient and enforcement is on, `blocked=True` tells `handle` to
-        withhold the body and post the notice instead (J11). With enforcement
+        withhold the body and post the notice instead. With enforcement
         off the tag is still stripped and the body published as-is, so an
         unconfigured bot never falls silent over a missing tag.
         """
@@ -1985,7 +1937,7 @@ class RequestPipeline:
         turn_calls: list[EngineResponse],
     ) -> tuple[str, bool, Recipient | None]:
         """Asks the model once more for just the recipient tag of a reply that
-        came back without one (B1, bot.py:8085-8112 missing_recipient retry).
+        came back without one.
 
         The body stays with the code; only the tag is taken from the rerun, so
         a rerun that rewrites the answer can't change what is posted. The
@@ -2032,8 +1984,7 @@ class RequestPipeline:
 
     def _strip_publish_markers(self, body: str, ctx: RequestContext) -> str:
         """Last body pass before publish: strips every leftover `[[...]]`
-        marker line so it never reaches the channel (bot.py:1564-1614
-        strip_control_tags). B1's gaps J18, B4.
+        marker line so it never reaches the channel.
 
         Runs after the ASK/NOWATCH tags are taken and the RECIPIENT tag is
         resolved (`_resolve_recipient`), so those known markers are already
@@ -2042,7 +1993,7 @@ class RequestPipeline:
         """
         body, dropped = strip_control_tags(body)
         known, unknown = split_leaked_tags(dropped)
-        # A declared marker still here means its own handler missed it (B4):
+        # A declared marker still here means its own handler missed it:
         # e.g. a mid-body RECIPIENT, or a WATCH_DONE outside a watch check.
         if known:
             self._audit.record(
@@ -2077,7 +2028,7 @@ class RequestPipeline:
 
         The retry's own file wins when it launched work. Otherwise the earlier
         attempt's file is the only work running for this request, and the
-        retry's name points at a file that will never appear (C14).
+        retry's name points at a file that will never appear.
         """
         if not earlier_run_id or self._watch_results.launched(run_id):
             if earlier_run_id and self._watch_results.launched(earlier_run_id):
@@ -2092,9 +2043,7 @@ class RequestPipeline:
 
     def _watch_desc_for_launched(self, workdir: Path, run_id: str) -> str:
         """What to watch when the engine launched background work but emitted
-        no tag. Registration used to depend on that tag, so work that ran
-        without one finished with nobody reading its exit status (sca-pq5).
-        """
+        no tag."""
         if not self._watch_results.launched(run_id):
             return ""
         return LAUNCHED_WATCH_DESC
@@ -2109,12 +2058,11 @@ class RequestPipeline:
             self._watch_queue.enqueue(
                 ctx.channel, ctx.thread_ts, description,
                 msg_ts=ctx.ts, trust=principal.trust,
-                # 확인 턴을 등록한 사람 ID 로 돌리려고 남긴다. 공동 소유자의 감시가
-                # 주 소유자 ID 로 돌던 것을 막는다 (2026-11-20 오너 지시)
+                # Kept so the check turn runs as the person who registered it.
                 extra={"user": ctx.user} if ctx.user else None,
                 # Pinned here rather than recomputed at check time: the channel
                 # config can change in between, and the result of the work sits
-                # under the directory the request actually ran in (sca-6zt).
+                # under the directory the request actually ran in.
                 workdir=str(workdir),
                 run_id=run_id,
                 due_at=due_at,
@@ -2138,9 +2086,9 @@ class RequestPipeline:
         turns: int | None = None,
         # The model that actually spent tokens, when the engine reports one.
         # Absent rather than empty when unknown: an empty value would read as
-        # "same as asked" in the troubleshooting table (sca-asrp).
+        # "same as asked" in the troubleshooting table.
         model_actual: str | None = None,
-        # Session-cumulative per-model table (A14). Absent when the engine
+        # Session-cumulative per-model table. Absent when the engine
         # gives none, like model_actual: an empty table would read as "no
         # model spent anything".
         model_usage: _TurnModelUsage | None = None,
@@ -2148,20 +2096,15 @@ class RequestPipeline:
         failure_detail: FailureDetail = NO_DETAIL,
         # None only where no EngineResponse reached this point, so the key is
         # left out rather than written as False -- "we never looked" and "it
-        # was not cut" have to stay apart. Where a response exists the key is
-        # always written, so its presence marks when the count started.
+        # was not cut" have to stay apart.
         truncated: bool | None = None,
-        # Always written where a response reached this point, so its presence
-        # in a row marks when the count started -- a window with no key at all
-        # is "before this was instrumented", not "no resets".
         context_reset: bool = False,
         context_reset_reason: str = "",
         answer: _AnswerFields | None = None,
-        # The tier this turn ran as (A12). Left out when unknown, the same
-        # way model_actual is, so a missing key never reads as "read".
+        # The tier this turn ran as. Left out when unknown, the same way
+        # model_actual is, so a missing key never reads as "read".
         tier: str = "",
-        # Where the wall time went (S0 계측). Left out when not computed, so
-        # an old row and a row with no breakdown read the same.
+        # Where the wall time went. Left out when not computed.
         timing: RequestTiming | None = None,
     ) -> None:
         extra: dict[str, Any] = {CONTEXT_RESET_RAW_KEY: context_reset}
@@ -2177,7 +2120,7 @@ class RequestPipeline:
             extra["question"] = answer.question
             # The answer's own message ts, not the thread parent post()
             # returns: matching on the parent picked a later reply's record
-            # when the parent itself was flagged (B6 review). Every chunk is
+            # when the parent itself was flagged. Every chunk is
             # kept so a review of a later chunk knows it is only a part.
             if answer.parts:
                 extra["answer_ts"] = answer.parts[0]
@@ -2191,7 +2134,7 @@ class RequestPipeline:
             extra[MODEL_USAGE_KEY] = model_usage_record
             # The session the table counts. After a context reset or a
             # failed run it can differ from the row's session_id, and the
-            # rollup subtracts within one session (A14).
+            # rollup subtracts within one session.
             session = model_usage.session_id or decision.session_id
             if session:
                 extra[MODEL_USAGE_SESSION_KEY] = session
@@ -2230,7 +2173,6 @@ class RequestPipeline:
 
         계획은 비동기라 행을 쓰는 시점에 없거나 끝나지 않았을 수 있다. 분류를
         못 읽은 사유는 `plan_status` 로 남겨 "분류 안 됨" 과 구분한다.
-        필드가 없는 행은 분류를 켜지 않았거나 이 기능 이전 행이다.
 
         - ok: 분류가 있음. plan_workflow_id, plan_workflow_confidence, plan_workflow_reason
         - ok_no_workflow: 계획은 성공했으나 분류 값이 후보 밖이라 버려짐
@@ -2298,8 +2240,7 @@ class RequestPipeline:
         """규칙 라우터 결과를 request 행에 남길 필드. 기록 전용이다(shadow).
 
         요청 처리에는 영향이 없다. 라우터 예외는 삼키고 `route_error` 에만 남긴다.
-        미적중(deep, matched False)도 필드를 쓴다. 필드가 없는 행은 "라우터 미실행"
-        (이 기능 이전 행, 최소 기록 행)이고 미적중과 구분된다.
+        미적중(deep, matched False)도 필드를 쓴다.
         """
         try:
             decision = route(ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed))
@@ -2344,14 +2285,14 @@ class RequestPipeline:
 
     def _timing_stamp(self) -> float:
         """The clock, read only when a breakdown will use it: an unwired
-        pipeline keeps the clock reads it had before (S0 계측)."""
+        pipeline keeps the clock reads it had before."""
         return self._now() if self._request_timing is not None else 0.0
 
     @staticmethod
     def _pickup_wait_sec(ctx: RequestContext, start: float) -> float | None:
         """Message posted to handler start. Unlike the top-level
         queue_wait_sec, which only a requeued request carries, every request
-        has this wait, and leaving it out read as 0 (S0 계측)."""
+        has this wait, and leaving it out reads as 0."""
         try:
             return max(0.0, start - float(ctx.ts))
         except (TypeError, ValueError):
@@ -2421,7 +2362,7 @@ class _TurnModelUsage:
 
 
 def _turn_model_usage(turn_calls: Sequence[EngineResponse]) -> _TurnModelUsage | None:
-    """The per-model table that covers every engine call of this turn (A14).
+    """The per-model table that covers every engine call of this turn.
 
     Reruns (late addendum, guard rewrite, render recovery) resume the same
     session, and the table is session-cumulative, so the last call that
@@ -2439,7 +2380,6 @@ _THRESHOLD_RESET_NOTE = (
     "[이전 세션의 컨텍스트가 커져 새 세션으로 이어 갑니다. 아래 스레드 기록이 "
     "지금까지의 대화이고, 앞선 답도 그 안에 있습니다.]"
 )
-#: 지침이 바뀌어 새 세션을 연 턴의 머리 문장. 앞선 답은 바뀌기 전 지침으로 쓴 것이다.
 _SYSTEM_PROMPT_RESET_NOTE = (
     "[지침이 바뀌어 새 세션으로 이어 갑니다. 아래 스레드 기록이 지금까지의 "
     "대화이고, 앞선 답도 그 안에 있습니다. 앞선 답은 바뀌기 전 지침으로 쓴 것이니 "
@@ -2450,9 +2390,8 @@ _SYSTEM_PROMPT_RESET_NOTE = (
 def turn_token_warning(response: EngineResponse, warn_at: int) -> str:
     """이 턴의 토큰 합이 임계 이상이면 경고 문장을, 아니면 빈 문자열을 낸다.
 
-    턴당 토큰에는 상한도 경보도 없어, 호출이 10회 넘는 턴이 사후 집계로만
-    드러났다 (2026-11-29 점검). 답을 막지 않고 로그에 남기는 것은 상한으로
-    끊으면 그 턴의 답이 사라지기 때문이다.
+    답을 막지 않고 로그에 남기는 것은 상한으로 끊으면 그 턴의 답이 사라지기
+    때문이다.
     """
     usage = response.usage
     if warn_at <= 0 or usage is None:

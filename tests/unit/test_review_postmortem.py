@@ -55,7 +55,6 @@ class Test프롬프트:
         assert "테스트봇" in prompt
         assert "/code" in prompt
         assert "/persona" in prompt
-        # 그 답을 부른 요청이 없으면 그 절 자체를 안 넣는다.
         assert "그 답을 부른 요청" not in prompt
 
     def test_그답을부른요청이있으면함께담는다(self) -> None:

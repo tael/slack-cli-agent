@@ -153,7 +153,7 @@ class TestRepeatGuardHook:
         assert _denied(out)
 
     def test_전사의_훅_거부_접두가_붙어도_자기_거부로_본다(self, tmp_path: Path) -> None:
-        # claude 2.1.321 은 거부를 "PreToolUse:<도구> hook error: <사유>" 로 남긴다 (2026-11-10 W5).
+        # claude 2.1.321 은 거부를 "PreToolUse:<도구> hook error: <사유>" 로 남긴다.
         path = tmp_path / "t.jsonl"
         denied = "PreToolUse:Bash hook error: " + rg.REASON.format(run=3)
         records = [_human(), *_bash(3),

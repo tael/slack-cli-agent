@@ -1,12 +1,9 @@
-"""Posts the pictures Codex made this turn but never posted (D2).
+"""Posts the pictures Codex made this turn but never posted.
 
 Codex's built-in image generation writes a file under
 CODEX_HOME/generated_images/<thread_id>/ and nothing else. Posting it is up to
-the model calling image_post_from_file, and it doesn't always: 2026-10-25 the
-same request posted at 21:58 and at 22:40 only answered "방 이미지예요" with
-the picture left on disk. Instructions couldn't make the call reliable, so the
-code uploads it. Ported from mametchi bot.py new_generated_images and
-generated_image_autopost.
+the model calling image_post_from_file, and it doesn't always, so the code
+uploads it.
 
 The upload lands in the thread as a file message of its own. The pipeline then
 hands the answer to the tool post merger, which writes it over that message,
@@ -15,9 +12,7 @@ posts the file itself. Slack shares the file to the thread after
 files.completeUploadExternal returns, so the message is not yet in
 conversations_replies when the pipeline merges a moment later. upload therefore
 waits on files.info until the share shows up and hands back its ts, and the
-merger writes into that ts directly. Mametchi avoided the gap by sending the
-answer as initial_comment; that path can't carry the rich blocks the answer
-is posted with here.
+merger writes into that ts directly.
 
 A resumed thread keeps the same folder, so only files modified since the turn
 started count. Only codex turns are read: other engines have no such folder.
@@ -51,9 +46,8 @@ CLOCK_SKEW_SEC = 2.0
 
 NOTICE_IMAGE_UPLOAD_FAILED = "그림은 만들었지만 이 스레드에 올리지 못했습니다."
 
-#: How long upload waits for Slack to share the file into the thread. The
-#: share usually shows within a second; past this the merger falls back to
-#: reading the thread.
+#: How long upload waits for Slack to share the file into the thread; past
+#: this the merger falls back to reading the thread.
 SHARE_WAIT_TRIES = 10
 SHARE_WAIT_SEC = 0.5
 
@@ -112,9 +106,8 @@ class SlackGeneratedImagePoster:
         sleep: Callable[[float], None] = time.sleep,
         share_wait_tries: int = SHARE_WAIT_TRIES,
     ) -> None:
-        # codex_home_for maps the engine name that answered to its CODEX_HOME,
-        # None for a non-codex engine. A fallback codex turn runs under the
-        # fallback slot's home, not the primary's.
+        # A fallback codex turn runs under the fallback slot's CODEX_HOME,
+        # not the primary's.
         self._client = client
         self._codex_home_for = codex_home_for
         self._audit = audit or (lambda **_: None)

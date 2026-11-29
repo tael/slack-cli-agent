@@ -1,9 +1,8 @@
 """Pre-post correction of figurative wording by a separate model.
 
-Ports mametchi bot.py:7268-7357 and 8162-8176. Adding banned words to the
-persona failed six times (맞닿은, 갈래, 몫, ...) and the answering model's own
-self-check misses them, so a second model rewrites the reply before it is
-posted. Two modes:
+Banned words in the persona and the answering model's own self-check both
+miss them, so a second model rewrites the reply before it is posted. Two
+modes:
 
 - chat channel: personification, metaphor, unnatural collocation, and forced
   wit. Only forced wit may delete a sentence.
@@ -62,27 +61,24 @@ FIGURATIVE_CHECK_SYSTEM_WORK = (
              "업계에서 굳은 기술 용어는 비유로 보지 않는다. 하류, 상류, 병목, 캐시 적중, 붙이다(첨부, 연결), 끊다(연결 종료) 같은 것이다. 바꾸면 뜻이 달라지는 구절은 고치지 않는다. 맞닿은, 갈래, 몫, 칸, 틀처럼 사물이나 신체를 빌린 어휘도 비유로 본다.")
 )
 
-#: Trailing `[[...]]` markers (WATCH, ASK, ...) are cut off before correction
-#: and put back after, so the corrector never sees or mangles them.
+#: Trailing `[[...]]` markers are cut off before correction and put back
+#: after, so the corrector never sees or mangles them.
 _TAIL_TAG_RE = re.compile(r"(?:\n[ \t]*\[\[[^\]\n]*\]\][ \t]*)+\s*$")
-#: Tokens a correction must keep exactly: whole fenced blocks (an unclosed
-#: fence falls back to the bare ```), mentions, links, `[[...]]` markers
-#: anywhere in the body, inline code, and digit sequences such as 1,234,
-#: run ids and amounts. The prompt asks the corrector to leave these alone;
-#: this enforces it.
+#: Tokens a correction must keep exactly; an unclosed fence falls back to the
+#: bare ```.
 _KEEP_TOKEN_RE = re.compile(
     r"```.*?```|```|<[@#!][^>]+>|https?://\S+|\[\[[^\]\n]*\]\]|`[^`\n]+`|\d+(?:[.,:]\d+)*",
     re.DOTALL,
 )
 #: A body longer than this is posted uncorrected. Sending only the head and
-#: swapping the result in would drop the rest (mametchi bot.py:7339 did).
+#: swapping the result in would drop the rest.
 _MAX_INPUT_CHARS = 6000
 
 log = logging.getLogger(__name__)
 
 
 def is_chat_channel(config: ChannelConfig | None) -> bool:
-    """Chat channel = `chat: active` or `mode: chat`, as bot.py is_chat_channel.
+    """Chat channel = `chat: active` or `mode: chat`.
     An unregistered channel is a work channel."""
     if config is None:
         return False
@@ -103,12 +99,11 @@ def figurative_accept(original: str, revised: str) -> bool:
 
 
 #: A fix may grow its span by at most this factor, or by this many characters
-#: for a short span. 2026-11-12: a corrector "fix" turned 젤리빈 몸 into
-#: 길쭉하고 둥근 타원형 몸, adding a description the answer never had.
+#: for a short span.
 _FIX_GROWTH = 1.5
 _FIX_GROWTH_CHARS = 4
-#: Shortest span a fix may replace. Every occurrence is replaced, so a
-#: one-character span would hit unrelated words.
+#: Every occurrence is replaced, so a one-character span would hit unrelated
+#: words.
 _FIX_MIN_CHARS = 2
 
 
@@ -184,7 +179,7 @@ class FigurativeCorrector(Protocol):
 class ModelFigurativeCorrector:
     """Runs a nested `claude -p` with no tools, MCP servers or setting sources,
     like `ModelClaimVerifier`. The API key is dropped from the environment so
-    the call uses the CLI login as bot.py did. `runner` is injectable; the
+    the call uses the CLI login. `runner` is injectable; the
     default runs the CLI in its own process group so `cancel()` can stop it
     (the Stop hook drops a correction once verify blocks the draft)."""
 
@@ -260,27 +255,16 @@ class ModelFigurativeCorrector:
         return verdict if isinstance(verdict, dict) else None
 
 
-# -- Stop hook precompute ---------------------------------------------------
-#
-# 2026-11-12: the corrector call took 6.7-9.2 s on 1,000-1,200 character
-# replies it left unchanged (sonnet emits 700-1,200 hidden thinking tokens
-# for an 18-character answer; MAX_THINKING_TOKENS=0, --effort low,
-# alwaysThinkingEnabled=false and older models did not remove them), and
-# 3.7-4.1 s on a 200-character one. Production verify blocks the first draft
-# 97% of the time, and the rewrite carries most lines over. So every Stop
-# starts a detached corrector on the lines no earlier draft of this turn has
-# had checked; a blocked draft's check finishes while the model rewrites,
-# and the final draft waits only for its new lines, or for nothing.
+# Every Stop starts a detached corrector on the lines no earlier draft of this
+# turn has had checked, so the final draft waits only for its new lines.
 
-#: Set per turn by the pipeline: where the hook writes, the channel mode
-#: (``work``/``chat``), the work-channel length floor, model and time limit.
+#: Set per turn by the pipeline.
 OUT_ENV = "SCA_FIGURATIVE_OUT"
 MODE_ENV = "SCA_FIGURATIVE_MODE"
 MIN_CHARS_ENV = "SCA_FIGURATIVE_MIN_CHARS"
 MODEL_ENV = "SCA_FIGURATIVE_MODEL"
 TIMEOUT_ENV = "SCA_FIGURATIVE_TIMEOUT"
 ENV_NAMES = (OUT_ENV, MODE_ENV, MIN_CHARS_ENV, MODEL_ENV, TIMEOUT_ENV)
-#: New text shorter than this after a rewrite is not sent to the model.
 _NEW_MIN_CHARS = 10
 
 HOOK_SCRIPT = Path(__file__).resolve()

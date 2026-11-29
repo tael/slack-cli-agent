@@ -29,7 +29,7 @@ def redact(text: str) -> str:
     return SLACK_TOKEN_RE.sub(REDACTED, text)
 
 
-# What a posted reply is scrubbed of before it reaches Slack (A17). An answer
+# What a posted reply is scrubbed of before it reaches Slack. An answer
 # that quotes shell output or a config file can carry a live credential, and
 # a channel message is read by everyone in it. Mametchi has no such step, so
 # this is not a port; it closes the gap on both bots' shared output path.

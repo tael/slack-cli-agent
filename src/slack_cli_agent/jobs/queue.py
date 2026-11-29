@@ -108,10 +108,9 @@ class SqliteJobQueue(SqliteRepository):
         catch-up sweep's problem: when several requests pile up on one thread
         while it is busy, only the newest needs an answer — its reply restores
         the whole thread context — and the rest are the same request restated.
-        This mirrors `catchup._pick_representatives`/the original bot.py's
-        `pick_next_queued`: the newest becomes the representative and the older
-        ones are collapsed to COMPLETED and returned so the caller marks them
-        like the representative instead of answering each (A30).
+        The newest becomes the representative and the older ones are collapsed
+        to COMPLETED and returned so the caller marks them like the
+        representative instead of answering each.
 
         Thread selection matches `claim_next`: the thread whose oldest queued
         job has waited longest and which has nothing running, so cross-thread
@@ -171,8 +170,8 @@ class SqliteJobQueue(SqliteRepository):
         """`lease` fences the write against a worker that came back late.
 
         A reclaimed job is claimed again under a new lease. Without the fence,
-        the old worker's result overwrote the claim that is actually running,
-        and the thread stopped being serialized (sca-7qg).
+        the old worker's result overwrites the claim that is actually running,
+        and the thread stops being serialized.
         """
         status = JobStatus.COMPLETED if ok else JobStatus.FAILED
         cursor = self._execute(
@@ -190,7 +189,7 @@ class SqliteJobQueue(SqliteRepository):
     def requeue(self, job_id: int, *, lease: str) -> bool:
         """Puts a job back in the queue. Fenced the same way complete() is:
         a worker shutting down must not requeue the attempt that replaced it,
-        which would let a third worker claim the same request (sca-d6i).
+        which would let a third worker claim the same request.
         """
         cursor = self._execute(
             """

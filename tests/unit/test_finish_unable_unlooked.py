@@ -10,7 +10,7 @@ from slack_cli_agent.guard.finish_review import (
     unable_unlooked,
 )
 
-#: 2026-11-10 sandbox-rnd 19:01 원문. 이 턴은 도구를 한 번도 부르지 않았다.
+#: 이 턴은 도구를 한 번도 부르지 않았다.
 ORIGINAL = "프로필 교체 확인함. 새 이미지는 직접 볼 수 없어 평가는 못 함.\n[[NOWATCH]]"
 
 ONE_CALL = (ToolCall(name="Bash", input={"command": "curl -s -o /tmp/p.png https://example"}, result="ok"),)

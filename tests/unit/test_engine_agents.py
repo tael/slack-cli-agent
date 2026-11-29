@@ -196,7 +196,7 @@ class Test배포_정의:
         assert set(profile.agents) == {"lookup", "analyst", "verifier"}
         for d in profile.agents.values():
             assert d.prompt and d.tools
-            # 정의당 2k토큰 이하. 한국어는 글자당 1토큰 남짓이라 글자 수로 상한을 둔다
+            # Korean runs about one token per character, so the cap is in characters.
             assert len(d.prompt) < 1500, (d.name, len(d.prompt))
             assert "15회" in d.prompt and "5분" in d.prompt
             for label in ("결론", "근거 수치", "실패한 조회"):

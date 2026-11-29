@@ -56,7 +56,7 @@ class ApplicationSnapshotSource:
         self._active = active
         self._queue = queue
         # None in a process that has no socket: the log watch there would count
-        # zero forever, which reads as "no errors" (sca-qi5.3).
+        # zero forever, which reads as "no errors".
         self._socket_watch = socket_watch
         # Reconnects are recorded by ingress in a shared ledger, so a process
         # without the socket can still count them.

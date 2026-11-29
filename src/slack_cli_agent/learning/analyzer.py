@@ -1,8 +1,7 @@
 """Analyzes channel history to extract learning proposals.
 
-Each channel is analyzed separately rather than concatenated into one prompt —
-a prior version truncated combined text at 40000 chars and silently dropped
-later channels.
+Each channel is analyzed separately rather than concatenated into one prompt:
+combined text gets truncated and silently drops the later channels.
 """
 
 from __future__ import annotations
@@ -22,15 +21,13 @@ from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
 from .decoder import ChannelAnalysisResult, ProposalDecoder
 from .progress import ChannelFailure, FailureKind
 
-#: 엔진 실패 사유를 배치가 다루는 종류로 옮긴다. 여기 없는 사유는 재시도로
-#: 풀릴 수 있는 것이라 ENGINE_FAILED 로 떨어진다.
+#: 여기 없는 사유는 재시도로 풀릴 수 있는 것이라 ENGINE_FAILED 로 떨어진다.
 _FAILURE_KINDS: Mapping[str, FailureKind] = {
     USAGE_LIMIT_REASON: FailureKind.USAGE_LIMIT,
     AUTH_FAILURE_REASON: FailureKind.AUTH_FAILURE,
 }
 
-# Re-exported: the result type moved to .decoder along with the shape checking
-# that produces it, and existing imports read it from here.
+# Re-exported: the result type lives in .decoder, but imports read it from here.
 __all__ = [
     "BuildResult", "ChannelAnalysis", "ChannelAnalysisResult",
     "ProposalAnalyzer", "ProposalBuilder",
@@ -41,10 +38,9 @@ __all__ = [
 class ChannelAnalysis:
     """One channel's analysis: either a parsed result or a classified failure.
 
-    A plain Outcome flattened the reason to a string, which lost the engine
-    layer's already-structured usage_limit signal — and the batch needs that to
-    tell "approve the switch and it works" from "this channel just fails"
-    (sca-b4o).
+    The batch needs the engine layer's structured usage_limit signal to tell
+    "approve the switch and it works" from "this channel just fails"; a reason
+    flattened to a string loses it.
     """
 
     result: ChannelAnalysisResult | None = None
@@ -109,8 +105,7 @@ class ProposalAnalyzer:
 
     Goes through EngineInvoker rather than EngineRunner so this path gets the
     same fallback routing as a normal request. Calling the runner directly
-    skipped FallbackEngine.run() entirely, so a usage limit hit during the
-    learning batch never switched engines or recorded state (sca-dyb.9).
+    skips FallbackEngine.run(), so a usage limit never switches engines.
     """
 
     def __init__(
@@ -123,8 +118,6 @@ class ProposalAnalyzer:
         bot_name: str,
         decoder: ProposalDecoder | None = None,
         execution_policy: ExecutionPolicy | None = None,
-        # Audit record callable for the per-model spend row (A14). None in
-        # tests that do not look at it; the application always passes one.
         audit: Callable[..., Any] | None = None,
     ) -> None:
         self._invoker = invoker
@@ -136,15 +129,9 @@ class ProposalAnalyzer:
         self._decoder = decoder or ProposalDecoder()
         self._execution_policy = execution_policy or ExecutionPolicy()
 
-    # No tools. The day's history is already in the prompt, and the
-    # "이미 지식 파일에 있는 내용" rule never worked through Read anyway --
-    # the prompt never names the knowledge file's path.
-    #
-    # Passing no list used to mean the opposite of what this comment said:
-    # claude read it as "nobody named any tools" and ran the batch with every
-    # tool open, Bash and Edit included (sca-0a7). The ban is now stated, and
-    # the requirement rides with it so an engine that cannot hold it leaves a
-    # record instead of silently not holding it.
+    # No tools: the day's history is already in the prompt. The ban is stated
+    # rather than left out because claude reads a missing list as "nobody named
+    # any tools" and runs with every tool open, Bash and Edit included.
     def analyze_channel(
         self,
         day: str,
@@ -164,13 +151,10 @@ class ProposalAnalyzer:
             model=self._model,
             effort=self._effort,
             workdir=self._workdir,
-            # The nightly batch runs one call per channel; this says which one
-            # a capability record belongs to (sca-4ol).
             request_id=f"learning-{day}-{channel_name}",
             tools=ToolSelection.forbid_all(),
-            # Audited rather than strict: nobody waits on the nightly batch,
-            # but stopping it on rei and asuka would end the learning path on
-            # two engines of three. The downgrade is recorded instead.
+            # Audited rather than strict: stopping the nightly batch on engines
+            # that cannot hold the tool ban would end the learning path there.
             requirements=self._execution_policy.requirements_for(
                 config=None, tools=ToolSelection.forbid_all(),
             ),
@@ -178,7 +162,7 @@ class ProposalAnalyzer:
         # Nobody is waiting on the nightly batch, so it must not spend the
         # fallback's recovery probe that an interactive request needs.
         response = self._invoker.invoke(request, CallOrigin.BACKGROUND)
-        # The batch spends tokens with no request row of its own (A14).
+        # The batch spends tokens with no request row of its own.
         if self._audit is not None:
             record_engine_spend(self._audit, response, purpose="learning_analysis")
         if not response.ok:
@@ -230,8 +214,8 @@ class ProposalBuilder:
     """Runs one analysis round over the channels it is given.
 
     Returns per-channel results rather than a merged proposal: the batch has to
-    know which channels finished, and flattening failures into the proposal's
-    note left it unable to tell a failed day from an uneventful one (sca-b4o).
+    know which channels finished, and failures flattened into the proposal's
+    note cannot tell a failed day from an uneventful one.
     """
 
     def __init__(self, analyzer: ChannelAnalyzer) -> None:

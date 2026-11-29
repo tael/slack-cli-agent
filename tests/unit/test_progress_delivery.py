@@ -221,7 +221,7 @@ class FakeClient:
     def chat_startStream(self, **kwargs: Any) -> dict[str, str]:
         if self._fail_stream == "start":
             raise RuntimeError("스트리밍 권한 없음")
-        # 실물이 인자 부족을 missing_recipient_team_id 로 거부한다(2026-09-16 실측).
+        # 실물이 인자 부족을 missing_recipient_team_id 로 거부한다.
         # 대역이 그냥 받아 주면 그 회귀를 시험이 못 본다
         for required in ("recipient_team_id", "recipient_user_id"):
             if not kwargs.get(required):
@@ -533,7 +533,6 @@ class TestFallbackProgressSink:
         assert client.posted[0]["text"] == START_TEXT
 
 
-# 2026-11-07 : 마메치처럼 "앱이 작업 중" 상태 표시를 먼저 쓴다.
 class _StatusClient:
     def __init__(self, fail: bool = False) -> None:
         self.calls: list[tuple[str, dict]] = []
@@ -583,7 +582,6 @@ def test_agent_status_rejected_falls_back() -> None:
     assert backup.closed == 1
 
 
-# 2026-11-07 : 성공이 로그에 안 남아 읽기 전용 확인 턴이 상태줄 동작을 판정하지 못했다.
 def test_agent_status_logs_success_and_failure(caplog: pytest.LogCaptureFixture) -> None:
     from slack_cli_agent.slack.progress import SlackAgentStatusProgressSink
 

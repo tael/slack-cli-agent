@@ -54,16 +54,11 @@ class NetworkOutageEscalation:
     fresh diagnostic snapshot -- capture-worthiness only, no capturing.
 
     Slack-API reachability (OutageTracker, above) and network reachability
-    are different questions on purpose: the 2026-11-02 15:07-11-03 10:07
-    outage left the bot process alive and the API tracker untouched --
-    `Errno 49 Can't assign requested address` happened below the socket
-    layer -- so nothing noticed until a reboot. Watching DNS/HTTPS
-    separately is what would have caught it.
+    are different questions on purpose: a failure below the socket layer
+    leaves the bot process alive and the API tracker untouched.
 
-    Mirrors watchdog.py's watch_network: a continuous failure past
-    capture_after_sec (180s there) earns one diagnostic capture; if the
-    outage drags on, a fresh one is taken every recapture_interval_sec
-    (3600s there) since conditions may shift while it's down.
+    A fresh capture every recapture_interval_sec, since conditions may shift
+    while it's down.
     """
 
     capture_after_sec: float = 180.0
@@ -86,9 +81,7 @@ class NetworkOutageEscalation:
 @dataclass
 class RealertGate:
     """Gates repeat failure alerts so a stuck outage doesn't renotify every
-    poll -- only the first alert, then again after interval_sec, same
-    shape as watchdog.py's REALERT_INTERVAL (3600s) for a bot that stays
-    down despite an automatic revive attempt (G54).
+    poll.
     """
 
     interval_sec: float = 3600.0

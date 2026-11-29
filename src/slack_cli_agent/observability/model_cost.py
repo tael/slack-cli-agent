@@ -1,4 +1,4 @@
-"""Per-model token and cost rollup from audit rows (A14).
+"""Per-model token and cost rollup from audit rows.
 
 The Claude CLI reports a per-model usage table (``modelUsage``) with its own
 ``costUSD`` per model. The pipeline, review and watch rows carry it under
@@ -45,7 +45,7 @@ def record_engine_spend(
 ) -> bool:
     """Writes an engine_spend row for a call that has no audit row of its own
     (shadow turns, the nightly learning analysis), so the per-model rollup
-    counts it (A14). Nothing is written when the engine gave no per-model
+    counts it. Nothing is written when the engine gave no per-model
     table. Best effort: a spend row that cannot be written must not fail the
     call it describes. Returns whether a row was written."""
     try:

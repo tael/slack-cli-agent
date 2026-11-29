@@ -28,11 +28,8 @@ from .spawn import TaskSpawner
 
 log = logging.getLogger(__name__)
 
-# Admin commands match on `text.strip() in ("도움말", ...)`, but mention events
-# carry `<@U123> 도움말`, so this must be stripped before command dispatch. Matches
-# `<@U123|displayname>` too (no space inside the brackets), not just the bare form.
-#: Wraps the DB calls on the event's critical path so they can't hold a
-#: socket handler thread for the full lock timeout (sca-9l1).
+#: Wraps the DB calls on the event's critical path so they can't hold a socket handler
+#: thread for the full lock timeout.
 LockBudget = Callable[[], AbstractContextManager[None]]
 
 # (emoji, channel, message_ts, actor)
@@ -69,21 +66,18 @@ class IngressService:
     def __init__(
         self,
         listener: EventListener,
-        # No default: this is the only place the access check runs, so an
-        # assembly that could leave it out would put the bot back to answering
-        # any third party and any DM sender (sca-a8pp).
+        # No default: this is the only place the access check runs, so an assembly that
+        # could leave it out would answer any third party and any DM sender.
         access: RequestAccess,
-        # No default: a default here would be a second place deciding what the
-        # incoming body looks like, and an assembly that forgets it would go
-        # back to dropping every mention (sca-za2a).
+        # No default: a default here would be a second place deciding what the incoming
+        # body looks like, and an assembly that forgets it would drop every mention.
         strip_self_mention: Callable[[str], str],
         dedup: DeduplicationTracker,
         queue: JobQueue,
         reactions: ReactionMarker,
         attachments: AttachmentStore,
-        # The same object the worker gets: catch-up used to skip this check
-        # entirely, so a command received while the bot was down went to the
-        # model (sca-oyku).
+        # The same object the worker gets: without it a command received while the bot
+        # was down would reach the model through catch-up.
         admin: AdminAdmission,
         reply: ReplyCallback,
         allowed_reactions: frozenset[str],
@@ -96,9 +90,8 @@ class IngressService:
         # Retry cap for a failed job; 0 means unlimited. Takes just this value rather
         # than the whole settings object since ingress doesn't need anything else from it.
         job_max_attempts: int = 0,
-        # How many times to try storing one request before giving up. Slack acks
-        # the socket event before this runs, so it never redelivers a request
-        # that failed here — this retry is the only recovery (sca-9r6).
+        # Slack acks the socket event before this runs, so it never redelivers a request
+        # that failed here — this retry is the only recovery.
         enqueue_attempts: int = 3,
         sleep: Callable[[float], None] = time.sleep,
         # None keeps the database's own long lock wait, which is right for
@@ -110,11 +103,11 @@ class IngressService:
         # None means this caller has no shutdown flag to read, so no restart
         # notice goes out. The request is queued either way.
         is_shutting_down: Callable[[], bool] | None = None,
-        # Plugin event hooks (G1), registered after the core handlers so a
-        # plugin sees an event only once the core has taken it.
+        # Registered after the core handlers so a plugin sees an event only once the
+        # core has taken it.
         extra_handlers: Sequence[tuple[str, Callable[[Mapping[str, Any]], None]]] = (),
-        # (channel, user, text) for a DM the access check refused (E1). None,
-        # the default, keeps such a DM silent as before.
+        # (channel, user, text) for a DM the access check refused. None keeps such a
+        # DM silent.
         dm_reply: Callable[[str, str, str], None] | None = None,
         # (channel, user, text) for a refused DM when dm_reply is off: the
         # attempt is only recorded, for the daily DM report. None drops it.
@@ -220,8 +213,7 @@ class IngressService:
                 return
             if self._dedup.already_seen_event(ctx.channel, ctx.ts):
                 return
-            # Same position as the original (bot.py:4969): ahead of admin
-            # dispatch, so a third party cannot run commands either.
+            # Ahead of admin dispatch, so a third party cannot run commands either.
             if not self._access.allows(ctx.channel, ctx.user):
                 if mentioned and not event.get("bot_id"):
                     self._access.call_owner(ctx.channel, ctx.user, ctx.thread_ts, "mention")
@@ -239,18 +231,16 @@ class IngressService:
                         log.exception("DM 시도 기록 실패: %s", ctx.user)
                 return
 
-            # 자기 멘션을 지운 본문만 넘기면 현재 줄 머리에 '-> 이 봇' 이 빠진다. 2026-11-10
-            # 14:10 오너가 마메치와 대화하던 스레드에서 구치파치를 멘션해 지시했는데, 머리가
-            # 수신자 없는 말로 보여 [[침묵]] 으로 끝났다. 원문을 extra 에 남겨 머리를 그린다.
+            # raw_text is kept because the reply header is drawn from it: the body with
+            # the self-mention stripped reads as a message addressed to nobody.
             ctx = replace(
                 ctx, text=self._strip_self_mention(ctx.text),
                 extra={**dict(ctx.extra), "raw_text": ctx.text},
             )
 
-            # bot.py:7705. Asked back instead of queued, so a mention with no
-            # request in it never costs an engine turn (sca-yb8q). A message
-            # with attachments is queued even with no words, as in the
-            # original since 2026-10-22 (voice memos, G6).
+            # Asked back instead of queued, so a mention with no request in it never
+            # costs an engine turn. A message with attachments is queued even with no
+            # words: a voice memo usually arrives as a mention alone.
             if ctx.has_no_request:
                 self._reply(
                     ctx.channel, ctx.thread_ts, self._notices.render(NoticeKey.ASK_WHAT)
@@ -259,23 +249,21 @@ class IngressService:
 
             self._warn_if_restarting(ctx)
 
-            # Inside the budget: the check writes a claim row, and a socket
-            # handler thread waiting on that lock holds up every later event
-            # (sca-9l1, sca-8m5p).
+            # Inside the budget: the check writes a claim row, and a socket handler
+            # thread waiting on that lock holds up every later event.
             try:
                 with self._budget():
                     if self._admin.handled(ctx):
                         return
             except ClaimUnavailable:
-                # Nobody ran the command. The dedup record is dropped so a
-                # redelivery gets through, and the user is told, because
-                # catch-up only reaches back one window (sca-8m5p).
+                # Nobody ran the command. The dedup record is dropped so a redelivery
+                # gets through, and the user is told, because catch-up only reaches
+                # back one window.
                 self._dedup.forget_event(ctx.channel, ctx.ts)
                 self._report_not_accepted(ctx)
                 return
 
-            # After admin dispatch, as in the original (bot.py:4996): a command
-            # alone does not register the channel.
+            # After admin dispatch: a command alone does not register the channel.
             self._access.register_owner_channel(ctx.channel, ctx.user, ctx.thread_ts)
 
             request = ctx
@@ -284,10 +272,9 @@ class IngressService:
                 with self._budget():
                     queued = self._store(request)
             except Exception:
-                # The dedup record was made before this point, so leaving it
-                # would block a later redelivery too (sca-if6). Past the admin
-                # dispatch, nothing here has an effect outside the queue, so
-                # re-running the same event is safe.
+                # The dedup record was made before this point, so leaving it would block
+                # a later redelivery too. Past the admin dispatch, nothing here has an
+                # effect outside the queue, so re-running the same event is safe.
                 self._dedup.forget_event(request.channel, request.ts)
                 self._report_not_accepted(request)
                 raise
@@ -299,9 +286,8 @@ class IngressService:
                 with self._budget():
                     self._mark_accepted(request)
             except Exception as exc:  # noqa: BLE001 - the request is already queued
-                # Reporting this as a failed intake would be wrong: the job is
-                # in the queue and the worker will run it. Only the reaction is
-                # missing (sca-9l1).
+                # Reporting this as a failed intake would be wrong: the job is in the
+                # queue and the worker will run it. Only the reaction is missing.
                 log.warning("접수 표식을 달지 못했다 : %s:%s : %s", request.channel, request.ts, exc)
         except Exception:
             channel = ctx.channel if ctx is not None else event.get("channel")

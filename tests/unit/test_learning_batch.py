@@ -190,20 +190,16 @@ class TestLearningBatch:
         assert report.applied == {"공지": 1}
         assert report.notified is True
 
-        # 제안 파일이 저장됐다.
         outcome = store.latest()
         assert outcome.is_found
         assert outcome.value().day == DAY
 
-        # 지식 파일에 반영됐다.
         knowledge = (tmp_path / "knowledge" / "공지.md").read_text(encoding="utf-8")
         assert "9월 회의는 매주 화요일이다" in knowledge
 
-        # applied 기록이 남았다 (mark_applied 호출 확인).
         applied_payload = json.loads((tmp_path / "proposals" / f"{DAY}.applied").read_text())
         assert applied_payload["done"] == {"공지": 1}
 
-        # 알림 문구가 원본 형식과 같다.
         assert len(rec.calls) == 1
         text = rec.calls[0]
         assert text.startswith(f"*{DAY} 학습*\n\n")

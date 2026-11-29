@@ -45,10 +45,9 @@ class AdminResult:
     of permission, refused because the config could not be read, or aimed at a
     channel that is not registered.
 
-    It says nothing about whether the request is finished. It was named
-    `handled` and read as that, while AdminAdmission never looks at it and
-    ends every matched command in place: passing a refused command on would
-    run it as a model request (sca-id1h).
+    It says nothing about whether the request is finished. AdminAdmission
+    never looks at it and ends every matched command in place: passing a
+    refused command on would run it as a model request.
     """
 
 
@@ -56,8 +55,8 @@ class AdminCommand(ABC):
     name: ClassVar[str]
     required_trust: ClassVar[TrustLevel] = TrustLevel.OWNER
 
-    #: What the user types, and what it does. The help listing is built
-    #: from these, so a command added without them can't be discovered.
+    #: The help listing is built from these, so a command added without them
+    #: can't be discovered.
     usage: ClassVar[str] = ""
     description: ClassVar[str] = ""
 

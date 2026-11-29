@@ -137,7 +137,7 @@ def test_section_shown_to_owner_with_granted_authority() -> None:
     assert section.applies_to(ctx) is True
 
 
-# C12: the real peer of guchipachi is mametchi, which runs bot.py under one
+# The real peer of guchipachi is mametchi, which runs bot.py under one
 # launch label (com.taeil.mametchi), writes bot.pid and logs/stderr.log, and is
 # restarted with `BOT_PROFILE=mametchi restart.sh`. The default sca layout
 # (<label>.worker / <label>.ingress, worker.pid / ingress.pid) would point the

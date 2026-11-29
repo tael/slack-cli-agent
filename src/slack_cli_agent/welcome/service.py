@@ -1,8 +1,8 @@
-"""Writes and posts a welcome for someone who joined (G2).
+"""Writes and posts a welcome for someone who joined.
 
-Ports mametchi bot.py:9653-9827. A channel turns it on with `"welcome": true`
-in channels.json; the post goes to the channel body, not a thread. The
-engine turn is read-only: it looks the person up, it does not act.
+A channel turns it on with `"welcome": true` in channels.json; the post goes
+to the channel body, not a thread. The engine turn is read-only: it looks the
+person up, it does not act.
 """
 
 from __future__ import annotations
@@ -23,8 +23,7 @@ log = logging.getLogger(__name__)
 
 RECENT_KEEP = 6
 
-#: Channel character by mode (bot.py:9682). An unlisted mode must not get
-#: an invented one.
+#: Channel character by mode. An unlisted mode must not get an invented one.
 CHANNEL_INTRO = {
     "chat": "가벼운 수다와 잡담을 편하게 나누는 채널이다",
     "private": "업무 이야기를 나누는 비공개 채널이다. 잡담방이나 수다 채널로 소개하지 않는다",
@@ -43,7 +42,7 @@ def is_member_join(event: Mapping[str, Any]) -> bool:
 
 def example_line(body: str, channel_name: str = "") -> str:
     """The opening of a welcome, shown to the next one so it differs. The
-    person's mention and the channel name are removed (bot.py:9746)."""
+    person's mention and the channel name are removed."""
     text = re.sub(r"<@[A-Z0-9]+(?:\|[^>]*)?>", "", body)
     text = re.sub(r"<#[A-Z0-9]+(\|[^>]*)?>", "이 채널", text)
     if channel_name:
@@ -72,7 +71,7 @@ class WelcomeService:
         run: Callable[[str], EngineResponse],
         template: Callable[[], str],
         self_user_id: Callable[[], str],
-        # Writes welcome_posted / welcome_failed (G7, mametchi). None records nothing.
+        # None records nothing.
         audit: Callable[..., None] | None = None,
     ) -> None:
         self.store = store
@@ -138,8 +137,8 @@ class WelcomeService:
                 self.store.request(*pair)
                 raise
             except Exception:
-                # Dropped like the original (bot.py:11713): retrying a broken
-                # request every round would only repeat the failure.
+                # Retrying a broken request every round would only repeat
+                # the failure.
                 log.exception("소급 환영 실패 : %s", pair)
 
     def _profile(self, user: str) -> tuple[bool, str]:

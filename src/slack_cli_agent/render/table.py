@@ -1,8 +1,8 @@
 """Pipe-table builder for Slack messages.
 
 Lives here rather than in review/ because the slow-request report builds the
-same tables, and importing it from review/ put observability on the review
-package -- a cycle the moment review needed to report a slow run (sca-xck).
+same tables, and importing it from review/ would put observability on the
+review package -- a cycle the moment review reports a slow run.
 """
 
 from __future__ import annotations

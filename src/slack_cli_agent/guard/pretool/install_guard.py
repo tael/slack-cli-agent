@@ -1,26 +1,17 @@
 """PreToolUse guard: an install command without a prior installed-check denies.
 
-Ports mametchi's install_guard_hook.py (read-only reference at
-~/.mametchi/install_guard_hook.py) as an engine built-in: a Bash call that
-installs something (brew/cargo/go/pipx/npm -g/pip/uv tool/a release
-download) is denied unless the same session already ran an
+A Bash call that installs something (brew/cargo/go/pipx/npm -g/pip/uv
+tool/a release download) is denied unless the same session already ran an
 ``installed-check <name>`` naming it. A name installed-check already
 reported as found stays denied even after the check, so a result that was
 never read does not open the door either -- the only way past that is
 prefixing the command with ``INSTALL_DESPITE_EXISTING=<reason>``.
 
-The judgment logic (patterns, exemptions, the two-stage check-then-found
-gate) is an unmodified port. Differences from the original:
-- The session marker directory drops the "mametchi" name (any bot built on
-  this engine shares the one guard), and both it and the installed-check
-  result directory are overridable via env for a test or an alternate
-  state convention, rather than hardcoded under ~/.
-- Project-dependency installs (pip install -r/-e, a venv's own pip, uv
-  sync) are exempt in the original and remain exempt here unchanged.
+Project-dependency installs (pip install -r/-e, a venv's own pip, uv sync)
+are exempt.
 
-Standalone and import-free beyond the standard library, for the same
-reason observability/progress_hook.py is. Never fails the tool call --
-every path here ends in exit 0.
+Standalone and import-free beyond the standard library. Never fails the
+tool call -- every path here ends in exit 0.
 """
 
 from __future__ import annotations
@@ -32,13 +23,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as observability/progress_hook.py's HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
-#: Session markers live under TMPDIR, which engine/environment hands to every
-#: child as the bot's own tmp (`config/paths.tmp`). A hardcoded /tmp would put
-#: one bot's markers in a directory every bot on the machine shares.
+#: A hardcoded /tmp would put one bot's markers in a directory every bot shares.
 MARK_DIR = Path(
     os.environ.get("INSTALL_GUARD_MARK_DIR")
     or Path(tempfile.gettempdir()) / "slack-cli-agent-installcheck"
@@ -60,8 +47,6 @@ INSTALL_PATTERNS = [
     r"\b(curl|wget)\b[^|;&]*(releases/download|/archive/|\.dmg\b|\.pkg\b)",
 ]
 
-# Project dependency installs. Flagging these would just be a false
-# positive, not a tool install.
 EXEMPT_PATTERNS = [
     r"\b(pip3?|uv\s+pip)\s+install\s+(-r|--requirement|-e|--editable)\b",
     r"/\.?venv[^\s]*/bin/pip3?\s+install\b",
@@ -90,8 +75,7 @@ def main(argv: list[str]) -> int:
         session = re.sub(r"[^A-Za-z0-9_-]", "_", str(data.get("session_id") or "nosession"))
         sess_dir = MARK_DIR / session
 
-        # Only an invocation at the start of the command counts. A string
-        # like "echo installed-check" would not leave a mark here.
+        # A string like "echo installed-check" must not leave a mark here.
         checked_now = re.match(r"\s*(\S*/)?installed-check\s+([^|;&>]+)", cmd)
         if checked_now:
             sess_dir.mkdir(parents=True, exist_ok=True)

@@ -1,9 +1,6 @@
 """백그라운드 감시 결과 판정: marker 기반으로 성공/실패를 구분한다.
 
-지금까지는 모델이 [[WATCH_DONE]] 태그를 붙였는지만 보고 완료를 판정했다.
-그래서 성공과 실패를 못 가르고, 모델이 태그를 잘못 붙이면 그대로 완료 처리
-됐다. 백그라운드 명령이 결과 파일 끝에 남기는 종료 상태 marker를 직접 읽어
-그 자리를 대체한다.
+백그라운드 명령이 결과 파일 끝에 남기는 종료 상태 marker 를 직접 읽는다.
 """
 
 from __future__ import annotations
@@ -17,7 +14,7 @@ from pathlib import Path, PurePosixPath
 _LOGGER = logging.getLogger(__name__)
 
 MARKER_PREFIX = "__SCA_WATCH_EXIT__="
-"""Also written into the prompt guidance; test_watchresult pins the two together."""
+"""Also written into the prompt guidance."""
 
 # Anchored at both ends: the command's own output can carry this string, and
 # the real marker is printed alone on its line.
@@ -48,11 +45,9 @@ def _is_safe_run_id(run_id: str) -> bool:
 class WatchResultReader:
     """Reads background results out of one directory.
 
-    The directory used to be workdir-relative, so a channel pointed at a real
-    repository got a `.watch-out/` inside it (sca-vokt). It is a required
-    absolute path now: a default here and a default in the prompt note would
-    be two places to keep in step, and a mismatch makes the watch silently
-    never register.
+    It is a required absolute path: a default here and a default in the prompt
+    note would be two places to keep in step, and a mismatch makes the watch
+    silently never register.
     """
 
     def __init__(self, result_dir: Path) -> None:
@@ -81,11 +76,7 @@ class WatchResultReader:
         moment nohup runs, so its presence means the work started. The script
         file comes one step earlier — having only that means nohup failed or
         the engine stopped halfway, and registering then leaves a watch nobody
-        can ever finish (codex review).
-
-        Registration used to depend on the engine emitting a watch tag, so work
-        that ran without one finished with nobody reading its exit status
-        (sca-pq5).
+        can ever finish.
         """
         path = self.path_for(run_id)
         if path is None:
@@ -100,7 +91,7 @@ class WatchResultReader:
         # The redirection creates this file the moment nohup runs, so its
         # absence means no background work was ever started -- a watch the
         # engine registered by tag alone. Reporting RUNNING for that made the
-        # checker skip the engine call forever (sca-vrs).
+        # checker skip the engine call forever.
         if not path.exists():
             return WatchOutcome.NOT_LAUNCHED
 
@@ -128,7 +119,7 @@ class WatchResultReader:
 
         A run_id is issued per request, so work that started without a watch tag
         or whose registration failed leaves both files behind with nobody
-        reading them (sca-y6g). The cut must stay above watch_job_max_age_sec:
+        reading them. The cut must stay above watch_job_max_age_sec:
         a job still in the queue needs its result file.
         """
         cut = (now if now is not None else time.time()) - older_than_sec
@@ -172,7 +163,7 @@ def background_command(command: str, run_id: str, out_dir: str) -> str:
 
     The command goes into a script file rather than into `sh -c`: a quote in
     the command would otherwise break the wrapper's quoting, and the marker
-    would never be written (codex review).
+    would never be written.
     """
     if not _is_safe_run_id(run_id):
         raise ValueError(f"결과 파일 이름으로 쓸 수 없다 : {run_id!r}")

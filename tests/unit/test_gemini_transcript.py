@@ -283,7 +283,7 @@ class Test실제_바이트로_고정한다:
         events = GeminiTranscriptReader(tmp_path / "일", home=tmp_path).read("S1")
 
         # nanos 를 버리면 세 step 이 모두 초 경계로 붙어 구간이 최대 1초씩
-        # 어긋난다. 실측에서 비중이 101퍼센트로 나온 원인이다(sca-be2).
+        # 어긋난다.
         assert [event.ts for event in events] == [
             1789754523.140929, 1789754523.203539, 1789754525.885261,
         ]

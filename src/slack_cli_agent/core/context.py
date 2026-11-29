@@ -18,9 +18,8 @@ class RequestContext:
     thread_ts: str
     text: str
     files: tuple[Mapping[str, Any], ...] = ()
-    #: Slack 이 이 메시지의 링크를 펼친 미리보기(unfurl) 첨부. 봇이 못 읽는
-    #: 채널 링크를 이 본문으로 복원하는 LinkedThreadReader 의 폴백이 쓴다(C39).
-    #: files 와 달리 내려받지 않고 이벤트의 값을 그대로 큐까지 싣는다.
+    #: Slack's own link-preview attachments on the event, used to recover the body of a
+    #: channel the bot cannot read. Unlike files, these are never downloaded.
     unfurl_attachments: tuple[Mapping[str, Any], ...] = ()
     missed_files: int = 0
     unaddressed: bool = False
@@ -29,9 +28,8 @@ class RequestContext:
     queued_at: float | None = None
     first_reaction_at: float | None = None
     is_direct_message: bool = False
-    #: The event carried a bot_id. The operator check reads this rather than a
-    #: users_info lookup, which reads a failed call as "a person" (A9 review;
-    #: mametchi bot.py:7855 is_bot=bool(event.get("bot_id"))).
+    #: Taken from the event's bot_id, not a users_info lookup: a failed lookup would
+    #: read as "a person".
     from_bot: bool = False
     extra: Mapping[str, Any] = field(default_factory=dict)
 

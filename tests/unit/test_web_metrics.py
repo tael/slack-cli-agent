@@ -25,8 +25,7 @@ from slack_cli_agent.storage.database import Database
 from slack_cli_agent.web import metrics as metrics_module
 from slack_cli_agent.web.metrics import CONTEXT_RESET_RAW_KEY, MetricsCollector
 
-# bots 는 뺐다. 봇 명부는 /api/bots 가 낸다 - 지표는 봇 하나만 보므로
-# 여기 담으면 선택줄에 봇이 1개만 나온다.
+# bots is not here: /api/bots serves the roster, and metrics cover one bot only.
 TOP_LEVEL_KEYS = {
     "generated_at", "window_days", "bot", "snapshot", "last_answer_kst",
     "channels", "responsiveness", "reliability", "quality", "usage", "followup",
@@ -53,10 +52,8 @@ def open_db(profile: Profile) -> Database:
     return db
 
 
-# Sentinel so a caller can omit user/turns entirely — distinct from passing
-# "" or None, which is what a post-sca-qi5.2 record looks like when the
-# value itself is genuinely empty/unknown. Rows from before that change
-# don't have the key at all, and tests need to represent both shapes.
+# Sentinel for a row that lacks the key, which older rows do. "" and None mean
+# the key is there and its value is empty or unknown; the tests need both shapes.
 _UNSET = object()
 
 
@@ -180,7 +177,6 @@ class Test최상위_키:
 
     def test_generated_at_은_주입한_시계_기준_KST_이다(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
-        # 2020-01-01T00:00:00+09:00
         collector = MetricsCollector(profile, now=lambda: 1577804400.0)
         result = collector.collect(days=7)
         assert result["generated_at"] == "2020-01-01T00:00:00+09:00"
@@ -427,14 +423,12 @@ class TestNOWATCH_판정률:
         assert nowatch["nowatch"] == 2
         assert nowatch["missing"] == 1
         assert nowatch["total"] == 4
-        # watch+nowatch=3 중 4건 → 명시 판정률 75.0, 미판정률 25.0
         assert nowatch["decided_pct"] == 75.0
         assert nowatch["missing_pct"] == 25.0
 
     def test_창_밖_판정은_빠진다(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
-        # now=1_000_000, 7일창 → cutoff≈395_200. 100.0 은 창 밖, 999_000 은 창 안.
         insert_incident(db, kind=IncidentKind.WATCH_VERDICT.value, at=100.0, verdict="watch")
         insert_incident(db, kind=IncidentKind.WATCH_VERDICT.value, at=999_000.0, verdict="missing")
         collector = MetricsCollector(profile, now=lambda: 1_000_000.0)
@@ -458,7 +452,6 @@ class TestNOWATCH_판정률:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_incident(db, kind=IncidentKind.WATCH_VERDICT.value, at=1_000.0, verdict="watch")
-        # verdict 값이 알 수 없는 문자열이면 세 종류 어디에도 안 들어간다
         insert_incident(db, kind=IncidentKind.WATCH_VERDICT.value, at=1_001.0, verdict="garbage")
         collector = MetricsCollector(profile, now=lambda: 1_100.0)
         nowatch = collector.collect(days=7)["quality"]["nowatch"]
@@ -474,7 +467,6 @@ class TestNOWATCH_판정률:
         collector = MetricsCollector(profile, now=lambda: 1_100.0)
         result = collector.collect(days=7)
         reliability = result["reliability"]
-        # 성공률/실패사유에 watch_verdict 가 사고로 섞이지 않는다
         assert all(i.get("kind") != IncidentKind.WATCH_VERDICT.value
                    for i in reliability.get("incidents", []))
 
@@ -512,7 +504,7 @@ class Test사고_종류별_건수:
         collector = MetricsCollector(profile, now=lambda: 1_100.0)
         quality = collector.collect(days=7)["quality"]
         assert quality["progress_unknown_tool"] == 2
-        # 0건이 '아직 안 걸렸다' 인지 '계측이 없다' 인지 가르는 값이다
+        # A zero count has to be told apart from "not instrumented yet".
         assert quality["tracked_since"]["progress_unknown_tool"] is not None
 
     def test_블록_재분할도_센다(self, tmp_path: Path) -> None:
@@ -727,7 +719,7 @@ class Test사용_현황:
         usage = collector.collect(days=7)["usage"]
         assert usage["by_user"] == []
         assert usage["user_count"] == 0
-        # 필드 자체는 기록되기 시작했으므로 계측 시작 시각은 있다.
+        # The field is being recorded, so a start time exists even with no rows.
         assert usage["tracked_since"]["by_user"] == metrics_module._kst(1_000.0)
 
     def test_턴_수가_기록되면_중앙값을_낸다(self, tmp_path: Path) -> None:
@@ -765,7 +757,7 @@ class Test사용_현황:
         not_applicable = result["bot"]["not_applicable"]
         assert "usage.by_user" not in not_applicable
         assert "usage.turns_median" not in not_applicable
-        # 비용은 여전히 계산하지 않는다 — 단가를 코드에 못 박지 않기로 했다.
+        # Cost stays unavailable: unit prices are deliberately not in the code.
         assert "usage.cost_total_usd" in not_applicable
 
     def test_등록되지_않은_채널을_모은다(self, tmp_path: Path) -> None:
@@ -864,10 +856,10 @@ class Test채널별_행:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 1_000_000.0
-        # 24시간(THREAD_TTL) 이내
+        # inside THREAD_TTL
         insert_session(db, scope="thread", key="C1:1.1", session_id="s1",
                         updated_at=now - 3600)
-        # 24시간을 넘겨 죽은 세션
+        # past THREAD_TTL, so dead
         insert_session(db, scope="thread", key="C1:1.2", session_id="s2",
                         updated_at=now - 2 * 86400)
         insert_request(db, at=now - 100, channel="C1", thread_ts="1.1")

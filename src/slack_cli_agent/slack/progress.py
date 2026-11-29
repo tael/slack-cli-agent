@@ -4,23 +4,21 @@ Four implementations, picked at runtime rather than by config:
 
 - SlackAgentStatusProgressSink turns on Slack's agent status ("<앱> 앱이
   작업 중") and off again. Nothing is posted to the thread. This is what
-  the bot uses first (2026-11-07, matching mametchi).
+  the bot uses first.
 - SlackTaskCardProgressSink posts a task_card block and rewrites it with
   chat.update. The card carries the current step as its title and the
-  finished steps as a bulleted list, and it ends as a complete card that
-  stays in the thread. This is what the bot uses.
+  finished steps as a bulleted list.
 - SlackStreamingProgressSink uses chat.startStream / appendStream, which
   appends deltas instead of rewriting the whole message. Slack grants
   these only to apps with the agent feature turned on, and only into a
-  thread. Not on the runtime path since the task card took the front.
+  thread.
 - SlackProgressSink posts once and rewrites with chat.update. It needs
   only the chat:write this bot already has for its answers, so it works
   for every bot, which is why it is the fallback.
 
-FallbackProgressSink runs the first and drops to the second the moment it
-raises — a bot whose workspace rejects task_card fails on the very first
-call, and that failure must not be the difference between showing progress
-and showing nothing.
+FallbackProgressSink runs the first and drops to the next the moment it
+raises — a failure on the very first call must not be the difference
+between showing progress and showing nothing.
 
 The fallback's placeholder is deleted when the request finishes, so the
 thread ends up holding the answer alone. A failed delete leaves the last
@@ -69,9 +67,8 @@ class SlackProgressSink:
         self._lines = [text]
 
     def append(self, lines: Sequence[str]) -> None:
-        # No message to update means open() failed; the session already
-        # logged that, and retrying the post here would put the display in
-        # the middle of the thread instead of ahead of the answer.
+        # No message to update means open() failed; retrying the post here
+        # would put the display in the middle of the thread.
         if self._ts is None:
             return
         self._lines.extend(lines)
@@ -90,8 +87,7 @@ class SlackProgressSink:
             log.debug("진행 표시 삭제 실패 : %s:%s, %s", self._channel, ts, exc)
 
 
-#: Title the card ends on. While steps are still coming in the title is the
-#: step running now, since that is the line a person reads first.
+#: Title the card ends on.
 DONE_TITLE = "작업 완료"
 
 
@@ -119,9 +115,8 @@ class SlackTaskCardProgressSink:
     details hold the steps already done, so the last state stays readable
     without the lines having to read as a sentence.
 
-    Slack takes status only as in_progress / complete / error (confirmed
-    2026-09-18 against the real API; completed, failed and cancelled come
-    back as invalid_blocks).
+    Slack takes status only as in_progress / complete / error; completed,
+    failed and cancelled come back as invalid_blocks.
 
     keep_on_close leaves the finished card in the thread above the answer.
     Set it False to get SlackProgressSink's behaviour, where the display is
@@ -206,14 +201,12 @@ class SlackAgentStatusProgressSink:
 
     Puts nothing in the thread: agents.sessions.setStatus turns on the
     status line Slack draws under the thread and turns it off again, so
-    the thread ends up holding the answer alone without a delete. Same
-    display the mametchi bot uses (2026-09-18), adopted here at the
-    owner's request on 2026-11-07 after comparing the two side by side.
+    the thread ends up holding the answer alone without a delete.
 
     The status takes only Slack's own values (active, processing,
     suspended, closed); a free-text step label comes back as
-    invalid_arguments (mametchi measurement 2026-09-18), so append() is a
-    no-op and the step lines are not shown. Needs the app's agent feature;
+    invalid_arguments, so append() is a no-op and the step lines are not
+    shown. Needs the app's agent feature;
     a workspace without it raises on open() and FallbackProgressSink drops
     to the task card.
     """
@@ -242,9 +235,6 @@ class SlackAgentStatusProgressSink:
             self._set("active")
 
     def _set(self, status: str) -> None:
-        # Logged both ways at INFO (2026-11-07): success left no trace, so a
-        # read-only watch check could not tell whether the status line ever
-        # showed after PR 98, and the check was handed back to a person.
         try:
             self._client.api_call("agents.sessions.setStatus", json={
                 "channel_id": self._channel,
@@ -294,10 +284,9 @@ class SlackStreamingProgressSink:
             raise ProgressStreamUnavailable(f"스트리밍할 스레드가 없다 : {channel}")
         # Both recipient ids are required by the API, not optional as the SDK
         # signature suggests — a missing one comes back as
-        # missing_recipient_team_id / missing_recipient_user_id (confirmed
-        # 2026-09-16 against the real API). Checked here so an identity lookup
-        # that hasn't resolved yet costs a switch rather than a rejected request
-        # every tick.
+        # missing_recipient_team_id / missing_recipient_user_id. Checked here so
+        # an identity lookup that hasn't resolved yet costs a switch rather than
+        # a rejected request every tick.
         if not team_id or not user_id:
             raise ProgressStreamUnavailable(
                 f"스트리밍 수신자를 모른다 : team={team_id!r} user={user_id!r}"

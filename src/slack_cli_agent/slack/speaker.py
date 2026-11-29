@@ -1,15 +1,7 @@
 """Builds display names for Slack message speakers, in one place.
 
-TranscriptBuilder._speaker_of and LateAddendumChecker._speaker_of used
-to each carry the same logic separately — when a naming rule gets
-added to one but not the other, the two views of the same conversation
-disagree. Both call sites now delegate here.
-
-late_addendum's caller pre-filters with MessageKind.is_human, so no
-bot message (this bot's or another's) ever reaches speaker_of there.
-That's why passing a function that always returns False for is_self
-still produces the same output there today — the bot branch exists in
-this code, but nothing currently reaches it.
+When a naming rule gets added to one call site but not the other, the
+two views of the same conversation disagree, so both delegate here.
 """
 
 from __future__ import annotations

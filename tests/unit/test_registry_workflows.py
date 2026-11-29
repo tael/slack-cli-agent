@@ -133,7 +133,6 @@ def test_켜진_소스가_있으면_사용불가가_아니다(tmp_path):
     assert reg.unavailable_capabilities("web-lookup") == ()
 
 
-# ---- 렌더
 
 def test_렌더_블록은_id_요지_능력_본문경로를_담는다():
     w = parse_workflow(_wf(), "web-lookup", Path("/x/workflows/web-lookup/WORKFLOW.md"), KNOWN)
@@ -158,7 +157,6 @@ def test_렌더_결과는_요청헤더_제목_아래에_붙일_수_있는_순수
     assert "**" not in render_workflow_block(w)
 
 
-# ---- 재개 규칙
 
 def _reg(tmp_path):
     _src(tmp_path / "s", "web", "[web.search, web.fetch]")
@@ -217,7 +215,6 @@ def test_꺼진_레지스트리는_None_이다(tmp_path):
     assert resume_decision(reg, opened="a", routed="b") is None
 
 
-# ---- 설정 키
 
 def test_workflows_enabled_기본은_꺼짐이고_override_로_켠다():
     assert RuntimeSettings().workflows_enabled is False

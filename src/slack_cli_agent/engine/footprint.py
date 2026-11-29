@@ -1,11 +1,10 @@
 """How much text one engine call puts in front of the model.
 
 Kept apart from EngineCapabilities: that says what an engine guarantees, this
-says what it costs. The two move for different reasons and a reader of one
-should not have to load the other.
+says what it costs.
 
 Only sizes and kinds, never the text itself -- the audit file is readable by
-people who are not allowed to read the prompts (sca-ygd).
+people who are not allowed to read the prompts.
 """
 
 from __future__ import annotations
@@ -29,22 +28,18 @@ class PayloadFootprint:
     #: What the engine adapter adds on its own -- readable-path notes, the
     #: untrusted-input mark. Separated so a growing prompt isn't blamed on
     #: the adapter or the other way round. CLI-side overhead the model never
-    #: sees (flag names, TOML escaping, --add-dir) is not counted: this
-    #: measures what the model reads, which is what a cap would act on.
+    #: sees is not counted: this measures what the model reads.
     adapter_added_bytes: int
     instruction_transport: str
-    #: Whether this turn's instructions land in a resumed session's context.
-    #: The one field sca-ygd is about: true means N resumes cost N times the
-    #: instruction size.
+    #: true means N resumes cost N times the instruction size.
     instruction_replayed_on_resume: bool
-    #: 이 호출에 실제로 붙인 MCP 서버 수. None 은 엔진이 세지 않은 것이다.
+    #: None 은 엔진이 세지 않은 것이다.
     mcp_servers_attached: int | None = None
-    #: 이 호출에 닫아 넘긴 내장 도구 이름 (--tools). None 은 엔진이 도구 집합을
+    #: 내장 도구 이름 (--tools). None 은 엔진이 도구 집합을
     #: 닫지 않았거나 세지 않은 것이고, 빈 튜플은 내장 도구를 하나도 열지 않은 것이다.
     tools_builtin: tuple[str, ...] | None = None
-    #: --allowedTools 에 넘긴 이름. 이름만 담고 값이나 자격증명은 담지 않는다.
+    #: --allowedTools 에 넘긴 이름. 값이나 자격증명은 담지 않는다.
     tools_allowed: tuple[str, ...] | None = None
-    #: --disallowedTools 에 넘긴 이름.
     tools_disallowed: tuple[str, ...] | None = None
 
     @property

@@ -3,7 +3,7 @@
 `channel_slug` names the knowledge file and the response archive. Before a
 channel is registered that name is the channel ID, so registering it later --
 or renaming it -- points every reader at a name nothing was ever written under,
-and what had accumulated stops being read with nothing in the log (sca-do8s).
+and what had accumulated stops being read with nothing in the log.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ KNOWLEDGE_SUFFIX = ".md"
 
 SLUG_MIGRATION_LOCK = "slug-migration.lock"
 """Lock file name under the state root. Named once because the worker and the
-web console both build a migrator and must take the same lock (sca-uk55)."""
+web console both build a migrator and must take the same lock."""
 
 DEFAULT_LOCK_TIMEOUT = 5.0
 _LOCK_POLL_SEC = 0.02
@@ -101,7 +101,7 @@ class ChannelSlugMigrator:
             return open(path, "a+")
         except OSError as exc:
             # No lock means no way to keep two processes off the same file,
-            # so this counts as not acquired and the caller retries (sca-tlgp).
+            # so this counts as not acquired and the caller retries.
             log.warning("이사 잠금 파일을 열지 못해 이번에는 건너뛴다 : %s : %s", path, exc)
             return None
 

@@ -48,19 +48,18 @@ class Worker:
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         inflight: InflightCounter | None = None,
-        # Records each handling request's identity + start time so the state
-        # snapshot can list what is in flight (B51). None keeps a standalone
-        # Worker working — it just has nothing to list.
+        # Records each handling request's identity and start time so the state snapshot
+        # can list what is in flight. None keeps a standalone Worker working — it just
+        # has nothing to list.
         active: InflightRegistry | None = None,
-        # reclaim picks the mark from this: a watched message put back in the
-        # queue would otherwise read as waiting while its watch runs (sca-o1e).
+        # reclaim picks the mark from this: a watched message put back in the queue
+        # would otherwise read as waiting while its watch runs.
         watch_jobs: ActiveWatchPort | None = None,
         # None keeps the old behavior: everything recovered goes to the model.
         # A missing injection must not make a recovered request disappear.
         admin: AdminAdmission | None = None,
-        # Shared with the ingress reviews so the two together stay under
-        # max_concurrent, as bot.py's one `_slots` did (A16). None keeps the
-        # cap inside this process.
+        # Shared with the ingress reviews so the two together stay under max_concurrent.
+        # None keeps the cap inside this process.
         slots: ConcurrencySlots | None = None,
     ) -> None:
         self._queue = queue
@@ -217,9 +216,9 @@ class Worker:
         # Leaving it on would put both marks on every request at once.
         self._markers.clear_waiting(context.channel, context.ts)
         self._markers.mark_processing(context.channel, context.ts)
-        # The eyes mark is the first reaction a request gets; stamp it so the
-        # handler can record the 접수→첫반응 latency (B38). Keep an already-set
-        # stamp from an earlier run so requeue/recovery doesn't push it later.
+        # The eyes mark is the first reaction a request gets; stamp it so the handler
+        # can record the first-reaction latency. An already-set stamp from an earlier
+        # run is kept so requeue/recovery doesn't push it later.
         if context.first_reaction_at is None:
             context = context.with_first_reaction(self._now())
 
@@ -253,12 +252,10 @@ class Worker:
         # Sleeps on an empty queue so this doesn't busy-poll SQLite; checks should_stop
         # before claiming so a job doesn't get claimed right as shutdown begins and
         # then sit stuck until the stale-job timeout.
-        #
         # Claiming stays on this one loop; only the handling goes to a thread. The
         # queue already refuses two jobs on the same thread_ts, so different threads
         # are free to run at once -- what serialized them was this process handling
-        # one at a time (sca-si6). max_concurrent is that cap, same as the original
-        # bot.py's semaphore.
+        # one at a time. max_concurrent is that cap.
         size = max(1, int(self._settings.max_concurrent))
         if size == 1 and self._slots is None:
             while not should_stop():
@@ -342,7 +339,7 @@ class Worker:
         if not recorded:
             # This attempt was already reclaimed and someone else is running the
             # request now. Marking it done would show the user a finished request
-            # that is still in progress (sca-ubf).
+            # that is still in progress.
             log.warning(
                 "이 점유의 결과가 아니라 표식을 안 단다 : %s:%s", context.channel, context.ts
             )
@@ -378,9 +375,9 @@ class Worker:
         return self._markers.mark_done, self._markers.mark_done
 
     def reclaim(self) -> ReclaimResult:
-        # The jobs this process is handling are excluded: their heartbeat looks
-        # stale after a system suspend, and requeueing them starts a second
-        # engine run on a request that is still being answered (sca-rei-spin).
+        # The jobs this process is handling are excluded: their heartbeat looks stale
+        # after a system suspend, and requeueing them starts a second engine run on a
+        # request that is still being answered.
         with self._lock:
             live = tuple(self._running)
         result = self._heartbeat.reclaim_stale(live)
@@ -417,22 +414,21 @@ class Worker:
             try:
                 handled = self._admin.handled(context)
             except ClaimUnavailable:
-                # Nobody ran it and nothing was marked, so the next sweep
-                # finds it again. Left unmarked on purpose (sca-8m5p).
+                # Nobody ran it and nothing was marked, so the next sweep finds it
+                # again. Left unmarked on purpose.
                 log.warning("관리 명령 점유를 못 해 넘긴다 : %s:%s", context.channel, context.ts)
                 ended.add((context.channel, context.thread_ts))
                 continue
             except Exception as exc:  # noqa: BLE001 - see below
-                # The dispatch may already have run part of the command
-                # before raising, so passing it to the model would repeat
-                # those effects (codex review).
+                # The dispatch may already have run part of the command before
+                # raising, so passing it to the model would repeat those effects.
                 log.warning("관리 명령 판정 실패 : %s:%s : %s", context.channel, context.ts, exc)
                 self._markers.mark_failed(context.channel, context.ts)
                 ended.add((context.channel, context.thread_ts))
                 continue
             if handled:
-                # The mark itself is AdminAdmission's job, so the socket path
-                # leaves the same trace (sca-sk9t).
+                # The mark itself is AdminAdmission's job, so the socket path leaves
+                # the same trace.
                 ended.add((context.channel, context.thread_ts))
             else:
                 remaining.append(context)
@@ -462,8 +458,8 @@ class Worker:
         statuses = self._catchup.retry_pending()
         for status in statuses:
             if status.missed:
-                # Same gate as the sweep below: a command found only on the
-                # retry is still a command (codex review).
+                # Same gate as the sweep below: a command found only on the retry is
+                # still a command.
                 self._enqueue_new(self._admit(status.missed)[0])
         return statuses
 
@@ -472,9 +468,9 @@ class Worker:
         # which would otherwise leave the earlier part of the gap unswept.
         window = window_sec if window_sec is not None else self._settings.catchup_window_sec
         report = self._catchup.sweep(channels, window)
-        # The socket path decides this before queueing; a request recovered
-        # here has to meet the same decision or an admin command that arrived
-        # while the bot was down goes to the model (sca-oyku).
+        # The socket path decides this before queueing; a request recovered here has to
+        # meet the same decision or an admin command that arrived while the bot was
+        # down goes to the model.
         missed, ended = self._admit(report.missed)
         accepted = self._enqueue_new(missed)
 
@@ -492,8 +488,8 @@ class Worker:
                 with self._lock:
                     self._skip_groups.setdefault(rep_key, []).append(buried)
             elif thread in ended:
-                # Its representative was an admin command, so no job will
-                # ever finish and mark these (codex review).
+                # Its representative was an admin command, so no job will ever finish
+                # and mark these.
                 self._markers.mark_done(buried.channel, buried.ts)
 
         return CatchupReport(missed=accepted, skipped=report.skipped, unchecked_channels=report.unchecked_channels)
@@ -507,15 +503,12 @@ class Worker:
             self._started_at.clear()
         for job in running:
             if requester is not None and job.id == requester.id:
-                # Requeued, the same turn would run again on the new process
-                # and write the marker again (restart loop). Its reply is
-                # already out; it only waited on the restart (mametchi bot.py
-                # drop_restart_dropped).
-                #
-                # "Already out" only holds when the turn ended after writing
-                # the marker. One still mid-answer is dropped here with no
-                # reply and no retry (2026-11-26 12:41, C0CJP8MR2G0), which
-                # used to leave no trace at all, so it is logged by turn id.
+                # Requeued, the same turn would run again on the new process and write
+                # the marker again (restart loop). Its reply is already out; it only
+                # waited on the restart.
+                # "Already out" only holds when the turn ended after writing the
+                # marker. One still mid-answer is dropped here with no reply and no
+                # retry, so it is logged by turn id.
                 log.warning(
                     "재기동 요청 턴을 답 게시 확인 없이 종료 처리한다 : %s (유예 %.0f초)",
                     job.context.key,

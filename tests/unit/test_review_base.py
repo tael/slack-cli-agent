@@ -734,7 +734,7 @@ class Test점검이_느리면_보고한다:
         assert meta.channel == "C1"
         assert meta.channel_name == "일반"
         # 지적받은 메시지 원문. 보고는 소유자 전용 채널로만 나가고, 어느 입력에
-        # 걸렸는지가 있어야 지연 구간을 읽을 수 있다(코덱스 검토).
+        # 걸렸는지가 있어야 지연 구간을 읽을 수 있다.
         assert meta.text == "지목한 답변"
 
     def test_기준_판정은_보고자가_한다(self, database) -> None:

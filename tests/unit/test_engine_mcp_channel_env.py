@@ -99,7 +99,7 @@ def _command(engine_type: str, turn_context: dict[str, str], workdir: Path) -> s
         prompt="프롬프트", system_prompt="지침",
         session_id="11111111-1111-1111-1111-111111111111", resume=False,
         model="m", effort="medium", workdir=workdir,
-        # 서버 이름이 허용목록에 있어야 claude 가 붙인다 (S2 1단계). 조회로
+        # 서버 이름이 허용목록에 있어야 claude 가 붙인다. 조회로
         # 묶어 두어 읽기 턴 성격은 그대로다.
         tools=ToolSelection(
             access=ToolAccess.ALLOWLIST, names=("Read", "Grep", "mcp__mermaid__render"),

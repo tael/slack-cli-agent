@@ -4,7 +4,7 @@ Ingress and the worker are separate processes and the in-memory dedup record
 does not cross between them (reliability/dedup.py). A normal request is
 protected by the jobs table's UNIQUE(channel, message_ts), but an admin
 command never enters the queue, so nothing stopped both processes from
-running the same one (sca-8m5p).
+running the same one.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ class AdminClaims(SqliteRepository):
         (slack/reactions.py DONE_EMOJI), so that message stays findable
         until it falls out of the window by age -- delete the row before
         then and the command runs again. Kept far longer for that reason,
-        but not forever: the table would grow without bound (codex review).
+        but not forever: the table would grow without bound.
         """
         cursor = self._execute(
             "DELETE FROM admin_claims WHERE (state = ? AND finished_at < ?)"

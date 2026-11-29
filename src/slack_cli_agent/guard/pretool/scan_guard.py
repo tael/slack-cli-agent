@@ -1,8 +1,7 @@
 """PreToolUse guard: deny or rewrite a Bash scan that would touch all of
 disk, all of the home directory, or a TCC-protected path under ~/Library.
 
-Ports mametchi's scan_guard_hook.py (read-only reference at
-~/.mametchi/scan_guard_hook.py) as an engine built-in. A recursive search
+A recursive search
 (find/grep -r/rg/fd/du/ls -R/tree/...) rooted at /, /Users, the home
 directory, or an unsafe path under ~/Library makes macOS pop a "wants to
 access data from other apps" permission dialog that blocks the whole
@@ -15,26 +14,11 @@ outright. Non-find scanners (grep -r, rg, fd, du, ls -R, tree, ...) and any
 command module directly opening a protected path (ls, cat, stat, cp,
 sqlite3, ...) are denied rather than rewritten.
 
-The rewrite/risk logic (`risk`, `protected`, `check_segment`,
-`rewrite_find`, segment splitting, heredoc stripping, the TCC-safe
-~/Library subdirectories) is an unmodified port. Differences from the
-original:
-- The rejection log path is opt-in (argv[1] or the SCAN_GUARD_LOG env var)
-  instead of a hardcoded ~/.mametchi/logs path, silently skipped when
-  neither is given -- same reasoning as turn_budget.py's TURN_BUDGET_LOG.
-- The deny message no longer points at mametchi's own instruction files
-  (AGENTS.md, _도구지침.md); it just names the candidate directories to
-  retry under, which is a profile- and organization-neutral hint.
-- The "where this file actually lives, registered" side-channel
-  (`registered_hits`) still shells out to an `installed-check`-shaped tool
-  if one is configured (SCAN_GUARD_INSTALLED_CHECK_BIN env, defaulting to
-  the original's ~/.local/bin/installed-check); any failure there
-  (including the binary not existing) is swallowed exactly like the
-  original, so a deployment without that tool just gets no extra hint.
+The rejection log path is opt-in (argv[1] or the SCAN_GUARD_LOG env var) and
+is silently skipped when neither is given.
 
-Standalone and import-free beyond the standard library, for the same
-reason observability/progress_hook.py is. Never fails the tool call --
-every path here ends in exit 0.
+Standalone and import-free beyond the standard library. Never fails the tool
+call -- every path here ends in exit 0.
 """
 
 from __future__ import annotations
@@ -49,32 +33,24 @@ import sys
 from pathlib import Path
 from typing import Any
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as observability/progress_hook.py's HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
 # Codex profiles override HOME with their private config directory. Using
 # expanduser("~") then makes /Users/<account> look like an ordinary subtree
-# and lets a real account-home scan bypass the guard. Resolve the login home
-# from the OS account instead; this is the directory whose recursive scan is
-# expensive and whose protected children can trigger macOS TCC prompts.
+# and lets a real account-home scan bypass the guard.
 HOME = pwd.getpwuid(os.getuid()).pw_dir
 ENV_HOME = os.environ.get("HOME", HOME)
 SCANNERS = {"find", "grep", "egrep", "rg", "fd", "du", "ls", "tree", "ag", "gfind"}
-# Subdirectories under ~/Library that are not TCC-protected. A scan rooted
-# only here passes.
+# Subdirectories under ~/Library that are not TCC-protected.
 LIB_SAFE = ("LaunchAgents", "Logs", "Caches", "Preferences", "Python", "pnpm", "Fonts")
 
 # Home subdirectories macOS treats as a separate TCC service, so opening one
 # directly (by any command, not just a recursive scan) can pop a dialog.
-# Downloads is left out -- a person pointing the bot at a file they sent is
-# legitimate, and it's not one of the directories macOS gates.
+# Downloads is left out -- it is not one of the directories macOS gates.
 TCC_HOME_DIRS = ("Desktop", "Documents", "Pictures", "Movies", "Music", ".Trash")
 
-# Directories the owner explicitly allows commands to open directly (ls, cat,
-# brctl, ...). Recursive scans rooted here are still judged by risk(). The
-# Obsidian vault is the owner's knowledge base; its iCloud files must be
-# downloadable with `brctl download` (2026-11-26 owner instruction).
+# Directories commands may open directly (ls, cat, brctl, ...). Recursive
+# scans rooted here are still judged by risk().
 DIRECT_OPEN_ALLOWED = (
     f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael",
 )
@@ -143,7 +119,6 @@ def split_segments(cmd: str) -> list[str]:
 
 
 def spaced(seg: str) -> str:
-    # Pulls a glued-on `(`/`)` apart into its own token.
     return re.sub(r"\)(?=\s|$)", " )", re.sub(r"(^|\s)\(", r"\1( ", seg))
 
 
@@ -231,11 +206,6 @@ def check_segment(seg: str) -> str | None:
     return None
 
 
-# A find rooted at a risky path is rewritten rather than denied: the risky
-# roots are excluded with -prune and the rest runs. -delete/-d/-depth are
-# post-order, so -prune can't steer them -- denied outright, same as a find
-# wrapped in sudo/xargs/sh -c (not rewritten, since the wrapper hides what
-# actually ran).
 PRUNE_UNDER_HOME = ("Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", ".Trash")
 PRUNE_ABS = ("/System/Volumes/Data", "/Volumes")
 FIND_PRE_OPTS = {"-E", "-H", "-L", "-P", "-X", "-d", "-s", "-x", "-f"}

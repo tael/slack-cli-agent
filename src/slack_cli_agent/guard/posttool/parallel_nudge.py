@@ -1,7 +1,6 @@
 """PostToolUse hook: break a run of one-at-a-time lookups inside a turn.
 
-Ports mametchi's parallel_nudge_hook.py (read-only reference at
-~/.mametchi/parallel_nudge_hook.py) as an engine built-in. The rule "batch
+The rule "batch
 independent lookups into one response" sits in the instructions already, but
 as one line among hundreds the model does not recall it mid-investigation, so
 the reminder is repeated at the moment it applies.
@@ -14,13 +13,8 @@ Behaviour
 - Never blocks: some lookups really do need the previous result to decide the
   next one.
 
-Differences from the mametchi original: organization-neutral wording, and
-the Bash write pattern keeps only generic write verbs (no org-specific script
-names).
-
-Standalone and import-free beyond the standard library, for the same reason
-guard/pretool/turn_budget.py is. Never fails the tool call -- every path ends
-in exit 0.
+Standalone and import-free beyond the standard library. Never fails the tool
+call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
@@ -32,8 +26,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-#: Absolute path to this file, for the engine adapter that builds the hook
-#: command (same pattern as guard/pretool/turn_budget.py's HOOK_SCRIPT).
 HOOK_SCRIPT = Path(__file__).resolve()
 
 NUDGE_EVERY = 3
@@ -45,15 +37,12 @@ MCP_READ = re.compile(
 )
 BASH_WRITE = re.compile(
     r"(restart|\brm\s|\bmv\s|git (commit|push)|-X\s*(POST|PUT|DELETE|PATCH)|>\s*[^&/]"
-    # Added 2026-11-08 when guard/pretool/serial_read_guard.py started denying
-    # on this judgment: signals, copies, in-place edits and scripted writes
-    # are not lookups.
+    # Signals, copies, in-place edits and scripted writes are not lookups.
     r"|\bkill\s|\bpkill\s|\bcp\s|\bsed\s+-i|\btee\s|\bmkdir\s|\btouch\s|\bchmod\s"
     r"|\blaunchctl\s|open\([^)]*['\"][wa]b?['\"]|\.write_text\(|\.write\()"
 )
 
-#: Env var the pipeline sets when this turn's tool list has Agent or Task
-#: (ToolSelection.can_delegate). Absent, empty or "0" means off.
+#: Set when this turn's tool list has Agent or Task.
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 
 MESSAGE_HEAD = (
@@ -65,7 +54,6 @@ MESSAGE_HEAD = (
 #: Only where AGENT_DELEGATION is set.
 MESSAGE_DELEGATION = "갈래가 셋 이상이면 Agent 를 한 응답에서 함께 띄운다. "
 MESSAGE_TAIL = "앞 결과가 있어야 다음을 정할 수 있는 조회만 순서대로 둔다."
-#: The message without delegation, the default.
 MESSAGE = MESSAGE_HEAD + MESSAGE_TAIL
 
 

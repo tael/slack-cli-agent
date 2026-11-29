@@ -89,30 +89,29 @@ from .footprint import PayloadFootprint
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
 from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
 
-# Same hint list as the original bot.py's usage_limit_message().
 _USAGE_LIMIT_HINTS = (
     "weekly limit", "usage limit", "rate limit",
     "hit your limit", "limit · resets", "limit reached",
-    # claude 2.1.318 문구. "You've hit your ${종류} limit", 팀 플랜의 사용량
-    # 소진 문구가 위 목록에 없어 한도가 일반 실패로 떨어졌다 (2026-11-06).
+    # claude's own wording, "You've hit your <kind> limit". Without these the
+    # team plan's exhaustion message fell through as a generic failure.
     "you've hit your", "you've reached your", "session limit",
     "out of extra usage", "out of usage credits", "org is out of usage",
     "monthly spend limit", "spend limit reached",
 )
 
-# Claude's own vocabulary — its native keys already match the common ones,
-# unlike codex/gemini which need real translation. Kept as a key_map anyway
-# (rather than a from_mapping() special case) so a partial usage dict is
-# read the same way every engine reads one: a missing key is "can't tell",
-# not "measured zero".
 log = logging.getLogger(__name__)
 
-#: raw 에 남기는 표식: 침묵 앞의 위임 답을 transcript 에서 되살린 턴 (audit 로 간다).
+#: Mark left in raw when a delegation answer before a silence was recovered
+#: from the transcript; it goes on to the audit record.
 SILENCE_RECOVERED_RAW_KEY = "silence_recovered"
 
 #: langfuse_hook paths already warned about, so the warning is once per process.
 _LANGFUSE_WARNED: set[str] = set()
 
+# Claude's native keys already match the common ones, unlike codex/gemini which
+# need real translation. Kept as a key_map anyway (rather than a from_mapping()
+# special case) so a partial usage dict is read the same way every engine reads
+# one: a missing key is "can't tell", not "measured zero".
 _USAGE_KEY_MAP: Mapping[str, str] = {
     "input_tokens": "input_tokens",
     "output_tokens": "output_tokens",
@@ -142,7 +141,7 @@ def _server_wide_names(names: tuple[str, ...], servers: Iterable[str]) -> tuple[
 TOOL_SEARCH = "ToolSearch"
 
 #: The subagent tool under its current and former name. The init event lists
-#: it as Task when --tools names Agent (claude 2.1.321).
+#: it as Task when --tools names Agent.
 AGENT_TOOLS = SUBAGENT_TOOLS
 
 
@@ -324,8 +323,7 @@ def _open_mcp_servers(names: tuple[str, ...], servers: Iterable[str]) -> set[str
 #: operator's ~/.claude/settings.json, so its own "attribution" block never
 #: reached the bot: claude then told the model to end PR bodies with
 #: "Generated with Claude Code" and commits with a Co-Authored-By trailer.
-#: That went out in meshkorea/vroong-meshdata-airflow #729 and #730
-#: (2026-11-05). Merged last so no profile file can turn it back on.
+#: Merged last so no profile file can turn it back on.
 NO_ATTRIBUTION_SETTINGS: dict[str, Any] = {"attribution": {"commit": "", "pr": ""}}
 
 
@@ -363,8 +361,7 @@ def _hook_command(script: Path) -> str:
 #: turn budget first (cheapest, no filesystem walk), then the self-restart
 #: deny (a cheap regex, but it should block a deadlocking restart before
 #: any disk work), then the two guards that read session state off disk.
-#: Unlike progress_hook_settings() this
-#: fragment does not vary per request -- it is the same for every turn, so
+#: Unlike progress_hook_settings() this fragment does not vary per request, so
 #: it is built once at import time rather than inside _settings_value().
 _GUARD_HOOK_SETTINGS: dict[str, Any] = {
     "hooks": {
@@ -377,7 +374,8 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     {"type": "command", "command": _hook_command(install_guard.HOOK_SCRIPT)},
                     {"type": "command", "command": _hook_command(scan_guard.HOOK_SCRIPT)},
                     {"type": "command", "command": _hook_command(sleep_poll_guard.HOOK_SCRIPT)},
-                    # 2026-11-23 절대경로로 PATH 래퍼를 건너뛰면 래퍼가 막던 실패가 재발한다
+                    # An absolute path skips the PATH wrapper, so the failures the
+                    # wrapper blocks come back.
                     {"type": "command", "command": _hook_command(wrapper_bypass_guard.HOOK_SCRIPT)},
                 ],
             },
@@ -398,7 +396,7 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # Denies a call after the previous responses each made an
                     # essentially-same call (guard/pretool/repeat_guard).
                     {"type": "command", "command": _hook_command(repeat_guard.HOOK_SCRIPT)},
-                    # 2026-11-27 다른 수단이 정해진 호스트를 브라우저 MCP 로 열면 막는다
+                    # Denies browser MCP on a host that has another route assigned.
                     {"type": "command", "command": _hook_command(browser_route_guard.HOOK_SCRIPT)},
                 ],
             },
@@ -515,28 +513,21 @@ class ClaudeEngine(Engine):
         args: list[str] = []
         if request.tools.access is ToolAccess.FORBIDDEN:
             # The wildcard empties the tool set itself: the debug log stops
-            # loading tools and tool_use never appears (2026-09-19 measurement,
-            # sca-0a7). No --allowedTools beside it, so the command matches
-            # what was measured -- and the wildcard wins over it anyway.
+            # loading tools and tool_use never appears. No --allowedTools goes
+            # beside it -- the wildcard wins over it anyway.
             args += ["--disallowedTools", "*"]
         elif request.tools.access is ToolAccess.ALLOWLIST:
             # --allowedTools only adds auto-approval; it does not close the
-            # tools left out of it. Measured 2026-09-20 (claude 2.1.263):
-            # --allowedTools "Read" still ran Bash, with and without
-            # --setting-sources project and an empty permissions file. The same
-            # path with deny in it removed the tool, so the file was read.
-            # --tools is what closes them: it names the built-in set itself,
-            # and a Write call under --tools "Read,Grep,Glob" came back as
-            # "No such tool available" (sca-6ewc).
+            # tools left out of it -- with --allowedTools "Read" the CLI still
+            # ran Bash. --tools is what closes them: it names the built-in set
+            # itself, and a Write call under --tools "Read,Grep,Glob" comes
+            # back as "No such tool available".
             names = _server_wide_names(request.tools.names, mcp_servers)
             builtins = _builtin_names(names)
             if _open_mcp_servers(names, mcp_servers) and TOOL_SEARCH not in builtins:
                 # Without ToolSearch on the list claude loads every MCP tool
                 # schema into each call up front; with it the schemas are
-                # deferred and fetched on demand. Measured 2026-11-08 (claude
-                # 2.1.319, one kubernetes server, 21 tools): 12,219 input
-                # tokens without it, 4,943 with it. guchipachi's 16 servers
-                # put about 158k of a 268k first call into tool schemas (S2).
+                # deferred and fetched on demand.
                 builtins.append(TOOL_SEARCH)
                 names = (*names, TOOL_SEARCH)
             args += ["--allowedTools", ",".join(names)]
@@ -590,7 +581,7 @@ class ClaudeEngine(Engine):
         )
 
     def capabilities_for(self, request: EngineRequest) -> EngineCapabilities:
-        # "no tools" needs its own state rather than an empty list (sca-0a7),
+        # "no tools" needs its own state rather than an empty list,
         # so the axis comes from the request -- but only once the command
         # built for it actually carries the closing argument.
         mcp_servers = _claude_mcp_servers(self.profile.mcp_servers, is_owner=acts_for_owner(request))
@@ -602,14 +593,13 @@ class ClaudeEngine(Engine):
         ):
             # An open server also carries the tools the allowlist never named.
             # The block cuts at the server, so that is the unit actually held
-            # and the axis says so rather than claiming tool granularity
-            # (sca-vo05).
+            # and the axis says so rather than claiming tool granularity.
             restriction = ToolRestriction.SERVER_SCOPED_ALLOWLIST
         return dataclasses.replace(self.capabilities, tool_restriction=restriction)
 
     def footprint_for(self, request: EngineRequest) -> PayloadFootprint:
-        # 붙인 MCP 서버 수를 감사 payload 기록에 남긴다. 서버 정의를 풀지
-        # 않고 이름만 세므로 자격증명이 없어도 실패하지 않는다.
+        # Counts names only, without resolving the server definitions, so an
+        # audit record is still written when a credential is missing.
         base = super().footprint_for(request)
         names = [name for name, server in self.profile.mcp_servers.items() if not server.disabled]
         tools = _closed_tool_names(
@@ -735,13 +725,13 @@ class ClaudeEngine(Engine):
             # Without this the operator's own ~/.claude/settings.json rides
             # along: its permissions.allow, its env block and its hooks all
             # apply to the bot's turn. The bot's own file goes in through
-            # --settings instead (bot.py:1343).
+            # --settings instead.
             #
-            # Empty rather than the original's "project": a channel's work
-            # directory can be any checkout, and a .claude/settings.json
-            # there set an env var inside the bot's own tool call (measured
-            # 2026-09-24). Nothing the bot needs comes from that source --
-            # persona, knowledge, skills and MCP all arrive as arguments.
+            # Empty rather than "project": a channel's work directory can be
+            # any checkout, and a .claude/settings.json there set an env var
+            # inside the bot's own tool call. Nothing the bot needs comes from
+            # that source -- persona, knowledge, skills and MCP all arrive as
+            # arguments.
             "--setting-sources", "",
             "--permission-mode", "dontAsk",
             "--model", request.require_model(),
@@ -754,9 +744,9 @@ class ClaudeEngine(Engine):
             turn_context=request.turn_context,
         )
         attached = set(_attached_mcp_servers(request, mcp_servers))
-        # 서버 자리 와일드카드 이름은 붙인 서버 기준으로 다시 펴야 하므로
-        # 거부 목록 계산은 붙이기 전 전체 목록으로 한다. 붙이지 않은 서버의
-        # 거부 패턴은 남아도 해가 없다.
+        # The denial list is computed from the full server list, before
+        # attaching: a wildcard in the server position has to expand over every
+        # name. A denial pattern for a server never attached does no harm.
         cmd += self._tool_args(request, mcp_servers)
         cmd += self._agent_args(request)
         mcp_servers = {name: entry for name, entry in mcp_servers.items() if name in attached}
@@ -771,9 +761,8 @@ class ClaudeEngine(Engine):
         if mcp_servers:
             cmd += ["--mcp-config", json.dumps({"mcpServers": mcp_servers}, ensure_ascii=False)]
         # Unconditional: it used to ride along with --mcp-config, so a profile
-        # with no servers took the user's global ones instead -- 9 of them at
-        # the 2026-09-20 measurement. With the built-in tools closed the model
-        # reached for one of those anyway (sca-mo4g).
+        # with no servers took the user's global ones instead. With the built-in
+        # tools closed the model reached for one of those anyway.
         cmd += ["--strict-mcp-config"]
         settings = self._settings_value(request)
         if settings:
@@ -782,7 +771,7 @@ class ClaudeEngine(Engine):
         # the composer's cache boundary marker splits the cached block. With
         # --append-system-prompt the marker reaches the model as plain text
         # and the whole block is rewritten when any of it differs
-        # (2026-11-12 CLI 2.1.322, prompt/sections.CACHE_BOUNDARY).
+        # (prompt/sections.CACHE_BOUNDARY).
         flag = "--system-prompt" if self.settings.system_prompt_split else "--append-system-prompt"
         cmd += [flag, request.system_prompt]
         cmd += (["--resume", request.require_session_id()] if request.resume
@@ -798,7 +787,7 @@ class ClaudeEngine(Engine):
     #: OPERATOR_TOOLS gate on ChannelConfig.operator_full) -- if the name axis
     #: let Bash/Edit/Write/NotebookEdit through, the settings axis must not
     #: turn around and deny it, or naming a tool and actually getting it
-    #: disagree again (the 2026-10-02~10-14 mametchi bug, gaps_D 3절).
+    #: disagree again.
     OPERATOR_FULL_SETTINGS_LEVEL: ClassVar[str] = "operator_full"
 
     def _settings_value(self, request: EngineRequest) -> dict[str, Any]:
@@ -815,14 +804,15 @@ class ClaudeEngine(Engine):
         paths = self.profile.paths
         level = request.trust_level.name.lower()
         if request.delegated:
-            # 위임 턴은 소유자 도구로 돈다. general 오버레이의 Bash/Edit/Write deny 를
-            # 싣지 않는다. 원장 쓰기 deny 는 아래에서 그대로 걸린다.
+            # A delegated turn runs on the owner's tools, so general's
+            # Bash/Edit/Write deny must not be loaded. The ledger-write deny
+            # below still applies.
             level = TrustLevel.OWNER.name.lower()
         if level == TrustLevel.GENERAL.name.lower() and self._operator_full_signal(request):
             level = self.OPERATOR_FULL_SETTINGS_LEVEL
         # The deny check reads the merged document, so the files go in
         # together and the progress hook is layered on after: that fragment
-        # is per request and carries no permissions (sca-e34p).
+        # is per request and carries no permissions.
         merged = load_merged_settings(
             paths.engine_settings(self.name),
             paths.engine_settings(f"{self.name}.{level}"),
@@ -835,7 +825,7 @@ class ClaudeEngine(Engine):
         if request.progress_log is not None:
             merged = merge_settings(merged, progress_hook_settings(request.progress_log))
         # Always on, regardless of progress_log: these are engine built-ins,
-        # not a per-request feature toggle (sca-kos.B4).
+        # not a per-request feature toggle.
         return merge_settings(
             merged, guard_hook_settings(), NO_ATTRIBUTION_SETTINGS, self._langfuse_hook_settings(merged),
         )
@@ -879,29 +869,26 @@ class ClaudeEngine(Engine):
         """
         return not OPERATOR_TOOLS.isdisjoint(request.tools.names)
 
-    #: 2026-09-19 실측 (claude 2.1.270 네이티브 바이너리) - 로그인이 풀리면
-    #: 'Please run /login' 을, 인증 자체가 실패하면 'Failed to authenticate' 를
-    #: 낸다. 같은 판정에 쓰이는 문구 중 'credit balance' 와 'usage limit' 은
-    #: 한도 계열이라 뺐고, MCP 쪽 401 도 여기 해당하지 않는다.
-    #: 문구는 좁게 잡는다. 'invalid api key' 나 'not logged in' 같은 조각은
-    #: gh·aws 같은 도구도 내므로, 그것으로 판정하면 CLI 로그인은 멀쩡한데
-    #: 1차가 통째로 내려간다.
-    #: 2026-11-07 마메치 운영 로그의 만료 401 239줄은 모두 'Failed to
-    #: authenticate. API Error: 401 OAuth access token has expired.' 였다. 같은
-    #: 상태를 만료·폐기 문구만으로 내는 응답도 잡도록 OAuth 문구 둘을 더한다.
-    #: 'OAuth' 로 시작하는 전체 구절이라 gh·aws 의 짧은 인증 오류와 겹치지 않는다.
-    #: 'Failed to authenticate.' 하나만으로는 판정하지 않는다. 2026-11-13
-    #: Cloudflare 가 일시적으로 403 Attention Required 를 돌려준 응답도 같은
-    #: 문구로 시작했고, 이를 로그인 만료로 보면 새 세션 재시도까지 막힌다.
-    #: 구조화된 401 또는 아래의 만료·폐기·로그인 필요 문구만 영구 실패다.
+    #: claude prints 'Please run /login' once the login is gone, and
+    #: 'Failed to authenticate. API Error: 401 OAuth access token has expired.'
+    #: when the token expired. Limit wording ('credit balance', 'usage limit')
+    #: is left out as a quota case, and an MCP server's 401 does not count.
+    #: The markers stay narrow: fragments like 'invalid api key' or 'not logged
+    #: in' are printed by gh and aws too, so judging on those takes the primary
+    #: engine down while the CLI login is fine. The OAuth phrases are kept whole
+    #: for the same reason.
+    #: 'Failed to authenticate.' alone is not enough: a transient Cloudflare 403
+    #: Attention Required opens with the same words, and reading that as an
+    #: expired login blocks the new-session retry too. Only a structured 401 or
+    #: the expired/revoked/login-needed wording below is a permanent failure.
     AUTH_FAILURE_MARKERS: ClassVar[tuple[str, ...]] = (
         "Please run /login",
         "OAuth access token has expired",
         "OAuth token has been revoked",
     )
     AUTH_FAILURE_NOTE = "claude 로그인이 풀렸다. claude 에서 /login 으로 다시 로그인해야 한다."
-    #: result 이벤트의 api_error_status 는 claude 자신의 API 호출 결과다. MCP
-    #: 서버의 401 은 이 필드에 오지 않으므로 문구 없이 401 만 와도 만료로 본다.
+    #: The result event's api_error_status is claude's own API call. An MCP
+    #: server's 401 never lands in this field, so a bare 401 means expiry.
     AUTH_FAILURE_API_STATUS: ClassVar[int | None] = 401
 
     def _api_error_status(self, response: EngineResponse) -> int | None:
@@ -918,12 +905,10 @@ class ClaudeEngine(Engine):
         value = payload.get("api_error_status")
         return value if isinstance(value, int) and not isinstance(value, bool) else None
 
-    #: 2026-11-16 실측 — 디버그 흐름 요청이 종료코드 1 로 끝났고, 세션 기록에만
-    #: model_refusal_no_fallback / apiRefusalCategory=reasoning_extraction 이
-    #: 남았다. 응답 본문은 '처리에 실패했습니다.' 뿐이라 프롬프트가 거부된 것과
-    #: CLI 가 죽은 것이 같은 글자로 보였다. 거부는 그 프롬프트 하나의 문제라서
-    #: 엔진 전환 계기가 아니다 - 사유만 갈라 기록해 어느 문구를 고칠지 바로
-    #: 보이게 한다.
+    #: A refused prompt exits nonzero and leaves the refusal category only in
+    #: the session record, so a refusal and a crashed CLI reached the asker as
+    #: the same text. A refusal is that one prompt's problem and not a reason to
+    #: switch engines, so only the reason is split out and recorded.
     REFUSAL_MARKER: ClassVar[str] = "safeguards flagged this message"
     REFUSAL_CATEGORY_RE: ClassVar[re.Pattern[str]] = re.compile(r"Details:\s*`?\[([a-z_]+)\]`?")
 
@@ -951,8 +936,8 @@ class ClaudeEngine(Engine):
                     failure_detail=FailureDetail(exit_code=returncode, code=limit.source),
                 )
             # A run that exited nonzero after spending tokens still prints its
-            # result event (2026-11-07 운영 로그, 종료코드 1). Its per-model
-            # table is kept so the spend reaches the audit row (A14).
+            # result event. Its per-model table is kept so the spend reaches
+            # the audit row.
             failed_event = self._result_event(stdout) if stdout else None
             refusal = self._refusal_category(stdout)
             if refusal is not None:
@@ -993,9 +978,10 @@ class ClaudeEngine(Engine):
 
         if payload.get("is_error"):
             subtype = str(payload.get("subtype") or "")
-            # 종료코드 0 에 subtype success 로 오고 한도는 api_error_status 429 나
-            # result 문구에만 있는 경우가 있다. 종료코드가 0 이 아닐 때만 문구를
-            # 보면 이 경우가 일반 실패로 떨어져 2차 전환이 일어나지 않는다.
+            # A usage limit can arrive with exit code 0 and subtype success,
+            # carried only by api_error_status 429 or the result text. Reading
+            # the text on a nonzero exit alone lets that case fall through as a
+            # generic failure and no fallback switch happens.
             text_limit = self._limit_from_payload(payload)
             is_limit = text_limit is not None
             reason = "usage_limit" if is_limit else "is_error"
@@ -1010,7 +996,7 @@ class ClaudeEngine(Engine):
                 raw=raw, failure_reason=reason,
                 failure_detail=FailureDetail(code=subtype), elapsed_source=elapsed_source,
                 # Only the limit notice is written for the person who asked; the
-                # generic failure text adds nothing to the failure mark (sca-5sc).
+                # generic failure text adds nothing to the failure mark.
                 user_facing=is_limit,
             )
 
@@ -1178,8 +1164,7 @@ class ClaudeEngine(Engine):
         return UsageLimit(detail=result.strip(), source=source)
 
 
-#: modelUsage row keys (camelCase, confirmed 2026-10-16 in mametchi
-#: compact_model_usage) to the common Usage vocabulary.
+#: modelUsage row keys (camelCase) to the common Usage vocabulary.
 _MODEL_USAGE_KEY_MAP: Mapping[str, str] = {
     "input_tokens": "inputTokens",
     "output_tokens": "outputTokens",

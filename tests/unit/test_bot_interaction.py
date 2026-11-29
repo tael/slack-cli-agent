@@ -41,7 +41,6 @@ def _is_bot(ids: set[str]):
     return lambda uid: uid in ids
 
 
-# C16 ---------------------------------------------------------------------
 
 
 class Test다른_봇만_지목:
@@ -62,7 +61,6 @@ class Test다른_봇만_지목:
         assert calls_other_bot(_is_bot({"U0OTHER1"}), "U_BOT", "그냥 잡담") is False
 
 
-# C17 ---------------------------------------------------------------------
 
 
 class Test이어말_판별:
@@ -108,7 +106,6 @@ class Test이어말_판별:
         ) is False
 
 
-# C18 + C19 -----------------------------------------------------------------
 
 
 class TestPeerExchangeLimiter:
@@ -144,7 +141,6 @@ class TestPeerExchangeLimiter:
         limiter.reset("T_NEVER_SEEN")  # 예외 없이 지나간다
 
 
-# C25 -----------------------------------------------------------------------
 
 
 class _FakeSlackClient:
@@ -195,7 +191,6 @@ class TestBotUserResolver_캐시전용_조회:
         assert client.call_count == 0
 
 
-# C26 + E6 + E7 — EventListener 배선 -----------------------------------------
 
 
 class _ThreadClient:
@@ -364,7 +359,6 @@ class TestE7_배선_첨부있으면_무조건_응답:
         assert gate.worth_answering("감사합니다", False, has_files=False) is False
 
 
-# B1 / B2 — AskerSection 3분기 ------------------------------------------------
 
 
 def _ctx(**overrides: object) -> CompositionContext:
@@ -385,7 +379,7 @@ class TestAskerSection_봇_3분기:
         ))
         note = AskerSection().render(ctx)
         assert "소유자 본인" in note
-        # 소유자 갈래도 짝 봇 안내 줄에 "다른 봇" 이 들어간다(#71). 봇 화자 갈래 문구가 섞이지 않는지만 본다
+        # 소유자 갈래도 짝 봇 안내 줄에 "다른 봇" 이 들어간다. 봇 화자 갈래 문구가 섞이지 않는지만 본다
         assert "사람이 아니라 소유자가 함께 돌리는" not in note
 
     def test_봇이_물으면_사람이_아니라고_알린다(self) -> None:
@@ -430,7 +424,6 @@ class TestAskerSection_봇_3분기:
         assert ctx.asker_is_bot is False
 
 
-# D3 — 수신자 표식 ------------------------------------------------------------
 
 
 class TestRecipientResolver:
@@ -494,7 +487,6 @@ class TestRecipientResolver:
         assert body == "확인했습니다.\n[[NOWATCH]]"
 
 
-# C18 + C19 배선 — EventListener 가 봇 왕복을 실제로 막는지 -----------------
 
 
 class TestC19_배선_봇왕복_한도:

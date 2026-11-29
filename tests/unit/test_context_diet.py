@@ -117,7 +117,6 @@ class Test세션_기록과_임계:
         assert nxt.session_id != first.session_id
         assert nxt.reset_reason == THRESHOLD_RESET_REASON
         assert nxt.previous_context_tokens == 150000
-        # 새 세션은 서버 기록도 비운다.
         assert nxt.mcp_servers == ""
         record = store.get(KEY)
         assert record is not None and record.last_context_tokens == 0
@@ -169,7 +168,6 @@ class Test파이프라인:
         first, second = parts["runner"].calls
         assert first.mcp_selection == frozenset({"slack", "local-rag", "notion"})
         assert second.resume is True
-        # 앞 턴의 notion 이 재개 턴에도 남는다.
         assert second.mcp_selection == frozenset(
             {"slack", "local-rag", "notion", "snowflake", "metabase"}
         )
@@ -199,7 +197,6 @@ class Test파이프라인:
         record = parts["audit"].records[-1]
         assert record["context_reset"] is True
         assert record["context_reset_reason"] == "threshold"
-        # 첫 턴 기록에는 리셋이 없다.
         assert parts["audit"].records[0]["context_reset"] is False
         assert "context_reset_reason" not in parts["audit"].records[0]
 

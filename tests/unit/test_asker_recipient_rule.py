@@ -15,7 +15,7 @@ class _Ctx:
         self.asker_is_bot = bot
         self.asker_name = "누구"
         self.asker_id = "U1"
-        # The section reads principal.delegated to pick the bot note (A7).
+        # The section reads principal.delegated to pick the bot note.
         self.principal = Principal(user_id="U1", channel="C1", trust=TrustLevel.GENERAL,
                                    is_direct_message=False)
 

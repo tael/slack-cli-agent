@@ -55,7 +55,7 @@ def test_두_번째_조회는_캐시에서_나온다() -> None:
 
 
 def test_조회에_실패하면_채널ID를_돌려주고_다시_조회하지_않는다() -> None:
-    # bot.py:3634 fetch_channel_name 은 실패 시 채널 ID 를 그대로 쓴다.
+    # fetch_channel_name 은 실패 시 채널 ID 를 그대로 쓴다.
     client = _FakeSlackClient({})
     resolver = ChannelNameResolver(client, _configured({}))
 

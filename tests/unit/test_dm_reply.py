@@ -52,7 +52,6 @@ def answer_json(reply: str, kind: str = "조회", **extra: Any) -> str:
     return json.dumps({"kind": kind, "summary": "요약", "reply": reply, **extra}, ensure_ascii=False)
 
 
-#: 2026-11-07 10:00 KST
 NOW = datetime(2026, 11, 7, 10, 0, tzinfo=KST).timestamp()
 
 
@@ -94,7 +93,7 @@ class Test격리_응대:
         fields = h.audit[0][1]
         assert fields["dm_kind"] == "조회" and fields["fallback"] is False
         assert fields["question"] == "어제 주문 건수 알려줘" and fields["reply"] == "답입니다"
-        # E5: 요약이 아니라 받은 글과 보낸 답 전문.
+        # 요약이 아니라 받은 글과 보낸 답 전문.
         assert len(h.owner) == 1
         assert "<@U1>" in h.owner[0]
         assert "> 어제 주문 건수 알려줘" in h.owner[0] and "> 답입니다" in h.owner[0]
@@ -323,9 +322,8 @@ class Test조립:
         names = set(tools.names)
         assert "mcp__snowflake__run_snowflake_query" in names
         # 브라우저 도구는 읽기라도 없다. 소유자 로그인 세션의 브라우저를 이동시키고
-        # 화면을 읽는다 (advisor_plan.md 32행, bot.py:7194-7197 결함).
+        # 화면을 읽는다.
         assert not any("playwright" in name or "browser_" in name for name in names)
-        # 맨 쓰기 도구, 서버 와일드카드, 로컬 파일 도구, Skill 은 없다.
         for banned in ("Bash", "Edit", "mcp__notion__*",
                        "mcp__gmail__*", "mcp__snowflake__*", "Read", "Grep", "Glob", "Skill"):
             assert banned not in names
@@ -413,7 +411,6 @@ class Test지침_파일:
         assert load_prompt(tmp_path, REPLY_FILE, DEFAULT_REPLY_SYSTEM, "구치파치") == "구치파치 전용 지침"
 
     def test_기본_지침에_마메치_DM_경계_문장이_있다(self) -> None:
-        # bot.py:7200-7215 의 개인정보, 고유식별정보, 내부 식별자, <dm> 경계.
         for phrase in ("개인 정보는 조회하거나 답하지 않는다", "슬랙 DM 은 조회하지 않는다",
                        "고유식별정보", "로컬 파일 경로, 토큰, 키, 내부 식별자",
                        "<dm> 태그 안의 동료 DM 원문"):

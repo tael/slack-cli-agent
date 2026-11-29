@@ -72,9 +72,6 @@ class Test도구실행구간계산:
 
 class Test사고와단순대기구분:
     def test_토큰수만큼_사고시간으로_잡고_나머지는_단순대기다(self) -> None:
-        # 직전 이벤트(사용자 tool_result, 시각 0) 다음 assistant 턴이 시각 10에
-        # 출력 토큰 40개를 냈다. 초당 40개 가정이면 사고로 설명되는 시간은
-        # 1초이고, 나머지 9초는 토큰 생성과 무관한 단순 대기다.
         events = [
             TranscriptEvent(ts=0.0, role="user", kind="tool_result", brief="", output_tokens=None),
             TranscriptEvent(ts=10.0, role="assistant", kind="text", brief="", output_tokens=40),
@@ -108,13 +105,11 @@ class TestSinceTs로_이전요청_제외:
         잘못 계산됐다. since_ts 를 주면 이번 요청 시작 이전 이벤트가
         제외돼 실제 구간(409초)만 남아야 한다.
         """
-        # 앞선 두 요청 + 대기. 전체 구간은 0부터 920.8까지다.
         earlier_events = [
             TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None),
             TranscriptEvent(ts=100.0, role="assistant", kind="text", brief="", output_tokens=None),
             TranscriptEvent(ts=511.8, role="user", kind=None, brief="", output_tokens=None),
         ]
-        # 이번(세 번째) 요청은 511.8부터 시작해 409초 뒤인 920.8에 끝난다.
         this_request_start = 511.8
         this_request_events = [
             TranscriptEvent(ts=this_request_start, role="user", kind=None, brief="", output_tokens=None),
@@ -199,7 +194,6 @@ class TestSlowReportFormatter:
         )
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         summary, _ = formatter.format(meta, diagnosis, None)
-        # 남은 꺾쇠도 벗긴다. 원본 bot.py 의 clean_excerpt 가 그렇게 한다.
         assert "태그 와 라벨 을 & 로" in summary
         assert "&lt;" not in summary
         assert "https://y.com" not in summary
@@ -368,10 +362,11 @@ class Test재시도감지:
         calc = TimeBreakdownCalculator(assumed_tokens_per_sec=40)
         result = calc.compute(reader, "s1")
         assert result is not None
-        # 두 번째 요청(ts=20)이 재시도다. orphan = 200 - (50 + 100) = 50
+        # Orphan tokens are the session total minus what the turns report, so
+        # the second request is the retry.
         assert result.retries == {20.0: 50}
-        assert result.retry_sec == 15.0  # ts5→ts20 구간(15초)이 재시도로 버린 시간
-        assert result.wait_sec == 5.0  # ts0→ts5 구간(5초)만 순수 단순 대기
+        assert result.retry_sec == 15.0
+        assert result.wait_sec == 5.0
         retry_gap = next(gap for gap in result.top_gaps if gap.end_ts == 20.0)
         assert retry_gap.retry_orphan_tokens == 50
 
@@ -535,7 +530,7 @@ class Test출력_토큰을_안_남기는_기록:
 
         assert "구간 끝 출력 토큰" not in detail
         assert "사고/대기 근사" not in detail
-        # 머리글만 줄이면 행이 길어져 표가 어긋난다. 둘을 함께 본다.
+        # Head and row have to match: trimming only the head misaligns the table.
         assert "| 순위 | 소요 | 직전 도구 | 판정 |" in detail
         assert "| 1 | 12.0초 | view_file | - |" in detail
 
@@ -771,7 +766,7 @@ class Test계산기가_리더의_능력을_그대로_전한다:
         assert breakdown is not None
         assert breakdown.splits_tool_time is False
         assert breakdown.reports_output_tokens is False
-        assert breakdown.reports_cache_usage is True  # 이 대역은 사용량을 남긴다
+        assert breakdown.reports_cache_usage is True
 
 
 class Test엔진원문은_보고에_담기지_않는다:
@@ -781,10 +776,8 @@ class Test엔진원문은_보고에_담기지_않는다:
     막아야 나중에 추가되는 필드가 기본값으로 새지 않는다.
     """
 
-    #: 이 보고가 실어도 되는 것 전부. 금지 목록이 아니라 허용 목록인 이유는
-    #: engine_output 이나 result_text 같은 새 이름이 금지 목록을 그냥 지나가기
-    #: 때문이다. 여기에 이름을 더하려면 그 값이 다른 채널에 나가도 되는지를
-    #: 먼저 판단하게 된다.
+    #: An allowlist, not a denylist: a newly added field name would pass a
+    #: denylist unnoticed, so adding a name here forces the leak question.
     허용_필드: ClassVar[frozenset[str]] = frozenset({
         "elapsed_wall", "mono_elapsed", "started", "model", "model_actual", "effort",
         "num_turns", "reason", "session_id", "resume", "channel", "channel_name",
@@ -993,7 +986,6 @@ class TestSlowReportFormatter발생시각:
     def test_요청_시작_시각을_KST로_적는다(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(900.0, 900.0)
-        # 2026-09-01 09:00:00 KST
         summary, _ = formatter.format(self._meta(1788480000.0), diagnosis, None)
         assert "| 발생 | 09:00:00 KST |" in summary
 
@@ -1007,6 +999,7 @@ class TestSlowReportFormatter발생시각:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(900.0, 900.0)
         summary, _ = formatter.format(self._meta(1788480000.0), diagnosis, None)
-        # rows[0] 은 표 머리다. 구분선은 "|---" 로 시작해 이 목록에 안 들어온다.
+        # rows[0] is the table head; the separator starts with "|---" and is
+        # filtered out.
         rows = [line for line in summary.splitlines() if line.startswith("| ")]
         assert rows[1].startswith("| 발생 |")

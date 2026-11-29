@@ -12,8 +12,7 @@ import re
 from datetime import datetime
 from typing import ClassVar
 
-# Must stay the same object as core.markers' — re-exported so a duplicate
-# regex doesn't drift out of sync if only one copy gets edited.
+# Re-exported so a duplicate regex doesn't drift out of sync.
 from slack_cli_agent.core.markers import ELAPSED_LINE, ELAPSED_MODEL_LINE
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard, RerunRequest
@@ -27,22 +26,18 @@ log = logging.getLogger(__name__)
 WATCH_DONE_TAG = "[[WATCH_DONE]]"
 WATCH_STILL_TAG = "[[WATCH_STILL]]"
 # The model's own verdict that a completion report it's about to write has
-# already been said in the thread by the time the check ran (bot.py:1525,
-# 2026-09-30). Never shown to the user either.
+# already been said in the thread by the time the check ran. Never shown to
+# the user either.
 WATCH_SUPERSEDED_TAG = "[[WATCH_SUPERSEDED]]"
 # Reaction left on a watched message. Kept distinct from in-progress/done
 # marks so a completed watch isn't picked up again as unfinished.
 WATCH_MARK_EMOJI = "mag"
 # Only the final line counts, to avoid picking up a watch mention elsewhere in
-# the body. The optional `@YYYY-MM-DD` group is a deadline (bot.py:1530-1535,
-# 2026-09-19): the model names a date and the watch isn't checked before it
-# arrives. Without it a week-long promise gets polled every five minutes for
-# nothing.
-# The description may not run past its own `]]`, and marker lines after it
-# (`[[RECIPIENT:...]]`, `[[NOWATCH]]`) are captured in `trailing` and kept on
-# strip. Before 2026-11-09 the lazy `.+?` anchored at \Z stretched over a
-# following `[[RECIPIENT:ASKER]]` line and the strip deleted it, so a reply
-# ending ASK / WATCH / RECIPIENT went unposted (private-taeil 20:31).
+# the body. The optional `@YYYY-MM-DD` group is a deadline: the model names a
+# date and the watch isn't checked before it arrives. Without it a week-long
+# promise gets polled for nothing.
+# Marker lines after the description are captured in `trailing` and kept on
+# strip.
 WATCH_RE = re.compile(
     r"\n{0,2}\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\]"
     r"(?P<trailing>(?:[ \t]*\n[ \t]*\[\[[^\]\n]*\]\][ \t]*)*)\s*\Z",
@@ -55,7 +50,7 @@ _NOWATCH_LINE_RE = re.compile(r"^[ \t]*\[\[NOWATCH\]\][ \t]*$", re.MULTILINE)
 
 def watch_due_at(due: str | None) -> float | None:
     """Turns a `[[WATCH@2026-09-26: ...]]` date into that day's 09:00 KST,
-    as an epoch timestamp. Matches bot.py:10769-10783's `watch_due_at`.
+    as an epoch timestamp.
 
     Only the date matters, not the hour — this deadline is never a
     minute-precision commitment, just "sometime around the start of that
@@ -84,10 +79,10 @@ def _watch_target_keys(desc: str) -> set[str]:
 def same_watch_target(a: str, b: str) -> bool:
     """Whether two watch descriptions point at the same thing.
 
-    Matches bot.py:10795-10804's `_same_watch_target`. Same target means the
-    wording got updated but most identifying tokens survived; different
-    targets share almost none. Descriptions with no qualifying token (plain
-    Korean sentences, mostly) never match — there's nothing to compare.
+    Same target means the wording got updated but most identifying tokens
+    survived; different targets share almost none. Descriptions with no
+    qualifying token (plain Korean sentences, mostly) never match — there's
+    nothing to compare.
     """
     ka, kb = _watch_target_keys(a), _watch_target_keys(b)
     if not ka or not kb:
@@ -100,33 +95,20 @@ def distinct_watch_targets(a: str, b: str) -> bool:
 
     True only when both carry identifying tokens and share none -- two
     different dag runs in one thread, say. Plain sentences, or one side
-    with no token, are not proof of a different target: 2026-11-06's
-    "old workers are gone" watch named no token at all and was about the
-    same restart as the pid-file watch before it.
+    with no token, are not proof of a different target.
     """
     ka, kb = _watch_target_keys(a), _watch_target_keys(b)
     return bool(ka) and bool(kb) and not (ka & kb)
 
-# The model has repeatedly said "I'll keep an eye on it" / "I'll report back"
-# without the [[WATCH: ...]] tag, even with prompt guidance in place. Without
-# the tag nothing gets queued and no one actually follows up, so this is
-# caught in code instead of relying on the prompt alone.
-#
-# Vocabulary widened to bot.py:1632-1636 (2026-09-19): the 09-01 pattern was
-# lifted from two incidents' wording and missed half of the 36 untagged
-# promises in the audit log -- "결과가 나오면" as the condition and "올리다"
-# as the report verb were absent. The gap between the two groups is 60
-# characters on one line, so a condition and an unrelated verb in a later
-# paragraph don't pair up.
+# Without the [[WATCH: ...]] tag nothing gets queued and no one actually
+# follows up, so this is caught in code instead of relying on the prompt alone.
+# The gap between the two groups is 60 characters on one line, so a condition
+# and an unrelated verb in a later paragraph don't pair up.
 PROMISE_WITHOUT_WATCH_RE = re.compile(
     r"(지켜보|끝나면|완료되면|확인되면|반영되면|반영후|배포\s*후|결과가\s*나오"
     r"|나오는\s*대로|돌고\s*있|들어오는\s*대로|회신이\s*(들어오|오)|나오면)"
     r"[^\n]{0,60}?(보고|말씀|알려|다시\s*답|올리|공유|정리해|전달|내겠|드리겠)"
-    # 2026-11-09 private-taeil: "이후 조사와 대조 작업도 codex 워커 위주로 나눠
-    # 돌리겠습니다" 가 조건·보고 동사 없이 통과해, 작업이 이어지는 줄 안
-    # 사람이 40분을 기다렸다. 앞으로 할 일을 선언하는 문장도 WATCH 없이 내지 않는다.
     r"|(이후|앞으로|이어서|계속)[^\n]{0,40}?(돌리|진행하|이어가|처리하|작업하|조사하|살펴보)겠"
-    # 2026-11-10 : 명사형 요약체("결과 공유 예정", "이어서 진행 예정")의 약속도 같은 유형으로 본다
     r"|(올릴|공유할|보고할|알릴|안내할|공유|보고|안내|전달)\s?예정"
     r"|(이후|앞으로|이어서|계속)[^\n]{0,40}?(진행|조사|처리|작업|확인)\s?예정"
 )
@@ -135,10 +117,8 @@ PROMISE_WITHOUT_WATCH_RE = re.compile(
 def _mask_quotes_and_code(text: str) -> str:
     """Blanks `>` quote lines and fenced code, keeping every offset.
 
-    Matches bot.py:1639-1658's `_PromiseSearch._mask` (2026-10-16): wording
-    inside a quoted example is not the bot's own promise, and treating it as
-    one cut the reply mid-way and appended the fallback line. Spaces keep the
-    length, so a match position maps straight back onto the original text.
+    Wording inside a quoted example is not the bot's own promise. Spaces keep
+    the length, so a match position maps straight back onto the original text.
     """
     out: list[str] = []
     in_code = False
@@ -159,15 +139,15 @@ def promise_search(text: str) -> re.Match[str] | None:
     return PROMISE_WITHOUT_WATCH_RE.search(_mask_quotes_and_code(text))
 
 
-# 2026-11-10 : 해요체 권유문이 명사형 요약체 답 끝에 붙어 말투가 섞였다. 종결 형식에 덜 타는 명사형으로 둔다
+# 종결 형식에 덜 타는 명사형으로 둔다
 PROMISE_FALLBACK_LINE = "추가 확인은 재요청 필요."
 
 
 def cut_untagged_promise(body: str) -> str:
     """Cuts the reply at its first untagged promise and appends the fallback.
 
-    Matches bot.py:8241-8255: used both when the rewrite still promises and
-    when the rewrite run itself failed or came back silent. The cut position
+    Used both when the rewrite still promises and when the rewrite run
+    itself failed or came back silent. The cut position
     comes from the masked text, whose offsets equal the original's, so a
     quoted example above the promise survives. No promise leaves the body
     untouched.
@@ -202,11 +182,7 @@ def promise_without_watch_prompt(body: str) -> str:
 
 # A watch check turn runs read-only (tool_list_for(readonly=True)): it can
 # read files, logs and Slack, but cannot run ps, send a test request or call
-# anything that acts. 2026-11-07 17:23 a reply put "check the worker PID
-# changed and send a request to see the status line" into a watch; the 17:41
-# check turn could do neither and handed both back to the owner. Prompt rules
-# had already said WATCH is for checking only (watch_note.md) and still the
-# tag went through, so the registration itself is stopped here.
+# anything that acts, so such a registration is stopped here.
 WATCH_NEEDS_ACTION_RE = re.compile(
     r"(\bps\b|pgrep|프로세스\s*목록|\[테스트\]|테스트\s*(요청|메시지|질문)"
     r"|요청을?\s*(보내|넣|날려)|(직접|실제로?)\s*(요청|실행|호출|보내)"
@@ -243,10 +219,8 @@ class WatchPromiseGuard(OutputGuard):
     def apply(self, body: str, ctx: GuardContext) -> GuardResult:
         m = WATCH_RE.search(body or "")
         if m and _NOWATCH_LINE_RE.search(m.group("trailing") or ""):
-            # 2026-11-09 private-taeil 20:58 : the reply said [[NOWATCH]] and a
-            # phantom watch (job 51) was registered anyway, handing a read-only
-            # check turn work it could not do. An explicit NOWATCH in the same
-            # closing marker block wins: drop the WATCH line, register nothing.
+            # An explicit NOWATCH in the same closing marker block wins: drop
+            # the WATCH line, register nothing.
             log.warning("감시 표식과 NOWATCH 가 함께 있어 감시를 등록하지 않는다 : %s", m.group("desc")[:120])
             stripped = WATCH_RE.sub(lambda w: w.group("trailing") or "", body).rstrip()
             return GuardResult(body=stripped, changed=True, detail={"watch_conflict": m.group("desc").strip()})
@@ -276,17 +250,12 @@ class WatchPromiseGuard(OutputGuard):
             return GuardResult(body=body, changed=False)
 
         if ctx.is_rewrite_retry:
-            # Still has an untagged promise after a retry. Don't send it as-is —
-            # cut the promise text out and append the standard fallback line.
-            # The match comes from the masked text, whose offsets equal the
-            # original's, so a quoted example above the promise survives.
             return GuardResult(
                 body=cut_untagged_promise(body),
                 changed=True,
                 detail={"promise_without_watch_retry_failed": True},
             )
 
-        # First occurrence: don't fix it here, ask the model to rewrite instead.
         return GuardResult(
             body=body,
             changed=False,

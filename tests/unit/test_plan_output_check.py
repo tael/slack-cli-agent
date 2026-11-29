@@ -121,7 +121,6 @@ def _spec(plan: dict[str, Any] | None = None) -> dict[str, Any]:
 
 class TestJudgePrompt:
     def test_미확인은_조회하지_않은_값만이다(self):
-        # 11-20 hand check: 5/8 unconfirmed were values no tool could reach (external review, unpublished rules).
         assert "조회하지 않았다고 적은 것" in fr._OUTPUT_CHECK_PROMPT
         assert "닿을 수 없는 이유를 적은 것은 넣지 않는다" in fr._OUTPUT_CHECK_PROMPT
 
@@ -191,7 +190,6 @@ class TestOutcome:
         assert reason is not None and "형태는" not in reason and "추정한" not in reason
 
     def test_빠진_항목과_덧붙임은_기록만_하고_차단하지_않는다(self):
-        # 11-19 replay: 12/12 would_block, mostly planner-overspecified items and extras (advisor judgment).
         verdict = _verdict(missing_items=["습도"], extra=["2위"])
         assert fr.plan_output_outcome(verdict, None, "표", block_count=0, cap=1).reason is None
 
@@ -208,7 +206,6 @@ class TestOutcome:
         assert fr.plan_output_outcome(bad, None, "표", block_count=1, cap=2).reason is not None
 
     def test_추정_미공개는_기록만_하고_차단하지_않는다(self):
-        # 11-20 hand check of 25 real turns: undisclosed was a false positive 14/14.
         verdict = _verdict(undisclosed=["처리 시간"])
         assert fr.plan_output_outcome(verdict, None, "표", block_count=0, cap=1).reason is None
 
@@ -302,7 +299,7 @@ class TestBlockMode:
         assert out == {} and record["status"] == "error:TimeoutExpired"
 
     def test_판정기는_답_끝_표식을_보지_않는다(self, monkeypatch, tmp_path):
-        # 11-19 replay P-4: the judge flagged [[RECIPIENT:ASKER]] as extra content.
+        # The judge flagged [[RECIPIENT:ASKER]] as extra content.
         judge = _FakeJudge(_verdict())
         _run_hook(monkeypatch, tmp_path, judge, answer=ANSWER + "\n[[RECIPIENT:ASKER]]")
         assert "RECIPIENT" not in judge.answer and judge.answer.startswith("어제 최장")
@@ -363,7 +360,6 @@ class TestRecordMode:
 
 
 class TestFormBlockMode:
-    # 11-20 hand check: form_issue was right on every 한두줄 record; 문단 answers used the owner's bullet style.
     def test_한두줄_위반은_판정기_없이_차단하고_판정은_분리한다(self, monkeypatch, tmp_path):
         judge = _FakeJudge(_verdict())
         out, _, spawned = _run_hook(monkeypatch, tmp_path, judge, mode="block_form", answer=ANSWER + "\n- a\n- b")

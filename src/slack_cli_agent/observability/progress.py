@@ -65,15 +65,14 @@ TOOL_LABELS: Sequence[tuple[str, str]] = (
     ("Agent", "따로 조사 돌리는 중"),
     ("Skill", "스킬 여는 중"),
     ("TodoWrite", "할 일 정리 중"),
-    # codex — item.type 이 도구 이름 자리다 (2026-09-19 실측).
+    # codex — item.type 이 도구 이름 자리다.
     ("command_execution", "명령 실행 중"),
     ("file_change", "파일 고치는 중"),
     ("web_search", "웹 찾는 중"),
     ("mcp_tool_call", "조회 중"),
     ("agent_message", "답 쓰는 중"),
     ("agent_response", "답 쓰는 중"),
-    # agy — step_update.tool_name. 이름은 init 이벤트의 도구 목록에서 가져왔다.
-    # 앞이 긴 이름부터 온다: 첫 접두어가 이기므로 browser_subagent 가
+    # agy — step_update.tool_name. 첫 접두어가 이기므로 browser_subagent 가
     # browser_ 보다 뒤에 있으면 브라우저 문구로 덮인다.
     ("browser_subagent", "따로 조사 돌리는 중"),
     ("invoke_subagent", "따로 조사 돌리는 중"),
@@ -114,8 +113,7 @@ class ToolLabelMapper:
         self._labels = tuple(labels)
         # Told about names the table has no entry for, so a CLI renaming its
         # tools is visible instead of silently showing the default wording.
-        # Deduped here: progress runs many times per request, and recording
-        # every call would bury the ledger (sca-2wu).
+        # Deduped here: recording every call would bury the ledger.
         self._on_unknown = on_unknown
         self._reported: set[str] = set()
 
@@ -229,7 +227,7 @@ class ProgressTracker:
 
 def channel_progress_enabled(config: ChannelConfig | None) -> bool:
     # None means the channel is not in channels.json, not that it wants a
-    # quiet thread -- a bot answers a mention anywhere (sca-stj).
+    # quiet thread -- a bot answers a mention anywhere.
     if config is None:
         return ChannelConfig(channel_id="").progress
     return bool(config.progress)

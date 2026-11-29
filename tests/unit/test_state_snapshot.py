@@ -23,7 +23,7 @@ class FakeSource:
         self.inflight = 0
         self.active: list[dict] = []
         self.queued: dict[str, int] = {}
-        # None 은 이 프로세스가 소켓을 못 본다는 뜻이다(sca-qi5.3)
+        # None 은 이 프로세스가 소켓을 못 본다는 뜻이다
         self.socket_errors: list[float] | None = []
         self.socket_reconnects: list[float] = []
         self.catchup_pending = 0

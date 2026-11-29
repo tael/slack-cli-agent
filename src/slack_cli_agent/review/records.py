@@ -1,5 +1,4 @@
-# Finds the run record behind the answer a review was asked about. Rules
-# follow bot.py find_answer_record as of 2026-10-19:
+# Finds the run record behind the answer a review was asked about.
 #
 # 1. the posted message ts: answer_ts, or any chunk in answer_parts. This
 #    runs channel-wide, before the thread filter: a DM or flat_reply answer
@@ -10,12 +9,10 @@
 #
 # Steps 2 and 3 skip a record that carries a posted ts: it already names
 # its own message, and that message is not the flagged one. Taking it
-# anyway let a thread parent pick a later reply's body (B6 review).
+# anyway let a thread parent pick a later reply's body.
 #
-# No match returns None. The pre-10-19 rule fell back to the thread's last
-# successful record; the format review then overwrote the flagged message
-# with a different answer's body (the di_order_v1 report vanished). A miss
-# must stay a miss so the caller can refuse to rewrite.
+# No match returns None. A miss must stay a miss so the caller can refuse to
+# rewrite.
 
 from __future__ import annotations
 
@@ -33,10 +30,7 @@ _PROBE_LEN = 40
 _PROBE_MIN = 10
 # Seconds from the message ts to the audit row's `at`. The row is written
 # right after posting, so `at` sits a few seconds after the ts. A row
-# written well after it belongs to a later answer in the same thread (a
-# record-less watch notice followed by a reply 40s on was matched to that
-# reply under the old 60s window). bot.py compares the run's end, which
-# precedes the post, hence its window ran the other way.
+# written well after it belongs to a later answer in the same thread.
 _WRITTEN_BEFORE_MAX = 5.0
 _WRITTEN_AFTER_MAX = 10.0
 

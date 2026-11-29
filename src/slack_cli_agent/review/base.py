@@ -5,10 +5,8 @@ this base class handles dedup, ledger bookkeeping, running the engine, assemblin
 the header, and splitting the response into a summary (posted to the channel) and
 detail (posted to the thread).
 
-`build_header()` is concrete here on purpose. Each kind used to assemble its own
-header and they drifted: two built a table and then appended the requester line as
-loose text below it, the third used bullets, so the same kind of field showed up in
-two different forms in one header. Subclasses now return rows only.
+`build_header()` is concrete here on purpose, so headers can't drift between
+kinds. Subclasses return rows only.
 """
 
 from __future__ import annotations
@@ -65,17 +63,15 @@ class ReviewTarget:
     channel: str
     ts: str
     by_user: str
-    # Resolved by the caller via load_channels(); channel registry isn't this package's concern.
+    # Resolved by the caller; channel registry isn't this package's concern.
     channel_name: str
-    # Resolved by the caller via is_rich(); whether the channel renders markdown blocks or plain text.
+    # Whether the channel renders markdown blocks or plain text.
     rich: bool
-    # Who reacted, as the access policy sees them in this channel. The engine
-    # caller builds the turn at this level (A18). None is the owner turn.
+    # Who reacted, as the access policy sees them. None is the owner turn.
     requester: Principal | None = None
 
 
-# All ports below are runtime_checkable so wiring code can assert conformance in tests;
-# without it, isinstance() raises TypeError instead of a clean check.
+# All ports below are runtime_checkable; without it, isinstance() raises TypeError.
 @runtime_checkable
 class MessageLookupPort(Protocol):
     def find(self, channel: str, ts: str) -> Mapping[str, Any] | None: ...
@@ -115,9 +111,8 @@ class PublisherPort(Protocol):
 
 @runtime_checkable
 class EngineCaller(Protocol):
-    # Assembling the EngineRequest (workdir, model, effort, system prompt) belongs to the
-    # wiring layer that knows about Profile/RuntimeSettings; this package only passes the
-    # prompt and session id through.
+    # Assembling the EngineRequest belongs to the wiring layer; this package only
+    # passes the prompt and session id through.
     def run(
         self, prompt: str, session_id: str | None, resume: bool, progress_log: Path | None = None,
         request_id: str = "",
@@ -136,17 +131,14 @@ class EngineCaller(Protocol):
 @runtime_checkable
 class SlowReportPort(Protocol):
     """SlowRequestReporter.maybe_report's shape. The threshold lives in the
-    reporter, not here -- writing it in both places lets one be changed alone
-    (sca-xck)."""
+    reporter, not here."""
 
     def maybe_report(self, meta: SlowRequestMeta) -> str | None: ...
 
 
 @runtime_checkable
 class ReviewAuditPort(Protocol):
-    """AuditLog.record's shape. Reviews spend minutes per engine call and
-    none of it was recorded, so there was no way to tell what timeout the
-    engine actually needs (sca-fy5)."""
+    """AuditLog.record's shape."""
 
     def record(self, kind: str, *, channel: str = "", thread_ts: str = "", **fields: Any) -> None: ...
 
@@ -154,8 +146,8 @@ class ReviewAuditPort(Protocol):
 @runtime_checkable
 class ReviewSlotsPort(Protocol):
     """core.slots.ConcurrencySlots' shape: the one cap the worker's requests
-    and the reviews share, as bot.py's one `_slots` did (bot.py:1166, A16).
-    acquire returns None when no slot came free within `timeout`."""
+    and the reviews share. acquire returns None when no slot came free within
+    `timeout`."""
 
     def acquire(self, timeout: float | None = None) -> object | None: ...
 
@@ -165,10 +157,6 @@ class ReviewSlotsPort(Protocol):
 @runtime_checkable
 class ReviewProgressPort(Protocol):
     """Shows that the review is running, for the length of the engine call.
-
-    A review takes minutes -- measured at 4 for claude and past the 900s
-    limit for gemini (sca-tfd). Without this the only signal is the eyes
-    reaction, so a review that is working looks the same as one that is not.
 
     `display` yields the log path the engine's tool hook should write to;
     the display reads that same file. Yielding None means no display for
@@ -183,12 +171,10 @@ class ReviewProgressPort(Protocol):
 
 
 class ReviewTask(ABC):
-    # Value used for `reviews.kind`; set by each subclass.
+    # Value used for `reviews.kind`.
     log_name: ClassVar[str]
-    # Reaction emoji that triggers this review. Dispatch happens outside this package;
-    # this is display-only here.
+    # Dispatch happens outside this package; this is display-only here.
     emoji: ClassVar[str]
-    # Label of the header row naming the user who asked for this review.
     # A postmortem is a complaint, the other kinds are requests.
     requester_label: ClassVar[str] = "요청한 사람"
 
@@ -208,13 +194,10 @@ class ReviewTask(ABC):
         progress: ReviewProgressPort | None = None,
         audit: ReviewAuditPort | None = None,
         slow_reporter: SlowReportPort | None = None,
-        # None runs the review uncapped. Taken in run() only after the
-        # owner-only and ledger checks, as the original took `_slots` only
-        # after its key claim (bot.py:8993-8996): a refused or repeated
-        # reaction must not wait for, or hold, a slot.
+        # None runs the review uncapped. A refused or repeated reaction must
+        # not wait for, or hold, a slot.
         slots: ReviewSlotsPort | None = None,
-        # How long to wait for a slot before giving up, as the original's
-        # `_slots.acquire(timeout=TIMEOUT_SEC)`. None waits without end.
+        # None waits without end.
         slot_wait_sec: float | None = None,
     ) -> None:
         self._slots = slots
@@ -230,8 +213,7 @@ class ReviewTask(ABC):
         self._troubleshoot_channel = troubleshoot_channel
         # The report is built from the source channel's full text, so it
         # crosses the same channel boundary the slow-request report does.
-        # Decided here at assembly rather than per post, so a config mistake
-        # shows at startup instead of only in what stops arriving (sca-psr).
+        # Decided at assembly so a config mistake shows at startup.
         self._owner_only = (
             bool(troubleshoot_channel) and troubleshoot_channel in owner_only_channels
         )
@@ -269,17 +251,15 @@ class ReviewTask(ABC):
     def build_header(self, target: ReviewTarget, record: Mapping[str, Any] | None, link: str) -> str:
         rows = list(self.header_rows(target, record, link))
         rows.append((self.requester_label, f"<@{target.by_user}>"))
-        # Top-level heading and a rule below the table: the report body uses `##`
-        # for its own sections, so a `##` title sat at the same level as them and
-        # the report read as one flat run of sections.
+        # The report body uses `##` for its own sections.
         return f"# {self.header_title(target)}\n\n" + as_table(rows) + "\n\n---\n\n"
 
     def split_marker(self) -> str:
         return REVIEW_SPLIT
 
     def retry_on_missing_split(self) -> bool:
-        # Subclasses that need the split enforced (e.g. strict summary/detail format)
-        # override this to retry; the rest just warn and post as-is.
+        # Subclasses that need the split enforced override this to retry;
+        # the rest warn and post as-is.
         return False
 
     def missing_split_prompt(self) -> str:
@@ -287,8 +267,7 @@ class ReviewTask(ABC):
 
         Only subclasses with `retry_on_missing_split()` True need to implement this.
         Doesn't take the previous output as an argument: the retry resumes the same
-        session, so the model already has it, and if resume fails the retry itself
-        fails rather than silently dropping the result.
+        session, so the model already has it.
         """
         raise NotImplementedError
 
@@ -297,7 +276,7 @@ class ReviewTask(ABC):
     ) -> str:
         """Last step on the engine's answer before it is split and posted.
         Default leaves it as it is; the format review applies a non-owner's
-        correction here (A18)."""
+        correction here."""
         return body
 
     def content_problems(self, detail: str) -> list[str]:
@@ -324,8 +303,7 @@ class ReviewTask(ABC):
     def content_warning(self, problems: list[str]) -> str:
         return "점검을 통과하지 못했습니다.\n" + "\n".join(f"- {p}" for p in problems) + "\n\n"
 
-    # Each review kind has its own stopped/failure wording (retry hints reference a
-    # different emoji per kind).
+    # Each review kind has its own stopped/failure wording.
     def stopped_title(self) -> str:
         return f"{self.log_name} 중단"
 
@@ -340,8 +318,8 @@ class ReviewTask(ABC):
             return
         if self._ledger.is_reviewed(self.log_name, target.channel, target.ts):
             return
-        # Claimed before the slot wait, as the original did, so a repeat
-        # reaction during the wait is refused by is_reviewed at once.
+        # Claimed before the slot wait, so a repeat reaction during the wait
+        # is refused by is_reviewed at once.
         self._ledger.begin(self.log_name, target.channel, target.ts, by=target.by_user)
         token: object | None = None
         try:
@@ -355,8 +333,7 @@ class ReviewTask(ABC):
                     )
                     return
                 # The ledger's stale limit covers the run only. Restart the clock
-                # here so the wait does not eat into it and let a repeat reaction
-                # start a second review mid-run.
+                # so the wait does not eat into it.
                 self._ledger.begin(
                     self.log_name, target.channel, target.ts, by=target.by_user
                 )
@@ -379,9 +356,8 @@ class ReviewTask(ABC):
     def _progress_display(self, target: ReviewTarget, thread_ts: str) -> Iterator[Path | None]:
         """Falls back to no display rather than failing the review.
 
-        Only the entry is guarded: a display that breaks after it opened
-        leaves its own line behind, which is a cosmetic problem, while
-        stopping the review here would lose work already paid for.
+        Only the entry is guarded: stopping the review here would lose work
+        already paid for.
         """
         if self._progress is None:
             yield None
@@ -412,8 +388,8 @@ class ReviewTask(ABC):
         extra: dict[str, Any] = {}
         if response.model_actual:
             extra["model_actual"] = response.model_actual
-        # A review is an engine call that spends tokens too, often on the
-        # postmortem model; without these the per-model rollup misses it (A14).
+        # A review spends tokens too; without these the per-model rollup
+        # misses it.
         extra.update(engine_usage_audit_fields(response))
         try:
             self._audit.record(
@@ -490,10 +466,9 @@ class ReviewTask(ABC):
                     engine=response.engine,
                     channel=target.channel,
                     channel_name=target.channel_name,
-                    # The flagged message, the same way the request path passes
-                    # the asker's text: without the input there is nothing to
-                    # read the slow stretch against. The report only ever goes
-                    # to the owner-only troubleshooting channel.
+                    # Without the input there is nothing to read the slow
+                    # stretch against. The report only ever goes to the
+                    # owner-only troubleshooting channel.
                     text=flagged,
                     usage=response.usage,
                 )
@@ -520,8 +495,6 @@ class ReviewTask(ABC):
             **self.prompt_extras(record),
         )
         # None: the engine that runs this mints the ID in its own format.
-        # Minting a UUID here happened to work only because all three CLIs
-        # accept one today (sca-k6s).
         started, mono_started = time.time(), time.monotonic()
         request_id = f"{self.log_name}-{target.channel}-{target.ts}"
         with self._progress_display(target, thread_ts) as progress_log:
@@ -548,16 +521,15 @@ class ReviewTask(ABC):
         session_id = response.session_id
         marker = self.split_marker()
         if marker not in body and self.retry_on_missing_split() and response.session_id:
-            # Resume the session the engine actually used. Without an ID there
-            # is nothing to continue, so the response goes out as it came.
+            # Without an ID there is nothing to continue, so the response goes
+            # out as it came.
             retry_started, retry_mono = time.time(), time.monotonic()
             retry = self._engine.run(
                 self.missing_split_prompt(), response.session_id, True, None, request_id,
                 requester=target.requester,
             )
             self._record_run(target, retry, attempt="split_retry")
-            # The retry is a second engine call and can be the slow one on its
-            # own -- the first response came back fast, it just had no marker.
+            # The retry is a second engine call and can be the slow one on its own.
             self._report_if_slow(
                 target, retry, flagged, retry_started, time.monotonic() - retry_mono, resume=True
             )
@@ -570,8 +542,6 @@ class ReviewTask(ABC):
             summary, detail = body.split(marker, 1)
         else:
             summary, detail = body, ""
-            # Goes up whole, summary and detail in one message (G7, mametchi
-            # postmortem_format / debug_trace_format / format_review_format).
             self._record_format_missing(target)
 
         problems = self.content_problems(detail)
@@ -590,7 +560,7 @@ class ReviewTask(ABC):
                     log.warning("%s 재작성본이 점검 대상을 지워 원래 것을 올린다 : %s", self.log_name, request_id)
                 else:
                     problems2 = self.content_problems(detail2)
-                    # A rewrite can come back worse; take it only when it found fewer problems.
+                    # A rewrite can come back worse.
                     if len(problems2) < len(problems):
                         summary, detail, problems = summary2, detail2, problems2
         if problems:

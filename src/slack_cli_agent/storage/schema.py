@@ -122,8 +122,8 @@ CREATE INDEX idx_connection_epochs_state ON connection_epochs(state, generation)
 """
 """Ledger of socket connections, written by ingress and read by workers.
 
-Ingress owns the socket, the worker runs catch-up, and nothing carried that
-fact across — an ingress-only restart went unswept (measured 2026-09-16).
+Ingress owns the socket, the worker runs catch-up, and nothing else carries
+that fact across.
 
 generation      monotonic, so reconnects don't collapse while a worker is busy
 gap_started_at  last time the socket was known up before this epoch
@@ -131,7 +131,6 @@ last_seen_at    liveness mark for this epoch; becomes the next gap_started_at
 lease_owner     several workers can run, so one claims the span at a time
 """
 
-# (version, label, statements). Never edit an applied step; add a new one instead.
 V5_WATCH_JOB_RUN_SQL = """
 ALTER TABLE watch_jobs ADD COLUMN workdir TEXT NOT NULL DEFAULT '';
 ALTER TABLE watch_jobs ADD COLUMN run_id TEXT NOT NULL DEFAULT '';
@@ -141,9 +140,7 @@ ALTER TABLE watch_jobs ADD COLUMN run_id TEXT NOT NULL DEFAULT '';
 workdir  absolute working directory at registration time. The check runs
          later in another process; recomputing it from the current channel
          config would look in a different place if that config changed.
-run_id   identifier for this job's result file. The column lands here; the
-         code that issues it comes with sca-17p, so rows written until then
-         leave it empty.
+run_id   identifier for this job's result file.
 """
 
 
@@ -160,7 +157,7 @@ CREATE UNIQUE INDEX idx_watch_jobs_active ON watch_jobs(channel, msg_ts)
 The pipeline writes the watch row before the worker completes the original
 job. A death in that window puts the job back in the queue and the rerun
 registers a second watch for the same message, so the completion report goes
-out twice (sca-efe).
+out twice.
 
 The UPDATE runs first: an existing database can already hold duplicates, and
 creating the index on top of them would fail and leave the bot unable to
@@ -179,7 +176,7 @@ ALTER TABLE watch_jobs ADD COLUMN pending_report TEXT NOT NULL DEFAULT '';
 Marking a job done and having its report delivered are two different events.
 Tying them to one flag meant a failed post closed the job with the report
 still unsent, and the watched message already carried the done mark -- so the
-reader saw it finish and waited for a result that never came (sca-dlv).
+reader saw it finish and waited for a result that never came.
 
 Empty means nothing is owed. The column carries the report body, which can
 hold Slack conversations or file contents, so it stays out of logs and audit.
@@ -194,7 +191,7 @@ ALTER TABLE jobs ADD COLUMN lease TEXT NOT NULL DEFAULT '';
 Fencing on (id, attempts) only held within a row's lifetime: jobs.id is the
 rowid and gets reused after a purge, and attempts restarts at 0 there, so a
 long-lived worker could close a different job that happened to land on the
-same pair (sca-b0y). The lease is generated per claim and never repeats.
+same pair. The lease is generated per claim and never repeats.
 """
 
 
@@ -217,7 +214,7 @@ Ingress and the worker are separate processes, so the in-memory dedup record
 does not cross between them. A normal request is protected by the jobs table's
 UNIQUE(channel, message_ts), but an admin command never enters the queue and
 left no trace at all until the reaction mark, which lands only after the
-command has run (sca-8m5p).
+command has run.
 
 A finished row is kept, not deleted: catch-up decides from the mark, and a
 mark that failed to post would otherwise let the same command run again. The
@@ -235,7 +232,7 @@ row written before this column existed. When set, `due()` leaves the job
 alone until that time arrives, so a week-long promise doesn't get polled
 every five minutes for nothing, and `expired()` measures the job's age from
 the deadline rather than from registration — the waiting period before the
-deadline must not eat into the time budget for giving up (bot.py:11028-11030).
+deadline must not eat into the time budget for giving up.
 """
 
 
@@ -249,8 +246,7 @@ CREATE TABLE awaiting_replies (
 """
 """Per-thread "waiting on a human decision" flag, surviving a restart.
 
-Ports bot.py:1515-1518's AWAITING_FILE/set_awaiting/is_awaiting. A short
-approval ("좋아") only reads as answering a pending decision, not a stray
+A short approval ("좋아") only reads as answering a pending decision, not a stray
 reaction, when the bot's own last turn in that thread actually asked for
 one — and the decision can come hours later, so this has to survive a
 restart the same way a session record does. Overwritten on every turn
@@ -273,7 +269,7 @@ CREATE TABLE shadow_items (
   PRIMARY KEY (source, ts)
 );
 """
-"""Shadow evaluation (G4, bot.py shadow_qa.json): how far each source
+"""Shadow evaluation: how far each source
 channel was read, and one row per mirrored question with its link post,
 blind answer and verdict. A file rewritten whole by parallel answer threads
 lost rows; a row per question does not."""
@@ -292,7 +288,7 @@ V14_SESSION_CONTEXT_SQL = """
 ALTER TABLE sessions ADD COLUMN mcp_servers TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN last_context_tokens INTEGER NOT NULL DEFAULT 0;
 """
-"""S2 컨텍스트 다이어트. mcp_servers 는 이 세션에서 지금까지 붙인 MCP 서버
+"""컨텍스트 다이어트. mcp_servers 는 이 세션에서 지금까지 붙인 MCP 서버
 이름(쉼표 구분, '*' 는 전부, '' 는 기록 없음)이라 재개 턴이 앞서 쓴 도구를
 잃지 않게 한다. last_context_tokens 는 마지막 턴의 호출당 컨텍스트 토큰으로,
 임계 리셋(session/manager.py)이 읽는다."""
@@ -304,9 +300,10 @@ ALTER TABLE sessions ADD COLUMN prompt_fingerprint TEXT NOT NULL DEFAULT '';
 """세션을 연 턴의 시스템 지침 지문. claude --resume 은 --append-system-prompt 를
 반영하지 않아 지침 파일을 고쳐도 열린 세션은 첫 턴 지침을 쓴다. 지문이 다른
 턴은 새 세션을 연다 (session/manager.py). 기존 행은 '' 이고, 지문을 쓰는
-claude 턴은 이 행을 이어받지 않아 배포 뒤 한 번 새 세션을 연다."""
+claude 턴은 이 행을 이어받지 않는다."""
 
 
+# Never edit an applied step; add a new one instead.
 MIGRATIONS: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (1, "초기 스키마", _statements(V1_INITIAL_SQL)),
     (2, "세션에 실행 환경 컬럼 추가", _statements(V2_SESSION_RUNTIME_SQL)),

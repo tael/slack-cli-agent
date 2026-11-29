@@ -61,7 +61,7 @@ def test_hook_keeps_blocked_draft_check_for_the_rewrite(monkeypatch, tmp_path):
 
 
 def test_verify_count_moves_only_on_verify_blocks(tmp_path):
-    # 2026-11-20: a gave_up block must not use up the owner turn's verify slot.
+    # A gave_up block must not use up the owner turn's verify slot.
     from slack_cli_agent.guard.finish_review import Finding, StopDecision
 
     gave_up = StopDecision(action="block", findings=(Finding("gave_up", "x", "g"),))

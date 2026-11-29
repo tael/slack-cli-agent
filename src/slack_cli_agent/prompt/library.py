@@ -1,10 +1,8 @@
-# A missing or empty prompt file raises rather than falling back to a
-# default -- answering without its guard text is treated as a failure, not
-# a degraded mode. Files are reread on every request so edits take effect
-# without a restart.
-#
-# The state directory always wins over the package-bundled defaults: an
-# operator's edit must never be shadowed by a package upgrade.
+# A missing or empty prompt file raises rather than falling back to a default:
+# answering without its guard text is a failure, not a degraded mode.
+# Files are reread on every request so edits take effect without a restart.
+# The state directory always wins over the package-bundled defaults so an
+# operator's edit is not shadowed by a package upgrade.
 
 from __future__ import annotations
 
@@ -27,8 +25,7 @@ class PromptLibrary:
         self._dir = prompts_dir
         self._defaults_dir = defaults_dir if defaults_dir is not None else PACKAGE_DEFAULTS_DIR
         self._placeholders = dict(placeholders or {})
-        # Slots whose value is the prompt file of the same name, read on each
-        # call like every other prompt so an edit applies without a restart.
+        # Slots whose value is the prompt file of the same name.
         # A missing file raises: a guard slot left unfilled would drop the guard.
         self._file_placeholders = tuple(file_placeholders)
 

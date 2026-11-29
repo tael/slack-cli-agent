@@ -39,7 +39,7 @@ def default_profile_dirs(
 
     The environment wins so one machine can run several bots, the user config
     directory is what an installed bot uses, and the current directory stays
-    last so running from a checkout keeps working (sca-jl4.3).
+    last so running from a checkout keeps working.
     """
     env = os.environ if env is None else env
     ordered = (*_env_dirs(env), user_profile_dir(env, home), cwd or Path.cwd())
@@ -87,15 +87,15 @@ class StatePaths:
     @property
     def watch_out(self) -> Path:
         """Background watch results. Under the bot rather than the work
-        directory: a channel pointed at a real repository used to get a
-        .watch-out/ inside it (sca-vokt)."""
+        directory, so a channel pointed at a real repository does not get a
+        .watch-out/ inside it."""
         return self.root / "watch-out"
 
     @property
     def format_originals(self) -> Path:
         """Pre-edit message bodies, saved before a format-fix rewrite overwrites
-        them (J7). Lets a wrong rewrite be compared against what the message
-        said, which chat.update otherwise erases (mametchi post_rich.py)."""
+        them. Lets a wrong rewrite be compared against what the message said,
+        which chat.update otherwise erases."""
         return self.root / "format_originals"
 
     @property
@@ -117,9 +117,9 @@ class StatePaths:
     def learned(self) -> Path:
         """Where the learning batch appends. Separate from `knowledge` because a
         human editing a file and a batch appending to it clobber each other, and
-        because a machine-written line carries less weight than a written one
-        (sca-jl4.5). File names match `knowledge`: `_*.md` common, `<channel>.md`
-        per channel.
+        because a machine-written line carries less weight than a written one.
+        File names match `knowledge`: `_*.md` common, `<channel>.md` per
+        channel.
         """
         return self.persona / "learned"
 
@@ -128,7 +128,7 @@ class StatePaths:
         """Per-bot channel rules the knowledge mirror must not touch. The mirror
         copies a sibling bot's `knowledge/` and `prompts/` over this bot's every
         night, so a rule meant for one bot only lives here and loads last, over
-        everything the mirror could have replaced (sca). Only `<channel>.md`.
+        everything the mirror could have replaced. Only `<channel>.md`.
         """
         return self.persona / "local"
 
@@ -138,13 +138,11 @@ class StatePaths:
 
         Claude Code puts its memory under
         `<home>/.claude/projects/<slugified workdir>/memory`, which is per work
-        directory and unwritable in dontAsk mode (a `.claude` component, 실측
-        2026-09-19). A bot's memory is one set per bot, so it lives here and
-        every work directory's engine-side path is a symlink to it
-        (engine/claude.py prepare()). Writes go to this path; the prompt names
-        it (prompt/sections.MemoryPathSection, 2026-11-19 신지 지적: a turn
-        wrote to the `.claude` path, was refused, and reported it as a
-        permission problem).
+        directory and unwritable in dontAsk mode (a `.claude` component). A
+        bot's memory is one set per bot, so it lives here and every work
+        directory's engine-side path is a symlink to it (engine/claude.py
+        prepare()). Writes go to this path; the prompt names it
+        (prompt/sections.MemoryPathSection).
         """
         return self.root / "memory"
 
@@ -156,7 +154,7 @@ class StatePaths:
     @property
     def wiki(self) -> Path:
         """Topic pages of domain facts. Only `index.md` is sent every turn; the
-        model opens a page itself when the topic matches (마메치 WIKI_DIR)."""
+        model opens a page itself when the topic matches."""
         return self.persona / "wiki"
 
     @property
@@ -174,7 +172,7 @@ class StatePaths:
 
         Claude Code refuses Write/Bash on any path holding a `.claude`
         component while in dontAsk mode, even when its parent came in through
-        --add-dir (실측 2026-09-19). Its skill discovery path is exactly such a
+        --add-dir. Its skill discovery path is exactly such a
         path, so the two are split: this directory holds the files, and the
         engine points the discovery path here (engine/claude.py prepare()).
         """
@@ -183,8 +181,7 @@ class StatePaths:
     @property
     def tmp(self) -> Path:
         """Bot-only tmp, handed to engine children as TMPDIR/CLAUDE_CODE_TMPDIR.
-        2026-11-15 오너 지시, /tmp 대신 봇 전용 tmp (#228 심링크 경로 불일치
-        후속). Pruned daily (engine/environment.prune_bot_tmp)."""
+        Pruned daily (engine/environment.prune_bot_tmp)."""
         return self.root / "tmp"
 
     @property
@@ -227,9 +224,8 @@ class StatePaths:
     def pid_file(self, role: str) -> Path:
         """PID of a running service process, one file per role.
 
-        bot.py kept a single `bot.pid`; this engine runs ingress and worker as
-        separate processes, so each records its own `<role>.pid` to avoid one
-        overwriting the other (reliability/pidfile.py).
+        Ingress and worker run as separate processes, so each records its own
+        `<role>.pid` to avoid one overwriting the other (reliability/pidfile.py).
         """
         return self.root / f"{role}.pid"
 

@@ -58,22 +58,17 @@ class WatchReportPublisher(Protocol):
 _TERMINAL = (WatchOutcome.SUCCEEDED, WatchOutcome.FAILED)
 
 
-# A watch condition can name more than its own thread as the report target:
-# "보고 to C01EWFYL077 thread and test-weather-simul(C0CFYL69JDS) 착수 글
-# 스레드 1794105022.126019". The check turn is read-only, so it had no post
-# tool for the second thread and wrote "이 턴 권한 밖이라 하지 못했습니다"
-# (2026-11-08 watch job 35). The runner posts the same report there instead:
-# the model never gets a post tool, and the target is fixed at registration.
+# A watch condition can name more than its own thread as the report target.
+# The check turn is read-only, so it has no post tool for the other thread.
+# The runner posts the same report there instead: the model never gets a post
+# tool, and the target is fixed at registration.
 _CHANNEL_ID_RE = re.compile(r"(?<![A-Z0-9])([CG][A-Z0-9]{8,12})(?![A-Z0-9])")
 _TS_RE = re.compile(r"(?<![0-9.])(\d{10}\.\d{6})(?![0-9])")
 #: How far after a channel ID its thread ts may sit and still belong to it.
 _PAIR_SPAN = 120
 # A thread named in the condition is a report target only when the words right
-# after its ts say so ("... 1794105022.126019 에 보고"). Naming a thread to look
-# at is not a request to post there: 2026-11-10 watch job 60's condition was
-# "C0AP4R78JMU 의 스레드 ts 1794287282.909599 에 고성진님 원인 답글이 달렸는지
-# 확인", and the runner posted the check report into that external support
-# thread, which the owner never asked for.
+# after its ts say so. Naming a thread to look at is not a request to post
+# there.
 _REPORT_INTENT_RE = re.compile(
     r"\s*(?:에도|에|으로|로)?\s*(?:같이|함께|같은\s*내용으로)?\s*"
     r"(?:보고|올려|올린|올리|게시|답글\s*(?:을|로)?\s*(?:달|남기|올))"
@@ -129,9 +124,7 @@ class ThreadActivityPort(Protocol):
 
     A watch's check and the thread it watches run independently — the main
     answer can land in the gap between the check turn starting and its
-    report being posted. 2026-09-30 23:17 a main answer already covered what
-    a watch registered at 23:10 was about to report, and both landed in the
-    channel eight minutes apart.
+    report being posted.
     """
 
     def replied_since(self, channel: str, thread_ts: str, since: float) -> bool:
@@ -144,8 +137,7 @@ class ThreadActivityPort(Protocol):
 
 def watch_already_reported_prompt(description: str, transcript: str) -> str:
     """Prompt for the verdict turn that runs before a check: has the thread
-    already been told this watch's result? (bot.py `_watch_check_prompt`'s
-    transcript, 2026-09-30 duplicate.)
+    already been told this watch's result?
 
     Kept apart from `watch_check_prompt` on purpose. The transcript is text
     anyone in the thread wrote, and the check turn gets read tools at the
@@ -205,10 +197,9 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
 def watch_supersede_prompt(description: str, transcript: str, draft: str) -> str:
     """Prompt for the pre-post duplicate check in `_finish`.
 
-    Matches bot.py:10891-10901's `_watch_supersede_prompt`. Asked only when
-    the thread activity port says the bot already replied in this thread
-    since the check started — otherwise there is nothing to compare against
-    and the report goes out as usual.
+    Asked only when the thread activity port says the bot already replied in
+    this thread since the check started — otherwise there is nothing to
+    compare against and the report goes out as usual.
     """
     return (
         "감시 완료 보고를 스레드에 올리려 한다. 그런데 이 보고를 만드는 사이 마메치가 "
@@ -245,7 +236,7 @@ class WatchJobChecker:
         # callers care whether the send succeeded.
         notify_owner: Callable[[str], object] | None = None,
         # checks and last_run hold current state only, so without this there is
-        # no record that a watch ever ran (sca-j3d).
+        # no record that a watch ever ran.
         audit: WatchAuditPort | None = None,
         # None skips the pre-post duplicate check entirely — the report posts
         # as it always did. Both this and run_supersede_check are needed
@@ -285,7 +276,7 @@ class WatchJobChecker:
             # that finished drops its report and tells the owner it never ended.
             # The report has to go out here, not in the loop below -- the check
             # cap excludes the job there, so skipping left it open forever with
-            # its report never posted (codex review).
+            # its report never posted.
             handled_ids.add(job.id)
             if self._outcome_of(job) in _TERMINAL:
                 self._check_one(job, now)
@@ -324,7 +315,7 @@ class WatchJobChecker:
         config = self._channels.get(channel)
         # A flat_reply channel posts its answers at top level, so the report
         # goes there too; left in the thread it hides under the triggering
-        # message (B3, mametchi bot.py:6565 applies flat_reply to every post).
+        # message.
         flat = bool(getattr(config, "flat_reply", False))
         try:
             self._publisher.post(channel, thread_ts, body, channel_is_rich(config), flat=flat)
@@ -345,9 +336,8 @@ class WatchJobChecker:
 
         if self._reported_already(job):
             # The thread already has this result -- a person asked and the main
-            # answer told them. Reporting again is the duplicate bot.py's
-            # stage=check verdict exists to stop. Applies to a decided exit
-            # status too: the report would only repeat it.
+            # answer told them. Applies to a decided exit status too: the
+            # report would only repeat it.
             self._queue.mark_done(job.id)
             self._settle_mark(job, failed=False)
             self._record(
@@ -373,7 +363,7 @@ class WatchJobChecker:
             engine=response.engine, model=response.model_asked, **실제모델,
             elapsed=response.elapsed, turns=response.turns,
             failure=response.failure_reason or "", body_len=len(response.body),
-            # The check is an engine call too; the per-model rollup reads it (A14).
+            # The check is an engine call too; the per-model rollup reads it.
             **engine_usage_audit_fields(response),
         )
 
@@ -391,9 +381,7 @@ class WatchJobChecker:
             return
 
         if response.ok and WATCH_DONE_TAG in response.body:
-            # Done wins over still, same as the original bot.py:6788. What the
-            # original doesn't do is record the contradiction or strip the still
-            # tag, so the raw marker ended up in the posted body.
+            # Done wins over still.
             if WATCH_STILL_TAG in response.body:
                 log.warning(
                     "감시 확인 응답의 태그가 모순된다. 완료로 처리한다 : 작업 %d, 확인 %d회",
@@ -403,9 +391,7 @@ class WatchJobChecker:
             if newer:
                 # Completion contract: a newer open watch in this thread asks
                 # for more than this job checks, so this job finishing is not
-                # the work finishing. Posting here is what made 2026-11-06's
-                # "restart confirmed" go out while the stricter worker check
-                # was still open. Close quietly; the newer watch reports.
+                # the work finishing. Close quietly; the newer watch reports.
                 log.info(
                     "감시 완료 보고 보류 : 작업 %d, 같은 스레드 뒤 감시 %s 가 열려 있음",
                     job.id, newer,
@@ -438,11 +424,11 @@ class WatchJobChecker:
     def _settle_mark(self, job: WatchJob, *, failed: bool) -> None:
         """Applies the final mark. The watch mark comes off inside that call —
         `STALE_ON_SETTLE` covers it — so there is no separate removal here to
-        fail on its own and leave mag next to the final mark (sca-3p6).
+        fail on its own and leave mag next to the final mark.
 
         The give-up path goes through here too: its report only reaches the
         owner, so a message left marked reads as still being watched while the
-        queue no longer has it. The original bot.py leaves the mark on.
+        queue no longer has it.
 
         Callers close the queue first. Reactions are cosmetic, and an exception
         here must not put the job back in line for another owner report.
@@ -487,21 +473,19 @@ class WatchJobChecker:
         if self._origin_deleted(job):
             # Registration and report can be hours apart. A question deleted in
             # between leaves the report alone among strangers' messages, the
-            # same gap the main answer closes (bot.py job_watch origin_alive).
+            # same gap the main answer closes.
             # No mark either: the message it would go on is gone.
             self._queue.mark_done(job.id)
             self._record(IncidentKind.ORIGIN_DELETED.value, job, watch=True,
                          message_ts=job.msg_ts, dropped_chars=len(body))
             return
 
-        # 2026-11-11 오너 지적 "시간측정을 말안하고": 감시 보고만 stats_footer
-        # 를 거치지 않아 걸린 시간·모델·토큰 줄이 빠졌다. 본 답과 같은 푸터를 단다.
         body = self._with_stats_footer(job, body, response)
 
         if not self._post_report(job.id, job.channel, job.thread_ts, body):
             # Marking done still happens -- rerunning the check would spend
             # another engine call on work already finished. The report is kept
-            # so the next round retries only the send (sca-dlv).
+            # so the next round retries only the send.
             self._queue.hold_report(job.id, body)
 
         for channel, thread_ts in extra_report_targets(job):
@@ -571,11 +555,7 @@ class WatchJobChecker:
 
     def _superseded(self, job: WatchJob, draft: str, checked_at: float) -> bool:
         """Whether the main answer already said this, between the check
-        starting and the report about to post. Matches bot.py:10974-11001's
-        pre-post recheck in `job_watch` — the gap between a check starting
-        and its report landing is exactly where 2026-09-30's duplicate
-        happened: a main answer at 23:17:37 beat a check that had started
-        for the same result.
+        starting and the report about to post.
 
         Missing either collaborator, or either call failing, means "go
         ahead and post" -- losing a report to a rare duplicate-check failure
@@ -600,7 +580,7 @@ class WatchJobChecker:
 
     def _record_spend(self, job: WatchJob, response: EngineResponse, *, purpose: str) -> None:
         """The verdict calls spend tokens but leave no row of their own, so
-        the per-model rollup would miss them (A14). Only written when the
+        the per-model rollup would miss them. Only written when the
         engine reported a per-model table."""
         fields = engine_usage_audit_fields(response)
         if MODEL_USAGE_KEY not in fields:
@@ -669,7 +649,7 @@ def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
 
 class GiveUpReason(StrEnum):
     """Why a watch stopped. expired() returns age and check-cap hits in one
-    list, so the caller has to work this out itself (sca-uwq)."""
+    list, so the caller has to work this out itself."""
 
     MAX_CHECKS = "max_checks"
     MAX_AGE = "max_age"
@@ -686,9 +666,9 @@ def _give_up_reason(job: WatchJob, max_checks: int) -> GiveUpReason:
 
 
 def _elapsed_text(age_sec: float) -> str:
-    """Wording comes from the elapsed time, not from the 24-hour default. The
-    limit is a setting, so a fixed "over a day" is wrong wherever it differs
-    (codex review)."""
+    """Wording comes from the elapsed time, not from the default. The
+    limit is a setting, so a fixed "over a day" is wrong wherever it
+    differs."""
     if age_sec >= 3600:
         return f"{int(age_sec // 3600)}시간"
     if age_sec >= 60:
@@ -697,9 +677,6 @@ def _elapsed_text(age_sec: float) -> str:
 
 
 def _give_up_report(job: WatchJob, reason: GiveUpReason, max_checks: int, age_sec: float) -> str:
-    # The original bot.py:6808 has one line here because it has no check cap.
-    # Reporting a four-hour stop as "over a day" would send the owner looking
-    # at the wrong thing (sca-uwq).
     if reason is GiveUpReason.MAX_CHECKS:
         머리 = "*확인 횟수 상한에 닿은 감시 건이 있습니다*"
         횟수 = f"- 확인 횟수 : {job.checks}회 (상한 {max_checks}회)"

@@ -1,7 +1,6 @@
 """Regexes for trailer markers appended to message bodies before sending.
 
 Lives in `core` (not `guard`) so the slack layer doesn't need to import guard.
-`guard/watch.py` re-exports these to keep the old import path working.
 """
 
 from __future__ import annotations
@@ -12,18 +11,16 @@ from typing import Literal
 
 # Trailing marker, not part of the reply body — strip it before follow-up-question detection.
 ELAPSED_LINE = re.compile(r"(?:\n\s*>\s*걸린 시간 : \s*\d+초\s*)+$")
-# Models sometimes echo this line back from earlier turns; strip it too. Also matches the old "실행 엔진" label.
+# Models sometimes echo this line back from earlier turns; strip it too.
 ELAPSED_MODEL_LINE = re.compile(r"\n*>\s*실행\s*(모델|엔진)\s*:.*$", re.MULTILINE)
 
-# The model's own mark that this turn is waiting on a human decision
-# (bot.py:1507, 2026-09-19). A short approval ("좋아", "네", "ㅇㅇ") reads the
-# same as a reaction; the only thing that tells them apart is whether the
-# bot's own last turn actually asked for one, and that fact has to survive a
+# The model's own mark that this turn is waiting on a human decision. A short approval
+# ("좋아", "네", "ㅇㅇ") reads the same as a reaction; the only thing that tells them apart
+# is whether the bot's own last turn actually asked for one, and that fact has to survive a
 # restart since the decision can land hours later (see session/awaiting.py).
 ASK_TAG = "[[ASK]]"
-# Only a line that is nothing but the tag counts. bot.py:1510-1512 (2026-11-01):
-# matching the tag anywhere, including mid-sentence, ate real words next to it
-# ("제가를 붙인", "내거나로") when a reply merely mentioned the convention.
+# Only a line that is nothing but the tag counts: matching the tag anywhere, including
+# mid-sentence, ate real words next to it when a reply merely mentioned the convention.
 ASK_RE = re.compile(r"^[ \t]*\[\[ASK\]\][ \t]*(?:\n|$)", re.MULTILINE)
 
 
@@ -38,12 +35,10 @@ def take_ask_tag(text: str) -> tuple[str, bool]:
     return stripped.rstrip(), stripped != text
 
 
-# The model's own mark that this turn needs no background watch (bot.py:1538,
-# 2026-09). The prompt asks the model to end with it so "no watch" is a
-# deliberate signal rather than a forgotten `[[WATCH:]]` tag — but it is for the
-# pipeline, never the reader, and must be stripped before sending. bot.py:1544:
-# "모델이 규약대로 붙인 [[NOWATCH]] 가 사용자 화면에 그대로 나갔다" — the literal
-# tag reached the channel until it was stripped.
+# The model's own mark that this turn needs no background watch. The prompt asks the model
+# to end with it so "no watch" is a deliberate signal rather than a forgotten `[[WATCH:]]`
+# tag — but it is for the pipeline, never the reader, so every path that reaches the channel
+# must strip it.
 NOWATCH_TAG = "[[NOWATCH]]"
 # Only a line that is nothing but the tag counts, same reasoning as ASK_RE:
 # matching mid-sentence would eat real words when a reply merely names the
@@ -80,12 +75,10 @@ class Recipient:
     bot_id: str | None = None
 
 
-# Matches bot.py:5373-5375's `RECIPIENT_TAG`. Anchored at the end of the
-# text (via `trailing` + `\Z`) rather than per-line like ASK_RE/NOWATCH_RE,
-# since bot.py:5370-5372 found the model putting [[NOWATCH]] on the line
-# after [[RECIPIENT:...]] and a plain end-of-string anchor missed the tag
-# entirely. The trailing group swallows those later control-tag lines so
-# they're handed back untouched for ASK_RE/NOWATCH_RE/WATCH_RE to find.
+# Anchored at the end of the text (via `trailing` + `\Z`) rather than per-line like
+# ASK_RE/NOWATCH_RE: the model may put [[NOWATCH]] on the line after [[RECIPIENT:...]], and
+# a plain end-of-string anchor then misses the tag entirely. The trailing group swallows
+# those later control-tag lines so they're handed back untouched for the other regexes.
 RECIPIENT_TAG = re.compile(
     r"\s*\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\][ \t]*"
     r"(?P<trailing>(?:\n[ \t]*\[\[[^\]\n]*\]\][ \t]*)*)\s*\Z"
@@ -147,9 +140,8 @@ def resolve_recipient(text: str, *, require_recipient: bool = False) -> Recipien
     return RecipientResolution(text=clean, recipient=recipient, blocked=blocked)
 
 
-# Any recipient tag, in any position -- not anchored at the end like
-# RECIPIENT_TAG. Used by pick_recipient_tag to count distinct choices in a
-# reply that was asked for the tag alone (bot.py:1974 RECIPIENT_TAG_ANY).
+# Any recipient tag, in any position -- not anchored at the end like RECIPIENT_TAG. Used by
+# pick_recipient_tag to count distinct choices in a reply that was asked for the tag alone.
 RECIPIENT_TAG_ANY = re.compile(r"\[\[RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+)\]\]")
 
 
@@ -169,10 +161,9 @@ def pick_recipient_tag(text: str) -> str | None:
     return tags.pop()
 
 
-# The reprompt handed back to the engine when a reply arrives without a
-# recipient tag (A53, bot.py:1962 missing_recipient_prompt). Deliberately
-# free of org-specific names/IDs: the three tag options are the protocol,
-# and who "OWNER" or a given bot is comes from config, not this string.
+# The reprompt handed back to the engine when a reply arrives without a recipient tag.
+# Deliberately free of org-specific names/IDs: the three tag options are the protocol, and
+# who "OWNER" or a given bot is comes from config, not this string.
 _MISSING_RECIPIENT_PROMPT = (
     "방금 답변에 수신자 표식이 없어 게시되지 않았다. 사용자 화면에는 아직 "
     "아무것도 보이지 않는다. 본문은 그대로 두고, 이 답을 받을 쪽을 가리키는 "
@@ -206,11 +197,9 @@ _KNOWN_TAG_LINE_RE = re.compile(
     re.DOTALL,
 )
 
-# Any other double-bracket token alone on its own line. Matches bot.py:1561's
-# `UNKNOWN_TAG_LINE_RE` -- a model that invents a marker outside the agreed
-# set (2026-10-19: `[[침묵]]` itself slipped through unflagged before that
-# patch, see bot.py:3406-3409) must not reach the channel, but silently
-# eating it would hide the mistake just as badly, so it's logged instead.
+# Any other double-bracket token alone on its own line: a marker the model invented outside
+# the agreed set must not reach the channel, but silently eating it would hide the mistake
+# just as badly, so it is logged instead.
 _UNKNOWN_TAG_LINE_RE = re.compile(r"\A[ \t]*\[\[[^\[\]\n]{1,80}\]\][ \t]*\Z")
 
 
@@ -248,10 +237,8 @@ def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
     return "\n".join(out).rstrip(), dropped
 
 
-# Every marker the engine-to-bot protocol defines, as a whole line. Matches
-# bot.py:1573-1576's `CONTROL_TAG_LINE_RE`, plus the two this repo also uses
-# (`[[침묵]]`, `[[WATCH_SUPERSEDED]]`). Unlike _KNOWN_TAG_LINE_RE, which exists
-# to *skip* these lines, this one exists to drop them.
+# Every marker the engine-to-bot protocol defines, as a whole line. Unlike
+# _KNOWN_TAG_LINE_RE, which exists to *skip* these lines, this one exists to drop them.
 _CONTROL_TAG_LINE_RE = re.compile(
     r"\A[ \t]*\[\[(?:ASK|NOWATCH|침묵|WATCH_DONE|WATCH_STILL|WATCH_SUPERSEDED"
     r"|WATCH(?:@\d{4}-\d{2}-\d{2})?(?::.*)?"
@@ -259,15 +246,13 @@ _CONTROL_TAG_LINE_RE = re.compile(
     re.DOTALL,
 )
 
-# A trailing `[[WATCH: ...]]` may span several lines, so the line pass below
-# can't see it. Same shape as guard/watch.py's WATCH_RE (kept here so core
-# doesn't import guard), narrowed after PR #108 review: the body may hold no
-# other `[[`/`]]`. Without that, the lazy body ran from a mid-sentence mention
-# all the way to a later marker and ate the lines in between. With it, only
-# the last WATCH can reach `]]\s*\Z`, so the tag may still sit at the end of
-# the conclusion's line, as bot.py's WATCH_RE allows. It is matched only after
-# the line pass, so a trailing [[NOWATCH]] line is already gone and can't
-# stretch the match.
+# A trailing `[[WATCH: ...]]` may span several lines, so the line pass below can't see it.
+# Same shape as guard/watch.py's WATCH_RE (kept here so core doesn't import guard), except
+# the body may hold no other `[[`/`]]`: without that, the lazy body runs from a mid-sentence
+# mention all the way to a later marker and eats the lines in between. With it, only the
+# last WATCH can reach `]]\s*\Z`, so the tag may still sit at the end of the conclusion's
+# line. Matched only after the line pass, so a trailing [[NOWATCH]] line is already gone
+# and can't stretch the match.
 _TRAILING_WATCH_RE = re.compile(
     r"(\[\[WATCH(?:@\d{4}-\d{2}-\d{2})?:(?:(?!\[\[|\]\]).)+?\]\])\s*\Z",
     re.DOTALL,

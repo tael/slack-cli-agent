@@ -135,7 +135,7 @@ class TestPreflightCommand:
         }
         assert code == BLOCKED_EXIT
         # 어느 점검이 어느 값을 보는지까지 본다. 포함 여부만 단언하면 두 옵션을
-        # 뒤바꿔 넘겨도 통과한다 (뮤테이션으로 확인).
+        # 뒤바꿔 넘겨도 통과한다.
         assert "없는프롬프트" in 줄["prompt_files"]
         assert "없는하위자리" in 줄["workdir"]
 
@@ -894,7 +894,6 @@ class TestWorkerCommandPid기록:
             stdout=io.StringIO(),
         )
         assert code == 0
-        # 실행 중에는 현재 프로세스 pid 가 파일에 있었고,
         assert seen.get("content") == str(os.getpid())
         # 정상 종료 뒤에는 지워져 죽은 상태 디렉터리와 구분된다.
         assert not (state_dir / "worker.pid").exists()
