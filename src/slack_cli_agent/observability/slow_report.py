@@ -40,6 +40,8 @@ class GapDetail:
     wait_sec: float
     retry_orphan_tokens: int | None = None
     """Tokens left behind by an aborted attempt, if this gap turned out to be a retry."""
+    is_tool_wait: bool = False
+    """True when the gap is spent waiting for a tool result, not on the model."""
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,13 @@ class TimeBreakdownCalculator:
             )
             if is_tool_result_for_prev_call:
                 tool_sec += duration
+                # Without a row here a long subagent wait never reached the
+                # gap table, and the table pointed at short model turns instead.
+                gaps.append(GapDetail(
+                    duration_sec=duration, start_ts=prev.ts, end_ts=event.ts,
+                    last_tool_brief=last_tool_brief, output_tokens=None,
+                    think_sec=0.0, wait_sec=0.0, is_tool_wait=True,
+                ))
             elif event.role == "assistant":
                 if event.output_tokens:
                     think = min(duration, event.output_tokens / self._assumed_tokens_per_sec)
@@ -678,7 +687,51 @@ class SlowReportFormatter:
         else:
             lines.append("- 특정 구간에 시간이 몰리지 않고 고르게 분산돼 있습니다.")
 
+        lines += ["", "*개선 방안*", "", *self._remedies(breakdown, tool_pct, think_pct, wait_pct, retry_pct)]
         return "\n".join(lines)
+
+    @staticmethod
+    def _remedies(
+        breakdown: TimeBreakdown, tool_pct: float, think_pct: float, wait_pct: float, retry_pct: float,
+    ) -> list[str]:
+        """Turns the dominant share into the change that would shorten it.
+
+        Follows the same priority as the cause lines, so the remedy never
+        argues with the cause printed right above it.
+        """
+        tool_gaps = [gap for gap in breakdown.top_gaps if gap.is_tool_wait]
+        longest_tool = max(tool_gaps, key=lambda gap: gap.duration_sec, default=None)
+        if retry_pct > 30:
+            return [
+                "- 끊겼다 다시 부른 시간이 원인이라 effort 나 프롬프트를 바꿔도 줄지 않습니다.",
+                "- 같은 시각 다른 요청에도 재시도가 있었는지 대조해 연결 쪽 문제인지 먼저 가릅니다.",
+            ]
+        if tool_pct > 30 and longest_tool is not None and longest_tool.last_tool_brief.startswith("Agent"):
+            return [
+                f"- 메인이 작업자 결과를 {longest_tool.duration_sec:.0f}초 기다렸습니다. 이 대기가 가장 큰 몫입니다.",
+                "- 진단과 수정을 한 작업자에 함께 맡기지 않습니다. 진단만 전경으로 받아 답에 쓰고, "
+                "수정과 시험은 백그라운드로 돌린 뒤 WATCH 로 마무리합니다.",
+                "- 위임 지시문에 종료 기한을 둡니다. 턴 마감에서 커밋, 푸시, 재기동 몫을 먼저 뺀 시간입니다.",
+            ]
+        if tool_pct > 30:
+            brief = longest_tool.last_tool_brief if longest_tool is not None else "-"
+            return [
+                f"- 도구 실행이 가장 큰 몫입니다. 가장 긴 대기는 {brief} 입니다.",
+                "- 오래 걸리는 명령은 범위를 좁히거나 백그라운드로 돌리고 WATCH 로 마무리합니다.",
+            ]
+        if breakdown.reports_output_tokens and wait_pct > 50:
+            return [
+                "- 출력 토큰으로 설명되지 않는 대기가 큽니다. 같은 시각 다른 요청의 지연과 대조해 "
+                "엔진 쪽 대기인지 먼저 가립니다.",
+            ]
+        if breakdown.reports_output_tokens and think_pct > 50:
+            return [
+                "- 출력 생성 자체가 깁니다. 긴 위임 지시문과 스크립트 인자를 줄이고, "
+                "긴 문서 작성은 작업자에게 넘깁니다.",
+            ]
+        return [
+            "- 한 곳에 몰린 시간이 없습니다. 독립 조회를 한 응답에 묶어 모델 턴 수를 줄이는 것이 남은 방법입니다.",
+        ]
 
     @staticmethod
     def _gap_head(breakdown: TimeBreakdown) -> tuple[str, ...]:
@@ -695,6 +748,9 @@ class SlowReportFormatter:
         for i, gap in enumerate(breakdown.top_gaps):
             head = (str(i + 1), f"{gap.duration_sec:.1f}초", gap.last_tool_brief or "-")
             verdict = ("재시도" if gap.retry_orphan_tokens else "-",) if breakdown.reports_cache_usage else ()
+            if gap.is_tool_wait and breakdown.reports_output_tokens:
+                rows.append((*head, "-", "도구 결과 대기", *verdict))
+                continue
             if not breakdown.reports_output_tokens:
                 rows.append((*head, *verdict))
                 continue
