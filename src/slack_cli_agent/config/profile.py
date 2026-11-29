@@ -35,6 +35,7 @@ KNOWN_KEYS = frozenset(
         "plugins", "usage_check_command", "agent_greeting", "agent_prompts",
         "settings", "mcp_servers", "domain_file", "light_workdir", "airflow_ctl", "peer",
         "delegation_ledger", "delegation_by", "delegation_record", "delegation_reply_only",
+        "owner_elapsed_footer",
         "extra_readable_dirs", "agents",
     }
 )
@@ -439,6 +440,9 @@ class Profile:
     #: kind=reply rows whose origin_ts is in delegation_record. False keeps the
     #: plain delegation check.
     delegation_reply_only: bool = False
+    #: Owner turns always end with the elapsed-time line, even on channels
+    #: whose footer is off.
+    owner_elapsed_footer: bool = False
     plugins: tuple[str, ...] = ()
     #: Operator-supplied usage check command. Empty means the check is off.
     usage_check_command: tuple[str, ...] = ()
@@ -633,6 +637,7 @@ class Profile:
             delegation_by=str(data.get("delegation_by") or ""),
             extra_readable_dirs=extra_readable_dirs,
             delegation_reply_only=data.get("delegation_reply_only") is True,
+            owner_elapsed_footer=data.get("owner_elapsed_footer") is True,
             delegation_record=(
                 Path(str(data["delegation_record"])).expanduser()
                 if data.get("delegation_record") else None

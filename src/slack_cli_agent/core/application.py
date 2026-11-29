@@ -1039,6 +1039,7 @@ class Application:
                 # output BotMentionGuard uses, so one lookup serves both.
                 asker_is_bot=self._bot_users.is_bot,
                 require_recipient=self._settings.require_recipient,
+                owner_elapsed_footer=self._profile.owner_elapsed_footer,
                 # Picks the MCP servers to attach from the kind of request; empty
                 # attaches all of them.
                 mcp_routing=self._settings.mcp_routing,

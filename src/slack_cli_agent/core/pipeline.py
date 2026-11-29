@@ -319,6 +319,8 @@ class RequestPipeline:
         # stays off so a pipeline built without settings publishes rather than
         # goes quiet.
         require_recipient: bool = False,
+        # True makes every owner turn end with the elapsed-time line.
+        owner_elapsed_footer: bool = False,
         # > 0 turns on the engine planner (guard/plan_start) and its one-time
         # injection (guard/pretool/plan_gate). Set as PLAN_GATE on turns
         # FlowSection applies to; 0 leaves it off.
@@ -457,6 +459,7 @@ class RequestPipeline:
         self._name_resolver = name_resolver
         self._asker_is_bot = asker_is_bot
         self._require_recipient = require_recipient
+        self._owner_elapsed_footer = owner_elapsed_footer
         self._plan_gate_responses = plan_gate_responses
         self._plan_workflows = dict(plan_workflows or {})
         self._plan_intake = plan_intake
@@ -1005,14 +1008,27 @@ class RequestPipeline:
 
         shown_model = self._footer_model(model, response)
 
+        owner_elapsed = (
+            self._owner_elapsed_footer and principal.trust is TrustLevel.OWNER
+            and hasattr(self._publisher, "apply_elapsed_footer")
+        )
+
         def with_footer(text: str) -> str:
-            if footer_config is not None and not footer_config.model_footer:
-                return text
-            if footer_config is not None and footer_config.stats_footer and hasattr(
-                self._publisher, "apply_stats_footer"
+            model_footer = footer_config is None or footer_config.model_footer
+            if (
+                model_footer and footer_config is not None and footer_config.stats_footer
+                and hasattr(self._publisher, "apply_stats_footer")
             ):
+                # The stats footer already carries the elapsed line.
                 return self._publisher.apply_stats_footer(
                     text, shown_model, rich, elapsed=elapsed, effort=effort, usage=response.usage)
+            # Elapsed goes on before the model line, so the two end up in the
+            # same order as in the stats footer and the model-written copy the
+            # line regex strips is still at the end when it runs.
+            if owner_elapsed:
+                text = self._publisher.apply_elapsed_footer(text, rich, elapsed=elapsed)
+            if not model_footer:
+                return text
             return self._publisher.apply_elapsed_model_line(text, shown_model, rich)
 
         unfootered_body = body

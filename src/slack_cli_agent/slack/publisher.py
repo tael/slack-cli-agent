@@ -135,6 +135,13 @@ class MessagePublisher:
         cleaned = ELAPSED_MODEL_LINE.sub("", body.rstrip()).rstrip()
         return cleaned.rstrip() + f"\n> 실행 모델 : {model}"
 
+    def apply_elapsed_footer(self, body: str, rich: bool, *, elapsed: float | None) -> str:
+        """Appends only the elapsed-time line, dropping any copy the model wrote."""
+        if not rich or elapsed is None:
+            return body
+        cleaned = ELAPSED_LINE.sub("", body.rstrip()).rstrip()
+        return cleaned + f"\n\n> 걸린 시간 : {elapsed:.0f}초"
+
     def apply_stats_footer(self, body: str, model: str, rich: bool, *, elapsed, effort, usage) -> str:
         """Mametchi 와 같은 푸터: 걸린 시간, 실행 모델 · effort, 토큰, 캐시 적중률.
 
