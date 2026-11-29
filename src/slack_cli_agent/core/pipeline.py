@@ -14,7 +14,6 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -72,7 +71,13 @@ from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV, intake_view
 from ..guard.rewrite import RewriteLossGuard
-from ..guard.watch import WatchPromiseGuard, cut_untagged_promise, watch_due_at
+from ..guard.watch import (
+    WatchPromiseGuard,
+    cut_untagged_promise,
+    format_watch_time,
+    watch_due_at,
+    watch_next_check_at,
+)
 from ..observability.audit import IncidentKind
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTiming, RequestTimingCalculator
@@ -136,7 +141,6 @@ from .pipeline_ports import (
     TranscriptPort,
 )
 from .ports import HandleOutcome
-from .timezones import KST
 from .unposted_render import (
     NOTICE_UNPOSTED_RENDER,
     rendered_and_posted,
@@ -1066,7 +1070,14 @@ class RequestPipeline:
                 return text
             return self._publisher.apply_elapsed_model_line(text, shown_model, rich)
 
-        body = self._with_watch_eta(body, closing, watch_desc, run_id, earlier_run_id, watch_due_raw)
+        # One value feeds both the ETA line and the stored report_due_at.
+        next_check_at = (
+            watch_next_check_at(watch_due_at(watch_due_raw), self._now(), self._watch_eta_sec)
+            if self._watch_eta_sec is not None else None
+        )
+        body = self._with_watch_eta(
+            body, closing, watch_desc, run_id, earlier_run_id, watch_due_raw, next_check_at,
+        )
         unfootered_body = body
         body = with_footer(body)
         # Right before the post, confirm the question is still in its thread.
@@ -1142,6 +1153,7 @@ class RequestPipeline:
             watch_desc = watch_desc or self._watch_desc_for_launched(workdir, watch_run_id)
         watching = bool(watch_desc) and self._register_watch(
             ctx, principal, watch_desc, workdir, watch_run_id, watch_due_at(watch_due_raw),
+            None if closing else next_check_at,
         )
         # Records how this reply landed on the watch question, so the NOWATCH verdict
         # rate can be aggregated.
@@ -1822,23 +1834,21 @@ class RequestPipeline:
 
     def _with_watch_eta(
         self, body: str, closing: bool, watch_desc: str, run_id: str, earlier_run_id: str,
-        due_raw: str | None,
+        due_raw: str | None, at: float | None = None,
     ) -> str:
         """Adds the latest time the first watch check runs, so a reply that
         leaves something to wait on always says until when. The check loop
         picks a job only after min_gap has passed and wakes every interval,
-        so created + min_gap + interval is the upper bound."""
+        so created + min_gap + interval is the upper bound. `at` is that time
+        when the caller already computed it for registration."""
         if self._watch_eta_sec is None or self._watch_queue is None or closing:
             return body
         if not watch_desc and not self._watch_results.launched(self._watch_run_id(run_id, earlier_run_id)):
             return body
-        due_at = watch_due_at(due_raw)
         now = self._now()
-        at = (due_at if due_at is not None and due_at > now else now) + self._watch_eta_sec
-        stamp = datetime.fromtimestamp(at, tz=KST)
-        same_day = stamp.date() == datetime.fromtimestamp(now, tz=KST).date()
-        shown = stamp.strftime("%H:%M" if same_day else "%m-%d %H:%M")
-        return body.rstrip() + f"\n\n> 다음 확인 : {shown} 까지"
+        if at is None:
+            at = watch_next_check_at(watch_due_at(due_raw), now, self._watch_eta_sec)
+        return body.rstrip() + f"\n\n> 다음 확인 : {format_watch_time(at, now)} 까지"
 
     def _footer_subagents(
         self, response: EngineResponse, decision: Any, workdir: Path | None, start: float,
@@ -2269,6 +2279,7 @@ class RequestPipeline:
     def _register_watch(
         self, ctx: RequestContext, principal: Principal, description: str,
         workdir: Path, run_id: str, due_at: float | None = None,
+        report_due_at: float | None = None,
     ) -> bool:
         if self._watch_queue is None:
             return False
@@ -2284,6 +2295,7 @@ class RequestPipeline:
                 workdir=str(workdir),
                 run_id=run_id,
                 due_at=due_at,
+                **({"report_due_at": report_due_at} if report_due_at is not None else {}),
             )
         except Exception as exc:  # noqa: BLE001 — the answer is already sent; a retry on this failure would double-post it
             log.warning("감시 등록 실패 : %s", exc)

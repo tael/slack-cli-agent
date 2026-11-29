@@ -62,6 +62,11 @@ class RuntimeSettings:
 
     watch_check_interval_sec: float = 300
     watch_job_min_gap_sec: float = 300
+    #: Spacing between interim "still running" posts for one watch. Never
+    #: shorter than min_gap + interval, the cadence of the checks themselves.
+    watch_progress_gap_sec: float = 1800
+    #: Interim posts per watch; after that only the give-up path speaks.
+    watch_progress_max_reports: int = 3
     watch_job_max_age_sec: float = 24 * 3600
     #: How many engine calls one watch may spend. Reaching it hands the job to
     #: `expired`, which sends the owner a give-up report instead of going quiet.

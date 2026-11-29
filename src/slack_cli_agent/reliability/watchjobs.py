@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 
 _SELECT_COLUMNS = (
     "id, channel, thread_ts, condition, created_at, last_run, "
-    "msg_ts, checks, trust_level, extra, workdir, run_id, due_at"
+    "msg_ts, checks, trust_level, extra, workdir, run_id, due_at, "
+    "report_due_at, reports_sent"
 )
 
 
@@ -53,6 +54,11 @@ class WatchJob:
     """Epoch deadline from a `[[WATCH@YYYY-MM-DD: ...]]` tag. None means no
     deadline — checked on the usual cadence, like every row written before
     this existed."""
+    report_due_at: float | None = None
+    """Next-check time the reply told the thread. Not a deadline: only the
+    interim report reads it. None means no interim report."""
+    reports_sent: int = 0
+    """Interim reports already posted for this watch."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +90,7 @@ class WatchJobPort(Protocol):
         workdir: str = "",
         run_id: str = "",
         due_at: float | None = None,
+        report_due_at: float | None = None,
     ) -> int:
         """Registers a watch job and returns its row id."""
 
@@ -101,6 +108,9 @@ class WatchJobPort(Protocol):
         """Updates `last_run` only. A round that read the exit status and found
         the work still running never asked the engine, and counting it would
         spend the check limit on turns that cost nothing."""
+
+    def mark_progress_reported(self, job_id: int, next_report_at: float) -> None:
+        """Records one interim report and moves `report_due_at` forward."""
 
     def mark_done(self, job_id: int) -> None:
         """Marks a job complete, excluding it from `due` and `expired`."""
@@ -146,6 +156,7 @@ class WatchJobQueue(SqliteRepository):
         workdir: str = "",
         run_id: str = "",
         due_at: float | None = None,
+        report_due_at: float | None = None,
     ) -> int:
         self._supersede_same_target(channel, thread_ts, condition, due_at)
         if not run_id:
@@ -154,12 +165,14 @@ class WatchJobQueue(SqliteRepository):
             )
         cursor = self._execute(
             "INSERT INTO watch_jobs (channel, thread_ts, condition, created_at, "
-            "last_run, done, msg_ts, checks, trust_level, extra, workdir, run_id, due_at) "
-            "VALUES (?, ?, ?, ?, NULL, 0, ?, 0, ?, ?, ?, ?, ?) "
+            "last_run, done, msg_ts, checks, trust_level, extra, workdir, run_id, due_at, "
+            "report_due_at) "
+            "VALUES (?, ?, ?, ?, NULL, 0, ?, 0, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT DO NOTHING",
             (
                 channel, thread_ts, condition, self._now(),
                 msg_ts, int(trust), _dump_extra(extra), workdir, run_id, due_at,
+                report_due_at,
             ),
         )
         if cursor.rowcount:
@@ -335,6 +348,13 @@ class WatchJobQueue(SqliteRepository):
     def mark_polled(self, job_id: int, at: float) -> None:
         self._execute("UPDATE watch_jobs SET last_run = ? WHERE id = ?", (at, job_id))
 
+    def mark_progress_reported(self, job_id: int, next_report_at: float) -> None:
+        self._execute(
+            "UPDATE watch_jobs SET report_due_at = ?, reports_sent = reports_sent + 1 "
+            "WHERE id = ?",
+            (next_report_at, job_id),
+        )
+
     def mark_done(self, job_id: int) -> None:
         self._execute("UPDATE watch_jobs SET done = 1 WHERE id = ?", (job_id,))
 
@@ -412,4 +432,6 @@ def _to_job(row: Any) -> WatchJob:
         workdir=row["workdir"] or "",
         run_id=row["run_id"] or "",
         due_at=float(row["due_at"]) if row["due_at"] is not None else None,
+        report_due_at=float(row["report_due_at"]) if row["report_due_at"] is not None else None,
+        reports_sent=int(row["reports_sent"]),
     )

@@ -21,7 +21,12 @@ from ..config.channel import channel_is_rich
 from ..config.settings import RuntimeSettings
 from ..core.markers import is_closing_reply
 from ..engine.base import MODEL_USAGE_KEY, EngineResponse, engine_usage_audit_fields
-from ..guard.watch import WATCH_DONE_TAG, WATCH_STILL_TAG, WATCH_SUPERSEDED_TAG
+from ..guard.watch import (
+    WATCH_DONE_TAG,
+    WATCH_STILL_TAG,
+    WATCH_SUPERSEDED_TAG,
+    format_watch_time,
+)
 from ..observability.audit import (
     ENGINE_SPEND_KIND,
     WATCH_ABANDONED_KIND,
@@ -346,6 +351,7 @@ class WatchJobChecker:
             # Nothing to ask: every check is an engine call, and the work has
             # not written its exit status yet.
             self._queue.mark_polled(job.id, now)
+            self._report_progress(job, now)
             return
 
         if self._reported_already(job):
@@ -434,6 +440,29 @@ class WatchJobChecker:
                 job.id, job.checks, len(response.body),
             )
         self._queue.mark_checked(job.id, now)
+        if response.ok and WATCH_STILL_TAG in response.body:
+            self._report_progress(job, now, response.body)
+
+    def _report_progress(self, job: WatchJob, now: float, still_body: str = "") -> None:
+        """Posts one interim "still running" note once the promised next-check
+        time has passed, so the thread is not left silent. The job stays open;
+        only the completion path closes it."""
+        if job.report_due_at is None or now < job.report_due_at:
+            return
+        if job.reports_sent >= self._settings.watch_progress_max_reports:
+            return
+        if self._origin_deleted(job):
+            return
+        gap = max(
+            self._settings.watch_progress_gap_sec,
+            self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
+        )
+        next_at = now + gap
+        last = job.reports_sent + 1 >= self._settings.watch_progress_max_reports
+        body = _progress_report(_unmet_line(still_body), format_watch_time(next_at, now), last=last)
+        if not self._post_report(job.id, job.channel, job.thread_ts, body):
+            return
+        self._queue.mark_progress_reported(job.id, next_at)
 
     def _settle_mark(self, job: WatchJob, *, failed: bool) -> None:
         """Applies the final mark. The watch mark comes off inside that call —
@@ -653,6 +682,31 @@ def _strip_tags(raw_body: str) -> str:
     for tag in (WATCH_DONE_TAG, WATCH_STILL_TAG):
         body = body.replace(tag, "")
     return body.strip()
+
+
+_UNMET_RE = re.compile(r"미충족|미반영|반영되지 않|남은 (?:일|조건)|아직")
+_UNMET_MAX = 100
+
+
+def _unmet_line(still_body: str) -> str:
+    """First line of the still reply that names what is not met yet. Empty when
+    the reply is only the tag or has no such line."""
+    for raw in _strip_tags(still_body).splitlines():
+        line = raw.strip().lstrip("-*>• ").strip()
+        if line and _UNMET_RE.search(line):
+            return line[:_UNMET_MAX]
+    return ""
+
+
+def _progress_report(unmet: str, next_shown: str, *, last: bool = False) -> str:
+    """Omits job.condition for the same reason as _bare_done_report: it can
+    carry pulled-in thread or file content. The thread says what is watched."""
+    text = "진행 중입니다. 지켜보던 작업이 약속한 확인 시각까지 끝나지 않았습니다."
+    if unmet:
+        text += f"\n미충족 : {unmet}"
+    if last:
+        return text + "\n중간 보고는 이번이 마지막이고, 끝나면 완료 보고를 올립니다."
+    return text + f"\n다음 확인은 {next_shown} 입니다."
 
 
 def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:

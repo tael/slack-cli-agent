@@ -303,6 +303,16 @@ ALTER TABLE sessions ADD COLUMN prompt_fingerprint TEXT NOT NULL DEFAULT '';
 claude 턴은 이 행을 이어받지 않는다."""
 
 
+V16_WATCH_JOB_PROGRESS_SQL = """
+ALTER TABLE watch_jobs ADD COLUMN report_due_at REAL;
+ALTER TABLE watch_jobs ADD COLUMN reports_sent INTEGER NOT NULL DEFAULT 0;
+"""
+"""report_due_at is the next-check time the reply told the thread, as an epoch
+timestamp; NULL on rows written before it existed, which never get an interim
+report. It is separate from due_at, which gates `due()` and `expired()`.
+reports_sent counts interim reports posted, to cap the noise per watch."""
+
+
 # Never edit an applied step; add a new one instead.
 MIGRATIONS: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (1, "초기 스키마", _statements(V1_INITIAL_SQL)),
@@ -320,6 +330,7 @@ MIGRATIONS: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (13, "세션에 연 턴의 화자 등급 추가", _statements(V13_SESSION_TIER_SQL)),
     (14, "세션에 붙인 MCP 서버와 마지막 컨텍스트 토큰 추가", _statements(V14_SESSION_CONTEXT_SQL)),
     (15, "세션에 연 턴의 시스템 지침 지문 추가", _statements(V15_SESSION_PROMPT_FINGERPRINT_SQL)),
+    (16, "감시 작업에 중간 보고 기한과 횟수 추가", _statements(V16_WATCH_JOB_PROGRESS_SQL)),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]

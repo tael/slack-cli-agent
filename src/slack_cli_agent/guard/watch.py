@@ -64,6 +64,19 @@ def watch_due_at(due: str | None) -> float | None:
         return None
 
 
+def watch_next_check_at(due_at: float | None, now: float, eta_sec: float) -> float:
+    """Latest time the first check runs. The reply's ETA line and the stored
+    `report_due_at` both come from here so the two never drift apart."""
+    return (due_at if due_at is not None and due_at > now else now) + eta_sec
+
+
+def format_watch_time(at: float, now: float) -> str:
+    """HH:MM, with the date added when `at` is not today (KST)."""
+    stamp = datetime.fromtimestamp(at, tz=KST)
+    same_day = stamp.date() == datetime.fromtimestamp(now, tz=KST).date()
+    return stamp.strftime("%H:%M" if same_day else "%m-%d %H:%M")
+
+
 # Long, distinguishing identifier tokens only (dag_id, run_id, ticket keys).
 # Ordinary words show up in any watch description and can't tell targets apart.
 _WATCH_TARGET_TOKEN_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:+-]{9,}")
