@@ -196,8 +196,20 @@ class TestRecentContext:
         text = ps.recent_context(self._write(tmp_path, lines), "q")
         assert len(text.splitlines()) == ps.CONTEXT_MESSAGES
         assert len(text) <= ps.CONTEXT_TOTAL_CHARS
-        assert "9번" in text or text.endswith("…")
-        assert all(len(row) <= ps.CONTEXT_MESSAGE_CHARS + 10 for row in text.splitlines())
+        assert "9번" in text
+        rows = text.splitlines()
+        assert all(len(row) <= ps.CONTEXT_MESSAGE_CHARS + 10 for row in rows[:-1])
+        assert len(rows[-1]) <= ps.CONTEXT_LAST_BOT_CHARS + 10
+
+    def test_마지막_봇_답은_앞뒤를_함께_남겨_선택지가_보인다(self, tmp_path: Path) -> None:
+        reply = "결론입니다 " + "가" * 2_000 + " 질문 : 무엇을 할까 1. 삭제 2. 유지"
+        path = self._write(tmp_path, [
+            _line("assistant", [{"type": "text", "text": reply}]),
+            _line("assistant", [{"type": "text", "text": reply}]),
+        ])
+        rows = ps.recent_context(path, "1").splitlines()
+        assert rows[-1].startswith("봇: 결론입니다") and rows[-1].endswith("1. 삭제 2. 유지")
+        assert len(rows[-1]) > len(rows[0])  # the newest reply keeps the larger budget
 
     def test_서브에이전트_줄과_깨진_줄은_건너뛴다(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, [

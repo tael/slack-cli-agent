@@ -114,7 +114,11 @@ FALLBACK_WORKFLOW = "deep"
 CONFIDENCES = ("low", "medium", "high")
 CONTEXT_MESSAGES = 8
 CONTEXT_MESSAGE_CHARS = 600
-CONTEXT_TOTAL_CHARS = 5_000
+#: The newest bot reply keeps more than the others: its question and numbered
+#: choices sit at its end, and a one-character answer ("1") means nothing
+#: without them.
+CONTEXT_LAST_BOT_CHARS = 1_800
+CONTEXT_TOTAL_CHARS = 8_000
 CONTEXT_READ_BYTES = 400_000
 
 #: Agent worker names the planner may pick. Runs as a script with no profile
@@ -423,7 +427,9 @@ _INTAKE_SECTION_V2 = (
     "- inputs : 이 일에 필요한 직접 입력을 모두 나열한다. 고르는 기준·포함 범위처럼 해석이 갈리는 값도 입력이다. "
     "항목은 name, value, kind, reason 이다. reason 은 짧게 쓰고 given 은 빈 문자열이다. kind 는 다음 중 하나다\n"
     "    - given : 요청에 적혀 있다\n"
-    "    - derived : 현재 시각이나 직전 대화에서 계산된다\n"
+    "    - derived : 현재 시각이나 직전 대화에서 계산된다. 요청이 번호 하나(\"1\", \"2\")거나 \"그거\", \"다시\" 처럼 "
+    "짧으면 직전 대화의 봇 메시지에서 그 번호가 가리키는 항목을 찾아 derived 로 적는다. 직전 대화에 선택지가 "
+    "보이지 않아도 ask 로 되묻기 전에 직전 봇 메시지가 무엇을 물었는지 먼저 읽는다\n"
     "    - lookup : 도구로 찾을 수 있다. 파일 위치·설정 값·기록, 제품·모델·서비스 이름의 정체(웹검색)는 lookup "
     "이고 절대 묻지 않는다. 기억에 없거나 기억과 다른 조합이면 요청에 적힌 수식어를 그대로 두고 lookup 으로 "
     "적는다. 요청의 대상이 고유명사나 제품·모델·서비스·회사·앱 이름이면 확신이 있어도 lookup 이다. "
@@ -591,12 +597,9 @@ def context_path(transcript_path: str) -> Path:
     return Path(transcript_path + ".plan.context")
 
 
-def _message_text(message: Any, role: str) -> str:
+def _message_text(message: Any) -> str:
     """The person-readable text of one transcript message, "" for tool traffic.
-
-    A user message carries the pipeline's header before the request, so its
-    end is kept; an assistant message keeps its start.
-    """
+    Full length: _clip shortens it once its budget is known."""
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, list):
         content = "\n".join(
@@ -608,9 +611,20 @@ def _message_text(message: Any, role: str) -> str:
     text = " ".join(content.split())
     if text.startswith("Stop hook feedback:"):
         return ""
-    if len(text) > CONTEXT_MESSAGE_CHARS:
-        text = "…" + text[-CONTEXT_MESSAGE_CHARS:] if role == "user" else text[:CONTEXT_MESSAGE_CHARS] + "…"
     return text
+
+
+def _clip(text: str, role: str, limit: int) -> str:
+    """The message shortened to limit. A user message keeps its end, since the
+    pipeline's header comes before the request. A bot message keeps both ends:
+    the conclusion opens the reply and the question with its choices closes
+    it, so keeping only the start drops what a short answer refers to."""
+    if len(text) <= limit:
+        return text
+    if role == "user":
+        return "…" + text[-limit:]
+    head = limit // 2
+    return text[:head] + "…" + text[-(limit - head):]
 
 
 def recent_context(transcript_path: str, prompt: str) -> str:
@@ -643,7 +657,7 @@ def recent_context(transcript_path: str, prompt: str) -> str:
         role = event.get("type")
         if role not in ("user", "assistant"):
             continue
-        text = _message_text(event.get("message"), role)
+        text = _message_text(event.get("message"))
         if not text:
             continue
         if role == "user" and current and text.endswith(current[-60:]):
@@ -652,8 +666,15 @@ def recent_context(transcript_path: str, prompt: str) -> str:
     chosen = found[-CONTEXT_MESSAGES:]
     if not chosen:
         return ""
+    last_bot = max(
+        (i for i, (role, _) in enumerate(chosen) if role == "assistant"), default=-1
+    )
     label = {"user": "사용자", "assistant": "봇"}
-    block = "\n".join(f"{label[role]}: {text}" for role, text in chosen)
+    block = "\n".join(
+        f"{label[role]}: "
+        f"{_clip(text, role, CONTEXT_LAST_BOT_CHARS if i == last_bot else CONTEXT_MESSAGE_CHARS)}"
+        for i, (role, text) in enumerate(chosen)
+    )
     return block[-CONTEXT_TOTAL_CHARS:]
 
 
