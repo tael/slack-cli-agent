@@ -4,6 +4,9 @@
   - 봇 로그, 세션 기록, 랭퓨즈 트레이스, state 를 뒤져 수치를 내면 `Agent(subagent_type="probe")`
   - 저장소 파일을 고치고 시험·린트·주석 규약 검사까지 돌리면 `Agent(subagent_type="coder")`. 커밋과 푸시는 내가 한다
   - 볼트 지식 노트를 쓰거나 고치고 색인·링크까지 맞추면 `Agent(subagent_type="vault")`
+  - 보고서, 제안서, 1pager 같은 긴 문서 초안을 파일로 쓰면 `Agent(subagent_type="writer")`
+  - 이미 낸 결론의 수치와 식별자를 원천에 다시 대조하면 `Agent(subagent_type="verifier")`
+- 위 목록에 맞는 작업자가 있으면 `claude`, `general-purpose` 로 맡기지 않는다. 범용 작업자는 위 성격 어디에도 안 맞는 갈래에만 쓴다
 - 위임 지시문은 범위, 목표, 금지 조건, 반환 형식 네 항목으로 쓴다. 대화 이력을 넘기지 않는다
   - 범위 : 볼 원천과 대상 하나
   - 목표 : 답할 질문 한 문장

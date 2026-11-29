@@ -198,7 +198,7 @@ LOOKUP_AGENTS = frozenset({"lookup", "analyst", "verifier"})
 class Test배포_정의:
     def test_견본_정의가_파일에서_읽힌다(self) -> None:
         profile = Profile._read(EXAMPLE)
-        assert set(profile.agents) == LOOKUP_AGENTS | {"probe", "coder", "vault"}
+        assert set(profile.agents) == LOOKUP_AGENTS | {"probe", "coder", "vault", "writer"}
         for d in profile.agents.values():
             assert d.prompt and d.tools
             # Korean runs about one token per character, so the cap is in characters.

@@ -134,6 +134,18 @@
         "Bash"
       ],
       "prompt_file": "agents/vault.md"
+    },
+    "writer": {
+      "description": "초안 작업자. 보고서·제안서·1pager 같은 긴 문서 초안을 지정 경로에 쓴다. 외부 발송은 하지 않는다",
+      "model": "sonnet",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit"
+      ],
+      "prompt_file": "agents/writer.md"
     }
   },
   "usage_check_command": [],
