@@ -118,6 +118,24 @@ class TestLedgerUnworked:
         assert finish_review.ledger_unworked(_owner("네.")) is None
         assert finish_review.ledger_unworked(_owner("승인 필요.\n[[ASK]]", pending_ledger=("남은 일",))) is None
 
+    LED = ("P80 의 LED 위치는 못 찾았음.",)
+
+    @staticmethod
+    def _ask(body: str) -> str:
+        return f"[이 요청의 값]\n\n[14:32:14 태일 <@U1> -> 신지]\n{body}"
+
+    def test_unrelated_new_question_passes(self):
+        turn = _owner(
+            "## 배경\n- ...", pending_ledger=self.LED,
+            user_prompt=self._ask("현재 스레드 배경/목표/기대효과/검증방법 을 말해"),
+        )
+        assert finish_review.ledger_unworked(turn) is None
+
+    def test_continue_or_same_topic_still_blocks(self):
+        for body in ("계속 해", "LED 위치 다시 찾아봐", "LED 는?", "ㅇㅇ"):
+            turn = _owner("네.", pending_ledger=self.LED, user_prompt=self._ask(body))
+            assert finish_review.ledger_unworked(turn) is not None, body
+
     def test_blocks_only_once(self):
         turn = _owner("네, 확인했습니다.", pending_ledger=("남은 일 3건임",))
         assert finish_review.decide(turn).action == "block"

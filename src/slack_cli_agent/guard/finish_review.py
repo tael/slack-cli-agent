@@ -477,7 +477,40 @@ def ledger_unworked(turn: Turn) -> str | None:
         return None
     if any(_is_work(call) for call in turn.tool_calls):
         return None
+    if _is_new_instruction(_current_request(turn.user_prompt), turn.pending_ledger):
+        return None
     return " | ".join(turn.pending_ledger)[:400]
+
+
+#: A live request that only says "carry on" points at the open items even
+#: though it shares no word with them.
+_CONTINUE_RE = re.compile(r"계속|마저|이어서?|남은|나머지|아까|그거|그것|다시|재시도|진행|continue|go on", re.I)
+_PARTICLE_TAIL_RE = re.compile(r"(?:으로|에서|에게|까지|부터|이랑|하고|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
+_WORD_RE = re.compile(r"[0-9A-Za-z가-힣]{2,}")
+
+
+def _content_words(text: str) -> set[str]:
+    words = set()
+    for raw in _WORD_RE.findall(text.casefold()):
+        word = _PARTICLE_TAIL_RE.sub("", raw)
+        if len(word) >= 2:
+            words.add(word)
+    return words
+
+
+def _is_new_instruction(request: str, items: tuple[str, ...]) -> bool:
+    """True when the owner's live request asks for something other than the
+    open items: it carries its own content and shares no word with them.
+    Answering that request is the turn's work; the ledger waits. Without this
+    an unrelated question is blocked and the model goes back to the stale item
+    instead of answering it."""
+    if not request or _CONTINUE_RE.search(request):
+        return False
+    asked = _content_words(request)
+    if len(asked) < 2:
+        return False
+    open_words = _content_words(" ".join(items))
+    return not any(a == o or a in o or o in a for a in asked for o in open_words)
 
 
 #: gave_up blocks a turn at most this many times; see gave_up().
@@ -1280,8 +1313,9 @@ def _left_pending_guidance(hit: str) -> str:
 def _ledger_unworked_guidance(hit: str) -> str:
     return (
         f"직전 답이 남긴 일({hit})을 이번 턴에 하나도 처리하지 않고 끝내려 했다. 규칙이나 메모만 적는 것은 "
-        "처리가 아니다. 남은 일을 지금 실행하고 결과로 답을 다시 쓴다. 소유자가 다른 일을 시켰거나 중단을 "
-        "지시했으면 그 사실을 한 줄로 적고, 승인이 필요한 항목은 이유와 함께 [[ASK]] 로 남긴다."
+        "처리가 아니다. 남은 일을 지금 실행하고 결과로 답을 다시 쓴다. 소유자가 이번 메시지로 다른 것을 "
+        "물었으면 남은 일로 돌아가지 말고 그 질문에 답한다. 중단을 지시했으면 그 사실을 한 줄로 적고, "
+        "승인이 필요한 항목은 이유와 함께 [[ASK]] 로 남긴다."
     )
 
 
