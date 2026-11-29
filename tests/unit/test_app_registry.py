@@ -1,9 +1,4 @@
-"""앱 레지스트리와 일일 감사(sca-4eo).
-
-매니페스트 대조 도구는 있었지만 사람이 손으로 돌려야 했다. 값을 남기는 도구에는
-그 값을 읽는 계기가 필요하다. 전체 봇을 자동 순회하려면 어느 워크스페이스의 어느
-app ID 가 어느 정본에 대응하는지가 어딘가에 있어야 한다.
-"""
+"""App registry and daily audit."""
 
 from __future__ import annotations
 
@@ -138,9 +133,7 @@ class Test봇토큰읽기:
 
 
 class Test없음과못읽음을가른다:
-    """0건이 부재인지 사고인지 구분되지 않으면 감사가 조용히 통과한다.
-    지금 세 봇이 등록돼 있으므로 0건은 부재가 아니다 (sca-hr8).
-    """
+    """If zero entries cannot be told from a read failure, the audit passes silently."""
 
     def test_파일이_없으면_설정된_적이_없다(self, tmp_path: Path) -> None:
         assert AppRegistry(tmp_path / "없다.json").is_configured() is False

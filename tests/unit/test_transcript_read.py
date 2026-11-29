@@ -1,7 +1,7 @@
-"""조회 실패와 옮길 메시지가 없는 것을 구분하는 경로(sca-678).
+"""Separates a lookup failure from having nothing to forward.
 
-thread_transcript 는 둘 다 빈 문자열을 낸다. 그 구분이 필요한 쪽은
-read_thread 를 쓴다.
+thread_transcript returns an empty string for both; callers that need the
+distinction use read_thread.
 """
 
 from __future__ import annotations
@@ -73,7 +73,9 @@ class Test조회결과구분:
 
 
 class Test재개턴_자기답제외:
-    """재개 세션은 자기 답을 이미 가지고 있다. 다시 읽으면 같은 답이 두 번 들어간다(11-16 실측 32/32)."""
+    """A resumed session already holds its own replies; rereading would insert them
+    twice.
+    """
 
     MESSAGES = [
         {"ts": "1700000001.000001", "user": "U_BOT", "bot_id": "B_BOT", "text": "앞 턴 답"},

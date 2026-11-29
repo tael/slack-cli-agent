@@ -1,16 +1,10 @@
 """Catches a reply that refers back to a cited location by its line number.
 
-The owner reads a bare "127" as an identifier with no meaning attached and has
-to scroll back to the label to decode the sentence. The fix is to name the rule
-by what it says, so the sentence stands on its own.
-
-Prompting alone can't be relied on here — the draft is written by the same
-model that chose the shorthand, and the shorthand looks correct to it because
-the label is two lines above. This is a deterministic pattern (a bare number
-that also appears as `<file>:<line>` in the same body), so it is checked in
-code: first by asking for a rewrite, and if the bare number survives that,
-by expanding it back to the full `<file>:<line>` form, which at least says
-which file and line it means.
+A bare number reads as an identifier with nothing attached, so the sentence only
+decodes after scrolling back to the label. Prompting alone is not enough: the
+shorthand looks correct to the model that wrote it. So the pattern (a bare number
+that also appears as `<file>:<line>` in the same body) is checked in code, first
+by asking for a rewrite, then by expanding the number back to its full label.
 """
 
 from __future__ import annotations
@@ -43,9 +37,8 @@ def _mask_code(text: str) -> str:
 
 def _bare_re(line: str) -> re.Pattern[str]:
     # Not part of a longer number, not preceded by `:`/`.`/`/` (already inside
-    # a label, a version, or a slash-separated series like "264/360"), not
-    # followed by a word char — "127줄" and "127건" carry their own unit and
-    # are left alone.
+    # a label, a version, or a slash-separated series like "264/360"), and not
+    # followed by a word char, which would make it a number with its own unit.
     return re.compile(rf"(?<![\w:.\-/]){re.escape(line)}(?![\w:.\-/])")
 
 

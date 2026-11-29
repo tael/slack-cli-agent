@@ -1,8 +1,7 @@
-"""슬랙 파일 permalink 제거 (D4, 마메치 bot.py strip_file_permalinks).
+"""Strip Slack file permalinks before posting.
 
-본문에 슬랙 파일 링크가 있으면 슬랙이 그 파일을 메시지에 다시 붙인다.
-unfurl 을 꺼도 같다. 업로드한 파일 카드가 스레드에 두 번 나가지 않도록
-게시 직전에 링크 주소를 떼고 링크 글자만 남긴다.
+Slack re-attaches the file when the body links it, even with unfurl off, so
+only the link text is kept to avoid a duplicate file card.
 """
 
 from __future__ import annotations

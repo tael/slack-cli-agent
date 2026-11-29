@@ -30,7 +30,8 @@ KNOWN_KEYS = frozenset(
     {
         "name", "display_name", "primary_engine", "fallback_engine",
         "state_dir", "work_root", "data_dir", "attach_dir", "launch_label",
-        "owner_user_id", "co_owner_user_ids", "controller_user_ids", "troubleshoot_channel", "owner_dm", "credentials_file",
+        "owner_user_id", "co_owner_user_ids", "controller_user_ids", "troubleshoot_channel", "owner_dm",
+        "credentials_file",
         "plugins", "usage_check_command", "agent_greeting", "agent_prompts",
         "settings", "mcp_servers", "domain_file", "light_workdir", "airflow_ctl", "peer",
         "delegation_ledger", "delegation_by", "delegation_record", "delegation_reply_only",

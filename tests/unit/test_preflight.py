@@ -1,10 +1,4 @@
-"""기동 전 점검. PreflightCheck, PreflightRunner, 구체 점검 4종.
-
-`engine.mcp_health.broken_mcp_servers` 는 원본 `bot.py` 의 `mcp_ready()` 를 그대로
-옮긴 이식 대상이다. 입력·기대 출력은 원본 소스를 읽어 로직을 따라간
-것이다 — 실행 파일이 없으면 "실행 파일 없음", 셰뱅 인터프리터를 PATH 에서
-못 찾으면 그 이름으로 실패 문구를 낸다.
-"""
+"""Startup preflight: PreflightCheck, PreflightRunner, and the concrete checks."""
 
 from __future__ import annotations
 
@@ -134,8 +128,7 @@ class TestWorkdirCheck:
     def test_이름이_겹치는_형제_자리는_홈_안이_아니다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """문자열 접두로 비교하면 /Users/example-work 가 /Users/example 안으로
-        읽힌다. 이 점검은 기동 게이트가 쓰므로 오판이 곧 기동 거부가 된다."""
+        """A prefix string compare would read /Users/example-work as inside /Users/example."""
         home = tmp_path / "home"
         home.mkdir()
         monkeypatch.setattr(Path, "home", lambda: home)
@@ -146,8 +139,7 @@ class TestWorkdirCheck:
         assert result.ok is True, result.detail
 
     def test_CLAUDE_MD가_있으면_실패한다(self, tmp_path: Path) -> None:
-        # isolate_home 이 Path.home() 을 tmp_path 로 바꾸므로, "홈 밖" 을
-        # 실제로 시험하려면 tmp_path 자체가 아니라 그 바깥에 작업 자리를 둔다.
+        # isolate_home points Path.home() at tmp_path, so "outside home" must live outside tmp_path.
         work_root = tmp_path.parent / "outside_home_claude_md" / "work"
         work_root.mkdir(parents=True)
         (work_root / "CLAUDE.md").write_text("x", encoding="utf-8")
@@ -217,8 +209,7 @@ class TestEngineBinaryCheck:
 
 
 class TestMcpCredentialCheck:
-    """sca-dn4 — 표기가 안 풀리면 MCP 서버는 빈 자격으로 인증 실패만 낸다.
-    요청이 들어온 뒤가 아니라 기동 때 잡는다."""
+    """An unresolved reference leaves the MCP server with an empty credential, so catch it at boot."""
 
     def _profile(self, tmp_path: Path, value: str) -> Profile:
         return make_profile(
@@ -245,8 +236,7 @@ class TestMcpCredentialCheck:
 
 
 class TestProfilePermissionCheck:
-    """sca-8x7 — 프로필에는 MCP 서버 env 처럼 남에게 보이면 안 되는 값이 들어간다.
-    토큰 자체는 로드에서 막지만 env 값 전부를 가려낼 수는 없다."""
+    """A profile can hold private values such as MCP server env, which loading cannot all screen out."""
 
     def _profile_file(self, tmp_path: Path, mode: int, *, mcp_env: bool = True) -> Profile:
         path = tmp_path / "example.json"
@@ -276,27 +266,19 @@ class TestProfilePermissionCheck:
         assert "644" in result.detail
 
     def test_가릴_값이_없으면_권한을_보지_않는다(self, tmp_path: Path) -> None:
-        """프로필은 저장소에 든다. 토큰은 로드에서 막히므로 평범한 프로필까지
-        경고하면 세 봇 모두 상시 경고가 붙는다."""
+        """Profiles live in the repo, so warning on ones with nothing to hide would warn forever."""
         profile = self._profile_file(tmp_path, 0o644, mcp_env=False)
         result = ProfilePermissionCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
     def test_경로를_모르면_판정하지_않는다(self, tmp_path: Path) -> None:
-        """from_dict 로 만든 프로필에는 읽어 온 파일이 없다. 그것을 위반으로
-        세면 없는 결함이 보고된다."""
+        """A profile built by from_dict has no source file; counting that as a violation invents a defect."""
         result = ProfilePermissionCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
 
 
 class TestMcpServerCheck:
-    """점검 대상은 프로필이 선언한 MCP 서버다.
-
-    한때 상태 디렉터리의 engine/mcp.json 을 읽었는데 그 파일을 쓰는 코드가
-    이 저장소에 없다. 원본은 그 파일을 --mcp-config 로 넘기지만 이식본은
-    claude 에 인라인 JSON, codex 에 -c, gemini 에 작업 디렉터리 파일로
-    넘긴다. 파일을 읽는 동안 이 점검은 늘 통과였다 (codex 리뷰).
-    """
+    """The subject of the check is the MCP servers declared by the profile, not any state-dir file."""
 
     @staticmethod
     def 서버를_단다(tmp_path: Path, **서버):
@@ -326,14 +308,13 @@ class TestMcpServerCheck:
         assert "definitely-not-on-path" in result.detail
 
     def test_원격_서버는_건너뛴다(self, tmp_path: Path) -> None:
-        """url 만 있는 서버에는 확인할 실행 파일이 없다."""
+        """A url-only server has no executable to verify."""
         profile = self.서버를_단다(tmp_path, **{"url-only": {"url": "https://example.test"}})
         result = McpServerCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
     def test_꺼진_서버는_건너뛴다(self, tmp_path: Path) -> None:
-        """꺼진 서버는 어느 엔진에도 안 붙는다. 그것을 결함으로 세면 고칠
-        수 없는 실패가 기동을 막는다."""
+        """A disabled server attaches to no engine, so failing on it would block boot for nothing."""
         profile = self.서버를_단다(
             tmp_path, off={"command": str(tmp_path / "no_such"), "disabled": True}
         )
@@ -349,13 +330,7 @@ class TestMcpServerCheck:
 
 
 class TestEngineSettingsCheck:
-    """봇 전용 settings 파일이 실제로 읽히는가를 기동에서 본다.
-
-    원본은 그 파일이 없으면 main 에서 종료한다(bot.py:7133). 이식본은
-    build_command 가 요청마다 읽으므로, 깨진 파일은 기동을 통과한 뒤 첫
-    요청부터 반복 실패한다. 그때 슬랙 사용자에게는 실패 반응만 남는다
-    (codex 리뷰).
-    """
+    """build_command reads the settings file per request, so a broken file fails every request after boot."""
 
     @staticmethod
     def 쓴다(profile, 이름: str, 내용: str) -> None:
@@ -364,7 +339,7 @@ class TestEngineSettingsCheck:
         path.write_text(내용, encoding="utf-8")
 
     def test_기본_파일이_없으면_경고하되_기동은_막지_않는다(self, tmp_path: Path) -> None:
-        """갓 설치한 봇에는 운영 파일이 없다. 그것으로 못 뜨게 하지 않는다."""
+        """A freshly installed bot has no operational file yet, which must not block boot."""
         result = EngineSettingsCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is False
         assert result.fatal is False
@@ -375,7 +350,7 @@ class TestEngineSettingsCheck:
         assert EngineSettingsCheck().run(PreflightContext(profile=profile)).ok is True
 
     def test_깨진_파일은_기동을_막는다(self, tmp_path: Path) -> None:
-        """운영자가 쓴 deny 가 안 실린 채 도는 것보다 안 뜨는 쪽이 낫다."""
+        """Not booting is better than running without the operator's deny rules loaded."""
         profile = make_profile(tmp_path)
         self.쓴다(profile, "claude", "json 이 아니다")
         result = EngineSettingsCheck().run(PreflightContext(profile=profile))
@@ -392,8 +367,7 @@ class TestEngineSettingsCheck:
         assert "general" in result.detail
 
     def test_claude_를_안_쓰면_건너뛴다(self, tmp_path: Path) -> None:
-        """codex 와 gemini 는 봇별 홈으로 사용자 설정을 가른다. 이 파일을
-        안 읽으므로 없는 것이 정상이다."""
+        """codex and gemini separate user settings by per-bot home and never read this file."""
         profile = make_profile(
             tmp_path,
             primary_engine={"type": "codex", "binary": str(tmp_path / "codex_bin"), "model": "m"},
@@ -401,8 +375,7 @@ class TestEngineSettingsCheck:
         assert EngineSettingsCheck().run(PreflightContext(profile=profile)).ok is True
 
     def test_통과한_뒤_파일이_사라지면_다음_점검을_막는다(self, tmp_path: Path) -> None:
-        """기동 점검은 그 시점만 본다. 그 뒤 지워진 것을 부재로 읽으면 경고에
-        그쳐 deny 없이 도는 것을 못 막는다 (sca-1aji)."""
+        """Reading a later-deleted file as merely absent would only warn, letting the bot run without deny."""
         profile = make_profile(tmp_path)
         self.쓴다(profile, "claude", '{"permissions": {"deny": ["Bash"]}}')
         assert EngineSettingsCheck().run(PreflightContext(profile=profile)).ok is True
@@ -478,8 +451,7 @@ class TestOwnerSettingsInertCheck:
         assert result.ok is True
 
     def test_채널_모델은_소유자에게도_적용되므로_경고하지_않는다(self, tmp_path: Path) -> None:
-        """A13 부터 AccessPolicy.model_for 가 소유자에게도 채널 model 을 쓴다.
-        이 값을 무시되는 설정으로 경고하면 반대 의미로 읽힌다."""
+        """AccessPolicy.model_for applies the channel model to the owner too, so it is not an inert setting."""
         profile = make_profile(
             tmp_path,
             primary_engine={
@@ -514,9 +486,7 @@ class TestOwnerSettingsInertCheck:
         assert result.ok is True
 
     def test_codex_엔진에서도_경고를_낸다(self, tmp_path: Path) -> None:
-        """AccessPolicy 는 엔진 종류와 무관하게 소유자의 낮은 effort 를
-        무시한다. 엔진별 예외를 두면 그 봇만 경고가 사라진다. 채널 model 은
-        소유자에게도 적용되므로 경고 대상이 아니다."""
+        """AccessPolicy ignores a low owner effort for every engine type, while channel model still applies."""
         profile = make_profile(
             tmp_path,
             primary_engine={"type": "codex", "binary": "python3", "model": "m"},
@@ -532,9 +502,7 @@ class TestOwnerSettingsInertCheck:
 
 
 class TestEngineHomeCredentialCheck:
-    """봇별 홈을 가르면 그 홈에는 로그인 정보가 없다. 지금은 손으로 복사해야
-    하는데, 안 하면 엔진이 답을 못 내는 것으로만 드러난다 (sca-kos.6).
-    """
+    """A per-bot home starts with no login files, and a missing copy only shows as the engine not answering."""
 
     def _프로필(self, tmp_path: Path, engine: str, home: Path) -> Profile:
         return make_profile(
@@ -585,9 +553,7 @@ class TestEngineHomeCredentialCheck:
         assert "권한" in 결과.detail
 
     def test_제미나이_토큰_파일이_없어도_통과한다(self, tmp_path: Path) -> None:
-        """agy 는 같은 로그인을 macOS 키체인에서도 읽는다. 파일이 없다고 막으면
-        키체인으로 답하던 봇이 다음 재기동에서 78 로 안 뜬다 (2026-11-24 레이).
-        """
+        """agy also reads the same login from the macOS keychain, so a missing file is not a failure."""
         홈 = tmp_path / "gemini-home"
         홈.mkdir()
         결과 = EngineHomeCredentialCheck().run(
@@ -596,7 +562,7 @@ class TestEngineHomeCredentialCheck:
         assert 결과.ok
 
     def test_제미나이_토큰_파일이_있으면_권한을_본다(self, tmp_path: Path) -> None:
-        """없어도 되는 자격이지만 둔 사본이 남에게 읽히는 것은 그대로 유출이다."""
+        """The file is optional, but a copy readable by others is still a leak."""
         홈 = tmp_path / "gemini-home"
         자격 = 홈 / GeminiEnvironmentPolicy.OPTIONAL_CREDENTIAL_FILES[0][0]
         자격.parent.mkdir(parents=True)
@@ -613,7 +579,7 @@ class TestEngineHomeCredentialCheck:
         ).ok
 
     def test_소유자가_못_읽는_파일도_막는다(self, tmp_path: Path) -> None:
-        """000 과 100 은 group/other 비트가 없어 권한 검사를 빠져나간다."""
+        """Modes 000 and 100 have no group/other bits, so they slip past a permission check."""
         홈 = tmp_path / "codex-home"
         홈.mkdir()
         자격 = 홈 / "auth.json"
@@ -628,17 +594,13 @@ class TestEngineHomeCredentialCheck:
         자격.chmod(0o600)
 
     def test_클로드는_홈을_가르는_것_자체를_지원하지_않는다(self, tmp_path: Path) -> None:
-        """그래서 자격 선언이 비어 있다. 키체인과 CLAUDE_CODE_OAUTH_TOKEN 을
-        쓰므로 홈에 둘 파일이 없다 (코덱스 리뷰).
-        """
+        """claude uses the keychain and CLAUDE_CODE_OAUTH_TOKEN, so it declares no credential files."""
         assert ClaudeEnvironmentPolicy.CREDENTIAL_FILES == ()
         with pytest.raises(ConfigError):
             ClaudeEnvironmentPolicy(profile_name="example", home_dir=tmp_path)
 
     def test_홈을_못_가르는_엔진에_홈을_주면_막는다(self, tmp_path: Path) -> None:
-        """자격 선언이 비었다고 통과시키면 preflight 는 기동 가능이라 하고
-        첫 요청에서 실패한다 (코덱스 리뷰).
-        """
+        """Passing just because the credential list is empty would call it bootable and fail on request one."""
         홈 = tmp_path / "claude-home"
         홈.mkdir()
         결과 = EngineHomeCredentialCheck().run(
@@ -681,9 +643,6 @@ class TestEngineHomeCredentialCheck:
 
 
 class Test도구강제_점검은_프로필_값을_본다:
-    """같은 codex 라도 sandbox 값에 따라 실제 축이 다르다. 클래스 선언만 보면
-    read-only 프로필과 전체 접근 프로필이 같은 경고를 받는다 (sca-ymx4)."""
-
     @staticmethod
     def 결과(tmp_path: Path, sandbox: str | None):
         from slack_cli_agent.preflight.check import PreflightContext
@@ -706,10 +665,6 @@ class Test도구강제_점검은_프로필_값을_본다:
 
 
 class TestPreflightSuite:
-    """점검 목록이 명령 안에만 있으면 기동 게이트가 따로 만들게 되고, 그
-    순간 두 목록이 갈라진다(sca-s5r).
-    """
-
     def test_표준_점검을_전부_담는다(self) -> None:
         from slack_cli_agent.preflight.suite import PreflightSuite
 
@@ -886,11 +841,6 @@ class _터지는점검(PreflightCheck):
 
 
 class TestRunner예외처리:
-    """점검 하나가 예상 밖 예외를 던지면 run_all 이 그대로 터져 나머지
-    점검 결과까지 사라졌다. '첫 실패에서 멈추지 않는다' 는 이 클래스의
-    계약과 어긋난다(sca-ylz).
-    """
-
     def test_예외를_fatal_결과로_바꾼다(self, tmp_path: Path) -> None:
         runner = PreflightRunner([_터지는점검()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
@@ -921,12 +871,6 @@ class TestRunner예외처리:
 
 
 class Test검사_목록_주입:
-    """대역이 _checks 를 덮어쓰지 않게 공개 주입 지점을 연다(sca-mb7).
-
-    검사 목록만 갈아 끼우고 판정과 출력은 진짜 것을 그대로 쓰는 것이 목적이다.
-    private 이름을 덮으면 Suite 내부 저장 방식이 바뀔 때 대역이 조용히 깨진다.
-    """
-
     def _프로필(self, tmp_path: Path) -> Profile:
         return Profile.from_dict(
             {
@@ -978,14 +922,6 @@ class Test검사_목록_주입:
 
 
 class TestToolAllowlistEnforcementCheck:
-    """도구 허용목록은 엔진마다 실효가 다르다(sca-dyb.11).
-
-    호출자는 모든 엔진에 같은 목록을 만들어 넘기지만 강제하는 것은 클로드뿐이다.
-    코덱스는 샌드박스라는 다른 축이고 제미나이는 아무것도 강제하지 않는다. 요청마다
-    감사에 남기면 그 봇에서는 매 요청이 같은 사실을 반복하므로, 설정 시점에 한 번
-    알린다.
-    """
-
     def test_클로드는_허용목록을_강제하므로_통과한다(self, tmp_path: Path) -> None:
         result = ToolAllowlistEnforcementCheck().run(
             PreflightContext(profile=make_profile(tmp_path))
@@ -1039,8 +975,7 @@ class TestToolAllowlistEnforcementCheck:
         assert result.ok is True
 
     def test_MCP_서버가_붙은_클로드는_서버_단위임을_알린다(self, tmp_path: Path) -> None:
-        """허용목록이 어느 MCP 서버의 도구를 이름하면 그 서버는 통째로 열린다
-        (sca-6ewc 실측). 통과로 적으면 실제 보장보다 세게 말한다 (sca-qqtl)."""
+        """Naming one MCP server's tool in the allowlist opens the whole server, so it must not read as a plain pass."""
         profile = make_profile(tmp_path, mcp_servers={"jira": {"command": "jira-mcp"}})
         result = ToolAllowlistEnforcementCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
@@ -1062,10 +997,6 @@ class TestToolAllowlistEnforcementCheck:
 
 
 class TestUsageCheckCommandCheck:
-    """명령이 잘못 적혀 있으면 매 시간 실패 로그만 남고 아무도 안 본다
-    (sca-3p7). 기동 때 한 번 드러낸다.
-    """
-
     def test_명령이_없으면_점검_대상이_아니다(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.checks import UsageCheckCommandCheck
 
@@ -1122,11 +1053,6 @@ class TestUsageCheckCommandCheck:
 
 
 class TestChannelUserToolsCheck:
-    """사용자별 추가 허용 도구 표의 키를 잘못 적으면 그 사람에게 도구가 안
-    붙는데 로그도 오류도 없다 (sca-34o). 도구 이름 자체는 엔진마다 달라 여기서
-    보지 않는다.
-    """
-
     def _check(self):  # type: ignore[no-untyped-def]
         from slack_cli_agent.preflight.checks import ChannelUserToolsCheck
 
@@ -1170,9 +1096,6 @@ class TestChannelUserToolsCheck:
 
 
 class TestProfileUnknownKeysCheck:
-    """한 글자 틀린 키는 기동을 막지 않고 그 기능만 끈다. 미설정과 오타가 같은
-    모습이 되는 것을 기동 시점에 드러낸다 (sca-4dr)."""
-
     def write(self, tmp_path: Path, data: dict) -> Profile:
         base = {
             "name": "example",
@@ -1197,8 +1120,6 @@ class TestProfileUnknownKeysCheck:
         assert "owner_dm_id" in result.detail
 
     def test_settings_블록의_모르는_키도_알린다(self, tmp_path: Path) -> None:
-        """sca-39c 가 이 모양이었다. owner_only_channels 를 단수로 쓰면 느린 요청
-        보고가 조용히 꺼진다."""
         profile = self.write(tmp_path, {"settings": {"owner_only_channel": ["C1"]}})
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
@@ -1244,9 +1165,6 @@ class TestProfileKnownKeys:
 
 
 class TestChannelSettingsReadableCheck:
-    """조회 경로는 잘못된 값을 안전한 쪽으로 읽고 넘어간다(sca-xe0). 그러면
-    로그만 남고 아무도 안 본다. 부트에서 한 번 경고를 내는 자리가 필요하다."""
-
     def test_설정이_없으면_통과한다(self, tmp_path: Path) -> None:
         result = ChannelSettingsReadableCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
@@ -1276,9 +1194,6 @@ class TestChannelSettingsReadableCheck:
 
 
 class Test기동에서_deny_기준선을_잡는다:
-    """deny 판정이 병합 문서 단위로 옮겨졌으므로, 점검이 파일마다 읽기만 하면
-    기준선이 기동이 아니라 그 신뢰 수준의 첫 요청에서 잡힌다 (sca-e34p)."""
-
     def test_점검_뒤_deny_를_비우면_그_수준이_막힌다(self, tmp_path: Path) -> None:
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.engine.claude_settings import (

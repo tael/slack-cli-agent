@@ -184,9 +184,6 @@ class TestInputMark:
 
 
 class TestWriteLag:
-    """2026-11-08 15:36:57 위임 글을 15:36:59.8 에 판정하고 원장은 15:37:01.6 에
-    적혀, 위임 턴이 조회 전용으로 돌아 구치파치가 권한 없다며 포기했다."""
-
     def _setup(self, tmp_path: Path, posted: float, write_at: float | None):
         path = tmp_path / "delegations.json"
         path.write_text("[]", encoding="utf-8")

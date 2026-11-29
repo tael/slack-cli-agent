@@ -1,8 +1,8 @@
 """tools/detect-defaults.py — 새 봇을 만들 때 넣을 값을 환경에서 추론한다.
 
-워크스페이스·소유자·문제 채널은 조직 고유값이라 스크립트가 기본값으로
-가지면 안 된다(2026-09-15 사용자 지시). 대신 지금 도는 환경에서 후보를
-찾아 사람에게 보여주고, 고른 값을 명령에 실어 넘긴다.
+Workspace, owner and troubleshoot channel are organisation-specific, so the
+script must not carry defaults. It finds candidates in the running environment
+and shows them to a person, who passes the chosen values on the command.
 """
 
 from __future__ import annotations

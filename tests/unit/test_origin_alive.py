@@ -1,4 +1,4 @@
-"""SlackOriginAliveChecker: True 살아있음 / False 지워짐 / None 모름 (C34)."""
+"""SlackOriginAliveChecker: True 살아있음 / False 지워짐 / None 모름."""
 
 from __future__ import annotations
 

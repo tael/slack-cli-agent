@@ -111,9 +111,8 @@ def _arg(cmd: list[str], flag: str) -> str:
 
 
 def test_MCP_서버가_열린_턴은_ToolSearch_를_붙여_도구_정의를_미룬다(tmp_path: Path) -> None:
-    """ToolSearch 가 --tools 에 없으면 claude 가 MCP 도구 정의를 매 호출에 모두 싣는다.
-    claude 2.1.319 실측(2026-11-08, kubernetes 21개 도구) : 없으면 입력 12,219 토큰,
-    있으면 4,943 토큰. 승인 목록에도 넣어 dontAsk 가 막지 않게 한다."""
+    """Without ToolSearch in --tools, claude loads every MCP tool definition on each call.
+    It is also put in the allow list so dontAsk does not block it."""
     cmd = _engine().build_command(
         _request(tmp_path, ToolSelection.allow(["Read", "mcp__notion__*"]))
     )

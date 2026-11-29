@@ -1,4 +1,4 @@
-"""`python -m slack_cli_agent.registry <root>`: 소스·workflow 레지스트리 1회 점검."""
+"""`python -m slack_cli_agent.registry <root>`: 소스·workflow 레지스트리를 한 차례 점검한다."""
 
 from __future__ import annotations
 

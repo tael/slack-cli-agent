@@ -1,10 +1,4 @@
-"""엔진 전환·복귀 시 소유자 DM 알림 (B24·B25·B26).
-
-마메치 bot.py 의 engine_switch_notice / engine_recovered 와 같은 동작을 리포
-FallbackEngine 에 둔다. 전환이 시작되면(한도·로그인 만료) 소유자 DM 으로
-사유·시각·확인결과가 담긴 안내가 자동 발송되고(push, 조회 없이), 기본 엔진이
-복귀하면 되돌렸다는 DM 이 발송된다.
-"""
+"""Owner DM notices when FallbackEngine switches engines and when the primary recovers."""
 
 from __future__ import annotations
 
@@ -141,7 +135,7 @@ class TestSwitchNotifyWiring:
         fallback, _p, _s, switcher = _fallback(
             tmp_path, primary_response=self._limit_primary(), secondary_response=probe)
         fallback.run(request())
-        assert switcher.is_switched() is True  # 알림 없이도 전환은 일어난다
+        assert switcher.is_switched() is True
 
     def test_DM_발송_예외는_전환을_막지_않는다(self, tmp_path: Path) -> None:
         notifier = _Notifier(fail=True)
@@ -149,7 +143,7 @@ class TestSwitchNotifyWiring:
         fallback, _p, _s, switcher = _fallback(
             tmp_path, primary_response=self._limit_primary(),
             secondary_response=probe, notify=notifier)
-        fallback.run(request())  # 예외가 새어나오면 안 된다
+        fallback.run(request())
         assert switcher.is_switched() is True
 
     def test_복귀시_되돌림_DM_이_발송된다(self, tmp_path: Path) -> None:

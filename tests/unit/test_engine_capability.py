@@ -1,9 +1,7 @@
-"""엔진이 실제로 무엇을 보장하는지 선언한다(sca-dyb.15 커밋 1단계).
+"""Declared guarantees per engine.
 
-호출자는 도구 제한이 걸린 줄 아는데 강제 수준이 엔진마다 다르다. claude 는
---allowedTools 로 정확한 허용목록, codex 는 sandbox 모드, agy 는
---dangerously-skip-permissions 로 아무 제한이 없다. 이 단계는 그 차이를 값으로
-드러내기만 한다 — 실행 동작은 바꾸지 않는다.
+Enforcement differs: claude uses an exact --allowedTools list, codex a sandbox mode, agy
+--dangerously-skip-permissions (no restriction).
 """
 
 from __future__ import annotations
@@ -142,8 +140,7 @@ class Test엔진별_선언:
         assert 엔진.capabilities_for(request()).execution_isolation is ExecutionIsolation.NONE
 
     def test_agy_는_도구도_격리도_보장하지_않는다(self, tmp_path: Path) -> None:
-        """신뢰 경계만 표시 수준이다 - 한 -p 문자열 안에 표식을 넣을 뿐이라
-        강제가 아니다(sca-dyb.12)."""
+        """The trust boundary is only a marker inside one -p string, not enforcement."""
         엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         보장 = 엔진.capabilities_for(request(model="gemini-3.8-flash"))
         assert 보장.tool_restriction is ToolRestriction.NONE
@@ -253,8 +250,6 @@ class Test보장을_감사에_남긴다:
         assert 감사.보장기록[0][1]["unmet"] == ["tool_restriction", "instruction_boundary"]
 
     def test_어느_정책이_이_요구를_세웠는지_남는다(self, tmp_path: Path) -> None:
-        """기록만 보고는 완화가 정책상 허용된 것인지 요구를 안 세운 것인지
-        구분되지 않는다 (sca-98k 3/3)."""
         감사 = _감사()
         self._돌린다(
             tmp_path,
@@ -379,9 +374,6 @@ class _그만(Exception):
 
 
 class Test폴백은_요청의_요구를_그대로_넘긴다:
-    """일차에서 세운 경계가 이차로 넘어갈 때 사라지면, 한도 소진이 그대로
-    권한 우회가 된다 (sca-93u)."""
-
     def _폴백(self, tmp_path: Path) -> tuple[FallbackEngine, Any]:
         from engine_support import named
         from test_engine import RecordingEngine, profile_with, 통과정책
@@ -491,8 +483,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert 엔진.built == []
 
     def test_막힌_응답에도_요청_모델이_실린다(self, tmp_path: Path) -> None:
-        """막힌 요청도 기록에 남는다. 그 줄만 모델 칸이 비면 어느 모델의
-        요청이 막혔는지 못 센다 (sca-cr2b)."""
         응답, _, _ = self._돌린다(
             tmp_path,
             model="claude-opus-5",
@@ -520,8 +510,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert 실행 == [1]
 
     def test_감사할_곳이_없으면_완화를_안_받아준다(self, tmp_path: Path) -> None:
-        """이름이 audited downgrade 다. 기록이 안 남는데 완화만 해 주면 그
-        이름이 거짓이 된다 (sca-gpe)."""
         응답, 엔진, 실행 = self._돌린다(
             tmp_path,
             감사=None,
@@ -535,8 +523,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert 엔진.준비호출 == 0
 
     def test_기록이_실패하면_완화를_받아주지_않는다(self, tmp_path: Path) -> None:
-        """audited downgrade 의 근거는 기록이 남았다는 사실이다. 포트가
-        주입됐는지가 아니라 이번 기록이 실제로 남았는지를 본다 (sca-ckm)."""
         감사 = _기록실패감사()
         응답, 엔진, 실행 = self._돌린다(
             tmp_path,
@@ -574,8 +560,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert 실행 == [1]
 
     def test_기록은_prepare_보다_먼저다(self, tmp_path: Path) -> None:
-        """기록이 실행 뒤면 완화 판단이 기록을 근거로 못 선다. 순서를 시험으로
-        고정한다 (sca-ckm 리뷰)."""
         감사 = _감사()
         _, 엔진, _ = self._돌린다(
             tmp_path,
@@ -589,8 +573,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert len(감사.보장기록) == 1
 
     def test_완화_기록은_승인_시점의_사실로_남는다(self, tmp_path: Path) -> None:
-        """기록은 실행 전에 남는다. 실행이 뒤에 실패해도 그 값은 '완화를
-        승인했다' 는 뜻이지 '완화된 채로 끝났다' 가 아니다 (sca-ckm 리뷰)."""
         감사 = _감사()
         self._돌린다(
             tmp_path,
@@ -627,8 +609,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert "감사 기록기" not in 응답.body
 
     def test_도구_외_축도_막는다(self, tmp_path: Path) -> None:
-        """선언한 축을 하나만 강제하면 나머지 둘은 요구해도 그냥 돈다.
-        요구를 세우는 쪽은 세 축이 같은 무게라고 읽는다 (sca-igu)."""
         응답, _, 실행 = self._돌린다(
             tmp_path,
             requirements=ExecutionRequirements(
@@ -708,9 +688,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
 
 
 class Test전환_승인_안내는_요구_충족까지_말한다:
-    """프로브는 '이차가 답하는가' 만 본다. 그것만 보고 승인하면 승인된 폴백이
-    그 요청을 처리할 수 있다는 뜻이 아니게 된다 (sca-42s)."""
-
     def _전환한다(self, tmp_path: Path, 요구: ExecutionRequirements) -> dict[str, Any]:
         from engine_support import named
         from test_engine import FakeCompleted, RecordingEngine, profile_with, request, 통과정책
@@ -756,9 +733,6 @@ class Test전환_승인_안내는_요구_충족까지_말한다:
 
 
 class Test보장_기록에_상관관계_키가_남는다:
-    """폴백·복구 프로브·재시도가 한 요청의 시도라는 것을 집계 쪽에서 알
-    방법이 지금 없다 (sca-4ol)."""
-
     def _돌린다(self, tmp_path: Path, 감사: _감사, **요청: Any) -> None:
         from test_engine import FakeCompleted, RecordingEngine, 통과정책
 
@@ -786,9 +760,6 @@ class Test보장_기록에_상관관계_키가_남는다:
 
 
 class Test폴백_시도도_같은_키로_묶인다:
-    """일차가 한도에 걸려 이차로 넘어간 것은 같은 요청의 다음 시도다. 키가
-    끊기면 집계에서 별개 요청 2건으로 보인다 (sca-4ol)."""
-
     def test_이차로_넘길_때_키를_버리지_않는다(self, tmp_path: Path) -> None:
         from engine_support import named
         from test_engine import RecordingEngine, profile_with, 통과정책
@@ -817,11 +788,7 @@ class Test폴백_시도도_같은_키로_묶인다:
 
 
 class Test허용목록_축은_MCP_차단_단위까지_본다:
-    """--tools 는 내장 도구 집합만 닫는다. 허용목록이 어느 MCP 서버의 도구를
-    하나라도 이름하면 그 서버는 통째로 열린 채 남고(sca-6ewc 실측), 그 서버의
-    나머지 도구는 승인 규칙에만 맡겨진다. 그 턴을 exact_allowlist 로 적으면
-    감사 기록이 실제보다 강하게 남는다 (sca-vo05).
-    """
+    """--tools only closes built-in tools; naming any tool of an MCP server leaves that whole server open."""
 
     def _보장(
         self, tmp_path: Path, names: list[str], mcp_servers: dict[str, Any] | None = None
@@ -877,11 +844,7 @@ class Test허용목록_축은_MCP_차단_단위까지_본다:
 
 
 class Test기동_판정도_MCP_서버를_본다:
-    """기동 점검은 요청이 없어 configured_capabilities 를 본다. 그 값이
-    프로필의 MCP 서버를 안 보면 요청 시 판정(capabilities_for)과 어긋난다 —
-    붙은 서버가 있는 claude 프로필은 요청마다 서버 단위로 내려가는데 기동
-    때는 정확한 허용목록으로 적혔다 (sca-qqtl).
-    """
+    """configured_capabilities must account for profile MCP servers, or it disagrees with capabilities_for."""
 
     def _프로필(self, tmp_path: Path, mcp_servers: dict[str, Any] | None = None) -> Profile:
         return profile_with(

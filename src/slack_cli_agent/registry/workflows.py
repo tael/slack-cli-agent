@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .common import (
-    Rejection,
     RegistryError,
+    Rejection,
     check_capability_names,
     check_keys,
     check_name,

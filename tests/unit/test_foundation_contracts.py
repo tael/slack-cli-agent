@@ -113,11 +113,7 @@ class Test세션의실행환경이영속된다:
 
 
 class Test채널설정키가정식필드다:
-    """W1-C 보고 — 원본이 쓰는 채널 키가 KNOWN_KEYS 에 없어 extra 로 빠졌다.
-
-    문자열 키로 조회하면 오타를 타입 검사로 검출하지 못한다. 원본 bot.py 에서
-    실제로 쓰이는 키를 실측해 정식 필드로 올린다.
-    """
+    """Channel keys in real use are first-class fields; string-key lookups let typos escape type checking."""
 
     def test_원본이쓰는키가필드로읽힌다(self) -> None:
         설정 = ChannelConfig.from_dict(
@@ -139,10 +135,7 @@ class Test채널설정키가정식필드다:
         assert 설정.chat == "quiet"
 
     def test_기본값은원본과같다(self) -> None:
-        """rich 와 progress 만 원본과 다르다. 원본 bot.py 는 한 채널만
-        하드코딩으로 리치로 다뤘고 진행 표시가 없었다. 지금은 markdown 블록이
-        표준이고 거부되면 평문으로 떨어지는 경로도 있어 옵트인으로 둘 이유가
-        없다 (sca-75v, sca-stj)."""
+        """rich and progress default on: markdown blocks are standard and rejection falls back to plain text."""
         설정 = ChannelConfig.from_dict("C1", {})
         assert 설정.session_scope == "thread"
         assert 설정.disclose_mechanism is False
@@ -206,11 +199,12 @@ class Test채널설정키가정식필드다:
         assert 설정.extra == org
 
     def test_mention_only는별도키가아니라extra에만남는다(self) -> None:
-        """I82 — mametchi `mention_only` 는 대체 키가 아니다. 값이 와도 extra 에만
-        남고 응답 판정을 바꾸지 않는다. 2026-11-17 오너 지시로
-        answer_unaddressed 기본값이 켜졌으므로(스레드 답글은 멘션 없이도 답한다)
-        멘션에만 답할 채널은 answer_unaddressed: false 를 명시한다. 최상위
-        멘션 없는 글은 여전히 닫혀 있다."""
+        """`mention_only` is not a replacement key: it stays in extra and does not change response judgment.
+
+        answer_unaddressed defaults on (thread replies answer without a mention),
+        so a mention-only channel sets answer_unaddressed: false. Top-level
+        unmentioned posts stay closed.
+        """
         기본 = ChannelConfig.from_dict("C1", {})
         assert 기본.answer_unaddressed is True
         assert 기본.answer_top_level is False

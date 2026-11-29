@@ -1,9 +1,7 @@
-"""Application — Profile 하나에서 전체 객체 그래프를 만드는 조립 계층.
+"""Application wiring: the layer that builds the whole object graph from one Profile.
 
-여기서 확인하는 것은 "각 부품이 제대로 동작하는가" 가 아니다. 그것은 각
-부품의 시험이 이미 한다. 이 파일이 확인하는 것은 **모듈이 실제로 연결되어
-있는가** 다 — 조립이 틀리면 부품 시험은 전부 통과하는데 프로세스는
-아무 일도 하지 않는다.
+These tests check that the modules are actually connected, not that each part works.
+Wrong wiring passes every component test while the process does nothing.
 """
 
 from __future__ import annotations
@@ -60,11 +58,11 @@ from slack_cli_agent.slack.transcript import CurrentMessage
 
 
 class FakeSlackClient:
-    """슬랙 SDK 대역. 조립이 실제 API 를 부르지 않는 것도 함께 확인한다."""
+    """Slack SDK double; it also shows the assembly never calls the real API."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        # 실제 슬랙은 conversations.open 에 DM 방 ID 를 돌려준다
+        # Real Slack returns the DM channel id from conversations.open.
         self.open_channel = "D_FAKE"
         self.channel_names: dict[str, str] = {}
         self.channel_info_error = ""
@@ -77,8 +75,7 @@ class FakeSlackClient:
             return {"ok": True, "ts": "1.1"}
         return {"ok": True}
 
-    # 시험이 갈아 끼우는 두 개는 이름을 드러낸다. __getattr__ 로만 두면
-    # 없는 이름을 갈아 끼워도 아무 표시가 없다.
+    # Declared explicitly: with only __getattr__, patching a misspelled name would pass silently.
     def auth_test(self, **kwargs: Any) -> dict[str, Any]:
         return self._record("auth_test", **kwargs)
 
@@ -178,7 +175,7 @@ class TestStateSetup:
         assert profile.paths.prompts.is_dir()
 
     def test_생성자만으로는_슬랙을_부르지_않는다(self, profile: Profile, client: FakeSlackClient) -> None:
-        """조립이 네트워크에 매이면 기동 전 점검도 시험도 슬랙 없이는 못 돈다."""
+        """If construction needs the network, neither preflight nor tests can run without Slack."""
         Application(profile, client)
         assert client.calls == []
 
@@ -189,16 +186,13 @@ class TestStateSetup:
         assert client.calls == []
 
     def test_봇_사용자_ID_를_한_번만_조회한다(self, profile: Profile, client: FakeSlackClient) -> None:
-        """접수기와 워커가 같은 값을 쓴다. 매번 조회하면 API 호출이 늘고,
-
-        한 번이라도 실패하면 그 부품만 빈 값을 갖게 돼 자기 메시지 판정이
-        부품마다 달라진다.
+        """One failed lookup would leave a single part with an empty id, so self-message
+        verdicts would differ from part to part.
         """
         application = Application(profile, client)
         application.ingress()
         application.worker()
-        # 판정을 여러 번 유발한다. 조립만으로는 조회가 일어나지 않는다 —
-        # 신원은 처음 판정할 때 한 번 받는다.
+        # Identity is fetched on the first verdict, not at construction, so force several.
         application.identity.is_self({"bot_id": "B_X"})
         application.identity.is_mentioned("<@U_X> 질문")
         assert [name for name, _ in client.calls].count("auth_test") == 1
@@ -213,7 +207,6 @@ class TestStateSetup:
         assert Application(profile, client).settings.max_concurrent == 10
 
     def test_점검과_워커가_같은_동시_실행_상한을_쓴다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """접수 프로세스의 점검이 워커 요청과 한 상한을 나눈다 (A16)."""
         profile = write_profile(tmp_path, settings={"max_concurrent": 1})
         ingress_app = Application(profile, client)
         worker_app = Application(profile, client)
@@ -231,10 +224,10 @@ class TestStateSetup:
 
 
 class TestSingletons:
-    """같은 것을 두 번 요구하면 같은 객체여야 한다.
+    """Asking for the same thing twice must give the same object.
 
-    게이트웨이가 매번 새로 만들어지면 핸들러를 등록한 것과 연결을 맺는 것이
-    서로 다른 객체가 돼, 이벤트가 들어와도 아무 핸들러도 불리지 않는다.
+    A fresh gateway each time would register handlers on one object and connect another,
+    so no handler would ever fire.
     """
 
     def test_게이트웨이는_같은_객체다(self, app: Application) -> None:
@@ -255,8 +248,7 @@ class TestSingletons:
     def test_재기동_요청자는_소유자_판정과_같은_기준이다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """요청자는 OWNER 판정만 인정한다. 컨트롤러는 A7 부터 GENERAL 이라
-        소유자 도구를 받지 않으므로 재기동 요청자도 아니다."""
+        """Only an OWNER verdict counts: a controller is GENERAL and gets no owner tools."""
         app = Application(write_profile(tmp_path, controller_user_ids=["U_PEER"]), client)
         requester_ok = app.worker("w1")._requester_ok
         assert requester_ok is not None
@@ -279,7 +271,7 @@ class TestWiring:
         assert gateway.handler_count("reaction_added") == 1
 
     def test_접수기에_미등록_채널_소유자_호출이_배선된다(self, app: Application) -> None:
-        """기록이 없으면 미등록 채널 멘션이 다시 무응답이 된다."""
+        """Without it, a mention in an unregistered channel goes unanswered again."""
         access = app.ingress()._access
         assert access._notice_log is not None
         assert access._owner_user_id == app._profile.owner_user_id
@@ -287,18 +279,18 @@ class TestWiring:
         assert access._notify_owner is not None
 
     def test_접수기에_스레드_실행기가_배선된다(self, app: Application) -> None:
-        """InlineTaskSpawner 가 들어가면 점검이 소켓 처리기를 막는다."""
+        """An InlineTaskSpawner here would let a review block the socket handler."""
         assert isinstance(app.ingress()._spawn, ThreadTaskSpawner)
 
     def test_워커_서비스에_기동_캐치업이_있다(self, app: Application) -> None:
-        """재기동 중에 온 멘션은 이벤트도 장애 기록도 안 남는다. 기동 때 한 번 훑지
-        않으면 그 요청은 아무 절차로도 안 잡힌다."""
+        """A mention arriving during a restart leaves no event and no failure record, so a
+        startup sweep is the only thing that can pick it up."""
         group = app.worker_services(app.worker())
         assert "startup_catchup" in group.runner_names
 
 
     def test_기동_캐치업_첫_회차는_실행기가_뜨자마자_돈다(self, app: Application) -> None:
-        """워커 명령이 동기 캐치업을 하지 않으므로 이 첫 회차가 기동 캐치업이다."""
+        """The worker command does no synchronous catchup, so this first tick is it."""
         import threading
 
         from slack_cli_agent.reliability.catchup import CatchupReport
@@ -337,7 +329,7 @@ class TestWiring:
         assert app.worker("worker-2")._worker_id == "worker-2"
 
     def test_파이프라인에_리액션_표식이_들어간다(self, app: Application) -> None:
-        """빠지면 처리 중·완료 표식이 아무것도 안 달린다."""
+        """Without it no in-progress or done reaction is ever added."""
         assert app.pipeline()._reactions is not None
 
     def test_파이프라인이_소유자_ID_를_안다(self, app: Application) -> None:
@@ -371,11 +363,9 @@ class TestEngine:
 
 
 class TestNameWiring:
-    """화자 표시 이름과 평문 호칭 이름표가 실제로 이어져 있는가.
+    """Are display names and the plain-handle roster actually connected?
 
-    원본은 사용자 ID 가 아니라 표시 이름을 프롬프트에 넣었고, 평문으로 적은
-    호칭을 진짜 멘션으로 바꾸려면 이름표가 있어야 한다. 연결이 빠지면
-    프롬프트에 ID 가 들어가고 호칭 보정이 한 건도 동작하지 않는다.
+    Without the link the prompt gets raw user ids and no plain handle becomes a real mention.
     """
 
     def test_이름_조회기가_파이프라인에_들어간다(self, app: Application, client: FakeSlackClient) -> None:
@@ -392,7 +382,7 @@ class TestNameWiring:
         assert app.pipeline()._mention_table() == {"홍길동": "U_ASKER"}
 
     def test_소유자_이름이_미리_등록된다(self, app: Application, client: FakeSlackClient) -> None:
-        """소유자는 조회 전에도 이름표에 있어야 한다. 원본도 그랬다."""
+        """The owner must be in the roster before any lookup happens."""
         client.users_info = lambda user: {  # type: ignore[method-assign, assignment, misc]
             "user": {"profile": {"real_name": "주인"}, "name": "owner"}
         }
@@ -438,8 +428,8 @@ class TestChannels:
     def test_등록된_채널의_옛_채널ID_지식이_이름으로_옮겨진다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """등록 전에 쌓인 지식은 채널 ID 이름으로 있다. 조립이 이사 계층을
-        걸지 않으면 그대로 안 읽히고 로그에도 안 남는다 (sca-do8s)."""
+        """Knowledge stored under a channel id before registration stays unread unless the
+        migration layer is wired in."""
         profile.paths.learned.mkdir(parents=True, exist_ok=True)
         (profile.paths.learned / "C_ONE.md").write_text("배운 것", encoding="utf-8")
         profile.paths.responses.mkdir(parents=True, exist_ok=True)
@@ -456,9 +446,9 @@ class TestChannels:
 
 
 class TestReviewReactions:
-    """리액션으로 부검·디버그 추적·서식 점검을 부르는 경로.
+    """Reaction paths that call postmortem, debug trace and format review.
 
-    연결이 빠지면 그 세 점검은 코드에만 있고 아무도 부르지 못한다.
+    Without the wiring those three exist in code and nothing can call them.
     """
 
     def test_허용_리액션에_점검_이모지_셋이_들어간다(self, app: Application) -> None:
@@ -475,7 +465,7 @@ class TestReviewReactions:
         assert called[0].by_user == "U_OWNER"
 
     def test_점검에_진행_표시가_연결된다(self, app: Application) -> None:
-        """부품만 만들고 조립에 안 물리면 점검은 여전히 아무 신호도 안 낸다(sca-tfd)."""
+        """Built but unwired, a review still emits no progress signal."""
         task = app.review_tasks()["dango"]
         표시 = task._progress
         assert isinstance(표시, ReviewProgressPort), 표시
@@ -484,10 +474,9 @@ class TestReviewReactions:
     def test_부검만_부검_모델로_돈다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """마메치 model_for(postmortem=True) 는 프로필 postmortem_model 을 쓴다.
-        디버그 추적과 서식 점검은 model_for(TROUBLESHOOT_CHANNEL) 이라 보고
-        채널 model 이 없으면 기본 model 이다. 소유자용 모델이 아니다
-        (bot.py 9220, 9480)."""
+        """Only the postmortem uses the profile postmortem_model. Debug trace and format
+        review resolve the review channel model and fall back to the default model, which
+        is not an owner model."""
         binary = tmp_path / "bin" / "fake-engine"
         profile = write_profile(tmp_path, primary_engine={
             "type": "claude", "binary": str(binary), "model": "model-a",
@@ -515,9 +504,8 @@ class TestReviewReactions:
     def test_점검_모델은_채널_설정을_고치면_재기동_없이_바뀐다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """review_tasks() 는 처음 부를 때 캐시된다. 모델을 생성 시점에 정하면
-        channels.json 을 고쳐도 점검만 재기동 전까지 옛 모델로 돈다. 마메치
-        run_claude 는 호출할 때마다 model_for 를 부른다."""
+        """review_tasks() is cached on first call, so deciding the model at build time would
+        keep the old model until restart even after channels.json changes."""
         binary = tmp_path / "bin" / "fake-engine"
         profile = write_profile(tmp_path, primary_engine={
             "type": "claude", "binary": str(binary), "model": "model-a",
@@ -533,14 +521,14 @@ class TestReviewReactions:
         assert tasks["pencil2"]._engine.model == "model-ch"
 
     def test_점검_셋_모두에_감사가_연결된다(self, app: Application) -> None:
-        """한 종류만 연결하면 그 종류 말고는 소요 기록이 안 남는다(sca-fy5)."""
+        """Wiring only one kind leaves the other kinds without duration records."""
         for task in app.review_tasks().values():
             assert task._audit is app.audit()
 
     def test_새_세션_ID_를_엔진이_발급한다(self, app: Application) -> None:
-        """세션 ID 형식은 엔진마다 다르다. 밖에서 만들면 지금 세 엔진이 모두
-        UUID 를 받아 우연히 맞을 뿐이고, 형식이 다른 엔진이 들어오면 일반
-        대화가 sca-56y 와 같은 방식으로 깨진다(sca-k6s)."""
+        """The session id format differs per engine. Minting it outside only happens to work
+        because all three current engines accept UUIDs; an engine with another format breaks
+        ordinary conversation."""
         from slack_cli_agent.session.ports import SessionKey
 
         app.engine.new_session_id = lambda: "엔진이-만든-아이디"  # type: ignore[method-assign]
@@ -550,32 +538,32 @@ class TestReviewReactions:
         assert 결정.session_id == "엔진이-만든-아이디"
 
     def test_워커에_감시_큐가_연결된다(self, app: Application) -> None:
-        """안 꽂으면 reclaim 이 감시 중인 메시지에 대기 표식을 덧붙인다(sca-o1e)."""
+        """Without it, reclaim appends a waiting marker to a message already under watch."""
         assert app.worker()._watch_jobs is app.watch_jobs()
 
     def test_감시_확인기에_감사가_연결된다(self, app: Application) -> None:
-        """부품만 만들면 감시가 돌아 본 기록이 한 줄도 안 남는다(sca-j3d)."""
+        """Built but unwired, the watch leaves no record of what it looked at."""
         assert app.watch_checker()._audit is app.audit()
 
     def test_감시_확인기에_중복판정이_연결된다(self, app: Application) -> None:
-        """둘 다 안 꽂으면 _superseded 가 늘 False 라 확인이 도는 사이 올라온
-        본답변과 완료 보고가 둘 다 채널에 남는다(F40/F41)."""
+        """Without both, _superseded is always False and the real answer and the done report
+        both stay in the channel."""
         checker = app.watch_checker()
         assert checker._thread_activity is not None
         assert checker._run_supersede_check is not None
 
     def test_엔진_실행기에_감사가_연결된다(self, app: Application) -> None:
-        """부품만 만들면 보장 기록이 한 줄도 안 남는다(sca-dyb.15 2단계)."""
+        """Built but unwired, the guarantee leaves no record."""
         assert app.engine_runner._audit is app.audit()
 
     def test_중단된_점검_보고기가_접수기_서비스에_들어간다(self, app: Application) -> None:
-        """부품만 만들면 아무도 안 부른다(sca-9bq)."""
+        """Built but unwired, nothing calls it."""
         이름들 = app.ingress_services(lambda 사유: None).runner_names
         assert "stale_review" in 이름들
 
     def test_서식_점검이_실재하는_교정_명령을_받는다(self, app: Application) -> None:
-        """점검 프롬프트가 부르는 명령이 없으면 위반을 찾아도 원 메시지를 못
-        고친다. 2026-09-18 부검까지 "리치" 라는 없는 명령이 박혀 있었다."""
+        """A review prompt that names a command which does not exist finds violations but
+        cannot fix the original message."""
         from slack_cli_agent.cli import SlackCliAgent
 
         명령 = app.rewrite_command()
@@ -587,7 +575,8 @@ class TestReviewReactions:
         target = ReviewTarget(
             channel="C_ONE", ts="1.0", by_user="U_OWNER", channel_name="하나", rich=True
         )
-        # 교정 명령은 원문 기록이 있을 때만 준다. 없으면 알림 미리보기로 덮어쓴다.
+        # The rewrite command is given only with an original-text record; without one it would
+        # overwrite the message with the notification preview.
         프롬프트 = app.review_tasks()["pencil2"].build_prompt(
             target, transcript="", flagged="답변", question="", record={"answer": "답변"}
         )
@@ -596,22 +585,22 @@ class TestReviewReactions:
     def test_교정_명령이_프로필을_읽은_디렉터리를_지정한다(
         self, profile: Profile, client: FakeSlackClient, tmp_path: Path
     ) -> None:
-        """기본 탐색 순서는 환경변수를 보는데, 엔진 하위 프로세스가 그것을
-        들고 있다는 보장이 없다."""
+        """The default search order reads an env var the engine subprocess is not guaranteed
+        to carry."""
         loaded = replace(profile, source_file=tmp_path / "profiles" / "testbot.json")
         명령 = Application(loaded, client).rewrite_command()
-        # 경로에 공백이나 비ASCII 가 들어가도 셸에서 한 인자로 남아야 한다
+        # The path must stay a single shell argument even with spaces or non-ASCII.
         assert f"--profile-dir {shlex.quote(str(tmp_path / 'profiles'))}" in 명령
 
     def test_보고기와_점검이_같은_원장을_본다(self, app: Application) -> None:
-        """따로 만들면 중단 판정 기한이 갈려 도는 점검을 중단으로 알린다."""
+        """Separate ledgers split the stall deadline and report a running review as stalled."""
         보고기 = app.stale_review_reporter()
         assert 보고기._ledger is app.review_tasks()["dango"]._ledger
 
     def test_모르는_이모지는_아무_점검도_부르지_않는다(
         self, app: Application, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """부작용의 부재로만 보면 검출력이 0이다. 호출 자리를 세운다."""
+        """Asserting only the absence of side effects detects nothing, so observe a call site."""
         불린것: list[str] = []
         for 이모지, task in app.review_tasks().items():
             monkeypatch.setattr(task, "run", lambda _t, 이름=이모지: 불린것.append(이름))
@@ -644,23 +633,23 @@ class TestReviewReactions:
     def test_그_밖의_사람이_달면_점검이_안_돈다(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """점검은 소유자 모델과 소유자 권한으로 돌아 비용이 크다 (sca-cg9)."""
+        """A review runs with the owner model and owner permissions, so it is expensive."""
         app = self._점검채널앱(profile, client)
         assert self._부른것(app, monkeypatch, "U_STRANGER") == []
 
     def test_미등록_대화의_신뢰_사용자는_점검을_못_돌린다(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """리액션 경로도 일반 요청과 같은 accepts_request 를 탄다. 채널 파일에
-        DM 항목이 남으면 그 DM 의 신뢰 사용자가 리액션만으로 엔진을 돌릴 수
-        있었다 (sca-gr5n)."""
+        """The reaction path takes the same accepts_request as a normal request. A stale DM
+        entry in the channel file would let that DM trusted user run the engine with nothing
+        but a reaction."""
         app = self._DM앱(profile, client)
         assert self._부른것DM(app, monkeypatch, "U_TRUSTED") == []
 
     def test_소유자는_DM에서도_점검을_돌린다(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """등록 판정을 얹으면서 소유자 DM 까지 막으면 원본보다 좁아진다."""
+        """Adding the registration verdict must not also block the owner DM."""
         app = self._DM앱(profile, client)
         assert self._부른것DM(app, monkeypatch, "U_OWNER") == ["dango"]
 
@@ -688,10 +677,9 @@ class TestReviewReactions:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """자리를 잡은 뒤 권한을 보면 거절될 리액션이 request_timeout_sec 동안
-        스레드와 자리를 붙든다. 원본은 키를 잡은 뒤에만 기다렸다 (A16).
-        접수 경로 전체를 태운다. on_reaction 만 부르면 접수에서 자리를 잡는
-        결함을 못 본다."""
+        """Claiming a slot before checking permission holds the thread and the slot for
+        request_timeout_sec. The whole intake path runs: calling on_reaction alone would
+        miss a slot claimed at intake."""
         import time
 
         from slack_cli_agent.core.spawn import InlineTaskSpawner
@@ -732,7 +720,7 @@ class TestReviewReactions:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """안 도는 것과 이벤트가 안 온 것이 같은 모습이면 원인을 못 가린다."""
+        """Not running must not look the same as an event that never arrived."""
         app = self._점검채널앱(profile, client)
         with caplog.at_level(logging.INFO):
             self._부른것(app, monkeypatch, "U_STRANGER")
@@ -743,7 +731,7 @@ class TestReviewReactions:
     def test_점검이_예외를_내도_밖으로_내보내지_않는다(
         self, app: Application, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """리액션 하나의 실패가 이후 이벤트 처리를 막으면 안 된다."""
+        """One reaction failure must not stop later event handling."""
 
         def boom(target: ReviewTarget) -> None:
             raise RuntimeError("점검 실패")
@@ -752,16 +740,15 @@ class TestReviewReactions:
         with caplog.at_level(logging.ERROR):
             app.on_reaction("brain", "C_ONE", "1.0", "U_OWNER")
 
-        # 삼킨 실패는 아예 안 일어난 것과 구분이 안 된다.
+        # A swallowed failure is indistinguishable from one that never happened.
         assert any("점검 실패" in r.getMessage() for r in caplog.records)
 
 
 class TestConnectionWatch:
-    """연결 감시가 실제로 로그를 보고 있는가.
+    """Is the connection watch actually reading the logs?
 
-    `SocketErrorWatch` 는 `logging.Handler` 다. 어느 로거에 붙이는지는 조립의
-    몫이고, 안 붙이면 소켓이 끊겨도 아무것도 세지 않는다 — 감시가 있는데
-    미발동인 것과 감시가 없는 것이 같은 모습이 된다.
+    `SocketErrorWatch` is a `logging.Handler`, so which logger it joins is the assembly's job;
+    unattached it counts nothing and a dropped socket looks like a watch that never fired.
     """
 
     def test_소켓_라이브러리_로거에_감시를_붙인다(self, app: Application) -> None:
@@ -781,13 +768,14 @@ class TestConnectionWatch:
         app.close()
 
     def test_close_가_감시를_로거에서_뗀다(self, app: Application) -> None:
-        """떼지 않으면 프로세스가 여럿 뜨고 지는 동안 핸들러가 계속 늘어난다."""
+        """Without detaching, handlers pile up as processes come and go."""
         watch = app.connection_watch()
         app.close()
         assert watch not in logging.getLogger("slack_sdk.socket_mode").handlers
 
     def test_감시를_안_만들었으면_close_가_아무것도_안_한다(self, app: Application) -> None:
-        """예외만 안 나면 통과하는 시험은 close 가 남의 핸들러를 떼도 통과한다."""
+        """A test that only checks for no exception passes even if close detaches someone else's
+        handler."""
         logger = logging.getLogger("slack_sdk.socket_mode")
         남의것 = logging.NullHandler()
         logger.addHandler(남의것)
@@ -817,9 +805,9 @@ class TestHealth:
 
 class TestClose:
     def test_close_가_DB_연결을_닫는다(self, app: Application) -> None:
-        """`connect()` 를 다시 부르면 새 연결이 열리므로 그것으로는 못 본다.
+        """Calling `connect()` again opens a new connection, so that cannot show it.
 
-        닫혔는지는 앞서 얻은 커넥션 객체로 확인한다.
+        Use the connection object obtained earlier instead.
         """
         conn = app.database.connect()
         app.close()
@@ -832,10 +820,9 @@ class TestClose:
 
 
 class TestRoster:
-    """계정 핸들과 실명을 잇는 명부가 조립되고 프롬프트에 알려지는가.
+    """Is the handle-to-real-name roster assembled and made known to the prompt?
 
-    명부 갱신기를 만들기만 하고 어디서도 돌리지 않으면 파일이 생기지 않고,
-    프롬프트 절은 늘 빈 문자열을 낸다. 만든 것과 연결된 것은 다르다.
+    Building the updater and never running it leaves no file, and the prompt section stays empty.
     """
 
     def test_프롬프트_절에_명부가_들어_있다(self, tmp_path: Path) -> None:
@@ -856,8 +843,8 @@ class TestRoster:
         assert app.roster_refresher()._interval_sec == app.settings.roster_refresh_sec
 
     def test_갱신기를_매번_새로_만들지_않는다(self, tmp_path: Path) -> None:
-        """주기 실행기가 매번 새로 만들어지면 시작한 객체와 정지시키는 객체가
-        달라져, 정지를 요청해도 먼저 시작된 스레드가 계속 실행된다."""
+        """A new periodic runner each time would start one object and stop another, leaving the
+        thread that started first still running."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert app.roster_refresher() is app.roster_refresher()
 
@@ -868,7 +855,7 @@ class TestRoster:
         assert not any(name == "users_list" for name, _ in client.calls)
 
     def test_close가_갱신기를_정지시킨다(self, tmp_path: Path) -> None:
-        """정지시키지 않으면 데몬 스레드가 프로세스 종료까지 슬랙을 계속 호출한다."""
+        """Without a stop, the daemon thread keeps calling Slack until the process exits."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         refresher = app.roster_refresher()
         refresher.start()
@@ -878,11 +865,10 @@ class TestRoster:
 
 
 class TestSlowReport:
-    """느린 요청 보고기가 조립돼 파이프라인에 들어가는가.
+    """Is the slow-request reporter assembled and put into the pipeline?
 
-    만들기만 하고 파이프라인에 안 넣으면 어떤 요청도 그 경로를 지나지 않는다.
-    소요 시간이 기준값을 넘어도 원인 분해가 올라가지 않고, 나중에는 소요
-    시간 숫자만 남는다.
+    Built but left out of the pipeline, no request passes that path, so no breakdown is reported
+    even past the threshold.
     """
 
     def test_파이프라인이_보고기를_받는다(self, tmp_path: Path) -> None:
@@ -897,8 +883,8 @@ class TestSlowReport:
         assert reporter._troubleshoot_channel == "C_REPORT"
 
     def test_보고_채널이_없어도_조립된다(self, tmp_path: Path) -> None:
-        """범용 패키지라 보고 채널이 없는 프로필이 정상이다. 그때는 보고기가
-        기준값 판정 전에 조용히 넘어간다."""
+        """A profile with no report channel is normal for a general package; the reporter then
+        returns quietly before the threshold verdict."""
         profile = write_profile(tmp_path, troubleshoot_channel="")
         app = Application.from_profile(profile, client=FakeSlackClient())
         reporter = app.pipeline()._slow_reporter
@@ -912,9 +898,8 @@ class TestSlowReport:
         assert reporter._settings.slow_report_sec == app.settings.slow_report_sec
 
     def test_세션_컨텍스트_계산기가_조립된다(self, tmp_path: Path) -> None:
-        """계산기를 안 넣으면 사용량 표에 "세션" 행이 아예 없다. 그러면 그
-        세션이 다음 요청에서 컨텍스트 부족으로 막힐지를 보고에서 미리 확인할
-        수 없다."""
+        """Without the calculator the usage table has no session row, so the report cannot show
+        in advance whether the next request will hit the context limit."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         reporter = app.pipeline()._slow_reporter
         assert reporter is not None
@@ -930,8 +915,8 @@ class TestSlowReport:
         assert calculator.compute(app.transcript_reader(), "없는세션", model="모델A").limit == 200000
 
     def test_사용량_노출_채널이_설정에서_온다(self, tmp_path: Path) -> None:
-        """프로필 JSON 의 목록이 frozenset 으로 들어가야 이 행이 실제로
-        나온다. 기본값은 빈 집합이라 아무 프로필에서도 안 나온다."""
+        """The profile JSON list must arrive as a frozenset for this row to appear; the default
+        is an empty set, so it would appear for no profile."""
         profile = write_profile(
             tmp_path, troubleshoot_channel="C_REPORT", settings={"owner_only_channels": ["C_REPORT"]},
         )
@@ -945,10 +930,10 @@ class TestSlowReport:
 
 
 class Test응답엔진별_기록_리더:
-    """fallback 이 걸린 응답의 보고가 어느 엔진의 기록을 보는가.
+    """Whose records does the report of a fallback response read?
 
-    형식도 경로도 엔진마다 다르다. primary 하나로 고정하면 secondary 가 만든
-    응답의 구간 분해와 사용량 행이 빈 채로 올라간다.
+    Format and path differ per engine. Fixing on primary leaves the phase breakdown and usage
+    rows of a secondary response empty.
     """
 
     def _profile(self, tmp_path: Path) -> Profile:
@@ -966,17 +951,17 @@ class Test응답엔진별_기록_리더:
         assert isinstance(app.transcript_reader("codex"), CodexTranscriptReader)
 
     def test_프로필에_없는_엔진이면_빈_리더다(self, tmp_path: Path) -> None:
-        """예외를 내면 이미 끝난 요청의 보고가 통째로 날아간다. 그렇다고 primary
-        리더로 돌리면 다른 엔진의 숫자를 이 엔진 것으로 내놓는다."""
+        """Raising would lose the whole report of a finished request, and using the primary
+        reader would present another engine's numbers as this engine's."""
         app = Application(self._profile(tmp_path), FakeSlackClient())
-        # 등록된 이름을 쓰면 이 시험이 그 리더가 생기는 순간 조용히 뜻을 잃는다.
+        # A registered name would make this test silently meaningless once that reader exists.
         reader = app.transcript_reader("등록되지않은엔진")
         assert isinstance(reader, NullTranscriptReader)
         assert reader.read("어떤세션") == []
 
     def test_같은_엔진은_리더를_다시_만들지_않는다(self, tmp_path: Path) -> None:
-        """구간 분해와 사용량 행이 같은 기록을 본다. 매번 새로 만들면 같은
-        파일을 두 번 읽는다."""
+        """The phase breakdown and the usage row read the same record; a new reader each time
+        reads the same file twice."""
         app = Application(self._profile(tmp_path), FakeSlackClient())
         assert app.transcript_reader("codex") is app.transcript_reader("codex")
 
@@ -986,10 +971,10 @@ class Test응답엔진별_기록_리더:
 
 
 class Test엔진환경격리연결:
-    """엔진 실행기가 환경 격리 정책을 받는가.
+    """Does the engine runner receive the environment isolation policy?
 
-    안 받으면 엔진 하위 프로세스가 부모 환경을 통째로 물려받는다. 슬랙
-    토큰과 다른 엔진의 자격증명이 그대로 넘어간다.
+    Without it the engine subprocess inherits the whole parent environment, Slack token and
+    other engines' credentials included.
     """
 
     def _fallback_profile(self, tmp_path: Path) -> Profile:
@@ -998,7 +983,7 @@ class Test엔진환경격리연결:
         )
 
     def test_실행기에_정책을_박지_않는다(self, tmp_path: Path) -> None:
-        """실행기에 하나를 박으면 2차 엔진도 1차의 home 으로 돈다."""
+        """One policy baked into the runner would run the secondary engine on the primary home."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert app.engine_runner._environment_policy is None
 
@@ -1025,9 +1010,9 @@ class Test엔진환경격리연결:
 
 
 class Test지울문구가드연결:
-    """설정한 문구로 시작하는 줄을 지우는 가드가 조립에 들어가는가.
+    """Is the guard that drops lines starting with a configured phrase in the assembly?
 
-    가드를 만들어도 파이프라인에 안 넣으면 그 문구가 답변에 그대로 나간다.
+    Built but left out of the pipeline, the phrase goes out in the reply as is.
     """
 
     def test_가드가_파이프라인에_들어간다(self, tmp_path: Path) -> None:
@@ -1046,7 +1031,9 @@ class Test지울문구가드연결:
 
 
 class Test비유교정가드연결:
-    """비유 교정 가드가 조립에 들어가고 채널의 잡담 판정을 매 요청 읽는가 (B9)."""
+    """Is the metaphor guard in the assembly, and is the channel small-talk verdict read per
+    request?
+    """
 
     def test_가드가_파이프라인에_들어간다(self, tmp_path: Path) -> None:
         from slack_cli_agent.guard.figurative import FigurativeGuard
@@ -1088,7 +1075,7 @@ class Test비유교정가드연결:
 
 
 class Test함께있는사람연결:
-    """참여자 추출기와 프롬프트 섹션이 조립에 들어가는가."""
+    """Are the participant extractor and its prompt section in the assembly?"""
 
     def test_섹션이_조립에_들어간다(self, tmp_path: Path) -> None:
         from slack_cli_agent.prompt.sections import PresentPeopleSection
@@ -1108,9 +1095,9 @@ class Test함께있는사람연결:
 
 
 class Test발송전재확인연결:
-    """발송 직전 스레드 재확인이 조립에 들어가는가.
+    """Is the pre-send thread recheck in the assembly?
 
-    안 들어가면 답을 만드는 사이 달린 말을 못 보고 그대로 올린다.
+    Without it, words added while the answer is built are missed and the answer posts anyway.
     """
 
     def test_파이프라인이_재확인기를_받는다(self, tmp_path: Path) -> None:
@@ -1122,19 +1109,19 @@ class Test발송전재확인연결:
         assert app.pipeline()._consumption is not None
 
     def test_소화_기록은_같은_객체를_공유한다(self, tmp_path: Path) -> None:
-        """대기줄과 발송 전 재확인이 같은 기록을 봐야 한다.
+        """The queue and the pre-send recheck must share one consumed record.
 
-        따로 만들면 재확인이 흡수한 말을 대기줄이 또 돌려 같은 답이 두 번
-        올라간다.
+        Separate records let the queue replay what the recheck absorbed, posting the same
+        answer twice.
         """
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert app.consumption is app.pipeline()._consumption
 
 
 class Test상태기록연결:
-    """프로세스 상태를 파일로 내려 적는 경로가 조립에 있는가.
+    """Is there a path that writes process state down to a file?
 
-    없으면 밖에서 지금 몇 건이 진행 중인지, 종료 중인지 볼 방법이 없다.
+    Without it nothing outside can see how many requests are in flight, or that it is shutting down.
     """
 
     def test_기록기가_상태_파일에_쓴다(self, tmp_path: Path) -> None:
@@ -1145,7 +1132,7 @@ class Test상태기록연결:
         assert "uptime_sec" in written
 
     def test_진행중_건수가_워커와_같은_카운터다(self, tmp_path: Path) -> None:
-        """워커가 따로 카운터를 만들면 상태 파일이 늘 0 으로 남는다."""
+        """A separate counter in the worker leaves the state file at zero forever."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert app.worker().inflight is app.inflight
 
@@ -1156,10 +1143,10 @@ class Test상태기록연결:
 
 
 class Test감시큐연결:
-    """지켜보겠다는 약속을 등록할 큐가 파이프라인에 들어가는가.
+    """Is the queue that registers watch promises in the pipeline?
 
-    안 들어가면 가드가 `[[WATCH:]]` 태그를 뽑아내도 넣을 곳이 없어, 지켜보겠다는
-    답만 나가고 실제 확인은 아무도 하지 않는다.
+    Without it the guard extracts `[[WATCH:]]` tags with nowhere to put them, so only the promise
+    goes out and nobody checks.
     """
 
     def test_파이프라인이_감시큐를_받는다(self, tmp_path: Path) -> None:
@@ -1167,15 +1154,15 @@ class Test감시큐연결:
         assert app.pipeline()._watch_queue is not None
 
     def test_상태기록과_같은_큐를_본다(self, tmp_path: Path) -> None:
-        """따로 만들면 등록한 건수와 상태 파일에 적히는 건수가 어긋난다."""
+        """Separate queues make the registered count and the state file disagree."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert app.pipeline()._watch_queue is app.watch_jobs()
 
 
 class Test감시확인연결:
-    """등록된 감시 건을 실제로 확인하는 경로가 조립에 있는가.
+    """Is there a path that actually checks registered watches?
 
-    등록만 되고 확인이 없으면 그 큐는 계속 늘어나기만 하고 아무도 보고하지 않는다.
+    Registration without a check only grows the queue and nobody ever reports.
     """
 
     def test_확인기가_등록과_같은_큐를_본다(self, tmp_path: Path) -> None:
@@ -1194,20 +1181,20 @@ class Test감시확인연결:
         assert runner._interval_sec == app.settings.watch_check_interval_sec
 
     def test_확인실행은_등록시점_권한을_이어받는다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """확인 프롬프트를 어느 권한으로 돌릴지는 등록할 때 정해진 값이다.
+        """The trust level a check prompt runs with is fixed at registration time.
 
-        여기서 일반 권한으로 낮추면 소유자만 쓸 수 있는 도구로 등록된 건이
-        확인 단계에서 조회에 실패한다.
+        Downgrading to general here makes a watch registered with owner-only tools fail its
+        lookups at check time.
         """
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        # 시스템 프롬프트 본문은 이 시험의 대상이 아니다. 프롬프트 파일 준비가
-        # 없으면 조립이 아니라 파일 읽기에서 끝나므로 조립기를 대역으로 바꾼다.
+        # Without prompt files the run ends at file reading rather than assembly, so the
+        # composer is replaced by a double.
         app._composer = lambda: _프롬프트조립대역()  # type: ignore[method-assign]
-        # `engine_runner` 는 호출할 때마다 새 실행기를 만드는 속성이라 그 객체에
-        # 대입해도 다음 호출에는 남지 않는다. 클래스 쪽을 바꾼다.
+        # `engine_runner` builds a new runner per call, so assigning to the returned object
+        # does not survive; patch the class instead.
         보낸요청: list[Any] = []
         monkeypatch.setattr(
             EngineRunner, "run",
@@ -1222,16 +1209,16 @@ class Test감시확인연결:
         assert 보낸요청[0].trust_level is TrustLevel.OWNER
 
     def test_확인실행은_새_세션으로_돈다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """확인은 등록보다 한참 뒤에 일어난다. 그 사이 원래 대화 세션은
-        만료됐을 수 있어, 이어받기를 시도하면 그 실행 자체가 실패한다."""
+        """A check happens long after registration, when the original session may have expired,
+        so attempting to resume would fail the run itself."""
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        # 시스템 프롬프트 본문은 이 시험의 대상이 아니다. 프롬프트 파일 준비가
-        # 없으면 조립이 아니라 파일 읽기에서 끝나므로 조립기를 대역으로 바꾼다.
+        # Without prompt files the run ends at file reading rather than assembly, so the
+        # composer is replaced by a double.
         app._composer = lambda: _프롬프트조립대역()  # type: ignore[method-assign]
-        # `engine_runner` 는 호출할 때마다 새 실행기를 만드는 속성이라 그 객체에
-        # 대입해도 다음 호출에는 남지 않는다. 클래스 쪽을 바꾼다.
+        # `engine_runner` builds a new runner per call, so assigning to the returned object
+        # does not survive; patch the class instead.
         보낸요청: list[Any] = []
         monkeypatch.setattr(
             EngineRunner, "run",
@@ -1247,9 +1234,9 @@ class Test감시확인연결:
         assert 보낸요청[0].prompt.find("배포 확인") >= 0
 
     def test_확인실행은_배치로_표시된다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """감시 확인은 아무도 기다리지 않는다. 사람이 기다리는 요청으로
-        표시하면 폴백 복구 프로브를 대신 써 버려, 그 프로브가 실패했을 때
-        직후의 사람 요청이 주기 내내 복구 혜택을 못 받는다.
+        """Nobody waits on a watch check. Marking it as a waited-on request consumes the fallback
+        recovery probe, so a human request right after a failed probe gets no recovery benefit
+        for the whole cycle.
         """
         from slack_cli_agent.engine.base import CallOrigin
         from slack_cli_agent.reliability.watchjobs import WatchJob
@@ -1272,9 +1259,8 @@ class Test감시확인연결:
         assert 받은 == [CallOrigin.BACKGROUND]
 
     def test_확인실행의_세션_id는_엔진이_만든다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """직접 만들면 그 형식이 CLI 와 어긋나도 아무도 모른다. 실제로
-        uuid4().hex 를 써서 클로드가 "Invalid session ID" 로 매번 거부했고,
-        감시 확인이 한 번도 성공한 적이 없었다(sca-56y).
+        """A hand-made session id can mismatch the CLI format with nobody noticing: claude
+        rejects such an id with "Invalid session ID".
         """
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
@@ -1299,13 +1285,11 @@ class Test감시확인연결:
         assert 받은요청[0].session_id == "엔진이-만든-값"
 
     def test_확인실행에_읽기_도구가_들어간다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """조회하라고 시켜 놓고 조회할 도구를 안 준 적이 있다. allowed_tools
-        를 안 넘기면 기본값이 빈 튜플이고, 그것은 금지가 아니라 금지의 부재라
-        아무 경계도 안 걸린 턴이 된다(sca-6ewc).
+        """Omitting allowed_tools leaves the default empty tuple, which is the absence of a
+        limit rather than a limit, so the turn runs with no boundary at all.
 
-        도구 목록이 실제로 강제되는 것은 클로드뿐이다. codex 와 gemini 는
-        allowed_tools 를 읽지 않아 이 값이 그쪽에서는 아무 효과가 없다
-        (sca-dyb.11). 이 시험이 보장하는 것은 요청 객체의 내용까지다.
+        Only claude actually enforces the list; codex and gemini do not read allowed_tools.
+        This test covers the contents of the request object.
         """
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
@@ -1325,8 +1309,8 @@ class Test감시확인연결:
         assert "Read" in 보낸요청[0].tools.names
 
     def test_확인실행에도_실행_보장_요구가_붙는다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """감시 확인은 파이프라인을 안 거친다. 여기서 요구를 안 세우면 이
-        경로의 도구 권한만 아무도 강제하지 않는다 (sca-98k)."""
+        """A watch check skips the pipeline, so without a requirement here nothing enforces tool
+        permissions on this path."""
         from slack_cli_agent.engine.capability import ToolRestriction
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
@@ -1346,8 +1330,8 @@ class Test감시확인연결:
         assert 보낸요청[0].requirements.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
     def test_확인실행에도_요청_상관관계_키가_붙는다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """감시 확인도 엔진 실행이라 capability 기록이 남는다. 키가 없으면
-        어느 감시의 확인인지 집계에서 안 갈린다 (sca-4ol)."""
+        """A watch check is an engine run and leaves capability records; without a key those
+        records cannot be split by which watch was checked."""
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
@@ -1368,8 +1352,8 @@ class Test감시확인연결:
     def test_확인실행은_소유자_추가_도구와_스킬을_안_준다(
         self, tmp_path: Path, monkeypatch: Any
     ) -> None:
-        """확인은 조회만 한다. 소유자 권한으로 등록된 감시라도 확인 턴에
-        쓰기 도구가 들어가면 그 턴이 새로 일을 벌일 수 있다.
+        """A check only reads. Write tools on a watch registered with owner permissions would let
+        that turn start new work.
         """
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.reliability.watchjobs import WatchJob
@@ -1394,8 +1378,8 @@ class Test감시확인연결:
     def test_확인실행이_평상시와_같은_읽기_범위를_받는다(
         self, tmp_path: Path, monkeypatch: Any
     ) -> None:
-        """readable_dirs 가 비면 엔진이 그 경로를 못 읽는다. 평상시 경로
-        (pipeline)는 persona 와 prompts 를 넘긴다.
+        """Empty readable_dirs means the engine cannot read those paths; the ordinary path
+        (pipeline) passes persona and prompts.
         """
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
@@ -1416,7 +1400,7 @@ class Test감시확인연결:
 
 
 class _프롬프트조립대역:
-    """받은 맥락을 남긴다. 무엇을 넘겼는지 보려면 결과 문자열만으로는 안 된다."""
+    """Records the context it was given; the result string alone does not show what was passed."""
 
     def __init__(self) -> None:
         self.받은맥락: list[Any] = []
@@ -1426,7 +1410,7 @@ class _프롬프트조립대역:
         return "시스템 프롬프트"
 
     def compose_with_report(self, ctx: Any) -> tuple[str, Any]:
-        """실물과 같은 진입점을 갖는다. 파이프라인이 부르는 것이 이쪽이다."""
+        """Same entry point as the real composer; this is what the pipeline calls."""
         from slack_cli_agent.prompt.composer import PromptBudgetReport
 
         text = self.compose(ctx)
@@ -1440,12 +1424,10 @@ class _프롬프트조립대역:
 
 
 class Test자기메시지판정:
-    """이 봇의 말과 다른 봇의 말을 가르는 판정.
+    """Telling this bot's words from another bot's words.
 
-    같은 채널에 다른 슬랙 봇이 함께 답한다. `bot_id` 가 있다는 것만으로 이
-    봇의 말로 보면, 다른 봇의 답이 이 봇의 답으로 세어져 캐치업이 실제
-    미응답 멘션을 복구 대상에서 뺀다. 원본 `bot.py` 의 `is_self()` 가 같은
-    사고로 고쳐진 부분이다.
+    Other Slack bots answer in the same channel. Treating any message with a `bot_id` as ours
+    counts their answers as ours, and catchup then drops genuinely unanswered mentions.
     """
 
     @staticmethod
@@ -1481,16 +1463,12 @@ class Test자기메시지판정:
     def test_신원을_모르면_어떤_봇의_말도_이봇의_말로_보지_않는다(
         self, app: Application, client: FakeSlackClient
     ) -> None:
-        """판정 근거가 없을 때 `bot_id` 유무로 보면 다른 봇의 답이 이 봇의 답이 된다.
+        """With no basis for the verdict, going by `bot_id` makes another bot's answer ours.
 
-        원본 `bot.py` 는 이 경우 `bool(msg.get("bot_id"))` 로 돌아가는데, 그것이
-        바로 2026-09-02 에 사고를 낸 예전 방식이다. 조회가 한 번 실패한 직후
-        캐치업이 돌면 같은 오판이 그대로 재현된다.
-
-        오판의 두 방향 중 방어가 있는 쪽으로 기운다. 이 봇의 답을 남의 것으로
-        보면 캐치업이 재등록을 시도하지만 jobs 표의 `(channel, message_ts)`
-        유일 제약이 그 중복을 막는다. 반대 방향은 막는 것이 없어 미응답 멘션이
-        복구 대상에서 빠진 채 그대로 유실된다.
+        Of the two directions of error, lean to the defended one. Taking our own answer for
+        someone else's makes catchup try to re-register, which the jobs `(channel, message_ts)`
+        unique constraint blocks. Nothing blocks the other direction, and an unanswered mention
+        is lost.
         """
         self._조회가실패한다(client)
         assert app._is_self_message({"bot_id": "B_ANY"}) is False
@@ -1500,7 +1478,7 @@ class Test자기메시지판정:
     def test_신원조회_실패를_영구히_캐시하지_않는다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """한 번 실패했다고 그 결과를 계속 쓰면 일시 장애가 영구 오판이 된다."""
+        """Keeping one failed result forever turns a transient outage into a permanent error."""
         시각 = [0.0]
         실패중 = [True]
 
@@ -1523,7 +1501,7 @@ class Test자기메시지판정:
     def test_실패_직후에는_재조회하지_않는다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """판정마다 재조회하면 장애가 이어지는 동안 요청 수만큼 API 호출이 늘어난다."""
+        """Re-looking up per verdict multiplies API calls by request count during an outage."""
         self._조회가실패한다(client)
         application = Application(profile, client, clock=lambda: 0.0)
         for _ in range(3):
@@ -1532,7 +1510,7 @@ class Test자기메시지판정:
         application.close()
 
     def test_신원조회는_한번만_한다(self, app: Application, client: FakeSlackClient) -> None:
-        """판정마다 조회하면 요청 수만큼 API 호출이 늘어난다."""
+        """Looking up per verdict multiplies API calls by request count."""
         app._is_self_message({"bot_id": "B_X"})
         app._is_self_message({"user": "U_Y"})
         assert [name for name, _ in client.calls].count("auth_test") == 1
@@ -1540,26 +1518,25 @@ class Test자기메시지판정:
 
 
 class Test신원판정연결:
-    """같은 판정을 여러 부품이 각자 들고 있으면 조립이 일부에만 값을 준다.
+    """One verdict held by several parts lets the assembly hand the value to only some of them.
 
-    실제로 그랬다. `TranscriptBuilder` 는 `bot_id` 도 `bot_user_id` 도 못 받았고
-    `EventListener` 는 `bot_user_id` 만 받았다. 둘 다 생성자 기본값이 빈
-    문자열이라 조용히 예전 판정으로 돌아갔고, 부품 시험은 전부 통과했다.
+    Constructor defaults are empty strings, so a part that is not given the identity falls back
+    to the old verdict quietly while its own component tests all pass.
     """
 
     def test_대화록_복원이_조립의_신원을_쓴다(self, app: Application) -> None:
-        """다른 봇의 말이 이 봇의 말로 대화록에 적히면 화자 표시가 어긋난다."""
+        """Another bot's words recorded as ours misattribute the speaker in the transcript."""
         assert app._transcript_builder()._identity is app.identity
         app.close()
 
     def test_이벤트_수신이_조립의_신원을_쓴다(self, app: Application) -> None:
-        """다른 봇만 있는 스레드를 이 봇이 이미 참여한 것으로 보면 끼어든다."""
+        """Taking a thread with only other bots as one we already joined makes us barge in."""
         listener = app.ingress()._listener
         assert listener._identity is app.identity
         app.close()
 
     def test_봇자신의_판정도_같은_신원을_쓴다(self, app: Application) -> None:
-        """판정 근거가 부품마다 다르면 같은 메시지에 서로 다른 답이 나온다."""
+        """Different bases per part give different answers for the same message."""
         client = app._client
         client.auth_test = lambda **kwargs: {  # type: ignore[method-assign, assignment, misc]
             "ok": True, "user_id": "U_ME", "bot_id": "B_ME",
@@ -1570,16 +1547,16 @@ class Test신원판정연결:
         app.close()
 
     def test_같은_신원_객체를_되풀이_쓴다(self, app: Application) -> None:
-        """부품마다 새로 만들면 조회가 그 수만큼 일어나고 실패가 갈린다."""
+        """A new identity per part multiplies lookups and splits failures."""
         assert app.identity is app.identity
         app.close()
 
 
 class Test연결감시연결:
-    """소켓 오류를 세는 것과 그 값을 보고 판정하는 것은 다르다.
+    """Counting socket errors and judging on that count are different things.
 
-    `SocketErrorWatch` 를 로거에 붙여도 `HealthMonitor.check()` 를 부르는
-    경로가 없으면 상한을 넘어도 재기동이 발화하지 않는다.
+    With `SocketErrorWatch` on the logger but nothing calling `HealthMonitor.check()`, passing
+    the threshold never fires a restart.
     """
 
     def test_감시_주기실행기를_만든다(self, app: Application) -> None:
@@ -1595,18 +1572,18 @@ class Test연결감시연결:
         application.close()
 
     def test_같은_점검기를_되풀이_쓴다(self, app: Application) -> None:
-        """회차마다 새로 만들면 끊김 시작 시각을 잃어 복구 판정이 안 나온다."""
+        """A new monitor per tick loses the outage start time, so recovery is never found."""
         runner = app.health_runner(lambda reason: None)
         assert app.health_runner(lambda reason: None) is runner
         app.close()
 
     def test_한_회차가_재기동까지_이어진다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """실행기를 만드는 것과 그것이 판정과 재기동을 부르는 것은 다르다."""
+        """Building the runner and having it call the verdict and the restart are different."""
         profile = write_profile(tmp_path, settings={"socket_error_limit": 1})
         application = Application(profile, client)
         사유: list[str] = []
         runner = application.health_runner(사유.append)
-        # 소켓 오류를 상한만큼 기록해 둔다. 감시 핸들러는 로거에 붙어 있다.
+        # The watch handler sits on the logger, so logging errors is what feeds it.
         watch = application.connection_watch()
         watch.emit(logging.LogRecord("x", logging.ERROR, "f", 1, "on_error invoked", None, None))
         runner._task()
@@ -1616,10 +1593,10 @@ class Test연결감시연결:
     def test_접수_감시는_복구를_소유자에게_보고하지_않는다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """복구 보고는 워커 catchup_retry 한 경로뿐이어야 한다. 접수 감시도
-        같은 전이를 보지만(각자 프로세스의 OutageTracker), 여기서도 보고하면
-        복구 보고가 두 번 나가 서로 어긋난다. 접수 감시는 소켓 기록만 비우고
-        RECOVERED 는 삼킨다 — health_runner 가 반환값을 버리기 때문."""
+        """Recovery must be reported on the worker catchup_retry path only. Intake watch sees the
+        same transition through its own OutageTracker, so reporting here would send two recovery
+        reports that disagree. Intake watch clears the socket record and swallows RECOVERED,
+        which works because health_runner discards the return value."""
         닿는다 = [True]
         application = Application(write_profile(tmp_path), client)
         application._slack_reachable = lambda: 닿는다[0]  # type: ignore[method-assign]
@@ -1629,18 +1606,18 @@ class Test연결감시연결:
         닿는다[0] = False
         runner._task()
         닿는다[0] = True
-        runner._task()  # 복구 회차 — 접수 감시는 보고하지 않는다
+        runner._task()  # recovery tick; intake watch must not report it
         복구보고 = [
             kwargs
             for 이름, kwargs in client.calls
             if 이름 == "chat_postMessage" and "연결 복구" in str(kwargs)
         ]
         assert 복구보고 == [], 복구보고
-        assert 사유 == [], 사유  # 복구는 재기동도 아니다
+        assert 사유 == [], 사유  # recovery is not a restart either
         application.close()
 
     def test_재기동은_처리중인_요청이_끝나기를_기다린다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """진행 중인 건을 버리고 나가면 그 요청은 답 없이 사라진다."""
+        """Leaving with requests in flight makes those requests vanish unanswered."""
         profile = write_profile(tmp_path, settings={"shutdown_grace_sec": 1})
         application = Application(profile, client)
         application.inflight.enter()
@@ -1660,17 +1637,17 @@ class Test연결감시연결:
         app.close()
 
     def test_재기동_전에_종료중임을_상태기록에_남긴다(self, app: Application) -> None:
-        """상태 파일만 보는 쪽이 멎은 프로세스와 재기동 중인 것을 구분해야 한다."""
+        """Whoever reads only the state file must tell a stalled process from a restarting one."""
         app.self_restarter(exit_process=lambda code: None)("소켓 오류 9건")
         assert app._shutting_down is True
         app.close()
 
 
 class Test실패건재등록상한연결:
-    """접수와 워커가 재시도 상한을 실제로 받는가.
+    """Do intake and worker actually receive the retry limit?
 
-    모듈에 상한을 받는 자리를 만든 것과 조립이 그 값을 넘기는 것은 다르다.
-    안 넘기면 계속 실패하는 요청이 재전달마다 되살아난다.
+    A place to receive the limit is not the same as the assembly passing it. Without it a request
+    that keeps failing revives on every redelivery.
     """
 
     def test_접수가_설정된_상한을_받는다(self, tmp_path: Path, client: FakeSlackClient) -> None:
@@ -1681,11 +1658,11 @@ class Test실패건재등록상한연결:
 
 
 class Test끝난작업정리연결:
-    """끝난 작업을 지우는 경로가 있는가.
+    """Is there a path that deletes finished jobs?
 
-    `purge_finished()` 는 있지만 부르는 곳이 없으면 jobs 표가 계속 커진다.
-    지우는 기준 시각은 캐치업 창보다 커야 한다 — 그보다 짧게 잡으면 캐치업이
-    이미 답한 메시지를 미응답으로 보고 다시 등록해 같은 답이 두 번 나간다.
+    `purge_finished()` exists, but with no caller the jobs table keeps growing. The retention must
+    exceed the catchup window: shorter, and catchup takes an already answered message for an
+    unanswered one and re-registers it, so the same answer goes out twice.
     """
 
     def test_정리_주기실행기를_만든다(self, app: Application) -> None:
@@ -1717,23 +1694,22 @@ class Test끝난작업정리연결:
         application.close()
 
     def test_보관기간은_캐치업_최대창보다_길다(self, app: Application) -> None:
-        """짧으면 이미 답한 메시지를 캐치업이 미응답으로 보고 다시 등록한다."""
+        """Shorter, and catchup takes an already answered message as unanswered and re-registers."""
         assert app.settings.job_retention_sec > app.settings.catchup_max_window_sec
         app.close()
 
 
 class Test폴백엔진연결:
-    """폴백이 실제 요청 경로에서 도는가.
+    """Does the fallback run on the real request path?
 
-    `FallbackEngine` 을 만드는 것과 요청이 그 `run()` 을 거치는 것은 다르다.
-    실행기를 파이프라인에 그대로 넘기면 감싼 의미가 없어, 한도 소진 때 대체
-    엔진 전환과 상태 기록이 일어나지 않는다.
+    Building `FallbackEngine` and having a request pass its `run()` are different. Passing the raw
+    runner to the pipeline defeats the wrapper, so quota exhaustion triggers no switch to the
+    secondary engine and no state record.
     """
 
     @staticmethod
     def _폴백있는프로필(tmp_path: Path) -> Profile:
-        # 1차와 다른 경로를 쓴다. 같은 경로면 어느 엔진이 실행됐는지 명령만 보고
-        # 가릴 수 없다.
+        # A different path from the primary, or the command alone cannot tell which engine ran.
         binary = tmp_path / "bin" / "fake-codex"
         binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -1752,13 +1728,13 @@ class Test폴백엔진연결:
         application.close()
 
     def test_파이프라인이_그_부품을_받는다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """만드는 것과 요청 경로에 연결하는 것은 다르다."""
+        """Building it and connecting it to the request path are different things."""
         application = Application(self._폴백있는프로필(tmp_path), client)
         assert application.pipeline()._invoker is application.engine_invoker
         application.close()
 
     def test_감시확인도_같은_부품을_쓴다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """확인 실행만 실행기를 직접 부르면 그 경로에서 전환이 안 일어난다."""
+        """If the check run calls the runner directly, no switch happens on that path."""
         import inspect
 
         from slack_cli_agent.core import application as 조립모듈
@@ -1768,45 +1744,44 @@ class Test폴백엔진연결:
         assert "engine_invoker.invoke(" in 본문
 
     def test_학습_배치도_같은_부품을_쓴다(self, app: Application) -> None:
-        """부품을 만든 것과 조립이 그것을 넘기는 것은 다르다. 여기서 raw
-        runner 나 새 DirectInvoker 를 넘기면 학습만 폴백 밖으로 빠진다.
+        """Passing a raw runner or a new DirectInvoker here leaves only the learning path outside
+        the fallback.
         """
         분석기 = app.learning_batch()._builder._analyzer
         assert isinstance(분석기, ProposalAnalyzer)
         assert 분석기._invoker is app.engine_invoker
 
     def test_학습_일정이_미완료_날짜를_볼_수_있다(self, app: Application) -> None:
-        """안 넘기면 한도 소진으로 미완료인 날이 이틀 뒤 후보에서 사라진다."""
+        """Without it, a day left incomplete by quota exhaustion drops out of candidates."""
         일정 = app.learning_schedule()
         assert cast(Any, 일정._unsettled_days).__self__ is app._learning_progress_store()
 
     def test_학습_일정이_대기_여부를_볼_수_있다(self, app: Application) -> None:
-        """안 넘기면 오늘이 재시도 대기 중일 때 옛 미완료 날짜가 순서를 못 받는다."""
+        """Without it, old incomplete days get no ordering while today is in retry backoff."""
         일정 = app.learning_schedule()
         assert cast(Any, 일정._is_waiting).__self__ is app._learning_progress_store()
 
     def test_학습_배치가_분석_게이트와_이월_저장소를_받는다(self, app: Application) -> None:
-        """부품을 만든 것과 조립이 그것을 넘기는 것은 다르다. 안 넘기면 게이트가
-        꺼진 채로 매일 모든 채널을 분석한다."""
+        """Without it the analysis gate stays off and every channel is analysed every day."""
         배치 = app.learning_batch()
         assert 배치._gate is not None
         assert 배치._carry is not None
-        # 제안 디렉터리에는 두지 않는다. ProposalStore.latest() 가 그곳을 훑는다.
+        # Not under the proposal directory: ProposalStore.latest() scans that one.
         assert 배치._carry._path.parent == app._learning_progress_store().directory
         assert 배치._carry._path.parent != app.profile.paths.proposals
 
     def test_이월_상한_설정이_범위_밖이면_기본값으로_돌린다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """0일이면 게이트 생성이 예외를 내 워커가 못 뜬다."""
+        """Zero days makes gate construction raise, and the worker cannot start."""
         application = Application(write_profile(tmp_path, settings={"learning_max_defer_days": 0}), client)
         정책 = application._learning_gate_policy()
         assert 정책.max_defer_days == RuntimeSettings().learning_max_defer_days
         assert 정책.min_entries == RuntimeSettings().learning_min_entries
 
     def test_학습_배치가_진행_상태_저장소를_받는다(self, app: Application) -> None:
-        """부품을 만든 것과 조립이 그것을 넘기는 것은 다르다. 안 넘기면 채널별
-        재시도가 전부 안 돌고 배치는 매번 처음부터 분석한다(sca-b4o).
+        """Without the progress store no per-channel retry runs and the batch analyses from
+        scratch every time.
         """
         from slack_cli_agent.learning.progress import ProgressStore
 
@@ -1815,8 +1790,8 @@ class Test폴백엔진연결:
         assert 진행._dir == app._profile.paths.proposals / "progress"
 
     def test_학습_모델을_안_정하면_엔진이_고르게_비워_보낸다(self, app: Application) -> None:
-        """공통 문자열을 넣으면 코덱스·제미나이 프로필에서 없는 모델명이 된다.
-        비워 보내면 실행기가 그 엔진의 spec.model 로 채운다(sca-dyb.10).
+        """A shared string is not a valid model name on codex or gemini profiles; sending it
+        empty lets the runner fill in that engine's spec.model.
         """
         분석기 = app.learning_batch()._builder._analyzer
         assert isinstance(분석기, ProposalAnalyzer)
@@ -1838,10 +1813,10 @@ class Test폴백엔진연결:
     def test_점검_리액션_경로도_같은_부품을_쓴다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """부검·디버그 추적·서식 점검이 실행기를 직접 부르면 그 경로에서 전환이 없다.
+        """Postmortem, debug trace and format review must not call the runner directly.
 
-        소유자가 점검 리액션을 달았을 때 1차 엔진이 한도에 걸려도, 전환 상태가
-        기록되지 않고 계속 1차 엔진만 불린다.
+        Otherwise an owner review on an exhausted primary engine records no switch and keeps
+        calling the primary.
         """
         application = Application(self._폴백있는프로필(tmp_path), client)
         for task in application.review_tasks().values():
@@ -1851,11 +1826,11 @@ class Test폴백엔진연결:
     def test_점검_경로가_읽을_자리를_받는다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """엔진이 경로 안내를 빼면 점검이 읽어도 되는 자리를 모른 채 돈다 (sca-9u18)."""
+        """Without path guidance the review runs not knowing which places it may read."""
         application = Application(self._폴백있는프로필(tmp_path), client)
         paths = application._profile.paths
         for task in application.review_tasks().values():
-            # 부검이 자기 코드를 열 수 있게 소스 리포 루트도 읽는다
+            # The source repo root is readable so a postmortem can open its own code.
             from slack_cli_agent.core.application import _CODE_ROOT
             assert task._engine._readable_dirs == (*application.readable_dirs, _CODE_ROOT)
             assert (_CODE_ROOT / "src" / "slack_cli_agent").is_dir()
@@ -1864,11 +1839,11 @@ class Test폴백엔진연결:
     def test_점검_세_종류가_페르소나와_종류별_지침을_시스템_지침으로_받는다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """점검 프롬프트는 "형식은 시스템 프롬프트에 적힌 부검 형식을 따른다"고
-        말한다. 시스템 지침이 비어 있으면 엔진은 따를 형식도, 수정하지 말라는
-        준수 사항도, 봇 페르소나도 받지 못한다. 원본 bot.py 는 부검·디버그
-        추적·서식 점검 모두 build_system_prompt 에 postmortem/debug_trace/
-        format_review 를 켜서 페르소나와 *_NOTE 를 실었다."""
+        """The review prompt says to follow the postmortem format given in the system prompt.
+
+        With empty system instructions the engine gets no format to follow, no do-not-modify
+        rules and no bot persona.
+        """
         from slack_cli_agent.engine.base import EngineRequest, EngineResponse
 
         profile.paths.persona.mkdir(parents=True, exist_ok=True)
@@ -1928,9 +1903,8 @@ class Test폴백엔진연결:
     def test_점검_시스템_지침에_대화_좌표_줄이_없다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """원본 bot.py 는 thread_coords 를 평소 답변 경로(bot.py:7863)에만 붙였다.
-        점검 턴은 thread_ts 가 없어 "thread_ts=" 로 빈 좌표가 실리고, 엔진이 그
-        값을 업로드 도구에 넘기면 파일이 점검 스레드가 아니라 채널 최상위로 간다."""
+        """A review turn has no thread_ts, so an empty "thread_ts=" coordinate would make the
+        engine upload files to the channel top level instead of the review thread."""
         application = Application(profile, client)
         for 이모지, 시스템 in self._점검_시스템지침(application, "점검").items():
             assert "이 대화의 좌표" not in 시스템, 이모지
@@ -1939,8 +1913,8 @@ class Test폴백엔진연결:
     def test_점검_시스템_지침이_점검_프롬프트로_주제별_지식을_싣는다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """원본 load_persona 는 점검 프롬프트(대화 원문 포함)의 낱말로 주제별
-        지식을 골랐다. 빈 프롬프트로 조립하면 대화 주제의 지식이 빠진다."""
+        """Topic knowledge is chosen from the words of the review prompt, so composing with an
+        empty prompt drops the knowledge for the conversation's topic."""
         profile.paths.knowledge.mkdir(parents=True, exist_ok=True)
         (profile.paths.knowledge / "_airflow.md").write_text(
             "<!-- when: 에어플로우 -->\n에어플로우 주제 지식 원문", encoding="utf-8"
@@ -1956,9 +1930,8 @@ class Test폴백엔진연결:
         self, tmp_path: Path, tmp_path_factory: pytest.TempPathFactory,
         client: FakeSlackClient,
     ) -> None:
-        """평소 소유자 턴은 채널 workdir 이 홈 밖 저장소면 도메인 파일을 싣는다
-        (pipeline._domain_applies). 같은 채널 대화의 부검이 그 사실을 못 보면
-        안 된다. 원본 bot.py 도 소유자 턴은 WORKDIR 이라 domain=True 였다."""
+        """An ordinary owner turn loads domain files when the channel workdir is a repo outside
+        home (pipeline._domain_applies); a postmortem of that conversation must see it too."""
         domain = tmp_path / "DOMAIN.md"
         domain.write_text("사내 도메인 사실 원문", encoding="utf-8")
         profile = write_profile(tmp_path, domain_file=str(domain))
@@ -1978,9 +1951,9 @@ class Test폴백엔진연결:
     def test_한도소진부터_2차_실행까지_조립_전체가_이어진다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """전환 기계는 대역 엔진으로만 확인돼 있었다(sca-75x). 프로필에서 만든
-        실제 엔진 두 개와 상태 파일을 거쳐, 한도 소진이 전환 상태로 남고 승인
-        뒤 요청이 2차 바이너리로 나가는지는 이 자리에서만 확인된다.
+        """Only the two real engines built from the profile, plus the state file, show that quota
+        exhaustion is recorded as a switch and that the next approved request goes out on the
+        secondary binary.
         """
         import subprocess
 
@@ -1998,7 +1971,7 @@ class Test폴백엔진연결:
         def 대역(cmd: list[str], cwd: str, timeout: float, env: Any = None) -> Any:
             실행된명령.append(cmd)
             if cmd[0] == 일차:
-                # 클로드 CLI 는 한도 소진을 종료 코드 1 과 stdout JSON 으로 낸다.
+                # The claude CLI reports quota exhaustion with exit code 1 and JSON on stdout.
                 본문 = json.dumps({"result": "5-hour limit reached", "api_error_status": 429})
                 return subprocess.CompletedProcess(args=cmd, returncode=1, stdout=본문, stderr="")
             본문 = "\n".join(
@@ -2035,10 +2008,10 @@ class Test폴백엔진연결:
 
 
 class Test학습쌓기자리연결:
-    """사람이 쓰는 자리와 학습이 쌓는 자리를 갈랐다(sca-jl4.5).
+    """Files people write and files learning accumulates live in separate places.
 
-    조립이 예전 자리를 그대로 넘기면 파일은 갈라 뒀는데 실제 쓰기는 사람 자리로
-    계속 간다. 로더가 학습 자리를 못 받으면 반대로 쌓인 것이 프롬프트에서 빠진다.
+    Passing the old path keeps the writes going to the human place, and a loader that does not get
+    the learning path drops what was accumulated from the prompt.
     """
 
     def test_학습_적용이_학습_자리에_쓴다(self, app: Application) -> None:
@@ -2051,7 +2024,7 @@ class Test학습쌓기자리연결:
 
 
 class Test에이전트패널연결:
-    """패널을 만드는 것과 접수기가 그 이벤트를 받는 것은 다르다(sca-kos.7)."""
+    """Building the panel and having intake receive its events are different things."""
 
     def test_접수기가_패널을_받는다(self, app: Application) -> None:
         assert app.ingress()._assistant is not None
@@ -2084,10 +2057,9 @@ class Test에이전트패널연결:
 
 
 class Test소켓지표출처연결:
-    """스냅샷은 워커가 쓰고 소켓은 접수기에만 있다(sca-qi5.3).
+    """The snapshot is written by the worker while the socket exists only in intake.
 
-    실측 2026-09-17 — 접수기 로그에는 세션 수립이 51회 있는데 워커가 쓴
-    state.json 의 재연결 누적은 0 이었다.
+    Without this link intake's reconnect counts never reach the worker-written state.json.
     """
 
     def test_오류_건수를_0_대신_미계측으로_낸다(self, app: Application) -> None:
@@ -2102,10 +2074,9 @@ class Test소켓지표출처연결:
 
 
 class Test플러그인엔진등록:
-    """플러그인이 더한 엔진이 실제로 조립에 들어가는가.
+    """Does an engine added by a plugin actually enter the assembly?
 
-    계약만 만들고 조립이 그것을 안 부르면 그 엔진은 어느 실행 경로에서도
-    안 쓰인다. 이 저장소에서 반복해서 난 결함이 그 형태다.
+    A contract the assembly never calls leaves that engine unused on every execution path.
     """
 
     @staticmethod
@@ -2138,7 +2109,7 @@ class Test플러그인엔진등록:
         assert Application(profile, client).engine_registry.available() == ["claude", "codex", "gemini"]
 
     def test_주입한_레지스트리에도_더한다(self, tmp_path: Path, client: FakeSlackClient) -> None:
-        """레지스트리를 밖에서 넣은 경우에만 플러그인 엔진이 빠지면 그 사실이 안 드러난다."""
+        """Only an externally injected registry would hide a missing plugin engine."""
         from slack_cli_agent.engine.registry import EngineRegistry
 
         profile = write_profile(tmp_path)
@@ -2149,10 +2120,10 @@ class Test플러그인엔진등록:
 
 
 class Test응답기록:
-    """학습 배치가 읽을 자료를 남기는 쪽이 실제로 조립에 들어갔는지 본다.
+    """Is the writer of the material the learning batch reads really in the assembly?
 
-    부품만 있고 파이프라인에 안 들어가면 기록이 한 줄도 안 생기고, 그러면
-    배치는 매일 "응답 기록이 없다" 로 끝난다.
+    A part outside the pipeline writes not one line, and the batch then ends every day with
+    "no response records".
     """
 
     def test_파이프라인에_응답_기록이_들어간다(self, app: Application) -> None:
@@ -2165,15 +2136,15 @@ class Test응답기록:
         assert app.response_archive()._root == app.profile.paths.responses
 
     def test_날짜를_KST_로_정한다(self, app: Application) -> None:
-        """UTC 로 정하면 밤 9시 이후 기록이 다음 날 파일로 간다."""
+        """On UTC, late evening records would land in the next day's file."""
         assert app.response_archive()._clock().utcoffset() == timedelta(hours=9)
 
 
 class Test학습배치:
-    """제안을 새로 만드는 배치가 조립과 워커에 실제로 연결됐는지 본다.
+    """Is the batch that creates proposals connected to the assembly and the worker?
 
-    원본은 launchd 가 부르는 별도 스크립트였다. 그 진입점이 없으면 표시·반영·
-    되돌리기 명령은 살아 있는데 그 명령들이 읽을 제안 파일을 아무도 안 만든다.
+    Without that entry point the show, apply and revert commands stay alive while nobody creates
+    the proposal files they read.
     """
 
     def test_같은_객체를_돌려준다(self, app: Application) -> None:
@@ -2186,8 +2157,8 @@ class Test학습배치:
         assert app.learning_batch()._notify == app._notify_admin
 
     def test_발송_실패는_False_로_돌려준다(self, app: Application) -> None:
-        """보류에 저장하는 것과 사람에게 닿은 것은 다르다. 같은 값으로 내면
-        즉시 발송 실패가 보고에서 성공으로 읽힌다."""
+        """Storing in the hold queue is not the same as reaching a person; one value for both
+        would read an immediate send failure as a success."""
         def 실패(*args: object, **kwargs: object) -> str:
             raise RuntimeError("슬랙 발송 실패")
 
@@ -2203,7 +2174,7 @@ class Test학습배치:
         assert app.learning_batch_runner().name == "learning_batch"
 
     def test_완료_표식이_있어야_그날을_끝난_것으로_본다(self, app: Application) -> None:
-        """제안 파일 존재로 판정하면 저장 뒤 반영이 실패한 날이 영영 다시 실행되지 않는다."""
+        """Judging by proposal file existence makes a day whose apply failed never run again."""
         proposals = app.profile.paths.proposals
         proposals.mkdir(parents=True, exist_ok=True)
         (proposals / "2026-09-14.json").write_text("{}", encoding="utf-8")
@@ -2215,11 +2186,11 @@ class Test학습배치:
     def test_분석할_날짜가_없으면_배치를_실행하지_않는다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """주기 실행기는 10분마다 틱을 낸다. 판정이 없으면 그때마다 그날
-        기록을 다시 분석해 엔진을 부르고 제안 파일을 덮어쓴다."""
+        """The periodic runner ticks often. Without the verdict every tick re-analyses that day's
+        records, calls the engine and overwrites the proposal file."""
         application = Application(write_profile(tmp_path, settings={"learning_run_hour": 23}), client)
         batch = RecordingBatch()
-        application._learning_batch = batch  # type: ignore[assignment]  # 호출 여부만 본다
+        application._learning_batch = batch  # type: ignore[assignment]  # only whether it is called
         proposals = application.profile.paths.proposals
         proposals.mkdir(parents=True, exist_ok=True)
         for moment in (datetime.now(KST), datetime.now(KST) - timedelta(days=1)):
@@ -2232,7 +2203,7 @@ class Test학습배치:
     def test_기준_시각_설정이_범위_밖이면_기본값으로_돌린다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """0-23 밖이면 그 값으로는 하루도 실행되지 않는다. 설정 오타로 배치가 멎는다."""
+        """Outside 0-23 the batch never runs on any day, so a config typo stops it."""
         application = Application(write_profile(tmp_path, settings={"learning_run_hour": 25}), client)
         assert application.learning_schedule()._run_hour == RuntimeSettings().learning_run_hour
 
@@ -2241,7 +2212,7 @@ class Test학습배치:
     ) -> None:
         application = Application(write_profile(tmp_path, settings={"learning_run_hour": 0}), client)
         batch = RecordingBatch()
-        application._learning_batch = batch  # type: ignore[assignment]  # 호출 인자만 본다
+        application._learning_batch = batch  # type: ignore[assignment]  # only the call arguments
 
         application._learning_batch_tick()
 
@@ -2249,7 +2220,7 @@ class Test학습배치:
 
 
 class RecordingBatch:
-    """학습 배치 호출만 기록한다. 실행기 판정이 부르는지를 보는 용도다."""
+    """Records learning batch calls only, to observe whether the runner verdict calls it."""
 
     def __init__(self) -> None:
         self.days: list[str] = []
@@ -2260,8 +2231,8 @@ class RecordingBatch:
 
 
 class Test발행기감사기록배선:
-    """부품을 만든 것과 조립에 연결한 것은 다르다. MessagePublisher 는 audit 인자를
-    받지만 Application 이 안 넘겨, 분할·게시 실패 사건이 하나도 안 남았다."""
+    """MessagePublisher takes an audit argument, and the assembly must pass it; otherwise split
+    and post failures leave no record at all."""
 
     def test_게시_실패가_감사_기록에_남는다(self, tmp_path: Path) -> None:
         from slack_cli_agent.core.errors import SlackError
@@ -2283,14 +2254,14 @@ class Test발행기감사기록배선:
         assert [json.loads(line)["kind"] for line in lines] == ["post_failed"]
 
     def test_감사_기록은_파이프라인과_같은_인스턴스다(self, tmp_path: Path) -> None:
-        """따로 만들면 jsonl 핸들과 시계가 갈려 같은 구간이 두 기록으로 나뉜다."""
+        """Separate instances split the jsonl handle and the clock, so one span lands twice."""
         app = Application(write_profile(tmp_path), FakeSlackClient())
         assert app.pipeline().audit is app.audit()
 
 
 class Test게이트웨이프로필배선:
-    """기동 로그에 어느 프로필인지가 들어가야 봇이 여럿일 때 누가 붙었는지
-    가린다. SlackGateway 가 profile_name 을 받는데 Application 이 안 넘겼다."""
+    """The startup log must name the profile to tell which bot connected when several run.
+    SlackGateway takes profile_name and the assembly has to pass it."""
 
     def test_게이트웨이가_프로필_이름을_받는다(self, tmp_path: Path) -> None:
         profile = write_profile(tmp_path, name="어느봇")
@@ -2300,9 +2271,9 @@ class Test게이트웨이프로필배선:
 
 
 class Test소유자_DM_경로:
-    """프로필에 owner_dm 을 안 적으면 빈 문자열로 발송해 channel_not_found 가
-    난다. 보류 보고가 30초마다 그 실패를 반복했다(2026-09-15 실측). 소유자
-    사용자 ID 는 이미 있으므로 DM 방을 열어서 쓴다."""
+    """An unset owner_dm posts to an empty channel and fails with channel_not_found, and the hold
+    report repeats that failure on every tick. The owner user id is known, so open a DM and use
+    that."""
 
     def test_owner_dm_이_없으면_소유자와의_DM_을_연다(
         self, tmp_path: Path, client: FakeSlackClient
@@ -2341,8 +2312,8 @@ class Test소유자_DM_경로:
 
 
 class Test감시확인턴의_조립맥락:
-    """확인 턴은 조회만 한다. 일반 감시 안내를 함께 주면 그 턴이 새 작업을
-    띄우도록 유도한다 (sca-ejy).
+    """A check turn only reads. Giving it the general watch guidance would lead that turn to start
+    new work.
     """
 
     def test_watch_check_를_참으로_넘긴다(self, tmp_path: Path, monkeypatch: Any) -> None:
@@ -2362,8 +2333,8 @@ class Test감시확인턴의_조립맥락:
         assert 조립.받은맥락 and 조립.받은맥락[0].watch_check is True
 
     def test_감시_확인_턴도_DM_은_한_슬러그를_쓴다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """이 자리도 슬러그를 따로 산출했다. 파이프라인만 고치면 감시 턴의
-        지식 선택이 어긋난다 (sca-pox7)."""
+        """This path computed its own slug, so fixing the pipeline alone leaves the watch turn
+        selecting different knowledge."""
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
@@ -2380,16 +2351,16 @@ class Test감시확인턴의_조립맥락:
         assert 조립.받은맥락[0].channel_slug == "dm"
 
     def test_평상시_경로는_거짓이다(self, tmp_path: Path) -> None:
-        """기본값이 참이면 모든 턴이 확인 턴 안내를 받아 아무도 감시를 등록하지
-        못한다. 확인 턴 쪽만 보면 그 뒤집힘을 못 잡는다."""
+        """A default of true gives every turn the check-turn guidance so nobody can register a
+        watch; looking only at the check turn misses that inversion."""
         from slack_cli_agent.prompt.sections import CompositionContext
 
         assert CompositionContext(principal=_소유자()).watch_check is False
 
 
 class Test감시확인턴의_실행자리:
-    """확인 턴은 등록보다 한참 뒤에 돈다. 결과 파일은 등록 시점 workdir 아래에
-    있으므로 지금 채널 설정으로 다시 계산하면 다른 자리를 본다 (sca-6zt).
+    """A check turn runs long after registration. Its result file sits under the workdir of the
+    registration, so recomputing from current channel settings looks at a different place.
     """
 
     def _요청을_잡는다(self, tmp_path: Path, monkeypatch: Any, job: Any) -> Any:
@@ -2425,18 +2396,18 @@ class Test감시확인턴의_실행자리:
         assert 요청.workdir == 자리
 
     def test_등록시점_자리가_없으면_기본값을_쓴다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """이 컬럼이 생기기 전에 등록된 건은 값이 비어 있다. 그때 빈 경로로
-        실행하면 엔진이 아무 데서나 돈다."""
+        """Rows registered before this column existed have an empty value; running with an empty
+        path lets the engine run anywhere."""
         요청 = self._요청을_잡는다(tmp_path, monkeypatch, self._작업())
 
         assert str(요청.workdir) not in ("", ".")
 
 
 class Test감시중복판정턴의_도구:
-    """중복 판정 턴은 대화와 초안을 프롬프트로 받고 태그 하나만 답한다.
-    from_names([]) 는 금지가 아니라 무제한이라 이 턴이 모든 도구를 받았다.
-    비소유자 감시 작업이면 남의 입력이 쓰기, 통신, 자동 승인이 열린 턴에
-    들어갔다.
+    """The dedup turn gets the conversation and the draft as a prompt and answers with one tag.
+
+    `from_names([])` is unlimited rather than forbidden, so this turn received every tool, and a
+    non-owner watch put foreign input into a turn with write, network and auto-approval open.
     """
 
     def test_중복_판정_턴은_도구를_전부_막는다(self, tmp_path: Path, monkeypatch: Any) -> None:
@@ -2461,8 +2432,8 @@ class Test감시중복판정턴의_도구:
 
 
 class Test감시체커_배선:
-    """부품을 만든 것과 조립에 연결한 것은 다르다. 확인 콜백의 시그니처가
-    바뀌었는데 조립을 안 고치면 단위 시험은 전부 통과하고 운영에서만 죽는다.
+    """A changed check-callback signature that the assembly does not follow passes every unit test
+    and dies only in production.
     """
 
     def test_판정기가_주입된다(self, tmp_path: Path) -> None:
@@ -2473,7 +2444,7 @@ class Test감시체커_배선:
         assert isinstance(app.watch_checker()._results, WatchResultReader)
 
     def test_확인_콜백이_판정_결과를_받는다(self, tmp_path: Path, monkeypatch: Any) -> None:
-        """조립된 콜백을 체커가 부르는 형태 그대로 부른다."""
+        """Calls the assembled callback exactly the way the checker calls it."""
         from slack_cli_agent.reliability.watchjobs import WatchJob
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
@@ -2500,13 +2471,13 @@ def _소유자() -> Any:
 
 
 class Test진행표시감사기록배선:
-    """ProgressCoordinator 는 audit 인자를 받는다. Application 이 안 넘기면
-    표에 없는 도구 이름이 어디에도 안 남는다 (sca-2wu)."""
+    """ProgressCoordinator takes an audit argument; if the assembly does not pass it, a tool name
+    missing from the table is recorded nowhere."""
 
     def test_표에_없는_도구_이름이_감사_기록에_남는다(self, tmp_path: Path) -> None:
         profile = write_profile(tmp_path)
         app = Application(profile, FakeSlackClient())
-        # 조정자가 쥔 매퍼를 그대로 쓴다 - 세션을 돌리면 스레드 시간에 기댄다
+        # Reuse the mapper the coordinator holds; running a session would depend on thread times.
         assert app.progress()._mapper.label_for("새로생긴도구") == "확인하는 중"
         lines = profile.paths.audit_log.read_text(encoding="utf-8").splitlines()
         기록 = [json.loads(line) for line in lines]
@@ -2515,10 +2486,10 @@ class Test진행표시감사기록배선:
 
 
 class Test봇멘션가드연결:
-    """다른 봇의 멘션을 지우는 가드가 조립에 들어가는가 (sca-c4m).
+    """Is the guard that strips other bots' mentions in the assembly?
 
-    만들어도 파이프라인에 안 넣으면 답에 든 <@U...> 가 그대로 나가 그 봇을
-    깨우고, 그 봇의 답이 이쪽을 부르면 서로 계속 깨운다.
+    Built but left out of the pipeline, a `<@U...>` in the answer wakes that bot, and its answer
+    wakes this one back, on and on.
     """
 
     def test_가드가_파이프라인에_들어간다(self, tmp_path: Path) -> None:
@@ -2552,12 +2523,12 @@ class Test봇멘션가드연결:
 
 
 class Test잡담채널봇멘션:
-    """사람이 다른 봇을 불러 달라고 하면 그 멘션이 살아 나가야 한다.
+    """A mention must survive when a person asks for another bot to be called.
 
-    구 봇에는 이 가드가 없었다. 잡담 채널은 이번 요청이 <@ID> 나 표시 이름으로
-    부른 봇의 멘션만 남긴다. 요청하지 않은 봇과 물어본 봇 자신은 이름으로 바꾼다.
-    봇 셋 이상이 서로를 계속 부르는 반복을 막는다 (리뷰 MEDIUM-1). 업무 채널은
-    bot_mentions 가 없으면 지금처럼 이름으로 바꾼다.
+    A small-talk channel keeps the mention only for bots this request named by `<@ID>` or display
+    name. Bots that were not asked for, and the asked bot itself, become plain names, which stops
+    three or more bots from waking each other in a loop. A work channel still converts to names
+    when bot_mentions is unset.
     """
 
     _NAMES: ClassVar[dict[str, str]] = {"U0GUCHI": "구치파치", "U0DEAG": "데이전트"}
@@ -2610,7 +2581,9 @@ class Test잡담채널봇멘션:
 
 
 class Test수신자가드_예외_조립:
-    """첫머리 멘션 예외(짝 봇, 봇 계정, 요청 본문 멘션)가 조립에서도 성립하는가 (B2)."""
+    """Do the leading-mention exceptions (paired bot, bot account, mention in the request body)
+    hold in the assembly too?
+    """
 
     def test_요청이_부른_사람은_첫머리에_남고_안내문이_없다(self, tmp_path: Path) -> None:
         client = FakeSlackClient()
@@ -2638,9 +2611,9 @@ class Test수신자가드_예외_조립:
     def test_짝_봇_조회가_실패해도_봇_멘션_허용_없는_채널에서는_이름으로_바뀐다(
         self, tmp_path: Path,
     ) -> None:
-        """짝 봇 예외가 BotMentionGuard 의 채널 판정을 건너뛰지 않는다. 조회 실패로
-        짝 봇을 사람으로 읽으면 bot_mentions 가 없는 채널에서 멘션이 살아 나가
-        서로 깨우는 고리가 열린다."""
+        """The paired-bot exception must not skip BotMentionGuard's channel verdict. Reading the
+        paired bot as a person would let a mention survive in a channel without bot_mentions and
+        open a loop of waking each other."""
         client = FakeSlackClient()
 
         def broken(**_kw: Any) -> dict[str, Any]:
@@ -2672,9 +2645,9 @@ class Test수신자가드_예외_조립:
 
 
 class Test점검느린보고연결:
-    """점검 경로에도 느린 실행 보고가 붙는가 (sca-xck).
+    """Is slow-run reporting attached to the review path too?
 
-    안 붙이면 점검이 제한시간 근처까지 길어져도 audit 의 숫자 하나만 남는다.
+    Without it a review that stretches close to its timeout leaves one audit number and nothing else.
     """
 
     def test_점검에_보고자가_주입된다(self, tmp_path: Path) -> None:
@@ -2683,8 +2656,8 @@ class Test점검느린보고연결:
             assert task._slow_reporter is not None
 
     def test_점검용_기준을_따로_쓴다(self, tmp_path: Path) -> None:
-        """점검은 원래 몇 분씩 걸린다. 요청 쪽 기준을 같이 쓰면 한쪽을 바꿀 때
-        다른 쪽이 딸려 온다."""
+        """A review takes minutes by nature; sharing the request threshold means changing one
+        drags the other along."""
         app = Application.from_profile(
             write_profile(tmp_path, settings={"review_slow_report_sec": 111, "slow_report_sec": 222}),
             client=FakeSlackClient(),
@@ -2695,9 +2668,9 @@ class Test점검느린보고연결:
 
 
 class Test멘션_이름이_조립에_꽂혀_있다:
-    """부품을 만든 것과 조립에 연결한 것은 다르다. 단위 시험은 대역을 직접
-    넣으므로 주입이 빠져도 통과한다 (sca-za2a). 본문은 원문을 두고 불린
-    사람 이름은 머리에 적으므로, 머리가 해석기를 받는지 본다."""
+    """Unit tests inject the resolver directly, so a missing injection still passes. The body keeps
+    the original text while resolved names go in the header, so the header is what must receive
+    the resolver."""
 
     def test_머리가_사용자_그룹_해석기를_받는다(self, app: Application) -> None:
         app._group_names._cache["S1"] = "데이터팀"  # type: ignore[attr-defined]
@@ -2716,14 +2689,14 @@ class Test멘션_이름이_조립에_꽂혀_있다:
 
 
 class Test들어온_본문에서_자기_멘션만_지운다:
-    """조립이 이 함수를 안 넘기면 ingress 가 옛 기본값으로 남의 멘션까지
-    지운다. 단위 시험은 대역을 직접 넣어 통과한다 (sca-za2a)."""
+    """Without this function the ingress keeps its old default and strips other people's mentions
+    too. Unit tests inject a double directly and pass."""
 
     def test_남의_멘션은_큐에_남는다(self, app: Application, client: FakeSlackClient) -> None:
         client.auth_test = lambda **kw: {  # type: ignore[method-assign]
             "ok": True, "user_id": "U_BOT", "bot_id": "B_BOT", "team_id": "T1",
         }
-        # 접수 경로의 접근 판정이 미등록 채널의 제삼자를 거른다.
+        # Intake access control filters out a third party in an unregistered channel.
         app._channels.register("C1", "테스트")
         app.ingress()._process(
             RequestContext(
@@ -2738,10 +2711,9 @@ class Test들어온_본문에서_자기_멘션만_지운다:
 
 
 class Test엔진_상태는_preflight_판정을_그대로_쓴다:
-    """실제 기동 순서는 preflight -> Application 생성 -> 첫 요청, 전부 한
-    프로세스다. Application 생성이 판독 기록을 비우면 preflight 가 잡은 deny
-    기준선이 그 사이에 사라져, 파일이 삭제됐어도 첫 요청은 처음 보는 것으로
-    처리돼 deny 없이 실행된다 (코덱스 6차 리뷰 결함1·2, sca-e34p 재확인)."""
+    """Preflight, Application construction and the first request all happen in one process. If
+    construction clears the read record, the deny baseline preflight took disappears in between,
+    so a deleted file looks new and the first request runs with no deny."""
 
     def test_Application_생성은_앞선_판독을_지우지_않는다(
         self, profile: Profile, client: FakeSlackClient, tmp_path: Path
@@ -2751,7 +2723,7 @@ class Test엔진_상태는_preflight_판정을_그대로_쓴다:
 
         path = tmp_path / "settings.json"
         path.write_text('{"permissions": {"deny": ["Bash"]}}', encoding="utf-8")
-        load_settings_file(path)  # preflight 가 기동 때 읽는 것과 같은 호출
+        load_settings_file(path)  # the same call preflight makes at startup
         path.unlink()
 
         Application(profile, client)
@@ -2761,11 +2733,10 @@ class Test엔진_상태는_preflight_판정을_그대로_쓴다:
 
 
 class Test읽기범위는_첨부_디렉터리_전체를_안_담는다:
-    """attach_dir 은 모든 대화의 첨부를 한 뿌리 아래 담는다. 이 값을 그대로
-    readable_dirs 에 넣으면 한 요청의 엔진이 그 디렉터리를 나열해 다른 대화의
-    첨부까지 볼 수 있다. 각 요청이 실제로 받은 파일의 하위 폴더만 파이프라인이
-    따로 추가한다(Test첨부_디렉터리는_해당_파일의_자리로만_열린다 참조,
-    코덱스 8차 리뷰, sca-h2dr)."""
+    """attach_dir holds every conversation's attachments under one root. Putting that value into
+    readable_dirs lets one request's engine list the directory and see other conversations'
+    attachments. The pipeline separately adds only the subfolder of the files each request
+    actually received."""
 
     def test_attach_dir_자체는_없다(self, tmp_path: Path, client: FakeSlackClient) -> None:
         app = Application.from_profile(write_profile(tmp_path), client=client)
@@ -2774,12 +2745,11 @@ class Test읽기범위는_첨부_디렉터리_전체를_안_담는다:
 
 
 class Test노출금지자리표조립:
-    """애플리케이션이 엔진에 넘기는 최종 지침에 자리표 원문이 남지 않는다.
+    """The final instructions the application passes to the engine must hold no raw placeholder.
 
-    부품 시험은 PromptLibrary 에 자리표 값을 직접 주입해 통과한다. 조립이
-    그 값을 넘기지 않으면 일반 사용자 지침에 `<<NEVER_DISCLOSE>>` 원문이
-    남고 노출 금지 가드가 통째로 빠진다 (마메치 bot.py prompt_text 는 세
-    자리표를 채운다).
+    Component tests inject placeholder values into PromptLibrary directly and pass. If the assembly
+    does not pass them, `<<NEVER_DISCLOSE>>` stays raw in the general user instructions and the
+    disclosure guard disappears entirely.
     """
 
     STRANGER = Principal(
@@ -2836,9 +2806,9 @@ class Test노출금지자리표조립:
     def test_DM_응대_지침도_소유자_멘션_자리표를_채운다(
         self, tmp_path: Path, client: FakeSlackClient,
     ) -> None:
-        """비소유자 DM 지침(dm_reply_system)이 채널 지침과 같은 자리표 값을
-        쓴다. 구치파치 프로필의 sensitive_guard.md 는 거절 답에
-        `<<OWNER_MENTION>>` 을 적게 한다. 이 값이 비면 원문이 동료에게 간다."""
+        """The non-owner DM instructions (dm_reply_system) use the same placeholder values as the
+        channel ones. sensitive_guard.md puts `<<OWNER_MENTION>>` into a refusal, so an empty
+        value sends the raw placeholder to a colleague."""
         profile = write_profile(tmp_path, airflow_ctl="~/bin/airflow_ctl.sh")
         prompts = profile.paths.prompts
         prompts.mkdir(parents=True, exist_ok=True)
@@ -2859,9 +2829,8 @@ class Test노출금지자리표조립:
 
 
 class Test관리명령응답_flat:
-    """B3: flat_reply 채널은 답이 채널 최상위에 오른다. 관리 명령 응답만 스레드로
-    가면 같은 채널 안에서 답의 위치가 갈린다(마메치 post_reply 는 모든 게시에
-    flat_reply 를 적용한다, bot.py:6565)."""
+    """On a flat_reply channel answers go to the channel top level. Sending only admin command
+    replies to a thread would split where answers appear within one channel."""
 
     def _app(self, profile: Profile, client: FakeSlackClient, flat: bool) -> Application:
         profile.paths.root.mkdir(parents=True, exist_ok=True)
@@ -2886,11 +2855,11 @@ class Test관리명령응답_flat:
 
 
 class TestReviewRequesterScope:
-    """리액션한 사람의 등급으로 점검 턴을 조립한다 (A18).
+    """A review turn is assembled with the trust level of the person who reacted.
 
-    점검 엔진은 trust OWNER 와 무제한 도구로 고정돼 있어, 채널 신뢰 사용자가
-    리액션 하나로 소유자 권한 턴을 돌렸다. 비소유자는 조회만 한다. 서식 점검의
-    교정은 봇이 지목한 메시지 1건에 쓴다. 소유자는 지금과 같다.
+    The review engine was fixed at OWNER trust with unlimited tools, so a channel trusted user
+    could run an owner-permission turn with a single reaction. A non-owner only reads; a format
+    review rewrite applies to the one message the bot pointed at. The owner is unchanged.
     """
 
     @staticmethod
@@ -2955,8 +2924,8 @@ class TestReviewRequesterScope:
     def test_신뢰_사용자의_서식_점검도_조회_전용이다(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """rewrite 명령 접두 허용은 다른 채널, 다른 메시지, 임의 파일을 열어
-        두었다 (A18 검토). 교정은 봇이 지목한 메시지 1건에만 쓴다."""
+        """Allowing the rewrite command prefix left other channels, other messages and arbitrary
+        files open. A rewrite applies to the one message the bot pointed at."""
         from slack_cli_agent.engine.codex import _non_owner_reads_only
 
         app = self._앱(profile, client)
@@ -2988,10 +2957,10 @@ class TestReviewRequesterScope:
     def test_소유자의_서식_점검은_교정_명령과_조회_도구를_받는다(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """B6 : 무제한 선택은 claude 에 --allowedTools 를 하나도 넘기지 않아,
-        dontAsk 모드가 Write, rewrite Bash, 슬랙 조회를 전부 거부했다
-        (#test-agent 1794048787.569739 실측). 소유자 서식 점검은 교정본 파일을
-        쓸 Write, rewrite 명령 하나, 조회 도구를 명시 허용 목록으로 받는다."""
+        """An unlimited choice passes no --allowedTools to claude, and dontAsk mode then refuses
+        Write, the rewrite Bash command and Slack lookups alike. An owner format review gets the
+        Write it needs for the corrected file, the one rewrite command and read tools as an
+        explicit allow list."""
         from slack_cli_agent.engine.tool_selection import ToolAccess
 
         app = self._앱(profile, client)
@@ -3003,7 +2972,7 @@ class TestReviewRequesterScope:
         assert f"Bash({app.rewrite_command()}:*)" in names
         assert "Write" in names
         assert "Read" in names
-        # 맨 셸과 편집은 열지 않는다. 고치는 수단은 rewrite 명령 하나다.
+        # No bare shell and no editor; the one way to fix is the rewrite command.
         assert "Bash" not in names
         assert "Edit" not in names
         assert 문맥[0].principal.trust is TrustLevel.OWNER
@@ -3035,12 +3004,10 @@ class TestReviewRequesterScope:
     def test_소유자_서식_점검의_claude_명령은_Bash_도구를_켠다(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """B6 운영 실측 (2026-11-07 #test-agent 1794051030.555249) : --tools 에
-        Bash(<rewrite>:*) 를 그대로 넣으면 claude 는 그 이름을 내장 도구로 인식하지
-        못해 Bash 를 끈다. 리뷰 세션이 "No such tool available: Bash" 로 교정을
-        실행하지 못했다. --tools 에는 맨 Bash 가, --allowedTools 에는 범위 지정
-        rewrite 만 실려야 한다. 맨 Bash 는 승인 목록에 없으니 dontAsk 가 다른
-        명령을 거부한다 (claude 2.1.319 실측)."""
+        """claude does not recognise `Bash(<rewrite>:*)` in --tools as a builtin and turns Bash
+        off, failing with "No such tool available: Bash". --tools must carry bare Bash while
+        --allowedTools carries only the scoped rewrite; bare Bash is not in the allow list, so
+        dontAsk still refuses any other command."""
         from slack_cli_agent.engine.claude import ClaudeEngine
 
         app = self._앱(profile, client)
@@ -3058,10 +3025,10 @@ class TestReviewRequesterScope:
 
 
 class Test프롬프트캐시배치:
-    """요청마다 바뀌는 값은 시스템 프롬프트 끝에 모인다 (S4).
+    """Values that change per request collect at the end of the system prompt.
 
-    프롬프트 캐시는 같은 앞부분만 다시 쓴다. 스레드 좌표나 감시 실행 ID 가
-    중간에 있으면 새 스레드마다 그 뒤를 전부 다시 써야 한다.
+    The prompt cache reuses only an identical prefix, so a thread coordinate or watch run id in
+    the middle forces everything after it to be rewritten for each new thread.
     """
 
     @staticmethod
@@ -3095,7 +3062,7 @@ class Test프롬프트캐시배치:
                 break
             common += 1
         prefix = a[:common]
-        # 권한 단계 줄까지는 요청 값이 없다. 같은 채널, 같은 단계면 그대로 재사용된다.
+        # No request value appears up to the trust tier line, so the same channel and tier reuse it.
         assert "[이 턴 권한" in prefix
         for value in ("C111", "1762500000", "run-aaaa", "a.png", "<@U1>"):
             assert value not in prefix
@@ -3110,8 +3077,8 @@ class Test프롬프트캐시배치:
         assert self._compose(app, **dict(kw)) == self._compose(app, **dict(kw))
 
     def test_요청_값은_사용자_프롬프트_머리로_가고_내용은_같다(self, tmp_path: Path) -> None:
-        """S4 2회차. 좌표, 감시 실행 ID, 첨부는 시스템 프롬프트에서 빠지고
-        사용자 프롬프트 머리 블록에 같은 문장으로 들어간다."""
+        """Coordinates, watch run id and attachments leave the system prompt and enter the user
+        prompt header block with the same wording."""
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         principal = Principal(
             user_id="U1", channel="C111", trust=TrustLevel.GENERAL, is_direct_message=False,
@@ -3136,18 +3103,16 @@ class Test프롬프트캐시배치:
             assert value in before
             assert value not in after
             assert value in header
-        # 머리 블록의 각 덩어리는 예전 시스템 프롬프트에 있던 문장 그대로다.
         for chunk in header.split("\n\n")[1:]:
             assert chunk in before
-        # 감시 안내 본문은 시스템 프롬프트에 남는다.
         assert len(after) < len(before)
 
     def test_같은_채널_두_요청은_고정_섹션_전부가_바이트_같은_앞부분이다(
         self, tmp_path: Path,
     ) -> None:
-        """S4 2회차. 스레드, 말 건 사람, 첨부, 요청 낱말로 고른 지식만 다른 같은
-        채널의 두 요청은 고정 섹션 전부(TurnTier 까지)를 바이트 그대로 공유한다.
-        파이프라인처럼 request_header=True 로 조립한다."""
+        """Two requests in the same channel differing only in thread, speaker, attachments and
+        word-selected knowledge share every fixed section (through TurnTier) byte for byte.
+        Composed with request_header=True, like the pipeline."""
         from slack_cli_agent.prompt.composer import SystemPromptComposer
         from slack_cli_agent.prompt.sections import TurnTierSection
 
@@ -3231,8 +3196,8 @@ class Test프롬프트캐시배치:
 
 
 class Test운영_보고_admin_채널:
-    """2026-11-13 오너 지시 : 학습, DM 일일 점검, 재기동 결과 보고는
-    admin 채널(troubleshoot_channel)로 보낸다. 비었으면 소유자 DM 으로 보낸다."""
+    """Learning, the daily DM check and restart results go to the admin channel
+    (troubleshoot_channel), or to the owner DM when that is empty."""
 
     def test_troubleshoot_channel_로_보낸다(
         self, tmp_path: Path, client: FakeSlackClient

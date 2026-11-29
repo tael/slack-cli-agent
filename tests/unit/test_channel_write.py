@@ -125,11 +125,6 @@ class Test채널이름:
 
 
 class Test못읽는파일을덮지않는다:
-    """읽기 경로는 마지막 성공분을 유지하도록 이미 방어돼 있는데 쓰기 경로만
-    빠져 있었다. 못 읽은 것을 빈 설정으로 보고 그 위에 한 채널을 얹어 파일을
-    통째로 대체하면 다른 채널 설정이 전부 사라진다 (sca-zvk).
-    """
-
     def test_JSON_오타가_있으면_다른_채널을_안_지운다(self, tmp_path) -> None:
         경로 = tmp_path / "channels.json"
         깨진것 = '{"C1": {"chat": "normal"}, "C2": {"chat": "quiet"},}'

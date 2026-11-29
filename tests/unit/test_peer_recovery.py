@@ -3,8 +3,7 @@
 A bot that has gone down cannot announce its own death. The person asks the
 surviving peer, which must be told — in words — how to look at the peer's
 state, pid, logs and how to restart it. Permission without this note means the
-model assumes everything outside its own state dir is blocked and never tries
-(mametchi peer_recovery_note, bot.py:2614).
+model assumes everything outside its own state dir is blocked and never tries.
 """
 
 from __future__ import annotations
@@ -137,9 +136,8 @@ def test_section_shown_to_owner_with_granted_authority() -> None:
     assert section.applies_to(ctx) is True
 
 
-# The real peer of guchipachi is mametchi, which runs bot.py under one
-# launch label (com.taeil.mametchi), writes bot.pid and logs/stderr.log, and is
-# restarted with `BOT_PROFILE=mametchi restart.sh`. The default sca layout
+# The real peer runs under a single launch label, writes bot.pid and
+# logs/stderr.log, and is relaunched with a custom script. The default sca layout
 # (<label>.worker / <label>.ingress, worker.pid / ingress.pid) would point the
 # model at labels and files that do not exist.
 

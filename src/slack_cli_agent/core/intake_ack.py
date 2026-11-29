@@ -1,4 +1,4 @@
-"""N4: posts the planner's ack once if the answer is still unfinished after T seconds.
+"""Posts the planner's ack once if the answer is still unfinished after T seconds.
 
 The trigger is observed elapsed time, not the planner's predicted type. The
 post and the stop flag share one lock, so an ack can never land after the
@@ -222,7 +222,7 @@ class IntakeAck:
 
         Called when the question turned out deleted at answer time: the
         answer is withheld, and an ack left behind is a reply with no
-        question (2026-11-25). A failed delete is logged, never raised.
+        question. A failed delete is logged, never raised.
         """
         with self._lock:
             self._stop.set()

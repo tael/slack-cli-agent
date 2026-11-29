@@ -1,11 +1,3 @@
-"""대화 좌표 섹션 (A46).
-
-파일이나 그림을 올리는 도구는 channel 과 thread_ts 를 받는다. 그 값이
-프롬프트 어디에도 없으면 모델은 올리는 도구를 못 부르고 파일만 만드는
-도구로 돌아섰다(마메치 thread_coords, bot.py:1819). 섹션이 좌표를 적는지,
-그리고 파이프라인이 그 좌표를 프롬프트 조립에 넘기는지(배선) 본다.
-"""
-
 from __future__ import annotations
 
 from test_pipeline import build_pipeline, make_ctx, ok_response

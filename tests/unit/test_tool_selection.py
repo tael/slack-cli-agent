@@ -1,13 +1,9 @@
-"""요청이 쓸 수 있는 도구를 세 가지 상태로 표현한다 (sca-0a7).
+"""A request's tool access has three states: unrestricted, allowlist, forbid-all.
 
-빈 목록 하나가 '제한 없음' 과 '도구 전부 금지' 를 동시에 뜻해서 호출자가
-후자를 표현할 수 없었다. learning 의 야간 배치가 그 자리다 - 주석은 '도구
-없음' 이라고 적혀 있는데 실제로는 전체 도구가 열린 채 돌았다.
+An empty list cannot mean both "no limit" and "all tools forbidden".
 
-2026-09-19 실측 근거 : claude 는 --disallowedTools=* 로 도구 집합을 비운다
-(디버그 로그의 'Dynamic tool loading' 줄이 사라지고 tool_use 가 4회 모두
-0건이다). 2026-09-20 에 이름 기반 거부도 실제로 막는 것을 확인했다 - 사용자
-settings 의 allow 를 이긴다(sca-6ewc). codex 와 gemini 에는 대응 수단이 없다.
+claude empties its tool set with --disallowedTools=*; name-based denial also beats
+user settings allow. codex and gemini have no equivalent.
 """
 
 from __future__ import annotations
@@ -86,8 +82,7 @@ class Test엔진이_도구_금지를_다루는_법:
         return ClaudeEngine(claude_profile(tmp_path), SETTINGS)
 
     def test_claude_는_도구_집합을_비우는_인자를_넘긴다(self, tmp_path) -> None:
-        """2026-09-19 실측 - 개별 이름 거부는 다른 도구로 우회된다.
-        도구 집합 자체가 비는 것은 와일드카드뿐이다."""
+        """Denying individual names can be bypassed via other tools; only the wildcard empties the tool set."""
         from test_engine import request
 
         cmd = self._claude(tmp_path).build_command(request(tools=ToolSelection.forbid_all()))
@@ -142,8 +137,7 @@ class Test기록에_이름이_있다:
 
 
 class Test팩토리를_우회해도_모순이_안_만들어진다:
-    """리뷰 지적 2026-09-19 - frozen 만으로는 부족하다. 생성자와
-    dataclasses.replace 로 모순 상태를 그대로 만들 수 있었다."""
+    """frozen alone is not enough; the constructor and dataclasses.replace must also reject contradictions."""
 
     def test_허용목록인데_이름이_없으면_거부한다(self) -> None:
         with pytest.raises(ValueError, match="forbid_all"):
@@ -187,8 +181,7 @@ class Test축의_뜻을_고정한다:
 
 
 class Test금지일_때_허용목록_인자를_안_넘긴다:
-    """실측은 --disallowedTools=* 단독으로 했다. 빈 허용목록을 함께 넘기는
-    것은 재보지 않은 조합이라 실측과 같은 모양으로 맞춘다."""
+    """Only --disallowedTools=* alone is known to work, so no empty allowlist is passed with it."""
 
     def test_allowedTools_가_없다(self, tmp_path) -> None:
         from test_engine import claude_profile, request
@@ -214,9 +207,7 @@ class Test금지일_때_허용목록_인자를_안_넘긴다:
 
 
 class Test정책_출력을_옮기는_자리는_하나다:
-    """정책이 낸 이름 목록을 선택으로 옮기는 규칙이 호출자마다 따로 있으면
-    한쪽만 빈 목록을 방어한다. 감시 경로가 그래서 ValueError 를 낼 수 있었다
-    (리뷰 2026-09-19)."""
+    """If each caller converts policy names itself, only some guard against an empty list."""
 
     def test_이름이_있으면_허용목록이다(self) -> None:
         선택 = ToolSelection.from_names(("Read", "Grep"))
@@ -238,8 +229,7 @@ class Test정책_출력을_옮기는_자리는_하나다:
 
 
 class Test강제할_수_없는_엔진은_말로_전한다:
-    """claude 만 도구 집합을 비울 수 있다. 나머지 둘이 아무 말도 안 하면
-    금지를 요구한 턴이 그 엔진에서는 아무 제약 없이 돈다 (sca-97n).
+    """Only claude can empty its tool set; the other two must say so in the prompt.
 
     이것은 강제가 아니다. 축 선언은 그대로 두고 감사에 강등이 남는다."""
 
@@ -363,15 +353,12 @@ class Test강제할_수_없는_엔진은_말로_전한다:
 class Test허용목록은_tools_로_건다:
     """--allowedTools 는 자동 승인을 더할 뿐 목록 밖 도구를 닫지 않는다.
 
-    2026-09-20 실측 (claude 2.1.263). --allowedTools "Read" 만 주고 Bash 를
-    시키면 Bash 가 그대로 실행된다. --setting-sources project 와 빈 permissions
-    를 함께 줘도 같다. 같은 경로에 deny 를 넣으면 도구 자체가 사라지므로 그
-    설정이 읽히지 않아서가 아니다 (sca-6ewc).
+    With only --allowedTools "Read", Bash still runs, even with
+    --setting-sources project and empty permissions. Adding a deny removes the tool,
+    so the settings are being read.
 
-    닫는 수단은 --tools 다. "Specify the list of available tools from the
-    built-in set" 이라고 도움말이 적고, 실제로 --tools "Read,Grep,Glob" 에서
-    Write 호출이 'No such tool available' 로 막혔다. 붙은 도구를 물으면
-    Glob, Grep, Read 세 개만 답한다.
+    The closing mechanism is --tools: with --tools "Read,Grep,Glob" a Write call fails
+    with 'No such tool available'.
     """
 
     def cmd(self, tmp_path, selection):
@@ -404,9 +391,10 @@ class Test허용목록은_tools_로_건다:
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,mcp__slack__channels_list"
 
     def test_범위_지정_Bash_는_tools_에_맨_이름으로_싣는다(self, tmp_path) -> None:
-        """--tools 는 내장 도구 이름만 받는다. Bash(echo:*) 를 그대로 넣으면 claude
-        가 Bash 를 끈다 (claude 2.1.319 실측, NO_BASH). 범위는 --allowedTools 가
-        지키고, 맨 Bash 를 승인 목록에 넣지 않으므로 dontAsk 가 다른 명령을 거부한다."""
+        """--tools only takes built-in names; passing Bash(echo:*) makes claude disable Bash.
+
+        The scope is kept by --allowedTools, and bare Bash is not approved, so dontAsk rejects other commands.
+        """
         cmd = self.cmd(tmp_path, ToolSelection.allow(["Read", "Bash(echo:*)", "Bash(ls:*)"]))
         assert self.tools_arg(cmd) == "Read,Bash"
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,Bash(echo:*),Bash(ls:*)"
@@ -418,7 +406,6 @@ class Test허용목록은_tools_로_건다:
         assert self.tools_arg(cmd) == ""
 
     def test_전부_금지는_와일드카드_하나를_쓴다(self, tmp_path) -> None:
-        """실측한 명령 모양이 그것이다."""
         cmd = self.cmd(tmp_path, ToolSelection.forbid_all())
         assert cmd[cmd.index("--disallowedTools") + 1] == "*"
         assert "--tools" not in cmd
@@ -431,13 +418,11 @@ class Test허용목록은_tools_로_건다:
 
 
 class Test전역_MCP_서버가_안_붙는다:
-    """--strict-mcp-config 가 프로필에 MCP 서버가 있을 때만 붙어 있었다.
+    """--strict-mcp-config must be passed even when the profile has no MCP servers.
 
-    서버가 없는 프로필에서는 사용자 ~/.claude.json 의 전역 서버가 전부 실린다.
-    2026-09-20 측정 시점에 9개였다. --tools "Read,Grep,Glob" 로 내장 도구를
-    닫아 놓아도 모델이 mcp__playwright__browser_run_code_unsafe 를 대신 호출했다.
-    그 호출은 dontAsk 가 거부했지만 승인 규칙에 걸린 것이라, 이름이 허용목록이나
-    settings 의 allow 에 들어가면 열린다 (sca-mo4g).
+    Otherwise every global server from the user's ~/.claude.json is loaded. Even with
+    built-in tools closed by --tools, the model calls MCP tools instead; dontAsk only
+    rejects them via approval rules, so an allowlist or settings allow would open them.
     """
 
     def cmd(self, tmp_path, tools=None, **kwargs):
@@ -472,16 +457,13 @@ class Test전역_MCP_서버가_안_붙는다:
 
 
 class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
-    """--tools 는 내장 도구 집합만 다룬다. 프로필이 MCP 서버를 붙였으면 그
-    도구들은 허용목록에 없어도 모델의 도구 목록에 남는다.
+    """--tools only covers built-in tools, so MCP tools of a profile server stay in the model's list.
 
-    dontAsk 가 승인 단계에서 거부하지만 그것은 승인 규칙이라, 이름이
-    --allowedTools 나 settings 의 allow 에 들어가면 열린다. 모델이 존재를
-    보고 호출을 시도해 턴을 쓰는 것도 그대로다 (제미나이 리뷰).
+    dontAsk rejects them at approval, but that is an approval rule: a name in
+    --allowedTools or settings allow would open it, and the model still wastes turns trying.
 
-    2026-09-20 실측. --tools "Read,Grep,Glob" 만 준 turn 이 붙은 도구를
-    나열하면 전역 MCP 도구가 줄줄이 나온다. --disallowedTools "mcp__*" 를
-    더하면 Glob, Grep, Read 만 남는다.
+    With only --tools "Read,Grep,Glob", global MCP tools are still listed; adding
+    --disallowedTools "mcp__*" leaves only Glob, Grep and Read.
     """
 
     def cmd(self, tmp_path, names, **kwargs):
@@ -511,12 +493,9 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(cmd) == "mcp__*"
 
     def test_허용한_서버만_남기고_나머지_서버를_닫는다(self, tmp_path) -> None:
-        """도구 하나를 허용했다고 전체 MCP 차단을 생략하면 fail-open 이다
-        (코덱스 리뷰). 서버 단위까지는 좁힐 수 있다.
+        """Allowing one tool must not skip the blanket MCP block (fail-open); it can only narrow to server level.
 
-        2026-09-20 실측. mcp__playwright__* 를 닫으면 그 서버의 도구만
-        사라지고 mcp__playwright-daangn__ 은 남는다. 이름이 겹치는 접두어가
-        아니라 서버 단위로 끊긴다.
+        Closing a server wildcard removes only that server's tools, not a server whose name shares the prefix.
         """
         cmd = self.cmd(
             tmp_path, ["Read", "mcp__jira__jira_search"],
@@ -525,9 +504,7 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(cmd) == "mcp__github__*"
 
     def test_허용한_서버_안의_다른_도구는_못_닫는다(self, tmp_path) -> None:
-        """서버가 어떤 도구를 내는지는 붙여 봐야 안다. 그 경계는 승인 목록이
-        맡는다. --disallowedTools 로 서버를 닫고 --allowedTools 로 이름 하나를
-        되살리는 것은 안 된다 - 와일드카드가 이긴다(실측)."""
+        """Tools inside an allowed server are bounded by the approval list; a wildcard deny beats an allow of one name."""
         cmd = self.cmd(
             tmp_path, ["mcp__jira__jira_search"],
             mcp_servers={"jira": {"command": "jira-mcp"}},
@@ -584,9 +561,8 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
 
 
 class Test허용목록을_못_거는_엔진은_말로_적는다:
-    """codex 와 gemini 는 ALLOWLIST 요청에 아무 인자도 못 건다. claude 만
-    --tools 로 실제로 닫는다. 강제가 없는 자리에 최소한 문구는 두어 세 엔진이
-    같은 요청을 같은 방향으로 다루게 한다 (sca-f9k0).
+    """codex and gemini cannot enforce an ALLOWLIST; only claude closes it via --tools.
+    The prompt wording keeps all three engines treating the request the same way.
 
     문구는 도구 이름이 아니라 동작으로 쓴다. codex 의 도구는 셸 하나라
     "Read, Grep, Glob 만 쓴다" 가 그 엔진에서 뜻이 없다.

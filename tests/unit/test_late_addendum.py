@@ -1,8 +1,4 @@
-"""LateAddendumChecker / ThreadConsumption 단위 시험.
-
-원본 bot.py 의 `late_thread_addendum`, `late_addendum_prompt`,
-`mark_thread_consumed`, `_thread_consumed` 를 포팅한 것을 검증한다.
-"""
+"""LateAddendumChecker / ThreadConsumption unit tests."""
 
 from __future__ import annotations
 

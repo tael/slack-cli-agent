@@ -1,9 +1,7 @@
 """Making a value safe for json.dumps, in one place.
 
-A frozenset leaking into json.dumps dropped a whole request twice: once in the
-audit record (sca-kwv) and once in the queued request payload (sca-btw). The
-guard lived only in the audit module the second time, so the request path had
-none.
+An unserializable value such as a frozenset makes json.dumps raise and drops the
+whole request, so every caller shares this guard instead of keeping its own.
 """
 
 from __future__ import annotations
@@ -19,9 +17,8 @@ def dump_json(payload: Mapping[str, Any]) -> str:
     """Serializes an audit payload, giving up field fidelity before the record.
 
     Losing one field's shape still leaves a readable record; raising loses the
-    whole request's record and, on the caller's path, the request itself
-    (sca-kwv). The normal path is a plain dumps, so a well-formed payload pays
-    nothing for this.
+    whole record and, on the caller's path, the request itself. The normal path
+    is a plain dumps, so a well-formed payload pays nothing for this.
     """
     try:
         return json.dumps(payload, ensure_ascii=False)

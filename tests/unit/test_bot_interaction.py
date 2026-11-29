@@ -1,17 +1,3 @@
-"""B5 — 봇간 상호작용·수신자 가드.
-
-마메치 bot.py 상당 기능의 이식 동등성을 고정한다:
-- C16: 다른 봇만 지목해 부른 말인지 판별 (calls_other_bot)
-- C17: 직전까지 다른 봇과 대화 중이었는지(이어말) 판별 (talking_to_peer)
-- C18+C19: 봇간 왕복 한도+사람 리셋 (PeerExchangeLimiter)
-- C25: 캐시만으로 봇 여부 조회 (BotUserResolver.known)
-- C26: 다른 봇이 나를 지목해 불렀는지 판별 (from_app_mention)
-- E6: 스레드 참여·대기·타봇대화·봇개설 4튜플 (EventListener._thread_state)
-- E7: 멘션없는 말에 첨부파일 있으면 무조건 응답 (ResponseGate.worth_answering)
-- B1/B2: 화자가 봇일 때의 AskerSection 3분기
-- D3: [[RECIPIENT:...]] 해석+첫머리 멘션 강제 (RecipientResolver)
-"""
-
 from __future__ import annotations
 
 import logging
@@ -515,7 +501,6 @@ class TestC19_배선_봇왕복_한도:
         assert listener.from_app_mention(event) is None  # 한도 초과 → 침묵
 
     def test_한도를_처음_넘을_때_한_번만_어드민_알림을_보낸다(self) -> None:
-        """2026-11-08 오너 지시 : 핑퐁 한도에서 멈추면 어드민 채널에 알린다."""
         limiter = PeerExchangeLimiter(limit=1)
         sent: list[tuple[str, int]] = []
         listener = EventListener(

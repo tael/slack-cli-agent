@@ -1,9 +1,7 @@
-"""0 이 아닌 종료코드로 끝난 엔진 실행의 원문 앞부분을 보존한다 (C8).
+"""Keep the head of stdout/stderr when an engine run exits nonzero.
 
-종료코드만 남고 stdout·stderr 원문은 버려져, CLI 가 무슨 이유로 실패했는지
-다시 볼 수 없었다. 마메치(bot.py)는 stderr 앞 1000자와 stdout 앞 2000자를
-로그로 남겼다. 원문은 로그-세이프 경계를 지켜 FailureDetail 에 넣지 않고
-앞 2KB 를 로그로만 남긴다. 엔진 공통이라 runner 한 곳에서 처리한다.
+Only the exit code used to survive, so there was no way to see why the CLI failed. The raw
+output goes to the log only, never into FailureDetail.
 """
 
 from __future__ import annotations
@@ -53,7 +51,6 @@ class TestRunnerLogsNonzeroHead:
         assert "종료코드 2" in joined
         assert "OUTHEAD" in joined
         assert "ERRHEAD boom" in joined
-        # 앞부분만 싣는다.
         assert "OUTEND" not in joined
 
     def test_토큰은_가린다(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

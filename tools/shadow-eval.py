@@ -1,15 +1,15 @@
-"""그림자 답을 슬랙에 올리지 않고 돌려 원본 스레드의 실제 답과 대조한다 (G5).
+"""Run shadow answers without posting to Slack and compare them with the real answers in the original threads.
 
     ~/.<봇>/venv/bin/python tools/shadow-eval.py <프로필> [--target C...] [--days N]
         [--limit N] [--ts TS ...] [--workers N] [--out DIR]
 
-마메치 shadow_eval.py 를 코어 모듈(shadow/offline.py)로 옮긴 것이다. 채널 지침을
-바꾼 뒤 실제 답 수준으로 나오는지 여러 질문으로 시험하는 용도다. 답은 실제
-그림자 답과 같은 프롬프트, 같은 그림자 채널 지침, 같은 조회 전용 턴으로 만든다.
+Used after changing channel instructions to check answer quality on many questions.
+Answers use the same prompt, shadow-channel instructions and read-only turn as real
+shadow answers.
 
-결과는 <상태 디렉터리>/shadow_eval/<시각>.json 파일로만 남는다. 원본은 소유자
-사용자 세션으로 읽고, 읽기 메서드 밖의 슬랙 호출은 실행 전에 거부한다. 엔진
-턴은 실행 중인 봇과 같은 동시 실행 자리를 기다린다.
+Results are only written to <state dir>/shadow_eval/<time>.json. Originals are read
+with the owner user session; Slack calls outside read methods are rejected before
+running. Engine turns wait for the same concurrency slots as the running bot.
 """
 
 from __future__ import annotations

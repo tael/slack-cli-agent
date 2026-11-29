@@ -7,12 +7,12 @@ from dataclasses import replace
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.pipeline import turn_token_warning
 from slack_cli_agent.core.mcp_routing import (
     decode_servers,
     encode_servers,
     select_mcp_servers,
 )
+from slack_cli_agent.core.pipeline import turn_token_warning
 from slack_cli_agent.engine.base import Usage
 from slack_cli_agent.session.manager import THRESHOLD_RESET_REASON, SessionManager
 from slack_cli_agent.session.ports import SessionKey

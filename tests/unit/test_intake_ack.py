@@ -1,4 +1,4 @@
-"""N4: 경과 시간 관찰로 계획의 ack 를 스레드에 한 번 게시한다."""
+"""Post the plan ack into the thread once, after watching the elapsed time."""
 
 from __future__ import annotations
 
@@ -209,9 +209,8 @@ class TestPipeline:
         original = runner.run
         order: list[str] = []
 
-        # ack 가 게시돼야 하는 조합이면 엔진이 ack 게시를 기다린 뒤 끝난다.
-        # 고정 0.3초만 잡으면 느린 CI 러너에서 ack 스레드가 그 안에 못 돌아
-        # 답이 먼저 나가 시험이 깨졌다.
+        # A fixed sleep is not enough: on a slow CI runner the ack thread misses it and the
+        # answer goes out first, so the engine waits for the ack instead.
         wait_ack = on and plan is not None and after < engine_delay
 
         def slow(engine: Any, request: Any) -> Any:
@@ -320,9 +319,8 @@ class TestPlanFilePath:
         got = app._plan_file_path(fake, "claude", "sid", tmp_path / "chan")
         base = app._plan_file_path(fake, "claude", "sid", None)
         assert got is not None and base is not None and got.name == "sid.jsonl.plan.json"
-        # work_root 기준 경로와 다른 디렉터리여야 한다. 경로 전체에서 "-root" 를
-        # 찾으면 임시 경로에 그 글자가 들어가는 환경(pytest-of-root)에서 코드와
-        # 무관하게 실패한다.
+        # Match the suffix, not "-root" anywhere in the path: tmp dirs under pytest-of-root
+        # contain that text and would fail regardless of the code.
         assert str(got.parent).endswith("-chan") and got.parent != base.parent
 
     def test_같거나_없으면_기존_경로와_같다(self, tmp_path: Path) -> None:
@@ -333,8 +331,6 @@ class TestPlanFilePath:
 
 
 class _Alive:
-    """첫 n 번은 살아 있고 그 뒤로 지워졌다고 답한다."""
-
     def __init__(self, live_calls: int) -> None:
         self.live_calls = live_calls
         self.calls = 0
@@ -345,7 +341,7 @@ class _Alive:
 
 
 class Test물음삭제:
-    """2026-11-25 private-taeil: 물음을 지운 뒤 ack 만 혼자 채널에 남았다."""
+    """Broke once: the question was deleted and the ack was left standing alone."""
 
     def test_ack_직전에_물음이_지워졌으면_게시하지_않는다(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
@@ -385,7 +381,7 @@ class Test물음삭제:
 
     def test_파이프라인_답_시점에_지워졌으면_답도_ack_도_남기지_않는다(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, plan=_plan())
-        pipeline._origin_alive = _Alive(live_calls=1)  # ack 때는 살아 있고 답 때는 지워짐
+        pipeline._origin_alive = _Alive(live_calls=1)  # alive at ack time, gone by answer time
         pipeline.handle(make_ctx(user="UOWNER"))
         pub = deps["publisher"]
         assert [p["text"] for p in pub.posted] == [ACK]

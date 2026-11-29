@@ -1,9 +1,7 @@
-"""봇 전용 settings 를 한 값으로 합치는 자리.
+"""Merging the bot's settings into the single value claude accepts.
 
-claude 의 --settings 는 값 하나만 받는다(2.1.263 도움말). 봇 기본 settings,
-신뢰 수준별 덧씌움, 요청마다 다른 진행 훅 세 조각이 한 JSON 으로 나가야
-한다. 출처가 여럿일 때 claude 가 어떻게 합치는지는 공식 문서가 정하지만,
-한 값 안에서 합치는 것은 우리 몫이다.
+`claude --settings` takes exactly one value, so the bot's base settings, the per-trust-level
+overlay and the per-request progress hook have to be merged into one JSON here.
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ class Test병합규칙:
         assert 합친것 == {"permissions": {"deny": ["Bash"], "defaultMode": "dontAsk"}}
 
     def test_목록은_이어_붙인다(self) -> None:
-        """deny 는 순서에 뜻이 없다. 덮어쓰면 한쪽이 통째로 사라진다."""
+        """Order carries no meaning in deny, and overwriting drops one side entirely."""
         합친것 = merge_settings({"permissions": {"deny": ["Bash"]}}, {"permissions": {"deny": ["Write"]}})
         assert 합친것["permissions"]["deny"] == ["Bash", "Write"]
 
@@ -31,13 +29,12 @@ class Test병합규칙:
         assert 합친것["deny"] == ["Bash", "Write", "Edit"]
 
     def test_사전이_든_목록도_중복을_거른다(self) -> None:
-        """훅 그룹은 사전이라 집합으로 못 거른다."""
+        """Hook groups are dicts, so a set cannot dedupe them."""
         그룹 = {"matcher": "*", "hooks": []}
         assert merge_settings({"h": [그룹]}, {"h": [dict(그룹)]})["h"] == [그룹]
 
     def test_훅_그룹은_이어_붙인다(self) -> None:
-        """운영자의 PreToolUse 훅과 진행 훅이 둘 다 남아야 한다. 한쪽으로
-        덮으면 진행 표시가 조용히 죽는다."""
+        """Both the operator hook and the progress hook must survive, or progress dies silently."""
         기본 = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"command": "운영자"}]}]}}
         훅 = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"command": "진행"}]}]}}
         assert len(merge_settings(기본, 훅)["hooks"]["PreToolUse"]) == 2
@@ -57,14 +54,15 @@ class Test병합규칙:
         assert merge_settings({}, {"a": 1}, {}) == {"a": 1}
 
     def test_종류가_다르면_나중_것이_이긴다(self) -> None:
-        """설정 파일이 잘못 쓰여도 합치다 예외로 죽지 않는다."""
+        """A badly written settings file must not make merging raise."""
         assert merge_settings({"a": {"b": 1}}, {"a": [1]})["a"] == [1]
 
 
 class Test대체되는_키:
-    """claude 는 모든 목록을 이어 붙이지 않는다. 모델 선택 계열은 나중 값이
-    앞을 대체한다 (sca-rrmq). 이어 붙이면 신뢰 수준 덧씌움이 좁히려던 모델
-    목록에 기본 파일의 것이 그대로 남는다."""
+    """claude does not concatenate every list: model-selection keys are replaced, not appended.
+
+    Appending would leave the base file's models in a list the trust overlay meant to narrow.
+    """
 
     @pytest.mark.parametrize("키", ["availableModels", "modelPicker", "modelSettings", "fallbackModel"])
     def test_나중_값이_앞을_대체한다(self, 키: str) -> None:
@@ -84,7 +82,7 @@ class Test대체되는_키:
 
 class Test파일을_읽는다:
     def test_없는_파일은_빈_조각이다(self, tmp_path) -> None:
-        """운영물 부재로 기동이 막히면 안 된다."""
+        """A missing operational file must not block startup."""
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
         assert load_settings_file(tmp_path / "없다.json") == {}
@@ -97,7 +95,7 @@ class Test파일을_읽는다:
         assert load_settings_file(path) == {"permissions": {"deny": ["Bash"]}}
 
     def test_깨진_파일은_ConfigError_다(self, tmp_path) -> None:
-        """무시하면 deny 가 빠진 채로 도는데 로그에 실패로 안 남는다."""
+        """Ignoring it would run without deny and log no failure at all."""
         from slack_cli_agent.core.errors import ConfigError
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
@@ -117,9 +115,8 @@ class Test파일을_읽는다:
 
 
 class Test모양이_어긋나면_거부한다:
-    """종류가 다르면 나중 값이 이기는 병합 규칙 때문에, 덧씌움의 permissions
-    가 실수로 목록이면 기본 파일의 deny 가 통째로 사라진다. 합치기 전에
-    거른다 (codex 리뷰).
+    """Because a type mismatch lets the later value win, an overlay whose `permissions` is a
+    list by mistake would erase the base file's deny, so it is rejected before merging.
     """
 
     @staticmethod
@@ -137,8 +134,7 @@ class Test모양이_어긋나면_거부한다:
         '{"hooks": []}',
         '{"hooks": {"PreToolUse": {"matcher": "*"}}}',
         '{"env": []}',
-        # null 은 값이 없는 것이 아니라 종류가 어긋난 것이다. 병합에서 기본
-        # 파일의 deny 를 통째로 지운다.
+        # null is a type mismatch, not an absent value: merging would erase the base deny.
         '{"permissions": null}',
         '{"permissions": {"deny": null}}',
         '{"hooks": null}',
@@ -163,7 +159,7 @@ class Test모양이_어긋나면_거부한다:
         assert load_settings_file(self.쓴다(tmp_path, 내용))
 
     def test_어느_키가_문제인지_적는다(self, tmp_path) -> None:
-        """파일 하나에 키가 수십 개다. 이름이 없으면 운영자가 못 찾는다."""
+        """Without the key name the operator cannot find it among the many keys in the file."""
         from slack_cli_agent.core.errors import ConfigError
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
@@ -172,12 +168,10 @@ class Test모양이_어긋나면_거부한다:
 
 
 class Test기동_뒤_사라진_파일을_거부한다:
-    """기동 점검을 통과한 settings 가 그 뒤 지워지면 요청은 deny 없이 돈다.
+    """A settings file deleted after the startup check would let requests run with no deny.
 
-    EngineSettingsCheck 는 기동 시점만 본다. 운영자가 그 뒤 파일을 지우거나
-    deny 를 비우면 다음 요청부터 아무 제약 없이 도는데 로그에도 안 남는다.
-    조용히 도는 것이 가장 나쁜 결과라, 한 번 본 파일이 사라지면 그 턴을
-    세운다 (sca-1aji).
+    EngineSettingsCheck only looks at startup, so a later deletion or emptied deny would run
+    unconstrained and unlogged; running silently is the worst outcome, so the turn is stopped.
     """
 
     @staticmethod
@@ -197,7 +191,7 @@ class Test기동_뒤_사라진_파일을_거부한다:
             load_settings_file(path)
 
     def test_예외에_경로가_적힌다(self, tmp_path) -> None:
-        """운영자가 어느 파일을 되살려야 하는지 알아야 한다."""
+        """The operator has to know which file to restore."""
         from slack_cli_agent.core.errors import ConfigError
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
@@ -208,7 +202,7 @@ class Test기동_뒤_사라진_파일을_거부한다:
             load_settings_file(path)
 
     def test_한_번도_없던_파일은_빈_조각_그대로다(self, tmp_path) -> None:
-        """신뢰 수준별 덧씌움은 없는 것이 정상이다. 갓 설치한 봇도 떠야 한다."""
+        """A trust-level overlay is normally absent, and a freshly installed bot must start."""
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
         path = tmp_path / "없다.json"
@@ -216,8 +210,7 @@ class Test기동_뒤_사라진_파일을_거부한다:
         assert load_settings_file(path) == {}
 
     def test_파일_하나만_보고_deny_축소를_막지_않는다(self, tmp_path) -> None:
-        """조각 하나의 deny 가 빈 것은 판정 근거가 아니다. 덧씌움이 자기 deny 를
-        비워도 공통 파일의 것이 그 턴에 실린다 (sca-e34p)."""
+        """One fragment's empty deny proves nothing: the shared file's deny still ships that turn."""
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
         path = self.쓴다(tmp_path, '{"permissions": {"deny": ["Bash"]}}')
@@ -226,7 +219,7 @@ class Test기동_뒤_사라진_파일을_거부한다:
         assert load_settings_file(path) == {"permissions": {"deny": []}}
 
     def test_deny_가_없던_파일은_계속_통과한다(self, tmp_path) -> None:
-        """훅만 든 덧씌움 파일에 deny 를 요구하면 안 된다."""
+        """An overlay file holding only hooks must not be required to carry deny."""
         from slack_cli_agent.engine.claude_settings import load_settings_file
 
         path = self.쓴다(tmp_path, '{"env": {"A": "1"}}')
@@ -242,7 +235,7 @@ class Test기동_뒤_사라진_파일을_거부한다:
         assert load_settings_file(path)["permissions"]["deny"] == ["Bash", "Write"]
 
     def test_기억을_지우면_다시_빈_조각이다(self, tmp_path) -> None:
-        """봇을 다시 띄우면 그때 본 것이 새 기준이다. 시험 격리에도 쓴다."""
+        """Restarting the bot makes what it sees then the new baseline; tests use it to isolate."""
         from slack_cli_agent.engine.claude_settings import (
             load_settings_file,
             reset_settings_ledger,
@@ -256,8 +249,8 @@ class Test기동_뒤_사라진_파일을_거부한다:
 
 
 class Test병합_결과로_deny_소멸을_판정한다:
-    """판정 단위는 claude 에 실제로 가는 문서다. 파일 단위로 보면 정당한
-    축소가 막히고, 축소와 소멸이 구분되지 않는다 (sca-e34p).
+    """The unit of judgement is the document claude actually receives: judging per file blocks
+    a legitimate narrowing and cannot tell narrowing apart from disappearance.
     """
 
     @staticmethod
@@ -287,7 +280,7 @@ class Test병합_결과로_deny_소멸을_판정한다:
             load_merged_settings(공통, 덧씌움)
 
     def test_예외에_경로가_적힌다(self, tmp_path) -> None:
-        """운영자가 어느 파일을 되살려야 하는지 알아야 한다."""
+        """The operator has to know which file to restore."""
         from slack_cli_agent.core.errors import ConfigError
         from slack_cli_agent.engine.claude_settings import load_merged_settings
 
@@ -298,8 +291,8 @@ class Test병합_결과로_deny_소멸을_판정한다:
             load_merged_settings(공통)
 
     def test_조각_집합이_다르면_기준도_다르다(self, tmp_path) -> None:
-        """신뢰 수준마다 다른 문서다. 한 기준으로 보면 deny 를 안 든 수준이
-        앞 수준의 기준에 걸린다."""
+        """Each trust level is a different document; one shared baseline would trip a level that
+        carries no deny of its own."""
         from slack_cli_agent.engine.claude_settings import load_merged_settings
 
         공통 = self.쓴다(tmp_path, "공통.json", '{"env": {"A": "1"}}')

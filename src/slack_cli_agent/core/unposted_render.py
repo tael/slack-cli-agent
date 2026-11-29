@@ -1,12 +1,11 @@
-"""Catches a turn that rendered a Mermaid diagram but never posted it (D1).
+"""Catches a turn that rendered a Mermaid diagram but never posted it.
 
 The render tool only writes a local PNG. The model opens that file, sees the
 diagram and answers as if it were shown, while the thread holds nothing.
-2026-09-22 구치파치 rendered twice and posted neither time. ThreadCoordsSection
-puts channel + thread_ts in the prompt so the posting tool can be called; this
-is the after-the-fact half: one rerun in the same session that asks for the
-post, and a plain notice in the body if that rerun still doesn't post.
-Ported from mametchi bot.py rendered_without_posting / unposted_render_prompt.
+ThreadCoordsSection puts channel + thread_ts in the prompt so the posting tool
+can be called; this is the after-the-fact half: one rerun in the same session
+that asks for the post, and a plain notice in the body if that rerun still
+doesn't post.
 
 Only an engine that reports its tool calls can be judged. Codex puts them in
 ``raw["tools"]`` as ``server.tool``; claude's json output carries none, so on

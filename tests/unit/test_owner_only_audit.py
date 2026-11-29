@@ -1,9 +1,7 @@
-"""owner_only_channels 선언이 실제 멤버와 맞는지 본다(sca-d2s).
+"""Checks that owner_only_channels declarations match actual members.
 
-sca-39c 에서 트러블슈팅 채널을 소유자 전용으로 선언한 근거는 실측이었다 —
-그 워크스페이스에 사람이 소유자 한 명뿐이었다. 그것은 시점 사실이다. 나중에
-누가 초대돼 그 채널에 들어오면 선언은 소유자 전용인데 실제로는 아니고, 그
-상태로 느린 요청 보고가 그 채널에 나간다.
+Sole-owner membership is a point-in-time fact: once someone is invited the
+channel is no longer owner-only, yet slow-request reports still go there.
 """
 
 from __future__ import annotations

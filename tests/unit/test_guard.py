@@ -1,9 +1,4 @@
-"""OutputGuard 파이프라인 시험.
-
-mentions.py·watch.py 이식 대상의 기대 출력은 원본 `bot.py` 의
-`fix_plain_mentions`, `guard_wrong_addressee` 를 AST 로 뽑아 실제로 실행해
-얻었다(손으로 짐작하지 않았다).
-"""
+"""OutputGuard pipeline tests."""
 
 from __future__ import annotations
 
@@ -22,7 +17,6 @@ from slack_cli_agent.guard.watch import (
     same_watch_target,
     watch_due_at,
 )
-
 
 
 class _AlwaysChanges(OutputGuard):
@@ -119,10 +113,6 @@ class TestAddresseeGuard:
         assert result.body == body
 
     def test_wrong_target_is_stripped_without_notice(self) -> None:
-        """지운 사실은 감사 기록(detail)에만 남기고 본문에 안내문을 붙이지 않는다 (B2).
-
-        마메치 guard_wrong_addressee 는 안내문 없이 지운다 (bot.py:5581).
-        """
         guard = AddresseeGuard()
         ctx = GuardContext(asker_id="U123", is_owner=False, owner_user_id="UOWNER")
         result = guard.apply("<@U999> 님 확인했습니다", ctx)
@@ -169,7 +159,6 @@ class TestAddresseeGuard:
         assert result.body == "확인했습니다"
 
     def test_person_mentioned_in_request_is_kept(self) -> None:
-        """"A님 B님이랑 인사해" 처럼 요청이 직접 부른 사람은 부를 수 있다 (2026-10-15)."""
         guard = AddresseeGuard(is_bot=lambda _uid: False)
         ctx = GuardContext(
             asker_id="U123", owner_user_id="UOWNER",
@@ -258,7 +247,6 @@ class TestWatchPromiseGuard:
         assert result.rerun is None
 
     def test_watch_needing_action_requests_rerun(self) -> None:
-        """2026-11-07 17:23 : 읽기 전용 확인 턴이 할 수 없는 ps, 테스트 요청을 감시에 넣었다."""
         guard = WatchPromiseGuard()
         body = (
             "재기동 예약했습니다.\n\n[[WATCH: 재기동 뒤 ps 로 worker PID 교체를 확인하고 "
@@ -323,7 +311,6 @@ class TestWatchPromiseGuard:
         assert PROMISE_WITHOUT_WATCH_RE.search("배포 후 반영되면 말씀드릴게요.") is not None
 
     def test_기한_태그가_있으면_due와_desc를_함께_뽑는다(self) -> None:
-        """bot.py:1530-1535 — [[WATCH@YYYY-MM-DD: ...]] 의 날짜 그룹."""
         guard = WatchPromiseGuard()
         body = "확인했습니다.\n\n[[WATCH@2026-09-26: 배포 파이프라인 완료 여부]]"
         result = guard.apply(body, GuardContext())
@@ -339,8 +326,6 @@ class TestWatchPromiseGuard:
 
 
 class TestWatchRE기한그룹:
-    """WATCH_RE 가 bot.py:1533-1535 와 같은 모양으로 기한 그룹을 받는지 본다."""
-
     def test_기한_있는_태그가_그룹으로_잡힌다(self) -> None:
         m = WATCH_RE.search("[[WATCH@2026-09-26: 대상]]")
         assert m is not None
@@ -360,8 +345,6 @@ class TestWatchRE기한그룹:
 
 
 class TestWatchDueAt:
-    """watch_due_at — bot.py:10769-10783 과 같아야 한다."""
-
     def test_날짜를_그날_9시_KST로_바꾼다(self) -> None:
         from datetime import datetime
 
@@ -378,8 +361,6 @@ class TestWatchDueAt:
 
 
 class TestSameWatchTarget:
-    """same_watch_target — bot.py:10786-10804 의 _same_watch_target 과 같아야 한다."""
-
     def test_긴_식별자가_겹치면_같은_대상이다(self) -> None:
         assert same_watch_target(
             "airflow dag_id=ingest_orders_daily run_id=scheduled__2026-09-26",
@@ -529,11 +510,9 @@ class _가짜봇판정:
 
 
 class Test봇_멘션을_지운다:
-    """엔진 답에 다른 봇의 <@U...> 가 들어가면 그 봇이 깨어난다.
+    """A <@U...> of another bot in a reply wakes that bot.
 
-    app_mention 은 bot_id 를 안 거르므로(sca-3ee) 수신에서 막을 수 없고,
-    막는 자리는 발신측이다. 답 A 가 봇 B 를 부르고 B 의 답이 A 를 부르면
-    둘이 서로를 계속 깨운다.
+    app_mention does not filter bot_id, so it must be blocked on the sending side or two bots wake each other forever.
     """
 
     def _guard(self, bots: set[str], names: dict[str, str] | None = None):
@@ -670,10 +649,7 @@ class Test봇_호출을_허용한_채널:
 
 
 class Test코드_구간_보호가_안_샌다:
-    """가드가 코드 구간을 비켜 가는 절차의 결함 2건 (sca-9qv, 코덱스 리뷰).
-
-    예시로 적은 멘션을 진짜 멘션으로 바꾸면 엉뚱한 사람이나 봇을 부른다.
-    """
+    """Mentions written as examples inside code spans must not be rewritten into real mentions."""
 
     def _guard(self):
         from slack_cli_agent.guard.mentions import BotMentionGuard

@@ -4,7 +4,7 @@ just silently never runs.
 
 A started group can also watch itself: `PeriodicRunner` only catches Exception,
 so anything else ends that one thread while the process keeps running, and a
-stopped periodic task looks exactly like a quiet one (sca-2g0). Nothing is
+stopped periodic task looks exactly like a quiet one. Nothing is
 restarted — restarting without knowing why it died repeats the same silence.
 """
 

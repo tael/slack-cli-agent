@@ -1,4 +1,4 @@
-"""침묵 재실행 문구. 2026-11-15 휴가 위임 거짓 보고."""
+"""Wording for silence re-runs."""
 
 from __future__ import annotations
 

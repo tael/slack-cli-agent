@@ -1,10 +1,7 @@
-"""PendingReportStore — 보내지 못한 보고를 남겼다가 다시 보낸다.
+"""PendingReportStore keeps an unsent report and resends it.
 
-재기동 순간은 슬랙 연결 자체가 불안정해 보고 발송이 실패하기 쉽다. 원본
-`bot.py` 의 `save_pending_report`/`flush_pending_report`(단일 파일에 최신
-보고 하나만 남기고, 성공했을 때만 지운다)를 클래스로 재구성했다. 원본
-동작은 `bot.py:6570`, `bot.py:6687` 을 실행 없이 코드로 확인해 기대값을
-정했다 — 파일 입출력만 하는 순수 로직이라 하네스로 돌려 볼 필요가 없었다.
+Only the latest report is kept in a single file, and it is deleted only after a
+successful send.
 """
 
 from __future__ import annotations

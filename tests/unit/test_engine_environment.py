@@ -1,20 +1,13 @@
-"""엔진 프로세스에 넘길 환경 변수 선별 시험.
-
-원본 bot.py:1524 codex_environment() 와 bot.py:1678-1681 _run_claude() 의
-환경 변수 처리를 이관한 것을 검증한다. 자격증명 유출 방지가 목적이므로
-제외 대상이 실제로 빠지는 것을 확인하는 데 집중한다.
-"""
-
 from __future__ import annotations
 
 import os
-
 from pathlib import Path
 
 import pytest
 
 from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.engine.environment import (
+    TURN_WRAPUP_SEC,
     ClaudeEnvironmentPolicy,
     CodexEnvironmentPolicy,
     EngineEnvironmentPolicy,
@@ -22,7 +15,6 @@ from slack_cli_agent.engine.environment import (
     GeminiEnvironmentPolicy,
     create_environment_policy,
     registry,
-    TURN_WRAPUP_SEC,
     turn_budget_env,
 )
 
@@ -88,9 +80,9 @@ class TestCodexEnvironmentPolicy:
         assert "CODEX_HOME" not in env
 
     def test_pins_home_to_bot_home_not_just_codex_home(self):
-        """CODEX_HOME 만 덮어쓰고 HOME 은 그대로 두면, 부모 프로세스의 HOME 이
-        다른 봇 또는 사용자 개인 홈을 가리킬 때 그 경로가 그대로 샌다
-        (sca-kos.5). HOME 도 봇 전용 경로로 덮어써야 한다."""
+        """Overriding only CODEX_HOME leaks the parent's HOME, which may point at another
+        bot or a personal home.
+        """
         source = dict(_rich_source_env())
         source["HOME"] = "/Users/other-bot-home"
         policy = CodexEnvironmentPolicy(profile_name="examplebot", home_dir=Path("/bot/codex-home"))
@@ -186,8 +178,6 @@ class TestClaudeEnvironmentPolicy:
         assert "ANTHROPIC_AUTH_TOKEN" not in env
 
     def test_allowlist_excludes_slack_and_other_engine_credentials(self):
-        """차단 목록에서 허용 목록으로 바꿨다(sca-kos.5) — 부모 프로세스의
-        슬랙 토큰·다른 엔진 자격증명·세션 IPC 값이 새지 않아야 한다."""
         policy = ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None)
         env = policy.build(_rich_source_env())
 
@@ -196,9 +186,9 @@ class TestClaudeEnvironmentPolicy:
         assert "CODEX_HOME" not in env
 
     def test_allowlist_excludes_other_claude_session_ipc_vars(self):
-        """실측(2026-09-15)에서 CLAUDE_CODE_MESSAGING_SOCKET/_TOKEN 이 이
-        세션의 os.environ 에 실제로 있었다 — 봇 프로세스로 새면 다른 세션의
-        IPC 채널에 연결될 위험이 있다."""
+        """CLAUDE_CODE_MESSAGING_SOCKET/_TOKEN exist in the parent environment; leaking
+        them could attach the bot to another session's IPC channel.
+        """
         source = dict(_rich_source_env())
         source["CLAUDE_CODE_MESSAGING_SOCKET"] = "/tmp/claude-messaging.sock"
         source["CLAUDE_CODE_MESSAGING_TOKEN"] = "messaging-secret"
@@ -386,9 +376,8 @@ class TestDefaultRegistryExtension:
 
 
 class TestClaudeAuthNeedsUser:
-    """allowlist 로 바꿀 때 USER 를 빠뜨려 claude 가 '로그인되지 않음' 으로
-    실패했다. 2026-09-15 에 실제 CLI 로 확인했다 — PATH/LANG/HOME 만으로는
-    인증이 안 되고 USER 를 더하면 된다. SHELL·LOGNAME·TMPDIR 은 무관했다.
+    """claude reports 'not logged in' unless USER is passed; PATH/LANG/HOME alone do
+    not authenticate. SHELL, LOGNAME and TMPDIR are irrelevant.
     """
 
     def test_USER가_전달된다(self) -> None:
@@ -403,10 +392,11 @@ class TestClaudeAuthNeedsUser:
 
 
 class TestTurnBudgetEnv:
-    """턴 마감 시각을 자식 엔진 프로세스에 넘기는 환경 변수 생성 (A28).
+    """Env vars that hand the turn deadline to the child engine process.
 
-    Stop 훅(finish_review.time_left)과 Bash PreToolUse 가드(pretool.turn_budget)가
-    TURN_DEADLINE_MONO 를 먼저, 없으면 TURN_DEADLINE 을 절대 에폭으로 읽는다.
+    The Stop hook (finish_review.time_left) and the Bash PreToolUse guard
+    (pretool.turn_budget) read TURN_DEADLINE_MONO first, else TURN_DEADLINE as
+    an absolute epoch.
     """
 
     def test_마감시각은_현재에_제한을_더한_절대값이다(self) -> None:
@@ -456,10 +446,8 @@ _NON_INTERACTIVE = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1", "CI":
 
 
 class TestNonInteractiveEnv:
-    """git·gh 가 자격증명이나 확인 질문으로 입력을 기다려 턴이 멈추지 않게 한다 (C11).
-
-    마메치 bot.py turn_budget_env 가 넘기던 세 값을 세 엔진 모두에 고정값으로 준다.
-    부모 환경에 다른 값이 있어도 덮어쓴다.
+    """Fixed values for all three engines so git/gh never block waiting for input;
+    they override whatever the parent environment has.
     """
 
     @pytest.mark.parametrize(
@@ -493,7 +481,6 @@ class TestNonInteractiveEnv:
 
 
 class TestBotTmp:
-    """2026-11-15 오너 지시, /tmp 대신 봇 전용 tmp (#228 심링크 경로 불일치 후속)."""
 
     def _policy(self, cls, tmp_path):
         policy = cls(profile_name="봇A")
@@ -538,6 +525,7 @@ class TestPruneBotTmp:
 
     def test_prunes_old_files_and_empty_dirs_keeps_new(self, tmp_path):
         import time
+
         from slack_cli_agent.engine.environment import prune_bot_tmp
         now = time.time()
         old = tmp_path / "a" / "b" / "old.txt"
@@ -555,6 +543,7 @@ class TestPruneBotTmp:
 
     def test_runs_once_a_day(self, tmp_path):
         import time
+
         from slack_cli_agent.engine.environment import prune_bot_tmp
         now = time.time()
         assert prune_bot_tmp(tmp_path, now=now) is True

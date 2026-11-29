@@ -1,9 +1,4 @@
-"""수신자 표식 보조 함수 — pick_recipient_tag(A54)·missing_recipient_prompt(A53).
-
-미표식 재요청 경로가 쓰는 순수 함수다. 재실행 답에서 표식 하나를 고르고
-(복수/없음이면 거절), 표식을 다시 받기 위한 지시문을 돌려준다.
-bot.py:1962-1983 missing_recipient_prompt / pick_recipient_tag 대조.
-"""
+"""Recipient tag helpers: pick_recipient_tag and missing_recipient_prompt."""
 
 from __future__ import annotations
 

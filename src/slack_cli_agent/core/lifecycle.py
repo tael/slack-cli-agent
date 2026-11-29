@@ -55,10 +55,9 @@ class InflightRegistry:
     """Which requests are being handled right now, with the time each started.
 
     The counter above only needs a number — shutdown waits for it to reach
-    zero. An operator asking "what is it stuck on?" needs identity and a
-    start time, so a long-running request can be named (mametchi
-    _inflight_events, bot.py:3681). Kept separate so the shutdown path stays
-    a plain integer and this never affects whether the process waits.
+    zero. An operator asking "what is it stuck on?" needs identity and a start
+    time, so a long-running request can be named. Kept separate so the shutdown
+    path stays a plain integer and this never affects whether the process waits.
     """
 
     def __init__(self) -> None:

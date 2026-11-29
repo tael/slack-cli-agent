@@ -1,4 +1,4 @@
-"""operator_bots : 채널이 이름으로 지정한 봇만 operator 로 본다 (2026-11-10)."""
+"""Only bots a channel names explicitly count as operator."""
 from slack_cli_agent.config.channel import ChannelConfig, is_channel_operator
 
 

@@ -2,7 +2,7 @@
 
 An MCP server's `env` is the one place a profile carries a credential: the
 load-time token check exempts that block, so a token written there stays in
-the file the web console reads and writes back (sca-dn4). `${env:NAME}` and
+the file the web console reads and writes back. `${env:NAME}` and
 `${file:PATH}` let the profile point at the secret instead of holding it.
 
 Resolution happens where the engine command is built, not at load, so the

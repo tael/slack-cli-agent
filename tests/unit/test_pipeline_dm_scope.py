@@ -1,10 +1,8 @@
-"""DM 세션 스코프 (A39).
+"""DM session scope.
 
-DM 에는 스레드가 없다. 모든 메시지가 저마다의 ts 를 가진 최상위 메시지라,
-thread 스코프면 메시지마다 새 세션이 열려 대화가 이어지지 않는다. 마메치는
-DM 을 항상 channel 스코프로 둔다(bot.py:3064). sca 는 설정이 없으면 기본값
-THREAD 로 떨어져 DM 이 thread 로 역전됐다. 이 시험은 DM 이면 설정 유무와
-무관하게 channel 스코프로 세션이 이어지는지 본다.
+A DM has no threads; every message is a top-level message with its own ts, so
+thread scope would open a new session per message. A DM must continue its
+session in channel scope whether or not any scope is configured.
 """
 
 from __future__ import annotations

@@ -1,5 +1,4 @@
-"""감사 기록 호출에 kind= 를 넘기면 AuditLog.record(kind, **fields) 와 겹쳐
-TypeError 로 요청이 실패한다. 2026-11-08 16:10 위임 회신 기록에서 실측."""
+"""Passing kind= collides with AuditLog.record(kind, **fields) and raises TypeError."""
 
 from __future__ import annotations
 

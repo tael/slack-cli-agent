@@ -1,14 +1,10 @@
-"""엔진 안에서 모델 하나의 일시 장애를 가려 폴백 모델로 재시도한다 (B9/B17).
+"""A transient outage of one model is retried on fallback models inside the engine.
 
-Codex 는 2026-10-19 에 gpt-5.6-sol 이 "Selected model is at capacity" 와 429 를
-돌려줘 봇 전체가 멈췄다. 계정 사용량은 2% 였고 다른 모델은 멀쩡했다. 모델 하나의
-장애로 봇이 서지 않도록, 같은 Codex 엔진 안에서 폴백 모델로 같은 턴을 순차
-재시도한다. 그래도 실패해야 대체 엔진 전환으로 넘어간다.
+Only after fallbacks also fail does the runner switch to the alternate engine.
 
-- B9: CodexEngine.detect_model_outage — 계정 벽(크레딧·한도)은 제외하고
-  모델 하나의 일시 장애만 True 로 가린다.
-- B17: EngineRunner.run — 모델 장애면 spec.model_fallbacks 순서로 다음 모델을
-  다시 돌린다. 도구가 이미 돈 턴, 남은 시간 부족, 계정 벽은 재시도하지 않는다.
+- CodexEngine.detect_model_outage: True only for a one-model outage, not account walls (credit, quota).
+- EngineRunner.run: on a model outage, reruns with spec.model_fallbacks in order; no retry
+  when tools already ran, time is short, or an account wall was hit.
 """
 
 from __future__ import annotations

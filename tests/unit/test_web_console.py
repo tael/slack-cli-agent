@@ -1,7 +1,6 @@
-"""조립 시험 — 프로필 검색 경로 하나로 콘솔 전체가 서는가.
+"""Assembly test: the whole console stands up from one profile search path.
 
-각 부품의 동작은 그 부품의 시험이 본다. 여기서는 부품이 실제로 이어졌는지만
-본다. 부품을 다 만들어 놓고 조립에서 빠뜨리면 화면이 빈 값만 보여준다.
+Each part's behaviour is its own test's job; a part left unwired shows only empty values.
 """
 
 from __future__ import annotations
@@ -52,7 +51,7 @@ class Test조립:
         assert res.body == ["persona"]
 
     def test_학습이_쌓은_파일은_다른_자리에서_읽는다(self, tmp_path: Path) -> None:
-        """사람 자리만 열면 학습이 잘못 쌓은 줄을 지울 수 없다(sca-jl4.5)."""
+        """Exposing only the human-written dir leaves wrongly learned lines undeletable."""
         console = make_console(tmp_path)
         learned = tmp_path / "state" / "persona" / "learned"
         learned.mkdir(parents=True)
@@ -94,7 +93,7 @@ class Test조립:
         assert cast(dict[str, Any], res.body)["bot"]["name"] == "example"
 
     def test_봇_명부가_모든_프로필을_낸다(self, tmp_path: Path) -> None:
-        """봇 선택줄이 이것을 쓴다. 지표 응답은 선택된 봇 하나만 담는다."""
+        """The bot picker reads this; the metrics response carries only the selected bot."""
         console = make_console(tmp_path)
         profiles = tmp_path / "profiles"
         (profiles / "another.json").write_text(
@@ -119,7 +118,7 @@ class Test조립:
         assert saved["display_name"] == "새이름"
 
     def test_서버는_127_0_0_1_에만_묶는다(self, tmp_path: Path) -> None:
-        """지표에 질문·답변 원문과 비용이 들어간다. 다른 기기에서 닿으면 안 된다."""
+        """Metrics carry raw questions, answers and cost: no other machine may reach them."""
         console = make_console(tmp_path)
         server = console.server(port=0)
         server.start()
@@ -130,8 +129,7 @@ class Test조립:
 
 
 class Test슬러그_이사가_웹에도_걸린다:
-    """콜백을 application.py 에서만 걸면 웹에서 이름을 바꿨을 때 파일이 옛
-    이름에 남는다(sca-a26x)."""
+    """Hooking the rename callback only in application.py leaves web renames on the old name."""
 
     def test_웹에서_이름을_바꾸면_배운_것이_따라_옮겨진다(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)

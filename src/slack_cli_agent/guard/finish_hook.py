@@ -311,7 +311,8 @@ def _judge_and_record(
     )
     record: dict[str, Any] = {
         "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
-        "model": getattr(judge, "model", model), "mode": mode, "injected": injected, "round": block_count + 1, "form": form, "form_issue": form_issue,
+        "model": getattr(judge, "model", model), "mode": mode, "injected": injected, "round": block_count + 1, "form":
+        form, "form_issue": form_issue,
         "status": judge.status, "verdict": verdict, "would_block": would_block,
         "blocked": mode == "block" and outcome.reason is not None, "elapsed_sec": judge.elapsed,
     }

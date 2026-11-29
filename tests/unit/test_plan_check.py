@@ -77,7 +77,7 @@ class TestJudge:
         assert judge.status == "error:bad_json"
 
     def test_빠진_항목을_사용자에게_되묻는_답은_그_항목_기준을_충족으로_보라고_지시한다(self):
-        """모호한 요청("그거 다시 확인해줘")에서 대상을 되물은 답이 미충족으로 차단됐다 (N9)."""
+        """A reply asking which item is meant must count that item's check as satisfied."""
         runner = _runner(_judge_output([]))
         _judge(runner)(CHECKS[:1], "무엇을 다시 확인할까요?", "")
         prompt = runner.calls[0]["input"]

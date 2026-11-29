@@ -1,21 +1,17 @@
 """Whether an incoming request is answered at all, and the owner's automatic
 channel registration that goes with it.
 
-Both come from the original's single entry point: `is_allowed` (bot.py:3695)
-called at bot.py:4969, and the registration at bot.py:4996 that runs after
-admin dispatch. They ship together on purpose -- the check alone would silence
-every unregistered channel with no way back in.
+The check and the registration ship together on purpose -- the check alone
+would silence every unregistered channel with no way back in.
 
 The judgment itself is `AccessPolicy.accepts_request`; this class only pairs it
 with the registration and the notice, which need Slack.
 
 Someone other than the owner who calls or invites the bot in an unregistered
-channel gets the owner called in that channel (`call_owner`, ported from the
-original's notify_unregistered_channel, 2026-11-05). Before that a refusal
-there was silent and the caller took the bot for broken. Every such attempt is
-kept per person (for a later DM reply) and written to the audit log as
-`unregistered_<kind>` with whether the owner was called, as the original did
-(bot.py:7430-7431).
+channel gets the owner called in that channel (`call_owner`), so that a refusal
+there is not silent and the caller does not take the bot for broken. Every such
+attempt is kept per person (for a later DM reply) and written to the audit log
+as `unregistered_<kind>` with whether the owner was called.
 """
 
 from __future__ import annotations
@@ -169,9 +165,10 @@ class RequestAccess:
             log.warning("소유자에게 미등록 채널 알림을 보내지 못했다 : %s", exc)
 
     def _thread_line(self, channel: str, thread_ts: str) -> str:
-        """The owner's DM line pointing at the thread, so the owner need not
-        look for it (bot.py notify_unregistered_channel). An invite has no
-        thread, and a failed lookup only drops the line."""
+        """The owner's DM line pointing at the thread, so the owner need not look for it.
+
+        An invite has no thread, and a failed lookup only drops the line.
+        """
         if not thread_ts or self._permalink is None:
             return ""
         try:

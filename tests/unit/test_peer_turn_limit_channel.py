@@ -1,4 +1,4 @@
-"""채널별 봇 왕복 한도 (channels.json peer_turn_limit). 2026-11-08 오너 지시."""
+"""Per-channel bot exchange limit, read from channels.json `peer_turn_limit`."""
 
 from slack_cli_agent.config.channel import _peer_turn_limit
 from slack_cli_agent.guard.mentions import PeerExchangeLimiter

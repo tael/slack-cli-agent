@@ -1,10 +1,4 @@
-"""학습 제안 생성 — 채널 기록을 분석해 제안 항목을 뽑는다.
-
-원본 learn.py 의 build_proposal()/main() 의 취합 루프를 대응한다. 분석
-실행 자체는 기존 엔진 계층(``Engine``/``EngineRunner``)을 그대로 재사용한다
-— learn.py 의 CLI 호출과 원리가 같고(Claude CLI 를 `-p --output-format json`
-으로 불러 `result` 필드를 읽는다), 중복 구현할 이유가 없다.
-"""
+"""Learning proposals: analyze channel archives into proposal items through the engine layer."""
 
 from __future__ import annotations
 
@@ -25,12 +19,12 @@ from slack_cli_agent.learning.proposal import LearningProposal
 
 
 class FakeEngine(Engine):
-    """subprocess 를 실제로 부르지 않고 정해 둔 stdout 을 그대로 파싱하는 엔진."""
+    """Engine that parses a canned stdout instead of running a subprocess."""
 
     name = "fake"
 
     def __init__(self, failure_reason: str = "nonzero_exit") -> None:
-        # Engine.__init__ 은 profile/settings 를 요구하지만 이 시험은 안 쓴다.
+        # Engine.__init__ requires profile/settings, which this test never uses.
         self.profile = None  # type: ignore[assignment]
         self.settings = None  # type: ignore[assignment]
         self.built_requests: list[EngineRequest] = []
@@ -57,7 +51,7 @@ class FakeEngine(Engine):
 
     @property
     def spec(self):
-        # Engine.spec 은 프로필 블록을 찾는데 이 대역에는 프로필이 없다.
+        # Engine.spec looks up a profile block and this fake has no profile.
         return SimpleNamespace(model=f"{self.name}-모델")
 
     def detect_usage_limit(self, response: EngineResponse):
@@ -65,8 +59,7 @@ class FakeEngine(Engine):
 
 
 class 기록감사:
-    """운영과 같이 완화를 받아 줄 수 있는 기록기다. 없으면 완화가 거부돼
-    학습 배치가 claude 밖의 엔진에서 통째로 막힌다."""
+    """Audit sink that can accept a downgrade; without one, non-claude engines block the batch."""
 
     def __init__(self) -> None:
         self.기록: list[tuple[str, dict[str, Any]]] = []
@@ -80,8 +73,6 @@ def make_runner(stdout: str, returncode: int = 0) -> EngineRunner:
         return SimpleNamespace(stdout=stdout, stderr="", returncode=returncode)
 
     settings = RuntimeSettings(request_timeout_sec=10)
-    # 운영 조립과 같이 감사 기록기를 준다. 없으면 완화가 거부돼 학습 배치가
-    # claude 밖의 엔진에서 통째로 막힌다.
     return EngineRunner(
         settings, subprocess_runner=fake_subprocess, environment_policy=통과정책(),
         audit=기록감사(),
@@ -134,18 +125,13 @@ class TestProposalAnalyzer:
         return engine.built_requests[0]
 
     def test_도구를_하나도_주지_않는다(self) -> None:
-        """기록은 프롬프트에 이미 들어간다.
-
-        이름이 빈 것으로는 판정이 안 된다 - 예전 시험이 그것만 봐서, 도구를
-        안 준다고 적어 놓고 전체 도구가 열린 채 도는 것을 못 잡았다 (sca-0a7).
-        """
+        """An empty tool-name list is not proof: every tool can still be open."""
         from slack_cli_agent.engine.tool_selection import ToolAccess
 
         assert self._요청().tools.access is ToolAccess.FORBIDDEN
 
     def test_그_금지를_엔진에_요구한다(self) -> None:
-        """claude 는 강제하고, 못 하는 엔진은 강등이 감사에 남는다. 야간
-        배치는 아무도 기다리지 않으므로 막지 않고 기록으로 남긴다."""
+        """claude enforces it; an engine that cannot is downgraded and the downgrade is audited."""
         from slack_cli_agent.engine.capability import TOOL_AXIS, ToolRestriction
 
         요구 = self._요청().requirements
@@ -165,9 +151,7 @@ class TestProposalAnalyzer:
         assert 분석.failure.channel == "공지"
 
     def test_한도_소진은_그_종류를_잃지_않는다(self, tmp_path: Path) -> None:
-        """엔진 계층이 이미 구조화해 둔 값이다. 문자열로 평탄화하면 배치가
-        승인만 하면 풀리는 건과 그냥 실패를 구분하지 못한다(sca-b4o).
-        """
+        """Flattening to a string loses the split between 'unblocks on approval' and plain failure."""
         engine = FakeEngine(failure_reason="usage_limit")
         runner = make_runner("한도", returncode=1)
         analyzer = ProposalAnalyzer(
@@ -189,7 +173,7 @@ class TestProposalAnalyzer:
 
 
 class 채널별분석기:
-    """지정한 채널만 성공하고 나머지는 실패하는 대역."""
+    """Stub that succeeds only for the named channels and fails for the rest."""
 
     def __init__(self, 성공: dict[str, str]) -> None:
         self._성공 = 성공
@@ -220,9 +204,7 @@ class TestProposalBuilder:
         assert proposal.channel_knowledge["잡담"] == ("사실 A",)
 
     def test_성공한_채널과_실패한_채널이_갈려서_나온다(self, tmp_path: Path) -> None:
-        """실패를 note 문자열로 합치면 배치가 그날을 완료로 찍어도 되는지를
-        판단할 근거가 사라진다(sca-b4o).
-        """
+        """Merging failures into the note string removes the basis for marking the day complete."""
         analyzer = 채널별분석기({"공지": "기록1"})
         결과 = ProposalBuilder(analyzer).build("2026-09-14", {"공지": "기록1", "잡담": "기록2"})
         assert set(결과.results) == {"공지"}
@@ -236,9 +218,7 @@ class TestProposalBuilder:
 
 
 class TestAnalyzer가_디코더를_쓰는가:
-    """디코더를 만든 것과 analyzer 가 그것을 쓰는 것은 다르다.
-    여기 없으면 디코더 시험 22건이 전부 통과하는 채로 배치는 옛 파서로 돈다.
-    """
+    """Building the decoder and the analyzer actually using it are different things."""
 
     def _분석기(self, stdout: str, tmp_path: Path) -> ProposalAnalyzer:
         return ProposalAnalyzer(
@@ -262,15 +242,10 @@ class TestAnalyzer가_디코더를_쓰는가:
 
 
 class Test학습도_같은_호출부품을_쓴다:
-    """실행기를 직접 부르면 폴백이 설정돼 있어도 FallbackEngine.run() 이 안
-    불린다. 한도 소진 때 전환·probe·상태 기록이 통째로 건너뛰어진다. 학습
-    배치가 정확히 그 경로였다(sca-dyb.9).
-    """
+    """Calling the runner directly skips FallbackEngine.run(), so switch, probe and state are lost."""
 
     def test_분석은_배치로_표시된다(self, tmp_path: Path) -> None:
-        """사람이 안 기다리는 배치가 폴백 복구 프로브를 대신 쓰면 직후의
-        사람 요청이 주기 내내 복구 혜택을 못 받는다.
-        """
+        """If a batch nobody waits on spends the fallback recovery probe, human requests wait."""
         from slack_cli_agent.engine.base import CallOrigin
 
         받은: list[object] = []
@@ -322,7 +297,7 @@ class Test학습도_같은_호출부품을_쓴다:
 
 
 class Test학습_분석도_모델별_사용량을_남긴다:
-    """A14 : 야간 학습 배치의 엔진 호출도 모델별 집계에 들어가야 한다."""
+    """Nightly learning batch engine calls must also land in the per-model totals."""
 
     class _호출기:
         def __init__(self, response: EngineResponse) -> None:

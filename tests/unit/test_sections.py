@@ -1,9 +1,7 @@
-"""prompt/sections.py 의 is_silent() 시험.
+"""is_silent() tests.
 
-기대 동작은 마메치 bot.py:3400-3425 의 is_silent() 와 동등해야 한다 — 본문
-첫머리 접두 일치뿐 아니라, 본문 어디든 "독립된 줄 전체가 표식만" 이면
-침묵으로 본다. 코드펜스(```) 안의 줄은 건너뛴다. 이중 대괄호 `[[침묵]]` 를
-기본 표기로, 단일 대괄호 `[침묵]` 을 레거시로 계속 받는다(2026-10-19 통일).
+Silent means the body starts with the marker or any standalone line is only the marker.
+Lines inside code fences are skipped. `[[침묵]]` is canonical; legacy `[침묵]` is still accepted.
 """
 
 from __future__ import annotations
@@ -60,7 +58,7 @@ class Test접두_일치:
 
 
 class Test줄단위_판정:
-    """2026-10-02/19 보강: 본문 어디든 그 줄 전체가 표식만 있으면 침묵이다."""
+    """A line consisting only of the marker, anywhere in the body, means silent."""
 
     def test_설명_문장_뒤_독립된_줄의_표식도_침묵이다(self) -> None:
         body = (
@@ -113,13 +111,6 @@ class Test빈_본문:
 
 
 class TestAskSection:
-    """[[ASK]] 표식 세팅 규약을 전하는 섹션. bot.py:1499-1507 상당.
-
-    아직 어느 프로필의 섹션 목록에도 등록돼 있지 않다 — 등록은
-    core/application.py 의 `_prompt_sections()` 를 손대야 하는데, 이번
-    변경 범위 밖이다.
-    """
-
     def test_항상_적용된다(self) -> None:
         section = AskSection()
         assert section.applies_to(_ctx()) is True
@@ -143,8 +134,6 @@ class TestAskSection:
 
 
 class TestWorkStyleSection:
-    """탐색, 스크립트 작성, 1회 실행, 결과 요약 순의 작업 방식 안내 (S1 턴 압축)."""
-
     def test_보통_턴에는_적용된다(self) -> None:
         assert WorkStyleSection().applies_to(_ctx()) is True
 

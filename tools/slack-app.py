@@ -19,7 +19,7 @@ access 토큰은 12시간이면 만료되므로 매 호출 전에 자동으로 �
 
 diff 는 저장소 정본(slack-apps/<이름>.json)과 슬랙에 실제로 올라간 설정을
 대조한다. 정본을 고치고 반영을 빠뜨리면 시험은 전부 통과하는데 봇은 옛
-설정으로 돈다 - sca-1v7 에서 세 봇의 DM 이 그렇게 꺼져 있었다. 부팅 경로인
+설정으로 돈다. 부팅 경로인
 preflight 에는 넣지 않는다. 슬랙 장애가 봇 기동을 막으면 안 된다.
 차이가 있으면 종료코드 1 이다.
 
@@ -27,7 +27,7 @@ register 는 그 앱을 운영 레지스트리(~/.slack-app-config/registry.json
 적는다. audit 은 그 레지스트리 전체를 돌며 같은 대조를 하고, 차이나 조회
 실패가 하나라도 있으면 종료코드 1 이다. 그래야 launchd 일일 감사가 그것을
 읽는 계기가 된다 - diff 만 있고 도는 사람이 없으면 값을 남기고 아무도 안
-읽는 것과 같다(sca-4eo). ws 를 주면 그 워크스페이스만 본다.
+읽는 것과 같다. ws 를 주면 그 워크스페이스만 본다.
 
 discover 는 app ID 를 모르는 봇을 위한 것이다. 그 봇의 상태 디렉터리에서
 봇 토큰을 읽어 auth.test 와 bots.info 로 app ID 를 되찾아 등록한다.
@@ -40,8 +40,8 @@ icon 과 update 는 끝에 봇 사용자 이름을 되살린다. 슬랙은 앱 �
 봇 사용자 레코드의 real_name 을 bot_user.display_name(영문)으로 덮고
 display_name 을 비운다. 한글 이름은 users.profile.set 으로만 넣을 수 있고
 (봇 토큰은 not_allowed_token_type) manifest 에 한글을 쓰면 bad_username 이다.
-2026-11-10 15:47:55 구치파치 apps.icon.set 직후 15:47:59 에 실명이
-guchipachi 로 바뀌어 멘션 자동완성이 영문으로 돌아갔다. 되살릴 이름은
+apps.icon.set 직후 실명이 영문으로 바뀌어 멘션 자동완성이
+영문으로 돌아간다. 되살릴 이름은
 display_information.name 이고, 사용자 토큰은 ~/.mcp.json 의 slack 항목
 (xoxc+xoxd)에서 읽는다. restore-name 은 그 단계만 따로 돌린다.
 """

@@ -1,8 +1,4 @@
-"""ChannelNameResolver 시험.
-
-원본 `bot.py` 의 `fetch_channel_name` 에 해당한다. 채널 설정에 이름이 있으면
-그것을 쓰고, 없을 때만 슬랙에 조회하며, 조회 결과는 캐시한다.
-"""
+"""Channel name comes from channel config if set, otherwise from one cached Slack lookup."""
 
 from __future__ import annotations
 
@@ -55,7 +51,6 @@ def test_두_번째_조회는_캐시에서_나온다() -> None:
 
 
 def test_조회에_실패하면_채널ID를_돌려주고_다시_조회하지_않는다() -> None:
-    # fetch_channel_name 은 실패 시 채널 ID 를 그대로 쓴다.
     client = _FakeSlackClient({})
     resolver = ChannelNameResolver(client, _configured({}))
 
@@ -92,9 +87,7 @@ def test_호출_가능하다() -> None:
 
 
 class Test캐시만료:
-    """실패를 프로세스 수명 내내 들고 있으면 잠깐의 rate limit 이 그 채널을
-    ID 표기로 굳힌다. 이름이 바뀐 경우도 같다 (sca-ops).
-    """
+    """Caching a failure forever lets one brief rate limit freeze a channel to its ID."""
 
     def _resolver(self, client: _FakeSlackClient, 시각: list[float]) -> ChannelNameResolver:
         return ChannelNameResolver(
@@ -118,7 +111,7 @@ class Test캐시만료:
         assert client.call_count == 2
 
     def test_실패_캐시중에도_채널ID를_돌려준다(self) -> None:
-        # 실패는 빈 문자열로 캐시하지만(짧은 만료), 호출자에게는 채널 ID 를 준다.
+        # A failure caches as an empty string, but callers still get the channel ID.
         시각 = [0.0]
         client = _FakeSlackClient({})
         resolver = self._resolver(client, 시각)

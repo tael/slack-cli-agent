@@ -47,7 +47,7 @@ class ElapsedSource(StrEnum):
     ENGINE = "engine"
     """The CLI itself reported elapsed."""
     RUNNER = "runner"
-    """EngineRunner measured wall-clock time because the engine didn't."""
+    """EngineRunner timed the call because the engine reported nothing."""
     UNKNOWN = "unknown"
     """Neither has run yet, e.g. a response built directly in a test."""
 
@@ -59,7 +59,7 @@ class CallOrigin(StrEnum):
     to the primary to see if it came back, and a failed probe pushes the next
     attempt out by the probe interval — so a background caller that consumes it
     makes a human wait out that interval for a recovery they would otherwise
-    have gotten (sca-dyb.9 review).
+    have gotten.
 
     Interactive is the default because that is the failure that hurts: a
     background caller that forgets loses one probe, an interactive one that
@@ -162,9 +162,8 @@ class EngineRequest:
     def require_session_id(self) -> str:
         """For build_command, which only ever runs after EngineRunner filled it in.
 
-        Raising rather than minting one here: this class doesn't know which
-        engine is running, and guessing the format is what broke the watch
-        check in the first place (sca-56y).
+        Raises rather than minting one here: this class doesn't know which engine
+        is running, and the ID format is the engine's to choose.
         """
         # Empty counts as missing: an empty --session-id reaches the CLI as a
         # present-but-blank argument, which is harder to trace than a raise.
@@ -188,12 +187,12 @@ pipeline writes it under in the audit record. Lives here rather than in
 either caller because engine, ledger and the metrics rollup all have to
 agree on one spelling. The response still comes back ok=True on purpose --
 flipping it to ok=False would stop the engine session_id from being adopted
--- so the ledger carries the cut as its own field instead (sca-l279)."""
+-- so the ledger carries the cut as its own field instead."""
 
 CONTEXT_RESET_RAW_KEY = "context_reset"
 """Name the pipeline writes a session-reset retry under in the audit record.
 Same reason as TRUNCATED_RAW_KEY: the writer and the metrics rollup have to
-agree on one spelling (sca-4ry5)."""
+agree on one spelling."""
 
 
 USAGE_FIELDS: tuple[str, ...] = (
@@ -209,14 +208,12 @@ class Usage:
     engine's actual keys (e.g. cache_read_input_tokens) into them via a
     per-engine key_map.
 
-    A missing native key isn't the same as a measured zero (sca-dyb.4) — it
-    means this engine's output can't answer that field, not that it did zero
-    of it. `unavailable` names which common fields that turn was for, and
-    participates in equality like every other field: a turn whose usage is
-    partly unreadable is not the same Usage as one that measured everything
-    as zero, and a test comparing the two should see that difference rather
-    than have it hidden. Use equivalent_values() below when a test only
-    cares about the counted numbers, not which fields could be measured.
+    A missing native key is not a zero — it means this engine's output can't
+    answer that field, not that it spent nothing. `unavailable` names which
+    common fields that turn was for, and participates in equality like every
+    other field: a turn whose usage is partly unreadable is not the same Usage
+    as one that counted zero everywhere. Use equivalent_values() below when a
+    caller only cares about the counted numbers, not which fields were readable.
     """
 
     input_tokens: int = 0
@@ -232,7 +229,7 @@ class Usage:
         key_map maps a common field name (one of USAGE_FIELDS) to that
         engine's own key for it. A common field with no entry in key_map, or
         whose native key isn't present in data, is recorded in unavailable
-        instead of being read as a measured zero.
+        instead of being read as a zero.
         """
         if not isinstance(data, Mapping):
             return cls(unavailable=frozenset(USAGE_FIELDS))
@@ -251,7 +248,7 @@ class Usage:
     def as_audit_dict(self) -> dict[str, Any]:
         """JSON-safe form for the audit record. Lives here rather than at the
         call site because every engine goes through the same audit path, and a
-        frozenset leaking into json.dumps dropped the whole request (sca-kwv).
+        frozenset leaking into json.dumps raises and drops the whole request.
         """
         record: dict[str, Any] = {name: getattr(self, name) for name in USAGE_FIELDS}
         record["unavailable"] = sorted(self.unavailable)
@@ -259,12 +256,11 @@ class Usage:
 
 
 def equivalent_values(a: Usage, b: Usage) -> bool:
-    """Compares only the four counted fields, ignoring which side could
-    actually measure them.
+    """Compares only the four counted fields, ignoring which side could read them.
 
-    For tests built around a fixture usage dict that happens not to cover
-    every field — they want to know the numbers it does have line up, not
-    whether both sides agree on what's unavailable.
+    For callers holding a usage dict that happens not to cover every field: they
+    want the numbers it does have to line up, not both sides to agree on what is
+    unavailable.
     """
     return tuple(getattr(a, name) for name in USAGE_FIELDS) == tuple(getattr(b, name) for name in USAGE_FIELDS)
 
@@ -302,11 +298,10 @@ def acts_for_owner(request: EngineRequest) -> bool:
 
     The owner, and a delegated turn: the ledger row is written only in the
     owner's own turn (auth/delegation.py), so the work it vouches for is the
-    owner's. 2026-11-08 오너 "스노플레이크 쓰기말고 또 뭐가있어? 내가
-    답답해하는걸 해결해라" -- delegated turns ran on operator_tools and lacked
-    Snowflake writes, Notion, Metabase, Slack, Sheets and more. Trust stays
-    GENERAL: full_authority, the owner's input mark and ledger writes stay
-    owner-only, so a delegated turn cannot extend or chain the delegation.
+    owner's. Without this a delegated turn ran on the operator tool set and
+    could not finish work the owner had already approved. Trust stays GENERAL:
+    full_authority, the owner's input mark and ledger writes stay owner-only, so
+    a delegated turn cannot extend or chain the delegation.
     """
     return request.trust_level is TrustLevel.OWNER or bool(request.delegated)
 
@@ -398,27 +393,25 @@ NO_DETAIL = FailureDetail()
 
 MODEL_USAGE_KEY = "model_usage"
 """Name the per-model usage table is written under in the audit record.
-Writers (pipeline, review, watch) and the metrics rollup share it (A14)."""
+Writers (pipeline, review, watch) and the metrics rollup share it."""
 
 MODEL_USAGE_SESSION_KEY = "model_usage_session"
 """The session a request row's table counts, written beside it when the
-request row's own session_id may name another session (A14)."""
+request row's own session_id may name another session."""
 
 
 @dataclass(frozen=True)
 class ModelUsage:
-    """One model's row of an engine's per-model usage table (A14).
+    """One model's row of an engine's per-model usage table.
 
     The Claude CLI result event carries ``modelUsage``: one entry per model
     that spent tokens in the run, including the advisor and subagent models
     the main ``usage`` leaves out, each with the CLI's own ``costUSD``. The
     cost is the engine's figure, not one computed here from a price table.
 
-    The values are cumulative over the session, not this run alone: on a
-    resumed session each row is the previous row plus this run (confirmed
-    2026-11-07 on mametchi audit.jsonl, session cf194f7f output 4573 → 14775
-    → 42849 while the run's own usage was 4573, 10202, 8528). Summing rows
-    therefore over-counts; the metrics rollup takes per-session differences.
+    The values are cumulative over the session, not this run alone: on a resumed
+    session each row is the previous row plus this run. Summing rows therefore
+    over-counts; the metrics rollup takes per-session differences.
     """
 
     input_tokens: int = 0
@@ -444,7 +437,7 @@ def model_usage_audit(table: Mapping[str, ModelUsage] | None) -> dict[str, Any] 
 
 def engine_usage_audit_fields(response: EngineResponse) -> dict[str, Any]:
     """Usage fields for an audit row of an engine call outside the request
-    pipeline (review, watch check), A14.
+    pipeline (review, watch check).
 
     `session_id` goes with the table because the table is session-cumulative:
     the rollup needs it to subtract the session's previous row. Keys whose
@@ -532,11 +525,11 @@ def json_object_line(line: str) -> Mapping[str, Any] | None:
 def normalize_effort(value: str, supported: Sequence[str]) -> str:
     """The effort this engine's CLI takes, from the one the caller asked for.
 
-    Callers speak a single vocabulary (auth/policy.py's EFFORT_LEVELS) and
-    each CLI takes a subset of it -- agy rejects xhigh outright
-    (docs/agy-실측.md). Which subset is the engine's own declaration, but
-    moving a value into it happens here, so the same profile value does not
-    mean three different things depending on which engine ran (sca-3kzk).
+    Callers speak a single vocabulary (auth/policy.py's EFFORT_LEVELS) and each
+    CLI takes a subset of it -- agy rejects xhigh outright. Which subset is the
+    engine's own declaration, but moving a value into it happens here, so the
+    same profile value does not mean three different things depending on which
+    engine ran.
 
     A value the engine has no name for comes down to the strongest one it
     does have below it, not to the default: dropping xhigh to medium would
@@ -578,20 +571,18 @@ class Engine(ABC):
     ) -> EngineCapabilities:
         """What the profile alone settles, before a request narrows it.
 
-        Boot-time checks need an answer without a request. Reading the
-        ClassVar there described every codex profile the same way whatever
-        its sandbox said (sca-ymx4).
+        Boot-time checks need an answer without a request. Reading the ClassVar
+        there described every codex profile the same way whatever its sandbox
+        said.
 
         Takes the profile's MCP servers beside the spec because one axis
         capabilities_for() narrows lives there, not on EngineSpec: claude's
-        allowlist drops to server granularity as soon as a server is attached
-        (sca-qqtl). Without them the boot answer and the per-request answer
-        come from different inputs and can disagree.
+        allowlist drops to server granularity as soon as a server is attached.
+        Without them the boot answer and the per-request answer come from
+        different inputs and can disagree.
 
-        Required rather than defaulted. A caller that left it out got the
-        exact-allowlist answer from claude while its requests could run at
-        server granularity, so silence read as "no servers" and overstated
-        the guarantee (sca-h0zz). An empty mapping is how a caller says it.
+        Required rather than defaulted: silence would read as "no servers" and
+        overstate the guarantee. An empty mapping is how a caller says it.
         """
         return cls.capabilities
 
@@ -638,8 +629,7 @@ class Engine(ABC):
         """Whether the profile defines subagents (profile.agents) for a
         delegating turn to call. Without them engine/claude._agent_args sends
         no --agents, so Agent(subagent_type="lookup") names nothing and the
-        turn must not be told it can delegate (2026-11-16: owner_tools gained
-        Agent with no agents defined)."""
+        turn must not be told it can delegate."""
         return bool(self.profile.agents)
 
     def resumes_with_opening_instructions(self) -> bool:
@@ -655,7 +645,7 @@ class Engine(ABC):
         """The instruction text this turn actually sends.
 
         A resumed turn swaps blocks the session already received, byte for
-        byte, for a reference (C15). Everything else goes out as composed."""
+        byte, for a reference. Everything else goes out as composed."""
         if not (request.resume and self.dedups_resumed_instructions):
             return request.system_prompt
         return self._instruction_ledger.reduce(request.session_id, request.system_prompt)
@@ -731,7 +721,7 @@ class Engine(ABC):
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None: ...
 
     def detect_model_outage(self, stdout: str, stderr: str = "") -> bool:
-        """이 엔진의 실패가 모델 하나의 일시 장애인지 본다 (B9).
+        """이 엔진의 실패가 모델 하나의 일시 장애인지 본다.
 
         True 면 같은 엔진 안에서 다른 모델로 같은 턴을 다시 돌릴 근거가 된다.
         모델 폴백을 가진 엔진(코덱스)만 이 상태가 있다 - 기본은 아니다(False).
@@ -761,8 +751,7 @@ class Engine(ABC):
         뜻이고, 문구를 아직 확보하지 못한 엔진도 None 을 낸다.
 
         판정은 여기 한 자리에 둔다. 엔진이 대는 것은 자기 CLI 가 내는 문구와
-        다시 로그인하는 법뿐이다 - 엔진마다 따로 구현하면 한쪽만 고쳐 어긋난다
-        (sca-sj8r).
+        다시 로그인하는 법뿐이다 - 엔진마다 따로 구현하면 한쪽만 고쳐 어긋난다.
         """
         # Filtered by failure, judged by wording: the failure reason differs per
         # engine, since gemini emits a non-JSON line and lands on bad_json.
@@ -906,18 +895,17 @@ class Engine(ABC):
         Read from the isolation the engine declares for the turn, not from
         the profile's sandbox value: an engine that never passes that value
         to its CLI would otherwise be told it is confined when it is not
-        (gemini does exactly that -- codex review).
+        (gemini does exactly that).
         """
         return self.capabilities_for(request).execution_isolation is not ExecutionIsolation.NONE
 
     def write_paths_note(self, request: EngineRequest) -> str:
         """Which tools this turn can actually leave something outside with.
 
-        The original spells this out for the same reason (bot.py:1571): on
-        2026-09-11 it answered that it had filed a ticket, the shell call was
-        cut off, and only "등록 실패" remained. Names are taken from the
-        request and the profile, never written here -- they belong to the
-        installation, not the package.
+        Without this the model reports an outside write it never managed, since
+        the sandbox cuts the shell call off. Names are taken from the request and
+        the profile, never written here -- they belong to the installation, not
+        the package.
         """
         if not self.shell_always_attached or not self.blocks_outbound_writes(request):
             return ""
@@ -945,7 +933,7 @@ class Engine(ABC):
         it: an explicit allowlist first, then whatever servers are attached.
 
         Whether a given tool writes anywhere is not knowable from its name, so
-        this lists what is attached and the note says so (codex review).
+        this lists what is attached and the note says so.
         """
         if request.tools.access is ToolAccess.FORBIDDEN:
             return []
@@ -960,12 +948,12 @@ class Engine(ABC):
     def footprint_for(self, request: EngineRequest) -> PayloadFootprint:
         """What this call puts on the wire, in bytes and by transport.
 
-        Declared here rather than derived from build_command's argv: reading
-        it back would tie the measurement to each CLI's flag shape, and the
-        adapter's own additions would be indistinguishable from the prompt.
+        Declared here rather than derived from build_command's argv: reading it
+        back would tie these numbers to each CLI's flag shape, and the adapter's
+        own additions would be indistinguishable from the prompt.
 
         Default is the CLI that takes instructions on their own argument.
-        An engine that folds them into the prompt overrides this (sca-ygd).
+        An engine that folds them into the prompt overrides this.
         """
         return PayloadFootprint(
             instruction_bytes=utf8_bytes(self.instructions_for(request)),

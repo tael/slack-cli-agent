@@ -1,4 +1,4 @@
-"""절대경로 호출로 PATH 래퍼를 건너뛰면 막는지 (2026-11-23 private-taeil MB-peteam)."""
+"""Absolute-path calls that skip a PATH wrapper must be blocked."""
 
 from __future__ import annotations
 

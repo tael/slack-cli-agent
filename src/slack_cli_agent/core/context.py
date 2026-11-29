@@ -41,12 +41,8 @@ class RequestContext:
     def has_no_request(self) -> bool:
         """Nothing left to act on once the bot's own mention is stripped.
 
-        Both the socket path and catch-up ask this before queueing; written
-        twice, one side would be fixed and the other left behind (sca-zct1).
         A message with attachments is a request even with no words: a voice
-        memo usually arrives with empty text or a mention only. The original
-        has accepted these since 2026-10-22 (bot.py:7705,
-        `if not text and not event.get("files")`).
+        memo usually arrives with empty text or a mention only.
         """
         return not self.text.strip() and not self.files
 
@@ -57,8 +53,7 @@ class RequestContext:
         return replace(self, requeued=True, queued_at=queued_at)
 
     def with_first_reaction(self, at: float) -> RequestContext:
-        """첫 상태 리액션(eyes)이 달린 시각을 찍는다. 접수(ts)부터 첫 반응까지의
-        실측 시간(_first_reaction_sec)이 audit 로그에 남는다 (B38, 마메치 parity)."""
+        """첫 상태 리액션이 달린 시각을 찍는다. 접수부터 첫 반응까지 걸린 시간을 audit 로그에 남기는 데 쓴다."""
         return replace(self, first_reaction_at=at)
 
     def to_json(self) -> str:

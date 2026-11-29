@@ -20,7 +20,6 @@ import logging
 import os
 import re
 import time
-
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from pathlib import Path
@@ -262,8 +261,7 @@ class CodexEnvironmentPolicy(EngineEnvironmentPolicy):
 class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
     """agy's process environment — allowlist, same shape as Codex's.
 
-    agy has no dedicated env var for relocating its config directory
-    (confirmed by testing, see docs/agy-실측.md) — it always reads
+    agy has no env var for relocating its config directory — it always reads
     ~/.gemini/. Isolation per bot means overwriting HOME itself, so this
     is the one policy where HOME_ENV_VAR is "HOME" rather than an
     engine-specific var name.
@@ -274,8 +272,7 @@ class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
     #: Optional, not required: agy falls back to the macOS keychain
     #: ("Antigravity Safe Storage") when the file is absent, and the keychain
     #: is per-login-user so overwriting HOME does not cut it off. Requiring the
-    #: file made preflight exit 78 and left the bot down with an instruction to
-    #: copy a file that does not exist anywhere.
+    #: file would fail preflight for a keychain-only login.
     OPTIONAL_CREDENTIAL_FILES = ((_AGY_TOKEN, _AGY_TOKEN),)
 
     def _base_env(self, source_env: Mapping[str, str]) -> dict[str, str]:

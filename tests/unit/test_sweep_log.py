@@ -1,8 +1,5 @@
-"""정리 작업의 실행 흔적(sca-mf6).
-
-job_purge 와 첨부 정리는 지운 것이 있을 때만 로그를 남겼다. 그래서 기동 로그에
-이름만 나오고 그 뒤로 조용한 상태가, 지울 것이 없어서인지 아예 안 도는지
-구분되지 않았다.
+"""Sweep jobs log each run even when nothing was deleted, so a quiet log can be
+told apart from a job that never runs.
 """
 
 from __future__ import annotations

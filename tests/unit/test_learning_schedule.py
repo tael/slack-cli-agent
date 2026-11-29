@@ -83,9 +83,6 @@ def test_기준_시각이_범위_밖이면_거부한다():
 
 
 def test_미완료로_남은_날은_이틀이_지나도_다시_후보가_된다():
-    """한도 소진으로 미완료인 날이 되돌아보기 범위 밖으로 밀리면 승인해도
-    그 날은 영영 안 돈다(sca-b4o 리뷰).
-    """
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-16 23:30"), run_hour=22,
         is_done=lambda day: day != "2026-09-14",
@@ -111,10 +108,6 @@ def test_미완료가_없으면_지금까지와_같다():
     assert schedule.due_day() is None
 
 class Test대기_중인_날은_순서를_넘긴다:
-    """오늘이 재시도 시각 전이면 분석할 채널이 없는데도 오늘이 계속 후보로
-    나와 이미 시각이 지난 옛 날짜가 순서를 못 받는다(sca-b4o 리뷰).
-    """
-
     def 일정(self, *, waiting: set[str], unsettled: tuple[str, ...]) -> DailyBatchSchedule:
         return DailyBatchSchedule(
             clock=lambda: datetime(2026, 9, 16, 5, 0, tzinfo=UTC),

@@ -1,7 +1,6 @@
 """Antigravity CLI(agy) adapter for the Gemini engine.
 
-Findings this module relies on are in docs/agy-실측.md. Key differences
-from Claude/Codex:
+Key differences from Claude/Codex:
 
 - ``-p`` must be the last flag: anything after it on the command line is
   swallowed as the prompt text, so ``-p <prompt>`` has to be the tail.
@@ -18,8 +17,8 @@ from Claude/Codex:
 
 MCP servers: `agy --help` lists every top-level flag and none
 of them takes inline MCP config — the only documented path is a
-workspace-local file, <work_root>/.agents/mcp_config.json (docs/agy-실측.md
-section 4). This engine writes that file the same defensive way
+workspace-local file, <work_root>/.agents/mcp_config.json.
+This engine writes that file the same defensive way
 _ensure_settings_file() already does: read what's there, replace only the
 mcpServers key, write back, so it never wipes something added another way.
 Schema (mcpServers.<name>.command/args/env/cwd for stdio,
@@ -27,8 +26,7 @@ serverUrl/headers for remote, disabled, disabledTools) is per
 antigravity.google/docs/cli/mcp.
 
 Skills: <work_root>/.agents/skills/<name>/ is the workspace-local
-convention (docs/agy-실측.md) — same limitation as MCP, no flag takes an
-arbitrary directory.
+convention — same limitation as MCP, no flag takes an arbitrary directory.
 """
 
 from __future__ import annotations
@@ -168,7 +166,7 @@ class GeminiEngine(Engine):
     #: long a reference can point at text that compaction dropped.
     instruction_refresh_after = 3
 
-    #: agy rejects xhigh/max with `invalid --effort` (docs/agy-실측.md 3).
+    #: agy rejects xhigh/max with `invalid --effort`.
     #: Engine.resolve_effort brings the caller's value down into this set.
     supported_efforts = ("low", "medium", "high")
 

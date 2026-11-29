@@ -1,10 +1,4 @@
-"""신뢰성 계층 — 캐치업, 연결 감시, 지켜보기 큐, 중복 처리 방어.
-
-기대 출력은 원본 `bot.py` 의 `reactions_on`, `already_handled`, `unanswered`
-본문을 그대로 옮긴 하네스로 실제 실행해 얻었다(손으로 짐작하지 않았다). 하네스
-스크립트는 `/tmp/harness/orig_funcs.py` 에 있고, 아래 각 케이스 옆 주석이 그
-실행 결과다. 원본 `bot.py` 자체는 읽기만 했고 수정하지 않았다.
-"""
+"""Reliability layer: catchup, connection health, watch queue, duplicate defense."""
 
 from __future__ import annotations
 
@@ -23,7 +17,6 @@ from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.reliability.catchup import StuckCause
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.identity import SlackBotIdentity
-
 
 
 class TestDeduplicationTracker:
@@ -48,16 +41,12 @@ class TestDeduplicationTracker:
         assert tracker.already_seen_event("C2", "1.1") is False
 
     def test_상한을_넘기면_통째로_비운다(self) -> None:
-        # 상한에 닿으면 비우고
-        # 새 항목을 넣으므로, 상한 직후 다시 보는 항목은 새로 등록된 것으로 본다.
         from slack_cli_agent.reliability.dedup import DeduplicationTracker
 
         tracker = DeduplicationTracker(max_entries=2)
         assert tracker.already_seen_event("C", "1") is False
         assert tracker.already_seen_event("C", "2") is False
-        # 상한(2)에 닿아 있던 상태에서 세 번째가 들어오며 비워지고 새로 등록된다
         assert tracker.already_seen_event("C", "3") is False
-        # 방금 비워졌으므로 앞서 등록됐던 것은 잊혔다
         assert tracker.already_seen_event("C", "1") is False
 
 
@@ -80,11 +69,10 @@ class TestAlreadyHandled:
     @pytest.mark.parametrize(
         "reactions,expected",
         [
-            # already_handled 는 white_check_mark 가 있으면 True
             ([{"name": "white_check_mark"}, {"name": "eyes"}], True),
-            # zipper_mouth_face(침묵 표식)도 끝난 것으로 본다
+            # zipper_mouth_face is the silence marker: a deliberate no-reply still counts as handled
             ([{"name": "zipper_mouth_face"}], True),
-            # eyes 만 있으면 아직 처리 중이다. 끝난 것이 아니다
+            # eyes means a reply is still in progress, not finished
             ([{"name": "eyes"}], False),
             ([], False),
         ],
@@ -96,10 +84,7 @@ class TestAlreadyHandled:
 
 
 class TestUnanswered:
-    """원본 `unanswered(thread, asked)` 를 그대로 실행해 얻은 결과.
-
-    is_self 판정은 CatchupService 생성자로 주입하는 콜백이 대신한다.
-    """
+    """Which asked messages in a thread still count as unanswered."""
 
     @staticmethod
     def _is_self(msg: Mapping[str, Any]) -> bool:
@@ -131,7 +116,6 @@ class TestUnanswered:
         ]
         asked = [thread[0]]
         notices = NoticeCatalog()
-        # 안내문이 답으로 세어지지 않는다
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=notices.is_notice)
         assert [m["ts"] for m in result] == ["200.0"]
 
@@ -145,7 +129,6 @@ class TestUnanswered:
             {"ts": "321.0", "bot_id": "B123", "text": "답변 파트2", "user": "U_BOT"},
         ]
         asked = [thread[0], thread[1]]
-        # 조각난 긴 답이 하나로 묶인다
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["310.0"]
 
@@ -157,7 +140,6 @@ class TestUnanswered:
             {"ts": "410.0", "bot_id": "B_OTHER", "text": "다른봇 말", "user": "U_OTHER"},
         ]
         asked = [thread[0]]
-        # 다른 봇 말은 답도 흐름 차단도 아니다
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["400.0"]
 
@@ -166,10 +148,10 @@ class TestUnanswered:
 
 @dataclass
 class FakeHistoryReader:
-    """`HistoryReader` 대역. 채널별 응답을 미리 등록해 둔다."""
+    """HistoryReader stub with per-channel responses registered up front."""
 
     history: dict[str, list[Mapping[str, Any]] | None] = field(default_factory=dict)
-    #: None 이면 그 스레드를 끝까지 읽지 못한 것이다.
+    #: None means that thread could not be read to the end.
     threads: dict[str, list[Mapping[str, Any]] | None] = field(default_factory=dict)
     history_calls: list[tuple[str, float, int]] = field(default_factory=list)
 
@@ -202,7 +184,7 @@ def make_service(
         settings=settings or RuntimeSettings(),
         identity=identity or fake_identity(user_id=bot_user_id, bot_id="B123"),
         now=lambda: now,
-        started_at=0.0,  # 이 프로세스가 아주 예전에 떴다고 가정 — 유예 창을 검사 대상에서 뺀다
+        started_at=0.0,  # pretend the process booted long ago so the grace window is out of scope
         attachments=attachments,
     )
 
@@ -235,11 +217,7 @@ class TestFindMissed:
         assert missed[0].thread_ts == "99000.0"
 
     def test_파일을_붙여_부른_말도_찾는다(self) -> None:
-        """슬랙은 파일을 붙이면 subtype 을 붙인다.
-
-        소켓 이벤트를 받는 쪽은 그것을 사람 말로 받는다. 캐치업이 거르면 그
-        요청은 재기동 중에 들어왔을 때만 유실되고, 평소에는 멀쩡해 보인다.
-        """
+        """Slack tags file uploads with a subtype, so filtering on subtype would drop a real mention."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -254,8 +232,7 @@ class TestFindMissed:
         assert [m.ts for m in outcome.value()] == ["99000.0"]
 
     def test_붙은_파일을_그대로_싣는다(self) -> None:
-        """접수 경로는 event["files"] 를 RequestContext 에 담는다. 캐치업이 그것을
-        안 담으면 재기동 중에 들어온 요청만 첨부 없이 엔진에 간다."""
+        """Without this, requests recovered by catchup reach the engine with no attachments."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -276,8 +253,7 @@ class TestFindMissed:
         assert [f.get("id") for f in missed[0].files] == ["F1"]
 
     def test_본문_없는_부름은_안_찾는다(self) -> None:
-        """접수 경로는 빈 본문을 되묻고 큐에 안 넣는다(ingress). 캐치업이 같은
-        판정을 안 하면 그 부름이 캐치업으로만 엔진 한 턴을 쓴다."""
+        """Ingress asks back on an empty body instead of queueing it, so catchup must match that."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -302,7 +278,7 @@ class TestFindMissed:
         assert service.find_missed("C1", window=3600).value() == []
 
     def test_표시_이름이_붙은_멘션도_찾는다(self) -> None:
-        """슬랙은 `<@U123|이름>` 형태로도 보낸다. 문자열 포함으로 보면 못 잡는다."""
+        """Slack also sends mentions as `<@U123|name>`, which a plain substring check misses."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -315,7 +291,7 @@ class TestFindMissed:
         assert [m.ts for m in service.find_missed("C1", window=3600).value()] == ["99000.0"]
 
     def test_다른_봇을_부른_것은_안_찾는다(self) -> None:
-        """`<@U_BOT2>` 안에 `U_BOT` 이 들어 있다. 문자열 포함으로 보면 걸린다."""
+        """`<@U_BOT2>` contains `U_BOT`, so a plain substring check would match it."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -328,11 +304,7 @@ class TestFindMissed:
         assert service.find_missed("C1", window=3600).value() == []
 
     def test_봇이_낀_스레드여도_다른_참가자를_부른_말은_안_찾는다(self) -> None:
-        """실시간 경로가 거른 것을 복구가 다시 집어 들면 안 된다.
-
-        2026-09-19 18:44 에 아스카만 부른 요청을 이 봇이 받았다. 실시간
-        판정만 고치면 같은 메시지가 다음 캐치업에서 되살아난다.
-        """
+        """A message addressed to another participant was revived by catchup after realtime skipped it."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -357,12 +329,7 @@ class TestFindMissed:
         assert service.find_missed("C1", window=3600).value() == []
 
     def test_신원을_모르면_판정_불가로_올린다(self) -> None:
-        """부름 판정의 근거가 없으면 "부른 말이 없다" 와 구분되지 않는다.
-
-        조회에 실패한 그 회차를 "놓친 요청 없음" 으로 끝내면 재시도 목록에서도
-        빠져, 신원이 복구돼도 그 구간을 회수하지 못한다. 원본은 봇 사용자 ID 가
-        없으면 캐치업 자체를 건너뛴다.
-        """
+        """Reporting "nothing missed" when identity lookup failed would drop the window from retry."""
 
         class 조회실패:
             def auth_test(self, **kwargs):
@@ -392,11 +359,7 @@ class TestFindMissed:
         assert report.unchecked_channels == ["C1"]
 
     def test_스레드를_끝까지_못_읽으면_판정_불가로_다시_볼_목록에_남는다(self) -> None:
-        """뒤 페이지 실패나 페이지 상한은 "놓친 요청 없음" 이 아니다.
-
-        건너뛰면 그 회차가 재시도 목록에서 빠져 긴 스레드의 부름을 회수하지
-        못한다.
-        """
+        """A failed page or a page cap is not "nothing missed", or long-thread mentions never get recovered."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -411,11 +374,7 @@ class TestFindMissed:
         assert service.sweep(["C1"], window=3600).unchecked_channels == ["C1"]
 
     def test_못_읽은_스레드가_있어도_같은_채널의_다른_부름은_회수한다(self) -> None:
-        """긴 스레드 하나를 못 읽었다고 채널 전체 회수를 버리지 않는다 (PR #124 검토).
-
-        못 읽은 스레드 때문에 채널은 재시도 목록에 남지만, 다른 스레드와
-        최상위 메시지의 미응답 부름은 이번 회차에 회수한다.
-        """
+        """One unreadable thread must not discard recovery for the rest of the channel."""
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -459,7 +418,6 @@ class TestFindMissed:
         assert statuses[0].alert is False
         assert statuses[0].cause == StuckCause.UNREADABLE_THREAD
         assert statuses[0].unreadable_threads == 1
-        # 못 읽은 스레드가 남아 있으니 다음 회차에 다시 본다.
         assert "C1" in service._pending  # type: ignore[attr-defined]
 
     def test_이미_답변_표식이_있으면_빠진다(self) -> None:
@@ -491,7 +449,7 @@ class TestFindMissed:
                 ]
             }
         )
-        # started_at 을 now 보다 이전으로 잡아 "이 프로세스가 뜬 뒤" 조건을 만족시킨다
+        # started_at before now satisfies the "arrived after this process booted" condition
         from slack_cli_agent.reliability.catchup import CatchupService
 
         service = CatchupService(
@@ -536,8 +494,7 @@ class TestFindMissed:
         assert [m.ts for m in outcome.value()] == ["99005.0"]
 
     def test_채널에도_보낸_스레드_답글은_한_번만_찾는다(self) -> None:
-        """thread_broadcast 답글은 채널 기록과 스레드 답글 양쪽에 같은 ts 로
-        나온다. (channel, ts) 로 한 번만 받고 thread_ts 는 부모 글을 가리킨다."""
+        """Slack returns a thread_broadcast reply in both channel history and thread replies with the same ts."""
         broadcast = {
             "ts": "99005.0",
             "thread_ts": "99000.0",
@@ -573,11 +530,7 @@ class TestFindMissed:
         assert [(m.ts, m.thread_ts) for m in missed] == [("99005.0", "99000.0")]
 
     def test_직접_안_불러도_답한_스레드_계속은_unaddressed_다(self) -> None:
-        """listener.py:113 의 from_message 는 같은 조건(멘션 없이 봇이 낀
-        스레드에서 이어진 말)에 unaddressed=True 를 매긴다. find_missed 가
-        RequestContext 를 직접 만들 때 이 필드를 안 채우면 기본값 False 로
-        남아 SilenceRuleSection 이 그 요청에서 빠진다 (코덱스 8차 리뷰,
-        sca-f6ii)."""
+        """Leaving unaddressed at its default drops SilenceRuleSection from these requests."""
         history = FakeHistoryReader(
             history={
                 "C1": [{
@@ -662,9 +615,7 @@ class TestSweep:
         assert report.missed == []
 
     def test_대표로_안_뽑힌_후보는_첨부를_안_받는다(self) -> None:
-        """find_missed 가 후보마다 다운로드하면 대표 선정에서 버려지는
-        메시지의 첨부까지 받는다. worker.py 는 skipped 의 .files 를 안 읽으니
-        그 다운로드는 버려지는 작업이다 (코덱스 8차 리뷰, sca-b8gn)."""
+        """Downloading per candidate would fetch attachments for messages the representative pick discards."""
 
         class SpyAttachmentStore:
             def __init__(self) -> None:
@@ -722,7 +673,7 @@ class TestRetryPending:
         service = make_service(history, now=now)
         service.sweep(["C1"], window=3600)
 
-        # 재시도 최초 대기(30초)가 지나지 않았다
+        # the first retry backoff has not elapsed yet
         statuses = service.retry_pending()
 
         assert statuses == []
@@ -733,12 +684,11 @@ class TestRetryPending:
         service = make_service(history, now=now)
         service.sweep(["C1"], window=3600)
 
-        # 유예(catchup_grace_sec 기본 120초)보다 확실히 이전 시각으로 둔다.
-        # 방금 온 말은 아직 처리 중일 수 있어 유예 안에서는 대상이 아니다.
+        # ts sits outside the grace window; a just-arrived message may still be in flight
         history.history["C1"] = [
             {"ts": "800.0", "user": "U1", "text": "<@U_BOT> 질문"}
         ]
-        # 시계를 30초 뒤로 돌린다(첫 backoff 30초).
+        # push the clock past the first retry backoff
         service._now = lambda: now + 31  # type: ignore[attr-defined]
 
         statuses = service.retry_pending()
@@ -1076,9 +1026,7 @@ class TestWatchJobQueue열린건수:
 
 
 class Test스스로재기동:
-    """소켓이 죽은 채로 살아 있으면 아무 이벤트도 안 들어온다. 스스로 나가고
-    감독 프로세스가 다시 띄우게 한다. 원본 `bot.py` 의 `self_restart()`.
-    """
+    """A process alive with a dead socket receives no events; exit so the supervisor relaunches it."""
 
     def test_0이_아닌_코드로_나간다(self) -> None:
         """0 으로 나가면 감독 프로세스가 정상 종료로 보고 다시 안 띄운다."""
@@ -1140,10 +1088,8 @@ class Test스스로재기동:
 class Test재시도도대표건만남긴다:
     """한 스레드에 놓친 것이 여럿이면 가장 최근 것 하나만 처리한다.
 
-    정상 캐치업은 그렇게 묶는데 재시도 경로만 전부 그대로 돌려줬다. 그러면
-    기록 조회가 한 번 실패했다가 복구된 뒤 같은 스레드의 여러 요청에 각각
-    답이 올라간다. 2026-08-31 이전에 10개가 밀리면 답이 10개 올라간 것과
-    같은 형태다.
+    Normal catch-up groups this way; the retry path must too, or each
+    request in one thread gets its own reply after a history lookup recovers.
     """
 
     @staticmethod
@@ -1200,9 +1146,7 @@ class Test재시도도대표건만남긴다:
         assert statuses[0].missed[0].late
 
     def test_재시도도_대표에게만_첨부를_받는다(self) -> None:
-        """sweep() 은 _pick_representatives 에서 대표에게만 첨부를 받는다
-        (sca-b8gn). retry_pending() 도 같은 메서드를 거치는지 직접 검증한다
-        (10차 코덱스 리뷰 지적, sca-qmai)."""
+        """retry_pending() must route through _pick_representatives like sweep(), fetching attachments only for the representative."""
 
         class SpyAttachmentStore:
             def __init__(self) -> None:
@@ -1255,8 +1199,7 @@ class Test재시도도대표건만남긴다:
 
 
 class Test캐치업_본문도_실시간과_같게_만든다:
-    """캐치업은 ingress 를 안 거쳐 본문을 그대로 큐에 넣었다. 실시간으로 받은
-    같은 말과 본문이 달라진다 (코덱스 리뷰 지적, sca-za2a)."""
+    """Catch-up bypasses ingress, so its body must be normalized to match the same text received live."""
 
     def _본문(self, text: str) -> str:
         history = FakeHistoryReader(history={"C1": [{"ts": "99000.0", "user": "U1", "text": text}]})
@@ -1271,13 +1214,10 @@ class Test캐치업_본문도_실시간과_같게_만든다:
 
 
 class Test캐치업도_첨부를_내려받는다:
-    """캐치업은 슬랙 원본 files 딕셔너리를 그대로 담을 뿐 다운로드를 안 해
-    local_path 가 없다. 정상 경로(ingress)로 받은 같은 메시지와 달리 엔진이
-    파일을 못 연다 (코덱스 7차 리뷰, sca-h2dr).
+    """Catch-up keeps Slack's raw files dict without downloading, so local_path is missing and the engine cannot open the file.
 
-    다운로드는 find_missed 가 아니라 대표 선정(_pick_representatives) 시점에
-    일어난다 - 버려지는 후보의 첨부까지 받지 않기 위해서다 (sca-b8gn). 그래서
-    이 시험은 find_missed 대신 sweep 을 통해 확인한다.
+    Download happens at representative selection (_pick_representatives), not
+    in find_missed, so discarded candidates are not fetched; hence these tests go through sweep.
     """
 
     def test_저장된_첨부의_local_path_를_담는다(self, tmp_path: Path) -> None:

@@ -52,7 +52,6 @@ class TestPrincipalFor:
         assert principal.is_direct_message is False
 
     def test_공동_소유자도_채널과_무관하게_OWNER다(self, tmp_path: Path) -> None:
-        """2026-11-18 소유자 추가. co_owner_user_ids 도 OWNER 로 판정한다."""
         profile = Profile.from_dict({**MINIMAL_PROFILE, "co_owner_user_ids": ["U_CO"]})
         policy = AccessPolicy(profile, make_channels(tmp_path / "c.json", {}))
         assert policy.principal_for("C_PUBLIC", "U_CO").trust is TrustLevel.OWNER
@@ -162,7 +161,6 @@ class TestFullAuthorityAndMechanism:
 
 class TestModelFor:
     def test_소유자도_채널이_정한_모델을_쓴다(self, tmp_path: Path) -> None:
-        """마메치 model_for (bot.py, 2026-10-22) : 소유자 opus 강제를 걷어냈다."""
         channels = make_channels(tmp_path / "c.json", {"C1": {"model": "haiku"}})
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", OWNER)
@@ -185,7 +183,7 @@ class TestModelFor:
         assert policy.model_for(policy.principal_for("C1", STRANGER)) == "small"
 
     def test_어드바이저에_실행자가_없으면_기본_모델이다(self, tmp_path: Path) -> None:
-        """bot.py advisor_executor : executor 가 비면 MODEL 이다. 채널 model 이 아니다."""
+        """An empty advisor executor falls back to the default model, not the channel model."""
         channels = make_channels(
             tmp_path / "c.json", {"C1": {"model": "haiku", "advisor": {}}}
         )
@@ -274,9 +272,7 @@ class TestToolPolicy:
     OWNER_EXTRA = ("Bash", "Edit")
 
     def test_읽기전용은_기본_도구에_있어도_쓰기_도구를_뺀다(self, tmp_path: Path) -> None:
-        """'읽기 전용' 이 빼는 것은 소유자 추가분과 확장분뿐이었다. 프로필이
-        settings.base_tools 에 Bash 를 넣으면 조회만 해야 하는 턴에도 그대로
-        들어갔다(sca-gy0)."""
+        """Read-only must strip write tools even when base_tools lists them."""
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("D1", OWNER)
         tools = ToolPolicy(("Read", "Bash", "Grep", "Write", "Edit"), self.OWNER_EXTRA)
@@ -306,8 +302,7 @@ class TestToolPolicy:
         assert SKILL_TOOL not in 붙은것
 
     def test_읽기전용에서_전부_걸러지면_빈_목록이_아니다(self, tmp_path: Path) -> None:
-        """빈 목록은 금지가 아니라 금지의 부재다. 읽기 전용에서 전부 걸러져
-        빈 목록이 되면 아무것도 안 닫힌 턴이 된다(sca-6ewc)."""
+        """An empty tool list means no restriction, so read-only must fall back to READ_ONLY_TOOLS."""
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("D1", OWNER)
         tools = ToolPolicy(("Bash", "Write"), self.OWNER_EXTRA)
@@ -362,9 +357,7 @@ class TestToolPolicy:
 class Test채널별사용자도구:
     """채널 설정에 적힌 사용자에게만 도구를 더 붙인다.
 
-    원본 bot.py 의 airflow_admins / is_airflow_admin(110) 을 일반화한 것이다.
-    airflow_ctl.sh 는 그 표의 한 값이 된다 (sca-ww4). 소유자는 이미 소유자
-    도구가 붙으므로 따지지 않는다 - 원본과 같다.
+    Owners already get owner tools, so this table does not apply to them.
     """
 
     def _policy(self, tmp_path: Path) -> AccessPolicy:
@@ -408,12 +401,11 @@ class Test채널별사용자도구:
 
 
 class Test오너전권_채널플래그와_도구이름:
-    """gaps_D 3절 — operator_full 이 꺼진 채널에서 user_tools 에 맨 이름으로
-    Bash/Edit/Write/NotebookEdit 를 적어도 비오너에게는 나가지 않는다. 그
-    이름이 engine/claude.py 의 settings 축까지 뚫는 유일한 통로라서, 여기서
-    막아야 "이름은 허용, settings 는 차단" 불일치(2026-10-02~10-14 마메치
-    버그)가 재발하지 않는다. 범위를 좁힌 이름(`Bash(airflow_ctl.sh:*)`)은
-    원래부터 걸리지 않는다 — Test채널별사용자도구 가 이미 그 경로를 본다."""
+    """With operator_full off, bare Bash/Edit/Write/NotebookEdit in user_tools must not reach non-owners.
+
+    Bare names are the only path into the engine settings layer; scoped names such as
+    `Bash(airflow_ctl.sh:*)` are never filtered.
+    """
 
     def _채널(self, tmp_path: Path, **채널설정: object) -> AccessPolicy:
         channels = {"C1": {"user_tools": {STRANGER: ["Bash", "Edit", "Read"]}, **채널설정}}
@@ -447,8 +439,7 @@ class Test오너전권_채널플래그와_도구이름:
 
 
 class TestReadOnlyMcpTools:
-    """감시 확인 턴은 읽기 전용이다. 슬랙·지라·Snowflake 조회 도구가 빠지면
-    결과를 볼 수 없어 "아직" 만 답한다 (2026-11-06 구치파치 감시 22)."""
+    """Watch-check turns are read-only but still need the Slack/Jira/Snowflake lookup tools."""
 
     def _principal(self, tmp_path: Path):
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))

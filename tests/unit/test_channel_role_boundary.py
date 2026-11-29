@@ -1,13 +1,10 @@
-"""A9 검토 결함 재현 — 비소유자 역할 경계가 마메치보다 넓어지지 않는지 본다.
+"""Non-owner role boundaries must not be wider than the reference implementation.
 
-- operator 는 소유자 도구 전체가 아니라 프로필이 명시한 operator_tools 만 받는다
-  (마메치 OWNER_EXTRA_TOOLS). 서버 와일드카드와 브라우저 조작 도구는 비소유자에게 가지 않는다
-- codex 로 도는 비소유자 턴은 operator_full 채널에서도 read-only 샌드박스다
-  (마메치 bot_profile.codex_sandbox 는 is_owner 만 본다. operator_full 예외가 없다)
-- 서버 단위 허가는 표기와 무관하게 거른다. 맨 서버 이름('gmail'), 'mcp__kubernetes',
-  'mcp__browser__*' 가 모두 서버 와일드카드다
-- 봇 판정은 이벤트의 bot_id 로 한다. users_info 조회 실패와 무관하다 (bot.py:7855)
-- claude 경로에서 범위를 좁힌 Bash 허가는 general 덧씌움의 맨 Bash deny 에 막히지 않는다
+- operator gets only the profile's operator_tools, never server wildcards or browser tools
+- a non-owner codex turn is read-only even in operator_full channels
+- server-level grants are filtered however they are spelled ('gmail', 'mcp__kubernetes', 'mcp__browser__*')
+- bot detection uses the event's bot_id, independent of users_info lookup failures
+- a narrowed Bash grant on the claude path is not blocked by the general overlay's bare Bash deny
 """
 
 from __future__ import annotations

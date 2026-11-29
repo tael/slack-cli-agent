@@ -29,11 +29,9 @@ def group_names(group_id: str) -> str:
 
 
 class Test그룹_호명:
-    """그룹으로 불려 들어온 사람이 목록에 아예 안 잡혔다 (sca-ccyv).
+    """A group mention becomes one line without expanding members.
 
-    구성원을 펼치지 않고 그룹 한 줄로 넣는다 - 펼치면 50명 그룹 하나가 목록을
-    통째로 채우고 이름 조회가 구성원 수만큼 늘어난다. 모델이 그 그룹을 다시
-    부를 수 있으면 목적은 채워진다.
+    Expanding would let one large group fill the list and multiply name lookups.
     """
 
     def test_그룹_멘션을_한_줄로_넣는다(self) -> None:

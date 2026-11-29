@@ -1,5 +1,4 @@
-# Correspondence between mametchi audit kinds and this core's. A mametchi
-# kind in neither table is a gap, and the unit test fails on it.
+# Correspondence between the upstream bot's audit kinds and this core's. A kind in neither table is a gap.
 
 from __future__ import annotations
 
@@ -7,8 +6,8 @@ from collections.abc import Mapping
 
 from .audit import IncidentKind as K
 
-#: mametchi kind -> the kind this core writes for the same event. "" is the
-#: kindless mametchi request row.
+#: Upstream kind -> the kind this core writes for the same event. "" is the
+#: kindless request row.
 MAMETCHI_KIND_MAP: Mapping[str, K] = {
     "": K.REQUEST,
     "awaiting_reply": K.AWAITING_REPLY,
@@ -68,7 +67,7 @@ MAMETCHI_KIND_MAP: Mapping[str, K] = {
     "wrong_addressee_stripped": K.WRONG_ADDRESSEE,
 }
 
-#: mametchi kinds this core writes nothing for, with the reason.
+#: Upstream kinds this core writes nothing for, with the reason.
 MAMETCHI_KIND_UNPORTED: Mapping[str, str] = {
     "board_closed": "스레드 상태판은 이관하지 않는다 (Z1, 사용자 결정)",
     "stopped": "마메치 현재 코드에 기록 위치가 없다. 2026-09 이전 행만 남아 있다",

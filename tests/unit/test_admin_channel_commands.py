@@ -213,9 +213,6 @@ class TestChannelUnregisterCommand:
 
 
 class TestApiModeCommand:
-    """원본 bot.py:3950 의 `api 모드`. 이식에서 명령만 빠지고 안내문 키가 남아
-    있었다 (sca-6k65)."""
-
     @pytest.mark.parametrize("text", ["api 모드", "api모드", "API 모드"])
     def test_별칭을_받는다(self, text: str) -> None:
         assert ApiModeCommand(NoticeCatalog()).matches(text) is True
@@ -242,9 +239,7 @@ SETTING_COMMANDS = [
 
 
 class Test미등록채널에서는_설정을_안_바꾼다:
-    """`ChannelRegistry.update` 는 없는 채널을 새로 만든다. 그래서 설정 명령
-    하나가 등록 안내 없이 채널을 등록 상태로 만들었고, 그 뒤로 제3자 요청이
-    통과했다 (sca-5z6h)."""
+    """ChannelRegistry.update creates unknown channels, so a setting command must not run on an unregistered one."""
 
     @pytest.mark.parametrize("cmd_class", SETTING_COMMANDS)
     def test_채널_파일에_아무것도_안_쓴다(self, tmp_path: Path, cmd_class: type) -> None:

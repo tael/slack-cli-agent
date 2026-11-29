@@ -25,6 +25,7 @@ from slack_cli_agent.core.markers import (
 )
 from slack_cli_agent.core.secrets import count_outbound_secrets, redact_outbound
 from slack_cli_agent.observability.audit import IncidentKind
+from slack_cli_agent.render import table_blocks
 from slack_cli_agent.render.blocks import BlockBuilder
 from slack_cli_agent.render.bold import fix_bold_flanking
 from slack_cli_agent.render.file_links import strip_file_permalinks
@@ -37,7 +38,6 @@ from slack_cli_agent.render.splitter import (
     extract_csv_blocks,
     split_by_block_budget,
 )
-from slack_cli_agent.render import table_blocks
 from slack_cli_agent.render.verifier import SplitVerifier
 
 log = logging.getLogger(__name__)

@@ -122,11 +122,6 @@ class TestClaim:
 
 
 class TestClaimRepresentative:
-    """같은 스레드에 밀린 요청을 최신 1건(대표)만 돌리고 나머지는 매장한다 (A30).
-
-    catchup._pick_representatives 와 같은 규칙을 상시 큐에도 적용한다.
-    """
-
     def test_같은_스레드_여럿이면_최신_하나만_돌고_나머지는_매장된다(
         self, queue: SqliteJobQueue
     ) -> None:
@@ -270,8 +265,8 @@ class TestReclaim:
     def test_부르는_쪽이_붙든_작업은_박동이_낡아도_안_건드린다(
         self, queue: SqliteJobQueue
     ) -> None:
-        """잠들었다 깬 직후의 박동은 실제로 낡아 있다. 그 작업을 되돌리면
-        아직 답을 쓰는 중인 요청에 두 번째 엔진이 붙는다(sca-rei-spin)."""
+        """A heartbeat right after wake-up is genuinely stale; reclaiming it would attach a
+        second engine to a request that is still writing its answer."""
         queue.enqueue(ctx("1.1"))
         job = claim(queue, "w1")
 

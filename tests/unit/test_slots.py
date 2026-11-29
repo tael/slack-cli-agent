@@ -1,4 +1,4 @@
-"""ConcurrencySlots — 워커와 접수 프로세스가 함께 쓰는 엔진 호출 상한 (A16)."""
+"""ConcurrencySlots: engine call cap shared by the worker and ingress processes."""
 
 from __future__ import annotations
 

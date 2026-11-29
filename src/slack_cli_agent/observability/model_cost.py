@@ -180,7 +180,7 @@ def rollup(spends: Sequence[RowSpend], cutoff: float, day_of: Any) -> dict[str, 
     """Sums row spends at or after `cutoff`.
 
     `day_of(epoch) -> "YYYY-MM-DD"` buckets by day. Cost totals are None when
-    no row in the window carried a cost, so "unmeasured" never reads as $0.
+    no row in the window carried a cost, so an unknown cost never reads as $0.
     """
     in_window = [s for s in spends if s.at >= cutoff]
     by_model: dict[str, dict[str, Any]] = {}

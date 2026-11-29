@@ -1,7 +1,7 @@
-"""사용자 이름 판정이 조립에서 실제로 연결됐는가.
+"""The user-name resolver is actually wired into assembly.
 
-UserNamer 단위 시험은 판정 자체만 본다. 조립에 안 꽂으면 그 시험은 전부
-통과하는데 운영에서는 같은 봇이 한 대화록에 두 이름으로 나온다 (sca-inw8).
+UserNamer unit tests all pass even when it is never wired in, and then one bot shows up
+under two names in the same transcript.
 """
 
 from __future__ import annotations
@@ -19,10 +19,7 @@ BOT_USER_ID = "U_BOT"
 
 
 class 가짜클라이언트:
-    """auth_test 는 봇 자신의 id 를, users_info 는 프로필과 다른 이름을 낸다.
-
-    두 경로가 갈리는 것이 이 결함이므로 대역도 갈라 둬야 한다.
-    """
+    """auth_test returns the bot's own id, users_info a different name: the two paths must differ."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -87,5 +84,4 @@ class Test이름판정주입:
         assert app._transcript_builder()._speaker._name_resolver is 판정
         assert app._late_addendum()._called._name is 판정
         assert app._participants()._name_resolver is 판정
-        # 이번 턴 본문은 원문 그대로 두고 불린 사람은 머리가 적는다
         assert app.pipeline()._transcript._called._name is 판정

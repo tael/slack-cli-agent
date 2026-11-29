@@ -1,9 +1,8 @@
 """Audit-only check for "handed it to another bot" claims nothing backs.
 
-2026-11-15 휴가 위임 거짓 보고: the final answer said the leave request was
-handed to 마메치, but the turn never posted to Slack, so nobody received it.
-The delegation ledger (delegations.json) expires after 30 minutes and cannot
-serve as evidence, so the check reads the same turn's session transcript.
+Stops an answer from reporting a delegated task as handed off when the turn
+never posted it anywhere. The delegation ledger (delegations.json) expires and
+cannot serve as evidence, so the check reads the same turn's session transcript.
 
 Only logs (audit kind ``handoff_claim_unbacked``); it never blocks a post.
 """

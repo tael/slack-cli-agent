@@ -127,8 +127,6 @@ class TestStoppedUnfinished:
         "재기동 후 통합 테스트를 완료하지 못했습니다.",
     ])
     def test_blocks_unfinished_test_report(self, answer):
-        """2026-11-06 private-taeil: 두 봇 중 하나의 실제 경로 시험을
-        끝내지 않은 채 끝낸 답이 allow 로 통과했다."""
         turn = _turn(answer)
 
         assert finish_review.stopped_unfinished(turn) is not None
@@ -781,9 +779,7 @@ class TestModelVerify:
 
 
 class TestKnowledgeEvidence:
-    """2026-11-10: verify blocked code-table readings four times in one turn
-    (dispatch_policy 4 = LEGACY_AI, status 4 = 배송완료) although the mapping
-    sat in a knowledge file that turn's system prompt carried."""
+    """Code-table readings are not blocked when a knowledge file in the prompt carries the mapping."""
 
     KNOWLEDGE = (
         "# lastmile 코드표\n\n"
@@ -1069,7 +1065,8 @@ class TestStopDecisionHookJson:
 
 
 def test_run_killable_returns_on_timeout_even_with_lingering_child():
-    import time, subprocess as sp
+    import subprocess as sp
+    import time
     started = time.monotonic()
     try:
         finish_review._run_killable(

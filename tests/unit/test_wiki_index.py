@@ -1,8 +1,4 @@
-"""위키 목차를 매 턴 싣는다 (H5, 마메치 bot.py load_persona 대응).
-
-위키 본문 페이지는 모델이 골라 연다. 그러려면 목차가 when: 표기와 무관하게
-매 턴 실려야 하고, 목차 안의 경로가 Read 로 열리는 절대경로여야 한다.
-"""
+"""The wiki index loads every turn regardless of when: triggers; the model opens body pages itself."""
 
 from __future__ import annotations
 
@@ -55,7 +51,7 @@ class Test위키_목차를_싣는다:
     def test_물결표_경로를_절대경로로_편다(
         self, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Read 는 절대경로만 받는다. ~ 가 남으면 모델이 페이지를 열지 못한다."""
+        """Read only accepts absolute paths; a leftover ~ leaves the page unopenable."""
         knowledge, wiki = dirs
         home = wiki.parent.parent
         monkeypatch.setenv("HOME", str(home))
@@ -66,7 +62,6 @@ class Test위키_목차를_싣는다:
         assert "~/" not in text
 
     def test_미러가_만든_사본은_두_번_싣지_않는다(self, dirs: tuple[Path, Path]) -> None:
-        """미러가 knowledge/_위키목차.md 를 계속 만들어도 목차는 한 번만 실린다."""
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
         write(knowledge / WIKI_INDEX_MIRROR, INDEX.format(wiki=wiki))
@@ -87,7 +82,7 @@ class Test위키_목차를_싣는다:
         assert "# 위키 목차" not in text
 
     def test_공통_지식_뒤_채널_지식_앞에_온다(self, dirs: tuple[Path, Path]) -> None:
-        """마메치와 같은 순서다. 채널 지식이 목차보다 뒤에 와야 채널 쪽이 이긴다."""
+        """Channel knowledge must come after the index so the channel side wins."""
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
         write(knowledge / "_공통.md", "공통 지식")

@@ -1,4 +1,4 @@
-"""AskerSection 이 수신자 표식 규칙과 짝 봇 안내를 싣는지 본다 (bot.py RECIPIENT_RULE 대응)."""
+"""AskerSection carries the recipient-marker rule and peer-bot guidance."""
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.prompt.sections import RECIPIENT_RULE, AskerSection

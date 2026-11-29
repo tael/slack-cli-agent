@@ -1,10 +1,7 @@
 """One cap on engine calls, shared by the worker and the ingress reviews.
 
-The original bot.py ran requests and emoji reviews (postmortem, debug, format
-check) under one `_slots` semaphore (bot.py:1166), so a burst of reactions
-waited behind MAX_CONCURRENT like any request. Here the reviews run on
-ingress threads and requests on the worker, two processes, so an in-process
-semaphore cannot hold both: reviews ran with no cap at all (A16).
+Reviews run on ingress threads and requests on the worker, so they live in
+different processes and an in-process semaphore cannot cap both.
 
 FileSlots holds the cap across processes with one flock per slot file. The
 kernel drops a lock when its holder dies, so a crashed process cannot leak a

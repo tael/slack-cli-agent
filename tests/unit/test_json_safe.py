@@ -1,10 +1,6 @@
-"""json.dumps 가 못 받는 값이 요청을 죽이지 않게 한다(sca-btw).
+"""Values json.dumps cannot take must not kill a request.
 
-실측 — state.db 의 jobs.id=24 에 'Object of type frozenset is not JSON
-serializable' 이 남아 있고, 그 요청은 감시 큐에 등록조차 안 됐다.
-
-같은 가드가 observability/audit.py 에만 있었다. 두 자리에 따로 두면 한쪽만
-고치게 되므로 한 곳에서 가져다 쓴다.
+One shared guard, so two copies cannot drift apart.
 """
 
 from __future__ import annotations
@@ -72,11 +68,7 @@ class Test공용_가드:
 
 
 class Test최상위_예외_기록:
-    """사유 문자열만 남기면 다음 사고에서도 어디서 났는지 못 짚는다.
-
-    sca-btw 의 frozenset 오류가 바로 그랬다. 다른 하위 except 절은
-    log.exception 을 쓰는데 최상위만 str(exc) 를 남겼다.
-    """
+    """Logging only the reason string hides where a failure came from; keep the traceback."""
 
     def test_요청_처리가_죽으면_트레이스백을_남긴다(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture,

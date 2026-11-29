@@ -1,8 +1,8 @@
-"""대체 실행기 복귀 확인과 하단 모델 표기 (2026-11-13 구치파치).
+"""Primary-engine recovery probe, and the model named in the footer.
 
-- 18:48 에 codex 로 넘어간 뒤 19:51 복귀 확인이 codex 세션 ID 로 claude 를
-  이어 실패했고, 그 실패를 미복구로 읽어 codex 에 머물렀다
-- 하단 "실행 모델" 이 채널 설정값을 적어 codex 턴을 claude-opus-5-5 로 표기했다
+- the recovery probe resumed claude with the secondary's session id, failed, and read that
+  failure as "not recovered", so it stayed on the fallback forever
+- the footer printed the channel's configured model, so fallback turns claimed the primary's
 """
 
 from __future__ import annotations

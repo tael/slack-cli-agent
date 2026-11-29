@@ -1,11 +1,10 @@
-"""#188-#191 통합 교차 시험 (W5).
+"""Integration cross-check of the plan flow.
 
-파이프라인이 만든 실제 EngineRequest 를 agents 가 있는 프로필의 ClaudeEngine 에
-넣어, 소유자 턴과 base_tools 턴이 각각 무엇을 받는지 한 번에 본다.
-- 소유자 턴 : --agents (#190), PLAN_GATE 가 엔진 프로세스 환경까지 간다 (#191),
-  payload 감사 행 tools_builtin 에 Agent 가 남는다 (#189)
-- base_tools 턴 : --agents 도 PLAN_GATE 도 없다
-- FLOW_NOTE 가 이름으로 부르는 작업자 lookup, analyst 가 견본 프로필 정의에 있다
+A real pipeline EngineRequest goes to a ClaudeEngine with an agents profile.
+- owner turn: --agents is passed, PLAN_GATE reaches the engine process env,
+  and Agent stays in the audit row's tools_builtin
+- base_tools turn: neither --agents nor PLAN_GATE
+- workers named by FLOW_NOTE (lookup, analyst) exist in the sample profile
 """
 
 from __future__ import annotations
@@ -90,9 +89,8 @@ def test_FLOW_NOTE_가_부르는_작업자가_견본_정의에_있다() -> None:
 
 
 def test_전사에_남은_훅_거부_문구를_거부로_센다() -> None:
-    """claude 2.1.321 은 PreToolUse 거부를 "PreToolUse:<도구> hook error: <사유>" 로
-    tool_result 에 남긴다 (2026-11-10 W5 측정 전사). 접두를 떼지 않으면 거부가 0회로
-    세여 serial_read_guard 의 재호출 허용이 동작하지 않았다."""
+    # claude records a PreToolUse denial in tool_result as "PreToolUse:<tool> hook error: <reason>";
+    # without stripping that prefix denials count as zero and the retry allowance never applies.
     from slack_cli_agent.guard.pretool import serial_read_guard as srg
 
     def turn(reason: str, n: int) -> list[dict[str, Any]]:

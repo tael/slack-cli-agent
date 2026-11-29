@@ -332,8 +332,7 @@ class Test시각기준:
 
 
 class Test끝난세대정리:
-    """purge_done 은 정의만 있고 부르는 자리도 시험도 없었다. 원장이 상한 없이
-    늘어난다 (sca-zb9)."""
+    """purge_done must be called, otherwise the ledger grows without bound."""
 
     def 세대하나(self, 원장, 시계, at: float) -> None:
         시계.now = at

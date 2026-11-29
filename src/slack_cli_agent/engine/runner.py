@@ -143,7 +143,7 @@ UNKNOWN_TURN_ID = "unknown"
 
 def _with_default_turn_id(request: EngineRequest) -> EngineRequest:
     """Give a request without a turn key one, so helper wrappers and MCP
-    servers still record which call ran them (C10).
+    servers still record which call ran them.
 
     Watch, review and learning calls build their EngineRequest without the
     pipeline's TURN_ID; their audit rows then read the same empty turn as a
@@ -182,12 +182,12 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
                    reason: str, detail: str, probe_ok: bool,
                    probe_detail: str, switched_at: float,
                    approved: bool = False) -> str:
-    """전환을 시작했음을 소유자에게 알리는 DM 본문 (B24).
+    """전환을 시작했음을 소유자에게 알리는 DM 본문.
 
-    사유·시각·확인결과를 담는다. 마메치 bot.py 의 engine_switch_notice 와
-    같은 구성이되, 한도 소진과 로그인 만료 두 계기를 구분한다 - 사람이 할 일이
-    다르기 때문이다(한도는 기다리면 풀리고 로그인은 다시 로그인해야 한다).
-    승인 전에는 전환 사유와 똑같이 답하므로, 바로 쓰려면 승인/거부를 안내한다.
+    사유·시각·확인결과를 담는다. 한도 소진과 로그인 만료 두 계기를 구분한다 -
+    사람이 할 일이 다르기 때문이다(한도는 기다리면 풀리고 로그인은 다시
+    로그인해야 한다). 승인 전에는 전환 사유와 똑같이 답하므로, 바로 쓰려면
+    승인/거부를 안내한다.
     """
     cause = "로그인 만료" if reason == AUTH_FAILURE_REASON else "구독 한도 소진"
     lines = [
@@ -227,7 +227,7 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
 
 
 def recovery_dm_body(*, bot_name: str, primary_engine: str, recovered_at: float) -> str:
-    """기본 실행기가 돌아와 되돌렸음을 알리는 DM 본문 (B26)."""
+    """기본 실행기가 돌아와 되돌렸음을 알리는 DM 본문."""
     return (
         f"*{bot_name} 실행기를 {primary_engine} 로 되돌렸습니다*\n\n"
         f"- {primary_engine} 가 정상 복귀해 원래 실행기로 답합니다\n"
@@ -240,7 +240,7 @@ class CapabilityAuditPort(Protocol):
 
     record() must raise when the record does not land. The runner grants an
     audited downgrade only on a call that returned, so a port that swallows
-    its own failures turns that downgrade into an unrecorded one (sca-ckm).
+    its own failures turns that downgrade into an unrecorded one.
     """
 
     def record(self, kind: str, *, channel: str = "", thread_ts: str = "", **fields: Any) -> None: ...
@@ -257,8 +257,8 @@ def _as_audit(capabilities: EngineCapabilities) -> dict[str, str]:
 class EngineRunner:
     """Runs an engine's command via subprocess and parses the result.
 
-    The 900s timeout is measured: 300s cut off 2 of 150 requests, with
-    a 34s median (RuntimeSettings.request_timeout_sec default).
+    The default request timeout is deliberately generous: a shorter one cut off
+    long but healthy requests (RuntimeSettings.request_timeout_sec).
     """
 
     def __init__(self, settings: RuntimeSettings,
@@ -302,7 +302,7 @@ class EngineRunner:
         if blocked is not None:
             return blocked
         # After the block check: a refused request never reaches the process,
-        # and counting it would put bytes nobody sent into the measurement.
+        # so a payload record for it would count bytes nobody sent.
         timeout = timeout_sec if timeout_sec is not None else self._settings.request_timeout_sec
         # Set before build_command: an engine that passes its own limit to the
         # CLI has to name the one enforced here.
@@ -393,9 +393,9 @@ class EngineRunner:
             )
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
             # Some engines (Codex) never report their own elapsed time.
-            # Only fill in the runner's wall-clock measurement when the engine
-            # left it unknown; an engine-reported value is more precise (it can
-            # exclude time this process itself spent, e.g. queueing).
+            # Only fill in the runner's wall-clock value when the engine left it
+            # unknown; an engine-reported value is more precise (it can exclude
+            # time this process itself spent, e.g. queueing).
             if response.elapsed_source == ElapsedSource.UNKNOWN:
                 response = dataclasses.replace(
                     response, elapsed=wall_elapsed, elapsed_source=ElapsedSource.RUNNER
@@ -434,7 +434,7 @@ class EngineRunner:
     @staticmethod
     def _model_candidates(engine: Engine, request: EngineRequest) -> list[str]:
         """이번 턴에 순서대로 시도할 모델들. 첫 모델은 요청 모델, 이어서 겹치지
-        않는 폴백 모델들이다. 폴백이 없으면 요청 모델 하나뿐이다 (B17)."""
+        않는 폴백 모델들이다. 폴백이 없으면 요청 모델 하나뿐이다."""
         primary = request.model or ""
         try:
             spec = engine.spec
@@ -492,7 +492,7 @@ class EngineRunner:
         raises there. Letting it out of run() skipped everything that acts on
         a response -- the reply the asker gets, the failure reason the audit
         records, and FallbackEngine's switch decision, which only reads
-        responses (sca-z1et).
+        responses.
 
         Not a switch trigger. Switching is persistent and waits for a human
         to approve it, and its two triggers -- usage limit, login expiry --
@@ -500,8 +500,7 @@ class EngineRunner:
         the operator's to fix now, and moving the bot onto the secondary
         would park it there while hiding the fault that sent it. The deny
         list also exists to hold this turn down; answering its loss by
-        running the turn somewhere else is the opposite of what sca-1aji
-        chose.
+        running the turn somewhere else is the opposite of what it is for.
         """
         return EngineResponse(
             ok=False,
@@ -524,7 +523,7 @@ class EngineRunner:
         None when there is nothing to write to (progress off for this channel)
         or when the engine reports progress another way -- Claude's hook
         process writes the same file, and streaming as well would record
-        every tool call twice (sca-8ks).
+        every tool call twice.
         """
         log_path = request.progress_log
         if log_path is None or not engine.streams_progress:
@@ -541,7 +540,7 @@ class EngineRunner:
         """Refuses before prepare() when a declared guarantee is weaker than required.
 
         Every axis counts. Enforcing one of the three would tell the caller that
-        setting the other two means something when it does not (sca-igu).
+        setting the other two means something when it does not.
         """
         required = request.requirements
         unmet = required.unmet(actual)
@@ -596,8 +595,8 @@ class EngineRunner:
     def _record_payload(self, engine: Engine, request: EngineRequest) -> None:
         """What this call costs, apart from what it guarantees.
 
-        Failing here must not take the request down: this is measurement, and
-        a request that would have run fine should not die for a size record.
+        Failing here must not take the request down: a request that would have
+        run fine should not die for a size record.
         """
         if self._audit is None:
             return
@@ -683,7 +682,7 @@ class EngineRunner:
         # callback, so that branch was the one run with no enforced limit at
         # all. run_streaming also kills the
         # process group, which reaches the tool subprocesses.
-        #
+
         # engine.parse() interprets returncode directly — turning it into an
         # exception here would break the path that carries a failed exit code
         # as a failure response. run_streaming raises on the deadline only,
@@ -725,8 +724,7 @@ class DirectInvoker(EngineInvoker):
 
     로그인이 풀린 실패는 여기서 사람에게 보이게 바꾼다. 폴백이 없으면
     FallbackEngine 의 인증 실패 감지가 돌지 않아, codex 의 종료코드 1 이
-    비공개 실패로 남고 스레드에는 아무 답도 없었다. 2026-10-20 데이전트가
-    갱신 토큰 무효로 17:46 요청에 침묵한 사례다.
+    비공개 실패로 남고 스레드에는 아무 답도 가지 않는다.
     """
 
     def __init__(self, runner: EngineRunPort, engine: Engine,
@@ -785,9 +783,8 @@ class FallbackEngine(Engine):
     """Delegates to the secondary engine when the primary reports a usage limit.
 
     Callers only see one Engine and don't need to know whether a
-    switch happened. Same behavior as the original bot.py's
-    run_with_fallback() — switching happens immediately, but the bot
-    only replies with a limit notice until a human approves it.
+    switch happened. Switching happens immediately, but the bot only
+    replies with a limit notice until a human approves it.
     EngineSwitcher manages engine_state.json; this class handles the
     actual execution branch.
     """
@@ -872,7 +869,7 @@ class FallbackEngine(Engine):
         A turn can change engine after its prompt was written: a usage limit
         mid-turn, a recovery probe, a failed probe falling to the secondary.
         The fallback engine is always a different kind (profile.validate), so
-        the other engine's sandbox would otherwise be described (A12 review).
+        the other engine's sandbox would otherwise be described.
         """
         if request.retarget is None:
             return request
@@ -953,7 +950,7 @@ class FallbackEngine(Engine):
 
         1차의 실패 응답은 기본이 비공개다 - codex 의 종료코드 1 이 그렇다.
         그대로 돌려주면 pipeline 이 아무것도 게시하지 않아, 전환을 만든 그
-        요청 하나만 답 없이 끝난다 (sca-3hh4). 두 번째 요청부터는 run() 의
+        요청 하나만 답 없이 끝난다. 두 번째 요청부터는 run() 의
         승인 대기 분기가 같은 문구를 낸다.
 
         실패 사유도 전환 계기로 바꿔 쓴다. nonzero_exit 으로 남기면 새 세션
@@ -993,7 +990,7 @@ class FallbackEngine(Engine):
 
     def _notify_switch(self, state: Mapping[str, Any], reason: str, detail: str,
                        probe_ok: bool, probe_detail: str) -> None:
-        """전환이 시작되면 소유자 DM 으로 사유·시각·확인결과를 push 한다 (B24·B25).
+        """전환이 시작되면 소유자 DM 으로 사유·시각·확인결과를 push 한다.
 
         '엔진 상태' 를 조회하지 않아도 전환 사실이 바로 소유자에게 닿게 한다.
         """
@@ -1009,7 +1006,7 @@ class FallbackEngine(Engine):
         self._send(body, "실행기 전환")
 
     def _notify_recovery(self) -> None:
-        """기본 엔진이 복귀하면 되돌렸다는 DM 을 발송한다 (B26)."""
+        """기본 엔진이 복귀하면 되돌렸다는 DM 을 발송한다."""
         if self._notify is None:
             return
         body = recovery_dm_body(
@@ -1024,9 +1021,9 @@ class FallbackEngine(Engine):
         A different engine can't continue a session, so this opens a
         new one. Model naming also differs per engine, so a channel's model
         can't carry over; every requester gets the secondary's default model.
-        The owner is not raised to the secondary's owner model any more: the
-        primary picks one model for every requester (A13, 오너 2026-10-22),
-        and raising only here split the grades again (supersedes sca-14h).
+        The owner is not raised to the secondary's owner model: the primary
+        picks one model for every requester, and raising only here would split
+        the grades again.
         """
         self._active = self.secondary
         fallback_request = EngineRequest(
@@ -1114,7 +1111,7 @@ class FallbackEngine(Engine):
     def _capability_note(self, request: EngineRequest) -> str:
         """The probe asks whether the secondary answers at all. Approving on
         that alone reads as 'this engine can take over', which is a different
-        question from whether it holds this request's guarantees (sca-42s)."""
+        question from whether it holds this request's guarantees."""
         required = request.requirements
         unmet = required.unmet(self.secondary.capabilities_for(request))
         if not unmet:

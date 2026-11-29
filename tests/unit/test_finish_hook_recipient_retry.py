@@ -1,4 +1,4 @@
-"""수신자 표식 재시도 턴에서는 Stop 훅이 판정하지 않는다 (2026-11-09 private-taeil 20:31)."""
+"""수신자 표식 재시도 턴에서는 Stop 훅이 판정하지 않는다."""
 
 from __future__ import annotations
 

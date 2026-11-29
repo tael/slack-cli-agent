@@ -1,15 +1,11 @@
 """Whether the MCP servers a profile declares can actually start.
 
 Lives outside `preflight` because two callers need the same answer: the
-startup gate, and the recovery report sent after a disconnect. A laptop
-that slept and woke can come back with a server missing, and that report
-is the only place the owner would see it (bot.py:6857).
+startup gate, and the recovery report sent after a disconnect.
 
-Reads the profile rather than a config file. The original checks the file
-it hands to --mcp-config (bot.py:6548), but this port has no such file:
-claude gets inline JSON, codex gets -c arguments, gemini gets a file in
-the work directory. Reading a path nothing writes made the check pass
-always.
+Reads the profile, not a config file: there is no single file to check, since
+claude gets inline JSON, codex gets -c arguments, and gemini gets a file in
+the work directory. Reading a path nothing writes makes the check always pass.
 """
 
 from __future__ import annotations
@@ -55,11 +51,9 @@ def foreign_bot_mcp_paths(
 ) -> list[str]:
     """MCP servers that run code out of another bot's state directory.
 
-    2026-11-14: guchipachi's posting tool was fixed in the mametchi copy
-    (~/.mametchi/mcp) and the fix never reached the copy guchipachi runs; its
-    openalex server and claude wrapper also ran from ~/.mametchi. One bot's
-    tools must not depend on another bot's files. A home dot-directory with a
-    persona/ subdirectory is treated as a bot state directory.
+    One bot's tools must not depend on another bot's files, which get fixed or
+    deleted without this bot knowing. A home dot-directory holding a persona/
+    subdirectory counts as a bot state directory.
     """
     home_dir = os.path.realpath(home or os.path.expanduser("~"))
     own = os.path.realpath(os.path.expanduser(str(state_dir)))
@@ -85,8 +79,7 @@ def foreign_bot_mcp_paths(
 def foreign_bot_skill_links(state_dir: os.PathLike[str] | str, home: str | None = None) -> list[str]:
     """Installed skills that are symlinks into another bot's state directory.
 
-    2026-11-14: guchipachi's always-on skills were symlinks into
-    ~/.mametchi/skills, so deleting that directory would drop them silently.
+    Deleting the other bot's directory would drop these skills silently.
     """
     home_dir = os.path.realpath(home or os.path.expanduser("~"))
     own = os.path.realpath(os.path.expanduser(str(state_dir)))

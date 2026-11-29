@@ -1,8 +1,6 @@
-"""재개 턴이 세션이 이미 받은 지침 블록을 다시 싣지 않는다 (C15).
+"""A resumed turn does not resend instruction blocks the session already received.
 
-codex 와 gemini 는 재개 턴마다 이번 턴 지침을 본문에 다시 싣는다(sca-ivs).
-private-taeil 지식 65KB 가 재개마다 다시 나간다. 내용이 같은 큰 블록만 참조로
-바꾸고, 바뀐 블록과 작은 블록은 그대로 보낸다.
+Only large unchanged blocks become references; changed and small blocks are sent as is.
 """
 
 from __future__ import annotations
@@ -229,7 +227,6 @@ class Test질문자가_바뀌는_스레드:
 
 class Test제미나이_주기적_전체전송:
     def test_참조한_재개턴이_이어지면_전체를_다시_싣는다(self, tmp_path: Path) -> None:
-        """agy 가 긴 대화를 압축하는지 측정하지 못했다. 참조가 이어지는 길이를 묶는다."""
         엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         엔진.note_delivered(첫턴("C1"), 성공("C1"))
         보낸 = []

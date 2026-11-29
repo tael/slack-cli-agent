@@ -1,11 +1,7 @@
-"""기동 게이트를 다루지 않는 시험이 쓰는 대역.
+"""Stand-in for tests that do not exercise the startup gate.
 
-worker 와 ingress 는 기동 전에 실제 PreflightSuite 를 돈다(sca-xay). 게이트가
-대상이 아닌 시험까지 통과 가능한 프로필을 갖추게 하면, 무엇을 보려던
-시험인지와 무관하게 점검이 늘 때마다 같이 깨진다.
-
-검사 목록만 갈아 끼우고 판정과 출력은 진짜 것을 그대로 쓴다 - 대역이 진짜가
-하는 일을 안 하면 회귀가 샌다.
+Only the check list is swapped; judgement and output stay real, since a double
+that skips the real work lets regressions through.
 """
 
 from __future__ import annotations

@@ -1,8 +1,7 @@
-"""engine/transcript.py 의 세션 기록 파서 테스트.
+"""Parser tests for the session transcript reader in engine/transcript.py.
 
-원본 bot.py 의 `claude_transcript()`/`time_breakdown()` 앞부분(이벤트 파싱)을
-분리한 `ClaudeTranscriptReader` 를 검증한다. jsonl 형식 의존은 이 클래스
-안에 갇혀 있어야 하고, 호출부는 `TranscriptEvent` 목록만 본다.
+The jsonl format dependency must stay inside the reader; callers see only
+TranscriptEvent lists.
 """
 
 from __future__ import annotations
@@ -144,12 +143,9 @@ class TestClaudeTranscriptReader읽기:
 
 
 class TestClaudeTranscriptReader입력토큰:
-    """세션 컨텍스트 사용량 계산에 필요한 `input_tokens` 를 읽는지 본다.
-
-    원본 `session_context()`(bot.py 3384행)는 마지막 assistant 턴의
-    `input_tokens + cache_creation_input_tokens + cache_read_input_tokens +
-    output_tokens` 를 그 세션이 지금 쓰는 컨텍스트 크기로 본다. 파서가
-    `input_tokens` 를 안 담으면 그 합이 항상 실제보다 작게 나온다.
+    """input_tokens must be read: context size is the sum of input, cache_creation,
+    cache_read and output tokens of the last assistant turn, so omitting it
+    undercounts.
     """
 
     def test_usage의_input_tokens를_담는다(self, tmp_path: Path) -> None:
@@ -197,12 +193,8 @@ class 남의리더(SessionTranscriptReader):
 
 
 class Test기록리더선택:
-    """엔진마다 세션 기록 형식이 다르다. 어느 리더를 쓸지 엔진 이름으로 고른다.
-
-    원본은 `claude_transcript()`(bot.py:3076)에서 codex 프로필이면 바로 None 을
-    돌려준다. 주석에 근거가 적혀 있다 — "없는 파일을 찾아 헤매다 빈 표를 내는
-    것보다 낫다". 우리는 그 판정을 안 옮겨, codex 프로필에서도 Claude 기록
-    경로를 뒤지고 있었다.
+    """Transcript format differs per engine, so the reader is chosen by engine name.
+    A codex profile must not search Claude transcript paths.
     """
 
     def test_claude_는_claude_리더를_준다(self, tmp_path: Path) -> None:
@@ -322,9 +314,9 @@ class TestCodexTranscriptReader경로:
 
 
 class TestCodexTranscriptReader읽기:
-    """~/.codex/sessions 아래 실제 rollout 파일(codex_exec 이 originator 인 것,
-    2026-09-16 실측)에서 뽑은 형태의 fixture 다. 민감한 프롬프트·추론 내용은
-    빼고 계약에 필요한 필드만 남겼다."""
+    """Fixture shaped like real codex rollout files (originator codex_exec), with
+    sensitive prompt and reasoning content removed.
+    """
 
     def test_message를_text로_읽는다(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)

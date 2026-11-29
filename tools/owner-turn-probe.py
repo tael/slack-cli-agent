@@ -11,7 +11,7 @@
 test-channel-probe.py 는 다른 봇 토큰으로 멘션하므로 그 턴은 일반 사용자
 턴이다. 소유자 턴에만 붙는 지침(OWNER_NOTE, SelfConfigSection)과 도구는 그
 경로로 시험되지 않는다. 소유자 세션 토큰이 없는 봇도 있어 소유자로 글을 올리는
-방법도 없다 (2026-11-16 아스카 모델 변경 건).
+방법도 없다.
 
 이 도구는 실행 중인 봇과 같은 프로필, 같은 상태 디렉터리, 같은 엔진으로
 RequestPipeline.handle 을 부른다. 채널은 프로필의 troubleshoot_channel,

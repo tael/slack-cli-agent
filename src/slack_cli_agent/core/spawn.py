@@ -1,9 +1,7 @@
 """Runs a piece of work off the caller's thread.
 
-Emoji reviews call the engine, which takes minutes. The original bot.py
-ran them in a daemon thread so the Slack event handler returned at once;
-this package called them inline and blocked every other event for the
-whole review (6 minutes, measured 2026-09-15).
+Emoji reviews call the engine, which takes minutes. Running them off the Slack
+event handler keeps that handler from blocking every other event meanwhile.
 
 Tests take InlineTaskSpawner so the work is done when spawn() returns.
 """

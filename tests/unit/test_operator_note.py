@@ -1,13 +1,11 @@
-"""operator 화자 지침 분기와 구조 공개 채널 연결 (A11).
+"""Operator speaker-note selection and the mechanism-disclosure channel wiring.
 
-- 채널 operators 가 지목한 비소유자에게는 실행 도구가 붙는다 (A9). 그 턴에
-  NON_OWNER_NOTE 를 실으면 지침이 읽기 전용이라고 말해 할 수 있는 일을 못 한다고
-  답한다. 마메치 build_system_prompt (bot.py speaker_note) 와 같이 OPERATOR_NOTE,
-  operator_full 채널이면 OPERATOR_FULL_NOTE 를 싣는다. 부검·디버그·서식 점검은
-  실행 도구가 빠지므로 읽기 전용 지침을 유지한다.
-- 채널 disclose_mechanism 은 AccessPolicy.may_disclose_mechanism 으로 판정되지만
-  파이프라인이 그 값을 CompositionContext.mechanism_open 에 넘기지 않아 구조 설명
-  지침(MECHANISM_NOTE)이 비소유자 턴에 실리지 않았다.
+- Non-owners named by a channel's operators get execution tools, so NON_OWNER_NOTE
+  (which says read-only) must not be used; OPERATOR_NOTE, or OPERATOR_FULL_NOTE on
+  operator_full channels, is used instead. Review/debug/format-check turns lack
+  execution tools and keep the read-only note.
+- disclose_mechanism is decided by AccessPolicy.may_disclose_mechanism and must reach
+  CompositionContext.mechanism_open so MECHANISM_NOTE is included on non-owner turns.
 """
 
 from __future__ import annotations
@@ -135,10 +133,10 @@ class Test파이프라인_연결:
         assert ctx.operator_full is False
 
     def test_위임_턴은_operator_지침_맥락을_받는다(self, tmp_path: Path) -> None:
-        """A7 위임 원장이 보증한 컨트롤러 봇 턴은 operator 도구를 받는다
-        (AccessPolicy.operator_level). 마메치 bot.py:7883 은 그 턴에
-        operator=bool(delegated) 를 넘겨 OPERATOR_NOTE 를 싣는다. operators 명단만
-        보면 봇은 operator 가 아니라 실행 도구가 있는데 읽기 전용 지침을 받는다."""
+        """A delegated controller-bot turn gets operator tools and so needs OPERATOR_NOTE.
+
+        Looking only at the operators list would give it execution tools with a read-only note.
+        """
         config = ChannelConfig.from_dict("C1", {"operator_full": True})
         pipeline, deps = build_pipeline(
             responses=[ok_response()], channels={"C1": config}, tmp_path=tmp_path,

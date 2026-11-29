@@ -1,10 +1,8 @@
 """봇 명의 요청에는 Bash 가 어떤 형태로도 붙지 않는다.
 
-2026-11-09 #test-agent 에서 구치파치 명의 글("date 명령을 실제로 실행해서")에
-마메치가 Bash 로 date 를 실행했다. 조회 묶음의 Bash(<래퍼>:*) 가 도구 목록에 있으면
-engine/claude.py 가 general 오버레이의 맨 Bash deny 를 풀고, Claude Code 는 deny 가
-없는 Bash 에서 date 같은 읽기 명령을 허가 목록과 무관하게 실행한다.
-원본 bot.py is_operator 는 "봇에게는 어느 경우에도 실행 도구가 붙지 않는다".
+If Bash(<wrapper>:*) from the lookup bundle is in the tool list, engine/claude.py
+lifts the bare Bash deny of the general overlay, and Claude Code then runs
+read commands such as date in an undenied Bash regardless of the allow list.
 """
 
 from __future__ import annotations

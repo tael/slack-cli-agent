@@ -1,8 +1,5 @@
-"""GeminiEngine(agy 어댑터) 고유 동작 시험.
-
-계약 시험(test_engine_contract.py)이 다루지 않는 것만 여기서 본다: 모델/effort
-정규화 매핑, 단일 JSON 객체 파싱과 status 판정, settings.json 기록.
-근거는 docs/agy-실측.md.
+"""Covers what the contract test does not: model/effort normalization mapping,
+single-JSON-object parsing with status decisions, and settings.json writes.
 """
 
 from __future__ import annotations
@@ -120,9 +117,7 @@ class TestArgumentOrder:
         assert prompt_arg.index("지침-X") < prompt_arg.index("본문-Y")
 
     def test_비신뢰_입력_앞에_경계_표시가_붙는다(self, tmp_path: Path) -> None:
-        """agy 에는 시스템 프롬프트 플래그가 없어 지침과 입력이 한 문자열로 간다.
-        채널 기록은 비신뢰 입력이라 어디부터가 입력인지 표시라도 있어야 한다
-        (sca-dyb.12). 이것은 강제가 아니라 표시이며 capability 도 그렇게 말한다."""
+        """agy has no system-prompt flag, so instructions and input share one string."""
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(system_prompt="지침-X", prompt="본문-Y"))
         prompt_arg = cmd[-1]
@@ -139,8 +134,7 @@ class TestArgumentOrder:
         assert "--dangerously-skip-permissions" in cmd
 
     def test_print_timeout은_실행기_제한보다_짧다(self, tmp_path: Path) -> None:
-        """제한에 걸린 뒤 agy 가 부분 답을 쓰고 끝내는 데 쓰는 시간을 뺀다
-        (실측 2026-09-20, sca-ocie)."""
+        """Leaves time for agy to write a partial answer after the limit hits."""
         settings = RuntimeSettings(request_timeout_sec=120)
         engine = GeminiEngine(_profile(tmp_path), settings)
         cmd = engine.build_command(_request())
@@ -362,12 +356,8 @@ class TestBuildCommandHasNoSideEffect:
 
 
 class TestKeychainLink:
-    """agy 는 자격증명을 macOS 로그인 키체인에 저장한다(공식 설치·인증 문서).
-
-    HOME 을 봇별 경로로 바꾸면 그 아래에 Library/Keychains 가 없어서 기본
-    키체인을 못 찾고, 토큰을 갱신할 때마다 "저장할 키체인을 찾을 수 없습니다"
-    대화상자가 화면에 뜬다(2026-09-15 사용자 보고). 실제 키체인 위치를
-    격리 홈에서도 보이게 연결한다.
+    """An isolated HOME has no Library/Keychains, so the default keychain is not found
+    and a dialog appears on every token refresh; link the real keychain path.
     """
 
     def test_격리_홈에_실제_키체인_경로를_연결한다(self, tmp_path: Path) -> None:
@@ -404,9 +394,8 @@ class TestKeychainLink:
 
 
 class Test설정파일을바꿀것이없으면안쓴다:
-    """학습 배치는 운영상 읽기 전용이다. prepare 가 매번 파일을 다시 쓰면 그
-    의미와 어긋나고, 같은 홈을 보는 실행이 겹칠 때 서로의 파일을 덮는다
-    (sca-dyb.13).
+    """prepare must not rewrite settings.json when nothing changed; overlapping runs
+    sharing a home would overwrite each other's file.
     """
 
     def test_두_번째_prepare_는_settings_json_을_다시_쓰지_않는다(self, tmp_path: Path) -> None:
@@ -455,17 +444,9 @@ class Test설정파일을바꿀것이없으면안쓴다:
 
 
 class Test제한에_걸려_잘린_답을_그대로_안_낸다:
-    """agy 는 --print-timeout 에 걸려도 status=SUCCESS 와 종료코드 0 을 낸다.
-
-    2026-09-20 실측. 잘린 쪽과 정상 완료 쪽의 result 이벤트를 나란히 놨을 때
-    다른 것은 stderr 문구뿐이다. duration_seconds 와 usage 가 잘린 쪽에서
-    전부 0 이지만 그것은 간접 신호라 판정에 쓰지 않는다 (sca-wudf).
-
-        잘림   status=SUCCESS, exit 0, duration_seconds=0, usage 전부 0
-               stderr: [agy] print timeout after 5s with turn in progress;
-                       returning partial output
-        정상   status=SUCCESS, exit 0, duration_seconds=1.55, usage 에 실제 값
-               stderr 없음
+    """agy reports status=SUCCESS and exit 0 even when --print-timeout cuts the answer.
+    Only the stderr text differs; zero duration/usage is an indirect signal and is
+    not used.
     """
 
     TRUNCATED_ERR = (
@@ -514,10 +495,8 @@ class Test제한에_걸려_잘린_답을_그대로_안_낸다:
 
 
 class Test허용목록을_문구로_싣는다:
-    """agy 는 ALLOWLIST 요청에 아무 인자도 못 건다. 강제가 없으면 최소한
-    프롬프트에 적어 세 엔진이 같은 방향으로 다루게 한다 (sca-f9k0).
-
-    문구를 만드는 것과 실제로 싣는 것은 다르다. 여기는 후자를 본다.
+    """agy cannot take ALLOWLIST arguments, so the allowlist is written into the prompt
+    to keep all engines consistent. This checks the text is actually sent.
     """
 
     def _prompt(self, tmp_path: Path, tools: ToolSelection) -> str:

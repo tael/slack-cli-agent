@@ -141,8 +141,6 @@ class TestEngineRequest조립:
         assert request.tools.names == ("Read",)
 
     def test_도구를_준_요청에는_실행_보장_요구가_붙는다(self) -> None:
-        """요구를 세우는 자리가 파이프라인만이면 이 경로의 도구 권한은 아무도
-        강제하지 않는다 (sca-98k)."""
         caller, invoker = make_caller()
         caller.run("프롬프트", None, False)
         요구 = invoker.calls[0].requirements
@@ -226,8 +224,6 @@ class Test실패응답:
 
 
 class Test진행_로그_전달:
-    """점검도 진행 표시를 받는다(sca-tfd). 엔진의 도구 훅이 이 파일에 쓴다."""
-
     def test_받은_경로를_요청에_넣는다(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False, Path("/tmp/진행.log"))
@@ -240,8 +236,7 @@ class Test진행_로그_전달:
 
 
 class Test요청_상관관계_키:
-    """점검 한 건은 본 실행과 분할 재시도로 두 번 엔진을 부른다. 같은 키를
-    달아야 집계에서 점검 1건으로 읽힌다 (sca-4ol)."""
+    """One review calls the engine twice (main run and split retry); the same key makes it count as one review."""
 
     def test_받은_키를_요청에_넣는다(self) -> None:
         caller, invoker = make_caller()
@@ -255,9 +250,8 @@ class Test요청_상관관계_키:
 
 
 class Test요청_모델이_실행기에서_호출자까지_온다:
-    """어댑터·실행기·기록을 각각 대역으로 시험하면 그 사이가 끊겨도 통과한다.
-    여기서는 실물 실행기를 거쳐 응답에 요청 모델이 실려 오는지를 본다
-    (코덱스 리뷰 지적, sca-cr2b)."""
+    """Testing adapter, runner and record separately with doubles passes even if the links break.
+    Here the real runner is used to check the requested model reaches the response."""
 
     def test_요청_모델이_응답에_실려_온다(self, tmp_path: Path) -> None:
         from test_engine import FakeCompleted, 통과정책
@@ -318,7 +312,6 @@ class Test요청자:
         assert invoker.calls == []
 
     def test_등급은_실제_요청자와_받은_도구로_정한다(self) -> None:
-        """비소유자 점검 턴의 등급이 소유자 값으로 남으면 감사가 틀린다 (A12, A18)."""
         받은: list[tuple[Principal | None, tuple[str, ...]]] = []
 
         def 등급(requester: Principal | None, tools: ToolSelection) -> str:

@@ -1,9 +1,8 @@
-"""Codex 워크스페이스 크레딧 소진을 사용량 한도로 판정한다.
+"""An out-of-credits codex workspace counts as a usage limit.
 
-크레딧이 바닥나면 이 요청도 다음 요청도 똑같이 실패한다. 사용량 한도와 같은
-계정 단위 벽이라 FallbackEngine 이 대체 엔진으로 넘겨야 한다. 예전에는
-CodexEngine.detect_usage_limit 이 늘 None 을 돌려 일반 실패로 끝났다.
-문구는 마메치 bot.py 의 CODEX_CREDIT_HINTS 와 같다.
+It is an account-level wall like a usage limit, so every later request fails the same way and
+FallbackEngine must switch engines. detect_usage_limit used to return None and let it end as
+an ordinary failure.
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
 from slack_cli_agent.engine.switcher import EngineSwitcher
 
-#: codex exec --json 이 크레딧 소진으로 끝날 때의 JSONL 형태.
+#: JSONL shape `codex exec --json` emits when it ends out of credits.
 CREDIT_STDOUT = "\n".join([
     json.dumps({"type": "thread.started", "thread_id": "th-credit"}),
     json.dumps({"type": "error", "message": "Your workspace is out of credits."}),
@@ -39,7 +38,7 @@ CREDIT_STDOUT = "\n".join([
 def _engine(tmp_path: Path) -> CodexEngine:
     return CodexEngine(codex_profile(tmp_path), SETTINGS)
 
-#: 도구 출력에 크레딧 문구가 있고 다른 이유(스트림 끊김)로 실패한 턴.
+#: A turn whose tool output merely mentions credits, failing for another reason.
 TOOL_OUTPUT_STDOUT = "\n".join([
     json.dumps({"type": "thread.started", "thread_id": "th-tool"}),
     json.dumps({"type": "item.completed", "item": {

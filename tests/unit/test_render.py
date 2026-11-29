@@ -1,13 +1,4 @@
-"""render/ 패키지 특성화 테스트.
-
-원본 bot.py 의 to_mrkdwn, tables_to_bullets, chunk, md_chunks,
-fit_chunk, split_for_blocks, merge_tiny, verify_chunks, safe_fallback,
-separate_tables, blocks_rejected, clean_markers, preview, split_context 를 옮긴
-MarkdownConverter, ContentSplitter, SplitVerifier, BlockBuilder 를 검증한다.
-
-기대값은 원본 함수를 실제로 실행해서 얻었다 (2026-09-14, /tmp/oracle_funcs.py 로
-AST 추출 후 실행). 손으로 짐작한 값이 아니다.
-"""
+"""Characterization tests for markdown conversion, splitting, verification and block building."""
 
 from __future__ import annotations
 
@@ -120,9 +111,7 @@ class TestSplitVerifier:
         "|-|-|",
     ])
     def test_쓰이는_구분행_형태를_모두_통과시킨다(self, verifier: SplitVerifier, 구분행: str) -> None:
-        """모델이 실제로 쓰는 것은 '| --- | --- |' 다. 파이프 뒤 공백을
-        안 받아 주면 표가 든 응답이 매번 안전 낙하로 떨어져 서식을 잃는다
-        (2026-09-18 실측 5건, sca-3pr)."""
+        """Models emit '| --- | --- |'; rejecting the space after the pipe sends every table to safe fallback."""
         본문 = f"| a | b |\n{구분행}\n| 1 | 2 |"
         assert verifier.verify_chunks(본문, [본문]) == []
 
@@ -132,9 +121,7 @@ class TestSplitVerifier:
         assert 문제.reason == "1번 조각 표 열 이름 행 없음"
 
     def test_원문에_이미_있던_열_이름_없는_표는_분할_탓이_아니다(self, verifier: SplitVerifier) -> None:
-        """분할 점검은 분할이 만든 손상만 본다. 원문이 원래 그런 표를 담고
-        있으면 safe_fallback 으로 보내도 표가 살아나지 않고 서식만 잃는다.
-        2026-09-19 실측 split_broken 2건이 전부 이것이었다 (sca-iyq)."""
+        """Safe fallback cannot restore a header row the source never had, so it would only lose formatting."""
         본문 = "| 대상 | 파일 |\n| 진행 표시 | progress.py |"
         assert verifier.verify_chunks(본문, [본문]) == []
 
@@ -149,8 +136,7 @@ class TestSplitVerifier:
         assert 문제.reason == '0번 조각 코드블록 펜스 짝 안 맞음'
 
     def test_원문이_이미_펜스를_안_닫았으면_분할_탓이_아니다(self, verifier: SplitVerifier) -> None:
-        """표 쪽과 같은 이유다. 모델이 코드블록을 열고 답을 끝내면 분할이
-        없어도 safe_fallback 으로 떨어져 서식을 잃는다 (sca-oga)."""
+        """A model that opens a fence and stops would fall to safe fallback even without any split."""
         본문 = "설명\n```python\nprint(1)"
         assert verifier.verify_chunks(본문, [본문]) == []
 
@@ -168,14 +154,13 @@ class TestSplitVerifier:
         assert 문제.reason == '내용 유실 의심 1000 -> 100'
 
     def test_표_문제에_걸린_줄과_번호를_담는다(self, verifier: SplitVerifier) -> None:
-        """사유 이름만 남으면 새 사유가 나와도 재현이 안 된다. 2026-09-19 에
-        실제로 원인 미규명으로 끝났다 (sca-9uj)."""
+        """The reason name alone is not reproducible; the offending line and number must be carried."""
         본문 = "머리말\n| a | b |\n|---|---|\n| 1 | 2 |\n꼬리말"
         (문제,) = verifier.verify_chunks(본문, ["머리말\n| 1 | 2 |\n꼬리말"])
         assert 문제.reason == "0번 조각 표 열 이름 행 없음"
         assert 문제.line_no == 2
         assert "| 1 | 2 |" in 문제.excerpt
-        # 앞뒤 한 줄씩. 그 줄만 있으면 왜 그렇게 읽혔는지가 안 보인다
+        # Neighbouring lines included: the offending line alone does not show why it read that way
         assert "머리말" in 문제.excerpt and "꼬리말" in 문제.excerpt
 
     def test_펜스_문제에_여는_줄을_담는다(self, verifier: SplitVerifier) -> None:
@@ -186,8 +171,7 @@ class TestSplitVerifier:
         assert "```python" in 문제.excerpt
 
     def test_줄에_매이지_않는_사유는_번호가_없다(self, verifier: SplitVerifier) -> None:
-        """내용 유실은 조각 전체의 문제다. 억지로 줄을 붙이면 엉뚱한 줄을
-        원인으로 읽게 된다."""
+        """Content loss belongs to the whole chunk; forcing a line number would blame an unrelated line."""
         본문 = "가" * 1000
         (문제,) = verifier.verify_chunks(본문, ["가" * 100])
         assert 문제.line_no is None
@@ -220,7 +204,7 @@ class TestSplitVerifier:
         assert verifier.blocks_rejected(FakeExc("something_else")) is False
 
     def test_블록_수_한도를_다른_형식_오류와_가른다(self, verifier: SplitVerifier) -> None:
-        """sca-2k7 — 한도 초과는 더 잘게 나누면 풀리고 나머지는 안 풀린다."""
+        """Block-count overflow is fixed by splitting smaller; other format errors are not."""
 
         class FakeExc(Exception):
             def __init__(self, error: str) -> None:
@@ -252,25 +236,23 @@ class TestBlockBuilder:
         assert blocks.preview("") == "테스트봇 답변"
 
     def test_제목만_있는_답은_제목을_미리보기로_쓴다(self, blocks: BlockBuilder) -> None:
-        """미리보기는 알림에 뜨는 유일한 문구다. 봇 이름으로 떨어지면 무슨
-        답이 왔는지 열어 보기 전에는 알 수 없다 (2026-09-19 실측)."""
+        """Preview is the only text shown in the notification; the bot name tells the reader nothing."""
         assert blocks.preview("## 배포 결과\n\n### 요약") == "배포 결과"
 
     def test_표만_있는_답은_첫_행의_칸을_쓴다(self, blocks: BlockBuilder) -> None:
         assert blocks.preview("| 대상 | 파일 |\n| 진행 표시 | progress.py |") == "대상 · 파일"
 
     def test_구분행은_미리보기로_쓰지_않는다(self, blocks: BlockBuilder) -> None:
-        """'--- · ---' 이 알림에 뜨면 아무 뜻이 없다. 표 한가운데서 잘린
-        조각은 구분행으로 시작한다."""
+        """A chunk cut mid-table starts with the separator row, and '--- · ---' means nothing in a notification."""
         assert blocks.preview("| --- | --- |\n| 1 | 2 |") == "1 · 2"
 
     @pytest.mark.parametrize("구분행", ["| :---: | ---: |", "|:--|--:|", "| --- | --- |"])
     def test_정렬_표기가_붙은_구분행도_거른다(self, blocks: BlockBuilder, 구분행: str) -> None:
-        """콜론이 붙으면 앞에서 대시만 떼는 정리로는 안 걸러진다."""
+        """Stripping dashes only does not catch rows with alignment colons."""
         assert blocks.preview(f"{구분행}\n| 1 | 2 |") == "1 · 2"
 
     def test_평문_줄이_있으면_그것이_먼저다(self, blocks: BlockBuilder) -> None:
-        """제목보다 본문 첫 줄이 무슨 답인지 더 잘 말한다."""
+        """The first body line says what the answer is better than the heading does."""
         assert blocks.preview("# 제목\n\n본문 첫 줄") == "본문 첫 줄"
 
     def test_끝의_짧은_인용_줄을_보조_줄로_떼어낸다(self, blocks: BlockBuilder) -> None:
@@ -287,9 +269,7 @@ class TestBlockBuilder:
 
 
 class Test분할_전후_이중_separate_tables:
-    """2026-08-27 사고 재현. md_chunks 가 표와 문단을 각각 끊고
-    split_for_blocks 가 "\n".join 으로 다시 붙이며 빈 줄이 사라진다.
-    separate_tables 를 분할 전후로 두 번 불러야 표가 안 깨진다."""
+    """Regression: rejoining chunks dropped the blank line before a table, so separate_tables must run twice."""
 
     def test_분할_후_다시_separate_tables를_불러야_표와_문단_사이_빈_줄이_유지된다(
         self, splitter: ContentSplitter, verifier: SplitVerifier
@@ -299,7 +279,7 @@ class Test분할_전후_이중_separate_tables:
         parts = splitter.split_for_blocks(once, 12000)
         twice = [verifier.separate_tables(p) for p in parts]
         assert twice == ['문단설명\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n다음문단']
-        # 표와 그 앞 문단 사이에 빈 줄이 있어야 슬랙이 문단을 표 행으로 삼지 않는다
+        # Without the blank line Slack reads the preceding paragraph as a table row
         assert "| a | b |\n\n" not in "".join(twice) or "\n\n| a | b |" in "".join(twice)
 
 
@@ -313,9 +293,9 @@ class Test상한_기본값:
 
 
 class Test블록_개수_상한:
-    """슬랙은 markdown 블록을 서버에서 펼친다. 제목 한 줄과 표 하나가 각각
-    블록 1개가 되고 50개를 넘으면 게시 전체가 invalid_blocks 로 거부된다
-    (2026-09-18 asuka 실측, sca-mb1). 문단·코드·인용·목록은 몇 개든 합쳐진다."""
+    """Slack expands markdown blocks server-side: each heading and each table is one block,
+    and more than 50 rejects the whole post as invalid_blocks. Paragraphs, code, quotes
+    and lists merge regardless of count."""
 
     def _제목과_표(self, n: int) -> str:
         return "\n\n".join(f"## 제목 {i}\n\n| a | b |\n| --- | --- |\n| 1 | 2 |" for i in range(n))
@@ -350,8 +330,7 @@ class Test블록_개수_상한:
 
 
 class Test검증기는_코드_문맥을_가린다:
-    """운영에서 오판정 2건이 났다 (2026-09-18 23:54, 09-19 00:13). 둘 다
-    safe_fallback 으로 떨어져 서식을 버린 채 게시됐다 (sca-a3b)."""
+    """Code contexts must be masked, or table examples inside them are misjudged and the post falls back to safe_fallback."""
 
     def test_코드블록_안의_표_예시는_표로_보지_않는다(self, verifier: SplitVerifier) -> None:
         본문 = (

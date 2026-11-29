@@ -1,7 +1,7 @@
-"""봇 명부 — 모든 봇의 한 줄 상태.
+"""Bot roster: a one-line status for every bot.
 
-콘솔 선택줄이 이것을 쓴다. 지표 수집기는 봇 하나만 보므로 선택줄이 지표
-응답을 쓰면 봇이 1개만 나온다(2026-09-15 에 실제로 그랬다).
+The console selector uses it; the metrics collector sees only one bot, so
+reusing its response would list a single bot.
 """
 
 from __future__ import annotations
@@ -67,9 +67,7 @@ class Test명부:
         assert row["inflight"] == 2
 
     def test_한_주기를_막_넘긴_스냅샷은_아직_살아있는_것으로_낸다(self, tmp_path: Path) -> None:
-        """봇은 health_interval_sec(기본 30초)마다 스냅샷을 쓴다. 그보다
-        짧은 기준을 쓰면 매 주기마다 10초씩 '상태 모름' 으로 보인다
-        (2026-09-15 에 실제로 그랬다). 두 번 연속 못 쓴 것만 이상으로 본다."""
+        """A bot writes a snapshot every health_interval_sec; a shorter threshold would show 'unknown' every cycle, so only two missed writes in a row count as abnormal."""
         base = tmp_path / "profiles"
         state = tmp_path / "a"
         write_profile(base, "asuka", state)

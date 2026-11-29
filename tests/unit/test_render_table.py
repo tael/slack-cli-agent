@@ -1,8 +1,3 @@
-"""render/table.py 의 파이프 표 조립.
-
-기대값은 원본 bot.py 의 as_table()/cell() 을 AST 추출해 실제로 실행해서 얻었다.
-"""
-
 from __future__ import annotations
 
 from slack_cli_agent.render.table import as_table, cell

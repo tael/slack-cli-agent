@@ -1,16 +1,16 @@
 # Finds the run record behind the answer a review was asked about.
-#
+
 # 1. the posted message ts: answer_ts, or any chunk in answer_parts. This
 #    runs channel-wide, before the thread filter: a DM or flat_reply answer
 #    is a top-level message whose thread_ts is itself, not the question's;
 # 2. body text, both sides normalized the same way, within the same thread;
 # 3. the same thread's successful record logged right after the message
 #    was posted.
-#
+
 # Steps 2 and 3 skip a record that carries a posted ts: it already names
 # its own message, and that message is not the flagged one. Taking it
 # anyway let a thread parent pick a later reply's body.
-#
+
 # No match returns None. A miss must stay a miss so the caller can refuse to
 # rewrite.
 

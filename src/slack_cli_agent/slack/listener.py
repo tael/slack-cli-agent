@@ -22,12 +22,12 @@ from typing import Any
 
 from slack_cli_agent.config.channel import ChannelRegistry
 from slack_cli_agent.core.context import RequestContext
-from slack_cli_agent.observability.audit import IncidentKind
 from slack_cli_agent.guard.mentions import (
     PeerExchangeLimiter,
     calls_other_bot,
     talking_to_peer,
 )
+from slack_cli_agent.observability.audit import IncidentKind
 from slack_cli_agent.session.awaiting import AwaitingPort
 from slack_cli_agent.slack.blocks import event_body
 from slack_cli_agent.slack.gate import ResponseGate

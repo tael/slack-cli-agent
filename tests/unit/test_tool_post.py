@@ -1,4 +1,4 @@
-"""파일 게시 도구가 올린 메시지에 최종 답을 합친다 (2026-11-06 답 두 개 문제)."""
+"""Merge the final answer into the file message a tool posted, instead of answering twice."""
 
 from __future__ import annotations
 

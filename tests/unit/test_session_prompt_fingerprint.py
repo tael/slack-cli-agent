@@ -1,10 +1,10 @@
 """시스템 지침이 바뀐 턴은 세션을 이어받지 않는다.
 
-claude 2.1.319 는 --resume 턴의 --append-system-prompt 를 반영하지 않는다. 그래서
-지침 파일(상태 디렉터리 prompts/prompt_chat.md 등)을 고쳐도 열린 스레드 세션은
-첫 턴의 지침을 계속 쓴다 (2026-11-10 마메치 잡담 채널, 11:55 수정 뒤 12:17 답이
-옛 지침으로 나갔다). 세션을 연 턴의 지침 지문과 이번 턴의 지문이 다르면 새
-세션을 연다. 지문은 턴마다 바뀌는 값을 뺀 것이라 같은 지침이면 같은 값이다.
+claude ignores --append-system-prompt on --resume turns, so an open thread
+session keeps the first turn's instructions even after the instruction files
+change. A new session is opened when the fingerprint of the opening turn
+differs from this turn's. The fingerprint excludes per-turn values, so equal
+instructions give equal fingerprints.
 """
 
 from __future__ import annotations
@@ -63,7 +63,6 @@ class Test판정:
                                 tier="owner"))
 
     def test_지문이_없는_기존_행은_지문을_주는_턴이_이어받지_않는다(self, database) -> None:
-        """배포 직후 한 번 새 세션을 연다. 11:55 이전 옛 지침으로 열린 세션이 정리된다."""
         store = SqliteSessionStore(database)
         self._old_row(store)
         mgr = _manager(store)

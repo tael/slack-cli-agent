@@ -1,8 +1,7 @@
-"""계획 호출 입력에서 봇이 붙인 요청 헤더를 뺀다.
+"""Request headers added by the bot are stripped from planning input.
 
-2026-11-27 rnd-pe팀-private: 헤더의 WATCH 백그라운드 안내 예시
-("첫째_검사 | tail -40 || status=1") 를 계획 모델이 요청으로 읽고, 그 해석을
-ack 로 스레드에 올렸다.
+The planning model must not read the header's WATCH background example as a
+request.
 """
 
 from __future__ import annotations

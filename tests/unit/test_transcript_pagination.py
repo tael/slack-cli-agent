@@ -1,8 +1,7 @@
-"""스레드 답글이 한 페이지를 넘으면 cursor 로 끝까지 모은다 (F17).
+"""Thread replies beyond one page are collected through the cursor.
 
-마메치 대조: 50개(한 페이지)를 넘는 답글이 유실되던 결함. 슬랙
-conversations_replies 는 답글을 오래된 순으로 한 페이지씩 돌려주므로,
-has_more/next_cursor 를 따라가지 않으면 가장 최근 답글이 통째로 빠진다.
+conversations_replies returns replies oldest first, one page at a time; without following has_more/next_cursor the
+newest replies are lost.
 """
 
 from __future__ import annotations

@@ -1,9 +1,8 @@
-"""자기 수정 적용 경로 (H3, 마메치 apply.sh 대체).
+"""Self-modification apply path.
 
-턴은 apply-request 표식만 쓰고 감독(H2)이 점검, 재기동, 되돌리기, DM 을 한다.
-마메치 apply.sh 는 점검(py_compile, 회귀 시험)을 턴 안에서 돌리고 변경 요약을
-완료 DM 에 실었다. 여기서는 점검을 감독이 재기동 직전에 돌리고, 요약은 표식
-셋째 줄부터 싣는다. 턴이 표식 경로를 알도록 가드 환경도 턴에 넘긴다.
+A turn only writes the apply-request marker; the supervisor runs checks, restarts,
+rolls back and sends the DM. The summary is carried from the marker's third line, and
+the guard env is passed to the turn so it knows the marker path.
 """
 
 from __future__ import annotations

@@ -68,7 +68,6 @@ class TestToolLabelMapper:
     def test_코덱스와_제미나이_도구도_같은_문구로_옮긴다(
         self, mapper: ToolLabelMapper, tool: str, label: str
     ) -> None:
-        """엔진이 달라도 사람이 보는 문구는 같다. 도구 이름만 엔진마다 다르다(sca-8ks)."""
         assert mapper.label_for(tool) == label
 
     def test_모르는_도구는_기본_문구다(self, mapper: ToolLabelMapper) -> None:
@@ -79,8 +78,7 @@ class TestToolLabelMapper:
 
 
 class Test표에_없는_이름을_남긴다:
-    """모르는 이름은 조용히 기본 문구가 된다. CLI 판이 올라가 이름이 바뀌면
-    진행 표시가 쓸모없어진 것을 아무도 모른다 (sca-2wu)."""
+    """Unknown names silently fall back; report them so a renamed CLI tool gets noticed."""
 
     def test_표에_없는_이름을_알린다(self) -> None:
         본것: list[str] = []
@@ -265,9 +263,7 @@ class TestChannelProgressEnabled:
 
 
 class Test진행_표시는_기본으로_켠다:
-    """rich 와 같은 구조였다 - 옵트인이라 sca-tc1 의 task_card 가 거의 안
-    떴다. 긴 작업이 도는 동안 아무 표시도 안 나오는 것이 기본값이면 안 된다
-    (sca-stj)."""
+    """Opt-in left long tasks with no indicator, so the default must be on."""
 
     def test_아무것도_안_적으면_켜진다(self) -> None:
         from slack_cli_agent.config.channel import ChannelConfig

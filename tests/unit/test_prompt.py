@@ -1,4 +1,4 @@
-"""프롬프트 조립 — PromptLibrary, KnowledgeLoader, SystemPromptComposer."""
+"""Prompt assembly: PromptLibrary, KnowledgeLoader, SystemPromptComposer."""
 
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ class TestSystemPromptComposer:
     def test_조립_순서는_원본과_같다(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
-        """페르소나 -> 채널 지식 -> 채널모드 -> 화자안내 -> 신뢰 -> 최고권한 -> 지켜보기."""
+        """persona -> channel knowledge -> channel mode -> speaker -> trust -> root -> watch."""
         text = self._compose(library, knowledge, OWNER, asker_name="누군가")
         assert (
             text.index("페르소나 본문")
@@ -269,10 +269,10 @@ class TestSystemPromptComposer:
 
 
 class TestPresentPeopleSection:
-    """원본 present_note() 이식 — 함께 있는 사람 알림.
+    """Notice about who else is present.
 
-    원본은 사람이 둘뿐이면(화자 1인 이하) 적지 않는다. 셋 이상일 때만
-    다른 사람을 없는 사람처럼 말할 여지가 생기기 때문이다.
+    With one other speaker there is nobody to talk about as if absent, so it is only written
+    once three or more people are in the thread.
     """
 
     def test_사람이_둘_미만이면_붙지_않는다(self) -> None:
@@ -312,8 +312,7 @@ class TestPresentPeopleSection:
 
 
 class TestAttachmentSection:
-    """원본 attachment_note() 이식 — 첨부는 저장되지만 그 존재가 프롬프트에
-    안 실리던 것을 고친다 (sca-q45r)."""
+    """Attachments were stored but their existence never reached the prompt."""
 
     def test_첨부가_없으면_붙지_않는다(self) -> None:
         from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
@@ -349,7 +348,7 @@ class TestAttachmentSection:
 
 
 class TestPromptLibraryDefaultsFallback:
-    """상태 디렉터리에 없으면 패키지 동봉 기본 프롬프트로 대체한다."""
+    """Falls back to the prompts packaged with the code when the state dir has none."""
 
     def test_상태_디렉터리에_있으면_그쪽을_쓴다(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "state_prompts"
@@ -411,9 +410,8 @@ class TestPromptLibraryDefaultsFallback:
 
 
 class Test감시_확인_턴의_안내:
-    """확인 턴은 조회만 해야 한다. 일반 감시 안내는 새 감시를 등록하는
-    방법이라, 그것을 함께 주면 확인 턴이 새 작업을 띄우도록 유도한다
-    (sca-ejy, 코덱스 검토).
+    """A check turn must only read. The ordinary watch instructions explain how to register a
+    new watch, which would nudge a check turn into starting new work.
     """
 
     def _조립(self, library: PromptLibrary, knowledge: KnowledgeLoader, *, watch_check: bool) -> str:
@@ -438,9 +436,8 @@ class Test감시_확인_턴의_안내:
 
 
 class Test감시_결과_파일_안내:
-    """결과 파일 이름을 모델이 정하면 두 감시가 같은 파일을 쓸 수 있고, 확인
-    턴이 어느 파일을 볼지도 코드가 모른다. 이름은 코드가 발급해 프롬프트에
-    적어 준다 (sca-17p).
+    """If the model picks the result file name, two watches can collide and the code cannot know
+    which file a check turn should read, so the name is issued by the code.
     """
 
     def _조립(self, library: PromptLibrary, knowledge: KnowledgeLoader, **overrides: Any) -> str:
@@ -457,8 +454,7 @@ class Test감시_결과_파일_안내:
     def test_이름이_없으면_그_안내를_안_준다(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
-        """미치환 슬롯이 그대로 프롬프트에 나가면 모델이 그 문자열을 파일
-        이름으로 쓴다."""
+        """An unsubstituted slot would be used by the model as the file name verbatim."""
         본문 = self._조립(library, knowledge)
 
         assert "결과 파일" not in 본문
@@ -467,7 +463,7 @@ class Test감시_결과_파일_안내:
     def test_확인_턴에는_안_준다(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
-        """확인 턴은 새 백그라운드 작업을 띄우지 않는다."""
+        """A check turn must not start new background work."""
         본문 = self._조립(
             library, knowledge, watch_check=True, watch_run_id="9f3a2b1c", watch_out_dir="/w",
         )
@@ -476,8 +472,8 @@ class Test감시_결과_파일_안내:
 
 
 class Test동봉_자산으로_조립한_결과:
-    """축소 fixture 로만 보면 슬롯 오타나 실제 자산의 경로 변경을 못 잡는다.
-    최종 프롬프트에 그 파일 경로가 실제로 들어가는지 본다 (코덱스 검토).
+    """A reduced fixture would miss a misspelled slot or a moved asset path, so this checks the
+    real packaged assets land in the final prompt.
     """
 
     def test_결과_파일_경로가_그대로_들어간다(self, tmp_path: Path) -> None:
@@ -500,9 +496,9 @@ class Test동봉_자산으로_조립한_결과:
 
 
 class Test학습지식을_함께_싣는다:
-    """사람이 쓴 지식과 학습이 쌓은 지식은 다른 디렉터리에 있다(sca-jl4.5).
+    """Human-written and learned knowledge live in separate directories.
 
-    갈라 두기만 하고 로더가 한쪽만 보면 학습 결과가 프롬프트에서 사라진다.
+    Splitting them and then loading only one side makes everything learned vanish from the prompt.
     """
 
     @pytest.fixture(autouse=True)
@@ -527,7 +523,7 @@ class Test학습지식을_함께_싣는다:
         assert "학습이 쌓은 채널 사실" in self._로더(tmp_path).knowledge_text("잡담")
 
     def test_이름이_같아도_두_출처를_모두_싣는다(self, tmp_path: Path) -> None:
-        """파일을 갈랐으니 같은 이름이 양쪽에 있는 것이 정상이다."""
+        """With the files split, the same name on both sides is normal."""
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 것")
         text = self._로더(tmp_path).knowledge_text("잡담")
@@ -535,7 +531,7 @@ class Test학습지식을_함께_싣는다:
         assert "학습이 쌓은 것" in text
 
     def test_학습이_쌓은_것임을_밝힌다(self, tmp_path: Path) -> None:
-        """출처를 안 밝히면 사람이 확정한 것과 같은 무게로 읽힌다."""
+        """Unlabelled, it reads with the same weight as what a human confirmed."""
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 것")
         text = self._로더(tmp_path).knowledge_text("잡담")
         assert "학습" in text.split("학습이 쌓은 것")[0]
@@ -552,7 +548,7 @@ class Test학습지식을_함께_싣는다:
         assert "사람이 쓴 것" in loader.knowledge_text("잡담")
 
     def test_학습_공통_파일도_when_표기를_따른다(self, tmp_path: Path) -> None:
-        """사람 것과 다른 규칙으로 실으면 같은 표기가 자리마다 다르게 동작한다."""
+        """Loading it by a different rule makes the same notation behave differently per place."""
         write(tmp_path / "learned" / "_배포.md", "<!-- when: 배포 -->\n배포 지식")
         loader = self._로더(tmp_path)
         assert "배포 지식" not in loader.knowledge_text("", prompt="잡담 얘기")
@@ -560,9 +556,9 @@ class Test학습지식을_함께_싣는다:
 
 
 class Test봇전용_로컬규정을_맨뒤에_싣는다:
-    """knowledge/ 는 자매 봇 사본으로 매일 덮어써진다. 한 봇에만 둘 채널 규정은
-    미러 대상 밖인 local/ 에 두고 맨 뒤에 실어, 공통 지식·채널 지식·학습 지식을
-    모두 덮게 한다(마메치 load_persona 대응)."""
+    """knowledge/ is overwritten daily from the sibling bot, so rules meant for one bot only live
+    in local/, outside the mirror, and are appended last to override every other knowledge source.
+    """
 
     @pytest.fixture(autouse=True)
     def _디렉터리(self, tmp_path: Path) -> None:
@@ -596,7 +592,7 @@ class Test봇전용_로컬규정을_맨뒤에_싣는다:
         assert text.index("학습이 쌓은 것") < text.index("이 봇만의 규정")
 
     def test_로컬은_채널파일만_싣고_공통은_무시한다(self, tmp_path: Path) -> None:
-        """local/ 은 채널별 규정만 둔다. 공통 지식은 미러되는 knowledge/ 에 둔다."""
+        """local/ holds per-channel rules only; shared knowledge stays in the mirrored knowledge/."""
         write(tmp_path / "local" / "_공통.md", "로컬 공통")
         assert "로컬 공통" not in self._로더(tmp_path).knowledge_text("잡담")
 
@@ -617,8 +613,7 @@ class Test봇전용_로컬규정을_맨뒤에_싣는다:
 
 
 class Test이사_중_읽기:
-    """이사가 도는 동안 채널 지식 파일은 `exists()` 와 읽기 사이에 사라질 수
-    있다. 그때 요청이 죽으면 안 된다(sca-8aow)."""
+    """A channel knowledge file can vanish between `exists()` and the read while a rename runs."""
 
     def test_읽는_사이에_사라진_채널_파일은_건너뛴다(self, tmp_path, monkeypatch) -> None:
         knowledge_dir = tmp_path / "knowledge"

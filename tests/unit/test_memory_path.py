@@ -1,13 +1,9 @@
-"""봇 메모리를 어느 경로에 쓰고, 엔진 쪽 경로를 어떻게 잇는지 검증한다.
+"""Where bot memory is written and how engine-side paths link to it.
 
-2026-11-19 신지 — "기억해" 지시를 받은 턴이 Claude Code 가 알려 주는
-`~/.claude/projects/<슬러그>/memory` 로 Write 를 불렀고, dontAsk 에서 경로에
-`.claude` 가 들어가면 거부되므로(실측 2026-09-19) 저장이 안 됐다. 그 턴은
-거부를 권한 문제로 보고했다.
-
-그래서 쓰는 자리는 StatePaths.memory 하나로 두고, 작업 디렉터리마다 갈리는
-엔진 쪽 경로를 그 자리를 가리키는 symlink 로 만든다. 경로는 한 봇의 페르소나
-파일이 아니라 프롬프트가 알린다.
+Claude Code's suggested `~/.claude/projects/<slug>/memory` is rejected under
+dontAsk because the path contains `.claude`. So StatePaths.memory is the only
+write location, per-workdir engine paths are symlinks to it, and the prompt
+(not a persona file) announces the path.
 """
 
 from __future__ import annotations

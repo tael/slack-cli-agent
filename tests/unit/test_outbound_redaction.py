@@ -1,10 +1,4 @@
-"""게시 본문의 비밀값 마스킹 (A17).
-
-엔진 답변이 셸 출력이나 설정 파일을 인용하면 토큰 원문이 그대로 슬랙에 게시된다.
-기존 core.secrets 는 프로필·경로 검사에만 쓰였고 게시 경로에는 연결돼 있지 않았다.
-마메치 bot.py 에도 게시 본문 마스킹이 없어 옮길 원본은 없다. 결함을 옮기지 않고
-게시 경로 한곳(MessagePublisher.post, update)에서 가린다.
-"""
+"""Secret masking of posted bodies, applied in one place (MessagePublisher.post, update)."""
 
 from __future__ import annotations
 
@@ -13,7 +7,8 @@ from typing import Any
 import pytest
 
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.secrets import OUTBOUND_REDACTED as REDACTED, redact_outbound
+from slack_cli_agent.core.secrets import OUTBOUND_REDACTED as REDACTED
+from slack_cli_agent.core.secrets import redact_outbound
 from slack_cli_agent.render.blocks import BlockBuilder
 from slack_cli_agent.render.markdown import MarkdownConverter
 from slack_cli_agent.render.splitter import ContentSplitter

@@ -1,11 +1,8 @@
-"""화자 등급이 다른 턴은 세션을 이어받지 않는다.
+"""A turn of a different speaker tier must not resume an existing session.
 
-claude 2.1.319 는 --resume 턴의 --append-system-prompt 를 반영하지 않고 세션을
-연 턴의 시스템 지침을 그대로 보낸다 (2026-11-07 운영 세션 4efce5d9 의 위임 턴
-요청이 첫 소유자 턴과 글자까지 같았다, 같은 날 CLI 시험에서도 재현). codex 도
-첫 턴의 지침이 세션 맥락에 남는다. 그래서 소유자 턴이 연 세션을 위임, 봇,
-비소유자 턴이 이어받으면 소유자 지침이 남는다. 등급이 바뀌면 새 세션을 연다.
-같은 등급이 이어받는 기존 동작(C15)은 그대로다.
+claude ignores --append-system-prompt on --resume and replays the system prompt of the
+turn that opened the session; codex likewise keeps the first turn's instructions in
+context. So resuming an owner session from a lower tier would leak owner instructions.
 """
 
 from __future__ import annotations

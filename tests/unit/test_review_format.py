@@ -1,14 +1,4 @@
-"""review/format.py 의 FormatReviewTask 테스트.
-
-원본 bot.py 의 `_run_format_review()` 를 옮겼다. 내용이
-맞았는지는 보지 않고 서식만 본다.
-
-`usage_rows()`(토큰·세션 사용량 행)는 옮기지 않았다. 그 값은
-`observability/progress.py` 소관 자원(세션 맥락 조회)에 의존하는데, 그
-모듈은 이 작업과 동시에 다른 담당이 만들고 있어 이 패키지가 건드릴 수
-없다. 있으면 좋은 부가 정보이지 서식 점검의 핵심 기능이 아니므로 없이도
-점검 결과의 신뢰성에는 영향이 없다.
-"""
+"""FormatReviewTask tests: checks formatting only, not whether the content is correct."""
 
 from __future__ import annotations
 

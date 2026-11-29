@@ -1,9 +1,4 @@
-"""프로세스 PID 를 상태 디렉터리에 기록해 두 봇 프로세스를 구분한다 (F54).
-
-마메치 bot.py 는 단일 프로세스라 bot.pid 하나로 충분했지만, 이 엔진은
-ingress 와 worker 두 프로세스로 나뉘어 있어 한 파일을 공유하면 서로
-덮어쓴다. 그래서 역할별 파일(`<role>.pid`)로 기록한다.
-"""
+"""PID files per role (`<role>.pid`): ingress and worker would overwrite a shared file."""
 
 from __future__ import annotations
 

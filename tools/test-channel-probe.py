@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""테스트 채널에 멘션을 넣고 그 봇이 어떻게 답했는지 읽는다.
+"""Post a mention in the test channel and read how the bot replied.
 
-    tools/test-channel-probe.py <봇이름> <본문>
+    tools/test-channel-probe.py <bot name> <body>
 
-세션이 사람 없이 멘션-응답 경로 전체를 재 볼 수단이다(sca-55x). 등록 당시
-전제는 "사람 자격이 필요하다" 였으나 2026-09-19 실측으로 틀린 것이 드러났다 -
-bot_id 를 거르는 것은 MessageKind.is_human 이고 그 경로는 from_message 다.
-멘션은 from_app_mention 이 받고 그쪽은 안 거른다. 그래서 다른 봇의 토큰으로
-멘션을 넣으면 대상 봇이 깨어난다. 데스크톱 토큰 추출이 필요 없다.
+The bot_id filtering happens in MessageKind.is_human (from_message), but mentions go through from_app_mention, which
+does not filter,
+so another bot's token can wake the target bot without a human credential.
 
-대상 채널은 프로필의 troubleshoot_channel 이다. 인자로 받지 않는 것이 이
-도구의 안전장치다 - 채널을 골라 받으면 운영 채널로 잘못 나간다.
+The channel is the profile's troubleshoot_channel and deliberately not an argument, so a typo cannot post to a
+production channel.
 """
 
 from __future__ import annotations
@@ -211,12 +209,10 @@ CLEARABLE = (DONE, SILENT)
 def clear_probe(
     channel: str, ts: str, reply_ts: list[str], outcome: str, poster: str, target: str,
 ) -> None:
-    """점검이 남긴 멘션과 답을 지운다.
+    """Delete the probe's mention and replies.
 
-    점검이 잦아 테스트 채널이 같은 질문으로 찼다(사용자 지시 2026-09-20).
-    멘션-응답 경로를 실제로 재는 것은 그대로 두고 그 자리에 쌓이는 것만 없앤다.
-    봇 토큰은 자기가 올린 글만 지울 수 있어 답과 멘션의 토큰이 다르다.
-    답을 먼저 지운다 - 멘션이 먼저 사라지면 스레드가 끊겨 답이 채널에 남는다.
+    A bot token can only delete its own posts, so replies and the mention use different tokens.
+    Replies go first: deleting the mention first breaks the thread and leaves the replies in the channel.
     """
     if outcome not in CLEARABLE:
         return
@@ -245,11 +241,7 @@ def _profile(name: str) -> dict[str, Any]:
 
 
 def _state_dir_of(name: str) -> Path:
-    """봇의 상태 디렉터리. 프로필 state_dir 이 정본이고, 없을 때만 ~/.<이름> 이다.
-
-    ~/.<이름> 만 보던 때는 state_dir 을 다르게 둔 봇(예 : ~/.guchipachi-sca)의 토큰을
-    못 찾아 재기동 점검이 늘 "봇 토큰을 찾지 못했다" 로 끝났다(2026-11-06).
-    """
+    """Bot state dir: the profile's state_dir wins; ~/.<name> is only the fallback, since bots may set a custom state_dir."""
     raw = str(_profile(name).get("state_dir") or "")
     return Path(raw).expanduser() if raw else Path.home() / f".{name}"
 

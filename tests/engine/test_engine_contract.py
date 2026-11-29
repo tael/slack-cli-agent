@@ -205,9 +205,6 @@ class _FakeCompleted:
 @pytest.mark.parametrize("fx", _fixture_params())
 class TestEngineContract:
     def test_로그인_만료_문구와_안내를_댄다(self, fx: EngineFixture, tmp_path: Path) -> None:
-        """엔진이 문구를 안 대면 그 엔진만 로그인이 풀려도 전환이 안 된다.
-        판정은 Engine 한 자리에 있으므로 엔진이 댈 것은 이 둘뿐이다 (sca-sj8r).
-        """
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         assert engine.AUTH_FAILURE_MARKERS, fx.id
         assert "로그인" in engine.AUTH_FAILURE_NOTE, fx.id
@@ -243,8 +240,6 @@ class TestEngineContract:
         assert ("고유한-지침-문구" in _joined(cmd)) == fx.resend_system_prompt_on_resume
 
     def test_재개_턴의_시스템_지침은_그_턴의_값이다(self, fx: EngineFixture, tmp_path: Path) -> None:
-        """턴마다 바뀌는 값은 system_prompt 로 실려 재개 턴에도 갱신된다.
-        엔진별 턴 지시 훅이 따로 필요 없는 근거다(sca-r1hc)."""
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         앞턴 = engine.build_command(_request(resume=True, system_prompt="앞턴-지침-문구"))
         뒤턴 = engine.build_command(_request(resume=True, system_prompt="뒤턴-지침-문구"))
@@ -279,17 +274,12 @@ class TestEngineContract:
         assert "고유-모델-이름-9" in _joined(cmd)
 
     def test_effort가_명령에_반영된다(self, fx: EngineFixture, tmp_path: Path) -> None:
-        """엔진마다 받는 값의 집합이 달라 그 엔진이 받는 값으로 확인한다.
-        집합은 엔진이 선언하고, 호출자의 어휘에서 그 집합으로 옮기는 자리는
-        Engine 한 곳이다(sca-3kzk)."""
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         value = engine.supported_efforts[-1]
         cmd = engine.build_command(_request(effort=value))
         assert value in _joined(cmd)
 
     def test_effort가_비어도_명령에_유효한_값이_실린다(self, fx: EngineFixture, tmp_path: Path) -> None:
-        """비었다고 생략하거나 빈 값을 그대로 실으면 그 턴이 어느 강도로 돌았는지가
-        엔진마다 달라지고 감사 기록과도 어긋난다(sca-3kzk)."""
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         assert engine.resolve_effort(_request(effort="")) == DEFAULT_EFFORT
         assert DEFAULT_EFFORT in _joined(engine.build_command(_request(effort="")))
@@ -339,13 +329,7 @@ class TestEngineContract:
 
 @pytest.mark.parametrize("fx", _fixture_params())
 def test_허용_도구_목록이_명령에_반영된다(fx: EngineFixture, tmp_path: Path) -> None:
-    """명령에 나타나는 것과 그 엔진이 강제하는 것은 다르다.
-
-    claude 는 --tools 로 도구 집합 자체를 닫는다. codex 와 gemini 는 닫을
-    인자가 없어 프롬프트 문구로만 싣는다 (sca-f9k0). 강제 수준의 차이는
-    capabilities_for 가 내는 tool_restriction 에 남고, 이 계약은 "요청이
-    무엇을 허용했는지가 엔진에 전달은 된다" 까지만 본다.
-    """
+    """claude closes the tool set with --tools; codex and gemini have no such flag and only carry it in prompt text."""
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     cmd = engine.build_command(_request(tools=ToolSelection.allow(["전용도구A", "전용도구B"])))
     joined = _joined(cmd)
@@ -374,10 +358,7 @@ def test_허용목록을_강제하거나_문구로_싣거나_둘_중_하나다(f
 def test_프롬프트가_하이픈으로_시작해도_플래그로_안_읽힌다(
     fx: EngineFixture, tmp_path: Path
 ) -> None:
-    """사용자가 "--version ..." 같은 말을 던지면 CLI 가 그것을 플래그로 읽는다.
-    codex 가 실제로 종료 코드 2 로 죽었다(2026-09-15, 실 CLI 스모크 시험).
-    엔진마다 막는 방법이 다르므로 계약은 "프롬프트 바로 앞에 -- 가 있거나
-    프롬프트가 값 자리에 있다" 로 둔다."""
+    """A prompt starting with "--" is parsed as a CLI flag unless "--" precedes it or it sits in a value slot."""
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     prompt = "--version 이라는 말은 빼고 답하라"
     cmd = engine.build_command(_request(prompt=prompt))
@@ -393,12 +374,7 @@ def test_프롬프트가_하이픈으로_시작해도_플래그로_안_읽힌다
 
 @pytest.mark.parametrize("fx", _fixture_params())
 def test_새_세션_id는_그_CLI가_받는_형식이다(fx: EngineFixture, tmp_path: Path) -> None:
-    """세 CLI 모두 하이픈 포함 UUID 를 요구한다. 클로드는 하이픈 없는 32자에
-    "Error: Invalid session ID. Must be a valid UUID." 로 거부한다(sca-56y 실측).
-
-    형식을 여기서 고정해 둬야, 세션 ID 를 직접 만드는 호출자가 생겼을 때
-    무엇을 어겼는지가 드러난다.
-    """
+    """All three CLIs require a hyphenated UUID; claude rejects 32 hex chars without hyphens."""
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     session_id = engine.new_session_id()
     assert uuid.UUID(session_id)

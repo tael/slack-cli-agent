@@ -1,8 +1,7 @@
-"""렌더만 하고 슬랙에 올리지 않은 Mermaid 도식을 회수하는가 (D1).
+"""A Mermaid diagram rendered but never posted to Slack is recovered.
 
-마메치 bot.py rendered_without_posting / unposted_render_prompt 이관이다.
-렌더 도구는 로컬 PNG 만 만들어 모델은 다 됐다고 답하는데 사람 화면에는
-아무것도 없다. 2026-09-22 구치파치가 두 번 렌더하고 한 번도 올리지 않았다.
+The render tool only makes a local PNG, so the model may report done while the
+person sees nothing.
 """
 
 from __future__ import annotations

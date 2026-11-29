@@ -45,8 +45,6 @@ def test_Application이_상태_경로를_파이프라인에_넘긴다(tmp_path) 
 
 
 def test_프로필_추가_읽기_경로가_상태_경로_뒤에_붙는다(tmp_path) -> None:
-    """구 봇은 연동 API 스펙 저장소 같은 작업 폴더 밖 경로를 매 턴 --add-dir 로
-    열었다(마메치 bot.py:473-477). 조직 고유 경로라 프로필에서 받는다."""
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application

@@ -1,5 +1,3 @@
-"""게시 전 비유 교정 가드 (B9, bot.py:7268-7357, 8162-8176 이관)."""
-
 from __future__ import annotations
 
 import json
@@ -210,8 +208,6 @@ class Test검토보완:
 
 
 class Test구절교정:
-    """2026-11-12: the corrector names spans and code swaps them."""
-
     def test_구절만_바꾸고_나머지는_그대로(self) -> None:
         text, applied, dropped = apply_fixes("A 맞닿은 B. C 맞닿은 D.", [{"before": "맞닿은", "after": "연결된"}],
                                              work=True)
@@ -296,7 +292,7 @@ class Test미리계산:
 
 
 class TestStop훅계산:
-    """2026-11-12: each Stop checks only the lines no earlier draft had checked."""
+    """Each Stop checks only the lines no earlier draft had checked."""
 
     def _env(self, tmp_path) -> dict[str, str]:
         return {OUT_ENV: str(tmp_path / "f.json"), MODE_ENV: "work"}

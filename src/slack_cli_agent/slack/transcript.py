@@ -279,7 +279,7 @@ class TranscriptBuilder:
         self, channel: str, thread_ts: str, limit: int
     ) -> list[dict[str, Any]]:
         """Follows conversations_replies' next_cursor so replies past the
-        first page aren't lost (F17). Replies come oldest-first, so a thread
+        first page aren't lost. Replies come oldest-first, so a thread
         longer than `limit` would otherwise drop its most recent messages —
         the ones that matter most. Bounded by history_max_pages."""
         msgs: list[dict[str, Any]] = []

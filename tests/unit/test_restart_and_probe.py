@@ -1,10 +1,7 @@
-"""재기동 뒤 멘션-응답 경로를 재는 스크립트 (sca-mxa).
+"""Post-restart mention-reply probe script.
 
-preflight 게이트는 설정과 자격만 본다. 슬랙 이벤트를 받아 답까지 내는
-경로는 재기동이 성공해도 확인되지 않는다. 이 스크립트가 그 자리다.
-
-launchctl 과 점검 도구는 환경변수로 갈아 끼운다. 그렇게 안 하면 이 시험이
-실제 봇을 재기동하고 테스트 채널에 글을 남긴다.
+launchctl and the probe tool are swapped via env vars; otherwise these tests would restart real bots and post to the
+test channel.
 """
 
 from __future__ import annotations
@@ -120,8 +117,7 @@ class Test점검:
 
 
 class Test슬랙에_못_닿은_것:
-    """점검 도구가 슬랙에 못 닿으면 종료코드 5 로 끝난다. 봇이 답을 못 낸
-    것과 고칠 자리가 다르므로 결과에도 다르게 적는다 (sca-oaty)."""
+    """The probe tool exits with code 5 when Slack is unreachable; that is reported separately from a bot failure."""
 
     def test_봇_실패로_세지_않는다(self, tmp_path: Path) -> None:
         결과 = _돌린다(tmp_path, ["가봇"], 점검코드="5")

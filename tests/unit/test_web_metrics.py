@@ -1,9 +1,4 @@
-"""웹 콘솔 지표 수집. 신규 저장소(state.db + ChannelRegistry) 기준.
-
-원본(mametchi-slack-bot/dashboard/metrics.py)과 최상위 키는 같게 두되, 신규
-감사 기록에 없는 값(사용자 식별자·질문/답변 원문·비용·턴 수·도구 이름)은
-None 이나 not_applicable 사유로 낸다. 0 으로 채우지 않는다.
-"""
+"""Web console metrics; values the audit rows do not carry come back as None or not_applicable, never 0."""
 
 from __future__ import annotations
 
@@ -52,8 +47,7 @@ def open_db(profile: Profile) -> Database:
     return db
 
 
-# Sentinel for a row that lacks the key, which older rows do. "" and None mean
-# the key is there and its value is empty or unknown; the tests need both shapes.
+# Sentinel for a row lacking the key; "" and None instead mean the key is there with an empty value.
 _UNSET = object()
 
 
@@ -183,9 +177,7 @@ class Test최상위_키:
 
 
 class Test스냅샷_신선도_규칙:
-    """기준은 health_interval_sec(기본 30초)의 2.5배다. 봇이 그 주기로
-    스냅샷을 다시 쓰므로 주기보다 짧은 기준을 쓰면 매 주기 일부 구간이
-    '상태 모름' 으로 보인다."""
+    """Freshness threshold is 2.5x health_interval_sec; a shorter one reports unknown state every write cycle."""
 
     def test_한_주기_안이면_상태를_안다(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
@@ -210,7 +202,6 @@ class Test스냅샷_신선도_규칙:
         assert snapshot["reason"] == "스냅샷 파일 없음"
 
     def test_마지막_값을_현재로_읽지_않는다(self, tmp_path: Path) -> None:
-        """오래된 스냅샷의 pid 등 값은 그대로 실려도 available 판정은 별개다."""
         profile = make_profile(tmp_path)
         write_snapshot(profile, {"written_at": 1_000.0, "pid": 999, "inflight": 5})
         collector = MetricsCollector(profile, now=lambda: 5_000.0)
@@ -339,8 +330,7 @@ class Test신뢰성:
         assert "reliability.context_reset" in result["bot"]["not_applicable"]
 
     def test_재설정_첫_등장은_창_밖_기록에서도_잡는다(self, tmp_path: Path) -> None:
-        """첫 등장 시각은 조회 창에 매이지 않는다. 창 안에 재설정 건이
-        하나도 없어도 계측이 시작된 뒤라면 0건이 실제 0건이다."""
+        """First-seen time is not bounded by the query window, so zero resets inside it is a real zero."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", context_reset=False)
@@ -387,12 +377,6 @@ class Test검수_원장_기반_품질:
         assert quality["corrections"] is None
 
     def test_사건이_한_건도_없으면_0건이지_판정불가가_아니다(self, tmp_path: Path) -> None:
-        """sca-qi5.1: request 만 있고 사건이 하나도 없는 창은 0건이다.
-
-        None(판정불가)과 다르다 — 이 종류는 이제 계측되므로, 없다는 것 자체가
-        실제로 안 일어났다는 뜻이다. tracked_since 가 없는 것으로 '아직 한 번도
-        기록되지 않았다'와 구분한다(test_아직_한_번도_기록되지_않은_종류는_구분된다).
-        """
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -407,10 +391,6 @@ class Test검수_원장_기반_품질:
 
 
 class TestNOWATCH_판정률:
-    """J9: 발행마다 남는 watch_verdict 기록(watch/nowatch/missing)을
-    집계해 '봇이 후속관찰 필요 여부를 명시적으로 판정한 비율'(판정률)을 낸다.
-    """
-
     def test_판정_종류별_건수와_판정률을_낸다(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -437,7 +417,6 @@ class TestNOWATCH_판정률:
         assert nowatch["missing"] == 1
 
     def test_기록이_하나도_없으면_판정불가다(self, tmp_path: Path) -> None:
-        """기록 이전이면 0이 아니라 None(판정불가) — tracked_since 가 없다."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -459,7 +438,7 @@ class TestNOWATCH_판정률:
         assert nowatch["total"] == 1
 
     def test_판정_집계는_사고_건수를_오염시키지_않는다(self, tmp_path: Path) -> None:
-        """watch_verdict 는 기준 트래픽이라 품질 사고 집계에 섞이면 안 된다."""
+        """watch_verdict is baseline traffic left on every publish, not an incident."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -472,8 +451,6 @@ class TestNOWATCH_판정률:
 
 
 class Test사고_종류별_건수:
-    """sca-qi5.1: split_broken/post_failed/late_addendum 등 새 사건 종류를 센다."""
-
     def test_각_종류를_따로_센다(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -495,7 +472,7 @@ class Test사고_종류별_건수:
         assert quality["silent"] == 1
 
     def test_표에_없는_도구_이름도_센다(self, tmp_path: Path) -> None:
-        """진행 표시가 기본 문구로 흘러가고 있는 것을 세는 유일한 자리다 (sca-2wu)."""
+        """Only signal that progress display is falling back to the default label."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -508,8 +485,7 @@ class Test사고_종류별_건수:
         assert quality["tracked_since"]["progress_unknown_tool"] is not None
 
     def test_블록_재분할도_센다(self, tmp_path: Path) -> None:
-        """로컬 블록 추정이 얼마나 빗나가는지 보이는 유일한 자리다 (sca-2k7).
-        재분할이 늘면 추정이 나쁜 것이고, 화면에 안 나오면 아무도 안 본다."""
+        """Only signal of how far local block estimation misses; more resplits mean worse estimates."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -520,8 +496,7 @@ class Test사고_종류별_건수:
         assert quality["tracked_since"]["blocks_resplit"] is not None
 
     def test_기준_기록은_사고로_안_센다(self, tmp_path: Path) -> None:
-        """capability 는 엔진 실행마다 남는 기준 기록이라 사고가 아니다.
-        REQUEST 만 빼고 세면 정상 트래픽이 사고 건수를 채운다."""
+        """capability is logged on every engine run, so excluding only REQUEST counts normal traffic as incidents."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -555,9 +530,7 @@ class Test사고_종류별_건수:
         assert quality["late_addendum"] == 0
 
     def test_아직_한_번도_기록되지_않은_종류는_구분된다(self, tmp_path: Path) -> None:
-        """sca-qi5.1 항목 5 — 새 종류는 오늘부터 기록되므로, 예전 audit.jsonl 에는
-        아예 없다. 0건과 '아직 한 번도 안 찍힘'을 tracked_since 유무로 가른다.
-        """
+        """A real zero and "never instrumented" are told apart by whether tracked_since exists."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -597,9 +570,7 @@ class Test사고_종류별_건수:
         assert reliability["incidents"] == []
 
     def test_kind이_빈_레코드는_request로_본다(self, tmp_path: Path) -> None:
-        """관측: record() 는 항상 kind 를 채우므로 정상 경로에선 안 일어난다.
-        수기로 만졌거나 손상된 행을 대비한 방어적 기본값이다.
-        """
+        """record() always fills kind, so this default only guards hand-edited or corrupted rows."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         db.connect().execute(
@@ -643,8 +614,7 @@ class Test사용_현황:
         assert usage["tokens_sample"] == 1
 
     def test_측정값이_없는_usage는_표본에서_뺀다(self, tmp_path: Path) -> None:
-        """실패 응답도 usage 를 남기지만 네 항목이 전부 unavailable 이라
-        합계는 0이다. 표본에 넣으면 평균만 묽어진다."""
+        """Failed responses still log usage with every field unavailable; keeping them only dilutes the average."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", usage={
@@ -711,7 +681,6 @@ class Test사용_현황:
         assert usage["tracked_since"]["by_user"] == metrics_module._kst(1_000.0)
 
     def test_사용자_필드가_빈_문자열이면_집계에서_빠진다(self, tmp_path: Path) -> None:
-        """필드는 있지만 값이 비어 있는 요청(예: 식별 실패)까지 사용자로 세면 안 된다."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", user="")
@@ -734,11 +703,7 @@ class Test사용_현황:
         assert usage["tracked_since"]["turns_median"] == metrics_module._kst(1_000.0)
 
     def test_턴_수가_모름이면_중앙값_계산에서_빠진다(self, tmp_path: Path) -> None:
-        """codex 처럼 턴 수를 안 내는 엔진의 요청은 turns 키가 null 로 남는다.
-
-        필드 자체는 기록되기 시작했으니 계측 시작 시각은 있어도, 값이 없는
-        건 0으로 세지 않고 중앙값 계산에서 제외해야 한다.
-        """
+        """Engines like codex report no turn count, so turns stays null and is excluded, not counted as 0."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", turns=None)
@@ -820,8 +785,7 @@ class Test채널별_행:
         assert rows["C9"]["listed"] is False
 
     def test_어드바이저_채널은_실행자_모델을_보인다(self, tmp_path: Path) -> None:
-        """A13 부터 advisor 채널은 모든 요청이 실행자 모델로 돈다. 표의 model
-        칸이 channel model 을 보이면 실제 실행 모델과 다르다."""
+        """Advisor channels run every request on the executor model, so showing the channel model would mislead."""
         profile = make_profile(tmp_path)
         registry = ChannelRegistry(profile.paths.channels)
         registry.update("C1", {"name": "조언방", "model": "m-ch",
@@ -835,8 +799,7 @@ class Test채널별_행:
         assert rows["C2"]["model_inherited"] is True
 
     def test_봇_정보는_소유자_모델이_아니라_부검_모델을_낸다(self, tmp_path: Path) -> None:
-        """A13 부터 소유자 대화는 채널 model 이나 기본 model 로 돈다.
-        model_owner 는 부검 기본값으로만 쓰이므로 안내문도 부검 모델을 보인다."""
+        """model_owner is only the postmortem default, not the model owner conversations run on."""
         profile = make_profile(tmp_path)
         bot = MetricsCollector(profile, now=lambda: 1_100.0).collect(days=7)["bot"]
         assert "owner_model" not in bot
@@ -901,8 +864,7 @@ class Test사용량_블록:
     def test_gemini_봇도_사용량_블록을_낼_수_없다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """ccusage 는 클로드 세션 기록을 읽는다. 제미나이 봇이 그 값을 내면
-        이 머신의 클로드 사용량을 자기 것으로 보여주게 된다 (sca-cs0)."""
+        """ccusage reads Claude session logs, so a Gemini bot would report this machine's Claude usage as its own."""
         binary = tmp_path / "ccusage"
         binary.write_text("", encoding="utf-8")
         monkeypatch.setattr(metrics_module, "CCUSAGE_BIN", str(binary))
@@ -927,8 +889,7 @@ class Test사용량_블록:
     def test_플러그인이_등록한_엔진의_선언도_읽는다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """엔진 선언을 묻는다는 계약은 동봉 엔진에만 적용되는 것이 아니다.
-        기본 목록만 보면 플러그인 엔진은 전부 '모르는 엔진' 이 된다 (sca-cs0)."""
+        """Plugin engines declare capability too; reading only the built-in list marks them all unknown."""
         module = "fake_metrics_engine_plugin"
         (tmp_path / f"{module}.py").write_text(
             "from slack_cli_agent.engine.claude import ClaudeEngine\n"
@@ -959,8 +920,7 @@ class Test사용량_블록:
     def test_플러그인이_고장나도_지표는_난다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """콘솔은 몇 초마다 이 경로를 부른다. 플러그인 하나가 예외를 내면
-        상태 조회 전체가 실패하는 것이 아니라 '모르는 엔진' 으로 내려가야 한다."""
+        """One raising plugin must degrade to unknown engine instead of failing the whole status lookup."""
         module = "fake_metrics_broken_plugin"
         (tmp_path / f"{module}.py").write_text(
             "from slack_cli_agent.plugin.base import BotPlugin\n\n"
@@ -985,8 +945,7 @@ class Test사용량_블록:
     def test_한_번_수집에_플러그인을_한_번만_적재한다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """엔진 선언을 두 자리에서 묻는다. 물을 때마다 플러그인을 새로 만들면
-        생성자의 부작용이 조회 횟수만큼 반복된다."""
+        """Declarations are read in two places; rebuilding the plugin each time repeats constructor side effects."""
         module = "fake_metrics_counting_plugin"
         (tmp_path / f"{module}.py").write_text(
             "from slack_cli_agent.plugin.base import BotPlugin\n\n"
@@ -1091,9 +1050,7 @@ class Test남지_않는_사유:
 
 
 class Test연결_정리:
-    """지표 조회는 요청마다 DB 연결을 연다. 안 닫으면 콘솔이 5초마다
-    폴링하면서 핸들이 늘어난다. 2026-09-15 에 5시간 만에 state.db 핸들
-    127개가 열린 채로 콘솔이 응답을 못 하게 됐다."""
+    """Unclosed connections once piled up under console polling until the console stopped responding."""
 
     def test_collect_가_끝나면_연결을_닫는다(self, tmp_path: Path, monkeypatch) -> None:
         opened: list[object] = []
@@ -1121,10 +1078,7 @@ class Test연결_정리:
 
 
 class Test정정지식두자리:
-    """사람이 쓰는 자리와 학습이 쌓는 자리를 갈랐다(sca-jl4.5).
-
-    새 줄은 학습 자리에 쌓이므로 사람 자리만 세면 그 날짜에서 수치가 끊긴다.
-    """
+    """Corrections accumulate in the learned directory too, so counting only the hand-written one undercounts."""
 
     def test_두_자리의_항목을_더한다(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
@@ -1146,9 +1100,6 @@ class Test정정지식두자리:
 
 
 class Test전송량_집계:
-    """감사에만 쌓이고 아무도 안 읽으면 상한을 정할 근거가 안 생긴다
-    (sca-ygd 2단계)."""
-
     def _수집(self, tmp_path: Path, 행: list[dict[str, Any]]) -> dict[str, Any]:
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -1177,7 +1128,6 @@ class Test전송량_집계:
         assert 결과["by_engine"] == {"codex": 2, "gemini": 1}
 
     def test_재전송된_턴을_따로_센다(self, tmp_path: Path) -> None:
-        """이 값이 sca-ygd 가 세려는 것이다. 재개 턴에 지침이 다시 실린 건수."""
         결과 = self._수집(tmp_path, [
             self._행(resume=True, instruction_replayed_on_resume=True),
             self._행(resume=True, instruction_replayed_on_resume=True),
@@ -1194,7 +1144,6 @@ class Test전송량_집계:
         assert 결과["instruction_bytes_max"] == 300
 
     def test_재전송_바이트_합계를_낸다(self, tmp_path: Path) -> None:
-        """재개마다 다시 문 바이트의 총량. 상한을 정할 때 이 값이 근거다."""
         결과 = self._수집(tmp_path, [
             self._행(instruction_bytes=100, instruction_replayed_on_resume=True),
             self._행(instruction_bytes=250, instruction_replayed_on_resume=True),
@@ -1210,8 +1159,7 @@ class Test전송량_집계:
 
 
 class Test전송량_행이_깨져도_집계가_선다:
-    """감사는 사람이 못 쓰는 값도 받는다. 집계가 거기서 죽으면 전송량 한 종류
-    때문에 콘솔 전체가 안 열린다 (sca-ygd 리뷰)."""
+    """Audit rows accept unusable values; dying on one of them would keep the whole console from loading."""
 
     def _수집(self, tmp_path: Path, 행: list[dict[str, Any]]) -> dict[str, Any]:
         profile = make_profile(tmp_path)
@@ -1254,7 +1202,7 @@ class Test전송량_행이_깨져도_집계가_선다:
         assert 결과["total_bytes_median"] is None
 
     def test_유효_표본이_없는_것과_기록이_없는_것을_가른다(self, tmp_path: Path) -> None:
-        """둘 다 중앙값이 없다. 건수로만 갈린다."""
+        """Both leave the median empty; only the record count tells them apart."""
         결과 = self._수집(tmp_path, [self._행(instruction_bytes=None)])
         assert 결과["count"] == 1
         assert 결과["sample_count"] == 0
@@ -1264,8 +1212,7 @@ class Test전송량_행이_깨져도_집계가_선다:
         assert 결과["by_engine"] == {"": 1, "codex": 1}
 
     def test_지침이_빈_재개_턴은_재전송으로_안_센다(self, tmp_path: Path) -> None:
-        """리뷰 경로는 빈 지침으로 재개한다. 그 턴을 세면 다시 문 바이트가 없는데
-        건수만 오른다."""
+        """The review path resumes with an empty instruction, so counting that turn adds a replay with no bytes."""
         결과 = self._수집(tmp_path, [
             self._행(instruction_bytes=0, instruction_replayed_on_resume=True),
             self._행(instruction_bytes=100, instruction_replayed_on_resume=True),
@@ -1275,8 +1222,6 @@ class Test전송량_행이_깨져도_집계가_선다:
 
 
 class Test모델별_비용:
-    """A14 : 웹 콘솔 지표에 모델별 토큰과 엔진이 보고한 비용."""
-
     @staticmethod
     def _table(sonnet: tuple[int, float], opus: tuple[int, float]) -> dict[str, object]:
         def row(out: int, cost: float) -> dict[str, object]:

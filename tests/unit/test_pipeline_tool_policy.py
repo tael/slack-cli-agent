@@ -1,8 +1,7 @@
 """도구 허용 목록이 요청까지 전달되는지 본다.
 
-ToolPolicy 는 만들어져 있고 단위 시험도 있었지만 RequestPipeline 이 그것을
-부르지 않아 EngineRequest.allowed_tools 가 늘 비어 있었다. 빈 목록은 금지가
-아니라 금지의 부재라, 그 구간에는 아무 경계도 안 걸려 있었다(sca-6ewc).
+RequestPipeline must apply ToolPolicy to EngineRequest.allowed_tools; an empty
+list is the absence of a ban, not a ban, so no boundary would apply.
 """
 
 from __future__ import annotations
@@ -137,8 +136,7 @@ def test_위임_판정에_요청_메시지_ts_가_넘어가고_엔진_요청에_
 
 
 def test_위임_턴은_봇_화자이자_operator_로_지침을_조립한다() -> None:
-    """마메치는 operator=bool(delegated) 다 (bot.py 7855). controller 는 봇
-    계정이므로 bots_info 판정이 실패해도 봇 화자로 본다."""
+    """The controller is a bot account, so it counts as a bot speaker even if the bots_info check fails."""
     from test_pipeline import FakeAccessPolicy
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -173,8 +171,7 @@ def _controller_access(delegated: bool = False):
 
 
 def test_컨트롤러_봇은_위임_없이도_일반_사용자와_같은_도구를_받는다() -> None:
-    """2026-11-10 오너 지시 : 구치파치가 마메치·데이전트를 어디서든 일반 사용자와
-    같게 부를 수 있어야 한다. 원장 없는 컨트롤러 멘션도 사람과 같은 도구와 operator 판정."""
+    """A controller mention without a ledger gets the same tools and operator judgment as a human."""
     policy = ToolPolicy(
         base_tools=("Read",),
         readonly_tools=("Bash(~/wrap/git_read.sh:*)",),

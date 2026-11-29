@@ -1,11 +1,10 @@
-"""조회 묶음이 쓰기 관문을 열지 않는다 (A10 리뷰).
+"""A read-only tool bundle must not open the write gate.
 
-ToolSelection.can_act 는 READ_ONLY_TOOLS 와 READ_ONLY_MCP_TOOLS 밖의 이름이
-하나라도 있으면 참이다. 조회 래퍼와 metabase·notion 조회 도구는 그 밖에 있어,
-묶음이 붙은 비소유자 턴의 can_act 가 참이 됐다. claude·gemini 엔진은 이 값으로
-MCP 서버의 쓰기 관문 env(turn_env 의 can_act)를 연다. 마메치는
-can_act = is_owner or (operator and not aside) 라 비소유자에게는 늘 거짓이다
-(bot.py build_command). 이 파일은 그 경계를 파이프라인과 감시 확인 경로에서 본다.
+ToolSelection.can_act is true when any name falls outside READ_ONLY_TOOLS and
+READ_ONLY_MCP_TOOLS. Read wrappers and metabase/notion read tools are outside them,
+which made can_act true for non-owner turns with the bundle. claude and gemini engines
+use can_act to open the MCP write-gate env (turn_env), so it must stay false for
+non-owners. This file checks that boundary through the pipeline and the watch-confirm path.
 """
 
 from __future__ import annotations

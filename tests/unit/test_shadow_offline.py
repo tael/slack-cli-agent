@@ -1,7 +1,5 @@
-"""오프라인 그림자 평가기 (G5, mametchi shadow_eval.py).
-
-원본 채널 질문에 실제 그림자 답과 같은 프롬프트로 답하고 실제 답과 대조한
-결과를 파일로만 남긴다. 슬랙에는 아무것도 게시하지 않는다.
+"""Offline shadow evaluator: answer source-channel questions blind, then judge against the
+real answer. Results go to a file only; nothing is posted to Slack.
 """
 
 from __future__ import annotations

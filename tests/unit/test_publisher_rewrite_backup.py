@@ -1,7 +1,5 @@
-"""리치 메시지 수정 시 원문 백업 + 수정 후 재조회 검증 (J7).
+"""Rich message edits back up the original and verify by re-reading afterward.
 
-기대값은 마메치 post_rich.py 의 backup_original / verify / separate_blocks 를
-실제로 읽고 그 동작을 그대로 옮겨 만들었다.
 - backup_original: chat.update 전에 현재 본문(markdown 블록 text 우선, 없으면
   message text)을 상태 디렉터리에 파일로 남기고, 조회 실패면 고치지 않고 멈춘다.
 - verify: 수정 후 메시지를 다시 읽어 저장된 블록 타입을 확인한다. 헤딩·표·구분선을

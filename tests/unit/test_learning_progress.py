@@ -1,9 +1,4 @@
-"""날짜별 채널 진행 상태.
-
-배치가 채널 하나만 실패했을 때 그날을 완료로 찍으면 그 채널의 학습은 영구
-유실된다(sca-b4o). 그렇다고 그날 전체를 다시 돌리면 성공한 채널까지 10분마다
-재분석·중복 알림된다. 그래서 채널 단위로 무엇이 끝났는지를 남긴다.
-"""
+"""Per-channel day progress: one channel's failure must not mark the whole day done."""
 
 from __future__ import annotations
 
@@ -69,10 +64,6 @@ class Test완료_판정:
 
 
 class Test알리지_못한_날은_안_끝났다:
-    """완료로 찍히면 일정기가 그 날짜를 다시 안 고른다. 분석이 다 됐어도 발송이
-    실패했으면 아직 할 일이 남은 것이다(sca-b4o 리뷰).
-    """
-
     def test_아직_안_알린_결과가_있으면_안_끝났다(self) -> None:
         progress = DayProgress(day=DAY, completed={"공지": ChannelAnalysisResult()})
         assert progress.settled is False
@@ -106,10 +97,6 @@ class Test한_순회_결과를_합친다:
 
 
 class Test한도_소진은_일반_실패_횟수를_안_깎는다:
-    """한도 소진은 상한에서 면제인데 그 시도가 일반 실패 횟수에 합산되면
-    한도 한 번이 일반 실패 허용치를 줄인다(sca-b4o 리뷰).
-    """
-
     def test_한도_소진_뒤_일반_실패_둘은_아직_안_포기한다(self) -> None:
         progress = DayProgress(day=DAY).with_round({}, (실패("잡담", FailureKind.USAGE_LIMIT),), NOW)
         for _ in range(2):
@@ -167,9 +154,7 @@ class Test파일로_남는다:
         assert 읽음.unnotified_failures() == ()
 
     def test_시도_횟수_0이_재시작에서_1이_되지_않는다(self, tmp_path: Path) -> None:
-        """한도 소진은 카운터를 안 올리는데 0 을 없는 값으로 읽으면 재시작이
-        일반 실패 한 번을 미리 깎는다(sca-b4o 리뷰).
-        """
+        """A zero attempt count must not be read as missing and become 1 after a restart."""
         store = ProgressStore(tmp_path / "progress")
         store.save(DayProgress(day=DAY).with_round({}, (실패("잡담", FailureKind.USAGE_LIMIT),), NOW))
         assert store.load(DAY).failures["잡담"].attempts == 0
@@ -197,9 +182,7 @@ class Test파일로_남는다:
         assert ProgressStore(directory).load(DAY).completed == {}
 
     def test_깨진_파일이_있는_날을_끝난_것으로_보지_않는다(self, tmp_path: Path) -> None:
-        """빈 상태는 재시도할 것이 없다는 뜻이라 그대로 두면 그 날짜가 후보에서
-        빠진다. 못 읽었으면 최악이 재분석이어야 한다(sca-b4o 리뷰).
-        """
+        """An unreadable file must not look like an empty state; the worst case is re-analysis."""
         directory = tmp_path / "progress"
         directory.mkdir(parents=True)
         (directory / f"{DAY}.progress.json").write_text("{깨짐", encoding="utf-8")
@@ -224,10 +207,6 @@ class Test사유_종류:
 
 
 class Test재시도_간격:
-    """한도 소진은 포기하지 않으므로 간격이 없으면 승인 전까지 매 순회 엔진을
-    부른다(sca-b4o 리뷰).
-    """
-
     def test_재시도_시각_전에는_후보가_아니다(self) -> None:
         progress = DayProgress(day=DAY).with_round({}, (실패("잡담", FailureKind.USAGE_LIMIT),), NOW)
         assert progress.pending(["잡담"], NOW + timedelta(minutes=1)) == ()
@@ -245,10 +224,6 @@ class Test재시도_간격:
         assert progress.settled is False
 
 class Test깨진_파일은_계약_전체로_판정한다:
-    """kind·attempts 만 검사하면 다른 항목이 깨졌을 때 빈 상태가 완료로 읽힌다
-    (sca-b4o 리뷰). 진행 파일이 형식을 어기면 전부 재분석 대상으로 본다.
-    """
-
     def 쓰기(self, tmp_path: Path, payload: str) -> ProgressStore:
         directory = tmp_path / "progress"
         directory.mkdir(parents=True)
@@ -285,10 +260,6 @@ class Test깨진_파일은_계약_전체로_판정한다:
 
 
 class Test대기_중인_날:
-    """재시도 시각 전인 날을 계속 후보로 잡으면 이미 시각이 지난 옛 날짜가
-    영원히 순서를 못 받는다(sca-b4o 리뷰).
-    """
-
     def test_재시도_시각_전이면_대기_중이다(self) -> None:
         progress = DayProgress(day=DAY).with_round(
             {}, (실패("잡담", FailureKind.USAGE_LIMIT),), NOW).with_reported()
@@ -309,9 +280,7 @@ class Test대기_중인_날:
         assert progress.waiting(NOW) is False
 
     def test_안_알린_실패가_있으면_대기가_아니다(self) -> None:
-        """대기로 두면 일정기가 그날을 건너뛰어 발송 재시도가 분석 재시도 간격
-        만큼 밀린다(sca-b4o 리뷰).
-        """
+        """A day with unnotified failures is not waiting, or the notify retry slips by the analysis retry interval."""
         progress = DayProgress(day=DAY).with_round({}, (실패("잡담", FailureKind.USAGE_LIMIT),), NOW)
         assert progress.waiting(NOW + timedelta(minutes=1)) is False
 
@@ -327,10 +296,6 @@ class Test대기_중인_날:
         assert ProgressStore(directory).is_waiting(DAY, NOW) is False
 
 class Test값_타입도_계약이다:
-    """str() 로 감싸면 무엇이든 통과한다. 음수 attempts 는 일반 실패가 상한에
-    영영 안 닿게 만든다(sca-b4o 리뷰).
-    """
-
     def 실패파일(self, tmp_path: Path, 항목: str) -> ProgressStore:
         directory = tmp_path / "progress"
         directory.mkdir(parents=True)
@@ -383,9 +348,6 @@ class Test값_타입도_계약이다:
 
 class Test모순된_상태는_읽기_실패다:
     def test_한_채널이_완료와_실패에_함께_있으면_못_읽은_것이다(self, tmp_path: Path) -> None:
-        """완료라서 재분석은 안 되고 실패가 남아 그날이 안 끝난다. 그 날짜가 매
-        틱 후보로 다시 뽑히며 배치가 아무 진전 없이 돈다(sca-b4o 리뷰).
-        """
         directory = tmp_path / "progress"
         directory.mkdir(parents=True)
         (directory / f"{DAY}.progress.json").write_text(
@@ -396,10 +358,6 @@ class Test모순된_상태는_읽기_실패다:
         assert ProgressStore(directory).load(DAY).readable is False
 
 class Test알린_분석_결과를_기록한다:
-    """이번 순회 결과만 알리면 앞 순회에서 발송이 실패한 채널의 학습이 영영
-    안 알려진다. 무엇을 알렸는지를 진행 상태에 남긴다(sca-b4o 리뷰).
-    """
-
     def test_아직_안_알린_결과가_나온다(self) -> None:
         progress = DayProgress(day=DAY, completed={"공지": ChannelAnalysisResult()})
         assert set(progress.unannounced_results()) == {"공지"}

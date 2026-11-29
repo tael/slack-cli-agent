@@ -1,8 +1,4 @@
-"""백그라운드 감시 결과 판정이 marker 값을 정확히 구분하는지 고정한다.
-
-지금은 모델이 [[WATCH_DONE]] 태그를 붙였는지만 보므로 성공과 실패를 못 가른다.
-결과 파일 끝의 __SCA_WATCH_EXIT__=<정수> marker 로 실제 종료 상태를 읽는다.
-"""
+"""Background watch outcome is read from the __SCA_WATCH_EXIT__ marker, not from model tags."""
 
 from __future__ import annotations
 
@@ -20,9 +16,8 @@ from slack_cli_agent.reliability.watchresult import (
 
 
 def _끝날_때까지_읽는다(리더: WatchResultReader, run_id: str = "r1") -> WatchOutcome:
-    """`nohup ... &` 는 띄운 셸이 끝난 뒤에야 자식이 리다이렉션으로 결과 파일을
-    만들 수 있다. 그 틈에 읽으면 NOT_LAUNCHED 가 나오므로 RUNNING 과 함께
-    아직 안 끝난 상태로 보고 계속 기다린다."""
+    """With `nohup ... &` the child creates the result file only after the launching shell exits,
+    so NOT_LAUNCHED is also a not-yet-finished state here."""
     import time
 
     결과 = 리더.read(run_id)
@@ -96,7 +91,7 @@ class Test판정:
         assert 리더.read("9f3a2b") is WatchOutcome.FAILED
 
     def test_marker가_여러번_나오면_마지막_값을_쓴다(self, 결과자리, 리더) -> None:
-        """명령 출력 안에 같은 문자열이 우연히 섞여도 실제 종료 상태는 마지막 것이다."""
+        """Command output may echo the marker; only the last one is the real exit status."""
         경로 = 리더.path_for("9f3a2b")
         경로.parent.mkdir(parents=True)
         경로.write_text(
@@ -149,15 +144,13 @@ class Test백그라운드명령생성:
         assert "__SCA_WATCH_EXIT__=%s" in 결과
 
     def test_결과디렉터리는_받은_값을_쓴다(self) -> None:
-        """기본값을 두면 안내문의 값과 어긋나도 아무도 모른다 (sca-vokt)."""
+        """A default would silently diverge from the directory the prompt note tells the model to use."""
         결과 = background_command("echo hi", "9f3a2b", "/tmp/sca-out")
         assert 'mkdir -p "/tmp/sca-out"' in 결과
         assert '> "/tmp/sca-out/9f3a2b.out" 2>&1 &' in 결과
 
     def test_명령안의_작은따옴표가_안전하게_처리된다(self, tmp_path) -> None:
-        """명령을 `sh -c` 안에 직접 넣으면 그 인용이 작은따옴표로 열려 있어
-        구문이 깨진다. 실제로 sh 에 넘겨 결과 파일에 marker 가 남는지로
-        검증한다."""
+        """Inlining the command into `sh -c` breaks its single-quote nesting, so run it through sh."""
         import subprocess
 
         명령 = "echo 'it'\\''s broken'"
@@ -168,12 +161,12 @@ class Test백그라운드명령생성:
         assert "__SCA_WATCH_EXIT__=0" in 내용
 
     def test_exit해도_marker가_남는다(self) -> None:
-        """명령이 스크립트 파일 안에서 exit 해도 바깥 wrapper 가 상태를 찍는다."""
+        """The outer wrapper prints the status even when the script itself calls exit."""
         결과 = background_command("exit 3", "9f3a2b", ".watch-out")
         assert 'status=$?; printf "\\n__SCA_WATCH_EXIT__=%s\\n" "$status"; exit "$status"' in 결과
 
     def test_heredoc_종료표시가_명령에_있으면_거부한다(self) -> None:
-        """그 줄이 명령 안에 있으면 heredoc 이 거기서 끝나 나머지가 셸로 샌다."""
+        """That line inside the command would end the heredoc and leak the rest to the shell."""
         import pytest
 
         with pytest.raises(ValueError):
@@ -233,14 +226,10 @@ class Test표식_문자열이_프롬프트와_같다:
 
 
 class Test띄웠는지_판정:
-    """감시 등록은 모델이 태그를 붙이는지에 달려 있었다. 실측 2026-09-17 에
-    백그라운드는 띄우고 태그를 안 내서, 작업이 끝나고 종료 상태까지 남았는데
-    스레드에 아무 보고도 안 갔다. 파일 존재는 사실이고 태그는 협조다 (sca-pq5).
-
-    증거로 쓰는 것은 결과 파일 하나다. 셸 리다이렉션이 nohup 실행 즉시 그
-    파일을 만들기 때문에, 그것이 있다는 것은 작업이 떴다는 뜻이다. 스크립트
-    파일은 그 앞 단계라, 그것만 있으면 nohup 이 실패했거나 모델이 중간에
-    멈춘 것이다 (코덱스 검토).
+    """Whether a background job launched is judged from the result file alone: the shell
+    redirection creates it as soon as nohup runs. The script file comes earlier, so
+    only that means nohup failed or the model stopped midway. Tag registration
+    depends on model cooperation, so it is not evidence.
     """
 
     def test_결과_파일이_있으면_띄운_것이다(self, 결과자리, 리더) -> None:
@@ -278,8 +267,8 @@ class Test띄웠는지_판정:
 
 
 class Test고아파일정리:
-    """감시 태그가 안 나오거나 등록이 실패하면 이미 띄운 작업의 결과 파일과
-    스크립트 파일이 .watch-out 에 그대로 남는다. 아무도 보지 않는다(sca-y6g).
+    """When the watch tag never appears or registration fails, the launched job's
+    result and script files stay in .watch-out unseen.
     """
 
     def _파일(self, 결과자리: Path, 이름: str, 나이초: float, 지금: float) -> Path:
@@ -319,9 +308,10 @@ class Test고아파일정리:
 
 
 class Test한_번도_안_띄운_것과_도는_중을_가른다:
-    """결과 파일은 백그라운드 명령을 nohup 으로 띄울 때만 생긴다. 모델이 감시
-    태그만 붙여 등록한 조건 감시는 그 파일이 애초에 없다. 둘을 같은 RUNNING
-    으로 보면 조건 감시가 24시간 내내 확인 없이 버려진다 (sca-vrs)."""
+    """The result file exists only when a background command is launched with nohup.
+    A condition watch registered by tag alone has none; treating both as RUNNING
+    would leave it unattended.
+    """
 
     def test_파일이_없으면_NOT_LAUNCHED다(self, 결과자리, 리더) -> None:
         assert 리더.read("9f3a2b") is WatchOutcome.NOT_LAUNCHED
@@ -334,10 +324,9 @@ class Test한_번도_안_띄운_것과_도는_중을_가른다:
 
 
 class Test안내문대로_띄우면_실패가_실패로_남는다:
-    """실측 2026-09-19 18:14 — pytest 는 인자 오류로 죽고 ruff·mypy 는 모듈이
-    없어 못 돌았는데 종료 상태가 0 으로 남았다. 각 검사를 tail 로 파이프해
-    상태가 tail 것이 됐기 때문이다. 안내문이 내는 실행 줄 자체가 파이프의
-    실패를 올려야 한다 (sca-lofs)."""
+    """The run line from the guidance note must surface pipe failures; piping each
+    check through tail made the exit status tail's.
+    """
 
     NOTE = (
         Path(__file__).resolve().parents[2]
@@ -385,10 +374,8 @@ class Test안내문대로_띄우면_실패가_실패로_남는다:
 
 
 class Test결과는_봇_상태_디렉터리에_모인다:
-    """결과 파일이 작업 디렉터리에 생겨 남의 저장소를 오염시켰다 (sca-vokt).
-
-    자리를 절대경로 하나로 정하면 workdir 와 무관해진다. run_id 는 요청마다
-    새로 뽑으므로 workdir 가 달라도 한 디렉터리에서 안 섞인다.
+    """Result files must not land in the working directory. One absolute location makes
+    them independent of workdir, and the per-request run_id keeps them apart.
     """
 
     def test_경로가_workdir_와_무관하다(self, tmp_path: Path) -> None:
@@ -416,8 +403,9 @@ class Test결과는_봇_상태_디렉터리에_모인다:
 
 
 class Test안내문과_코드가_같은_자리를_가리킨다:
-    """안내문은 모델이 쓰는 자리를, 리더는 읽는 자리를 정한다. 둘이 어긋나면
-    감시가 조용히 등록되지 않는다 (sca-vokt, sca-pq5 와 같은 형태)."""
+    """The note sets where the model writes and the reader where it reads; a mismatch
+    silently drops watch registration.
+    """
 
     NOTE = (
         Path(__file__).resolve().parents[2]
@@ -447,9 +435,10 @@ class Test안내문과_코드가_같은_자리를_가리킨다:
 
 
 class Test경로에_공백이_있어도_같은_자리에_남는다:
-    """상태 디렉터리는 홈 아래라 사용자 이름에 공백이 들어갈 수 있다. 안내문이
-    따옴표 없이 치환되면 셸이 인자를 쪼개 엉뚱한 자리에 쓰고, 리더는 원래
-    자리를 보므로 감시가 조용히 등록되지 않는다 (sca-vokt 리뷰 지적)."""
+    """The state directory sits under home, so the username may contain spaces. An
+    unquoted substitution in the note splits arguments and writes to the wrong place
+    while the reader looks at the right one.
+    """
 
     NOTE = (
         Path(__file__).resolve().parents[2]
@@ -488,8 +477,9 @@ class Test경로에_공백이_있어도_같은_자리에_남는다:
 
 
 class Test생성기와_안내문이_같은_실행_형태를_쓴다:
-    """둘 중 하나만 고치면 모델이 쓰는 형태와 코드가 내는 형태가 갈린다.
-    실제로 sca-lofs 의 pipefail 은 안내문에만 들어갔다."""
+    """Fixing only one of generator and note makes the model's form and the code's form
+    diverge.
+    """
 
     NOTE = (
         Path(__file__).resolve().parents[2]
@@ -511,8 +501,7 @@ class Test생성기와_안내문이_같은_실행_형태를_쓴다:
 
 
 class Test숨김_파일은_낯선_것으로_세지_않는다:
-    """macOS 가 만드는 .DS_Store 가 매 정리마다 경고를 내면 그 경고가 신호로
-    안 읽힌다 (sca-vokt 리뷰 지적)."""
+    """A .DS_Store warning on every sweep would stop warnings being read as signals."""
 
     def test_DS_Store_는_경고를_내지_않는다(self, tmp_path: Path, caplog: Any) -> None:
         자리 = tmp_path / "watch-out"

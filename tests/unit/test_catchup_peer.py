@@ -1,9 +1,6 @@
-"""캐치업의 봇 요청 복구, 본문 판정, 다른 봇 대화 끼어들기 방지 시험 (C3).
-
-마메치 bot.py find_missed 가 하던 판정이다. 실시간 경로(listener)는 봇이
-부른 말, 리치 본문 안의 멘션, 다른 봇을 부른 말과 다른 봇과 이어지던
-대화를 가린다. 캐치업이 이 기준을 따르지 않으면 재기동 전에 들어온 봇
-요청은 영구히 답을 못 받고, 실시간이 넘긴 말을 재기동 직후 되집는다.
+"""Catchup must judge peer-bot requests, rich bodies and other bots' threads exactly as the
+live listener does. Otherwise a peer request that arrived before a restart never gets an
+answer, and messages the live path deliberately skipped get picked up after the restart.
 """
 
 from __future__ import annotations
@@ -113,8 +110,7 @@ def test_사람의_리치_본문_멘션도_되집는다() -> None:
 
 
 def test_부르지_않은_봇의_말은_되집지_않는다() -> None:
-    """회귀 방지 시험이다. 수정 전 코드는 봇 말을 전부 버려서 이 시험을 통과한다.
-    봇 요청을 후보로 연 뒤에도 부르지 않은 봇 말까지 열리지 않는지 지킨다."""
+    """Opening peer requests as candidates must not also open peer messages that called nobody."""
     thread = [
         {"ts": "98000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "98500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
@@ -128,7 +124,7 @@ def test_부르지_않은_봇의_말은_되집지_않는다() -> None:
 
 
 def test_이미_답한_봇_요청은_되집지_않는다() -> None:
-    """회귀 방지 시험이다. 수정 전 코드도 통과한다. 봇 요청과 봇 답의 짝짓기를 지킨다."""
+    """A peer request already paired with this bot's reply must stay closed."""
     thread = [
         {"ts": "98000.0", "bot_id": "B_PEER", "user": "UPEERBOT", "text": "<@U_BOT> 확인 부탁"},
         {"ts": "98500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "확인했습니다"},
@@ -141,7 +137,7 @@ def test_이미_답한_봇_요청은_되집지_않는다() -> None:
 
 
 def test_문장_중간에서_다른_봇을_부른_말은_되집지_않는다() -> None:
-    """실시간 경로의 calls_other_bot (C16) 과 같은 기준이다."""
+    """Same rule as the live path's calls_other_bot."""
     thread = [
         {"ts": "98000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "98500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
@@ -155,7 +151,7 @@ def test_문장_중간에서_다른_봇을_부른_말은_되집지_않는다() -
 
 
 def test_다른_봇과_이어지던_대화에_끼어들지_않는다() -> None:
-    """사람이 마지막으로 부른 상대가 다른 봇이면 이름 없는 다음 말도 그쪽 몫이다 (C17)."""
+    """If the human last called another bot, the next nameless message belongs to that bot."""
     thread = [
         {"ts": "97000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "97500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
@@ -171,8 +167,7 @@ def test_다른_봇과_이어지던_대화에_끼어들지_않는다() -> None:
 
 
 def test_다른_봇_대화가_아니면_이름_없는_이어짐은_그대로_되집는다() -> None:
-    """회귀 방지 시험이다. 수정 전 코드도 통과한다. C17 판정이 넓어져
-    이어지는 사람 말까지 버리지 않는지 지킨다."""
+    """The other-bot rule must not widen so far that it drops a human's follow-up."""
     thread = [
         {"ts": "97000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "97500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
@@ -187,7 +182,7 @@ def test_다른_봇_대화가_아니면_이름_없는_이어짐은_그대로_되
 
 
 def test_앱의_캐치업에_봇_판정이_배선된다(tmp_path) -> None:
-    """부품에 인자가 있어도 배선이 빠지면 운영에서는 아무도 봇이 아니다."""
+    """The part can take the argument and still be unwired, making nobody a bot in production."""
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application
@@ -195,12 +190,12 @@ def test_앱의_캐치업에_봇_판정이_배선된다(tmp_path) -> None:
     app = Application(write_profile(tmp_path), FakeSlackClient())
     assert app._catchup()._is_bot == app._bot_users.is_bot
     assert app._catchup()._bot_user_of == app._bot_users.user_of_bot
-    # 실시간 경로와 같은 왕복 상한을 센다. 따로 두면 한쪽이 버린 멘션을 다른 쪽이 답한다.
+    # One shared exchange limit: with two, one side answers what the other dropped.
     assert app._catchup()._peer_limiter is app._peer_exchange
 
 
 def _nameless_peer(ts: str = "99000.0", thread_ts: str | None = None) -> dict[str, Any]:
-    """chat:write.customize 로 이름을 바꿔 올린 봇 게시. user 필드가 없다."""
+    """A bot post renamed via chat:write.customize: it carries no `user` field."""
     msg: dict[str, Any] = {
         "ts": ts,
         "bot_id": "B_PEER",
@@ -214,7 +209,7 @@ def _nameless_peer(ts: str = "99000.0", thread_ts: str | None = None) -> dict[st
 
 
 def test_user_없는_봇_게시는_bot_id로_요청자를_찾는다() -> None:
-    """실시간 경로 listener._context_from_event 의 bots_info 보정과 같다."""
+    """Same bots_info fix-up the live listener applies."""
     service = _service(
         _History(history={"C1": [_nameless_peer()]}),
         bot_user_of=lambda bot_id: "UPEERBOT" if bot_id == "B_PEER" else "",
@@ -239,10 +234,10 @@ def test_사람_요청에는_봇_표지가_없다() -> None:
 
 
 def test_왕복_상한을_넘어_버린_봇_멘션은_캐치업이_되살리지_않는다() -> None:
-    """실시간 경로가 상한(C19)으로 버린 멘션은 표식이 없어 미응답으로 남는다."""
+    """A mention the live path dropped at the limit carries no marker and still looks unanswered."""
     limiter = PeerExchangeLimiter(limit=1)
-    assert limiter.allowed("99000.0")  # 실시간 경로가 이미 한 턴을 셌다
-    assert not limiter.allowed("99000.0")  # 상한을 넘어 실시간이 버렸다
+    assert limiter.allowed("99000.0")  # the live path already counted one turn
+    assert not limiter.allowed("99000.0")  # over the limit, so the live path dropped it
     service = _service(_History(history={"C1": [_nameless_peer()]}), peer_limiter=limiter)
 
     report = service.sweep(["C1"], 3600)
@@ -255,12 +250,11 @@ def test_캐치업이_되살린_봇_요청도_왕복_횟수에_센다() -> None:
     service = _service(_History(history={"C1": [_nameless_peer()]}), peer_limiter=limiter)
 
     assert [c.ts for c in service.sweep(["C1"], 3600).missed] == ["99000.0"]
-    # 같은 메시지를 다음 캐치업이 다시 잡아도 상한을 넘으면 답하지 않는다.
     assert service.sweep(["C1"], 3600).missed == []
 
 
 def test_사람이_다시_부르면_상한을_새로_센다() -> None:
-    """실시간 경로의 C18 초기화와 같다. 사람 호명 뒤 봇 요청은 다시 받는다."""
+    """Same reset as the live path: after a human calls the bot, peer requests count afresh."""
     limiter = PeerExchangeLimiter(limit=1)
     limiter.allowed("97000.0")
     limiter.allowed("97000.0")
@@ -276,7 +270,7 @@ def test_사람이_다시_부르면_상한을_새로_센다() -> None:
 
 
 def test_앱_캐치업이_재기동_전_이름_바꾼_봇_호명을_접수한다(tmp_path) -> None:
-    """advisor_plan C3 행의 통합 검증. 슬랙 대역부터 앱 조립까지 실제 배선으로 돈다."""
+    """End-to-end over the real wiring, from the Slack fake through app assembly."""
     import time
 
     from test_application import FakeSlackClient, write_profile
@@ -307,10 +301,11 @@ def test_앱_캐치업이_재기동_전_이름_바꾼_봇_호명을_접수한다
 
 
 def test_상한에_걸린_스레드에서도_사람의_이름_없는_요청은_버리지_않는다() -> None:
-    """실시간 from_message 는 스레드에 사람이 말하면 호명 여부와 관계없이
-    상한을 새로 센다(C18). 상한 도달 → 사람의 이름 없는 질문 → 봇 호명 순서가
-    캐치업으로 들어와도 실시간과 같이 답해야 한다. 수정 전에는 묶음 전체가
-    버려져 사람 질문이 누가 다시 부를 때까지 미응답으로 남았다."""
+    """A human speaking in the thread resets the limit in the live path even without a mention.
+
+    The whole batch used to be dropped, leaving the human question unanswered until someone
+    called the bot again.
+    """
     limiter = PeerExchangeLimiter(limit=1)
     limiter.allowed("97000.0")
     limiter.allowed("97000.0")
@@ -329,5 +324,5 @@ def test_상한에_걸린_스레드에서도_사람의_이름_없는_요청은_�
 
     report = service.sweep(["C1"], 3600)
 
-    # 대표의 답이 스레드 전체 맥락을 싣으므로 사람 질문도 함께 답을 받는다.
+    # One answer carries the whole thread context, so the human question is answered too.
     assert [c.ts for c in report.missed] == ["99000.0"]

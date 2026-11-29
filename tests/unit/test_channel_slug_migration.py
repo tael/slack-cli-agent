@@ -1,11 +1,7 @@
-"""채널 슬러그가 바뀔 때 지식과 아카이브가 따라 옮겨지는지 본다.
+"""Knowledge and archives follow a channel when its slug changes.
 
-슬러그는 `channel_slug` 가 정하고, 등록 전에는 채널 ID 다(bot.py:145 와 같다).
-나중에 그 채널을 channels.json 에 등록하면 슬러그가 이름으로 바뀌어,
-`persona/knowledge/<ID>.md` · `persona/learned/<ID>.md` · `responses/<ID>/` 에
-쌓인 것이 조용히 안 읽히게 된다(sca-do8s). 실제로 rei 의
-`persona/learned/C0EXAMPLE01.md` 와 shinji 의 `learned/C0EXAMPLE02.md` 가
-그 상태로 남아 있었다.
+The slug is the channel ID until the channel is registered in channels.json;
+after that it becomes the name, and files under the ID would silently go unread.
 """
 
 from __future__ import annotations
@@ -223,8 +219,10 @@ class Test등록부가_이사를_부른다:
 
 
 class Test두_프로세스_경합:
-    """worker 와 ingress 가 각각 등록부를 다시 읽으면 이사가 두 번 돈다.
-    `channel.py` 의 락은 프로세스 안에서만 듣는다(sca-uk55)."""
+    """worker and ingress each re-reading the registry would migrate twice.
+
+    The lock in `channel.py` only works within one process.
+    """
 
     def test_다른_프로세스가_이사_중이면_손대지_않고_실패로_알린다(self, 상태, tmp_path) -> None:
         knowledge, learned, responses = 상태
@@ -247,8 +245,7 @@ class Test두_프로세스_경합:
         assert not (learned / "테스트.md").exists()
 
     def test_잠금_파일을_열지_못하면_옮기지_않고_실패로_알린다(self, 상태, tmp_path, caplog) -> None:
-        """상태 디렉터리가 망가져 락을 못 만들면 두 프로세스가 같은 파일을
-        동시에 옮길 수 있다. 열기 실패는 미획득으로 본다(sca-tlgp)."""
+        # A broken state dir means no lock; treat open failure as not acquired.
         knowledge, learned, responses = 상태
         (learned / "C1.md").write_text("배운 것", encoding="utf-8")
         막힌자리 = tmp_path / "막힌곳"
@@ -301,8 +298,10 @@ class Test두_프로세스_경합:
 
 
 class Test이사_실패는_다시_시도된다:
-    """등록부가 슬러그를 먼저 갱신해 버리면 일시 실패가 영구 미이사가
-    된다(sca-tl2q). 옛 슬러그를 남겨 다음 재파싱에서 다시 부른다."""
+    """Updating the slug first would turn a transient failure into a permanent one.
+
+    The old slug is kept so the next reparse calls the migration again.
+    """
 
     @pytest.fixture
     def 설정파일(self, tmp_path):
@@ -382,9 +381,10 @@ class Test이사_실패는_다시_시도된다:
 
 
 class Test재시도_간격:
-    """이사가 계속 실패하면 조회마다 재파싱과 재이사가 돌아, 락 타임아웃 5초가
-    붙은 장애 구간에서 호출마다 지연과 경고가 반복된다(sca-c2e7). 횟수 상한이
-    아니라 간격을 두어, 실패가 영구 미이사로 굳는 것은 막는다(sca-tl2q)."""
+    """Repeated failures would retry on every lookup, each waiting on the lock timeout.
+
+    An interval, not an attempt cap, bounds this without making failure permanent.
+    """
 
     @pytest.fixture
     def 설정파일(self, tmp_path):
@@ -435,8 +435,7 @@ class Test재시도_간격:
         assert 시도 == [("C1", "테스트"), ("C1", "테스트")]
 
     def test_다른_채널이_추가돼도_실패한_이사는_간격을_지킨다(self, 설정파일) -> None:
-        """파일이 바뀌었다는 것만으로 재시도하면 간격이 무의미해진다. 실제로
-        슬러그가 바뀐 채널만 그 자리에서 시도한다(sca-vtqq)."""
+        # Retrying on any file change would defeat the interval; only channels whose slug changed retry.
         시도: list[tuple[str, str]] = []
         self._기록(설정파일, {})
         registry = ChannelRegistry(설정파일, on_slug_change=self._늘_실패하는_콜백(시도))
@@ -464,8 +463,7 @@ class Test재시도_간격:
         assert 시도 == [("C1", "테스트"), ("C1", "둘째")]
 
     def test_설정_명령이_파일을_다시_써도_간격을_지킨다(self, 설정파일) -> None:
-        """설정 명령은 channels.json 을 다시 쓴다. 그 mtime 변화가 간격을
-        무력화하면 락 장애 중 명령마다 락 타임아웃을 문다(sca-vtqq)."""
+        # Config commands rewrite channels.json; its mtime change must not defeat the interval.
         시도: list[tuple[str, str]] = []
         self._기록(설정파일, {})
         registry = ChannelRegistry(설정파일, on_slug_change=self._늘_실패하는_콜백(시도))
@@ -480,8 +478,7 @@ class Test재시도_간격:
         assert 시도 == [("C1", "테스트")]
 
     def test_다른_프로세스와_재시도_간격을_공유한다(self, 설정파일, monkeypatch) -> None:
-        """간격이 인스턴스 상태면 프로세스 수만큼 락 타임아웃이 쌓인다
-        (sca-vtqq). 표식 파일로 간격을 프로세스 밖에 둔다."""
+        # Per-instance interval state would stack one lock timeout per process; a marker file shares it.
         시계 = [1000.0]
         monkeypatch.setattr(channel_module, "_now", lambda: 시계[0])
         갑시도: list[tuple[str, str]] = []

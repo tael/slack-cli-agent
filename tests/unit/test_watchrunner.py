@@ -1,9 +1,4 @@
-"""감시 큐 실행 계층 시험.
-
-`WatchJobChecker` 가 큐에서 확인 대상을 꺼내 `run_check` 로 넘기고, 그 응답에
-따라 완료·포기·재확인을 가르는지를 검증한다. 엔진 실행 자체는 흉내 내지
-않는다 — `run_check` 콜백이 그 자리를 대신한다.
-"""
+"""Watch queue runner: how `WatchJobChecker` routes a due job's `run_check` response to done, abandon or recheck."""
 
 from __future__ import annotations
 
@@ -40,8 +35,7 @@ def 응답(
 
 
 class 시계달린큐(WatchJobQueue):
-    """시험이 시각을 앞으로 돌릴 수 있게 그 dict 를 큐에 달아 둔다.
-    실물에 없는 속성이라 인스턴스에 덮어쓰면 타입 검사가 못 본다."""
+    """Keeps the clock in a dict attribute so tests can advance time without overriding a real attribute."""
 
     def __init__(self, database: Database) -> None:
         self.시각 = {"값": 1000.0}
@@ -133,8 +127,7 @@ def 체커(*, 큐, run_check, 발행=None, 채널목록=None, 설정값=None, �
 
 @dataclass
 class 가짜스레드활동:
-    """`ThreadActivityPort` 의 최소 대역. 본답변이 다시 말을 올렸는지와
-    등록 뒤 스레드 내용을 고정값으로 돌려준다."""
+    """Minimal `ThreadActivityPort` stub with fixed replied-since and transcript answers."""
 
     다시_말함: bool = True
     대화록: str = "본답변이 이미 결과를 말했습니다."
@@ -177,8 +170,7 @@ class Test완료처리:
         assert WATCH_DONE_TAG not in 발행.게시내역[0][2]
 
     def test_완료시완료표식하나로정리한다(self, 큐) -> None:
-        """감시 표식을 여기서 따로 떼지 않는다. mark_done 이 부르는 _settle 이
-        미완료 표식과 함께 감시 표식도 뗀다 (sca-3p6)."""
+        """`_settle`, called by mark_done, already removes the watch marker, so this path must not remove it too."""
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
         리액션 = 가짜리액션()
         c = 체커(
@@ -192,7 +184,7 @@ class Test완료처리:
         assert 리액션.완료내역 == [("C1", "222.2")]
 
     def test_msg_ts가비어있으면리액션을건드리지않는다(self, 큐) -> None:
-        큐.enqueue("C1", "111.1", "배포 확인")  # msg_ts 기본값 ""
+        큐.enqueue("C1", "111.1", "배포 확인")
         리액션 = 가짜리액션()
         c = 체커(
             큐=큐, run_check=lambda job, outcome: 응답(ok=True, body=f"끝{WATCH_DONE_TAG}"),
@@ -217,8 +209,7 @@ class Test완료처리:
         assert 발행.게시내역[0][3] is True
 
     def test_flat채널이면감시보고가스레드없이나간다(self, 큐) -> None:
-        # flat_reply 채널은 본답변이 채널 최상위에 올라가므로 감시 보고도
-        # 스레드에 숨기지 않고 같은 위치에 올린다.
+        # flat_reply channels post the main reply at channel top level, so the watch report goes there too.
         큐.enqueue("C1", "111.1", "배포 확인")
         발행 = 가짜발행()
         c = 체커(
@@ -258,12 +249,7 @@ class Test완료처리:
 
 
 class Test빈완료보고:
-    """완료 태그만 오고 본문이 없을 때 스레드에 무엇이 올라가는가.
-
-    2026-09-16 실측 — 확인 응답이 태그뿐이라 본문이 비었고, rich 채널의 발행기가
-    보낼 조각을 하나도 못 만들어 아무것도 안 올라갔다. 그런데 완료 표식은 달려서
-    재시도도 안 됐다. 사람이 보기에는 감시가 조용히 사라진 것과 같다.
-    """
+    """A done tag with an empty body posted nothing while the job was still marked done."""
 
     def test_본문이_태그뿐이면_기본_문구로_올린다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "민감할 수 있는 감시 조건")
@@ -275,8 +261,7 @@ class Test빈완료보고:
         assert len(발행.게시내역) == 1
         본문 = 발행.게시내역[0][2]
         assert 본문.strip()
-        # 감시 조건에는 링크된 스레드나 파일에서 끌어온 내용이 들어갈 수 있다.
-        # 이 문구는 채널 스레드로 나가므로 조건을 싣지 않는다.
+        # A condition can carry content pulled from linked threads or files, so the fallback text omits it.
         assert "민감할 수 있는 감시 조건" not in 본문
 
     def test_공백만_있어도_기본_문구로_올린다(self, 큐) -> None:
@@ -299,12 +284,7 @@ class Test빈완료보고:
 
 
 class Test태그가둘다있을때:
-    """완료 태그와 진행 태그가 한 응답에 같이 왔을 때.
-
-    원본 bot.py:6788 도 완료 태그를 먼저 보고 완료로 처리한다. 판정은 원본을
-    그대로 두되, 게시 본문에 내부 태그가 남는 것은 고친다 — 그 문자열은 사람이
-    읽는 자리에 나갈 것이 아니다.
-    """
+    """When both tags arrive the done tag wins, and neither internal tag may remain in the posted body."""
 
     def test_두_태그가_다_지워진_본문이_올라간다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인")
@@ -333,7 +313,7 @@ class Test태그가둘다있을때:
             c.check_once()
         기록 = [r.getMessage() for r in caplog.records]
         assert any("태그" in m and "모순" in m for m in 기록)
-        # 완료 우선이라는 계약. 경고만 내고 미완료로 되돌리면 감시가 영영 안 끝난다.
+        # Warn only: falling back to pending would leave the watch never finishing.
         assert 큐.due(3000.0, 0.0) == []
         assert any("작업 1" in m and "확인 0회" in m for m in 기록)
         assert not any("배포 확인" in m for m in 기록)
@@ -368,7 +348,7 @@ class Test미완료처리:
         큐.enqueue("C1", "111.1", "배포 확인")
         c = 체커(큐=큐, run_check=lambda job, outcome: 응답(ok=False, body=""))
         큐.시각["값"] = 2000.0
-        c.check_once()  # 예외가 안 나면 통과
+        c.check_once()
 
         assert 큐.due(now=99999.0, min_gap=0.0)[0].checks == 1
 
@@ -391,8 +371,7 @@ class Test미완료처리:
 
 class Test게시실패기록:
     def test_완료_보고_발송_실패에_작업_식별자가_남는다(self, 큐, caplog) -> None:
-        """식별자가 없으면 어느 감시 건이 실패했는지 로그만으로 못 찾는다.
-        감시 조건 자체는 슬랙 대화나 파일 내용을 담을 수 있어 안 남긴다."""
+        """Without the job id the log cannot say which watch failed; the condition itself stays out of it."""
         큐.enqueue("C1", "111.1", "민감할 수 있는 감시 조건")
         c = 체커(
             큐=큐,
@@ -408,12 +387,7 @@ class Test게시실패기록:
 
 
 class Test확인실패진단:
-    """확인이 실패했을 때 무엇이 로그에 남는가.
-
-    실패가 엔진 오류인지 모델의 태그 누락인지 로그만으로 갈려야 한다. 그런데
-    응답 본문과 감시 조건은 슬랙 대화·파일 내용이 그대로 들어올 수 있으므로
-    로그에 남기지 않는다.
-    """
+    """Logs must tell an engine failure from a missing tag without carrying the response body or condition."""
 
     def test_엔진실패는_원인과_작업식별자를_남긴다(self, 큐, caplog) -> None:
         작업_id = 큐.enqueue("C1", "111.1", "배포 확인")
@@ -429,9 +403,7 @@ class Test확인실패진단:
         assert 큐.due(now=99999.0, min_gap=0.0)[0].checks == 1
 
     def test_엔진실패는_진단값도_남긴다(self, 큐, caplog) -> None:
-        """사유만으로는 무엇이 잘못됐는지 모른다. 실제 원인이 raw 에만 있어
-        명령을 손으로 재구성해야 했다(sca-dyb.14).
-        """
+        """The reason alone is not enough when the actual cause only shows up in the failure detail."""
         큐.enqueue("C1", "111.1", "배포 확인")
         c = 체커(큐=큐, run_check=lambda job, outcome: 응답(
             ok=False, body="", failure_reason="nonzero_exit", failure_detail=FailureDetail(exit_code=137)))
@@ -514,7 +486,7 @@ class Test포기처리:
             notify_owner=통지내역.append,
             설정값=설정(watch_job_max_age_sec=500.0),
         )
-        큐.시각["값"] = 2000.0  # 생성 후 1000초 경과, 상한 500초
+        큐.시각["값"] = 2000.0
         c.check_once()
 
         assert len(통지내역) == 1
@@ -529,7 +501,7 @@ class Test포기처리:
             설정값=설정(watch_job_max_age_sec=500.0),
         )
         큐.시각["값"] = 2000.0
-        c.check_once()  # notify_owner 없이도 예외 없이 끝나야 한다
+        c.check_once()
 
         assert 큐.due(now=99999.0, min_gap=0.0) == []
         assert 큐.expired(now=99999.0, max_age=0.0) == []
@@ -553,8 +525,7 @@ class Test포기처리:
 
 
 class 고정판정기:
-    """결과 파일을 만들지 않고 판정을 바로 말한다. 파일 배치를 세우면 그
-    배치가 맞는지가 시험의 주제가 돼 버린다."""
+    """Returns an outcome directly so a test needs no result file layout."""
 
     def __init__(self, outcome) -> None:
         self._outcome = outcome
@@ -566,9 +537,7 @@ class 고정판정기:
 
 
 class Test결과파일로_완료를_가른다:
-    """지금까지는 모델이 완료 태그를 붙였는지만 봤다. 성공과 실패를 못 가르고,
-    태그를 잘못 붙이면 그대로 완료가 됐다 (sca-17p).
-    """
+    """Completion comes from the result outcome, not only from the model attaching a done tag."""
 
     def _호출기록(self):
         호출: list[Any] = []
@@ -580,7 +549,7 @@ class Test결과파일로_완료를_가른다:
         return 호출, run_check
 
     def test_진행_중이면_엔진을_안_부른다(self, 큐) -> None:
-        """확인 한 번이 엔진 호출 한 번이다. 안 끝난 것을 물어볼 이유가 없다."""
+        """One check is one engine call, and there is nothing to ask while the job still runs."""
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
@@ -590,8 +559,7 @@ class Test결과파일로_완료를_가른다:
         c.check_once()
 
         assert 호출 == []
-        # 확인 횟수는 엔진에 물어본 횟수다. 안 물어본 것을 세면 확인 상한이
-        # 진행 중인 작업을 먼저 소진시킨다.
+        # checks counts engine calls; counting skipped ones would burn the check limit on running jobs.
         assert [작업.checks for 작업 in 큐.due(now=99999.0, min_gap=0.0)] == [0]
 
     def test_성공으로_끝났으면_태그가_없어도_완료다(self, 큐) -> None:
@@ -610,7 +578,7 @@ class Test결과파일로_완료를_가른다:
         assert 큐.due(now=99999.0, min_gap=0.0) == []
 
     def test_실패로_끝났어도_완료다(self, 큐) -> None:
-        """실패도 끝난 것이다. 재확인을 계속하면 확인 상한까지 엔진을 부른다."""
+        """Failure is terminal; rechecking would keep calling the engine up to the check limit."""
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
@@ -626,7 +594,7 @@ class Test결과파일로_완료를_가른다:
         assert 큐.due(now=99999.0, min_gap=0.0) == []
 
     def test_판정_결과를_확인턴에_넘긴다(self, 큐) -> None:
-        """성공과 실패는 보고 문구가 다르다. 그 구분을 확인 턴이 알아야 한다."""
+        """Success and failure report differently, so the check turn has to know which one it is."""
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
@@ -638,7 +606,7 @@ class Test결과파일로_완료를_가른다:
         assert [결과 for _작업, 결과 in 호출] == [WatchOutcome.FAILED]
 
     def test_판정_불가면_예전대로_태그로_가른다(self, 큐) -> None:
-        """이 컬럼이 생기기 전에 등록된 건은 볼 파일이 없다."""
+        """Jobs enqueued before this column existed have no result file to read."""
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
         큐.enqueue("C1", "111.1", "배포 확인")
@@ -654,7 +622,6 @@ class Test결과파일로_완료를_가른다:
         assert [작업.checks for 작업 in 큐.due(now=99999.0, min_gap=0.0)] == [1]
 
     def test_판정기가_없으면_예전대로_돈다(self, 큐) -> None:
-        """판정기를 안 준 조립에서도 감시가 계속 돌아야 한다."""
         큐.enqueue("C1", "111.1", "배포 확인")
         발행 = 가짜발행()
         c = 체커(
@@ -669,9 +636,7 @@ class Test결과파일로_완료를_가른다:
 
 
 class Test종료_상태가_포기보다_앞선다:
-    """포기를 먼저 처리하면 이미 끝난 작업도 완료 보고 없이 사라진다. 종료
-    상태를 읽었다면 그것이 시각보다 우선이다 (코덱스 검토).
-    """
+    """Abandoning first would drop the completion report of a job that had already finished."""
 
     def test_만료_시각이_지나도_끝난_건은_보고한다(self, 큐) -> None:
         from slack_cli_agent.reliability.watchresult import WatchOutcome
@@ -708,7 +673,7 @@ class Test종료_상태가_포기보다_앞선다:
 
 
 class Test실패로_끝난_건의_기본_보고:
-    """보고가 비었을 때 '끝났습니다' 만 쓰면 실패가 성공처럼 읽힌다."""
+    """An empty report falling back to "finished" would read like success."""
 
     def test_보고가_비면_실패였다고_쓴다(self, 큐) -> None:
         from slack_cli_agent.reliability.watchresult import WatchOutcome
@@ -727,9 +692,7 @@ class Test실패로_끝난_건의_기본_보고:
 
 
 class Test실제_결과_파일로_판정한다:
-    """고정 판정기로만 보면 Reader 와 체커 사이의 인자 순서가 뒤집혀도 안
-    걸린다. 파일을 실제로 두고 끝까지 돌린다 (코덱스 검토).
-    """
+    """A stub reader would hide a swapped argument order between reader and checker, so use a real file."""
 
     def test_표식이_찍힌_파일이_있으면_태그_없이_완료된다(self, 큐, tmp_path) -> None:
         from slack_cli_agent.reliability.watchresult import WatchResultReader
@@ -768,17 +731,10 @@ class Test실제_결과_파일로_판정한다:
 
 
 class Test포기한_건의_표식:
-    """포기 경로는 소유자에게만 알린다. 원 메시지에 감시 표식이 남으면 채널
-    쪽에서는 아직 지켜보는 중으로 보인다. 큐에는 없다 (sca-3p6).
-
-    원본 bot.py 는 포기 경로에서 이모지를 안 건드린다. 여기서 다르게 하는
-    이유가 이것이다.
-    """
+    """Abandon notifies only the owner, so a leftover watch marker would make the channel think it is still live."""
 
     def test_실패_표식_하나로_정리한다(self, 큐) -> None:
-        """실제 ReactionMarker.remove 는 슬랙 예외를 삼킨다. 감시 표식을 따로
-        떼면 그 호출이 조용히 실패한 뒤에도 실패 표식이 달려 mag 와 x 가 함께
-        남는다. 떼는 일은 _settle 한 곳에만 둔다."""
+        """ReactionMarker.remove swallows Slack errors, so a separate removal can leave both markers on."""
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
         리액션 = 가짜리액션()
         c = 체커(
@@ -808,8 +764,7 @@ class Test포기한_건의_표식:
         assert 리액션.실패내역 == []
 
     def test_리액션이_터져도_한_번만_알린다(self, 큐) -> None:
-        """표식 정리보다 큐 완료가 먼저다. 순서가 뒤집히면 예외가 완료를
-        건너뛰어 다음 회차가 같은 건을 다시 포기 보고한다."""
+        """Closing the queue precedes marking; reversed, an exception skips the close and the abandon repeats."""
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
 
         class 터지는리액션(가짜리액션):
@@ -831,8 +786,7 @@ class Test포기한_건의_표식:
 
 
 class Test완료_경로의_리액션_장애:
-    """완료 보고를 올린 뒤 표식 정리가 터져도 큐는 닫혀야 한다. 안 닫으면
-    다음 회차가 같은 보고를 스레드에 다시 올린다 (sca-3p6 코덱스 검토)."""
+    """The queue must close even when marker cleanup raises, or the next round reposts the same report."""
 
     def test_완료_표식이_터져도_보고가_한_번만_나간다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
@@ -855,10 +809,7 @@ class Test완료_경로의_리액션_장애:
 
 
 class Test큐를_먼저_닫는다:
-    """표식 정리가 예외를 삼키므로 순서가 뒤바뀌어도 지금은 결과가 같다. 그
-    방어가 하나 깨졌을 때를 대비해 순서 자체를 고정한다 — `except Exception`
-    은 BaseException 을 안 잡고, 표식 정리에 호출이 하나 더 붙을 수도 있다.
-    """
+    """Order is pinned on its own: `except Exception` misses BaseException and cleanup may gain another call."""
 
     def _표식시점의_큐상태(self, 큐, *, 포기: bool) -> list:
         기록: list = []
@@ -906,10 +857,7 @@ class 터지는감사:
 
 
 class Test감시실행기록:
-    """checks 와 last_run 은 현재 상태일 뿐이라 '감시가 돌아 본 기록이 없다' 가
-    성립했다(sca-7cj, sca-j3d). 조건과 응답 본문은 슬랙 대화나 파일 내용을
-    담을 수 있어 넣지 않는다.
-    """
+    """checks and last_run are state only, so a run left no trace; the condition and body stay out of the record."""
 
     def test_확인_한_회차가_남는다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
@@ -987,7 +935,7 @@ class Test감시실행기록:
         assert 기록["ok"] is False
 
     def test_기록이_실패해도_감시는_계속_돈다(self, 큐) -> None:
-        """이미 끝난 감시를 기록 실패로 잃으면 안 된다."""
+        """An already finished watch must not be lost because the audit write failed."""
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
         발행 = 가짜발행()
         c = 체커(
@@ -1016,12 +964,7 @@ class Test감시실행기록:
 
 
 class Test보고재발송:
-    """발송 실패로 보고가 사라지는 것을 막는다(sca-dlv).
-
-    작업 완료와 보고 발송 완료는 다른 사건이다. 둘을 한 표식으로 묶으면
-    발송이 실패한 회차에 작업까지 닫혀 보고가 영영 안 나간다. 원 메시지에는
-    완료 표식이 달리므로 사람은 끝난 줄 알고 결과를 기다린다.
-    """
+    """Job completion and report delivery are separate; one marker for both loses the report when sending fails."""
 
     def test_발송이_실패하면_보고를_남긴다(self, 큐: 시계달린큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인")
@@ -1038,7 +981,7 @@ class Test보고재발송:
         assert "배포 끝났다" in 남은보고[0].body
 
     def test_다음_회차에_그_보고만_다시_보낸다(self, 큐: 시계달린큐) -> None:
-        """엔진을 다시 부르지 않는다. 확인은 이미 끝났고 남은 것은 발송뿐이다."""
+        """No second engine call: the check is already done and only delivery is left."""
         큐.enqueue("C1", "111.1", "배포 확인")
         호출: list[Any] = []
         발행 = 가짜발행(실패=True)
@@ -1104,7 +1047,7 @@ class Test보고재발송:
         assert 큐.pending_reports() == []
 
     def test_채널의_rich_설정을_재발송에도_그대로_쓴다(self, 큐: 시계달린큐) -> None:
-        """재발송이 평문으로 나가면 같은 보고가 회차마다 다른 모양이 된다."""
+        """A plain-text resend would make the same report look different between rounds."""
         큐.enqueue("C1", "111.1", "배포 확인")
         발행 = 가짜발행(실패=True)
         c = 체커(
@@ -1122,8 +1065,7 @@ class Test보고재발송:
 
 
 class Test안_띄운_감시는_확인을_돌린다:
-    """RUNNING 은 엔진 호출을 건너뛴다. 백그라운드 작업이 없는 조건 감시까지
-    그렇게 보면 확인이 한 번도 안 돌아 checks 가 0 인 채 버려진다 (sca-vrs)."""
+    """RUNNING skips the engine call, but a condition watch with no background job must still be checked."""
 
     def test_NOT_LAUNCHED면_엔진_확인을_돌린다(self, 큐) -> None:
         from slack_cli_agent.reliability.watchresult import WatchOutcome
@@ -1144,9 +1086,7 @@ class Test안_띄운_감시는_확인을_돌린다:
 
 
 class Test확인_횟수_상한을_건다:
-    """due 와 expired 는 max_checks 를 받는데 check_once 가 안 넘겼다. 그래서
-    조건 감시 하나가 24시간 동안 300초마다 엔진을 불렀다 - 최대 288회다
-    (sca-2v2)."""
+    """check_once did not pass max_checks to due and expired, so a watch kept calling the engine unbounded."""
 
     def test_상한에_닿으면_더_안_묻는다(self, 큐) -> None:
         from slack_cli_agent.reliability.watchresult import WatchOutcome
@@ -1191,9 +1131,7 @@ class Test확인_횟수_상한을_건다:
 
 
 class Test상한에_닿은_뒤_끝난_일도_보고된다:
-    """상한을 due 로만 막으면 그 시점에 이미 끝나 있던 작업의 보고가 사라진다.
-    expired 는 종료 상태를 보고 건너뛰고, due 는 횟수로 걸러 다시는 안 꺼낸다.
-    그래서 작업이 done=0 인 채로 큐에 영영 남는다(코덱스 리뷰)."""
+    """Capping only in due drops the report of a job already finished and leaves it open in the queue forever."""
 
     def test_종료상태면_상한에_닿아도_완료_보고를_낸다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
@@ -1215,8 +1153,7 @@ class Test상한에_닿은_뒤_끝난_일도_보고된다:
         assert 큐.expired(now=99999.0, max_age=0.0) == []
 
     def test_같은_회차에_확인이_두_번_돌지_않는다(self, 큐) -> None:
-        """expired 에서 확인을 돌린 건을 due 가 다시 꺼내면 엔진을 한 회차에
-        두 번 부른다. 그 건은 처리 완료로 표시해 아래 루프에서 뺀다."""
+        """A job checked in the expired pass must be marked handled, or due calls the engine again this round."""
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
         호출: list[int] = []
 
@@ -1237,8 +1174,7 @@ class Test상한에_닿은_뒤_끝난_일도_보고된다:
 
 
 class Test포기_사유를_가른다:
-    """expired 가 '나이 초과 OR 횟수 초과' 를 한 목록으로 낸다. 사유를 안
-    가르면 4시간 만에 횟수로 멈춘 건도 '하루 넘게' 로 보고된다(sca-uwq)."""
+    """expired returns age and count overruns in one list, so without a reason a count stop reads as a timeout."""
 
     def test_횟수_상한은_그렇게_보고한다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
@@ -1259,7 +1195,7 @@ class Test포기_사유를_가른다:
         assert "확인 횟수 상한" in 통지[0]
 
     def test_시간_상한은_실제_경과로_보고한다(self, 큐) -> None:
-        """상한이 설정값이라 '하루' 를 박으면 다른 설정에서 사실과 다르다."""
+        """The limit is configurable, so a hard-coded "a day" would be false under other settings."""
         큐.enqueue("C1", "111.1", "배포 확인")
         통지: list[str] = []
         c = 체커(
@@ -1273,7 +1209,7 @@ class Test포기_사유를_가른다:
         assert "2시간 넘게 못 끝낸" in 통지[0]
 
     def test_기본_상한이면_문구가_원본과_같은_뜻이다(self, 큐) -> None:
-        """원본 bot.py:6808 은 '하루 넘게' 다. 기본 24시간에서는 그 뜻이다."""
+        """At the default limit the elapsed text has to mean the same as the original "over a day"."""
         큐.enqueue("C1", "111.1", "배포 확인")
         통지: list[str] = []
         c = 체커(
@@ -1286,8 +1222,7 @@ class Test포기_사유를_가른다:
         assert "25시간 넘게 못 끝낸" in 통지[0]
 
     def test_상한이_0이면_횟수가_사유다(self, 큐) -> None:
-        """상한 0 은 확인을 한 번도 안 돌린다는 뜻이다. 그 건을 시간 초과로
-        보고하면 실제로 걸린 조건과 다른 것을 알린다."""
+        """A limit of 0 runs no check at all, so reporting a timeout would name the wrong limit."""
         큐.enqueue("C1", "111.1", "배포 확인")
         통지: list[str] = []
         c = 체커(
@@ -1302,7 +1237,7 @@ class Test포기_사유를_가른다:
         assert "확인 횟수 상한" in 통지[0]
 
     def test_둘_다_넘겼으면_횟수를_쓴다(self, 큐) -> None:
-        """정책이다. 어느 쪽이 먼저 걸렸는지는 기록으로 못 가른다."""
+        """A policy choice: the record cannot tell which limit was hit first."""
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
         통지: list[str] = []
         c = 체커(
@@ -1358,8 +1293,7 @@ class Test포기_사유를_가른다:
 
 
 class Test감시_기록의_모델_칸:
-    """watch_checked 기록 17건이 전부 model="" 였다. 실제 모델을 요청 칸에
-    넣었기 때문이다 (sca-cr2b)."""
+    """The actual model was written into the asked-model field, leaving the model column empty."""
 
     def _기록(self, 큐, 응답값):
         감사 = 가짜감사()
@@ -1401,9 +1335,7 @@ class TestWatchSupersedePrompt:
 
 
 class Test발송직전_중복_판정:
-    """`_finish` 가 완료 보고를 올리기 직전, 확인이 도는 사이 본답변이 이미
-    같은 결과를 말했는지 재확인한다 (bot.py:10974-11001, 2026-09-30 재발방지).
-    """
+    """Right before posting, `_finish` rechecks whether the main reply already said the same result."""
 
     def test_본답변이_이미_말했으면_보고를_올리지_않는다(self, 큐) -> None:
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
@@ -1444,7 +1376,7 @@ class Test발송직전_중복_판정:
         c.check_once()
 
         assert 발행.게시내역 == [("C1", "111.1", "배포됐습니다", True)]
-        # 재확인 자체를 안 돈다 — 본답변이 없었으니 비교할 대상이 없다.
+        # No recheck runs at all: with no main reply there is nothing to compare against.
         assert 불린판정["값"] is False
 
     def test_재확인에서_완료라고_하면_평소대로_올린다(self, 큐) -> None:
@@ -1462,7 +1394,7 @@ class Test발송직전_중복_판정:
         assert 발행.게시내역 == [("C1", "111.1", "배포됐습니다", True)]
 
     def test_재확인_호출이_실패해도_보고는_나간다(self, 큐) -> None:
-        """재확인을 잃는 쪽이 드문 중복보다 낫다."""
+        """Losing the recheck is better than losing the report over a rare duplicate."""
         큐.enqueue("C1", "111.1", "배포 확인")
         발행 = 가짜발행()
 
@@ -1495,8 +1427,7 @@ class Test발송직전_중복_판정:
         assert 발행.게시내역 == [("C1", "111.1", "배포됐습니다", True)]
 
     def test_콜라보레이터가_없으면_재확인_없이_평소대로_돈다(self, 큐) -> None:
-        """thread_activity 나 run_supersede_check 중 하나라도 없으면 전체를
-        건너뛴다 — 조립하지 않은 환경에서는 기존 동작 그대로다."""
+        """Missing either thread_activity or run_supersede_check skips the whole recheck."""
         큐.enqueue("C1", "111.1", "배포 확인")
         발행 = 가짜발행()
         c = 체커(
@@ -1563,7 +1494,6 @@ class Test발송직전_중복_판정:
         assert 받은_대화록 == ["등록 뒤 오간 말"]
 
     def test_결과파일로_끝난_경로에도_재확인이_걸린다(self, 큐) -> None:
-        """outcome 이 터미널이라 태그 없이 끝나는 경로도 같은 재확인을 거친다."""
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
         큐.enqueue("C1", "111.1", "배포 확인", workdir="/w", run_id="r1")
@@ -1585,11 +1515,7 @@ class Test발송직전_중복_판정:
 
 
 class Test같은_스레드_감시_완료_계약:
-    """2026-11-06 test-agent 재기동 감시 재현.
-
-    작업 25 는 pid 파일, 요청 파일, 계정값만 보았고 2분 뒤 작업 26 이 이전
-    worker 종료 확인을 더했다. 25 가 혼자 끝나 "재기동 확인" 을 올린 것이 사고다.
-    """
+    """An earlier watch covering only part of a thread's conditions finished alone and reported completion."""
 
     조건25 = "구치파치 재기동 확인 : bot.pid 값 변경, apply-request 소멸, claude_account taeil.kim"
     조건26 = "이전 worker 34667, 42173 종료를 ps 로 확인"
@@ -1612,7 +1538,6 @@ class Test같은_스레드_감시_완료_계약:
 
         def run(job: WatchJob, outcome: WatchOutcome) -> EngineResponse:
             본조건.append(job.condition)
-            # 합쳐진 감시 하나만 확인되고, 이전 worker 종료가 아직이라 미완료.
             return 응답(ok=True, body=WATCH_STILL_TAG)
 
         큐.시각["값"] += 10_000
@@ -1623,7 +1548,7 @@ class Test같은_스레드_감시_완료_계약:
     def test_뒤_감시가_열려_있으면_앞_감시는_조용히_닫힌다(
         self, 큐: 시계달린큐, database: Database,
     ) -> None:
-        # 병합 전에 이미 두 행이 열려 있던 경우(이전 버전이 쓴 행)를 직접 만든다.
+        # Builds the pre-merge case of two rows left open by an older version.
         앞 = 큐.enqueue("C1", "100.1", self.조건25, msg_ts="100.2")
         with database.connect() as 연결:
             연결.execute(
@@ -1686,8 +1611,7 @@ class Test같은_스레드_감시_완료_계약:
         assert "하나라도 확인하지 못했으면 끝나지 않은 것" in 지시
 
     def test_권한이_다른_앞_감시는_합치지_않는다(self, 큐: 시계달린큐) -> None:
-        # 감시 확인 턴은 행의 trust 로 돈다. 일반 사용자 조건을 소유자 행에 합치면
-        # 그 조건이 소유자 권한 턴에서 실행된다.
+        # A check turn runs at the row's trust, so merging a general condition into an owner row escalates it.
         from slack_cli_agent.auth.principal import TrustLevel
 
         큐.enqueue("C1", "100.1", self.조건25, msg_ts="100.2", trust=TrustLevel.GENERAL)
@@ -1714,7 +1638,7 @@ class Test같은_스레드_감시_완료_계약:
 
 
 class Test감시_기록의_모델별_사용량:
-    """A14 : 감시 확인도 엔진 호출이다. 모델별 집계에 들어가야 한다."""
+    """A watch check is an engine call too, so it has to show up in per-model usage."""
 
     def test_모델별_표와_세션을_남긴다(self, 큐) -> None:
         from slack_cli_agent.engine.base import ModelUsage
@@ -1732,7 +1656,7 @@ class Test감시_기록의_모델별_사용량:
         assert 기록["session_id"] == "ws1"
 
     def test_중복_판정_호출의_사용량도_따로_남긴다(self, 큐) -> None:
-        """판정 호출은 결과 행이 따로 없어 집계에서 빠졌다 (A14)."""
+        """The supersede call has no result row of its own, so it was missing from usage totals."""
         from slack_cli_agent.engine.base import ModelUsage
         from slack_cli_agent.observability.audit import ENGINE_SPEND_KIND
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
@@ -1769,9 +1693,7 @@ class Test감시_기록의_모델별_사용량:
 
 
 class Test추가보고대상:
-    """감시 조건이 자기 스레드 말고 다른 채널 스레드도 보고 대상으로 적으면,
-    읽기 전용 확인 턴 대신 실행기가 같은 보고를 거기에도 올린다.
-    2026-11-08 감시 35번이 "착수 글 스레드 게시는 이 턴 권한 밖" 으로 끝났다."""
+    """When a condition names another channel thread as a report target, the runner posts there, not the check turn."""
 
     조건 = (
         "재판정 결과를 C01EWFYL077 스레드와 test-weather-simul(C0CFYL69JDS) "
@@ -1814,7 +1736,7 @@ class Test추가보고대상:
         assert extra_report_targets(job) == []
 
     def test_확인만_하는_스레드는_보고_대상이_아니다(self) -> None:
-        """2026-11-10 감시 60번이 확인 대상으로 적은 외부 문의 스레드에 보고를 올렸다."""
+        """A thread named only as something to check once received a report."""
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.reliability.watchrunner import extra_report_targets
         job = WatchJob(
@@ -1836,8 +1758,7 @@ class Test추가보고대상:
 
 
 class Test감시보고통계푸터:
-    """2026-11-11 오너 지적 "시간측정을 말안하고": stats_footer 채널의 감시 보고도
-    본 답과 같은 걸린 시간·모델 푸터를 단다."""
+    """Watch reports in a stats_footer channel carry the same elapsed and model footer as the main reply."""
 
     @dataclass
     class 푸터채널(가짜채널설정):

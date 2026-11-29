@@ -1,5 +1,5 @@
-"""기본 처리 흐름(W4) 시험 : FlowSection, guard/pretool/plan_gate, 계획 블록 제거,
-serial_read_guard 거부 문구, 파이프라인의 PLAN_GATE 설정."""
+"""Default flow tests: FlowSection, guard/pretool/plan_gate, plan block removal,
+serial_read_guard rejection text, and the pipeline PLAN_GATE setting."""
 
 from __future__ import annotations
 

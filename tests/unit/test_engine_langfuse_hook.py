@@ -1,4 +1,3 @@
-"""N2: langfuse_hook 키가 Stop·SessionEnd 훅을 붙이는 조건 (sca-blrc.2)."""
 from __future__ import annotations
 
 import json

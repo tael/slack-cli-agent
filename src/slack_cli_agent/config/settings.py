@@ -208,7 +208,7 @@ class RuntimeSettings:
     # go out only there.
     owner_only_channels: frozenset[str] = frozenset()
 
-    # An upper bound, not a measured rate: the slow-request breakdown it feeds
+    # An upper bound, not an observed rate: the slow-request breakdown it feeds
     # is an approximation.
     assumed_tokens_per_sec: float = 40
 

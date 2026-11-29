@@ -49,14 +49,11 @@ _NOWATCH_LINE_RE = re.compile(r"^[ \t]*\[\[NOWATCH\]\][ \t]*$", re.MULTILINE)
 
 
 def watch_due_at(due: str | None) -> float | None:
-    """Turns a `[[WATCH@2026-09-26: ...]]` date into that day's 09:00 KST,
-    as an epoch timestamp.
+    """Turns a `[[WATCH@YYYY-MM-DD: ...]]` date into that day's 9am KST, as an epoch timestamp.
 
-    Only the date matters, not the hour — this deadline is never a
-    minute-precision commitment, just "sometime around the start of that
-    business day". A malformed date falls back to no deadline rather than
-    dropping the registration altogether; losing the promise entirely is
-    worse than checking it without a deadline.
+    Only the date matters, not the hour: the deadline means "around the start of
+    that business day". A malformed date falls back to no deadline, because losing
+    the promise entirely is worse than checking it without one.
     """
     if not due:
         return None
@@ -102,8 +99,8 @@ def distinct_watch_targets(a: str, b: str) -> bool:
 
 # Without the [[WATCH: ...]] tag nothing gets queued and no one actually
 # follows up, so this is caught in code instead of relying on the prompt alone.
-# The gap between the two groups is 60 characters on one line, so a condition
-# and an unrelated verb in a later paragraph don't pair up.
+# The two groups must meet on one line so a condition and an unrelated verb in
+# a later paragraph don't pair up.
 PROMISE_WITHOUT_WATCH_RE = re.compile(
     r"(지켜보|끝나면|완료되면|확인되면|반영되면|반영후|배포\s*후|결과가\s*나오"
     r"|나오는\s*대로|돌고\s*있|들어오는\s*대로|회신이\s*(들어오|오)|나오면)"

@@ -124,10 +124,7 @@ class Test실행자리컬럼:
 
 
 class Test활성감시멱등:
-    """파이프라인이 감시 행을 만든 뒤 워커가 원 작업을 완료하기 전에 죽으면,
-    reclaim 이 그 작업을 다시 큐에 넣고 재실행이 감시 행을 하나 더 만든다.
-    같은 작업에 감시가 둘 붙어 완료 보고가 두 번 나간다(sca-efe).
-    """
+    """If the worker dies after the pipeline created a watch row, reclaim requeues the job and the rerun would add a second watch."""
 
     def test_같은_메시지에_활성_감시가_둘_안_생긴다(self, database) -> None:
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
@@ -200,7 +197,6 @@ class Test활성감시멱등:
         assert db.connect().execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
 
     def test_활성_감시가_있는지_묻는다(self, database) -> None:
-        """reclaim 이 표식을 고를 때 이 값을 본다(sca-o1e)."""
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         q = WatchJobQueue(database, now=lambda: 1000.0)
@@ -214,9 +210,6 @@ class Test활성감시멱등:
 
 
 class Test감시기한컬럼:
-    """due_at — bot.py:10769-10783, 10823-10866 상당. 기한 전에는 확인하지
-    않고, 기한 뒤 나이 계산도 기한부터 센다."""
-
     def test_due_at컬럼이있다(self, database) -> None:
         assert "due_at" in 컬럼목록(database.connect())
 
@@ -272,9 +265,7 @@ class Test감시기한컬럼:
         assert len(q.due(now=1000.0, min_gap=0.0)) == 1
 
     def test_포기_나이는_기한부터_센다(self, database) -> None:
-        """bot.py:11028-11030 — 기한이 있으면 생성 시각이 아니라 기한이 지난
-        시간으로 수명을 잰다. 기한 전까지 기다린 시간이 포기 유예를 깎으면
-        안 된다."""
+        """A job with a due time ages from that deadline, not from creation."""
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         q = WatchJobQueue(database, now=lambda: 1000.0)
@@ -295,9 +286,6 @@ class Test감시기한컬럼:
 
 
 class Test같은대상_감시_교체:
-    """bot.py:10834-10845 — 같은 스레드에서 같은 대상을 보는 활성 감시는
-    새 등록이 들어오면 교체된다."""
-
     def test_같은_스레드_같은_대상이면_기존_건이_닫히고_새_건으로_바뀐다(self, database) -> None:
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 

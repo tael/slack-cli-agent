@@ -1,13 +1,12 @@
-"""동봉한 엔진 settings 본보기와 그것을 까는 명령.
+"""Bundled engine settings template and the command that installs it.
 
-settings 는 운영물이라 저장소에 없고, 없으면 엔진이 빈 조각으로 돌아
-permissions.deny 가 하나도 안 걸린다(sca-j2zp). 본보기 내용이 실제로
-load_settings_file 의 모양 검증을 통과하는지, 깐 뒤 합친 결과에 deny 가
-남는지를 손 확인이 아니라 여기서 본다.
+Settings are operational files absent from the repo; without them the engine runs with an
+empty fragment and no permissions.deny applies. These tests check that the template passes
+load_settings_file shape validation and that deny survives the merge.
 
-원본 runtime/bot-settings*.json 을 그대로 쓰면 안 되는 이유도 함께 건다 -
-그 파일의 PreToolUse 훅은 원본 고정 경로의 progress_hook.py 를 인자 없이
-부르는데, 이 판은 요청마다 진행 훅을 따로 붙이므로 둘 다 실행된다.
+The original runtime/bot-settings*.json must not be reused: its PreToolUse hook calls
+progress_hook.py at a fixed path with no args, while this version attaches a progress hook
+per request, so both would run.
 """
 
 from __future__ import annotations
@@ -82,9 +81,8 @@ class Test본보기내용:
         assert any("secret" in 항목 for 항목 in deny)
 
     def test_신뢰와_운영자전권_덧씌움은_claude_디렉터리만_막는다(self) -> None:
-        """~/.claude 전체 읽기 차단은 공통에 두면 소유자 턴의 세션 기록·memory
-        읽기까지 막는다(덧씌움은 deny 를 빼지 못한다). 그래서 소유자 밖 수준
-        덧씌움으로 옮겼다 (2026-11-09). 둘 다 그 한 줄만 든다."""
+        """Blocking ~/.claude reads in the common layer would also block the owner's session
+        records and memory (an overlay cannot remove a deny), so it lives in the non-owner overlays."""
         for 이름 in (신뢰, 운영자전권):
             assert load_settings_file(_ASSET_DIR / 이름) == {
                 "permissions": {"deny": ["Read(~/.claude/**)"]}
@@ -188,10 +186,8 @@ class Test합친결과:
 
 
 class Test까다로운_경로:
-    """따옴표·백슬래시·개행이 든 상태 경로에서도 JSON 이 깨지지 않는다(sca-pp19).
-
-    자리표시자를 원문 문자열에 그대로 끼워 넣으면 이런 글자가 JSON 문법을
-    깨뜨린다. 값 단위로 치환해야 한다.
+    """Placeholders must be substituted per value; splicing into raw text breaks JSON on
+    quotes, backslashes and newlines.
     """
 
     @pytest.mark.parametrize(
@@ -219,8 +215,8 @@ class Test까다로운_경로:
 
 
 class Test어긋남점검:
-    """install() 은 이미 있는 파일을 건너뛰므로 본보기를 고쳐도 도는 봇에는 안
-    들어간다. check() 가 그 차이를 보고하는지 본다 (2026-11-18 신지 사례)."""
+    """install() skips existing files, so fixing the template never reaches a running bot;
+    check() must report that drift."""
 
     def test_막_깐_상태는_어긋남이_없다(self, tmp_path: Path) -> None:
         상태 = tmp_path / ".shinji"

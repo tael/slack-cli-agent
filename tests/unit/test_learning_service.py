@@ -1,8 +1,6 @@
-"""LearningService — 관리 명령이 호출할 상위 진입점.
+"""LearningService — single entry point for admin commands.
 
-원본 bot.py 의 show_proposal()/apply_learning()/revert_learning() 을 하나로
-묶는다. 세 함수 모두 사람에게 보낼 메시지 문자열을 돌려주는 계약이었다 — 그
-계약을 그대로 옮긴다. admin/ 은 이 서비스 하나만 호출하면 된다.
+Show, apply and revert each return the message string to send to a person.
 """
 
 from __future__ import annotations

@@ -441,13 +441,11 @@ class SelfConfigSection(PromptSection):
 class MemoryPathSection(PromptSection):
     """Names the path a memory file is written to.
 
-    2026-11-19 신지: told to remember something, the turn called Write on
-    `~/.claude/projects/<slug>/memory/...` — the path Claude Code's own prompt
-    gives — which Write and Bash refuse in dontAsk mode on any `.claude`
-    component (실측 2026-09-19). The turn then reported the refusal as a
-    permission problem. StatePaths.memory holds the same files (the engine-side
-    path is a symlink to it, engine/claude.py prepare()), so the writable path
-    is named here rather than left in one bot's persona file.
+    Write and Bash refuse any path with a `.claude` component in dontAsk mode,
+    so the path Claude Code's own prompt gives is unusable here.
+    StatePaths.memory holds the same files (the engine-side path is a symlink
+    to it, engine/claude.py prepare()), so the writable path is named here
+    rather than left in one bot's persona file.
 
     Owner turns only: a general turn carries no write tools, so the path would
     only invite a write that fails. Aside turns (postmortem, debug trace,
@@ -485,8 +483,8 @@ class PeerRecoverySection(PromptSection):
     A downed bot cannot report its own death, so the owner asks the survivor,
     which must then look at the peer's state, pid and logs and restart it. Giving
     write permission without this note is not enough: the model otherwise assumes
-    everything outside its own state dir is blocked and never tries (mametchi
-    peer_recovery_note, bot.py:2614). Shown only when the mechanism is open to
+    everything outside its own state dir is blocked and never tries.
+    Shown only when the mechanism is open to
     the owner — a general user must not learn how to reach into the peer's files.
     The peer's locations are org-specific and come from the profile; the wording
     is common code.
@@ -674,9 +672,11 @@ class AskerSection(PromptSection):
         return note
 
     def _bot_asker_note(self, ctx: CompositionContext) -> str:
-        """bot.py:2005-2028 `peer_asker_note`. Kept short on purpose — the
-        other bot can look up the same things this one can, so there is no
-        need to explain anything at length."""
+        """The note for a turn another bot asked for.
+
+        Kept short on purpose — the other bot can look up the same things this
+        one can, so there is no need to explain anything at length.
+        """
         who = ctx.asker_name or "이름 모르는 봇"
         note = (
             f"\n\n지금 말을 건 것은 {who} 다. 사람이 아니라 소유자가 함께 돌리는 "
@@ -762,8 +762,8 @@ class AirflowSection(PromptSection):
     """AIRFLOW_NOTE for a speaker the channel lists under `airflow_admins`.
 
     Placed after AuthoritySection on purpose: the guards before it close off
-    infrastructure talk, so this note has to come later to win (mametchi
-    bot.py build_system_prompt). Skipped during postmortem/debug/format-review:
+    infrastructure talk, so this note has to come later to win.
+    Skipped during postmortem/debug/format-review:
     those only look back and carry no tool to change anything.
     """
 
@@ -814,8 +814,8 @@ class AdvisorSection(PromptSection):
 
     Only for a speaker who gets the Agent tool -- the owner or a channel
     operator. Given the note without the tool, the model writes that it
-    consulted an advisor it could not call (mametchi bot.py
-    build_system_prompt). Skipped during postmortem/debug/format-review like
+    consulted an advisor it could not call. Skipped during
+    postmortem/debug/format-review like
     WatchSection. The matching Stop-hook judgement reads ADVISOR_CHANNELS,
     which the pipeline fills from the same channels.json key.
     """
@@ -834,7 +834,7 @@ class AdvisorSection(PromptSection):
 class AskSection(PromptSection):
     """Tells the engine how to set the `[[ASK]]` marker.
 
-    Ports bot.py:1507's ASK_TAG convention (2026-09-19): a short approval
+    A short approval
     ("좋아", "네", "ㅇㅇ") only reads as an answer to a pending decision, not
     a stray reaction, when the bot's own last turn actually asked for one —
     and a question-mark check alone misses the plain-statement phrasing this
@@ -846,13 +846,9 @@ class AskSection(PromptSection):
     WatchSection — those turns only look back, nothing there is a new
     decision to wait on.
 
-    Not yet wired into any profile's section list — see
-    `core/application.py`'s `_prompt_sections()`, which composition root
-    this change doesn't touch.
-
-    Left out in a chat channel: mametchi carried the marker rule only in
-    WATCH_NOTE, which every turn here gets too, and this longer note with its
-    work-approval example was not in the old chat prompt (2026-11-10 비교).
+    Left out in a chat channel: WATCH_NOTE, which every turn gets, already
+    carries the marker rule, and this longer note's work-approval example
+    only steers small talk.
     """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
@@ -865,14 +861,12 @@ class AskSection(PromptSection):
 class WorkStyleSection(PromptSection):
     """WORK_STYLE_NOTE: explore, write one script, run it once, summarise.
 
-    Measured 2026-11-08 (42 guchipachi requests): median 13 model turns per
-    request at 4.8s each, and 85% of tool-calling responses made one call.
     Each response is one more round trip, so multi-step lookups are asked to
     go into one script run once, and independent calls into one response.
     Kept to a few lines on purpose: the prompt is resent every turn.
-    Skipped during postmortem/debug/format-review, which only look back,
-    and in a chat channel: mametchi's chat prompt had no work-style note,
-    and its script-and-SQL steps steer small talk toward lookups.
+    Skipped during postmortem/debug/format-review, which only look back, and
+    in a chat channel, where its script-and-SQL steps steer small talk toward
+    lookups.
     """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
@@ -916,8 +910,7 @@ FLOW_DELEGATION_SLOT = "FLOW_DELEGATION"
 class FlowSection(PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
-    2026-11-06..10 guchipachi: of 43 sessions with 30+ tool calls, 3 used a
-    lookup subagent. The note tells the model to follow the `[작업 순서]`
+    The note tells the model to follow the `[작업 순서]`
     plan the engine makes (guard/plan_start) and plan_gate injects, and hands
     a branch of 3+ calls to Agent(subagent_type="lookup"|"analyst") -- the
     delegation lines (flow_delegation_note.md) only on a turn whose tool list
@@ -944,11 +937,12 @@ class FlowSection(PromptSection):
 
 
 class AttachmentSection(PromptSection):
-    """Tells the engine what got attached to this turn: bot.py:4699-4712's
-    attachment_note ported. Attachments are downloaded and their local path
-    lands on RequestContext.files, but nothing used to read that field back
-    out into the prompt -- the engine answered without knowing a file had
-    even arrived (sca-q45r)."""
+    """Tells the engine what got attached to this turn.
+
+    Attachments are downloaded and their local path lands on
+    RequestContext.files; without this section the engine answers without
+    knowing a file arrived at all.
+    """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return not ctx.request_header and self.has_content(ctx)
@@ -994,10 +988,10 @@ class AttachmentSection(PromptSection):
 class ThreadCoordsSection(PromptSection):
     """Writes the live conversation's Slack coordinates into the prompt so a
     tool that uploads a file or image can be handed channel + thread_ts
-    verbatim. mametchi's thread_coords (bot.py:1819): without these in the
-    prompt the model couldn't call the uploading tool and fell back to a tool
-    that only made the file -- 2026-09-22 a Mermaid diagram rendered twice and
-    was never posted. The coord line itself must not be echoed into the reply.
+    verbatim. Without these in the prompt the model can't call the uploading
+    tool and falls back to one that only makes the file, so the result is
+    rendered but never posted. The coord line itself must not be echoed into
+    the reply.
     """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
@@ -1138,14 +1132,13 @@ _ACTING_TOOLS_SHOWN = 8
 
 
 class TurnTierSection(PromptSection):
-    """States this turn's permission tier on every turn (A12, mametchi
-    turn_tier_note bot.py:820).
+    """States this turn's permission tier on every turn.
 
-    The model only sees the tools it got, so it read a tool out of this
-    turn's reach as one that does not exist and wrote "there is no way",
-    which a colleague then repeated as fact (2026-10-14). The system prompt
-    is resent each turn (codex replays it inside a resumed prompt), so a
-    tier change between turns of one thread reaches the model.
+    The model only sees the tools it got, so without this it reads a tool out
+    of this turn's reach as one that does not exist and answers "there is no
+    way". The system prompt is resent each turn (codex replays it inside a
+    resumed prompt), so a tier change between turns of one thread reaches the
+    model.
     """
 
     _RULE = "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다"

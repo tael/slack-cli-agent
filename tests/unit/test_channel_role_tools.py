@@ -1,6 +1,5 @@
 """A9 — 채널 역할 키(operators, operator_full, airflow_admins, extra_tools)를 도구 축에 연결한다.
 
-기준은 마메치 bot.py build_command 의 분기다.
 - operators 채널의 비소유자는 프로필의 operator_tools 를 받되 맨 Bash·Edit·Write·NotebookEdit 는 빠진다
 - operator_full 채널의 operator 에게만 그 맨 이름이 돌아온다
 - airflow_admins 에 적힌 사람은 airflow 래퍼 Bash 하나를 받는다

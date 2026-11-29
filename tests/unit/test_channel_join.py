@@ -1,10 +1,4 @@
-"""등록 채널 자동 참여 (G3).
-
-마메치는 기동할 때 channels.json 에 `"join": true` 인 채널에 conversations.join
-을 불렀다 (bot.py join_registered_channels). 봇을 채널에서 내보내도 재기동하면
-다시 들어간다. 이관 전 코어에는 이 호출이 0건이라 data-support 처럼 join 으로
-들어간 채널은 한 번 빠지면 돌아오지 않았다.
-"""
+"""Startup auto-join of registered channels: without it, a channel the bot was removed from never returns."""
 
 from __future__ import annotations
 
@@ -63,7 +57,7 @@ def test_join_참인_채널에만_참여한다() -> None:
 
 
 def test_문자열이나_숫자는_참여로_읽지_않는다() -> None:
-    """"false" 같은 문자열이 참으로 읽혀 원치 않는 채널에 들어가지 않게 한다."""
+    """A truthy string such as "false" would otherwise join channels that never opted in."""
     assert wants_join(_config("C1", join=True))
     assert not wants_join(_config("C1", join="false"))
     assert not wants_join(_config("C1", join=1))

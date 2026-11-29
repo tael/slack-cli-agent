@@ -1,9 +1,7 @@
-"""상태 스냅샷 기록 시험.
+"""State snapshot writing tests.
 
-원본 `bot.py` 의 `state_snapshot()`/`write_state_snapshot()` 을 이관한다.
-프로세스 메모리에만 있는 값(대기줄, 소켓 오류 이력, 캐치업 대기)을 파일로
-내려 적어 밖에서 볼 수 있게 하는 기능이다. 원본은 전역 변수를 직접 읽었으나
-여기서는 값을 제공하는 쪽을 `SnapshotSource` 뒤로 감춰 주입받는다.
+In-memory values (queue, socket error history, catchup wait) are written to a file
+for outside viewing; the value provider is injected behind `SnapshotSource`.
 """
 
 from __future__ import annotations
@@ -177,10 +175,10 @@ class TestStateSnapshotWriter:
 
 
 class Test측정_불가와_0을_구분한다:
-    """스냅샷을 쓰는 프로세스에 소켓이 없으면 오류 건수는 0 이 아니라 미계측이다.
+    """Without a socket in the snapshot-writing process the error count is None (unknown), not 0.
 
-    소켓은 접수기 프로세스에만 있는데 스냅샷은 워커가 쓴다. 0 으로 적으면
-    "오류가 없었다" 와 "셀 수 없었다" 가 같은 값이 된다(sca-qi5.3).
+    The socket lives only in the receiver process while a worker writes the snapshot;
+    0 would make "no errors" and "could not count" the same value.
     """
 
     def test_오류_이력이_None이면_건수도_None이다(self) -> None:

@@ -1,12 +1,7 @@
-"""슬랙 앱 매니페스트 계약.
+"""Slack app manifest contract.
 
-이 시험이 있는 이유는 sca-1v7 이다. 세 봇의 DM 이 꺼져 있었는데 코드는
-정상이었고 단위 시험도 전부 통과했다. 결함이 슬랙 앱 설정에 있어서 코드를
-보는 시험으로는 닿지 않는 자리였다.
-
-매니페스트 정본을 저장소에 두고 그 정본에 계약을 걸면, 적어도 "우리가
-의도한 설정" 쪽은 시험이 지킨다. 실제 앱과 정본이 어긋났는지는 네트워크가
-필요해 `slack-app.py diff` 가 따로 본다.
+Checks the canonical manifests in the repo; drift against live apps needs the network and is covered by `slack-app.py
+diff`.
 """
 
 from __future__ import annotations
@@ -49,8 +44,7 @@ class TestManifestContract:
         assert ManifestContract().violations(AppManifest(_온전한_매니페스트())) == []
 
     def test_app_home_이_통째로_없으면_잡는다(self) -> None:
-        """sca-1v7 에서 실제로 난 형태다. 슬랙은 이 항목이 없으면 Messages
-        탭을 끈 것으로 보고, 그러면 소유자가 DM 입력창을 못 연다."""
+        """Slack treats a missing app_home as the Messages tab being off, so the DM input cannot be opened."""
         data = _온전한_매니페스트()
         del data["features"]["app_home"]
         위반 = ManifestContract().violations(AppManifest(data))
@@ -82,9 +76,7 @@ class TestManifestContract:
         assert any(scope in v for v in ManifestContract().violations(AppManifest(data)))
 
     def test_username_이_ASCII_가_아니면_잡는다(self) -> None:
-        """apps.manifest.export 는 한글 username 을 그대로 내주는데
-        apps.manifest.update 는 bad_username 으로 거부한다. export 한 것을
-        되돌려 보내는 흐름이 여기서 막힌다 (sca-1v7 에서 실제로 났다)."""
+        """apps.manifest.export returns a non-ASCII username but apps.manifest.update rejects it with bad_username."""
         data = _온전한_매니페스트()
         data["features"]["bot_user"]["display_name"] = "아스카"
         assert any("display_name" in v for v in ManifestContract().violations(AppManifest(data)))
@@ -149,9 +141,6 @@ class Test저장소정본:
         assert {k: v for k, v in 나쁨.items() if v} == {}
 
     def test_정본들의_정책_필드가_전부_같다(self) -> None:
-        """봇마다 다른 것은 이름과 설명뿐이어야 한다. 실제로 rei 만
-        assistant_thread_started 가 있었고 나머지 둘은 없었다 (sca-4zy).
-        템플릿도 함께 본다 - 새 봇이 다른 정책으로 태어나면 같은 일이 난다."""
         지문 = {
             p.name: AppManifest.from_path(p).policy_fingerprint()
             for p in [*_정본_경로들(), SLACK_APPS / "_template.json"]
@@ -172,13 +161,6 @@ class Test저장소정본:
 
 
 class Test템플릿렌더링:
-    """새 봇의 매니페스트를 만드는 자리.
-
-    이 로직이 셸 안에 있으면 시험이 닿지 않아, 템플릿을 안 쓰고 매니페스트를
-    다시 손으로 쓰는 변경이 조용히 들어간다. 실제로 그래서 봇마다 설정이
-    갈렸다 (sca-4zy).
-    """
-
     def test_이름_두_자리를_각각_채운다(self, tmp_path: Path) -> None:
         template = tmp_path / "t.json"
         template.write_text(
@@ -240,9 +222,7 @@ class TestManifestDiff:
         ) == []
 
     def test_슬랙이_채우는_필드는_차이가_아니다(self) -> None:
-        """슬랙은 우리가 안 적은 필드를 채워서 내준다. 그것을 차이로 세면
-        매번 차이가 나와 이 명령을 아무도 안 보게 된다. 허용 목록에 있는
-        경로만 그렇게 다룬다(sca-ce2)."""
+        """Slack fills fields we never wrote; only allowlisted paths are ignored as differences."""
         원격 = _온전한_매니페스트()
         원격["settings"]["org_deploy_enabled"] = False
         원격["display_information"]["long_description"] = "슬랙이 붙인 것"
@@ -285,8 +265,6 @@ class TestManifestDiff:
         assert "features.app_home.새로_생긴_설정" in 차이
 
     def test_허용_목록이_실측에_근거한다(self) -> None:
-        """2026-09-17 실측 — 세 앱의 live 매니페스트를 정본과 대조하니 원격에만
-        있는 키가 0건이었다. 목록을 넓히려면 그때 그 실측을 다시 한다."""
         assert set(ManifestDiff.SLACK_FILLED_PATHS) == {
             "settings.org_deploy_enabled",
             "display_information.long_description",
@@ -300,7 +278,6 @@ class TestManifestDiff:
         assert "features.app_home.messages_tab_enabled" in 차이[0]
 
     def test_정본에_있는_키가_원격에_없으면_잡는다(self) -> None:
-        """sca-1v7 이 실제로 이 형태다. app_home 이 통째로 없었다."""
         원격 = _온전한_매니페스트()
         del 원격["features"]["app_home"]
         차이 = ManifestDiff().differences(AppManifest(_온전한_매니페스트()), AppManifest(원격))

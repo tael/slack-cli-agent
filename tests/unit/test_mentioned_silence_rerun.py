@@ -1,4 +1,4 @@
-"""직접 멘션 받은 말의 침묵 재실행과 현재 줄 머리 수신자 (2026-11-10)."""
+"""Silence rerun for directly mentioned messages, and head-of-line recipient."""
 
 from slack_cli_agent.core.pipeline import should_rerun_mentioned_silence
 from slack_cli_agent.slack.mentions import CalledNames

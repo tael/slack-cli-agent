@@ -1,10 +1,3 @@
-"""잡담 채널 지침과 입력을 구 마메치(bot.py)와 같게 되돌린다 (2026-11-10).
-
-엔진을 옮긴 뒤 잡담 채널(mode=chat 또는 chat=active) 답이 짧고 업무투로 바뀌었다.
-구 봇 지침과 대조해 갈린 지점을 항목별로 시험한다. 봇 멘션 가드는
-test_application.py 의 Test잡담채널봇멘션 에 있다.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -48,7 +41,6 @@ def _loader(tmp_path: Path) -> KnowledgeLoader:
 
 
 class Test학습줄:
-    """구 봇 load_persona(bot.py:3596)는 학습 줄을 어느 채널에서나 실었다."""
 
     def test_잡담_채널은_학습_줄을_싣는다(self, tmp_path: Path) -> None:
         text, _ = _loader(tmp_path).knowledge_selection("잡담", "점심 추천", chat=True)
@@ -95,7 +87,6 @@ class Test늘싣는스킬지식:
 
 
 class Test지목안된말기준:
-    """구 봇 silence_rule + CHAT_GUIDE (bot.py:2434-2507)와 같은 문구."""
 
     def _render(self, level: str) -> str:
         return SilenceRuleSection().render(_ctx(unaddressed=True, chat_level=level))

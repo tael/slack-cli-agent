@@ -96,8 +96,8 @@ class TimeBreakdownCalculator:
     A gap right after tool_use ending in tool_result is tool execution. For other
     assistant-turn gaps, output_tokens / assumed_tokens_per_sec estimates the upper
     bound of time explained by token generation (thinking); the remainder is plain
-    wait. Gaps with unknown token counts are all plain wait — this is an approximation,
-    not a measurement. Wait time inside a gap detect_retries() flags as a retry is
+    wait. Gaps with unknown token counts are all plain wait — this is an estimate,
+    not an exact split. Wait time inside a gap detect_retries() flags as a retry is
     booked separately, since it's neither thinking nor network latency but time lost
     re-issuing an aborted request.
     """

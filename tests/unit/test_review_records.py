@@ -1,13 +1,8 @@
-"""review/records.py 특성화 테스트.
+"""Tests for review/records.py: clean_excerpt() and AnswerRecordFinder.
 
-원본 bot.py 의 clean_excerpt(), find_answer_record() 를
-옮긴 clean_excerpt() 와 AnswerRecordFinder 를 검증한다.
-clean_excerpt 의 기대값은 원본 함수를 AST 추출해 실제로 실행해서 얻었다.
-
-find_answer_record() 원본은 audit.jsonl 을 뒤에서 4000줄 읽어 channel 이
-같고 answer 필드가 있는 기록만 추려 최신 순으로 본문 대조하고, 못 찾으면
-같은 스레드의 마지막 성공 기록으로 물러선다. 여기서는 jsonl 대신 audit
-DB 테이블(kind='request')을 조회해 같은 알고리즘을 재현한다.
+The finder keeps records of the same channel that have an answer, compares bodies
+newest first, and falls back to the thread's last successful record. It reads the
+audit DB table (kind='request').
 """
 
 from __future__ import annotations
@@ -51,8 +46,7 @@ class Test답변기록찾기:
         assert rec["model"] == "m2"
 
     def test_본문도시각도안맞으면같은스레드기록으로물러서지않는다(self, database, tmp_path) -> None:
-        """2026-10-19 사례 : 미리보기가 안 맞아 스레드 마지막 기록으로 물러섰고,
-        서식 점검이 그 다른 답의 원문으로 지목한 메시지를 덮어썼다."""
+        """A preview mismatch must not fall back to the thread's last record, which would overwrite another answer's source message."""
         finder, audit = self._finder(database, tmp_path)
         audit.record_request(
             channel="C1", thread_ts="T1", message_ts="1.1", session_id="s1",
@@ -84,7 +78,6 @@ class Test답변기록찾기:
 
 
 class Test답변기록찾기_정렬:
-    """2026-10-19 판 find_answer_record 와 같은 규칙을 검증한다."""
 
     def _audit(self, database, tmp_path, clock):
         return AuditLog(database, tmp_path / "audit.jsonl", now=lambda: clock[0])

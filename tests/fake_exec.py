@@ -1,9 +1,8 @@
 """Fake executables for tests.
 
 macOS assesses every newly created executable on its first exec, one at a time
-system-wide (measured 2026-11-17: 24 new scripts in parallel 2.13s, 24 symlinks to
-an already-run script 0.01s). Fresh fakes per test made xdist workers queue on
-that check. Each fake is therefore a symlink to one pre-run launcher that execs the
+system-wide, so fresh fakes per test make xdist workers queue on that check.
+Each fake is therefore a symlink to one pre-run launcher that execs the
 fake's body file with /bin/bash, so pid and signal handling belong to the body.
 """
 

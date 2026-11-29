@@ -1,9 +1,4 @@
-"""그림자 평가 (G4, bot.py shadow_loop).
-
-원본 채널의 새 최상위 질문을 그림자 채널에 링크로 올리고, 원본 스레드의
-실제 답을 보지 않고 답한다. 다음 날 실제 답과 대조해 판정한다. 원본
-채널에는 아무것도 쓰지 않는다.
-"""
+"""Shadow evaluation answers a source question blind and never writes to the source channel."""
 
 from __future__ import annotations
 
@@ -160,7 +155,6 @@ def test_새_질문은_링크와_블라인드_답으로_게시된다(tmp_path: P
     assert "before:2026-11-02" in prompts[0] and "people-support" in prompts[0] and "이름U1" in prompts[0]
     assert service._store.item(SOURCE, Q_TS)["status"] == "answered"
     assert service._store.seen(SOURCE) == Q_TS
-    # 원본 채널에는 쓰지 않는다
     assert all(ch == TARGET for ch, _, _ in posts)
     service.tick(_slot)
     assert len(posts) == 2
@@ -356,7 +350,6 @@ def test_그림자_턴의_effort_는_원본_글로_오르지_않는다(tmp_path:
 
 
 def test_그림자_턴의_모델별_사용량을_감사에_남긴다(tmp_path: Path) -> None:
-    """A14 : 그림자 답변과 판정도 엔진 호출이라 모델별 집계에 들어가야 한다."""
     from types import SimpleNamespace
 
     from slack_cli_agent.engine.base import MODEL_USAGE_KEY, ModelUsage

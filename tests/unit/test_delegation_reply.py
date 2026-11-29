@@ -1,9 +1,6 @@
-"""위임한 봇이 받은 회신 글에만 실행 도구를 붙이는 동작 (마메치 delegation.lookup_reply).
-
-마메치는 구치파치에게 일을 넘기고, 구치파치는 결과를 마메치에게 회신한다. 회신
-턴이 읽기 전용이면 마메치가 후속 실행을 못 한다(2026-11-08 오너 "마메치 턴도
-권한이 있어야해"). 그렇다고 구치파치 원장의 아무 행이나 받으면 구치파치가 넘긴
-일반 위임까지 열린다. 회신 행이고, 그 origin_ts 가 내가 그 봇에게 넘긴 글일 때만 연다.
+"""A delegated bot's reply gets execution tools only when the row is a reply whose
+origin_ts is a post I handed to that bot. Accepting any ledger row would also
+open the other bot's ordinary delegations.
 """
 
 from __future__ import annotations

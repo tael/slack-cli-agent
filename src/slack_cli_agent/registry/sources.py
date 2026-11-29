@@ -19,14 +19,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .common import (
-    Rejection,
     RegistryError,
+    Rejection,
     check_capability_names,
     check_keys,
     check_name,
     optional_bool,
-    require_list,
     reject_secret,
+    require_list,
     require_text,
     scan_directory,
 )

@@ -1,8 +1,8 @@
-"""프로필이 비밀값을 들고 있지 않게 하는 간접 표기 (sca-dn4).
+"""Indirect references keep secrets out of the profile.
 
-MCP 서버의 env 는 프로필이 자격을 나르는 유일한 자리다. 로드 시 토큰 검사가
-그 자리를 면제하므로, 평문으로 적으면 웹 콘솔이 읽고 다시 저장하는 파일에
-그대로 남는다.
+MCP server env is the only place a profile carries credentials, and the load-time
+token check exempts it, so plaintext there would persist in the file the web
+console reads and re-saves.
 """
 
 from __future__ import annotations

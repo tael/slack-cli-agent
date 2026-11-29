@@ -1,7 +1,6 @@
 """Claude 계정 파일을 매 턴 다시 읽어 토큰을 고르는 동작 시험.
 
-2026-11-07 : 봇 계정과 개인 계정을 한도에 따라 자동으로 바꾸려면 재기동 없이
-계정 파일 하나만 바꿔 다음 턴에 반영돼야 한다.
+Switching accounts must take effect on the next turn by editing one file, without a restart.
 """
 
 from __future__ import annotations
@@ -62,9 +61,7 @@ def test_계정_변수는_자식_환경에_넘기지_않는다(tmp_path):
 
 
 def test_이번_턴에_고른_계정_이름을_자식_환경에_넘긴다(tmp_path):
-    """봇 턴의 셸이 다시 띄운 claude 는 Claude Code 가 토큰 변수를 지운 환경에서
-    돈다. 셸 claude 래퍼가 계정 이름으로 같은 토큰을 고르게 이름을 넘긴다
-    (2026-11-09 마메치 sca 전환 준비)."""
+    """Claude Code strips the token variable for child shells, so the account name is passed for the wrapper to re-pick it."""
     src = _source(tmp_path, "personal")
     policy = _policy()
     assert policy.build(src)["CLAUDE_ACCOUNT"] == "personal"

@@ -242,8 +242,9 @@ class TestSessionManagerRetryPolicy:
         assert mgr.should_retry_with_new_session("usage_limit") is False
 
     def test_보장_미충족도_재시도하지_않는다(self, manager) -> None:
-        """엔진의 보장은 세션을 새로 열어도 그대로다. 같은 자리에서 또 막힌다
-        (sca-5sc)."""
+        """A new session does not change the engine's guarantee, so it would block again at
+        the same point.
+        """
         mgr, _clock = manager
         assert mgr.should_retry_with_new_session("capability_unmet") is False
 

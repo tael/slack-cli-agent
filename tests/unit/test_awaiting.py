@@ -1,8 +1,6 @@
-"""답 대기 중 상태 저장소 — session/awaiting.py.
+"""Awaiting-reply state store (session/awaiting.py).
 
-bot.py:1513-1518, 8281-8312 의 AWAITING_FILE/set_awaiting/is_awaiting 상당.
-재기동을 넘겨 "이 스레드는 답을 기다리는 중" 이라는 상태가 남아야 짧은
-승인("좋아")이 몇 시간 뒤에 와도 맞장구로 버려지지 않는다.
+The state must survive restarts so a short approval arriving hours later is not dropped as chatter.
 """
 
 from __future__ import annotations
@@ -45,8 +43,6 @@ class Test기본동작:
         assert store.is_awaiting("C1", "999.9") is False
 
     def test_다시_표시하면_덮어쓴다(self, store: SqliteAwaitingStore) -> None:
-        """답을 낼 때마다 덮어쓴다 — 별도로 지우는 경로가 필요 없다는 것이
-        bot.py 의 set_awaiting 과 같은 설계다."""
         store.set_awaiting("C1", "111.1", True)
         store.set_awaiting("C1", "111.1", True)
         assert store.is_awaiting("C1", "111.1") is True
@@ -61,8 +57,6 @@ class Test기본동작:
 
 
 class Test만료:
-    """bot.py:1517 AWAITING_MAX_AGE_SEC — 24시간 지난 표시는 무시한다."""
-
     def test_기본_수명은_24시간이다(self, database) -> None:
         from slack_cli_agent.session.awaiting import DEFAULT_AWAITING_MAX_AGE_SEC
 

@@ -1,4 +1,3 @@
-"""2026-11-10 : 구치파치 말투를 명사형 요약체로 바꾸면서 판정 정규식이 명사형 문장도 잡는지 확인한다."""
 import pytest
 
 from slack_cli_agent.guard import finish_review as f

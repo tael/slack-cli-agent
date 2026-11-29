@@ -1,8 +1,6 @@
-"""설치본 코드가 바뀌면 감독이 스스로 재기동을 요청한다 (2026-11-12).
+"""The supervisor requests a restart on its own when the installed code changes.
 
-마메치는 데이전트와 같은 editable 설치본을 쓰지만 갱신 뒤 재기동하는 장치가
-없어 워커가 옛 코드로 계속 돌았다. 감독이 설치본 HEAD 를 지켜보다가 main 에서
-깨끗하게 바뀌었을 때만 apply-request 를 쓴다.
+It watches the installed HEAD and writes apply-request only after a clean change on main.
 """
 
 from __future__ import annotations
@@ -155,8 +153,7 @@ class 시계:
 
 
 def test_진행_중_작업이_있으면_요청을_미루고_유휴가_되면_쓴다(tmp_path: Path) -> None:
-    """요청을 쓰면 워커가 집기를 멈추고 TERM 이 긴 턴을 끊는다(11-07..11-13 턴 4건
-    2,981초 손실). 그래서 진행 중 작업이 0일 때만 쓴다."""
+    """Writing the request makes the worker stop picking up work and TERM cuts long turns, so write only when nothing is in flight."""
     git = 가짜git()
     clock = 시계()
     running = {"n": 2}

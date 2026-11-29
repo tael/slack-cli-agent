@@ -339,9 +339,9 @@ def _within_budget(
     behind it are still considered. File order is alphabetical, not a
     priority, so one oversized file must not cost everything after it.
 
-    The size measured is the rendered text, headers and blank lines included.
-    Counting document bodies alone let the omission note push the result past
-    the budget it was supposed to keep.
+    The size compared against the budget is the rendered text, headers and blank
+    lines included. Counting document bodies alone let the omission note push the
+    result past the budget it was supposed to keep.
     """
     if budget is None:
         return list(documents), []

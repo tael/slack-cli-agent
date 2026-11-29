@@ -1,9 +1,8 @@
-"""C2 — 봇이 리치 블록으로 보낸 요청은 미리보기가 아니라 본문 전체를 읽는다.
+"""Requests a bot sends as rich blocks are read in full, not from the preview.
 
-markdown 블록으로 올린 글의 text 는 알림용 미리보기 한 줄이다. 그대로 넘기면
-상대 봇이 보낸 표와 목록이 빠진 토막만 보고 답한다. 마메치 bot.py 는 봇
-발신 요청의 text 를 event_body 로 바꾼다. 링크 언퍼얼 폴백도 첨부의 blocks
-본문을 text 미리보기보다 먼저 쓴다(bot.py unfurled_message_blocks).
+The text of a markdown-block message is a one-line notification preview;
+passing it on drops tables and lists. The link-unfurl fallback likewise prefers
+the attachment blocks over the text preview.
 """
 
 from __future__ import annotations

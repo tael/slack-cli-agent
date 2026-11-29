@@ -1,10 +1,5 @@
-"""`[[RECIPIENT:...]]` 표식 파싱과 미선언 `[[...]]` 표식 제거 시험.
-
-마메치 bot.py:5373-5471 의 `RECIPIENT_TAG`/`take_recipient_tag`, bot.py:1551-1592 의
-`CONTROL_TAG_LINE_RE`/`UNKNOWN_TAG_LINE_RE`/`strip_control_tags` 와 같은 동작을
-`core.markers` 로 옮긴다. 수신자 쪽 멘션 강제(guard/mentions.py, B5 소유)는 여기
-다루지 않는다 -- 이 모듈은 표식을 파싱해 `Recipient`/`RecipientResolution` 으로
-건네줄 뿐이다.
+"""Parsing of `[[RECIPIENT:...]]` markers and removal of undeclared `[[...]]`
+marker lines. Mention enforcement lives in guard/mentions.py, not here.
 """
 
 from __future__ import annotations
@@ -19,7 +14,6 @@ from slack_cli_agent.core.markers import (
 
 
 class TestTakeRecipientTag:
-    """bot.py:5425-5471 의 `take_recipient_tag` 와 같아야 한다."""
 
     def test_OWNER_표식을_떼고_분류한다(self) -> None:
         text, recipient = take_recipient_tag("보고 드립니다.\n[[RECIPIENT:OWNER]]")
@@ -59,8 +53,9 @@ class TestTakeRecipientTag:
         assert text == "답변입니다.\n[[RECIPIENT:FOO]]"
 
     def test_뒤따르는_다른_표식은_되돌려_붙인다(self) -> None:
-        """뒤 단계의 NOWATCH/ASK 판정이 그 줄을 봐야 하므로, RECIPIENT 표식
-        뒤에 붙은 다른 표식 줄은 지우지 않고 그대로 둔다 (bot.py:5441 주석)."""
+        """A later stage needs the NOWATCH/ASK lines, so marker lines after RECIPIENT are
+        left in place.
+        """
         text, recipient = take_recipient_tag(
             "정리해 드렸습니다.\n[[RECIPIENT:OWNER]]\n[[NOWATCH]]"
         )
@@ -97,11 +92,8 @@ class TestResolveRecipient:
 
 
 class TestStripUnknownTags:
-    """bot.py:1564-1592 의 `strip_control_tags` 중 '미선언 표식' 절반을 맡는다.
-
-    알려진 표식(ASK/NOWATCH/WATCH/RECIPIENT/침묵)은 각자의 take_*_tag 가
-    따로 처리하므로 여기서는 손대지 않고 그대로 둔다. 그 목록에 없는
-    `[[...]]` 단독 줄만 제거하고 기록한다.
+    """Known markers (ASK/NOWATCH/WATCH/RECIPIENT/silence) are handled by their own
+    take_*_tag; only standalone unknown `[[...]]` lines are removed and logged.
     """
 
     def test_미선언_표식_단독_줄을_떼고_기록한다(self) -> None:

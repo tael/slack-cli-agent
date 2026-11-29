@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+from test_pipeline import FakeAwaiting, build_pipeline, make_ctx, ok_response
+
 from slack_cli_agent.guard.mentions import PlainMentionGuard
 from slack_cli_agent.guard.watch import WatchPromiseGuard
-from test_pipeline import FakeAwaiting, build_pipeline, make_ctx, ok_response
 
 PROMISE = "확인해 보고 결과가 나오면 다시 알려드리겠습니다."
 

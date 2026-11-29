@@ -1,9 +1,7 @@
-"""C1 — 리치 본문(blocks) 안의 멘션 인식.
+"""Mention detection inside rich bodies (blocks).
 
-markdown 블록으로 올린 글은 text 에 알림용 미리보기만 남고 본문은 blocks 에
-있다. 멘션도 blocks 안에서 user 요소로 쪼개져 들어간다. 그 멘션이 미리보기에
-없으면 슬랙이 app_mention 을 보내지 않으므로 message 이벤트에서 blocks 를
-훑어 접수해야 한다. 마메치 bot.py block_text, event_body, addressed_by_bot 상당.
+A markdown-block post keeps only a notification preview in text; mentions live in blocks as user elements.
+Slack sends no app_mention when the preview lacks the mention, so message events must be scanned for blocks.
 """
 
 from __future__ import annotations

@@ -1,12 +1,6 @@
-"""advisor·airflow 채널 설정이 엔진 환경과 시스템 지침에 닿는지 본다.
+"""advisor/airflow channel settings reach the engine env and the system prompt.
 
-- 파이프라인이 claude 자식 환경용 engine_env 에 POST_CHANNEL,
-  ADVISOR_CHANNELS, CODE_FIRST_CHANNELS 를 싣는다 (G16/G13, Stop 훅이 읽는다).
-- AdvisorSection 은 aside 가 아니고, 화자가 소유자나 operator 이고, 채널에
-  advisor 설정이 있을 때만 ADVISOR_NOTE 를 싣는다 (마메치 bot.py
-  build_system_prompt 와 같은 조건).
-- AirflowSection 은 airflow 관리자이고 aside 가 아닐 때만 AIRFLOW_NOTE 를
-  싣는다. 순서는 AUTHORITY 뒤 WATCH 앞, ADVISOR 는 WATCH 뒤다.
+The engine env vars are read by the claude Stop hook in the child process.
 """
 
 from __future__ import annotations
@@ -43,7 +37,7 @@ def _config(channel_id: str, **data: Any) -> ChannelConfig:
 
 
 class ListingChannels:
-    """get 과 all 을 둘 다 갖는 채널 조회 대역 (ChannelRegistry 와 같은 면)."""
+    """Channel lookup double exposing both get() and all(), like ChannelRegistry."""
 
     def __init__(self, configs: dict[str, ChannelConfig]) -> None:
         self._configs = configs

@@ -1,9 +1,7 @@
-"""플러그인 백그라운드 작업과 이벤트 훅 (G1).
+"""Plugin background jobs and event hooks.
 
-마메치의 환영, 그림자 평가, DM 일일 보고는 주기 루프나 소켓 이벤트에
-붙는다. BotPlugin 에 그 자리가 없으면 코어를 고쳐야만 붙일 수 있다.
-엔진을 쓰는 작업은 요청, 점검과 같은 동시 실행 상한을 공유한다
-(bot.py 의 _slots 하나를 6개 경로가 공유한 것과 같다).
+Periodic loops and socket events attach through BotPlugin hooks. Jobs that use
+the engine share the concurrency cap with requests and reviews.
 """
 
 from __future__ import annotations

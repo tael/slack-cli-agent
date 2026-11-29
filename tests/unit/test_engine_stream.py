@@ -1,10 +1,4 @@
-"""엔진 출력 스트리밍과 제한 시각 강제 종료.
-
-2026-10-16 레이에서 agy 한 턴이 900초 제한에 27,558초를 돌았다. 그때
-Popen.wait(timeout=) 이 돌아오지 않아 엔진을 아무도 죽이지 않았고, 회수된
-작업이 같은 요청에 새 엔진을 계속 붙였다(sca-rei-spin). 이 시험은 제한을
-넘긴 프로세스가 실제로 죽는지, 그 프로세스가 띄운 자식까지 닿는지를 본다.
-"""
+"""Engine output streaming and forced kill at the deadline, including child processes."""
 
 from __future__ import annotations
 
@@ -47,9 +41,6 @@ class Test정상종료:
 
 
 class Test콜백없는실행:
-    """진행 표시가 꺼진 채널은 줄 콜백을 안 넘긴다. 그 경로가 subprocess.run
-    이던 동안은 제한을 강제하는 것이 wait(timeout=) 하나였다 (sca-rei-spin)."""
-
     def test_콜백이_없어도_출력을_모은다(self, tmp_path) -> None:
         본문 = "import sys; print('본문'); print('오류', file=sys.stderr)"
         결과 = run_streaming(

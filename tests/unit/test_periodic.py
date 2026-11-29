@@ -100,11 +100,7 @@ class TestPeriodicRunner스레드:
 
 
 class TestPeriodicRunner첫실행지연:
-    """기동 직후 한 회차를 미루는 실행기가 있다.
-
-    원본 bot.py:6939 usage_watch 는 첫 실행을 기동 60초 뒤에 둔다. 지연을
-    요구한 실행기에만 걸고 나머지는 기동 즉시 도는 것이 기본이다.
-    """
+    """Some runners defer the first run after startup; the default is to run immediately."""
 
     def test_기본값은_지연이_없다(self) -> None:
         calls: list[int] = []

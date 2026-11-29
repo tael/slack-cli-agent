@@ -7,9 +7,8 @@ prepare() 에서 실제로 쓰는 설정 파일(agy 의 settings.json). "안 새
 MCP 서버 이름·명령·환경변수·홈 경로를 주고 봇 A 를 실행한 산출물 안에 봇 B
 쪽 고유 문자열이 하나도 없는 것을 직접 문자열 검색으로 확인한다.
 
-MCP 서버 인자 주입(sca-kos.2)과 스킬 디렉터리 격리(sca-kos.3)는 이 시점에
-구현되어 있지 않다 — 그 관찰 지점은 xfail(strict=True) 로 남겨, 구현되는
-순간 예상외 성공(XPASS)으로 실패하게 해서 마커 제거를 강제한다.
+Observation points not implemented yet stay xfail(strict=True), so an
+unexpected pass (XPASS) fails and forces the marker to be removed.
 """
 
 from __future__ import annotations
@@ -191,17 +190,12 @@ class TestGeminiSettingsFileIsolation:
 
 
 class TestMcpInjectionIsolation:
-    """MCP 서버가 실제로 명령줄·설정 파일에 실리는 것과, 봇별로 갈리는 것 둘 다를 본다.
+    """MCP servers reach the command line or config file and differ per bot.
 
-    claude(--mcp-config 에 인라인 JSON 문자열)와 codex(-c mcp_servers.<이름>.* 오버라이드)는
-    build_command() 인자 목록에 서버 값이 그대로 나타나 이 관찰 지점으로 잡힌다(sca-kos.2).
-
-    gemini(agy)는 다르다 — agy --help 로 확인한 실제 플래그 목록에 인라인 MCP 설정을
-    받는 자리가 없다. 유일한 경로는 docs/agy-실측.md 가 이미 확인해 둔
-    작업공간 로컬 파일(<work_root>/.agents/mcp_config.json) 뿐이고, 그 파일 경로만
-    build_command() 에 실리지 내용(서버 이름·명령)은 안 실린다. 그래서 이 관찰
-    지점(명령줄 텍스트)으로는 gemini 의 주입 여부를 볼 수 없어 xfail 로 남긴다 —
-    추측으로 새 플래그를 지어내지 않는다.
+    claude (inline JSON in --mcp-config) and codex (-c mcp_servers.<name>.*) put
+    server values into the build_command() arguments. agy has no flag for inline
+    MCP config; only the workspace-local <work_root>/.agents/mcp_config.json
+    works, so the command line cannot show injection and gemini stays xfail.
     """
 
     @pytest.mark.parametrize(
@@ -233,19 +227,13 @@ class TestMcpInjectionIsolation:
 
 
 class TestSkillDirectoryIsolation:
-    """봇마다 상태 디렉터리 아래 skills/ 를 두고 그 경로만 보이는 것을 본다(설계는 sca-kos.3).
+    """Each bot sees only the skills/ under its own state directory.
 
-    claude 는 공식 문서(code.claude.com/docs/en/skills)가 명시한 경로다 —
-    "--add-dir 로 추가한 디렉터리의 .claude/skills/ 에서 스킬을 읽는다"고 인용돼
-    있어 build_command() 에 --add-dir <skills 경로> 를 추가하면 된다.
-
-    codex 와 gemini(agy)는 다르다 — 공식 문서 모두 스킬 탐색 경로를
-    작업 디렉터리(CWD)나 리포지토리 루트, 또는 HOME 기준 고정 관례
-    (`.agents/skills`)로만 밝히고, 임의 경로를 지정하는 CLI 플래그를 안 낸다.
-    상태 디렉터리 아래 skills/ 를 그 관례 경로에 배치하는 것은 prepare() 의
-    파일 배치(symlink/copy)로나 가능한데, 그러면 이 시험의 관찰 지점인
-    build_command() 인자 목록에는 안 나타난다. 추측으로 없는 플래그를
-    지어내지 않고 xfail 로 남긴다.
+    claude reads skills from the .claude/skills/ of a directory added with
+    --add-dir. codex and gemini (agy) document only CWD, repository root or a
+    fixed HOME convention (`.agents/skills`) and have no flag for an arbitrary
+    path; placing files via prepare() would not show in build_command()
+    arguments, so they stay xfail.
     """
 
     @pytest.mark.parametrize(

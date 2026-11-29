@@ -1,5 +1,3 @@
-"""2026-11-15 휴가 위임 거짓 보고: audit-only check for unbacked handoff claims."""
-
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path

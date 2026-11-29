@@ -3,7 +3,7 @@
 Usage:
     python tools/orchestration_replay.py \
         --glob '~/.claude/projects/-Users-Shared-guchipachi-work*/*.jsonl' \
-        --since 2026-11-06
+        --since <YYYY-MM-DD>
 
 Reads Claude Code transcripts offline (stdlib only, nothing is written). One
 transcript file is one session. Parsing rules:

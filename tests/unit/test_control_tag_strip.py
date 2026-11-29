@@ -1,11 +1,8 @@
-"""내부 표식 제거 전수화와 누출 감사 (B4, bot.py:1564-1614 strip_control_tags,
-bot.py:6511-6530 post 의 control_tag_leak / empty_after_tags).
+"""Internal control tags are stripped before sending, and leaks are audited, at three layers.
 
-마메치는 발신 직전 post() 한곳에서 모든 내부 표식을 떼고 감사에 남긴다.
-여기서는 같은 동작을 세 층에서 본다.
-- core/markers.strip_control_tags : 알려진 표식 전부와 미선언 표식을 뗀다
-- core/pipeline : 본답변 경로에서 알려진 표식이 남으면 control_tag_leak 을 기록한다
-- slack/publisher.post : 감시 보고 등 다른 경로도 마지막 관문에서 걸러진다
+- core/markers.strip_control_tags: strips all known and undeclared tags
+- core/pipeline: records control_tag_leak when a known tag survives in the main reply
+- slack/publisher.post: other paths such as watch reports are filtered at the last gate
 """
 
 from __future__ import annotations

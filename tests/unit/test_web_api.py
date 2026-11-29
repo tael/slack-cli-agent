@@ -355,12 +355,6 @@ class Test빈_본문_저장:
 
 
 class Test학습지식경로:
-    """학습이 쌓는 자리는 사람이 쓰는 자리와 갈라졌다(sca-jl4.5).
-
-    콘솔이 사람 자리만 열면 학습이 잘못 쌓은 줄을 지울 방법이 없어진다. 가르기
-    전에는 같은 파일이라 지울 수 있었다.
-    """
-
     def test_목록을_준다(self) -> None:
         router = make_router(learned={"mametchi": FakeFileEditor({"잡담": "쌓인 것"})})
         res = router.handle("GET", "/api/learned/mametchi", {}, None)

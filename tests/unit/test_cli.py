@@ -43,24 +43,13 @@ MINIMAL_PROFILE = {
 
 @pytest.fixture(autouse=True)
 def 자격을_환경에_둔다(monkeypatch: pytest.MonkeyPatch) -> None:
-    """워커와 접수기는 게이트에서 토큰을 본다(sca-q2k).
-
-    이 파일의 시험은 대부분 토큰이 아니라 다른 것을 본다. 토큰이 없으면 전부
-    같은 이유로 78 에서 멈춰 무엇을 보려던 시험인지가 사라진다. 없는 경우를
-    보는 시험은 각자 delenv 로 지운다.
-    """
+    """Autouse so tests aimed at other things do not all stop at the token gate."""
     monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-시험")
     monkeypatch.setenv("SLACK_APP_TOKEN", "xapp-시험")
 
 
 def write_profile(profiles_dir: Path, state_dir: Path, name: str = "example", **overrides) -> Path:
-    """기동 게이트를 통과하는 프로필을 쓴다.
-
-    worker 와 ingress 는 기동 전에 실제 PreflightSuite 를 돈다(sca-xay). 작업
-    자리를 만들지 않으면 그 시험들이 전부 78 로 막혀, 무엇을 보려던 시험인지와
-    무관하게 같은 이유로 실패한다. 게이트 자체를 보는 시험은 대역 suite 를
-    주입하므로 여기에 기대지 않는다.
-    """
+    """Profile that passes the boot gate; worker and ingress run the real PreflightSuite."""
     profiles_dir.mkdir(parents=True, exist_ok=True)
     data = {**MINIMAL_PROFILE, "state_dir": str(state_dir), **overrides}
     if "work_root" not in data:
@@ -89,8 +78,7 @@ class TestPreflightCommand:
         assert "기동 가능" in out.getvalue()
 
     def test_실행_파일이_없으면_78을_돌려준다(self, tmp_path: Path) -> None:
-        """사람이 돌린 점검도 기동 게이트와 같은 코드를 낸다. 두 경로가 다른
-        코드를 내면 run.sh 가 무엇을 표식으로 삼을지 갈린다 (sca-xay)."""
+        """A manual preflight must exit with the same code as the boot gate; run.sh keys off it."""
         profiles = tmp_path / "profiles"
         write_profile(
             profiles,
@@ -153,7 +141,6 @@ class TestPreflightCommand:
         assert "engine_binary" in out.getvalue()
 
     def test_엔진_홈에_자격이_없으면_기동_불가로_나온다(self, tmp_path: Path) -> None:
-        """점검을 만든 것과 preflight 가 그것을 부르는 것은 다르다 (sca-kos.6)."""
         profiles = tmp_path / "profiles"
         홈 = tmp_path / "codex-home"
         홈.mkdir()
@@ -176,7 +163,6 @@ class TestPreflightCommand:
         assert "auth.json" in out.getvalue()
 
     def test_프로필을_못_찾으면_알리고_차단_코드를_돌려준다(self, tmp_path: Path) -> None:
-        """설정 오류라 재기동으로 안 풀린다. 자세한 것은 test_cli_boot_gate.py (sca-q2k)."""
         out = io.StringIO()
         code = SlackCliAgent().run(
             ["preflight", "--profile", "없는프로필", "--profile-dir", str(tmp_path)], stdout=out
@@ -767,8 +753,7 @@ class TestWorkerCommand:
         assert worker.catch_up_calls == [["C1", "C2"]]
 
     def test_상시_실행은_캐치업을_기다리지_않고_바로_집는다(self, tmp_path: Path) -> None:
-        """기동 캐치업은 worker_services 의 startup_catchup 실행기가 맡는다.
-        여기서 동기로 한 번 더 쓸면 첫 집기가 53-96초 늦었다(2026-11-13)."""
+        """Startup catch-up is owned by worker_services; do not repeat it synchronously here."""
         profiles = tmp_path / "profiles"
         write_profile(profiles, tmp_path / "state")
         worker = FakeWorker(stop_after_run_once=1)
@@ -859,8 +844,6 @@ class TestWorkerCommand:
 
 
 class TestWorkerCommandPid기록:
-    """기동한 워커 프로세스의 PID 를 상태 디렉터리에 남긴다 (F54)."""
-
     def test_실행중_worker_pid파일에_현재_pid가_있고_종료후_지워진다(
         self, tmp_path: Path
     ) -> None:
@@ -1371,12 +1354,6 @@ class FakeRewriteApplication:
 
 
 class TestRewriteCommand:
-    """서식 점검이 지적한 메시지를 고치는 경로.
-
-    점검 프롬프트가 부르는 명령이 실재하지 않아, 위반을 찾아도 원 메시지를
-    못 고치던 것을 메운다(2026-09-18 부검).
-    """
-
     def _run(
         self,
         tmp_path: Path,
@@ -1558,10 +1535,8 @@ class TestWebCommand:
 
 
 class Test로그수준:
-    """파이썬 기본 루트 로거는 WARNING 이라 log.info 가 전부 버려진다.
-    설정이 어디에도 없어서, 만들어 둔 기동 성공 로그가 운영에서 한 줄도
-    안 나왔다(2026-09-15 실측). 시험은 caplog 이 수준을 올려서 통과한다 —
-    그래서 시험만으로는 못 잡는다."""
+    """The root logger defaults to WARNING, so log.info is dropped unless configured.
+    caplog raises the level, so tests alone cannot catch this."""
 
     def test_기동하면_INFO_가_출력된다(self, capsys) -> None:
         import logging

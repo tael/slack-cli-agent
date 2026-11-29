@@ -1,5 +1,3 @@
-"""소유자 최상위 글 침묵 재실행 판정 (2026-11-08)."""
-
 from slack_cli_agent.core.pipeline import should_rerun_owner_silence
 
 BASE = dict(owner=True, from_bot=False, ts="1.0", thread_ts="1.0", answer_top_level=True)

@@ -1,8 +1,8 @@
 """Replay guard/pretool/serial_read_guard.py over recorded Claude Code sessions.
 
 Usage:
-    python tools/serial_read_replay.py --since 2026-11-08T00:00+09:00 \
-        --until 2026-11-08T21:05+09:00 --runs 4,5,6 \
+    python tools/serial_read_replay.py --since <ISO8601> \
+        --until <ISO8601> --runs 4,5,6 \
         '~/.claude/projects/-Users-Shared-guchipachi-work*/*.jsonl'
 
 For every tool-calling response inside the window, the first tool_use of the

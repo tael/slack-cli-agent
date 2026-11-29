@@ -1,8 +1,7 @@
-"""미완 항목 장부와 그에 기대는 종료 판정 시험.
+"""Pending-item ledger and the finish check built on it.
 
-2026-11-26 신지 스레드 : 답에 "남은 일" 을 남기거나 "정해 주면 진행함" 으로 결정을
-넘기고 턴을 끝냈다. 소유자가 추궁할 때마다 한 단계씩만 움직였고, 정규식 종료 판정은
-그 문장 셋을 하나도 잡지 못했다.
+A turn must not end by leaving "remaining work" or handing a decision back;
+regex-based finish detection missed those phrasings.
 """
 
 from __future__ import annotations

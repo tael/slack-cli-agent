@@ -1,10 +1,7 @@
-"""관리 명령 실행을 프로세스 간에 한 번으로 묶는다 (sca-8m5p).
+"""Admin commands run once across processes.
 
-접수기와 워커는 별도 프로세스라 메모리 중복 방지 기록을 공유하지 않는다.
-일반 요청은 jobs 의 UNIQUE(channel, message_ts) 가 막지만(jobs/queue.py:33)
-관리 명령은 큐를 안 거쳐 아무 기록도 안 남는다. 그래서 둘이 같은 메시지를
-동시에 읽으면 둘 다 실행할 수 있다. `학습 반영` 처럼 두 번 돌면 결과가
-달라지는 명령이 있다(admin/learning_commands.py:51).
+Admin commands bypass the jobs queue, so ingress and worker reading the same
+message could both run it; some commands change result when run twice.
 """
 
 from __future__ import annotations

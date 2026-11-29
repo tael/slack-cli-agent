@@ -270,10 +270,7 @@ class TestRuntimeSettings:
 
 
 class Test설정항목이살아있다:
-    """설정을 더하고 읽는 자리를 안 만들면 그 값은 조용히 무시된다. 운영자는
-    설정했다고 읽고 동작은 기본값으로 돈다. max_concurrent 가 실제로 그랬다
-    (sca-si6).
-    """
+    """A setting with no reader is silently ignored and the default applies."""
 
     미결: ClassVar[set[str]] = set()
 
@@ -341,8 +338,7 @@ class TestChannelRegistry:
         assert registry.is_registered("C1")
 
     def test_한_채널의_잘못된_값이_다른_채널을_막지_않는다(self, tmp_path: Path) -> None:
-        """조회 경로는 매 요청 파싱한다. 한 채널의 오편집으로 전체가 멈추면
-        무관한 채널의 요청까지 죽는다 (sca-xe0)."""
+        """Lookup parses on every request; one channel's bad edit must not break the others."""
         path = tmp_path / "channels.json"
         write(path, {
             "C1": {"mode": "default", "tool_enforcement": "strcit"},
@@ -417,10 +413,7 @@ class TestRuntimeSettings지울문구목록:
 
 
 class TestRuntimeSettings수신자강제:
-    """require_recipient — 파이프라인의 미표식 재요청·차단(J11, B1)을 켜는 설정.
-
-    모든 턴의 시스템 프롬프트가 표식을 요구하므로(RECIPIENT_RULE) 기본은 켜짐이다.
-    """
+    """require_recipient defaults on because every turn's system prompt demands the marker (RECIPIENT_RULE)."""
 
     def test_기본값은_켜짐이다(self) -> None:
         assert RuntimeSettings().require_recipient is True
@@ -439,10 +432,6 @@ class TestStatePaths상태기록:
 
 
 class Test채널_기본값은_리치다:
-    """원본 bot.py 는 한 채널만 하드코딩으로 리치로 다뤘다. 지금은 markdown
-    블록이 표준이고 거부되면 평문으로 떨어지는 경로도 있어 옵트인으로 둘
-    이유가 없다. 설정 파일이 없는 봇의 답이 평문으로 깎였다 (sca-75v)."""
-
     def test_아무것도_안_적으면_리치다(self) -> None:
         from slack_cli_agent.config.channel import ChannelConfig
 
@@ -455,9 +444,7 @@ class Test채널_기본값은_리치다:
 
 
 class Test등록_안_된_채널도_리치다:
-    """rei 는 channels.json 자체가 없는데도 멘션에는 답한다. 호출부가
-    `bool(config and config.rich)` 로 봐서 그 답이 전부 평문으로 내려갔다.
-    등록 여부와 렌더링 방식은 별개다 (sca-75v)."""
+    """A bot with no channels.json still answers mentions; registration and rendering mode are independent."""
 
     def test_설정이_없으면_기본값을_쓴다(self) -> None:
         from slack_cli_agent.config.channel import channel_is_rich

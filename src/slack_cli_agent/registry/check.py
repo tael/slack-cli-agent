@@ -1,4 +1,4 @@
-"""레지스트리 1회 점검. 소스마다 health 를 돌리고 workflow 로드 결과를 함께 낸다.
+"""레지스트리를 한 차례 점검한다. 소스마다 health 를 돌리고 workflow 로드 결과를 함께 낸다.
 
 루트 디렉터리 구조: `<root>/sources/<이름>/SOURCE.md`, `<root>/workflows/<id>/WORKFLOW.md`.
 `workflows/` 가 없으면 소스만 점검한다.

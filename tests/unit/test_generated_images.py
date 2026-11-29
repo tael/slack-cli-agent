@@ -1,8 +1,6 @@
-"""Codex 가 이번 턴에 만들고 올리지 않은 그림을 코드가 올리는가 (D2).
+"""Code uploads an image Codex generated in this turn but did not post.
 
-마메치 bot.py new_generated_images 와 generated_image_autopost 이관이다.
-2026-10-25 같은 요청을 두 번 시험했는데 한 번은 모델이 image_post_from_file 로
-올렸고, 한 번은 그림만 만들고 "방 이미지예요" 라고만 답했다.
+The model does not reliably call image_post_from_file itself, so the upload cannot depend on it.
 """
 
 from __future__ import annotations

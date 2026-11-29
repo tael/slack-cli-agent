@@ -1,7 +1,6 @@
 """RosterBuilder, RosterSection 시험.
 
-원본 `bot.py` 의 `build_people()`, `people_loop()` 을 옮긴 것의 기대 동작을
-고정한다. 실제 인물 예시는 전부 가상값(alice.kim, bob.lee 등)이다.
+Pins the expected behaviour. All person examples are fictional (alice.kim, bob.lee, ...).
 """
 
 from __future__ import annotations
@@ -222,9 +221,7 @@ class TestRosterBuilderFailurePolicy:
         assert output.read_text(encoding="utf-8") == "기존 내용"
 
     def test_조회는_됐는데_규칙에_다_걸리면_그렇게_적는다(self, tmp_path: Path, caplog: Any) -> None:
-        """sca-4pf — 신지·아스카가 매 기동에 이 경고를 낸다. 2026-09-17 실측으로
-        users.list 는 17명을 돌려주고 그중 핸들 형식에 맞는 사람이 0명이었다.
-        조회 실패와 같은 문구를 쓰면 스코프나 네트워크를 의심하게 된다."""
+        """Using the lookup-failure wording here would send readers to scopes or the network."""
         output = tmp_path / "roster.md"
         client = _FakeSlackClient(pages=[_page([_member(handle="example", real_name="홍길동")])])
         builder = RosterBuilder(client, output, now=lambda: 1_700_000_000.0)
@@ -313,8 +310,7 @@ class TestRosterSection:
 
 
 class Test핸들패턴을설정으로받는다:
-    """점 규칙은 회사 워크스페이스의 핸들 형식이라 설치물에 박아 둘 것이 아니다.
-    기본값은 그대로 두고 프로필에서 바꿀 수 있게 한다 (sca-evt)."""
+    """The dot rule is a company handle format, so it is configurable from the profile; the default is unchanged."""
 
     def test_기본은_점이_있어야_통과한다(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(pages=[_page([_member(handle="alice", real_name="김앨리스")])])

@@ -1,8 +1,7 @@
-"""원격 MCP 서버의 env 를 세 엔진이 같게 다루는지 본다 (sca-wdzh).
+"""All three engines must treat env on remote MCP servers alike.
 
-env 는 stdio 서버로 띄우는 프로세스의 환경이다. 원격 서버에는 띄울 프로세스가
-없어 claude 의 원격 항목(type/url/headers)에도 agy 의 serverUrl 항목에도 그
-자리가 없다. 코덱스만 원격에도 실어 같은 프로필이 엔진마다 다르게 돌았다.
+env is the environment of a spawned stdio process; remote servers spawn none, so
+claude's remote entry (type/url/headers) and agy's serverUrl entry have no slot for it.
 """
 
 from __future__ import annotations

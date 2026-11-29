@@ -1,9 +1,7 @@
 """What RequestPipeline needs from its collaborators.
 
-Each Protocol lists only the methods the pipeline actually calls. Typing the
-constructor against the implementations instead made a stand-in impossible to
-pass, so the tests passed one anyway and nothing checked it stayed in step with
-the real class (sca-ve2).
+Each Protocol lists only the methods the pipeline actually calls, so a test
+stand-in can be passed and still be checked against what the pipeline uses.
 """
 
 from __future__ import annotations

@@ -118,8 +118,9 @@ class Test재기동_잠금:
 
 
 class TestPID교체_판정:
-    """살아 있다는 것과 바뀌었다는 것은 다르다. 2026-09-22 22:02 구치파치가
-    10시간 전 코드를 계속 돌리며 재기동 완료로 보고한 사례를 되풀이하지 않는다."""
+    """Alive is not the same as replaced: an unchanged PID must not count as a
+    successful restart.
+    """
 
     def test_새_PID가_살아있으면_성공이다(self) -> None:
         assert restart_confirmed(pid_before="111", pid_after="222", alive=lambda pid: pid == "222") is True
@@ -141,7 +142,6 @@ class TestPID교체_판정:
 
 
 class Test롤백_분기:
-    """재기동 실패 후 롤백 여부는 생존 여부로 가른다 (G49)."""
 
     def test_재기동에_성공하면_롤백하지_않는다(self) -> None:
         assert should_rollback(restarted=True, process_running=True) is False
@@ -155,8 +155,6 @@ class Test롤백_분기:
 
 
 class Test네트워크장애_진단캡처_판정:
-    """DNS/HTTPS 프로브가 3분(기본값) 연속 실패하면 그때의 네트워크 상태를
-    진단으로 남긴다. 장애가 길어지면 한 시간마다 다시 남긴다 (G57)."""
 
     def test_capture_after_sec_전에는_캡처하지_않는다(self) -> None:
         escalation = NetworkOutageEscalation(capture_after_sec=180.0)
@@ -180,8 +178,7 @@ class Test네트워크장애_진단캡처_판정:
 
 
 class Test반복실패_재알림:
-    """복구 실패가 반복될 때 1시간 간격으로만 재알림한다 (G54). 매 회차마다
-    알리면 자동 복구가 도는 내내 같은 말을 되풀이해서 보낸다."""
+    """Alerting every cycle would repeat the same message while auto-recovery runs."""
 
     def test_처음은_바로_알린다(self) -> None:
         gate = RealertGate(interval_sec=3600.0)
@@ -245,8 +242,9 @@ class Test미완료작업_표식:
 
 
 class Test복구보고_조립:
-    """재기동 사유만으로는 중단된 작업이나 네트워크 장애 기간이 드러나지 않는다.
-    둘 다 있으면 복구 보고 본문에 함께 실린다 (G59)."""
+    """The restart reason alone hides interrupted jobs and network outage periods;
+    both appear in the report when present.
+    """
 
     def test_사유만_있으면_한_줄이다(self) -> None:
         text = assemble_recovery_report(reason="소켓 오류 9건", now=1000.0)
@@ -365,10 +363,9 @@ def _steps(n: int):
 
 
 class Test재기동요청_워커_유예:
-    """apply-request 표식이 있으면 새 작업을 집지 않고 감시기의 TERM 을 기다린다.
-    워커가 스스로 나가면 감시기의 kickstart 가 한 번 더 재기동한다. 표식을 남긴
-    턴은 30초 뒤 기다리지 않고 다음 기동에서 다시 돌리지 않는다 (마메치 bot.py
-    on_terminate, watchdog.py take_over_sca_apply)."""
+    """With an apply-request marker the worker takes no new job and waits for the
+    watchdog's TERM. A turn that left the marker is not re-run on the next start.
+    """
 
     def _worker(self, database, handler, request_box: list, max_concurrent: int = 2, **kw):
         from test_worker import make_worker
@@ -591,8 +588,9 @@ class Test재기동요청_워커_유예:
         assert pending == []
 
     def test_요청자_턴을_끊을_때_기록을_남긴다(self, database, caplog) -> None:
-        """끊긴 요청자 턴은 답이 게시되지 않고 큐로도 돌아오지 않는다.
-        기록이 없으면 답이 유실된 것을 나중에 알 수 없다 (2026-11-26 12:41)."""
+        """A cut requester turn is neither posted nor requeued; without a log the lost
+        answer cannot be found later.
+        """
         import logging
 
         from slack_cli_agent.reliability.restart import ApplyRequest

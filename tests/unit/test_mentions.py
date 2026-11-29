@@ -1,8 +1,5 @@
-"""대화록 본문의 멘션 치환 시험 (sca-hkmb).
-
-원본 bot.py:2722 readable_mentions 가 하던 일이다. 본문에 <@U...> 가 그대로
-남으면 모델은 그게 누구인지 모른다. 2026-08-26 07:47 에 그 상태에서 화자와
-청자가 뒤집혀 나갔다.
+"""Rendering mentions for the transcript: a bare <@U...> leaves the model unable to tell who
+is who, and it once swapped speaker and addressee because of it.
 """
 
 from __future__ import annotations
@@ -39,7 +36,7 @@ class Test그룹_이름_해석기:
         assert UserGroupNameResolver(client).resolve("S1") == "데이터팀"
 
     def test_한_번만_조회한다(self) -> None:
-        """그룹은 자주 바뀌지 않는다 (bot.py:2695)."""
+        """Group membership rarely changes."""
         client = self.대역([{"id": "S1", "handle": "data"}])
         resolver = UserGroupNameResolver(client)
         resolver.resolve("S1")
@@ -56,9 +53,9 @@ class Test그룹_이름_해석기:
 
 
 class Test대화록은_본문을_그대로_두고_머리에_방향을_적는다:
-    """원본 bot.py:2722 와 같다. 본문을 이름으로 바꿨더니 모델이 그 표기를
-    답변에 옮겨 적었고, 그 이름은 슬랙에서 링크가 안 걸려 불러도 상대가 못
-    받았다(2026-08-26 12:02, 12:05). 방향은 줄 머리에 적는다 (sca-ddkf)."""
+    """Rewriting the body to plain names made the model copy them into its answer, where Slack
+    does not link them, so the person called never got notified. Direction goes in the line head.
+    """
 
     class 대역클라이언트:
         def __init__(self, messages: list[dict[str, Any]]) -> None:
@@ -107,7 +104,7 @@ class Test대화록은_본문을_그대로_두고_머리에_방향을_적는다:
 
 
 class Test그룹_조회_실패_처리:
-    """리뷰 지적 2026-09-19 - 실패를 굳히지도, 매번 부르지도 않는다."""
+    """A failed group lookup must neither be cached forever nor retried on every message."""
 
     class 대역:
         def __init__(self, *응답들: Any) -> None:
@@ -143,7 +140,7 @@ class Test그룹_조회_실패_처리:
         assert client.호출 == 1
 
     def test_간격이_지나면_다시_부른다(self) -> None:
-        """스코프를 나중에 붙였을 때 재기동 없이 든다."""
+        """A scope granted later takes effect without a restart."""
         client = self.대역(RuntimeError("missing_scope"))
         시계 = [0.0]
         resolver = UserGroupNameResolver(client, retry_interval_sec=10.0, clock=lambda: 시계[0])
@@ -155,7 +152,7 @@ class Test그룹_조회_실패_처리:
 
 class Test공지는_원본으로_판정한다:
     def test_멘션이_든_공지_문구도_걸러낸다(self) -> None:
-        """치환을 먼저 하면 공지 문구와 안 맞아 대화록에 섞인다 (리뷰 지적)."""
+        """Substituting first stops the notice text from matching, so it leaks into the transcript."""
         from identity_support import fake_identity
 
         from slack_cli_agent.config.settings import RuntimeSettings
@@ -175,7 +172,7 @@ class Test공지는_원본으로_판정한다:
 
 
 class Test추가_메시지도_대화록과_같은_형식이다:
-    """대화록과 추가 메시지가 다른 표기를 내면 모델이 같은 사람을 둘로 본다."""
+    """Different notation in the transcript and the addendum makes the model see two people."""
 
     def test_본문은_원문이고_방향은_머리에_있다(self) -> None:
         from identity_support import fake_identity
@@ -205,8 +202,6 @@ class Test추가_메시지도_대화록과_같은_형식이다:
 
 
 class Test2차_리뷰_지적:
-    """2026-09-19 2차 리뷰."""
-
     def test_해석한_이름에_골뱅이가_붙어_있어도_한_번만_붙인다(self) -> None:
         from slack_cli_agent.slack.mentions import CalledNames
 
@@ -214,7 +209,7 @@ class Test2차_리뷰_지적:
         assert 보기.called_in("<!subteam^S1> 확인") == ("@data 그룹",)
 
     def test_기동_뒤_생긴_그룹은_간격이_지나면_다시_조회한다(self) -> None:
-        """한 번 성공하면 다시 안 보던 자리다. 새 그룹이 영영 원본으로 남았다."""
+        """One success used to stop all later lookups, leaving a new group raw forever."""
         client = Test그룹_조회_실패_처리.대역(
             {"usergroups": [{"id": "S1", "handle": "data"}]},
             {"usergroups": [{"id": "S1", "handle": "data"}, {"id": "S2", "handle": "ops"}]},
@@ -272,8 +267,7 @@ class Test2차_리뷰_지적:
 
 
 class Test자기_멘션만_지운다:
-    """받은 본문에서 멘션을 전부 지우면 누구를 불렀는지가 사라진다. 원본
-    bot.py:4973 도 전부 지운다 - 그 자리를 이 봇에서 바꾼다 (sca-za2a)."""
+    """Stripping every mention from the incoming body loses who was called."""
 
     def _지우개(self, user_id: str = "U_BOT") -> SelfMentionStripper:
         return SelfMentionStripper(fake_identity(user_id=user_id))
@@ -288,14 +282,13 @@ class Test자기_멘션만_지운다:
         assert self._지우개().remove_self("<@U_BOT> <@U9> 에게 물어봐") == "<@U9> 에게 물어봐"
 
     def test_문장_안의_자기_멘션도_지운다(self) -> None:
-        """자리에 공백이 둘 남는다. 원본과 같은 동작이고, 공백을 합치면
-        코드 블록 안의 들여쓰기까지 바뀐다."""
+        """Two spaces are left behind: collapsing them would change indentation inside code blocks."""
         assert self._지우개().remove_self("아까 <@U_BOT> 가 말한 것") == "아까  가 말한 것"
 
     def test_신원을_모르면_선두_멘션만_지운다(self) -> None:
-        """본문은 관리 명령이 맞춰 보는 대상이다. 앞에 멘션이 남으면 어느
-        명령도 안 맞는다. 뒤의 멘션까지 지우면 누구를 불렀는지가 사라져,
-        이 클래스가 막으려던 것을 신원 조회 실패 때마다 다시 하게 된다."""
+        """Admin commands match on this body, so a leading mention breaks every command, while
+        stripping the later ones would again lose who was called.
+        """
         지우개 = SelfMentionStripper(fake_identity(user_id=""))
         assert 지우개.remove_self("<@U_BOT> <@U9> !ping") == "<@U9> !ping"
 
@@ -313,9 +306,9 @@ class Test자기_멘션만_지운다:
 
 
 class Test불린_사람_수집:
-    """원본 bot.py:2722 readable_mentions 가 본문 대신 만드는 것이다.
-    본문을 바꾸면 모델이 그 표기를 답변에 옮겨 적고, 그 이름은 슬랙에서
-    링크가 안 걸려 불러도 상대가 못 받는다 (sca-ddkf)."""
+    """Built instead of rewriting the body: a rewritten name gets copied into the answer, where
+    Slack will not link it and the person called never hears about it.
+    """
 
     def 수집기(self, **kwargs: Any):
         from slack_cli_agent.slack.mentions import CalledNames
@@ -332,7 +325,7 @@ class Test불린_사람_수집:
         assert self.수집기().called_in("<@U2> 와 <@U1>") == ("임꺽정", "김철수")
 
     def test_못_푼_사용자는_안_넣는다(self) -> None:
-        """이름을 모르면 방향을 말할 수 없다. 원본도 빈 이름은 버린다."""
+        """Without a name there is no direction to state."""
         assert self.수집기().called_in("<@U9> 봐줘") == ()
 
     def test_그룹은_그룹_표시를_붙인다(self) -> None:
@@ -349,7 +342,6 @@ class Test불린_사람_수집:
         assert self.수집기().called_in("<!channel> 공지") == ("채널 모두",)
 
     def test_사용자를_그룹보다_앞에_둔다(self) -> None:
-        """원본은 사용자, 그룹, 방송 순으로 훑는다."""
         수집 = self.수집기(group_resolver=lambda gid: "데이터팀")
         assert 수집.called_in("<!subteam^S1> 와 <@U1>") == ("김철수", "@데이터팀 그룹")
 
@@ -366,9 +358,9 @@ class Test불린_사람_수집:
 
 
 class Test안내문과_대화록_형식이_맞는다:
-    """안내문은 처음부터 원본 형식을 적고 있었다. 형식을 만드는 쪽만 안
-    따라와서, 모델은 없는 화살표를 찾고 지우라고 한 표기를 그대로 쓰라는
-    말을 들었다 (sca-ddkf)."""
+    """The prompt text already described this format; only the builder lagged, so the model was
+    told to look for an arrow that was not there.
+    """
 
     def 안내문(self) -> str:
         from pathlib import Path
@@ -384,16 +376,16 @@ class Test안내문과_대화록_형식이_맞는다:
         assert " -> " in 본문.splitlines()[0]
 
     def test_안내문이_쓰라는_표기가_본문에_남아_있다(self) -> None:
-        """안내문은 '대화록 본문의 <@...> 표기를 그대로 쓴다' 고 한다.
-        본문을 이름으로 바꾸면 쓸 것이 없다."""
+        """The prompt tells the model to reuse the <@...> notation, so the body must still have it."""
         assert "대화록 본문의 <@...> 표기를 그대로 쓴다" in self.안내문()
         본문 = Test대화록은_본문을_그대로_두고_머리에_방향을_적는다().대화록("<@U2> 봐줘")
         assert "<@U2>" in 본문
 
 
 class Test중복_제거는_이름이_아니라_대상으로_한다:
-    """원본은 사용자를 ID 로, 방송을 낱말로 센다(bot.py:2733, 2749). 이름으로
-    세면 같은 이름을 쓰는 다른 사람이 한 명으로 합쳐진다 (코덱스 리뷰)."""
+    """Users are counted by ID and broadcasts by keyword: counting by name would merge two
+    different people who share a display name.
+    """
 
     def 수집기(self, 표: dict[str, str], **kwargs: Any):
         from slack_cli_agent.slack.mentions import CalledNames
@@ -405,7 +397,6 @@ class Test중복_제거는_이름이_아니라_대상으로_한다:
         assert 수집.called_in("<@U1> <@U2> 봐줘") == ("김민수", "김민수")
 
     def test_채널과_전체는_따로_센다(self) -> None:
-        """원본은 낱말로 세므로 둘 다 남는다."""
         수집 = self.수집기({})
         assert 수집.called_in("<!channel> <!everyone>") == ("채널 모두", "채널 모두")
 
@@ -419,8 +410,9 @@ class Test중복_제거는_이름이_아니라_대상으로_한다:
 
 
 class Test그룹_조회가_안_되면_붙어_있는_표기를_쓴다:
-    """원본 group_name 은 조회 실패 시 멘션에 붙어 있는 핸들로 되돌린다
-    (bot.py:2707). 이름을 못 얻었다고 방향을 통째로 버리면 안 된다."""
+    """On lookup failure fall back to the handle carried in the mention; a missing name must not
+    throw away the direction entirely.
+    """
 
     def 수집기(self, **kwargs: Any):
         from slack_cli_agent.slack.mentions import CalledNames

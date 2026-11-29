@@ -1,10 +1,7 @@
-"""슬랙 조회 MCP 서버 — text 뿐 아니라 attachments/blocks/files/링크 미리보기/
-thread_broadcast 까지 복원하는지, 그리고 봇 미초대 채널에서 사용자 토큰 폴백이
-도는지 본다 (gaps.md H9~H14, C39, C40).
+"""Slack read-only MCP server: restores attachments/blocks/files/link previews/thread_broadcast
+beyond text, and falls back to the user token in channels the bot has not joined.
 
-2026-11-03 모니터링-부릉-내부 grafana 알림이 text 빈 값으로만 와 "어떤 알림인지
-읽지 못했다" 고 답한 실패가 기준이다 (~/.mametchi/mcp/slack_readonly.py 대조).
-네트워크는 전혀 타지 않는다 - call 과 transcript 를 모두 가짜로 넣는다.
+No network is used; call and transcript are both faked.
 """
 
 from __future__ import annotations
@@ -115,7 +112,6 @@ class Test메시지_재구성:
     """reconstruct_message() 가 mametchi fmt() 와 같은 관찰 가능한 모양을 내는가."""
 
     def test_빈_text_알림을_attachments_로_복원한다(self) -> None:
-        """2026-11-03 grafana 알림 실패 사례 그대로."""
         msg = {"ts": "1799999999.000001", "text": "", "attachments": GRAFANA_ATTACHMENTS}
         out = reconstruct_message(msg)
         assert out["text"] == ""
@@ -144,7 +140,6 @@ class Test메시지_재구성:
         assert out["files"] == [{"id": "F1", "name": "식단표.png", "mimetype": "image/png"}]
 
     def test_thread_broadcast_는_부모_ts_를_같이_낸다(self) -> None:
-        """2026-11-01 : 채널에도 보내기 로 올린 답글이 최상위 글처럼 섞여 나온 사례."""
         msg = {
             "ts": "1788253600.000001", "text": "채널에도 보냄",
             "thread_ts": "1788253544.408049", "subtype": "thread_broadcast",

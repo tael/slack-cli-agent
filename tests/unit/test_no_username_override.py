@@ -1,4 +1,4 @@
-"""봇 글에 username 을 덮어쓰지 않는다 (2026-11-10).
+"""Bot posts do not override username.
 
 username 을 주면 슬랙이 그 글을 user 없는 bot_message 로 저장한다. 같은 봇이
 username 없이 올린 글(봇 사용자 명의)과 한 스레드에 섞이면 같은 이름의 발신자가

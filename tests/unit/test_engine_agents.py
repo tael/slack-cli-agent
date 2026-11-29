@@ -1,7 +1,7 @@
-"""프로필 agents 키와 claude --agents 인자 (W3).
+"""Profile agents key and the claude --agents argument.
 
-실측 근거는 claude 2.1.321, 2026-11-10 : 작업자 도구는 정의 tools 와 턴
---tools 의 교집합이고, Agent 가 없는 턴에서는 정의를 넘겨도 부를 수 없다.
+A worker's tools are the intersection of its definition tools and the turn's
+--tools; without Agent in the turn, a passed definition cannot be called.
 """
 
 from __future__ import annotations
@@ -204,8 +204,7 @@ class Test배포_정의:
             assert "Agent" not in d.tools and "Task" not in d.tools
 
     def test_조회_전용_정의에는_Bash_와_쓰기_도구가_없다(self) -> None:
-        """정의 tools 에 Bash(git:*) 처럼 범위를 적어도 Bash 전체가 열린다
-        (2026-11-10 실측 G). 조회 전용 정의는 Bash 를 아예 빼야 한다."""
+        # A scoped entry like Bash(git:*) still opens all of Bash, so read-only definitions omit Bash.
         agents = Profile._read(EXAMPLE).agents
         for name in ("lookup", "verifier"):
             tools = agents[name].tools or ()

@@ -1,12 +1,12 @@
-"""감시 보고를 올리기 전 두 관문 시험 (C6).
+"""Two gates before a watch report is posted.
 
-- 확인 전 기보고 판정 : 등록 뒤 스레드에서 이미 결과를 보고했으면 도구 없는
-  판정 턴이 `WATCH_SUPERSEDED_TAG` 를 돌려주고, 체커는 확인 턴 없이 감시를 닫는다
-  (bot.py `job_watch` 의 stage=check). 대화록은 읽기 도구가 열린 확인 턴에
-  넣지 않는다. bot.py `_watch_check_prompt` 는 넣지만 그 동작은 옮기지 않는다.
-- 보고 직전 물음 삭제 확인 : 등록과 보고 사이가 길어 그동안 물음이 지워지면
-  보고가 남의 스레드에 남는다. 확실히 지워졌을 때(False)만 보고를 버린다
-  (bot.py `job_watch` 의 origin_alive).
+- Already-reported check: if the thread already reported the result after
+  registration, the tool-less judging turn returns `WATCH_SUPERSEDED_TAG` and
+  the checker closes the watch without a check turn. The transcript is not
+  put into the check turn that has read tools open.
+- Origin-deleted check: if the question was deleted between registration and
+  report, the report would land in someone else's thread. The report is
+  dropped only when deletion is certain (False).
 """
 
 from __future__ import annotations

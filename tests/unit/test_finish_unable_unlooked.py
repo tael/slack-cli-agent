@@ -1,5 +1,3 @@
-"""도구 호출 0회로 볼 수 없다, 알 수 없다고 답한 턴을 Stop 훅이 막는지 (2026-11-10 sandbox-rnd 19:01)."""
-
 from __future__ import annotations
 
 from slack_cli_agent.guard.finish_review import (

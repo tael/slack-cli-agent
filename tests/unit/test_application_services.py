@@ -1,10 +1,4 @@
-"""Application 이 정의한 주기 실행기가 전부 어느 프로세스에서든 기동되는가.
-
-여기서 확인하는 것은 실행기의 동작이 아니다. 그것은 각 실행기의 시험이 한다.
-이 파일이 확인하는 것은 **정의됐는데 아무도 안 띄우는 실행기가 없는가** 다.
-실제로 연결 점검, 끝난 작업 정리, 첨부 정리가 그 형태로 빠져 있었고, 그때
-부품 시험은 전부 통과했다.
-"""
+"""Every periodic runner Application defines must actually be started by some process."""
 
 from __future__ import annotations
 
@@ -42,11 +36,7 @@ def app(profile: Profile, client: FakeSlackClient) -> Application:
 
 
 def runner_factory_names() -> list[str]:
-    """`-> PeriodicRunner` 로 선언된 공개 메서드 이름을 소스에서 뽑는다.
-
-    메서드 목록을 시험에 손으로 적으면 새 실행기를 추가할 때 그 목록도 함께
-    빠뜨린다. 그러면 이 시험은 통과하는데 실행기는 안 도는 상태가 된다.
-    """
+    """Read `-> PeriodicRunner` method names from source, so a new runner cannot be left out of the list."""
     source = Path(inspect.getsourcefile(Application) or "").read_text(encoding="utf-8")
     tree = ast.parse(source)
     names: list[str] = []
@@ -88,11 +78,11 @@ RUNNER_ARGS: dict[str, Any] = {
 
 class Test모든실행기가어딘가에서기동된다:
     def test_소스에서_실행기_팩토리를_찾는다(self) -> None:
-        """대조의 근거가 실제로 잡히는지 먼저 본다. 빈 목록이면 뒤의 시험이 공전한다."""
+        """An empty list would make every comparison below vacuous."""
         assert len(runner_factory_names()) >= 5
 
     def test_모든_팩토리의_호출법을_이_시험이_안다(self, app: Application) -> None:
-        """인자가 필요한 팩토리는 여기 적어 둔다. 새 팩토리가 생기면 먼저 여기서 걸린다."""
+        """Factories needing arguments are listed here, so a new factory trips this test first."""
         미상 = [이름 for 이름 in runner_factory_names() if 이름 not in RUNNER_ARGS]
         assert 미상 == [], f"호출법을 모르는 실행기 팩토리: {미상}"
 
@@ -139,25 +129,24 @@ class Test묶음구성:
             "stale_reclaim",
             "welcome:retro",
             "shadow:loop",
-            # DM 응대가 꺼져 있어도 시도 기록을 보고한다 (dm_attempt_log 기본값).
+            # Reported even when DM replies are off (dm_attempt_log default).
             "core:dm_daily_report",
         }
 
     def test_정체_작업_회수는_주기로_돈다(self, app: Application) -> None:
-        """기동 때 1회만 회수하면, 워커 하나가 죽어도 다른 워커가 살아 있는
-        구성에서는 죽은 워커의 작업이 재기동 전까지 아무도 안 집는다."""
+        """Reclaiming once at startup leaves a dead worker's jobs unclaimed until the next restart."""
         assert "stale_reclaim" in app.worker_services(app.worker()).runner_names
 
     def test_회수_주기는_정체_판정_시간보다_길다(self, app: Application) -> None:
-        """짧으면 박동이 한 번 늦은 멀쩡한 워커의 작업까지 뺏는다."""
+        """Too short and it steals jobs from a healthy worker that is one heartbeat late."""
         assert app.settings.stale_reclaim_interval_sec > app.settings.heartbeat_stale_sec
 
     def test_명부_갱신은_접수에만_있다(self, app: Application) -> None:
-        """워커는 여럿 뜰 수 있어 거기서 갱신하면 같은 파일을 동시에 쓴다."""
+        """Workers run several at a time, so refreshing there would write the same file concurrently."""
         assert "roster" not in app.worker_services(app.worker()).runner_names
 
     def test_같은_객체를_돌려준다(self, app: Application) -> None:
-        """묶음이 매번 새 실행기를 만들면 기동한 것과 정지 요청을 받는 것이 달라진다."""
+        """A fresh runner per call would make the started object differ from the one asked to stop."""
         묶음 = app.ingress_services(lambda 사유: None)
         assert 묶음.runners[0] is app.health_runner(lambda 사유: None) or 묶음.runners[1] is app.roster_refresher()
 
@@ -174,14 +163,10 @@ class Test묶음이실제로기동한다:
 
 
 class Test첨부정리:
-    """받아 놓은 첨부를 주기적으로 지우는가.
-
-    원본은 기동 3초 뒤 한 번만 지웠다. 접수 프로세스는 며칠씩 돌므로 한 번으로는
-    그 뒤에 받은 첨부가 계속 남는다. 주기 실행기로 옮긴다.
-    """
+    """A single cleanup at startup leaves every attachment received afterwards on disk."""
 
     def test_첨부_저장소를_한_번만_만든다(self, app: Application) -> None:
-        """정리 실행기와 접수가 다른 객체를 보면 지우는 위치와 저장하는 위치가 갈린다."""
+        """Two stores would split the directory that is cleaned from the one that is written."""
         assert app.attachments() is app.attachments()
 
     def test_접수가_그_저장소를_쓴다(self, app: Application) -> None:
@@ -197,13 +182,13 @@ class Test첨부정리:
 
         app.attachments().cleanup = 정리  # type: ignore[method-assign]
         러너 = app.attachment_cleanup_runner()
-        러너._task()  # 한 회차만 돌린다
+        러너._task()
         assert 불린다 == [True]
 
     def test_정리_건수가_0이어도_로그에_남는다(
         self, app: Application, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """0건과 아예 안 돈 것이 로그에서 갈려야 한다(sca-mf6)."""
+        """Zero removed must be distinguishable from never having run."""
         app.attachments().cleanup = lambda now=None: 0  # type: ignore[method-assign]
         with caplog.at_level(logging.INFO):
             app.attachment_cleanup_runner()._task()
@@ -213,17 +198,12 @@ class Test첨부정리:
         assert "attachment_cleanup" in app.ingress_services(lambda 사유: None).runner_names
 
     def test_감시_결과_정리가_워커_묶음에_들어_있다(self, app: Application) -> None:
-        """등록에 실패한 건의 결과 파일은 아무 완료 경로도 안 지난다. 주기
-        순회가 유일한 정리 계기다(sca-y6g)."""
+        """Results of failed registrations pass no completion path, so the periodic sweep is the only cleanup."""
         assert "watch_result_cleanup" in app.worker_services(app.worker()).runner_names
 
 
 class Test캐치업재시도:
-    """마치지 못한 캐치업을 다시 보는 실행기가 실제로 도는가.
-
-    `CatchupService.retry_pending()` 은 호출처가 없으면 한 번도 실행되지 않는다.
-    그러면 슬랙이 채널 기록을 빈 목록으로 준 구간의 요청은 영영 안 잡힌다.
-    """
+    """With no caller, retry_pending() never runs and requests from an empty-history window are lost."""
 
     def test_실행기가_워커의_재시도를_부른다(self, app: Application) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus
@@ -240,7 +220,7 @@ class Test캐치업재시도:
         assert 불린다 == [True]
 
     def test_오래_막힌_채널은_소유자에게_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        """알리지 않으면 캐치업이 몇 시간째 안 되는 것을 아무도 모른다."""
+        """Without the alert nobody notices catchup has been stuck for hours."""
         from slack_cli_agent.reliability.catchup import RetryStatus
 
         워커 = app.worker()
@@ -264,7 +244,7 @@ class Test캐치업재시도:
     def test_긴_스레드를_못_읽은_것이_사유면_그렇게_알린다(
         self, app: Application, client: FakeSlackClient
     ) -> None:
-        """사유가 다른데 "빈 목록" 이라고 알리면 소유자가 없는 슬랙 장애를 찾는다 (PR #124 검토)."""
+        """Blaming "empty history" for another cause sends the owner hunting a Slack outage that never was."""
         from slack_cli_agent.reliability.catchup import RetryStatus, StuckCause
 
         워커 = app.worker()
@@ -305,11 +285,7 @@ class Test캐치업재시도:
 
 
 class Test보내지못한보고:
-    """발송이 실패한 보고가 남았다가 다시 나가는가.
-
-    재기동 사유를 알리는 그 순간은 소켓이 불안정한 시점이라 발송이 실패하기
-    쉽다. 로그만 남기고 끝내면 운영자는 장애가 났다는 사실 자체를 못 받는다.
-    """
+    """A restart notice goes out while the socket is still unstable, so a failed send must be retried."""
 
     def test_발송이_실패하면_남긴다(self, app: Application, monkeypatch: Any) -> None:
         def 실패(*args: Any, **kwargs: Any) -> None:
@@ -330,17 +306,13 @@ class Test보내지못한보고:
         assert any("밀린 보고" in str(kwargs) for 이름, kwargs in client.calls if 이름 == "chat_postMessage")
 
     def test_실행기가_양쪽_묶음에_들어_있다(self, app: Application) -> None:
-        """접수에서 생긴 보류를 워커가, 워커에서 생긴 것을 접수가 못 보내면 그 사이 프로세스가 꺼진다."""
+        """A report left by one process must still go out when only the other process is alive."""
         assert "pending_report" in app.ingress_services(lambda 사유: None).runner_names
         assert "pending_report" in app.worker_services(app.worker()).runner_names
 
 
 class Test복구직후캐치업:
-    """슬랙에 닿지 않던 동안 들어온 요청은 소켓 이벤트로 다시 오지 않는다.
-
-    돌아왔을 때 캐치업하지 않으면 그 시간의 요청은 어느 경로에서도 처리되지 않는다.
-    끊겼던 시간이 기본 창보다 길면 그만큼 넓게 본다.
-    """
+    """Requests arriving while Slack was unreachable never come back as socket events."""
 
     @staticmethod
     def 워커를_바꾼다(app: Application, 닿는다: list[bool]) -> tuple[Any, list[tuple[list[str], float | None]]]:
@@ -388,11 +360,11 @@ class Test복구직후캐치업:
         시각[0] += 20000.0
         닿는다[0] = True
         러너._task()
-        # 끊긴 시간에 여유를 더한 값이 기본 창보다 크면 그쪽을 쓴다
+        # Outage span plus margin exceeds the default window, so that wins.
         assert 기록[0][1] == 20000.0 + 600
 
     def test_창은_최대값을_넘지_않는다(self, profile: Profile, client: FakeSlackClient) -> None:
-        """무한정 넓히면 한 회차가 채널 전체의 며칠치 기록을 읽는다."""
+        """Widening without a cap makes one pass read days of history for the whole channel."""
         시각 = [1000.0]
         app = Application(profile, client, clock=lambda: 시각[0])
         닿는다 = [True]
@@ -408,11 +380,7 @@ class Test복구직후캐치업:
 
 
 class Test복구보고:
-    """끊겼다 돌아온 사실을 소유자에게 알리는가.
-
-    원본은 복구 시각과 캐치업으로 처리한 건수를 개인 대화로 보낸다(bot.py:6852).
-    알리지 않으면 운영자는 장애가 있었다는 것도, 그 구간이 회수됐는지도 모른다.
-    """
+    """Without the notice the operator learns neither that there was an outage nor that the gap was swept."""
 
     @staticmethod
     def 복구시킨다(app: Application) -> list[tuple[str, dict[str, Any]]]:
@@ -443,14 +411,12 @@ class Test복구보고:
         assert any("연결 복구" in str(kwargs) for kwargs in 보낸것), 보낸것
 
     def test_캐치업으로_처리한_건수를_함께_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        """건수가 없으면 회수가 됐는지 0건이었는지 구분되지 않는다."""
+        """Without the count, a swept gap and an empty gap look the same."""
         보낸것 = [kwargs for 이름, kwargs in self.복구시킨다(app) if 이름 == "chat_postMessage"]
         assert any("2건" in str(kwargs) for kwargs in 보낸것), 보낸것
 
     def test_캐치업이_실패해도_복구를_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        """check() 가 복구를 이미 소비해 다시 못 잡으므로, 캐치업이 터져도
-        연결이 돌아온 사실은 반드시 소유자에게 가야 한다. 조용히 삼키면
-        장애가 있었다는 신호 자체가 사라진다."""
+        """check() consumes the recovery once, so a failing catchup must not swallow the recovery notice."""
         닿는다 = [True]
         워커 = app.worker()
         워커.retry_catchup = list  # type: ignore[method-assign]
@@ -465,15 +431,13 @@ class Test복구보고:
         닿는다[0] = False
         러너._task()
         닿는다[0] = True
-        러너._task()  # 예외를 삼키지 않고 복구 보고를 내보낸다
+        러너._task()
         보낸것 = [kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"]
         assert any("연결 복구" in str(kwargs) for kwargs in 보낸것), 보낸것
         assert any("캐치업 실패" in str(kwargs) for kwargs in 보낸것), 보낸것
 
     def test_복구는_한_번만_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        """복구 뒤 계속 닿는 회차마다 다시 알리면 개인 대화가 복구 보고로
-        도배된다. OutageTracker.check() 가 복구를 한 회차만 돌려주는 덕분에
-        배선도 한 번만 보고해야 한다."""
+        """OutageTracker.check() reports a recovery for one pass only, so the wiring must notify once."""
         닿는다 = [True]
         워커, _ = Test복구직후캐치업.워커를_바꾼다(app, 닿는다)
         러너 = app.catchup_retry_runner(워커)
@@ -481,8 +445,8 @@ class Test복구보고:
         닿는다[0] = False
         러너._task()
         닿는다[0] = True
-        러너._task()  # 복구 회차 — 여기서 한 번 보고
-        러너._task()  # 계속 닿는 회차 — 다시 보고하면 안 된다
+        러너._task()
+        러너._task()
         러너._task()
         복구보고 = [
             kwargs
@@ -492,8 +456,7 @@ class Test복구보고:
         assert len(복구보고) == 1, 복구보고
 
     def test_MCP_서버_상태를_함께_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        """원본 bot.py:6857 이 보고에 담는 줄이다. 노트북이 잠들었다 깨어난 뒤
-        MCP 가 조용히 빠진 상태를 알아챌 계기가 여기 말고 없다."""
+        """After a sleeping laptop wakes, this report is the only place a silently dropped MCP shows up."""
         보낸것 = [kwargs for 이름, kwargs in self.복구시킨다(app) if 이름 == "chat_postMessage"]
         assert any("MCP 서버" in str(kwargs) for kwargs in 보낸것), 보낸것
 
@@ -523,10 +486,7 @@ class Test복구보고:
     def test_오래_끊겼으면_네트워크_수준_장애로_알린다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """auth_test 가 capture_after_sec(180초) 넘게 닿지 않은 끊김은 소켓 아래
-        계층(DNS/Wi-Fi) 장애로 보고, 복구 보고에 그 사실과 기간을 싣는다.
-        NetworkOutageEscalation 이 '진단 캡처할 만한 지속 장애' 를 판정하고,
-        assemble_recovery_report 가 그 줄을 조립한다 (G59)."""
+        """An outage longer than capture_after_sec is below the socket layer (DNS/Wi-Fi) and says so."""
         시각 = [1000.0]
         app = Application(profile, client, clock=lambda: 시각[0])
         닿는다 = [True]
@@ -535,7 +495,7 @@ class Test복구보고:
         러너._task()
         닿는다[0] = False
         러너._task()
-        시각[0] += 300.0  # 180초를 넘는 지속 끊김 → 네트워크 수준으로 본다
+        시각[0] += 300.0  # Past capture_after_sec, so this counts as a network-level outage.
         닿는다[0] = True
         러너._task()
         합친것 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
@@ -546,7 +506,7 @@ class Test복구보고:
     def test_짧게_끊겼으면_네트워크_수준_장애로_보지_않는다(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
-        """짧은 API 블립은 DNS/Wi-Fi 장애로 단정하지 않는다 — 평시 복구 보고만."""
+        """A short API blip must not be declared a DNS/Wi-Fi outage."""
         시각 = [1000.0]
         app = Application(profile, client, clock=lambda: 시각[0])
         닿는다 = [True]
@@ -555,7 +515,7 @@ class Test복구보고:
         러너._task()
         닿는다[0] = False
         러너._task()
-        시각[0] += 20.0  # 180초 미만
+        시각[0] += 20.0  # Below capture_after_sec.
         닿는다[0] = True
         러너._task()
         합친것 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
@@ -564,14 +524,7 @@ class Test복구보고:
 
 
 class Test복구시남긴보고를즉시내보낸다:
-    """끊긴 사이에 보내지 못하고 남겨둔 보고를 복구 회차에 바로 내보내는가.
-
-    남겨둔 보고는 대개 재기동 알림이다. 재기동 순간 소켓이 불안정해 발송이
-    실패해 파일에 남는데, 바로 그 불안정이 풀리는 순간이 복구다. 복구를
-    감지한 회차에서 즉시 flush 하지 않으면, 그 보고는 독립 주기(기본 30초)의
-    pending_report 실행기가 돌 때까지 파일에 남는다. 원본 bot.py:11147-11148
-    은 닿는 회차마다 flush_pending_report 를 retry_catchup 앞에 부른다
-    (2026-08-26 08:09 의 되짚기 실패 보고가 139분 묵은 사고를 고친 것이다)."""
+    """Recovery is the moment the unstable socket clears, so a pending report must flush in that pass."""
 
     def test_복구_회차에_남겨둔_보고를_보낸다(
         self, app: Application, client: FakeSlackClient
@@ -584,7 +537,7 @@ class Test복구시남긴보고를즉시내보낸다:
         닿는다[0] = False
         러너._task()
         닿는다[0] = True
-        러너._task()  # 복구 회차 — 남겨둔 보고를 여기서 바로 내보낸다
+        러너._task()
         보낸것 = [
             kwargs
             for 이름, kwargs in client.calls
@@ -596,8 +549,7 @@ class Test복구시남긴보고를즉시내보낸다:
     def test_복구가_아니면_굳이_flush_하지_않는다(
         self, app: Application, client: FakeSlackClient
     ) -> None:
-        """끊김이 없던 평상 회차는 pending_report 전담 실행기의 몫이다.
-        catchup_retry 가 매 회차 flush 를 흉내 내면 책임이 겹친다."""
+        """A normal pass belongs to the pending_report runner; flushing every pass duplicates that duty."""
         app.pending_report().save("평상_회차_보고_ABC")
         워커 = app.worker()
         워커.retry_catchup = list  # type: ignore[method-assign]
@@ -614,12 +566,7 @@ class Test복구시남긴보고를즉시내보낸다:
 
 
 class Test느린요청보고의기록리더:
-    """엔진에 맞는 기록 리더를 쓰는가.
-
-    조립이 `ClaudeTranscriptReader` 를 직접 만들고 있었다. codex 프로필에서도
-    Claude 기록 경로를 뒤진다는 뜻이다. 원본은 codex 면 경로를 만들지 않는다
-    (bot.py:3083).
-    """
+    """Building ClaudeTranscriptReader unconditionally searches Claude transcript paths on a codex profile."""
 
     def test_claude_프로필은_claude_리더를_쓴다(self, tmp_path: Path, client: FakeSlackClient) -> None:
         from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
@@ -637,22 +584,16 @@ class Test느린요청보고의기록리더:
         from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
 
         app = Application(profile, client)
-        # 결과가 빈 목록인 것만으로는 안 드러난다 — Claude 리더도 파일이
-        # 없으면 빈 목록이다. 어느 리더를 골랐는지를 본다.
+        # An empty result proves nothing: the Claude reader is also empty when the file is missing.
         assert not isinstance(app.transcript_reader(), ClaudeTranscriptReader)
 
     def test_한_번_만든_리더를_계속_쓴다(self, app: Application) -> None:
-        """구간 분해와 사용량 행이 같은 리더를 본다. 따로 만들면 조회가 두 배다."""
+        """Two readers would read the transcript twice."""
         assert app.transcript_reader() is app.transcript_reader()
 
 
 class Test링크된스레드채널명:
-    """미등록 채널의 이름을 슬랙에서 가져오는가.
-
-    조립이 빠지면 안내에 'C0EXAMPLE01' 같은 채널 ID 가 그대로 나간다.
-    부품 시험은 이것을 안 본다 - 조립 쪽에서 넘기는 함수가 설정만 보고 있어도
-    ChannelNameResolver 자체 시험은 전부 통과한다.
-    """
+    """Without this wiring the notice carries a raw channel ID; the component test passes either way."""
 
     LINK = "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049"
 
@@ -687,7 +628,7 @@ class Test링크된스레드채널명:
 
 
 class _비공개막힘(FakeSlackClient):
-    """봇이 초대되지 않은 비공개 채널처럼 스레드 조회가 실패한다."""
+    """Fails thread lookup the way a private channel the bot was never invited to does."""
 
     def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
         self._record("conversations_replies", **kwargs)
@@ -701,7 +642,7 @@ class _소유자세션(FakeSlackClient):
 
 
 class Test소유자세션링크읽기조립:
-    """D5 : owner_client 를 받은 조립이 소유자 턴에서만 그 클라이언트로 링크를 읽는가."""
+    """The owner client must read links on owner turns only."""
 
     LINK = "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049"
 
@@ -735,11 +676,7 @@ class Test소유자세션링크읽기조립:
 
 
 class Test사용량확인실행기:
-    """운영자가 건 사용량 확인 명령이 주기로 도는가.
-
-    판정과 알림은 그 명령이 한다. 여기서 보는 것은 명령이 실제로 불리는가와,
-    설정이 없을 때 아무것도 안 부르는가다.
-    """
+    """The command itself judges and alerts; what matters is that it is called, and not called unconfigured."""
 
     def test_프로필에_명령이_있으면_그_명령을_부른다(
         self, tmp_path: Path, client: FakeSlackClient, caplog: pytest.LogCaptureFixture
@@ -777,17 +714,13 @@ class Test사용량확인실행기:
     def test_첫_확인은_기동_직후가_아니라_잠시_뒤에_돈다(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
-        """원본 bot.py:6939 usage_watch 는 첫 실행을 기동 60초 뒤에 둔다.
-
-        판정은 운영자가 건 명령이 한다. 그 명령이 표본을 몇 개부터 보는지는
-        설치물이 알 수 없으므로 원본의 지연을 그대로 둔다.
-        """
+        """The command decides how many samples it needs, so the first run waits instead of firing at startup."""
         app = Application(write_profile(tmp_path, usage_check_command=["usage.py", "--check"]), client)
 
         assert app.usage_check_runner().initial_delay_sec == 60
 
     def test_다른_주기_실행기는_기동_즉시_돈다(self, app: Application) -> None:
-        """지연은 그것을 요구한 실행기에만 건다."""
+        """The delay applies only to the runner that asked for it."""
         지연된 = [
             이름
             for 이름 in runner_factory_names()
@@ -798,9 +731,7 @@ class Test사용량확인실행기:
 
 
 class Test묶음자기감시:
-    """주기 실행기 스레드가 끝나도 프로세스는 계속 산다. 그것을 보는 자리가
-    묶음에 붙어 있는가 (sca-2g0).
-    """
+    """A periodic runner thread can end without killing the process, so the bundle watches its threads."""
 
     def test_접수_묶음에_감시_주기가_붙는다(self, app: Application) -> None:
         group = app.ingress_services(lambda 사유: None)
@@ -819,7 +750,7 @@ class Test묶음자기감시:
 
 
 class Test끝난연결세대정리:
-    """purge_done 을 부르는 자리가 없어 원장이 상한 없이 늘었다 (sca-zb9)."""
+    """No caller for purge_done let the ledger grow without bound."""
 
     def test_보존_기간을_지나서_부른다(self, app: Application) -> None:
         불린값: list[float] = []
@@ -835,13 +766,13 @@ class Test끝난연결세대정리:
         assert abs(불린값[0] - 기대) < 5
 
     def test_보존_기간이_캐치업_유예보다_길다(self, app: Application) -> None:
-        """세대를 지우면 그 구간의 공백 회수 근거가 사라진다."""
+        """Purging a generation too early destroys the evidence for sweeping that gap."""
         assert app._settings.epoch_retention_sec > app._settings.catchup_grace_sec
 
 
 class Test소유자전용점검이실제로조회한다:
-    """조립 지점만 보는 시험은 client 가 property 인지 함수인지를 안 본다.
-    운영에서는 매 주기 'WebClient' object is not callable 로 끝났다 (sca-3n0)."""
+    """Checking the wiring alone misses whether client is a property: it ended every pass with
+    'WebClient' object is not callable."""
 
     def test_멤버_조회가_슬랙까지_나간다(self, tmp_path: Path, client: FakeSlackClient) -> None:
         profile = write_profile(tmp_path, settings={"owner_only_channels": ["C1"]})
@@ -856,7 +787,7 @@ class Test소유자전용점검이실제로조회한다:
 
 
 class Test접수의_잠금예산:
-    """부품이 있는 것과 배선된 것은 다르다 (sca-9l1)."""
+    """Having the component is not the same as having it wired."""
 
     def test_접수에_잠금예산이_배선된다(self, app: Application) -> None:
         assert app.ingress()._lock_budget is not None
@@ -872,12 +803,11 @@ class Test접수의_잠금예산:
         assert 안 == int(app._settings.ingress_lock_budget_sec * 1000)
 
     def test_예산_합이_슬랙_ACK_한도보다_짧다(self, app: Application) -> None:
-        """처리 풀이 전부 막히면 뒤 이벤트의 콜백 시작이 그만큼 밀린다.
-        적재 시도뿐 아니라 적재 뒤의 대기 여부 조회도 예산을 한 번 더 쓴다."""
+        """A fully blocked pool delays the callback of every event behind it."""
         settings = app._settings
         ingress = app.ingress()
         시도 = ingress._enqueue_attempts
-        잠금_접근_횟수 = 시도 + 1  # enqueue 시도들 + blocked_on_thread
+        잠금_접근_횟수 = 시도 + 1  # enqueue attempts plus the blocked_on_thread check
         대기 = settings.ingress_lock_budget_sec * 잠금_접근_횟수
         백오프 = sum(ingress._enqueue_retry_wait_sec * (n + 1) for n in range(시도 - 1))
         상한 = 대기 + 백오프
@@ -885,9 +815,7 @@ class Test접수의_잠금예산:
 
 
 class Test소유자세션설정누락:
-    """D5 실측 : #114 머지 뒤에도 소유자 턴이 비초대 비공개 링크를 읽지 못했다.
-    운영 자격 파일에 user_token 이 없어 소유자 세션이 꺼진 채로 떴는데, 그 사실이
-    로그 어디에도 남지 않았다. 꺼진 이유를 기동 시점에 남긴다."""
+    """A credentials file with no user_token left the owner session off, and nothing in the log said so."""
 
     def test_소유자는_있는데_사용자_토큰이_없으면_경고를_남긴다(
         self, profile: Profile, caplog: pytest.LogCaptureFixture
@@ -919,7 +847,6 @@ class Test소유자세션설정누락:
     def test_자격_파일의_토큰과_쿠키로_소유자_턴만_비공개_링크를_읽는다(
         self, profile: Profile, tmp_path: Path
     ) -> None:
-        """#114 가 정한 출처(자격 파일 user_token, user_cookie)에서 조립까지 이어지는가."""
         import json as _json
         import os as _os
 

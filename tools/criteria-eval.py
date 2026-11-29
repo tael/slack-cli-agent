@@ -1,7 +1,7 @@
 """소유자 평가기준 10가지로 봇 답을 사후 평가한다 (턴 밖, 응답 지연 없음).
 
-    ~/.<봇>/venv/bin/python tools/criteria-eval.py <봇> label   # 정답 세트로 평가기 정확도 측정
-    ~/.<봇>/venv/bin/python tools/criteria-eval.py <봇> hourly  # 직전 1시간 답 평가. 답이 없으면 모델을 부르지 않음
+    ~/.<봇>/venv/bin/python tools/criteria-eval.py <봇> label   # score the evaluator on the answer set
+    ~/.<봇>/venv/bin/python tools/criteria-eval.py <봇> hourly  # rate the last hour; no model call if no answers
 
 기준 원문은 아스카 메모리 owner-evaluation-criteria.md 다. 코드로 판정하는 기준(1 남김,
 3 푸시 주장, 7 소요 시간, 10 형식)과 모델로 판정하는 기준(1, 2, 4, 5, 6, 8, 9)을 합친다.

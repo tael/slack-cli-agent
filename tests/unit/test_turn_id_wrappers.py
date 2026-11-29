@@ -1,10 +1,8 @@
-"""보조 스크립트와 MCP 서버가 턴 식별자를 받는지 본다 (C10).
+"""Helper scripts and MCP servers receive the turn identifier.
 
-마메치는 엔진 자식 환경에 MAMETCHI_TURN 을 넣어 mb_card.py 같은 래퍼가 감사
-기록에 어느 요청에서 불렸는지 남기게 했다. 이 엔진은 TURN_ID 만 넘겨, 기존
-이름을 읽는 래퍼는 빈 값을 기록했다. 또 Codex 는 MCP 서버에 부모 환경을
-물려주지 않아 MCP 서버는 턴 식별자를 받을 경로가 없었고, 2차 엔진으로 전환한
-턴은 턴 환경 전체를 잃었다.
+Wrappers that read the legacy variable name would record an empty value if only
+TURN_ID is passed. Codex does not pass the parent environment to MCP servers,
+and a turn switched to the fallback engine loses the whole turn environment.
 """
 
 from __future__ import annotations

@@ -1,10 +1,8 @@
-"""읽히지 않는 공통 지식 파일은 요청을 멈추지 않는다.
+"""An unreadable common knowledge file must not fail the request.
 
-`knowledge/_지식색인.md` 는 옵시디언 볼트(iCloud)를 가리키는 symlink 이고,
-대상이 아직 내려오지 않은 상태에서 읽으면 `OSError: [Errno 11] Resource
-deadlock avoided` 가 난다. 2026-11-24 11:15-11:17 에 이 예외가 시스템 프롬프트
-조립 밖으로 나가 요청 3건이 모두 실패했다. 파일 하나를 못 읽는 것은 프롬프트의
-빠진 자료이고, 답을 아예 못 내는 사유가 아니다.
+A knowledge file can be a symlink into an iCloud vault; reading it before the target is
+materialized raises `OSError: [Errno 11] Resource deadlock avoided`. That escaped system
+prompt assembly and failed whole requests.
 """
 
 from __future__ import annotations
@@ -29,8 +27,7 @@ def _raise_oserror(_self: Path, **_kwargs: object) -> str:
 
 
 def _unreadable_common(tmp_path: Path) -> Path:
-    """읽기에서 `OSError` 를 내는 `_*.md`. 실제 사고는 iCloud 가 내려주지 않은
-    symlink 대상이었고, 여기서는 같은 계열의 오류를 내는 디렉터리로 세운다."""
+    """A `_*.md` that raises `OSError` on read: a directory stands in for the dangling symlink."""
     broken = tmp_path / "knowledge" / "_색인.md"
     broken.mkdir()
     return broken

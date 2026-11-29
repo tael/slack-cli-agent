@@ -1,15 +1,14 @@
-"""학습 배치의 분석이 엔진과 무관하게 제안을 내는지 실측한다 (sca-dyb.5).
+"""Probe whether the learning batch analysis yields proposals regardless of engine.
 
-    ~/.<봇>/venv/bin/python tools/learning-probe.py shinji rei asuka
+    ~/.<bot>/venv/bin/python tools/learning-probe.py shinji rei asuka
 
-봇마다 venv 가 따로라 저장소의 python3 로는 안 돈다. 슬랙 토큰은 프로필의
-자격 파일에서 읽으므로 환경변수를 따로 넣지 않아도 된다.
+Each bot has its own venv, so the repo python3 does not run it. The Slack token
+is read from the profile credentials file.
 
-읽기만 한다. ProposalAnalyzer.analyze_channel 은 엔진을 부르고 결과를 해독할
-뿐이라 학습 지식·제안 저장소·소유자 알림에 닿지 않는다.
+Read-only: analyze_channel only calls the engine and decodes the result.
 
-판정 함정 — ok=False 가 곧 엔진 결함은 아니다. 사용량 한도와 형식 불일치를
-나눠 봐야 하므로 failure.kind 와 원문 앞부분을 함께 찍는다.
+ok=False is not necessarily an engine defect: usage limits and format mismatches
+differ, so print failure.kind together with the head of the raw text.
 """
 import sys
 from pathlib import Path

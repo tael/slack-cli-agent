@@ -1,6 +1,8 @@
 from slack_cli_agent.guard.base import GuardContext
 from slack_cli_agent.guard.mentions import (
-    BotMentionGuard, RecipientResolver, leading_recipient_bot,
+    BotMentionGuard,
+    RecipientResolver,
+    leading_recipient_bot,
 )
 
 BOTS = {"A": "데이전트", "B": "마메치"}

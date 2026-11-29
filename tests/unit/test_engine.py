@@ -1,4 +1,4 @@
-"""엔진 계층 — Engine 인터페이스, Registry, Claude/Codex 어댑터, 전환, 실행."""
+"""Engine layer: interface, registry, adapters, switching, running."""
 
 from __future__ import annotations
 
@@ -130,8 +130,7 @@ class TestUsage:
         assert usage.output_tokens == 0
 
     def test_사전이_아니면_네_항목_모두_판정_불가로_표시한다(self) -> None:
-        """sca-dyb.4 — 값이 없음과 0이었음을 구분한다. 못 읽은 것을 0으로 세면
-        안 된다는 요구를 unavailable 로 만족한다."""
+        """A value that could not be read must stay distinct from a value that was zero."""
         expected = frozenset(
             {"input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"}
         )
@@ -142,8 +141,7 @@ class TestUsage:
         ).unavailable == expected
 
     def test_unavailable이_다르면_동등비교가_실패한다(self) -> None:
-        """코덱스 리뷰 지적 2번 — 판정 불가는 값만큼 중요한 상태라 동등비교에서
-        빠지면 시험이 그 차이를 못 본다. compare=False 를 되돌린 근거다."""
+        """unavailable must join equality, or no test can see the difference."""
         a = Usage(input_tokens=1)
         b = Usage(input_tokens=1, unavailable=frozenset({"output_tokens"}))
         assert a != b
@@ -154,7 +152,6 @@ class TestUsage:
         assert a == b
 
     def test_equivalent_values는_unavailable을_무시하고_숫자만_비교한다(self) -> None:
-        """unavailable 을 무시하고 값만 비교해야 하는 기존 시험이 쓸 helper."""
         a = Usage(input_tokens=1, unavailable=frozenset({"output_tokens"}))
         b = Usage(input_tokens=1)
         assert a != b
@@ -164,7 +161,7 @@ class TestUsage:
         "field_name", ["input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"],
     )
     def test_equivalent_values는_숫자가_다르면_False다(self, field_name: str) -> None:
-        """네 필드 중 하나만 빼먹고 비교하면 그 필드의 매핑 오류를 시험이 못 본다."""
+        """Comparing only some fields would hide a mapping error in the skipped one."""
         값: dict[str, Any] = {field_name: 1}
         assert not equivalent_values(Usage(**값), Usage())
 
@@ -178,7 +175,7 @@ class TestUsage:
         assert usage.unavailable == frozenset()
 
     def test_키_맵에_없는_공통_필드는_판정_불가다(self) -> None:
-        """에이전트가 아예 대응 지표를 안 내는 경우(예: agy 의 cache_creation)."""
+        """Some agents report no matching metric at all (e.g. agy has no cache_creation)."""
         key_map = {"input_tokens": "in", "output_tokens": "out"}
         usage = Usage.from_native({"in": 3, "out": 4}, key_map)
         assert usage.cache_creation_tokens == 0
@@ -231,17 +228,16 @@ class TestEngineABC:
         assert engine.readable_paths_note((Path("/x"),)) == ""
 
     def test_턴별_지시_훅은_기반_클래스에_없다(self) -> None:
-        """재개 턴의 지침은 세 엔진 모두 system_prompt 로 다시 싣는다
-        (tests/engine/test_engine_contract.py 의 resend_system_prompt_on_resume).
-        훅을 남겨 두면 같은 값이 두 경로로 실린다(sca-r1hc)."""
+        """Resume turns resend directives through system_prompt; a hook would carry the same value twice."""
         assert not hasattr(Engine, "directives_for_turn")
         assert not hasattr(FallbackEngine, "directives_for_turn")
 
 
 class TestEffortNormalization:
-    """호출자는 EFFORT_LEVELS 한 어휘로 말하고 엔진마다 받는 범위가 다르다.
-    옮기는 자리를 엔진마다 따로 두면 같은 프로필 값이 엔진마다 다른 뜻이
-    된다(sca-3kzk). 어느 값으로 내릴지는 사다리 순서로만 정한다."""
+    """Callers speak one EFFORT_LEVELS vocabulary; each engine accepts a different range.
+
+    Normalizing in one place keeps a profile value from meaning different things per engine.
+    """
 
     def test_받는_값은_그대로_간다(self) -> None:
         assert normalize_effort("high", ("low", "medium", "high")) == "high"
@@ -253,7 +249,7 @@ class TestEffortNormalization:
         assert normalize_effort("고유-effort-값", EFFORT_LEVELS) == DEFAULT_EFFORT
 
     def test_못_받는_상위_값은_받는_것_중_가장_높은_것이_된다(self) -> None:
-        """기본값으로 떨어뜨리면 채널이 요청한 것보다 조용히 얕게 돈다."""
+        """Falling back to the default would run shallower than the channel asked."""
         assert normalize_effort("max", ("low", "medium", "high")) == "high"
         assert normalize_effort("xhigh", ("low", "medium", "high")) == "high"
 
@@ -335,7 +331,7 @@ class TestClaudeEngineBuildCommand:
         assert cmd[cmd.index("--effort") + 1] == "high"
 
     def test_effort가_비면_기본값을_싣는다(self, tmp_path: Path) -> None:
-        """빈 값을 그대로 실으면 --effort 가 값 없는 인자로 CLI 에 닿는다(sca-3kzk)."""
+        """An empty value would reach the CLI as --effort with no argument."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(request(effort=""))
         assert cmd[cmd.index("--effort") + 1] == DEFAULT_EFFORT
@@ -346,25 +342,26 @@ class TestClaudeEngineBuildCommand:
         assert cmd[cmd.index("--effort") + 1] == DEFAULT_EFFORT
 
     def test_claude는_사다리_전체를_받는다(self, tmp_path: Path) -> None:
-        """원본이 EFFORT_LEVELS 값을 그대로 넘겨 돌고 있다(bot.py:1359)."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         assert ClaudeEngine.supported_efforts == EFFORT_LEVELS
         cmd = engine.build_command(request(effort="max"))
         assert cmd[cmd.index("--effort") + 1] == "max"
 
     def test_사용자_settings_를_배제한다(self, tmp_path: Path) -> None:
-        """빼면 사용자 ~/.claude/settings.json 의 permissions.allow 와 훅이
-        봇 턴에 그대로 실린다. 원본은 project 를 남기는데(bot.py:1343) 그것도
-        뺐다 - 채널 작업 디렉터리를 아무 저장소로나 잡을 수 있고, 그 저장소의
-        .claude/settings.json 이 env 와 훅을 봇 턴에 넣는 것을 실측했다."""
+        """Otherwise the user ~/.claude/settings.json permissions.allow and hooks ride along on bot turns.
+
+        project is excluded too: a channel workdir may be any repo whose .claude/settings.json
+        injects env and hooks into the turn.
+        """
         cmd = ClaudeEngine(claude_profile(tmp_path), SETTINGS).build_command(request())
         assert cmd[cmd.index("--setting-sources") + 1] == ""
 
     def test_기본_파일도_진행_로그도_없어도_가드_훅은_실린다(self, tmp_path: Path) -> None:
-        """B4 — Bash 가드 6종(turn_budget/restart_guard/install_guard/scan_guard/sleep_poll_guard/wrapper_bypass_guard)과
-        Stop 종료검수 훅은 엔진 기본값이라 설정 파일이나 진행 로그가 없어도 매 턴
-        --settings 로 실린다(sca-kos.B4, G50). 권한 deny 는 여기 없다 — 가드는
-        훅이지 권한이 아니다."""
+        """The Bash guards and the Stop review hook are engine defaults, so they ride on --settings
+        every turn even with no settings file and no progress log.
+
+        Permission deny does not belong here: guards are hooks, not permissions.
+        """
         profile = claude_profile(tmp_path)
         engine = ClaudeEngine(profile, SETTINGS)
         cmd = engine.build_command(request())
@@ -375,9 +372,9 @@ class TestClaudeEngineBuildCommand:
         assert not (실린것.get("permissions") or {}).get("deny")
 
     def test_PR과_커밋_귀속_문구를_끈다(self, tmp_path: Path) -> None:
-        """--setting-sources "" 로 사용자 settings 의 attribution 이 빠져 PR 본문에
-        Generated with Claude Code 가 붙었다(airflow #729, #730, 2026-11-05).
-        프로필 파일이 켜려 해도 엔진 기본값이 마지막에 덮는다."""
+        """With --setting-sources "" the user attribution setting is gone, so PR bodies gained a
+        Generated with Claude Code line. The engine default must overwrite even a profile that turns it on.
+        """
         profile = claude_profile(tmp_path)
         path = profile.paths.engine_settings("claude")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -393,7 +390,7 @@ class TestClaudeEngineBuildCommand:
         path.write_text(json.dumps(내용), encoding="utf-8")
 
     def test_기본_파일이_있으면_진행_로그가_없어도_붙인다(self, tmp_path: Path) -> None:
-        """사용자 settings 를 배제하면 deny 가 여기 말고는 갈 자리가 없다."""
+        """With user settings excluded, deny has nowhere else to come from."""
         profile = claude_profile(tmp_path)
         self.기본_settings를_쓴다(profile, {"permissions": {"deny": ["Bash"]}})
         cmd = ClaudeEngine(profile, SETTINGS).build_command(request())
@@ -401,7 +398,7 @@ class TestClaudeEngineBuildCommand:
         assert 실린것["permissions"]["deny"] == ["Bash"]
 
     def test_기본_파일과_진행_훅이_한_값으로_간다(self, tmp_path: Path) -> None:
-        """--settings 는 값 하나만 받는다. 두 번 붙이면 뒤가 앞을 덮는다."""
+        """--settings takes a single value; passing it twice makes the later one overwrite the earlier."""
         profile = claude_profile(tmp_path)
         self.기본_settings를_쓴다(profile, {"permissions": {"deny": ["Bash"]}})
         engine = ClaudeEngine(profile, SETTINGS)
@@ -412,7 +409,7 @@ class TestClaudeEngineBuildCommand:
         assert 실린것["hooks"]["PreToolUse"]
 
     def test_기본_파일의_훅도_함께_남는다(self, tmp_path: Path) -> None:
-        """운영자가 건 훅을 진행 훅이 덮으면 그 훅이 조용히 안 돈다."""
+        """If the progress hook overwrote the operator hook, that hook would silently stop running."""
         profile = claude_profile(tmp_path)
         self.기본_settings를_쓴다(
             profile,
@@ -421,7 +418,7 @@ class TestClaudeEngineBuildCommand:
         engine = ClaudeEngine(profile, SETTINGS)
         cmd = engine.build_command(request(progress_log=tmp_path / "p.log"))
         실린것 = json.loads(cmd[cmd.index("--settings") + 1])
-        # 운영자 훅 + 진행 훅 + Bash 가드 그룹 + 연속 단건 조회 가드 = 4
+        # operator hook + progress hook + Bash guard group + repeated-single-lookup guard
         assert len(실린것["hooks"]["PreToolUse"]) == 4
         assert any(g["matcher"] == "Bash" for g in 실린것["hooks"]["PreToolUse"])
 
@@ -432,9 +429,9 @@ class TestClaudeEngineBuildCommand:
         path.write_text(json.dumps(내용), encoding="utf-8")
 
     def test_신뢰_수준별_덧씌움이_실린다(self, tmp_path: Path) -> None:
-        """원본은 일반에게 더 막는 파일을 따로 둔다(bot.py:1345-1347).
-        수준마다 파일을 나누지 않고 공통 파일에 덧씌우는 쪽으로 옮겼다 -
-        원본의 owner 와 trusted 는 내용이 같아 두 벌을 같게 유지해야 했다."""
+        """Per-level overlays layer onto one common file; separate files per level would force
+        keeping identical owner and trusted copies in sync.
+        """
         from slack_cli_agent.auth.principal import TrustLevel
 
         profile = claude_profile(tmp_path)
@@ -450,7 +447,7 @@ class TestClaudeEngineBuildCommand:
         assert json.loads(소유자[소유자.index("--settings") + 1])["permissions"]["deny"] == ["공통"]
 
     def test_덧씌움이_없으면_기본만_실린다(self, tmp_path: Path) -> None:
-        """수준별 파일은 운영물이라 없을 수 있다."""
+        """Per-level files are operational artifacts and may be absent."""
         from slack_cli_agent.auth.principal import TrustLevel
 
         profile = claude_profile(tmp_path)
@@ -461,8 +458,7 @@ class TestClaudeEngineBuildCommand:
         assert json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"] == ["공통"]
 
     def test_OWNER_요청은_소유자_덧씌움을_받는다(self, tmp_path: Path) -> None:
-        """_settings_value 는 request.trust_level 만 읽는다. controller 봇은
-        A7 이후 OWNER 로 오지 않는다 (auth/policy.py)."""
+        """_settings_value reads only request.trust_level; the controller bot never arrives as OWNER."""
         profile = claude_profile(tmp_path)
         self.기본_settings를_쓴다(profile, {"permissions": {"deny": ["공통"]}})
         self.덧씌움을_쓴다(profile, "owner", {"permissions": {"deny": ["소유자전용"]}})
@@ -475,9 +471,10 @@ class TestClaudeEngineBuildCommand:
 
 
 class Test위임_원장_쓰기_차단:
-    """위임 원장은 같은 OS 사용자 소유의 JSON 이라 by 판정은 정직한 기록자만
-    거른다. operator_full 채널의 위임 턴이 맨 Write 로 원장에 줄을 넣으면
-    다음 controller 메시지를 스스로 위임으로 만든다 (A7 검토)."""
+    """The delegation ledger is JSON owned by the same OS user, so the by check only filters honest
+    writers. A delegated turn writing a line there would make the next controller message count as
+    delegated.
+    """
 
     @staticmethod
     def _엔진(tmp_path: Path) -> Any:
@@ -506,8 +503,9 @@ class Test위임_원장_쓰기_차단:
         assert "공통" in deny
 
     def test_비소유자_턴은_이_봇이_쓰는_위임_기록_쓰기도_거부받는다(self, tmp_path: Path) -> None:
-        """delegation_record 는 짝 봇이 읽는 원장이다. 비소유자 턴이 여기에 줄을
-        넣으면 짝 봇에 위임을 위조한다 (A8 이후 진입 경로)."""
+        """delegation_record is the ledger the paired bot reads; a non-owner turn writing there
+        would forge a delegation to that bot.
+        """
         engine = self._엔진(tmp_path)
         cmd = engine.build_command(request(
             trust_level=TrustLevel.GENERAL, delegated=True,
@@ -526,10 +524,10 @@ class Test위임_원장_쓰기_차단:
 
 
 class Test오너전권_설정_덧씌움:
-    """gaps_D 3절 — operator_full 채널 비오너에게 Bash/Edit 를 실제로 허용하려면
-    auth/tools.py 의 이름 축만으로는 안 되고 engine/claude.py 의 --settings
-    deny 축도 함께 풀려야 한다. 2026-10-02~10-14 마메치가 겪은 "이름은 허용,
-    settings 는 그대로 차단" 버그가 sca 에서 재발하지 않는지 여기서 본다."""
+    """Really allowing Bash/Edit for a non-owner in an operator_full channel needs the --settings
+    deny axis released too, not just the tool-name axis. Otherwise a tool is allowed by name while
+    settings still denies it.
+    """
 
     @staticmethod
     def _엔진(tmp_path: Path, 일반_덧씌움: dict, 운영자전권_덧씌움: dict | None = None) -> Any:
@@ -555,10 +553,9 @@ class Test오너전권_설정_덧씌움:
     def test_이름으로_Bash가_허용된_GENERAL_요청은_operator_full_덧씌움을_받아_안_막힌다(
         self, tmp_path: Path
     ) -> None:
-        """단위시험 — operator_full 채널 비오너가 받는 최종 settings 에
-        Bash/Edit deny 가 없다. 허용 목록에 Bash/Edit 가 이미 있는 것은
-        auth/policy.py 의 channel_tools_for 가 그 채널의 operator_full 을
-        보고 이미 내줬다는 뜻이다(engine 계층은 채널을 직접 보지 않는다)."""
+        """Bash/Edit already in the allowlist means the policy layer granted operator_full,
+        which is the only signal available here: the engine layer never sees the channel.
+        """
         engine = self._엔진(
             tmp_path,
             {"permissions": {"deny": ["Bash", "Edit", "Write", "NotebookEdit"]}},
@@ -594,8 +591,7 @@ class Test오너전권_설정_덧씌움:
     def test_OWNER_요청은_도구_이름과_무관하게_general_로_안_바뀐다(
         self, tmp_path: Path
     ) -> None:
-        """신호(Bash 가 허용 목록에 있음)는 GENERAL 요청에서만 본다. 소유자는
-        이미 owner 수준이라 이 분기를 탈 일이 없다."""
+        """The allowlist signal is read only for GENERAL requests; an owner never takes this branch."""
         engine = self._엔진(
             tmp_path, {"permissions": {"deny": ["Bash", "Edit", "Write", "NotebookEdit"]}}
         )
@@ -609,8 +605,7 @@ class Test오너전권_설정_덧씌움:
     def test_TRUSTED_요청은_신호와_무관하게_trusted_덧씌움을_그대로_받는다(
         self, tmp_path: Path
     ) -> None:
-        """TRUSTED 는 애초에 차단 덧씌움이 없어 신호를 볼 필요가 없다 — general
-        로도 operator_full 로도 바뀌지 않고 자기 수준(trusted) 그대로 간다."""
+        """TRUSTED has no deny overlay to begin with, so it stays at its own level either way."""
         profile = claude_profile(tmp_path)
         TestClaudeEngineBuildCommand.기본_settings를_쓴다(profile, {})
         TestClaudeEngineBuildCommand.덧씌움을_쓴다(
@@ -646,7 +641,7 @@ class Test오너전권_설정_덧씌움:
         loaded = json.loads(cmd[cmd.index("--settings") + 1])
         hooks = loaded["hooks"]["PreToolUse"][0]["hooks"]
         assert len(hooks) == 1
-        # 엔진 환경은 최소 허용 목록이라 PATH 의 python3 에 기댈 수 없다
+        # The engine env is a minimal allowlist, so python3 on PATH cannot be relied on.
         assert hooks[0]["command"].startswith(sys.executable)
 
     def test_공백이_든_경로도_한_인자로_전달된다(self, tmp_path: Path) -> None:
@@ -688,7 +683,6 @@ class TestClaudeEngineParse:
         assert resp.body == "답변 본문"
         assert resp.session_id == "s1"
         assert resp.turns == 3
-        # usage 사전에 cache 키가 없어 그 두 필드는 판정 불가다.
         assert resp.usage == Usage(
             input_tokens=1, output_tokens=2,
             unavailable=frozenset({"cache_creation_tokens", "cache_read_tokens"}),
@@ -703,9 +697,9 @@ class TestClaudeEngineParse:
         assert resp.failure_reason == "empty_response"
 
     def test_usage_사전에_캐시_키가_없으면_판정_불가다(self, tmp_path: Path) -> None:
-        """코덱스 리뷰 지적 3번 — claude 도 codex/gemini 와 같은 from_native
-        경로를 쓴다. 이전에는 from_mapping 이 누락 키를 0으로 읽어, 같은
-        모양의 부분 usage 사전을 codex/gemini 와 다르게 판정했다."""
+        """claude must take the same from_native path as codex/gemini, or an identically shaped
+        partial usage dict would be judged differently per engine.
+        """
         profile = claude_profile(tmp_path)
         engine = ClaudeEngine(profile, SETTINGS)
         payload = {
@@ -724,9 +718,9 @@ class TestClaudeEngineParse:
         assert resp.failure_reason == "nonzero_exit"
 
     def test_거부는_model_refusal로_사유를_가른다(self, tmp_path: Path) -> None:
-        """2026-11-16 실측 — 디버그 흐름 요청이 종료코드 1 로 끝났고 본문은
-        '처리에 실패했습니다.' 뿐이었다. 거부 카테고리는 세션 기록에만 남아,
-        프롬프트 거부와 CLI 사망이 같은 글자로 보였다."""
+        """A refusal exits 1 with only a generic failure body, which made a prompt refusal and a
+        dead CLI look identical.
+        """
         stdout = (
             "API Error: Opus 5's safeguards flagged this message "
             "(https://www.anthropic.com/legal/aup).\n\n"
@@ -759,10 +753,7 @@ class TestClaudeEngineParse:
         assert resp.failure_reason == "bad_json"
 
     def test_429_상태코드는_비정상_종료여도_한도_소진이다(self, tmp_path: Path) -> None:
-        """subtype 은 success 인데 api_error_status 가 429 인 경우.
-
-        2026-09-11 실측 — 종료 코드만 보면 못 잡는다. 원본 usage_limit_message().
-        """
+        """subtype stays success while api_error_status is 429, so the exit code alone cannot catch it."""
         profile = claude_profile(tmp_path)
         engine = ClaudeEngine(profile, SETTINGS)
         payload = {"subtype": "success", "api_error_status": 429, "result": "limit · resets 3am"}
@@ -785,8 +776,9 @@ class TestClaudeEngineParse:
         assert resp.failure_reason == "usage_limit"
 
     def test_is_error_한도_안내는_사람에게_보이는_문구다(self, tmp_path: Path) -> None:
-        """한도 감지·폴백 전환은 이 경로에서 일어나는데 안내만 안 나가면
-        사람은 실패 표식만 보고 이유를 모른다 (sca-5sc)."""
+        """Limit detection and fallback happen on this path; with no notice a person sees only a
+        failure mark and no reason.
+        """
         profile = claude_profile(tmp_path)
         engine = ClaudeEngine(profile, SETTINGS)
         payload = {"is_error": True, "subtype": "error_max_limit", "result": ""}
@@ -795,7 +787,7 @@ class TestClaudeEngineParse:
         assert resp.body.strip()
 
     def test_일반_is_error는_안내를_게시하지_않는다(self, tmp_path: Path) -> None:
-        """한도가 아닌 실패의 문구는 실패 표식에 더할 정보가 없다."""
+        """A non-limit failure body adds nothing to the failure mark."""
         profile = claude_profile(tmp_path)
         engine = ClaudeEngine(profile, SETTINGS)
         payload = {"is_error": True, "subtype": "error_during_execution"}
@@ -811,9 +803,9 @@ class TestClaudeEngineParse:
         assert resp.failure_reason == "is_error"
 
     def test_duration_ms를_초로_바꿔_elapsed에_담는다(self, tmp_path: Path) -> None:
-        """sca-cfa — 2026-09-16 실측: claude -p --output-format json 의 result
-        이벤트가 duration_ms 를 낸다. 엔진이 직접 채우는 값이라 elapsed_source
-        는 'engine' 이다."""
+        """The claude result event reports duration_ms, and the engine fills elapsed from it,
+        so elapsed_source is 'engine' rather than the runner wall clock.
+        """
         profile = claude_profile(tmp_path)
         engine = ClaudeEngine(profile, SETTINGS)
         payload = {"result": "답", "is_error": False, "duration_ms": 4369}
@@ -859,8 +851,10 @@ def codex_profile(tmp_path: Path, options: dict | None = None) -> Profile:
 
 
 class Test도구축_선언은_명령에서_끌어온다:
-    """선언이 요청 값을 그대로 되돌리면 요구와 항상 같아 감사가 아무것도 못
-    잡는다. 명령이 실제로 도구를 닫았을 때만 그 축을 선언한다 (sca-wu50)."""
+    """If the declaration echoed the request value it would always match and audit nothing.
+
+    Declare the axis only when the built command actually closed the tools.
+    """
 
     def test_허용목록이면_닫는_인자가_실리고_축도_그렇게_선언한다(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
@@ -899,13 +893,14 @@ class TestCodexEngineBuildCommand:
         assert any(tok.startswith("developer_instructions=") for tok in cmd)
         assert any(tok.startswith("sandbox_mode=") for tok in cmd)
         assert "-C" in cmd
-        # 제약 문구가 앞에 붙으므로 끝으로 본다.
+        # Constraint text is prepended to the prompt, so check the tail.
         assert cmd[-1].endswith("안녕")
 
     def test_읽기_전용_허용목록이면_프로필과_무관하게_read_only_로_내린다(self, tmp_path: Path) -> None:
-        """codex 는 도구 인자가 없어 허용목록을 이름으로 못 건다. 허용된 것이
-        전부 읽기 도구면 sandbox 를 내려 OS 가 쓰기를 막게 한다 - 프롬프트
-        문구와 달리 모델이 안 지켜도 실효가 있다 (sca-f9k0)."""
+        """codex has no tool argument, so an allowlist cannot be bound by name. When every allowed
+        tool is a read tool, lowering the sandbox lets the OS block writes even if the model ignores
+        the prompt.
+        """
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(
             request(resume=False, model="gpt-5.6-sol", tools=ToolSelection.allow(["Read", "Grep"]))
@@ -934,12 +929,11 @@ class TestCodexEngineBuildCommand:
     def test_workspace_write_프로필의_소유자와_controller_턴은_쓰기를_유지한다(
         self, tmp_path: Path, trust_level: TrustLevel,
     ) -> None:
-        """Fallback turns for the owner and configured controller carry write
-        tools.  A read-only profile once overrode that authority after an
-        automatic engine switch, so pin the trust path to the configured
-        workspace-write sandbox. A controller is OWNER (AccessPolicy
-        principal_for); TRUSTED is a channel's trusted_users, a non-owner, and
-        runs read-only like mametchi's non-owner (A9 review).
+        """Fallback turns for the owner and configured controller must keep write tools.
+
+        A read-only profile could otherwise override that authority after an automatic engine
+        switch. A controller is OWNER; TRUSTED is a channel trusted_user, a non-owner, and runs
+        read-only.
         """
         engine = CodexEngine(
             codex_profile(tmp_path, options={"sandbox": "workspace-write", "network": True}),
@@ -959,10 +953,11 @@ class TestCodexEngineBuildCommand:
     def test_비소유자_읽기_턴은_스킬_허가가_붙어도_read_only_로_돈다(
         self, tmp_path: Path, skills: list[str],
     ) -> None:
-        """always_skills 의 Skill(<name>) 과 채널 Skill 은 읽기 도구 목록에
-        없어 읽기 턴을 쓰기 턴으로 바꿨다. codex 에는 Skill 도구가 없어 그
-        허가가 막을 것도 열 것도 없는데, workspace-write, 통신, 자동 승인이
-        함께 열렸다."""
+        """Skill(<name>) grants are not in the read-tool list, which turned a read turn into a
+        write turn and opened workspace-write, network and auto approval with it.
+
+        codex has no Skill tool, so the grant can neither block nor open anything there.
+        """
         engine = CodexEngine(
             codex_profile(tmp_path, options={"sandbox": "workspace-write", "network": True}),
             SETTINGS,
@@ -996,9 +991,9 @@ class TestCodexEngineBuildCommand:
         assert not any("WRITE_ENABLED" in tok for tok in cmd)
 
     def test_도구_금지_턴은_read_only_로_돈다(self, tmp_path: Path) -> None:
-        """감시 중복 판정 턴처럼 도구를 하나도 쓰지 않는 턴이다. 허용 목록이
-        아니라는 이유로 프로필 샌드박스를 받으면 workspace-write, 통신,
-        자동 승인이 열린다."""
+        """A turn that uses no tool at all must not inherit the profile sandbox merely because the
+        selection is not an allowlist.
+        """
         profile = profile_with(
             {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
             fallback={"type": "codex", "binary": "codex", "model": "gpt-5.6-sol",
@@ -1030,8 +1025,9 @@ class TestCodexEngineBuildCommand:
         return CodexEngine(profile, SETTINGS)
 
     def test_위임_턴은_소유자처럼_샌드박스를_내리지_않는다(self, tmp_path: Path) -> None:
-        """위임 턴은 소유자 턴에서 시작된 일이라 대체 엔진에서도 소유자와 같은
-        샌드박스로 돈다 (2026-11-08 오너 지시). 읽기 전용 안내도 붙지 않는다."""
+        """A delegated turn starts from an owner turn, so the fallback engine keeps the owner
+        sandbox and gets no read-only note.
+        """
         engine = self._위임_codex(tmp_path)
         for resume in (False, True):
             cmd = engine.build_command(request(
@@ -1050,10 +1046,12 @@ class TestCodexEngineBuildCommand:
         assert CodexEngine.DELEGATED_READONLY_NOTE not in cmd[-1]
 
     def test_MCP_도구가_섞이면_내리지_않는다(self, tmp_path: Path) -> None:
-        """READ_ONLY_TOOLS 는 내장 도구만 담는다. MCP 도구가 밖으로 쓰는지를
-        코드가 모르므로 읽기 전용으로 단정하지 않는다 (코덱스 리뷰).
-        소유자 턴으로 본다 - 비소유자 턴은 operator_full 이 아니면 도구와
-        무관하게 read-only 다 (A9 검토)."""
+        """READ_ONLY_TOOLS holds built-in tools only, and the code cannot know whether an MCP tool
+        writes outward, so the turn is not declared read-only.
+
+        Checked as an owner turn: a non-owner turn is read-only regardless of tools unless the
+        channel is operator_full.
+        """
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(request(
             resume=False, model="gpt-5.6-sol", trust_level=TrustLevel.OWNER,
@@ -1062,14 +1060,14 @@ class TestCodexEngineBuildCommand:
         assert 'sandbox_mode="danger-full-access"' in cmd
 
     def test_요청_때문에_내려간_턴에도_바깥_쓰기_안내가_붙는다(self, tmp_path: Path) -> None:
-        """프로필이 아니라 요청이 내린 경우에도 같은 안내가 나가야 한다."""
+        """The same note must go out when the request, not the profile, lowered the sandbox."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         요청 = request(resume=False, model="gpt-5.6-sol", tools=ToolSelection.allow(["Read"]))
         assert engine.blocks_outbound_writes(요청)
         assert "curl" in engine.write_paths_note(요청)
 
     def test_명령의_sandbox_와_선언한_격리가_같다(self, tmp_path: Path) -> None:
-        """선언이 명령과 다르면 감사 기록이 실행된 것을 안 가리킨다."""
+        """A declaration that differs from the command makes the audit record point elsewhere."""
         from slack_cli_agent.engine.capability import ExecutionIsolation
 
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
@@ -1084,16 +1082,16 @@ class TestCodexEngineBuildCommand:
                                            session_id="thread-abc"))
         assert cmd[1] == "exec"
         assert cmd[2] == "resume"
-        # CLI 가 재개 세션의 지침을 안 바꾼다. 그 자리에 실어도
-        # 첫 턴 지침이 그대로 쓰이므로 안 싣는다.
+        # The CLI keeps the first turn's instructions on a resumed session, so passing them again
+        # has no effect.
         assert not any(tok.startswith("developer_instructions=") for tok in cmd)
         assert any("sandbox_mode=" in tok for tok in cmd)
         assert "thread-abc" in cmd
 
     def test_재개_스레드는_갱신된_지침을_프롬프트에_싣는다(self, tmp_path: Path) -> None:
-        """시스템 지침은 턴마다 달라진다(run_id, 수정된 프롬프트 파일, 이번
-        요청에 맞춘 지식). 재개 턴이 옛 지침을 쓰면 claude·gemini 와 다른
-        동작이 된다 (sca-ivs)."""
+        """System instructions change every turn (run_id, edited prompt files, per-request
+        knowledge), so a resume turn reusing the old ones would behave unlike claude and gemini.
+        """
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         cmd = engine.build_command(request(resume=True, model="gpt-5.6-sol",
@@ -1101,15 +1099,15 @@ class TestCodexEngineBuildCommand:
                                            system_prompt="이번턴만의지침"))
         assert "이번턴만의지침" in cmd[-1]
         assert cmd[-1].endswith("안녕")
-        # 표식은 지침 뒤, 슬랙 입력 앞이어야 뜻이 있다.
+        # The mark only means anything between the instructions and the Slack input.
         지침끝 = cmd[-1].index("이번턴만의지침")
         표식 = cmd[-1].index(UNTRUSTED_INPUT_MARK)
         assert 지침끝 < 표식 < cmd[-1].index("안녕")
 
     def test_지침이_비어도_슬랙_입력에_표식을_붙인다(self, tmp_path: Path) -> None:
-        """리뷰 경로는 system_prompt 를 빈 값으로 고정한 채 재개한다. 그때
-        표식을 빼면 그 경로에서만 비신뢰 입력 표시가 사라져 gemini 와
-        동작이 갈린다 (sca-ivs 리뷰 [중간])."""
+        """The review path resumes with system_prompt pinned empty; dropping the mark there would
+        lose the untrusted-input marker on that path alone.
+        """
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         cmd = engine.build_command(request(resume=True, model="gpt-5.6-sol",
@@ -1119,8 +1117,9 @@ class TestCodexEngineBuildCommand:
         assert cmd[-1].endswith("안녕")
 
     def test_소유자와_제어_봇의_요청은_지시로_표시한다(self, tmp_path: Path) -> None:
-        """2026-11-06 데이전트가 마메치(제어 봇)의 지시를 "슬랙 입력은 자료"
-        라는 표식을 근거로 거절했다. OWNER 턴은 지시 표식을 쓴다."""
+        """A controller bot instruction was once refused because the mark said Slack input is data,
+        so OWNER turns carry the directive mark instead.
+        """
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.engine.base import OWNER_INPUT_MARK
         profile = codex_profile(tmp_path)
@@ -1143,8 +1142,9 @@ class TestCodexEngineBuildCommand:
         assert OWNER_INPUT_MARK not in cmd[-1]
 
     def test_재개_턴의_지침은_슬랙_입력과_같은_계층이다(self, tmp_path: Path) -> None:
-        """프롬프트 한 문자열 안에 든 지침은 native 경계가 아니다. 선언을
-        그대로 두면 요구 대조가 거짓이 된다."""
+        """Instructions carried inside one prompt string are not a native boundary; declaring NATIVE
+        would make the contract check false.
+        """
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         신규 = engine.capabilities_for(request(resume=False, model="gpt-5.6-sol"))
@@ -1154,10 +1154,11 @@ class TestCodexEngineBuildCommand:
         assert 재개.instruction_boundary is InstructionBoundary.PROMPT_ONLY
 
     def test_기본_sandbox는_제한하지_않는다(self, tmp_path: Path) -> None:
-        """봇이 읽기와 쓰기를 다 할 수 있어야 한다(2026-09-15 사용자 지시).
-        전에는 기본이 read-only 라 프로필에 옵션을 안 적으면 조용히 막혔다.
-        도구 제한이 없는 요청으로 본다 - 읽기 전용 허용목록은 프로필과
-        무관하게 내려가므로(sca-f9k0) 프로필 기본값을 못 본다."""
+        """A read-only default silently blocked writes whenever the profile omitted the option.
+
+        Checked with an unrestricted request: a read-only allowlist lowers the sandbox regardless of
+        the profile, so it would hide the profile default.
+        """
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         cmd = engine.build_command(request(
@@ -1177,7 +1178,7 @@ class TestCodexEngineBuildCommand:
         assert "--approve-for-me" in cmd
 
     def test_effort가_비어도_추론_강도를_명시한다(self, tmp_path: Path) -> None:
-        """생략하면 CLI 기본값으로 돌면서 감사 기록의 effort 와 어긋난다(sca-3kzk)."""
+        """Omitting it runs at the CLI default, which disagrees with the effort in the audit record."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(request(model="gpt-5.6-sol", effort=""))
         assert f'model_reasoning_effort="{DEFAULT_EFFORT}"' in cmd
@@ -1190,8 +1191,9 @@ class TestCodexEngineBuildCommand:
 
 class TestCodexEngineDetectUsageLimit:
     def test_어떤_응답이어도_None이다(self, tmp_path: Path) -> None:
-        """codex 에는 구독 한도 개념이 없다. 여기서 한도로 읽으면 한도가 아닌
-        실패에 폴백이 돈다. 한도 문구가 본문에 있어도 마찬가지다."""
+        """codex has no subscription limit, so reading one here would run fallback on a failure that
+        is not a limit, even when the body quotes limit wording.
+        """
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         정상 = EngineResponse(
             ok=True, body="답", session_id="th-1", model_actual=None,
@@ -1246,9 +1248,9 @@ class TestCodexEngineParse:
         assert resp.failure_reason == "bad_json"
 
     def test_codex_고유_캐시_키를_공통_어휘로_옮긴다(self, tmp_path: Path) -> None:
-        """sca-dyb.4 — 2026-09-16 실측: codex exec --json 의 turn.completed 는
-        cache_read_input_tokens 가 아니라 cached_input_tokens, cache_write_input_tokens
-        를 낸다. 기존 코드는 Usage.from_mapping 이 claude 키 이름만 찾아 늘 0이었다."""
+        """codex turn.completed reports cached_input_tokens and cache_write_input_tokens, not the
+        claude cache key names, so looking up claude names only would always read zero.
+        """
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         lines = [
@@ -1281,8 +1283,9 @@ class TestCodexEngineParse:
         assert resp.usage.unavailable == frozenset({"cache_creation_tokens", "cache_read_tokens"})
 
     def test_codex는_출력에_duration이_없어_elapsed가_늘_판정_불가다(self, tmp_path: Path) -> None:
-        """sca-cfa — 2026-09-16 실측: codex exec --json 은 어떤 이벤트에도
-        경과시간 필드를 안 낸다. 실행기의 벽시계 대체값이 채워야 한다."""
+        """codex exec --json reports no elapsed field on any event, so the runner wall clock has to
+        fill it in.
+        """
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         lines = [
@@ -1296,10 +1299,10 @@ class TestCodexEngineParse:
 
 
 class TestCodexEngineSandboxSignals:
-    """codex exec 가 성공으로 끝났어도 샌드박스가 쓰기를 막았거나(blocked)
-    샌드박스 밖 도구로 돌아갔으면(bypass) 그 턴은 시킨 일을 못 한 것이다.
-    마메치 codex_runner.parse_codex_jsonl 패리티 — 성공 집계에 묻히지 않게
-    raw 에 신호를 남긴다 (H52)."""
+    """A codex turn that exits successfully but was blocked by the sandbox, or escaped it through an
+    outside tool, did not do the job. Those signals stay in raw so they are not buried in the
+    success count.
+    """
 
     def _parse(self, tmp_path: Path, items: list[dict]) -> EngineResponse:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
@@ -1332,7 +1335,7 @@ class TestCodexEngineSandboxSignals:
         assert resp.raw["blocked"] == ["fs.write : patch rejected"]
 
     def test_명령줄의_낱말은_차단으로_오탐하지_않는다(self, tmp_path: Path) -> None:
-        # 모델이 검색한 명령 문자열에 차단 문구가 들어 있어도 잡지 않는다.
+        # A blocked-message phrase inside the searched command string is not a real block.
         resp = self._parse(tmp_path, [
             {"type": "command_execution",
              "command": "grep 'Read-only file system' log.txt",
@@ -1364,10 +1367,10 @@ class TestCodexEngineSandboxSignals:
 
 
 class Test지침이_비어도_경로_안내는_실린다:
-    """리뷰 경로는 빈 시스템 프롬프트로 부른다(core/application.py:1309).
-    codex 는 그 두 안내를 developer_instructions 하나에 묶어 둬서, 지침이
-    비면 안내도 함께 빠졌다. 읽을 수 있는 자리를 모르면 조사할 곳을 못 찾는다.
-    gemini 는 같은 조건에서 둘 다 붙인다 (sca-9u18)."""
+    """The review path calls with an empty system prompt. codex bundles both notes into one
+    developer_instructions value, so an empty instruction dropped the notes with it and the turn no
+    longer knew which paths it could read.
+    """
 
     def test_지침이_비어도_읽기_경로를_알려_준다(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
@@ -1386,7 +1389,7 @@ class Test지침이_비어도_경로_안내는_실린다:
         assert any("curl" in arg for arg in cmd)
 
     def test_알릴_것이_없으면_안_붙인다(self, tmp_path: Path) -> None:
-        """빈 값을 넣으면 CLI 가 빈 지침으로 세션을 연다."""
+        """Passing an empty value would make the CLI open the session with empty instructions."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(request(
             system_prompt="", readable_dirs=(), tools=ToolSelection.unrestricted(),
@@ -1402,9 +1405,9 @@ class Test지침이_비어도_경로_안내는_실린다:
 
 
 class Test실패해도_CLI_가_발행한_값을_보존한다:
-    """codex 는 세션 ID 를 CLI 가 발행한다. 실패 응답에서 그것을 버리면 느린
-    요청 보고가 rollout transcript 를 못 찾는다 - 그 파일 이름이 thread ID 다
-    (core/pipeline.py:197). gemini 는 같은 조건에서 보존한다 (sca-biud)."""
+    """codex session IDs are issued by the CLI. Dropping one on a failure response loses the rollout
+    transcript, because that file is named after the thread ID.
+    """
 
     def _실패줄들(self) -> str:
         return "\n".join([
@@ -1421,29 +1424,29 @@ class Test실패해도_CLI_가_발행한_값을_보존한다:
         assert resp.session_id == "th-1"
 
     def test_종료코드가_0이_아니어도_사용량을_보존한다(self, tmp_path: Path) -> None:
-        """실패한 턴도 토큰을 쓴다. 안 세면 집계가 실제보다 작아진다."""
+        """A failed turn still spends tokens; skipping them makes totals smaller than reality."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         resp = engine.parse(self._실패줄들(), "터짐", 1)
         assert resp.usage is not None and resp.usage.input_tokens == 5
 
     def test_뒷줄이_깨져도_앞줄에서_읽은_것은_남긴다(self, tmp_path: Path) -> None:
-        """CLI 가 중간에 죽으면 마지막 줄이 잘린다. 그때가 transcript 가 가장
-        필요한 때다."""
+        """A CLI dying mid-run truncates the last line, which is when the transcript matters most."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         stdout = self._실패줄들() + '\n{"type": "item.compl'
         resp = engine.parse(stdout, "", 1)
         assert resp.session_id == "th-1"
 
     def test_읽을_것이_없으면_그대로_비운다(self, tmp_path: Path) -> None:
-        """없는 값을 지어내지 않는다."""
+        """Do not invent a value that is not in the output."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         resp = engine.parse("", "터짐", 1)
         assert resp.session_id is None
         assert resp.usage is None
 
     def test_이벤트_속_형식이_어긋나도_안_터진다(self, tmp_path: Path) -> None:
-        """item 이 객체가 아니면 AttributeError 로 죽었다. 잡는 예외 목록에
-        없어 실패 응답조차 못 냈다 (코덱스 리뷰)."""
+        """A non-object item raised AttributeError, which was not in the caught list, so not even a
+        failure response came back.
+        """
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         stdout = "\n".join([
             json.dumps({"type": "thread.started", "thread_id": "th-1"}),
@@ -1454,14 +1457,14 @@ class Test실패해도_CLI_가_발행한_값을_보존한다:
         assert resp.session_id == "th-1"
 
     def test_세션_ID_가_문자열이_아니면_안_쓴다(self, tmp_path: Path) -> None:
-        """숫자를 그대로 넘기면 뒤에서 타입 오류가 난다."""
+        """Passing a number through would raise a type error downstream."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         resp = engine.parse(json.dumps({"type": "thread.started", "thread_id": 7}), "", 0)
         assert resp.session_id is None
         assert resp.failure_reason == "bad_json"
 
     def test_형식을_못_읽어도_세션은_보존한다(self, tmp_path: Path) -> None:
-        """bad_json 판정은 유지하되 읽은 것까지 버리지는 않는다."""
+        """The bad_json verdict stays, but what was already read must not be thrown away."""
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         stdout = json.dumps({"type": "thread.started", "thread_id": "th-1"}) + "\n[1, 2]"
         resp = engine.parse(stdout, "", 0)
@@ -1522,18 +1525,18 @@ class TestGeminiEngineBuildCommand:
         assert cmd[cmd.index("--conversation") + 1] == "11111111-1111-1111-1111-111111111111"
 
     def test_새_세션에는_conversation이_없다(self, tmp_path: Path) -> None:
-        """agy 는 새 대화 ID 를 스스로 발행한다. 아직 없는 ID 를 --conversation
-        으로 주면 그 턴이 통째로 거부된다(docs/agy-실측.md)."""
+        """agy issues conversation IDs itself and rejects a turn whose --conversation names an unknown ID."""
         cmd = self.engine(tmp_path).build_command(request(model="gemini-3.8-flash", resume=False))
         assert "--conversation" not in cmd
 
     def test_받는_effort는_low_medium_high_뿐이다(self, tmp_path: Path) -> None:
-        """agy 는 xhigh 를 invalid --effort 로 거부한다(docs/agy-실측.md)."""
+        """agy rejects xhigh as an invalid --effort."""
         assert GeminiEngine.supported_efforts == ("low", "medium", "high")
 
     def test_session_id_from은_응답에_없으면_None이다(self, tmp_path: Path) -> None:
-        """placeholder 를 실제 대화 ID 로 바꾸는 자리다. 없는데 값을 내면
-        다음 턴이 존재하지 않는 대화를 재개하려 든다."""
+        """This is where the placeholder becomes the real conversation ID; returning a value that is
+        not there would make the next turn resume a conversation that does not exist.
+        """
         engine = self.engine(tmp_path)
         없음 = EngineResponse(
             ok=False, body="", session_id=None, model_actual=None,
@@ -1545,12 +1548,9 @@ class TestGeminiEngineBuildCommand:
 
 
 class TestGemini종료코드:
-    """agy 만 종료코드를 실패 판정에 안 썼다(sca-e9a).
-
-    2026-09-17 실측 — agy --output-format json 은 실패 시 exit 1 과
-    status=ERROR 를 함께 낸다(없는 모델 지정). 성공은 exit 0 과 SUCCESS 다.
-    원본 주석의 '권한 거부도 exit 0' 경로는 exit 0 이므로 status 판정이
-    그대로 남는다. 종료코드는 조건을 더하는 것이지 status 를 대체하지 않는다.
+    """agy --output-format json reports exit 1 together with status=ERROR on failure, and exit 0
+    with SUCCESS otherwise. Permission denial also comes back as exit 0, so the exit code only adds
+    a condition and never replaces the status check.
     """
 
     def test_종료코드가_0이_아니면_SUCCESS_라도_실패다(self, tmp_path: Path) -> None:
@@ -1565,7 +1565,9 @@ class TestGemini종료코드:
         assert resp.failure_detail.exit_code == 1
 
     def test_실패로_판정해도_세션과_사용량은_보존한다(self, tmp_path: Path) -> None:
-        """이어가기와 사용량 집계가 그 값을 쓴다. 버리면 다음 턴이 새 대화가 된다."""
+        """Resume and usage totals read these values; dropping them makes the next turn a new
+        conversation.
+        """
         engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         payload = {
             "conversation_id": "c1", "status": "SUCCESS", "response": "답",
@@ -1578,7 +1580,7 @@ class TestGemini종료코드:
         assert resp.usage is not None and resp.usage.input_tokens == 5
 
     def test_status_가_ERROR_면_그_사유를_유지한다(self, tmp_path: Path) -> None:
-        """더 구체적인 사유를 종료코드로 덮으면 원인 구분이 사라진다."""
+        """Overwriting the more specific reason with the exit code would erase the cause."""
         engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         payload = {"conversation_id": "", "status": "ERROR", "response": "", "error": "모델 없음"}
         resp = engine.parse(json.dumps(payload), "", 1)
@@ -1611,8 +1613,7 @@ class TestGeminiEngineUsageAndElapsed:
         )
 
     def test_duration_seconds를_그대로_elapsed로_쓰고_엔진_출처로_표시한다(self, tmp_path: Path) -> None:
-        """sca-cfa — 2026-09-16 실측: agy -p --output-format json 은 이미
-        duration_seconds 를 낸다(항상 채워져 있던 유일한 엔진)."""
+        """agy -p --output-format json already reports duration_seconds itself."""
         profile = gemini_profile(tmp_path)
         engine = GeminiEngine(profile, SETTINGS)
         payload = {
@@ -1696,7 +1697,7 @@ class TestEngineSwitcher:
 
 
 class RecordingEngine(Engine):
-    """실제 CLI 를 부르지 않는 대역. build_command/parse 호출을 기록한다."""
+    """Test double that never calls a real CLI and records build_command/parse calls."""
 
     name = "fake"
 
@@ -1729,7 +1730,7 @@ class RecordingEngine(Engine):
 
 
 class 통과정책(EngineEnvironmentPolicy):
-    """격리 자체를 보지 않는 시험용 — 받은 환경을 그대로 돌려준다."""
+    """Returns the given environment unchanged, for tests that do not check isolation."""
 
     def __init__(self) -> None:
         super().__init__("test")
@@ -1753,16 +1754,17 @@ class TestEngineRunner:
         assert resp.ok is True
         assert resp.body == "답변"
         assert calls[0][0] == ["fake-bin", "안녕"]
-        # timeout_sec 은 실행기가 채운다 - 그 값이 실제로 적용되는 제한이다.
-        # 턴 밖 호출에는 턴키가 없어 "unknown" 이 채워진다.
+        # The runner fills timeout_sec, and a call outside a turn has no turn key so it reads
+        # "unknown".
         assert engine.built == [request(
             timeout_sec=SETTINGS.request_timeout_sec,
             engine_env={"TURN_ID": "unknown"}, turn_context={"turn_id": "unknown"},
         )]
 
     def test_자식_환경에_턴_마감시각을_싣는다(self, tmp_path: Path) -> None:
-        """A28 — Stop 훅·Bash 가드가 남은 턴 시간을 읽도록 실행기가 자식
-        프로세스 환경에 TURN_DEADLINE[_MONO] 를 절대 에폭으로 넣는다."""
+        """The Stop hook and Bash guards read the remaining turn time, so the runner puts an
+        absolute TURN_DEADLINE[_MONO] in the child environment.
+        """
         import time as _time
 
         profile = claude_profile(tmp_path)
@@ -1781,13 +1783,14 @@ class TestEngineRunner:
         env = 잡힌환경[0]
         assert "TURN_DEADLINE" in env
         assert "TURN_DEADLINE_MONO" in env
-        # 마감시각은 (지금 + 제한) 이므로, 남은 시간이 제한과 거의 같아야 한다.
+        # The deadline is now plus the limit, so the remaining time must be about the limit.
         remaining = float(env["TURN_DEADLINE_MONO"]) - before
         assert 900.0 <= remaining <= 900.0 + (after - before) + 1.0
 
     def test_요청의_engine_env_가_claude_허용목록을_거쳐_자식에_실린다(self, tmp_path: Path) -> None:
-        """G16 — Stop 훅의 advisor 판정이 돌려면 POST_CHANNEL 과 ADVISOR_CHANNELS
-        가 claude 자식 환경에 있어야 한다. 허용목록에 없는 이름은 걸러진다."""
+        """The Stop hook advisor check needs POST_CHANNEL and ADVISOR_CHANNELS in the claude child
+        environment, and names outside the allowlist are filtered out.
+        """
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
@@ -1817,8 +1820,9 @@ class TestEngineRunner:
         assert "NOT_ALLOWED" not in env
 
     def test_실린_지식이_검수용_파일로_넘어가고_호출_뒤_지워진다(self, tmp_path: Path) -> None:
-        """2026-11-10 Stop 훅 검수가 시스템 지침의 지식 파일을 보지 못했다.
-        실행기가 지식 본문을 임시 파일에 쓰고 경로를 자식 환경에 싣는다."""
+        """The Stop hook review could not see the knowledge file named in the system prompt, so the
+        runner writes the body to a temp file and passes the path in the child environment.
+        """
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
         from slack_cli_agent.guard.finish_review import KNOWLEDGE_FILE_ENV
 
@@ -1861,9 +1865,9 @@ class TestEngineRunner:
         assert KNOWLEDGE_FILE_ENV not in 잡힌환경[0]
 
     def test_CLI_에_알리는_제한시간이_실제_제한과_같다(self, tmp_path: Path) -> None:
-        """agy 는 --print-timeout 으로 자기 제한을 받는다. 실행기가 더 짧은
-        값으로 죽이면 CLI 는 자기 제한 전이라 정리를 안 한 채 끊긴다.
-        폴백 프로브가 120초로 부른다(runner.py:441) (sca-ocie)."""
+        """agy takes its own limit through --print-timeout. If the runner kills it sooner, the CLI
+        is still before its own limit and dies without cleaning up.
+        """
         engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         잡힌명령: list[Any] = []
 
@@ -1878,8 +1882,7 @@ class TestEngineRunner:
         assert f"{120 - int(GeminiEngine.PRINT_TIMEOUT_MARGIN_SEC)}s" in 잡힌명령[0]
 
     def test_실수_제한도_CLI_가_먼저_끝나게_자른다(self, tmp_path: Path) -> None:
-        """올림하면 CLI 가 실행기보다 늦게 끝나 강제 종료가 먼저 온다
-        (코덱스 리뷰)."""
+        """Rounding up would make the CLI finish after the runner, so the kill lands first."""
         engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         잡힌명령: list[Any] = []
 
@@ -1894,7 +1897,7 @@ class TestEngineRunner:
         assert f"{120 - int(GeminiEngine.PRINT_TIMEOUT_MARGIN_SEC)}s" in 잡힌명령[0]
 
     def test_제한을_채워도_원본_요청은_그대로다(self, tmp_path: Path) -> None:
-        """부르는 쪽이 같은 요청을 다시 쓴다. 바꿔 버리면 두 번째가 달라진다."""
+        """The caller reuses the same request, so mutating it would change the second run."""
         engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
 
         def fake_subprocess(cmd, cwd, timeout, env=None):
@@ -1936,9 +1939,7 @@ class TestEngineRunner:
         assert resp.elapsed_source == "runner"
 
     def test_엔진이_elapsed를_안_채우면_실행기가_벽시계로_채운다(self, tmp_path: Path) -> None:
-        """sca-cfa — codex 처럼 elapsed_source 가 'unknown' 인 응답만 실행기가
-        벽시계 측정값으로 채운다. RecordingEngine.parse() 는 elapsed_source 를
-        안 주므로 기본값 'unknown' 이다."""
+        """Only a response whose elapsed_source is 'unknown' gets the runner wall clock."""
         profile = claude_profile(tmp_path)
         engine = RecordingEngine(profile, SETTINGS)
 
@@ -1986,7 +1987,7 @@ class TestFallbackEngine:
         return FallbackEngine(primary, secondary, switcher, runner), primary, secondary, switcher
 
     def test_전환_뒤_2차로_도는_요청은_2차_형식의_세션_id를_받는다(self, tmp_path: Path) -> None:
-        """세션 ID 형식은 그 요청을 실제로 받는 CLI 의 것이다(sca-56y 계열)."""
+        """The session ID format must belong to the CLI that actually receives the request."""
         fallback, primary, secondary, switcher = self._fallback(tmp_path)
         primary.new_session_id = lambda: "1차-형식"  # type: ignore[method-assign]
         secondary.new_session_id = lambda: "2차-형식"  # type: ignore[method-assign]
@@ -1998,8 +1999,9 @@ class TestFallbackEngine:
         assert [r.session_id for r in secondary.built] == ["2차-형식"]
 
     def test_프로브는_짧은_제한을_2차에_알린다(self, tmp_path: Path) -> None:
-        """프로브는 120초로 부른다. 2차가 설정값을 CLI 에 알리면 CLI 는
-        자기 제한 전이라 정리를 안 한 채 끊긴다 (sca-ocie)."""
+        """A probe runs on the short probe limit; telling the CLI the configured limit instead would
+        cut it off before its own limit, with no cleanup.
+        """
         fallback, _primary, secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
 
@@ -2017,8 +2019,9 @@ class TestFallbackEngine:
         assert [r.timeout_sec for r in secondary.built] == [SETTINGS.request_timeout_sec]
 
     def test_한도_알림_응답에도_요청_모델이_실린다(self, tmp_path: Path) -> None:
-        """승인 전에는 실행 없이 알림만 돌려준다. 그 요청도 기록에 남으므로
-        모델 칸이 비면 안 된다 (sca-cr2b)."""
+        """Before approval only a notice comes back, but that request is still recorded, so the
+        model column must not be empty.
+        """
         fallback, _primary, _secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
 
@@ -2028,7 +2031,7 @@ class TestFallbackEngine:
         assert resp.model_asked == "claude-opus-5"
 
     def test_전환_뒤_2차로_도는_요청은_2차의_모델을_받는다(self, tmp_path: Path) -> None:
-        """1차 모델명을 그대로 2차 CLI 에 넘기면 없는 모델이 된다(sca-dyb.10)."""
+        """Passing the primary model name to the secondary CLI would name a model that does not exist."""
         fallback, _primary, secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
         switcher.approve()
@@ -2058,9 +2061,10 @@ class TestFallbackEngine:
         return FallbackEngine(primary, secondary, switcher, runner), secondary
 
     def test_소유자_요청도_2차의_기본_모델을_받는다(self, tmp_path: Path) -> None:
-        """A13 부터 1차는 요청자와 무관하게 같은 모델로 돈다. 2차에서만
-        소유자를 소유자 모델로 올리면 등급별 모델이 다시 갈린다. 엔진마다
-        모델명이 달라 1차 이름은 옮길 수 없으므로 2차 기본 모델을 쓴다."""
+        """The primary runs one model for every requester, so raising only the secondary to the
+        owner model would split models by trust level again. Model names differ per engine, so the
+        secondary default is used.
+        """
         fallback, secondary = self._소유자모델폴백(tmp_path)
         fallback.run(request(model="claude-opus-5", trust_level=TrustLevel.OWNER))
         assert [r.model for r in secondary.built] == ["gpt-5.6-sol"]
@@ -2078,7 +2082,9 @@ class TestFallbackEngine:
         assert [r.model for r in secondary.built] == ["gpt-5.6-sol"]
 
     def test_복구_프로브가_1차로_돌면_1차의_모델을_받는다(self, tmp_path: Path) -> None:
-        """모델을 안 정한 요청이 2차 상태에서 1차 프로브로 흘러도 1차 것을 써야 한다."""
+        """A request with no model must take the primary model even when the probe starts from the
+        switched state.
+        """
         ok = EngineResponse(ok=True, body="복구", session_id=None, model_actual=None,
                             elapsed=0, turns=None, usage=None)
         fallback, primary, secondary, switcher = self._fallback(tmp_path, primary_response=ok)
@@ -2092,8 +2098,8 @@ class TestFallbackEngine:
         assert [r.model for r in primary.built] == ["claude-sonnet-5"]
 
     def test_복구_프로브가_1차로_돌면_1차_형식의_세션_id를_받는다(self, tmp_path: Path) -> None:
-        """라우팅은 run() 안에서 정해진다. 요청 전에 id 를 먼저 꺼내면 2차
-        상태에서 꺼낸 값이 1차 프로브로 흘러 그 CLI 가 거부한다.
+        """Routing is decided inside run(); taking the id earlier would hand a secondary-format id
+        to the primary probe, which that CLI rejects.
         """
         ok = EngineResponse(ok=True, body="복구", session_id=None, model_actual=None,
                             elapsed=0, turns=None, usage=None)
@@ -2111,10 +2117,8 @@ class TestFallbackEngine:
         assert secondary.built == []
 
     def test_배치_요청은_복구_프로브를_소비하지_않는다(self, tmp_path: Path) -> None:
-        """복구 프로브는 1차가 살아났는지를 실제 요청으로 확인하는 것이라
-        그 요청 하나가 프로브 한 번을 쓴다. 사람이 안 기다리는 배치가 그것을
-        먼저 쓰면, 실패했을 때 last_probe_at 이 밀려 직후의 사람 요청이
-        프로브 주기 내내 복구 혜택을 못 받는다.
+        """A recovery probe spends one real request. If a background batch spends it and fails,
+        last_probe_at moves and the next human request gets no recovery for a whole interval.
         """
         fallback, primary, secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
@@ -2152,14 +2156,14 @@ class TestFallbackEngine:
         assert len(secondary.parsed) == 0
 
     def test_1차가_한도_소진이면_자동_승인하고_이번_턴부터_2차로_답한다(self, tmp_path: Path) -> None:
-        """한도는 승인을 기다릴 일이 아니다 (2026-11-06 오너 지시).
-        2차가 확인 요청에 답하면 바로 승인하고 한도를 만난 이 턴을 2차로 답한다."""
+        """A limit must not wait for approval: once the secondary answers the probe, approve and
+        answer this very turn from the secondary.
+        """
         limit_response = EngineResponse(
             ok=False, body="한도 소진", session_id=None, model_actual=None,
             elapsed=0, turns=None, usage=None, failure_reason="usage_limit",
-            # 실제 claude 의 한도 응답은 사람에게 그대로 나간다(claude.py 의
-            # user_facing=is_limit). 비공개로 두면 이 시험이 답 없이 끝나는
-            # 경우를 정상으로 굳힌다.
+            # A real claude limit response goes out to the person, so keeping it private here
+            # would freeze a no-answer turn as correct.
             user_facing=True,
         )
         probe_response = EngineResponse(ok=True, body="OK", session_id=None,
@@ -2187,10 +2191,11 @@ class TestFallbackEngine:
         assert switcher.is_approved() is False
 
     def test_전환을_시작한_첫_요청도_사람에게_답을_낸다(self, tmp_path: Path) -> None:
-        """1차의 실패 응답은 기본이 비공개다. 그대로 돌려주면 전환을 만든 그
-        요청만 아무 답도 없이 끝나 봇이 멈춘 것으로 보인다 (sca-3hh4).
-        두 번째 요청부터는 승인 대기 분기가 같은 문구를 낸다.
-        2차가 답하면 자동 승인되어 2차 답이 나가므로, 2차도 못 쓰는 경우를 본다."""
+        """A primary failure response is private by default, so the request that caused the switch
+        would end with no answer at all and the bot would look stuck.
+
+        Checked with an unusable secondary, since a working secondary auto-approves and answers.
+        """
         fallback, _primary, _secondary, _switcher = self._인증실패_1차(
             tmp_path, secondary_ok=False)
 
@@ -2201,8 +2206,9 @@ class TestFallbackEngine:
         assert resp.failure_reason == EngineSwitcher.AUTH_FAILURE
 
     def test_1차가_이미_사람에게_낼_답을_냈으면_그대로_쓴다(self, tmp_path: Path) -> None:
-        """한도 안내는 엔진이 직접 낸다. 덮어쓰면 남은 한도 시각 같은 내용이
-        사라진다. 2차 확인이 실패해 자동 승인하지 못한 경우다."""
+        """The engine writes the limit notice itself; overwriting it would lose details like the
+        reset time.
+        """
         limit_response = EngineResponse(
             ok=False, body="주간 한도를 다 썼습니다. 목요일에 풀립니다.", session_id=None,
             model_actual=None, elapsed=0, turns=None, usage=None,
@@ -2236,7 +2242,7 @@ class TestFallbackEngine:
         resp = fallback.run(request())
         assert resp.body == "코덱스 답변"
         assert len(secondary.built) == 1
-        # 세션은 이어받지 못한다. 새 세션으로 연다.
+        # Sessions cannot be carried across engines, so a new one is opened.
         assert secondary.built[0].session_id == "fake-session"
         assert secondary.built[0].resume is False
 
@@ -2253,9 +2259,10 @@ class TestFallbackEngine:
 
 
     def _인증실패_1차(self, tmp_path: Path, secondary_ok: bool = True):
-        """1차가 종료코드 1 로 끝나고 그 실패가 로그인 만료인 경우.
+        """Primary exits 1 and the failure is an expired login.
 
-        secondary_ok=False 면 2차도 확인 요청에 답하지 않아 자동 승인되지 않는다.
+        With secondary_ok=False the secondary does not answer the probe either, so nothing is
+        auto-approved.
         """
         failed = EngineResponse(
             ok=False, body="Codex 실행에 실패했습니다.", session_id=None, model_actual=None,
@@ -2272,10 +2279,9 @@ class TestFallbackEngine:
         return fallback, primary, secondary, switcher
 
     def test_실제_codex_실패_출력으로도_전환된다(self, tmp_path: Path) -> None:
-        """대역이 detect_auth_failure 를 통째로 바꿔 끼면, 실제 문구 판정과
-        전환이 이어지는지는 아무 시험도 안 본다 (리뷰 지적 2026-09-19).
-        여기서는 codex 가 실제로 내는 stderr 를 parse 에 먹여 그 결과로
-        전환까지 가는지 본다."""
+        """When a double replaces detect_auth_failure, nothing checks that real stderr wording still
+        leads to a switch, so this feeds the stderr codex actually prints.
+        """
         codex = CodexEngine(codex_profile(tmp_path), SETTINGS)
         실패 = codex.parse(
             stdout="",
@@ -2296,8 +2302,9 @@ class TestFallbackEngine:
         assert resp.ok is True
 
     def test_로그인이_풀리면_그_요청부터_2차로_답한다(self, tmp_path: Path) -> None:
-        """2026-11-07 claude 토큰 만료 때 2차가 확인에 답했는데도 승인 대기로 남아
-        07:49-15:44 동안 모든 요청이 안내문으로 끝났다. 한도와 같이 자동 승인한다."""
+        """An expired login left the switch waiting for approval even though the secondary answered
+        the probe, so every request ended as a notice. Approve automatically, as with a limit.
+        """
         fallback, _primary, secondary, switcher = self._인증실패_1차(tmp_path)
 
         resp = fallback.run(request())
@@ -2308,8 +2315,8 @@ class TestFallbackEngine:
         assert len(secondary.built) == 2
 
     def test_1차_로그인이_풀리면_전환_상태를_남긴다(self, tmp_path: Path) -> None:
-        """한도가 아니어도 1차가 당분간 아무 요청도 못 받는 상태면 전환한다.
-        전환 계기가 없어서 codex 로그인 만료 때 2차로 안 넘어갔다.
+        """A primary that cannot take any request for a while must trigger a switch even when it is
+        not a limit; an expired login had no trigger and never moved to the secondary.
         """
         fallback, _primary, _secondary, switcher = self._인증실패_1차(tmp_path)
 
@@ -2319,8 +2326,10 @@ class TestFallbackEngine:
         assert switcher.reason() == EngineSwitcher.AUTH_FAILURE
 
     def test_로그인이_풀린_전환은_한도와_다른_안내를_낸다(self, tmp_path: Path) -> None:
-        """한도로 안내하면 기다리면 되는 것으로 읽혀 아무도 다시 로그인하지 않는다.
-        2차도 못 써 승인되지 않은 경우의 안내문을 본다."""
+        """A limit notice reads as something to wait out, so nobody would log in again.
+
+        Checked on the unapproved path, where the secondary is unusable too.
+        """
         fallback, _primary, _secondary, _switcher = self._인증실패_1차(
             tmp_path, secondary_ok=False)
         fallback.run(request())
@@ -2332,7 +2341,7 @@ class TestFallbackEngine:
         assert "한도" not in resp.body
 
     def test_로그인_만료가_아닌_실패는_전환_계기가_아니다(self, tmp_path: Path) -> None:
-        """종료코드 1 전체를 계기로 삼으면 한 번 끊긴 것으로 엔진이 바뀐다."""
+        """Treating every exit 1 as a trigger would switch engines after a single hiccup."""
         failed = EngineResponse(
             ok=False, body="Codex 실행에 실패했습니다.", session_id=None, model_actual=None,
             elapsed=0, turns=None, usage=None, failure_reason="nonzero_exit",
@@ -2345,8 +2354,8 @@ class TestFallbackEngine:
         assert switcher.is_switched() is False
 
     def test_로그인_만료는_복구_확인_주기가_한도보다_길다(self, tmp_path: Path) -> None:
-        """확인 자체가 실제 요청이라 주기마다 사람 하나가 1차 실패를 기다린다.
-        로그인 만료는 시간이 지나도 안 풀리므로 그 대기를 자주 만들지 않는다.
+        """Each probe is a real request, so one person waits out a primary failure per interval, and
+        an expired login does not heal with time.
         """
         switcher = EngineSwitcher(tmp_path / "engine_state.json")
         switcher.begin_switch("로그인 만료", engine_name="codex",
@@ -2358,7 +2367,7 @@ class TestFallbackEngine:
 
 
 class Test코덱스_로그인_만료_검출:
-    """codex CLI 는 로그인 만료도 다른 실패도 종료코드 1 로 낸다."""
+    """The codex CLI exits 1 both for an expired login and for any other failure."""
 
     def _응답(self, stderr: str) -> tuple[CodexEngine, EngineResponse]:
         engine = CodexEngine(codex_profile(Path("/tmp")), SETTINGS)
@@ -2372,7 +2381,7 @@ class Test코덱스_로그인_만료_검출:
         assert engine.detect_auth_failure(resp) is not None
 
     def test_401만_있으면_인증_실패로_보지_않는다(self) -> None:
-        """MCP 서버 하나가 401 을 내도 codex 자체의 로그인은 멀쩡하다."""
+        """One MCP server returning 401 leaves the codex login itself intact."""
         engine, resp = self._응답(
             "ERROR rmcp::transport::worker: worker quit with fatal: HTTP 401"
         )
@@ -2386,11 +2395,10 @@ class Test코덱스_로그인_만료_검출:
 
 
 class Test엔진환경격리:
-    """엔진 하위 프로세스에 넘길 환경 변수를 실행기가 실제로 제한하는가.
+    """The runner must restrict the environment handed to an engine subprocess.
 
-    제한하지 않으면 부모 프로세스의 환경을 통째로 물려받는다. 슬랙 토큰과
-    다른 엔진의 자격증명이 그대로 넘어가고, 사용자 개인 설정과 세션을
-    그대로 쓰게 돼 격리가 성립하지 않는다.
+    Without that the child inherits the whole parent environment, carrying the Slack token and other
+    engines' credentials along with the user's personal settings and sessions.
     """
 
     def test_정책을_주면_그_결과를_subprocess에_넘긴다(self, tmp_path: Path) -> None:
@@ -2414,18 +2422,20 @@ class Test엔진환경격리:
         assert seen["env"] == {"PATH": "/usr/bin", "BOT_PROFILE": "testbot"}
 
     def test_정책을_못_만들면_준비_단계_전에_멈춘다(self, tmp_path: Path) -> None:
-        """prepare() 는 설정 파일을 쓴다. 정책 확인이 그 뒤면 실행되지도 않을
-        요청이 파일을 남긴다. 실패는 응답으로 돌아온다 -- raise 그대로 두면
-        사용자 대면 안내도 감사 기록도 안 남는다 (코덱스 6차 리뷰 결함3)."""
-        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)  # 프로필에 fake 블록이 없다
+        """prepare() writes settings files, so checking the policy afterwards would leave files for
+        a request that never runs. The failure comes back as a response: a raw raise would leave no
+        user-facing notice and no audit record.
+        """
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)  # the profile has no fake block
         runner = EngineRunner(RuntimeSettings(), subprocess_runner=lambda *a, **k: None)
         resp = runner.run(engine, request())
         assert resp.failure_reason == "engine_config"
         assert engine.built == []
 
     def test_정책을_안_주면_엔진_자신의_정책을_쓴다(self, tmp_path: Path) -> None:
-        """fallback 은 primary 와 다른 엔진, 다른 home 으로 돈다. 실행기에 정책을
-        하나 박아 두면 2차 엔진이 1차의 home 으로 돌아 기록 위치가 어긋난다."""
+        """A fallback runs as a different engine with a different home; one policy pinned on the
+        runner would make the secondary run under the primary's home.
+        """
         seen: dict[str, Any] = {}
 
         def fake_run(cmd, cwd, timeout, env=None):
@@ -2447,11 +2457,10 @@ class Test엔진환경격리:
 
 
 class Test엔진호출부품:
-    """엔진 한 번 실행을 감싸는 부품.
+    """Wrappers around one engine invocation.
 
-    파이프라인은 폴백이 설정돼 있는지 몰라야 한다. `EngineRunner.run()` 을
-    직접 부르면 `FallbackEngine` 을 감싸 둬도 그 `run()` 이 안 불려, 한도
-    소진 때 대체 엔진 전환과 상태 기록이 일어나지 않는다.
+    The pipeline must not know whether a fallback is configured. Calling `EngineRunner.run()`
+    directly skips `FallbackEngine.run()`, so a limit never switches engines or records state.
     """
 
     def test_직접실행은_실행기를_거친다(self, tmp_path: Path) -> None:
@@ -2469,7 +2478,7 @@ class Test엔진호출부품:
 
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         요청 = request()
-        # 대역은 EngineRunner 를 상속하지 않는다. run 하나만 쓰는 위임 확인이다.
+        # The double does not subclass EngineRunner: this checks delegation through run alone.
         invoker = DirectInvoker(실행기대역(), engine)  # type: ignore[arg-type]
         assert invoker.invoke(요청) is 응답
         assert 부른것 == [(engine, 요청)]
@@ -2491,7 +2500,7 @@ class Test엔진호출부품:
         return DirectInvoker(실행기대역(), engine, **kwargs)  # type: ignore[arg-type]
 
     def test_직접실행도_로그인_풀림을_사람에게_보인다(self, tmp_path: Path) -> None:
-        """폴백이 없으면 codex 종료코드 1 이 비공개로 남아 스레드가 침묵했다 (2026-10-20)."""
+        """With no fallback a codex exit 1 stayed private and the thread went silent."""
         알림: list[str] = []
         invoker = self._인증실패_실행(
             tmp_path,
@@ -2529,7 +2538,7 @@ class Test엔진호출부품:
         assert 알림 == []
 
     def test_폴백실행은_엔진자신의_run_을_부른다(self) -> None:
-        """실행기를 거치면 전환 판정이 건너뛰어진다."""
+        """Going through the runner would skip the switch decision."""
         from slack_cli_agent.engine.runner import FallbackInvoker
 
         부른것: list[Any] = []
@@ -2543,15 +2552,15 @@ class Test엔진호출부품:
                 return 응답
 
         요청 = request()
-        # 대역은 FallbackEngine 을 상속하지 않는다. run 하나만 쓰는 위임 확인이다.
+        # The double does not subclass FallbackEngine: this checks delegation through run alone.
         invoker = FallbackInvoker(폴백대역())  # type: ignore[arg-type]
         assert invoker.invoke(요청) is 응답
         assert 부른것 == [요청]
 
 
 class TestUsage직렬화:
-    """audit 기록은 JSON 한 줄이다. Usage 가 JSON 에 못 담는 타입을 내면 그 요청
-    기록 전체가 사라지고, 실제로 요청 자체가 실패했다(sca-kwv).
+    """An audit record is one JSON line, so a Usage field of a non-JSON type loses the whole record
+    for that request and fails the request itself.
     """
 
     def test_audit용_dict는_json으로_바로_직렬화된다(self) -> None:
@@ -2572,9 +2581,9 @@ class TestUsage직렬화:
 
 
 class Test실행_시점에_세션_id를_만든다:
-    """세션 ID 형식은 그것을 받는 CLI 의 것이다. 어느 엔진이 이번 요청을
-    실행하는지는 실행 직전에야 정해지므로(폴백 전환·복구 프로브), 발급도
-    그 자리에서 한다. 호출자가 미리 만들면 형식이 어긋나도 드러나지 않는다(sca-56y).
+    """A session ID format belongs to the CLI that receives it, and which engine runs a request is
+    decided only at call time (fallback switch, recovery probe), so the ID is issued there too.
+    A caller minting it in advance would hide a format mismatch.
     """
 
     def _runner(self) -> EngineRunner:
@@ -2590,26 +2599,27 @@ class Test실행_시점에_세션_id를_만든다:
         assert [r.session_id for r in engine.built] == ["fake-session"]
 
     def test_이미_있는_값은_덮어쓰지_않는다(self, tmp_path: Path) -> None:
-        """resume 은 기존 세션을 이어받는 것이라 그 id 를 바꾸면 대화가 끊긴다."""
+        """resume continues an existing session, so replacing the id would break the conversation."""
         engine = RecordingEngine(codex_profile(tmp_path), SETTINGS)
         self._runner().run(engine, request(session_id="기존-세션", resume=True))
         assert [r.session_id for r in engine.built] == ["기존-세션"]
 
     @pytest.mark.parametrize("빈값", [None, ""])
     def test_아직_안_정해졌으면_명령_조립이_막힌다(self, 빈값: str | None) -> None:
-        """엔진을 EngineRunner 없이 직접 부르면 형식을 아는 자리를 건너뛴 것이다.
-        빈 문자열도 같다 — CLI 에는 빈 인자로 도착해 추적이 더 어렵다.
+        """Calling an engine without EngineRunner skips the place that knows the format.
+
+        An empty string counts too: it reaches the CLI as an empty argument and is harder to trace.
         """
         with pytest.raises(ValueError):
             request(session_id=빈값).require_session_id()
 
 
 class Test모델도_실행_엔진이_정한다:
-    """모델명 형식은 엔진마다 다르다. 어느 엔진이 이번 요청을 실행하는지는
-    실행 직전에야 정해지므로 model=None 의 해석도 그 자리에서 한다(sca-dyb.10).
+    """Model name formats differ per engine, and which engine runs a request is decided only at call
+    time, so model=None is resolved there as well.
 
-    관찰 지점은 EngineRequest 가 아니라 실제로 조립된 명령줄이다. 요청 객체만
-    보면 채워진 값이 그 엔진의 CLI 에 유효한지가 안 드러난다.
+    These tests read the assembled command line, not the EngineRequest: the request object alone
+    does not show whether the filled value is valid for that engine's CLI.
     """
 
     def _capture(self, engine: Engine, req: EngineRequest) -> list[str]:
@@ -2656,13 +2666,11 @@ class Test모델도_실행_엔진이_정한다:
 
 
 class Test실패_사유의_진단값:
-    """감시 확인 실패 로그가 '사유 nonzero_exit, 응답 11자' 만 남겼다. 실제
-    원인인 CLI 출력은 raw 에만 있어 아무도 안 읽는다. 엔진이 만들어 낸 값만
-    골라 로그에 낼 수 있게 승격한다(sca-dyb.14).
+    """A failure log carrying only the reason and a body length hides the real cause, which sits in
+    raw where nobody reads it, so engine-produced values are promoted into the log.
 
-    값은 숫자이거나 미리 정한 목록 안의 낱말뿐이다. 문자 치환으로 걸러도
-    ASCII 로 된 비밀값은 그대로 통과하므로 금지 목록이 아니라 허용 목록이어야
-    한다(코덱스 리뷰).
+    A value is a number or a word from a fixed list. Character filtering would let an ASCII secret
+    through, so this has to be an allowlist rather than a denylist.
     """
 
     def test_담은_항목만_이름과_함께_나온다(self) -> None:
@@ -2672,7 +2680,7 @@ class Test실패_사유의_진단값:
         assert str(FailureDetail(exit_code=2)) == "exit_code=2"
 
     def test_종료코드_0_도_담는다(self) -> None:
-        """0 은 없는 값이 아니다. 정상 종료인데 실패한 것이 곧 진단이다."""
+        """0 is not a missing value: failing after a clean exit is itself the diagnosis."""
         assert str(FailureDetail(exit_code=0)) == "exit_code=0"
 
     def test_빈_진단값은_거짓이다(self) -> None:
@@ -2683,7 +2691,7 @@ class Test실패_사유의_진단값:
         assert str(FailureDetail()) == ""
 
     def test_모르는_낱말은_길이만_남긴다(self) -> None:
-        """CLI 가 enum 자리에 대화 내용을 넣어도 그 내용이 안 나간다."""
+        """Conversation text put in an enum slot by the CLI must not leak out."""
         assert str(FailureDetail(code="내부 대화 내용 유출")) == "code=unknown:11"
 
     def test_ASCII_비밀값도_길이만_남긴다(self) -> None:
@@ -2728,8 +2736,8 @@ class Test실패_사유의_진단값:
         assert 나온것.failure_detail
 
     def test_수치_자리에_문자열을_못_넣는다(self) -> None:
-        """타입 표기만으로는 실행 중에 아무도 안 막는다. 여기가 막히지 않으면
-        FailureDetail 은 경계가 아니라 권고다(코덱스 2차 리뷰).
+        """Type annotations stop nothing at runtime; without this check FailureDetail is advice,
+        not a boundary.
         """
         with pytest.raises(TypeError):
             FailureDetail(exit_code="대화 내용")  # type: ignore[arg-type]
@@ -2758,8 +2766,9 @@ class Test실패_사유의_진단값:
 
 
 class Test엔진_stdout에서_도구_이름을_읽는다:
-    """실측(2026-09-19) — codex 는 item.started/item.completed 의 item.type 에,
-    agy 는 step_update.tool_name 에 도구 이름이 온다."""
+    """codex carries the tool name in item.type of item.started/item.completed, agy in
+    step_update.tool_name.
+    """
 
     def codex(self, tmp_path: Path) -> CodexEngine:
         return CodexEngine(profile_with({"type": "codex", "binary": "codex", "model": "gpt-5"},
@@ -2788,8 +2797,7 @@ class Test엔진_stdout에서_도구_이름을_읽는다:
         assert self.gemini(tmp_path).progress_tool_name(line) == "run_command"
 
     def test_gemini는_모르는_단계에_빈_값을_낸다(self, tmp_path: Path) -> None:
-        """agent_response 는 sca-92g 에서 표시 대상이 됐다. 그 밖의 단계는
-        무엇을 하는 중인지 모르므로 이름을 안 낸다."""
+        """Other step types do not say what is going on, so no name is reported for them."""
         engine = self.gemini(tmp_path)
         line = json.dumps({"event": "step_update", "step_update": {"step_type": "plan"}})
         assert engine.progress_tool_name(line) == ""
@@ -2801,8 +2809,9 @@ class Test엔진_stdout에서_도구_이름을_읽는다:
         assert self.gemini(tmp_path).progress_tool_name(line) == ""
 
     def test_클로드는_stdout_스트리밍_대상이_아니다(self, tmp_path: Path) -> None:
-        """클로드는 훅 프로세스가 진행 로그를 쓴다. stdout 을 겹쳐 읽으면 같은
-        호출이 두 번 기록된다."""
+        """A hook process writes claude's progress log, so also reading stdout would record each
+        call twice.
+        """
         assert ClaudeEngine(claude_profile(tmp_path), SETTINGS).streams_progress is False
         assert self.codex(tmp_path).streams_progress is True
         assert self.gemini(tmp_path).streams_progress is True
@@ -2835,7 +2844,7 @@ class Test실행기가_진행_로그를_스트리밍으로_쓴다:
                            {"tool": "agent_message"}]
 
     def test_진행_로그가_없으면_스트리밍을_안_건다(self, tmp_path: Path) -> None:
-        """진행 표시가 꺼진 채널이다. 쓸 자리가 없으니 stdout 을 겹쳐 읽지 않는다."""
+        """With progress display off there is nowhere to write, so stdout is not tapped."""
         engine = CodexEngine(profile_with({"type": "codex", "binary": "codex", "model": "gpt-5"},
                                           tmp_path=tmp_path), SETTINGS)
         받은것: list[Any] = []
@@ -2863,7 +2872,7 @@ class Test실행기가_진행_로그를_스트리밍으로_쓴다:
         assert 받은것 == [{}]
 
     def test_진행_로그를_못_써도_실행은_계속한다(self, tmp_path: Path) -> None:
-        """진행 표시는 부가 기능이다. 쓸 수 없으면 그 줄만 버리고 답은 낸다."""
+        """Progress display is auxiliary: an unwritable line is dropped and the answer still goes out."""
         engine = CodexEngine(profile_with({"type": "codex", "binary": "codex", "model": "gpt-5"},
                                           tmp_path=tmp_path), SETTINGS)
         answer = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "답"}})
@@ -2874,16 +2883,16 @@ class Test실행기가_진행_로그를_스트리밍으로_쓴다:
             return FakeCompleted(stdout=answer, returncode=0)
 
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=통과정책())
-        # 디렉터리가 없는 경로라 append 가 실패한다.
+        # The directory does not exist, so the append fails.
         resp = runner.run(engine, request(progress_log=tmp_path / "없는자리" / "p.jsonl", model="gpt-5"))
         assert resp.ok is True
         assert resp.body == "답"
 
 
 class Test제미나이가_답을_쓰는_구간도_표시한다:
-    """sca-92g — 도구를 안 부르고 답만 길게 쓰는 구간에 아무 표시가 없었다.
+    """A long stretch of writing an answer without calling a tool showed no progress at all.
 
-    코덱스는 agent_message 로 같은 구간을 이미 내고 있어 둘을 맞춘다.
+    codex already reports that stretch as agent_message, so the two are matched.
     """
 
     def engine(self, tmp_path: Path) -> GeminiEngine:
@@ -2897,7 +2906,7 @@ class Test제미나이가_답을_쓰는_구간도_표시한다:
         assert self.engine(tmp_path).progress_tool_name(line) == "agent_response"
 
     def test_도구_단계는_그대로_도구_이름이다(self, tmp_path: Path) -> None:
-        """답 쓰는 구간을 더하면서 도구 이름 경로가 가려지면 표시가 뭉개진다."""
+        """Adding the answer-writing step must not shadow the tool-name path."""
         line = self.줄({"step_type": "tool", "tool_name": "run_command"})
         assert self.engine(tmp_path).progress_tool_name(line) == "run_command"
 
@@ -2907,10 +2916,8 @@ class Test제미나이가_답을_쓰는_구간도_표시한다:
 
 
 class Test제미나이_스트리밍_출력:
-    """sca-8ks — 진행 단계를 내려면 이벤트가 도는 동안 나와야 한다.
-
-    --output-format json 은 끝에 한 덩어리로만 낸다. stream-json 은 같은
-    payload 를 마지막 result 이벤트에 담아 낸다(2026-09-19 실측).
+    """Progress steps have to arrive while events run, and --output-format json only emits one blob
+    at the end. stream-json carries the same payload in a final result event.
     """
 
     def engine(self, tmp_path: Path) -> GeminiEngine:
@@ -2954,13 +2961,13 @@ class Test제미나이_스트리밍_출력:
         assert resp.body == "모델 없음"
 
     def test_한_덩어리_json도_계속_읽는다(self, tmp_path: Path) -> None:
-        """폴백 - 판이 바뀌어 stream-json 을 못 쓰게 돼도 답은 나와야 한다."""
+        """Fallback: the answer must still come out if stream-json stops being available."""
         resp = self.engine(tmp_path).parse(json.dumps(self.성공_payload()), "", 0)
         assert resp.ok is True
         assert resp.body == "답"
 
     def test_result_이벤트가_없으면_형식_실패다(self, tmp_path: Path) -> None:
-        """중간에 끊긴 출력이다. 진행 이벤트만 있는 것을 성공으로 읽으면 빈 답이 나간다."""
+        """Output truncated mid-run: reading progress events alone as success would send an empty answer."""
         partial = json.dumps({"event": "step_update",
                               "step_update": {"step_type": "tool", "tool_name": "run_command"}}) + "\n"
         resp = self.engine(tmp_path).parse(partial, "", 0)
@@ -2977,9 +2984,9 @@ class Test제미나이_스트리밍_출력:
 
 
 class Test실제로_돈_모델을_읽는다:
-    """claude 의 result 이벤트에는 `model` 키가 없다(2026-09-19 실측, 2.1.263).
-    모델별 사용량 표인 modelUsage 만 온다. 원본 bot.py:207 은 처음부터 그 표의
-    출력 토큰 최대값을 골랐다 (sca-asrp)."""
+    """The claude result event has no `model` key, only the per-model usage table modelUsage, so the
+    model that ran is the entry with the most output tokens.
+    """
 
     def _payload(self, **extra: Any) -> dict[str, Any]:
         return {"result": "답", "session_id": "s1", "is_error": False, **extra}
@@ -2990,7 +2997,7 @@ class Test실제로_돈_모델을_읽는다:
         assert engine.parse(json.dumps(payload), "", 0).model_actual == "claude-sonnet-5"
 
     def test_여러_모델이_있으면_출력_토큰이_가장_많은_쪽이다(self, tmp_path: Path) -> None:
-        """이어받은 세션에서 모델을 바꾸면 표에 둘이 함께 온다."""
+        """Changing model inside a resumed session puts both entries in the table."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         payload = self._payload(modelUsage={
             "claude-haiku-4-5": {"outputTokens": 3},
@@ -2999,8 +3006,9 @@ class Test실제로_돈_모델을_읽는다:
         assert engine.parse(json.dumps(payload), "", 0).model_actual == "claude-opus-5"
 
     def test_표가_없으면_None_이다(self, tmp_path: Path) -> None:
-        """모르면 모른다고 남긴다. 요청 모델로 채우면 '같았다' 와 '몰랐다' 가
-        기록에서 영영 안 갈린다."""
+        """Filling in the requested model would make "it matched" and "it was unknown" identical in
+        the record forever.
+        """
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         assert engine.parse(json.dumps(self._payload()), "", 0).model_actual is None
         assert engine.parse(json.dumps(self._payload(modelUsage={})), "", 0).model_actual is None
@@ -3016,14 +3024,15 @@ class Test실제로_돈_모델을_읽는다:
         assert engine.parse(json.dumps(payload), "", 0).model_actual == "b"
 
     def test_하나뿐이면_토큰이_0_이어도_그것이다(self, tmp_path: Path) -> None:
-        """표에 올라온 것 자체가 그 모델이 돌았다는 기록이다."""
+        """Appearing in the table is itself the record that the model ran."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         payload = self._payload(modelUsage={"claude-opus-5": {}})
         assert engine.parse(json.dumps(payload), "", 0).model_actual == "claude-opus-5"
 
     def test_여럿인데_최대가_0_이면_None_이다(self, tmp_path: Path) -> None:
-        """어느 쪽이 답을 냈는지 자료로 안 갈린다. 삽입 순서로 고르면 기록이
-        틀린 값을 확정으로 남긴다 (코덱스 리뷰 지적)."""
+        """The data cannot tell which one answered, and picking by insertion order would record a
+        wrong value as certain.
+        """
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         payload = self._payload(modelUsage={"a": {}, "b": {"outputTokens": 0}})
         assert engine.parse(json.dumps(payload), "", 0).model_actual is None
@@ -3036,8 +3045,7 @@ class Test실제로_돈_모델을_읽는다:
         assert engine.parse(json.dumps(payload), "", 0).model_actual is None
 
     def test_토큰이_숫자가_아니면_요청이_안_깨진다(self, tmp_path: Path) -> None:
-        """표는 CLI 가 주는 값이다. 여기서 예외가 나면 답을 받고도 응답을
-        못 만든다 (코덱스 리뷰 지적)."""
+        """The table comes from the CLI, so raising here would lose a response that already arrived."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         payload = self._payload(modelUsage={
             "a": {"outputTokens": "unknown"}, "b": {"outputTokens": 2},
@@ -3048,9 +3056,9 @@ class Test실제로_돈_모델을_읽는다:
 
 
 class Test요청_모델도_실행기가_찍는다:
-    """기록하는 자리마다 요청 모델을 따로 구하면, 엔진을 쥐고 있지 않은 자리
-    (감시 점검)는 그 값을 못 얻어 실제 모델을 요청 칸에 넣게 된다. 엔진 이름과
-    같은 자리에서 한 번 찍는다 (sca-cr2b)."""
+    """A caller that does not hold the engine cannot resolve the requested model and would put the
+    actual model in the requested column, so the runner stamps it once alongside the engine name.
+    """
 
     def _실행기(self, stdout: str = "답변") -> Any:
         def fake_subprocess(cmd, cwd, timeout, env=None):
@@ -3064,8 +3072,9 @@ class Test요청_모델도_실행기가_찍는다:
         assert resp.model_asked == "claude-opus-5"
 
     def test_요청이_비면_엔진이_정한_모델이_실린다(self, tmp_path: Path) -> None:
-        """실행기가 채우는 값이 실제로 돈 요청이다. 호출자가 비워 보낸 값을
-        기록하면 그 요청의 모델이 빈 칸으로 남는다."""
+        """What the runner fills in is what actually ran; recording the caller's empty value would
+        leave the model column blank.
+        """
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         resp = self._실행기('{"result": "답", "is_error": false}').run(engine, request(model=""))
         assert resp.model_asked == engine.spec.model
@@ -3082,10 +3091,10 @@ class Test요청_모델도_실행기가_찍는다:
 
 
 class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
-    """codex 와 gemini 는 셸이 늘 붙어 있어 모델이 curl 로 무엇이든 된다고
-    보고 답한다. 샌드박스가 쓰기를 막으면 이름 해석에서 끊겨 '등록 실패' 만
-    남는다. claude 는 도구 목록 자체가 권한이라 이 문제가 없다.
-    원본 bot.py:1571 write_paths_note 대조 (sca-w415).
+    """codex and gemini always have a shell attached, so the model assumes curl can do anything and
+    answers accordingly; when the sandbox blocks writes it fails at name resolution instead.
+
+    claude does not have this problem because its tool list is the permission.
     """
 
     def _codex(self, tmp_path: Path, **options: Any) -> CodexEngine:
@@ -3098,7 +3107,7 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         )
 
     def test_클로드는_안_붙인다(self, tmp_path: Path) -> None:
-        """도구 목록이 곧 권한이라 없는 일을 시도하지 않는다."""
+        """The tool list is the permission, so claude never attempts what it does not have."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         assert engine.write_paths_note(request()) == ""
 
@@ -3107,7 +3116,7 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         assert "셸" in note and "curl" in note
 
     def test_샌드박스가_안_막으면_안_붙인다(self, tmp_path: Path) -> None:
-        """막힌 적이 없는데 막혔다고 적으면 할 수 있는 일을 안 한다."""
+        """Claiming a block that never happens would stop work that is actually allowed."""
         engine = self._codex(tmp_path, sandbox="danger-full-access")
         assert engine.write_paths_note(request(tools=ToolSelection.unrestricted())) == ""
 
@@ -3124,7 +3133,7 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         assert "없다" in note
 
     def test_제한이_없으면_붙은_서버를_적는다(self, tmp_path: Path) -> None:
-        """이름을 코드에 박지 않는다. 프로필이 무엇을 붙였는지에서 뽑는다."""
+        """Server names are read from the profile rather than hard-coded."""
         profile = profile_with(
             {"type": "codex", "binary": "codex", "model": "gpt-5",
              "options": {"sandbox": "read-only"}},
@@ -3141,14 +3150,14 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         assert "도구 응답" in note
 
     def test_제미나이는_격리가_없어_안_붙인다(self, tmp_path: Path) -> None:
-        """agy 는 --sandbox 를 안 쓰고 --dangerously-skip-permissions 로만 돈다
-        (gemini.py:183, docs/agy-실측.md). 프로필에 sandbox 를 적어도 명령에
-        안 실리므로 막혔다고 안내하면 거짓이다 (코덱스 리뷰)."""
+        """agy has no --sandbox and runs only with --dangerously-skip-permissions,
+        so a profile sandbox never reaches the command and announcing a block would be false.
+        """
         engine = GeminiEngine(gemini_profile(tmp_path, options={"sandbox": "read-only"}), SETTINGS)
         assert engine.write_paths_note(request()) == ""
 
     def test_제미나이_조립에도_같은_문장이_실린다(self, tmp_path: Path) -> None:
-        """격리가 켜지는 날 문장이 두 벌로 갈리지 않게 한다."""
+        """Keeps one copy of the wording for the day isolation is turned on."""
 
         class 격리된제미나이(GeminiEngine):
             def blocks_outbound_writes(self, request: EngineRequest) -> bool:
@@ -3161,8 +3170,9 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         ).write_paths_note(request())
 
     def test_네트워크가_열려_있으면_안_붙인다(self, tmp_path: Path) -> None:
-        """workspace-write 는 프로필이 network 를 열면 바깥으로 나간다
-        (codex.py:176). 막혔다고 적으면 되는 일을 안 한다 (코덱스 리뷰)."""
+        """workspace-write reaches outward once the profile opens network, so claiming a block would
+        stop work that is allowed.
+        """
         engine = self._codex(tmp_path, sandbox="workspace-write", network=True)
         assert engine.write_paths_note(request(tools=ToolSelection.unrestricted())) == ""
 
@@ -3171,7 +3181,7 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         assert "curl" in engine.write_paths_note(request())
 
     def test_읽기전용은_network_를_열어도_막힌다(self, tmp_path: Path) -> None:
-        """network_access 키는 workspace-write 샌드박스에만 걸린다."""
+        """The network_access key only applies to the workspace-write sandbox."""
         engine = self._codex(tmp_path, sandbox="read-only", network=True)
         assert "curl" in engine.write_paths_note(request())
 
@@ -3189,15 +3199,15 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         assert "jira" in note and "old" not in note
 
     def test_이어가는_턴에도_실린다(self, tmp_path: Path) -> None:
-        """codex 는 resume 에서 developer_instructions 를 못 바꿔 지침이
-        프롬프트로 간다. 거기에 노트가 빠져 스레드 두 번째 메시지부터
-        안내가 사라졌다."""
+        """codex cannot change developer_instructions on resume, so instructions go in the prompt;
+        leaving the note out of it dropped the notice from the second message of a thread on.
+        """
         engine = self._codex(tmp_path, sandbox="read-only")
         cmd = engine.build_command(request(resume=True, session_id="S1"))
         assert "curl" in cmd[-1]
 
     def test_이어가는_턴의_바이트가_footprint_에_잡힌다(self, tmp_path: Path) -> None:
-        """실제로 보내는데 안 세면 예산이 실제보다 작게 나온다 (코덱스 리뷰)."""
+        """Bytes that are actually sent but not counted make the budget look smaller than it is."""
         요청 = request(resume=True, session_id="S1", tools=ToolSelection.unrestricted())
         막힌쪽 = self._codex(tmp_path, sandbox="read-only")
         열린쪽 = self._codex(tmp_path, sandbox="danger-full-access")
@@ -3208,18 +3218,18 @@ class Test셸이_붙는_엔진에_바깥_쓰기_수단을_알려_준다:
         assert 차이 == len(막힌쪽.write_paths_note(요청).encode())
 
     def test_시스템_지침에_실린다(self, tmp_path: Path) -> None:
-        """만든 것과 프롬프트에 실은 것은 다르다."""
+        """Building the note and putting it in the prompt are two different things."""
         engine = self._codex(tmp_path, sandbox="read-only")
         붙은것 = engine._session_path_note(request())
         assert "curl" in 붙은것
 
 
 class Test덧씌움의_deny_축소는_병합_결과로_판정한다:
-    """판정 단위가 파일이면 정당한 축소가 막힌다.
+    """Judging per file would block a legitimate narrowing.
 
-    공통 파일에 deny 가 남아 있는데 덧씌움 파일의 deny 만 비우는 것은 운영자가
-    할 수 있는 정당한 축소다. 실제로 그 턴은 공통의 deny 를 달고 돈다. 파일마다
-    따로 기억하면 그 축소가 예외가 된다 (sca-e34p).
+    Emptying deny in the overlay while the common file still denies is something an operator may do,
+    and the turn still runs with the common deny. Remembering each file separately would treat that
+    as an exception.
     """
 
     @staticmethod
@@ -3242,7 +3252,7 @@ class Test덧씌움의_deny_축소는_병합_결과로_판정한다:
         assert json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"] == ["공통"]
 
     def test_병합_결과의_deny_가_비면_ConfigError_다(self, tmp_path: Path) -> None:
-        """축소가 아니라 소멸이다. deny 없이 도는 턴은 세운다."""
+        """That is not narrowing but removal: a turn with no deny at all must be stopped."""
         profile = claude_profile(tmp_path)
         self.공통(profile, {"permissions": {"deny": ["공통"]}})
         self.덧씌움(profile, "general", {"permissions": {"deny": ["일반만"]}})
@@ -3255,8 +3265,9 @@ class Test덧씌움의_deny_축소는_병합_결과로_판정한다:
             engine.build_command(request(trust_level=TrustLevel.GENERAL))
 
     def test_신뢰_수준마다_따로_기억한다(self, tmp_path: Path) -> None:
-        """owner 만 deny 를 든 구성에서 general 요청이 예외가 되면 안 된다.
-        병합 결과는 수준마다 다른 문서다."""
+        """A merge result is a different document per trust level, so a general request must not
+        become an exception when only owner carries deny.
+        """
         profile = claude_profile(tmp_path)
         self.공통(profile, {"env": {"A": "1"}})
         self.덧씌움(profile, "owner", {"permissions": {"deny": ["소유자만"]}})
@@ -3266,7 +3277,7 @@ class Test덧씌움의_deny_축소는_병합_결과로_판정한다:
         assert "--settings" in cmd
 
     def test_사라진_파일은_여전히_거부한다(self, tmp_path: Path) -> None:
-        """병합으로 판정을 옮겨도 파일 부재 판정은 파일 단위로 남는다."""
+        """Moving the verdict to the merge result keeps the missing-file verdict per file."""
         profile = claude_profile(tmp_path)
         self.공통(profile, {"permissions": {"deny": ["공통"]}})
         engine = ClaudeEngine(profile, SETTINGS)
@@ -3277,7 +3288,7 @@ class Test덧씌움의_deny_축소는_병합_결과로_판정한다:
 
 
 class ConfigErrorEngine(RecordingEngine):
-    """설정을 못 읽어 명령을 못 만드는 엔진 대역."""
+    """Engine double that cannot build a command because its settings are unreadable."""
 
     name = "설정오류"
 
@@ -3293,9 +3304,9 @@ class PrepareErrorEngine(RecordingEngine):
 
 
 class Test설정_예외는_응답이_된다:
-    """build_command 가 try 밖이라 ConfigError 가 실행기를 그대로 뚫었다.
+    """build_command sat outside the try, so a ConfigError went straight through the runner.
 
-    응답이 아니면 전환 판정도 사람에게 보일 문구도 돌지 않는다 (sca-z1et).
+    Without a response neither the switch decision nor any user-facing message runs.
     """
 
     def _runner(self):
@@ -3317,7 +3328,7 @@ class Test설정_예외는_응답이_된다:
         assert resp.failure_reason == "engine_config"
 
     def test_사람에게_보일_문구에_원인이_담긴다(self, tmp_path: Path) -> None:
-        """운영자가 어느 파일을 되살려야 하는지 답에 있어야 한다."""
+        """The answer must say which file the operator has to restore."""
         engine = ConfigErrorEngine(claude_profile(tmp_path), SETTINGS)
         resp = self._runner().run(engine, request())
         assert resp.user_facing is True
@@ -3329,8 +3340,9 @@ class Test설정_예외는_응답이_된다:
         assert resp.engine == "설정오류"
 
     def test_설정_오류로_엔진을_전환하지_않는다(self, tmp_path: Path) -> None:
-        """전환은 한도·인증처럼 시간이 지나야 풀리는 상태에만 건다. 운영자가
-        지금 고칠 수 있는 설정 오류로 2차에 눌러앉으면 그 오류가 가려진다."""
+        """Switching is only for states that need time to clear, like limits and auth; settling on
+        the secondary over a fixable config error would hide that error.
+        """
         profile = codex_profile(tmp_path)
         primary = named(ConfigErrorEngine, "claude")(profile, SETTINGS)
         secondary = named(RecordingEngine, "codex")(profile, SETTINGS)
@@ -3350,9 +3362,9 @@ class Test설정_예외는_응답이_된다:
 
 
     def test_환경정책_조회의_ConfigError_도_실패_응답이_된다(self, tmp_path: Path) -> None:
-        """environment_policy() 는 prepare/build_command 를 감싼 try 밖에서
-        불린다. 등록되지 않은 엔진 이름으로 부르면 이 자리에서 그대로
-        ConfigError 가 실행기를 뚫는다 (코덱스 6차 리뷰 결함3)."""
+        """environment_policy() is called outside the try that wraps prepare/build_command, so an
+        unregistered engine name let a ConfigError through the runner from here.
+        """
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
 
         def fake_subprocess(cmd, cwd, timeout, env=None):
@@ -3366,10 +3378,8 @@ class Test설정_예외는_응답이_된다:
 
 
 class Test엔진_상태_초기화_진입점:
-    """한 프로세스에서 Application 을 다시 만들면 앞의 판독이 남는다.
-
-    core/ 를 못 고치므로 engine 쪽에 진입점만 둔다. 부르는 자리는 보고서에
-    적었다 (sca-vlaj).
+    """Rebuilding Application inside one process leaves the earlier reads cached, so the engine side
+    exposes a reset entry point.
     """
 
     def test_초기화하면_판독_기록이_비워진다(self, tmp_path: Path) -> None:
@@ -3398,8 +3408,9 @@ class Test엔진_상태_초기화_진입점:
 
 
 class Test보장_조회는_MCP_서버를_밝혀야_한다:
-    """안 넘기면 claude 가 정확한 허용목록을 돌려준다. 실제 요청은 서버 단위로
-    내려갈 수 있어 과대평가가 된다 (sca-h0zz)."""
+    """Without the servers claude reports an exact allowlist, but a real request may be scoped per
+    server, so the answer would overstate the restriction.
+    """
 
     def test_서버를_안_넘기면_거부한다(self, tmp_path: Path) -> None:
         profile = claude_profile(tmp_path)
@@ -3418,8 +3429,9 @@ class Test보장_조회는_MCP_서버를_밝혀야_한다:
 
 
 class Test모델별_사용량_표를_보존한다:
-    """A14 : model_actual 은 모델 하나만 남겨, 조언자로 부른 모델의 토큰과
-    비용이 감사 기록에서 사라졌다. 표 전체를 응답에 싣는다."""
+    """model_actual keeps one model only, which dropped the tokens and cost of an advisor model from
+    the audit record, so the whole table rides on the response.
+    """
 
     def _payload(self, **extra: Any) -> dict[str, Any]:
         return {"result": "답", "session_id": "s1", "is_error": False, **extra}
@@ -3454,7 +3466,7 @@ class Test모델별_사용량_표를_보존한다:
         assert engine.parse(json.dumps(bad), "", 0).model_usage is None
 
     def test_실패한_실행도_싣는다(self, tmp_path: Path) -> None:
-        """실패한 턴도 토큰을 쓴다 (sca-3g3a 와 같은 이유)."""
+        """A failed turn still spends tokens."""
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         payload = {"is_error": True, "subtype": "error_max_turns", "session_id": "s1",
                    "modelUsage": {"m": {"outputTokens": 7, "costUSD": 0.01}}}

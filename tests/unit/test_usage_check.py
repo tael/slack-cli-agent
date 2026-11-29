@@ -1,7 +1,7 @@
-"""UsageCheck 시험.
+"""UsageCheck tests.
 
-원본 `bot.py` 의 `usage_watch`(6939) 에 해당한다. 판정과 알림은 운영자가 건
-스크립트가 하고, 봇은 주기 실행과 결과 기록만 맡는다.
+The operator's script does the judging and notifying; the bot only runs it
+periodically and records the result.
 """
 
 from __future__ import annotations

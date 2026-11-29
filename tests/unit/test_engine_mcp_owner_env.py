@@ -1,18 +1,11 @@
-"""소유자 턴을 MCP 서버 env 로 주입하는 공통 골격을 본다 (H19/H20 소유자 축).
+"""Owner turns are injected into the MCP server env through a shared gate.
 
-마메치는 렌더 MCP 서버(mermaid)에 MAMETCHI_POST_ANY 를 소유자(오너) 턴에만 "1"
-로 넣어, 채널별 렌더 가드를 소유자 턴에서만 풀었다(bot.py:3225
-`env["MAMETCHI_POST_ANY"] = "1" if is_owner else ""`, 서버는 mermaid_render.py:224
-에서 `== "1"` 일 때만 다른 채널 게시를 허용). 앞선 채널 축(turn_env `channel`)은
-"이 턴이 어느 채널인지"만 넘겨 가드가 늘 현재 채널로 제한됐고, 소유자 턴에서 가드를
-푸는 반쪽이 없었다 — 그 공통 골격을 turn_env 의 `is_owner` 게이트 키로 채운다.
+The render MCP server only allows posting to other channels when the env
+variable is "1", so it is set on owner turns and omitted otherwise (the server
+reads unset as the guarded default).
 
-`is_owner` 는 `can_act` 와 같은 불리언 게이트다: 소유자 턴이면 변수를 "1" 로 넣고,
-아니면 아예 뺀다(서버가 미설정을 기본값으로 읽어 가드가 선다). 소유자 여부는 엔진이
-이미 아는 사실(EngineRequest.trust_level is OWNER)이라 채널 토큰처럼 불투명하게
-흘릴 필요가 없다 — can_act 처럼 엔진이 요청에서 직접 끌어낸다. env 변수 이름
-(POST_ANY)과 서버(mermaid)는 조직 설정, "소유자 턴에만 푼다"가 공통 골격이다.
-세 엔진이 같은 프로필을 같게 다루는지 함께 본다(sca-wdzh).
+`is_owner` is a boolean gate like `can_act`, derived by the engine from
+EngineRequest.trust_level. All three engines must treat the same profile the same way.
 """
 
 from __future__ import annotations

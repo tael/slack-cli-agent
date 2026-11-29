@@ -1,13 +1,12 @@
-"""2차 엔진이 실제로 답하는지 본다 (sca-75x).
+"""Check that the secondary engine actually answers.
 
     ~/.<봇>/venv/bin/python tools/fallback-probe.py shinji
 
-폴백 전환을 기다리지 않고 2차만 직접 부른다. 읽기만 한다 - 전환 상태도
-세션도 건드리지 않는다.
+Calls the secondary directly without waiting for a fallback switch; read-only, touching neither switch state nor
+sessions.
 
-판정 함정 - 새로 만든 엔진 홈의 첫 호출은 초기화 때문에 몇 분이 걸린다.
-2026-09-18 에 shinji 의 codex 홈이 첫 회 180초를 넘겼고 두 번째는 6초였다.
-timeout 을 짧게 잡고 실패로 읽지 않는다.
+Pitfall: the first call on a fresh engine home can take minutes to initialize, so do not read a short timeout as
+failure.
 """
 import sys
 from pathlib import Path

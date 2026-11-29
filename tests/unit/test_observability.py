@@ -1,4 +1,4 @@
-"""감사 기록과 안내문 목록 시험."""
+"""Audit log and notice catalog."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ class TestAuditLogRecordRequest:
         assert entry["turns"] == 3
 
     def test_턴_수를_안_주면_모름으로_None이_담긴다(self, audit_log) -> None:
-        """0턴과 모름을 구분해야 한다 — codex 는 턴 수를 아예 안 낸다."""
+        """Zero turns and unknown must stay distinct — codex never reports a turn count."""
         log, _clock = audit_log
         log.record_request(
             channel="C1", thread_ts="T1", message_ts="T1",
@@ -175,9 +175,7 @@ class TestNoticeCatalog:
 
 
 class TestAudit기록직렬화:
-    """audit 한 줄이 못 써지면 그 요청 기록 전체가 사라지고, 호출 경로에서는
-    요청 자체가 실패한다(sca-kwv). 기록은 필드 하나를 잃더라도 남아야 한다.
-    """
+    """One unserializable field must not drop the whole request record or fail the caller."""
 
     def _감사(self, database, tmp_path):
         from slack_cli_agent.observability.audit import AuditLog
@@ -205,9 +203,9 @@ class TestAudit기록직렬화:
     @pytest.mark.parametrize(
         ("이름", "값"),
         [
-            # sorted() 가 TypeError 를 낸다.
+            # sorted() raises TypeError on these.
             ("비교_불가_집합", {1, "x"}),
-            # 비문자열 키에는 default 가 아예 안 불린다.
+            # json's default hook is never called for non-string keys.
             ("튜플_키_사전", {(1, 2): "값"}),
             ("객체", object()),
         ],
@@ -226,17 +224,12 @@ class TestAudit기록직렬화:
         감사.record("request", channel="C1", 이상한값=고리, 멀쩡한값=7)
         기록 = json.loads(경로.read_text(encoding="utf-8").strip())
         assert 기록["멀쩡한값"] == 7
-        # 깊이 제한만으로도 예외는 안 나지만 20겹이 그대로 기록에 남는다.
-        # 고리는 처음 만난 자리에서 끊는다.
+        # A depth limit alone raises nothing but leaves 20 nested levels in the record.
         assert 기록["이상한값"] == {"이름": "고리", "자신": "<순환 참조>"}
 
 
 class Test열거형은_값_그대로_저장된다:
-    """StrEnum 전환(sca-c0u) 을 되돌리면 str() 이 'IncidentKind.REQUEST' 가 된다.
-
-    저장 자리는 sqlite 바인딩과 json.dumps 라 str+Enum 이어도 값이 같았지만,
-    로그 문구와 f-string 은 달라진다. 운영 audit 의 kind 는 'request' 형태다.
-    """
+    """Dropping StrEnum makes str() yield 'IncidentKind.REQUEST' in logs and f-strings."""
 
     열거형: ClassVar[tuple[type[StrEnum], ...]] = (
         IncidentKind, JobStatus, NoticeKey, ConnectionKind, SessionScope,
@@ -263,14 +256,12 @@ class Test열거형은_값_그대로_저장된다:
 
 
 class Test감사_포트_계약:
-    """EngineRunner 는 record() 가 정상 반환한 것을 '기록이 남았다' 의 근거로
-    쓴다(sca-ckm). 그래서 실제 주입되는 AuditLog 가 실패를 삼키지 않는 것이
-    계약이다. 삼키는 구현이 들어오면 무기록 완화가 다시 생긴다."""
+    """EngineRunner treats a normal record() return as proof the record landed; never swallow failures."""
 
     def test_jsonl_을_못_쓰면_예외를_낸다(self, database, tmp_path) -> None:
         from slack_cli_agent.observability.audit import AuditLog
 
-        # 파일이 있어야 할 자리가 디렉터리라 append 가 실패한다.
+        # A directory where the file belongs makes append fail.
         경로 = tmp_path / "audit.jsonl"
         경로.mkdir()
         with pytest.raises(OSError):
@@ -286,10 +277,7 @@ class Test감사_포트_계약:
 
 
 class TestNoticeKeyOrphan:
-    """모드 안내문은 모드 전환 명령만 낸다. 명령 없이 안내문만 남으면(sca-6k65)
-    도움말·채널 목록이 실제로 되는 명령과 어긋나고, is_notice() 가 아무도 안
-    내는 문구를 안내로 판정한다. 원본 bot.py:3950 의 'api 모드' 가 이식에서
-    빠지면서 MODE_STRUCTURED 만 남았던 자리다."""
+    """A mode notice with no command emitting it makes is_notice() match text nobody sends."""
 
     def test_MODE_안내문은_모두_admin_명령이_낸다(self) -> None:
         from pathlib import Path

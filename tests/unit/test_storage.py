@@ -23,9 +23,7 @@ def table_names(db: Database) -> set[str]:
 
 class TestMigration:
     def test_코드보다_새_스키마면_경고를_남긴다(self, tmp_path: Path, caplog) -> None:
-        """editable 설치에서 한쪽 프로세스만 재기동하면 옛 코드가 새 스키마
-        위에서 돈다. 막지는 않되 로그에는 남겨야 그 상태를 확인할 수 있다
-        (sca-4cg)."""
+        """Old code can run on a newer schema; do not block it, but log it."""
         path = tmp_path / "state.db"
         db = Database(path)
         db.migrate()
@@ -115,8 +113,7 @@ class FakeCursor:
 
 
 class TestWAL전환:
-    """sca-fly — 첫 기동에서 ingress 와 worker 가 같은 새 DB 를 동시에 열다
-    PRAGMA journal_mode=WAL 이 잠금으로 죽었다."""
+    """Two processes opening the same new DB must not die on the journal_mode=WAL lock."""
 
     def test_이미_WAL_이면_다시_설정하지_않는다(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
@@ -203,7 +200,6 @@ def busy_timeout(db: Database) -> int:
 
 
 class Test잠금대기예산:
-    """소켓 처리 스레드가 잠금 대기로 오래 묶이지 않게 하는 경로다 (sca-9l1)."""
 
     def test_기본은_30초다(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
@@ -276,8 +272,7 @@ class Test잠금대기예산:
 
 
 class Test예산은_실제_잠금대기를_줄인다:
-    """PRAGMA 값만 보는 시험은 '연결 뒤에 낮추는' 구현도 통과시킨다.
-    실제로 잠긴 DB 에 써 보는 것이 그 둘을 가른다 (sca-9l1)."""
+    """A PRAGMA-value check would also pass an implementation that lowers the budget after connecting; writing to a really locked DB tells them apart."""
 
     def test_잠긴_DB_에_쓸_때_예산_안에서_금방_포기한다(self, tmp_path: Path) -> None:
         path = tmp_path / "state.db"
@@ -311,8 +306,7 @@ class Test예산은_실제_잠금대기를_줄인다:
 
 
 class TestWAL전환은_예산_안에서_재시도를_안_한다:
-    """WAL 전환 재시도는 0.5초와 1초를 쉰다. 접수 스레드가 그것까지 하면
-    예산이 무의미해진다 (sca-9l1)."""
+    """WAL switch retries sleep, which would defeat the budget on the intake thread."""
 
     @staticmethod
     def 전환이_막힌_DB(tmp_path: Path, 쉰시간: list[float]) -> tuple[Database, sqlite3.Connection]:
@@ -360,9 +354,7 @@ class TestWAL전환은_예산_안에서_재시도를_안_한다:
 
 
 class Test동시_마이그레이션:
-    """ingress 와 worker 가 함께 기동하면 둘 다 옛 버전을 읽고 마이그레이션을 돈다.
-    늦은 쪽이 앞쪽이 이미 적용한 ALTER 를 다시 돌려 duplicate column 으로 죽었다
-    (2026-11-09 tier 컬럼). 버전마다 잠금 안에서 버전을 다시 읽는다."""
+    """A late migrator must not re-run an ALTER already applied (duplicate column); each version is re-read under the lock."""
 
     class _StaleFirstRead:
         """첫 user_version 조회만 0 을 돌려준다. 다른 프로세스가 그 사이에

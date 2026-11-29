@@ -1,8 +1,4 @@
-"""Bold spans that Slack's markdown block would leave as literal ** (2026-11-27).
-
-"**8%**였고" rendered with the asterisks visible: the closing ** sits after
-punctuation and before a letter, so CommonMark does not treat it as closing.
-"""
+"""CommonMark does not close a bold span when ** sits after punctuation and before a letter."""
 
 from __future__ import annotations
 

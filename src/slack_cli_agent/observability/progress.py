@@ -1,7 +1,7 @@
 # Shows which tool is currently running rather than an elapsed-seconds
 # counter -- the display only appends, so a counter would pile up one line
 # per tick and get unreadable on long-running requests.
-#
+
 # What to say (ToolLabelMapper/ProgressTracker) and when to say it
 # (ProgressSession's polling thread) both live here, so one implementation
 # covers every engine and every channel. Only the two ends are pluggable:

@@ -25,10 +25,7 @@ ASK_RE = re.compile(r"^[ \t]*\[\[ASK\]\][ \t]*(?:\n|$)", re.MULTILINE)
 
 
 def take_ask_tag(text: str) -> tuple[str, bool]:
-    """Strips the `[[ASK]]` line and reports whether it was there.
-
-    Matches bot.py:8273-8278's `take_ask_tag`.
-    """
+    """Strips the `[[ASK]]` line and reports whether it was there."""
     if not text:
         return text, False
     stripped = ASK_RE.sub("", text)
@@ -49,9 +46,8 @@ NOWATCH_RE = re.compile(r"^[ \t]*\[\[NOWATCH\]\][ \t]*(?:\n|$)", re.MULTILINE)
 def take_nowatch_tag(text: str) -> tuple[str, bool]:
     """Strips the `[[NOWATCH]]` line(s) and reports whether any was there.
 
-    Mirrors bot.py:1538's `NOWATCH_RE`. The model ends a reply that needs no
-    background watch with this tag; it is a signal, never part of the visible
-    body, so strip it in every path that reaches the channel.
+    The tag is a signal to the pipeline, never part of the visible body, so
+    strip it in every path that reaches the channel.
     """
     if not text:
         return text, False
@@ -66,9 +62,7 @@ RecipientKind = Literal["owner", "asker", "bot"]
 class Recipient:
     """A resolved `[[RECIPIENT:...]]` value.
 
-    `bot_id` is only set when `kind == "bot"`. Folds bot.py:5425-5471's
-    `take_recipient_tag` two-value return (recipient, bot_id) into one
-    object -- those two only ever make sense together.
+    `bot_id` is only set when `kind == "bot"`.
     """
 
     kind: RecipientKind
@@ -88,11 +82,10 @@ RECIPIENT_TAG = re.compile(
 def take_recipient_tag(text: str) -> tuple[str, Recipient | None]:
     """Strips the `[[RECIPIENT:...]]` marker and classifies it.
 
-    Matches bot.py:5425-5471's `take_recipient_tag`, minus the parts that
-    need a live Slack lookup (ASKER-is-actually-a-bot reclassification,
-    first-line mention enforcement) -- those belong to guard/mentions.py
-    (B5), which can wrap this with its own `GuardContext`. This function
-    only parses and strips.
+    Parses and strips only. The parts that need a live Slack lookup
+    (ASKER-is-actually-a-bot reclassification, first-line mention
+    enforcement) belong to guard/mentions.py, which wraps this with its own
+    `GuardContext`.
     """
     if not text:
         return text, None
@@ -124,8 +117,7 @@ def resolve_recipient(text: str, *, require_recipient: bool = False) -> Recipien
     """Parses and strips the trailing `[[RECIPIENT:...]]` marker, and
     decides whether the caller should block publish.
 
-    `require_recipient` is the config flag from the parity acceptance
-    criteria (bot.py:8085-8133): with it on, a reply with no tag is blocked
+    With `require_recipient` on, a reply with no tag is blocked
     from publish. The pipeline then re-asks for the tag alone once
     (`missing_recipient_prompt`, `pick_recipient_tag`) and stays silent if
     it still has none. This helper defaults the flag off; the deployment
@@ -147,8 +139,7 @@ RECIPIENT_TAG_ANY = re.compile(r"\[\[RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+)\]\]
 
 def pick_recipient_tag(text: str) -> str | None:
     """Returns the single `[[RECIPIENT:...]]` tag in `text`, or None when
-    there are zero or two-or-more *distinct* ones (A54, bot.py:1978
-    pick_recipient_tag).
+    there are zero or two-or-more *distinct* ones.
 
     The missing-recipient retry re-asks the model for just the tag; only an
     unambiguous single choice is accepted, since a reply naming two different
@@ -177,11 +168,11 @@ _MISSING_RECIPIENT_PROMPT = (
 
 
 def missing_recipient_prompt() -> str:
-    """The reprompt string for a reply that lacked a recipient tag (A53,
-    bot.py:1962 missing_recipient_prompt). The body is already held by the
-    caller; the model is asked only to choose a tag so a rerun can't change
-    the answer text (re-running with the full task could repeat a side effect
-    the first turn already did).
+    """The reprompt string for a reply that lacked a recipient tag.
+
+    The body is already held by the caller; the model is asked only to choose
+    a tag so a rerun can't change the answer text (re-running with the full
+    task could repeat a side effect the first turn already did).
     """
     return _MISSING_RECIPIENT_PROMPT
 
@@ -207,8 +198,7 @@ def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
     """Drops undeclared `[[...]]` marker lines before publish and reports
     them for the audit log.
 
-    Matches bot.py:1564-1592's `strip_control_tags`, narrowed to the
-    "unknown" half of it -- the known markers here already have their own
+    Narrowed to undeclared markers: the known ones already have their own
     take_*_tag()/WATCH_RE functions upstream, so this only has to catch what
     they don't recognize. A fenced code block is left alone throughout: a
     reply that explains the marker convention by showing one as an example
@@ -305,7 +295,7 @@ def strip_plan_blocks(text: str) -> tuple[str, list[str]]:
 
 def strip_control_tags(text: str) -> tuple[str, list[str]]:
     """Drops every internal marker line before publish and returns what it
-    dropped, for the audit log (B4, bot.py:1586-1614 strip_control_tags).
+    dropped, for the audit log.
 
     Known markers are reported as-is, undeclared ones with an `unknown:`
     prefix. Reaching this point means the marker's own handler didn't take

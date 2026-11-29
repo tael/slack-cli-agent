@@ -1,9 +1,7 @@
-"""학습 제안 렌더링.
+"""Learning proposal rendering.
 
-원본 두 자리를 대응한다.
-- bot.py 의 show_proposal() : 관리 명령 응답. 제목과 반영 안내가 붙는다
-- learn.py 의 render() : 배치가 끝난 뒤 DM 으로 보내는 요약. 제목이 없고
-  아무것도 못 뽑았을 때 note 를 붙인다
+The management-command reply carries a title and an apply notice. The batch
+summary DM has no title and adds a note when nothing was extracted.
 """
 
 from __future__ import annotations
@@ -83,8 +81,6 @@ class TestRenderSummary:
 
 
 class Test배치_요약은_실패도_싣는다:
-    """항목이 하나라도 있으면 실패가 사라지던 것을 고친다(sca-b4o)."""
-
     def _실패(self, channel: str, kind: FailureKind) -> ChannelFailure:
         return ChannelFailure(channel=channel, kind=kind, detail="사유")
 

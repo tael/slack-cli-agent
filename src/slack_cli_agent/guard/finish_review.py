@@ -471,8 +471,8 @@ def _is_work(call: ToolCall) -> bool:
 
 def ledger_unworked(turn: Turn) -> str | None:
     """The open items, if the previous answer left work open and this owner
-    turn ends without doing any of it (no tool call besides rule or note
-    files: the 2026-11-26 "다짐" turn wrote a rule file and stopped)."""
+    turn ends without doing any of it (writing a rule or note file is not
+    doing the work, so such a call does not count)."""
     if not turn.is_owner_turn or not turn.pending_ledger or _ledger.has_ask(turn.answer):
         return None
     if any(_is_work(call) for call in turn.tool_calls):
@@ -763,11 +763,9 @@ def code_first_doc_only(turn: Turn) -> str | None:
     without the code lookup / code-host link / code-led ordering the channel
     requires — else None.
 
-    Ports mametchi's code_first_hook.py judgment (doc / code / github_link /
-    code_lead) as an organization-neutral Stop-hook rule: a doc-based answer
-    (a doc tool or doc link) must also show this turn looked at the code and
-    cite the code host, with the code leading over the doc rather than the
-    doc framing the answer. Only fires in a channel the caller resolved as
+    A doc-based answer (a doc tool or doc link) must also show this turn looked
+    at the code and cite the code host, with the code leading over the doc
+    rather than the doc framing the answer. Only fires in a channel the caller resolved as
     code-first; a bot with none configured never trips it.
     """
     if not turn.answer or not turn.is_code_first_channel:
@@ -896,8 +894,8 @@ def needs_verification(answer: str) -> bool:
     if not stripped:
         return False
     # The publisher's footer arrives as quoted lines carrying its own numbers,
-    # measured by the publisher rather than claimed by the model, so a quoted
-    # line never triggers the self-assessment gate.
+    # which the publisher produced rather than the model claiming them, so a
+    # quoted line never triggers the self-assessment gate.
     prose = "\n".join(line for line in stripped.splitlines() if not line.lstrip().startswith(">"))
     if _SELF_RATE_RE.search(prose):
         return True
@@ -934,11 +932,11 @@ def pick_evidence(answer: str, results: Sequence[str], *, limit: int = VERIFY_EV
     """Tool results that fit under `limit`, preferring ones that share
     identifiers with the answer.
 
-    mametchi found that passing only the *last* N chars hid an earlier
-    lookup the answer actually rested on, and the checker then flagged a
-    grounded sentence. So when everything doesn't fit, results are ranked
-    by how many of the answer's identifiers they contain (ties: later
-    first) and packed greedily; the kept ones go out in session order.
+    Keeping only the *last* N chars would hide an earlier lookup the answer
+    rested on, and the checker would then flag a grounded sentence. So when
+    everything doesn't fit, results are ranked by how many of the answer's
+    identifiers they contain (ties: later first) and packed greedily; the
+    kept ones go out in session order.
     """
     chunks = [r[:VERIFY_CHUNK_CHARS] for r in results if r]
     if sum(len(c) for c in chunks) <= limit:
@@ -982,10 +980,8 @@ VERIFY_INPUT_CHARS = 20_000
 
 def tool_inputs_text(turn: Turn, *, limit: int = VERIFY_INPUT_CHARS) -> str:
     """One line per tool call: name and the input fields that say what it
-    ran, opened or wrote. 2026-11-11 (orchestration D): about a third of the
-    sentences verify flagged named a path, a line or a command the bot had
-    itself run or edited; the check saw only results, so "edited X and
-    restarted" had nothing to stand on."""
+    ran, opened or wrote. Without these the check sees only results, so a
+    sentence like "edited X and restarted" has nothing to stand on."""
     lines: list[str] = []
     used = 0
     for i, call in enumerate(turn.tool_calls, start=1):
@@ -1152,10 +1148,8 @@ class ModelClaimVerifier:
 def _run_killable(cmd, *, input, capture_output, text, timeout, env):  # noqa: A002 - subprocess.run's name
     """subprocess.run that kills the whole process group on timeout.
 
-    2026-11-09: a verify call hit the 90 s timeout but the Stop hook took
-    196 s; where the other 106 s went is not known (finish-hook-verify.jsonl
-    now records elapsed_sec). subprocess.run kills only the direct child and
-    leaves claude's own children running, so this kills the whole group.
+    subprocess.run kills only the direct child and leaves claude's own
+    children running, which keeps the hook waiting past the timeout.
     """
     del capture_output  # always captured
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1388,9 +1382,8 @@ class JudgmentRegistry:
     """Open set of Stop-hook judgments, keyed by name.
 
     Same registration shape as `engine.environment.EngineEnvironmentPolicyRegistry`:
-    a profile plugin adds a domain rule (mametchi's lastmile enum lookup,
-    Snowflake-vs-lastmile freshness, ...) with `registry.register(...)`
-    rather than this module growing an organization's regexes.
+    a profile plugin adds a domain rule with `registry.register(...)` rather
+    than this module growing an organization's regexes.
     """
 
     def __init__(self) -> None:
@@ -1632,7 +1625,7 @@ def time_left(
 
 def resolve_advisor_channel(env: Mapping[str, str]) -> bool:
     """Whether the channel this turn posts to is one that requires an
-    advisor call before a decision ships, from env the engine stamped (G16).
+    advisor call before a decision ships, from env the engine stamped.
 
     The deployment puts the current channel in `POST_CHANNEL` and the set of
     advisor channels in `ADVISOR_CHANNELS` (comma- or whitespace-separated
@@ -1651,7 +1644,7 @@ def resolve_advisor_channel(env: Mapping[str, str]) -> bool:
 
 def resolve_code_first_channel(env: Mapping[str, str]) -> bool:
     """Whether the channel this turn posts to requires a code lookup before a
-    doc-based answer ships, from env the engine stamped (G13).
+    doc-based answer ships, from env the engine stamped.
 
     The deployment puts the current channel in `POST_CHANNEL` and the set of
     code-first channels in `CODE_FIRST_CHANNELS` (comma- or whitespace-separated
@@ -1720,9 +1713,9 @@ def decide(
     of them (`carried_over`).
 
     `verify_block_count` is how many of those blocks the model verify made.
-    The verify caps count only these: 2026-11-20 a gave_up block spent the
-    owner turn's single verify slot and the rewrite shipped a wrong claim
-    unchecked. None means every prior block was a verify block.
+    The verify caps count only these, so a block from another judgment cannot
+    spend the turn's verify slot and let the rewrite ship an unchecked claim.
+    None means every prior block was a verify block.
     """
     if verify_block_count is None:
         verify_block_count = block_count
@@ -2112,7 +2105,7 @@ class OutputCheckJudge:
 def plan_output_outcome(
     verdict: Mapping[str, Sequence[str]] | None, form_issue: str | None, form: str, *, block_count: int, cap: int,
 ) -> PlanCheckOutcome:
-    """Block reason lines for an output mismatch (design (c)). `verdict` None
+    """Block reason lines for an output mismatch. `verdict` None
     (judge failed) still blocks on a form issue alone. Past the cap, no block."""
     if block_count >= cap:
         return PlanCheckOutcome(None)

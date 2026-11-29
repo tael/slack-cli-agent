@@ -28,7 +28,6 @@ class Test경로계약:
         assert paths.knowledge == paths.persona / "knowledge"
 
     def test_학습이_쌓는_자리는_사람이_쓰는_자리와_다르다(self, tmp_path: Path) -> None:
-        """같은 파일에 두 출처가 섞이면 한쪽 갱신이 다른 쪽을 덮어쓴다(sca-jl4.5)."""
         paths = StatePaths.for_bot("testbot", home=tmp_path)
         assert paths.learned == paths.persona / "learned"
         assert paths.learned != paths.knowledge

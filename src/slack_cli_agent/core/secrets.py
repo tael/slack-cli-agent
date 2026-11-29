@@ -3,7 +3,7 @@
 A token reaches a log or an error message through more than one route: a
 profile key, a profile value, a file path, a URL query. Both the check that
 rejects one and the redaction that keeps it out of a message read the same
-pattern here, so widening it covers every caller at once (sca-jl4.4).
+pattern here, so widening it covers every caller at once.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def redact(text: str) -> str:
 # that quotes shell output or a config file can carry a live credential, and
 # a channel message is read by everyone in it. Mametchi has no such step, so
 # this is not a port; it closes the gap on both bots' shared output path.
-#
+
 # Stricter than SLACK_TOKEN_RE on purpose: a reply often *talks about*
 # tokens ("xoxc-토큰", "xoxb-..."), and masking prose would garble the answer.
 # Each pattern asks for the length a real credential has.

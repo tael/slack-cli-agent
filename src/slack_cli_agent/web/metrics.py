@@ -26,17 +26,17 @@ from ..core.channel_kind import is_direct_message_channel
 from ..engine.base import CONTEXT_RESET_RAW_KEY, MODEL_USAGE_KEY, TRUNCATED_RAW_KEY, USAGE_FIELDS
 from ..engine.registry import registry_for_profile
 from ..jobs.ports import JobStatus
+from ..observability import model_cost
 from ..observability.audit import (
     BASELINE_KIND_VALUES,
-    PAYLOAD_KIND,
     ENGINE_SPEND_KIND,
+    PAYLOAD_KIND,
     REQUEST_KIND,
     REVIEW_KIND,
     WATCH_CHECKED_KIND,
     IncidentKind,
     normalize_kind,
 )
-from ..observability import model_cost
 from ..session.manager import SYSTEM_PROMPT_RESET_REASON
 from ..storage.database import Database
 
@@ -125,7 +125,7 @@ def _byte_count(value: object) -> int | None:
 
 
 def _has_measured_tokens(usage: Mapping[str, Any]) -> bool:
-    """Whether this usage record carries a real measurement.
+    """Whether this usage record carries real usage data from the engine.
 
     A failed engine call still writes a usage dict: gemini and codex build a
     Usage with no native data, which is all zeros with every field listed in

@@ -1,13 +1,4 @@
-"""원본 대비 대조 시험.
-
-목적은 마이그레이션 과정에서 원본(`bot.py`)의 실측 상수와 판정 규칙이
-조용히 바뀌지 않았음을 코드로 고정하는 것이다. 각 시험은 원본 값을
-리터럴로 적고 원본 몇 번째 줄에서 왔는지 주석으로 남긴다.
-
-조직 고유값(채널 ID, 채널명, 개발자 경로, 사내 도구 이름)은 이 파일
-어디에도 두지 않는다. 그런 값은 프로필로 분리하기로 한 설계 결정이고
-대조 대상이 아니다.
-"""
+"""Parity checks that pin the constants and decision rules of the original bot."""
 
 from __future__ import annotations
 
@@ -63,7 +54,7 @@ SETTINGS = RuntimeSettings()
 
 
 class Test타임아웃과_대기_상수:
-    """원본 bot.py:583, 587, 591 의 시간 상수와 같아야 한다."""
+    """Must match the original."""
 
     def test_엔진_실행_타임아웃이_900초다(self) -> None:
         assert SETTINGS.request_timeout_sec == 900
@@ -76,7 +67,7 @@ class Test타임아웃과_대기_상수:
 
 
 class Test동시성과_출력_상수:
-    """원본 bot.py:679, 680, 4025 와 같아야 한다."""
+    """Must match the original."""
 
     def test_동시_처리_상한이_10이다(self) -> None:
         assert SETTINGS.max_concurrent == 10
@@ -89,7 +80,7 @@ class Test동시성과_출력_상수:
 
 
 class Test세션_유지_기간:
-    """원본 bot.py:677, 678 과 같아야 한다."""
+    """Must match the original."""
 
     def test_스레드_단위_세션_유지가_24시간이다(self) -> None:
         assert SETTINGS.session_ttl_hours == 24
@@ -99,7 +90,7 @@ class Test세션_유지_기간:
 
 
 class Test캐치업_창_상수:
-    """원본 bot.py:859, 861, 909, 936 과 같아야 한다."""
+    """Must match the original."""
 
     def test_캐치업_기본_창이_7200초다(self) -> None:
         assert SETTINGS.catchup_window_sec == 7200
@@ -115,7 +106,7 @@ class Test캐치업_창_상수:
 
 
 class Test기록_읽기_상수:
-    """원본 bot.py:938, 939, 950, 2546, 2547, 2985 와 같아야 한다."""
+    """Must match the original."""
 
     def test_기록_읽기_재시도가_3회다(self) -> None:
         assert SETTINGS.history_read_tries == 3
@@ -138,7 +129,7 @@ class Test기록_읽기_상수:
 
 
 class Test소켓_안정성_상수:
-    """원본 bot.py:864, 848, 880, 887, 872 와 같아야 한다."""
+    """Must match the original."""
 
     def test_상태_점검_주기가_30초다(self) -> None:
         assert SETTINGS.health_interval_sec == 30
@@ -157,7 +148,7 @@ class Test소켓_안정성_상수:
 
 
 class Test감시_큐_상수:
-    """원본 bot.py:970, 973, 975 와 같아야 한다."""
+    """Must match the original."""
 
     def test_감시_점검_주기가_300초다(self) -> None:
         assert SETTINGS.watch_check_interval_sec == 300
@@ -170,7 +161,7 @@ class Test감시_큐_상수:
 
 
 class Test늦은_재작성_상수:
-    """원본 bot.py:2962, 2964 와 같아야 한다."""
+    """Must match the original."""
 
     def test_늦은_재작성_최소_비율이_0点6이다(self) -> None:
         assert SETTINGS.late_rewrite_min_ratio == 0.6
@@ -180,7 +171,7 @@ class Test늦은_재작성_상수:
 
 
 class Test진행_표시_상수:
-    """원본 bot.py:4735, 4738 과 같아야 한다."""
+    """Must match the original."""
 
     def test_진행_표시_갱신_주기가_3초다(self) -> None:
         assert SETTINGS.progress_tick_sec == 3
@@ -190,7 +181,7 @@ class Test진행_표시_상수:
 
 
 class TestEffort_단계와_소유자_하한:
-    """원본 bot.py:176, 181 과 같아야 한다."""
+    """Must match the original."""
 
     def test_effort_단계_순서와_구성이_같다(self) -> None:
         assert EFFORT_LEVELS == ("low", "medium", "high", "xhigh", "max")
@@ -205,7 +196,7 @@ class Test채팅_모드_기본값:
 
 
 class Test첨부_저장_상수:
-    """원본 bot.py:88, 89, 91 과 같아야 한다. AttachmentStore 기본값으로 옮겨졌다."""
+    """Must match the original; these values moved onto AttachmentStore defaults."""
 
     def _store(self, tmp_path: Path) -> AttachmentStore:
         return AttachmentStore(
@@ -225,7 +216,7 @@ class Test첨부_저장_상수:
 
 
 class Test상태_표식_이모지:
-    """원본 bot.py:602, 616, 618, 621, 631, 640 과 같아야 한다."""
+    """Must match the original."""
 
     def test_침묵_표식_이모지가_zipper_mouth_face다(self) -> None:
         assert SILENT_MARK_EMOJI == "zipper_mouth_face"
@@ -252,7 +243,7 @@ class Test점검_구분선:
 
 
 class Test감시_태그와_정규식:
-    """원본 bot.py:977, 978, 981, 983, 992 와 같아야 한다."""
+    """Must match the original."""
 
     def test_watch_done_tag가_같다(self) -> None:
         assert WATCH_DONE_TAG == "[[WATCH_DONE]]"
@@ -288,7 +279,7 @@ class Test감시_태그와_정규식:
 
 
 class Test되물음과_맞장구_판정:
-    """원본 bot.py:983 이하 ASKED_BACK, REACTION_MAX_LEN 과 같아야 한다."""
+    """Must match the original."""
 
     def test_asked_back_정규식_원문이_같다(self) -> None:
         assert ASKED_BACK.pattern == r"(?:[?？]|까요|을까|ㄹ까|나요|린가요|드릴까)[\s.!*_~]*$"
@@ -301,18 +292,17 @@ class Test되물음과_맞장구_판정:
         assert REACTION_MAX_LEN == 120
 
     def test_봇이_되물은_자리에서는_맞장구도_승인이다(self) -> None:
-        """판정 규칙 : bot_asked=True 면 길이·어휘와 무관하게 답변 대상이다."""
         gate = ResponseGate()
         assert gate.worth_answering("ㅇㅇ", bot_asked=True) is True
 
     def test_괄호로_감싼_혼잣말은_되물은_자리에서도_거른다(self) -> None:
-        """판정 순서 : 혼잣말 검사가 bot_asked 확인보다 먼저다."""
+        """Order matters: the self-talk check runs before the bot_asked check."""
         gate = ResponseGate()
         assert gate.worth_answering("(하품)", bot_asked=True) is False
 
 
 class Test분할_마커와_상수:
-    """원본 bot.py:4028, 4156, 4335, 4336 과 같아야 한다."""
+    """Must match the original."""
 
     def test_원자_덩어리_머리가_표_코드블록_인용이다(self) -> None:
         assert ATOMIC_HEADS == ("|", "```", ">")
@@ -328,7 +318,7 @@ class Test분할_마커와_상수:
 
 
 class Test캐치업_재시도_상수:
-    """원본 bot.py:957, 959, 900, 960 과 같아야 한다."""
+    """Must match the original."""
 
     def test_재시도_대기_간격이_같다(self) -> None:
         assert CATCHUP_RETRY_BACKOFF == (30, 60, 120, 300, 600)
@@ -337,11 +327,7 @@ class Test캐치업_재시도_상수:
         assert CATCHUP_ALERT_AFTER_SEC == 1800
 
     def test_채널당_최대_스레드_수가_두_원본값_중_큰_쪽이다(self) -> None:
-        """원본은 CATCHUP_MAX_PER_CHANNEL=20 과 CATCHUP_MAX_THREADS_PER_CHANNEL=60
-        둘을 각각 다른 자리에 썼다(bot.py:900, 960). 신규 코드는 이 둘을
-        하나로 합치며 큰 쪽인 60 을 그대로 썼다 — 의도한 통합이고 근거는
-        catchup.py 모듈 주석에 있다. 작은 쪽 20 이 아니라 60 인 것을 고정한다.
-        """
+        """The original kept two separate caps; the merged value is the larger one, not 20."""
         assert CATCHUP_MAX_THREADS_PER_CHANNEL == 60
 
     def test_완료_표식_집합이_캐치업_모듈에서도_같다(self) -> None:
@@ -349,7 +335,7 @@ class Test캐치업_재시도_상수:
 
 
 class TestEngineProbe_주기와_문구:
-    """원본 bot.py:1722, 1724 와 같아야 한다."""
+    """Must match the original."""
 
     def test_기본_실행기_재확인_주기가_600초다(self) -> None:
         assert EngineSwitcher.DEFAULT_PROBE_INTERVAL_SEC == 600.0
@@ -428,9 +414,7 @@ def _request() -> EngineRequest:
 
 class TestEngineProbe_타임아웃:
     def test_대체_실행기_probe_호출은_120초_타임아웃을_쓴다(self, tmp_path: Path) -> None:
-        """원본 bot.py:1725, 1774 ENGINE_PROBE_TIMEOUT=120 이 실제로 짧은
-        요청에만 걸리는지 확인한다. 정상 요청은 여전히 900초를 쓴다.
-        """
+        """The original's probe timeout applies only to probe calls; normal requests keep the full timeout."""
         limit_response = EngineResponse(
             ok=False,
             body="한도 소진",
@@ -467,11 +451,7 @@ class TestEngineProbe_타임아웃:
 
 
 class Test사용량_노출_규칙:
-    """원본 bot.py:670-673 `CONTEXT_LIMIT` 과 `OWNER_ONLY_CHANNELS`.
-
-    둘 다 조직 고유값이라 이 저장소에는 비워 둔다. 기본값이 비어 있다는 것
-    자체가 계약이다 — 채워 넣으면 사용량 행이 모든 프로필에서 나간다.
-    """
+    """The original's limit tables stay empty here; filling them emits usage rows in every profile."""
 
     def test_컨텍스트_한도표의_기본값은_비어_있다(self) -> None:
         # A guessed limit would produce a made-up ratio.
@@ -482,9 +462,7 @@ class Test사용량_노출_규칙:
         assert RuntimeSettings().owner_only_channels == frozenset()
 
     def test_한도를_모르면_비율을_안_낸다(self) -> None:
-        """원본 bot.py:3400 근처 `session_context()` 의 한도 None 경로다.
-        표에 없는 모델에 임의 한도를 쓰면 소진 임박 판정이 틀린다.
-        """
+        """A made-up limit for an unlisted model would give a wrong near-exhaustion verdict."""
 
         class 빈기록(SessionTranscriptReader):
             def read(self, session_id: str) -> list[TranscriptEvent]:

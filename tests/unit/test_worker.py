@@ -1,9 +1,4 @@
-"""큐 소비 워커.
-
-Worker 는 JobQueue 와 RequestHandler 를 잇는다. 처리기 자체는 대역으로
-세우고, 이 시험은 워커가 큐 상태 전이·리액션 표식·캐치업 중복 제거를
-정확히 하는지만 본다.
-"""
+"""Queue-consuming worker: queue state transitions, reaction marks, catch-up dedup."""
 
 from __future__ import annotations
 
@@ -33,7 +28,7 @@ def ctx(ts: str, thread: str = "", channel: str = "C1") -> RequestContext:
 
 @dataclass
 class FakeHandler:
-    """호출된 맥락을 기록하고 미리 정한 결과를 돌려주는 대역."""
+    """Stub handler recording the contexts it got and returning a preset outcome."""
 
     outcome: HandleOutcome = field(default_factory=lambda: HandleOutcome(ok=True))
     received: list[RequestContext] = field(default_factory=list)
@@ -44,7 +39,7 @@ class FakeHandler:
 
 
 class RaisingHandler:
-    """예외를 내는 대역. 워커가 이 예외를 삼키고 실패로 완료하는지 본다."""
+    """Stub handler that raises, to check the worker swallows it and fails the job."""
 
     def handle(self, ctx: RequestContext) -> HandleOutcome:
         raise RuntimeError("처리기 내부 오류")
@@ -52,7 +47,7 @@ class RaisingHandler:
 
 @dataclass
 class BlockingHandler:
-    """release() 가 불릴 때까지 막혀 있는 대역. 하트비트 시험에 쓴다."""
+    """Stub handler that blocks until release() is called."""
 
     release_event: threading.Event = field(default_factory=threading.Event)
     entered_event: threading.Event = field(default_factory=threading.Event)
@@ -68,7 +63,7 @@ class BlockingHandler:
 
 @dataclass
 class FakeCatchup:
-    """CatchupService 대역. sweep 호출 인자와 미리 정한 결과만 기록한다."""
+    """CatchupService stub recording sweep arguments and returning preset results."""
 
     report: CatchupReport
     calls: list[tuple[list[str], float]] = field(default_factory=list)
@@ -86,7 +81,7 @@ class FakeCatchup:
 
 
 class FakeSlackClient:
-    """슬랙 리액션 API 대역. 호출만 기록한다."""
+    """Slack reaction API stub recording calls."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str, str]] = []
@@ -100,7 +95,7 @@ class FakeSlackClient:
 
 @dataclass
 class FakeReclaimQueue:
-    """reclaim_stale 호출만 기록하는 대역. test_jobs.py 의 FakeQueue 와 같은 역할."""
+    """Stub recording reclaim_stale calls."""
 
     result: ReclaimResult
     excluded: list[tuple[int, ...]] = field(default_factory=list)
@@ -158,8 +153,6 @@ class TestRunOnceEmpty:
 
 
 class TestActiveRegistry:
-    """처리 중인 요청이 레지스트리에 담겼다가(B51) 끝나면 빠진다."""
-
     def test_처리하는_동안_레지스트리에_담기고_끝나면_빠진다(self, database) -> None:
         from slack_cli_agent.core.lifecycle import InflightRegistry
 
@@ -225,7 +218,7 @@ class TestRunOnceSuccess:
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
 
     def test_작업을_잡으면_대기_표식을_뗀다(self, database) -> None:
-        """접수 때 달린 모래시계가 남아 있으면 처리 중인데도 대기로 보인다."""
+        """A leftover hourglass from ingress makes a running job look like it is still waiting."""
         worker, queue, client = make_worker(database=database)
         queue.enqueue(ctx("1.1"))
 
@@ -275,11 +268,7 @@ class TestRunOnceSilent:
 
 
 class TestRunOnceWatch:
-    """감시 큐에 넘긴 요청은 완료가 아니다. 워커가 완료 표식을 달면 채널에서
-    끝난 것으로 보이고, catchup.already_handled 가 DONE_EMOJI 로 판정하므로
-    복구 스캔에서도 빠진다. 파이프라인이 감시 표식을 달아도 워커가 그 뒤에
-    덮어썼다 — 실측 2026-09-17, 슬랙 1789576179.299509 (sca-5sb).
-    """
+    """A watch-queued request is not done; a done mark also hides it from the catch-up scan."""
 
     def test_감시로_넘긴_요청은_감시_표식이_남는다(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True, watching=True))
@@ -292,7 +281,7 @@ class TestRunOnceWatch:
         assert ("add", "C1", "1.1", "white_check_mark") not in client.calls
 
     def test_큐에서는_완료로_빠진다(self, database) -> None:
-        """표식만 미완료다. 큐에 남기면 워커가 같은 요청을 다시 처리한다."""
+        """Only the mark stays incomplete; leaving the job queued makes the worker redo it."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True, watching=True))
         worker, queue, _client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -302,7 +291,7 @@ class TestRunOnceWatch:
         assert queue.counts() == {"COMPLETED": 1}
 
     def test_침묵이_감시보다_우선한다(self, database) -> None:
-        """답을 안 하기로 한 요청은 지켜볼 것도 없다."""
+        """A request that gets no reply has nothing to watch."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True, silent=True, watching=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -313,9 +302,7 @@ class TestRunOnceWatch:
         assert ("add", "C1", "1.1", WATCH_MARK_EMOJI) not in client.calls
 
     def test_묻힌_건에는_감시_표식을_안_단다(self, database) -> None:
-        """감시 작업은 대표 메시지의 ts 하나만 저장하고 완료 때도 그것만
-        정리한다. 묻힌 건에 mag 를 달면 아무도 떼지 않아 영구히 남고, 캐치업이
-        그것을 미완료로 보아 그 스레드를 다시 집는다 (코덱스 검토)."""
+        """A mag mark on a buried message is never removed, so catch-up keeps re-picking that thread."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True, watching=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         대표 = ctx("1.1")
@@ -404,11 +391,7 @@ class TestReclaim:
         assert ("add", "C1", "2.1", "x") in client.calls
 
     def test_처리_중인_작업은_회수_대상에서_빠진다(self, database) -> None:
-        """잠들었다 깬 직후에는 도는 작업의 박동도 낡아 있다. 그것을 되돌리면
-        아직 답을 쓰는 중인 요청에 두 번째 엔진이 붙는다(sca-rei-spin).
-
-        heartbeat_stale_sec 을 음수로 둬 판정 시점을 미래로 밀어, 박동과
-        무관하게 RUNNING 작업이 모두 정체로 보이는 상태를 만든다."""
+        """Requeuing a running job attaches a second engine; negative stale_sec makes all RUNNING look stale."""
 
         class 처리중회수:
             def __init__(self) -> None:
@@ -448,8 +431,7 @@ class TestReclaim:
         assert [c.ts for c in result.requeued] == ["1.1"]
 
     def test_감시_중인_메시지는_대기_표식으로_안_바꾼다(self, database) -> None:
-        """감시가 걸린 채로 대기 표식을 붙이면 그 메시지는 감시 중이면서 대기
-        중으로 보인다(sca-o1e)."""
+        """A waiting mark on a watched message makes it look both watched and queued."""
         from slack_cli_agent.core.worker import Worker
 
         class 감시대역:
@@ -542,9 +524,7 @@ class TestCatchUpDedup:
         assert queue.pending() == []
 
     def test_소켓으로_들어와_끝난_건은_캐치업이_다시_돌리지_않는다(self, database) -> None:
-        """기동 캐치업이 워커 루프와 함께 돌아, 소켓 이벤트로 이미 처리한
-        메시지를 캐치업이 다시 찾을 수 있다. (channel, message_ts) UNIQUE 가
-        완료 행으로 막는다(job_retention_sec 7일 > catchup_window_sec 2시간)."""
+        """Catch-up can refind a socket-handled message; the completed (channel, message_ts) row blocks it."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler)
         assert queue.enqueue(ctx("1.1", "T1")) is True  # socket path
@@ -601,8 +581,7 @@ class TestCatchUpDedup:
 
 
 class TestQueue대표건묶음:
-    """상시 큐에 같은 스레드로 밀린 요청은 최신 1건만 돌고 나머지는 표식만
-    받는다 (A30). catch_up 의 묶음 처리를 접수 경로에도 적용한 것이다."""
+    """Of queued requests on the same thread only the newest runs; the rest only get marks."""
 
     def test_같은_스레드_3건은_1건_처리_2건_표식만_남는다(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
@@ -663,12 +642,7 @@ class TestShutdown:
 
 class Test대표건이_걸러져도_묻힌_건은_따라간다:
     def test_이미_대기중인_대표건에_묻힌_건도_같은_표식을_받는다(self, database) -> None:
-        """대표건을 거르는 것과 묻힌 건을 버리는 것은 다르다.
-
-        접수 경로로 이미 큐에 들어간 요청이 캐치업에도 잡히면 대표건은
-        걸러진다. 그때 묻힌 건을 그냥 버리면 표식이 안 달려, 다음 캐치업이
-        그것을 다시 대표건으로 집는다 — 이미 답한 것에 또 답하게 된다.
-        """
+        """Dropping buried requests when the leader is filtered leaves them unmarked, so catch-up re-picks them."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         rep = ctx("1.2", "T1")
@@ -687,11 +661,7 @@ class Test대표건이_걸러져도_묻힌_건은_따라간다:
 
 
 class TestInflight진행중건수:
-    """워커가 진행 중 요청 수를 세는가.
-
-    종료 신호를 받았을 때 처리 중인 요청이 있는지 알아야 기다릴 수 있다.
-    세지 않으면 종료 절차가 즉시 끝나고, 그 요청의 응답이 슬랙에 못 나간다.
-    """
+    """Without an inflight count, shutdown returns at once and the in-progress reply never reaches Slack."""
 
     def test_처리_중에는_건수가_1이다(self, database) -> None:
         seen: list[int] = []
@@ -724,12 +694,7 @@ class TestInflight진행중건수:
 
 
 class Test빈큐대기:
-    """집을 것이 없을 때 곧바로 다시 조회하지 않는가.
-
-    `run_once()` 는 큐가 비면 바로 False 로 돌아온다. 반복하는 쪽이 그 결과를
-    안 보고 다시 부르면 SQLite 조회가 쉬지 않고 되풀이돼 한 코어를 계속 쓴다.
-    대기를 워커 안에 둬, 반복하는 쪽마다 따로 짜지 않게 한다.
-    """
+    """Without an idle wait inside the worker, an empty queue is polled in a tight loop and burns a core."""
 
     def test_집을것이_없으면_기다린다(self, database) -> None:
         settings = RuntimeSettings(heartbeat_interval_sec=0.01)
@@ -745,7 +710,7 @@ class Test빈큐대기:
         assert 쉰횟수 == [settings.queue_idle_sleep_sec] * 2
 
     def test_집을것이_있으면_안_기다린다(self, database) -> None:
-        """처리할 것이 남아 있는데 쉬면 응답이 그만큼 늦어진다."""
+        """Sleeping while work remains delays the reply by that much."""
         기다린시간: list[float] = []
         worker, queue, _client = make_worker(database=database, sleep=기다린시간.append)
         queue.enqueue(ctx("1.0"))
@@ -755,7 +720,7 @@ class Test빈큐대기:
         assert RuntimeSettings().queue_idle_sleep_sec not in 기다린시간
 
     def test_멈추라면_한_회차도_안_돈다(self, database) -> None:
-        """종료 중인 프로세스가 큐를 한 번 더 집으면 그 건이 붙잡힌 채 남는다."""
+        """If a shutting-down process claims one more job, that job stays held."""
         handler = FakeHandler()
         worker, queue, _client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.0"))
@@ -763,7 +728,7 @@ class Test빈큐대기:
         assert handler.received == []
 
     def test_예외가_나도_반복이_끝나지_않는다(self, database) -> None:
-        """한 건의 실패로 반복이 끝나면 그 워커는 다시 아무것도 처리하지 않는다."""
+        """If one failure ends the loop, that worker never processes anything again."""
         worker, queue, _client = make_worker(database=database, handler=RaisingHandler())
         queue.enqueue(ctx("1.0"))
         queue.enqueue(ctx("2.0"))
@@ -929,9 +894,7 @@ class 동시계측핸들러:
 
 
 class Test동시처리상한:
-    """워커 1개가 한 번에 하나씩만 처리하면 서로 다른 스레드의 요청이 서로를
-    기다린다. 실측에서 최대 42분이었다. max_concurrent 를 상한으로 쓴다
-    (sca-si6)."""
+    """A single serial worker makes requests in different threads wait on each other; max_concurrent is the cap."""
 
     #: Cap so a defect that never fires the event cannot hang the test. The
     #: passing path never reaches it.
@@ -996,8 +959,7 @@ class Test동시처리상한:
 
 
 class Test점검과_상한을_나눠_쓴다:
-    """접수 프로세스의 점검과 워커의 요청이 같은 상한을 쓴다. 원본은 둘을
-    한 `_slots` 로 묶었다 (bot.py:1166, A16)."""
+    """Ingress checks and worker requests share the same concurrency cap."""
 
     def test_점검이_자리를_다_쓰면_요청을_집지_않는다(self, database, tmp_path) -> None:
         from slack_cli_agent.core.slots import FileSlots
@@ -1025,8 +987,7 @@ class Test점검과_상한을_나눠_쓴다:
 
 
 class Test캐치업도_관리_명령_판정을_거친다:
-    """봇이 꺼져 있는 동안 받은 !ping 이 회수된 뒤 명령이 아니라 모델 요청으로
-    갔다. 소켓 경로만 AdminRouter 를 거쳤다 (sca-oyku)."""
+    """A !ping recovered by catch-up must be judged as an admin command, as on the socket path, not sent to the model."""
 
     def _명령판정(self, tmp_path: Path, 처리할본문: set[str], 보냄: list[Any], markers=None):
         from slack_cli_agent.admin.admission import AdminAdmission
@@ -1076,9 +1037,10 @@ class Test캐치업도_관리_명령_판정을_거친다:
         assert [c.ts for c in report.missed] == ["1.2"]
 
     def test_회수한_관리_명령에_완료_표식을_단다(self, database, tmp_path: Path) -> None:
-        """큐에 안 들어가므로 _finish 가 안 돈다. 표식이 없으면 다음 캐치업이
-        같은 명령을 다시 찾아 또 실행한다 (코덱스 리뷰). 표식 자체는
-        AdminAdmission 이 달아 소켓 경로와 같은 흔적이 남는다 (sca-sk9t)."""
+        """It never enters the queue so _finish does not run; without the marker the next catch-up would run the command again.
+
+        AdminAdmission sets the marker, leaving the same trace as the socket path.
+        """
         보냄: list[Any] = []
         client = FakeSlackClient()
         명령 = self._요청("1.1", "!ping")

@@ -1,8 +1,7 @@
-"""ChannelRegistry.register 시험.
+"""ChannelRegistry.register tests.
 
-원본 `bot.py` 의 `register_channel` 에 해당한다. 소유자가 봇을 부른 채널을
-등록하고, 이미 등록돼 있으면 새로 쓰지 않는다. 다만 이전 조회 실패로 이름
-자리에 채널 ID 가 남아 있으면 실제 이름이 들어온 지금 보정한다.
+An already registered channel is not rewritten, except that a channel ID left
+in the name slot by an earlier failed lookup is corrected once the real name arrives.
 """
 
 from __future__ import annotations

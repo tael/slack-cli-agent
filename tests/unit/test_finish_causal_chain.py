@@ -1,5 +1,3 @@
-"""불릿 형식 5why 사슬 검수 (2026-11-13 sandbox-rnd 14:48 "서버 부하 관점으로 5why")."""
-
 from __future__ import annotations
 
 from slack_cli_agent.guard.finish_review import ToolCall, Turn, causal_chain, decide

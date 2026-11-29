@@ -1,5 +1,3 @@
-"""목록 뒤 문단을 별도 markdown 블록으로 떼는지 본다 (2026-11-10 private-taeil)."""
-
 from slack_cli_agent.render.blocks import BlockBuilder
 
 B = BlockBuilder("봇")
@@ -46,7 +44,7 @@ def test_원본_푸터까지_재현():
 
 
 def test_목록_뒤_조각에_빈줄_표식을_붙인다():
-    """분리만으로는 슬랙이 위 불릿에 붙여 그린다. 두 번째 조각부터 ZWSP 줄을 앞에 둔다 (2026-11-10 재발)."""
+    """Splitting alone renders the paragraph glued to the bullet above in Slack; chunks after the first get a ZWSP line first."""
     from slack_cli_agent.slack.publisher import MessagePublisher
 
     pub = MessagePublisher.__new__(MessagePublisher)

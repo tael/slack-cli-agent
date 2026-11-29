@@ -1,4 +1,4 @@
-"""음성 첨부 받아쓰기 단위 시험 (G6, bot.py transcribe_audio 이식).
+"""음성 첨부 받아쓰기 단위 시험.
 
 mlx-whisper 를 실제로 부르지 않는다. runner 자리에 가짜를 넣는다.
 """

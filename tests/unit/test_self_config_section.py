@@ -1,8 +1,7 @@
 """SelfConfigSection: the owner's turn is told where this bot's own settings are.
 
-2026-11-16 asuka: asked to switch its model, the turn looked only inside the
-state dir, hit the denied engine/ directory and asked the owner which file to
-edit. The model lives in the profile file, outside the state dir.
+The model setting lives in the profile file, outside the state dir, so the turn
+must not look only inside the state dir.
 """
 
 from __future__ import annotations

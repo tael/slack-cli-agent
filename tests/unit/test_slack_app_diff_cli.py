@@ -78,7 +78,6 @@ class TestDiff명령:
     def test_다르면_종료코드_1_과_차이를_낸다(
         self, 도구: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
     ) -> None:
-        """sca-1v7 이 실제로 이 형태다 - 슬랙 쪽에 app_home 이 없었다."""
         정본 = _정본(tmp_path)
         _export를(도구, monkeypatch, {
             "ok": True,

@@ -1,9 +1,8 @@
-"""재기동 요청 감독 (H2).
+"""Restart request supervision.
 
 턴은 apply-request 표식만 쓴다. 감독은 launchd 가 샌드박스 밖에서 띄워
 표식을 집고, 재기동하고, PID 가 바뀌었는지로 성공을 판정하고, 아무것도
-안 돌면 되돌리고, 결과를 소유자 DM 으로 알린다. 지금까지는 마메치
-watchdog.py 의 take_over_sca_apply 가 이 일을 대행했다.
+안 돌면 되돌리고, 결과를 소유자 DM 으로 알린다.
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 """Replay guard/pretool/repeat_guard.py over recorded Claude Code sessions.
 
 Usage:
-    python tools/repeat_replay.py --since 2026-11-06T00:00+09:00 \
-        --until 2026-11-09T00:00+09:00 --runs 2,3 --similarity 0.9,1.0 \
+    python tools/repeat_replay.py --since <ISO8601> \
+        --until <ISO8601> --runs 2,3 --similarity 0.9,1.0 \
         --samples /tmp/repeat_samples.md \
         '~/.claude/projects/-Users-Shared-guchipachi-work*/*.jsonl'
 

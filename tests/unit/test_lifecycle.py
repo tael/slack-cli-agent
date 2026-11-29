@@ -1,9 +1,4 @@
-"""core.lifecycle 단위 시험.
-
-원본 bot.py 의 enter_work/leave_work/inflight_count/on_terminate 를
-이관한 InflightCounter/GracefulShutdown 의 계약을 확인한다. 실제
-signal.signal 과 time.sleep 을 쓰지 않는다 — 둘 다 주입해 가짜로 바꾼다.
-"""
+"""core.lifecycle unit tests; signal.signal and time.sleep are injected fakes, never real."""
 
 from __future__ import annotations
 

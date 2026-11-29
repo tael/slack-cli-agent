@@ -70,7 +70,7 @@ def registry_for_profile(profile: Profile) -> EngineRegistry:
 
     For readers outside the assembly layer that only hold a profile. Without it
     a plugin engine looks unknown and its declarations are read as another
-    engine's defaults (sca-cs0).
+    engine's defaults.
 
     A plugin that fails is skipped, like everywhere else plugins are loaded.
     Callers here are read paths -- the web console polls one every few seconds

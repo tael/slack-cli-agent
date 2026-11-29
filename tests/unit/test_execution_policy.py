@@ -1,4 +1,4 @@
-"""요청에 붙일 실행 보장 요구를 한 곳에서 정한다 (sca-98k).
+"""One place decides the execution guarantees attached to a request.
 
 기준은 신뢰 등급이나 요청 문구의 위험도가 아니라 '이 요청에 준 도구 권한을
 엔진이 실제로 강제해야 하는가' 다. 제어면은 채널 설정과 작업 종류뿐이다.
@@ -62,9 +62,6 @@ class Test도구_목록이_비면_요구가_없다:
 
 
 class Test정책_이름을_남긴다:
-    """감사 기록에서 '이 정책이 요구를 세웠다' 와 '아무도 안 세웠다' 가
-    구분돼야 한다 (sca-98k 3/3)."""
-
     def test_감사_완화는_audited_로_남는다(self) -> None:
         요구 = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.allow(["Read"]))
         assert 요구.policy == TOOL_ENFORCEMENT_AUDITED

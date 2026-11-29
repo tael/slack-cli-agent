@@ -1,8 +1,6 @@
 """비소유자 DM 응대 묶음 (E1-E5, E7, E8).
 
-마메치는 소유자가 아닌 사람의 DM 을 본 경로에서 거절하고, 조회 도구만 붙인
-격리 실행으로 따로 답했다 (bot.py notify_dm_redirect). 구치파치는 거절만 하고
-아무 답도 하지 않아 동료 DM 이 무응답이었다.
+Non-owner DMs get an isolated, read-only-tools reply instead of silence.
 """
 
 from __future__ import annotations
@@ -564,8 +562,6 @@ class Test시도만_기록할_때의_일일_보고:
 
 
 class TestDM_앞_대화_맥락:
-    """2026-11-16 안지원님 DM: 각 턴이 직전 대화를 못 봐 "그걸" 을 되물었다."""
-
     def test_앞_대화_블록을_DM_본문_앞에_넘긴다(self) -> None:
         h = Harness()
         h.service._history = lambda channel, user, text: f"<dm_history>\n[봇] {channel}\n</dm_history>\n"

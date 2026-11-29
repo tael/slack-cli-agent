@@ -1,11 +1,11 @@
-"""슬랙 토큰 공급원 — 환경변수 말고 자격 파일에서도 읽는다(sca-jl4.4).
+"""Slack token sources: env vars and the credentials file.
 
-우선순위는 토큰마다 따로 적용한다. 명시 인자, 환경변수, 자격 파일 순이다.
-자격 파일을 환경변수보다 앞에 두면, 파일이 남아 있는 것을 모른 채 환경변수를
-갈아도 무시된다.
+Precedence is applied per token: explicit argument, env var, credentials file.
+Putting the file before env vars would ignore a changed env var while a stale
+file remains.
 
-자격 파일은 실제로 그것을 고른 경우에만 검사한다. 어기면 거부한다 - 경고하고
-기동하면 비밀이 새는 상태를 받아들이는 것이 된다.
+The credentials file is checked only when actually chosen. A violation is
+rejected; starting with a warning would accept a state that leaks secrets.
 """
 
 from __future__ import annotations
@@ -58,8 +58,9 @@ def _해석기(
 
 
 class Test키체인폴백:
-    """소유자 세션 토큰은 키체인이 원천이다. 자격 파일에 없어 소유자 세션이
-    꺼진 채 돌던 것을 막는다 (2026-11-28 12:03 ~ 11-29 01:19 로그)."""
+    """Owner session tokens originate in the keychain; fall back to it when the
+    credentials file lacks them, or the owner session stays off.
+    """
 
     def _키체인(self, tmp_path: Path, service: str = "shinji/tael-slack") -> CredentialResolver:
         읽은값 = {("shinji/tael-slack", "xoxc"): "xoxc-키체인", ("shinji/tael-slack", "xoxd"): "xoxd-키체인"}

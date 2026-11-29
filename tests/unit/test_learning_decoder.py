@@ -2,7 +2,7 @@
 
 CLI 출력 형식은 각 엔진의 parse() 가 흡수하지만 모델이 쓴 본문은 그대로
 `response.body` 로 온다. 코드펜스로 감싸는지, 앞뒤에 설명을 붙이는지는
-엔진마다 다르므로 이 계층이 그 차이를 흡수한다(sca-vpv).
+엔진마다 다르므로 이 계층이 그 차이를 흡수한다.
 """
 
 from __future__ import annotations

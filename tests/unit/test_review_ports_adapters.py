@@ -263,11 +263,7 @@ def test_post_returns_publisher_result_as_is() -> None:
 
 
 class Test진행_표시_어댑터:
-    """점검이 도는 동안 원 스레드에 진행 표시를 띄운다(sca-tfd).
-
-    표시 자리는 결과가 올라가는 트러블슈팅 채널이 아니라 사용자가 리액션을
-    붙인 원 스레드다 - 사용자가 보고 있는 곳이 거기다.
-    """
+    """Progress shows on the original thread where the user reacted, not the troubleshooting channel that receives results."""
 
     def _coordinator(self, tmp_path: Path, sink: Any) -> ProgressCoordinator:
         return ProgressCoordinator(

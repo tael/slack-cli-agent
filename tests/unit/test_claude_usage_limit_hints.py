@@ -1,4 +1,4 @@
-"""claude 한도 문구 감지 (2026-11-06). 감지가 빗나가면 2차 전환이 일어나지 않는다."""
+"""Usage-limit phrase detection; a miss means the fallback engine is never tried."""
 from __future__ import annotations
 
 import json

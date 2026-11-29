@@ -1,5 +1,3 @@
-"""브라우저 도구로 다른 수단이 정해진 호스트를 열면 막는지 (2026-11-27 private-taeil ERP 연차 기안)."""
-
 from __future__ import annotations
 
 import json

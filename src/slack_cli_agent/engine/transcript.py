@@ -72,7 +72,7 @@ class TimingEvent:
     tool_results: tuple[str, ...] = ()
     """Call ids this line closes. Empty on a tool_result means "the oldest open call"."""
     hook_sec: float = 0.0
-    """How long the hooks this line reports ran, as the engine measured it."""
+    """How long the hooks this line reports ran, as the engine timed them."""
     message_id: str = ""
     """The model response this line belongs to (Claude: message.id). One response
     is written as several lines that share it, so a round trip is counted by

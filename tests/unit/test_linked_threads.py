@@ -132,8 +132,7 @@ class Test링크된스레드읽기:
         )
 
     def test_실시간_조회_실패는_언퍼얼_첨부로_본문을_되살린다(self):
-        """봇이 초대되지 않은 채널 링크는 read_thread 가 실패한다. 그걸 붙인
-        사람의 메시지에 슬랙이 이미 펼친 본문(unfurl)이 있으면 그걸 쓴다(C39)."""
+        """read_thread fails for channels the bot was not invited to; fall back to Slack's unfurl text."""
         reader, _ = 리더({})  # 실시간 조회는 모두 실패
         att = [{
             "is_msg_unfurl": True,
@@ -180,15 +179,13 @@ class Test링크된스레드안내:
         assert "서술하지 않는다" in note
 
     def test_조회된_빈_스레드를_읽지_못했다고_적지_않는다(self):
-        """조회는 성공했는데 옮길 메시지가 없는 경우다. 여기에 '읽지 못했다' 를
-        적으면 모델에게 사실이 아닌 것을 알린다(sca-678)."""
+        """A successful lookup with nothing to copy must not be reported as unreadable."""
         note = 안내({"C0EXAMPLE01": ""}).of(MSG, self_channel="C099")
         assert "읽지 못했다" not in note
         assert "옮길 메시지가 없다" in note
 
     def test_노트_합계가_상한을_넘으면_자르고_잘린_사실을_적는다(self):
-        """링크 하나의 본문만 잘리고 합계는 무제한이라 링크 여러 개가 걸린 턴은
-        노트만으로 수만 자가 들어갔다 (2026-11-29 토큰 점검)."""
+        """Only each link body was capped, so many links made the note unbounded; the total needs a cap too."""
         bodies = {f"C{i:010d}": "가" * 5000 for i in range(3)}
         text = " ".join(
             f"https://example.slack.com/archives/C{i:010d}/p178825354440804{i}" for i in range(3)
@@ -255,11 +252,10 @@ class Test엔진무관_전달:
 
 
 class Test소유자세션읽기:
-    """D5 : 봇이 초대되지 않은 비공개 대화 링크는 봇 토큰으로 읽히지 않는다.
-    소유자 턴에서만 소유자 사용자 세션으로 한 번 더 읽는다(마메치
-    linked_thread_context, 2026-11-03 요기요_법인영업 링크 사례).
-    비소유자 턴에서는 사용자 세션을 부르지 않는다. 부르면 소유자만 볼 수 있는
-    대화가 비소유자 답에 실린다."""
+    """Private links the bot was not invited to are re-read with the owner user session, on owner turns only.
+
+    Calling it on non-owner turns would leak owner-only conversations into their answers.
+    """
 
     def _reader(self, bot: dict[str, str], owner: dict[str, str]):
         bot_t, owner_t = 기록대역(bot), 기록대역(owner)
@@ -322,7 +318,6 @@ class _실패대화록:
 
 
 def test_소유자_턴인데_소유자_세션이_없으면_그_사실을_로그에_남긴다(caplog):
-    """D5 : 다시 읽지 않은 이유가 로그에 없어 실측 실패를 추적하지 못했다."""
     import logging
 
     reader = LinkedThreadReader(_실패대화록(), channel_name=lambda c: c)

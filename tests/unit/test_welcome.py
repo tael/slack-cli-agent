@@ -1,8 +1,8 @@
-"""신규 멤버 환영 (G2, 마메치 bot.py:9653-9827).
+"""New-member welcome.
 
-channels.json 에 "welcome": true 인 채널에서만 입장 알림에 환영 글을 채널
-본문으로 한 번 올린다. 슬랙이 같은 입장을 두 번 보내도 한 번만 올린다.
-입장 알림을 놓친 사람은 소유자의 "환영 #채널 @사람" 명령으로 소급 환영한다.
+Only channels with "welcome": true in channels.json get a welcome post (as channel body)
+on the join notice, once even if Slack sends the same join twice. For a missed join
+notice, the owner's "환영 #채널 @사람" command welcomes retroactively.
 """
 
 from __future__ import annotations

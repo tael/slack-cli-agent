@@ -1,8 +1,7 @@
-"""지침 전체에 바이트 상한을 두고, 넘으면 선택 지식부터 뺀다 (sca-ygd 3단계).
+"""The whole system prompt has a byte cap; optional knowledge is dropped first when exceeded.
 
-codex 와 gemini 는 재개 턴마다 지침 전체를 user prompt 에 다시 싣는다. 상한이
-없으면 지식 파일이 늘어난 만큼 매 턴 비용이 는다. 상한은 관측 분포가 아니라
-docs/지침-예산.md 의 계약에서 나온다.
+codex and gemini resend the full prompt on every resumed turn, so without a cap cost
+grows with the knowledge files. The cap comes from docs/지침-예산.md.
 """
 
 from __future__ import annotations
@@ -94,8 +93,6 @@ class Test예산을_넘으면_선택_지식부터_뺀다:
 
 
 class Test운영_조립에도_예산이_걸린다:
-    """상한을 만들어 두고 조립에 안 걸면 실제 요청은 그대로 커진다
-    (sca-ygd)."""
 
     def test_기본_예산이_설정에서_온다(self) -> None:
         from slack_cli_agent.config.settings import RuntimeSettings
@@ -111,8 +108,7 @@ class Test운영_조립에도_예산이_걸린다:
 
 
 class Test예산이_걸린_사실이_기록에_남는다:
-    """상한이 무엇을 뺐는지 아무도 못 보면 상한을 조정할 근거가 안 생긴다.
-    모델은 생략 헤더로, 운영자는 이 보고로 안다 (sca-ygd)."""
+    """The model sees an omission header and the operator sees this report, so the cap can be tuned."""
 
     def _보고(self, tmp_path: Path, library, 예산: int):
         return SystemPromptComposer(
@@ -128,8 +124,7 @@ class Test예산이_걸린_사실이_기록에_남는다:
         assert 보고.budget_bytes == 100_000
 
     def test_실린_지식_본문을_검수용으로_따로_돌려준다(self, tmp_path: Path, 지식폴더: Path, library) -> None:
-        """Stop 훅 검수가 이번 턴에 실린 지식을 근거로 읽는다 (2026-11-10).
-        감사 기록에는 본문을 넣지 않는다."""
+        """The Stop-hook review reads this turn's knowledge; the audit record must not contain the text."""
         write(지식폴더 / "_코드표.md", "status 4 = 배송완료")
         본문, 보고 = self._보고(tmp_path, library, 예산=100_000)
         assert "status 4 = 배송완료" in 보고.knowledge_text
@@ -165,8 +160,6 @@ class Test예산이_걸린_사실이_기록에_남는다:
 
 
 class Test예산_경계와_단위:
-    """리뷰가 짚은 공백이다 - 글자 수로 재도 통과하는 시험, 경계값 없는 시험,
-    학습 지식을 안 쓰는 fixture (2026-09-19)."""
 
     def _본문(self, tmp_path: Path, library, 예산: int, learned: Path | None = None) -> str:
         loader = KnowledgeLoader(

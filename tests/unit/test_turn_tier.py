@@ -1,11 +1,3 @@
-"""매 턴 권한 등급 고지 (A12).
-
-마메치 2026-10-14 사례 : 모델은 이 턴이 어느 등급인지 모르고 붙은 도구만 보고
-추론해, 권한 밖인 수단을 "수단이 없다" 고 썼다. 마메치는 등급을 매 턴 알리고
-(bot.py turn_tier_note) 감사 행에 남긴다 (bot.py:7967, authz.tier). 구치파치는
-둘 다 없었다.
-"""
-
 from __future__ import annotations
 
 from typing import Any

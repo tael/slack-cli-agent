@@ -1,8 +1,3 @@
-"""BareLineRefGuard 시험.
-
-2026-11-17 private-taeil 에서 지적받은 실제 문장을 그대로 입력으로 쓴다.
-"""
-
 from __future__ import annotations
 
 from slack_cli_agent.guard.base import GuardContext

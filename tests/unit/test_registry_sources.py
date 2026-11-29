@@ -1,5 +1,3 @@
-"""소스 레지스트리 로더·검증기와 1회 점검."""
-
 from __future__ import annotations
 
 import shlex

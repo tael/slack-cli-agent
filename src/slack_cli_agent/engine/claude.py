@@ -2,14 +2,13 @@
 
 Paths go through --add-dir. We mint the session ID and pass it via
 --session-id; continuing turns pass the same value via --resume. The
-system prompt goes every turn via --append-system-prompt, but claude 2.1.319
-does not apply it on --resume: the resumed request carries the system text of
-the turn that opened the session (measured 2026-11-07, live session 4efce5d9
-and a CLI probe that swapped the value between two turns). So a turn whose
-instructions differ in kind -- another speaker tier -- must not resume;
-session/manager.py opens a new session for it.
+system prompt goes every turn via --append-system-prompt, but the CLI does
+not apply it on --resume: the resumed request carries the system text of the
+turn that opened the session. So a turn whose instructions differ in kind --
+another speaker tier -- must not resume; session/manager.py opens a new
+session for it.
 
-MCP servers (sca-kos.2): claude --help documents "--mcp-config <configs...>
+MCP servers: claude --help documents "--mcp-config <configs...>
 Load MCP servers from JSON files or strings (space-separated)", so the
 converted Profile.mcp_servers go straight in as one inline JSON string —
 no file write needed. --strict-mcp-config keeps this bot from picking up
@@ -20,14 +19,14 @@ documented for claude's .mcp.json, so McpServerSpec.disabled_tools is
 silently dropped for this engine (agy has serverUrl/disabledTools instead,
 see gemini.py).
 
-Skills (sca-kos.3): code.claude.com/docs/en/skills states "--add-dir 로
-추가한 디렉터리의 .claude/skills/ 에서 스킬을 읽는다" — a bot's own
+Skills: code.claude.com/docs/en/skills states that skills are read from the
+.claude/skills/ of every --add-dir directory, so a bot's own
 StatePaths.skills, passed the same way as any other --add-dir path, is
 enough to keep one bot's skills out of another's session.
 
 That discovery path is also unwritable: in dontAsk mode Write and Bash are
-refused on any path with a `.claude` component, --add-dir or not (실측
-2026-09-19, so a bot could never install its own skill). prepare() therefore
+refused on any path with a `.claude` component, --add-dir or not, so a bot
+could never install its own skill there. prepare() therefore
 points it at StatePaths.skill_files with a symlink; discovery follows the
 link and writes go to the plain path.
 """
@@ -111,7 +110,7 @@ _LANGFUSE_WARNED: set[str] = set()
 # Claude's native keys already match the common ones, unlike codex/gemini which
 # need real translation. Kept as a key_map anyway (rather than a from_mapping()
 # special case) so a partial usage dict is read the same way every engine reads
-# one: a missing key is "can't tell", not "measured zero".
+# one: a missing key is "can't tell", not a zero.
 _USAGE_KEY_MAP: Mapping[str, str] = {
     "input_tokens": "input_tokens",
     "output_tokens": "output_tokens",
@@ -128,10 +127,10 @@ def _server_wide_names(names: tuple[str, ...], servers: Iterable[str]) -> tuple[
     """A bare server name in the allowlist means that whole server.
 
     Profiles list MCP servers by name (owner_tools: ["snowflake", "csv"]), the
-    form the codex engine takes. Read as-is here, those names matched no
-    mcp__<server>__ prefix, so _mcp_denials closed every server with mcp__*
-    and the same names went into --tools as built-ins that do not exist.
-    2026-11-06 deagent: 21 test turns on this engine called no MCP tool at all.
+    form the codex engine takes. Read as-is here, those names match no
+    mcp__<server>__ prefix, so _mcp_denials would close every server with mcp__*
+    and the same names would go into --tools as built-ins that do not exist,
+    leaving the turn with no MCP tool at all.
     """
     server_set = set(servers)
     return tuple(f"{MCP_PREFIX}{name}__*" if name in server_set else name for name in names)
@@ -169,16 +168,15 @@ def _builtin_names(names: tuple[str, ...]) -> list[str]:
     """The built-in tools among what the caller allowed.
 
     --tools takes names from the built-in set. MCP tools are not in it, so
-    they ride on --allowedTools alone. An empty result is still passed: dropping the argument opens every
-    built-in tool, which is the opposite of an allowlist naming none.
+    they ride on --allowedTools alone. An empty result is still passed:
+    dropping the argument opens every built-in tool, which is the opposite of
+    an allowlist naming none.
 
-    A scoped grant goes in as its bare tool. --tools "Read,Bash(echo:*)" left
-    Bash off the model's list -- the turn answered that it had no Bash tool --
-    while --tools "Read,Bash" with the same --allowedTools ran echo and refused
-    ls in dontAsk (claude 2.1.319, measured 2026-11-07). The scope is held by
-    --allowedTools, which keeps the scoped form and never the bare name. The
-    owner's format review lost its rewrite command this way: "No such tool
-    available: Bash" (#test-agent 1794051030.555249, B6).
+    A scoped grant goes in as its bare tool. --tools "Read,Bash(echo:*)" leaves
+    Bash off the model's tool list, while --tools "Read,Bash" with the same
+    --allowedTools runs echo and refuses ls in dontAsk. The scope is held by
+    --allowedTools, which keeps the scoped form and never the bare name;
+    otherwise the turn loses the tool with "No such tool available: Bash".
     """
     builtins = (
         name.split("(", 1)[0] if "(" in name and name.endswith(")") else name
@@ -195,13 +193,13 @@ def _mcp_denials(names: tuple[str, ...], servers: Iterable[str]) -> list[str]:
     time, but that is a permission rule -- a name in --allowedTools or in
     settings' allow opens it.
 
-    The server is as narrow as this gets. Measured 2026-09-20:
-    --disallowedTools "mcp__playwright__*" removed that server's tools and left
+    The server is as narrow as this gets. --disallowedTools
+    "mcp__playwright__*" removes that server's tools and leaves
     mcp__playwright-daangn__ alone, so the pattern cuts at the server and not at
     the shared prefix. The other direction does not work -- closing a server and
-    naming one of its tools in --allowedTools did not bring that tool back, the
+    naming one of its tools in --allowedTools does not bring that tool back, the
     wildcard wins. So a server holding an allowed tool stays open whole, and its
-    other tools are left to the approval list (sca-6ewc).
+    other tools are left to the approval list.
 
     A server counts as allowed only when a name actually sits under it. Reading
     the server out of the name instead splits mcp__foo__bar__search at the first
@@ -219,9 +217,8 @@ def _lift_scoped_denials(settings: dict[str, Any], names: Iterable[str]) -> dict
     """Drop a bare deny entry the allowlist narrows with a scoped grant.
 
     general's overlay denies the bare "Bash", and deny wins over allow, so an
-    airflow_admins `Bash(<airflow_ctl>:*)` or a channel's scoped Bash grant was
-    refused on this engine (A9 review). mametchi removed the same deny on
-    2026-10-02 for that reason (bot.py build_command). The bare name stays out
+    airflow_admins `Bash(<airflow_ctl>:*)` or a channel's scoped Bash grant is
+    refused on this engine. The bare name stays out
     of the allowlist, and dontAsk refuses any call no allow entry matches, so
     only the scoped form opens. Only Bash is lifted: that is the tool the
     scoped grants exist for, and the other deny entries are left as they are.
@@ -243,13 +240,13 @@ def _deny_ledger_writes(settings: dict[str, Any], *ledgers: Path | None) -> dict
     """Deny the file tools on the delegation ledgers for a non-owner turn.
 
     Both ledgers count: delegation_ledger (read here) and delegation_record
-    (written here, read by the peer bot, A8). A row forged in the latter makes
+    (written here, read by the peer bot). A row forged in the latter makes
     the peer bot treat a message as delegated by this bot.
 
     The ledger is a JSON file owned by the same OS user, so the by check in
     auth/delegation.py only stops an honest writer. A delegated turn in an
     operator_full channel holds bare Write/Edit and could add a row naming
-    the next controller message, delegating to itself (A7 review). Bash is
+    the next controller message, delegating to itself. Bash is
     not covered: an Edit/Write deny does not reach a shell redirect, and the
     bare Bash an operator_full channel hands out is an unrestricted shell.
     """
@@ -271,7 +268,7 @@ def _deny_ledger_writes(settings: dict[str, Any], *ledgers: Path | None) -> dict
 def _named_mcp_servers(names: Iterable[str], servers: Iterable[str]) -> set[str]:
     """허용목록 이름이 가리키는 서버. 서버 자리에 * 가 든 이름(mcp__*__*,
     mcp__*)은 패턴으로 읽어 맞는 서버를 모두 넣는다. 와일드카드 허용을 쓰던
-    프로필이 서버를 잃지 않게 하려는 것이다 (S2 1단계)."""
+    프로필이 서버를 잃지 않게 하려는 것이다."""
     server_list = list(servers)
     named: set[str] = set()
     for name in names:
@@ -437,10 +434,10 @@ def guard_hook_settings() -> dict[str, Any]:
     and the finish-review Stop hook (guard/finish_hook.py) as engine built-ins.
 
     Unlike progress_hook_settings(), nothing here is per-request: every
-    turn on this engine gets the same four Bash guards and the same Stop
-    hook with zero profile configuration, which is the point of landing
-    them as engine defaults rather than mametchi's own per-bot hook setup
-    (ownership.md: B4). Returns the same (new) dict each call so a caller
+    turn on this engine gets the same Bash guards and the same Stop hook
+    with zero profile configuration, which is the point of landing them as
+    engine defaults rather than per-bot hook setup
+    (ownership.md). Returns the same (new) dict each call so a caller
     merging it in can't accidentally mutate the shared fragment.
     """
     fragment: dict[str, Any] = json.loads(json.dumps(_GUARD_HOOK_SETTINGS))
@@ -508,7 +505,7 @@ class ClaudeEngine(Engine):
         capabilities_for reads the same list rather than the request: a
         declaration taken from what the caller asked for is always equal to
         what the policy requires, so the audit could never record a turn where
-        the tools did not actually close (sca-wu50).
+        the tools did not actually close.
         """
         args: list[str] = []
         if request.tools.access is ToolAccess.FORBIDDEN:
@@ -542,10 +539,10 @@ class ClaudeEngine(Engine):
         whose tool set has the Agent tool.
 
         An unrestricted turn gets nothing: the profile's definitions are
-        written against the owner's closed set, and a turn with every tool
-        open is not the one they were measured for. A turn without Agent gets
-        nothing either -- the CLI lists the agents there but the model has no
-        tool to call them with (claude 2.1.321, w3_inheritance.md case E).
+        written against the owner's closed set, not against a turn with every
+        tool open. A turn without Agent gets nothing either -- the CLI lists
+        the agents there but the model has no tool to call them with
+        (w3_inheritance.md).
         """
         agents = self.profile.agents
         if not agents or request.tools.access is not ToolAccess.ALLOWLIST:
@@ -567,7 +564,7 @@ class ClaudeEngine(Engine):
         weakest a request could make it: one attached server is enough. The
         other direction -- reporting exact_allowlist -- would tell the operator
         the allowlist holds per tool when no turn on that profile can promise
-        it (sca-qqtl).
+        it.
 
         Reads `disabled` directly rather than through _claude_mcp_servers:
         that one resolves ${env:...} references and would raise here for a
@@ -629,7 +626,7 @@ class ClaudeEngine(Engine):
         writes the same files.
 
         The link only fixes reads: that path still holds a `.claude` component,
-        which Write and Bash refuse in dontAsk mode (실측 2026-09-19), so the
+        which Write and Bash refuse in dontAsk mode, so the
         turn writes to StatePaths.memory itself (prompt/sections.MemoryPathSection).
 
         A real directory with files in it is someone's memory; replacing it
@@ -669,11 +666,13 @@ class ClaudeEngine(Engine):
         return self.profile.paths.skills / self.SKILL_PLUGIN_DIR
 
     def _ensure_skill_plugin(self) -> None:
-        """2026-11-12 (orchestration E): with --setting-sources "" Claude Code
-        2.1.322 lists no skill from an --add-dir's .claude/skills, and the
-        Skill tool answers "Unknown skill" (4 of 4 runs). --plugin-dir is
-        read regardless of setting sources, so the same files are exposed as
-        a plugin: a manifest plus a `skills` link to StatePaths.skill_files."""
+        """Exposes the bot's skills as a plugin directory.
+
+        With --setting-sources "" Claude Code lists no skill from an
+        --add-dir's .claude/skills and the Skill tool answers "Unknown skill".
+        --plugin-dir is read regardless of setting sources, so the same files
+        go in as a plugin: a manifest plus a `skills` link to
+        StatePaths.skill_files."""
         paths = self.profile.paths
         if not paths.skill_files.is_dir():
             return
@@ -726,7 +725,7 @@ class ClaudeEngine(Engine):
             # along: its permissions.allow, its env block and its hooks all
             # apply to the bot's turn. The bot's own file goes in through
             # --settings instead.
-            #
+
             # Empty rather than "project": a channel's work directory can be
             # any checkout, and a .claude/settings.json there set an env var
             # inside the bot's own tool call. Nothing the bot needs comes from
@@ -797,9 +796,9 @@ class ClaudeEngine(Engine):
         overlay for this trust level and the per-request progress hook are
         merged here rather than passed as several sources.
 
-        The original keeps one whole file per trust level (bot.py:1345).
-        An overlay instead: its owner and trusted files hold the same
-        entries, so two copies had to be kept in step by hand.
+        An overlay rather than one whole file per trust level: the owner and
+        trusted files hold the same entries, and two full copies would have to
+        be kept in step by hand.
         """
         paths = self.profile.paths
         level = request.trust_level.name.lower()
@@ -893,7 +892,7 @@ class ClaudeEngine(Engine):
 
     def _api_error_status(self, response: EngineResponse) -> int | None:
         """is_error 경로는 raw 에 필드가 있고, 종료코드가 0 이 아니면 stdout 의
-        result 이벤트에 있다 (2026-11-07 운영 로그는 종료코드 1 이었다)."""
+        result 이벤트에 있다. 두 자리를 모두 본다."""
         found = super()._api_error_status(response)
         if found is not None:
             return found
@@ -1024,12 +1023,11 @@ class ClaudeEngine(Engine):
     def _addressed_text_over_silence(stdout: str, body: str) -> str:
         """Keeps an addressed answer that a later silent step would bury.
 
-        2026-11-15 휴가 위임 거짓 보고: the model wrote a handoff reply ending in
-        a recipient tag, then a background task-notification woke it for one
-        more step and it answered `[[침묵]]`. The result event carries only that
-        last text, so the handoff was never posted. When the final text is
-        silence, the last earlier assistant text that carries a recipient tag
-        is the answer.
+        The model can write a handoff reply ending in a recipient tag and then
+        be woken for one more step that answers `[[침묵]]`. The result event
+        carries only that last text, so the handoff would never be posted.
+        When the final text is silence, the last earlier assistant text that
+        carries a recipient tag is the answer.
         """
         if not is_silent(body):
             return body
@@ -1059,10 +1057,9 @@ class ClaudeEngine(Engine):
     ) -> EngineResponse:
         """Reads this call's session transcript when the final text is silence.
 
-        2026-11-15 휴가 위임 거짓 보고, #226 은 dict 출력에서 무동작: the real
-        `claude -p --output-format json` prints one result object, not the
-        event array #226 assumed, so the earlier handoff text is only in the
-        session transcript (~/.claude/projects/<slug>/<session_id>.jsonl).
+        `claude -p --output-format json` prints one result object, not an event
+        array, so the earlier handoff text is only in the session transcript
+        (~/.claude/projects/<slug>/<session_id>.jsonl).
         """
         if not (response.ok and response.session_id and is_silent(response.body)):
             return response
@@ -1079,7 +1076,7 @@ class ClaudeEngine(Engine):
 
     @staticmethod
     def _elapsed_from_payload(payload: Mapping[str, Any]) -> tuple[float, ElapsedSource]:
-        """duration_ms confirmed 2026-09-16 against the real CLI's result event."""
+        """Wall-clock seconds from the result event's duration_ms."""
         duration_ms = payload.get("duration_ms")
         if isinstance(duration_ms, (int, float)):
             return float(duration_ms) / 1000.0, ElapsedSource.ENGINE
@@ -1087,9 +1084,10 @@ class ClaudeEngine(Engine):
 
     @staticmethod
     def _result_event(stdout: str) -> Mapping[str, Any] | None:
-        """The CLI emits either a single result object or an array of events
-        ending in one (confirmed 2026-09-15). Both shapes carry the same keys
-        on the result itself.
+        """The result object out of stdout.
+
+        The CLI emits either a single result object or an array of events
+        ending in one. Both shapes carry the same keys on the result itself.
         """
         try:
             payload = json.loads(stdout)
@@ -1117,12 +1115,11 @@ class ClaudeEngine(Engine):
 
     @staticmethod
     def _limit_from_text(stdout: str) -> UsageLimit | None:
-        """Same detection as the original's usage_limit_message().
+        """The usage limit stdout reports, if any.
 
         Sometimes subtype is "success" and the exit code is 0, but
         api_error_status is 429 and the actual reason only shows up in
-        the result text — exit code alone misses it (observed
-        2026-09-11).
+        the result text — exit code alone misses it.
         """
         try:
             payload = json.loads(stdout or "")
@@ -1174,7 +1171,7 @@ _MODEL_USAGE_KEY_MAP: Mapping[str, str] = {
 
 
 def _model_usage(payload: Mapping[str, Any]) -> dict[str, ModelUsage] | None:
-    """The result event's modelUsage table, every model kept (A14).
+    """The result event's modelUsage table, every model kept.
 
     _actual_model keeps one model; the advisor and subagent models that ran
     beside it are only visible here, so the whole table is carried to the
@@ -1207,12 +1204,12 @@ def _int_or_zero(value: Any) -> int:
 def _actual_model(payload: Mapping[str, Any]) -> str | None:
     """The model that actually spent tokens this run.
 
-    The result event carries no `model` key (measured 2026-09-19 on 2.1.263),
-    only modelUsage -- a per-model usage table. A resumed session that switched
-    models brings several, so the one with the most output tokens wins
-    (bot.py:207). Unknown stays unknown: a single entry is the model that ran
-    even at zero tokens, but a tie at the top is not evidence for either, and
-    picking by insertion order would record a guess as a fact (codex review).
+    The result event carries no `model` key, only modelUsage -- a per-model
+    usage table. A resumed session that switched models brings several, so the
+    one with the most output tokens wins. Unknown stays unknown: a single entry
+    is the model that ran even at zero tokens, but a tie at the top is not
+    evidence for either, and picking by insertion order would record a guess as
+    a fact.
     """
     table = payload.get("modelUsage")
     if not isinstance(table, dict) or not table:

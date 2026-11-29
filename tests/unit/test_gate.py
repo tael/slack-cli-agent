@@ -1,9 +1,4 @@
-"""ResponseGate 특성화 시험.
-
-기대 출력은 원본 `bot.py` 의 `worth_answering`/`asked_back` 을 AST 로 뽑아
-실제로 실행해 얻었다(손으로 짐작하지 않았다). 아래 각 케이스 옆 주석의 값이
-그 실행 결과다.
-"""
+"""ResponseGate characterization tests."""
 
 from __future__ import annotations
 
@@ -18,11 +13,7 @@ def gate() -> ResponseGate:
 
 
 class TestWorthAnswering:
-    """길이가 아니라 어휘로 판정한다.
-
-    2026-08-25 에 길이 규칙이 승인 3건을 버렸다. "올려" 같은 15자 이하
-    지시문도 답변 대상이어야 한다.
-    """
+    """Judged by vocabulary, not length: short imperatives like "올려" must still be answered."""
 
     @pytest.mark.parametrize(
         "text,bot_asked,expected",
@@ -82,11 +73,8 @@ class TestAskedBack:
 
 
 class TestAwaitingDecision:
-    """평서형 승인 대기 — bot.py:8251-8264, 2026-09-19 추가분.
-
-    "진행할지 말씀 주시면 그때 실행하겠습니다." 뒤에 온 "좋아" 가 물음표가
-    없다는 이유로 맞장구로 버려졌던 사고(C01EWFYL077:1789783495.105289)의
-    재발방지. ASKED_BACK(종결어미)만으로는 안 걸리는 평서형 승인 요청이다.
+    """Declarative approval requests carry no question mark or ASKED_BACK ending,
+    so a following "좋아" must not be dropped as a backchannel.
     """
 
     def test_정규식_원문이_원본과_같다(self) -> None:

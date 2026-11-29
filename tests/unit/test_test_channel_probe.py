@@ -1,12 +1,12 @@
 """tools/test-channel-probe.py — 테스트 채널에 멘션을 넣고 결과를 읽는다.
 
-멘션은 from_app_mention 이 받고 그 경로는 bot_id 를 안 거른다. bot_id 로 거르는
-MessageKind.is_human 은 from_message 쪽이다. 그래서 다른 봇의 토큰으로 넣은
-멘션이 대상 봇을 깨운다(2026-09-19 실측).
+A mention is received by from_app_mention, which does not filter on bot_id
+(MessageKind.is_human, which does, is on the from_message side), so a mention
+posted with another bot's token wakes the target bot.
 
-대상 채널은 프로필의 troubleshoot_channel 이다. 채널 ID 는 조직 고유값이라
-스크립트가 기본값으로 가지면 안 되고(2026-09-15 사용자 지시), 인자로 받으면
-운영 채널로 잘못 나갈 수 있다.
+The target channel is the profile's troubleshoot_channel. Channel IDs are
+organisation-specific, so the script must not default them, and taking one as
+an argument could send it to a production channel.
 """
 
 from __future__ import annotations
@@ -149,9 +149,7 @@ class Test스레드_읽기:
 
 
 class Test일시_오류_재시도:
-    """2026-09-19 20:00 점검에서 asuka 가 HTTP 500 으로 종료코드 1 이었다.
-    곧바로 다시 돌리자 0 이었다. 슬랙 쪽 일시 오류인데 봇 실패로 남았다
-    (sca-oaty)."""
+    """A transient Slack HTTP 500 must not be recorded as a bot failure."""
 
     def test_서버_오류는_다시_해_본다(self) -> None:
         import urllib.error
@@ -320,9 +318,7 @@ class Test종료까지_이어진다:
 
 
 class Test점검_흔적을_남기지_않는다:
-    """점검이 잦아 테스트 채널이 같은 질문으로 찬다(사용자 지시 2026-09-20 -
-    'UTC를 질문하는 테스트 슬랙은 너무 심하네. 작업후 제거해라'). 확인은
-    그대로 하고 그 자리에 쌓이는 것만 없앤다."""
+    """Frequent probes fill the test channel with the same question; the check stays, the leftovers are removed."""
 
     def _지운것(self, monkeypatch) -> list[tuple[str, str]]:
         지운것: list[tuple[str, str]] = []
@@ -379,7 +375,7 @@ class Test점검_흔적을_남기지_않는다:
 
 
 class Test상태_디렉터리는_프로필을_따른다:
-    """2026-11-06 : ~/.<이름> 만 보던 때 state_dir 이 다른 봇은 늘 토큰을 못 찾았다."""
+    """A bot whose state_dir differs from ~/.<name> must still have its token found."""
 
     def _repo(self, tmp_path, monkeypatch, profiles):
         import json

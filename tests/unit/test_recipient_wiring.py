@@ -1,11 +1,4 @@
-"""[[RECIPIENT:...]] 해석·멘션 강제·미표식 차단의 파이프라인 배선 (D3/J11).
-
-마커 파싱과 멘션 강제 자체는 test_bot_interaction.py(RecipientResolver)가,
-표식 제거 배선은 test_pipeline_publish_markers.py가 본다. 여기서는 게시 직전
-파이프라인이 수신자를 실제로 해석해 (1) 봇 수신자에 첫머리 멘션을 강제하고
-(2) require_recipient 가 켜졌을 때 표식 없는 답에 표식만 한 번 다시 받고, 그래도
-없으면 침묵하는지(B1)를 본다. bot.py:8085-8133 missing_recipient 재요청.
-"""
+"""Pipeline wiring for [[RECIPIENT:...]]: forced bot mentions, and silence when the marker is missing."""
 
 from __future__ import annotations
 
@@ -34,7 +27,7 @@ class Test봇_수신자_멘션강제:
         assert "RECIPIENT" not in posted
 
     def test_봇화자_ASKER는_그_봇_멘션으로_접힌다(self, tmp_path: Path) -> None:
-        # ASKER 인데 말을 건 쪽이 봇이면 그 봇이 알림을 받도록 멘션을 붙인다.
+        # A bot is only notified when mentioned, so ASKER from a bot asker becomes that bot's mention.
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="확인했습니다.\n[[RECIPIENT:ASKER]]")],
             asker_is_bot=_is_bot({"UPEER"}),
@@ -45,8 +38,7 @@ class Test봇_수신자_멘션강제:
         assert posted == "<@UPEER> 확인했습니다."
 
     def test_봇화자에게_표식없이_답하면_그_봇을_멘션한다(self, tmp_path: Path) -> None:
-        # 이어받은 세션은 첫 턴의 소유자 지침만 보고 표식과 멘션을 빠뜨린다.
-        # 게시 단계에서 말을 건 봇을 깨운다.
+        # A resumed session can drop the marker, so publishing still wakes the asking bot.
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="Dear 마메치님, 시험을 돌리고 있습니다.")],
             asker_is_bot=_is_bot({"UPEER"}),
@@ -88,11 +80,9 @@ class Test봇_수신자_멘션강제:
 
 
 class Test미표식_재요청_B1:
-    """표식 없는 답은 본문을 코드가 들고 표식만 한 번 다시 받는다 (B1, bot.py:8085-8133).
+    """A markerless reply keeps its body and gets one marker-only retry, then stays silent.
 
-    재요청은 도구 없이(no_act) 같은 세션을 이어 돌린다. 앞 턴의 지라 등록이나
-    발송을 되풀이하지 않게 하는 장치다. 그래도 표식이 없으면 본문도 안내문도
-    올리지 않고 침묵하며 감사에 남긴다.
+    The retry resumes the same session with no tools so the previous turn's side effects do not repeat.
     """
 
     def test_표식없으면_도구없이_표식만_다시_받아_원본문을_게시한다(self, tmp_path: Path) -> None:
@@ -221,7 +211,7 @@ class Test미표식_재요청_B1:
         assert "missing_recipient" not in kinds
 
     def test_재요청의_BOT표식이_봇이_아니면_침묵한다(self, tmp_path: Path) -> None:
-        # BOT:ID 인데 그 ID 가 봇이 아니면 미해석(None)이다. 엉뚱한 멘션을 달지 않는다.
+        # BOT:<id> for a non-bot id resolves to None; silence beats mentioning the wrong user.
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="검토했습니다.\n[[RECIPIENT:BOT:UHUMAN]]"),
@@ -250,7 +240,7 @@ class Test미표식_재요청_B1:
 
 
     def test_미해석_표식을_지우고_재요청_표식을_쓴다(self, tmp_path: Path) -> None:
-        # 첫 답의 BOT:UHUMAN 이 남아 있으면 재요청이 고른 OWNER 대신 그것을 다시 읽는다.
+        # A marker left over from the first reply would be re-read instead of the retry's choice.
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="검토했습니다.\n[[RECIPIENT:BOT:UHUMAN]]"),
@@ -264,7 +254,7 @@ class Test미표식_재요청_B1:
         assert [p["text"] for p in deps["publisher"].posted] == ["검토했습니다."]
 
     def test_대체엔진_턴이면_재요청하지_않고_침묵한다(self, tmp_path: Path) -> None:
-        # 대체 엔진은 매번 새 세션이라 방금 답을 모른다. 표식을 고르게 할 수 없다.
+        # The fallback engine opens a fresh session each time, so it cannot re-pick a marker.
         from dataclasses import replace
         from types import SimpleNamespace
 
@@ -281,10 +271,7 @@ class Test미표식_재요청_B1:
 
 
 class TestApplication배선_J11:
-    """부품(파이프라인)의 동작과 조립(Application)에서의 전달은 다르다 — J11 의
-    원래 결함은 require_recipient 가 파이프라인엔 있었지만 application.py 가
-    settings 에서 넘기지 않아 상시 꺼져 있던 것이다(readable_dirs 와 같은 함정).
-    """
+    """require_recipient worked in the pipeline but Application never passed it, so it was always off."""
 
     def test_설정이_켜지면_파이프라인까지_전달된다(self, tmp_path: Path) -> None:
         from test_application import FakeSlackClient, write_profile
@@ -296,7 +283,7 @@ class TestApplication배선_J11:
         assert app.pipeline()._require_recipient is True
 
     def test_설정이_없으면_파이프라인은_켜짐이다(self, tmp_path: Path) -> None:
-        # 페르소나가 표식을 항상 요구하므로(RECIPIENT_RULE) 기본값은 켜짐이다.
+        # The persona always demands a marker (RECIPIENT_RULE), so the default is on.
         from test_application import FakeSlackClient, write_profile
 
         from slack_cli_agent.core.application import Application
@@ -316,8 +303,7 @@ class TestApplication배선_J11:
 
 
 class Test소유자_턴_미표식_폴백:
-    """소유자 턴은 ASKER 가 곧 소유자라 잘못된 상대에게 갈 수 없다. 재요청까지
-    표식이 없으면 본문을 버리지 않고 소유자에게 게시한다 (2026-11-09 private-taeil 20:31)."""
+    """On an owner turn ASKER is the owner, so a still-markerless reply is posted instead of dropped."""
 
     def test_재요청에도_표식없으면_소유자에게_원본문을_게시한다(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(

@@ -98,11 +98,7 @@ class TestApplicationSnapshotSource:
 
 
 class Test소켓이_없는_프로세스:
-    """스냅샷은 워커가 쓰는데 소켓은 접수기에만 있다(sca-qi5.3).
-
-    워커의 로그 감시자는 소켓 로그를 한 줄도 못 본다. 실측 2026-09-17 — 접수기
-    로그에는 세션 수립이 51회 있는데 워커가 쓴 state.json 의 재연결 누적은 0 이었다.
-    """
+    """The snapshot is written by the worker, but the socket exists only in the ingress process."""
 
     def test_감시자가_없으면_오류_이력이_None_이다(self) -> None:
         source = make_source(socket_watch=None)

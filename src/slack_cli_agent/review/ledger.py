@@ -3,7 +3,7 @@
 # "debug_trace", "format_review"). A `result` value that isn't valid JSON
 # (hand-edited or left over from an older format) is treated as empty
 # rather than raising.
-#
+
 # A row in "진행" only blocks a retry for a while. A restart mid-run leaves a
 # row neither completed nor dropped, and treating it like a completed one makes
 # re-adding the emoji do nothing, permanently. Blocking for a bounded window

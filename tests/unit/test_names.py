@@ -1,9 +1,3 @@
-"""DisplayNameResolver 시험.
-
-원본 `bot.py` 의 `asker_display_name` 과 전역 `_asker_cache`, `_name_to_id` 를
-클래스 하나로 옮긴 것의 기대 동작을 고정한다.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -93,9 +87,9 @@ def test_resolve_failure_returns_empty_and_is_not_retried_at_once() -> None:
 
 
 def test_이름_조회_실패는_간격을_두고_다시_묻는다() -> None:
-    """한 번의 users.info 실패를 빈 이름으로 굳혀 두면 그 화자는 프로세스가
-    사는 내내 ID 로만 나온다. 봇이 화자이면 어느 봇이 말했는지 지시문에서
-    가려지지 않는다(B10). 간격 안에서는 다시 묻지 않는다."""
+    """One users.info failure must not be cached as an empty name, or the speaker shows
+    as a bare ID for the process lifetime. No re-ask within the interval.
+    """
     client = _FakeSlackClient({})
     시각 = {"값": 0.0}
     resolver = DisplayNameResolver(client, clock=lambda: 시각["값"], retry_interval_sec=60.0)
@@ -338,10 +332,8 @@ class _가짜신원:
 
 
 class TestUserNamer:
-    """봇 자신이 화자 자리와 멘션 자리에서 같은 이름으로 나와야 한다.
-
-    화자 표기는 프로필의 display_name 을 쓰고 멘션은 users.info 의 real_name 을
-    써서, 같은 봇이 대화록 머리와 본문에서 다른 이름으로 나왔다 (sca-inw8).
+    """The bot itself must get the same name as speaker and as mention; mixing
+    display_name and real_name produced two different names.
     """
 
     def test_봇_자신은_프로필_표시명으로_부른다(self) -> None:

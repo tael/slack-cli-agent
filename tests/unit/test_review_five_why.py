@@ -1,8 +1,4 @@
-"""review/five_why.py 의 5 Why 사슬 점검 시험 (B8).
-
-판정 규칙은 마메치 bot.py check_five_why 를 옮겼다. 다른 점은 `## 5 Why`
-절이 없는 상세를 통과시키는 것 하나다. 기본 부검 지침에는 그 절이 없다.
-"""
+"""A detail without a "## 5 Why" section passes; the default autopsy instruction has no such section."""
 
 from __future__ import annotations
 

@@ -1,8 +1,7 @@
-"""학습 제안 값 객체와 저장소.
+"""Learning proposal value object and store.
 
-원본 bot.py 의 latest_proposal() 을 대응한다. 파일 유무(부재)와 JSON 파싱
-실패(판정 불가)를 Outcome 으로 구분한다 — 원본은 둘 다 None 으로 뭉뚱그려
-"학습 제안이 없다"로 보였다.
+A missing file and unparseable JSON are distinct Outcomes; collapsing both into
+None would read as "no proposal".
 """
 
 from __future__ import annotations
@@ -112,8 +111,8 @@ class TestProposalStore:
 
 
 class Test제안_조회는_날짜_파일만_본다:
-    """같은 디렉터리에 다른 JSON 이 놓이면 latest() 가 그것을 제안으로 읽는다.
-    실제로 진행 상태 파일이 그렇게 읽혔다(sca-b4o 리뷰).
+    """Another JSON file in the same directory must not be read as a proposal by
+    latest().
     """
 
     def test_날짜가_아닌_이름은_제안이_아니다(self, tmp_path: Path) -> None:

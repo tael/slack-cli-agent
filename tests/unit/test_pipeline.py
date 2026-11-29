@@ -1,8 +1,8 @@
-"""RequestPipeline 시험 — core/pipeline.py.
+"""RequestPipeline tests — core/pipeline.py.
 
-원본 bot.py 의 handle_request 에 해당한다. 의존은 전부 대역으로 세운다 —
-각 의존의 실제 동작은 그 계층의 시험 파일(test_session.py, test_guard.py 등)이
-따로 검증하므로, 여기서는 파이프라인 자신의 조립·순서·예외 처리만 본다.
+All dependencies are stubs; their real behaviour is verified in their own test
+modules, so these tests cover only the pipeline's assembly, ordering and error
+handling.
 """
 
 from __future__ import annotations
@@ -44,11 +44,9 @@ from slack_cli_agent.slack.policy import addresses_someone_else
 from slack_cli_agent.slack.publisher import PostReceipt
 
 
-
 class FakeAccessPolicy:
     def __init__(self, owner_user_id: str = "UOWNER") -> None:
         self._owner_user_id = owner_user_id
-        #: Channels whose disclose_mechanism a test turns on.
         self.disclose_channels: set[str] = set()
 
     def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
@@ -75,7 +73,9 @@ class FakeTranscriptBuilder:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    def thread_transcript(self, channel, thread_ts, before_ts, scope="thread", after_ts=None, exclude_self=False) -> str:
+    def thread_transcript(
+        self, channel, thread_ts, before_ts, scope="thread", after_ts=None, exclude_self=False
+    ) -> str:
         self.calls.append(
             {"channel": channel, "thread_ts": thread_ts, "before_ts": before_ts,
              "scope": scope, "after_ts": after_ts, "exclude_self": exclude_self}
@@ -101,7 +101,7 @@ class FakeComposer:
         return "시스템 프롬프트"
 
     def compose_with_report(self, ctx: Any) -> tuple[str, Any]:
-        """실물과 같은 진입점을 갖는다. 파이프라인이 부르는 것이 이쪽이다."""
+        """Same entry point as the real composer; this is the one the pipeline calls."""
         from slack_cli_agent.prompt.composer import PromptBudgetReport
 
         text = self.compose(ctx)
@@ -123,7 +123,7 @@ class FakeChannels:
 
 
 class InMemorySessionStore:
-    """SessionStore 계약의 최소 대역. test_session.py 가 계약 자체를 검증한다."""
+    """Minimal SessionStore stub; the contract itself is verified in test_session.py."""
 
     def __init__(self) -> None:
         self._data: dict[tuple[str, str], SessionRecord] = {}
@@ -156,12 +156,13 @@ class InMemorySessionStore:
 
 
 class FakeEngine(Engine):
-    """Engine ABC 의 최소 구현. build_command/parse 는 이 시험에서 안 쓴다 —
-    실행은 FakeEngineRunner 가 캔 응답으로 대신한다."""
+    """Minimal Engine implementation; build_command/parse are unused here because
+    FakeEngineRunner answers with canned responses.
+    """
 
     name = "fake-engine"
 
-    def __init__(self) -> None:  # Profile·RuntimeSettings 없이 구성한다
+    def __init__(self) -> None:
         pass
 
     def build_command(self, request: EngineRequest) -> list[str]:
@@ -170,7 +171,6 @@ class FakeEngine(Engine):
     def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
         raise NotImplementedError
 
-    #: profile.agents 가 있는 것으로 볼지. 기본은 없음.
     subagents = False
 
     def has_subagents(self) -> bool:
@@ -184,7 +184,6 @@ class FakeEngine(Engine):
 
 
 class FakeEngineRunner:
-    """엔진 실행을 캔 응답 목록으로 대신한다. 호출 인자를 기록해 검증한다."""
 
     def __init__(self, responses: list[EngineResponse]) -> None:
         self._responses = list(responses)
@@ -246,11 +245,9 @@ class FakePublisher:
 class FakeAuditLog:
     """Rejects a field the real AuditLog could not write.
 
-    The real one writes one JSON line per request, so a value json can't
-    encode dropped the whole record — and on the caller's path, the request
-    itself (sca-kwv). A fake that just stores the dict hides that, so every
-    pipeline test here would pass while the deployed bot failed. No `default=`
-    fallback on purpose: this is the assertion, not the production writer.
+    The real one writes one JSON line per request, so a value json cannot encode
+    drops the whole record. No `default=` fallback on purpose: this is the
+    assertion, not the production writer.
     """
 
     def __init__(self) -> None:
@@ -287,7 +284,7 @@ class FakeReactions:
 
 
 class FakeAwaiting:
-    """대역. 실제 계약은 `session.awaiting.AwaitingPort`."""
+    """Stub; the real contract is `session.awaiting.AwaitingPort`."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, bool]] = []
@@ -314,8 +311,9 @@ class _NeverChanges(OutputGuard):
 
 
 class _RequestsRerunOnce(OutputGuard):
-    """is_rewrite_retry 가 아닐 때만 rerun 을 요청한다. 실제 가드(watch.py)의
-    무한루프 방지 패턴과 같은 모양이다."""
+    """Requests a rerun only while not already a rewrite retry, like the real guard's
+    loop guard in watch.py.
+    """
 
     name = "requests_rerun_once"
 
@@ -329,10 +327,10 @@ class _RequestsRerunOnce(OutputGuard):
 
 
 class _AlwaysRerun(OutputGuard):
-    """is_rewrite_retry 여부와 무관하게 항상 rerun 을 요청한다.
+    """Always requests a rerun, whatever is_rewrite_retry says.
 
-    무한 재시도 방지가 가드가 아니라 파이프라인 쪽 구조로 막히는지 보는 시험
-    전용이다 — 실제 가드는 이렇게 짜지 않는다.
+    Only for checking that the retry limit comes from the pipeline's structure and
+    not from the guard — a real guard is not written this way.
     """
 
     name = "always_rerun"
@@ -345,13 +343,13 @@ class _AlwaysRerun(OutputGuard):
 
 
 class _Explodes:
-    """엔진이 아니라 다른 의존이 예외를 내는 상황을 관측하기 위한 대역."""
+    """Stub that raises from a dependency other than the engine."""
 
     def compose(self, ctx: Any) -> str:
         raise RuntimeError("프롬프트 조립 중 고장")
 
     def compose_with_report(self, ctx: Any) -> tuple[str, Any]:
-        """실물과 같은 진입점을 갖는다. 파이프라인이 부르는 것이 이쪽이다."""
+        """Same entry point as the real composer; this is the one the pipeline calls."""
         from slack_cli_agent.prompt.composer import PromptBudgetReport
 
         text = self.compose(ctx)
@@ -532,7 +530,7 @@ def fail_response(
 
 
 class TestAsk표식:
-    """[[ASK]] 표식 처리 — 게시 전 제거 + 답 대기 상태 기록. bot.py:8273-8312 상당."""
+    """[[ASK]] marker handling: strip it before posting and record the awaiting state."""
 
     def test_ASK표식을_떼고_답_대기를_기록한다(self, tmp_path: Path) -> None:
         awaiting = FakeAwaiting()
@@ -541,14 +539,13 @@ class TestAsk표식:
             tmp_path=tmp_path, awaiting=awaiting,
         )
         pipeline.handle(make_ctx())
-        # 표식은 사람에게 보이지 않는다 — 게시 본문에서 사라진다.
         assert "[[ASK]]" not in deps["publisher"].posted[0]["text"]
         assert deps["publisher"].posted[0]["text"] == "확인했습니다."
-        # 그 스레드는 답 대기로 남아, 뒤이은 짧은 승인을 받을 수 있다.
+        # Awaiting keeps the thread open for a short follow-up approval.
         assert awaiting.calls[-1] == ("C1", "1700000001.000100", True)
 
     def test_평서형_승인요청도_대기로_기록한다(self, tmp_path: Path) -> None:
-        """표식이 없어도 되물음 어휘(asked_back)가 있으면 대기로 본다."""
+        """No marker needed: asked_back wording alone marks the thread awaiting."""
         awaiting = FakeAwaiting()
         pipeline, _ = build_pipeline(
             responses=[ok_response(body="진행할지 말씀 주시면 그때 실행하겠습니다.")],
@@ -585,7 +582,9 @@ class Test엔진성공:
         assert deps["audit"].records[0]["ok"] is True
 
     def test_게시한_답의_원문과_게시ts를_감사에_남긴다(self, tmp_path: Path) -> None:
-        """서식 점검이 리치 채널 알림 미리보기 대신 원문으로 교정하려면 기록이 필요하다(B6)."""
+        """Format review corrects against the raw posted text, not the rich-channel
+        notification preview, so the audit record has to keep it.
+        """
         pipeline, deps = build_pipeline(responses=[ok_response(body="| 표 |\n|---|")], tmp_path=tmp_path)
         pipeline.handle(make_ctx(text="질문입니다"))
 
@@ -595,8 +594,9 @@ class Test엔진성공:
         assert rec["question"] == "질문입니다"
 
     def test_csv_블록은_빼고_실제로_올린_본문을_기록한다(self, tmp_path: Path) -> None:
-        """게시는 csv 블록을 파일로 빼고 안내 한 줄만 남긴다. 기록이 블록을 품으면
-        서식 점검의 --update 가 csv 를 메시지에 되살린다(B6 검토 case2)."""
+        """Posting lifts csv blocks out into files. An audit record that kept the blocks
+        would let format review --update put the csv back into the message.
+        """
         body = "결과입니다\n\n```csv\na,b\n1,2\n```"
         pipeline, deps = build_pipeline(responses=[ok_response(body=body)], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
@@ -606,8 +606,9 @@ class Test엔진성공:
         assert "csv_1.csv" in rec["answer"]
 
     def test_답ts는_스레드_부모가_아니라_첫_조각_ts다(self, tmp_path: Path) -> None:
-        """스레드 부모 ts 를 답 ts 로 남기면 부모를 지목한 서식 점검이 후속 답
-        기록을 골라 부모를 그 본문으로 덮는다(B6 검토 case1)."""
+        """Recording the thread parent ts would make a format review aimed at the parent
+        pick a later reply and overwrite the parent with that body.
+        """
         pub = FakePublisher(posted_ts="1000.000000", message_ts=("1300.000100", "1300.000200"))
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path, publisher=pub)
         outcome = pipeline.handle(make_ctx())
@@ -618,8 +619,9 @@ class Test엔진성공:
         assert rec["answer_parts"] == ["1300.000100", "1300.000200"]
 
     def test_처리중_표식만_달고_최종_표식은_워커에_맡긴다(self, tmp_path: Path) -> None:
-        """최종 표식은 워커가 단다. 둘 다 달면 슬랙 호출이 겹치고 감시 표식이
-        완료 표식으로 덮인다(sca-t1g)."""
+        """The worker sets the final reaction. Setting both duplicates the Slack call and
+        overwrites the watch reaction with the done one.
+        """
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         outcome = pipeline.handle(make_ctx())
 
@@ -660,7 +662,7 @@ class Test엔진실패:
         assert deps["audit"].records[0]["ok"] is False
 
     def test_실패_진단값이_감사에_남는다(self, tmp_path: Path) -> None:
-        """사유만 남기면 무엇이 잘못됐는지 기록에서 알 수 없다(sca-dyb.14)."""
+        """The reason alone does not say what went wrong."""
         pipeline, deps = build_pipeline(
             responses=[fail_response("nonzero_exit", FailureDetail(exit_code=137))] * 2,
             tmp_path=tmp_path,
@@ -670,7 +672,7 @@ class Test엔진실패:
         assert deps["audit"].records[0]["failure_detail"] == "exit_code=137"
 
     def test_진단값이_없으면_감사_항목도_없다(self, tmp_path: Path) -> None:
-        """빈 값을 넣으면 기록마다 뜻 없는 항목이 하나씩 는다."""
+        """An empty value adds one meaningless field to every record."""
         pipeline, deps = build_pipeline(
             responses=[fail_response("nonzero_exit")] * 2, tmp_path=tmp_path,
         )
@@ -699,9 +701,9 @@ class Test엔진실패:
         assert outcome.failure
 
     def test_실패해도_엔진이_보고한_사용량은_감사에_남는다(self, tmp_path: Path) -> None:
-        """실패한 턴도 토큰을 쓴다. 안 세면 사용량 집계가 실제보다 작게 나오고
-        소진 예상이 늦게 발동한다(sca-3g3a). gemini 와 codex 는 실패 응답에도
-        usage 를 담아 돌려준다."""
+        """A failed turn still spends tokens; dropping it under-counts usage and delays
+        the exhaustion estimate. gemini and codex report usage on failures too.
+        """
         실패 = replace(
             fail_response("nonzero_exit"),
             usage=Usage(input_tokens=11, output_tokens=22),
@@ -718,7 +720,7 @@ class Test엔진실패:
         }
 
     def test_엔진이_사용량을_안_주면_감사에도_없음으로_남는다(self, tmp_path: Path) -> None:
-        """0 으로 채우면 못 잰 것과 정말 0 인 것이 같아진다."""
+        """Filling in 0 makes an unknown value and a real 0 look the same."""
         pipeline, deps = build_pipeline(
             responses=[fail_response("nonzero_exit")] * 2, tmp_path=tmp_path,
         )
@@ -728,9 +730,11 @@ class Test엔진실패:
 
 
 class Test잘린응답기록:
-    """gemini 가 --print-timeout 에 걸려 잘라낸 답은 ok=True 로 돌아온다.
-    실패의 형태는 예외가 아니라 값(raw["truncated"])이고, 원장에 별도 필드로
-    남기지 않으면 잘림 빈도를 셀 수 없다(sca-l279)."""
+    """gemini returns an answer cut off by --print-timeout as ok=True.
+
+    The failure is a value (raw["truncated"]), not an exception, so it needs its
+    own audit field.
+    """
 
     def test_잘린_응답은_감사에_잘림으로_남는다(self, tmp_path: Path) -> None:
         잘림 = replace(ok_response(), raw={"truncated": True})
@@ -741,14 +745,14 @@ class Test잘린응답기록:
         assert deps["audit"].records[0]["truncated"] is True
 
     def test_안_잘린_응답도_잘림_아님으로_남는다(self, tmp_path: Path) -> None:
-        """항목을 빼면 계측 시작 이전 구간과 안 잘린 구간이 구분되지 않는다."""
+        """Without the field, 'before instrumentation' and 'not truncated' look the same."""
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
 
         assert deps["audit"].records[0]["truncated"] is False
 
     def test_잘려도_성공으로_남아_세션_id_가_채택된다(self, tmp_path: Path) -> None:
-        """ok=False 로 바꾸면 engine session_id 를 못 채택해 대화 ID 를 잃는다."""
+        """ok=False would drop the engine session_id and lose the conversation ID."""
         잘림 = replace(ok_response(session_id="sess-잘림"), raw={"truncated": True})
         pipeline, deps = build_pipeline(responses=[잘림], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
@@ -765,7 +769,7 @@ class Test잘린응답기록:
         assert deps["audit"].records[0]["truncated"] is True
 
     def test_실패한_응답의_잘림도_남는다(self, tmp_path: Path) -> None:
-        """gemini 는 잘린 뒤 본문이 비면 empty_response 실패로 돌려준다."""
+        """gemini reports empty_response when the body is empty after truncation."""
         잘림 = replace(fail_response("empty_response"), raw={"truncated": True})
         pipeline, deps = build_pipeline(responses=[잘림] * 2, tmp_path=tmp_path)
         pipeline.handle(make_ctx())
@@ -776,7 +780,6 @@ class Test잘린응답기록:
 
 class Test예외처리:
     def test_어느_단계에서_예외가_나도_밖으로_안_나간다(self, tmp_path: Path) -> None:
-        """실제로 예외를 내는 대역(FakeComposer 대신 _Explodes)을 세워 관측한다."""
         pipeline, _deps = build_pipeline(
             responses=[ok_response()], composer=_Explodes(), tmp_path=tmp_path,
         )
@@ -795,7 +798,9 @@ class Test예외처리:
         assert deps["audit"].records[0]["ok"] is False
 
     def test_예외가_나도_사용자는_남고_턴_수는_모름이다(self, tmp_path: Path) -> None:
-        """예외가 나면 EngineResponse 자체가 없으므로 턴 수를 0이 아니라 모름으로 남긴다."""
+        """No EngineResponse exists after an exception, so the turn count is unknown
+        rather than 0.
+        """
         pipeline, deps = build_pipeline(
             responses=[ok_response()], composer=_Explodes(), tmp_path=tmp_path,
         )
@@ -816,9 +821,7 @@ class Test예외처리:
 
 
 class Test실패_안내를_사람에게_보인다:
-    """원본 bot.py 는 실패해도 사람이 볼 문구를 그대로 돌려줬다. 사유를 안
-    보이면 사람은 왜 안 되는지 모른 채 다시 부르고, 그때마다 한 번 더 태운다
-    (sca-5sc)."""
+    """A user who cannot see the reason just calls again, burning another run."""
 
     def test_사용자_대면_안내는_스레드에_올린다(self, tmp_path: Path) -> None:
         안내 = "구독 사용 한도에 걸려 지금은 답할 수 없습니다."
@@ -832,8 +835,9 @@ class Test실패_안내를_사람에게_보인다:
         assert [p["text"] for p in deps["publisher"].posted] == [안내]
 
     def test_엔진_원문_실패는_올리지_않는다(self, tmp_path: Path) -> None:
-        """제미나이는 CLI 의 error 문자열을 그대로 body 에 넣는다. 그것까지
-        올리면 내부 사정이 채널로 나간다."""
+        """gemini puts the CLI error string straight into body; posting that sends
+        internals to the channel.
+        """
         pipeline, deps = build_pipeline(
             responses=[fail_response("is_error", body="Traceback ... /Users/x/키")] * 2,
             tmp_path=tmp_path,
@@ -843,7 +847,7 @@ class Test실패_안내를_사람에게_보인다:
         assert deps["publisher"].posted == []
 
     def test_안내를_올려도_실패로_남는다(self, tmp_path: Path) -> None:
-        """성공으로 바뀌면 표식과 큐 기록이 전부 어긋난다."""
+        """Flipping it to success would misalign the reactions and the queue record."""
         pipeline, deps = build_pipeline(
             responses=[fail_response("usage_limit", body="한도", user_facing=True)],
             tmp_path=tmp_path,
@@ -868,8 +872,7 @@ class Test세션이어받기실패:
         assert deps["runner"].calls[1].session_id != deps["runner"].calls[0].session_id
 
     def test_새_세션_재시도가_감사_기록에_남는다(self, tmp_path: Path) -> None:
-        """sca-er9n. 재시도 동작은 이식됐는데 흔적이 없어 맥락 끊김 빈도를
-        셀 수단이 없었다. 원본 bot.py:5142 의 meta["context_reset"] 자리다."""
+        """Without an audit field the retry leaves no trace that context was reset."""
         pipeline, deps = build_pipeline(
             responses=[fail_response("nonzero_exit"), ok_response(body="새 세션 답")],
             tmp_path=tmp_path,
@@ -879,8 +882,9 @@ class Test세션이어받기실패:
         assert deps["audit"].records[0]["context_reset"] is True
 
     def test_재시도가_없으면_거짓으로_남는다(self, tmp_path: Path) -> None:
-        """키를 늘 쓴다. 안 쓰면 0건이 "재설정 없음" 인지 "계측 이전" 인지
-        구분되지 않는다."""
+        """Always write the key; otherwise 'no reset' and 'before instrumentation' look
+        the same.
+        """
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
 
@@ -910,8 +914,9 @@ class Test가드rerun:
         assert deps["publisher"].posted[0]["text"] == "다시 쓴 답"
 
     def test_재작성본이_침묵이면_앞의_답을_그대로_쓴다(self, tmp_path: Path) -> None:
-        """재작성을 시켰더니 모델이 답하지 않기로 했다면 그것은 재작성이
-        아니다. 침묵 표식을 그대로 발송하지 않고 앞의 답을 유지한다."""
+        """A rewrite that comes back silent is not a rewrite. Keep the earlier answer
+        instead of sending the silence marker.
+        """
         from slack_cli_agent.prompt.sections import SILENT_MARK
 
         pipeline, deps = build_pipeline(
@@ -928,7 +933,6 @@ class Test가드rerun:
         assert deps["publisher"].posted[0]["text"] == "원본"
 
     def test_재호출은_한_번까지다_두번째는_is_rewrite_retry로_돈다(self, tmp_path: Path) -> None:
-        """가드가 항상 rerun 을 요청해도 엔진은 두 번까지만 불린다."""
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="원본"), ok_response(body="한 번 더 쓴 답")],
             guards=[_AlwaysRerun()],
@@ -978,8 +982,9 @@ class Test침묵:
         assert not deps["publisher"].posted
 
     def test_표식_뒤에_글자가_붙어도_침묵이다(self, tmp_path: Path) -> None:
-        """원본 bot.py is_silent() 는 startswith 다. 모델이 표식 뒤에 사유를
-        덧붙이는 일이 있어, 완전 일치로 보면 그 사유가 채널로 나간다."""
+        """is_silent matches by prefix: models sometimes append a reason after the marker,
+        and an exact match would send that reason to the channel.
+        """
         from slack_cli_agent.prompt.sections import SILENT_MARK
 
         pipeline, deps = build_pipeline(
@@ -1002,7 +1007,7 @@ class Test침묵:
         assert not deps["publisher"].posted
 
     def test_표식이_본문_중간에_있으면_침묵이_아니다(self, tmp_path: Path) -> None:
-        """표식을 인용해 설명하는 답까지 삼키면 안 된다."""
+        """An answer that quotes the marker to explain it must not be swallowed."""
         from slack_cli_agent.prompt.sections import SILENT_MARK
 
         pipeline, deps = build_pipeline(
@@ -1046,11 +1051,10 @@ class Test침묵:
 
 
 class Test가드사건기록:
-    """AddresseeGuard/RewriteLossGuard 가 잡아낸 것이 감사 기록에도 남는가.
+    """Guard findings must reach the audit log too.
 
-    guard/pipeline.py 는 무엇이 바뀌었는지만 details 로 돌려주고, 그걸 감사
-    기록에 남기는 것은 호출부(RequestPipeline)의 몫이라고 guard/base.py
-    docstring 에 명시돼 있다.
+    guard/pipeline.py returns only what changed, in details; writing that to the
+    audit log is the caller's job, as the guard/base.py docstring states.
     """
 
     def test_엉뚱한_사람을_부르면_wrong_addressee로_기록된다(self, tmp_path: Path) -> None:
@@ -1077,7 +1081,7 @@ class Test가드사건기록:
         assert not any(i["kind"] == IncidentKind.WRONG_ADDRESSEE for i in deps["audit"].incidents)
 
     def test_요청이_부른_사람은_지우지도_기록하지도_않는다(self, tmp_path: Path) -> None:
-        """파이프라인이 요청 본문을 가드에 넘긴다 (B2)."""
+        """The pipeline hands the request body to the guard."""
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="<@UOTHER> 님 안녕하세요")],
             guards=[AddresseeGuard()],
@@ -1237,8 +1241,9 @@ class Test화자표시이름:
 
 
 class Test화자가봇인지_배선:
-    """B1/B2 — asker_is_bot 콜백이 봇 분기로 흐르는지. AskerSection 렌더
-    자체는 test_bot_interaction 에서 본다; 여기선 파이프라인 배선만."""
+    """Checks that the asker_is_bot callback reaches the bot branch. AskerSection
+    rendering itself is covered in test_bot_interaction.
+    """
 
     def test_봇_화자면_asker_is_bot이_참으로_들어간다(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
@@ -1263,7 +1268,9 @@ class Test화자가봇인지_배선:
         assert composed_ctx.asker_is_bot is False
 
     def test_소유자는_조회없이_항상_거짓이다(self, tmp_path: Path) -> None:
-        """소유자는 정의상 사람이다 — 콜백이 참을 줘도 봇 분기로 새면 안 된다."""
+        """The owner is a person by definition — a callback returning True must not
+        divert to the bot branch.
+        """
         calls: list[str] = []
 
         def _always_bot(user_id: str) -> bool:
@@ -1279,7 +1286,7 @@ class Test화자가봇인지_배선:
 
         composed_ctx = deps["composer"].contexts[0]
         assert composed_ctx.asker_is_bot is False
-        assert calls == []  # 소유자는 봇 조회 자체를 하지 않는다
+        assert calls == []
 
     def test_콜백을_안_주면_기본값_거짓이다(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -1333,7 +1340,7 @@ class Test멘션표:
         captured: list[GuardContext] = []
 
         class _CapturesAndReruns(OutputGuard):
-            """첫 실행에서 rerun 을 요청하고, 두 번째(재시도) 실행에서 맥락을 기록한다."""
+            """Requests a rerun on the first run and records the context on the retry."""
 
             name = "captures_and_reruns"
 
@@ -1361,7 +1368,6 @@ class Test멘션표:
 
 
 class FakeSlowReporter:
-    """느린 요청 보고 호출을 기록하는 대역."""
 
     def __init__(self) -> None:
         self.metas: list[Any] = []
@@ -1372,11 +1378,11 @@ class FakeSlowReporter:
 
 
 class Test느린요청보고:
-    """소요 시간이 기준값을 넘은 요청이 보고 경로로 넘어가는가.
+    """Does a request slower than the threshold reach the reporting path?
 
-    기준값 판정 자체는 `SlowRequestReporter` 의 책임이다. 여기서 검증하는 것은
-    파이프라인이 그것을 부르는지와, 넘기는 값이 맞는지다. 부르지 않으면 그
-    판정 코드가 어떤 요청에도 실행되지 않는다.
+    The threshold decision belongs to `SlowRequestReporter`; what is verified here
+    is that the pipeline calls it and with which values. If it is never called,
+    that decision code runs for no request at all.
     """
 
     def test_성공한_요청도_보고_경로로_넘어간다(self) -> None:
@@ -1386,9 +1392,9 @@ class Test느린요청보고:
         assert len(reporter.metas) == 1
 
     def test_실패한_요청도_보고_경로로_넘어간다(self) -> None:
-        """실패는 오히려 더 느리다. 타임아웃으로 끝난 요청이 가장 긴 소요다.
+        """Failures are slower still; a timeout is the longest turn.
 
-        타임아웃은 새 세션으로 재시도하는 실패라 엔진 응답이 2개 필요하다.
+        A timeout retries with a new session, so two engine responses are needed.
         """
         reporter = FakeSlowReporter()
         pipeline, _ = build_pipeline(
@@ -1399,10 +1405,7 @@ class Test느린요청보고:
         assert reporter.metas[0].reason == "timeout"
 
     def test_요청_하나에_보고_호출도_하나다(self) -> None:
-        """성공 경로와 실패 경로 양쪽에 호출을 넣으면 한 요청이 두 번 보고된다.
-
-        요청 2건에 호출이 2회여야 한다. 분기마다 호출을 넣으면 여기서 4회가 된다.
-        """
+        """A call on both the success and the failure path would report one request twice."""
         reporter = FakeSlowReporter()
         pipeline, _ = build_pipeline(
             responses=[ok_response(), ok_response(session_id="sess-2")], slow_reporter=reporter
@@ -1420,9 +1423,9 @@ class Test느린요청보고:
         assert len(reporter.metas) == 1
 
     def test_엔진이_돌려준_세션_id를_보고에_쓴다(self) -> None:
-        """codex 는 rollout 파일 이름에 CLI 가 정한 thread ID 를 쓴다. 스레드의
-        첫 요청에서 잠정 ID 로 보고하면 그 이름의 기록이 없어 구간 분해와 사용량
-        행이 빈 채로 올라간다."""
+        """codex names its rollout file with the thread ID the CLI chose. Reporting the
+        provisional ID of a thread's first request finds no record under that name.
+        """
         reporter = FakeSlowReporter()
         pipeline, _ = build_pipeline(
             responses=[ok_response(session_id="engine-thread-1")], slow_reporter=reporter
@@ -1441,8 +1444,9 @@ class Test느린요청보고:
         assert reporter.metas[0].session_id != ""
 
     def test_응답을_만든_엔진_이름을_보고에_넘긴다(self) -> None:
-        """fallback 이 걸리면 답을 만든 것은 secondary 다. primary 이름으로
-        보고하면 보고 쪽이 다른 형식의 기록을 다른 경로에서 찾는다."""
+        """On fallback the answer comes from the secondary engine. Reporting the primary
+        name sends the report looking for another format in another path.
+        """
         reporter = FakeSlowReporter()
         response = replace(ok_response(), engine="codex")
         pipeline, _ = build_pipeline(responses=[response], slow_reporter=reporter)
@@ -1450,16 +1454,16 @@ class Test느린요청보고:
         assert reporter.metas[0].engine == "codex"
 
     def test_요청_시작_시각을_넘긴다(self) -> None:
-        """세션 기록에는 여러 요청의 이벤트가 누적된다. 시작 시각을 안 넘기면
-        이번 요청이 아니라 세션 전체 경과가 분해 대상이 된다."""
+        """A session record accumulates events from several requests. Without the start
+        time the whole session elapsed is analysed instead of this request.
+        """
         reporter = FakeSlowReporter()
         pipeline, _ = build_pipeline(responses=[ok_response()], slow_reporter=reporter)
         pipeline.handle(make_ctx())
         assert reporter.metas[0].started is not None
 
     def test_벽시계와_단조시계를_함께_넘긴다(self) -> None:
-        """절전 구간을 구분하려면 둘 다 필요하다. 벽시계만으로는 실제로 느린
-        것과 노트북이 절전에 들어갔던 것이 같은 값으로 나온다."""
+        """Both are needed to tell real slowness from the machine having slept."""
         reporter = FakeSlowReporter()
         pipeline, _ = build_pipeline(responses=[ok_response()], slow_reporter=reporter)
         pipeline.handle(make_ctx())
@@ -1472,8 +1476,9 @@ class Test느린요청보고:
         assert pipeline.handle(make_ctx()).ok
 
     def test_보고가_예외를_내도_요청_처리_결과를_덮지_않는다(self) -> None:
-        """보고는 이미 끝난 요청의 부가 기록이다. 그것이 실패했다고 성공한
-        응답을 실패로 뒤집으면 안 된다."""
+        """The report is extra bookkeeping for a request that already finished; its
+        failure must not flip a successful response to failed.
+        """
 
         class 터지는보고기:
             def maybe_report(self, meta: Any) -> str | None:
@@ -1484,11 +1489,10 @@ class Test느린요청보고:
 
 
 class Test느린요청보고_첨부값:
-    """보고에 붙는 값이 파이프라인에서 실제로 넘어가는가.
+    """Do the values attached to the report actually come from the pipeline?
 
-    보고기가 그 필드를 쓸 줄 알아도 파이프라인이 안 채우면 보고에 늘 빈
-    값이 나간다. 그러면 엔진이 왜 비정상 종료했는지도, 그 요청이 토큰을
-    얼마나 썼는지도 보고에 안 남는다.
+    A reporter that knows the fields still reports empty ones if the pipeline does
+    not fill them, losing why the engine exited and what the request spent.
     """
 
     def test_사용량을_넘긴다(self) -> None:
@@ -1500,13 +1504,13 @@ class Test느린요청보고_첨부값:
         assert reporter.metas[0].usage is usage
 
     def test_엔진_원문이_보고_객체의_어느_필드에도_안_담긴다(self) -> None:
-        """stdout 은 엔진 응답 본문이라 요청 채널의 대화, 엔진이 읽은 파일,
-        링크된 스레드 내용이 들어갈 수 있다. 느린 요청 보고는 그것을 다른
-        채널에 게시하므로 A 채널 내용이 B 채널로 넘어간다(sca-r25).
+        """stdout is the engine response body, so it can carry the channel's
+        conversation, files the engine read and linked thread content. The slow
+        request report is posted to another channel.
 
-        필드를 하나씩 지우는 대신 원문이 보고 객체에 들어갈 자리 자체를
-        없앤다. 그래서 이 시험은 특정 필드가 아니라 모든 필드를 훑는다 —
-        나중에 필드가 늘어도 같은 누출을 잡는다.
+        Instead of clearing fields one by one there is no place for raw output on the
+        report object at all, so this test walks every field and catches the same leak
+        through a field added later.
         """
         표식 = "누출표식9931"
         reporter = FakeSlowReporter()
@@ -1522,9 +1526,9 @@ class Test느린요청보고_첨부값:
         assert 새는필드 == [], 담긴값
 
     def test_실제_게시_본문에도_원문이_안_나온다(self) -> None:
-        """위 시험의 관찰 지점은 중간 객체다. formatter 나 reporter 가 나중에
-        다른 경로로 원문을 받아 게시하는 회귀는 거기서 안 잡힌다. 그래서 최종
-        게시 문자열도 따로 본다.
+        """The test above observes an intermediate object. A formatter or reporter that
+        later receives the raw output by another path is not caught there, so the
+        final posted string is checked separately.
         """
         from slack_cli_agent.observability.slow_report import (
             ElapsedDiagnostician,
@@ -1551,8 +1555,8 @@ class Test느린요청보고_첨부값:
                 return []
 
         게시자 = 기록게시자()
-        # 보고는 소유자 전용 채널에만 나간다. 여기서 안 넣으면
-        # 게시가 0건이 되고 이 시험은 아무것도 안 본다.
+        # Reports only go to an owner-only channel; without this nothing is posted
+        # and this test observes nothing.
         settings = RuntimeSettings(slow_report_sec=0.0, owner_only_channels=frozenset({"TS"}))
         보고기 = SlowRequestReporter(
             publisher=게시자,
@@ -1575,10 +1579,10 @@ class Test느린요청보고_첨부값:
 
 
 class Test함께있는사람:
-    """프롬프트에 참여자 목록이 실제로 들어가는가.
+    """Does the participant list actually reach the prompt?
 
-    섹션과 추출기를 만들어도 파이프라인이 `people` 을 안 채우면 그 대목은
-    어떤 요청에서도 안 붙는다.
+    The section and the extractor exist, but if the pipeline does not fill
+    `people` that part appears in no request.
     """
 
     def test_참여자를_프롬프트_맥락에_넣는다(self) -> None:
@@ -1596,9 +1600,9 @@ class Test함께있는사람:
 
 
 class Test첨부파일:
-    """섹션과 저장은 갖춰도 파이프라인이 files/missed_files 를 안 채우면
-    그 대목은 어떤 요청에서도 안 붙는다 (sca-q45r, Test함께있는사람과 같은
-    형태의 배선 누락을 막는다)."""
+    """If the pipeline does not fill files/missed_files, the attachment part appears
+    in no request.
+    """
 
     def test_첨부를_프롬프트_맥락에_넣는다(self) -> None:
         files = ({"name": "a.png", "mimetype": "image/png", "local_path": "/tmp/a.png"},)
@@ -1615,8 +1619,9 @@ class Test첨부파일:
 
 
 class Test음성_첨부는_워커에서_받아쓴다:
-    """접수(소켓 핸들러)에서 받아쓰면 클립마다 최대 180초 동안 접수 표식과
-    뒤 이벤트가 밀린다. 마메치처럼 큐에서 꺼낸 뒤 받아쓴다(G6 검토)."""
+    """Transcribing in the socket handler holds back the receipt reaction and later
+    events for the whole clip, so transcription happens after the queue.
+    """
 
     def test_처리_표식_뒤에_받아쓴_말을_프롬프트_맥락에_싣는다(self) -> None:
         reactions = FakeReactions()
@@ -1638,7 +1643,6 @@ class Test음성_첨부는_워커에서_받아쓴다:
         voice, photo = parts["composer"].contexts[0].files
         assert voice["transcript"] == "회의 잡아 줘"
         assert "transcript" not in photo
-        # 받아쓰기 전에 처리 표식이 이미 달렸다
         assert len(order) == 1 and order[0][0][0] == "processing"
 
     def test_받아쓰기기가_없으면_실패_사유를_싣는다(self) -> None:
@@ -1650,9 +1654,10 @@ class Test음성_첨부는_워커에서_받아쓴다:
 
 
 class Test첨부_디렉터리는_해당_파일의_자리로만_열린다:
-    """attach_dir 전체를 readable_dirs 에 넣으면 한 요청의 엔진이 그 뿌리를
-    나열해 다른 대화의 첨부까지 본다. 파이프라인은 이번 요청이 실제로 받은
-    파일의 부모 디렉터리만 넣어야 한다 (코덱스 8차 리뷰, sca-h2dr)."""
+    """Putting the whole attach_dir in readable_dirs lets one request's engine list
+    the root and read other conversations' attachments. Only the parent directory
+    of the files this request received belongs there.
+    """
 
     def test_첨부_파일의_부모_디렉터리가_요청에_실린다(self, tmp_path: Path) -> None:
         parent = tmp_path / "attach" / "1700000001.000100"
@@ -1672,10 +1677,10 @@ class Test첨부_디렉터리는_해당_파일의_자리로만_열린다:
 
 
 class Test링크된스레드:
-    """본문에 걸린 슬랙 링크의 스레드가 실제 요청 프롬프트에 들어가는가.
+    """Does the thread behind a Slack link in the body reach the request prompt?
 
-    시스템 프롬프트가 아니라 요청 프롬프트여야 한다. codex 는 이어받기 요청에
-    시스템 프롬프트를 안 붙이므로, 거기 두면 스레드의 두 번째 요청부터 사라진다.
+    It has to be the request prompt, not the system prompt: codex sends no system
+    prompt on a resume, so there it would vanish from the second request on.
     """
 
     def test_링크된_스레드를_요청_프롬프트에_붙인다(self) -> None:
@@ -1695,8 +1700,9 @@ class Test링크된스레드:
         assert parts["runner"].calls[0].prompt
 
     def test_컨텍스트의_언퍼얼_첨부를_링크조회_콜백에_넘긴다(self) -> None:
-        """C39: 봇 미초대 채널 링크의 실시간 조회가 실패해도, 이벤트가 들고 온
-        미리보기 첨부로 본문을 복원할 수 있도록 콜백에 그대로 전달한다."""
+        """A live fetch fails for a channel the bot was never invited to, so the preview
+        attachment the event carried is passed through to restore the body.
+        """
         받은: dict[str, Any] = {}
 
         def 기록(text: str, self_channel: str, attachments: Any, as_owner: bool) -> str:
@@ -1718,8 +1724,9 @@ class Test링크된스레드:
         [("UOWNER", True), ("U_OTHER", False), ("", False)],
     )
     def test_소유자_턴만_사용자_세션_읽기를_켠다(self, user: str, expected: bool) -> None:
-        """D5 : 사용자 세션 읽기는 프로필 owner_user_id 본인 턴에서만 켠다.
-        controller_user_ids 는 GENERAL 이고 소유자 개인 세션을 쓰지 않는다."""
+        """User-session reading is only for the profile owner_user_id's own turn;
+        controller_user_ids are GENERAL and do not use the owner's private session.
+        """
         받은: list[bool] = []
 
         def 기록(text: str, self_channel: str, attachments: Any, as_owner: bool) -> str:
@@ -1732,10 +1739,11 @@ class Test링크된스레드:
 
 
 class Test가벼운맥락채널:
-    """light_context 채널은 비소유자 턴을 가벼운 작업 자리에서, 도메인 지식 없이
-    돌린다. 소유자는 늘 전체 자리를 쓴다(A11, 마메치 workdir_for bot.py:282).
+    """light_context channels run non-owner turns in a light workdir without domain
+    knowledge; the owner always gets the full workdir.
 
-    light_workdir 는 조직값이라 미설정이면 기능이 꺼진 채 전체 자리로 남는다.
+    light_workdir is an org-level value, so when it is unset the feature stays off
+    and the full workdir is used.
     """
 
     def _channels(self, tmp_path: Path, **over: Any) -> dict[str, ChannelConfig]:
@@ -1790,14 +1798,15 @@ class Test가벼운맥락채널:
         assert parts["runner"].calls[0].workdir == default.resolve()
 
     def test_가벼운_턴은_도메인_지식을_붙이지_않는다(self, tmp_path: Path) -> None:
-        """light turn 은 회사 도메인 지식을 떼어낸다. 소유자는 같은 채널(저장소
-        자리)에서 도메인을 받는다 — 둘을 한 테스트로 대비한다."""
+        """A light turn drops company domain knowledge. The owner gets domain knowledge
+        in the same channel, so both run in one test.
+        """
         light = tmp_path / "light"
         comp = FakeComposer()
         pipeline, _ = build_pipeline(
             responses=[ok_response(), ok_response()],
-            # 홈 밖 저장소 자리라 소유자에겐 도메인이 붙는 조건이다. (테스트 홈은
-            # tmp_path 로 격리되므로 그 밖의 절대경로를 쓴다. 파일을 열지는 않는다.)
+            # A repo workdir outside home is the condition for owner domain knowledge. The
+            # test home is isolated under tmp_path, so an absolute path outside it is used.
             channels=self._channels(tmp_path, workdir=Path("/srv/repo")),
             default_workdir=tmp_path / "work",
             light_workdir=light,
@@ -1806,14 +1815,14 @@ class Test가벼운맥락채널:
         pipeline.handle(make_ctx(user="UOWNER"))
         pipeline.handle(make_ctx(user="U1", ts="1700000002.000200",
                                  thread_ts="1700000002.000200"))
-        assert comp.contexts[0].include_domain is True   # 소유자
-        assert comp.contexts[1].include_domain is False  # 비소유자 light turn
+        assert comp.contexts[0].include_domain is True
+        assert comp.contexts[1].include_domain is False
 
 
 class Test엔진발급세션ID:
-    """엔진이 돌려준 세션 ID 를 매핑에 반영하는가.
+    """Is the session ID the engine returned applied to the mapping?
 
-    반영하지 않으면 다음 요청이 엔진이 모르는 ID 로 이어받기를 시도한다.
+    If it is not, the next request resumes with an ID the engine does not know.
     """
 
     def test_응답의_세션ID를_반영한다(self) -> None:
@@ -1826,11 +1835,11 @@ class Test엔진발급세션ID:
         assert decision.session_id == "엔진발급"
 
     def test_실패한_응답의_세션ID는_반영하지_않는다(self) -> None:
-        """성공한 뒤에만 저장한다. 원본과 같다 — 실패한 실행이 발급한 ID 를
-        다음 요청의 이어받기에 쓰면 그 요청도 같이 깨진다.
+        """Store only after success: an ID issued by a failed run breaks the next request
+        as well.
 
-        실패는 새 세션 재시도를 부르므로 매핑의 ID 자체는 바뀐다. 확인하는
-        것은 그 값이 실패한 응답이 들고 온 ID 가 아니라는 것이다.
+        A failure triggers a new-session retry, so the mapped ID does change; what is
+        checked is that it is not the ID the failed response carried.
         """
         broken = replace(fail_response(), session_id="실패응답ID")
         pipeline, parts = build_pipeline(responses=[broken, broken])
@@ -1843,7 +1852,6 @@ class Test엔진발급세션ID:
 
 
 class Fake늦은추가말:
-    """스레드 아래로 새로 달린 말을 캔 값으로 돌려준다."""
 
     def __init__(self, addendum: str = "", latest: str | None = None) -> None:
         self.addendum = addendum
@@ -1856,9 +1864,9 @@ class Fake늦은추가말:
 
 
 class Test발송전재확인:
-    """답을 만드는 사이 스레드에 달린 말을 담아 다시 내는가.
+    """Are messages added while the answer was built folded in and answered again?
 
-    안 담으면 이미 지나간 물음에 답하는 결과가 그대로 올라간다.
+    Without that, a result that answers a question already moved past goes up.
     """
 
     def test_새_말이_있으면_다시_실행해_그_답을_올린다(self) -> None:
@@ -1878,8 +1886,9 @@ class Test발송전재확인:
         assert len(parts["runner"].calls) == 1
 
     def test_반영본이_침묵이면_첫_답을_그대로_올린다(self) -> None:
-        """새 말을 담아 다시 돌렸더니 모델이 답하지 않기로 했다면, 첫 답은
-        이미 만들어 둔 것이므로 그대로 올린다. 표식을 올리지 않는다."""
+        """If the rerun that folds the new message in comes back silent, the first answer
+        is already built, so post it and do not send the marker.
+        """
         from slack_cli_agent.prompt.sections import SILENT_MARK
 
         checker = Fake늦은추가말("새 말", "1700000009.000000")
@@ -1950,7 +1959,7 @@ class Test발송전재확인:
 
 
 class Fake물음생존:
-    """캔 값으로 물음의 생존을 돌려준다 (True 살아있음, False 지워짐, None 모름)."""
+    """Canned liveness of the question (True alive, False deleted, None unknown)."""
 
     def __init__(self, verdict: bool | None) -> None:
         self.verdict = verdict
@@ -1962,10 +1971,10 @@ class Fake물음생존:
 
 
 class Test발송직전물음생존확인:
-    """답을 올리기 직전, 물음이 아직 그 스레드에 있는지 본다 (C34).
+    """Right before posting, check the question is still in that thread.
 
-    지워졌으면 답을 올리지 않는다. 접수 때 잡은 좌표가 이미 남의
-    스레드라 답만 덩그러니 남기 때문이다.
+    If it was deleted the answer is not posted: the coordinates taken at receipt
+    now point at someone else's thread, leaving the answer stranded.
     """
 
     def test_물음이_지워졌으면_답을_올리지_않는다(self) -> None:
@@ -1975,7 +1984,7 @@ class Test발송직전물음생존확인:
         )
         pipeline.handle(make_ctx())
         assert parts["publisher"].posted == []
-        assert checker.calls  # 확인은 실제로 호출됐다
+        assert checker.calls
 
     def test_지워졌을_때_origin_deleted로_기록한다(self) -> None:
         pipeline, parts = build_pipeline(
@@ -1987,7 +1996,7 @@ class Test발송직전물음생존확인:
         )
 
     def test_지워져_올리지_않아도_턴은_성공으로_집계한다(self) -> None:
-        """엔진은 돌았고 토큰도 썼다. 발송만 보류했을 뿐 턴 자체는 기록한다."""
+        """The engine ran and spent tokens. Only the posting was withheld."""
         pipeline, parts = build_pipeline(
             responses=[ok_response("답")], origin_alive=Fake물음생존(False),
         )
@@ -2003,7 +2012,7 @@ class Test발송직전물음생존확인:
         assert parts["publisher"].posted[-1]["text"] == "답"
 
     def test_확인_실패_None은_보류하지_않고_올린다(self) -> None:
-        """조회 실패를 삭제로 읽으면 멀쩡한 답을 버린다. None 은 발송한다."""
+        """Reading a lookup failure as a deletion throws a good answer away; None posts."""
         pipeline, parts = build_pipeline(
             responses=[ok_response("답")], origin_alive=Fake물음생존(None),
         )
@@ -2011,7 +2020,7 @@ class Test발송직전물음생존확인:
         assert parts["publisher"].posted[-1]["text"] == "답"
 
     def test_확인기가_없으면_평소대로_올린다(self) -> None:
-        """프로필에 배선이 없으면 발송 보류 없이 그대로 올린다 (degrade)."""
+        """With nothing wired in the profile, post as usual without withholding."""
         pipeline, parts = build_pipeline(responses=[ok_response("답")])
         pipeline.handle(make_ctx())
         assert parts["publisher"].posted[-1]["text"] == "답"
@@ -2028,7 +2037,9 @@ class Fake도구게시합침:
 
 
 class Test파일게시메시지에답합치기:
-    """도구가 파일을 올린 턴은 답을 그 메시지에 합쳐 답이 하나만 남는다 (2026-11-06)."""
+    """When a tool uploaded a file this turn, the answer is merged into that message
+    so only one answer remains.
+    """
 
     def test_합쳤으면_새로_올리지_않는다(self) -> None:
         merger = Fake도구게시합침("1700000000.000999")
@@ -2049,7 +2060,9 @@ class Test파일게시메시지에답합치기:
 
 
 class Fake감시큐:
-    """등록만 기록하는 대역. 실제 계약은 `reliability.watchjobs.WatchJobPort`."""
+    """Stub that only records enqueues; the real contract is
+    `reliability.watchjobs.WatchJobPort`.
+    """
 
     def __init__(self, fail: bool = False) -> None:
         self.enqueued: list[dict[str, Any]] = []
@@ -2078,10 +2091,10 @@ class Fake감시큐:
 
 
 class Test감시등록:
-    """[[WATCH:]] 태그를 실제 감시 큐에 등록하는 경로.
+    """The path that puts a [[WATCH:]] tag on the real watch queue.
 
-    가드가 태그를 뽑아내도 그 값을 큐에 넣지 않으면, 지켜보겠다는 답만 나가고
-    실제로는 아무도 다시 확인하지 않는다.
+    If the guard extracts the tag but the value never reaches the queue, only the
+    promise to watch goes out and nobody actually checks again.
     """
 
     def test_감시태그가있으면_큐에등록된다(self, tmp_path: Path) -> None:
@@ -2095,8 +2108,9 @@ class Test감시등록:
         assert [항목["condition"] for 항목 in 큐.enqueued] == ["배포 파이프라인 완료 여부"]
 
     def test_등록건에_채널과스레드와발신메시지가담긴다(self, tmp_path: Path) -> None:
-        """확인은 등록보다 한참 뒤 다른 프로세스에서 일어난다. 그때 다시 구할 수
-        없는 값은 등록 시점에 적어야 한다."""
+        """The check happens much later in another process. A value that cannot be
+        obtained then has to be written at enqueue time.
+        """
         큐 = Fake감시큐()
         pipeline, _deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
@@ -2111,8 +2125,9 @@ class Test감시등록:
         assert 항목["msg_ts"] == "1700000009.000999"
 
     def test_요청이_돌던_자리가_함께저장된다(self, tmp_path: Path) -> None:
-        """확인 턴은 등록보다 한참 뒤 다른 프로세스에서 돈다. 그 사이 채널 설정의
-        workdir 이 바뀌면 지금 설정으로 다시 계산한 자리에는 결과 파일이 없다."""
+        """The check turn runs much later in another process. If the channel's workdir
+        changed meanwhile, the path recomputed from current settings has no result file.
+        """
         큐 = Fake감시큐()
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
@@ -2123,8 +2138,9 @@ class Test감시등록:
         assert 큐.enqueued[0]["workdir"] == str(deps["runner"].calls[0].workdir)
 
     def test_상대경로로_설정해도_절대경로로_저장된다(self, tmp_path: Path) -> None:
-        """확인 턴은 다른 프로세스에서 돈다. 그 프로세스의 현재 디렉터리가 다르면
-        같은 상대 경로가 다른 자리를 가리킨다 (코덱스 검토)."""
+        """The check turn runs in another process. If its current directory differs, the
+        same relative path points somewhere else.
+        """
         큐 = Fake감시큐()
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
@@ -2138,8 +2154,9 @@ class Test감시등록:
         assert deps["runner"].calls[0].workdir == 저장값
 
     def test_결과파일이름을_코드가_발급해_프롬프트와_등록에_같이_쓴다(self, tmp_path: Path) -> None:
-        """모델이 이름을 정하면 두 감시가 같은 파일을 쓸 수 있고, 확인 턴도
-        어느 파일을 볼지 모른다 (sca-17p)."""
+        """If the model picks the name, two watches can write the same file and the check
+        turn does not know which file to read.
+        """
         큐 = Fake감시큐()
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
@@ -2152,7 +2169,7 @@ class Test감시등록:
         assert 큐.enqueued[0]["run_id"] == "fixed-run-id"
 
     def test_요청마다_다른_이름을_발급한다(self, tmp_path: Path) -> None:
-        """고정값을 내면 동시에 도는 감시 두 건이 같은 파일에 쓴다."""
+        """A fixed value makes two concurrent watches write to the same file."""
         큐 = Fake감시큐()
         번호 = iter(["첫", "둘"])
         pipeline, _deps = build_pipeline(
@@ -2169,8 +2186,9 @@ class Test감시등록:
         assert [항목["run_id"] for 항목 in 큐.enqueued] == ["첫", "둘"]
 
     def test_새_세션_재시도는_새_이름을_받는다(self, tmp_path: Path) -> None:
-        """첫 호출이 이미 백그라운드 명령을 띄운 뒤 실패했을 수 있다. 같은
-        이름으로 재시도하면 두 프로세스가 한 파일에 쓴다 (코덱스 검토)."""
+        """The first call may have launched the background command before failing.
+        Retrying under the same name makes two processes write one file.
+        """
         큐 = Fake감시큐()
         번호 = iter(["첫", "둘"])
         pipeline, deps = build_pipeline(
@@ -2190,8 +2208,9 @@ class Test감시등록:
         (자리 / f"{run_id}.out").write_text("", encoding="utf-8")
 
     def test_세션_리셋_전_시도가_띄운_작업을_감시한다(self, tmp_path: Path) -> None:
-        """새 세션은 첫 시도가 띄운 작업을 모른다. 재시도 이름만 보면 첫 시도의
-        결과 파일은 아무도 읽지 않는다 (C14)."""
+        """A new session does not know what the first attempt launched. Watching only the
+        retry name leaves the first attempt's result file unread.
+        """
         큐 = Fake감시큐()
         self._띄운_흔적(tmp_path, "첫")
         번호 = iter(["첫", "둘"])
@@ -2208,8 +2227,9 @@ class Test감시등록:
     def test_세션_리셋_뒤_태그만_있으면_첫_시도_결과_파일로_등록한다(
         self, tmp_path: Path,
     ) -> None:
-        """재시도가 아무것도 띄우지 않고 태그만 남기면, 재시도 이름의 결과
-        파일은 끝내 생기지 않아 확인 턴이 NOT_LAUNCHED 만 읽는다."""
+        """If the retry launches nothing and only leaves a tag, the file named for the
+        retry never appears and the check turn reads only NOT_LAUNCHED.
+        """
         큐 = Fake감시큐()
         self._띄운_흔적(tmp_path, "첫")
         번호 = iter(["첫", "둘"])
@@ -2224,7 +2244,9 @@ class Test감시등록:
         assert 큐.enqueued[0]["condition"] == "작업"
 
     def test_세션_리셋_재시도_프롬프트에_앞선_작업을_알린다(self, tmp_path: Path) -> None:
-        """새 세션이 같은 작업을 다시 띄우면 DAG 트리거 같은 작업이 두 번 실행된다."""
+        """If the new session launches the same job again, jobs like a DAG trigger run
+        twice.
+        """
         self._띄운_흔적(tmp_path, "첫")
         번호 = iter(["첫", "둘"])
         pipeline, deps = build_pipeline(
@@ -2250,7 +2272,9 @@ class Test감시등록:
         assert "다시 시작하지" not in deps["runner"].calls[1].prompt
 
     def test_재시도도_띄웠으면_재시도_결과_파일을_감시한다(self, tmp_path: Path) -> None:
-        """안내에도 재시도가 다시 띄웠으면 새 결과 파일이 이번 답의 근거다."""
+        """Even with the notice, if the retry launched again the new result file is what
+        this answer rests on.
+        """
         큐 = Fake감시큐()
         self._띄운_흔적(tmp_path, "첫")
         self._띄운_흔적(tmp_path, "둘")
@@ -2265,7 +2289,9 @@ class Test감시등록:
         assert [작업["run_id"] for 작업 in 큐.enqueued] == ["둘"]
 
     def test_기본_생성기는_요청마다_다른_값을_낸다(self, tmp_path: Path) -> None:
-        """주입한 값의 전달만 보면 기본 생성기가 상수로 회귀해도 안 걸린다."""
+        """Checking only that an injected value is passed through would miss a default
+        generator that regressed to a constant.
+        """
         큐 = Fake감시큐()
         pipeline, _deps = build_pipeline(
             responses=[
@@ -2281,7 +2307,7 @@ class Test감시등록:
         assert all(이름들) and len(set(이름들)) == 2
 
     def test_요청자권한이_함께저장된다(self, tmp_path: Path) -> None:
-        """확인 프롬프트를 어느 권한으로 실행할지가 등록 시점에 정해진다."""
+        """Which authority the check prompt runs under is fixed at enqueue time."""
         큐 = Fake감시큐()
         pipeline, _deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
@@ -2292,8 +2318,9 @@ class Test감시등록:
         assert 큐.enqueued[0]["trust"] is TrustLevel.OWNER
 
     def test_등록되면_감시중이라고_결과에_적는다(self, tmp_path: Path) -> None:
-        """워커가 이 값으로 감시 표식을 고른다. 완료 표식을 달면 미완료 복구
-        대상에서 빠져 캐치업이 다시 보지 않는다."""
+        """The worker picks the watch reaction from this value. A done reaction drops the
+        message from unfinished-recovery, so catch-up never looks at it again.
+        """
         큐 = Fake감시큐()
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
@@ -2319,7 +2346,7 @@ class Test감시등록:
         assert "watch" not in [이름 for 이름, _채널, _ts in deps["reactions"].events]
 
     def test_큐를안주면_태그가있어도_그대로완료처리된다(self, tmp_path: Path) -> None:
-        """큐 없이 조립한 경우다. 등록만 안 할 뿐 발신은 그대로 끝나야 한다."""
+        """Assembled without a queue: only the enqueue is skipped, posting still finishes."""
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
             guards=[WatchPromiseGuard()], tmp_path=tmp_path,
@@ -2330,8 +2357,9 @@ class Test감시등록:
         assert deps["publisher"].posted[-1]["text"] == "네"
 
     def test_등록이실패해도_발신결과를뒤집지않는다(self, tmp_path: Path) -> None:
-        """답은 이미 나갔다. 등록 실패로 요청 전체를 실패로 적으면 워커가 그
-        요청을 재시도해 같은 답이 두 번 올라간다."""
+        """The answer is already out. Recording the whole request as failed makes the
+        worker retry it and the same answer goes up twice.
+        """
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")],
             guards=[WatchPromiseGuard()], watch_queue=Fake감시큐(fail=True), tmp_path=tmp_path,
@@ -2353,10 +2381,7 @@ class Test감시등록:
 
 
 class Test감시기한:
-    """`[[WATCH@YYYY-MM-DD: ...]]` 의 날짜가 등록 시점에 due_at 으로 넘어간다.
-
-    bot.py:10769-10783 의 watch_due_at 과 같은 뜻 — 그날 09시 KST.
-    """
+    """The date in `[[WATCH@YYYY-MM-DD: ...]]` becomes due_at at enqueue time."""
 
     def test_기한이_있으면_due_at으로_변환돼_등록된다(self, tmp_path: Path) -> None:
         from datetime import datetime
@@ -2385,9 +2410,9 @@ class Test감시기한:
         assert 큐.enqueued[0]["due_at"] is None
 
     def test_달력에_없는_날짜는_기한_없이_등록한다(self, tmp_path: Path) -> None:
-        """자릿수는 맞지만 존재하지 않는 날짜(13월)는 WATCH_RE 는 통과하지만
-        watch_due_at 변환에서 실패한다. 등록 자체는 그대로 진행된다
-        (bot.py:10781-10783 과 동일하게 기한만 버린다)."""
+        """A well-formed but nonexistent date (month 13) passes WATCH_RE and fails the
+        due_at conversion. Only the due date is dropped; the enqueue itself proceeds.
+        """
         큐 = Fake감시큐()
         pipeline, _deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH@2026-13-40: 배포 완료 여부]]")],
@@ -2400,11 +2425,11 @@ class Test감시기한:
 
 
 class Test엔진호출경로:
-    """파이프라인이 실행기를 직접 부르지 않는가.
+    """Does the pipeline avoid calling the runner directly?
 
-    `EngineRunner.run(engine, request)` 를 직접 부르면 폴백이 설정돼 있어도
-    `FallbackEngine.run()` 이 안 불린다. 한도 소진 때 대체 엔진 전환과 상태
-    기록이 통째로 건너뛰어진다. 파이프라인은 실행 부품 하나만 봐야 한다.
+    Calling `EngineRunner.run(engine, request)` directly skips `FallbackEngine.run()`
+    even with a fallback configured, so engine switching and state recording on a
+    usage limit are skipped entirely. The pipeline must see one invoker only.
     """
 
     def test_요청이_주입한_호출부품을_거친다(self, tmp_path: Path) -> None:
@@ -2430,7 +2455,7 @@ class Test엔진호출경로:
         assert len(받은요청) == 1
 
     def test_다시쓰기도_같은_부품을_거친다(self, tmp_path: Path) -> None:
-        """재호출만 실행기를 직접 부르면 그 경로에서 전환이 안 일어난다."""
+        """If only the rerun calls the runner directly, no switching happens on that path."""
         import inspect
 
         from slack_cli_agent.core import pipeline as 파이프라인모듈
@@ -2442,7 +2467,6 @@ class Test엔진호출경로:
 
 
 class FakeResponseArchive:
-    """기록 호출을 모은다. 원한다면 기록 시도 자체를 실패시킨다."""
 
     def __init__(self, fail: bool = False) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -2456,7 +2480,7 @@ class FakeResponseArchive:
 
 
 def test_올린_응답을_채널_이름으로_기록한다():
-    """학습 배치가 이 기록을 읽는다. 안 남기면 그날 배울 자료가 없다."""
+    """A training batch reads this archive; with nothing recorded it has no material."""
     archive = FakeResponseArchive()
     pipeline, _ = build_pipeline(
         responses=[ok_response("최종 답변")],
@@ -2479,7 +2503,6 @@ def test_올린_응답을_채널_이름으로_기록한다():
 
 
 def test_flat_reply_채널은_게시자에_flat을_참으로_넘긴다():
-    # flat_reply 채널은 publisher.post(flat=True) 로 스레드 없이 올린다.
     pipeline, deps = build_pipeline(
         responses=[ok_response("답변")],
         channels={"C1": ChannelConfig(channel_id="C1", name="피드", flat_reply=True)},
@@ -2498,13 +2521,14 @@ def test_일반_채널은_게시자에_flat을_거짓으로_넘긴다():
 
 
 def test_기록한_소요_시간은_엔진_보고값이_아니라_파이프라인_측정값이다():
-    """codex 는 elapsed=0.0 을 고정으로 보고한다(응답이 진짜로 즉시 끝난 게
-    아니라 그 엔진이 값을 안 채우는 것). audit 기록은 파이프라인이 잰 벽시계
-    시간을 쓰므로, archive 도 같은 값을 써야 두 기록이 대조 가능하다."""
+    """codex always reports elapsed=0.0 instead of filling the value in. The audit
+    record uses the pipeline's own wall-clock time, so the archive has to use the
+    same value for the two records to be comparable.
+    """
     archive = FakeResponseArchive()
     clock = iter([1000.0, 1007.52])
     pipeline, _ = build_pipeline(
-        responses=[ok_response()],  # 응답 자체는 elapsed=1.5 를 보고한다
+        responses=[ok_response()],
         response_archive=archive,
         now=lambda: next(clock),
     )
@@ -2524,7 +2548,7 @@ def test_채널_설정이_없으면_채널_ID_로_기록한다():
 
 
 def test_DM_은_한_슬러그로_기록한다():
-    """개인 대화마다 지식 파일과 아카이브가 갈리면 안 된다 (bot.py:133)."""
+    """A separate knowledge file and archive per DM would split them apart."""
     archive = FakeResponseArchive()
     pipeline, _ = build_pipeline(responses=[ok_response()], response_archive=archive)
 
@@ -2534,7 +2558,7 @@ def test_DM_은_한_슬러그로_기록한다():
 
 
 def test_knowledge_별칭이_기록_슬러그가_된다():
-    """지식을 함께 쓰는 짝은 아카이브도 같은 자리에 쌓인다."""
+    """Pairs that share knowledge archive to the same place."""
     archive = FakeResponseArchive()
     pipeline, _ = build_pipeline(
         responses=[ok_response()],
@@ -2548,7 +2572,9 @@ def test_knowledge_별칭이_기록_슬러그가_된다():
 
 
 def test_knowledge_별칭도_프롬프트_조립에_간다():
-    """아카이브만 맞고 지식 선택이 어긋나면 별칭을 적은 뜻이 없다."""
+    """If only the archive matches, writing the alias has no effect on knowledge
+    selection.
+    """
     composer = FakeComposer()
     pipeline, _ = build_pipeline(
         responses=[ok_response()],
@@ -2562,7 +2588,9 @@ def test_knowledge_별칭도_프롬프트_조립에_간다():
 
 
 def test_DM_은_프롬프트_조립에도_같은_슬러그로_간다():
-    """아카이브만 맞고 지식 선택이 어긋나면 답이 그 채널 것이 아니게 된다."""
+    """If only the archive matches and knowledge selection diverges, the answer is
+    not that channel's.
+    """
     composer = FakeComposer()
     pipeline, _ = build_pipeline(responses=[ok_response()], composer=composer)
 
@@ -2572,7 +2600,9 @@ def test_DM_은_프롬프트_조립에도_같은_슬러그로_간다():
 
 
 def test_기록에_실패해도_응답은_그대로_나간다():
-    """기록은 이미 끝난 요청의 부가 자료다. 그것 때문에 답을 버리지 않는다."""
+    """The archive is extra material for a request that already finished; the answer
+    is not thrown away for it.
+    """
     archive = FakeResponseArchive(fail=True)
     publisher = FakePublisher()
     pipeline, _ = build_pipeline(
@@ -2586,7 +2616,9 @@ def test_기록에_실패해도_응답은_그대로_나간다():
 
 
 def test_침묵한_요청은_기록하지_않는다():
-    """올린 응답이 없다. 빈 본문을 남기면 배치가 그것을 자료로 읽는다."""
+    """There is no posted response. An empty body would be read as material by the
+    batch.
+    """
     archive = FakeResponseArchive()
     pipeline, _ = build_pipeline(
         responses=[ok_response(SILENT_MARK)], response_archive=archive
@@ -2607,14 +2639,16 @@ def test_엔진이_실패하면_기록하지_않는다():
 
 
 class Test띄운_작업은_태그가_없어도_등록된다:
-    """실측 2026-09-17 : 백그라운드는 띄우고 [[WATCH:]] 를 안 내서, 작업이
-    끝나고 종료 상태까지 남았는데 스레드에 아무 보고도 안 갔다. 완료 보고가
-    모델의 태그 협조에 달려 있던 것이 원인이다. 코드가 발급한 이름으로 실제
-    파일이 생겼는지는 코드가 직접 본다 (sca-pq5).
+    """A background job can be launched without any [[WATCH:]] tag, and then it
+    finishes with nothing reported to the thread. Completion reporting must not
+    depend on the model's tag, so the code checks itself whether the file it named
+    was created.
     """
 
     def _띄운_흔적(self, tmp_path: Path, run_id: str = "고정아이디") -> None:
-        """결과 파일이 증거다. 셸 리다이렉션이 nohup 실행 즉시 만든다."""
+        """The result file is the evidence; shell redirection creates it the moment nohup
+        starts.
+        """
         자리 = tmp_path / ".watch-out"
         자리.mkdir(exist_ok=True)
         (자리 / f"{run_id}.out").write_text("", encoding="utf-8")
@@ -2646,7 +2680,7 @@ class Test띄운_작업은_태그가_없어도_등록된다:
         assert outcome.watching is False
 
     def test_태그와_흔적이_둘_다여도_한_번만_등록한다(self, tmp_path: Path) -> None:
-        """두 번 등록되면 같은 결과 파일에 감시가 둘 붙어 보고도 둘 나간다."""
+        """Enqueueing twice puts two watches on one result file and sends two reports."""
         큐 = Fake감시큐()
         self._띄운_흔적(tmp_path)
         pipeline, _deps = build_pipeline(
@@ -2659,7 +2693,7 @@ class Test띄운_작업은_태그가_없어도_등록된다:
         assert len(큐.enqueued) == 1
 
     def test_태그가_있으면_그_문구를_쓴다(self, tmp_path: Path) -> None:
-        """모델이 무엇을 지켜보는지 적었으면 그것이 더 정확하다."""
+        """If the model wrote down what it is watching, that is the more precise text."""
         큐 = Fake감시큐()
         self._띄운_흔적(tmp_path)
         pipeline, _deps = build_pipeline(
@@ -2672,9 +2706,10 @@ class Test띄운_작업은_태그가_없어도_등록된다:
         assert 큐.enqueued[0]["condition"] == "배포 상태"
 
     def test_태그가_없으면_고정_문구로_등록한다(self, tmp_path: Path) -> None:
-        """감시 조건은 확인 턴 프롬프트에 지시문으로 들어간다. 사용자 입력을
-        거기에 그대로 넣으면 그 안의 문장이 확인 턴의 지시가 된다. 무엇을 한
-        작업인지는 결과 파일에서 읽으므로 원문이 필요 없다 (코덱스 검토)."""
+        """The watch condition goes into the check turn's prompt as an instruction, so
+        user text placed there becomes that turn's instruction. What the job did is
+        read from the result file, so the original text is not needed.
+        """
         큐 = Fake감시큐()
         self._띄운_흔적(tmp_path)
         pipeline, _deps = build_pipeline(
@@ -2693,9 +2728,10 @@ class Test띄운_작업은_태그가_없어도_등록된다:
 
 
 class Test감시_위임을_결과로_알린다:
-    """표식을 정하는 자리가 파이프라인과 워커 둘이다. 워커는 ok 인 결과를
-    전부 완료로 표시하므로, 감시 위임을 결과에 담지 않으면 여기서 단 감시
-    표식이 곧바로 덮인다 (sca-5sb)."""
+    """Both the pipeline and the worker decide reactions, and the worker marks every
+    ok result done, so a watch handover left out of the result has its watch
+    reaction overwritten right away.
+    """
 
     def test_등록되면_watching이_참이다(self, tmp_path: Path) -> None:
         pipeline, _deps = build_pipeline(
@@ -2712,8 +2748,9 @@ class Test감시_위임을_결과로_알린다:
         assert pipeline.handle(make_ctx()).watching is False
 
     def test_등록에_실패하면_watching이_거짓이다(self, tmp_path: Path) -> None:
-        """큐가 터졌으면 아무도 지켜보지 않는다. 감시 표식을 남기면 그 메시지는
-        영영 미완료로 남는다."""
+        """If the queue blew up nobody is watching. A watch reaction would leave that
+        message unfinished forever.
+        """
         pipeline, _deps = build_pipeline(
             responses=[ok_response(body="네\n\n[[WATCH: 배포 상태]]")],
             guards=[WatchPromiseGuard()], watch_queue=Fake감시큐(fail=True), tmp_path=tmp_path,
@@ -2735,8 +2772,9 @@ class _도구정책:
 
 
 class Test실행_보장_요구를_세운다:
-    """부품은 runner 에 있는데 요구를 세우는 곳이 없어 운영에서 한 번도
-    발동하지 않았다 (sca-98k)."""
+    """The enforcing part lives in the runner, but it only fires if something sets
+    the requirement.
+    """
 
     def _요청(self, tmp_path: Path, tools: tuple[str, ...], **채널설정: Any) -> EngineRequest:
         channels = {"C1": ChannelConfig(channel_id="C1", **채널설정)} if 채널설정 else {}
@@ -2762,8 +2800,9 @@ class Test실행_보장_요구를_세운다:
 
 
 class Test요청_상관관계_키:
-    """capability 기록은 실행 시도마다 남는다. 폴백·재시도가 별도 이벤트로
-    섞이면 요청 단위 집계가 안 된다 (sca-4ol)."""
+    """capability records are written per execution attempt. If fallback and retry
+    mix in as separate events, there is no per-request aggregation.
+    """
 
     def test_요청마다_상관관계_키가_붙는다(self, tmp_path: Path) -> None:
         pipeline, parts = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -2790,7 +2829,7 @@ class _지식을_싣는_조립기(FakeComposer):
 
 
 class Test검수용_지식이_요청에_실린다:
-    """Stop 훅 검수가 이번 턴 지침에 실린 지식을 근거로 읽는다 (2026-11-10)."""
+    """The Stop hook review reads the knowledge carried in this turn's instructions."""
 
     def test_조립기가_낸_지식_본문이_요청에_실린다(self, tmp_path: Path) -> None:
         pipeline, parts = build_pipeline(
@@ -2808,8 +2847,9 @@ class Test검수용_지식이_요청에_실린다:
 
 
 class Test감시_안내가_실제_결과_자리를_받는다:
-    """안내문의 자리와 리더가 읽는 자리를 잇는 것은 파이프라인이다. 시험이
-    손으로 치환하면 이 연결이 끊겨도 통과한다 (sca-vokt 리뷰 지적)."""
+    """Linking the path in the notice to the path the reader reads is the pipeline's
+    job. A test that substitutes it by hand passes even when that link breaks.
+    """
 
     def test_조립_맥락이_리더의_자리를_그대로_받는다(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -2820,8 +2860,10 @@ class Test감시_안내가_실제_결과_자리를_받는다:
 
 
 class Test실제로_돈_모델을_기록에_남긴다:
-    """엔진이 값을 채워도 감사 기록에 안 들어가면 트러블슈팅 표의 '실제' 칸이
-    영영 비어 있다. review/base.py:53 이 그 기록을 읽는다 (sca-asrp)."""
+    """If the engine fills the value but it never reaches the audit record, the
+    'actual' column of the troubleshooting table stays empty forever. review/base.py
+    reads that record.
+    """
 
     def test_기록에_model_actual_이_들어간다(self, tmp_path: Path) -> None:
         응답 = replace(ok_response(), model_actual="claude-haiku-4-5")
@@ -2832,8 +2874,9 @@ class Test실제로_돈_모델을_기록에_남긴다:
         assert 기록["model_actual"] == "claude-haiku-4-5"
 
     def test_요청_모델_칸은_요청값_그대로다(self, tmp_path: Path) -> None:
-        """실제 모델이 요청과 달라도 요청 칸은 안 바뀐다. 둘이 한 칸을 쓰면
-        무엇을 시켰는지가 사라진다."""
+        """The requested-model column stays as requested even when the actual differs.
+        Sharing one column loses what was asked for.
+        """
         응답 = replace(ok_response(), model_actual="claude-haiku-4-5")
         pipeline, deps = build_pipeline(responses=[응답], tmp_path=tmp_path)
         pipeline.handle(make_ctx(user="U1"))
@@ -2842,7 +2885,7 @@ class Test실제로_돈_모델을_기록에_남긴다:
         assert 기록["model"] == "model-general"
 
     def test_모르면_키를_안_넣는다(self, tmp_path: Path) -> None:
-        """비어 있는 값을 넣으면 '요청과 같았다' 와 '몰랐다' 가 안 갈린다."""
+        """An empty value blurs 'same as requested' and 'unknown'."""
         응답 = replace(ok_response(), model_actual=None)
         pipeline, deps = build_pipeline(responses=[응답], tmp_path=tmp_path)
         pipeline.handle(make_ctx(user="U1"))
@@ -2850,8 +2893,9 @@ class Test실제로_돈_모델을_기록에_남긴다:
         assert "model_actual" not in deps["audit"].records[-1]
 
     def test_침묵한_요청도_남긴다(self, tmp_path: Path) -> None:
-        """침묵 경로는 기록만 남고 게시가 없다. 그 자리만 빠지면 그 요청의
-        모델을 영영 모른다 (코덱스 리뷰 지적)."""
+        """The silent path only records and never posts. Leaving that one place out loses
+        that request's model for good.
+        """
         응답 = replace(
             ok_response(body=f"{SILENT_MARK} 답할 것이 없습니다"),
             model_actual="claude-haiku-4-5",
@@ -2870,8 +2914,9 @@ class Test실제로_돈_모델을_기록에_남긴다:
 
 
 class Test현재_발언의_화자를_프롬프트에_넘긴다:
-    """대화록이 비면 화자 표시가 전혀 없었고, 주어가 생략된 문장에서 화자와
-    수신자가 뒤집혀 읽혔다 (2026-09-21 자동운영 채널)."""
+    """With an empty transcript there was no speaker marker at all, and sentences
+    with an omitted subject were read with speaker and addressee swapped.
+    """
 
     def test_발신자와_시각을_실어_보낸다(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -2890,9 +2935,10 @@ class Test현재_발언의_화자를_프롬프트에_넘긴다:
 
 
 class Test이번_턴_본문은_멘션_원문을_둔다:
-    """지금 말 본문도 대화록 줄처럼 슬랙 원문 <@ID> 를 둔다. 불린 사람은 머리의
-    `-> 이름` 이 알린다. 본문에 이름을 넣으면 모델이 그 이름을 답에 옮겨 적어
-    링크도 알림도 없는 호출이 된다 (구 마메치 readable_mentions, bot.py:4577)."""
+    """The current message body keeps Slack's raw <@ID> like transcript lines do; who
+    was addressed is told by the `-> name` head. A readable name in the body gets
+    copied into the answer, making a mention with no link and no notification.
+    """
 
     def _프롬프트(self, deps: dict[str, Any]) -> str:
         return deps["runner"].calls[0].prompt
@@ -2913,12 +2959,13 @@ class Test이번_턴_본문은_멘션_원문을_둔다:
         )
         pipeline.handle(make_ctx(user="U1", text="<@U9> 확인해줘"))
 
-        # 첫 줄은 화자 머리다. 본문 줄이 원문 그대로인지를 본다
+        # The first line is the speaker head; what is checked is the body line.
         assert self._프롬프트(deps).strip().splitlines()[-1] == "<@U9> 확인해줘"
 
     def test_수신자_판정이_보는_원문은_안_바뀐다(self, tmp_path: Path) -> None:
-        """슬랙 정책이 원문으로 수신자를 가린다. 치환을 앞에 두면 그 판정이
-        깨져 남에게 한 말을 이 봇이 가져간다."""
+        """Slack's addressee policy reads the raw text. Substituting before that breaks
+        the decision and the bot takes over words said to someone else.
+        """
         ctx = make_ctx(user="U1", text="<@U9> 확인해줘")
         pipeline, _ = build_pipeline(
             responses=[ok_response()],
@@ -2932,8 +2979,9 @@ class Test이번_턴_본문은_멘션_원문을_둔다:
 
 
 class 이사중인채널:
-    """요청을 처리하는 사이에 슬러그가 바뀐 등록부. 첫 조회는 옛 이름,
-    그 뒤는 새 이름을 낸다."""
+    """Registry whose slug changes while the request is handled: the first lookup
+    returns the old name, later ones the new one.
+    """
 
     def __init__(self) -> None:
         self.calls = 0
@@ -2945,8 +2993,9 @@ class 이사중인채널:
 
 
 def test_요청_중_이사가_끝나면_새_슬러그로_기록한다():
-    """슬러그를 요청 시작에 고정하면 이사가 끝난 뒤에도 옛 경로에 다시 써서
-    방금 옮긴 디렉터리가 되살아난다(sca-8aow)."""
+    """Pinning the slug at request start writes to the old path after the move
+    finished, resurrecting the directory just moved away.
+    """
     archive = FakeResponseArchive()
     pipeline, _ = build_pipeline(
         responses=[ok_response("최종 답변")],
@@ -2960,8 +3009,9 @@ def test_요청_중_이사가_끝나면_새_슬러그로_기록한다():
 
 
 class Test모델별_사용량을_요청_기록에_남긴다:
-    """A14 : 요청 기록에 모델별 usage 와 엔진이 보고한 비용이 있어야 조언자
-    모델을 따로 집계한다."""
+    """Per-model usage and the cost the engine reported have to be in the request
+    record to aggregate advisor models separately.
+    """
 
     @staticmethod
     def _table(out: int, cost: float) -> dict[str, Any]:
@@ -2983,8 +3033,9 @@ class Test모델별_사용량을_요청_기록에_남긴다:
         json.dumps(deps["audit"].records[-1], ensure_ascii=False)
 
     def test_재실행이_있으면_마지막_호출의_누적표를_쓴다(self, tmp_path: Path) -> None:
-        """재실행은 같은 세션을 이어 쓰고 표는 세션 누적이다. 첫 호출 표를
-        남기면 재실행의 토큰이 기록에서 빠진다."""
+        """A rerun continues the same session and the table is cumulative. Keeping the
+        first call's table drops the rerun's tokens from the record.
+        """
         첫 = replace(ok_response("본문 " * 40), model_usage=self._table(100, 0.1))
         재 = replace(ok_response("고친 본문 " * 40), model_usage=self._table(150, 0.2))
         pipeline, deps = build_pipeline(
@@ -3011,8 +3062,9 @@ class Test모델별_사용량을_요청_기록에_남긴다:
         assert "model_usage" not in deps["audit"].records[-1]
 
     def test_표를_낸_세션을_함께_남긴다(self, tmp_path: Path) -> None:
-        """집계는 세션 안에서 직전 행을 뺀다. 실패한 실행이나 세션 초기화 뒤에는
-        행의 session_id 와 표의 세션이 다를 수 있다."""
+        """Aggregation subtracts the previous row within a session. After a failed run or
+        a session reset, the row's session_id and the table's session can differ.
+        """
         응답 = replace(ok_response(session_id="eng-s"), model_usage=self._table(1, 0.01))
         pipeline, deps = build_pipeline(responses=[응답], tmp_path=tmp_path)
         pipeline.handle(make_ctx(user="U1"))
@@ -3020,17 +3072,19 @@ class Test모델별_사용량을_요청_기록에_남긴다:
 
 
 class _HeaderComposer(FakeComposer):
-    """request_header 를 가진 조립기. 실물 SystemPromptComposer 와 같은 진입점이다."""
+    """Composer with request_header, the same entry point as the real
+    SystemPromptComposer.
+    """
 
     def request_header(self, ctx: Any) -> str:
         return f"[머리] ch={ctx.channel} ts={ctx.thread_ts} run={ctx.watch_run_id}"
 
 
 class Test요청값머리블록:
-    """요청마다 바뀌는 값은 사용자 프롬프트 앞머리에 붙는다 (S4 2회차).
+    """Values that change per request go at the head of the user prompt.
 
-    claude --resume 은 --append-system-prompt 를 무시한다. 시스템 프롬프트에
-    두면 이어지는 턴에 첫 턴 값이 남는다.
+    claude --resume ignores --append-system-prompt, so values left in the system
+    prompt keep the first turn's content on following turns.
     """
 
     def test_첫_턴과_이어지는_턴_모두_앞머리에_새_값이_붙는다(self, tmp_path: Path) -> None:
@@ -3087,7 +3141,9 @@ def test_소유자_턴은_검수_차단을_한_번으로_묶는다() -> None:
 
 
 class Test라우터_shadow_기록:
-    """요청 행에 규칙 라우터 결과를 남긴다. 기록 전용이라 처리 결과는 그대로다."""
+    """The rule router result is kept on the request row. It is record-only, so the
+    handling result is unchanged.
+    """
 
     def test_적중_결과가_요청_행에_남는다(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)

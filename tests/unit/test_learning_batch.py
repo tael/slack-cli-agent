@@ -419,9 +419,7 @@ if __name__ == "__main__":
 
 
 class Test한_채널만_실패한_날:
-    """A 성공 B 실패면 A 만 반영되고 B 의 실패는 알림에서 사라졌다. 완료 표식
-    때문에 B 는 다음 날에도 재시도되지 않아 그날 B 의 학습이 유실됐다(sca-b4o).
-    """
+    """A failed channel must stay retryable; the completion marker must not hide it."""
 
     def _배치(self, tmp_path: Path, analyzer: FakeAnalyzer, rec: Recorder | None = None):
         self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
@@ -471,9 +469,7 @@ class Test한_채널만_실패한_날:
         assert store.is_done(DAY) is True
 
     def test_복구_알림에_앞서_알린_채널_내용을_안_싣는다(self, tmp_path: Path) -> None:
-        """제안을 저장된 완료 결과 전체로 다시 조립하므로 그대로 알리면 앞
-        순회에서 이미 알린 채널이 한 번 더 나간다(sca-b4o 리뷰).
-        """
+        """Proposals are rebuilt from the full stored result, so already-notified channels would be sent twice."""
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
         batch, _store, rec = self._배치(tmp_path, analyzer)
         batch.run(DAY)
@@ -485,9 +481,7 @@ class Test한_채널만_실패한_날:
         assert "공지" not in rec.calls[-1]
 
     def test_발송이_실패하면_다음_순회가_다시_알린다(self, tmp_path: Path) -> None:
-        """이번 순회 결과만 알리면 발송이 실패한 채널의 학습이 영영 안 알려진다
-        (sca-b4o 리뷰).
-        """
+        """Notifying only this pass's results would never re-send a failed notification."""
         analyzer = FakeAnalyzer()
         rec = Recorder(result=False)
         batch, _store, _rec = self._배치(tmp_path, analyzer, rec)
@@ -500,9 +494,7 @@ class Test한_채널만_실패한_날:
         assert "공지" in rec.calls[-1]
 
     def test_반영이_늦게_성공하면_그것도_알린다(self, tmp_path: Path) -> None:
-        """앞 순회에서 반영이 실패했다가 다음 순회에 들어가면, 알린 채널이라는
-        이유로 조용히 완료되어 반영 사실이 안 알려진다(sca-b4o 리뷰).
-        """
+        """A late-succeeding apply must still be announced, not completed silently as already-notified."""
         class 늦는반영기:
             def __init__(self) -> None:
                 self.works = False
@@ -530,9 +522,7 @@ class Test한_채널만_실패한_날:
         assert "공지" in rec.calls[-1]
 
     def test_발송이_실패한_날을_완료로_안_찍는다(self, tmp_path: Path) -> None:
-        """완료로 찍히면 일정기가 그 날짜를 다시 안 골라 재발송 경로가 막힌다
-        (sca-b4o 리뷰).
-        """
+        """Marking the day complete would stop the scheduler from picking it again for re-sending."""
         rec = Recorder(result=False)
         batch, store, _rec = make_batch(
             tmp_path,
@@ -544,9 +534,7 @@ class Test한_채널만_실패한_날:
         assert store.is_done(DAY) is False
 
     def test_기록이_비어도_안_알린_것이_있으면_완료로_안_찍는다(self, tmp_path: Path) -> None:
-        """기록 조회 실패와 기록 없음이 같은 모습이다. 조기 반환이 진행 상태를
-        안 보면 안 나간 알림이 그 자리에서 사라진다(sca-b4o 리뷰).
-        """
+        """An archive lookup failure looks like no records; the early return must still consult progress state."""
         archives = FakeArchives({"공지": "기록1"})
         rec = Recorder(result=False)
         batch, store, _rec = make_batch(tmp_path, archives=archives, analyzer=FakeAnalyzer(), notify=rec)
@@ -560,9 +548,7 @@ class Test한_채널만_실패한_날:
         assert store.is_done(DAY) is True
 
     def test_읽기가_실패한_채널의_진행_상태를_안_지운다(self, tmp_path: Path) -> None:
-        """건너뛴 채널은 기록이 없는 채널과 같은 모습이다. 그 차이로 지우면
-        남은 상태가 완료가 되고 그 채널은 영영 재시도에서 빠진다(sca-b4o 리뷰).
-        """
+        """A skipped channel looks like one with no records; clearing its state would drop it from retries."""
         archives = FakeArchives({"공지": "기록1", "잡담": "기록2"})
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
         self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
@@ -604,9 +590,7 @@ class Test한_채널만_실패한_날:
 
 
 class Test상태_기록_순서와_알림_보존:
-    """완료 표식과 진행 상태는 서로 다른 파일이라 그 사이에서 죽으면 어긋난다.
-    진행 상태를 먼저 남기면 표식만 남고 상태가 뒤처지는 구간이 없어진다(sca-b4o 리뷰).
-    """
+    """The marker and progress state are separate files; writing progress first avoids a marker-only window."""
 
     def test_진행_상태를_완료_표식보다_먼저_남긴다(self, tmp_path: Path) -> None:
         순서: list[str] = []
@@ -663,9 +647,7 @@ class Test상태_기록_순서와_알림_보존:
 
 
 class Test반영보다_진행_상태를_먼저_남긴다:
-    """반영 직후에 죽으면 그다음 순회가 성공한 채널을 다시 분석한다. 문구가
-    조금만 달라지면 같은 날짜 지식이 또 쌓인다(sca-b4o 리뷰).
-    """
+    """A crash right after apply would re-analyze the channel and could duplicate same-day knowledge."""
 
     def _순서기록배치(self, tmp_path: Path, 순서: list[str]):
         class 기록반영기(LearningApplier):
@@ -714,9 +696,7 @@ class Test반영보다_진행_상태를_먼저_남긴다:
 
 
 class Test읽기가_실패한_채널:
-    """건너뛴 채널은 기록이 없는 채널과 같은 모습이다. 진행 상태에 남기지 않으면
-    그날이 완료로 찍히고 그 채널의 학습이 영영 유실된다(sca-b4o 리뷰).
-    """
+    """A skipped channel looks like one with no records; without recording it the day would be marked complete."""
 
     def _배치(self, tmp_path: Path, archives: FakeArchives):
         self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
@@ -769,9 +749,7 @@ class Test읽기가_실패한_채널:
         assert set(store.latest().value().channel_knowledge) == {"공지", "잡담"}
 
     def test_읽기_실패는_재시도_간격을_지킨다(self, tmp_path: Path) -> None:
-        """간격을 안 지키면 알림 재발송으로 도는 순회마다 시도 횟수가 올라
-        파일이 그대로인데 상한을 소진한다(sca-b4o 리뷰).
-        """
+        """Ignoring the interval would burn the attempt cap on every re-send pass while the file is unchanged."""
         archives = FakeArchives({"공지": "기록1"})
         archives.unreadable = {"잡담"}
         rec = Recorder(result=False)

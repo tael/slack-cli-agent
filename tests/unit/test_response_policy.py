@@ -37,8 +37,6 @@ class TestConsiders:
         assert policy.considers(채널(answer_unaddressed=True)) is True
 
     def test_값이_없으면_켜진_것으로_본다(self, policy: ResponsePolicy) -> None:
-        """2026-11-17 오너 지시로 기본값이 켜졌다. 멘션에만 답할 채널은
-        answer_unaddressed: false 를 명시한다."""
         assert policy.considers(채널()) is True
 
 
@@ -83,11 +81,9 @@ class TestAnswers:
 
 
 class TestAddressedToOther:
-    """다른 참가자를 부른 메시지는 그 참가자의 것이다.
+    """A message addressed to another participant belongs to that participant.
 
-    2026-09-19 18:44 에 소유자가 아스카만 부른 요청을 이 봇이 가로챘다.
-    같은 스레드에 봇이 여럿 있으면 "나를 안 불렀다" 가 "아무도 안 불렀다" 와
-    다르다.
+    With several bots in one thread, "not addressed to me" differs from "addressed to nobody".
     """
 
     @pytest.mark.parametrize(

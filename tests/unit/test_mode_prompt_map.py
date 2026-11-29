@@ -1,8 +1,4 @@
-"""모드→프롬프트 매핑과 상시 스킬 적재 — B8 (I2/I20/I83).
-
-채널의 mode 가 어떤 프롬프트 파일로 조립되는지, 그리고 trigger 낱말과 무관하게
-늘 실리는 공통 지식(스킬) 파일이 실제로 늘 실리는지를 본다.
-"""
+"""Channel mode to prompt file mapping, and skill files that load regardless of trigger words."""
 
 from __future__ import annotations
 
@@ -45,8 +41,7 @@ class TestKNOWN_MODES:
 
 
 class Test패키지_기본_프롬프트:
-    """mode_prompt_names() 가 가리키는 이름은 패키지 동봉 자산에 실존해야 한다
-    (state 디렉터리가 비어 있어도 MissingPromptError 없이 떨어진다)."""
+    """Mapped names must exist as packaged assets, so an empty state dir raises no MissingPromptError."""
 
     def test_모든_모드가_기본_자산을_갖는다(self, tmp_path: Path) -> None:
         empty_state = tmp_path / "state_prompts"
@@ -64,8 +59,6 @@ class Test패키지_기본_프롬프트:
 
 
 class TestChannelModeSection_매핑:
-    """각 모드가 실제로 그 모드 전용 조각으로 조립되는지 — chat 포함."""
-
     @pytest.fixture
     def prompts_dir(self, tmp_path: Path) -> Path:
         d = tmp_path / "prompts"
@@ -107,13 +100,11 @@ class TestChannelModeSection_매핑:
 
 class TestALWAYS_SKILLS_기본값:
     def test_기본값은_빈_튜플이다(self) -> None:
-        """조직 특수 스킬 이름은 리포에 심지 않는다 — 공통골격만 둔다."""
+        """Org-specific skill names must not ship in the repo; only the shared skeleton does."""
         assert ALWAYS_SKILLS == ()
 
 
 class TestKnowledgeLoader_상시스킬:
-    """trigger 낱말이 안 맞아도 always_skills 에 든 이름은 늘 실린다."""
-
     @pytest.fixture
     def persona_file(self, tmp_path: Path) -> Path:
         p = tmp_path / "persona" / "PERSONA.md"
@@ -158,8 +149,7 @@ class TestKnowledgeLoader_상시스킬:
 
 
 class TestChannelModeSection_잡담_활성:
-    """chat=active 채널은 mode 와 무관하게 잡담 조각을 쓴다(마메치 bot.py
-    prompt_for 2026-10-16). mode 만 private 로 남아 존댓말 조각이 골라졌다."""
+    """chat=active must beat mode: a channel left at mode=private was getting the formal prompt."""
 
     @pytest.fixture
     def library(self, tmp_path: Path) -> PromptLibrary:

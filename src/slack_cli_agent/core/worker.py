@@ -113,8 +113,8 @@ class Worker:
         """Polled before every claim. While a request is pending the worker
         claims nothing new and waits for the supervisor's TERM; it does not
         exit by itself, or the supervisor's kickstart restarts it a second
-        time (mametchi watchdog.py take_over_sca_apply). `requester_ok` says
-        whose turn may be the requester the marker names."""
+        time. `requester_ok` says whose turn may be the requester the marker
+        names."""
         self._restart_request = pending
         self._requester_grace_sec = requester_grace_sec
         self._hold_max_sec = hold_max_sec
@@ -201,7 +201,7 @@ class Worker:
     def _bury_behind(self, job: Job, buried: list[RequestContext]) -> None:
         """Tracks the requests collapsed behind this representative so they get
         the same reaction mark once it finishes, the same path a catch-up
-        representative's buried messages take (A30)."""
+        representative's buried messages take."""
         if not buried:
             return
         with self._lock:

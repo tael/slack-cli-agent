@@ -1,8 +1,7 @@
-"""침묵 사유별 이모지 (2026-11-27 김태일 지시).
+"""Silence reason emoji.
 
-[[침묵]] 뒤에 사유 단어를 붙이면 그 사유의 이모지를 단다. 모르는 사유나
-사유 없음은 zipper_mouth_face 그대로다. 새 이모지도 처리 완료로 세야
-재기동 catchup 이 침묵한 메시지를 다시 집지 않는다.
+A reason word after [[침묵]] selects that reason's emoji; unknown or missing reasons keep
+zipper_mouth_face. New emojis must count as handled, or restart catchup re-picks silenced messages.
 """
 
 from __future__ import annotations

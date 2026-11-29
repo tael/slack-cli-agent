@@ -1,11 +1,4 @@
-"""비소유자 조회 도구 묶음 (A10).
-
-마메치는 비소유자 턴에도 조회 MCP 묶음과 읽기 래퍼를 공통 도구로 준다
-(bot.py:486 ALLOWED_TOOLS, 788 READ_SHELL_TOOLS). sca 는 비소유자 턴에
-base_tools 3개(Read, Grep, Glob)만 줘서, 비소유자가 Snowflake 집계를 물어도
-조회할 수단이 없었다. 묶음의 도구 이름은 조직 설정이라 프로필이 준다.
-브라우저 조작 도구, 서버 와일드카드, 맨 쓰기 도구는 프로필이 적어도 붙이지 않는다.
-"""
+"""Read-only tool bundle for non-owner turns. The profile supplies the names."""
 
 from __future__ import annotations
 
@@ -74,7 +67,6 @@ def test_소유자_턴은_조회_묶음과_무관하다() -> None:
 
 
 def test_소유자_턴은_조회_묶음과_무관하다_회귀() -> None:
-    """수정 전 코드에서도 통과하는 회귀 시험이다. 결함 재현이 아니다."""
     policy = _policy(owner_tools=("Bash",))
     assert ToolSelection.from_names(
         policy.tool_list_for(_OWNER), lookups=policy.lookups_for(_OWNER),
@@ -82,9 +74,6 @@ def test_소유자_턴은_조회_묶음과_무관하다_회귀() -> None:
 
 
 def test_읽기전용_턴도_마메치처럼_조회_묶음을_받는다() -> None:
-    """마메치는 부검·디버그·no_act 턴에도 ALLOWED_TOOLS + READ_SHELL_TOOLS 를
-    준다(bot.py base_tools). 읽기 전용 턴에서 래퍼와 조회 MCP 를 빼면 감시
-    확인이 마메치보다 적은 수단으로 돈다."""
     for who in (_GEN, _OWNER):
         tools = _policy().tool_list_for(who, readonly=True)
         for name in _BUNDLE:
@@ -93,8 +82,7 @@ def test_읽기전용_턴도_마메치처럼_조회_묶음을_받는다() -> Non
 
 
 def test_범위_지정_Bash_는_경로를_적은_래퍼만_남긴다() -> None:
-    """Bash(curl:*) 같은 허가가 남으면 claude 엔진이 맨 Bash deny 를 풀어
-    비소유자 턴에서 그 명령이 돈다. 맨 이름만 거르면 다른 표기가 통과한다."""
+    """A surviving Bash(curl:*) makes the claude engine lift its bare-Bash deny, so non-owners run it."""
     policy = ToolPolicy(
         base_tools=("Read",),
         readonly_tools=(
@@ -124,8 +112,7 @@ def test_Application이_설정의_조회_묶음을_정책에_연결한다(tmp_pa
 
 
 def test_배포_견본의_조회_묶음은_거르는_항목_없이_비소유자에게_붙는다() -> None:
-    """운영 프로필은 .gitignore 대상이라 묶음 값을 검토할 곳이 견본뿐이다.
-    견본 값이 필터에 걸리면 견본을 따라 쓴 프로필이 조용히 도구를 잃는다."""
+    """Live profiles are gitignored, so the sample is the only place these bundle values get reviewed."""
     import json
     from pathlib import Path
 
@@ -138,10 +125,7 @@ def test_배포_견본의_조회_묶음은_거르는_항목_없이_비소유자�
 
 
 def test_범용_프로그램_경로와_홈_밖_경로는_래퍼가_아니다() -> None:
-    """경로만 적으면 통과하던 때는 /usr/bin/awk, /bin/ksh93 같은 범용 프로그램이
-    묶음에 남았다. awk system(), find -exec, sed -i, git 은 명령을 돌리거나 파일을
-    쓴다. 래퍼는 사용자 홈 아래 스크립트만 인정하고, 홈 안이라도 bin 디렉터리의
-    설치 프로그램과 셸 이름은 뺀다 (A10 재검토)."""
+    """awk system(), find -exec, sed -i and git run commands or write files, so only home scripts pass."""
     from pathlib import Path
 
     home = str(Path.home())

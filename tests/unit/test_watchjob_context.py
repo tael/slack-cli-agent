@@ -1,7 +1,4 @@
-"""감시 큐가 등록 시점의 맥락을 보존하는지 고정한다.
-
-스키마에 컬럼이 있어도 큐가 안 읽으면 호출부는 그 값을 못 쓴다.
-"""
+"""Watch queue preserves the context captured at enqueue time."""
 
 from __future__ import annotations
 
@@ -15,8 +12,7 @@ from slack_cli_agent.storage.database import Database
 
 
 class 시계달린큐(WatchJobQueue):
-    """시험이 시각을 앞으로 돌릴 수 있게 그 dict 를 큐에 달아 둔다.
-    실물에 없는 속성이라 인스턴스에 덮어쓰면 타입 검사가 못 본다."""
+    """Subclass, not an instance attribute: the real queue has no clock dict to override."""
 
     def __init__(self, database: Database) -> None:
         self.시각 = {"값": 1000.0}
@@ -30,13 +26,13 @@ def 큐(database: Database) -> 시계달린큐:
 
 class Test등록맥락보존:
     def test_표식대상메시지가되돌아온다(self, 큐) -> None:
-        """완료 시 그 메시지의 감시 표식을 떼려면 ts 가 필요하다."""
+        """Removing the watch reaction on completion needs the message ts."""
         큐.enqueue("C1", "111.1", "배포 확인", msg_ts="222.2")
         작업 = 큐.due(now=2000.0, min_gap=0.0)[0]
         assert 작업.msg_ts == "222.2"
 
     def test_권한맥락이되돌아온다(self, 큐) -> None:
-        """확인 프롬프트를 어느 권한으로 실행할지가 등록 시점에 정해진다."""
+        """The trust the follow-up prompt runs under is fixed at enqueue time."""
         큐.enqueue("C1", "111.1", "배포 확인", trust=TrustLevel.OWNER)
         작업 = 큐.due(now=2000.0, min_gap=0.0)[0]
         assert 작업.trust is TrustLevel.OWNER
@@ -48,13 +44,12 @@ class Test등록맥락보존:
         assert 작업.msg_ts == ""
 
     def test_플러그인값이왕복한다(self, 큐) -> None:
-        """조직 전용 값은 코어 필드가 아니라 extra 로 오간다."""
         큐.enqueue("C1", "111.1", "배포 확인", extra={"org_admin": True})
         작업 = 큐.due(now=2000.0, min_gap=0.0)[0]
         assert 작업.extra == {"org_admin": True}
 
     def test_extra가깨져있어도조회가죽지않는다(self, database, 큐) -> None:
-        """사람이 손댔거나 옛 판이 쓴 값이 JSON 이 아닐 수 있다."""
+        """Hand-edited or legacy rows can hold a value that is not JSON."""
         큐.enqueue("C1", "111.1", "배포 확인")
         database.connect().execute("UPDATE watch_jobs SET extra = '{망가짐'")
         작업 = 큐.due(now=2000.0, min_gap=0.0)[0]
@@ -72,14 +67,14 @@ class Test확인횟수:
         assert 큐.due(now=2000.0, min_gap=0.0)[0].checks == 0
 
     def test_확인할때마다증가한다(self, 큐) -> None:
-        """상한을 두려면 몇 번 확인했는지가 남아야 한다."""
+        """A check cap is only enforceable if the count survives in the row."""
         작업_id = 큐.enqueue("C1", "111.1", "배포 확인")
         큐.mark_checked(작업_id, at=1100.0)
         큐.mark_checked(작업_id, at=1200.0)
         assert 큐.due(now=2000.0, min_gap=0.0)[0].checks == 2
 
     def test_상한을넘으면확인대상에서빠진다(self, 큐) -> None:
-        """확인만 반복하고 안 끝나는 건이 엔진을 계속 부르는 것을 막는다."""
+        """Stops a job that never finishes from calling the engine forever."""
         작업_id = 큐.enqueue("C1", "111.1", "배포 확인")
         for 회차 in range(3):
             큐.mark_checked(작업_id, at=1100.0 + 회차)
@@ -93,7 +88,7 @@ class Test확인횟수:
         assert len(큐.due(now=2000.0, min_gap=0.0)) == 1
 
     def test_상한초과건은만료조회에나온다(self, 큐) -> None:
-        """확인 대상에서 빠진 건이 아무 데도 안 나오면 그대로 방치된다."""
+        """Dropped from due(), it would be abandoned if expired() did not surface it."""
         작업_id = 큐.enqueue("C1", "111.1", "배포 확인")
         for 회차 in range(3):
             큐.mark_checked(작업_id, at=1100.0 + 회차)
@@ -110,22 +105,21 @@ class Test확인횟수:
 
 class Test직렬화:
     def test_extra는JSON으로저장된다(self, database, 큐) -> None:
-        """저장 형식이 정해져 있어야 플러그인이 밖에서도 읽는다."""
+        """Plugins read this column from outside the queue, so the format is fixed."""
         큐.enqueue("C1", "111.1", "배포 확인", extra={"팀": "인프라"})
         값 = database.connect().execute("SELECT extra FROM watch_jobs").fetchone()["extra"]
         assert json.loads(값) == {"팀": "인프라"}
 
     def test_extra가없으면빈문자열이다(self, database, 큐) -> None:
-        """빈 dict 를 '{}' 로 적으면 안 쓴 것과 구분이 안 된다."""
+        """Writing '{}' for an empty dict would be indistinguishable from never set."""
         큐.enqueue("C1", "111.1", "배포 확인")
         값 = database.connect().execute("SELECT extra FROM watch_jobs").fetchone()["extra"]
         assert 값 == ""
 
 
 class Test실행자리보존:
-    """확인 턴은 등록보다 한참 뒤에 다른 프로세스에서 돈다. 그 사이 채널
-    설정의 workdir 이 바뀌면, 지금 설정으로 다시 계산한 자리에는 결과 파일이
-    없다. 등록 시점의 절대 경로를 그대로 쓴다 (sca-6zt, 코덱스 검토).
+    """The check turn runs much later in another process; if the channel workdir changed
+    meanwhile, a recomputed path has no result file. Keep the absolute path from enqueue.
     """
 
     def test_등록한_자리가_되돌아온다(self, 큐) -> None:
@@ -134,14 +128,13 @@ class Test실행자리보존:
         assert 작업.workdir == "/Users/Shared/bot-work"
 
     def test_안_주면_비어_있다(self, 큐) -> None:
-        """옛 행에는 이 값이 없다. 빈 값이면 호출부가 그때의 기본으로 돌아간다."""
+        """Legacy rows lack this value; empty means the caller falls back to its default."""
         큐.enqueue("C1", "111.1", "배포 확인")
         작업 = 큐.due(now=2000.0, min_gap=0.0)[0]
         assert 작업.workdir == ""
 
     def test_결과_파일_이름이_되돌아온다(self, 큐) -> None:
-        """여러 감시가 같은 파일을 쓰면 출력이 섞여 잘못 완료 처리된다. 지금은
-        컬럼만 있고 값을 발급하는 코드는 sca-17p 에서 온다."""
+        """Watches sharing one result file would interleave output and complete wrongly."""
         큐.enqueue("C1", "111.1", "배포 확인", run_id="9f3a2b")
         작업 = 큐.due(now=2000.0, min_gap=0.0)[0]
         assert 작업.run_id == "9f3a2b"

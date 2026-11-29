@@ -1,5 +1,3 @@
-"""묻지 않은 폐기 봇 이름을 답에 쓰면 Stop 훅이 막는지 (2026-11-23 private-taeil)."""
-
 from __future__ import annotations
 
 from pathlib import Path

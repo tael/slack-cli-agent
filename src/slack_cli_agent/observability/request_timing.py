@@ -66,7 +66,7 @@ class RequestTiming:
     - model_api_sec: waiting on the model with no tool call open.
     - tool_sec / subagent_sec / mcp_sec: a tool call open. Parallel calls are
       booked once, to the slowest kind open (subagent, then MCP, then tool).
-    - hook_sec: hook run time as the engine measured it.
+    - hook_sec: hook run time as the engine reported it.
     - finish_review_sec: everything after the finish review's Stop hook sent
       the model back, i.e. the rewrite rounds.
     - other_sec: engine's last transcript line to its return, and handler work

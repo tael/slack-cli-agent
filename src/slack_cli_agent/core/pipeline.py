@@ -10,9 +10,9 @@ import logging
 import threading
 import time
 import uuid
-from contextvars import ContextVar
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -50,7 +50,8 @@ from ..engine.tool_selection import ToolSelection
 from ..guard.base import GuardContext
 from ..guard.figurative import OUT_ENV as FIGURATIVE_OUT_ENV
 from ..guard.figurative import FigurativeGuard, read_precomputed
-from ..guard.finish_review import VERIFY_MAX_BLOCKS_ENV
+from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
+from ..guard.lineref import BareLineRefGuard, expand_bare_refs
 from ..guard.mentions import (
     AddresseeGuard,
     PlainMentionGuard,
@@ -58,24 +59,20 @@ from ..guard.mentions import (
     RecipientResolver,
     leading_recipient_bot,
 )
-from ..guard.lineref import BareLineRefGuard, expand_bare_refs
 from ..guard.pipeline import GuardPipeline
-from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
 from ..guard.plan_start import REFINE_MODES as PLAN_REFINE_MODES
 from ..guard.plan_start import SOURCES_ENV as PLAN_SOURCES_ENV
+from ..guard.plan_start import WORKFLOWS_ENV as PLAN_WORKFLOWS_ENV
 from ..guard.plan_steps import SKILLS_ENV as PLAN_SKILLS_ENV
 from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
-from ..guard.plan_start import WORKFLOWS_ENV as PLAN_WORKFLOWS_ENV
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV, intake_view
 from ..guard.rewrite import RewriteLossGuard
 from ..guard.watch import WatchPromiseGuard, cut_untagged_promise, watch_due_at
 from ..observability.audit import IncidentKind
-from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
-from ..routing.workflow_router import ThreadContext, route
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTiming, RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
@@ -92,6 +89,7 @@ from ..prompt.sections import (
 from ..reliability.restart import TURN_ID_ENV
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
+from ..routing.workflow_router import ThreadContext, route
 from ..session.awaiting import AwaitingPort
 from ..session.manager import (
     SYSTEM_PROMPT_RESET_REASON,
@@ -113,6 +111,7 @@ from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext
+from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
 from .markers import (
     missing_recipient_prompt,

@@ -563,8 +563,7 @@ class TestFinishHook:
         }
 
     def test_지식_파일에_있는_코드표_문장은_막지_않는다(self, tmp_path: Path) -> None:
-        """2026-11-10 검수가 이번 턴에 실린 지식 파일을 보지 못해 코드표 해석을
-        근거 없음으로 4회 막았다. 엔진이 넘긴 지식 파일을 근거에 넣는다."""
+        """Knowledge files the engine passes count as evidence, so code-table readings are not blocked as unsupported."""
         knowledge = tmp_path / "knowledge.md"
         knowledge.write_text("dispatch_policy 값 : 47 = LEGACY_AI\n", encoding="utf-8")
         base_env = {
@@ -604,7 +603,7 @@ class TestFinishHook:
         }
 
     def test_자문채널_결정형답도_조언자_강제없이_통과한다(self, tmp_path: Path) -> None:
-        """2026-11-10 advisor_skipped 를 종료검수에서 뺐다. 자문 채널이어도 막지 않는다."""
+        """advisor_skipped is excluded from the finish review; advisory channels are not blocked."""
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),

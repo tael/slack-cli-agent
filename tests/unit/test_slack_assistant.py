@@ -1,7 +1,6 @@
-"""에이전트 패널이 열렸을 때의 첫 안내(sca-kos.7).
+"""First greeting when the agent panel opens.
 
-슬랙 상단바 에이전트 패널에서 새 스레드를 열면 assistant_thread_started 가 온다.
-이것을 안 받으면 패널이 빈 채로 열리고 사람은 무엇을 물어야 할지 모른다.
+Slack sends assistant_thread_started on a new panel thread; without handling it the panel opens empty.
 """
 
 from __future__ import annotations

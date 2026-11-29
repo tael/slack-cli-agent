@@ -1,17 +1,11 @@
-"""웹 콘솔 launchd 등록 스크립트 (H8).
+"""Registration script for the web console launchd job.
 
-마메치 대시보드는 ~/.mametchi 만 읽어 구치파치 지표를 내지 못한다. 대체는
-sca 웹 콘솔이고, 등록은 tools/register-console.sh 가 한다. 이 스크립트가
-조용히 실패하면 대체가 된 것처럼 보인다. 확인한 실패는 셋이다.
+A silent failure looks like a successful replacement, so each known failure is
+checked: the port is already taken (bind failure loops restarts), no bot
+profile exists in the profile directory, and startup is not verified over HTTP.
 
-- 8787 을 마메치 대시보드가 이미 쓰고 있다. 전에는 그래도 등록하고
-  launchctl list 에 이름이 보이면 끝냈다. 콘솔은 bind 실패로 재기동만 반복한다
-- 프로필 디렉터리에 봇 프로필이 없어도 등록했다. 작업 트리 사본에서 돌리면
-  profiles/ 에 example 하나만 있어 구치파치가 콘솔 목록에 없다
-- 기동 확인을 HTTP 로 하지 않았다
-
-launchctl, lsof, curl 은 환경변수로 갈아 끼운다. HOME 도 임시 디렉터리라
-실제 LaunchAgents 와 ~/.console 을 건드리지 않는다.
+launchctl, lsof and curl are swapped via env vars; HOME is a temp dir so the
+real LaunchAgents are untouched.
 """
 
 from __future__ import annotations

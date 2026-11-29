@@ -1,13 +1,12 @@
-"""launchd 등록기가 만드는 plist.
+"""The plist produced by the launchd registrar.
 
-`KeepAlive=true` 인 서비스가 설정 오류로 못 뜨면 ThrottleInterval 주기로
-영원히 재기동한다. 조용한 실패를 재기동 폭주로 바꾸는 것이라, 기동 게이트
-(sca-xay)보다 이 조건이 먼저 있어야 한다 (sca-y4q).
+A `KeepAlive=true` service that fails to start restarts every ThrottleInterval
+forever, turning a silent failure into a restart storm, so this condition must
+exist before the startup gate.
 
-생성기는 셸로 둔다. bootout/bootstrap 이라는 운영 부작용이 있는 배포
-도구라, 시험 편의만으로 전부 파이썬으로 옮기면 위험 범위가 커진다
-(코덱스 리뷰). 대신 실제 셸을 가짜 launchctl 과 임시 HOME 으로 돌려
-나온 plist 를 구조로 검사한다.
+The generator stays a shell script because it has deployment side effects
+(bootout/bootstrap). The real shell runs with a fake launchctl and a temporary
+HOME, and the resulting plist is checked structurally.
 """
 
 from __future__ import annotations
@@ -197,11 +196,10 @@ class Test재등록:
 
 
 class Test기존서비스가_사라질_때까지_기다린다:
-    """`bootout` 은 비동기다. 프로세스가 아직 남은 채 같은 레이블로
-    `bootstrap` 하면 `5: Input/output error` 로 실패하고, bootout 은 이미
-    끝났으므로 그 역할이 도메인에서 사라진 채로 남는다.
+    """`bootout` is asynchronous.
 
-    2026-09-16 에 shinji.worker 가 실제로 그렇게 사라졌다 (sca-fca).
+    `bootstrap` with the same label while the process lingers fails with
+    `5: Input/output error`, and the role is left missing from the domain.
     """
 
     def _돌린다(self, tmp_path: Path, *, 남아있는_횟수: int) -> subprocess.CompletedProcess[str]:
@@ -261,9 +259,7 @@ exit 0
 
 
 class Test등록이_실패하면_그렇게_끝난다:
-    """bootstrap 실패를 0 으로 삼키면 등록되지 않은 서비스를 등록됐다고
-    읽는다. 이번 사고에서 실제로 그 상태가 됐다 (sca-fca).
-    """
+    """Swallowing a bootstrap failure as exit 0 reports an unregistered service as registered."""
 
     def _돌린다(self, tmp_path: Path) -> subprocess.CompletedProcess[str]:
         (tmp_path / "Library" / "LaunchAgents").mkdir(parents=True)
@@ -303,8 +299,6 @@ class Test등록이_실패하면_그렇게_끝난다:
 
 
 class Test감독_등록:
-    """감독(supervisor)만 붙일 때 도는 ingress, worker 를 내리지 않는다 (H2)."""
-
     def _돌린다(
         self, tmp_path: Path, *역할: str, state_dir: Path | None = None
     ) -> tuple[subprocess.CompletedProcess[str], str]:

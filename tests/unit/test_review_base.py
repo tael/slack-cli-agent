@@ -1,12 +1,4 @@
-"""review/base.py 의 ReviewTask 공통 흐름 테스트.
-
-원본 bot.py 의 run_postmortem/_run_postmortem 계열 셋이
-공유하던 흐름(대상 조회 -> 처리중 표시 -> 대화록/실행기록 조회 -> 모델 호출
--> 실패 처리 -> 구분선 분할 -> 채널 게시 -> 원장 기록)을 ReviewTask(ABC) 로
-하나로 합쳤다. 여기서는 최소한의 가짜 하위 클래스로 그 공통 흐름만 검증한다.
-
-as_table/cell 은 render/table.py 로 옮겨 tests/unit/test_render_table.py 에서 본다.
-"""
+"""Tests for the shared ReviewTask flow in review/base.py."""
 
 from __future__ import annotations
 
@@ -82,8 +74,7 @@ class FakePublisher:
 class FakeEngine:
     def __init__(self, responses: list[EngineResponse]) -> None:
         self._responses = list(responses)
-        # 실물 ReviewEngineCaller 가 들고 있는 값. 없으면 느린 보고가 조용히
-        # 실패해 시험이 통과한다.
+        # The real caller carries these; without them the slow report fails silently and tests still pass.
         self.model = "모델"
         self.effort = "medium"
         self.calls: list[tuple[str, str | None, bool]] = []
@@ -114,7 +105,7 @@ class FakeAudit:
 
 
 class FakeReviewProgress:
-    """진행 표시 port 대역. 실제 것은 슬랙에 글을 올렸다 지운다."""
+    """Stand-in for the progress port; the real one posts a Slack message and deletes it."""
 
     def __init__(self, log_path: Path | None = Path("/tmp/진행.log"), fail: bool = False) -> None:
         self._log_path = log_path
@@ -148,8 +139,6 @@ def _fail_response(body: str = "실패") -> EngineResponse:
 
 
 class FakeReviewTask(ReviewTask):
-    """테스트 전용 최소 구현. 실제 부검/디버그/서식 점검은 별도 파일에서 검증한다."""
-
     log_name = "fake_kind"
     emoji = "test"
 
@@ -219,8 +208,6 @@ class Test중복실행방지:
 
 
 class FakeSlots:
-    """상한 대역. 잡은 수와 acquire 호출을 센다."""
-
     def __init__(self, size: int) -> None:
         self.free = size
         self.acquired: list[float | None] = []
@@ -242,8 +229,7 @@ _대상 = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채�
 
 
 class Test동시_실행_상한:
-    """원본은 키를 잡은 뒤에만 `_slots` 를 기다렸다 (bot.py:8993-8996).
-    거절되거나 이미 한 리액션은 자리를 기다리지도 잡지도 않는다 (A16)."""
+    """A slot is waited for only after the ledger key is taken; rejected or repeat reactions never queue."""
 
     def test_이미_한_대상은_자리를_기다리지_않는다(self, database) -> None:
         slots = FakeSlots(0)
@@ -294,8 +280,7 @@ class Test동시_실행_상한:
         assert (slots.free, slots.released) == (1, 1)
 
     def test_자리를_오래_기다려도_실행_중에는_진행_중으로_남는다(self, database) -> None:
-        """원장의 기준 시간은 실행 시간만 감안한다. 대기 시간이 실행 예산을 쓰면
-        긴 점검 도중 반복 리액션이 두 번째 점검을 실행한다."""
+        """If slot waiting ate the ledger's run budget, a repeat reaction would start a second review."""
         clock = [0.0]
 
         class WaitingSlots(FakeSlots):
@@ -346,7 +331,7 @@ class Test정상흐름:
         assert detail_text == "상세내용"
 
     def test_리액션한_사람을_엔진에_넘긴다(self, database) -> None:
-        """엔진이 요청자를 모르면 점검 턴은 소유자 권한으로 고정된다 (A18)."""
+        """Without a requester the engine runs the review turn with owner privileges."""
         from slack_cli_agent.auth.principal import Principal, TrustLevel
 
         requester = Principal(user_id="U2", channel="C1", trust=TrustLevel.TRUSTED, is_direct_message=False)
@@ -424,7 +409,7 @@ class Test표조립도우미:
 
 
 def make_header_task(cls: type[ReviewTask]) -> ReviewTask:
-    """머리말만 보는 테스트용. 협력 객체는 build_header 가 쓰지 않아 None 으로 둔다."""
+    """build_header touches none of the collaborators, so they are left as None."""
     없음 = cast(Any, None)
     return cls(
         ledger=없음, message_lookup=없음, transcript=없음, answer_finder=없음,
@@ -434,8 +419,7 @@ def make_header_task(cls: type[ReviewTask]) -> ReviewTask:
 
 
 class Test머리말조립:
-    """요청자 줄이 표 밖에 덧붙어 같은 머리말에서 같은 종류의 값이
-    표와 평문으로 갈렸다. 세 점검 모두 표 한 벌로만 낸다."""
+    """A requester line outside the table split same-kind values between table and plain text."""
 
     def test_요청자행이표안에들어간다(self) -> None:
         class 행있는점검(FakeReviewTask):
@@ -460,7 +444,7 @@ class Test머리말조립:
         assert "| 지적한 사람 | <@U1> |" in header
 
     def test_제목은최상위이고표뒤에구분선을둔다(self) -> None:
-        """본문 절이 `##` 라서 머리말 제목이 `##` 이면 같은 높이로 읽혔다."""
+        """Body sections use `##`, so a `##` header title would read at the same level."""
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         header = make_header_task(FakeReviewTask).build_header(target, None, "")
         assert header.startswith("# ")
@@ -469,11 +453,7 @@ class Test머리말조립:
 
 
 class Test점검이_도는_동안_진행_신호를_낸다:
-    """경단을 붙이면 눈 이모지만 붙고 결과까지 아무 신호가 없었다(sca-tfd).
-
-    실측으로 신지는 4분, 레이는 900초 제한을 넘겼다. 그 사이 사용자에게는
-    작동하지 않는 것과 구분되지 않는다.
-    """
+    """Without a progress signal, a long review is indistinguishable from the bot not working."""
 
     def test_엔진을_부르는_동안_진행_표시를_연다(self, database) -> None:
         진행 = FakeReviewProgress()
@@ -483,8 +463,7 @@ class Test점검이_도는_동안_진행_신호를_낸다:
         assert 진행.closed == 1
 
     def test_진행_표시가_정한_로그_경로를_엔진에_넘긴다(self, database) -> None:
-        """엔진의 도구 훅이 그 파일에 쓰고, 진행 표시가 그 파일을 읽는다.
-        두 경로가 다르면 표시가 '작업 중' 에서 멈춘다."""
+        """The tool hook writes this file and the display reads it; different paths freeze the display."""
         진행 = FakeReviewProgress(log_path=Path("/tmp/특정.log"))
         rig = make_rig(database, progress=진행)
         rig.task.run(ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True))
@@ -497,7 +476,7 @@ class Test점검이_도는_동안_진행_신호를_낸다:
         assert recorded(rig.ledger, "fake_kind", "C1", "1.1").status == "완료"
 
     def test_진행_표시가_실패해도_점검은_끝낸다(self, database) -> None:
-        """표시는 꾸밈이다. 그것 때문에 점검이 중단되면 안 된다."""
+        """The display is cosmetic; it must not abort the review."""
         rig = make_rig(database, progress=FakeReviewProgress(fail=True))
         rig.task.run(ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True))
         assert recorded(rig.ledger, "fake_kind", "C1", "1.1").status == "완료"
@@ -518,8 +497,7 @@ def _재시도_rig(database, 응답들) -> Rig:
 
 
 class Test재시도도_요청자를_넘긴다:
-    """재시도는 같은 세션을 이어 쓴다. 요청자가 빠지면 그 턴은 소유자 턴으로
-    떨어져 같은 세션에서 무제한 도구가 열린다 (A18 검토)."""
+    """The retry continues the same session, where a missing requester would open owner-level tools."""
 
     @staticmethod
     def _요청자() -> Any:
@@ -544,7 +522,7 @@ class Test재시도도_요청자를_넘긴다:
 
 class Test게시_전_마무리:
     def test_finish_body_가_고친_본문을_게시한다(self, database) -> None:
-        """서식 점검은 여기서 비소유자 교정본을 원 메시지에 쓰고 본문에서 뺀다 (A18)."""
+        """A real subclass uses this hook to write a correction elsewhere and drop it from the body."""
         rig = make_rig(database, record={"answer": "답"})
         받은: list[Any] = []
 
@@ -560,12 +538,7 @@ class Test게시_전_마무리:
 
 
 class Test세션ID는엔진이정한다:
-    """세션 ID 형식은 그 요청을 실제로 받는 CLI 의 것이다(sca-k6s).
-
-    지금은 클로드·코덱스·제미나이가 모두 하이픈 포함 UUID 를 받아 우연히
-    맞는다. 형식이 다른 엔진이 들어오면 CLI 종료코드로만 실패가 나서 로그로는
-    원인이 안 보인다.
-    """
+    """The session ID format belongs to the CLI receiving the request, so the engine must choose it."""
 
     def test_점검은_세션_ID_를_직접_만들지_않는다(self, database) -> None:
         rig = make_rig(database)
@@ -573,7 +546,7 @@ class Test세션ID는엔진이정한다:
         assert rig.engine.calls[0][1] is None
 
     def test_재시도는_1차가_실제로_쓴_세션을_이어간다(self, database) -> None:
-        """엔진이 정한 ID 를 안 받아 오면 재시도가 다른 대화로 간다."""
+        """Without the engine-chosen ID the retry would land in a different conversation."""
         rig = _재시도_rig(
             database,
             [
@@ -589,8 +562,7 @@ class Test세션ID는엔진이정한다:
         assert (재시도_세션, 이어가기) == ("엔진이-정한-id", True)
 
     def test_재시도도_같은_상관관계_키를_쓴다(self, database) -> None:
-        """점검 1건이 엔진을 두 번 부른다. 키가 갈리면 집계에서 점검 2건으로
-        읽힌다 (sca-4ol)."""
+        """One review calls the engine twice, so split keys would read as two reviews in aggregation."""
         rig = _재시도_rig(
             database,
             [
@@ -606,7 +578,7 @@ class Test세션ID는엔진이정한다:
         assert rig.engine.request_ids[0] == rig.engine.request_ids[1]
 
     def test_1차가_세션_ID_를_안_주면_재시도하지_않는다(self, database) -> None:
-        """이어갈 대상이 없는데 이어가기로 부르면 다른 대화에 붙거나 실패한다."""
+        """Resuming with nothing to resume would attach to another conversation or fail."""
         rig = _재시도_rig(
             database,
             [
@@ -622,8 +594,7 @@ class Test세션ID는엔진이정한다:
 
 
 class Test점검_실행_기록:
-    """sca-fy5 — 점검은 엔진을 몇 분씩 쓰는데 audit 에 한 줄도 안 남았다.
-    소요 분포가 없으면 제한시간을 어떻게 잡을지 정할 근거가 없다."""
+    """A review spends minutes of engine time, and with no audit row there is no basis for a timeout."""
 
     def test_엔진_호출마다_소요와_결과를_남긴다(self, database) -> None:
         rig = make_rig(database)
@@ -663,9 +634,7 @@ class Test점검_실행_기록:
 
 
 class Test점검보고도소유자전용채널에만낸다:
-    """점검 보고는 원 채널 전문을 바탕으로 만든 모델 출력이라 같은 채널
-    경계를 넘는다. 느린 요청 보고에만 걸려 있던 강제를 여기도 건다 (sca-psr).
-    """
+    """A review report is model output built from the channel thread, so it crosses the same boundary."""
 
     def test_소유자전용이아니면점검을돌리지않는다(self, database) -> None:
         rig = make_rig(database, owner_only_channels=frozenset())
@@ -674,7 +643,7 @@ class Test점검보고도소유자전용채널에만낸다:
         assert rig.publisher.posts == []
 
     def test_돌리지않은것을원장에도남기지않는다(self, database) -> None:
-        """진행 행이 남으면 설정을 고친 뒤에도 재시도가 막힌다."""
+        """A leftover in-progress row would block the retry even after the setting is fixed."""
         rig = make_rig(database, owner_only_channels=frozenset())
         rig.task.run(ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True))
         assert rig.ledger.find("fake_kind", "C1", "1.1") is None
@@ -685,7 +654,7 @@ class Test점검보고도소유자전용채널에만낸다:
         assert len(rig.engine.calls) == 1
 
     def test_끌때사유를로그에남긴다(self, database, caplog) -> None:
-        """안 도는 것과 리액션이 안 온 것이 같은 모습이면 원인을 못 가린다."""
+        """Being switched off and never getting the reaction look the same without a logged reason."""
         with caplog.at_level(logging.WARNING):
             make_rig(database, owner_only_channels=frozenset())
         assert any("owner_only_channels" in r.getMessage() for r in caplog.records)
@@ -709,11 +678,7 @@ def _느린_rig(database, reporter, *, elapsed: float) -> Rig:
 
 
 class Test점검이_느리면_보고한다:
-    """점검 경로에도 느린 실행 보고를 붙인다 (sca-xck).
-
-    붙기 전에는 점검이 제한시간 근처까지 길어져도 남는 것이 audit 의 숫자
-    하나뿐이라, 2026-09-17 에 14분을 쓴 부검의 원인을 이틀 뒤에도 못 밝혔다.
-    """
+    """Without a slow report, a review running near the timeout leaves only one number in the audit."""
 
     def test_기준을_넘으면_보고를_낸다(self, database) -> None:
         reporter = Fake느린보고()
@@ -733,13 +698,11 @@ class Test점검이_느리면_보고한다:
         assert meta.elapsed_wall == 900.0
         assert meta.channel == "C1"
         assert meta.channel_name == "일반"
-        # 지적받은 메시지 원문. 보고는 소유자 전용 채널로만 나가고, 어느 입력에
-        # 걸렸는지가 있어야 지연 구간을 읽을 수 있다.
+        # The flagged message text; without the input the delay cannot be read.
         assert meta.text == "지목한 답변"
 
     def test_기준_판정은_보고자가_한다(self, database) -> None:
-        """점검은 원래 몇 분씩 걸린다. 여기서 한 번 더 거르면 기준이 두 곳에
-        적히고 한쪽만 고쳐 어긋난다."""
+        """Filtering here too would put the threshold in two places that can drift apart."""
         reporter = Fake느린보고()
         _느린_rig(database, reporter, elapsed=1.0).task.run(
             ReviewTarget(channel="C1", ts="1.0", by_user="U1", channel_name="일반", rich=True)
@@ -756,8 +719,7 @@ class Test점검이_느리면_보고한다:
         assert any("요약" in text for _, _, text, _ in rig.publisher.posts)
 
     def test_구분선_재시도도_보고_대상이다(self, database) -> None:
-        """첫 호출이 빨리 끝나고 재시도가 오래 걸리는 형태가 있다. 재시도를
-        빼면 그 구간은 audit 의 숫자로만 남는다(코덱스 지적)."""
+        """The first call can be fast while the retry is slow, so skipping retries would hide that span."""
         reporter = Fake느린보고()
         first = replace(_ok_response("구분선 없는 본문"), elapsed=1.0, session_id="S1")
         retry = replace(_ok_response("요약===상세===상세내용"), elapsed=900.0, session_id="S1")
@@ -788,8 +750,7 @@ class Test점검이_느리면_보고한다:
 
 
 class Test점검_기록의_모델_칸:
-    """model 칸에 실제 모델을 넣어 요청 모델이 사라졌다. 실측 2026-09-19 에
-    review 기록 11건이 전부 model="" 였다 (sca-cr2b)."""
+    """Putting the actual model in the model field made the requested model disappear from records."""
 
     def test_요청한_모델이_model_칸에_들어간다(self, database) -> None:
         응답 = replace(_ok_response("요약===상세===상세"), model_asked="claude-opus-5")
@@ -821,7 +782,7 @@ class Test점검_기록의_모델_칸:
 
 
 class 내용점검Task(FakeReviewTask):
-    """상세에 '끊김' 이 들어 있으면 문제 하나로 본다."""
+    """Counts each break marker in the detail as one problem."""
 
     def content_problems(self, detail: str) -> list[str]:
         return [f"끊김 {detail.count('끊김')}건"] * min(detail.count("끊김"), 2)
@@ -837,8 +798,7 @@ def _내용점검_rig(database, 응답들) -> Rig:
 
 
 class Test내용점검과_1회_재작성:
-    """B8 — 5 Why 처럼 기계로 가릴 수 있는 결함은 한 번 다시 쓰게 하고,
-    그래도 남으면 경고 머리말과 감사 기록을 붙여 올린다."""
+    """A mechanically detectable defect gets one rewrite; if it survives, a warning header and audit go out."""
 
     def test_통과하면_재작성하지_않는다(self, database) -> None:
         rig = _내용점검_rig(database, [_ok_response("요약===상세===이어짐")])
@@ -869,7 +829,7 @@ class Test내용점검과_1회_재작성:
         assert len(rig.engine.calls) == 2
         head = rig.publisher.posts[0][2]
         assert "점검을 통과하지 못했습니다.\n- 끊김 1건" in head
-        # 나아지지 않은 재작성은 쓰지 않는다.
+        # A rewrite that did not improve is not used.
         assert "요약2" not in head
         [(_, fields)] = [(k, f) for k, f in rig.audit.rows if k == "review_check_failed"]
         assert fields["review_kind"] == "fake_kind"
@@ -904,7 +864,7 @@ _끊긴_5Why = (
 
 
 class 부검점검Task(FakeReviewTask):
-    """부검과 같은 점검 규칙을 쓴다. 절을 지운 재작성본은 받지 않는다."""
+    """Uses the real postmortem check rules and rejects a rewrite that dropped the section."""
 
     def content_problems(self, detail: str) -> list[str]:
         from slack_cli_agent.review.five_why import check_five_why
@@ -921,8 +881,7 @@ class 부검점검Task(FakeReviewTask):
 
 
 class Test재작성본이_5Why_절을_지우는_경우:
-    """B8 보완 — 재작성본이 `## 5 Why` 절을 지우거나 제목을 바꾸면 문제 수가
-    줄어도 받지 않는다. 원본과 원본의 문제 목록으로 경고와 감사를 남긴다."""
+    """A rewrite that drops or renames the `## 5 Why` section is rejected even with fewer problems."""
 
     def _run(self, database, 재작성_상세: str) -> Rig:
         rig = make_rig(
@@ -940,7 +899,7 @@ class Test재작성본이_5Why_절을_지우는_경우:
         from slack_cli_agent.review.five_why import check_five_why
 
         원본_문제 = check_five_why(_끊긴_5Why)
-        # 재작성본의 문제 1건보다 많아야 '문제 수가 줄었다' 는 조건이 성립한다.
+        # The original needs more problems than the rewrite for the "fewer problems" path to apply.
         assert len(원본_문제) >= 2
         summary_post, detail_post = rig.publisher.posts
         assert "원요약" in summary_post[2]
@@ -970,8 +929,7 @@ class Test재작성본이_5Why_절을_지우는_경우:
 
 
 class Test점검_기록의_모델별_사용량:
-    """A14 : 부검은 부검 모델로 엔진을 쓰는데 점검 기록에 usage 가 없어
-    모델별 비용 집계에서 빠졌다."""
+    """Review records without usage dropped out of the per-model cost aggregation."""
 
     def test_usage_와_모델별_표와_세션을_남긴다(self, database) -> None:
         from slack_cli_agent.engine.base import ModelUsage, Usage

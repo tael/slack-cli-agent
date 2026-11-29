@@ -1,9 +1,7 @@
-"""침묵 앞의 위임 답을 session transcript 에서 되살린다.
+"""Recover a delegated reply before a silence from the session transcript.
 
-2026-11-15 휴가 위임 거짓 보고, #226 은 dict 출력에서 무동작. 실제
-`claude -p --output-format json` 은 이벤트 배열이 아니라 result 단일 객체를 내므로
-앞 답은 ~/.claude/projects/<slug>/<session_id>.jsonl 에만 있다. fixture 는 사건
-transcript(5c3c1d32...) 에서 해당 턴 구간만 잘라 본문을 비운 것이다.
+`claude -p --output-format json` emits a single result object, not an event
+array, so the earlier reply exists only in ~/.claude/projects/<slug>/<session_id>.jsonl.
 """
 
 from __future__ import annotations
@@ -184,7 +182,7 @@ def test_dict_출력만으로는_parse_가_침묵을_바꾸지_않는다() -> No
 
 
 def test_transcript_path_falls_back_to_realpath(tmp_path):
-    """2026-11-15 E2E : CLI 는 심링크를 푼 실경로로 slug 를 만든다."""
+    # The CLI builds the slug from the symlink-resolved real path.
     from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
     real = tmp_path / "real"
     real.mkdir()

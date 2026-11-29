@@ -295,23 +295,11 @@ class IngressService:
             log.exception("요청 접수 실패: %s:%s", channel, ts)
 
     def _warn_if_restarting(self, ctx: RequestContext) -> None:
-        """bot.py:4978. The original posted this and dropped the request,
-        saving the event to replay on the next boot. Here the queue below is
-        durable, so the request is kept and this only says the reply is late.
-        A failed notice must not cost the request, hence the catch.
+        """Tells the caller the reply will be late when a restart is under way.
 
-        No live caller reaches this as wired today (sca-uahw). The only thing
-        that sets the flag in the ingress process is SelfRestarter's
-        on_shutdown_start (application.py:1737, wired at cli.py:451), and
-        SelfRestarter.__call__ runs _drain() then os._exit(1) right after it.
-        _drain reads Application.inflight, which only the worker increments
-        (worker.py:109), so in this process the count is always 0 and the
-        drain returns on its first iteration — the flag holds for microseconds.
-        The worker sets the same flag on SIGTERM (cli.py:498) but has no
-        ingress, and an ingress SIGTERM installs no handler at all. The restart
-        reason still reaches the owner through SelfRestarter._announce, so this
-        is left as is rather than grown; re-check if ingress gains a graceful
-        shutdown or starts counting in-flight work."""
+        The queue below is durable, so the request itself is kept either way,
+        and a failed notice must not cost the request — hence the catch.
+        """
         if self._is_shutting_down is None or not self._is_shutting_down():
             return
         try:
@@ -340,9 +328,11 @@ class IngressService:
         raise last if last is not None else RuntimeError("요청을 적재하지 못했다")
 
     def _warn_if_slow(self, elapsed: float, attempt: int) -> None:
-        """A store that fails is logged above; one that merely waits a long
-        time is not, and that wait is what holds the handler thread. Without
-        this the only visible signal is the lock timeout expiring (sca-9l1)."""
+        """Logs a store that succeeded only after a long wait.
+
+        That wait is what holds the handler thread, and without this line the
+        only visible signal is the lock timeout expiring.
+        """
         if elapsed >= self._slow_enqueue_sec:
             log.warning("요청 적재가 오래 걸렸다 (%d회차, %.2f초)", attempt, elapsed)
 
@@ -368,7 +358,7 @@ class IngressService:
         """Drops the failure mark a previous rejected delivery left behind.
 
         Without this the message carries both x and the processing mark while
-        the retry runs, which reads as failed and running at once (sca-aqw).
+        the retry runs, which reads as failed and running at once.
         Only for requests this process rejected — clearing unconditionally
         would add a Slack call to every single request.
         """

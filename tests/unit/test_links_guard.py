@@ -1,9 +1,7 @@
-"""노션 p/ 링크 보정 시험.
+"""Notion p/ link fixing.
 
-케이스 표는 마메치 test_bot.py 의 fix_notion_links 표를 그대로 옮겼다.
-보정은 MessagePublisher.post/update 의 발신 단계에서 한다. 마메치 bot.py
-post() 와 같은 위치라 대화 답변, 감시 확인 보고, 리뷰 결과, 엔진 실패 본문이
-모두 같은 보정을 거친다. 발신 단계 시험이 그 전 경로를 덮는다.
+The fix runs at the send stage of MessagePublisher.post/update, so replies,
+watch reports, review results and engine failure bodies all pass through it.
 """
 
 from __future__ import annotations

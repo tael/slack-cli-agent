@@ -1,13 +1,9 @@
-"""봇이 자기 스킬을 스스로 설치할 수 있는 자리를 검증한다.
+"""The bot must be able to install its own skills.
 
-2026-09-19 실측 — claude 는 `--permission-mode dontAsk` 에서 경로에 `.claude`
-구성요소가 하나라도 있으면 Write·Bash 를 거부한다. `--add-dir` 로 그 상위를
-넣어도 마찬가지다. 그런데 스킬 탐색 경로는 `<add-dir>/.claude/skills/` 라,
-탐색 경로와 쓰기 가능 경로가 같으면 봇은 자기 스킬을 영원히 못 만든다.
-
-그래서 쓰는 자리(skill_files)와 탐색 자리(.claude/skills)를 나누고, 후자를
-전자를 가리키는 symlink 로 둔다. 같은 조건에서 발견과 쓰기가 모두 되는 것을
-실행으로 확인했다.
+Under `--permission-mode dontAsk`, claude refuses Write/Bash on any path containing a
+`.claude` component, even with `--add-dir` on its parent, yet skills are discovered at
+`<add-dir>/.claude/skills/`. So the write path (skill_files) and the discovery path are
+split, with the latter a symlink to the former.
 """
 
 from __future__ import annotations
@@ -89,8 +85,7 @@ class TestClaudeSkillDiscovery:
 
 
 class TestClaudeSkillPlugin:
-    """2026-11-12: --setting-sources "" 에서는 --add-dir 의 스킬이 목록에 안 뜬다.
-    같은 파일을 --plugin-dir 로 넘긴다."""
+    """With `--setting-sources ""`, skills under --add-dir are not listed; pass them via --plugin-dir."""
 
     def test_prepare_makes_plugin_with_skills_link(self, tmp_path):
         profile = _profile(tmp_path)

@@ -1,9 +1,7 @@
-"""소유자 턴이 운영자 Claude Code 의 MCP 서버를 물려받는다 (sca-kf6j).
+"""Owner turns inherit the operator's Claude Code MCP servers.
 
-2026-10-03 사용자 지시 - 신지는 운영자 세션에서 할 수 있는 것을 할 수 있어야
-한다. 운영자 설정을 프로필에 복사하면 두 곳이 되어 어긋나므로 기동 때
-~/.claude.json 을 읽어 소유자 전용 서버로 붙인다. 비소유자 턴의 격리는
-그대로다.
+Read from ~/.claude.json at startup instead of copying into profiles, which would
+drift. Non-owner turns stay isolated.
 """
 
 from __future__ import annotations

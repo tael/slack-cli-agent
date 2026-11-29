@@ -1,4 +1,4 @@
-"""턴의 주체를 사람 이름으로 특정한 답을 Stop 훅이 막는지 (2026-11-09 private-taeil)."""
+"""Whether the Stop hook blocks a reply that names a specific person as the turn's subject."""
 
 from __future__ import annotations
 

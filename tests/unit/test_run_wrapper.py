@@ -1,11 +1,8 @@
-"""봇을 띄우는 wrapper 스크립트.
+"""Wrapper script that launchd runs to start the bot.
 
-launchd 가 부르는 것은 이 셸이고, 그 종료코드를 보고 재기동할지 정한다.
-게이트가 설정 오류로 78(EX_CONFIG)을 내면 여기서 차단 표식을 남겨야
-`KeepAlive` 의 `PathState` 조건이 재기동을 멈춘다 (sca-y4q).
-
-셸이라도 시험한다. 이 로직이 각 봇의 상태 디렉터리에만 있으면 봇마다 갈리고
-아무도 못 본다 - 실제로 세 봇의 run.sh 가 이미 서로 달랐다.
+When the gate exits 78 (EX_CONFIG) the wrapper must leave a block marker so the
+`PathState` condition of `KeepAlive` stops restarts. The shell is tested because
+per-bot copies of this logic drift apart.
 """
 
 from __future__ import annotations
@@ -152,10 +149,8 @@ class Test신호전달:
         assert 남은.returncode != 0, f"본체가 살아 있다 : {남은.stdout}"
 
     def test_TERM_을_무시하는_본체도_유예_뒤에_끝난다(self, tmp_path: Path) -> None:
-        """자식이 TERM 을 안 받으면 wrapper 는 wait 에서 영영 안 돌아온다.
-        그러면 launchd 는 이 서비스를 죽은 것으로도 산 것으로도 못 본다
-        (코덱스 리뷰 [높음], 실측으로 확인됨).
-        """
+        """If the child ignores TERM, the wrapper never returns from wait, so launchd cannot
+        tell whether the service is dead or alive."""
         봇 = _봇자리(tmp_path, 종료코드=0, 지연초=60, term무시=True)
         proc = subprocess.Popen(
             ["/bin/bash", str(_wrapper(tmp_path, 봇)), "worker"],
@@ -438,12 +433,10 @@ class Test표식이_가리키는_로그:
 
 
 class Test잠자기방지:
-    """봇이 도는 동안 시스템 유휴 잠자기를 막는다 (H67).
+    """Hold off idle system sleep while the bot runs.
 
-    마메치는 2026-09-15 AC 전원에서도 Maintenance Sleep 으로 내려가 소켓이 끊기고
-    그 사이 멘션을 놓쳤다. caffeinate -s 로 감싸 이를 막았다. 이 wrapper 에는
-    그것이 없었다. caffeinate 를 본체 앞에 두면 TERM 이 본체로 안 가므로, 본체를
-    자식으로 띄우고 caffeinate 는 -w 로 그 pid 가 살아 있는 동안만 붙인다.
+    caffeinate must not sit in front of the body (TERM would not reach it), so the body runs
+    as a child and caffeinate -w follows its pid.
     """
 
     def _가짜_caffeinate(self, tmp_path: Path) -> Path:
@@ -482,8 +475,7 @@ class Test잠자기방지:
 
 class Test본체_stdin:
     def test_본체_stdin_은_비어_있다(self, tmp_path: Path) -> None:
-        """엔진 CLI 는 인자로 프롬프트를 받아도 stdin 을 먼저 읽는다. 열린 stdin 을
-        물려받으면 EOF 를 못 받아 멈춘다 (2026-09-28 codex exec 43분 공전)."""
+        """Engine CLIs read stdin before the prompt arg; an inherited open stdin never gets EOF."""
         봇 = _봇자리(tmp_path, 종료코드=0)
         cli = 봇 / "venv" / "bin" / "slack-cli-agent"
         write_fake(cli, f'cat > "{봇}/stdin.txt"\nexit 0\n')
@@ -505,10 +497,8 @@ class Test본체_stdin:
 
 
 class Test종료유예:
-    """wrapper 의 KILL 유예가 worker 의 진행 중 작업 대기보다 짧으면, worker 가
-    작업을 마치려고 기다리는 중에 wrapper 가 먼저 죽인다. 20초 KILL 과 330초
-    대기가 맞지 않았다 (H67). launchd 도 ExitTimeOut 기본값 20초 뒤 KILL 하므로
-    plist 쪽도 함께 맞아야 한다.
+    """The wrapper KILL grace must outlast the worker in-flight wait, and launchd ExitTimeOut
+    must match as well.
     """
 
     def _wrapper_기본값(self) -> float:

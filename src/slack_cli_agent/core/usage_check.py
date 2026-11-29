@@ -1,9 +1,9 @@
 """Runs an operator-supplied usage check command on a schedule.
 
-The judgement and any alert belong to that command, not here (bot.py:6939):
-a person can run the same script by hand to see the current state, and the
-rules can change without restarting the bot. Usage limits also differ per
-engine, so a limit rule built into the installed package would only fit one.
+The judgement and any alert belong to that command, not here: a person can run
+the same script by hand, and the rules can change without restarting the bot.
+Usage limits also differ per engine, so a rule built into the installed package
+would only fit one.
 """
 
 from __future__ import annotations

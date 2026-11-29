@@ -1,4 +1,4 @@
-"""MCP 서버가 다른 봇 상태 디렉터리의 파일로 돌면 잡는다 (2026-11-14 구치파치 게시 도구 사례)."""
+"""Flags MCP servers and skill links that point into another bot's state directory."""
 
 from __future__ import annotations
 

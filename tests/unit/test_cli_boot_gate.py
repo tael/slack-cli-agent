@@ -1,11 +1,9 @@
-"""상시 기동 명령이 기동 전에 통과해야 하는 게이트.
+"""Gate a long-running command must pass before boot.
 
-설정 오류로 못 뜨는 봇이 조용히 실패하는 대신, 점검 결과를 남기고 78
-(EX_CONFIG)로 끝난다. run.sh 가 그 코드를 보고 차단 표식을 남기고, plist 의
-PathState 가 재기동을 멈춘다 (sca-xay, sca-y4q).
+A config error leaves the check result and exits 78 (EX_CONFIG); run.sh sees
+that code and writes a block marker, and the plist PathState stops relaunching.
 
-부작용의 부재로 "기동하지 않았다" 를 보면 검출력이 0 이 된다. 기동 경계의
-호출 횟수를 직접 센다.
+Absence of side effects cannot prove "did not boot"; count calls at the boot boundary.
 """
 
 from __future__ import annotations
@@ -174,12 +172,9 @@ class Test점검과_토큰이_같이_없으면:
         assert "앱 토큰이 없다" not in out.getvalue()
 
     def test_점검을_통과해도_토큰_누락은_차단이다(self, tmp_path: Path) -> None:
-        """2026-09-17 에 뒤집었다(sca-q2k).
+        """A missing token blocks: it never appears on its own, so relaunching would loop forever.
 
-        앞서는 토큰 누락을 재기동으로 풀릴 수 있는 것으로 보고 2 로 뒀다.
-        토큰은 사람이 파일에 쓰기 전에는 저절로 생기지 않으므로 그 사이
-        launchd 가 무한히 재기동한다. 표식을 지우는 손이 한 번 더 드는 대신
-        재기동이 멈추고 사유가 파일로 남는다 - tools/unblock.sh 로 지운다."""
+        The marker is cleared with tools/unblock.sh."""
         명령 = IngressCommand(
             application_factory=lambda profile, resolver: pytest.fail("토큰 없이 기동했다"),
             preflight_suite_factory=lambda: 고정_suite(bootable=True),
@@ -213,9 +208,8 @@ class Test실제_점검으로도_막는다:
 
 
 class Test결과가_로그에_실제로_닿는다:
-    """launchd 아래에서 stdout 은 파일이라 블록 버퍼링이다. 프로세스가 계속
-    살아 있으면 버퍼가 안 비워져, 통과한 경우 점검 결과가 로그에 영영 안
-    남는다. 2026-09-17 에 실제로 out.log 가 0바이트였다.
+    """Under launchd stdout is a block-buffered file; if the process stays alive
+    the buffer is never flushed and a passing check result never reaches the log.
     """
 
     class 기록하는출력(io.StringIO):
@@ -244,11 +238,7 @@ class Test결과가_로그에_실제로_닿는다:
 
 
 class Test설정_오류는_차단_코드로_끝낸다:
-    """설정 오류는 재기동으로 안 풀린다. 78 이 아니면 표식이 안 생겨 무한 재기동이다(sca-q2k).
-
-    2026-09-17 빈 설치 실측 - 앱 토큰 없이 ingress 는 2, model 이 빈 프로필로
-    preflight 도 2 였다. 둘 다 사람이 파일을 고쳐야 풀리는 상태다.
-    """
+    """A config error is not fixed by relaunching; any code other than 78 leaves no marker and loops forever."""
 
     def test_프로필을_못_찾으면_차단_코드다(self, tmp_path: Path) -> None:
         out = io.StringIO()
@@ -306,11 +296,10 @@ class Test설정_오류는_차단_코드로_끝낸다:
 
 
 class Test자격은_게이트에서_확인한다:
-    """자격이 없으면 기동 전에 막는다(sca-q2k).
+    """Missing credentials are blocked before boot.
 
-    워커는 봇 토큰이 없어도 조립까지 지나가고 첫 슬랙 호출에서야 실패했다.
-    그 실패는 요청마다 나므로 launchd 는 정상 기동으로 보고 재기동하지 않는다 -
-    봇은 떠 있는데 아무 일도 못 하는 상태가 이어진다.
+    Without a bot token the worker assembles fine and fails only per request,
+    so launchd sees a normal boot and the bot idles uselessly.
     """
 
     def _프로필(self, tmp_path: Path) -> Path:

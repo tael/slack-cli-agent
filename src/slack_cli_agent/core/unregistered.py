@@ -1,11 +1,9 @@
 """When the owner was last called in each unregistered channel, and which
 unregistered channels each person recently tried to use the bot in.
 
-Ported from the original's `record_unregistered_attempt` and
-`unregistered_context` (bot.py:7385-7421, 2026-11-05). Kept in a file so a
-restart does not call the owner again in the same channel. The per-person
-attempts let a DM reply know which channel "it doesn't answer there" means;
-the original's DM reply could not tell and said the DM named no channel.
+Kept in a file so a restart does not call the owner again in the same channel.
+The per-person attempts let a DM reply know which channel "it doesn't answer
+there" means, since the DM itself names no channel.
 """
 
 from __future__ import annotations

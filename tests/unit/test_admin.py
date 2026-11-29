@@ -282,9 +282,7 @@ class Test채널목록은이름을보여준다:
 
 
 class Test설정오류를사용자에게알린다:
-    """설정 파일을 못 읽어 명령이 멈추면 접수기가 예외를 삼키고 로그만 남긴다.
-    사용자 쪽에서는 아무 응답이 없어 명령이 먹은 것과 구분되지 않는다 (sca-zvk).
-    """
+    """A command stopped by an unreadable config must still answer the user; silence looks like success."""
 
     class _터지는명령(AdminCommand):
         name = "터짐"

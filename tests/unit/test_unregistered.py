@@ -1,7 +1,4 @@
-"""미등록 채널에서 소유자가 아닌 사람이 봇을 부르거나 초대하면 소유자를 불러
-등록을 유도한다. 원본 bot.py 의 notify_unregistered_channel, handle_self_join
-(2026-11-05) 을 옮긴 것이다.
-"""
+"""A non-owner calling or inviting the bot in an unregistered channel prompts the owner to register it."""
 
 from __future__ import annotations
 
@@ -242,7 +239,7 @@ class TestOwnerDirectMessage:
 
 class TestOwnerDirectMessagePermalink:
     """The owner's DM carries a link to the thread where the bot was called, so
-    the owner does not have to hunt for it (bot.py notify_unregistered_channel)."""
+    the owner does not have to hunt for it."""
 
     def test_개인_대화에_스레드_링크를_붙인다(self, tmp_path: Path) -> None:
         dms: list[str] = []
@@ -285,8 +282,7 @@ class TestOwnerDirectMessagePermalink:
 
 
 class Test사람별_시도_기록:
-    """원본 record_unregistered_attempt (bot.py:7385) 와 unregistered_context
-    (bot.py:7404). DM 답 생성이 어느 채널 이야기인지 알도록 사람별로 남긴다."""
+    """Attempts are kept per person so the DM reply knows which channel is meant."""
 
     def test_시도를_사람별로_채널_이름과_함께_남긴다(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])

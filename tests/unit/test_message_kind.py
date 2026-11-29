@@ -56,13 +56,7 @@ class Test받아들이는_subtype을_바꿀_수_있다:
 
 
 class Test받아들이는_subtype_목록은_한_벌이다:
-    """A15. 같은 목록이 message_kind 와 guard/mentions 에 따로 있었고 갈렸다.
-
-    message_kind 는 file_share 만, mentions 는 thread_broadcast 까지 받았다.
-    "채널에도 보내기" 로 올린 스레드 답글은 소켓 접수와 캐치업에서 버려지고
-    호명 판정에서만 사람 말로 세어졌다. 마메치 bot.py HUMAN_SUBTYPES 는 두
-    subtype 을 모두 받는다.
-    """
+    """message_kind and guard/mentions must accept the same subtypes (file_share and thread_broadcast)."""
 
     def test_채널에도_보낸_스레드_답글은_사람_말이다(self) -> None:
         assert MessageKind().is_human(

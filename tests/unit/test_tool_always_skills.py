@@ -1,9 +1,8 @@
-"""상시 스킬 권한 (I83).
+"""Always-allowed skill permission.
 
-마메치는 metabase·askdata-* 같은 조회 스킬을 `Skill(<이름>)` 로 늘 허용한다
-(bot.py:793). skills 가 꺼진 채널에서도 지정된 상시 스킬은 쓸 수 있어야 한다.
-sca 는 넓은 `Skill` 도구를 skills 켜진 채널에서만 붙여, 상시 스킬 개념이
-없었다. 메커니즘은 공통이고 어떤 스킬을 상시로 둘지는 조직 설정이다.
+Designated skills are allowed as `Skill(<name>)` even in channels with skills
+off, while the broad `Skill` tool is attached only where skills are on. The
+mechanism is shared; which skills are always-on is org config.
 """
 
 from __future__ import annotations

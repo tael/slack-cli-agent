@@ -521,7 +521,7 @@ def is_rca(prompt: str) -> bool:
 #: prompt/sections.REQUEST_HEADER_TITLE. Copied, not imported: this file also
 #: runs as a script by path.
 REQUEST_HEADER_TITLE = "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]"
-#: First conversation line after the header, "[13:52:28 이름 ...]".
+#: First conversation line after the header, "[HH:MM:SS name ...]".
 _CONVERSATION_LINE = re.compile(r"^\[(?:\d{4}-\d{2}-\d{2} )?\d{1,2}:\d{2}(?::\d{2})? ", re.MULTILINE)
 
 

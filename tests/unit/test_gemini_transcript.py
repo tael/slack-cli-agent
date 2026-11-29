@@ -1,12 +1,7 @@
-"""Antigravity CLI(gemini)의 대화 기록 리더 (sca-ebp).
+"""Transcript reader for the Antigravity CLI (gemini).
 
-제미나이만 리더가 없어 NullTranscriptReader 로 갔고, 그래서 rei 의 느린 보고는
-시간 분해가 늘 비어 있었다. 2026-09-19 03:01 의 실측 부검에서 관측했다.
-
-기록 형식은 문서화돼 있지 않은 CLI 내부 구조다. 여기 고정한 값은 실제 파일
-~/.rei/engine/gemini-home/.gemini/antigravity-cli/conversations/*.db 에서
-읽어 확인한 것이다. CLI 판이 올라가면 깨질 수 있어, 깨진 것을 관측할 수
-있게 하는 것까지가 이 시험의 대상이다.
+The record format is an undocumented CLI internal. The values pinned here may break
+when the CLI version changes; these tests exist to make that breakage observable.
 """
 
 from __future__ import annotations
@@ -151,13 +146,11 @@ class Test도구_시간을_가를_수_없다고_알린다:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).splits_tool_time is False
 
     def test_제미나이_리더는_출력_토큰을_안_낸다(self, tmp_path: Path) -> None:
-        """DB 를 훑어 확인했다 - gen_metadata·executor_metadata·step_payload
-        어디에도 토큰 수가 없다(2026-09-19)."""
+        """No token count exists in gen_metadata, executor_metadata or step_payload."""
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).reports_output_tokens is False
 
     def test_제미나이_리더는_캐시_사용량을_안_낸다(self, tmp_path: Path) -> None:
-        """재시도 판정은 요청별 캐시 사용량 역산이다. 그 값이 없으면 판정 열이
-        영원히 비어 있어, 재시도가 없는 것과 구분이 안 된다(sca-ron)."""
+        """Retry detection needs per-request cache usage; without it the column stays empty and looks like no retries."""
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).reports_cache_usage is False
 
     def test_다른_리더는_가른다(self, tmp_path: Path) -> None:

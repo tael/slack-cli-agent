@@ -1,15 +1,8 @@
-"""턴의 채널을 MCP 서버 env 로 주입하는 공통 골격을 본다 (H19/H20).
+"""The turn's channel reaches MCP server env via the McpServerSpec.turn_env `channel` key and EngineRequest.turn_context.
 
-마메치는 렌더 MCP 서버(mermaid)에 MAMETCHI_POST_CHANNEL 을 턴별로 넣어, 서버가
-"이 턴이 어느 채널에 올리는지"를 알고 채널별 렌더 가드를 걸게 했다(run_claude 영역).
-이 엔진의 turn_env 는 can_act(쓰기 게이트) 한 축만 알아, 채널 토큰을 서버로 넘길
-경로가 없었다 — 그 공통 골격을 McpServerSpec.turn_env 의 `channel` 키 +
-EngineRequest.turn_context 로 채운다.
-
-env 변수 이름(POST_CHANNEL)과 서버(mermaid)는 조직 설정이고, "이 턴의 채널을
-넘긴다"는 배선이 공통이다. 채널 토큰은 엔진 층에 불투명하게(opaque) 흐른다 —
-request_id 와 같은 취급이라 슬랙 식별자가 엔진 로직에 새지 않는다(sca-4ol).
-세 엔진이 같은 프로필을 같게 다루는지 함께 본다(sca-wdzh).
+The env variable name and server are org config; the wiring is shared. The
+channel token stays opaque to the engine layer, like request_id. All three
+engines must treat the same profile alike.
 """
 
 from __future__ import annotations

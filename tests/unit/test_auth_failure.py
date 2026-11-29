@@ -1,12 +1,8 @@
-"""세 엔진이 로그인 만료를 같은 방식으로 판정한다 (sca-sj8r).
+"""All three engines detect login expiry the same way.
 
-판정 로직은 Engine 한 자리에 두고 엔진은 자기 문구만 댄다. codex 만
-구현돼 있던 동안 claude 나 gemini 가 1차일 때 로그인이 풀리면 일반 실패로
-처리돼 2차 전환이 시작되지 않았다.
-
-문구는 실측이다 (2026-09-19, 각 CLI 바이너리의 문자열) - claude 2.1.270 은
-'Please run /login' 과 'Failed to authenticate', agy 는 'authentication
-required. Run ... to log in.' 과 'You are currently not signed in.' 을 낸다.
+Detection lives in Engine; each engine supplies only its own phrases. claude
+emits 'Please run /login' and 'Failed to authenticate'; agy emits
+'authentication required. Run ... to log in.' and 'You are currently not signed in.'
 """
 
 from __future__ import annotations
@@ -72,8 +68,7 @@ class Test세_엔진이_모두_판정한다:
             assert 엔진.detect_auth_failure(성공) is None, 이름
 
     def test_실패_본문에_있는_문구로는_판정하지_않는다(self, 엔진들) -> None:
-        """본문에는 사람이 쓴 말이 섞인다. 인증 문구를 물어본 턴이 다른 이유로
-        실패하면 그것만으로 엔진이 바뀐다 (리뷰 지적 2026-09-19)."""
+        # The body can hold user-written text; matching it would switch engines.
         응답 = 실패(body="Please run /login 이 무슨 뜻인지 물어보셨습니다.",
                   raw={"stderr": "timeout after 600s"})
         for 이름, 엔진 in 엔진들.items():
@@ -142,12 +137,9 @@ class Test응답의_어느_자리든_본다:
 
 
 class Test클로드_API_상태코드_401:
-    """claude 는 로그인 만료를 result 의 api_error_status 401 로도 알린다 (C7).
+    """claude also reports login expiry as api_error_status 401 in the result.
 
-    2026-11-07 07:50-15:40 마메치 로그의 401 239줄은 모두 'Failed to
-    authenticate.' 를 함께 냈으나, 문구 없이 상태 코드만 오는 응답도 같은
-    상태다. 이 필드는 CLI 자신의 API 호출 결과라 MCP 서버의 401 과 섞이지
-    않는다.
+    The field is the CLI's own API call result, so it does not mix with an MCP server's 401.
     """
 
     운영결과: ClassVar[dict[str, object]] = {
@@ -186,11 +178,9 @@ class Test클로드_API_상태코드_401:
             assert claude.detect_auth_failure(응답) is None, 종료코드
 
     def test_Cloudflare_403은_새_세션_재시도를_막지_않는다(self, 엔진들) -> None:
-        """Cloudflare 의 일시적 403도 'Failed to authenticate.'로 시작한다.
+        """A transient Cloudflare 403 also starts with 'Failed to authenticate.'.
 
-        로그인 만료로 오분류하면 DirectInvoker가 auth_failure로 바꿔 pipeline의
-        새 세션 재시도를 막는다. 2026-11-13 운영에서는 같은 호스트와 계정의
-        다음 최소 호출이 성공했으므로 이 응답은 일시 실패로 남겨야 한다.
+        Misclassifying it as login expiry would block the pipeline's fresh-session retry.
         """
         import json
 
@@ -220,12 +210,10 @@ class Test클로드_API_상태코드_401:
 
 
 class Test토큰_부재도_전환_계기다:
-    """마메치는 CLAUDE_CODE_OAUTH_TOKEN 이 없으면 no_oauth_token 으로 전환한다.
+    """A missing token variable alone is not a failure; keychain login also works.
 
-    여기서는 키체인 로그인도 쓰므로 토큰 변수가 없다는 것만으로 실패시키지
-    않는다. 토큰도 키체인 로그인도 없으면 CLI 가 'Not logged in · Please run
-    /login' 을 내고 (2026-09-15 실측, environment.py), 그것이 로그인 만료와 같은
-    계기로 잡혀야 2차로 넘어간다.
+    With neither, the CLI prints 'Not logged in · Please run /login', which must
+    trigger the same switch as login expiry.
     """
 
     def test_로그인_없음_결과가_인증_실패로_잡힌다(self, 엔진들) -> None:

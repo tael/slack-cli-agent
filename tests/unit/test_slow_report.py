@@ -1,18 +1,4 @@
-"""observability/slow_report.py 의 느린 요청 시간 분해·발신 테스트.
-
-원본 bot.py 의 `time_breakdown()`(3227행 근처), `diagnose_elapsed()`(3142행),
-`report_slow()`(3467행)를 옮긴 것이다. 이관 대상 세부는 다음과 같다.
-
-- 도구 실행 구간(tool_use 직후 tool_result 까지)은 정확히 계산돼야 한다
-- 사고와 단순 대기는 출력 토큰 수 기준으로 갈린다. 토큰 수를 모르면 전부
-  단순 대기다
-- `since_ts` 이전 이벤트는 계산에서 제외된다. 원본 docstring 의 실측 사례
-  (세 번째 요청이 실제로는 409초였는데 since_ts 없이 계산하면 920.8초로
-  잡혔다)를 재현하는 형태로 검증한다
-- 소요가 기준값 미만이면, 보고 채널이 비어 있으면 보고하지 않는다
-- 세션 기록이 없거나 깨져도 예외를 밖으로 내지 않는다
-- 표 형식과 "근사" 표기
-"""
+"""Tests for slow request time breakdown, elapsed diagnosis, and report delivery."""
 
 from __future__ import annotations
 
@@ -37,8 +23,6 @@ from slack_cli_agent.observability.slow_report import (
 
 
 class FakeTranscriptReader(SessionTranscriptReader):
-    """미리 정해 둔 이벤트 목록을 그대로 돌려주는 대역."""
-
     def __init__(self, events: list[TranscriptEvent] | None = None, broken: bool = False) -> None:
         self._events = events or []
         self._broken = broken
@@ -98,13 +82,6 @@ class Test사고와단순대기구분:
 
 class TestSinceTs로_이전요청_제외:
     def test_since_ts_이전_이벤트를_끊어야_이번_요청_구간만_남는다(self) -> None:
-        """원본 docstring 실측 사례 재현.
-
-        세 번째 요청이 실제로는 409초였는데, since_ts 없이 파일 전체
-        (앞선 두 요청 + 그 사이 사용자 응답 대기)를 잡으면 920.8초로
-        잘못 계산됐다. since_ts 를 주면 이번 요청 시작 이전 이벤트가
-        제외돼 실제 구간(409초)만 남아야 한다.
-        """
         earlier_events = [
             TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None),
             TranscriptEvent(ts=100.0, role="assistant", kind="text", brief="", output_tokens=None),
@@ -182,9 +159,7 @@ class TestSlowReportFormatter:
         assert "800" in summary
 
     def test_요청_행에서_슬랙_표기를_푼다(self) -> None:
-        """슬랙 이벤트 API 는 원문을 이스케이프해 준다. 그대로 새 메시지에
-        넣으면 그 글자가 그대로 보이고, 이미 렌더된 링크는 한 번 더 감싸여
-        겹으로 남는다. 원본 bot.py:3510 도 clean_excerpt 를 거친다(sca-3o1)."""
+        """Slack sends escaped text; posting it raw shows the escapes and double-wraps rendered links."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         meta = SlowRequestMeta(
             elapsed_wall=800.0, mono_elapsed=790.0, started=0.0, model="claude-x",
@@ -199,8 +174,7 @@ class TestSlowReportFormatter:
         assert "https://y.com" not in summary
 
     def test_요청_행은_푼_뒤_이백자로_자른다(self) -> None:
-        """이스케이프를 풀면 길이가 준다. 자르고 나서 풀면 200자 상한이
-        원문 기준이 되어 결과가 그보다 짧아진다."""
+        """Unescaping shrinks the text, so truncating first would apply the cap to the raw form."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         meta = SlowRequestMeta(
             elapsed_wall=800.0, mono_elapsed=790.0, started=0.0, model="claude-x",
@@ -265,9 +239,7 @@ class TestSlowRequestReporter:
         return SlowRequestMeta(**base)
 
     def test_소유자_전용이_아닌_채널이면_아무것도_게시하지_않는다(self) -> None:
-        """보고에는 원 채널 발화와 채널명과 세션 ID 가 들어간다. 소유자 전용이
-        아닌 채널을 트러블슈팅 채널로 설정하면 그것이 그 채널 참여자 전원에게
-        간다(sca-dh6). 지금까지는 토큰 행만 빠지고 보고는 나갔다."""
+        """The report quotes the original message, so a non owner-only channel would leak it to its members."""
         publisher = FakePublisher()
         reporter = self._make_reporter(publisher, owner_only=())
         assert reporter.maybe_report(self._meta()) is None
@@ -280,14 +252,13 @@ class TestSlowRequestReporter:
         assert publisher.posts == []
 
     def test_막혔으면_기동_시점에_경고를_남긴다(self, caplog) -> None:
-        """게시 시점에만 막으면 설정 실수가 조용히 통과한다. 반영 후 보고
-        0건을 고장으로 읽지 않으려면 기동 경고가 먼저 있어야 한다."""
+        """Blocking only at post time lets a misconfiguration pass silently with no report at all."""
         with caplog.at_level(logging.WARNING):
             self._make_reporter(FakePublisher(), owner_only=())
         assert any("소유자 전용" in r.getMessage() for r in caplog.records), caplog.records
 
     def test_채널이_비어_있으면_경고하지_않는다(self, caplog) -> None:
-        """미설정은 유효한 설정이다. 경고를 내면 정상 구성에서 매번 뜬다."""
+        """An unset channel is a valid configuration, so warning would fire on every normal startup."""
         with caplog.at_level(logging.WARNING):
             self._make_reporter(FakePublisher(), troubleshoot_channel="", owner_only=())
         assert caplog.records == []
@@ -339,12 +310,7 @@ class TestSlowRequestReporter:
 
 
 class Test재시도감지:
-    """원본 `detect_retries()`(bot.py 3196행)의 역산 규칙 이관 검증.
-
-    끊겼다 다시 부른 요청은 실패 이벤트 자체가 기록에 안 남는다. 다시 부른
-    요청은 캐시 기록이 0인데 캐시 읽기가 직전 요청의 (읽기+기록) 합보다
-    커진다. 그 차이만큼을 끊긴 시도가 남긴 몫으로 본다.
-    """
+    """A dropped attempt leaves no event; it shows as zero cache creation with inflated cache reads."""
 
     def test_재시도가_있으면_그_구간의_대기를_재시도로_잡는다(self) -> None:
         events = [
@@ -362,8 +328,7 @@ class Test재시도감지:
         calc = TimeBreakdownCalculator(assumed_tokens_per_sec=40)
         result = calc.compute(reader, "s1")
         assert result is not None
-        # Orphan tokens are the session total minus what the turns report, so
-        # the second request is the retry.
+        # Zero cache creation with cache reads above the previous turn's total marks the retry.
         assert result.retries == {20.0: 50}
         assert result.retry_sec == 15.0
         assert result.wait_sec == 5.0
@@ -431,8 +396,7 @@ class TestSlowReportFormatter재시도표시:
 
 
 class Test도구_시간을_못_가르는_기록:
-    """제미나이 기록은 도구 호출과 결과가 한 step 이라 그 둘 사이가 기록에
-    아예 없다. 그것을 0초로 적으면 "도구를 안 썼다" 로 읽힌다(sca-ebp)."""
+    """Some transcripts put a tool call and its result in one step, so 0s would read as "no tools used"."""
 
     def _meta(self) -> SlowRequestMeta:
         return SlowRequestMeta(
@@ -474,9 +438,7 @@ class Test도구_시간을_못_가르는_기록:
 
 
 class Test출력_토큰을_안_남기는_기록:
-    """제미나이는 step 에 출력 토큰을 안 남긴다. 그러면 사고 시간이 0 으로
-    계산돼 전부 단순 대기로 밀리고, 보고가 "이 엔진은 토큰을 안 쓴다" 로
-    읽힌다. 실측 2026-09-19 03:30 에 그렇게 나왔다(sca-y36)."""
+    """Some engines leave no output tokens on a step, so think time computes to 0 and all time becomes wait."""
 
     def _meta(self) -> SlowRequestMeta:
         return SlowRequestMeta(
@@ -507,13 +469,13 @@ class Test출력_토큰을_안_남기는_기록:
         assert "출력 토큰을 남기지 않아" in detail
 
     def test_토큰을_안_남기면_단순_대기라고_결론짓지_않는다(self) -> None:
-        """대기 100퍼센트는 계산 결과일 뿐 관측이 아니다."""
+        """All-wait is a computed artifact here, not an observation."""
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
         assert "출력 토큰으로 설명되지 않는 구간" not in detail
 
     def test_토큰을_안_남기면_긴_구간에_토큰_열을_안_낸다(self) -> None:
-        """늘 "-" 인 열은 읽는 사람을 헷갈리게만 한다."""
+        """A column that is always "-" only confuses the reader."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         from slack_cli_agent.observability.slow_report import GapDetail
 
@@ -560,8 +522,7 @@ class Test출력_토큰을_안_남기는_기록:
 
 
 class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
-    """두 능력은 독립이다. 둘 다 False 인 조합만 보면 한쪽만 False 인 경우가
-    안 걸린다(코덱스 지적)."""
+    """The two capabilities are independent, so testing only the both-False combination misses one-sided cases."""
 
     def test_토큰만_없고_도구는_가르면_도구_줄이_남는다(self) -> None:
         detail = self._detail(reports_output_tokens=False, splits_tool_time=True)
@@ -570,7 +531,7 @@ class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
         assert "| 엔진 처리(미분리) |" in detail
 
     def test_비중이_낮으면_대부분이라고_안_한다(self) -> None:
-        """미분리 구간이 30퍼센트인데 대부분이라고 적으면 거짓이다."""
+        """Calling a minority share "most of the time" would be false."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=100.0, tool_sec=70.0, think_sec=0.0, wait_sec=30.0,
@@ -583,7 +544,7 @@ class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
         assert "도구 실행 자체가" in detail
 
     def test_토큰이_없으면_근사_안내문을_안_낸다(self) -> None:
-        """나누지 않았다고 해 놓고 나눈 근사치라고 안내하면 어긋난다."""
+        """Saying the split was skipped and then citing a split approximation contradicts itself."""
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
         assert "나눠 가른 근사치" not in detail
@@ -592,7 +553,7 @@ class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
         assert "나눠 가른 근사치" in self._detail()
 
     def test_토큰이_없으면_긴_구간_설명이_중립이다(self) -> None:
-        """제미나이에서는 그 구간이 대기라고 단정할 수 없다."""
+        """Without output tokens the gap cannot be asserted to be idle wait."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         from slack_cli_agent.observability.slow_report import GapDetail
 
@@ -612,8 +573,7 @@ class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
 
 
 class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
-    """사고 시간은 출력 토큰 수를 처리 속도로 나눈 근사이지 측정이 아니다.
-    보고 문구가 근사보다 강하게 말하면 읽는 쪽이 실측으로 받는다(코덱스 지적)."""
+    """Think time is output tokens over an assumed rate, so wording stronger than an estimate misleads."""
 
     def _cause(self, **fields: float) -> str:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
@@ -630,13 +590,13 @@ class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
         assert "끊겼다 다시 부르느라 버린 시간이 40.0초" in detail
 
     def test_재시도_구간이_요청과_무관하다고_단정하지_않는다(self) -> None:
-        """캐시 사용량 역산 판정이라 effort 무관까지는 이 기록으로 못 말한다."""
+        """The verdict is inferred from cache usage, which cannot show the gap is unrelated to effort."""
         detail = self._cause(retry_sec=60.0, wait_sec=40.0)
 
         assert "effort 와 무관한 구간입니다" not in detail
 
     def test_긴_구간_설명이_직전_도구를_단정하지_않는다(self) -> None:
-        """도구 없이 사용자 입력 뒤 모델이 답한 구간도 여기 들어온다."""
+        """A gap right after user input, with no tool involved, also lands here."""
         from slack_cli_agent.observability.slow_report import GapDetail
 
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
@@ -654,7 +614,7 @@ class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
         assert "기록에 남은 단계 사이의 긴 구간입니다" in detail
 
     def test_토큰_미기록에_한쪽도_안_넘으면_세분화_불가로_끝낸다(self) -> None:
-        """미분리 40퍼센트, 도구 25퍼센트면 어느 쪽도 대부분이 아니다."""
+        """When neither share dominates, naming one of them as the cause would be false."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=100.0, tool_sec=25.0, think_sec=0.0, wait_sec=40.0,
@@ -668,8 +628,7 @@ class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
 
 
 class Test비중이_백을_안_넘는다:
-    """구간 합이 총 구간을 넘으면 비중이 100퍼센트를 넘어 표가 신뢰를 잃는다.
-    실측 2026-09-19 04:17 에 101퍼센트로 나왔다(sca-be2)."""
+    """If the spans sum above the wall span, shares exceed 100 percent and the table loses credibility."""
 
     def test_구간_합이_더_크면_그것을_총_구간으로_쓴다(self) -> None:
         breakdown = TimeBreakdown(
@@ -687,9 +646,7 @@ class Test비중이_백을_안_넘는다:
 
 
 class Test재시도를_판정할_수_없는_기록:
-    """재시도 판정은 요청별 cache_read/cache_creation 역산이다. 사용량 자체를
-    안 남기는 기록에서는 영원히 "-" 라, 그 열이 0 과 미측정을 헷갈리게 한다
-    (sca-ron). 출력 토큰 유무와는 독립 축이다(코덱스 판단)."""
+    """Transcripts without cache usage leave the verdict column always "-", conflating zero with unknown."""
 
     def _meta(self) -> SlowRequestMeta:
         return SlowRequestMeta(
@@ -721,7 +678,7 @@ class Test재시도를_판정할_수_없는_기록:
         assert "| 직전 도구 |" in detail
 
     def test_사용량이_있으면_판정_열을_낸다(self) -> None:
-        """출력 토큰이 없어도 캐시 사용량은 있을 수 있다. 두 축은 독립이다."""
+        """Cache usage can exist even without output tokens; the two axes are independent."""
         detail = self._detail(reports_cache_usage=True)
 
         assert "| 판정 |" in detail
@@ -770,14 +727,9 @@ class Test계산기가_리더의_능력을_그대로_전한다:
 
 
 class Test엔진원문은_보고에_담기지_않는다:
-    """이 보고는 요청이 온 채널이 아니라 트러블슈팅 채널로 간다. stdout 은
-    엔진 응답 본문이라 원 대화·읽은 파일·링크된 스레드를 인용할 수 있다.
-    그래서 원문을 담을 자리를 타입에서 없앴다(sca-r25). 필터가 아니라 타입으로
-    막아야 나중에 추가되는 필드가 기본값으로 새지 않는다.
-    """
+    """The report leaves the asking channel, so the type itself must have no field able to carry engine stdout."""
 
-    #: An allowlist, not a denylist: a newly added field name would pass a
-    #: denylist unnoticed, so adding a name here forces the leak question.
+    #: An allowlist: a newly added field name would pass a denylist unnoticed.
     허용_필드: ClassVar[frozenset[str]] = frozenset({
         "elapsed_wall", "mono_elapsed", "started", "model", "model_actual", "effort",
         "num_turns", "reason", "session_id", "resume", "channel", "channel_name",
@@ -788,10 +740,7 @@ class Test엔진원문은_보고에_담기지_않는다:
         assert {f.name for f in fields(SlowRequestMeta)} == self.허용_필드
 
 class TestUsageRowBuilder:
-    """원본 `usage_rows()`(bot.py 3420행)의 채널 게이트 이관 검증.
-
-    토큰 사용 현황은 민감정보라 보고 채널이 소유자 전용 채널일 때만 낸다.
-    """
+    """Token usage is sensitive, so rows are emitted only when the report channel is owner-only."""
 
     def test_소유자_전용_채널이면_사용량_행이_나온다(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
@@ -802,8 +751,7 @@ class TestUsageRowBuilder:
         assert "180" in rows[0][1]
 
     def test_판정_불가_항목은_0으로_안_적는다(self) -> None:
-        """agy 는 캐시 기록을 아예 안 낸다. 0 으로 적으면 잰 값이 0인 것과
-        구분되지 않고, 합계에 넣으면 합계도 같은 거짓말을 한다."""
+        """Some engines report no cache fields; a written 0 is indistinguishable from a real zero."""
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         usage = Usage(
             input_tokens=100, output_tokens=50,
@@ -869,13 +817,7 @@ class TestSlowReportFormatter사용량행:
 
 
 class TestSessionContextCalculator:
-    """원본 `session_context()`(bot.py 3384행) 이관 검증.
-
-    그 세션이 지금 쓰는 컨텍스트 크기는 마지막 assistant 턴의 usage 합이다.
-    없으면 다음 요청에서 컨텍스트가 부족해 막힐지를 보고에서 미리 확인할 수
-    없다. 한도는 `RuntimeSettings.context_limit` 표에서 찾고, 표에 없는
-    모델이면 한도가 None 이다 — 그때 호출하는 쪽은 비율을 내지 않는다.
-    """
+    """Context in use is the last assistant turn's usage sum; a model missing from the table has no limit."""
 
     def _event(self, ts: float, role: str, **tokens: int) -> TranscriptEvent:
         return TranscriptEvent(ts=ts, role=role, kind="text", brief="", output_tokens=tokens.get("output"),
@@ -924,12 +866,7 @@ class TestSessionContextCalculator:
 
 
 class TestUsageRowBuilder세션행:
-    """원본 `usage_rows()` 의 "세션" 행 이관 검증.
-
-    토큰 행과 같은 채널 조건 아래 있다. 계산기를 안 주면 세션 행 자체를
-    내지 않는다 — 세션 기록 경로가 없는 조립 코드에서 잘못된 값을 내는 것보다
-    행이 없는 편이 낫다.
-    """
+    """The session row follows the same channel gate and is dropped entirely when no calculator is given."""
 
     def _builder(self, used: int | None, limit: int | None) -> UsageRowBuilder:
         class 고정계산기:
@@ -969,12 +906,7 @@ class TestUsageRowBuilder세션행:
 
 
 class TestSlowReportFormatter발생시각:
-    """원본 `report_slow()` 의 rows 첫 항목인 "발생" 행 이관 검증.
-
-    이관본에서 빠져 있었다. 보고가 언제 일어난 요청에 대한 것인지 표에서
-    바로 확인되지 않으면, 채널 목록의 여러 보고를 대조할 때 슬랙 게시
-    시각으로만 추정하게 된다.
-    """
+    """Without an occurrence row, comparing reports means guessing the request time from the Slack post time."""
 
     def _meta(self, started: float | None) -> SlowRequestMeta:
         return SlowRequestMeta(
@@ -999,7 +931,6 @@ class TestSlowReportFormatter발생시각:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(900.0, 900.0)
         summary, _ = formatter.format(self._meta(1788480000.0), diagnosis, None)
-        # rows[0] is the table head; the separator starts with "|---" and is
-        # filtered out.
+        # rows[0] is the table head; the "|---" separator is filtered out.
         rows = [line for line in summary.splitlines() if line.startswith("| ")]
         assert rows[1].startswith("| 발생 |")

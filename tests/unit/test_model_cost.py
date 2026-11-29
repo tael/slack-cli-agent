@@ -31,7 +31,6 @@ def _day(epoch: float) -> str:
 
 class Test세션_누적값의_차이:
     def test_이어받은_세션은_직전_행을_뺀다(self) -> None:
-        """2026-11-07 마메치 감사 cf194f7f 와 같은 모양 : 4573 → 14775."""
         spends = row_spends([
             행(1, "s", {"sonnet": (4573, 0.92)}),
             행(2, "s", {"sonnet": (6000, 1.2), "opus": (8775, 2.2)}),

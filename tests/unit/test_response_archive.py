@@ -1,8 +1,7 @@
 """ResponseArchive 시험.
 
-원본 `mametchi-slack-bot/bot.py` 의 `archive_response()` 를 이식한 것이다.
 확인할 것:
-  - 기록 형식이 원본과 글자 그대로 같다(제목·질문자·스레드·소요·질문·응답 절)
+  - 기록 형식이 고정돼 있다(제목·질문자·스레드·소요·질문·응답 절)
   - 같은 파일에 이어 붙인다(덮어쓰지 않는다)
   - `read_day()` 는 채널별 파일 전문을 돌려주고, 없으면 빈 매핑이다
   - 읽기 실패한 파일 하나가 나머지 채널을 못 읽게 만들지 않는다
@@ -167,9 +166,7 @@ def _아카이브(root: Path) -> ResponseArchive:
 
 
 def test_읽기_실패한_채널을_따로_알려준다(tmp_path: Path) -> None:
-    """read_day 가 건너뛰면 기록이 없는 채널과 구분되지 않는다. 그 차이로 학습
-    진행 상태를 지우면 그 채널의 재시도가 사라진다(sca-b4o 리뷰).
-    """
+    """A skipped channel must be distinguishable from one with no records, or its retry state gets cleared."""
     archive = _아카이브(tmp_path)
     for name in ("공지", "잡담"):
         path = tmp_path / name / "2026-09-14.md"
@@ -195,7 +192,7 @@ def test_디렉터리가_없으면_빈_집합이다(tmp_path: Path) -> None:
 
 
 def test_인코딩이_깨진_파일도_읽기_실패로_센다(tmp_path: Path) -> None:
-    """OSError 만 잡으면 UnicodeDecodeError 가 배치를 중단시킨다(sca-b4o 리뷰)."""
+    """Catching only OSError would let UnicodeDecodeError abort the batch."""
     archive = _아카이브(tmp_path)
     path = tmp_path / "잡담" / "2026-09-14.md"
     path.parent.mkdir(parents=True)
@@ -206,7 +203,7 @@ def test_인코딩이_깨진_파일도_읽기_실패로_센다(tmp_path: Path) -
 
 
 def test_한_번_읽어_본문과_실패를_함께_돌려준다(tmp_path: Path) -> None:
-    """두 번 훑으면 그 사이에 복구된 파일 때문에 판정이 어긋난다(sca-b4o 리뷰)."""
+    """Scanning twice could disagree if a file is repaired in between."""
     archive = _아카이브(tmp_path)
     path = tmp_path / "공지" / "2026-09-14.md"
     path.parent.mkdir(parents=True)

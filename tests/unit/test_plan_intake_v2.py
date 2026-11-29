@@ -1,4 +1,4 @@
-"""Plan intake schema v2: intake_view, planner schema, injection (sca-blrc.11)."""
+"""Plan intake schema v2: intake_view, planner schema, injection."""
 
 from __future__ import annotations
 
@@ -306,7 +306,6 @@ def test_demote_unsupported_guess_makes_lookup_and_neutral_ack():
 
 
 def test_demote_keeps_tool_names_paths_and_thread_context():
-    """2026-11-29: all seven recorded demotions were false positives."""
     from slack_cli_agent.guard.plan_start import demote_unsupported_guess
 
     cases = [

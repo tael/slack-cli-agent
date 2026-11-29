@@ -89,10 +89,7 @@ class Test묶음내용:
 
 
 class Test죽은실행기를드러낸다:
-    """PeriodicRunner 의 순회는 Exception 만 잡는다. 그 밖의 BaseException 이
-    나면 그 스레드만 끝나고 프로세스는 계속 산다. 그 주기 작업이 멈춘 것과
-    아무 일도 없던 것이 로그에서 구분되지 않는다 (sca-2g0).
-    """
+    """PeriodicRunner only catches Exception; any other BaseException ends just its thread while the process lives on."""
 
     def test_아직_안_띄웠으면_전부_죽은_것으로_본다(self) -> None:
         group = ServiceGroup([make_runner("가")], name="시험")

@@ -46,6 +46,7 @@ from ..config.profile import EngineSpec, Profile
 from ..config.settings import RuntimeSettings
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
 from ..dm.daily_report import DmDailyReport
+from ..dm.history import DmHistory
 from ..dm.prompts import (
     DEFAULT_REPLY_SYSTEM,
     DEFAULT_REPORT_SYSTEM,
@@ -53,7 +54,6 @@ from ..dm.prompts import (
     REPORT_FILE,
     load_prompt,
 )
-from ..dm.history import DmHistory
 from ..dm.service import DmReplyService
 from ..engine.base import CallOrigin, Engine, EngineRequest, EngineResponse
 from ..engine.capability import ExecutionRequirements, ToolRestriction
@@ -138,6 +138,7 @@ from ..prompt.sections import (
     AskSection,
     AttachmentSection,
     AuthoritySection,
+    CacheBoundarySection,
     ChannelModeSection,
     CompositionContext,
     FlowSection,
@@ -153,7 +154,6 @@ from ..prompt.sections import (
     SelfConfigSection,
     SensitiveGuardSection,
     SilenceRuleSection,
-    CacheBoundarySection,
     SlackFormatSection,
     ThreadCoordsSection,
     TrustedSection,
@@ -2358,14 +2358,13 @@ class Application:
             ))
 
         def scoped(requester: Principal, prompt: str) -> tuple[ToolSelection, str]:
-            """A non-owner's review turn (A18). Every kind gets this person's
-            read-only tools, on Claude and Codex alike. A format review's
-            correction comes back in the reply and FormatReviewTask writes it
-            to the flagged message itself: a Bash(<rewrite>:*) grant left
-            --channel, --update and the file argument open, and the turn had
-            no Write to make the file anyway (A18 review). The system prompt
-            is composed for this person, so the owner's guidance does not
-            reach their turn."""
+            """A non-owner's review turn: this person's read-only tools, on Claude and Codex alike.
+
+            A format review's correction comes back in the reply and
+            FormatReviewTask writes it to the flagged message, so this turn
+            needs no rewrite grant of its own. The system prompt is composed
+            for this person, so the owner's guidance does not reach their turn.
+            """
             policy = self.tool_policy()
             names = list(policy.tool_list_for(requester, prompt=prompt, readonly=True))
             tools = ToolSelection.from_names(
@@ -2377,13 +2376,13 @@ class Application:
             return tools, system_prompt(prompt, reviewer, tools)
 
         def owner_format_tools(prompt: str) -> ToolSelection:
-            """The owner's format review turn (B6).
+            """The owner's format review turn.
 
-            Unrestricted names no tools to claude, and dontAsk then refused
-            Write, the rewrite Bash and every Slack lookup, so the correction
-            the prompt asks for never ran (#test-agent 1794048787.569739). The
-            owner's read-only tools plus what the fix itself needs: Write for
-            the correction file and the rewrite command, not a bare Bash. Each
+            An unrestricted selection names no tools to claude, which then
+            refuses Write, the rewrite Bash and every Slack lookup, so the
+            correction the prompt asks for never runs. Hence the owner's
+            read-only tools plus what the fix itself needs: Write for the
+            correction file and the rewrite command, not a bare Bash. Each
             is added only when the owner's own turn already has the bare tool,
             so a profile that keeps Write or Bash from its owner does not get
             them back through a reaction."""
@@ -2728,7 +2727,7 @@ class Application:
 
         The OutageTracker behind catchup_retry_runner only sees Web API
         reachability from this process, which stays fine while the ingress
-        socket is down (measured 2026-09-16).
+        socket is down.
         """
         return PeriodicRunner(
             self.connection_catchup_coordinator(worker).tick,
@@ -2747,8 +2746,8 @@ class Application:
         mentions the first one skipped for being too recent.
 
         The first pass runs as soon as the runner starts, on its own thread.
-        This is the only startup sweep: the worker command no longer sweeps
-        before its claim loop, which held the first claim back 53-96s.
+        This is the only startup sweep: sweeping before the worker's claim
+        loop instead would hold the first claim back.
         """
         catchup = StartupCatchup(lambda: self._startup_catchup_tick(worker))
         return PeriodicRunner(
@@ -2759,10 +2758,12 @@ class Application:
         )
 
     def channel_join_runner(self) -> PeriodicRunner:
-        """Joins the `"join": true` channels once at start (G3). Pinned to
-        the ingress, which runs once, so several workers don't each call
-        conversations.join. The interval only spaces the one pass from the
-        no-op ticks after it."""
+        """Joins the `"join": true` channels once at start.
+
+        Pinned to the ingress, which runs once, so several workers don't each
+        call conversations.join. The interval only spaces the one pass from
+        the no-op ticks after it.
+        """
         once = StartupCatchup(
             lambda: join_registered_channels(self._client, self._channels, audit=self.audit().record),
             passes=1,
@@ -2781,9 +2782,9 @@ class Application:
         return self._outage_tracker
 
     def _recovery_window_sec(self, outage_sec: float) -> float:
-        """Widens the catch-up window to cover the outage, plus a 600s
-        margin for detection lag. Capped so one pass can't end up
-        re-reading days of channel history.
+        """Widens the catch-up window to cover the outage, plus a margin for
+        detection lag. Capped so one pass can't end up re-reading days of
+        channel history.
         """
         return min(
             max(self._settings.catchup_window_sec, outage_sec + 600),
@@ -2988,8 +2989,8 @@ def _watch_workdir(job: WatchJob, config: ChannelConfig | None, work_root: Path)
     """Where the check turn runs.
 
     The registration-time directory wins: the work being watched left its
-    result there, and the channel config may have moved since. Rows written
-    before that was recorded have none, so those fall back (sca-6zt).
+    result there, and the channel config may have moved since. A row with no
+    recorded directory falls back.
     """
     if job.workdir:
         return Path(job.workdir)
@@ -2999,8 +3000,7 @@ def _watch_workdir(job: WatchJob, config: ChannelConfig | None, work_root: Path)
 
 
 def _watch_owner_id(job: WatchJob, owner_user_id: str) -> str:
-    """OWNER 감시의 확인 턴을 돌릴 사람. 등록한 사람이 남아 있으면 그 ID 이고,
-    기록이 없는 이전 감시는 주 소유자 ID 다 (2026-11-20 공동 소유자 대응)."""
+    """OWNER 감시의 확인 턴을 돌릴 사람. 등록한 사람이 남아 있으면 그 ID 이고, 기록이 없으면 주 소유자 ID 다."""
     if job.trust is not TrustLevel.OWNER:
         return ""
     return str((job.extra or {}).get("user") or owner_user_id)

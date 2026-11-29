@@ -1,8 +1,7 @@
 """claude -p --output-format json 이 이벤트 배열을 내는 경우.
 
-2026-09-15 실측 — CLI 가 단일 객체가 아니라 [system, assistant, result]
-형태의 배열을 낸다. 파서가 dict 만 받아 bad_json 으로 떨어졌고, 봇이
-답을 못 올렸다. 관측 지점은 실제 CLI 출력이다.
+The CLI emits an array of [system, assistant, result] events rather than a
+single object; a dict-only parser would fail with bad_json.
 """
 
 from __future__ import annotations

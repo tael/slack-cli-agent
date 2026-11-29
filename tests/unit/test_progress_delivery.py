@@ -1,4 +1,4 @@
-"""진행 표시를 실제로 내보내는 계층 — 훅 기록, 폴링 세션, 슬랙 표시, 조립."""
+"""Layers that actually deliver progress: hook records, polling session, Slack sinks, wiring."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ class TestProgressHook:
         assert not log_path.exists()
 
     def test_깨진_입력에도_예외를_내지_않는다(self, tmp_path: Path) -> None:
-        # 훅이 실패하면 엔진이 그것을 도구 호출 오류로 답변에 싣는다
+        # A failing hook is reported by the engine as a tool-call error in its answer.
         record(tmp_path / "s.log", "json 이 아니다")
 
     def test_쓸_수_없는_경로에도_예외를_내지_않는다(self, tmp_path: Path) -> None:
@@ -103,7 +103,7 @@ class TestProgressSession:
         assert sink.closed == 1
 
     def test_이전_요청의_줄을_지우고_시작한다(self, tmp_path: Path) -> None:
-        # 세션을 이어가면 훅이 쓴 지난 요청의 줄이 파일에 남아 있다
+        # On a resumed session the previous request's hook lines are still in the file.
         log_path = tmp_path / "s.log"
         log_path.write_text(json.dumps({"tool": "Read"}) + "\n", encoding="utf-8")
         session = self._session(FakeSink(), log_path)
@@ -128,7 +128,7 @@ class TestProgressSession:
         assert not log_path.exists()
 
     def test_표시가_실패해도_예외가_나가지_않는다(self, tmp_path: Path) -> None:
-        # 표시는 덤이다. 답이 나온 요청을 표시 실패로 죽이면 안 된다
+        # Progress display is a bonus: a finished answer must not die from a display failure.
         session = self._session(RaisingSink(), tmp_path / "s.log")
         session.start()
         session.stop()
@@ -148,8 +148,7 @@ class TestProgressCoordinator:
         assert coordinator.log_path_for(config, "C1", "1.0") is None
 
     def test_설정이_없는_채널도_로그_경로를_준다(self, tmp_path: Path) -> None:
-        """미등록은 '조용한 스레드를 원한다' 가 아니다. 봇은 등록 안 된
-        채널의 멘션에도 답한다 (sca-stj)."""
+        """Unregistered is not a request for a quiet thread; the bot answers mentions there too."""
         coordinator = self._coordinator(tmp_path, FakeSink())
         assert coordinator.log_path_for(None, "C1", "1.0") is not None
 
@@ -176,7 +175,7 @@ class TestProgressCoordinator:
         assert sink.closed == 1
 
     def test_표에_없는_도구_이름을_원장에_남긴다(self, tmp_path: Path) -> None:
-        """조정자가 감사 기록을 매퍼에 이어 준다 (sca-2wu)."""
+        """The coordinator passes its audit hook through to the tool-name mapper."""
         기록: list[tuple[str, dict[str, Any]]] = []
         log = tmp_path / "s.log"
         coordinator = ProgressCoordinator(
@@ -212,17 +211,17 @@ class FakeClient:
         self.appended: list[dict[str, Any]] = []
         self.stopped: list[dict[str, Any]] = []
         self._fail_update = fail_update
-        # "" 면 스트리밍이 된다. 값이 있으면 그 이름의 호출에서만 거부한다 —
-        # 시작에서 막히는 경우와 도중에 막히는 경우가 전환 경로가 다르다
+        # "" streams fine; a name rejects only that call, since failing at start and failing
+        # mid-stream take different fallback paths.
         self._fail_stream = fail_stream
-        # task_card 를 못 쓰는 워크스페이스가 invalid_blocks 로 거부하는 경우다
+        # A workspace without task_card rejects the post with invalid_blocks.
         self._fail_blocks = fail_blocks
 
     def chat_startStream(self, **kwargs: Any) -> dict[str, str]:
         if self._fail_stream == "start":
             raise RuntimeError("스트리밍 권한 없음")
-        # 실물이 인자 부족을 missing_recipient_team_id 로 거부한다.
-        # 대역이 그냥 받아 주면 그 회귀를 시험이 못 본다
+        # Slack rejects missing arguments with missing_recipient_team_id; a lenient fake would
+        # hide that regression.
         for required in ("recipient_team_id", "recipient_user_id"):
             if not kwargs.get(required):
                 raise RuntimeError(f"missing_{required}")
@@ -271,7 +270,7 @@ class TestSlackProgressSink:
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중\n명령 실행 중"
 
     def test_DM_은_스레드로_달지_않는다(self) -> None:
-        # 게시 계층과 같은 규칙이다. DM 에는 답을 달 스레드가 없다
+        # Same rule as the publish layer: a DM has no thread to reply in.
         client = FakeClient()
         SlackProgressSink(client, "D1", "1.0").open(START_TEXT)
         assert "thread_ts" not in client.posted[0]
@@ -335,7 +334,7 @@ class TestSlackTaskCardProgressSink:
         assert _bullets(card) == [START_TEXT, "파일 읽는 중", "명령 실행 중"]
 
     def test_고쳐_써도_같은_task_id_를_쓴다(self) -> None:
-        # task_id 가 바뀌면 슬랙이 다른 작업으로 취급한다
+        # A changed task_id makes Slack treat it as a different task.
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
@@ -386,7 +385,7 @@ class TestSlackTaskCardProgressSink:
         assert START_TEXT not in bullets
 
     def test_이어받은_여러_줄을_각각의_항목으로_연다(self) -> None:
-        # FallbackProgressSink 가 전환할 때 지금까지 보인 것을 한 문자열로 넘긴다
+        # On fallback, FallbackProgressSink hands over everything shown so far as one string.
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
         sink.open(f"{START_TEXT}\n파일 읽는 중")
@@ -437,13 +436,12 @@ class TestSlackStreamingProgressSink:
         sink.append(["명령 실행 중"])
         assert client.started[0]["thread_ts"] == "1.0"
         assert client.started[0]["markdown_text"] == START_TEXT
-        # 고쳐 쓰기와 달리 이미 보낸 줄을 다시 보내지 않는다
         assert [call["markdown_text"] for call in client.appended] == [
             "\n파일 읽는 중", "\n명령 실행 중",
         ]
 
     def test_DM_은_스트리밍하지_않는다(self) -> None:
-        # chat.startStream 은 thread_ts 가 필수인데 DM 에는 답을 달 스레드가 없다
+        # chat.startStream requires thread_ts, and a DM has no thread to reply in.
         with pytest.raises(ProgressStreamUnavailable):
             SlackStreamingProgressSink(
                 FakeClient(), "D1", "1.0", team_id="T_TEAM", user_id="U_ASK",
@@ -488,7 +486,7 @@ class TestFallbackProgressSink:
         sink = _streaming(client)
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
-        # 실패한 스트림은 닫아 치우고, 고쳐 쓰기가 누적분으로 다시 연다
+        # The failed stream is closed and the rewrite sink reopens with everything so far.
         assert client.stopped == [{"channel": "C1", "ts": "333.444"}]
         assert client.posted[0]["text"] == f"{START_TEXT}\n파일 읽는 중"
 
@@ -498,7 +496,7 @@ class TestFallbackProgressSink:
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
         sink.append(["명령 실행 중"])
-        # 매 틱마다 거부될 요청을 한 번씩 더 보내면 안 된다
+        # A request that will be rejected must not be retried on every tick.
         assert client.appended == []
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중\n명령 실행 중"
 
@@ -517,7 +515,7 @@ class TestFallbackProgressSink:
         assert client.deleted == [{"channel": "C1", "ts": "333.444"}]
 
     def test_수신자_팀과_사용자를_함께_보낸다(self) -> None:
-        # 실물이 둘 다 없으면 missing_recipient_* 로 거부한다
+        # Slack rejects the call with missing_recipient_* unless both are sent.
         client = FakeClient()
         sink = _streaming(client)
         sink.open(START_TEXT)
@@ -525,7 +523,7 @@ class TestFallbackProgressSink:
         assert client.started[0]["recipient_user_id"] == "U_ASK"
 
     def test_수신자를_모르면_요청을_보내지_않고_고쳐_쓰기로_연다(self) -> None:
-        # 신원 조회가 아직 안 끝난 경우다. 매 틱 거부될 요청을 보내지 않는다
+        # Identity lookup has not finished yet; do not send a call that will be rejected.
         client = FakeClient()
         sink = _streaming(client, team_id="")
         sink.open(START_TEXT)
