@@ -997,22 +997,76 @@ def check_intake_v2(plan: dict[str, Any]) -> tuple[list[str], list[str]]:
 
 _LATIN_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9.+-]{2,}")
 NEUTRAL_ACK_TEXT = "요청에 적힌 이름이 무엇인지 먼저 확인할게요"
+#: A path or URL inside the value names a location, not a product.
+_PATH_RE = re.compile(r"\S*[/\\]\S*")
+#: A file name is a location too (CLAUDE.md, settings.py, channels.json).
+_FILE_NAME_RE = re.compile(r"\.(md|py|json|jsonl|txt|ya?ml|sh|csv|sql|log)$", re.I)
+#: 2026-11-29: the tool and worker names the planner writes when it picks a source.
+_TOOL_NAMES = frozenset(
+    {
+        "websearch",
+        "webfetch",
+        "read",
+        "grep",
+        "glob",
+        "bash",
+        "edit",
+        "write",
+        "notebookedit",
+        "agent",
+        "task",
+        "lookup",
+        "analyst",
+        "mcp",
+        "sql",
+        "api",
+        "cli",
+        "git",
+        "jsonl",
+    }
+)
 
 
-def demote_unsupported_guess(plan: dict[str, Any], request: str) -> list[str]:
-    """The planner has no tools. A guess input that names a product the request
-    never mentioned is a memory claim: make it lookup and use a neutral ack.
-    Returns the demoted input names."""
-    haystack = request.lower()
-    demoted = []
+def _product_name_tokens(value: str, reason: str) -> list[str]:
+    """The tokens of a guess that could be a product name claim.
+
+    2026-11-29: all seven demotions in 598 recorded plans were tool names,
+    guideline file names, path parts and plain English words, never a product.
+    The reason field states why the planner chose the value, so its tokens are
+    not part of the claim. A lower-case token is a common word here; a product
+    name the request did not write reaches the plan capitalised (Neon, Postgres).
+    """
+    text = _PATH_RE.sub(" ", value)
+    out = []
+    for token in _LATIN_TOKEN_RE.findall(text):
+        if token.islower() or _FILE_NAME_RE.search(token) or token.lower() in _TOOL_NAMES:
+            continue
+        out.append(token)
+    return out
+
+
+def demote_unsupported_guess(plan: dict[str, Any], request: str, context: str = "") -> list[str]:
+    """The planner has no tools. A guess input that names a product neither the
+    request nor the thread mentioned is a memory claim: make it lookup, and use
+    a neutral ack when the ack itself states that name. Returns the demoted
+    input names.
+
+    ``context`` is the earlier conversation the planner was given, so a value
+    carried over from the thread is supported and stays a guess.
+    """
+    haystack = f"{request}\n{context}".lower()
+    demoted, claimed = [], []
     for item in plan.get("inputs") or []:
         if item.get("kind") != "guess":
             continue
-        tokens = _LATIN_TOKEN_RE.findall(f"{item.get('value', '')} {item.get('reason', '')}")
-        if any(t.lower() not in haystack for t in tokens):
+        tokens = _product_name_tokens(str(item.get("value", "")), str(item.get("reason", "")))
+        unsupported = [t for t in tokens if t.lower() not in haystack]
+        if unsupported:
             item["kind"] = "lookup"
             demoted.append(item["name"])
-    if demoted and isinstance(plan.get("ack"), str):
+            claimed.extend(unsupported)
+    ack = plan.get("ack")
+    if claimed and isinstance(ack, str) and any(t.lower() in ack.lower() for t in claimed):
         plan["ack"] = NEUTRAL_ACK_TEXT
     return demoted
 
@@ -1146,7 +1200,7 @@ def run(
                 record["workflow_error"] = "invalid"
             if intake and intake_schema() == 2:
                 dropped, fixed = check_intake_v2(plan)
-                demoted = demote_unsupported_guess(plan, request)
+                demoted = demote_unsupported_guess(plan, request, context)
                 if demoted:
                     record["guess_demoted"] = demoted
                 if fixed:

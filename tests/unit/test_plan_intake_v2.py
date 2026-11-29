@@ -299,6 +299,28 @@ def test_demote_unsupported_guess_makes_lookup_and_neutral_ack():
         {"name": "대상", "value": "Neon serverless Postgres", "kind": "guess", "reason": ""},
         {"name": "기간", "value": "오늘", "kind": "guess", "reason": ""}]}
     assert demote_unsupported_guess(plan, "구글 NEON 에 대해 알려줘") == ["대상"]
+    assert "먼저 확인" in plan["ack"]
     plan2 = {"ack": "x", "inputs": [{"name": "대상", "value": "Postgres", "kind": "guess", "reason": ""}]}
     assert demote_unsupported_guess(plan2, "구글 NEON 알려줘") == ["대상"]
-    assert plan2["inputs"][0]["kind"] == "lookup" and "먼저 확인" in plan2["ack"]
+    # The ack never stated the guessed name, so it already matches the request.
+    assert plan2["inputs"][0]["kind"] == "lookup" and plan2["ack"] == "x"
+
+
+def test_demote_keeps_tool_names_paths_and_thread_context():
+    """2026-11-29: all seven recorded demotions were false positives."""
+    from slack_cli_agent.guard.plan_start import demote_unsupported_guess
+
+    cases = [
+        ("포함 범위", "응답 방식·작업 방식에 관한 feedback 전체", "범위 수식어가 없어 feedback 타입 전체를 대상으로 추정"),
+        ("원천", "공식 문서와 실무 글 (WebSearch, WebFetch)", "조사 요청이므로 웹 자료가 기본 원천이다"),
+        ("조사 범위", "웹 검색 + 로컬 작업 디렉터리 (/Users/Shared/shinji-work)", "요청에 범위가 없어 작업 디렉터리 기준으로 본다"),
+        ("최적화 대상 지침", "CLAUDE.md 계열(CLAUDE.md, GEMINI.md, AGENTS.md)", "메모리 기록상 .claude 원본을 참조한다"),
+    ]
+    for name, value, reason in cases:
+        plan = {"ack": "확인할게요", "inputs": [{"name": name, "value": value, "kind": "guess", "reason": reason}]}
+        assert demote_unsupported_guess(plan, "정리해줘") == [], name
+        assert plan["ack"] == "확인할게요", name
+
+    carried = {"ack": "FDE 포럼 메모 기준으로 볼게요", "inputs": [
+        {"name": "맥락", "value": "FDE 필드포럼 메모", "kind": "guess", "reason": "직전 대화가 이 메모를 다뤘다"}]}
+    assert demote_unsupported_guess(carried, "온보딩 부분 정리해줘", "앞 대화 : FDE 필드포럼 메모를 읽었다") == []

@@ -92,7 +92,7 @@ class TestFlowSectionDelegation:
         text = FlowSection().render(_ctx())
         for word in ("subagent_type", "Agent", "lookup", "analyst", "반환 형식", "<<"):
             assert word not in text
-        for word in ("1. 분석", "2. 계획", "3. 병렬 실행", "4. 다듬기", "[작업 순서]", "[계획 갱신]"):
+        for word in ("1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증", "[작업 순서]", "[계획 갱신]"):
             assert word in text
         assert "도구 호출을 묶어 부른다" in text
 

@@ -384,7 +384,7 @@ class TestRegistryCandidates:
 #: 2026-11-27 전부 : RECIPIENT_RULE 에 침묵 사유 단어 안내 추가.
 GOLDEN = {
     "owner-chat": "8feea194da19bd705c659b2e3e6eb67d665d88c0496981f4132c13fb9298bda0",
-    "owner-work": "5fa3e2672d3c9cc8cb4cf5f599ab54f9c75212f1ad534a8062b18451ca3da51a",
+    "owner-work": "b9aedbd1bf889ac262bd90178874743a2fd56af3ceb7e6f30b983f54a9b8b6c8",
     "read-work": "ef86116284ac7eec0a03cf88dd25b5ff52086cfaa864c71101a818066a213b3b",
 }
 
