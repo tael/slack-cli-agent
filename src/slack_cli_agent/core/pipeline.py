@@ -115,6 +115,7 @@ from .errors import ConfigError
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
 from .markers import (
+    is_closing_reply,
     missing_recipient_prompt,
     pick_recipient_tag,
     split_leaked_tags,
@@ -962,7 +963,10 @@ class RequestPipeline:
         body, watch_desc, watch_due_raw = self._apply_guards(
             body, ctx, principal, request, decision, previous_body, turn_calls,
         )
-        body = self._apply_ask_tag(body, ctx)
+        closing = is_closing_reply(body)
+        if closing:
+            body, watch_desc = self._drop_closing_conflicts(body, watch_desc, ctx)
+        body = self._apply_ask_tag(body, ctx, closing=closing)
         # The model ends a reply that needs no watch with `[[NOWATCH]]`; it is a
         # signal, not content. Strip it here, after guards and the ask tag, so
         # it never reaches the channel in any render path.
@@ -1103,7 +1107,10 @@ class RequestPipeline:
                      # rewrite at all (review/records.py).
                      answer=_AnswerFields(body=posted_body, question=ctx.text, parts=answer_parts))
         watch_run_id = self._watch_run_id(run_id, earlier_run_id)
-        watch_desc = watch_desc or self._watch_desc_for_launched(workdir, watch_run_id)
+        if closing:
+            self._close_thread(ctx)
+        else:
+            watch_desc = watch_desc or self._watch_desc_for_launched(workdir, watch_run_id)
         watching = bool(watch_desc) and self._register_watch(
             ctx, principal, watch_desc, workdir, watch_run_id, watch_due_at(watch_due_raw),
         )
@@ -1884,7 +1891,42 @@ class RequestPipeline:
                 source=fig.get("source"), dropped=fig.get("dropped"), rejected=fig.get("rejected"),
             )
 
-    def _apply_ask_tag(self, body: str, ctx: RequestContext) -> str:
+    def _drop_closing_conflicts(
+        self, body: str, watch_desc: str, ctx: RequestContext,
+    ) -> tuple[str, str]:
+        """A closing reply cannot also wait: drops its ASK tag and watch."""
+        clean, had_ask = take_ask_tag(body)
+        if watch_desc or had_ask:
+            self._audit.record(
+                IncidentKind.CLOSING_TAG_CONFLICT.value, channel=ctx.channel,
+                thread_ts=ctx.thread_ts, watch=watch_desc[:300], ask=had_ask,
+            )
+        return clean, ""
+
+    def _close_thread(self, ctx: RequestContext) -> None:
+        """Releases the thread's pending watches and awaiting state once a
+        closing reply is posted. Cleanup failures never undo the post."""
+        closed: list[str] = []
+        try:
+            if self._watch_queue is not None:
+                closed = self._watch_queue.close_thread(ctx.channel, ctx.thread_ts)
+            if self._awaiting is not None:
+                self._awaiting.set_awaiting(ctx.channel, ctx.thread_ts, False)
+        except Exception as exc:  # noqa: BLE001 — the answer is already sent
+            log.warning("종결 스레드 정리 실패 : %s", exc)
+            return
+        if self._reactions is not None:
+            for msg_ts in closed:
+                try:
+                    self._reactions.mark_done(ctx.channel, msg_ts)
+                except Exception as exc:  # noqa: BLE001 — cosmetic
+                    log.error("감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
+        self._audit.record(
+            IncidentKind.THREAD_CLOSED.value, channel=ctx.channel,
+            thread_ts=ctx.thread_ts, watches=len(closed),
+        )
+
+    def _apply_ask_tag(self, body: str, ctx: RequestContext, *, closing: bool = False) -> str:
         """Strips `[[ASK]]` and records the awaiting-reply state it (or a
         plain-vocabulary question) implies.
 
@@ -1896,7 +1938,7 @@ class RequestPipeline:
         """
         clean, had_tag = take_ask_tag(body)
         if self._awaiting is not None:
-            waiting = had_tag or self._gate.asked_back(clean)
+            waiting = not closing and (had_tag or self._gate.asked_back(clean))
             self._awaiting.set_awaiting(ctx.channel, ctx.thread_ts, waiting)
             if waiting:
                 self._audit.record(

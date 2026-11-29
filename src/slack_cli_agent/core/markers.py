@@ -55,6 +55,19 @@ def take_nowatch_tag(text: str) -> tuple[str, bool]:
     return stripped.rstrip(), stripped != text
 
 
+# "미종결" does not match: the verdict word must open the line, so only a reply that
+# states closure itself closes the thread.
+_CLOSING_LINE_RE = re.compile(r"[ \t>*_]*종결")
+
+
+def is_closing_reply(text: str) -> bool:
+    """True when the first non-blank line starts with "종결"."""
+    for line in (text or "").split("\n"):
+        if line.strip():
+            return _CLOSING_LINE_RE.match(line) is not None
+    return False
+
+
 RecipientKind = Literal["owner", "asker", "bot"]
 
 
@@ -350,6 +363,7 @@ __all__ = [
     "RECIPIENT_TAG_ANY",
     "Recipient",
     "RecipientResolution",
+    "is_closing_reply",
     "missing_recipient_prompt",
     "pick_recipient_tag",
     "resolve_recipient",

@@ -12,12 +12,14 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from ..auth.principal import TrustLevel
 from ..config.channel import channel_is_rich
 from ..config.settings import RuntimeSettings
+from ..core.markers import is_closing_reply
 from ..engine.base import MODEL_USAGE_KEY, EngineResponse, engine_usage_audit_fields
 from ..guard.watch import WATCH_DONE_TAG, WATCH_STILL_TAG, WATCH_SUPERSEDED_TAG
 from ..observability.audit import (
@@ -134,6 +136,13 @@ class ThreadActivityPort(Protocol):
         """Thread transcript from `since` onward, for the supersede verdict
         to read."""
 
+REPORT_FORMAT = (
+    "보고 형식 : 첫 줄에 종결 또는 미종결을 쓰고, 이어서 소유자에게 기대하는 액션을 쓴다. "
+    "기대하는 액션이 없으면 \"기대 액션 없음\"이라고 쓴다. 실패나 비정상 종료 코드만 나열하지 "
+    "말고, 이미 반영된 것과 반영되지 않은 것을 나눠 적는다. 반영되지 않은 것이 남으면 미종결이다. "
+    "종결로 쓰면 이 스레드의 남은 감시와 승인 대기가 해제된다."
+)
+
 
 def watch_already_reported_prompt(description: str, transcript: str) -> str:
     """Prompt for the verdict turn that runs before a check: has the thread
@@ -176,14 +185,15 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
             f"지켜보던 작업 : {description}\n\n"
             f"{어디}"
             "결과 파일이 있으면 읽고 무엇이 어떻게 됐는지 옮겨 적어라. 조회만 하고 새로 "
-            "시키지 않는다."
+            "시키지 않는다.\n\n" + REPORT_FORMAT
         )
     return (
         "다음 백그라운드 작업이 끝났는지 지금 확인해라. 조회만 하고 새로 시키지 않는다.\n\n"
         f"지켜보는 작업 : {description}\n\n"
         "아직 끝나지 않았으면 다른 말 없이 답변 끝에 " + WATCH_STILL_TAG + " 만 붙여라.\n"
         "성공이든 실패든 끝났으면, 그 결과를 알리는 완료 보고 문구를 평소 답변 형식으로 쓰고 "
-        "맨 끝에 " + WATCH_DONE_TAG + " 를 붙여라.\n\n"
+        "맨 끝에 " + WATCH_DONE_TAG + " 를 붙여라.\n"
+        + REPORT_FORMAT + "\n\n"
         "완료 판정 기준\n"
         "- 위에 적힌 조건을 하나씩 이번 턴에 직접 조회한 결과로 확인한다. 하나라도 확인하지 "
         "못했으면 끝나지 않은 것이다\n"
@@ -503,6 +513,19 @@ class WatchJobChecker:
         self._queue.mark_done(job.id)
         self._settle_mark(job, failed=False)
         self._record(WATCH_FINISHED_KIND, job, outcome=outcome.name)
+        if is_closing_reply(body):
+            self._close_rest_of_thread(job)
+
+    def _close_rest_of_thread(self, job: WatchJob) -> None:
+        """A closing report also releases the thread's other open watches."""
+        try:
+            msg_tss = self._queue.close_thread(job.channel, job.thread_ts)
+        except Exception as exc:  # noqa: BLE001 — the report is already posted
+            log.error("종결 스레드 감시 정리 실패 : 작업 %d, %s", job.id, exc)
+            return
+        for msg_ts in msg_tss:
+            if msg_ts != job.msg_ts:
+                self._settle_mark(replace(job, msg_ts=msg_ts), failed=False)
 
     def _with_stats_footer(
         self, job: WatchJob, body: str, response: EngineResponse | None

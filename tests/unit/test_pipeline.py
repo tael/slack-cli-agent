@@ -2073,6 +2073,7 @@ class Fake감시큐:
 
     def __init__(self, fail: bool = False) -> None:
         self.enqueued: list[dict[str, Any]] = []
+        self.closed: list[tuple[str, str]] = []
         self._fail = fail
 
     def enqueue(
@@ -2095,6 +2096,10 @@ class Fake감시큐:
             "workdir": workdir, "run_id": run_id, "due_at": due_at,
         })
         return len(self.enqueued)
+
+    def close_thread(self, channel: str, thread_ts: str) -> list[str]:
+        self.closed.append((channel, thread_ts))
+        return ["1700000005.000500"]
 
 
 class Test감시등록:
@@ -3217,3 +3222,48 @@ class Test라우터_shadow_기록:
         assert rec["ok"] is True
         assert rec["route_error"] == "RuntimeError: 라우터 고장"
         assert "route_workflow_id" not in rec
+
+
+class Test종결답:
+    """A reply whose first line starts with "종결" closes the thread."""
+
+    def test_종결답이면_감시와_승인대기를_해제한다(self, tmp_path: Path) -> None:
+        큐 = Fake감시큐()
+        awaiting = FakeAwaiting()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(body="종결. 기대 액션 없음\n\n모두 반영됐습니다.")],
+            guards=[WatchPromiseGuard()], watch_queue=큐, awaiting=awaiting, tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx())
+
+        assert 큐.closed == [("C1", "1700000001.000100")]
+        assert awaiting.calls[-1] == ("C1", "1700000001.000100", False)
+        assert ("done", "C1", "1700000005.000500") in deps["reactions"].events
+        assert 큐.enqueued == []
+
+    def test_종결답에_감시와_ASK가_함께_있으면_태그를_떼고_감사에_남긴다(self, tmp_path: Path) -> None:
+        큐 = Fake감시큐()
+        awaiting = FakeAwaiting()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(body="종결. 기대 액션 없음\n[[ASK]]\n\n끝\n\n[[WATCH: 배포 완료 여부]]")],
+            guards=[WatchPromiseGuard()], watch_queue=큐, awaiting=awaiting, tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx())
+
+        text = deps["publisher"].posted[0]["text"]
+        assert "[[ASK]]" not in text and "[[WATCH" not in text
+        assert 큐.enqueued == []
+        assert awaiting.calls[-1][2] is False
+        conflict = [i for i in deps["audit"].incidents if i["kind"] == "closing_tag_conflict"]
+        assert conflict and conflict[0]["ask"] is True and "배포 완료" in conflict[0]["watch"]
+
+    def test_미종결답은_건드리지_않는다(self, tmp_path: Path) -> None:
+        큐 = Fake감시큐()
+        pipeline, _deps = build_pipeline(
+            responses=[ok_response(body="미종결. 기대 액션 없음\n\n남음\n\n[[WATCH: 배포 완료 여부]]")],
+            guards=[WatchPromiseGuard()], watch_queue=큐, tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx())
+
+        assert 큐.closed == []
+        assert [e["condition"] for e in 큐.enqueued] == ["배포 완료 여부"]

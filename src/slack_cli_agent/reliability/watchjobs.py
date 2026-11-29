@@ -125,6 +125,10 @@ class WatchJobPort(Protocol):
     def open_siblings(self, job: WatchJob) -> list[int]:
         """Open watches in the same thread registered after `job`."""
 
+    def close_thread(self, channel: str, thread_ts: str) -> list[str]:
+        """Marks every open watch in that thread done and returns their
+        watched message ts values (empty ones left out)."""
+
 
 class WatchJobQueue(SqliteRepository):
     def __init__(self, db: Database, now: Callable[[], float] = time.time) -> None:
@@ -280,6 +284,19 @@ class WatchJobQueue(SqliteRepository):
             if bool(row["due_at"]) == has_due
             and not distinct_watch_targets(row["condition"], job.condition)
         ]
+
+    def close_thread(self, channel: str, thread_ts: str) -> list[str]:
+        rows = self._fetch_all(
+            "SELECT msg_ts FROM watch_jobs WHERE done = 0 AND channel = ? AND thread_ts = ?",
+            (channel, thread_ts),
+        )
+        if not rows:
+            return []
+        self._execute(
+            "UPDATE watch_jobs SET done = 1 WHERE done = 0 AND channel = ? AND thread_ts = ?",
+            (channel, thread_ts),
+        )
+        return [str(row["msg_ts"]) for row in rows if row["msg_ts"]]
 
     def active_watch(self, channel: str, msg_ts: str) -> bool:
         if not msg_ts:

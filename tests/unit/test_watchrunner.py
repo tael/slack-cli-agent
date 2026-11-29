@@ -1793,3 +1793,38 @@ class Test감시보고통계푸터:
     def test_model_footer_꺼진_채널은_stats_footer여도_붙이지_않는다(self, 큐) -> None:
         본문 = self._돌린다(큐, True, model_footer=False)
         assert "실행 모델" not in 본문
+
+
+class Test종결보고:
+    def test_종결로_시작한_완료보고는_같은_스레드의_다른_감시도_닫는다(self, 큐) -> None:
+        큐.enqueue("C1", "1.1", "작업 A", msg_ts="1.2")
+        큐.enqueue("C1", "1.1", "작업 B", msg_ts="1.3")
+        큐.시각["값"] += 10_000
+        리액션 = 가짜리액션()
+        c = 체커(
+            큐=큐, 리액션=리액션,
+            run_check=lambda job, outcome: 응답(
+                ok=True, body=f"종결. 기대 액션 없음\n끝 {WATCH_DONE_TAG}"),
+        )
+        c.check_once()
+        assert 큐.open_count() == 0
+        assert ("C1", "1.3") in 리액션.완료내역
+
+    def test_미종결_보고는_다른_감시를_닫지_않는다(self, 큐) -> None:
+        큐.enqueue("C1", "1.1", "작업 A", msg_ts="1.2")
+        큐.enqueue("C1", "1.1", "작업 B", msg_ts="1.3")
+        큐.시각["값"] += 10_000
+        def run_check(job, outcome):
+            if job.condition == "작업 A":
+                return 응답(ok=True, body=f"미종결. 기대 액션 없음\n일부 남음 {WATCH_DONE_TAG}")
+            return 응답(ok=True, body=WATCH_STILL_TAG)
+
+        체커(큐=큐, run_check=run_check).check_once()
+        assert 큐.open_count() == 1
+
+    def test_확인턴_프롬프트는_종결_형식과_반영_구분을_요구한다(self) -> None:
+        from slack_cli_agent.reliability.watchrunner import watch_check_prompt
+
+        for outcome in (WatchOutcome.UNKNOWN, WatchOutcome.FAILED, WatchOutcome.SUCCEEDED):
+            p = watch_check_prompt("배치", outcome)
+            assert "미종결" in p and "기대 액션 없음" in p and "반영되지 않은 것" in p
