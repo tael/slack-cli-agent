@@ -113,7 +113,7 @@ def load_entries(state: Path) -> list[Entry]:
             m = _BLOCK.search(blk)
             if not m:
                 continue
-            answer = re.split(r"\n> 걸린 시간 :|\n> 실행 모델 :", m.group(6))[0].strip()
+            answer = re.split(r"\n> 걸린 시간 :|\n> (?:주 )?실행 ?모델 :", m.group(6))[0].strip()
             out.append(Entry(f.parent.name, f.stem, m.group(1), m.group(2), m.group(3), float(m.group(4)),
                              m.group(5).strip(), answer))
     out.sort(key=lambda e: (e.date, e.time))

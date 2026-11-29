@@ -67,7 +67,7 @@ def test_모델_푸터_채널은_걸린_시간이_모델_줄_위에_온다(tmp_p
     ch = ChannelConfig(channel_id="C1", rich=True)
     text = _run(tmp_path, user="UOWNER", option=True, channel=ch)
     assert text.count(ELAPSED) == 1
-    assert text.index(ELAPSED) < text.index("> 실행 모델 : ")
+    assert text.index(ELAPSED) < text.index("> 주 실행모델 : ")
 
 
 def test_stats_footer_채널에서는_한_번만_나온다(tmp_path: Path) -> None:

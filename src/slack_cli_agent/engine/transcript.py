@@ -312,6 +312,32 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
                     names.append(str(block.get("name") or ""))
         return tuple(names)
 
+    def turn_subagent_names(self, session_id: str, since_ts: float) -> tuple[str, ...] | None:
+        """subagent_type of each Agent/Task call made at or after since_ts, in
+        call order. A call without subagent_type is the default agent and is
+        named "general-purpose", as Claude Code does. None when the file is
+        missing or empty, so the footer leaves the line out instead of saying 없음.
+        """
+        path = self.transcript_path(session_id)
+        lines = _read_timestamped_lines(path)
+        if not lines:
+            return None
+        names: list[str] = []
+        for ts, data in sorted(lines, key=lambda item: item[0]):
+            if ts < since_ts or data.get("type") != "assistant":
+                continue
+            message = data.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else []:
+                if (
+                    isinstance(block, dict) and block.get("type") == "tool_use"
+                    and block.get("name") in ("Agent", "Task")
+                ):
+                    tool_input = block.get("input")
+                    kind = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
+                    names.append(str(kind or "general-purpose"))
+        return tuple(names)
+
     #: Lines are appended in time order, but parallel writers can interleave a
     #: little. Reading back from the end stops only once a line is this much
     #: older than the request, so a slightly out-of-order line is still kept.

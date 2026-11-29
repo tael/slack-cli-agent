@@ -601,16 +601,16 @@ class TestMessagePublisher:
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
         assert pub.apply_elapsed_model_line("답변", "claude-opus-5", rich=False) == "답변"
         out = pub.apply_elapsed_model_line("답변", "claude-opus-5", rich=True)
-        assert out == "답변\n> 실행 모델 : claude-opus-5"
+        assert out == "답변\n> 주 실행모델 : claude-opus-5"
 
     def test_실행모델_표기는_기존_줄을_지우고_다시_붙인다(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        before = "답변\n> 실행 모델 : old-model"
+        before = "답변\n> 주 실행모델 : old-model"
         out = pub.apply_elapsed_model_line(before, "new-model", rich=True)
-        assert out == "답변\n> 실행 모델 : new-model"
+        assert out == "답변\n> 주 실행모델 : new-model"
 
 
 
@@ -689,7 +689,7 @@ class Test메시지갱신:
         """Update must use the same render as post, or a correction changes how the message looks."""
         client = FakeWebClient()
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        종류 = pub.update("C1", "100.0", "본문\n> 실행 모델 : m", rich=True)
+        종류 = pub.update("C1", "100.0", "본문\n> 주 실행모델 : m", rich=True)
         assert 종류 == ["markdown", "context"]
 
     def test_평문_채널은_mrkdwn으로_낮춘다(

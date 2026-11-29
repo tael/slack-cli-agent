@@ -360,6 +360,9 @@ class RequestPipeline:
         # (engine name, session id) -> names of the tools the turn called, None
         # when unreadable. Feeds the audit-only handoff claim check.
         turn_tools: Callable[[str, str], Sequence[str] | None] | None = None,
+        # (engine name, session id, workdir, turn start epoch) -> subagent names
+        # the turn delegated to, None when unreadable. Feeds the stats footer.
+        turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
         # Optional to avoid an extra Slack lookup where it's not needed.
         participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None,
         linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool], str] | None = None,
@@ -486,6 +489,7 @@ class RequestPipeline:
         self._slow_reporter = slow_reporter
         self._request_timing = request_timing
         self._turn_tools = turn_tools
+        self._turn_subagents = turn_subagents
         self._participants = participants
         self._linked_threads = linked_threads
         self._late_addendum = late_addendum
@@ -1028,8 +1032,13 @@ class RequestPipeline:
                 and hasattr(self._publisher, "apply_stats_footer")
             ):
                 # The stats footer already carries the elapsed line.
+                extra: dict[str, Any] = {}
+                subagents = self._footer_subagents(response, decision, workdir, start)
+                if subagents is not None:
+                    extra["subagents"] = subagents
                 return self._publisher.apply_stats_footer(
-                    text, shown_model, rich, elapsed=elapsed, effort=effort, usage=response.usage)
+                    text, shown_model, rich, elapsed=elapsed, effort=effort, usage=response.usage,
+                    **extra)
             # Elapsed goes on before the model line, so the two end up in the
             # same order as in the stats footer and the model-written copy the
             # line regex strips is still at the end when it runs.
@@ -1764,6 +1773,22 @@ class RequestPipeline:
             return None
         thread_ts = None if flat else ctx.thread_ts
         return self._generated_images.upload(ctx.channel, thread_ts, images)
+
+    def _footer_subagents(
+        self, response: EngineResponse, decision: Any, workdir: Path | None, start: float,
+    ) -> Sequence[str] | None:
+        """Subagent names the turn delegated to, for the stats footer. None when
+        the engine's transcript can't tell; a failed read must not drop the answer."""
+        if self._turn_subagents is None:
+            return None
+        session = response.session_id or getattr(decision, "session_id", None) or ""
+        if not session:
+            return None
+        try:
+            return self._turn_subagents(response.engine or self._engine.name, session, workdir, start)
+        except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
+            log.warning("서브에이전트 푸터 조회 실패 : %s", exc)
+            return None
 
     def _footer_model(self, model: str, response: EngineResponse) -> str:
         """하단에 적을 모델. 채널 설정값이 아니라 실제로 돈 모델이다."""

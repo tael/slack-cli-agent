@@ -1062,6 +1062,7 @@ class Application:
                 # answered decides the transcript format.
                 request_timing=RequestTimingCalculator(self.transcript_reader),
                 turn_tools=self._turn_tool_names,
+                turn_subagents=self._turn_subagent_names,
                 # Workflow classification in the plan file lands in the request
                 # row (record only).
                 plan_result=self._read_plan_result,
@@ -2480,6 +2481,19 @@ class Application:
         """Tools the turn called; only the Claude reader can tell, others give None."""
         find = getattr(self.transcript_reader(engine), "turn_tool_names", None)
         return find(session_id) if find else None
+
+    def _turn_subagent_names(
+        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
+    ) -> tuple[str, ...] | None:
+        """Subagents the turn delegated to. The transcript dir follows the cwd
+        the engine ran in, as in _plan_file_path. None from non-Claude readers."""
+        if workdir is None or workdir.resolve() == Path(self._profile.work_root).resolve():
+            reader: Any = self.transcript_reader(engine)
+        else:
+            spec = self._engine_spec_for(engine)
+            reader = self._transcript_readers.create(spec.type if spec is not None else engine, workdir, spec=spec)
+        find = getattr(reader, "turn_subagent_names", None)
+        return find(session_id, since_ts) if find else None
 
     def _plan_file_path(self, engine: str, session_id: str, workdir: Path | None = None) -> Path | None:
         """The plan file of a session. The transcript dir follows the cwd the

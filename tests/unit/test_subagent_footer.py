@@ -1,0 +1,76 @@
+"""Stats footer: 주 실행모델 label and the 사용한 서브에이전트 line."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+from slack_cli_agent.core.markers import ELAPSED_MODEL_LINE
+from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
+from slack_cli_agent.slack.publisher import MessagePublisher
+
+USAGE = SimpleNamespace(input_tokens=14, output_tokens=5000,
+                        cache_creation_tokens=18000, cache_read_tokens=490000)
+
+
+def _footer(**kw) -> str:
+    return MessagePublisher.apply_stats_footer(
+        None, "본문", "claude-opus-5", True, elapsed=89, effort="medium", usage=USAGE, **kw)
+
+
+def test_label_is_main_model() -> None:
+    out = _footer()
+    assert "> 주 실행모델 : claude-opus-5 · medium" in out
+    assert "> 실행 모델" not in out
+
+
+def test_subagent_line_is_last_and_deduped() -> None:
+    out = _footer(subagents=["lookup", "analyst", "lookup", "advisor"])
+    assert out.splitlines()[-1] == "> 사용한 서브에이전트 : lookup, analyst, advisor"
+
+
+def test_empty_list_says_none_and_none_omits_line() -> None:
+    assert _footer(subagents=[]).splitlines()[-1] == "> 사용한 서브에이전트 : 없음"
+    assert "사용한 서브에이전트" not in _footer()
+
+
+def test_echoed_footer_lines_are_stripped_before_append() -> None:
+    echoed = _footer(subagents=["lookup"])
+    again = MessagePublisher.apply_stats_footer(
+        None, echoed, "m2", True, elapsed=1, effort=None, usage=USAGE, subagents=["coder"])
+    assert again.count("주 실행모델") == 1
+    assert again.count("사용한 서브에이전트") == 1
+    assert again.count("> 토큰 :") == 1
+    assert again.count("캐시 적중률") == 1
+    assert "coder" in again and "lookup" not in again
+
+
+def test_old_label_still_stripped() -> None:
+    assert ELAPSED_MODEL_LINE.sub("", "답\n> 실행 모델 : x").strip() == "답"
+
+
+def _line(ts: float, role: str, content) -> str:
+    stamp = datetime.fromtimestamp(ts, tz=UTC).isoformat().replace("+00:00", "Z")
+    return json.dumps({"type": role, "timestamp": stamp, "message": {"role": role, "content": content}})
+
+
+def test_reader_lists_subagents_since_turn_start(tmp_path: Path) -> None:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    folder = tmp_path / ".claude" / "projects" / claude_project_slug(workdir)
+    folder.mkdir(parents=True)
+    rows = [
+        _line(100, "assistant", [{"type": "tool_use", "name": "Agent", "input": {"subagent_type": "old"}}]),
+        _line(200, "user", [{"type": "text", "text": "질문"}]),
+        _line(201, "assistant", [
+            {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "lookup"}},
+            {"type": "tool_use", "name": "Bash", "input": {}},
+            {"type": "tool_use", "name": "Task", "input": {}},
+        ]),
+    ]
+    (folder / "s1.jsonl").write_text("\n".join(rows))
+    reader = ClaudeTranscriptReader(workdir, home=tmp_path)
+    assert reader.turn_subagent_names("s1", 150) == ("lookup", "general-purpose")
+    assert reader.turn_subagent_names("missing", 0) is None

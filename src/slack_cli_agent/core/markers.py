@@ -12,7 +12,12 @@ from typing import Literal
 # Trailing marker, not part of the reply body — strip it before follow-up-question detection.
 ELAPSED_LINE = re.compile(r"(?:\n\s*>\s*걸린 시간 : \s*\d+초\s*)+$")
 # Models sometimes echo this line back from earlier turns; strip it too.
-ELAPSED_MODEL_LINE = re.compile(r"\n*>\s*실행\s*(모델|엔진)\s*:.*$", re.MULTILINE)
+# "주 실행모델" is the current label; the stats footer's token, cache and
+# subagent lines are echoed the same way.
+ELAPSED_MODEL_LINE = re.compile(
+    r"\n*>\s*(?:(?:주\s*)?실행\s*(?:모델|엔진)|토큰|캐시 적중률|사용한 서브에이전트)\s*:.*$",
+    re.MULTILINE,
+)
 
 # The model's own mark that this turn is waiting on a human decision. A short approval
 # ("좋아", "네", "ㅇㅇ") reads the same as a reaction; the only thing that tells them apart

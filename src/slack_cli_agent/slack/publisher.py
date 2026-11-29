@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -133,7 +133,7 @@ class MessagePublisher:
         if not rich or not model:
             return body
         cleaned = ELAPSED_MODEL_LINE.sub("", body.rstrip()).rstrip()
-        return cleaned.rstrip() + f"\n> 실행 모델 : {model}"
+        return cleaned.rstrip() + f"\n> 주 실행모델 : {model}"
 
     def apply_elapsed_footer(self, body: str, rich: bool, *, elapsed: float | None) -> str:
         """Appends only the elapsed-time line, dropping any copy the model wrote."""
@@ -142,10 +142,15 @@ class MessagePublisher:
         cleaned = ELAPSED_LINE.sub("", body.rstrip()).rstrip()
         return cleaned + f"\n\n> 걸린 시간 : {elapsed:.0f}초"
 
-    def apply_stats_footer(self, body: str, model: str, rich: bool, *, elapsed, effort, usage) -> str:
-        """Mametchi 와 같은 푸터: 걸린 시간, 실행 모델 · effort, 토큰, 캐시 적중률.
+    def apply_stats_footer(
+        self, body: str, model: str, rich: bool, *, elapsed, effort, usage,
+        subagents: Sequence[str] | None = None,
+    ) -> str:
+        """Mametchi 와 같은 푸터: 걸린 시간, 주 실행모델 · effort, 토큰, 캐시 적중률,
+        사용한 서브에이전트.
 
-        모델이 흉내 낸 줄은 먼저 지운다.
+        모델이 흉내 낸 줄은 먼저 지운다. subagents 가 None 이면(기록을 읽지
+        못한 엔진, 감시 보고) 서브에이전트 줄을 쓰지 않는다. 빈 목록은 "없음" 이다.
         """
         if not rich or not model:
             return body
@@ -154,7 +159,7 @@ class MessagePublisher:
         out = cleaned
         if elapsed is not None:
             out += f"\n\n> 걸린 시간 : {elapsed:.0f}초"
-        out += f"\n> 실행 모델 : {model}" + (f" · {effort}" if effort else "")
+        out += f"\n> 주 실행모델 : {model}" + (f" · {effort}" if effort else "")
         if usage is not None:
             def k(n):
                 return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else (f"{n / 1_000:.0f}k" if n >= 1_000 else str(n))
@@ -166,6 +171,9 @@ class MessagePublisher:
                     f"\n> 캐시 적중률 : {(100 * read / side if side else 0):.0f}퍼센트")
         else:
             out += "\n> 토큰 : 기록 없음"
+        if subagents is not None:
+            names = list(dict.fromkeys(name for name in subagents if name))
+            out += f"\n> 사용한 서브에이전트 : {', '.join(names) if names else '없음'}"
         return out
 
     def _rich_payload(self, part: str, *, split_note: bool) -> RichPayload:
