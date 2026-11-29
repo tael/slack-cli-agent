@@ -132,6 +132,7 @@ from .pipeline_ports import (
     ChannelLookupPort,
     PublisherPort,
     ReactionPort,
+    ThreadLedgerPort,
     TranscriptPort,
 )
 from .ports import HandleOutcome
@@ -402,6 +403,9 @@ class RequestPipeline:
         readable_dirs: tuple[Path, ...] = (),
         # Feeds the learning batch — without it, that batch has nothing to read.
         response_archive: ResponseArchive | None = None,
+        # Per-thread question/answer ledger; a new session gets it ahead of the
+        # history, which is cut short.
+        thread_ledger: ThreadLedgerPort | None = None,
         # Shows which step is running while the engine works. None means no
         # display at all; with one, each channel's `progress` setting decides.
         progress: ProgressCoordinator | None = None,
@@ -513,6 +517,7 @@ class RequestPipeline:
         self._execution_policy = execution_policy or ExecutionPolicy()
         self._readable_dirs = readable_dirs
         self._response_archive = response_archive
+        self._thread_ledger = thread_ledger
         self._progress = progress
         self._now = now
         self._monotonic = monotonic
@@ -1113,6 +1118,7 @@ class RequestPipeline:
             if receipt is not None and receipt.body:
                 posted_body = receipt.body
         self._archive_response(ctx, body, response, elapsed)
+        self._append_ledger(ctx, posted_body)
         self._audit_handoff_claim(ctx, unfootered_body, response, decision)
         self._record_delegation(ctx, principal, recipient, answer_parts, posted_body)
         if posted_body == body:
@@ -1230,6 +1236,27 @@ class RequestPipeline:
         except Exception:
             log.exception("응답 기록에 실패했다")
 
+    def _append_ledger(self, ctx: RequestContext, answer: str) -> None:
+        # The answer is already up; a ledger failure must not touch the outcome.
+        if self._thread_ledger is None:
+            return
+        try:
+            self._thread_ledger.append(
+                ctx.channel, ctx.thread_ts,
+                ts=ctx.ts, asker=ctx.user, question=ctx.text, answer=answer,
+            )
+        except Exception:
+            log.warning("스레드 장부 기록에 실패했다", exc_info=True)
+
+    def _ledger_prefix(self, ctx: RequestContext) -> str:
+        if self._thread_ledger is None:
+            return ""
+        try:
+            return self._thread_ledger.render(ctx.channel, ctx.thread_ts)
+        except Exception:
+            log.warning("스레드 장부 읽기에 실패했다", exc_info=True)
+            return ""
+
     def _session_key(self, ctx: RequestContext, scope: str) -> SessionKey:
         key_value = ctx.channel if scope == SessionScope.CHANNEL else f"{ctx.channel}:{ctx.thread_ts}"
         return SessionKey(scope=scope, key=key_value)
@@ -1245,6 +1272,11 @@ class RequestPipeline:
             transcript = self._transcript.thread_transcript(
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope,
             )
+            # The history above is length-capped; the ledger keeps the early steps.
+            if scope == SessionScope.THREAD:
+                ledger = self._ledger_prefix(ctx)
+                if ledger:
+                    transcript = f"{ledger}\n\n{transcript}"
         # The body keeps Slack's <@ID> markup, as past transcript lines do;
         # who was called goes in the bracketed head (CalledNames). A body with
         # names put in makes the model copy the bare name into its reply,

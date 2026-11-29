@@ -55,6 +55,14 @@ class PublisherPort(Protocol):
     ) -> PostReceipt | None: ...
 
 
+class ThreadLedgerPort(Protocol):
+    def append(
+        self, channel: str, thread_ts: str, *, ts: str, asker: str, question: str, answer: str
+    ) -> None: ...
+
+    def render(self, channel: str, thread_ts: str, max_chars: int = 6000) -> str: ...
+
+
 class AuditPort(Protocol):
     def record(self, kind: str, *, channel: str = "", thread_ts: str = "", **fields: Any) -> None: ...
 

@@ -263,6 +263,7 @@ from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
 from .spawn import ThreadTaskSpawner
 from .sweeplog import SweepLog
+from .thread_ledger import ThreadLedger
 from .timezones import KST
 from .unregistered import UnregisteredNoticeLog
 from .usage_check import UsageCheck, run_command
@@ -1096,6 +1097,7 @@ class Application:
                 watch_queue=self.watch_jobs(),
                 watch_results=self.watch_results(),
                 response_archive=self.response_archive(),
+                thread_ledger=ThreadLedger(self._profile.paths.root / "ledgers"),
                 tool_policy=self.tool_policy(),
                 readable_dirs=self.readable_dirs,
                 progress=self.progress(),
