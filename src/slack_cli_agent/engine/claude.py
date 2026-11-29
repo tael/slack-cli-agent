@@ -544,7 +544,7 @@ class ClaudeEngine(Engine):
         the agents there but the model has no tool to call them with
         (w3_inheritance.md).
         """
-        agents = self.profile.agents
+        agents = self.agent_table()
         if not agents or request.tools.access is not ToolAccess.ALLOWLIST:
             return []
         if not AGENT_TOOLS.intersection(_builtin_names(request.tools.names)):

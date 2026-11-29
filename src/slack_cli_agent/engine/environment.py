@@ -347,6 +347,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "POST_CHANNEL",
         "TURN_TIER",
         "ADVISOR_CHANNELS",
+        "ADVISOR_ACTIVE",
+        "ADVISOR_MODEL",
         "CODE_FIRST_CHANNELS",
         # finish_review.named_turn: the owner's display name, so "<이름> 턴"
         # without 님 is caught too. A name, not a credential.

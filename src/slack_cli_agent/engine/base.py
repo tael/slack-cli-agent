@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from ..auth.policy import DEFAULT_EFFORT, EFFORT_LEVELS
 from ..auth.principal import TrustLevel
 from ..auth.tools import is_read_only_tool
+from ..config.default_agents import ADVISOR_NAME
 from ..config.paths import StatePaths
 from ..core.errors import ConfigError
 from .capability import EngineCapabilities, ExecutionIsolation, ExecutionRequirements, ToolRestriction
@@ -31,7 +32,7 @@ from .instruction_replay import InstructionLedger
 from .tool_selection import ToolAccess, ToolSelection
 
 if TYPE_CHECKING:
-    from ..config.profile import EngineSpec, McpServerSpec, Profile
+    from ..config.profile import AgentDefinition, EngineSpec, McpServerSpec, Profile
     from ..config.settings import RuntimeSettings
 
 
@@ -625,12 +626,26 @@ class Engine(ABC):
         self.settings = settings
         self._instruction_ledger = InstructionLedger(refresh_after=self.instruction_refresh_after)
 
+    def agent_table(self) -> Mapping[str, AgentDefinition]:
+        """The subagents a turn on this engine can call: the core defaults the
+        engine's spec takes plus the profile's own (Profile.agents_for). The one
+        table has_subagents, engine/claude._agent_args and the pipeline's
+        worker list all read."""
+        return self.profile.agents_for(self.spec)
+
     def has_subagents(self) -> bool:
-        """Whether the profile defines subagents (profile.agents) for a
-        delegating turn to call. Without them engine/claude._agent_args sends
-        no --agents, so Agent(subagent_type="lookup") names nothing and the
-        turn must not be told it can delegate."""
-        return bool(self.profile.agents)
+        """Whether this engine has subagents for a delegating turn to call.
+        Without them engine/claude._agent_args sends no --agents, so
+        Agent(subagent_type="lookup") names nothing and the turn must not be
+        told it can delegate."""
+        return bool(self.agent_table())
+
+    def advisor_model(self) -> str:
+        """The advisor's model on this engine, "" when this engine's turns
+        have no advisor (its spec turns it off, or the table has none)."""
+        if ADVISOR_NAME not in self.agent_table():
+            return ""
+        return self.spec.advisor_model
 
     def resumes_with_opening_instructions(self) -> bool:
         """Whether a resumed turn runs under the instructions the session

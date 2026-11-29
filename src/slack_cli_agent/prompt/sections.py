@@ -130,8 +130,8 @@ class CompositionContext:
     #: bare write tools reach this turn. Picks OPERATOR_FULL_NOTE over
     #: OPERATOR_NOTE. Meaningless without operator.
     operator_full: bool = False
-    #: This channel's channels.json entry carries an `advisor` dict. Drives
-    #: AdvisorSection.
+    #: This turn runs the advisor structure (channel allows it, the engine has an
+    #: advisor, the turn can delegate). Drives AdvisorSection.
     advisor_enabled: bool = False
     #: The tier this turn runs as (auth.policy.turn_tier). Empty leaves the
     #: tier note out -- a caller that never worked one out must not get a
@@ -834,14 +834,14 @@ class WatchSection(PromptSection):
 
 
 class AdvisorSection(PromptSection):
-    """ADVISOR_NOTE in a channel that turned the advisor structure on.
+    """ADVISOR_NOTE on a turn that runs the advisor structure.
 
     Only for a speaker who gets the Agent tool -- the owner or a channel
     operator. Given the note without the tool, the model writes that it
     consulted an advisor it could not call. Skipped during
     postmortem/debug/format-review like
-    WatchSection. The matching Stop-hook judgement reads ADVISOR_CHANNELS,
-    which the pipeline fills from the same channels.json key.
+    WatchSection. The matching Stop-hook judgement reads ADVISOR_ACTIVE,
+    which the pipeline fills from the same judgment (ctx.advisor_enabled).
     """
 
     def applies_to(self, ctx: CompositionContext) -> bool:

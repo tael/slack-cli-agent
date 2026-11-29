@@ -284,8 +284,11 @@ class TestEngineHasSubagents:
 
         from slack_cli_agent.engine.base import Engine
 
-        assert Engine.has_subagents(SimpleNamespace(profile=SimpleNamespace(agents={}))) is False
-        assert Engine.has_subagents(SimpleNamespace(profile=SimpleNamespace(agents={"lookup": 1}))) is True
+        table: dict[str, int] = {}
+        fake = SimpleNamespace(agent_table=lambda: table)
+        assert Engine.has_subagents(fake) is False  # type: ignore[arg-type]
+        table["lookup"] = 1
+        assert Engine.has_subagents(fake) is True  # type: ignore[arg-type]
 
 
 class TestSyncTasksEnv:

@@ -172,9 +172,13 @@ class FakeEngine(Engine):
         raise NotImplementedError
 
     subagents = False
+    advisor = "claude-fable-5-2"
 
     def has_subagents(self) -> bool:
         return self.subagents
+
+    def advisor_model(self) -> str:
+        return self.advisor if self.subagents else ""
 
     def new_session_id(self) -> str:
         return "engine-new-session"

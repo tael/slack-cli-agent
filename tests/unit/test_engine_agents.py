@@ -139,18 +139,25 @@ class Test프로필_파싱:
             d.cli_entry()
 
 
+DEFAULT_WORKERS = (
+    "lookup", "analyst", "executor", "coder", "vault", "probe", "verifier", "writer", "slack", "advisor",
+)
+
+
 class Test인자_생성:
     def test_Agent_가_열린_턴에만_넘긴다(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(_profile(agents={"lookup": LOOKUP}), RuntimeSettings())
         cmd = engine.build_command(_request(tmp_path, OWNER_TOOLS))
-        assert _agents_arg(cmd) == {
-            "lookup": {
-                "description": "조회 전용 작업자",
-                "prompt": "조회만 한다",
-                "model": "haiku",
-                "tools": ["Read", "Grep", "Glob", "mcp__probe__echo"],
-            }
+        sent = _agents_arg(cmd)
+        assert sent is not None
+        # The profile's own entry wins over the core default of the same name.
+        assert sent["lookup"] == {
+            "description": "조회 전용 작업자",
+            "prompt": "조회만 한다",
+            "model": "haiku",
+            "tools": ["Read", "Grep", "Glob", "mcp__probe__echo"],
         }
+        assert set(sent) == set(DEFAULT_WORKERS)
 
     def test_예전_이름_Task_도_Agent_로_본다(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(_profile(agents={"lookup": LOOKUP}), RuntimeSettings())
@@ -168,7 +175,7 @@ class Test인자_생성:
 
     def test_agents_가_없는_프로필은_명령이_그대로다(self, tmp_path: Path) -> None:
         """키를 더한 뒤에도 정의 없는 프로필의 명령은 한 글자도 바뀌지 않는다."""
-        plain = ClaudeEngine(_profile(), RuntimeSettings())
+        plain = ClaudeEngine(_profile(agents=False), RuntimeSettings())
         with_agents = ClaudeEngine(_profile(agents={"lookup": LOOKUP}), RuntimeSettings())
         req = _request(tmp_path, OWNER_TOOLS)
         cmd = plain.build_command(req)

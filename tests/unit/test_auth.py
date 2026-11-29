@@ -182,13 +182,21 @@ class TestModelFor:
         assert policy.model_for(policy.principal_for("C1", OWNER)) == "small"
         assert policy.model_for(policy.principal_for("C1", STRANGER)) == "small"
 
-    def test_어드바이저에_실행자가_없으면_기본_모델이다(self, tmp_path: Path) -> None:
-        """An empty advisor executor falls back to the default model, not the channel model."""
+    def test_어드바이저에_실행자가_없으면_채널_모델을_따른다(self, tmp_path: Path) -> None:
+        """An advisor dict without an executor does not override the model."""
         channels = make_channels(
             tmp_path / "c.json", {"C1": {"model": "haiku", "advisor": {}}}
         )
         policy = AccessPolicy(make_profile(), channels)
-        assert policy.model_for(policy.principal_for("C1", OWNER)) == "sonnet"
+        assert policy.model_for(policy.principal_for("C1", OWNER)) == "haiku"
+
+    def test_advisor_키가_없거나_false_여도_실행_모델을_바꾸지_않는다(self, tmp_path: Path) -> None:
+        channels = make_channels(
+            tmp_path / "c.json", {"C1": {"model": "haiku"}, "C2": {"model": "haiku", "advisor": False}}
+        )
+        policy = AccessPolicy(make_profile(), channels)
+        assert policy.model_for(policy.principal_for("C1", OWNER)) == "haiku"
+        assert policy.model_for(policy.principal_for("C2", OWNER)) == "haiku"
 
     def test_advisor가_dict가_아니면_무시한다(self, tmp_path: Path) -> None:
         channels = make_channels(

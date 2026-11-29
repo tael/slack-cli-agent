@@ -9,12 +9,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_pipeline import build_pipeline, make_ctx, ok_response
+from test_pipeline import build_pipeline as _build_pipeline
+from test_pipeline import make_ctx, ok_response
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
+from slack_cli_agent.auth.tools import ToolPolicy
 from slack_cli_agent.config.channel import (
     ChannelConfig,
     advisor_enabled,
+    advisor_executor,
     airflow_admins,
     is_channel_operator,
 )
@@ -30,6 +33,14 @@ from slack_cli_agent.prompt.sections import (
 )
 
 ADVISOR = {"advisor": {"executor": "claude-opus-5-5"}}
+
+
+def build_pipeline(*, subagents: bool = True, **kwargs: Any) -> Any:
+    """A pipeline whose turns can delegate: Agent is in every tier's tools."""
+    policy = ToolPolicy(base_tools=("Read", "Agent"), owner_tools=("Read", "Agent", "Bash"))
+    pipeline, deps = _build_pipeline(tool_policy=policy, **kwargs)
+    pipeline._engine.subagents = subagents
+    return pipeline, deps
 
 
 def _config(channel_id: str, **data: Any) -> ChannelConfig:
@@ -50,11 +61,19 @@ class ListingChannels:
 
 
 class Test채널_설정_판정:
-    def test_advisor_는_dict_일_때만_켜진다(self) -> None:
+    def test_advisor_는_false_일_때만_꺼진다(self) -> None:
         assert advisor_enabled(_config("C", **ADVISOR)) is True
-        assert advisor_enabled(_config("C", advisor=True)) is False
-        assert advisor_enabled(_config("C")) is False
-        assert advisor_enabled(None) is False
+        assert advisor_enabled(_config("C", advisor=True)) is True
+        assert advisor_enabled(_config("C")) is True
+        assert advisor_enabled(None) is True
+        assert advisor_enabled(_config("C", advisor=False)) is False
+
+    def test_executor_는_dict_에_있을_때만_읽는다(self) -> None:
+        assert advisor_executor(_config("C", **ADVISOR)) == "claude-opus-5-5"
+        assert advisor_executor(_config("C", advisor={})) == ""
+        assert advisor_executor(_config("C")) == ""
+        assert advisor_executor(_config("C", advisor=False)) == ""
+        assert advisor_executor(None) == ""
 
     def test_airflow_admins_는_채널_명단이다(self) -> None:
         assert airflow_admins(_config("C", airflow_admins=["U1", "U2"])) == {"U1", "U2"}
@@ -70,6 +89,36 @@ class Test채널_설정_판정:
 
 
 class Test엔진_환경:
+    def test_조언자_활성_환경을_싣는다(self, tmp_path: Path) -> None:
+        channels = ListingChannels({"C1": _config("C1"), "C2": _config("C2", advisor=False)})
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(), ok_response()], channels=channels, tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx(channel="C1", user="UOWNER"))
+        pipeline.handle(make_ctx(channel="C2", user="UOWNER", ts="1700000002.000100", thread_ts="1700000002.000100"))
+
+        on, off = (call.engine_env for call in deps["runner"].calls)
+        assert (on["ADVISOR_ACTIVE"], on["ADVISOR_MODEL"]) == ("1", "claude-fable-5-2")
+        assert (off["ADVISOR_ACTIVE"], off["ADVISOR_MODEL"]) == ("0", "")
+
+    def test_엔진에_어드바이저가_없으면_채널이_켜져_있어도_꺼진다(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[ok_response()], channels={"C1": _config("C1", **ADVISOR)}, tmp_path=tmp_path,
+        )
+        pipeline._engine.advisor = ""
+        pipeline.handle(make_ctx(channel="C1", user="UOWNER"))
+        assert deps["runner"].calls[0].engine_env["ADVISOR_ACTIVE"] == "0"
+        assert deps["composer"].contexts[0].advisor_enabled is False
+
+    def test_위임할_수_없는_턴은_꺼진다(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[ok_response()], channels={"C1": _config("C1")}, tmp_path=tmp_path,
+            subagents=False,
+        )
+        pipeline.handle(make_ctx(channel="C1", user="UOWNER"))
+        assert deps["runner"].calls[0].engine_env["ADVISOR_ACTIVE"] == "0"
+        assert deps["composer"].contexts[0].advisor_enabled is False
+
     def test_advisor_채널의_요청은_ADVISOR_CHANNELS_를_싣는다(self, tmp_path: Path) -> None:
         channels = ListingChannels({
             "C1": _config("C1", **ADVISOR),
@@ -83,12 +132,12 @@ class Test엔진_환경:
 
         env = deps["runner"].calls[0].engine_env
         assert env["POST_CHANNEL"] == "C1"
-        assert env["ADVISOR_CHANNELS"] == "C1,C2"
+        assert env["ADVISOR_CHANNELS"] == "C1,C2,C3"
         assert env["CODE_FIRST_CHANNELS"] == "C2"
         assert env["TURN_TIER"] == "owner"
 
-    def test_advisor_없는_채널은_빈_집합이다(self, tmp_path: Path) -> None:
-        channels = ListingChannels({"C1": _config("C1")})
+    def test_advisor_false_채널은_빈_집합이다(self, tmp_path: Path) -> None:
+        channels = ListingChannels({"C1": _config("C1", advisor=False)})
         pipeline, deps = build_pipeline(
             responses=[ok_response()], channels=channels, tmp_path=tmp_path,
         )
@@ -133,7 +182,7 @@ class Test지침_맥락_플래그:
         ctx = self._composed(tmp_path, config, "U2")
         assert ctx.airflow_admin is False
         assert ctx.operator is False
-        assert ctx.advisor_enabled is True
+        assert ctx.advisor_enabled is False
 
 
 def _principal(trust: TrustLevel) -> Principal:

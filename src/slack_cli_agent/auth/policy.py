@@ -12,7 +12,7 @@ from abc import ABC
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from ..config.channel import advisor_enabled, airflow_admins, is_channel_operator
+from ..config.channel import advisor_executor, airflow_admins, is_channel_operator
 from ..core.channel_kind import is_direct_message_channel
 from .principal import Principal, TrustLevel, TurnTier
 
@@ -160,16 +160,15 @@ class AccessPolicy:
     def model_for(self, principal: Principal) -> str:
         """Model to use, the same for every requester.
 
-        An advisor channel runs on its executor model, then the channel's
+        A channel whose advisor dict names an executor runs on it, then the channel's
         model, then the engine default. The owner is not forced to the owner
         model: that would keep a channel's model from reaching the owner.
         Reviews pick their own model (review/engine_adapter.py)."""
         config = self._channels.get(principal.channel)
         default = self._profile.primary_engine.model
-        if config is not None and advisor_enabled(config):
-            # An empty executor falls back to the default model, not to the
-            # channel's model.
-            return str(config.extra["advisor"].get("executor") or default)
+        executor = advisor_executor(config)
+        if executor:
+            return executor
         if config and config.model:
             return config.model
         return default

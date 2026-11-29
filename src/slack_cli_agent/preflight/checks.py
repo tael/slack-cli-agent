@@ -231,7 +231,7 @@ class OwnerSettingsInertCheck(PreflightCheck):
     applying. `fatal=False` — this only prevents misreading the config, it
     doesn't block boot.
 
-    A channel's `model` (and `advisor.executor`) is not checked:
+    A channel's `model` (and `advisor.executor`, which overrides it) is not checked:
     AccessPolicy.model_for applies it to the owner too, so warning about it
     would say the opposite of what happens.
 

@@ -11,6 +11,7 @@ from typing import Any, ClassVar
 
 from ..core.errors import ConfigError
 from ..core.secrets import contains_secret, redact
+from .default_agents import ADVISOR_NAME, default_agents
 from .paths import StatePaths
 from .secret_ref import resolve_mapping
 
@@ -60,6 +61,31 @@ def validate_profile_name(name: str) -> str:
     return name
 
 
+DEFAULT_ADVISOR_MODEL = "claude-fable-5-2"
+
+
+def _parse_agents_default(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise ConfigError("엔진 설정의 agents_default 는 true 나 false 여야 한다")
+    return value
+
+
+def _parse_advisor(value: Any) -> str | None:
+    """None keeps the engine-type default; "" turns the advisor off."""
+    if value is None or value is True:
+        return None if value is None else DEFAULT_ADVISOR_MODEL
+    if value is False:
+        return ""
+    if isinstance(value, Mapping):
+        model = value.get("model", DEFAULT_ADVISOR_MODEL)
+        if not isinstance(model, str):
+            raise ConfigError("엔진 설정의 advisor.model 은 문자열이어야 한다")
+        return model.strip() or DEFAULT_ADVISOR_MODEL
+    raise ConfigError("엔진 설정의 advisor 는 false 나 {\"model\": ...} 여야 한다")
+
+
 @dataclass(frozen=True)
 class EngineSpec:
     """How one engine is invoked. Grouped as a block so adding an engine
@@ -78,6 +104,13 @@ class EngineSpec:
     # Engine-specific home path (e.g. CODEX_HOME). Keeps sessions/auth
     # separated per bot, so it can't collide with the user's own home.
     home_dir: Path | None = None
+    #: Whether the core default subagents (config/default_agents.py) apply to
+    #: turns on this engine. None follows the engine type: claude only, the one
+    #: engine with an --agents flag.
+    agents_default: bool | None = None
+    #: The advisor subagent's model on this engine. None follows the engine
+    #: type (claude on, the rest off); "" is off.
+    advisor_model_setting: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> EngineSpec:
@@ -94,7 +127,22 @@ class EngineSpec:
             postmortem_model=str(data.get("postmortem_model", "")),
             options=dict(data.get("options") or {}),
             home_dir=Path(str(home_dir)).expanduser() if home_dir else None,
+            agents_default=_parse_agents_default(data.get("agents_default")),
+            advisor_model_setting=_parse_advisor(data.get("advisor")),
         )
+
+    @property
+    def uses_default_agents(self) -> bool:
+        if self.agents_default is not None:
+            return self.agents_default
+        return self.type == "claude"
+
+    @property
+    def advisor_model(self) -> str:
+        """Model of this engine's advisor subagent; "" when the engine has none."""
+        if self.advisor_model_setting is not None:
+            return self.advisor_model_setting
+        return DEFAULT_ADVISOR_MODEL if self.type == "claude" else ""
 
     def model_for_owner(self) -> str:
         return self.model_owner or self.model
@@ -328,7 +376,18 @@ def _parse_agents(block: Any) -> dict[str, AgentDefinition]:
         return {}
     if not isinstance(block, Mapping):
         raise ConfigError("agents 는 이름을 키로 하는 객체여야 한다")
-    return {str(name): AgentDefinition.from_dict(str(name), data) for name, data in block.items()}
+    return {
+        str(name): AgentDefinition.from_dict(str(name), data)
+        for name, data in block.items()
+        if data is not None and data is not False
+    }
+
+
+def _disabled_agents(block: Any) -> frozenset[str]:
+    """Names a profile switches off with `null` or `false`."""
+    if not isinstance(block, Mapping):
+        return frozenset()
+    return frozenset(str(n) for n, data in block.items() if data is None or data is False)
 
 
 @dataclass(frozen=True)
@@ -478,6 +537,10 @@ class Profile:
     # Subagents passed to claude as --agents on turns whose tool set has the
     # Agent tool. Empty sends nothing.
     agents: Mapping[str, AgentDefinition] = field(default_factory=dict)
+    # Core default subagents the profile switched off by name (`"name": null`).
+    agents_disabled: frozenset[str] = frozenset()
+    # `"agents": false`: no core default subagents at all.
+    agents_defaults_off: bool = False
     # The file this was read from. None when built straight from a dict --
     # checks about the file itself have nothing to look at then.
     source_file: Path | None = None
@@ -652,6 +715,8 @@ class Profile:
             mcp_servers=mcp_servers,
             peer=(PeerProfile.from_dict(data["peer"]) if data.get("peer") else None),
             agents=_parse_agents(data.get("agents")),
+            agents_disabled=_disabled_agents(data.get("agents")),
+            agents_defaults_off=data.get("agents") is False,
         )
 
     @staticmethod
@@ -717,6 +782,28 @@ class Profile:
             if server.cwd is not None and server.cwd.is_absolute() and not server.cwd.exists():
                 problems.append(f"MCP 서버 {server.name} 의 cwd 가 없다: {server.cwd}")
         return problems
+
+    def agents_for(self, spec: EngineSpec) -> Mapping[str, AgentDefinition]:
+        """The subagents a turn on `spec` can call.
+
+        The core defaults apply on an engine that takes them, with this
+        profile's own entries overriding by name. A name set to null/false in
+        the profile drops that default, and `"agents": false` drops all of
+        them. The advisor takes the engine's advisor model and is absent when
+        the engine has none.
+        """
+        merged: dict[str, AgentDefinition] = {}
+        if spec.uses_default_agents and not self.agents_defaults_off:
+            for name, definition in default_agents().items():
+                if name in self.agents_disabled:
+                    continue
+                if name == ADVISOR_NAME:
+                    if not spec.advisor_model:
+                        continue
+                    definition = replace(definition, model=spec.advisor_model)
+                merged[name] = definition
+        merged.update(self.agents)
+        return merged
 
     def _engines(self) -> list[tuple[str, EngineSpec]]:
         pairs = [("1차", self.primary_engine)]

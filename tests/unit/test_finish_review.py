@@ -321,8 +321,33 @@ class TestAdvisorSkipped:
         turn = _turn("### 방안\n1. A안\n2. B안\n[[ASK]]", is_advisor_channel=True)
 
         assert finish_review.advisor_skipped(turn) is True
-        # 종료 검수에서 뺐으므로 판정이 True 여도 막지 않는다
+        assert finish_review.decide(turn).action == "block"
+
+    def test_agent_call_by_subagent_type_counts(self):
+        turn = _turn(
+            "### 방안\n1. A안\n2. B안\n[[ASK]]",
+            is_advisor_channel=True,
+            tool_calls=(ToolCall(name="Agent", input={"subagent_type": "advisor"}, result="ok"),),
+        )
+
+        assert finish_review.advisor_skipped(turn) is False
         assert finish_review.decide(turn).action != "block"
+
+    def test_model_hint_comes_from_the_turn(self):
+        turn = _turn(
+            "### 방안\n1. A안\n2. B안\n[[ASK]]",
+            is_advisor_channel=True,
+            advisor_model_hint="my-advisor",
+            tool_calls=(ToolCall(name="Agent", input={"model": "my-advisor-1"}, result="ok"),),
+        )
+
+        assert finish_review.decide(turn).action != "block"
+
+    def test_active_env_wins_over_channel_list(self):
+        env = {"POST_CHANNEL": "C1", "ADVISOR_CHANNELS": "C1"}
+        assert finish_review.resolve_advisor_channel(env) is True
+        assert finish_review.resolve_advisor_channel({**env, "ADVISOR_ACTIVE": "0"}) is False
+        assert finish_review.resolve_advisor_channel({"ADVISOR_ACTIVE": "1"}) is True
 
     def test_allows_when_fable_was_called_this_turn(self):
         turn = _turn(
@@ -1013,6 +1038,7 @@ class TestExtensionPoint:
 
     def test_default_registry_has_exactly_the_common_judgments(self):
         assert set(finish_review.default_registry.names()) == {
+            "advisor_skipped",
             "gave_up",
             "not_opened",
             "stopped_unfinished",

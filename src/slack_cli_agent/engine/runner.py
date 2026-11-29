@@ -22,7 +22,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ..config.settings import RuntimeSettings
 from ..core.errors import ConfigError
@@ -52,6 +52,9 @@ from .capability import (
 from .environment import EngineEnvironmentPolicy, turn_budget_env
 from .stream import run_streaming
 from .switcher import EngineSwitcher
+
+if TYPE_CHECKING:
+    from ..config.profile import AgentDefinition
 
 SubprocessRunner = Callable[..., Any]
 
@@ -856,6 +859,14 @@ class FallbackEngine(Engine):
 
     def serving_name(self) -> str:
         return self._planned().name
+
+    def agent_table(self) -> Mapping[str, AgentDefinition]:
+        # The subagents of the engine this turn will run on: the primary and
+        # the fallback can differ in kind, and so in what they take.
+        return self._planned().agent_table()
+
+    def advisor_model(self) -> str:
+        return self._planned().advisor_model()
 
     def _planned(self) -> Engine:
         if self.switcher.load() and self.switcher.is_approved():

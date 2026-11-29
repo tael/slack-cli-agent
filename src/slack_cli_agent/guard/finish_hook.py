@@ -69,6 +69,7 @@ from slack_cli_agent.guard.finish_review import (
     plan_output_spec,
     read_knowledge_file,
     resolve_advisor_channel,
+    resolve_advisor_model_hint,
     resolve_code_first_channel,
     resolve_owner_turn,
     resolve_plan_check_max_blocks,
@@ -514,6 +515,7 @@ def main(argv: list[str]) -> int:
             rows,
             last_assistant_message=payload.get("last_assistant_message"),
             is_advisor_channel=resolve_advisor_channel(os.environ),
+            advisor_model_hint=resolve_advisor_model_hint(os.environ),
             is_code_first_channel=resolve_code_first_channel(os.environ),
             is_owner_turn=resolve_owner_turn(os.environ),
         )

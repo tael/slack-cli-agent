@@ -89,6 +89,9 @@ class Turn:
     #: before a decision ships. Channel configuration isn't this module's
     #: concern — the caller resolves it and passes the answer in.
     is_advisor_channel: bool = False
+    #: Substring of the advisor's model name, from ADVISOR_MODEL. Empty uses
+    #: advisor_skipped's default hint.
+    advisor_model_hint: str = ""
     #: Whether this channel requires a code lookup before a doc-based answer
     #: ships. Resolved by the caller from channel config.
     is_code_first_channel: bool = False
@@ -199,6 +202,7 @@ def turn_from_transcript_rows(
     last_assistant_message: str | None = None,
     user_prompt: str = "",
     is_advisor_channel: bool = False,
+    advisor_model_hint: str = "",
     is_code_first_channel: bool = False,
     is_owner_turn: bool = False,
 ) -> Turn:
@@ -226,6 +230,7 @@ def turn_from_transcript_rows(
         tool_calls=_tool_calls_in(this_turn),
         has_transcript=bool(rows),
         is_advisor_channel=is_advisor_channel,
+        advisor_model_hint=advisor_model_hint,
         is_code_first_channel=is_code_first_channel,
         is_owner_turn=is_owner_turn,
     )
@@ -844,6 +849,10 @@ _CLI_ADVISOR_RE = re.compile(r"\bclaude\b[^\n|;&]*--model[ =]\S*")
 
 def _is_advisor_call(call: ToolCall, hint: str) -> bool:
     if call.name in ("Agent", "Task"):
+        # The default advisor worker carries its model in the --agents
+        # definition, so the call itself names only the worker.
+        if call.input.get("subagent_type") == "advisor":
+            return True
         return hint in str(call.input.get("model") or "")
     if call.name == "Bash":
         m = _CLI_ADVISOR_RE.search(str(call.input.get("command") or ""))
@@ -1356,7 +1365,9 @@ def unsupported_claims(turn: Turn, *, verifier: ClaimVerifier = heuristic_claim_
 
 
 def _advisor_skipped_check(turn: Turn) -> str | None:
-    return "결정 요청인데 조언자 호출이 없다" if advisor_skipped(turn) else None
+    hint = turn.advisor_model_hint
+    skipped = advisor_skipped(turn, advisor_model_hint=hint) if hint else advisor_skipped(turn)
+    return "결정 요청인데 조언자 호출이 없다" if skipped else None
 
 
 def _unsupported_claims_check(turn: Turn) -> str | None:
@@ -1720,8 +1731,7 @@ def _build_common_registry() -> JudgmentRegistry:
     common.register("left_pending", left_pending, _left_pending_guidance)
     common.register("ledger_unworked", ledger_unworked, _ledger_unworked_guidance)
     common.register("denied_unretried", denied_unretried, _denied_unretried_guidance)
-    # advisor_skipped stays unregistered on purpose: the judgment function is
-    # kept for callers, but finish review does not run it.
+    common.register("advisor_skipped", _advisor_skipped_check, _advisor_skipped_guidance)
     common.register("code_first", code_first_doc_only, _code_first_guidance)
     common.register("named_turn", named_turn, _named_turn_guidance)
     common.register("retired_name", retired_name, _retired_name_guidance)
@@ -1788,11 +1798,21 @@ def resolve_advisor_channel(env: Mapping[str, str]) -> bool:
     either var is empty, so a deployment that configures neither simply
     never trips the `advisor_skipped` judgment. Reads the caller-supplied
     `env` mapping, not `os.environ`, so a test can call it directly."""
+    active = (env.get("ADVISOR_ACTIVE") or "").strip()
+    if active:
+        # The engine worked out the whole judgment for this turn; the channel
+        # list below only serves an env that predates ADVISOR_ACTIVE.
+        return active == "1"
     current = (env.get("POST_CHANNEL") or "").strip()
     if not current:
         return False
     configured = {c for c in re.split(r"[,\s]+", env.get("ADVISOR_CHANNELS") or "") if c}
     return current in configured
+
+
+def resolve_advisor_model_hint(env: Mapping[str, str]) -> str:
+    """The advisor model name the engine stamped in `ADVISOR_MODEL`, or ""."""
+    return (env.get("ADVISOR_MODEL") or "").strip()
 
 
 def resolve_code_first_channel(env: Mapping[str, str]) -> bool:

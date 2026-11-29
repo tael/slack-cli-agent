@@ -111,6 +111,7 @@ from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext
+from .errors import ConfigError
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
 from .markers import (
@@ -799,7 +800,10 @@ class RequestPipeline:
                     if principal.trust is TrustLevel.OWNER and not principal.delegated
                     else {}
                 ),
-                **self._engine_env(ctx.channel, config, tier),
+                **self._engine_env(
+                    ctx.channel, config, tier,
+                    advisor_active=self._advisor_active(ctx, principal, config, delegation),
+                ),
                 **self._plan_gate_env(tier, config, tools),
                 **self._delegation_env(tools),
                 **self._verify_cap_env(tier),
@@ -1394,7 +1398,7 @@ class RequestPipeline:
             airflow_admin=bool(ctx.user) and ctx.user in airflow_admins(config),
             operator=operator,
             operator_full=principal.delegated or (operator and bool(config and config.operator_full)),
-            advisor_enabled=advisor_enabled(config),
+            advisor_enabled=self._advisor_active(ctx, principal, config, delegation),
             turn_tier=tier,
             turn_reads_only=reach[0],
             turn_acting_tools=reach[1],
@@ -1403,11 +1407,44 @@ class RequestPipeline:
             request_header=request_header,
         )
 
-    def _engine_env(self, channel: str, config: ChannelConfig | None, tier: str) -> dict[str, str]:
+    def _advisor_model(self) -> str:
+        """The advisor model of the engine this turn runs on; "" when it has
+        none or the engine is a test double without the method."""
+        method = getattr(self._engine, "advisor_model", None)
+        if not callable(method):
+            return ""
+        try:
+            return str(method() or "")
+        except (AttributeError, ConfigError):
+            return ""
+
+    def _advisor_active(
+        self, ctx: RequestContext, principal: Principal, config: ChannelConfig | None,
+        delegation: bool,
+    ) -> bool:
+        """Whether this turn runs the advisor structure: the channel allows it,
+        the engine serving the turn has an advisor, the turn can delegate, and
+        the speaker is the owner or a channel operator. AdvisorSection and the
+        Stop hook's ADVISOR_ACTIVE both read this one judgment, so the prompt
+        never asks for a call the hook does not check, or the reverse."""
+        if not (delegation and advisor_enabled(config) and self._advisor_model()):
+            return False
+        if principal.trust is TrustLevel.OWNER or principal.delegated:
+            return True
+        asker_is_bot = principal.is_controller or ctx.from_bot or self._asker_is_bot(ctx.user)
+        return is_channel_operator(
+            config, ctx.user, is_bot=asker_is_bot and not principal.is_controller,
+        )
+
+    def _engine_env(
+        self, channel: str, config: ChannelConfig | None, tier: str,
+        *, advisor_active: bool = False,
+    ) -> dict[str, str]:
         """Per-turn env the engine's built-in Stop hook reads (finish_review):
-        POST_CHANNEL is this turn's channel, ADVISOR_CHANNELS and
-        CODE_FIRST_CHANNELS the comma-separated channel IDs whose channels.json
-        entry turned the advisor structure or code_first on.
+        POST_CHANNEL is this turn's channel, ADVISOR_ACTIVE whether this turn
+        runs the advisor structure, ADVISOR_MODEL its model hint, and
+        ADVISOR_CHANNELS and CODE_FIRST_CHANNELS the comma-separated channel
+        IDs whose channels.json entry allows the advisor or sets code_first.
 
         Read per turn so an edit to channels.json applies without a restart.
         A lookup that can only answer `get` (a test double, a plugin store)
@@ -1421,6 +1458,8 @@ class RequestPipeline:
         return {
             "TURN_TIER": tier,
             "POST_CHANNEL": channel,
+            "ADVISOR_ACTIVE": "1" if advisor_active else "0",
+            "ADVISOR_MODEL": self._advisor_model() if advisor_active else "",
             "ADVISOR_CHANNELS": ",".join(
                 sorted(cid for cid, c in configs.items() if advisor_enabled(c))
             ),
@@ -1491,9 +1530,14 @@ class RequestPipeline:
 
     def _worker_names(self) -> tuple[str, ...]:
         """The subagent names of the engine's profile; () on a test double."""
-        profile = getattr(self._engine, "profile", None)
-        agents = getattr(profile, "agents", None) or {}
-        return tuple(agents) if isinstance(agents, dict) or hasattr(agents, "keys") else ()
+        table = getattr(self._engine, "agent_table", None)
+        if not callable(table):
+            return ()
+        try:
+            agents = table()
+        except (AttributeError, ConfigError):
+            return ()
+        return tuple(agents) if hasattr(agents, "keys") else ()
 
     def _can_delegate(self, tools: ToolSelection) -> bool:
         """Whether this turn is told it can delegate: the tool list has Agent

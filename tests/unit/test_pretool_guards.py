@@ -603,8 +603,32 @@ class TestFinishHook:
             "last_assistant_message": "### 방안\n1. A안\n2. B안\n[[ASK]]",
         }
 
-    def test_자문채널_결정형답도_조언자_강제없이_통과한다(self, tmp_path: Path) -> None:
-        """advisor_skipped is excluded from the finish review; advisory channels are not blocked."""
+    def test_조언자_활성_턴의_결정형답은_조언자_없이_막힌다(self, tmp_path: Path) -> None:
+        env = {
+            "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
+            "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
+            "POST_CHANNEL": "C_ADVISOR",
+            "ADVISOR_ACTIVE": "1",
+        }
+        result, proc = run_hook(finish_hook.HOOK_SCRIPT, self._advisor_payload(tmp_path), env)
+        assert proc.returncode == 0
+        assert result is not None and result["decision"] == "block"
+
+    def test_ADVISOR_ACTIVE_0_이면_채널_목록이_있어도_통과한다(self, tmp_path: Path) -> None:
+        env = {
+            "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
+            "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
+            "POST_CHANNEL": "C_ADVISOR",
+            "ADVISOR_CHANNELS": "C_ADVISOR,C_OTHER",
+            "ADVISOR_ACTIVE": "0",
+        }
+        result, proc = run_hook(finish_hook.HOOK_SCRIPT, self._advisor_payload(tmp_path), env)
+        assert proc.returncode == 0
+        assert proc.stdout.strip() == ""
+        assert result is None
+
+    def test_옛_env_는_채널_목록으로_판정한다(self, tmp_path: Path) -> None:
+        """No ADVISOR_ACTIVE: the channel list decides, as before."""
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
@@ -613,8 +637,7 @@ class TestFinishHook:
         }
         result, proc = run_hook(finish_hook.HOOK_SCRIPT, self._advisor_payload(tmp_path), env)
         assert proc.returncode == 0
-        assert proc.stdout.strip() == ""
-        assert result is None
+        assert result is not None and result["decision"] == "block"
 
     def test_비자문채널이면_같은_결정형답도_통과한다(self, tmp_path: Path) -> None:
         env = {

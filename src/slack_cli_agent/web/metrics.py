@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..auth.policy import DEFAULT_EFFORT
-from ..config.channel import ChannelConfig, ChannelRegistry, advisor_enabled
+from ..config.channel import ChannelConfig, ChannelRegistry, advisor_executor
 from ..config.profile import Profile
 from ..config.settings import RuntimeSettings
 from ..core.channel_kind import is_direct_message_channel
@@ -1024,12 +1024,9 @@ class MetricsCollector:
 def _explicit_model(conf: ChannelConfig | None) -> str:
     """The model the channel names itself, empty when it inherits the default.
 
-    Same order as AccessPolicy.model_for: an advisor channel runs on its
-    executor, and an advisor without an executor falls back to the default,
-    not to the channel's model.
+    Same order as AccessPolicy.model_for: an advisor executor first, then the
+    channel's own model.
     """
     if conf is None:
         return ""
-    if advisor_enabled(conf):
-        return str(conf.extra["advisor"].get("executor") or "")
-    return conf.model or ""
+    return advisor_executor(conf) or conf.model or ""

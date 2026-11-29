@@ -278,13 +278,24 @@ def channel_is_rich(config: HasRich | None) -> bool:
 
 
 def advisor_enabled(config: ChannelConfig | None) -> bool:
-    """Whether the channel turned the advisor structure on.
+    """Whether the channel allows the advisor structure.
 
-    The key lives in ``extra`` as ``"advisor": {"executor": "<model>"}``.
-    Only the dict shape counts: a stray ``true`` or string does not switch the
-    advisor prompt and the Stop-hook judgement on.
+    On unless the channel's ``extra`` carries ``"advisor": false``; an
+    unregistered channel and a channel without the key are on. The older
+    ``{"executor": "<model>"}`` dict is on too (see advisor_executor). The
+    engine's own advisor setting is a second, separate condition.
     """
-    return config is not None and isinstance(config.extra.get("advisor"), Mapping)
+    return config is None or config.extra.get("advisor") is not False
+
+
+def advisor_executor(config: ChannelConfig | None) -> str:
+    """The executor model a channel's ``advisor`` dict names, "" when none."""
+    if config is None:
+        return ""
+    block = config.extra.get("advisor")
+    if not isinstance(block, Mapping):
+        return ""
+    return str(block.get("executor") or "")
 
 
 def _id_set(raw: Any) -> frozenset[str]:
