@@ -321,6 +321,37 @@ class SecureRevealCommand(ProfileAwareCommand):
         return 0
 
 
+class LinkButtonCommand(ProfileAwareCommand):
+    name: ClassVar[str] = "link-button"
+    help: ClassVar[str] = "스레드에 링크 열기 버튼을 올린다. 버튼을 누르면 주소가 브라우저로 열린다"
+
+    def add_command_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("url", help="http 또는 https 주소")
+        parser.add_argument("--label", default="링크 열기", help="버튼 문구")
+        parser.add_argument("--channel", default="", help="버튼을 올릴 채널. 비우면 소유자 DM")
+        parser.add_argument("--thread", default="", help="스레드 ts")
+
+    def execute_with_profile(
+        self, profile: Profile, args: argparse.Namespace, stdout: TextIO
+    ) -> int:
+        from slack_sdk import WebClient
+
+        from .slack.link_button import post_link_button, valid_url
+
+        if not valid_url(args.url):
+            raise ConfigError("링크는 http 또는 https 주소여야 한다")
+        client = WebClient(token=resolver_for(profile).bot_token())
+        channel = args.channel
+        if not channel:
+            opened = client.conversations_open(users=profile.owner_user_id)
+            channel = str((opened.get("channel") or {}).get("id") or "")
+        if not channel:
+            raise AgentError("소유자 DM 방을 찾지 못했다")
+        ts = post_link_button(client, channel, args.thread, args.url, args.label)
+        print(f"버튼 게시 : channel={channel} ts={ts}", file=stdout)
+        return 0
+
+
 def default_work_root(name: str) -> Path:
     """Where the engine runs, outside $HOME.
 
@@ -1023,6 +1054,7 @@ DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     ChannelsCommand(),
     SecureInputCommand(),
     SecureRevealCommand(),
+    LinkButtonCommand(),
     IngressCommand(),
     WorkerCommand(),
     LearnCommand(),
