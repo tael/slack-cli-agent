@@ -51,6 +51,21 @@ class TranscriptEvent:
     transcript — it can only be inferred from a discontinuity in cache
     usage.
     """
+    thinking_stream_sec: float | None = None
+    """How long the engine streamed this line's thinking block, as it timed it.
+
+    As the engine timed it, unlike the output_tokens / assumed_tokens_per_sec
+    estimate. None when the format carries none, which is what
+    observability.stream_breakdown uses to decide it cannot run.
+    """
+    tool_input_stream_sec: float | None = None
+    """How long the engine streamed this line's tool-call arguments."""
+    thinking_tokens: int | None = None
+    """Output tokens spent on thinking, so body tokens are output minus this."""
+    sidechain: bool = False
+    """True for a subagent's own line. Its wall time already sits inside the
+    parent's tool call, so per-request attribution must not count it twice.
+    """
 
 
 @dataclass(frozen=True)
@@ -239,6 +254,10 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
             cache_creation = usage.get("cache_creation_input_tokens")
             cache_read = usage.get("cache_read_input_tokens")
             request_id = data.get("requestId")
+            details = usage.get("output_tokens_details")
+            thinking_tokens = details.get("thinking_tokens") if isinstance(details, dict) else None
+            think_ms = data.get("thinkingDurationMs")
+            tool_input_ms = data.get("toolInputStreamMs")
             events.append(TranscriptEvent(
                 ts=ts,
                 role=data.get("type"),
@@ -249,6 +268,12 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
                 cache_creation_tokens=int(cache_creation) if isinstance(cache_creation, (int, float)) else None,
                 cache_read_tokens=int(cache_read) if isinstance(cache_read, (int, float)) else None,
                 request_id=str(request_id) if request_id is not None else None,
+                thinking_stream_sec=float(think_ms) / 1000 if isinstance(think_ms, (int, float)) else None,
+                tool_input_stream_sec=(
+                    float(tool_input_ms) / 1000 if isinstance(tool_input_ms, (int, float)) else None
+                ),
+                thinking_tokens=int(thinking_tokens) if isinstance(thinking_tokens, (int, float)) else None,
+                sidechain=data.get("isSidechain") is True,
             ))
         return events
 

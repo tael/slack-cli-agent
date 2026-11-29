@@ -209,8 +209,18 @@ class RuntimeSettings:
     owner_only_channels: frozenset[str] = frozenset()
 
     # An upper bound, not an observed rate: the slow-request breakdown it feeds
-    # is an approximation.
+    # is an approximation. The stream split
+    # (observability.stream_breakdown) needs none of it.
     assumed_tokens_per_sec: float = 40
+
+    # Subagent and tool timings for the slow-request report, read from the
+    # Langfuse trace store. Off by default: a deployment with no Langfuse
+    # should never shell out looking for one.
+    langfuse_trace_enabled: bool = False
+    # Shell words that run a ClickHouse query given as the last argument.
+    # Empty keeps observability.langfuse_trace's own default.
+    langfuse_query_command: tuple[str, ...] = ()
+    langfuse_query_timeout_sec: float = 10.0
 
     base_tools: tuple[str, ...] = ("Read", "Grep", "Glob")
     owner_tools: tuple[str, ...] = ()

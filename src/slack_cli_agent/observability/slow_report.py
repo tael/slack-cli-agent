@@ -16,6 +16,8 @@ from ..engine.base import Usage
 from ..engine.transcript import SessionTranscriptReader, TranscriptEvent
 from ..render.table import as_table
 from ..slack.text import clean_excerpt
+from .langfuse_trace import LangfuseTrace, LangfuseTraceReader
+from .stream_breakdown import StreamBreakdown, StreamBreakdownCalculator
 
 #: Maps the name of the engine that answered to the reader for its transcript
 #: format. Empty name means the profile's primary engine.
@@ -378,6 +380,8 @@ class SlowReportFormatter:
         diagnosis: ElapsedDiagnosis,
         breakdown: TimeBreakdown | None,
         usage_rows: Sequence[tuple[str, str]] = (),
+        measured: StreamBreakdown | None = None,
+        trace: LangfuseTrace | None = None,
     ) -> tuple[str, str]:
         rows: list[tuple[str, str]] = [
             ("발생", self._occurred_at(meta)),
@@ -397,7 +401,126 @@ class SlowReportFormatter:
         summary = "*느린 요청 트러블슈팅*\n\n" + as_table(rows) + "\n\n시간 분해와 원인은 이 스레드에 이어 답니다."
 
         detail = self._format_detail(meta, breakdown)
-        return summary, detail
+        extra = "\n\n".join(
+            part for part in (self._format_measured(measured), self._format_trace(trace)) if part
+        )
+        return summary, (detail + "\n\n" + extra if extra else detail)
+
+    def _format_measured(self, measured: StreamBreakdown | None) -> str:
+        """The four stream shares. Separate from _format_detail so a transcript
+        without stream durations keeps the estimate-only report it had.
+        """
+        if measured is None:
+            return ""
+        total = measured.total_sec or 0.001
+
+        def row(label: str, seconds: float) -> tuple[str, str, str]:
+            return (label, f"{seconds:.1f}초", f"{100 * seconds / total:.1f}퍼센트")
+
+        rows = [
+            row("도구 인자 스트리밍", measured.tool_input_sec),
+            row("사고 스트리밍", measured.thinking_sec),
+            row("캐시 읽기·프리필", measured.prefill_sec),
+            row("본문 생성", measured.body_sec),
+        ]
+        lines = [
+            "*실측 분해*",
+            "",
+            f"- 대상 : 모델 호출 {len(measured.calls)}회, 합계 {total:.1f}초",
+            "- 사고와 도구 인자는 기록에 남은 스트리밍 실측입니다. 토큰 수로 나눈 근사치가 아닙니다",
+        ]
+        if measured.thinking_rate:
+            lines.append(
+                f"- 사고 토큰 {measured.thinking_tokens:,}개를 초당 {measured.thinking_rate:.1f}개로 냈습니다. "
+                f"위 근사가 쓴 초당 {self._assumed_tokens_per_sec:.0f}개와 다릅니다"
+            )
+        if measured.cache_read_rate:
+            lines.append(
+                f"- 캐시 읽기 {measured.cache_read_tokens:,}개가 초당 {measured.cache_read_rate:,.0f}개로 "
+                "처리된 것으로 환산해 프리필 몫을 갈랐습니다"
+            )
+        lines += ["", as_table(rows, head=("구분", "합계", "비중"))]
+
+        kinds = measured.by_kind()
+        if kinds:
+            lines += [
+                "",
+                "*호출 유형별*",
+                "",
+                as_table(
+                    [
+                        (
+                            kind.label, str(kind.calls), f"{kind.wall_sec:.1f}초",
+                            f"{kind.thinking_sec:.1f}초", f"{kind.tool_input_sec:.1f}초",
+                            f"{kind.residual_sec:.1f}초",
+                        )
+                        for kind in kinds
+                    ],
+                    head=("낸 것", "호출", "소요", "사고", "인자", "잔여"),
+                ),
+            ]
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_trace(trace: LangfuseTrace | None) -> str:
+        """Subagent and tool timings the transcript's main thread cannot show."""
+        if trace is None:
+            return ""
+        lines: list[str] = []
+        if trace.subagents:
+            lines += [
+                "*하위 작업자*",
+                "",
+                as_table(
+                    [
+                        (
+                            span.name.replace("Subagent: ", ""), f"{span.wall_sec:.1f}초",
+                            str(span.llm_calls), f"{span.llm_sec:.1f}초", f"{span.output_tokens:,}",
+                            f"{span.tool_calls}회 / {span.tool_sec:.1f}초",
+                        )
+                        for span in trace.subagents
+                    ],
+                    head=("작업", "벽시계", "LLM 호출", "LLM 시간", "출력 토큰", "도구"),
+                ),
+                "",
+                (
+                    f"겹쳐 돌아 벽시계로는 {trace.subagent_wall_sec:.1f}초에 끝났습니다. "
+                    f"직렬이면 {trace.subagent_llm_sec:.1f}초였을 작업이고, "
+                    f"출력 토큰 {trace.subagent_output_tokens:,}개는 위 분해에 들어가지 않습니다."
+                ),
+            ]
+        if trace.tools:
+            if lines:
+                lines.append("")
+            lines += [
+                "*도구 실행 시간*",
+                "",
+                as_table(
+                    [
+                        (tool.scope, tool.name, f"{tool.calls}회", f"{tool.total_sec:.1f}초", f"{tool.max_sec:.1f}초")
+                        for tool in trace.tools
+                    ],
+                    head=("위치", "도구", "호출", "합계", "최장"),
+                ),
+            ]
+        if trace.generations:
+            if lines:
+                lines.append("")
+            lines += [
+                "*LLM 호출 위치별*",
+                "",
+                as_table(
+                    [
+                        (
+                            gen.scope, f"{gen.calls}회", f"{gen.total_sec:.1f}초",
+                            f"{gen.output_tokens:,}", f"{gen.cache_read_tokens:,}",
+                        )
+                        for gen in trace.generations
+                    ],
+                    head=("위치", "호출", "소요", "출력 토큰", "캐시 읽기"),
+                ),
+            ]
+        return "\n".join(lines)
 
     def _occurred_at(self, meta: SlowRequestMeta) -> str:
         # Prefer the request's actual start time; the report time is offset later by the elapsed duration.
@@ -576,10 +699,14 @@ class SlowRequestReporter:
         troubleshoot_channel: str,
         readers: TranscriptReaderResolver,
         usage_row_builder: UsageRowBuilder | None = None,
+        measured_calculator: StreamBreakdownCalculator | None = None,
+        trace_reader: LangfuseTraceReader | None = None,
     ) -> None:
         self._publisher = publisher
         self._calculator = calculator
         self._readers = readers
+        self._measured_calculator = measured_calculator or StreamBreakdownCalculator()
+        self._trace_reader = trace_reader or LangfuseTraceReader()
         self._diagnostician = diagnostician
         self._formatter = formatter
         self._settings = settings
@@ -621,7 +748,10 @@ class SlowRequestReporter:
             meta.usage, self._troubleshoot_channel,
             reader=reader, session_id=meta.session_id, model=meta.model,
         )
-        summary, detail = self._formatter.format(meta, diagnosis, breakdown, usage_rows=usage_rows)
+        measured, trace = self._measured_parts(reader, meta)
+        summary, detail = self._formatter.format(
+            meta, diagnosis, breakdown, usage_rows=usage_rows, measured=measured, trace=trace,
+        )
 
         parent_ts = self._publisher.post(self._troubleshoot_channel, None, summary, rich=True)
         if parent_ts:
@@ -630,16 +760,42 @@ class SlowRequestReporter:
             log.error("느린 요청 본문 게시에 실패해 시간 분해를 올리지 않았다")
         return parent_ts
 
+    def _measured_parts(
+        self, reader: SessionTranscriptReader, meta: SlowRequestMeta,
+    ) -> tuple[StreamBreakdown | None, LangfuseTrace | None]:
+        """The stream split and the Langfuse side, each dropped on its own failure.
+
+        Neither may take the report down with it: the estimate-based breakdown
+        is already assembled by the time these run.
+        """
+        started = meta.started
+        measured: StreamBreakdown | None = None
+        trace: LangfuseTrace | None = None
+        try:
+            measured = self._measured_calculator.compute(
+                reader.read(meta.session_id), since_ts=started,
+                until_ts=(started + meta.elapsed_wall) if started is not None else None,
+            )
+        except Exception as exc:  # noqa: BLE001 — contract: a breakdown failure must not drop the report
+            log.warning("실측 분해에 실패했다 %s : %s", meta.session_id[:8], exc)
+        if started is not None:
+            trace = self._trace_reader.read(meta.session_id, started, started + meta.elapsed_wall)
+        return measured, trace
+
 
 __all__ = [
     "ElapsedDiagnosis",
     "ElapsedDiagnostician",
     "GapDetail",
+    "LangfuseTrace",
+    "LangfuseTraceReader",
     "SessionContext",
     "SessionContextCalculator",
     "SlowReportFormatter",
     "SlowRequestMeta",
     "SlowRequestReporter",
+    "StreamBreakdown",
+    "StreamBreakdownCalculator",
     "TimeBreakdown",
     "TimeBreakdownCalculator",
     "TranscriptEvent",

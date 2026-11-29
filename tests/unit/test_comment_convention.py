@@ -1,0 +1,98 @@
+"""주석 규약 검사기가 규약 위반을 잡는지 본다. 규약 본문은 CLAUDE.md 에 있다."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+from check_comments import check_file, check_paths  # noqa: E402
+
+
+def _kinds(path: Path) -> list[str]:
+    return [v.kind for v in check_file(path)]
+
+
+def test_repo_has_no_comment_violations() -> None:
+    violations = check_paths([REPO_ROOT / name for name in ("src", "tests", "tools")])
+    detail = "\n".join(v.format(REPO_ROOT) for v in violations)
+    assert violations == [], f"주석 규약 위반 {len(violations)}\n{detail}"
+
+
+def test_date_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "dated.py"
+    target.write_text("# fixed on 2026-11-07\nX = 1\n", encoding="utf-8")
+    assert any("date" in kind for kind in _kinds(target))
+
+
+def test_korean_date_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "korean_date.py"
+    target.write_text("# 11월 7일 지시\nX = 1\n", encoding="utf-8")
+    assert any("date" in kind for kind in _kinds(target))
+
+
+def test_ticket_id_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "ticket.py"
+    target.write_text("# retry guard (sca-abc)\nX = 1\n", encoding="utf-8")
+    assert any("ticket" in kind for kind in _kinds(target))
+
+
+def test_review_marker_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "review.py"
+    target.write_text("# narrowed here (A9 review)\nX = 1\n", encoding="utf-8")
+    assert any("ticket" in kind for kind in _kinds(target))
+
+
+def test_divider_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "divider.py"
+    target.write_text("# --------\nX = 1\n", encoding="utf-8")
+    assert any("divider" in kind for kind in _kinds(target))
+
+
+def test_empty_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "empty.py"
+    target.write_text("#\nX = 1\n", encoding="utf-8")
+    assert any("empty" in kind for kind in _kinds(target))
+
+
+def test_measurement_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "measured.py"
+    target.write_text("# 실측 평균 12회 재시도\nX = 1\n", encoding="utf-8")
+    kinds = _kinds(target)
+    assert any("measure" in kind for kind in kinds)
+
+
+def test_foreign_source_line_reference_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "srcline.py"
+    target.write_text("# same as bot.py in the original\nX = 1\n", encoding="utf-8")
+    assert any("srcline" in kind for kind in _kinds(target))
+
+
+def test_docstring_is_checked_too(tmp_path: Path) -> None:
+    target = tmp_path / "docstringy.py"
+    target.write_text('"""Rewritten on 2026-11-07."""\n', encoding="utf-8")
+    assert any(kind.startswith("doc/") for kind in _kinds(target))
+
+
+def test_tool_pragma_comments_are_exempt(tmp_path: Path) -> None:
+    target = tmp_path / "pragmas.py"
+    target.write_text(
+        "#!/usr/bin/env python3\n"
+        "X = 1  # noqa: E501 2026-11-07\n"
+        "Y = 2  # type: ignore[assignment] 3건\n"
+        "Z = 3  # pragma: no cover 실측\n",
+        encoding="utf-8",
+    )
+    assert _kinds(target) == []
+
+
+def test_clean_file_has_no_violations(tmp_path: Path) -> None:
+    target = tmp_path / "clean.py"
+    target.write_text(
+        '"""Slack rejects payloads above the documented block limit."""\n'
+        "MAX_BLOCKS = 50\n",
+        encoding="utf-8",
+    )
+    assert _kinds(target) == []

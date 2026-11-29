@@ -109,6 +109,8 @@ from ..observability.notices import NoticeCatalog
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
+from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
+from ..observability.stream_breakdown import StreamBreakdownCalculator
 from ..observability.slow_report import (
     ElapsedDiagnostician,
     SessionContextCalculator,
@@ -2540,6 +2542,16 @@ class Application:
             formatter=SlowReportFormatter(self._settings.assumed_tokens_per_sec),
             settings=settings or self._settings,
             troubleshoot_channel=self._profile.troubleshoot_channel,
+            measured_calculator=StreamBreakdownCalculator(),
+            trace_reader=self._langfuse_trace_reader(),
+        )
+
+    def _langfuse_trace_reader(self) -> LangfuseTraceReader:
+        command = self._settings.langfuse_query_command or DEFAULT_QUERY_COMMAND
+        return LangfuseTraceReader(
+            enabled=self._settings.langfuse_trace_enabled,
+            command=command,
+            timeout_sec=self._settings.langfuse_query_timeout_sec,
         )
 
     def roster_builder(self) -> RosterBuilder:
