@@ -175,6 +175,7 @@ from ..reliability.restart import APPLY_HOLD_MAX_SEC, ApplyRequest, ApplyRequest
 from ..reliability.startup import StartupCatchup
 from ..reliability.watchjobs import WatchJob, WatchJobQueue
 from ..reliability.watchresult import WatchOutcome, WatchResultReader
+from ..reliability.watch_processes import process_snapshot_note
 from ..reliability.watchrunner import (
     WatchJobChecker,
     extra_report_targets,
@@ -1518,6 +1519,8 @@ class Application:
         # The runner posts to any other thread the condition names; say so,
         # or the read-only turn reports that it lacked the right.
         prompt += extra_targets_note(extra_report_targets(job))
+        # The turn has no shell, so the runner reads the process list for it.
+        prompt += process_snapshot_note(job.condition)
         watch_tools = ToolSelection.from_names(
             self.tool_policy().tool_list_for(
                 principal, prompt=prompt, readonly=True, skills_enabled=False,

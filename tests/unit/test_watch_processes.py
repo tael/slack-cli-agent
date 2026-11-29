@@ -1,0 +1,32 @@
+"""The runner hands a read-only check turn the process states it cannot read."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from slack_cli_agent.reliability.watch_processes import process_snapshot_note
+from slack_cli_agent.reliability.watchrunner import watch_check_prompt
+
+
+def test_lists_alive_and_gone_pids_and_pid_file_value(tmp_path: Path) -> None:
+    pid_file = tmp_path / "worker.pid"
+    pid_file.write_text("85704\n")
+    seen: list[list[str]] = []
+
+    def ps(pids: list[str]) -> dict[str, str]:
+        seen.append(pids)
+        return {"85704": "Sun Nov 29 17:49:43 2026 | worker"}
+
+    note = process_snapshot_note(f"{pid_file} 가 14119 에서 바뀌었는지, 17:20 까지, 커밋 5f5f8a59", ps)
+    assert seen == [["14119", "85704"]]
+    assert f"- {pid_file} 현재 값 : 85704" in note
+    assert "- pid 14119 : 없음(종료됨)" in note
+    assert "- pid 85704 : 실행 중, 시작 Sun Nov 29 17:49:43 2026 | worker" in note
+
+
+def test_no_pids_no_section() -> None:
+    assert process_snapshot_note("pytest 전체 통과", lambda pids: {}) == ""
+
+
+def test_prompt_points_at_the_section() -> None:
+    assert "'프로세스 조회' 절" in watch_check_prompt("재기동 확인")
