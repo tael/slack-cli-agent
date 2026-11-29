@@ -1047,6 +1047,63 @@ class SuperviseCommand(ProfileAwareCommand):
         return 0
 
 
+class SimCommand(ProfileAwareCommand):
+    name: ClassVar[str] = "sim"
+    help: ClassVar[str] = "슬랙 없이 요청 하나를 운영과 같은 경로로 처리하고 답을 출력한다"
+
+    def add_command_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("text", nargs="?", default=None, help="보낼 말. 없으면 표준입력에서 읽는다")
+        parser.add_argument("--channel", default="", help="채널 ID 나 이름. 기본은 channels.json 의 첫 채널")
+        parser.add_argument("--thread", default="", help="이어 쓸 스레드 ts")
+        parser.add_argument("--continue", dest="continue_last", action="store_true",
+                            help="그 채널에서 마지막으로 쓴 스레드에 이어 쓴다")
+        parser.add_argument("--user", default="", help="보내는 사람 사용자 ID. 기본은 프로필 소유자")
+        parser.add_argument("--no-mention", dest="mention", action="store_false",
+                            help="멘션 없이 일반 메시지로 보낸다")
+        parser.add_argument("--sim-dir", default=None, help="시뮬레이션 상태 디렉터리. 기본은 <상태 디렉터리>-sim")
+        parser.add_argument("--quiet", action="store_true", help="진행 기록 없이 최종 답만 출력한다")
+        parser.add_argument("--verbose", action="store_true", help="로그를 파일 대신 stderr 로 낸다")
+        parser.add_argument("--timeout", type=float, default=1800.0, help="처리를 기다리는 최대 초")
+
+    def execute_with_profile(self, profile: Profile, args: argparse.Namespace, stdout: TextIO) -> int:
+        from .sim.runner import SimRequest, SimRunner, write_result
+
+        text = args.text if args.text is not None else sys.stdin.read()
+        if not text.strip():
+            print("오류 : 보낼 말이 비어 있다", file=stdout)
+            return 2
+        runner = SimRunner(
+            profile,
+            sim_dir=Path(args.sim_dir).expanduser() if args.sim_dir else None,
+            out=stdout,
+            quiet=args.quiet,
+            wait_timeout_sec=args.timeout,
+        )
+        if not args.verbose:
+            _log_to_file(runner.sim_dir / "logs" / "sim.log")
+        try:
+            result = runner.run(SimRequest(
+                text=text.strip(), channel=args.channel, thread_ts=args.thread,
+                continue_last=args.continue_last, user=args.user, mention=args.mention,
+            ))
+        except ValueError as exc:
+            print(f"오류 : {exc}", file=stdout)
+            return 2
+        write_result(result, stdout, runner.sim_dir)
+        return 1 if result.timed_out else 0
+
+
+def _log_to_file(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        if isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler):
+            root.removeHandler(handler)
+    file_handler = logging.FileHandler(path, encoding="utf-8")
+    file_handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    root.addHandler(file_handler)
+
+
 DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     InitCommand(),
     PreflightCommand(),
@@ -1061,6 +1118,7 @@ DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     RewriteCommand(),
     WebCommand(),
     SuperviseCommand(),
+    SimCommand(),
 )
 
 
