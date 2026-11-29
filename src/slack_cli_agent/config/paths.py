@@ -152,6 +152,17 @@ class StatePaths:
         return self.memory / "MEMORY.md"
 
     @property
+    def private(self) -> Path:
+        """Records about the owner's own person and family.
+
+        The memory index loads every session regardless of who spoke, so a line
+        there reaches a non-owner turn as well. These files sit outside
+        `memory` and off the index; the path is named only in the owner-only
+        MemoryPathSection, so a non-owner turn sees neither path nor content.
+        """
+        return self.root / "private"
+
+    @property
     def wiki(self) -> Path:
         """Topic pages of domain facts. Only `index.md` is sent every turn; the
         model opens a page itself when the topic matches."""
