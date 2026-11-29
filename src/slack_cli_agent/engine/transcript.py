@@ -338,6 +338,64 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
                     names.append(str(kind or "general-purpose"))
         return tuple(names)
 
+    #: Lowercase phrases of a tool_result that a hook or the permission layer
+    #: refused. Plain "permission denied" is left out: a shell prints it for an
+    #: ordinary failure.
+    _BLOCK_PHRASES = (
+        "hook error", "hook denied", "permission to use", "requested permissions",
+        "doesn't want to proceed", "does not want to proceed",
+    )
+
+    @classmethod
+    def _is_block_text(cls, text: str) -> bool:
+        stripped = text.lstrip()
+        if stripped.startswith("PreToolUse:"):
+            return True
+        if stripped.startswith("Exit code"):
+            return False
+        lowered = stripped.lower()
+        return any(phrase in lowered for phrase in cls._BLOCK_PHRASES)
+
+    def turn_tool_usage(
+        self, session_id: str, since_ts: float,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+        """(called, blocked) tool names of the main thread at or after since_ts,
+        one entry per call in call order. Blocked calls are tool_results with
+        is_error whose text is a hook or permission refusal, matched back to
+        the tool_use by id. None when the file is missing or empty.
+        """
+        path = self.transcript_path(session_id)
+        lines = _read_timestamped_lines(path)
+        if not lines:
+            return None
+        called: list[str] = []
+        by_id: dict[str, str] = {}
+        denied: list[str] = []
+        for ts, data in sorted(lines, key=lambda item: item[0]):
+            if ts < since_ts or data.get("isSidechain") is True:
+                continue
+            role = data.get("type")
+            message = data.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if role not in ("assistant", "user") or not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if role == "assistant" and block.get("type") == "tool_use":
+                    name = str(block.get("name") or "")
+                    called.append(name)
+                    by_id[str(block.get("id") or "")] = name
+                elif role == "user" and block.get("type") == "tool_result" and block.get("is_error") is True:
+                    body = block.get("content")
+                    if isinstance(body, list):
+                        body = " ".join(
+                            str(part.get("text") or "") for part in body if isinstance(part, dict)
+                        )
+                    if isinstance(body, str) and self._is_block_text(body):
+                        denied.append(by_id.get(str(block.get("tool_use_id") or ""), ""))
+        return tuple(n for n in called if n), tuple(n for n in denied if n)
+
     #: Lines are appended in time order, but parallel writers can interleave a
     #: little. Reading back from the end stops only once a line is this much
     #: older than the request, so a slightly out-of-order line is still kept.

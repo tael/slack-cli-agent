@@ -15,7 +15,7 @@ ELAPSED_LINE = re.compile(r"(?:\n\s*>\s*걸린 시간 : \s*\d+초\s*)+$")
 # "주 실행모델" is the current label; the stats footer's token, cache and
 # subagent lines are echoed the same way.
 ELAPSED_MODEL_LINE = re.compile(
-    r"\n*>\s*(?:(?:주\s*)?실행\s*(?:모델|엔진)|토큰|캐시 적중률|사용한 서브에이전트)\s*:.*$",
+    r"\n*>\s*(?:(?:주\s*)?실행\s*(?:모델|엔진)|토큰|캐시 적중률|사용한 서브에이전트|사용한 도구|블로킹된 도구)\s*:.*$",
     re.MULTILINE,
 )
 

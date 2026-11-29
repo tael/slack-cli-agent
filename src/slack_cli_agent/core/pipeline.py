@@ -365,6 +365,9 @@ class RequestPipeline:
         # (engine name, session id, workdir, turn start epoch) -> subagent names
         # the turn delegated to, None when unreadable. Feeds the stats footer.
         turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
+        turn_tool_usage: Callable[
+            [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
+        ] | None = None,
         # Seconds from registration to the latest first watch check. None
         # leaves the "다음 확인" line off.
         watch_eta_sec: float | None = None,
@@ -495,6 +498,7 @@ class RequestPipeline:
         self._request_timing = request_timing
         self._turn_tools = turn_tools
         self._turn_subagents = turn_subagents
+        self._turn_tool_usage = turn_tool_usage
         self._watch_eta_sec = watch_eta_sec
         self._participants = participants
         self._linked_threads = linked_threads
@@ -1042,6 +1046,9 @@ class RequestPipeline:
                 subagents = self._footer_subagents(response, decision, workdir, start)
                 if subagents is not None:
                     extra["subagents"] = subagents
+                usage_names = self._footer_tool_usage(response, decision, workdir, start)
+                if usage_names is not None:
+                    extra["tools_used"], extra["tools_blocked"] = usage_names
                 return self._publisher.apply_stats_footer(
                     text, shown_model, rich, elapsed=elapsed, effort=effort, usage=response.usage,
                     **extra)
@@ -1815,6 +1822,21 @@ class RequestPipeline:
             return self._turn_subagents(response.engine or self._engine.name, session, workdir, start)
         except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
             log.warning("서브에이전트 푸터 조회 실패 : %s", exc)
+            return None
+
+    def _footer_tool_usage(
+        self, response: EngineResponse, decision: Any, workdir: Path | None, start: float,
+    ) -> tuple[Sequence[str], Sequence[str]] | None:
+        """(called, blocked) tool names for the stats footer; None when unknown."""
+        if self._turn_tool_usage is None:
+            return None
+        session = response.session_id or getattr(decision, "session_id", None) or ""
+        if not session:
+            return None
+        try:
+            return self._turn_tool_usage(response.engine or self._engine.name, session, workdir, start)
+        except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
+            log.warning("도구 사용 푸터 조회 실패 : %s", exc)
             return None
 
     def _footer_model(self, model: str, response: EngineResponse) -> str:

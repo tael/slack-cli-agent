@@ -74,3 +74,49 @@ def test_reader_lists_subagents_since_turn_start(tmp_path: Path) -> None:
     reader = ClaudeTranscriptReader(workdir, home=tmp_path)
     assert reader.turn_subagent_names("s1", 150) == ("lookup", "general-purpose")
     assert reader.turn_subagent_names("missing", 0) is None
+
+
+def test_tool_lines_count_sorted_and_none_omits() -> None:
+    out = _footer(subagents=[], tools_used=["Read", "Bash", "Bash", "Grep", "Read", "Bash"],
+                  tools_blocked=["Bash"])
+    assert out.splitlines()[-2:] == ["> 사용한 도구 : Bash 3, Read 2, Grep 1", "> 블로킹된 도구 : Bash 1"]
+    empty = _footer(tools_used=[], tools_blocked=[])
+    assert empty.splitlines()[-2:] == ["> 사용한 도구 : 없음", "> 블로킹된 도구 : 없음"]
+    assert "사용한 도구" not in _footer(subagents=[])
+
+
+def test_echoed_tool_lines_are_stripped() -> None:
+    echoed = _footer(tools_used=["Bash"], tools_blocked=[])
+    again = MessagePublisher.apply_stats_footer(
+        None, echoed, "m2", True, elapsed=1, effort=None, usage=USAGE)
+    assert "사용한 도구" not in again and "블로킹된 도구" not in again
+
+
+def test_reader_counts_main_thread_tools_and_blocks(tmp_path: Path) -> None:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    folder = tmp_path / ".claude" / "projects" / claude_project_slug(workdir)
+    folder.mkdir(parents=True)
+
+    def use(i: str, name: str) -> dict:
+        return {"type": "tool_use", "id": i, "name": name, "input": {}}
+
+    def res(i: str, text) -> dict:
+        return {"type": "tool_result", "tool_use_id": i, "is_error": True, "content": text}
+
+    rows = [
+        _line(100, "assistant", [use("o", "Old")]),
+        _line(201, "assistant", [use("a", "Bash"), use("b", "Bash"), use("c", "Read"), use("d", "Grep")]),
+        _line(202, "user", [
+            res("a", "PreToolUse:Bash hook error: no"),
+            res("b", "Exit code 1\nPermission denied"),
+            res("c", [{"type": "text", "text": "File does not exist."}]),
+            res("d", "Claude requested permissions to use Grep, but you haven't granted it yet."),
+        ]),
+    ]
+    side = json.loads(_line(203, "assistant", [use("s", "Edit")]))
+    side["isSidechain"] = True
+    (folder / "s1.jsonl").write_text("\n".join([*rows, json.dumps(side)]))
+    reader = ClaudeTranscriptReader(workdir, home=tmp_path)
+    assert reader.turn_tool_usage("s1", 150) == (("Bash", "Bash", "Read", "Grep"), ("Bash", "Grep"))
+    assert reader.turn_tool_usage("missing", 0) is None

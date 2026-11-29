@@ -97,6 +97,16 @@ class RichPayload:
     markdown_blocks: list[dict[str, Any]] | None = None
 
 
+def _tool_counts(names: Sequence[str]) -> str:
+    """`Bash 5, Read 2`: most calls first, ties in first-call order."""
+    counts: dict[str, int] = {}
+    for name in names:
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: -item[1])
+    return ", ".join(f"{name} {n}" for name, n in ranked) or "없음"
+
+
 class MessagePublisher:
     def __init__(
         self,
@@ -145,6 +155,8 @@ class MessagePublisher:
     def apply_stats_footer(
         self, body: str, model: str, rich: bool, *, elapsed, effort, usage,
         subagents: Sequence[str] | None = None,
+        tools_used: Sequence[str] | None = None,
+        tools_blocked: Sequence[str] | None = None,
     ) -> str:
         """Mametchi 와 같은 푸터: 걸린 시간, 주 실행모델 · effort, 토큰, 캐시 적중률,
         사용한 서브에이전트.
@@ -174,6 +186,9 @@ class MessagePublisher:
         if subagents is not None:
             names = list(dict.fromkeys(name for name in subagents if name))
             out += f"\n> 사용한 서브에이전트 : {', '.join(names) if names else '없음'}"
+        if tools_used is not None:
+            out += f"\n> 사용한 도구 : {_tool_counts(tools_used)}"
+            out += f"\n> 블로킹된 도구 : {_tool_counts(tools_blocked or ())}"
         return out
 
     def _rich_payload(self, part: str, *, split_note: bool) -> RichPayload:
