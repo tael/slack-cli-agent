@@ -3231,7 +3231,7 @@ class Test종결답:
         큐 = Fake감시큐()
         awaiting = FakeAwaiting()
         pipeline, deps = build_pipeline(
-            responses=[ok_response(body="종결. 기대 액션 없음\n\n모두 반영됐습니다.")],
+            responses=[ok_response(body="종결.\n\n모두 반영됐습니다.")],
             guards=[WatchPromiseGuard()], watch_queue=큐, awaiting=awaiting, tmp_path=tmp_path,
         )
         pipeline.handle(make_ctx())
@@ -3245,7 +3245,7 @@ class Test종결답:
         큐 = Fake감시큐()
         awaiting = FakeAwaiting()
         pipeline, deps = build_pipeline(
-            responses=[ok_response(body="종결. 기대 액션 없음\n[[ASK]]\n\n끝\n\n[[WATCH: 배포 완료 여부]]")],
+            responses=[ok_response(body="종결.\n[[ASK]]\n\n끝\n\n[[WATCH: 배포 완료 여부]]")],
             guards=[WatchPromiseGuard()], watch_queue=큐, awaiting=awaiting, tmp_path=tmp_path,
         )
         pipeline.handle(make_ctx())
@@ -3260,7 +3260,7 @@ class Test종결답:
     def test_미종결답은_건드리지_않는다(self, tmp_path: Path) -> None:
         큐 = Fake감시큐()
         pipeline, _deps = build_pipeline(
-            responses=[ok_response(body="미종결. 기대 액션 없음\n\n남음\n\n[[WATCH: 배포 완료 여부]]")],
+            responses=[ok_response(body="진행 중입니다. 배포는 18:00 쯤 끝날 예정입니다.\n\n남음\n\n[[WATCH: 배포 완료 여부]]")],
             guards=[WatchPromiseGuard()], watch_queue=큐, tmp_path=tmp_path,
         )
         pipeline.handle(make_ctx())

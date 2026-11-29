@@ -1804,7 +1804,7 @@ class Test종결보고:
         c = 체커(
             큐=큐, 리액션=리액션,
             run_check=lambda job, outcome: 응답(
-                ok=True, body=f"종결. 기대 액션 없음\n끝 {WATCH_DONE_TAG}"),
+                ok=True, body=f"종결.\n끝 {WATCH_DONE_TAG}"),
         )
         c.check_once()
         assert 큐.open_count() == 0
@@ -1816,7 +1816,7 @@ class Test종결보고:
         큐.시각["값"] += 10_000
         def run_check(job, outcome):
             if job.condition == "작업 A":
-                return 응답(ok=True, body=f"미종결. 기대 액션 없음\n일부 남음 {WATCH_DONE_TAG}")
+                return 응답(ok=True, body=f"진행 중입니다. 배포는 18:00 쯤 끝날 예정입니다.\n일부 남음 {WATCH_DONE_TAG}")
             return 응답(ok=True, body=WATCH_STILL_TAG)
 
         체커(큐=큐, run_check=run_check).check_once()
@@ -1827,4 +1827,4 @@ class Test종결보고:
 
         for outcome in (WatchOutcome.UNKNOWN, WatchOutcome.FAILED, WatchOutcome.SUCCEEDED):
             p = watch_check_prompt("배치", outcome)
-            assert "미종결" in p and "기대 액션 없음" in p and "반영되지 않은 것" in p
+            assert "진행 중입니다" in p and "끝날 예정" in p and "반영되지 않은 것" in p
