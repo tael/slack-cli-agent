@@ -58,6 +58,8 @@ class TestUncheckedConfession:
         "테스트는 아직 돌리지 않았습니다.",
         "실제 값은 확인하지 않았습니다.",
         "로그는 아직 조회하지 않음.",
+        "푸시는 기록이 없어 끝났는지 확인되지 않았습니다.",
+        "재기동이 됐는지 확인되지 않았습니다.",
     ])
     @pytest.mark.parametrize("owner", [True, False])
     def test_blocks_answer_that_reports_a_skipped_check(self, line: str, owner: bool):

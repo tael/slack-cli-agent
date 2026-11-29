@@ -292,11 +292,14 @@ _CHECK_NEEDED_BY_OTHER_RE = re.compile(r"님|팀|담당")
 _ON_REQUEST_RE = re.compile(
     r"(?:원하시면|원하면|필요하시면|필요하면|말씀\s?주시면|말씀해\s?주시면)[^\n]*?(?:겠습니다|겠어요|게요|겠음)"
 )
+#: "끝났는지 확인되지 않았습니다" reports a completion state the bot could
+#: have looked up itself, so it counts as a skipped check too.
 _UNCHECKED_RE = re.compile(
     r"아직[^\n.]{0,20}?(?:(?:확인|조회|검증|점검|대조|테스트|시험)(?:은|는|을|를)?\s?(?:하지|해\s?보지)"
     r"|보지|돌리지|돌려\s?보지|열지|읽지)\s?(?:않았(?!던)|않음|않은|못했(?!던)|못함|못한)"
     r"|(?:확인|조회|검증)(?:하지|해\s?보지)\s?(?:않았(?!던|다고|다는|으면|다면)|않음)"
     r"|(?:확인|조회|검증)(?:은|는|을|를)?\s?(?:아직\s?)?안\s?(?:했|함|해\s?봤)"
+    r"|(?:끝났|됐|되었|반영됐|완료됐|돌았|살아\s?있)는지\s?(?:는\s?)?(?:확인|파악)(?:이|이\s?)?\s?(?:되지|안\s?)\s?(?:않았|됐|됩니다|않습니다)"
 )
 #: "the server did not check the certificate" describes a system or another
 #: person, not a step the bot skipped.
