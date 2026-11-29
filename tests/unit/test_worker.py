@@ -914,8 +914,11 @@ class Test동시처리상한:
         # before the third arrives, so the wait cap tracks the test deadline.
         handler = 동시계측핸들러(expected=3, timeout=self._마감초)
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=3)
+        # A no-op sleep turns each heartbeat loop into a tight write loop; under
+        # xdist load two of them kept the third claim's BEGIN IMMEDIATE waiting
+        # for 5-9 s (66k-92k heartbeats), past the deadline. Real sleep paces them.
         worker, queue, _client = make_worker(
-            database=database, handler=handler, settings=settings
+            database=database, handler=handler, settings=settings, sleep=time.sleep
         )
         for i in range(3):
             queue.enqueue(ctx(f"{i}.0", thread=f"t{i}"))
