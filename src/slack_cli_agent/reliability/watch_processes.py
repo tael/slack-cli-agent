@@ -8,11 +8,13 @@ out. The runner reads the list itself and hands the values to the prompt.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import subprocess
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -47,11 +49,40 @@ def _ps(pids: list[str]) -> dict[str, str]:
     return alive
 
 
-def process_snapshot_note(condition: str, ps: PsRunner = _ps) -> str:
+# A restart watch that names no pid file by path ("pid 파일 변경") still needs
+# the bot's own pid files; without them the section was empty and the turn
+# answered WATCH_STILL every round.
+_RESTART_WORDS = re.compile(r"재기동|재시작|restart|pid", re.IGNORECASE)
+
+
+def _boot_note(pid_file: Path) -> str:
+    """" (시작 HH:MM:SS)" from the boot.json next to a pid file, or ""."""
+    boot = pid_file.with_name(pid_file.stem + ".boot.json")
+    try:
+        started = float(json.loads(boot.read_text())["started_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return f" (boot.json 시작 {time.strftime('%H:%M:%S', time.localtime(started))})"
+
+
+def process_snapshot_note(
+    condition: str,
+    ps: PsRunner = _ps,
+    own_pid_files: Sequence[Path] = (),
+    registered_at: float | None = None,
+) -> str:
     """Prompt section with the live state of every pid the condition names,
-    or "" when it names none."""
+    or "" when it names none.
+
+    own_pid_files are added when the condition talks about a restart without
+    naming a pid file path, so "pid 파일 변경" can be checked against the
+    watch's registration time.
+    """
+    named = list(dict.fromkeys(_PID_FILE.findall(condition)))
+    if not named and _RESTART_WORDS.search(condition):
+        named = [str(p) for p in own_pid_files]
     files: dict[str, str] = {}
-    for raw in dict.fromkeys(_PID_FILE.findall(condition)):
+    for raw in named:
         try:
             files[raw] = Path(raw).read_text().split()[0]
         except (OSError, IndexError):
@@ -61,8 +92,11 @@ def process_snapshot_note(condition: str, ps: PsRunner = _ps) -> str:
         return ""
     alive = ps(pids) if pids else {}
     lines = ["", "", "프로세스 조회 (감시 실행기가 이 확인 직전에 ps 로 조회한 값)"]
+    if registered_at is not None:
+        lines.append(f"- 감시 등록 시각 : {time.strftime('%H:%M:%S', time.localtime(registered_at))}. "
+                     "이 시각 뒤에 시작한 프로세스가 pid 파일에 있으면 등록 때의 이전 프로세스는 교체된 것이다")
     for path, value in files.items():
-        lines.append(f"- {path} 현재 값 : {value or '읽지 못함'}")
+        lines.append(f"- {path} 현재 값 : {value or '읽지 못함'}{_boot_note(Path(path))}")
     for pid in pids:
         lines.append(f"- pid {pid} : " + (f"실행 중, 시작 {alive[pid]}" if pid in alive else "없음(종료됨)"))
     return "\n".join(lines)

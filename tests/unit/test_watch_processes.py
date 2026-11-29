@@ -28,5 +28,27 @@ def test_no_pids_no_section() -> None:
     assert process_snapshot_note("pytest 전체 통과", lambda pids: {}) == ""
 
 
+def test_restart_watch_without_pid_path_uses_own_pid_files(tmp_path: Path) -> None:
+    pid_file = tmp_path / "worker.pid"
+    pid_file.write_text("47314\n")
+    (tmp_path / "worker.boot.json").write_text('{"pid": 47314, "started_at": 1795949719.8}')
+
+    note = process_snapshot_note(
+        "19:58 에 재기동 확인. 조건: pid 파일 변경, 새 프로세스 생존, 이전 프로세스 종료",
+        lambda pids: {"47314": "Sun Nov 29 19:55:19 2026 | worker"},
+        own_pid_files=(pid_file,),
+        registered_at=1795949610.4,
+    )
+    assert f"- {pid_file} 현재 값 : 47314 (boot.json 시작 " in note
+    assert "- pid 47314 : 실행 중" in note
+    assert "- 감시 등록 시각 : " in note
+
+
+def test_own_pid_files_skipped_when_not_a_restart_watch(tmp_path: Path) -> None:
+    pid_file = tmp_path / "worker.pid"
+    pid_file.write_text("47314\n")
+    assert process_snapshot_note("pytest 전체 통과", lambda pids: {}, own_pid_files=(pid_file,)) == ""
+
+
 def test_prompt_points_at_the_section() -> None:
     assert "'프로세스 조회' 절" in watch_check_prompt("재기동 확인")

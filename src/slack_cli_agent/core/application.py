@@ -1523,7 +1523,11 @@ class Application:
         # or the read-only turn reports that it lacked the right.
         prompt += extra_targets_note(extra_report_targets(job))
         # The turn has no shell, so the runner reads the process list for it.
-        prompt += process_snapshot_note(job.condition)
+        prompt += process_snapshot_note(
+            job.condition,
+            own_pid_files=(self._profile.state_dir / "worker.pid", self._profile.state_dir / "ingress.pid"),
+            registered_at=job.created_at,
+        )
         watch_tools = ToolSelection.from_names(
             self.tool_policy().tool_list_for(
                 principal, prompt=prompt, readonly=True, skills_enabled=False,
