@@ -360,6 +360,21 @@ class OwnerNoteSection(PromptSection):
         return text
 
 
+class GoalSection(PromptSection):
+    """GOAL_NOTE: the thread's goal is the bar, and the turn runs until it is met.
+
+    Every speaker tier gets it. Left out of a chat channel like
+    WorkStyleSection, and of postmortem/debug/format-review, which only look
+    back.
+    """
+
+    def applies_to(self, ctx: CompositionContext) -> bool:
+        return not ctx.aside and not ctx.is_chat
+
+    def render(self, ctx: CompositionContext) -> str:
+        return ctx._library_or_raise().text("GOAL_NOTE")
+
+
 #: Core rule for every owner turn, independent of each bot's OWNER_NOTE file.
 #: A bot whose owner tells it to fix something must finish it within the turn.
 OWNER_SELF_RESOLVE = (

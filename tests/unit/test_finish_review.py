@@ -1021,6 +1021,7 @@ class TestExtensionPoint:
             "redundant_approval",
             "handoff",
             "left_pending",
+            "deferred",
             "ledger_unworked",
             "denied_unretried",
             "fix_unverified",

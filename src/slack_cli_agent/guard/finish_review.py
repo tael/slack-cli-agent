@@ -267,6 +267,105 @@ def offer(turn: Turn) -> str | None:
     return None
 
 
+#: Work that waits for a person: deletion, an external send, cost, a production
+#: change, or an explicit approval step such as a final submit button.
+_APPROVAL_WORK_RE = re.compile(
+    r"삭제|지우|지울|제거|폐기|drop\b|truncate|발송|전송|보내|보낼|메일|문자|공지|게시|결제|구매|주문|비용|과금|유료|요금"
+    r"|운영|프로덕션|production|prod\b|배포|재기동|재시작|머지|merge|해지|환불|송금|이체|승인|finish|버튼|제출"
+    r"|되돌릴\s?수\s?없|되돌리기\s?어려|복구하기\s?어려|비가역",
+    re.IGNORECASE,
+)
+#: The act itself, not a mention: "배포 상태" names a thing to look up, "배포 뒤"
+#: and "메일을 보내" name work that waits for approval.
+_APPROVAL_ACT_RE = re.compile(
+    r"(?:삭제|제거|폐기|발송|전송|결제|구매|주문|배포|재기동|재시작|머지|해지|환불|송금|이체|제출|게시|과금)"
+    r"(?:을|를)?\s?(?:하|해|한|할|시|뒤|후|전|승인|대기)"
+    r"|보내|보낼|지우|지울|승인|버튼|finish|비용이\s?(?:발생|들)|운영\s?(?:반영|변경|적용)",
+    re.IGNORECASE,
+)
+_READ_ASK_RE = re.compile(
+    r"(?:확인|조회|조사|살펴|찾아|알아|점검|검토|분석|대조|열어|읽어|들여다)\S{0,4}\s?"
+    r"(?:볼까요|드릴까요|할까요|봐도\s?될까요)"
+)
+_CHECK_NEEDED_RE = re.compile(r"(?:확인|조회|검증|점검)(?:이|가)?\s?필요(?:합니다|해요|함|하다)")
+_CHECK_NEEDED_BY_OTHER_RE = re.compile(r"님|팀|담당")
+_ON_REQUEST_RE = re.compile(
+    r"(?:원하시면|원하면|필요하시면|필요하면|말씀\s?주시면|말씀해\s?주시면)[^\n]*?(?:겠습니다|겠어요|게요|겠음)"
+)
+_UNCHECKED_RE = re.compile(
+    r"아직[^\n.]{0,20}?(?:(?:확인|조회|검증|점검|대조|테스트|시험)(?:은|는|을|를)?\s?(?:하지|해\s?보지)"
+    r"|보지|돌리지|돌려\s?보지|열지|읽지)\s?(?:않았(?!던)|않음|않은|못했(?!던)|못함|못한)"
+    r"|(?:확인|조회|검증)(?:하지|해\s?보지)\s?(?:않았(?!던|다고|다는|으면|다면)|않음)"
+    r"|(?:확인|조회|검증)(?:은|는|을|를)?\s?(?:아직\s?)?안\s?(?:했|함|해\s?봤)"
+)
+#: "the server did not check the certificate" describes a system or another
+#: person, not a step the bot skipped.
+_UNCHECKED_OTHER_SUBJECT_RE = re.compile(
+    r"(?:코드|스크립트|서비스|DAG|앱|서버|훅|시스템|함수|클라이언트|님|사용자|담당자|고객|팀)(?:이|가|은|는|께서)\s"
+)
+_HANGUL_BASE = 0xAC00
+_HANGUL_FINALS = 28
+_FINAL_RIEUL = 8
+#: "-ㄹ까요" endings that wonder aloud instead of asking the person to decide.
+_RHETORICAL_STEMS = ("일", "럴", "있을", "없을", "했을", "였을", "됐을", "도와드릴")
+_NONE_LEFT_RE = re.compile(r"없(?:습니다|어요|음|다)")
+_WATCH_TAG_RE = re.compile(r"\[\[WATCH:")
+
+
+def _asks_to_proceed(line: str) -> str | None:
+    """The "-ㄹ까요" question in `line`, if it asks the person whether to act."""
+    for match in re.finditer(r"([가-힣]+)까요", line):
+        stem = match.group(1)
+        if (ord(stem[-1]) - _HANGUL_BASE) % _HANGUL_FINALS != _FINAL_RIEUL:
+            continue
+        if stem.endswith(_RHETORICAL_STEMS):
+            continue
+        return match.group(0)
+    return None
+
+
+def deferred(turn: Turn) -> str | None:
+    """The offending line, if the answer hands a check or a reversible next
+    step back to the person instead of doing it this turn.
+
+    A lookup is never approval work, so `[[ASK]]` alone does not excuse one;
+    it does when the same text names approval work. A check that can only be
+    made later is excused by the `[[WATCH: ...]]` that registers it. A question
+    about acting is judged on owner turns only: other tiers may lack the tool
+    to act.
+    """
+    answer = turn.answer
+    if not answer:
+        return None
+    lines = [
+        _QUOTED.sub("", line) for line in answer.splitlines() if line.strip() and not _TAG_LINE.match(line)
+    ]
+    asked = _ledger.has_ask(answer)
+    approval_wait = asked and bool(_APPROVAL_ACT_RE.search("\n".join(lines)))
+    if not approval_wait and not _WATCH_TAG_RE.search(answer):
+        for sentence in re.split(r"[.\n]", "\n".join(lines)):
+            match = _UNCHECKED_RE.search(sentence)
+            if not match or _NONE_LEFT_RE.search(sentence[match.end():]):
+                continue
+            if not _UNCHECKED_OTHER_SUBJECT_RE.search(sentence) and not _APPROVAL_ACT_RE.search(sentence):
+                return sentence.strip()[:120]
+    ending = lines[-2:]
+    for line in ending:
+        if _APPROVAL_ACT_RE.search(line):
+            continue
+        if _READ_ASK_RE.search(line):
+            return line.strip()
+        if _CHECK_NEEDED_RE.search(line) and not _CHECK_NEEDED_BY_OTHER_RE.search(line):
+            return line.strip()
+        if not asked and _ON_REQUEST_RE.search(line):
+            return line.strip()
+    if turn.is_owner_turn and not asked and not _APPROVAL_WORK_RE.search("\n".join(lines[-3:])):
+        for line in ending:
+            if _asks_to_proceed(line):
+                return line.strip()
+    return None
+
+
 #: "<이름>님 턴" names the person instead of the role. The owner is profile
 #: config, not a fixed person, so turn tiers are written as 오너 턴 / 요청자 턴.
 _NAMED_TURN_RE = re.compile(r"[가-힣A-Za-z]{2,10}님\s?(?:의\s?)?턴")
@@ -1264,6 +1363,16 @@ def _offer_guidance(hit: str) -> str:
     )
 
 
+def _deferred_guidance(hit: str) -> str:
+    return (
+        f'답이 "{hit}" 로 확인이나 다음 단계를 사람에게 미뤘다. 스레드의 최종 목표를 기준으로, 목표에 필요한 '
+        "확인과 실행은 이번 턴에 직접 한다. 조회, 확인, 검증은 승인이 필요한 일이 아니다. 지금 도구로 실행하고 "
+        "그 결과로 답을 처음부터 다시 쓴다. 미룬 문장과 묻는 문장은 뺀다. 한 경로가 막히면 다른 도구, 명령, "
+        "출처로 다시 시도하고, 모든 경로가 막힌 것만 시도한 경로와 오류를 적는다. 삭제, 외부 발송, 비용, "
+        "운영 변경, 명시 승인 단계만 그 사실과 이유를 적고 [[ASK]] 를 붙여 기다린다."
+    )
+
+
 def _retired_name_guidance(hit: str) -> str:
     return (
         f'답에 폐기된 봇 이름 "{hit}" 을 썼다. 이번 요청은 그 봇을 묻지 않았다. '
@@ -1597,6 +1706,7 @@ def _build_common_registry() -> JudgmentRegistry:
     common.register("redundant_approval", redundant_approval, _redundant_approval_guidance)
     common.register("absence_unopened", absence_unopened, _absence_unopened_guidance)
     common.register("offer", offer, _offer_guidance)
+    common.register("deferred", deferred, _deferred_guidance)
     common.register("handoff", handoff, _handoff_guidance)
     common.register("left_pending", left_pending, _left_pending_guidance)
     common.register("ledger_unworked", ledger_unworked, _ledger_unworked_guidance)
