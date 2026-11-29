@@ -4,7 +4,7 @@ A real pipeline EngineRequest goes to a ClaudeEngine with an agents profile.
 - owner turn: --agents is passed, PLAN_GATE reaches the engine process env,
   and Agent stays in the audit row's tools_builtin
 - base_tools turn: neither --agents nor PLAN_GATE
-- workers named by FLOW_NOTE (lookup, analyst) exist in the sample profile
+- workers named by FLOW_NOTE exist in the sample profile
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ def test_감사_행은_Agent_가_열린_턴에만_Agent_를_남긴다(tmp_path: 
 def test_FLOW_NOTE_가_부르는_작업자가_견본_정의에_있다() -> None:
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     named = set(re.findall(r'subagent_type="(\w+)"', note))
-    assert named == {"lookup", "analyst"}
+    assert named == {"lookup", "analyst", "probe", "coder", "vault"}
     assert named <= set(Profile._read(EXAMPLE).agents)
     for name in named:
         assert (REPO / "profiles" / "agents" / f"{name}.md").is_file()

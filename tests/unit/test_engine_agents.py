@@ -190,18 +190,44 @@ class Test인자_생성:
         assert "조회만 한다" not in cmd
 
 
+#: Definitions whose return format is a lookup answer. The ones left over
+#: report what they changed instead, so they are checked separately.
+LOOKUP_AGENTS = frozenset({"lookup", "analyst", "verifier"})
+
+
 class Test배포_정의:
-    def test_견본_정의_세_개가_파일에서_읽힌다(self) -> None:
+    def test_견본_정의가_파일에서_읽힌다(self) -> None:
         profile = Profile._read(EXAMPLE)
-        assert set(profile.agents) == {"lookup", "analyst", "verifier"}
+        assert set(profile.agents) == LOOKUP_AGENTS | {"probe", "coder", "vault"}
         for d in profile.agents.values():
             assert d.prompt and d.tools
             # Korean runs about one token per character, so the cap is in characters.
-            assert len(d.prompt) < 1500, (d.name, len(d.prompt))
-            assert "15회" in d.prompt and "5분" in d.prompt
-            for label in ("결론", "근거 수치", "실패한 조회"):
-                assert label in d.prompt
+            assert len(d.prompt) < 2500, (d.name, len(d.prompt))
+            # Every definition caps its own run, or a stuck branch holds the turn.
+            assert "회 이내" in d.prompt and "분 이내" in d.prompt, d.name
+            assert "다른 작업자를 부르지 않는다" in d.prompt, d.name
             assert "Agent" not in d.tools and "Task" not in d.tools
+
+    def test_조회_정의는_결론과_근거_수치를_돌려준다(self) -> None:
+        agents = Profile._read(EXAMPLE).agents
+        for name in sorted(LOOKUP_AGENTS):
+            prompt = agents[name].prompt
+            assert len(prompt) < 1500, (name, len(prompt))
+            assert "15회" in prompt and "5분" in prompt
+            for label in ("결론", "근거 수치", "실패한 조회"):
+                assert label in prompt, (name, label)
+
+    def test_작업_정의는_한_일과_남은_작업을_돌려준다(self) -> None:
+        agents = Profile._read(EXAMPLE).agents
+        for name in ("probe", "coder", "vault"):
+            prompt = agents[name].prompt
+            assert "남은 작업" in prompt or "확인 범위" in prompt, name
+            assert "외부에 글을 남기" in prompt, name
+
+    def test_작업_정의는_커밋과_재기동을_하지_않는다(self) -> None:
+        agents = Profile._read(EXAMPLE).agents
+        assert "git commit" in agents["coder"].prompt and "git push" in agents["coder"].prompt
+        assert "재기동하지 않는다" in agents["probe"].prompt
 
     def test_조회_전용_정의에는_Bash_와_쓰기_도구가_없다(self) -> None:
         # A scoped entry like Bash(git:*) still opens all of Bash, so read-only definitions omit Bash.

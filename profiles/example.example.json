@@ -11,7 +11,9 @@
     "type": "codex",
     "binary": "codex",
     "model": "gpt-5.6-sol",
-    "options": {"sandbox": "read-only"}
+    "options": {
+      "sandbox": "read-only"
+    }
   },
   "state_dir": "~/.example-bot",
   "work_root": "/Users/Shared/example-work",
@@ -27,8 +29,12 @@
     "work_root": "/Users/Shared/sibling-work",
     "launch_label": "local.sibling-bot",
     "services": [],
-    "pid_files": ["bot.pid"],
-    "log_files": ["logs/stderr.log"],
+    "pid_files": [
+      "bot.pid"
+    ],
+    "log_files": [
+      "logs/stderr.log"
+    ],
     "restart_command": "BOT_PROFILE=sibling ~/sibling-bot/restart.sh"
   },
   "plugins": [],
@@ -38,7 +44,9 @@
       "description": "조회 전용 작업자. 독립 갈래 하나의 파일, 로그, MCP 조회를 맡긴다. 도구 호출 3회 이상 예상되는 조회 갈래에 쓴다",
       "model": "haiku",
       "tools": [
-        "Read", "Grep", "Glob",
+        "Read",
+        "Grep",
+        "Glob",
         "mcp__snowflake__run_snowflake_query",
         "mcp__metabase__execute_query",
         "mcp__metabase__get_card",
@@ -55,7 +63,10 @@
       "description": "분석 작업자. 조회에 더해 집계 스크립트 실행이 필요한 갈래를 맡긴다. 외부 쓰기는 하지 않는다",
       "model": "sonnet",
       "tools": [
-        "Read", "Grep", "Glob", "Bash",
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
         "mcp__snowflake__run_snowflake_query",
         "mcp__metabase__execute_query",
         "mcp__metabase__get_card",
@@ -72,7 +83,9 @@
       "description": "검증 작업자. 메인이 낸 결론 하나를 원천에 다시 대조한다. 조회 전용이다",
       "model": "sonnet",
       "tools": [
-        "Read", "Grep", "Glob",
+        "Read",
+        "Grep",
+        "Glob",
         "mcp__snowflake__run_snowflake_query",
         "mcp__metabase__execute_query",
         "mcp__metabase__get_card",
@@ -84,6 +97,43 @@
         "mcp__notion__notion-fetch"
       ],
       "prompt_file": "agents/verifier.md"
+    },
+    "probe": {
+      "description": "운영 기록 조회 작업자. 봇 로그·세션 기록·트레이스 저장소·state 조회와 집계를 맡긴다. 쓰기는 하지 않는다",
+      "model": "sonnet",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "prompt_file": "agents/probe.md"
+    },
+    "coder": {
+      "description": "코드 작업자. 저장소 파일 수정과 시험·린트·주석 규약 검사까지 맡긴다. 커밋과 푸시는 하지 않는다",
+      "model": "sonnet",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "prompt_file": "agents/coder.md"
+    },
+    "vault": {
+      "description": "지식 노트 작업자. 노트 작성·갱신과 색인·링크 반영을 맡긴다",
+      "model": "sonnet",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "prompt_file": "agents/vault.md"
     }
   },
   "usage_check_command": [],
