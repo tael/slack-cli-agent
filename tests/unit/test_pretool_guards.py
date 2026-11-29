@@ -563,7 +563,8 @@ class TestFinishHook:
         }
 
     def test_지식_파일에_있는_코드표_문장은_막지_않는다(self, tmp_path: Path) -> None:
-        """Knowledge files the engine passes count as evidence, so code-table readings are not blocked as unsupported."""
+        """Knowledge files the engine passes count as evidence, so code-table readings are not blocked
+        as unsupported."""
         knowledge = tmp_path / "knowledge.md"
         knowledge.write_text("dispatch_policy 값 : 47 = LEGACY_AI\n", encoding="utf-8")
         base_env = {

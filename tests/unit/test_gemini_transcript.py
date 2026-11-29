@@ -150,7 +150,8 @@ class Test도구_시간을_가를_수_없다고_알린다:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).reports_output_tokens is False
 
     def test_제미나이_리더는_캐시_사용량을_안_낸다(self, tmp_path: Path) -> None:
-        """Retry detection needs per-request cache usage; without it the column stays empty and looks like no retries."""
+        """Retry detection needs per-request cache usage; without it the column stays empty and looks
+        like no retries."""
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).reports_cache_usage is False
 
     def test_다른_리더는_가른다(self, tmp_path: Path) -> None:

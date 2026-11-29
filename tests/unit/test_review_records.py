@@ -46,7 +46,9 @@ class Test답변기록찾기:
         assert rec["model"] == "m2"
 
     def test_본문도시각도안맞으면같은스레드기록으로물러서지않는다(self, database, tmp_path) -> None:
-        """A preview mismatch must not fall back to the thread's last record, which would overwrite another answer's source message."""
+        """A preview mismatch must not fall back to the thread's last record, which would overwrite another answer's
+        source message.
+        """
         finder, audit = self._finder(database, tmp_path)
         audit.record_request(
             channel="C1", thread_ts="T1", message_ts="1.1", session_id="s1",

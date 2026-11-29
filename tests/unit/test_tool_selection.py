@@ -504,7 +504,8 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(cmd) == "mcp__github__*"
 
     def test_허용한_서버_안의_다른_도구는_못_닫는다(self, tmp_path) -> None:
-        """Tools inside an allowed server are bounded by the approval list; a wildcard deny beats an allow of one name."""
+        """Tools inside an allowed server are bounded by the approval list; a wildcard deny beats an
+        allow of one name."""
         cmd = self.cmd(
             tmp_path, ["mcp__jira__jira_search"],
             mcp_servers={"jira": {"command": "jira-mcp"}},

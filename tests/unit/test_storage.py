@@ -272,7 +272,9 @@ class Test잠금대기예산:
 
 
 class Test예산은_실제_잠금대기를_줄인다:
-    """A PRAGMA-value check would also pass an implementation that lowers the budget after connecting; writing to a really locked DB tells them apart."""
+    """A PRAGMA-value check would also pass an implementation that lowers the budget after connecting; writing to a
+    really locked DB tells them apart.
+    """
 
     def test_잠긴_DB_에_쓸_때_예산_안에서_금방_포기한다(self, tmp_path: Path) -> None:
         path = tmp_path / "state.db"
@@ -354,7 +356,9 @@ class TestWAL전환은_예산_안에서_재시도를_안_한다:
 
 
 class Test동시_마이그레이션:
-    """A late migrator must not re-run an ALTER already applied (duplicate column); each version is re-read under the lock."""
+    """A late migrator must not re-run an ALTER already applied (duplicate column); each version is re-read under the
+    lock.
+    """
 
     class _StaleFirstRead:
         """첫 user_version 조회만 0 을 돌려준다. 다른 프로세스가 그 사이에

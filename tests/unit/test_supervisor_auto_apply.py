@@ -153,7 +153,9 @@ class 시계:
 
 
 def test_진행_중_작업이_있으면_요청을_미루고_유휴가_되면_쓴다(tmp_path: Path) -> None:
-    """Writing the request makes the worker stop picking up work and TERM cuts long turns, so write only when nothing is in flight."""
+    """Writing the request makes the worker stop picking up work and TERM cuts long turns, so write only when nothing
+    is in flight.
+    """
     git = 가짜git()
     clock = 시계()
     running = {"n": 2}

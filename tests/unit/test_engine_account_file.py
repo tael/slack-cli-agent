@@ -61,7 +61,9 @@ def test_계정_변수는_자식_환경에_넘기지_않는다(tmp_path):
 
 
 def test_이번_턴에_고른_계정_이름을_자식_환경에_넘긴다(tmp_path):
-    """Claude Code strips the token variable for child shells, so the account name is passed for the wrapper to re-pick it."""
+    """Claude Code strips the token variable for child shells, so the account name is passed for the wrapper to re-pick
+    it.
+    """
     src = _source(tmp_path, "personal")
     policy = _policy()
     assert policy.build(src)["CLAUDE_ACCOUNT"] == "personal"

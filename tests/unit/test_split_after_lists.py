@@ -44,7 +44,9 @@ def test_원본_푸터까지_재현():
 
 
 def test_목록_뒤_조각에_빈줄_표식을_붙인다():
-    """Splitting alone renders the paragraph glued to the bullet above in Slack; chunks after the first get a ZWSP line first."""
+    """Splitting alone renders the paragraph glued to the bullet above in Slack; chunks after the first get a ZWSP line
+    first.
+    """
     from slack_cli_agent.slack.publisher import MessagePublisher
 
     pub = MessagePublisher.__new__(MessagePublisher)

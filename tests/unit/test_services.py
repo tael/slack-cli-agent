@@ -89,7 +89,8 @@ class Test묶음내용:
 
 
 class Test죽은실행기를드러낸다:
-    """PeriodicRunner only catches Exception; any other BaseException ends just its thread while the process lives on."""
+    """PeriodicRunner only catches Exception; any other BaseException ends just its thread while the
+    process lives on."""
 
     def test_아직_안_띄웠으면_전부_죽은_것으로_본다(self) -> None:
         group = ServiceGroup([make_runner("가")], name="시험")

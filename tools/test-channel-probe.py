@@ -241,7 +241,9 @@ def _profile(name: str) -> dict[str, Any]:
 
 
 def _state_dir_of(name: str) -> Path:
-    """Bot state dir: the profile's state_dir wins; ~/.<name> is only the fallback, since bots may set a custom state_dir."""
+    """Bot state dir: the profile's state_dir wins; ~/.<name> is only the fallback, since bots may set a custom
+    state_dir.
+    """
     raw = str(_profile(name).get("state_dir") or "")
     return Path(raw).expanduser() if raw else Path.home() / f".{name}"
 

@@ -1,4 +1,5 @@
-"""The turn's channel reaches MCP server env via the McpServerSpec.turn_env `channel` key and EngineRequest.turn_context.
+"""The turn's channel reaches MCP server env via the McpServerSpec.turn_env `channel` key and
+EngineRequest.turn_context.
 
 The env variable name and server are org config; the wiring is shared. The
 channel token stays opaque to the engine layer, like request_id. All three

@@ -1146,7 +1146,9 @@ class Test재시도도대표건만남긴다:
         assert statuses[0].missed[0].late
 
     def test_재시도도_대표에게만_첨부를_받는다(self) -> None:
-        """retry_pending() must route through _pick_representatives like sweep(), fetching attachments only for the representative."""
+        """retry_pending() must route through _pick_representatives like sweep(), fetching attachments only for the
+        representative.
+        """
 
         class SpyAttachmentStore:
             def __init__(self) -> None:
@@ -1214,7 +1216,8 @@ class Test캐치업_본문도_실시간과_같게_만든다:
 
 
 class Test캐치업도_첨부를_내려받는다:
-    """Catch-up keeps Slack's raw files dict without downloading, so local_path is missing and the engine cannot open the file.
+    """Catch-up keeps Slack's raw files dict without downloading, so local_path is missing and the engine cannot open
+    the file.
 
     Download happens at representative selection (_pick_representatives), not
     in find_missed, so discarded candidates are not fetched; hence these tests go through sweep.

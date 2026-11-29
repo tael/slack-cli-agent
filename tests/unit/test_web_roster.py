@@ -67,7 +67,9 @@ class Test명부:
         assert row["inflight"] == 2
 
     def test_한_주기를_막_넘긴_스냅샷은_아직_살아있는_것으로_낸다(self, tmp_path: Path) -> None:
-        """A bot writes a snapshot every health_interval_sec; a shorter threshold would show 'unknown' every cycle, so only two missed writes in a row count as abnormal."""
+        """A bot writes a snapshot every health_interval_sec; a shorter threshold would show 'unknown' every cycle, so
+        only two missed writes in a row count as abnormal.
+        """
         base = tmp_path / "profiles"
         state = tmp_path / "a"
         write_profile(base, "asuka", state)

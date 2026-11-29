@@ -263,7 +263,9 @@ def test_post_returns_publisher_result_as_is() -> None:
 
 
 class Test진행_표시_어댑터:
-    """Progress shows on the original thread where the user reacted, not the troubleshooting channel that receives results."""
+    """Progress shows on the original thread where the user reacted, not the troubleshooting channel that receives
+    results.
+    """
 
     def _coordinator(self, tmp_path: Path, sink: Any) -> ProgressCoordinator:
         return ProgressCoordinator(

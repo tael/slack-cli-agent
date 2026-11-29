@@ -987,7 +987,8 @@ class Test점검과_상한을_나눠_쓴다:
 
 
 class Test캐치업도_관리_명령_판정을_거친다:
-    """A !ping recovered by catch-up must be judged as an admin command, as on the socket path, not sent to the model."""
+    """A !ping recovered by catch-up must be judged as an admin command, as on the socket path, not
+    sent to the model."""
 
     def _명령판정(self, tmp_path: Path, 처리할본문: set[str], 보냄: list[Any], markers=None):
         from slack_cli_agent.admin.admission import AdminAdmission
@@ -1037,7 +1038,8 @@ class Test캐치업도_관리_명령_판정을_거친다:
         assert [c.ts for c in report.missed] == ["1.2"]
 
     def test_회수한_관리_명령에_완료_표식을_단다(self, database, tmp_path: Path) -> None:
-        """It never enters the queue so _finish does not run; without the marker the next catch-up would run the command again.
+        """It never enters the queue so _finish does not run; without the marker the next catch-up would run the
+        command again.
 
         AdminAdmission sets the marker, leaving the same trace as the socket path.
         """

@@ -124,7 +124,9 @@ class Test실행자리컬럼:
 
 
 class Test활성감시멱등:
-    """If the worker dies after the pipeline created a watch row, reclaim requeues the job and the rerun would add a second watch."""
+    """If the worker dies after the pipeline created a watch row, reclaim requeues the job and the rerun would add a
+    second watch.
+    """
 
     def test_같은_메시지에_활성_감시가_둘_안_생긴다(self, database) -> None:
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
