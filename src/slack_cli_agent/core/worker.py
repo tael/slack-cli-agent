@@ -98,6 +98,7 @@ class Worker:
         self._requester_ok: Callable[[RequestContext], bool] | None = None
         self._hold_since: float | None = None
         self._hold_abandoned: float | None = None
+        self._on_abandoned: Callable[[ApplyRequest], None] | None = None
         # Wall-clock start per running job: only a turn already running when
         # the marker was written can be the one that wrote it.
         self._started_at: dict[int, float] = {}
@@ -109,12 +110,15 @@ class Worker:
         requester_grace_sec: float = APPLY_REQUESTER_GRACE_SEC,
         hold_max_sec: float = APPLY_HOLD_MAX_SEC,
         requester_ok: Callable[[RequestContext], bool] | None = None,
+        on_abandoned: Callable[[ApplyRequest], None] | None = None,
     ) -> None:
         """Polled before every claim. While a request is pending the worker
         claims nothing new and waits for the supervisor's TERM; it does not
         exit by itself, or the supervisor's kickstart restarts it a second
         time. `requester_ok` says whose turn may be the requester the marker
-        names."""
+        names. `on_abandoned` is called once for a request the worker stops
+        holding for because nobody picked it up."""
+        self._on_abandoned = on_abandoned
         self._restart_request = pending
         self._requester_grace_sec = requester_grace_sec
         self._hold_max_sec = hold_max_sec
@@ -146,6 +150,11 @@ class Worker:
             self._hold_since = None
             self._hold_abandoned = request.requested_at
         log.warning("재기동 요청을 %.0f초 동안 아무도 집지 않아 작업을 다시 집는다", self._hold_max_sec)
+        if self._on_abandoned is not None:
+            try:
+                self._on_abandoned(request)
+            except Exception:
+                log.exception("재기동 요청 포기 알림 실패")
         return False
 
     def _requester_job(self) -> Job | None:

@@ -20,12 +20,14 @@ import json
 import logging
 import os
 import sqlite3
-import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .bootrecord import read_boot_record
+from .gitcheckout import GitRunner, git_in, head_and_dirty
+from .gitcheckout import install_root as install_root
 from .restart import ApplyRequest, restart_confirmed, should_rollback
 
 log = logging.getLogger(__name__)
@@ -43,18 +45,15 @@ CHECK_TAIL_LINES = 15
 #: newer than this defers the restart.
 REVIEW_ACTIVE_SEC = 1800.0
 INSTALL_CHECK_SEC = 60.0
-GIT_TIMEOUT_SEC = 5.0
 #: How long an install update waits for the worker to have no running job
 #: before it asks for the restart anyway.
 RESTART_IDLE_MAX_WAIT_SEC = 1800.0
-
-GitRunner = Callable[[list[str]], str | None]
-
 
 @dataclass(frozen=True)
 class Service:
     label: str
     pid_path: Path
+    boot_path: Path | None = None
 
 
 def read_pid(path: Path) -> str | None:
@@ -122,38 +121,6 @@ class _PendingUpdate:
     logged: bool = False
 
 
-def git_in(directory: Path) -> GitRunner:
-    """Runs git in `directory`; any failure (no git, not a checkout, hang) is None."""
-
-    def run(args: list[str]) -> str | None:
-        try:
-            done = subprocess.run(
-                ["git", "-C", str(directory), *args],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                timeout=GIT_TIMEOUT_SEC, check=False,
-            )
-        except (subprocess.TimeoutExpired, OSError):
-            return None
-        return done.stdout.strip() if done.returncode == 0 else None
-
-    return run
-
-
-def install_root(package_dir: Path) -> Path | None:
-    """The git checkout the package is installed from, for an editable install.
-
-    A wheel inside some other repository (a venv under a project) is not
-    this package's checkout, so the package must sit at <root>/src/<name>.
-    """
-    top = git_in(package_dir)(["rev-parse", "--show-toplevel"])
-    if not top:
-        return None
-    root = Path(top).resolve()
-    if (root / "src" / package_dir.name).resolve() != package_dir.resolve():
-        return None
-    return root
-
-
 class ApplySupervisor:
     def __init__(
         self,
@@ -179,6 +146,7 @@ class ApplySupervisor:
         install_check_sec: float = INSTALL_CHECK_SEC,
         inflight: Callable[[], int] = lambda: 0,
         idle_max_wait_sec: float = RESTART_IDLE_MAX_WAIT_SEC,
+        notify_thread: Callable[[str, str, str], object] | None = None,
     ) -> None:
         self._request = request_path
         self._running = running_path
@@ -196,6 +164,15 @@ class ApplySupervisor:
         self._ttl = run_ttl_sec
         self._timeout = confirm_timeout_sec
         self._poll = poll_sec
+        self._notify_thread = notify_thread
+        # Separate from _git: confirming what a restart loaded must work with
+        # auto_apply off.
+        self._head_git: GitRunner | None = (
+            (git or git_in(install_dir)) if install_dir is not None else None
+        )
+        self._expected_head = ""
+        self._applied = ""
+        self._deferred_told: float | None = None
         self._git = None
         if auto_apply and install_dir is not None:
             self._git = git or git_in(install_dir)
@@ -214,10 +191,12 @@ class ApplySupervisor:
         reviews = self._busy()
         if reviews:
             log.info("진행 중 점검 %d건. 재기동을 미룬다", reviews)
+            self._tell_deferred()
             return "deferred"
         request = self._claim()
         if request is None:
             return None
+        self._applied = ""
         try:
             outcome = "check_failed" if not self._checked() else self._apply()
         finally:
@@ -393,7 +372,66 @@ class ApplySupervisor:
         os.utime(self._running, (stamp, stamp))
         return ApplyRequest.parse(text) or ApplyRequest(requested_at=stamp)
 
+    def _tell_deferred(self) -> None:
+        """Tells the requesting thread once per request that the restart waits."""
+        if self._notify_thread is None:
+            return
+        try:
+            request = ApplyRequest.parse(self._request.read_text(encoding="utf-8"))
+        except OSError:
+            return
+        if request is None or self._deferred_told == request.requested_at:
+            return
+        target = request.requester()
+        if target is None:
+            return
+        self._deferred_told = request.requested_at
+        text = (
+            "점검이 진행 중이라 재기동을 미뤘습니다. 끝나는 대로 재기동하고 결과를 알립니다. "
+            "코드는 아직 반영되지 않았습니다."
+        )
+        try:
+            self._notify_thread(target[0], target[1], text)
+        except Exception:
+            log.exception("재기동 지연 스레드 알림 실패")
+
+    def _commit_line(self, expected: str, dirty: bool) -> str:
+        """One line on whether each restarted process booted the expected commit."""
+        if not expected:
+            return "적용 커밋 확인 불가 : 설치본 HEAD 를 알 수 없음"
+        mismatched: list[str] = []
+        unknown = ""
+        changed = dirty
+        for service in self._services:
+            if service.boot_path is None:
+                continue
+            role = service.label.rsplit(".", 1)[-1]
+            record = read_boot_record(service.boot_path)
+            if record is None:
+                unknown = unknown or f"{role} 기동 기록 없음"
+            elif str(record.pid) != read_pid(service.pid_path):
+                # A record of another process says nothing about this one.
+                unknown = unknown or f"{role} 기동 기록이 현재 PID 와 다름"
+            elif not record.head:
+                unknown = unknown or f"{role} 기동 기록에 커밋 없음"
+            elif record.head != expected:
+                mismatched.append(f"{role}={record.head[:7]}")
+            else:
+                changed = changed or record.dirty
+        if mismatched:
+            log.warning("기동 커밋 불일치 : 기대 %s, %s", expected[:7], ", ".join(mismatched))
+            return f"적용 커밋 불일치 : 기대 {expected[:7]}, 기동 {', '.join(mismatched)}"
+        if unknown:
+            return f"적용 커밋 확인 불가 : {unknown}"
+        if not any(s.boot_path is not None for s in self._services):
+            return "적용 커밋 확인 불가 : 기동 기록 경로 없음"
+        return f"적용 커밋 : {expected[:7]}" + (" (작업 트리 변경 있음)" if changed else "")
+
     def _restart(self) -> bool:
+        if self._head_git is not None:
+            self._expected_head, expected_dirty = head_and_dirty(self._head_git)
+        else:
+            self._expected_head, expected_dirty = "", False
         before = {s.label: read_pid(s.pid_path) for s in self._services}
         for service in self._services:
             try:
@@ -412,6 +450,7 @@ class ApplySupervisor:
                 )
                 for s in self._services
             ):
+                self._applied = self._commit_line(self._expected_head, expected_dirty)
                 return True
             if self._now() >= deadline:
                 return False
@@ -440,6 +479,11 @@ class ApplySupervisor:
 
     def _apply(self) -> str:
         if self._restart():
+            if self._expected_head:
+                # This restart loaded that commit; leaving the baseline behind
+                # would make the install watch ask for a second restart.
+                self._baseline = self._expected_head
+                self._update = None
             return "restarted"
         if not should_rollback(restarted=False, process_running=self._running_any()):
             return "failed_running"
@@ -483,8 +527,30 @@ class ApplySupervisor:
                 lines.append(rest.strip())
         if outcome == "check_failed" and self._check_tail:
             lines.append(f"```\n{self._check_tail}\n```")
+        if self._applied:
+            lines.append(f"- {self._applied}")
         try:
             self._notify("\n".join(lines))
         except Exception:
             log.exception("재기동 결과 알림 실패 : %s", outcome)
+        self._report_thread(outcome, request, head, detail, stamp)
         log.info("재기동 결과 : %s", outcome)
+
+    def _report_thread(
+        self, outcome: str, request: ApplyRequest, head: str, detail: str, stamp: str
+    ) -> None:
+        """Posts the result where the request came from. request.note is left
+        out: the marker's turn id is only conditionally trusted, so model-written
+        text must not land in whatever channel it names."""
+        target = request.requester()
+        if self._notify_thread is None or target is None:
+            return
+        lines = [f"*재기동 요청 결과 : {head}*", f"- 시각 : {stamp}", f"- 상태 : {detail}"]
+        if outcome == "rolled_back":
+            lines.append("- 봇은 떴지만 요청한 변경은 적용되지 않았습니다")
+        if self._applied:
+            lines.append(f"- {self._applied}")
+        try:
+            self._notify_thread(target[0], target[1], "\n".join(lines))
+        except Exception:
+            log.exception("재기동 결과 스레드 알림 실패 : %s", outcome)

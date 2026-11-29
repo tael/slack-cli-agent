@@ -240,6 +240,11 @@ class StatePaths:
         """
         return self.root / f"{role}.pid"
 
+    def boot_record(self, role: str) -> Path:
+        """What a process recorded at start: its PID and the code it loaded
+        (reliability/bootrecord.py)."""
+        return self.root / f"{role}.boot.json"
+
     @property
     def progress(self) -> Path:
         """One log per in-flight request, written by the engine's own tool hook.

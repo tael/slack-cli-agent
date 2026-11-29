@@ -54,3 +54,44 @@ class TestPidFile:
         target.write_text("123")
         with PidFile(target):
             assert target.read_text().strip() == str(os.getpid())
+
+
+class TestPidFileBootRecord:
+    def test_기동_기록을_쓰고_pid_파일_내용은_그대로_둔다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.reliability.bootrecord import read_boot_record
+
+        pid, boot = tmp_path / "worker.pid", tmp_path / "worker.boot.json"
+        with PidFile(boot_record=boot, path=pid, head=lambda: ("abc", True), now=lambda: 5.0):
+            assert pid.read_text() == f"{os.getpid()}\n"
+            record = read_boot_record(boot)
+            assert record is not None
+            assert (record.pid, record.started_at, record.head, record.dirty) == (
+                os.getpid(), 5.0, "abc", True,
+            )
+        assert not boot.exists()
+
+    def test_head_조회가_터져도_기동은_막지_않는다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.reliability.bootrecord import read_boot_record
+
+        def 터짐() -> tuple[str, bool]:
+            raise RuntimeError("no git")
+
+        boot = tmp_path / "worker.boot.json"
+        with PidFile(tmp_path / "worker.pid", boot_record=boot, head=터짐):
+            record = read_boot_record(boot)
+            assert record is not None and record.head == ""
+
+    def test_다른_프로세스의_기동_기록은_지우지_않는다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.reliability.bootrecord import (
+            BootRecord,
+            read_boot_record,
+            write_boot_record,
+        )
+
+        boot = tmp_path / "worker.boot.json"
+        with PidFile(tmp_path / "worker.pid", boot_record=boot):
+            write_boot_record(boot, BootRecord(pid=os.getpid() + 1, started_at=1.0))
+        assert read_boot_record(boot) is not None
+
+    def test_boot_record_경로는_역할별_json이다(self, tmp_path: Path) -> None:
+        assert StatePaths(tmp_path).boot_record("worker") == tmp_path / "worker.boot.json"

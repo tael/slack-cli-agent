@@ -171,7 +171,7 @@ from ..reliability.dedup import DeduplicationTracker
 from ..reliability.health import HealthMonitor, SelfRestarter, SocketErrorWatch
 from ..reliability.outage import NetworkOutageEscalation, OutageTracker
 from ..reliability.pending_report import PendingReportStore, assemble_recovery_report
-from ..reliability.restart import ApplyRequestWatch
+from ..reliability.restart import APPLY_HOLD_MAX_SEC, ApplyRequest, ApplyRequestWatch
 from ..reliability.startup import StartupCatchup
 from ..reliability.watchjobs import WatchJob, WatchJobQueue
 from ..reliability.watchresult import WatchOutcome, WatchResultReader
@@ -1976,8 +1976,24 @@ class Application:
             ).pending,
             requester_ok=lambda context: policy.principal_for(context.channel, context.user).trust
             is TrustLevel.OWNER,
+            on_abandoned=self._tell_restart_abandoned,
         )
         return worker
+
+    def _tell_restart_abandoned(self, request: ApplyRequest) -> None:
+        """Tells the requesting thread nothing applied the restart, so the
+        silence there is not read as success."""
+        target = request.requester()
+        if target is None:
+            return
+        self._client.chat_postMessage(
+            channel=target[0],
+            thread_ts=target[1],
+            text=(
+                f"재기동 요청이 {APPLY_HOLD_MAX_SEC:.0f}초 동안 처리되지 않았습니다. "
+                "코드는 아직 반영되지 않았습니다"
+            ),
+        )
 
     def _admin_router(self) -> AdminRouter:
         commands = default_admin_commands(self._notices)

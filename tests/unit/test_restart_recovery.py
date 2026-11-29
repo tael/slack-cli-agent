@@ -432,6 +432,39 @@ class Test재기동요청_워커_유예:
         worker.run_forever(_steps(200))
         assert [c.ts for c in handler.received] == ["1.0"]
 
+    def test_아무도_집지_않아_포기하면_포기_콜백을_한_번만_부른다(self, database) -> None:
+        from test_worker import FakeHandler, ctx
+
+        from slack_cli_agent.reliability.restart import ApplyRequest
+
+        불린: list[ApplyRequest] = []
+        request = ApplyRequest(requested_at=_지금(), turn_id="C1:1.0")
+        worker, queue, _ = self._worker(
+            database, FakeHandler(), [request], hold_max_sec=0.1, on_abandoned=불린.append
+        )
+        queue.enqueue(ctx("1.0", thread="t1"))
+        worker.run_forever(_steps(200))
+        for _ in range(3):
+            worker.holding_claims()
+        assert 불린 == [request]
+
+    def test_포기_콜백이_터져도_작업은_다시_집는다(self, database) -> None:
+        from test_worker import FakeHandler, ctx
+
+        from slack_cli_agent.reliability.restart import ApplyRequest
+
+        def 터짐(request: ApplyRequest) -> None:
+            raise RuntimeError("slack down")
+
+        handler = FakeHandler()
+        worker, queue, _ = self._worker(
+            database, handler, [ApplyRequest(requested_at=_지금())],
+            hold_max_sec=0.1, on_abandoned=터짐,
+        )
+        queue.enqueue(ctx("1.0", thread="t1"))
+        worker.run_forever(_steps(200))
+        assert [c.ts for c in handler.received] == ["1.0"]
+
     def test_슬롯이_다_찬_동안_생긴_표식도_빈_슬롯에_새_작업을_넣지_않는다(self, database) -> None:
         import threading
 

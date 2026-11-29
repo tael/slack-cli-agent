@@ -29,6 +29,7 @@ from .core.errors import AgentError, ConfigError
 from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
 from .preflight.suite import PreflightSuite
+from .reliability.gitcheckout import git_in, head_and_dirty, install_root
 from .reliability.pidfile import PidFile
 from .slack.credentials import (
     APP_TOKEN_ENV,
@@ -511,7 +512,11 @@ class IngressCommand(PreflightGatedServiceCommand):
         app = self._factory(profile, resolver)
         # Records this process's PID so an operator (and the watchdog) can tell
         # a live socket process from a dead state directory, and from the worker.
-        with PidFile(profile.paths.pid_file("ingress")):
+        with PidFile(
+            profile.paths.pid_file("ingress"),
+            boot_record=profile.paths.boot_record("ingress"),
+            head=_installed_head,
+        ):
             try:
                 gateway = app.gateway()
                 if not app.identity.known:
@@ -578,7 +583,11 @@ class WorkerCommand(PreflightGatedServiceCommand):
         # One file per worker id, so two workers (or a worker and the ingress)
         # don't overwrite each other's record.
         try:
-            with PidFile(profile.paths.pid_file(args.worker_id)), app.worker_services(worker):
+            with PidFile(
+                profile.paths.pid_file(args.worker_id),
+                boot_record=profile.paths.boot_record(args.worker_id),
+                head=_installed_head,
+            ), app.worker_services(worker):
                 worker.reclaim()
                 # A mention that arrives during a restart doesn't replay as a
                 # socket event, so the startup_catchup runner in
@@ -851,6 +860,29 @@ def _owner_dm_sender(profile: Profile) -> Callable[[str], object]:
     return send
 
 
+def _thread_sender(profile: Profile) -> Callable[[str, str, str], object]:
+    """Posts into an existing thread with the bot token, from outside the bot process."""
+
+    def send(channel: str, thread_ts: str, text: str) -> None:
+        from slack_sdk import WebClient  # lazy import, like the application
+
+        WebClient(token=resolver_for(profile).bot_token()).chat_postMessage(
+            channel=channel, thread_ts=thread_ts, text=text
+        )
+
+    return send
+
+
+def _installed_head() -> tuple[str, bool]:
+    """HEAD and dirtiness of the checkout this package runs from."""
+    import slack_cli_agent
+
+    root = install_root(Path(slack_cli_agent.__file__).resolve().parent)
+    if root is None:
+        return ("", False)
+    return head_and_dirty(git_in(root))
+
+
 def _admin_sender(profile: Profile) -> Callable[[str], object]:
     """Posts the restart report to the admin channel (troubleshoot_channel),
     falling back to the owner DM when it is unset or the post fails."""
@@ -909,12 +941,17 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
         request_path=request,
         running_path=running,
         services=[
-            Service(f"{profile.launch_label}.{role}", paths.pid_file(role))
+            Service(
+                f"{profile.launch_label}.{role}",
+                paths.pid_file(role),
+                paths.boot_record(role),
+            )
             for role in ("worker", "ingress")
         ],
         kickstart=_kickstart,
         alive=_pid_alive,
         notify=_admin_sender(profile),
+        notify_thread=_thread_sender(profile),
         busy=lambda: active_reviews(paths.database, now=time.time()),
         rollback=rollback,
         check=check,
