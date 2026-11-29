@@ -53,6 +53,17 @@ class Test도구실행구간계산:
         assert result.start_ts == 0.0
         assert result.end_ts == 5.0
 
+    def test_병렬_호출의_늦게_온_결과까지_도구실행이다(self) -> None:
+        events = [
+            TranscriptEvent(ts=0.0, role="assistant", kind="tool_use", brief="Agent a", output_tokens=None),
+            TranscriptEvent(ts=4.6, role="assistant", kind="tool_use", brief="Agent b", output_tokens=None),
+            TranscriptEvent(ts=62.5, role="user", kind="tool_result", brief="", output_tokens=None),
+            TranscriptEvent(ts=727.2, role="user", kind="tool_result", brief="", output_tokens=None),
+        ]
+        result = TimeBreakdownCalculator(assumed_tokens_per_sec=40).compute(FakeTranscriptReader(events), "s1")
+        assert result is not None
+        assert abs(result.tool_sec - 722.6) < 1e-6
+
 
 class Test사고와단순대기구분:
     def test_토큰수만큼_사고시간으로_잡고_나머지는_단순대기다(self) -> None:

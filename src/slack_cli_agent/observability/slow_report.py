@@ -141,8 +141,11 @@ class TimeBreakdownCalculator:
         last_tool_brief = prev.brief if prev.kind == "tool_use" else ""
         for event in events[1:]:
             duration = max(0.0, event.ts - prev.ts)
+            # Parallel calls return one result line each. Only the first follows
+            # a tool_use; the wait until each later result is still tool time,
+            # and dropping it once hid a 665-second subagent wait entirely.
             is_tool_result_for_prev_call = (
-                prev.role == "assistant" and prev.kind == "tool_use"
+                prev.kind in ("tool_use", "tool_result")
                 and event.role == "user" and event.kind == "tool_result"
             )
             if is_tool_result_for_prev_call:
