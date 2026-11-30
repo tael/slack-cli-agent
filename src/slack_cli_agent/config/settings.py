@@ -90,6 +90,11 @@ class RuntimeSettings:
     late_rewrite_min_ratio: float = 0.6
     late_rewrite_min_chars: int = 200
 
+    #: 미완 항목 장부(guard/pending_ledger). 켜면 소유자 턴의 답이 남긴 일을
+    #: 적어 두고 다음 턴 앞에 되돌려 주며, 그 항목을 건드리지 않고 끝나는 턴을
+    #: 막는다. 끄면 그 사슬만 빠지고 같은 턴 안의 미룸·남김 차단은 그대로다.
+    pending_ledger: bool = True
+
     #: A separate model rewrites figurative wording before posting.
     #: Work-channel replies shorter than figurative_min_chars are skipped,
     #: chat-channel replies never are.

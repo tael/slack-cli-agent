@@ -231,3 +231,44 @@ class TestOnlineLeftJudge:
         finish_hook._judge_left_job(job, verifier=judge)
         assert pending_ledger.read(tmp_path, "s-5") == ("남은 일 1건", "시범 검증은 아직임.")
         assert not job.exists() and "[근거]" not in calls[0]
+
+
+class TestLedgerSwitch:
+    """`SCA_PENDING_LEDGER=0` 이 턴을 넘기는 장부 사슬만 끈다.
+
+    값이 없을 때 켜짐이어야 한다 — 프로필에 아무 말도 안 적은 봇의 동작이
+    바뀌면 이 스위치가 다른 봇에 번진다.
+    """
+
+    def test_default_on_when_unset(self) -> None:
+        assert pending_ledger.enabled({}) is True
+
+    def test_off_only_for_zero(self) -> None:
+        assert pending_ledger.enabled({pending_ledger.OFF_ENV: "0"}) is False
+        assert pending_ledger.enabled({pending_ledger.OFF_ENV: " 0 "}) is False
+        assert pending_ledger.enabled({pending_ledger.OFF_ENV: "1"}) is True
+        assert pending_ledger.enabled({pending_ledger.OFF_ENV: ""}) is True
+
+    def test_same_turn_blocks_survive(self) -> None:
+        """장부를 비워도 같은 턴 안의 남김 차단은 그대로여야 한다 — 끄는 것은
+        턴을 넘겨 되돌려 주는 사슬뿐이다."""
+        turn = _owner(SHINJI_LEFT_LIST, pending_ledger=())
+        assert finish_review.ledger_unworked(turn) is None
+        assert pending_ledger.left_hit(SHINJI_LEFT_LIST) is not None
+
+    def test_plan_start_injection_honors_switch(self, tmp_path, monkeypatch) -> None:
+        """주입 지점이 스위치를 실제로 본다. 이 시험이 통과하는데 사슬이 돌면
+        게이트가 다른 곳에 있다는 뜻이다."""
+        from slack_cli_agent.guard import plan_start
+
+        pending_ledger.write(tmp_path, "s1", ("푸터가 붙는지 눈으로 확인",))
+        data = {"session_id": "s1", "cwd": str(tmp_path)}
+        monkeypatch.setenv("TURN_TIER", "owner")
+        monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path))
+
+        monkeypatch.setenv(pending_ledger.OFF_ENV, "1")
+        assert "푸터가 붙는지" in plan_start._ledger_context(data)
+
+        monkeypatch.setenv(pending_ledger.OFF_ENV, "0")
+        assert plan_start._ledger_context(data) == ""
+

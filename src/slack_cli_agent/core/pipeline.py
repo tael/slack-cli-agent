@@ -59,6 +59,7 @@ from ..guard.mentions import (
     RecipientResolver,
     leading_recipient_bot,
 )
+from ..guard import pending_ledger as _ledger
 from ..guard.pipeline import GuardPipeline
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
@@ -449,9 +450,13 @@ class RequestPipeline:
         # run the figurative corrector beside verify (guard/figurative.
         # Precompute). Returns {} for a turn the check does not apply to.
         figurative_env: Callable[[ChannelConfig | None], Mapping[str, str]] | None = None,
+        # settings.pending_ledger. False drops the cross-turn ledger chain from
+        # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
+        pending_ledger: bool = True,
     ) -> None:
         self._post_corrector = post_corrector
         self._figurative_env = figurative_env
+        self._pending_ledger = pending_ledger
         self._spawn = spawn or _spawn_daemon
         self._mcp_routing = mcp_routing
         self._turn_token_warn = turn_token_warn
@@ -1543,6 +1548,8 @@ class RequestPipeline:
             ),
             # finish_review.named_turn also blocks "<owner name> 턴" written without 님.
             "OWNER_NAME": self._owner_name(),
+            # guard/pending_ledger: "0" drops the cross-turn ledger chain.
+            _ledger.OFF_ENV: "1" if self._pending_ledger else "0",
         }
 
     #: Tiers whose turn the Stop hook's model verify blocks at most once.

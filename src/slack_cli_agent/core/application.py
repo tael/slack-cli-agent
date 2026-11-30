@@ -1028,6 +1028,7 @@ class Application:
                     and not self._settings.figurative_after_post
                     else None
                 ),
+                pending_ledger=self._settings.pending_ledger,
                 publisher=self.publisher(),
                 audit=self.audit(),
                 channels=self._channels,

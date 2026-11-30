@@ -353,6 +353,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # finish_review.named_turn: the owner's display name, so "<이름> 턴"
         # without 님 is caught too. A name, not a credential.
         "OWNER_NAME",
+        # guard/pending_ledger: "0" turns the cross-turn ledger chain off.
+        "SCA_PENDING_LEDGER",
         # guard/pretool/plan_gate: the response number from which a call needs
         # a `[계획]` block first. Set per turn by the pipeline.
         "PLAN_GATE",

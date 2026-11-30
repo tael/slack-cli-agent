@@ -20,6 +20,13 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+#: "0" turns the whole ledger chain off for the turn: plan_start stops injecting
+#: the previous answer's open items, finish_hook stops recording them and stops
+#: spawning the separate left-items judgment, and finish_review.ledger_unworked
+#: has nothing to block on. Unset or anything else keeps it on, so a bot whose
+#: profile says nothing is unaffected.
+OFF_ENV = "SCA_PENDING_LEDGER"
+
 TTL_SEC = 24 * 3600
 MAX_ITEMS = 8
 MAX_ITEM_CHARS = 160
@@ -86,6 +93,11 @@ def extract(answer: str) -> tuple[str, ...]:
             continue
         i += 1
     return tuple(items)
+
+
+def enabled(env: Mapping[str, str] | None = None) -> bool:
+    """Whether this turn carries the ledger chain. Default on."""
+    return (env if env is not None else os.environ).get(OFF_ENV, "1").strip() != "0"
 
 
 def state_dir(payload: Mapping[str, object], env: Mapping[str, str] | None = None) -> Path | None:

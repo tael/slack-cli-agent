@@ -1312,6 +1312,8 @@ def _ledger_context(data: dict[str, Any]) -> str:
     with contextlib.suppress(Exception):
         from slack_cli_agent.guard import pending_ledger
 
+        if not pending_ledger.enabled():
+            return ""
         return pending_ledger.context_text(
             pending_ledger.read(pending_ledger.state_dir(data), data.get("session_id"))
         )

@@ -530,7 +530,10 @@ def main(argv: list[str]) -> int:
         turn = replace(
             turn,
             is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
-            pending_ledger=pending_ledger.read(state_dir, session_id) if turn.is_owner_turn else (),
+            pending_ledger=(
+                pending_ledger.read(state_dir, session_id)
+                if turn.is_owner_turn and pending_ledger.enabled() else ()
+            ),
         )
         block_count = 0
         verify_block_count = 0
@@ -620,7 +623,10 @@ def main(argv: list[str]) -> int:
                 "verify_block_count": verify_block_count,
             })
 
-        if final.action != "block" and turn.is_owner_turn and turn.has_transcript:
+        if (
+            final.action != "block" and turn.is_owner_turn and turn.has_transcript
+            and pending_ledger.enabled()
+        ):
             shipped = payload.get("last_assistant_message") or turn.answer or ""
             _record_ledger(state_dir, session_id, shipped)
             if (verifier is None or verifier.status != "ok") and not pending_ledger.has_ask(shipped):
