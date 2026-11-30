@@ -11,4 +11,6 @@ serial_read_guard is the exception on two counts: it runs for every tool
 (matcher ``*``), and it imports parallel_nudge.is_read from the package so
 both hooks agree on what a lookup is. plan_gate also runs for every tool,
 but only does anything on a turn whose engine env carries PLAN_GATE.
+vendor_path_guard runs for every tool as well -- Read, Grep and Glob reach a
+vendored dependency path (venv, site-packages, node_modules) without a shell.
 """

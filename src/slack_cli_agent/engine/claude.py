@@ -62,6 +62,7 @@ from ..guard.pretool import (
     serial_read_guard,
     sleep_poll_guard,
     turn_budget,
+    vendor_path_guard,
     wrapper_bypass_guard,
 )
 from ..observability.progress_hook import HOOK_SCRIPT
@@ -395,6 +396,9 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     {"type": "command", "command": _hook_command(repeat_guard.HOOK_SCRIPT)},
                     # Denies browser MCP on a host that has another route assigned.
                     {"type": "command", "command": _hook_command(browser_route_guard.HOOK_SCRIPT)},
+                    # Denies a lookup aimed inside vendored dependency code
+                    # (venv, site-packages, node_modules -- guard/pretool/vendor_path_guard).
+                    {"type": "command", "command": _hook_command(vendor_path_guard.HOOK_SCRIPT)},
                 ],
             },
         ],
