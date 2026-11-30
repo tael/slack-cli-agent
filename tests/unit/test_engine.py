@@ -2419,7 +2419,9 @@ class Test엔진환경격리:
             RuntimeSettings(), subprocess_runner=fake_run, environment_policy=고정정책(),
         )
         runner.run(RecordingEngine(claude_profile(tmp_path), SETTINGS), request())
-        assert seen["env"] == {"PATH": "/usr/bin", "BOT_PROFILE": "testbot"}
+        env = dict(seen["env"])
+        env.pop("RIPGREP_CONFIG_PATH", None)
+        assert env == {"PATH": "/usr/bin", "BOT_PROFILE": "testbot"}
 
     def test_정책을_못_만들면_준비_단계_전에_멈춘다(self, tmp_path: Path) -> None:
         """prepare() writes settings files, so checking the policy afterwards would leave files for

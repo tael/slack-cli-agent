@@ -72,6 +72,26 @@ EXCLUDE_OPTS = (
     "--ignore-file", "-path", "-ipath", "-wholename", "-not", "!", "-E",
 )
 
+#: Token prefixes that start an exclusion in one word (`--exclude-dir=x`).
+EXCLUDE_PREFIXES = ("--exclude", "--glob=!", "-g!", "--ignore", "-prune")
+
+#: Tools that walk a tree with no recursion flag.
+ALWAYS_RECURSIVE = frozenset({"rg", "ag", "find", "fd", "fdfind", "tree", "du"})
+
+#: Tokens that end one command inside a shell line.
+_OPERATORS = frozenset({"|", "||", "&", "&&", ";", ";;", "(", ")"})
+
+#: How many child directories get their own children read.
+MAX_SUBDIRS = 30
+
+RECURSIVE_REASON = (
+    MARKER + " {root} 아래에 의존성 트리({found})가 있는데 제외 인자 없이 재귀 탐색을 한다. "
+    "결과에 설치된 패키지 사본이 섞여 턴을 쓴다. 제외 인자를 붙여 다시 부른다. "
+    "예: `grep -rn 패턴 {root} --exclude-dir=venv --exclude-dir=.venv "
+    "--exclude-dir=site-packages --exclude-dir=node_modules`, "
+    "`rg 패턴 {root} --glob='!**/site-packages/**' --glob='!**/venv/**'`."
+)
+
 #: Tool input keys that name a path.
 PATH_KEYS = ("file_path", "notebook_path", "path", "file", "directory")
 
@@ -82,12 +102,8 @@ def _segments(path: str) -> list[str]:
     return [seg for seg in cleaned.replace("\\", "/").split("/") if seg not in ("", ".")]
 
 
-def vendored(path: str) -> str | None:
-    """The vendored directory this path sits in, or None.
-
-    A path that continues into the vendored tree's `bin/`/`Scripts/` is not
-    reported: that is the environment being used, not read.
-    """
+def _vendored_at(path: str) -> tuple[str, int] | None:
+    """The vendored segment and its index in the path, or None."""
     segments = _segments(path)
     for index, segment in enumerate(segments):
         if segment not in VENDOR_SEGMENTS:
@@ -95,14 +111,50 @@ def vendored(path: str) -> str | None:
         rest = segments[index + 1:]
         if rest and rest[0] in RUNNABLE_SEGMENTS:
             return None
-        return segment
+        return segment, index
     return None
+
+
+def vendored(path: str) -> str | None:
+    """The vendored directory this path sits in, or None.
+
+    A path that continues into the vendored tree's `bin/`/`Scripts/` is not
+    reported: that is the environment being used, not read.
+    """
+    found = _vendored_at(path)
+    return found[0] if found else None
+
+
+def _vendored_exists(path: str, index: int) -> bool:
+    """Whether the path up to and including the vendored segment is on disk.
+
+    The parent alone is not enough: a search pattern like `/venv/` has `/` as
+    its parent, which always exists.
+    """
+    cleaned = path.strip().strip("'\"")
+    cleaned = cleaned.replace("${HOME}", "~").replace("$HOME", "~")
+    joined = "/".join(_segments(path)[:index + 1])
+    if cleaned.replace("\\", "/").startswith("/"):
+        joined = "/" + joined
+    try:
+        return os.path.exists(os.path.expanduser(joined))
+    except OSError:
+        return False
 
 
 def _looks_like_path(token: str) -> bool:
     if token.startswith("-"):
         return False
     return "/" in token
+
+
+def _split_command(command: str) -> list[str]:
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        return list(lexer)
+    except ValueError:
+        return command.split()
 
 
 def bash_hit(command: str) -> str | None:
@@ -120,9 +172,94 @@ def bash_hit(command: str) -> str | None:
         for piece in re.split(r"[=:,]", token):
             if not _looks_like_path(piece):
                 continue
-            hit = vendored(piece)
-            if hit:
-                return hit
+            found = _vendored_at(piece)
+            if found and _vendored_exists(piece, found[1]):
+                return found[0]
+    return None
+
+
+def _is_recursive(tool: str, args: list[str]) -> bool:
+    if tool in ALWAYS_RECURSIVE:
+        return True
+    if tool in ("grep", "egrep", "fgrep"):
+        return any(
+            arg == "--recursive" or arg == "--dereference-recursive"
+            or (re.fullmatch(r"-[A-Za-z]+", arg) is not None and ("r" in arg or "R" in arg))
+            for arg in args
+        )
+    if tool == "ls":
+        return any(re.fullmatch(r"-[A-Za-z]+", arg) is not None and "R" in arg for arg in args)
+    return False
+
+
+def _has_exclusion(tokens: list[str], *, fd_style: bool) -> bool:
+    for token in tokens:
+        if token == "-E" and not fd_style:
+            continue
+        if token in EXCLUDE_OPTS or token.startswith(EXCLUDE_PREFIXES):
+            return True
+    return False
+
+
+def _vendor_below(root: str) -> str | None:
+    """A vendored directory one or two levels under root, or None.
+
+    Reads root's children and, for the first MAX_SUBDIRS of them, their
+    children. Any OSError counts as nothing found.
+    """
+    try:
+        top = sorted(os.scandir(os.path.expanduser(root)), key=lambda e: e.name)
+    except OSError:
+        return None
+    subdirs: list[str] = []
+    for entry in top:
+        try:
+            if not entry.is_dir():
+                continue
+        except OSError:
+            continue
+        if entry.name in VENDOR_SEGMENTS:
+            return entry.path
+        if len(subdirs) < MAX_SUBDIRS:
+            subdirs.append(entry.path)
+    for sub in subdirs:
+        try:
+            for entry in os.scandir(sub):
+                if entry.name in VENDOR_SEGMENTS and entry.is_dir():
+                    return entry.path
+        except OSError:
+            continue
+    return None
+
+
+def recursive_hit(command: str) -> tuple[str, str] | None:
+    """(searched directory, vendored directory under it), or None.
+
+    Only explicit directory arguments are looked at: a bare `rg x` searches
+    the working directory, which is the project itself.
+    """
+    tokens = _split_command(command)
+    start = 0
+    for end in range(len(tokens) + 1):
+        if end < len(tokens) and tokens[end] not in _OPERATORS:
+            continue
+        segment = tokens[start:end]
+        start = end + 1
+        if not segment:
+            continue
+        tool = os.path.basename(segment[0])
+        args = segment[1:]
+        if not _is_recursive(tool, args):
+            continue
+        if _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
+            continue
+        for arg in args:
+            if arg.startswith("-") or not arg:
+                continue
+            cleaned = arg.replace("${HOME}", "~").replace("$HOME", "~")
+            found = _vendor_below(cleaned)
+            if found:
+                return arg, found
     return None
 
 
@@ -152,22 +289,50 @@ def decide(data: dict[str, Any], env: dict[str, str] | None = None) -> str | Non
     tool_input = data.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
-    return tool_hit(name, tool_input)
+    hit = tool_hit(name, tool_input)
+    if hit:
+        return hit
+    found = _recursive_for(name, tool_input)
+    return found[1] if found else None
+
+
+def _recursive_for(name: str, tool_input: dict[str, Any]) -> tuple[str, str] | None:
+    command = tool_input.get("command")
+    if name != "Bash" or not isinstance(command, str):
+        return None
+    return recursive_hit(command)
+
+
+def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str | None:
+    """The full denial text for this call, or None to let it through."""
+    if not enabled(env):
+        return None
+    tool_input = data.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    name = str(data.get("tool_name") or "")
+    hit = tool_hit(name, tool_input)
+    if hit:
+        return REASON.format(where=hit)
+    found = _recursive_for(name, tool_input)
+    if found:
+        return RECURSIVE_REASON.format(root=found[0], found=found[1])
+    return None
 
 
 def main(argv: list[str]) -> int:
     try:
         data = json.load(sys.stdin)
-        hit = decide(data)
+        reason = deny_reason(data)
     except Exception:  # noqa: BLE001 - never fail the tool call
         return 0
-    if not hit:
+    if not reason:
         return 0
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": REASON.format(where=hit),
+            "permissionDecisionReason": reason,
         },
     }, ensure_ascii=False))
     return 0

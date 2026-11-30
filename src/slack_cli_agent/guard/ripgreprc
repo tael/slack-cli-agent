@@ -1,0 +1,10 @@
+# Read by ripgrep through RIPGREP_CONFIG_PATH (set in engine/environment.py).
+# A bare `rg pattern <dir>` otherwise walks into installed dependency trees,
+# so vendored copies fill the results. An explicit --glob on the command line
+# still wins over these.
+--glob=!**/site-packages/**
+--glob=!**/dist-packages/**
+--glob=!**/node_modules/**
+--glob=!**/venv/**
+--glob=!**/.venv/**
+--glob=!**/.tox/**

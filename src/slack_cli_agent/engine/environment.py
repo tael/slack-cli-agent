@@ -44,6 +44,10 @@ NON_INTERACTIVE_ENV: Mapping[str, str] = {
 #: still overlap.
 CLAUDE_SYNC_TASKS_ENV: Mapping[str, str] = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
 
+#: ripgrep config that skips vendored dependency trees. A path, not a
+#: credential; build() exports it on every engine unless already set.
+RIPGREP_CONFIG_FILE = Path(__file__).resolve().parent.parent / "guard" / "ripgreprc"
+
 #: Seconds left at the end of a turn for writing the answer. Must equal
 #: guard/pretool/turn_budget.DEFAULT_WRAPUP_SEC; a test pins the two together.
 TURN_WRAPUP_SEC = 60
@@ -226,6 +230,8 @@ class EngineEnvironmentPolicy(ABC):
         env = self._base_env(source_env)
         if self.HOME_ENV_VAR and self.home_dir is not None:
             env[self.HOME_ENV_VAR] = str(self.home_dir)
+        if RIPGREP_CONFIG_FILE.is_file():
+            env.setdefault("RIPGREP_CONFIG_PATH", str(RIPGREP_CONFIG_FILE))
         return env
 
     @abstractmethod

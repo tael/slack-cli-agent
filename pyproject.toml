@@ -30,6 +30,10 @@ where = ["src"]
 # Marks the package as typed. Without it mypy treats every import of this
 # package from outside src/ as untyped, so the test suite is not type-checked.
 "slack_cli_agent" = ["py.typed"]
+# ripgrep's config file, passed to every engine as RIPGREP_CONFIG_PATH
+# (engine/environment.py). A non-editable install without it leaves the
+# variable unset, so vendored trees come back in search results again.
+"slack_cli_agent.guard" = ["ripgreprc"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
