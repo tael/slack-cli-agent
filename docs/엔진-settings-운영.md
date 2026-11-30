@@ -73,6 +73,16 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 - `tools/manifest-audit.sh` 가 하루 한 번 프로필이 있는 봇 전부를 대조하고, 차이가
   있으면 소유자에게 DM 을 보낸다. 결과는 어긋남이 없어도 그 로그에 남는다
 
+차이를 손으로 옮기지 않는다. 같은 명령의 `--sync` 가 운영물을 본보기에 맞춘다.
+
+    tools/install-settings.py <봇이름> --sync
+
+- 하는 일은 둘뿐이다 — `RETIRED` 에 적힌 항목을 지우고, 본보기에 있는데 운영물의
+  더 넓은 항목도 막지 않는 항목을 더한다. 운영물에만 있는 그 밖의 항목은 그대로 둔다
+- 고치기 전 내용을 `settings-claude.json.bak-sync` 로 남기고, 쓴 뒤 모양 검증을
+  한 번 더 돈다. deny 가 비게 되는 수정은 멈춘다
+- 쓰기만 하고 재기동은 하지 않는다. 적용은 다음 엔진 호출부터다
+
 `tools/new-bot.sh` 는 claude 봇을 만들 때 이 명령을 부른다. 다른 엔진은 아직
 본보기가 없다.
 
@@ -88,8 +98,15 @@ Keychains·Cookies·Application Support·Mail·Messages·Safari·Containers·
 Group Containers, `~/.mcp.json`, 자격 파일 이름 패턴, `.env*`.
 `~/.config`·`~/Library` 전체를 막으면 `~/Library/Caches/ms-playwright`,
 `~/.config/pw-session` 같은 작업 경로까지 거부돼 이 목록으로 좁혔다. 여기에 그 봇 자신의
-`credentials.json` 과 `engine/` 아래(엔진 자격과 이 settings 파일들)를 읽기·
-쓰기·고치기로 막고, `state.db` 와 `audit.jsonl` 은 쓰기·고치기만 막는다.
+`credentials.json` 을 읽기·쓰기·고치기로 막고, `engine/` 아래는 쓰기·고치기만
+막는다. `state.db` 와 `audit.jsonl` 도 쓰기·고치기만 막는다.
+
+**`engine/` 전체 읽기 차단은 2026-12-01 에 비밀값 파일만 막는 쪽으로 좁혔다.**
+그 전에는 봇이 자기 `settings-claude*.json` 과 `hooks/` 를 못 읽어, 무엇이 왜
+막혔는지 자기 설정으로 확인할 수 없었다. 경로를 읽는 `ls`, `cat` 같은 Bash 명령도
+같은 Read deny 에 걸려 거부된다. 지금 읽기를 막는 것은 이름에 `env` 가 든 파일
+(`langfuse.env` 와 그 백업)과 `engine/gemini-home/**`(엔진 홈 아래 `.claude.json`,
+`.gemini` 자격) 둘이다. 쓰기는 그대로 막으므로 봇이 자기 권한을 고칠 수는 없다.
 
 general 덧씌움은 `Bash`, `Edit`, `Write`, `NotebookEdit` 넷과
 `Read(~/.claude/**)` 를 막는다. trusted, operator_full 덧씌움은

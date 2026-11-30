@@ -439,8 +439,9 @@ class SelfConfigSection(PromptSection):
             f"- 페르소나 : {paths.persona}",
             f"- 프롬프트 덮어쓰기 : {paths.prompts}",
             (
-                f"- {paths.root / 'engine'} 아래는 엔진 권한 설정이라 읽기와 쓰기가 막혀 있다."
-                " 모델 설정은 거기 없다"
+                f"- {paths.root / 'engine'} 아래는 엔진 권한 설정이라 쓰기가 막혀 있다."
+                " settings 와 hooks 는 읽을 수 있고, 이름에 env 가 든 파일과 gemini-home 만"
+                " 비밀값이라 읽기도 막혀 있다. 모델 설정은 거기 없다"
             ),
             (
                 "- 재기동 : launchctl 로 자기 서비스를 내리지 않는다 (지금 턴이 끝나길 기다리며 교착된다)."

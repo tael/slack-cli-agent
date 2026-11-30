@@ -2,6 +2,8 @@
 """봇 상태 디렉터리에 엔진 settings 본보기를 깐다.
 
     tools/install-settings.py <봇이름> [--state-dir 경로] [--engine claude]
+    tools/install-settings.py <봇이름> --check   # 본보기와 운영물의 deny 차이
+    tools/install-settings.py <봇이름> --sync    # 운영물 deny 를 본보기에 맞춘다
 
 settings 는 운영물이라 저장소에 없다. 없으면 엔진이 빈 조각으로 돌아
 permissions.deny 가 하나도 안 걸린다. 그래서 설치물 쪽에 본보기를 두고
@@ -108,11 +110,22 @@ def install(
 #: 고쳐도 도는 봇에는 반영되지 않는다. 운영물에만 있는 항목은 조직이 더한 것과
 #: 구분이 안 되므로, 뺀 항목을 여기 적어 두고 check() 가 운영물에 남은 것을 보고한다.
 #: 본보기에서 deny 를 뺄 때 이 표에 함께 적는다.
+#: 항목에 __STATE__ 를 써도 된다. check() 와 sync() 가 운영물과 대조하기 전에
+#: 본보기와 같은 방식으로 치환한다.
 RETIRED: dict[str, dict[str, str]] = {
     "settings-claude.json": {
         "Read(~/.claude/**)": "2026-11-09 c6f8355f 소유자 밖 수준 덧씌움으로 옮김",
+        "Read(__STATE__/engine/**)": (
+            "2026-12-01 봇이 자기 settings·hooks 를 못 읽어 비밀값 파일만 막는 쪽으로 좁힘"
+        ),
     },
 }
+
+
+def retired_for(name: str, state_dir: Path, home: Path, retired: dict[str, dict[str, str]]) -> dict[str, str]:
+    """`__STATE__` 를 운영물 표기로 바꾼 뺀 항목 표."""
+    value = permission_path(state_dir, home)
+    return {substitute(entry, value): reason for entry, reason in retired.get(name, {}).items()}
 
 
 def _covered(entry: str, installed: list[str]) -> bool:
@@ -157,10 +170,61 @@ def check(
         for entry in (expected.get("permissions") or {}).get("deny") or []:
             if not _covered(entry, installed):
                 problems.append(f"{target} : 본보기에 있는데 없음 {entry}")
-        for entry, reason in retired.get(name, {}).items():
+        for entry, reason in retired_for(name, state_dir, home, retired).items():
             if entry in installed:
                 problems.append(f"{target} : 본보기에서 뺀 항목이 남음 {entry} ({reason})")
     return problems
+
+
+def sync(
+    state_dir: Path,
+    home: Path | None = None,
+    asset_dir: Path | None = None,
+    retired: dict[str, dict[str, str]] | None = None,
+) -> list[str]:
+    """운영물의 deny 를 지금 본보기에 맞춘다. 고친 내용을 줄 단위로 돌려준다.
+
+    install() 은 이미 있는 파일을 건너뛰므로 본보기 수정이 도는 봇에 닿지 않는다.
+    이 함수가 그 간격을 메운다. 하는 일은 둘뿐이다 — RETIRED 에 적힌 항목을 지우고,
+    본보기에 있는데 운영물에 없는 항목을 더한다. 운영물에만 있는 그 밖의 항목은
+    조직이 더한 것이라 그대로 둔다. deny 가 빈 목록이 되는 쓰기는 하지 않는다.
+    """
+    home = home or Path.home()
+    asset_dir = asset_dir or ASSET_DIR
+    retired = RETIRED if retired is None else retired
+    changes: list[str] = []
+    for name in ASSET_NAMES:
+        target = state_dir / "engine" / name
+        if not target.exists():
+            continue
+        document = json.loads(target.read_text(encoding="utf-8"))
+        permissions = document.get("permissions")
+        if not isinstance(permissions, dict) or not isinstance(permissions.get("deny"), list):
+            continue
+        deny: list[str] = list(permissions["deny"])
+        before = list(deny)
+        for entry in retired_for(name, state_dir, home, retired):
+            while entry in deny:
+                deny.remove(entry)
+                changes.append(f"{target} : 뺐다 {entry}")
+        expected = json.loads(render(asset_dir / name, state_dir, home))
+        for entry in (expected.get("permissions") or {}).get("deny") or []:
+            # 운영물의 더 넓은 항목이 이미 막는 것은 더하지 않는다 — check() 가
+            # 보고하지 않는 것과 같은 기준이다.
+            if not _covered(entry, deny):
+                deny.append(entry)
+                changes.append(f"{target} : 더했다 {entry}")
+        if deny == before:
+            continue
+        if not deny:
+            raise SystemExit(f"{target} : deny 가 비게 되는 수정이라 멈춘다")
+        backup = target.with_name(target.name + ".bak-sync")
+        backup.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+        permissions["deny"] = deny
+        target.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # 쓴 결과로 모양을 확인한다. 깨진 운영물은 기동을 멈추게 한다.
+        load_settings_file(target)
+    return changes
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -172,10 +236,21 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true",
         help="깔지 않고 본보기와 운영물의 deny 차이만 출력한다. 차이가 있으면 종료코드 1",
     )
+    parser.add_argument(
+        "--sync", action="store_true",
+        help="운영물의 deny 를 지금 본보기에 맞춘다. 뺀 항목을 지우고 빠진 항목을 더한다",
+    )
     args = parser.parse_args(argv)
     state_dir = (
         Path(args.state_dir).expanduser() if args.state_dir else Path.home() / f".{args.name}"
     )
+    if args.sync:
+        changes = sync(state_dir)
+        for line in changes:
+            print(line)
+        if not changes:
+            print(f"고칠 것 없음 : {state_dir / 'engine'}")
+        return 0
     if args.check:
         problems = check(state_dir)
         for line in problems:

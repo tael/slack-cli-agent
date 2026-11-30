@@ -248,6 +248,18 @@ class Test어긋남점검:
         결과 = install_settings.check(상태, home=tmp_path)
         assert 결과 == [f"{일반본} : 본보기에 있는데 없음 Read(~/.claude/**)"]
 
+    def test_상태경로가_든_뺀_항목도_보고한다(self, tmp_path: Path) -> None:
+        """RETIRED 항목에 __STATE__ 가 들면 운영물 표기로 바꿔 대조해야 한다 —
+        치환하지 않으면 운영물에 남은 `Read(~/.shinji/engine/**)` 를 못 본다."""
+        상태 = tmp_path / ".shinji"
+        install_settings.install(상태, home=tmp_path)
+        공통본 = 상태 / "engine" / 공통
+        문서 = json.loads(공통본.read_text(encoding="utf-8"))
+        문서["permissions"]["deny"].append("Read(~/.shinji/engine/**)")
+        공통본.write_text(json.dumps(문서), encoding="utf-8")
+        결과 = install_settings.check(상태, home=tmp_path)
+        assert any("뺀 항목이 남음 Read(~/.shinji/engine/**)" in 줄 for 줄 in 결과)
+
     def test_조직이_더한_항목과_더_넓은_항목은_보고하지_않는다(self, tmp_path: Path) -> None:
         상태 = tmp_path / ".shinji"
         install_settings.install(상태, home=tmp_path)
@@ -259,3 +271,68 @@ class Test어긋남점검:
         문서["permissions"]["deny"] += ["Read(~/.config/**)", "Read(//srv/company/**)"]
         공통본.write_text(json.dumps(문서), encoding="utf-8")
         assert install_settings.check(상태, home=tmp_path) == []
+
+
+class Test엔진디렉터리_읽기:
+    """봇이 자기 엔진 settings·hooks 를 읽어 확인할 수 있어야 한다. 비밀값은
+    이름에 env 가 든 파일과 gemini-home 에 있고, 그 둘만 막는다."""
+
+    def test_본보기는_엔진_읽기를_통째로_막지_않는다(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
+        assert "Read(__STATE__/engine/**)" not in deny
+        assert "Read(__STATE__/engine/*env*)" in deny
+        assert "Read(__STATE__/engine/gemini-home/**)" in deny
+
+    def test_엔진_쓰기는_그대로_막는다(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
+        assert "Write(__STATE__/engine/**)" in deny
+        assert "Edit(__STATE__/engine/**)" in deny
+
+
+class Test운영물맞춤:
+    """install() 이 기존 파일을 건너뛰므로 본보기 수정이 도는 봇에 닿지 않는다.
+    sync() 가 그 간격을 메운다."""
+
+    def _옛운영물(self, tmp_path: Path) -> tuple[Path, Path]:
+        상태 = tmp_path / ".shinji"
+        install_settings.install(상태, home=tmp_path)
+        공통본 = 상태 / "engine" / 공통
+        문서 = json.loads(공통본.read_text(encoding="utf-8"))
+        deny = [항목 for 항목 in 문서["permissions"]["deny"] if "engine/*env*" not in 항목]
+        deny = [항목 for 항목 in deny if "engine/gemini-home" not in 항목]
+        문서["permissions"]["deny"] = ["Read(~/.shinji/engine/**)", *deny]
+        공통본.write_text(json.dumps(문서, ensure_ascii=False), encoding="utf-8")
+        return 상태, 공통본
+
+    def test_뺀_항목을_지우고_빠진_항목을_더한다(self, tmp_path: Path) -> None:
+        상태, 공통본 = self._옛운영물(tmp_path)
+        고친것 = install_settings.sync(상태, home=tmp_path)
+        deny = load_settings_file(공통본)["permissions"]["deny"]
+        assert "Read(~/.shinji/engine/**)" not in deny
+        assert "Read(~/.shinji/engine/*env*)" in deny
+        assert "Read(~/.shinji/engine/gemini-home/**)" in deny
+        assert "Write(~/.shinji/engine/**)" in deny
+        assert any("뺐다" in 줄 for 줄 in 고친것) and any("더했다" in 줄 for 줄 in 고친것)
+        assert install_settings.check(상태, home=tmp_path) == []
+
+    def test_고치기_전_파일을_남긴다(self, tmp_path: Path) -> None:
+        상태, 공통본 = self._옛운영물(tmp_path)
+        install_settings.sync(상태, home=tmp_path)
+        백업 = 공통본.with_name(공통본.name + ".bak-sync")
+        assert "Read(~/.shinji/engine/**)" in json.loads(백업.read_text(encoding="utf-8"))["permissions"]["deny"]
+
+    def test_맞은_운영물은_건드리지_않는다(self, tmp_path: Path) -> None:
+        상태 = tmp_path / ".shinji"
+        install_settings.install(상태, home=tmp_path)
+        before = (상태 / "engine" / 공통).read_text(encoding="utf-8")
+        assert install_settings.sync(상태, home=tmp_path) == []
+        assert (상태 / "engine" / 공통).read_text(encoding="utf-8") == before
+        assert not (상태 / "engine" / (공통 + ".bak-sync")).exists()
+
+    def test_조직이_더한_항목은_남긴다(self, tmp_path: Path) -> None:
+        상태, 공통본 = self._옛운영물(tmp_path)
+        문서 = json.loads(공통본.read_text(encoding="utf-8"))
+        문서["permissions"]["deny"].append("Read(//srv/company/**)")
+        공통본.write_text(json.dumps(문서, ensure_ascii=False), encoding="utf-8")
+        install_settings.sync(상태, home=tmp_path)
+        assert "Read(//srv/company/**)" in load_settings_file(공통본)["permissions"]["deny"]
