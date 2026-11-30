@@ -768,7 +768,9 @@ def test_오너_턴에는_스스로_해결_규칙이_실린다() -> None:
 
     assert "터미널 명령" in OWNER_SELF_RESOLVE
     assert "승인을 묻지 않고" in OWNER_SELF_RESOLVE
-    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in OWNER_SELF_RESOLVE
+    prompts = Path(__file__).parents[2] / "src/slack_cli_agent/assets/prompts"
+    owner_note = (prompts / "owner_note.md").read_text(encoding="utf-8")
+    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in owner_note
     assert "삭제, 원격 반영" not in OWNER_SELF_RESOLVE
 
 

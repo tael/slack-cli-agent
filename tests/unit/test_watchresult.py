@@ -369,7 +369,7 @@ class Test안내문대로_띄우면_실패가_실패로_남는다:
     def test_검사를_여러_개_이어_붙이는_법이_안내에_있다(self) -> None:
         """파이프를 고쳐도 앞 검사의 실패는 마지막 검사가 성공하면 덮인다.
         안내문에 실패를 모으는 형태가 없으면 모델이 매번 다르게 쓴다."""
-        본문 = self.NOTE.read_text(encoding="utf-8")
+        본문 = self.NOTE.with_name("watch_background_rules.md").read_text(encoding="utf-8")
         assert "status=$((status" in 본문 or "|| status=1" in 본문
 
 

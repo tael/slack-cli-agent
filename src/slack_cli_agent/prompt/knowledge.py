@@ -189,7 +189,7 @@ class KnowledgeLoader:
             if self._learned_dir is not None
             else []
         )
-        documents += [dataclasses.replace(doc, learned=True) for doc in learned]
+        documents += [dataclasses.replace(_drop_learned_preamble(doc), learned=True) for doc in learned]
         documents += self._local_overlay(channel_slug)
         if self._defer_learn_lines and not chat:
             documents = [_defer_learn_lines(doc) for doc in documents]
@@ -278,6 +278,23 @@ class KnowledgeLoader:
 #: night does not reset every open session.
 LEARN_NOTE_COUNT = re.compile(r"\(학습 기록 \d+줄은 지침에서 뺐다")
 LEARN_NOTE_COUNT_FIXED = "(학습 기록 N줄은 지침에서 뺐다"
+
+
+#: The two lines the learner writes under its heading. They tell a person
+#: editing the file what it is; the model gains nothing from them.
+LEARNED_PREAMBLE_TAIL = "가 대화에서 확인한 것을 날짜와 함께 쌓는다."
+LEARNED_PREAMBLE_FIX = "틀린 것이 보이면 그 줄을 지우면 된다."
+
+
+def _drop_learned_preamble(doc: KnowledgeDocument) -> KnowledgeDocument:
+    lines = doc.text.split("\n")
+    kept = [
+        line for line in lines
+        if not (line.endswith(LEARNED_PREAMBLE_TAIL) or line == LEARNED_PREAMBLE_FIX)
+    ]
+    if len(kept) == len(lines):
+        return doc
+    return dataclasses.replace(doc, text="\n".join(kept))
 
 
 def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
