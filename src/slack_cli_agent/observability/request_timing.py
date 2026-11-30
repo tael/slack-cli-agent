@@ -114,7 +114,7 @@ class RequestTiming:
 
     @property
     def parts_sum(self) -> float:
-        return sum(getattr(self, key) for key in PART_KEYS)
+        return float(sum(getattr(self, key) for key in PART_KEYS))
 
     def as_audit_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {key: round(getattr(self, key), 2) for key in PART_KEYS}

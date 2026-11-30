@@ -13,8 +13,10 @@ possible to_blocks() returns None and the caller keeps the single markdown
 block.
 """
 
+from __future__ import annotations
 
 import re
+from typing import Any
 
 TABLE_CHAR_LIMIT = 10000   # 한 메시지의 표 칸 글자 합 상한
 TABLE_ROW_LIMIT = 100
@@ -33,14 +35,15 @@ _INLINE = re.compile(
 )
 
 
-def _is_row(line):
+def _is_row(line: str) -> bool:
     s = line.strip()
     return len(s) >= 2 and s.startswith("|") and s.endswith("|")
 
 
-def _split_row(line):
+def _split_row(line: str) -> list[str]:
     s = line.strip()[1:-1]
-    cells, cur, i = [], "", 0
+    cells: list[str] = []
+    cur, i = "", 0
     while i < len(s):
         ch = s[i]
         if ch == "\\" and i + 1 < len(s) and s[i + 1] == "|":
@@ -57,16 +60,17 @@ def _split_row(line):
     return cells
 
 
-def _text(t, bold=False):
-    el = {"type": "text", "text": t}
+def _text(t: str, bold: bool = False) -> dict[str, Any]:
+    el: dict[str, Any] = {"type": "text", "text": t}
     if bold:
         el["style"] = {"bold": True}
     return el
 
 
-def _cell(raw):
+def _cell(raw: str) -> dict[str, Any]:
     raw = _BR.sub("\n", raw)
-    els, pos = [], 0
+    els: list[dict[str, Any]] = []
+    pos = 0
     for m in _INLINE.finditer(raw):
         if m.start() > pos:
             els.append(_text(raw[pos:m.start()]))
@@ -91,7 +95,7 @@ def _cell(raw):
             "elements": [{"type": "rich_text_section", "elements": els}]}
 
 
-def _table_block(lines):
+def _table_block(lines: list[str]) -> tuple[dict[str, Any] | None, int]:
     rows = [_split_row(l) for l in lines if not _SEP.match(l.strip())]
     if not rows:
         return None, 0
@@ -99,7 +103,7 @@ def _table_block(lines):
     if ncol > TABLE_COL_LIMIT or len(rows) > TABLE_ROW_LIMIT:
         return None, 0
     chars = 0
-    out = []
+    out: list[list[dict[str, Any]]] = []
     for r in rows:
         r = r + [""] * (ncol - len(r))
         chars += sum(len(c) for c in r)
@@ -109,10 +113,10 @@ def _table_block(lines):
             "rows": out}, chars
 
 
-def to_blocks(text):
-    """표가 있으면 markdown 블록과 table 블록 목록을, 없거나 못 바꾸면 None 을 돌려준다."""
+def to_blocks(text: str) -> list[dict[str, Any]] | None:
+    """Markdown and table blocks when the text has a table; None when it has none or cannot be converted."""
     lines = text.split("\n")
-    segs = []          # ("md", [lines]) 또는 ("table", [lines])
+    segs: list[tuple[str, list[str]]] = []
     fenced = False
     i = 0
     found = False
@@ -120,7 +124,7 @@ def to_blocks(text):
         line = lines[i]
         if line.strip().startswith("```"):
             fenced = not fenced
-        # 표는 머리 행 다음 줄이 구분선일 때만 표로 본다.
+        # Only a header row followed by a separator line starts a table.
         if (not fenced and _is_row(line) and i + 1 < len(lines)
                 and _SEP.match(lines[i + 1].strip())):
             j = i + 2
@@ -137,7 +141,8 @@ def to_blocks(text):
         i += 1
     if not found:
         return None
-    blocks, tchars, mchars = [], 0, 0
+    blocks: list[dict[str, Any]] = []
+    tchars, mchars = 0, 0
     for kind, ls in segs:
         if kind == "table":
             blk, n = _table_block(ls)

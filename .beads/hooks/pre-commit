@@ -31,3 +31,12 @@ if command -v bd >/dev/null 2>&1; then
   if [ $_bd_exit -ne 0 ]; then exit $_bd_exit; fi
 fi
 # --- END BEADS INTEGRATION v1.2.2 ---
+
+# Type gate: src must stay free of mypy errors. Checks the working tree, not
+# only the staged copy.
+if git diff --cached --name-only --diff-filter=ACMR | grep -q '\.py$'; then
+  if ! uv run --no-sync mypy src; then
+    echo >&2 "mypy 오류가 있어 커밋을 막았다. 'uv run --no-sync mypy src' 로 확인 후 고친다"
+    exit 1
+  fi
+fi

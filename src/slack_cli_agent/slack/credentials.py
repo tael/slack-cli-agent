@@ -245,7 +245,8 @@ def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "
     from slack_sdk import WebClient  # lazy import so assembly tests don't need the SDK
 
     headers = {"Cookie": "d=" + cookie} if cookie else {}
-    return WebClient(token=token, headers=headers)
+    client: object = WebClient(token=token, headers=headers)
+    return client
 
 
 def resolver_for(profile: Profile, env: Mapping[str, str] | None = None) -> CredentialResolver:

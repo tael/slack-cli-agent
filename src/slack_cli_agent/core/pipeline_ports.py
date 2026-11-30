@@ -26,6 +26,8 @@ class AccessPolicyPort(Protocol):
 
     def is_full_authority(self, principal: Principal) -> bool: ...
 
+    def may_disclose_mechanism(self, principal: Principal) -> bool: ...
+
 
 class TranscriptPort(Protocol):
     def thread_transcript(
@@ -53,6 +55,8 @@ class PublisherPort(Protocol):
     def post_receipt(
         self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
     ) -> PostReceipt | None: ...
+
+    def update(self, channel: str, ts: str, text: str, rich: bool) -> list[str]: ...
 
 
 class ThreadLedgerPort(Protocol):
@@ -93,3 +97,5 @@ class ChannelLookupPort(Protocol):
 
 class ReactionPort(Protocol):
     def mark_processing(self, channel: str, ts: str) -> None: ...
+
+    def mark_done(self, channel: str, ts: str) -> None: ...

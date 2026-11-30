@@ -1058,9 +1058,10 @@ class RequestPipeline:
                 usage_names = self._footer_tool_usage(response, decision, workdir, start)
                 if usage_names is not None:
                     extra["tools_used"], extra["tools_blocked"] = usage_names
-                return self._publisher.apply_stats_footer(
+                footed: str = self._publisher.apply_stats_footer(
                     text, shown_model, rich, elapsed=elapsed, effort=effort, usage=response.usage,
                     **extra)
+                return footed
             # Elapsed goes on before the model line, so the two end up in the
             # same order as in the stats footer and the model-written copy the
             # line regex strips is still at the end when it runs.
@@ -2365,7 +2366,7 @@ class RequestPipeline:
             # The session the table counts. After a context reset or a
             # failed run it can differ from the row's session_id, and the
             # rollup subtracts within one session.
-            session = model_usage.session_id or decision.session_id
+            session = (model_usage.session_id if model_usage else None) or decision.session_id
             if session:
                 extra[MODEL_USAGE_SESSION_KEY] = session
         if failure:

@@ -20,6 +20,7 @@ share out of the text-only round trips.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -175,7 +176,7 @@ def pearson(xs: Sequence[float], ys: Sequence[float]) -> float | None:
     if var_x <= 0 or var_y <= 0:
         return None
     cov = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True))
-    return cov / (var_x * var_y) ** 0.5
+    return cov / math.sqrt(var_x * var_y)
 
 
 class StreamBreakdownCalculator:

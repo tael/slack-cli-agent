@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.channel_kind import is_direct_message_channel
@@ -39,6 +39,9 @@ from slack_cli_agent.render.splitter import (
     split_by_block_budget,
 )
 from slack_cli_agent.render.verifier import SplitVerifier
+
+if TYPE_CHECKING:
+    from slack_cli_agent.engine.base import Usage
 
 log = logging.getLogger(__name__)
 
@@ -153,7 +156,7 @@ class MessagePublisher:
         return cleaned + f"\n\n> 걸린 시간 : {elapsed:.0f}초"
 
     def apply_stats_footer(
-        self, body: str, model: str, rich: bool, *, elapsed, effort, usage,
+        self, body: str, model: str, rich: bool, *, elapsed: float | None, effort: str | None, usage: Usage | None,
         subagents: Sequence[str] | None = None,
         tools_used: Sequence[str] | None = None,
         tools_blocked: Sequence[str] | None = None,
@@ -173,7 +176,7 @@ class MessagePublisher:
             out += f"\n\n> 걸린 시간 : {elapsed:.0f}초"
         out += f"\n> 주 실행모델 : {model}" + (f" · {effort}" if effort else "")
         if usage is not None:
-            def k(n):
+            def k(n: int) -> str:
                 return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else (f"{n / 1_000:.0f}k" if n >= 1_000 else str(n))
             i, o = usage.input_tokens, usage.output_tokens
             made, read = usage.cache_creation_tokens, usage.cache_read_tokens

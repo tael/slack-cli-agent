@@ -1295,7 +1295,12 @@ class ModelClaimVerifier:
         return found[:3]
 
 
-def _run_killable(cmd, *, input, capture_output, text, timeout, env):  # noqa: A002 - subprocess.run's name
+def _run_killable(
+    cmd: Sequence[str], *,
+    input: str | None,  # noqa: A002 - subprocess.run's name
+    capture_output: bool, text: bool, timeout: float | None,
+    env: Mapping[str, str] | None,
+) -> subprocess.CompletedProcess[str]:
     """subprocess.run that kills the whole process group on timeout.
 
     subprocess.run kills only the direct child and leaves claude's own

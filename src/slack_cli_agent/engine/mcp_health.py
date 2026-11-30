@@ -84,7 +84,7 @@ def foreign_bot_skill_links(state_dir: os.PathLike[str] | str, home: str | None 
     home_dir = os.path.realpath(home or os.path.expanduser("~"))
     own = os.path.realpath(os.path.expanduser(str(state_dir)))
     root = os.path.join(own, "skills", "installed")
-    found = []
+    found: list[str] = []
     try:
         names = sorted(os.listdir(root))
     except OSError:

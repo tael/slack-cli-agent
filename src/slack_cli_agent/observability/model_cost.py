@@ -99,7 +99,9 @@ def _table(record: Mapping[str, Any]) -> dict[str, dict[str, Any]] | None:
     return out or None
 
 
-def _minus(cur: Mapping[str, Mapping[str, Any]], prev: Mapping[str, Mapping[str, Any]]):
+def _minus(
+    cur: Mapping[str, Mapping[str, Any]], prev: Mapping[str, Mapping[str, Any]],
+) -> dict[str, dict[str, Any]] | None:
     """cur - prev per model, or None when any count went down (the CLI
     started counting afresh, so cur is the row's own spend)."""
     delta: dict[str, dict[str, Any]] = {}

@@ -610,8 +610,8 @@ def channel_slug(channel: str, config: ChannelConfig | None) -> str:
 
 
 def _peer_turn_limit(value: object) -> int | None:
-    """channels.json peer_turn_limit : 없으면 None (기본값), 0 은 한도 끔, 양수는 그 값."""
-    if value is None or isinstance(value, bool):
+    """channels.json peer_turn_limit: None when absent or invalid, 0 turns the limit off, else the limit."""
+    if not isinstance(value, int | float | str) or isinstance(value, bool):
         return None
     try:
         n = int(value)

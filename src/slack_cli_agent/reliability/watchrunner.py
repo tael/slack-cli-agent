@@ -573,8 +573,9 @@ class WatchJobChecker:
             return body
         model = response.model_asked or response.model_actual or ""
         try:
-            return apply(body, model, channel_is_rich(config), elapsed=response.elapsed,
-                         effort=None, usage=response.usage)
+            footed: str = apply(body, model, channel_is_rich(config), elapsed=response.elapsed,
+                                effort=None, usage=response.usage)
+            return footed
         except Exception as exc:  # noqa: BLE001 - a footer must never drop the report
             log.warning("감시 보고 푸터 실패 : 작업 %d, %s", job.id, exc)
             return body
