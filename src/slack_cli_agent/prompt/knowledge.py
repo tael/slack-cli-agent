@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,17 +24,17 @@ WIKI_INDEX_MIRROR = "_위키목차.md"
 
 _SKIPPED_HEADER = (
     "# 지금 싣지 않은 주제별 지식\n\n"
-    "아래 파일은 이번 요청 낱말과 맞지 않아 싣지 않았다.\n"
-    "그 주제를 다루게 되면 파일을 직접 읽는다. 없는 것으로 답하지 않는다.\n\n"
+    "아래 파일은 이번 요청 낱말과 맞지 않아 싣지 않았다.\n\n"
 )
 #: Left out for lack of room, not for lack of relevance. Kept apart from
 #: _SKIPPED_HEADER because telling the model "this didn't match your words"
 #: about a file that did match would be a lie.
 BUDGET_OMITTED_HEADER = (
     "# 자리가 없어 싣지 못한 지식\n\n"
-    "아래 파일은 지침 상한에 걸려 이번에는 싣지 않았다.\n"
-    "그 주제를 다루게 되면 파일을 직접 읽는다. 없는 것으로 답하지 않는다.\n\n"
+    "아래 파일은 지침 상한에 걸려 이번에는 싣지 않았다.\n\n"
 )
+#: Said once after whichever of the two lists above are present.
+_NOT_LOADED_FOOTER = "싣지 않은 파일의 주제를 다루게 되면 파일을 직접 읽는다. 없는 것으로 답하지 않는다."
 _CHANNEL_HEADER = "# 이 채널의 지식\n\n앞에 적힌 것과 다르게 적힌 항목이 있으면 여기를 따른다.\n\n"
 #: A per-bot channel rule that the knowledge mirror must not overwrite. The
 #: mirror copies a sibling bot's `knowledge/` over this bot's every night, so a
@@ -273,11 +272,13 @@ class KnowledgeLoader:
         return [w.strip().lower() for w in body.split(",") if w.strip()]
 
 
-#: The line count in the deferred-learning note. SystemPromptComposer's
-#: fingerprint replaces it with a fixed value so one learned line added at
-#: night does not reset every open session.
-LEARN_NOTE_COUNT = re.compile(r"\(학습 기록 \d+줄은 지침에서 뺐다")
-LEARN_NOTE_COUNT_FIXED = "(학습 기록 N줄은 지침에서 뺐다"
+#: Start of the per-document note that replaces the learner lines.
+_DEFER_NOTE_PREFIX = "(학습 기록 생략: "
+#: Full explanation of the note, written once when any document carries it.
+_DEFER_NOTE_EXPLAIN = (
+    "(학습 기록은 지침에서 뺐다. '학습 기록 생략' 이 붙은 문서의 과거 정정이 필요하면 "
+    "그 경로의 파일에서 키워드와 'learn:' 을 Grep 으로 찾는다.)"
+)
 
 
 #: The two lines the learner writes under its heading. They tell a person
@@ -307,10 +308,7 @@ def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
         return doc
     # No line count: a learned line added at night changed the number and with
     # it the system prompt, so every new thread rewrote the whole cached block.
-    note = (
-        "\n(학습 기록은 지침에서 뺐다. 이 주제의 과거 정정이 필요하면 "
-        f"Grep 으로 {doc.path} 에서 키워드와 'learn:' 을 찾는다.)\n"
-    )
+    note = f"\n{_DEFER_NOTE_PREFIX}{doc.path} 에서 'learn:' Grep)\n"
     return dataclasses.replace(doc, text="\n".join(kept).rstrip() + "\n" + note)
 
 
@@ -334,10 +332,14 @@ def _render(
     for i, doc in enumerate(kept):
         first_learned = doc.learned and not any(d.learned for d in kept[:i])
         parts.append(_LEARNED_HEADER + doc.text if first_learned else doc.text)
+    if any(_DEFER_NOTE_PREFIX in doc.text for doc in kept):
+        parts.append(_DEFER_NOTE_EXPLAIN)
     if skipped:
         parts.append(_SKIPPED_HEADER + _name_lines(skipped))
     if omitted:
         parts.append(BUDGET_OMITTED_HEADER + _name_lines([doc.path for doc in omitted]))
+    if skipped or omitted:
+        parts.append(_NOT_LOADED_FOOTER)
     return "\n\n".join(parts).strip()
 
 
