@@ -598,6 +598,21 @@ def main(argv: list[str]) -> int:
                 "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
                 "decision": final.action, "decide_sec": elapsed, **figurative_log,
             }, name="finish-hook-figurative.jsonl")
+        if final.findings:
+            # audit 에는 차단 건수만 남아서 어느 판정이 턴을 되돌렸는지 알 수
+            # 없었다. 이름을 남겨 다음 지연 조사가 대상을 고를 수 있게 한다.
+            # 줄이 없는 턴 = 어떤 판정도 지적하지 않은 턴이다. 파일이 안 커지는
+            # 것을 고장으로 읽지 않는다. 이 코드가 돌았는지는 차단된 턴 뒤에
+            # 줄이 생기는지로 확인한다 — names 가 빈 줄이 나오면 그것이 결함이다.
+            # 특정 이름이 늘면 그 판정의 조건을 먼저 본다.
+            _log_verify(state_dir, {
+                "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "session": str(session_id or ""),
+                "decision": final.action,
+                "names": [f.name for f in final.findings],
+                "block_count": block_count,
+                "decide_sec": elapsed,
+            }, name="finish-hook-blocks.jsonl")
         if decision.action == "block" and count_path is not None:
             _write_count(count_path, block_count + 1)
             _record_verify_block(verify_count_path, decision, verify_block_count)
