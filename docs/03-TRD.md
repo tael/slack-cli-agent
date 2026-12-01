@@ -547,7 +547,7 @@ class AccessPolicy:
 회사 전용 조건은 `AccessExtension` 으로 플러그인이 붙인다.
 
 **소유자 하한 규칙을 `effort_for` 가 유지한다.** 채널값이 소유자 하한보다
-낮으면 하한으로 올린다. 프롬프트에 `ultrathink` 가 있으면 올린다.
+낮으면 하한으로 올린다. 프롬프트는 영향을 주지 않는다.
 
 ### 3.7 SystemPromptComposer
 

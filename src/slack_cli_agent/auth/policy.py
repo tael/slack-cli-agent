@@ -173,14 +173,16 @@ class AccessPolicy:
             return config.model
         return default
 
-    def effort_for(self, principal: Principal, prompt: str) -> str:
-        """'ultrathink' in the prompt bumps effort to high. Otherwise uses
-        the channel's value, except the owner never drops below
+    def effort_for(self, principal: Principal) -> str:
+        """Uses the channel's value, except the owner never drops below
         OWNER_EFFORT_MIN — a channel's setting caps other users but never
         lowers the owner's.
+
+        The prompt has no say. An `ultrathink` in it used to raise the level
+        to high; the word already asks the model for deeper reasoning on that
+        turn through Claude Code's own in-context instruction, so lifting the
+        effort level on top of it only added latency.
         """
-        if prompt and "ultrathink" in prompt.lower():
-            return "high"
         config = self._channels.get(principal.channel)
         level = config.effort if (config and config.effort in EFFORT_LEVELS) else DEFAULT_EFFORT
         if principal.trust is TrustLevel.OWNER and (

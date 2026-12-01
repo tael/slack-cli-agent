@@ -1549,7 +1549,7 @@ class Application:
             session_id=None,
             resume=False,
             model=self.access_policy.model_for(principal),
-            effort=self.access_policy.effort_for(principal, prompt),
+            effort=self.access_policy.effort_for(principal),
             workdir=workdir,
             # readonly: the check only looks. Owner extras and Skill would let
             # this turn start new work, which `watch_check_prompt` forbids.
@@ -1633,9 +1633,7 @@ class Application:
             session_id=None,
             resume=False,
             model=self.access_policy.model_for(principal),
-            # The condition, not the prompt: the prompt carries thread text,
-            # and a participant's "ultrathink" would raise the effort.
-            effort=self.access_policy.effort_for(principal, job.condition),
+            effort=self.access_policy.effort_for(principal),
             workdir=workdir,
             tools=no_tools,
             requirements=self.execution_policy.requirements_for(
@@ -1779,9 +1777,7 @@ class Application:
             session_id=None,
             resume=False,
             model=self.access_policy.model_for(principal),
-            # Not the prompt: it carries the source question and thread replies,
-            # and a third party's "ultrathink" would raise the effort.
-            effort=self.access_policy.effort_for(principal, ""),
+            effort=self.access_policy.effort_for(principal),
             workdir=self._profile.work_root,
             tools=tools,
             requirements=self.execution_policy.requirements_for(config=config, tools=tools),
