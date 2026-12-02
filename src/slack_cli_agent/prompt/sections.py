@@ -931,6 +931,15 @@ def flow_applies(tier: str, *, chat: bool, aside: bool = False) -> bool:
 #: Slot in flow_note.md where the delegation lines go (flow_delegation_note.md).
 FLOW_DELEGATION_SLOT = "FLOW_DELEGATION"
 
+#: Step 3 lines for a turn without subagents. A delegating turn gets
+#: flow_delegation_note.md in their place, so the main is never told both to
+#: run every branch itself and to hand branches to workers.
+FLOW_MAIN_ONLY_LINES = (
+    "- 의존이 없는 갈래는 한 응답에서 함께 시작한다. 갈래마다 2단계에서 정한 도구로 부른다\n"
+    "- 조회는 병렬로 돌리고 쓰기는 한 흐름에 둔다. 같은 파일에 두 갈래가 쓰지 않게 한다\n"
+    "- 갈래는 메인이 도구 호출을 묶어 부른다\n"
+)
+
 
 _SUBAGENT_NAME = re.compile(r'subagent_type="(\w+)"')
 
@@ -954,7 +963,7 @@ class FlowSection(PromptSection):
 
     The note tells the model to follow the `[작업 순서]`
     plan the engine makes (guard/plan_start) and plan_gate injects, and hands
-    a branch of 3+ calls to Agent(subagent_type="lookup"|"analyst") -- the
+    every branch of a request that needs more than one call to Agent(subagent_type="lookup"|"analyst") -- the
     delegation lines (flow_delegation_note.md) only on a turn whose tool list
     has Agent or Task (ctx.delegation). The pipeline turns both hooks on with
     the same flow_applies.
@@ -974,8 +983,11 @@ class FlowSection(PromptSection):
         note = library.text("FLOW_NOTE")
         # The slot takes its whole line. A state-dir flow_note.md without the
         # slot keeps its own text.
-        lines = library.text("FLOW_DELEGATION_NOTE").rstrip("\n") + "\n" if ctx.delegation else ""
-        if lines and ctx.workers:
+        lines = (
+            library.text("FLOW_DELEGATION_NOTE").rstrip("\n") + "\n"
+            if ctx.delegation else FLOW_MAIN_ONLY_LINES
+        )
+        if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
