@@ -33,7 +33,7 @@ TAIL_BYTES = 600_000
 
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch"})
 MCP_READ = re.compile(
-    r"(query|search|get|list|read|fetch|history|replies|permalink|status)", re.IGNORECASE,
+    r"(query|search|get|list|read|fetch|history|replies|permalink|status|count)", re.IGNORECASE,
 )
 BASH_WRITE = re.compile(
     r"(restart|\brm\s|\bmv\s|git (commit|push)|-X\s*(POST|PUT|DELETE|PATCH)|>\s*[^&/]"
@@ -52,7 +52,7 @@ MESSAGE_HEAD = (
     "파일 여러 개, 로그와 설정, 여러 집계는 한 응답에 묶는다. "
 )
 #: Only where AGENT_DELEGATION is set.
-MESSAGE_DELEGATION = "갈래가 셋 이상이면 Agent 를 한 응답에서 함께 띄운다. "
+MESSAGE_DELEGATION = "갈래가 둘 이상이면 Agent 를 한 응답에서 함께 띄운다. "
 MESSAGE_TAIL = "앞 결과가 있어야 다음을 정할 수 있는 조회만 순서대로 둔다."
 MESSAGE = MESSAGE_HEAD + MESSAGE_TAIL
 

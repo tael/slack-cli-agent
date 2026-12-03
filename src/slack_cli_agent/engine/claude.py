@@ -54,6 +54,7 @@ from ..guard import finish_hook, plan_start, plan_steps
 from ..guard.posttool import parallel_nudge
 from ..guard.pretool import (
     browser_route_guard,
+    delegation_guard,
     install_guard,
     plan_gate,
     repeat_guard,
@@ -388,6 +389,10 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # additionalContext; never denies. Only on turns the
                     # pipeline set PLAN_GATE for (guard/pretool/plan_gate).
                     {"type": "command", "command": _hook_command(plan_gate.HOOK_SCRIPT)},
+                    # Denies a direct external lookup the plan gave a worker, and a
+                    # long run of direct lookups after the workers came back
+                    # (guard/pretool/delegation_guard). Delegating turns only.
+                    {"type": "command", "command": _hook_command(delegation_guard.HOOK_SCRIPT)},
                     # Step ledger approval gate (guard/plan_steps): denies tools past an
                     # unapproved approval step and the browser's --approved flag.
                     {"type": "command", "command": _hook_command(plan_steps.HOOK_SCRIPT) + " --gate"},

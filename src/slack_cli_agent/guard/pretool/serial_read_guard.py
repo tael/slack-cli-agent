@@ -76,8 +76,8 @@ REASON_HEAD = (
 )
 #: Only where AGENT_DELEGATION is set (the turn's tool list has Agent or Task).
 REASON_DELEGATION = (
-    "도구 호출 3회 이상이 드는 갈래는 "
-    "Agent(subagent_type=\"lookup\")에 범위, 목표, 금지 조건, 반환 형식을 적어 맡겨라. "
+    "남은 갈래는 Agent(subagent_type=\"lookup\") 같은 작업자에게 맡기고 "
+    "지시문에 범위, 목표, 금지 조건, 반환 형식을 적어라. "
 )
 REASON_TAIL = "앞 결과가 꼭 필요하면 같은 호출을 그대로 다시 불러라."
 #: Callers match denied results on MARKER, which every variant starts with.
