@@ -304,3 +304,48 @@ class TestSyncTasksEnv:
         env = ClaudeEnvironmentPolicy("shinji").build(
             {"PATH": "/bin", "HOME": "/tmp", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "0"})
         assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+
+
+class TestPlanWaitOnDelegation:
+    """A delegating turn's first tool call waits for a pending plan."""
+
+    def _setup(self, tmp_path, monkeypatch, delegation: bool):
+        import json as _json
+
+        from slack_cli_agent.guard.pretool import plan_gate as pg
+
+        transcript = tmp_path / "t.jsonl"
+        transcript.write_text("")
+        monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
+        if delegation:
+            monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
+        else:
+            monkeypatch.delenv(pg.AGENT_DELEGATION_ENV, raising=False)
+        path = pg.plan_path(str(transcript))
+        clock = {"t": 1000.0}
+        path.write_text(_json.dumps({"status": "pending", "started_at": clock["t"]}))
+        ready = {
+            "status": "ok", "type": "branch", "finished_at": clock["t"],
+            "branches": [
+                {"goal": "a", "source": "x", "depends_on": [], "delegate": "lookup", "returns": "n"},
+                {"goal": "b", "source": "y", "depends_on": [], "delegate": "lookup", "returns": "n"},
+            ],
+        }
+
+        def sleep(sec: float) -> None:
+            clock["t"] += sec
+            if clock["t"] >= 1003.0:
+                path.write_text(_json.dumps(ready))
+
+        return pg, str(transcript), sleep, (lambda: clock["t"])
+
+    def test_위임_턴은_계획을_기다려_Agent_호출을_싣는다(self, tmp_path, monkeypatch) -> None:
+        pg, transcript, sleep, clock = self._setup(tmp_path, monkeypatch, delegation=True)
+        verdict, context = pg.decide({"transcript_path": transcript}, now=clock(), sleep=sleep, clock=clock)
+        assert verdict == "inject"
+        assert 'Agent(subagent_type="lookup"' in context
+
+    def test_위임이_없는_턴은_기다리지_않는다(self, tmp_path, monkeypatch) -> None:
+        pg, transcript, sleep, clock = self._setup(tmp_path, monkeypatch, delegation=False)
+        verdict, _ = pg.decide({"transcript_path": transcript}, now=clock(), sleep=sleep, clock=clock)
+        assert verdict == "pending"

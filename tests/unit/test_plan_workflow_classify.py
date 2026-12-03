@@ -389,7 +389,7 @@ class TestRegistryCandidates:
 #: 지침을 고치는 변경이면 이 값을 의도해서 바꾼다.
 GOLDEN = {
     "owner-chat": "3f98fdef615304e964a90103221d2bfa4d928b9ee50d27035e3e8906f861dc6b",
-    "owner-work": "d46f5c6afe6ab56bc3cc5fa50a527dae89c0edafb39a650f141c2601173115a8",
+    "owner-work": "ef1b4b7bf1f2143777fa78ccb5f44583aa585159622fb3ddf3cf7cd3198743d4",
     "read-work": "0914ad4999efd89722ea6a9f04c58c9f409d84ccd0eceacacff0fd8faa7c82ff",
 }
 

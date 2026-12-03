@@ -50,6 +50,12 @@ INJECT_TAIL_DELEGATION = (
     "다섯 항목으로 맡긴다\n"
 )
 FORCE_PARALLEL_ENV = "SCA_PLAN_FORCE_PARALLEL"
+#: How long the first tool call of a delegating turn waits for a pending
+#: plan. The main otherwise starts its own lookups before the plan arrives
+#: (planner p50 12.4s, p90 18.7s over 143 turns) and never hands
+#: those branches to workers. Below the 30s PreToolUse hook timeout.
+PLAN_WAIT_SEC = 25.0
+PLAN_WAIT_STEP_SEC = 0.5
 #: One branch has nothing to run beside it.
 FORCE_PARALLEL_MIN = 2
 #: Written as the calls to make, not as advice.
@@ -375,7 +381,24 @@ def _read_plan(path: Path, now: float) -> dict[str, Any] | None:
     return plan
 
 
-def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
+def _wait_plan(
+    path: Path, plan: dict[str, Any], sleep: Any, clock: Any,
+) -> dict[str, Any]:
+    """Polls a pending plan until it settles or PLAN_WAIT_SEC passes."""
+    deadline = clock() + PLAN_WAIT_SEC
+    while plan.get("status") == "pending" and clock() < deadline:
+        sleep(PLAN_WAIT_STEP_SEC)
+        fresh = _read_plan(path, clock())
+        if fresh is None:
+            break
+        plan = fresh
+    return plan
+
+
+def decide(
+    data: dict[str, Any], now: float | None = None,
+    sleep: Any = time.sleep, clock: Any = time.time,
+) -> tuple[str, str]:
     """(verdict, context). Only verdict ``inject`` carries context."""
     if threshold_from_env() <= 0:
         return "off", ""
@@ -386,13 +409,16 @@ def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
     transcript = data.get("transcript_path")
     if not transcript:
         return "no_transcript", ""
-    plan = _read_plan(plan_path(transcript), time.time() if now is None else now)
+    path = plan_path(transcript)
+    plan = _read_plan(path, time.time() if now is None else now)
     if plan is None:
         return "no_plan", ""
+    delegation = delegation_from_env()
+    if plan.get("status") == "pending" and delegation and not injected_path(transcript).exists():
+        plan = _wait_plan(path, plan, sleep, clock)
     status = plan.get("status")
     if status == "pending":
         return "pending", ""
-    delegation = delegation_from_env()
     steps = steps_text(transcript, plan if status == "ok" else None, delegation)
     if status != "ok":
         if steps and _claim_flag(transcript, ""):
@@ -419,7 +445,8 @@ def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
         pass
     finally:
         os.close(fd)
-    body = render_compact(plan) if compact else render(plan, delegation, force_parallel_from_env(), intake)
+    force = force_parallel_from_env() or delegation
+    body = render_compact(plan) if compact else render(plan, delegation, force, intake)
     return "inject", "\n\n".join(part for part in (body, steps) if part)
 
 

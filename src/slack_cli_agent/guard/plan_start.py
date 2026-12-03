@@ -362,7 +362,7 @@ _PLANNER_HEAD = (
     "- depends_on : 먼저 끝나야 하는 갈래 번호(1부터). 없으면 빈 배열\n"
 )
 _DELEGATE_WITH_WORKERS = (
-    "- delegate : 도구 호출이 3회 이상 들 갈래만 작업자에게 맡긴다. 그보다 작으면 none. "
+    "- delegate : 요청 전체가 조회 1회로 끝날 때만 none 으로 적는다. 그 밖의 갈래는 모두 작업자에게 맡긴다. "
     "lookup 파일·웹 조회, analyst git·gh·집계 실행, probe 봇 로그·세션·트레이스·state, "
     "slack 슬랙 읽기, coder 저장소 코드 수정, vault 볼트 노트, writer 긴 문서 초안, "
     "verifier 낸 결론 재대조\n"
