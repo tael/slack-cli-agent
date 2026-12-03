@@ -13,4 +13,6 @@ both hooks agree on what a lookup is. plan_gate also runs for every tool,
 but only does anything on a turn whose engine env carries PLAN_GATE.
 vendor_path_guard runs for every tool as well -- Read, Grep and Glob reach a
 vendored dependency path (venv, site-packages, node_modules) without a shell.
+delegation_guard runs for every tool on a delegating turn with a plan: it
+denies the main's direct external lookups the plan gave a worker.
 """
