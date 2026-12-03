@@ -367,6 +367,9 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # The turn's tool list has Agent or Task, so guard hooks and the
         # planner may name the profile's subagents.
         "AGENT_DELEGATION",
+        # guard/pretool/delegation_guard: "0" turns the delegation guard off
+        # for this bot only.
+        "SCA_DELEGATION_GUARD",
         # guard/plan_start: planner model override (default haiku).
         "SCA_PLAN_MODEL",
         # guard/plan_start: JSON {workflow id: description} the planner
