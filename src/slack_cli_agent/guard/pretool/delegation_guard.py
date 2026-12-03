@@ -53,6 +53,9 @@ HOOK_SCRIPT = Path(__file__).resolve()
 #: Start of every denial reason; a denied call's tool_result carries it.
 MARKER = "[위임 갈래]"
 
+#: Per-bot off switch: "0" disables the guard (other values or absent: on).
+GUARD_ENV = "SCA_DELEGATION_GUARD"
+
 #: Direct lookups allowed after the first Agent call.
 VERIFY_BUDGET = 2
 #: Responses with a denial in one request after which every call goes through.
@@ -168,6 +171,11 @@ def _env_int(name: str, default: int) -> int:
 def decide(
     data: dict[str, Any], sleep: Any = time.sleep, clock: Any = time.time,
 ) -> tuple[str, dict[str, Any] | None]:
+    # SCA_DELEGATION_GUARD=0 turns this guard off for one bot without touching
+    # PLAN_GATE (the plan injection stays). 2026-12-03 owner order: the guard
+    # denied a post-write notion-fetch and a single permalink read.
+    if os.environ.get(GUARD_ENV, "").strip() == "0":
+        return "off", None
     if plan_gate.threshold_from_env() <= 0 or not plan_gate.delegation_from_env():
         return "off", None
     if data.get("agent_id"):
