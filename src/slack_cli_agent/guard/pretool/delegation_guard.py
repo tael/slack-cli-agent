@@ -17,8 +17,9 @@ within the current request:
   allowed (spot-checking a worker's figure against its source). The next one
   is denied with a reason telling the main to hand what is left to a worker.
 
-Escape hatch: after ``MAX_DENIALS`` denials in one request every call goes
-through, so a turn the plan does not fit cannot be stuck.
+Escape hatch: after ``MAX_DENIALS`` responses with a denial in one request
+every call goes through, so a turn the plan does not fit cannot be stuck.
+Hook feedback lines (Stop hook feedback) do not start a new request.
 
 Local reads (Read, Grep, Glob, Bash) are never judged: the main reads its own
 knowledge files and converts timestamps without a worker. A worker's own
@@ -54,7 +55,7 @@ MARKER = "[위임 갈래]"
 
 #: Direct lookups allowed after the first Agent call.
 VERIFY_BUDGET = 2
-#: Denials in one request after which every call goes through.
+#: Responses with a denial in one request after which every call goes through.
 MAX_DENIALS = 2
 
 AGENT_TOOLS = frozenset({"Agent", "Task"})
@@ -86,15 +87,21 @@ def delegated_branches(plan: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _uses_before(responses: list[Response], tool_use_id: str | None) -> list[Use]:
-    """This request's tool uses that came before the call being judged."""
-    before: list[Use] = []
-    for response in responses:
-        for use in response.uses:
-            if tool_use_id and use.tool_use_id == tool_use_id:
-                return before
-            before.append(use)
-    return before
+def _split(responses: list[Response], tool_use_id: str | None) -> tuple[list[Response], list[Use]]:
+    """(earlier responses, uses of the current response before this call).
+    Without a match every response counts as earlier."""
+    for index, response in enumerate(responses):
+        ids = [u.tool_use_id for u in response.uses]
+        if tool_use_id and tool_use_id in ids:
+            return responses[:index], response.uses[:ids.index(tool_use_id)]
+    return responses, []
+
+
+def request_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drops the user lines Claude Code writes for hook feedback (isMeta,
+    such as "Stop hook feedback:"). They are not a new request, and taking
+    them for one would forget the Agent calls the main already made."""
+    return [r for r in records if not (r.get("type") == "user" and r.get("isMeta"))]
 
 
 def judge(
@@ -115,9 +122,11 @@ def judge(
         or not delegated_branches(plan)
     ):
         return "no_plan"
-    before = _uses_before(responses, tool_use_id)
-    if sum(1 for u in before if u.denied) >= max_denials:
+    earlier, siblings = _split(responses, tool_use_id)
+    # A denied batch counts once: its calls are denied together.
+    if sum(1 for r in earlier if any(u.denied for u in r.uses)) >= max_denials:
         return "exhausted"
+    before = [u for r in earlier for u in r.uses] + siblings
     first_agent = next(
         (i for i, u in enumerate(before) if u.name in AGENT_TOOLS and not u.denied), None,
     )
@@ -175,7 +184,7 @@ def decide(
     if plan is not None and plan.get("status") == "pending" and not plan_gate.injected_path(transcript).exists():
         plan = plan_gate._wait_plan(path, plan, sleep, clock)
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
-    responses = responses_since_prompt(_read_records(Path(transcript)), MARKER)
+    responses = responses_since_prompt(request_records(_read_records(Path(transcript))), MARKER)
     verdict = judge(responses, data.get("tool_use_id"), name, tool_input, plan, budget)
     return verdict, plan
 

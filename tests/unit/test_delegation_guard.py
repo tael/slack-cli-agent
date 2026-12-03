@@ -97,6 +97,27 @@ class Test판정:
         log.call(JIRA, denied=dg.MARKER)
         assert log.judge(SNOW, _plan()) == "exhausted"
 
+    def test_한_응답에_묶은_직접조회는_모두_거부한다(self) -> None:
+        log = _Log()
+        log.records.append({"type": "assistant", "message": {"id": "mx", "content": [
+            {"type": "tool_use", "id": f"s{i}", "name": SNOW, "input": {"i": i}} for i in range(3)
+        ]}})
+        log.records.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"s{i}", "content": f"{dg.MARKER} 거부"} for i in range(2)
+        ]}})
+        responses = responses_since_prompt(log.records, dg.MARKER)
+        assert dg.judge(responses, "s2", SNOW, {}, _plan()) == "deny_first"
+
+    def test_훅_피드백_줄은_새_요청으로_보지_않는다(self) -> None:
+        log = _Log()
+        log.call("Agent")
+        log.call(JIRA)
+        log.call(JIRA)
+        feedback = {"role": "user", "content": "Stop hook feedback:\n근거 없음"}
+        log.records.append({"type": "user", "isMeta": True, "message": feedback})
+        records = dg.request_records(log.records)
+        assert dg.judge(responses_since_prompt(records, dg.MARKER), "new", SNOW, {}, _plan()) == "deny_budget"
+
     def test_같은_응답의_앞선_Agent_도_센다(self) -> None:
         log = _Log()
         log.records.append({"type": "assistant", "message": {"id": "mx", "content": [
