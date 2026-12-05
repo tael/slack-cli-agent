@@ -949,7 +949,9 @@ class TestVerifyBlockCap:
         text = finish_review._verify_guidance("문장")
 
         assert "주장을 줄이거나 다른 추측으로 바꾸는 것으로 조회를 대신하지 않는다" not in text
-        assert "필요 없는 해석이나 부연이면 조회하지 않고 지운다" in text
+        assert "필요 없는 해석이나 부연이면 조회하지 않고 지운다" not in text
+        assert text.index("직접 조회해 확정한다") < text.index("지운다")
+        assert "질문에 필요 없는 해석이나 부연만 지운다" in text
         assert "근거 없는 사실 단정을 남겨도 된다는 뜻이 아니다" in text
 
 
