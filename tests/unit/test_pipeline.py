@@ -406,6 +406,7 @@ def build_pipeline(
     request_timing: Any = None,
     post_corrector: Any = None,
     figurative_env: Any = None,
+    blocked_selfheal: Any = None,
 ):
     access = FakeAccessPolicy()
     transcript = FakeTranscriptBuilder()
@@ -477,6 +478,9 @@ def build_pipeline(
         extra_kwargs["spawn"] = lambda fn: fn()
     if figurative_env is not None:
         extra_kwargs["figurative_env"] = figurative_env
+    if blocked_selfheal is not None:
+        extra_kwargs["blocked_selfheal"] = blocked_selfheal
+        extra_kwargs["spawn"] = lambda fn: fn()
     extra_kwargs.setdefault(
         "watch_results",
         WatchResultReader((tmp_path or Path("/tmp")) / ".watch-out"),
@@ -3267,3 +3271,28 @@ class Test종결답:
 
         assert 큐.closed == []
         assert [e["condition"] for e in 큐.enqueued] == ["배포 완료 여부"]
+
+
+class Test차단도구셀프해소훅:
+    """_report_blocked_tools: 턴이 끝나면 세션·채널·시각을 콜백에 넘긴다."""
+
+    def test_세션이_있으면_콜백을_부른다(self, tmp_path: Path) -> None:
+        calls: list[tuple] = []
+        pipeline, _ = build_pipeline(
+            responses=[ok_response(body="답변입니다", session_id="sess-1")],
+            tmp_path=tmp_path,
+            blocked_selfheal=lambda *a: calls.append(a),
+        )
+        pipeline.handle(make_ctx())
+        assert len(calls) == 1
+        engine, session, _workdir, _start, channel, ts = calls[0]
+        assert engine == "fake-engine"
+        assert session == "sess-1"
+        assert channel == "C1"
+        assert ts == "1700000001.000100"
+
+    def test_콜백_없으면_아무_일도_없다(self, tmp_path: Path) -> None:
+        pipeline, _ = build_pipeline(
+            responses=[ok_response(body="답변입니다", session_id="sess-1")], tmp_path=tmp_path,
+        )
+        assert pipeline.handle(make_ctx()).ok is True
