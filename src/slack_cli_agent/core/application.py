@@ -69,6 +69,7 @@ from ..engine.runner import (
 from ..engine.switcher import EngineSwitcher
 from ..engine.tool_selection import ToolSelection
 from ..engine.transcript import (
+    BlockedToolCall,
     SessionTranscriptReader,
     TranscriptReaderRegistry,
 )
@@ -104,6 +105,10 @@ from ..learning.render import ProposalRenderer
 from ..learning.schedule import DailyBatchSchedule
 from ..observability.app_snapshot import ApplicationSnapshotSource
 from ..observability.audit import AuditLog, IncidentKind
+from ..observability.blocked_selfheal import (
+    OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
+)
+from ..observability.blocked_selfheal import BlockedToolSelfHeal, HealOutcome
 from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
 from ..observability.model_cost import record_engine_spend
 from ..observability.notices import NoticeCatalog
@@ -1067,6 +1072,7 @@ class Application:
                 turn_tools=self._turn_tool_names,
                 turn_subagents=self._turn_subagent_names,
                 turn_tool_usage=self._turn_tool_usage,
+                blocked_selfheal=self._selfheal_blocked_tools,
                 watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
                 # Workflow classification in the plan file lands in the request
                 # row (record only).
@@ -2513,6 +2519,64 @@ class Application:
         """(called, blocked) tool names of the turn. None from non-Claude readers."""
         find = getattr(self._footer_reader(engine, workdir), "turn_tool_usage", None)
         return find(session_id, since_ts) if find else None
+
+    def _turn_blocked_calls(
+        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
+    ) -> tuple[BlockedToolCall, ...] | None:
+        """Blocked tool calls of the turn with input and reason. None from non-Claude readers."""
+        find = getattr(self._footer_reader(engine, workdir), "turn_blocked_calls", None)
+        return find(session_id, since_ts) if find else None
+
+    def _blocked_selfheal_service(self) -> BlockedToolSelfHeal | None:
+        """The self-heal service, or None when off. Rebuilt per turn so a
+        channels.json edit (owner_only) takes effect without a restart; the
+        dedup state lives in a file, so a fresh instance still sees prior
+        alerts. Gated on the troubleshoot channel being owner-only, as the
+        alert can quote request-derived tool input (same rule as slow_report)."""
+        if os.environ.get(BLOCKED_SELFHEAL_OFF_ENV, "").strip() == "0":
+            return None
+        channel = self._profile.troubleshoot_channel
+        if not channel or channel not in self._settings.owner_only_channels:
+            return None
+        return BlockedToolSelfHeal(
+            troubleshoot_channel=channel,
+            post=lambda ch, thread, text, rich: self.publisher().post(ch, thread, text, rich),
+            permalink=SlackPermalinks(self._client).permalink,
+            channel_name=self._channel_names(),
+            heal=self._blocked_heal,
+            state_path=self._profile.paths.root / "blocked_selfheal.json",
+        )
+
+    def _blocked_heal(self, prompt: str) -> HealOutcome | None:
+        """Runs one owner-trust turn to resolve a blocked call, then reads that
+        turn's own blocked calls so they can be left in the alert thread."""
+        start = time.time()
+        try:
+            response = self._review_engine(postmortem=True).run(
+                prompt, None, False, None, "blocked-heal", requester=None,
+            )
+        except Exception:
+            log.warning("차단 해소 턴 실행 실패", exc_info=True)
+            return None
+        blocked: tuple[BlockedToolCall, ...] = ()
+        if response.ok and response.session_id:
+            blocked = self._turn_blocked_calls(
+                response.engine or self.engine.name, response.session_id, None, start,
+            ) or ()
+        return HealOutcome(text=(response.body or "").strip(), blocked=blocked)
+
+    def _selfheal_blocked_tools(
+        self, engine: str, session_id: str, workdir: Path | None, start: float,
+        origin_channel: str, origin_ts: str,
+    ) -> None:
+        """Pipeline hook: alert and heal the tools this turn had blocked."""
+        service = self._blocked_selfheal_service()
+        if service is None:
+            return
+        blocked = self._turn_blocked_calls(engine, session_id, workdir, start)
+        if not blocked:
+            return
+        service.handle(blocked, origin_channel=origin_channel, origin_ts=origin_ts)
 
     def _plan_file_path(self, engine: str, session_id: str, workdir: Path | None = None) -> Path | None:
         """The plan file of a session. The transcript dir follows the cwd the

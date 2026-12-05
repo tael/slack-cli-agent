@@ -374,6 +374,11 @@ class RequestPipeline:
         turn_tool_usage: Callable[
             [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
         ] | None = None,
+        # (engine, session id, workdir, turn start epoch, origin channel, origin
+        # ts) -> posts a troubleshoot-channel alert and runs the heal turn for
+        # any tool the turn had blocked. None leaves the feature off. Runs in a
+        # spawned thread after the answer is up, so it never delays the reply.
+        blocked_selfheal: Callable[[str, str, Path | None, float, str, str], None] | None = None,
         # Seconds from registration to the latest first watch check. None
         # leaves the "다음 확인" line off.
         watch_eta_sec: float | None = None,
@@ -512,6 +517,7 @@ class RequestPipeline:
         self._turn_tools = turn_tools
         self._turn_subagents = turn_subagents
         self._turn_tool_usage = turn_tool_usage
+        self._blocked_selfheal = blocked_selfheal
         self._watch_eta_sec = watch_eta_sec
         self._participants = participants
         self._linked_threads = linked_threads
@@ -1167,12 +1173,36 @@ class RequestPipeline:
             IncidentKind.WATCH_VERDICT.value, channel=ctx.channel, thread_ts=ctx.thread_ts,
             verdict="watch" if watching else ("nowatch" if had_nowatch else "missing"),
         )
+        self._report_blocked_tools(response, decision, workdir, start, ctx)
         # The final mark belongs to the worker: it owns queue completion and the
         # buried-message groups, and marking here too duplicates the Slack call
         # and lets the worker's done mark overwrite the watch mark.
         # watching=True keeps the message out of the done state, which would
         # exclude it from catch-up recovery.
         return HandleOutcome(ok=True, posted_ts=posted_ts, watching=watching)
+
+    def _report_blocked_tools(
+        self, response: EngineResponse, decision: SessionDecision,
+        workdir: Path | None, start: float, ctx: RequestContext,
+    ) -> None:
+        # Off the answer's path: a blocked-tool alert and heal turn must never
+        # delay or fail the reply that is already up.
+        callback = self._blocked_selfheal
+        if callback is None:
+            return
+        session = response.session_id or getattr(decision, "session_id", None) or ""
+        if not session:
+            return
+        engine = response.engine or self._engine.name
+        channel, ts = ctx.channel, ctx.ts
+
+        def run() -> None:
+            try:
+                callback(engine, session, workdir, start, channel, ts)
+            except Exception:
+                log.warning("차단 도구 셀프 해소 실패 channel=%s", channel, exc_info=True)
+
+        self._spawn(run)
 
     def _correct_after_post(
         self, ctx: RequestContext, principal: Any, body: str,
