@@ -240,6 +240,37 @@ class TestHistoryReader:
         with pytest.raises(HistoryUnavailable):
             reader.read_history("C1", "1793615645.000000", 40)
 
+    def test_창이_한_페이지를_넘으면_최신부터_커서로_이어_읽는다(
+        self, settings: RuntimeSettings
+    ) -> None:
+        """oldest 만 주면 Slack 이 창의 가장 오래된 페이지를 줘 최근 글이 빠진다."""
+        client = FakeWebClient()
+        client.queue_history({
+            "ok": True, "messages": [{"ts": "300.000000"}, {"ts": "250.000000"}],
+            "has_more": True, "response_metadata": {"next_cursor": "c2"},
+        })
+        client.queue_history({"ok": True, "messages": [{"ts": "150.000000"}], "has_more": False})
+        clock = FakeClock()
+        clock.now = 400.0
+        reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
+        msgs = reader.read_history("C1", "100.000000", 2)
+        assert [m["ts"] for m in msgs] == ["300.000000", "250.000000", "150.000000"]
+        first, second = client.calls[0][1], client.calls[1][1]
+        assert first["latest"] == "400.000000" and "cursor" not in first
+        assert second["cursor"] == "c2" and second["latest"] == "400.000000"
+
+    def test_페이지_상한에서_멈춘다(self, settings: RuntimeSettings) -> None:
+        client = FakeWebClient()
+        for i in range(settings.history_max_pages + 2):
+            client.queue_history({
+                "ok": True, "messages": [{"ts": f"{200 + i}.000000"}],
+                "has_more": True, "response_metadata": {"next_cursor": f"c{i}"},
+            })
+        clock = FakeClock()
+        reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
+        assert len(reader.read_history("C1", "100.000000", 1)) == settings.history_max_pages
+        assert len(client.calls) == settings.history_max_pages
+
 
 
 

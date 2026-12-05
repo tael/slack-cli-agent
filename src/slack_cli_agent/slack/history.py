@@ -65,6 +65,32 @@ class HistoryReader:
         except Exception:  # noqa: BLE001 - a failed probe keeps the old "can't tell"
             return False
 
+    def _read_window(self, channel: str, oldest: str, limit: int) -> list[dict[str, Any]]:
+        """Reads the window newest first, following the cursor.
+
+        With `oldest` alone Slack returns the page right after `oldest`,
+        so a window holding more than one page never shows its newest
+        messages. Pinning `latest` to now makes the first page the newest
+        one, and the cursor fills in the rest up to history_max_pages.
+        """
+        latest = self.slack_ts(self._clock())
+        out: list[dict[str, Any]] = []
+        cursor = ""
+        for _ in range(max(1, self._settings.history_max_pages)):
+            self.wait_history_slot()
+            params: dict[str, Any] = {
+                "channel": channel, "oldest": oldest, "latest": latest, "limit": limit,
+            }
+            if cursor:
+                params["cursor"] = cursor
+            res = self._client.conversations_history(**params)
+            out.extend(res.get("messages") or [])
+            meta = res.get("response_metadata") or {}
+            cursor = (meta.get("next_cursor") or "") if res.get("has_more") else ""
+            if not cursor:
+                break
+        return out
+
     def read_history(self, channel: str, oldest: str, limit: int) -> list[dict[str, Any]]:
         """Reads channel history, retrying rather than trusting an
         empty result.
@@ -80,11 +106,7 @@ class HistoryReader:
         empty = 0
         tries = self._settings.history_read_tries
         for attempt in range(tries):
-            self.wait_history_slot()
-            res = self._client.conversations_history(
-                channel=channel, oldest=oldest, limit=limit
-            )
-            msgs = res.get("messages") or []
+            msgs = self._read_window(channel, oldest, limit)
             if msgs:
                 return msgs
             empty += 1
