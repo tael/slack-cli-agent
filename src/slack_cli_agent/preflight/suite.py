@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TextIO
 
 from ..config.profile import Profile
+from ..plugin.loader import PluginLoader
 from .check import CheckResult, PreflightCheck, PreflightContext
 from .checks import (
     ChannelSettingsReadableCheck,
@@ -128,7 +129,17 @@ class PreflightSuite:
         return self._checks
 
     def run(self, profile: Profile) -> PreflightReport:
-        return PreflightRunner(self._checks).run_all(PreflightContext(profile=profile))
+        checks = self._checks + self._plugin_checks(profile)
+        return PreflightRunner(checks).run_all(PreflightContext(profile=profile))
+
+    @staticmethod
+    def _plugin_checks(profile: Profile) -> tuple[PreflightCheck, ...]:
+        """What the profile's plugins add. A plugin that fails to load is
+        PluginAstCheck's and the boot log's concern, not a check here."""
+        if not profile.plugins:
+            return ()
+        plugins = PluginLoader().load(profile.plugins, profile).plugins
+        return tuple(check for plugin in plugins for check in plugin.preflight_checks())
 
     def messages(self, report: PreflightReport) -> Iterator[tuple[CheckResult | None, str]]:
         """One line per check, then the verdict. Yielded rather than printed so
@@ -136,14 +147,15 @@ class PreflightSuite:
         instead of reimplementing the format. The paired result is None on the
         verdict line.
         """
-        for check, result in zip(self._checks, report.results, strict=True):
+        names = report.names or tuple(check.name for check in self._checks)
+        for name, result in zip(names, report.results, strict=True):
             if result.ok:
                 mark = "통과"
             elif result.fatal:
                 mark = "실패"
             else:
                 mark = "경고"
-            yield result, f"[{mark}] {check.name} : {result.detail}"
+            yield result, f"[{mark}] {name} : {result.detail}"
         yield None, "기동 가능" if report.bootable else "기동 불가"
 
     def report_to(self, report: PreflightReport, stdout: TextIO) -> None:

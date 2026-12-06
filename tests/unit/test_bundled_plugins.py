@@ -111,3 +111,26 @@ class TestLoaderPassesProfile:
     def test_프로필_없이_부르면_적재_실패다(self) -> None:
         with pytest.raises(PluginLoadError):
             PluginLoader(strict=True).load([f"{__name__}:_NeedsProfile"])
+
+
+class TestAirflowNoteCheck:
+    def test_안내_파일이_없으면_경고한다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.plugin.airflow import AirflowPlugin
+        from slack_cli_agent.preflight.check import PreflightContext
+
+        profile = _profile(tmp_path)
+        (check,) = AirflowPlugin().preflight_checks()
+        result = check.run(PreflightContext(profile=profile))
+        assert result.ok is False and result.fatal is False
+        assert "airflow_note.md" in result.detail
+
+        profile.paths.prompts.mkdir(parents=True, exist_ok=True)
+        (profile.paths.prompts / "airflow_note.md").write_text("본문", encoding="utf-8")
+        assert check.run(PreflightContext(profile=profile)).ok is True
+
+    def test_기동_점검이_플러그인_점검을_돌린다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.preflight.suite import PreflightSuite
+
+        profile = _profile(tmp_path, plugins=["slack_cli_agent.plugin.airflow"])
+        report = PreflightSuite().run(profile)
+        assert any("airflow_note.md" in r.detail for r in report.results)
