@@ -37,7 +37,12 @@
     ],
     "restart_command": "BOT_PROFILE=sibling ~/sibling-bot/restart.sh"
   },
-  "plugins": [],
+  "_comment_plugins": "slack_cli_agent.plugin.peer 는 위 peer 로 짝 봇 되살리기 안내를, slack_cli_agent.plugin.airflow 는 airflow_ctl 과 채널 airflow_admins 로 Airflow 안내를 싣는다. 설정만 있고 플러그인이 없으면 안내 없이 권한만 열린다.",
+  "plugins": [
+    "slack_cli_agent.plugin.peer"
+  ],
+  "_comment_self_restart_caution": "소유자 턴 재기동 안내에 쓰는 자기 서비스 직접 종료 금지 문구. 비우면 서비스 관리자 이름 없는 기본 문구다.",
+  "self_restart_caution": "launchctl 로 자기 서비스를 내리지 않는다 (지금 턴이 끝나길 기다리며 교착된다).",
   "_comment_agents": "claude 엔진 전용. 턴 도구 목록에 Agent 가 있을 때만 --agents 로 넘긴다. 작업자 도구는 이 tools 와 그 턴 도구의 교집합이고, MCP 승인은 턴의 --allowedTools 를 따른다. 정의 단위로 읽기 전용 Bash 를 만들 수 없어 lookup, verifier 에는 Bash 를 넣지 않는다. prompt_file 의 상대 경로는 이 프로필 파일 위치 기준이다. 실측 근거는 claude 2.1.321, 2026-11-10",
   "agents": {
     "lookup": {

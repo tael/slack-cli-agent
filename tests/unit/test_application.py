@@ -2788,7 +2788,10 @@ class Test노출금지자리표조립:
     def test_airflow_안내에_프로필의_제어도구_경로가_채워진다(
         self, tmp_path: Path, client: FakeSlackClient,
     ) -> None:
-        profile = write_profile(tmp_path, airflow_ctl="~/bin/airflow_ctl.sh")
+        profile = write_profile(
+            tmp_path, airflow_ctl="~/bin/airflow_ctl.sh",
+            plugins=["slack_cli_agent.plugin.airflow"],
+        )
         prompts = profile.paths.prompts
         prompts.mkdir(parents=True, exist_ok=True)
         (prompts / "airflow_note.md").write_text(
@@ -2808,7 +2811,10 @@ class Test노출금지자리표조립:
         """The non-owner DM instructions (dm_reply_system) use the same placeholder values as the
         channel ones. sensitive_guard.md puts `<<OWNER_MENTION>>` into a refusal, so an empty
         value sends the raw placeholder to a colleague."""
-        profile = write_profile(tmp_path, airflow_ctl="~/bin/airflow_ctl.sh")
+        profile = write_profile(
+            tmp_path, airflow_ctl="~/bin/airflow_ctl.sh",
+            plugins=["slack_cli_agent.plugin.airflow"],
+        )
         prompts = profile.paths.prompts
         prompts.mkdir(parents=True, exist_ok=True)
         (prompts / "sensitive_guard.md").write_text(

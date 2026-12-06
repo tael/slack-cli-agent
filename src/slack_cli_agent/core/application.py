@@ -107,19 +107,20 @@ from ..observability.slow_report import (
 )
 from ..observability.state_snapshot import StateSnapshotBuilder, StateSnapshotWriter
 from ..observability.stream_breakdown import StreamBreakdownCalculator
+from ..plugin.airflow import AirflowPlugin
 from ..plugin.base import BotPlugin
 from ..plugin.hooks import (
     background_runners,
     event_callbacks,
 )
 from ..plugin.loader import PluginLoader
+from ..plugin.peer import PeerRecoveryPlugin
 from ..prompt.composer import PromptComposer, SystemPromptComposer
 from ..prompt.knowledge import KnowledgeLoader
 from ..prompt.library import PromptLibrary
 from ..prompt.linked_threads import LinkedThreadNote
 from ..prompt.sections import (
     AdvisorSection,
-    AirflowSection,
     AskerSection,
     AskSection,
     AttachmentSection,
@@ -132,7 +133,6 @@ from ..prompt.sections import (
     KnowledgeSection,
     MemoryPathSection,
     OwnerNoteSection,
-    PeerRecoverySection,
     PersonaSection,
     PresentPeopleSection,
     PromptSection,
@@ -299,6 +299,7 @@ class Application:
         self._settings = base.override(profile.settings_override)
 
         self._plugins = tuple(plugins) if plugins is not None else self._load_plugins()
+        self._warn_unloaded_bundled_plugins()
         self._token_provider = token_provider or (lambda: "")
 
         self._database = database or Database(profile.paths.database)
@@ -450,10 +451,25 @@ class Application:
     def _load_plugins(self) -> tuple[BotPlugin, ...]:
         if not self._profile.plugins:
             return ()
-        result = PluginLoader().load(self._profile.plugins)
+        result = PluginLoader().load(self._profile.plugins, self._profile)
         for failure in result.failures:
             log.error("플러그인을 읽지 못했다: %s (%s)", failure.module_path, failure.reason)
         return result.plugins
+
+    def _warn_unloaded_bundled_plugins(self) -> None:
+        """A profile key whose prompt note lives in a bundled plugin the
+        profile did not list: the feature's grants still apply, but the turn
+        is never told how to use them."""
+        loaded = {plugin.name for plugin in self._plugins}
+        for key, configured, plugin in (
+            ("airflow_ctl", self._profile.airflow_ctl is not None, AirflowPlugin),
+            ("peer", self._profile.peer is not None, PeerRecoveryPlugin),
+        ):
+            if configured and plugin.name not in loaded:
+                log.warning(
+                    "프로필에 %s 가 있지만 plugins 에 %s 가 없어 그 안내가 프롬프트에 실리지 않는다",
+                    key, plugin.__module__,
+                )
 
     @staticmethod
     def _default_registry() -> EngineRegistry:
@@ -613,7 +629,7 @@ class Application:
         # attachments) go after it. The prompt cache reuses the longest
         # identical prefix. Knowledge is split the same way: documents every
         # turn carries go early, the ones a request's `when:` words picked go
-        # last. AirflowSection still follows AuthoritySection.
+        # last. Plugin sections follow all of these.
         sections: list[PromptSection] = [
             PersonaSection(),
             KnowledgeSection(part="fixed"),
@@ -623,13 +639,11 @@ class Application:
             GoalSection(),
             SelfConfigSection(self._profile),
             MemoryPathSection(self._profile),
-            PeerRecoverySection(self._profile.peer),
             SlackFormatSection(),
             ReviewFormatSection(),
             TrustedSection(),
             SensitiveGuardSection(),
             AuthoritySection(),
-            AirflowSection(),
             AdvisorSection(),
             AskSection(),
             WorkStyleSection(),

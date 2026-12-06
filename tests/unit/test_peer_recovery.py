@@ -12,7 +12,8 @@ from pathlib import Path
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.profile import PeerProfile, Profile
-from slack_cli_agent.prompt.sections import CompositionContext, PeerRecoverySection
+from slack_cli_agent.plugin.peer import PeerRecoverySection
+from slack_cli_agent.prompt.sections import CompositionContext
 
 
 def _peer() -> PeerProfile:

@@ -36,7 +36,7 @@ KNOWN_KEYS = frozenset(
         "plugins", "usage_check_command", "agent_greeting", "agent_prompts",
         "settings", "mcp_servers", "domain_file", "light_workdir", "airflow_ctl", "peer",
         "delegation_ledger", "delegation_by", "delegation_record", "delegation_reply_only",
-        "owner_elapsed_footer",
+        "owner_elapsed_footer", "self_restart_caution",
         "extra_readable_dirs", "agents",
     }
 )
@@ -502,6 +502,10 @@ class Profile:
     #: Owner turns always end with the elapsed-time line, even on channels
     #: whose footer is off.
     owner_elapsed_footer: bool = False
+    #: The owner turn's warning against stopping its own service, in the
+    #: service manager's words (SelfConfigSection). Empty uses
+    #: DEFAULT_SELF_RESTART_CAUTION.
+    self_restart_caution: str = ""
     plugins: tuple[str, ...] = ()
     #: Operator-supplied usage check command. Empty means the check is off.
     usage_check_command: tuple[str, ...] = ()
@@ -701,6 +705,7 @@ class Profile:
             extra_readable_dirs=extra_readable_dirs,
             delegation_reply_only=data.get("delegation_reply_only") is True,
             owner_elapsed_footer=data.get("owner_elapsed_footer") is True,
+            self_restart_caution=str(data.get("self_restart_caution") or "").strip(),
             delegation_record=(
                 Path(str(data["delegation_record"])).expanduser()
                 if data.get("delegation_record") else None
