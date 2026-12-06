@@ -72,24 +72,39 @@ _RESTART_SCRIPT = re.compile(
 #: pid -- killing an unrelated subprocess is legitimate turn work.
 _KILL_CMD = re.compile(r"\b(kill|pkill|killall)\b")
 
-#: Comma/space-separated labels for the bot's own launchd jobs or pidfiles.
-#: Org-specific, so it comes from the environment rather than being hardcoded.
-_LABELS = [
-    lbl for lbl in re.split(r"[,\s]+", os.environ.get("RESTART_GUARD_LABELS", "")) if lbl
-]
+def _env_list(name: str) -> list[str]:
+    """Comma/space-separated *name* read at call time, not at import.
 
-#: Mutating launchctl only denies when it names one of these. Empty means
-#: unknown, and then every mutating call denies.
-_SERVICES = [
-    s for s in re.split(r"[,\s]+", os.environ.get("RESTART_GUARD_SERVICES", "")) if s
-]
+    Reading at import makes the result depend on which module imported this
+    one first, so an in-process caller gets the environment of an unrelated
+    earlier caller.
+    """
+    return [x for x in re.split(r"[,\s]+", os.environ.get(name, "")) if x]
+
+
+def _labels() -> list[str]:
+    """Labels for the bot's own launchd jobs or pidfiles.
+
+    Org-specific, so it comes from the environment rather than being hardcoded.
+    """
+    return _env_list("RESTART_GUARD_LABELS")
+
+
+def _services() -> list[str]:
+    """Services a mutating launchctl call must name to be allowed through.
+
+    Empty means unknown, and then every mutating call denies.
+    """
+    return _env_list("RESTART_GUARD_SERVICES")
+
 
 #: gui/<uid> domain spellings that are not an unresolved target.
 _UID_FORMS = re.compile(r"\$\(\s*id\s+-u\s*\)|\$\{?UID\}?|\$\(\s*id\s+-u\s+-n\s*\)")
 
-#: The supervisor polls this marker; writing it is how a turn asks for a
-#: restart without killing itself.
-_MARKER_PATH = os.environ.get("RESTART_GUARD_MARKER", "")
+
+def _marker_path() -> str:
+    """The marker the supervisor polls; writing it asks for a restart."""
+    return os.environ.get("RESTART_GUARD_MARKER", "")
 
 
 #: Marker body: epoch seconds, then this turn's "channel:ts" from TURN_ID, then
@@ -104,9 +119,10 @@ _NOTE_HINT = (
 
 
 def _marker_hint() -> str:
-    if _MARKER_PATH:
+    marker = _marker_path()
+    if marker:
         return (
-            f" 재기동이 필요하면 {_MARKER_BODY} > {_MARKER_PATH} 로"
+            f" 재기동이 필요하면 {_MARKER_BODY} > {marker} 로"
             " apply-request 마커만 남기고 턴을 끝낸다." + _NOTE_HINT
         )
     return (
@@ -127,21 +143,27 @@ def _names_service(segment: str, label: str) -> bool:
 
 def _launchctl_targets_self(cmd: str) -> bool:
     """Whether a mutating launchctl call in *cmd* could hit the running bot."""
+    services = _services()
     for m in _LAUNCHCTL_MUTATING.finditer(cmd):
-        if not _SERVICES:
+        if not services:
             return True
         segment = re.split(r"&&|\|\||;|\||\n", cmd[m.end():], maxsplit=1)[0]
-        if any(_names_service(segment, lbl) for lbl in _SERVICES):
+        if any(_names_service(segment, lbl) for lbl in services):
             return True
         if "$" in _UID_FORMS.sub("", segment):
             return True
     return False
 
 
-_OTHER_JOBS_OK = (
-    " 봇 자신의 서비스(" + ", ".join(_SERVICES) + ")가 아닌 다른 launchd 작업은 "
-    "등록, 기동, 해제를 턴 안에서 해도 된다. 대상을 라벨이나 plist 경로로 직접 적는다."
-) if _SERVICES else ""
+def _other_jobs_ok() -> str:
+    """The note that launchd jobs other than the bot's own are fair game."""
+    services = _services()
+    if not services:
+        return ""
+    return (
+        " 봇 자신의 서비스(" + ", ".join(services) + ")가 아닌 다른 launchd 작업은 "
+        "등록, 기동, 해제를 턴 안에서 해도 된다. 대상을 라벨이나 plist 경로로 직접 적는다."
+    )
 
 
 def _self_restart_reason(cmd: str) -> str | None:
@@ -150,16 +172,17 @@ def _self_restart_reason(cmd: str) -> str | None:
         return (
             "봇 턴 안에서 launchctl 로 봇 프로세스를 멈추거나 되살리면 교착된다: 재기동은 "
             "지금 처리 중인 바로 그 요청이 끝나길 기다리는데, 그 요청이 이 턴이다."
-            + _marker_hint() + _OTHER_JOBS_OK
+            + _marker_hint() + _other_jobs_ok()
         )
     if _RESTART_SCRIPT.search(cmd):
         return (
             "봇 턴 안에서 재기동·적용 스크립트를 직접 돌리면 교착된다 "
             "(reliability/restart.py 참고)." + _marker_hint()
         )
-    if _KILL_CMD.search(cmd) and _LABELS:
+    labels = _labels()
+    if _KILL_CMD.search(cmd) and labels:
         low = cmd.lower()
-        hit = [lbl for lbl in _LABELS if lbl.lower() in low]
+        hit = [lbl for lbl in labels if lbl.lower() in low]
         if hit:
             return (
                 "이 kill 명령은 봇 자신(" + ", ".join(hit) + ")을 겨냥한다. 턴 안에서 "

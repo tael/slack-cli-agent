@@ -74,7 +74,7 @@ def test_점검을_통과하면_재기동하고_변경_요약을_DM에_싣는다
 def test_가드_안내에_표식_경로와_요약_줄이_있다(monkeypatch) -> None:
     from slack_cli_agent.guard.pretool import restart_guard
 
-    monkeypatch.setattr(restart_guard, "_MARKER_PATH", "/x/apply-request")
+    monkeypatch.setenv("RESTART_GUARD_MARKER", "/x/apply-request")
     hint = restart_guard._marker_hint()
     assert "/x/apply-request" in hint and "변경 요약" in hint
 
