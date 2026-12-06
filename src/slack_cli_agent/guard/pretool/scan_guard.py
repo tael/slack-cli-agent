@@ -1,18 +1,15 @@
-"""PreToolUse guard: deny or rewrite a Bash scan that would touch all of
-disk, all of the home directory, or a TCC-protected path under ~/Library.
+"""PreToolUse guard: deny a Bash scan that would touch all of disk, all of
+the home directory, or a TCC-protected path under ~/Library.
 
 A recursive search
 (find/grep -r/rg/fd/du/ls -R/tree/...) rooted at /, /Users, the home
 directory, or an unsafe path under ~/Library makes macOS pop a "wants to
 access data from other apps" permission dialog that blocks the whole
 process until a human clicks it -- fatal for a bot turn with nobody at the
-keyboard. Rather than deny every such find outright, a find whose risky
-roots can be excluded with `-prune` is rewritten to add the exclusion and
-still runs; only a find wrapped in sudo/xargs/sh -c, or one using `-delete`
-/`-d`/`-depth` (post-order traversal that -prune can't steer), is denied
-outright. Non-find scanners (grep -r, rg, fd, du, ls -R, tree, ...) and any
-command module directly opening a protected path (ls, cat, stat, cp,
-sqlite3, ...) are denied rather than rewritten.
+keyboard, and such a scan can also run until the tool timeout. Every such
+scan, find included, is denied and never rewritten; a find within its
+allowed -maxdepth passes. Any command directly opening a protected path
+(ls, cat, stat, cp, sqlite3, ...) is denied too.
 
 The rejection log path is opt-in (argv[1] or the SCAN_GUARD_LOG env var) and
 is silently skipped when neither is given.
@@ -123,8 +120,7 @@ def spaced(seg: str) -> str:
 
 
 def inner_shell_cmds(cmd: str) -> list[str]:
-    """Commands inside `sh -c '...'`. Quoted, so not rewritten -- denied
-    outright if risky."""
+    """Commands inside `sh -c '...'`. Denied outright if risky."""
     return [m.group(2) for m in re.finditer(r"\b(?:sh|bash|zsh)\s+-l?c\s+(['\"])(.*?)\1", cmd, re.DOTALL)]
 
 
@@ -206,25 +202,19 @@ def check_segment(seg: str) -> str | None:
     return None
 
 
-PRUNE_UNDER_HOME = ("Library", "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", ".Trash")
-PRUNE_ABS = ("/System/Volumes/Data", "/Volumes")
 FIND_PRE_OPTS = {"-E", "-H", "-L", "-P", "-X", "-d", "-s", "-x", "-f"}
-FIND_ACTIONS = {
-    "-print", "-print0", "-exec", "-execdir", "-ok", "-okdir", "-ls", "-fprint",
-    "-fls", "-fprint0", "-printf", "-delete",
-}
 WRAPPERS = ("sudo", "xargs", "sh", "bash", "zsh", "-c")
 
 
-def rewrite_find(seg: str, cwd: str) -> tuple[str, list[str]] | tuple[str, str] | None:
-    """(new command, excluded roots) if find was rewritten, ("DENY", reason)
-    if it must be denied outright, None if this segment isn't a risky find."""
+def check_find(seg: str, cwd: str, cmd: str = "") -> str | None:
+    """Deny reason when this segment is a find that sweeps /, /Users or the
+    home root without a small enough -maxdepth, else None. Relative roots are
+    resolved against cwd, which check_segment does not do."""
     try:
         toks = shlex.split(spaced(seg), posix=True)
     except ValueError:
         return None
     i = 0
-    wrapped = False
     pre_toks = (
         "command", "nice", "time", "timeout", "gtimeout", "(", "{", "!", "then", "do", "else", "exec",
         *WRAPPERS,
@@ -232,79 +222,44 @@ def rewrite_find(seg: str, cwd: str) -> tuple[str, list[str]] | tuple[str, str] 
     while i < len(toks) and (
         re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[i]) or toks[i] in pre_toks
     ):
-        if toks[i] in WRAPPERS:
-            wrapped = True
         i += 1
         if i < len(toks) and toks[i - 1] in ("timeout", "gtimeout") and re.match(r"^\d", toks[i]):
             i += 1
     if i >= len(toks) or os.path.basename(toks[i]) not in ("find", "gfind"):
         return None
-    prefix, prog = toks[:i], toks[i]
     j = i + 1
-    pre = []
     while j < len(toks) and toks[j] in FIND_PRE_OPTS:
-        pre.append(toks[j])
         j += 1
-        if pre[-1] == "-f" and j < len(toks):
-            pre.append(toks[j])
+        if toks[j - 1] == "-f" and j < len(toks):
             j += 1
     paths = []
     while j < len(toks) and not (toks[j].startswith("-") or toks[j] in ("(", "!", ")")):
         paths.append(toks[j])
         j += 1
-    expr = toks[j:]
-    tail: list[str] = []
-    opened = sum(1 for t in toks[:i] if t in ("(", "{"))
-    while expr and (re.match(r"^\d?>{1,2}|^<", expr[-1]) or (opened and expr[-1] in (")", "}"))):
-        if expr[-1] in (")", "}"):
-            opened -= 1
-        tail.insert(0, expr.pop())
-    resolved = []
-    hit = False
-    md = re.search(r"-maxdepth\s+(\d+)", " ".join(expr))
+    md = re.search(r"-maxdepth\s+(\d+)", " ".join(toks[j:]))
     for pth in paths:
         n = norm(pth)
         if not n.startswith("/"):
             n = os.path.normpath(os.path.join(cwd or os.getcwd(), n))
         r = risk(n)
         if r and r[0] == "library" and r[1] < 0:
-            return ("DENY", f"find 가 ~/Library 의 보호 경로({n})를 직접 훑는다. 이 경로는 사람에게 허용 창을 띄운다")
+            return f"find 가 ~/Library 의 보호 경로({n})를 직접 훑는다. 이 경로는 사람에게 허용 창을 띄운다"
         if r and r[0] in ("root", "users", "home") and not (md and int(md.group(1)) <= r[1]):
-            hit = True
-        resolved.append(n)
-    if not hit:
-        return None
-    if wrapped:
-        return (
-            "DENY",
-            ("sudo, xargs, sh -c 로 감싼 find 가 전체를 훑는다. "
-             "감싸지 말고 find 를 직접 부르면 보호 경로를 빼고 실행된다"),
-        )
-    if "-delete" in expr or "-d" in pre or "-depth" in expr:
-        return (
-            "DENY",
-            "-delete, -d, -depth 는 후위 순회라 보호 경로를 뺄 수 없다. 대상 디렉터리를 좁혀 다시 부른다",
-        )
-    excl = [f"{HOME}/{d}" for d in PRUNE_UNDER_HOME] + list(PRUNE_ABS)
-    prune = ["("]
-    for k, e in enumerate(excl):
-        if k:
-            prune.append("-o")
-        prune += ["-path", e]
-    prune += [")", "-prune", "-o"]
-    has_action = any(t in FIND_ACTIONS for t in expr)
-    body = (["(", *expr, ")"]) if expr else []
-    if not has_action:
-        body += ["-print"]
-    find_call = shlex.join([prog, *pre, *resolved, *prune, *body])
-    new = " ".join([*prefix, find_call, *tail])
-    return (new, excl)
+            reason = (
+                f"find 가 {n} 전체를 훑는다. 디스크·홈 전체 find 는 금지다. "
+                "등록 설정, 코드 상수, which, installed-check 로 위치를 찾고, "
+                "없으면 후보 디렉터리를 하나씩 지정해 찾는다"
+            )
+            reg = registered_hits(cmd) if cmd else ""
+            if reg:
+                reason += "\n등록 설정에서 먼저 찾은 위치 (installed-check) :\n" + reg
+            return reason
+    return None
 
 
 def registered_hits(cmd: str) -> str:
     """Best-effort extra hint: where an installed-check-shaped lookup says a
-    searched-for name already lives, read before waiting on the rewritten
-    find. Silent no-op if the configured tool is missing or errors."""
+    searched-for name already lives, attached to a denied find. Silent no-op if the tool is missing or errors."""
     bin_path = os.environ.get(
         "SCAN_GUARD_INSTALLED_CHECK_BIN", str(Path(HOME) / ".local" / "bin" / "installed-check")
     )
@@ -374,57 +329,22 @@ def main(argv: list[str]) -> int:
         tool_input = data.get("tool_input") or {}
         if tool == "Bash":
             cmd = tool_input.get("command") or ""
-            new_cmd, excluded = cmd, None
             # A heredoc body is file content, not a command -- its text
             # must not be judged as if it were about to run.
             cmd = re.sub(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?=\n|$)", "<<HEREDOC", cmd, flags=re.DOTALL)
             for inner in inner_shell_cmds(cmd):
                 for seg in split_segments(inner):
-                    if rewrite_find(seg, data.get("cwd") or "") or check_segment(seg):
+                    if check_find(seg, data.get("cwd") or "") or check_segment(seg):
                         deny(
-                            "sh -c 로 감싼 명령이 전체를 훑는다. "
-                            "감싸지 말고 find 를 직접 부르면 보호 경로를 빼고 실행된다",
+                            "sh -c 로 감싼 명령이 전체를 훑는다. 감싸지 말고 대상 디렉터리를 좁혀 직접 부른다",
                             data, log_path,
                         )
                         return 0
             for seg in split_segments(cmd):
-                rw = rewrite_find(seg, data.get("cwd") or "")
-                if rw and rw[0] == "DENY":
-                    deny(str(rw[1]), data, log_path)
-                    return 0
-                if rw:
-                    new_cmd = new_cmd.replace(seg.strip(), rw[0], 1)
-                    excluded = rw[1]
-                    continue
-                reason = check_segment(seg)
+                reason = check_find(seg, data.get("cwd") or "", cmd) or check_segment(seg)
                 if reason:
                     deny(reason, data, log_path)
                     return 0
-            if excluded:
-                note = (
-                    "find 가 macOS 허용 창을 띄우는 경로를 자동으로 뺐다 : " + ", ".join(excluded)
-                    + ". 이 경로 안의 결과는 없는 것이 아니라 조회하지 않은 것이다. 답에서 없다고 쓰지 않는다"
-                )
-                reg = registered_hits(cmd)
-                if reg:
-                    note += (
-                        "\n등록 설정에서 먼저 찾은 위치 (installed-check). find 결과를 기다리기 전에 이것부터 본다. "
-                        "실행 중인 것은 등록 설정의 경로이고, find 가 찾는 다른 사본은 실행되지 않는 것일 수 있다 :\n"
-                        + reg
-                    )
-                _write_log(log_path, {
-                    "session": data.get("session_id"), "tool": "Bash", "rewrite": True,
-                    "from": cmd, "to": new_cmd,
-                })
-                updated = dict(tool_input)
-                updated["command"] = new_cmd
-                print(json.dumps({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "updatedInput": updated,
-                        "additionalContext": note,
-                    },
-                }, ensure_ascii=False))
         elif tool in ("Grep", "Glob"):
             path = tool_input.get("path")
             if path:
