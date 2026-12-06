@@ -1050,12 +1050,15 @@ class RequestPipeline:
 
         shown_model = self._footer_model(model, response)
 
+        engine_elapsed = elapsed
         owner_elapsed = (
             self._owner_elapsed_footer and principal.trust is TrustLevel.OWNER
             and hasattr(self._publisher, "apply_elapsed_footer")
         )
 
         def with_footer(text: str) -> str:
+            # 사람이 기다린 시간은 요청 메시지부터 게시까지다. 엔진 구간만 재면
+            # 대기열 대기와 검수·재작성 시간이 빠진다.
             model_footer = footer_config is None or footer_config.model_footer
             if (
                 model_footer and footer_config is not None and footer_config.stats_footer
@@ -1070,14 +1073,15 @@ class RequestPipeline:
                 if usage_names is not None:
                     extra["tools_used"], extra["tools_blocked"] = usage_names
                 footed: str = self._publisher.apply_stats_footer(
-                    text, shown_model, rich, elapsed=elapsed, effort=effort, usage=response.usage,
+                    text, shown_model, rich, elapsed=self._request_total_sec(ctx, engine_elapsed), effort=effort, usage=response.usage,
                     **extra)
                 return footed
             # Elapsed goes on before the model line, so the two end up in the
             # same order as in the stats footer and the model-written copy the
             # line regex strips is still at the end when it runs.
             if owner_elapsed:
-                text = self._publisher.apply_elapsed_footer(text, rich, elapsed=elapsed)
+                text = self._publisher.apply_elapsed_footer(
+                    text, rich, elapsed=self._request_total_sec(ctx, engine_elapsed))
             if not model_footer:
                 return text
             return self._publisher.apply_elapsed_model_line(text, shown_model, rich)
@@ -2555,6 +2559,14 @@ class RequestPipeline:
         """The clock, read only when a breakdown will use it: an unwired
         pipeline keeps the clock reads it had before."""
         return self._now() if self._request_timing is not None else 0.0
+
+    def _request_total_sec(self, ctx: RequestContext, fallback: float) -> float:
+        """요청 메시지 게시 시각부터 지금까지. ts 를 못 읽으면 넘겨받은 값을 쓴다."""
+        try:
+            total = self._now() - float(ctx.ts)
+        except (TypeError, ValueError):
+            return fallback
+        return total if total >= fallback else fallback
 
     @staticmethod
     def _pickup_wait_sec(ctx: RequestContext, start: float) -> float | None:
