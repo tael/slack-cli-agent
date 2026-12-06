@@ -1,9 +1,10 @@
 name: tests
 
-# PR 과 main push 에서 단위 시험과 엔진 파서·명령 시험(tests/engine)을 돌린다.
-# tests/engine 은 엔진 CLI 를 부르지 않아 로그인과 요금 없이 돈다.
-# 실제 엔진 CLI 가 필요한 시험(tests/real_cli)과 프로세스를 죽이는 통합 시험
-# (tests/integration)은 범위에서 뺀다. 로그인 상태와 요금에 의존하기 때문이다.
+# PR 과 main push 에서 린트, 타입 검사, 시험을 돌린다.
+# 시험 범위는 로그인과 요금 없이 도는 전부다. tests/engine 은 엔진 CLI 를
+# 부르지 않고, tests/integration 은 실제 자식 프로세스와 SQLite 만 쓰며,
+# tests/shadow 는 원본과 맞춘 상수·판정 규칙만 본다.
+# 실제 엔진 CLI 를 부르는 tests/real_cli 만 뺀다. 로그인 상태와 요금에 의존한다.
 on:
   pull_request:
   push:
@@ -41,8 +42,31 @@ jobs:
       - name: 의존성 설치 (uv.lock 고정)
         run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
 
+      - name: 린트
+        run: uv run --no-sync ruff check src tests
+
       - name: 타입 검사
         run: uv run --no-sync mypy src
 
-      - name: 단위 시험
-        run: uv run --no-sync python -m pytest -q tests/unit tests/engine -p no:cacheprovider
+      - name: 시험과 커버리지
+        run: >-
+          uv run --no-sync python -m pytest -q -p no:cacheprovider
+          tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py
+          --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
+
+      - name: 커버리지 요약
+        if: always()
+        run: |
+          if [ -f coverage.md ]; then
+            {
+              echo "### 커버리지 (Python ${{ matrix.python-version }})"
+              head -n 2 coverage.md
+              tail -n 1 coverage.md
+              echo
+              echo "<details><summary>파일별</summary>"
+              echo
+              cat coverage.md
+              echo
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
