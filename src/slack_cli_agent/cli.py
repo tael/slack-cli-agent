@@ -37,6 +37,7 @@ from .slack.credentials import (
     CredentialResolver,
     resolver_for,
 )
+from .slack.web_client import web_client
 from .storage.database import Database
 
 
@@ -263,8 +264,6 @@ class SecureInputCommand(ProfileAwareCommand):
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
-        from slack_sdk import WebClient  # lazy import, like the application
-
         from .config.settings import RuntimeSettings
         from .slack.secure_input import post_request, valid_target
 
@@ -272,7 +271,7 @@ class SecureInputCommand(ProfileAwareCommand):
             raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
         if not valid_target(args.target):
             raise ConfigError("대상 이름은 영문·숫자·점·밑줄·하이픈 64자 이하")
-        client = WebClient(token=resolver_for(profile).bot_token())
+        client = web_client(resolver_for(profile).bot_token())
         channel = args.channel
         if not channel:
             opened = client.conversations_open(users=profile.owner_user_id)
@@ -298,8 +297,6 @@ class SecureRevealCommand(ProfileAwareCommand):
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
-        from slack_sdk import WebClient
-
         from .config.settings import RuntimeSettings
         from .slack.secure_input import post_reveal, valid_account, valid_target
 
@@ -307,7 +304,7 @@ class SecureRevealCommand(ProfileAwareCommand):
             raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
         if not valid_target(args.target) or not valid_account(args.account):
             raise ConfigError("대상 또는 계정 이름 형식이 맞지 않는다")
-        client = WebClient(token=resolver_for(profile).bot_token())
+        client = web_client(resolver_for(profile).bot_token())
         channel = args.channel
         if not channel:
             opened = client.conversations_open(users=profile.owner_user_id)
@@ -334,13 +331,11 @@ class LinkButtonCommand(ProfileAwareCommand):
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
-        from slack_sdk import WebClient
-
         from .slack.link_button import post_link_button, valid_url
 
         if not valid_url(args.url):
             raise ConfigError("링크는 http 또는 https 주소여야 한다")
-        client = WebClient(token=resolver_for(profile).bot_token())
+        client = web_client(resolver_for(profile).bot_token())
         channel = args.channel
         if not channel:
             opened = client.conversations_open(users=profile.owner_user_id)
@@ -877,9 +872,7 @@ def _owner_dm_sender(profile: Profile) -> Callable[[str], object]:
     """Posts with the bot token from outside the bot process."""
 
     def send(text: str) -> None:
-        from slack_sdk import WebClient  # lazy import, like the application
-
-        client = WebClient(token=resolver_for(profile).bot_token())
+        client = web_client(resolver_for(profile).bot_token())
         channel = profile.owner_dm
         if not channel:
             opened = client.conversations_open(users=profile.owner_user_id)
@@ -895,9 +888,7 @@ def _thread_sender(profile: Profile) -> Callable[[str, str, str], object]:
     """Posts into an existing thread with the bot token, from outside the bot process."""
 
     def send(channel: str, thread_ts: str, text: str) -> None:
-        from slack_sdk import WebClient  # lazy import, like the application
-
-        WebClient(token=resolver_for(profile).bot_token()).chat_postMessage(
+        web_client(resolver_for(profile).bot_token()).chat_postMessage(
             channel=channel, thread_ts=thread_ts, text=text
         )
 
@@ -923,9 +914,7 @@ def _admin_sender(profile: Profile) -> Callable[[str], object]:
         channel = profile.troubleshoot_channel
         if channel:
             try:
-                from slack_sdk import WebClient  # lazy import, like the application
-
-                WebClient(token=resolver_for(profile).bot_token()).chat_postMessage(
+                web_client(resolver_for(profile).bot_token()).chat_postMessage(
                     channel=channel, text=text
                 )
                 return

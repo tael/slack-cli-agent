@@ -15,9 +15,7 @@ import contextlib
 import io
 import json
 import os
-import sys
 import threading
-import types
 from pathlib import Path
 
 import pytest
@@ -820,11 +818,9 @@ class Test명령_안내:
             def __init__(self, token: str = "") -> None:
                 받은.append(token)
 
-        # slack_sdk 는 시험 환경에 없다. 실제 import 자리가 도는 것을 보려면
-        # 모듈 자체를 세워야 한다.
-        가짜모듈 = types.ModuleType("slack_sdk")
-        가짜모듈.WebClient = 가짜클라이언트  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "slack_sdk", 가짜모듈)
+        from slack_cli_agent.core import application as application_module
+
+        monkeypatch.setattr(application_module, "web_client", 가짜클라이언트)
         app = Application.from_profile(프로필, env={})
         try:
             assert 받은 == ["봇값"]

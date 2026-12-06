@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from ..core.errors import ConfigError
 from ..core.secrets import redact
+from .web_client import web_client
 
 if TYPE_CHECKING:
     from ..config.profile import Profile
@@ -242,10 +243,8 @@ def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "
             USER_COOKIE_ENV,
         )
         return None
-    from slack_sdk import WebClient  # lazy import so assembly tests don't need the SDK
-
     headers = {"Cookie": "d=" + cookie} if cookie else {}
-    client: object = WebClient(token=token, headers=headers)
+    client: object = web_client(token, headers=headers)
     return client
 
 

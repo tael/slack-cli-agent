@@ -257,6 +257,28 @@ class TestPipelineDelegation:
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False
 
+    def test_새_세션_재시도_프롬프트에도_위임_구역이_남는다(self, tmp_path: Path) -> None:
+        from test_pipeline import (
+            FakeComposer,
+            build_pipeline,
+            fail_response,
+            make_ctx,
+            ok_response,
+        )
+
+        composer = FakeComposer()
+        policy = ToolPolicy(base_tools=("Read",), owner_tools=OWNER_TOOLS_WITH_AGENT)
+        pipeline, deps = build_pipeline(
+            responses=[fail_response("nonzero_exit"), ok_response()],
+            tmp_path=tmp_path, tool_policy=policy, composer=composer,
+        )
+        pipeline._engine.subagents = True
+        pipeline.handle(make_ctx(channel="C1", user="UOWNER", ts="1700000001.000100",
+                                 thread_ts="1700000001.000100"))
+
+        assert len(deps["runner"].calls) == 2
+        assert composer.contexts[-1].delegation is True
+
     def test_환경_허용목록에_있다(self) -> None:
         assert DELEGATION_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
         assert pg.AGENT_DELEGATION_ENV == ps.AGENT_DELEGATION_ENV == DELEGATION_ENV

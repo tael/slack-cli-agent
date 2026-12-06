@@ -357,6 +357,30 @@ class TestHeartbeat:
 
         assert updated is True
 
+    def test_작업이_끝나면_하트비트_간격을_기다리지_않고_돌아온다(self, database) -> None:
+        settings = RuntimeSettings(heartbeat_interval_sec=3.0)
+        worker, queue, _client = make_worker(
+            database=database, settings=settings, sleep=time.sleep
+        )
+        queue.enqueue(ctx("1.1"))
+
+        started = time.monotonic()
+        worker.run_once()
+
+        assert time.monotonic() - started < 1.0
+
+    def test_주입한_sleep_은_하트비트_대기에도_쓰인다(self, database) -> None:
+        settings = RuntimeSettings(heartbeat_interval_sec=7.5)
+        waited: list[float] = []
+        worker, queue, _client = make_worker(
+            database=database, settings=settings, sleep=waited.append
+        )
+        queue.enqueue(ctx("1.1"))
+
+        worker.run_once()
+
+        assert set(waited) <= {7.5}
+
 
 class TestReclaim:
     def test_되돌려진_작업과_실패한_작업의_표식을_각각_되돌린다(self, database) -> None:

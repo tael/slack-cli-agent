@@ -3296,3 +3296,44 @@ class Test차단도구셀프해소훅:
             responses=[ok_response(body="답변입니다", session_id="sess-1")], tmp_path=tmp_path,
         )
         assert pipeline.handle(make_ctx()).ok is True
+
+
+class _RecordingLedger:
+    def __init__(self) -> None:
+        self.appended: list[dict[str, Any]] = []
+
+    def append(self, channel: str, thread_ts: str, **fields: Any) -> None:
+        self.appended.append(fields)
+
+    def render(self, channel: str, thread_ts: str) -> str:
+        return ""
+
+
+class Test게시되지_않은_답:
+    """An answer Slack never took must not read as sent in the thread ledger or the archive."""
+
+    def _handle(self, publisher: FakePublisher):
+        archive = FakeResponseArchive()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response("최종 답변")], publisher=publisher, response_archive=archive,
+        )
+        ledger = _RecordingLedger()
+        pipeline._thread_ledger = ledger
+        outcome = pipeline.handle(make_ctx(text="질문입니다"))
+        return outcome, archive, ledger, deps["audit"].records[0]
+
+    def test_게시가_실패하면_장부와_보관에_본문을_넣지_않는다(self) -> None:
+        outcome, archive, ledger, record = self._handle(FakePublisher(posted_ts=""))
+
+        assert outcome.ok is True
+        assert archive.calls == []
+        assert ledger.appended == []
+        assert record["posted"] is False
+
+    def test_게시되면_장부와_보관에_남고_게시로_표시한다(self) -> None:
+        outcome, archive, ledger, record = self._handle(FakePublisher())
+
+        assert outcome.ok is True
+        assert len(archive.calls) == 1
+        assert ledger.appended[0]["answer"] == "최종 답변"
+        assert record["posted"] is True

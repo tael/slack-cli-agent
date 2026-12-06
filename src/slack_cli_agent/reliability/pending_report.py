@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
+
 log = logging.getLogger(__name__)
 
 
@@ -35,8 +37,9 @@ class PendingReportStore:
 
     def save(self, text: str) -> None:
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps({"at": self._now(), "text": text}, ensure_ascii=False))
+            write_text_atomic(
+                self._path, json.dumps({"at": self._now(), "text": text}, ensure_ascii=False),
+            )
         except OSError as exc:
             log.error("보고를 남기지 못했다 : %s", exc)
 
@@ -110,12 +113,12 @@ class PendingWorkMarker:
 
     def start(self, description: str) -> None:
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(
+            write_text_atomic(
+                self._path,
                 json.dumps(
                     {"description": description, "started_at": self._now()},
                     ensure_ascii=False,
-                )
+                ),
             )
         except OSError as exc:
             log.error("진행 중 표식을 남기지 못했다 : %s", exc)

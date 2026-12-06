@@ -10,6 +10,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
+
 
 @dataclass(frozen=True)
 class BootRecord:
@@ -21,9 +23,8 @@ class BootRecord:
 
 
 def write_boot_record(path: Path, record: BootRecord) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staging = path.with_name(path.name + ".tmp")
-    staging.write_text(
+    write_text_atomic(
+        path,
         json.dumps(
             {
                 "pid": record.pid,
@@ -32,9 +33,7 @@ def write_boot_record(path: Path, record: BootRecord) -> None:
                 "dirty": record.dirty,
             }
         ),
-        encoding="utf-8",
     )
-    staging.replace(path)
 
 
 def read_boot_record(path: Path) -> BootRecord | None:
