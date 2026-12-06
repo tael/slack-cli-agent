@@ -908,12 +908,12 @@ class RequestPipeline:
                 earlier_note = self._earlier_launch_note(earlier_run_id)
                 if earlier_note:
                     prompt = f"{prompt}\n\n{earlier_note}"
-                # The tier goes again: without it the retry loses the note while
-                # its audit row still names the tier.
+                # The tier and delegation go again: without them the retry loses
+                # the note and the delegation section the first attempt had.
                 retry_prompt, retry_budget, retry_header, retry_knowledge = (
                     self._compose_system_prompt(
                         ctx, principal, channel_mode, channel_slug, rich, chat_level, run_id,
-                        tier=tier, reach=reach,
+                        tier=tier, reach=reach, delegation=delegation,
                     )
                 )
                 request = replace(
@@ -1139,14 +1139,19 @@ class RequestPipeline:
                 ) or ""
             # The merged answer is the tool's reply itself, one message.
             answer_parts = (posted_ts,) if posted_ts else ()
+        posted = True
         if not posted_ts:
             receipt = self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, rich, flat=flat)
+            posted = receipt is not None
             posted_ts = receipt.parent_ts if receipt is not None else ""
             answer_parts = receipt.message_ts if receipt is not None else ()
             if receipt is not None and receipt.body:
                 posted_body = receipt.body
-        self._archive_response(ctx, body, response, elapsed)
-        self._append_ledger(ctx, posted_body)
+        # An answer Slack never took would read as said in the next turn's
+        # ledger and as training material in the archive.
+        if posted:
+            self._archive_response(ctx, body, response, elapsed)
+            self._append_ledger(ctx, posted_body)
         self._audit_handoff_claim(ctx, unfootered_body, response, decision)
         self._record_delegation(ctx, principal, recipient, answer_parts, posted_body)
         if posted_body == body:
@@ -1162,7 +1167,8 @@ class RequestPipeline:
                      # rich channel Slack only hands back the notification
                      # preview, and without the stored body it must not
                      # rewrite at all (review/records.py).
-                     answer=_AnswerFields(body=posted_body, question=ctx.text, parts=answer_parts))
+                     answer=_AnswerFields(body=posted_body, question=ctx.text, parts=answer_parts),
+                     posted=posted)
         watch_run_id = self._watch_run_id(run_id, earlier_run_id)
         if closing:
             self._close_thread(ctx)
@@ -2403,8 +2409,13 @@ class RequestPipeline:
         tier: str = "",
         # Where the wall time went. Left out when not computed.
         timing: RequestTiming | None = None,
+        # Whether Slack took the answer. Left out where no answer was meant to
+        # go up, so a missing key never reads as a failed post.
+        posted: bool | None = None,
     ) -> None:
         extra: dict[str, Any] = {CONTEXT_RESET_RAW_KEY: context_reset}
+        if posted is not None:
+            extra["posted"] = posted
         if timing is not None:
             extra["time_breakdown"] = timing.as_audit_dict()
             extra.update(timing.tool_audit_fields())

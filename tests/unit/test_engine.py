@@ -2018,6 +2018,23 @@ class TestFallbackEngine:
 
         assert [r.timeout_sec for r in secondary.built] == [SETTINGS.request_timeout_sec]
 
+    def test_2차_요청에_예산_보고와_MCP_선택이_이어진다(self, tmp_path: Path) -> None:
+        fallback, _primary, secondary, switcher = self._fallback(tmp_path)
+        switcher.begin_switch("weekly limit", engine_name="codex")
+        switcher.approve()
+
+        fallback.run(request(
+            budget_report={"bytes_after": 10}, mcp_selection=frozenset({"notion"}),
+            session_id="1차-세션", resume=True, timeout_sec=1.0,
+        ))
+
+        built = secondary.built[0]
+        assert built.budget_report == {"bytes_after": 10}
+        assert built.mcp_selection == frozenset({"notion"})
+        assert built.session_id != "1차-세션"
+        assert built.resume is False
+        assert built.timeout_sec == SETTINGS.request_timeout_sec
+
     def test_한도_알림_응답에도_요청_모델이_실린다(self, tmp_path: Path) -> None:
         """Before approval only a notice comes back, but that request is still recorded, so the
         model column must not be empty.

@@ -250,6 +250,7 @@ from ..slack.thread_activity import SlackThreadActivity
 from ..slack.tool_post import SlackToolPostMerger
 from ..slack.transcribe import Transcriber
 from ..slack.transcript import TranscriptBuilder
+from ..slack.web_client import web_client
 from ..storage.admin_claims import AdminClaims
 from ..storage.connection_epochs import SqliteConnectionEpochs
 from ..storage.database import Database
@@ -505,9 +506,7 @@ class Application:
         """
         resolver = resolver or resolver_for(profile, env=env)
         if client is None:
-            from slack_sdk import WebClient  # lazy import so assembly tests don't need the SDK
-
-            client = WebClient(token=resolver.bot_token())
+            client = web_client(resolver.bot_token())
         kwargs.setdefault("token_provider", resolver.bot_token)
         if "owner_client" not in kwargs:
             kwargs["owner_client"] = owner_session_client(

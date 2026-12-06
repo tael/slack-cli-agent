@@ -1037,40 +1037,11 @@ class FallbackEngine(Engine):
         the grades again.
         """
         self._active = self.secondary
-        fallback_request = EngineRequest(
-            prompt=request.prompt, system_prompt=request.system_prompt,
-            session_id=None, resume=False,
-            model=None, effort=request.effort,
-            workdir=request.workdir, readable_dirs=request.readable_dirs,
-            tools=request.tools, trust_level=request.trust_level,
-            # codex and gemini are the engines that read input_mark_for, so
-            # this is the one path where the delegated mark is used at all.
-            # Dropped, the turn keeps its tools and delegated note but gets
-            # the "read it as material" mark.
-            delegated=request.delegated,
-            # The boundary the caller asked for does not stop applying because
-            # the primary ran out of quota. Dropping it turned a rate limit into
-            # a permission bypass.
-            requirements=request.requirements,
-            # Same request with the same person waiting on it. Dropping this
-            # would leave the already-open progress display stuck on its
-            # opening line for the whole fallback turn.
-            progress_log=request.progress_log,
-            # The same reason in the audit: this is the next attempt at one
-            # request, not a second request.
-            request_id=request.request_id,
-            # Per-turn facts are the same turn's on either engine: dropping them
-            # lost TURN_ID, the Stop hook's channel sets and the MCP turn_env
-            # tokens for every turn served by the fallback.
-            turn_context=request.turn_context,
-            engine_env=request.engine_env,
-            # The fallback engine's Stop hook verifies against the same
-            # loaded knowledge.
-            review_knowledge=request.review_knowledge,
-            # The tier the capability record names. Dropped, a fallback turn's
-            # record lost it.
-            turn_tier=request.turn_tier,
-            retarget=request.retarget,
+        # Every other field is the same turn on either engine (boundary, tier,
+        # per-turn env, verify knowledge). Copying instead of rebuilding keeps
+        # fields added to EngineRequest later.
+        fallback_request = dataclasses.replace(
+            request, session_id=None, resume=False, model=None, timeout_sec=None,
         )
         return self.runner.run(self.secondary, self._fit(self.secondary, fallback_request))
 

@@ -29,6 +29,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
+
 #: Env var carrying "channel:ts" of the running turn to the engine child, for
 #: the marker's second line.
 TURN_ID_ENV = "TURN_ID"
@@ -125,8 +127,7 @@ class ApplyRequestWriter:
 
     def write(self, turn_id: str | None = None) -> ApplyRequest:
         request = ApplyRequest(requested_at=self._now(), turn_id=turn_id)
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(request.render(), encoding="utf-8")
+        write_text_atomic(self._path, request.render())
         return request
 
 

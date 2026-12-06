@@ -28,6 +28,7 @@ from typing import Any
 from ..core.secrets import redact_outbound
 from ..core.timezones import KST
 from ..engine.transcript import BlockedToolCall
+from ..storage.atomic_file import file_lock, write_text_atomic
 
 log = logging.getLogger(__name__)
 
@@ -138,30 +139,38 @@ class BlockedToolSelfHeal:
             groups[key].append(call)
 
         now = self._now()
-        state = self._load_state()
-        self._prune(state, now)
         permalink = self._permalink(origin_channel, origin_ts)
         channel_name = self._channel_name(origin_channel)
-        for key in order:
-            calls = groups[key]
-            rep = calls[0]
-            entry = state.get(key)
-            if entry and entry.get("thread_ts") and now - float(entry.get("last_ts", 0.0)) <= self._window:
-                entry["count"] = int(entry.get("count", 1)) + len(calls)
-                entry["last_ts"] = now
-                self._post(
-                    self._channel, str(entry["thread_ts"]),
-                    self._recurrence_text(rep, int(entry["count"]), now), True,
-                )
-                continue
-            body = self._alert_text(rep, len(calls), origin_channel, channel_name, permalink, now)
-            parent = self._post(self._channel, "", body, True)
-            if not parent:
-                log.warning("차단 알림 부모 게시 실패 tool=%s", rep.tool)
-                continue
-            state[key] = {"thread_ts": parent, "first_ts": now, "last_ts": now, "count": len(calls)}
+        heals: list[tuple[BlockedToolCall, str]] = []
+        # Turns finish on several threads and processes at once; without the
+        # lock two of them both read "no open thread" and alert twice. The heal
+        # turn runs after release so a slow one does not hold the others.
+        with file_lock(self._state_path):
+            state = self._load_state()
+            self._prune(state, now)
+            for key in order:
+                calls = groups[key]
+                rep = calls[0]
+                entry = state.get(key)
+                if (entry and entry.get("thread_ts")
+                        and now - float(entry.get("last_ts", 0.0)) <= self._window):
+                    entry["count"] = int(entry.get("count", 1)) + len(calls)
+                    entry["last_ts"] = now
+                    self._post(
+                        self._channel, str(entry["thread_ts"]),
+                        self._recurrence_text(rep, int(entry["count"]), now), True,
+                    )
+                    continue
+                body = self._alert_text(rep, len(calls), origin_channel, channel_name, permalink, now)
+                parent = self._post(self._channel, "", body, True)
+                if not parent:
+                    log.warning("차단 알림 부모 게시 실패 tool=%s", rep.tool)
+                    continue
+                state[key] = {"thread_ts": parent, "first_ts": now, "last_ts": now, "count": len(calls)}
+                heals.append((rep, parent))
+            self._save_state(state)
+        for rep, parent in heals:
             self._run_heal(rep, parent, permalink, channel_name, now)
-        self._save_state(state)
 
     def _run_heal(
         self, call: BlockedToolCall, thread_ts: str, permalink: str, channel_name: str, now: float,
@@ -215,8 +224,7 @@ class BlockedToolSelfHeal:
 
     def _save_state(self, state: Mapping[str, Any]) -> None:
         try:
-            self._state_path.parent.mkdir(parents=True, exist_ok=True)
-            self._state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            write_text_atomic(self._state_path, json.dumps(state, ensure_ascii=False))
         except OSError:
             log.warning("차단 알림 상태 저장 실패 path=%s", self._state_path, exc_info=True)
 
