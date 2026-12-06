@@ -3,12 +3,16 @@
 127.0.0.1 에만 묶는다 -- 지표에 질문·답변 원문과 토큰·비용이 들어간다.
 HTTP/1.1 로 응답한다. 기본값 HTTP/1.0 은 응답마다 연결을 닫아 TIME_WAIT 가
 쌓여 새 연결이 막힌다.
+
+Binding to loopback is not enough on its own: a DNS-rebinding page reaches it
+under another Host, and any page can send it a write. RequestGuard covers both.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import secrets
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -17,11 +21,13 @@ from pathlib import Path
 from typing import Protocol, Self
 from urllib.parse import parse_qsl, urlsplit
 
-from .api import ApiResponse
+from .api import TOKEN_HEADER, ApiResponse, RequestGuard
 
 _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+# index.html carries this in a meta tag; the page sends it back on writes.
+TOKEN_PLACEHOLDER = "__CONSOLE_TOKEN__"
 
 _FALLBACK_HTML = (
     "<html><head><meta charset=\"utf-8\"></head>"
@@ -56,8 +62,10 @@ class _MetricsCache:
 
 
 def _make_handler_class(
-    router: _ApiRouterLike, assets_dir: Path, cache: _MetricsCache
+    router: _ApiRouterLike, assets_dir: Path, cache: _MetricsCache, token: str
 ) -> type[BaseHTTPRequestHandler]:
+    guard = RequestGuard(token)
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -70,7 +78,18 @@ def _make_handler_class(
         def do_PUT(self) -> None:
             self._safely(self._handle_put)
 
+        def _admitted(self) -> bool:
+            refusal = guard.check(self.command, self.headers.get("Host"), self.headers.get(TOKEN_HEADER))
+            if refusal is None:
+                return True
+            # The body is left unread, so the connection cannot carry another request.
+            self.close_connection = True
+            self._send_json(refusal)
+            return False
+
         def _handle_get(self) -> None:
+            if not self._admitted():
+                return
             parts = urlsplit(self.path)
             path = parts.path
             if path in ("", "/"):
@@ -83,6 +102,8 @@ def _make_handler_class(
             self._send_json(ApiResponse(404, {"error": "찾을 수 없다"}))
 
         def _handle_put(self) -> None:
+            if not self._admitted():
+                return
             parts = urlsplit(self.path)
             path = parts.path
             if not path.startswith("/api/"):
@@ -127,7 +148,7 @@ def _make_handler_class(
         def _serve_index(self) -> None:
             index_path = assets_dir / "index.html"
             if index_path.is_file():
-                content = index_path.read_bytes()
+                content = index_path.read_text(encoding="utf-8").replace(TOKEN_PLACEHOLDER, token).encode("utf-8")
             else:
                 content = _FALLBACK_HTML.encode("utf-8")
             self.send_response(200)
@@ -171,8 +192,10 @@ class WebServer:
         router: _ApiRouterLike,
         assets_dir: Path | None = None,
         cache_ttl_sec: float = 2.0,
+        token: str | None = None,
     ) -> None:
         self._host = host
+        self._token = token or secrets.token_urlsafe(32)
         self._requested_port = port
         self._router = router
         self._assets_dir = assets_dir if assets_dir is not None else DEFAULT_ASSETS_DIR
@@ -183,6 +206,10 @@ class WebServer:
     @property
     def host(self) -> str:
         return self._host
+
+    @property
+    def token(self) -> str:
+        return self._token
 
     @property
     def port(self) -> int:
@@ -200,7 +227,7 @@ class WebServer:
     def start(self) -> None:
         if self._httpd is not None:
             raise RuntimeError("서버가 이미 실행 중이다")
-        handler_class = _make_handler_class(self._router, self._assets_dir, self._cache)
+        handler_class = _make_handler_class(self._router, self._assets_dir, self._cache, self._token)
         self._httpd = _Server((self._host, self._requested_port), handler_class)
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()

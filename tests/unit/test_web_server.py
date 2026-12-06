@@ -13,8 +13,8 @@ from urllib.parse import quote
 
 import pytest
 
-from slack_cli_agent.web.api import ApiRouter
-from slack_cli_agent.web.server import WebServer
+from slack_cli_agent.web.api import TOKEN_HEADER, ApiRouter
+from slack_cli_agent.web.server import TOKEN_PLACEHOLDER, WebServer
 
 
 class FakeProfiles:
@@ -63,12 +63,23 @@ def server():
     srv.stop()
 
 
-def get(port: int, path: str) -> tuple[int, bytes]:
+def get(port: int, path: str, headers: Mapping[str, str] | None = None) -> tuple[int, bytes]:
     conn = HTTPConnection("127.0.0.1", port, timeout=5)
     try:
-        conn.request("GET", path)
+        conn.request("GET", path, headers=dict(headers or {}))
         res = conn.getresponse()
         return res.status, res.read()
+    finally:
+        conn.close()
+
+
+def put(port: int, path: str, payload: bytes, headers: Mapping[str, str]) -> int:
+    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.request("PUT", path, body=payload, headers={"Content-Length": str(len(payload)), **headers})
+        res = conn.getresponse()
+        res.read()
+        return res.status
     finally:
         conn.close()
 
@@ -143,36 +154,63 @@ class TestAPI_위임:
         assert status == 404
 
     def test_PUT_본문을_JSON으로_읽어_넘긴다(self, server: WebServer) -> None:
-        conn = HTTPConnection("127.0.0.1", server.port, timeout=5)
-        try:
-            payload = json.dumps({"model": "opus-5"}).encode("utf-8")
-            conn.request(
-                "PUT",
-                "/api/profile/mametchi",
-                body=payload,
-                headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
-            )
-            res = conn.getresponse()
-            res.read()
-            assert res.status == 200
-        finally:
-            conn.close()
+        payload = json.dumps({"model": "opus-5"}).encode("utf-8")
+        headers = {"Content-Type": "application/json", TOKEN_HEADER: server.token}
+        assert put(server.port, "/api/profile/mametchi", payload, headers) == 200
 
     def test_JSON이_아닌_PUT_본문은_400이다(self, server: WebServer) -> None:
-        conn = HTTPConnection("127.0.0.1", server.port, timeout=5)
+        payload = "이것은 JSON 이 아니다".encode()
+        headers = {"Content-Type": "text/plain", TOKEN_HEADER: server.token}
+        assert put(server.port, "/api/profile/mametchi", payload, headers) == 400
+
+
+class Test출입_검사:
+    def test_다른_호스트_이름으로_온_요청은_403(self, server: WebServer) -> None:
+        for path in ("/", "/api/profiles"):
+            status, _ = get(server.port, path, {"Host": "evil.example"})
+            assert status == 403
+
+    def test_localhost_로_온_요청은_받는다(self, server: WebServer) -> None:
+        status, _ = get(server.port, "/api/profiles", {"Host": f"localhost:{server.port}"})
+        assert status == 200
+
+    def test_토큰_없는_PUT은_403(self, server: WebServer) -> None:
+        payload = json.dumps({"model": "opus-5"}).encode("utf-8")
+        assert put(server.port, "/api/profile/mametchi", payload, {"Content-Type": "application/json"}) == 403
+
+    def test_틀린_토큰의_PUT은_403(self, server: WebServer) -> None:
+        payload = json.dumps({"model": "opus-5"}).encode("utf-8")
+        headers = {"Content-Type": "application/json", TOKEN_HEADER: server.token + "x"}
+        assert put(server.port, "/api/profile/mametchi", payload, headers) == 403
+
+    def test_서버마다_토큰이_다르다(self) -> None:
+        first = WebServer(host="127.0.0.1", port=0, router=make_router())
+        second = WebServer(host="127.0.0.1", port=0, router=make_router())
+        assert first.token
+        assert first.token != second.token
+
+    def test_화면에_토큰을_심어_낸다(self, tmp_path: Path) -> None:
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / "index.html").write_text(
+            f'<html><meta name="console-token" content="{TOKEN_PLACEHOLDER}"></html>', encoding="utf-8"
+        )
+        srv = WebServer(host="127.0.0.1", port=0, router=make_router(), assets_dir=assets)
+        srv.start()
         try:
-            payload = "이것은 JSON 이 아니다".encode()
-            conn.request(
-                "PUT",
-                "/api/profile/mametchi",
-                body=payload,
-                headers={"Content-Type": "text/plain", "Content-Length": str(len(payload))},
-            )
-            res = conn.getresponse()
-            res.read()
-            assert res.status == 400
+            status, body = get(srv.port, "/")
+            assert status == 200
+            assert f'content="{srv.token}"'.encode() in body
+            assert TOKEN_PLACEHOLDER.encode() not in body
         finally:
-            conn.close()
+            srv.stop()
+
+    def test_실제_화면은_토큰을_읽어_쓰기_요청에_싣는다(self) -> None:
+        from slack_cli_agent.web.server import DEFAULT_ASSETS_DIR
+
+        html = (DEFAULT_ASSETS_DIR / "index.html").read_text(encoding="utf-8")
+        assert f'content="{TOKEN_PLACEHOLDER}"' in html
+        assert TOKEN_HEADER in html
 
 
 class Test지표_캐시:

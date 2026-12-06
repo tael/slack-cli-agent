@@ -381,3 +381,31 @@ class Test학습지식경로:
         )
         assert router.handle("GET", "/api/knowledge/mametchi", {}, None).body == ["사람것"]
         assert router.handle("GET", "/api/learned/mametchi", {}, None).body == ["학습것"]
+
+
+class Test요청_출입_검사:
+    """DNS rebinding reaches 127.0.0.1 under another Host; a cross-site page can send a PUT."""
+
+    def _guard(self):
+        from slack_cli_agent.web.api import RequestGuard
+
+        return RequestGuard("토큰값")
+
+    @pytest.mark.parametrize("host", ["127.0.0.1:8787", "localhost:8787", "127.0.0.1", "LOCALHOST:1"])
+    def test_허용한_호스트의_읽기는_통과한다(self, host: str) -> None:
+        assert self._guard().check("GET", host, None) is None
+
+    @pytest.mark.parametrize("host", ["evil.example:8787", "127.0.0.1.evil.example", "", None, "0.0.0.0:8787"])
+    def test_허용하지_않은_호스트는_403(self, host: str | None) -> None:
+        res = self._guard().check("GET", host, None)
+        assert res is not None
+        assert res.status == 403
+
+    @pytest.mark.parametrize("token", [None, "", "다른값"])
+    def test_쓰기는_토큰이_맞지_않으면_403(self, token: str | None) -> None:
+        res = self._guard().check("PUT", "127.0.0.1:8787", token)
+        assert res is not None
+        assert res.status == 403
+
+    def test_쓰기는_토큰이_맞으면_통과한다(self) -> None:
+        assert self._guard().check("PUT", "127.0.0.1:8787", "토큰값") is None
