@@ -694,7 +694,7 @@ class TestRestartRequestWiring:
     def test_restart_guidance_has_second_line_form(self, monkeypatch) -> None:
         from slack_cli_agent.guard.pretool import restart_guard
 
-        monkeypatch.setattr(restart_guard, "_MARKER_PATH", "/x/apply-request")
+        monkeypatch.setenv("RESTART_GUARD_MARKER", "/x/apply-request")
         hint = restart_guard._marker_hint()
         assert '"$TURN_ID"' in hint and "/x/apply-request" in hint
 

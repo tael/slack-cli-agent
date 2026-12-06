@@ -74,7 +74,7 @@ def test_passing_the_review_restarts_and_posts_the_change_summary_in_a_dm(tmp_pa
 def test_guard_guidance_has_the_marker_path_and_a_summary_line(monkeypatch) -> None:
     from slack_cli_agent.guard.pretool import restart_guard
 
-    monkeypatch.setattr(restart_guard, "_MARKER_PATH", "/x/apply-request")
+    monkeypatch.setenv("RESTART_GUARD_MARKER", "/x/apply-request")
     hint = restart_guard._marker_hint()
     assert "/x/apply-request" in hint and "변경 요약" in hint
 
