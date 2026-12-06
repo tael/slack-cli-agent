@@ -266,3 +266,42 @@ class Test봇의말이들어와도화자를맞게적는다:
         checker = make_checker(FakeHistory(thread_msgs=[]))
         적힌것 = checker._speaker.speaker_of({"bot_id": "B_OTHER", "bot_profile": {"name": "잠만보"}})
         assert 적힌것 == "잠만보 (다른 봇)"
+
+
+ROUTING = {
+    "always": ["slack"],
+    "groups": {
+        "cal": {"when": ["캘린더"], "servers": ["calendar"]},
+        "web": {"when": ["스샷"], "servers": ["browser"]},
+    },
+    "fallback": "always",
+}
+
+
+class Test늦은말의_MCP_재선택:
+    def _run(self, routing, addendum="그리고 캘린더 스샷"):
+        from test_pipeline import Fake늦은추가말, build_pipeline, make_ctx, ok_response
+
+        pipeline, parts = build_pipeline(
+            responses=[ok_response("첫 답"), ok_response("반영한 답")],
+            late_addendum=Fake늦은추가말(addendum, "1700000009.000000"),
+        )
+        pipeline._mcp_routing = routing
+        pipeline.handle(make_ctx(user="UOWNER", text="월-금 휴가 처리 (캘린더) 해줘"))
+        return parts
+
+    def test_덧붙인_말이_고르는_서버를_재실행에_붙인다(self) -> None:
+        first, rerun = self._run(ROUTING)["runner"].calls
+        assert first.mcp_selection == frozenset({"slack", "calendar"})
+        assert rerun.mcp_selection == frozenset({"slack", "calendar", "browser"})
+
+    def test_넓어진_선택을_세션에_남긴다(self) -> None:
+        from slack_cli_agent.core.mcp_routing import decode_servers
+
+        sessions = self._run(ROUTING)["sessions"]
+        record = next(iter(sessions._store._data.values()))
+        assert decode_servers(record.mcp_servers) == frozenset({"slack", "calendar", "browser"})
+
+    def test_선택하지_않는_설정이면_None_그대로(self) -> None:
+        first, rerun = self._run(None)["runner"].calls
+        assert first.mcp_selection is None and rerun.mcp_selection is None
