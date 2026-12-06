@@ -20,8 +20,8 @@ from slack_cli_agent.guard.pretool import plan_gate
 BASE_SHA = {
     False: ("c8ab9562b75613993320867527fbfb2602ea20d1551a4dcfd47f5f1a4e029279",
             "2a439752d57724f624e47cdf6db9d88f58ba9a481f0ce79fed1d436aad10ba32"),
-    True: ("d2cfd3ca7edd45ee5b3348287d404977a9bb30726aec4b0347c32e913313858c",
-           "5eeeb33610c7e3fc61040a39c735c914be65c2cd96d3d1a8ecbdbecacccc530a"),
+    True: ("ad6dfbe9ae2e5edc3446d9837a0fc37e32e51d949ff13c0b4ce3c1b5d3b7f9dc",
+           "53f8e79e5dcf68c5faaa3f26c580c9bd151894682ebfad4591a8d73c595f2b7f"),
 }
 INTAKE: dict[str, Any] = {
     "intent": "서울 날씨 확인", "assumed": ["오늘 기준"], "missing": [], "ask": "",
