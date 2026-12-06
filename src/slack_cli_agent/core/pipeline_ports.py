@@ -2,18 +2,25 @@
 
 Each Protocol lists only the methods the pipeline actually calls, so a test
 stand-in can be passed and still be checked against what the pipeline uses.
+
+The runtime-checkable ones are optional capabilities: the pipeline asks with
+isinstance and skips the step when a collaborator lacks it, so a plugin or a
+stand-in without the method still runs the turn.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Protocol
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from ..auth.principal import Principal
 from ..config.channel import ChannelConfig
 from ..slack.transcript import CurrentMessage
 
 if TYPE_CHECKING:
+    from ..config.profile import AgentDefinition
+    from ..engine.base import Engine, Usage
+    from ..prompt.sections import CompositionContext
     from ..slack.publisher import PostReceipt
 
 
@@ -46,8 +53,6 @@ class TranscriptPort(Protocol):
 class PublisherPort(Protocol):
     def apply_elapsed_model_line(self, body: str, model: str, rich: bool) -> str: ...
 
-    def apply_elapsed_footer(self, body: str, rich: bool, *, elapsed: float | None) -> str: ...
-
     def post(
         self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
     ) -> str | None: ...
@@ -57,6 +62,73 @@ class PublisherPort(Protocol):
     ) -> PostReceipt | None: ...
 
     def update(self, channel: str, ts: str, text: str, rich: bool) -> list[str]: ...
+
+
+@runtime_checkable
+class ElapsedFooterPublisher(Protocol):
+    def apply_elapsed_footer(self, body: str, rich: bool, *, elapsed: float | None) -> str: ...
+
+
+@runtime_checkable
+class StatsFooterPublisher(Protocol):
+    def apply_stats_footer(
+        self,
+        body: str,
+        model: str,
+        rich: bool,
+        *,
+        elapsed: float | None,
+        effort: str | None,
+        usage: Usage | None,
+        subagents: Sequence[str] | None = None,
+        tools_used: Sequence[str] | None = None,
+        tools_blocked: Sequence[str] | None = None,
+    ) -> str: ...
+
+
+@runtime_checkable
+class MessageDeleter(Protocol):
+    def delete(self, channel: str, ts: str) -> None: ...
+
+
+@runtime_checkable
+class RequestHeaderComposer(Protocol):
+    """Moves the per-request values out of the system prompt into a header
+    on the user prompt."""
+
+    def request_header(self, ctx: CompositionContext) -> str: ...
+
+
+@runtime_checkable
+class FingerprintComposer(Protocol):
+    def instruction_fingerprint(self, ctx: CompositionContext) -> str: ...
+
+
+@runtime_checkable
+class ChannelListing(Protocol):
+    def all(self) -> Mapping[str, ChannelConfig]: ...
+
+
+@runtime_checkable
+class OpeningInstructionsEngine(Protocol):
+    def resumes_with_opening_instructions(self) -> bool: ...
+
+
+@runtime_checkable
+class AdvisorEngine(Protocol):
+    def advisor_model(self) -> str: ...
+
+
+@runtime_checkable
+class AgentTableEngine(Protocol):
+    def agent_table(self) -> Mapping[str, AgentDefinition]: ...
+
+
+@runtime_checkable
+class FallbackPair(Protocol):
+    """An engine that hands a turn to a second engine when the first fails."""
+
+    secondary: Engine
 
 
 class ThreadLedgerPort(Protocol):

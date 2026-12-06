@@ -12,8 +12,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -41,7 +40,6 @@ from ..engine.base import (
     EngineResponse,
     FailureDetail,
     ModelUsage,
-    Usage,
     model_usage_audit,
 )
 from ..engine.capability import EngineCapabilities, ExecutionIsolation
@@ -134,10 +132,20 @@ from .markers import (
 from .mcp_routing import encode_servers, select_mcp_servers
 from .pipeline_ports import (
     AccessPolicyPort,
+    AdvisorEngine,
+    AgentTableEngine,
     AuditPort,
+    ChannelListing,
     ChannelLookupPort,
+    ElapsedFooterPublisher,
+    FallbackPair,
+    FingerprintComposer,
+    MessageDeleter,
+    OpeningInstructionsEngine,
     PublisherPort,
     ReactionPort,
+    RequestHeaderComposer,
+    StatsFooterPublisher,
     ThreadLedgerPort,
     TranscriptPort,
 )
@@ -283,17 +291,6 @@ def should_rerun_owner_silence(
 
 def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
-
-
-@dataclass
-class _RequestScope:
-    """Per-request state `_record` needs but is not handed."""
-
-    workdir: Path | None = None
-    ack: IntakeAck | None = None
-
-
-_REQUEST_SCOPE: ContextVar[_RequestScope | None] = ContextVar("request_scope", default=None)
 
 
 class RequestPipeline:
@@ -552,32 +549,23 @@ class RequestPipeline:
             self._record_best_effort(ctx, failure)
             return HandleOutcome(ok=False, failure=failure)
 
-    def _report_if_slow(
-        self,
-        ctx: RequestContext,
-        decision: Any,
-        model: str,
-        effort: str,
-        elapsed: float,
-        mono_elapsed: float,
-        response: EngineResponse,
-        started: float,
-    ) -> None:
+    def _report_if_slow(self, turn: _Turn) -> None:
         # A reporting failure must not flip an already-successful response to a failure.
         if self._slow_reporter is None:
             return
+        ctx, decision, response = turn.ctx, turn.decision, turn.response
         config = self._channels.get(ctx.channel)
         try:
             self._slow_reporter.maybe_report(
                 SlowRequestMeta(
-                    elapsed_wall=elapsed,
-                    mono_elapsed=mono_elapsed,
+                    elapsed_wall=turn.elapsed,
+                    mono_elapsed=turn.mono_elapsed,
                     # Session records accumulate events across requests; without this,
                     # the breakdown covers the whole session, not just this request.
-                    started=started,
-                    model=model,
+                    started=turn.start,
+                    model=turn.model,
                     model_actual=response.model_actual,
-                    effort=effort,
+                    effort=turn.effort,
                     num_turns=response.turns,
                     reason=response.failure_reason,
                     # The engine's own session ID when it returned one: Codex
@@ -655,41 +643,36 @@ class RequestPipeline:
             lookups=self._tool_policy.lookups_for(principal, asker_is_bot=is_bot),
         )
 
-    def _intake_ack_session(
+    def _intake_ack_watcher(
         self, ctx: RequestContext, config: ChannelConfig | None, tier: str, *, start: float,
         post: Callable[[str], object], plan_path: Callable[[], Path | None],
         sources: Sequence[str] = (),
-    ) -> AbstractContextManager[Any]:
-        """The ack watcher for this request, or a pass-through when it does not apply."""
+    ) -> IntakeAck | None:
+        """The ack watcher for this request, or None when it does not apply."""
         if (
             not self._intake_ack or not self._plan_intake or self._plan_file is None
             or (config is not None and not config.intake_ack)
             or not self._plan_gate_env(tier, config)
         ):
-            return nullcontext()
-        scope = _REQUEST_SCOPE.get()
+            return None
         checker = self._origin_alive
-        ack = IntakeAck(
+        return IntakeAck(
             resolve_plan=plan_path, post=post, after_sec=self._intake_ack_after_sec, start=start,
             now=self._now, poll_sec=self._intake_ack_poll_sec, sources=sources,
             alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
         )
-        if scope is not None:
-            scope.ack = ack
-        return ack
 
-    def _retract_ack(self, ctx: RequestContext) -> int:
+    def _retract_ack(self, turn: _Turn) -> int:
         """Deletes the intake ack when the question is gone; returns how many.
 
         A deleted question leaves no reply, so the ack must not stay behind as
         a lone message with nothing to answer.
         """
-        scope = _REQUEST_SCOPE.get()
-        ack = scope.ack if scope is not None else None
-        delete = getattr(self._publisher, "delete", None)
-        if not isinstance(ack, IntakeAck) or delete is None or not ack.posted_ts:
+        ack = turn.ack
+        publisher = self._publisher
+        if ack is None or not isinstance(publisher, MessageDeleter) or not ack.posted_ts:
             return 0
-        return ack.retract(lambda ts: delete(ctx.channel, ts))
+        return ack.retract(lambda ts: publisher.delete(turn.ctx.channel, ts))
 
     def _progress_session(self, ctx: RequestContext, log_path: Path | None) -> AbstractContextManager[None]:
         """The progress display for this request, or a pass-through when it has none."""
@@ -698,9 +681,27 @@ class RequestPipeline:
         return self._progress.session(ctx.channel, ctx.thread_ts, ctx.user, log_path)
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
-        _REQUEST_SCOPE.set(None)
+        turn = self._prepare(ctx)
+        self._run_engine(turn)
+        if not turn.response.ok:
+            return self._finish_failed(turn)
+        self._settle_session(turn)
+        if is_silent(turn.response.body):
+            # A silent answer still owes the picture the turn made.
+            self._upload_generated_images(turn.ctx, turn.start, [turn.response], turn.flat)
+            return self._finish_silent(turn, silent_reason(turn.response.body))
+        draft = self._postprocess(turn)
+        if draft is None:
+            # Neither the body nor a notice goes out: the body has no settled
+            # recipient, and a notice on a turn the model meant to keep quiet
+            # is noise of its own. The silent outcome still
+            # marks the request done, so catch-up doesn't re-run it.
+            return self._finish_silent(turn)
+        return self._publish(turn, draft)
+
+    def _prepare(self, ctx: RequestContext) -> _Turn:
+        """Works out who asks, where the turn runs and the finished engine request."""
         start = self._now()
-        # Wall clock alone can't distinguish "actually slow" from "device slept".
         mono_start = self._monotonic()
         self._mark_processing(ctx)
         # Transcribed after the processing mark is on, so progress stays visible
@@ -720,11 +721,7 @@ class RequestPipeline:
             workdir = light_turn.resolve()
         else:
             workdir = (config.workdir if (config and config.workdir) else self._default_workdir).resolve()
-        _REQUEST_SCOPE.set(_RequestScope(workdir=workdir))
         rich = channel_is_rich(config)
-        # A flat_reply channel posts straight to the channel, not a thread off
-        # the triggering message.
-        flat = bool(config and config.flat_reply)
         channel_mode = config.mode if config else "default"
         channel_slug = slug_for(ctx.channel, config)
         chat_level = config.chat if config else "normal"
@@ -763,13 +760,13 @@ class RequestPipeline:
         # Only on an engine that keeps the opening instructions (claude);
         # codex and gemini re-send this turn's on resume, and comparing there
         # would only cost the prompt cache.
-        keeps_opening = getattr(self._engine, "resumes_with_opening_instructions", None)
+        engine = self._engine
         fingerprint = (
             self._instruction_fingerprint(
                 ctx, principal, channel_mode, channel_slug, rich, chat_level, tier=tier,
                 delegation=delegation,
             )
-            if not callable(keeps_opening) or keeps_opening()
+            if not isinstance(engine, OpeningInstructionsEngine) or engine.resumes_with_opening_instructions()
             else ""
         )
         decision = self._sessions.resolve(
@@ -849,126 +846,137 @@ class RequestPipeline:
                 TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}",
             },
         )
-        reach = turn_reach(self._engine, request)
-        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
-            ctx, principal, channel_mode, channel_slug, rich, chat_level, run_id,
-            tier=tier, reach=reach, delegation=delegation,
+        # Counted rather than derived: the reset is the only trace a broken
+        # resume leaves, and without it nothing can say how often context is
+        # lost.
+        context_reset = decision.reset_reason in (THRESHOLD_RESET_REASON, SYSTEM_PROMPT_RESET_REASON)
+        turn = _Turn(
+            ctx=ctx, start=start, mono_start=mono_start, principal=principal,
+            model=model, effort=effort, config=config, workdir=workdir, rich=rich,
+            flat=bool(config and config.flat_reply),
+            channel_mode=channel_mode, channel_slug=channel_slug, chat_level=chat_level,
+            scope=scope, tier=tier, tools=tools, delegation=delegation, key=key,
+            fingerprint=fingerprint, decision=decision, run_id=run_id,
+            mcp_selection=mcp_selection, progress_log=progress_log, request=request,
+            reach=turn_reach(self._engine, request),
+            context_reset=context_reset,
+            context_reset_reason=decision.reset_reason if context_reset else "",
         )
-        request = replace(
+        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(turn)
+        turn.request = replace(
             request, prompt=_with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge,
             retarget=tier_note_retarget(principal, tier),
         )
-        # Counted rather than derived: the reset is the only trace a broken
-        # resume leaves, and without it nothing can say how often context is
-        # lost.
-        context_reset = decision.reset_reason in (THRESHOLD_RESET_REASON, SYSTEM_PROMPT_RESET_REASON)
-        context_reset_reason = decision.reset_reason if context_reset else ""
-        # The run_id of the attempt before a session reset, kept so its
-        # background work stays watched after the retry mints a new name.
-        earlier_run_id = ""
+        return turn
+
+    def _run_engine(self, turn: _Turn) -> None:
+        """Runs the engine, once more on a fresh session when the resumed one broke."""
+        ctx = turn.ctx
         # Covers the retry too: a new-session retry is the same wait for the
         # person watching, and closing the display between the two attempts
         # would read as the request having finished.
-        ack_session = self._intake_ack_session(
-            ctx, config, tier, start=start, sources=self._turn_plan_sources(tools),
-            post=lambda text: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, rich, flat=flat),
+        turn.ack = self._intake_ack_watcher(
+            ctx, turn.config, turn.tier, start=turn.start, sources=self._turn_plan_sources(turn.tools),
+            post=lambda text: self._publisher.post_receipt(
+                ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat,
+            ),
             plan_path=lambda: (
-                self._plan_file(self._engine.serving_name(), request.session_id or "", workdir)
-                if self._plan_file is not None and request.session_id else None
+                self._plan_file(self._engine.serving_name(), turn.request.session_id or "", turn.workdir)
+                if self._plan_file is not None and turn.request.session_id else None
             ),
         )
-        with self._progress_session(ctx, progress_log), ack_session:
-            # Bracketing each engine call lets the audit row tell bot-side
-            # preparation from engine startup. The retry overwrites both, so a
-            # failed first attempt is booked as pre-engine time.
-            engine_start = self._timing_stamp()
-            response = self._invoker.invoke(request)
-            engine_end = self._timing_stamp()
-
-            if not response.ok and self._sessions.should_retry_with_new_session(
-                response.failure_reason or ""
+        with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext():
+            self._invoke(turn)
+            if not turn.response.ok and self._sessions.should_retry_with_new_session(
+                turn.response.failure_reason or ""
             ):
-                decision = self._sessions.reset(
-                    key, engine=self._engine.name, tier=tier, fingerprint=fingerprint,
-                )
-                context_reset = True
-                context_reset_reason = "retry"
-                prompt = self._build_prompt(ctx, scope, decision)
-                # A fresh name: the first attempt may already have launched the
-                # background command, and reusing the name puts two processes
-                # on one result file.
-                earlier_run_id = run_id
-                run_id = self._new_run_id()
-                # The new session never saw the first attempt, and the thread
-                # transcript holds nothing of it either since it never posted.
-                # Without this note the retry starts the same work again: a dag
-                # trigger runs twice.
-                earlier_note = self._earlier_launch_note(earlier_run_id)
-                if earlier_note:
-                    prompt = f"{prompt}\n\n{earlier_note}"
-                # The tier and delegation go again: without them the retry loses
-                # the note and the delegation section the first attempt had.
-                retry_prompt, retry_budget, retry_header, retry_knowledge = (
-                    self._compose_system_prompt(
-                        ctx, principal, channel_mode, channel_slug, rich, chat_level, run_id,
-                        tier=tier, reach=reach, delegation=delegation,
-                    )
-                )
-                request = replace(
-                    request, session_id=decision.session_id, resume=False,
-                    prompt=_with_request_header(retry_header, prompt),
-                    system_prompt=retry_prompt, budget_report=retry_budget,
-                    review_knowledge=retry_knowledge,
-                )
-                engine_start = self._timing_stamp()
-                response = self._invoker.invoke(request)
-                engine_end = self._timing_stamp()
+                self._retry_on_new_session(turn)
+                self._invoke(turn)
 
-        elapsed = self._now() - start
-        mono_elapsed = self._monotonic() - mono_start
+        turn.elapsed = self._now() - turn.start
+        turn.mono_elapsed = self._monotonic() - turn.mono_start
         # Called once here, before branching into success/failure/silent — calling
         # it in each branch would report the same request multiple times.
-        self._report_if_slow(ctx, decision, model, effort, elapsed, mono_elapsed, response, start)
-        timing = self._time_breakdown(
-            ctx, decision, response, start=start, engine_start=engine_start,
-            engine_end=engine_end, elapsed=elapsed, mono_elapsed=mono_elapsed,
+        self._report_if_slow(turn)
+        turn.timing = self._time_breakdown(turn)
+        turn.calls = [turn.response]
+
+    def _invoke(self, turn: _Turn) -> None:
+        # Bracketing each engine call lets the audit row tell bot-side
+        # preparation from engine startup. The retry overwrites both, so a
+        # failed first attempt is booked as pre-engine time.
+        turn.engine_start = self._timing_stamp()
+        turn.response = self._invoker.invoke(turn.request)
+        turn.engine_end = self._timing_stamp()
+
+    def _retry_on_new_session(self, turn: _Turn) -> None:
+        ctx = turn.ctx
+        turn.decision = self._sessions.reset(
+            turn.key, engine=self._engine.name, tier=turn.tier, fingerprint=turn.fingerprint,
+        )
+        turn.context_reset = True
+        turn.context_reset_reason = "retry"
+        prompt = self._build_prompt(ctx, turn.scope, turn.decision)
+        # A fresh name: the first attempt may already have launched the
+        # background command, and reusing the name puts two processes
+        # on one result file.
+        turn.earlier_run_id = turn.run_id
+        turn.run_id = self._new_run_id()
+        # The new session never saw the first attempt, and the thread
+        # transcript holds nothing of it either since it never posted.
+        # Without this note the retry starts the same work again: a dag
+        # trigger runs twice.
+        earlier_note = self._earlier_launch_note(turn.earlier_run_id)
+        if earlier_note:
+            prompt = f"{prompt}\n\n{earlier_note}"
+        # The tier and delegation go again: without them the retry loses
+        # the note and the delegation section the first attempt had.
+        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(turn)
+        turn.request = replace(
+            turn.request, session_id=turn.decision.session_id, resume=False,
+            prompt=_with_request_header(header, prompt),
+            system_prompt=system_prompt, budget_report=budget_report,
+            review_knowledge=knowledge,
         )
 
-        if not response.ok:
-            failure = response.failure_reason or "엔진 실행 실패"
-            if response.user_facing and response.body.strip():
-                try:
-                    _post_once_more(
-                        lambda: self._publisher.post(ctx.channel, ctx.thread_ts, response.body, rich, flat=flat)
-                    )
-                except Exception:  # the engine failure is what this turn records
-                    log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
-            self._record(
-                ctx, decision, model, effort, elapsed,
-                # A failed turn spends tokens too: gemini and codex both fill
-                # usage on their failure responses.
-                ok=False, usage=response.usage, turns=response.turns, failure=failure,
-                model_actual=response.model_actual, model_usage=_turn_model_usage([response]),
-                failure_detail=response.failure_detail,
-                truncated=_truncated(response),
-                context_reset=context_reset, context_reset_reason=context_reset_reason, tier=tier, timing=timing,
-            )
-            return HandleOutcome(ok=False, failure=failure)
+    def _finish_failed(self, turn: _Turn) -> HandleOutcome:
+        ctx, response = turn.ctx, turn.response
+        failure = response.failure_reason or "엔진 실행 실패"
+        if response.user_facing and response.body.strip():
+            try:
+                _post_once_more(
+                    lambda: self._publisher.post(ctx.channel, ctx.thread_ts, response.body, turn.rich, flat=turn.flat)
+                )
+            except Exception:  # the engine failure is what this turn records
+                log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
+        # A failed turn spends tokens too: gemini and codex both fill usage on
+        # their failure responses.
+        self._record(turn, failure=failure, failure_detail=response.failure_detail)
+        return HandleOutcome(ok=False, failure=failure)
 
+    def _finish_silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:
+        self._record(turn)
+        self._audit.record(IncidentKind.SILENT.value, channel=turn.ctx.channel, thread_ts=turn.ctx.thread_ts)
+        return HandleOutcome(ok=True, silent=True, silent_reason=reason)
+
+    def _settle_session(self, turn: _Turn) -> None:
+        """Keeps the session the engine answered on and reruns a silence the turn owes an answer."""
+        ctx, key = turn.ctx, turn.key
+        response = turn.response
         # Only adopt the engine's session ID after success — resuming from a
         # failed run's session ID would break the next request too.
         if response.session_id and self._sessions.adopt_engine_session(
-            key, decision.session_id, self._engine.name, response.session_id
+            key, turn.decision.session_id, self._engine.name, response.session_id
         ):
-            decision = replace(decision, session_id=response.session_id)
+            turn.decision = replace(turn.decision, session_id=response.session_id)
 
         self._sessions.touch(key, ctx.ts)
         try:
             self._sessions.record_turn(
-                key, decision.session_id,
-                mcp_servers=encode_servers(mcp_selection),
+                key, turn.decision.session_id,
+                mcp_servers=encode_servers(turn.mcp_selection),
                 context_tokens=_per_call_context_tokens(response),
             )
         except Exception:  # a failed record must not block the answer
@@ -978,30 +986,18 @@ class RequestPipeline:
         if warning:
             log.warning("%s (채널 %s)", warning, ctx.channel)
 
-        response = self._rerun_owner_top_level_silence(ctx, principal, request, decision, response)
-        response = self._rerun_mentioned_silence(ctx, request, decision, response)
+        response = self._rerun_owner_top_level_silence(ctx, turn.principal, turn.request, turn.decision, response)
+        turn.response = self._rerun_mentioned_silence(ctx, turn.request, turn.decision, response)
+        turn.calls = [turn.response]
 
-        if is_silent(response.body):
-            # A silent answer still owes the picture the turn made.
-            self._upload_generated_images(ctx, start, [response], flat)
-            self._record(ctx, decision, model, effort, elapsed, ok=True, usage=response.usage,
-                     turns=response.turns, model_actual=response.model_actual,
-                     model_usage=_turn_model_usage([response]),
-                     truncated=_truncated(response), context_reset=context_reset,
-                     context_reset_reason=context_reset_reason, tier=tier,
-                     timing=timing)
-            self._audit.record(IncidentKind.SILENT.value, channel=ctx.channel, thread_ts=ctx.thread_ts)
-            return HandleOutcome(ok=True, silent=True, silent_reason=silent_reason(response.body))
-
-        # Every engine call that may have run tools for this answer: the render
-        # check reads them together, since a rerun can post what the first
-        # call only rendered, or render what the first call never touched.
-        turn_calls: list[EngineResponse] = [response]
+    def _postprocess(self, turn: _Turn) -> _Draft | None:
+        """Guards and control tags over the answer. None when it has no settled recipient."""
+        ctx = turn.ctx
         body, previous_body = self._absorb_late_addendum(
-            ctx, scope, decision, request, response, turn_calls,
+            ctx, turn.scope, turn.decision, turn.request, turn.response, turn.calls,
         )
         body, watch_desc, watch_due_raw = self._apply_guards(
-            body, ctx, principal, request, decision, previous_body, turn_calls,
+            body, ctx, turn.principal, turn.request, turn.decision, previous_body, turn.calls,
         )
         closing = is_closing_reply(body)
         if closing:
@@ -1019,7 +1015,7 @@ class RequestPipeline:
         body, blocked_recipient, recipient = self._resolve_recipient(body, ctx)
         if blocked_recipient:
             body, blocked_recipient, recipient = self._retry_recipient_tag(
-                body, ctx, request, decision, response, turn_calls,
+                body, ctx, turn.request, turn.decision, turn.response, turn.calls,
             )
         if (blocked_recipient and ctx.user in self._owner_ids and not ctx.from_bot
                 and take_recipient_tag(body)[0].strip()):
@@ -1034,73 +1030,36 @@ class RequestPipeline:
                 recovered=not blocked_recipient, tag="owner_fallback",
             )
         if blocked_recipient:
-            # Neither the body nor a notice goes out: the body has no settled
-            # recipient, and a notice on a turn the model meant to keep quiet
-            # is noise of its own. The silent outcome still
-            # marks the request done, so catch-up doesn't re-run it.
-            self._record(
-                ctx, decision, model, effort, elapsed, ok=True, usage=response.usage,
-                turns=response.turns, model_actual=response.model_actual,
-                model_usage=_turn_model_usage(turn_calls),
-                truncated=_truncated(response), context_reset=context_reset,
-                context_reset_reason=context_reset_reason, tier=tier, timing=timing,
-            )
-            self._audit.record(IncidentKind.SILENT.value, channel=ctx.channel, thread_ts=ctx.thread_ts)
-            return HandleOutcome(ok=True, silent=True)
-        body = self._strip_publish_markers(body, ctx)
-        # After the markers are taken: the notice must not sit between the body
-        # and a trailing tag the strip reads from the end.
-        body = self._recover_unposted_render(body, ctx, request, decision, turn_calls)
-        body, image_ts = self._post_generated_images(body, ctx, start, turn_calls, flat)
-        footer_config = self._channels.get(ctx.channel)
-
-        shown_model = self._footer_model(model, response)
-
-        engine_elapsed = elapsed
-        owner_elapsed = (
-            self._owner_elapsed_footer and principal.trust is TrustLevel.OWNER
-            and hasattr(self._publisher, "apply_elapsed_footer")
+            return None
+        return _Draft(
+            body=body, watch_desc=watch_desc, watch_due_raw=watch_due_raw,
+            closing=closing, had_nowatch=had_nowatch, recipient=recipient,
         )
 
-        def with_footer(text: str) -> str:
-            # 사람이 기다린 시간은 요청 메시지부터 게시까지다. 엔진 구간만 재면
-            # 대기열 대기와 검수·재작성 시간이 빠진다.
-            model_footer = footer_config is None or footer_config.model_footer
-            if (
-                model_footer and footer_config is not None and footer_config.stats_footer
-                and hasattr(self._publisher, "apply_stats_footer")
-            ):
-                # The stats footer already carries the elapsed line.
-                extra: dict[str, Any] = {}
-                subagents = self._footer_subagents(response, decision, workdir, start)
-                if subagents is not None:
-                    extra["subagents"] = subagents
-                usage_names = self._footer_tool_usage(response, decision, workdir, start)
-                if usage_names is not None:
-                    extra["tools_used"], extra["tools_blocked"] = usage_names
-                footed: str = self._publisher.apply_stats_footer(
-                    text, shown_model, rich, elapsed=self._request_total_sec(ctx, engine_elapsed), effort=effort,
-                    usage=response.usage, **extra)
-                return footed
-            # Elapsed goes on before the model line, so the two end up in the
-            # same order as in the stats footer and the model-written copy the
-            # line regex strips is still at the end when it runs.
-            if owner_elapsed:
-                text = self._publisher.apply_elapsed_footer(
-                    text, rich, elapsed=self._request_total_sec(ctx, engine_elapsed))
-            if not model_footer:
-                return text
-            return self._publisher.apply_elapsed_model_line(text, shown_model, rich)
+    def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome:
+        """Renders the answer for Slack, posts it and books what follows from it."""
+        ctx = turn.ctx
+        body = self._strip_publish_markers(draft.body, ctx)
+        # After the markers are taken: the notice must not sit between the body
+        # and a trailing tag the strip reads from the end.
+        body = self._recover_unposted_render(body, ctx, turn.request, turn.decision, turn.calls)
+        body, image_ts = self._post_generated_images(body, ctx, turn.start, turn.calls, turn.flat)
+        footer_config = self._channels.get(ctx.channel)
 
         # One value feeds both the ETA line and the stored report_due_at.
         next_check_at = (
-            watch_next_check_at(watch_due_at(watch_due_raw), self._now(), self._watch_eta_sec)
+            watch_next_check_at(watch_due_at(draft.watch_due_raw), self._now(), self._watch_eta_sec)
             if self._watch_eta_sec is not None else None
         )
         body = self._with_watch_eta(
-            body, closing, watch_desc, run_id, earlier_run_id, watch_due_raw, next_check_at,
+            body, draft.closing, draft.watch_desc, turn.run_id, turn.earlier_run_id,
+            draft.watch_due_raw, next_check_at,
         )
         unfootered_body = body
+
+        def with_footer(text: str) -> str:
+            return self._with_footer(turn, footer_config, text)
+
         body = with_footer(body)
         # Right before the post, confirm the question is still in its thread.
         # If the asker deleted it mid-turn, the intake coordinates now point at
@@ -1113,18 +1072,84 @@ class RequestPipeline:
             self._audit.record(
                 IncidentKind.ORIGIN_DELETED.value, channel=ctx.channel,
                 thread_ts=ctx.thread_ts, snippet=body[:300],
-                ack_retracted=self._retract_ack(ctx),
+                ack_retracted=self._retract_ack(turn),
             )
-            self._record(
-                ctx, decision, model, effort, elapsed, ok=True, usage=response.usage,
-                turns=response.turns, model_actual=response.model_actual,
-                model_usage=_turn_model_usage(turn_calls),
-                truncated=_truncated(response), context_reset=context_reset,
-                context_reset_reason=context_reset_reason, tier=tier, timing=timing,
-            )
+            self._record(turn)
             return HandleOutcome(ok=True)
+
+        delivery = self._deliver(turn, body, image_ts)
+        # An answer Slack never took would read as said in the next turn's
+        # ledger and as training material in the archive.
+        if delivery.posted:
+            self._archive_response(ctx, body, turn.response, turn.elapsed)
+            self._append_ledger(ctx, delivery.body)
+        self._audit_handoff_claim(ctx, unfootered_body, turn.response, turn.decision)
+        self._record_delegation(ctx, turn.principal, draft.recipient, delivery.parts, delivery.body)
+        if delivery.body == body:
+            self._correct_after_post(ctx, turn.principal, unfootered_body, with_footer, delivery.parts, turn.rich)
+
+        self._record(
+            turn,
+            # The format review rewrites a message from this body: on a
+            # rich channel Slack only hands back the notification
+            # preview, and without the stored body it must not
+            # rewrite at all (review/records.py).
+            answer=_AnswerFields(body=delivery.body, question=ctx.text, parts=delivery.parts),
+            posted=delivery.posted,
+        )
+        watching = self._follow_up(turn, draft, next_check_at)
+        self._report_blocked_tools(turn.response, turn.decision, turn.workdir, turn.start, ctx)
+        # The final mark belongs to the worker: it owns queue completion and the
+        # buried-message groups, and marking here too duplicates the Slack call
+        # and lets the worker's done mark overwrite the watch mark.
+        # watching=True keeps the message out of the done state, which would
+        # exclude it from catch-up recovery.
+        if delivery.error:
+            return HandleOutcome(
+                ok=True, posted_ts=delivery.ts, watching=watching,
+                post_failed=True, failure=f"게시 실패 : {delivery.error}",
+            )
+        return HandleOutcome(ok=True, posted_ts=delivery.ts, watching=watching)
+
+    def _with_footer(self, turn: _Turn, footer_config: ChannelConfig | None, text: str) -> str:
+        # 사람이 기다린 시간은 요청 메시지부터 게시까지다. 엔진 구간만 재면
+        # 대기열 대기와 검수·재작성 시간이 빠진다.
+        publisher = self._publisher
+        response = turn.response
+        shown_model = self._footer_model(turn.model, response)
+        model_footer = footer_config is None or footer_config.model_footer
+        if (
+            model_footer and footer_config is not None and footer_config.stats_footer
+            and isinstance(publisher, StatsFooterPublisher)
+        ):
+            # The stats footer already carries the elapsed line.
+            extra: dict[str, Any] = {}
+            subagents = self._footer_subagents(response, turn.decision, turn.workdir, turn.start)
+            if subagents is not None:
+                extra["subagents"] = subagents
+            usage_names = self._footer_tool_usage(response, turn.decision, turn.workdir, turn.start)
+            if usage_names is not None:
+                extra["tools_used"], extra["tools_blocked"] = usage_names
+            return publisher.apply_stats_footer(
+                text, shown_model, turn.rich, elapsed=self._request_total_sec(turn.ctx, turn.elapsed),
+                effort=turn.effort, usage=response.usage, **extra)
+        # Elapsed goes on before the model line, so the two end up in the
+        # same order as in the stats footer and the model-written copy the
+        # line regex strips is still at the end when it runs.
+        if (
+            self._owner_elapsed_footer and turn.principal.trust is TrustLevel.OWNER
+            and isinstance(publisher, ElapsedFooterPublisher)
+        ):
+            text = publisher.apply_elapsed_footer(
+                text, turn.rich, elapsed=self._request_total_sec(turn.ctx, turn.elapsed))
+        if not model_footer:
+            return text
+        return publisher.apply_elapsed_model_line(text, shown_model, turn.rich)
+
+    def _deliver(self, turn: _Turn, body: str, image_ts: str | None) -> _Delivery:
+        ctx = turn.ctx
         posted_ts = ""
-        answer_parts: tuple[str, ...] = ()
+        parts: tuple[str, ...] = ()
         # What the posted message holds. The merger writes the body as is; the
         # publisher turns ```csv blocks into a file note first.
         posted_body = body
@@ -1132,83 +1157,56 @@ class RequestPipeline:
         # reply. Writing the answer over it keeps one reply holding both the
         # file and the answer. flat replies go to the channel, not the thread
         # the tool posted into, so they post as usual.
-        if self._tool_post_merger is not None and not flat:
+        if self._tool_post_merger is not None and not turn.flat:
             if image_ts:
                 # The upload just ran; the thread may not list its message yet.
                 posted_ts = self._tool_post_merger.merge(
-                    ctx.channel, ctx.thread_ts, start, body, rich, target_ts=image_ts,
+                    ctx.channel, ctx.thread_ts, turn.start, body, turn.rich, target_ts=image_ts,
                 ) or ""
             else:
                 posted_ts = self._tool_post_merger.merge(
-                    ctx.channel, ctx.thread_ts, start, body, rich,
+                    ctx.channel, ctx.thread_ts, turn.start, body, turn.rich,
                 ) or ""
             # The merged answer is the tool's reply itself, one message.
-            answer_parts = (posted_ts,) if posted_ts else ()
-        posted = True
-        post_error = ""
-        if not posted_ts:
-            try:
-                receipt = _post_once_more(
-                    lambda: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, rich, flat=flat)
-                )
-            except Exception as exc:  # the turn is done; only its delivery failed
-                log.exception("답 게시 실패 : %s %s", ctx.channel, ctx.ts)
-                receipt = None
-                post_error = str(exc) or exc.__class__.__name__
-            posted = receipt is not None
-            posted_ts = receipt.parent_ts if receipt is not None else ""
-            answer_parts = receipt.message_ts if receipt is not None else ()
-            if receipt is not None and receipt.body:
-                posted_body = receipt.body
-        # An answer Slack never took would read as said in the next turn's
-        # ledger and as training material in the archive.
-        if posted:
-            self._archive_response(ctx, body, response, elapsed)
-            self._append_ledger(ctx, posted_body)
-        self._audit_handoff_claim(ctx, unfootered_body, response, decision)
-        self._record_delegation(ctx, principal, recipient, answer_parts, posted_body)
-        if posted_body == body:
-            self._correct_after_post(ctx, principal, unfootered_body, with_footer, answer_parts, rich)
+            parts = (posted_ts,) if posted_ts else ()
+        if posted_ts:
+            return _Delivery(posted=True, ts=posted_ts, parts=parts, body=posted_body)
+        error = ""
+        try:
+            receipt = _post_once_more(
+                lambda: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, turn.rich, flat=turn.flat)
+            )
+        except Exception as exc:  # the turn is done; only its delivery failed
+            log.exception("답 게시 실패 : %s %s", ctx.channel, ctx.ts)
+            receipt = None
+            error = str(exc) or exc.__class__.__name__
+        if receipt is None:
+            return _Delivery(posted=False, ts="", parts=(), body=posted_body, error=error)
+        return _Delivery(
+            posted=True, ts=receipt.parent_ts, parts=receipt.message_ts,
+            body=receipt.body or posted_body, error=error,
+        )
 
-        self._record(ctx, decision, model, effort, elapsed, ok=True, usage=response.usage,
-                     turns=response.turns, model_actual=response.model_actual,
-                     model_usage=_turn_model_usage(turn_calls),
-                     truncated=_truncated(response), context_reset=context_reset,
-                     context_reset_reason=context_reset_reason, tier=tier,
-                     timing=timing,
-                     # The format review rewrites a message from this body: on a
-                     # rich channel Slack only hands back the notification
-                     # preview, and without the stored body it must not
-                     # rewrite at all (review/records.py).
-                     answer=_AnswerFields(body=posted_body, question=ctx.text, parts=answer_parts),
-                     posted=posted)
-        watch_run_id = self._watch_run_id(run_id, earlier_run_id)
-        if closing:
+    def _follow_up(self, turn: _Turn, draft: _Draft, next_check_at: float | None) -> bool:
+        """Closes the thread or registers its watch; whether a watch is now running."""
+        ctx = turn.ctx
+        watch_desc = draft.watch_desc
+        watch_run_id = self._watch_run_id(turn.run_id, turn.earlier_run_id)
+        if draft.closing:
             self._close_thread(ctx)
         else:
-            watch_desc = watch_desc or self._watch_desc_for_launched(workdir, watch_run_id)
+            watch_desc = watch_desc or self._watch_desc_for_launched(turn.workdir, watch_run_id)
         watching = bool(watch_desc) and self._register_watch(
-            ctx, principal, watch_desc, workdir, watch_run_id, watch_due_at(watch_due_raw),
-            None if closing else next_check_at,
+            ctx, turn.principal, watch_desc, turn.workdir, watch_run_id, watch_due_at(draft.watch_due_raw),
+            None if draft.closing else next_check_at,
         )
         # Records how this reply landed on the watch question, so the NOWATCH verdict
         # rate can be aggregated.
         self._audit.record(
             IncidentKind.WATCH_VERDICT.value, channel=ctx.channel, thread_ts=ctx.thread_ts,
-            verdict="watch" if watching else ("nowatch" if had_nowatch else "missing"),
+            verdict="watch" if watching else ("nowatch" if draft.had_nowatch else "missing"),
         )
-        self._report_blocked_tools(response, decision, workdir, start, ctx)
-        # The final mark belongs to the worker: it owns queue completion and the
-        # buried-message groups, and marking here too duplicates the Slack call
-        # and lets the worker's done mark overwrite the watch mark.
-        # watching=True keeps the message out of the done state, which would
-        # exclude it from catch-up recovery.
-        if post_error:
-            return HandleOutcome(
-                ok=True, posted_ts=posted_ts, watching=watching,
-                post_failed=True, failure=f"게시 실패 : {post_error}",
-            )
-        return HandleOutcome(ok=True, posted_ts=posted_ts, watching=watching)
+        return watching
 
     def _report_blocked_tools(
         self, response: EngineResponse, decision: SessionDecision,
@@ -1219,7 +1217,7 @@ class RequestPipeline:
         callback = self._blocked_selfheal
         if callback is None:
             return
-        session = response.session_id or getattr(decision, "session_id", None) or ""
+        session = response.session_id or decision.session_id or ""
         if not session:
             return
         engine = response.engine or self._engine.name
@@ -1405,20 +1403,7 @@ class RequestPipeline:
             log.warning("링크된 스레드를 읽지 못했다 : %s", exc)
             return ""
 
-    def _compose_system_prompt(
-        self,
-        ctx: RequestContext,
-        principal: Principal,
-        channel_mode: str,
-        channel_slug: str,
-        rich: bool,
-        chat_level: str,
-        run_id: str = "",
-        *,
-        tier: str = "",
-        reach: tuple[bool, tuple[str, ...]] = (False, ()),
-        delegation: bool = False,
-    ) -> tuple[str, dict[str, Any], str, str]:
+    def _compose_system_prompt(self, turn: _Turn) -> tuple[str, dict[str, Any], str, str]:
         """System prompt, its budget report, the user-prompt header, and the
         knowledge text the prompt carried (for the Stop hook's verify,
         EngineRequest.review_knowledge; "" from a composer whose report has
@@ -1433,16 +1418,16 @@ class RequestPipeline:
         request_header (a test double, a plugin) keeps them in the system
         prompt as before and the header is "".
         """
-        build_header = getattr(self._composer, "request_header", None)
+        composer = self._composer
+        with_header = isinstance(composer, RequestHeaderComposer)
         composition_ctx = self._composition_context(
-            ctx, principal, channel_mode, channel_slug, rich, chat_level, run_id,
-            tier=tier, reach=reach, delegation=delegation,
-            request_header=callable(build_header),
+            turn.ctx, turn.principal, turn.channel_mode, turn.channel_slug, turn.rich, turn.chat_level,
+            turn.run_id, tier=turn.tier, reach=turn.reach, delegation=turn.delegation,
+            request_header=with_header,
         )
-        text, report = self._composer.compose_with_report(composition_ctx)
-        header = build_header(composition_ctx) if callable(build_header) else ""
-        knowledge = getattr(report, "knowledge_text", "")
-        return text, report.as_audit_dict(), header, knowledge if isinstance(knowledge, str) else ""
+        text, report = composer.compose_with_report(composition_ctx)
+        header = composer.request_header(composition_ctx) if isinstance(composer, RequestHeaderComposer) else ""
+        return text, report.as_audit_dict(), header, report.knowledge_text
 
     def _instruction_fingerprint(
         self,
@@ -1462,11 +1447,11 @@ class RequestPipeline:
         SessionManager then resumes as before, and the real composition
         later in the turn raises the same error where it is reported.
         """
-        fingerprint = getattr(self._composer, "instruction_fingerprint", None)
-        if not callable(fingerprint):
+        composer = self._composer
+        if not isinstance(composer, FingerprintComposer):
             return ""
         try:
-            value = fingerprint(self._composition_context(
+            value = composer.instruction_fingerprint(self._composition_context(
                 ctx, principal, channel_mode, channel_slug, rich, chat_level,
                 tier=tier, delegation=delegation, request_header=True, stable=True,
             ))
@@ -1549,11 +1534,11 @@ class RequestPipeline:
     def _advisor_model(self) -> str:
         """The advisor model of the engine this turn runs on; "" when it has
         none or the engine is a test double without the method."""
-        method = getattr(self._engine, "advisor_model", None)
-        if not callable(method):
+        engine = self._engine
+        if not isinstance(engine, AdvisorEngine):
             return ""
         try:
-            return str(method() or "")
+            return str(engine.advisor_model() or "")
         except (AttributeError, ConfigError):
             return ""
 
@@ -1590,9 +1575,9 @@ class RequestPipeline:
         still gets the current channel judged correctly -- the hook only asks
         whether POST_CHANNEL is in the set.
         """
-        list_all = getattr(self._channels, "all", None)
+        channels = self._channels
         configs: Mapping[str, ChannelConfig] = (
-            list_all() if callable(list_all) else ({channel: config} if config else {})
+            channels.all() if isinstance(channels, ChannelListing) else ({channel: config} if config else {})
         )
         return {
             "TURN_TIER": tier,
@@ -1682,14 +1667,14 @@ class RequestPipeline:
 
     def _worker_names(self) -> tuple[str, ...]:
         """The subagent names of the engine's profile; () on a test double."""
-        table = getattr(self._engine, "agent_table", None)
-        if not callable(table):
+        engine = self._engine
+        if not isinstance(engine, AgentTableEngine):
             return ()
         try:
-            agents = table()
+            agents = engine.agent_table()
         except (AttributeError, ConfigError):
             return ()
-        return tuple(agents) if hasattr(agents, "keys") else ()
+        return tuple(agents) if isinstance(agents, Mapping) else ()
 
     def _can_delegate(self, tools: ToolSelection) -> bool:
         """Whether this turn is told it can delegate: the tool list has Agent
@@ -1929,13 +1914,13 @@ class RequestPipeline:
         return body.rstrip() + f"\n\n> 다음 확인 : {format_watch_time(at, now)} 까지"
 
     def _footer_subagents(
-        self, response: EngineResponse, decision: Any, workdir: Path | None, start: float,
+        self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
     ) -> Sequence[str] | None:
         """Subagent names the turn delegated to, for the stats footer. None when
         the engine's transcript can't tell; a failed read must not drop the answer."""
         if self._turn_subagents is None:
             return None
-        session = response.session_id or getattr(decision, "session_id", None) or ""
+        session = response.session_id or decision.session_id or ""
         if not session:
             return None
         try:
@@ -1945,12 +1930,12 @@ class RequestPipeline:
             return None
 
     def _footer_tool_usage(
-        self, response: EngineResponse, decision: Any, workdir: Path | None, start: float,
+        self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
     ) -> tuple[Sequence[str], Sequence[str]] | None:
         """(called, blocked) tool names for the stats footer; None when unknown."""
         if self._turn_tool_usage is None:
             return None
-        session = response.session_id or getattr(decision, "session_id", None) or ""
+        session = response.session_id or decision.session_id or ""
         if not session:
             return None
         try:
@@ -1963,8 +1948,8 @@ class RequestPipeline:
         """하단에 적을 모델. 채널 설정값이 아니라 실제로 돈 모델이다."""
         if response.model_actual:
             return response.model_actual
-        secondary = getattr(self._engine, "secondary", None)
-        if secondary is not None and response.engine == getattr(secondary, "name", None):
+        engine = self._engine
+        if isinstance(engine, FallbackPair) and response.engine == engine.secondary.name:
             asked = response.model_asked or "기본 모델"
             return f"{asked} ({response.engine} 대체 실행기)"
         return model
@@ -1974,10 +1959,10 @@ class RequestPipeline:
         # every call and drops the per-turn env (FallbackEngine._run_secondary).
         # A rerun there would get "post the same source" with no source in its
         # context and no POST_CHANNEL, so it is not attempted.
-        secondary = getattr(self._engine, "secondary", None)
-        if secondary is None:
+        engine = self._engine
+        if not isinstance(engine, FallbackPair):
             return True
-        return bool(response.engine) and response.engine != getattr(secondary, "name", None)
+        return bool(response.engine) and response.engine != engine.secondary.name
 
     def _apply_guards(
         self,
@@ -2396,51 +2381,30 @@ class RequestPipeline:
 
     def _record(
         self,
-        ctx: RequestContext,
-        decision: SessionDecision,
-        model: str,
-        effort: str,
-        elapsed: float,
+        turn: _Turn,
         *,
-        ok: bool,
-        usage: Usage | None,
-        turns: int | None = None,
-        # The model that actually spent tokens, when the engine reports one.
-        # Absent rather than empty when unknown: an empty value would read as
-        # "same as asked" in the troubleshooting table.
-        model_actual: str | None = None,
-        # Session-cumulative per-model table. Absent when the engine
-        # gives none, like model_actual: an empty table would read as "no
-        # model spent anything".
-        model_usage: _TurnModelUsage | None = None,
         failure: str = "",
         failure_detail: FailureDetail = NO_DETAIL,
-        # None only where no EngineResponse reached this point, so the key is
-        # left out rather than written as False -- "we never looked" and "it
-        # was not cut" have to stay apart.
-        truncated: bool | None = None,
-        context_reset: bool = False,
-        context_reset_reason: str = "",
         answer: _AnswerFields | None = None,
-        # The tier this turn ran as. Left out when unknown, the same way
-        # model_actual is, so a missing key never reads as "read".
-        tier: str = "",
-        # Where the wall time went. Left out when not computed.
-        timing: RequestTiming | None = None,
         # Whether Slack took the answer. Left out where no answer was meant to
         # go up, so a missing key never reads as a failed post.
         posted: bool | None = None,
     ) -> None:
-        extra: dict[str, Any] = {CONTEXT_RESET_RAW_KEY: context_reset}
+        """The request row of a turn that reached the engine."""
+        ctx, decision, response = turn.ctx, turn.decision, turn.response
+        model_usage = _turn_model_usage(turn.calls)
+        extra: dict[str, Any] = {CONTEXT_RESET_RAW_KEY: turn.context_reset}
         if posted is not None:
             extra["posted"] = posted
-        if timing is not None:
-            extra["time_breakdown"] = timing.as_audit_dict()
-            extra.update(timing.tool_audit_fields())
-        if context_reset and context_reset_reason:
-            extra["context_reset_reason"] = context_reset_reason
-        if tier:
-            extra["tier"] = tier
+        if turn.timing is not None:
+            extra["time_breakdown"] = turn.timing.as_audit_dict()
+            extra.update(turn.timing.tool_audit_fields())
+        if turn.context_reset and turn.context_reset_reason:
+            extra["context_reset_reason"] = turn.context_reset_reason
+        # Left out when unknown, the same way model_actual is, so a missing key
+        # never reads as "read".
+        if turn.tier:
+            extra["tier"] = turn.tier
         if answer is not None:
             extra["answer"] = answer.body
             extra["question"] = answer.question
@@ -2451,10 +2415,11 @@ class RequestPipeline:
             if answer.parts:
                 extra["answer_ts"] = answer.parts[0]
                 extra["answer_parts"] = list(answer.parts)
-        if truncated is not None:
-            extra[TRUNCATED_RAW_KEY] = truncated
-        if model_actual:
-            extra["model_actual"] = model_actual
+        extra[TRUNCATED_RAW_KEY] = _truncated(response)
+        # Absent rather than empty when unknown: an empty value would read as
+        # "same as asked" in the troubleshooting table.
+        if response.model_actual:
+            extra["model_actual"] = response.model_actual
         model_usage_record = model_usage_audit(model_usage.table) if model_usage else None
         if model_usage_record:
             extra[MODEL_USAGE_KEY] = model_usage_record
@@ -2470,31 +2435,32 @@ class RequestPipeline:
             extra["failure_detail"] = str(failure_detail)
         extra.update(self._route_shadow_fields(ctx, decision.resume))
         plan_session = (model_usage.session_id if model_usage else None) or decision.session_id
-        scope = _REQUEST_SCOPE.get()
-        if scope is not None and isinstance(scope.ack, IntakeAck):
-            extra.update(scope.ack.outcome.audit_fields())
-        extra.update(self._plan_workflow_fields(plan_session, start=self._now() - elapsed))
-        first_reaction_sec = self._first_reaction_sec(ctx)
-        queue_wait_sec = self._queue_wait_sec(ctx)
+        if turn.ack is not None:
+            extra.update(turn.ack.outcome.audit_fields())
+        extra.update(self._plan_workflow_fields(
+            plan_session, workdir=turn.workdir, start=self._now() - turn.elapsed,
+        ))
         self._audit.record_request(
             channel=ctx.channel,
             thread_ts=ctx.thread_ts,
             message_ts=ctx.ts,
             session_id=decision.session_id,
             resumed=decision.resume,
-            model=model,
-            effort=effort,
-            elapsed=elapsed,
-            ok=ok,
-            first_reaction_sec=first_reaction_sec,
-            queue_wait_sec=queue_wait_sec,
-            usage=usage.as_audit_dict() if usage is not None else None,
+            model=turn.model,
+            effort=turn.effort,
+            elapsed=turn.elapsed,
+            ok=not failure,
+            first_reaction_sec=self._first_reaction_sec(ctx),
+            queue_wait_sec=self._queue_wait_sec(ctx),
+            usage=response.usage.as_audit_dict() if response.usage is not None else None,
             user=ctx.user,
-            turns=turns,
+            turns=response.turns,
             **extra,
         )
 
-    def _plan_workflow_fields(self, session_id: str | None, *, start: float) -> dict[str, Any]:
+    def _plan_workflow_fields(
+        self, session_id: str | None, *, workdir: Path | None, start: float,
+    ) -> dict[str, Any]:
         """계획 호출의 workflow 분류를 request 행에 남길 필드. 기록 전용이다.
 
         계획은 비동기라 행을 쓰는 시점에 없거나 끝나지 않았을 수 있다. 분류를
@@ -2510,9 +2476,8 @@ class RequestPipeline:
         if not (self._plan_workflows or self._plan_intake) or self._plan_result is None:
             return {}
         try:
-            scope = _REQUEST_SCOPE.get()
             plan = (
-                self._plan_result(self._engine.serving_name(), session_id, scope.workdir if scope else None)
+                self._plan_result(self._engine.serving_name(), session_id, workdir)
                 if session_id else None
             )
         except Exception as exc:  # recording must not block the request
@@ -2580,30 +2545,20 @@ class RequestPipeline:
             "route_matched": decision.matched,
         }
 
-    def _time_breakdown(
-        self,
-        ctx: RequestContext,
-        decision: SessionDecision,
-        response: EngineResponse,
-        *,
-        start: float,
-        engine_start: float,
-        engine_end: float,
-        elapsed: float,
-        mono_elapsed: float,
-    ) -> RequestTiming | None:
+    def _time_breakdown(self, turn: _Turn) -> RequestTiming | None:
         if self._request_timing is None:
             return None
+        response = turn.response
         try:
             return self._request_timing.compute(
                 engine=response.engine,
-                session_id=response.session_id or decision.session_id or "",
-                start=start,
-                engine_start=engine_start,
-                engine_end=engine_end,
-                end=start + elapsed,
-                queue_wait_sec=self._pickup_wait_sec(ctx, start),
-                mono_elapsed=mono_elapsed,
+                session_id=response.session_id or turn.decision.session_id or "",
+                start=turn.start,
+                engine_start=turn.engine_start,
+                engine_end=turn.engine_end,
+                end=turn.start + turn.elapsed,
+                queue_wait_sec=self._pickup_wait_sec(turn.ctx, turn.start),
+                mono_elapsed=turn.mono_elapsed,
             )
         except Exception:  # the audit row must still be written
             log.exception("요청 시간 분해에 실패했다")
@@ -2677,6 +2632,80 @@ class RequestPipeline:
 
 
 
+
+
+@dataclass
+class _Turn:
+    """One request's state, handed from each stage of `_handle` to the next."""
+
+    ctx: RequestContext
+    start: float
+    # Wall clock alone can't distinguish "actually slow" from "device slept".
+    mono_start: float
+    principal: Principal
+    model: str
+    effort: str
+    config: ChannelConfig | None
+    workdir: Path
+    rich: bool
+    # A flat_reply channel posts straight to the channel, not a thread off
+    # the triggering message.
+    flat: bool
+    channel_mode: str
+    channel_slug: str
+    chat_level: str
+    scope: str
+    tier: str
+    tools: ToolSelection
+    delegation: bool
+    key: SessionKey
+    fingerprint: str
+    decision: SessionDecision
+    run_id: str
+    mcp_selection: frozenset[str] | None
+    progress_log: Path | None
+    request: EngineRequest
+    reach: tuple[bool, tuple[str, ...]]
+    context_reset: bool
+    context_reset_reason: str
+    # The run_id of the attempt before a session reset, kept so its
+    # background work stays watched after the retry mints a new name.
+    earlier_run_id: str = ""
+    ack: IntakeAck | None = None
+    response: EngineResponse = field(init=False)
+    # Every engine call that may have run tools for this answer: the render
+    # check reads them together, since a rerun can post what the first
+    # call only rendered, or render what the first call never touched.
+    calls: list[EngineResponse] = field(default_factory=list)
+    engine_start: float = 0.0
+    engine_end: float = 0.0
+    elapsed: float = 0.0
+    mono_elapsed: float = 0.0
+    timing: RequestTiming | None = None
+
+
+@dataclass(frozen=True)
+class _Draft:
+    """The answer after guards and control tags, before it is rendered for Slack."""
+
+    body: str
+    watch_desc: str
+    watch_due_raw: str | None
+    closing: bool
+    had_nowatch: bool
+    recipient: Recipient | None
+
+
+@dataclass(frozen=True)
+class _Delivery:
+    posted: bool
+    # The thread parent the answer went under, "" when nothing went up.
+    ts: str
+    # The answer's own message ts, one per chunk.
+    parts: tuple[str, ...]
+    # What the posted message holds, after the publisher's own rewrites.
+    body: str
+    error: str = ""
 
 
 @dataclass(frozen=True)
