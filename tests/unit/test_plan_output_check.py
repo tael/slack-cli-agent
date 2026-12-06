@@ -14,7 +14,10 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_hook
 from slack_cli_agent.guard import finish_review as fr
-from slack_cli_agent.guard.finish_review import StopDecision
+from slack_cli_agent.guard.finish_review import Finding
+
+#: A finding another rule made, for tests where something else blocks too.
+OTHER = Finding(name="offer", detail="다른 판정", guidance="다른 판정 안내")
 
 ITEMS = ["요청 시각", "채널", "요청 요지", "소요 초", "성공 여부"]
 GUESSES = [
@@ -253,7 +256,7 @@ def _run_hook(monkeypatch, tmp_path, judge, *, mode="block", plan=None, decision
         monkeypatch.setenv(fr.PLAN_CHECK_MAX_BLOCKS_ENV, str(cap))
     monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
     monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setattr(finish_hook, "decide", lambda *a, **k: StopDecision(action=decision))
+    monkeypatch.setattr(finish_hook, "review", lambda *a, **k: [OTHER] if decision == "block" else [])
     monkeypatch.setattr(finish_hook, "_make_output_check_judge", lambda model: judge)
     spawned: list[Path] = []
     monkeypatch.setattr(finish_hook, "_spawn_output_judge", lambda job: spawned.append(job))
@@ -334,10 +337,11 @@ class TestSkips:
         out, record_file, spawned = _run_hook(monkeypatch, tmp_path, judge, plan=plan)
         assert out == {} and judge.calls == 0 and not record_file.exists() and not spawned
 
-    def test_다른_차단이_있으면_건너뛴다(self, monkeypatch, tmp_path):
+    def test_다른_차단이_있어도_함께_판정해_한_번에_안내한다(self, monkeypatch, tmp_path):
         judge = _FakeJudge(BAD)
-        _, record_file, _ = _run_hook(monkeypatch, tmp_path, judge, decision="block")
-        assert judge.calls == 0 and not record_file.exists()
+        out, record_file, _ = _run_hook(monkeypatch, tmp_path, judge, decision="block")
+        assert judge.calls == 1 and record_file.exists()
+        assert "다른 판정 안내" in out["reason"] and "미확인으로 남긴 항목" in out["reason"]
 
 
 class TestRecordMode:

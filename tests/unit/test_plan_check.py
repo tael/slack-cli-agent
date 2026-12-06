@@ -15,7 +15,10 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_hook
 from slack_cli_agent.guard import finish_review as fr
-from slack_cli_agent.guard.finish_review import StopDecision
+from slack_cli_agent.guard.finish_review import Finding
+
+#: A finding another rule made, for tests where something else blocks too.
+OTHER = Finding(name="offer", detail="다른 판정", guidance="다른 판정 안내")
 
 CHECKS = [
     {"what": "배포 로그에 오류가 없다", "how": "로그 조회"},
@@ -139,9 +142,10 @@ class TestOutcome:
         assert out.reason is None
 
     def test_상한_환경변수(self):
-        assert fr.resolve_plan_check_max_blocks({}) == 1
-        assert fr.resolve_plan_check_max_blocks({fr.PLAN_CHECK_MAX_BLOCKS_ENV: "2"}) == 2
-        assert fr.resolve_plan_check_max_blocks({fr.PLAN_CHECK_MAX_BLOCKS_ENV: "x"}) == 1
+        assert "plan_check" not in fr.resolve_rule_caps({})
+        assert fr.RULE_SPECS["plan_check"].max_blocks == 1
+        assert fr.resolve_rule_caps({fr.PLAN_CHECK_MAX_BLOCKS_ENV: "2"})["plan_check"] == 2
+        assert "plan_check" not in fr.resolve_rule_caps({fr.PLAN_CHECK_MAX_BLOCKS_ENV: "x"})
 
     def test_스위치(self):
         assert not fr.plan_check_enabled({})
@@ -190,7 +194,7 @@ def _run_hook(monkeypatch, tmp_path, judge, *, on=True, decision="allow", cap=No
         monkeypatch.setenv(fr.PLAN_CHECK_MAX_BLOCKS_ENV, str(cap))
     monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
     monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setattr(finish_hook, "decide", lambda *a, **k: StopDecision(action=decision))
+    monkeypatch.setattr(finish_hook, "review", lambda *a, **k: [OTHER] if decision == "block" else [])
     monkeypatch.setattr(finish_hook, "_make_plan_check_judge", lambda model: judge)
     payload = {"session_id": "s", "transcript_path": str(transcript), "last_assistant_message": ANSWER}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
@@ -227,10 +231,11 @@ class TestHook:
         record = json.loads(checks_file.read_text(encoding="utf-8"))
         assert record["blocked"] is False and record["round"] == 2
 
-    def test_다른_점검이_차단하면_이번엔_건너뛴다(self, monkeypatch, tmp_path):
+    def test_다른_점검이_차단해도_함께_판정해_한_번에_안내한다(self, monkeypatch, tmp_path):
         judge = _FakeJudge(UNMET)
-        _, checks_file = _run_hook(monkeypatch, tmp_path, judge, decision="block")
-        assert judge.calls == 0 and not checks_file.exists()
+        out, checks_file = _run_hook(monkeypatch, tmp_path, judge, decision="block")
+        assert judge.calls == 1 and checks_file.exists()
+        assert "다른 판정 안내" in out["reason"] and "건수가 12건이다" in out["reason"]
 
     def test_checks_가_없으면_건너뛴다(self, monkeypatch, tmp_path):
         judge = _FakeJudge(UNMET)
@@ -246,7 +251,7 @@ class TestHook:
         record = json.loads(checks_file.read_text(encoding="utf-8"))
         assert record["blocked"] is False and record["status"] == "error:TimeoutExpired"
 
-    def test_상한은_verify_와_따로_세고_기준_문구로_중복을_거른다(self, monkeypatch, tmp_path):
+    def test_상한은_규칙별로_세고_기준_문구로_중복을_거른다(self, monkeypatch, tmp_path):
         transcript = _write_transcript(tmp_path)
         _run_hook(monkeypatch, tmp_path, _FakeJudge(UNMET), transcript=transcript, cap=2)
         again, _ = _run_hook(monkeypatch, tmp_path, _FakeJudge(UNMET), transcript=transcript, cap=2)

@@ -114,6 +114,7 @@ class Finding:
     name: str
     detail: str
     guidance: str
+    mode: str = rules.MODE_BLOCK
 
 
 def _message_text(entry: Mapping[str, object]) -> str:
@@ -827,18 +828,24 @@ def denied_unretried(turn: Turn) -> str | None:
     return None
 
 
-#: The verify judgment blocks a turn at most this many times before the
-#: `prior_flagged` filter starts.
+#: Verify blocks after which the check blocks only on sentences new in the
+#: rewrite (`prior_drafts`) that no earlier block flagged (`prior_flagged`), so
+#: a rewrite can't keep bouncing on the same claim.
 VERIFY_MAX_BLOCKS = 1
-#: Hard cap on verify blocks. Past VERIFY_MAX_BLOCKS the check keeps running
-#: rather than being skipped, but blocks only on sentences new in the rewrite
-#: (`prior_drafts`) that no earlier block flagged (`prior_flagged`), so a
-#: rewrite can't keep bouncing on the same claim.
-VERIFY_HARD_MAX_BLOCKS = 2
-#: Env var that overrides VERIFY_HARD_MAX_BLOCKS.
+#: Env var capping the verify rule's own blocks per turn. Unset leaves verify
+#: to the turn's rewrite budget alone.
 VERIFY_MAX_BLOCKS_ENV = "SCA_FINISH_VERIFY_MAX_BLOCKS"
-#: Seconds the nested model call may take.
-VERIFY_TIMEOUT = 90
+#: How many times one turn may be sent back for a rewrite, whichever check
+#: blocks: the rule table, model verify, plan check and output check share it.
+REWRITE_BUDGET = 2
+REWRITE_BUDGET_ENV = "SCA_FINISH_REWRITE_BUDGET"
+#: Comma-separated "rule=mode" pairs that override the table's mode.
+RULE_MODES_ENV = "SCA_FINISH_RULE_MODES"
+#: Seconds any nested model judge may take.
+JUDGE_TIMEOUT = 90
+#: Turn seconds kept for the rewrite itself. Closer to the deadline a finding
+#: releases the stop instead of blocking it.
+RELEASE_SEC = 240
 #: Cap on tool-result text handed to the model.
 VERIFY_EVIDENCE_CHARS = 120_000
 #: Per-tool-result cap, so one huge dump can't crowd out the rest.
@@ -1051,7 +1058,7 @@ class ModelClaimVerifier:
         self,
         *,
         model: str = VERIFY_DEFAULT_MODEL,
-        timeout: float = VERIFY_TIMEOUT,
+        timeout: float = JUDGE_TIMEOUT,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         executable: str | None = None,
         env: Mapping[str, str] | None = None,
@@ -1158,15 +1165,42 @@ def resolve_verify_settings(env: Mapping[str, str]) -> tuple[bool, str]:
     return enabled, model
 
 
-def resolve_verify_max_blocks(env: Mapping[str, str]) -> int:
-    """The verify block cap from SCA_FINISH_VERIFY_MAX_BLOCKS, or
-    VERIFY_HARD_MAX_BLOCKS when unset or not a non-negative integer."""
-    raw = (env.get(VERIFY_MAX_BLOCKS_ENV) or "").strip()
+def _non_negative_int(raw: str | None) -> int | None:
     try:
-        value = int(raw)
+        value = int((raw or "").strip())
     except ValueError:
-        return VERIFY_HARD_MAX_BLOCKS
-    return value if value >= 0 else VERIFY_HARD_MAX_BLOCKS
+        return None
+    return value if value >= 0 else None
+
+
+def resolve_rewrite_budget(env: Mapping[str, str]) -> int:
+    """The turn's rewrite budget from SCA_FINISH_REWRITE_BUDGET, or
+    REWRITE_BUDGET when unset or not a non-negative integer."""
+    value = _non_negative_int(env.get(REWRITE_BUDGET_ENV))
+    return REWRITE_BUDGET if value is None else value
+
+
+def resolve_rule_caps(env: Mapping[str, str]) -> dict[str, int]:
+    """Per-rule block caps the env overrides: SCA_FINISH_VERIFY_MAX_BLOCKS
+    for verify, SCA_PLAN_CHECK_MAX_BLOCKS for the plan and output checks."""
+    caps: dict[str, int] = {}
+    verify = _non_negative_int(env.get(VERIFY_MAX_BLOCKS_ENV))
+    if verify is not None:
+        caps["verify"] = verify
+    plan = _non_negative_int(env.get(PLAN_CHECK_MAX_BLOCKS_ENV))
+    if plan is not None:
+        caps["plan_check"] = caps["plan_output"] = plan
+    return caps
+
+
+def resolve_rule_modes(env: Mapping[str, str]) -> dict[str, str]:
+    """Rule modes SCA_FINISH_RULE_MODES overrides; malformed pairs are ignored."""
+    modes: dict[str, str] = {}
+    for pair in (env.get(RULE_MODES_ENV) or "").split(","):
+        name, sep, mode = pair.partition("=")
+        if sep and name.strip() and mode.strip() in rules.MODES:
+            modes[name.strip()] = mode.strip()
+    return modes
 
 
 def read_knowledge_file(env: Mapping[str, str], *, limit: int = 4 * VERIFY_KNOWLEDGE_CHARS) -> str:
@@ -1211,10 +1245,12 @@ JudgmentGuidance = Callable[[str], str]
 
 
 @dataclass(frozen=True)
-class _JudgmentRule:
+class JudgmentRule:
     name: str
     check: JudgmentCheck
     guidance: JudgmentGuidance
+    mode: str = rules.MODE_BLOCK
+    max_blocks: int | None = None
 
 
 class JudgmentRegistry:
@@ -1226,11 +1262,17 @@ class JudgmentRegistry:
     """
 
     def __init__(self) -> None:
-        self._rules: dict[str, _JudgmentRule] = {}
+        self._rules: dict[str, JudgmentRule] = {}
 
-    def register(self, name: str, check: JudgmentCheck, guidance: JudgmentGuidance) -> None:
-        """Registers (or overwrites) a judgment under `name`."""
-        self._rules[name] = _JudgmentRule(name=name, check=check, guidance=guidance)
+    def register(
+        self, name: str, check: JudgmentCheck, guidance: JudgmentGuidance, *,
+        mode: str = rules.MODE_BLOCK, max_blocks: int | None = None,
+    ) -> None:
+        """Registers (or overwrites) a judgment under `name`. A "log" rule's
+        findings are recorded and never block."""
+        if mode not in rules.MODES:
+            raise ValueError(f"알 수 없는 규칙 모드: {mode}")
+        self._rules[name] = JudgmentRule(name=name, check=check, guidance=guidance, mode=mode, max_blocks=max_blocks)
 
     def unregister(self, name: str) -> None:
         """No-op if `name` isn't registered. Tests that mutate a shared
@@ -1241,6 +1283,10 @@ class JudgmentRegistry:
     def names(self) -> list[str]:
         return sorted(self._rules)
 
+    def rules(self) -> dict[str, JudgmentRule]:
+        """The registered rules in evaluation order."""
+        return dict(self._rules)
+
     def evaluate(self, turn: Turn, *, skip: Sequence[str] = ()) -> list[Finding]:
         findings = []
         for rule in self._rules.values():
@@ -1248,7 +1294,7 @@ class JudgmentRegistry:
                 continue
             hit = rule.check(turn)
             if hit:
-                findings.append(Finding(name=rule.name, detail=hit, guidance=rule.guidance(hit)))
+                findings.append(Finding(name=rule.name, detail=hit, guidance=rule.guidance(hit), mode=rule.mode))
         return findings
 
 
@@ -1383,7 +1429,10 @@ def load_rules(specs: Sequence[rules.RuleSpec] = rules.RULES) -> JudgmentRegistr
     for spec in specs:
         if spec.check is None:
             continue
-        registry.register(spec.name, globals()[spec.check], functools.partial(render_guidance, spec))
+        registry.register(
+            spec.name, globals()[spec.check], functools.partial(render_guidance, spec),
+            mode=spec.mode, max_blocks=spec.max_blocks,
+        )
     return registry
 
 
@@ -1397,6 +1446,8 @@ default_registry = load_rules()
 class StopDecision:
     action: str  # "block" | "allow" | "release"
     findings: tuple[Finding, ...] = ()
+    #: Findings of "log" mode rules: recorded, never shown to the model.
+    logged: tuple[Finding, ...] = ()
 
     def to_hook_json(self) -> dict[str, str]:
         """Claude Code's Stop hook protocol: `{"decision": "block", "reason":
@@ -1484,96 +1535,147 @@ def resolve_owner_turn(env: Mapping[str, str]) -> bool:
     return (env.get("TURN_TIER") or "").strip() in {"owner", "owner_trusted"}
 
 
-def _drop_spent_gave_up(findings: tuple[Finding, ...], block_count: int) -> tuple[Finding, ...]:
-    """A once-only rule is dropped after the turn's first block, before the
-    verify gate, so the rewrite still gets the model verify."""
-    if block_count >= 1:
-        return tuple(f for f in findings if f.name not in _ONCE_ONLY)
+@dataclass(frozen=True)
+class RewriteBudget:
+    """How often one turn may still be sent back, as one count.
+
+    `spent` is the blocks this turn already took, whichever check made them,
+    and `by_rule` the same blocks per rule, for the per-rule caps (the rule
+    table's `max_blocks`, overridden by `caps`). `seconds_left` is the turn
+    deadline (`time_left`): a model judge runs only when a judge and a rewrite
+    still fit, and a finding past `release_sec` releases the stop.
+    """
+
+    limit: int = REWRITE_BUDGET
+    spent: int = 0
+    by_rule: Mapping[str, int] = field(default_factory=dict)
+    caps: Mapping[str, int] = field(default_factory=dict)
+    seconds_left: float | None = None
+    release_sec: float = RELEASE_SEC
+    judge_timeout: float = JUDGE_TIMEOUT
+
+    @property
+    def exhausted(self) -> bool:
+        return self.spent >= self.limit
+
+    @property
+    def too_late(self) -> bool:
+        return self.seconds_left is not None and self.seconds_left < self.release_sec
+
+    def judge_fits(self) -> bool:
+        if self.exhausted:
+            return False
+        return self.seconds_left is None or self.seconds_left > self.release_sec + self.judge_timeout
+
+    def rule_open(self, name: str, default_cap: int | None = None) -> bool:
+        cap = self.caps.get(name, default_cap if name not in RULE_SPECS else RULE_SPECS[name].max_blocks)
+        return cap is None or self.by_rule.get(name, 0) < cap
+
+    def after(self, decision: StopDecision) -> RewriteBudget:
+        """This budget once `decision` is applied: a block spends one rewrite
+        and one block of every rule it named."""
+        if decision.action != "block":
+            return self
+        by_rule = dict(self.by_rule)
+        for finding in decision.findings:
+            by_rule[finding.name] = by_rule.get(finding.name, 0) + 1
+        return replace(self, spent=self.spent + 1, by_rule=by_rule)
+
+
+def review(
+    turn: Turn,
+    *,
+    registry: JudgmentRegistry | None = None,
+    budget: RewriteBudget | None = None,
+    claim_verifier: ClaimVerifier | None = None,
+    prior_flagged: frozenset[str] = frozenset(),
+    prior_drafts: Sequence[str] = (),
+) -> list[Finding]:
+    """Every finding for one turn draft, so the first block can name them all.
+
+    The model verify runs beside the cheap rules, not only when they found
+    nothing. It is skipped once its cap or the budget is spent, or when a
+    judge and a rewrite no longer fit before the deadline. Past
+    VERIFY_MAX_BLOCKS verify blocks it flags only sentences that no earlier
+    block flagged (`prior_flagged`) and that were not in a blocked draft
+    (`prior_drafts`, see `carried_over`).
+    """
+    budget = budget or RewriteBudget()
+    active_registry = default_registry if registry is None else registry
+    caps = {name: rule.max_blocks for name, rule in active_registry.rules().items()}
+    skip = ("verify",) if claim_verifier is not None else ()
+    findings = [
+        f for f in active_registry.evaluate(turn, skip=skip) if budget.rule_open(f.name, caps.get(f.name))
+    ]
+    if claim_verifier is None or not budget.judge_fits():
+        return findings
+    if budget.rule_open("verify"):
+        claims = unsupported_claims(turn, verifier=claim_verifier)
+        if budget.by_rule.get("verify", 0) >= VERIFY_MAX_BLOCKS:
+            claims = [c for c in claims if claim_key(c) not in prior_flagged and not carried_over(c, prior_drafts)]
+        if claims:
+            hit = " | ".join(claims)
+            findings.append(Finding(name="verify", detail=hit, guidance=guidance_for("verify", hit),
+                                    mode=RULE_SPECS["verify"].mode))
+    left = list(getattr(claim_verifier, "left", None) or [])
+    if left and budget.rule_open("left_model") and turn.is_owner_turn and not _ledger.has_ask(turn.answer):
+        hit = " | ".join(left)
+        findings.append(Finding(name="left_model", detail=hit, guidance=guidance_for("left_model", hit),
+                                mode=RULE_SPECS["left_model"].mode))
     return findings
 
 
-#: Judgments the rule table caps at one block.
-_ONCE_ONLY = frozenset(spec.name for spec in rules.RULES if spec.max_blocks == 1)
+def settle(
+    findings: Sequence[Finding], *, budget: RewriteBudget | None = None, modes: Mapping[str, str] | None = None,
+) -> StopDecision:
+    """The Stop decision for this draft's findings: "log" mode findings are
+    only recorded, the rest block unless the budget is spent or the deadline
+    is too close."""
+    budget = budget or RewriteBudget()
+    modes = modes or {}
+    blocking: list[Finding] = []
+    logged: list[Finding] = []
+    for finding in findings:
+        mode = modes.get(finding.name, finding.mode)
+        (logged if mode == rules.MODE_LOG else blocking).append(replace(finding, mode=mode))
+    if not blocking:
+        return StopDecision(action="allow", logged=tuple(logged))
+    if budget.too_late or budget.exhausted:
+        return StopDecision(action="release", findings=tuple(blocking), logged=tuple(logged))
+    return StopDecision(action="block", findings=tuple(blocking), logged=tuple(logged))
 
 
 def decide(
     turn: Turn,
     *,
     registry: JudgmentRegistry | None = None,
-    block_count: int = 0,
-    max_blocks: int = 2,
-    seconds_left: float | None = None,
-    release_sec: int = 240,
+    budget: RewriteBudget | None = None,
     claim_verifier: ClaimVerifier | None = None,
     prior_flagged: frozenset[str] = frozenset(),
-    verify_hard_max_blocks: int = VERIFY_HARD_MAX_BLOCKS,
     prior_drafts: Sequence[str] = (),
-    verify_block_count: int | None = None,
+    extra: Sequence[Finding] = (),
+    modes: Mapping[str, str] | None = None,
 ) -> StopDecision:
-    """The Stop-hook decision for one turn.
+    """The Stop-hook decision for one turn: `review` then `settle`.
 
-    `block_count` is how many times this same turn has already been
-    blocked, and `seconds_left` how much turn budget remains (see
-    `time_left`) — both plain arguments rather than this function reading
-    a counter file or `os.environ` itself, so it stays a pure function a
-    test can call directly. Persisting `block_count` across hook
-    invocations (each Stop event is a fresh process) is the wiring
-    layer's job; see this module's docstring.
+    `budget` carries what this turn already spent and how much time is left
+    as plain values rather than this function reading a counter file or
+    `os.environ`, so it stays a pure function a test can call directly.
+    Persisting it across hook invocations (each Stop event is a fresh
+    process) is guard/finish_hook.py's job. `extra` are findings the hook's
+    own judges made (plan and output checks); they join the same block.
 
     A transcript-less turn (`has_transcript=False`) always allows: there's
     no evidence to judge, and judging anyway would block every such turn,
     including ones that did the work.
-
-    `verify_hard_max_blocks` is the most times the model verify may block
-    one turn (resolve_verify_max_blocks reads the env override).
-
-    `prior_drafts` are the answers this turn already had blocked. Past
-    VERIFY_MAX_BLOCKS the check blocks only on sentences that are not in any
-    of them (`carried_over`).
-
-    `verify_block_count` is how many of those blocks the model verify made.
-    The verify caps count only these, so a block from another judgment cannot
-    spend the turn's verify slot and let the rewrite ship an unchecked claim.
-    None means every prior block was a verify block.
     """
-    if verify_block_count is None:
-        verify_block_count = block_count
     if not turn.has_transcript:
         return StopDecision(action="allow")
-    active_registry = default_registry if registry is None else registry
-    if claim_verifier is None:
-        findings = _drop_spent_gave_up(tuple(active_registry.evaluate(turn)), block_count)
-    else:
-        findings = _drop_spent_gave_up(
-            tuple(active_registry.evaluate(turn, skip=("verify",))), block_count
-        )
-        # Model verify runs only when nothing cheaper already flagged the turn,
-        # and never so close to the deadline that the rewrite can't land.
-        budget_ok = seconds_left is None or seconds_left > release_sec + VERIFY_TIMEOUT
-        if not findings and budget_ok and verify_block_count < verify_hard_max_blocks:
-            claims = unsupported_claims(turn, verifier=claim_verifier)
-            if verify_block_count >= VERIFY_MAX_BLOCKS:
-                claims = [
-                    c for c in claims
-                    if claim_key(c) not in prior_flagged and not carried_over(c, prior_drafts)
-                ]
-            if claims:
-                hit = " | ".join(claims)
-                findings = (Finding(name="verify", detail=hit, guidance=guidance_for("verify", hit)),)
-            left = list(getattr(claim_verifier, "left", None) or [])
-            # The model flags owner answers often enough that this blocks a turn
-            # once only; the ledger carries what is left.
-            if left and block_count == 0 and turn.is_owner_turn and not _ledger.has_ask(turn.answer):
-                hit = " | ".join(left)
-                findings = (*findings, Finding(name="left_model", detail=hit, guidance=guidance_for("left_model", hit)))
-    if not findings:
-        return StopDecision(action="allow")
-    if seconds_left is not None and seconds_left < release_sec:
-        return StopDecision(action="release", findings=findings)
-    only_verify = all(f.name == "verify" for f in findings)
-    if block_count >= max_blocks and not (only_verify and verify_block_count < verify_hard_max_blocks):
-        return StopDecision(action="release", findings=findings)
-    return StopDecision(action="block", findings=findings)
+    findings = review(
+        turn, registry=registry, budget=budget, claim_verifier=claim_verifier,
+        prior_flagged=prior_flagged, prior_drafts=prior_drafts,
+    )
+    return settle([*findings, *extra], budget=budget, modes=modes)
 
 
 def claim_key(finding_text: str) -> str:
@@ -1619,11 +1721,9 @@ def verify_claim_keys(decision: StopDecision) -> set[str]:
 
 #: Switch set by the pipeline only with plan_intake on (core/pipeline._plan_gate_env).
 PLAN_CHECK_ENV = "SCA_PLAN_INTAKE_CHECK"
+#: Caps the plan and output checks' own blocks (resolve_rule_caps). The rule
+#: table's cap applies when unset.
 PLAN_CHECK_MAX_BLOCKS_ENV = "SCA_PLAN_CHECK_MAX_BLOCKS"
-#: Own cap, never shared with verify's: a shared cap leaves no recheck after the
-#: block, so a check that went from unmet to met would never be seen.
-PLAN_CHECK_MAX_BLOCKS = 1
-PLAN_CHECK_TIMEOUT = 90
 VERDICT_MET, VERDICT_UNMET, VERDICT_UNKNOWN = "충족", "미충족", "확인불가"
 
 _PLAN_CHECK_PROMPT = (
@@ -1658,14 +1758,6 @@ def plan_check_enabled(env: Mapping[str, str]) -> bool:
     return (env.get(PLAN_CHECK_ENV) or "").strip() not in ("", "0")
 
 
-def resolve_plan_check_max_blocks(env: Mapping[str, str]) -> int:
-    try:
-        value = int((env.get(PLAN_CHECK_MAX_BLOCKS_ENV) or "").strip())
-    except ValueError:
-        return PLAN_CHECK_MAX_BLOCKS
-    return value if value >= 0 else PLAN_CHECK_MAX_BLOCKS
-
-
 def plan_checks(plan: object) -> list[dict[str, str]]:
     """The non-empty `checks` of an ok plan record, as {what, how}."""
     if not isinstance(plan, Mapping) or plan.get("status") != "ok":
@@ -1686,7 +1778,7 @@ class PlanCheckJudge:
         self,
         *,
         model: str = VERIFY_DEFAULT_MODEL,
-        timeout: float = PLAN_CHECK_TIMEOUT,
+        timeout: float = JUDGE_TIMEOUT,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         executable: str | None = None,
         env: Mapping[str, str] | None = None,
@@ -1875,7 +1967,7 @@ class OutputCheckJudge:
         self,
         *,
         model: str = OUTPUT_CHECK_DEFAULT_MODEL,
-        timeout: float = PLAN_CHECK_TIMEOUT,
+        timeout: float = JUDGE_TIMEOUT,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         executable: str | None = None,
         env: Mapping[str, str] | None = None,

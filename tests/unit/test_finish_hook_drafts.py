@@ -1,31 +1,35 @@
 from slack_cli_agent.guard import finish_hook
-from slack_cli_agent.guard.finish_review import carried_over, draft_key
+from slack_cli_agent.guard.finish_review import Finding, RewriteBudget, StopDecision, carried_over
+
+BLOCK = StopDecision(action="block", findings=(Finding("offer", "x", "g"),))
 
 
 def test_drafts_round_trip_and_lookup(tmp_path):
-    path = finish_hook._drafts_path(tmp_path, "s-1")
-    assert finish_hook._read_drafts(path) == ()
+    path = finish_hook._budget_path(tmp_path, "s-1")
+    assert finish_hook._read_state(path) == {}
 
-    finish_hook._write_drafts(path, (draft_key("원천은 DATAMART.ORDERS 이고\n건수는 12건임"),))
+    answer = "원천은 DATAMART.ORDERS 이고\n건수는 12건임"
+    state = finish_hook._next_state({}, RewriteBudget(), BLOCK, answer, frozenset())
+    finish_hook._write_state(path, state)
 
-    drafts = finish_hook._read_drafts(path)
+    drafts = finish_hook._strings(finish_hook._read_state(path)["drafts"])
     assert carried_over("원천은 DATAMART.ORDERS 이고 건수는 12건임 (x)", drafts)
 
 
-def test_bad_drafts_file_reads_empty(tmp_path):
-    path = finish_hook._drafts_path(tmp_path, "s-2")
+def test_bad_state_file_reads_empty(tmp_path):
+    path = finish_hook._budget_path(tmp_path, "s-2")
     path.write_text("{", encoding="utf-8")
 
-    assert finish_hook._read_drafts(path) == ()
+    assert finish_hook._read_state(path) == {}
+    assert finish_hook._budget_from({}, {}) == RewriteBudget()
 
 
 def _run_hook(monkeypatch, tmp_path, action, verdict):
-    """finish_hook.main with decide() stubbed to *action* and the corrector to *verdict*."""
+    """finish_hook.main with settle() stubbed to *action* and the corrector to *verdict*."""
     import io
     import json
 
     from slack_cli_agent.guard import figurative
-    from slack_cli_agent.guard.finish_review import StopDecision
 
     out = tmp_path / "fig.json"
     answer = "이번 배치는 정산 파이프라인과 맞닿은 지점에서 실패했습니다. " * 3
@@ -40,7 +44,7 @@ def _run_hook(monkeypatch, tmp_path, action, verdict):
     real_start = figurative.Precompute.start
     monkeypatch.setattr(finish_hook.Precompute, "start", classmethod(
         lambda cls, a, env: real_start(a, env, spawn=lambda job: figurative.run_worker(job, corrector=Fake()))))
-    monkeypatch.setattr(finish_hook, "decide", lambda *a, **k: StopDecision(action=action))
+    monkeypatch.setattr(finish_hook, "settle", lambda *a, **k: StopDecision(action=action))
     payload = {"session_id": "s", "transcript_path": "", "last_assistant_message": answer}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
     finish_hook.main(["x"])
@@ -60,19 +64,16 @@ def test_hook_keeps_blocked_draft_check_for_the_rewrite(monkeypatch, tmp_path):
     assert list((tmp_path / "fig.json.d").glob("*.json"))
 
 
-def test_verify_count_moves_only_on_verify_blocks(tmp_path):
+def test_state_counts_each_blocking_rule_and_keeps_its_repeat_filters():
     # A gave_up block must not use up the owner turn's verify slot.
-    from slack_cli_agent.guard.finish_review import Finding, StopDecision
-
     gave_up = StopDecision(action="block", findings=(Finding("gave_up", "x", "g"),))
-    verify = StopDecision(action="block", findings=(Finding("verify", "x", "g"),))
-    released = StopDecision(action="release", findings=(Finding("verify", "x", "g"),))
-    path = finish_hook._verify_count_path(tmp_path, "s-3")
+    verify = StopDecision(action="block", findings=(Finding("verify", "근거 없는 문장 (이유)", "g"),))
 
-    finish_hook._record_verify_block(path, gave_up, 0)
-    assert finish_hook._read_count(path) == 0
-    finish_hook._record_verify_block(path, released, 0)
-    assert finish_hook._read_count(path) == 0
-    finish_hook._record_verify_block(path, verify, 0)
-    assert finish_hook._read_count(path) == 1
-    assert path != finish_hook._count_path(tmp_path, "s-3")
+    first = finish_hook._next_state({}, RewriteBudget(), gave_up, "첫 초안", frozenset({"기준 A"}))
+    second = finish_hook._next_state(
+        first, finish_hook._budget_from(first, {}), verify, "둘째 초안", frozenset({"기준 B"}),
+    )
+
+    assert first["spent"] == 1 and first["by_rule"] == {"gave_up": 1} and first["plan_keys"] == []
+    assert second["spent"] == 2 and second["by_rule"] == {"gave_up": 1, "verify": 1}
+    assert second["flagged"] == ["근거 없는 문장"] and len(second["drafts"]) == 2

@@ -14,7 +14,7 @@ import json
 import pytest
 
 from slack_cli_agent.guard import finish_review
-from slack_cli_agent.guard.finish_review import JudgmentRegistry, StopDecision, ToolCall, Turn
+from slack_cli_agent.guard.finish_review import JudgmentRegistry, RewriteBudget, StopDecision, ToolCall, Turn
 
 
 def _turn(answer: str, **kwargs) -> Turn:
@@ -99,7 +99,7 @@ class TestGaveUp:
 
         assert finish_review.gave_up(turn) is not None
         assert finish_review.decide(turn).action == "block"
-        assert finish_review.decide(turn, block_count=1).action == "allow"
+        assert finish_review.decide(turn, budget=RewriteBudget(spent=1, by_rule={"gave_up": 1})).action == "allow"
 
 
 class TestStoppedUnfinished:
@@ -660,6 +660,10 @@ def _fake_runner(stdout: str = "", exc: Exception | None = None):
     return run
 
 
+#: The budget of a rewrite after one verify block.
+_AFTER_VERIFY = RewriteBudget(spent=1, by_rule={"verify": 1})
+
+
 class TestModelVerify:
     ANSWER = _LONG_PREFIX + "실패한 검증 코드는 모두 제가 낸 검증 코드이고 원인은 배포 설정 누락이다."
 
@@ -710,8 +714,8 @@ class TestModelVerify:
 
         # Past VERIFY_MAX_BLOCKS (1) a sentence flagged before does not block again.
         decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=finish_review.VERIFY_MAX_BLOCKS,
-            prior_flagged=frozenset({"모두 제가 낸 검증 코드"}), verify_hard_max_blocks=4)
+            self._turn(), claim_verifier=verifier, budget=RewriteBudget(limit=4, spent=1, by_rule={"verify": 1}),
+            prior_flagged=frozenset({"모두 제가 낸 검증 코드"}))
 
         assert decision.action == "allow"
         assert len(runner.calls) == 1
@@ -723,8 +727,8 @@ class TestModelVerify:
         verifier = finish_review.ModelClaimVerifier(runner=runner, executable="claude", env={})
 
         decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=finish_review.VERIFY_MAX_BLOCKS,
-            prior_flagged=frozenset({"다른 문장"}), verify_hard_max_blocks=4)
+            self._turn(), claim_verifier=verifier, budget=RewriteBudget(limit=4, spent=1, by_rule={"verify": 1}),
+            prior_flagged=frozenset({"다른 문장"}))
 
         assert decision.action == "block"
         assert finish_review.verify_claim_keys(decision) == {claim}
@@ -737,7 +741,7 @@ class TestModelVerify:
         draft = finish_review.draft_key("앞 문장.\n- 배정 경로별 건수는 AI 제안 12건,\n  셀프 3건임\n")
 
         decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=1, prior_drafts=(draft,))
+            self._turn(), claim_verifier=verifier, budget=_AFTER_VERIFY, prior_drafts=(draft,))
 
         assert decision.action == "allow"
 
@@ -748,7 +752,7 @@ class TestModelVerify:
             runner=_fake_runner(stdout=payload), executable="claude", env={})
 
         decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=1,
+            self._turn(), claim_verifier=verifier, budget=_AFTER_VERIFY,
             prior_drafts=(finish_review.draft_key("다른 초안 문장이다"),))
 
         assert decision.action == "block"
@@ -760,7 +764,7 @@ class TestModelVerify:
             runner=_fake_runner(stdout=payload), executable="claude", env={})
 
         decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=0,
+            self._turn(), claim_verifier=verifier,
             prior_drafts=(finish_review.draft_key(claim),))
 
         assert decision.action == "block"
@@ -770,13 +774,13 @@ class TestModelVerify:
         assert finish_review.carried_over(
             "- 원천은 DATAMART.ORDERS 임 (x)", (finish_review.draft_key("원천은 DATAMART.ORDERS 임"),))
 
-    def test_stops_verifying_at_hard_cap(self):
+    def test_stops_verifying_once_the_budget_is_spent(self):
         payload = json.dumps({"unsupported": [{"sentence": "모두 제가 낸 검증 코드", "why": "x"}]}, ensure_ascii=False)
         runner = _fake_runner(stdout=payload)
         verifier = finish_review.ModelClaimVerifier(runner=runner, executable="claude", env={})
 
         decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=finish_review.VERIFY_HARD_MAX_BLOCKS)
+            self._turn(), claim_verifier=verifier, budget=RewriteBudget(spent=2, by_rule={"verify": 2}))
 
         assert decision.action == "allow"
         assert runner.calls == []
@@ -786,7 +790,7 @@ class TestModelVerify:
         runner = _fake_runner(stdout=payload)
         verifier = finish_review.ModelClaimVerifier(runner=runner, executable="claude", env={})
 
-        decision = finish_review.decide(self._turn(), claim_verifier=verifier, block_count=1)
+        decision = finish_review.decide(self._turn(), claim_verifier=verifier, budget=_AFTER_VERIFY)
 
         assert decision.action == "block"
         assert len(runner.calls) == 1
@@ -803,7 +807,7 @@ class TestModelVerify:
         runner = _fake_runner(stdout='{"unsupported": [{"sentence": "a", "why": "b"}]}')
         verifier = finish_review.ModelClaimVerifier(runner=runner, executable="claude", env={})
 
-        decision = finish_review.decide(self._turn(), claim_verifier=verifier, seconds_left=300)
+        decision = finish_review.decide(self._turn(), claim_verifier=verifier, budget=RewriteBudget(seconds_left=300))
 
         assert decision.action == "allow" and runner.calls == []
 
@@ -948,29 +952,31 @@ class TestVerifyBlockCap:
         runner = _fake_runner(stdout=payload)
         return finish_review.ModelClaimVerifier(runner=runner, executable="claude", env={}), runner
 
-    def test_default_cap_is_two(self):
-        assert finish_review.VERIFY_HARD_MAX_BLOCKS == 2
+    def test_default_budget_is_two(self):
+        assert finish_review.REWRITE_BUDGET == 2
         verifier, runner = self._verifier()
 
-        decision = finish_review.decide(self._turn(), claim_verifier=verifier, block_count=2)
+        spent = RewriteBudget(spent=2, by_rule={"verify": 2})
+        decision = finish_review.decide(self._turn(), claim_verifier=verifier, budget=spent)
 
         assert decision.action == "allow" and runner.calls == []
 
-    def test_env_restores_the_old_cap(self):
-        cap = finish_review.resolve_verify_max_blocks({finish_review.VERIFY_MAX_BLOCKS_ENV: "4"})
+    def test_env_raises_the_budget_and_the_verify_cap(self):
+        env = {finish_review.VERIFY_MAX_BLOCKS_ENV: "4", finish_review.REWRITE_BUDGET_ENV: "4"}
+        caps = finish_review.resolve_rule_caps(env)
+        limit = finish_review.resolve_rewrite_budget(env)
+        budget = RewriteBudget(limit=limit, spent=3, by_rule={"verify": 3}, caps=caps)
         verifier, runner = self._verifier()
 
-        decision = finish_review.decide(
-            self._turn(), claim_verifier=verifier, block_count=3, verify_hard_max_blocks=cap)
+        decision = finish_review.decide(self._turn(), claim_verifier=verifier, budget=budget)
 
-        assert cap == 4
+        assert caps == {"verify": 4}
         assert decision.action == "block" and len(runner.calls) == 1
 
     def test_bad_env_value_falls_back_to_default(self):
         for raw in ("", "x", "-1"):
-            assert finish_review.resolve_verify_max_blocks(
-                {finish_review.VERIFY_MAX_BLOCKS_ENV: raw}) == finish_review.VERIFY_HARD_MAX_BLOCKS
-        assert finish_review.resolve_verify_max_blocks({}) == finish_review.VERIFY_HARD_MAX_BLOCKS
+            assert finish_review.resolve_rule_caps({finish_review.VERIFY_MAX_BLOCKS_ENV: raw}) == {}
+        assert finish_review.resolve_rule_caps({}) == {}
 
     def test_guidance_allows_dropping_unneeded_interpretation_but_not_ungrounded_facts(self):
         text = finish_review.guidance_for("verify", "문장")
@@ -1001,21 +1007,21 @@ class TestDecideReleaseRules:
     def test_releases_when_turn_deadline_is_too_close(self):
         turn = _turn("원하시면 이어서 확인해 볼게요")
 
-        decision = finish_review.decide(turn, seconds_left=10, release_sec=240)
+        decision = finish_review.decide(turn, budget=RewriteBudget(seconds_left=10, release_sec=240))
 
         assert decision.action == "release"
 
     def test_releases_after_max_blocks_reached(self):
         turn = _turn("원하시면 이어서 확인해 볼게요")
 
-        decision = finish_review.decide(turn, block_count=2, max_blocks=2)
+        decision = finish_review.decide(turn, budget=RewriteBudget(limit=2, spent=2))
 
         assert decision.action == "release"
 
     def test_blocks_within_budget(self):
         turn = _turn("원하시면 이어서 확인해 볼게요")
 
-        decision = finish_review.decide(turn, block_count=0, max_blocks=2, seconds_left=1000)
+        decision = finish_review.decide(turn, budget=RewriteBudget(limit=2, seconds_left=1000))
 
         assert decision.action == "block"
         reason = decision.to_hook_json()["reason"]
@@ -1144,7 +1150,7 @@ def test_spent_gave_up_does_not_skip_verify_on_rewrite():
         calls.append(1)
         return ["주간 한도 사용 1% (근거 없음)"]
 
-    d = finish_review.decide(turn, block_count=1, claim_verifier=verifier)
+    d = finish_review.decide(turn, budget=RewriteBudget(spent=1, by_rule={"gave_up": 1}), claim_verifier=verifier)
     assert calls and d.action == "block" and d.findings[0].name == "verify"
 
 
@@ -1158,11 +1164,12 @@ def test_hard_cap_one_lets_the_rewrite_through_without_a_check():
 
     answer = "조회 결과 정산 건수는 1,234건이고 원인은 배치 지연이다. " * 12
     turn = _turn(answer, has_transcript=True)
-    first = finish_review.decide(turn, claim_verifier=verifier, block_count=0, verify_hard_max_blocks=1)
-    second = finish_review.decide(turn, claim_verifier=verifier, block_count=1, verify_hard_max_blocks=1)
+    caps = finish_review.resolve_rule_caps({"SCA_FINISH_VERIFY_MAX_BLOCKS": "1"})
+    first = finish_review.decide(turn, claim_verifier=verifier, budget=RewriteBudget(caps=caps))
+    second = finish_review.decide(turn, claim_verifier=verifier, budget=RewriteBudget(caps=caps).after(first))
     assert first.action == "block" and second.action == "allow"
     assert len(calls) == 1
-    assert finish_review.resolve_verify_max_blocks({"SCA_FINISH_VERIFY_MAX_BLOCKS": "1"}) == 1
+    assert caps == {"verify": 1}
 
 
 def test_owner_cap_counts_only_verify_blocks():
@@ -1175,8 +1182,9 @@ def test_owner_cap_counts_only_verify_blocks():
     answer = "조회 결과 정산 건수는 1,234건이고 원인은 배치 지연이다. " * 12
     turn = _turn(answer, tool_calls=(ToolCall(name="Bash", input={"command": "grep"}, result="ok"),))
     d = finish_review.decide(
-        turn, claim_verifier=verifier, block_count=1, verify_block_count=0, verify_hard_max_blocks=1)
+        turn, claim_verifier=verifier, budget=RewriteBudget(spent=1, by_rule={"offer": 1}, caps={"verify": 1}))
     assert calls and d.action == "block" and d.findings[0].name == "verify"
     spent = finish_review.decide(
-        turn, claim_verifier=verifier, block_count=2, verify_block_count=1, verify_hard_max_blocks=1)
+        turn, claim_verifier=verifier,
+        budget=RewriteBudget(limit=3, spent=2, by_rule={"offer": 1, "verify": 1}, caps={"verify": 1}))
     assert spent.action == "allow" and len(calls) == 1
