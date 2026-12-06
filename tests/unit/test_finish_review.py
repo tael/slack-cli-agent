@@ -973,7 +973,7 @@ class TestVerifyBlockCap:
         assert finish_review.resolve_verify_max_blocks({}) == finish_review.VERIFY_HARD_MAX_BLOCKS
 
     def test_guidance_allows_dropping_unneeded_interpretation_but_not_ungrounded_facts(self):
-        text = finish_review._verify_guidance("문장")
+        text = finish_review.guidance_for("verify", "문장")
 
         assert "주장을 줄이거나 다른 추측으로 바꾸는 것으로 조회를 대신하지 않는다" not in text
         assert "필요 없는 해석이나 부연이면 조회하지 않고 지운다" not in text
