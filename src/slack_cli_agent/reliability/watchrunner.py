@@ -252,6 +252,8 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
         "종료됐는지를 프로세스 목록으로 확인한다. 아래에 '프로세스 조회' 절이 있으면 "
         "그 값이 프로세스 목록이다. pid 파일이나 요청 파일 상태만으로 "
         "재기동 완료라고 쓰지 않는다\n"
+        "- 확인할 pid 가 '프로세스 조회' 절에 없으면 사유에 'pid <번호> 가 프로세스 조회 절에 "
+        "없다' 고 그대로 적는다. 도구가 막혔다고 쓰지 않는다\n"
         "- 보고에는 조건마다 확인한 값을 적는다. 확인하지 않은 범위를 완료라고 쓰지 않는다"
     )
 
@@ -917,7 +919,10 @@ def _unverifiable_report(job: WatchJob, reason_text: str, target: str) -> str:
     """Owner-only, so the check turn's own reason line may be quoted."""
     사유 = reason_text[:_UNVERIFIABLE_REASON_MAX] or "확인 턴이 사유를 적지 않았습니다."
     return (
-        "*확인 도구로 조회할 수 없어 멈춘 감시 건이 있습니다*\n\n"
+        # The cause is in 사유 below; the title must not name one. A fixed
+        # "tool could not look it up" was wrong when the value was simply
+        # missing from the runner's process section.
+        "*확인 턴이 판정하지 못해 멈춘 감시 건이 있습니다*\n\n"
         f"- {target}\n"
         f"- 채널 : {job.channel}\n"
         f"- 확인 횟수 : {job.checks}회\n"
