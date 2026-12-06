@@ -1402,6 +1402,9 @@ class Application:
             # A question deleted between registration and report would leave
             # the report in a thread that is no longer the asker's.
             origin_alive=SlackOriginAliveChecker(self._client),
+            # A failed watch of the owner queues one follow-up work turn here.
+            job_queue=self.queue(),
+            owner_user_id=self._profile.owner_user_id,
         )
 
     def watch_result_cleanup_runner(self) -> PeriodicRunner:

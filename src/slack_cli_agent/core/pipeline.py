@@ -117,7 +117,7 @@ from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage
 from .channel_kind import is_direct_message_channel
-from .context import RequestContext
+from .context import WATCH_FOLLOWUP_KEY, RequestContext
 from .errors import ConfigError
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
@@ -1104,7 +1104,7 @@ class RequestPipeline:
         # deletion (``alive`` is False) withholds; an unknown (None) publishes,
         # so a lookup hiccup never discards a good answer. The check sits here,
         # last, so no later rewrite step can re-widen the gap it closes.
-        if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
+        if self._origin_gone(ctx):
             self._audit.record(
                 IncidentKind.ORIGIN_DELETED.value, channel=ctx.channel,
                 thread_ts=ctx.thread_ts, snippet=body[:300],
@@ -1822,7 +1822,7 @@ class RequestPipeline:
             return body
         # A deleted question gets no answer; the rerun would still put
         # the diagram into whatever thread now holds these coordinates.
-        if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
+        if self._origin_gone(ctx):
             return body
         resumable = self._resumable(turn_calls[-1])
         posted = False
@@ -1881,7 +1881,7 @@ class RequestPipeline:
         if not images:
             return None
         # A deleted question gets no answer, and no picture either.
-        if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
+        if self._origin_gone(ctx):
             return None
         thread_ts = None if flat else ctx.thread_ts
         return self._generated_images.upload(ctx.channel, thread_ts, images)
@@ -2330,6 +2330,13 @@ class RequestPipeline:
             return ""
         return LAUNCHED_WATCH_DESC
 
+    def _origin_gone(self, ctx: RequestContext) -> bool:
+        """Whether the question is definitely deleted. A watch follow-up has no
+        Slack message behind its ts, so the lookup would always read as gone."""
+        if (getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY):
+            return False
+        return self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False
+
     def _register_watch(
         self, ctx: RequestContext, principal: Principal, description: str,
         workdir: Path, run_id: str, due_at: float | None = None,
@@ -2337,12 +2344,18 @@ class RequestPipeline:
     ) -> bool:
         if self._watch_queue is None:
             return False
+        followup = bool((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY))
         try:
             self._watch_queue.enqueue(
                 ctx.channel, ctx.thread_ts, description,
-                msg_ts=ctx.ts, trust=principal.trust,
+                # A follow-up's ts is no message: no marks, no deletion check.
+                msg_ts="" if followup else ctx.ts, trust=principal.trust,
                 # Kept so the check turn runs as the person who registered it.
-                extra={"user": ctx.user} if ctx.user else None,
+                # The follow-up flag carries the one-per-chain cap forward.
+                extra={
+                    **({"user": ctx.user} if ctx.user else {}),
+                    **({WATCH_FOLLOWUP_KEY: True} if followup else {}),
+                } or None,
                 # Pinned here rather than recomputed at check time: the channel
                 # config can change in between, and the result of the work sits
                 # under the directory the request actually ran in.

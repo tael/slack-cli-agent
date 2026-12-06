@@ -19,6 +19,7 @@ from typing import Any, Protocol, runtime_checkable
 from ..auth.principal import TrustLevel
 from ..config.channel import channel_is_rich
 from ..config.settings import RuntimeSettings
+from ..core.context import WATCH_FOLLOWUP_KEY, RequestContext
 from ..core.markers import is_closing_reply
 from ..engine.base import MODEL_USAGE_KEY, EngineResponse, engine_usage_audit_fields
 from ..guard.watch import (
@@ -119,6 +120,14 @@ def extra_targets_note(targets: list[tuple[str, str]]) -> str:
     )
 
 
+class FollowupQueuePort(Protocol):
+    """The slice of the jobs queue the follow-up needs. SqliteJobQueue satisfies it."""
+
+    def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool: ...
+
+    def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool: ...
+
+
 @runtime_checkable
 class WatchAuditPort(Protocol):
     """AuditLog.record's shape."""
@@ -150,6 +159,33 @@ REPORT_FORMAT = (
     "말고, 이미 반영된 것과 반영되지 않은 것을 나눠 적는다. 반영되지 않은 것이 남으면 진행 중이다. "
     "종결로 쓰면 이 스레드의 남은 감시와 승인 대기가 해제된다."
 )
+
+# A decided exit status ends the watch with this very report, so the
+# next-check-time promise in REPORT_FORMAT would never be kept.
+TERMINAL_REPORT_FORMAT = (
+    "보고 형식 : 이 감시는 이번 보고로 끝난다. 이 뒤에 다시 확인하는 턴은 없다. "
+    "첫 줄은 모두 끝났으면 \"종결\", 끝나지 않았거나 실패했으면 \"실패 : <남은 일>\" 로 쓴다. "
+    "다음 확인 시각, \"쯤 확인하겠습니다\", \"다음 턴에서 하겠습니다\" 같은 앞으로의 약속은 "
+    "쓰지 않는다. 이미 반영된 것과 반영되지 않은 것을 나눠 적고, 소유자가 할 일이 있을 때만 "
+    "그 액션을 이어 쓴다. \"종결\" 로 쓰면 이 스레드의 남은 감시와 승인 대기가 해제된다."
+)
+
+FOLLOWUP_KEY = WATCH_FOLLOWUP_KEY
+
+_FOLLOWUP_TEXT = (
+    "지켜보던 백그라운드 작업이 실패로 끝났다. 결과 파일을 읽고 실패 원인을 확인한 뒤 "
+    "고칠 수 있는 범위에서 이어서 처리해라. 결과를 스레드에 보고한다."
+)
+
+
+def watch_followup_text(condition: str, result_path: str) -> str:
+    """Input of the follow-up work turn: fixed words, the condition, the path.
+
+    The check report is never part of it. It is result-file text, and this turn
+    runs at the owner's trust.
+    """
+    where = f"\n결과 파일 : {result_path}" if result_path else ""
+    return f"{_FOLLOWUP_TEXT}\n지켜보던 작업 : {condition}{where}"
 
 
 def watch_already_reported_prompt(description: str, transcript: str) -> str:
@@ -193,7 +229,7 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
             f"지켜보던 작업 : {description}\n\n"
             f"{어디}"
             "결과 파일이 있으면 읽고 무엇이 어떻게 됐는지 옮겨 적어라. 조회만 하고 새로 "
-            "시키지 않는다.\n\n" + REPORT_FORMAT
+            "시키지 않는다.\n\n" + TERMINAL_REPORT_FORMAT
         )
     return (
         "다음 백그라운드 작업이 끝났는지 지금 확인해라. 조회만 하고 새로 시키지 않는다.\n\n"
@@ -267,8 +303,13 @@ class WatchJobChecker:
         run_reported_check: Callable[[WatchJob, str], EngineResponse] | None = None,
         # None skips the deleted-question check and posts as before.
         origin_alive: OriginAliveChecker | None = None,
+        # None turns the failed-watch follow-up off.
+        job_queue: FollowupQueuePort | None = None,
+        owner_user_id: str = "",
         now: Callable[[], float] = time.time,
     ) -> None:
+        self._job_queue = job_queue
+        self._owner_user_id = owner_user_id
         self._queue = queue
         self._run_check = run_check
         self._results = results
@@ -548,6 +589,59 @@ class WatchJobChecker:
         self._record(WATCH_FINISHED_KIND, job, outcome=outcome.name)
         if is_closing_reply(body):
             self._close_rest_of_thread(job)
+        elif outcome is WatchOutcome.FAILED:
+            self._queue_followup(job)
+
+    def _queue_followup(self, job: WatchJob) -> None:
+        """A failed watch ends here, so its leftover work needs a turn of its own.
+
+        Owner watches only, once per watch chain, and never behind or on top of
+        another request in the thread.
+        """
+        reason = self._followup_skip_reason(job)
+        if reason:
+            self._record(WATCH_FINISHED_KIND, job, followup="skipped", followup_reason=reason)
+            return
+        assert self._job_queue is not None
+        user = str((job.extra or {}).get("user") or self._owner_user_id)
+        path = self._results.path_for(job.run_id) if self._results is not None else None
+        # Digits shaped like a Slack ts but never a real message: the jobs key
+        # (channel, message_ts) must not hit the finished original request.
+        ts = f"{int(self._now())}.9{job.id % 100000:05d}"
+        ctx = RequestContext(
+            channel=job.channel, user=user, ts=ts, thread_ts=job.thread_ts,
+            text=watch_followup_text(job.condition, str(path) if path else ""),
+            extra={FOLLOWUP_KEY: True},
+        )
+        try:
+            queued = self._job_queue.enqueue(
+                ctx, max_attempts=self._settings.job_max_attempts,
+            )
+        except Exception as exc:  # noqa: BLE001 - the report is already posted
+            log.error("감시 실패 이어가기 등록 실패 : 작업 %d, %s", job.id, exc)
+            self._record(WATCH_FINISHED_KIND, job, followup="skipped", followup_reason="enqueue_error")
+            return
+        self._record(
+            WATCH_FINISHED_KIND, job, followup="queued" if queued else "skipped",
+            followup_reason="" if queued else "duplicate", followup_ts=ts,
+        )
+
+    def _followup_skip_reason(self, job: WatchJob) -> str:
+        if self._job_queue is None:
+            return "no_queue"
+        if job.trust is not TrustLevel.OWNER:
+            return "not_owner"
+        if (job.extra or {}).get(FOLLOWUP_KEY):
+            return "chain_limit"
+        if not ((job.extra or {}).get("user") or self._owner_user_id):
+            return "no_user"
+        try:
+            if self._job_queue.blocked_on_thread(job.thread_ts, ""):
+                return "thread_busy"
+        except Exception as exc:  # noqa: BLE001 - unknown busy state must not queue a second turn
+            log.warning("감시 실패 이어가기 스레드 조회 실패 : 작업 %d, %s", job.id, exc)
+            return "lookup_error"
+        return ""
 
     def _close_rest_of_thread(self, job: WatchJob) -> None:
         """A closing report also releases the thread's other open watches."""
