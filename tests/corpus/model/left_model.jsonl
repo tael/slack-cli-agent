@@ -1,0 +1,14 @@
+{"expect": "block", "answer": "새 코드는 감독 프로세스가 이 턴이 끝난 뒤 재기동해야 반영됨", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "실패해도 슬랙 알림은 아직 보내지 않음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "주석 규약 검사에서 위반 1건이 나왔음. 이번 변경과 무관한 기존 파일 delegation_guard.py 175행의 날짜 주석임", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "웹 검색으로 열렸다는 후속 보도도 찾지 못했고, 스레드 원글은 열어 보지 않았음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "점검이 저장 블록을 확인하도록 고치는 작업은 이번에 하지 않았음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "kiki.json 수정분은 아직 커밋하지 않았음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- R5 : 3장 코드 반영 경로를 supervisor 의 되돌림 코드와 대조", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "연결된 자원이 없어 지금 지울 수 있음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 수정 후 다시 읽어 보니 글자로 남은 `**` 는 0곳이고, 8%와 94%는 굵게로 저장돼 있음", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "ai-experience 요약 글의 숫자를 줄여 수정함. 남은 수치는 3개임.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 비밀번호도 같은 글에 평문으로 있음. 기록이 남지 않게 여기 옮기지 않았으니 링크에서 확인하면 됨", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "마메치 키를 쓰도록 바꿨습니다. 새 키를 만들거나 조직에 사람을 추가하지 않고, 구치파치의 LangSmith 조회는 마메치 키로 합니다.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "## 남은 블로커", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "## 결정할 것", "context": {"is_owner_turn": true}, "origin": "guchipachi"}

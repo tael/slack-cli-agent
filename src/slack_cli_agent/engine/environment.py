@@ -402,8 +402,11 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_FINISH_VERIFY_MODEL",
         # Set inside the nested verify claude so its own run never re-verifies.
         "SCA_VERIFY_NESTED",
-        # Verify block cap override (finish_review.resolve_verify_max_blocks).
+        # Stop hook block caps and rule modes (finish_review.resolve_rule_caps,
+        # resolve_rewrite_budget, resolve_rule_modes).
         "SCA_FINISH_VERIFY_MAX_BLOCKS",
+        "SCA_FINISH_REWRITE_BUDGET",
+        "SCA_FINISH_RULE_MODES",
         # Path of the temp file holding this turn's loaded knowledge text,
         # written by EngineRunner for the Stop hook's verify. A path, not a
         # credential.

@@ -38,7 +38,6 @@ Never fails the tool call -- every path here ends in exit 0.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -51,6 +50,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "restart_guard"
 
 #: launchctl subcommands that change what is running; read-only ones such as
 #: list|print|blame|dumpstate are not matched and pass through.
@@ -168,21 +168,15 @@ def _self_restart_reason(cmd: str) -> str | None:
     return None
 
 
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name != "Bash":
+        return None
+    reason = _self_restart_reason(str(call.tool_input.get("command") or ""))
+    return hookkit.GuardResult(deny=reason) if reason else None
+
+
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    try:
-        if data.get("tool_name") != "Bash":
-            return 0
-        cmd = (data.get("tool_input") or {}).get("command") or ""
-        reason = _self_restart_reason(str(cmd))
-        if reason:
-            hookkit.deny(reason)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

@@ -223,9 +223,9 @@ class TestJudge:
 
 
 def test_엔진_설정에_모든_도구용_가드로_실린다() -> None:
+    from slack_cli_agent.guard.pretool import dispatch
+
     groups = guard_hook_settings()["hooks"]["PreToolUse"]
-    star = [g for g in groups if g["matcher"] == "*"]
-    assert len(star) == 1
-    command = star[0]["hooks"][0]["command"]
-    assert "serial_read_guard.py" in command
-    assert command.startswith(sys.executable)
+    assert [g["matcher"] for g in groups] == ["*"]
+    assert groups[0]["hooks"][0]["command"].startswith(sys.executable)
+    assert (srg.NAME, srg.__name__, False) in dispatch.ORDER

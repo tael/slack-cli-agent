@@ -357,7 +357,7 @@ class TestClaudeEngineBuildCommand:
         assert cmd[cmd.index("--setting-sources") + 1] == ""
 
     def test_기본_파일도_진행_로그도_없어도_가드_훅은_실린다(self, tmp_path: Path) -> None:
-        """The Bash guards and the Stop review hook are engine defaults, so they ride on --settings
+        """The guard dispatcher and the Stop review hook are engine defaults, so they ride on --settings
         every turn even with no settings file and no progress log.
 
         Permission deny does not belong here: guards are hooks, not permissions.
@@ -367,7 +367,8 @@ class TestClaudeEngineBuildCommand:
         cmd = engine.build_command(request())
         실린것 = json.loads(cmd[cmd.index("--settings") + 1])
         pretool = 실린것["hooks"]["PreToolUse"]
-        assert any(g["matcher"] == "Bash" and len(g["hooks"]) == 6 for g in pretool)
+        assert [g["matcher"] for g in pretool] == ["*"]
+        assert "guard/pretool/dispatch.py" in pretool[0]["hooks"][0]["command"]
         assert 실린것["hooks"]["Stop"]
         assert not (실린것.get("permissions") or {}).get("deny")
 
@@ -418,9 +419,11 @@ class TestClaudeEngineBuildCommand:
         engine = ClaudeEngine(profile, SETTINGS)
         cmd = engine.build_command(request(progress_log=tmp_path / "p.log"))
         실린것 = json.loads(cmd[cmd.index("--settings") + 1])
-        # operator hook + progress hook + Bash guard group + repeated-single-lookup guard
-        assert len(실린것["hooks"]["PreToolUse"]) == 4
-        assert any(g["matcher"] == "Bash" for g in 실린것["hooks"]["PreToolUse"])
+        # operator hook + progress hook + guard dispatcher
+        commands = [h["command"] for g in 실린것["hooks"]["PreToolUse"] for h in g["hooks"]]
+        assert len(commands) == 3
+        assert commands[0] == "운영자"
+        assert any("guard/pretool/dispatch.py" in c for c in commands)
 
     @staticmethod
     def 덧씌움을_쓴다(profile, 수준: str, 내용: dict) -> None:

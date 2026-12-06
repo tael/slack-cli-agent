@@ -1,0 +1,14 @@
+{"expect": "block", "answer": "- 세 작업은 담당자님 지시가 있는 턴에서 순서대로 처리하면 끝남", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "- 장부를 만든 뒤 그 스레드에 담당자님 턴이 없었음. 그래서 실제 슬랙 턴에서 주입된 기록은 아직 없음", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "  - 작업자를 부를 수 있는 턴에서는 늘 켜지는데, 담당자님 턴이 사실상 모두 여기에 해당함", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "**이 맥 두 사본에 같은 수정을 넣으려면 담당자님 턴이나 쓰기 권한이 있는 경로로 다시 맡겨 주세요.**", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "**담당자님 턴에서 카드 SQL 확인을 이어가도 될까요?**", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "결국 snowflake-account 를 추가하면 담당자님 외 사람의 턴이나 skills=false 채널에서도 그 스킬을 호출할 수 있게 됨. _snowflake-account.md 지식 파일이 있으면 그 파일도 매 턴 실림.", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "**담당자님이 오너 턴에서 로컬 Metabase 카드 SQL 확인을 진행해 주시겠어요?**", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "block", "answer": "  - 담당자님 턴이 read 등급이라 실행 도구가 붙지 않았음", "context": {"env": {"OWNER_NAME": "담당자"}}, "origin": "guchipachi", "note": "이름을 역할로 바꿈"}
+{"expect": "pass", "answer": "- 왼쪽 : persona 파일 수정 → 다음 턴에 바로 반영되고 재기동 없음 → cfg-watch 가 설정 리포에 자동 push", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 위 조건에 맞지 않으면 기존대로 답을 올리지 않음. 다른 사람 턴도 마찬가지라, 잘못된 상대에게 전달되는 것을 막는 원칙은 유지함", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "**블로커 : 토큰을 누구 계정으로 발급할지 정해야 하고, Claude 앱 접근 범위는 조직 관리자 확인이 필요함.** PR 3건은 Claude 기준이 맞음. 가이드와 같은 claude-code-action, OAuth 토큰, opus 모델을 쓰며, Codex 워크플로는 이번 턴에 PR 3건에서 삭제함.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **원인**: 그 턴은 도구를 한 번도 부르지 않았음(tool_sec 0.0). 조회 없이 \"못 봄\"으로 답했음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 왜 그 턴이 non-daemon 스레드에서 돌았나", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "\"note\": \"이번 턴에 원본 메시지, 장부, 코드, 로그를 직접 조회해 확정하려 했지만 셸, 파일 읽기, 검색 도구가 모두 빈 출력을 돌려줬다. 그래서 근거를 대조해 확정할 수 있는 문장이 없어 제안을 비웠다.\"", "context": {}, "origin": "guchipachi"}

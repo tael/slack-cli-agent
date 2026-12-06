@@ -8,13 +8,14 @@ from typing import Any
 import pytest
 from hook_support import run_hook
 
+from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import scan_guard
 
 
 class TestScanGuard:
     def test_library를_제외해도_rg_홈_전체_스캔은_거부한다(self, tmp_path: Path) -> None:
         """전용 HOME 환경에서도 실제 계정 홈 699.6초 지연 명령을 차단한다."""
-        log_path = tmp_path / "scan_guard.jsonl"
+        log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
             "session_id": "sg-wide-rg",
@@ -27,7 +28,7 @@ class TestScanGuard:
             },
         }
         result, proc = run_hook(
-            scan_guard.HOOK_SCRIPT, payload, {"SCAN_GUARD_LOG": str(log_path)}
+            scan_guard.HOOK_SCRIPT, payload, {"SCA_STATE_DIR": str(tmp_path)}
         )
         assert proc.returncode == 0
         assert result is not None
@@ -38,7 +39,7 @@ class TestScanGuard:
         assert len(log_path.read_text(encoding="utf-8").strip().splitlines()) == 1
 
     def test_find_루트_전체_스캔은_prune_재작성되고_로그가_한_줄_남는다(self, tmp_path: Path) -> None:
-        log_path = tmp_path / "scan_guard.jsonl"
+        log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
             "session_id": "sg-1",
@@ -46,7 +47,7 @@ class TestScanGuard:
             "tool_input": {"command": "find / -iname 'channels.json'"},
         }
         result, proc = run_hook(
-            scan_guard.HOOK_SCRIPT, payload, {"SCAN_GUARD_LOG": str(log_path)}
+            scan_guard.HOOK_SCRIPT, payload, {"SCA_STATE_DIR": str(tmp_path)}
         )
         assert proc.returncode == 0
         assert result is not None
@@ -61,7 +62,7 @@ class TestScanGuard:
         assert len(log_path.read_text(encoding="utf-8").strip().splitlines()) == 1
 
     def test_보호경로가_없는_find는_통과한다(self, tmp_path: Path) -> None:
-        log_path = tmp_path / "scan_guard.jsonl"
+        log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
             "session_id": "sg-2",
@@ -69,7 +70,7 @@ class TestScanGuard:
             "tool_input": {"command": "find /tmp -maxdepth 2 -name 'x.txt'"},
         }
         result, proc = run_hook(
-            scan_guard.HOOK_SCRIPT, payload, {"SCAN_GUARD_LOG": str(log_path)}
+            scan_guard.HOOK_SCRIPT, payload, {"SCA_STATE_DIR": str(tmp_path)}
         )
         assert proc.returncode == 0
         assert result is None

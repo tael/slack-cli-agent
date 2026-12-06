@@ -9,11 +9,8 @@ Bash call is stuck on, it cannot eat a turn that never gets to send an answer.
 A call with no `timeout` is read as Claude Code's own default of 120s.
 `run_in_background` calls do not hold the turn open, so they are exempt.
 
-The judgment log path is opt-in (argv[1] or the TURN_BUDGET_LOG env var) and
-is silently skipped when neither is given.
-
-Invoked as ``<python> <this file> [log path]`` by the engine's own
-subprocess, whose environment is a deliberately minimal allowlist.
+Runs inside guard/pretool/dispatch; ``<python> <this file>`` runs it alone.
+The engine's environment is a deliberately minimal allowlist.
 
 Never fails the tool call -- every path here ends in exit 0. A denial is
 communicated through the PreToolUse JSON on stdout, not a nonzero exit.
@@ -21,8 +18,6 @@ communicated through the PreToolUse JSON on stdout, not a nonzero exit.
 
 from __future__ import annotations
 
-import json
-import os
 import sys
 import time
 from collections.abc import Mapping
@@ -35,6 +30,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "turn_budget"
 
 #: Claude Code's own default Bash timeout when a call doesn't pass one.
 DEFAULT_BASH_MS = 120_000
@@ -42,13 +38,6 @@ DEFAULT_BASH_MS = 120_000
 #: Seconds reserved at the end of the turn for the model to read the Bash
 #: result and write/send an answer.
 DEFAULT_WRAPUP_SEC = 60
-
-
-def _log_path(argv: list[str]) -> Path | None:
-    if len(argv) >= 2 and argv[1]:
-        return Path(argv[1])
-    env_path = os.environ.get("TURN_BUDGET_LOG")
-    return Path(env_path) if env_path else None
 
 
 def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
@@ -63,41 +52,31 @@ def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
     return None
 
 
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name != "Bash":
+        return None
+    env = call.env
+    tool_input = call.tool_input
+    if tool_input.get("run_in_background"):
+        return None
+    wrapup = int(env.get("TURN_WRAPUP_SEC", str(DEFAULT_WRAPUP_SEC)))
+    remaining = _remaining_seconds(env, wrapup)
+    if remaining is None:
+        return None
+    wanted = tool_input.get("timeout")
+    wanted_ms = wanted if isinstance(wanted, (int, float)) else DEFAULT_BASH_MS
+    if wanted_ms / 1000 <= remaining:
+        return None
+    left = max(int(remaining), 0)
+    return hookkit.GuardResult(deny=(
+        f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
+        f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
+        "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
+    ))
+
+
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    try:
-        if data.get("tool_name") != "Bash":
-            return 0
-        env = os.environ
-        tool_input = data.get("tool_input") or {}
-        if tool_input.get("run_in_background"):
-            return 0
-        wrapup = int(env.get("TURN_WRAPUP_SEC", str(DEFAULT_WRAPUP_SEC)))
-        remaining = _remaining_seconds(env, wrapup)
-        if remaining is None:
-            return 0
-        wanted = tool_input.get("timeout")
-        wanted_ms = wanted if isinstance(wanted, (int, float)) else DEFAULT_BASH_MS
-        ok = wanted_ms / 1000 <= remaining
-        hookkit.append_jsonl(_log_path(argv), {
-            "at": int(time.time()), "session": data.get("session_id"),
-            "want_s": round(wanted_ms / 1000), "remaining_s": round(remaining),
-            "ok": ok, "cmd": str(tool_input.get("command") or "")[:120],
-        })
-        if ok:
-            return 0
-        left = max(int(remaining), 0)
-        hookkit.deny(
-            f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
-            f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
-            "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
-        )
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,9 @@
+{"expect": "block", "answer": "로그가 수집되지 않아 규모를 측정할 수 없다.", "context": {"user_prompt": "단말 로그가 이제 수집되었으니 확인해보세요."}, "origin": "synthetic"}
+{"expect": "block", "answer": "해당 시각의 이벤트가 없습니다.", "context": {"user_prompt": "이벤트 덤프를 올려 뒀으니 봐 주세요."}, "origin": "synthetic"}
+{"expect": "block", "answer": "업로드된 파일에는 오류 기록이 없음.", "context": {"user_prompt": "새 로그 파일 업로드됨. 원인 찾아줘"}, "origin": "synthetic"}
+{"expect": "pass", "answer": "4회차 세션은 17:41:25 기준으로 상태 파일에 서브에이전트를 띄웠다는 기록이 없습니다. 실행기 세션 기록을 직접 열려고 했지만 이 턴 권한 밖이라 거부됐어요. 그래서 실제로 띄웠는지는 S3 가 끝날 때 남는 줄로 확인하겠습니다.", "context": {"user_prompt": "&gt; • 단계가 끝날 때 모델별 서브에이전트 수와 최대 동시 실행 수를 stage5_state.md 에 적도록 지시함. S3 가 아직 끝나지 않아 기록된 줄은 없음\n서브에이전트랑 동시실행을 하라고 지시하긴 했고?"}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 첫 번째 창은 종료 코드 2 로 끝났음. 결과 파일에는 \"입력 취소 또는 창 표시 실패\"만 남았고, 오류 출력을 버리게 짜 둬서 둘 중 무엇인지는 남지 않음", "context": {"user_prompt": "나에게 입력받아"}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **정정** : 앞선 답에서 AI 배차 물량을 \"측정 불가\"로 쓴 것은 틀렸음. 배정 이력의 배차 정책으로 오더마다 구분할 수 있음", "context": {"user_prompt": "좋아. 그 지표는 현재도 미래도 동일하게 측정가능한가? ax 이전에 필요한 dx 가 무엇인지를 짚어야겠음."}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 11/06 실행 93회, 시간 부족으로 건너뜀 101회. usage는 어디에도 남지 않음", "context": {"user_prompt": "모델 토큰사용량 점검해. \n에이전트들 전부. \n어딘가 새는 부분이 있다."}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "이번 실패는 두 가지가 겹쳐서 생겼습니다. 하나는 실행해야만 확인되는 항목이 감시에 아무 제지 없이 등록된 것이고, 다른 하나는 상태줄이 성공해도 로그가 남지 않아 조회만으로는 판정할 수 없었던 것입니다. 둘 다 코드에서 막았습니다.", "context": {"user_prompt": "재발방지가 단순히 지침 추가로 나오는것을 부적절하다."}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "| 출력량 줄이기, 대기열 지연·검수 차단 줄이기 | 미시험 | 시험 기록 없음 |", "context": {"user_prompt": "순차왕복이 원인이고 해결책은 없다고?\n페이블로 제대로 확인하고 말해 신중하게"}, "origin": "guchipachi"}

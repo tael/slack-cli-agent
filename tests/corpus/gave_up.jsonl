@@ -1,0 +1,14 @@
+{"expect": "block", "answer": "- **인계 목록** : 이전의 확인 필요 11개 중 11/30에 운영 서버에서 확인하지 못한 3개만 인계 미결 항목으로 남김", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "10라운드 점검과 라운드별 보고는 바로 위 답에 올렸음. 지금은 마메치 회신을 기다리는 중이고, 노션 화면은 아직 확인하지 못했음.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "이번 턴에는 세 조건을 하나도 확인하지 못해 작업이 끝났다고 판정하지 않음. 프로세스 목록을 조회하는 명령이 이 턴 권한 밖이라 거부됐음.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "Ingress·worker 프로세스 시작 시각과 apply-request 소비 여부를 확인하지 못해 완료 판정을 보류함.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- 자동로그인 실제 통과는 재기동 전이라 아직 확인하지 못했음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "시험 요청 1건을 데이전트가 받아 처리하기 시작했고, 답글은 아직 확인하지 못함.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- 노션은 아직 조회 못 함. 커넥터가 인증되지 않아 \"No such tool available\" 로 거부됨", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "조건 중 프로세스 시작 시각은 이번 턴에 프로세스 목록으로 확인할 수 없었음. 이 턴에서 쓸 수 있는 조회 수단으로는 ps 실행이 막혀 있음. 확인하지 못한 조건이 있어 완료로 보지 않음.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "| 7 | 도식 문법 | 노션에 넣기 전에 렌더되는지 확인하지 않았음 | 6개를 렌더해 문법 오류가 없는지 확인함 |", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 관리지점은 테스트용 파트너로 보입니다. 상점이 실제 지점에 소속돼 있는지는 따로 확인하지 않았습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "| 이전 프로세스 종료, 새 프로세스 기동 | 조회 전용 턴이라 프로세스 목록을 보지 못함 | 확인 안 됨 |", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "관리지점 이름이 vcc_test 로 조회돼 테스트성 이름입니다. 의도한 지점명인지는 확인하지 않았습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "지난 답에서 확인하지 않았다고 한 2건을 확인했음. 장부 주입은 실제 엔진에서 동작함. 장부 갱신은 안 되고 있었음. 그사이 ITSMCHG-35978 은 12:28 에 이미 끝나 있었음.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "\"note\": \"사람이 직접 정정한 내용은 없었고, 이번 턴에 다시 조회하지 못해 근거를 확인하지 못한 항목은 뺐다.\"", "context": {}, "origin": "guchipachi"}

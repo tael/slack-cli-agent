@@ -3,26 +3,25 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 
 
 class TestClaudeEngineWiring:
-    def test_guard_hook_settings_에_bash_가드_6개와_stop_훅이_있다(self) -> None:
-        from slack_cli_agent.engine.claude import guard_hook_settings
+    def test_guard_hook_settings_에_PreToolUse_디스패처_하나와_stop_훅이_있다(self) -> None:
+        from slack_cli_agent.engine.claude import GUARD_DISPATCH_TIMEOUT_SEC, guard_hook_settings
+        from slack_cli_agent.guard.pretool import dispatch
 
         settings = guard_hook_settings()
         pretool_groups = settings["hooks"]["PreToolUse"]
-        bash_group = next(g for g in pretool_groups if g["matcher"] == "Bash")
-        commands = [h["command"] for h in bash_group["hooks"]]
-        assert len(commands) == 6
-        assert any("turn_budget.py" in c for c in commands)
-        assert any("restart_guard.py" in c for c in commands)
-        assert any("install_guard.py" in c for c in commands)
-        assert any("scan_guard.py" in c for c in commands)
-        assert any("sleep_poll_guard.py" in c for c in commands)
-        assert any("wrapper_bypass_guard.py" in c for c in commands)
-        assert all(c.startswith(sys.executable) for c in commands)
+        assert len(pretool_groups) == 1
+        assert pretool_groups[0]["matcher"] == "*"
+        assert pretool_groups[0]["hooks"] == [{
+            "type": "command",
+            "command": shlex.join([sys.executable, str(dispatch.HOOK_SCRIPT)]),
+            "timeout": GUARD_DISPATCH_TIMEOUT_SEC,
+        }]
 
         stop_groups = settings["hooks"]["Stop"]
         assert len(stop_groups) == 1
@@ -43,6 +42,7 @@ class TestClaudeEngineWiring:
         from slack_cli_agent.engine.base import EngineRequest
         from slack_cli_agent.engine.claude import ClaudeEngine
         from slack_cli_agent.engine.tool_selection import ToolSelection
+        from slack_cli_agent.guard.pretool import dispatch
 
         profile = Profile.from_dict({
             "name": "example",
@@ -67,10 +67,8 @@ class TestClaudeEngineWiring:
         )
         cmd = engine.build_command(req)
         settings = json.loads(cmd[cmd.index("--settings") + 1])
-        pretool_groups = settings["hooks"]["PreToolUse"]
-        matchers = [g["matcher"] for g in pretool_groups]
-        assert "*" in matchers  # progress 훅
-        assert "Bash" in matchers  # 가드 3종
-        bash_group = next(g for g in pretool_groups if g["matcher"] == "Bash")
-        assert len(bash_group["hooks"]) == 6
+        commands = [h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]]
+        assert any("progress_hook.py" in c for c in commands)
+        dispatcher = shlex.join([sys.executable, str(dispatch.HOOK_SCRIPT)])
+        assert [c for c in commands if "guard/pretool" in c] == [dispatcher]
         assert settings["hooks"]["Stop"][0]["matcher"] == "*"

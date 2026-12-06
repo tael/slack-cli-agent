@@ -46,6 +46,38 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 (`engine/claude.py` 의 `progress_hook_settings`). 훅 목록은 이어 붙으므로 한
 턴에 둘 다 실행된다. 본보기에는 훅을 두지 않는다.
 
+## 엔진 기본 PreToolUse 가드는 디스패처 하나로 돈다
+
+`engine/claude.py` 의 `guard_hook_settings()` 는 PreToolUse 에 `matcher "*"` 항목 하나만 싣는다.
+`guard/pretool/dispatch.py` 가 훅 입력을 한 번 읽고 가드를 같은 프로세스에서 `dispatch.ORDER` 순서로 돌린다.
+도구 호출마다 가드 수만큼 파이썬 프로세스를 띄우던 것을 하나로 줄였다.
+
+    Bash 만     turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard, wrapper_bypass_guard
+    모든 도구   serial_read_guard, plan_gate, delegation_guard, plan_steps(승인 관문), repeat_guard,
+                browser_route_guard, vendor_path_guard
+
+규칙은 `guard/hookkit.run_guards` 에 있다.
+
+- 첫 거부에서 멈춘다. 뒤 가드는 돌지 않는다. 앞 가드가 거부한 호출에 install_guard 표지나 plan_gate 주입 표지가
+  남지 않는다
+- 거부 사유 끝에 `[가드: <이름>]` 을 붙인다. 가드는 자기 거부를 사유 첫머리 표식으로 알아보므로 앞에 붙이지 않는다
+- plan_gate 의 주입 맥락은 뒤 가드가 거부해도 거부 응답의 `additionalContext` 로 함께 낸다. plan_gate 는 요청당 한 번만
+  주입하고 표지를 남기므로, 버리면 그 요청은 계획을 다시 받지 못한다. 예전처럼 훅이 따로 돌 때도 거부와 맥락이 한
+  사건에 함께 실렸다
+- scan_guard 의 find 재작성(`updatedInput`)과 그 안내는 뒤 가드가 거부하면 버린다. 뒤 가드는 재작성 전 입력을 본다
+- 예외를 낸 가드, 불러오지 못한 가드는 기록하고 건너뛴다. 예전 가드마다의 "실패해도 도구를 막지 않는다" 와 같다
+- 기록은 `$SCA_STATE_DIR/pretool-guards.jsonl` 한 파일이다. 거부(`deny`), 맥락 주입(`context`), 재작성(`rewrite`),
+  가드 예외(`error`)마다 `time, session, guard, tool, decision, reason` 한 줄을 쓴다. turn_budget, scan_guard,
+  sleep_poll_guard 가 따로 쓰던 선택 기록(`TURN_BUDGET_LOG`, `SCAN_GUARD_LOG`, `SLEEP_POLL_GUARD_LOG`)은 읽는 코드가 시험뿐이라
+  이 기록으로 옮겼다
+- 트랜스크립트는 한 번 읽어 가드끼리 나눠 쓴다. 기다린 가드(serial_read_guard 의 형제 호출 대기, plan_gate 와
+  delegation_guard 의 계획 대기)는 다시 읽어 뒤 가드에 넘긴다
+- 계획 대기는 한 프로세스에서 한 번만 센다(`plan_gate.PLAN_WAIT_UNTIL`). plan_gate 와 delegation_guard 가 차례로
+  `PLAN_WAIT_SEC` 씩 기다리면 훅 제한 시간을 넘는다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다
+- scan_guard 는 혼자 돌리면 Grep, Glob, 파일 도구도 보지만 디스패처에서는 예전 등록대로 Bash 에만 건다
+
+가드마다 `check(call)` 이 있고, 각 모듈의 `HOOK_SCRIPT` 는 그 가드 하나만 같은 응답 모양과 기록으로 돌린다.
+
 ## 본보기를 까는 명령
 
     tools/install-settings.py <봇이름> [--state-dir 경로]

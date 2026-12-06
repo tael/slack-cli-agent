@@ -202,10 +202,7 @@ class Test훅:
         verdict, _ = dg.decide(self._data(transcript), sleep=sleep, clock=lambda: clock[0])
         assert verdict == "deny_first"
 
-    def test_엔진_훅_목록에_들어_있다(self) -> None:
-        from slack_cli_agent.engine.claude import guard_hook_settings
+    def test_엔진_가드_디스패처에_들어_있다(self) -> None:
+        from slack_cli_agent.guard.pretool import dispatch
 
-        commands = [
-            h["command"] for group in guard_hook_settings()["hooks"]["PreToolUse"] for h in group["hooks"]
-        ]
-        assert any(str(dg.HOOK_SCRIPT) in c for c in commands)
+        assert (dg.NAME, dg.__name__, False) in dispatch.ORDER

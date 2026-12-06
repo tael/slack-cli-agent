@@ -1616,7 +1616,7 @@ class RequestPipeline:
 
     def _verify_cap_env(self, tier: str) -> dict[str, str]:
         """SCA_FINISH_VERIFY_MAX_BLOCKS for guard/finish_review
-        (resolve_verify_max_blocks): 1 on an owner turn, unset otherwise."""
+        (resolve_rule_caps): 1 on an owner turn, unset otherwise."""
         if tier in self.VERIFY_ONE_BLOCK_TIERS:
             return {VERIFY_MAX_BLOCKS_ENV: "1"}
         return {}
