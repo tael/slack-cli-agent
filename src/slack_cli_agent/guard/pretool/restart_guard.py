@@ -33,8 +33,7 @@ INSTALL_DESPITE_EXISTING, the deadlock here is not a false positive the
 operator can knowingly accept -- the only correct path is the marker, so
 the guard always routes there.
 
-Standalone and import-free beyond the standard library. Never fails the tool
-call -- every path here ends in exit 0.
+Never fails the tool call -- every path here ends in exit 0.
 """
 
 from __future__ import annotations
@@ -44,6 +43,12 @@ import os
 import re
 import sys
 from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -85,16 +90,6 @@ _UID_FORMS = re.compile(r"\$\(\s*id\s+-u\s*\)|\$\{?UID\}?|\$\(\s*id\s+-u\s+-n\s*
 #: The supervisor polls this marker; writing it is how a turn asks for a
 #: restart without killing itself.
 _MARKER_PATH = os.environ.get("RESTART_GUARD_MARKER", "")
-
-
-def deny(reason: str) -> None:
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        },
-    }, ensure_ascii=False))
 
 
 #: Marker body: epoch seconds, then this turn's "channel:ts" from TURN_ID, then
@@ -184,7 +179,7 @@ def main(argv: list[str]) -> int:
         cmd = (data.get("tool_input") or {}).get("command") or ""
         reason = _self_restart_reason(str(cmd))
         if reason:
-            deny(reason)
+            hookkit.deny(reason)
     except Exception:  # noqa: BLE001 - never fail the tool call
         return 0
     return 0

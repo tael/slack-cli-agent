@@ -39,14 +39,18 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
-    from slack_cli_agent.guard.pretool.serial_read_guard import Response, Use, _read_records, responses_since_prompt
+    from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
-    from slack_cli_agent.guard.pretool.serial_read_guard import Response, Use, _read_records, responses_since_prompt
+    from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -191,7 +195,7 @@ def decide(
     if plan is not None and plan.get("status") == "pending" and not plan_gate.injected_path(transcript).exists():
         plan = plan_gate._wait_plan(path, plan, sleep, clock)
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
-    responses = responses_since_prompt(request_records(_read_records(Path(transcript))), MARKER)
+    responses = responses_since_prompt(request_records(hookkit.read_records(transcript)), MARKER)
     verdict = judge(responses, data.get("tool_use_id"), name, tool_input, plan, budget)
     return verdict, plan
 
@@ -204,13 +208,7 @@ def main(argv: list[str]) -> int:
     if verdict not in ("deny_first", "deny_budget") or plan is None:
         return 0
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": build_reason(verdict, plan, budget),
-        },
-    }, ensure_ascii=False))
+    hookkit.deny(build_reason(verdict, plan, budget))
     return 0
 
 

@@ -17,8 +17,10 @@ sqlite3, ...) are denied rather than rewritten.
 The rejection log path is opt-in (argv[1] or the SCAN_GUARD_LOG env var) and
 is silently skipped when neither is given.
 
-Standalone and import-free beyond the standard library. Never fails the tool
-call -- every path here ends in exit 0.
+Shell lines are split by guard/hookkit: quoted text and heredoc bodies are
+not commands, and a relative path after ``cd`` is resolved against the
+directory ``cd`` moved to. Never fails the tool call -- every path here ends
+in exit 0.
 """
 
 from __future__ import annotations
@@ -32,6 +34,12 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -113,26 +121,22 @@ def risk(path: str) -> tuple[str, int] | None:
     return None
 
 
-def split_segments(cmd: str) -> list[str]:
-    # A find's own `-exec ... \;` terminator is not a shell separator.
-    return [s for s in re.split(r"\|\||&&|(?<!\\)[;|&\n]|\$\(|`", cmd) if s.strip()]
-
-
-def spaced(seg: str) -> str:
-    return re.sub(r"\)(?=\s|$)", " )", re.sub(r"(^|\s)\(", r"\1( ", seg))
-
-
 def inner_shell_cmds(cmd: str) -> list[str]:
     """Commands inside `sh -c '...'`. Quoted, so not rewritten -- denied
     outright if risky."""
     return [m.group(2) for m in re.finditer(r"\b(?:sh|bash|zsh)\s+-l?c\s+(['\"])(.*?)\1", cmd, re.DOTALL)]
 
 
-def check_segment(seg: str) -> str | None:
-    try:
-        toks = shlex.split(spaced(seg), posix=True)
-    except ValueError:
-        toks = seg.split()
+def _absolute(arg: str, cwd: str | None) -> str:
+    """``.``, ``..`` and ``./x``-style arguments made absolute against
+    ``cwd``. A bare word is left alone: for grep or rg it is the pattern."""
+    if not cwd or not (arg in (".", "..") or arg.startswith(("./", "../"))):
+        return arg
+    return os.path.normpath(os.path.join(cwd, arg))
+
+
+def check_segment(seg: str, cwd: str | None = None) -> str | None:
+    toks = hookkit.words(seg)
     i = 0
     while i < len(toks) and (
         re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[i])
@@ -192,6 +196,7 @@ def check_segment(seg: str) -> str | None:
         prev = a
         if a.startswith("-") and a != "/":
             continue
+        a = _absolute(a, cwd)
         r = risk(a)
         if not r:
             continue
@@ -216,11 +221,11 @@ FIND_ACTIONS = {
 WRAPPERS = ("sudo", "xargs", "sh", "bash", "zsh", "-c")
 
 
-def rewrite_find(seg: str, cwd: str) -> tuple[str, list[str]] | tuple[str, str] | None:
+def rewrite_find(seg: str, cwd: str | None) -> tuple[str, list[str]] | tuple[str, str] | None:
     """(new command, excluded roots) if find was rewritten, ("DENY", reason)
     if it must be denied outright, None if this segment isn't a risky find."""
     try:
-        toks = shlex.split(spaced(seg), posix=True)
+        toks = shlex.split(seg, posix=True)
     except ValueError:
         return None
     i = 0
@@ -265,7 +270,9 @@ def rewrite_find(seg: str, cwd: str) -> tuple[str, list[str]] | tuple[str, str] 
     for pth in paths:
         n = norm(pth)
         if not n.startswith("/"):
-            n = os.path.normpath(os.path.join(cwd or os.getcwd(), n))
+            if not cwd:
+                continue
+            n = os.path.normpath(os.path.join(cwd, n))
         r = risk(n)
         if r and r[0] == "library" and r[1] < 0:
             return ("DENY", f"find 가 ~/Library 의 보호 경로({n})를 직접 훑는다. 이 경로는 사람에게 허용 창을 띄운다")
@@ -333,19 +340,8 @@ def registered_hits(cmd: str) -> str:
     return "\n".join(out[:12])
 
 
-def _write_log(log_path: Path | None, rec: dict[str, object]) -> None:
-    if log_path is None:
-        return
-    try:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
-
-
 def deny(reason: str, data: dict[str, Any], log_path: Path | None) -> None:
-    _write_log(log_path, {
+    hookkit.append_jsonl(log_path, {
         "session": data.get("session_id"), "tool": data.get("tool_name"),
         "input": data.get("tool_input"), "reason": reason,
     })
@@ -354,13 +350,7 @@ def deny(reason: str, data: dict[str, Any], log_path: Path | None) -> None:
         "사람이 누를 때까지 봇이 멈추거나 수 분간 턴을 점유한다. 등록 설정과 코드 상수에서 위치를 역추적하고, "
         "그래도 없으면 후보 디렉터리를 하나씩 지정해 다시 찾는다."
     )
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": msg,
-        },
-    }, ensure_ascii=False))
+    hookkit.deny(msg)
 
 
 def main(argv: list[str]) -> int:
@@ -375,28 +365,26 @@ def main(argv: list[str]) -> int:
         if tool == "Bash":
             cmd = tool_input.get("command") or ""
             new_cmd, excluded = cmd, None
-            # A heredoc body is file content, not a command -- its text
-            # must not be judged as if it were about to run.
-            cmd = re.sub(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?=\n|$)", "<<HEREDOC", cmd, flags=re.DOTALL)
-            for inner in inner_shell_cmds(cmd):
-                for seg in split_segments(inner):
-                    if rewrite_find(seg, data.get("cwd") or "") or check_segment(seg):
+            session_dir = data.get("cwd") or os.getcwd()
+            for inner in inner_shell_cmds(hookkit.strip_heredocs(cmd)):
+                for inner_seg in hookkit.command_segments(inner, session_dir):
+                    if rewrite_find(inner_seg.text, inner_seg.cwd) or check_segment(inner_seg.text, inner_seg.cwd):
                         deny(
                             "sh -c 로 감싼 명령이 전체를 훑는다. "
                             "감싸지 말고 find 를 직접 부르면 보호 경로를 빼고 실행된다",
                             data, log_path,
                         )
                         return 0
-            for seg in split_segments(cmd):
-                rw = rewrite_find(seg, data.get("cwd") or "")
+            for segment in hookkit.command_segments(cmd, session_dir):
+                rw = rewrite_find(segment.text, segment.cwd)
                 if rw and rw[0] == "DENY":
                     deny(str(rw[1]), data, log_path)
                     return 0
                 if rw:
-                    new_cmd = new_cmd.replace(seg.strip(), rw[0], 1)
+                    new_cmd = new_cmd.replace(segment.text.strip(), rw[0], 1)
                     excluded = rw[1]
                     continue
-                reason = check_segment(seg)
+                reason = check_segment(segment.text, segment.cwd)
                 if reason:
                     deny(reason, data, log_path)
                     return 0
@@ -412,7 +400,7 @@ def main(argv: list[str]) -> int:
                         "실행 중인 것은 등록 설정의 경로이고, find 가 찾는 다른 사본은 실행되지 않는 것일 수 있다 :\n"
                         + reg
                     )
-                _write_log(log_path, {
+                hookkit.append_jsonl(log_path, {
                     "session": data.get("session_id"), "tool": "Bash", "rewrite": True,
                     "from": cmd, "to": new_cmd,
                 })

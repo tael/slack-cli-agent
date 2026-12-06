@@ -11,6 +11,7 @@ from slack_cli_agent.engine.environment import (
     GeminiEnvironmentPolicy,
 )
 from slack_cli_agent.guard.pretool.vendor_path_guard import (
+    ACCOUNT_HOME,
     MARKER,
     REASON,
     VENDOR_SEGMENTS,
@@ -191,6 +192,102 @@ class Test재귀탐색:
         _의존성_트리(tmp_path)
         데이터 = {"tool_name": "Bash", "tool_input": {"command": f"rg x {tmp_path}"}}
         assert deny_reason(데이터, env={"VENDOR_PATH_GUARD": "0"}) is None
+
+
+class Test오탐:
+    def test_cd_뒤의_점은_cd_한_경로다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """세션 디렉터리에 의존성 트리가 있어도 cd 로 옮긴 곳을 훑는 것이다."""
+        세션 = tmp_path / "session"
+        _의존성_트리(세션)
+        다른곳 = tmp_path / "other"
+        (다른곳 / "src").mkdir(parents=True)
+        monkeypatch.chdir(세션)
+        명령 = f"cd {다른곳} && grep -rn 패턴 ."
+        assert recursive_hit(명령) is None
+        데이터 = {"tool_name": "Bash", "cwd": str(세션), "tool_input": {"command": 명령}}
+        assert deny_reason(데이터, env={}) is None
+
+    def test_cd_한_곳에_의존성이_있으면_걸린다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        세션 = tmp_path / "session"
+        세션.mkdir()
+        대상 = tmp_path / "target"
+        _의존성_트리(대상)
+        monkeypatch.chdir(세션)
+        hit = recursive_hit(f"cd {대상} && grep -rn 패턴 .")
+        assert hit is not None
+        assert hit[1] == str(대상 / "venv")
+        hit = recursive_hit("grep -rn 패턴 .", cwd=str(대상))
+        assert hit is not None
+
+    def test_cd_뒤의_상대_경로도_cd_한_곳_기준이다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        세션 = tmp_path / "session"
+        (세션 / "venv").mkdir(parents=True)
+        다른곳 = tmp_path / "other"
+        다른곳.mkdir()
+        monkeypatch.chdir(세션)
+        assert bash_hit("cat venv/lib/x.py") == "venv"
+        assert bash_hit(f"cd {다른곳} && cat venv/lib/x.py") is None
+
+    def test_heredoc_본문의_명령은_실행이_아니다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _의존성_트리(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        for 명령 in (
+            f"cat > {tmp_path}/run.sh <<'EOF'\n#!/bin/sh\ngrep -r 패턴 .\nEOF\nchmod +x {tmp_path}/run.sh",
+            f"cat > {tmp_path}/run.sh << EOF\ncd /x && grep -rn 패턴 .\nEOF",
+            f"cat <<-EOF > {tmp_path}/run.sh\n\tgrep -r 패턴 .\n\tEOF",
+            f"python3 - <<'PY'\nprint('grep -r . {tmp_path}/venv/lib/x.py')\nPY",
+        ):
+            assert recursive_hit(명령) is None, 명령
+            assert bash_hit(명령) is None, 명령
+            데이터 = {"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": 명령}}
+            assert deny_reason(데이터, env={}) is None, 명령
+
+    def test_heredoc_뒤의_실제_명령은_본다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _의존성_트리(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        명령 = f"cat > {tmp_path}/run.sh <<'EOF'\necho hi\nEOF\ngrep -rn 패턴 ."
+        assert recursive_hit(명령) is not None
+
+    def test_따옴표_안의_명령_글자는_실행이_아니다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _의존성_트리(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        assert recursive_hit(f"printf '%s\\n' 'grep -r 패턴 .' > {tmp_path}/run.sh") is None
+        assert recursive_hit(f"echo \"grep -r 패턴 . | head\" > {tmp_path}/run.sh") is None
+
+
+class Test넓은_루트는_읽지_않는다:
+    @pytest.mark.parametrize("root", ["/", "/Users", "/Volumes", "/net", ACCOUNT_HOME, "/System/Volumes/Data"])
+    def test_디스크_최상위와_홈은_목록을_읽지_않는다(self, root: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        """/net, /home 은 자동 마운트라 목록을 읽다 멈추고, 홈 아래는 허용 창을 띄운다."""
+        읽은곳: list[str] = []
+
+        def 기록(path: object) -> object:
+            읽은곳.append(str(path))
+            raise PermissionError("denied")
+
+        monkeypatch.setattr("os.scandir", 기록)
+        assert recursive_hit(f"grep -rn x {root}") is None
+        assert recursive_hit("grep -rn x .", cwd=root) is None
+        assert root not in 읽은곳
+
+    def test_보호_경로_아래는_읽지_않는다(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        읽은곳: list[str] = []
+
+        def 기록(path: object) -> object:
+            읽은곳.append(str(path))
+            raise PermissionError("denied")
+
+        monkeypatch.setattr("os.scandir", 기록)
+        for 경로 in ("Documents/proj", "Library/Application Support", "Desktop"):
+            assert recursive_hit(f"rg x '{ACCOUNT_HOME}/{경로}'") is None
+        보호 = tuple(f"{ACCOUNT_HOME}/{이름}" for 이름 in ("Library", "Documents", "Desktop"))
+        assert not [p for p in 읽은곳 if p.startswith(보호)]
+
+    def test_cd_루트_뒤_점도_읽지_않는다(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        읽은곳: list[str] = []
+        monkeypatch.setattr("os.scandir", lambda path: 읽은곳.append(str(path)) or iter(()))
+        assert recursive_hit("cd / && grep -rn x .") is None
+        assert "/" not in 읽은곳
 
 
 class TestRipgrep설정:

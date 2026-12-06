@@ -26,7 +26,7 @@ Approval is enforced in code, not asked of the model:
   the next step needs approval, and denies the browser skill's
   ``--approved`` flag on every turn until a step is approved
 
-Standard library only; runs as a script by path. The gate never fails the
+Runs as a script by path. The gate never fails the
 tool call: every error path ends in exit 0 with nothing printed.
 """
 
@@ -42,6 +42,12 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 PLAN_START_SCRIPT = HOOK_SCRIPT.parent / "plan_start.py"
@@ -570,12 +576,7 @@ def gate_main() -> int:
         data = json.load(sys.stdin)
         reason = gate(data)
         if reason:
-            print(json.dumps({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                    "permissionDecisionReason": reason,
-                },
-            }, ensure_ascii=False))
+            hookkit.deny(reason)
     return 0
 
 

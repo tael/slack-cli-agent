@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.engine.claude import guard_hook_settings
+from slack_cli_agent.guard.hookkit import Response, Use
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
@@ -203,21 +204,21 @@ class TestSerialReadGuardHook:
 
 class TestJudge:
     def test_기본값은_단건_조회_6번이다(self) -> None:
-        responses = [srg.Response(f"c{i}", [srg.Use(f"c{i}", "Read", {})]) for i in range(6)]
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(6)]
         assert srg.DEFAULT_RUN == 6
         assert srg.judge(responses[:5], "x", "Read", {}) == ("short_run", 5)
         assert srg.judge(responses, "x", "Read", {}) == ("deny", 6)
 
     def test_묶음_응답이_끼면_끊긴다(self) -> None:
         responses = [
-            srg.Response("a", [srg.Use("1", "Read", {})]),
-            srg.Response("b", [srg.Use("2", "Read", {}), srg.Use("3", "Grep", {})]),
-            *[srg.Response(f"c{i}", [srg.Use(f"c{i}", "Read", {})]) for i in range(3)],
+            Response("a", [Use("1", "Read", {})]),
+            Response("b", [Use("2", "Read", {}), Use("3", "Grep", {})]),
+            *[Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(3)],
         ]
         assert srg.judge(responses, "x", "Read", {}, 4) == ("short_run", 3)
 
     def test_tool_use_id_가_없으면_마지막_같은_호출을_자기로_본다(self) -> None:
-        responses = [srg.Response(f"c{i}", [srg.Use(f"c{i}", "Read", {"p": i})]) for i in range(5)]
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {"p": i})]) for i in range(5)]
         assert srg.judge(responses, None, "Read", {"p": 4}, 4) == ("deny", 4)
 
 

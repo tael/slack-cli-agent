@@ -12,9 +12,8 @@ A call with no `timeout` is read as Claude Code's own default of 120s.
 The judgment log path is opt-in (argv[1] or the TURN_BUDGET_LOG env var) and
 is silently skipped when neither is given.
 
-Standalone and import-free beyond the standard library: invoked as
-``<python> <this file> [log path]`` by the engine's own subprocess, whose
-environment is a deliberately minimal allowlist.
+Invoked as ``<python> <this file> [log path]`` by the engine's own
+subprocess, whose environment is a deliberately minimal allowlist.
 
 Never fails the tool call -- every path here ends in exit 0. A denial is
 communicated through the PreToolUse JSON on stdout, not a nonzero exit.
@@ -28,6 +27,12 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -44,27 +49,6 @@ def _log_path(argv: list[str]) -> Path | None:
         return Path(argv[1])
     env_path = os.environ.get("TURN_BUDGET_LOG")
     return Path(env_path) if env_path else None
-
-
-def _log(path: Path | None, rec: dict[str, object]) -> None:
-    if path is None:
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        return
-
-
-def deny(reason: str) -> None:
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        },
-    }, ensure_ascii=False))
 
 
 def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
@@ -98,7 +82,7 @@ def main(argv: list[str]) -> int:
         wanted = tool_input.get("timeout")
         wanted_ms = wanted if isinstance(wanted, (int, float)) else DEFAULT_BASH_MS
         ok = wanted_ms / 1000 <= remaining
-        _log(_log_path(argv), {
+        hookkit.append_jsonl(_log_path(argv), {
             "at": int(time.time()), "session": data.get("session_id"),
             "want_s": round(wanted_ms / 1000), "remaining_s": round(remaining),
             "ok": ok, "cmd": str(tool_input.get("command") or "")[:120],
@@ -106,7 +90,7 @@ def main(argv: list[str]) -> int:
         if ok:
             return 0
         left = max(int(remaining), 0)
-        deny(
+        hookkit.deny(
             f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
             f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
             "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."

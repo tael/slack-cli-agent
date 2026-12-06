@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.engine.claude import guard_hook_settings
+from slack_cli_agent.guard.hookkit import Response, Use
 from slack_cli_agent.guard.pretool import repeat_guard as rg
-from slack_cli_agent.guard.pretool.serial_read_guard import Response, Use
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 
