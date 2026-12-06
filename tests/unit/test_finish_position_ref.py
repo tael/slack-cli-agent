@@ -82,6 +82,45 @@ def test_따옴표_안의_행_번호_뒤_따옴표는_무시() -> None:
     assert _hit("지적은 '55행 \"로그\"' 였음") is None
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[B8. DAG 온보딩 가이드](https://x) 진행할까요?",
+        "G7 마메치 구조 설명 진행할까요?",
+        "**C5 라이더 취소 오더 누락 배경 기록**임",
+        "## 다음 항목 : D3 gitops-cli-user 키 교체",
+        "**B5 처리 결과**",
+        '2번 표 13행은 전부 "초안" 표시로 남아 있음',
+        "## 초안이 맞는지 확인만 하면 되는 6행",
+        "13행 기준 **직접은 8행",
+    ],
+)
+def test_제목이_붙은_코드와_행_개수는_통과(text: str) -> None:
+    assert _hit(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "B5·G7 노션 초안 검토 부탁드립니다",
+        "G4, H6, G8 항목에서 진행할까요?",
+        "B5 초안 검토, F8 Jira 41건 재지정 부탁드립니다",
+        "55행 괄호 문구를 고칠까요?",
+        "제출 전에 55행 괄호 문구를 고칠지 정해 주세요.",
+        "190행을 문장 안 굵게 기준으로 맞춤",
+        "번호로 알려 주세요",
+        "항목 번호별로 답해 주세요",
+    ],
+)
+def test_코드_나열과_위치_회신_요구는_차단(text: str) -> None:
+    assert _hit(text) is not None
+
+
+# Known limit: the code list and the question sit on separate lines, so neither line blocks.
+def test_알려진_한계_코드_나열과_질문이_다른_줄이면_통과() -> None:
+    assert _hit("- **G1** : 재발급 여부, 만료일 정리\n**6건 지금 시작할까요?**") is None
+
+
 def test_공통_규칙에_등록돼_있다() -> None:
     assert "position_ref" in default_registry.names()
 

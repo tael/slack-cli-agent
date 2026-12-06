@@ -463,6 +463,30 @@ _POSITION_RE = re.compile(
 _NOT_ITEM_CODE_RE = re.compile(r"S3|Q[1-4]|H[12]|W\d+|K8|P[0-4]|A[3-5]|M[1-4]|L[47]|F1|V\d+|T[1-3]|C1|N1|X1")
 
 
+_REPLY_BY_POSITION_RE = re.compile(r"(?:행|항목)\s?번호별로|번호로\s?알려")
+_ITEM_CODE_RE = re.compile(r"[A-Z]\d{1,2}")
+#: Hangul words after a code that read as an action or particle, not a title.
+_NOT_TITLE_WORD_RE = re.compile(
+    r"(?:다음|지금|먼저|바로|우선|이어서|그대로|전부|모두|다시|같이)$"
+    r"|(?:으로|에서|까지|부터|[로에은는를을가이도만])$"
+)
+
+
+def _is_titled_code(text: str, match: re.Match[str]) -> bool:
+    """A lone item code followed by its title names the item, so it is identifiable."""
+    if not _ITEM_CODE_RE.fullmatch(match.group(0)):
+        return False
+    if re.search(r"[,·]\s*$", text[: match.start()]):
+        return False
+    tail = text[match.end():]
+    if re.match(r"\s*[,·]", tail):
+        return False
+    hit = re.match(r"(?:\.\s+|\s+)([가-힣]{2,})", tail)
+    if hit:
+        return not _NOT_TITLE_WORD_RE.search(hit.group(1))
+    return bool(re.match(r"\.\s+[A-Za-z]{2,}|\s+[a-z][a-z0-9]*-[\w-]+", tail))
+
+
 def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:
     """Judgeable lines, each flagged when it is a question or decision request."""
     kept: list[tuple[str, bool]] = []
@@ -484,7 +508,7 @@ def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:
             or ASK_TAG in line
             or core.endswith("?")
             or bool(_DECISION_REQUEST_RE.search(line))
-            or (line.startswith("**") and line.endswith("**"))
+            or (line.startswith("**") and line.endswith("**") and "?" in line)
         )
         pending_ask = False
         kept.append((line, is_question))
@@ -504,10 +528,16 @@ def position_ref(turn: Turn) -> str | None:
                 return match.group(0)[:60]
         if not is_question:
             continue
-        for match in _POSITION_RE.finditer(_QUOTED.sub("", line)):
+        bare = _QUOTED.sub("", line)
+        for match in _POSITION_RE.finditer(bare):
             if _NOT_ITEM_CODE_RE.fullmatch(match.group(0)):
                 continue
+            if _is_titled_code(bare, match):
+                continue
             return match.group(0)[:60]
+        reply = _REPLY_BY_POSITION_RE.search(bare)
+        if reply:
+            return reply.group(0)[:60]
     return None
 
 
