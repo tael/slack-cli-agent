@@ -1,6 +1,7 @@
 name: tests
 
-# PR 과 main push 에서 단위 시험을 돌린다.
+# PR 과 main push 에서 단위 시험과 엔진 파서·명령 시험(tests/engine)을 돌린다.
+# tests/engine 은 엔진 CLI 를 부르지 않아 로그인과 요금 없이 돈다.
 # 실제 엔진 CLI 가 필요한 시험(tests/real_cli)과 프로세스를 죽이는 통합 시험
 # (tests/integration)은 범위에서 뺀다. 로그인 상태와 요금에 의존하기 때문이다.
 on:
@@ -44,4 +45,4 @@ jobs:
         run: uv run --no-sync mypy src
 
       - name: 단위 시험
-        run: uv run --no-sync python -m pytest -q tests/unit -p no:cacheprovider
+        run: uv run --no-sync python -m pytest -q tests/unit tests/engine -p no:cacheprovider

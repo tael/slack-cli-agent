@@ -347,7 +347,14 @@ class Worker:
             self._queue.heartbeat(job_id, lease)
 
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
-        if outcome.ok:
+        mark: _Mark
+        buried_mark: _Mark
+        if outcome.post_failed:
+            # Completed rather than failed: a failed row is reopened on the
+            # next catch-up and the engine would run the same turn again.
+            recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
+            mark = buried_mark = self._markers.mark_failed
+        elif outcome.ok:
             recorded = self._queue.complete(job.id, True, "", lease=job.lease)
             mark, buried_mark = self._pick_done_marks(outcome)
         else:

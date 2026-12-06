@@ -944,26 +944,27 @@ class ClaudeEngine(Engine):
                     failure_detail=FailureDetail(exit_code=returncode, code=limit.source),
                 )
             # A run that exited nonzero after spending tokens still prints its
-            # result event. Its per-model table is kept so the spend reaches
-            # the audit row.
+            # result event. Its session and spend are kept so they reach the
+            # audit row and the slow-request report.
             failed_event = self._result_event(stdout) if stdout else None
+            salvaged = _FailedRunFields.from_event(failed_event)
             refusal = self._refusal_category(stdout)
             if refusal is not None:
                 return EngineResponse(
                     ok=False,
                     body=f"모델이 이 프롬프트를 거부했습니다 (사유 : {refusal}).",
-                    session_id=None, model_actual=None,
-                    elapsed=0.0, turns=None, usage=None,
-                    model_usage=_model_usage(failed_event) if failed_event is not None else None,
+                    session_id=salvaged.session_id, model_actual=None,
+                    elapsed=0.0, turns=salvaged.turns, usage=salvaged.usage,
+                    model_usage=salvaged.model_usage,
                     raw={"stdout": stdout, "stderr": stderr, "returncode": returncode,
                          "refusal_category": refusal},
                     failure_reason="model_refusal",
                     failure_detail=FailureDetail(exit_code=returncode, code=refusal),
                 )
             return EngineResponse(
-                ok=False, body="처리에 실패했습니다.", session_id=None, model_actual=None,
-                elapsed=0.0, turns=None, usage=None,
-                model_usage=_model_usage(failed_event) if failed_event is not None else None,
+                ok=False, body="처리에 실패했습니다.", session_id=salvaged.session_id,
+                model_actual=None, elapsed=0.0, turns=salvaged.turns, usage=salvaged.usage,
+                model_usage=salvaged.model_usage,
                 raw={"stdout": stdout, "stderr": stderr, "returncode": returncode},
                 failure_reason="nonzero_exit", failure_detail=FailureDetail(exit_code=returncode),
             )
@@ -1177,6 +1178,30 @@ _MODEL_USAGE_KEY_MAP: Mapping[str, str] = {
     "cache_creation_tokens": "cacheCreationInputTokens",
     "cache_read_tokens": "cacheReadInputTokens",
 }
+
+
+@dataclasses.dataclass(frozen=True)
+class _FailedRunFields:
+    """What a failed run's result event still tells about the session."""
+
+    session_id: str | None = None
+    turns: int | None = None
+    usage: Usage | None = None
+    model_usage: dict[str, ModelUsage] | None = None
+
+    @classmethod
+    def from_event(cls, event: Mapping[str, Any] | None) -> _FailedRunFields:
+        if event is None:
+            return cls()
+        session_id = event.get("session_id")
+        turns = event.get("num_turns")
+        native_usage = event.get("usage")
+        return cls(
+            session_id=session_id if isinstance(session_id, str) and session_id else None,
+            turns=turns if isinstance(turns, int) and not isinstance(turns, bool) else None,
+            usage=Usage.from_native(native_usage, _USAGE_KEY_MAP) if isinstance(native_usage, Mapping) else None,
+            model_usage=_model_usage(event),
+        )
 
 
 def _model_usage(payload: Mapping[str, Any]) -> dict[str, ModelUsage] | None:

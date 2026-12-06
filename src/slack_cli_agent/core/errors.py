@@ -29,6 +29,17 @@ class SlackError(AgentError):
     pass
 
 
+class PartialPostError(SlackError):
+    """A post that failed after some of its chunks were already up.
+
+    Posting the whole body again would repeat those chunks in the thread.
+    """
+
+    def __init__(self, message: str, *, sent: int) -> None:
+        super().__init__(message)
+        self.sent = sent
+
+
 class HistoryUnavailable(SlackError):
     # An empty result from the history lookup, distinct from "there is no history".
     pass

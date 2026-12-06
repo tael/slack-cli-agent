@@ -203,8 +203,9 @@ class GeminiEngine(Engine):
 
     #: How long agy keeps running past --print-timeout before it exits.
     #: It writes the partial answer and a result event in that stretch, so the
-    #: runner's hard kill has to come after it -- told the same figure, the
-    #: runner always wins and that output is lost.
+    #: whole stretch has to end before the runner's deadline. The SIGTERM
+    #: grace after that deadline (stream.TERM_GRACE_SEC) is not counted here:
+    #: agy's stop on SIGTERM is not known to write that output.
     PRINT_TIMEOUT_MARGIN_SEC: ClassVar[float] = 15.0
 
     def build_command(self, request: EngineRequest) -> list[str]:

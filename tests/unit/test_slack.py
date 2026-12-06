@@ -12,7 +12,7 @@ from identity_support import fake_identity
 from slack_cli_agent.config.channel import ChannelRegistry
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
-from slack_cli_agent.core.errors import ConfigError, HistoryUnavailable, SlackError
+from slack_cli_agent.core.errors import ConfigError, HistoryUnavailable, PartialPostError, SlackError
 from slack_cli_agent.guard.watch import WATCH_MARK_EMOJI
 from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.render.blocks import BlockBuilder
@@ -624,6 +624,29 @@ class TestMessagePublisher:
             pub.post("C1", "100.0", long_text, rich=False)
         notice_kwargs = client.calls[-1][1]
         assert "까지만 전달됐습니다" in notice_kwargs["text"]
+
+    def test_조각이_올라간_뒤_실패는_부분_게시_예외로_구분한다(
+        self, settings, markdown, splitter, verifier, block_builder
+    ) -> None:
+        client = FakeWebClient()
+        long_text = "\n".join(f"줄{i}" for i in range(2000))
+        client.queue_post({"ts": "1.000000"})
+        client.queue_post(SlackApiError("some_other_error"))
+        client.queue_post({"ts": "2.000000"})
+        pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
+        with pytest.raises(PartialPostError) as 예외:
+            pub.post("C1", "100.0", long_text, rich=False)
+        assert 예외.value.sent == 1
+
+    def test_첫_조각부터_실패하면_부분_게시가_아니다(
+        self, settings, markdown, splitter, verifier, block_builder
+    ) -> None:
+        client = FakeWebClient()
+        client.queue_post(SlackApiError("some_other_error"))
+        pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
+        with pytest.raises(SlackError) as 예외:
+            pub.post("C1", "100.0", "짧은 답", rich=False)
+        assert not isinstance(예외.value, PartialPostError)
 
     def test_실행모델_표기는_rich_채널에서만_붙는다(
         self, settings, markdown, splitter, verifier, block_builder

@@ -1163,3 +1163,30 @@ class TestRunOnceSilentReason:
         assert queue.counts() == {"COMPLETED": 1}
         assert ("add", "C1", "1.1", "bow") in client.calls
         assert ("add", "C1", "1.1", "zipper_mouth_face") not in client.calls
+
+
+class TestRunOnce게시실패:
+    """The engine's turn finished; only Slack refused the answer."""
+
+    def _run(self, database):
+        handler = FakeHandler(outcome=HandleOutcome(ok=True, post_failed=True, failure="게시 실패 : 끊김"))
+        worker, queue, client = make_worker(database=database, handler=handler)
+        queue.enqueue(ctx("1.1"))
+        worker.run_once()
+        return queue, client
+
+    def test_작업은_엔진_실패가_아니라_완료로_남는다(self, database) -> None:
+        queue, _ = self._run(database)
+
+        assert queue.counts() == {"COMPLETED": 1}
+
+    def test_다시_들어와도_엔진을_다시_돌리지_않는다(self, database) -> None:
+        queue, _ = self._run(database)
+
+        assert queue.enqueue(ctx("1.1")) is False
+
+    def test_질문에는_실패_표식을_단다(self, database) -> None:
+        _, client = self._run(database)
+
+        assert ("add", "C1", "1.1", "x") in client.calls
+        assert ("add", "C1", "1.1", "white_check_mark") not in client.calls

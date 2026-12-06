@@ -15,7 +15,7 @@ from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
@@ -118,7 +118,7 @@ from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage
 from .channel_kind import is_direct_message_channel
 from .context import WATCH_FOLLOWUP_KEY, RequestContext
-from .errors import ConfigError
+from .errors import ConfigError, PartialPostError
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
 from .markers import (
@@ -939,7 +939,12 @@ class RequestPipeline:
         if not response.ok:
             failure = response.failure_reason or "엔진 실행 실패"
             if response.user_facing and response.body.strip():
-                self._publisher.post(ctx.channel, ctx.thread_ts, response.body, rich, flat=flat)
+                try:
+                    _post_once_more(
+                        lambda: self._publisher.post(ctx.channel, ctx.thread_ts, response.body, rich, flat=flat)
+                    )
+                except Exception:  # noqa: BLE001 - the engine failure is what this turn records
+                    log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
             self._record(
                 ctx, decision, model, effort, elapsed,
                 # A failed turn spends tokens too: gemini and codex both fill
@@ -1140,8 +1145,16 @@ class RequestPipeline:
             # The merged answer is the tool's reply itself, one message.
             answer_parts = (posted_ts,) if posted_ts else ()
         posted = True
+        post_error = ""
         if not posted_ts:
-            receipt = self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, rich, flat=flat)
+            try:
+                receipt = _post_once_more(
+                    lambda: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, rich, flat=flat)
+                )
+            except Exception as exc:  # noqa: BLE001 - the turn is done; only its delivery failed
+                log.exception("답 게시 실패 : %s %s", ctx.channel, ctx.ts)
+                receipt = None
+                post_error = str(exc) or exc.__class__.__name__
             posted = receipt is not None
             posted_ts = receipt.parent_ts if receipt is not None else ""
             answer_parts = receipt.message_ts if receipt is not None else ()
@@ -1190,6 +1203,11 @@ class RequestPipeline:
         # and lets the worker's done mark overwrite the watch mark.
         # watching=True keeps the message out of the done state, which would
         # exclude it from catch-up recovery.
+        if post_error:
+            return HandleOutcome(
+                ok=True, posted_ts=posted_ts, watching=watching,
+                post_failed=True, failure=f"게시 실패 : {post_error}",
+            )
         return HandleOutcome(ok=True, posted_ts=posted_ts, watching=watching)
 
     def _report_blocked_tools(
@@ -2740,6 +2758,24 @@ def _per_call_context_tokens(response: EngineResponse) -> int:
     )
     calls = response.turns if isinstance(response.turns, int) and response.turns > 0 else 1
     return total // calls
+
+
+_Posted = TypeVar("_Posted")
+
+
+def _post_once_more(post: Callable[[], _Posted]) -> _Posted:
+    """Runs a post, and once more if it failed before anything went up.
+
+    A post cut off midway is not repeated: its first chunks are already in
+    the thread.
+    """
+    try:
+        return post()
+    except PartialPostError:
+        raise
+    except Exception as first:  # noqa: BLE001 - one retry for any send failure, the second one propagates
+        log.warning("게시 실패, 한 번 더 시도한다 : %s", first)
+        return post()
 
 
 def _truncated(response: EngineResponse) -> bool:
