@@ -31,7 +31,6 @@ PreToolUse JSON on stdout.
 
 from __future__ import annotations
 
-import json
 import os
 import pwd
 import re
@@ -46,6 +45,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "vendor_path_guard"
 
 #: Directory names that hold code installed from elsewhere.
 VENDOR_SEGMENTS = (
@@ -356,15 +356,13 @@ def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str 
     return None
 
 
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    reason = deny_reason(call.data, dict(call.env))
+    return hookkit.GuardResult(deny=reason) if reason else None
+
+
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-        reason = deny_reason(data)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    if reason:
-        hookkit.deny(reason)
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

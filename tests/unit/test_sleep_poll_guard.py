@@ -8,6 +8,7 @@ from typing import Any
 
 from hook_support import run_hook
 
+from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import sleep_poll_guard
 
 
@@ -63,7 +64,8 @@ class TestSleepPollGuard:
                              {"tool_name": "Read", "tool_input": {"file_path": "/x"}})
         assert result is None
 
-    def test_막으면_로그를_남긴다(self, tmp_path: Path) -> None:
-        log = tmp_path / "sp.jsonl"
-        run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(self.WAIT_PY), {"SLEEP_POLL_GUARD_LOG": str(log)})
-        assert "range(90)" in json.loads(log.read_text(encoding="utf-8").strip())["command"]
+    def test_막으면_가드_공통_로그를_남긴다(self, tmp_path: Path) -> None:
+        run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(self.WAIT_PY), {"SCA_STATE_DIR": str(tmp_path)})
+        line = json.loads((tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8").strip())
+        assert line["guard"] == "sleep_poll_guard" and line["decision"] == "deny"
+        assert line["reason"] == sleep_poll_guard.REASON

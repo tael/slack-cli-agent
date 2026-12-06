@@ -38,7 +38,6 @@ communicated through the PreToolUse JSON on stdout.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -56,6 +55,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard.posttool.parallel_nudge import delegation_enabled, is_read
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "serial_read_guard"
 
 #: Single-read responses in a row before the next read is denied.
 DEFAULT_RUN = 6
@@ -146,7 +146,8 @@ def _env_number(name: str, default: float) -> float:
         return default
 
 
-def decide(data: dict[str, Any]) -> tuple[str, int]:
+def decide(data: dict[str, Any], call: hookkit.Call | None = None) -> tuple[str, int]:
+    call = call if call is not None else hookkit.Call(data)
     raw_path = data.get("transcript_path")
     if not raw_path or not os.path.exists(raw_path):
         return "no_transcript", 0
@@ -156,27 +157,25 @@ def decide(data: dict[str, Any]) -> tuple[str, int]:
     run_needed = int(_env_number("SERIAL_READ_RUN", DEFAULT_RUN))
     if run_needed <= 0:
         return "off", 0
-    path = Path(raw_path)
-    verdict, run = judge(responses_since_prompt(hookkit.read_records(path)), tool_use_id, name, tool_input, run_needed)
+    verdict, run = judge(responses_since_prompt(call.records()), tool_use_id, name, tool_input, run_needed)
     deadline = time.monotonic() + _env_number("SERIAL_READ_SIBLING_WAIT_SEC", DEFAULT_SIBLING_WAIT_SEC)
     while verdict == "deny" and time.monotonic() < deadline:
         time.sleep(_POLL_SEC)
         verdict, run = judge(
-            responses_since_prompt(hookkit.read_records(path)), tool_use_id, name, tool_input, run_needed,
+            responses_since_prompt(call.records(fresh=True)), tool_use_id, name, tool_input, run_needed,
         )
     return verdict, run
 
 
-def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-        verdict, run = decide(data)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    verdict, run = decide(call.data, call)
     if verdict != "deny":
-        return 0
-    hookkit.deny(build_reason(run, delegation_enabled()))
-    return 0
+        return None
+    return hookkit.GuardResult(deny=build_reason(run, delegation_enabled()))
+
+
+def main(argv: list[str]) -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

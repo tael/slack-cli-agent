@@ -422,9 +422,11 @@ class TestPlanGateHook:
         assert proc.returncode == 0 and proc.stdout == ""
 
     def test_엔진_기본_훅에_등록된다(self) -> None:
+        from slack_cli_agent.guard.pretool import dispatch
+
         hooks = guard_hook_settings()["hooks"]
-        star = [g for g in hooks["PreToolUse"] if g["matcher"] == "*"]
-        assert any("plan_gate.py" in h["command"] for h in star[0]["hooks"])
+        assert [g["matcher"] for g in hooks["PreToolUse"]] == ["*"]
+        assert (pg.NAME, pg.__name__, False) in dispatch.ORDER
         assert any("plan_start.py" in h["command"] for g in hooks["UserPromptSubmit"] for h in g["hooks"])
 
     def test_엔진_환경_허용목록에_있다(self) -> None:

@@ -1,5 +1,6 @@
-"""Pieces every tool-call hook shares: the deny reply, splitting a shell line
-into the commands it runs, and reading the session transcript.
+"""Pieces every tool-call hook shares: the PreToolUse guard runner and its
+reply, splitting a shell line into the commands it runs, and reading the
+session transcript.
 
 Stdlib only. The hook scripts import it as
 ``slack_cli_agent.guard.hookkit`` and fall back to putting the src root on
@@ -12,10 +13,165 @@ import json
 import os
 import re
 import shlex
+import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+
+@dataclass(frozen=True)
+class GuardResult:
+    """What one PreToolUse guard decided. A non-empty ``deny`` refuses the
+    call. ``context`` goes to the model as additionalContext. ``updated_input``
+    replaces the tool input, and the ``context`` beside it explains that
+    rewrite."""
+
+    deny: str = ""
+    context: str = ""
+    updated_input: dict[str, Any] | None = None
+
+
+class Call:
+    """One PreToolUse call as the guards of one hook process see it."""
+
+    def __init__(self, data: dict[str, Any], env: Mapping[str, str] | None = None) -> None:
+        self.data = data
+        self.env: Mapping[str, str] = env if env is not None else os.environ
+        #: Values guards of the same process hand on to later guards.
+        self.shared: dict[str, Any] = {}
+        self._records: list[dict[str, Any]] | None = None
+
+    @property
+    def tool_name(self) -> str:
+        return str(self.data.get("tool_name") or "")
+
+    @property
+    def tool_input(self) -> dict[str, Any]:
+        raw = self.data.get("tool_input")
+        return raw if isinstance(raw, dict) else {}
+
+    def records(self, fresh: bool = False) -> list[dict[str, Any]]:
+        """The transcript's records, read once and shared by later guards.
+        ``fresh`` reads again, and later guards get that newer read. Callers
+        must not modify the list."""
+        path = self.data.get("transcript_path")
+        if not path:
+            return []
+        if fresh or self._records is None:
+            self._records = read_records(str(path))
+        return self._records
+
+    def forget_records(self) -> None:
+        """Called by a guard about to wait, so no later guard judges on a read
+        taken before the wait."""
+        self._records = None
+
+
+Check = Callable[[Call], "GuardResult | None"]
+
+
+@dataclass(frozen=True)
+class Guard:
+    name: str
+    check: Check
+    #: Only judged for Bash calls.
+    bash_only: bool = False
+
+
+#: Appended to every deny reason. Reasons keep their own start because the
+#: guards recognise their earlier denials by it.
+GUARD_TAG = "\n[가드: {name}]"
+
+#: The one log every PreToolUse guard writes to, under SCA_STATE_DIR.
+GUARD_LOG_FILE = "pretool-guards.jsonl"
+STATE_DIR_ENV = "SCA_STATE_DIR"
+LOG_REASON_CHARS = 4000
+
+
+def guard_log_path(env: Mapping[str, str]) -> Path | None:
+    state_dir = env.get(STATE_DIR_ENV)
+    return Path(state_dir) / GUARD_LOG_FILE if state_dir else None
+
+
+def _log(call: Call, guard: str, decision: str, reason: str) -> None:
+    append_jsonl(guard_log_path(call.env), {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "session": call.data.get("session_id"),
+        "guard": guard,
+        "tool": call.tool_name,
+        "decision": decision,
+        "reason": reason[:LOG_REASON_CHARS],
+    })
+
+
+def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
+    """Run ``guards`` in order and return the PreToolUse reply, or None.
+
+    The first deny wins and later guards do not run. Context injected by an
+    earlier guard rides on that deny: a guard such as plan_gate injects once
+    per request, so dropping it would lose it for the whole request. A
+    rewrite's input and its context are dropped on a deny. A guard that
+    raises is logged and skipped, so its error never blocks the tool.
+    """
+    contexts: list[str] = []
+    rewrite: GuardResult | None = None
+    for guard in guards:
+        if guard.bash_only and call.tool_name != "Bash":
+            continue
+        try:
+            result = guard.check(call)
+        except Exception as exc:  # noqa: BLE001 - a broken guard must not block the tool
+            _log(call, guard.name, "error", f"{type(exc).__name__}: {exc}")
+            continue
+        if result is None:
+            continue
+        if result.deny:
+            _log(call, guard.name, "deny", result.deny)
+            out: dict[str, Any] = {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": result.deny + GUARD_TAG.format(name=guard.name),
+            }
+            if contexts:
+                out["additionalContext"] = "\n\n".join(contexts)
+            return {"hookSpecificOutput": out}
+        if result.updated_input is not None:
+            # Later guards judge the input as the model wrote it, so a second
+            # rewrite could not build on the first; the first one stands.
+            if rewrite is None:
+                rewrite = result
+                _log(call, guard.name, "rewrite", result.context)
+            continue
+        if result.context:
+            contexts.append(result.context)
+            _log(call, guard.name, "context", result.context)
+    if rewrite is not None and rewrite.context:
+        contexts.insert(0, rewrite.context)
+    if rewrite is None and not contexts:
+        return None
+    out = {"hookEventName": "PreToolUse"}
+    if rewrite is not None:
+        out["updatedInput"] = rewrite.updated_input
+    if contexts:
+        out["additionalContext"] = "\n\n".join(contexts)
+    return {"hookSpecificOutput": out}
+
+
+def serve(guards: Sequence[Guard]) -> int:
+    """Read one hook payload from stdin, run ``guards`` and print the reply.
+    Always exit 0: a denial travels in the JSON, never as a failed hook."""
+    try:
+        data = json.load(sys.stdin)
+    except Exception:  # noqa: BLE001 - an unreadable payload lets the tool run
+        return 0
+    if not isinstance(data, dict):
+        return 0
+    reply = run_guards(guards, Call(data))
+    if reply is not None:
+        print(json.dumps(reply, ensure_ascii=False))
+    return 0
 
 
 def deny(reason: str) -> None:
