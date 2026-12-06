@@ -862,7 +862,7 @@ class ClaudeEngine(Engine):
             return found
         raw = response.raw if isinstance(response.raw, Mapping) else {}
         stdout = raw.get("stdout")
-        payload = self._result_event(stdout) if isinstance(stdout, str) and stdout else None
+        payload = _result_event(stdout) if isinstance(stdout, str) and stdout else None
         if payload is None:
             return None
         value = payload.get("api_error_status")
@@ -890,47 +890,40 @@ class ClaudeEngine(Engine):
         if returncode != 0:
             limit = self._limit_from_text(stdout)
             if limit is not None:
-                return EngineResponse(
-                    ok=False, body=self._limit_body(limit), session_id=None,
-                    model_actual=None, elapsed=0.0, turns=None, usage=None,
-                    user_facing=True,
+                return EngineResponse.failure(
+                    self._limit_body(limit), "usage_limit",
+                    detail=FailureDetail(exit_code=returncode, code=limit.source),
                     raw={"usage_limit": {"detail": limit.detail, "source": limit.source}},
-                    failure_reason="usage_limit",
-                    failure_detail=FailureDetail(exit_code=returncode, code=limit.source),
+                    user_facing=True,
                 )
             # A run that exited nonzero after spending tokens still prints its
             # result event. Its session and spend are kept so they reach the
             # audit row and the slow-request report.
-            failed_event = self._result_event(stdout) if stdout else None
+            failed_event = _result_event(stdout) if stdout else None
             salvaged = _FailedRunFields.from_event(failed_event)
             refusal = self._refusal_category(stdout)
             if refusal is not None:
-                return EngineResponse(
-                    ok=False,
-                    body=f"모델이 이 프롬프트를 거부했습니다 (사유 : {refusal}).",
-                    session_id=salvaged.session_id, model_actual=None,
-                    elapsed=0.0, turns=salvaged.turns, usage=salvaged.usage,
-                    model_usage=salvaged.model_usage,
+                return EngineResponse.failure(
+                    f"모델이 이 프롬프트를 거부했습니다 (사유 : {refusal}).", "model_refusal",
+                    detail=FailureDetail(exit_code=returncode, code=refusal),
+                    session_id=salvaged.session_id, usage=salvaged.usage,
                     raw={"stdout": stdout, "stderr": stderr, "returncode": returncode,
                          "refusal_category": refusal},
-                    failure_reason="model_refusal",
-                    failure_detail=FailureDetail(exit_code=returncode, code=refusal),
+                    turns=salvaged.turns, model_usage=salvaged.model_usage,
                 )
-            return EngineResponse(
-                ok=False, body="처리에 실패했습니다.", session_id=salvaged.session_id,
-                model_actual=None, elapsed=0.0, turns=salvaged.turns, usage=salvaged.usage,
-                model_usage=salvaged.model_usage,
+            return EngineResponse.failure(
+                "처리에 실패했습니다.", "nonzero_exit",
+                detail=FailureDetail(exit_code=returncode),
+                session_id=salvaged.session_id, usage=salvaged.usage,
                 raw={"stdout": stdout, "stderr": stderr, "returncode": returncode},
-                failure_reason="nonzero_exit", failure_detail=FailureDetail(exit_code=returncode),
+                turns=salvaged.turns, model_usage=salvaged.model_usage,
             )
 
-        payload = self._result_event(stdout)
+        payload = _result_event(stdout)
         if payload is None:
-            return EngineResponse(
-                ok=False, body="처리에 실패했습니다.", session_id=None, model_actual=None,
-                elapsed=0.0, turns=None, usage=None,
-                raw={"stdout": stdout}, failure_reason="bad_json",
-                failure_detail=FailureDetail(stdout_chars=len(stdout)),
+            return EngineResponse.failure(
+                "처리에 실패했습니다.", "bad_json",
+                detail=FailureDetail(stdout_chars=len(stdout)), raw={"stdout": stdout},
             )
 
         session_id = payload.get("session_id")
@@ -1047,25 +1040,6 @@ class ClaudeEngine(Engine):
             return float(duration_ms) / 1000.0, ElapsedSource.ENGINE
         return 0.0, ElapsedSource.UNKNOWN
 
-    @staticmethod
-    def _result_event(stdout: str) -> Mapping[str, Any] | None:
-        """The result object out of stdout.
-
-        The CLI emits either a single result object or an array of events
-        ending in one. Both shapes carry the same keys on the result itself.
-        """
-        try:
-            payload = json.loads(stdout)
-        except (json.JSONDecodeError, TypeError):
-            return None
-        if isinstance(payload, Mapping):
-            return payload
-        if isinstance(payload, list):
-            for event in reversed(payload):
-                if isinstance(event, Mapping) and event.get("type") == "result":
-                    return event
-        return None
-
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None:
         info = response.raw.get("usage_limit") if isinstance(response.raw, Mapping) else None
         if not info:
@@ -1086,28 +1060,10 @@ class ClaudeEngine(Engine):
         api_error_status is 429 and the actual reason only shows up in
         the result text — exit code alone misses it.
         """
-        try:
-            payload = json.loads(stdout or "")
-        except (json.JSONDecodeError, TypeError):
-            payload = ClaudeEngine._result_event_static(stdout)
-        if not isinstance(payload, Mapping):
+        payload = _result_event(stdout)
+        if payload is None:
             return None
         return ClaudeEngine._limit_from_payload(payload)
-
-    @staticmethod
-    def _result_event_static(stdout: str) -> Mapping[str, Any] | None:
-        """stream-json 출력이면 마지막 result 이벤트를 꺼낸다."""
-        for line in reversed((stdout or "").splitlines()):
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(event, Mapping) and event.get("type") == "result":
-                return event
-        return None
 
     @staticmethod
     def _limit_from_payload(payload: Mapping[str, Any]) -> UsageLimit | None:
@@ -1124,6 +1080,44 @@ class ClaudeEngine(Engine):
         else:
             return None
         return UsageLimit(detail=result.strip(), source=source)
+
+
+def _result_event(stdout: str) -> Mapping[str, Any] | None:
+    """The result object out of a claude -p run's stdout.
+
+    `--output-format json` prints either a single result object or an array
+    of events ending in one; stream-json prints one event per line. All three
+    carry the same keys on the result itself.
+    """
+    try:
+        payload = json.loads(stdout or "")
+    except (json.JSONDecodeError, TypeError):
+        return _last_result_line(stdout)
+    if isinstance(payload, Mapping):
+        return payload
+    if isinstance(payload, list):
+        return _last_result(payload)
+    return None
+
+
+def _last_result(events: Iterable[Any]) -> Mapping[str, Any] | None:
+    for event in reversed(list(events)):
+        if isinstance(event, Mapping) and event.get("type") == "result":
+            return event
+    return None
+
+
+def _last_result_line(stdout: str) -> Mapping[str, Any] | None:
+    events: list[Any] = []
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return _last_result(events)
 
 
 #: modelUsage row keys (camelCase) to the common Usage vocabulary.

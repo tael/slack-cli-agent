@@ -36,8 +36,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import uuid
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 from ..auth.tools import SKILL_TOOL
@@ -187,6 +186,7 @@ _SANDBOX_ISOLATION = {
 
 class CodexEngine(Engine):
     name = "codex"
+    announces_readable_paths = True
     shell_always_attached = True
     #: Only the first turn's developer_instructions stay fixed in the thread,
     #: so only that turn's blocks are referenced later.
@@ -374,20 +374,9 @@ class CodexEngine(Engine):
         would answer a resumed turn with instructions from whenever the thread
         started -- a stale run id, prompt files edited since, knowledge picked
         for a different question.
-
-        The mark goes in even with no instructions: the review path resumes with
-        an empty system prompt, and dropping it there would leave that one path
-        without the untrusted-input marker.
         """
-        return (
-            self.instructions_for(request)
-            + self.readable_paths_note(request.readable_dirs)
-            + self.write_paths_note(request)
-            + self.tool_ban_note(request)
-            + self.tool_allow_note(request)
-            + self._delegated_readonly_note(request)
-            + input_mark_for(request)
-            + request.prompt
+        return self.prompt_with_instructions(
+            request, extra=self._delegated_readonly_note(request),
         )
 
     streams_progress = True
@@ -415,16 +404,6 @@ class CodexEngine(Engine):
         return response.session_id
 
 
-    def readable_paths_note(self, paths: Sequence[Path]) -> str:
-        if not paths:
-            return ""
-        lines = "\n".join(f"- {path}" for path in paths)
-        return (
-            "\n\n# 읽을 수 있는 자리\n\n"
-            "작업 디렉터리 밖이지만 읽을 수 있는 경로다. 조사할 때 여기를 본다.\n\n"
-            f"{lines}\n"
-        )
-
     def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
         # Read first even when the run failed: the thread ID and the tokens
         # already spent are the CLI's, not ours, and dropping them leaves the
@@ -436,18 +415,16 @@ class CodexEngine(Engine):
         )
         salvaged = Usage.from_native(usage_data, CODEX_USAGE_KEY_MAP) if usage_data else None
         if returncode != 0:
-            return EngineResponse(
-                ok=False, body="Codex 실행에 실패했습니다.", session_id=thread_id,
-                model_actual=None, elapsed=0.0, turns=None, usage=salvaged,
+            return EngineResponse.failure(
+                "Codex 실행에 실패했습니다.", "nonzero_exit",
+                detail=FailureDetail(exit_code=returncode), session_id=thread_id, usage=salvaged,
                 raw={"stdout": stdout, "stderr": stderr, "returncode": returncode},
-                failure_reason="nonzero_exit", failure_detail=FailureDetail(exit_code=returncode),
             )
         if stream.malformed:
-            return EngineResponse(
-                ok=False, body="Codex 응답 형식을 읽지 못했습니다.", session_id=thread_id,
-                model_actual=None, elapsed=0.0, turns=None, usage=salvaged,
-                raw={"stdout": stdout}, failure_reason="bad_json",
-                failure_detail=FailureDetail(stdout_chars=len(stdout)),
+            return EngineResponse.failure(
+                "Codex 응답 형식을 읽지 못했습니다.", "bad_json",
+                detail=FailureDetail(stdout_chars=len(stdout)), session_id=thread_id,
+                usage=salvaged, raw={"stdout": stdout},
             )
 
         body = (text or "").strip()
@@ -460,12 +437,10 @@ class CodexEngine(Engine):
         }
         usage = Usage.from_native(usage_data, CODEX_USAGE_KEY_MAP)
         if not body:
-            return EngineResponse(
-                ok=False, body="Codex 응답이 비어 있습니다.", session_id=thread_id,
-                model_actual=None, elapsed=0.0, turns=None,
+            return EngineResponse.failure(
+                "Codex 응답이 비어 있습니다.", "empty_response",
+                detail=FailureDetail(tool_errors=len(tool_errors)), session_id=thread_id,
                 usage=usage, raw=raw,
-                failure_reason="empty_response",
-                failure_detail=FailureDetail(tool_errors=len(tool_errors)),
             )
         return EngineResponse(
             ok=True, body=body, session_id=thread_id, model_actual=None, elapsed=0.0,

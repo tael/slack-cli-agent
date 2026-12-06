@@ -498,6 +498,27 @@ class EngineResponse:
     #: or the run ended before one was written.
     model_usage: Mapping[str, ModelUsage] | None = None
 
+    @classmethod
+    def failure(
+        cls,
+        body: str,
+        reason: str,
+        *,
+        detail: FailureDetail = NO_DETAIL,
+        session_id: str | None = None,
+        usage: Usage | None = None,
+        raw: Mapping[str, Any] | None = None,
+        **fields: Any,
+    ) -> EngineResponse:
+        """A failed run with no model, elapsed time or turn count of its own
+        unless `fields` gives them."""
+        values: dict[str, Any] = {"model_actual": None, "elapsed": 0.0, "turns": None, **fields}
+        return cls(
+            ok=False, body=body, session_id=session_id, usage=usage,
+            raw=raw if raw is not None else {}, failure_reason=reason,
+            failure_detail=detail, **values,
+        )
+
     def __post_init__(self) -> None:
         # Type annotations alone stop nobody at runtime, and this field is what
         # reaches the log and the audit record.
@@ -893,9 +914,46 @@ class Engine(ABC):
             return self.TOOL_READONLY_NOTE
         return self.TOOL_ALLOW_NOTE.format(names=", ".join(request.tools.names))
 
+    #: The CLI takes no readable-directory argument, so readable_paths_note
+    #: names the paths in words.
+    announces_readable_paths: ClassVar[bool] = False
+
     def readable_paths_note(self, paths: Sequence[Path]) -> str:
-        """How to announce readable paths, for engines that don't take it as an argument. Default: empty."""
-        return ""
+        if not paths or not self.announces_readable_paths:
+            return ""
+        lines = "\n".join(f"- {path}" for path in paths)
+        return (
+            "\n\n# 읽을 수 있는 자리\n\n"
+            "작업 디렉터리 밖이지만 읽을 수 있는 경로다. 조사할 때 여기를 본다.\n\n"
+            f"{lines}\n"
+        )
+
+    def adapter_notes(self, request: EngineRequest) -> str:
+        """What the adapter adds in words because the CLI cannot enforce or
+        take it as an argument: readable paths, outside-write means, and the
+        tool ban or allowlist."""
+        return (
+            self.readable_paths_note(request.readable_dirs)
+            + self.write_paths_note(request)
+            + self.tool_ban_note(request)
+            + self.tool_allow_note(request)
+        )
+
+    def prompt_with_instructions(self, request: EngineRequest, *, extra: str = "") -> str:
+        """One prompt carrying this turn's instructions, the adapter notes,
+        `extra`, the asker's input mark, then the Slack input, for a CLI whose
+        prompt argument is the only place the turn's instructions reach.
+
+        The mark goes in even with no instructions: the review path runs with
+        an empty system prompt, and dropping it there would leave that one path
+        without the untrusted-input marker."""
+        return (
+            self.instructions_for(request)
+            + self.adapter_notes(request)
+            + extra
+            + input_mark_for(request)
+            + request.prompt
+        )
 
     #: Whether a shell is attached to every turn regardless of the tool list.
     #: With one, the model answers as if curl could reach anything; the
@@ -973,12 +1031,7 @@ class Engine(ABC):
         return PayloadFootprint(
             instruction_bytes=utf8_bytes(self.instructions_for(request)),
             user_prompt_bytes=utf8_bytes(request.prompt),
-            adapter_added_bytes=utf8_bytes(
-                self.readable_paths_note(request.readable_dirs)
-                + self.write_paths_note(request)
-                + self.tool_ban_note(request)
-                + self.tool_allow_note(request)
-            ),
+            adapter_added_bytes=utf8_bytes(self.adapter_notes(request)),
             instruction_transport=INSTRUCTION_TRANSPORT_NATIVE,
             instruction_replayed_on_resume=False,
         )

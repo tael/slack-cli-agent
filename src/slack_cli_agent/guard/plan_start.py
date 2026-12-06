@@ -901,7 +901,8 @@ def result_event(stdout: str) -> dict[str, Any] | None:
     """The result object of a CLI ``--output-format json`` run.
 
     The CLI emits either a single result object or an array of events ending
-    in one (engine/claude.py _result_event has the same rule).
+    in one (engine/claude.py _result_event has the same rule; this hook stays
+    stdlib-only, so it keeps its own copy).
     """
     try:
         result = json.loads(stdout)

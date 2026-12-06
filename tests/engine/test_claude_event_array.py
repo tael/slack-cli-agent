@@ -124,3 +124,29 @@ def test_앞_답도_침묵이면_침묵이다() -> None:
     ], ensure_ascii=False)
 
     assert engine().parse(stdout, "", 0).body == "[[침묵]]"
+
+
+def test_이벤트_배열로_끝난_실패의_사용_한도도_읽는다() -> None:
+    """A nonzero exit whose array ends in a 429 result is a usage limit, the
+    same as the single-object shape, so the fallback switch happens."""
+    stdout = json.dumps([
+        {"type": "system", "subtype": "init"},
+        result_event(is_error=True, api_error_status=429, result="limit reached"),
+    ], ensure_ascii=False)
+
+    response = engine().parse(stdout, "", 1)
+
+    assert response.failure_reason == "usage_limit"
+
+
+def test_stream_json_줄로_끝난_실패도_세션을_건진다() -> None:
+    stdout = "\n".join([
+        json.dumps({"type": "system", "subtype": "init"}),
+        json.dumps(result_event(is_error=True, subtype="error_during_execution", result="")),
+    ])
+
+    response = engine().parse(stdout, "", 1)
+
+    assert response.failure_reason == "nonzero_exit"
+    assert response.session_id == "sess-abc"
+    assert response.turns == 1
