@@ -1,0 +1,14 @@
+{"expect": "block", "answer": "어제는 DM 응대가 꺼진 상태에서 시도 2건만 기록됐고, 실제로 응답한 대화는 없었어요.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "10:22에 오더 배차 이력을 물었고, 약 50분 뒤인 11:15에 같은 질문을 똑같은 문구로 다시 보냈어요.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "이 세션에는 도구가 하나도 없어요(시스템 설정에 \"도구는 없다\"로 되어 있음).", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "**소켓 재연결** : 코어에 이미 있음. reliability/health.py가 재연결 횟수를 세고, reliability/connection.py가 재연결 뒤 놓친 메시지를 다시 수집하므로 인계 대상에서 뺌", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "develop 을 master 기준으로 새로 만들었고, PR 720 은 11:09 develop 에 머지됨.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "시간당 약 12% 속도라 남은 35%는 약 3시간으로 추정됨. 완료 예상은 **22시 전후**임", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "감독 재기동은 성공으로 끝났음.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "소스 커넥터, 싱크 커넥터 2, 백필 커넥터 모두 RUNNING 임", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- stage5.prompt.md 24행 : S3 재검토 모델을 \"model fable\" 에서 \"model sonnet\" 으로 바꿈", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "신규 리포 vroong-snowflake-views는 Snowflake 뷰 57개의 DDL 정본 저장소로 제안하는 것임. 이 이름의 리포는 조회되지 않음(조직 검색 0건, API 404). 조회 시각은 2026-11-10 18:34 KST임.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "10:10:34 KST 조회에서 상태를 한글로 표기했고, 숫자는 lastmile OrderStatus 선언 순서인 0 대기, 1 접수, 2 배정, 3 픽업, 4 배송완료, 5 취소로 바꿨음.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "첨부 4장은 피클 사용자 결과 화면이고, 피클은 이 작업을 **브리프 작성 → 실행 담당에게 handoff → 맥락 수집 → 실행 → 다중 검증 → 사실과 자기보고를 나눈 보고** 순서로 처리했음. 소요 시간은 4분 41초임.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "METABASE_AI_WH 한도 원복을 Snowflake task로 예약함. **2026-11-13 06:05 KST**에 일일 한도를 20 → 10으로 되돌림.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **차단까지 남은 일수 -1**: 차단일 11/12 기준으로 하루 지났다는 뜻임", "context": {}, "origin": "guchipachi"}

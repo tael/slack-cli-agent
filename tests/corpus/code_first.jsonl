@@ -1,0 +1,9 @@
+{"expect": "block", "answer": "트래커에서 cm_v1 도 재무리포트로 분류하고 있어요. https://notion.so/abc 참고.", "context": {"is_code_first_channel": true}, "origin": "synthetic"}
+{"expect": "block", "answer": "정산 주기는 문서 기준으로 주 1회입니다. https://www.notion.so/team/settle 참고", "context": {"is_code_first_channel": true}, "origin": "synthetic"}
+{"expect": "block", "answer": "노션 정의서에 따르면 상태 7은 취소입니다.", "context": {"is_code_first_channel": true, "tool_calls": [{"name": "mcp__notion__notion-fetch", "input": {}, "result": "정의서"}]}, "origin": "synthetic"}
+{"expect": "pass", "answer": "**14:00 세션 전에 노션 초안을 도식판으로 교체하고 기존 텍스트는 부록 링크로 남길까요? 인수 범위가 운영까지인지 코드 수정까지인지도 알려 주시면 코드 지도 깊이를 맞추겠습니다.**", "context": {"is_code_first_channel": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 문서 이름, 날짜(11/23), 아이콘도 바꿈", "context": {"is_code_first_channel": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **문서 첫머리 기간** : \"리뷰 기간 : 2026-07-01 - 2026-11-30\"은 공식 평가 기간이라 그대로 두었습니다.", "context": {"is_code_first_channel": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "최근 14일 Metabase 실행 기록에서 AI 도구 이름이 붙은 계정과 API 키의 lastmile 조회가 확인됨. AI나 매크로로 운영 DB를 조회할 때 따를 절차는 사내 문서에서 찾지 못함.", "context": {"is_code_first_channel": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "ERP 임시저장 문서(ID 18872)를 Aside 에이전트가 열었고, 원본 스레드 변경 내역으로 본문을 고치는 중임. 상신하지 않고 임시저장만 다시 함.", "context": {"is_code_first_channel": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- sonnet : 스크립트 실행과 결과 정리, 시험 실행과 실패 원인 1차 분류, 문서와 보고서 초안", "context": {"is_code_first_channel": true}, "origin": "guchipachi"}

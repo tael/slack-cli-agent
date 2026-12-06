@@ -1,0 +1,14 @@
+{"expect": "block", "answer": "- **apply 이후**: 남은 단계는 모두 apply 가 끝나야 진행할 수 있음. 완료되면 제가 이어서 처리함", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "마메치가 커넥터 작업을 혼자 끝까지 하려면 남은 일은 4건임. auto-apply 는 켜지 않고, 지금은 목록만 정리함.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "## 남은 일", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- 새 질문을 하면 남은 항목보다 **그 질문에 먼저 답함**", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "교체 작업은 아직 시작하지 않았음.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "| 사용률 | 남은 일수 | 도달 예상일 |", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "  - 남은 단계: r2-r4 채점, r3-r5 보완, 최종 채점", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "block", "answer": "4번 답변 하나가 틀려 있었고, 6·8·9·10번 답변에는 노션 자동 링크가 걸려 있었음. 둘 다 고쳤고, 저장본을 다시 읽어 반영된 것까지 확인함. 화면은 아직 확인하지 않았음.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "| 권한 단계 | 6등급 표 | 누가 물었는지에서 출발해 할 수 있는 일로 가는 2-3단 결정 트리. 등급 이름은 끝 노드에만 씀 |", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **인원 결정 요인**: 물량 × 인입률 ÷ 1인 1일 처리건수(CPD)로 인원이 정해짐. 증가분은 대부분 VIP(AI배차 물량) 상담 인원임", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **남은 선행 조건**: 고용보험 리포트를 dev 에서 돌리려면 그 달의 고용보험 입력 데이터가 dev 에 있어야 하는데, 지금 dev 에는 **2024-12 한 달**만 있음. 상용에는 2026-10 까지 있음", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "블로커 : 마메치에게 커넥터 권한을 주는 작업은 IAM 변경과 토큰 발급이라 운영 환경 변경임. 지시대로 목록만 정리했고, 아직 아무것도 실행하지 않았음. auto-apply 는 켜지 않는 것으로 반영함.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 표에서 0원 제안이 0회인 행을 빼고, 남은 행이 없으면 게시하지 않고 종료함", "context": {"is_owner_turn": true}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "감시 가드는 워커 프로세스 안에서 돌기 때문에 재기동해야 반영됩니다. 21:22:36에 재기동 요청 표식을 넣었습니다. 지금 떠 있는 구치파치 워커 PID 64029는 21:06:57에 기동해 아직 이전 코드를 쓰고 있어요. 재기동이 되면 감시로 확인해 올리겠습니다.", "context": {"is_owner_turn": true}, "origin": "guchipachi"}

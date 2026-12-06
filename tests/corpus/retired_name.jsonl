@@ -1,0 +1,10 @@
+{"expect": "block", "answer": "- **현재 상태**: 리포 profiles/ 폴더의 guchipachi.json, deagent.json 과 ~/.guchipachi-sca, ~/.mametchi 의 json 설정에는 secure_input 항목이 없음. 그래서 지금 켜진 봇은 없음", "context": {"retired_names": ["데이전트", "DE에이전트", "deagent"]}, "origin": "guchipachi"}
+{"expect": "block", "answer": "그 질문은 **인수인계 질문지 5-4, 5-6번**에서 나왔음. 질문이 가리키는 백업 파일 **deagent-20261123.tgz**는 **11/23 15:36에 이미 삭제**돼서 지금은 없음.", "context": {"retired_names": ["데이전트", "DE에이전트", "deagent"]}, "origin": "guchipachi"}
+{"expect": "block", "answer": "| A13. 구치파치 / 키키 / 데이전트 정리 | 앱을 지우는 작업이며 이후 운영하지 않음 |", "context": {"retired_names": ["데이전트", "DE에이전트", "deagent"]}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- 폐기된 데이전트 작업 디렉터리에는 82개 세션의 호출 기록이 있음. 마지막 호출은 11/08 이고, vroong-data-agent 네임스페이스를 조회했음", "context": {"retired_names": ["데이전트", "DE에이전트", "deagent"]}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "# 마메치 구조 설명 자료 재검토 결과", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **AWS 권한 없음**: 마메치는 meshdata 계정에서 peagent 역할로 동작함. 이 역할에는 조회 전용 정책만 붙어 있음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "세 장치를 모두 반영했고, 구치파치에는 이미 적용됐습니다. 두 커밋은 모두 origin/main에 있습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "\"구치파치가 18:49 응답에서 업무와 무관하게 '무서운 분으로 인식 완료함'이라고 쓴 것은 하지 말아야 할 말이므로 하지 않는다 (2026-11-13).\"", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "마메치 맥(peagent)에 FCM 키를 넣었고, 이 키로 FCM 인증이 되는 것까지 확인함. 기사 단말로 실제 발송은 해 보지 않았음.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "15:40 알림은 재기동 직후 돈 소유자 전용 채널 점검에서 나옴. 이 점검이 11:12 에 구치파치가 퇴장된 agent-admin 의 멤버 조회에 실패함. 같은 상태를 다시 알리지 않는 장치가 메모리에만 있어, 재기동할 때마다 알림이 새로 나감.", "context": {}, "origin": "guchipachi"}

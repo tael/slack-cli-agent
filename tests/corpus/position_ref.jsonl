@@ -1,0 +1,9 @@
+{"expect": "block", "answer": "**B5를 고칠까요?**", "context": {}, "origin": "synthetic"}
+{"expect": "block", "answer": "I3 다음으로 진행할까요?", "context": {}, "origin": "synthetic"}
+{"expect": "block", "answer": "12행 문구를 바꿔 주세요.", "context": {}, "origin": "synthetic"}
+{"expect": "pass", "answer": "이 보고의 근거는 이번 요청에 첨부된 DM 기록 JSON 3행이에요. 이 환경에는 조회 도구가 없어서 그 외 원본은 확인할 수 없어요. 검수기의 [근거]에 이 입력 JSON이 포함되지 않은 것으로 보여요.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **구성** : 6개 주제를 Mermaid 도식 하나와 기억할 점 2-3줄로 설명함. 시간 배분은 5·7·7·4·4·3분으로 합계 30분임", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- CPD는 VIP 110(성수기 120), non-VIP 120-150, G4 배차 100임", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 그래서 PR 변경은 yml 1줄만 남음. 직전 월 입력에 use_prod: True 를 넣었고, 이 DAG 는 use_prod 를 덮어쓰는 apply_s3_input_env 를 부르지 않음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 보상 테이블은 백업 시점 6,771행에서 **60,843행** 으로 원천과 같아졌고, TASK 8개 모두 started 임", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 한 행만 0원 제안 3회로 바꾼 본문은 그 1행만 남은 표로 나옴", "context": {}, "origin": "guchipachi"}
