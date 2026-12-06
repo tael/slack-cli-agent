@@ -172,8 +172,7 @@ def decide(
     data: dict[str, Any], sleep: Any = time.sleep, clock: Any = time.time,
 ) -> tuple[str, dict[str, Any] | None]:
     # SCA_DELEGATION_GUARD=0 turns this guard off for one bot without touching
-    # PLAN_GATE (the plan injection stays). 2026-12-03 owner order: the guard
-    # denied a post-write notion-fetch and a single permalink read.
+    # PLAN_GATE: the plan injection stays.
     if os.environ.get(GUARD_ENV, "").strip() == "0":
         return "off", None
     if plan_gate.threshold_from_env() <= 0 or not plan_gate.delegation_from_env():

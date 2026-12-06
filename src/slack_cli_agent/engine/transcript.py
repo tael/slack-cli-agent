@@ -94,6 +94,19 @@ class TimingEvent:
     distinct id, never by line. Empty when the reader's format has none."""
 
 
+@dataclass(frozen=True)
+class BlockedToolCall:
+    """One blocked main-thread tool call, with the input and reason a footer
+    name alone drops. resolved is True when a later call in the same turn
+    produced a non-error result: the refusal redirected the turn and the
+    alternative went through, so it needs no operator action."""
+
+    tool: str
+    tool_input: Mapping[str, Any]
+    reason: str
+    resolved: bool
+
+
 def _parse_iso_ts(value: Any) -> float | None:
     """Converts an ISO8601 timestamp to epoch seconds, or None on failure.
 
@@ -344,6 +357,12 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
     _BLOCK_PHRASES = (
         "hook error", "hook denied", "permission to use", "requested permissions",
         "doesn't want to proceed", "does not want to proceed",
+        # Genuine tool-result denials finish_review already treats as real
+        # (guard/finish_review.py _DENIED_RE): a configured deny rule, a
+        # sandbox refusal. "permission denied" alone stays out above — a shell
+        # prints it on ordinary failure.
+        "has been denied", "rejected by user approval settings",
+        "writing is blocked by",
     )
 
     @classmethod
@@ -395,6 +414,63 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
                     if isinstance(body, str) and self._is_block_text(body):
                         denied.append(by_id.get(str(block.get("tool_use_id") or ""), ""))
         return tuple(n for n in called if n), tuple(n for n in denied if n)
+
+    def turn_blocked_calls(
+        self, session_id: str, since_ts: float,
+    ) -> tuple[BlockedToolCall, ...] | None:
+        """Blocked main-thread tool calls at or after since_ts, in call order,
+        each with its input and refusal reason. A call is blocked when its
+        tool_result is an error whose text is a hook or permission refusal
+        (_is_block_text). resolved marks a block a later non-error result
+        followed, which needs no operator action. None when the file is
+        missing or empty.
+        """
+        path = self.transcript_path(session_id)
+        lines = _read_timestamped_lines(path)
+        if not lines:
+            return None
+        order_by_id: dict[str, int] = {}
+        call_by_id: dict[str, tuple[str, Mapping[str, Any]]] = {}
+        order = 0
+        blocked: list[tuple[int, str, str, Mapping[str, Any]]] = []
+        success_orders: list[int] = []
+        for ts, data in sorted(lines, key=lambda item: item[0]):
+            if ts < since_ts or data.get("isSidechain") is True:
+                continue
+            role = data.get("type")
+            message = data.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if role not in ("assistant", "user") or not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if role == "assistant" and block.get("type") == "tool_use":
+                    call_id = str(block.get("id") or "")
+                    order_by_id[call_id] = order
+                    raw = block.get("input")
+                    call_by_id[call_id] = (str(block.get("name") or ""), raw if isinstance(raw, dict) else {})
+                    order += 1
+                elif role == "user" and block.get("type") == "tool_result":
+                    call_id = str(block.get("tool_use_id") or "")
+                    if call_id not in order_by_id:
+                        continue
+                    body = block.get("content")
+                    if isinstance(body, list):
+                        body = " ".join(
+                            str(part.get("text") or "") for part in body if isinstance(part, dict)
+                        )
+                    body = body if isinstance(body, str) else ""
+                    if block.get("is_error") is True and self._is_block_text(body):
+                        name, tool_input = call_by_id[call_id]
+                        blocked.append((order_by_id[call_id], body, name, tool_input))
+                    elif block.get("is_error") is not True:
+                        success_orders.append(order_by_id[call_id])
+        last_success = max(success_orders, default=-1)
+        return tuple(
+            BlockedToolCall(tool=name, tool_input=tool_input, reason=reason, resolved=pos < last_success)
+            for pos, reason, name, tool_input in sorted(blocked, key=lambda item: item[0])
+        )
 
     #: Lines are appended in time order, but parallel writers can interleave a
     #: little. Reading back from the end stops only once a line is this much
