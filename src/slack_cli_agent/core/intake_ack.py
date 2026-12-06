@@ -12,7 +12,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -85,7 +85,38 @@ def _drop_capability_denials(ack: str) -> str:
     return " ".join(kept) if kept else NEUTRAL_WORK_ACK
 
 
-def judge_plan(plan: dict[str, Any] | None, *, start: float) -> tuple[str, str]:
+#: (Korean name, English name) of external systems an ack may only name when the turn has them.
+_EXTERNAL_SYSTEMS = (
+    ("노션", "Notion"),
+    ("지라", "Jira"),
+    ("컨플루언스", "Confluence"),
+    ("쉐어포인트", "SharePoint"),
+    ("아사나", "Asana"),
+    ("리니어", "Linear"),
+)
+_JOSA = r"(?:으로는|으로|에서|에는|에도|까지|부터|이나|이랑|와|과|을|를|은|는|이|가|의|도|에|랑|로)?"
+_STRAY_COMMA_RE = re.compile(r"\s*,(?:\s*,)+")
+
+
+def _drop_unavailable_systems(ack: str, sources: Sequence[str]) -> str:
+    """Remove external system names the turn's sources do not include."""
+    haystack = " ".join(sources).lower()
+    original = ack
+    for korean, english in _EXTERNAL_SYSTEMS:
+        if korean in haystack or english.lower() in haystack:
+            continue
+        ack = re.sub(rf"(?:{korean}|{english}){_JOSA}", "", ack, flags=re.IGNORECASE)
+    if ack == original:
+        return ack
+    ack = _STRAY_COMMA_RE.sub(",", ack)
+    ack = re.sub(r"^[\s,]+|\s*,(?=\s*(?:[.!?]|$))", "", ack)
+    ack = re.sub(r"\s{2,}", " ", ack)
+    return ack.strip()
+
+
+def judge_plan(
+    plan: dict[str, Any] | None, *, start: float, sources: Sequence[str] = (),
+) -> tuple[str, str]:
     """(ack text, "") when postable, else ("", reason)."""
     if plan is None:
         return "", "no_plan_file"
@@ -104,7 +135,10 @@ def judge_plan(plan: dict[str, Any] | None, *, start: float) -> tuple[str, str]:
         return "", "no_ack"
     if _DENIAL_RE.search(ack):
         return NEUTRAL_ACK, ""
-    return _drop_capability_denials(ack)[:ACK_LIMIT], ""
+    text = _drop_capability_denials(ack)
+    if text != NEUTRAL_WORK_ACK:
+        text = _drop_unavailable_systems(text, sources) or NEUTRAL_WORK_ACK
+    return text[:ACK_LIMIT], ""
 
 
 def _ts_of(result: object) -> tuple[str, ...]:
@@ -134,7 +168,9 @@ class IntakeAck:
         now: Callable[[], float] = time.time,
         poll_sec: float = 1.0,
         alive: Callable[[], bool | None] | None = None,
+        sources: Sequence[str] = (),
     ) -> None:
+        self._sources = tuple(sources)
         self._resolve_plan = resolve_plan
         # The asker can delete the question mid-turn, leaving the ack alone in the channel
         # with its parent gone. ``alive`` is checked right before the ack posts; only a
@@ -177,7 +213,9 @@ class IntakeAck:
             if remaining > 0:
                 self._stop.wait(min(remaining, self._poll))
                 continue
-            text, _ = judge_plan(read_plan(self._safe_resolve()), start=self._start)
+            text, _ = judge_plan(
+                read_plan(self._safe_resolve()), start=self._start, sources=self._sources,
+            )
             if text and self._try_post(text):
                 return
             self._stop.wait(self._poll)

@@ -18,9 +18,9 @@ from slack_cli_agent.guard.pretool import plan_gate
 
 # sha256 of the prompt and sorted-key schema JSON before the intake switch existed.
 BASE_SHA = {
-    False: ("c8ab9562b75613993320867527fbfb2602ea20d1551a4dcfd47f5f1a4e029279",
+    False: ("49b6b0ffcded97def19997548aa369f1bd29ae27dd18de51b0caa1ed20b42b6b",
             "2a439752d57724f624e47cdf6db9d88f58ba9a481f0ce79fed1d436aad10ba32"),
-    True: ("ad6dfbe9ae2e5edc3446d9837a0fc37e32e51d949ff13c0b4ce3c1b5d3b7f9dc",
+    True: ("624471504416156f26c134a563122e081b02c1baaf2a8269ddae38712851d0b2",
            "53f8e79e5dcf68c5faaa3f26c580c9bd151894682ebfad4591a8d73c595f2b7f"),
 }
 INTAKE: dict[str, Any] = {
@@ -51,6 +51,49 @@ def _run(tmp_path: Path, plan: dict[str, Any]) -> dict[str, Any]:
     transcript = str(tmp_path / "s.jsonl")
     ps.prompt_path(transcript).write_text("요청", encoding="utf-8")
     return ps.run(transcript, caller=lambda *_: _cli(plan))
+
+
+class TestNoExternalSystemNames:
+    @pytest.mark.parametrize("delegation", [False, True])
+    @pytest.mark.parametrize("intake_version", [1, 2])
+    @pytest.mark.parametrize("refine", ["", "combined"])
+    @pytest.mark.parametrize("with_steps", [False, True])
+    def test_공용_프롬프트에_외부_시스템_이름이_없다(
+        self, delegation: bool, intake_version: int, refine: str, with_steps: bool,
+    ) -> None:
+        section = ps.steps_section([], ["Read"]) if with_steps else ""
+        text = ps.planner_prompt(
+            delegation, {"deep": "d"}, True, ["Read", "Grep"], refine, intake_version, section,
+        ).lower()
+        for name in ("노션", "notion", "지라", "jira"):
+            assert text.count(name) == 0
+
+    def test_원천_목록_구간은_ack_에_목록_밖_이름을_금지한다(self) -> None:
+        assert "목록에 없는 시스템 이름은 ack 에도 적지 않는다" in ps.sources_section(["Read"])
+
+
+class TestPlanSourcesEnv:
+    def _pipeline(self, tmp_path: Path, skills_dir: Path | None) -> Any:
+        from slack_cli_agent.engine.tool_selection import ToolSelection
+
+        pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+        pipeline._plan_intake = True
+        pipeline._plan_gate_responses = 3
+        pipeline._plan_skills_dir = skills_dir
+        return pipeline, ToolSelection.allow(["Read", "vault"])
+
+    def test_스킬_이름이_도구_이름_뒤에_중복_없이_실린다(self, tmp_path: Path) -> None:
+        for name in ("vault", "browser"):
+            (tmp_path / "skills" / name).mkdir(parents=True)
+            (tmp_path / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+        pipeline, tools = self._pipeline(tmp_path, tmp_path / "skills")
+        env = pipeline._plan_gate_env("owner", None, tools)
+        assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault", "browser"]
+
+    def test_스킬_디렉터리가_없으면_도구_이름만_실린다(self, tmp_path: Path) -> None:
+        pipeline, tools = self._pipeline(tmp_path, None)
+        env = pipeline._plan_gate_env("owner", None, tools)
+        assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault"]
 
 
 class TestSwitchOffIsUnchanged:
