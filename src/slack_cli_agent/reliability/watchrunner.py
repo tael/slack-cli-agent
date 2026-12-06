@@ -8,6 +8,7 @@ based on the response.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import time
@@ -267,6 +268,9 @@ class WatchJobChecker:
         run_reported_check: Callable[[WatchJob, str], EngineResponse] | None = None,
         # None skips the deleted-question check and posts as before.
         origin_alive: OriginAliveChecker | None = None,
+        # (channel, ts) -> URL, "" when unknown. None leaves the target line as
+        # plain text.
+        permalink: Callable[[str, str], str] | None = None,
         now: Callable[[], float] = time.time,
     ) -> None:
         self._queue = queue
@@ -282,6 +286,7 @@ class WatchJobChecker:
         self._run_supersede_check = run_supersede_check
         self._run_reported_check = run_reported_check
         self._origin_alive = origin_alive
+        self._permalink = permalink
         self._now = now
 
     def check_once(self) -> None:
@@ -459,10 +464,31 @@ class WatchJobChecker:
         )
         next_at = now + gap
         last = job.reports_sent + 1 >= self._settings.watch_progress_max_reports
-        body = _progress_report(_unmet_line(still_body), format_watch_time(next_at, now), last=last)
+        body = _progress_report(
+            _unmet_line(still_body), format_watch_time(next_at, now), last=last,
+            target=self._target_line(job),
+        )
         if not self._post_report(job.id, job.channel, job.thread_ts, body):
             return
         self._queue.mark_progress_reported(job.id, next_at)
+
+    def _target_line(self, job: WatchJob) -> str:
+        """"대상" line naming the watch by its registration time, linked to the
+        registering message when a permalink is available. Never the condition.
+        """
+        now = self._now()
+        at = job.created_at
+        if job.msg_ts:
+            with contextlib.suppress(ValueError):
+                at = float(job.msg_ts)
+        label = f"{format_watch_time(at, now)} 에 등록한 감시"
+        link = ""
+        if self._permalink is not None and job.msg_ts:
+            try:
+                link = self._permalink(job.channel, job.msg_ts) or ""
+            except Exception as exc:  # noqa: BLE001 - the link is optional; the time still identifies the watch
+                log.warning("감시 등록 메시지 링크 조회 실패 : 작업 %d, %s", job.id, exc)
+        return f"대상 : [{label}]({link})" if link else f"대상 : {label}"
 
     def _settle_mark(self, job: WatchJob, *, failed: bool) -> None:
         """Applies the final mark. The watch mark comes off inside that call —
@@ -505,7 +531,7 @@ class WatchJobChecker:
         # A reply that is nothing but the done tag leaves an empty body, and an
         # empty body posts nothing at all. The job is marked done either way, so
         # without this the watch just disappears from the thread.
-        body = _strip_tags(raw_body) or _bare_done_report(outcome)
+        body = _strip_tags(raw_body) or _bare_done_report(outcome, self._target_line(job))
 
         if checked_at is not None and self._superseded(job, body, checked_at):
             self._queue.mark_done(job.id)
@@ -699,10 +725,15 @@ def _unmet_line(still_body: str) -> str:
     return ""
 
 
-def _progress_report(unmet: str, next_shown: str, *, last: bool = False) -> str:
+def _progress_report(
+    unmet: str, next_shown: str, *, last: bool = False, target: str = ""
+) -> str:
     """Omits job.condition for the same reason as _bare_done_report: it can
-    carry pulled-in thread or file content. The thread says what is watched."""
+    carry pulled-in thread or file content. `target` points at the message that
+    registered the watch instead, so several watches in one thread stay apart."""
     text = "진행 중입니다. 지켜보던 작업이 약속한 확인 시각까지 끝나지 않았습니다."
+    if target:
+        text += f"\n{target}"
     if unmet:
         text += f"\n미충족 : {unmet}"
     if last:
@@ -710,11 +741,11 @@ def _progress_report(unmet: str, next_shown: str, *, last: bool = False) -> str:
     return text + f"\n다음 확인은 {next_shown} 입니다."
 
 
-def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
+def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN, target: str = "") -> str:
     """Deliberately omits job.condition. The condition can carry content pulled
     from a linked thread or a file, and this goes to a channel thread — unlike
-    the give-up report, which goes to the owner alone. The thread itself says
-    what was being watched.
+    the give-up report, which goes to the owner alone. `target` points at the
+    registering message so the watch can still be told apart.
 
     A failed exit with an empty report would otherwise read as success.
     """
@@ -723,6 +754,8 @@ def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
         if outcome is WatchOutcome.FAILED
         else "*지켜보던 작업이 끝났습니다*"
     )
+    if target:
+        머리 += f"\n{target}"
     return (
         f"{머리}\n\n"
         "확인 응답에 내용이 없어 결과를 옮기지 못했습니다. 직접 확인이 필요합니다."

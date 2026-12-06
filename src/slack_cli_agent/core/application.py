@@ -1402,6 +1402,8 @@ class Application:
             # A question deleted between registration and report would leave
             # the report in a thread that is no longer the asker's.
             origin_alive=SlackOriginAliveChecker(self._client),
+            # Reports point at the registering message, not the condition text.
+            permalink=SlackPermalinks(self._client).permalink,
         )
 
     def watch_result_cleanup_runner(self) -> PeriodicRunner:

@@ -11,7 +11,7 @@ import pytest
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import NO_DETAIL, EngineResponse
-from slack_cli_agent.guard.watch import WATCH_STILL_TAG
+from slack_cli_agent.guard.watch import WATCH_DONE_TAG, WATCH_STILL_TAG
 from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 from slack_cli_agent.reliability.watchresult import WatchOutcome
 from slack_cli_agent.reliability.watchrunner import WatchJobChecker
@@ -65,8 +65,10 @@ def queue(database: Database, clock: _Clock) -> WatchJobQueue:
     return WatchJobQueue(database, now=lambda: clock.now)
 
 
-def _checker(queue, clock, publisher, *, response=None, outcome=WatchOutcome.UNKNOWN):
+def _checker(queue, clock, publisher, *, response=None, outcome=WatchOutcome.UNKNOWN,
+             permalink=None):
     return WatchJobChecker(
+        permalink=permalink,
         queue=queue,
         run_check=lambda job, oc: response or _still(),
         results=_Results(outcome),
@@ -163,6 +165,80 @@ class Test중간보고:
         assert calls == []
         assert len(pub.posts) == 1
         assert _job(queue)["checks"] == 0
+
+
+MSG_TS = "1700000100.000100"
+
+
+def _post_with(queue, clock, permalink) -> str:
+    queue.enqueue("C1", "1.1", "비밀 조건 문구", report_due_at=T0, msg_ts=MSG_TS)
+    pub = _Publisher()
+    clock.now = T0 + 700
+    _checker(queue, clock, pub, permalink=permalink).check_once()
+    assert len(pub.posts) == 1
+    return pub.posts[0][2]
+
+
+class Test대상줄:
+    def test_링크가_있으면_마크다운_링크로_낸다(self, queue, clock) -> None:
+        seen: list[tuple[str, str]] = []
+
+        def link(channel: str, ts: str) -> str:
+            seen.append((channel, ts))
+            return "https://x.slack.com/archives/C1/p1"
+
+        text = _post_with(queue, clock, link)
+        lines = text.splitlines()
+        assert lines[0].startswith("진행 중입니다. ")
+        assert lines[1].startswith("대상 : [") and lines[1].endswith(
+            " 에 등록한 감시](https://x.slack.com/archives/C1/p1)"
+        )
+        assert seen == [("C1", MSG_TS)]
+        assert "비밀 조건 문구" not in text
+
+    def test_링크가_없으면_시각만_낸다(self, queue, clock) -> None:
+        text = _post_with(queue, clock, None)
+        line = text.splitlines()[1]
+        assert line.startswith("대상 : ") and line.endswith(" 에 등록한 감시")
+        assert "](" not in line and "비밀 조건 문구" not in text
+
+    def test_링크가_빈_문자열이면_시각만_낸다(self, queue, clock) -> None:
+        text = _post_with(queue, clock, lambda c, t: "")
+        assert "](" not in text.splitlines()[1]
+
+    def test_링크_조회가_예외면_삼키고_시각만_낸다(self, queue, clock) -> None:
+        def boom(channel: str, ts: str) -> str:
+            raise RuntimeError("slack down")
+
+        text = _post_with(queue, clock, boom)
+        line = text.splitlines()[1]
+        assert line.startswith("대상 : ") and "](" not in line
+        assert "비밀 조건 문구" not in text
+
+    def test_msg_ts가_비면_링크를_부르지_않고_시각만_낸다(self, queue, clock) -> None:
+        queue.enqueue("C1", "1.1", "비밀 조건 문구", report_due_at=T0)
+        pub = _Publisher()
+        called: list[Any] = []
+        clock.now = T0 + 700
+        _checker(queue, clock, pub, permalink=lambda c, t: called.append(1) or "u").check_once()
+        assert called == []
+        assert "](" not in pub.posts[0][2].splitlines()[1]
+
+    def test_빈_완료_보고에도_대상_줄이_들어간다(self, queue, clock) -> None:
+        queue.enqueue("C1", "1.1", "비밀 조건 문구", run_id="r1", msg_ts=MSG_TS)
+        pub = _Publisher()
+        empty = EngineResponse(
+            ok=True, body=f"{WATCH_DONE_TAG}", session_id=None, model_actual=None,
+            elapsed=0.0, turns=None, usage=None, failure_reason=None, failure_detail=NO_DETAIL,
+        )
+        clock.now = T0 + 700
+        _checker(
+            queue, clock, pub, response=empty, outcome=WatchOutcome.SUCCEEDED,
+            permalink=lambda c, t: "https://x/y",
+        ).check_once()
+        text = pub.posts[0][2]
+        assert text.startswith("*지켜보던 작업이 끝났습니다*\n대상 : [")
+        assert "](https://x/y)" in text and "비밀 조건 문구" not in text
 
 
 class Test등록값:
