@@ -11,7 +11,8 @@ import pytest
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import NO_DETAIL, EngineResponse
-from slack_cli_agent.guard.watch import WATCH_DONE_TAG, WATCH_STILL_TAG
+from slack_cli_agent.guard.watch import WATCH_DONE_TAG, WATCH_STILL_TAG, WATCH_UNVERIFIABLE_TAG
+from slack_cli_agent.observability.audit import WATCH_ABANDONED_KIND
 from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 from slack_cli_agent.reliability.watchresult import WatchOutcome
 from slack_cli_agent.reliability.watchrunner import WatchJobChecker
@@ -167,7 +168,63 @@ class Test중간보고:
         assert _job(queue)["checks"] == 0
 
 
-MSG_TS = "1700000100.000100"
+def _unverifiable(body: str, *, done: bool = False) -> EngineResponse:
+    tail = f" {WATCH_UNVERIFIABLE_TAG}" + (f" {WATCH_DONE_TAG}" if done else "")
+    return EngineResponse(
+        ok=True, body=f"{body}{tail}".strip(), session_id=None, model_actual=None,
+        elapsed=0.0, turns=None, usage=None, failure_reason=None, failure_detail=NO_DETAIL,
+    )
+
+
+class Test확인불가:
+    def _run(self, queue, clock, response, audit=None):
+        queue.enqueue("C1", "1.1", "lpstat 로 인쇄 확인", report_due_at=T0, msg_ts=MSG_TS)
+        pub = _Publisher()
+        owner: list[str] = []
+        c = WatchJobChecker(
+            queue=queue, run_check=lambda job, oc: response, results=_Results(WatchOutcome.UNKNOWN),
+            publisher=pub, channels=_Channels(), settings=RuntimeSettings().override({}),
+            notify_owner=owner.append, audit=audit, now=lambda: clock.now,
+        )
+        clock.now = T0 + 700
+        c.check_once()
+        return pub, owner
+
+    def test_스레드에_올리지_않고_소유자에게만_보고하고_닫는다(self, queue, clock) -> None:
+        records: list[tuple[str, dict]] = []
+
+        class _Audit:
+            def record(self, kind, **fields):
+                records.append((kind, fields))
+
+        pub, owner = self._run(
+            queue, clock, _unverifiable("lpstat 실행이 거부돼 조회하지 못했다."), _Audit()
+        )
+
+        assert pub.posts == []
+        assert len(owner) == 1
+        assert "lpstat 실행이 거부돼 조회하지 못했다." in owner[0]
+        assert WATCH_UNVERIFIABLE_TAG not in owner[0]
+        assert "에 등록한 감시" in owner[0]
+        assert "lpstat 로 인쇄 확인" not in owner[0]
+        row = _job(queue)
+        assert row["done"] == 1
+        assert row["reports_sent"] == 0
+        assert [(k, f["reason"]) for k, f in records if k == WATCH_ABANDONED_KIND] == [
+            (WATCH_ABANDONED_KIND, "unverifiable")
+        ]
+
+    def test_done이_함께_있으면_done이_우선한다(self, queue, clock) -> None:
+        pub, owner = self._run(queue, clock, _unverifiable("인쇄 끝남", done=True))
+
+        assert owner == []
+        assert len(pub.posts) == 1
+        assert "인쇄 끝남" in pub.posts[0][2]
+        assert WATCH_UNVERIFIABLE_TAG not in pub.posts[0][2]
+        assert _job(queue)["done"] == 1
+
+
+MSG_TS ="1700000100.000100"
 
 
 def _post_with(queue, clock, permalink) -> str:

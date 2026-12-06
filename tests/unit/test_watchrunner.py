@@ -1608,7 +1608,7 @@ class Test같은_스레드_감시_완료_계약:
 
         지시 = watch_check_prompt("재기동")
         assert "이전 프로세스가 종료" in 지시
-        assert "하나라도 확인하지 못했으면 끝나지 않은 것" in 지시
+        assert "조회는 됐지만 조건이 아직 충족되지 않았을 때만 끝나지 않은 것" in 지시
 
     def test_권한이_다른_앞_감시는_합치지_않는다(self, 큐: 시계달린큐) -> None:
         # A check turn runs at the row's trust, so merging a general condition into an owner row escalates it.
