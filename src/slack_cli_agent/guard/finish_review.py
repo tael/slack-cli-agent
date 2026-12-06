@@ -448,6 +448,69 @@ def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None
     return None
 
 
+_ROW_TARGET_RE = re.compile(
+    r"\d+(?:\s?[-~]\s?\d+)?\s?(?:행|줄)"
+    r"(?:[^\n]{0,3}?(?:문구|원문|괄호|문장|표현|내용|구절|단락|항목)|\s?[\"“'])"
+)
+_DECISION_REQUEST_RE = re.compile(r"까요|주세요|주십시오|부탁드립니다|알려 ?주|정해 ?주")
+#: A count of rows or lines ("107줄 → 35줄", "13행 모두") is a size, not a position.
+_POSITION_RE = re.compile(
+    r"(?<![\d,·])(?<!→)(?<!→ )\d+(?:\s?[·,]\s?\d+)*\s?행"
+    r"(?!\s?(?:[은는이가을를]\s?)?(?:모두|전부|씩|짜리|중(?![가-힣])|이상|이하|→|\d+\s?열))"
+    r"|\d+\s?번\s?(?:항목|행|줄)|(?<![A-Za-z0-9])[A-Z]\d{1,2}(?![A-Za-z0-9])"
+)
+#: Not item codes: cloud/product names and quarter or heading labels.
+_NOT_ITEM_CODE_RE = re.compile(r"S3|Q[1-4]|H[12]|W\d+|K8|P[0-4]|A[3-5]|M[1-4]|L[47]|F1|V\d+|T[1-3]|C1|N1|X1")
+
+
+def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:
+    """Judgeable lines, each flagged when it is a question or decision request."""
+    kept: list[tuple[str, bool]] = []
+    in_code = False
+    pending_ask = False
+    for raw in reversed(answer.splitlines()):
+        line = raw.strip()
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code or not line or line.startswith(">"):
+            continue
+        if _TAG_LINE.match(line):
+            pending_ask = pending_ask or ASK_TAG in line
+            continue
+        core = line.rstrip("*").rstrip()
+        is_question = (
+            pending_ask
+            or ASK_TAG in line
+            or core.endswith("?")
+            or bool(_DECISION_REQUEST_RE.search(line))
+            or (line.startswith("**") and line.endswith("**"))
+        )
+        pending_ask = False
+        kept.append((line, is_question))
+    kept.reverse()
+    return kept
+
+
+def position_ref(turn: Turn) -> str | None:
+    """The phrase that points at a target by row, line, or item code.
+
+    The reader cannot open the file, so "row 55" or "B5" says nothing.
+    """
+    for line, is_question in _position_ref_lines(turn.answer):
+        spans = [m.span() for m in _QUOTED.finditer(line)]
+        for match in _ROW_TARGET_RE.finditer(line):
+            if not any(start <= match.start() < end for start, end in spans):
+                return match.group(0)[:60]
+        if not is_question:
+            continue
+        for match in _POSITION_RE.finditer(_QUOTED.sub("", line)):
+            if _NOT_ITEM_CODE_RE.fullmatch(match.group(0)):
+                continue
+            return match.group(0)[:60]
+    return None
+
+
 _FIX_CLAIM_RE = re.compile(
     r"재발\s?방지(?!\s?(?:를|가)?\s?(?:못|안|않|되지|하지|없))"
     r"|재발[^.\n]{0,6}(?:막|차단|안 ?나)"
@@ -1408,6 +1471,14 @@ def _retired_name_guidance(hit: str) -> str:
     )
 
 
+def _position_ref_guidance(hit: str) -> str:
+    return (
+        f'답이 위치 번호 "{hit}" 로 대상을 가리켰다. 읽는 사람은 그 파일을 열 수 없어 몇 행, 몇 번, 항목 코드로는 '
+        "무엇인지 모른다. 위치 번호를 빼고 대상 문구를 따옴표로 그대로 인용하고, 바꿀 내용은 '현재 → 수정안' 으로 "
+        "함께 쓴다. 이 턴 도구로 직접 고칠 수 있는 것이면 묻지 말고 고친 뒤 결과를 보고한다."
+    )
+
+
 def _fix_unverified_guidance(hit: str) -> str:
     kind = hit.split(":", 1)[0]
     why = {
@@ -1743,6 +1814,7 @@ def _build_common_registry() -> JudgmentRegistry:
     common.register("code_first", code_first_doc_only, _code_first_guidance)
     common.register("named_turn", named_turn, _named_turn_guidance)
     common.register("retired_name", retired_name, _retired_name_guidance)
+    common.register("position_ref", position_ref, _position_ref_guidance)
     common.register("fix_unverified", fix_unverified, _fix_unverified_guidance)
     common.register("verify", _unsupported_claims_check, _verify_guidance)
     common.register("causal_chain", causal_chain, _causal_chain_guidance)
