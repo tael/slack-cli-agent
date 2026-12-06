@@ -995,6 +995,7 @@ class RequestPipeline:
         ctx = turn.ctx
         body, previous_body = self._absorb_late_addendum(
             ctx, turn.scope, turn.decision, turn.request, turn.response, turn.calls,
+            turn,
         )
         body, watch_desc, watch_due_raw = self._apply_guards(
             body, ctx, turn.principal, turn.request, turn.decision, previous_body, turn.calls,
@@ -1713,6 +1714,7 @@ class RequestPipeline:
         request: EngineRequest,
         response: EngineResponse,
         turn_calls: list[EngineResponse] | None = None,
+        turn: _Turn | None = None,
     ) -> tuple[str, str | None]:
         # Returns (body to post, previous body). previous_body is None unless a
         # re-run happened — the loss-detection guard only runs when it's set. If the
@@ -1731,14 +1733,30 @@ class RequestPipeline:
         if not addendum:
             return body, None
 
+        # The addendum may ask for servers the first message did not.
+        widened = select_mcp_servers(
+            self._mcp_routing, f"{ctx.text}\n{addendum}", encode_servers(request.mcp_selection),
+        )
         rerun = self._invoker.invoke(replace(
             request,
             prompt=late_addendum_prompt(addendum),
             resume=True,
             session_id=decision.session_id,
+            mcp_selection=widened,
         ))
         if turn_calls is not None:
             turn_calls.append(rerun)
+        if turn is not None and widened != request.mcp_selection:
+            turn.mcp_selection = widened
+            turn.request = replace(request, mcp_selection=widened)
+            try:
+                self._sessions.record_turn(
+                    turn.key, decision.session_id,
+                    mcp_servers=encode_servers(widened),
+                    context_tokens=_per_call_context_tokens(rerun),
+                )
+            except Exception:  # a failed record must not block the answer
+                log.warning("세션 컨텍스트 기록 실패", exc_info=True)
         self._audit.record(
             IncidentKind.LATE_ADDENDUM.value,
             channel=ctx.channel, thread_ts=ctx.thread_ts,
