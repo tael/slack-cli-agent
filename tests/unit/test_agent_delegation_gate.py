@@ -202,7 +202,7 @@ class TestSerialReadGuardReason:
         if env:
             monkeypatch.setenv(DELEGATION_ENV, env)
         monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
-        monkeypatch.setattr(srg, "decide", lambda data: ("deny", 6))
+        monkeypatch.setattr(srg, "decide", lambda data, call=None: ("deny", 6))
         assert srg.main([]) == 0
         out = json.loads(capsys.readouterr().out)
         assert ("Agent(" in out["hookSpecificOutput"]["permissionDecisionReason"]) is expected

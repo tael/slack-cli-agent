@@ -50,22 +50,9 @@ from ..auth.policy import OPERATOR_TOOLS
 from ..auth.principal import TrustLevel
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
-from ..guard import finish_hook, plan_start, plan_steps
+from ..guard import finish_hook, plan_start
 from ..guard.posttool import parallel_nudge
-from ..guard.pretool import (
-    browser_route_guard,
-    delegation_guard,
-    install_guard,
-    plan_gate,
-    repeat_guard,
-    restart_guard,
-    scan_guard,
-    serial_read_guard,
-    sleep_poll_guard,
-    turn_budget,
-    vendor_path_guard,
-    wrapper_bypass_guard,
-)
+from ..guard.pretool import dispatch
 from ..observability.progress_hook import HOOK_SCRIPT
 from ..prompt.sections import is_silent
 from .base import (
@@ -356,55 +343,25 @@ def _hook_command(script: Path) -> str:
     return " ".join(shlex.quote(part) for part in (sys.executable, str(script)))
 
 
-#: Engine-default PreToolUse Bash guards, in the order they should run:
-#: turn budget first (cheapest, no filesystem walk), then the self-restart
-#: deny (a cheap regex, but it should block a deadlocking restart before
-#: any disk work), then the two guards that read session state off disk.
-#: Unlike progress_hook_settings() this fragment does not vary per request, so
-#: it is built once at import time rather than inside _settings_value().
+#: Seconds Claude Code gives the guard dispatcher. The guards run one after
+#: another in it; the longest path is plan_gate's wait for a pending plan
+#: (plan_gate.PLAN_WAIT_SEC) plus scan_guard's installed-check lookups.
+GUARD_DISPATCH_TIMEOUT_SEC = 60
+
+#: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
+#: process (guard/pretool/dispatch, the order is dispatch.ORDER). Unlike
+#: progress_hook_settings() this fragment does not vary per request, so it is
+#: built once at import time rather than inside _settings_value().
 _GUARD_HOOK_SETTINGS: dict[str, Any] = {
     "hooks": {
         "PreToolUse": [
             {
-                "matcher": "Bash",
-                "hooks": [
-                    {"type": "command", "command": _hook_command(turn_budget.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(restart_guard.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(install_guard.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(scan_guard.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(sleep_poll_guard.HOOK_SCRIPT)},
-                    # An absolute path skips the PATH wrapper, so the failures the
-                    # wrapper blocks come back.
-                    {"type": "command", "command": _hook_command(wrapper_bypass_guard.HOOK_SCRIPT)},
-                ],
-            },
-            # Every tool: denies a read-only call after a run of responses that
-            # each made one read-only call (guard/pretool/serial_read_guard).
-            # The posttool nudge below only reminds and was ignored in practice.
-            {
                 "matcher": "*",
-                "hooks": [
-                    {"type": "command", "command": _hook_command(serial_read_guard.HOOK_SCRIPT)},
-                    # Injects the engine's plan (guard/plan_start) once as
-                    # additionalContext; never denies. Only on turns the
-                    # pipeline set PLAN_GATE for (guard/pretool/plan_gate).
-                    {"type": "command", "command": _hook_command(plan_gate.HOOK_SCRIPT)},
-                    # Denies a direct external lookup the plan gave a worker, and a
-                    # long run of direct lookups after the workers came back
-                    # (guard/pretool/delegation_guard). Delegating turns only.
-                    {"type": "command", "command": _hook_command(delegation_guard.HOOK_SCRIPT)},
-                    # Step ledger approval gate (guard/plan_steps): denies tools past an
-                    # unapproved approval step and the browser's --approved flag.
-                    {"type": "command", "command": _hook_command(plan_steps.HOOK_SCRIPT) + " --gate"},
-                    # Denies a call after the previous responses each made an
-                    # essentially-same call (guard/pretool/repeat_guard).
-                    {"type": "command", "command": _hook_command(repeat_guard.HOOK_SCRIPT)},
-                    # Denies browser MCP on a host that has another route assigned.
-                    {"type": "command", "command": _hook_command(browser_route_guard.HOOK_SCRIPT)},
-                    # Denies a lookup aimed inside vendored dependency code
-                    # (venv, site-packages, node_modules -- guard/pretool/vendor_path_guard).
-                    {"type": "command", "command": _hook_command(vendor_path_guard.HOOK_SCRIPT)},
-                ],
+                "hooks": [{
+                    "type": "command",
+                    "command": _hook_command(dispatch.HOOK_SCRIPT),
+                    "timeout": GUARD_DISPATCH_TIMEOUT_SEC,
+                }],
             },
         ],
         # Never blocks; only reminds the model to batch independent lookups
@@ -424,7 +381,7 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
             },
         ],
         # Starts the tool-less planner call beside the turn and returns at
-        # once; plan_gate above injects its result (guard/plan_start).
+        # once; plan_gate in the dispatcher injects its result (guard/plan_start).
         "UserPromptSubmit": [
             # timeout covers SCA_PLAN_SYNC, where the hook waits for up to two planner calls.
             {"hooks": [{"type": "command", "command": _hook_command(plan_start.HOOK_SCRIPT), "timeout": 45}]},
@@ -434,16 +391,14 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
 
 
 def guard_hook_settings() -> dict[str, Any]:
-    """The settings fragment registering the Bash PreToolUse guards
-    (turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard -- guard/pretool/),
-    the all-tools serial-read, plan and repeat guards (guard/pretool/serial_read_guard.py,
-    guard/pretool/plan_gate.py, guard/pretool/repeat_guard.py),
-    the planner start hook (guard/plan_start.py, UserPromptSubmit),
-    the parallel-nudge PostToolUse hook (guard/posttool/parallel_nudge.py)
-    and the finish-review Stop hook (guard/finish_hook.py) as engine built-ins.
+    """The settings fragment registering the engine built-in hooks: the
+    PreToolUse guard dispatcher (guard/pretool/dispatch.py), the planner start
+    hook (guard/plan_start.py, UserPromptSubmit), the parallel-nudge
+    PostToolUse hook (guard/posttool/parallel_nudge.py) and the finish-review
+    Stop hook (guard/finish_hook.py).
 
     Unlike progress_hook_settings(), nothing here is per-request: every
-    turn on this engine gets the same Bash guards and the same Stop hook
+    turn on this engine gets the same guards and the same Stop hook
     with zero profile configuration, which is the point of landing them as
     engine defaults rather than per-bot hook setup
     (ownership.md). Returns the same (new) dict each call so a caller

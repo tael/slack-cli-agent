@@ -61,6 +61,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     from slack_cli_agent.guard.pretool.serial_read_guard import _env_number, responses_since_prompt
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "repeat_guard"
 
 #: Prior responses with an essentially-same call before the next one is denied.
 DEFAULT_RUN = 3
@@ -207,7 +208,8 @@ def judge(
     return ("deny" if stuck(matched) else "progress"), run
 
 
-def decide(data: dict[str, Any]) -> tuple[str, int]:
+def decide(data: dict[str, Any], call: hookkit.Call | None = None) -> tuple[str, int]:
+    call = call if call is not None else hookkit.Call(data)
     raw_path = data.get("transcript_path")
     if not raw_path or not os.path.exists(raw_path):
         return "no_transcript", 0
@@ -215,23 +217,22 @@ def decide(data: dict[str, Any]) -> tuple[str, int]:
     if run_needed <= 0:
         return "off", 0
     threshold = _env_number("REPEAT_GUARD_SIMILARITY", DEFAULT_SIMILARITY)
-    responses = responses_since_prompt(hookkit.read_records(raw_path), marker=MARKER)
+    responses = responses_since_prompt(call.records(), marker=MARKER)
     return judge(
         responses, data.get("tool_use_id"), str(data.get("tool_name") or ""),
         data.get("tool_input") or {}, run_needed, threshold,
     )
 
 
-def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-        verdict, run = decide(data)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    verdict, run = decide(call.data, call)
     if verdict != "deny":
-        return 0
-    hookkit.deny(REASON.format(run=run))
-    return 0
+        return None
+    return hookkit.GuardResult(deny=REASON.format(run=run))
+
+
+def main(argv: list[str]) -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":
