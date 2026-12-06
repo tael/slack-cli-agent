@@ -18,6 +18,7 @@ from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
+from slack_cli_agent.core.errors import PartialPostError, SlackError
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import (
     NO_DETAIL,
@@ -1137,7 +1138,6 @@ class Test가드사건기록:
         from slack_cli_agent.guard.figurative import FigurativeGuard
 
         body = "이번 배치는 정산 파이프라인과 맞닿은 지점에서 실패했습니다. " * 3
-        fixed = body.replace("맞닿은", "연결된")
         settings = RuntimeSettings().override({"figurative_check": True})
         guard = FigurativeGuard(settings, is_chat=lambda _c: False,
                                 corrector=lambda text, *, work: {
@@ -3264,7 +3264,9 @@ class Test종결답:
     def test_미종결답은_건드리지_않는다(self, tmp_path: Path) -> None:
         큐 = Fake감시큐()
         pipeline, _deps = build_pipeline(
-            responses=[ok_response(body="진행 중입니다. 배포는 18:00 쯤 끝날 예정입니다.\n\n남음\n\n[[WATCH: 배포 완료 여부]]")],
+            responses=[
+                ok_response(body="진행 중입니다. 배포는 18:00 쯤 끝날 예정입니다.\n\n남음\n\n[[WATCH: 배포 완료 여부]]")
+            ],
             guards=[WatchPromiseGuard()], watch_queue=큐, tmp_path=tmp_path,
         )
         pipeline.handle(make_ctx())
@@ -3296,3 +3298,119 @@ class Test차단도구셀프해소훅:
             responses=[ok_response(body="답변입니다", session_id="sess-1")], tmp_path=tmp_path,
         )
         assert pipeline.handle(make_ctx()).ok is True
+
+
+class _RecordingLedger:
+    def __init__(self) -> None:
+        self.appended: list[dict[str, Any]] = []
+
+    def append(self, channel: str, thread_ts: str, **fields: Any) -> None:
+        self.appended.append(fields)
+
+    def render(self, channel: str, thread_ts: str) -> str:
+        return ""
+
+
+class Test게시되지_않은_답:
+    """An answer Slack never took must not read as sent in the thread ledger or the archive."""
+
+    def _handle(self, publisher: FakePublisher):
+        archive = FakeResponseArchive()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response("최종 답변")], publisher=publisher, response_archive=archive,
+        )
+        ledger = _RecordingLedger()
+        pipeline._thread_ledger = ledger
+        outcome = pipeline.handle(make_ctx(text="질문입니다"))
+        return outcome, archive, ledger, deps["audit"].records[0]
+
+    def test_게시가_실패하면_장부와_보관에_본문을_넣지_않는다(self) -> None:
+        outcome, archive, ledger, record = self._handle(FakePublisher(posted_ts=""))
+
+        assert outcome.ok is True
+        assert archive.calls == []
+        assert ledger.appended == []
+        assert record["posted"] is False
+
+    def test_게시되면_장부와_보관에_남고_게시로_표시한다(self) -> None:
+        outcome, archive, ledger, record = self._handle(FakePublisher())
+
+        assert outcome.ok is True
+        assert len(archive.calls) == 1
+        assert ledger.appended[0]["answer"] == "최종 답변"
+        assert record["posted"] is True
+
+
+class 실패하는게시기(FakePublisher):
+    def __init__(self, failures: list[Exception]) -> None:
+        super().__init__()
+        self._failures = list(failures)
+        self.attempts = 0
+
+    def post_receipt(
+        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
+    ) -> PostReceipt | None:
+        self.attempts += 1
+        if self._failures:
+            raise self._failures.pop(0)
+        parent = FakePublisher.post(self, channel, thread_ts, text, rich, flat=flat)
+        return PostReceipt(parent_ts=parent, message_ts=self._message_ts, body=text) if parent else None
+
+    def post(
+        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
+    ) -> str | None:
+        self.attempts += 1
+        if self._failures:
+            raise self._failures.pop(0)
+        return super().post(channel, thread_ts, text, rich, flat=flat)
+
+
+class Test게시_예외는_엔진_실패가_아니다:
+    def _handle(self, publisher: FakePublisher, responses: list[EngineResponse] | None = None):
+        pipeline, deps = build_pipeline(responses=responses or [ok_response("최종 답변")], publisher=publisher)
+        outcome = pipeline.handle(make_ctx(text="질문입니다"))
+        return outcome, deps["audit"].records
+
+    def test_한_번_실패하면_다시_게시한다(self) -> None:
+        publisher = 실패하는게시기([SlackError("일시 끊김")])
+
+        outcome, records = self._handle(publisher)
+
+        assert publisher.attempts == 2
+        assert outcome.ok is True
+        assert outcome.post_failed is False
+        assert records[-1]["posted"] is True
+
+    def test_재시도도_실패하면_게시_실패로_남기고_성공한_턴으로_기록한다(self) -> None:
+        publisher = 실패하는게시기([SlackError("끊김"), SlackError("또 끊김")])
+
+        outcome, records = self._handle(publisher)
+
+        assert publisher.attempts == 2
+        assert outcome.ok is True
+        assert outcome.post_failed is True
+        assert "또 끊김" in outcome.failure
+        assert len(records) == 1
+        assert records[0]["ok"] is True
+        assert records[0]["posted"] is False
+        assert records[0]["usage"] is not None
+
+    def test_일부만_올라간_게시는_다시_올리지_않는다(self) -> None:
+        publisher = 실패하는게시기([PartialPostError("2/3 에서 끊김", sent=2), SlackError("안 불려야 함")])
+
+        outcome, _ = self._handle(publisher)
+
+        assert publisher.attempts == 1
+        assert outcome.post_failed is True
+
+    def test_엔진_실패_안내가_게시되지_않아도_엔진_실패_사유로_기록한다(self) -> None:
+        publisher = 실패하는게시기([SlackError("끊김"), SlackError("또 끊김")])
+        실패 = fail_response("usage_limit", body="한도에 걸렸습니다", user_facing=True)
+
+        outcome, records = self._handle(publisher, [실패])
+
+        assert publisher.attempts == 2
+        assert outcome.ok is False
+        assert outcome.failure == "usage_limit"
+        assert len(records) == 1
+        assert records[0]["failure"] == "usage_limit"

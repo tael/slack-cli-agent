@@ -221,9 +221,9 @@ class Test정책_출력을_옮기는_자리는_하나다:
     def test_감시_경로가_빈_목록에도_안_터진다(self) -> None:
         import inspect
 
-        from slack_cli_agent.core import application
+        from slack_cli_agent.core.wiring.watch import WatchWiring
 
-        본문 = inspect.getsource(application.Application._watch_run_check)
+        본문 = inspect.getsource(WatchWiring.run_check)
         assert "ToolSelection.allow(" not in 본문
         assert "from_names" in 본문
 

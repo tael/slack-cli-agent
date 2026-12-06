@@ -7,19 +7,25 @@ A missing or broken file means no routes. Applies only to MCP tools whose
 name contains "browser"; any string in the tool input naming a listed host
 (exact host or subdomain) denies.
 
-Standard library only; never fails the tool call -- every path ends in exit 0.
+Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "browser_route_guard"
 
 ROUTES_FILE = "browser_routes.json"
 _HOST_RE = re.compile(r"(?:^|[^A-Za-z0-9.-])(?:[a-z][a-z0-9+.-]*://)?([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?=[:/?#\s\"']|$)")
@@ -56,30 +62,19 @@ def find_route(tool_name: str, tool_input: Any, routes: list[dict[str, Any]]) ->
     return None
 
 
-def main() -> int:
-    try:
-        data = json.load(sys.stdin)
-        hit = find_route(
-            str(data.get("tool_name", "")),
-            data.get("tool_input") or {},
-            load_routes(os.environ.get("SCA_STATE_DIR")),
-        )
-        if not hit:
-            return 0
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    hit = find_route(call.tool_name, call.tool_input, load_routes(call.env.get("SCA_STATE_DIR")))
+    if not hit:
+        return None
     why = f" {hit['why']}" if hit.get("why") else ""
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                f"{hit['host']} 는 이 브라우저로 열지 않는다. {hit.get('use', '지정된 다른 수단')} 로 처리한다.{why} "
-                "로그인 화면을 블로커로 보고하지 않고 지정 수단으로 바로 전환한다."
-            ),
-        },
-    }, ensure_ascii=False))
-    return 0
+    return hookkit.GuardResult(deny=(
+        f"{hit['host']} 는 이 브라우저로 열지 않는다. {hit.get('use', '지정된 다른 수단')} 로 처리한다.{why} "
+        "로그인 화면을 블로커로 보고하지 않고 지정 수단으로 바로 전환한다."
+    ))
+
+
+def main() -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

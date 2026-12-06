@@ -310,6 +310,7 @@ class TestPlanFilePath:
         fake = SimpleNamespace(
             _profile=SimpleNamespace(work_root=work_root), _transcript_readers=TranscriptReaderRegistry(),
             _transcript_reader_cache={}, _engine_spec_for=lambda engine: None,
+            _build_lock=threading.RLock(),
         )
         fake.transcript_reader = lambda engine="": Application.transcript_reader(fake, engine)
         return Application, fake
@@ -400,9 +401,15 @@ class Test물음삭제:
 def test_judge_plan_replaces_ack_that_denies_a_name():
     from slack_cli_agent.core.intake_ack import NEUTRAL_ACK, judge_plan
 
-    plan = {"status": "ok", "work": "x", "ack": "구글 제품이 아니라서 Neon DB 로 보고 찾아볼게요", "finished_at": 10**12}
+    plan = {
+        "status": "ok", "work": "x", "ack": "구글 제품이 아니라서 Neon DB 로 보고 찾아볼게요", "finished_at": 10**12,
+    }
     assert judge_plan(plan, start=0) == (NEUTRAL_ACK, "")
-    for ok in ("구글 NEON 이 무엇인지 웹에서 먼저 확인할게요", "운영이 아니라 스테이징 DB 기준으로 조회할게요", "확인되지 않은 항목은 미확인으로 표시할게요"):
+    for ok in (
+        "구글 NEON 이 무엇인지 웹에서 먼저 확인할게요",
+        "운영이 아니라 스테이징 DB 기준으로 조회할게요",
+        "확인되지 않은 항목은 미확인으로 표시할게요",
+    ):
         plan["ack"] = ok
         assert judge_plan(plan, start=0) == (ok, "")
 
@@ -410,9 +417,10 @@ def test_judge_plan_replaces_ack_that_denies_a_name():
 def test_judge_plan_drops_capability_denial_sentence():
     from slack_cli_agent.core.intake_ack import NEUTRAL_WORK_ACK, judge_plan
 
+    kept = "직전 대화의 Tableau 셧다운 작업 현황을 1시간마다 보고하는 요청으로 보고 있어요."
     plan = {"status": "ok", "work": "x", "finished_at": 10**12,
-            "ack": "직전 대화의 Tableau 셧다운 작업 현황을 1시간마다 보고하는 요청으로 보고 있어요. 주기 자동 실행은 이 턴에서 설정할 수 없어요."}
-    assert judge_plan(plan, start=0) == ("직전 대화의 Tableau 셧다운 작업 현황을 1시간마다 보고하는 요청으로 보고 있어요.", "")
+            "ack": kept + " 주기 자동 실행은 이 턴에서 설정할 수 없어요."}
+    assert judge_plan(plan, start=0) == (kept, "")
     for only in ("이 턴에서는 삭제할 수 없어요.", "권한 밖이라 처리가 불가해요.", "지금은 못 해요."):
         plan["ack"] = only
         assert judge_plan(plan, start=0) == (NEUTRAL_WORK_ACK, "")

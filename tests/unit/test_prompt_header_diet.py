@@ -19,6 +19,7 @@ from slack_cli_agent.prompt.sections import (
     OWNER_SELF_RESOLVE,
     CompositionContext,
     ThreadCoordsSection,
+    WatchBackgroundSection,
     WatchSection,
 )
 
@@ -32,7 +33,7 @@ def _composer(tmp_path: Path) -> SystemPromptComposer:
     state.mkdir(exist_ok=True)
     return SystemPromptComposer(
         PromptLibrary(state), KnowledgeLoader(tmp_path / "없음.md", tmp_path / "knowledge"),
-        [WatchSection(), ThreadCoordsSection()],
+        [WatchSection(), WatchBackgroundSection(), ThreadCoordsSection()],
     )
 
 

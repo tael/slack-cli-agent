@@ -29,21 +29,38 @@ log = logging.getLogger(__name__)
 #: thread from holding the request.
 _DRAIN_TIMEOUT_SEC = 5.0
 
+#: Time between SIGTERM and SIGKILL at the deadline. SIGTERM lets the CLI
+#: flush its session record and final event; SIGKILL then reaches whatever
+#: ignored it.
+TERM_GRACE_SEC = 5.0
 
-def _kill_group(process: subprocess.Popen[str]) -> None:
-    """SIGKILL the whole session the engine was started in.
 
-    A deadline timer owned by this module does not depend on wait()
-    waking up, and killing the group rather than the child reaches the
-    tool subprocesses the engine spawned.
+class StreamedProcess(subprocess.CompletedProcess[str]):
+    """CompletedProcess plus whether the output collection was cut short."""
+
+    def __init__(
+        self, args: list[str], returncode: int, stdout: str, stderr: str, *, output_truncated: bool,
+    ) -> None:
+        super().__init__(args, returncode, stdout, stderr)
+        #: A process left holding the pipes after the engine exited; what it
+        #: had not written by then is lost.
+        self.output_truncated = output_truncated
+
+
+def _signal_group(process: subprocess.Popen[str], sig: int) -> None:
+    """Signal the whole session the engine was started in.
+
+    start_new_session makes the engine's pid its group id, so the group stays
+    reachable after the leader itself has exited. Falls back to the child
+    alone when the group cannot be reached.
     """
     try:
-        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        # Fall back to the child alone so a group that cannot be reached
-        # still loses its leader.
+        os.killpg(process.pid, sig)
+    except ProcessLookupError:
+        return
+    except PermissionError:
         try:
-            process.kill()
+            process.send_signal(sig)
         except ProcessLookupError:
             return
 
@@ -66,7 +83,7 @@ def run_streaming(
     timeout: float,
     env: Mapping[str, str] | None,
     on_stdout_line: Callable[[str], None] | None = None,
-) -> subprocess.CompletedProcess[str]:
+) -> StreamedProcess:
     """subprocess.run() with an optional per-line callback on stdout.
 
     Raises TimeoutExpired like subprocess.run() does, but on a timer of its
@@ -95,11 +112,17 @@ def run_streaming(
     for reader in readers:
         reader.start()
     expired = threading.Event()
+    exited = threading.Event()
 
     def _on_deadline() -> None:
         expired.set()
-        log.warning("제한 %.0f초를 넘겨 엔진 프로세스 그룹을 강제 종료한다 : pid=%d", timeout, process.pid)
-        _kill_group(process)
+        log.warning("제한 %.0f초를 넘겨 엔진 프로세스 그룹에 종료를 요청한다 : pid=%d", timeout, process.pid)
+        _signal_group(process, signal.SIGTERM)
+        if not exited.wait(TERM_GRACE_SEC):
+            log.warning("종료 요청 뒤 %.0f초 안에 안 끝나 강제 종료한다 : pid=%d", TERM_GRACE_SEC, process.pid)
+        # Sent even when the leader went quietly: a tool subprocess that
+        # ignored SIGTERM would otherwise outlive the turn.
+        _signal_group(process, signal.SIGKILL)
 
     # The enforcer, not a backstop: this timer is what actually ends the turn.
     deadline = threading.Timer(timeout, _on_deadline)
@@ -108,15 +131,38 @@ def run_streaming(
     try:
         returncode = process.wait()
     finally:
+        exited.set()
         deadline.cancel()
+    if expired.is_set():
+        deadline.join()
+    truncated = not _join_readers(readers, process)
     if expired.is_set():
         # Reported the same way subprocess.run() would, so the runner's
         # existing timeout branch handles it.
-        for reader in readers:
-            reader.join(_DRAIN_TIMEOUT_SEC)
         raise subprocess.TimeoutExpired(
             cmd, timeout, output="".join(out_chunks), stderr="".join(err_chunks)
         )
+    return StreamedProcess(
+        cmd, returncode, "".join(out_chunks), "".join(err_chunks), output_truncated=truncated,
+    )
+
+
+def _join_readers(readers: list[threading.Thread], process: subprocess.Popen[str]) -> bool:
+    """False when a reader outlived its wait.
+
+    The engine has exited by now, so a pipe still open is held by something
+    it left behind in its group. That remnant is killed, which closes the
+    pipe and lets the reader return what it already has.
+    """
     for reader in readers:
         reader.join(_DRAIN_TIMEOUT_SEC)
-    return subprocess.CompletedProcess(cmd, returncode, "".join(out_chunks), "".join(err_chunks))
+    if not any(reader.is_alive() for reader in readers):
+        return True
+    log.warning(
+        "엔진이 끝난 뒤 %.0f초 안에 출력 수집이 안 끝나 남은 프로세스를 정리한다 : pid=%d",
+        _DRAIN_TIMEOUT_SEC, process.pid,
+    )
+    _signal_group(process, signal.SIGKILL)
+    for reader in readers:
+        reader.join(_DRAIN_TIMEOUT_SEC)
+    return False

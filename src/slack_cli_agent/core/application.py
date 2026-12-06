@@ -14,16 +14,14 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shlex
-import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar, cast
 
 from ..admin.admission import AdminAdmission
 from ..admin.command import AdminContext
@@ -31,11 +29,10 @@ from ..admin.defaults import default_admin_commands
 from ..admin.router import AdminRouter
 from ..auth.delegation import DelegationLedger, DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
-from ..auth.policy import DEFAULT_EFFORT, AccessPolicy, turn_tier
-from ..auth.principal import Principal, TrustLevel, TurnTier
+from ..auth.policy import DEFAULT_EFFORT, AccessPolicy
+from ..auth.principal import Principal, TrustLevel
 from ..auth.tools import ToolPolicy
 from ..config.channel import (
-    TOOL_ENFORCEMENT_STRICT,
     ChannelConfig,
     ChannelRegistry,
     channel_is_rich,
@@ -45,19 +42,8 @@ from ..config.operator_mcp import owner_mcp_tool_patterns
 from ..config.profile import EngineSpec, Profile
 from ..config.settings import RuntimeSettings
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
-from ..dm.daily_report import DmDailyReport
-from ..dm.history import DmHistory
-from ..dm.prompts import (
-    DEFAULT_REPLY_SYSTEM,
-    DEFAULT_REPORT_SYSTEM,
-    REPLY_FILE,
-    REPORT_FILE,
-    load_prompt,
-)
 from ..dm.service import DmReplyService
 from ..engine.base import CallOrigin, Engine, EngineRequest, EngineResponse
-from ..engine.capability import ExecutionRequirements, ToolRestriction
-from ..engine.mcp_health import broken_mcp_servers
 from ..engine.registry import EngineRegistry, default_registry
 from ..engine.runner import (
     DirectInvoker,
@@ -94,17 +80,13 @@ from ..guard.rewrite import RewriteLossGuard
 from ..guard.watch import WatchPromiseGuard
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.queue import SqliteJobQueue
-from ..learning.analyzer import ProposalAnalyzer, ProposalBuilder
-from ..learning.apply import LearningApplier
 from ..learning.batch import LearningBatch
-from ..learning.gate import CarryStore, GatePolicy, LearningGate
+from ..learning.gate import GatePolicy
 from ..learning.progress import ProgressStore
 from ..learning.proposal import ProposalStore
-from ..learning.reactions import ReactionCollector
-from ..learning.render import ProposalRenderer
 from ..learning.schedule import DailyBatchSchedule
 from ..observability.app_snapshot import ApplicationSnapshotSource
-from ..observability.audit import AuditLog, IncidentKind
+from ..observability.audit import AuditLog
 from ..observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
 )
@@ -125,22 +107,20 @@ from ..observability.slow_report import (
 )
 from ..observability.state_snapshot import StateSnapshotBuilder, StateSnapshotWriter
 from ..observability.stream_breakdown import StreamBreakdownCalculator
+from ..plugin.airflow import AirflowPlugin
 from ..plugin.base import BotPlugin
 from ..plugin.hooks import (
-    BackgroundJob,
-    background_job_runner,
     background_runners,
-    engine_slot,
     event_callbacks,
 )
 from ..plugin.loader import PluginLoader
+from ..plugin.peer import PeerRecoveryPlugin
 from ..prompt.composer import PromptComposer, SystemPromptComposer
 from ..prompt.knowledge import KnowledgeLoader
 from ..prompt.library import PromptLibrary
 from ..prompt.linked_threads import LinkedThreadNote
 from ..prompt.sections import (
     AdvisorSection,
-    AirflowSection,
     AskerSection,
     AskSection,
     AttachmentSection,
@@ -153,7 +133,6 @@ from ..prompt.sections import (
     KnowledgeSection,
     MemoryPathSection,
     OwnerNoteSection,
-    PeerRecoverySection,
     PersonaSection,
     PresentPeopleSection,
     PromptSection,
@@ -166,41 +145,32 @@ from ..prompt.sections import (
     ThreadCoordsSection,
     TrustedSection,
     TurnTierSection,
+    WatchBackgroundSection,
     WatchSection,
     WorkStyleSection,
 )
-from ..reliability.catchup import CatchupService, RetryStatus, StuckCause
+from ..reliability.catchup import CatchupService
 from ..reliability.channel_join import join_registered_channels
 from ..reliability.connection import ConnectionCatchupCoordinator
 from ..reliability.dedup import DeduplicationTracker
 from ..reliability.health import HealthMonitor, SelfRestarter, SocketErrorWatch
 from ..reliability.outage import NetworkOutageEscalation, OutageTracker
-from ..reliability.pending_report import PendingReportStore, assemble_recovery_report
+from ..reliability.pending_report import PendingReportStore
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, ApplyRequest, ApplyRequestWatch
 from ..reliability.startup import StartupCatchup
-from ..reliability.watch_processes import process_snapshot_note
 from ..reliability.watchjobs import WatchJob, WatchJobQueue
 from ..reliability.watchresult import WatchOutcome, WatchResultReader
 from ..reliability.watchrunner import (
     WatchJobChecker,
-    extra_report_targets,
-    extra_targets_note,
-    watch_already_reported_prompt,
-    watch_check_prompt,
-    watch_supersede_prompt,
 )
 from ..render.blocks import BlockBuilder
 from ..render.markdown import MarkdownConverter
 from ..render.splitter import ContentSplitter
 from ..render.verifier import SplitVerifier
-from ..review.base import ReviewTarget, ReviewTask
+from ..review.base import ReviewTask
 from ..review.engine_adapter import ReviewEngineCaller
-from ..review.format import FormatReviewTask
 from ..review.ledger import ReviewLedger
-from ..review.postmortem import PostmortemTask
-from ..review.records import AnswerRecordFinder
 from ..review.stale_reporter import StaleReviewReporter
-from ..review.trace import DebugTraceTask
 from ..session.awaiting import SqliteAwaitingStore
 from ..session.manager import SessionManager
 from ..session.store import SqliteSessionStore
@@ -233,23 +203,17 @@ from ..slack.progress import (
 )
 from ..slack.publisher import MessagePublisher
 from ..slack.reactions import (
-    DEBUG_TRACE_EMOJI,
-    FORMAT_REVIEW_EMOJI,
-    POSTMORTEM_EMOJI,
     ReactionMarker,
 )
 from ..slack.review_ports import (
-    ReviewProgressDisplay,
-    ReviewPublisher,
-    SlackMessageLookup,
     SlackPermalinks,
-    ThreadTranscriptPort,
 )
 from ..slack.roster import RosterBuilder
 from ..slack.thread_activity import SlackThreadActivity
 from ..slack.tool_post import SlackToolPostMerger
 from ..slack.transcribe import Transcriber
 from ..slack.transcript import TranscriptBuilder
+from ..slack.web_client import web_client
 from ..storage.admin_claims import AdminClaims
 from ..storage.connection_epochs import SqliteConnectionEpochs
 from ..storage.database import Database
@@ -257,13 +221,12 @@ from ..welcome.plugin import WelcomePlugin
 from ..welcome.service import WelcomeService
 from ..welcome.store import WelcomeStore
 from .access import RequestAccess
-from .channel_kind import is_direct_message_channel
 from .context import RequestContext
 from .errors import AgentError
 from .ingress import IngressService
 from .lifecycle import InflightCounter, InflightRegistry
 from .periodic import PeriodicRunner
-from .pipeline import RequestPipeline, _domain_applies, turn_reach
+from .pipeline import RequestPipeline
 from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
 from .spawn import ThreadTaskSpawner
@@ -272,45 +235,16 @@ from .thread_ledger import ThreadLedger
 from .timezones import KST
 from .unregistered import UnregisteredNoticeLog
 from .usage_check import UsageCheck, run_command
+from .wiring.catchup import CatchupWiring
+from .wiring.dm import DmWiring
+from .wiring.learning import LearningWiring
+from .wiring.review import ReviewWiring
+from .wiring.watch import WatchWiring
 from .worker import Worker
-
-#: Source repo root of this package, handed to postmortem and trace turns as the code
-#: location they may read.
-_CODE_ROOT = Path(__file__).resolve().parents[3]
 
 log = logging.getLogger(__name__)
 
-#: Local file tools a non-owner's DM turn does not get.
-_DM_LOCAL_FILE_TOOLS: frozenset[str] = frozenset({"Read", "Grep", "Glob"})
-
-#: Server-name fragments of a browser server. A DM turn gets no browser tool,
-#: reading ones included: the browser holds the owner's logins, and navigate
-#: or tabs moves it.
-_DM_BROWSER_MARKS: tuple[str, ...] = ("browser", "playwright")
-
-
-def _is_browser_tool(name: str) -> bool:
-    if not name.startswith("mcp__"):
-        return False
-    server, _, tool = name[len("mcp__"):].partition("__")
-    return any(mark in server for mark in _DM_BROWSER_MARKS) or tool.startswith("browser_")
-
-
-def dm_requirements(tools: ToolSelection) -> ExecutionRequirements:
-    """Strict, never downgraded: a DM reaches anyone in the workspace, so a
-    fallback engine that cannot hold the tool list must refuse rather than
-    run. read-only codex leaves file reads open (credentials, owner records)
-    and gemini enforces nothing. An allowlist asks for the server-scoped level,
-    which claude holds with MCP tools on the list; asking for exact would
-    block claude itself."""
-    restriction = tools.restriction
-    if restriction is ToolRestriction.EXACT_ALLOWLIST:
-        restriction = ToolRestriction.SERVER_SCOPED_ALLOWLIST
-    return ExecutionRequirements(
-        tool_restriction=restriction,
-        downgradable_axes=frozenset(),
-        policy=TOOL_ENFORCEMENT_STRICT,
-    )
+_T = TypeVar("_T")
 
 # One prompt file per channel mode, by naming convention — mode "agent_coach"
 # maps to prompts/prompt_agent_coach.md without needing a lookup table.
@@ -334,30 +268,6 @@ def mode_prompt_names(modes: Sequence[str] = KNOWN_MODES) -> dict[str, str]:
     return {mode: f"PROMPT_{mode.upper()}" for mode in modes}
 
 
-
-def _stuck_cause_text(status: RetryStatus) -> str:
-    """Explains, per cause, why catch-up for a channel can't finish.
-
-    An unreadable long thread keeps a channel on the retry list too, so
-    blaming an empty channel history would send the owner looking for a
-    Slack outage that isn't there.
-    """
-    if status.cause == StuckCause.UNREADABLE_THREAD:
-        return (
-            f"긴 스레드 {status.unreadable_threads}개를 끝까지 읽지 못했습니다.\n"
-            "중간 페이지를 읽다 실패했거나 읽을 수 있는 페이지 수 한도를 넘었습니다.\n"
-            "그 스레드에서 답을 기다리는 요청이 있어도 잡히지 않습니다.\n"
-            "끝까지 읽은 나머지 스레드는 이번 점검에 반영했습니다."
-        )
-    if status.cause == StuckCause.UNKNOWN_IDENTITY:
-        return (
-            "봇 자신의 사용자 정보를 확인하지 못해 부름 여부를 판정하지 못합니다.\n"
-            "그 채널에서 답을 기다리는 요청이 있어도 잡히지 않습니다."
-        )
-    return (
-        "슬랙이 채널 기록을 계속 빈 목록으로 돌려줍니다.\n"
-        "그 채널에서 답을 기다리는 요청이 있어도 잡히지 않습니다."
-    )
 
 class Application:
     """Builds and wires every component that makes up one bot."""
@@ -389,6 +299,7 @@ class Application:
         self._settings = base.override(profile.settings_override)
 
         self._plugins = tuple(plugins) if plugins is not None else self._load_plugins()
+        self._warn_unloaded_bundled_plugins()
         self._token_provider = token_provider or (lambda: "")
 
         self._database = database or Database(profile.paths.database)
@@ -487,6 +398,27 @@ class Application:
         self._watch_jobs: WatchJobQueue | None = None
         self._watch_results: WatchResultReader | None = None
         self._closed = False
+        # One reentrant lock for every lazy build: builders call other getters,
+        # and per-component locks taken in different orders would deadlock.
+        self._build_lock = threading.RLock()
+        self._watch = WatchWiring(self)
+        self._learning = LearningWiring(self)
+        self._dm = DmWiring(self)
+        self._review = ReviewWiring(self)
+        self._catchup_wiring = CatchupWiring(self)
+
+    def _once(self, attr: str, build: Callable[[], _T]) -> _T:
+        """The cached component in `attr`, built at most once even when
+        several threads ask for it first at the same time."""
+        value = getattr(self, attr)
+        if value is not None:
+            return cast(_T, value)
+        with self._build_lock:
+            value = getattr(self, attr)
+            if value is None:
+                value = build()
+                setattr(self, attr, value)
+            return cast(_T, value)
 
     @classmethod
     def from_profile(
@@ -505,9 +437,7 @@ class Application:
         """
         resolver = resolver or resolver_for(profile, env=env)
         if client is None:
-            from slack_sdk import WebClient  # lazy import so assembly tests don't need the SDK
-
-            client = WebClient(token=resolver.bot_token())
+            client = web_client(resolver.bot_token())
         kwargs.setdefault("token_provider", resolver.bot_token)
         if "owner_client" not in kwargs:
             kwargs["owner_client"] = owner_session_client(
@@ -521,10 +451,25 @@ class Application:
     def _load_plugins(self) -> tuple[BotPlugin, ...]:
         if not self._profile.plugins:
             return ()
-        result = PluginLoader().load(self._profile.plugins)
+        result = PluginLoader().load(self._profile.plugins, self._profile)
         for failure in result.failures:
             log.error("플러그인을 읽지 못했다: %s (%s)", failure.module_path, failure.reason)
         return result.plugins
+
+    def _warn_unloaded_bundled_plugins(self) -> None:
+        """A profile key whose prompt note lives in a bundled plugin the
+        profile did not list: the feature's grants still apply, but the turn
+        is never told how to use them."""
+        loaded = {plugin.name for plugin in self._plugins}
+        for key, configured, plugin in (
+            ("airflow_ctl", self._profile.airflow_ctl is not None, AirflowPlugin),
+            ("peer", self._profile.peer is not None, PeerRecoveryPlugin),
+        ):
+            if configured and plugin.name not in loaded:
+                log.warning(
+                    "프로필에 %s 가 있지만 plugins 에 %s 가 없어 그 안내가 프롬프트에 실리지 않는다",
+                    key, plugin.__module__,
+                )
 
     @staticmethod
     def _default_registry() -> EngineRegistry:
@@ -567,40 +512,40 @@ class Application:
 
     @property
     def engine(self) -> Engine:
-        """Wraps the primary engine in a FallbackEngine when a fallback is configured."""
-        if self._engine is None:
-            primary = self._registry.create(
-                self._profile.primary_engine.type, self._profile, self._settings
-            )
-            fallback_spec = self._profile.fallback_engine
-            runner = self.engine_runner
-            if fallback_spec is None:
-                self._engine = primary
-                self._invoker = DirectInvoker(
-                    runner, primary,
-                    notify=self._notify_owner if self._profile.owner_user_id else None,
-                )
-            else:
-                secondary = self._registry.create(fallback_spec.type, self._profile, self._settings)
-                fallback = FallbackEngine(
-                    primary,
-                    secondary,
-                    EngineSwitcher(self._profile.paths.engine_state),
-                    runner,
-                    # With no owner configured only the notice is skipped; the switch
-                    # itself still happens.
-                    notify=self._notify_owner if self._profile.owner_user_id else None,
-                )
-                self._engine = fallback
-                # Passing the runner directly would bypass this class's fallback-switch logic.
-                self._invoker = FallbackInvoker(fallback)
-        return self._engine
+        """Wraps the primary engine in a FallbackEngine when a fallback is configured.
+
+        The invoker is built in the same step, so the two always pair up."""
+        return self._once("_engine", self._build_engine)
+
+    def _build_engine(self) -> Engine:
+        primary = self._registry.create(
+            self._profile.primary_engine.type, self._profile, self._settings
+        )
+        fallback_spec = self._profile.fallback_engine
+        runner = self.engine_runner
+        notify = self._notify_owner if self._profile.owner_user_id else None
+        if fallback_spec is None:
+            self._invoker = DirectInvoker(runner, primary, notify=notify)
+            return primary
+        secondary = self._registry.create(fallback_spec.type, self._profile, self._settings)
+        fallback = FallbackEngine(
+            primary,
+            secondary,
+            EngineSwitcher(self._profile.paths.engine_state),
+            runner,
+            # With no owner configured only the notice is skipped; the switch
+            # itself still happens.
+            notify=notify,
+        )
+        # Passing the runner directly would bypass this class's fallback-switch logic.
+        self._invoker = FallbackInvoker(fallback)
+        return fallback
 
     @property
     def engine_invoker(self) -> EngineInvoker:
         """One step of engine execution; callers don't need to know whether a fallback is active."""
         if self._invoker is None:
-            # accessing .engine has the side effect of populating self._invoker
+            # building the engine builds its invoker
             _ = self.engine
         assert self._invoker is not None
         return self._invoker
@@ -616,13 +561,14 @@ class Application:
     def execution_policy(self) -> ExecutionPolicy:
         """One answer to 'what must the engine guarantee' for every caller
         that builds an EngineRequest outside the pipeline."""
-        if self._execution_policy is None:
-            self._execution_policy = ExecutionPolicy()
-        return self._execution_policy
+        def build() -> ExecutionPolicy:
+            return ExecutionPolicy()
+
+        return self._once("_execution_policy", build)
 
     @property
     def access_policy(self) -> AccessPolicy:
-        if self._access_policy is None:
+        def build() -> AccessPolicy:
             extensions = [e for p in self._plugins for e in p.access_extensions()]
             ledger_path = self._profile.delegation_ledger
             delegation = (
@@ -638,10 +584,11 @@ class Application:
                 )
                 if ledger_path is not None else None
             )
-            self._access_policy = AccessPolicy(
+            return AccessPolicy(
                 self._profile, self._channels, extensions, delegation=delegation,
             )
-        return self._access_policy
+
+        return self._once("_access_policy", build)
 
     @property
     def readable_dirs(self) -> tuple[Path, ...]:
@@ -660,9 +607,9 @@ class Application:
         )
 
     def tool_policy(self) -> ToolPolicy:
-        if self._tool_policy is None:
+        def build() -> ToolPolicy:
             extensions = [e for p in self._plugins for e in p.access_extensions()]
-            self._tool_policy = ToolPolicy(
+            return ToolPolicy(
                 self._settings.base_tools,
                 self._settings.owner_tools + owner_mcp_tool_patterns(self._profile.mcp_servers),
                 extensions,
@@ -672,18 +619,17 @@ class Application:
                 operator_tools=self._settings.operator_tools,
                 readonly_tools=self._settings.readonly_tools,
             )
-        return self._tool_policy
+
+        return self._once("_tool_policy", build)
 
     def _prompt_sections(self) -> list[PromptSection]:
         # Sections whose text depends only on the channel and the speaker's
-        # tier go first, the ones carrying per-thread or per-request values
-        # (speaker name, people, channel/thread_ts, watch run id, attachments)
-        # go last. The prompt cache reuses the longest identical prefix, so a
-        # thread_ts in the middle used to make every new thread rewrite the
-        # rest of the prompt. Knowledge is split the same
-        # way: documents every turn carries go early, the ones a request's
-        # `when:` words picked go after TurnTier. AirflowSection still follows
-        # AuthoritySection, and SilenceRuleSection stays the closing note.
+        # tier go before CacheBoundarySection; the ones carrying per-turn
+        # values (tier reach, watch run id, speaker name, people, thread_ts,
+        # attachments) go after it. The prompt cache reuses the longest
+        # identical prefix. Knowledge is split the same way: documents every
+        # turn carries go early, the ones a request's `when:` words picked go
+        # last. Plugin sections follow all of these.
         sections: list[PromptSection] = [
             PersonaSection(),
             KnowledgeSection(part="fixed"),
@@ -691,24 +637,22 @@ class Application:
             ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT),
             OwnerNoteSection(),
             GoalSection(),
-            SelfConfigSection(self._profile),
+            SelfConfigSection(self._profile, model_id_note=self._primary_engine_class().model_id_note),
             MemoryPathSection(self._profile),
-            PeerRecoverySection(self._profile.peer),
             SlackFormatSection(),
             ReviewFormatSection(),
             TrustedSection(),
             SensitiveGuardSection(),
             AuthoritySection(),
-            AirflowSection(),
             AdvisorSection(),
             AskSection(),
             WorkStyleSection(),
             FlowSection(enabled=self._settings.plan_flow),
-            TurnTierSection(),
-            # Fixed text first, then what changes per speaker, then what
-            # changes per request.
             WatchSection(),
             CacheBoundarySection(enabled=self._settings.system_prompt_split),
+            # The tier note's reach follows the tools this message unlocked.
+            TurnTierSection(),
+            WatchBackgroundSection(),
             AskerSection(peer_bot_ids=self._profile.controller_user_ids),
             PresentPeopleSection(),
             ThreadCoordsSection(),
@@ -809,8 +753,8 @@ class Application:
         return GuardPipeline(guards)
 
     def gateway(self) -> SlackGateway:
-        if self._gateway is None:
-            self._gateway = SlackGateway(
+        def build() -> SlackGateway:
+            gateway = SlackGateway(
                 self._client,
                 profile_name=self._profile.name,
                 # Without this the worker never learns about a reconnect,
@@ -820,8 +764,7 @@ class Application:
             if self._settings.secure_input and self._profile.owner_user_id:
                 from ..slack.secure_input import SecureInput
 
-                gateway = self._gateway
-                self._gateway.set_interactive_handler(
+                gateway.set_interactive_handler(
                     SecureInput(
                         self._client,
                         self._profile.owner_user_id,
@@ -830,7 +773,9 @@ class Application:
                         keychain_prefix=self._profile.name,
                     ).handle
                 )
-        return self._gateway
+            return gateway
+
+        return self._once("_gateway", build)
 
     def restart_guard_env(self) -> dict[str, str]:
         """What the self-restart guard needs to send a turn to the marker:
@@ -851,21 +796,23 @@ class Application:
         }
 
     def reactions(self) -> ReactionMarker:
-        if self._reactions is None:
-            self._reactions = ReactionMarker(self._client)
-        return self._reactions
+        def build() -> ReactionMarker:
+            return ReactionMarker(self._client)
+
+        return self._once("_reactions", build)
 
     def audit(self) -> AuditLog:
         """One instance shared by the pipeline and the publisher. Separate
         instances would split the same run across two jsonl handles."""
-        if self._audit is None:
-            self._audit = AuditLog(self._database, self._profile.paths.audit_log)
-        return self._audit
+        def build() -> AuditLog:
+            return AuditLog(self._database, self._profile.paths.audit_log)
+
+        return self._once("_audit", build)
 
     def publisher(self) -> MessagePublisher:
-        if self._publisher is None:
+        def build() -> MessagePublisher:
             blocks = BlockBuilder(self._profile.display_name)
-            self._publisher = MessagePublisher(
+            return MessagePublisher(
                 client=self._client,
                 settings=self._settings,
                 markdown=MarkdownConverter(),
@@ -876,7 +823,8 @@ class Application:
                 audit=self.audit().record,
                 backup_dir=self._profile.paths.format_originals,
             )
-        return self._publisher
+
+        return self._once("_publisher", build)
 
     def progress(self) -> ProgressCoordinator:
         """Progress display, built for every bot. Which channels actually get
@@ -884,8 +832,8 @@ class Application:
 
         The task card is primary and the rewrite sink is the fallback, so a
         workspace that rejects task_card still gets the plain step lines."""
-        if self._progress is None:
-            self._progress = ProgressCoordinator(
+        def build() -> ProgressCoordinator:
+            return ProgressCoordinator(
                 settings=self._settings,
                 sink_factory=lambda channel, thread_ts, _user: FallbackProgressSink(
                     lambda: SlackAgentStatusProgressSink(self._client, channel, thread_ts),
@@ -904,7 +852,8 @@ class Application:
                 log_dir=self._profile.paths.progress,
                 audit=self.audit().record,
             )
-        return self._progress
+
+        return self._once("_progress", build)
 
     def user_namer(self) -> UserNamer:
         """What to call a user id. Every place that shows a name shares this
@@ -914,14 +863,15 @@ class Application:
         The bot user ID it compares against is read per call, not here --
         resolving it during assembly would make wiring alone call Slack.
         """
-        if self._user_namer is None:
-            self._user_namer = UserNamer(
+        def build() -> UserNamer:
+            return UserNamer(
                 self._names,
                 identity=self.identity,
                 bot_display_name=self._profile.display_name,
                 owner_user_id=self._profile.owner_user_id,
             )
-        return self._user_namer
+
+        return self._once("_user_namer", build)
 
     def _transcript_builder(self, client: Any = None) -> TranscriptBuilder:
         return TranscriptBuilder(
@@ -966,12 +916,12 @@ class Application:
         """
         owner_transcript = owner_names = None
         if self._owner_client is not None:
-            owner_transcript = self._transcript_builder(self._owner_client)
-            if self._owner_channel_name_resolver is None:
-                self._owner_channel_name_resolver = ChannelNameResolver(
-                    self._owner_client, self._channel_display_name
-                )
-            owner_names = self._owner_channel_name_resolver
+            owner_client = self._owner_client
+            owner_transcript = self._transcript_builder(owner_client)
+            owner_names = self._once(
+                "_owner_channel_name_resolver",
+                lambda: ChannelNameResolver(owner_client, self._channel_display_name),
+            )
         return LinkedThreadNote(
             LinkedThreadReader(
                 self._transcript_builder(),
@@ -988,11 +938,12 @@ class Application:
         return getattr(config, "name", "") or ""
 
     def _channel_names(self) -> ChannelNameResolver:
-        if self._channel_name_resolver is None:
-            self._channel_name_resolver = ChannelNameResolver(
+        def build() -> ChannelNameResolver:
+            return ChannelNameResolver(
                 self._client, self._channel_display_name
             )
-        return self._channel_name_resolver
+
+        return self._once("_channel_name_resolver", build)
 
     def _history_port(self) -> SlackHistoryPort:
         return SlackHistoryPort(
@@ -1002,13 +953,14 @@ class Application:
         )
 
     def queue(self) -> SqliteJobQueue:
-        if self._queue is None:
-            self._queue = SqliteJobQueue(self._database)
-        return self._queue
+        def build() -> SqliteJobQueue:
+            return SqliteJobQueue(self._database)
+
+        return self._once("_queue", build)
 
     def pipeline(self) -> RequestPipeline:
-        if self._pipeline is None:
-            self._pipeline = RequestPipeline(
+        def build() -> RequestPipeline:
+            return RequestPipeline(
                 access_policy=self.access_policy,
                 transcript_builder=self._transcript_builder(),
                 prompt_composer=self._composer(),
@@ -1097,7 +1049,7 @@ class Application:
                     audit=self.audit().record,
                 ),
                 generated_images=SlackGeneratedImagePoster(
-                    self._client, codex_home_for=self._codex_home_for,
+                    self._client, image_home_for=self._image_home_for,
                     audit=self.audit().record,
                 ),
                 consumption=self.consumption,
@@ -1123,136 +1075,41 @@ class Application:
                     if self._profile.delegation_record is not None else None
                 ),
             )
-        return self._pipeline
+
+        return self._once("_pipeline", build)
 
     def response_archive(self) -> ResponseArchive:
         """Uses KST for both the date and clock — in UTC, anything posted after
         9pm KST would land in the next day's file and get missed by that
         day's learning batch.
         """
-        if self._response_archive is None:
-            self._response_archive = ResponseArchive(
+        def build() -> ResponseArchive:
+            return ResponseArchive(
                 self._profile.paths.responses, clock=lambda: datetime.now(KST),
             )
-        return self._response_archive
+
+        return self._once("_response_archive", build)
 
     def learning_batch(self) -> LearningBatch:
-        if self._learning_batch is None:
-            paths = self._profile.paths
-            archive = self.response_archive()
-            analyzer = ProposalAnalyzer(
-                self.engine_invoker,
-                model=self._settings.learning_model or None,
-                effort=self._settings.learning_effort,
-                workdir=self._profile.work_root,
-                bot_name=self._profile.display_name,
-                audit=self.audit().record,
-            )
-            self._learning_batch = LearningBatch(
-                archives=archive,
-                reactions=ReactionCollector(
-                    threads=self._history_port(),
-                    thread_timestamps=archive.thread_timestamps,
-                    channel_id_of=self._channel_id_of,
-                    limit=self._settings.learning_thread_reply_limit,
-                ),
-                builder=ProposalBuilder(analyzer),
-                store=self._proposal_store(),
-                progress=self._learning_progress_store(),
-                applier=LearningApplier(paths.learned, self._profile.display_name),
-                renderer=ProposalRenderer(),
-                notify=self._notify_admin,
-                clock=lambda: datetime.now(KST),
-                gate=LearningGate(self._learning_gate_policy()),
-                # Beside the progress files, not in the proposal directory:
-                # ProposalStore.latest() scans that one.
-                carry=CarryStore(self._learning_progress_store().directory / "carry.json"),
-            )
-        return self._learning_batch
+        return self._learning.batch()
 
     def _learning_gate_policy(self) -> GatePolicy:
-        """Gate thresholds; a max defer below 1 day falls back to the default,
-        since rejecting it would stop the worker from starting."""
-        defaults = RuntimeSettings()
-        max_days = self._settings.learning_max_defer_days
-        if max_days < 1:
-            log.warning(
-                "learning_max_defer_days 값이 1 미만이다(%s). %s 일로 되돌린다",
-                max_days, defaults.learning_max_defer_days,
-            )
-            max_days = defaults.learning_max_defer_days
-        return GatePolicy(min_entries=self._settings.learning_min_entries, max_defer_days=max_days)
-
-    def _channel_id_of(self, channel_name: str) -> str | None:
-        for channel_id, config in self._channels.all().items():
-            if config.name == channel_name:
-                return channel_id
-        # owner DM has no entry in the channel registry (it isn't a public
-        # channel), so it's pulled from the profile instead
-        if channel_name == "dm":
-            return self._profile.owner_dm or None
-        return None
+        return self._learning.gate_policy()
 
     def _learning_day_done(self, day: str) -> bool:
-        """Treats a day as done via the store's marker rather than by checking
-        for a proposal file — a day where the proposal saved but applying it
-        failed would otherwise never rerun.
-        """
-        return self._proposal_store().is_done(day)
+        return self._learning.day_done(day)
 
     def _learning_progress_store(self) -> ProgressStore:
-        if self._learning_progress is None:
-            # Its own directory: ProposalStore.latest() scans the proposal
-            # directory, and a progress file there read as a proposal.
-            self._learning_progress = ProgressStore(self._profile.paths.proposals / "progress")
-        return self._learning_progress
-
-    def _proposal_store(self) -> ProposalStore:
-        if self._proposals is None:
-            self._proposals = ProposalStore(self._profile.paths.proposals)
-        return self._proposals
-
-    def _learning_run_hour(self) -> int:
-        """Learning start hour; falls back to the default when configured
-        out of [0, 23] — silently accepting an out-of-range value would mean
-        the schedule condition never fires.
-        """
-        hour = self._settings.learning_run_hour
-        if 0 <= hour <= 23:
-            return hour
-        fallback = RuntimeSettings().learning_run_hour
-        log.warning("learning_run_hour 값이 범위 밖이다(%s). %s 시로 되돌린다", hour, fallback)
-        return fallback
+        return self._learning.progress_store()
 
     def learning_schedule(self) -> DailyBatchSchedule:
-        return DailyBatchSchedule(
-            clock=lambda: datetime.now(KST),
-            run_hour=self._learning_run_hour(),
-            is_done=self._learning_day_done,
-            unsettled_days=self._learning_progress_store().unsettled_days,
-            is_waiting=self._learning_progress_store().is_waiting,
-        )
+        return self._learning.schedule()
 
     def _learning_batch_tick(self) -> None:
-        day = self.learning_schedule().due_day()
-        if day is None:
-            return
-        report = self.learning_batch().run(day)
-        if not report.ran:
-            log.info("%s 학습 배치를 건너뛰었다 : %s", day, report.reason)
-            return
-        log.info("%s 학습 배치를 마쳤다. 반영 %s, 알림 %s", day, dict(report.applied), report.notified)
+        self._learning.tick()
 
     def learning_batch_runner(self) -> PeriodicRunner:
-        """Ticks frequently, but the batch itself only runs once a day —
-        each tick just cheaply checks a completion marker; DailyBatchSchedule
-        owns the date logic.
-        """
-        return PeriodicRunner(
-            self._learning_batch_tick,
-            self._settings.learning_batch_interval_sec,
-            name="learning_batch",
-        )
+        return self._learning.runner()
 
     def stale_reclaim_runner(self, worker: Worker) -> PeriodicRunner:
         """Requeues jobs whose worker stopped sending heartbeats.
@@ -1291,9 +1148,10 @@ class Application:
         return f"pid:{os.getpid()}"
 
     def admin_claims(self) -> AdminClaims:
-        if self._admin_claims is None:
-            self._admin_claims = AdminClaims(self._database)
-        return self._admin_claims
+        def build() -> AdminClaims:
+            return AdminClaims(self._database)
+
+        return self._once("_admin_claims", build)
 
     def admin_claim_purge_runner(self) -> PeriodicRunner:
         """Closed claims are a dedup record, so they outlive the catch-up
@@ -1347,107 +1205,31 @@ class Application:
         self._epoch_purge_log.record(removed)
 
     def watch_jobs(self) -> WatchJobQueue:
-        # cached and shared so registration, checking, and status reporting all
-        # see the same instance — recreating it would work (storage is in the
-        # DB) but would hide which paths touch it
-        if self._watch_jobs is None:
-            self._watch_jobs = WatchJobQueue(self._database)
-        return self._watch_jobs
+        return self._watch.jobs()
 
     def watch_results(self) -> WatchResultReader:
-        """One reader for the whole bot. The directory is not workdir-relative,
-        so there is a single place for the prompt note, the reader and the
-        cleanup to agree on."""
-        if self._watch_results is None:
-            self._watch_results = WatchResultReader(self._profile.paths.watch_out)
-            self._watch_results.ensure_dir()
-        return self._watch_results
+        return self._watch.results()
 
     def thread_activity(self) -> SlackThreadActivity:
-        """The pre-post duplicate check's two reads. Shares identity and the
-        transcript builder with the rest of the bot so "did I already reply"
-        and "what was said" use the same self-detection and formatting."""
-        return SlackThreadActivity(
-            client=self._client,
-            identity=self.identity,
-            transcript=self._transcript_builder(),
-            settings=self._settings,
-        )
+        return self._watch.thread_activity()
 
     def watch_checker(self) -> WatchJobChecker:
-        # owner notification needs an owner to send to; the DM channel itself
-        # is resolved at send time (see owner_dm_channel)
-        return WatchJobChecker(
-            queue=self.watch_jobs(),
-            run_check=self._watch_run_check,
-            results=self.watch_results(),
-            publisher=self.publisher(),
-            channels=self._channels,
-            settings=self._settings,
-            reactions=self.reactions(),
-            notify_owner=self._notify_owner if self._profile.owner_user_id else None,
-            # checks/last_run are current state only. Without this there is no
-            # record that a watch ever ran.
-            audit=self.audit(),
-            # The pre-post duplicate check. Both collaborators together, or the
-            # check stays off and the report posts as always: the main answer
-            # could land in the gap between a check starting and its report
-            # posting, and both would reach the channel.
-            thread_activity=self.thread_activity(),
-            run_supersede_check=self._run_watch_supersede_check,
-            # The already-reported verdict, in its own tool-less turn: the
-            # thread text is not the registrant's, so it stays out of the
-            # check turn that has read tools.
-            run_reported_check=self._run_watch_reported_check,
-            # A question deleted between registration and report would leave
-            # the report in a thread that is no longer the asker's.
-            origin_alive=SlackOriginAliveChecker(self._client),
-            # Reports point at the registering message, not the condition text.
-            permalink=SlackPermalinks(self._client).permalink,
-            # A failed watch of the owner queues one follow-up work turn here.
-            job_queue=self.queue(),
-            owner_user_id=self._profile.owner_user_id,
-        )
+        return self._watch.checker()
 
     def watch_result_cleanup_runner(self) -> PeriodicRunner:
-        # A run_id is issued per request, so work started without a watch tag --
-        # or whose registration failed -- leaves result files nobody reads.
-        # No completion path passes those, so this is the only trigger.
-        return PeriodicRunner(
-            self._watch_result_cleanup_tick,
-            self._settings.watch_result_cleanup_interval_sec,
-            name="watch_result_cleanup",
-        )
-
-    def _watch_result_cleanup_tick(self) -> None:
-        removed = self.watch_results().cleanup(
-            older_than_sec=self._settings.watch_result_retain_sec
-        )
-        self._watch_result_log.record(removed)
+        return self._watch.result_cleanup_runner()
 
     def watch_runner(self, hold: Callable[[], bool] | None = None) -> PeriodicRunner:
-        # without this runner, watch jobs get registered but never checked.
-        # `hold` skips a tick: a check is an engine turn outside the claim
-        # loop, and one started after an apply request is cut by the restart.
-        check = self.watch_checker().check_once
-
-        def tick() -> None:
-            if hold is None or not hold():
-                check()
-
-        return PeriodicRunner(
-            tick,
-            self._settings.watch_check_interval_sec,
-            name="watch_jobs",
-        )
+        return self._watch.runner(hold)
 
     def pending_report(self) -> PendingReportStore:
-        if self._pending_report is None:
-            self._pending_report = PendingReportStore(
+        def build() -> PendingReportStore:
+            return PendingReportStore(
                 path=self._profile.state_dir / "pending_report.json",
                 sender=self._post_admin_or_owner,
             )
-        return self._pending_report
+
+        return self._once("_pending_report", build)
 
     def pending_report_runner(self) -> PeriodicRunner:
         # retries on a timer rather than only at startup — a report saved
@@ -1468,10 +1250,12 @@ class Application:
             return self._owner_dm_channel
         if not self._profile.owner_user_id:
             return ""
-        response = self._client.conversations_open(users=self._profile.owner_user_id)
-        channel = ((response or {}).get("channel") or {}).get("id") or ""
-        self._owner_dm_channel = str(channel)
-        return self._owner_dm_channel
+        with self._build_lock:
+            if not self._owner_dm_channel:
+                response = self._client.conversations_open(users=self._profile.owner_user_id)
+                channel = ((response or {}).get("channel") or {}).get("id") or ""
+                self._owner_dm_channel = str(channel)
+            return self._owner_dm_channel
 
     def _post_owner_dm(self, text: str) -> None:
         channel = self.owner_dm_channel()
@@ -1515,146 +1299,15 @@ class Application:
         return self._notify_owner(text)
 
     def _watch_run_check(self, job: WatchJob, outcome: WatchOutcome) -> EngineResponse:
-        """Runs the check with a fresh session ID — the check happens well
-        after registration, so the original conversation session may have
-        expired, and resuming a dead session would just fail. Trust level is
-        carried over from registration; downgrading it here would break
-        lookups for jobs registered under owner trust.
-        """
-        principal = Principal(
-            user_id=_watch_owner_id(job, self._profile.owner_user_id),
-            channel=job.channel,
-            trust=job.trust,
-            is_direct_message=is_direct_message_channel(job.channel),
-        )
-        config = self._channels.get(job.channel)
-        workdir = _watch_workdir(job, config, self._profile.work_root)
-        결과파일 = self.watch_results().path_for(job.run_id)
-        prompt = watch_check_prompt(job.condition, outcome, str(결과파일) if 결과파일 else "")
-        # The runner posts to any other thread the condition names; say so,
-        # or the read-only turn reports that it lacked the right.
-        prompt += extra_targets_note(extra_report_targets(job))
-        # The turn has no shell, so the runner reads the process list for it.
-        prompt += process_snapshot_note(
-            job.condition,
-            own_pid_files=(self._profile.state_dir / "worker.pid", self._profile.state_dir / "ingress.pid"),
-            registered_at=job.created_at,
-        )
-        watch_tools = ToolSelection.from_names(
-            self.tool_policy().tool_list_for(
-                principal, prompt=prompt, readonly=True, skills_enabled=False,
-            ),
-            lookups=self.tool_policy().lookups_for(principal, readonly=True),
-        )
-        request = EngineRequest(
-            prompt=prompt,
-            system_prompt="",
-            # Left empty on purpose: the engine that ends up running this
-            # check mints one in its own format.
-            session_id=None,
-            resume=False,
-            model=self.access_policy.model_for(principal),
-            effort=self.access_policy.effort_for(principal),
-            workdir=workdir,
-            # readonly: the check only looks. Owner extras and Skill would let
-            # this turn start new work, which `watch_check_prompt` forbids.
-            # An empty list is not a ban -- it is the absence of one, so
-            # nothing would be closed.
-            tools=watch_tools,
-            requirements=self.execution_policy.requirements_for(
-                config=config, tools=watch_tools,
-            ),
-            # This check turn belongs to one watch run. Without it the audit
-            # cannot say which watch a capability record came from.
-            request_id=f"watch-{job.id}-{job.run_id}",
-            readable_dirs=self.readable_dirs,
-            trust_level=job.trust,
-            # readonly tools, so the readonly tier: without it the check turn
-            # has no tier note and no tier in its audit.
-            turn_tier=TurnTier.READONLY.value,
-        )
-        return self.engine_invoker.invoke(
-            self._with_watch_prompt(request, principal, config, prompt),
-            CallOrigin.BACKGROUND,
-        )
-
-    def _with_watch_prompt(
-        self, request: EngineRequest, principal: Principal,
-        config: ChannelConfig | None, prompt: str,
-    ) -> EngineRequest:
-        reads_only, acting = turn_reach(self.engine, request)
-        return replace(request, system_prompt=self._composer().compose(CompositionContext(
-            principal=principal,
-            prompt=prompt,
-            channel_mode=config.mode if config else "default",
-            channel_slug=slug_for(principal.channel, config),
-            is_rich=channel_is_rich(config),
-            chat_level=config.chat if config else "normal",
-            # This turn only looks: the registration guidance would tell it how
-            # to start new work, which watch_check_prompt forbids.
-            watch_check=True,
-            turn_tier=request.turn_tier,
-            turn_reads_only=reads_only,
-            turn_acting_tools=acting,
-        )))
+        return self._watch.run_check(job, outcome)
 
     def _run_watch_supersede_check(
         self, job: WatchJob, transcript: str, draft: str
     ) -> EngineResponse:
-        """The verdict turn for the pre-post duplicate check. Pure judgment:
-        the transcript and the draft are both in the prompt, so this turn
-        reads nothing and writes nothing -- it only answers with one tag. No
-        tools for that reason, which also keeps it from starting new work the
-        way `watch_check_prompt` forbids for the check turn next to it.
-        """
-        return self._run_watch_verdict(
-            job, watch_supersede_prompt(job.condition, transcript, draft),
-            f"watch-supersede-{job.id}-{job.run_id}",
-        )
+        return self._watch.run_supersede_check(job, transcript, draft)
 
     def _run_watch_reported_check(self, job: WatchJob, transcript: str) -> EngineResponse:
-        """The already-reported verdict before a check, tool-less for the same
-        reason as the duplicate check: the transcript is anyone's text."""
-        return self._run_watch_verdict(
-            job, watch_already_reported_prompt(job.condition, transcript),
-            f"watch-reported-{job.id}-{job.run_id}",
-        )
-
-    def _run_watch_verdict(self, job: WatchJob, prompt: str, request_id: str) -> EngineResponse:
-        principal = Principal(
-            user_id=_watch_owner_id(job, self._profile.owner_user_id),
-            channel=job.channel,
-            trust=job.trust,
-            is_direct_message=is_direct_message_channel(job.channel),
-        )
-        config = self._channels.get(job.channel)
-        workdir = _watch_workdir(job, config, self._profile.work_root)
-        # forbid_all, not from_names([]): no names means unrestricted, which
-        # handed a non-owner job's thread to a turn with every tool open.
-        no_tools = ToolSelection.forbid_all()
-        request = EngineRequest(
-            prompt=prompt,
-            system_prompt="",
-            session_id=None,
-            resume=False,
-            model=self.access_policy.model_for(principal),
-            effort=self.access_policy.effort_for(principal),
-            workdir=workdir,
-            tools=no_tools,
-            requirements=self.execution_policy.requirements_for(
-                config=config, tools=no_tools,
-            ),
-            request_id=request_id,
-            readable_dirs=self.readable_dirs,
-            trust_level=job.trust,
-            turn_tier=TurnTier.READONLY.value,
-        )
-        # Same composition as the check turn: registration guidance would tell
-        # it how to start new work, which this judgment turn has no business doing.
-        return self.engine_invoker.invoke(
-            self._with_watch_prompt(request, principal, config, prompt),
-            CallOrigin.BACKGROUND,
-        )
+        return self._watch.run_reported_check(job, transcript)
 
     def mark_shutting_down(self) -> None:
         # without this flag, anything reading the state file can't tell a
@@ -1692,22 +1345,7 @@ class Application:
         )
 
     def _catchup(self) -> CatchupService:
-        # cached — this object holds unfinished channels and retry counts;
-        # rebuilding it each round would empty that state and make the retry
-        # interval always look like the first round
-        if self._catchup_service is None:
-            self._catchup_service = CatchupService(
-                history=self._history_port(),
-                gate=ResponseGate(),
-                notices=self._notices,
-                settings=self._settings,
-                identity=self.identity,
-                attachments=self.attachments(),
-                is_bot=self._bot_users.is_bot,
-                bot_user_of=self._bot_users.user_of_bot,
-                peer_limiter=self._peer_exchange,
-            )
-        return self._catchup_service
+        return self._catchup_wiring.service()
 
     def concurrency_slots(self) -> ConcurrencySlots:
         """The one cap the worker's requests and the reviews share.
@@ -1801,168 +1439,28 @@ class Application:
         return TurnResult(ok=response.ok, body=response.body, tool_calls=calls)
 
     def dm_reply_service(self) -> DmReplyService | None:
-        """None unless `dm_reply` is on and an owner is set: without an owner
-        nobody would see the full copy of what a colleague was told."""
-        if not self._settings.dm_reply or not self._profile.owner_user_id:
-            return None
-        if self._dm_reply is None:
-            notice_log = UnregisteredNoticeLog(self._profile.paths.unregistered_channels)
-            self._dm_reply = DmReplyService(
-                run_turn=self._run_dm_turn,
-                post=lambda channel, text: self.publisher().post(channel, "", text, False),
-                audit=self.audit().record,
-                notices=self._notices,
-                daily_limit=self._settings.dm_daily_limit,
-                notify_owner=self._notify_owner,
-                slot=engine_slot(self.concurrency_slots(), self._settings.request_timeout_sec),
-                context=lambda user: notice_log.recent_context(user, self._channels.is_registered),
-                history=DmHistory(self._client),
-                probe_warn_at=self._settings.dm_probe_warn_at,
-            )
-        return self._dm_reply
+        return self._dm.reply_service()
 
     def _dm_reply_callback(self) -> Callable[[str, str, str], None] | None:
-        service = self.dm_reply_service()
-        return service.handle if service is not None else None
-
-    def _dm_attempt_logged(self) -> bool:
-        """Refused DMs are recorded instead of answered: `dm_reply` off,
-        `dm_attempt_log` on and an owner to report to."""
-        return (
-            not self._settings.dm_reply
-            and self._settings.dm_attempt_log
-            and bool(self._profile.owner_user_id)
-        )
+        return self._dm.reply_callback()
 
     def _dm_attempt_callback(self) -> Callable[[str, str, str], None] | None:
-        """A refused DM with replies off: recorded when `dm_attempt_log` is on,
-        answered with the profile's `dm_off_notice` when it has one. Without
-        the notice the person gets nothing back and takes the bot for broken."""
-        if self._settings.dm_reply:
-            return None
-        logged = self._dm_attempt_logged()
-        notice = self._settings.dm_off_notice.strip()
-        if not logged and not notice:
-            return None
-        record = self.audit().record if logged else None
-        client = self._client
-
-        def attempt(channel: str, user: str, text: str) -> None:
-            notified = False
-            if notice:
-                try:
-                    client.chat_postMessage(channel=channel, text=notice, unfurl_links=False)
-                    notified = True
-                except Exception:  # the attempt is still recorded
-                    log.exception("DM 응대 꺼짐 안내를 보내지 못했다 : %s", user)
-            if record is not None:
-                record(
-                    IncidentKind.DM_ATTEMPT, user=user, channel=channel, question=text,
-                    notified=notified,
-                )
-
-        return attempt
+        return self._dm.attempt_callback()
 
     def dm_turn_tools(self, user: str, channel: str) -> ToolSelection:
-        """The read-only selection a non-owner's DM turn gets: the lookup
-        bundle and read-only MCP tools, no Skill, no browser tool, no bare
-        write tool. Read, Grep and Glob are dropped: the local files hold the
-        owner's own records. Nothing left is a ban, never an open turn."""
-        principal = Principal(
-            user_id=user, channel=channel, trust=TrustLevel.GENERAL, is_direct_message=True,
-        )
-        policy = self.tool_policy()
-        names = [
-            name for name in policy.tool_list_for(principal, readonly=True)
-            if name not in _DM_LOCAL_FILE_TOOLS and not _is_browser_tool(name)
-        ]
-        if not names:
-            return ToolSelection.forbid_all()
-        return ToolSelection.from_names(names, lookups=policy.lookups_for(principal, readonly=True))
+        return self._dm.turn_tools(user, channel)
 
     def dm_reply_system(self) -> str:
-        """The DM guide plus the guards every non-owner turn carries
-        (SensitiveGuardSection, NEVER_DISCLOSE). Appended after the guide, so
-        a profile's dm_reply.md replaces the guide but cannot drop a guard; a
-        missing guard file raises as in PromptComposer."""
-        guide = load_prompt(
-            self._profile.paths.prompts, REPLY_FILE, DEFAULT_REPLY_SYSTEM, self._profile.display_name,
-        )
-        library = self._prompt_library()
-        return "\n\n".join((
-            guide, library.text("SENSITIVE_GUARD").strip(), library.text("NEVER_DISCLOSE").strip(),
-        ))
-
-    def _dm_workdir(self) -> Path:
-        # Empty on purpose: the turn has no business with any bot file.
-        workdir = self._profile.paths.root / "dm-work"
-        workdir.mkdir(parents=True, exist_ok=True)
-        return workdir
+        return self._dm.reply_system()
 
     def _run_dm_turn(self, prompt: str) -> EngineResponse:
-        # The DM channel is not needed by the turn; the tool list is the same
-        # for every non-owner DM.
-        tools = self.dm_turn_tools("", "D")
-        return self.engine_invoker.invoke(EngineRequest(
-            prompt=prompt,
-            system_prompt=self.dm_reply_system(),
-            # No session: every DM starts clean and leaves nothing to resume.
-            session_id=None,
-            resume=False,
-            model=self._settings.dm_model or None,
-            effort=DEFAULT_EFFORT,
-            workdir=self._dm_workdir(),
-            tools=tools,
-            requirements=dm_requirements(tools),
-            trust_level=TrustLevel.GENERAL,
-            request_id=f"dm-{time.time():.6f}",
-        ))
+        return self._dm.run_turn(prompt)
 
     def _run_dm_report_turn(self, prompt: str) -> EngineResponse:
-        tools = ToolSelection.forbid_all()
-        return self.engine_invoker.invoke(EngineRequest(
-            prompt=prompt,
-            system_prompt=load_prompt(
-                self._profile.paths.prompts, REPORT_FILE, DEFAULT_REPORT_SYSTEM,
-                self._profile.display_name,
-            ),
-            session_id=None,
-            resume=False,
-            model=self._settings.dm_model or None,
-            effort=DEFAULT_EFFORT,
-            workdir=self._dm_workdir(),
-            tools=tools,
-            requirements=self.execution_policy.requirements_for(config=None, tools=tools),
-            # GENERAL: the prompt carries colleagues' DM text, untrusted like
-            # every other Slack input a background turn reads.
-            trust_level=TrustLevel.GENERAL,
-            request_id=f"dm-report-{time.time():.6f}",
-        ), CallOrigin.BACKGROUND)
+        return self._dm.run_report_turn(prompt)
 
     def dm_report_runners(self) -> list[PeriodicRunner]:
-        """The daily DM report as a background job on the worker, so its
-        engine call waits for the same slots as requests. Empty unless DM
-        replies are on, or attempts are recorded with replies off."""
-        attempts_only = self._dm_attempt_logged()
-        if self.dm_reply_service() is None and not attempts_only:
-            return []
-        report = DmDailyReport(
-            rows=self.audit().rows_between,
-            run_turn=self._run_dm_report_turn,
-            notify_owner=self._notify_admin,
-            audit=self.audit().record,
-            notices=self._notices,
-            state_path=self._profile.paths.root / "dm_daily_report.json",
-            run_hour=self._settings.dm_report_hour,
-            skip_empty=attempts_only,
-        )
-        job = BackgroundJob(
-            name="dm_daily_report", run=report.tick,
-            interval_sec=self._settings.dm_report_interval_sec,
-        )
-        return [background_job_runner(
-            "core:dm_daily_report", job, self.concurrency_slots(), self._settings.request_timeout_sec,
-        )]
+        return self._dm.report_runners()
 
     def worker(self, worker_id: str = "worker") -> Worker:
         # unlike the other components here, a new Worker is created on every
@@ -2025,16 +1523,15 @@ class Application:
         """Profile plugins plus the core modules built on the same hooks:
         the welcome. Kept out of `plugins`, which lists what the profile
         loaded."""
-        if self._welcome is None:
-            self._welcome = WelcomePlugin(self._channels, self.welcome_service)
-        return (*self._plugins, self._welcome)
+        welcome = self._once("_welcome", lambda: WelcomePlugin(self._channels, self.welcome_service))
+        return (*self._plugins, welcome)
 
     def welcome_service(self) -> WelcomeService:
         """A read-only turn: it looks the joiner up and writes one post; the
         post itself goes through the publisher. Owner tools cut to the
         read-only set, but the general model and effort: any joiner starts
         one."""
-        if self._welcome_service is None:
+        def build() -> WelcomeService:
             owner = Principal(
                 user_id=self._profile.owner_user_id, channel="",
                 trust=TrustLevel.OWNER, is_direct_message=False,
@@ -2050,7 +1547,7 @@ class Application:
             )
             self._welcome_caller = caller
             library = PromptLibrary(self._profile.paths.prompts)
-            self._welcome_service = WelcomeService(
+            return WelcomeService(
                 store=WelcomeStore(self._database),
                 client=self._client,
                 channels=self._channels,
@@ -2060,13 +1557,14 @@ class Application:
                 self_user_id=lambda: self.identity.user_id,
                 audit=self.audit().record,
             )
-        return self._welcome_service
+
+        return self._once("_welcome_service", build)
 
     def _admin_admission(self) -> AdminAdmission:
         """Built once and shared: the socket path and catch-up have to reach
         the same decision, and two instances would drift."""
-        if self._admin is None:
-            self._admin = AdminAdmission(
+        def build() -> AdminAdmission:
+            return AdminAdmission(
                 router=self._admin_router(),
                 context_builder=self._admin_context,
                 reply=self._reply,
@@ -2074,7 +1572,8 @@ class Application:
                 claims=self.admin_claims(),
                 owner=self._claim_owner,
             )
-        return self._admin
+
+        return self._once("_admin", build)
 
     def _admin_context(self, ctx: RequestContext) -> AdminContext:
         return AdminContext(
@@ -2122,10 +1621,10 @@ class Application:
         self._client.chat_postMessage(channel=target, text=text, unfurl_links=False)
 
     def ingress(self) -> IngressService:
-        if self._ingress is None:
+        def build() -> IngressService:
             spawner = ThreadTaskSpawner()
             reactions = self.reactions()
-            self._ingress = IngressService(
+            return IngressService(
                 listener=EventListener(
                     client=self._client,
                     channel_registry=self._channels,
@@ -2207,7 +1706,8 @@ class Application:
                     prompts=self._profile.agent_prompts,
                 ),
             )
-        return self._ingress
+
+        return self._once("_ingress", build)
 
     def _download(self, url: str, token: str) -> DownloadResult:
         """Matches the signature AttachmentStore expects.
@@ -2222,280 +1722,27 @@ class Application:
         return frozenset(self.review_tasks())
 
     def review_ledger(self) -> ReviewLedger:
-        if self._review_ledger_instance is None:
-            self._review_ledger_instance = ReviewLedger(
-                self._database,
-                # A review calls the engine up to twice (the retry for a missing
-                # separator); anything shorter re-runs a review already in progress.
-                stale_after_sec=self._settings.request_timeout_sec * 2,
-            )
-        return self._review_ledger_instance
+        return self._review.ledger()
 
     def stale_review_reporter(self) -> StaleReviewReporter:
-        return StaleReviewReporter(
-            self.review_ledger(),
-            ReviewPublisher(self.publisher()),
-            self._profile.troubleshoot_channel,
-        )
+        return self._review.stale_reporter()
 
     def stale_review_runner(self) -> PeriodicRunner:
-        # Once at startup is not enough: a restart is not the only thing that can
-        # interrupt a review.
-        return PeriodicRunner(
-            self.stale_review_reporter().sweep,
-            self._settings.stale_review_sweep_interval_sec,
-            name="stale_review",
-        )
+        return self._review.stale_runner()
 
     def review_tasks(self) -> dict[str, ReviewTask]:
-        if self._review_tasks is None:
-            shared = {
-                "ledger": self.review_ledger(),
-                "message_lookup": SlackMessageLookup(self._client),
-                "transcript": ThreadTranscriptPort(self._transcript_builder()),
-                "answer_finder": AnswerRecordFinder(self._database),
-                "reactions": self.reactions(),
-                "permalinks": SlackPermalinks(self._client),
-                "publisher": ReviewPublisher(self.publisher()),
-                "troubleshoot_channel": self._profile.troubleshoot_channel,
-                "owner_only_channels": self._settings.owner_only_channels,
-                # Same cap as worker requests. Only a review past the permission and
-                # ledger checks waits for a slot; a refused reaction takes none.
-                "slots": self.concurrency_slots(),
-                "slot_wait_sec": self._settings.request_timeout_sec,
-                # Without a display, a running review and a dead one look the same.
-                "progress": ReviewProgressDisplay(self.progress(), self._channels),
-                "audit": self.audit(),
-                # Same reporter as the request path, with only the threshold swapped
-                # for the review one.
-                "slow_reporter": self._slow_reporter(
-                    self._settings.override(
-                        {"slow_report_sec": self._settings.review_slow_report_sec}
-                    )
-                ),
-            }
-            paths = self._profile.paths
-            owner_name = self._names.resolve(self._profile.owner_user_id)
-            self._review_tasks = {
-                POSTMORTEM_EMOJI: PostmortemTask(
-                    bot_display_name=self._profile.display_name,
-                    code_dir=str(_CODE_ROOT),
-                    persona_dir=str(paths.persona),
-                    engine=self._review_engine(postmortem=True),
-                    **shared,
-                ),
-                DEBUG_TRACE_EMOJI: DebugTraceTask(
-                    bot_display_name=self._profile.display_name,
-                    code_dir=str(_CODE_ROOT),
-                    persona_dir=str(paths.persona),
-                    owner_display_name=owner_name,
-                    engine=self._review_engine(debug_trace=True),
-                    **shared,
-                ),
-                FORMAT_REVIEW_EMOJI: FormatReviewTask(
-                    bot_display_name=self._profile.display_name,
-                    persona_dir=str(paths.persona),
-                    prompts_dir=str(paths.prompts),
-                    rewrite_command=self.rewrite_command(),
-                    rewriter=self.publisher(),
-                    engine=self._review_engine(format_review=True),
-                    **shared,
-                ),
-            }
-        return self._review_tasks
+        return self._review.tasks()
 
     def rewrite_command(self) -> str:
-        """The command the format review runs to correct the message it flagged.
-
-        Assembled here because the interpreter and the profile are deployment
-        facts the review package has no way to know. `sys.executable` rather
-        than "python3" — the engine subprocess inherits a PATH that need not
-        have this venv on it, and a different interpreter wouldn't have the
-        package installed. `--profile-dir` is pinned to the directory this
-        profile was actually loaded from; the default search order depends on
-        an env var the subprocess may not carry.
-        """
-        parts = [
-            shlex.quote(sys.executable), "-m", "slack_cli_agent.cli", "rewrite",
-            "--profile", shlex.quote(self._profile.name),
-        ]
-        source = self._profile.source_file
-        if source is not None:
-            parts += ["--profile-dir", shlex.quote(str(source.parent))]
-        return " ".join(parts)
+        return self._review.rewrite_command()
 
     def _review_engine(
         self, *, postmortem: bool = False, debug_trace: bool = False, format_review: bool = False
     ) -> ReviewEngineCaller:
-        """One caller per review kind: each carries its own *_NOTE.
-
-        The review prompts say "follow the format in the system prompt", so an
-        empty system prompt left the engine with no format, no "do not modify"
-        rule and no persona.
-        """
-        channel = self._profile.troubleshoot_channel
-        principal = Principal(
-            user_id=self._profile.owner_user_id,
-            channel=channel,
-            trust=TrustLevel.OWNER,
-            is_direct_message=is_direct_message_channel(channel),
-        )
-        # ReviewEngineCaller passes no tools, so a review runs unrestricted as
-        # the owner; the tier says that rather than readonly.
-        # Worked out per call like model below: review_tasks() is cached, and
-        # a value fixed here would miss a channels.json edit until a restart.
-        review_tools = ToolSelection.unrestricted()
-
-        # A non-owner's review runs with that person's read-only tools,
-        # so its tier and reach are worked out from the requester and the
-        # tools the turn actually got, not from the owner's.
-        def tier(
-            reviewer: Principal | None = None, tools: ToolSelection = review_tools,
-        ) -> str:
-            who = reviewer or principal
-            return turn_tier(
-                who, self._channels.get(channel),
-                full_authority=self.access_policy.is_full_authority(who),
-                readonly=not tools.can_act,
-            ).value
-
-        def system_prompt(
-            prompt: str, reviewer: Principal = principal, tools: ToolSelection | None = None,
-        ) -> str:
-            # The owner turn's reach note names the tools the adapter will hand
-            # it: a format review gets owner_format_tools, not unrestricted.
-            if tools is None:
-                tools = owner_format_tools(prompt) if format_review else review_tools
-            config = self._channels.get(channel)
-            reads_only, acting = turn_reach(self.engine, EngineRequest(
-                prompt=prompt, system_prompt="", session_id=None, resume=False,
-                model=None, effort="", workdir=self._profile.work_root,
-                tools=tools, trust_level=reviewer.trust,
-            ))
-            return self._composer().compose(CompositionContext(
-                principal=reviewer,
-                # The review prompt carries the transcript; its words pick the
-                # topic knowledge.
-                prompt=prompt,
-                channel_mode=config.mode if config else "default",
-                channel_slug=slug_for(channel, config),
-                # channel is left empty on purpose: a review turn has no thread
-                # of its own, so ThreadCoordsSection would print an empty
-                # thread_ts and an upload would land at the channel top level.
-                is_rich=channel_is_rich(config),
-                chat_level=config.chat if config else "normal",
-                authority_granted=self.access_policy.is_full_authority(reviewer),
-                # Same rule as an owner turn on the normal path (pipeline.py
-                # _compose_system_prompt), so a review sees the domain facts
-                # the reviewed conversation saw.
-                include_domain=_domain_applies(
-                    config.workdir if config else None, Path.home()
-                ),
-                postmortem=postmortem,
-                debug_trace=debug_trace,
-                format_review=format_review,
-                turn_tier=tier(reviewer, tools),
-                turn_reads_only=reads_only,
-                turn_acting_tools=acting,
-            ))
-
-        def scoped(requester: Principal, prompt: str) -> tuple[ToolSelection, str]:
-            """A non-owner's review turn: this person's read-only tools, on Claude and Codex alike.
-
-            A format review's correction comes back in the reply and
-            FormatReviewTask writes it to the flagged message, so this turn
-            needs no rewrite grant of its own. The system prompt is composed
-            for this person, so the owner's guidance does not reach their turn.
-            """
-            policy = self.tool_policy()
-            names = list(policy.tool_list_for(requester, prompt=prompt, readonly=True))
-            tools = ToolSelection.from_names(
-                names, lookups=policy.lookups_for(requester, readonly=True),
-            )
-            reviewer = replace(
-                requester, channel=channel, is_direct_message=is_direct_message_channel(channel),
-            )
-            return tools, system_prompt(prompt, reviewer, tools)
-
-        def owner_format_tools(prompt: str) -> ToolSelection:
-            """The owner's format review turn.
-
-            An unrestricted selection names no tools to claude, which then
-            refuses Write, the rewrite Bash and every Slack lookup, so the
-            correction the prompt asks for never runs. Hence the owner's
-            read-only tools plus what the fix itself needs: Write for the
-            correction file and the rewrite command, not a bare Bash. Each
-            is added only when the owner's own turn already has the bare tool,
-            so a profile that keeps Write or Bash from its owner does not get
-            them back through a reaction."""
-            policy = self.tool_policy()
-            owner_turn = policy.tool_list_for(principal, prompt=prompt)
-            names = list(policy.tool_list_for(principal, prompt=prompt, readonly=True))
-            for needs, grant in (
-                ("Write", "Write"), ("Bash", f"Bash({self.rewrite_command()}:*)"),
-            ):
-                if needs in owner_turn and grant not in names:
-                    names.append(grant)
-            return ToolSelection.from_names(
-                names, lookups=policy.lookups_for(principal, readonly=True),
-            )
-
-        return ReviewEngineCaller(
-            # passing the runner directly here would also skip fallback-switch handling
-            invoker=self.engine_invoker,
-            profile=self._profile,
-            workdir=self._profile.work_root,
-            system_prompt=system_prompt,
-            scoped=scoped,
-            owner_tools=owner_format_tools if format_review else None,
-            # The same read paths a normal turn gets, plus the code root: a review is
-            # told the code lives there, and persona/knowledge are symlinks whose
-            # targets would otherwise be outside every allowed path.
-            readable_dirs=(*self.readable_dirs, _CODE_ROOT),
-            tools=review_tools,
-            turn_tier=tier,
-            # Only a postmortem has its own model; trace and format reviews follow the
-            # report channel's usual rules. Chosen per call, since review_tasks() is
-            # cached and a value fixed here would miss a config edit until a restart.
-            model=(
-                self._profile.primary_engine.model_for_postmortem if postmortem
-                else lambda: self.access_policy.model_for(principal)
-            ),
-        )
+        return self._review.engine(postmortem=postmortem, debug_trace=debug_trace, format_review=format_review)
 
     def on_reaction(self, emoji: str, channel: str, ts: str, by_user: str) -> None:
-        """Catches and logs review-task failures instead of propagating —
-        otherwise one bad review event would block all future ones, and a
-        swallowed failure would look identical to one that was never triggered.
-        """
-        task = self.review_tasks().get(emoji)
-        if task is None:
-            return
-        # A review is a full engine turn, so anyone adding the emoji repeatedly spends
-        # that: owner and the channel's trusted_users only. `accepts_request` on top of
-        # trust, since trust alone let a DM entry in the channel file hand a non-owner a
-        # conversation a normal request would have been refused in.
-        principal = self.access_policy.principal_for(channel, by_user)
-        if principal.trust is TrustLevel.GENERAL or not self.access_policy.accepts_request(
-            principal
-        ):
-            log.info("점검 권한이 없다 : %s %s:%s %s", emoji, channel, ts, by_user)
-            return
-        config = self._channels.get(channel)
-        try:
-            task.run(
-                ReviewTarget(
-                    channel=channel,
-                    ts=ts,
-                    by_user=by_user,
-                    channel_name=getattr(config, "name", "") or channel,
-                    rich=channel_is_rich(config),
-                    # The review runs at this person's level, not the owner's.
-                    requester=principal,
-                )
-            )
-        except Exception:
-            log.exception("점검 실패: %s %s:%s", emoji, channel, ts)
+        self._review.on_reaction(emoji, channel, ts, by_user)
 
     def _turn_tool_names(self, engine: str, session_id: str) -> tuple[str, ...] | None:
         """Tools the turn called; only the Claude reader can tell, others give None."""
@@ -2616,20 +1863,31 @@ class Application:
         spec = self._engine_spec_for(engine)
         name = spec.type if spec is not None else engine
         reader = self._transcript_reader_cache.get(name)
-        if reader is None:
-            reader = self._transcript_readers.create(name, self._profile.work_root, spec=spec)
-            self._transcript_reader_cache[name] = reader
-        return reader
+        if reader is not None:
+            return reader
+        with self._build_lock:
+            reader = self._transcript_reader_cache.get(name)
+            if reader is None:
+                reader = self._transcript_readers.create(name, self._profile.work_root, spec=spec)
+                self._transcript_reader_cache[name] = reader
+            return reader
 
-    def _codex_home_for(self, engine: str) -> Path | None:
-        """CODEX_HOME of the slot that answered, None for a non-codex engine.
-
-        A spec without home_dir runs codex under its own default, ~/.codex.
-        """
+    def _image_home_for(self, engine: str) -> Path | None:
+        """Home of the slot that answered when its engine writes generated
+        images there, else None. A spec without home_dir runs the engine under
+        its default home."""
         spec = self._engine_spec_for(engine)
-        if spec is None or spec.type != "codex":
+        cls = self._registry.engine_class(spec.type) if spec is not None else None
+        if spec is None or cls is None or not cls.writes_generated_images:
             return None
-        return spec.home_dir if spec.home_dir is not None else Path.home() / ".codex"
+        if spec.home_dir is not None:
+            return spec.home_dir
+        return Path.home() / cls.default_home if cls.default_home else None
+
+    def _primary_engine_class(self) -> type[Engine]:
+        """Engine's own declarations for the primary slot; the base class's
+        defaults for a type nothing registered."""
+        return self._registry.engine_class(self._profile.primary_engine.type) or Engine
 
     def _engine_spec_for(self, engine: str) -> EngineSpec | None:
         """None for a name in neither slot. The registry then hands back an empty
@@ -2678,13 +1936,14 @@ class Application:
         Slack call, tying pre-startup checks to the network. Cached so the
         periodic refresher and direct calls write through the same instance.
         """
-        if self._roster_builder is None:
-            self._roster_builder = RosterBuilder(
+        def build() -> RosterBuilder:
+            return RosterBuilder(
                 self._client,
                 self._profile.roster_file,
                 handle_pattern=self._settings.roster_handle_pattern,
             )
-        return self._roster_builder
+
+        return self._once("_roster_builder", build)
 
     def roster_refresher(self) -> PeriodicRunner:
         """Doesn't start itself. Ingress and worker processes assemble the
@@ -2693,13 +1952,14 @@ class Application:
         call, not assembly's. Cached so the instance that gets started is
         the one that gets stopped, or stop() would leave an earlier thread running.
         """
-        if self._roster_refresher is None:
-            self._roster_refresher = PeriodicRunner(
+        def build() -> PeriodicRunner:
+            return PeriodicRunner(
                 self.roster_builder().refresh,
                 self._settings.roster_refresh_sec,
                 name="roster",
             )
-        return self._roster_refresher
+
+        return self._once("_roster_refresher", build)
 
     def owner_only_audit_runner(self) -> PeriodicRunner:
         """소유자 전용 선언과 실제 멤버가 어긋나는지 본다. ingress 에만 둔다 -
@@ -2772,12 +2032,13 @@ class Application:
         Attaches to both slack_sdk and slack_bolt loggers since SlackGateway
         takes an injected connector and could be wired to either.
         """
-        if self._connection_watch is None:
+        def build() -> SocketErrorWatch:
             watch = SocketErrorWatch()
             for name in SOCKET_LOGGERS:
                 logging.getLogger(name).addHandler(watch)
-            self._connection_watch = watch
-        return self._connection_watch
+            return watch
+
+        return self._once("_connection_watch", build)
 
     def health_monitor(self, restart: Callable[[str], None]) -> HealthMonitor:
         # restart isn't performed here — killing the process is a real side
@@ -2795,26 +2056,28 @@ class Application:
         tick, because it tracks its down-since timestamp internally —
         recreating it would make a recovered connection look like it never went down.
         """
-        if self._health_runner is None:
+        def build() -> PeriodicRunner:
             monitor = self.health_monitor(restart)
-            self._health_runner = PeriodicRunner(
+            return PeriodicRunner(
                 monitor.check,
                 self._settings.health_interval_sec,
                 name="health",
             )
-        return self._health_runner
+
+        return self._once("_health_runner", build)
 
     def attachments(self) -> AttachmentStore:
         # cached so ingress and the cleanup runner share the same store —
         # otherwise they could point at different directories, and an
         # anonymous instance would give cleanup nothing to reference
-        if self._attachments is None:
-            self._attachments = AttachmentStore(
+        def build() -> AttachmentStore:
+            return AttachmentStore(
                 attach_dir=self._profile.attach_dir,
                 token_provider=self._token_provider,
                 downloader=self._download,
             )
-        return self._attachments
+
+        return self._once("_attachments", build)
 
     def attachment_cleanup_runner(self) -> PeriodicRunner:
         # without this, downloaded attachments accumulate forever
@@ -2828,65 +2091,26 @@ class Application:
         self._attachment_log.record(self.attachments().cleanup())
 
     def catchup_retry_runner(self, worker: Worker) -> PeriodicRunner:
-        # Slack returning an empty channel history is usually transient —
-        # without a retry, requests from that window never get picked up by any path
-        return PeriodicRunner(
-            lambda: self._catchup_retry_tick(worker),
-            self._settings.catchup_retry_interval_sec,
-            name="catchup_retry",
-        )
+        return self._catchup_wiring.retry_runner(worker)
 
     def connection_epochs(self) -> SqliteConnectionEpochs:
         """One ledger per process: the liveness-write interval is instance
         state, so extra instances would multiply the writes."""
-        if self._connection_epochs is None:
+        def build() -> SqliteConnectionEpochs:
             # Wall clock on purpose: this ledger is read by another process,
             # and self._clock is monotonic, whose origin differs per process.
-            self._connection_epochs = SqliteConnectionEpochs(self._database)
-        return self._connection_epochs
+            return SqliteConnectionEpochs(self._database)
+
+        return self._once("_connection_epochs", build)
 
     def connection_catchup_coordinator(self, worker: Worker) -> ConnectionCatchupCoordinator:
-        return ConnectionCatchupCoordinator(
-            store=self.connection_epochs(),
-            catch_up=lambda window: self._connection_catchup(worker, window),
-            settings=self._settings,
-            owner=worker.worker_id,
-        )
+        return self._catchup_wiring.connection_coordinator(worker)
 
     def connection_catchup_runner(self, worker: Worker) -> PeriodicRunner:
-        """Makes a socket reconnect trigger catch-up.
-
-        The OutageTracker behind catchup_retry_runner only sees Web API
-        reachability from this process, which stays fine while the ingress
-        socket is down.
-        """
-        return PeriodicRunner(
-            self.connection_catchup_coordinator(worker).tick,
-            self._settings.connection_catchup_interval_sec,
-            name="connection_catchup",
-        )
-
-    def _connection_catchup(self, worker: Worker, window: float) -> None:
-        report = worker.catch_up(self.channel_ids(), window_sec=window)
-        log.info("소켓 재연결 캐치업: 다시 처리한 요청 %d건", len(report.missed))
+        return self._catchup_wiring.connection_runner(worker)
 
     def startup_catchup_runner(self, worker: Worker) -> PeriodicRunner:
-        """Sweeps once at start and once more after the freshness grace period.
-
-        The interval is that grace plus a margin, so the second pass sees the
-        mentions the first one skipped for being too recent.
-
-        The first pass runs as soon as the runner starts, on its own thread.
-        This is the only startup sweep: sweeping before the worker's claim
-        loop instead would hold the first claim back.
-        """
-        catchup = StartupCatchup(lambda: self._startup_catchup_tick(worker))
-        return PeriodicRunner(
-            catchup.tick,
-            self._settings.catchup_grace_sec + 5,
-            name="startup_catchup",
-            initial_delay_sec=0.0,
-        )
+        return self._catchup_wiring.startup_runner(worker)
 
     def channel_join_runner(self) -> PeriodicRunner:
         """Joins the `"join": true` channels once at start.
@@ -2901,122 +2125,11 @@ class Application:
         )
         return PeriodicRunner(once.tick, 3600.0, name="channel_join")
 
-    def _startup_catchup_tick(self, worker: Worker) -> None:
-        report = worker.catch_up(self.channel_ids())
-        log.info("기동 캐치업: 다시 처리한 요청 %d건", len(report.missed))
-
     def outage_tracker(self) -> OutageTracker:
-        # cached — recreating it each tick would lose the previous result
-        # needed to detect a recovery
-        if self._outage_tracker is None:
-            self._outage_tracker = OutageTracker(reachable=self._slack_reachable, now=self._clock)
-        return self._outage_tracker
-
-    def _recovery_window_sec(self, outage_sec: float) -> float:
-        """Widens the catch-up window to cover the outage, plus a margin for
-        detection lag. Capped so one pass can't end up re-reading days of
-        channel history.
-        """
-        return min(
-            max(self._settings.catchup_window_sec, outage_sec + 600),
-            self._settings.catchup_max_window_sec,
-        )
-
-    def _report_recovery(
-        self,
-        outage_sec: float,
-        recovered: int,
-        *,
-        catchup_failed: bool = False,
-        network_outage_sec: float | None = None,
-    ) -> None:
-        # reports the recovered count explicitly — otherwise zero recovered
-        # messages would look the same as catch-up never having run
-        broken = broken_mcp_servers(self._profile.mcp_servers)
-        lines = [
-            "*연결 복구*",
-            "",
-            f"- 끊긴 시간 : {outage_sec / 60:.0f}분",
-            f"- 복구 시각 : {datetime.now(KST).strftime('%m-%d %H:%M:%S')} KST",
-        ]
-        if catchup_failed:
-            # Zero recovered and "catch-up itself failed" are different states; shown
-            # as the former, an operator reads the gap as swept.
-            lines.append("- 캐치업 실패 : 끊긴 구간의 요청을 회수하지 못했습니다")
-        else:
-            lines.append(f"- 캐치업으로 처리한 요청 : {recovered}건")
-        lines.append(
-            f"- MCP 서버 : {'전부 정상' if not broken else f'{len(broken)}개 이상 기동 실패'}"
-        )
-        if broken:
-            lines += ["", "*기동하지 못하는 MCP 서버*"]
-            lines += [f"- {name}" for name in broken]
-            lines += ["", "도구가 빠진 채로 답하게 됩니다. 확인이 필요합니다."]
-        if network_outage_sec is not None:
-            # A sustained outage below the socket (DNS/Wi-Fi) is a different fault from
-            # a Slack API blip: the process is alive while name resolution or routing
-            # is gone, so the fact and its duration are reported on their own line.
-            lines += [
-                "",
-                assemble_recovery_report(
-                    reason="소켓 아래 계층(DNS/Wi-Fi)까지 닿지 않는 네트워크 수준 장애로 보입니다. "
-                    "이름해석·경로를 확인해 주세요.",
-                    now=self._clock(),
-                    network_outage_sec=network_outage_sec,
-                ),
-            ]
-        self._notify_owner("\n".join(lines))
+        return self._catchup_wiring.outage_tracker()
 
     def _catchup_retry_tick(self, worker: Worker) -> None:
-        outage_sec = self.outage_tracker().check()
-        if outage_sec is not None:
-            # A report left unsent during a restart is most often the restart
-            # announcement itself, which failed because the socket was unstable
-            # -- exactly the instability this recovery resolves. Flush it now, in the
-            # same tick, instead of leaving it for the independent pending_report
-            # runner, which would hold it for up to its own interval.
-            self.pending_report().flush()
-            # events during the outage never re-arrive via the socket, so we
-            # must catch up now or lose them permanently
-            log.info("슬랙 연결이 돌아왔다. 끊긴 시간 %.0f초", outage_sec)
-            # check() already flipped the tracker back to healthy, so this
-            # recovery can never be re-detected. The owner notification must
-            # go out even if catch-up throws — otherwise a catch_up exception
-            # swallows the only signal that the outage happened at all.
-            # An outage that outlasts capture_after_sec is past a transient API blip
-            # and most likely network-level (DNS/Wi-Fi). Flag it so the recovery report
-            # names that layer; a short blip stays a plain reconnect.
-            network_outage_sec = (
-                outage_sec
-                if self._network_escalation.needs_capture(
-                    elapsed_sec=outage_sec, already_captured=False
-                )
-                else None
-            )
-            try:
-                report = worker.catch_up(
-                    self.channel_ids(), window_sec=self._recovery_window_sec(outage_sec)
-                )
-            except Exception:
-                log.exception("복구 캐치업 실패")
-                self._report_recovery(
-                    outage_sec, 0, catchup_failed=True, network_outage_sec=network_outage_sec
-                )
-            else:
-                self._report_recovery(
-                    outage_sec, len(report.missed), network_outage_sec=network_outage_sec
-                )
-
-        for status in worker.retry_catchup():
-            if not status.alert:
-                continue
-            # silently retrying forever would hide a channel stuck for hours from anyone
-            self._notify_owner(
-                "*캐치업을 오래 마치지 못하고 있습니다*\n\n"
-                f"- 채널 : {status.channel}\n"
-                f"- {status.stuck_sec / 60:.0f}분째입니다\n\n"
-                f"{_stuck_cause_text(status)}"
-            )
+        self._catchup_wiring.retry_tick(worker)
 
     def ingress_services(self, restart: Callable[[str], None]) -> ServiceGroup:
         """Health check only runs here since the socket connection lives only
@@ -3090,13 +2203,14 @@ class Application:
         # shared by every component that needs is-self-message checks —
         # building it per-component would multiply the API calls and let one
         # failure produce an inconsistent verdict
-        if self._identity is None:
-            self._identity = SlackBotIdentity(
+        def build() -> BotIdentity:
+            return SlackBotIdentity(
                 self._client,
                 clock=self._clock,
                 retry_interval_sec=self._settings.identity_retry_interval_sec,
             )
-        return self._identity
+
+        return self._once("_identity", build)
 
     def _is_self_message(self, msg: Any) -> bool:
         return self.identity.is_self(msg)
@@ -3115,23 +2229,3 @@ class Application:
                 logging.getLogger(name).removeHandler(self._connection_watch)
         self._database.close()
 
-
-def _watch_workdir(job: WatchJob, config: ChannelConfig | None, work_root: Path) -> Path:
-    """Where the check turn runs.
-
-    The registration-time directory wins: the work being watched left its
-    result there, and the channel config may have moved since. A row with no
-    recorded directory falls back.
-    """
-    if job.workdir:
-        return Path(job.workdir)
-    if config and config.workdir:
-        return config.workdir.resolve()
-    return work_root.resolve()
-
-
-def _watch_owner_id(job: WatchJob, owner_user_id: str) -> str:
-    """OWNER 감시의 확인 턴을 돌릴 사람. 등록한 사람이 남아 있으면 그 ID 이고, 기록이 없으면 주 소유자 ID 다."""
-    if job.trust is not TrustLevel.OWNER:
-        return ""
-    return str((job.extra or {}).get("user") or owner_user_id)

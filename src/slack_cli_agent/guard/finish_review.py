@@ -28,6 +28,8 @@ themselves are trivial to unit test without a transcript file on disk.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import json
 import os
 import re
@@ -42,16 +44,13 @@ from typing import Any
 
 from slack_cli_agent.core.markers import ASK_TAG, strip_control_tags
 from slack_cli_agent.guard import pending_ledger as _ledger
+from slack_cli_agent.guard import review_rules as rules
+from slack_cli_agent.guard import vocab
+from slack_cli_agent.guard.hookkit import STOP_HOOK_FEEDBACK_PREFIX, is_human_input, rows_since_human_input
 from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 from slack_cli_agent.guard.pretool.plan_gate import intake_view
 
 HOOK_SCRIPT = Path(__file__).resolve()
-
-#: Claude Code re-injects a blocked Stop hook's own `reason` text as a
-#: synthetic user turn prefixed with this string. Without skipping it,
-#: every block would look like a fresh human message and reset turn
-#: boundaries / block counting on every single block.
-STOP_HOOK_FEEDBACK_PREFIX = "Stop hook feedback"
 
 _TAG_LINE = re.compile(r"^\s*\[\[[^\]]*\]\]\s*$")
 #: Quoted spans are usually a reply *naming* a forbidden phrase ("the banned
@@ -115,6 +114,7 @@ class Finding:
     name: str
     detail: str
     guidance: str
+    mode: str = rules.MODE_BLOCK
 
 
 def _message_text(entry: Mapping[str, object]) -> str:
@@ -129,32 +129,6 @@ def _message_text(entry: Mapping[str, object]) -> str:
             if isinstance(block, Mapping) and block.get("type") == "text"
         )
     return ""
-
-
-def rows_since_last_human_input(rows: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """Rows from (and including) the last real human text input onward.
-
-    A Stop hook's own previous block feedback is also recorded as a `user`
-    row (see `STOP_HOOK_FEEDBACK_PREFIX`) and is skipped so it doesn't look
-    like a new turn boundary.
-    """
-    start = 0
-    for i, entry in enumerate(rows):
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, Mapping) else None
-        is_text_user_row = entry.get("type") == "user" and (
-            isinstance(content, str)
-            or (
-                isinstance(content, list)
-                and any(isinstance(block, Mapping) and block.get("type") == "text" for block in content)
-            )
-        )
-        if not is_text_user_row:
-            continue
-        if _message_text(entry).lstrip().startswith(STOP_HOOK_FEEDBACK_PREFIX):
-            continue
-        start = i
-    return list(rows[start:])
 
 
 def _last_assistant_text(rows: Sequence[Mapping[str, object]]) -> str:
@@ -212,18 +186,10 @@ def turn_from_transcript_rows(
     carries one (Claude Code's Stop event provides it); otherwise this
     falls back to scanning the transcript itself.
     """
-    this_turn = rows_since_last_human_input(rows)
+    this_turn = rows_since_human_input(rows)
     answer = last_assistant_message if last_assistant_message is not None else _last_assistant_text(this_turn)
     if not user_prompt:
-        user_prompt = next(
-            (
-                _message_text(entry)
-                for entry in this_turn
-                if entry.get("type") == "user"
-                and not _message_text(entry).lstrip().startswith(STOP_HOOK_FEEDBACK_PREFIX)
-            ),
-            "",
-        )
+        user_prompt = next((_message_text(entry) for entry in this_turn if is_human_input(entry)), "")
     return Turn(
         answer=answer or "",
         user_prompt=user_prompt,
@@ -243,21 +209,6 @@ def _input_blob(input_mapping: Mapping[str, object]) -> str:
         return str(input_mapping)
 
 
-_OFFER_RE = re.compile(
-    r"(원하시면|원하면|필요하시면|필요하면|궁금하면|궁금하시면|말씀 주시면|말씀해 주시면|알려주시면|알려주면)[^\n]*?"
-    r"(볼게요|드릴게요|할게요|하겠습니다|드리겠습니다|보겠습니다|이어서|확인해|조사해|파볼"
-    r"|말씀해\s*주세요|말씀\s*주세요|답함|답하겠|조회함|조회해|확인함|알려드림|정리함)"
-    r"|(더|이어서|추가로|바로)[^\n]{0,20}?(확인|조사|살펴|파|찾아|조회)\S*\s*(볼까요|드릴까요|할까요)"
-    r"|(돌려|집계해|확인해|조회해|찾아|살펴|분석해|대조해|재\s?볼|모으면|모아\s?보면)"
-    r"[^\n]{0,6}?(볼\s?수\s?있어요|볼\s?수\s?있습니다|잴\s?수도\s?있어요|잴\s?수\s?있어요"
-    # 명사형 요약체 답("~볼 수 있음")도 같은 제안형 마무리로 본다
-    r"|볼\s?수\s?있음|잴\s?수\s?있음)"
-    # 승인 요청형과 이월형 마무리를 같은 제안형으로 본다
-    r"|(진행|반영|적용|시작|수정|처리)\s?(해도|할지|할까)[^\n]{0,15}(확인\s?필요|여부|말씀|알려|물어)"
-    r"|다음\s?(턴|번)에\s?(이어서|진행|처리|마저)"
-)
-
-
 def offer(turn: Turn) -> str | None:
     """The offending line, if the answer's last two lines hand the next,
     reversible step to a human instead of taking it. `[[ASK]]` means this
@@ -267,78 +218,26 @@ def offer(turn: Turn) -> str | None:
         return None
     lines = [line for line in answer.splitlines() if line.strip() and not _TAG_LINE.match(line)]
     for line in lines[-2:]:
-        if _OFFER_RE.search(_QUOTED.sub("", line)):
+        if rules.OFFER_RE.search(_QUOTED.sub("", line)):
             return line.strip()
     return None
 
 
-#: Work that waits for a person: deletion, an external send, cost, a production
-#: change, or an explicit approval step such as a final submit button.
-_APPROVAL_WORK_RE = re.compile(
-    r"삭제|지우|지울|제거|폐기|drop\b|truncate|발송|전송|보내|보낼|메일|문자|공지|게시|결제|구매|주문|비용|과금|유료|요금"
-    r"|운영|프로덕션|production|prod\b|배포|재기동|재시작|머지|merge|해지|환불|송금|이체|승인|finish|버튼|제출"
-    r"|되돌릴\s?수\s?없|되돌리기\s?어려|복구하기\s?어려|비가역",
-    re.IGNORECASE,
-)
-#: The act itself, not a mention: "배포 상태" names a thing to look up, "배포 뒤"
-#: and "메일을 보내" name work that waits for approval.
-_APPROVAL_ACT_RE = re.compile(
-    r"(?:삭제|제거|폐기|발송|전송|결제|구매|주문|배포|재기동|재시작|머지|해지|환불|송금|이체|제출|게시|과금)"
-    r"(?:을|를)?\s?(?:하|해|한|할|시|뒤|후|전|승인|대기)"
-    r"|보내|보낼|지우|지울|승인|버튼|finish|비용이\s?(?:발생|들)|운영\s?(?:반영|변경|적용)",
-    re.IGNORECASE,
-)
-_READ_ASK_RE = re.compile(
-    r"(?:확인|조회|조사|살펴|찾아|알아|점검|검토|분석|대조|열어|읽어|들여다)\S{0,4}\s?"
-    r"(?:볼까요|드릴까요|할까요|봐도\s?될까요)"
-)
-_CHECK_NEEDED_RE = re.compile(r"(?:확인|조회|검증|점검)(?:이|가)?\s?필요(?:합니다|해요|함|하다)")
-_CHECK_NEEDED_BY_OTHER_RE = re.compile(r"님|팀|담당")
-_ON_REQUEST_RE = re.compile(
-    r"(?:원하시면|원하면|필요하시면|필요하면|말씀\s?주시면|말씀해\s?주시면)[^\n]*?(?:겠습니다|겠어요|게요|겠음)"
-)
-#: "끝났는지 확인되지 않았습니다" reports a completion state the bot could
-#: have looked up itself, so it counts as a skipped check too.
-_UNCHECKED_RE = re.compile(
-    r"아직[^\n.]{0,20}?(?:(?:확인|조회|검증|점검|대조|테스트|시험)(?:은|는|을|를)?\s?(?:하지|해\s?보지)"
-    r"|보지|돌리지|돌려\s?보지|열지|읽지)\s?(?:않았(?!던)|않음|않은|못했(?!던)|못함|못한)"
-    r"|(?:확인|조회|검증)(?:하지|해\s?보지)\s?(?:않았(?!던|다고|다는|으면|다면)|않음)"
-    r"|(?:확인|조회|검증)(?:은|는|을|를)?\s?(?:아직\s?)?안\s?(?:했|함|해\s?봤)"
-    r"|(?:끝났|됐|되었|반영됐|완료됐|돌았|살아\s?있)는지\s?(?:는\s?)?(?:확인|파악)(?:이|이\s?)?\s?(?:되지|안\s?)\s?(?:않았|됐|됩니다|않습니다)"
-)
-#: "the server did not check the certificate" describes a system or another
-#: person, not a step the bot skipped.
-_UNCHECKED_OTHER_SUBJECT_RE = re.compile(
-    r"(?:코드|스크립트|서비스|DAG|앱|서버|훅|시스템|함수|클라이언트|님|사용자|담당자|고객|팀)(?:이|가|은|는|께서)\s"
-)
-_HANGUL_BASE = 0xAC00
-_HANGUL_FINALS = 28
-_FINAL_RIEUL = 8
-#: "-ㄹ까요" endings that wonder aloud instead of asking the person to decide.
-_RHETORICAL_STEMS = ("일", "럴", "있을", "없을", "했을", "였을", "됐을", "도와드릴")
-_NONE_LEFT_RE = re.compile(r"없(?:습니다|어요|음|다)")
-_WATCH_TAG_RE = re.compile(r"\[\[WATCH:")
-
-
-#: "왜 그랬을까요", "뭐 먹을까요" ask an open question, not leave to act.
-_OPEN_QUESTION_RE = re.compile(r"(?:^|\s)(?:왜|뭐|무엇|무슨|어디|어디서|언제|누가|누구|어느|어떤)(?:\s|$|를|을|가|이|에)")
-
-
-def _asks_to_proceed(line: str) -> str | None:
+def _asks_to_proceed(line: str, rhetorical: tuple[str, ...] = rules.RHETORICAL_STEMS) -> str | None:
     """The "-ㄹ까요" question in `line`, if it asks the person whether to act."""
     for match in re.finditer(r"([가-힣]+)까요", line):
-        if _OPEN_QUESTION_RE.search(line[: match.start()]):
+        if rules.OPEN_QUESTION_RE.search(line[: match.start()]):
             continue
         stem = match.group(1)
-        if (ord(stem[-1]) - _HANGUL_BASE) % _HANGUL_FINALS != _FINAL_RIEUL:
+        if (ord(stem[-1]) - rules.HANGUL_BASE) % rules.HANGUL_FINALS != rules.FINAL_RIEUL:
             continue
-        if stem.endswith(_RHETORICAL_STEMS):
+        if stem.endswith(rhetorical):
             continue
         return match.group(0)
     return None
 
 
-def deferred(turn: Turn) -> str | None:
+def deferred(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     """The offending line, if the answer hands a check or a reversible next
     step back to the person instead of doing it this turn.
 
@@ -355,34 +254,30 @@ def deferred(turn: Turn) -> str | None:
         _QUOTED.sub("", line) for line in answer.splitlines() if line.strip() and not _TAG_LINE.match(line)
     ]
     asked = _ledger.has_ask(answer)
-    approval_wait = asked and bool(_APPROVAL_ACT_RE.search("\n".join(lines)))
-    if not approval_wait and not _WATCH_TAG_RE.search(answer):
+    approval_wait = asked and bool(rules.APPROVAL_ACT_RE.search("\n".join(lines)))
+    if not approval_wait and not rules.WATCH_TAG_RE.search(answer):
         for sentence in re.split(r"[.\n]", "\n".join(lines)):
-            match = _UNCHECKED_RE.search(sentence)
-            if not match or _NONE_LEFT_RE.search(sentence[match.end():]):
+            match = rules.UNCHECKED_RE.search(sentence)
+            if not match or rules.NONE_LEFT_RE.search(sentence[match.end():]):
                 continue
-            if not _UNCHECKED_OTHER_SUBJECT_RE.search(sentence) and not _APPROVAL_ACT_RE.search(sentence):
+            if not rules.UNCHECKED_OTHER_SUBJECT_RE.search(sentence) and not rules.APPROVAL_ACT_RE.search(sentence):
                 return sentence.strip()[:120]
     ending = lines[-2:]
     for line in ending:
-        if _APPROVAL_ACT_RE.search(line):
+        if rules.APPROVAL_ACT_RE.search(line):
             continue
-        if _READ_ASK_RE.search(line):
+        if rules.READ_ASK_RE.search(line):
             return line.strip()
-        if _CHECK_NEEDED_RE.search(line) and not _CHECK_NEEDED_BY_OTHER_RE.search(line):
+        if rules.CHECK_NEEDED_RE.search(line) and not vocab.OTHER_OWNER_RE.search(line):
             return line.strip()
-        if not asked and _ON_REQUEST_RE.search(line):
+        if not asked and rules.ON_REQUEST_RE.search(line):
             return line.strip()
-    if turn.is_owner_turn and not asked and not _APPROVAL_WORK_RE.search("\n".join(lines[-3:])):
+    rhetorical = rules.RHETORICAL_STEMS + _state_lines(env, RHETORICAL_STEMS_FILE)
+    if turn.is_owner_turn and not asked and not rules.APPROVAL_WORK_RE.search("\n".join(lines[-3:])):
         for line in ending:
-            if _asks_to_proceed(line):
+            if _asks_to_proceed(line, rhetorical):
                 return line.strip()
     return None
-
-
-#: "<이름>님 턴" names the person instead of the role. The owner is profile
-#: config, not a fixed person, so turn tiers are written as 오너 턴 / 요청자 턴.
-_NAMED_TURN_RE = re.compile(r"[가-힣A-Za-z]{2,10}님\s?(?:의\s?)?턴")
 
 
 def _owner_turn_re(env: Mapping[str, str]) -> re.Pattern[str] | None:
@@ -405,30 +300,71 @@ def named_turn(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
         if _TAG_LINE.match(line):
             continue
         bare = _QUOTED.sub("", line)
-        for pattern in (_NAMED_TURN_RE, owner_re):
+        for pattern in (rules.NAMED_TURN_RE, owner_re):
             hit = pattern.search(bare) if pattern else None
             if hit:
                 return hit.group(0)
     return None
 
 
-#: 폐기된 이름 목록은 프로필 데이터라 코드에 박지 않고 상태 디렉터리의
-#: retired_names.txt (한 줄에 하나, # 주석) 에서 읽는다.
-RETIRED_NAMES_FILE = "retired_names.txt"
+#: Organization values are profile data, so they live in the bot's state
+#: directory, one entry per line with `#` comments, and the package ships none.
 STATE_DIR_ENV = "SCA_STATE_DIR"
+#: Retired names the answer must not use (plain text).
+RETIRED_NAMES_FILE = "retired_names.txt"
+#: Codes that are names, not item positions, such as "S3" or "Q1" (a regex
+#: matching the whole code per line).
+NOT_ITEM_CODES_FILE = "not_item_codes.txt"
+#: Signs that a Bash command or a file tool looked at code, such as a
+#: checkout directory or a read wrapper (a regex per line).
+CODE_MARKERS_FILE = "code_markers.txt"
+#: Words that make an answer opening on them doc-centered (a regex per line).
+DOC_WORDS_FILE = "doc_words.txt"
+#: The bot's own "-ㄹ까요" set phrases that offer rather than ask (plain stems).
+RHETORICAL_STEMS_FILE = "rhetorical_stems.txt"
+
+
+@functools.lru_cache(maxsize=32)
+def _read_state_file(path: str, mtime_ns: int) -> tuple[str, ...]:
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    return tuple(s for s in (line.split("#", 1)[0].strip() for line in raw.splitlines()) if s)
+
+
+def _state_lines(env: Mapping[str, str] | None, name: str) -> tuple[str, ...]:
+    state = ((os.environ if env is None else env).get(STATE_DIR_ENV) or "").strip()
+    if not state:
+        return ()
+    path = Path(state) / name
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        return ()
+    return _read_state_file(str(path), mtime_ns)
+
+
+@functools.lru_cache(maxsize=32)
+def _alternation(lines: tuple[str, ...], flags: int) -> re.Pattern[str] | None:
+    parts: list[str] = []
+    for line in lines:
+        try:
+            re.compile(line)
+        except re.error:
+            continue
+        parts.append(f"(?:{line})")
+    return re.compile("|".join(parts), flags) if parts else None
+
+
+def _state_pattern(env: Mapping[str, str] | None, name: str, flags: int = 0) -> re.Pattern[str] | None:
+    """One regex matching any line of a state file; None when it is absent
+    or empty. A line that is not a valid regex is skipped."""
+    return _alternation(_state_lines(env, name), flags)
 
 
 def _retired_names(env: Mapping[str, str]) -> tuple[str, ...]:
-    state = (env.get(STATE_DIR_ENV) or "").strip()
-    if not state:
-        return ()
-    try:
-        raw = (Path(state) / RETIRED_NAMES_FILE).read_text(encoding="utf-8")
-    except OSError:
-        return ()
-    return tuple(
-        s for s in (line.split("#", 1)[0].strip() for line in raw.splitlines()) if s
-    )
+    return _state_lines(env, RETIRED_NAMES_FILE)
 
 
 def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
@@ -440,7 +376,7 @@ def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None
     if not names:
         return None
     asked = _current_request(turn.user_prompt).casefold()
-    body = "\n".join(l for l in answer.splitlines() if not _TAG_LINE.match(l)).casefold()
+    body = "\n".join(line for line in answer.splitlines() if not _TAG_LINE.match(line)).casefold()
     for name in names:
         key = name.casefold()
         if key in body and key not in asked:
@@ -448,33 +384,9 @@ def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None
     return None
 
 
-_ROW_TARGET_RE = re.compile(
-    r"\d+(?:\s?[-~]\s?\d+)?\s?(?:행|줄)"
-    r"(?:[^\n]{0,3}?(?:문구|원문|괄호|문장|표현|내용|구절|단락|항목)|\s?[\"“'])"
-)
-_DECISION_REQUEST_RE = re.compile(r"까요|주세요|주십시오|부탁드립니다|알려 ?주|정해 ?주")
-#: A count of rows or lines ("107줄 → 35줄", "13행 모두") is a size, not a position.
-_POSITION_RE = re.compile(
-    r"(?<![\d,·])(?<!→)(?<!→ )\d+(?:\s?[·,]\s?\d+)*\s?행"
-    r"(?!\s?(?:[은는이가을를]\s?)?(?:모두|전부|씩|짜리|중(?![가-힣])|이상|이하|→|\d+\s?열))"
-    r"|\d+\s?번\s?(?:항목|행|줄)|(?<![A-Za-z0-9])[A-Z]\d{1,2}(?![A-Za-z0-9])"
-)
-#: Not item codes: cloud/product names and quarter or heading labels.
-_NOT_ITEM_CODE_RE = re.compile(r"S3|Q[1-4]|H[12]|W\d+|K8|P[0-4]|A[3-5]|M[1-4]|L[47]|F1|V\d+|T[1-3]|C1|N1|X1")
-
-
-_REPLY_BY_POSITION_RE = re.compile(r"(?:행|항목)\s?번호별로|번호로\s?알려")
-_ITEM_CODE_RE = re.compile(r"[A-Z]\d{1,2}")
-#: Hangul words after a code that read as an action or particle, not a title.
-_NOT_TITLE_WORD_RE = re.compile(
-    r"(?:다음|지금|먼저|바로|우선|이어서|그대로|전부|모두|다시|같이)$"
-    r"|(?:으로|에서|까지|부터|[로에은는를을가이도만])$"
-)
-
-
 def _is_titled_code(text: str, match: re.Match[str]) -> bool:
     """A lone item code followed by its title names the item, so it is identifiable."""
-    if not _ITEM_CODE_RE.fullmatch(match.group(0)):
+    if not rules.ITEM_CODE_RE.fullmatch(match.group(0)):
         return False
     if re.search(r"[,·]\s*$", text[: match.start()]):
         return False
@@ -483,7 +395,7 @@ def _is_titled_code(text: str, match: re.Match[str]) -> bool:
         return False
     hit = re.match(r"(?:\.\s+|\s+)([가-힣]{2,})", tail)
     if hit:
-        return not _NOT_TITLE_WORD_RE.search(hit.group(1))
+        return not rules.NOT_TITLE_WORD_RE.search(hit.group(1))
     return bool(re.match(r"\.\s+[A-Za-z]{2,}|\s+[a-z][a-z0-9]*-[\w-]+", tail))
 
 
@@ -507,7 +419,7 @@ def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:
             pending_ask
             or ASK_TAG in line
             or core.endswith("?")
-            or bool(_DECISION_REQUEST_RE.search(line))
+            or bool(rules.DECISION_REQUEST_RE.search(line))
             or (line.startswith("**") and line.endswith("**") and "?" in line)
         )
         pending_ask = False
@@ -516,52 +428,35 @@ def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:
     return kept
 
 
-def position_ref(turn: Turn) -> str | None:
+def position_ref(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     """The phrase that points at a target by row, line, or item code.
 
-    The reader cannot open the file, so "row 55" or "B5" says nothing.
+    The reader cannot open the file, so "row 55" or "B5" says nothing. Codes
+    listed in NOT_ITEM_CODES_FILE are names, not positions.
     """
+    not_item_code = _state_pattern(env, NOT_ITEM_CODES_FILE)
     for line, is_question in _position_ref_lines(turn.answer):
         spans = [m.span() for m in _QUOTED.finditer(line)]
-        for match in _ROW_TARGET_RE.finditer(line):
+        for match in rules.ROW_TARGET_RE.finditer(line):
             if not any(start <= match.start() < end for start, end in spans):
                 return match.group(0)[:60]
         if not is_question:
             continue
         bare = _QUOTED.sub("", line)
-        for match in _POSITION_RE.finditer(bare):
-            if _NOT_ITEM_CODE_RE.fullmatch(match.group(0)):
+        for match in rules.POSITION_RE.finditer(bare):
+            if not_item_code is not None and not_item_code.fullmatch(match.group(0)):
                 continue
             if _is_titled_code(bare, match):
                 continue
             return match.group(0)[:60]
-        reply = _REPLY_BY_POSITION_RE.search(bare)
+        reply = rules.REPLY_BY_POSITION_RE.search(bare)
         if reply:
             return reply.group(0)[:60]
     return None
 
 
-_FIX_CLAIM_RE = re.compile(
-    r"재발\s?방지(?!\s?(?:를|가)?\s?(?:못|안|않|되지|하지|없))"
-    r"|재발[^.\n]{0,6}(?:막|차단|안 ?나)"
-    r"|해결(?:함|됨|했|되었|됐)"
-    r"|(?:막았|차단했|차단함|막음)"
-)
-_FIX_NEGATED_RE = re.compile(r"(?:막혀|막지|해결되지|해결 ?안|해결하지)\s?(?:있지 ?않|못|않|안)")
 _WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
-_BASH_WRITE_RE = re.compile(
-    r"(?<![<>&\d])>{1,2}(?!&)\s*[^\s&|;]+|\btee\b|\bsed\s+-i|\bcp\s|\bmv\s|\bchmod\s|\bln\s+-s|"
-    r"launchctl\s+(?:load|bootstrap)"
-)
 _DOC_PATH_RE = re.compile(r"/persona/|/knowledge/|/memory/|/prompts/|/wiki/|\.md\b")
-_FAIL_TARGET_RE = re.compile(
-    r"\b\d{1,3}(?:\.\d{1,3}){3}\b|[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+"
-)
-_BYPASS_OPT_RE = re.compile(
-    r"\b(?:ssh|scp|sftp|rsync)\b[^;&|\n]*?(?:\s-[FiS]\s?\S|\s-o\s*['\"]?Identit|\s-e\s*['\"]?ssh\s[^'\"]*-[Fi]\s)"
-)
-_SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||[;\n|]")
-_FAIL_WORD_RE = re.compile(r"denied|거부|실패|error|에러|오류|timeout|타임아웃|안 ?됨|불가|막힘", re.IGNORECASE)
 
 
 def _write_target(call: ToolCall) -> str | None:
@@ -576,15 +471,15 @@ def _write_target(call: ToolCall) -> str | None:
             return None
         # /tmp 스크래치 파일 쓰기는 고친 것이 아니다
         cmd = re.sub(r">{1,2}\s*['\"]?(?:/tmp|/private/tmp|\$TMPDIR)/\S*", "", cmd)
-        if _BASH_WRITE_RE.search(cmd) or re.search(r"\.write(?:_text)?\(|open\([^)]*['\"][wa]['\"]", cmd):
+        if rules.BASH_WRITE_RE.search(cmd) or re.search(r"\.write(?:_text)?\(|open\([^)]*['\"][wa]['\"]", cmd):
             return cmd
     return None
 
 
 def fix_unverified(turn: Turn) -> str | None:
     answer = "\n".join(ln for ln in turn.answer.splitlines() if not _TAG_LINE.match(ln))
-    claim = _FIX_CLAIM_RE.search(answer)
-    if not claim or _FIX_NEGATED_RE.search(answer[max(0, claim.start() - 12): claim.end() + 12]):
+    claim = rules.FIX_CLAIM_RE.search(answer)
+    if not claim or rules.FIX_NEGATED_RE.search(answer[max(0, claim.start() - 12): claim.end() + 12]):
         return None
     calls = turn.tool_calls
     writes = [(i, t) for i, c in enumerate(calls) if (t := _write_target(c)) is not None]
@@ -597,40 +492,22 @@ def fix_unverified(turn: Turn) -> str | None:
     if not after:
         return f'no_recheck:"{claim.group(0)}"'
     request = _current_request(turn.user_prompt)
-    if _FAIL_WORD_RE.search(request):
-        targets = {m.group(0) for m in _FAIL_TARGET_RE.finditer(request)}
+    if rules.FAIL_WORD_RE.search(request):
+        targets = {m.group(0) for m in rules.FAIL_TARGET_RE.finditer(request)}
         # 호스트, IP, 파일처럼 점이 든 대상만 본다. 티켓 번호 같은 식별자는 재현 대상이 아니다
         targets = {t for t in targets if "." in t}
         blob = "\n".join(_input_blob(c.input) for c in after)
         missed = sorted(t for t in targets if t not in blob)
         if missed:
             return f'target_miss:{",".join(missed[:5])}'
-        segments = [seg for c in after for seg in _SEGMENT_SPLIT_RE.split(_input_blob(c.input))]
+        segments = [seg for c in after for seg in rules.SEGMENT_SPLIT_RE.split(_input_blob(c.input))]
         bypassed = sorted(
             t for t in targets
-            if not any(t in seg and not _BYPASS_OPT_RE.search(seg) for seg in segments)
+            if not any(t in seg and not rules.BYPASS_OPT_RE.search(seg) for seg in segments)
         )
         if bypassed:
             return f'target_bypass:{",".join(bypassed[:5])}'
     return None
-
-
-_HANDOFF_WALL_RE = re.compile(r"권한\s?밖|이\s?턴[^.\n]{0,12}(?:할\s?수\s?없|안\s?돼|불가)")
-_HANDOFF_ASK_RE = re.compile(
-    r"(?:요청해\s?주세요|요청해\s?주시|문의해\s?주세요|확인해\s?주세요|확인을\s?요청해\s?주|"
-    r"부탁드려요|부탁드립니다|직접\s?돌려\s?주|다시\s?불러\s?주)"
-)
-#: Claude Code's own tool-permission denial strings, plus the Korean
-#: equivalents a bot might render them as. Not AWS- or any-vendor-specific.
-# Codex reports a sandbox refusal as ``patch rejected: writing is blocked by
-# read-only sandbox; rejected by user approval settings``, which carries no
-# ``permission denied`` phrase.
-_DENIED_RE = re.compile(
-    r"has been denied|Permission to use|권한이 거부|permission denied|"
-    r"writing is blocked by [^\n]*sandbox|rejected by user approval settings",
-    re.IGNORECASE,
-)
-_HANDOFF_WINDOW = 120
 
 
 def handoff(turn: Turn) -> str | None:
@@ -643,13 +520,13 @@ def handoff(turn: Turn) -> str | None:
         return None
     # On a full-authority turn a guard denial is the cue to find another path
     # in the same turn, not a reason to hand the call back.
-    if not turn.is_full_authority and any(_DENIED_RE.search(call.result) for call in turn.tool_calls):
+    if not turn.is_full_authority and any(rules.DENIED_RE.search(call.result) for call in turn.tool_calls):
         return None
     lines = [line for line in answer.splitlines() if line.strip() and not _TAG_LINE.match(line)]
     text = _QUOTED.sub("", " ".join(line.strip() for line in lines))
-    for match in _HANDOFF_WALL_RE.finditer(text):
-        window = text[max(0, match.start() - _HANDOFF_WINDOW) : match.end() + _HANDOFF_WINDOW]
-        if _HANDOFF_ASK_RE.search(window):
+    for match in rules.HANDOFF_WALL_RE.finditer(text):
+        window = text[max(0, match.start() - rules.HANDOFF_WINDOW) : match.end() + rules.HANDOFF_WINDOW]
+        if rules.HANDOFF_ASK_RE.search(window):
             return window.strip()[:140]
     return None
 
@@ -688,17 +565,10 @@ def ledger_unworked(turn: Turn) -> str | None:
     return " | ".join(turn.pending_ledger)[:400]
 
 
-#: A live request that only says "carry on" points at the open items even
-#: though it shares no word with them.
-_CONTINUE_RE = re.compile(r"계속|마저|이어서?|남은|나머지|아까|그거|그것|다시|재시도|진행|continue|go on", re.I)
-_PARTICLE_TAIL_RE = re.compile(r"(?:으로|에서|에게|까지|부터|이랑|하고|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
-_WORD_RE = re.compile(r"[0-9A-Za-z가-힣]{2,}")
-
-
 def _content_words(text: str) -> set[str]:
     words = set()
-    for raw in _WORD_RE.findall(text.casefold()):
-        word = _PARTICLE_TAIL_RE.sub("", raw)
+    for raw in rules.WORD_RE.findall(text.casefold()):
+        word = rules.PARTICLE_TAIL_RE.sub("", raw)
         if len(word) >= 2:
             words.add(word)
     return words
@@ -710,7 +580,7 @@ def _is_new_instruction(request: str, items: tuple[str, ...]) -> bool:
     Answering that request is the turn's work; the ledger waits. Without this
     an unrelated question is blocked and the model goes back to the stale item
     instead of answering it."""
-    if not request or _CONTINUE_RE.search(request):
+    if not request or rules.CONTINUE_RE.search(request):
         return False
     asked = _content_words(request)
     if len(asked) < 2:
@@ -719,44 +589,18 @@ def _is_new_instruction(request: str, items: tuple[str, ...]) -> bool:
     return not any(a == o or a in o or o in a for a in asked for o in open_words)
 
 
-#: gave_up blocks a turn at most this many times; see gave_up().
-GAVE_UP_MAX_BLOCKS = 1
-#: Summary-style endings ("확인 못 함", "조회하지 않아 확인 못 함") count too: not
-#: trying reads the same to the asker as trying and failing.
-#: The 못 함/안 함/불가 forms take a particle when they name an earlier state
-#: instead of declaring one now ("확인 못 함으로 넘겼던 두 건을 조회했고"), which is a
-#: report of a lookup already done — without the exclusion the judgment fires on
-#: the very answer that went back and ran the lookup.
-_GAVE_UP_RE = re.compile(
-    r"(조회|확인|열람)"
-    r"(하지\s?못|하지\s?않아|할 수 없었"
-    r"|\s?못\s?함(?![으을은이에과와])"
-    r"|\s?안\s?함(?![으을은이에과와])"
-    r"|\s?불가(?![으을은이에과와]))"
-    r"[^\n]{0,20}"
-)
-
-
 def gave_up(turn: Turn) -> str | None:
     """The offending phrase, if the answer admits a lookup failed and the
     same tool wasn't called again this turn to try a different way in."""
     answer = turn.answer
     if not answer:
         return None
-    match = _GAVE_UP_RE.search(_QUOTED.sub("", answer))
+    match = rules.GAVE_UP_RE.search(_QUOTED.sub("", answer))
     if not match:
         return None
     # Bash is too generic for a call count to mean "tried another way", so the
-    # phrase always flags and decide() blocks it once only (GAVE_UP_MAX_BLOCKS).
+    # phrase always flags and the rule table caps it at one block.
     return match.group(0)
-
-
-_STOPPED_RE = re.compile(
-    r"(실행|처리|삭제|해지|진행|반영|적용|전환|시험|테스트|검증|점검|완료)"
-    r"(하지 못|할 수 없|을 못|를 못|못\s?했)[^\n]{0,20}"
-    r"|(시험|테스트|검증|점검|작업|확인)[^\n.]{0,12}(끝내지|마치지|끝나지)\s?(못|않)[^\n]{0,20}"
-    r"|(수단|방법|경로|권한)(이|은)\s?없[^\n]{0,20}|(수단|방법|경로|권한)\s?없음[^\n]{0,20}"
-)
 
 
 def stopped_unfinished(turn: Turn) -> str | None:
@@ -764,9 +608,9 @@ def stopped_unfinished(turn: Turn) -> str | None:
     action couldn't be done or there's no means to do it. An answer that
     explicitly waits on a human decision (`[[ASK]]`) is left alone."""
     answer = turn.answer
-    if not answer or _ASK_LINE_RE.search(answer):
+    if not answer or rules.ASK_LINE_RE.search(answer):
         return None
-    match = _STOPPED_RE.search(_QUOTED.sub("", answer))
+    match = rules.STOPPED_RE.search(_QUOTED.sub("", answer))
     return match.group(0) if match else None
 
 
@@ -774,17 +618,6 @@ _PAST_CONVERSATION_END = "===== 여기까지가 지난 대화다 ====="
 _CURRENT_SLACK_LINE_RE = re.compile(
     r"^\s*\[(?:\d{1,2}:\d{2}(?::\d{2})?)[^\]]*\]\n(?P<body>[\s\S]*)\Z",
     re.MULTILINE,
-)
-_OWNER_AUTHORIZATION_RE = re.compile(
-    r"(?:완료까지|끝까지|즉시|긴급|재발\s*방지|"
-    r"(?:해결|조치|진행|적용|반영|수정|복구|고쳐|올려|보내)\s*(?:해라|할\s*것|해\s*줘|해\s*주세요|해))"
-)
-_SHORT_APPROVAL_RE = re.compile(r"^(?:완|완료|승인|진행|응|네|예|ㅇㅇ|좋아|그래)[.!\s]*$")
-_ASK_APPROVAL_AGAIN_RE = re.compile(
-    r"(?:(?:올릴|보낼|진행할|반영할|적용할)까요|"
-    r"승인(?:해|하여|을\s*해|\s*부탁|\s*필요)|"
-    r"(?:진행|반영|적용|push|푸시|올리|보내)[^\n]{0,24}(?:(?:할|릴)까요|승인해\s*주세요|승인\s*부탁))",
-    re.IGNORECASE,
 )
 
 
@@ -820,25 +653,12 @@ def redundant_approval(turn: Turn) -> str | None:
     # the first nested timestamp can authorize execution.
     authorization_text = re.split(r"\n\[\d{1,2}:\d{2}(?::\d{2})?[^\]]*\]\n", request, maxsplit=1)[0]
     if not (
-        _SHORT_APPROVAL_RE.fullmatch(authorization_text)
-        or _OWNER_AUTHORIZATION_RE.search(authorization_text)
+        rules.SHORT_APPROVAL_RE.fullmatch(authorization_text)
+        or rules.OWNER_AUTHORIZATION_RE.search(authorization_text)
     ):
         return None
-    match = _ASK_APPROVAL_AGAIN_RE.search(_QUOTED.sub("", turn.answer))
+    match = rules.ASK_APPROVAL_AGAIN_RE.search(_QUOTED.sub("", turn.answer))
     return match.group(0) if match else None
-
-
-#: An inability claim. The judgment's weight is on "zero tool calls this
-#: turn", not on this list: any turn that called a tool at all passes, so the
-#: list only has to catch how an inability is phrased, not every variant of
-#: a wrong answer.
-_UNABLE_RE = re.compile(
-    r"(볼|알|열|읽을|확인할|조회할|판단할|평가할|파악할|접근할|열람할|비교할|확인될)\s?수(가|는|도)?\s?없"
-    r"|(보|알|열|읽|확인하|조회하|열람하|파악하|평가하|판단하)지\s?못"
-    r"|(확인|조회|열람|평가|판단|파악)\s?불가"
-    r"|(평가|판단|확인|조회|열람|파악|비교|검토|분석)(는|은|도)?\s?못\s?(함|했|해|합니다|해요)"
-    r"|못\s?(봄|봤|봐서|봅니다|봐요)"
-)
 
 
 def unable_unlooked(turn: Turn) -> str | None:
@@ -853,24 +673,10 @@ def unable_unlooked(turn: Turn) -> str | None:
     for line in answer.splitlines():
         if _TAG_LINE.match(line):
             continue
-        match = _UNABLE_RE.search(_QUOTED.sub("", line))
+        match = rules.UNABLE_RE.search(_QUOTED.sub("", line))
         if match:
             return match.group(0)
     return None
-
-
-_NOT_OPENED_RE = re.compile(r"(열어\s?보지|읽어\s?보지|열람하지|열지|읽지)\s*(않|못)[^\n]{0,30}")
-_NOT_OPENED_TARGET_RE = re.compile(r"(판단|대조|확인|본문|내용|완료조건|있는지|없는지|안내)")
-#: A past-tense confession carries no target word of its own ("원본 메시지를 열어
-#: 보지 않아 이름까지는 모릅니다"), so it is matched separately.
-_NOT_OPENED_PAST_RE = re.compile(
-    r"(열어\s?보지|읽어\s?보지|열람하지|열지|읽지)\s*(않았(?!다고|다는)|않아서|않아\s|못했(?!다고|다는)|못해|못한|않음|못함)[^\n]{0,30}"
-)
-_NOT_OPENED_SOURCE_RE = re.compile(r"(모르|모릅|알 수 없|알지 못|원본|원문|첨부|이름까지)")
-#: "the server didn't read the config" has a system as subject, not the
-#: model skipping a step — exempt so a legitimate system-failure
-#: description isn't misread as a confession.
-_NOT_OPENED_SYSTEM_RE = re.compile(r"(코드|스크립트|서비스|DAG|앱|서버|훅|봇)(가|는|이|은)[^.\n]{0,20}(읽|열)")
 
 
 def not_opened(turn: Turn) -> str | None:
@@ -881,32 +687,14 @@ def not_opened(turn: Turn) -> str | None:
     if not answer:
         return None
     for sentence in re.split(r"[.\n]", _QUOTED.sub("", answer)):
-        match = _NOT_OPENED_RE.search(sentence)
-        if match and not _NOT_OPENED_TARGET_RE.search(sentence):
-            past = _NOT_OPENED_PAST_RE.search(sentence)
-            match = past if past and _NOT_OPENED_SOURCE_RE.search(sentence) else None
-        if not match or _NOT_OPENED_SYSTEM_RE.search(sentence):
+        match = rules.NOT_OPENED_RE.search(sentence)
+        if match and not rules.NOT_OPENED_TARGET_RE.search(sentence):
+            past = rules.NOT_OPENED_PAST_RE.search(sentence)
+            match = past if past and rules.NOT_OPENED_SOURCE_RE.search(sentence) else None
+        if not match or rules.NOT_OPENED_SYSTEM_RE.search(sentence):
             continue
         return match.group(0)
     return None
-
-
-_READY_RE = re.compile(
-    r"(수집\s?되었|수집\s?됐|수집했|수집한|올라왔|올려\s?뒀|올렸으니|업로드\s?됐|업로드\s?되었|받아\s?뒀|받았으니|"
-    r"생겼으니|준비\s?됐|준비\s?되었|이제[^\n]{0,20}(있으니|생겼|됐으니|되었으니|있어)|수집됨|업로드됨|준비됨|올라옴)"
-)
-_ABSENCE_RE = re.compile(
-    r"(수집되지 않|수집이 안|기록이 없|로그가 없|로그는 없|흔적이 (없|남지 않)|측정할 수 없|잴 수 없|"
-    r"존재하지 않|남아 있지 않|남지 않|찾을 수 없|이벤트가 없|이벤트는 없|0건이라|"
-    r"(로그|기록|이벤트|흔적)\s?없음|측정\s?불가)"
-)
-_OPEN_ARTIFACT_RE = re.compile(
-    r"(aws\s+s3|sqlite3|gsutil|s3\s+cp|s3\s+ls|s3\s+sync|curl\s[^\n]*-o\s|\.sqlite|\.csv|\.parquet|\.log\b|\.jsonl\b)"
-)
-#: Generic file/artifact-opening tools. A profile with its own reader tool
-#: (e.g. an MCP file-read server) widens this via its own registered rule
-#: rather than editing this tuple.
-_ARTIFACT_OPENING_TOOLS = ("Read", "NotebookRead")
 
 
 def absence_unopened(turn: Turn) -> str | None:
@@ -915,29 +703,17 @@ def absence_unopened(turn: Turn) -> str | None:
     without the turn opening a single file or running an artifact-reading
     command to check."""
     answer, ask = turn.answer, turn.user_prompt
-    if not answer or not ask or ask.lstrip().startswith(STOP_HOOK_FEEDBACK_PREFIX) or not _READY_RE.search(ask):
+    if not answer or not ask or ask.lstrip().startswith(STOP_HOOK_FEEDBACK_PREFIX) or not rules.READY_RE.search(ask):
         return None
     for sentence in re.split(r"[.\n]", _QUOTED.sub("", answer)):
-        match = _ABSENCE_RE.search(sentence)
+        match = rules.ABSENCE_RE.search(sentence)
         if not match:
             continue
         for call in turn.tool_calls:
-            if call.name in _ARTIFACT_OPENING_TOOLS or _OPEN_ARTIFACT_RE.search(_input_blob(call.input)):
+            if call.name in rules.ARTIFACT_OPENING_TOOLS or rules.OPEN_ARTIFACT_RE.search(_input_blob(call.input)):
                 return None
         return sentence.strip()[:120]
     return None
-
-
-_DECISION_MARK_RE = re.compile(
-    r"^\s*#{1,4}\s*(제안|추천|옵션|방안|비교|선택지)|^\s*\|\s*(번호|옵션|방안)\s*\|", re.MULTILINE
-)
-_ASK_LINE_RE = re.compile(r"^[ \t]*\[\[ASK\]\][ \t]*$", re.MULTILINE)
-
-
-#: A Bash call that ran the claude CLI with `--model <...advisor...>`. A session
-#: with the Agent tool disabled can only reach the advisor through the CLI, and
-#: that call counts as the same advisor call.
-_CLI_ADVISOR_RE = re.compile(r"\bclaude\b[^\n|;&]*--model[ =]\S*")
 
 
 def _is_advisor_call(call: ToolCall, hint: str) -> bool:
@@ -948,7 +724,7 @@ def _is_advisor_call(call: ToolCall, hint: str) -> bool:
             return True
         return hint in str(call.input.get("model") or "")
     if call.name == "Bash":
-        m = _CLI_ADVISOR_RE.search(str(call.input.get("command") or ""))
+        m = rules.CLI_ADVISOR_RE.search(str(call.input.get("command") or ""))
         return bool(m and hint in m.group(0))
     return False
 
@@ -960,48 +736,30 @@ def advisor_skipped(turn: Turn, *, advisor_model_hint: str = "fable") -> bool:
     running the claude CLI with `--model` set to the advisor model."""
     if not turn.answer or not turn.is_advisor_channel:
         return False
-    if not _ASK_LINE_RE.search(turn.answer) and not _DECISION_MARK_RE.search(turn.answer):
+    if not rules.ASK_LINE_RE.search(turn.answer) and not rules.DECISION_MARK_RE.search(turn.answer):
         return False
     return not any(_is_advisor_call(call, advisor_model_hint) for call in turn.tool_calls)
 
 
-#: Default signals for "the answer leans on a document". A doc-source MCP
-#: tool (notion.*) or a doc link in the answer. These are organization-neutral
-#: defaults — a profile plugin that uses a different doc store can register a
-#: replacement rule rather than this module naming its tool, the same way
-#: advisor_skipped's model hint is a parameter, not a hardcoded org model.
-_DOC_TOOL_RE = re.compile(r"notion", re.IGNORECASE)
-_DOC_LINK_RE = re.compile(r"notion\.(?:so|com)/", re.IGNORECASE)
-#: Default signal for "the answer cites the code host". GitHub is the common
-#: default; an org on a different host registers its own rule.
-_CODE_HOST_LINK_RE = re.compile(r"github\.com/", re.IGNORECASE)
-#: Default signals for "a code lookup happened this turn": a git/gh command
-#: (bare or via a read wrapper like gh_read.sh), or a path under a code
-#: checkout. The bare `git`/`gh`/`/Projects/` forms match any org; a wrapper
-#: name an org adds is caught by the `_read.sh` tail.
-_CODE_BASH_RE = re.compile(r"(?:^|[\s;&|(])(?:gh|git)\s|/Projects/|_read\.sh\b")
-_CODE_PATH_RE = re.compile(r"/Projects/")
-#: Doc words that, when they open the first paragraph, mark a doc-centered
-#: answer even if a code-host link appears first by position.
-_DOC_WORD_RE = re.compile(r"트래커|노션|notion|PRD|문서", re.IGNORECASE)
-
-
 def _doc_basis(turn: Turn) -> bool:
-    if any(_DOC_TOOL_RE.search(call.name) for call in turn.tool_calls):
+    if any(rules.DOC_TOOL_RE.search(call.name) for call in turn.tool_calls):
         return True
-    return bool(_DOC_LINK_RE.search(turn.answer))
+    return bool(rules.DOC_LINK_RE.search(turn.answer))
 
 
-def _code_looked_up(turn: Turn) -> bool:
+def _code_looked_up(turn: Turn, env: Mapping[str, str] | None = None) -> bool:
+    markers = _state_pattern(env, CODE_MARKERS_FILE)
     for call in turn.tool_calls:
-        if call.name == "Bash" and _CODE_BASH_RE.search(str(call.input.get("command") or "")):
-            return True
-        if call.name in ("Read", "Grep", "Glob") and _CODE_PATH_RE.search(_input_blob(call.input)):
+        if call.name == "Bash":
+            command = str(call.input.get("command") or "")
+            if rules.CODE_BASH_RE.search(command) or (markers is not None and markers.search(command)):
+                return True
+        if call.name in ("Read", "Grep", "Glob") and markers is not None and markers.search(_input_blob(call.input)):
             return True
     return False
 
 
-def code_first_doc_only(turn: Turn) -> str | None:
+def code_first_doc_only(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     """What's missing, if a code-first channel's answer leans on documents
     without the code lookup / code-host link / code-led ordering the channel
     requires — else None.
@@ -1016,17 +774,19 @@ def code_first_doc_only(turn: Turn) -> str | None:
     if not _doc_basis(turn):
         return None
     answer = turn.answer
-    host_link = _CODE_HOST_LINK_RE.search(answer)
-    doc_link = _DOC_LINK_RE.search(answer)
+    host_link = rules.CODE_HOST_LINK_RE.search(answer)
+    doc_link = rules.DOC_LINK_RE.search(answer)
     # Code leads only if the code-host link comes before the doc link (or there
     # is no doc link), and the first paragraph doesn't open on a doc word.
     code_lead = host_link is not None and (doc_link is None or host_link.start() < doc_link.start())
-    if _DOC_WORD_RE.search(answer.strip().split("\n\n", 1)[0]):
+    doc_words = _state_pattern(env, DOC_WORDS_FILE, re.IGNORECASE)
+    if doc_words is not None and doc_words.search(answer.strip().split("\n\n", 1)[0]):
         code_lead = False
-    if _code_looked_up(turn) and host_link and code_lead:
+    looked_up = _code_looked_up(turn, env)
+    if looked_up and host_link and code_lead:
         return None
     missing: list[str] = []
-    if not _code_looked_up(turn):
+    if not looked_up:
         missing.append("코드 조회 없음")
     if not host_link:
         missing.append("소스 저장소 링크 없음")
@@ -1035,29 +795,22 @@ def code_first_doc_only(turn: Turn) -> str | None:
     return " / ".join(missing)
 
 
-_UNCONFIRMED_RE = re.compile(
-    r"(확인하지 못|확인되지 않|확인 못|조회하지 못|막혀 있|조회가 막|권한이 없|"
-    r"반영되지 않|계속 차단|쓰기가 [^.\n]{0,12}차단|확인\s?불가|조회\s?불가)"
-)
-#: 6+ char dotted/dashed/underscored identifiers — bucket names, resource
-#: ARNs, dag ids, anything specific enough that seeing it again means the
-#: same target was actually retried, not just the same tool used elsewhere.
-_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+")
-
-
 def _call_targets(call: ToolCall) -> set[str]:
-    return {token for token in _IDENT_RE.findall(_input_blob(call.input)) if len(token) >= 6}
+    """Identifiers of 6+ chars in the call's input: specific enough that
+    seeing one again means the same target was retried, not just the same
+    tool used elsewhere."""
+    return {token for token in vocab.IDENT_RE.findall(_input_blob(call.input)) if len(token) >= 6}
 
 
 def denied_unretried(turn: Turn) -> str | None:
     """One target identifier, if the answer carries an unconfirmed-style
     statement and a tool call naming that target was denied this turn
     with no later call retrying the same target a different way."""
-    if not turn.answer or not _UNCONFIRMED_RE.search(_QUOTED.sub("", turn.answer)):
+    if not turn.answer or not rules.UNCONFIRMED_RE.search(_QUOTED.sub("", turn.answer)):
         return None
     calls = turn.tool_calls
     for i, call in enumerate(calls):
-        if not _DENIED_RE.search(call.result):
+        if not rules.DENIED_RE.search(call.result):
             continue
         targets = _call_targets(call)
         if not targets:
@@ -1067,7 +820,7 @@ def denied_unretried(turn: Turn) -> str | None:
         recovered = any(
             (_call_targets(other) & targets)
             and bool(other.result.strip())
-            and not _DENIED_RE.search(other.result)
+            and not rules.DENIED_RE.search(other.result)
             for other in calls[i + 1 :]
         )
         if not recovered:
@@ -1075,38 +828,24 @@ def denied_unretried(turn: Turn) -> str | None:
     return None
 
 
-_CLAIM_MARK_RE = re.compile(
-    r"원인|원천|때문|읽어|읽는|참조|수집|계산|적재|계보|합계|비율|건수|\d{2,}|[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+"
-)
-#: The trailing group must end on a digit, not a comma — "48291," in a
-#: sentence like "건수는 48291, 원인은..." must not swallow the comma into
-#: the match, or it stops matching the same number's bare form elsewhere.
-_NUM_RE = re.compile(r"(?<![\w.])\d(?:[\d,]*\d)?(?:\.\d+)?")
-#: Below this length, needs_verification() doesn't bother — a short answer
-#: has no room for an unsupported claim worth flagging, and running the
-#: check on every reply costs a model call and a rewrite round trip.
-VERIFY_MIN_LEN = 400
-#: Length is the wrong gate for one shape of claim: a self-assessment ratio
-#: ("준수율이 아직 100%가 아님", "정확도 24/24") fits in one short line and is
-#: exactly the sentence no tool result backs, so an answer matching this runs
-#: the check whatever its length.
-_SELF_RATE_RE = re.compile(
-    r"(?:준수율|정확도|성공률|품질\s*점수|재현율|일치율)"
-    r"|(?<![\w.])\d{1,3}(?:\.\d+)?\s*(?:%|퍼센트)"
-    r"|(?<![\w.])\d{1,4}\s*/\s*\d{1,4}(?![\w.])"
-)
-#: The verify judgment blocks a turn at most this many times before the
-#: `prior_flagged` filter starts.
+#: Verify blocks after which the check blocks only on sentences new in the
+#: rewrite (`prior_drafts`) that no earlier block flagged (`prior_flagged`), so
+#: a rewrite can't keep bouncing on the same claim.
 VERIFY_MAX_BLOCKS = 1
-#: Hard cap on verify blocks. Past VERIFY_MAX_BLOCKS the check keeps running
-#: rather than being skipped, but blocks only on sentences new in the rewrite
-#: (`prior_drafts`) that no earlier block flagged (`prior_flagged`), so a
-#: rewrite can't keep bouncing on the same claim.
-VERIFY_HARD_MAX_BLOCKS = 2
-#: Env var that overrides VERIFY_HARD_MAX_BLOCKS.
+#: Env var capping the verify rule's own blocks per turn. Unset leaves verify
+#: to the turn's rewrite budget alone.
 VERIFY_MAX_BLOCKS_ENV = "SCA_FINISH_VERIFY_MAX_BLOCKS"
-#: Seconds the nested model call may take.
-VERIFY_TIMEOUT = 90
+#: How many times one turn may be sent back for a rewrite, whichever check
+#: blocks: the rule table, model verify, plan check and output check share it.
+REWRITE_BUDGET = 2
+REWRITE_BUDGET_ENV = "SCA_FINISH_REWRITE_BUDGET"
+#: Comma-separated "rule=mode" pairs that override the table's mode.
+RULE_MODES_ENV = "SCA_FINISH_RULE_MODES"
+#: Seconds any nested model judge may take.
+JUDGE_TIMEOUT = 90
+#: Turn seconds kept for the rewrite itself. Closer to the deadline a finding
+#: releases the stop instead of blocking it.
+RELEASE_SEC = 240
 #: Cap on tool-result text handed to the model.
 VERIFY_EVIDENCE_CHARS = 120_000
 #: Per-tool-result cap, so one huge dump can't crowd out the rest.
@@ -1126,7 +865,6 @@ KNOWLEDGE_FILE_ENV = "SCA_FINISH_KNOWLEDGE_FILE"
 VERIFY_DEFAULT_MODEL = "sonnet"
 #: Set in the nested claude's env so a verify call never verifies itself.
 VERIFY_NESTED_ENV = "SCA_VERIFY_NESTED"
-_ANSWER_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+")
 
 
 def needs_verification(answer: str) -> bool:
@@ -1140,9 +878,9 @@ def needs_verification(answer: str) -> bool:
     # which the publisher produced rather than the model claiming them, so a
     # quoted line never triggers the self-assessment gate.
     prose = "\n".join(line for line in stripped.splitlines() if not line.lstrip().startswith(">"))
-    if _SELF_RATE_RE.search(prose):
+    if rules.SELF_RATE_RE.search(prose):
         return True
-    return len(stripped) >= VERIFY_MIN_LEN and bool(_CLAIM_MARK_RE.search(body))
+    return len(stripped) >= rules.VERIFY_MIN_LEN and bool(rules.CLAIM_MARK_RE.search(body))
 
 
 #: `answer, evidence text -> unsupported sentences`. The engine's Stop hook
@@ -1155,13 +893,13 @@ ClaimVerifier = Callable[[str, str], Sequence[str]]
 def heuristic_claim_verifier(answer: str, evidence: str) -> list[str]:
     """Flags sentences carrying a 2+ digit number that doesn't appear
     anywhere in this turn's tool-result text."""
-    numbers_seen = set(_NUM_RE.findall(evidence))
+    numbers_seen = set(vocab.NUMBER_RE.findall(evidence))
     findings: list[str] = []
     for raw_sentence in re.split(r"[.\n]", _QUOTED.sub("", answer or "")):
         sentence = raw_sentence.strip()
-        if not sentence or not _CLAIM_MARK_RE.search(sentence):
+        if not sentence or not rules.CLAIM_MARK_RE.search(sentence):
             continue
-        numbers = [n for n in _NUM_RE.findall(sentence) if len(n.replace(",", "")) >= 2]
+        numbers = [n for n in vocab.NUMBER_RE.findall(sentence) if len(n.replace(",", "")) >= 2]
         if numbers and not any(n in numbers_seen for n in numbers):
             findings.append(sentence[:160])
     return findings[:3]
@@ -1184,7 +922,7 @@ def pick_evidence(answer: str, results: Sequence[str], *, limit: int = VERIFY_EV
     chunks = [r[:VERIFY_CHUNK_CHARS] for r in results if r]
     if sum(len(c) for c in chunks) <= limit:
         return "\n".join(chunks)
-    keys = {k for k in _ANSWER_IDENT_RE.findall(answer or "") if len(k) >= 4}
+    keys = {k for k in vocab.IDENT_RE.findall(answer or "") if len(k) >= 4}
     keys |= set(re.findall(r"[A-Za-z_]{5,}", answer or ""))
     ranked = sorted(
         range(len(chunks)),
@@ -1320,7 +1058,7 @@ class ModelClaimVerifier:
         self,
         *,
         model: str = VERIFY_DEFAULT_MODEL,
-        timeout: float = VERIFY_TIMEOUT,
+        timeout: float = JUDGE_TIMEOUT,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         executable: str | None = None,
         env: Mapping[str, str] | None = None,
@@ -1408,14 +1146,11 @@ def _run_killable(
     try:
         out, err = proc.communicate(input=input, timeout=timeout)
     except subprocess.TimeoutExpired:
-        try:
+        with contextlib.suppress(OSError):
             os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        try:
+        # already timed out; just stop waiting
+        with contextlib.suppress(Exception):
             proc.communicate(timeout=5)
-        except Exception:  # noqa: BLE001 - already timed out; just stop waiting
-            pass
         raise
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
@@ -1430,15 +1165,42 @@ def resolve_verify_settings(env: Mapping[str, str]) -> tuple[bool, str]:
     return enabled, model
 
 
-def resolve_verify_max_blocks(env: Mapping[str, str]) -> int:
-    """The verify block cap from SCA_FINISH_VERIFY_MAX_BLOCKS, or
-    VERIFY_HARD_MAX_BLOCKS when unset or not a non-negative integer."""
-    raw = (env.get(VERIFY_MAX_BLOCKS_ENV) or "").strip()
+def _non_negative_int(raw: str | None) -> int | None:
     try:
-        value = int(raw)
+        value = int((raw or "").strip())
     except ValueError:
-        return VERIFY_HARD_MAX_BLOCKS
-    return value if value >= 0 else VERIFY_HARD_MAX_BLOCKS
+        return None
+    return value if value >= 0 else None
+
+
+def resolve_rewrite_budget(env: Mapping[str, str]) -> int:
+    """The turn's rewrite budget from SCA_FINISH_REWRITE_BUDGET, or
+    REWRITE_BUDGET when unset or not a non-negative integer."""
+    value = _non_negative_int(env.get(REWRITE_BUDGET_ENV))
+    return REWRITE_BUDGET if value is None else value
+
+
+def resolve_rule_caps(env: Mapping[str, str]) -> dict[str, int]:
+    """Per-rule block caps the env overrides: SCA_FINISH_VERIFY_MAX_BLOCKS
+    for verify, SCA_PLAN_CHECK_MAX_BLOCKS for the plan and output checks."""
+    caps: dict[str, int] = {}
+    verify = _non_negative_int(env.get(VERIFY_MAX_BLOCKS_ENV))
+    if verify is not None:
+        caps["verify"] = verify
+    plan = _non_negative_int(env.get(PLAN_CHECK_MAX_BLOCKS_ENV))
+    if plan is not None:
+        caps["plan_check"] = caps["plan_output"] = plan
+    return caps
+
+
+def resolve_rule_modes(env: Mapping[str, str]) -> dict[str, str]:
+    """Rule modes SCA_FINISH_RULE_MODES overrides; malformed pairs are ignored."""
+    modes: dict[str, str] = {}
+    for pair in (env.get(RULE_MODES_ENV) or "").split(","):
+        name, sep, mode = pair.partition("=")
+        if sep and name.strip() and mode.strip() in rules.MODES:
+            modes[name.strip()] = mode.strip()
+    return modes
 
 
 def read_knowledge_file(env: Mapping[str, str], *, limit: int = 4 * VERIFY_KNOWLEDGE_CHARS) -> str:
@@ -1465,176 +1227,15 @@ def unsupported_claims(turn: Turn, *, verifier: ClaimVerifier = heuristic_claim_
     return list(verifier(turn.answer, _turn_evidence(turn)))
 
 
-def _advisor_skipped_check(turn: Turn) -> str | None:
+def advisor_skipped_check(turn: Turn) -> str | None:
     hint = turn.advisor_model_hint
     skipped = advisor_skipped(turn, advisor_model_hint=hint) if hint else advisor_skipped(turn)
     return "결정 요청인데 조언자 호출이 없다" if skipped else None
 
 
-def _unsupported_claims_check(turn: Turn) -> str | None:
+def unsupported_claims_check(turn: Turn) -> str | None:
     claims = unsupported_claims(turn)
     return " | ".join(claims) if claims else None
-
-
-def _offer_guidance(hit: str) -> str:
-    return (
-        f'답이 "{hit}" 로 끝난다. 조회, 분석, 로그 확인처럼 되돌릴 수 있는 다음 단계를 사람에게 넘기지 않는다. '
-        "그 단계를 지금 실행한다. 결과를 반영해 답을 처음부터 다시 쓰고 제안 문장은 뺀다. 삭제, 발송, 운영 반영처럼 "
-        "승인이 필요한 일이면 그 사실만 남기고 [[ASK]] 를 붙인다."
-    )
-
-
-def _deferred_guidance(hit: str) -> str:
-    return (
-        f'답이 "{hit}" 로 확인이나 다음 단계를 사람에게 미뤘다. 스레드의 최종 목표를 기준으로, 목표에 필요한 '
-        "확인과 실행은 이번 턴에 직접 한다. 조회, 확인, 검증은 승인이 필요한 일이 아니다. 지금 도구로 실행하고 "
-        "그 결과로 답을 처음부터 다시 쓴다. 미룬 문장과 묻는 문장은 뺀다. 한 경로가 막히면 다른 도구, 명령, "
-        "출처로 다시 시도하고, 모든 경로가 막힌 것만 시도한 경로와 오류를 적는다. 삭제, 외부 발송, 비용, "
-        "운영 변경, 명시 승인 단계만 그 사실과 이유를 적고 [[ASK]] 를 붙여 기다린다."
-    )
-
-
-def _retired_name_guidance(hit: str) -> str:
-    return (
-        f'답에 폐기된 봇 이름 "{hit}" 을 썼다. 이번 요청은 그 봇을 묻지 않았다. '
-        "그 이름이 든 문장, 불릿, 절을 빼고 답을 다시 쓴다. 상태 점검, 이력, 비교로도 넣지 않는다."
-    )
-
-
-def _position_ref_guidance(hit: str) -> str:
-    return (
-        f'답이 위치 번호 "{hit}" 로 대상을 가리켰다. 읽는 사람은 그 파일을 열 수 없어 몇 행, 몇 번, 항목 코드로는 '
-        "무엇인지 모른다. 위치 번호를 빼고 대상 문구를 따옴표로 그대로 인용하고, 바꿀 내용은 '현재 → 수정안' 으로 "
-        "함께 쓴다. 이 턴 도구로 직접 고칠 수 있는 것이면 묻지 말고 고친 뒤 결과를 보고한다."
-    )
-
-
-def _fix_unverified_guidance(hit: str) -> str:
-    kind = hit.split(":", 1)[0]
-    why = {
-        "doc_only": "고친 것이 지침·지식·메모리 파일뿐이다. 지침은 실행을 막는 장치가 아니다",
-        "no_recheck": "마지막 수정 뒤에 다시 실행한 확인 호출이 없다",
-        "target_miss": f"요청에 적힌 실패 대상 {hit.split(':', 1)[-1]} 을 수정 뒤 호출에 넣어 재현하지 않았다",
-        "target_bypass": f"실패 대상 {hit.split(':', 1)[-1]} 을 우회 옵션(-F, -i, -S, -o IdentityFile)을 붙여서만 "
-                         "다시 돌렸다. 원래 형태는 여전히 실패할 수 있다",
-    }.get(kind, hit)
-    return (
-        f"답이 해결·재발방지를 주장하지만 {why}. 처음 실패한 호출을 그 형태 그대로(같은 대상, 같은 명령, "
-        "우회 옵션 없이) 고친 뒤 다시 실행하고, 결과가 바뀌었는지로 판정한다. 실행 장치(코드, 설정, 훅, 래퍼)가 "
-        "없으면 재발방지라고 쓰지 않고 지침을 추가했다고 쓴다. 재실행이 실패하면 해결로 쓰지 않는다."
-    )
-
-
-def _named_turn_guidance(hit: str) -> str:
-    return (
-        f'답에 "{hit}" 처럼 턴의 주체를 사람 이름으로 특정했다. 턴은 역할로 쓴다. '
-        "오너가 말한 턴은 오너 턴, 그 밖의 사람은 요청자 턴이나 다른 사람 턴으로 고쳐 답을 다시 쓴다."
-    )
-
-
-def _handoff_guidance(hit: str) -> str:
-    return (
-        f'답에 "{hit}" 처럼 권한 밖이라며 요청자에게 다른 사람을 부르라고 넘겼다. '
-        "이번 턴에 열려 있는 다른 조회 경로를 먼저 실행해 대체 경로로 어디까지 확인했는지 수치로 남긴다. "
-        "그래도 남는 일만 담당자를 부르는 한 문장으로 쓴다."
-    )
-
-
-def _left_pending_guidance(hit: str) -> str:
-    return (
-        f'답이 "{hit}" 로 일을 남기거나 되돌릴 수 있는 결정을 소유자에게 넘겼다. 남은 일은 지금 처리하고 '
-        "결정은 봇이 판단해 실행한 뒤, 그 결과로 답을 다시 쓴다. 삭제, 외부 발송, 비용, 운영 반영처럼 "
-        "승인이 필요한 것만 이유와 함께 남기고 [[ASK]] 를 붙인다."
-    )
-
-
-def _ledger_unworked_guidance(hit: str) -> str:
-    return (
-        f"직전 답이 남긴 일({hit})을 이번 턴에 하나도 처리하지 않고 끝내려 했다. 규칙이나 메모만 적는 것은 "
-        "처리가 아니다. 남은 일을 지금 실행하고 결과로 답을 다시 쓴다. 소유자가 이번 메시지로 다른 것을 "
-        "물었으면 남은 일로 돌아가지 말고 그 질문에 답한다. 중단을 지시했으면 그 사실을 한 줄로 적고, "
-        "승인이 필요한 항목은 이유와 함께 [[ASK]] 로 남긴다."
-    )
-
-
-def _gave_up_guidance(hit: str) -> str:
-    return (
-        f'"{hit}" 로 조회 실패를 답에 썼는데 같은 대상을 다시 조회하지 않았다. '
-        "필드나 도구를 바꿔 같은 턴에 다시 조회하고, 확인된 값으로 답을 다시 쓴다."
-    )
-
-
-def _stopped_unfinished_guidance(hit: str) -> str:
-    return (
-        f'"{hit}" 로 실행 지시를 끝내려 했다. 인증 문제인지 권한 문제인지 실제 호출로 가르고, '
-        "봇이 가진 다른 경로(다른 계정·프로파일, 저장소, 스킬, 지식 파일의 절차)를 찾아 같은 턴에 끝낸다. "
-        "소유자에게 비밀번호 등록이나 화면 조작을 넘기지 않는다. "
-        "사람만 할 수 있는 판단이면 이유와 함께 [[ASK]] 로 묻는다."
-    )
-
-
-def _redundant_approval_guidance(hit: str) -> str:
-    return (
-        f'답이 "{hit}" 로 이미 승인된 실행을 다시 승인 요청으로 바꿨다. '
-        "현재 요청의 실행 지시나 짧은 승인 응답을 승인으로 사용해 작업을 즉시 이어간다. "
-        "사람만 할 수 있는 본인 인증이 남았으면 실행 승인 대신 필요한 인증 동작만 정확히 요청한다."
-    )
-
-
-def _unable_unlooked_guidance(hit: str) -> str:
-    return (
-        f'"{hit}" 로 볼 수 없다, 알 수 없다고 답했는데 이번 턴에 도구를 한 번도 부르지 않았다. '
-        "그 대상을 열 수 있는 경로(슬랙 API, 파일 내려받기 후 Read, 조회 도구)로 같은 턴에 실제로 조회하고, "
-        "조회한 결과로 답을 다시 쓴다. 실제로 막히면 그 호출의 오류 문구를 그대로 적는다."
-    )
-
-
-def _not_opened_guidance(hit: str) -> str:
-    return (
-        f'"{hit}" 로 열람을 생략했다고 답에 썼다. 열 수 있는 문서, 스레드, 첨부는 같은 턴에 열어 본문으로 판정한다. '
-        "열람을 생략했다는 문장은 답에 남기지 않는다."
-    )
-
-
-def _absence_unopened_guidance(hit: str) -> str:
-    return (
-        f'"{hit}" 로 부재 결론을 냈는데, 사람이 새로 준비됐다고 한 산출물을 이번 턴에 하나도 열지 않았다. '
-        "그 위치를 목록 조회해 전부 연 뒤 답을 다시 쓴다."
-    )
-
-
-def _denied_unretried_guidance(hit: str) -> str:
-    return (
-        f'"{hit}" 조회가 거부된 뒤 다른 방식으로 다시 부르지 않았다. 같은 대상을 다른 경로로 같은 턴에 다시 조회한다.'
-    )
-
-
-def _advisor_skipped_guidance(_hit: str) -> str:
-    return (
-        "결정을 구하는 답인데 이번 턴에 조언자를 부르지 않았다. 조언자를 부른 뒤 그 결과를 반영해 답을 다시 쓴다."
-    )
-
-
-def _code_first_guidance(hit: str) -> str:
-    return (
-        "이 채널은 코드 우선 채널이다. 문서(노션 등)를 근거로 답하기 전에 현재 적용된 코드를 직접 조회해 "
-        f"확인한다. 부족한 점 : {hit}. 답은 코드가 1차 근거이고 문서는 대조용이다. 확인한 코드 파일과 "
-        "줄을 소스 저장소 링크로 달고, 첫 문단은 코드로 확인한 사실로 연다. 문서와 코드가 다르면 그 차이를 "
-        "함께 적는다."
-    )
-
-
-def _verify_guidance(hit: str) -> str:
-    return (
-        f"다음 문장은 이번 턴 조회 결과와 지식 파일에 근거가 없다 : {hit}. "
-        "질문의 답을 이루는 사실 문장이면 같은 턴에 원본 메시지, 코드, 데이터, 로그로 직접 조회해 확정한다. "
-        "질문에 필요 없는 해석이나 부연만 지운다. 답의 핵심 주장을 지워 검수를 넘기지 않는다. "
-        "조회가 막힌 사실 문장은 먼저 다른 도구나 명령으로 다시 조회하고, 모든 경로가 막힌 뒤에만 답에서 뺀다. 다른 추측으로 바꾸어 남기지 않는다. "
-        "지워도 된다는 것은 근거 없는 사실 단정을 남겨도 된다는 뜻이 아니다. 남기는 사실 문장은 모두 "
-        "이번 턴 조회 결과나 지식 파일에 근거가 있어야 한다. "
-        "다시 쓸 때 질문에 필요 없는 새 해석 문장을 덧붙이지 않는다. 다시 쓴 답도 같은 검수를 다시 받는다. "
-        "이 차단으로 막힌 초안은 게시되지 않았다. 다시 쓴 답에서 그 초안을 앞선 답으로 가리키거나 정정하지 않는다."
-    )
 
 
 #: `Turn -> detail string or None`. `None` means this rule found nothing.
@@ -1644,10 +1245,12 @@ JudgmentGuidance = Callable[[str], str]
 
 
 @dataclass(frozen=True)
-class _JudgmentRule:
+class JudgmentRule:
     name: str
     check: JudgmentCheck
     guidance: JudgmentGuidance
+    mode: str = rules.MODE_BLOCK
+    max_blocks: int | None = None
 
 
 class JudgmentRegistry:
@@ -1659,11 +1262,17 @@ class JudgmentRegistry:
     """
 
     def __init__(self) -> None:
-        self._rules: dict[str, _JudgmentRule] = {}
+        self._rules: dict[str, JudgmentRule] = {}
 
-    def register(self, name: str, check: JudgmentCheck, guidance: JudgmentGuidance) -> None:
-        """Registers (or overwrites) a judgment under `name`."""
-        self._rules[name] = _JudgmentRule(name=name, check=check, guidance=guidance)
+    def register(
+        self, name: str, check: JudgmentCheck, guidance: JudgmentGuidance, *,
+        mode: str = rules.MODE_BLOCK, max_blocks: int | None = None,
+    ) -> None:
+        """Registers (or overwrites) a judgment under `name`. A "log" rule's
+        findings are recorded and never block."""
+        if mode not in rules.MODES:
+            raise ValueError(f"알 수 없는 규칙 모드: {mode}")
+        self._rules[name] = JudgmentRule(name=name, check=check, guidance=guidance, mode=mode, max_blocks=max_blocks)
 
     def unregister(self, name: str) -> None:
         """No-op if `name` isn't registered. Tests that mutate a shared
@@ -1674,6 +1283,10 @@ class JudgmentRegistry:
     def names(self) -> list[str]:
         return sorted(self._rules)
 
+    def rules(self) -> dict[str, JudgmentRule]:
+        """The registered rules in evaluation order."""
+        return dict(self._rules)
+
     def evaluate(self, turn: Turn, *, skip: Sequence[str] = ()) -> list[Finding]:
         findings = []
         for rule in self._rules.values():
@@ -1681,51 +1294,27 @@ class JudgmentRegistry:
                 continue
             hit = rule.check(turn)
             if hit:
-                findings.append(Finding(name=rule.name, detail=hit, guidance=rule.guidance(hit)))
+                findings.append(Finding(name=rule.name, detail=hit, guidance=rule.guidance(hit), mode=rule.mode))
         return findings
 
 
-_CC_WHY_LINE_RE = re.compile(r"^-\s*(왜|why)\b", re.I)
-_CC_HEDGE_RE = re.compile(
-    r"(못했|하지 못|확인되지 않|확인 못|알 수 없|모르겠|모르는 상태|추정|가설|가능성이\s*(커|크|높|있)"
-    r"|로 보여요|로 보입니다|로 봐요|로 봄|것 같|듯해|듯합|아닐까|미확인|여지가|배제할 수 없|단정할 수 없|단정하기 어렵)"
-)
-_CC_UNVERIFIED_HEAD_RE = re.compile(r"^#+\s*[^\n]*(확인하지 못|미확인|확인 못|모르는 것)", re.M)
-_CC_NUM_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
-_CC_DATE_LIKE_RE = re.compile(
-    r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s*시|\d+\s*why", re.I
-)
-_CC_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+")
-#: 바이트→MB·GB, 천 단위, 비율→%.
-_CC_SCALES = (1, 1000, 1024, 1024**2, 1024**3, 1000**2, 1000**3, 0.01)
-#: "k8s 이벤트로 확인 필요" 처럼 사람 지목 없이 넘긴 검증 항목. 사람이나 팀이
-#: 할 일("서비스개발1팀 확인 대상")은 넘겨도 된다.
-_CC_DEFERRED_RE = re.compile(r"(확인|비교|조회|대조|측정)\s?필요")
-_CC_OWNER_RE = re.compile(r"(님|팀|담당)")
-
-
-_CC_SECONDARY_TOOLS = ("mcp__slack__", "ToolSearch", "Skill", "mcp__notion__notion-search")
-
-
 def _cc_is_primary(name: str) -> bool:
-    return not name.startswith(_CC_SECONDARY_TOOLS)
+    return not name.startswith(rules.CC_SECONDARY_TOOLS)
 
 
 def _cc_tool_numbers(turn: Turn) -> set[float]:
     out: set[float] = set()
     for call in turn.tool_calls:
-        for n in _CC_NUM_RE.findall(call.result or ""):
-            try:
+        for n in vocab.NUMBER_RE.findall(call.result or ""):
+            with contextlib.suppress(ValueError):
                 out.add(float(n.replace(",", "")))
-            except ValueError:
-                pass
     return out
 
 
 def _cc_grounded(text: str, nums: set[float]) -> bool:
     """True if any number in text matches a tool-result number, allowing
     unit scaling and rounding. Single-digit integers don't count."""
-    for n in _CC_NUM_RE.findall(_CC_DATE_LIKE_RE.sub(" ", text)):
+    for n in vocab.NUMBER_RE.findall(rules.CC_DATE_LIKE_RE.sub(" ", text)):
         raw = n.replace(",", "")
         if len(raw) < 2 and "." not in raw:
             continue
@@ -1736,7 +1325,7 @@ def _cc_grounded(text: str, nums: set[float]) -> bool:
             tol = max(1.0, 0.03 * x)
         else:
             tol = 1.0
-        if any(abs(t / s - x) <= tol for t in nums for s in _CC_SCALES):
+        if any(abs(t / s - x) <= tol for t in nums for s in rules.CC_SCALES):
             return True
     return False
 
@@ -1745,11 +1334,11 @@ def _cc_why_blocks(answer: str) -> list[str]:
     blocks: list[list[str]] = []
     cur: list[str] | None = None
     for line in answer.splitlines():
-        if _CC_WHY_LINE_RE.match(line):
+        if rules.CC_WHY_LINE_RE.match(line):
             if cur:
                 blocks.append(cur)
             cur = [line]
-        elif cur is not None and (line.startswith("#") or line.startswith("- ")):
+        elif cur is not None and line.startswith(("#", "- ")):
             blocks.append(cur)
             cur = None
         elif cur is not None:
@@ -1790,11 +1379,11 @@ def causal_chain(turn: Turn) -> str | None:
         probs.append("원천 조회 0회. 슬랙 보고만 읽고 사슬을 세움")
     for b in blocks:
         head = b.splitlines()[0].strip()[:40]
-        h = _CC_HEDGE_RE.search(b)
+        h = rules.CC_HEDGE_RE.search(b)
         if h:
             probs.append(f'단계 "{head}" 에 추정 표현 "{h.group(0)}"')
         if not _cc_grounded(b, nums) and not any(
-            len(t) >= 8 and t in corpus for t in _CC_IDENT_RE.findall(b)
+            len(t) >= 8 and t in corpus for t in vocab.IDENT_RE.findall(b)
         ):
             probs.append(f'단계 "{head}" 에 이번 턴 도구 결과로 뒷받침되는 수치나 식별자가 없음')
     rb = _cc_refute_block(body)
@@ -1804,63 +1393,61 @@ def causal_chain(turn: Turn) -> str | None:
         if not _cc_grounded(rb, nums):
             probs.append("반증 줄에 도구 결과 수치가 없음")
         # 반증 줄에서 "가설은 깨짐" 은 정상 서술이라 가설 단어만 빼고 본다
-        h = _CC_HEDGE_RE.search(rb.replace("가설", ""))
+        h = rules.CC_HEDGE_RE.search(rb.replace("가설", ""))
         if h:
             probs.append(f'반증 줄에 추정 표현 "{h.group(0)}"')
-    u = _CC_UNVERIFIED_HEAD_RE.search(body)
+    u = rules.CC_UNVERIFIED_HEAD_RE.search(body)
     if u:
         probs.append(f'미확인 섹션 제목 "{u.group(0).strip()}"')
     for line in body.splitlines():
-        if _CC_DEFERRED_RE.search(line) and not _CC_OWNER_RE.search(line):
+        if vocab.CHECK_NEEDED_RE.search(line) and not vocab.OTHER_OWNER_RE.search(line):
             probs.append(f'직접 할 수 있는 검증을 넘김 "{line.strip()[:60]}"')
     return "; ".join(probs) if probs else None
 
 
-def _causal_chain_guidance(hit: str) -> str:
-    return (
-        "인과 사슬 답에 결함이 있다 : " + hit + ". "
-        "각 단계는 이번 턴 도구 결과의 수치로 뒷받침한다. 다른 사람의 슬랙 보고를 옮긴 것은 근거가 아니다. "
-        "원천(k8s 이벤트, 로그, 지표, 코드, DB)을 이번 턴에 조회해 확정하고, '확인 필요' 로 남긴 항목은 지금 조회한다. "
-        "조회 수단이 정말 없는 것만 사슬에서 빼고 '누가 무엇을 실행' 한 줄로 남긴다. "
-        "'- 반증 확인' 줄에 반대 가설을 깨는 수치를 쓴다. 반증에서 인과가 깨지면 사슬과 결론을 고친다."
-    )
+#: The table rows by name, for guidance outside the registry (model verify, left_model).
+RULE_SPECS: dict[str, rules.RuleSpec] = {spec.name: spec for spec in rules.RULES}
 
 
-def _build_common_registry() -> JudgmentRegistry:
-    common = JudgmentRegistry()
-    common.register("gave_up", gave_up, _gave_up_guidance)
-    common.register("not_opened", not_opened, _not_opened_guidance)
-    common.register("unable_unlooked", unable_unlooked, _unable_unlooked_guidance)
-    common.register("stopped_unfinished", stopped_unfinished, _stopped_unfinished_guidance)
-    common.register("redundant_approval", redundant_approval, _redundant_approval_guidance)
-    common.register("absence_unopened", absence_unopened, _absence_unopened_guidance)
-    common.register("offer", offer, _offer_guidance)
-    common.register("deferred", deferred, _deferred_guidance)
-    common.register("handoff", handoff, _handoff_guidance)
-    common.register("left_pending", left_pending, _left_pending_guidance)
-    common.register("ledger_unworked", ledger_unworked, _ledger_unworked_guidance)
-    common.register("denied_unretried", denied_unretried, _denied_unretried_guidance)
-    common.register("advisor_skipped", _advisor_skipped_check, _advisor_skipped_guidance)
-    common.register("code_first", code_first_doc_only, _code_first_guidance)
-    common.register("named_turn", named_turn, _named_turn_guidance)
-    common.register("retired_name", retired_name, _retired_name_guidance)
-    common.register("position_ref", position_ref, _position_ref_guidance)
-    common.register("fix_unverified", fix_unverified, _fix_unverified_guidance)
-    common.register("verify", _unsupported_claims_check, _verify_guidance)
-    common.register("causal_chain", causal_chain, _causal_chain_guidance)
-    return common
+def render_guidance(spec: rules.RuleSpec, hit: str) -> str:
+    """`spec.guidance` filled in for one finding's detail."""
+    why = hit
+    if spec.reasons:
+        kind, _, target = hit.partition(":")
+        if kind in spec.reasons:
+            why = spec.reasons[kind].format(target=target)
+    return spec.guidance.format(hit=hit, why=why)
+
+
+def guidance_for(name: str, hit: str) -> str:
+    return render_guidance(RULE_SPECS[name], hit)
+
+
+def load_rules(specs: Sequence[rules.RuleSpec] = rules.RULES) -> JudgmentRegistry:
+    """A registry of the table rows that name a check in this module, in table order."""
+    registry = JudgmentRegistry()
+    for spec in specs:
+        if spec.check is None:
+            continue
+        registry.register(
+            spec.name, globals()[spec.check], functools.partial(render_guidance, spec),
+            mode=spec.mode, max_blocks=spec.max_blocks,
+        )
+    return registry
 
 
 #: This module's default registry — the common judgments, built in. A profile
 #: plugin extends it via `default_registry.register(name, check, guidance)`
 #: instead of editing this module.
-default_registry = _build_common_registry()
+default_registry = load_rules()
 
 
 @dataclass(frozen=True)
 class StopDecision:
     action: str  # "block" | "allow" | "release"
     findings: tuple[Finding, ...] = ()
+    #: Findings of "log" mode rules: recorded, never shown to the model.
+    logged: tuple[Finding, ...] = ()
 
     def to_hook_json(self) -> dict[str, str]:
         """Claude Code's Stop hook protocol: `{"decision": "block", "reason":
@@ -1948,96 +1535,147 @@ def resolve_owner_turn(env: Mapping[str, str]) -> bool:
     return (env.get("TURN_TIER") or "").strip() in {"owner", "owner_trusted"}
 
 
-def _drop_spent_gave_up(findings: tuple[Finding, ...], block_count: int) -> tuple[Finding, ...]:
-    """gave_up blocks once; after that it is dropped before the verify gate,
-    so the rewrite still gets the model verify instead of skipping it."""
-    if block_count >= GAVE_UP_MAX_BLOCKS:
-        return tuple(f for f in findings if f.name not in _ONCE_ONLY)
+@dataclass(frozen=True)
+class RewriteBudget:
+    """How often one turn may still be sent back, as one count.
+
+    `spent` is the blocks this turn already took, whichever check made them,
+    and `by_rule` the same blocks per rule, for the per-rule caps (the rule
+    table's `max_blocks`, overridden by `caps`). `seconds_left` is the turn
+    deadline (`time_left`): a model judge runs only when a judge and a rewrite
+    still fit, and a finding past `release_sec` releases the stop.
+    """
+
+    limit: int = REWRITE_BUDGET
+    spent: int = 0
+    by_rule: Mapping[str, int] = field(default_factory=dict)
+    caps: Mapping[str, int] = field(default_factory=dict)
+    seconds_left: float | None = None
+    release_sec: float = RELEASE_SEC
+    judge_timeout: float = JUDGE_TIMEOUT
+
+    @property
+    def exhausted(self) -> bool:
+        return self.spent >= self.limit
+
+    @property
+    def too_late(self) -> bool:
+        return self.seconds_left is not None and self.seconds_left < self.release_sec
+
+    def judge_fits(self) -> bool:
+        if self.exhausted:
+            return False
+        return self.seconds_left is None or self.seconds_left > self.release_sec + self.judge_timeout
+
+    def rule_open(self, name: str, default_cap: int | None = None) -> bool:
+        cap = self.caps.get(name, default_cap if name not in RULE_SPECS else RULE_SPECS[name].max_blocks)
+        return cap is None or self.by_rule.get(name, 0) < cap
+
+    def after(self, decision: StopDecision) -> RewriteBudget:
+        """This budget once `decision` is applied: a block spends one rewrite
+        and one block of every rule it named."""
+        if decision.action != "block":
+            return self
+        by_rule = dict(self.by_rule)
+        for finding in decision.findings:
+            by_rule[finding.name] = by_rule.get(finding.name, 0) + 1
+        return replace(self, spent=self.spent + 1, by_rule=by_rule)
+
+
+def review(
+    turn: Turn,
+    *,
+    registry: JudgmentRegistry | None = None,
+    budget: RewriteBudget | None = None,
+    claim_verifier: ClaimVerifier | None = None,
+    prior_flagged: frozenset[str] = frozenset(),
+    prior_drafts: Sequence[str] = (),
+) -> list[Finding]:
+    """Every finding for one turn draft, so the first block can name them all.
+
+    The model verify runs beside the cheap rules, not only when they found
+    nothing. It is skipped once its cap or the budget is spent, or when a
+    judge and a rewrite no longer fit before the deadline. Past
+    VERIFY_MAX_BLOCKS verify blocks it flags only sentences that no earlier
+    block flagged (`prior_flagged`) and that were not in a blocked draft
+    (`prior_drafts`, see `carried_over`).
+    """
+    budget = budget or RewriteBudget()
+    active_registry = default_registry if registry is None else registry
+    caps = {name: rule.max_blocks for name, rule in active_registry.rules().items()}
+    skip = ("verify",) if claim_verifier is not None else ()
+    findings = [
+        f for f in active_registry.evaluate(turn, skip=skip) if budget.rule_open(f.name, caps.get(f.name))
+    ]
+    if claim_verifier is None or not budget.judge_fits():
+        return findings
+    if budget.rule_open("verify"):
+        claims = unsupported_claims(turn, verifier=claim_verifier)
+        if budget.by_rule.get("verify", 0) >= VERIFY_MAX_BLOCKS:
+            claims = [c for c in claims if claim_key(c) not in prior_flagged and not carried_over(c, prior_drafts)]
+        if claims:
+            hit = " | ".join(claims)
+            findings.append(Finding(name="verify", detail=hit, guidance=guidance_for("verify", hit),
+                                    mode=RULE_SPECS["verify"].mode))
+    left = list(getattr(claim_verifier, "left", None) or [])
+    if left and budget.rule_open("left_model") and turn.is_owner_turn and not _ledger.has_ask(turn.answer):
+        hit = " | ".join(left)
+        findings.append(Finding(name="left_model", detail=hit, guidance=guidance_for("left_model", hit),
+                                mode=RULE_SPECS["left_model"].mode))
     return findings
 
 
-#: Judgments that block a turn at most once (GAVE_UP_MAX_BLOCKS).
-_ONCE_ONLY = frozenset({"gave_up", "ledger_unworked"})
+def settle(
+    findings: Sequence[Finding], *, budget: RewriteBudget | None = None, modes: Mapping[str, str] | None = None,
+) -> StopDecision:
+    """The Stop decision for this draft's findings: "log" mode findings are
+    only recorded, the rest block unless the budget is spent or the deadline
+    is too close."""
+    budget = budget or RewriteBudget()
+    modes = modes or {}
+    blocking: list[Finding] = []
+    logged: list[Finding] = []
+    for finding in findings:
+        mode = modes.get(finding.name, finding.mode)
+        (logged if mode == rules.MODE_LOG else blocking).append(replace(finding, mode=mode))
+    if not blocking:
+        return StopDecision(action="allow", logged=tuple(logged))
+    if budget.too_late or budget.exhausted:
+        return StopDecision(action="release", findings=tuple(blocking), logged=tuple(logged))
+    return StopDecision(action="block", findings=tuple(blocking), logged=tuple(logged))
 
 
 def decide(
     turn: Turn,
     *,
     registry: JudgmentRegistry | None = None,
-    block_count: int = 0,
-    max_blocks: int = 2,
-    seconds_left: float | None = None,
-    release_sec: int = 240,
+    budget: RewriteBudget | None = None,
     claim_verifier: ClaimVerifier | None = None,
     prior_flagged: frozenset[str] = frozenset(),
-    verify_hard_max_blocks: int = VERIFY_HARD_MAX_BLOCKS,
     prior_drafts: Sequence[str] = (),
-    verify_block_count: int | None = None,
+    extra: Sequence[Finding] = (),
+    modes: Mapping[str, str] | None = None,
 ) -> StopDecision:
-    """The Stop-hook decision for one turn.
+    """The Stop-hook decision for one turn: `review` then `settle`.
 
-    `block_count` is how many times this same turn has already been
-    blocked, and `seconds_left` how much turn budget remains (see
-    `time_left`) — both plain arguments rather than this function reading
-    a counter file or `os.environ` itself, so it stays a pure function a
-    test can call directly. Persisting `block_count` across hook
-    invocations (each Stop event is a fresh process) is the wiring
-    layer's job; see this module's docstring.
+    `budget` carries what this turn already spent and how much time is left
+    as plain values rather than this function reading a counter file or
+    `os.environ`, so it stays a pure function a test can call directly.
+    Persisting it across hook invocations (each Stop event is a fresh
+    process) is guard/finish_hook.py's job. `extra` are findings the hook's
+    own judges made (plan and output checks); they join the same block.
 
     A transcript-less turn (`has_transcript=False`) always allows: there's
     no evidence to judge, and judging anyway would block every such turn,
     including ones that did the work.
-
-    `verify_hard_max_blocks` is the most times the model verify may block
-    one turn (resolve_verify_max_blocks reads the env override).
-
-    `prior_drafts` are the answers this turn already had blocked. Past
-    VERIFY_MAX_BLOCKS the check blocks only on sentences that are not in any
-    of them (`carried_over`).
-
-    `verify_block_count` is how many of those blocks the model verify made.
-    The verify caps count only these, so a block from another judgment cannot
-    spend the turn's verify slot and let the rewrite ship an unchecked claim.
-    None means every prior block was a verify block.
     """
-    if verify_block_count is None:
-        verify_block_count = block_count
     if not turn.has_transcript:
         return StopDecision(action="allow")
-    active_registry = default_registry if registry is None else registry
-    if claim_verifier is None:
-        findings = _drop_spent_gave_up(tuple(active_registry.evaluate(turn)), block_count)
-    else:
-        findings = _drop_spent_gave_up(
-            tuple(active_registry.evaluate(turn, skip=("verify",))), block_count
-        )
-        # Model verify runs only when nothing cheaper already flagged the turn,
-        # and never so close to the deadline that the rewrite can't land.
-        budget_ok = seconds_left is None or seconds_left > release_sec + VERIFY_TIMEOUT
-        if not findings and budget_ok and verify_block_count < verify_hard_max_blocks:
-            claims = unsupported_claims(turn, verifier=claim_verifier)
-            if verify_block_count >= VERIFY_MAX_BLOCKS:
-                claims = [
-                    c for c in claims
-                    if claim_key(c) not in prior_flagged and not carried_over(c, prior_drafts)
-                ]
-            if claims:
-                hit = " | ".join(claims)
-                findings = (Finding(name="verify", detail=hit, guidance=_verify_guidance(hit)),)
-            left = list(getattr(claim_verifier, "left", None) or [])
-            # The model flags owner answers often enough that this blocks a turn
-            # once only; the ledger carries what is left.
-            if left and block_count == 0 and turn.is_owner_turn and not _ledger.has_ask(turn.answer):
-                hit = " | ".join(left)
-                findings = (*findings, Finding(name="left_model", detail=hit, guidance=_left_pending_guidance(hit)))
-    if not findings:
-        return StopDecision(action="allow")
-    if seconds_left is not None and seconds_left < release_sec:
-        return StopDecision(action="release", findings=findings)
-    only_verify = all(f.name == "verify" for f in findings)
-    if block_count >= max_blocks and not (only_verify and verify_block_count < verify_hard_max_blocks):
-        return StopDecision(action="release", findings=findings)
-    return StopDecision(action="block", findings=findings)
+    findings = review(
+        turn, registry=registry, budget=budget, claim_verifier=claim_verifier,
+        prior_flagged=prior_flagged, prior_drafts=prior_drafts,
+    )
+    return settle([*findings, *extra], budget=budget, modes=modes)
 
 
 def claim_key(finding_text: str) -> str:
@@ -2083,11 +1721,9 @@ def verify_claim_keys(decision: StopDecision) -> set[str]:
 
 #: Switch set by the pipeline only with plan_intake on (core/pipeline._plan_gate_env).
 PLAN_CHECK_ENV = "SCA_PLAN_INTAKE_CHECK"
+#: Caps the plan and output checks' own blocks (resolve_rule_caps). The rule
+#: table's cap applies when unset.
 PLAN_CHECK_MAX_BLOCKS_ENV = "SCA_PLAN_CHECK_MAX_BLOCKS"
-#: Own cap, never shared with verify's: a shared cap leaves no recheck after the
-#: block, so a check that went from unmet to met would never be seen.
-PLAN_CHECK_MAX_BLOCKS = 1
-PLAN_CHECK_TIMEOUT = 90
 VERDICT_MET, VERDICT_UNMET, VERDICT_UNKNOWN = "충족", "미충족", "확인불가"
 
 _PLAN_CHECK_PROMPT = (
@@ -2122,14 +1758,6 @@ def plan_check_enabled(env: Mapping[str, str]) -> bool:
     return (env.get(PLAN_CHECK_ENV) or "").strip() not in ("", "0")
 
 
-def resolve_plan_check_max_blocks(env: Mapping[str, str]) -> int:
-    try:
-        value = int((env.get(PLAN_CHECK_MAX_BLOCKS_ENV) or "").strip())
-    except ValueError:
-        return PLAN_CHECK_MAX_BLOCKS
-    return value if value >= 0 else PLAN_CHECK_MAX_BLOCKS
-
-
 def plan_checks(plan: object) -> list[dict[str, str]]:
     """The non-empty `checks` of an ok plan record, as {what, how}."""
     if not isinstance(plan, Mapping) or plan.get("status") != "ok":
@@ -2150,7 +1778,7 @@ class PlanCheckJudge:
         self,
         *,
         model: str = VERIFY_DEFAULT_MODEL,
-        timeout: float = PLAN_CHECK_TIMEOUT,
+        timeout: float = JUDGE_TIMEOUT,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         executable: str | None = None,
         env: Mapping[str, str] | None = None,
@@ -2339,7 +1967,7 @@ class OutputCheckJudge:
         self,
         *,
         model: str = OUTPUT_CHECK_DEFAULT_MODEL,
-        timeout: float = PLAN_CHECK_TIMEOUT,
+        timeout: float = JUDGE_TIMEOUT,
         runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
         executable: str | None = None,
         env: Mapping[str, str] | None = None,

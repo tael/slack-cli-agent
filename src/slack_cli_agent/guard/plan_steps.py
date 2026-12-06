@@ -26,7 +26,7 @@ Approval is enforced in code, not asked of the model:
   the next step needs approval, and denies the browser skill's
   ``--approved`` flag on every turn until a step is approved
 
-Standard library only; runs as a script by path. The gate never fails the
+Runs as a script by path. The gate never fails the
 tool call: every error path ends in exit 0 with nothing printed.
 """
 
@@ -40,10 +40,19 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
+#: The approval gate's name in guard replies and the guard log.
+NAME = "plan_steps"
 PLAN_START_SCRIPT = HOOK_SCRIPT.parent / "plan_start.py"
 
 STEPS_ENV = "SCA_PLAN_STEPS"
@@ -504,7 +513,7 @@ def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     return False
 
 
-def gate(data: dict[str, Any], env: dict[str, str] | os._Environ[str] | None = None) -> str:
+def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
     """The deny reason, or "" to let the call through."""
     env = env if env is not None else os.environ
     transcript = data.get("transcript_path")
@@ -563,20 +572,15 @@ def gate(data: dict[str, Any], env: dict[str, str] | os._Environ[str] | None = N
     )
 
 
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.env.get("SCA_PLAN_NESTED") or call.env.get("SCA_VERIFY_NESTED"):
+        return None
+    reason = gate(call.data, call.env)
+    return hookkit.GuardResult(deny=reason) if reason else None
+
+
 def gate_main() -> int:
-    with contextlib.suppress(Exception):
-        if os.environ.get("SCA_PLAN_NESTED") or os.environ.get("SCA_VERIFY_NESTED"):
-            return 0
-        data = json.load(sys.stdin)
-        reason = gate(data)
-        if reason:
-            print(json.dumps({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                    "permissionDecisionReason": reason,
-                },
-            }, ensure_ascii=False))
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 def main(argv: list[str]) -> int:

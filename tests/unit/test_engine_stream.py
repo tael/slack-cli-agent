@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from slack_cli_agent.engine import stream
 from slack_cli_agent.engine.stream import run_streaming
 
 
@@ -122,3 +123,86 @@ class Test제한초과:
         if not 죽은:
             os.kill(손자[0], signal.SIGKILL)
         assert 죽은 is True
+
+
+def _기다려_죽음(pid: int, 초: float = 5.0) -> bool:
+    끝 = time.monotonic() + 초
+    while time.monotonic() < 끝:
+        if not _살아있다(pid):
+            return True
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)
+    return False
+
+
+class Test두단계종료:
+    def test_기한에_먼저_SIGTERM_을_보내_정리할_틈을_준다(self, tmp_path) -> None:
+        본문 = (
+            "import signal, sys, time\n"
+            "def 정리(*_):\n"
+            "    print('정리하고끝', flush=True)\n"
+            "    sys.exit(0)\n"
+            "signal.signal(signal.SIGTERM, 정리)\n"
+            "print('시작', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        with pytest.raises(subprocess.TimeoutExpired) as 예외:
+            run_streaming([sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=1.0, env=None)
+
+        assert "정리하고끝" in (예외.value.output or "")
+
+    def test_SIGTERM_을_무시하면_유예_뒤_SIGKILL_로_끝낸다(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.5)
+        본문 = (
+            "import signal, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "print('시작', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        시작 = time.monotonic()
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_streaming([sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=1.0, env=None)
+
+        assert time.monotonic() - 시작 < 8
+
+    def test_리더가_먼저_끝나도_SIGTERM_을_무시한_자식은_SIGKILL_로_끝낸다(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.5)
+        본문 = (
+            "import subprocess, sys, time\n"
+            "자식 = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'\n"
+            "child = subprocess.Popen([sys.executable, '-c', 자식], stdout=subprocess.DEVNULL)\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        손자: list[int] = []
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_streaming(
+                [sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=1.5, env=None,
+                on_stdout_line=lambda line: 손자.append(int(line.strip())),
+            )
+
+        assert 손자, "자식 pid 를 못 받았다"
+        assert _기다려_죽음(손자[0]) is True
+
+
+class Test출력수집_상한:
+    def test_파이프를_쥔_자식이_남으면_잘림을_표시하고_그룹을_정리한다(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(stream, "_DRAIN_TIMEOUT_SEC", 0.3)
+        본문 = (
+            "import subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            "print(child.pid, flush=True)\n"
+        )
+        시작 = time.monotonic()
+        결과 = run_streaming([sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=30, env=None)
+
+        assert time.monotonic() - 시작 < 8
+        assert 결과.returncode == 0
+        assert 결과.output_truncated is True
+        손자 = int(결과.stdout.split()[0])
+        assert _기다려_죽음(손자) is True
+
+    def test_제때_끝나면_잘림이_아니다(self, tmp_path) -> None:
+        결과 = run_streaming([sys.executable, "-c", "print('끝')"], cwd=str(tmp_path), timeout=30, env=None)
+
+        assert 결과.output_truncated is False

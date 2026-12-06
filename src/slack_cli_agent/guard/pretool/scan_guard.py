@@ -11,16 +11,14 @@ scan, find included, is denied and never rewritten; a find within its
 allowed -maxdepth passes. Any command directly opening a protected path
 (ls, cat, stat, cp, sqlite3, ...) is denied too.
 
-The rejection log path is opt-in (argv[1] or the SCAN_GUARD_LOG env var) and
-is silently skipped when neither is given.
-
-Standalone and import-free beyond the standard library. Never fails the tool
-call -- every path here ends in exit 0.
+Shell lines are split by guard/hookkit: quoted text and heredoc bodies are
+not commands, and a relative path after ``cd`` is resolved against the
+directory ``cd`` moved to. Never fails the tool call -- every path here ends
+in exit 0.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import pwd
 import re
@@ -28,9 +26,15 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "scan_guard"
 
 # Codex profiles override HOME with their private config directory. Using
 # expanduser("~") then makes /Users/<account> look like an ordinary subtree
@@ -51,13 +55,6 @@ TCC_HOME_DIRS = ("Desktop", "Documents", "Pictures", "Movies", "Music", ".Trash"
 DIRECT_OPEN_ALLOWED = (
     f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael",
 )
-
-
-def _log_path(argv: list[str]) -> Path | None:
-    if len(argv) >= 2 and argv[1]:
-        return Path(argv[1])
-    env_path = os.environ.get("SCAN_GUARD_LOG")
-    return Path(env_path) if env_path else None
 
 
 def norm(path: str) -> str:
@@ -110,25 +107,21 @@ def risk(path: str) -> tuple[str, int] | None:
     return None
 
 
-def split_segments(cmd: str) -> list[str]:
-    # A find's own `-exec ... \;` terminator is not a shell separator.
-    return [s for s in re.split(r"\|\||&&|(?<!\\)[;|&\n]|\$\(|`", cmd) if s.strip()]
-
-
-def spaced(seg: str) -> str:
-    return re.sub(r"\)(?=\s|$)", " )", re.sub(r"(^|\s)\(", r"\1( ", seg))
-
-
 def inner_shell_cmds(cmd: str) -> list[str]:
     """Commands inside `sh -c '...'`. Denied outright if risky."""
     return [m.group(2) for m in re.finditer(r"\b(?:sh|bash|zsh)\s+-l?c\s+(['\"])(.*?)\1", cmd, re.DOTALL)]
 
 
-def check_segment(seg: str) -> str | None:
-    try:
-        toks = shlex.split(spaced(seg), posix=True)
-    except ValueError:
-        toks = seg.split()
+def _absolute(arg: str, cwd: str | None) -> str:
+    """``.``, ``..`` and ``./x``-style arguments made absolute against
+    ``cwd``. A bare word is left alone: for grep or rg it is the pattern."""
+    if not cwd or not (arg in (".", "..") or arg.startswith(("./", "../"))):
+        return arg
+    return os.path.normpath(os.path.join(cwd, arg))
+
+
+def check_segment(seg: str, cwd: str | None = None) -> str | None:
+    toks = hookkit.words(seg)
     i = 0
     while i < len(toks) and (
         re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[i])
@@ -188,6 +181,7 @@ def check_segment(seg: str) -> str | None:
         prev = a
         if a.startswith("-") and a != "/":
             continue
+        a = _absolute(a, cwd)
         r = risk(a)
         if not r:
             continue
@@ -206,12 +200,12 @@ FIND_PRE_OPTS = {"-E", "-H", "-L", "-P", "-X", "-d", "-s", "-x", "-f"}
 WRAPPERS = ("sudo", "xargs", "sh", "bash", "zsh", "-c")
 
 
-def check_find(seg: str, cwd: str, cmd: str = "") -> str | None:
+def check_find(seg: str, cwd: str | None, cmd: str = "") -> str | None:
     """Deny reason when this segment is a find that sweeps /, /Users or the
     home root without a small enough -maxdepth, else None. Relative roots are
-    resolved against cwd, which check_segment does not do."""
+    resolved against cwd."""
     try:
-        toks = shlex.split(spaced(seg), posix=True)
+        toks = shlex.split(seg, posix=True)
     except ValueError:
         return None
     i = 0
@@ -240,7 +234,9 @@ def check_find(seg: str, cwd: str, cmd: str = "") -> str | None:
     for pth in paths:
         n = norm(pth)
         if not n.startswith("/"):
-            n = os.path.normpath(os.path.join(cwd or os.getcwd(), n))
+            if not cwd:
+                continue
+            n = os.path.normpath(os.path.join(cwd, n))
         r = risk(n)
         if r and r[0] == "library" and r[1] < 0:
             return f"find 가 ~/Library 의 보호 경로({n})를 직접 훑는다. 이 경로는 사람에게 허용 창을 띄운다"
@@ -288,78 +284,54 @@ def registered_hits(cmd: str) -> str:
     return "\n".join(out[:12])
 
 
-def _write_log(log_path: Path | None, rec: dict[str, object]) -> None:
-    if log_path is None:
-        return
-    try:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
-
-
-def deny(reason: str, data: dict[str, Any], log_path: Path | None) -> None:
-    _write_log(log_path, {
-        "session": data.get("session_id"), "tool": data.get("tool_name"),
-        "input": data.get("tool_input"), "reason": reason,
-    })
-    msg = (
+def deny_reason(reason: str) -> str:
+    return (
         f"거부 : {reason}. 디스크 전체, 홈 전체, ~/Library 를 훑으면 macOS 가 '다른 앱의 데이터에 접근' 창을 띄우고 "
         "사람이 누를 때까지 봇이 멈추거나 수 분간 턴을 점유한다. 등록 설정과 코드 상수에서 위치를 역추적하고, "
         "그래도 없으면 후보 디렉터리를 하나씩 지정해 다시 찾는다."
     )
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": msg,
-        },
-    }, ensure_ascii=False))
+
+
+def _denied(reason: str) -> hookkit.GuardResult:
+    return hookkit.GuardResult(deny=deny_reason(reason))
+
+
+def _check_bash(call: hookkit.Call) -> hookkit.GuardResult | None:
+    cmd = call.tool_input.get("command") or ""
+    session_dir = call.data.get("cwd") or os.getcwd()
+    for inner in inner_shell_cmds(hookkit.strip_heredocs(cmd)):
+        for inner_seg in hookkit.command_segments(inner, session_dir):
+            if check_find(inner_seg.text, inner_seg.cwd) or check_segment(inner_seg.text, inner_seg.cwd):
+                return _denied("sh -c 로 감싼 명령이 전체를 훑는다. 감싸지 말고 대상 디렉터리를 좁혀 직접 부른다")
+    for segment in hookkit.command_segments(cmd, session_dir):
+        reason = check_find(segment.text, segment.cwd, cmd) or check_segment(segment.text, segment.cwd)
+        if reason:
+            return _denied(reason)
+    return None
+
+
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    """The dispatcher runs this guard for Bash only; run alone it also
+    judges the file and search tools."""
+    tool = call.tool_name
+    tool_input = call.tool_input
+    if tool == "Bash":
+        return _check_bash(call)
+    if tool in ("Grep", "Glob"):
+        path = tool_input.get("path")
+        if path and risk(path):
+            return _denied(f"{tool} 도구가 {norm(path)} 전체를 훑는다")
+    elif tool in ("Read", "Edit", "Write", "NotebookEdit"):
+        # A file tool reading ~/Library/Messages/chat.db directly can
+        # also pop the dialog -- not just a recursive scan.
+        path = tool_input.get("file_path") or tool_input.get("notebook_path")
+        if path and protected(path):
+            return _denied(f"{tool} 도구가 보호 경로({norm(path)})를 연다")
+    return None
 
 
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    try:
-        log_path = _log_path(argv)
-        tool = data.get("tool_name")
-        tool_input = data.get("tool_input") or {}
-        if tool == "Bash":
-            cmd = tool_input.get("command") or ""
-            # A heredoc body is file content, not a command -- its text
-            # must not be judged as if it were about to run.
-            cmd = re.sub(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?=\n|$)", "<<HEREDOC", cmd, flags=re.DOTALL)
-            for inner in inner_shell_cmds(cmd):
-                for seg in split_segments(inner):
-                    if check_find(seg, data.get("cwd") or "") or check_segment(seg):
-                        deny(
-                            "sh -c 로 감싼 명령이 전체를 훑는다. 감싸지 말고 대상 디렉터리를 좁혀 직접 부른다",
-                            data, log_path,
-                        )
-                        return 0
-            for seg in split_segments(cmd):
-                reason = check_find(seg, data.get("cwd") or "", cmd) or check_segment(seg)
-                if reason:
-                    deny(reason, data, log_path)
-                    return 0
-        elif tool in ("Grep", "Glob"):
-            path = tool_input.get("path")
-            if path:
-                r = risk(path)
-                if r:
-                    deny(f"{tool} 도구가 {norm(path)} 전체를 훑는다", data, log_path)
-        elif tool in ("Read", "Edit", "Write", "NotebookEdit"):
-            # A file tool reading ~/Library/Messages/chat.db directly can
-            # also pop the dialog -- not just a recursive scan.
-            path = tool_input.get("file_path") or tool_input.get("notebook_path")
-            if path and protected(path):
-                deny(f"{tool} 도구가 보호 경로({norm(path)})를 연다", data, log_path)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

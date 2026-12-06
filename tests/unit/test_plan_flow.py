@@ -71,7 +71,10 @@ class TestFlowSection:
 
     def test_다섯_단계와_계획_형식과_위임을_담는다(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
-        for word in ("1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증", "short", "branch", "explore"):
+        for word in (
+            "1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증",
+            "short", "branch", "explore",
+        ):
             assert word in text
         assert "[작업 순서]" in text and "[계획 갱신]" in text
         assert "계획 확인 훅이 호출을 거부한다" not in text
@@ -419,9 +422,11 @@ class TestPlanGateHook:
         assert proc.returncode == 0 and proc.stdout == ""
 
     def test_엔진_기본_훅에_등록된다(self) -> None:
+        from slack_cli_agent.guard.pretool import dispatch
+
         hooks = guard_hook_settings()["hooks"]
-        star = [g for g in hooks["PreToolUse"] if g["matcher"] == "*"]
-        assert any("plan_gate.py" in h["command"] for h in star[0]["hooks"])
+        assert [g["matcher"] for g in hooks["PreToolUse"]] == ["*"]
+        assert (pg.NAME, pg.__name__, False) in dispatch.ORDER
         assert any("plan_start.py" in h["command"] for g in hooks["UserPromptSubmit"] for h in g["hooks"])
 
     def test_엔진_환경_허용목록에_있다(self) -> None:

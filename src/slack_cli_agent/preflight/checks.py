@@ -25,7 +25,7 @@ from typing import ClassVar
 from ..auth.policy import EFFORT_LEVELS, OWNER_EFFORT_MIN
 from ..auth.principal import TrustLevel
 from ..config.channel import ChannelConfig, ChannelRegistry
-from ..config.profile import EXAMPLE_SUFFIX, Profile
+from ..config.profile import EXAMPLE_SUFFIX, EngineSpec, Profile
 from ..config.profile import KNOWN_KEYS as PROFILE_KNOWN_KEYS
 from ..config.settings import RuntimeSettings
 from ..core.errors import ConfigError
@@ -33,7 +33,7 @@ from ..engine.capability import ToolRestriction
 from ..engine.claude_settings import load_merged_settings
 from ..engine.environment import registry
 from ..engine.mcp_health import broken_mcp_servers, foreign_bot_mcp_paths, foreign_bot_skill_links
-from ..engine.registry import default_registry
+from ..engine.registry import default_registry, registry_for_profile
 from .check import CheckResult, PreflightCheck, PreflightContext
 
 #: A login file readable past its owner is not isolated.
@@ -431,11 +431,12 @@ class McpOwnDirCheck(PreflightCheck):
 
 
 class EngineSettingsCheck(PreflightCheck):
-    """Checks the bot's own claude settings load before a request needs them.
+    """Checks the bot's own engine settings load before a request needs them.
 
-    claude reads these through --settings, which build_command assembles per
-    request. A broken file therefore passes boot and fails every request
-    after it, and the requester only sees a failure reaction.
+    An engine that declares reads_settings_documents (claude, through
+    --settings) gets them assembled per request. A broken file therefore
+    passes boot and fails every request after it, and the requester only sees
+    a failure reaction.
 
     Absent is a warning, not fatal: a freshly installed bot has no
     operational files yet. Present but unreadable is fatal -- the operator
@@ -445,33 +446,51 @@ class EngineSettingsCheck(PreflightCheck):
     name: ClassVar[str] = "engine_settings"
 
     def run(self, ctx: PreflightContext) -> CheckResult:
-        if not self._uses_claude(ctx.profile):
-            return CheckResult(ok=True, detail="claude 를 안 쓰는 프로필")
+        names = self._engines_reading_settings(ctx.profile)
+        if not names:
+            return CheckResult(ok=True, detail="봇 전용 settings 를 읽는 엔진이 없는 프로필")
         paths = ctx.profile.paths
-        common = paths.engine_settings("claude")
-        try:
-            # Merged rather than per file: the deny baseline lives on the
-            # document a turn runs under, so reading the files one by one
-            # would leave it to be taken at that level's first request
-            # instead of here.
-            for level in TrustLevel:
-                load_merged_settings(common, paths.engine_settings(f"claude.{level.name.lower()}"))
-        except ConfigError as e:
-            return CheckResult(ok=False, detail=str(e))
-        if not paths.engine_settings("claude").exists():
+        missing: list[str] = []
+        for engine in names:
+            common = paths.engine_settings(engine)
+            try:
+                # Merged rather than per file: the deny baseline lives on the
+                # document a turn runs under, so reading the files one by one
+                # would leave it to be taken at that level's first request
+                # instead of here.
+                for level in TrustLevel:
+                    load_merged_settings(
+                        common, paths.engine_settings(f"{engine}.{level.name.lower()}"),
+                    )
+            except ConfigError as e:
+                return CheckResult(ok=False, detail=str(e))
+            if not common.exists():
+                missing.append(str(common))
+        if missing:
             return CheckResult(
                 ok=False,
-                detail=f"봇 전용 settings 가 없습니다 : {paths.engine_settings('claude')}",
+                detail=f"봇 전용 settings 가 없습니다 : {', '.join(missing)}",
                 fatal=False,
             )
         return CheckResult(ok=True, detail="봇 전용 settings 점검 통과")
 
     @staticmethod
-    def _uses_claude(profile: Profile) -> bool:
-        specs = [profile.primary_engine]
-        if profile.fallback_engine:
-            specs.append(profile.fallback_engine)
-        return any(spec.type == "claude" for spec in specs)
+    def _engines_reading_settings(profile: Profile) -> list[str]:
+        engines = registry_for_profile(profile)
+        names: list[str] = []
+        for spec in _engine_specs(profile):
+            engine_class = engines.engine_class(spec.type)
+            reads = engine_class is not None and engine_class.reads_settings_documents
+            if reads and spec.type not in names:
+                names.append(spec.type)
+        return names
+
+
+def _engine_specs(profile: Profile) -> list[EngineSpec]:
+    specs = [profile.primary_engine]
+    if profile.fallback_engine:
+        specs.append(profile.fallback_engine)
+    return specs
 
 
 class EngineHomeCredentialCheck(PreflightCheck):
@@ -843,13 +862,14 @@ class SkillSymlinkCheck(PreflightCheck):
 
 
 class CodexConfigLoadCheck(PreflightCheck):
-    """Checks that a configured Codex home's config actually loads.
+    """Checks that a configured per-bot engine home's config actually loads.
 
-    `config.toml` existing proves nothing about whether Codex can parse it
-    with the arguments this bot would actually pass — a bad MCP server
-    block only shows up when something calls `codex mcp list` against it.
-    Left unchecked, the first real request is where that surfaces, as a
-    silently missing tool rather than a boot failure.
+    For an engine that declares home_config_probe (codex: config.toml, read by
+    `codex mcp list`). The file existing proves nothing about whether the CLI
+    can parse it with the arguments this bot would actually pass — a bad MCP
+    server block only shows up when something loads it. Left unchecked, the
+    first real request is where that surfaces, as a silently missing tool
+    rather than a boot failure.
     """
 
     name: ClassVar[str] = "codex_config_load"
@@ -858,51 +878,56 @@ class CodexConfigLoadCheck(PreflightCheck):
         self._timeout = timeout
 
     def run(self, ctx: PreflightContext) -> CheckResult:
-        specs = [ctx.profile.primary_engine]
-        if ctx.profile.fallback_engine:
-            specs.append(ctx.profile.fallback_engine)
-        targets = [spec for spec in specs if spec.type == "codex" and spec.home_dir is not None]
+        engines = registry_for_profile(ctx.profile)
+        targets: list[tuple[EngineSpec, Path, str, tuple[str, ...]]] = []
+        for spec in _engine_specs(ctx.profile):
+            engine_class = engines.engine_class(spec.type)
+            probe = engine_class.home_config_probe if engine_class is not None else None
+            policy = registry.policy_class(spec.type)
+            home_var = policy.HOME_ENV_VAR if policy is not None else None
+            if spec.home_dir is None or probe is None or not home_var:
+                continue
+            config_name, args = probe
+            targets.append((spec, spec.home_dir / config_name, home_var, args))
         if not targets:
-            return CheckResult(ok=True, detail="봇별 홈을 가른 codex 엔진이 없다")
+            return CheckResult(ok=True, detail="설정 로드를 점검할 봇별 엔진 홈이 없다")
         bad: list[str] = []
-        for spec in targets:
-            home_dir = spec.home_dir
-            assert home_dir is not None
-            config = home_dir / "config.toml"
+        for spec, config, home_var, args in targets:
+            engine = spec.type
             if not config.exists():
-                bad.append(f"Codex 설정 없음 : {config}")
+                bad.append(f"{engine} 설정 없음 : {config}")
                 continue
             if spec.binary.is_absolute():
                 if not spec.binary.exists():
-                    bad.append(f"codex 실행 파일이 없다 : {spec.binary}")
+                    bad.append(f"{engine} 실행 파일이 없다 : {spec.binary}")
                     continue
                 exe = str(spec.binary)
             else:
                 found = shutil.which(str(spec.binary))
                 if found is None:
-                    bad.append(f"codex 실행 파일을 PATH 에서 못 찾는다 : {spec.binary}")
+                    bad.append(f"{engine} 실행 파일을 PATH 에서 못 찾는다 : {spec.binary}")
                     continue
                 exe = found
             try:
                 done = subprocess.run(
-                    [exe, "mcp", "list"],
-                    env={**os.environ, "CODEX_HOME": str(home_dir)},
+                    [exe, *args],
+                    env={**os.environ, home_var: str(config.parent)},
                     capture_output=True,
                     text=True,
                     timeout=self._timeout,
                 )
             except subprocess.TimeoutExpired:
-                bad.append(f"Codex 설정 읽기가 {self._timeout}초 안에 끝나지 않았다 : {config}")
+                bad.append(f"{engine} 설정 읽기가 {self._timeout}초 안에 끝나지 않았다 : {config}")
                 continue
             except OSError as exc:
-                bad.append(f"Codex 설정을 실행하지 못했다 : {exc}")
+                bad.append(f"{engine} 설정을 실행하지 못했다 : {exc}")
                 continue
             if done.returncode != 0:
                 tail = (done.stderr or done.stdout).strip().replace("\n", " ")[-300:]
-                bad.append(f"Codex 설정을 읽지 못한다 ({config}) : {tail}")
+                bad.append(f"{engine} 설정을 읽지 못한다 ({config}) : {tail}")
         if bad:
             return CheckResult(ok=False, detail="; ".join(bad))
-        return CheckResult(ok=True, detail="Codex 설정 로드 점검 통과")
+        return CheckResult(ok=True, detail="엔진 홈 설정 로드 점검 통과")
 
 
 class McpScriptOwnershipCheck(PreflightCheck):

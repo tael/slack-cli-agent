@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hmac
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -14,6 +15,11 @@ from typing import Protocol
 DEFAULT_DAYS = 7
 MIN_DAYS = 1
 MAX_DAYS = 90
+
+# A DNS-rebinding page reaches 127.0.0.1 with its own name in Host.
+ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+TOKEN_HEADER = "X-Console-Token"
+_READ_METHODS = frozenset({"GET", "HEAD"})
 
 
 @dataclass(frozen=True)
@@ -54,6 +60,31 @@ _BAD_BODY = ApiResponse(400, {"error": "잘못된 요청 본문이다"})
 
 def _is_object(body: object) -> bool:
     return isinstance(body, Mapping)
+
+
+def _host_name(host_header: str | None) -> str:
+    host = (host_header or "").strip().lower()
+    name, sep, port = host.rpartition(":")
+    if sep and port.isdigit():
+        return name
+    return host
+
+
+class RequestGuard:
+    """Admits only requests addressed to this machine, and writes only from
+    the page this server handed the token to."""
+
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def check(self, method: str, host_header: str | None, token_header: str | None) -> ApiResponse | None:
+        if _host_name(host_header) not in ALLOWED_HOSTS:
+            return ApiResponse(403, {"error": "허용하지 않는 호스트 이름이다"})
+        if method in _READ_METHODS:
+            return None
+        if not hmac.compare_digest((token_header or "").encode("utf-8"), self._token.encode("utf-8")):
+            return ApiResponse(403, {"error": "콘솔 토큰이 맞지 않는다. 화면을 새로 고친다"})
+        return None
 
 
 class ApiRouter:

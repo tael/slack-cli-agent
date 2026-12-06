@@ -101,7 +101,7 @@ class SlackGeneratedImagePoster:
     def __init__(
         self,
         client: Any,
-        codex_home_for: Callable[[str], Path | None],
+        image_home_for: Callable[[str], Path | None],
         audit: Callable[..., None] | None = None,
         sleep: Callable[[float], None] = time.sleep,
         share_wait_tries: int = SHARE_WAIT_TRIES,
@@ -109,7 +109,7 @@ class SlackGeneratedImagePoster:
         # A fallback codex turn runs under the fallback slot's CODEX_HOME,
         # not the primary's.
         self._client = client
-        self._codex_home_for = codex_home_for
+        self._image_home_for = image_home_for
         self._audit = audit or (lambda **_: None)
         self._sleep = sleep
         self._share_wait_tries = share_wait_tries
@@ -123,7 +123,7 @@ class SlackGeneratedImagePoster:
         for resp in responses:
             if not resp.ok or not resp.session_id:
                 continue
-            home = self._codex_home_for(resp.engine or "")
+            home = self._image_home_for(resp.engine or "")
             for f in new_generated_images(home, resp.session_id, since - CLOCK_SKEW_SEC):
                 if f not in seen:
                     seen.add(f)

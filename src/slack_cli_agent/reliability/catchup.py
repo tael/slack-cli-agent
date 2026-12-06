@@ -25,6 +25,7 @@ from ..slack.mentions import SelfMentionStripper
 from ..slack.message_kind import HUMAN_SUBTYPES, MessageKind
 from ..slack.policy import addresses_someone_else
 from ..slack.reactions import SILENT_REASON_EMOJI
+from .pending_store import MemoryPendingChannelStore, PendingChannelStore
 from .ports import HistoryReader
 
 _UNKNOWN_IDENTITY_REASON = "봇 신원을 몰라 부름 판정 불가"
@@ -146,6 +147,7 @@ class CatchupService:
         is_bot: Callable[[str], bool] = lambda _user_id: False,
         bot_user_of: Callable[[str], str] = lambda _bot_id: "",
         peer_limiter: PeerExchangeLimiter | None = None,
+        pending_store: PendingChannelStore | None = None,
     ) -> None:
         self._history = history
         self._gate = gate
@@ -159,8 +161,9 @@ class CatchupService:
         self._message_text = message_text
         self._now = now
         self._started_at = started_at if started_at is not None else now()
+        self._pending_store = pending_store or MemoryPendingChannelStore()
         # channel -> (first-failure time, attempt count)
-        self._pending: dict[str, tuple[float, int]] = {}
+        self._pending: dict[str, tuple[float, int]] = self._pending_store.load()
         self._kind = MessageKind()
         # The default treats nobody as a bot, which keeps the older behavior
         # for a caller that doesn't wire it.
@@ -379,6 +382,7 @@ class CatchupService:
             self._queue_retry(unchecked)
         else:
             self._pending.clear()
+            self._pending_store.clear()
 
         return CatchupReport(missed=missed, skipped=skipped, unchecked_channels=unchecked)
 
@@ -454,7 +458,7 @@ class CatchupService:
                 stuck = now - first
                 if stuck >= CATCHUP_ALERT_AFTER_SEC:
                     # Alerting itself is the caller's job; this only sets alert=True.
-                    self._pending.pop(ch, None)
+                    self._drop_pending(ch)
                 else:
                     self._queue_retry([ch])
                 if outcome.is_found:
@@ -475,7 +479,7 @@ class CatchupService:
                 )
                 continue
 
-            self._pending.pop(ch, None)
+            self._drop_pending(ch)
             representatives, _ = self._pick_representatives(outcome.value())
             if representatives:
                 statuses.append(
@@ -489,3 +493,8 @@ class CatchupService:
         for ch in channels:
             first, tries = self._pending.get(ch, (now, 0))
             self._pending[ch] = (first, tries + 1)
+            self._pending_store.save(ch, first, tries + 1)
+
+    def _drop_pending(self, channel: str) -> None:
+        self._pending.pop(channel, None)
+        self._pending_store.remove(channel)

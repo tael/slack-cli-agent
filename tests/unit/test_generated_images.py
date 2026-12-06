@@ -90,7 +90,7 @@ class Test새그림고르기:
 def _poster(tmp_path: Path, client: FakeClient, audit: FakeAudit,
             sleeps: list[float] | None = None) -> SlackGeneratedImagePoster:
     return SlackGeneratedImagePoster(
-        client, codex_home_for=lambda engine: tmp_path if engine == "codex" else None,
+        client, image_home_for=lambda engine: tmp_path if engine == "codex" else None,
         audit=audit, sleep=(sleeps.append if sleeps is not None else lambda _s: None),
     )
 
@@ -165,7 +165,7 @@ class Test공유대기:
 
         client = Elsewhere()
         res = SlackGeneratedImagePoster(
-            client, codex_home_for=lambda _e: tmp_path, sleep=lambda _s: None, share_wait_tries=2,
+            client, image_home_for=lambda _e: tmp_path, sleep=lambda _s: None, share_wait_tries=2,
         ).upload("C1", "1.0", [f])
         assert res == ImageUpload(ok=True, ts=None)
 

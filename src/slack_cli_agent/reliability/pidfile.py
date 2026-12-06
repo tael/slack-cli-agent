@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
 
+from ..storage.atomic_file import write_text_atomic
 from .bootrecord import BootRecord, remove_boot_record, write_boot_record
 
 
@@ -37,9 +38,8 @@ class PidFile:
         self._now = now
 
     def __enter__(self) -> PidFile:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
         # Content stays a bare PID: supervisor.read_pid compares the whole file.
-        self._path.write_text(f"{self._pid}\n")
+        write_text_atomic(self._path, f"{self._pid}\n")
         if self._boot is not None:
             head, dirty = "", False
             if self._head is not None:

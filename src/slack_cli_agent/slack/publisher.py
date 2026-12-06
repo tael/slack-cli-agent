@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.channel_kind import is_direct_message_channel
-from slack_cli_agent.core.errors import SlackError
+from slack_cli_agent.core.errors import PartialPostError, SlackError
 from slack_cli_agent.core.markers import (
     ELAPSED_LINE,
     ELAPSED_MODEL_LINE,
@@ -219,7 +219,7 @@ class MessagePublisher:
                 table = None
                 try:
                     table = table_blocks.to_blocks(piece)
-                except Exception:  # noqa: BLE001 - a conversion bug must not cost the answer
+                except Exception:  # a conversion bug must not cost the answer
                     log.exception("표 블록 변환 실패, markdown 블록으로 보낸다")
                 if table:
                     blocks.extend(table)
@@ -492,6 +492,8 @@ class MessagePublisher:
                         )
                     except Exception as notify_exc:  # noqa: BLE001 - a failed failure-notice shouldn't block the original error report
                         log.warning("부분 발송 실패 안내 전송 실패 : %s", notify_exc)
+                if sent:
+                    raise PartialPostError(str(exc), sent=sent) from exc
                 raise SlackError(str(exc)) from exc
             sent += 1
             idx += 1

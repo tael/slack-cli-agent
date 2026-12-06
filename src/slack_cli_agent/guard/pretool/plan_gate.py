@@ -15,7 +15,7 @@ engine set AGENT_DELEGATION (the turn's tool list has Agent or Task, so the
 profile's subagents exist). Absent means no delegation text: a turn without
 the tool must not be told to call it.
 
-Standard library only. Never fails the tool call -- every path ends in exit 0.
+Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
@@ -27,7 +27,14 @@ import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "plan_gate"
 
 #: Set by the pipeline on a turn the flow applies to; any value > 0 is on.
 PLAN_GATE_ENV = "PLAN_GATE"
@@ -53,9 +60,13 @@ FORCE_PARALLEL_ENV = "SCA_PLAN_FORCE_PARALLEL"
 #: How long the first tool call of a delegating turn waits for a pending
 #: plan. The main otherwise starts its own lookups before the plan arrives
 #: (planner p50 12.4s, p90 18.7s over 143 turns) and never hands
-#: those branches to workers. Below the 30s PreToolUse hook timeout.
+#: those branches to workers. Below the guard dispatcher timeout
+#: (engine/claude.py GUARD_DISPATCH_TIMEOUT_SEC).
 PLAN_WAIT_SEC = 25.0
 PLAN_WAIT_STEP_SEC = 0.5
+#: Call.shared key: guards of one hook process share one wait, so the
+#: dispatcher does not wait PLAN_WAIT_SEC once per guard.
+PLAN_WAIT_UNTIL = "plan_wait_until"
 #: One branch has nothing to run beside it.
 FORCE_PARALLEL_MIN = 2
 #: Written as the calls to make, not as advice.
@@ -382,10 +393,15 @@ def _read_plan(path: Path, now: float) -> dict[str, Any] | None:
 
 
 def _wait_plan(
-    path: Path, plan: dict[str, Any], sleep: Any, clock: Any,
+    path: Path, plan: dict[str, Any], sleep: Any, clock: Any, call: hookkit.Call | None = None,
 ) -> dict[str, Any]:
-    """Polls a pending plan until it settles or PLAN_WAIT_SEC passes."""
-    deadline = clock() + PLAN_WAIT_SEC
+    """Polls a pending plan until it settles or PLAN_WAIT_SEC passes, counted
+    from the first wait of this hook process when ``call`` is given."""
+    if call is None:
+        deadline = clock() + PLAN_WAIT_SEC
+    else:
+        deadline = call.shared.setdefault(PLAN_WAIT_UNTIL, clock() + PLAN_WAIT_SEC)
+        call.forget_records()
     while plan.get("status") == "pending" and clock() < deadline:
         sleep(PLAN_WAIT_STEP_SEC)
         fresh = _read_plan(path, clock())
@@ -397,7 +413,7 @@ def _wait_plan(
 
 def decide(
     data: dict[str, Any], now: float | None = None,
-    sleep: Any = time.sleep, clock: Any = time.time,
+    sleep: Any = time.sleep, clock: Any = time.time, call: hookkit.Call | None = None,
 ) -> tuple[str, str]:
     """(verdict, context). Only verdict ``inject`` carries context."""
     if threshold_from_env() <= 0:
@@ -415,7 +431,7 @@ def decide(
         return "no_plan", ""
     delegation = delegation_from_env()
     if plan.get("status") == "pending" and delegation and not injected_path(transcript).exists():
-        plan = _wait_plan(path, plan, sleep, clock)
+        plan = _wait_plan(path, plan, sleep, clock, call)
     status = plan.get("status")
     if status == "pending":
         return "pending", ""
@@ -466,17 +482,13 @@ def _claim_flag(transcript: str, kind: str) -> bool:
     return True
 
 
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    verdict, context = decide(call.data, call=call)
+    return hookkit.GuardResult(context=context) if verdict == "inject" else None
+
+
 def main(argv: list[str]) -> int:
-    try:
-        verdict, context = decide(json.load(sys.stdin))
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    if verdict != "inject":
-        return 0
-    print(json.dumps({
-        "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context},
-    }, ensure_ascii=False))
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,14 @@
+{"expect": "block", "answer": "- **확인하지 않은 것** : 종결 이유는 말씀하신 내용을 그대로 옮겼고, 두 티켓의 종결 코멘트는 열어 보지 않았습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- channels.json 을 읽지 못해 test-agent 채널이 리치로 설정돼 있는지 직접 보지 못함.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "  - 마메치는 다른 맥에서 돌고 있어 이 값은 직접 열어 보지 못했고, 마메치 회신으로만 확인함", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- 의사결정 원칙 문서의 본문과 10/13 메일 원문은 열지 못했음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- **한계** : 경영계획 엑셀 원본과 11/25 리더미팅 확정본은 아직 열어 보지 못했음. 아래 수치는 노션 회의록과 작성 가이드 기준임", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "링크된 스레드는 열지 못해서 내용을 요약할 수 없습니다. 같은 채널을 permalink, 채널 기록, 스레드 답글 세 가지 방법으로 조회했는데 모두 채널을 찾을 수 없다는 결과가 나왔어요. 구치파치가 들어가 있는 채널 목록에도 이 채널은 없어서 채널 이름도 확인하지 못했습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- **감시 결과 디렉토리**: 작업 6건(.sh 6개, .out 5개)이 있으나 이 감시와 연결되는 항목이 지시에 없어 대상으로 삼지 않음. 내용은 열어 보지 않았음", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "괄호 금지는 지침 문장으로만 확인했고, 게시 단계에서 이를 막는 함수는 이번 부검에서 열지 못했습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **코드 경로 표기** : 도식 박스마다 진입 코드 위치를 붙임. 세부 분기는 그 코드를 열어 확인하는 방식임", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "계정 자동 전환 기준을 90%로 낮췄습니다. 세션이나 주간 사용률 중 하나라도 90%에 닿으면 다음 계정으로 넘어갑니다. 감시기는 전환기를 매번 별도 프로세스로 띄우고, 전환기는 실행될 때마다 설정 파일을 읽습니다. 그래서 재기동하지 않았어요. 방금 같은 방식으로 설정을 읽어 보니 90이 나왔습니다.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **저장 확인**: 임시보관문서에서 다시 열어 수량·비고가 입력한 문구와 같고, 제목·결재라인·수신참조가 그대로임을 확인함. 같은 제목 문서는 **1건**임", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 근본원인 : 모델 이름 금지가 지침에만 있고, 게시 코드는 그 금지어 목록을 읽지 않음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 보고 경로 : 구치파치 감시 44번이 실행기의 final_report.md 를 읽어 이 스레드에 올림", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 탈출구 2 : 한 응답에 tool_use 가 둘 이상인 병렬 묶음은 통과. 거부하기 전에 최대 1.5초 동안 기록을 다시 읽어 묶음인지 판정 (`:204-205`, `:258-262`, 설명 `:23-29`)", "context": {}, "origin": "guchipachi"}

@@ -1776,7 +1776,9 @@ class Test감시보고통계푸터:
         r = replace(응답(ok=True, body=f"끝{WATCH_DONE_TAG}"), elapsed=42.0, model_asked="m-1")
         c = 체커(
             큐=큐, run_check=lambda job, outcome: r, 발행=발행,
-            채널목록=가짜채널목록({"C1": self.푸터채널(rich=True, stats_footer=stats_footer, model_footer=model_footer)}),
+            채널목록=가짜채널목록(
+                {"C1": self.푸터채널(rich=True, stats_footer=stats_footer, model_footer=model_footer)}
+            ),
         )
         큐.시각["값"] = 2000.0
         c.check_once()
@@ -1816,7 +1818,9 @@ class Test종결보고:
         큐.시각["값"] += 10_000
         def run_check(job, outcome):
             if job.condition == "작업 A":
-                return 응답(ok=True, body=f"진행 중입니다. 배포는 18:00 쯤 끝날 예정입니다.\n일부 남음 {WATCH_DONE_TAG}")
+                return 응답(
+                    ok=True, body=f"진행 중입니다. 배포는 18:00 쯤 끝날 예정입니다.\n일부 남음 {WATCH_DONE_TAG}"
+                )
             return 응답(ok=True, body=WATCH_STILL_TAG)
 
         체커(큐=큐, run_check=run_check).check_once()

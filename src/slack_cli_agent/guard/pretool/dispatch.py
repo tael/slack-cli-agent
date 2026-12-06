@@ -1,0 +1,71 @@
+"""PreToolUse dispatcher: every engine-default guard in one hook process.
+
+engine/claude.py registers this script once under matcher ``*``. It reads the
+hook payload once and runs the guards in ORDER in-process: the Bash guards
+only for Bash calls, then the all-tools guards. The first deny wins and later
+guards do not run. hookkit.run_guards holds the rules for context, rewrites
+and a guard that raises.
+
+Each guard module still runs alone as ``<python> <module>.py`` with the same
+reply and log shape.
+
+Never fails the tool call -- every path ends in exit 0.
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
+HOOK_SCRIPT = Path(__file__).resolve()
+
+_PRETOOL = "slack_cli_agent.guard.pretool."
+
+#: (guard name, module, Bash only), in the order the guards run. Cheap
+#: in-memory checks come first; turn_budget and restart_guard deny before any
+#: guard touches the disk.
+ORDER: tuple[tuple[str, str, bool], ...] = (
+    ("turn_budget", _PRETOOL + "turn_budget", True),
+    ("restart_guard", _PRETOOL + "restart_guard", True),
+    ("install_guard", _PRETOOL + "install_guard", True),
+    ("scan_guard", _PRETOOL + "scan_guard", True),
+    ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),
+    ("wrapper_bypass_guard", _PRETOOL + "wrapper_bypass_guard", True),
+    ("serial_read_guard", _PRETOOL + "serial_read_guard", False),
+    ("plan_gate", _PRETOOL + "plan_gate", False),
+    ("delegation_guard", _PRETOOL + "delegation_guard", False),
+    ("plan_steps", "slack_cli_agent.guard.plan_steps", False),
+    ("repeat_guard", _PRETOOL + "repeat_guard", False),
+    ("browser_route_guard", _PRETOOL + "browser_route_guard", False),
+    ("vendor_path_guard", _PRETOOL + "vendor_path_guard", False),
+)
+
+
+def _lazy(module: str) -> hookkit.Check:
+    """The module's check, imported on first use so a guard that fails to
+    import is skipped like one that raises, not the whole hook."""
+
+    def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+        result: hookkit.GuardResult | None = importlib.import_module(module).check(call)
+        return result
+
+    return check
+
+
+def guards() -> list[hookkit.Guard]:
+    return [hookkit.Guard(name, _lazy(module), bash_only) for name, module, bash_only in ORDER]
+
+
+def main(argv: list[str]) -> int:
+    return hookkit.serve(guards())
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

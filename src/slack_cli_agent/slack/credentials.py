@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from ..core.errors import ConfigError
 from ..core.secrets import redact
+from .web_client import web_client
 
 if TYPE_CHECKING:
     from ..config.profile import Profile
@@ -64,7 +65,7 @@ def read_keychain_item(service: str, account: str) -> str:
     값은 반환만 하고 로그에 남기지 않는다. 실패도 종료 코드로만 본다.
     """
     try:
-        done = subprocess.run(  # noqa: S603 -- 인자가 고정된 security 명령이다
+        done = subprocess.run(
             ["/usr/bin/security", "find-generic-password", "-s", service, "-a", account, "-w"],
             capture_output=True, text=True, timeout=10, check=False,
         )
@@ -242,10 +243,8 @@ def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "
             USER_COOKIE_ENV,
         )
         return None
-    from slack_sdk import WebClient  # lazy import so assembly tests don't need the SDK
-
     headers = {"Cookie": "d=" + cookie} if cookie else {}
-    client: object = WebClient(token=token, headers=headers)
+    client: object = web_client(token, headers=headers)
     return client
 
 

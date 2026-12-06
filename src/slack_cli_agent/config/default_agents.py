@@ -1,7 +1,7 @@
 """Core default subagents, shipped as package data.
 
 A profile with no `agents` block still gets these on an engine that takes
-them (EngineSpec.uses_default_agents). Profile.agents_for merges them under
+them (Engine.takes_subagents). Profile.agents_for merges them under
 the profile's own entries.
 """
 

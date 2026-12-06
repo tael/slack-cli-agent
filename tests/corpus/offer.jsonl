@@ -1,0 +1,9 @@
+{"expect": "block", "answer": "허용 목록 건수는 원하시면 조회해 드릴게요.", "context": {}, "origin": "guchipachi"}
+{"expect": "block", "answer": "- 이 방향이 필요하면 양쪽 코드를 고쳐야 하고, 지시하시면 바로 하겠습니다.", "context": {}, "origin": "mametchi"}
+{"expect": "block", "answer": "수정 전 SQL은 백업해 두었으니 필요하면 말씀해 주세요.", "context": {}, "origin": "mametchi"}
+{"expect": "pass", "answer": "**14:00 세션 전에 노션 초안을 도식판으로 교체하고 기존 텍스트는 부록 링크로 남길까요? 인수 범위가 운영까지인지 코드 수정까지인지도 알려 주시면 코드 지도 깊이를 맞추겠습니다.**", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 필요하면 테이블과 컬럼을 지정해 소싱을 신청해야 한다고 안내함", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **롤백 계획**: 삭제 전에 EBS 스냅샷과 RDS 최종 스냅샷을 남기고, 복구가 필요하면 이 스냅샷에서 복원함", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 규칙 : 리치 포맷 노트 33행이 \"최대 5단계까지, 불릿 요약은 필요하면 5단계까지\"로 바뀐 것을 grep으로 확인함.", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- **12/05** : \"나머지 7행은 행 번호별로 알려 주시면\" 으로 물음 → 지적받기 전이라 아무것도 고치지 않음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- 브라우저 지침에 \"로그인이 필요하면 사용자가 로그인하도록 요청\" 규칙만 있었고, 사내 SSO 사이트를 예외로 두는 규칙이 없었음", "context": {}, "origin": "guchipachi"}

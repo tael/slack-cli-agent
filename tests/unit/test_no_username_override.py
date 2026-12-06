@@ -31,7 +31,7 @@ def test_진행_카드와_답변이_username_없이_게시된다() -> None:
         def __init__(self) -> None:
             self.calls: list[dict] = []
 
-        def chat_postMessage(self, **kw):  # noqa: N802
+        def chat_postMessage(self, **kw):
             self.calls.append(kw)
             return {"ts": "1.0"}
 

@@ -13,8 +13,7 @@ Behaviour
 - Never blocks: some lookups really do need the previous result to decide the
   next one.
 
-Standalone and import-free beyond the standard library. Never fails the tool
-call -- every path ends in exit 0.
+Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
@@ -26,10 +25,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
 
 NUDGE_EVERY = 3
-TAIL_BYTES = 600_000
 
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch"})
 MCP_READ = re.compile(
@@ -67,9 +71,6 @@ def build_message(run: int, delegation: bool = False) -> str:
     return (MESSAGE_HEAD + (MESSAGE_DELEGATION if delegation else "") + MESSAGE_TAIL).format(run=run)
 
 
-Step = tuple[Any, list[tuple[str, dict[str, Any]]]]
-
-
 def is_read(name: str, tool_input: dict[str, Any]) -> bool:
     if name in READ_TOOLS:
         return True
@@ -80,59 +81,11 @@ def is_read(name: str, tool_input: dict[str, Any]) -> bool:
     return False
 
 
-def _is_human_turn(content: object) -> bool:
-    """A user line that is a person's request, not just tool results."""
-    if isinstance(content, str):
-        return True
-    return isinstance(content, list) and not any(
-        isinstance(b, dict) and b.get("type") == "tool_result" for b in content
-    )
-
-
-def steps_since_prompt(path: Path) -> list[Step]:
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        if size > TAIL_BYTES:
-            handle.seek(size - TAIL_BYTES)
-            handle.readline()
-        lines = handle.read().decode("utf-8", "ignore").splitlines()
-    steps: list[Step] = []
-    for line in lines:
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(record, dict):
-            continue
-        kind = record.get("type")
-        message = record.get("message") or {}
-        content = message.get("content") if isinstance(message, dict) else None
-        if kind == "user":
-            if _is_human_turn(content):
-                steps = []
-            continue
-        if kind != "assistant" or not isinstance(content, list):
-            continue
-        uses = [
-            (str(b.get("name", "")), b.get("input") or {})
-            for b in content
-            if isinstance(b, dict) and b.get("type") == "tool_use"
-        ]
-        if not uses:
-            continue
-        message_id = message.get("id")
-        if steps and steps[-1][0] == message_id:
-            steps[-1][1].extend(uses)
-        else:
-            steps.append((message_id, uses))
-    return steps
-
-
-def single_read_run(steps: list[Step]) -> int:
+def single_read_run(responses: list[hookkit.Response]) -> int:
     """How many responses at the end each made exactly one read-only call."""
     run = 0
-    for _, uses in reversed(steps):
-        if len(uses) == 1 and is_read(*uses[0]):
+    for response in reversed(responses):
+        if len(response.uses) == 1 and is_read(response.uses[0].name, response.uses[0].tool_input):
             run += 1
         else:
             break
@@ -145,7 +98,7 @@ def main(argv: list[str]) -> int:
         raw_path = data.get("transcript_path")
         if not raw_path or not os.path.exists(raw_path):
             return 0
-        run = single_read_run(steps_since_prompt(Path(raw_path)))
+        run = single_read_run(hookkit.responses_since_prompt(hookkit.read_records(raw_path)))
     except Exception:  # noqa: BLE001 - never fail the tool call
         return 0
     if run == 0 or run % NUDGE_EVERY:

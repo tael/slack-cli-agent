@@ -357,6 +357,30 @@ class TestHeartbeat:
 
         assert updated is True
 
+    def test_작업이_끝나면_하트비트_간격을_기다리지_않고_돌아온다(self, database) -> None:
+        settings = RuntimeSettings(heartbeat_interval_sec=3.0)
+        worker, queue, _client = make_worker(
+            database=database, settings=settings, sleep=time.sleep
+        )
+        queue.enqueue(ctx("1.1"))
+
+        started = time.monotonic()
+        worker.run_once()
+
+        assert time.monotonic() - started < 1.0
+
+    def test_주입한_sleep_은_하트비트_대기에도_쓰인다(self, database) -> None:
+        settings = RuntimeSettings(heartbeat_interval_sec=7.5)
+        waited: list[float] = []
+        worker, queue, _client = make_worker(
+            database=database, settings=settings, sleep=waited.append
+        )
+        queue.enqueue(ctx("1.1"))
+
+        worker.run_once()
+
+        assert set(waited) <= {7.5}
+
 
 class TestReclaim:
     def test_되돌려진_작업과_실패한_작업의_표식을_각각_되돌린다(self, database) -> None:
@@ -1231,3 +1255,30 @@ class Test긴턴_진행_안내:
         self._기다린다(calls, 2)
 
         assert len(calls) == 2
+
+
+class TestRunOnce게시실패:
+    """The engine's turn finished; only Slack refused the answer."""
+
+    def _run(self, database):
+        handler = FakeHandler(outcome=HandleOutcome(ok=True, post_failed=True, failure="게시 실패 : 끊김"))
+        worker, queue, client = make_worker(database=database, handler=handler)
+        queue.enqueue(ctx("1.1"))
+        worker.run_once()
+        return queue, client
+
+    def test_작업은_엔진_실패가_아니라_완료로_남는다(self, database) -> None:
+        queue, _ = self._run(database)
+
+        assert queue.counts() == {"COMPLETED": 1}
+
+    def test_다시_들어와도_엔진을_다시_돌리지_않는다(self, database) -> None:
+        queue, _ = self._run(database)
+
+        assert queue.enqueue(ctx("1.1")) is False
+
+    def test_질문에는_실패_표식을_단다(self, database) -> None:
+        _, client = self._run(database)
+
+        assert ("add", "C1", "1.1", "x") in client.calls
+        assert ("add", "C1", "1.1", "white_check_mark") not in client.calls

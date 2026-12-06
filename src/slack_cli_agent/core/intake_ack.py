@@ -251,7 +251,7 @@ class IntakeAck:
             return False
         try:
             return self._alive() is False
-        except Exception:  # noqa: BLE001 -- an unknown stays unknown, the ack still posts
+        except Exception:  # an unknown stays unknown, the ack still posts
             log.warning("ack 전 물음 생존 확인 실패", exc_info=True)
             return False
 
@@ -270,7 +270,7 @@ class IntakeAck:
             try:
                 delete(ts)
                 gone += 1
-            except Exception:  # noqa: BLE001 -- cleanup must not fail the request
+            except Exception:  # cleanup must not fail the request
                 log.warning("ack 회수 실패 ts=%s", ts, exc_info=True)
         return gone
 

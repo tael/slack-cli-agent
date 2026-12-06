@@ -81,7 +81,7 @@ def check_source(source: Source, *, timeout: float = DEFAULT_TIMEOUT_SEC) -> Hea
         return _check_existence(source)
     try:
         argv = _argv(source.health)
-        done = subprocess.run(  # noqa: S603 - SOURCE.md 는 운영자 신뢰 입력, 셸은 쓰지 않는다
+        done = subprocess.run(  # SOURCE.md is trusted operator input; no shell
             argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired:

@@ -14,23 +14,26 @@ Behaviour
   loop (fewer than POLL_MIN_ITER iterations), which is a retry with backoff.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
   run by the command, so it is ignored.
-- Optional jsonl log of denials (argv[1] or SLEEP_POLL_GUARD_LOG).
 
-Standalone and import-free beyond the standard library, like the other
-guard/pretool scripts. Never fails the tool call on its own error.
+Never fails the tool call on its own error.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
-import time
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "sleep_poll_guard"
 
 SHELL_WAIT_LOOP = re.compile(r"\b(while|until)\b[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
 SHELL_SEQ_LOOP = re.compile(r"\bfor\b[^\n]*\$\(seq\s+(?:\d+\s+)?(\d+)\)[^\n]*?(;|\n)\s*do\b.*?\bsleep\s+\d", re.DOTALL)
@@ -39,12 +42,9 @@ PY_WHILE = re.compile(r"(^|[\s;:])while\b", re.MULTILINE)
 PY_RANGE = re.compile(r"\bfor\s+\w+\s+in\s+range\(\s*(?:\d+\s*,\s*)?(\d+)")
 #: A short counted loop with a sleep is a retry with backoff, not a wait.
 POLL_MIN_ITER = 20
-#: Heredoc whose body only gets written to a file (cat > f <<EOF, tee f <<EOF):
-#: the loop inside is not run by this command.
-FILE_HEREDOC = re.compile(
-    r"^[^\n]*\b(cat|tee)\b[^\n]*<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\2\s*$",
-    re.DOTALL | re.MULTILINE,
-)
+#: Commands that only write a heredoc body to a file: the loop inside is
+#: not run by this command.
+FILE_WRITERS = frozenset({"cat", "tee"})
 DETACHED = re.compile(r"\bnohup\b")
 
 REASON = (
@@ -54,10 +54,14 @@ REASON = (
 )
 
 
+def _runs_heredoc(head: Sequence[str]) -> bool:
+    return not any(os.path.basename(word) in FILE_WRITERS for word in head)
+
+
 def is_sleep_poll(command: str) -> bool:
     if DETACHED.search(command):
         return False
-    command = FILE_HEREDOC.sub("", command)
+    command = hookkit.strip_heredocs(command, _runs_heredoc)
     if SHELL_WAIT_LOOP.search(command):
         return True
     for match in SHELL_SEQ_LOOP.finditer(command):
@@ -70,45 +74,19 @@ def is_sleep_poll(command: str) -> bool:
     return any(int(n) >= POLL_MIN_ITER for n in PY_RANGE.findall(command))
 
 
-def _log(argv: list[str], record: dict[str, Any]) -> None:
-    raw = argv[1] if len(argv) >= 2 and argv[1] else os.environ.get("SLEEP_POLL_GUARD_LOG")
-    if not raw:
-        return
-    try:
-        path = Path(raw)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name != "Bash":
+        return None
+    tool_input = call.tool_input
+    if tool_input.get("run_in_background"):
+        return None
+    if not is_sleep_poll(str(tool_input.get("command", ""))):
+        return None
+    return hookkit.GuardResult(deny=REASON)
 
 
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-        if data.get("tool_name") != "Bash":
-            return 0
-        tool_input = data.get("tool_input") or {}
-        if tool_input.get("run_in_background"):
-            return 0
-        command = str(tool_input.get("command", ""))
-        if not is_sleep_poll(command):
-            return 0
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    _log(argv, {
-        "t": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "session": data.get("session_id"),
-        "command": command[:300],
-    })
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": REASON,
-        },
-    }, ensure_ascii=False))
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

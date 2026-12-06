@@ -50,22 +50,9 @@ from ..auth.policy import OPERATOR_TOOLS
 from ..auth.principal import TrustLevel
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
-from ..guard import finish_hook, plan_start, plan_steps
+from ..guard import finish_hook, plan_start
 from ..guard.posttool import parallel_nudge
-from ..guard.pretool import (
-    browser_route_guard,
-    delegation_guard,
-    install_guard,
-    plan_gate,
-    repeat_guard,
-    restart_guard,
-    scan_guard,
-    serial_read_guard,
-    sleep_poll_guard,
-    turn_budget,
-    vendor_path_guard,
-    wrapper_bypass_guard,
-)
+from ..guard.pretool import dispatch
 from ..observability.progress_hook import HOOK_SCRIPT
 from ..prompt.sections import is_silent
 from .base import (
@@ -356,55 +343,25 @@ def _hook_command(script: Path) -> str:
     return " ".join(shlex.quote(part) for part in (sys.executable, str(script)))
 
 
-#: Engine-default PreToolUse Bash guards, in the order they should run:
-#: turn budget first (cheapest, no filesystem walk), then the self-restart
-#: deny (a cheap regex, but it should block a deadlocking restart before
-#: any disk work), then the two guards that read session state off disk.
-#: Unlike progress_hook_settings() this fragment does not vary per request, so
-#: it is built once at import time rather than inside _settings_value().
+#: Seconds Claude Code gives the guard dispatcher. The guards run one after
+#: another in it; the longest path is plan_gate's wait for a pending plan
+#: (plan_gate.PLAN_WAIT_SEC) plus scan_guard's installed-check lookups.
+GUARD_DISPATCH_TIMEOUT_SEC = 60
+
+#: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
+#: process (guard/pretool/dispatch, the order is dispatch.ORDER). Unlike
+#: progress_hook_settings() this fragment does not vary per request, so it is
+#: built once at import time rather than inside _settings_value().
 _GUARD_HOOK_SETTINGS: dict[str, Any] = {
     "hooks": {
         "PreToolUse": [
             {
-                "matcher": "Bash",
-                "hooks": [
-                    {"type": "command", "command": _hook_command(turn_budget.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(restart_guard.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(install_guard.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(scan_guard.HOOK_SCRIPT)},
-                    {"type": "command", "command": _hook_command(sleep_poll_guard.HOOK_SCRIPT)},
-                    # An absolute path skips the PATH wrapper, so the failures the
-                    # wrapper blocks come back.
-                    {"type": "command", "command": _hook_command(wrapper_bypass_guard.HOOK_SCRIPT)},
-                ],
-            },
-            # Every tool: denies a read-only call after a run of responses that
-            # each made one read-only call (guard/pretool/serial_read_guard).
-            # The posttool nudge below only reminds and was ignored in practice.
-            {
                 "matcher": "*",
-                "hooks": [
-                    {"type": "command", "command": _hook_command(serial_read_guard.HOOK_SCRIPT)},
-                    # Injects the engine's plan (guard/plan_start) once as
-                    # additionalContext; never denies. Only on turns the
-                    # pipeline set PLAN_GATE for (guard/pretool/plan_gate).
-                    {"type": "command", "command": _hook_command(plan_gate.HOOK_SCRIPT)},
-                    # Denies a direct external lookup the plan gave a worker, and a
-                    # long run of direct lookups after the workers came back
-                    # (guard/pretool/delegation_guard). Delegating turns only.
-                    {"type": "command", "command": _hook_command(delegation_guard.HOOK_SCRIPT)},
-                    # Step ledger approval gate (guard/plan_steps): denies tools past an
-                    # unapproved approval step and the browser's --approved flag.
-                    {"type": "command", "command": _hook_command(plan_steps.HOOK_SCRIPT) + " --gate"},
-                    # Denies a call after the previous responses each made an
-                    # essentially-same call (guard/pretool/repeat_guard).
-                    {"type": "command", "command": _hook_command(repeat_guard.HOOK_SCRIPT)},
-                    # Denies browser MCP on a host that has another route assigned.
-                    {"type": "command", "command": _hook_command(browser_route_guard.HOOK_SCRIPT)},
-                    # Denies a lookup aimed inside vendored dependency code
-                    # (venv, site-packages, node_modules -- guard/pretool/vendor_path_guard).
-                    {"type": "command", "command": _hook_command(vendor_path_guard.HOOK_SCRIPT)},
-                ],
+                "hooks": [{
+                    "type": "command",
+                    "command": _hook_command(dispatch.HOOK_SCRIPT),
+                    "timeout": GUARD_DISPATCH_TIMEOUT_SEC,
+                }],
             },
         ],
         # Never blocks; only reminds the model to batch independent lookups
@@ -424,7 +381,7 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
             },
         ],
         # Starts the tool-less planner call beside the turn and returns at
-        # once; plan_gate above injects its result (guard/plan_start).
+        # once; plan_gate in the dispatcher injects its result (guard/plan_start).
         "UserPromptSubmit": [
             # timeout covers SCA_PLAN_SYNC, where the hook waits for up to two planner calls.
             {"hooks": [{"type": "command", "command": _hook_command(plan_start.HOOK_SCRIPT), "timeout": 45}]},
@@ -434,16 +391,14 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
 
 
 def guard_hook_settings() -> dict[str, Any]:
-    """The settings fragment registering the Bash PreToolUse guards
-    (turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard -- guard/pretool/),
-    the all-tools serial-read, plan and repeat guards (guard/pretool/serial_read_guard.py,
-    guard/pretool/plan_gate.py, guard/pretool/repeat_guard.py),
-    the planner start hook (guard/plan_start.py, UserPromptSubmit),
-    the parallel-nudge PostToolUse hook (guard/posttool/parallel_nudge.py)
-    and the finish-review Stop hook (guard/finish_hook.py) as engine built-ins.
+    """The settings fragment registering the engine built-in hooks: the
+    PreToolUse guard dispatcher (guard/pretool/dispatch.py), the planner start
+    hook (guard/plan_start.py, UserPromptSubmit), the parallel-nudge
+    PostToolUse hook (guard/posttool/parallel_nudge.py) and the finish-review
+    Stop hook (guard/finish_hook.py).
 
     Unlike progress_hook_settings(), nothing here is per-request: every
-    turn on this engine gets the same Bash guards and the same Stop hook
+    turn on this engine gets the same guards and the same Stop hook
     with zero profile configuration, which is the point of landing them as
     engine defaults rather than per-bot hook setup
     (ownership.md). Returns the same (new) dict each call so a caller
@@ -492,6 +447,12 @@ def _claude_mcp_servers(
 
 class ClaudeEngine(Engine):
     name = "claude"
+    takes_subagents = True
+    reads_settings_documents = True
+    model_id_note = (
+        "모델 값은 claude --model 이 받는 전체 ID 로 쓴다. 고치기 전에"
+        " claude -p --model <ID> 로 한 번 불러 ID 가 유효한지 확인한다"
+    )
 
     #: ccusage reads Claude Code's session records, which is exactly this engine.
     ccusage_reports_consumption = True
@@ -907,7 +868,7 @@ class ClaudeEngine(Engine):
             return found
         raw = response.raw if isinstance(response.raw, Mapping) else {}
         stdout = raw.get("stdout")
-        payload = self._result_event(stdout) if isinstance(stdout, str) and stdout else None
+        payload = _result_event(stdout) if isinstance(stdout, str) and stdout else None
         if payload is None:
             return None
         value = payload.get("api_error_status")
@@ -935,46 +896,40 @@ class ClaudeEngine(Engine):
         if returncode != 0:
             limit = self._limit_from_text(stdout)
             if limit is not None:
-                return EngineResponse(
-                    ok=False, body=self._limit_body(limit), session_id=None,
-                    model_actual=None, elapsed=0.0, turns=None, usage=None,
-                    user_facing=True,
+                return EngineResponse.failure(
+                    self._limit_body(limit), "usage_limit",
+                    detail=FailureDetail(exit_code=returncode, code=limit.source),
                     raw={"usage_limit": {"detail": limit.detail, "source": limit.source}},
-                    failure_reason="usage_limit",
-                    failure_detail=FailureDetail(exit_code=returncode, code=limit.source),
+                    user_facing=True,
                 )
             # A run that exited nonzero after spending tokens still prints its
-            # result event. Its per-model table is kept so the spend reaches
-            # the audit row.
-            failed_event = self._result_event(stdout) if stdout else None
+            # result event. Its session and spend are kept so they reach the
+            # audit row and the slow-request report.
+            failed_event = _result_event(stdout) if stdout else None
+            salvaged = _FailedRunFields.from_event(failed_event)
             refusal = self._refusal_category(stdout)
             if refusal is not None:
-                return EngineResponse(
-                    ok=False,
-                    body=f"모델이 이 프롬프트를 거부했습니다 (사유 : {refusal}).",
-                    session_id=None, model_actual=None,
-                    elapsed=0.0, turns=None, usage=None,
-                    model_usage=_model_usage(failed_event) if failed_event is not None else None,
+                return EngineResponse.failure(
+                    f"모델이 이 프롬프트를 거부했습니다 (사유 : {refusal}).", "model_refusal",
+                    detail=FailureDetail(exit_code=returncode, code=refusal),
+                    session_id=salvaged.session_id, usage=salvaged.usage,
                     raw={"stdout": stdout, "stderr": stderr, "returncode": returncode,
                          "refusal_category": refusal},
-                    failure_reason="model_refusal",
-                    failure_detail=FailureDetail(exit_code=returncode, code=refusal),
+                    turns=salvaged.turns, model_usage=salvaged.model_usage,
                 )
-            return EngineResponse(
-                ok=False, body="처리에 실패했습니다.", session_id=None, model_actual=None,
-                elapsed=0.0, turns=None, usage=None,
-                model_usage=_model_usage(failed_event) if failed_event is not None else None,
+            return EngineResponse.failure(
+                "처리에 실패했습니다.", "nonzero_exit",
+                detail=FailureDetail(exit_code=returncode),
+                session_id=salvaged.session_id, usage=salvaged.usage,
                 raw={"stdout": stdout, "stderr": stderr, "returncode": returncode},
-                failure_reason="nonzero_exit", failure_detail=FailureDetail(exit_code=returncode),
+                turns=salvaged.turns, model_usage=salvaged.model_usage,
             )
 
-        payload = self._result_event(stdout)
+        payload = _result_event(stdout)
         if payload is None:
-            return EngineResponse(
-                ok=False, body="처리에 실패했습니다.", session_id=None, model_actual=None,
-                elapsed=0.0, turns=None, usage=None,
-                raw={"stdout": stdout}, failure_reason="bad_json",
-                failure_detail=FailureDetail(stdout_chars=len(stdout)),
+            return EngineResponse.failure(
+                "처리에 실패했습니다.", "bad_json",
+                detail=FailureDetail(stdout_chars=len(stdout)), raw={"stdout": stdout},
             )
 
         session_id = payload.get("session_id")
@@ -1091,25 +1046,6 @@ class ClaudeEngine(Engine):
             return float(duration_ms) / 1000.0, ElapsedSource.ENGINE
         return 0.0, ElapsedSource.UNKNOWN
 
-    @staticmethod
-    def _result_event(stdout: str) -> Mapping[str, Any] | None:
-        """The result object out of stdout.
-
-        The CLI emits either a single result object or an array of events
-        ending in one. Both shapes carry the same keys on the result itself.
-        """
-        try:
-            payload = json.loads(stdout)
-        except (json.JSONDecodeError, TypeError):
-            return None
-        if isinstance(payload, Mapping):
-            return payload
-        if isinstance(payload, list):
-            for event in reversed(payload):
-                if isinstance(event, Mapping) and event.get("type") == "result":
-                    return event
-        return None
-
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None:
         info = response.raw.get("usage_limit") if isinstance(response.raw, Mapping) else None
         if not info:
@@ -1130,28 +1066,10 @@ class ClaudeEngine(Engine):
         api_error_status is 429 and the actual reason only shows up in
         the result text — exit code alone misses it.
         """
-        try:
-            payload = json.loads(stdout or "")
-        except (json.JSONDecodeError, TypeError):
-            payload = ClaudeEngine._result_event_static(stdout)
-        if not isinstance(payload, Mapping):
+        payload = _result_event(stdout)
+        if payload is None:
             return None
         return ClaudeEngine._limit_from_payload(payload)
-
-    @staticmethod
-    def _result_event_static(stdout: str) -> Mapping[str, Any] | None:
-        """stream-json 출력이면 마지막 result 이벤트를 꺼낸다."""
-        for line in reversed((stdout or "").splitlines()):
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(event, Mapping) and event.get("type") == "result":
-                return event
-        return None
 
     @staticmethod
     def _limit_from_payload(payload: Mapping[str, Any]) -> UsageLimit | None:
@@ -1170,6 +1088,44 @@ class ClaudeEngine(Engine):
         return UsageLimit(detail=result.strip(), source=source)
 
 
+def _result_event(stdout: str) -> Mapping[str, Any] | None:
+    """The result object out of a claude -p run's stdout.
+
+    `--output-format json` prints either a single result object or an array
+    of events ending in one; stream-json prints one event per line. All three
+    carry the same keys on the result itself.
+    """
+    try:
+        payload = json.loads(stdout or "")
+    except (json.JSONDecodeError, TypeError):
+        return _last_result_line(stdout)
+    if isinstance(payload, Mapping):
+        return payload
+    if isinstance(payload, list):
+        return _last_result(payload)
+    return None
+
+
+def _last_result(events: Iterable[Any]) -> Mapping[str, Any] | None:
+    for event in reversed(list(events)):
+        if isinstance(event, Mapping) and event.get("type") == "result":
+            return event
+    return None
+
+
+def _last_result_line(stdout: str) -> Mapping[str, Any] | None:
+    events: list[Any] = []
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return _last_result(events)
+
+
 #: modelUsage row keys (camelCase) to the common Usage vocabulary.
 _MODEL_USAGE_KEY_MAP: Mapping[str, str] = {
     "input_tokens": "inputTokens",
@@ -1177,6 +1133,30 @@ _MODEL_USAGE_KEY_MAP: Mapping[str, str] = {
     "cache_creation_tokens": "cacheCreationInputTokens",
     "cache_read_tokens": "cacheReadInputTokens",
 }
+
+
+@dataclasses.dataclass(frozen=True)
+class _FailedRunFields:
+    """What a failed run's result event still tells about the session."""
+
+    session_id: str | None = None
+    turns: int | None = None
+    usage: Usage | None = None
+    model_usage: dict[str, ModelUsage] | None = None
+
+    @classmethod
+    def from_event(cls, event: Mapping[str, Any] | None) -> _FailedRunFields:
+        if event is None:
+            return cls()
+        session_id = event.get("session_id")
+        turns = event.get("num_turns")
+        native_usage = event.get("usage")
+        return cls(
+            session_id=session_id if isinstance(session_id, str) and session_id else None,
+            turns=turns if isinstance(turns, int) and not isinstance(turns, bool) else None,
+            usage=Usage.from_native(native_usage, _USAGE_KEY_MAP) if isinstance(native_usage, Mapping) else None,
+            model_usage=_model_usage(event),
+        )
 
 
 def _model_usage(payload: Mapping[str, Any]) -> dict[str, ModelUsage] | None:

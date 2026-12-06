@@ -6,18 +6,24 @@ a script named X that itself delegates to that same absolute path, the call
 bypasses a deliberate wrapper and is denied. Prefix the command with
 ``WRAPPER_BYPASS=<reason>`` to pass anyway.
 
-Standard library only; never fails the tool call -- every path ends in exit 0.
+Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
 from pathlib import Path
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "wrapper_bypass_guard"
 
 _ABS_CALL_RE = re.compile(r"(?:^|[\s;&|(`$])(/(?:usr/)?s?bin/([A-Za-z0-9._+-]+))(?=\s|$|[;&|)`])")
 _ESCAPE_RE = re.compile(r"\bWRAPPER_BYPASS=\S")
@@ -54,31 +60,24 @@ def find_bypass(command: str, path_env: str) -> tuple[str, str] | None:
     return None
 
 
-def main() -> int:
-    try:
-        data = json.load(sys.stdin)
-        if data.get("tool_name") != "Bash":
-            return 0
-        command = str((data.get("tool_input") or {}).get("command", ""))
-        hit = find_bypass(command, os.environ.get("PATH", ""))
-        if not hit:
-            return 0
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name != "Bash":
+        return None
+    command = str(call.tool_input.get("command", ""))
+    hit = find_bypass(command, call.env.get("PATH", ""))
+    if not hit:
+        return None
     abs_path, wrapper = hit
     name = os.path.basename(abs_path)
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                f"{abs_path} 를 절대경로로 불렀다. PATH 앞쪽의 {wrapper} 가 이 명령을 감싸 설정을 붙이는데, "
-                f"절대경로는 그 래퍼를 건너뛰어 래퍼가 막던 실패가 다시 난다. 경로 없이 {name} 로 부른다. "
-                "래퍼 없는 동작을 일부러 재현하는 것이면 명령 앞에 WRAPPER_BYPASS=<사유> 를 붙인다."
-            ),
-        },
-    }, ensure_ascii=False))
-    return 0
+    return hookkit.GuardResult(deny=(
+        f"{abs_path} 를 절대경로로 불렀다. PATH 앞쪽의 {wrapper} 가 이 명령을 감싸 설정을 붙이는데, "
+        f"절대경로는 그 래퍼를 건너뛰어 래퍼가 막던 실패가 다시 난다. 경로 없이 {name} 로 부른다. "
+        "래퍼 없는 동작을 일부러 재현하는 것이면 명령 앞에 WRAPPER_BYPASS=<사유> 를 붙인다."
+    ))
+
+
+def main() -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

@@ -127,7 +127,7 @@ class Test예산이_걸린_사실이_기록에_남는다:
     def test_실린_지식_본문을_검수용으로_따로_돌려준다(self, tmp_path: Path, 지식폴더: Path, library) -> None:
         """The Stop-hook review reads this turn's knowledge; the audit record must not contain the text."""
         write(지식폴더 / "_코드표.md", "status 4 = 배송완료")
-        본문, 보고 = self._보고(tmp_path, library, 예산=100_000)
+        _, 보고 = self._보고(tmp_path, library, 예산=100_000)
         assert "status 4 = 배송완료" in 보고.knowledge_text
         assert "페르소나 본문" not in 보고.knowledge_text
         assert "knowledge_text" not in 보고.as_audit_dict()

@@ -51,24 +51,17 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard.pretool.serial_read_guard import (
-        Response,
-        Use,
-        _env_number,
-        _read_records,
-        responses_since_prompt,
-    )
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
+    from slack_cli_agent.guard.pretool.serial_read_guard import _env_number, responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard.pretool.serial_read_guard import (
-        Response,
-        Use,
-        _env_number,
-        _read_records,
-        responses_since_prompt,
-    )
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
+    from slack_cli_agent.guard.pretool.serial_read_guard import _env_number, responses_since_prompt
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "repeat_guard"
 
 #: Prior responses with an essentially-same call before the next one is denied.
 DEFAULT_RUN = 3
@@ -129,14 +122,21 @@ def similar(
     return ratio_at_least(a, b, threshold)
 
 
+def _common_prefix_len(a: str, b: str) -> int:
+    for i, (x, y) in enumerate(zip(a, b, strict=False)):
+        if x != y:
+            return i
+    return min(len(a), len(b))
+
+
 def ratio_at_least(a: str, b: str, threshold: float) -> bool:
     """difflib-style ratio (2 * matches / total length) of two strings, with
     the common prefix and suffix counted as matches up front, so a long
     script changed in one spot compares in microseconds."""
     total = len(a) + len(b)
-    prefix = len(os.path.commonprefix([a, b]))
+    prefix = _common_prefix_len(a, b)
     a_rest, b_rest = a[prefix:], b[prefix:]
-    suffix = len(os.path.commonprefix([a_rest[::-1], b_rest[::-1]]))
+    suffix = _common_prefix_len(a_rest[::-1], b_rest[::-1])
     a_mid = a_rest[: len(a_rest) - suffix]
     b_mid = b_rest[: len(b_rest) - suffix]
     fixed = prefix + suffix
@@ -208,7 +208,8 @@ def judge(
     return ("deny" if stuck(matched) else "progress"), run
 
 
-def decide(data: dict[str, Any]) -> tuple[str, int]:
+def decide(data: dict[str, Any], call: hookkit.Call | None = None) -> tuple[str, int]:
+    call = call if call is not None else hookkit.Call(data)
     raw_path = data.get("transcript_path")
     if not raw_path or not os.path.exists(raw_path):
         return "no_transcript", 0
@@ -216,29 +217,22 @@ def decide(data: dict[str, Any]) -> tuple[str, int]:
     if run_needed <= 0:
         return "off", 0
     threshold = _env_number("REPEAT_GUARD_SIMILARITY", DEFAULT_SIMILARITY)
-    responses = responses_since_prompt(_read_records(Path(raw_path)), marker=MARKER)
+    responses = responses_since_prompt(call.records(), marker=MARKER)
     return judge(
         responses, data.get("tool_use_id"), str(data.get("tool_name") or ""),
         data.get("tool_input") or {}, run_needed, threshold,
     )
 
 
-def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-        verdict, run = decide(data)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    verdict, run = decide(call.data, call)
     if verdict != "deny":
-        return 0
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": REASON.format(run=run),
-        },
-    }, ensure_ascii=False))
-    return 0
+        return None
+    return hookkit.GuardResult(deny=REASON.format(run=run))
+
+
+def main(argv: list[str]) -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

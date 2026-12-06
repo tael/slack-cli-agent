@@ -25,6 +25,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
 from .bootrecord import read_boot_record
 from .gitcheckout import GitRunner, git_in, head_and_dirty
 from .gitcheckout import install_root as install_root
@@ -311,10 +312,7 @@ class ApplySupervisor:
         if running > 0:
             note += f" (진행 중 작업 {running}건, {waited:.0f}초 대기 상한 도달)"
         request = ApplyRequest(requested_at=self._now(), note=note)
-        self._request.parent.mkdir(parents=True, exist_ok=True)
-        staging = self._request.with_name(self._request.name + ".tmp")
-        staging.write_text(request.render(), encoding="utf-8")
-        staging.replace(self._request)
+        write_text_atomic(self._request, request.render())
         log.info("설치본 갱신 재기동 요청 : %s (%.0f초 대기)", note, waited)
         self._baseline = head
         self._update = None

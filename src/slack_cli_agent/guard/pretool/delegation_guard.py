@@ -31,7 +31,6 @@ communicated through the PreToolUse JSON on stdout.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -39,16 +38,21 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
-    from slack_cli_agent.guard.pretool.serial_read_guard import Response, Use, _read_records, responses_since_prompt
+    from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
-    from slack_cli_agent.guard.pretool.serial_read_guard import Response, Use, _read_records, responses_since_prompt
+    from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "delegation_guard"
 
 #: Start of every denial reason; a denied call's tool_result carries it.
 MARKER = "[위임 갈래]"
@@ -169,8 +173,9 @@ def _env_int(name: str, default: int) -> int:
 
 
 def decide(
-    data: dict[str, Any], sleep: Any = time.sleep, clock: Any = time.time,
+    data: dict[str, Any], sleep: Any = time.sleep, clock: Any = time.time, call: hookkit.Call | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
+    call = call if call is not None else hookkit.Call(data)
     # SCA_DELEGATION_GUARD=0 turns this guard off for one bot without touching
     # PLAN_GATE: the plan injection stays.
     if os.environ.get(GUARD_ENV, "").strip() == "0":
@@ -189,29 +194,23 @@ def decide(
     path = plan_gate.plan_path(transcript)
     plan = plan_gate._read_plan(path, clock())
     if plan is not None and plan.get("status") == "pending" and not plan_gate.injected_path(transcript).exists():
-        plan = plan_gate._wait_plan(path, plan, sleep, clock)
+        plan = plan_gate._wait_plan(path, plan, sleep, clock, call)
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
-    responses = responses_since_prompt(request_records(_read_records(Path(transcript))), MARKER)
+    responses = responses_since_prompt(request_records(call.records()), MARKER)
     verdict = judge(responses, data.get("tool_use_id"), name, tool_input, plan, budget)
     return verdict, plan
 
 
-def main(argv: list[str]) -> int:
-    try:
-        verdict, plan = decide(json.load(sys.stdin))
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    verdict, plan = decide(call.data, call=call)
     if verdict not in ("deny_first", "deny_budget") or plan is None:
-        return 0
+        return None
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": build_reason(verdict, plan, budget),
-        },
-    }, ensure_ascii=False))
-    return 0
+    return hookkit.GuardResult(deny=build_reason(verdict, plan, budget))
+
+
+def main(argv: list[str]) -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

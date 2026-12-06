@@ -52,7 +52,7 @@ def join_registered_channels(
             continue
         try:
             client.conversations_join(channel=cid)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - one failed channel must not stop the rest
             reason = str(error)[:200]
             report.failed[cid] = reason
             log.warning("채널에 참여하지 못했다 : %s %s", cid, reason)

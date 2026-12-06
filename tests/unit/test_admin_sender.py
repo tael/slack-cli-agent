@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import slack_sdk
 
 from slack_cli_agent import cli
 from slack_cli_agent.config.profile import Profile
@@ -49,7 +48,7 @@ def posted(monkeypatch: pytest.MonkeyPatch) -> _Sent:
                 raise RuntimeError("not_in_channel")
             sent.append(channel)
 
-    monkeypatch.setattr(slack_sdk, "WebClient", _Client)
+    monkeypatch.setattr(cli, "web_client", _Client)
     monkeypatch.setattr(cli, "resolver_for", lambda profile: _Resolver())
     return sent
 

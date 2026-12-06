@@ -10,6 +10,7 @@ threshold, and the oldest carried day reaching the maximum age.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -125,10 +126,8 @@ class CarryStore:
             # it would stop learning altogether. The file is kept for repair.
             quarantine = self._path.with_name(self._path.name + ".corrupt")
             log.warning("이월 목록을 읽지 못했다. %s 로 옮기고 비어 있는 것으로 시작한다 : %s", quarantine, exc)
-            try:
+            with contextlib.suppress(OSError):
                 os.replace(self._path, quarantine)
-            except OSError:
-                pass
             return {}
 
     def add(self, channel: str, day: str) -> None:
@@ -148,5 +147,7 @@ class CarryStore:
     def _write(self, carry: Mapping[str, Sequence[str]]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_name(self._path.name + ".tmp")
-        tmp.write_text(json.dumps({k: list(v) for k, v in carry.items()}, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.write_text(
+            json.dumps({k: list(v) for k, v in carry.items()}, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         os.replace(tmp, self._path)

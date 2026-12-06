@@ -23,22 +23,29 @@ Allowed:
 Runs for every tool (matcher ``*``), not just Bash: `Read`, `Grep` and
 `Glob` reach a vendored path without a shell.
 
-Standalone and import-free beyond the standard library. Never fails the tool
-call -- every path here ends in exit 0. A denial is communicated through the
+Shell lines are split by guard/hookkit, so a heredoc body is not a command
+and a path after ``cd`` is resolved against the directory ``cd`` moved to.
+Never fails the tool call -- every path here ends in exit 0. A denial is communicated through the
 PreToolUse JSON on stdout.
 """
 
 from __future__ import annotations
 
-import json
 import os
+import pwd
 import re
-import shlex
 import sys
 from pathlib import Path
 from typing import Any
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "vendor_path_guard"
 
 #: Directory names that hold code installed from elsewhere.
 VENDOR_SEGMENTS = (
@@ -78,11 +85,12 @@ EXCLUDE_PREFIXES = ("--exclude", "--glob=!", "-g!", "--ignore", "-prune")
 #: Tools that walk a tree with no recursion flag.
 ALWAYS_RECURSIVE = frozenset({"rg", "ag", "find", "fd", "fdfind", "tree", "du"})
 
-#: Tokens that end one command inside a shell line.
-_OPERATORS = frozenset({"|", "||", "&", "&&", ";", ";;", "(", ")"})
-
 #: How many child directories get their own children read.
 MAX_SUBDIRS = 30
+
+#: Home subdirectories macOS guards with a permission dialog: listing one from
+#: a hook stops the turn until someone clicks.
+PROTECTED_HOME_DIRS = ("Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Library", ".Trash")
 
 RECURSIVE_REASON = (
     MARKER + " {root} 아래에 의존성 트리({found})가 있는데 제외 인자 없이 재귀 탐색을 한다. "
@@ -125,7 +133,7 @@ def vendored(path: str) -> str | None:
     return found[0] if found else None
 
 
-def _vendored_exists(path: str, index: int) -> bool:
+def _vendored_exists(path: str, index: int, cwd: str | None) -> bool:
     """Whether the path up to and including the vendored segment is on disk.
 
     The parent alone is not enough: a search pattern like `/venv/` has `/` as
@@ -136,8 +144,13 @@ def _vendored_exists(path: str, index: int) -> bool:
     joined = "/".join(_segments(path)[:index + 1])
     if cleaned.replace("\\", "/").startswith("/"):
         joined = "/" + joined
+    elif cleaned.startswith("~"):
+        joined = os.path.expanduser(joined)
+    resolved = hookkit.resolve(joined, cwd)
+    if resolved is None:
+        return False
     try:
-        return os.path.exists(os.path.expanduser(joined))
+        return os.path.exists(resolved)
     except OSError:
         return False
 
@@ -148,33 +161,28 @@ def _looks_like_path(token: str) -> bool:
     return "/" in token
 
 
-def _split_command(command: str) -> list[str]:
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        return list(lexer)
-    except ValueError:
-        return command.split()
+def _segments_of(command: str, cwd: str | None) -> list[hookkit.Segment]:
+    return hookkit.command_segments(command, cwd if cwd is not None else os.getcwd())
 
 
-def bash_hit(command: str) -> str | None:
-    """The vendored directory a Bash command names, or None."""
-    try:
-        tokens = shlex.split(command, posix=True)
-    except ValueError:
-        tokens = command.split()
-    previous = ""
-    for token in tokens:
-        skip = previous in EXCLUDE_OPTS
-        previous = token
-        if skip or token.startswith(("--exclude", "--glob=!", "-g!", "--ignore")):
-            continue
-        for piece in re.split(r"[=:,]", token):
-            if not _looks_like_path(piece):
+def bash_hit(command: str, cwd: str | None = None) -> str | None:
+    """The vendored directory a Bash command names, or None.
+
+    ``cwd`` is the session directory, the hook's own when not given.
+    """
+    for segment in _segments_of(command, cwd):
+        previous = ""
+        for token in segment.words:
+            skip = previous in EXCLUDE_OPTS
+            previous = token
+            if skip or token.startswith(("--exclude", "--glob=!", "-g!", "--ignore")):
                 continue
-            found = _vendored_at(piece)
-            if found and _vendored_exists(piece, found[1]):
-                return found[0]
+            for piece in re.split(r"[=:,]", token):
+                if not _looks_like_path(piece):
+                    continue
+                found = _vendored_at(piece)
+                if found and _vendored_exists(piece, found[1], segment.cwd):
+                    return found[0]
     return None
 
 
@@ -201,14 +209,40 @@ def _has_exclusion(tokens: list[str], *, fd_style: bool) -> bool:
     return False
 
 
+#: The account's real home. HOME can point elsewhere (a Codex profile sets it
+#: to a private config directory), but the permission dialogs guard this one.
+ACCOUNT_HOME = os.path.normpath(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def _not_listable(root: str) -> bool:
+    """Roots this guard never lists: the disk and its top-level directories
+    (/net and /home wait on the automounter), the account home, and the home
+    directories macOS guards. A scan that broad is scan_guard's to judge."""
+    path = os.path.normpath(os.path.abspath(root))
+    if path.startswith("/System/Volumes/Data/"):
+        path = path[len("/System/Volumes/Data"):]
+    if len(Path(path).parts) <= 2 or path == "/System/Volumes/Data":
+        return True
+    if path == ACCOUNT_HOME:
+        return True
+    for name in PROTECTED_HOME_DIRS:
+        guarded = f"{ACCOUNT_HOME}/{name}"
+        if path == guarded or path.startswith(guarded + "/"):
+            return True
+    return False
+
+
 def _vendor_below(root: str) -> str | None:
     """A vendored directory one or two levels under root, or None.
 
     Reads root's children and, for the first MAX_SUBDIRS of them, their
     children. Any OSError counts as nothing found.
     """
+    root = os.path.expanduser(root)
+    if _not_listable(root):
+        return None
     try:
-        top = sorted(os.scandir(os.path.expanduser(root)), key=lambda e: e.name)
+        top = sorted(os.scandir(root), key=lambda e: e.name)
     except OSError:
         return None
     subdirs: list[str] = []
@@ -232,23 +266,18 @@ def _vendor_below(root: str) -> str | None:
     return None
 
 
-def recursive_hit(command: str) -> tuple[str, str] | None:
+def recursive_hit(command: str, cwd: str | None = None) -> tuple[str, str] | None:
     """(searched directory, vendored directory under it), or None.
 
     Only explicit directory arguments are looked at: a bare `rg x` searches
-    the working directory, which is the project itself.
+    the working directory, which is the project itself. A relative argument
+    is resolved against the directory the command runs in after any ``cd``.
     """
-    tokens = _split_command(command)
-    start = 0
-    for end in range(len(tokens) + 1):
-        if end < len(tokens) and tokens[end] not in _OPERATORS:
+    for segment in _segments_of(command, cwd):
+        if not segment.words:
             continue
-        segment = tokens[start:end]
-        start = end + 1
-        if not segment:
-            continue
-        tool = os.path.basename(segment[0])
-        args = segment[1:]
+        tool = os.path.basename(segment.words[0])
+        args = list(segment.words[1:])
         if not _is_recursive(tool, args):
             continue
         if _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
@@ -256,18 +285,18 @@ def recursive_hit(command: str) -> tuple[str, str] | None:
         for arg in args:
             if arg.startswith("-") or not arg:
                 continue
-            cleaned = arg.replace("${HOME}", "~").replace("$HOME", "~")
-            found = _vendor_below(cleaned)
+            root = hookkit.resolve(arg, segment.cwd)
+            found = _vendor_below(root) if root else None
             if found:
                 return arg, found
     return None
 
 
-def tool_hit(name: str, tool_input: dict[str, Any]) -> str | None:
+def tool_hit(name: str, tool_input: dict[str, Any], cwd: str | None = None) -> str | None:
     """The vendored directory this tool call targets, or None."""
     if name == "Bash":
         command = tool_input.get("command")
-        return bash_hit(command) if isinstance(command, str) else None
+        return bash_hit(command, cwd) if isinstance(command, str) else None
     for key in PATH_KEYS:
         value = tool_input.get(key)
         if isinstance(value, str) and value:
@@ -289,18 +318,24 @@ def decide(data: dict[str, Any], env: dict[str, str] | None = None) -> str | Non
     tool_input = data.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
-    hit = tool_hit(name, tool_input)
+    cwd = _session_dir(data)
+    hit = tool_hit(name, tool_input, cwd)
     if hit:
         return hit
-    found = _recursive_for(name, tool_input)
+    found = _recursive_for(name, tool_input, cwd)
     return found[1] if found else None
 
 
-def _recursive_for(name: str, tool_input: dict[str, Any]) -> tuple[str, str] | None:
+def _session_dir(data: dict[str, Any]) -> str | None:
+    cwd = data.get("cwd")
+    return cwd if isinstance(cwd, str) and cwd else None
+
+
+def _recursive_for(name: str, tool_input: dict[str, Any], cwd: str | None) -> tuple[str, str] | None:
     command = tool_input.get("command")
     if name != "Bash" or not isinstance(command, str):
         return None
-    return recursive_hit(command)
+    return recursive_hit(command, cwd)
 
 
 def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str | None:
@@ -311,31 +346,23 @@ def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str 
     if not isinstance(tool_input, dict):
         return None
     name = str(data.get("tool_name") or "")
-    hit = tool_hit(name, tool_input)
+    cwd = _session_dir(data)
+    hit = tool_hit(name, tool_input, cwd)
     if hit:
         return REASON.format(where=hit)
-    found = _recursive_for(name, tool_input)
+    found = _recursive_for(name, tool_input, cwd)
     if found:
         return RECURSIVE_REASON.format(root=found[0], found=found[1])
     return None
 
 
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    reason = deny_reason(call.data, dict(call.env))
+    return hookkit.GuardResult(deny=reason) if reason else None
+
+
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-        reason = deny_reason(data)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    if not reason:
-        return 0
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        },
-    }, ensure_ascii=False))
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

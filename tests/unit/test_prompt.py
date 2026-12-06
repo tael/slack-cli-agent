@@ -25,6 +25,7 @@ from slack_cli_agent.prompt.sections import (
     SilenceRuleSection,
     SlackFormatSection,
     TrustedSection,
+    WatchBackgroundSection,
     WatchSection,
 )
 
@@ -104,6 +105,7 @@ def base_sections() -> list:
         SensitiveGuardSection(),
         AuthoritySection(),
         WatchSection(),
+        WatchBackgroundSection(),
         SilenceRuleSection(),
     ]
 

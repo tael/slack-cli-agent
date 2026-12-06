@@ -10,20 +10,25 @@ prefixing the command with ``INSTALL_DESPITE_EXISTING=<reason>``.
 Project-dependency installs (pip install -r/-e, a venv's own pip, uv sync)
 are exempt.
 
-Standalone and import-free beyond the standard library. Never fails the
-tool call -- every path here ends in exit 0.
+Never fails the tool call -- every path here ends in exit 0.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
 import tempfile
 from pathlib import Path
 
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
 HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "install_guard"
 
 #: A hardcoded /tmp would put one bot's markers in a directory every bot shares.
 MARK_DIR = Path(
@@ -53,71 +58,57 @@ EXEMPT_PATTERNS = [
 ]
 
 
-def deny(reason: str) -> None:
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        },
-    }, ensure_ascii=False))
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name != "Bash":
+        return None
+    cmd = call.tool_input.get("command") or ""
+    session = re.sub(r"[^A-Za-z0-9_-]", "_", str(call.data.get("session_id") or "nosession"))
+    sess_dir = MARK_DIR / session
+
+    # A string like "echo installed-check" must not leave a mark here.
+    checked_now = re.match(r"\s*(\S*/)?installed-check\s+([^|;&>]+)", cmd)
+    if checked_now:
+        sess_dir.mkdir(parents=True, exist_ok=True)
+        for name in checked_now.group(2).split():
+            (sess_dir / name.lower().replace("/", "_")).touch()
+        return None
+
+    if not any(re.search(p, cmd) for p in INSTALL_PATTERNS):
+        return None
+    if any(re.search(p, cmd) for p in EXEMPT_PATTERNS):
+        return None
+
+    low = cmd.lower()
+    checked = [p.name for p in sess_dir.iterdir()] if sess_dir.is_dir() else []
+    hit = [n for n in checked if n in low]
+    if not hit:
+        return hookkit.GuardResult(deny=(
+            "설치·내려받기 명령 전에 그 도구가 이미 있는지 확인해야 한다. "
+            "이 명령에 들어 있는 도구 이름으로 installed-check <이름> 을 먼저 실행한다. "
+            "다른 이름으로 돌린 확인은 인정하지 않는다."
+        ))
+
+    if "INSTALL_DESPITE_EXISTING=" in cmd:
+        return None
+    found = []
+    for name in hit:
+        result = RESULT_DIR / name
+        if result.exists() and result.read_text(encoding="utf-8").startswith("found"):
+            found.append(
+                f"{name} : " + " / ".join(result.read_text(encoding="utf-8").splitlines()[1:6])
+            )
+    if not found:
+        return None
+    return hookkit.GuardResult(deny=(
+        "installed-check 가 이미 설치돼 있다고 판정한 도구다. 새로 설치하지 말고 기존 설치본을 쓴다. "
+        + " | ".join(found)
+        + " | 기존 것을 알고도 다시 설치해야 하면 명령 앞에 "
+        "INSTALL_DESPITE_EXISTING=<사유> 를 붙이고 사유를 보고에 쓴다."
+    ))
 
 
 def main(argv: list[str]) -> int:
-    try:
-        data = json.load(sys.stdin)
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    try:
-        if data.get("tool_name") != "Bash":
-            return 0
-        cmd = (data.get("tool_input") or {}).get("command") or ""
-        session = re.sub(r"[^A-Za-z0-9_-]", "_", str(data.get("session_id") or "nosession"))
-        sess_dir = MARK_DIR / session
-
-        # A string like "echo installed-check" must not leave a mark here.
-        checked_now = re.match(r"\s*(\S*/)?installed-check\s+([^|;&>]+)", cmd)
-        if checked_now:
-            sess_dir.mkdir(parents=True, exist_ok=True)
-            for name in checked_now.group(2).split():
-                (sess_dir / name.lower().replace("/", "_")).touch()
-            return 0
-
-        if not any(re.search(p, cmd) for p in INSTALL_PATTERNS):
-            return 0
-        if any(re.search(p, cmd) for p in EXEMPT_PATTERNS):
-            return 0
-
-        low = cmd.lower()
-        checked = [p.name for p in sess_dir.iterdir()] if sess_dir.is_dir() else []
-        hit = [n for n in checked if n in low]
-        if not hit:
-            deny(
-                "설치·내려받기 명령 전에 그 도구가 이미 있는지 확인해야 한다. "
-                "이 명령에 들어 있는 도구 이름으로 installed-check <이름> 을 먼저 실행한다. "
-                "다른 이름으로 돌린 확인은 인정하지 않는다."
-            )
-            return 0
-
-        if "INSTALL_DESPITE_EXISTING=" in cmd:
-            return 0
-        found = []
-        for name in hit:
-            result = RESULT_DIR / name
-            if result.exists() and result.read_text(encoding="utf-8").startswith("found"):
-                found.append(
-                    f"{name} : " + " / ".join(result.read_text(encoding="utf-8").splitlines()[1:6])
-                )
-        if found:
-            deny(
-                "installed-check 가 이미 설치돼 있다고 판정한 도구다. 새로 설치하지 말고 기존 설치본을 쓴다. "
-                + " | ".join(found)
-                + " | 기존 것을 알고도 다시 설치해야 하면 명령 앞에 "
-                "INSTALL_DESPITE_EXISTING=<사유> 를 붙이고 사유를 보고에 쓴다."
-            )
-    except Exception:  # noqa: BLE001 - never fail the tool call
-        return 0
-    return 0
+    return hookkit.serve([hookkit.Guard(NAME, check)])
 
 
 if __name__ == "__main__":

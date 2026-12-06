@@ -138,8 +138,9 @@ class TestLedgerUnworked:
 
     def test_blocks_only_once(self):
         turn = _owner("네, 확인했습니다.", pending_ledger=("남은 일 3건임",))
-        assert finish_review.decide(turn).action == "block"
-        assert finish_review.decide(turn, block_count=1).action == "allow"
+        first = finish_review.decide(turn)
+        assert first.action == "block"
+        assert finish_review.decide(turn, budget=finish_review.RewriteBudget().after(first)).action == "allow"
 
 
 class TestHandoffFullAuthority:
@@ -218,7 +219,8 @@ class TestOnlineLeftJudge:
         make = lambda: finish_review.ModelClaimVerifier(runner=run, executable="claude", env={}, ask_left=True)  # noqa: E731
         first = finish_review.decide(turn, claim_verifier=make())
         assert first.action == "block" and any(f.name == "left_model" for f in first.findings)
-        assert finish_review.decide(turn, claim_verifier=make(), block_count=1).action == "allow"
+        rewrite = finish_review.RewriteBudget().after(first)
+        assert finish_review.decide(turn, claim_verifier=make(), budget=rewrite).action == "allow"
 
     def test_detached_job_merges_into_ledger(self, tmp_path):
         from slack_cli_agent.guard import finish_hook

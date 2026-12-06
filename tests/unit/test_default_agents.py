@@ -13,6 +13,7 @@ from slack_cli_agent.engine.base import Engine
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.gemini import GeminiEngine
+from slack_cli_agent.engine.registry import default_registry
 from slack_cli_agent.engine.runner import FallbackEngine
 from slack_cli_agent.prompt.library import PromptLibrary
 
@@ -38,8 +39,18 @@ def _profile(primary: str = "claude", fallback: str | None = None, **extra: Any)
     return Profile.from_dict(data)
 
 
+def _takes(profile: Profile) -> bool:
+    engine_class = default_registry().engine_class(profile.primary_engine.type)
+    assert engine_class is not None
+    return engine_class.takes_subagents
+
+
 def _table(profile: Profile) -> dict[str, Any]:
-    return dict(profile.agents_for(profile.primary_engine))
+    return dict(profile.agents_for(profile.primary_engine, engine_takes_subagents=_takes(profile)))
+
+
+def _advisor(profile: Profile) -> str:
+    return profile.primary_engine.advisor_model_for(_takes(profile))
 
 
 class TestDefaults:
@@ -52,11 +63,21 @@ class TestDefaults:
         assert table["verifier"].model == "opus"
         assert table["lookup"].tools == ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
         assert all(d.prompt for d in table.values())
-        assert profile.primary_engine.advisor_model == DEFAULT_ADVISOR_MODEL
+        assert _advisor(profile) == DEFAULT_ADVISOR_MODEL
 
     def test_기본_정의는_패키지_자산에서_읽는다(self) -> None:
         assert set(default_agents()) == NAMES
         assert (Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/agents/advisor.md").is_file()
+
+    def test_견본_프로필의_작업자_지시문은_패키지_자산_하나만_가리킨다(self) -> None:
+        """A second copy under profiles/agents drifts from the shipped one unnoticed."""
+        repo = Path(__file__).resolve().parents[2]
+        assets = repo / "src/slack_cli_agent/assets/agents"
+        copies = sorted((repo / "profiles/agents").glob("*.md"))
+        assert copies
+        for copy in copies:
+            assert copy.is_symlink(), copy.name
+            assert copy.resolve() == (assets / copy.name).resolve()
 
     def test_프로필_agents_항목이_이름_단위로_이긴다(self) -> None:
         own = {"description": "내 조회", "prompt": "내 지시", "model": "haiku"}
@@ -79,7 +100,7 @@ class TestDefaults:
     def test_어드바이저를_끄면_advisor_작업자도_빠진다(self) -> None:
         profile = _profile(primary_extra={"advisor": False})
         assert "advisor" not in _table(profile)
-        assert profile.primary_engine.advisor_model == ""
+        assert _advisor(profile) == ""
 
     def test_엔진_advisor_모델을_바꿀_수_있다(self) -> None:
         profile = _profile(primary_extra={"advisor": {"model": "claude-x"}})
@@ -90,7 +111,7 @@ class TestOtherEngines:
     def test_gemini_primary_는_기본_작업자와_어드바이저가_모두_꺼진다(self) -> None:
         profile = _profile("gemini")
         assert _table(profile) == {}
-        assert profile.primary_engine.advisor_model == ""
+        assert _advisor(profile) == ""
         engine = GeminiEngine(profile, RuntimeSettings())
         assert engine.has_subagents() is False
         assert engine.advisor_model() == ""

@@ -21,12 +21,12 @@ from slack_cli_agent.config.channel import (
     airflow_admins,
     is_channel_operator,
 )
+from slack_cli_agent.plugin.airflow import AirflowSection
 from slack_cli_agent.prompt.composer import SystemPromptComposer
 from slack_cli_agent.prompt.knowledge import KnowledgeLoader
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import (
     AdvisorSection,
-    AirflowSection,
     AuthoritySection,
     CompositionContext,
     WatchSection,

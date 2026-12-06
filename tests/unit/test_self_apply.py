@@ -140,6 +140,7 @@ def test_점검_명령은_종료코드로_통과를_가르고_출력을_돌려�
 
 
 def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> None:
+    import argparse
     import io
     import json
 
@@ -155,8 +156,8 @@ def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> 
         def tick(self) -> None:
             return None
 
-    def factory(profile: object, args: object) -> 가짜감독:
-        seen.append(getattr(args, "check_command"))
+    def factory(profile: object, args: argparse.Namespace) -> 가짜감독:
+        seen.append(args.check_command)
         return 가짜감독()
 
     SlackCliAgent([SuperviseCommand(supervisor_factory=factory)]).run([
@@ -164,3 +165,14 @@ def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> 
         "--check-command", "python -m pytest -q tests",
     ], io.StringIO())
     assert seen == ["python -m pytest -q tests"]
+
+
+def test_오너_턴에는_스스로_해결_규칙이_실린다() -> None:
+    from slack_cli_agent.prompt.sections import OWNER_SELF_RESOLVE
+
+    assert "터미널 명령" in OWNER_SELF_RESOLVE
+    assert "승인을 묻지 않고" in OWNER_SELF_RESOLVE
+    prompts = Path(__file__).parents[2] / "src/slack_cli_agent/assets/prompts"
+    owner_note = (prompts / "owner_note.md").read_text(encoding="utf-8")
+    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in owner_note
+    assert "삭제, 원격 반영" not in OWNER_SELF_RESOLVE

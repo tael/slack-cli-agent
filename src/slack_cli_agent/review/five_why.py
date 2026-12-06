@@ -18,9 +18,10 @@ problems while hiding the table.
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 # Step labels come as "Why 1"; spaces are removed before matching.
-_STEP_RE = re.compile(r"^why([1-5])$", re.I)
+_STEP_RE = re.compile(r"^why([1-5])$", re.IGNORECASE)
 # Korean words of two or more syllables, or identifier-shaped English.
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_./-]*|[가-힣]{2,}")
 # Identifiers worth citing as evidence: file names and snake_case names.
@@ -33,11 +34,11 @@ _SAME = 0.55
 
 def md_section(text: str, title: str) -> str:
     """Text under '## title' up to the next '##'/'###' heading."""
-    m = re.search(r"^#{2,3}\s*" + re.escape(title) + r"\s*$", text, re.M)
+    m = re.search(r"^#{2,3}\s*" + re.escape(title) + r"\s*$", text, re.MULTILINE)
     if not m:
         return ""
     rest = text[m.end():]
-    nxt = re.search(r"^#{2,3}\s", rest, re.M)
+    nxt = re.search(r"^#{2,3}\s", rest, re.MULTILINE)
     return rest[: nxt.start()] if nxt else rest
 
 
@@ -130,7 +131,7 @@ def check_five_why(detail: str) -> list[str]:
         if not ev:
             bad.append(f"Why {n} 의 근거 칸이 비어 있다. 확인하지 못했으면 미확인이라 쓴다.")
 
-    for (n, _, a, _), (n2, q2, a2, _) in zip(steps, steps[1:]):
+    for (n, _, a, _), (n2, q2, a2, _) in pairwise(steps):
         if a and q2 and not (_tokens(a) & _tokens(q2)):
             bad.append(
                 f"Why {n} 의 답과 Why {n2} 의 물음이 이어지지 않는다. "

@@ -55,3 +55,31 @@ def test_not_shown_to_non_owner(tmp_path: Path) -> None:
 def test_not_shown_on_aside_turn(tmp_path: Path) -> None:
     section = SelfConfigSection(_profile(tmp_path))
     assert not section.applies_to(_ctx(TrustLevel.OWNER, postmortem=True))
+
+
+def test_restart_caution_defaults_to_no_service_manager_name(tmp_path: Path) -> None:
+    text = SelfConfigSection(_profile(tmp_path)).render(_ctx(TrustLevel.OWNER))
+    assert "launchctl" not in text
+    assert "교착" in text
+
+
+def test_restart_caution_comes_from_profile(tmp_path: Path) -> None:
+    caution = "launchctl 로 자기 서비스를 내리지 않는다 (지금 턴이 끝나길 기다리며 교착된다)."
+    profile = replace(_profile(tmp_path), self_restart_caution=caution)
+    text = SelfConfigSection(profile).render(_ctx(TrustLevel.OWNER))
+    assert f"- 재기동 : {caution} printf" in text
+
+
+def test_restart_caution_parsed_from_profile_json(tmp_path: Path) -> None:
+    from slack_cli_agent.config.profile import KNOWN_KEYS
+
+    data = {
+        "name": "asuka",
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "m"},
+        "owner_user_id": "U_OWNER",
+        "troubleshoot_channel": "C1",
+        "state_dir": str(tmp_path / ".asuka"),
+        "self_restart_caution": "systemctl 로 내리지 않는다.",
+    }
+    assert "self_restart_caution" in KNOWN_KEYS
+    assert Profile.from_dict(data).self_restart_caution == "systemctl 로 내리지 않는다."

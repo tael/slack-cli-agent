@@ -30,6 +30,8 @@ from ..reliability.watchjobs import ActiveWatchPort
 from ..slack.reactions import ReactionMarker
 from .slots import ConcurrencySlots, SlotToken, ThreadSlots
 
+_REAL_SLEEP = time.sleep
+
 _Mark = Callable[[str, str], None]
 
 log = logging.getLogger(__name__)
@@ -78,6 +80,12 @@ class Worker:
         self._worker_id = worker_id
         self._now = now
         self._sleep = sleep
+        # Real time waits on the stop event so the join after a job returns at
+        # once instead of after a full interval; an injected sleep stays in control.
+        self._heartbeat_wait: Callable[[threading.Event, float], object] = (
+            threading.Event.wait if sleep is _REAL_SLEEP
+            else lambda _stop, interval: sleep(interval)
+        )
         # Shutdown checks this; without an injected one, a standalone Worker still
         # needs its own so shutdown knows whether to wait.
         self._inflight = inflight or InflightCounter()
@@ -347,7 +355,7 @@ class Worker:
         interval = self._settings.heartbeat_interval_sec
         sent = 0
         while not stop_event.is_set():
-            self._sleep(interval)
+            self._heartbeat_wait(stop_event, interval)
             if stop_event.is_set():
                 break
             self._queue.heartbeat(job_id, lease)
@@ -386,7 +394,14 @@ class Worker:
         threading.Thread(target=run, daemon=True).start()
 
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
-        if outcome.ok:
+        mark: _Mark
+        buried_mark: _Mark
+        if outcome.post_failed:
+            # Completed rather than failed: a failed row is reopened on the
+            # next catch-up and the engine would run the same turn again.
+            recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
+            mark = buried_mark = self._markers.mark_failed
+        elif outcome.ok:
             recorded = self._queue.complete(job.id, True, "", lease=job.lease)
             mark, buried_mark = self._pick_done_marks(outcome)
         else:
