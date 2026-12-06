@@ -28,5 +28,10 @@ git -C "$repo" archive "$rev" | tar -x -C "$tmp"
 echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-parse --short "$rev")"
 # pytest's pythonpath = ["src", "."] puts the export's src ahead of the
 # editable install, so the exported code is what gets tested.
+# Git exports GIT_DIR and friends to hooks, and in a linked worktree they
+# point at this repository. Tests that build scratch repositories with plain
+# `git` would then commit into the wrong place and fail only under the hook.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 cd "$tmp"
 "$python" -m pytest -q tests/unit -p no:cacheprovider
