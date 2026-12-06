@@ -29,6 +29,7 @@ themselves are trivial to unit test without a transcript file on disk.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -43,16 +44,12 @@ from typing import Any
 
 from slack_cli_agent.core.markers import ASK_TAG, strip_control_tags
 from slack_cli_agent.guard import pending_ledger as _ledger
+from slack_cli_agent.guard import vocab
+from slack_cli_agent.guard.hookkit import STOP_HOOK_FEEDBACK_PREFIX, is_human_input, rows_since_human_input
 from slack_cli_agent.guard.plan_start import result_event
 from slack_cli_agent.guard.pretool.plan_gate import intake_view
 
 HOOK_SCRIPT = Path(__file__).resolve()
-
-#: Claude Code re-injects a blocked Stop hook's own `reason` text as a
-#: synthetic user turn prefixed with this string. Without skipping it,
-#: every block would look like a fresh human message and reset turn
-#: boundaries / block counting on every single block.
-STOP_HOOK_FEEDBACK_PREFIX = "Stop hook feedback"
 
 _TAG_LINE = re.compile(r"^\s*\[\[[^\]]*\]\]\s*$")
 #: Quoted spans are usually a reply *naming* a forbidden phrase ("the banned
@@ -132,32 +129,6 @@ def _message_text(entry: Mapping[str, object]) -> str:
     return ""
 
 
-def rows_since_last_human_input(rows: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """Rows from (and including) the last real human text input onward.
-
-    A Stop hook's own previous block feedback is also recorded as a `user`
-    row (see `STOP_HOOK_FEEDBACK_PREFIX`) and is skipped so it doesn't look
-    like a new turn boundary.
-    """
-    start = 0
-    for i, entry in enumerate(rows):
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, Mapping) else None
-        is_text_user_row = entry.get("type") == "user" and (
-            isinstance(content, str)
-            or (
-                isinstance(content, list)
-                and any(isinstance(block, Mapping) and block.get("type") == "text" for block in content)
-            )
-        )
-        if not is_text_user_row:
-            continue
-        if _message_text(entry).lstrip().startswith(STOP_HOOK_FEEDBACK_PREFIX):
-            continue
-        start = i
-    return list(rows[start:])
-
-
 def _last_assistant_text(rows: Sequence[Mapping[str, object]]) -> str:
     for entry in reversed(rows):
         message = entry.get("message")
@@ -213,18 +184,10 @@ def turn_from_transcript_rows(
     carries one (Claude Code's Stop event provides it); otherwise this
     falls back to scanning the transcript itself.
     """
-    this_turn = rows_since_last_human_input(rows)
+    this_turn = rows_since_human_input(rows)
     answer = last_assistant_message if last_assistant_message is not None else _last_assistant_text(this_turn)
     if not user_prompt:
-        user_prompt = next(
-            (
-                _message_text(entry)
-                for entry in this_turn
-                if entry.get("type") == "user"
-                and not _message_text(entry).lstrip().startswith(STOP_HOOK_FEEDBACK_PREFIX)
-            ),
-            "",
-        )
+        user_prompt = next((_message_text(entry) for entry in this_turn if is_human_input(entry)), "")
     return Turn(
         answer=answer or "",
         user_prompt=user_prompt,
@@ -293,8 +256,7 @@ _READ_ASK_RE = re.compile(
     r"(?:확인|조회|조사|살펴|찾아|알아|점검|검토|분석|대조|열어|읽어|들여다)\S{0,4}\s?"
     r"(?:볼까요|드릴까요|할까요|봐도\s?될까요)"
 )
-_CHECK_NEEDED_RE = re.compile(r"(?:확인|조회|검증|점검)(?:이|가)?\s?필요(?:합니다|해요|함|하다)")
-_CHECK_NEEDED_BY_OTHER_RE = re.compile(r"님|팀|담당")
+_CHECK_NEEDED_RE = re.compile(vocab.CHECK_NEEDED + r"(?:합니다|해요|함|하다)")
 _ON_REQUEST_RE = re.compile(
     r"(?:원하시면|원하면|필요하시면|필요하면|말씀\s?주시면|말씀해\s?주시면)[^\n]*?(?:겠습니다|겠어요|게요|겠음)"
 )
@@ -316,7 +278,8 @@ _HANGUL_BASE = 0xAC00
 _HANGUL_FINALS = 28
 _FINAL_RIEUL = 8
 #: "-ㄹ까요" endings that wonder aloud instead of asking the person to decide.
-_RHETORICAL_STEMS = ("일", "럴", "있을", "없을", "했을", "였을", "됐을", "도와드릴")
+#: A bot's own set phrases ("도와드릴까요") come from RHETORICAL_STEMS_FILE.
+_RHETORICAL_STEMS = ("일", "럴", "있을", "없을", "했을", "였을", "됐을")
 _NONE_LEFT_RE = re.compile(r"없(?:습니다|어요|음|다)")
 _WATCH_TAG_RE = re.compile(r"\[\[WATCH:")
 
@@ -327,7 +290,7 @@ _OPEN_QUESTION_RE = re.compile(
 )
 
 
-def _asks_to_proceed(line: str) -> str | None:
+def _asks_to_proceed(line: str, rhetorical: tuple[str, ...] = _RHETORICAL_STEMS) -> str | None:
     """The "-ㄹ까요" question in `line`, if it asks the person whether to act."""
     for match in re.finditer(r"([가-힣]+)까요", line):
         if _OPEN_QUESTION_RE.search(line[: match.start()]):
@@ -335,13 +298,13 @@ def _asks_to_proceed(line: str) -> str | None:
         stem = match.group(1)
         if (ord(stem[-1]) - _HANGUL_BASE) % _HANGUL_FINALS != _FINAL_RIEUL:
             continue
-        if stem.endswith(_RHETORICAL_STEMS):
+        if stem.endswith(rhetorical):
             continue
         return match.group(0)
     return None
 
 
-def deferred(turn: Turn) -> str | None:
+def deferred(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     """The offending line, if the answer hands a check or a reversible next
     step back to the person instead of doing it this turn.
 
@@ -372,13 +335,14 @@ def deferred(turn: Turn) -> str | None:
             continue
         if _READ_ASK_RE.search(line):
             return line.strip()
-        if _CHECK_NEEDED_RE.search(line) and not _CHECK_NEEDED_BY_OTHER_RE.search(line):
+        if _CHECK_NEEDED_RE.search(line) and not vocab.OTHER_OWNER_RE.search(line):
             return line.strip()
         if not asked and _ON_REQUEST_RE.search(line):
             return line.strip()
+    rhetorical = _RHETORICAL_STEMS + _state_lines(env, RHETORICAL_STEMS_FILE)
     if turn.is_owner_turn and not asked and not _APPROVAL_WORK_RE.search("\n".join(lines[-3:])):
         for line in ending:
-            if _asks_to_proceed(line):
+            if _asks_to_proceed(line, rhetorical):
                 return line.strip()
     return None
 
@@ -415,23 +379,64 @@ def named_turn(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     return None
 
 
-#: 폐기된 이름 목록은 프로필 데이터라 코드에 박지 않고 상태 디렉터리의
-#: retired_names.txt (한 줄에 하나, # 주석) 에서 읽는다.
-RETIRED_NAMES_FILE = "retired_names.txt"
+#: Organization values are profile data, so they live in the bot's state
+#: directory, one entry per line with `#` comments, and the package ships none.
 STATE_DIR_ENV = "SCA_STATE_DIR"
+#: Retired names the answer must not use (plain text).
+RETIRED_NAMES_FILE = "retired_names.txt"
+#: Codes that are names, not item positions, such as "S3" or "Q1" (a regex
+#: matching the whole code per line).
+NOT_ITEM_CODES_FILE = "not_item_codes.txt"
+#: Signs that a Bash command or a file tool looked at code, such as a
+#: checkout directory or a read wrapper (a regex per line).
+CODE_MARKERS_FILE = "code_markers.txt"
+#: Words that make an answer opening on them doc-centered (a regex per line).
+DOC_WORDS_FILE = "doc_words.txt"
+#: The bot's own "-ㄹ까요" set phrases that offer rather than ask (plain stems).
+RHETORICAL_STEMS_FILE = "rhetorical_stems.txt"
+
+
+@functools.lru_cache(maxsize=32)
+def _read_state_file(path: str, mtime_ns: int) -> tuple[str, ...]:
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    return tuple(s for s in (line.split("#", 1)[0].strip() for line in raw.splitlines()) if s)
+
+
+def _state_lines(env: Mapping[str, str] | None, name: str) -> tuple[str, ...]:
+    state = ((os.environ if env is None else env).get(STATE_DIR_ENV) or "").strip()
+    if not state:
+        return ()
+    path = Path(state) / name
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        return ()
+    return _read_state_file(str(path), mtime_ns)
+
+
+@functools.lru_cache(maxsize=32)
+def _alternation(lines: tuple[str, ...], flags: int) -> re.Pattern[str] | None:
+    parts: list[str] = []
+    for line in lines:
+        try:
+            re.compile(line)
+        except re.error:
+            continue
+        parts.append(f"(?:{line})")
+    return re.compile("|".join(parts), flags) if parts else None
+
+
+def _state_pattern(env: Mapping[str, str] | None, name: str, flags: int = 0) -> re.Pattern[str] | None:
+    """One regex matching any line of a state file; None when it is absent
+    or empty. A line that is not a valid regex is skipped."""
+    return _alternation(_state_lines(env, name), flags)
 
 
 def _retired_names(env: Mapping[str, str]) -> tuple[str, ...]:
-    state = (env.get(STATE_DIR_ENV) or "").strip()
-    if not state:
-        return ()
-    try:
-        raw = (Path(state) / RETIRED_NAMES_FILE).read_text(encoding="utf-8")
-    except OSError:
-        return ()
-    return tuple(
-        s for s in (line.split("#", 1)[0].strip() for line in raw.splitlines()) if s
-    )
+    return _state_lines(env, RETIRED_NAMES_FILE)
 
 
 def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
@@ -462,8 +467,6 @@ _POSITION_RE = re.compile(
     r"(?!\s?(?:[은는이가을를]\s?)?(?:모두|전부|씩|짜리|중(?![가-힣])|이상|이하|→|\d+\s?열))"
     r"|\d+\s?번\s?(?:항목|행|줄)|(?<![A-Za-z0-9])[A-Z]\d{1,2}(?![A-Za-z0-9])"
 )
-#: Not item codes: cloud/product names and quarter or heading labels.
-_NOT_ITEM_CODE_RE = re.compile(r"S3|Q[1-4]|H[12]|W\d+|K8|P[0-4]|A[3-5]|M[1-4]|L[47]|F1|V\d+|T[1-3]|C1|N1|X1")
 
 
 _REPLY_BY_POSITION_RE = re.compile(r"(?:행|항목)\s?번호별로|번호로\s?알려")
@@ -519,11 +522,13 @@ def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:
     return kept
 
 
-def position_ref(turn: Turn) -> str | None:
+def position_ref(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     """The phrase that points at a target by row, line, or item code.
 
-    The reader cannot open the file, so "row 55" or "B5" says nothing.
+    The reader cannot open the file, so "row 55" or "B5" says nothing. Codes
+    listed in NOT_ITEM_CODES_FILE are names, not positions.
     """
+    not_item_code = _state_pattern(env, NOT_ITEM_CODES_FILE)
     for line, is_question in _position_ref_lines(turn.answer):
         spans = [m.span() for m in _QUOTED.finditer(line)]
         for match in _ROW_TARGET_RE.finditer(line):
@@ -533,7 +538,7 @@ def position_ref(turn: Turn) -> str | None:
             continue
         bare = _QUOTED.sub("", line)
         for match in _POSITION_RE.finditer(bare):
-            if _NOT_ITEM_CODE_RE.fullmatch(match.group(0)):
+            if not_item_code is not None and not_item_code.fullmatch(match.group(0)):
                 continue
             if _is_titled_code(bare, match):
                 continue
@@ -980,15 +985,9 @@ _DOC_LINK_RE = re.compile(r"notion\.(?:so|com)/", re.IGNORECASE)
 #: Default signal for "the answer cites the code host". GitHub is the common
 #: default; an org on a different host registers its own rule.
 _CODE_HOST_LINK_RE = re.compile(r"github\.com/", re.IGNORECASE)
-#: Default signals for "a code lookup happened this turn": a git/gh command
-#: (bare or via a read wrapper like gh_read.sh), or a path under a code
-#: checkout. The bare `git`/`gh`/`/Projects/` forms match any org; a wrapper
-#: name an org adds is caught by the `_read.sh` tail.
-_CODE_BASH_RE = re.compile(r"(?:^|[\s;&|(])(?:gh|git)\s|/Projects/|_read\.sh\b")
-_CODE_PATH_RE = re.compile(r"/Projects/")
-#: Doc words that, when they open the first paragraph, mark a doc-centered
-#: answer even if a code-host link appears first by position.
-_DOC_WORD_RE = re.compile(r"트래커|노션|notion|PRD|문서", re.IGNORECASE)
+#: A bare git/gh command is a code lookup in any org. Where an org keeps its
+#: checkouts and which read wrappers it uses come from CODE_MARKERS_FILE.
+_CODE_BASH_RE = re.compile(r"(?:^|[\s;&|(])(?:gh|git)\s")
 
 
 def _doc_basis(turn: Turn) -> bool:
@@ -997,16 +996,19 @@ def _doc_basis(turn: Turn) -> bool:
     return bool(_DOC_LINK_RE.search(turn.answer))
 
 
-def _code_looked_up(turn: Turn) -> bool:
+def _code_looked_up(turn: Turn, env: Mapping[str, str] | None = None) -> bool:
+    markers = _state_pattern(env, CODE_MARKERS_FILE)
     for call in turn.tool_calls:
-        if call.name == "Bash" and _CODE_BASH_RE.search(str(call.input.get("command") or "")):
-            return True
-        if call.name in ("Read", "Grep", "Glob") and _CODE_PATH_RE.search(_input_blob(call.input)):
+        if call.name == "Bash":
+            command = str(call.input.get("command") or "")
+            if _CODE_BASH_RE.search(command) or (markers is not None and markers.search(command)):
+                return True
+        if call.name in ("Read", "Grep", "Glob") and markers is not None and markers.search(_input_blob(call.input)):
             return True
     return False
 
 
-def code_first_doc_only(turn: Turn) -> str | None:
+def code_first_doc_only(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     """What's missing, if a code-first channel's answer leans on documents
     without the code lookup / code-host link / code-led ordering the channel
     requires — else None.
@@ -1026,12 +1028,14 @@ def code_first_doc_only(turn: Turn) -> str | None:
     # Code leads only if the code-host link comes before the doc link (or there
     # is no doc link), and the first paragraph doesn't open on a doc word.
     code_lead = host_link is not None and (doc_link is None or host_link.start() < doc_link.start())
-    if _DOC_WORD_RE.search(answer.strip().split("\n\n", 1)[0]):
+    doc_words = _state_pattern(env, DOC_WORDS_FILE, re.IGNORECASE)
+    if doc_words is not None and doc_words.search(answer.strip().split("\n\n", 1)[0]):
         code_lead = False
-    if _code_looked_up(turn) and host_link and code_lead:
+    looked_up = _code_looked_up(turn, env)
+    if looked_up and host_link and code_lead:
         return None
     missing: list[str] = []
-    if not _code_looked_up(turn):
+    if not looked_up:
         missing.append("코드 조회 없음")
     if not host_link:
         missing.append("소스 저장소 링크 없음")
@@ -1044,14 +1048,11 @@ _UNCONFIRMED_RE = re.compile(
     r"(확인하지 못|확인되지 않|확인 못|조회하지 못|막혀 있|조회가 막|권한이 없|"
     r"반영되지 않|계속 차단|쓰기가 [^.\n]{0,12}차단|확인\s?불가|조회\s?불가)"
 )
-#: 6+ char dotted/dashed/underscored identifiers — bucket names, resource
-#: ARNs, dag ids, anything specific enough that seeing it again means the
-#: same target was actually retried, not just the same tool used elsewhere.
-_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+")
-
-
 def _call_targets(call: ToolCall) -> set[str]:
-    return {token for token in _IDENT_RE.findall(_input_blob(call.input)) if len(token) >= 6}
+    """Identifiers of 6+ chars in the call's input: specific enough that
+    seeing one again means the same target was retried, not just the same
+    tool used elsewhere."""
+    return {token for token in vocab.IDENT_RE.findall(_input_blob(call.input)) if len(token) >= 6}
 
 
 def denied_unretried(turn: Turn) -> str | None:
@@ -1081,12 +1082,8 @@ def denied_unretried(turn: Turn) -> str | None:
 
 
 _CLAIM_MARK_RE = re.compile(
-    r"원인|원천|때문|읽어|읽는|참조|수집|계산|적재|계보|합계|비율|건수|\d{2,}|[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+"
+    r"원인|원천|때문|읽어|읽는|참조|수집|계산|적재|계보|합계|비율|건수|\d{2,}|" + vocab.IDENT
 )
-#: The trailing group must end on a digit, not a comma — "48291," in a
-#: sentence like "건수는 48291, 원인은..." must not swallow the comma into
-#: the match, or it stops matching the same number's bare form elsewhere.
-_NUM_RE = re.compile(r"(?<![\w.])\d(?:[\d,]*\d)?(?:\.\d+)?")
 #: Below this length, needs_verification() doesn't bother — a short answer
 #: has no room for an unsupported claim worth flagging, and running the
 #: check on every reply costs a model call and a rewrite round trip.
@@ -1131,7 +1128,6 @@ KNOWLEDGE_FILE_ENV = "SCA_FINISH_KNOWLEDGE_FILE"
 VERIFY_DEFAULT_MODEL = "sonnet"
 #: Set in the nested claude's env so a verify call never verifies itself.
 VERIFY_NESTED_ENV = "SCA_VERIFY_NESTED"
-_ANSWER_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+")
 
 
 def needs_verification(answer: str) -> bool:
@@ -1160,13 +1156,13 @@ ClaimVerifier = Callable[[str, str], Sequence[str]]
 def heuristic_claim_verifier(answer: str, evidence: str) -> list[str]:
     """Flags sentences carrying a 2+ digit number that doesn't appear
     anywhere in this turn's tool-result text."""
-    numbers_seen = set(_NUM_RE.findall(evidence))
+    numbers_seen = set(vocab.NUMBER_RE.findall(evidence))
     findings: list[str] = []
     for raw_sentence in re.split(r"[.\n]", _QUOTED.sub("", answer or "")):
         sentence = raw_sentence.strip()
         if not sentence or not _CLAIM_MARK_RE.search(sentence):
             continue
-        numbers = [n for n in _NUM_RE.findall(sentence) if len(n.replace(",", "")) >= 2]
+        numbers = [n for n in vocab.NUMBER_RE.findall(sentence) if len(n.replace(",", "")) >= 2]
         if numbers and not any(n in numbers_seen for n in numbers):
             findings.append(sentence[:160])
     return findings[:3]
@@ -1189,7 +1185,7 @@ def pick_evidence(answer: str, results: Sequence[str], *, limit: int = VERIFY_EV
     chunks = [r[:VERIFY_CHUNK_CHARS] for r in results if r]
     if sum(len(c) for c in chunks) <= limit:
         return "\n".join(chunks)
-    keys = {k for k in _ANSWER_IDENT_RE.findall(answer or "") if len(k) >= 4}
+    keys = {k for k in vocab.IDENT_RE.findall(answer or "") if len(k) >= 4}
     keys |= set(re.findall(r"[A-Za-z_]{5,}", answer or ""))
     ranked = sorted(
         range(len(chunks)),
@@ -1695,17 +1691,11 @@ _CC_HEDGE_RE = re.compile(
     r"|배제할 수 없|단정할 수 없|단정하기 어렵)"
 )
 _CC_UNVERIFIED_HEAD_RE = re.compile(r"^#+\s*[^\n]*(확인하지 못|미확인|확인 못|모르는 것)", re.MULTILINE)
-_CC_NUM_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _CC_DATE_LIKE_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s*시|\d+\s*why", re.IGNORECASE
 )
-_CC_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+")
 #: 바이트→MB·GB, 천 단위, 비율→%.
 _CC_SCALES = (1, 1000, 1024, 1024**2, 1024**3, 1000**2, 1000**3, 0.01)
-#: "k8s 이벤트로 확인 필요" 처럼 사람 지목 없이 넘긴 검증 항목. 사람이나 팀이
-#: 할 일("서비스개발1팀 확인 대상")은 넘겨도 된다.
-_CC_DEFERRED_RE = re.compile(r"(확인|비교|조회|대조|측정)\s?필요")
-_CC_OWNER_RE = re.compile(r"(님|팀|담당)")
 
 
 _CC_SECONDARY_TOOLS = ("mcp__slack__", "ToolSearch", "Skill", "mcp__notion__notion-search")
@@ -1718,7 +1708,7 @@ def _cc_is_primary(name: str) -> bool:
 def _cc_tool_numbers(turn: Turn) -> set[float]:
     out: set[float] = set()
     for call in turn.tool_calls:
-        for n in _CC_NUM_RE.findall(call.result or ""):
+        for n in vocab.NUMBER_RE.findall(call.result or ""):
             with contextlib.suppress(ValueError):
                 out.add(float(n.replace(",", "")))
     return out
@@ -1727,7 +1717,7 @@ def _cc_tool_numbers(turn: Turn) -> set[float]:
 def _cc_grounded(text: str, nums: set[float]) -> bool:
     """True if any number in text matches a tool-result number, allowing
     unit scaling and rounding. Single-digit integers don't count."""
-    for n in _CC_NUM_RE.findall(_CC_DATE_LIKE_RE.sub(" ", text)):
+    for n in vocab.NUMBER_RE.findall(_CC_DATE_LIKE_RE.sub(" ", text)):
         raw = n.replace(",", "")
         if len(raw) < 2 and "." not in raw:
             continue
@@ -1796,7 +1786,7 @@ def causal_chain(turn: Turn) -> str | None:
         if h:
             probs.append(f'단계 "{head}" 에 추정 표현 "{h.group(0)}"')
         if not _cc_grounded(b, nums) and not any(
-            len(t) >= 8 and t in corpus for t in _CC_IDENT_RE.findall(b)
+            len(t) >= 8 and t in corpus for t in vocab.IDENT_RE.findall(b)
         ):
             probs.append(f'단계 "{head}" 에 이번 턴 도구 결과로 뒷받침되는 수치나 식별자가 없음')
     rb = _cc_refute_block(body)
@@ -1813,7 +1803,7 @@ def causal_chain(turn: Turn) -> str | None:
     if u:
         probs.append(f'미확인 섹션 제목 "{u.group(0).strip()}"')
     for line in body.splitlines():
-        if _CC_DEFERRED_RE.search(line) and not _CC_OWNER_RE.search(line):
+        if vocab.CHECK_NEEDED_RE.search(line) and not vocab.OTHER_OWNER_RE.search(line):
             probs.append(f'직접 할 수 있는 검증을 넘김 "{line.strip()[:60]}"')
     return "; ".join(probs) if probs else None
 

@@ -165,3 +165,12 @@ def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> 
         "--check-command", "python -m pytest -q tests",
     ], io.StringIO())
     assert seen == ["python -m pytest -q tests"]
+
+
+def test_오너_턴에는_스스로_해결_규칙이_실린다() -> None:
+    from slack_cli_agent.prompt.sections import OWNER_SELF_RESOLVE
+
+    assert "터미널 명령" in OWNER_SELF_RESOLVE
+    assert "승인을 묻지 않고" in OWNER_SELF_RESOLVE
+    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in OWNER_SELF_RESOLVE
+    assert "삭제, 원격 반영" not in OWNER_SELF_RESOLVE

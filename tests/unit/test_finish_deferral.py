@@ -114,6 +114,15 @@ class TestProceedQuestion:
     def test_greeting_is_not_a_request(self):
         assert finish_review.deferred(_turn("안녕하세요.\n무엇을 도와드릴까요?")) is None
 
+    def test_bot_set_phrase_comes_from_state_dir(self, tmp_path):
+        answer = "정리했습니다.\n다른 것도 도와드릴까요?"
+        assert finish_review.deferred(_turn(answer), {}) is not None
+        (tmp_path / "rhetorical_stems.txt").write_text("도와드릴\n", encoding="utf-8")
+        assert finish_review.deferred(_turn(answer), {"SCA_STATE_DIR": str(tmp_path)}) is None
+
+    def test_grammar_stems_stay_builtin(self):
+        assert finish_review.deferred(_turn("정리했습니다.\n다른 이유가 있을까요?"), {}) is None
+
     def test_rhetorical_question_is_not_a_request(self):
         assert finish_review.deferred(_turn("원인은 X 입니다.\n그럼 왜 어제는 통과했을까요? 캐시 때문입니다.")) is None
         assert finish_review.deferred(_turn("원인은 무엇일까요? X 입니다.")) is None

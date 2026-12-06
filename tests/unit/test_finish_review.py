@@ -439,7 +439,8 @@ class TestCodeFirstDocOnly:
 
         assert finish_review.code_first_doc_only(turn) is None
 
-    def test_allows_code_led_answer_with_code_lookup_and_repo_link(self):
+    def test_allows_code_led_answer_with_code_lookup_and_repo_link(self, tmp_path):
+        (tmp_path / "code_markers.txt").write_text("/Projects/\n", encoding="utf-8")
         turn = _turn(
             "assign.py:42 의 _pick() 이 최근접 기사를 고릅니다. "
             "https://github.com/org/repo/blob/main/assign.py#L42\n\n"
@@ -454,7 +455,32 @@ class TestCodeFirstDocOnly:
             ),
         )
 
-        assert finish_review.code_first_doc_only(turn) is None
+        assert finish_review.code_first_doc_only(turn, {"SCA_STATE_DIR": str(tmp_path)}) is None
+        assert finish_review.code_first_doc_only(turn, {}) == "코드 조회 없음"
+
+    def test_code_markers_file_names_read_wrappers(self, tmp_path):
+        (tmp_path / "code_markers.txt").write_text("# 읽기 래퍼\n_read\\.sh\\b\n", encoding="utf-8")
+        turn = _turn(
+            "assign.py 의 _pick() 이 고릅니다. https://github.com/org/repo/blob/main/assign.py\n\n"
+            "대조로 https://notion.so/abc 와 같습니다.",
+            is_code_first_channel=True,
+            tool_calls=(ToolCall(name="Bash", input={"command": "gh_read.sh org/repo assign.py"}, result="ok"),),
+        )
+
+        assert finish_review.code_first_doc_only(turn, {"SCA_STATE_DIR": str(tmp_path)}) is None
+        assert finish_review.code_first_doc_only(turn, {}) == "코드 조회 없음"
+
+    def test_doc_words_file_marks_doc_led_opening(self, tmp_path):
+        (tmp_path / "doc_words.txt").write_text("트래커\n노션\n", encoding="utf-8")
+        turn = _turn(
+            "트래커 기준과 같습니다. https://github.com/org/repo/blob/main/x.py\n\n"
+            "참고 https://notion.so/abc",
+            is_code_first_channel=True,
+            tool_calls=(ToolCall(name="Bash", input={"command": "git log -1"}, result="ok"),),
+        )
+
+        assert finish_review.code_first_doc_only(turn, {"SCA_STATE_DIR": str(tmp_path)}) == "문서 중심 서술"
+        assert finish_review.code_first_doc_only(turn, {}) is None
 
     def test_blocks_when_repo_link_present_but_doc_leads(self):
         turn = _turn(

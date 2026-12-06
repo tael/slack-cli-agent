@@ -40,17 +40,19 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 try:
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.posttool.parallel_nudge import delegation_enabled, is_read
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.posttool.parallel_nudge import delegation_enabled, is_read
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -62,8 +64,6 @@ DEFAULT_RUN = 6
 #: the current response before denying (see module docstring).
 DEFAULT_SIBLING_WAIT_SEC = 1.5
 _POLL_SEC = 0.25
-
-TAIL_BYTES = 600_000
 
 #: Start of every denial reason. The denied call's tool_result carries this
 #: text, which is how the next call recognises "this was just denied".
@@ -88,101 +88,11 @@ def build_reason(run: int, delegation: bool = False) -> str:
     return (REASON_HEAD + (REASON_DELEGATION if delegation else "") + REASON_TAIL).format(run=run)
 
 
-@dataclass
-class Use:
-    tool_use_id: str
-    name: str
-    tool_input: dict[str, Any]
-    denied: bool = False
-    #: The call's tool_result text and error flag once it is on record
-    #: (None until then). Read by repeat_guard; this guard only needs denied.
-    result: str | None = None
-    is_error: bool = False
-
-
-@dataclass
-class Response:
-    message_id: Any
-    uses: list[Use] = field(default_factory=list)
-
-
-def _is_human_turn(content: object) -> bool:
-    """A user line that is a person's request, not just tool results.
-    Same rule as parallel_nudge._is_human_turn."""
-    if isinstance(content, str):
-        return True
-    return isinstance(content, list) and not any(
-        isinstance(b, dict) and b.get("type") == "tool_result" for b in content
-    )
-
-
-def _result_text(block: dict[str, Any]) -> str:
-    content = block.get("content")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return " ".join(
-            str(b.get("text", "")) for b in content if isinstance(b, dict)
-        )
-    return ""
-
-
-#: Claude Code writes a PreToolUse deny into the transcript as
-#: "PreToolUse:<Tool> hook error: <reason>", so the reason does not start the
-#: tool_result.
-_HOOK_ERROR_PREFIX = re.compile(r"^PreToolUse:\S+ hook error:\s*")
-
-
-def is_denial(result: str, marker: str = MARKER) -> bool:
-    """A tool_result a guard using ``marker`` produced."""
-    return _HOOK_ERROR_PREFIX.sub("", result.lstrip(), count=1).startswith(marker)
-
-
 def responses_since_prompt(records: list[dict[str, Any]], marker: str = MARKER) -> list[Response]:
-    """Group this request's tool-calling assistant lines by message id, and
-    mark the uses a guard denied (their tool_result starts with ``marker``,
-    this guard's MARKER unless another guard passes its own)."""
-    responses: list[Response] = []
-    by_id: dict[str, Use] = {}
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        kind = record.get("type")
-        message = record.get("message") or {}
-        content = message.get("content") if isinstance(message, dict) else None
-        if kind == "user":
-            if _is_human_turn(content):
-                responses = []
-                by_id = {}
-                continue
-            for block in content or []:
-                if not (isinstance(block, dict) and block.get("type") == "tool_result"):
-                    continue
-                use = by_id.get(str(block.get("tool_use_id")))
-                if use is None:
-                    continue
-                use.result = _result_text(block)
-                use.is_error = bool(block.get("is_error"))
-                if is_denial(use.result, marker):
-                    use.denied = True
-            continue
-        if kind != "assistant" or not isinstance(content, list):
-            continue
-        uses = [
-            Use(str(b.get("id", "")), str(b.get("name", "")), b.get("input") or {})
-            for b in content
-            if isinstance(b, dict) and b.get("type") == "tool_use"
-        ]
-        if not uses:
-            continue
-        message_id = message.get("id")
-        if responses and responses[-1].message_id == message_id:
-            responses[-1].uses.extend(uses)
-        else:
-            responses.append(Response(message_id, uses))
-        for use in uses:
-            by_id[use.tool_use_id] = use
-    return responses
+    """This request's tool-calling responses, with the uses a guard using
+    ``marker`` denied marked (this guard's MARKER unless another passes its
+    own)."""
+    return hookkit.responses_since_prompt(records, marker)
 
 
 def judge(
@@ -229,24 +139,6 @@ def judge(
     return ("deny" if run >= run_needed else "short_run"), run
 
 
-def _read_records(path: Path) -> list[dict[str, Any]]:
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        if size > TAIL_BYTES:
-            handle.seek(size - TAIL_BYTES)
-            handle.readline()
-        lines = handle.read().decode("utf-8", "ignore").splitlines()
-    records: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(record, dict):
-            records.append(record)
-    return records
-
-
 def _env_number(name: str, default: float) -> float:
     try:
         return float(os.environ.get(name, default))
@@ -265,12 +157,12 @@ def decide(data: dict[str, Any]) -> tuple[str, int]:
     if run_needed <= 0:
         return "off", 0
     path = Path(raw_path)
-    verdict, run = judge(responses_since_prompt(_read_records(path)), tool_use_id, name, tool_input, run_needed)
+    verdict, run = judge(responses_since_prompt(hookkit.read_records(path)), tool_use_id, name, tool_input, run_needed)
     deadline = time.monotonic() + _env_number("SERIAL_READ_SIBLING_WAIT_SEC", DEFAULT_SIBLING_WAIT_SEC)
     while verdict == "deny" and time.monotonic() < deadline:
         time.sleep(_POLL_SEC)
         verdict, run = judge(
-            responses_since_prompt(_read_records(path)), tool_use_id, name, tool_input, run_needed,
+            responses_since_prompt(hookkit.read_records(path)), tool_use_id, name, tool_input, run_needed,
         )
     return verdict, run
 
@@ -283,13 +175,7 @@ def main(argv: list[str]) -> int:
         return 0
     if verdict != "deny":
         return 0
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": build_reason(run, delegation_enabled()),
-        },
-    }, ensure_ascii=False))
+    hookkit.deny(build_reason(run, delegation_enabled()))
     return 0
 
 

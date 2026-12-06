@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from slack_cli_agent.guard.finish_review import Turn, default_registry, position_ref
@@ -63,11 +65,7 @@ def test_걸린_구절은_60자_이하다() -> None:
         '"55행" 처럼 묻지 않음',
         "> 55행 괄호 문구를 고칠까요?",
         "[[ASK]]",
-        "S3 에 올릴까요?",
-        "Q1-Q4 를 비교할까요?",
         "EC2 를 켜 둘까요?",
-        "K8 로 갈까요?",
-        "H1, H2 를 나눌까요?",
         "**fable 안대로 107줄 → 약 35줄로 정리하고 PR 로 올릴까요?**",
         "**13행 모두 확정해 주세요.**",
         "**2번 표 13행은 전부 확정해 주세요.**",
@@ -136,9 +134,6 @@ def test_item_code_with_particle_blocks(answer: str) -> None:
 @pytest.mark.parametrize(
     "answer",
     [
-        "P1 장애로 분류할까요?",
-        "A4 용지로 뽑을까요?",
-        "V13 테이블로 볼까요?",
         "2행 3열 표로 만들까요?",
         "EC2 를 재시작할까요?",
     ],
@@ -147,3 +142,41 @@ def test_common_tokens_pass(answer: str) -> None:
     from slack_cli_agent.guard.finish_review import Turn, position_ref
 
     assert position_ref(Turn(answer=answer)) is None
+
+
+_ORG_NOT_ITEM_CODES = "# 항목이 아니라 이름인 코드\nS3\nQ[1-4]\nH[12]\nW\\d+\nK8\nP[0-4]\nA[3-5]\nV\\d+\n"
+_ORG_CODE_QUESTIONS = [
+    "S3 에 올릴까요?",
+    "Q1-Q4 를 비교할까요?",
+    "K8 로 갈까요?",
+    "H1, H2 를 나눌까요?",
+    "P1 장애로 분류할까요?",
+    "A4 용지로 뽑을까요?",
+    "V13 테이블로 볼까요?",
+]
+
+
+def _org_env(tmp_path: Path, body: str = _ORG_NOT_ITEM_CODES) -> dict[str, str]:
+    (tmp_path / "not_item_codes.txt").write_text(body, encoding="utf-8")
+    return {"SCA_STATE_DIR": str(tmp_path)}
+
+
+@pytest.mark.parametrize("answer", _ORG_CODE_QUESTIONS)
+def test_상태_디렉터리에_등록한_이름_코드는_통과(answer: str, tmp_path: Path) -> None:
+    assert position_ref(Turn(answer=answer), _org_env(tmp_path)) is None
+
+
+@pytest.mark.parametrize("answer", _ORG_CODE_QUESTIONS)
+def test_등록_파일이_없으면_코드를_항목으로_본다(answer: str, tmp_path: Path) -> None:
+    assert position_ref(Turn(answer=answer), {}) is not None
+    assert position_ref(Turn(answer=answer), {"SCA_STATE_DIR": str(tmp_path)}) is not None
+
+
+def test_등록한_코드_밖의_항목_코드는_그대로_잡는다(tmp_path: Path) -> None:
+    assert position_ref(Turn(answer="B5, G8 지금 시작할까요?"), _org_env(tmp_path)) is not None
+
+
+def test_정규식이_아닌_줄은_건너뛴다(tmp_path: Path) -> None:
+    env = _org_env(tmp_path, "S3\n[\nK8\n")
+    assert position_ref(Turn(answer="S3 에 올릴까요?"), env) is None
+    assert position_ref(Turn(answer="K8 로 갈까요?"), env) is None

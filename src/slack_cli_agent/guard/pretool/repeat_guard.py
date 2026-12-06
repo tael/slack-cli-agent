@@ -51,22 +51,14 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard.pretool.serial_read_guard import (
-        Response,
-        Use,
-        _env_number,
-        _read_records,
-        responses_since_prompt,
-    )
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
+    from slack_cli_agent.guard.pretool.serial_read_guard import _env_number, responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard.pretool.serial_read_guard import (
-        Response,
-        Use,
-        _env_number,
-        _read_records,
-        responses_since_prompt,
-    )
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.hookkit import Response, Use
+    from slack_cli_agent.guard.pretool.serial_read_guard import _env_number, responses_since_prompt
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -223,7 +215,7 @@ def decide(data: dict[str, Any]) -> tuple[str, int]:
     if run_needed <= 0:
         return "off", 0
     threshold = _env_number("REPEAT_GUARD_SIMILARITY", DEFAULT_SIMILARITY)
-    responses = responses_since_prompt(_read_records(Path(raw_path)), marker=MARKER)
+    responses = responses_since_prompt(hookkit.read_records(raw_path), marker=MARKER)
     return judge(
         responses, data.get("tool_use_id"), str(data.get("tool_name") or ""),
         data.get("tool_input") or {}, run_needed, threshold,
@@ -238,13 +230,7 @@ def main(argv: list[str]) -> int:
         return 0
     if verdict != "deny":
         return 0
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": REASON.format(run=run),
-        },
-    }, ensure_ascii=False))
+    hookkit.deny(REASON.format(run=run))
     return 0
 
 

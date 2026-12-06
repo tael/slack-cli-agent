@@ -10,8 +10,7 @@ prefixing the command with ``INSTALL_DESPITE_EXISTING=<reason>``.
 Project-dependency installs (pip install -r/-e, a venv's own pip, uv sync)
 are exempt.
 
-Standalone and import-free beyond the standard library. Never fails the
-tool call -- every path here ends in exit 0.
+Never fails the tool call -- every path here ends in exit 0.
 """
 
 from __future__ import annotations
@@ -22,6 +21,12 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -53,16 +58,6 @@ EXEMPT_PATTERNS = [
 ]
 
 
-def deny(reason: str) -> None:
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        },
-    }, ensure_ascii=False))
-
-
 def main(argv: list[str]) -> int:
     try:
         data = json.load(sys.stdin)
@@ -92,7 +87,7 @@ def main(argv: list[str]) -> int:
         checked = [p.name for p in sess_dir.iterdir()] if sess_dir.is_dir() else []
         hit = [n for n in checked if n in low]
         if not hit:
-            deny(
+            hookkit.deny(
                 "설치·내려받기 명령 전에 그 도구가 이미 있는지 확인해야 한다. "
                 "이 명령에 들어 있는 도구 이름으로 installed-check <이름> 을 먼저 실행한다. "
                 "다른 이름으로 돌린 확인은 인정하지 않는다."
@@ -109,7 +104,7 @@ def main(argv: list[str]) -> int:
                     f"{name} : " + " / ".join(result.read_text(encoding="utf-8").splitlines()[1:6])
                 )
         if found:
-            deny(
+            hookkit.deny(
                 "installed-check 가 이미 설치돼 있다고 판정한 도구다. 새로 설치하지 말고 기존 설치본을 쓴다. "
                 + " | ".join(found)
                 + " | 기존 것을 알고도 다시 설치해야 하면 명령 앞에 "

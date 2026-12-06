@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import pending_ledger
+from slack_cli_agent.guard import hookkit, pending_ledger
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
@@ -75,7 +75,6 @@ from slack_cli_agent.guard.finish_review import (
     resolve_plan_check_max_blocks,
     resolve_verify_max_blocks,
     resolve_verify_settings,
-    rows_since_last_human_input,
     time_left,
     turn_from_transcript_rows,
     verify_claim_keys,
@@ -84,25 +83,6 @@ from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_i
 
 #: For the engine adapter that builds the hook command.
 HOOK_SCRIPT = Path(__file__).resolve()
-
-
-def _read_transcript_rows(transcript_path: str) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    try:
-        with open(transcript_path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict):
-                    rows.append(row)
-    except OSError:
-        return []
-    return rows
 
 
 def _state_dir(payload: dict[str, Any]) -> Path | None:
@@ -505,10 +485,10 @@ def main(argv: list[str]) -> int:
     try:
         session_id = payload.get("session_id")
         transcript_path = payload.get("transcript_path") or ""
-        rows = _read_transcript_rows(transcript_path) if transcript_path else []
+        rows = hookkit.read_records(transcript_path, tail_bytes=None) if transcript_path else []
         if rows and _is_recipient_retry_turn(rows):
             return 0
-        this_turn_rows = rows_since_last_human_input(rows) if rows else []
+        this_turn_rows = hookkit.rows_since_human_input(rows) if rows else []
         turn = turn_from_transcript_rows(
             rows,
             last_assistant_message=payload.get("last_assistant_message"),

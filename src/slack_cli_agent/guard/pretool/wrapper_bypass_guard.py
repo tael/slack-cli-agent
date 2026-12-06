@@ -6,7 +6,7 @@ a script named X that itself delegates to that same absolute path, the call
 bypasses a deliberate wrapper and is denied. Prefix the command with
 ``WRAPPER_BYPASS=<reason>`` to pass anyway.
 
-Standard library only; never fails the tool call -- every path ends in exit 0.
+Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
@@ -16,6 +16,12 @@ import os
 import re
 import sys
 from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -67,17 +73,11 @@ def main() -> int:
         return 0
     abs_path, wrapper = hit
     name = os.path.basename(abs_path)
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                f"{abs_path} 를 절대경로로 불렀다. PATH 앞쪽의 {wrapper} 가 이 명령을 감싸 설정을 붙이는데, "
-                f"절대경로는 그 래퍼를 건너뛰어 래퍼가 막던 실패가 다시 난다. 경로 없이 {name} 로 부른다. "
-                "래퍼 없는 동작을 일부러 재현하는 것이면 명령 앞에 WRAPPER_BYPASS=<사유> 를 붙인다."
-            ),
-        },
-    }, ensure_ascii=False))
+    hookkit.deny(
+        f"{abs_path} 를 절대경로로 불렀다. PATH 앞쪽의 {wrapper} 가 이 명령을 감싸 설정을 붙이는데, "
+        f"절대경로는 그 래퍼를 건너뛰어 래퍼가 막던 실패가 다시 난다. 경로 없이 {name} 로 부른다. "
+        "래퍼 없는 동작을 일부러 재현하는 것이면 명령 앞에 WRAPPER_BYPASS=<사유> 를 붙인다."
+    )
     return 0
 
 

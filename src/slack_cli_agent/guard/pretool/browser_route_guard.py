@@ -7,7 +7,7 @@ A missing or broken file means no routes. Applies only to MCP tools whose
 name contains "browser"; any string in the tool input naming a listed host
 (exact host or subdomain) denies.
 
-Standard library only; never fails the tool call -- every path ends in exit 0.
+Never fails the tool call -- every path ends in exit 0.
 """
 
 from __future__ import annotations
@@ -18,6 +18,12 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -69,16 +75,10 @@ def main() -> int:
     except Exception:  # noqa: BLE001 - never fail the tool call
         return 0
     why = f" {hit['why']}" if hit.get("why") else ""
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                f"{hit['host']} 는 이 브라우저로 열지 않는다. {hit.get('use', '지정된 다른 수단')} 로 처리한다.{why} "
-                "로그인 화면을 블로커로 보고하지 않고 지정 수단으로 바로 전환한다."
-            ),
-        },
-    }, ensure_ascii=False))
+    hookkit.deny(
+        f"{hit['host']} 는 이 브라우저로 열지 않는다. {hit.get('use', '지정된 다른 수단')} 로 처리한다.{why} "
+        "로그인 화면을 블로커로 보고하지 않고 지정 수단으로 바로 전환한다."
+    )
     return 0
 
 
