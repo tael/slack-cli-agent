@@ -456,11 +456,11 @@ _DECISION_REQUEST_RE = re.compile(r"까요|주세요|주십시오|부탁드립�
 #: A count of rows or lines ("107줄 → 35줄", "13행 모두") is a size, not a position.
 _POSITION_RE = re.compile(
     r"(?<![\d,·])(?<!→)(?<!→ )\d+(?:\s?[·,]\s?\d+)*\s?행"
-    r"(?!\s?(?:[은는이가을를]\s?)?(?:모두|전부|씩|짜리|중(?![가-힣])|이상|이하|→))"
-    r"|\d+\s?번\s?(?:항목|행|줄)|\b[A-Z]\d{1,2}\b"
+    r"(?!\s?(?:[은는이가을를]\s?)?(?:모두|전부|씩|짜리|중(?![가-힣])|이상|이하|→|\d+\s?열))"
+    r"|\d+\s?번\s?(?:항목|행|줄)|(?<![A-Za-z0-9])[A-Z]\d{1,2}(?![A-Za-z0-9])"
 )
 #: Not item codes: cloud/product names and quarter or heading labels.
-_NOT_ITEM_CODE_RE = re.compile(r"S3|Q[1-4]|H[12]|W\d+|K8")
+_NOT_ITEM_CODE_RE = re.compile(r"S3|Q[1-4]|H[12]|W\d+|K8|P[0-4]|A[3-5]|M[1-4]|L[47]|F1|V\d+|T[1-3]|C1|N1|X1")
 
 
 def _position_ref_lines(answer: str) -> list[tuple[str, bool]]:

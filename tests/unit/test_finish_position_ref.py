@@ -84,3 +84,27 @@ def test_따옴표_안의_행_번호_뒤_따옴표는_무시() -> None:
 
 def test_공통_규칙에_등록돼_있다() -> None:
     assert "position_ref" in default_registry.names()
+
+
+# 조사가 붙은 항목 코드("B5를")가 단어 경계 때문에 새던 미탐과, 우선순위·용지·버전 토큰 오탐을 함께 본다.
+@pytest.mark.parametrize("answer", ["**B5를 고칠까요?**", "**G8은 어떻게 할까요?**", "I3 다음으로 진행할까요?"])
+def test_item_code_with_particle_blocks(answer: str) -> None:
+    from slack_cli_agent.guard.finish_review import Turn, position_ref
+
+    assert position_ref(Turn(answer=answer)) is not None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "P1 장애로 분류할까요?",
+        "A4 용지로 뽑을까요?",
+        "V13 테이블로 볼까요?",
+        "2행 3열 표로 만들까요?",
+        "EC2 를 재시작할까요?",
+    ],
+)
+def test_common_tokens_pass(answer: str) -> None:
+    from slack_cli_agent.guard.finish_review import Turn, position_ref
+
+    assert position_ref(Turn(answer=answer)) is None
