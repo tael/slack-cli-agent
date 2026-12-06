@@ -1828,7 +1828,6 @@ class Test폴백엔진연결:
     ) -> None:
         """Without path guidance the review runs not knowing which places it may read."""
         application = Application(self._폴백있는프로필(tmp_path), client)
-        paths = application._profile.paths
         for task in application.review_tasks().values():
             # The source repo root is readable so a postmortem can open its own code.
             from slack_cli_agent.core.application import _CODE_ROOT
@@ -3232,3 +3231,11 @@ class Test운영_보고_admin_채널:
 
         posted = [kw for name, kw in client.calls if name == "chat_postMessage"]
         assert [p["channel"] for p in posted] == ["C_TROUBLE", "C_TROUBLE"]
+
+
+def test_캐치업_재시도_대기는_재기동_뒤에도_남는다(profile: Profile, client: FakeSlackClient) -> None:
+    Application(profile, client)._catchup()._queue_retry(["C1"])
+
+    restarted = Application(profile, client)._catchup()
+
+    assert "C1" in restarted._pending
