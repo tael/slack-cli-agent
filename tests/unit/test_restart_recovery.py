@@ -642,7 +642,7 @@ class Test재기동요청_워커_유예:
         from slack_cli_agent.reliability.restart import APPLY_REQUESTER_GRACE_SEC
 
         assert APPLY_REQUESTER_GRACE_SEC >= 120
-        assert APPLY_REQUESTER_GRACE_SEC < RuntimeSettings().shutdown_grace_sec
+        assert RuntimeSettings().shutdown_grace_sec > APPLY_REQUESTER_GRACE_SEC
 
     def test_메인_스레드가_잠금을_쥔_채_신호를_받아도_차감_판정이_멈추지_않는다(self, database) -> None:
         """TERM 처리기는 메인 스레드에서 돈다. 메인 스레드가 holding_claims 등으로

@@ -41,7 +41,7 @@ _OUTBOUND_PATTERNS: tuple[re.Pattern[str], ...] = (
     # PEM private key, header to footer, so no line of the key survives.
     re.compile(
         r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
-        re.S,
+        re.DOTALL,
     ),
     # Slack tokens and xoxd cookies (which carry %-escapes).
     re.compile(r"(?<![A-Za-z0-9])(?:xox[abcdeprs]|xapp|xwfp)-[A-Za-z0-9%-]{10,}"),

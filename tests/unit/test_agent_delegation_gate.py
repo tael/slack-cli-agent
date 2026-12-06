@@ -90,7 +90,10 @@ class TestFlowSectionDelegation:
         text = FlowSection().render(_ctx())
         for word in ("subagent_type", "Agent", "lookup", "analyst", "반환 형식", "<<"):
             assert word not in text
-        for word in ("1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증", "[작업 순서]", "[계획 갱신]"):
+        for word in (
+            "1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증",
+            "[작업 순서]", "[계획 갱신]",
+        ):
             assert word in text
         assert "도구 호출을 묶어 부른다" in text
 
@@ -152,7 +155,7 @@ class TestPlanStartPlanner:
         assert ps.delegation_enabled({}) is False
 
     def test_모듈_상수는_위임_없음이다(self) -> None:
-        assert ps.SCHEMA == ps.schema(False) and ps.PLANNER_PROMPT == ps.planner_prompt(False)
+        assert ps.schema(False) == ps.SCHEMA and ps.planner_prompt(False) == ps.PLANNER_PROMPT
 
     def test_계획기_호출이_환경변수대로_스키마를_쓴다(self, monkeypatch: Any) -> None:
         seen: list[tuple[list[str], str]] = []
@@ -161,7 +164,7 @@ class TestPlanStartPlanner:
             pid = 1
             returncode = 0
 
-            def communicate(self, input: str = "", timeout: float = 0) -> tuple[str, str]:
+            def communicate(self, input: str = "", timeout: float = 0) -> tuple[str, str]:  # noqa: A002 - Popen keyword
                 seen.append((self.cmd, input))
                 return "{}", ""
 

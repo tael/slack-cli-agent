@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -320,10 +321,8 @@ def test_자리를_얻지_못한_회차는_시도횟수를_쓰지_않는다(tmp_
     service, posts, prompts = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 60)
     service._store.mark_seen(SOURCE, "1.0")
     for _ in range(3):
-        try:
+        with contextlib.suppress(SlotUnavailable):
             service.tick(_busy)
-        except SlotUnavailable:
-            pass
     item = service._store.item(SOURCE, Q_TS)
     assert item["attempts"] == 0
     assert item["status"] == "posting"

@@ -1,6 +1,6 @@
 from slack_cli_agent.core.pipeline import should_rerun_owner_silence
 
-BASE = dict(owner=True, from_bot=False, ts="1.0", thread_ts="1.0", answer_top_level=True)
+BASE = {"owner": True, "from_bot": False, "ts": "1.0", "thread_ts": "1.0", "answer_top_level": True}
 
 
 def test_owner_top_level_silence_reruns():

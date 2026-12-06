@@ -72,5 +72,7 @@ MAMETCHI_KIND_UNPORTED: Mapping[str, str] = {
     "board_closed": "스레드 상태판은 이관하지 않는다 (Z1, 사용자 결정)",
     "stopped": "마메치 현재 코드에 기록 위치가 없다. 2026-09 이전 행만 남아 있다",
     "snippet": "긴 코드블록을 파일로 떼는 기능은 이관하지 않았다. csv 블록만 떼고 실패만 기록한다",
-    "watch_verdict_recovered": "판정 누락 시 판정만 재요청하는 기능은 이관하지 않았다. 누락은 watch_verdict verdict=missing 으로 남는다",
+    "watch_verdict_recovered": (
+        "판정 누락 시 판정만 재요청하는 기능은 이관하지 않았다. 누락은 watch_verdict verdict=missing 으로 남는다"
+    ),
 }

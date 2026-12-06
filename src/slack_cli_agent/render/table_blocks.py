@@ -24,7 +24,7 @@ TABLE_COL_LIMIT = 20
 MARKDOWN_LIMIT = 12000     # 한 메시지의 markdown 블록 글자 합 상한
 
 _SEP = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
-_BR = re.compile(r"<br\s*/?>", re.I)
+_BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _INLINE = re.compile(
     r"\[([^\]]+)\]\((https?://[^)\s]+)\)"     # 1,2 마크다운 링크
     r"|<(https?://[^|>]+)\|([^>]+)>"          # 3,4 슬랙 링크
@@ -96,7 +96,7 @@ def _cell(raw: str) -> dict[str, Any]:
 
 
 def _table_block(lines: list[str]) -> tuple[dict[str, Any] | None, int]:
-    rows = [_split_row(l) for l in lines if not _SEP.match(l.strip())]
+    rows = [_split_row(line) for line in lines if not _SEP.match(line.strip())]
     if not rows:
         return None, 0
     ncol = max(len(r) for r in rows)

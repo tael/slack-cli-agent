@@ -58,6 +58,16 @@ class TestDefaults:
         assert set(default_agents()) == NAMES
         assert (Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/agents/advisor.md").is_file()
 
+    def test_견본_프로필의_작업자_지시문은_패키지_자산_하나만_가리킨다(self) -> None:
+        """A second copy under profiles/agents drifts from the shipped one unnoticed."""
+        repo = Path(__file__).resolve().parents[2]
+        assets = repo / "src/slack_cli_agent/assets/agents"
+        copies = sorted((repo / "profiles/agents").glob("*.md"))
+        assert copies
+        for copy in copies:
+            assert copy.is_symlink(), copy.name
+            assert copy.resolve() == (assets / copy.name).resolve()
+
     def test_프로필_agents_항목이_이름_단위로_이긴다(self) -> None:
         own = {"description": "내 조회", "prompt": "내 지시", "model": "haiku"}
         table = _table(_profile(agents={"lookup": own, "extra": own}))

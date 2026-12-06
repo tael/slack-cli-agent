@@ -176,6 +176,7 @@ from ..reliability.dedup import DeduplicationTracker
 from ..reliability.health import HealthMonitor, SelfRestarter, SocketErrorWatch
 from ..reliability.outage import NetworkOutageEscalation, OutageTracker
 from ..reliability.pending_report import PendingReportStore, assemble_recovery_report
+from ..reliability.pending_store import SqlitePendingChannelStore
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, ApplyRequest, ApplyRequestWatch
 from ..reliability.startup import StartupCatchup
 from ..reliability.watch_processes import process_snapshot_note
@@ -1691,9 +1692,6 @@ class Application:
         )
 
     def _catchup(self) -> CatchupService:
-        # cached — this object holds unfinished channels and retry counts;
-        # rebuilding it each round would empty that state and make the retry
-        # interval always look like the first round
         if self._catchup_service is None:
             self._catchup_service = CatchupService(
                 history=self._history_port(),
@@ -1705,6 +1703,7 @@ class Application:
                 is_bot=self._bot_users.is_bot,
                 bot_user_of=self._bot_users.user_of_bot,
                 peer_limiter=self._peer_exchange,
+                pending_store=SqlitePendingChannelStore(self._database),
             )
         return self._catchup_service
 

@@ -8,6 +8,7 @@ Turn/ToolCall 값 객체를 받는 순수 함수라, 여기서는 그 값 객체
 
 from __future__ import annotations
 
+import contextlib
 import json
 
 import pytest
@@ -1098,12 +1099,10 @@ def test_run_killable_returns_on_timeout_even_with_lingering_child():
     import subprocess as sp
     import time
     started = time.monotonic()
-    try:
+    with contextlib.suppress(sp.TimeoutExpired):
         finish_review._run_killable(
             ["sh", "-c", "sleep 30 & sleep 30"], input="", capture_output=True,
             text=True, timeout=1, env=None)
-    except sp.TimeoutExpired:
-        pass
     assert time.monotonic() - started < 10
 
 

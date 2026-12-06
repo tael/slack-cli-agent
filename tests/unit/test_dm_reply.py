@@ -100,8 +100,10 @@ class Test격리_응대:
         h = Harness()
         h.service.handle("D1", "U1", "왜 채널에서 답이 없어요")
         assert h.prompts == [
-            "<dm_channel>D1</dm_channel>\n"
-            "<recent_channels>U1</recent_channels>\n<dm>\n왜 채널에서 답이 없어요\n</dm>"
+            (
+                "<dm_channel>D1</dm_channel>\n"
+                "<recent_channels>U1</recent_channels>\n<dm>\n왜 채널에서 답이 없어요\n</dm>"
+            )
         ]
 
     def test_JSON이_아니면_받은_글을_답으로_쓴다(self) -> None:

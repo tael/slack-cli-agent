@@ -9,8 +9,10 @@ from slack_cli_agent.review.five_why import broken_five_why_prompt, check_five_w
 |---|---|---|---|
 | Why 1 | 왜 답변이 틀린 테이블을 안내했나 | 답변이 스키마 캐시 대신 기억으로 테이블을 골랐다 | 대화록 14:02 발화 |
 | Why 2 | 왜 스키마 캐시 대신 기억으로 골랐나 | 지침에 캐시 조회 순서가 정해져 있지 않았다 | _도구지침.md 조회 절 |
-| Why 3 | 왜 지침에 캐시 조회 순서가 없었나 | 프롬프트 조립 코드가 도구지침 절을 넣지 않았다 | sections.py build_tool_note |
-| Why 4 | 왜 조립 코드가 그 절을 넣지 않았나 | build_tool_note 가 채널 모드 private 에서만 실행된다 | sections.py build_tool_note |
+| Why 3 | 왜 지침에 캐시 조회 순서가 없었나 | 프롬프트 조립 코드가 도구지침 절을 넣지 않았다 \
+| sections.py build_tool_note |
+| Why 4 | 왜 조립 코드가 그 절을 넣지 않았나 | build_tool_note 가 채널 모드 private 에서만 실행된다 \
+| sections.py build_tool_note |
 | Why 5 | 왜 private 모드에서만 실행되나 | mode_gate 조건이 이관 때 좁혀졌다 | settings.py mode_gate |
 
 ## 근본원인

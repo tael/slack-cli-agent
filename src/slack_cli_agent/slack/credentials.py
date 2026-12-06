@@ -65,7 +65,7 @@ def read_keychain_item(service: str, account: str) -> str:
     값은 반환만 하고 로그에 남기지 않는다. 실패도 종료 코드로만 본다.
     """
     try:
-        done = subprocess.run(  # noqa: S603 -- 인자가 고정된 security 명령이다
+        done = subprocess.run(
             ["/usr/bin/security", "find-generic-password", "-s", service, "-a", account, "-w"],
             capture_output=True, text=True, timeout=10, check=False,
         )

@@ -25,6 +25,9 @@ __pycache__/
 venv/
 *.egg-info/
 .pytest_cache/
+.coverage
+.coverage.*
+coverage.md
 .mypy_cache/
 .ruff_cache/
 
@@ -34,5 +37,9 @@ venv/
 .beads/proxieddb/
 # 프로필 백업본. 원본 profiles/*.json 과 같은 조직 고유값을 담는다
 profiles/*.bak*
+profiles/*.pre-*
+
+# 에이전트 작업 트리
+.claude/worktrees/
 .venv
 .venv-*

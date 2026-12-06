@@ -3,7 +3,7 @@
 from slack_cli_agent.core.pipeline import should_rerun_mentioned_silence
 from slack_cli_agent.slack.mentions import CalledNames
 
-BASE = dict(from_bot=False, unaddressed=False, direct_message=False)
+BASE = {"from_bot": False, "unaddressed": False, "direct_message": False}
 
 
 def test_mentioned_silence_reruns():
