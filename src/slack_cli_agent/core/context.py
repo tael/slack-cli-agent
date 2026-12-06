@@ -9,6 +9,11 @@ from typing import Any
 
 from .jsonsafe import dump_json
 
+#: `extra` key of a request the runner made after a failed watch. Its ts is
+#: not a Slack message, and the watch it registers carries the key too, which
+#: caps the follow-up at one per chain.
+WATCH_FOLLOWUP_KEY = "watch_followup"
+
 
 @dataclass(frozen=True)
 class RequestContext:

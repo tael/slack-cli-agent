@@ -1404,6 +1404,9 @@ class Application:
             origin_alive=SlackOriginAliveChecker(self._client),
             # Reports point at the registering message, not the condition text.
             permalink=SlackPermalinks(self._client).permalink,
+            # A failed watch of the owner queues one follow-up work turn here.
+            job_queue=self.queue(),
+            owner_user_id=self._profile.owner_user_id,
         )
 
     def watch_result_cleanup_runner(self) -> PeriodicRunner:

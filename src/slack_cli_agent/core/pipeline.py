@@ -117,7 +117,7 @@ from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage
 from .channel_kind import is_direct_message_channel
-from .context import RequestContext
+from .context import WATCH_FOLLOWUP_KEY, RequestContext
 from .errors import ConfigError
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
@@ -658,6 +658,7 @@ class RequestPipeline:
     def _intake_ack_session(
         self, ctx: RequestContext, config: ChannelConfig | None, tier: str, *, start: float,
         post: Callable[[str], object], plan_path: Callable[[], Path | None],
+        sources: Sequence[str] = (),
     ) -> AbstractContextManager[Any]:
         """The ack watcher for this request, or a pass-through when it does not apply."""
         if (
@@ -670,7 +671,7 @@ class RequestPipeline:
         checker = self._origin_alive
         ack = IntakeAck(
             resolve_plan=plan_path, post=post, after_sec=self._intake_ack_after_sec, start=start,
-            now=self._now, poll_sec=self._intake_ack_poll_sec,
+            now=self._now, poll_sec=self._intake_ack_poll_sec, sources=sources,
             alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
         )
         if scope is not None:
@@ -871,7 +872,7 @@ class RequestPipeline:
         # person watching, and closing the display between the two attempts
         # would read as the request having finished.
         ack_session = self._intake_ack_session(
-            ctx, config, tier, start=start,
+            ctx, config, tier, start=start, sources=self._turn_plan_sources(tools),
             post=lambda text: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, rich, flat=flat),
             plan_path=lambda: (
                 self._plan_file(self._engine.serving_name(), request.session_id or "", workdir)
@@ -1103,7 +1104,7 @@ class RequestPipeline:
         # deletion (``alive`` is False) withholds; an unknown (None) publishes,
         # so a lookup hiccup never discards a good answer. The check sits here,
         # last, so no later rewrite step can re-widen the gap it closes.
-        if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
+        if self._origin_gone(ctx):
             self._audit.record(
                 IncidentKind.ORIGIN_DELETED.value, channel=ctx.channel,
                 thread_ts=ctx.thread_ts, snippet=body[:300],
@@ -1606,14 +1607,17 @@ class RequestPipeline:
         if self._plan_gate_responses <= 0 or not flow_applies(tier, chat=chat):
             return {}
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
+        skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
+        # Installed skills are sources too; without them the planner names systems it cannot reach.
+        sources = self._plan_sources(tools, skills)
         if self._plan_workflows:
             env[PLAN_WORKFLOWS_ENV] = json.dumps(self._plan_workflows, ensure_ascii=False)
         if self._plan_intake:
             env[PLAN_INTAKE_ENV] = "1"
             if self._plan_intake_schema == 2:
                 env[PLAN_INTAKE_SCHEMA_ENV] = "2"
-            if tools is not None and tools.names:
-                env[PLAN_SOURCES_ENV] = json.dumps(list(tools.names), ensure_ascii=False)
+            if sources:
+                env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
             if self._plan_intake_inject:
                 env[INTAKE_INJECT_ENV] = "1"
             if self._plan_intake_check:
@@ -1624,13 +1628,21 @@ class RequestPipeline:
             env[PLAN_REFINE_ENV] = self._plan_refine
         if self._plan_steps:
             env[PLAN_STEPS_ENV] = "1"
-            skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
             env[PLAN_SKILLS_ENV] = json.dumps(
                 [{"name": s["name"], "description": s["description"]} for s in skills], ensure_ascii=False,
             )
-            if tools is not None and tools.names:
-                env[PLAN_SOURCES_ENV] = json.dumps(list(tools.names), ensure_ascii=False)
+            if sources:
+                env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
         return env
+
+    def _plan_sources(self, tools: ToolSelection | None, skills: list[dict[str, str]]) -> list[str]:
+        """Tool names then skill names, without repeats."""
+        names = list(tools.names) if tools is not None else []
+        return list(dict.fromkeys([*names, *(s["name"] for s in skills)]))
+
+    def _turn_plan_sources(self, tools: ToolSelection) -> list[str]:
+        skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
+        return self._plan_sources(tools, skills)
 
     def _delegation_env(self, tools: ToolSelection) -> dict[str, str]:
         """AGENT_DELEGATION for the guard hooks and the planner: set when this
@@ -1810,7 +1822,7 @@ class RequestPipeline:
             return body
         # A deleted question gets no answer; the rerun would still put
         # the diagram into whatever thread now holds these coordinates.
-        if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
+        if self._origin_gone(ctx):
             return body
         resumable = self._resumable(turn_calls[-1])
         posted = False
@@ -1869,7 +1881,7 @@ class RequestPipeline:
         if not images:
             return None
         # A deleted question gets no answer, and no picture either.
-        if self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False:
+        if self._origin_gone(ctx):
             return None
         thread_ts = None if flat else ctx.thread_ts
         return self._generated_images.upload(ctx.channel, thread_ts, images)
@@ -2318,6 +2330,13 @@ class RequestPipeline:
             return ""
         return LAUNCHED_WATCH_DESC
 
+    def _origin_gone(self, ctx: RequestContext) -> bool:
+        """Whether the question is definitely deleted. A watch follow-up has no
+        Slack message behind its ts, so the lookup would always read as gone."""
+        if (getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY):
+            return False
+        return self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False
+
     def _register_watch(
         self, ctx: RequestContext, principal: Principal, description: str,
         workdir: Path, run_id: str, due_at: float | None = None,
@@ -2325,12 +2344,18 @@ class RequestPipeline:
     ) -> bool:
         if self._watch_queue is None:
             return False
+        followup = bool((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY))
         try:
             self._watch_queue.enqueue(
                 ctx.channel, ctx.thread_ts, description,
-                msg_ts=ctx.ts, trust=principal.trust,
+                # A follow-up's ts is no message: no marks, no deletion check.
+                msg_ts="" if followup else ctx.ts, trust=principal.trust,
                 # Kept so the check turn runs as the person who registered it.
-                extra={"user": ctx.user} if ctx.user else None,
+                # The follow-up flag carries the one-per-chain cap forward.
+                extra={
+                    **({"user": ctx.user} if ctx.user else {}),
+                    **({WATCH_FOLLOWUP_KEY: True} if followup else {}),
+                } or None,
                 # Pinned here rather than recomputed at check time: the channel
                 # config can change in between, and the result of the work sits
                 # under the directory the request actually ran in.

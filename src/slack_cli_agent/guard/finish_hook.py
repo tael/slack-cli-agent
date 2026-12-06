@@ -620,7 +620,17 @@ def main(argv: list[str]) -> int:
                 _write_flagged(flagged_path, prior_flagged | verify_claim_keys(decision))
             if drafts_path is not None:
                 _write_drafts(drafts_path, (*prior_drafts, draft_key(turn.answer)))
-        if verifier is not None and turn.has_transcript and needs_verification(turn.answer):
+        blocker = next((f.name for f in decision.findings), None) if decision.action == "block" else None
+        verify_ran = verifier is not None and turn.has_transcript and needs_verification(turn.answer)
+        if blocker is not None and blocker != "verify" and not verify_ran:
+            _log_verify(state_dir, {
+                "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "session": str(session_id or ""),
+                "decision": decision.action,
+                "finding": blocker,
+                "block_count": block_count,
+            })
+        if verifier is not None and verify_ran:
             status = verifier.status
             if status == "not_run":
                 status = "skip_flagged_or_budget"
@@ -628,6 +638,7 @@ def main(argv: list[str]) -> int:
                 "t": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "session": str(session_id or ""),
                 "verify": status,
+                "finding": blocker,
                 "model": verify_model,
                 "decision": decision.action,
                 "elapsed_sec": elapsed,
