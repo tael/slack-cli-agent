@@ -187,6 +187,9 @@ _SANDBOX_ISOLATION = {
 class CodexEngine(Engine):
     name = "codex"
     announces_readable_paths = True
+    writes_generated_images = True
+    default_home = ".codex"
+    home_config_probe = ("config.toml", ("mcp", "list"))
     shell_always_attached = True
     #: Only the first turn's developer_instructions stay fixed in the thread,
     #: so only that turn's blocks are referenced later.

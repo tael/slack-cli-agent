@@ -637,7 +637,7 @@ class Application:
             ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT),
             OwnerNoteSection(),
             GoalSection(),
-            SelfConfigSection(self._profile),
+            SelfConfigSection(self._profile, model_id_note=self._primary_engine_class().model_id_note),
             MemoryPathSection(self._profile),
             SlackFormatSection(),
             ReviewFormatSection(),
@@ -1049,7 +1049,7 @@ class Application:
                     audit=self.audit().record,
                 ),
                 generated_images=SlackGeneratedImagePoster(
-                    self._client, codex_home_for=self._codex_home_for,
+                    self._client, image_home_for=self._image_home_for,
                     audit=self.audit().record,
                 ),
                 consumption=self.consumption,
@@ -1872,15 +1872,22 @@ class Application:
                 self._transcript_reader_cache[name] = reader
             return reader
 
-    def _codex_home_for(self, engine: str) -> Path | None:
-        """CODEX_HOME of the slot that answered, None for a non-codex engine.
-
-        A spec without home_dir runs codex under its own default, ~/.codex.
-        """
+    def _image_home_for(self, engine: str) -> Path | None:
+        """Home of the slot that answered when its engine writes generated
+        images there, else None. A spec without home_dir runs the engine under
+        its default home."""
         spec = self._engine_spec_for(engine)
-        if spec is None or spec.type != "codex":
+        cls = self._registry.engine_class(spec.type) if spec is not None else None
+        if spec is None or cls is None or not cls.writes_generated_images:
             return None
-        return spec.home_dir if spec.home_dir is not None else Path.home() / ".codex"
+        if spec.home_dir is not None:
+            return spec.home_dir
+        return Path.home() / cls.default_home if cls.default_home else None
+
+    def _primary_engine_class(self) -> type[Engine]:
+        """Engine's own declarations for the primary slot; the base class's
+        defaults for a type nothing registered."""
+        return self._registry.engine_class(self._profile.primary_engine.type) or Engine
 
     def _engine_spec_for(self, engine: str) -> EngineSpec | None:
         """None for a name in neither slot. The registry then hands back an empty

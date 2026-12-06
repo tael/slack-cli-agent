@@ -574,6 +574,25 @@ class Engine(ABC):
 
     name: ClassVar[str] = ""
 
+    #: The CLI takes subagent definitions (claude's --agents), so the core
+    #: default subagents and the advisor apply unless the spec turns them off.
+    takes_subagents: ClassVar[bool] = False
+    #: The engine runs under the per-bot settings documents at
+    #: StatePaths.engine_settings(name) and name.<level>; preflight loads them.
+    reads_settings_documents: ClassVar[bool] = False
+    #: Images the engine generates land under its home (generated_images/),
+    #: which the bot posts after the turn.
+    writes_generated_images: ClassVar[bool] = False
+    #: The engine's home under the operator's own home when the spec sets no
+    #: home_dir. "" when the bot never reads that home.
+    default_home: ClassVar[str] = ""
+    #: (config file under home_dir, CLI arguments that load it) for preflight
+    #: to prove a per-bot home's config parses. None skips the check.
+    home_config_probe: ClassVar[tuple[str, tuple[str, ...]] | None] = None
+    #: One line the owner's turn gets on how to write and verify a model ID
+    #: in the profile (SelfConfigSection). "" adds nothing.
+    model_id_note: ClassVar[str] = ""
+
     def serving_name(self) -> str:
         """Name of the engine that runs (or ran) this turn.
 
@@ -652,7 +671,7 @@ class Engine(ABC):
         engine's spec takes plus the profile's own (Profile.agents_for). The one
         table has_subagents, engine/claude._agent_args and the pipeline's
         worker list all read."""
-        return self.profile.agents_for(self.spec)
+        return self.profile.agents_for(self.spec, engine_takes_subagents=self.takes_subagents)
 
     def has_subagents(self) -> bool:
         """Whether this engine has subagents for a delegating turn to call.
@@ -666,7 +685,7 @@ class Engine(ABC):
         have no advisor (its spec turns it off, or the table has none)."""
         if ADVISOR_NAME not in self.agent_table():
             return ""
-        return self.spec.advisor_model
+        return self.spec.advisor_model_for(self.takes_subagents)
 
     def resumes_with_opening_instructions(self) -> bool:
         """Whether a resumed turn runs under the instructions the session

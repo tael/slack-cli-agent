@@ -414,8 +414,9 @@ class SelfConfigSection(PromptSection):
     carry no act tools, so the locations would only invite a write that fails.
     """
 
-    def __init__(self, profile: Profile) -> None:
+    def __init__(self, profile: Profile, model_id_note: str = "") -> None:
         self._profile = profile
+        self._model_id_note = model_id_note
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return ctx.is_owner and not ctx.aside
@@ -456,11 +457,8 @@ class SelfConfigSection(PromptSection):
                 " 점검하고 재기동한 다음 결과를 DM 으로 보낸다"
             ),
         ]
-        if profile.primary_engine.type == "claude":
-            lines.append(
-                "- 모델 값은 claude --model 이 받는 전체 ID 로 쓴다. 고치기 전에"
-                " claude -p --model <ID> 로 한 번 불러 ID 가 유효한지 확인한다"
-            )
+        if self._model_id_note:
+            lines.append(f"- {self._model_id_note}")
         return "\n".join(lines)
 
 

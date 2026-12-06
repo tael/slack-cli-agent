@@ -105,11 +105,10 @@ class EngineSpec:
     # separated per bot, so it can't collide with the user's own home.
     home_dir: Path | None = None
     #: Whether the core default subagents (config/default_agents.py) apply to
-    #: turns on this engine. None follows the engine type: claude only, the one
-    #: engine with an --agents flag.
+    #: turns on this engine. None follows the engine's takes_subagents.
     agents_default: bool | None = None
-    #: The advisor subagent's model on this engine. None follows the engine
-    #: type (claude on, the rest off); "" is off.
+    #: The advisor subagent's model on this engine. None follows the engine's
+    #: takes_subagents; "" is off.
     advisor_model_setting: str | None = None
 
     @classmethod
@@ -131,18 +130,16 @@ class EngineSpec:
             advisor_model_setting=_parse_advisor(data.get("advisor")),
         )
 
-    @property
-    def uses_default_agents(self) -> bool:
+    def takes_default_agents(self, engine_takes_subagents: bool) -> bool:
         if self.agents_default is not None:
             return self.agents_default
-        return self.type == "claude"
+        return engine_takes_subagents
 
-    @property
-    def advisor_model(self) -> str:
+    def advisor_model_for(self, engine_takes_subagents: bool) -> str:
         """Model of this engine's advisor subagent; "" when the engine has none."""
         if self.advisor_model_setting is not None:
             return self.advisor_model_setting
-        return DEFAULT_ADVISOR_MODEL if self.type == "claude" else ""
+        return DEFAULT_ADVISOR_MODEL if engine_takes_subagents else ""
 
     def model_for_owner(self) -> str:
         return self.model_owner or self.model
@@ -788,7 +785,9 @@ class Profile:
                 problems.append(f"MCP 서버 {server.name} 의 cwd 가 없다: {server.cwd}")
         return problems
 
-    def agents_for(self, spec: EngineSpec) -> Mapping[str, AgentDefinition]:
+    def agents_for(
+        self, spec: EngineSpec, *, engine_takes_subagents: bool,
+    ) -> Mapping[str, AgentDefinition]:
         """The subagents a turn on `spec` can call.
 
         The core defaults apply on an engine that takes them, with this
@@ -798,14 +797,15 @@ class Profile:
         the engine has none.
         """
         merged: dict[str, AgentDefinition] = {}
-        if spec.uses_default_agents and not self.agents_defaults_off:
+        advisor_model = spec.advisor_model_for(engine_takes_subagents)
+        if spec.takes_default_agents(engine_takes_subagents) and not self.agents_defaults_off:
             for name, definition in default_agents().items():
                 if name in self.agents_disabled:
                     continue
                 if name == ADVISOR_NAME:
-                    if not spec.advisor_model:
+                    if not advisor_model:
                         continue
-                    definition = replace(definition, model=spec.advisor_model)
+                    definition = replace(definition, model=advisor_model)
                 merged[name] = definition
         merged.update(self.agents)
         return merged

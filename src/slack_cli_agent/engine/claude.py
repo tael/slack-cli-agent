@@ -447,6 +447,12 @@ def _claude_mcp_servers(
 
 class ClaudeEngine(Engine):
     name = "claude"
+    takes_subagents = True
+    reads_settings_documents = True
+    model_id_note = (
+        "모델 값은 claude --model 이 받는 전체 ID 로 쓴다. 고치기 전에"
+        " claude -p --model <ID> 로 한 번 불러 ID 가 유효한지 확인한다"
+    )
 
     #: ccusage reads Claude Code's session records, which is exactly this engine.
     ccusage_reports_consumption = True
