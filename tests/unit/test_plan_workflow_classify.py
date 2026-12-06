@@ -388,9 +388,9 @@ class TestRegistryCandidates:
 #: 운영 조립 지침의 sha256.
 #: 지침을 고치는 변경이면 이 값을 의도해서 바꾼다.
 GOLDEN = {
-    "owner-chat": "3f98fdef615304e964a90103221d2bfa4d928b9ee50d27035e3e8906f861dc6b",
-    "owner-work": "ef1b4b7bf1f2143777fa78ccb5f44583aa585159622fb3ddf3cf7cd3198743d4",
-    "read-work": "0914ad4999efd89722ea6a9f04c58c9f409d84ccd0eceacacff0fd8faa7c82ff",
+    "owner-chat": "e8ed982d66e0484be832470830fedeb55834d332f1a3ed717331fc2378aac0a0",
+    "owner-work": "b4d6fba3d10feb4ba42bc47a7a0db0fd899a63889d5509a1d7fbc33422740c0b",
+    "read-work": "6042ed7686147b1b8b6f5a2715f4ddbc3e7a890ed0bd6af2acd81f1d4642c912",
 }
 
 

@@ -107,19 +107,20 @@ from ..observability.slow_report import (
 )
 from ..observability.state_snapshot import StateSnapshotBuilder, StateSnapshotWriter
 from ..observability.stream_breakdown import StreamBreakdownCalculator
+from ..plugin.airflow import AirflowPlugin
 from ..plugin.base import BotPlugin
 from ..plugin.hooks import (
     background_runners,
     event_callbacks,
 )
 from ..plugin.loader import PluginLoader
+from ..plugin.peer import PeerRecoveryPlugin
 from ..prompt.composer import PromptComposer, SystemPromptComposer
 from ..prompt.knowledge import KnowledgeLoader
 from ..prompt.library import PromptLibrary
 from ..prompt.linked_threads import LinkedThreadNote
 from ..prompt.sections import (
     AdvisorSection,
-    AirflowSection,
     AskerSection,
     AskSection,
     AttachmentSection,
@@ -132,7 +133,6 @@ from ..prompt.sections import (
     KnowledgeSection,
     MemoryPathSection,
     OwnerNoteSection,
-    PeerRecoverySection,
     PersonaSection,
     PresentPeopleSection,
     PromptSection,
@@ -145,6 +145,7 @@ from ..prompt.sections import (
     ThreadCoordsSection,
     TrustedSection,
     TurnTierSection,
+    WatchBackgroundSection,
     WatchSection,
     WorkStyleSection,
 )
@@ -298,6 +299,7 @@ class Application:
         self._settings = base.override(profile.settings_override)
 
         self._plugins = tuple(plugins) if plugins is not None else self._load_plugins()
+        self._warn_unloaded_bundled_plugins()
         self._token_provider = token_provider or (lambda: "")
 
         self._database = database or Database(profile.paths.database)
@@ -449,10 +451,25 @@ class Application:
     def _load_plugins(self) -> tuple[BotPlugin, ...]:
         if not self._profile.plugins:
             return ()
-        result = PluginLoader().load(self._profile.plugins)
+        result = PluginLoader().load(self._profile.plugins, self._profile)
         for failure in result.failures:
             log.error("플러그인을 읽지 못했다: %s (%s)", failure.module_path, failure.reason)
         return result.plugins
+
+    def _warn_unloaded_bundled_plugins(self) -> None:
+        """A profile key whose prompt note lives in a bundled plugin the
+        profile did not list: the feature's grants still apply, but the turn
+        is never told how to use them."""
+        loaded = {plugin.name for plugin in self._plugins}
+        for key, configured, plugin in (
+            ("airflow_ctl", self._profile.airflow_ctl is not None, AirflowPlugin),
+            ("peer", self._profile.peer is not None, PeerRecoveryPlugin),
+        ):
+            if configured and plugin.name not in loaded:
+                log.warning(
+                    "프로필에 %s 가 있지만 plugins 에 %s 가 없어 그 안내가 프롬프트에 실리지 않는다",
+                    key, plugin.__module__,
+                )
 
     @staticmethod
     def _default_registry() -> EngineRegistry:
@@ -607,14 +624,12 @@ class Application:
 
     def _prompt_sections(self) -> list[PromptSection]:
         # Sections whose text depends only on the channel and the speaker's
-        # tier go first, the ones carrying per-thread or per-request values
-        # (speaker name, people, channel/thread_ts, watch run id, attachments)
-        # go last. The prompt cache reuses the longest identical prefix, so a
-        # thread_ts in the middle used to make every new thread rewrite the
-        # rest of the prompt. Knowledge is split the same
-        # way: documents every turn carries go early, the ones a request's
-        # `when:` words picked go after TurnTier. AirflowSection still follows
-        # AuthoritySection, and SilenceRuleSection stays the closing note.
+        # tier go before CacheBoundarySection; the ones carrying per-turn
+        # values (tier reach, watch run id, speaker name, people, thread_ts,
+        # attachments) go after it. The prompt cache reuses the longest
+        # identical prefix. Knowledge is split the same way: documents every
+        # turn carries go early, the ones a request's `when:` words picked go
+        # last. Plugin sections follow all of these.
         sections: list[PromptSection] = [
             PersonaSection(),
             KnowledgeSection(part="fixed"),
@@ -622,24 +637,22 @@ class Application:
             ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT),
             OwnerNoteSection(),
             GoalSection(),
-            SelfConfigSection(self._profile),
+            SelfConfigSection(self._profile, model_id_note=self._primary_engine_class().model_id_note),
             MemoryPathSection(self._profile),
-            PeerRecoverySection(self._profile.peer),
             SlackFormatSection(),
             ReviewFormatSection(),
             TrustedSection(),
             SensitiveGuardSection(),
             AuthoritySection(),
-            AirflowSection(),
             AdvisorSection(),
             AskSection(),
             WorkStyleSection(),
             FlowSection(enabled=self._settings.plan_flow),
-            TurnTierSection(),
-            # Fixed text first, then what changes per speaker, then what
-            # changes per request.
             WatchSection(),
             CacheBoundarySection(enabled=self._settings.system_prompt_split),
+            # The tier note's reach follows the tools this message unlocked.
+            TurnTierSection(),
+            WatchBackgroundSection(),
             AskerSection(peer_bot_ids=self._profile.controller_user_ids),
             PresentPeopleSection(),
             ThreadCoordsSection(),
@@ -1036,7 +1049,7 @@ class Application:
                     audit=self.audit().record,
                 ),
                 generated_images=SlackGeneratedImagePoster(
-                    self._client, codex_home_for=self._codex_home_for,
+                    self._client, image_home_for=self._image_home_for,
                     audit=self.audit().record,
                 ),
                 consumption=self.consumption,
@@ -1859,15 +1872,22 @@ class Application:
                 self._transcript_reader_cache[name] = reader
             return reader
 
-    def _codex_home_for(self, engine: str) -> Path | None:
-        """CODEX_HOME of the slot that answered, None for a non-codex engine.
-
-        A spec without home_dir runs codex under its own default, ~/.codex.
-        """
+    def _image_home_for(self, engine: str) -> Path | None:
+        """Home of the slot that answered when its engine writes generated
+        images there, else None. A spec without home_dir runs the engine under
+        its default home."""
         spec = self._engine_spec_for(engine)
-        if spec is None or spec.type != "codex":
+        cls = self._registry.engine_class(spec.type) if spec is not None else None
+        if spec is None or cls is None or not cls.writes_generated_images:
             return None
-        return spec.home_dir if spec.home_dir is not None else Path.home() / ".codex"
+        if spec.home_dir is not None:
+            return spec.home_dir
+        return Path.home() / cls.default_home if cls.default_home else None
+
+    def _primary_engine_class(self) -> type[Engine]:
+        """Engine's own declarations for the primary slot; the base class's
+        defaults for a type nothing registered."""
+        return self._registry.engine_class(self._profile.primary_engine.type) or Engine
 
     def _engine_spec_for(self, engine: str) -> EngineSpec | None:
         """None for a name in neither slot. The registry then hands back an empty

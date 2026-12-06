@@ -13,7 +13,7 @@ from ..auth.principal import Principal, TrustLevel, TurnTier
 from .code_terms import CODE_TERM_NOTE
 
 if TYPE_CHECKING:
-    from ..config.profile import PeerProfile, Profile
+    from ..config.profile import Profile
     from .knowledge import KnowledgeLoader
     from .library import PromptLibrary
 
@@ -121,7 +121,7 @@ class CompositionContext:
     debug_trace: bool = False
     format_review: bool = False
     #: Whoever spoke is on this channel's `airflow_admins` list (channels.json
-    #: extra). Drives AirflowSection.
+    #: extra). Drives plugin.airflow.AirflowSection.
     airflow_admin: bool = False
     #: Whoever spoke is on this channel's `operators` list (or it holds "*")
     #: and is not a bot. Drives AdvisorSection.
@@ -397,6 +397,12 @@ OWNER_SELF_RESOLVE = (
 )
 
 
+#: Used when the profile sets no self_restart_caution.
+DEFAULT_SELF_RESTART_CAUTION = (
+    "서비스 관리자 명령으로 자기 서비스를 내리지 않는다 (지금 턴이 끝나길 기다리며 교착된다)."
+)
+
+
 class SelfConfigSection(PromptSection):
     """Tells the owner's turn where this bot's own settings live.
 
@@ -408,8 +414,9 @@ class SelfConfigSection(PromptSection):
     carry no act tools, so the locations would only invite a write that fails.
     """
 
-    def __init__(self, profile: Profile) -> None:
+    def __init__(self, profile: Profile, model_id_note: str = "") -> None:
         self._profile = profile
+        self._model_id_note = model_id_note
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return ctx.is_owner and not ctx.aside
@@ -444,17 +451,14 @@ class SelfConfigSection(PromptSection):
                 " 비밀값이라 읽기도 막혀 있다. 모델 설정은 거기 없다"
             ),
             (
-                "- 재기동 : launchctl 로 자기 서비스를 내리지 않는다 (지금 턴이 끝나길 기다리며 교착된다)."
+                f"- 재기동 : {profile.self_restart_caution or DEFAULT_SELF_RESTART_CAUTION}"
                 f" printf '%s\\n%s\\n%s\\n' \"$(date +%s)\" \"$TURN_ID\" \"<변경 요약>\" > {marker}"
                 " 로 apply-request 마커를 쓰고 턴을 끝낸다. 감독(supervisor)이 턴이 끝난 뒤"
                 " 점검하고 재기동한 다음 결과를 DM 으로 보낸다"
             ),
         ]
-        if profile.primary_engine.type == "claude":
-            lines.append(
-                "- 모델 값은 claude --model 이 받는 전체 ID 로 쓴다. 고치기 전에"
-                " claude -p --model <ID> 로 한 번 불러 ID 가 유효한지 확인한다"
-            )
+        if self._model_id_note:
+            lines.append(f"- {self._model_id_note}")
         return "\n".join(lines)
 
 
@@ -500,71 +504,6 @@ class MemoryPathSection(PromptSection):
                 " 이 안내는 소유자 턴에만 실려서, 다른 사람 턴에서는 경로도 내용도 보이지 않는다"
             ),
         ])
-
-
-class PeerRecoverySection(PromptSection):
-    """Tells the owner's turn how to revive a sibling bot that has gone down.
-
-    A downed bot cannot report its own death, so the owner asks the survivor,
-    which must then look at the peer's state, pid and logs and restart it. Giving
-    write permission without this note is not enough: the model otherwise assumes
-    everything outside its own state dir is blocked and never tries.
-    Shown only when the mechanism is open to
-    the owner — a general user must not learn how to reach into the peer's files.
-    The peer's locations are org-specific and come from the profile; the wording
-    is common code.
-    """
-
-    def __init__(self, peer: PeerProfile | None) -> None:
-        self._peer = peer
-
-    def applies_to(self, ctx: CompositionContext) -> bool:
-        return self._peer is not None and ctx.may_disclose_mechanism and ctx.is_owner
-
-    def render(self, ctx: CompositionContext) -> str:
-        peer = self._peer
-        if peer is None:
-            return ""
-        name = peer.display_name
-        state = peer.state_dir
-        labels = peer.launch_labels()
-        pids = ", ".join(str(p) for p in peer.resolved_pid_files())
-        logs = (
-            ", ".join(str(p) for p in peer.log_files)
-            if peer.log_files
-            else "launchctl 플리스트가 가리키는 stderr"
-        )
-        kick = " / ".join(f"launchctl kickstart -k gui/$(id -u)/{lb}" for lb in labels)
-        restart = (
-            f"- 재기동 : {peer.restart_command} 를 쓴다. 자기 프로세스가 아니라 교착에 빠지지 않는다.\n"
-            f"- 등록만 되살릴 때 : {kick}"
-            if peer.restart_command
-            else f"- 재기동 : {kick}. 자기 프로세스가 아니라 교착에 빠지지 않는다."
-        )
-        lines = [
-            "\n\n# 짝 봇을 되살리는 자리\n",
-            f"짝 봇 {name} 가 내려가면 스스로 알리지 못한다. 사람이 이 봇에 물을 때,",
-            "아래 자리를 보고 되살릴 수 있어야 한다. 되살리는 일 말고는 상대 자리에 쓰지 않는다.\n",
-            f"- 상태와 설정 : {state} 아래 전부 (읽기)",
-            f"- 작업 디렉터리 : {peer.work_root} (읽기)\n",
-            f"{name} 가 답하지 않는다고 하면 아래 순서로 본다.",
-            (
-                "- 상태 : "
-                + " 와 ".join(f"launchctl print gui/$(id -u)/{lb} " for lb in labels).rstrip()
-                + " 의 state 를 먼저 본다. not running 이면 로그·토큰보다 기동부터 한다."
-            ),
-            (
-                f"- 프로세스 : 그 출력의 pid 를 {pids} 와 맞춘다."
-                " ps·pgrep 은 샌드박스가 막고, 두 봇이 같은 코드를 돌려 가려지지도 않는다."
-            ),
-            (
-                f"- 로그 : {logs} 를 파일 수정 시각과 함께 본다."
-                " 오래된 스택 추적을 지금 원인으로 인용하지 않는다."
-            ),
-            restart,
-            f"\n{name} 의 코드와 설정을 고치는 것은 별개다. 되살리라고만 한 이상 상대 자리에 쓰지 않는다.",
-        ]
-        return "\n".join(lines)
 
 
 class SlackFormatSection(PromptSection):
@@ -783,48 +722,45 @@ class AuthoritySection(PromptSection):
         return library.text("MECHANISM_NOTE")
 
 
-class AirflowSection(PromptSection):
-    """AIRFLOW_NOTE for a speaker the channel lists under `airflow_admins`.
+class WatchSection(PromptSection):
+    """Skipped during postmortem/debug/format-review — those only look back, nothing to watch for.
 
-    Placed after AuthoritySection on purpose: the guards before it close off
-    infrastructure talk, so this note has to come later to win.
-    Skipped during postmortem/debug/format-review:
-    those only look back and carry no tool to change anything.
+    Same text on every turn of a thread; the per-turn result file note is
+    WatchBackgroundSection, placed after the cache boundary.
     """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
-        return ctx.airflow_admin and not ctx.aside
-
-    def render(self, ctx: CompositionContext) -> str:
-        return ctx._library_or_raise().text("AIRFLOW_NOTE")
-
-
-class WatchSection(PromptSection):
-    """Skipped during postmortem/debug/format-review — those only look back, nothing to watch for."""
-
-    def applies_to(self, ctx: CompositionContext) -> bool:
         return not ctx.aside
-
-    RUN_ID_SLOT = "<<WATCH_RUN_ID>>"
-    OUT_DIR_SLOT = "<<WATCH_OUT_DIR>>"
 
     def render(self, ctx: CompositionContext) -> str:
         library = ctx._library_or_raise()
         if ctx.watch_check:
             return library.text("WATCH_CHECK_NOTE")
-        text = library.text("WATCH_NOTE")
-        background = "" if ctx.request_header else self.background_note(ctx)
-        if background:
-            text += "\n\n" + background
-        return text
+        return library.text("WATCH_NOTE")
+
+
+class WatchBackgroundSection(PromptSection):
+    """The note naming this turn's watch result file, in the system prompt
+    when the caller builds no request header."""
+
+    RUN_ID_SLOT = "<<WATCH_RUN_ID>>"
+    OUT_DIR_SLOT = "<<WATCH_OUT_DIR>>"
+
+    def applies_to(self, ctx: CompositionContext) -> bool:
+        return not ctx.request_header and self._minted(ctx)
+
+    def render(self, ctx: CompositionContext) -> str:
+        return "\n\n" + self.background_note(ctx)
+
+    @staticmethod
+    def _minted(ctx: CompositionContext) -> bool:
+        # Both slots or neither: a note naming the file but not the directory
+        # would send the model to a path nothing reads.
+        return not (ctx.aside or ctx.watch_check) and bool(ctx.watch_run_id and ctx.watch_out_dir)
 
     def background_note(self, ctx: CompositionContext) -> str:
         """The note naming this turn's result file, or "" when none was minted."""
-        if ctx.aside or ctx.watch_check:
-            return ""
-        # Both slots or neither: a note naming the file but not the directory
-        # would send the model to a path nothing reads.
-        if not (ctx.watch_run_id and ctx.watch_out_dir):
+        if not self._minted(ctx):
             return ""
         background = ctx._library_or_raise().text(
             "WATCH_BACKGROUND_NOTE", keep_slots=("WATCH_RUN_ID", "WATCH_OUT_DIR"),
@@ -1078,7 +1014,7 @@ def render_request_header(ctx: CompositionContext) -> str:
     parts: list[str] = []
     if ctx.channel:
         parts.append(ThreadCoordsSection().render(ctx).strip())
-    background = WatchSection().background_note(ctx)
+    background = WatchBackgroundSection().background_note(ctx)
     if background:
         parts.append(background.strip())
     if AttachmentSection.has_content(ctx):

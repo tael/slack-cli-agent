@@ -34,7 +34,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -156,6 +156,7 @@ TRUNCATION_NOTICE = "\n\n(제한 시간에 걸려 답이 여기서 끊겼습니�
 
 class GeminiEngine(Engine):
     name = "gemini"
+    announces_readable_paths = True
     shell_always_attached = True
     #: agy carries instructions in the prompt on every turn, so a resumed
     #: turn's blocks are in the conversation as much as the first one's.
@@ -235,16 +236,7 @@ class GeminiEngine(Engine):
             cmd += ["--conversation", request.require_session_id()]
         cmd += ["--print-timeout", f"{timeout_sec}s"]
 
-        prompt = (
-            self.instructions_for(request)
-            + self.readable_paths_note(request.readable_dirs)
-            + self.write_paths_note(request)
-            + self.tool_ban_note(request)
-            + self.tool_allow_note(request)
-            + input_mark_for(request)
-            + request.prompt
-        )
-        cmd += ["-p", prompt]
+        cmd += ["-p", self.prompt_with_instructions(request)]
         return cmd
 
     streams_progress = True
@@ -277,16 +269,6 @@ class GeminiEngine(Engine):
     def session_id_from(self, response: EngineResponse) -> str | None:
         return response.session_id
 
-    def readable_paths_note(self, paths: Sequence[Path]) -> str:
-        if not paths:
-            return ""
-        lines = "\n".join(f"- {path}" for path in paths)
-        return (
-            "\n\n# 읽을 수 있는 자리\n\n"
-            "작업 디렉터리 밖이지만 읽을 수 있는 경로다. 조사할 때 여기를 본다.\n\n"
-            f"{lines}\n"
-        )
-
     #: 로그인이 풀리면 "Error: authentication required. Run '<명령>' to log
     #: in." 을 내고, 로그인 상태 화면은 "You are
     #: currently not signed in." 을 낸다. 인증 실패는 JSON 이 아니라 이 줄로
@@ -302,12 +284,10 @@ class GeminiEngine(Engine):
     def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
         payload = self._payload_from(stdout)
         if payload is None:
-            return EngineResponse(
-                ok=False, body="Gemini 응답 형식을 읽지 못했습니다.", session_id=None,
-                model_actual=None, elapsed=0.0, turns=None, usage=None,
+            return EngineResponse.failure(
+                "Gemini 응답 형식을 읽지 못했습니다.", "bad_json",
+                detail=FailureDetail(exit_code=returncode, stdout_chars=len(stdout)),
                 raw={"stdout": stdout, "stderr": stderr, "returncode": returncode},
-                failure_reason="bad_json",
-                failure_detail=FailureDetail(exit_code=returncode, stdout_chars=len(stdout)),
             )
 
         session_id = payload.get("conversation_id") or None

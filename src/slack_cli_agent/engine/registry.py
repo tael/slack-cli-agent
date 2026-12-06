@@ -79,7 +79,7 @@ def registry_for_profile(profile: Profile) -> EngineRegistry:
     from ..plugin.loader import PluginLoader
 
     registry = default_registry()
-    for plugin in PluginLoader().load(profile.plugins).plugins:
+    for plugin in PluginLoader().load(profile.plugins, profile).plugins:
         try:
             for engine_class in plugin.engines():
                 registry.register(engine_class)

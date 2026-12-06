@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 
 class BotPlugin(ABC):
     name: ClassVar[str]
+    #: The loader constructs the plugin with the bot's Profile instead of no
+    #: arguments.
+    takes_profile: ClassVar[bool] = False
 
     def access_extensions(self) -> Sequence[AccessExtension]:
         return ()

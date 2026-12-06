@@ -15,6 +15,8 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class PreflightReport:
     results: tuple[CheckResult, ...]
+    #: Check names in results order. Empty for a report built by hand.
+    names: tuple[str, ...] = ()
 
     @property
     def bootable(self) -> bool:
@@ -32,7 +34,10 @@ class PreflightRunner:
         self._checks = tuple(checks)
 
     def run_all(self, ctx: PreflightContext) -> PreflightReport:
-        return PreflightReport(results=tuple(self._run_one(c, ctx) for c in self._checks))
+        return PreflightReport(
+            results=tuple(self._run_one(c, ctx) for c in self._checks),
+            names=tuple(c.name for c in self._checks),
+        )
 
     @staticmethod
     def _run_one(check: PreflightCheck, ctx: PreflightContext) -> CheckResult:

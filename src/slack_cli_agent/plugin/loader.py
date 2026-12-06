@@ -1,7 +1,8 @@
 """Builds `BotPlugin` instances from the module paths in the profile config.
 
 Path format is `"module.path"` or `"module.path:ClassName"`; without a
-colon it looks for a `Plugin` attribute on the module.
+colon it looks for a `Plugin` attribute on the module. A plugin class that
+sets `takes_profile` is constructed with the profile passed to `load`.
 
 Defaults to non-strict: a plugin that fails to load or has the wrong type
 is skipped and reported in `PluginLoadResult.failures` rather than raising.
@@ -21,9 +22,13 @@ from __future__ import annotations
 import importlib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ..core.errors import ConfigError
 from .base import BotPlugin
+
+if TYPE_CHECKING:
+    from ..config.profile import Profile
 
 _DEFAULT_ATTR = "Plugin"
 
@@ -52,14 +57,16 @@ class PluginLoader:
     def __init__(self, strict: bool = False) -> None:
         self._strict = strict
 
-    def load(self, module_paths: Sequence[str]) -> PluginLoadResult:
+    def load(
+        self, module_paths: Sequence[str], profile: Profile | None = None,
+    ) -> PluginLoadResult:
         plugins: list[BotPlugin] = []
         failures: list[PluginLoadFailure] = []
         owner_of: dict[str, str] = {}
 
         for path in module_paths:
             try:
-                plugin = self._load_one(path)
+                plugin = self._load_one(path, profile)
             except PluginLoadError as exc:
                 if self._strict:
                     raise
@@ -81,7 +88,7 @@ class PluginLoader:
 
         return PluginLoadResult(plugins=tuple(plugins), failures=tuple(failures))
 
-    def _load_one(self, path: str) -> BotPlugin:
+    def _load_one(self, path: str, profile: Profile | None) -> BotPlugin:
         module_path, _, attr = path.partition(":")
         target = attr or _DEFAULT_ATTR
         try:
@@ -97,7 +104,9 @@ class PluginLoader:
         if not (isinstance(obj, type) and issubclass(obj, BotPlugin)):
             raise PluginLoadError(f"{path} 은 BotPlugin 이 아니다 : {obj!r}")
 
+        if obj.takes_profile and profile is None:
+            raise PluginLoadError(f"{path} 는 프로필이 있어야 만들 수 있다")
         try:
-            return obj()
+            return obj(profile) if obj.takes_profile else obj()  # type: ignore[call-arg]
         except Exception as exc:
             raise PluginLoadError(f"{path} 를 생성하지 못했다 : {exc}") from exc
