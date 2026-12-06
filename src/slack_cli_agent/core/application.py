@@ -145,6 +145,7 @@ from ..prompt.sections import (
     ThreadCoordsSection,
     TrustedSection,
     TurnTierSection,
+    WatchBackgroundSection,
     WatchSection,
     WorkStyleSection,
 )
@@ -607,14 +608,12 @@ class Application:
 
     def _prompt_sections(self) -> list[PromptSection]:
         # Sections whose text depends only on the channel and the speaker's
-        # tier go first, the ones carrying per-thread or per-request values
-        # (speaker name, people, channel/thread_ts, watch run id, attachments)
-        # go last. The prompt cache reuses the longest identical prefix, so a
-        # thread_ts in the middle used to make every new thread rewrite the
-        # rest of the prompt. Knowledge is split the same
-        # way: documents every turn carries go early, the ones a request's
-        # `when:` words picked go after TurnTier. AirflowSection still follows
-        # AuthoritySection, and SilenceRuleSection stays the closing note.
+        # tier go before CacheBoundarySection; the ones carrying per-turn
+        # values (tier reach, watch run id, speaker name, people, thread_ts,
+        # attachments) go after it. The prompt cache reuses the longest
+        # identical prefix. Knowledge is split the same way: documents every
+        # turn carries go early, the ones a request's `when:` words picked go
+        # last. AirflowSection still follows AuthoritySection.
         sections: list[PromptSection] = [
             PersonaSection(),
             KnowledgeSection(part="fixed"),
@@ -635,11 +634,11 @@ class Application:
             AskSection(),
             WorkStyleSection(),
             FlowSection(enabled=self._settings.plan_flow),
-            TurnTierSection(),
-            # Fixed text first, then what changes per speaker, then what
-            # changes per request.
             WatchSection(),
             CacheBoundarySection(enabled=self._settings.system_prompt_split),
+            # The tier note's reach follows the tools this message unlocked.
+            TurnTierSection(),
+            WatchBackgroundSection(),
             AskerSection(peer_bot_ids=self._profile.controller_user_ids),
             PresentPeopleSection(),
             ThreadCoordsSection(),

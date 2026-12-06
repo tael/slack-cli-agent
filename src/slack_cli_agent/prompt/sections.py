@@ -800,31 +800,44 @@ class AirflowSection(PromptSection):
 
 
 class WatchSection(PromptSection):
-    """Skipped during postmortem/debug/format-review — those only look back, nothing to watch for."""
+    """Skipped during postmortem/debug/format-review — those only look back, nothing to watch for.
+
+    Same text on every turn of a thread; the per-turn result file note is
+    WatchBackgroundSection, placed after the cache boundary.
+    """
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return not ctx.aside
-
-    RUN_ID_SLOT = "<<WATCH_RUN_ID>>"
-    OUT_DIR_SLOT = "<<WATCH_OUT_DIR>>"
 
     def render(self, ctx: CompositionContext) -> str:
         library = ctx._library_or_raise()
         if ctx.watch_check:
             return library.text("WATCH_CHECK_NOTE")
-        text = library.text("WATCH_NOTE")
-        background = "" if ctx.request_header else self.background_note(ctx)
-        if background:
-            text += "\n\n" + background
-        return text
+        return library.text("WATCH_NOTE")
+
+
+class WatchBackgroundSection(PromptSection):
+    """The note naming this turn's watch result file, in the system prompt
+    when the caller builds no request header."""
+
+    RUN_ID_SLOT = "<<WATCH_RUN_ID>>"
+    OUT_DIR_SLOT = "<<WATCH_OUT_DIR>>"
+
+    def applies_to(self, ctx: CompositionContext) -> bool:
+        return not ctx.request_header and self._minted(ctx)
+
+    def render(self, ctx: CompositionContext) -> str:
+        return "\n\n" + self.background_note(ctx)
+
+    @staticmethod
+    def _minted(ctx: CompositionContext) -> bool:
+        # Both slots or neither: a note naming the file but not the directory
+        # would send the model to a path nothing reads.
+        return not (ctx.aside or ctx.watch_check) and bool(ctx.watch_run_id and ctx.watch_out_dir)
 
     def background_note(self, ctx: CompositionContext) -> str:
         """The note naming this turn's result file, or "" when none was minted."""
-        if ctx.aside or ctx.watch_check:
-            return ""
-        # Both slots or neither: a note naming the file but not the directory
-        # would send the model to a path nothing reads.
-        if not (ctx.watch_run_id and ctx.watch_out_dir):
+        if not self._minted(ctx):
             return ""
         background = ctx._library_or_raise().text(
             "WATCH_BACKGROUND_NOTE", keep_slots=("WATCH_RUN_ID", "WATCH_OUT_DIR"),
@@ -1078,7 +1091,7 @@ def render_request_header(ctx: CompositionContext) -> str:
     parts: list[str] = []
     if ctx.channel:
         parts.append(ThreadCoordsSection().render(ctx).strip())
-    background = WatchSection().background_note(ctx)
+    background = WatchBackgroundSection().background_note(ctx)
     if background:
         parts.append(background.strip())
     if AttachmentSection.has_content(ctx):

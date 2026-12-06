@@ -3171,26 +3171,74 @@ class Test프롬프트캐시배치:
         ):
             assert value not in fixed_a
 
+    @pytest.mark.parametrize("request_header", [False, True])
+    def test_캐시_경계_앞_섹션에는_턴별_값이_없다(
+        self, tmp_path: Path, request_header: bool,
+    ) -> None:
+        """Two turns of one thread, same speaker and tier, differing in every per-turn value
+        render the sections before CacheBoundarySection byte for byte the same, with or
+        without the request header."""
+        from slack_cli_agent.prompt.sections import CacheBoundarySection
+
+        app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
+        composer = app._composer()
+        sections = app._prompt_sections()
+        boundary = next(
+            i for i, s in enumerate(sections) if isinstance(s, CacheBoundarySection)
+        )
+        cached = SystemPromptComposer(composer._library, composer._knowledge, sections[:boundary])
+        principal = Principal(
+            user_id="U1", channel="C111", trust=TrustLevel.OWNER, is_direct_message=False,
+        )
+
+        def ctx(**turn: Any) -> CompositionContext:
+            return CompositionContext(
+                principal=principal, channel="C111", channel_slug="general",
+                turn_tier="owner", request_header=request_header, **turn,
+            )
+
+        first = ctx(
+            prompt="에어플로우 봐줘", thread_ts="1762500000.000100", asker_name="가",
+            asker_id="U1", watch_run_id="run-aaaa", watch_out_dir="/tmp/watch-a",
+            turn_reads_only=True, people=(("가", "<@U1>"), ("나", "<@U2>")),
+            files=({"name": "a.png", "mimetype": "image/png", "local_path": "/tmp/a.png"},),
+            missed_files=1, unaddressed=True,
+        )
+        second = ctx(
+            prompt="배포해줘", thread_ts="1762500000.000100", asker_name="가",
+            asker_id="U1", watch_run_id="run-bbbb", watch_out_dir="/tmp/watch-b",
+            turn_acting_tools=("Bash(ops_ctl.sh:*)",),
+        )
+        text = cached.compose(first)
+        assert text == cached.compose(second)
+        for value in ("run-aaaa", "/tmp/watch-a", "a.png", "ops_ctl", "1762500000"):
+            assert value not in text
+        assert "run-aaaa" in composer.compose(first) or request_header
+
     def test_요청별_섹션이_고정_섹션_뒤에_온다(self, tmp_path: Path) -> None:
         from slack_cli_agent.prompt.sections import (
             AskerSection,
             AttachmentSection,
             AuthoritySection,
+            CacheBoundarySection,
             PresentPeopleSection,
             SilenceRuleSection,
             ThreadCoordsSection,
             TurnTierSection,
+            WatchBackgroundSection,
             WatchSection,
         )
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         kinds = [type(s) for s in app._prompt_sections()]
-        last_stable = max(kinds.index(AuthoritySection), kinds.index(TurnTierSection))
+        boundary = kinds.index(CacheBoundarySection)
+        assert kinds.index(AuthoritySection) < boundary
+        assert kinds.index(WatchSection) < boundary
         for variable in (
-            AskerSection, PresentPeopleSection, ThreadCoordsSection,
-            WatchSection, AttachmentSection,
+            TurnTierSection, AskerSection, PresentPeopleSection, ThreadCoordsSection,
+            WatchBackgroundSection, AttachmentSection,
         ):
-            assert kinds.index(variable) > last_stable
+            assert kinds.index(variable) > boundary
         assert kinds.index(SilenceRuleSection) > kinds.index(AttachmentSection)
 
 
