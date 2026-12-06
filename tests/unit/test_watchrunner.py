@@ -1825,6 +1825,10 @@ class Test종결보고:
     def test_확인턴_프롬프트는_종결_형식과_반영_구분을_요구한다(self) -> None:
         from slack_cli_agent.reliability.watchrunner import watch_check_prompt
 
-        for outcome in (WatchOutcome.UNKNOWN, WatchOutcome.FAILED, WatchOutcome.SUCCEEDED):
+        p = watch_check_prompt("배치", WatchOutcome.UNKNOWN)
+        assert "진행 중입니다" in p and "끝날 예정" in p and "반영되지 않은 것" in p
+        # A decided outcome ends the watch with this report: no next-check promise.
+        for outcome in (WatchOutcome.FAILED, WatchOutcome.SUCCEEDED):
             p = watch_check_prompt("배치", outcome)
-            assert "진행 중입니다" in p and "끝날 예정" in p and "반영되지 않은 것" in p
+            assert "종결" in p and "실패 : <남은 일>" in p and "반영되지 않은 것" in p
+            assert "끝날 예정" not in p
