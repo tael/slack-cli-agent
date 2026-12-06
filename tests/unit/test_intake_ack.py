@@ -419,3 +419,32 @@ def test_judge_plan_drops_capability_denial_sentence():
     for ok in ("수없이 많은 행 중 최근 것만 볼게요", "불가리아 지점 기준으로 찾아볼게요"):
         plan["ack"] = ok
         assert judge_plan(plan, start=0) == (ok, "")
+
+
+def _ack_plan(ack: str) -> dict[str, Any]:
+    return {"status": "ok", "work": "x", "finished_at": 10**12, "ack": ack}
+
+
+def test_judge_plan_drops_system_name_missing_from_sources():
+    from slack_cli_agent.core.intake_ack import judge_plan
+
+    plan = _ack_plan("슬랙, 노션, 작업 폴더에서 찾아볼게요")
+    assert judge_plan(plan, start=0, sources=["Read", "slack"]) == ("슬랙, 작업 폴더에서 찾아볼게요", "")
+    plan = _ack_plan("Slack 과 Notion 에서 찾아볼게요")
+    text, _ = judge_plan(plan, start=0, sources=["Read"])
+    assert "notion" not in text.lower() and "Slack" in text
+
+
+def test_judge_plan_keeps_system_name_present_in_sources():
+    from slack_cli_agent.core.intake_ack import judge_plan
+
+    ack = "슬랙, 노션, 작업 폴더에서 찾아볼게요"
+    assert judge_plan(_ack_plan(ack), start=0, sources=["mcp__Notion__search"]) == (ack, "")
+    assert judge_plan(_ack_plan(ack), start=0, sources=["노션조회"]) == (ack, "")
+
+
+def test_judge_plan_uses_neutral_ack_when_nothing_is_left():
+    from slack_cli_agent.core.intake_ack import NEUTRAL_WORK_ACK, judge_plan
+
+    assert judge_plan(_ack_plan("노션"), start=0, sources=["Read"]) == (NEUTRAL_WORK_ACK, "")
+    assert judge_plan(_ack_plan("Jira, 노션"), start=0, sources=()) == (NEUTRAL_WORK_ACK, "")
