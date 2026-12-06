@@ -26,6 +26,10 @@ class HandleOutcome:
     # unfinished mark: a done mark would drop it from catch-up recovery while the
     # follow-up is still pending. The queue row itself completes.
     watching: bool = False
+    # ok stays True: the engine's turn finished and must not be run again for
+    # a Slack failure. failure holds the post error and the asker gets the
+    # failed mark, since the answer never reached them.
+    post_failed: bool = False
 
 
 @runtime_checkable

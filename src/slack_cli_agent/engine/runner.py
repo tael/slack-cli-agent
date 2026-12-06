@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -50,7 +51,7 @@ from .capability import (
     ToolRestriction,
 )
 from .environment import EngineEnvironmentPolicy, turn_budget_env
-from .stream import run_streaming
+from .stream import StreamedProcess, run_streaming
 from .switcher import EngineSwitcher
 
 if TYPE_CHECKING:
@@ -86,6 +87,11 @@ MODEL_RETRY_MIN_SEC = 60
 #: writes why at the top - usage, a config error, a stack trace - so the head
 #: is what a human reads, not the tail.
 HEAD_CHARS = 2000
+
+#: Raw key set when a process the engine left behind held its pipes and the
+#: output was collected only up to that point. Apart from the truncated
+#: key: the answer may well be whole, but whatever came after is lost.
+OUTPUT_TRUNCATED_RAW_KEY = "output_truncated"
 
 
 def head_chars(text: str | None, limit: int = HEAD_CHARS) -> str:
@@ -394,6 +400,10 @@ class EngineRunner:
                 engine=engine.name,
                 model_asked=attempt.model or "",
             )
+            if getattr(completed, "output_truncated", False):
+                response = dataclasses.replace(
+                    response, raw={**response.raw, OUTPUT_TRUNCATED_RAW_KEY: True},
+                )
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
             # Some engines (Codex) never report their own elapsed time.
             # Only fill in the runner's wall-clock value when the engine left it
@@ -471,11 +481,16 @@ class EngineRunner:
                 tail_chars(out_text), tail_chars(err_text),
             )
         stdout_chars = len(out_text) if out_text else None
+        partial = EngineRunner._parse_partial(engine, out_text, err_text)
         return EngineResponse(
             ok=False,
             body=f"시간이 오래 걸려 중단했습니다. {timeout_int}초 안에 끝나지 않았습니다.",
-            session_id=None, model_actual=None,
-            elapsed=timeout, turns=None, usage=None,
+            session_id=partial.session_id if partial else None,
+            model_actual=partial.model_actual if partial else None,
+            elapsed=timeout,
+            turns=partial.turns if partial else None,
+            usage=partial.usage if partial else None,
+            model_usage=partial.model_usage if partial else None,
             raw={}, failure_reason="timeout",
             failure_detail=FailureDetail(
                 timeout_sec=timeout_int, stdout_chars=stdout_chars
@@ -484,6 +499,22 @@ class EngineRunner:
             engine=engine.name,
             model_asked=request.model or "",
         )
+
+    @staticmethod
+    def _parse_partial(engine: Engine, stdout: str, stderr: str) -> EngineResponse | None:
+        """The engine's own reading of what a killed run printed.
+
+        Only the session and the spend are taken from it; the verdict stays
+        the timeout. A parser that trips on a cut-off stream costs the
+        salvage, never the timeout response.
+        """
+        if not stdout:
+            return None
+        try:
+            return engine.parse(stdout, stderr, -signal.SIGKILL)
+        except Exception:  # noqa: BLE001 - salvage only; the timeout response must still go out
+            log.warning("엔진 %s 의 중단 전 출력을 읽지 못했다", engine.name, exc_info=True)
+            return None
 
     @staticmethod
     def _config_error_response(
@@ -678,7 +709,7 @@ class EngineRunner:
     def _default_runner(
         cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
         on_stdout_line: Callable[[str], None] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
+    ) -> StreamedProcess:
         # Both with and without the callback. subprocess.run() was the other
         # branch here, and its limit is the Popen.wait(timeout=) that did not
         # always return -- a channel with progress turned off supplies no

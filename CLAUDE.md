@@ -56,7 +56,7 @@
 ## 명령
 
 - 가상환경 `.venv` (`uv sync --extra dev`). 맨 `python3` 는 홈브루 쪽이라 쓰지 않는다
-- 시험 `uv run --no-sync python -m pytest tests`. `-n 12` 는 pyproject addopts 에 있다. CI 는 `tests/unit` 만 돈다
+- 시험 `uv run --no-sync python -m pytest tests`. `-n 12` 는 pyproject addopts 에 있다. CI 는 `tests/unit` 과 `tests/engine` 을 돈다. `tests/engine` 은 엔진 CLI 를 부르지 않는다
 - 린트 `uvx ruff check src tests`. 켤 규칙은 pyproject `[tool.ruff.lint] select`
 - 타입 `uv run --no-sync mypy src`. 오류 0 건을 유지한다. pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 오류가 있으면 막는다. 시험까지는 `uvx --with pytest mypy src tests`. pytest 를 빼면 fixture 표기가 풀려 없는 오류가 수백 건 나온다
 
