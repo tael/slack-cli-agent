@@ -796,7 +796,7 @@ def _gated(tmp_path: Path, archives: FakeDayArchives, *, min_entries: int = 3, m
 class Test분석_게이트:
     def test_기록이_적으면_분석하지_않고_이월한다(self, tmp_path: Path, caplog) -> None:
         archives = FakeDayArchives({"2026-09-14": {"공지": _entry("안녕") + _entry("시각")}})
-        batch, store, rec, carry, analyzer = _gated(tmp_path, archives)
+        batch, _store, rec, carry, analyzer = _gated(tmp_path, archives)
 
         with caplog.at_level("INFO"):
             report = batch.run("2026-09-14")

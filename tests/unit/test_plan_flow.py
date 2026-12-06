@@ -71,7 +71,10 @@ class TestFlowSection:
 
     def test_다섯_단계와_계획_형식과_위임을_담는다(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
-        for word in ("1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증", "short", "branch", "explore"):
+        for word in (
+            "1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증",
+            "short", "branch", "explore",
+        ):
             assert word in text
         assert "[작업 순서]" in text and "[계획 갱신]" in text
         assert "계획 확인 훅이 호출을 거부한다" not in text

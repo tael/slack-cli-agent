@@ -219,7 +219,7 @@ class MessagePublisher:
                 table = None
                 try:
                     table = table_blocks.to_blocks(piece)
-                except Exception:  # noqa: BLE001 - a conversion bug must not cost the answer
+                except Exception:  # a conversion bug must not cost the answer
                     log.exception("표 블록 변환 실패, markdown 블록으로 보낸다")
                 if table:
                     blocks.extend(table)

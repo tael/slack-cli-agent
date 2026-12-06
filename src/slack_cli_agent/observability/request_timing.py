@@ -212,7 +212,7 @@ def attribute(
     totals = buckets.totals
     try:
         round_trips, calls = count_tool_round_trips(window)
-    except Exception:  # noqa: BLE001 -- counting must never lose the audit row
+    except Exception:  # counting must never lose the audit row
         log.warning("툴콜 왕복 수를 세지 못했다", exc_info=True)
         round_trips = calls = None
     return RequestTiming(

@@ -776,8 +776,10 @@ class SlowReportFormatter:
         if tool_pct > 30 and longest_tool is not None and longest_tool.last_tool_brief.startswith("Agent"):
             return [
                 f"- 메인이 작업자 결과를 {longest_tool.duration_sec:.0f}초 기다렸습니다. 이 대기가 가장 큰 몫입니다.",
-                "- 진단과 수정을 한 작업자에 함께 맡기지 않습니다. 진단만 전경으로 받아 답에 쓰고, "
-                "수정과 시험은 백그라운드로 돌린 뒤 WATCH 로 마무리합니다.",
+                (
+                    "- 진단과 수정을 한 작업자에 함께 맡기지 않습니다. 진단만 전경으로 받아 답에 쓰고, "
+                    "수정과 시험은 백그라운드로 돌린 뒤 WATCH 로 마무리합니다."
+                ),
                 "- 위임 지시문에 종료 기한을 둡니다. 턴 마감에서 커밋, 푸시, 재기동 몫을 먼저 뺀 시간입니다.",
             ]
         if tool_pct > 30:
@@ -788,13 +790,17 @@ class SlowReportFormatter:
             ]
         if breakdown.reports_output_tokens and wait_pct > 50:
             return [
-                "- 출력 토큰으로 설명되지 않는 대기가 큽니다. 같은 시각 다른 요청의 지연과 대조해 "
-                "엔진 쪽 대기인지 먼저 가립니다.",
+                (
+                    "- 출력 토큰으로 설명되지 않는 대기가 큽니다. 같은 시각 다른 요청의 지연과 대조해 "
+                    "엔진 쪽 대기인지 먼저 가립니다."
+                ),
             ]
         if breakdown.reports_output_tokens and think_pct > 50:
             return [
-                "- 출력 생성 자체가 깁니다. 긴 위임 지시문과 스크립트 인자를 줄이고, "
-                "긴 문서 작성은 작업자에게 넘깁니다.",
+                (
+                    "- 출력 생성 자체가 깁니다. 긴 위임 지시문과 스크립트 인자를 줄이고, "
+                    "긴 문서 작성은 작업자에게 넘깁니다."
+                ),
             ]
         return [
             "- 한 곳에 몰린 시간이 없습니다. 독립 조회를 한 응답에 묶어 모델 턴 수를 줄이는 것이 남은 방법입니다.",

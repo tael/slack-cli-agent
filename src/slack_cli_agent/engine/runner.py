@@ -12,6 +12,7 @@ they don't need to know whether a switch happened.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import os
@@ -345,10 +346,8 @@ class EngineRunner:
             return self._run_attempts(engine, request, policy, source, timeout)
         finally:
             if knowledge_file is not None:
-                try:
+                with contextlib.suppress(OSError):
                     knowledge_file.unlink()
-                except OSError:
-                    pass
 
     def _run_attempts(
         self, engine: Engine, request: EngineRequest, policy: EngineEnvironmentPolicy,
@@ -512,7 +511,7 @@ class EngineRunner:
             return None
         try:
             return engine.parse(stdout, stderr, -signal.SIGKILL)
-        except Exception:  # noqa: BLE001 - salvage only; the timeout response must still go out
+        except Exception:  # salvage only; the timeout response must still go out
             log.warning("엔진 %s 의 중단 전 출력을 읽지 못했다", engine.name, exc_info=True)
             return None
 

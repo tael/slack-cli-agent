@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from test_pipeline import FakePublisher, build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.channel import ChannelConfig

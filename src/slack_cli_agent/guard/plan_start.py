@@ -1043,7 +1043,7 @@ NEUTRAL_ACK_TEXT = "요청에 적힌 이름이 무엇인지 먼저 확인할게�
 #: A path or URL inside the value names a location, not a product.
 _PATH_RE = re.compile(r"\S*[/\\]\S*")
 #: A file name is a location too (CLAUDE.md, settings.py, channels.json).
-_FILE_NAME_RE = re.compile(r"\.(md|py|json|jsonl|txt|ya?ml|sh|csv|sql|log)$", re.I)
+_FILE_NAME_RE = re.compile(r"\.(md|py|json|jsonl|txt|ya?ml|sh|csv|sql|log)$", re.IGNORECASE)
 #: The tool and worker names the planner writes when it picks a source.
 _TOOL_NAMES = frozenset(
     {

@@ -6,7 +6,7 @@ distinction use read_thread.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 from identity_support import fake_identity
 
@@ -77,7 +77,7 @@ class Test재개턴_자기답제외:
     twice.
     """
 
-    MESSAGES = [
+    MESSAGES: ClassVar[list[dict[str, str]]] = [
         {"ts": "1700000001.000001", "user": "U_BOT", "bot_id": "B_BOT", "text": "앞 턴 답"},
         {"ts": "1700000002.000001", "user": "U1", "text": "사람이 그사이 쓴 말"},
     ]

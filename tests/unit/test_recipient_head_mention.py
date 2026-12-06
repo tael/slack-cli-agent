@@ -9,7 +9,9 @@ BOTS = {"A": "데이전트", "B": "마메치"}
 
 
 def _run(body, recipient_tag, asker=""):
-    is_bot = lambda u: u in BOTS
+    def is_bot(u):
+        return u in BOTS
+
     guard = BotMentionGuard(is_bot=is_bot, display_name=lambda u: BOTS[u])
     full = f"{body}\n{recipient_tag}"
     rid = leading_recipient_bot(full, asker, is_bot)

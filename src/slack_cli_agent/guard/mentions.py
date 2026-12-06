@@ -334,7 +334,7 @@ class PeerExchangeLimiter:
     """
 
     def __init__(
-        self, limit: int = 12, limit_for: "Callable[[str], int | None] | None" = None,
+        self, limit: int = 12, limit_for: Callable[[str], int | None] | None = None,
     ) -> None:
         self._limit = limit
         #: Per-channel override (channels.json peer_turn_limit). None keeps
@@ -354,7 +354,7 @@ class PeerExchangeLimiter:
         if channel and self._limit_for is not None:
             try:
                 override = self._limit_for(channel)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a broken override falls back to the default limit
                 override = None
             if override is not None:
                 limit = override

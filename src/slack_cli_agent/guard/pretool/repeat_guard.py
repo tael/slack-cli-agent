@@ -129,14 +129,21 @@ def similar(
     return ratio_at_least(a, b, threshold)
 
 
+def _common_prefix_len(a: str, b: str) -> int:
+    for i, (x, y) in enumerate(zip(a, b, strict=False)):
+        if x != y:
+            return i
+    return min(len(a), len(b))
+
+
 def ratio_at_least(a: str, b: str, threshold: float) -> bool:
     """difflib-style ratio (2 * matches / total length) of two strings, with
     the common prefix and suffix counted as matches up front, so a long
     script changed in one spot compares in microseconds."""
     total = len(a) + len(b)
-    prefix = len(os.path.commonprefix([a, b]))
+    prefix = _common_prefix_len(a, b)
     a_rest, b_rest = a[prefix:], b[prefix:]
-    suffix = len(os.path.commonprefix([a_rest[::-1], b_rest[::-1]]))
+    suffix = _common_prefix_len(a_rest[::-1], b_rest[::-1])
     a_mid = a_rest[: len(a_rest) - suffix]
     b_mid = b_rest[: len(b_rest) - suffix]
     fixed = prefix + suffix

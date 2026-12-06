@@ -140,6 +140,7 @@ def test_점검_명령은_종료코드로_통과를_가르고_출력을_돌려�
 
 
 def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> None:
+    import argparse
     import io
     import json
 
@@ -155,8 +156,8 @@ def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> 
         def tick(self) -> None:
             return None
 
-    def factory(profile: object, args: object) -> 가짜감독:
-        seen.append(getattr(args, "check_command"))
+    def factory(profile: object, args: argparse.Namespace) -> 가짜감독:
+        seen.append(args.check_command)
         return 가짜감독()
 
     SlackCliAgent([SuperviseCommand(supervisor_factory=factory)]).run([

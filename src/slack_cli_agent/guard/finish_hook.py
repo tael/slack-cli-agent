@@ -177,10 +177,8 @@ def _read_flagged(path: Path | None) -> frozenset[str]:
 
 
 def _write_flagged(path: Path, keys: frozenset[str]) -> None:
-    try:
+    with contextlib.suppress(OSError):
         path.write_text(json.dumps(sorted(keys), ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
 
 
 def _read_count(path: Path) -> int:

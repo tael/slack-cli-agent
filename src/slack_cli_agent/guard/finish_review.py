@@ -28,6 +28,7 @@ themselves are trivial to unit test without a transcript file on disk.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -321,7 +322,9 @@ _WATCH_TAG_RE = re.compile(r"\[\[WATCH:")
 
 
 #: "왜 그랬을까요", "뭐 먹을까요" ask an open question, not leave to act.
-_OPEN_QUESTION_RE = re.compile(r"(?:^|\s)(?:왜|뭐|무엇|무슨|어디|어디서|언제|누가|누구|어느|어떤)(?:\s|$|를|을|가|이|에)")
+_OPEN_QUESTION_RE = re.compile(
+    r"(?:^|\s)(?:왜|뭐|무엇|무슨|어디|어디서|언제|누가|누구|어느|어떤)(?:\s|$|를|을|가|이|에)"
+)
 
 
 def _asks_to_proceed(line: str) -> str | None:
@@ -440,7 +443,7 @@ def retired_name(turn: Turn, env: Mapping[str, str] | None = None) -> str | None
     if not names:
         return None
     asked = _current_request(turn.user_prompt).casefold()
-    body = "\n".join(l for l in answer.splitlines() if not _TAG_LINE.match(l)).casefold()
+    body = "\n".join(line for line in answer.splitlines() if not _TAG_LINE.match(line)).casefold()
     for name in names:
         key = name.casefold()
         if key in body and key not in asked:
@@ -690,7 +693,9 @@ def ledger_unworked(turn: Turn) -> str | None:
 
 #: A live request that only says "carry on" points at the open items even
 #: though it shares no word with them.
-_CONTINUE_RE = re.compile(r"계속|마저|이어서?|남은|나머지|아까|그거|그것|다시|재시도|진행|continue|go on", re.I)
+_CONTINUE_RE = re.compile(
+    r"계속|마저|이어서?|남은|나머지|아까|그거|그것|다시|재시도|진행|continue|go on", re.IGNORECASE
+)
 _PARTICLE_TAIL_RE = re.compile(r"(?:으로|에서|에게|까지|부터|이랑|하고|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
 _WORD_RE = re.compile(r"[0-9A-Za-z가-힣]{2,}")
 
@@ -1408,14 +1413,11 @@ def _run_killable(
     try:
         out, err = proc.communicate(input=input, timeout=timeout)
     except subprocess.TimeoutExpired:
-        try:
+        with contextlib.suppress(OSError):
             os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        try:
+        # already timed out; just stop waiting
+        with contextlib.suppress(Exception):
             proc.communicate(timeout=5)
-        except Exception:  # noqa: BLE001 - already timed out; just stop waiting
-            pass
         raise
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
@@ -1629,7 +1631,8 @@ def _verify_guidance(hit: str) -> str:
         f"다음 문장은 이번 턴 조회 결과와 지식 파일에 근거가 없다 : {hit}. "
         "질문의 답을 이루는 사실 문장이면 같은 턴에 원본 메시지, 코드, 데이터, 로그로 직접 조회해 확정한다. "
         "질문에 필요 없는 해석이나 부연만 지운다. 답의 핵심 주장을 지워 검수를 넘기지 않는다. "
-        "조회가 막힌 사실 문장은 먼저 다른 도구나 명령으로 다시 조회하고, 모든 경로가 막힌 뒤에만 답에서 뺀다. 다른 추측으로 바꾸어 남기지 않는다. "
+        "조회가 막힌 사실 문장은 먼저 다른 도구나 명령으로 다시 조회하고, 모든 경로가 막힌 뒤에만 답에서 뺀다. "
+        "다른 추측으로 바꾸어 남기지 않는다. "
         "지워도 된다는 것은 근거 없는 사실 단정을 남겨도 된다는 뜻이 아니다. 남기는 사실 문장은 모두 "
         "이번 턴 조회 결과나 지식 파일에 근거가 있어야 한다. "
         "다시 쓸 때 질문에 필요 없는 새 해석 문장을 덧붙이지 않는다. 다시 쓴 답도 같은 검수를 다시 받는다. "
@@ -1685,15 +1688,16 @@ class JudgmentRegistry:
         return findings
 
 
-_CC_WHY_LINE_RE = re.compile(r"^-\s*(왜|why)\b", re.I)
+_CC_WHY_LINE_RE = re.compile(r"^-\s*(왜|why)\b", re.IGNORECASE)
 _CC_HEDGE_RE = re.compile(
     r"(못했|하지 못|확인되지 않|확인 못|알 수 없|모르겠|모르는 상태|추정|가설|가능성이\s*(커|크|높|있)"
-    r"|로 보여요|로 보입니다|로 봐요|로 봄|것 같|듯해|듯합|아닐까|미확인|여지가|배제할 수 없|단정할 수 없|단정하기 어렵)"
+    r"|로 보여요|로 보입니다|로 봐요|로 봄|것 같|듯해|듯합|아닐까|미확인|여지가"
+    r"|배제할 수 없|단정할 수 없|단정하기 어렵)"
 )
-_CC_UNVERIFIED_HEAD_RE = re.compile(r"^#+\s*[^\n]*(확인하지 못|미확인|확인 못|모르는 것)", re.M)
+_CC_UNVERIFIED_HEAD_RE = re.compile(r"^#+\s*[^\n]*(확인하지 못|미확인|확인 못|모르는 것)", re.MULTILINE)
 _CC_NUM_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _CC_DATE_LIKE_RE = re.compile(
-    r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s*시|\d+\s*why", re.I
+    r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}|\d{1,2}:\d{2}|\d{1,2}-\d{1,2}\s*시|\d+\s*why", re.IGNORECASE
 )
 _CC_IDENT_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+")
 #: 바이트→MB·GB, 천 단위, 비율→%.
@@ -1715,10 +1719,8 @@ def _cc_tool_numbers(turn: Turn) -> set[float]:
     out: set[float] = set()
     for call in turn.tool_calls:
         for n in _CC_NUM_RE.findall(call.result or ""):
-            try:
+            with contextlib.suppress(ValueError):
                 out.add(float(n.replace(",", "")))
-            except ValueError:
-                pass
     return out
 
 
@@ -1749,7 +1751,7 @@ def _cc_why_blocks(answer: str) -> list[str]:
             if cur:
                 blocks.append(cur)
             cur = [line]
-        elif cur is not None and (line.startswith("#") or line.startswith("- ")):
+        elif cur is not None and line.startswith(("#", "- ")):
             blocks.append(cur)
             cur = None
         elif cur is not None:

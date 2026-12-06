@@ -137,7 +137,7 @@ class Test모델교정기:
         cmd, kwargs = seen[0]
         assert cmd[cmd.index("--system-prompt") + 1] == FIGURATIVE_CHECK_SYSTEM_WORK
         assert cmd[cmd.index("--tools") + 1] == ""
-        assert "<reply>\n원문\n</reply>" == kwargs["input"]
+        assert kwargs["input"] == "<reply>\n원문\n</reply>"
         assert "ANTHROPIC_API_KEY" not in kwargs["env"]
 
     def test_잡담_모드는_억지_위트_항목을_쓴다(self) -> None:
@@ -317,7 +317,8 @@ class TestStop훅계산:
 
     def test_재작성본은_새_줄만_교정기에_넘기고_앞_초안의_교정을_이어_쓴다(self, tmp_path) -> None:
         first = "첫 줄은 정산 파이프라인과 맞닿은 지점입니다 " * 2 + "\n둘째 줄은 그대로 둡니다 아주 길게 씁니다 " * 2
-        spawn, seen = self._inline(FakeCorrector({"changed": True, "fixes": [{"before": "맞닿은", "after": "연결된"}]}))
+        corrector = FakeCorrector({"changed": True, "fixes": [{"before": "맞닿은", "after": "연결된"}]})
+        spawn, _seen = self._inline(corrector)
         Precompute.start(first, self._env(tmp_path), spawn=spawn)
         final = first + "\n셋째 줄은 재작성에서 새로 생긴 문장입니다"
         spawn2, seen2 = self._inline(FakeCorrector({"changed": False}))

@@ -309,10 +309,19 @@ def test_demote_keeps_tool_names_paths_and_thread_context():
     from slack_cli_agent.guard.plan_start import demote_unsupported_guess
 
     cases = [
-        ("포함 범위", "응답 방식·작업 방식에 관한 feedback 전체", "범위 수식어가 없어 feedback 타입 전체를 대상으로 추정"),
+        (
+            "포함 범위", "응답 방식·작업 방식에 관한 feedback 전체",
+            "범위 수식어가 없어 feedback 타입 전체를 대상으로 추정",
+        ),
         ("원천", "공식 문서와 실무 글 (WebSearch, WebFetch)", "조사 요청이므로 웹 자료가 기본 원천이다"),
-        ("조사 범위", "웹 검색 + 로컬 작업 디렉터리 (/Users/Shared/shinji-work)", "요청에 범위가 없어 작업 디렉터리 기준으로 본다"),
-        ("최적화 대상 지침", "CLAUDE.md 계열(CLAUDE.md, GEMINI.md, AGENTS.md)", "메모리 기록상 .claude 원본을 참조한다"),
+        (
+            "조사 범위", "웹 검색 + 로컬 작업 디렉터리 (/Users/Shared/shinji-work)",
+            "요청에 범위가 없어 작업 디렉터리 기준으로 본다",
+        ),
+        (
+            "최적화 대상 지침", "CLAUDE.md 계열(CLAUDE.md, GEMINI.md, AGENTS.md)",
+            "메모리 기록상 .claude 원본을 참조한다",
+        ),
     ]
     for name, value, reason in cases:
         plan = {"ack": "확인할게요", "inputs": [{"name": name, "value": value, "kind": "guess", "reason": reason}]}

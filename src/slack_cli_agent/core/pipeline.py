@@ -47,6 +47,7 @@ from ..engine.base import (
 from ..engine.capability import EngineCapabilities, ExecutionIsolation
 from ..engine.runner import EngineInvoker
 from ..engine.tool_selection import ToolSelection
+from ..guard import pending_ledger as _ledger
 from ..guard.base import GuardContext
 from ..guard.figurative import OUT_ENV as FIGURATIVE_OUT_ENV
 from ..guard.figurative import FigurativeGuard, read_precomputed
@@ -59,7 +60,6 @@ from ..guard.mentions import (
     RecipientResolver,
     leading_recipient_bot,
 )
-from ..guard import pending_ledger as _ledger
 from ..guard.pipeline import GuardPipeline
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
@@ -943,7 +943,7 @@ class RequestPipeline:
                     _post_once_more(
                         lambda: self._publisher.post(ctx.channel, ctx.thread_ts, response.body, rich, flat=flat)
                     )
-                except Exception:  # noqa: BLE001 - the engine failure is what this turn records
+                except Exception:  # the engine failure is what this turn records
                     log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
             self._record(
                 ctx, decision, model, effort, elapsed,
@@ -971,7 +971,7 @@ class RequestPipeline:
                 mcp_servers=encode_servers(mcp_selection),
                 context_tokens=_per_call_context_tokens(response),
             )
-        except Exception:  # noqa: BLE001 -- 기록 실패가 답을 막으면 안 된다
+        except Exception:  # a failed record must not block the answer
             log.warning("세션 컨텍스트 기록 실패", exc_info=True)
 
         warning = turn_token_warning(response, self._turn_token_warn)
@@ -1079,8 +1079,8 @@ class RequestPipeline:
                 if usage_names is not None:
                     extra["tools_used"], extra["tools_blocked"] = usage_names
                 footed: str = self._publisher.apply_stats_footer(
-                    text, shown_model, rich, elapsed=self._request_total_sec(ctx, engine_elapsed), effort=effort, usage=response.usage,
-                    **extra)
+                    text, shown_model, rich, elapsed=self._request_total_sec(ctx, engine_elapsed), effort=effort,
+                    usage=response.usage, **extra)
                 return footed
             # Elapsed goes on before the model line, so the two end up in the
             # same order as in the stats footer and the model-written copy the
@@ -1151,7 +1151,7 @@ class RequestPipeline:
                 receipt = _post_once_more(
                     lambda: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, rich, flat=flat)
                 )
-            except Exception as exc:  # noqa: BLE001 - the turn is done; only its delivery failed
+            except Exception as exc:  # the turn is done; only its delivery failed
                 log.exception("답 게시 실패 : %s %s", ctx.channel, ctx.ts)
                 receipt = None
                 post_error = str(exc) or exc.__class__.__name__
@@ -1263,7 +1263,7 @@ class RequestPipeline:
                     mode=result.detail.get("mode"), fixes=result.detail.get("fixes"),
                     after_post=True, ts=ts, elapsed_sec=round(self._monotonic() - started, 1),
                 )
-            except Exception:  # noqa: BLE001 - the answer is already up
+            except Exception:  # the answer is already up
                 log.warning("게시 뒤 교정 실패 channel=%s ts=%s", ctx.channel, ts, exc_info=True)
 
         self._spawn(run)
@@ -1285,7 +1285,7 @@ class RequestPipeline:
                     IncidentKind.HANDOFF_CLAIM_UNBACKED.value, channel=ctx.channel,
                     thread_ts=ctx.thread_ts, session_id=session, claim=claim[:200],
                 )
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.warning("위임 주장 점검 실패", exc_info=True)
 
     def _archive_response(
@@ -1784,7 +1784,7 @@ class RequestPipeline:
                 request, prompt=MENTIONED_SILENCE_NOTE, resume=True,
                 session_id=decision.session_id,
             ))
-        except Exception:  # noqa: BLE001 -- 재실행 실패는 원래 침묵을 그대로 둔다
+        except Exception:  # a failed rerun leaves the original silence as is
             log.warning("멘션 침묵 재실행 실패", exc_info=True)
             self._audit.record(
                 "mentioned_silence_rerun", channel=ctx.channel, thread_ts=ctx.thread_ts,
@@ -2515,7 +2515,7 @@ class RequestPipeline:
                 self._plan_result(self._engine.serving_name(), session_id, scope.workdir if scope else None)
                 if session_id else None
             )
-        except Exception as exc:  # noqa: BLE001 -- 기록이 요청 처리를 막으면 안 된다
+        except Exception as exc:  # recording must not block the request
             log.warning("계획 파일 읽기 실패", exc_info=True)
             return {"plan_status": "read_error", "plan_error": f"{type(exc).__name__}"[:80]}
         if not plan:
@@ -2570,7 +2570,7 @@ class RequestPipeline:
         """
         try:
             decision = route(ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed))
-        except Exception as exc:  # noqa: BLE001 -- shadow 기록이 요청 처리를 막으면 안 된다
+        except Exception as exc:  # shadow recording must not block the request
             log.warning("라우터 실행 실패", exc_info=True)
             return {"route_error": f"{type(exc).__name__}: {exc}"[:200]}
         return {
@@ -2620,7 +2620,7 @@ class RequestPipeline:
             total = self._now() - float(ctx.ts)
         except (TypeError, ValueError):
             return fallback
-        return total if total >= fallback else fallback
+        return max(fallback, total)
 
     @staticmethod
     def _pickup_wait_sec(ctx: RequestContext, start: float) -> float | None:
