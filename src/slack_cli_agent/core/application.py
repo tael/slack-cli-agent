@@ -1976,6 +1976,7 @@ class Application:
             watch_jobs=self.watch_jobs(),
             admin=self._admin_admission(),
             slots=self.concurrency_slots(),
+            notify=self._reply,
         )
         # A marker from before this process started was for the restart
         # that produced it; following it again would loop.
@@ -2193,6 +2194,7 @@ class Application:
                 # failed jobs get resurrected via re-registration; capping attempts
                 # keeps a permanently-failing request from reviving on every redelivery
                 job_max_attempts=self._settings.job_max_attempts,
+                busy_notice_cooldown_sec=self._settings.busy_notice_cooldown_sec,
                 assistant=AssistantPanel(
                     client=self._client,
                     reply=self._reply,

@@ -22,6 +22,7 @@ from ..core.lifecycle import InflightCounter, InflightRegistry
 from ..core.ports import HandleOutcome, RequestHandler
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.ports import Job, JobQueue, ReclaimResult
+from ..observability.notices import NoticeCatalog, NoticeKey
 from ..reliability.catchup import CatchupReport, RetryStatus
 from ..reliability.ports import CatchupPort
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, APPLY_REQUESTER_GRACE_SEC, ApplyRequest
@@ -61,7 +62,10 @@ class Worker:
         # Shared with the ingress reviews so the two together stay under max_concurrent.
         # None keeps the cap inside this process.
         slots: ConcurrencySlots | None = None,
+        # (channel, thread_ts, text) for the long-turn notice. None turns it off.
+        notify: Callable[[str, str, str], None] | None = None,
     ) -> None:
+        self._notify = notify
         self._queue = queue
         self._slots = slots
         self._handler = handler
@@ -233,7 +237,9 @@ class Worker:
 
         stop_event = threading.Event()
         beat = threading.Thread(
-            target=self._heartbeat_loop, args=(job.id, job.lease, stop_event), daemon=True
+            target=self._heartbeat_loop,
+            args=(job.id, job.lease, stop_event, context.channel, context.thread_ts),
+            daemon=True,
         )
         beat.start()
         try:
@@ -330,13 +336,54 @@ class Worker:
             log.exception("처리기 예외로 작업 실패: channel=%s ts=%s", context.channel, context.ts)
             return HandleOutcome(ok=False, failure=str(exc))
 
-    def _heartbeat_loop(self, job_id: int, lease: str, stop_event: threading.Event) -> None:
+    def _heartbeat_loop(
+        self,
+        job_id: int,
+        lease: str,
+        stop_event: threading.Event,
+        channel: str = "",
+        thread_ts: str = "",
+    ) -> None:
         interval = self._settings.heartbeat_interval_sec
+        sent = 0
         while not stop_event.is_set():
             self._sleep(interval)
             if stop_event.is_set():
                 break
             self._queue.heartbeat(job_id, lease)
+            if self._long_turn_due(job_id, sent):
+                sent += 1
+                self._post_long_turn_notice(channel, thread_ts)
+
+    def _long_turn_due(self, job_id: int, sent: int) -> bool:
+        if self._notify is None:
+            return False
+        first = self._settings.long_turn_notice_sec
+        if first <= 0:
+            return False
+        started = self._started_at.get(job_id)
+        if started is None:
+            return False
+        repeat = self._settings.long_turn_notice_repeat_sec
+        if sent > 0 and repeat <= 0:
+            return False
+        threshold = first + sent * repeat
+        return self._now() - started >= threshold
+
+    def _post_long_turn_notice(self, channel: str, thread_ts: str) -> None:
+        notify = self._notify
+        if notify is None:
+            return
+        text = NoticeCatalog().render(NoticeKey.LONG_TURN)
+
+        def run() -> None:
+            try:
+                notify(channel, thread_ts, text)
+            except Exception:
+                log.warning("긴 턴 안내 게시 실패: channel=%s thread=%s", channel, thread_ts, exc_info=True)
+
+        # A separate thread so a slow Slack call cannot delay the next beat.
+        threading.Thread(target=run, daemon=True).start()
 
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
         if outcome.ok:

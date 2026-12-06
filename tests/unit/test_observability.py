@@ -289,3 +289,11 @@ class TestNoticeKeyOrphan:
         모드키 = [키.name for 키 in NoticeKey if 키.name.startswith("MODE_")]
         미사용 = [이름 for 이름 in 모드키 if f"NoticeKey.{이름}" not in 본문]
         assert 미사용 == []
+
+
+class TestLongTurnNotice:
+    def test_is_notice_가_LONG_TURN_문구를_인식한다(self) -> None:
+        catalog = NoticeCatalog()
+
+        assert catalog.is_notice(catalog.render(NoticeKey.LONG_TURN))
+        assert catalog.is_notice("  " + catalog.render(NoticeKey.LONG_TURN) + "\n")
