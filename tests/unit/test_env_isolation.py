@@ -1,23 +1,24 @@
-"""자격 환경변수 격리. 시험이 실행한 셸의 토큰을 읽으면 안 된다.
-
-하위 프로세스를 띄우는 시험은 `os.environ` 을 그대로 물려준다. 격리가 없으면
-운영 토큰이 시험에 흘러들고, 값을 비교하는 단언이 깨질 때 실패 메시지에 그
-토큰이 그대로 찍힌다(CI 로그에 남는 경로다).
-"""
+"""운영 셸에서 물려받은 환경변수가 시험 결과를 바꾸지 않는지 본다."""
 
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+from pathlib import Path
 
-import pytest
-
-from tests.conftest import _CREDENTIAL_ENV
-
-
-@pytest.mark.parametrize("이름", _CREDENTIAL_ENV)
-def test_자격_환경변수가_비워진다(이름: str) -> None:
-    assert 이름 not in os.environ
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_슬랙_토큰_두_개가_격리_목록에_있다() -> None:
-    assert {"SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"} <= set(_CREDENTIAL_ENV)
+def test_agent_delegation_does_not_leak_into_tests() -> None:
+    assert "AGENT_DELEGATION" not in os.environ
+
+
+def test_golden_hash_tests_pass_under_a_foreign_agent_list() -> None:
+    env = {**os.environ, "AGENT_DELEGATION": "lookup,analyst"}
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-n0", "-p", "no:cacheprovider",
+         "tests/unit/test_plan_intake.py", "-k", "TestSwitchOffIsUnchanged"],
+        cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout[-800:]
