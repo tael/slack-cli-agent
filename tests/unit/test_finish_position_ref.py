@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import pytest
+
+from slack_cli_agent.guard.finish_review import Turn, default_registry, position_ref
+
+
+def _hit(answer: str) -> str | None:
+    return position_ref(Turn(answer=answer))
+
+
+def test_제출_전_질문의_행_번호를_잡는다() -> None:
+    hit = _hit("**제출 전에 55행 괄호 문구를 고칠지 정해 주세요.**")
+    assert hit is not None
+    assert "55행" in hit
+
+
+def test_행_번호_뒤_따옴표_인용을_잡는다() -> None:
+    hit = _hit('- **구치파치 괄호 문구가 거꾸로 읽힐 수 있음**: 55행 "로그 시작이..." 은 ...')
+    assert hit is not None
+    assert "55행" in hit
+
+
+def test_행_번호별로_알려_달라는_요청을_잡는다() -> None:
+    hit = _hit("확인만 하면 되는 6행은 틀린 것만, 나머지 7행은 행 번호별로 알려 주시면 페이지에 반영하겠습니다.")
+    assert hit is not None
+
+
+def test_항목_코드_질문을_잡는다() -> None:
+    hit = _hit("B5, G8 지금 시작할까요?")
+    assert hit is not None
+    assert "B5" in hit
+
+
+@pytest.mark.parametrize("text", ["55-75행 문구", "55~75줄 내용", "12줄 문장", "3행의 표현"])
+def test_범위와_줄도_대상_명사가_이어지면_잡는다(text: str) -> None:
+    assert _hit(text) is not None
+
+
+def test_여러_행_번호_삭제_질문을_잡는다() -> None:
+    assert _hit("302·304행 중복도 지금 삭제할까요?") is not None
+
+
+def test_ask_태그_앞_줄의_번호를_잡는다() -> None:
+    assert _hit("7번 항목은 그대로 둡니다\n[[ASK]]") is not None
+
+
+def test_걸린_구절은_60자_이하다() -> None:
+    hit = _hit("55행 " + "가" * 100 + " 어떻게 할까요?")
+    assert hit is None or len(hit) <= 60
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "MASTER_ORDER_V13 은 1행 1오더의 정산 통합 테이블임",
+        "383행이 나옴",
+        "1,408,817행을 백필함",
+        "310행과 시트 312행의 차이",
+        "Q3 Objective2 과제임",
+        "S3 경로에 올림",
+        "```\n55행 문구\n```",
+        '"55행" 처럼 묻지 않음',
+        "> 55행 괄호 문구를 고칠까요?",
+        "[[ASK]]",
+        "S3 에 올릴까요?",
+        "Q1-Q4 를 비교할까요?",
+        "EC2 를 켜 둘까요?",
+        "K8 로 갈까요?",
+        "H1, H2 를 나눌까요?",
+        "**fable 안대로 107줄 → 약 35줄로 정리하고 PR 로 올릴까요?**",
+        "**13행 모두 확정해 주세요.**",
+        "**2번 표 13행은 전부 확정해 주세요.**",
+        "**107행 → 35행으로 줄일까요?**",
+    ],
+)
+def test_위치_번호가_아닌_것은_통과(text: str) -> None:
+    assert _hit(text) is None
+
+
+def test_따옴표_안의_행_번호_뒤_따옴표는_무시() -> None:
+    assert _hit("지적은 '55행 \"로그\"' 였음") is None
+
+
+def test_공통_규칙에_등록돼_있다() -> None:
+    assert "position_ref" in default_registry.names()

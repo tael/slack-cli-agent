@@ -1056,6 +1056,7 @@ class TestExtensionPoint:
             "code_first",
             "named_turn",
             "retired_name",
+            "position_ref",
             "unable_unlooked",
             "verify",
             "causal_chain",
