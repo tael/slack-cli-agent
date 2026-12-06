@@ -1737,9 +1737,9 @@ class Test폴백엔진연결:
         """If the check run calls the runner directly, no switch happens on that path."""
         import inspect
 
-        from slack_cli_agent.core import application as 조립모듈
+        from slack_cli_agent.core.wiring.watch import WatchWiring
 
-        본문 = inspect.getsource(조립모듈.Application._watch_run_check)
+        본문 = inspect.getsource(WatchWiring.run_check)
         assert "engine_runner.run(" not in 본문
         assert "engine_invoker.invoke(" in 본문
 
@@ -1830,9 +1830,9 @@ class Test폴백엔진연결:
         application = Application(self._폴백있는프로필(tmp_path), client)
         for task in application.review_tasks().values():
             # The source repo root is readable so a postmortem can open its own code.
-            from slack_cli_agent.core.application import _CODE_ROOT
-            assert task._engine._readable_dirs == (*application.readable_dirs, _CODE_ROOT)
-            assert (_CODE_ROOT / "src" / "slack_cli_agent").is_dir()
+            from slack_cli_agent.core.wiring.review import CODE_ROOT
+            assert task._engine._readable_dirs == (*application.readable_dirs, CODE_ROOT)
+            assert (CODE_ROOT / "src" / "slack_cli_agent").is_dir()
         application.close()
 
     def test_점검_세_종류가_페르소나와_종류별_지침을_시스템_지침으로_받는다(

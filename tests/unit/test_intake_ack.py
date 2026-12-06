@@ -310,6 +310,7 @@ class TestPlanFilePath:
         fake = SimpleNamespace(
             _profile=SimpleNamespace(work_root=work_root), _transcript_readers=TranscriptReaderRegistry(),
             _transcript_reader_cache={}, _engine_spec_for=lambda engine: None,
+            _build_lock=threading.RLock(),
         )
         fake.transcript_reader = lambda engine="": Application.transcript_reader(fake, engine)
         return Application, fake
