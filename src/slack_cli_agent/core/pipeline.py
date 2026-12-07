@@ -5,6 +5,7 @@ call, guard corrections, and posting to Slack. Implements
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import threading
@@ -117,6 +118,7 @@ from ..slack.transcript import CurrentMessage
 from .channel_kind import is_direct_message_channel
 from .context import WATCH_FOLLOWUP_KEY, RequestContext
 from .errors import ConfigError, PartialPostError
+from .failure_notice import failure_notice
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
 from .intake_ack import IntakeAck
 from .markers import (
@@ -150,6 +152,7 @@ from .pipeline_ports import (
     TranscriptPort,
 )
 from .ports import HandleOutcome
+from .source_state import changed_since_boot
 from .unposted_render import (
     NOTICE_UNPOSTED_RENDER,
     rendered_and_posted,
@@ -158,6 +161,10 @@ from .unposted_render import (
 )
 
 log = logging.getLogger(__name__)
+
+# Set per request, read by the failure path. A ContextVar, not an attribute: the
+# worker handles several requests at once on one pipeline instance.
+_answer_posted: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_posted", default=False)
 
 
 def turn_reach(engine: Engine, request: EngineRequest) -> tuple[bool, tuple[str, ...]]:
@@ -547,7 +554,22 @@ class RequestPipeline:
             # came from.
             log.exception("요청 처리 실패 : %s %s", ctx.channel, ctx.ts)
             self._record_best_effort(ctx, failure)
+            self._post_failure_notice(ctx, exc)
             return HandleOutcome(ok=False, failure=failure)
+
+    def _post_failure_notice(self, ctx: RequestContext, exc: BaseException) -> None:
+        """Tells the asker the request failed, so a silent x mark is not all they get.
+
+        Skipped once an answer is already in the thread: a notice under a
+        correct answer reads as that answer having failed.
+        """
+        if _answer_posted.get():
+            return
+        try:
+            notice = failure_notice(exc, ts=ctx.ts, source_changed=changed_since_boot())
+            self._publisher.post(ctx.channel, ctx.thread_ts, notice, channel_is_rich(self._channels.get(ctx.channel)))
+        except Exception:  # the processing failure is what this turn reports
+            log.exception("실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
 
     def _report_if_slow(self, turn: _Turn) -> None:
         # A reporting failure must not flip an already-successful response to a failure.
@@ -681,6 +703,7 @@ class RequestPipeline:
         return self._progress.session(ctx.channel, ctx.thread_ts, ctx.user, log_path)
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
+        _answer_posted.set(False)
         turn = self._prepare(ctx)
         self._run_engine(turn)
         if not turn.response.ok:
@@ -1082,6 +1105,7 @@ class RequestPipeline:
         # An answer Slack never took would read as said in the next turn's
         # ledger and as training material in the archive.
         if delivery.posted:
+            _answer_posted.set(True)
             self._archive_response(ctx, body, turn.response, turn.elapsed)
             self._append_ledger(ctx, delivery.body)
         self._audit_handoff_claim(ctx, unfootered_body, turn.response, turn.decision)
