@@ -214,6 +214,7 @@ class RuntimeSettings:
     # second worker grab a span still in progress.
     catchup_lease_sec: float = 600
     pending_report_flush_interval_sec: float = 30
+    guard_deny_notify_interval_sec: float = 5
     stale_review_sweep_interval_sec: float = 600
     # How often to check whether the learning batch should run; schedule.py
     # decides the actual daily run.

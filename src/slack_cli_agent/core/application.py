@@ -91,6 +91,7 @@ from ..observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
 )
 from ..observability.blocked_selfheal import BlockedToolSelfHeal, HealOutcome
+from ..observability.guard_deny_notify import GuardDenyNotifier
 from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
 from ..observability.model_cost import record_engine_spend
 from ..observability.notices import NoticeCatalog
@@ -1261,6 +1262,31 @@ class Application:
             name="pending_report",
         )
 
+    def guard_deny_notify_runner(self) -> PeriodicRunner:
+        notifier = GuardDenyNotifier(
+            state_dir=self._profile.state_dir, post=self._post_guard_deny,
+        )
+        return PeriodicRunner(
+            notifier.tick,
+            self._settings.guard_deny_notify_interval_sec,
+            name="guard_deny_notify",
+        )
+
+    def _post_guard_deny(self, thread_ts: str, text: str) -> str | None:
+        """Admin channel first (threaded when thread_ts is set), then the
+        owner DM, which has no thread to return."""
+        channel = self._profile.troubleshoot_channel
+        if channel:
+            try:
+                # The publisher reports a failed post as None rather than raising.
+                ts = self.publisher().post(channel, thread_ts, text, False)
+                if ts:
+                    return ts
+            except Exception as exc:  # noqa: BLE001 — any Slack/network failure falls back to the owner DM
+                log.warning("가드 거부 알림 admin 발송 실패, 소유자 DM 으로 보낸다 : %s", exc)
+        self._post_owner_dm(text)
+        return None
+
     def owner_dm_channel(self) -> str:
         """Resolves the owner's DM channel, opening it if the profile doesn't
         name one. Posting to an empty channel id fails with channel_not_found,
@@ -2166,6 +2192,7 @@ class Application:
                 self.usage_check_runner(),
                 self.attachment_cleanup_runner(),
                 self.pending_report_runner(),
+                self.guard_deny_notify_runner(),
                 self.stale_review_runner(),
                 self.channel_join_runner(),
                 *self.plugin_job_runners("ingress"),
