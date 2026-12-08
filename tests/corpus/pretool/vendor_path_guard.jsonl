@@ -1,0 +1,13 @@
+{"expect": "pass", "command": "UV_PROJECT_ENVIRONMENT={venv} uv run --no-sync mypy src", "origin": "aoi", "note": "환경변수로 가상환경 폴더를 가리키기만 함 (#288 전 거부)"}
+{"expect": "pass", "command": "sed -i '' '1a\\\nexport UV_PROJECT_ENVIRONMENT={venv}\n' /tmp/job.sh", "origin": "aoi", "note": "다른 파일에 경로 문자열을 씀 (#291 전 거부)"}
+{"expect": "pass", "command": "echo 'export UV_PROJECT_ENVIRONMENT={venv}' >> /tmp/job.sh", "origin": "synthetic", "note": "#291 과 같은 형태"}
+{"expect": "pass", "command": "{venv}/bin/python -m pytest tests/unit -q", "origin": "aoi", "note": "가상환경 실행 파일 실행 (#287 전 거부)"}
+{"expect": "pass", "command": "uv pip install --python {venv}/bin/python ruff", "origin": "aoi", "note": "가상환경 안 설치"}
+{"expect": "pass", "command": "ls -laR {root}/src", "origin": "aoi", "note": "의존성 폴더 밖 재귀 목록 (#287 전 거부)"}
+{"expect": "pass", "command": "grep -rn --exclude-dir=venv combine {root}", "origin": "aoi", "note": "제외 인자를 준 재귀 탐색"}
+{"expect": "pass", "command": "ln -s {venv} /tmp/wt/venv", "origin": "aoi", "note": "링크 걸기"}
+{"expect": "block", "command": "grep -rn combine {venv}/lib", "origin": "aoi", "note": "의존성 폴더 안 재귀 탐색"}
+{"expect": "block", "command": "sed -n 1,5p {site}/x.py", "origin": "synthetic", "note": "sed 파일 인자가 폴더 안"}
+{"expect": "block", "command": "echo {venv}/lib/*", "origin": "synthetic", "note": "glob 으로 폴더 목록"}
+{"expect": "block", "command": "cp {site}/x.py /tmp/x", "origin": "synthetic", "note": "폴더 안 파일 복사"}
+{"expect": "block", "command": "UV_PROJECT_ENVIRONMENT={venv} grep -rn x {venv}", "origin": "synthetic", "note": "환경변수와 함께 폴더를 뒤짐"}
