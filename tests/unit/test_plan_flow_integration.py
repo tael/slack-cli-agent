@@ -116,7 +116,7 @@ def _effective_workers(path: Path) -> set[str]:
     from slack_cli_agent.config.default_agents import ADVISOR_NAME
 
     profile = Profile._read(path)
-    return set(profile.agents_for(profile.primary_engine)) - {ADVISOR_NAME}
+    return set(profile.agents_for(profile.primary_engine, engine_takes_subagents=True)) - {ADVISOR_NAME}
 
 
 def test_플래너_WORKERS_가_프로필_작업자와_FLOW_NOTE_와_같다() -> None:
