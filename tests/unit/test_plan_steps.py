@@ -98,6 +98,14 @@ def test_스킬_목록을_frontmatter_에서_읽는다(tmp_path: Path) -> None:
     assert [(s["name"], s["description"]) for s in plan_steps.scan_skills(tmp_path)] == [("browser", "브라우저 조작")]
 
 
+def test_설명_끝의_트리거_낱말이_잘리지_않는다(tmp_path: Path) -> None:
+    skill = tmp_path / "casting"
+    skill.mkdir()
+    desc = "쓰임" * 200 + ' 트리거 - "팀으로 해줘".'
+    (skill / "SKILL.md").write_text(f"---\nname: casting\ndescription: {desc}\n---\n본문\n", encoding="utf-8")
+    assert "팀으로 해줘" in plan_steps.scan_skills(tmp_path)[0]["description"]
+
+
 def test_계획_파일의_steps_가_장부가_되고_주입된다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     transcript = str(tmp_path / "s.jsonl")
     monkeypatch.setenv("SCA_PLAN_STEPS", "1")

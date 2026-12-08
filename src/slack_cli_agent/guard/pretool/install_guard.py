@@ -58,6 +58,20 @@ EXEMPT_PATTERNS = [
 ]
 
 
+def _effective_text(cmd: str, depth: int = 0) -> str:
+    """The commands *cmd* really runs, without heredoc bodies and quoted
+    arguments that hold spaces (``grep "pip install" f`` is a search). Strings
+    that ``sh -c`` or ``eval`` run are judged as commands of their own."""
+    body = hookkit.strip_heredocs(cmd)
+    parts = [
+        " ".join(w for w in hookkit.words(seg) if not re.search(r"\s", w))
+        for seg in hookkit.split_segments(body)
+    ]
+    if depth < 3:
+        parts += [_effective_text(inner, depth + 1) for inner in hookkit.inner_shell_cmds(body)]
+    return "\n".join(parts)
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name != "Bash":
         return None
@@ -73,9 +87,10 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
             (sess_dir / name.lower().replace("/", "_")).touch()
         return None
 
-    if not any(re.search(p, cmd) for p in INSTALL_PATTERNS):
+    effective = _effective_text(cmd)
+    if not any(re.search(p, effective) for p in INSTALL_PATTERNS):
         return None
-    if any(re.search(p, cmd) for p in EXEMPT_PATTERNS):
+    if any(re.search(p, effective) for p in EXEMPT_PATTERNS):
         return None
 
     low = cmd.lower()

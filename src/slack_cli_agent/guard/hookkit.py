@@ -355,6 +355,16 @@ def strip_heredocs(command: str, runs_body: BodyRule = shell_runs_body) -> str:
     return "".join(kept)
 
 
+_INNER_SHELL = re.compile(
+    r"\b(?:(?:sh|bash|zsh|dash)\s+(?:-\w+\s+)*?-\w*c|eval)\s+(['\"])(.*?)\1", re.DOTALL
+)
+
+
+def inner_shell_cmds(command: str) -> list[str]:
+    """Quoted command strings that ``sh -c`` or ``eval`` goes on to run."""
+    return [m.group(2) for m in _INNER_SHELL.finditer(command)]
+
+
 def words(segment: str) -> list[str]:
     """Shell words of one command; plain whitespace split when quotes do not
     balance."""

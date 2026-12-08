@@ -65,8 +65,12 @@ _RESTART_SCRIPT = re.compile(
     r"""(?:^|[;&|(`'"]|\$\()\s*"""
     r"""(?:\w+=\S*\s+)*"""
     r"""(?:(?:sudo|nohup|exec|time|env(?:\s+\w+=\S*)*|bash|sh|zsh|source|\.)(?:\s+-\S+)*\s+)*"""
-    r"""(?:\S*/)?(?:apply-restart|restart|apply)\.sh\b"""
+    r"""(?:\S*/)?(?:apply-restart|restart|apply)\.sh\b""",
+    re.MULTILINE,
 )
+
+#: ``> file`` / ``>> file`` / ``2> file`` targets; ``2>&1`` has no file target.
+_REDIRECT_TARGET = re.compile(r"""\d*>>?[ \t]*(?:"[^"]*"|'[^']*'|[^\s;&|()<>'"]+)""")
 
 #: Only deny when the target names a configured bot label or the bot's own
 #: pid -- killing an unrelated subprocess is legitimate turn work.

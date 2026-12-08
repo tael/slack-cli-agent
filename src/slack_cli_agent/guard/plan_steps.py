@@ -59,7 +59,9 @@ STEPS_ENV = "SCA_PLAN_STEPS"
 SKILLS_ENV = "SCA_PLAN_SKILLS"
 STEPS_MAX = 12
 SKILLS_MAX = 30
-SKILL_DESC_CHARS = 160
+#: A skill whose description is cut here loses the trigger words at its end,
+#: and the turn then plans as if that skill could not do the work.
+SKILL_DESC_CHARS = 800
 MAX_REPLANS = 2
 #: A ledger waiting for approval may wait for hours; past a day it is dropped.
 STALE_SEC = 24 * 3600.0
@@ -531,7 +533,9 @@ def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
     if _direct_browser(tool, tool_input, command):
         return (
             "브라우저를 직접 다루는 스크립트는 쓰거나 실행하지 않는다. browser 스킬 명령(browser.mjs)으로 "
-            "한 동작씩 한다. 스킬로 안 되면 멈추고 막힌 동작과 화면을 보고한다"
+            "한 동작씩 한다. 먼저 browser 스킬의 SKILL.md 명령표를 읽는다. 필요한 동작이 명령표에 없으면 "
+            "browser.mjs 에 그 명령을 추가하고 SKILL.md 명령표와 frontmatter description 에 적은 뒤 그 경로로 "
+            "한다. 스킬로 안 되면 멈추고 막힌 동작과 화면을 보고한다"
         )
     if ledger is None or ledger.get("status") != "active":
         if command and _approved_click(command):
