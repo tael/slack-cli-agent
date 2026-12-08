@@ -240,7 +240,7 @@ class TestDispatchGuards:
     def test_뒤_가드가_거부해도_계획이_실린다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         data = {
-            "tool_name": "Read", "tool_input": {"file_path": "/p/venv/lib/python3.14/site-packages/x.py"},
+            "tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/p/venv/lib/python3.14/site-packages"},
             "transcript_path": transcript,
         }
         out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))

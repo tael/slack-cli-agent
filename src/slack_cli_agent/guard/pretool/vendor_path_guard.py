@@ -6,12 +6,19 @@ reads a vendored file instead of the project's own source: the answer comes
 from a copy nobody maintains here, and one directory can hold tens of
 thousands of files, so the turn is spent reading them.
 
-Denied: any tool call whose target path has a vendored directory segment
-(`venv`, `.venv`, `site-packages`, `dist-packages`, `node_modules`, `.tox`,
-`site-packages` inside any of them), and any Bash command naming such a path.
+Denied: a Grep or Glob call, or an Edit/Write-style call, whose target path
+has a vendored directory segment (`venv`, `.venv`, `site-packages`,
+`dist-packages`, `node_modules`, `.tox`), and a Bash command that walks or
+reads such a path.
 
 Allowed:
 
+- a single non-recursive look at one vendored path: `ls` without `-R`,
+  `cat`/`head`/`tail`/`wc`/`file` on one path, `du -s`, and a `Read` of one
+  file. A glob in the path is not a single look.
+- a pattern word that merely mentions a vendored name (`... | grep -v .venv/`):
+  the first plain argument of grep/rg is text to match, not a path. A
+  `grep` fed by a pipe is a stdin filter and names no path at all.
 - the interpreter and tools a virtualenv exists for -- anything under its
   `bin/` or `Scripts/` (`.venv/bin/python -m pytest`,
   `source .venv/bin/activate`). The deny is about reading vendored source,
@@ -86,7 +93,10 @@ REASON = (
     "우리 코드가 아니고 파일이 수만 개라 턴을 다 쓴다. "
     "대신 저장소의 소스와 설정에서 찾는다. 패키지 버전이 궁금하면 `importlib.metadata` 로 묻는다. "
     "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
-    "`readlink`·`stat`·`test` 처럼 폴더 안을 읽지 않는 명령."
+    "`readlink`·`stat`·`test` 처럼 폴더 안을 읽지 않는 명령, "
+    "경로 하나만 짚는 `ls`(`-R` 없이)·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
+    "`Read` 로 파일 하나 읽기, 파이프 뒤 `grep` 필터. "
+    "막는 것 : `Grep`·`Glob` 도구와 `grep -r`·`rg`·`find`·`fd`·`tree`·`ls -R` 로 폴더 안을 훑는 호출."
 )
 
 #: Arguments whose value is an exclusion, not a target.
@@ -188,17 +198,73 @@ def _segments_of(command: str, cwd: str | None) -> list[hookkit.Segment]:
     return hookkit.command_segments(command, cwd if cwd is not None else os.getcwd())
 
 
+#: Search tools whose first plain argument is a pattern, not a path.
+PATTERN_TOOLS = frozenset({"grep", "egrep", "fgrep", "rg", "ag"})
+
+#: Options of those tools that take the next word as a value.
+VALUE_OPTS = frozenset({
+    "-A", "-B", "-C", "-m", "--max-count", "--include", "--exclude", "--exclude-dir",
+    "--color", "--colour", "-g", "--glob", "-t", "--type", "-T", "--type-not",
+})
+
+#: Tools that show one named path without walking below it.
+VIEW_TOOLS = frozenset({"cat", "head", "tail", "wc", "file"})
+
+
+def _pattern_words(tool: str, words: list[str]) -> set[int]:
+    """Indexes of the words that are search patterns. A pattern such as
+    `.venv/` is text to match, and naming a vendored directory in it is not
+    a read of that directory."""
+    if tool not in PATTERN_TOOLS:
+        return set()
+    marked: set[int] = set()
+    explicit = False
+    for index in range(1, len(words)):
+        if words[index - 1] in ("-e", "--regexp"):
+            marked.add(index)
+            explicit = True
+    if explicit:
+        return marked
+    for index, word in enumerate(words[1:], start=1):
+        if word.startswith("-") or words[index - 1] in VALUE_OPTS:
+            continue
+        marked.add(index)
+        break
+    return marked
+
+
+def _summarizes(args: list[str]) -> bool:
+    return "--summarize" in args or any(re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", a) for a in args)
+
+
+def _view_allowed(tool: str, args: list[str], token: str) -> bool:
+    """Whether a command naming exactly one vendored path only looks at it
+    without walking below it."""
+    if any(char in token for char in "*?[{"):
+        return False
+    if tool in VIEW_TOOLS:
+        return True
+    if tool == "ls":
+        return not _is_recursive(tool, args)
+    return tool == "du" and _summarizes(args)
+
+
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
     """The vendored directory a Bash command names, or None.
 
-    ``cwd`` is the session directory, the hook's own when not given.
+    A single non-recursive look at one vendored path (`ls`, `cat`, `head`,
+    `tail`, `wc`, `file`, `du -s`) is not a hit. ``cwd`` is the session
+    directory, the hook's own when not given.
     """
     for segment in _segments_of(command, cwd):
         if segment.words and os.path.basename(segment.words[0]) in NON_READING_TOOLS:
             continue
+        tool = os.path.basename(segment.words[0]) if segment.words else ""
+        patterns = _pattern_words(tool, list(segment.words))
+        hits: list[tuple[str, str]] = []
         previous = ""
-        for token in segment.words:
-            skip = previous in EXCLUDE_OPTS
+        for index, token in enumerate(segment.words):
+            skip = previous in EXCLUDE_OPTS or index in patterns
             previous = token
             if skip or token.startswith(("--exclude", "--glob=!", "-g!", "--ignore")):
                 continue
@@ -207,7 +273,12 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
                     continue
                 found = _vendored_at(piece)
                 if found and _vendored_exists(piece, found[1], segment.cwd):
-                    return found[0]
+                    hits.append((found[0], piece))
+        if not hits:
+            continue
+        if len(hits) == 1 and _view_allowed(tool, list(segment.words[1:]), hits[0][1]):
+            continue
+        return hits[0][0]
     return None
 
 
@@ -434,6 +505,8 @@ def tool_hit(name: str, tool_input: dict[str, Any], cwd: str | None = None) -> s
     if name == "Bash":
         command = tool_input.get("command")
         return bash_hit(command, cwd) if isinstance(command, str) else None
+    if name == "Read":
+        return None
     for key in PATH_KEYS:
         value = tool_input.get(key)
         if isinstance(value, str) and value:

@@ -203,11 +203,11 @@ class TestSerialReadGuardHook:
 
 
 class TestJudge:
-    def test_기본값은_단건_조회_6번이다(self) -> None:
-        responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(6)]
-        assert srg.DEFAULT_RUN == 6
-        assert srg.judge(responses[:5], "x", "Read", {}) == ("short_run", 5)
-        assert srg.judge(responses, "x", "Read", {}) == ("deny", 6)
+    def test_기본값은_단건_조회_9번이다(self) -> None:
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(9)]
+        assert srg.DEFAULT_RUN == 9
+        assert srg.judge(responses[:8], "x", "Read", {}) == ("short_run", 8)
+        assert srg.judge(responses, "x", "Read", {}) == ("deny", 9)
 
     def test_묶음_응답이_끼면_끊긴다(self) -> None:
         responses = [
@@ -226,14 +226,14 @@ class TestJudge:
 
     def test_파이프와_cd_만_붙은_Bash_는_단건으로_센다(self) -> None:
         single = {"command": "cd /r && grep -rn x . 2>&1 | head -20"}
-        responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", single)]) for i in range(6)]
-        assert srg.judge(responses, "x", "Bash", single) == ("deny", 6)
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", single)]) for i in range(9)]
+        assert srg.judge(responses, "x", "Bash", single) == ("deny", 9)
 
     def test_준비_명령만_덧붙인_Bash_로는_연속을_끊지_못한다(self) -> None:
         padded = {"command": "[ -f a ] && cat a; pwd; cat a # x; y"}
-        responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", padded)]) for i in range(6)]
-        assert srg.judge(responses, "x", "Bash", padded) == ("deny", 6)
-        assert srg.judge(responses, "x", "Read", {}) == ("deny", 6)
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", padded)]) for i in range(9)]
+        assert srg.judge(responses, "x", "Bash", padded) == ("deny", 9)
+        assert srg.judge(responses, "x", "Read", {}) == ("deny", 9)
 
     def test_tool_use_id_가_없으면_마지막_같은_호출을_자기로_본다(self) -> None:
         responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {"p": i})]) for i in range(5)]

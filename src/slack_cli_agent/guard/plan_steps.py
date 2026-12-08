@@ -560,17 +560,58 @@ def _window(text: str, start: int, end: int, width: int = 80) -> str:
     return text[begin:begin + width]
 
 
+#: Commands that search or record text; what they carry is data, not code.
+DATA_HEADS = frozenset({"grep", "egrep", "fgrep", "rg", "ag", "git"})
+
+
+def _segment_head(segment: str) -> str:
+    words = [w for w in hookkit.words(segment) if not _ASSIGNMENT.match(w)]
+    return words[0].strip("\"'").rsplit("/", 1)[-1] if words else ""
+
+
+def _data_only_segment(segment: str) -> bool:
+    return _segment_head(segment) in DATA_HEADS
+
+
+def _redirect_targets(segment: str) -> list[str]:
+    tokens = segment.split()
+    targets = []
+    for i, token in enumerate(tokens):
+        m = re.match(r"^(?:\d*|&)>>?(.*)$", token)
+        if not m:
+            continue
+        target = m.group(1) or (tokens[i + 1] if i + 1 < len(tokens) else "")
+        if not target.startswith("&") and target.strip("\"'") != "/dev/null":
+            targets.append(target.strip("\"'"))
+    return targets
+
+
+def _writes_code_file(segment: str) -> bool:
+    """A redirect to a non-prose file, or a heredoc fed to something other than cat."""
+    targets = _redirect_targets(segment)
+    if any(not t.lower().endswith(PROSE_SUFFIXES) for t in targets):
+        return True
+    return "<<" in segment and not targets and _segment_head(segment) != "cat"
+
+
 def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
     """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
         # 저장과 실행을 나눠 부르면 실행 명령에는 표식이 없다.
         # ``2>&1`` 과 ``/dev/null`` 은 파일을 남기지 않는다.
-        writes_file = "<<" in command or any(
-            _writes_file(segment) for segment in hookkit.split_segments(command)
-        )
-        if not _runs_script(command) and not writes_file:
+        # Heredoc bodies and comments are not segments, so cut the data-only
+        # segments out of the raw text instead of rebuilding it.
+        kept = []
+        body = command
+        for segment in hookkit.split_segments(command):
+            if _data_only_segment(segment):
+                body = body.replace(segment, " ", 1)
+            else:
+                kept.append(segment)
+        writes_file = any(_writes_code_file(segment) for segment in kept)
+        if not _runs_script(body) and not writes_file:
             return None
-        text = command + " " + _script_text(command)
+        text = body + " " + _script_text(command)
     elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
         if any(home in target for home in CODE_HOMES) or target.lower().endswith(PROSE_SUFFIXES):

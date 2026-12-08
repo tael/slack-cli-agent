@@ -93,7 +93,7 @@ def test_plan_steps_브라우저_스크립트는_규칙과_주변_문자열을_�
 
 
 def test_vendor_path_는_규칙과_걸린_경로를_돌려준다() -> None:
-    call = hookkit.Call({"tool_name": "Read", "tool_input": {"file_path": "/work/app/node_modules/x/index.js"}}, {})
+    call = hookkit.Call({"tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/work/app/node_modules/x"}}, {})
     result = vendor_path_guard.check(call)
     assert result is not None
     assert result.rule_id == "vendored_path"
@@ -104,7 +104,7 @@ def test_vendor_path_는_규칙과_걸린_경로를_돌려준다() -> None:
 def test_serial_read_guard_는_카운터와_임계를_돌려준다(tmp_path: Path) -> None:
     transcript = tmp_path / "t.jsonl"
     new_use = ("tNew", "Read", {"file_path": "/new"})
-    _write(transcript, [_human(), *_singles(6), _assistant("mNew", new_use)])
+    _write(transcript, [_human(), *_singles(9), _assistant("mNew", new_use)])
     call = hookkit.Call({
         "tool_name": "Read",
         "transcript_path": str(transcript),
@@ -114,7 +114,7 @@ def test_serial_read_guard_는_카운터와_임계를_돌려준다(tmp_path: Pat
     result = serial_read_guard.check(call)
     assert result is not None
     assert result.rule_id == "serial_read_run"
-    assert result.match == "count=6 limit=6"
+    assert result.match == "count=9 limit=9"
 
 
 def test_turn_budget_은_남은_시간과_필요_시간을_돌려준다() -> None:

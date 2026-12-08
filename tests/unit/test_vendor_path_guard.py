@@ -19,6 +19,7 @@ from slack_cli_agent.guard.pretool.vendor_path_guard import (
     decide,
     deny_reason,
     recursive_hit,
+    rewrite_for,
     tool_hit,
     vendored,
 )
@@ -65,9 +66,9 @@ class TestBash명령:
     def test_의존성_사본을_여는_명령은_걸린다(self, tmp_path: Path) -> None:
         site = _의존성_트리(tmp_path)
         (tmp_path / "node_modules").mkdir()
-        assert bash_hit(f"cat {site}/x.py") == "venv"
+        assert bash_hit(f"cp {site}/x.py /tmp/x") == "venv"
         assert bash_hit(f"grep -rn combine {tmp_path}/venv/lib") == "venv"
-        assert bash_hit(f"ls -la {tmp_path}/node_modules") == "node_modules"
+        assert bash_hit(f"ls -R {tmp_path}/node_modules") == "node_modules"
 
     def test_실존하지_않는_경로_리터럴은_통과한다(self, tmp_path: Path) -> None:
         assert bash_hit("python scan.py --pattern '/venv/'") is None
@@ -76,9 +77,9 @@ class TestBash명령:
 
     def test_실존하지_않는_상대_경로는_통과한다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.chdir(tmp_path)
-        assert bash_hit("cat venv/lib/x.py") is None
+        assert bash_hit("cp venv/lib/x.py /tmp/x") is None
         (tmp_path / "venv").mkdir()
-        assert bash_hit("cat venv/lib/x.py") == "venv"
+        assert bash_hit("cp venv/lib/x.py /tmp/x") == "venv"
 
     def test_가상환경_실행은_통과한다(self) -> None:
         assert bash_hit(".venv/bin/python -m pytest tests/unit -q") is None
@@ -103,7 +104,7 @@ class TestBash명령:
 
     def test_링크와_같은_줄의_읽기는_여전히_걸린다(self, tmp_path: Path) -> None:
         site = _의존성_트리(tmp_path)
-        assert bash_hit(f"ln -s {tmp_path}/venv v && cat {site}/x.py") == "venv"
+        assert bash_hit(f"ln -s {tmp_path}/venv v && cp {site}/x.py /tmp/x") == "venv"
 
     def test_의존성_이름만_든_명령은_통과한다(self) -> None:
         assert bash_hit("python -m pip show pygments") is None
@@ -112,7 +113,7 @@ class TestBash명령:
 
 class Test도구호출:
     def test_읽기와_검색_도구도_같은_기준이다(self) -> None:
-        assert tool_hit("Read", {"file_path": "/p/venv/lib/python3.14/site-packages/x.py"}) == "venv"
+        assert tool_hit("Read", {"file_path": "/p/venv/lib/python3.14/site-packages/x.py"}) is None
         assert tool_hit("Grep", {"pattern": "combine", "path": "/p/.venv/lib"}) == ".venv"
         assert tool_hit("Glob", {"pattern": "**/*.py", "path": "/p/node_modules"}) == "node_modules"
         assert tool_hit("NotebookEdit", {"notebook_path": "/p/venv/share/x.ipynb"}) == "venv"
@@ -124,7 +125,7 @@ class Test도구호출:
 
 class Test판정과문구:
     def test_끈_턴에서는_판정하지_않는다(self) -> None:
-        데이터 = {"tool_name": "Read", "tool_input": {"file_path": "/p/venv/lib/x.py"}}
+        데이터 = {"tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/p/venv/lib"}}
         assert decide(데이터, env={}) == "venv"
         assert decide(데이터, env={"VENDOR_PATH_GUARD": "0"}) is None
         assert decide(데이터, env={"VENDOR_PATH_GUARD": "off"}) is None
@@ -254,8 +255,8 @@ class Test오탐:
         다른곳 = tmp_path / "other"
         다른곳.mkdir()
         monkeypatch.chdir(세션)
-        assert bash_hit("cat venv/lib/x.py") == "venv"
-        assert bash_hit(f"cd {다른곳} && cat venv/lib/x.py") is None
+        assert bash_hit("cp venv/lib/x.py /tmp/x") == "venv"
+        assert bash_hit(f"cd {다른곳} && cp venv/lib/x.py /tmp/x") is None
 
     def test_heredoc_본문의_명령은_실행이_아니다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _의존성_트리(tmp_path)
@@ -456,3 +457,65 @@ class Test리그렙설정:
     def test_설정이_없으면_rg_도_걸린다(self, tmp_path: Path) -> None:
         _의존성_트리(tmp_path)
         assert recursive_hit(f"rg combine {tmp_path}", env={}) is not None
+
+
+class Test완화사례표:
+    """(명령, 거부 여부). {V} 는 가상환경 site-packages, {R} 은 .venv 가 든 저장소."""
+
+    허용 = (
+        "ls {V}",
+        "ls -la {V}",
+        "cat {V}/x.py",
+        "head -n 5 {V}/x.py",
+        "tail {V}/x.py",
+        "wc -l {V}/x.py",
+        "file {V}/x.py",
+        "du -s {V}",
+        "ls {V} | grep -i combine",
+        "ls {V} | grep -v .venv/",
+        "cd {R} && grep -rn x --include=* . | grep -v .venv/ | head",
+        "cd {R} && grep -rn x --include=* . | grep -v node_modules | head",
+        "grep -rn x . | grep -v {R}/.venv | head",
+    )
+    거부 = (
+        "ls -R {V}",
+        "ls -lR {V}",
+        "cat {V}/*.py",
+        "grep -rn combine {V}",
+        "grep combine {V}/x.py",
+        "rg combine {V}",
+        "find {V} -name x",
+        "tree {V}",
+        "fd x {V}",
+        "du {V}",
+    )
+
+    def _채운다(self, tmp_path: Path, 명령: str) -> str:
+        site = _의존성_트리(tmp_path)
+        return 명령.replace("{V}", str(site)).replace("{R}", str(tmp_path))
+
+    @pytest.mark.parametrize("명령", 허용)
+    def test_허용_사례는_거부하지_않는다(self, tmp_path: Path, 명령: str) -> None:
+        (tmp_path / ".venv").mkdir()
+        채운 = self._채운다(tmp_path, 명령)
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 채운}, "cwd": str(tmp_path)}
+        assert bash_hit(채운, str(tmp_path)) is None
+        assert deny_reason(데이터) is None or rewrite_for(데이터) is not None
+
+    @pytest.mark.parametrize("명령", 거부)
+    def test_훑는_사례는_계속_거부한다(self, tmp_path: Path, 명령: str) -> None:
+        채운 = self._채운다(tmp_path, 명령)
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 채운}, "cwd": str(tmp_path)}
+        assert deny_reason(데이터) is not None
+
+    def test_재귀_grep_은_파이프_필터에_의존성_이름이_있어도_제외_인자로_고쳐_통과한다(self, tmp_path: Path) -> None:
+        (tmp_path / ".venv").mkdir()
+        명령 = f'cd {tmp_path} && grep -rn "x" --include=* . | grep -v ".venv/" | head'
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(tmp_path)}
+        고침 = rewrite_for(데이터)
+        assert 고침 is not None and "--exclude-dir=.venv" in 고침["command"]
+
+    def test_Read_는_허용하고_Grep_Glob_은_거부한다(self) -> None:
+        assert tool_hit("Read", {"file_path": "/p/.venv/lib/x.py"}) is None
+        assert tool_hit("Grep", {"pattern": "x", "path": "/p/.venv/lib"}) == ".venv"
+        assert tool_hit("Glob", {"pattern": "**/*.py", "path": "/p/venv"}) == "venv"

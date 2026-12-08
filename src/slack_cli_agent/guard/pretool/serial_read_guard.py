@@ -7,7 +7,7 @@ model round trip, so a run of single lookups is the largest avoidable cost.
 This hook turns the reminder into a decision. Within the current request
 (everything after the last human input):
 
-- when the previous ``RUN`` responses (default 6, SERIAL_READ_RUN) each made exactly one
+- when the previous ``RUN`` responses (default 9, SERIAL_READ_RUN) each made exactly one
   read-only call, and this call is read-only too, it is denied with a reason
   telling the model to put the remaining independent lookups in one response,
   or -- when it truly needs the previous result -- to repeat the same call.
@@ -65,7 +65,7 @@ HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "serial_read_guard"
 
 #: Single-read responses in a row before the next read is denied.
-DEFAULT_RUN = 6
+DEFAULT_RUN = 9
 
 #: Seconds to keep re-reading the transcript for sibling tool_use lines of
 #: the current response before denying (see module docstring).

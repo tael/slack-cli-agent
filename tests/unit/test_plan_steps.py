@@ -442,3 +442,27 @@ def test_장부가_도는_동안_조회_작업자_Agent_는_허용한다(tmp_pat
     for kind in ("advisor", "lookup", "probe", "verifier", "executor"):
         assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=kind) == "", kind
     assert _gate_bash(tmp_path, "", tool="Agent", subagent_type="coder")
+
+
+_직접_조작_표 = (
+    # (도구, 입력, 거부 여부)
+    ("Agent", {"subagent_type": "executor", "prompt": "from playwright import sync_api 는 쓰지 마라"}, False),
+    ("Write", {"file_path": "/tmp/notes.md", "content": "import playwright 금지"}, False),
+    ("Write", {"file_path": "/tmp/notes.txt", "content": "chromium.launch() 금지"}, False),
+    ("Bash", {"command": "grep -rn 'from playwright' src > /tmp/hits"}, False),
+    ("Bash", {"command": "grep -n 'chromium.launch' app.log | head"}, False),
+    ("Bash", {"command": "git commit -m \"from playwright 가드 완화\""}, False),
+    ("Bash", {"command": "cat > /tmp/n.md <<'EOF'\nimport playwright\nEOF"}, False),
+    ("Write", {"file_path": "/tmp/x.py", "content": "from playwright.sync_api import sync_playwright"}, True),
+    ("Bash", {"command": "npx playwright pdf a.html a.pdf"}, True),
+    ("Write", {"file_path": "/tmp/x.mjs", "content": "const b = await chromium.launch()"}, True),
+    ("Bash", {"command": "echo \"chromium.launch()\" > /tmp/a.js"}, True),
+    ("Bash", {"command": "cat > /tmp/a.py <<EOF\nfrom playwright.sync_api import sync_playwright\nEOF"}, True),
+)
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "denied"), _직접_조작_표)
+def test_직접_조작_판정_사례표(tmp_path: Path, tool: str, tool_input: dict[str, object], denied: bool) -> None:
+    data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": tool, "tool_input": tool_input}
+    reason = plan_steps.gate(data, {"TURN_ID": "C1:1.0"})
+    assert ("browser.mjs" in reason) is denied
