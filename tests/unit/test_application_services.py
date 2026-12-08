@@ -70,6 +70,7 @@ RUNNER_ARGS: dict[str, Any] = {
     "connection_catchup_runner": lambda app: (app.worker(),),
     "stale_reclaim_runner": lambda app: (app.worker(),),
     "pending_report_runner": lambda app: (),
+    "guard_deny_notify_runner": lambda app: (),
     "stale_review_runner": lambda app: (),
     "learning_batch_runner": lambda app: (),
     "channel_join_runner": lambda app: (),
@@ -108,6 +109,7 @@ class Test묶음구성:
             "usage_check",
             "attachment_cleanup",
             "pending_report",
+            "guard_deny_notify",
             "stale_review",
             "channel_join",
         }

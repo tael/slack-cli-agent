@@ -28,6 +28,7 @@ from typing import Any
 from ..core.secrets import redact_outbound
 from ..core.timezones import KST
 from ..engine.transcript import BlockedToolCall
+from ..guard.hookkit import GUARD_TAG
 from ..storage.atomic_file import file_lock, write_text_atomic
 
 log = logging.getLogger(__name__)
@@ -126,7 +127,13 @@ class BlockedToolSelfHeal:
     def handle(
         self, blocked_calls: Sequence[BlockedToolCall], *, origin_channel: str, origin_ts: str,
     ) -> None:
-        unresolved = [call for call in blocked_calls if not call.resolved]
+        # A guard deny is intended; the heal turn would loosen the guard.
+        # guard_deny_notify reports those.
+        guard_marker = GUARD_TAG.split("{")[0]
+        unresolved = [
+            call for call in blocked_calls
+            if not call.resolved and guard_marker not in call.reason
+        ]
         if not self._channel or not unresolved:
             return
         groups: dict[str, list[BlockedToolCall]] = {}
