@@ -70,6 +70,15 @@ class TestBash명령:
         assert bash_hit(f"grep -rn combine {tmp_path}/venv/lib") == "venv"
         assert bash_hit(f"ls -R {tmp_path}/node_modules") == "node_modules"
 
+    def test_환경변수로_가상환경_폴더를_가리키기만_하면_통과한다(self, tmp_path: Path) -> None:
+        _의존성_트리(tmp_path)
+        env_dir = f"{tmp_path}/venv"
+        assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} uv run --no-sync mypy src") is None
+        assert bash_hit(f"export VIRTUAL_ENV={env_dir}/; uv run pytest") is None
+        # 값이 폴더 안 파일이거나 명령 인자로 폴더를 뒤지면 계속 걸린다
+        assert bash_hit(f"X={env_dir}/lib cat {env_dir}/lib/a.py b.py") == "venv"
+        assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} grep -rn x {env_dir}") == "venv"
+
     def test_실존하지_않는_경로_리터럴은_통과한다(self, tmp_path: Path) -> None:
         assert bash_hit("python scan.py --pattern '/venv/'") is None
         assert bash_hit("python scan.py /venv/lib/x.py") is None

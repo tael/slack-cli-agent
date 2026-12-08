@@ -249,6 +249,29 @@ def _view_allowed(tool: str, args: list[str], token: str) -> bool:
     return tool == "du" and _summarizes(args)
 
 
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=(.+)$")
+#: Words that may lead a line of variable assignments.
+_ASSIGNING_WORDS = frozenset({"export", "declare", "env", "readonly", "local"})
+
+
+def _environment_assignments(words: tuple[str, ...]) -> set[int]:
+    """Indexes of leading ``NAME=<dir>`` words whose value is a vendored
+    directory itself (``UV_PROJECT_ENVIRONMENT=<repo>/.venv``). Pointing a
+    variable at an environment reads nothing inside it."""
+    marked: set[int] = set()
+    for index, word in enumerate(words):
+        if index == 0 and word in _ASSIGNING_WORDS:
+            continue
+        match = _ASSIGNMENT.match(word)
+        if match is None:
+            break
+        value = match.group(1).rstrip("/")
+        found = _vendored_at(value)
+        if found and found[1] == len(_segments(value)) - 1:
+            marked.add(index)
+    return marked
+
+
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
     """The vendored directory a Bash command names, or None.
 
@@ -263,8 +286,9 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
         patterns = _pattern_words(tool, list(segment.words))
         hits: list[tuple[str, str]] = []
         previous = ""
+        roots = _environment_assignments(segment.words)
         for index, token in enumerate(segment.words):
-            skip = previous in EXCLUDE_OPTS or index in patterns
+            skip = previous in EXCLUDE_OPTS or index in patterns or index in roots
             previous = token
             if skip or token.startswith(("--exclude", "--glob=!", "-g!", "--ignore")):
                 continue
