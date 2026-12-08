@@ -16,7 +16,7 @@ import pytest
 
 from slack_cli_agent.engine.claude import guard_hook_settings
 from slack_cli_agent.guard import hookkit
-from slack_cli_agent.guard.pretool import dispatch
+from slack_cli_agent.guard.pretool import dispatch, restart_guard
 from slack_cli_agent.guard.pretool import plan_gate as pg
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
@@ -252,6 +252,8 @@ class TestDispatchGuards:
 
     def test_앞_가드가_거부하면_계획을_소비하지_않는다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
+        # The guard reads these at import time; a bot-launched shell leaks its own service list.
+        monkeypatch.setattr(restart_guard, "_SERVICES", [])
         data = {**RESTART, "transcript_path": transcript}
         out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))
         assert out is not None

@@ -108,13 +108,15 @@ class Test점검을_통과하면:
         _, 나온것 = _돌린다(기록하는명령(bootable=True), _프로필(tmp_path))
         assert "기동 가능" in 나온것
 
-    def test_기동_커밋을_기록한다(self, tmp_path: Path) -> None:
+    def test_기동_커밋을_기록한다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Without the boot commit there is no telling that the tree moved under a
         running process."""
-        source_state.forget_boot_commit()
+        # A git archive export has no .git, so the real head is empty there.
+        monkeypatch.setattr(source_state, "_boot_commit", None)
+        monkeypatch.setattr(source_state, "head_commit", lambda root: "a" * 40)
         _돌린다(기록하는명령(bootable=True), _프로필(tmp_path))
 
-        assert source_state.boot_commit() == source_state.head_commit(REPO) != ""
+        assert source_state.boot_commit() == "a" * 40
 
     def test_점검이_막으면_기동_커밋을_기록하지_않는다(self, tmp_path: Path) -> None:
         source_state.forget_boot_commit()
