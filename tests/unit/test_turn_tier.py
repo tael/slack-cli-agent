@@ -5,7 +5,7 @@ from typing import Any
 from test_pipeline import (
     FakeComposer,
     FakeEngine,
-    _도구정책,
+    _tool_policy,
     build_pipeline,
     fail_response,
     make_ctx,
@@ -28,53 +28,53 @@ def _channel(**fields: object) -> ChannelConfig:
     return ChannelConfig(channel_id="C1", name="테스트", **fields)  # type: ignore[arg-type]
 
 
-class Test등급_판정:
-    def test_등급은_마메치와_같은_9개다(self) -> None:
+class TestGradeVerdict:
+    def test_grades_are_the_same_nine_as_mametchi(self) -> None:
         assert {t.value for t in TurnTier} == {
             "readonly", "owner_trusted", "owner", "delegated", "bot",
             "operator_full", "operator", "airflow", "read",
         }
 
-    def test_조회_전용_흐름은_누가_불러도_readonly다(self) -> None:
+    def test_a_read_only_flow_is_readonly_whoever_calls_it(self) -> None:
         owner = _principal("UOWNER", TrustLevel.OWNER)
         assert turn_tier(owner, None, full_authority=True, readonly=True) is TurnTier.READONLY
 
-    def test_소유자는_전권_자리에서_owner_trusted다(self) -> None:
+    def test_owner_is_owner_trusted_in_full_authority_slot(self) -> None:
         owner = _principal("UOWNER", TrustLevel.OWNER)
         assert turn_tier(owner, None, full_authority=True) is TurnTier.OWNER_TRUSTED
         assert turn_tier(owner, None, full_authority=False) is TurnTier.OWNER
 
-    def test_위임은_봇이어도_delegated다(self) -> None:
+    def test_delegation_is_delegated_even_if_bot(self) -> None:
         assert turn_tier(_principal(), None, full_authority=False, is_bot=True,
                          delegated=True) is TurnTier.DELEGATED
 
-    def test_봇은_operators_에_있어도_bot이다(self) -> None:
+    def test_bot_in_operators_is_still_bot(self) -> None:
         config = _channel(operators=frozenset({"*"}))
         assert turn_tier(_principal(), config, full_authority=False, is_bot=True) is TurnTier.BOT
 
-    def test_operators_는_operator_full_여부로_갈린다(self) -> None:
+    def test_operators_splits_by_whether_operator_full(self) -> None:
         assert turn_tier(_principal(), _channel(operators=frozenset({"U1"})),
                          full_authority=False) is TurnTier.OPERATOR
         assert turn_tier(_principal(), _channel(operators=frozenset({"*"}), operator_full=True),
                          full_authority=False) is TurnTier.OPERATOR_FULL
 
-    def test_airflow_admins_는_airflow다(self) -> None:
+    def test_airflow_admins_is_airflow(self) -> None:
         config = _channel(airflow_admins=frozenset({"U1"}))
         assert turn_tier(_principal(), config, full_authority=False) is TurnTier.AIRFLOW
 
-    def test_그_밖의_비소유자는_read다(self) -> None:
+    def test_other_non_owner_is_read(self) -> None:
         assert turn_tier(_principal(), _channel(), full_authority=False) is TurnTier.READ
         assert turn_tier(_principal(), None, full_authority=False) is TurnTier.READ
 
 
-class Test등급_고지_절:
+class TestGradeNoticeSection:
     def _ctx(self, tier: str) -> CompositionContext:
         return CompositionContext(principal=_principal(), turn_tier=tier)
 
-    def test_모든_등급에_고지_문구가_있다(self) -> None:
+    def test_every_grade_has_a_notice_phrase(self) -> None:
         assert set(TIER_NOTES) == set(TurnTier)
 
-    def test_조회_전용_턴은_수단이_없다고_쓰지_말라고_적는다(self) -> None:
+    def test_a_read_only_turn_says_not_to_write_that_there_is_no_means(self) -> None:
         section = TurnTierSection()
         ctx = CompositionContext(principal=_principal(), turn_tier="read", turn_reads_only=True)
         assert section.applies_to(ctx)
@@ -83,12 +83,12 @@ class Test등급_고지_절:
         assert "'수단이 없다'고 쓰지 않는다" in text
         assert "'이 턴 권한 밖'" in text
 
-    def test_등급을_모르면_고지하지_않는다(self) -> None:
+    def test_does_not_announce_if_the_grade_is_unknown(self) -> None:
         assert not TurnTierSection().applies_to(self._ctx(""))
 
 
-class Test파이프라인:
-    def test_비소유자_턴은_지침과_감사_행에_read_등급이_남는다(self) -> None:
+class TestPipeline:
+    def test_non_owner_turn_leaves_read_grade_in_guidelines_and_audit_row(self) -> None:
         composer = FakeComposer()
         pipeline, parts = build_pipeline(responses=[ok_response()], composer=composer)
 
@@ -97,7 +97,7 @@ class Test파이프라인:
         assert composer.contexts[0].turn_tier == "read"
         assert parts["audit"].records[0]["tier"] == "read"
 
-    def test_operators_채널의_비소유자는_operator_등급이다(self) -> None:
+    def test_non_owner_in_operators_channel_is_operator_grade(self) -> None:
         composer = FakeComposer()
         pipeline, parts = build_pipeline(
             responses=[ok_response()], composer=composer,
@@ -109,7 +109,7 @@ class Test파이프라인:
         assert composer.contexts[0].turn_tier == "operator"
         assert parts["audit"].records[0]["tier"] == "operator"
 
-    def test_소유자_DM은_owner_trusted다(self) -> None:
+    def test_owner_dm_is_owner_trusted(self) -> None:
         pipeline, parts = build_pipeline(responses=[ok_response()])
 
         pipeline.handle(make_ctx(user="UOWNER", channel="D1", thread_ts="1700000001.000100"))
@@ -122,30 +122,30 @@ def _render(**fields: Any) -> str:
     return TurnTierSection().render(ctx)
 
 
-class Test실제_도구로_고지한다:
-    def test_조회만_하는_턴은_실행을_권한_밖으로_적는다(self) -> None:
+class TestNoticeGivenWithActualTools:
+    def test_a_lookup_only_turn_writes_execution_as_outside_permission(self) -> None:
         text = _render(turn_tier="operator_full", turn_reads_only=True)
         assert "이 턴은 조회만 한다" in text
         assert "제한 없는 셸" not in text
 
-    def test_airflow_래퍼가_없으면_Airflow_제어를_약속하지_않는다(self) -> None:
+    def test_no_airflow_control_promised_without_airflow_wrapper(self) -> None:
         text = _render(turn_tier="airflow", turn_reads_only=True)
         assert "Airflow 제어" not in text
 
-    def test_read_턴이_범위_부여를_받으면_그_도구를_적는다(self) -> None:
+    def test_read_turn_given_a_scope_grant_records_that_tool(self) -> None:
         text = _render(turn_tier="read", turn_acting_tools=("Bash(ops_ctl.sh:*)",))
         assert "Bash(ops_ctl.sh:*)" in text
         assert "실행 도구는 없다" not in text
 
-    def test_실행_도구가_많으면_줄여_적는다(self) -> None:
+    def test_shortens_listing_when_many_execution_tools(self) -> None:
         names = tuple(f"mcp__x__t{i}" for i in range(10))
         text = _render(turn_tier="owner", turn_acting_tools=names)
         assert "mcp__x__t7" in text and "mcp__x__t8" not in text
         assert "외 2개" in text
 
 
-class Test파이프라인_경로:
-    def test_새_세션_재시도도_등급을_고지한다(self) -> None:
+class TestPipelinePath:
+    def test_new_session_retry_also_announces_grade(self) -> None:
         composer = FakeComposer()
         pipeline, parts = build_pipeline(
             responses=[fail_response("nonzero_exit"), ok_response()], composer=composer,
@@ -158,11 +158,11 @@ class Test파이프라인_경로:
         assert parts["runner"].calls[1].turn_tier == "read"
         assert parts["audit"].records[0]["tier"] == "read"
 
-    def test_범위_부여를_받은_비소유자는_그_도구가_고지된다(self) -> None:
+    def test_a_non_owner_given_a_scope_grant_has_that_tool_disclosed(self) -> None:
         composer = FakeComposer()
         pipeline, _ = build_pipeline(
             responses=[ok_response()], composer=composer,
-            tool_policy=_도구정책(("Read", "Bash(ops_ctl.sh:*)")),
+            tool_policy=_tool_policy(("Read", "Bash(ops_ctl.sh:*)")),
         )
 
         pipeline.handle(make_ctx(user="U1"))
@@ -170,7 +170,7 @@ class Test파이프라인_경로:
         assert composer.contexts[0].turn_reads_only is False
         assert composer.contexts[0].turn_acting_tools == ("Bash(ops_ctl.sh:*)",)
 
-    def test_읽기전용_샌드박스_엔진은_operator_턴도_조회만으로_고지한다(self, monkeypatch) -> None:
+    def test_read_only_sandbox_engine_announces_operator_turn_as_lookup_only_too(self, monkeypatch) -> None:
         monkeypatch.setattr(
             FakeEngine, "capabilities_for",
             lambda self, request: EngineCapabilities(
@@ -181,7 +181,7 @@ class Test파이프라인_경로:
         pipeline, _ = build_pipeline(
             responses=[ok_response()], composer=composer,
             channels={"C1": _channel(operators=frozenset({"U1"}), operator_full=True)},
-            tool_policy=_도구정책(("Read", "Bash", "Edit")),
+            tool_policy=_tool_policy(("Read", "Bash", "Edit")),
         )
 
         pipeline.handle(make_ctx(user="U1"))
@@ -191,21 +191,21 @@ class Test파이프라인_경로:
         assert composer.contexts[0].turn_acting_tools == ()
 
 
-class Test감시와_리뷰:
+class TestWatchAndReview:
     def _app(self, tmp_path, monkeypatch):
-        from test_application import FakeSlackClient, _프롬프트조립대역, write_profile
+        from test_application import FakeSlackClient, _prompt_assembly_stub, write_profile
 
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.engine.runner import EngineRunner
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        composer = _프롬프트조립대역()
+        composer = _prompt_assembly_stub()
         app._composer = lambda: composer  # type: ignore[method-assign]
         sent: list[Any] = []
         monkeypatch.setattr(EngineRunner, "run", lambda self, engine, request: sent.append(request))
         return app, composer, sent
 
-    def test_감시_확인_턴은_readonly_등급을_고지하고_요청에_남긴다(self, tmp_path, monkeypatch) -> None:
+    def test_watch_check_turn_announces_readonly_grade_and_keeps_it_in_request(self, tmp_path, monkeypatch) -> None:
         from slack_cli_agent.reliability.watchjobs import WatchJob
         from slack_cli_agent.reliability.watchresult import WatchOutcome
 
@@ -215,22 +215,22 @@ class Test감시와_리뷰:
             created_at=0.0, last_run=None, trust=TrustLevel.GENERAL,
         ), WatchOutcome.UNKNOWN)
 
-        assert composer.받은맥락[0].turn_tier == "readonly"
-        assert composer.받은맥락[0].turn_reads_only is True
+        assert composer.received_context[0].turn_tier == "readonly"
+        assert composer.received_context[0].turn_reads_only is True
         assert sent[0].turn_tier == "readonly"
 
-    def test_리뷰_턴은_소유자_등급을_고지하고_요청에_남긴다(self, tmp_path, monkeypatch) -> None:
+    def test_a_review_turn_discloses_the_owner_grade_and_leaves_it_on_the_request(self, tmp_path, monkeypatch) -> None:
         app, composer, sent = self._app(tmp_path, monkeypatch)
         caller = app._review_engine(postmortem=True)
 
         caller.run("부검 대상", None, False)
 
-        assert composer.받은맥락[0].turn_tier in {"owner", "owner_trusted"}
-        assert sent[0].turn_tier == composer.받은맥락[0].turn_tier
+        assert composer.received_context[0].turn_tier in {"owner", "owner_trusted"}
+        assert sent[0].turn_tier == composer.received_context[0].turn_tier
 
 
-class Test보장_기록:
-    def test_보장_기록에_등급이_남는다(self) -> None:
+class TestGuaranteeRecord:
+    def test_the_assurance_record_keeps_the_grade(self) -> None:
         from pathlib import Path
 
         from slack_cli_agent.engine.base import EngineRequest
@@ -253,11 +253,11 @@ class Test보장_기록:
         assert records[0]["tier"] == "readonly"
 
 
-class Test대체_엔진:
+class TestFallbackEngine:
     _ACTING = ToolSelection.allow(["Read", "Bash"])
 
     def _fallback(self, tmp_path):
-        from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, 통과정책
+        from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, pass_policy
 
         from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
         from slack_cli_agent.engine.switcher import EngineSwitcher
@@ -276,7 +276,7 @@ class Test대체_엔진:
         runner = EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(stdout="", returncode=0),
-            environment_policy=통과정책(),
+            environment_policy=pass_policy(),
         )
         return FallbackEngine(primary, secondary, switcher, runner), primary, secondary, switcher
 
@@ -297,7 +297,7 @@ class Test대체_엔진:
         return replace(base, system_prompt=f"앞 지침\n{note}\n뒤 지침",
                        retarget=tier_note_retarget(principal, "operator"))
 
-    def test_대체_엔진_턴의_보장_기록에_등급이_남는다(self, tmp_path) -> None:
+    def test_the_grade_remains_in_the_assurance_record_of_an_alternate_engine_turn(self, tmp_path) -> None:
         fallback, _primary, secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
         switcher.approve()
@@ -306,7 +306,7 @@ class Test대체_엔진:
 
         assert secondary.built[0].turn_tier == "operator"
 
-    def test_전환_상태면_실행_전_도달_범위를_대체_엔진_기준으로_쓴다(self, tmp_path) -> None:
+    def test_in_switched_state_the_pre_execution_reach_check_uses_the_substitute_engine(self, tmp_path) -> None:
         from slack_cli_agent.core.pipeline import turn_reach
 
         fallback, _primary, _secondary, switcher = self._fallback(tmp_path)
@@ -316,7 +316,7 @@ class Test대체_엔진:
         # A freshly started process, so _active is the primary; the engine to run is the secondary.
         assert turn_reach(fallback, self._request(fallback)) == (True, ())
 
-    def test_턴_안에서_대체_엔진으로_넘어가면_조회_전용_문장을_받는다(self, tmp_path) -> None:
+    def test_switching_to_substitute_engine_within_turn_gets_lookup_only_sentence(self, tmp_path) -> None:
         fallback, _primary, secondary, _switcher = self._fallback(tmp_path)
         request = self._request(fallback)
         assert "Bash" in request.system_prompt
@@ -328,7 +328,7 @@ class Test대체_엔진:
         assert "실행 도구는 Bash" not in sent
         assert sent.startswith("앞 지침\n") and sent.endswith("\n뒤 지침")
 
-    def test_복구_탐침은_1차_기준_문장을_받는다(self, tmp_path) -> None:
+    def test_recovery_probe_receives_first_attempt_baseline_sentence(self, tmp_path) -> None:
         fallback, primary, _secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
         switcher.approve()

@@ -33,15 +33,15 @@ def _ev(ts: float, kind: str, **kw: Any) -> TimingEvent:
     return TimingEvent(ts=ts, kind=kind, **kw)
 
 
-class Test_도구_분류:
-    def test_서브에이전트와_MCP와_일반_도구를_가른다(self) -> None:
+class Test_ToolClassification:
+    def test_separates_subagent_mcp_and_general_tools(self) -> None:
         assert tool_category("Task") == "subagent_sec"
         assert tool_category("Agent") == "subagent_sec"
         assert tool_category("mcp__slack__read") == "mcp_sec"
         assert tool_category("Bash") == "tool_sec"
 
 
-class Test_시간_나누기:
+class Test_TimeSplitting:
     def _full_request(self) -> list[TimingEvent]:
         # Starts at 100, engine up at 110, first model request at 130.
         return [
@@ -67,7 +67,7 @@ class Test_시간_나누기:
             _ev(281, "assistant"),
         ]
 
-    def test_항목_합이_elapsed_와_같다(self) -> None:
+    def test_item_sum_equals_elapsed(self) -> None:
         timing = attribute(
             self._full_request(), start=100, engine_start=110, engine_end=290, end=292,
             queue_wait_sec=4.0, mono_elapsed=190,
@@ -90,7 +90,7 @@ class Test_시간_나누기:
         assert timing.wall_minus_mono_sec == pytest.approx(2)
         assert timing.transcript is True
 
-    def test_병렬_호출은_서브에이전트가_먼저다(self) -> None:
+    def test_a_parallel_call_goes_to_the_subagent_first(self) -> None:
         events = [
             _ev(10, "api_request"),
             _ev(11, "tool_use", tool_uses=(("a", "Bash"), ("b", "Task"), ("c", "mcp__x__y"))),
@@ -101,7 +101,7 @@ class Test_시간_나누기:
         assert timing.tool_sec == 0
         assert timing.mcp_sec == 0
 
-    def test_id_없는_결과는_가장_오래된_호출을_닫는다(self) -> None:
+    def test_result_without_id_closes_the_oldest_call(self) -> None:
         events = [
             _ev(0, "tool_use", tool_uses=(("#1", "Bash"),)),
             _ev(5, "tool_result"),
@@ -111,14 +111,14 @@ class Test_시간_나누기:
         assert timing.tool_sec == pytest.approx(5)
         assert timing.model_api_sec == pytest.approx(3)
 
-    def test_세션_기록이_없으면_엔진_시간은_미분류로_남긴다(self) -> None:
+    def test_engine_time_stays_unclassified_without_session_record(self) -> None:
         timing = attribute([], start=0, engine_start=3, engine_end=50, queue_wait_sec=None)
         assert timing.pre_engine_sec == pytest.approx(3)
         assert timing.unattributed_sec == pytest.approx(47)
         assert timing.parts_sum == pytest.approx(50)
         assert timing.transcript is False
 
-    def test_audit_사전은_모든_항목과_합을_싣는다(self) -> None:
+    def test_audit_dict_carries_all_items_and_sum(self) -> None:
         record = attribute([], start=0, engine_start=0, engine_end=1, queue_wait_sec=2.5).as_audit_dict()
         for key in PART_KEYS:
             assert key in record
@@ -138,8 +138,8 @@ def _write_claude_transcript(home: Path, workdir: Path, session_id: str, lines: 
     path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
 
 
-class Test_클로드_기록_읽기:
-    def test_타이밍에_필요한_줄을_모두_읽는다(self, tmp_path: Path) -> None:
+class Test_ClaudeTranscriptReading:
+    def test_reads_all_lines_needed_for_timing(self, tmp_path: Path) -> None:
         workdir = tmp_path / "work"
         t0 = 1_800_000_000.0
         lines = [
@@ -175,7 +175,7 @@ class Test_클로드_기록_읽기:
         assert events[4].hook_sec == pytest.approx(0.04)
         assert events[6].hook_sec == pytest.approx(0.1)
 
-    def test_기록이_없으면_빈_목록(self, tmp_path: Path) -> None:
+    def test_empty_list_without_record(self, tmp_path: Path) -> None:
         assert ClaudeTranscriptReader(tmp_path, home=tmp_path).read_timing("none") == []
 
 
@@ -189,8 +189,8 @@ class _OnlyReadReader(SessionTranscriptReader):
         ]
 
 
-class Test_기본_읽기:
-    def test_read_만_있는_엔진도_도구와_모델을_가른다(self) -> None:
+class Test_BasicReading:
+    def test_engine_with_only_read_also_separates_tool_and_model(self) -> None:
         events = _OnlyReadReader().read_timing("s")
         timing = attribute(events, start=0, engine_start=0, engine_end=7)
         assert timing.startup_sec == pytest.approx(1)
@@ -203,13 +203,13 @@ class _ExplodingReader(_OnlyReadReader):
         raise OSError("boom")
 
 
-class Test_계산기:
-    def test_읽기가_터져도_행은_남는다(self) -> None:
+class Test_Calculator:
+    def test_row_remains_even_if_reading_blows_up(self) -> None:
         calc = RequestTimingCalculator(lambda engine: _ExplodingReader())
         timing = calc.compute(engine="claude", session_id="s", start=0, engine_start=1, engine_end=9)
         assert timing.unattributed_sec == pytest.approx(8)
 
-    def test_세션_ID_가_없으면_읽지_않는다(self) -> None:
+    def test_not_read_without_session_id(self) -> None:
         def resolver(engine: str) -> SessionTranscriptReader:
             raise AssertionError("읽으면 안 된다")
 
@@ -236,7 +236,7 @@ class _FixedReader(SessionTranscriptReader):
         ]
 
 
-class Test_파이프라인_기록:
+class Test_pipeline_record:
     def _clock(self, start: float):
         state = {"t": start}
 
@@ -246,7 +246,7 @@ class Test_파이프라인_기록:
 
         return now
 
-    def test_요청_기록에_시간_분해가_실린다(self, tmp_path: Path) -> None:
+    def test_request_record_carries_time_breakdown(self, tmp_path: Path) -> None:
         reader = _FixedReader()
         pipeline, deps = build_pipeline(
             responses=[ok_response(session_id="sess-1")], tmp_path=tmp_path,
@@ -266,7 +266,7 @@ class Test_파이프라인_기록:
         assert "queue_wait_sec" in record and record["queue_wait_sec"] is None
         assert reader.asked and reader.asked[0][0] == "sess-1"
 
-    def test_계산기가_없으면_필드를_넣지_않는다(self, tmp_path: Path) -> None:
+    def test_no_calculator_means_no_field_inserted(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
         assert "time_breakdown" not in deps["audit"].records[-1]
@@ -282,7 +282,7 @@ def _tool_line(ts: float, msg_id: str, *tool_ids: str, sidechain: bool = False) 
     }
 
 
-class Test_툴콜_왕복_수:
+class Test_ToolCallRoundTripCount:
     T0 = 1_800_000_000.0
 
     def _compute(self, tmp_path: Path, lines: list[dict[str, Any]]):
@@ -294,7 +294,7 @@ class Test_툴콜_왕복_수:
             engine_end=self.T0 + 30,
         )
 
-    def test_같은_message_id_의_줄은_한_왕복이다(self, tmp_path: Path) -> None:
+    def test_lines_with_same_message_id_form_one_round_trip(self, tmp_path: Path) -> None:
         t0 = self.T0
         timing = self._compute(tmp_path, [
             {"type": "api-request", "timestamp": _iso(t0 + 1)},
@@ -309,12 +309,12 @@ class Test_툴콜_왕복_수:
             "tool_round_trips": 2, "tool_calls": 3, "tools_per_round_trip": 1.5,
         }
 
-    def test_한_줄에_블록이_둘이어도_툴콜은_블록_수다(self, tmp_path: Path) -> None:
+    def test_two_blocks_on_one_line_still_count_tool_calls_as_the_block_count(self, tmp_path: Path) -> None:
         timing = self._compute(tmp_path, [_tool_line(self.T0 + 2, "msg_A", "a1", "a2", "a3")])
         assert (timing.tool_round_trips, timing.tool_calls) == (1, 3)
         assert timing.tools_per_round_trip == 3.0
 
-    def test_사이드체인은_세지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_count_sidechain(self, tmp_path: Path) -> None:
         t0 = self.T0
         timing = self._compute(tmp_path, [
             _tool_line(t0 + 2, "msg_A", "a1"),
@@ -322,14 +322,14 @@ class Test_툴콜_왕복_수:
         ])
         assert (timing.tool_round_trips, timing.tool_calls) == (1, 1)
 
-    def test_이전_요청의_줄은_세지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_count_lines_of_previous_request(self, tmp_path: Path) -> None:
         timing = self._compute(tmp_path, [
             _tool_line(self.T0 - 500, "msg_OLD", "o1"),
             _tool_line(self.T0 + 2, "msg_A", "a1"),
         ])
         assert (timing.tool_round_trips, timing.tool_calls) == (1, 1)
 
-    def test_툴콜이_없으면_0이고_비율은_null(self, tmp_path: Path) -> None:
+    def test_no_tool_call_gives_0_and_ratio_is_null(self, tmp_path: Path) -> None:
         timing = self._compute(tmp_path, [
             {"type": "assistant", "timestamp": _iso(self.T0 + 2),
              "message": {"id": "msg_A", "content": [{"type": "text", "text": "hi"}]}},
@@ -337,7 +337,7 @@ class Test_툴콜_왕복_수:
         assert (timing.tool_round_trips, timing.tool_calls) == (0, 0)
         assert timing.tools_per_round_trip is None
 
-    def test_세션_기록이_없으면_전부_null(self, tmp_path: Path) -> None:
+    def test_all_null_without_session_record(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(tmp_path / "work", home=tmp_path)
         timing = RequestTimingCalculator(lambda engine: reader).compute(
             engine="claude", session_id="none", start=0, engine_start=1, engine_end=9,
@@ -346,13 +346,13 @@ class Test_툴콜_왕복_수:
             "tool_round_trips": None, "tool_calls": None, "tools_per_round_trip": None,
         }
 
-    def test_message_id_가_없는_줄이_있으면_null(self) -> None:
+    def test_null_when_a_line_has_no_message_id(self) -> None:
         timing = attribute(
             [_ev(5, "tool_use", tool_uses=(("x", "Bash"),))], start=0, engine_start=1, engine_end=9,
         )
         assert timing.tool_round_trips is None and timing.tool_calls is None
 
-    def test_세기가_실패해도_분해와_요청은_계속된다(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_counter_failure_does_not_stop_decomposition_and_request(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import slack_cli_agent.observability.request_timing as module
 
         def boom(window: Any) -> Any:
@@ -363,7 +363,7 @@ class Test_툴콜_왕복_수:
         assert timing.tool_audit_fields()["tool_round_trips"] is None
         assert timing.transcript is True
 
-    def test_파이프라인_기록에_세_필드가_실린다(self, tmp_path: Path) -> None:
+    def test_three_fields_are_carried_in_pipeline_record(self, tmp_path: Path) -> None:
         class _IdReader(_FixedReader):
             def read_timing(self, session_id: str, since_ts: float | None = None) -> list[TimingEvent]:
                 assert since_ts is not None
@@ -376,14 +376,14 @@ class Test_툴콜_왕복_수:
         reader = _IdReader()
         pipeline, deps = build_pipeline(
             responses=[ok_response(session_id="sess-1")], tmp_path=tmp_path,
-            now=Test_파이프라인_기록()._clock(1_700_000_000.0),
+            now=Test_pipeline_record()._clock(1_700_000_000.0),
             request_timing=RequestTimingCalculator(lambda engine: reader),
         )
         pipeline.handle(make_ctx())
         record = deps["audit"].records[-1]
         assert (record["tool_round_trips"], record["tool_calls"], record["tools_per_round_trip"]) == (2, 3, 1.5)
 
-    def test_계산기가_없으면_필드를_넣지_않는다(self, tmp_path: Path) -> None:
+    def test_no_calculator_means_no_field_inserted(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
         assert "tool_round_trips" not in deps["audit"].records[-1]

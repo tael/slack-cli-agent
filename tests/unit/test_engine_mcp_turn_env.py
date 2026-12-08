@@ -28,44 +28,44 @@ _ENGINES: dict[str, Callable[[Profile, RuntimeSettings], Engine]] = {
     "gemini": GeminiEngine,
 }
 
-_게이트 = "WRITE_ENABLED"
+_gate = "WRITE_ENABLED"
 
 
 class TestCanAct:
-    def test_금지된_턴은_행동하지_못한다(self) -> None:
+    def test_prohibited_turn_cannot_act(self) -> None:
         assert ToolSelection.forbid_all().can_act is False
 
-    def test_무제한_턴은_행동한다(self) -> None:
+    def test_an_unlimited_turn_acts(self) -> None:
         assert ToolSelection.unrestricted().can_act is True
 
-    def test_읽기전용_도구만_있으면_행동_아니다(self) -> None:
+    def test_not_an_action_if_only_read_only_tools(self) -> None:
         assert ToolSelection.allow(["Read", "Grep", "Glob"]).can_act is False
 
-    def test_쓰기_도구가_하나라도_있으면_행동_턴(self) -> None:
+    def test_any_write_tool_makes_it_an_action_turn(self) -> None:
         assert ToolSelection.allow(["Read", "Bash"]).can_act is True
 
-    def test_mcp_쓰기도구도_행동_턴으로_센다(self) -> None:
+    def test_mcp_write_tool_also_counts_as_an_action_turn(self) -> None:
         assert ToolSelection.allow(["Read", "mcp__jira__jira_add_comment"]).can_act is True
 
 
 class TestTurnEnvSpec:
     def _spec(self) -> McpServerSpec:
         return McpServerSpec.from_dict(
-            "jira", {"command": "지라", "turn_env": {_게이트: "can_act"}}
+            "jira", {"command": "지라", "turn_env": {_gate: "can_act"}}
         )
 
-    def test_행동_턴이면_게이트를_켠다(self) -> None:
-        assert self._spec().turn_env_for(can_act=True) == {_게이트: "1"}
+    def test_turns_the_gate_on_for_an_action_turn(self) -> None:
+        assert self._spec().turn_env_for(can_act=True) == {_gate: "1"}
 
-    def test_읽기_턴이면_게이트를_빼_버린다(self) -> None:
+    def test_gate_is_removed_when_read_turn(self) -> None:
         # Dropped, not emptied: the server reads "unset" as closed.
         assert self._spec().turn_env_for(can_act=False) == {}
 
-    def test_모르는_맥락키는_로드에서_막는다(self) -> None:
+    def test_an_unknown_context_key_is_blocked_at_load(self) -> None:
         with pytest.raises(ConfigError):
-            McpServerSpec.from_dict("jira", {"command": "지라", "turn_env": {_게이트: "언젠가"}})
+            McpServerSpec.from_dict("jira", {"command": "지라", "turn_env": {_gate: "언젠가"}})
 
-    def test_turn_env_없으면_빈_맵(self) -> None:
+    def test_without_turn_env_it_is_an_empty_map(self) -> None:
         spec = McpServerSpec.from_dict("jira", {"command": "지라"})
         assert spec.turn_env_for(can_act=True) == {}
 
@@ -76,7 +76,7 @@ def _profile(engine_type: str) -> Profile:
         "primary_engine": {"type": engine_type, "binary": f"/usr/bin/{engine_type}", "model": "m"},
         "owner_user_id": "U1",
         "troubleshoot_channel": "C1",
-        "mcp_servers": {"jira": {"command": "지라", "turn_env": {_게이트: "can_act"}}},
+        "mcp_servers": {"jira": {"command": "지라", "turn_env": {_gate: "can_act"}}},
     })
 
 
@@ -90,33 +90,33 @@ def _command(engine_type: str, tools: ToolSelection, workdir: Path) -> str:
         trust_level=TrustLevel.OWNER,
     )
     engine.prepare(request)
-    본문 = " ".join(engine.build_command(request))
+    body = " ".join(engine.build_command(request))
     # agy writes its servers to a file in prepare() rather than the command.
     config = workdir / ".agents" / "mcp_config.json"
     if config.is_file():
-        본문 += " " + config.read_text(encoding="utf-8")
-    return 본문
+        body += " " + config.read_text(encoding="utf-8")
+    return body
 
 
 @pytest.mark.parametrize("engine_type", sorted(_ENGINES))
 class TestTurnEnvWiring:
-    def test_행동_턴이면_명령에_게이트가_실린다(
+    def test_the_gate_is_carried_in_the_command_for_an_action_turn(
         self, engine_type: str, tmp_path: Path
     ) -> None:
         # claude only attaches a server whose name is in the allow list.
-        본문 = _command(
+        body = _command(
             engine_type, ToolSelection.allow(["Read", "Bash", "mcp__jira__search"]), tmp_path
         )
-        assert _게이트 in 본문
+        assert _gate in body
 
-    def test_읽기전용_턴이면_게이트가_빠진다(
+    def test_gate_dropped_if_read_only_turn(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        본문 = _command(engine_type, ToolSelection.allow(["Read", "Grep"]), tmp_path)
-        assert _게이트 not in 본문
+        body = _command(engine_type, ToolSelection.allow(["Read", "Grep"]), tmp_path)
+        assert _gate not in body
 
-    def test_금지된_턴이면_게이트가_빠진다(
+    def test_prohibited_turn_drops_the_gate(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        본문 = _command(engine_type, ToolSelection.forbid_all(), tmp_path)
-        assert _게이트 not in 본문
+        body = _command(engine_type, ToolSelection.forbid_all(), tmp_path)
+        assert _gate not in body

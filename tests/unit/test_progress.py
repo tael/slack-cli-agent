@@ -23,17 +23,17 @@ class TestToolLabelMapper:
     def mapper(self) -> ToolLabelMapper:
         return ToolLabelMapper()
 
-    def test_등록된_접두어는_해당_문구를_돌려준다(self, mapper: ToolLabelMapper) -> None:
+    def test_a_registered_prefix_returns_the_corresponding_phrase(self, mapper: ToolLabelMapper) -> None:
         assert mapper.label_for("Read") == "파일 읽는 중"
         assert mapper.label_for("Bash") == "명령 실행 중"
 
-    def test_mcp_도구는_서버_이름으로_문구를_만든다(self, mapper: ToolLabelMapper) -> None:
+    def test_mcp_tool_builds_the_phrase_from_the_server_name(self, mapper: ToolLabelMapper) -> None:
         assert mapper.label_for("mcp__새서버__무엇") == "새서버 조회 중"
 
-    def test_표에_있는_mcp_서버는_전용_문구를_쓴다(self, mapper: ToolLabelMapper) -> None:
+    def test_mcp_server_in_the_table_uses_its_dedicated_phrase(self, mapper: ToolLabelMapper) -> None:
         assert mapper.label_for("mcp__github__search_code") == "깃헙 코드 보는 중"
 
-    def test_서버_이름을_못_가르면_조회_중으로_돌려준다(self, mapper: ToolLabelMapper) -> None:
+    def test_returns_as_lookup_in_progress_if_server_name_cannot_be_split(self, mapper: ToolLabelMapper) -> None:
         assert mapper.label_for("mcp__") == "조회 중"
 
     @pytest.mark.parametrize(
@@ -63,54 +63,54 @@ class TestToolLabelMapper:
             ("manage_task", "할 일 정리 중"),
         ],
     )
-    def test_코덱스와_제미나이_도구도_같은_문구로_옮긴다(
+    def test_codex_and_gemini_tools_are_translated_with_same_phrase(
         self, mapper: ToolLabelMapper, tool: str, label: str
     ) -> None:
         assert mapper.label_for(tool) == label
 
-    def test_모르는_도구는_기본_문구다(self, mapper: ToolLabelMapper) -> None:
+    def test_an_unknown_tool_gets_the_default_phrase(self, mapper: ToolLabelMapper) -> None:
         assert mapper.label_for("무엇인지모를도구") == "확인하는 중"
 
-    def test_빈_이름도_기본_문구다(self, mapper: ToolLabelMapper) -> None:
+    def test_empty_name_is_also_default_phrase(self, mapper: ToolLabelMapper) -> None:
         assert mapper.label_for("") == "확인하는 중"
 
 
-class Test표에_없는_이름을_남긴다:
+class TestNameNotInTableIsKept:
     """Unknown names silently fall back; report them so a renamed CLI tool gets noticed."""
 
-    def test_표에_없는_이름을_알린다(self) -> None:
-        본것: list[str] = []
-        mapper = ToolLabelMapper(on_unknown=본것.append)
+    def test_reports_names_not_in_the_table(self) -> None:
+        seen_item: list[str] = []
+        mapper = ToolLabelMapper(on_unknown=seen_item.append)
         assert mapper.label_for("모르는도구") == "확인하는 중"
-        assert 본것 == ["모르는도구"]
+        assert seen_item == ["모르는도구"]
 
-    def test_같은_이름은_한_번만_알린다(self) -> None:
+    def test_same_name_is_notified_once(self) -> None:
         """Progress display runs several times per request; recording each would flood the ledger."""
-        본것: list[str] = []
-        mapper = ToolLabelMapper(on_unknown=본것.append)
+        seen_item: list[str] = []
+        mapper = ToolLabelMapper(on_unknown=seen_item.append)
         for _ in range(5):
             mapper.label_for("모르는도구")
         mapper.label_for("또모르는도구")
-        assert 본것 == ["모르는도구", "또모르는도구"]
+        assert seen_item == ["모르는도구", "또모르는도구"]
 
-    def test_표에_있는_이름은_안_알린다(self) -> None:
-        본것: list[str] = []
-        mapper = ToolLabelMapper(on_unknown=본것.append)
+    def test_does_not_report_names_in_the_table(self) -> None:
+        seen_item: list[str] = []
+        mapper = ToolLabelMapper(on_unknown=seen_item.append)
         mapper.label_for("Read")
         mapper.label_for("command_execution")
-        assert 본것 == []
+        assert seen_item == []
 
-    def test_빈_이름은_안_알린다(self) -> None:
-        본것: list[str] = []
-        mapper = ToolLabelMapper(on_unknown=본것.append)
+    def test_empty_name_is_not_notified(self) -> None:
+        seen_item: list[str] = []
+        mapper = ToolLabelMapper(on_unknown=seen_item.append)
         mapper.label_for("")
-        assert 본것 == []
+        assert seen_item == []
 
-    def test_모르는_mcp_서버는_안_알린다(self) -> None:
-        본것: list[str] = []
-        mapper = ToolLabelMapper(on_unknown=본것.append)
+    def test_an_unknown_mcp_server_is_not_notified(self) -> None:
+        seen_item: list[str] = []
+        mapper = ToolLabelMapper(on_unknown=seen_item.append)
         assert mapper.label_for("mcp__새서버__무엇") == "새서버 조회 중"
-        assert 본것 == []
+        assert seen_item == []
 
 
 class TestProgressLogReader:
@@ -120,7 +120,7 @@ class TestProgressLogReader:
             encoding="utf-8",
         )
 
-    def test_ASCII가_아닌_줄_뒤도_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_past_non_ascii_line(self, tmp_path: Path) -> None:
         """Counting offsets in characters but advancing in bytes runs ahead and cuts the
         tail. Names not in the table are used as is, so non-ASCII names can appear any time.
         """
@@ -131,24 +131,24 @@ class TestProgressLogReader:
         self._write_lines(log_path, ["한글도구", "Bash"])
         assert reader.read_new_labels(log_path) == ["명령 실행 중"]
 
-    def test_파일이_없으면_빈_목록이다(self, tmp_path: Path) -> None:
+    def test_missing_file_gives_empty_list(self, tmp_path: Path) -> None:
         reader = ProgressLogReader()
         assert reader.read_new_labels(tmp_path / "없음.log") == []
 
-    def test_새_줄만큼만_단계_문구로_바뀐다(self, tmp_path: Path) -> None:
+    def test_changes_to_step_phrase_only_by_new_lines(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s1.log"
         self._write_lines(log_path, ["Read", "Bash"])
         reader = ProgressLogReader()
         assert reader.read_new_labels(log_path) == ["파일 읽는 중", "명령 실행 중"]
         assert reader.read_new_labels(log_path) == []
 
-    def test_연달아_같은_단계는_하나로_줄인다(self, tmp_path: Path) -> None:
+    def test_consecutive_identical_steps_are_collapsed_into_one(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s1.log"
         self._write_lines(log_path, ["Read", "Read", "Bash", "Bash", "Read"])
         reader = ProgressLogReader()
         assert reader.read_new_labels(log_path) == ["파일 읽는 중", "명령 실행 중", "파일 읽는 중"]
 
-    def test_이전_틱의_마지막_단계와_같아도_줄인다(self, tmp_path: Path) -> None:
+    def test_trims_even_if_same_as_last_step_of_previous_tick(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s1.log"
         self._write_lines(log_path, ["Read"])
         reader = ProgressLogReader()
@@ -157,7 +157,7 @@ class TestProgressLogReader:
             f.write(json.dumps({"tool": "Read"}) + "\n")
         assert reader.read_new_labels(log_path) == []
 
-    def test_잘린_마지막_줄은_다음_틱으로_미룬다(self, tmp_path: Path) -> None:
+    def test_defers_truncated_last_line_to_next_tick(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s1.log"
         log_path.write_text(json.dumps({"tool": "Read"}) + "\n", encoding="utf-8")
         reader = ProgressLogReader()
@@ -169,7 +169,7 @@ class TestProgressLogReader:
             f.write('sh"}\n')
         assert reader.read_new_labels(log_path) == ["명령 실행 중"]
 
-    def test_reset하면_오프셋과_마지막_단계가_초기화된다(self, tmp_path: Path) -> None:
+    def test_reset_initializes_the_offset_and_the_last_step(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s1.log"
         self._write_lines(log_path, ["Read"])
         reader = ProgressLogReader()
@@ -177,7 +177,7 @@ class TestProgressLogReader:
         reader.reset()
         assert reader.read_new_labels(log_path) == ["파일 읽는 중"]
 
-    def test_깨진_줄은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_broken_lines_are_skipped(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s1.log"
         log_path.write_text("이건 json이 아니다\n" + json.dumps({"tool": "Read"}) + "\n",
                              encoding="utf-8")
@@ -195,14 +195,14 @@ class TestProgressTracker:
         settings = RuntimeSettings(progress_idle_sec=45)
         return ProgressTracker(settings, now=lambda: clock["now"])
 
-    def test_start는_시작_문구를_돌려준다(self, tracker: ProgressTracker) -> None:
+    def test_start_returns_the_start_phrase(self, tracker: ProgressTracker) -> None:
         assert tracker.start() == START_TEXT
 
-    def test_로그_경로가_없으면_새_단계가_없다(self, tracker: ProgressTracker) -> None:
+    def test_without_a_log_path_there_is_no_new_step(self, tracker: ProgressTracker) -> None:
         tracker.start()
         assert tracker.poll(None) == []
 
-    def test_새_단계가_있으면_그대로_돌려준다(
+    def test_returns_new_step_as_is_if_present(
         self, tracker: ProgressTracker, tmp_path: Path
     ) -> None:
         tracker.start()
@@ -210,14 +210,14 @@ class TestProgressTracker:
         log_path.write_text(json.dumps({"tool": "Bash"}) + "\n", encoding="utf-8")
         assert tracker.poll(log_path) == ["명령 실행 중"]
 
-    def test_유휴_시간을_넘기지_않으면_아무것도_안_낸다(
+    def test_emits_nothing_when_idle_time_not_exceeded(
         self, tracker: ProgressTracker, clock: dict, tmp_path: Path
     ) -> None:
         tracker.start()
         clock["now"] += 10
         assert tracker.poll(tmp_path / "없음.log") == []
 
-    def test_유휴_시간을_넘기면_한_줄만_낸다(
+    def test_emits_one_line_when_idle_time_exceeded(
         self, tracker: ProgressTracker, clock: dict, tmp_path: Path
     ) -> None:
         tracker.start()
@@ -226,10 +226,10 @@ class TestProgressTracker:
         clock["now"] += 1
         assert tracker.poll(tmp_path / "없음.log") == []
 
-    def test_start_전에는_poll해도_아무것도_안_낸다(self, tracker: ProgressTracker) -> None:
+    def test_before_start_poll_outputs_nothing(self, tracker: ProgressTracker) -> None:
         assert tracker.poll(None) == []
 
-    def test_새_요청_시작하면_이전_로그_읽기_위치가_초기화된다(
+    def test_starting_new_request_resets_previous_log_read_position(
         self, tracker: ProgressTracker, tmp_path: Path
     ) -> None:
         log_path = tmp_path / "s1.log"
@@ -241,36 +241,36 @@ class TestProgressTracker:
 
 
 class TestChannelProgressEnabled:
-    def test_설정이_없으면_켜짐이다(self) -> None:
+    def test_on_without_config(self) -> None:
         assert channel_progress_enabled(None) is True
 
-    def test_progress_키가_없으면_켜짐이다(self) -> None:
+    def test_missing_progress_key_is_on(self) -> None:
         config = ChannelConfig.from_dict("C1", {})
         assert channel_progress_enabled(config) is True
 
-    def test_progress_참이면_켜짐이다(self) -> None:
+    def test_progress_true_is_on(self) -> None:
         config = ChannelConfig.from_dict("C1", {"progress": True})
         assert channel_progress_enabled(config) is True
 
-    def test_progress_거짓이면_꺼짐이다(self) -> None:
+    def test_progress_false_is_off(self) -> None:
         config = ChannelConfig.from_dict("C1", {"progress": False})
         assert channel_progress_enabled(config) is False
 
 
-class Test진행_표시는_기본으로_켠다:
+class TestProgressDisplayOnByDefault:
     """Opt-in left long tasks with no indicator, so the default must be on."""
 
-    def test_아무것도_안_적으면_켜진다(self) -> None:
+    def test_writing_nothing_turns_it_on(self) -> None:
         from slack_cli_agent.config.channel import ChannelConfig
 
         assert ChannelConfig(channel_id="C1").progress is True
 
-    def test_등록_안_된_채널도_켜진다(self) -> None:
+    def test_an_unregistered_channel_is_also_turned_on(self) -> None:
         from slack_cli_agent.observability.progress import channel_progress_enabled
 
         assert channel_progress_enabled(None) is True
 
-    def test_끄려면_명시해야_한다(self) -> None:
+    def test_turning_off_requires_being_explicit(self) -> None:
         from slack_cli_agent.config.channel import ChannelConfig
         from slack_cli_agent.observability.progress import channel_progress_enabled
 

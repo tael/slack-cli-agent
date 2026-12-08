@@ -15,7 +15,7 @@ def _clock_at(stamp: datetime):
     return lambda: stamp
 
 
-def test_record가_원본과_같은_형식으로_기록한다(tmp_path: Path) -> None:
+def test_record_records_in_the_same_form_as_the_source(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 15, 30, tzinfo=KST)))
 
     path = archive.record(
@@ -41,7 +41,7 @@ def test_record가_원본과_같은_형식으로_기록한다(tmp_path: Path) ->
     )
 
 
-def test_record가_실패를_실패로_표시한다(tmp_path: Path) -> None:
+def test_record_marks_a_failure_as_a_failure(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 9, 5, tzinfo=KST)))
 
     path = archive.record(
@@ -61,7 +61,7 @@ def test_record가_실패를_실패로_표시한다(tmp_path: Path) -> None:
     assert "None" not in text
 
 
-def test_record가_같은_날_같은_파일에_이어붙인다(tmp_path: Path) -> None:
+def test_record_appends_to_the_same_file_on_the_same_day(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 10, 0, tzinfo=KST)))
 
     archive.record(
@@ -79,7 +79,7 @@ def test_record가_같은_날_같은_파일에_이어붙인다(tmp_path: Path) -
     assert "두번째" in text
 
 
-def test_read_day가_채널별_전문을_돌려준다(tmp_path: Path) -> None:
+def test_read_day_returns_full_text_per_channel(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 10, 0, tzinfo=KST)))
     archive.record(
         channel_slug="dm", user="U1", thread_ts="1.1", question="q1", body="b1",
@@ -97,13 +97,13 @@ def test_read_day가_채널별_전문을_돌려준다(tmp_path: Path) -> None:
     assert "q2" in result["general"]
 
 
-def test_read_day는_디렉터리가_없으면_빈_매핑이다(tmp_path: Path) -> None:
+def test_read_day_gives_an_empty_mapping_when_the_directory_is_missing(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 10, 0, tzinfo=KST)))
 
     assert archive.read_day("2026-09-14").texts == {}
 
 
-def test_read_day는_그날_파일이_없는_채널을_빈_매핑으로_돌려준다(tmp_path: Path) -> None:
+def test_read_day_returns_an_empty_mapping_for_a_channel_without_that_days_file(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 10, 0, tzinfo=KST)))
     archive.record(
         channel_slug="dm", user="U1", thread_ts="1.1", question="q1", body="b1",
@@ -113,7 +113,7 @@ def test_read_day는_그날_파일이_없는_채널을_빈_매핑으로_돌려�
     assert archive.read_day("2026-09-15").texts == {}
 
 
-def test_read_day는_읽기_실패한_파일이_있어도_나머지를_읽는다(tmp_path: Path) -> None:
+def test_read_day_reads_the_rest_even_if_a_file_failed_reading(tmp_path: Path) -> None:
     archive = ResponseArchive(tmp_path, clock=_clock_at(datetime(2026, 9, 14, 10, 0, tzinfo=KST)))
     archive.record(
         channel_slug="dm", user="U1", thread_ts="1.1", question="q1", body="b1",
@@ -129,7 +129,7 @@ def test_read_day는_읽기_실패한_파일이_있어도_나머지를_읽는다
     assert "broken" not in result
 
 
-def test_thread_timestamps가_중복없이_등장순서대로_뽑는다() -> None:
+def test_thread_timestamps_extracts_without_duplicates_in_order_of_appearance() -> None:
     text = (
         "## 10:00 KST · 성공\n\n- 스레드 : 1700000000.000100\n\n"
         "## 10:05 KST · 성공\n\n- 스레드 : 1700000001.000200\n\n"
@@ -141,22 +141,22 @@ def test_thread_timestamps가_중복없이_등장순서대로_뽑는다() -> Non
     assert result == ("1700000000.000100", "1700000001.000200")
 
 
-def test_thread_timestamps는_스레드_표시가_없으면_빈_튜플이다() -> None:
+def test_thread_timestamps_is_an_empty_tuple_without_a_thread_display_mark() -> None:
     assert ResponseArchive.thread_timestamps("아무 내용도 없다") == ()
 
 
-def test_clock에_기본값이_없다() -> None:
+def test_clock_has_no_default_value() -> None:
     with pytest.raises(TypeError):
         ResponseArchive(Path("/tmp/whatever"))  # type: ignore[call-arg]
 
 
-def _아카이브(root: Path) -> ResponseArchive:
+def _archive(root: Path) -> ResponseArchive:
     return ResponseArchive(root, clock=_clock_at(datetime(2026, 9, 14, 10, 0, tzinfo=KST)))
 
 
-def test_읽기_실패한_채널을_따로_알려준다(tmp_path: Path) -> None:
+def test_separately_reports_channel_with_read_failure(tmp_path: Path) -> None:
     """A skipped channel must be distinguishable from one with no records, or its retry state gets cleared."""
-    archive = _아카이브(tmp_path)
+    archive = _archive(tmp_path)
     for name in ("공지", "잡담"):
         path = tmp_path / name / "2026-09-14.md"
         path.parent.mkdir(parents=True)
@@ -168,35 +168,35 @@ def test_읽기_실패한_채널을_따로_알려준다(tmp_path: Path) -> None:
         (tmp_path / "잡담" / "2026-09-14.md").chmod(0o644)
 
 
-def test_읽기_실패가_없으면_빈_집합이다(tmp_path: Path) -> None:
-    archive = _아카이브(tmp_path)
+def test_empty_set_when_no_read_failure(tmp_path: Path) -> None:
+    archive = _archive(tmp_path)
     path = tmp_path / "공지" / "2026-09-14.md"
     path.parent.mkdir(parents=True)
     path.write_text("본문")
     assert archive.read_day("2026-09-14").unreadable == frozenset()
 
 
-def test_디렉터리가_없으면_빈_집합이다(tmp_path: Path) -> None:
-    assert _아카이브(tmp_path / "없음").read_day("2026-09-14").unreadable == frozenset()
+def test_a_missing_directory_gives_an_empty_set(tmp_path: Path) -> None:
+    assert _archive(tmp_path / "없음").read_day("2026-09-14").unreadable == frozenset()
 
 
-def test_인코딩이_깨진_파일도_읽기_실패로_센다(tmp_path: Path) -> None:
+def test_file_with_broken_encoding_also_counts_as_read_failure(tmp_path: Path) -> None:
     """Catching only OSError would let UnicodeDecodeError abort the batch."""
-    archive = _아카이브(tmp_path)
+    archive = _archive(tmp_path)
     path = tmp_path / "잡담" / "2026-09-14.md"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"\xff\xfe\x00\x81")
-    읽음 = archive.read_day("2026-09-14")
-    assert 읽음.unreadable == frozenset({"잡담"})
-    assert 읽음.texts == {}
+    read_state = archive.read_day("2026-09-14")
+    assert read_state.unreadable == frozenset({"잡담"})
+    assert read_state.texts == {}
 
 
-def test_한_번_읽어_본문과_실패를_함께_돌려준다(tmp_path: Path) -> None:
+def test_reads_once_and_returns_the_body_and_the_failure_together(tmp_path: Path) -> None:
     """Scanning twice could disagree if a file is repaired in between."""
-    archive = _아카이브(tmp_path)
+    archive = _archive(tmp_path)
     path = tmp_path / "공지" / "2026-09-14.md"
     path.parent.mkdir(parents=True)
     path.write_text("본문")
-    읽음 = archive.read_day("2026-09-14")
-    assert 읽음.texts == {"공지": "본문"}
-    assert 읽음.unreadable == frozenset()
+    read_state = archive.read_day("2026-09-14")
+    assert read_state.texts == {"공지": "본문"}
+    assert read_state.unreadable == frozenset()

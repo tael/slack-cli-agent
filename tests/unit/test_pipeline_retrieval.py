@@ -84,7 +84,7 @@ def _dm(**kw: Any):
 
 
 class TestTier:
-    def test_소유자_전권_턴에서만_검색한다(self, vault: Path, spy: _Spy) -> None:
+    def test_searches_only_in_owner_full_authority_turn(self, vault: Path, spy: _Spy) -> None:
         pipeline, parts = _build(vault, [ok_response()] * 3)
         pipeline.handle(make_ctx(channel="C1", user="UOWNER", text="정산 배치 실패 재처리"))
         pipeline.handle(make_ctx(channel="C1", user="U_OTHER", text="정산 배치 실패 재처리"))
@@ -93,14 +93,14 @@ class TestTier:
         assert spy.calls == 1
         assert [HEADER_TEXT in c.prompt for c in parts["runner"].calls] == [False, False, True]
 
-    def test_질의는_이번_요청_문장이다(self, vault: Path, spy: _Spy) -> None:
+    def test_the_query_is_this_requests_sentence(self, vault: Path, spy: _Spy) -> None:
         pipeline, _ = _build(vault, [ok_response()])
         pipeline.handle(_dm())
         assert spy.queries == ["정산 배치 실패 재처리"]
 
 
 class TestOnce:
-    def test_새_세션_재시도에도_검색은_한_번이고_발췌는_다시_실린다(self, vault: Path, spy: _Spy) -> None:
+    def test_new_session_retry_searches_once_and_excerpt_is_loaded_again(self, vault: Path, spy: _Spy) -> None:
         pipeline, parts = _build(vault, [fail_response("nonzero_exit"), ok_response()])
         pipeline.handle(_dm())
         first, retry = parts["runner"].calls
@@ -110,23 +110,23 @@ class TestOnce:
 
 
 class TestOff:
-    def test_꺼져_있으면_검색하지_않는다(self, vault: Path, spy: _Spy) -> None:
+    def test_when_off_it_does_not_search(self, vault: Path, spy: _Spy) -> None:
         pipeline, parts = _build(vault, [ok_response()], enabled=False)
         pipeline.handle(_dm())
         assert spy.calls == 0
         assert "retrieval_count" not in parts["runner"].calls[0].budget_report
 
-    def test_바이트_상한이_0_이하면_검색하지_않는다(self, vault: Path, spy: _Spy) -> None:
+    def test_if_the_byte_limit_is_0_or_less_it_does_not_search(self, vault: Path, spy: _Spy) -> None:
         pipeline, _ = _build(vault, [ok_response()], max_bytes=0)
         pipeline.handle(_dm())
         assert spy.calls == 0
 
-    def test_설정이_없으면_검색하지_않는다(self, spy: _Spy) -> None:
+    def test_no_search_without_config(self, spy: _Spy) -> None:
         pipeline, _ = build_pipeline(responses=[ok_response()], composer=_HeaderComposer())
         pipeline.handle(_dm())
         assert spy.calls == 0
 
-    def test_설정_기본값은_꺼짐이다(self) -> None:
+    def test_config_default_is_turned_off(self) -> None:
         assert RuntimeSettings().retrieval_config().enabled is False
         assert retrieval_config_from({"enabled": "true"}).enabled is False
         cfg = retrieval_config_from({"enabled": True, "max_bytes": 900, "top_k": 2, "min_score": 0.5})
@@ -134,7 +134,7 @@ class TestOff:
 
 
 class TestDedup:
-    def test_같은_세션의_다음_턴은_이미_실은_경로를_빼고_리셋하면_다시_싣는다(
+    def test_next_turn_of_same_session_omits_already_loaded_paths_and_reload_after_reset(
         self, vault: Path, spy: _Spy,
     ) -> None:
         composer = _HeaderComposer()
@@ -151,7 +151,7 @@ class TestDedup:
         assert third.resume is False
         assert BODY in third.prompt
 
-    def test_지침에_이미_실린_지식_문서는_뺀다(self, vault: Path, spy: _Spy) -> None:
+    def test_knowledge_documents_already_in_the_guideline_are_excluded(self, vault: Path, spy: _Spy) -> None:
         composer = _HeaderComposer(known=(str(vault / NOTE),))
         pipeline, parts = _build(vault, [ok_response()], composer=composer)
         pipeline.handle(_dm())
@@ -159,7 +159,7 @@ class TestDedup:
 
 
 class TestAudit:
-    def test_감사_항목은_크기와_개수만_담는다(self, vault: Path, spy: _Spy) -> None:
+    def test_audit_item_carries_only_size_and_count(self, vault: Path, spy: _Spy) -> None:
         pipeline, parts = _build(vault, [ok_response()])
         pipeline.handle(_dm())
         report = parts["runner"].calls[0].budget_report
@@ -182,7 +182,7 @@ class TestRealComposer:
         base.update(kw)
         return CompositionContext(**base)
 
-    def test_헤더에_발췌가_실리고_계획_입력에서_정확히_벗겨진다(self, tmp_path: Path) -> None:
+    def test_header_carries_the_excerpt_and_it_is_stripped_exactly_from_the_plan_input(self, tmp_path: Path) -> None:
         profile = write_profile(tmp_path)
         app = Application(profile, FakeSlackClient())
         composer = app._composer()
@@ -193,7 +193,7 @@ class TestRealComposer:
         assert strip_request_header(header + "\n\n" + conversation) == conversation
         app.close()
 
-    def test_발췌가_있어도_지문과_시스템_지침은_같다(self, tmp_path: Path) -> None:
+    def test_even_with_an_excerpt_the_fingerprint_and_system_guideline_are_the_same(self, tmp_path: Path) -> None:
         profile = write_profile(tmp_path)
         app = Application(profile, FakeSlackClient())
         composer = app._composer()

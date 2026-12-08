@@ -30,16 +30,16 @@ def make_task(**overrides) -> FormatReviewTask:
     return FormatReviewTask(**kwargs)
 
 
-class Test클래스변수:
-    def test_log_name은format_review이다(self) -> None:
+class TestClassVariables:
+    def test_log_name_is_format_review(self) -> None:
         assert FormatReviewTask.log_name == "format_review"
 
-    def test_구분선없어도재시도하지않는다(self) -> None:
+    def test_does_not_retry_without_divider(self) -> None:
         assert make_task().retry_on_missing_split() is False
 
 
-class Test프롬프트:
-    def test_리치채널표기를담는다(self) -> None:
+class TestPrompt:
+    def test_it_carries_the_rich_channel_notation(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         prompt = task.build_prompt(
@@ -51,7 +51,7 @@ class Test프롬프트:
         assert "/persona" in prompt
         assert "/venv/bin/python -m slack_cli_agent.cli rewrite --profile example --channel C1 --update 1.1" in prompt
 
-    def test_원문기록이없으면교정명령을주지않는다(self) -> None:
+    def test_no_original_text_record_gives_no_correction_command(self) -> None:
         """Without a record the body is a one-line notification preview; running --update with that erases the body."""
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
@@ -59,7 +59,7 @@ class Test프롬프트:
         assert "--update" not in prompt
         assert "원 메시지를 고치지 않는다" in prompt
 
-    def test_원문기록이있으면기록answer로교정한다(self) -> None:
+    def test_with_original_text_record_corrects_using_record_answer(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         record = {"answer": "| 표 | 원문 |\n|---|---|\n| a | b |"}
@@ -68,7 +68,7 @@ class Test프롬프트:
         assert "미리보기" not in prompt.split("===== 지목한 답변 원문 =====")[1].split("===== 답변 끝")[0]
         assert "--channel C1 --update 1.1" in prompt
 
-    def test_여러조각으로나간답이면교정명령을주지않는다(self) -> None:
+    def test_response_sent_in_multiple_fragments_gives_no_correction_command(self) -> None:
         """Writing the whole corrected answer into one piece duplicates the first piece and breaks the thread."""
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.2", by_user="U1", channel_name="회의방", rich=True)
@@ -78,22 +78,22 @@ class Test프롬프트:
         assert "긴 답 전체" in prompt
         assert "2개 메시지" in prompt
 
-    def test_한조각답은교정명령을준다(self) -> None:
+    def test_one_fragment_answer_gives_a_correction_command(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         record = {"answer": "짧은 답", "answer_ts": "1.1", "answer_parts": ["1.1"]}
         prompt = task.build_prompt(target, transcript="", flagged="미리보기", question="", record=record)
         assert "--channel C1 --update 1.1" in prompt
 
-    def test_평문채널표기를담는다(self) -> None:
+    def test_carries_plain_channel_notation(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=False)
         prompt = task.build_prompt(target, transcript="", flagged="답변", question="")
         assert "평문" in prompt
 
 
-class Test머리말:
-    def test_실행기록이있으면표기행을함께보인다(self) -> None:
+class TestHeader:
+    def test_shows_notation_row_too_when_execution_record_exists(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         record = {"model": "opus", "effort": "high", "elapsed": 3.0}
@@ -102,7 +102,7 @@ class Test머리말:
         assert "리치" in header
         assert "opus / high" in header
 
-    def test_실행기록이없으면못찾았다고적는다(self) -> None:
+    def test_says_not_found_when_no_execution_record(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         header = task.build_header(target, None, "")
@@ -110,7 +110,7 @@ class Test머리말:
         # # The notation is this check's criterion, so it is included whether or not an execution record exists.
         assert "리치" in header
 
-    def test_요청자를표안에한형태로보인다(self) -> None:
+    def test_shows_requester_in_one_shape_in_table(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         header = task.build_header(target, {"model": "opus", "effort": "high"}, "https://slack/x")
@@ -131,7 +131,7 @@ class FakeRewriter:
         return ["markdown"]
 
 
-def _비소유자_대상(**overrides: Any) -> ReviewTarget:
+def _non_owner_target(**overrides: Any) -> ReviewTarget:
     from slack_cli_agent.auth.principal import Principal, TrustLevel
 
     requester = Principal(user_id="U2", channel="C1", trust=TrustLevel.TRUSTED, is_direct_message=False)
@@ -143,7 +143,7 @@ def _비소유자_대상(**overrides: Any) -> ReviewTarget:
     return ReviewTarget(**kwargs)
 
 
-class Test비소유자_교정:
+class TestNonOwnerCorrection:
     """A non-owner format check does not run commands. Putting the corrected text in the
     report fixes only the one message the bot points at.
 
@@ -152,68 +152,68 @@ class Test비소유자_교정:
     directory. With no write tool, the corrected-text file could not be created either.
     """
 
-    _기록: ClassVar[dict[str, str]] = {"answer": "| 표 | 원문 |\n|---|---|\n| a | b |"}
+    _record: ClassVar[dict[str, str]] = {"answer": "| 표 | 원문 |\n|---|---|\n| a | b |"}
 
-    def test_프롬프트에_교정_명령을_주지_않는다(self) -> None:
+    def test_does_not_give_a_correction_command_in_the_prompt(self) -> None:
         task = make_task(rewriter=FakeRewriter())
         prompt = task.build_prompt(
-            _비소유자_대상(), transcript="", flagged="미리보기", question="", record=self._기록,
+            _non_owner_target(), transcript="", flagged="미리보기", question="", record=self._record,
         )
         assert "slack_cli_agent.cli rewrite" not in prompt
         assert "--update" not in prompt
         assert "===== 교정본 =====" in prompt
         assert "명령을 실행하지 않는다" in prompt
 
-    def test_교정본을_지목한_메시지_1건에만_쓴다(self) -> None:
+    def test_corrected_copy_applies_only_to_the_one_message_it_points_at(self) -> None:
         rewriter = FakeRewriter()
         task = make_task(rewriter=rewriter)
         body = (
             "## 위반\n- 표 앞 빈 줄\n\n## 교정했습니다\n"
             "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====\n===상세===상세"
         )
-        out = task.finish_body(_비소유자_대상(), body, self._기록)
+        out = task.finish_body(_non_owner_target(), body, self._record)
         assert rewriter.calls == [("C1", "1.1", "고친 본문", True)]
         assert "고친 본문" not in out
         assert "===== 교정본" not in out
         assert "원 메시지를 고쳤습니다" in out
         assert out.endswith("===상세===상세")
 
-    def test_여러_조각_답이면_교정본이_있어도_고치지_않는다(self) -> None:
+    def test_multi_fragment_response_is_not_fixed_even_with_corrected_copy(self) -> None:
         rewriter = FakeRewriter()
         task = make_task(rewriter=rewriter)
         record = {"answer": "긴 답", "answer_parts": ["1", "2"]}
         out = task.finish_body(
-            _비소유자_대상(), "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====", record,
+            _non_owner_target(), "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====", record,
         )
         assert rewriter.calls == []
         assert "고친 본문" not in out
 
-    def test_원문기록이_없으면_고치지_않는다(self) -> None:
+    def test_no_original_text_record_means_no_fix(self) -> None:
         rewriter = FakeRewriter()
         task = make_task(rewriter=rewriter)
-        task.finish_body(_비소유자_대상(), "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====", None)
+        task.finish_body(_non_owner_target(), "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====", None)
         assert rewriter.calls == []
 
-    def test_갱신이_실패하면_실패를_적는다(self) -> None:
+    def test_failed_update_writes_failure(self) -> None:
         task = make_task(rewriter=FakeRewriter(fail=RuntimeError("chat.update 거부")))
         out = task.finish_body(
-            _비소유자_대상(), "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====", self._기록,
+            _non_owner_target(), "===== 교정본 =====\n고친 본문\n===== 교정본 끝 =====", self._record,
         )
         assert "고치지 못했습니다" in out
         assert "chat.update 거부" in out
 
-    def test_교정본이_없으면_본문을_그대로_둔다(self) -> None:
+    def test_leaves_body_as_is_without_corrected_copy(self) -> None:
         rewriter = FakeRewriter()
         task = make_task(rewriter=rewriter)
-        assert task.finish_body(_비소유자_대상(), "위반 없음", self._기록) == "위반 없음"
+        assert task.finish_body(_non_owner_target(), "위반 없음", self._record) == "위반 없음"
         assert rewriter.calls == []
 
-    def test_소유자_턴은_봇이_고치지_않는다(self) -> None:
+    def test_bot_does_not_fix_owner_turn(self) -> None:
         rewriter = FakeRewriter()
         task = make_task(rewriter=rewriter)
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         body = "===== 교정본 =====\n고친 본문\n===== 교정본 끝 ====="
-        assert task.finish_body(target, body, self._기록) == body
+        assert task.finish_body(target, body, self._record) == body
         assert rewriter.calls == []
-        prompt = task.build_prompt(target, transcript="", flagged="x", question="", record=self._기록)
+        prompt = task.build_prompt(target, transcript="", flagged="x", question="", record=self._record)
         assert "--channel C1 --update 1.1" in prompt

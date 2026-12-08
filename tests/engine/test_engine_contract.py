@@ -204,50 +204,50 @@ class _FakeCompleted:
 
 @pytest.mark.parametrize("fx", _fixture_params())
 class TestEngineContract:
-    def test_로그인_만료_문구와_안내를_댄다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_the_login_expiry_phrase_and_guidance_are_supplied(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         assert engine.AUTH_FAILURE_MARKERS, fx.id
         assert "로그인" in engine.AUTH_FAILURE_NOTE, fx.id
 
-    def test_재개_여부가_실제로_다른_명령을_만든다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_resumption_flag_actually_makes_different_command(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         cmd_new = engine.build_command(_request(resume=False))
         cmd_resume = engine.build_command(_request(resume=True))
         assert cmd_new != cmd_resume
 
-    def test_재개_세션은_세션_id를_명령에_담는다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_resumption_session_puts_session_id_in_command(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(_request(resume=True, session_id="고유-세션-id-값"))
         assert "고유-세션-id-값" in _joined(cmd)
 
-    def test_재개_전용_토큰은_resume일때만_나온다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_resumption_only_token_appears_only_on_resume(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         cmd_new = engine.build_command(_request(resume=False))
         cmd_resume = engine.build_command(_request(resume=True))
         assert fx.resume_token in cmd_resume
         assert fx.resume_token not in cmd_new
 
-    def test_시스템_프롬프트는_새_세션_명령에_실린다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_system_prompt_goes_into_new_session_command(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(_request(resume=False, system_prompt="고유한-지침-문구"))
         assert "고유한-지침-문구" in _joined(cmd)
 
-    def test_재개_세션의_시스템_프롬프트_반영_여부는_엔진_설계대로다(
+    def test_whether_resumption_session_system_prompt_is_reflected_follows_engine_design(
         self, fx: EngineFixture, tmp_path: Path
     ) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(_request(resume=True, system_prompt="고유한-지침-문구"))
         assert ("고유한-지침-문구" in _joined(cmd)) == fx.resend_system_prompt_on_resume
 
-    def test_재개_턴의_시스템_지침은_그_턴의_값이다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_system_guideline_of_resumption_turn_is_that_turns_value(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
-        앞턴 = engine.build_command(_request(resume=True, system_prompt="앞턴-지침-문구"))
-        뒤턴 = engine.build_command(_request(resume=True, system_prompt="뒤턴-지침-문구"))
-        assert "뒤턴-지침-문구" in _joined(뒤턴)
-        assert "앞턴-지침-문구" not in _joined(뒤턴)
-        assert 앞턴 != 뒤턴
+        earlier_turn = engine.build_command(_request(resume=True, system_prompt="앞턴-지침-문구"))
+        later_turn = engine.build_command(_request(resume=True, system_prompt="뒤턴-지침-문구"))
+        assert "뒤턴-지침-문구" in _joined(later_turn)
+        assert "앞턴-지침-문구" not in _joined(later_turn)
+        assert earlier_turn != later_turn
 
-    def test_작업_디렉터리는_실행기가_그대로_넘긴다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_executor_passes_working_directory_as_is(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         seen: dict[str, Any] = {}
 
@@ -260,7 +260,7 @@ class TestEngineContract:
         runner.run(engine, _request(workdir=workdir))
         assert seen["cwd"] == str(workdir)
 
-    def test_읽기_허용_경로가_명령에_반영된다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_read_allowed_path_is_reflected_in_command(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         dirs = (Path("/tmp/read-only-a-고유"), Path("/tmp/read-only-b-고유"))
         cmd = engine.build_command(_request(resume=False, readable_dirs=dirs))
@@ -268,23 +268,23 @@ class TestEngineContract:
         assert "/tmp/read-only-a-고유" in joined
         assert "/tmp/read-only-b-고유" in joined
 
-    def test_모델이_명령에_반영된다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_the_model_is_reflected_in_the_command(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         cmd = engine.build_command(_request(model="고유-모델-이름-9"))
         assert "고유-모델-이름-9" in _joined(cmd)
 
-    def test_effort가_명령에_반영된다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_effort_reflected_in_command(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         value = engine.supported_efforts[-1]
         cmd = engine.build_command(_request(effort=value))
         assert value in _joined(cmd)
 
-    def test_effort가_비어도_명령에_유효한_값이_실린다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_valid_value_in_command_even_when_effort_empty(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         assert engine.resolve_effort(_request(effort="")) == DEFAULT_EFFORT
         assert DEFAULT_EFFORT in _joined(engine.build_command(_request(effort="")))
 
-    def test_못_받는_effort는_그_엔진이_받는_값으로_내려간다(
+    def test_an_effort_it_cannot_accept_drops_to_a_value_that_engine_accepts(
         self, fx: EngineFixture, tmp_path: Path
     ) -> None:
         """The top ladder value is rejected by some engines (agy rejects xhigh), yet the
@@ -296,13 +296,13 @@ class TestEngineContract:
             assert resolved in engine.supported_efforts, f"{fx.id}: {value}"
             assert resolved in _joined(engine.build_command(_request(effort=value)))
 
-    def test_usage_매핑이_엔진_고유_출력에서_올바로_들어간다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_usage_mapping_from_engine_specific_output(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         stdout, stderr, returncode = fx.build_stdout(fx.native_usage)
         resp = engine.parse(stdout, stderr, returncode)
         assert resp.usage == fx.expected_usage
 
-    def test_응답에_실행한_엔진_이름이_박힌다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_response_carries_name_of_engine_that_ran(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
 
         def fake_run(cmd: list[str], cwd: str, timeout: float, **_: Any) -> _FakeCompleted:
@@ -311,7 +311,7 @@ class TestEngineContract:
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_run)
         assert runner.run(engine, _request()).engine == engine.name
 
-    def test_시간초과_응답에도_엔진_이름이_박힌다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_timed_out_response_also_carries_engine_name(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
 
         def fake_run(cmd: list[str], cwd: str, timeout: float, **_: Any) -> _FakeCompleted:
@@ -320,14 +320,14 @@ class TestEngineContract:
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_run)
         assert runner.run(engine, _request()).engine == engine.name
 
-    def test_설정이_모자라면_ConfigError다(self, fx: EngineFixture, tmp_path: Path) -> None:
+    def test_insufficient_config_is_configerror(self, fx: EngineFixture, tmp_path: Path) -> None:
         engine = fx.engine_class(fx.unconfigured_profile(tmp_path), SETTINGS)
         with pytest.raises(ConfigError):
             engine.build_command(_request())
 
 
 @pytest.mark.parametrize("fx", _fixture_params())
-def test_허용_도구_목록이_명령에_반영된다(fx: EngineFixture, tmp_path: Path) -> None:
+def test_allowed_tool_list_is_reflected_in_the_command(fx: EngineFixture, tmp_path: Path) -> None:
     """claude closes the tool set with --tools; codex and gemini have no such flag and only carry it in prompt text."""
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     cmd = engine.build_command(_request(tools=ToolSelection.allow(["전용도구A", "전용도구B"])))
@@ -337,7 +337,7 @@ def test_허용_도구_목록이_명령에_반영된다(fx: EngineFixture, tmp_p
 
 
 @pytest.mark.parametrize("fx", _fixture_params())
-def test_허용목록을_강제하거나_문구로_싣거나_둘_중_하나다(fx: EngineFixture, tmp_path: Path) -> None:
+def test_allowlist_is_either_enforced_or_carried_as_phrase(fx: EngineFixture, tmp_path: Path) -> None:
     """Seeing a name in the command cannot tell enforcement from notice.
 
     An engine that really closes the tool set does not carry the wording (it would
@@ -347,14 +347,14 @@ def test_허용목록을_강제하거나_문구로_싣거나_둘_중_하나다(f
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     request = _request(tools=ToolSelection.allow(["전용도구A", "전용도구B"]))
     note = engine.tool_allow_note(request)
-    강제한다 = engine.capabilities_for(request).tool_restriction is ToolRestriction.EXACT_ALLOWLIST
-    assert 강제한다 is (note == "")
+    enforces = engine.capabilities_for(request).tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+    assert enforces is (note == "")
     if note:
         assert note in _joined(engine.build_command(request))
 
 
 @pytest.mark.parametrize("fx", _fixture_params())
-def test_프롬프트가_하이픈으로_시작해도_플래그로_안_읽힌다(
+def test_a_prompt_starting_with_a_hyphen_is_not_read_as_a_flag(
     fx: EngineFixture, tmp_path: Path
 ) -> None:
     """A prompt starting with "--" is parsed as a CLI flag unless "--" precedes it or it sits in a value slot."""
@@ -372,7 +372,7 @@ def test_프롬프트가_하이픈으로_시작해도_플래그로_안_읽힌다
 
 
 @pytest.mark.parametrize("fx", _fixture_params())
-def test_새_세션_id는_그_CLI가_받는_형식이다(fx: EngineFixture, tmp_path: Path) -> None:
+def test_new_session_id_is_form_that_cli_accepts(fx: EngineFixture, tmp_path: Path) -> None:
     """All three CLIs require a hyphenated UUID; claude rejects 32 hex chars without hyphens."""
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     session_id = engine.new_session_id()

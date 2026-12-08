@@ -97,8 +97,8 @@ def make_caller(**overrides) -> tuple[ReviewEngineCaller, FakeInvoker]:
     return ReviewEngineCaller(**kwargs), invoker
 
 
-class TestProtocol준수:
-    def test_EngineCaller_Protocol을만족한다(self) -> None:
+class TestProtocolCompliance:
+    def test_engine_caller_satisfies_protocol(self) -> None:
         # EngineCaller is not @runtime_checkable, so isinstance cannot be used. Check structurally that run()
         # exists with the Protocol signature (prompt, session_id, resume) and plugs into the slot ReviewTask expects.
         caller, _ = make_caller()
@@ -109,8 +109,8 @@ class TestProtocol준수:
         assert isinstance(response, EngineResponse)
 
 
-class TestEngineRequest조립:
-    def test_인자로받은값이그대로전달된다(self) -> None:
+class TestEngineRequestAssembly:
+    def test_passed_argument_value_is_forwarded_as_is(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False)
         assert len(invoker.calls) == 1
@@ -123,46 +123,46 @@ class TestEngineRequest조립:
         assert request.readable_dirs == (Path("/persona"),)
         assert request.tools.names == ("Read",)
 
-    def test_도구를_준_요청에는_실행_보장_요구가_붙는다(self) -> None:
+    def test_an_execution_assurance_requirement_is_attached_to_a_request_given_tools(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", None, False)
-        요구 = invoker.calls[0].requirements
-        assert 요구.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
-        assert 요구.downgradable_axes == frozenset({"tool_restriction"})
+        requirement = invoker.calls[0].requirements
+        assert requirement.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+        assert requirement.downgradable_axes == frozenset({"tool_restriction"})
 
-    def test_도구가_없으면_요구도_없다(self) -> None:
+    def test_no_tool_means_no_requirement(self) -> None:
         caller, invoker = make_caller(tools=None)
         caller.run("프롬프트", None, False)
         assert invoker.calls[0].requirements.tool_restriction is None
 
-    def test_resume_True로부르면_EngineRequest_resume도_True다(self) -> None:
+    def test_calling_with_resume_true_makes_engine_request_resume_true_too(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", True)
         request = invoker.calls[0]
         assert request.resume is True
 
-    def test_trust_level은_OWNER로_고정된다(self) -> None:
+    def test_trust_level_is_pinned_to_owner(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False)
         request = invoker.calls[0]
         assert request.trust_level is TrustLevel.OWNER
 
-    def test_주입받은_invoker로_실행한다(self) -> None:
+    def test_it_runs_with_the_injected_invoker(self) -> None:
         profile = make_profile()
         engine = FakeEngine(profile, RuntimeSettings())
         invoker = DirectInvoker(EngineRunner(RuntimeSettings()), engine)
         caller, _ = make_caller(profile=profile, invoker=invoker)
         assert caller._invoker is invoker
 
-    def test_실행기를_직접_받지_않는다(self) -> None:
+    def test_does_not_take_executor_directly(self) -> None:
         params = set(inspect.signature(ReviewEngineCaller.__init__).parameters)
         assert "runner" not in params
         assert "engine" not in params
         assert "invoker" in params
 
 
-class Test기본값:
-    def test_model을안주면기본모델과소유자effort하한을쓴다(self) -> None:
+class TestDefaults:
+    def test_without_model_uses_default_model_and_owner_effort_lower_bound(self) -> None:
         profile = make_profile()
         caller, invoker = make_caller(profile=profile)
         caller.run("프롬프트", "세션1", False)
@@ -170,14 +170,14 @@ class Test기본값:
         assert request.model == profile.primary_engine.model
         assert request.effort == OWNER_EFFORT_MIN
 
-    def test_model과effort를생성자에서받으면그값을쓴다(self) -> None:
+    def test_model_and_effort_given_to_the_constructor_are_used(self) -> None:
         caller, invoker = make_caller(model="opus-custom", effort="max")
         caller.run("프롬프트", "세션1", False)
         request = invoker.calls[0]
         assert request.model == "opus-custom"
         assert request.effort == "max"
 
-    def test_readable_dirs와allowed_tools기본값은빈튜플이다(self) -> None:
+    def test_readable_dirs_and_allowed_tools_default_to_empty_tuples(self) -> None:
         profile = make_profile()
         invoker = FakeInvoker(_response())
         caller = ReviewEngineCaller(
@@ -192,8 +192,8 @@ class Test기본값:
         assert request.tools.access is ToolAccess.UNRESTRICTED
 
 
-class Test실패응답:
-    def test_엔진이실패해도예외를내지않고응답을그대로돌려준다(self) -> None:
+class TestFailureResponse:
+    def test_engine_failure_raises_no_exception_and_returns_response_as_is(self) -> None:
         failure = _response(ok=False, body="한도 초과")
         caller, _ = make_caller(invoker=FakeInvoker(failure))
         response = caller.run("프롬프트", "세션1", False)
@@ -202,38 +202,38 @@ class Test실패응답:
         assert response is failure
 
 
-class Test진행_로그_전달:
-    def test_받은_경로를_요청에_넣는다(self) -> None:
+class TestProgressLogDelivery:
+    def test_the_received_path_goes_into_the_request(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False, Path("/tmp/진행.log"))
         assert invoker.calls[0].progress_log == Path("/tmp/진행.log")
 
-    def test_안_주면_진행_로그가_없다(self) -> None:
+    def test_omitted_has_no_progress_log(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False)
         assert invoker.calls[0].progress_log is None
 
 
-class Test요청_상관관계_키:
+class TestRequestCorrelationKey:
     """One review calls the engine twice (main run and split retry); the same key makes it count as one review."""
 
-    def test_받은_키를_요청에_넣는다(self) -> None:
+    def test_the_received_key_goes_into_the_request(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False, request_id="review-C1-1.1")
         assert invoker.calls[0].request_id == "review-C1-1.1"
 
-    def test_안_주면_빈_값이다(self) -> None:
+    def test_omitted_is_blank_value(self) -> None:
         caller, invoker = make_caller()
         caller.run("프롬프트", "세션1", False)
         assert invoker.calls[0].request_id == ""
 
 
-class Test요청_모델이_실행기에서_호출자까지_온다:
+class TestRequestModelReachesCallerFromRunner:
     """Testing adapter, runner and record separately with doubles passes even if the links break.
     Here the real runner is used to check the requested model reaches the response."""
 
-    def test_요청_모델이_응답에_실려_온다(self, tmp_path: Path) -> None:
-        from test_engine import FakeCompleted, 통과정책
+    def test_request_model_comes_back_in_response(self, tmp_path: Path) -> None:
+        from test_engine import FakeCompleted, pass_policy
 
         engine = FakeEngine(make_profile(), RuntimeSettings())
         engine.capabilities_for = lambda request: EngineCapabilities(  # type: ignore[method-assign]
@@ -246,7 +246,7 @@ class Test요청_모델이_실행기에서_호출자까지_온다:
         runner = EngineRunner(
             RuntimeSettings(),
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(stdout="", returncode=0),
-            environment_policy=통과정책(),
+            environment_policy=pass_policy(),
         )
         caller, _ = make_caller(
             invoker=DirectInvoker(runner, engine), workdir=tmp_path, model="opus"
@@ -258,53 +258,53 @@ class Test요청_모델이_실행기에서_호출자까지_온다:
         assert response.model_asked == "opus"
 
 
-class Test요청자:
+class TestRequester:
     @staticmethod
-    def _신뢰() -> Principal:
+    def _trust() -> Principal:
         return Principal(user_id="U2", channel="C1", trust=TrustLevel.TRUSTED, is_direct_message=False)
 
-    def test_비소유자는_범위_함수가_준_도구와_지침으로_돈다(self) -> None:
-        받은: list[tuple[Principal, str]] = []
+    def test_non_owner_runs_with_tools_and_guidelines_given_by_scope_function(self) -> None:
+        received: list[tuple[Principal, str]] = []
 
-        def 범위(requester: Principal, prompt: str) -> tuple[ToolSelection, str]:
-            받은.append((requester, prompt))
+        def scope(requester: Principal, prompt: str) -> tuple[ToolSelection, str]:
+            received.append((requester, prompt))
             return ToolSelection.allow(["Read"]), "비소유자 지침"
 
-        caller, invoker = make_caller(tools=None, scoped=범위)
-        caller.run("프롬프트", None, False, requester=self._신뢰())
+        caller, invoker = make_caller(tools=None, scoped=scope)
+        caller.run("프롬프트", None, False, requester=self._trust())
         request = invoker.calls[0]
-        assert 받은 == [(self._신뢰(), "프롬프트")]
+        assert received == [(self._trust(), "프롬프트")]
         assert request.trust_level is TrustLevel.TRUSTED
         assert request.tools.names == ("Read",)
         assert request.system_prompt == "비소유자 지침"
         assert request.requirements.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
-    def test_범위_함수가_없으면_비소유자_점검을_돌리지_않는다(self) -> None:
+    def test_without_a_scope_function_the_non_owner_check_does_not_run(self) -> None:
         import pytest
 
         caller, invoker = make_caller(tools=None)
         with pytest.raises(RuntimeError):
-            caller.run("프롬프트", None, False, requester=self._신뢰())
+            caller.run("프롬프트", None, False, requester=self._trust())
         assert invoker.calls == []
 
-    def test_등급은_실제_요청자와_받은_도구로_정한다(self) -> None:
-        받은: list[tuple[Principal | None, tuple[str, ...]]] = []
+    def test_the_grade_is_set_by_the_actual_requester_and_the_received_tools(self) -> None:
+        received: list[tuple[Principal | None, tuple[str, ...]]] = []
 
-        def 등급(requester: Principal | None, tools: ToolSelection) -> str:
-            받은.append((requester, tools.names))
+        def grade(requester: Principal | None, tools: ToolSelection) -> str:
+            received.append((requester, tools.names))
             return "readonly" if requester else "owner_trusted"
 
-        def 범위(requester: Principal, prompt: str) -> tuple[ToolSelection, str]:
+        def scope(requester: Principal, prompt: str) -> tuple[ToolSelection, str]:
             return ToolSelection.allow(["Read"]), "비소유자 지침"
 
-        caller, invoker = make_caller(tools=None, scoped=범위, turn_tier=등급)
-        caller.run("프롬프트", None, False, requester=self._신뢰())
+        caller, invoker = make_caller(tools=None, scoped=scope, turn_tier=grade)
+        caller.run("프롬프트", None, False, requester=self._trust())
         caller.run("프롬프트", None, False)
         assert [c.turn_tier for c in invoker.calls] == ["readonly", "owner_trusted"]
-        assert 받은[0] == (self._신뢰(), ("Read",))
-        assert 받은[1][0] is None
+        assert received[0] == (self._trust(), ("Read",))
+        assert received[1][0] is None
 
-    def test_소유자_요청자는_기존_조립을_쓴다(self) -> None:
+    def test_owner_requester_uses_existing_assembly(self) -> None:
         caller, invoker = make_caller(tools=None)
         owner = Principal(user_id="U1", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False)
         caller.run("프롬프트", None, False, requester=owner)

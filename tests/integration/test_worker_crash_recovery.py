@@ -74,7 +74,7 @@ def _cleanup(proc: subprocess.Popen) -> None:
 
 
 class TestCrashedWorkerJobIsReclaimed:
-    def test_죽은_워커의_작업이_RUNNING으로_남고_회수_후_다시_집힌다(self, tmp_path: Path) -> None:
+    def test_a_dead_workers_job_stays_running_and_is_picked_up_again_after_reclaim(self, tmp_path: Path) -> None:
         db_path = tmp_path / "state.db"
         database = Database(db_path)
         database.migrate()
@@ -107,7 +107,7 @@ class TestCrashedWorkerJobIsReclaimed:
         finally:
             _cleanup(proc)
 
-    def test_재시도_상한을_넘으면_더_이상_회수되지_않는다(self, tmp_path: Path) -> None:
+    def test_not_reclaimed_anymore_when_retry_upper_bound_exceeded(self, tmp_path: Path) -> None:
         db_path = tmp_path / "state.db"
         database = Database(db_path)
         database.migrate()
@@ -141,7 +141,7 @@ class TestCrashedWorkerJobIsReclaimed:
 
 
 class TestConcurrentClaimAcrossProcesses:
-    def test_두_프로세스가_동시에_불러도_한_프로세스만_집는다(self, tmp_path: Path) -> None:
+    def test_even_if_two_processes_call_concurrently_only_one_process_picks_it_up(self, tmp_path: Path) -> None:
         db_path = tmp_path / "state.db"
         database = Database(db_path)
         database.migrate()

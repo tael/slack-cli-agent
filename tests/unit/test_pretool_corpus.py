@@ -31,13 +31,13 @@ def _samples(name: str) -> list[dict[str, Any]]:
 VENDOR = _samples("vendor_path_guard")
 
 
-def test_코퍼스에_막을_것과_통과시킬_것이_모두_있다() -> None:
+def test_corpus_has_both_blockable_and_passable_items() -> None:
     expects = {sample["expect"] for sample in VENDOR}
     assert expects == {"block", "pass"}
 
 
 @pytest.mark.parametrize("sample", VENDOR, ids=[s["note"] for s in VENDOR])
-def test_의존성_사본_가드_코퍼스(sample: dict[str, Any], tmp_path: Path) -> None:
+def test_dependency_copy_guard_corpus(sample: dict[str, Any], tmp_path: Path) -> None:
     venv = tmp_path / "venv"
     site = venv / "lib" / "python3.14" / "site-packages"
     site.mkdir(parents=True)

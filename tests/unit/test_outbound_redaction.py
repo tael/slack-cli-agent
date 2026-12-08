@@ -32,7 +32,7 @@ PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nabcdef\n-----END RSA P
 @pytest.mark.parametrize(
     "secret", [SLACK_BOT, SLACK_XOXC, SLACK_XOXD, APP_TOKEN, AWS_KEY, GITHUB, GITHUB_PAT, ANTHROPIC, OPENAI]
 )
-def test_토큰_형태_문자열을_가린다(secret: str) -> None:
+def test_masks_token_shaped_string(secret: str) -> None:
     text = f"헤더 Authorization: Bearer {secret} 로 호출했다"
     out = redact_outbound(text)
     assert secret not in out
@@ -41,7 +41,7 @@ def test_토큰_형태_문자열을_가린다(secret: str) -> None:
     assert out.endswith(" 로 호출했다")
 
 
-def test_개인키_블록을_통째로_가린다() -> None:
+def test_masks_a_whole_private_key_block() -> None:
     out = redact_outbound(f"키 파일 내용:\n```\n{PEM}\n```\n끝")
     assert "MIIEowIBAAKCAQEA" not in out
     assert "PRIVATE KEY" not in out
@@ -60,7 +60,7 @@ def test_개인키_블록을_통째로_가린다() -> None:
         "ghp_ 접두가 붙은 토큰",
     ],
 )
-def test_토큰이_아닌_설명문은_그대로_둔다(text: str) -> None:
+def test_explanatory_text_that_is_not_a_token_is_left_as_is(text: str) -> None:
     assert redact_outbound(text) == text
 
 
@@ -106,7 +106,7 @@ def _sent_text(client: FakeClient) -> str:
 
 
 @pytest.mark.parametrize("rich", [True, False])
-def test_게시_본문에서_토큰이_가려진다(rich: bool) -> None:
+def test_token_is_masked_in_post_body(rich: bool) -> None:
     client = FakeClient()
     _publisher(client).post("C1", "1.0", f"설정 값은 {SLACK_XOXC} 이고 키는 {AWS_KEY} 다", rich)
     sent = _sent_text(client)
@@ -115,7 +115,7 @@ def test_게시_본문에서_토큰이_가려진다(rich: bool) -> None:
     assert REDACTED in sent
 
 
-def test_csv_첨부_내용에서도_토큰이_가려진다() -> None:
+def test_token_masked_in_csv_attachment_content_too() -> None:
     client = FakeClient()
     _publisher(client).post("C1", "1.0", f"표:\n```csv\nname,token\nbot,{SLACK_BOT}\n```", True)
     uploads = [kwargs for name, kwargs in client.calls if name == "files_upload_v2"]
@@ -124,7 +124,7 @@ def test_csv_첨부_내용에서도_토큰이_가려진다() -> None:
     assert SLACK_BOT not in _sent_text(client)
 
 
-def test_교정본_갱신에서도_토큰이_가려진다() -> None:
+def test_token_is_masked_in_corrected_copy_update_too() -> None:
     client = FakeClient()
     _publisher(client).update("C1", "1.0", f"고친 본문 {GITHUB}", False)
     sent = _sent_text(client)
@@ -132,7 +132,7 @@ def test_교정본_갱신에서도_토큰이_가려진다() -> None:
     assert REDACTED in sent
 
 
-def test_가린_사실을_감사_기록에_남기되_원문은_남기지_않는다() -> None:
+def test_leaves_the_masked_fact_in_the_audit_record_but_not_the_original_text() -> None:
     client = FakeClient()
     audit: list = []
     _publisher(client, audit).post("C1", "1.0", f"값 {SLACK_BOT}", False)
@@ -142,7 +142,7 @@ def test_가린_사실을_감사_기록에_남기되_원문은_남기지_않는�
     assert SLACK_BOT not in repr(audit)
 
 
-def test_토큰이_없으면_감사_기록을_남기지_않는다() -> None:
+def test_no_token_leaves_no_audit_record() -> None:
     client = FakeClient()
     audit: list = []
     _publisher(client, audit).post("C1", "1.0", "평범한 답변", False)

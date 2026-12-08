@@ -26,39 +26,39 @@ class FakeClient:
         return self._reply
 
 
-def test_목록에_ts가_있으면_살아있음_True() -> None:
+def test_when_the_list_has_ts_alive_is_true() -> None:
     client = FakeClient(reply={"messages": [{"ts": "111.222"}]})
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is True
 
 
-def test_thread_not_found는_지워짐_False() -> None:
+def test_thread_not_found_is_deleted_false() -> None:
     client = FakeClient(raise_exc=FakeSlackError("thread_not_found"))
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is False
 
 
-def test_message_not_found도_지워짐_False() -> None:
+def test_message_not_found_is_also_deleted_false() -> None:
     client = FakeClient(raise_exc=FakeSlackError("message_not_found"))
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is False
 
 
-def test_그밖의_오류는_모름_None() -> None:
+def test_other_error_is_unknown_none() -> None:
     """A failed lookup is not decided as deleted; None is escalated by the sending side."""
     client = FakeClient(raise_exc=FakeSlackError("ratelimited"))
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is None
 
 
-def test_성공했으나_목록에_없으면_모름_None() -> None:
+def test_succeeded_but_absent_from_list_is_unknown_none() -> None:
     """A call that succeeded but did not find the ts is not decided as deleted."""
     client = FakeClient(reply={"messages": [{"ts": "999.000"}]})
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is None
 
 
-def test_응답이_비어도_모름_None() -> None:
+def test_unknown_none_even_if_response_is_empty() -> None:
     client = FakeClient(reply={})
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is None
 
 
-def test_확인은_limit을_붙여_conversations_replies로_한다() -> None:
+def test_confirmation_uses_conversations_replies_with_limit() -> None:
     client = FakeClient(reply={"messages": [{"ts": "111.222"}]})
     SlackOriginAliveChecker(client).alive("C1", "111.222")
     assert client.calls[0]["channel"] == "C1"

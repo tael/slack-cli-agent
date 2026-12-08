@@ -61,27 +61,27 @@ def _activity(client: FakeClient, transcript: FakeTranscript | None = None) -> S
 
 
 class TestRepliedSince:
-    def test_봇이_since_이후에_올렸으면_참(self) -> None:
+    def test_true_if_bot_posted_after_since(self) -> None:
         client = FakeClient([{"messages": [
             {"user": "U_HUMAN", "ts": "100.0"},
             {"user": "U_BOT", "ts": "150.0"},
         ]}])
         assert _activity(client).replied_since("C", "90.0", since=120.0) is True
 
-    def test_봇_답이_since_이전이면_거짓(self) -> None:
+    def test_bot_reply_before_since_is_false(self) -> None:
         client = FakeClient([{"messages": [
             {"user": "U_BOT", "ts": "110.0"},
         ]}])
         assert _activity(client).replied_since("C", "90.0", since=120.0) is False
 
-    def test_since_이후라도_남의_답이면_거짓(self) -> None:
+    def test_even_after_since_it_is_false_if_it_is_anothers_reply(self) -> None:
         client = FakeClient([{"messages": [
             {"user": "U_HUMAN", "ts": "200.0"},
             {"user": "U_OTHERBOT", "ts": "210.0"},
         ]}])
         assert _activity(client).replied_since("C", "90.0", since=120.0) is False
 
-    def test_다음_페이지까지_따라가_최신_봇답을_본다(self) -> None:
+    def test_follows_to_the_next_page_and_sees_the_latest_bot_reply(self) -> None:
         client = FakeClient([
             {"messages": [{"user": "U_HUMAN", "ts": "100.0"}],
              "has_more": True, "response_metadata": {"next_cursor": "c2"}},
@@ -90,18 +90,18 @@ class TestRepliedSince:
         assert _activity(client).replied_since("C", "90.0", since=120.0) is True
         assert client.calls[1]["cursor"] == "c2"
 
-    def test_조회_실패는_거짓으로_보고를_살린다(self) -> None:
+    def test_a_lookup_failure_keeps_the_report_alive_as_false(self) -> None:
         client = FakeClient()
         client.raise_on_call = True
         assert _activity(client).replied_since("C", "90.0", since=120.0) is False
 
-    def test_ts_불량은_건너뛴다(self) -> None:
+    def test_bad_ts_is_skipped(self) -> None:
         client = FakeClient([{"messages": [{"user": "U_BOT", "ts": "없음"}]}])
         assert _activity(client).replied_since("C", "90.0", since=120.0) is False
 
 
 class TestTranscriptSince:
-    def test_등록_이후만_상한없이_옮긴다(self) -> None:
+    def test_moves_only_after_registration_without_an_upper_bound(self) -> None:
         tb = FakeTranscript("보고 뒤 대화")
         out = _activity(FakeClient(), tb).transcript_since("C", "90.0", since=95.0)
         assert out == "보고 뒤 대화"

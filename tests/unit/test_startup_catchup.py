@@ -13,13 +13,13 @@ class _Sweeper:
         self.calls += 1
 
 
-def test_첫_호출에_캐치업한다() -> None:
+def test_catches_up_on_first_call() -> None:
     sweep = _Sweeper()
     StartupCatchup(sweep).tick()
     assert sweep.calls == 1
 
 
-def test_두_번_돌고_멈춘다() -> None:
+def test_runs_twice_and_stops() -> None:
     sweep = _Sweeper()
     catchup = StartupCatchup(sweep)
     for _ in range(5):
@@ -27,7 +27,7 @@ def test_두_번_돌고_멈춘다() -> None:
     assert sweep.calls == 2
 
 
-def test_횟수를_정할_수_있다() -> None:
+def test_count_can_be_set() -> None:
     sweep = _Sweeper()
     catchup = StartupCatchup(sweep, passes=3)
     for _ in range(5):
@@ -35,7 +35,7 @@ def test_횟수를_정할_수_있다() -> None:
     assert sweep.calls == 3
 
 
-def test_캐치업이_실패해도_횟수를_쓴다() -> None:
+def test_writes_count_even_if_catchup_fails() -> None:
     calls = []
 
     def boom() -> None:
@@ -49,7 +49,7 @@ def test_캐치업이_실패해도_횟수를_쓴다() -> None:
     assert len(calls) == 2
 
 
-def test_다_돌면_끝났다고_알린다() -> None:
+def test_announces_completion_after_going_through_all() -> None:
     catchup = StartupCatchup(_Sweeper())
     assert catchup.finished is False
     catchup.tick()

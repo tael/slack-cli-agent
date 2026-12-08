@@ -95,10 +95,10 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     repo = str(Path(__file__).resolve().parents[1])
     _ALLOWED_PREFIXES[:] = [repo, str(tmp_path), sys.prefix, sys.base_prefix, *_TEMP_PREFIXES]
     monkeypatch.setenv("HOME", str(tmp_path))
-    이미_적힌_것 = {*_CREDENTIAL_ENV, *_RUNTIME_ENV}
-    지울_것 = [이름 for 이름 in os.environ if 이름.startswith(_RUNTIME_PREFIXES) and 이름 not in 이미_적힌_것]
-    for 이름 in (*_CREDENTIAL_ENV, *_RUNTIME_ENV, *지울_것):
-        monkeypatch.delenv(이름, raising=False)
+    already_written_item = {*_CREDENTIAL_ENV, *_RUNTIME_ENV}
+    to_erase = [name for name in os.environ if name.startswith(_RUNTIME_PREFIXES) and name not in already_written_item]
+    for name in (*_CREDENTIAL_ENV, *_RUNTIME_ENV, *to_erase):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     # The standard check of the production tree fetches the repository remote. Tests avoid the network
     # by pretending there is no git tree; that check itself is tested by passing root directly.

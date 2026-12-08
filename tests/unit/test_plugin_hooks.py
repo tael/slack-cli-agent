@@ -51,7 +51,7 @@ class _Plugin(BotPlugin):
         return self._handlers
 
 
-def test_기본_플러그인은_작업과_훅이_없다() -> None:
+def test_default_plugin_has_no_job_and_no_hook() -> None:
     class Bare(BotPlugin):
         name = "bare"
 
@@ -107,7 +107,7 @@ def _wait_until(cond: Any, sec: float = 2) -> bool:
     return bool(cond())
 
 
-def test_엔진_구간에서만_자리를_잡고_돌려준다() -> None:
+def test_takes_and_returns_slot_only_in_engine_section() -> None:
     slots = ThreadSlots(1)
     engine = engine_slot(slots, wait_sec=0.1)
     with engine():
@@ -116,7 +116,7 @@ def test_엔진_구간에서만_자리를_잡고_돌려준다() -> None:
     assert token is not None
 
 
-def test_상한이_차면_자리가_날_때까지_기다린다() -> None:
+def test_waits_until_slot_frees_if_upper_bound_full() -> None:
     slots = ThreadSlots(1)
     held = slots.acquire(timeout=0)
     assert held is not None
@@ -135,14 +135,14 @@ def test_상한이_차면_자리가_날_때까지_기다린다() -> None:
     assert ran.is_set()
 
 
-def test_기다려도_자리가_안_나면_SlotUnavailable() -> None:
+def test_slot_unavailable_when_no_slot_opens_even_after_waiting() -> None:
     slots = ThreadSlots(1)
     assert slots.acquire(timeout=0) is not None
     with pytest.raises(SlotUnavailable), engine_slot(slots, wait_sec=0.05)():
         pytest.fail("자리 없이 실행됐다")
 
 
-def test_판정만_하는_작업은_자리를_잡지_않는다() -> None:
+def test_a_verdict_only_job_does_not_take_a_slot() -> None:
     slots = ThreadSlots(1)
     assert slots.acquire(timeout=0) is not None
     calls: list[int] = []
@@ -156,7 +156,7 @@ def test_판정만_하는_작업은_자리를_잡지_않는다() -> None:
         runner.join(1)
 
 
-def test_자리가_없으면_이번_회차를_건너뛰고_다음_회차에_다시_묻는다() -> None:
+def test_skips_this_round_and_asks_again_next_round_when_no_slot() -> None:
     slots = ThreadSlots(1)
     held = slots.acquire(timeout=0)
     ticks: list[int] = []
@@ -180,7 +180,7 @@ def test_자리가_없으면_이번_회차를_건너뛰고_다음_회차에_다�
         runner.join(1)
 
 
-def test_자리_대기_중_stop_하면_바로_멈춘다() -> None:
+def test_stop_during_slot_standby_halts_immediately() -> None:
     slots = ThreadSlots(1)
     assert slots.acquire(timeout=0) is not None
     entered = threading.Event()
@@ -203,7 +203,7 @@ def test_자리_대기_중_stop_하면_바로_멈춘다() -> None:
     assert ran == []
 
 
-def test_등록된_작업이_주기_실행된다() -> None:
+def test_a_registered_job_runs_periodically() -> None:
     calls: list[float] = []
     job = BackgroundJob(name="tick", run=lambda engine: calls.append(time.time()), interval_sec=0.05)
     (runner,) = background_runners([_Plugin([job])], "worker", ThreadSlots(2), wait_sec=1)
@@ -216,7 +216,7 @@ def test_등록된_작업이_주기_실행된다() -> None:
         runner.join(1)
 
 
-def test_프로세스별로_작업을_가른다() -> None:
+def test_splits_jobs_by_process() -> None:
     plugin = _Plugin(
         [
             BackgroundJob(name="w", run=lambda engine: None, interval_sec=1),
@@ -228,12 +228,12 @@ def test_프로세스별로_작업을_가른다() -> None:
     assert [r.name for r in background_runners([plugin], "ingress", slots, 1)] == ["sample:i"]
 
 
-def test_알수없는_프로세스는_거부한다() -> None:
+def test_unknown_process_is_rejected() -> None:
     with pytest.raises(ValueError):
         BackgroundJob(name="x", run=lambda engine: None, interval_sec=1, process="both")
 
 
-def test_이벤트_훅이_엔진_구간에서_자리를_잡고_요청자_등급을_받는다() -> None:
+def test_event_hook_takes_slot_in_engine_section_and_gets_requester_grade() -> None:
     slots = ThreadSlots(1)
     seen: list[HookEvent] = []
     held_during: list[bool] = []
@@ -250,7 +250,7 @@ def test_이벤트_훅이_엔진_구간에서_자리를_잡고_요청자_등급�
     assert slots.acquire(timeout=0) is not None
 
 
-def test_거른_이벤트는_스레드도_자리도_쓰지_않는다() -> None:
+def test_filtered_event_uses_neither_thread_nor_slot() -> None:
     slots = ThreadSlots(1)
     spawn = _CountingSpawner()
     seen: list[HookEvent] = []
@@ -267,7 +267,7 @@ def test_거른_이벤트는_스레드도_자리도_쓰지_않는다() -> None:
     assert slots.acquire(timeout=0) is not None
 
 
-def test_봇_재전송_미허용_이벤트는_훅에_가지_않는다() -> None:
+def test_bot_resend_disallowed_event_does_not_reach_hook() -> None:
     seen: list[HookEvent] = []
     gateway = _wire([EventHandler(event_type="message", name="h", handle=seen.append)], ThreadSlots(1))
     gateway.dispatch("message", {"channel": "C1", "user": "UBOT", "ts": "1.0"})
@@ -279,7 +279,7 @@ def test_봇_재전송_미허용_이벤트는_훅에_가지_않는다() -> None:
     assert [c.event["ts"] for c in seen] == ["5.0"]
 
 
-def test_audience_all_은_미등록_채널도_GENERAL_로_넘긴다() -> None:
+def test_audience_all_passes_unregistered_channel_too_as_general() -> None:
     seen: list[HookEvent] = []
     hook = EventHandler(event_type="message", name="h", handle=seen.append, audience="all")
     gateway = _wire([hook], ThreadSlots(1))
@@ -287,7 +287,7 @@ def test_audience_all_은_미등록_채널도_GENERAL_로_넘긴다() -> None:
     assert [(c.principal.channel, c.principal.trust) for c in seen] == [("C9", TrustLevel.GENERAL)]
 
 
-def test_자리를_못_얻은_이벤트는_실패_통지된다() -> None:
+def test_event_that_did_not_get_slot_is_notified_as_failure() -> None:
     slots = ThreadSlots(1)
     assert slots.acquire(timeout=0) is not None
     dropped: list[HookEvent] = []
@@ -302,7 +302,7 @@ def test_자리를_못_얻은_이벤트는_실패_통지된다() -> None:
     assert [c.event["ts"] for c in dropped] == ["1.0"]
 
 
-def test_자리가_찬_채_이벤트가_몰려도_대기는_상한까지만_쌓인다() -> None:
+def test_events_piling_while_slots_full_stack_standby_only_to_upper_bound() -> None:
     slots = ThreadSlots(1)
     held = slots.acquire(timeout=0)
     spawn = _CountingSpawner()
@@ -323,7 +323,7 @@ def test_자리가_찬_채_이벤트가_몰려도_대기는_상한까지만_쌓�
     assert _wait_until(lambda: len(ran) == 3)
 
 
-def test_이벤트_훅_예외가_게이트웨이로_새지_않는다() -> None:
+def test_event_hook_exception_does_not_leak_to_gateway() -> None:
     def boom(call: HookEvent) -> None:
         raise RuntimeError("x")
 
@@ -331,7 +331,7 @@ def test_이벤트_훅_예외가_게이트웨이로_새지_않는다() -> None:
     gateway.dispatch("message", {"channel": "C1", "user": "U1", "ts": "1.0"})
 
 
-def test_message_훅을_붙여도_코어_핸들러가_먼저_돈다(tmp_path: Path) -> None:
+def test_core_handler_runs_first_even_with_a_message_hook_attached(tmp_path: Path) -> None:
     hook = EventHandler(event_type="message", name="h", handle=lambda call: None)
     app = Application(write_profile(tmp_path), FakeSlackClient(), plugins=[_Plugin(handlers=[hook])])
     ingress = app.ingress()
@@ -343,7 +343,7 @@ def test_message_훅을_붙여도_코어_핸들러가_먼저_돈다(tmp_path: Pa
     assert handlers[0] == ingress.handle_message
 
 
-def test_애플리케이션이_플러그인_작업을_프로세스별_서비스에_넣는다(tmp_path: Path) -> None:
+def test_application_puts_plugin_job_into_per_process_service(tmp_path: Path) -> None:
     plugin = _Plugin(
         [
             BackgroundJob(name="w", run=lambda engine: None, interval_sec=60),

@@ -41,7 +41,7 @@ def _merger(messages, *, fail_read=False, fail_update=False):
 PARENT = {"ts": "1000.000001", "user": "U_ASKER", "text": "CSV로 줘"}
 
 
-def test_이번_턴에_자기가_올린_파일_메시지에_답을_덮어쓴다() -> None:
+def test_overwrites_answer_on_file_message_uploaded_by_self_this_turn() -> None:
     tool_post = {"ts": "1010.000100", "bot_id": SELF_BOT, "files": [{"id": "F1"}],
                  "text": "slack_thread_replies로 확인했습니다"}
     m, updates, audits = _merger([PARENT, tool_post])
@@ -51,46 +51,46 @@ def test_이번_턴에_자기가_올린_파일_메시지에_답을_덮어쓴다(
     assert audits[0]["kind"] == "tool_post_merged"
 
 
-def test_파일_없는_자기_메시지는_대상이_아니다() -> None:
+def test_own_message_without_file_is_not_a_target() -> None:
     card = {"ts": "1010.000100", "bot_id": SELF_BOT, "text": "작업 중"}
     m, updates, _ = _merger([PARENT, card])
     assert m.merge("C1", "1000.000001", 1005.0, "답", True) is None
     assert updates == []
 
 
-def test_다른_봇의_파일_메시지는_대상이_아니다() -> None:
+def test_another_bots_file_message_is_not_a_target() -> None:
     other = {"ts": "1010.000100", "bot_id": "B_OTHER", "files": [{"id": "F1"}]}
     m, updates, _ = _merger([PARENT, other])
     assert m.merge("C1", "1000.000001", 1005.0, "답", True) is None
     assert updates == []
 
 
-def test_턴_시작_전에_올린_파일은_대상이_아니다() -> None:
+def test_file_uploaded_before_turn_start_is_not_a_target() -> None:
     old = {"ts": "900.000100", "bot_id": SELF_BOT, "files": [{"id": "F1"}]}
     m, updates, _ = _merger([PARENT, old])
     assert m.merge("C1", "1000.000001", 1005.0, "답", True) is None
     assert updates == []
 
 
-def test_여러_개면_가장_최근_것에_합친다() -> None:
+def test_multiple_ones_merge_into_most_recent() -> None:
     a = {"ts": "1010.000100", "bot_id": SELF_BOT, "files": [{"id": "F1"}]}
     b = {"ts": "1020.000100", "bot_id": SELF_BOT, "files": [{"id": "F2"}]}
     m, _, _ = _merger([PARENT, a, b])
     assert m.merge("C1", "1000.000001", 1005.0, "답", False) == "1020.000100"
 
 
-def test_스레드_부모는_대상이_아니다() -> None:
+def test_thread_parent_is_not_a_target() -> None:
     parent = {"ts": "1010.000001", "bot_id": SELF_BOT, "files": [{"id": "F1"}]}
     m, _, _ = _merger([parent])
     assert m.merge("C1", "1010.000001", 1005.0, "답", True) is None
 
 
-def test_조회가_실패하면_None으로_평소대로_올리게_한다() -> None:
+def test_a_failed_lookup_returns_none_so_that_posting_proceeds_as_usual() -> None:
     m, _, _ = _merger([], fail_read=True)
     assert m.merge("C1", "1000.000001", 1005.0, "답", True) is None
 
 
-def test_덮어쓰기가_실패하면_None으로_따로_올리게_하고_기록한다() -> None:
+def test_if_the_overwrite_fails_it_has_none_posted_separately_and_records() -> None:
     tool_post = {"ts": "1010.000100", "bot_id": SELF_BOT, "files": [{"id": "F1"}]}
     m, _, audits = _merger([PARENT, tool_post], fail_update=True)
     assert m.merge("C1", "1000.000001", 1005.0, "답", True) is None

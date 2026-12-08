@@ -156,37 +156,37 @@ def write_snapshot(profile: Profile, data: dict[str, object]) -> None:
     profile.paths.state_snapshot.write_text(json.dumps(data), encoding="utf-8")
 
 
-class Test최상위_키:
-    def test_원본과_같은_최상위_키를_낸다(self, tmp_path: Path) -> None:
+class TestTopLevelKeys:
+    def test_emits_same_top_level_keys_as_source(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         result = collector.collect(days=7)
         assert set(result.keys()) == TOP_LEVEL_KEYS
 
-    def test_window_days_가_그대로_돌아온다(self, tmp_path: Path) -> None:
+    def test_window_days_comes_back_as_is(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         result = collector.collect(days=3)
         assert result["window_days"] == 3
 
-    def test_generated_at_은_주입한_시계_기준_KST_이다(self, tmp_path: Path) -> None:
+    def test_generated_at_is_kst_based_on_the_injected_clock(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1577804400.0)
         result = collector.collect(days=7)
         assert result["generated_at"] == "2020-01-01T00:00:00+09:00"
 
 
-class Test스냅샷_신선도_규칙:
+class TestSnapshotFreshnessRules:
     """Freshness threshold is 2.5x health_interval_sec; a shorter one reports unknown state every write cycle."""
 
-    def test_한_주기_안이면_상태를_안다(self, tmp_path: Path) -> None:
+    def test_knows_the_state_within_one_cycle(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_snapshot(profile, {"written_at": 1_000.0, "pid": 123})
         collector = MetricsCollector(profile, now=lambda: 1_035.0)
         snapshot = collector.collect(days=7)["snapshot"]
         assert snapshot["available"] is True
 
-    def test_두_주기_넘게_안_쓰면_상태_모름이다(self, tmp_path: Path) -> None:
+    def test_not_writing_for_over_two_cycles_means_state_unknown(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_snapshot(profile, {"written_at": 1_000.0, "pid": 123})
         collector = MetricsCollector(profile, now=lambda: 1_200.0)
@@ -194,14 +194,14 @@ class Test스냅샷_신선도_규칙:
         assert snapshot["available"] is False
         assert "지났다" in str(snapshot["reason"])
 
-    def test_스냅샷_파일이_없으면_상태_모름이다(self, tmp_path: Path) -> None:
+    def test_state_unknown_when_snapshot_file_missing(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         snapshot = collector.collect(days=7)["snapshot"]
         assert snapshot["available"] is False
         assert snapshot["reason"] == "스냅샷 파일 없음"
 
-    def test_마지막_값을_현재로_읽지_않는다(self, tmp_path: Path) -> None:
+    def test_the_last_value_is_not_read_as_current(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_snapshot(profile, {"written_at": 1_000.0, "pid": 999, "inflight": 5})
         collector = MetricsCollector(profile, now=lambda: 5_000.0)
@@ -210,8 +210,8 @@ class Test스냅샷_신선도_규칙:
         assert snapshot["pid"] == 999
 
 
-class Test응답성:
-    def test_지연_중앙값과_건수를_낸다(self, tmp_path: Path) -> None:
+class TestResponsiveness:
+    def test_the_delay_median_and_count_are_reported(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         for i, elapsed in enumerate([5.0, 15.0, 400.0]):
@@ -222,7 +222,7 @@ class Test응답성:
         assert responsiveness["median_sec"] == 15.0
         assert responsiveness["slow_count"] == 1
 
-    def test_창_밖의_요청은_빠진다(self, tmp_path: Path) -> None:
+    def test_requests_outside_the_window_are_dropped(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 10 * 86400.0
@@ -233,7 +233,7 @@ class Test응답성:
         assert responsiveness["count"] == 1
         assert responsiveness["median_sec"] == 9.0
 
-    def test_첫_반응_표본은_계측된_요청만_센다(self, tmp_path: Path) -> None:
+    def test_first_reaction_sample_counts_only_instrumented_requests(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", first_reaction_sec=2.0)
@@ -244,8 +244,8 @@ class Test응답성:
         assert first_reaction["sample_pct"] == 50.0
 
 
-class Test신뢰성:
-    def test_성공률과_실패_사유를_낸다(self, tmp_path: Path) -> None:
+class TestReliability:
+    def test_reports_success_rate_and_failure_reason(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", ok=True)
@@ -259,7 +259,7 @@ class Test신뢰성:
         assert reliability["recent_failures"][0]["reason"] == "엔진 실행 실패"
         assert reliability["recent_failures"][0]["channel"] == "C1"
 
-    def test_감사_기록에_없는_값은_None이다(self, tmp_path: Path) -> None:
+    def test_value_missing_from_the_audit_record_is_none(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         reliability = collector.collect(days=7)["reliability"]
@@ -267,7 +267,7 @@ class Test신뢰성:
         assert reliability["restarts"] is None
         assert reliability["incidents"] == []
 
-    def test_잘림_건수와_비율을_낸다(self, tmp_path: Path) -> None:
+    def test_emits_truncation_count_and_ratio(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", truncated=True)
@@ -280,7 +280,7 @@ class Test신뢰성:
         assert reliability["tracked_since"]["truncated"] is not None
         assert "reliability.truncated" not in result["bot"]["not_applicable"]
 
-    def test_잘림_기록_이전이면_0이_아니라_None이다(self, tmp_path: Path) -> None:
+    def test_none_not_zero_before_truncation_record(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -292,7 +292,7 @@ class Test신뢰성:
         assert reliability["tracked_since"]["truncated"] is None
         assert "reliability.truncated" in result["bot"]["not_applicable"]
 
-    def test_컨텍스트_재설정_건수와_비율을_낸다(self, tmp_path: Path) -> None:
+    def test_emits_context_reset_count_and_ratio(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", context_reset=True)
@@ -305,7 +305,7 @@ class Test신뢰성:
         assert reliability["tracked_since"]["context_reset"] == metrics_module._kst(1_000.0)
         assert "reliability.context_reset" not in result["bot"]["not_applicable"]
 
-    def test_지침_변경_리셋은_끊긴_재개로_세지_않는다(self, tmp_path: Path) -> None:
+    def test_a_guideline_change_reset_is_not_counted_as_a_broken_resumption(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", context_reset=True,
@@ -317,7 +317,7 @@ class Test신뢰성:
         assert reliability["context_reset"] == 1
         assert reliability["context_reset_pct"] == 50.0
 
-    def test_재설정_기록_이전이면_0이_아니라_None이다(self, tmp_path: Path) -> None:
+    def test_none_not_zero_before_reset_record(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -329,7 +329,7 @@ class Test신뢰성:
         assert reliability["tracked_since"]["context_reset"] is None
         assert "reliability.context_reset" in result["bot"]["not_applicable"]
 
-    def test_재설정_첫_등장은_창_밖_기록에서도_잡는다(self, tmp_path: Path) -> None:
+    def test_first_appearance_of_reset_is_caught_in_record_outside_window_too(self, tmp_path: Path) -> None:
         """First-seen time is not bounded by the query window, so zero resets inside it is a real zero."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -341,8 +341,8 @@ class Test신뢰성:
         assert reliability["tracked_since"]["context_reset"] == metrics_module._kst(1_000.0)
 
 
-class Test검수_원장_기반_품질:
-    def test_부검_건수를_채널별로_센다(self, tmp_path: Path) -> None:
+class TestReviewLedgerBasedQuality:
+    def test_counts_postmortem_count_per_channel(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -359,7 +359,7 @@ class Test검수_원장_기반_품질:
         assert row["postmortems"] == 2
         assert row["requests"] == 1
 
-    def test_정정_지식_파일의_항목수를_센다(self, tmp_path: Path) -> None:
+    def test_the_item_count_of_the_correction_knowledge_file_is_counted(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         knowledge = profile.paths.knowledge
         knowledge.mkdir(parents=True)
@@ -370,13 +370,13 @@ class Test검수_원장_기반_품질:
         quality = collector.collect(days=7)["quality"]
         assert quality["corrections"] == 2
 
-    def test_정정_파일이_없으면_None이다(self, tmp_path: Path) -> None:
+    def test_it_is_none_when_there_is_no_correction_file(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         quality = collector.collect(days=7)["quality"]
         assert quality["corrections"] is None
 
-    def test_사건이_한_건도_없으면_0건이지_판정불가가_아니다(self, tmp_path: Path) -> None:
+    def test_zero_incidents_is_0_count_not_unjudgeable(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -390,8 +390,8 @@ class Test검수_원장_기반_품질:
         assert quality["rewrites"] == 0
 
 
-class TestNOWATCH_판정률:
-    def test_판정_종류별_건수와_판정률을_낸다(self, tmp_path: Path) -> None:
+class TestNoWatchVerdictRate:
+    def test_counts_each_verdict_category_and_computes_verdict_rate(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         for v, at in (("watch", 1_000.0), ("nowatch", 1_001.0),
@@ -406,7 +406,7 @@ class TestNOWATCH_판정률:
         assert nowatch["decided_pct"] == 75.0
         assert nowatch["missing_pct"] == 25.0
 
-    def test_창_밖_판정은_빠진다(self, tmp_path: Path) -> None:
+    def test_verdict_outside_the_window_is_dropped(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_incident(db, kind=IncidentKind.WATCH_VERDICT.value, at=100.0, verdict="watch")
@@ -416,7 +416,7 @@ class TestNOWATCH_판정률:
         assert nowatch["total"] == 1
         assert nowatch["missing"] == 1
 
-    def test_기록이_하나도_없으면_판정불가다(self, tmp_path: Path) -> None:
+    def test_verdict_impossible_when_no_record_at_all(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -427,7 +427,7 @@ class TestNOWATCH_판정률:
         assert nowatch["missing_pct"] is None
         assert nowatch["tracked_since"] is None
 
-    def test_판정값이_깨진_행은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_rows_with_a_corrupted_verdict_value(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_incident(db, kind=IncidentKind.WATCH_VERDICT.value, at=1_000.0, verdict="watch")
@@ -437,7 +437,7 @@ class TestNOWATCH_판정률:
         assert nowatch["watch"] == 1
         assert nowatch["total"] == 1
 
-    def test_판정_집계는_사고_건수를_오염시키지_않는다(self, tmp_path: Path) -> None:
+    def test_verdict_aggregation_does_not_pollute_incident_counts(self, tmp_path: Path) -> None:
         """watch_verdict is baseline traffic left on every publish, not an incident."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -450,8 +450,8 @@ class TestNOWATCH_판정률:
                    for i in reliability.get("incidents", []))
 
 
-class Test사고_종류별_건수:
-    def test_각_종류를_따로_센다(self, tmp_path: Path) -> None:
+class TestIncidentCountByKind:
+    def test_counts_each_category_separately(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -471,7 +471,7 @@ class Test사고_종류별_건수:
         assert quality["rewrites"] == 1
         assert quality["silent"] == 1
 
-    def test_표에_없는_도구_이름도_센다(self, tmp_path: Path) -> None:
+    def test_also_counts_tool_names_not_in_the_table(self, tmp_path: Path) -> None:
         """Only signal that progress display is falling back to the default label."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -484,7 +484,7 @@ class Test사고_종류별_건수:
         # A zero count has to be told apart from "not instrumented yet".
         assert quality["tracked_since"]["progress_unknown_tool"] is not None
 
-    def test_블록_재분할도_센다(self, tmp_path: Path) -> None:
+    def test_counts_block_resplit_too(self, tmp_path: Path) -> None:
         """Only signal of how far local block estimation misses; more resplits mean worse estimates."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -495,7 +495,7 @@ class Test사고_종류별_건수:
         assert quality["blocks_resplit"] == 1
         assert quality["tracked_since"]["blocks_resplit"] is not None
 
-    def test_기준_기록은_사고로_안_센다(self, tmp_path: Path) -> None:
+    def test_baseline_record_does_not_count_as_incident(self, tmp_path: Path) -> None:
         """capability is logged on every engine run, so excluding only REQUEST counts normal traffic as incidents."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -506,7 +506,7 @@ class Test사고_종류별_건수:
         assert result["reliability"]["incidents"] == []
         assert "capability" not in result["quality"]
 
-    def test_침묵_비율은_전체_요청_대비다(self, tmp_path: Path) -> None:
+    def test_silence_ratio_is_against_all_requests(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -519,7 +519,7 @@ class Test사고_종류별_건수:
         assert quality["silent"] == 1
         assert quality["silent_pct"] == 25.0
 
-    def test_창_밖의_사건은_안_센다(self, tmp_path: Path) -> None:
+    def test_events_outside_the_window_are_not_counted(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -529,7 +529,7 @@ class Test사고_종류별_건수:
         quality = collector.collect(days=7)["quality"]
         assert quality["late_addendum"] == 0
 
-    def test_아직_한_번도_기록되지_않은_종류는_구분된다(self, tmp_path: Path) -> None:
+    def test_category_never_recorded_yet_is_distinguished(self, tmp_path: Path) -> None:
         """A real zero and "never instrumented" are told apart by whether tracked_since exists."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -538,7 +538,7 @@ class Test사고_종류별_건수:
         quality = collector.collect(days=7)["quality"]
         assert quality["tracked_since"]["late_addendum"] is None
 
-    def test_한_번이라도_기록되면_그때부터_계측됐다고_본다(self, tmp_path: Path) -> None:
+    def test_considered_instrumented_from_the_moment_it_is_recorded_even_once(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -547,7 +547,7 @@ class Test사고_종류별_건수:
         quality = collector.collect(days=7)["quality"]
         assert quality["tracked_since"]["late_addendum"] is not None
 
-    def test_사건_종류가_신뢰성_사고_유형에도_집계된다(self, tmp_path: Path) -> None:
+    def test_incident_category_is_also_tallied_into_reliability_incident_type(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -561,7 +561,7 @@ class Test사고_종류별_건수:
         assert by_kind["wrong_addressee"] == 1
         assert "request" not in by_kind
 
-    def test_사건이_없으면_신뢰성_사고_유형은_빈_목록이다(self, tmp_path: Path) -> None:
+    def test_reliability_incident_type_is_empty_list_if_no_incident(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -569,7 +569,7 @@ class Test사고_종류별_건수:
         reliability = collector.collect(days=7)["reliability"]
         assert reliability["incidents"] == []
 
-    def test_kind이_빈_레코드는_request로_본다(self, tmp_path: Path) -> None:
+    def test_record_with_blank_kind_is_treated_as_request(self, tmp_path: Path) -> None:
         """record() always fills kind, so this default only guards hand-edited or corrupted rows."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -585,8 +585,8 @@ class Test사고_종류별_건수:
         assert result["reliability"]["total"] == 1
 
 
-class Test사용_현황:
-    def test_채널_모델_effort별_건수를_낸다(self, tmp_path: Path) -> None:
+class TestUsageStatus:
+    def test_emits_count_per_channel_model_effort(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", model="claude-x", effort="high")
@@ -599,7 +599,7 @@ class Test사용_현황:
         by_model = {row["model"]: row["count"] for row in usage["by_model"]}
         assert by_model == {"claude-x": 2, "claude-y": 1}
 
-    def test_토큰을_합산한다(self, tmp_path: Path) -> None:
+    def test_sums_tokens(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", usage={
@@ -613,7 +613,7 @@ class Test사용_현황:
         }
         assert usage["tokens_sample"] == 1
 
-    def test_측정값이_없는_usage는_표본에서_뺀다(self, tmp_path: Path) -> None:
+    def test_usage_without_measurement_is_excluded_from_sample(self, tmp_path: Path) -> None:
         """Failed responses still log usage with every field unavailable; keeping them only dilutes the average."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -632,7 +632,7 @@ class Test사용_현황:
         assert usage["tokens_sample"] == 1
         assert usage["tokens"]["total"] == 20
 
-    def test_일부만_측정된_usage는_표본에_남긴다(self, tmp_path: Path) -> None:
+    def test_partially_measured_usage_stays_in_sample(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", usage={
@@ -645,7 +645,7 @@ class Test사용_현황:
         assert usage["tokens_sample"] == 1
         assert usage["tokens"]["input"] == 7
 
-    def test_unavailable_키가_없는_옛_기록은_그대로_센다(self, tmp_path: Path) -> None:
+    def test_old_record_without_unavailable_key_is_counted_as_is(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", usage={
@@ -656,7 +656,7 @@ class Test사용_현황:
         usage = collector.collect(days=7)["usage"]
         assert usage["tokens_sample"] == 1
 
-    def test_사용자_식별자가_없어_by_user는_빈다(self, tmp_path: Path) -> None:
+    def test_by_user_is_empty_without_user_identifier(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1")
@@ -667,7 +667,7 @@ class Test사용_현황:
         assert usage["turns_median"] is None
         assert usage["tracked_since"] == {"by_user": None, "turns_median": None}
 
-    def test_사용자_필드가_기록되면_건수로_집계된다(self, tmp_path: Path) -> None:
+    def test_tallied_as_count_if_user_field_is_recorded(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", user="U1")
@@ -680,7 +680,7 @@ class Test사용_현황:
         assert usage["user_count"] == 2
         assert usage["tracked_since"]["by_user"] == metrics_module._kst(1_000.0)
 
-    def test_사용자_필드가_빈_문자열이면_집계에서_빠진다(self, tmp_path: Path) -> None:
+    def test_dropped_from_ledger_if_user_field_is_empty_string(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", user="")
@@ -691,7 +691,7 @@ class Test사용_현황:
         # The field is being recorded, so a start time exists even with no rows.
         assert usage["tracked_since"]["by_user"] == metrics_module._kst(1_000.0)
 
-    def test_턴_수가_기록되면_중앙값을_낸다(self, tmp_path: Path) -> None:
+    def test_median_emitted_when_turn_count_is_recorded(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", turns=1)
@@ -702,7 +702,7 @@ class Test사용_현황:
         assert usage["turns_median"] == 3
         assert usage["tracked_since"]["turns_median"] == metrics_module._kst(1_000.0)
 
-    def test_턴_수가_모름이면_중앙값_계산에서_빠진다(self, tmp_path: Path) -> None:
+    def test_unknown_turn_count_is_dropped_from_median_calculation(self, tmp_path: Path) -> None:
         """Engines like codex report no turn count, so turns stays null and is excluded, not counted as 0."""
         profile = make_profile(tmp_path)
         db = open_db(profile)
@@ -713,7 +713,7 @@ class Test사용_현황:
         assert usage["turns_median"] == 4
         assert usage["tracked_since"]["turns_median"] == metrics_module._kst(1_000.0)
 
-    def test_필드가_기록되기_시작하면_not_applicable에서_빠진다(self, tmp_path: Path) -> None:
+    def test_leaves_not_applicable_once_the_field_starts_being_recorded(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", user="U1", turns=2)
@@ -725,7 +725,7 @@ class Test사용_현황:
         # Cost stays unavailable: unit prices are deliberately not in the code.
         assert "usage.cost_total_usd" in not_applicable
 
-    def test_등록되지_않은_채널을_모은다(self, tmp_path: Path) -> None:
+    def test_collects_unregistered_channels(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C9")
@@ -734,8 +734,8 @@ class Test사용_현황:
         assert "C9" in usage["unlisted_channels"]
 
 
-class Test후속_질문:
-    def test_스레드당_단발과_복수_요청을_가른다(self, tmp_path: Path) -> None:
+class TestFollowUpQuestion:
+    def test_separates_single_shot_and_multiple_requests_per_thread(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", thread_ts="1.1")
@@ -749,8 +749,8 @@ class Test후속_질문:
         assert followup["same_user_repeat"] is None
 
 
-class Test큐_대기시간:
-    def test_실측값의_분위수를_낸다(self, tmp_path: Path) -> None:
+class TestQueueWaitTime:
+    def test_computes_quantiles_of_measured_values(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", queue_wait_sec=2.0)
@@ -761,7 +761,7 @@ class Test큐_대기시간:
         assert queue_wait["median_sec"] == 8.0
         assert queue_wait["approximate"] is False
 
-    def test_대기가_없던_요청만_있으면_0건이지_판정불가가_아니다(self, tmp_path: Path) -> None:
+    def test_with_only_requests_that_had_no_standby_it_is_0_count_not_unjudgeable(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=1_000.0, channel="C1", queue_wait_sec=None)
@@ -771,8 +771,8 @@ class Test큐_대기시간:
         assert queue_wait["median_sec"] is None
 
 
-class Test채널별_행:
-    def test_등록된_채널과_감사_기록의_채널을_모두_담는다(self, tmp_path: Path) -> None:
+class TestPerChannelRow:
+    def test_contains_both_the_registered_channels_and_the_channels_in_the_audit_record(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         registry = ChannelRegistry(profile.paths.channels)
         registry.update("C1", {"name": "일번 채널"})
@@ -784,7 +784,7 @@ class Test채널별_행:
         assert rows["C1"]["name"] == "일번 채널"
         assert rows["C9"]["listed"] is False
 
-    def test_어드바이저_채널은_실행자_모델을_보인다(self, tmp_path: Path) -> None:
+    def test_advisor_channel_shows_executor_model(self, tmp_path: Path) -> None:
         """Advisor channels run every request on the executor model, so showing the channel model would mislead."""
         profile = make_profile(tmp_path)
         registry = ChannelRegistry(profile.paths.channels)
@@ -798,14 +798,14 @@ class Test채널별_행:
         assert rows["C2"]["model"] == profile.primary_engine.model
         assert rows["C2"]["model_inherited"] is True
 
-    def test_봇_정보는_소유자_모델이_아니라_부검_모델을_낸다(self, tmp_path: Path) -> None:
+    def test_bot_info_yields_postmortem_model_not_owner_model(self, tmp_path: Path) -> None:
         """model_owner is only the postmortem default, not the model owner conversations run on."""
         profile = make_profile(tmp_path)
         bot = MetricsCollector(profile, now=lambda: 1_100.0).collect(days=7)["bot"]
         assert "owner_model" not in bot
         assert bot["postmortem_model"] == "model-owner"
 
-    def test_대기줄_건수는_jobs_표에서_읽는다(self, tmp_path: Path) -> None:
+    def test_the_waiting_line_count_is_read_from_the_jobs_table(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_job(db, channel="C1", status=JobStatus.QUEUED.value, message_ts="1.1")
@@ -815,7 +815,7 @@ class Test채널별_행:
         rows = {r["channel"]: r for r in collector.collect(days=7)["channels"]}
         assert rows["C1"]["queued"] == 2
 
-    def test_TTL_이내_세션만_살아있는_것으로_센다(self, tmp_path: Path) -> None:
+    def test_counts_only_sessions_within_ttl_as_alive(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 1_000_000.0
@@ -831,7 +831,7 @@ class Test채널별_행:
         rows = {r["channel"]: r for r in collector.collect(days=7)["channels"]}
         assert rows["C1"]["live_sessions"] == 1
 
-    def test_채널_범위_세션은_키가_곧_채널이다(self, tmp_path: Path) -> None:
+    def test_channel_scope_session_key_is_the_channel(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 1_000_000.0
@@ -841,8 +841,8 @@ class Test채널별_행:
         assert rows["C1"]["live_sessions"] == 1
 
 
-class Test세션_총계:
-    def test_TTL과_무관하게_모든_세션을_센다(self, tmp_path: Path) -> None:
+class TestSessionTotals:
+    def test_counts_all_sessions_regardless_of_ttl(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 1_000_000.0
@@ -854,14 +854,14 @@ class Test세션_총계:
         assert collector.collect(days=7)["session_total"] == 2
 
 
-class Test사용량_블록:
-    def test_codex_봇은_사용량_블록을_낼_수_없다(self, tmp_path: Path) -> None:
+class TestUsageBlock:
+    def test_codex_bot_cannot_emit_usage_block(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path, engine="codex")
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         usage_block = collector.collect(days=7)["usage_block"]
         assert usage_block["available"] is False
 
-    def test_gemini_봇도_사용량_블록을_낼_수_없다(
+    def test_gemini_bot_also_cannot_emit_usage_block(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """ccusage reads Claude session logs, so a Gemini bot would report this machine's Claude usage as its own."""
@@ -874,19 +874,19 @@ class Test사용량_블록:
         assert usage_block["available"] is False
         assert usage_block["kind"] != "ccusage_block"
 
-    def test_사용량을_못_내는_엔진은_해당없음_표시가_붙는다(self, tmp_path: Path) -> None:
+    def test_engine_unable_to_report_usage_gets_not_applicable_mark(self, tmp_path: Path) -> None:
         for engine in ("codex", "gemini"):
             profile = make_profile(tmp_path, engine=engine)
             collector = MetricsCollector(profile, now=lambda: 1_000.0)
-            표시 = collector.collect(days=7)["bot"]["not_applicable"]
-            assert "usage_block" in 표시, f"{engine} 에 표시가 없다"
+            display_mark = collector.collect(days=7)["bot"]["not_applicable"]
+            assert "usage_block" in display_mark, f"{engine} 에 표시가 없다"
 
-    def test_클로드_봇에는_해당없음_표시가_없다(self, tmp_path: Path) -> None:
+    def test_claude_bot_has_no_not_applicable_mark(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path, engine="claude")
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         assert "usage_block" not in collector.collect(days=7)["bot"]["not_applicable"]
 
-    def test_플러그인이_등록한_엔진의_선언도_읽는다(
+    def test_also_reads_the_declaration_of_an_engine_the_plugin_registered(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Plugin engines declare capability too; reading only the built-in list marks them all unknown."""
@@ -917,7 +917,7 @@ class Test사용량_블록:
         assert result["usage_block"]["kind"] != "engine_not_covered"
         assert "usage_block" not in result["bot"]["not_applicable"]
 
-    def test_플러그인이_고장나도_지표는_난다(
+    def test_metrics_come_out_even_if_the_plugin_breaks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """One raising plugin must degrade to unknown engine instead of failing the whole status lookup."""
@@ -942,17 +942,17 @@ class Test사용량_블록:
         result = MetricsCollector(profile, now=lambda: 1_000.0).collect(days=7)
         assert "usage_block" in result
 
-    def test_한_번_수집에_플러그인을_한_번만_적재한다(
+    def test_loads_the_plugin_only_once_per_collection(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Declarations are read in two places; rebuilding the plugin each time repeats constructor side effects."""
         module = "fake_metrics_counting_plugin"
         (tmp_path / f"{module}.py").write_text(
             "from slack_cli_agent.plugin.base import BotPlugin\n\n"
-            "호출 = []\n\n"
+            "call = []\n\n"
             "class Plugin(BotPlugin):\n"
             "    name = 'counting'\n"
-            "    def engines(self):\n        호출.append(1)\n        return ()\n",
+            "    def engines(self):\n        call.append(1)\n        return ()\n",
             encoding="utf-8",
         )
         monkeypatch.syspath_prepend(str(tmp_path))
@@ -966,9 +966,9 @@ class Test사용량_블록:
             "plugins": [module],
         })
         MetricsCollector(profile, now=lambda: 1_000.0).collect(days=7)
-        assert len(importlib.import_module(module).호출) == 1
+        assert len(importlib.import_module(module).call) == 1
 
-    def test_ccusage_실행파일이_없으면_사용_불가다(
+    def test_missing_ccusage_executable_is_unavailable(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(metrics_module, "CCUSAGE_BIN", str(tmp_path / "없음"))
@@ -977,7 +977,7 @@ class Test사용량_블록:
         usage_block = collector.collect(days=7)["usage_block"]
         assert usage_block["available"] is False
 
-    def test_ccusage_결과가_있으면_비용을_담는다(
+    def test_ccusage_result_present_carries_cost(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         binary = tmp_path / "ccusage"
@@ -1013,8 +1013,8 @@ class Test사용량_블록:
         assert usage_block["kind"] == "ccusage_block"
 
 
-class Test빈_저장소:
-    def test_DB가_없어도_0건이지_예외가_아니다(self, tmp_path: Path) -> None:
+class TestEmptyRepository:
+    def test_missing_db_gives_zero_count_not_exception(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         result = collector.collect(days=7)
@@ -1022,7 +1022,7 @@ class Test빈_저장소:
         assert result["responsiveness"]["count"] == 0
         assert result["reliability"]["total"] == 0
 
-    def test_손상된_DB_페이로드는_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_corrupted_db_payload(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         db.connect().execute(
@@ -1035,8 +1035,8 @@ class Test빈_저장소:
         assert result["responsiveness"]["count"] == 0
 
 
-class Test남지_않는_사유:
-    def test_not_applicable_이유가_문자열로_있다(self, tmp_path: Path) -> None:
+class TestReasonsThatLeaveNoTrace:
+    def test_not_applicable_reason_is_present_as_a_string(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         result = collector.collect(days=7)
@@ -1049,10 +1049,10 @@ class Test남지_않는_사유:
             assert isinstance(reason, str) and reason
 
 
-class Test연결_정리:
+class TestConnectionCleanup:
     """Unclosed connections once piled up under console polling until the console stopped responding."""
 
-    def test_collect_가_끝나면_연결을_닫는다(self, tmp_path: Path, monkeypatch) -> None:
+    def test_closes_connection_when_collect_ends(self, tmp_path: Path, monkeypatch) -> None:
         opened: list[object] = []
         closed: list[object] = []
 
@@ -1077,10 +1077,10 @@ class Test연결_정리:
         assert closed == opened, "연 만큼 닫지 않았다"
 
 
-class Test정정지식두자리:
+class TestCorrectionKnowledgeTwoSlots:
     """Corrections accumulate in the learned directory too, so counting only the hand-written one undercounts."""
 
-    def test_두_자리의_항목을_더한다(self, tmp_path: Path) -> None:
+    def test_adds_the_items_of_the_two_slots(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         for directory, text in (
             (profile.paths.knowledge, "- 옛 정정\n"),
@@ -1091,7 +1091,7 @@ class Test정정지식두자리:
         collector = MetricsCollector(profile, now=lambda: 1_000.0)
         assert collector.collect(days=7)["quality"]["corrections"] == 3
 
-    def test_학습_자리만_있어도_센다(self, tmp_path: Path) -> None:
+    def test_counts_even_with_only_a_learning_slot(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         profile.paths.learned.mkdir(parents=True, exist_ok=True)
         (profile.paths.learned / "_corrections.md").write_text("- 새 정정\n", encoding="utf-8")
@@ -1099,129 +1099,129 @@ class Test정정지식두자리:
         assert collector.collect(days=7)["quality"]["corrections"] == 1
 
 
-class Test전송량_집계:
-    def _수집(self, tmp_path: Path, 행: list[dict[str, Any]]) -> dict[str, Any]:
+class TestPayloadVolumeAggregation:
+    def _collect(self, tmp_path: Path, row: list[dict[str, Any]]) -> dict[str, Any]:
         profile = make_profile(tmp_path)
         db = open_db(profile)
-        for i, 값 in enumerate(행):
-            insert_incident(db, kind="payload", at=900.0 + i, **값)
+        for i, value in enumerate(row):
+            insert_incident(db, kind="payload", at=900.0 + i, **value)
         return MetricsCollector(profile, now=lambda: 1_000.0).collect(days=7)["payload"]
 
-    def _행(self, **덮기: Any) -> dict[str, Any]:
-        기본: dict[str, Any] = {
+    def _row(self, **covering: Any) -> dict[str, Any]:
+        default: dict[str, Any] = {
             "engine": "codex", "request_id": "r1", "resume": False,
             "instruction_bytes": 100, "user_prompt_bytes": 10,
             "adapter_added_bytes": 5, "total_bytes": 115,
             "instruction_transport": "native_system",
             "instruction_replayed_on_resume": False,
         }
-        기본.update(덮기)
-        return 기본
+        default.update(covering)
+        return default
 
-    def test_기록이_없으면_건수가_0이다(self, tmp_path: Path) -> None:
-        assert self._수집(tmp_path, [])["count"] == 0
+    def test_count_is_0_without_record(self, tmp_path: Path) -> None:
+        assert self._collect(tmp_path, [])["count"] == 0
 
-    def test_엔진별_건수를_센다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [
-            self._행(engine="codex"), self._행(engine="codex"), self._행(engine="gemini"),
+    def test_counts_per_engine(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [
+            self._row(engine="codex"), self._row(engine="codex"), self._row(engine="gemini"),
         ])
-        assert 결과["by_engine"] == {"codex": 2, "gemini": 1}
+        assert result["by_engine"] == {"codex": 2, "gemini": 1}
 
-    def test_재전송된_턴을_따로_센다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [
-            self._행(resume=True, instruction_replayed_on_resume=True),
-            self._행(resume=True, instruction_replayed_on_resume=True),
-            self._행(resume=False),
+    def test_resent_turns_are_counted_separately(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [
+            self._row(resume=True, instruction_replayed_on_resume=True),
+            self._row(resume=True, instruction_replayed_on_resume=True),
+            self._row(resume=False),
         ])
-        assert 결과["replayed_count"] == 2
+        assert result["replayed_count"] == 2
 
-    def test_지침_바이트의_중앙값과_최댓값을_낸다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [
-            self._행(instruction_bytes=100), self._행(instruction_bytes=300),
-            self._행(instruction_bytes=200),
+    def test_the_median_and_maximum_of_guideline_bytes_are_reported(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [
+            self._row(instruction_bytes=100), self._row(instruction_bytes=300),
+            self._row(instruction_bytes=200),
         ])
-        assert 결과["instruction_bytes_median"] == 200
-        assert 결과["instruction_bytes_max"] == 300
+        assert result["instruction_bytes_median"] == 200
+        assert result["instruction_bytes_max"] == 300
 
-    def test_재전송_바이트_합계를_낸다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [
-            self._행(instruction_bytes=100, instruction_replayed_on_resume=True),
-            self._행(instruction_bytes=250, instruction_replayed_on_resume=True),
-            self._행(instruction_bytes=999),
+    def test_resend_byte_total_is_reported(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [
+            self._row(instruction_bytes=100, instruction_replayed_on_resume=True),
+            self._row(instruction_bytes=250, instruction_replayed_on_resume=True),
+            self._row(instruction_bytes=999),
         ])
-        assert 결과["replayed_instruction_bytes_total"] == 350
+        assert result["replayed_instruction_bytes_total"] == 350
 
-    def test_전송량은_사고로_세지_않는다(self, tmp_path: Path) -> None:
+    def test_transfer_volume_is_not_counted_as_an_incident(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
-        insert_incident(open_db(profile), kind="payload", at=900.0, **self._행())
-        결과 = MetricsCollector(profile, now=lambda: 1_000.0).collect(days=7)
-        assert "payload" not in 결과["reliability"].get("incident_counts", {})
+        insert_incident(open_db(profile), kind="payload", at=900.0, **self._row())
+        result = MetricsCollector(profile, now=lambda: 1_000.0).collect(days=7)
+        assert "payload" not in result["reliability"].get("incident_counts", {})
 
 
-class Test전송량_행이_깨져도_집계가_선다:
+class TestAggregationHoldsEvenWithBrokenPayloadRow:
     """Audit rows accept unusable values; dying on one of them would keep the whole console from loading."""
 
-    def _수집(self, tmp_path: Path, 행: list[dict[str, Any]]) -> dict[str, Any]:
+    def _collect(self, tmp_path: Path, row: list[dict[str, Any]]) -> dict[str, Any]:
         profile = make_profile(tmp_path)
         db = open_db(profile)
-        for i, 값 in enumerate(행):
-            insert_incident(db, kind="payload", at=900.0 + i, **값)
+        for i, value in enumerate(row):
+            insert_incident(db, kind="payload", at=900.0 + i, **value)
         return MetricsCollector(profile, now=lambda: 1_000.0).collect(days=7)["payload"]
 
-    def _행(self, **덮기: Any) -> dict[str, Any]:
-        기본: dict[str, Any] = {
+    def _row(self, **covering: Any) -> dict[str, Any]:
+        default: dict[str, Any] = {
             "engine": "codex", "request_id": "r1", "resume": False,
             "instruction_bytes": 100, "user_prompt_bytes": 10,
             "adapter_added_bytes": 5, "total_bytes": 115,
             "instruction_transport": "native_system",
             "instruction_replayed_on_resume": False,
         }
-        기본.update(덮기)
-        return 기본
+        default.update(covering)
+        return default
 
-    def test_NaN_이_들어와도_집계가_선다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [
-            self._행(instruction_bytes=float("nan"), instruction_replayed_on_resume=True),
-            self._행(instruction_bytes=200),
+    def test_aggregation_holds_even_when_nan_enters(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [
+            self._row(instruction_bytes=float("nan"), instruction_replayed_on_resume=True),
+            self._row(instruction_bytes=200),
         ])
-        assert 결과["instruction_bytes_median"] == 200
-        assert 결과["replayed_instruction_bytes_total"] == 0
+        assert result["instruction_bytes_median"] == 200
+        assert result["replayed_instruction_bytes_total"] == 0
 
-    def test_음수와_bool_은_바이트로_안_센다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [
-            self._행(instruction_bytes=-5), self._행(instruction_bytes=True),
-            self._행(instruction_bytes=200),
+    def test_negative_and_bool_are_not_counted_as_bytes(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [
+            self._row(instruction_bytes=-5), self._row(instruction_bytes=True),
+            self._row(instruction_bytes=200),
         ])
-        assert 결과["instruction_bytes_max"] == 200
-        assert 결과["sample_count"] == 1
+        assert result["instruction_bytes_max"] == 200
+        assert result["sample_count"] == 1
 
-    def test_문자열_바이트는_안_센다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [self._행(instruction_bytes="100", total_bytes="115")])
-        assert 결과["sample_count"] == 0
-        assert 결과["instruction_bytes_median"] is None
-        assert 결과["total_bytes_median"] is None
+    def test_it_does_not_count_string_bytes(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [self._row(instruction_bytes="100", total_bytes="115")])
+        assert result["sample_count"] == 0
+        assert result["instruction_bytes_median"] is None
+        assert result["total_bytes_median"] is None
 
-    def test_유효_표본이_없는_것과_기록이_없는_것을_가른다(self, tmp_path: Path) -> None:
+    def test_distinguishes_no_valid_sample_from_no_record(self, tmp_path: Path) -> None:
         """Both leave the median empty; only the record count tells them apart."""
-        결과 = self._수집(tmp_path, [self._행(instruction_bytes=None)])
-        assert 결과["count"] == 1
-        assert 결과["sample_count"] == 0
+        result = self._collect(tmp_path, [self._row(instruction_bytes=None)])
+        assert result["count"] == 1
+        assert result["sample_count"] == 0
 
-    def test_엔진_이름이_문자열이_아니면_빈_칸으로_센다(self, tmp_path: Path) -> None:
-        결과 = self._수집(tmp_path, [self._행(engine=["codex"]), self._행(engine="codex")])
-        assert 결과["by_engine"] == {"": 1, "codex": 1}
+    def test_non_string_engine_name_is_counted_as_blank(self, tmp_path: Path) -> None:
+        result = self._collect(tmp_path, [self._row(engine=["codex"]), self._row(engine="codex")])
+        assert result["by_engine"] == {"": 1, "codex": 1}
 
-    def test_지침이_빈_재개_턴은_재전송으로_안_센다(self, tmp_path: Path) -> None:
+    def test_a_resumption_turn_with_blank_guideline_is_not_counted_as_a_resend(self, tmp_path: Path) -> None:
         """The review path resumes with an empty instruction, so counting that turn adds a replay with no bytes."""
-        결과 = self._수집(tmp_path, [
-            self._행(instruction_bytes=0, instruction_replayed_on_resume=True),
-            self._행(instruction_bytes=100, instruction_replayed_on_resume=True),
+        result = self._collect(tmp_path, [
+            self._row(instruction_bytes=0, instruction_replayed_on_resume=True),
+            self._row(instruction_bytes=100, instruction_replayed_on_resume=True),
         ])
-        assert 결과["replayed_count"] == 1
-        assert 결과["replayed_instruction_bytes_total"] == 100
+        assert result["replayed_count"] == 1
+        assert result["replayed_instruction_bytes_total"] == 100
 
 
-class Test모델별_비용:
+class TestPerModelCost:
     @staticmethod
     def _table(sonnet: tuple[int, float], opus: tuple[int, float]) -> dict[str, object]:
         def row(out: int, cost: float) -> dict[str, object]:
@@ -1234,7 +1234,7 @@ class Test모델별_비용:
         insert_incident(db, kind=kind, at=at, channel="C1",
                         session_id=session, model_usage=table)
 
-    def test_요청과_점검을_모델별로_합산한다(self, tmp_path: Path) -> None:
+    def test_sums_requests_and_checks_per_model(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 1_800_000_000.0
@@ -1253,7 +1253,7 @@ class Test모델별_비용:
         assert usage["cost_by_kind"] == {"request": pytest.approx(1.06), "review": pytest.approx(0.4)}
         assert "usage.cost_total_usd" not in result["bot"]["not_applicable"]
 
-    def test_창_앞의_행을_빼서_창_안의_몫만_센다(self, tmp_path: Path) -> None:
+    def test_subtracting_rows_before_the_window_counts_only_the_share_inside(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         now = 1_800_000_000.0
@@ -1264,7 +1264,7 @@ class Test모델별_비용:
         usage = MetricsCollector(profile, now=lambda: now).collect(days=7)["usage"]
         assert usage["cost_total_usd"] == pytest.approx(0.3)
 
-    def test_모델별_기록이_없으면_비용은_미계측이다(self, tmp_path: Path) -> None:
+    def test_without_a_per_model_record_the_cost_is_unmeasured(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         db = open_db(profile)
         insert_request(db, at=900.0, channel="C1")

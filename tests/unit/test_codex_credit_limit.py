@@ -17,8 +17,8 @@ from test_engine import (
     RecordingEngine,
     codex_profile,
     named,
+    pass_policy,
     request,
-    통과정책,
 )
 
 from slack_cli_agent.engine.base import EngineResponse
@@ -57,31 +57,31 @@ TOOL_OUTPUT_STDOUT = "\n".join([
 ])
 
 
-class Test크레딧_소진_판정:
-    def test_크레딧_소진은_사용량_한도다(self, tmp_path: Path) -> None:
+class TestCreditExhaustionVerdict:
+    def test_credit_exhaustion_is_usage_limit(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         response = engine.parse(CREDIT_STDOUT, "", 1)
         limit = engine.detect_usage_limit(response)
         assert limit is not None
         assert "out of credits" in limit.detail.lower()
 
-    def test_stderr_에_나와도_판정한다(self, tmp_path: Path) -> None:
+    def test_judges_even_if_it_appears_in_stderr(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         response = engine.parse("", "ERROR: workspace is out of credits", 1)
         assert engine.detect_usage_limit(response) is not None
 
-    def test_일반_실패는_한도가_아니다(self, tmp_path: Path) -> None:
+    def test_general_failure_is_not_a_limit(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         response = engine.parse("", "그냥 실패", 1)
         assert engine.detect_usage_limit(response) is None
 
-    def test_MCP_401_은_한도가_아니다(self, tmp_path: Path) -> None:
+    def test_mcp_401_is_not_limit(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         stderr = "ERROR rmcp::transport: MCP server notion: 401 Unauthorized"
         response = engine.parse("", stderr, 1)
         assert engine.detect_usage_limit(response) is None
 
-    def test_성공한_답에_문구가_있어도_한도가_아니다(self, tmp_path: Path) -> None:
+    def test_limit_phrase_in_successful_answer_is_not_a_limit(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         stdout = "\n".join([
             json.dumps({"type": "thread.started", "thread_id": "th-ok"}),
@@ -93,7 +93,7 @@ class Test크레딧_소진_판정:
         assert response.ok
         assert engine.detect_usage_limit(response) is None
 
-    def test_실패_본문만으로는_판정하지_않는다(self, tmp_path: Path) -> None:
+    def test_no_verdict_from_failure_body_alone(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         response = EngineResponse(
             ok=False, body="out of credits 가 무슨 뜻인지 물어보셨습니다.", session_id=None,
@@ -103,13 +103,13 @@ class Test크레딧_소진_판정:
         assert engine.detect_usage_limit(response) is None
 
 
-    def test_도구_출력과_모델_메시지의_문구는_판정하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_judge_by_the_phrases_of_tool_output_and_model_messages(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         response = engine.parse(TOOL_OUTPUT_STDOUT, "", 1)
         assert not response.ok
         assert engine.detect_usage_limit(response) is None
 
-    def test_turn_failed_오류_메시지만_있어도_판정한다(self, tmp_path: Path) -> None:
+    def test_judges_even_with_only_a_turn_failed_error_message(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         stdout = "\n".join([
             json.dumps({"type": "thread.started", "thread_id": "th-credit"}),
@@ -121,8 +121,8 @@ class Test크레딧_소진_판정:
         assert limit.detail == "Your workspace is out of credits."
 
 
-class Test크레딧_소진이면_대체_엔진으로_전환한다:
-    def test_FallbackEngine_이_2차로_답한다(self, tmp_path: Path) -> None:
+class TestSwitchesToFallbackEngineWhenCreditsExhausted:
+    def test_fallback_engine_answers_with_secondary(self, tmp_path: Path) -> None:
         profile = codex_profile(tmp_path)
         primary = _engine(tmp_path)
         secondary = named(RecordingEngine, "claude")(profile, SETTINGS)
@@ -133,7 +133,7 @@ class Test크레딧_소진이면_대체_엔진으로_전환한다:
                 return FakeCompleted(stdout="2차 답", returncode=0)
             return FakeCompleted(stdout=CREDIT_STDOUT, returncode=1)
 
-        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=통과정책())
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
         engine = FallbackEngine(primary, secondary, switcher, runner)
 
         response = engine.run(request(model=None))
@@ -142,7 +142,7 @@ class Test크레딧_소진이면_대체_엔진으로_전환한다:
         assert response.body == "2차 답"
         assert switcher.load().get("approval") == "approved"
 
-    def test_도구_출력에_문구가_있는_실패는_전환하지_않는다(self, tmp_path: Path) -> None:
+    def test_a_failure_with_a_phrase_in_the_tool_output_does_not_switch(self, tmp_path: Path) -> None:
         profile = codex_profile(tmp_path)
         primary = _engine(tmp_path)
         secondary = named(RecordingEngine, "claude")(profile, SETTINGS)
@@ -155,7 +155,7 @@ class Test크레딧_소진이면_대체_엔진으로_전환한다:
                 return FakeCompleted(stdout="2차 답", returncode=0)
             return FakeCompleted(stdout=TOOL_OUTPUT_STDOUT, returncode=1)
 
-        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=통과정책())
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
         engine = FallbackEngine(primary, secondary, switcher, runner)
 
         response = engine.run(request(model=None))

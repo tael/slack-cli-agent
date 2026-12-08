@@ -1,4 +1,4 @@
-"""Guards the non-ASCII identifier baseline. The rule itself is in CLAUDE.md."""
+"""Guards against non-ASCII identifiers. The rule itself is in CLAUDE.md."""
 
 from __future__ import annotations
 
@@ -8,30 +8,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_identifiers import (  # noqa: E402
-    count_file,
-    count_paths,
-    diff_against_baseline,
-    read_baseline,
-)
-
-MIGRATING_ROOT = "tests"
+from check_identifiers import count_file, count_paths, diff_against_baseline  # noqa: E402
 
 
-def test_repo_matches_the_baseline() -> None:
+def test_the_repo_has_no_non_ascii_identifiers() -> None:
     counts = count_paths([REPO_ROOT / name for name in ("src", "tests", "tools")])
-    problems = diff_against_baseline(counts, read_baseline())
-    assert problems == [], "기준선 어긋남\n" + "\n".join(problems)
-
-
-def test_src_and_tools_are_already_clean() -> None:
-    counts = count_paths([REPO_ROOT / name for name in ("src", "tools")])
-    assert counts == {}, f"src·tools 에 비ASCII 식별자가 남았다: {counts}"
-
-
-def test_baseline_only_lists_the_migrating_root() -> None:
-    outside = [name for name in read_baseline() if not name.startswith(f"{MIGRATING_ROOT}/")]
-    assert outside == [], f"기준선에 {MIGRATING_ROOT}/ 밖 파일이 있다: {outside}"
+    assert counts == {}, f"비ASCII 식별자가 남았다: {counts}"
 
 
 def test_korean_function_name_is_counted(tmp_path: Path) -> None:

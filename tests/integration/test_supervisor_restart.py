@@ -39,7 +39,7 @@ def _alive(pid: str) -> bool:
     return True
 
 
-def test_표식_뒤_60초_안에_PID_교체와_DM(tmp_path: Path) -> None:
+def test_pid_swap_and_dm_within_60_seconds_after_the_marker(tmp_path: Path) -> None:
     roles = {"local.t.worker": tmp_path / "worker.pid", "local.t.ingress": tmp_path / "ingress.pid"}
     procs = {label: _spawn(path) for label, path in roles.items()}
     before = {label: path.read_text().strip() for label, path in roles.items()}

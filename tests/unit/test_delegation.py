@@ -58,40 +58,40 @@ def tools(pol: AccessPolicy) -> ToolPolicy:
 
 
 class TestLedger:
-    def test_유효한_행을_찾는다(self, tmp_path: Path) -> None:
+    def test_finds_valid_row(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [row()]).lookup("C1", "2.0") is not None
 
-    def test_만료된_행은_없는_것이다(self, tmp_path: Path) -> None:
+    def test_an_expired_row_counts_as_absent(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [row(expires=NOW - 1)]).lookup("C1", "2.0") is None
 
-    def test_expires_를_늘려도_TTL_을_넘긴_행은_없는_것이다(self, tmp_path: Path) -> None:
+    def test_raising_expires_does_not_revive_a_row_past_its_ttl(self, tmp_path: Path) -> None:
         stale = row(created=NOW - TTL_SEC - 1, expires=NOW + 9999)
         assert ledger(tmp_path, [stale]).lookup("C1", "2.0") is None
 
-    def test_채널_ts_수신자가_다르면_없는_것이다(self, tmp_path: Path) -> None:
+    def test_a_different_channel_ts_recipient_counts_as_absent(self, tmp_path: Path) -> None:
         led = ledger(tmp_path, [row(channel="C2"), row(message_ts="3.0"), row(to="U_OTHER")])
         assert led.lookup("C1", "2.0") is None
 
-    def test_자기_이름으로_적힌_행은_위임이_아니다(self, tmp_path: Path) -> None:
+    def test_row_written_under_own_name_is_not_delegation(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [row(by="guchi"), row(by="")]).lookup("C1", "2.0") is None
 
-    def test_지정한_위임자가_적은_행만_위임이다(self, tmp_path: Path) -> None:
+    def test_only_rows_written_by_the_designated_delegator_are_delegation(self, tmp_path: Path) -> None:
         """lookup accepts only rows written by the configured DELEGATOR. Filtering on the
         own name alone would also accept rows other bots wrote to the same file.
         """
         assert ledger(tmp_path, [row(by="other_bot")]).lookup("C1", "2.0") is None
 
-    def test_위임자가_자기_이름이면_위임이_아니다(self, tmp_path: Path) -> None:
+    def test_not_delegation_when_delegator_is_self_name(self, tmp_path: Path) -> None:
         path = tmp_path / "d.json"
         path.write_text(json.dumps([row(by="guchi")]), encoding="utf-8")
         led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi",
                                delegator="guchi", clock=lambda: NOW)
         assert led.lookup("C1", "2.0") is None
 
-    def test_자기_ID를_모르면_위임이_아니다(self, tmp_path: Path) -> None:
+    def test_not_delegation_when_own_id_unknown(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [row()], me="").lookup("C1", "2.0") is None
 
-    def test_파일이_없거나_깨지면_위임이_아니다(self, tmp_path: Path) -> None:
+    def test_missing_or_broken_file_is_not_delegation(self, tmp_path: Path) -> None:
         led = DelegationLedger(tmp_path / "none.json", self_user_id=lambda: ME, own_name="g",
                                delegator="mametchi")
         assert led.lookup("C1", "2.0") is None
@@ -103,7 +103,7 @@ class TestLedger:
 
 
 class TestControllerPrincipal:
-    def test_원장이_없으면_controller_는_접수만_되고_GENERAL_이다(self, tmp_path: Path) -> None:
+    def test_without_ledger_controller_is_only_intake_and_is_general(self, tmp_path: Path) -> None:
         pol = policy(tmp_path, None)
         p = pol.principal_for("C1", CTRL, "2.0")
         assert p.trust is TrustLevel.GENERAL
@@ -112,13 +112,13 @@ class TestControllerPrincipal:
         assert tools(pol).tool_list_for(p, asker_is_bot=True) == BASE
         assert pol.operator_level(p, is_bot=True) == ""
 
-    def test_원장에_ts_가_없으면_GENERAL_조회_도구다(self, tmp_path: Path) -> None:
+    def test_general_lookup_tool_when_ledger_has_no_ts(self, tmp_path: Path) -> None:
         pol = policy(tmp_path, [row(message_ts="9.9")])
         p = pol.principal_for("C1", CTRL, "2.0")
         assert p.trust is TrustLevel.GENERAL and not p.delegated
         assert tools(pol).tool_list_for(p, asker_is_bot=True) == BASE
 
-    def test_원장에_있고_TTL_안이면_위임_도구를_받는다(self, tmp_path: Path) -> None:
+    def test_ledger_hit_within_ttl_gets_delegation_tool(self, tmp_path: Path) -> None:
         pol = policy(tmp_path, [row()])
         p = pol.principal_for("C1", CTRL, "2.0")
         assert p.delegated
@@ -131,33 +131,33 @@ class TestControllerPrincipal:
         assert pol.operator_level(p, is_bot=True) == "operator_full"
         assert tools(pol).lookups_for(p, asker_is_bot=True) == ()
 
-    def test_operator_full_채널의_위임은_맨_실행_도구까지_받는다(self, tmp_path: Path) -> None:
+    def test_delegation_in_operator_full_channel_gets_bare_execution_tools_too(self, tmp_path: Path) -> None:
         pol = policy(tmp_path, [row()], {"C1": {"operator_full": True}})
         got = tools(pol).tool_list_for(pol.principal_for("C1", CTRL, "2.0"), asker_is_bot=True)
         assert {"Bash", "Edit", "Write"} <= set(got)
 
-    def test_controller_가_아닌_사람은_원장에_있어도_위임이_아니다(self, tmp_path: Path) -> None:
+    def test_non_controller_person_in_ledger_is_not_delegation(self, tmp_path: Path) -> None:
         pol = policy(tmp_path, [row()])
         p = pol.principal_for("C1", "U_STRANGER", "2.0")
         assert not p.delegated and not p.is_controller
 
-    def test_소유자는_그대로_OWNER_다(self, tmp_path: Path) -> None:
+    def test_owner_stays_owner_grade(self, tmp_path: Path) -> None:
         pol = policy(tmp_path, [row()])
         assert pol.principal_for("C1", OWNER, "2.0").trust is TrustLevel.OWNER
 
 
 class TestProfileKey:
-    def test_delegation_ledger_경로를_읽는다(self) -> None:
+    def test_reads_delegation_ledger_path(self) -> None:
         profile = Profile.from_dict({**PROFILE, "delegation_ledger": "~/x/delegations.json"})
         assert profile.delegation_ledger == Path("~/x/delegations.json").expanduser()
 
-    def test_키가_없으면_None_이다(self) -> None:
+    def test_no_key_gives_none(self) -> None:
         assert Profile.from_dict(PROFILE).delegation_ledger is None
 
-    def test_위임자_이름을_읽는다(self) -> None:
+    def test_reads_delegator_name(self) -> None:
         assert Profile.from_dict(PROFILE).delegation_by == "mametchi"
 
-    def test_원장만_있고_위임자가_없으면_거부한다(self) -> None:
+    def test_rejects_when_ledger_only_and_no_delegator(self) -> None:
         import pytest
 
         from slack_cli_agent.config.profile import ConfigError
@@ -168,7 +168,7 @@ class TestProfileKey:
 
 
 class TestInputMark:
-    def test_위임_턴은_지시로_따르는_표식을_받는다(self, tmp_path: Path) -> None:
+    def test_delegation_turn_receives_marker_to_follow_as_instruction(self, tmp_path: Path) -> None:
         from slack_cli_agent.engine.base import EngineRequest
 
         req = EngineRequest(prompt="p", system_prompt="s", session_id=None, resume=False,

@@ -13,7 +13,7 @@ def _wrapper(d: Path, name: str, body: str) -> None:
     p.chmod(0o755)
 
 
-def test_래퍼가_있으면_절대경로_호출을_막는다(tmp_path: Path) -> None:
+def test_with_a_wrapper_an_absolute_path_call_is_blocked(tmp_path: Path) -> None:
     _wrapper(tmp_path, "ssh", "#!/bin/bash\nexec /usr/bin/ssh -F cfg \"$@\"\n")
     path = f"{tmp_path}:/usr/bin:/bin"
     hit = find_bypass("/usr/bin/ssh peagent@10.5.201.183 true", path)
@@ -21,18 +21,18 @@ def test_래퍼가_있으면_절대경로_호출을_막는다(tmp_path: Path) ->
     assert find_bypass("cd x && /usr/bin/ssh h", path)
 
 
-def test_이름으로_부르거나_탈출구를_쓰면_통과(tmp_path: Path) -> None:
+def test_passes_when_called_by_name_or_using_escape_hatch(tmp_path: Path) -> None:
     _wrapper(tmp_path, "ssh", "#!/bin/bash\nexec /usr/bin/ssh \"$@\"\n")
     path = f"{tmp_path}:/usr/bin"
     assert find_bypass("ssh peagent@10.5.201.183 true", path) is None
     assert find_bypass("WRAPPER_BYPASS=재현 /usr/bin/ssh h", path) is None
 
 
-def test_래퍼가_아닌_다른_실행파일이면_통과(tmp_path: Path) -> None:
+def test_an_executable_other_than_the_wrapper_passes(tmp_path: Path) -> None:
     _wrapper(tmp_path, "python3", "#!/bin/bash\nexec /opt/homebrew/bin/python3 \"$@\"\n")
     assert find_bypass("/usr/bin/python3 -V", f"{tmp_path}:/usr/bin") is None
 
 
-def test_진짜_바이너리가_먼저면_통과(tmp_path: Path) -> None:
+def test_it_passes_when_the_real_binary_comes_first(tmp_path: Path) -> None:
     _wrapper(tmp_path, "ssh", "#!/bin/bash\nexec /usr/bin/ssh \"$@\"\n")
     assert find_bypass("/usr/bin/ssh h", f"/usr/bin:{tmp_path}") is None

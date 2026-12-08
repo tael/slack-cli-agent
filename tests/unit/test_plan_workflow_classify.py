@@ -56,30 +56,30 @@ def _prepare(tmp_path: Path, request: str = "요청") -> str:
 
 
 class TestSchemaAndPrompt:
-    def test_후보가_없으면_schema_와_지침이_기존과_같다(self) -> None:
+    def test_schema_and_guidelines_are_the_same_as_existing_when_there_are_no_candidates(self) -> None:
         assert ps.schema(False, None) == ps.schema(False)
         assert "workflow" not in ps.schema(False)["properties"]
         assert ps.planner_prompt(False, None) == ps.planner_prompt(False) == ps.PLANNER_PROMPT
         assert ps.planner_prompt(False, {}) == ps.PLANNER_PROMPT
 
-    def test_후보가_있으면_enum_과_필수_필드가_생긴다(self) -> None:
+    def test_enum_and_required_field_appear_when_there_are_candidates(self) -> None:
         s = ps.schema(False, CANDIDATES)
         assert s["properties"]["workflow"]["enum"] == ["deep", "web-lookup"]
         assert s["properties"]["workflow_confidence"]["enum"] == ["low", "medium", "high"]
         assert {"workflow", "workflow_confidence", "workflow_reason"} <= set(s["required"])
         assert "type" in s["required"] and "branches" in s["required"]
 
-    def test_지침에_후보와_설명이_들어가고_요청_표식은_맨_끝이다(self) -> None:
+    def test_the_guideline_has_candidates_and_explanation_and_the_request_marker_is_last(self) -> None:
         text = ps.planner_prompt(False, CANDIDATES)
         assert "- web-lookup : 쓸 때: 웹에서 답이 나오는 조회" in text
         assert "확신이 낮으면 workflow 는 deep" in text
         assert text.endswith("[요청]\n")
         assert text.index("[workflow 후보]") < text.rindex("[요청]")
 
-    def test_근거_길이_제한을_지침에_적는다(self) -> None:
+    def test_writes_grounds_length_restriction_in_guideline(self) -> None:
         assert "40자 이내" in ps.planner_prompt(False, CANDIDATES)
 
-    def test_환경값_해석(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_environment_value_resolution(self, monkeypatch: pytest.MonkeyPatch) -> None:
         assert ps.workflow_candidates({}) == {}
         assert ps.workflow_candidates({ps.WORKFLOWS_ENV: "깨짐"}) == {}
         assert ps.workflow_candidates({ps.WORKFLOWS_ENV: "[1]"}) == {}
@@ -87,7 +87,7 @@ class TestSchemaAndPrompt:
 
 
 class TestRun:
-    def test_분류가_계획_파일에_남는다(self, tmp_path: Path, with_candidates: None) -> None:
+    def test_classification_is_left_in_plan_file(self, tmp_path: Path, with_candidates: None) -> None:
         transcript = _prepare(tmp_path)
         record = ps.run(transcript, caller=lambda *_: _cli(CLASSIFIED))
         saved = json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
@@ -97,27 +97,29 @@ class TestRun:
         assert saved["workflow_reason"] == "날씨 조회"
         assert "workflow_error" not in saved
 
-    def test_후보_밖_값은_버리고_사유를_남긴다(self, tmp_path: Path, with_candidates: None) -> None:
+    def test_discards_values_outside_candidates_and_records_reason(self, tmp_path: Path, with_candidates: None) -> None:
         transcript = _prepare(tmp_path)
         bad = {**CLASSIFIED, "workflow": "없는-것"}
         saved = ps.run(transcript, caller=lambda *_: _cli(bad))
         assert saved["status"] == "ok" and saved["workflow_error"] == "invalid"
         assert "workflow" not in saved and "workflow_confidence" not in saved
 
-    def test_확신_값이_범위_밖이어도_버린다(self, tmp_path: Path, with_candidates: None) -> None:
+    def test_discards_confidence_value_out_of_range(self, tmp_path: Path, with_candidates: None) -> None:
         saved = ps.run(_prepare(tmp_path), caller=lambda *_: _cli({**CLASSIFIED, "workflow_confidence": "확실"}))
         assert saved["workflow_error"] == "invalid" and "workflow" not in saved
 
-    def test_후보가_없으면_모델이_낸_분류도_기록하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_record_model_classification_when_there_are_no_candidates(self, tmp_path: Path) -> None:
         saved = ps.run(_prepare(tmp_path), caller=lambda *_: _cli(CLASSIFIED))
         assert saved["status"] == "ok"
         assert not {"workflow", "workflow_confidence", "workflow_reason", "workflow_error"} & set(saved)
 
-    def test_후보가_있어도_분류_누락은_분류_안_됨으로_남는다(self, tmp_path: Path, with_candidates: None) -> None:
+    def test_missing_classification_stays_not_classified_with_candidates(
+        self, tmp_path: Path, with_candidates: None
+    ) -> None:
         saved = ps.run(_prepare(tmp_path), caller=lambda *_: _cli(BRANCH_PLAN))
         assert saved["workflow_error"] == "invalid" and "workflow" not in saved
 
-    def test_원인_분석_재요청은_요청_본문만으로_판정하고_맥락을_다시_붙인다(
+    def test_cause_analysis_rerequest_judged_by_request_body_alone_and_reattaches_context(
         self, tmp_path: Path, with_candidates: None,
     ) -> None:
         transcript = _prepare(tmp_path, "5why 해줘")
@@ -134,7 +136,7 @@ class TestRun:
         assert all("[직전 대화" in p and "사용자: 앞 질문" in p for p in seen)
         assert seen[1].endswith(ps.RCA_RETRY_NOTE)
 
-    def test_맥락_파일은_후보가_있을_때만_계획_입력에_들어가고_끝나면_지운다(
+    def test_the_context_file_enters_the_plan_input_only_when_there_are_candidates_and_is_erased_when_done(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         transcript = _prepare(tmp_path, "그래서?")
@@ -167,11 +169,11 @@ class TestRecentContext:
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return str(path)
 
-    def test_첫_턴은_빈_문자열이다(self, tmp_path: Path) -> None:
+    def test_first_turn_is_an_empty_string(self, tmp_path: Path) -> None:
         assert ps.recent_context(str(tmp_path / "없음.jsonl"), "질문") == ""
         assert ps.recent_context(self._write(tmp_path, []), "질문") == ""
 
-    def test_마지막_사용자와_봇_메시지를_오래된_순으로_담고_도구_왕래는_뺀다(self, tmp_path: Path) -> None:
+    def test_holds_last_user_and_bot_messages_oldest_first_without_tool_round_trips(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, [
             _line("user", "머리말 " * 5 + "\n\n첫 질문"),
             _line("assistant", [{"type": "thinking", "thinking": "x"}]),
@@ -185,14 +187,14 @@ class TestRecentContext:
         assert text.splitlines()[0].startswith("사용자:") and text.splitlines()[0].endswith("첫 질문")
         assert "Stop hook" not in text and "결과" not in text and len(text.splitlines()) == 2
 
-    def test_현재_프롬프트가_이미_기록돼_있으면_뺀다(self, tmp_path: Path) -> None:
+    def test_removes_the_current_prompt_if_it_is_already_recorded(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, [
             _line("user", "머리\n\n첫 질문"), _line("assistant", [{"type": "text", "text": "첫 답"}]),
             _line("user", "머리\n\n후속 질문입니다"),
         ])
         assert "후속 질문입니다" not in ps.recent_context(path, "머리\n\n후속 질문입니다")
 
-    def test_메시지_수와_길이에_상한이_있다(self, tmp_path: Path) -> None:
+    def test_there_are_upper_bounds_on_message_count_and_length(self, tmp_path: Path) -> None:
         lines = [_line("assistant", [{"type": "text", "text": f"{i}번 " + "가" * 900}]) for i in range(10)]
         text = ps.recent_context(self._write(tmp_path, lines), "q")
         assert len(text.splitlines()) == ps.CONTEXT_MESSAGES
@@ -202,7 +204,7 @@ class TestRecentContext:
         assert all(len(row) <= ps.CONTEXT_MESSAGE_CHARS + 10 for row in rows[:-1])
         assert len(rows[-1]) <= ps.CONTEXT_LAST_BOT_CHARS + 10
 
-    def test_마지막_봇_답은_앞뒤를_함께_남겨_선택지가_보인다(self, tmp_path: Path) -> None:
+    def test_the_last_bot_reply_keeps_both_before_and_after_so_choices_are_visible(self, tmp_path: Path) -> None:
         reply = "결론입니다 " + "가" * 2_000 + " 질문 : 무엇을 할까 1. 삭제 2. 유지"
         path = self._write(tmp_path, [
             _line("assistant", [{"type": "text", "text": reply}]),
@@ -212,7 +214,7 @@ class TestRecentContext:
         assert rows[-1].startswith("봇: 결론입니다") and rows[-1].endswith("1. 삭제 2. 유지")
         assert len(rows[-1]) > len(rows[0])  # the newest reply keeps the larger budget
 
-    def test_서브에이전트_줄과_깨진_줄은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_subagent_lines_and_broken_lines(self, tmp_path: Path) -> None:
         path = self._write(tmp_path, [
             "깨짐", _line("assistant", [{"type": "text", "text": "서브"}], isSidechain=True),
             _line("assistant", [{"type": "text", "text": "본 답"}]),
@@ -234,15 +236,17 @@ class TestStart:
         assert ps.start(self._data(tmp_path), spawn=lambda *a, **k: None) == "started"
         return str(tmp_path / "s.jsonl")
 
-    def test_후보가_있으면_맥락_파일을_쓴다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_writes_context_file_when_there_are_candidates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         transcript = self._run(tmp_path, monkeypatch, candidates=True)
         assert ps.context_path(transcript).read_text(encoding="utf-8") == "봇: 앞 답"
 
-    def test_후보가_없으면_맥락을_읽지_않는다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_does_not_read_context_when_no_candidates(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = self._run(tmp_path, monkeypatch, candidates=False)
         assert not ps.context_path(transcript).exists()
 
-    def test_앞_요청의_맥락_파일을_지운다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_previous_request_context_file_is_deleted(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = str(tmp_path / "s.jsonl")
         ps.context_path(transcript).write_text("낡음", encoding="utf-8")
         self._run(tmp_path, monkeypatch, candidates=False)
@@ -250,11 +254,13 @@ class TestStart:
 
 
 class TestInjectionUnchanged:
-    def test_분류_필드는_주입_문구에_영향이_없다(self) -> None:
+    def test_classification_field_does_not_affect_injection_phrase(self) -> None:
         assert plan_gate.render(CLASSIFIED) == plan_gate.render(BRANCH_PLAN)
         assert "workflow" not in plan_gate.render(CLASSIFIED)
 
-    def test_분류만_있고_단답이면_주입하지_않는다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_does_not_inject_if_only_classification_and_short_answer(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
         transcript = str(tmp_path / "s.jsonl")
         short = {"status": "ok", "type": "short", "branches": [], "finished_at": 9e9,
@@ -285,7 +291,7 @@ def _pipeline(tmp_path: Path, plan: Any, *, candidates: Any = CANDIDATES) -> tup
 
 
 class TestAuditFields:
-    def test_분류가_있으면_id_와_확신과_근거가_남는다(self, tmp_path: Path) -> None:
+    def test_classification_present_leaves_id_confidence_and_grounds(self, tmp_path: Path) -> None:
         pipeline, deps, asked = _pipeline(tmp_path, _plan(
             workflow="web-lookup", workflow_confidence="high", workflow_reason="날씨"))
         pipeline.handle(make_ctx())
@@ -297,19 +303,19 @@ class TestAuditFields:
         assert asked and asked[0][1]
 
     @pytest.mark.parametrize("status", ["pending", "timeout", "error:cli", "bad_output"])
-    def test_계획이_끝나지_않았거나_실패면_status_만_남는다(self, tmp_path: Path, status: str) -> None:
+    def test_unfinished_or_failed_plan_leaves_only_status(self, tmp_path: Path, status: str) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, {"status": status, "started_at": 9e9})
         pipeline.handle(make_ctx())
         rec = deps["audit"].records[0]
         assert rec["plan_status"] == status
         assert "plan_workflow_id" not in rec
 
-    def test_계획은_성공했으나_분류가_없으면_ok_no_workflow(self, tmp_path: Path) -> None:
+    def test_plan_succeeded_but_no_classification_gives_ok_no_workflow(self, tmp_path: Path) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, _plan(workflow_error="invalid"))
         pipeline.handle(make_ctx())
         assert deps["audit"].records[0]["plan_status"] == "ok_no_workflow"
 
-    def test_폴백_엔진이면_이번_턴에_실행될_엔진_이름으로_계획을_읽는다(self, tmp_path: Path) -> None:
+    def test_fallback_engine_reads_the_plan_by_the_engine_name_to_run_this_turn(self, tmp_path: Path) -> None:
         pipeline, _, asked = _pipeline(tmp_path, _plan(workflow="web-lookup",
                                                           workflow_confidence="high", workflow_reason="r"))
 
@@ -323,31 +329,31 @@ class TestAuditFields:
         pipeline.handle(make_ctx())
         assert asked and {a[0] for a in asked} == {"claude"}
 
-    def test_계획_파일이_없으면_no_plan_file(self, tmp_path: Path) -> None:
+    def test_no_plan_file_gives_no_plan_file(self, tmp_path: Path) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, None)
         pipeline.handle(make_ctx())
         assert deps["audit"].records[0]["plan_status"] == "no_plan_file"
 
-    def test_이_요청보다_먼저_끝난_계획은_stale(self, tmp_path: Path) -> None:
+    def test_plan_finished_before_this_request_is_stale(self, tmp_path: Path) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, _plan(finished_at=1.0, workflow="deep",
                                                       workflow_confidence="low", workflow_reason="r"))
         pipeline.handle(make_ctx())
         rec = deps["audit"].records[0]
         assert rec["plan_status"] == "stale" and "plan_workflow_id" not in rec
 
-    def test_읽기_예외는_삼키고_read_error(self, tmp_path: Path) -> None:
+    def test_swallows_read_exception_and_read_error(self, tmp_path: Path) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, RuntimeError("고장"))
         outcome = pipeline.handle(make_ctx())
         assert outcome.ok is True
         assert deps["audit"].records[0]["plan_status"] == "read_error"
 
-    def test_후보가_없으면_필드를_쓰지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_write_the_field_when_there_are_no_candidates(self, tmp_path: Path) -> None:
         pipeline, deps, asked = _pipeline(tmp_path, _plan(), candidates={})
         pipeline.handle(make_ctx())
         assert not [k for k in deps["audit"].records[0] if k.startswith("plan_")]
         assert asked == []
 
-    def test_읽는_함수가_없으면_필드를_쓰지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_write_field_when_no_reading_function(self, tmp_path: Path) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, _plan())
         pipeline._plan_result = None
         pipeline.handle(make_ctx())
@@ -355,31 +361,31 @@ class TestAuditFields:
 
 
 class TestPipelineEnv:
-    def test_후보가_있으면_환경에_JSON_으로_싣는다(self, tmp_path: Path) -> None:
+    def test_carries_them_in_the_environment_as_json_when_there_are_candidates(self, tmp_path: Path) -> None:
         pipeline, _, _ = _pipeline(tmp_path, None)
         pipeline._plan_gate_responses = 3
         env = pipeline._plan_gate_env("owner", None)
         assert json.loads(env[ps.WORKFLOWS_ENV]) == CANDIDATES
         assert env["PLAN_GATE"] == "3"
 
-    def test_계획_흐름이_꺼진_턴에는_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_load_on_turn_with_plan_flow_off(self, tmp_path: Path) -> None:
         pipeline, _, _ = _pipeline(tmp_path, None)
         pipeline._plan_gate_responses = 0
         assert pipeline._plan_gate_env("owner", None) == {}
 
-    def test_후보가_없으면_PLAN_GATE_만_싣는다(self, tmp_path: Path) -> None:
+    def test_carries_only_plan_gate_when_there_are_no_candidates(self, tmp_path: Path) -> None:
         pipeline, _, _ = _pipeline(tmp_path, None, candidates={})
         pipeline._plan_gate_responses = 3
         assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3"}
 
-    def test_엔진_환경_허용목록에_있다(self) -> None:
+    def test_is_in_engine_environment_allowlist(self) -> None:
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 
         assert ps.WORKFLOWS_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
 
 
 class TestRegistryCandidates:
-    def test_꺼진_레지스트리는_빈_후보다(self) -> None:
+    def test_a_disabled_registry_is_an_empty_candidate(self) -> None:
         from slack_cli_agent.registry.workflows import WorkflowRegistry, classification_candidates
 
         assert classification_candidates(WorkflowRegistry(False, "x", {}, ())) == {}
@@ -420,6 +426,8 @@ class TestInstructionBytes:
         ("owner-work", "OWNER", "work", "owner"),
         ("read-work", "READER", "work", "read"),
     ])
-    def test_운영_조립_지침이_변경_전과_같다(self, tmp_path: Path, name: str, who: str, mode: str, tier: str) -> None:
+    def test_ops_assembly_guideline_is_same_as_before_change(
+        self, tmp_path: Path, name: str, who: str, mode: str, tier: str
+    ) -> None:
         digest = self._digest(tmp_path, getattr(self, who), mode, tier)
         assert digest == GOLDEN[name], f"{name}: {digest}"

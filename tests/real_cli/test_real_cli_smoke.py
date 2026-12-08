@@ -77,7 +77,7 @@ def _params() -> list[Any]:
 
 
 @pytest.mark.parametrize("spec", _params())
-def test_한_문장_질문에_답한다(
+def test_answers_a_one_sentence_question(
     spec: dict[str, Any], tmp_path: Path, real_env: dict[str, str],
 ) -> None:
     engine, runner = _build(spec, tmp_path, real_env)
@@ -96,7 +96,7 @@ def test_한_문장_질문에_답한다(
 
 
 @pytest.mark.parametrize("spec", _params())
-def test_세션을_재개하면_앞_대화를_안다(
+def test_resumed_session_knows_earlier_conversation(
     spec: dict[str, Any], tmp_path: Path, real_env: dict[str, str],
 ) -> None:
     engine, runner = _build(spec, tmp_path, real_env)
@@ -123,7 +123,7 @@ def test_세션을_재개하면_앞_대화를_안다(
 
 
 @pytest.mark.parametrize("spec", _params())
-def test_하이픈으로_시작하는_말도_프롬프트로_간다(
+def test_words_starting_with_a_hyphen_also_go_as_the_prompt(
     spec: dict[str, Any], tmp_path: Path, real_env: dict[str, str],
 ) -> None:
     """A user message starting with '-h' or '--help' is read by the CLI as a flag.

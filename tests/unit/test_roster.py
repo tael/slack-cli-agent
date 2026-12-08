@@ -48,7 +48,7 @@ def _page(members: list[dict[str, Any]], next_cursor: str = "") -> dict[str, Any
 
 
 class TestRosterBuilderFetch:
-    def test_커서_페이지네이션으로_여러_페이지를_전부_조회한다(self, tmp_path: Path) -> None:
+    def test_looks_up_all_pages_with_cursor_pagination(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page([_member(handle="alice.kim", real_name="김앨리스")], next_cursor="c1"),
@@ -68,7 +68,7 @@ class TestRosterBuilderFetch:
 
 
 class TestRosterBuilderFilters:
-    def test_봇_사용자는_제외된다(self, tmp_path: Path) -> None:
+    def test_bot_users_are_excluded(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -88,7 +88,7 @@ class TestRosterBuilderFilters:
         assert "alice.kim" not in text
         assert "bob.lee" in text
 
-    def test_앱_사용자는_제외된다(self, tmp_path: Path) -> None:
+    def test_app_user_is_excluded(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -106,7 +106,7 @@ class TestRosterBuilderFilters:
         text = (tmp_path / "roster.md").read_text(encoding="utf-8")
         assert "alice.kim" not in text
 
-    def test_핸들이_비어_있으면_제외된다(self, tmp_path: Path) -> None:
+    def test_excluded_when_the_handle_is_blank(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -123,7 +123,7 @@ class TestRosterBuilderFilters:
 
         assert count == 1
 
-    def test_실명이_비어_있으면_제외된다(self, tmp_path: Path) -> None:
+    def test_empty_real_name_is_excluded(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -140,7 +140,7 @@ class TestRosterBuilderFilters:
 
         assert count == 1
 
-    def test_핸들과_실명이_같으면_제외된다(self, tmp_path: Path) -> None:
+    def test_excluded_when_the_handle_equals_the_real_name(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -157,7 +157,7 @@ class TestRosterBuilderFilters:
 
         assert count == 1
 
-    def test_핸들에_점이_없으면_제외된다(self, tmp_path: Path) -> None:
+    def test_excluded_when_the_handle_has_no_dot(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -174,7 +174,7 @@ class TestRosterBuilderFilters:
 
         assert count == 1
 
-    def test_퇴사자는_제외되지_않고_상태가_표시된다(self, tmp_path: Path) -> None:
+    def test_departed_person_is_not_excluded_and_state_is_displayed(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[_page([_member(handle="bob.lee", real_name="이밥", deleted=True)])]
         )
@@ -192,7 +192,7 @@ class TestRosterBuilderFilters:
 
 
 class TestRosterBuilderFailurePolicy:
-    def test_조회가_예외를_내면_기존_파일이_그대로_남는다(self, tmp_path: Path) -> None:
+    def test_a_lookup_exception_leaves_the_existing_file_unchanged(self, tmp_path: Path) -> None:
         output = tmp_path / "roster.md"
         output.write_text("기존 내용", encoding="utf-8")
         client = _FakeSlackClient(error=RuntimeError("조회 실패"))
@@ -203,7 +203,7 @@ class TestRosterBuilderFailurePolicy:
         assert count == 0
         assert output.read_text(encoding="utf-8") == "기존 내용"
 
-    def test_결과가_비면_기존_파일이_그대로_남는다(self, tmp_path: Path) -> None:
+    def test_empty_result_leaves_existing_file_as_is(self, tmp_path: Path) -> None:
         output = tmp_path / "roster.md"
         output.write_text("기존 내용", encoding="utf-8")
         client = _FakeSlackClient(pages=[_page([])])
@@ -214,7 +214,7 @@ class TestRosterBuilderFailurePolicy:
         assert count == 0
         assert output.read_text(encoding="utf-8") == "기존 내용"
 
-    def test_조회는_됐는데_규칙에_다_걸리면_그렇게_적는다(self, tmp_path: Path, caplog: Any) -> None:
+    def test_a_successful_lookup_where_every_item_hits_a_rule_says_so(self, tmp_path: Path, caplog: Any) -> None:
         """Using the lookup-failure wording here would send readers to scopes or the network."""
         output = tmp_path / "roster.md"
         client = _FakeSlackClient(pages=[_page([_member(handle="example", real_name="홍길동")])])
@@ -223,11 +223,11 @@ class TestRosterBuilderFailurePolicy:
         with caplog.at_level(logging.WARNING):
             assert builder.refresh() == 0
 
-        [기록] = [r.getMessage() for r in caplog.records]
-        assert "1명" in 기록
-        assert "0명" in 기록
+        [record] = [r.getMessage() for r in caplog.records]
+        assert "1명" in record
+        assert "0명" in record
 
-    def test_응답_자체가_비면_다른_문구를_쓴다(self, tmp_path: Path, caplog: Any) -> None:
+    def test_uses_another_phrase_when_response_itself_is_empty(self, tmp_path: Path, caplog: Any) -> None:
         output = tmp_path / "roster.md"
         client = _FakeSlackClient(pages=[_page([])])
         builder = RosterBuilder(client, output, now=lambda: 1_700_000_000.0)
@@ -235,10 +235,10 @@ class TestRosterBuilderFailurePolicy:
         with caplog.at_level(logging.WARNING):
             assert builder.refresh() == 0
 
-        [기록] = [r.getMessage() for r in caplog.records]
-        assert "조회 결과가 비었다" in 기록
+        [record] = [r.getMessage() for r in caplog.records]
+        assert "조회 결과가 비었다" in record
 
-    def test_출력_디렉터리가_없으면_스스로_만든다(self, tmp_path: Path) -> None:
+    def test_creates_output_directory_itself_if_missing(self, tmp_path: Path) -> None:
         output = tmp_path / "nested" / "roster.md"
         client = _FakeSlackClient(pages=[_page([_member(handle="bob.lee", real_name="이밥")])])
         builder = RosterBuilder(client, output, now=lambda: 1_700_000_000.0)
@@ -250,7 +250,7 @@ class TestRosterBuilderFailurePolicy:
 
 
 class TestRosterBuilderRendering:
-    def test_표가_핸들_기준으로_정렬된다(self, tmp_path: Path) -> None:
+    def test_table_is_sorted_by_handle(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(
             pages=[
                 _page(
@@ -268,7 +268,7 @@ class TestRosterBuilderRendering:
         text = (tmp_path / "roster.md").read_text(encoding="utf-8")
         assert text.index("alice.kim") < text.index("zoe.park")
 
-    def test_시각_주입이_반영된다(self, tmp_path: Path) -> None:
+    def test_clock_injection_is_reflected(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(pages=[_page([_member(handle="bob.lee", real_name="이밥")])])
         builder = RosterBuilder(client, tmp_path / "roster.md", now=lambda: 1_700_000_000.0)
 
@@ -285,13 +285,13 @@ class TestRosterSection:
         )
         return CompositionContext(principal=principal)
 
-    def test_파일이_없으면_아무것도_내지_않는다(self, tmp_path: Path) -> None:
+    def test_missing_file_emits_nothing(self, tmp_path: Path) -> None:
         section = RosterSection(tmp_path / "roster.md")
 
         assert section.applies_to(self._ctx()) is True
         assert section.render(self._ctx()) == ""
 
-    def test_파일이_있으면_경로를_알린다(self, tmp_path: Path) -> None:
+    def test_file_present_reports_path(self, tmp_path: Path) -> None:
         roster_path = tmp_path / "roster.md"
         roster_path.write_text("| 계정 핸들 | 이름 | 상태 |\n", encoding="utf-8")
         section = RosterSection(roster_path)
@@ -302,20 +302,20 @@ class TestRosterSection:
         assert "계정 핸들 | 이름 | 상태" not in rendered
 
 
-class Test핸들패턴을설정으로받는다:
+class TestHandlePatternAcceptedFromSettings:
     """The dot rule is a company handle format, so it is configurable from the profile; the default is unchanged."""
 
-    def test_기본은_점이_있어야_통과한다(self, tmp_path: Path) -> None:
+    def test_default_needs_a_dot_to_pass(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(pages=[_page([_member(handle="alice", real_name="김앨리스")])])
         assert RosterBuilder(client, tmp_path / "roster.md").refresh() == 0
 
-    def test_패턴을_주면_그것으로_거른다(self, tmp_path: Path) -> None:
+    def test_given_a_pattern_it_filters_by_that(self, tmp_path: Path) -> None:
         client = _FakeSlackClient(pages=[_page([_member(handle="alice", real_name="김앨리스")])])
         builder = RosterBuilder(client, tmp_path / "roster.md", handle_pattern="")
         assert builder.refresh() == 1
         assert "alice" in (tmp_path / "roster.md").read_text(encoding="utf-8")
 
-    def test_잘못된_패턴이면_명부를_만들지_않는다(self, tmp_path: Path, caplog) -> None:
+    def test_does_not_build_roster_for_invalid_pattern(self, tmp_path: Path, caplog) -> None:
         client = _FakeSlackClient(pages=[_page([_member()])])
         with caplog.at_level(logging.WARNING):
             builder = RosterBuilder(client, tmp_path / "roster.md", handle_pattern="[")

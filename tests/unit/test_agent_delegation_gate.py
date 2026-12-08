@@ -52,7 +52,7 @@ def _no_ambient_env(monkeypatch: Any) -> None:
 
 class TestCanDelegate:
     @pytest.mark.parametrize("names", [("Read", "Agent"), ("Task",), ("Bash", "Agent(lookup)")])
-    def test_Agent_나_Task_가_허용_목록에_있으면_참(self, names: tuple[str, ...]) -> None:
+    def test_true_when_agent_or_task_in_allow_list(self, names: tuple[str, ...]) -> None:
         assert ToolSelection.allow(names).can_delegate is True
 
     @pytest.mark.parametrize("selection", [
@@ -61,21 +61,21 @@ class TestCanDelegate:
         ToolSelection.unrestricted(),
         ToolSelection.forbid_all(),
     ])
-    def test_없거나_닫히지_않은_턴은_거짓(self, selection: ToolSelection) -> None:
+    def test_absent_or_unclosed_turn_is_false(self, selection: ToolSelection) -> None:
         assert selection.can_delegate is False
 
 
 
 
 class TestFlowSectionDelegation:
-    def test_위임_가능이면_Agent_위임_안내가_있다(self) -> None:
+    def test_agent_delegation_guidance_present_when_delegation_possible(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
         assert 'Agent(subagent_type="lookup")' in text
         assert 'Agent(subagent_type="analyst")' in text
         for item in ("범위", "목표", "금지 조건", "반환 형식"):
             assert item in text
 
-    def test_기본값은_위임_안내가_없고_나머지_절은_그대로다(self) -> None:
+    def test_default_value_has_no_delegation_guidance_and_other_sections_stay(self) -> None:
         text = FlowSection().render(_ctx())
         for word in ("subagent_type", "Agent", "lookup", "analyst", "반환 형식", "<<"):
             assert word not in text
@@ -86,7 +86,7 @@ class TestFlowSectionDelegation:
             assert word in text
         assert "도구 호출을 묶어 부른다" in text
 
-    def test_위임_안내가_있어도_60줄_이하다(self) -> None:
+    def test_delegation_guidance_stays_within_60_lines(self) -> None:
         assert len(FlowSection().render(_ctx(delegation=True)).splitlines()) <= 60
 
 
@@ -108,45 +108,45 @@ class TestPlanGateHook:
         _write_plan(call["transcript_path"], **_PLAN)
         return call
 
-    def test_환경변수가_없으면_위임_문구가_없다(self, tmp_path: Path) -> None:
+    def test_no_delegation_phrase_when_there_is_no_environment_variable(self, tmp_path: Path) -> None:
         verdict, context = pg.decide(self._call(tmp_path))
         assert verdict == "inject"
         assert "Agent" not in context and "위임" not in context and "subagent_type" not in context
         assert "1. 목표 : 상점 목록" in context and "훅을 언급하지 않는다" in context
 
-    def test_환경변수가_있으면_위임_문구가_있다(self, tmp_path: Path, monkeypatch: Any) -> None:
+    def test_delegation_phrase_exists_when_environment_variable_set(self, tmp_path: Path, monkeypatch: Any) -> None:
         monkeypatch.setenv(DELEGATION_ENV, "1")
         _, context = pg.decide(self._call(tmp_path))
         assert "위임 : lookup" in context and 'Agent(subagent_type="<위임>")' in context
 
     @pytest.mark.parametrize("value", ["", "0", " 0 "])
-    def test_0_이나_빈값은_없음이다(self, tmp_path: Path, monkeypatch: Any, value: str) -> None:
+    def test_0_or_blank_value_means_absent(self, tmp_path: Path, monkeypatch: Any, value: str) -> None:
         monkeypatch.setenv(DELEGATION_ENV, value)
         _, context = pg.decide(self._call(tmp_path))
         assert "Agent" not in context
 
 
 class TestPlanStartPlanner:
-    def test_기본값은_작업자를_고를_수_없다(self) -> None:
+    def test_default_value_cannot_choose_worker(self) -> None:
         enum = ps.schema(False)["properties"]["branches"]["items"]["properties"]["delegate"]["enum"]
         assert enum == ["none"]
         prompt = ps.planner_prompt(False)
         assert "lookup" not in prompt and "analyst" not in prompt
         assert "5why" in prompt and "항상 explore" in prompt
 
-    def test_위임_가능이면_작업자가_enum_과_지시문에_있다(self) -> None:
+    def test_worker_in_enum_and_instruction_when_delegation_possible(self) -> None:
         enum = ps.schema(True)["properties"]["branches"]["items"]["properties"]["delegate"]["enum"]
         assert enum == ["none", *ps.WORKERS]
         assert "lookup" in ps.planner_prompt(True)
 
-    def test_환경변수로_고른다(self) -> None:
+    def test_chosen_by_an_environment_variable(self) -> None:
         assert ps.delegation_enabled({DELEGATION_ENV: "1"}) is True
         assert ps.delegation_enabled({}) is False
 
-    def test_모듈_상수는_위임_없음이다(self) -> None:
+    def test_the_module_constant_is_no_delegation(self) -> None:
         assert ps.schema(False) == ps.SCHEMA and ps.planner_prompt(False) == ps.PLANNER_PROMPT
 
-    def test_계획기_호출이_환경변수대로_스키마를_쓴다(self, monkeypatch: Any) -> None:
+    def test_planner_call_uses_schema_per_env_variable(self, monkeypatch: Any) -> None:
         seen: list[tuple[list[str], str]] = []
 
         class FakeProc:
@@ -173,19 +173,19 @@ class TestPlanStartPlanner:
 
 
 class TestSerialReadGuardReason:
-    def test_기본값은_Agent_안내가_없다(self) -> None:
+    def test_default_value_has_no_agent_guidance(self) -> None:
         reason = srg.build_reason(6, delegation=False)
         assert reason.startswith(srg.MARKER) and "[계획 갱신]" in reason
         assert "Agent" not in reason and "subagent_type" not in reason
         assert "같은 호출을 그대로 다시 불러라" in reason
 
-    def test_위임_가능이면_Agent_안내가_있다(self) -> None:
+    def test_agent_guidance_present_when_delegation_possible(self) -> None:
         reason = srg.build_reason(6, delegation=True)
         assert 'Agent(subagent_type="lookup")' in reason
         assert "같은 호출을 그대로 다시 불러라" in reason
 
     @pytest.mark.parametrize(("env", "expected"), [(None, False), ("1", True)])
-    def test_훅_출력이_환경변수를_따른다(
+    def test_hook_output_follows_the_environment_variable(
         self, monkeypatch: Any, capsys: Any, env: str | None, expected: bool,
     ) -> None:
         if env:
@@ -198,12 +198,12 @@ class TestSerialReadGuardReason:
 
 
 class TestParallelNudgeMessage:
-    def test_기본값은_Agent_안내가_없다(self) -> None:
+    def test_default_value_has_no_agent_guidance(self) -> None:
         text = pn.build_message(3, delegation=False)
         assert "Agent" not in text and "3번" in text
         assert "앞 결과가 있어야 다음을 정할 수 있는 조회만 순서대로 둔다" in text
 
-    def test_위임_가능이면_Agent_안내가_있다(self) -> None:
+    def test_agent_guidance_present_when_delegation_possible(self) -> None:
         assert "Agent" in pn.build_message(3, delegation=True)
 
 
@@ -231,23 +231,23 @@ def _run_owner_turn(
 
 
 class TestPipelineDelegation:
-    def test_Agent_가_있는_턴은_환경과_지침_문맥에_위임을_싣는다(self, tmp_path: Path) -> None:
+    def test_turn_with_agent_loads_delegation_in_environment_and_guideline_context(self, tmp_path: Path) -> None:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITH_AGENT)
         assert request.engine_env.get(DELEGATION_ENV) == "1"
         assert composer.contexts[-1].delegation is True
 
-    def test_Agent_가_없는_턴은_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_turn_without_agent_is_not_loaded(self, tmp_path: Path) -> None:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITHOUT_AGENT)
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False
         assert request.engine_env.get("PLAN_GATE") == "3"
 
-    def test_Agent_가_있어도_프로필_작업자가_없으면_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_not_loaded_when_agent_present_but_profile_worker_missing(self, tmp_path: Path) -> None:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITH_AGENT, subagents=False)
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False
 
-    def test_새_세션_재시도_프롬프트에도_위임_구역이_남는다(self, tmp_path: Path) -> None:
+    def test_delegation_section_remains_in_new_session_retry_prompt(self, tmp_path: Path) -> None:
         from test_pipeline import (
             FakeComposer,
             build_pipeline,
@@ -269,17 +269,17 @@ class TestPipelineDelegation:
         assert len(deps["runner"].calls) == 2
         assert composer.contexts[-1].delegation is True
 
-    def test_환경_허용목록에_있다(self) -> None:
+    def test_is_in_the_environment_allowlist(self) -> None:
         assert DELEGATION_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
         assert pg.AGENT_DELEGATION_ENV == ps.AGENT_DELEGATION_ENV == DELEGATION_ENV
         assert pn.AGENT_DELEGATION_ENV == DELEGATION_ENV
 
 
 class TestFingerprint:
-    def test_위임_여부가_지문에_들어간다(self, tmp_path: Path) -> None:
-        from test_session_prompt_fingerprint import Test지문안정성
+    def test_delegation_possibility_enters_fingerprint(self, tmp_path: Path) -> None:
+        from test_session_prompt_fingerprint import Test_fingerprint_stability
 
-        helper = Test지문안정성()
+        helper = Test_fingerprint_stability()
         composer, _prompts, app = helper._composer(tmp_path)
         kwargs = {"channel_mode": "default", "turn_tier": "owner"}
         off = helper._ctx(helper.OWNER, **kwargs)
@@ -291,7 +291,7 @@ class TestFingerprint:
 
 
 class TestEngineHasSubagents:
-    def test_프로필_agents_유무를_따른다(self) -> None:
+    def test_follows_whether_profile_agents_exist(self) -> None:
         from types import SimpleNamespace
 
         from slack_cli_agent.engine.base import Engine
@@ -304,13 +304,13 @@ class TestEngineHasSubagents:
 
 
 class TestSyncTasksEnv:
-    def test_claude_턴은_백그라운드_작업을_끈다(self) -> None:
+    def test_claude_turn_turns_off_background_job(self) -> None:
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 
         env = ClaudeEnvironmentPolicy("shinji").build({"PATH": "/bin", "HOME": "/tmp"})
         assert env.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") == "1"
 
-    def test_부모_환경이_0_이어도_덮어쓴다(self) -> None:
+    def test_overwrites_even_if_parent_environment_is_0(self) -> None:
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 
         env = ClaudeEnvironmentPolicy("shinji").build(
@@ -351,13 +351,13 @@ class TestPlanWaitOnDelegation:
 
         return pg, str(transcript), sleep, (lambda: clock["t"])
 
-    def test_위임_턴은_계획을_기다려_Agent_호출을_싣는다(self, tmp_path, monkeypatch) -> None:
+    def test_delegation_turn_waits_for_plan_and_loads_agent_call(self, tmp_path, monkeypatch) -> None:
         pg, transcript, sleep, clock = self._setup(tmp_path, monkeypatch, delegation=True)
         verdict, context = pg.decide({"transcript_path": transcript}, now=clock(), sleep=sleep, clock=clock)
         assert verdict == "inject"
         assert 'Agent(subagent_type="lookup"' in context
 
-    def test_위임이_없는_턴은_기다리지_않는다(self, tmp_path, monkeypatch) -> None:
+    def test_turn_without_delegation_does_not_wait(self, tmp_path, monkeypatch) -> None:
         pg, transcript, sleep, clock = self._setup(tmp_path, monkeypatch, delegation=False)
         verdict, _ = pg.decide({"transcript_path": transcript}, now=clock(), sleep=sleep, clock=clock)
         assert verdict == "pending"

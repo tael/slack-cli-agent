@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, 통과정책
+from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, pass_policy
 
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse
@@ -28,7 +28,7 @@ def _fallback(tmp_path: Path, returncodes: list[int]):
         SETTINGS,
         subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
             stdout="답", returncode=next(codes)),
-        environment_policy=통과정책(),
+        environment_policy=pass_policy(),
     )
     fallback = FallbackEngine(primary, secondary, switcher, runner)
     fallback._notify_recovery = lambda: None  # type: ignore[method-assign]
@@ -42,8 +42,8 @@ def _request(resume: bool) -> EngineRequest:
     )
 
 
-class Test복귀_확인은_2차_세션에_묶이지_않는다:
-    def test_이어가기가_실패하면_새_세션으로_다시_확인한다(self, tmp_path) -> None:
+class TestReturnCheckNotTiedToSecondSession:
+    def test_when_continuing_fails_rechecks_with_new_session(self, tmp_path) -> None:
         fallback, primary, switcher = _fallback(tmp_path, [1, 0])
         switcher.begin_switch("auth", engine_name="codex", auto_approve=True)
 
@@ -54,7 +54,7 @@ class Test복귀_확인은_2차_세션에_묶이지_않는다:
         assert primary.built[1].session_id != "codex-thread"
         assert not switcher.is_switched()
 
-    def test_새_세션도_실패하면_전환을_유지한다(self, tmp_path) -> None:
+    def test_keeps_switch_if_new_session_also_fails(self, tmp_path) -> None:
         fallback, primary, switcher = _fallback(tmp_path, [1, 1])
         switcher.begin_switch("auth", engine_name="codex", auto_approve=True)
 
@@ -62,7 +62,7 @@ class Test복귀_확인은_2차_세션에_묶이지_않는다:
         assert len(primary.built) == 2
         assert switcher.is_switched()
 
-    def test_새_세션_요청은_한_번만_확인한다(self, tmp_path) -> None:
+    def test_new_session_request_is_confirmed_only_once(self, tmp_path) -> None:
         fallback, primary, switcher = _fallback(tmp_path, [1])
         switcher.begin_switch("auth", engine_name="codex", auto_approve=True)
 
@@ -81,23 +81,23 @@ def _pipeline_with(engine) -> SimpleNamespace:
     return SimpleNamespace(_engine=engine)
 
 
-class Test하단_모델은_실제로_돈_모델이다:
+class TestFooterModelIsActuallyRunModel:
     _engine = SimpleNamespace(secondary=SimpleNamespace(name="codex"))
 
-    def test_CLI가_알려준_모델을_쓴다(self) -> None:
+    def test_uses_model_cli_reported(self) -> None:
         shown = RequestPipeline._footer_model(
             _pipeline_with(self._engine), "claude-opus-5-5",
             _response(model_actual="claude-sonnet-5-5", engine="claude"))
         assert shown == "claude-sonnet-5-5"
 
-    def test_대체_실행기_턴은_설정값을_쓰지_않는다(self) -> None:
+    def test_an_alternate_executor_turn_does_not_use_the_config_value(self) -> None:
         shown = RequestPipeline._footer_model(
             _pipeline_with(self._engine), "claude-opus-5-5",
             _response(engine="codex", model_asked="gpt-5.6-sol"))
         assert shown == "gpt-5.6-sol (codex 대체 실행기)"
         assert "claude" not in shown
 
-    def test_모를_때만_설정값을_쓴다(self) -> None:
+    def test_it_uses_the_config_value_only_when_unknown(self) -> None:
         shown = RequestPipeline._footer_model(
             _pipeline_with(self._engine), "claude-opus-5-5", _response(engine="claude"))
         assert shown == "claude-opus-5-5"

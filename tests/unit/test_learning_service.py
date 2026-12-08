@@ -36,18 +36,18 @@ def save_default_proposal(tmp_path: Path, day: str = "2026-09-14") -> None:
 
 
 class TestShowProposal:
-    def test_제안이_없으면_안내한다(self, tmp_path: Path) -> None:
+    def test_without_a_proposal_guidance_is_given(self, tmp_path: Path) -> None:
         service = make_service(tmp_path)
         assert service.show_proposal() == "아직 학습 제안이 없어요."
 
-    def test_제안이_있으면_렌더링한다(self, tmp_path: Path) -> None:
+    def test_with_a_proposal_it_is_rendered(self, tmp_path: Path) -> None:
         save_default_proposal(tmp_path)
         service = make_service(tmp_path)
         text = service.show_proposal()
         assert "9월 회의는 매주 화요일이다" in text
         assert "학습 반영" in text
 
-    def test_깨진_제안_파일은_읽지_못했다고_안내한다(self, tmp_path: Path) -> None:
+    def test_a_broken_proposal_file_is_reported_as_unreadable(self, tmp_path: Path) -> None:
         proposals_dir = tmp_path / "proposals"
         proposals_dir.mkdir(parents=True)
         (proposals_dir / "2026-09-14.json").write_text("{깨짐", encoding="utf-8")
@@ -57,11 +57,11 @@ class TestShowProposal:
 
 
 class TestApplyLatest:
-    def test_제안이_없으면_안내한다(self, tmp_path: Path) -> None:
+    def test_without_a_proposal_guidance_is_given(self, tmp_path: Path) -> None:
         service = make_service(tmp_path)
         assert service.apply_latest() == "반영할 학습 제안이 없어요."
 
-    def test_반영하면_반영_결과와_되돌리기_안내를_담는다(self, tmp_path: Path) -> None:
+    def test_applying_carries_the_apply_result_and_the_undo_guidance(self, tmp_path: Path) -> None:
         save_default_proposal(tmp_path)
         service = make_service(tmp_path)
         text = service.apply_latest()
@@ -69,14 +69,14 @@ class TestApplyLatest:
         assert "공지 1건" in text
         assert "학습 되돌리기 2026-09-14" in text
 
-    def test_두_번_반영하면_새로_반영할_것이_없다고_한다(self, tmp_path: Path) -> None:
+    def test_applying_twice_says_there_is_nothing_new_to_apply(self, tmp_path: Path) -> None:
         save_default_proposal(tmp_path)
         service = make_service(tmp_path)
         service.apply_latest()
         text = service.apply_latest()
         assert "새로 반영할 내용이 없어요" in text
 
-    def test_반영하면_applied_기록을_남긴다(self, tmp_path: Path) -> None:
+    def test_applying_leaves_an_applied_record(self, tmp_path: Path) -> None:
         save_default_proposal(tmp_path)
         service = make_service(tmp_path)
         service.apply_latest()
@@ -84,15 +84,15 @@ class TestApplyLatest:
 
 
 class TestRevert:
-    def test_날짜_형식이_아니면_안내한다(self, tmp_path: Path) -> None:
+    def test_gives_guidance_if_not_a_date_form(self, tmp_path: Path) -> None:
         service = make_service(tmp_path)
         assert "예 : 학습 되돌리기" in service.revert("아무거나")
 
-    def test_반영된_게_없으면_안내한다(self, tmp_path: Path) -> None:
+    def test_if_nothing_was_applied_it_gives_guidance(self, tmp_path: Path) -> None:
         service = make_service(tmp_path)
         assert service.revert("2026-09-14") == "2026-09-14 에 반영된 게 없어요."
 
-    def test_반영한_뒤_되돌리면_지운_줄_수를_알려준다(self, tmp_path: Path) -> None:
+    def test_after_applying_and_undoing_it_reports_the_number_of_erased_lines(self, tmp_path: Path) -> None:
         save_default_proposal(tmp_path)
         service = make_service(tmp_path)
         service.apply_latest()

@@ -15,44 +15,44 @@ from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.core.ports import HandleOutcome, RequestHandler
 
 
-class 처리기:
+class handler:
     def handle(self, ctx: RequestContext) -> HandleOutcome:
         return HandleOutcome(ok=True)
 
 
-class 처리기아님:
+class not_handler:
     def run(self, ctx: RequestContext) -> None:
         return None
 
 
-class Test요청처리계약:
-    def test_handle_을_가지면_계약을_만족한다(self) -> None:
-        assert isinstance(처리기(), RequestHandler)
+class TestRequestHandlingContract:
+    def test_having_handle_satisfies_the_contract(self) -> None:
+        assert isinstance(handler(), RequestHandler)
 
-    def test_handle_이_없으면_계약을_만족하지_않는다(self) -> None:
-        assert not isinstance(처리기아님(), RequestHandler)
+    def test_lacking_handle_does_not_satisfy_the_contract(self) -> None:
+        assert not isinstance(not_handler(), RequestHandler)
 
 
-class Test처리결과:
-    def test_성공은_사유가_비어_있다(self) -> None:
+class TestHandlingResult:
+    def test_success_has_empty_reason(self) -> None:
         assert HandleOutcome(ok=True).failure == ""
 
-    def test_실패는_사유를_담는다(self) -> None:
+    def test_failure_carries_reason(self) -> None:
         outcome = HandleOutcome(ok=False, failure="엔진 시간 초과")
         assert not outcome.ok
         assert outcome.failure == "엔진 시간 초과"
 
-    def test_올린_글의_시각을_담는다(self) -> None:
+    def test_carries_clock_time_of_posted_message(self) -> None:
         """Used by the worker to register a watch job. Empty string if it could not be posted."""
         assert HandleOutcome(ok=True).posted_ts == ""
         assert HandleOutcome(ok=True, posted_ts="17.5").posted_ts == "17.5"
 
-    def test_결과는_바뀌지_않는다(self) -> None:
+    def test_result_does_not_change(self) -> None:
         outcome = HandleOutcome(ok=True)
         with pytest.raises(dataclasses.FrozenInstanceError):
             outcome.ok = False  # type: ignore[misc]
 
-    def test_침묵은_성공이되_올린_글이_없다(self) -> None:
+    def test_silence_is_success_but_has_no_posted_text(self) -> None:
         """Deciding not to answer is not a processing failure; the job leaves the queue as done."""
         outcome = HandleOutcome(ok=True, silent=True)
         assert outcome.ok and outcome.silent and outcome.posted_ts == ""

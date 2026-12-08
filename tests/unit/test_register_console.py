@@ -20,31 +20,31 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "tools" / "register-console.sh"
 
 
-def _대역(path: Path, 본문: str) -> Path:
-    write_fake(path, "#!/bin/bash\n" + 본문)
+def _stub(path: Path, body: str) -> Path:
+    write_fake(path, "#!/bin/bash\n" + body)
     return path
 
 
-def _준비(tmp_path: Path, *, 포트점유: str = "", 건강: bool = True) -> dict[str, str]:
+def _prepare(tmp_path: Path, *, port_occupancy: str = "", healthy: bool = True) -> dict[str, str]:
     home = tmp_path / "home"
     venv_bin = home / ".console" / "venv" / "bin"
     venv_bin.mkdir(parents=True)
-    _대역(venv_bin / "slack-cli-agent", "exit 0\n")
+    _stub(venv_bin / "slack-cli-agent", "exit 0\n")
     # Already installed from this repo, so the script must not run pip.
     (home / ".console" / "repo").write_text(str(REPO) + "\n", encoding="utf-8")
     # Stubs also sit first on PATH: a script that ignores the env override
     # still must not reach the real launchctl.
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    기록 = tmp_path / "launchctl.기록"
-    launchctl = _대역(bin_dir / "launchctl", f'echo "$@" >> "{기록}"\nexit 0\n')
-    lsof = _대역(
+    record = tmp_path / "launchctl.기록"
+    launchctl = _stub(bin_dir / "launchctl", f'echo "$@" >> "{record}"\nexit 0\n')
+    lsof = _stub(
         bin_dir / "lsof",
-        f'printf "%s" "{포트점유}"\n[ -n "{포트점유}" ]\n',
+        f'printf "%s" "{port_occupancy}"\n[ -n "{port_occupancy}" ]\n',
     )
     bots = json.dumps({"bots": [{"name": "guchipachi"}]})
-    health = "echo '{\"ok\": true}'" if 건강 else "exit 7"
-    curl = _대역(
+    health = "echo '{\"ok\": true}'" if healthy else "exit 7"
+    curl = _stub(
         bin_dir / "curl",
         f'case "$*" in\n  *health*) {health} ;;\n  *bots*) echo \'{bots}\' ;;\nesac\n',
     )
@@ -59,18 +59,18 @@ def _준비(tmp_path: Path, *, 포트점유: str = "", 건강: bool = True) -> d
     }
 
 
-def _프로필(tmp_path: Path, *이름: str) -> Path:
+def _profile(tmp_path: Path, *name: str) -> Path:
     d = tmp_path / "profiles"
     d.mkdir()
     (d / "example.example.json").write_text("{}", encoding="utf-8")
-    for n in 이름:
+    for n in name:
         (d / f"{n}.json").write_text(json.dumps({"name": n}), encoding="utf-8")
     return d
 
 
-def _돌린다(env: dict[str, str], *인자: str) -> subprocess.CompletedProcess[str]:
+def _runs(env: dict[str, str], *argument: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["/bin/bash", str(SCRIPT), *인자],
+        ["/bin/bash", str(SCRIPT), *argument],
         env=env,
         capture_output=True,
         text=True,
@@ -78,55 +78,55 @@ def _돌린다(env: dict[str, str], *인자: str) -> subprocess.CompletedProcess
     )
 
 
-def _launchctl_기록(tmp_path: Path) -> str:
+def _launchctl_record(tmp_path: Path) -> str:
     path = tmp_path / "launchctl.기록"
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
-def test_다른_프로세스가_포트를_쓰면_등록하지_않는다(tmp_path: Path) -> None:
-    env = _준비(tmp_path, 포트점유="1160")
-    env["CONSOLE_PROFILE_DIRS"] = str(_프로필(tmp_path, "guchipachi"))
+def test_does_not_register_if_another_process_uses_the_port(tmp_path: Path) -> None:
+    env = _prepare(tmp_path, port_occupancy="1160")
+    env["CONSOLE_PROFILE_DIRS"] = str(_profile(tmp_path, "guchipachi"))
 
-    done = _돌린다(env)
+    done = _runs(env)
 
     assert done.returncode != 0
     assert "8787" in done.stderr and "1160" in done.stderr
-    assert "bootstrap" not in _launchctl_기록(tmp_path)
+    assert "bootstrap" not in _launchctl_record(tmp_path)
 
 
-def test_봇_프로필이_없는_디렉터리면_등록하지_않는다(tmp_path: Path) -> None:
-    env = _준비(tmp_path)
-    env["CONSOLE_PROFILE_DIRS"] = str(_프로필(tmp_path))
+def test_does_not_register_directory_without_bot_profile(tmp_path: Path) -> None:
+    env = _prepare(tmp_path)
+    env["CONSOLE_PROFILE_DIRS"] = str(_profile(tmp_path))
 
-    done = _돌린다(env)
+    done = _runs(env)
 
     assert done.returncode != 0
     assert "프로필" in done.stderr
-    assert "bootstrap" not in _launchctl_기록(tmp_path)
+    assert "bootstrap" not in _launchctl_record(tmp_path)
 
 
-def test_health_응답이_없으면_실패로_끝낸다(tmp_path: Path) -> None:
-    env = _준비(tmp_path, 건강=False)
-    env["CONSOLE_PROFILE_DIRS"] = str(_프로필(tmp_path, "guchipachi"))
+def test_health_without_response_ends_as_failure(tmp_path: Path) -> None:
+    env = _prepare(tmp_path, healthy=False)
+    env["CONSOLE_PROFILE_DIRS"] = str(_profile(tmp_path, "guchipachi"))
 
-    done = _돌린다(env, "8790")
+    done = _runs(env, "8790")
 
     assert done.returncode != 0
     assert "기동 확인 실패" in done.stderr
     # A job left registered after a failed check keeps restarting on bind errors.
-    기록 = _launchctl_기록(tmp_path).splitlines()
-    assert "bootstrap" in 기록[-2] and 기록[-1].startswith("bootout")
+    record = _launchctl_record(tmp_path).splitlines()
+    assert "bootstrap" in record[-2] and record[-1].startswith("bootout")
 
 
-def test_정상이면_프로필_디렉터리를_넘기고_봇_목록을_낸다(tmp_path: Path) -> None:
-    env = _준비(tmp_path)
-    profiles = _프로필(tmp_path, "guchipachi")
+def test_when_normal_it_passes_the_profile_directory_and_outputs_the_bot_list(tmp_path: Path) -> None:
+    env = _prepare(tmp_path)
+    profiles = _profile(tmp_path, "guchipachi")
     extra = tmp_path / "more"
     extra.mkdir()
     (extra / "deagent.json").write_text("{}", encoding="utf-8")
     env["CONSOLE_PROFILE_DIRS"] = f"{profiles}:{extra}"
 
-    done = _돌린다(env, "8790")
+    done = _runs(env, "8790")
 
     assert done.returncode == 0, done.stderr
     assert "guchipachi" in done.stdout
@@ -134,4 +134,4 @@ def test_정상이면_프로필_디렉터리를_넘기고_봇_목록을_낸다(t
     run_sh = (Path(env["HOME"]) / ".console" / "run.sh").read_text(encoding="utf-8")
     assert f'--profile-dir "{profiles}"' in run_sh
     assert f'--profile-dir "{extra}"' in run_sh
-    assert "bootstrap" in _launchctl_기록(tmp_path)
+    assert "bootstrap" in _launchctl_record(tmp_path)

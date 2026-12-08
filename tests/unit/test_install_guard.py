@@ -16,7 +16,7 @@ class TestInstallGuard:
             "INSTALL_GUARD_RESULT_DIR": str(tmp_path / "result"),
         }
 
-    def test_미확인_설치명령은_거부한다(self, tmp_path: Path) -> None:
+    def test_an_unconfirmed_install_command_is_rejected(self, tmp_path: Path) -> None:
         payload = {
             "tool_name": "Bash",
             "session_id": "sess-1",
@@ -27,7 +27,7 @@ class TestInstallGuard:
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
-    def test_확인_이력이_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_when_there_is_a_confirmation_history(self, tmp_path: Path) -> None:
         env = self._env(tmp_path)
         check_payload = {
             "tool_name": "Bash",
@@ -47,7 +47,7 @@ class TestInstallGuard:
         assert proc2.returncode == 0
         assert result is None
 
-    def test_설치_명령이_아니면_통과한다(self, tmp_path: Path) -> None:
+    def test_non_install_command_passes(self, tmp_path: Path) -> None:
         payload = {
             "tool_name": "Bash",
             "session_id": "sess-3",
@@ -63,7 +63,7 @@ class TestInstallGuard:
         assert proc.returncode == 0
         return None if result is None else str(result["hookSpecificOutput"]["permissionDecision"])
 
-    def test_인용문과_heredoc_속_설치_문구는_통과한다(self, tmp_path: Path) -> None:
+    def test_install_phrase_in_quote_and_heredoc_passes(self, tmp_path: Path) -> None:
         for command in (
             'grep -n "pip install|uv pip" x.py',
             "rg 'brew install' docs",
@@ -72,7 +72,7 @@ class TestInstallGuard:
         ):
             assert self._decision(tmp_path, command) is None, command
 
-    def test_셸로_감싼_실제_설치는_계속_거부한다(self, tmp_path: Path) -> None:
+    def test_real_install_wrapped_in_shell_is_still_rejected(self, tmp_path: Path) -> None:
         for command in (
             'bash -c "pip install requests"',
             "sh -lc 'brew install ghidra'",
@@ -84,7 +84,7 @@ class TestInstallGuard:
         ):
             assert self._decision(tmp_path, command) == "deny", command
 
-    def test_가상환경_안_설치는_통과한다(self, tmp_path: Path) -> None:
+    def test_install_inside_the_virtualenv_passes(self, tmp_path: Path) -> None:
         for command in (
             (
                 "(uv pip install --python .venv-cad/bin/python matplotlib 2>&1 "
@@ -99,7 +99,7 @@ class TestInstallGuard:
         ):
             assert self._decision(tmp_path, command) is None, command
 
-    def test_가상환경_밖_설치는_계속_거부한다(self, tmp_path: Path) -> None:
+    def test_install_outside_the_virtualenv_is_still_rejected(self, tmp_path: Path) -> None:
         for command in (
             "pip install requests",
             "python3 -m pip install requests",

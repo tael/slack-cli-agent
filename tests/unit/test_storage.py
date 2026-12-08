@@ -20,7 +20,7 @@ def table_names(db: Database) -> set[str]:
 
 
 class TestMigration:
-    def test_코드보다_새_스키마면_경고를_남긴다(self, tmp_path: Path, caplog) -> None:
+    def test_newer_schema_than_code_leaves_warning(self, tmp_path: Path, caplog) -> None:
         """Old code can run on a newer schema; do not block it, but log it."""
         path = tmp_path / "state.db"
         db = Database(path)
@@ -30,42 +30,42 @@ class TestMigration:
             assert Database(path).migrate() == SCHEMA_VERSION + 3
         assert [r for r in caplog.records if str(SCHEMA_VERSION + 3) in r.getMessage()]
 
-    def test_같은_판이면_경고하지_않는다(self, tmp_path: Path, caplog) -> None:
+    def test_same_version_does_not_warn(self, tmp_path: Path, caplog) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
         with caplog.at_level("WARNING"):
             db.migrate()
         assert not caplog.records
 
-    def test_새_DB_는_최신_버전으로_생성된다(self, tmp_path: Path) -> None:
+    def test_new_db_is_created_at_latest_version(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         assert db.migrate() == SCHEMA_VERSION
         assert {"jobs", "sessions", "audit", "reviews", "watch_jobs"} <= table_names(db)
 
-    def test_두_번_적용해도_실패하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_fail_even_when_applied_twice(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
         assert db.migrate() == SCHEMA_VERSION
 
-    def test_적용된_버전이_파일에_남는다(self, tmp_path: Path) -> None:
+    def test_the_applied_version_remains_in_the_file(self, tmp_path: Path) -> None:
         path = tmp_path / "state.db"
         Database(path).migrate()
         version = Database(path).connect().execute("PRAGMA user_version").fetchone()[0]
         assert version == SCHEMA_VERSION
 
-    def test_상위_디렉터리가_없어도_생성한다(self, tmp_path: Path) -> None:
+    def test_creates_even_if_parent_directory_absent(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "없는디렉터리" / "state.db")
         db.migrate()
         assert db.path.exists()
 
 
 class TestConnection:
-    def test_WAL_모드로_연다(self, tmp_path: Path) -> None:
+    def test_opens_in_wal_mode(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         mode = db.connect().execute("PRAGMA journal_mode").fetchone()[0]
         assert mode.lower() == "wal"
 
-    def test_스레드마다_커넥션이_다르다(self, tmp_path: Path) -> None:
+    def test_each_thread_has_its_own_connection(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
         seen: list[int] = []
@@ -109,24 +109,24 @@ class FakeCursor:
         return self._row
 
 
-class TestWAL전환:
+class TestWalSwitch:
     """Two processes opening the same new DB must not die on the journal_mode=WAL lock."""
 
-    def test_이미_WAL_이면_다시_설정하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_set_again_if_already_wal(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         conn = FakeConn(mode="wal")
         db._enable_wal(conn)  # type: ignore[arg-type]
         assert "PRAGMA journal_mode=WAL" not in conn.executed
 
-    def test_잠금이면_다시_시도한다(self, tmp_path: Path) -> None:
-        잔_시간: list[float] = []
-        db = Database(tmp_path / "state.db", sleep=잔_시간.append)
+    def test_retries_when_locked(self, tmp_path: Path) -> None:
+        remainder_time: list[float] = []
+        db = Database(tmp_path / "state.db", sleep=remainder_time.append)
         conn = FakeConn(mode="delete", fail_times=2)
         db._enable_wal(conn)  # type: ignore[arg-type]
         assert conn.mode == "wal"
-        assert len(잔_시간) == 2
+        assert len(remainder_time) == 2
 
-    def test_끝까지_잠겨_있으면_예외를_낸다(self, tmp_path: Path) -> None:
+    def test_raises_an_exception_if_locked_to_the_end(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db", sleep=lambda _: None)
         conn = FakeConn(mode="delete", fail_times=99)
         with pytest.raises(sqlite3.OperationalError):
@@ -134,7 +134,7 @@ class TestWAL전환:
 
 
 class TestTransaction:
-    def test_예외가_나면_되돌린다(self, tmp_path: Path) -> None:
+    def test_rolls_back_on_exception(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
 
@@ -146,7 +146,7 @@ class TestTransaction:
 
         assert db.connect().execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 0
 
-    def test_정상_종료하면_남는다(self, tmp_path: Path) -> None:
+    def test_a_normal_exit_leaves_it(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
 
@@ -157,7 +157,7 @@ class TestTransaction:
 
 
 class TestSqliteRepository:
-    def test_행_조회를_공통으로_제공한다(self, tmp_path: Path) -> None:
+    def test_provides_row_lookup_in_common(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
 
@@ -175,7 +175,7 @@ class TestSqliteRepository:
         repo.add("배포")
         assert repo.kinds() == ["배포"]
 
-    def test_트랜잭션을_상속받은_저장소가_쓸_수_있다(self, tmp_path: Path) -> None:
+    def test_repository_inheriting_transaction_can_use_it(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
 
@@ -196,165 +196,165 @@ def busy_timeout(db: Database) -> int:
     return int(db.connect().execute("PRAGMA busy_timeout").fetchone()[0])
 
 
-class Test잠금대기예산:
+class TestLockWaitBudget:
 
-    def test_기본은_30초다(self, tmp_path: Path) -> None:
+    def test_default_is_30_seconds(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         assert busy_timeout(db) == 30_000
 
-    def test_예산_안에서는_대기가_짧아진다(self, tmp_path: Path) -> None:
+    def test_standby_gets_shorter_within_budget(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
         with db.latency_budget(0.25):
             assert busy_timeout(db) == 250
 
-    def test_예산을_나가면_기본값으로_돌아온다(self, tmp_path: Path) -> None:
+    def test_leaving_budget_returns_to_default(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
         with db.latency_budget(0.25):
             pass
         assert busy_timeout(db) == 30_000
 
-    def test_예외가_나도_기본값으로_돌아온다(self, tmp_path: Path) -> None:
+    def test_returns_to_default_even_on_exception(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
         with pytest.raises(RuntimeError), db.latency_budget(0.25):
             raise RuntimeError("실패")
         assert busy_timeout(db) == 30_000
 
-    def test_예산_안에서_처음_연결해도_대기가_짧다(self, tmp_path: Path) -> None:
+    def test_standby_is_short_even_on_first_connection_within_budget(self, tmp_path: Path) -> None:
         """Connection creation itself waits on locks; lowering the wait with PRAGMA after entering the context cannot
         bound the first connect.
         """
         db = Database(tmp_path / "state.db")
         db.migrate()
-        측정: list[int] = []
+        measurement: list[int] = []
 
-        def 새_스레드에서() -> None:
+        def in_new_thread() -> None:
             with db.latency_budget(0.25):
-                측정.append(busy_timeout(db))
+                measurement.append(busy_timeout(db))
 
-        worker = threading.Thread(target=새_스레드에서)
+        worker = threading.Thread(target=in_new_thread)
         worker.start()
         worker.join()
-        assert 측정 == [250]
+        assert measurement == [250]
 
-    def test_예산_안에서_만든_연결도_나가면_기본값이_된다(self, tmp_path: Path) -> None:
+    def test_connection_made_within_budget_also_becomes_default_after_leaving(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
-        측정: list[int] = []
+        measurement: list[int] = []
 
-        def 새_스레드에서() -> None:
+        def in_new_thread() -> None:
             with db.latency_budget(0.25):
                 db.connect()
-            측정.append(busy_timeout(db))
+            measurement.append(busy_timeout(db))
 
-        worker = threading.Thread(target=새_스레드에서)
+        worker = threading.Thread(target=in_new_thread)
         worker.start()
         worker.join()
-        assert 측정 == [30_000]
+        assert measurement == [30_000]
 
-    def test_예산은_스레드마다_따로다(self, tmp_path: Path) -> None:
+    def test_budget_is_separate_per_thread(self, tmp_path: Path) -> None:
         db = Database(tmp_path / "state.db")
         db.migrate()
-        측정: list[int] = []
+        measurement: list[int] = []
 
-        def 예산_없는_스레드() -> None:
-            측정.append(busy_timeout(db))
+        def budgetless_thread() -> None:
+            measurement.append(busy_timeout(db))
 
         with db.latency_budget(0.25):
-            worker = threading.Thread(target=예산_없는_스레드)
+            worker = threading.Thread(target=budgetless_thread)
             worker.start()
             worker.join()
-        assert 측정 == [30_000]
+        assert measurement == [30_000]
 
 
-class Test예산은_실제_잠금대기를_줄인다:
+class TestBudgetReducesActualLockWait:
     """A PRAGMA-value check would also pass an implementation that lowers the budget after connecting; writing to a
     really locked DB tells them apart.
     """
 
-    def test_잠긴_DB_에_쓸_때_예산_안에서_금방_포기한다(self, tmp_path: Path) -> None:
+    def test_gives_up_quickly_within_budget_when_writing_to_locked_db(self, tmp_path: Path) -> None:
         path = tmp_path / "state.db"
         db = Database(path)
         db.migrate()
         db.connect().execute("CREATE TABLE t (v INTEGER)")
 
-        잠근쪽 = sqlite3.connect(path, isolation_level=None)
-        잠근쪽.execute("PRAGMA busy_timeout=0")
-        잠근쪽.execute("BEGIN EXCLUSIVE")
-        걸린시간: list[float] = []
-        오류: list[str] = []
+        locking_side = sqlite3.connect(path, isolation_level=None)
+        locking_side.execute("PRAGMA busy_timeout=0")
+        locking_side.execute("BEGIN EXCLUSIVE")
+        elapsed_time: list[float] = []
+        error: list[str] = []
 
-        def 새_스레드에서() -> None:
-            시작 = time.monotonic()
+        def in_new_thread() -> None:
+            start = time.monotonic()
             try:
                 with db.latency_budget(0.2):
                     db.connect().execute("INSERT INTO t VALUES (1)")
             except sqlite3.OperationalError as exc:
-                오류.append(str(exc))
-            걸린시간.append(time.monotonic() - 시작)
+                error.append(str(exc))
+            elapsed_time.append(time.monotonic() - start)
 
-        worker = threading.Thread(target=새_스레드에서)
+        worker = threading.Thread(target=in_new_thread)
         worker.start()
         worker.join(timeout=10)
-        잠근쪽.execute("ROLLBACK")
-        잠근쪽.close()
+        locking_side.execute("ROLLBACK")
+        locking_side.close()
 
-        assert 오류, "잠긴 DB 에 썼는데 오류가 안 났다"
-        assert 걸린시간[0] < 2.0, f"예산을 안 쓰고 기본 대기를 썼다 : {걸린시간[0]:.1f}초"
+        assert error, "잠긴 DB 에 썼는데 오류가 안 났다"
+        assert elapsed_time[0] < 2.0, f"예산을 안 쓰고 기본 대기를 썼다 : {elapsed_time[0]:.1f}초"
 
 
-class TestWAL전환은_예산_안에서_재시도를_안_한다:
+class TestWalSwitchDoesNotRetryWithinBudget:
     """WAL switch retries sleep, which would defeat the budget on the intake thread."""
 
     @staticmethod
-    def 전환이_막힌_DB(tmp_path: Path, 쉰시간: list[float]) -> tuple[Database, sqlite3.Connection]:
+    def switch_blocked_db(tmp_path: Path, idle_time: list[float]) -> tuple[Database, sqlite3.Connection]:
         """In DELETE mode, when another connection holds the write lock, reading journal_mode works and only the WAL
         switch is blocked.
         """
         path = tmp_path / "state.db"
-        준비 = sqlite3.connect(path, isolation_level=None)
-        준비.execute("PRAGMA journal_mode=DELETE")
-        준비.execute("CREATE TABLE t (v INTEGER)")
-        준비.close()
+        preparation = sqlite3.connect(path, isolation_level=None)
+        preparation.execute("PRAGMA journal_mode=DELETE")
+        preparation.execute("CREATE TABLE t (v INTEGER)")
+        preparation.close()
 
-        잠근쪽 = sqlite3.connect(path, isolation_level=None)
-        잠근쪽.execute("PRAGMA busy_timeout=0")
-        잠근쪽.execute("BEGIN IMMEDIATE")
-        잠근쪽.execute("INSERT INTO t VALUES (1)")
-        return Database(path, sleep=쉰시간.append), 잠근쪽
+        locking_side = sqlite3.connect(path, isolation_level=None)
+        locking_side.execute("PRAGMA busy_timeout=0")
+        locking_side.execute("BEGIN IMMEDIATE")
+        locking_side.execute("INSERT INTO t VALUES (1)")
+        return Database(path, sleep=idle_time.append), locking_side
 
-    def test_예산_안에서는_한_번만_시도한다(self, tmp_path: Path) -> None:
-        쉰시간: list[float] = []
-        db, 잠근쪽 = self.전환이_막힌_DB(tmp_path, 쉰시간)
-        시험연결 = sqlite3.connect(db.path, isolation_level=None, timeout=0)
-        시험연결.execute("PRAGMA busy_timeout=0")
+    def test_attempts_only_once_within_budget(self, tmp_path: Path) -> None:
+        idle_time: list[float] = []
+        db, locking_side = self.switch_blocked_db(tmp_path, idle_time)
+        test_connection = sqlite3.connect(db.path, isolation_level=None, timeout=0)
+        test_connection.execute("PRAGMA busy_timeout=0")
         try:
             with db.latency_budget(0.2), pytest.raises(sqlite3.OperationalError):
-                db._enable_wal(시험연결)
+                db._enable_wal(test_connection)
         finally:
-            잠근쪽.execute("ROLLBACK")
-            잠근쪽.close()
-            시험연결.close()
-        assert 쉰시간 == [], f"예산 안에서 재시도를 쉬었다 : {쉰시간}"
+            locking_side.execute("ROLLBACK")
+            locking_side.close()
+            test_connection.close()
+        assert idle_time == [], f"예산 안에서 재시도를 쉬었다 : {idle_time}"
 
-    def test_예산_밖에서는_재시도한다(self, tmp_path: Path) -> None:
-        쉰시간: list[float] = []
-        db, 잠근쪽 = self.전환이_막힌_DB(tmp_path, 쉰시간)
-        시험연결 = sqlite3.connect(db.path, isolation_level=None, timeout=0)
-        시험연결.execute("PRAGMA busy_timeout=0")
+    def test_outside_budget_retries(self, tmp_path: Path) -> None:
+        idle_time: list[float] = []
+        db, locking_side = self.switch_blocked_db(tmp_path, idle_time)
+        test_connection = sqlite3.connect(db.path, isolation_level=None, timeout=0)
+        test_connection.execute("PRAGMA busy_timeout=0")
         try:
             with pytest.raises(sqlite3.OperationalError):
-                db._enable_wal(시험연결)
+                db._enable_wal(test_connection)
         finally:
-            잠근쪽.execute("ROLLBACK")
-            잠근쪽.close()
-            시험연결.close()
-        assert len(쉰시간) == Database.WAL_ATTEMPTS - 1
+            locking_side.execute("ROLLBACK")
+            locking_side.close()
+            test_connection.close()
+        assert len(idle_time) == Database.WAL_ATTEMPTS - 1
 
 
-class Test동시_마이그레이션:
+class TestConcurrentMigration:
     """A late migrator must not re-run an ALTER already applied (duplicate column); each version is re-read under the
     lock.
     """
@@ -375,7 +375,7 @@ class Test동시_마이그레이션:
         def __getattr__(self, name: str) -> object:
             return getattr(self._conn, name)
 
-    def test_먼저_읽은_버전이_낡아도_적용된_단계를_건너뛴다(self, tmp_path: Path) -> None:
+    def test_a_step_already_applied_is_skipped_even_if_the_version_read_first_is_stale(self, tmp_path: Path) -> None:
         path = tmp_path / "bot.db"
         Database(path).migrate()
         late = Database(path)
@@ -384,7 +384,7 @@ class Test동시_마이그레이션:
         assert late.migrate() == SCHEMA_VERSION
         assert int(Database(path).connect().execute("PRAGMA user_version").fetchone()[0]) == SCHEMA_VERSION
 
-    def test_두_프로세스가_동시에_마이그레이션해도_실패하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_fail_even_if_two_processes_migrate_concurrently(self, tmp_path: Path) -> None:
         path = tmp_path / "bot.db"
         barrier = threading.Barrier(2)
         errors: list[BaseException] = []

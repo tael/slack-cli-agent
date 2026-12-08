@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_engine import SETTINGS, RecordingEngine, claude_profile, request, 통과정책
+from test_engine import SETTINGS, RecordingEngine, claude_profile, pass_policy, request
 
 from slack_cli_agent.engine.runner import HEAD_CHARS, EngineRunner, head_chars
 
@@ -20,24 +20,24 @@ def _runner(stdout: str, stderr: str, returncode: int) -> EngineRunner:
     def fake(cmd, cwd, timeout, env=None, **_):
         return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=stderr)
 
-    return EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=통과정책())
+    return EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
 
 
 class TestHeadChars:
-    def test_폭은_2KB(self) -> None:
+    def test_width_is_2kb(self) -> None:
         assert HEAD_CHARS == 2000
 
-    def test_길면_앞만(self) -> None:
+    def test_if_long_keep_only_the_head(self) -> None:
         text = "a" * HEAD_CHARS + "TAIL"
         assert head_chars(text) == "a" * HEAD_CHARS
 
-    def test_빈값은_빈값(self) -> None:
+    def test_blank_value_is_blank_value(self) -> None:
         assert head_chars("") == ""
         assert head_chars(None) == ""
 
 
 class TestRunnerLogsNonzeroHead:
-    def test_앞_2KB_를_로그로_남긴다(
+    def test_leading_2kb_is_logged(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
@@ -53,7 +53,7 @@ class TestRunnerLogsNonzeroHead:
         assert "ERRHEAD boom" in joined
         assert "OUTEND" not in joined
 
-    def test_토큰은_가린다(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    def test_token_is_masked(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         runner = _runner("", "auth xoxb-123-abc failed", 1)
         with caplog.at_level(logging.WARNING):
@@ -62,7 +62,7 @@ class TestRunnerLogsNonzeroHead:
         assert "xoxb-123-abc" not in joined
         assert "auth *** failed" in joined
 
-    def test_성공이면_남기지_않는다(
+    def test_success_leaves_nothing_behind(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)

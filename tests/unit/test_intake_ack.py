@@ -54,7 +54,7 @@ def _hold(seconds: float) -> None:
 
 
 class TestIntakeAck:
-    def test_T초_뒤에도_답이_안_끝나면_한_번_게시한다(self, tmp_path: Path) -> None:
+    def test_posts_once_if_answer_not_finished_after_t_seconds(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, _plan())
         with _ack(plan_file, poster) as ack:
@@ -63,7 +63,7 @@ class TestIntakeAck:
         assert ack.outcome.posted and ack.outcome.reason == ""
         assert ack.outcome.latency_sec is not None and ack.outcome.latency_sec >= 0.05
 
-    def test_T초_전에_답이_끝나면_게시하지_않고_사유를_남긴다(self, tmp_path: Path) -> None:
+    def test_no_post_and_reason_recorded_if_answer_finishes_before_t_seconds(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, _plan())
         with _ack(plan_file, poster, after=5.0) as ack:
@@ -80,7 +80,7 @@ class TestIntakeAck:
         (lambda: _plan(started_at=1.0, finished_at=1.0), "stale"),
         (lambda: _plan(work="none"), "no_work"),
     ])
-    def test_조건이_안_맞으면_게시하지_않는다(self, tmp_path: Path, plan: Any, reason: str) -> None:
+    def test_it_does_not_post_when_the_condition_is_not_met(self, tmp_path: Path, plan: Any, reason: str) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         if plan is not None:
             _write(plan_file, plan())
@@ -88,7 +88,7 @@ class TestIntakeAck:
             _hold(0.2)
         assert poster.texts == [] and ack.outcome.reason == reason
 
-    def test_계획이_T초_뒤에_완성돼도_게시한다(self, tmp_path: Path) -> None:
+    def test_posts_even_if_plan_completes_after_t_seconds(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, {"status": "pending", "started_at": time.time()})
         with _ack(plan_file, poster):
@@ -97,7 +97,7 @@ class TestIntakeAck:
             _hold(0.2)
         assert poster.texts == [ACK]
 
-    def test_게시_중에_답이_끝나도_ack_는_답보다_먼저_끝난다(self, tmp_path: Path) -> None:
+    def test_ack_finishes_before_reply_even_if_reply_ends_during_posting(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster(delay=0.2)
         _write(plan_file, _plan())
         with _ack(plan_file, poster):
@@ -105,7 +105,7 @@ class TestIntakeAck:
         left = time.time()
         assert poster.texts == [ACK] and poster.finished_at[0] <= left
 
-    def test_종료_뒤에는_계획이_완성돼도_게시하지_않는다(self, tmp_path: Path) -> None:
+    def test_after_shutdown_a_completed_plan_is_not_posted(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         with _ack(plan_file, poster, after=0.0):
             pass
@@ -113,7 +113,7 @@ class TestIntakeAck:
         _hold(0.2)
         assert poster.texts == []
 
-    def test_판정_중에_답이_끝나면_게시_직전_재확인으로_막는다(self, tmp_path: Path) -> None:
+    def test_if_the_reply_ends_during_a_verdict_a_recheck_just_before_posting_blocks_it(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, _plan())
         entered = threading.Event()
@@ -128,14 +128,14 @@ class TestIntakeAck:
         _hold(0.4)
         assert poster.texts == []
 
-    def test_게시_실패는_요청을_막지_않고_사유만_남긴다(self, tmp_path: Path) -> None:
+    def test_post_failure_does_not_block_request_and_only_leaves_reason(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"
         _write(plan_file, _plan())
         with _ack(plan_file, Poster(fail=True)) as ack:
             _hold(0.2)
         assert not ack.outcome.posted and ack.outcome.reason == "post_failed:RuntimeError"
 
-    def test_계획_파일이_바뀌어도_한_번만_게시한다(self, tmp_path: Path) -> None:
+    def test_posts_once_even_if_plan_file_changes(self, tmp_path: Path) -> None:
         first, second, poster = tmp_path / "a.plan.json", tmp_path / "b.plan.json", Poster()
         _write(first, _plan())
         _write(second, _plan(ack="다시 확인할게요"))
@@ -146,7 +146,7 @@ class TestIntakeAck:
             _hold(0.2)
         assert poster.texts == [ACK]
 
-    def test_재시도로_경로가_바뀌면_새_경로를_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_new_path_when_path_changes_by_retry(self, tmp_path: Path) -> None:
         first, second, poster = tmp_path / "a.plan.json", tmp_path / "b.plan.json", Poster()
         _write(second, _plan(ack="새 세션 계획"))
         current = [first]
@@ -156,7 +156,7 @@ class TestIntakeAck:
             _hold(0.2)
         assert poster.texts == ["새 세션 계획"]
 
-    def test_결과를_ack_json_에_남긴다(self, tmp_path: Path) -> None:
+    def test_leaves_result_in_ack_json(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"
         _write(plan_file, _plan())
         with _ack(plan_file, Poster()):
@@ -166,7 +166,7 @@ class TestIntakeAck:
         assert record["posted"] is True and record["latency_sec"] >= 0.05
         assert set(record) == {"posted", "posted_at", "latency_sec", "reason_if_not"}
 
-    def test_미게시도_사유를_ack_json_에_남긴다(self, tmp_path: Path) -> None:
+    def test_a_non_post_also_leaves_the_reason_in_ack_json(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"
         _write(plan_file, _plan(ack=""))
         with _ack(plan_file, Poster(), after=0.0):
@@ -174,7 +174,7 @@ class TestIntakeAck:
         record = json.loads(ack_record_path(plan_file).read_text(encoding="utf-8"))
         assert record["posted"] is False and record["reason_if_not"] == "no_ack"
 
-    def test_본문의_예외도_스레드를_멈춘다(self, tmp_path: Path) -> None:
+    def test_exception_in_body_stops_thread_too(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"
         with pytest.raises(ValueError), _ack(plan_file, Poster()):
             raise ValueError("engine")
@@ -233,7 +233,7 @@ class TestPipeline:
         pub.post = traced
         return pipeline, deps, calls, order
 
-    def test_켜면_답보다_먼저_같은_스레드에_게시하고_행에_남긴다(self, tmp_path: Path) -> None:
+    def test_enabled_posts_to_same_thread_before_answer_and_leaves_in_row(self, tmp_path: Path) -> None:
         pipeline, deps, calls, order = self._pipeline(tmp_path, on=True, plan=_plan())
         pipeline.handle(make_ctx(user="UOWNER"))
         texts = [p["text"] for p in deps["publisher"].posted]
@@ -244,7 +244,7 @@ class TestPipeline:
         assert rec["ack_posted"] is True and rec["ack_latency_sec"] >= 0.05 and "ack_skip_reason" not in rec
         assert calls[0][2] == tmp_path.resolve()
 
-    def test_폴백_엔진이면_이번_턴에_실행될_엔진_이름으로_계획을_찾는다(self, tmp_path: Path) -> None:
+    def test_fallback_engine_finds_the_plan_by_the_engine_name_to_run_this_turn(self, tmp_path: Path) -> None:
         pipeline, _, calls, _ = self._pipeline(tmp_path, on=True, plan=_plan())
 
         class _Fallback(type(pipeline._engine)):  # type: ignore[misc]
@@ -257,34 +257,34 @@ class TestPipeline:
         pipeline.handle(make_ctx(user="UOWNER"))
         assert calls and {c[0] for c in calls} == {"claude"}
 
-    def test_꺼져_있으면_게시도_행_필드도_계획_조회도_없다(self, tmp_path: Path) -> None:
+    def test_when_off_there_is_no_post_no_row_field_and_no_plan_lookup(self, tmp_path: Path) -> None:
         pipeline, deps, calls, _ = self._pipeline(tmp_path, on=False, plan=_plan())
         pipeline.handle(make_ctx(user="UOWNER"))
         assert len(deps["publisher"].posted) == 1
         assert not [key for key in deps["audit"].records[0] if key.startswith("ack_")]
         assert calls == []
 
-    def test_채널에서_끄면_게시하지_않는다(self, tmp_path: Path) -> None:
+    def test_turning_off_in_the_channel_means_no_post(self, tmp_path: Path) -> None:
         pipeline, deps, calls, _ = self._pipeline(
             tmp_path, on=True, plan=_plan(), channel=ChannelConfig(channel_id="C1", intake_ack=False),
         )
         pipeline.handle(make_ctx(user="UOWNER"))
         assert len(deps["publisher"].posted) == 1 and calls == []
 
-    def test_답이_먼저_끝나면_사유가_행에_남는다(self, tmp_path: Path) -> None:
+    def test_if_the_response_finishes_first_the_reason_stays_in_the_row(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, plan=_plan(), engine_delay=0.0, after=5.0)
         pipeline.handle(make_ctx(user="UOWNER"))
         rec = deps["audit"].records[0]
         assert len(deps["publisher"].posted) == 1
         assert rec["ack_posted"] is False and rec["ack_skip_reason"] == "answer_before_threshold"
 
-    def test_계획이_없으면_게시하지_않고_사유를_남긴다(self, tmp_path: Path) -> None:
+    def test_no_plan_means_no_post_and_leaves_reason(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, plan=None)
         pipeline.handle(make_ctx(user="UOWNER"))
         assert len(deps["publisher"].posted) == 1
         assert deps["audit"].records[0]["ack_skip_reason"] == "no_plan_file"
 
-    def test_다음_요청_행에_앞_요청의_ack_필드가_새지_않는다(self, tmp_path: Path) -> None:
+    def test_the_previous_requests_ack_field_does_not_leak_into_the_next_request_row(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, plan=_plan(), engine_delay=0.0, after=5.0)
         pipeline.handle(make_ctx(user="UOWNER"))
         pipeline._intake_ack = False
@@ -294,7 +294,7 @@ class TestPipeline:
         assert "ack_posted" in first and not [key for key in second if key.startswith("ack_")]
 
 
-def test_설정_기본값은_꺼짐이고_12초다() -> None:
+def test_config_default_is_off_and_12_seconds() -> None:
     settings = RuntimeSettings()
     assert settings.intake_ack is False and settings.intake_ack_after_sec == 0
     assert ChannelConfig(channel_id="C1").intake_ack is True
@@ -315,7 +315,7 @@ class TestPlanFilePath:
         fake.transcript_reader = lambda engine="": Application.transcript_reader(fake, engine)
         return Application, fake
 
-    def test_실행_cwd_가_work_root_와_다르면_cwd_기준_경로다(self, tmp_path: Path) -> None:
+    def test_execution_cwd_differs_from_work_root_means_cwd_relative_path(self, tmp_path: Path) -> None:
         app, fake = self._app(tmp_path / "root")
         got = app._plan_file_path(fake, "claude", "sid", tmp_path / "chan")
         base = app._plan_file_path(fake, "claude", "sid", None)
@@ -324,7 +324,7 @@ class TestPlanFilePath:
         # contain that text and would fail regardless of the code.
         assert str(got.parent).endswith("-chan") and got.parent != base.parent
 
-    def test_같거나_없으면_기존_경로와_같다(self, tmp_path: Path) -> None:
+    def test_equal_or_absent_matches_the_existing_path(self, tmp_path: Path) -> None:
         app, fake = self._app(tmp_path / "root")
         base = app._plan_file_path(fake, "claude", "sid", None)
         assert base == app._plan_file_path(fake, "claude", "sid", tmp_path / "root")
@@ -341,10 +341,10 @@ class _Alive:
         return self.calls <= self.live_calls
 
 
-class Test물음삭제:
+class TestQuestionDeletion:
     """Broke once: the question was deleted and the ack was left standing alone."""
 
-    def test_ack_직전에_물음이_지워졌으면_게시하지_않는다(self, tmp_path: Path) -> None:
+    def test_no_post_if_question_deleted_just_before_ack(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, _plan())
         ack = IntakeAck(
@@ -356,7 +356,7 @@ class Test물음삭제:
         assert poster.texts == []
         assert not ack.outcome.posted and ack.outcome.reason == "origin_deleted"
 
-    def test_생존_확인이_모름이면_평소대로_게시한다(self, tmp_path: Path) -> None:
+    def test_posts_as_usual_if_survival_check_is_unknown(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, _plan())
         ack = IntakeAck(
@@ -367,7 +367,7 @@ class Test물음삭제:
             _hold(0.3)
         assert poster.texts == [ACK]
 
-    def test_retract_는_게시한_ack_를_지운다(self, tmp_path: Path) -> None:
+    def test_retract_deletes_the_posted_ack(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"
         _write(plan_file, _plan())
         ack = IntakeAck(
@@ -380,7 +380,7 @@ class Test물음삭제:
         assert ack.retract(deleted.append) == 2
         assert deleted == ["111.1", "111.2"] and ack.posted_ts == ()
 
-    def test_파이프라인_답_시점에_지워졌으면_답도_ack_도_남기지_않는다(self, tmp_path: Path) -> None:
+    def test_if_cleared_at_pipeline_answer_time_leaves_neither_answer_nor_ack(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, plan=_plan())
         pipeline._origin_alive = _Alive(live_calls=1)  # alive at ack time, gone by answer time
         pipeline.handle(make_ctx(user="UOWNER"))
@@ -390,7 +390,7 @@ class Test물음삭제:
         inc = [i for i in deps["audit"].incidents if i["kind"] == "origin_deleted"]
         assert inc and inc[0]["ack_retracted"] == 1
 
-    def test_파이프라인_살아_있으면_ack_와_답_모두_남는다(self, tmp_path: Path) -> None:
+    def test_pipeline_alive_leaves_both_ack_and_answer(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, plan=_plan())
         pipeline._origin_alive = _Alive(live_calls=99)
         pipeline.handle(make_ctx(user="UOWNER"))

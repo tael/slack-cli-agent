@@ -11,124 +11,124 @@ from slack_cli_agent.core.errors import ConfigError
 
 
 @pytest.fixture
-def 설정파일(tmp_path):
-    경로 = tmp_path / "channels.json"
-    경로.write_text(
+def config_file(tmp_path):
+    path = tmp_path / "channels.json"
+    path.write_text(
         json.dumps({"C1": {"mode": "default", "chat": "normal"}}, ensure_ascii=False),
         encoding="utf-8",
     )
-    return 경로
+    return path
 
 
-class Test채널설정쓰기:
-    def test_일부항목만바꾸고나머지는유지한다(self, 설정파일) -> None:
-        registry = ChannelRegistry(설정파일)
+class TestChannelSettingsWriting:
+    def test_changes_only_some_items_and_keeps_rest(self, config_file) -> None:
+        registry = ChannelRegistry(config_file)
         registry.update("C1", {"chat": "quiet"})
 
-        저장된 = json.loads(설정파일.read_text(encoding="utf-8"))
-        assert 저장된["C1"]["chat"] == "quiet"
-        assert 저장된["C1"]["mode"] == "default"
+        stored = json.loads(config_file.read_text(encoding="utf-8"))
+        assert stored["C1"]["chat"] == "quiet"
+        assert stored["C1"]["mode"] == "default"
 
-    def test_쓴값이곧바로읽힌다(self, 설정파일) -> None:
+    def test_written_value_is_read_back_immediately(self, config_file) -> None:
         """With 1-second mtime resolution, two quick writes can leave mtime unchanged.
         A retained cache would then return the first value.
         """
-        registry = ChannelRegistry(설정파일)
+        registry = ChannelRegistry(config_file)
         registry.update("C1", {"chat": "quiet"})
         registry.update("C1", {"chat": "active"})
 
-        설정 = registry.get("C1")
-        assert 설정 is not None
-        assert 설정.chat == "active"
+        config = registry.get("C1")
+        assert config is not None
+        assert config.chat == "active"
 
-    def test_없는채널을바꾸면새로만든다(self, 설정파일) -> None:
-        registry = ChannelRegistry(설정파일)
+    def test_changing_missing_channel_creates_new(self, config_file) -> None:
+        registry = ChannelRegistry(config_file)
         registry.update("C2", {"mode": "review"})
 
-        설정 = registry.get("C2")
-        assert 설정 is not None
-        assert 설정.mode == "review"
+        config = registry.get("C2")
+        assert config is not None
+        assert config.mode == "review"
 
-    def test_알수없는키는보존된다(self, tmp_path) -> None:
-        경로 = tmp_path / "c.json"
-        경로.write_text(
+    def test_unknown_keys_are_preserved(self, tmp_path) -> None:
+        path = tmp_path / "c.json"
+        path.write_text(
             json.dumps({"C1": {"mode": "default", "org_admins": ["U1"]}}),
             encoding="utf-8",
         )
-        registry = ChannelRegistry(경로)
+        registry = ChannelRegistry(path)
         registry.update("C1", {"chat": "quiet"})
 
-        저장된 = json.loads(경로.read_text(encoding="utf-8"))
-        assert 저장된["C1"]["org_admins"] == ["U1"]
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        assert stored["C1"]["org_admins"] == ["U1"]
 
-    def test_채널을해제한다(self, 설정파일) -> None:
-        registry = ChannelRegistry(설정파일)
+    def test_unregisters_the_channel(self, config_file) -> None:
+        registry = ChannelRegistry(config_file)
         assert registry.remove("C1") is True
         assert registry.get("C1") is None
-        assert json.loads(설정파일.read_text(encoding="utf-8")) == {}
+        assert json.loads(config_file.read_text(encoding="utf-8")) == {}
 
-    def test_없는채널해제는거짓을돌려준다(self, 설정파일) -> None:
-        registry = ChannelRegistry(설정파일)
+    def test_releasing_missing_channel_returns_false(self, config_file) -> None:
+        registry = ChannelRegistry(config_file)
         assert registry.remove("C_NONE") is False
 
-    def test_파일이없으면만든다(self, tmp_path) -> None:
-        경로 = tmp_path / "새디렉터리" / "c.json"
-        registry = ChannelRegistry(경로)
+    def test_creates_if_file_missing(self, tmp_path) -> None:
+        path = tmp_path / "새디렉터리" / "c.json"
+        registry = ChannelRegistry(path)
         registry.update("C1", {"mode": "default"})
-        assert 경로.exists()
+        assert path.exists()
 
-    def test_쓰기는원자적이다(self, 설정파일) -> None:
-        registry = ChannelRegistry(설정파일)
-        원본크기 = 설정파일.stat().st_size
-        큰값 = {"persona": "x" * 100_000}
-        registry.update("C1", 큰값)
+    def test_write_is_atomic(self, config_file) -> None:
+        registry = ChannelRegistry(config_file)
+        source_size = config_file.stat().st_size
+        large_value = {"persona": "x" * 100_000}
+        registry.update("C1", large_value)
 
-        읽은것 = json.loads(설정파일.read_text(encoding="utf-8"))
-        assert len(읽은것["C1"]["persona"]) == 100_000
-        assert 설정파일.stat().st_size > 원본크기
-        assert list(설정파일.parent.glob("*.tmp*")) == []
-
-
-class Test채널이름:
-    def test_이름을읽는다(self, tmp_path) -> None:
-        경로 = tmp_path / "c.json"
-        경로.write_text(json.dumps({"C1": {"name": "팀-채널"}}), encoding="utf-8")
-        설정 = ChannelRegistry(경로).get("C1")
-        assert 설정 is not None
-        assert 설정.name == "팀-채널"
-
-    def test_이름이없으면채널ID를쓴다(self, tmp_path) -> None:
-        경로 = tmp_path / "c.json"
-        경로.write_text(json.dumps({"C1": {}}), encoding="utf-8")
-        설정 = ChannelRegistry(경로).get("C1")
-        assert 설정 is not None
-        assert 설정.name == "C1"
+        read_item = json.loads(config_file.read_text(encoding="utf-8"))
+        assert len(read_item["C1"]["persona"]) == 100_000
+        assert config_file.stat().st_size > source_size
+        assert list(config_file.parent.glob("*.tmp*")) == []
 
 
-class Test못읽는파일을덮지않는다:
-    def test_JSON_오타가_있으면_다른_채널을_안_지운다(self, tmp_path) -> None:
-        경로 = tmp_path / "channels.json"
-        깨진것 = '{"C1": {"chat": "normal"}, "C2": {"chat": "quiet"},}'
-        경로.write_text(깨진것, encoding="utf-8")
-        registry = ChannelRegistry(경로)
+class TestChannelName:
+    def test_reads_name(self, tmp_path) -> None:
+        path = tmp_path / "c.json"
+        path.write_text(json.dumps({"C1": {"name": "팀-채널"}}), encoding="utf-8")
+        config = ChannelRegistry(path).get("C1")
+        assert config is not None
+        assert config.name == "팀-채널"
+
+    def test_nameless_uses_channel_id(self, tmp_path) -> None:
+        path = tmp_path / "c.json"
+        path.write_text(json.dumps({"C1": {}}), encoding="utf-8")
+        config = ChannelRegistry(path).get("C1")
+        assert config is not None
+        assert config.name == "C1"
+
+
+class TestUnreadableFileNotOverwritten:
+    def test_json_typo_does_not_erase_other_channels(self, tmp_path) -> None:
+        path = tmp_path / "channels.json"
+        broken_item = '{"C1": {"chat": "normal"}, "C2": {"chat": "quiet"},}'
+        path.write_text(broken_item, encoding="utf-8")
+        registry = ChannelRegistry(path)
 
         with pytest.raises(ConfigError, match="채널 설정"):
             registry.update("C3", {"chat": "quiet"})
 
-        assert 경로.read_text(encoding="utf-8") == 깨진것
+        assert path.read_text(encoding="utf-8") == broken_item
 
-    def test_해제도_못_읽는_파일에는_손대지_않는다(self, tmp_path) -> None:
-        경로 = tmp_path / "channels.json"
-        깨진것 = '{"C1": {"chat": "normal"},}'
-        경로.write_text(깨진것, encoding="utf-8")
-        registry = ChannelRegistry(경로)
+    def test_does_not_touch_a_file_the_release_cannot_read_either(self, tmp_path) -> None:
+        path = tmp_path / "channels.json"
+        broken_item = '{"C1": {"chat": "normal"},}'
+        path.write_text(broken_item, encoding="utf-8")
+        registry = ChannelRegistry(path)
 
         with pytest.raises(ConfigError):
             registry.remove("C1")
 
-        assert 경로.read_text(encoding="utf-8") == 깨진것
+        assert path.read_text(encoding="utf-8") == broken_item
 
-    def test_파일이_아예_없으면_새로_만든다(self, tmp_path) -> None:
+    def test_creates_new_if_file_does_not_exist_at_all(self, tmp_path) -> None:
         """A missing file is not an unreadable file; it must not block the first registration."""
         registry = ChannelRegistry(tmp_path / "channels.json")
 
@@ -136,10 +136,10 @@ class Test못읽는파일을덮지않는다:
 
         assert json.loads((tmp_path / "channels.json").read_text(encoding="utf-8"))["C1"]
 
-    def test_최상위가_사전이_아니면_거부한다(self, tmp_path) -> None:
-        경로 = tmp_path / "channels.json"
-        경로.write_text("[]", encoding="utf-8")
-        registry = ChannelRegistry(경로)
+    def test_top_level_not_a_dict_is_rejected(self, tmp_path) -> None:
+        path = tmp_path / "channels.json"
+        path.write_text("[]", encoding="utf-8")
+        registry = ChannelRegistry(path)
 
         with pytest.raises(ConfigError):
             registry.update("C1", {"chat": "quiet"})

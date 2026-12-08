@@ -77,7 +77,7 @@ class TestAwaitingDecision:
     so a following short agreement must not be dropped as a backchannel.
     """
 
-    def test_정규식_원문이_원본과_같다(self) -> None:
+    def test_the_regex_original_text_equals_the_source(self) -> None:
         assert AWAITING_DECISION.pattern == (
             r"(?:말씀\s*(?:주시면|주세요|주시는\s*대로|부탁)"
             r"|알려\s*주(?:시면|세요)"
@@ -102,7 +102,7 @@ class TestAwaitingDecision:
             ("지금 반영할까요?", True),
         ],
     )
-    def test_asked_back이_평서형_승인요청도_잡는다(
+    def test_asked_back_also_catches_declarative_approval_request(
         self, gate: ResponseGate, text: str, expected: bool
     ) -> None:
         assert gate.asked_back(text) is expected

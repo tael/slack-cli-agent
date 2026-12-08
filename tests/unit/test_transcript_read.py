@@ -15,13 +15,13 @@ from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.slack.transcript import TranscriptBuilder
 
 
-class 대역클라이언트:
-    def __init__(self, messages: list[dict[str, Any]] | None = None, *, 터진다: bool = False) -> None:
+class stub_client:
+    def __init__(self, messages: list[dict[str, Any]] | None = None, *, raises: bool = False) -> None:
         self._messages = messages or []
-        self._터진다 = 터진다
+        self._raises = raises
 
     def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
-        if self._터진다:
+        if self._raises:
             raise RuntimeError("슬랙 조회 실패")
         return {"messages": self._messages}
 
@@ -29,7 +29,7 @@ class 대역클라이언트:
         return self.conversations_replies(**kwargs)
 
 
-def 만들기(client: 대역클라이언트) -> TranscriptBuilder:
+def building(client: stub_client) -> TranscriptBuilder:
     return TranscriptBuilder(
         client,
         RuntimeSettings(),
@@ -40,39 +40,39 @@ def 만들기(client: 대역클라이언트) -> TranscriptBuilder:
     )
 
 
-class Test조회결과구분:
-    def test_조회가_실패하면_read_ok_가_거짓이다(self) -> None:
-        read = 만들기(대역클라이언트(터진다=True)).read_thread("C1", "1700000000.000001", None)
+class TestLookupResultDistinction:
+    def test_a_failed_lookup_makes_read_ok_false(self) -> None:
+        read = building(stub_client(raises=True)).read_thread("C1", "1700000000.000001", None)
         assert read.body == ""
         assert read.read_ok is False
 
-    def test_옮길_메시지가_없어도_조회는_성공이다(self) -> None:
-        read = 만들기(대역클라이언트([])).read_thread("C1", "1700000000.000001", None)
+    def test_lookup_succeeds_even_without_message_to_relocate(self) -> None:
+        read = building(stub_client([])).read_thread("C1", "1700000000.000001", None)
         assert read.body == ""
         assert read.read_ok is True
 
-    def test_제외_규칙으로_다_빠져도_조회는_성공이다(self) -> None:
+    def test_the_lookup_succeeds_even_if_the_exclusion_rules_remove_everything(self) -> None:
         """Lookup succeeded; only text to put in the record is missing."""
         messages = [{"ts": "1700000000.000001", "user": "U1", "text": "   "}]
-        read = 만들기(대역클라이언트(messages)).read_thread("C1", "1700000000.000001", None)
+        read = building(stub_client(messages)).read_thread("C1", "1700000000.000001", None)
         assert read.body == ""
         assert read.read_ok is True
 
-    def test_읽은_본문은_read_ok_와_함께_온다(self) -> None:
+    def test_body_read_comes_with_read_ok(self) -> None:
         messages = [{"ts": "1700000000.000001", "user": "U1", "text": "안녕하세요"}]
-        read = 만들기(대역클라이언트(messages)).read_thread("C1", "1700000000.000001", None)
+        read = building(stub_client(messages)).read_thread("C1", "1700000000.000001", None)
         assert "안녕하세요" in read.body
         assert read.read_ok is True
 
-    def test_thread_transcript_는_같은_본문을_그대로_낸다(self) -> None:
+    def test_thread_transcript_emits_the_same_body_as_is(self) -> None:
         messages = [{"ts": "1700000000.000001", "user": "U1", "text": "안녕하세요"}]
-        builder = 만들기(대역클라이언트(messages))
+        builder = building(stub_client(messages))
         assert builder.thread_transcript("C1", "1700000000.000001", None) == builder.read_thread(
             "C1", "1700000000.000001", None
         ).body
 
 
-class Test재개턴_자기답제외:
+class TestResumeTurnExcludesOwnAnswer:
     """A resumed session already holds its own replies; rereading would insert them
     twice.
     """
@@ -82,12 +82,12 @@ class Test재개턴_자기답제외:
         {"ts": "1700000002.000001", "user": "U1", "text": "사람이 그사이 쓴 말"},
     ]
 
-    def test_exclude_self_면_자기_답만_빠진다(self) -> None:
-        body = 만들기(대역클라이언트(self.MESSAGES)).thread_transcript(
+    def test_exclude_self_drops_only_own_answers(self) -> None:
+        body = building(stub_client(self.MESSAGES)).thread_transcript(
             "C1", "1700000000.000001", None, exclude_self=True)
         assert "앞 턴 답" not in body
         assert "사람이 그사이 쓴 말" in body
 
-    def test_기본값은_자기_답도_넣는다(self) -> None:
-        body = 만들기(대역클라이언트(self.MESSAGES)).thread_transcript("C1", "1700000000.000001", None)
+    def test_default_value_includes_own_reply_too(self) -> None:
+        body = building(stub_client(self.MESSAGES)).thread_transcript("C1", "1700000000.000001", None)
         assert "앞 턴 답" in body

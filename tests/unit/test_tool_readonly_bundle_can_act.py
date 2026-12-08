@@ -29,7 +29,7 @@ def _policy(**kw: Any) -> ToolPolicy:
     return ToolPolicy(base_tools=("Read", "Grep", "Glob"), readonly_tools=_BUNDLE, **kw)
 
 
-def test_묶음을_받은_일반_사용자_턴은_쓰기_턴이_아니다() -> None:
+def test_a_normal_user_turn_that_received_a_bundle_is_not_a_write_turn() -> None:
     pipeline, parts = build_pipeline(responses=[ok_response()], tool_policy=_policy())
 
     pipeline.handle(make_ctx(user="U1"))
@@ -39,7 +39,7 @@ def test_묶음을_받은_일반_사용자_턴은_쓰기_턴이_아니다() -> N
     assert tools.can_act is False
 
 
-def test_묶음을_받은_봇_턴도_쓰기_턴이_아니다() -> None:
+def test_a_bot_turn_that_received_a_bundle_is_also_not_a_write_turn() -> None:
     pipeline, parts = build_pipeline(responses=[ok_response()], tool_policy=_policy())
 
     pipeline.handle(make_ctx(user="U1", from_bot=True))
@@ -47,7 +47,7 @@ def test_묶음을_받은_봇_턴도_쓰기_턴이_아니다() -> None:
     assert parts["runner"].calls[0].tools.can_act is False
 
 
-def test_소유자_턴은_여전히_쓰기_턴이다() -> None:
+def test_owner_turn_is_still_a_write_turn() -> None:
     policy = _policy(owner_tools=("Bash",))
     pipeline, parts = build_pipeline(responses=[ok_response()], tool_policy=policy)
 
@@ -56,7 +56,7 @@ def test_소유자_턴은_여전히_쓰기_턴이다() -> None:
     assert parts["runner"].calls[0].tools.can_act is True
 
 
-def test_operator_턴은_마메치처럼_쓰기_턴이다() -> None:
+def test_operator_turn_is_a_write_turn_like_mamechi() -> None:
     policy = _policy(
         operator_level=lambda principal, is_bot=False: "operator",
         operator_tools=("mcp__metabase__execute_query",),
@@ -66,7 +66,7 @@ def test_operator_턴은_마메치처럼_쓰기_턴이다() -> None:
     assert selection.can_act is True
 
 
-def test_읽기전용_턴의_묶음은_codex_를_read_only_로_둔다() -> None:
+def test_bundle_of_read_only_turn_sets_codex_to_read_only() -> None:
     owner = Principal(user_id="U0", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False)
     policy = _policy(owner_tools=("Bash",))
     selection = ToolSelection.from_names(
@@ -77,8 +77,8 @@ def test_읽기전용_턴의_묶음은_codex_를_read_only_로_둔다() -> None:
     assert _codex_reads_only(selection) is True
 
 
-def test_감시_확인_턴은_묶음을_받고_쓰기_턴이_아니다(tmp_path, monkeypatch) -> None:
-    from test_application import FakeSlackClient, _프롬프트조립대역, write_profile
+def test_watch_check_turn_receives_the_bundle_and_is_not_a_write_turn(tmp_path, monkeypatch) -> None:
+    from test_application import FakeSlackClient, _prompt_assembly_stub, write_profile
 
     from slack_cli_agent.core.application import Application
     from slack_cli_agent.engine.runner import EngineRunner
@@ -87,7 +87,7 @@ def test_감시_확인_턴은_묶음을_받고_쓰기_턴이_아니다(tmp_path,
 
     profile = write_profile(tmp_path, settings={"base_tools": ["Read"], "readonly_tools": list(_BUNDLE)})
     app = Application.from_profile(profile, client=FakeSlackClient())
-    app._composer = lambda: _프롬프트조립대역()  # type: ignore[method-assign]
+    app._composer = lambda: _prompt_assembly_stub()  # type: ignore[method-assign]
     sent: list[Any] = []
     monkeypatch.setattr(EngineRunner, "run", lambda self, engine, request: sent.append(request))
 

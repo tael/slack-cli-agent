@@ -357,12 +357,12 @@ class TestClaudeAuthNeedsUser:
     not authenticate. SHELL, LOGNAME and TMPDIR are irrelevant.
     """
 
-    def test_USER가_전달된다(self) -> None:
+    def test_user_is_passed(self) -> None:
         policy = ClaudeEnvironmentPolicy(profile_name="봇A")
         env = policy.build({"PATH": "/bin", "USER": "someone"})
         assert env["USER"] == "someone"
 
-    def test_USER가_없으면_키를_안_만든다(self) -> None:
+    def test_no_key_created_without_user(self) -> None:
         policy = ClaudeEnvironmentPolicy(profile_name="봇A")
         env = policy.build({"PATH": "/bin"})
         assert "USER" not in env
@@ -376,38 +376,38 @@ class TestTurnBudgetEnv:
     an absolute epoch.
     """
 
-    def test_마감시각은_현재에_제한을_더한_절대값이다(self) -> None:
+    def test_the_deadline_clock_time_is_the_absolute_value_of_now_plus_the_limit(self) -> None:
         env = turn_budget_env(900.0, now_wall=1000.0, now_monotonic=50.0)
         assert env["TURN_DEADLINE"] == str(1000.0 + 900.0)
         assert env["TURN_DEADLINE_MONO"] == str(50.0 + 900.0)
 
-    def test_만드는_이름은_마감_정리여유_Bash상한이다(self) -> None:
+    def test_the_names_it_builds_are_closing_cleanup_slack_and_bash_limit(self) -> None:
         env = turn_budget_env(60.0, now_wall=0.0, now_monotonic=0.0)
         assert set(env) == {
             "TURN_DEADLINE", "TURN_DEADLINE_MONO", "TURN_WRAPUP_SEC", "BASH_MAX_TIMEOUT_MS",
         }
 
-    def test_Bash_상한은_제한에서_정리여유를_뺀_밀리초다(self) -> None:
+    def test_bash_upper_bound_is_restriction_minus_cleanup_margin_in_milliseconds(self) -> None:
         # max(timeout - 60, 60) * 1000.
         env = turn_budget_env(900.0, now_wall=0.0, now_monotonic=0.0)
         assert env["TURN_WRAPUP_SEC"] == str(TURN_WRAPUP_SEC) == "60"
         assert env["BASH_MAX_TIMEOUT_MS"] == "840000"
 
-    def test_짧은_턴에도_Bash_상한은_60초_아래로_내려가지_않는다(self) -> None:
+    def test_bash_upper_bound_does_not_drop_below_60_seconds_even_on_a_short_turn(self) -> None:
         env = turn_budget_env(30.0, now_wall=0.0, now_monotonic=0.0)
         assert env["BASH_MAX_TIMEOUT_MS"] == "60000"
 
-    def test_정리여유는_PreToolUse_가드_기본값과_같다(self) -> None:
+    def test_the_cleanup_margin_equals_the_pretooluse_guard_default(self) -> None:
         from slack_cli_agent.guard.pretool.turn_budget import DEFAULT_WRAPUP_SEC
         assert TURN_WRAPUP_SEC == DEFAULT_WRAPUP_SEC
 
-    def test_값은_time_left_가_읽을_수_있는_문자열이다(self) -> None:
+    def test_value_is_a_string_time_left_can_read(self) -> None:
         # hooks read it back via float(env[...]), so it must round-trip.
         env = turn_budget_env(123.5, now_wall=10.0, now_monotonic=5.0)
         assert float(env["TURN_DEADLINE"]) == 133.5
         assert float(env["TURN_DEADLINE_MONO"]) == 128.5
 
-    def test_claude_allowlist_가_그대로_자식에_넘긴다(self) -> None:
+    def test_claude_allowlist_passed_to_child_as_is(self) -> None:
         """The generated deadline must pass the ClaudeEnvironmentPolicy allowlist, or the child never sees it."""
         budget = turn_budget_env(900.0, now_wall=1000.0, now_monotonic=50.0)
         policy = ClaudeEnvironmentPolicy(profile_name="봇A")
@@ -429,28 +429,28 @@ class TestNonInteractiveEnv:
     @pytest.mark.parametrize(
         "policy_cls", [ClaudeEnvironmentPolicy, CodexEnvironmentPolicy, GeminiEnvironmentPolicy],
     )
-    def test_세_엔진_모두_비대화형_값을_넘긴다(self, policy_cls) -> None:
+    def test_all_three_engines_pass_noninteractive_value(self, policy_cls) -> None:
         env = policy_cls(profile_name="봇A").build({"PATH": "/bin"})
         assert {k: env[k] for k in _NON_INTERACTIVE} == _NON_INTERACTIVE
 
     @pytest.mark.parametrize(
         "policy_cls", [ClaudeEnvironmentPolicy, CodexEnvironmentPolicy, GeminiEnvironmentPolicy],
     )
-    def test_부모_환경의_대화형_값을_덮어쓴다(self, policy_cls) -> None:
+    def test_overwrites_interactive_value_of_parent_environment(self, policy_cls) -> None:
         source = {"PATH": "/bin", "GIT_TERMINAL_PROMPT": "1", "GH_PROMPT_DISABLED": "", "CI": "0"}
         env = policy_cls(profile_name="봇A").build(source)
         assert {k: env[k] for k in _NON_INTERACTIVE} == _NON_INTERACTIVE
 
-    def test_claude_MCP_도구_상한_기본값은_300초다(self) -> None:
+    def test_claude_mcp_tool_upper_bound_default_is_300_seconds(self) -> None:
         env = ClaudeEnvironmentPolicy(profile_name="봇A").build({"PATH": "/bin"})
         assert env["MCP_TOOL_TIMEOUT"] == "300000"
 
-    def test_claude_MCP_도구_상한은_부모_값이_있으면_그것을_쓴다(self) -> None:
+    def test_claude_mcp_tool_upper_bound_uses_parent_value_if_present(self) -> None:
         env = ClaudeEnvironmentPolicy(profile_name="봇A").build(
             {"PATH": "/bin", "MCP_TOOL_TIMEOUT": "120000"})
         assert env["MCP_TOOL_TIMEOUT"] == "120000"
 
-    def test_비대화형_값은_자격증명_제외를_흔들지_않는다(self) -> None:
+    def test_non_interactive_value_does_not_shake_credential_exclusion(self) -> None:
         env = ClaudeEnvironmentPolicy(profile_name="봇A").build(_rich_source_env())
         assert "SLACK_BOT_TOKEN" not in env
         assert "ANTHROPIC_API_KEY" not in env

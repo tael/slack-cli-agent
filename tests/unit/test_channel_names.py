@@ -26,7 +26,7 @@ def _configured(table: dict[str, str]):
     return lookup
 
 
-def test_설정에_이름이_있으면_슬랙에_조회하지_않는다() -> None:
+def test_name_in_config_means_no_slack_lookup() -> None:
     client = _FakeSlackClient({"C1": "슬랙쪽"})
     resolver = ChannelNameResolver(client, _configured({"C1": "설정쪽"}))
 
@@ -34,14 +34,14 @@ def test_설정에_이름이_있으면_슬랙에_조회하지_않는다() -> Non
     assert client.call_count == 0
 
 
-def test_설정에_없으면_슬랙에서_이름을_가져온다() -> None:
+def test_name_comes_from_slack_when_absent_from_config() -> None:
     client = _FakeSlackClient({"C1": "일반"})
     resolver = ChannelNameResolver(client, _configured({}))
 
     assert resolver.resolve("C1") == "일반"
 
 
-def test_두_번째_조회는_캐시에서_나온다() -> None:
+def test_the_second_lookup_comes_from_the_cache() -> None:
     client = _FakeSlackClient({"C1": "일반"})
     resolver = ChannelNameResolver(client, _configured({}))
 
@@ -50,7 +50,7 @@ def test_두_번째_조회는_캐시에서_나온다() -> None:
     assert client.call_count == 1
 
 
-def test_조회에_실패하면_채널ID를_돌려주고_다시_조회하지_않는다() -> None:
+def test_a_failed_lookup_returns_the_channel_id_and_does_not_look_up_again() -> None:
     client = _FakeSlackClient({})
     resolver = ChannelNameResolver(client, _configured({}))
 
@@ -59,7 +59,7 @@ def test_조회에_실패하면_채널ID를_돌려주고_다시_조회하지_않
     assert client.call_count == 1
 
 
-def test_이름_없는_응답은_채널ID로_본다() -> None:
+def test_response_without_name_is_seen_as_channel_id() -> None:
     class _NoName:
         call_count = 0
 
@@ -71,7 +71,7 @@ def test_이름_없는_응답은_채널ID로_본다() -> None:
     assert resolver.resolve("C1") == "C1"
 
 
-def test_빈_채널_ID_는_조회하지_않는다() -> None:
+def test_does_not_look_up_empty_channel_id() -> None:
     client = _FakeSlackClient({"C1": "일반"})
     resolver = ChannelNameResolver(client, _configured({}))
 
@@ -79,77 +79,77 @@ def test_빈_채널_ID_는_조회하지_않는다() -> None:
     assert client.call_count == 0
 
 
-def test_호출_가능하다() -> None:
+def test_is_callable() -> None:
     client = _FakeSlackClient({"C1": "일반"})
     resolver = ChannelNameResolver(client, _configured({}))
 
     assert resolver("C1") == "일반"
 
 
-class Test캐시만료:
+class TestCacheExpiry:
     """Caching a failure forever lets one brief rate limit freeze a channel to its ID."""
 
-    def _resolver(self, client: _FakeSlackClient, 시각: list[float]) -> ChannelNameResolver:
+    def _resolver(self, client: _FakeSlackClient, clock_time: list[float]) -> ChannelNameResolver:
         return ChannelNameResolver(
             client,
             _configured({}),
-            now=lambda: 시각[0],
+            now=lambda: clock_time[0],
             ttl_sec=3600.0,
             failure_ttl_sec=60.0,
         )
 
-    def test_실패는_짧은_만료_뒤_다시_조회한다(self) -> None:
-        시각 = [0.0]
+    def test_failure_is_looked_up_again_after_short_expiry(self) -> None:
+        clock_time = [0.0]
         client = _FakeSlackClient({})
-        resolver = self._resolver(client, 시각)
+        resolver = self._resolver(client, clock_time)
 
         assert resolver.resolve("C1") == "C1"
-        시각[0] = 61.0
+        clock_time[0] = 61.0
         client._names["C1"] = "일반"
 
         assert resolver.resolve("C1") == "일반"
         assert client.call_count == 2
 
-    def test_실패_캐시중에도_채널ID를_돌려준다(self) -> None:
+    def test_returns_channel_id_even_while_failure_cached(self) -> None:
         # A failure caches as an empty string, but callers still get the channel ID.
-        시각 = [0.0]
+        clock_time = [0.0]
         client = _FakeSlackClient({})
-        resolver = self._resolver(client, 시각)
+        resolver = self._resolver(client, clock_time)
 
         assert resolver.resolve("C1") == "C1"
-        시각[0] = 30.0
+        clock_time[0] = 30.0
         assert resolver.resolve("C1") == "C1"
         assert client.call_count == 1
 
-    def test_실패는_만료_전에는_다시_조회하지_않는다(self) -> None:
-        시각 = [0.0]
+    def test_failure_is_not_looked_up_again_before_expiry(self) -> None:
+        clock_time = [0.0]
         client = _FakeSlackClient({})
-        resolver = self._resolver(client, 시각)
+        resolver = self._resolver(client, clock_time)
 
         resolver.resolve("C1")
-        시각[0] = 59.0
+        clock_time[0] = 59.0
         resolver.resolve("C1")
 
         assert client.call_count == 1
 
-    def test_성공은_긴_만료_뒤_다시_조회한다(self) -> None:
-        시각 = [0.0]
+    def test_success_is_looked_up_again_after_long_expiry(self) -> None:
+        clock_time = [0.0]
         client = _FakeSlackClient({"C1": "옛이름"})
-        resolver = self._resolver(client, 시각)
+        resolver = self._resolver(client, clock_time)
 
         assert resolver.resolve("C1") == "옛이름"
-        시각[0] = 3601.0
+        clock_time[0] = 3601.0
         client._names["C1"] = "새이름"
 
         assert resolver.resolve("C1") == "새이름"
 
-    def test_성공은_만료_전에는_다시_조회하지_않는다(self) -> None:
-        시각 = [0.0]
+    def test_success_is_not_looked_up_again_before_expiry(self) -> None:
+        clock_time = [0.0]
         client = _FakeSlackClient({"C1": "일반"})
-        resolver = self._resolver(client, 시각)
+        resolver = self._resolver(client, clock_time)
 
         resolver.resolve("C1")
-        시각[0] = 3599.0
+        clock_time[0] = 3599.0
         resolver.resolve("C1")
 
         assert client.call_count == 1

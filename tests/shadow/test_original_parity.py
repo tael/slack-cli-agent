@@ -53,149 +53,149 @@ from slack_cli_agent.slack.reactions import (
 SETTINGS = RuntimeSettings()
 
 
-class Test타임아웃과_대기_상수:
+class TestTimeoutAndWaitConstants:
     """Must match the original."""
 
-    def test_엔진_실행_타임아웃이_900초다(self) -> None:
+    def test_engine_execution_timeout_is_900_seconds(self) -> None:
         assert SETTINGS.request_timeout_sec == 900
 
-    def test_느린_요청_보고_문턱이_800초다(self) -> None:
+    def test_the_slow_request_report_threshold_is_800_seconds(self) -> None:
         assert SETTINGS.slow_report_sec == 800
 
-    def test_수면_공백_의심_문턱이_30초다(self) -> None:
+    def test_sleep_gap_suspicion_threshold_is_30_seconds(self) -> None:
         assert SETTINGS.sleep_gap_suspect_sec == 30
 
 
-class Test동시성과_출력_상수:
+class TestConcurrencyAndOutputConstants:
     """Must match the original."""
 
-    def test_동시_처리_상한이_10이다(self) -> None:
+    def test_the_concurrent_handling_upper_bound_is_10(self) -> None:
         assert SETTINGS.max_concurrent == 10
 
-    def test_평문_채널_한_덩어리_상한이_3500자다(self) -> None:
+    def test_plain_channel_chunk_upper_bound_is_3500_chars(self) -> None:
         assert SETTINGS.slack_chunk == 3500
 
-    def test_리치_채널_markdown_블록_상한이_12000자다(self) -> None:
+    def test_the_rich_channel_markdown_block_limit_is_12000_chars(self) -> None:
         assert SETTINGS.markdown_block_limit == 12000
 
 
-class Test세션_유지_기간:
+class TestSessionRetentionPeriod:
     """Must match the original."""
 
-    def test_스레드_단위_세션_유지가_24시간이다(self) -> None:
+    def test_thread_level_session_retention_is_24_hours(self) -> None:
         assert SETTINGS.session_ttl_hours == 24
 
-    def test_채널_단위_세션_유지가_7일이다(self) -> None:
+    def test_channel_level_session_retention_is_7_days(self) -> None:
         assert SETTINGS.channel_session_ttl_days == 7
 
 
-class Test캐치업_창_상수:
+class TestCatchupWindowConstants:
     """Must match the original."""
 
-    def test_캐치업_기본_창이_7200초다(self) -> None:
+    def test_catchup_default_window_is_7200_seconds(self) -> None:
         assert SETTINGS.catchup_window_sec == 7200
 
-    def test_캐치업_최대_창이_86400초다(self) -> None:
+    def test_catchup_max_window_is_86400_seconds(self) -> None:
         assert SETTINGS.catchup_max_window_sec == 86400
 
-    def test_스레드_캐치업_창이_7일이다(self) -> None:
+    def test_thread_catchup_window_is_7_days(self) -> None:
         assert SETTINGS.catchup_thread_lookback_sec == 7 * 86400
 
-    def test_슬랙_읽기_지연_유예가_120초다(self) -> None:
+    def test_slack_read_delay_grace_is_120_seconds(self) -> None:
         assert SETTINGS.catchup_grace_sec == 120
 
 
-class Test기록_읽기_상수:
+class TestTranscriptReadingConstants:
     """Must match the original."""
 
-    def test_기록_읽기_재시도가_3회다(self) -> None:
+    def test_record_read_retries_3_times(self) -> None:
         assert SETTINGS.history_read_tries == 3
 
-    def test_기록_읽기_재시도_사이_대기가_2초다(self) -> None:
+    def test_wait_between_record_read_retries_is_2_seconds(self) -> None:
         assert SETTINGS.history_read_pause_sec == 2.0
 
-    def test_기록_읽기_최소_간격이_2초다(self) -> None:
+    def test_record_read_minimum_interval_is_2_seconds(self) -> None:
         # Called too fast, Slack answers ok with an empty list instead of 429.
         assert SETTINGS.history_min_interval_sec == 2.0
 
-    def test_기록에_담을_최대_메시지_수가_40이다(self) -> None:
+    def test_max_messages_in_record_is_40(self) -> None:
         assert SETTINGS.history_max_msgs == 40
 
-    def test_기록에_담을_최대_글자_수가_12000이다(self) -> None:
+    def test_max_characters_in_record_is_12000(self) -> None:
         assert SETTINGS.history_max_chars == 12000
 
-    def test_링크로_엮는_스레드_상한이_3이다(self) -> None:
+    def test_the_upper_bound_of_threads_chained_by_links_is_3(self) -> None:
         assert SETTINGS.linked_thread_max == 3
 
 
-class Test소켓_안정성_상수:
+class TestSocketStabilityConstants:
     """Must match the original."""
 
-    def test_상태_점검_주기가_30초다(self) -> None:
+    def test_state_check_interval_is_30_seconds(self) -> None:
         assert SETTINGS.health_interval_sec == 30
 
-    def test_종료_유예가_330초다(self) -> None:
+    def test_the_shutdown_grace_is_330_seconds(self) -> None:
         assert SETTINGS.shutdown_grace_sec == 330
 
-    def test_재연결_상한이_4회다(self) -> None:
+    def test_reconnection_upper_bound_is_4(self) -> None:
         assert SETTINGS.socket_reconnect_limit == 4
 
-    def test_소켓_오류_상한이_8회다(self) -> None:
+    def test_socket_error_upper_bound_is_8(self) -> None:
         assert SETTINGS.socket_error_limit == 8
 
-    def test_소켓_오류_집계_창이_180초다(self) -> None:
+    def test_socket_error_aggregation_window_is_180_seconds(self) -> None:
         assert SOCKET_ERROR_WINDOW_SEC == 180
 
 
-class Test감시_큐_상수:
+class TestWatchQueueConstants:
     """Must match the original."""
 
-    def test_감시_점검_주기가_300초다(self) -> None:
+    def test_watch_check_period_is_300_seconds(self) -> None:
         assert SETTINGS.watch_check_interval_sec == 300
 
-    def test_감시_작업_최소_간격이_300초다(self) -> None:
+    def test_watch_job_min_interval_is_300_seconds(self) -> None:
         assert SETTINGS.watch_job_min_gap_sec == 300
 
-    def test_감시_작업_최대_수명이_24시간이다(self) -> None:
+    def test_watch_job_max_lifetime_is_24_hours(self) -> None:
         assert SETTINGS.watch_job_max_age_sec == 24 * 3600
 
 
-class Test늦은_재작성_상수:
+class TestLateRewriteConstants:
     """Must match the original."""
 
-    def test_늦은_재작성_최소_비율이_0点6이다(self) -> None:
+    def test_the_late_rewrite_minimum_ratio_is_0_6(self) -> None:
         assert SETTINGS.late_rewrite_min_ratio == 0.6
 
-    def test_늦은_재작성_최소_글자_수가_200이다(self) -> None:
+    def test_the_late_rewrite_minimum_character_count_is_200(self) -> None:
         assert SETTINGS.late_rewrite_min_chars == 200
 
 
-class Test진행_표시_상수:
+class TestProgressDisplayConstants:
     """Must match the original."""
 
-    def test_진행_표시_갱신_주기가_3초다(self) -> None:
+    def test_the_progress_display_refresh_interval_is_3_seconds(self) -> None:
         assert SETTINGS.progress_tick_sec == 3
 
-    def test_진행_표시_유휴_판정이_45초다(self) -> None:
+    def test_the_progress_display_idle_verdict_is_45_seconds(self) -> None:
         assert SETTINGS.progress_idle_sec == 45
 
 
-class TestEffort_단계와_소유자_하한:
+class TestEffortLevelsAndOwnerFloor:
     """Must match the original."""
 
-    def test_effort_단계_순서와_구성이_같다(self) -> None:
+    def test_effort_step_order_and_composition_same(self) -> None:
         assert EFFORT_LEVELS == ("low", "medium", "high", "xhigh", "max")
 
-    def test_소유자_effort_하한이_medium이다(self) -> None:
+    def test_owner_effort_floor_is_medium(self) -> None:
         assert OWNER_EFFORT_MIN == "medium"
 
 
-class Test채팅_모드_기본값:
-    def test_채널_기본_대화량이_normal이다(self) -> None:
+class TestChatModeDefaults:
+    def test_channel_default_conversation_volume_is_normal(self) -> None:
         assert CHAT_DEFAULT == "normal"
 
 
-class Test첨부_저장_상수:
+class TestAttachmentStorageConstants:
     """Must match the original; these values moved onto AttachmentStore defaults."""
 
     def _store(self, tmp_path: Path) -> AttachmentStore:
@@ -205,56 +205,56 @@ class Test첨부_저장_상수:
             downloader=lambda url, token: DownloadResult(content_type="text/plain", data=b""),
         )
 
-    def test_최대_첨부_파일_수가_5다(self, tmp_path: Path) -> None:
+    def test_max_attachment_file_count_is_5(self, tmp_path: Path) -> None:
         assert self._store(tmp_path)._max_files == 5
 
-    def test_최대_첨부_바이트가_20메가바이트다(self, tmp_path: Path) -> None:
+    def test_max_attachment_bytes_is_20_megabytes(self, tmp_path: Path) -> None:
         assert self._store(tmp_path)._max_bytes == 20 * 1024 * 1024
 
-    def test_첨부_보관_기간이_48시간이다(self, tmp_path: Path) -> None:
+    def test_attachment_retention_period_is_48_hours(self, tmp_path: Path) -> None:
         assert self._store(tmp_path)._keep_hours == 48
 
 
-class Test상태_표식_이모지:
+class TestStatusMarkerEmoji:
     """Must match the original."""
 
-    def test_침묵_표식_이모지가_zipper_mouth_face다(self) -> None:
+    def test_silence_marker_emoji_is_zipper_mouth_face(self) -> None:
         assert SILENT_MARK_EMOJI == "zipper_mouth_face"
 
-    def test_완료_표식_집합에_체크와_침묵이_들어있다(self) -> None:
+    def test_done_marker_set_contains_check_and_silence(self) -> None:
         assert frozenset({"white_check_mark", "zipper_mouth_face"}) == DONE_EMOJI
 
-    def test_미완료_표식_집합이_eyes_hourglass_x다(self) -> None:
+    def test_the_unfinished_marker_set_is_eyes_hourglass_x(self) -> None:
         assert frozenset({"eyes", "hourglass", "x"}) == UNFINISHED_EMOJI
 
-    def test_부검_이모지가_dango다(self) -> None:
+    def test_postmortem_emoji_is_dango(self) -> None:
         assert POSTMORTEM_EMOJI == "dango"
 
-    def test_디버그_추적_이모지가_brain이다(self) -> None:
+    def test_the_debug_trace_emoji_is_brain(self) -> None:
         assert DEBUG_TRACE_EMOJI == "brain"
 
-    def test_서식_점검_이모지가_pencil2다(self) -> None:
+    def test_format_check_emoji_is_pencil2(self) -> None:
         assert FORMAT_REVIEW_EMOJI == "pencil2"
 
 
-class Test점검_구분선:
-    def test_부검_디버그_서식점검_구분선이_모두_같다(self) -> None:
+class TestCheckSeparator:
+    def test_postmortem_debug_format_check_separators_are_all_equal(self) -> None:
         assert REVIEW_SPLIT == "===상세==="
 
 
-class Test감시_태그와_정규식:
+class TestWatchTagAndRegex:
     """Must match the original."""
 
-    def test_watch_done_tag가_같다(self) -> None:
+    def test_watch_done_tag_is_the_same(self) -> None:
         assert WATCH_DONE_TAG == "[[WATCH_DONE]]"
 
-    def test_watch_still_tag가_같다(self) -> None:
+    def test_watch_still_tag_is_the_same(self) -> None:
         assert WATCH_STILL_TAG == "[[WATCH_STILL]]"
 
-    def test_watch_mark_emoji가_mag다(self) -> None:
+    def test_watch_mark_emoji_is_mag(self) -> None:
         assert WATCH_MARK_EMOJI == "mag"
 
-    def test_watch_태그_정규식_패턴_원문이_같다(self) -> None:
+    def test_watch_tag_regex_pattern_original_text_is_the_same(self) -> None:
         # Compare behaviour on the same inputs, not the pattern text.
         original = re.compile(r"\n{0,2}\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>.+?)\s*\]\]\s*\Z")
         for text in (
@@ -267,7 +267,7 @@ class Test감시_태그와_정규식:
         got = WATCH_RE.search("답\n[[WATCH: 대상]]\n[[RECIPIENT:ASKER]]")
         assert got and got.group("desc") == "대상"
 
-    def test_빈_약속_검출_정규식_원문이_같다(self) -> None:
+    def test_empty_promise_detection_regex_original_text_is_same(self) -> None:
         original = (
             r"(지켜보|끝나면|완료되면|확인되면|반영되면|반영후|배포\s*후|결과가\s*나오"
             r"|나오는\s*대로|돌고\s*있|들어오는\s*대로|회신이\s*(들어오|오)|나오면)"
@@ -278,69 +278,69 @@ class Test감시_태그와_정규식:
         assert PROMISE_WITHOUT_WATCH_RE.search("집계 결과를 공유 예정")
 
 
-class Test되물음과_맞장구_판정:
+class TestFollowUpQuestionAndBackchannelVerdict:
     """Must match the original."""
 
-    def test_asked_back_정규식_원문이_같다(self) -> None:
+    def test_asked_back_regex_original_text_is_same(self) -> None:
         assert ASKED_BACK.pattern == r"(?:[?？]|까요|을까|ㄹ까|나요|린가요|드릴까)[\s.!*_~]*$"
         original = re.compile(r"(?:[?？]|까요|을까|ㄹ까|나요|린가요|드릴까)[\s.!]*$")
         for text in ("진행할까요?", "이걸로 할까요.", "맞나요 !", "보고드림."):
             assert bool(ASKED_BACK.search(text)) == bool(original.search(text))
         assert ASKED_BACK.search("**옵션 2로 진행할까요?**")
 
-    def test_반응_최대_길이가_120자다(self) -> None:
+    def test_the_max_length_of_a_reaction_is_120_chars(self) -> None:
         assert REACTION_MAX_LEN == 120
 
-    def test_봇이_되물은_자리에서는_맞장구도_승인이다(self) -> None:
+    def test_agreement_is_approval_where_bot_asked_back(self) -> None:
         gate = ResponseGate()
         assert gate.worth_answering("ㅇㅇ", bot_asked=True) is True
 
-    def test_괄호로_감싼_혼잣말은_되물은_자리에서도_거른다(self) -> None:
+    def test_parenthesized_muttering_is_filtered_even_at_re_asked_slot(self) -> None:
         """Order matters: the self-talk check runs before the bot_asked check."""
         gate = ResponseGate()
         assert gate.worth_answering("(하품)", bot_asked=True) is False
 
 
-class Test분할_마커와_상수:
+class TestSplitMarkerAndConstants:
     """Must match the original."""
 
-    def test_원자_덩어리_머리가_표_코드블록_인용이다(self) -> None:
+    def test_atomic_chunk_head_is_table_codeblock_or_quote(self) -> None:
         assert ATOMIC_HEADS == ("|", "```", ">")
 
-    def test_분할_마커가_같다(self) -> None:
+    def test_split_markers_are_same(self) -> None:
         assert SPLIT_MARKER == "<<<SPLIT>>>"
 
-    def test_보조_줄_최대_줄_수가_3이다(self) -> None:
+    def test_aux_line_max_lines_is_3(self) -> None:
         assert BlockBuilder.CONTEXT_MAX_LINES == 3
 
-    def test_보조_줄_최대_글자_수가_120이다(self) -> None:
+    def test_aux_line_max_chars_is_120(self) -> None:
         assert BlockBuilder.CONTEXT_MAX_CHARS == 120
 
 
-class Test캐치업_재시도_상수:
+class TestCatchupRetryConstants:
     """Must match the original."""
 
-    def test_재시도_대기_간격이_같다(self) -> None:
+    def test_retry_wait_interval_is_same(self) -> None:
         assert CATCHUP_RETRY_BACKOFF == (30, 60, 120, 300, 600)
 
-    def test_경보_문턱이_1800초다(self) -> None:
+    def test_alert_threshold_is_1800_seconds(self) -> None:
         assert CATCHUP_ALERT_AFTER_SEC == 1800
 
-    def test_채널당_최대_스레드_수가_두_원본값_중_큰_쪽이다(self) -> None:
+    def test_max_threads_per_channel_is_the_larger_of_two_source_values(self) -> None:
         """The original kept two separate caps; the merged value is the larger one, not 20."""
         assert CATCHUP_MAX_THREADS_PER_CHANNEL == 60
 
-    def test_완료_표식_집합이_캐치업_모듈에서도_같다(self) -> None:
+    def test_done_marker_set_is_same_in_catchup_module_too(self) -> None:
         assert frozenset({"white_check_mark", "zipper_mouth_face"}) == DONE_EMOJI
 
 
-class TestEngineProbe_주기와_문구:
+class TestEngineProbeIntervalAndWording:
     """Must match the original."""
 
-    def test_기본_실행기_재확인_주기가_600초다(self) -> None:
+    def test_default_executor_recheck_interval_is_600_seconds(self) -> None:
         assert EngineSwitcher.DEFAULT_PROBE_INTERVAL_SEC == 600.0
 
-    def test_probe_prompt_문구가_같다(self) -> None:
+    def test_probe_prompt_phrase_is_the_same(self) -> None:
         assert FallbackEngine.PROBE_PROMPT == "준비됐으면 OK 두 글자만 답해라."
 
 
@@ -412,8 +412,8 @@ def _request() -> EngineRequest:
     )
 
 
-class TestEngineProbe_타임아웃:
-    def test_대체_실행기_probe_호출은_120초_타임아웃을_쓴다(self, tmp_path: Path) -> None:
+class TestEngineProbeTimeout:
+    def test_the_alternate_executor_probe_call_uses_a_120_second_timeout(self, tmp_path: Path) -> None:
         """The original's probe timeout applies only to probe calls; normal requests keep the full timeout."""
         limit_response = EngineResponse(
             ok=False,
@@ -450,23 +450,23 @@ class TestEngineProbe_타임아웃:
         assert seen_timeouts[2] == SETTINGS.request_timeout_sec
 
 
-class Test사용량_노출_규칙:
+class TestUsageDisplayRules:
     """The original's limit tables stay empty here; filling them emits usage rows in every profile."""
 
-    def test_컨텍스트_한도표의_기본값은_비어_있다(self) -> None:
+    def test_context_limit_table_default_value_is_empty(self) -> None:
         # A guessed limit would produce a made-up ratio.
         assert dict(RuntimeSettings().context_limit) == {}
 
-    def test_사용량_노출_채널의_기본값은_비어_있다(self) -> None:
+    def test_default_of_usage_exposure_channel_is_empty(self) -> None:
         # Real channel ids come from the profile, not from here.
         assert RuntimeSettings().owner_only_channels == frozenset()
 
-    def test_한도를_모르면_비율을_안_낸다(self) -> None:
+    def test_does_not_output_the_ratio_when_the_limit_is_unknown(self) -> None:
         """A made-up limit for an unlisted model would give a wrong near-exhaustion verdict."""
 
-        class 빈기록(SessionTranscriptReader):
+        class empty_record(SessionTranscriptReader):
             def read(self, session_id: str) -> list[TranscriptEvent]:
                 return []
 
         calculator = SessionContextCalculator(context_limit={})
-        assert calculator.compute(빈기록(), "s1", model="어떤모델").limit is None
+        assert calculator.compute(empty_record(), "s1", model="어떤모델").limit is None

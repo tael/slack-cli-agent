@@ -8,29 +8,29 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_engine import SETTINGS, RecordingEngine, claude_profile, request, 통과정책
+from test_engine import SETTINGS, RecordingEngine, claude_profile, pass_policy, request
 
 from slack_cli_agent.engine.runner import TAIL_CHARS, EngineRunner, tail_chars
 from slack_cli_agent.engine.stream import run_streaming
 
 
 class TestTailChars:
-    def test_짧으면_그대로(self) -> None:
+    def test_short_stays_as_is(self) -> None:
         assert tail_chars("abc") == "abc"
 
-    def test_길면_꼬리만(self) -> None:
+    def test_if_long_keep_only_the_tail(self) -> None:
         text = "x" * (TAIL_CHARS + 50)
         got = tail_chars(text)
         assert len(got) == TAIL_CHARS
         assert got == text[-TAIL_CHARS:]
 
-    def test_빈값은_빈값(self) -> None:
+    def test_blank_value_is_blank_value(self) -> None:
         assert tail_chars("") == ""
         assert tail_chars(None) == ""
 
 
 class TestStreamTimeoutCarriesOutput:
-    def test_중단_시_모은_출력을_예외에_싣는다(self, tmp_path: Path) -> None:
+    def test_on_interruption_the_collected_output_is_carried_in_the_exception(self, tmp_path: Path) -> None:
         # Markers are flushed before the sleep so they reach the pipe before the timeout.
         script = "\n".join([
             "import sys, time",
@@ -54,10 +54,10 @@ class TestStreamTimeoutCarriesOutput:
 class TestRunnerTimeoutPreservesTail:
     def _runner_with(self, fake) -> EngineRunner:
         return EngineRunner(
-            SETTINGS, subprocess_runner=fake, environment_policy=통과정책()
+            SETTINGS, subprocess_runner=fake, environment_policy=pass_policy()
         )
 
-    def test_꼬리_출력을_로그로_남기고_분량을_센다(
+    def test_logs_the_tail_output_and_counts_the_volume(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         profile = claude_profile(tmp_path)
@@ -81,7 +81,7 @@ class TestRunnerTimeoutPreservesTail:
         assert payload[-TAIL_CHARS:] in joined
         assert payload not in joined
 
-    def test_출력이_없으면_조용히_넘어간다(
+    def test_no_output_passes_quietly(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         profile = claude_profile(tmp_path)

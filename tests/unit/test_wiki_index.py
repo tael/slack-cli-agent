@@ -34,21 +34,21 @@ def loader(knowledge: Path, wiki: Path | None) -> KnowledgeLoader:
     return KnowledgeLoader(knowledge.parent / "PERSONA.md", knowledge, wiki_dir=wiki)
 
 
-class Test위키_목차를_싣는다:
-    def test_요청_낱말과_무관하게_싣는다(self, dirs: tuple[Path, Path]) -> None:
+class TestWikiTableOfContentsLoaded:
+    def test_loads_regardless_of_request_words(self, dirs: tuple[Path, Path]) -> None:
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
         text = loader(knowledge, wiki).knowledge_text("", prompt="아무 말")
         assert "# 위키 목차" in text
         assert "월정산-원천" in text
 
-    def test_본문_페이지는_싣지_않는다(self, dirs: tuple[Path, Path]) -> None:
+    def test_body_page_is_not_included(self, dirs: tuple[Path, Path]) -> None:
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
         write(wiki / "월정산-원천.md", "본문 내용")
         assert "본문 내용" not in loader(knowledge, wiki).knowledge_text("")
 
-    def test_물결표_경로를_절대경로로_편다(
+    def test_it_expands_a_tilde_path_to_an_absolute_path(
         self, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Read only accepts absolute paths; a leftover ~ leaves the page unopenable."""
@@ -61,19 +61,19 @@ class Test위키_목차를_싣는다:
         assert f"{wiki}/<이름>.md" in text
         assert "~/" not in text
 
-    def test_미러가_만든_사본은_두_번_싣지_않는다(self, dirs: tuple[Path, Path]) -> None:
+    def test_a_copy_made_by_the_mirror_is_not_loaded_twice(self, dirs: tuple[Path, Path]) -> None:
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
         write(knowledge / WIKI_INDEX_MIRROR, INDEX.format(wiki=wiki))
         text = loader(knowledge, wiki).knowledge_text("")
         assert text.count("# 위키 목차") == 1
 
-    def test_목차가_없으면_미러_사본을_그대로_싣는다(self, dirs: tuple[Path, Path]) -> None:
+    def test_without_a_table_of_contents_the_mirror_copy_is_loaded_as_is(self, dirs: tuple[Path, Path]) -> None:
         knowledge, wiki = dirs
         write(knowledge / WIKI_INDEX_MIRROR, INDEX.format(wiki=wiki))
         assert loader(knowledge, wiki).knowledge_text("").count("# 위키 목차") == 1
 
-    def test_위키_디렉터리를_안_주면_예전대로_동작한다(self, dirs: tuple[Path, Path]) -> None:
+    def test_behaves_as_before_without_wiki_directory(self, dirs: tuple[Path, Path]) -> None:
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
         write(knowledge / "_공통.md", "공통 지식")
@@ -81,7 +81,7 @@ class Test위키_목차를_싣는다:
         assert "공통 지식" in text
         assert "# 위키 목차" not in text
 
-    def test_공통_지식_뒤_채널_지식_앞에_온다(self, dirs: tuple[Path, Path]) -> None:
+    def test_comes_after_common_knowledge_and_before_channel_knowledge(self, dirs: tuple[Path, Path]) -> None:
         """Channel knowledge must come after the index so the channel side wins."""
         knowledge, wiki = dirs
         write(wiki / "index.md", INDEX.format(wiki=wiki))
@@ -91,6 +91,6 @@ class Test위키_목차를_싣는다:
         assert text.index("공통 지식") < text.index("# 위키 목차") < text.index("채널 지식")
 
 
-def test_봇_경로에_위키_디렉터리가_있다(tmp_path: Path) -> None:
+def test_bot_path_has_wiki_directory(tmp_path: Path) -> None:
     paths = StatePaths(tmp_path)
     assert paths.wiki == paths.persona / "wiki"

@@ -8,13 +8,13 @@ import pytest
 from slack_cli_agent.core.spawn import InlineTaskSpawner, ThreadTaskSpawner
 
 
-def test_inline_은_그_자리에서_돌린다() -> None:
+def test_inline_runs_in_place() -> None:
     done: list[str] = []
     InlineTaskSpawner().spawn("점검", lambda: done.append("했다"))
     assert done == ["했다"]
 
 
-def test_inline_은_예외를_기록하고_호출자에게_안_넘긴다(
+def test_inline_records_the_exception_and_does_not_pass_it_to_the_caller(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """If the exception propagates, the Slack event handler stops receiving later events."""
@@ -27,7 +27,7 @@ def test_inline_은_예외를_기록하고_호출자에게_안_넘긴다(
     assert "터졌다" in caplog.text
 
 
-def test_thread_는_호출자를_막지_않는다() -> None:
+def test_thread_does_not_block_the_caller() -> None:
     released = threading.Event()
     finished = threading.Event()
 
@@ -41,7 +41,7 @@ def test_thread_는_호출자를_막지_않는다() -> None:
     assert finished.wait(5)
 
 
-def test_thread_안에서_난_예외를_기록한다(caplog: pytest.LogCaptureFixture) -> None:
+def test_records_an_exception_raised_inside_the_thread(caplog: pytest.LogCaptureFixture) -> None:
     done = threading.Event()
 
     def boom() -> None:

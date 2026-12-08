@@ -53,17 +53,17 @@ def posted(monkeypatch: pytest.MonkeyPatch) -> _Sent:
     return sent
 
 
-def test_admin_채널로_보낸다(tmp_path: Path, posted: _Sent) -> None:
+def test_sends_to_admin_channel(tmp_path: Path, posted: _Sent) -> None:
     cli._admin_sender(_profile(tmp_path))("재기동 완료")
     assert posted == ["C_ADMIN"]
 
 
-def test_admin_채널이_비었으면_소유자_DM(tmp_path: Path, posted: _Sent) -> None:
+def test_empty_admin_channel_falls_back_to_owner_dm(tmp_path: Path, posted: _Sent) -> None:
     cli._admin_sender(_profile(tmp_path, troubleshoot_channel=""))("재기동 완료")
     assert posted == ["D_OWNER"]
 
 
-def test_admin_발송이_실패하면_소유자_DM(tmp_path: Path, posted: _Sent) -> None:
+def test_admin_send_failure_falls_back_to_owner_dm(tmp_path: Path, posted: _Sent) -> None:
     posted.fail.add("C_ADMIN")
     cli._admin_sender(_profile(tmp_path))("재기동 완료")
     assert posted == ["D_OWNER"]

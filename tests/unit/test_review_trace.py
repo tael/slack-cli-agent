@@ -30,16 +30,16 @@ def make_task(**overrides) -> DebugTraceTask:
     return DebugTraceTask(**kwargs)
 
 
-class Test클래스변수:
-    def test_log_name은debug_trace이다(self) -> None:
+class TestClassVariables:
+    def test_log_name_is_debug_trace(self) -> None:
         assert DebugTraceTask.log_name == "debug_trace"
 
-    def test_구분선없어도재시도하지않는다(self) -> None:
+    def test_does_not_retry_without_divider(self) -> None:
         assert make_task().retry_on_missing_split() is False
 
 
-class Test프롬프트:
-    def test_요청자이름은조직값이아니라주입값을쓴다(self) -> None:
+class TestPrompt:
+    def test_requester_name_uses_injected_value_not_org_value(self) -> None:
         task = make_task(owner_display_name="관리자")
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         prompt = task.build_prompt(target, transcript="[대화록]", flagged="답변", question="")
@@ -47,15 +47,15 @@ class Test프롬프트:
         assert "잘못됐다는 지적이 아니다" in prompt
         assert "테스트봇" in prompt
 
-    def test_그답을부른요청이없으면그절을안넣는다(self) -> None:
+    def test_omits_the_clause_when_no_request_called_that_reply(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         prompt = task.build_prompt(target, transcript="[대화록]", flagged="답변", question="")
         assert "그 답을 부른 요청" not in prompt
 
 
-class Test머리말:
-    def test_요청한사람과대상답변을보인다(self) -> None:
+class TestHeader:
+    def test_shows_requesting_human_and_target_response(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         header = task.build_header(target, None, "https://slack/x")
@@ -65,7 +65,7 @@ class Test머리말:
         # The headers of the three reviews share one table shape.
         assert_header_is_one_table(header)
 
-    def test_링크가없으면그줄을뺀다(self) -> None:
+    def test_without_a_link_the_line_is_dropped(self) -> None:
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         header = task.build_header(target, None, "")
@@ -132,7 +132,7 @@ class _FakeEngine:
         )
 
 
-class Test중복방지:
+class TestDuplicatePrevention:
     """Does not trace again for an answer that already got a trace.
 
     ReviewLedger + ReviewTask.run() already generalize this duplicate prevention, so
@@ -140,7 +140,7 @@ class Test중복방지:
     storage layer.
     """
 
-    def test_이미_흐름을_낸_답변은_다시_내지_않는다(self, database) -> None:
+    def test_does_not_re_emit_answer_that_already_emitted_flow(self, database) -> None:
         from slack_cli_agent.review.ledger import ReviewLedger
 
         ledger = ReviewLedger(database)
@@ -160,7 +160,7 @@ class Test중복방지:
         task.run(target)
         assert engine.calls == []
 
-    def test_처음_요청한_흐름은_원장에_완료로_남는다(self, database) -> None:
+    def test_first_requested_flow_stays_in_ledger_as_done(self, database) -> None:
         from slack_cli_agent.review.ledger import ReviewLedger
 
         ledger = ReviewLedger(database)

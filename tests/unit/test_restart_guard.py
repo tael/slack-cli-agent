@@ -18,7 +18,7 @@ class TestRestartGuard:
         payload = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": command}}
         return run_hook(restart_guard.HOOK_SCRIPT, payload, env)
 
-    def test_launchctl_kickstart_은_거부한다(self) -> None:
+    def test_launchctl_kickstart_is_rejected(self) -> None:
         result, proc = self._run("launchctl kickstart -k gui/501/local.guchipachi.worker")
         assert proc.returncode == 0
         assert result is not None
@@ -26,12 +26,12 @@ class TestRestartGuard:
         assert hook_out["hookEventName"] == "PreToolUse"
         assert hook_out["permissionDecision"] == "deny"
 
-    def test_launchctl_list_조회는_통과한다(self) -> None:
+    def test_launchctl_list_lookup_passes_through(self) -> None:
         result, proc = self._run("launchctl list | grep guchipachi")
         assert proc.returncode == 0
         assert result is None
 
-    def test_재기동_스크립트는_거부한다(self) -> None:
+    def test_rejects_restart_script(self) -> None:
         result, proc = self._run("~/.guchipachi-sca/apply-restart.sh")
         assert proc.returncode == 0
         assert result is not None
@@ -50,7 +50,7 @@ class TestRestartGuard:
             "VAR=1 env FOO=2 apply.sh",
         ],
     )
-    def test_스크립트_실행_위치면_거부한다(self, command: str) -> None:
+    def test_rejects_at_script_execution_location(self, command: str) -> None:
         result, _ = self._run(command)
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -65,12 +65,12 @@ class TestRestartGuard:
             "git diff -- apply.sh",
         ],
     )
-    def test_스크립트를_읽기만_하면_통과한다(self, command: str) -> None:
+    def test_only_reading_script_passes(self, command: str) -> None:
         result, proc = self._run(command)
         assert proc.returncode == 0
         assert result is None
 
-    def test_마커경로가_있으면_사유에_담긴다(self) -> None:
+    def test_the_marker_path_goes_into_the_reason_when_present(self) -> None:
         result, proc = self._run(
             "launchctl stop local.guchipachi.worker",
             {"RESTART_GUARD_MARKER": "/tmp/apply-request"},
@@ -81,7 +81,7 @@ class TestRestartGuard:
 
     _SVC: ClassVar[dict[str, str]] = {"RESTART_GUARD_SERVICES": "local.deagent.worker,local.deagent.ingress"}
 
-    def test_봇_서비스가_아닌_작업_등록은_통과한다(self) -> None:
+    def test_job_registration_not_for_bot_service_passes(self) -> None:
         cmd = (
             "cp ~/.deagent/local.deagent.autoupdate.plist ~/Library/LaunchAgents/ && "
             "launchctl bootstrap gui/$(id -u) "
@@ -92,31 +92,31 @@ class TestRestartGuard:
         assert proc.returncode == 0
         assert result is None
 
-    def test_봇_서비스_kickstart_는_서비스목록이_있어도_거부한다(self) -> None:
+    def test_bot_service_kickstart_is_rejected_even_with_service_list(self) -> None:
         result, _ = self._run("launchctl kickstart -k gui/$(id -u)/local.deagent.worker", self._SVC)
         assert result is not None
         reason = result["hookSpecificOutput"]["permissionDecisionReason"]
         assert "다른 launchd 작업" in reason
 
-    def test_봇_서비스_plist_bootout_은_거부한다(self) -> None:
+    def test_bot_service_plist_bootout_is_rejected(self) -> None:
         result, _ = self._run(
             "launchctl bootout gui/501 ~/Library/LaunchAgents/local.deagent.ingress.plist",
             self._SVC,
         )
         assert result is not None
 
-    def test_변수로_가린_대상은_거부한다(self) -> None:
+    def test_a_target_hidden_by_a_variable_is_rejected(self) -> None:
         result, _ = self._run("launchctl kickstart -k gui/$(id -u)/$LABEL", self._SVC)
         assert result is not None
 
-    def test_같은_명령의_뒤쪽_세그먼트가_봇서비스면_거부한다(self) -> None:
+    def test_rejects_when_a_later_segment_of_same_command_is_bot_service(self) -> None:
         result, _ = self._run(
             "launchctl bootstrap gui/501 /tmp/x.plist; launchctl stop local.deagent.worker",
             self._SVC,
         )
         assert result is not None
 
-    def test_봇라벨을_겨냥한_kill_은_거부한다(self) -> None:
+    def test_rejects_kill_targeting_bot_label(self) -> None:
         result, proc = self._run(
             "pkill -f local.guchipachi.worker", {"RESTART_GUARD_LABELS": "local.guchipachi.worker"}
         )
@@ -124,25 +124,25 @@ class TestRestartGuard:
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
-    def test_무관한_프로세스_kill_은_통과한다(self) -> None:
+    def test_an_unrelated_process_kill_passes(self) -> None:
         result, proc = self._run(
             "pkill -f some_unrelated_job", {"RESTART_GUARD_LABELS": "local.guchipachi.worker"}
         )
         assert proc.returncode == 0
         assert result is None
 
-    def test_라벨이_없으면_일반_kill_은_통과한다(self) -> None:
+    def test_without_a_label_a_plain_kill_passes(self) -> None:
         result, proc = self._run("kill 12345")
         assert proc.returncode == 0
         assert result is None
 
-    def test_재기동과_무관한_명령은_통과한다(self) -> None:
+    def test_command_unrelated_to_restart_passes(self) -> None:
         result, proc = self._run("echo restart please")
         assert proc.returncode == 0
         assert result is None
 
 
-def test_restart_guard_env_에_서비스_라벨이_있다() -> None:
+def test_restart_guard_env_has_the_service_label() -> None:
     from types import SimpleNamespace
 
     from slack_cli_agent.core.application import Application
@@ -164,7 +164,7 @@ def test_restart_guard_env_에_서비스_라벨이_있다() -> None:
             "echo '#!/bin/sh' > ./apply.sh && chmod +x /tmp/x/apply.sh",
         ],
     )
-    def test_스크립트를_쓰기만_하면_통과한다(self, command: str) -> None:
+    def test_only_writing_script_passes(self, command: str) -> None:
         result, proc = self._run(command)
         assert proc.returncode == 0
         assert result is None
@@ -180,7 +180,7 @@ def test_restart_guard_env_에_서비스_라벨이_있다() -> None:
             "echo hi > /tmp/o; ./apply.sh",
         ],
     )
-    def test_쓴_뒤_실행하거나_리디렉션이_있어도_실행은_거부한다(self, command: str) -> None:
+    def test_execution_is_rejected_when_run_after_write_or_with_redirection(self, command: str) -> None:
         result, _ = self._run(command)
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"

@@ -52,23 +52,23 @@ class _Log:
         return dg.judge(responses_since_prompt(self.records, dg.MARKER), "new", name, {}, plan)
 
 
-class Test판정:
-    def test_작업자_호출_전_외부_직접조회는_거부한다(self) -> None:
+class TestVerdict:
+    def test_rejects_external_direct_lookup_before_worker_call(self) -> None:
         assert _Log().judge(SNOW, _plan()) == "deny_first"
 
-    def test_로컬_읽기와_Bash_는_보지_않는다(self) -> None:
+    def test_local_reads_and_bash_are_not_inspected(self) -> None:
         log = _Log()
         assert log.judge("Read", _plan()) == "not_lookup"
         assert log.judge("Bash", _plan()) == "not_lookup"
         assert log.judge("ToolSearch", _plan()) == "not_lookup"
 
-    def test_위임_갈래가_없는_계획은_통과한다(self) -> None:
+    def test_plan_without_delegation_branch_passes(self) -> None:
         assert _Log().judge(SNOW, _plan(("none", "none"))) == "no_plan"
         assert _Log().judge(SNOW, None) == "no_plan"
         assert _Log().judge(SNOW, _plan(status="pending")) == "no_plan"
         assert _Log().judge(SNOW, {**_plan(), "type": "short"}) == "no_plan"
 
-    def test_작업자를_부른_뒤엔_표본확인_두번까지_허용한다(self) -> None:
+    def test_allows_up_to_two_sample_checks_after_calling_worker(self) -> None:
         log = _Log()
         log.call("Agent", "Agent", "Agent")
         assert log.judge(JIRA, _plan()) == "verify"
@@ -77,19 +77,19 @@ class Test판정:
         log.call(SNOW)
         assert log.judge(JIRA, _plan()) == "deny_budget"
 
-    def test_작업자_호출_전_직접조회는_예산에_넣지_않는다(self) -> None:
+    def test_direct_lookup_before_worker_call_is_not_put_in_budget(self) -> None:
         log = _Log()
         log.call(SNOW, denied=dg.MARKER)
         log.call("Agent")
         assert log.judge(SNOW, _plan()) == "verify"
 
-    def test_거부가_두번_쌓이면_막지_않는다(self) -> None:
+    def test_does_not_block_when_rejections_pile_up_twice(self) -> None:
         log = _Log()
         log.call(SNOW, denied=dg.MARKER)
         log.call(JIRA, denied=dg.MARKER)
         assert log.judge(SNOW, _plan()) == "exhausted"
 
-    def test_한_응답에_묶은_직접조회는_모두_거부한다(self) -> None:
+    def test_rejects_all_direct_lookups_bundled_in_one_response(self) -> None:
         log = _Log()
         log.records.append({"type": "assistant", "message": {"id": "mx", "content": [
             {"type": "tool_use", "id": f"s{i}", "name": SNOW, "input": {"i": i}} for i in range(3)
@@ -100,7 +100,7 @@ class Test판정:
         responses = responses_since_prompt(log.records, dg.MARKER)
         assert dg.judge(responses, "s2", SNOW, {}, _plan()) == "deny_first"
 
-    def test_훅_피드백_줄은_새_요청으로_보지_않는다(self) -> None:
+    def test_hook_feedback_line_is_not_seen_as_a_new_request(self) -> None:
         log = _Log()
         log.call("Agent")
         log.call(JIRA)
@@ -110,7 +110,7 @@ class Test판정:
         records = dg.request_records(log.records)
         assert dg.judge(responses_since_prompt(records, dg.MARKER), "new", SNOW, {}, _plan()) == "deny_budget"
 
-    def test_같은_응답의_앞선_Agent_도_센다(self) -> None:
+    def test_earlier_agent_in_same_response_counts_too(self) -> None:
         log = _Log()
         log.records.append({"type": "assistant", "message": {"id": "mx", "content": [
             {"type": "tool_use", "id": "a1", "name": "Agent", "input": {}},
@@ -118,7 +118,7 @@ class Test판정:
         ]}})
         assert dg.judge(responses_since_prompt(log.records, dg.MARKER), "new", SNOW, {}, _plan()) == "verify"
 
-    def test_새_요청이면_앞_요청_호출을_세지_않는다(self) -> None:
+    def test_does_not_count_previous_request_calls_if_new_request(self) -> None:
         log = _Log()
         log.call("Agent")
         log.call(JIRA)
@@ -127,18 +127,18 @@ class Test판정:
         assert log.judge(SNOW, _plan()) == "deny_first"
 
 
-class Test문구:
-    def test_첫_거부는_맡길_Agent_호출을_적는다(self) -> None:
+class TestPhrasing:
+    def test_first_rejection_names_the_agent_call_to_delegate(self) -> None:
         reason = dg.build_reason("deny_first", _plan(("analyst", "slack")))
         assert reason.startswith(dg.MARKER)
         assert 'Agent(subagent_type="analyst"' in reason and 'Agent(subagent_type="slack"' in reason
 
-    def test_의존_갈래뿐이면_첫_위임_갈래를_적는다(self) -> None:
+    def test_writes_first_delegation_branch_when_only_dependent_branches(self) -> None:
         plan = _plan(("analyst",))
         plan["branches"][0]["depends_on"] = [2]
         assert 'Agent(subagent_type="analyst"' in dg.build_reason("deny_first", plan)
 
-    def test_예산_거부는_다시_맡기라고_한다(self) -> None:
+    def test_budget_rejection_says_to_delegate_again(self) -> None:
         reason = dg.build_reason("deny_budget", _plan(), budget=2)
         assert reason.startswith(dg.MARKER) and "2번" in reason and "다시 맡긴다" in reason
 
@@ -149,7 +149,7 @@ def _run(monkeypatch: Any, capsys: Any, data: dict[str, Any]) -> str:
     return capsys.readouterr().out
 
 
-class Test훅:
+class TestHook:
     @pytest.fixture
     def transcript(self, tmp_path: Path) -> Path:
         path = tmp_path / "s.jsonl"
@@ -160,7 +160,7 @@ class Test훅:
     def _data(self, transcript: Path, **extra: Any) -> dict[str, Any]:
         return {"transcript_path": str(transcript), "tool_name": SNOW, "tool_input": {}, "tool_use_id": "x", **extra}
 
-    def test_위임_턴이면_거부를_낸다(self, monkeypatch: Any, capsys: Any, transcript: Path) -> None:
+    def test_delegation_turn_emits_rejection(self, monkeypatch: Any, capsys: Any, transcript: Path) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
         monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
         out = json.loads(_run(monkeypatch, capsys, self._data(transcript)))["hookSpecificOutput"]
@@ -168,19 +168,19 @@ class Test훅:
         assert out["permissionDecisionReason"].startswith(dg.MARKER)
 
     @pytest.mark.parametrize(("gate", "delegation"), [("", "1"), ("3", ""), ("0", "1")])
-    def test_계획_또는_위임이_꺼지면_조용하다(
+    def test_quiet_when_plan_or_delegation_is_off(
         self, monkeypatch: Any, capsys: Any, transcript: Path, gate: str, delegation: str,
     ) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, gate)
         monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, delegation)
         assert _run(monkeypatch, capsys, self._data(transcript)) == ""
 
-    def test_작업자_자신의_호출은_보지_않는다(self, monkeypatch: Any, capsys: Any, transcript: Path) -> None:
+    def test_does_not_see_calls_of_worker_itself(self, monkeypatch: Any, capsys: Any, transcript: Path) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
         monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
         assert _run(monkeypatch, capsys, self._data(transcript, agent_id="w1")) == ""
 
-    def test_대기중_계획은_정해질_때까지_기다린다(self, monkeypatch: Any, transcript: Path) -> None:
+    def test_a_plan_on_standby_waits_until_it_is_decided(self, monkeypatch: Any, transcript: Path) -> None:
         monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
         monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
         path = pg.plan_path(str(transcript))
@@ -194,7 +194,7 @@ class Test훅:
         verdict, _ = dg.decide(self._data(transcript), sleep=sleep, clock=lambda: clock[0])
         assert verdict == "deny_first"
 
-    def test_엔진_가드_디스패처에_들어_있다(self) -> None:
+    def test_engine_guard_is_in_dispatcher(self) -> None:
         from slack_cli_agent.guard.pretool import dispatch
 
         assert (dg.NAME, dg.__name__, False) in dispatch.ORDER

@@ -27,12 +27,12 @@ def _source(tmp_path, account):
     }
 
 
-def test_계정_파일의_토큰을_쓴다(tmp_path):
+def test_uses_token_in_account_file(tmp_path):
     env = _policy().build(_source(tmp_path, "personal"))
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-personal"
 
 
-def test_계정_파일을_바꾸면_다음_빌드에_반영된다(tmp_path):
+def test_changing_account_file_is_reflected_in_next_build(tmp_path):
     src = _source(tmp_path, "personal")
     policy = _policy()
     assert policy.build(src)["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-personal"
@@ -40,27 +40,27 @@ def test_계정_파일을_바꾸면_다음_빌드에_반영된다(tmp_path):
     assert policy.build(src)["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-bot"
 
 
-def test_토큰이_없는_계정이면_기동_토큰을_유지한다(tmp_path):
+def test_account_without_token_keeps_startup_token(tmp_path):
     env = _policy().build(_source(tmp_path, "nobody"))
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-launch"
 
 
-def test_경로_문자가_든_계정_이름은_무시한다(tmp_path):
+def test_ignores_account_name_containing_path_characters(tmp_path):
     env = _policy().build(_source(tmp_path, "../tokens/bot"))
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-launch"
 
 
-def test_설정이_없으면_기존_동작이다(tmp_path):
+def test_existing_behavior_without_config(tmp_path):
     src = {"PATH": "/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN": "tok-launch"}
     assert _policy().build(src)["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-launch"
 
 
-def test_계정_변수는_자식_환경에_넘기지_않는다(tmp_path):
+def test_account_variable_is_not_passed_to_child_environment(tmp_path):
     env = _policy().build(_source(tmp_path, "bot"))
     assert "CLAUDE_ACCOUNT_FILE" not in env and "CLAUDE_TOKEN_DIRS" not in env
 
 
-def test_이번_턴에_고른_계정_이름을_자식_환경에_넘긴다(tmp_path):
+def test_passes_account_name_chosen_this_turn_to_child_environment(tmp_path):
     """Claude Code strips the token variable for child shells, so the account name is passed for the wrapper to re-pick
     it.
     """
@@ -71,11 +71,11 @@ def test_이번_턴에_고른_계정_이름을_자식_환경에_넘긴다(tmp_pa
     assert policy.build(src)["CLAUDE_ACCOUNT"] == "bot"
 
 
-def test_토큰을_못_찾은_계정_이름은_넘기지_않는다(tmp_path):
+def test_account_name_whose_token_was_not_found_is_not_passed(tmp_path):
     env = _policy().build(_source(tmp_path, "nobody"))
     assert "CLAUDE_ACCOUNT" not in env
 
 
-def test_계정_파일이_없으면_계정_이름도_없다(tmp_path):
+def test_no_account_file_means_no_account_name_either(tmp_path):
     src = {"PATH": "/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN": "tok-launch", "CLAUDE_ACCOUNT": "stale"}
     assert "CLAUDE_ACCOUNT" not in _policy().build(src)

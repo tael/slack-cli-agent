@@ -26,14 +26,14 @@ def _policy() -> ToolPolicy:
     )
 
 
-def test_봇_요청에는_Bash_도구가_붙지_않는다() -> None:
+def test_bot_request_gets_no_bash_tool() -> None:
     tools = _policy().tool_list_for(_GEN, asker_is_bot=True)
     assert not [name for name in tools if name.split("(", 1)[0] == "Bash"]
     assert "mcp__snowflake__run_snowflake_query" in tools
     assert "mcp__openalex__search" in tools
 
 
-def test_사람_요청의_조회_래퍼는_그대로_붙는다() -> None:
+def test_lookup_wrapper_of_human_request_is_attached_as_is() -> None:
     tools = _policy().tool_list_for(_GEN, asker_is_bot=False)
     assert "Bash(~/wrap/git_read.sh:*)" in tools
     assert "Bash(~/wrap/chan.sh:*)" in tools

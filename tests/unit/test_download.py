@@ -42,7 +42,7 @@ class _RecordingOpener:
         return self._response
 
 
-def test_인증_헤더에_토큰이_붙는다() -> None:
+def test_token_attached_to_auth_header() -> None:
     opener = _RecordingOpener(_FakeResponse(b"data"))
     downloader = HttpDownloader(token_provider=lambda: "xoxb-token1", opener=opener)
 
@@ -52,7 +52,7 @@ def test_인증_헤더에_토큰이_붙는다() -> None:
     assert request.get_header("Authorization") == "Bearer xoxb-token1"
 
 
-def test_토큰을_매_호출마다_다시_얻는다() -> None:
+def test_gets_token_again_on_every_call() -> None:
     tokens = iter(["old-token", "new-token"])
     opener = _RecordingOpener(_FakeResponse(b"data"))
     downloader = HttpDownloader(token_provider=lambda: next(tokens), opener=opener)
@@ -65,7 +65,7 @@ def test_토큰을_매_호출마다_다시_얻는다() -> None:
     assert second["request"].get_header("Authorization") == "Bearer new-token"
 
 
-def test_본문_bytes가_그대로_담긴다() -> None:
+def test_body_bytes_are_included_as_is() -> None:
     opener = _RecordingOpener(_FakeResponse(b"binarydata"))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -74,7 +74,7 @@ def test_본문_bytes가_그대로_담긴다() -> None:
     assert result.data == b"binarydata"
 
 
-def test_content_type이_담긴다() -> None:
+def test_content_type_included() -> None:
     opener = _RecordingOpener(_FakeResponse(b"x", headers={"Content-Type": "image/png"}))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -83,7 +83,7 @@ def test_content_type이_담긴다() -> None:
     assert result.content_type == "image/png"
 
 
-def test_파라미터가_붙은_content_type은_앞_토막만_남는다() -> None:
+def test_content_type_with_parameters_keeps_only_front_piece() -> None:
     opener = _RecordingOpener(_FakeResponse(b"x", headers={"Content-Type": "text/html; charset=utf-8"}))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -92,7 +92,7 @@ def test_파라미터가_붙은_content_type은_앞_토막만_남는다() -> Non
     assert result.content_type == "text/html"
 
 
-def test_대문자가_섞인_content_type이_소문자로_정규화된다() -> None:
+def test_a_content_type_with_mixed_uppercase_is_normalized_to_lowercase() -> None:
     opener = _RecordingOpener(_FakeResponse(b"x", headers={"Content-Type": "IMAGE/PNG"}))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -101,7 +101,7 @@ def test_대문자가_섞인_content_type이_소문자로_정규화된다() -> N
     assert result.content_type == "image/png"
 
 
-def test_content_type_헤더가_없으면_빈_문자열이다() -> None:
+def test_empty_string_without_content_type_header() -> None:
     opener = _RecordingOpener(_FakeResponse(b"x", headers={}))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -110,7 +110,7 @@ def test_content_type_헤더가_없으면_빈_문자열이다() -> None:
     assert result.content_type == ""
 
 
-def test_timeout이_opener에_넘어간다() -> None:
+def test_timeout_is_passed_to_the_opener() -> None:
     opener = _RecordingOpener(_FakeResponse(b"x"))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener, timeout=5.0)
 
@@ -119,7 +119,7 @@ def test_timeout이_opener에_넘어간다() -> None:
     assert opener.calls[0]["timeout"] == 5.0
 
 
-def test_기본_timeout은_30초다() -> None:
+def test_default_timeout_is_30_seconds() -> None:
     opener = _RecordingOpener(_FakeResponse(b"x"))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -128,7 +128,7 @@ def test_기본_timeout은_30초다() -> None:
     assert opener.calls[0]["timeout"] == 30.0
 
 
-def test_전송_예외는_그대로_올라간다() -> None:
+def test_a_send_exception_propagates_as_is() -> None:
     opener = _RecordingOpener(error=ConnectionError("network broken"))
     downloader = HttpDownloader(token_provider=lambda: "t", opener=opener)
 
@@ -136,7 +136,7 @@ def test_전송_예외는_그대로_올라간다() -> None:
         downloader("https://slack/files/x")
 
 
-def test_예외_메시지에_토큰이_없다() -> None:
+def test_exception_message_has_no_token() -> None:
     opener = _RecordingOpener(error=ConnectionError("network broken"))
     downloader = HttpDownloader(token_provider=lambda: "super-secret-token", opener=opener)
 
@@ -146,7 +146,7 @@ def test_예외_메시지에_토큰이_없다() -> None:
     assert "super-secret-token" not in str(exc_info.value)
 
 
-def test_AttachmentStore가_실제로_파일을_저장한다(tmp_path: Path) -> None:
+def test_attachment_store_actually_saves_file(tmp_path: Path) -> None:
     """Wire HttpDownloader into AttachmentStore.downloader and check it stores.
 
     AttachmentStore.downloader takes (url, token), but HttpDownloader gets its own

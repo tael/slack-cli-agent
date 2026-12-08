@@ -16,7 +16,7 @@ OLD = "a" * 40
 NEW = "b" * 40
 
 
-class 가짜git:
+class fake_git:
     def __init__(self) -> None:
         self.head: str | None = OLD
         self.branch = "main"
@@ -34,7 +34,7 @@ class 가짜git:
         raise AssertionError(args)
 
 
-def 감독(tmp_path: Path, git: 가짜git, **kw: object) -> ApplySupervisor:
+def supervisor(tmp_path: Path, git: fake_git, **kw: object) -> ApplySupervisor:
     args: dict[str, object] = {
         "request_path": tmp_path / "apply-request",
         "running_path": tmp_path / "apply-running",
@@ -51,9 +51,9 @@ def 감독(tmp_path: Path, git: 가짜git, **kw: object) -> ApplySupervisor:
     return ApplySupervisor(**args)  # type: ignore[arg-type]
 
 
-def test_HEAD가_바뀌면_요청을_쓰고_기준을_갱신한다(tmp_path: Path) -> None:
-    git = 가짜git()
-    sup = 감독(tmp_path, git)
+def test_changed_head_writes_request_and_updates_baseline(tmp_path: Path) -> None:
+    git = fake_git()
+    sup = supervisor(tmp_path, git)
     sup.tick()
     assert not (tmp_path / "apply-request").exists()
     git.head = NEW
@@ -66,9 +66,9 @@ def test_HEAD가_바뀌면_요청을_쓰고_기준을_갱신한다(tmp_path: Pat
     assert not (tmp_path / "apply-request").exists()
 
 
-def test_브랜치가_main이_아니면_쓰지_않고_기준도_두다(tmp_path: Path) -> None:
-    git = 가짜git()
-    sup = 감독(tmp_path, git)
+def test_does_not_write_and_sets_baseline_if_branch_is_not_main(tmp_path: Path) -> None:
+    git = fake_git()
+    sup = supervisor(tmp_path, git)
     git.head, git.branch = NEW, "fix/x"
     sup.tick()
     assert not (tmp_path / "apply-request").exists()
@@ -77,17 +77,17 @@ def test_브랜치가_main이_아니면_쓰지_않고_기준도_두다(tmp_path:
     assert (tmp_path / "apply-request").exists()
 
 
-def test_추적_파일이_더러우면_쓰지_않는다(tmp_path: Path) -> None:
-    git = 가짜git()
-    sup = 감독(tmp_path, git)
+def test_does_not_use_when_tracked_file_is_dirty(tmp_path: Path) -> None:
+    git = fake_git()
+    sup = supervisor(tmp_path, git)
     git.head, git.dirty = NEW, " M src/x.py"
     sup.tick()
     assert not (tmp_path / "apply-request").exists()
 
 
-def test_요청이나_실행이_이미_있으면_쓰지_않는다(tmp_path: Path) -> None:
-    git = 가짜git()
-    sup = 감독(tmp_path, git, now=lambda: 0.0)
+def test_not_used_if_request_or_execution_already_exists(tmp_path: Path) -> None:
+    git = fake_git()
+    sup = supervisor(tmp_path, git, now=lambda: 0.0)
     (tmp_path / "apply-running").write_text("0\nC1:1.2\n턴이 쓴 요청\n")
     git.head = NEW
     sup.tick()
@@ -101,27 +101,27 @@ def test_요청이나_실행이_이미_있으면_쓰지_않는다(tmp_path: Path
     assert "턴이 쓴 요청" in (tmp_path / "apply-request").read_text()
 
 
-def test_설정이_꺼져_있으면_쓰지_않는다(tmp_path: Path) -> None:
-    git = 가짜git()
-    sup = 감독(tmp_path, git, auto_apply=False)
+def test_config_off_means_not_writing(tmp_path: Path) -> None:
+    git = fake_git()
+    sup = supervisor(tmp_path, git, auto_apply=False)
     git.head = NEW
     sup.tick()
     assert not (tmp_path / "apply-request").exists()
     assert RuntimeSettings().supervisor_auto_apply is True
 
 
-def test_git이_없으면_조용히_넘긴다(tmp_path: Path) -> None:
-    git = 가짜git()
+def test_missing_git_is_skipped_quietly(tmp_path: Path) -> None:
+    git = fake_git()
     git.head = None
-    sup = 감독(tmp_path, git)
+    sup = supervisor(tmp_path, git)
     assert sup.tick() is None
     assert not (tmp_path / "apply-request").exists()
 
 
-def test_점검_간격_안에서는_HEAD를_다시_읽지_않는다(tmp_path: Path) -> None:
-    git = 가짜git()
+def test_head_is_not_read_again_within_the_review_interval(tmp_path: Path) -> None:
+    git = fake_git()
     clock = {"t": 5000.0}
-    sup = 감독(tmp_path, git, now=lambda: clock["t"], install_check_sec=60)
+    sup = supervisor(tmp_path, git, now=lambda: clock["t"], install_check_sec=60)
     git.head = NEW
     clock["t"] += 30
     sup.tick()
@@ -131,7 +131,7 @@ def test_점검_간격_안에서는_HEAD를_다시_읽지_않는다(tmp_path: Pa
     assert (tmp_path / "apply-request").exists()
 
 
-def test_설치본_루트는_패키지가_체크아웃_안에_있을_때만_찾는다(tmp_path: Path) -> None:
+def test_install_root_found_only_when_package_is_inside_checkout(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     package = repo / "src" / "slack_cli_agent"
     package.mkdir(parents=True)
@@ -144,7 +144,7 @@ def test_설치본_루트는_패키지가_체크아웃_안에_있을_때만_찾�
     assert install_root(tmp_path / "nowhere") is None
 
 
-class 시계:
+class FakeClock:
     def __init__(self, t: float = 5000.0) -> None:
         self.t = t
 
@@ -152,14 +152,14 @@ class 시계:
         return self.t
 
 
-def test_진행_중_작업이_있으면_요청을_미루고_유휴가_되면_쓴다(tmp_path: Path) -> None:
+def test_with_in_progress_jobs_the_request_is_deferred_and_used_when_idle(tmp_path: Path) -> None:
     """Writing the request makes the worker stop picking up work and TERM cuts long turns, so write only when nothing
     is in flight.
     """
-    git = 가짜git()
-    clock = 시계()
+    git = fake_git()
+    clock = FakeClock()
     running = {"n": 2}
-    sup = 감독(tmp_path, git, now=clock, inflight=lambda: running["n"])
+    sup = supervisor(tmp_path, git, now=clock, inflight=lambda: running["n"])
     git.head = NEW
     sup.tick()
     assert not (tmp_path / "apply-request").exists()
@@ -173,11 +173,11 @@ def test_진행_중_작업이_있으면_요청을_미루고_유휴가_되면_쓴
     assert request.note == "설치본 갱신 aaaaaaa -> bbbbbbb"
 
 
-def test_HEAD_재조회_간격과_무관하게_유휴를_매회차_본다(tmp_path: Path) -> None:
-    git = 가짜git()
-    clock = 시계()
+def test_idle_checked_every_round_regardless_of_head_relookup_interval(tmp_path: Path) -> None:
+    git = fake_git()
+    clock = FakeClock()
     running = {"n": 1}
-    sup = 감독(tmp_path, git, now=clock, inflight=lambda: running["n"], install_check_sec=60)
+    sup = supervisor(tmp_path, git, now=clock, inflight=lambda: running["n"], install_check_sec=60)
     git.head = NEW
     clock.t += 61
     sup.tick()
@@ -188,10 +188,10 @@ def test_HEAD_재조회_간격과_무관하게_유휴를_매회차_본다(tmp_pa
     assert (tmp_path / "apply-request").exists()
 
 
-def test_대기_상한을_넘기면_진행_중이어도_쓴다(tmp_path: Path) -> None:
-    git = 가짜git()
-    clock = 시계()
-    sup = 감독(tmp_path, git, now=clock, inflight=lambda: 1, idle_max_wait_sec=1800)
+def test_exceeding_the_standby_upper_bound_it_writes_even_if_in_progress(tmp_path: Path) -> None:
+    git = fake_git()
+    clock = FakeClock()
+    sup = supervisor(tmp_path, git, now=clock, inflight=lambda: 1, idle_max_wait_sec=1800)
     git.head = NEW
     sup.tick()
     clock.t += 1799
@@ -205,13 +205,13 @@ def test_대기_상한을_넘기면_진행_중이어도_쓴다(tmp_path: Path) -
     assert "대기 상한" in request.note
 
 
-def test_작업_수_조회가_실패하면_진행_중으로_본다(tmp_path: Path) -> None:
-    def 실패() -> int:
+def test_treats_as_in_progress_when_job_count_lookup_fails(tmp_path: Path) -> None:
+    def failure() -> int:
         raise RuntimeError("조회 실패")
 
-    git = 가짜git()
-    clock = 시계()
-    sup = 감독(tmp_path, git, now=clock, inflight=실패, idle_max_wait_sec=100)
+    git = fake_git()
+    clock = FakeClock()
+    sup = supervisor(tmp_path, git, now=clock, inflight=failure, idle_max_wait_sec=100)
     git.head = NEW
     sup.tick()
     assert not (tmp_path / "apply-request").exists()
@@ -220,11 +220,11 @@ def test_작업_수_조회가_실패하면_진행_중으로_본다(tmp_path: Pat
     assert (tmp_path / "apply-request").exists()
 
 
-def test_기다리는_동안_main을_벗어나면_쓰지_않는다(tmp_path: Path) -> None:
-    git = 가짜git()
-    clock = 시계()
+def test_does_not_write_if_main_is_left_while_waiting(tmp_path: Path) -> None:
+    git = fake_git()
+    clock = FakeClock()
     running = {"n": 1}
-    sup = 감독(tmp_path, git, now=clock, inflight=lambda: running["n"], install_check_sec=60)
+    sup = supervisor(tmp_path, git, now=clock, inflight=lambda: running["n"], install_check_sec=60)
     git.head = NEW
     clock.t += 61
     sup.tick()
@@ -235,11 +235,11 @@ def test_기다리는_동안_main을_벗어나면_쓰지_않는다(tmp_path: Pat
     assert not (tmp_path / "apply-request").exists()
 
 
-def test_기다리는_동안_턴이_쓴_요청은_건드리지_않는다(tmp_path: Path) -> None:
-    git = 가짜git()
-    clock = 시계()
+def test_does_not_touch_request_written_by_turn_while_waiting(tmp_path: Path) -> None:
+    git = fake_git()
+    clock = FakeClock()
     running = {"n": 1}
-    sup = 감독(tmp_path, git, now=clock, inflight=lambda: running["n"])
+    sup = supervisor(tmp_path, git, now=clock, inflight=lambda: running["n"])
     git.head = NEW
     sup.tick()
     (tmp_path / "apply-request").write_text(f"{int(clock.t)}\nC1:1.2\n턴이 쓴 요청\n")
@@ -251,11 +251,11 @@ def test_기다리는_동안_턴이_쓴_요청은_건드리지_않는다(tmp_pat
     assert not (tmp_path / "apply-request").exists()
 
 
-def test_HEAD가_기준으로_돌아오면_대기를_거둔다(tmp_path: Path) -> None:
-    git = 가짜git()
-    clock = 시계()
+def test_standby_withdrawn_when_head_returns_to_baseline(tmp_path: Path) -> None:
+    git = fake_git()
+    clock = FakeClock()
     running = {"n": 1}
-    sup = 감독(tmp_path, git, now=clock, inflight=lambda: running["n"])
+    sup = supervisor(tmp_path, git, now=clock, inflight=lambda: running["n"])
     git.head = NEW
     sup.tick()
     git.head = OLD
@@ -264,11 +264,11 @@ def test_HEAD가_기준으로_돌아오면_대기를_거둔다(tmp_path: Path) -
     assert not (tmp_path / "apply-request").exists()
 
 
-def test_대기_상한_기본값은_600초다() -> None:
+def test_the_standby_upper_bound_default_value_is_600_seconds() -> None:
     assert RuntimeSettings().restart_idle_max_wait_sec == 600
 
 
-def test_진행_중_작업은_박동이_살아_있는_RUNNING_만_센다(tmp_path: Path) -> None:
+def test_in_progress_jobs_count_only_running_ones_with_a_live_heartbeat(tmp_path: Path) -> None:
     import sqlite3
 
     from slack_cli_agent.reliability.supervisor import running_jobs

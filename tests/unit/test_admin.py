@@ -51,11 +51,11 @@ def make_context(
 
 
 class TestAdminCommandContract:
-    def test_ABC라_직접_인스턴스화하지_못한다(self) -> None:
+    def test_abc_cannot_be_instantiated_directly(self) -> None:
         with pytest.raises(TypeError):
             AdminCommand()  # type: ignore[abstract]
 
-    def test_기본_요구_신뢰등급은_OWNER다(self) -> None:
+    def test_default_required_trust_grade_is_owner(self) -> None:
         class _Cmd(AdminCommand):
             name = "x"
 
@@ -69,7 +69,7 @@ class TestAdminCommandContract:
 
 
 class TestAdminResult:
-    def test_기본은_applied_True다(self) -> None:
+    def test_default_is_applied_true(self) -> None:
         assert AdminResult(message="x").applied is True
 
 
@@ -89,12 +89,12 @@ class _EchoCommand(AdminCommand):
 
 
 class TestAdminRouter:
-    def test_맞는_명령이_없으면_None이다(self, tmp_path: Path) -> None:
+    def test_without_a_matching_command_it_is_none(self, tmp_path: Path) -> None:
         router = AdminRouter([_EchoCommand()])
         result = router.dispatch("아무 말", make_context(tmp_path))
         assert result is None
 
-    def test_권한이_충분하면_실행한다(self, tmp_path: Path) -> None:
+    def test_executes_when_permission_is_sufficient(self, tmp_path: Path) -> None:
         router = AdminRouter([_EchoCommand()])
         ctx = make_context(tmp_path, trust=TrustLevel.TRUSTED)
         result = router.dispatch("에코", ctx)
@@ -102,14 +102,14 @@ class TestAdminRouter:
         assert result.applied is True
         assert result.message == "에코 응답"
 
-    def test_권한이_모자라면_실행하지_않고_거절한다(self, tmp_path: Path) -> None:
+    def test_rejects_without_executing_when_permission_is_insufficient(self, tmp_path: Path) -> None:
         router = AdminRouter([_EchoCommand()])
         ctx = make_context(tmp_path, trust=TrustLevel.GENERAL)
         result = router.dispatch("에코", ctx)
         assert result is not None
         assert result.applied is False
 
-    def test_소유자는_TRUSTED_요구_명령도_쓴다(self, tmp_path: Path) -> None:
+    def test_owner_also_uses_trusted_requirement_command(self, tmp_path: Path) -> None:
         router = AdminRouter([_EchoCommand()])
         ctx = make_context(tmp_path, trust=TrustLevel.OWNER)
         result = router.dispatch("에코", ctx)
@@ -121,14 +121,14 @@ class TestAdminRouter:
 
 class TestHelpCommand:
     @pytest.mark.parametrize("text", ["도움말", "help", "명령어"])
-    def test_이형태를_전부_받는다(self, text: str) -> None:
+    def test_accepts_all_these_shapes(self, text: str) -> None:
         assert HelpCommand().matches(text) is True
 
-    def test_봇_표시이름이_들어간다(self, tmp_path: Path) -> None:
+    def test_bot_display_name_is_included(self, tmp_path: Path) -> None:
         result = HelpCommand().execute(make_context(tmp_path))
         assert "예시봇" in result.message
 
-    def test_등록된_명령을_전부_안내한다(self, tmp_path: Path) -> None:
+    def test_guides_all_registered_commands(self, tmp_path: Path) -> None:
         """A fixed help text would hide newly added commands; output what is actually registered."""
         router = AdminRouter([HelpCommand(), _EchoCommand()])
         result = router.dispatch("도움말", make_context(tmp_path))
@@ -138,7 +138,7 @@ class TestHelpCommand:
 
 
 class TestApplicationHelpCoverage:
-    def test_안내에_실제_명령이_전부_있다(self, tmp_path: Path) -> None:
+    def test_guidance_has_all_actual_commands(self, tmp_path: Path) -> None:
         """A new admin command missing from the help is unknown to users."""
         commands = default_admin_commands(NoticeCatalog())
         result = AdminRouter(commands).dispatch("도움말", make_context(tmp_path))
@@ -150,12 +150,12 @@ class TestApplicationHelpCoverage:
 
 
 class TestChannelListCommand:
-    def test_등록된_채널이_없으면_그렇게_말한다(self, tmp_path: Path) -> None:
+    def test_says_so_if_there_are_no_registered_channels(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = ChannelListCommand().execute(ctx)
         assert "등록된 채널이 없습니다" in result.message
 
-    def test_등록된_채널을_나열한다(self, tmp_path: Path) -> None:
+    def test_lists_the_registered_channels(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(
             json.dumps({"C1": {"mode": "agent_coach", "chat": "active"}}),
@@ -167,7 +167,7 @@ class TestChannelListCommand:
         assert "코치" in result.message
         assert "많음" in result.message
 
-    def test_호명_정책과_세션_단위를_같이_보여준다(self, tmp_path: Path) -> None:
+    def test_shows_naming_policy_and_session_unit_together(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(
             json.dumps({
@@ -185,13 +185,13 @@ class TestChannelListCommand:
 
 
 class TestEngineStatusCommand:
-    def test_전환_기록이_없으면_전환_없음이다(self, tmp_path: Path) -> None:
+    def test_with_no_switch_record_there_is_no_switch(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = EngineStatusCommand().execute(ctx)
         assert "전환 : 없음" in result.message
         assert "claude" in result.message
 
-    def test_전환_기록이_있으면_승인_상태를_보여준다(self, tmp_path: Path) -> None:
+    def test_with_a_switch_record_the_approval_state_is_shown(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         ctx.profile.paths.root.mkdir(parents=True)
         ctx.profile.paths.engine_state.write_text(
@@ -213,18 +213,18 @@ class TestInflightStatusCommand:
             json.dumps(data), encoding="utf-8"
         )
 
-    def test_상태_파일이_없으면_없다고_알린다(self, tmp_path: Path) -> None:
+    def test_tells_it_is_absent_if_no_state_file(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = InflightStatusCommand().execute(ctx)
         assert "상태 파일이 아직 없습니다" in result.message
 
-    def test_처리중인_요청이_없으면_없다고_알린다(self, tmp_path: Path) -> None:
+    def test_no_in_progress_requests_reports_none(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         self._write_snapshot(ctx, {"written_at": 100.0, "active": []})
         result = InflightStatusCommand(now=lambda: 100.0).execute(ctx)
         assert "처리 중인 요청이 없습니다" in result.message
 
-    def test_처리중인_요청을_채널_ts_경과와_함께_보여준다(self, tmp_path: Path) -> None:
+    def test_shows_in_progress_requests_with_channel_ts_elapsed(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         self._write_snapshot(
             ctx,
@@ -238,29 +238,29 @@ class TestInflightStatusCommand:
         assert "경과 42초" in result.message
         assert "3초 전 기준" in result.message
 
-    def test_손상된_상태_파일은_없는_것으로_본다(self, tmp_path: Path) -> None:
+    def test_corrupted_state_file_is_treated_as_absent(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         ctx.profile.paths.root.mkdir(parents=True, exist_ok=True)
         ctx.profile.paths.state_snapshot.write_text("{깨진", encoding="utf-8")
         result = InflightStatusCommand().execute(ctx)
         assert "상태 파일이 아직 없습니다" in result.message
 
-    def test_도움말에_처리_현황이_실린다(self) -> None:
+    def test_the_help_includes_the_handling_status(self) -> None:
         router = AdminRouter(default_admin_commands(NoticeCatalog()))
         assert "처리 현황" in router.help_text()
 
-    def test_처리_현황_명령이_기본_목록에_등록돼_있다(self) -> None:
+    def test_processing_status_command_is_registered_in_default_list(self) -> None:
         commands = default_admin_commands(NoticeCatalog())
         assert any(isinstance(c, InflightStatusCommand) for c in commands)
 
 
-class Test채널목록은이름을보여준다:
+class TestChannelListShowsNames:
     """Shows the stored channel name and falls back to the channel ID only when there is none.
 
     An ID alone does not tell a person which channel it is.
     """
 
-    def test_이름이있으면이름을쓴다(self, tmp_path: Path) -> None:
+    def test_named_uses_the_name(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(
             json.dumps({"C1": {"name": "일반", "mode": "private"}}), encoding="utf-8"
@@ -270,7 +270,7 @@ class Test채널목록은이름을보여준다:
         assert "- 일반" in result.message
         assert "- C1" not in result.message
 
-    def test_이름이없으면채널ID로대신한다(self, tmp_path: Path) -> None:
+    def test_falls_back_to_channel_id_when_nameless(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(json.dumps({"C1": {"mode": "private"}}), encoding="utf-8")
         ctx = make_context(tmp_path, channels_path=channels_path)
@@ -278,10 +278,10 @@ class Test채널목록은이름을보여준다:
         assert "- C1" in result.message
 
 
-class Test설정오류를사용자에게알린다:
+class TestSettingsErrorReportedToUser:
     """A command stopped by an unreadable config must still answer the user; silence looks like success."""
 
-    class _터지는명령(AdminCommand):
+    class _raising_command(AdminCommand):
         name = "터짐"
         usage = "터짐"
         description = "설정 오류를 낸다"
@@ -293,8 +293,8 @@ class Test설정오류를사용자에게알린다:
         def execute(self, ctx: AdminContext) -> AdminResult:
             raise ConfigError("채널 설정을 읽지 못해 쓰기를 멈춘다 : /경로")
 
-    def test_설정_오류는_사유를_담아_돌려준다(self, tmp_path: Path) -> None:
-        router = AdminRouter([self._터지는명령()])
+    def test_config_error_carries_reason_back(self, tmp_path: Path) -> None:
+        router = AdminRouter([self._raising_command()])
         ctx = make_context(tmp_path, trust=TrustLevel.TRUSTED)
 
         result = router.dispatch("터짐", ctx)

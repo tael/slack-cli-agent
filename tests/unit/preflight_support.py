@@ -12,7 +12,7 @@ from slack_cli_agent.preflight.check import CheckResult, PreflightCheck, Preflig
 from slack_cli_agent.preflight.suite import PreflightSuite
 
 
-class 고정점검(PreflightCheck):
+class pinned_check(PreflightCheck):
     name: ClassVar[str] = "고정"
 
     def __init__(self, *, ok: bool, fatal: bool = True) -> None:
@@ -23,13 +23,13 @@ class 고정점검(PreflightCheck):
         return CheckResult(ok=self._ok, detail="시험용 고정 결과", fatal=self._fatal)
 
 
-def 고정_suite(*, bootable: bool) -> PreflightSuite:
-    return PreflightSuite(checks=(고정점검(ok=bootable),))
+def pinned_suite(*, bootable: bool) -> PreflightSuite:
+    return PreflightSuite(checks=(pinned_check(ok=bootable),))
 
 
-def 통과하는_suite() -> PreflightSuite:
-    return 고정_suite(bootable=True)
+def passing_suite() -> PreflightSuite:
+    return pinned_suite(bootable=True)
 
 
-def 막는_suite() -> PreflightSuite:
-    return 고정_suite(bootable=False)
+def blocking_suite() -> PreflightSuite:
+    return pinned_suite(bootable=False)

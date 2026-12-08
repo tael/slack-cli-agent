@@ -54,7 +54,7 @@ def _advisor(profile: Profile) -> str:
 
 
 class TestDefaults:
-    def test_무설정_claude_프로필은_기본_작업자_10종과_어드바이저를_켠다(self) -> None:
+    def test_an_unconfigured_claude_profile_turns_on_the_default_10_workers_and_the_advisor(self) -> None:
         profile = _profile()
         table = _table(profile)
         assert set(table) == NAMES
@@ -65,11 +65,11 @@ class TestDefaults:
         assert all(d.prompt for d in table.values())
         assert _advisor(profile) == DEFAULT_ADVISOR_MODEL
 
-    def test_기본_정의는_패키지_자산에서_읽는다(self) -> None:
+    def test_default_definition_is_read_from_package_asset(self) -> None:
         assert set(default_agents()) == NAMES
         assert (Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/agents/advisor.md").is_file()
 
-    def test_견본_프로필의_작업자_지시문은_패키지_자산_하나만_가리킨다(self) -> None:
+    def test_sample_profile_worker_instruction_points_to_one_package_asset_only(self) -> None:
         """A second copy under profiles/agents drifts from the shipped one unnoticed."""
         repo = Path(__file__).resolve().parents[2]
         assets = repo / "src/slack_cli_agent/assets/agents"
@@ -79,36 +79,36 @@ class TestDefaults:
             assert copy.is_symlink(), copy.name
             assert copy.resolve() == (assets / copy.name).resolve()
 
-    def test_프로필_agents_항목이_이름_단위로_이긴다(self) -> None:
+    def test_profile_agents_item_wins_per_name(self) -> None:
         own = {"description": "내 조회", "prompt": "내 지시", "model": "haiku"}
         table = _table(_profile(agents={"lookup": own, "extra": own}))
         assert table["lookup"].prompt == "내 지시"
         assert table["lookup"].model == "haiku"
         assert set(table) == NAMES | {"extra"}
 
-    def test_null_이나_false_는_그_기본_작업자를_끈다(self) -> None:
+    def test_null_or_false_turns_off_that_default_worker(self) -> None:
         table = _table(_profile(agents={"coder": None, "vault": False}))
         assert set(table) == NAMES - {"coder", "vault"}
 
-    def test_agents_false_는_기본_전체를_끈다(self) -> None:
+    def test_agents_false_turns_off_whole_default(self) -> None:
         profile = _profile(agents=False)
         assert _table(profile) == {}
         own = {"description": "d", "prompt": "p"}
         assert set(_table(_profile(agents=False))) == set()
         assert set(_table(_profile(agents={"x": own}))) == NAMES | {"x"}
 
-    def test_어드바이저를_끄면_advisor_작업자도_빠진다(self) -> None:
+    def test_turning_off_advisor_also_drops_advisor_worker(self) -> None:
         profile = _profile(primary_extra={"advisor": False})
         assert "advisor" not in _table(profile)
         assert _advisor(profile) == ""
 
-    def test_엔진_advisor_모델을_바꿀_수_있다(self) -> None:
+    def test_engine_advisor_model_can_be_changed(self) -> None:
         profile = _profile(primary_extra={"advisor": {"model": "claude-x"}})
         assert _table(profile)["advisor"].model == "claude-x"
 
 
 class TestOtherEngines:
-    def test_gemini_primary_는_기본_작업자와_어드바이저가_모두_꺼진다(self) -> None:
+    def test_gemini_primary_turns_off_default_worker_and_advisor_both(self) -> None:
         profile = _profile("gemini")
         assert _table(profile) == {}
         assert _advisor(profile) == ""
@@ -116,18 +116,18 @@ class TestOtherEngines:
         assert engine.has_subagents() is False
         assert engine.advisor_model() == ""
 
-    def test_codex_도_꺼진다(self) -> None:
+    def test_codex_also_turned_off(self) -> None:
         engine = CodexEngine(_profile("codex"), RuntimeSettings())
         assert engine.has_subagents() is False
         assert engine.advisor_model() == ""
 
-    def test_엔진_블록으로_다른_엔진에서도_켤_수_있다(self) -> None:
+    def test_can_be_turned_on_in_other_engines_with_engine_block(self) -> None:
         profile = _profile("gemini", primary_extra={"agents_default": True})
         assert set(_table(profile)) == NAMES - {"advisor"}
         profile = _profile("gemini", primary_extra={"agents_default": True, "advisor": {}})
         assert set(_table(profile)) == NAMES
 
-    def test_폴백_엔진은_이번_턴을_도는_엔진을_따른다(self, tmp_path: Path) -> None:
+    def test_fallback_engine_follows_the_engine_running_this_turn(self, tmp_path: Path) -> None:
         profile = _profile("gemini", fallback="claude")
         primary = GeminiEngine(profile, RuntimeSettings())
         secondary = ClaudeEngine(profile, RuntimeSettings())
@@ -143,7 +143,7 @@ class TestOtherEngines:
         assert engine.advisor_model() == DEFAULT_ADVISOR_MODEL
         assert set(engine.agent_table()) == NAMES
 
-    def test_has_subagents_는_같은_표를_본다(self) -> None:
+    def test_has_subagents_reads_the_same_table(self) -> None:
         for kind, expected in (("claude", True), ("gemini", False)):
             engine: Engine = (ClaudeEngine if kind == "claude" else GeminiEngine)(
                 _profile(kind), RuntimeSettings(),
@@ -152,7 +152,7 @@ class TestOtherEngines:
 
 
 class TestAdvisorNote:
-    def test_패키지_기본_위치에서_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_from_the_package_default_location(self, tmp_path: Path) -> None:
         text = PromptLibrary(tmp_path).text("ADVISOR_NOTE")
         assert 'subagent_type="advisor"' in text
         assert "[[ASK]]" in text

@@ -37,8 +37,8 @@ def make_settings(**overrides) -> RuntimeSettings:
     return RuntimeSettings(**overrides)
 
 
-class Test도구실행구간계산:
-    def test_tool_use_다음_tool_result까지가_도구실행이다(self) -> None:
+class TestToolExecutionSpanCalculation:
+    def test_tool_use_until_the_following_tool_result_is_tool_execution(self) -> None:
         events = [
             TranscriptEvent(ts=0.0, role="assistant", kind="tool_use", brief="Bash ls", output_tokens=None),
             TranscriptEvent(ts=5.0, role="user", kind="tool_result", brief="", output_tokens=None),
@@ -53,7 +53,7 @@ class Test도구실행구간계산:
         assert result.start_ts == 0.0
         assert result.end_ts == 5.0
 
-    def test_병렬_호출의_늦게_온_결과까지_도구실행이다(self) -> None:
+    def test_a_late_result_of_a_parallel_call_is_also_tool_execution(self) -> None:
         events = [
             TranscriptEvent(ts=0.0, role="assistant", kind="tool_use", brief="Agent a", output_tokens=None),
             TranscriptEvent(ts=4.6, role="assistant", kind="tool_use", brief="Agent b", output_tokens=None),
@@ -65,8 +65,8 @@ class Test도구실행구간계산:
         assert abs(result.tool_sec - 722.6) < 1e-6
 
 
-class Test사고와단순대기구분:
-    def test_토큰수만큼_사고시간으로_잡고_나머지는_단순대기다(self) -> None:
+class TestIncidentVersusPlainWaitDistinction:
+    def test_token_count_worth_counted_as_thinking_time_rest_is_plain_waiting(self) -> None:
         events = [
             TranscriptEvent(ts=0.0, role="user", kind="tool_result", brief="", output_tokens=None),
             TranscriptEvent(ts=10.0, role="assistant", kind="text", brief="", output_tokens=40),
@@ -78,7 +78,7 @@ class Test사고와단순대기구분:
         assert result.think_sec == 1.0
         assert result.wait_sec == 9.0
 
-    def test_토큰수를_모르면_전부_단순대기다(self) -> None:
+    def test_unknown_token_count_means_all_plain_waiting(self) -> None:
         events = [
             TranscriptEvent(ts=0.0, role="user", kind="tool_result", brief="", output_tokens=None),
             TranscriptEvent(ts=7.0, role="assistant", kind="text", brief="", output_tokens=None),
@@ -91,8 +91,8 @@ class Test사고와단순대기구분:
         assert result.wait_sec == 7.0
 
 
-class TestSinceTs로_이전요청_제외:
-    def test_since_ts_이전_이벤트를_끊어야_이번_요청_구간만_남는다(self) -> None:
+class TestSinceTsExcludesEarlierRequests:
+    def test_cutting_events_before_since_ts_leaves_only_this_request_interval(self) -> None:
         earlier_events = [
             TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None),
             TranscriptEvent(ts=100.0, role="assistant", kind="text", brief="", output_tokens=None),
@@ -116,44 +116,44 @@ class TestSinceTs로_이전요청_제외:
         assert round(with_since.end_ts - with_since.start_ts, 1) == 409.0
 
 
-class Test세션기록없거나깨짐:
-    def test_이벤트가_없으면_None이다(self) -> None:
+class TestSessionRecordMissingOrBroken:
+    def test_none_when_no_event(self) -> None:
         reader = FakeTranscriptReader([])
         calc = TimeBreakdownCalculator(assumed_tokens_per_sec=40)
         assert calc.compute(reader, "없는세션") is None
 
-    def test_이벤트가_하나뿐이면_None이다(self) -> None:
+    def test_none_when_only_one_event(self) -> None:
         events = [TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None)]
         reader = FakeTranscriptReader(events)
         calc = TimeBreakdownCalculator(assumed_tokens_per_sec=40)
         assert calc.compute(reader, "s1") is None
 
-    def test_파서가_예외_없이_빈값을_주면_계산도_예외없이_None이다(self) -> None:
+    def test_parser_giving_blank_value_without_exception_makes_calculation_none_too(self) -> None:
         reader = FakeTranscriptReader(broken=True)
         calc = TimeBreakdownCalculator(assumed_tokens_per_sec=40)
         assert calc.compute(reader, "s1") is None
 
 
 class TestElapsedDiagnostician:
-    def test_monotonic값이_없으면_판단불가다(self) -> None:
+    def test_without_monotonic_value_it_is_undeterminable(self) -> None:
         diag = ElapsedDiagnostician(sleep_gap_suspect_sec=30)
         result = diag.diagnose(elapsed=100.0, mono_elapsed=None)
         assert "판단 불가" in result.diagnosis
 
-    def test_공백이_기준을_넘으면_공백의심이다(self) -> None:
+    def test_gap_over_baseline_is_gap_suspected(self) -> None:
         diag = ElapsedDiagnostician(sleep_gap_suspect_sec=30)
         result = diag.diagnose(elapsed=2580.0, mono_elapsed=42.0)
         assert "공백" in result.diagnosis
         assert "42" in result.elapsed_desc
 
-    def test_공백이_기준_미만이면_실제_처리다(self) -> None:
+    def test_gap_under_baseline_is_actual_processing(self) -> None:
         diag = ElapsedDiagnostician(sleep_gap_suspect_sec=30)
         result = diag.diagnose(elapsed=100.0, mono_elapsed=95.0)
         assert result.diagnosis == "실제 처리에 시간이 걸렸습니다"
 
 
 class TestSlowReportFormatter:
-    def test_요약에_근사_표기가_들어간다(self) -> None:
+    def test_summary_includes_approximate_notation(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=10.0, tool_sec=2.0, think_sec=3.0, wait_sec=5.0, top_gaps=(),
@@ -169,7 +169,7 @@ class TestSlowReportFormatter:
         assert "세션1" in detail or "세션1"[:8] in detail
         assert "800" in summary
 
-    def test_요청_행에서_슬랙_표기를_푼다(self) -> None:
+    def test_unescapes_slack_notation_in_request_row(self) -> None:
         """Slack sends escaped text; posting it raw shows the escapes and double-wraps rendered links."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         meta = SlowRequestMeta(
@@ -184,7 +184,7 @@ class TestSlowReportFormatter:
         assert "&lt;" not in summary
         assert "https://y.com" not in summary
 
-    def test_요청_행은_푼_뒤_이백자로_자른다(self) -> None:
+    def test_request_row_is_truncated_to_200_chars_after_unescaping(self) -> None:
         """Unescaping shrinks the text, so truncating first would apply the cap to the raw form."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         meta = SlowRequestMeta(
@@ -197,7 +197,7 @@ class TestSlowReportFormatter:
         summary, _ = formatter.format(meta, diagnosis, None)
         assert "&" * 200 in summary
 
-    def test_계산결과가_없으면_계산못했다고_적는다(self) -> None:
+    def test_writes_could_not_compute_when_no_computed_result(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         meta = SlowRequestMeta(
             elapsed_wall=900.0, mono_elapsed=None, started=None, model="claude-x",
@@ -249,46 +249,46 @@ class TestSlowRequestReporter:
         base.update(overrides)
         return SlowRequestMeta(**base)
 
-    def test_소유자_전용이_아닌_채널이면_아무것도_게시하지_않는다(self) -> None:
+    def test_posts_nothing_unless_channel_is_owner_only(self) -> None:
         """The report quotes the original message, so a non owner-only channel would leak it to its members."""
         publisher = FakePublisher()
         reporter = self._make_reporter(publisher, owner_only=())
         assert reporter.maybe_report(self._meta()) is None
         assert publisher.posts == []
 
-    def test_다른_채널만_소유자_전용이어도_막는다(self) -> None:
+    def test_blocks_even_if_only_another_channel_is_owner_only(self) -> None:
         publisher = FakePublisher()
         reporter = self._make_reporter(publisher, owner_only=("OTHER",))
         assert reporter.maybe_report(self._meta()) is None
         assert publisher.posts == []
 
-    def test_막혔으면_기동_시점에_경고를_남긴다(self, caplog) -> None:
+    def test_if_blocked_a_warning_is_left_at_startup(self, caplog) -> None:
         """Blocking only at post time lets a misconfiguration pass silently with no report at all."""
         with caplog.at_level(logging.WARNING):
             self._make_reporter(FakePublisher(), owner_only=())
         assert any("소유자 전용" in r.getMessage() for r in caplog.records), caplog.records
 
-    def test_채널이_비어_있으면_경고하지_않는다(self, caplog) -> None:
+    def test_blank_channel_gives_no_warning(self, caplog) -> None:
         """An unset channel is a valid configuration, so warning would fire on every normal startup."""
         with caplog.at_level(logging.WARNING):
             self._make_reporter(FakePublisher(), troubleshoot_channel="", owner_only=())
         assert caplog.records == []
 
-    def test_기준값_미만이면_보고하지_않는다(self) -> None:
+    def test_does_not_report_below_baseline_value(self) -> None:
         publisher = FakePublisher()
         reporter = self._make_reporter(publisher)
         result = reporter.maybe_report(self._meta(elapsed_wall=799.0))
         assert result is None
         assert publisher.posts == []
 
-    def test_보고채널이_비어있으면_보고하지_않는다(self) -> None:
+    def test_if_the_report_channel_is_blank_it_does_not_report(self) -> None:
         publisher = FakePublisher()
         reporter = self._make_reporter(publisher, troubleshoot_channel="")
         result = reporter.maybe_report(self._meta())
         assert result is None
         assert publisher.posts == []
 
-    def test_기준값_이상이고_채널이_있으면_요약과_상세를_스레드로_올린다(self) -> None:
+    def test_posts_summary_and_detail_to_thread_at_or_above_baseline_value_when_channel_exists(self) -> None:
         publisher = FakePublisher()
         events = [
             TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None),
@@ -303,14 +303,14 @@ class TestSlowRequestReporter:
         assert summary_call[1] is None
         assert detail_call[1] == "posted-1"
 
-    def test_세션기록이_없어도_예외없이_요약만_올린다(self) -> None:
+    def test_summary_is_posted_without_exception_even_if_session_record_missing(self) -> None:
         publisher = FakePublisher()
         reporter = self._make_reporter(publisher, events=[])
         result = reporter.maybe_report(self._meta(session_id="없는세션"))
         assert result == "posted-1"
         assert len(publisher.posts) == 2
 
-    def test_게시자체가_예외를_내도_밖으로_내지않는다(self) -> None:
+    def test_post_itself_raising_does_not_propagate_out(self) -> None:
         class BoomPublisher:
             def post(self, *args, **kwargs):
                 raise RuntimeError("슬랙 실패")
@@ -320,10 +320,10 @@ class TestSlowRequestReporter:
         assert result is None
 
 
-class Test재시도감지:
+class TestRetryDetection:
     """A dropped attempt leaves no event; it shows as zero cache creation with inflated cache reads."""
 
-    def test_재시도가_있으면_그_구간의_대기를_재시도로_잡는다(self) -> None:
+    def test_catches_standby_of_that_section_as_retry_when_retry_exists(self) -> None:
         events = [
             TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None),
             TranscriptEvent(
@@ -346,7 +346,7 @@ class Test재시도감지:
         retry_gap = next(gap for gap in result.top_gaps if gap.end_ts == 20.0)
         assert retry_gap.retry_orphan_tokens == 50
 
-    def test_재시도가_없으면_전부_단순대기로_잡힌다(self) -> None:
+    def test_everything_caught_as_plain_standby_when_no_retry(self) -> None:
         events = [
             TranscriptEvent(ts=0.0, role="user", kind=None, brief="", output_tokens=None),
             TranscriptEvent(
@@ -368,8 +368,8 @@ class Test재시도감지:
         assert all(gap.retry_orphan_tokens is None for gap in result.top_gaps)
 
 
-class TestSlowReportFormatter재시도표시:
-    def test_재시도가_있으면_전용_구획과_판정열이_나온다(self) -> None:
+class TestSlowReportFormatterRetryDisplay:
+    def test_dedicated_section_and_verdict_column_appear_when_retry_exists(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         from slack_cli_agent.observability.slow_report import GapDetail
 
@@ -391,7 +391,7 @@ class TestSlowReportFormatter재시도표시:
         assert "끊겼다 다시 부른 요청" in detail
         assert "재시도" in detail
 
-    def test_재시도가_없으면_전용_구획이_안_나온다(self) -> None:
+    def test_no_dedicated_section_when_no_retry(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=20.0, tool_sec=0.0, think_sec=0.0, wait_sec=20.0, top_gaps=(),
@@ -406,7 +406,7 @@ class TestSlowReportFormatter재시도표시:
         assert "끊겼다 다시 부른 요청" not in detail
 
 
-class Test도구_시간을_못_가르는_기록:
+class TestRecordsWhereToolTimeCannotBeSplit:
     """Some transcripts put a tool call and its result in one step, so 0s would read as "no tools used"."""
 
     def _meta(self) -> SlowRequestMeta:
@@ -416,7 +416,7 @@ class Test도구_시간을_못_가르는_기록:
             session_id="세션1", resume=False, channel="C1", channel_name="테스트채널", text="원문",
         )
 
-    def test_못_가르면_도구_실행_줄을_안_낸다(self) -> None:
+    def test_when_it_cannot_tell_it_emits_no_tool_execution_line(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=20.0, tool_sec=0.0, think_sec=0.0, wait_sec=20.0,
@@ -427,7 +427,7 @@ class Test도구_시간을_못_가르는_기록:
 
         assert "| 도구 실행 |" not in detail
 
-    def test_못_가르면_그_사실을_적는다(self) -> None:
+    def test_when_it_cannot_tell_it_states_that_fact(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=20.0, tool_sec=0.0, think_sec=0.0, wait_sec=20.0,
@@ -438,7 +438,7 @@ class Test도구_시간을_못_가르는_기록:
 
         assert "도구 실행과 대기를 가를 수 없습니다" in detail
 
-    def test_가를_수_있으면_전과_같다(self) -> None:
+    def test_when_divisible_it_equals_before(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(start_ts=0.0, end_ts=20.0, tool_sec=5.0, think_sec=0.0, wait_sec=15.0)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
@@ -448,7 +448,7 @@ class Test도구_시간을_못_가르는_기록:
         assert "도구 실행과 대기를 가를 수 없습니다" not in detail
 
 
-class Test출력_토큰을_안_남기는_기록:
+class Test_record_that_leaves_no_output_token:
     """Some engines leave no output tokens on a step, so think time computes to 0 and all time becomes wait."""
 
     def _meta(self) -> SlowRequestMeta:
@@ -467,25 +467,25 @@ class Test출력_토큰을_안_남기는_기록:
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         return formatter.format(self._meta(), diagnosis, breakdown)[1]
 
-    def test_토큰을_안_남기면_사고와_대기를_안_나눈다(self) -> None:
+    def test_not_leaving_tokens_does_not_split_thinking_and_waiting(self) -> None:
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
         assert "| 출력 토큰으로 설명되는 시간 |" not in detail
         assert "| 출력 토큰으로 설명 안 되는 시간 |" not in detail
         assert "| 엔진 처리(미분리) |" in detail
 
-    def test_토큰을_안_남기면_그_사실을_적는다(self) -> None:
+    def test_not_leaving_tokens_states_that_fact(self) -> None:
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
         assert "출력 토큰을 남기지 않아" in detail
 
-    def test_토큰을_안_남기면_단순_대기라고_결론짓지_않는다(self) -> None:
+    def test_not_leaving_tokens_does_not_conclude_plain_waiting(self) -> None:
         """All-wait is a computed artifact here, not an observation."""
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
         assert "출력 토큰으로 설명되지 않는 구간" not in detail
 
-    def test_토큰을_안_남기면_긴_구간에_토큰_열을_안_낸다(self) -> None:
+    def test_not_leaving_tokens_omits_token_column_in_long_span(self) -> None:
         """A column that is always "-" only confuses the reader."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         from slack_cli_agent.observability.slow_report import GapDetail
@@ -507,7 +507,7 @@ class Test출력_토큰을_안_남기는_기록:
         assert "| 순위 | 소요 | 직전 도구 | 판정 |" in detail
         assert "| 1 | 12.0초 | view_file | - |" in detail
 
-    def test_토큰을_남기면_긴_구간에_토큰_열이_그대로_있다(self) -> None:
+    def test_leaving_tokens_keeps_token_column_in_long_span(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         from slack_cli_agent.observability.slow_report import GapDetail
 
@@ -524,7 +524,7 @@ class Test출력_토큰을_안_남기는_기록:
         assert "| 순위 | 소요 | 직전 도구 | 구간 끝 출력 토큰 | 사고/대기 근사 | 판정 |" in detail
         assert "| 1 | 12.0초 | Bash ls | 480 | 사고 12.0초 / 대기 0.0초 | - |" in detail
 
-    def test_토큰을_남기면_전과_같다(self) -> None:
+    def test_leaving_tokens_is_same_as_before(self) -> None:
         detail = self._detail()
 
         assert "| 출력 토큰으로 설명되는 시간 |" in detail
@@ -532,16 +532,16 @@ class Test출력_토큰을_안_남기는_기록:
         assert "출력 토큰을 남기지 않아" not in detail
 
 
-class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
+class TestCombinationsWithDifferentCapabilities(Test_record_that_leaves_no_output_token):
     """The two capabilities are independent, so testing only the both-False combination misses one-sided cases."""
 
-    def test_토큰만_없고_도구는_가르면_도구_줄이_남는다(self) -> None:
+    def test_missing_token_only_but_tools_split_leaves_tool_line(self) -> None:
         detail = self._detail(reports_output_tokens=False, splits_tool_time=True)
 
         assert "| 도구 실행 |" in detail
         assert "| 엔진 처리(미분리) |" in detail
 
-    def test_비중이_낮으면_대부분이라고_안_한다(self) -> None:
+    def test_low_weight_does_not_say_mostly(self) -> None:
         """Calling a minority share "most of the time" would be false."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
@@ -554,16 +554,16 @@ class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
         assert "시간 대부분이 엔진 처리" not in detail
         assert "도구 실행 자체가" in detail
 
-    def test_토큰이_없으면_근사_안내문을_안_낸다(self) -> None:
+    def test_no_token_does_not_emit_approximation_guidance_text(self) -> None:
         """Saying the split was skipped and then citing a split approximation contradicts itself."""
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
         assert "나눠 가른 근사치" not in detail
 
-    def test_토큰이_있으면_근사_안내문을_낸다(self) -> None:
+    def test_token_present_emits_approximation_guidance_text(self) -> None:
         assert "나눠 가른 근사치" in self._detail()
 
-    def test_토큰이_없으면_긴_구간_설명이_중립이다(self) -> None:
+    def test_no_token_makes_long_span_explanation_neutral(self) -> None:
         """Without output tokens the gap cannot be asserted to be idle wait."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         from slack_cli_agent.observability.slow_report import GapDetail
@@ -583,7 +583,7 @@ class Test능력이_다른_조합(Test출력_토큰을_안_남기는_기록):
         assert "기록에 남은 단계 사이의 긴 구간입니다" in detail
 
 
-class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
+class TestDoesNotAssert(Test_record_that_leaves_no_output_token):
     """Think time is output tokens over an assumed rate, so wording stronger than an estimate misleads."""
 
     def _cause(self, **fields: float) -> str:
@@ -594,19 +594,19 @@ class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         return formatter.format(self._meta(), diagnosis, breakdown)[1]
 
-    def test_재시도가_절반_이하면_대부분이라고_안_한다(self) -> None:
+    def test_does_not_say_most_if_retry_is_half_or_less(self) -> None:
         detail = self._cause(retry_sec=40.0, wait_sec=60.0)
 
         assert "시간 대부분이 끊겼다" not in detail
         assert "끊겼다 다시 부르느라 버린 시간이 40.0초" in detail
 
-    def test_재시도_구간이_요청과_무관하다고_단정하지_않는다(self) -> None:
+    def test_does_not_assert_retry_section_is_unrelated_to_request(self) -> None:
         """The verdict is inferred from cache usage, which cannot show the gap is unrelated to effort."""
         detail = self._cause(retry_sec=60.0, wait_sec=40.0)
 
         assert "effort 와 무관한 구간입니다" not in detail
 
-    def test_긴_구간_설명이_직전_도구를_단정하지_않는다(self) -> None:
+    def test_a_long_section_description_does_not_assert_the_preceding_tool(self) -> None:
         """A gap right after user input, with no tool involved, also lands here."""
         from slack_cli_agent.observability.slow_report import GapDetail
 
@@ -624,7 +624,7 @@ class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
         assert "직전 도구를 처리한 뒤 다음 행동을 정하기까지의 대기입니다" not in detail
         assert "기록에 남은 단계 사이의 긴 구간입니다" in detail
 
-    def test_토큰_미기록에_한쪽도_안_넘으면_세분화_불가로_끝낸다(self) -> None:
+    def test_ends_as_cannot_subdivide_when_tokens_unrecorded_and_neither_side_exceeds(self) -> None:
         """When neither share dominates, naming one of them as the cause would be false."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
@@ -638,17 +638,17 @@ class Test단정하지_않는다(Test출력_토큰을_안_남기는_기록):
         assert "시간 대부분" not in detail
 
 
-class Test비중이_백을_안_넘는다:
+class TestWeightDoesNotExceedHundred:
     """If the spans sum above the wall span, shares exceed 100 percent and the table loses credibility."""
 
-    def test_구간_합이_더_크면_그것을_총_구간으로_쓴다(self) -> None:
+    def test_uses_section_sum_as_total_section_when_larger(self) -> None:
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=100.0, tool_sec=60.0, think_sec=0.0, wait_sec=45.0,
         )
 
         assert breakdown.total_span == 105.0
 
-    def test_총_구간이_더_크면_그대로_쓴다(self) -> None:
+    def test_larger_total_span_is_used_as_is(self) -> None:
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=100.0, tool_sec=10.0, think_sec=0.0, wait_sec=20.0,
         )
@@ -656,7 +656,7 @@ class Test비중이_백을_안_넘는다:
         assert breakdown.total_span == 100.0
 
 
-class Test재시도를_판정할_수_없는_기록:
+class TestRecordsWhereRetryCannotBeJudged:
     """Transcripts without cache usage leave the verdict column always "-", conflating zero with unknown."""
 
     def _meta(self) -> SlowRequestMeta:
@@ -682,20 +682,20 @@ class Test재시도를_판정할_수_없는_기록:
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         return formatter.format(self._meta(), diagnosis, breakdown)[1]
 
-    def test_사용량이_없으면_판정_열을_뺀다(self) -> None:
+    def test_drops_verdict_column_if_no_usage(self) -> None:
         detail = self._detail(reports_cache_usage=False)
 
         assert "| 판정 |" not in detail
         assert "| 직전 도구 |" in detail
 
-    def test_사용량이_있으면_판정_열을_낸다(self) -> None:
+    def test_emits_verdict_column_if_usage_present(self) -> None:
         """Cache usage can exist even without output tokens; the two axes are independent."""
         detail = self._detail(reports_cache_usage=True)
 
         assert "| 판정 |" in detail
 
-    def test_계산기가_사용량_능력을_그대로_전한다(self) -> None:
-        class 사용량없는리더(SessionTranscriptReader):
+    def test_calculator_passes_usage_capability_through_as_is(self) -> None:
+        class usageless_reader(SessionTranscriptReader):
             @property
             def reports_cache_usage(self) -> bool:
                 return False
@@ -706,15 +706,15 @@ class Test재시도를_판정할_수_없는_기록:
                     TranscriptEvent(ts=10.0, role="assistant", kind="text", brief="", output_tokens=None),
                 ]
 
-        breakdown = TimeBreakdownCalculator(assumed_tokens_per_sec=40).compute(사용량없는리더(), "S1")
+        breakdown = TimeBreakdownCalculator(assumed_tokens_per_sec=40).compute(usageless_reader(), "S1")
 
         assert breakdown is not None
         assert breakdown.reports_cache_usage is False
 
 
-class Test계산기가_리더의_능력을_그대로_전한다:
-    def test_못_가르는_리더면_표시가_따라온다(self) -> None:
-        class 못가르는리더(SessionTranscriptReader):
+class TestCalculatorPassesReaderCapabilityThrough:
+    def test_a_reader_that_cannot_tell_gets_the_display_mark_along(self) -> None:
+        class indiscriminate_reader(SessionTranscriptReader):
             @property
             def splits_tool_time(self) -> bool:
                 return False
@@ -729,7 +729,7 @@ class Test계산기가_리더의_능력을_그대로_전한다:
                     TranscriptEvent(ts=10.0, role="assistant", kind="text", brief="", output_tokens=None),
                 ]
 
-        breakdown = TimeBreakdownCalculator(assumed_tokens_per_sec=40).compute(못가르는리더(), "S1")
+        breakdown = TimeBreakdownCalculator(assumed_tokens_per_sec=40).compute(indiscriminate_reader(), "S1")
 
         assert breakdown is not None
         assert breakdown.splits_tool_time is False
@@ -737,23 +737,23 @@ class Test계산기가_리더의_능력을_그대로_전한다:
         assert breakdown.reports_cache_usage is True
 
 
-class Test엔진원문은_보고에_담기지_않는다:
+class TestRawEngineTextNotIncludedInReport:
     """The report leaves the asking channel, so the type itself must have no field able to carry engine stdout."""
 
     #: An allowlist: a newly added field name would pass a denylist unnoticed.
-    허용_필드: ClassVar[frozenset[str]] = frozenset({
+    allowed_field: ClassVar[frozenset[str]] = frozenset({
         "elapsed_wall", "mono_elapsed", "started", "model", "model_actual", "effort",
         "num_turns", "reason", "session_id", "resume", "channel", "channel_name",
         "text", "usage", "engine",
     })
 
-    def test_보고_타입에_허가되지_않은_필드가_없다(self) -> None:
-        assert {f.name for f in fields(SlowRequestMeta)} == self.허용_필드
+    def test_there_is_no_field_in_the_report_type_that_is_not_permitted(self) -> None:
+        assert {f.name for f in fields(SlowRequestMeta)} == self.allowed_field
 
 class TestUsageRowBuilder:
     """Token usage is sensitive, so rows are emitted only when the report channel is owner-only."""
 
-    def test_소유자_전용_채널이면_사용량_행이_나온다(self) -> None:
+    def test_usage_row_appears_in_owner_only_channel(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         usage = Usage(input_tokens=100, output_tokens=50, cache_creation_tokens=10, cache_read_tokens=20)
         rows = builder.build(usage, troubleshoot_channel="TS")
@@ -761,7 +761,7 @@ class TestUsageRowBuilder:
         assert rows[0][0] == "토큰"
         assert "180" in rows[0][1]
 
-    def test_판정_불가_항목은_0으로_안_적는다(self) -> None:
+    def test_undeterminable_item_is_not_written_as_0(self) -> None:
         """Some engines report no cache fields; a written 0 is indistinguishable from a real zero."""
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         usage = Usage(
@@ -773,7 +773,7 @@ class TestUsageRowBuilder:
         assert "캐시 읽기 판정 불가" in detail
         assert "캐시 기록 0" not in detail
 
-    def test_판정_불가가_있으면_합계를_확정으로_안_적는다(self) -> None:
+    def test_undeterminable_present_does_not_write_total_as_final(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         usage = Usage(
             input_tokens=100, output_tokens=50, unavailable=frozenset({"cache_read_tokens"}),
@@ -781,27 +781,27 @@ class TestUsageRowBuilder:
         detail = builder.build(usage, troubleshoot_channel="TS")[0][1]
         assert detail.startswith("150개 이상")
 
-    def test_전부_잰_값이면_합계를_그대로_적는다(self) -> None:
+    def test_when_all_values_are_measured_the_total_is_written_as_is(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         usage = Usage(input_tokens=100, output_tokens=50, cache_creation_tokens=10, cache_read_tokens=20)
         detail = builder.build(usage, troubleshoot_channel="TS")[0][1]
         assert detail.startswith("180개 (")
 
-    def test_소유자_전용_채널이_아니면_아무것도_안_낸다(self) -> None:
+    def test_nothing_output_unless_owner_only_channel(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         usage = Usage(input_tokens=100, output_tokens=50, cache_creation_tokens=10, cache_read_tokens=20)
         rows = builder.build(usage, troubleshoot_channel="다른채널")
         assert rows == []
 
-    def test_소유자_전용_채널인데_사용량_기록이_없으면_사유를_낸다(self) -> None:
+    def test_gives_reason_when_owner_only_channel_has_no_usage_record(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         rows = builder.build(None, troubleshoot_channel="TS")
         assert len(rows) == 1
         assert "기록 없음" in rows[0][1]
 
 
-class TestSlowReportFormatter사용량행:
-    def test_사용량_행이_있으면_요약에_들어간다(self) -> None:
+class TestSlowReportFormatterUsageRow:
+    def test_usage_row_present_is_in_summary(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(start_ts=0.0, end_ts=10.0, tool_sec=0.0, think_sec=0.0, wait_sec=10.0)
         meta = SlowRequestMeta(
@@ -814,7 +814,7 @@ class TestSlowReportFormatter사용량행:
         assert "토큰" in summary
         assert "180개" in summary
 
-    def test_사용량_행이_없으면_요약에_안_들어간다(self) -> None:
+    def test_usage_row_absent_is_not_in_summary(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(start_ts=0.0, end_ts=10.0, tool_sec=0.0, think_sec=0.0, wait_sec=10.0)
         meta = SlowRequestMeta(
@@ -836,7 +836,7 @@ class TestSessionContextCalculator:
                                cache_creation_tokens=tokens.get("creation"),
                                cache_read_tokens=tokens.get("read"))
 
-    def test_마지막_assistant_턴의_usage_합이_사용량이다(self) -> None:
+    def test_the_sum_of_the_last_assistant_turn_usage_is_the_usage(self) -> None:
         reader = FakeTranscriptReader([
             self._event(1.0, "assistant", input=1, output=2, creation=3, read=4),
             self._event(2.0, "assistant", input=10, output=20, creation=30, read=40),
@@ -844,7 +844,7 @@ class TestSessionContextCalculator:
         calculator = SessionContextCalculator(context_limit={})
         assert calculator.compute(reader, "s1").used == 100
 
-    def test_assistant가_아닌_턴은_세지_않는다(self) -> None:
+    def test_non_assistant_turn_not_counted(self) -> None:
         reader = FakeTranscriptReader([
             self._event(1.0, "assistant", input=1, output=2, creation=3, read=4),
             self._event(2.0, "user", input=999),
@@ -852,7 +852,7 @@ class TestSessionContextCalculator:
         calculator = SessionContextCalculator(context_limit={})
         assert calculator.compute(reader, "s1").used == 10
 
-    def test_usage가_없는_assistant_턴은_건너뛴다(self) -> None:
+    def test_assistant_turn_without_usage_is_skipped(self) -> None:
         reader = FakeTranscriptReader([
             self._event(1.0, "assistant", input=1, output=2, creation=3, read=4),
             self._event(2.0, "assistant"),
@@ -860,63 +860,63 @@ class TestSessionContextCalculator:
         calculator = SessionContextCalculator(context_limit={})
         assert calculator.compute(reader, "s1").used == 10
 
-    def test_기록이_없으면_사용량이_None이다(self) -> None:
+    def test_usage_is_none_without_record(self) -> None:
         reader = FakeTranscriptReader([])
         calculator = SessionContextCalculator(context_limit={})
         assert calculator.compute(reader, "s1").used is None
 
-    def test_표에_있는_모델이면_한도를_함께_돌려준다(self) -> None:
+    def test_returns_the_limit_too_for_a_model_in_the_table(self) -> None:
         reader = FakeTranscriptReader([])
         calculator = SessionContextCalculator(context_limit={"m": 200000})
         assert calculator.compute(reader, "s1", model="m").limit == 200000
 
-    def test_표에_없는_모델이면_한도가_None이다(self) -> None:
+    def test_limit_is_none_for_a_model_not_in_the_table(self) -> None:
         reader = FakeTranscriptReader([])
         calculator = SessionContextCalculator(context_limit={"m": 200000})
         assert calculator.compute(reader, "s1", model="다른모델").limit is None
 
 
-class TestUsageRowBuilder세션행:
+class TestUsageRowBuilderSessionRow:
     """The session row follows the same channel gate and is dropped entirely when no calculator is given."""
 
     def _builder(self, used: int | None, limit: int | None) -> UsageRowBuilder:
-        class 고정계산기:
+        class pinned_calculator:
             def compute(
                 self, reader: SessionTranscriptReader, session_id: str, model: str | None = None,
             ) -> SessionContext:
                 return SessionContext(used=used, limit=limit)
 
-        return UsageRowBuilder(owner_only_channels=frozenset({"TS"}), session_context=고정계산기())
+        return UsageRowBuilder(owner_only_channels=frozenset({"TS"}), session_context=pinned_calculator())
 
-    def test_한도를_알면_비율을_적는다(self) -> None:
+    def test_writes_the_ratio_when_the_limit_is_known(self) -> None:
         rows = self._builder(100_000, 200_000).build(
             None, "TS", reader=FakeTranscriptReader([]), session_id="s1", model="m")
         assert rows[1][0] == "세션"
         assert "100k/200k" in rows[1][1]
         assert "50퍼센트" in rows[1][1]
 
-    def test_한도를_모르면_비율을_안_적는다(self) -> None:
+    def test_does_not_write_the_ratio_when_the_limit_is_unknown(self) -> None:
         rows = self._builder(100_000, None).build(
             None, "TS", reader=FakeTranscriptReader([]), session_id="s1", model="m")
         assert "퍼센트" not in rows[1][1]
         assert "한도 미상" in rows[1][1]
 
-    def test_사용량을_못_읽으면_사유를_적는다(self) -> None:
+    def test_writes_reason_if_usage_unreadable(self) -> None:
         rows = self._builder(None, 200_000).build(
             None, "TS", reader=FakeTranscriptReader([]), session_id="s1", model="m")
         assert "조회 실패" in rows[1][1]
 
-    def test_소유자_전용_채널이_아니면_세션_행도_안_낸다(self) -> None:
+    def test_no_session_row_unless_owner_only_channel(self) -> None:
         rows = self._builder(100_000, 200_000).build(None, "다른채널", session_id="s1", model="m")
         assert rows == []
 
-    def test_계산기가_없으면_세션_행이_없다(self) -> None:
+    def test_no_calculator_means_no_session_row(self) -> None:
         builder = UsageRowBuilder(owner_only_channels=frozenset({"TS"}))
         rows = builder.build(None, "TS", reader=FakeTranscriptReader([]), session_id="s1", model="m")
         assert [row[0] for row in rows] == ["토큰"]
 
 
-class TestSlowReportFormatter발생시각:
+class TestSlowReportFormatterOccurrenceTime:
     """Without an occurrence row, comparing reports means guessing the request time from the Slack post time."""
 
     def _meta(self, started: float | None) -> SlowRequestMeta:
@@ -926,19 +926,19 @@ class TestSlowReportFormatter발생시각:
             channel="C1", channel_name="대화방", text="요청",
         )
 
-    def test_요청_시작_시각을_KST로_적는다(self) -> None:
+    def test_writes_request_start_clock_time_in_kst(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(900.0, 900.0)
         summary, _ = formatter.format(self._meta(1788480000.0), diagnosis, None)
         assert "| 발생 | 09:00:00 KST |" in summary
 
-    def test_시작_시각이_없으면_보고_시각을_적는다(self) -> None:
+    def test_writes_report_clock_time_when_start_clock_time_missing(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40, now=lambda: 1788480000.0)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(900.0, 900.0)
         summary, _ = formatter.format(self._meta(None), diagnosis, None)
         assert "| 발생 | 09:00:00 KST |" in summary
 
-    def test_발생_행이_표의_첫_줄이다(self) -> None:
+    def test_the_occurrence_row_is_the_first_line_of_the_table(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(900.0, 900.0)
         summary, _ = formatter.format(self._meta(1788480000.0), diagnosis, None)
@@ -947,7 +947,7 @@ class TestSlowReportFormatter발생시각:
         assert rows[1].startswith("| 발생 |")
 
 
-class Test턴_신호:
+class TestTurnSignal:
     """Causes the time split cannot show, read from the transcript."""
 
     @staticmethod
@@ -968,7 +968,7 @@ class Test턴_신호:
 
         return Reader([])
 
-    def test_없는_작업자_위임과_검수_차단을_센다(self, tmp_path) -> None:
+    def test_counts_delegation_to_missing_worker_and_review_block(self, tmp_path) -> None:
         from slack_cli_agent.observability.slow_report import read_turn_signals
 
         lines = [
@@ -985,7 +985,7 @@ class Test턴_신호:
         assert signals.missing_agents == ("coder",)
         assert signals.stop_blocks == 2
 
-    def test_개선_방안_첫머리에_신호를_적는다(self) -> None:
+    def test_improvement_plan_opens_with_the_signal(self) -> None:
         from slack_cli_agent.observability.slow_report import TurnSignals
 
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
@@ -1003,7 +1003,7 @@ class Test턴_신호:
         assert remedies.strip().startswith("- 등록되지 않은 작업자 coder")
         assert "마감 검수가 답을 2회 막아" in remedies
 
-    def test_신호가_없으면_기존_방안만_낸다(self) -> None:
+    def test_only_existing_proposal_without_signal(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(start_ts=0.0, end_ts=10.0, tool_sec=2.0, think_sec=3.0, wait_sec=5.0)
         meta = SlowRequestMeta(

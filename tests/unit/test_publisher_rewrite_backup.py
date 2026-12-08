@@ -86,7 +86,7 @@ def _msg(ts: str, *, markdown: str | None = None, text: str = "", blocks: list |
 
 
 class TestRewriteBackup:
-    def test_수정전_원문을_상태디렉터리에_백업한다(self, tmp_path: Path) -> None:
+    def test_backs_up_pre_edit_original_to_state_directory(self, tmp_path: Path) -> None:
         client = FakeClient()
         client.queue_replies({"messages": [_msg("100.0", markdown="원래 본문")]})  # backup
         client.queue_replies({"messages": [_msg("100.0", blocks=[{"type": "rich_text"}])]})  # verify
@@ -100,7 +100,7 @@ class TestRewriteBackup:
         assert "chat_update" in client.kinds()
         assert client.kinds().index("conversations_replies") < client.kinds().index("chat_update")
 
-    def test_markdown블록이_없으면_message_text를_백업한다(self, tmp_path: Path) -> None:
+    def test_without_markdown_block_message_text_is_backed_up(self, tmp_path: Path) -> None:
         client = FakeClient()
         client.queue_replies({"messages": [_msg("100.0", text="평문 원문")]})
         client.queue_replies({"messages": [_msg("100.0", blocks=[{"type": "rich_text"}])]})
@@ -111,7 +111,7 @@ class TestRewriteBackup:
         saved = list(tmp_path.glob("C1_100.0_*.md"))
         assert saved[0].read_text() == "평문 원문"
 
-    def test_replies가_비면_history로_원문을_찾는다(self, tmp_path: Path) -> None:
+    def test_empty_replies_finds_the_original_text_with_history(self, tmp_path: Path) -> None:
         client = FakeClient()
         client.queue_replies({"messages": []})  # replies miss
         client.queue_history({"messages": [_msg("100.0", markdown="기록 본문")]})  # history hit
@@ -123,7 +123,7 @@ class TestRewriteBackup:
         saved = list(tmp_path.glob("C1_100.0_*.md"))
         assert saved[0].read_text() == "기록 본문"
 
-    def test_원문조회_실패시_고치지_않고_멈춘다(self, tmp_path: Path) -> None:
+    def test_original_text_lookup_failure_stops_without_fixing(self, tmp_path: Path) -> None:
         client = FakeClient()
         client.queue_replies({"messages": []})
         client.queue_history({"messages": []})
@@ -135,7 +135,7 @@ class TestRewriteBackup:
         assert "chat_update" not in client.kinds()
         assert list(tmp_path.glob("*.md")) == []
 
-    def test_수정후_rich_text만_남으면_경고를_기록한다(self, tmp_path: Path) -> None:
+    def test_warns_when_only_rich_text_remains_after_edit(self, tmp_path: Path) -> None:
         audit: list[dict] = []
         client = FakeClient()
         client.queue_replies({"messages": [_msg("100.0", markdown="원문")]})
@@ -148,7 +148,7 @@ class TestRewriteBackup:
         kinds = [a.get("kind") for a in audit]
         assert IncidentKind.REWRITE_UNCONVERTED.value in kinds
 
-    def test_변환이_정상이면_경고하지_않는다(self, tmp_path: Path) -> None:
+    def test_when_the_conversion_is_normal_it_does_not_warn(self, tmp_path: Path) -> None:
         audit: list[dict] = []
         client = FakeClient()
         client.queue_replies({"messages": [_msg("100.0", markdown="원문")]})
@@ -162,7 +162,7 @@ class TestRewriteBackup:
         kinds = [a.get("kind") for a in audit]
         assert IncidentKind.REWRITE_UNCONVERTED.value not in kinds
 
-    def test_블록표기_없는_본문은_rich_text만_남아도_정상이다(self, tmp_path: Path) -> None:
+    def test_body_without_block_notation_is_normal_even_if_only_rich_text_remains(self, tmp_path: Path) -> None:
         audit: list[dict] = []
         client = FakeClient()
         client.queue_replies({"messages": [_msg("100.0", markdown="원문")]})
@@ -175,7 +175,7 @@ class TestRewriteBackup:
         kinds = [a.get("kind") for a in audit]
         assert IncidentKind.REWRITE_UNCONVERTED.value not in kinds
 
-    def test_backup_dir_미설정이면_백업도_검증도_생략한다(self, tmp_path: Path) -> None:
+    def test_unset_backup_dir_skips_backup_and_verification(self, tmp_path: Path) -> None:
         client = FakeClient()
         pub = make_publisher(client, backup_dir=None)
 

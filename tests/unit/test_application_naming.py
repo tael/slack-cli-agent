@@ -18,7 +18,7 @@ from slack_cli_agent.slack.names import UserNamer
 BOT_USER_ID = "U_BOT"
 
 
-class 가짜클라이언트:
+class fake_client:
     """auth_test returns the bot's own id, users_info a different name: the two paths must differ."""
 
     def __init__(self) -> None:
@@ -41,12 +41,12 @@ class 가짜클라이언트:
 
 
 @pytest.fixture
-def client() -> 가짜클라이언트:
-    return 가짜클라이언트()
+def client() -> fake_client:
+    return fake_client()
 
 
 @pytest.fixture
-def app(tmp_path: Path, client: 가짜클라이언트) -> Application:
+def app(tmp_path: Path, client: fake_client) -> Application:
     binary = tmp_path / "bin" / "fake-engine"
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -60,28 +60,28 @@ def app(tmp_path: Path, client: 가짜클라이언트) -> Application:
     return Application(profile, client)
 
 
-class Test이름판정주입:
-    def test_판정은_UserNamer_다(self, app: Application) -> None:
+class TestNameVerdictInjection:
+    def test_the_verdict_is_user_namer(self, app: Application) -> None:
         assert isinstance(app.user_namer(), UserNamer)
 
-    def test_같은_판정_객체를_돌려준다(self, app: Application) -> None:
+    def test_returns_the_same_verdict_object(self, app: Application) -> None:
         assert app.user_namer() is app.user_namer()
 
-    def test_봇_자신은_프로필_표시명으로_나온다(self, app: Application) -> None:
-        판정 = app.user_namer()
-        assert 판정.name_of(BOT_USER_ID) == "신지"
-        assert 판정.name_of("U_SOMEONE") == "Shinji Ikari Bot"
+    def test_bot_itself_appears_as_profile_display_name(self, app: Application) -> None:
+        verdict = app.user_namer()
+        assert verdict.name_of(BOT_USER_ID) == "신지"
+        assert verdict.name_of("U_SOMEONE") == "Shinji Ikari Bot"
 
-    def test_조립만으로는_슬랙을_부르지_않는다(
-        self, app: Application, client: 가짜클라이언트
+    def test_assembly_alone_does_not_call_slack(
+        self, app: Application, client: fake_client
     ) -> None:
         app.user_namer()
         assert client.calls == []
 
-    def test_대화록_참가자_이번턴_본문이_같은_판정을_쓴다(self, app: Application) -> None:
-        판정 = app.user_namer()
-        assert app._transcript_builder()._called._name is 판정
-        assert app._transcript_builder()._speaker._name_resolver is 판정
-        assert app._late_addendum()._called._name is 판정
-        assert app._participants()._name_resolver is 판정
-        assert app.pipeline()._transcript._called._name is 판정
+    def test_transcript_participants_and_this_turn_body_use_the_same_verdict(self, app: Application) -> None:
+        verdict = app.user_namer()
+        assert app._transcript_builder()._called._name is verdict
+        assert app._transcript_builder()._speaker._name_resolver is verdict
+        assert app._late_addendum()._called._name is verdict
+        assert app._participants()._name_resolver is verdict
+        assert app.pipeline()._transcript._called._name is verdict

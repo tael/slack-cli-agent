@@ -54,43 +54,43 @@ def ledger(tmp_path: Path, peer_rows: list, own_rows: list | None) -> Delegation
 
 
 class TestReplyOnly:
-    def test_내가_넘긴_글의_회신이면_찾는다(self, tmp_path: Path) -> None:
+    def test_finds_it_if_it_is_a_reply_to_a_post_i_handed_off(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [peer_row()], [own_row()]).lookup("C1", "2.0", from_user=PEER) is not None
 
-    def test_회신이_아닌_일반_위임_행은_받지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_accept_a_general_delegation_row_that_is_not_a_reply(self, tmp_path: Path) -> None:
         plain = peer_row()
         del plain["kind"]
         assert ledger(tmp_path, [plain], [own_row()]).lookup("C1", "2.0", from_user=PEER) is None
 
-    def test_내_원장에_없는_origin_이면_받지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_accept_an_origin_that_is_not_in_my_ledger(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [peer_row(origin_ts="9.9")], [own_row()]).lookup(
             "C1", "2.0", from_user=PEER) is None
 
-    def test_다른_봇에게_넘긴_글의_회신이면_받지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_accept_a_reply_to_a_post_handed_to_another_bot(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [peer_row()], [own_row(to="U_OTHER")]).lookup(
             "C1", "2.0", from_user=PEER) is None
 
-    def test_내_원장의_다른_by_행은_근거가_아니다(self, tmp_path: Path) -> None:
+    def test_another_by_row_in_my_ledger_is_not_grounds(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [peer_row()], [own_row(by="someone")]).lookup(
             "C1", "2.0", from_user=PEER) is None
 
-    def test_요청자를_모르면_받지_않는다(self, tmp_path: Path) -> None:
+    def test_unknown_requester_is_not_accepted(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [peer_row()], [own_row()]).lookup("C1", "2.0") is None
 
-    def test_회신_모드가_아니면_kind_없는_행은_종전대로_받는다(self, tmp_path: Path) -> None:
+    def test_rows_without_kind_are_accepted_as_before_when_not_in_reply_mode(self, tmp_path: Path) -> None:
         plain = peer_row()
         del plain["kind"]
         assert ledger(tmp_path, [plain], None).lookup("C1", "2.0") is not None
 
 
-    def test_내_원장의_회신_행은_근거가_아니다(self, tmp_path: Path) -> None:
+    def test_a_reply_row_in_my_ledger_is_not_grounds(self, tmp_path: Path) -> None:
         mine = own_row(kind="reply")
         assert ledger(tmp_path, [peer_row()], [mine]).lookup("C1", "2.0", from_user=PEER) is None
 
 
 class TestNoChain:
 
-    def test_회신_행으로_두_봇이_서로_열어_주지_않는다(self, tmp_path: Path) -> None:
+    def test_two_bots_do_not_open_each_other_with_a_reply_row(self, tmp_path: Path) -> None:
         mame_led = tmp_path / "mame.json"
         guchi_led = tmp_path / "guchi.json"
         mame_rec = DelegationRecorder(mame_led, delegator="mame", clock=lambda: NOW - 60)
@@ -114,7 +114,7 @@ class TestNoChain:
         guchi_rec.record("C1", "1.0", "3.0", ["4.0"], ME, kind="reply")
         assert mame.lookup("C1", "4.0", from_user=PEER) is None
 
-    def test_회신_모드가_아니어도_회신_행은_위임이_아니다(self, tmp_path: Path) -> None:
+    def test_a_reply_row_is_not_delegation_even_when_not_in_reply_mode(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [peer_row()], None).lookup("C1", "2.0") is None
 
 
@@ -129,30 +129,30 @@ PROFILE = {
 
 
 class TestProfile:
-    def test_회신_모드는_내_기록_원장이_있어야_한다(self, tmp_path: Path) -> None:
+    def test_reply_mode_needs_my_record_ledger(self, tmp_path: Path) -> None:
         with pytest.raises(ConfigError):
             Profile.from_dict({**PROFILE, "delegation_ledger": str(tmp_path / "p.json"),
                                "delegation_reply_only": True})
 
-    def test_회신_모드_값을_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_the_reply_mode_value(self, tmp_path: Path) -> None:
         p = Profile.from_dict({**PROFILE, "delegation_ledger": str(tmp_path / "p.json"),
                                "delegation_record": str(tmp_path / "o.json"),
                                "delegation_reply_only": True})
         assert p.delegation_reply_only is True
 
-    def test_기본은_회신_모드가_아니다(self) -> None:
+    def test_default_is_not_reply_mode(self) -> None:
         assert Profile.from_dict(PROFILE).delegation_reply_only is False
 
 
 class TestPolicy:
-    def test_요청자를_원장_조회에_넘긴다(self, tmp_path: Path) -> None:
+    def test_passes_requester_to_ledger_lookup(self, tmp_path: Path) -> None:
         (tmp_path / "c.json").write_text(json.dumps({"C1": {}}), encoding="utf-8")
         led = ledger(tmp_path, [peer_row()], [own_row()])
         pol = AccessPolicy(Profile.from_dict(PROFILE), ChannelRegistry(tmp_path / "c.json"), delegation=led)
         assert pol.principal_for("C1", PEER, message_ts="2.0").delegated is True
 
 
-def test_Application_이_회신_모드에_내_기록_원장을_넘긴다(tmp_path: Path) -> None:
+def test_application_passes_my_record_ledger_to_reply_mode(tmp_path: Path) -> None:
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application

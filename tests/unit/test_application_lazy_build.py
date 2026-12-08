@@ -67,7 +67,7 @@ def app(tmp_path: Path) -> Application:
         ("attachments", application_module, "AttachmentStore"),
     ],
 )
-def test_동시_최초_호출은_하나만_만든다(
+def test_concurrent_first_calls_create_only_one(
     app: Application, monkeypatch: pytest.MonkeyPatch, getter: str, module: Any, class_name: str,
 ) -> None:
     built: list[Any] = []
@@ -77,7 +77,7 @@ def test_동시_최초_호출은_하나만_만든다(
     assert all(result is results[0] for result in results)
 
 
-def test_엔진과_호출기는_한_쌍으로_만든다(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_engine_and_caller_are_made_as_a_pair(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[Any] = []
     monkeypatch.setattr(
         application_module, "DirectInvoker", _slow_counting(application_module.DirectInvoker, built),
@@ -87,7 +87,7 @@ def test_엔진과_호출기는_한_쌍으로_만든다(app: Application, monkey
     assert all(result[0] is results[0][0] and result[1] is results[0][1] for result in results)
 
 
-def test_파이프라인은_한_번만_조립한다(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pipeline_is_assembled_only_once(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[Any] = []
     monkeypatch.setattr(
         application_module, "RequestPipeline", _slow_counting(application_module.RequestPipeline, built),

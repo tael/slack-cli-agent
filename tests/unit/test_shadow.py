@@ -85,7 +85,7 @@ def _question(ts: str = Q_TS, **extra: Any) -> dict[str, Any]:
     return {"ts": ts, "user": "U1", "text": "법인카드 한도 올리려면?", **extra}
 
 
-def test_질문_선별은_사람의_최상위_글만() -> None:
+def test_question_selection_takes_only_top_level_posts_by_humans() -> None:
     assert is_question(_question())
     assert is_question(_question(subtype="file_share"))
     assert not is_question(_question(bot_id="B1"))
@@ -94,7 +94,7 @@ def test_질문_선별은_사람의_최상위_글만() -> None:
     assert not is_question({"ts": Q_TS, "user": "U1", "text": "  "})
 
 
-def test_블라인드_위반은_원본_접근과_날짜없는_슬랙검색() -> None:
+def test_blind_violation_is_source_access_and_dateless_slack_search() -> None:
     compact = Q_TS.replace(".", "")
     calls = [
         ("mcp__slack__conversations_replies", json.dumps({"channel_id": SOURCE})),
@@ -112,7 +112,7 @@ def test_블라인드_위반은_원본_접근과_날짜없는_슬랙검색() -> 
     assert blind_violations(ok, SOURCE, Q_TS) == []
 
 
-def test_실행기록에서_도구호출을_뽑는다(tmp_path: Path) -> None:
+def test_extracts_tool_calls_from_execution_record(tmp_path: Path) -> None:
     path = tmp_path / "s.jsonl"
     path.write_text("\n".join([
         json.dumps({"message": {"content": [{"type": "tool_use", "name": "Grep", "input": {"pattern": "a"}}]}}),
@@ -126,7 +126,7 @@ def test_실행기록에서_도구호출을_뽑는다(tmp_path: Path) -> None:
     assert tool_calls_in(None) is None
 
 
-def test_type_값이_문자열이_아닌_노드가_있어도_도구호출을_뽑는다(tmp_path: Path) -> None:
+def test_extracts_tool_calls_even_with_a_node_whose_type_value_is_not_a_string(tmp_path: Path) -> None:
     path = tmp_path / "s.jsonl"
     path.write_text("\n".join([
         json.dumps({"message": {"content": [{"type": {"kind": "x"}, "name": "Bad"}]}}),
@@ -136,14 +136,14 @@ def test_type_값이_문자열이_아닌_노드가_있어도_도구호출을_뽑
     assert tool_calls_in(path) == (("Grep", '{"pattern": "a"}'),)
 
 
-def test_처음_보는_원본은_지금부터_본다(tmp_path: Path) -> None:
+def test_a_first_seen_source_is_watched_from_now(tmp_path: Path) -> None:
     api = _Api([_question()])
     service, posts, _ = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 60)
     service.tick(_slot)
     assert posts == []
 
 
-def test_새_질문은_링크와_블라인드_답으로_게시된다(tmp_path: Path) -> None:
+def test_new_question_is_posted_as_link_and_blind_answer(tmp_path: Path) -> None:
     api = _Api([_question()])
     service, posts, prompts = _service(
         tmp_path, api, TurnResult(True, "답입니다\n[[RECIPIENT:ASKER]]", ()), now=float(Q_TS) + 60,
@@ -161,7 +161,7 @@ def test_새_질문은_링크와_블라인드_답으로_게시된다(tmp_path: P
     assert len(posts) == 2
 
 
-def test_위반과_검사불가를_답_아래에_표시한다(tmp_path: Path) -> None:
+def test_displays_violations_and_uncheckables_below_the_answer(tmp_path: Path) -> None:
     api = _Api([_question()])
     calls = (("mcp__slack__conversations_replies", SOURCE),)
     service, posts, _ = _service(tmp_path, api, TurnResult(True, "답", calls), now=float(Q_TS) + 60)
@@ -176,7 +176,7 @@ def test_위반과_검사불가를_답_아래에_표시한다(tmp_path: Path) ->
     assert "블라인드 위반 검사 : 실행 기록을 읽지 못해 검사하지 못했다" in posts2[1][2]
 
 
-def test_실패는_세번째에만_알리고_같은_링크를_다시_쓴다(tmp_path: Path) -> None:
+def test_failure_is_reported_only_the_third_time_and_same_link_is_reused(tmp_path: Path) -> None:
     api = _Api([_question()])
     service, posts, _ = _service(tmp_path, api, TurnResult(False, "", None), now=float(Q_TS) + 60)
     service._store.mark_seen(SOURCE, "1.0")
@@ -191,14 +191,14 @@ def test_실패는_세번째에만_알리고_같은_링크를_다시_쓴다(tmp_
     assert len(posts) == 2
 
 
-def test_사용자_토큰이_없으면_읽지_않고_로그를_남긴다(tmp_path: Path, caplog: Any) -> None:
+def test_does_not_read_and_logs_if_no_user_token(tmp_path: Path, caplog: Any) -> None:
     service, posts, _ = _service(tmp_path, None, TurnResult(True, "답", ()), now=float(Q_TS))
     service.tick(_slot)
     assert posts == []
     assert "사용자 세션 토큰이 없어" in caplog.text
 
 
-def test_소급_요청은_지난_질문까지_돌고_파일을_지운다(tmp_path: Path) -> None:
+def test_retroactive_request_goes_through_past_questions_and_deletes_file(tmp_path: Path) -> None:
     api = _Api([_question()])
     service, posts, _ = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 86400)
     (tmp_path / "shadow_requests.json").write_text(json.dumps([{"target": TARGET, "days": 2}]))
@@ -207,7 +207,7 @@ def test_소급_요청은_지난_질문까지_돌고_파일을_지운다(tmp_pat
     assert not (tmp_path / "shadow_requests.json").exists()
 
 
-def test_판정은_다음날_10시_이후_실제_답이_있을_때(tmp_path: Path) -> None:
+def test_verdict_only_when_a_real_reply_exists_after_10_the_next_day(tmp_path: Path) -> None:
     next_day_9 = datetime(2026, 11, 3, 9, 0, tzinfo=KST).timestamp()
     next_day_11 = datetime(2026, 11, 3, 11, 0, tzinfo=KST).timestamp()
     replies = [_question(), {"ts": f"{float(Q_TS) + 100:.6f}", "user": "U2", "text": "재무팀에 요청"}]
@@ -226,7 +226,7 @@ def test_판정은_다음날_10시_이후_실제_답이_있을_때(tmp_path: Pat
     assert service._store.item(SOURCE, Q_TS)["verdict"] == "일부 맞음"
 
 
-def test_질문자_보충글만_있으면_판정을_미룬다(tmp_path: Path) -> None:
+def test_with_only_a_supplementary_post_by_the_asker_the_verdict_is_deferred(tmp_path: Path) -> None:
     next_day_11 = datetime(2026, 11, 3, 11, 0, tzinfo=KST).timestamp()
     replies = [_question(), {"ts": f"{float(Q_TS) + 100:.6f}", "user": "U1", "text": "추가로"}]
     service, posts, prompts = _service(tmp_path, _Api([], replies), TurnResult(True, "x", ()),
@@ -238,7 +238,7 @@ def test_질문자_보충글만_있으면_판정을_미룬다(tmp_path: Path) ->
     assert service._store.item(SOURCE, Q_TS)["judge_tried_on"] == "2026-11-03"
 
 
-def test_채널쌍은_extra_의_shadow_source(tmp_path: Path) -> None:
+def test_channel_pair_is_the_shadow_source_of_extra(tmp_path: Path) -> None:
     class C:
         def __init__(self, extra: dict[str, Any]) -> None:
             self.extra = extra
@@ -246,12 +246,12 @@ def test_채널쌍은_extra_의_shadow_source(tmp_path: Path) -> None:
     assert shadow_pairs({"A": C({"shadow_source": "S"}), "B": C({}), "D": C({"shadow_source": ""})}) == {"A": "S"}
 
 
-def test_워커_서비스에_그림자_루프가_있다(tmp_path: Path) -> None:
+def test_worker_service_has_shadow_loop(tmp_path: Path) -> None:
     app = Application(write_profile(tmp_path), FakeSlackClient())
     assert "shadow:loop" in app.worker_services(app.worker()).runner_names
 
 
-def test_원본을_읽지_못하는_쌍이_있어도_다른_쌍은_돈다(tmp_path: Path) -> None:
+def test_other_pairs_run_even_if_a_pair_source_is_unreadable(tmp_path: Path) -> None:
     dead_ts = f"{float(Q_TS) - 600:.6f}"
 
     class _Mixed(_Api):
@@ -273,7 +273,7 @@ def test_원본을_읽지_못하는_쌍이_있어도_다른_쌍은_돈다(tmp_pa
     assert len(prompts) == 1
 
 
-def test_링크_게시가_실패해도_시도횟수를_세고_세번에서_멈춘다(tmp_path: Path) -> None:
+def test_a_link_post_failure_still_counts_attempts_and_stops_at_three(tmp_path: Path) -> None:
     api = _Api([_question()])
     service, _, prompts = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 60)
     link_posts: list[str] = []
@@ -290,7 +290,7 @@ def test_링크_게시가_실패해도_시도횟수를_세고_세번에서_멈�
     assert prompts == []
 
 
-def test_엔진이_예외를_내도_세번에서_멈춘다(tmp_path: Path) -> None:
+def test_stops_at_three_even_if_engine_raises_exception(tmp_path: Path) -> None:
     api = _Api([_question()])
     service, posts, _ = _service(tmp_path, api, TurnResult(True, "답", ()), now=float(Q_TS) + 60)
     turns: list[str] = []
@@ -309,7 +309,7 @@ def test_엔진이_예외를_내도_세번에서_멈춘다(tmp_path: Path) -> No
     assert [p[2] for p in posts if p[1] is not None] == [FAILED_NOTICE]
 
 
-def test_자리를_얻지_못한_회차는_시도횟수를_쓰지_않는다(tmp_path: Path) -> None:
+def test_round_without_slot_does_not_use_attempt_count(tmp_path: Path) -> None:
     from slack_cli_agent.plugin.hooks import SlotUnavailable
 
     @contextmanager
@@ -332,7 +332,7 @@ def test_자리를_얻지_못한_회차는_시도횟수를_쓰지_않는다(tmp_
     assert service._store.item(SOURCE, Q_TS)["attempts"] == 1
 
 
-def test_그림자_턴의_effort_는_원본_글로_오르지_않는다(tmp_path: Path) -> None:
+def test_shadow_turn_effort_does_not_rise_with_source_text(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
     app = Application(write_profile(tmp_path), FakeSlackClient())
@@ -348,15 +348,15 @@ def test_그림자_턴의_effort_는_원본_글로_오르지_않는다(tmp_path:
     assert seen and seen[0] != "high"
 
 
-def test_그림자_턴의_모델별_사용량을_감사에_남긴다(tmp_path: Path) -> None:
+def test_leaves_shadow_turn_usage_per_model_in_audit(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
     from slack_cli_agent.engine.base import MODEL_USAGE_KEY, ModelUsage
     from slack_cli_agent.observability.audit import ENGINE_SPEND_KIND
 
     app = Application(write_profile(tmp_path), FakeSlackClient())
-    기록: list[tuple[str, dict[str, Any]]] = []
-    app._audit = SimpleNamespace(record=lambda kind, **f: 기록.append((kind, f)))  # type: ignore[assignment]
+    record: list[tuple[str, dict[str, Any]]] = []
+    app._audit = SimpleNamespace(record=lambda kind, **f: record.append((kind, f)))  # type: ignore[assignment]
 
     class _Invoker:
         def invoke(self, request: Any, origin: Any) -> Any:
@@ -368,21 +368,21 @@ def test_그림자_턴의_모델별_사용량을_감사에_남긴다(tmp_path: P
 
     app._invoker = _Invoker()  # type: ignore[assignment]
     app._shadow_turn("질문", "C1", "shadow-judge-x")
-    [(_, 행)] = [r for r in 기록 if r[0] == ENGINE_SPEND_KIND]
-    assert 행["purpose"] == "shadow_turn"
-    assert 행["channel"] == "C1"
-    assert 행[MODEL_USAGE_KEY]["claude-sonnet-4"]["output_tokens"] == 7
-    assert 행["session_id"] == "s-shadow"
+    [(_, row)] = [r for r in record if r[0] == ENGINE_SPEND_KIND]
+    assert row["purpose"] == "shadow_turn"
+    assert row["channel"] == "C1"
+    assert row[MODEL_USAGE_KEY]["claude-sonnet-4"]["output_tokens"] == 7
+    assert row["session_id"] == "s-shadow"
 
 
-def test_그림자_턴이_모델별_표가_없으면_비용_행을_쓰지_않는다(tmp_path: Path) -> None:
+def test_shadow_turn_without_per_model_table_writes_no_cost_row(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
     from slack_cli_agent.observability.audit import ENGINE_SPEND_KIND
 
     app = Application(write_profile(tmp_path), FakeSlackClient())
-    기록: list[tuple[str, dict[str, Any]]] = []
-    app._audit = SimpleNamespace(record=lambda kind, **f: 기록.append((kind, f)))  # type: ignore[assignment]
+    record: list[tuple[str, dict[str, Any]]] = []
+    app._audit = SimpleNamespace(record=lambda kind, **f: record.append((kind, f)))  # type: ignore[assignment]
 
     class _Invoker:
         def invoke(self, request: Any, origin: Any) -> Any:
@@ -391,4 +391,4 @@ def test_그림자_턴이_모델별_표가_없으면_비용_행을_쓰지_않는
 
     app._invoker = _Invoker()  # type: ignore[assignment]
     app._shadow_turn("질문", "C1", "shadow-x")
-    assert not [r for r in 기록 if r[0] == ENGINE_SPEND_KIND]
+    assert not [r for r in record if r[0] == ENGINE_SPEND_KIND]

@@ -60,7 +60,7 @@ class RaisingSink(FakeSink):
 
 
 class TestProgressHook:
-    def test_도구_이름을_한_줄로_덧붙인다(self, tmp_path: Path) -> None:
+    def test_appends_tool_names_as_a_single_line(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s.log"
         record(log_path, json.dumps({"tool_name": "Read"}))
         record(log_path, json.dumps({"tool_name": "Bash"}))
@@ -68,16 +68,16 @@ class TestProgressHook:
             "Read", "Bash",
         ]
 
-    def test_도구_이름이_없으면_아무것도_안_쓴다(self, tmp_path: Path) -> None:
+    def test_writes_nothing_if_there_are_no_tool_names(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s.log"
         record(log_path, json.dumps({"session_id": "abc"}))
         assert not log_path.exists()
 
-    def test_깨진_입력에도_예외를_내지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_raise_an_exception_on_broken_input(self, tmp_path: Path) -> None:
         # A failing hook is reported by the engine as a tool-call error in its answer.
         record(tmp_path / "s.log", "json 이 아니다")
 
-    def test_쓸_수_없는_경로에도_예외를_내지_않는다(self, tmp_path: Path) -> None:
+    def test_unwritable_path_raises_no_exception(self, tmp_path: Path) -> None:
         record(tmp_path / "없는디렉터리" / "s.log", json.dumps({"tool_name": "Read"}))
 
 
@@ -94,7 +94,7 @@ class TestProgressSession:
             deadline.wait(0.01)
         return predicate()
 
-    def test_시작하면_시작_문구를_내보낸다(self, tmp_path: Path) -> None:
+    def test_start_emits_start_phrase(self, tmp_path: Path) -> None:
         sink = FakeSink()
         session = self._session(sink, tmp_path / "s.log")
         session.start()
@@ -102,7 +102,7 @@ class TestProgressSession:
         assert sink.opened == [START_TEXT]
         assert sink.closed == 1
 
-    def test_이전_요청의_줄을_지우고_시작한다(self, tmp_path: Path) -> None:
+    def test_clears_lines_of_previous_request_and_starts(self, tmp_path: Path) -> None:
         # On a resumed session the previous request's hook lines are still in the file.
         log_path = tmp_path / "s.log"
         log_path.write_text(json.dumps({"tool": "Read"}) + "\n", encoding="utf-8")
@@ -111,7 +111,7 @@ class TestProgressSession:
         assert log_path.read_text() == ""
         session.stop()
 
-    def test_훅이_쓴_줄이_단계_문구로_나간다(self, tmp_path: Path) -> None:
+    def test_line_written_by_the_hook_goes_out_as_a_step_phrase(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s.log"
         sink = FakeSink()
         session = self._session(sink, log_path)
@@ -120,14 +120,14 @@ class TestProgressSession:
         assert self._wait_for(lambda: sink.lines == ["명령 실행 중"])
         session.stop()
 
-    def test_끝나면_로그_파일을_지운다(self, tmp_path: Path) -> None:
+    def test_removes_the_log_file_when_finished(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s.log"
         session = self._session(FakeSink(), log_path)
         session.start()
         session.stop()
         assert not log_path.exists()
 
-    def test_표시가_실패해도_예외가_나가지_않는다(self, tmp_path: Path) -> None:
+    def test_no_exception_raised_even_if_display_mark_fails(self, tmp_path: Path) -> None:
         # Progress display is a bonus: a finished answer must not die from a display failure.
         session = self._session(RaisingSink(), tmp_path / "s.log")
         session.start()
@@ -142,31 +142,31 @@ class TestProgressCoordinator:
             log_dir=tmp_path,
         )
 
-    def test_진행_표시가_꺼진_채널은_로그_경로가_없다(self, tmp_path: Path) -> None:
+    def test_a_channel_with_progress_display_off_has_no_log_path(self, tmp_path: Path) -> None:
         coordinator = self._coordinator(tmp_path, FakeSink())
         config = ChannelConfig.from_dict("C1", {"progress": False})
         assert coordinator.log_path_for(config, "C1", "1.0") is None
 
-    def test_설정이_없는_채널도_로그_경로를_준다(self, tmp_path: Path) -> None:
+    def test_channel_without_config_still_gets_log_path(self, tmp_path: Path) -> None:
         """Unregistered is not a request for a quiet thread; the bot answers mentions there too."""
         coordinator = self._coordinator(tmp_path, FakeSink())
         assert coordinator.log_path_for(None, "C1", "1.0") is not None
 
-    def test_켜진_채널은_요청마다_다른_경로를_준다(self, tmp_path: Path) -> None:
+    def test_enabled_channel_gives_different_path_per_request(self, tmp_path: Path) -> None:
         coordinator = self._coordinator(tmp_path, FakeSink())
         config = ChannelConfig.from_dict("C1", {"progress": True})
         first = coordinator.log_path_for(config, "C1", "1.0")
         second = coordinator.log_path_for(config, "C1", "2.0")
         assert first is not None and second is not None and first != second
 
-    def test_로그_경로가_없으면_표시를_열지_않는다(self, tmp_path: Path) -> None:
+    def test_without_a_log_path_the_display_mark_is_not_opened(self, tmp_path: Path) -> None:
         sink = FakeSink()
         coordinator = self._coordinator(tmp_path, sink)
         with coordinator.session("C1", "1.0", "U1", None):
             pass
         assert sink.opened == []
 
-    def test_로그_경로가_있으면_구간_동안_표시가_열린다(self, tmp_path: Path) -> None:
+    def test_with_a_log_path_the_display_mark_is_open_during_the_interval(self, tmp_path: Path) -> None:
         sink = FakeSink()
         coordinator = self._coordinator(tmp_path, sink)
         with coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
@@ -174,25 +174,25 @@ class TestProgressCoordinator:
             assert sink.closed == 0
         assert sink.closed == 1
 
-    def test_표에_없는_도구_이름을_원장에_남긴다(self, tmp_path: Path) -> None:
+    def test_leaves_tool_names_not_in_the_table_in_the_ledger(self, tmp_path: Path) -> None:
         """The coordinator passes its audit hook through to the tool-name mapper."""
-        기록: list[tuple[str, dict[str, Any]]] = []
+        audit_records: list[tuple[str, dict[str, Any]]] = []
         log = tmp_path / "s.log"
         coordinator = ProgressCoordinator(
             settings=RuntimeSettings(progress_tick_sec=0.01),
             sink_factory=lambda channel, thread_ts, user: FakeSink(),
             log_dir=tmp_path,
-            audit=lambda kind, **fields: 기록.append((kind, fields)),
+            audit=lambda kind, **fields: audit_records.append((kind, fields)),
         )
         with coordinator.session("C1", "1.0", "U1", log):
             record(log, json.dumps({"tool_name": "새로생긴도구"}))
             deadline = time.time() + 2.0
-            while not 기록 and time.time() < deadline:
+            while not audit_records and time.time() < deadline:
                 time.sleep(0.01)
-        assert [kind for kind, _ in 기록] == ["progress_unknown_tool"]
-        assert 기록[0][1]["tool"] == "새로생긴도구"
+        assert [kind for kind, _ in audit_records] == ["progress_unknown_tool"]
+        assert audit_records[0][1]["tool"] == "새로생긴도구"
 
-    def test_구간_안에서_예외가_나도_표시를_닫는다(self, tmp_path: Path) -> None:
+    def test_closes_display_mark_even_if_exception_raised_within_section(self, tmp_path: Path) -> None:
         sink = FakeSink()
         coordinator = self._coordinator(tmp_path, sink)
         with pytest.raises(RuntimeError), coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
@@ -258,7 +258,7 @@ class FakeClient:
 
 
 class TestSlackProgressSink:
-    def test_스레드에_한_건만_올리고_같은_건을_고쳐_쓴다(self) -> None:
+    def test_posts_only_one_item_in_thread_and_rewrites_same_item(self) -> None:
         client = FakeClient()
         sink = SlackProgressSink(client, "C1", "1.0", "이카리 신지")
         sink.open(START_TEXT)
@@ -269,13 +269,13 @@ class TestSlackProgressSink:
         assert [call["ts"] for call in client.updated] == ["111.222", "111.222"]
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중\n명령 실행 중"
 
-    def test_DM_은_스레드로_달지_않는다(self) -> None:
+    def test_dm_not_attached_as_thread(self) -> None:
         # Same rule as the publish layer: a DM has no thread to reply in.
         client = FakeClient()
         SlackProgressSink(client, "D1", "1.0").open(START_TEXT)
         assert "thread_ts" not in client.posted[0]
 
-    def test_줄이_너무_많아지면_오래된_것부터_버린다(self) -> None:
+    def test_when_there_are_too_many_lines_the_oldest_are_dropped_first(self) -> None:
         client = FakeClient()
         sink = SlackProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
@@ -284,14 +284,14 @@ class TestSlackProgressSink:
         assert len(text.splitlines()) == MAX_LINES
         assert START_TEXT not in text
 
-    def test_끝나면_표시를_지운다(self) -> None:
+    def test_when_finished_clears_the_display_mark(self) -> None:
         client = FakeClient()
         sink = SlackProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
         sink.close()
         assert client.deleted == [{"channel": "C1", "ts": "111.222"}]
 
-    def test_두_번_닫아도_한_번만_지운다(self) -> None:
+    def test_closing_twice_deletes_only_once(self) -> None:
         client = FakeClient()
         sink = SlackProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
@@ -299,7 +299,7 @@ class TestSlackProgressSink:
         sink.close()
         assert len(client.deleted) == 1
 
-    def test_열지_못했으면_갱신도_삭제도_하지_않는다(self) -> None:
+    def test_if_could_not_open_neither_updates_nor_deletes(self) -> None:
         client = FakeClient()
         sink = SlackProgressSink(client, "C1", "1.0")
         sink.append([IDLE_TEXT])
@@ -319,7 +319,7 @@ def _bullets(card: dict[str, Any]) -> list[str]:
 
 
 class TestSlackTaskCardProgressSink:
-    def test_한_카드를_올리고_제목에_지금_단계를_넣는다(self) -> None:
+    def test_posts_one_card_and_puts_the_current_step_in_the_title(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0", "이카리 신지")
         sink.open(START_TEXT)
@@ -333,7 +333,7 @@ class TestSlackTaskCardProgressSink:
         assert card["title"] == "명령 실행 중"
         assert _bullets(card) == [START_TEXT, "파일 읽는 중", "명령 실행 중"]
 
-    def test_고쳐_써도_같은_task_id_를_쓴다(self) -> None:
+    def test_rewriting_keeps_same_task_id(self) -> None:
         # A changed task_id makes Slack treat it as a different task.
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
@@ -343,7 +343,7 @@ class TestSlackTaskCardProgressSink:
         ids = {_card_of(call)["task_id"] for call in client.posted + client.updated}
         assert len(ids) == 1
 
-    def test_끝나면_완료_카드로_남긴다(self) -> None:
+    def test_when_finished_it_is_left_as_a_done_card(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
@@ -355,14 +355,14 @@ class TestSlackTaskCardProgressSink:
         assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
         assert client.deleted == []
 
-    def test_남기지_않기로_하면_지운다(self) -> None:
+    def test_deletes_if_decided_not_to_keep(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0", keep_on_close=False)
         sink.open(START_TEXT)
         sink.close()
         assert client.deleted == [{"channel": "C1", "ts": "111.222"}]
 
-    def test_두_번_닫아도_한_번만_마무리한다(self) -> None:
+    def test_closing_twice_finalizes_only_once(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
@@ -370,12 +370,12 @@ class TestSlackTaskCardProgressSink:
         sink.close()
         assert len([c for c in client.updated if _card_of(c)["status"] == "complete"]) == 1
 
-    def test_DM_은_스레드로_달지_않는다(self) -> None:
+    def test_dm_not_attached_as_thread(self) -> None:
         client = FakeClient()
         SlackTaskCardProgressSink(client, "D1", "1.0").open(START_TEXT)
         assert "thread_ts" not in client.posted[0]
 
-    def test_줄이_너무_많아지면_오래된_것부터_버린다(self) -> None:
+    def test_when_there_are_too_many_lines_the_oldest_are_dropped_first(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
         sink.open(START_TEXT)
@@ -384,7 +384,7 @@ class TestSlackTaskCardProgressSink:
         assert len(bullets) == MAX_LINES
         assert START_TEXT not in bullets
 
-    def test_이어받은_여러_줄을_각각의_항목으로_연다(self) -> None:
+    def test_opens_multiple_taken_over_lines_as_separate_items(self) -> None:
         # On fallback, FallbackProgressSink hands over everything shown so far as one string.
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
@@ -393,14 +393,14 @@ class TestSlackTaskCardProgressSink:
         assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
         assert card["title"] == "파일 읽는 중"
 
-    def test_열지_못했으면_갱신도_삭제도_하지_않는다(self) -> None:
+    def test_if_could_not_open_neither_updates_nor_deletes(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0")
         sink.append([IDLE_TEXT])
         sink.close()
         assert client.updated == [] and client.deleted == []
 
-    def test_카드가_거부되면_고쳐_쓰기로_전환한다(self) -> None:
+    def test_card_rejection_switches_to_rewriting(self) -> None:
         client = FakeClient(fail_blocks=True)
         sink = FallbackProgressSink(
             lambda: SlackTaskCardProgressSink(client, "C1", "1.0", "이카리 신지"),
@@ -425,7 +425,7 @@ def _streaming(
 
 
 class TestSlackStreamingProgressSink:
-    def test_시작한_스레드에_새_줄만_덧붙인다(self) -> None:
+    def test_adds_only_new_lines_to_started_thread(self) -> None:
         client = FakeClient()
         sink = SlackStreamingProgressSink(
             client, "C1", "1.0", team_id="T_TEAM", user_id="U_ASK",
@@ -440,14 +440,14 @@ class TestSlackStreamingProgressSink:
             "\n파일 읽는 중", "\n명령 실행 중",
         ]
 
-    def test_DM_은_스트리밍하지_않는다(self) -> None:
+    def test_dm_does_not_stream(self) -> None:
         # chat.startStream requires thread_ts, and a DM has no thread to reply in.
         with pytest.raises(ProgressStreamUnavailable):
             SlackStreamingProgressSink(
                 FakeClient(), "D1", "1.0", team_id="T_TEAM", user_id="U_ASK",
             )
 
-    def test_끝나면_스트림을_닫고_표시를_지운다(self) -> None:
+    def test_when_finished_closes_the_stream_and_clears_the_display_mark(self) -> None:
         client = FakeClient()
         sink = SlackStreamingProgressSink(client, "C1", "1.0", team_id="T_TEAM", user_id="U_ASK")
         sink.open(START_TEXT)
@@ -455,7 +455,7 @@ class TestSlackStreamingProgressSink:
         assert client.stopped == [{"channel": "C1", "ts": "333.444"}]
         assert client.deleted == [{"channel": "C1", "ts": "333.444"}]
 
-    def test_열지_못했으면_덧붙이지도_닫지도_않는다(self) -> None:
+    def test_if_could_not_open_neither_appends_nor_closes(self) -> None:
         client = FakeClient()
         sink = SlackStreamingProgressSink(client, "C1", "1.0", team_id="T_TEAM", user_id="U_ASK")
         sink.append([IDLE_TEXT])
@@ -464,7 +464,7 @@ class TestSlackStreamingProgressSink:
 
 
 class TestFallbackProgressSink:
-    def test_스트리밍이_되면_고쳐_쓰기를_쓰지_않는다(self) -> None:
+    def test_does_not_use_rewrite_when_streaming_works(self) -> None:
         client = FakeClient()
         sink = _streaming(client)
         sink.open(START_TEXT)
@@ -472,7 +472,7 @@ class TestFallbackProgressSink:
         assert len(client.started) == 1
         assert client.posted == [] and client.updated == []
 
-    def test_시작이_거부되면_고쳐_쓰기로_연다(self) -> None:
+    def test_start_rejected_opens_with_rewrite(self) -> None:
         client = FakeClient(fail_stream="start")
         sink = _streaming(client)
         sink.open(START_TEXT)
@@ -481,7 +481,7 @@ class TestFallbackProgressSink:
         assert client.posted[0]["text"] == START_TEXT
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중"
 
-    def test_도중에_거부되면_지금까지_보던_줄을_그대로_다시_낸다(self) -> None:
+    def test_if_rejected_midway_it_re_emits_the_lines_viewed_so_far_as_is(self) -> None:
         client = FakeClient(fail_stream="append")
         sink = _streaming(client)
         sink.open(START_TEXT)
@@ -490,7 +490,7 @@ class TestFallbackProgressSink:
         assert client.stopped == [{"channel": "C1", "ts": "333.444"}]
         assert client.posted[0]["text"] == f"{START_TEXT}\n파일 읽는 중"
 
-    def test_전환한_뒤에는_스트리밍을_다시_시도하지_않는다(self) -> None:
+    def test_after_switching_streaming_is_not_attempted_again(self) -> None:
         client = FakeClient(fail_stream="append")
         sink = _streaming(client)
         sink.open(START_TEXT)
@@ -500,21 +500,21 @@ class TestFallbackProgressSink:
         assert client.appended == []
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중\n명령 실행 중"
 
-    def test_DM_은_처음부터_고쳐_쓰기로_연다(self) -> None:
+    def test_dm_opens_in_rewrite_mode_from_the_start(self) -> None:
         client = FakeClient()
         sink = _streaming(client, channel="D1")
         sink.open(START_TEXT)
         assert client.started == []
         assert client.posted[0]["text"] == START_TEXT
 
-    def test_끝나면_쓰고_있던_표시를_닫는다(self) -> None:
+    def test_when_finished_closes_the_display_mark_in_use(self) -> None:
         client = FakeClient()
         sink = _streaming(client)
         sink.open(START_TEXT)
         sink.close()
         assert client.deleted == [{"channel": "C1", "ts": "333.444"}]
 
-    def test_수신자_팀과_사용자를_함께_보낸다(self) -> None:
+    def test_sends_recipient_team_and_user_together(self) -> None:
         # Slack rejects the call with missing_recipient_* unless both are sent.
         client = FakeClient()
         sink = _streaming(client)
@@ -522,7 +522,7 @@ class TestFallbackProgressSink:
         assert client.started[0]["recipient_team_id"] == "T_TEAM"
         assert client.started[0]["recipient_user_id"] == "U_ASK"
 
-    def test_수신자를_모르면_요청을_보내지_않고_고쳐_쓰기로_연다(self) -> None:
+    def test_does_not_send_request_when_recipient_unknown_and_opens_with_rewrite(self) -> None:
         # Identity lookup has not finished yet; do not send a call that will be rejected.
         client = FakeClient()
         sink = _streaming(client, team_id="")

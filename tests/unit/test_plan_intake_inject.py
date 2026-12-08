@@ -49,7 +49,7 @@ def on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class TestOff:
-    def test_꺼져_있으면_필드가_있어도_주입_텍스트가_같다(self, tmp_path: Path) -> None:
+    def test_when_off_injected_text_is_the_same_even_with_fields(self, tmp_path: Path) -> None:
         plain, rich = _call(tmp_path, "a"), _call(tmp_path, "b")
         _write(plain, **FULL)
         _write(rich, **FULL, **INTAKE)
@@ -57,12 +57,12 @@ class TestOff:
         assert verdict == "inject"
         assert pg.decide(rich) == ("inject", base)
 
-    def test_꺼져_있으면_short_는_주입하지_않는다(self, tmp_path: Path) -> None:
+    def test_when_off_short_is_not_injected(self, tmp_path: Path) -> None:
         call = _call(tmp_path)
         _write(call, **SHORT, **INTAKE)
         assert pg.decide(call) == ("short", "")
 
-    def test_표지_파일은_비어_있다(self, tmp_path: Path) -> None:
+    def test_sentinel_file_is_empty(self, tmp_path: Path) -> None:
         call = _call(tmp_path)
         _write(call, **FULL, **INTAKE)
         pg.decide(call)
@@ -70,7 +70,7 @@ class TestOff:
 
 
 class TestOn:
-    def test_전체_주입에_세_항목이_붙고_작업_순서는_그대로다(self, tmp_path: Path, on: None) -> None:
+    def test_whole_injection_adds_three_items_and_keeps_the_job_order(self, tmp_path: Path, on: None) -> None:
         call = _call(tmp_path)
         _write(call, **FULL, **INTAKE)
         verdict, text = pg.decide(call)
@@ -81,7 +81,7 @@ class TestOn:
         assert "1. 기온 수치가 있다 (확인 : 웹 조회)" in text and "조회해 확정한다" in text
         assert text.endswith(pg.INJECT_TAIL_END)
 
-    def test_짧은_계획도_checks_가_있으면_간략_주입한다(self, tmp_path: Path, on: None) -> None:
+    def test_a_short_plan_with_checks_gets_a_brief_injection(self, tmp_path: Path, on: None) -> None:
         call = _call(tmp_path)
         _write(call, **SHORT, **INTAKE)
         verdict, text = pg.decide(call)
@@ -91,12 +91,12 @@ class TestOn:
         assert text.endswith(pg.INJECT_TAIL_END)
         assert pg.decide(call) == ("already", "")
 
-    def test_기대_결과만_있어도_간략_주입한다(self, tmp_path: Path, on: None) -> None:
+    def test_injects_briefly_even_with_only_expected_result(self, tmp_path: Path, on: None) -> None:
         call = _call(tmp_path)
         _write(call, **SHORT, expected_output="표")
         assert pg.decide(call)[0] == "inject"
 
-    def test_가정만_있으면_주입하지_않는다(self, tmp_path: Path, on: None) -> None:
+    def test_with_only_assumptions_it_does_not_inject(self, tmp_path: Path, on: None) -> None:
         call = _call(tmp_path)
         _write(call, **SHORT, assumed=["a"])
         assert pg.decide(call) == ("short", "")
@@ -105,7 +105,7 @@ class TestOn:
         {"expected_output": 3, "checks": "x", "assumed": "y"},
         {"expected_output": " ", "checks": [{"what": "a"}, 5, {"what": 1, "how": 2}], "assumed": [1, ""]},
     ])
-    def test_틀린_필드는_무시한다(self, tmp_path: Path, on: None, bad: dict[str, Any]) -> None:
+    def test_wrong_field_is_ignored(self, tmp_path: Path, on: None, bad: dict[str, Any]) -> None:
         call = _call(tmp_path)
         _write(call, **SHORT, **bad)
         assert pg.decide(call) == ("short", "")
@@ -113,7 +113,7 @@ class TestOn:
         _, text = pg.decide(call)
         assert "기대 결과" not in text and "가정" not in text and "확인 기준" not in text
 
-    def test_표지_파일에_종류를_남긴다(self, tmp_path: Path, on: None) -> None:
+    def test_leaves_the_category_in_the_sentinel_file(self, tmp_path: Path, on: None) -> None:
         full, short = _call(tmp_path, "f"), _call(tmp_path, "q")
         _write(full, **FULL, **INTAKE)
         _write(short, **SHORT, **INTAKE)
@@ -122,7 +122,7 @@ class TestOn:
         assert pg.injected_path(full["transcript_path"]).read_text() == "full"
         assert pg.injected_path(short["transcript_path"]).read_text() == "compact"
 
-    def test_한_번만_주입한다(self, tmp_path: Path, on: None) -> None:
+    def test_injects_only_once(self, tmp_path: Path, on: None) -> None:
         call = _call(tmp_path)
         _write(call, **FULL, **INTAKE)
         pg.decide(call)
@@ -140,12 +140,14 @@ class TestWiring:
     @pytest.mark.parametrize(("intake", "inject", "expected"), [
         (True, True, True), (True, False, False), (False, True, False), (False, False, False),
     ])
-    def test_둘_다_켜졌을_때만_환경에_싣는다(self, tmp_path: Path, intake: bool, inject: bool, expected: bool) -> None:
+    def test_loads_into_the_environment_only_when_both_are_on(
+        self, tmp_path: Path, intake: bool, inject: bool, expected: bool
+    ) -> None:
         env = self._pipeline(tmp_path, intake, inject)._plan_gate_env("owner", None)
         assert (pg.INTAKE_INJECT_ENV in env) is expected
 
-    def test_설정_기본값은_꺼짐이다(self) -> None:
+    def test_config_default_is_turned_off(self) -> None:
         assert RuntimeSettings().plan_intake_inject is False
 
-    def test_엔진_환경_허용목록에_있다(self) -> None:
+    def test_is_in_engine_environment_allowlist(self) -> None:
         assert pg.INTAKE_INJECT_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS

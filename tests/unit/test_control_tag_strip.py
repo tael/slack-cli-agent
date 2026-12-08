@@ -36,7 +36,7 @@ def make_pub(request: pytest.FixtureRequest):
     return _make
 
 
-class Test표식_전수_제거:
+class TestRemoveAllMarkers:
     @pytest.mark.parametrize(
         "tag",
         [
@@ -53,34 +53,34 @@ class Test표식_전수_제거:
             "[[RECIPIENT:BOT:U0ABC123]]",
         ],
     )
-    def test_알려진_표식_단독줄은_모두_떼고_기록한다(self, tag: str) -> None:
+    def test_known_marker_standalone_lines_are_all_stripped_and_recorded(self, tag: str) -> None:
         text, dropped = strip_control_tags(f"앞 문장입니다.\n{tag}\n뒤 문장입니다.")
         assert text == "앞 문장입니다.\n뒤 문장입니다."
         assert dropped == [tag]
 
-    def test_미선언_표식은_unknown_접두로_기록한다(self) -> None:
+    def test_an_undeclared_marker_is_recorded_with_the_unknown_prefix(self) -> None:
         text, dropped = strip_control_tags("본문\n[[깜짝표식]]")
         assert text == "본문"
         assert dropped == ["unknown:[[깜짝표식]]"]
 
-    def test_여러_줄에_걸친_맨끝_WATCH_를_뗀다(self) -> None:
+    def test_strips_trailing_watch_spanning_multiple_lines(self) -> None:
         text, dropped = strip_control_tags("본문입니다.\n\n[[WATCH: 첫 줄\n둘째 줄]]")
         assert text == "본문입니다."
         assert dropped == ["[[WATCH: 첫 줄\n둘째 줄]]"]
 
-    def test_문장_안의_표식과_코드블록은_건드리지_않는다(self) -> None:
+    def test_a_marker_and_code_block_inside_a_sentence_are_not_touched(self) -> None:
         body = "규약은 [[NOWATCH]] 를 붙이는 것이다.\n```\n[[ASK]]\n[[깜짝]]\n```"
         text, dropped = strip_control_tags(body)
         assert text == body
         assert dropped == []
 
-    def test_표식이_없으면_그대로다(self) -> None:
+    def test_unchanged_when_there_is_no_marker(self) -> None:
         assert strip_control_tags("평범한 답") == ("평범한 답", [])
         assert strip_control_tags("") == ("", [])
 
 
-class Test본답변_누출_감사:
-    def test_본문_중간에_남은_알려진_표식은_떼고_control_tag_leak_으로_기록한다(
+class TestMainAnswerLeakAudit:
+    def test_known_marker_left_mid_body_is_stripped_and_recorded_as_control_tag_leak(
         self, tmp_path: Path
     ) -> None:
         pipeline, deps = build_pipeline(
@@ -94,8 +94,8 @@ class Test본답변_누출_감사:
         assert leaks and leaks[0]["tags"] == ["[[WATCH_SUPERSEDED]]"]
 
 
-class Test게시_마지막_관문:
-    def test_다른_경로의_본문도_표식을_떼고_감사에_남긴다(
+class TestPostFinalGate:
+    def test_a_body_from_another_path_also_has_its_marker_stripped_and_is_left_in_the_audit(
         self, make_pub
     ) -> None:
         client = FakeWebClient()
@@ -108,7 +108,7 @@ class Test게시_마지막_관문:
         leaks = [a for a in audit if a["kind"] == "control_tag_leak"]
         assert leaks and leaks[0]["tags"] == ["[[NOWATCH]]"]
 
-    def test_표식만_남은_본문은_게시하지_않고_기록한다(
+    def test_body_with_only_a_marker_is_recorded_not_posted(
         self, make_pub
     ) -> None:
         client = FakeWebClient()
@@ -119,47 +119,47 @@ class Test게시_마지막_관문:
         assert any(a["kind"] == "empty_after_tags" for a in audit)
 
 
-class Test맨끝_WATCH_오삭제_방지:
-    def test_문장_안_WATCH_언급_뒤_본문을_지우지_않는다(self) -> None:
+class TestTrailingWatchAccidentalDeletionPrevention:
+    def test_a_watch_mention_inside_a_sentence_does_not_erase_the_body_after_it(self) -> None:
         body = "감시 결과다.\n태그 예시는 [[WATCH: 배치 끝]] 처럼 쓴다.\n중요한 결론 줄.\n[[NOWATCH]]"
         text, dropped = strip_control_tags(body)
         assert text == "감시 결과다.\n태그 예시는 [[WATCH: 배치 끝]] 처럼 쓴다.\n중요한 결론 줄."
         assert dropped == ["[[NOWATCH]]"]
 
-    def test_닫히지_않은_코드블록_안의_WATCH_는_본문이다(self) -> None:
+    def test_watch_inside_an_unclosed_code_block_is_body(self) -> None:
         body = "본문\n```\n[[WATCH: 예시]]"
         assert strip_control_tags(body) == (body, [])
 
-    def test_코드블록_안_WATCH_예시_뒤_NOWATCH_만_뗀다(self) -> None:
+    def test_only_nowatch_after_watch_example_in_code_block_is_stripped(self) -> None:
         body = "설명\n```\n[[WATCH: 예시\n둘째 줄]]\n```\n[[NOWATCH]]"
         text, dropped = strip_control_tags(body)
         assert text == "설명\n```\n[[WATCH: 예시\n둘째 줄]]\n```"
         assert dropped == ["[[NOWATCH]]"]
 
-    def test_여러_줄_WATCH_뒤에_NOWATCH_가_와도_둘_다_뗀다(self) -> None:
+    def test_nowatch_after_multiline_watch_strips_both(self) -> None:
         text, dropped = strip_control_tags("본문입니다.\n[[WATCH: 첫 줄\n둘째 줄]]\n[[NOWATCH]]")
         assert text == "본문입니다."
         assert sorted(dropped) == sorted(["[[NOWATCH]]", "[[WATCH: 첫 줄\n둘째 줄]]"])
 
-    def test_결론과_같은_줄_맨끝_WATCH_도_뗀다(self) -> None:
+    def test_trailing_watch_on_same_line_as_conclusion_is_stripped_too(self) -> None:
         text, dropped = strip_control_tags("결론이다. [[WATCH: 배치 끝]]")
         assert text == "결론이다."
         assert dropped == ["[[WATCH: 배치 끝]]"]
 
-    def test_같은_줄_맨끝_WATCH_앞의_문장_속_언급은_남긴다(self) -> None:
+    def test_same_line_mention_inside_sentence_before_trailing_watch_is_kept(self) -> None:
         body = "예시는 [[WATCH: 가]] 처럼 쓴다.\n결론이다. [[WATCH@2026-11-10: 나\n둘째 줄]]"
         text, dropped = strip_control_tags(body)
         assert text == "예시는 [[WATCH: 가]] 처럼 쓴다.\n결론이다."
         assert dropped == ["[[WATCH@2026-11-10: 나\n둘째 줄]]"]
 
-    def test_같은_줄_맨끝_WATCH_와_NOWATCH_줄이_함께_와도_뗀다(self) -> None:
+    def test_same_line_trailing_watch_and_nowatch_lines_together_are_stripped(self) -> None:
         text, dropped = strip_control_tags("결론이다. [[WATCH: 배치 끝]]\n[[NOWATCH]]")
         assert text == "결론이다."
         assert sorted(dropped) == sorted(["[[NOWATCH]]", "[[WATCH: 배치 끝]]"])
 
 
-class Test게시_관문_감사_종류:
-    def test_미선언_표식은_unknown_tag_로_기록한다(
+class TestPostGateAuditKinds:
+    def test_an_undeclared_marker_is_recorded_as_unknown_tag(
         self, make_pub
     ) -> None:
         client = FakeWebClient()
@@ -171,7 +171,7 @@ class Test게시_관문_감사_종류:
         assert kinds["control_tag_leak"] == ["[[NOWATCH]]"]
         assert kinds["unknown_tag"] == ["unknown:[[깜짝표식]]"]
 
-    def test_보고서가_인용부호나_코드블록으로_인용한_표식은_남긴다(
+    def test_a_marker_quoted_by_the_report_in_quotation_marks_or_a_code_block_is_kept(
         self, make_pub
     ) -> None:
         client = FakeWebClient()

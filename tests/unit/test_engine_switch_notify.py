@@ -12,8 +12,8 @@ from test_engine import (
     RecordingEngine,
     codex_profile,
     named,
+    pass_policy,
     request,
-    통과정책,
 )
 
 from slack_cli_agent.engine.base import EngineResponse
@@ -38,7 +38,7 @@ def _resp(**over: Any) -> EngineResponse:
 
 
 class TestSwitchDmBody:
-    def test_한도_전환은_사유_시각_확인결과를_담는다(self) -> None:
+    def test_limit_switch_carries_reason_clock_time_and_confirmation_result(self) -> None:
         body = switch_dm_body(
             bot_name="구치파치", from_engine="codex", to_engine="claude",
             reason=USAGE_LIMIT_REASON, detail="weekly limit · resets 3am",
@@ -51,7 +51,7 @@ class TestSwitchDmBody:
         assert "전환 확인 : claude 가 응답합니다" in body
         assert "엔진 승인" in body and "엔진 거부" in body
 
-    def test_로그인_만료_전환은_다른_사유를_쓴다(self) -> None:
+    def test_the_login_expiry_transition_uses_a_different_reason(self) -> None:
         body = switch_dm_body(
             bot_name="구치파치", from_engine="codex", to_engine="claude",
             reason=AUTH_FAILURE_REASON, detail="", probe_ok=True,
@@ -60,7 +60,7 @@ class TestSwitchDmBody:
         assert "로그인 만료" in body
         assert "구독 한도 소진" not in body
 
-    def test_확인_실패면_대체도_못_쓴다고_알린다(self) -> None:
+    def test_reports_that_the_substitute_cannot_be_used_either_if_confirmation_fails(self) -> None:
         body = switch_dm_body(
             bot_name="구치파치", from_engine="codex", to_engine="claude",
             reason=USAGE_LIMIT_REASON, detail="limit", probe_ok=False,
@@ -69,7 +69,7 @@ class TestSwitchDmBody:
         assert "전환 확인 실패 : 연결 거부" in body
         assert "엔진 승인" not in body
 
-    def test_복귀_DM_은_되돌렸다고_알린다(self) -> None:
+    def test_return_dm_says_it_was_reverted(self) -> None:
         body = recovery_dm_body(
             bot_name="구치파치", primary_engine="codex", recovered_at=1_700_000_000.0,
         )
@@ -101,7 +101,7 @@ def _fallback(tmp_path: Path, *, primary_response=None, secondary_response=None,
     def fake_subprocess(cmd, cwd, timeout, env=None):
         return FakeCompleted(stdout="", returncode=0)
 
-    runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=통과정책())
+    runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
     kwargs: dict[str, Any] = {}
     if notify is not None:
         kwargs["notify"] = notify
@@ -116,7 +116,7 @@ class TestSwitchNotifyWiring:
         return _resp(ok=False, body="한도 소진", failure_reason=USAGE_LIMIT_REASON,
                      user_facing=True)
 
-    def test_한도_전환_시작시_소유자에게_DM_이_자동_발송된다(self, tmp_path: Path) -> None:
+    def test_dm_is_sent_automatically_to_the_owner_when_limit_switching_starts(self, tmp_path: Path) -> None:
         notifier = _Notifier()
         probe = _resp(ok=True, body="OK")
         fallback, _p, _s, switcher = _fallback(
@@ -130,14 +130,14 @@ class TestSwitchNotifyWiring:
         assert "실행기를 claude 로 바꿨습니다" in notifier.sent[0]
         assert "전환 확인 : claude 가 응답합니다" in notifier.sent[0]
 
-    def test_notify_없으면_전환은_되고_발송만_생략된다(self, tmp_path: Path) -> None:
+    def test_without_notify_the_switch_happens_and_only_the_send_is_omitted(self, tmp_path: Path) -> None:
         probe = _resp(ok=True, body="OK")
         fallback, _p, _s, switcher = _fallback(
             tmp_path, primary_response=self._limit_primary(), secondary_response=probe)
         fallback.run(request())
         assert switcher.is_switched() is True
 
-    def test_DM_발송_예외는_전환을_막지_않는다(self, tmp_path: Path) -> None:
+    def test_dm_send_exception_does_not_block_switch(self, tmp_path: Path) -> None:
         notifier = _Notifier(fail=True)
         probe = _resp(ok=True, body="OK")
         fallback, _p, _s, switcher = _fallback(
@@ -146,7 +146,7 @@ class TestSwitchNotifyWiring:
         fallback.run(request())
         assert switcher.is_switched() is True
 
-    def test_복귀시_되돌림_DM_이_발송된다(self, tmp_path: Path) -> None:
+    def test_revert_dm_is_sent_on_return(self, tmp_path: Path) -> None:
         notifier = _Notifier()
         recovered = _resp(ok=True, body="다시 됩니다")
         fallback, _p, _s, switcher = _fallback(

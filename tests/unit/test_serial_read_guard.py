@@ -79,7 +79,7 @@ def run_guard(
 
 
 class TestSerialReadGuardHook:
-    def test_단건_조회_4번_뒤_조회는_거부한다(self, tmp_path: Path) -> None:
+    def test_a_lookup_after_four_single_lookups_is_rejected(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_singles(4), _assistant("m4", ("t4", "Grep", {"pattern": "x"}))])
         result, proc = run_guard(path, "t4", "Grep", {"pattern": "x"})
@@ -91,20 +91,20 @@ class TestSerialReadGuardHook:
         assert "한 응답에 함께 불러라" in out["permissionDecisionReason"]
         assert "같은 호출을 그대로 다시 불러라" in out["permissionDecisionReason"]
 
-    def test_현재_줄이_아직_기록되지_않아도_거부한다(self, tmp_path: Path) -> None:
+    def test_rejects_even_if_the_current_line_is_not_yet_recorded(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_singles(4)])
         result, _ = run_guard(path, "t4", "Read", {"file_path": "/z"})
         assert result is not None
 
-    def test_단건_조회_3번이면_통과한다(self, tmp_path: Path) -> None:
+    def test_three_single_lookups_pass(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_singles(3), _assistant("m3", ("t3", "Read", {"file_path": "/z"}))])
         result, proc = run_guard(path, "t3", "Read", {"file_path": "/z"})
         assert proc.returncode == 0
         assert result is None
 
-    def test_쓰기_도구는_막지_않는다(self, tmp_path: Path) -> None:
+    def test_write_tools_are_not_blocked(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_singles(6)])
         result, _ = run_guard(path, "tx", "Edit", {"file_path": "/a"})
@@ -112,7 +112,7 @@ class TestSerialReadGuardHook:
         result, _ = run_guard(path, "tx", "Bash", {"command": "git push origin main"})
         assert result is None
 
-    def test_거부된_호출을_그대로_다시_부르면_통과한다(self, tmp_path: Path) -> None:
+    def test_calling_rejected_call_again_as_is_passes(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         records = [
             _human(), *_singles(4),
@@ -123,7 +123,7 @@ class TestSerialReadGuardHook:
         result, _ = run_guard(path, "t5", "Grep", {"pattern": "x"})
         assert result is None
 
-    def test_전사의_훅_거부_접두가_붙어도_재호출을_통과시킨다(self, tmp_path: Path) -> None:
+    def test_a_hook_rejection_prefix_in_the_transcript_still_lets_the_recall_pass(self, tmp_path: Path) -> None:
         # claude 2.1.321 records a denial as "PreToolUse:<tool> hook error: <reason>".
         path = tmp_path / "t.jsonl"
         records = [
@@ -136,7 +136,7 @@ class TestSerialReadGuardHook:
         result, _ = run_guard(path, "t5", "Grep", {"pattern": "x"})
         assert result is None
 
-    def test_거부_뒤에는_다시_센다(self, tmp_path: Path) -> None:
+    def test_counts_again_after_rejection(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         records = [
             _human(), *_singles(4),
@@ -153,7 +153,7 @@ class TestSerialReadGuardHook:
         result, _ = run_guard(path, "t10", "Read", {"file_path": "/q"})
         assert result is not None
 
-    def test_같은_응답에_형제_호출이_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_when_same_response_has_sibling_calls(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [
             _human(), *_singles(4),
@@ -163,7 +163,7 @@ class TestSerialReadGuardHook:
         result, _ = run_guard(path, "t4", "Read", {"file_path": "/a"})
         assert result is None
 
-    def test_대기_중에_형제_호출이_기록되면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_if_a_sibling_call_is_recorded_during_the_standby(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         records = [_human(), *_singles(4), _assistant("m4", ("t4", "Read", {"file_path": "/a"}))]
         _write(path, records)
@@ -179,13 +179,13 @@ class TestSerialReadGuardHook:
         writer.join()
         assert result is None
 
-    def test_새_요청이면_센_것을_버린다(self, tmp_path: Path) -> None:
+    def test_discards_counted_ones_if_new_request(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_singles(4), _human("다음 일"), *_singles(1, start=10)])
         result, _ = run_guard(path, "t11", "Read", {"file_path": "/z"})
         assert result is None
 
-    def test_N_을_환경변수로_바꾸고_0_이면_끈다(self, tmp_path: Path) -> None:
+    def test_n_changed_via_env_and_0_turns_it_off(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_singles(4)])
         result, _ = run_guard(path, "t4", "Read", {"file_path": "/z"}, {"SERIAL_READ_RUN": "6"})
@@ -195,20 +195,20 @@ class TestSerialReadGuardHook:
         result, _ = run_guard(path, "t4", "Read", {"file_path": "/z"}, {"SERIAL_READ_RUN": "3"})
         assert result is not None
 
-    def test_대화록이_없어도_실패하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_fail_even_without_a_transcript(self, tmp_path: Path) -> None:
         result, proc = run_guard(tmp_path / "없음.jsonl", "t1", "Read", {"file_path": "/a"})
         assert proc.returncode == 0
         assert result is None
 
 
 class TestJudge:
-    def test_기본값은_단건_조회_9번이다(self) -> None:
+    def test_default_value_is_9_single_lookups(self) -> None:
         responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(9)]
         assert srg.DEFAULT_RUN == 9
         assert srg.judge(responses[:8], "x", "Read", {}) == ("short_run", 8)
         assert srg.judge(responses, "x", "Read", {}) == ("deny", 9)
 
-    def test_묶음_응답이_끼면_끊긴다(self) -> None:
+    def test_when_a_bundle_response_intervenes_it_is_cut(self) -> None:
         responses = [
             Response("a", [Use("1", "Read", {})]),
             Response("b", [Use("2", "Read", {}), Use("3", "Grep", {})]),
@@ -216,30 +216,30 @@ class TestJudge:
         ]
         assert srg.judge(responses, "x", "Read", {}, 4) == ("short_run", 3)
 
-    def test_여러_조회를_한_Bash_에_묶은_호출은_통과하고_연속을_끊는다(self) -> None:
+    def test_call_bundling_several_lookups_in_one_bash_passes_and_breaks_the_streak(self) -> None:
         bundled = {"command": "cd /r; grep -n x a.py; sed -n 1,40p b.py"}
         singles = [Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(6)]
         assert srg.judge(singles, "x", "Bash", bundled) == ("batched", 0)
         chain = [Response(f"b{i}", [Use(f"b{i}", "Bash", bundled)]) for i in range(7)]
         assert srg.judge(chain, "x", "Read", {}) == ("short_run", 0)
 
-    def test_파이프와_cd_만_붙은_Bash_는_단건으로_센다(self) -> None:
+    def test_bash_with_only_pipe_and_cd_attached_counts_as_single_item(self) -> None:
         single = {"command": "cd /r && grep -rn x . 2>&1 | head -20"}
         responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", single)]) for i in range(9)]
         assert srg.judge(responses, "x", "Bash", single) == ("deny", 9)
 
-    def test_준비_명령만_덧붙인_Bash_로는_연속을_끊지_못한다(self) -> None:
+    def test_a_bash_with_only_a_preparation_command_appended_does_not_break_the_streak(self) -> None:
         padded = {"command": "[ -f a ] && cat a; pwd; cat a # x; y"}
         responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", padded)]) for i in range(9)]
         assert srg.judge(responses, "x", "Bash", padded) == ("deny", 9)
         assert srg.judge(responses, "x", "Read", {}) == ("deny", 9)
 
-    def test_tool_use_id_가_없으면_마지막_같은_호출을_자기로_본다(self) -> None:
+    def test_without_tool_use_id_the_last_same_call_is_taken_as_itself(self) -> None:
         responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {"p": i})]) for i in range(5)]
         assert srg.judge(responses, None, "Read", {"p": 4}, 4) == ("deny", 4)
 
 
-def test_엔진_설정에_모든_도구용_가드로_실린다() -> None:
+def test_loaded_into_engine_config_as_guard_for_all_tools() -> None:
     from slack_cli_agent.guard.pretool import dispatch
 
     groups = guard_hook_settings()["hooks"]["PreToolUse"]

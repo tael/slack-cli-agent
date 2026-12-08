@@ -45,31 +45,31 @@ def _ctx(**overrides: object) -> CompositionContext:
 
 class TestFlowSection:
     @pytest.mark.parametrize("tier", ["owner_trusted", "owner", "delegated", "operator", "operator_full"])
-    def test_Agent_가_열린_티어에_들어간다(self, tier: str) -> None:
+    def test_agent_included_in_opened_tier(self, tier: str) -> None:
         assert FlowSection().applies_to(_ctx(turn_tier=tier)) is True
 
     @pytest.mark.parametrize("tier", ["read", "bot", "airflow", "readonly", ""])
-    def test_Agent_가_닫힌_티어에는_없다(self, tier: str) -> None:
+    def test_agent_absent_in_closed_tier(self, tier: str) -> None:
         assert FlowSection().applies_to(_ctx(turn_tier=tier)) is False
 
     @pytest.mark.parametrize("flag", ["postmortem", "debug_trace", "format_review", "watch_check"])
-    def test_돌아보는_턴에는_없다(self, flag: str) -> None:
+    def test_absent_in_the_review_turn(self, flag: str) -> None:
         assert FlowSection().applies_to(_ctx(**{flag: True})) is False
 
-    def test_잡담_채널에는_없다(self) -> None:
+    def test_not_in_chat_channel(self) -> None:
         assert FlowSection().applies_to(_ctx(chat_level="active")) is False
         assert FlowSection().applies_to(_ctx(channel_mode="chat")) is False
 
-    def test_프로필이_끄면_없다(self) -> None:
+    def test_absent_when_the_profile_turns_it_off(self) -> None:
         assert FlowSection(enabled=False).applies_to(_ctx()) is False
 
-    def test_프로필_설정_기본값은_켬이다(self) -> None:
+    def test_profile_config_default_is_on(self) -> None:
         settings = RuntimeSettings()
         assert settings.plan_flow is True
         assert settings.plan_gate_responses == 3
         assert RuntimeSettings().override({"plan_flow": False}).plan_flow is False
 
-    def test_다섯_단계와_계획_형식과_위임을_담는다(self) -> None:
+    def test_contains_five_steps_plan_form_and_delegation(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
         for word in (
             "1. 재해석", "2. 플랜과 도구 결정", "3. 병렬 실행", "4. 결과 검증", "5. 응답 검증",
@@ -84,10 +84,10 @@ class TestFlowSection:
         for item in ("범위", "목표", "금지 조건", "반환 형식"):
             assert item in text
 
-    def test_60줄_이하다(self) -> None:
+    def test_60_lines_or_fewer(self) -> None:
         assert len(FlowSection().render(_ctx(delegation=True)).splitlines()) <= 60
 
-    def test_티어_집합과_판정이_같다(self) -> None:
+    def test_tier_set_and_verdict_are_the_same(self) -> None:
         assert {"owner", "operator", "delegated"} <= set(FLOW_TIERS)
         assert flow_applies("owner", chat=False) is True
         assert flow_applies("owner", chat=True) is False
@@ -112,20 +112,20 @@ def _cli_result(plan: dict[str, Any] | None, **extra: Any) -> str:
 
 
 class TestPlannerParse:
-    def test_정상_출력에서_계획을_꺼낸다(self) -> None:
+    def test_the_plan_is_extracted_from_normal_output(self) -> None:
         status, plan = ps.parse(_cli_result(_PLAN))
         assert status == "ok" and plan is not None
         assert [b["goal"] for b in plan["branches"]] == ["어제 주문 수", "상점 목록"]
 
-    def test_깨진_출력은_bad_output_이다(self) -> None:
+    def test_broken_output_is_bad_output(self) -> None:
         assert ps.parse("not json") == ("bad_output", None)
         assert ps.parse(_cli_result({"type": "모름", "branches": []})) == ("bad_output", None)
         assert ps.parse(_cli_result(None)) == ("bad_output", None)
 
-    def test_CLI_오류는_error_cli_다(self) -> None:
+    def test_cli_error_is_error_cli(self) -> None:
         assert ps.parse(json.dumps({"is_error": True}))[0] == "error:cli"
 
-    def test_이벤트_배열_출력에서도_계획을_꺼낸다(self) -> None:
+    def test_extracts_plan_also_from_event_array_output(self) -> None:
         # Operator settings with verbose: true survive even --setting-sources "", so the CLI emits an event array.
         result = json.loads(_cli_result(_PLAN))
         events = [{"type": "system", "subtype": "init"}, {"type": "assistant"}, {"type": "result", **result}]
@@ -133,10 +133,10 @@ class TestPlannerParse:
         assert status == "ok" and plan is not None
         assert plan["type"] == "branch"
 
-    def test_result_이벤트가_없는_배열은_bad_output_이다(self) -> None:
+    def test_array_without_result_event_is_bad_output(self) -> None:
         assert ps.parse(json.dumps([{"type": "system"}])) == ("bad_output", None)
 
-    def test_배열_안의_CLI_오류는_error_cli_다(self) -> None:
+    def test_a_cli_error_inside_an_array_is_error_cli(self) -> None:
         assert ps.parse(json.dumps([{"type": "result", "is_error": True}]))[0] == "error:cli"
 
 
@@ -146,7 +146,7 @@ class TestPlannerRun:
         ps.prompt_path(transcript).write_text("요청", encoding="utf-8")
         return transcript
 
-    def test_성공하면_계획_파일에_ok_로_쓴다(self, tmp_path: Path) -> None:
+    def test_success_writes_ok_in_plan_file(self, tmp_path: Path) -> None:
         transcript = self._prepare(tmp_path)
         ok = subprocess.CompletedProcess([], 0, _cli_result(_PLAN), "")
         record = ps.run(transcript, caller=lambda *_: ok)
@@ -155,7 +155,7 @@ class TestPlannerRun:
         assert saved["type"] == "branch" and len(saved["branches"]) == 2
         assert not ps.prompt_path(transcript).exists()
 
-    def test_시간_초과는_timeout_으로_남기고_계획을_만들지_않는다(self, tmp_path: Path) -> None:
+    def test_timeout_is_left_as_timeout_and_no_plan_is_made(self, tmp_path: Path) -> None:
         transcript = self._prepare(tmp_path)
 
         def slow(*_: Any) -> Any:
@@ -165,14 +165,14 @@ class TestPlannerRun:
         assert record["status"] == "timeout"
         assert "branches" not in json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
 
-    def test_깨진_JSON_은_bad_output_으로_남긴다(self, tmp_path: Path) -> None:
+    def test_broken_json_is_left_as_bad_output(self, tmp_path: Path) -> None:
         transcript = self._prepare(tmp_path)
         bad = subprocess.CompletedProcess([], 0, "{oops", "")
         assert ps.run(transcript, caller=lambda *_: bad)["status"] == "bad_output"
 
     @pytest.mark.parametrize("text", ["서버 부하 관점으로 5why", "5 Why 로 봐줘", "장애 부검해줘",
                                       "근본 원인 찾아", "재발방지 대책", "RCA 정리"])
-    def test_원인_분석_요청이_short_면_한_번_더_묻는다(self, tmp_path: Path, text: str) -> None:
+    def test_cause_analysis_request_that_is_short_asks_once_more(self, tmp_path: Path, text: str) -> None:
         transcript = str(tmp_path / "s.jsonl")
         ps.prompt_path(transcript).write_text(text, encoding="utf-8")
         short = subprocess.CompletedProcess([], 0, _cli_result({"type": "short", "branches": []}), "")
@@ -187,14 +187,14 @@ class TestPlannerRun:
         assert len(prompts) == 2 and ps.RCA_RETRY_NOTE in prompts[1]
         assert record["type"] == "branch" and record["rca_retry"] is True
 
-    def test_원인_분석이_아닌_short_는_다시_묻지_않는다(self, tmp_path: Path) -> None:
+    def test_non_cause_analysis_short_is_not_asked_again(self, tmp_path: Path) -> None:
         transcript = self._prepare(tmp_path)
         short = subprocess.CompletedProcess([], 0, _cli_result({"type": "short", "branches": []}), "")
         calls: list[str] = []
         record = ps.run(transcript, caller=lambda p, *_: calls.append(p) or short)
         assert len(calls) == 1 and record["type"] == "short" and "rca_retry" not in record
 
-    def test_planner_지시문이_원인_분석을_short_에서_뺀다(self) -> None:
+    def test_planner_instruction_removes_cause_analysis_from_short(self) -> None:
         assert "5why" in ps.PLANNER_PROMPT and "항상 explore" in ps.PLANNER_PROMPT
 
 
@@ -202,7 +202,7 @@ class TestPlannerStart:
     def _data(self, tmp_path: Path, **extra: Any) -> dict[str, Any]:
         return {"transcript_path": str(tmp_path / "s.jsonl"), "prompt": "조회해 줘", **extra}
 
-    def test_켜진_턴에서_앞_요청_파일을_지우고_분리_실행한다(self, tmp_path: Path, monkeypatch: Any) -> None:
+    def test_enabled_turn_deletes_old_request_files_and_runs_separated(self, tmp_path: Path, monkeypatch: Any) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
         monkeypatch.delenv("SCA_PLAN_NESTED", raising=False)
         monkeypatch.delenv("SCA_VERIFY_NESTED", raising=False)
@@ -219,7 +219,7 @@ class TestPlannerStart:
 
     @pytest.mark.parametrize("env", [{}, {"PLAN_GATE": "0"}, {"PLAN_GATE": "3", "SCA_PLAN_NESTED": "1"},
                                      {"PLAN_GATE": "3", "SCA_VERIFY_NESTED": "1"}])
-    def test_꺼졌거나_중첩_호출이면_실행하지_않는다(self, tmp_path: Path, monkeypatch: Any,
+    def test_does_not_run_when_off_or_on_a_nested_call(self, tmp_path: Path, monkeypatch: Any,
                                        env: dict[str, str]) -> None:
         for key in ("PLAN_GATE", "SCA_PLAN_NESTED", "SCA_VERIFY_NESTED"):
             monkeypatch.delenv(key, raising=False)
@@ -227,7 +227,7 @@ class TestPlannerStart:
             monkeypatch.setenv(key, value)
         assert ps.start(self._data(tmp_path), spawn=lambda *a, **k: pytest.fail("spawned")) != "started"
 
-    def test_훅은_출력_없이_바로_끝난다(self, tmp_path: Path) -> None:
+    def test_hook_ends_right_away_without_output(self, tmp_path: Path) -> None:
         env = {**os.environ, "PYTHONPATH": str(SRC_ROOT), "PLAN_GATE": "0"}
         proc = subprocess.run([sys.executable, str(ps.HOOK_SCRIPT)], input=json.dumps(self._data(tmp_path)),
                               capture_output=True, text=True, env=env, timeout=15)
@@ -246,13 +246,13 @@ class TestPlannerSync:
     def _data(self, tmp_path: Path) -> dict[str, Any]:
         return {"transcript_path": str(tmp_path / "s.jsonl"), "prompt": "조회해 줘"}
 
-    def test_동기_모드는_분리_실행_없이_짧은_제한으로_계획한다(self, tmp_path: Path) -> None:
+    def test_sync_mode_plans_with_a_short_restriction_without_detached_execution(self, tmp_path: Path) -> None:
         seen: list[float] = []
         verdict = ps.start(self._data(tmp_path), spawn=lambda *a, **k: pytest.fail("spawned"),
                            runner=lambda transcript, timeout: seen.append(timeout))
         assert verdict == "sync" and seen == [ps.SYNC_TIMEOUT_SEC]
 
-    def test_훅이_계획을_프롬프트_컨텍스트로_내고_도구_시점_주입을_막는다(
+    def test_hook_emits_the_plan_as_prompt_context_and_blocks_tool_time_injection(
             self, tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
         data = self._data(tmp_path)
 
@@ -267,7 +267,7 @@ class TestPlannerSync:
         assert out["additionalContext"].startswith(pg.INJECT_HEAD)
         assert pg.decide({"transcript_path": data["transcript_path"], "tool_name": "Read"}) == ("already", "")
 
-    def test_단답형_계획이면_아무것도_출력하지_않는다(self, tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
+    def test_a_one_line_answer_plan_outputs_nothing(self, tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
         data = self._data(tmp_path)
         monkeypatch.setattr(ps, "run", lambda transcript, timeout: _write_plan(
             transcript, status="ok", type="short", branches=[]))
@@ -275,7 +275,7 @@ class TestPlannerSync:
         assert ps.main(["plan_start.py"]) == 0
         assert capsys.readouterr().out == ""
 
-    def test_스위치_해석(self) -> None:
+    def test_switch_resolution(self) -> None:
         assert ps.sync_enabled({}) is False
         assert ps.sync_enabled({ps.PLAN_SYNC_ENV: "0"}) is False
         assert ps.sync_enabled({ps.PLAN_SYNC_ENV: "1"}) is True
@@ -294,7 +294,7 @@ class TestPlanGateInject:
     def _call(self, tmp_path: Path, **extra: Any) -> dict[str, Any]:
         return {"transcript_path": str(tmp_path / "s.jsonl"), "tool_use_id": "t1", "tool_name": "Read", **extra}
 
-    def test_계획이_준비되면_한_번만_주입한다(self, tmp_path: Path) -> None:
+    def test_injects_once_when_plan_is_ready(self, tmp_path: Path) -> None:
         call = self._call(tmp_path)
         _write_plan(call["transcript_path"], status="ok", **_PLAN)
         verdict, context = pg.decide(call)
@@ -304,37 +304,37 @@ class TestPlanGateInject:
         assert "훅을 언급하지 않는다" in context
         assert pg.decide(call) == ("already", "")
 
-    def test_계획이_없거나_진행_중이면_아무것도_하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_nothing_when_plan_absent_or_in_progress(self, tmp_path: Path) -> None:
         call = self._call(tmp_path)
         assert pg.decide(call)[0] == "no_plan"
         _write_plan(call["transcript_path"], status="pending")
         assert pg.decide(call)[0] == "pending"
 
-    def test_실패한_계획과_단답형은_주입하지_않는다(self, tmp_path: Path) -> None:
+    def test_failed_plan_and_short_answer_are_not_injected(self, tmp_path: Path) -> None:
         call = self._call(tmp_path)
         _write_plan(call["transcript_path"], status="timeout")
         assert pg.decide(call)[0] == "plan_failed"
         _write_plan(call["transcript_path"], status="ok", type="short", branches=[])
         assert pg.decide(call)[0] == "short"
 
-    def test_오래된_계획은_무시한다(self, tmp_path: Path) -> None:
+    def test_old_plan_is_ignored(self, tmp_path: Path) -> None:
         call = self._call(tmp_path)
         ps.plan_path(call["transcript_path"]).write_text(
             json.dumps({"status": "ok", "finished_at": time.time() - 7200, **_PLAN}), encoding="utf-8")
         assert pg.decide(call)[0] == "no_plan"
 
-    def test_작업자_호출은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_worker_call(self, tmp_path: Path) -> None:
         call = self._call(tmp_path, agent_id="a1")
         _write_plan(call["transcript_path"], status="ok", **_PLAN)
         assert pg.decide(call)[0] == "subagent"
 
-    def test_꺼져_있으면_아무것도_하지_않는다(self, tmp_path: Path, monkeypatch: Any) -> None:
+    def test_when_off_it_does_nothing(self, tmp_path: Path, monkeypatch: Any) -> None:
         monkeypatch.delenv("PLAN_GATE")
         call = self._call(tmp_path)
         _write_plan(call["transcript_path"], status="ok", **_PLAN)
         assert pg.decide(call)[0] == "off"
 
-    def test_환경값_해석(self) -> None:
+    def test_environment_value_resolution(self) -> None:
         assert pg.threshold_from_env({}) == 0
         assert pg.threshold_from_env({"PLAN_GATE": ""}) == 0
         assert pg.threshold_from_env({"PLAN_GATE": "x"}) == 0
@@ -353,7 +353,7 @@ _PARALLEL_PLAN = {
 
 
 class TestPlanGateForceParallel:
-    def test_의존_없는_위임_갈래가_둘_이상이면_호출_형태로_적는다(self) -> None:
+    def test_writes_call_shape_when_two_or_more_independent_delegation_branches(self) -> None:
         text = pg.render(_PARALLEL_PLAN, delegation=True, force_parallel=True)
         assert pg.FORCE_PARALLEL_HEAD in text
         assert 'Agent(subagent_type="lookup", prompt="목표: 환율 / 원천: open.er-api.com / 반환: 수치")' in text
@@ -362,14 +362,14 @@ class TestPlanGateForceParallel:
         assert "목표: 일정" not in text.split(pg.FORCE_PARALLEL_HEAD)[1]
         assert text.endswith(pg.INJECT_TAIL_END)
 
-    def test_위임_갈래가_하나뿐이면_강제_문단을_내지_않는다(self) -> None:
+    def test_no_forced_paragraph_when_only_one_delegation_branch(self) -> None:
         assert pg.FORCE_PARALLEL_HEAD not in pg.render(_PLAN, delegation=True, force_parallel=True)
 
-    def test_스위치나_위임이_꺼져_있으면_강제_문단을_내지_않는다(self) -> None:
+    def test_no_forced_paragraph_when_switch_or_delegation_is_off(self) -> None:
         assert pg.FORCE_PARALLEL_HEAD not in pg.render(_PARALLEL_PLAN, delegation=True, force_parallel=False)
         assert pg.FORCE_PARALLEL_HEAD not in pg.render(_PARALLEL_PLAN, delegation=False, force_parallel=True)
 
-    def test_decide_는_환경값으로_스위치를_읽는다(self, tmp_path: Path, monkeypatch: Any) -> None:
+    def test_decide_reads_switch_from_env_value(self, tmp_path: Path, monkeypatch: Any) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
         monkeypatch.setenv("AGENT_DELEGATION", "1")
         monkeypatch.setenv(pg.FORCE_PARALLEL_ENV, "1")
@@ -378,7 +378,7 @@ class TestPlanGateForceParallel:
         verdict, context = pg.decide(call)
         assert verdict == "inject" and pg.FORCE_PARALLEL_HEAD in context
 
-    def test_환경값_해석(self) -> None:
+    def test_environment_value_resolution(self) -> None:
         assert pg.force_parallel_from_env({}) is False
         assert pg.force_parallel_from_env({pg.FORCE_PARALLEL_ENV: "0"}) is False
         assert pg.force_parallel_from_env({pg.FORCE_PARALLEL_ENV: "1"}) is True
@@ -399,7 +399,7 @@ def _run_hook(transcript: str, env_value: str | None) -> tuple[dict[str, Any] | 
 
 
 class TestPlanGateHook:
-    def test_주입은_additionalContext_로만_내고_거부하지_않는다(self, tmp_path: Path) -> None:
+    def test_injection_is_emitted_only_as_additionalcontext_and_does_not_reject(self, tmp_path: Path) -> None:
         transcript = str(tmp_path / "s.jsonl")
         _write_plan(transcript, status="ok", **_PLAN)
         result, code = _run_hook(transcript, "3")
@@ -409,18 +409,18 @@ class TestPlanGateHook:
         assert "permissionDecision" not in out
         assert out["additionalContext"].startswith(pg.INJECT_HEAD)
 
-    def test_PLAN_GATE_가_없으면_아무것도_하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_nothing_without_plan_gate(self, tmp_path: Path) -> None:
         transcript = str(tmp_path / "s.jsonl")
         _write_plan(transcript, status="ok", **_PLAN)
         assert _run_hook(transcript, None) == (None, 0)
 
-    def test_깨진_입력에도_실패하지_않는다(self) -> None:
+    def test_does_not_fail_on_broken_input(self) -> None:
         proc = subprocess.run([sys.executable, str(pg.HOOK_SCRIPT)], input="not json",
                               capture_output=True, text=True, timeout=15,
                               env={**os.environ, "PLAN_GATE": "3"})
         assert proc.returncode == 0 and proc.stdout == ""
 
-    def test_엔진_기본_훅에_등록된다(self) -> None:
+    def test_registered_in_engine_default_hook(self) -> None:
         from slack_cli_agent.guard.pretool import dispatch
 
         hooks = guard_hook_settings()["hooks"]
@@ -428,14 +428,14 @@ class TestPlanGateHook:
         assert (pg.NAME, pg.__name__, False) in dispatch.ORDER
         assert any("plan_start.py" in h["command"] for g in hooks["UserPromptSubmit"] for h in g["hooks"])
 
-    def test_엔진_환경_허용목록에_있다(self) -> None:
+    def test_is_in_engine_environment_allowlist(self) -> None:
         assert pg.PLAN_GATE_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
         assert ps.PLAN_MODEL_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
 
 
 
 
-def test_연속_조회_거부_문구가_계획_갱신과_위임을_안내한다() -> None:
+def test_consecutive_lookup_rejection_phrase_guides_plan_update_and_delegation() -> None:
     reason = srg.build_reason(6, delegation=True)
     assert reason.startswith(srg.MARKER)
     assert "[계획 갱신]" in reason
@@ -446,26 +446,26 @@ def test_연속_조회_거부_문구가_계획_갱신과_위임을_안내한다(
 
 
 class TestPlanBlockStrip:
-    def test_최종_본문의_계획_블록을_뗀다(self) -> None:
+    def test_strips_plan_block_from_final_body(self) -> None:
         body = "[계획]\n1. 목표 : a / 원천 : b\n2. 목표 : c\n\n결론 : 3건이다."
         text, dropped = strip_control_tags(body)
         assert text == "결론 : 3건이다."
         assert dropped == ["[계획]"]
 
-    def test_계획_갱신_블록도_뗀다(self) -> None:
+    def test_also_strips_plan_update_block(self) -> None:
         text, dropped = strip_plan_blocks("앞 문단\n[계획 갱신]\n- 3. 목표 : x\n뒷 문단")
         assert text == "앞 문단\n뒷 문단"
         assert dropped == ["[계획 갱신]"]
 
-    def test_코드블록_안의_예시는_남긴다(self) -> None:
+    def test_example_in_code_block_is_kept(self) -> None:
         body = "형식 예시\n```\n[계획]\n1. 목표 : x\n```"
         assert strip_control_tags(body) == (body, [])
 
-    def test_문장_속_언급은_남긴다(self) -> None:
+    def test_a_mention_inside_a_sentence_is_kept(self) -> None:
         body = "계획 블록은 `[계획]` 으로 시작한다."
         assert strip_control_tags(body) == (body, [])
 
-    def test_다른_표식과_함께_뗀다(self) -> None:
+    def test_stripped_together_with_other_markers(self) -> None:
         text, dropped = strip_control_tags("[계획]\n1. a\n본문\n[[ASK]]")
         assert text == "본문"
         assert dropped == ["[계획]", "[[ASK]]"]
@@ -481,7 +481,7 @@ class TestPipelinePlanGateEnv:
         pipeline._plan_gate_responses = responses
         return pipeline, deps
 
-    def test_흐름이_적용되는_티어에만_싣는다(self, tmp_path: Path) -> None:
+    def test_carries_only_in_the_tier_where_the_flow_applies(self, tmp_path: Path) -> None:
         from slack_cli_agent.config.channel import ChannelConfig
 
         pipeline, _ = self._pipeline(tmp_path, 3)
@@ -493,12 +493,12 @@ class TestPipelinePlanGateEnv:
         assert pipeline._plan_gate_env("owner", ChannelConfig("C1", chat="active")) == {}
         assert pipeline._plan_gate_env("owner", ChannelConfig("C1", mode="chat")) == {}
 
-    def test_0_이면_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_0_means_not_loaded(self, tmp_path: Path) -> None:
         pipeline, _ = self._pipeline(tmp_path, 0)
         assert pipeline._plan_gate_env("owner", None) == {}
 
     @pytest.mark.parametrize(("user", "expected"), [("UOWNER", True), ("U2", False)])
-    def test_요청_엔진_환경에_반영된다(self, tmp_path: Path, user: str, expected: bool) -> None:
+    def test_reflected_in_request_engine_environment(self, tmp_path: Path, user: str, expected: bool) -> None:
         from test_pipeline import make_ctx
 
         pipeline, deps = self._pipeline(tmp_path, 3)
@@ -508,19 +508,19 @@ class TestPipelinePlanGateEnv:
 
 
 class TestDoneWhen:
-    def test_완료_조건이_안내에_들어가고_대조_지시가_붙는다(self) -> None:
+    def test_done_condition_goes_into_guidance_with_comparison_instruction(self) -> None:
         from slack_cli_agent.guard.pretool import plan_gate
 
         text = plan_gate.render({"type": "branch", "done_when": ["수치 확인", "원천 표기"], "branches": []})
         assert "완료 조건 : 수치 확인 / 원천 표기" in text
         assert "조회해 확정한다" in text
 
-    def test_완료_조건이_없으면_안내가_바뀌지_않는다(self) -> None:
+    def test_no_done_condition_leaves_guidance_unchanged(self) -> None:
         from slack_cli_agent.guard.pretool import plan_gate
 
         text = plan_gate.render({"type": "branch", "branches": []})
         assert "완료 조건" not in text
 
-    def test_schema_에서_done_when_은_선택이다(self) -> None:
+    def test_done_when_is_optional_in_the_schema(self) -> None:
         schema = ps.schema(False)
         assert "done_when" in schema["properties"] and "done_when" not in schema["required"]

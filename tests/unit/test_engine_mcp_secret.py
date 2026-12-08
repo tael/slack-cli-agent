@@ -42,7 +42,7 @@ def _request(workdir: Path) -> EngineRequest:
     )
 
 
-def _주입된_설정(engine_type: str, profile: Profile, workdir: Path) -> str:
+def _injected_settings(engine_type: str, profile: Profile, workdir: Path) -> str:
     engine = _ENGINES[engine_type](profile, RuntimeSettings())
     request = _request(workdir)
     engine.prepare(request)
@@ -54,37 +54,37 @@ def _주입된_설정(engine_type: str, profile: Profile, workdir: Path) -> str:
 
 
 @pytest.mark.parametrize("engine_type", sorted(_ENGINES))
-class TestMCP자격주입:
-    def test_환경변수_표기가_실제_값으로_바뀐다(
+class TestMcpCredentialInjection:
+    def test_environment_variable_notation_is_replaced_by_the_actual_value(
         self, engine_type: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("GH", "진짜값")
-        본문 = _주입된_설정(engine_type, _profile(engine_type, "${env:GH}"), tmp_path)
-        assert "진짜값" in 본문
-        assert "${env:GH}" not in 본문
+        body = _injected_settings(engine_type, _profile(engine_type, "${env:GH}"), tmp_path)
+        assert "진짜값" in body
+        assert "${env:GH}" not in body
 
-    def test_파일_표기가_내용으로_바뀐다(
+    def test_file_notation_is_replaced_by_content(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        비밀 = tmp_path / "토큰"
-        비밀.write_text("파일값\n", encoding="utf-8")
-        본문 = _주입된_설정(engine_type, _profile(engine_type, f"${{file:{비밀}}}"), tmp_path)
-        assert "파일값" in 본문
+        secret = tmp_path / "토큰"
+        secret.write_text("파일값\n", encoding="utf-8")
+        body = _injected_settings(engine_type, _profile(engine_type, f"${{file:{secret}}}"), tmp_path)
+        assert "파일값" in body
 
-    def test_못_찾으면_빈_값을_넘기지_않고_실패한다(
+    def test_when_not_found_it_fails_instead_of_passing_an_empty_value(
         self, engine_type: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An empty token shows up only as an MCP server auth failure, hiding the real cause."""
         monkeypatch.delenv("GH", raising=False)
         with pytest.raises(ConfigError):
-            _주입된_설정(engine_type, _profile(engine_type, "${env:GH}"), tmp_path)
+            _injected_settings(engine_type, _profile(engine_type, "${env:GH}"), tmp_path)
 
-    def test_평범한_값은_그대로_간다(self, engine_type: str, tmp_path: Path) -> None:
-        본문 = _주입된_설정(engine_type, _profile(engine_type, "평문값"), tmp_path)
-        assert "평문값" in 본문
+    def test_ordinary_value_passes_through_unchanged(self, engine_type: str, tmp_path: Path) -> None:
+        body = _injected_settings(engine_type, _profile(engine_type, "평문값"), tmp_path)
+        assert "평문값" in body
 
 
-def test_제미나이_설정_파일에_표기가_남지_않는다(
+def test_no_notation_remains_in_the_gemini_config_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Gemini is the only engine that writes the value to disk, so a leftover placeholder shows there."""
@@ -96,7 +96,7 @@ def test_제미나이_설정_파일에_표기가_남지_않는다(
     assert written["mcpServers"]["깃허브"]["env"] == {"GITHUB_TOKEN": "진짜값"}
 
 
-def _원격프로필(engine_type: str, header_value: str) -> Profile:
+def _remote_profile(engine_type: str, header_value: str) -> Profile:
     return Profile.from_dict({
         "name": "봇",
         "primary_engine": {"type": engine_type, "binary": f"/usr/bin/{engine_type}", "model": "m"},
@@ -109,21 +109,21 @@ def _원격프로필(engine_type: str, header_value: str) -> Profile:
 
 
 @pytest.mark.parametrize("engine_type", sorted(_ENGINES))
-class TestMCP원격헤더:
+class TestMcpRemoteHeaders:
     """Remote MCP auth headers must reach all three engines.
 
     Codex expects them as config.toml `mcp_servers.<name>.http_headers`, not as a `headers` map.
     """
 
-    def test_헤더가_실행_설정에_들어간다(self, engine_type: str, tmp_path: Path) -> None:
-        본문 = _주입된_설정(engine_type, _원격프로필(engine_type, "Bearer 평문값"), tmp_path)
-        assert "Authorization" in 본문
-        assert "Bearer 평문값" in 본문
+    def test_header_goes_into_the_execution_config(self, engine_type: str, tmp_path: Path) -> None:
+        body = _injected_settings(engine_type, _remote_profile(engine_type, "Bearer 평문값"), tmp_path)
+        assert "Authorization" in body
+        assert "Bearer 평문값" in body
 
-    def test_헤더의_표기도_실제_값으로_바뀐다(
+    def test_header_notation_is_also_replaced_by_the_actual_value(
         self, engine_type: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("GH", "진짜토큰")
-        본문 = _주입된_설정(engine_type, _원격프로필(engine_type, "${env:GH}"), tmp_path)
-        assert "진짜토큰" in 본문
-        assert "${env:GH}" not in 본문
+        body = _injected_settings(engine_type, _remote_profile(engine_type, "${env:GH}"), tmp_path)
+        assert "진짜토큰" in body
+        assert "${env:GH}" not in body

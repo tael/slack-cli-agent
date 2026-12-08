@@ -15,7 +15,7 @@ _SRC = str(Path(slack_cli_agent.__file__).resolve().parents[1])
 
 
 class TestThreadSlots:
-    def test_상한을_넘으면_None(self) -> None:
+    def test_none_if_upper_bound_exceeded(self) -> None:
         slots = ThreadSlots(1)
         token = slots.acquire(timeout=0)
         assert token is not None
@@ -25,7 +25,7 @@ class TestThreadSlots:
 
 
 class TestFileSlots:
-    def test_같은_디렉터리를_쓰는_인스턴스끼리_상한을_나눈다(self, tmp_path: Path) -> None:
+    def test_instances_sharing_a_directory_split_the_upper_bound(self, tmp_path: Path) -> None:
         a = FileSlots(tmp_path, 2)
         b = FileSlots(tmp_path, 2)
         first = a.acquire(timeout=0)
@@ -39,7 +39,7 @@ class TestFileSlots:
         b.release(second)
         b.release(third)
 
-    def test_다른_프로세스가_쥔_자리는_못_쓰고_그_프로세스가_끝나면_풀린다(
+    def test_a_slot_held_by_another_process_cannot_be_used_and_is_freed_when_that_process_ends(
         self, tmp_path: Path
     ) -> None:
         holder = subprocess.Popen(
@@ -63,7 +63,7 @@ class TestFileSlots:
             holder.wait(timeout=10)
         assert FileSlots(tmp_path, 1).acquire(timeout=0) is not None
 
-    def test_대기_시간_안에_자리가_안_나면_None(self, tmp_path: Path) -> None:
+    def test_none_if_no_slot_opens_within_the_standby_time(self, tmp_path: Path) -> None:
         clock = [0.0]
         slots = FileSlots(
             tmp_path, 1, clock=lambda: clock[0],

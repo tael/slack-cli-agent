@@ -12,7 +12,7 @@ from test_pipeline import build_pipeline, make_ctx, ok_response
 from slack_cli_agent.session.ports import SessionKey
 
 
-def test_DM은_설정없어도_채널스코프로_세션이_이어진다() -> None:
+def test_dm_session_continues_by_channel_scope_even_without_config() -> None:
     pipeline, parts = build_pipeline(responses=[ok_response(session_id="엔진발급")])
     ctx = make_ctx(channel="D1", user="U1", thread_ts="1700000001.000100")
 
@@ -25,7 +25,7 @@ def test_DM은_설정없어도_채널스코프로_세션이_이어진다() -> No
     assert decision.resume is True
 
 
-def test_DM은_ts가_달라도_같은_세션으로_이어진다() -> None:
+def test_dm_continues_same_session_even_if_ts_differs() -> None:
     pipeline, parts = build_pipeline(
         responses=[ok_response(session_id="엔진발급"), ok_response(session_id="엔진발급")]
     )
@@ -38,7 +38,7 @@ def test_DM은_ts가_달라도_같은_세션으로_이어진다() -> None:
     assert thread_rec is None
 
 
-def test_일반_채널은_여전히_스레드_스코프다() -> None:
+def test_general_channel_is_still_thread_scope() -> None:
     pipeline, parts = build_pipeline(responses=[ok_response(session_id="엔진발급")])
     ctx = make_ctx(channel="C1", user="U1", thread_ts="1700000001.000100")
 

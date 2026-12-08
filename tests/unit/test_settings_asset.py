@@ -31,148 +31,148 @@ assert _SPEC and _SPEC.loader
 install_settings = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(install_settings)
 
-공통 = "settings-claude.json"
-일반 = "settings-claude.general.json"
-소유자 = "settings-claude.owner.json"
-신뢰 = "settings-claude.trusted.json"
-운영자전권 = "settings-claude.operator_full.json"
+common = "settings-claude.json"
+general = "settings-claude.general.json"
+owner = "settings-claude.owner.json"
+trust = "settings-claude.trusted.json"
+operator_full_access = "settings-claude.operator_full.json"
 
-_비차단_덧씌움 = (소유자, 신뢰, 운영자전권)
+_nonblocking_overlay = (owner, trust, operator_full_access)
 
 
-class Test본보기내용:
-    @pytest.mark.parametrize("이름", [공통, 일반, 소유자, 신뢰, 운영자전권])
-    def test_모양_검증을_통과한다(self, 이름: str) -> None:
-        assert isinstance(load_settings_file(_ASSET_DIR / 이름), dict)
+class TestSampleContents:
+    @pytest.mark.parametrize("name", [common, general, owner, trust, operator_full_access])
+    def test_it_passes_the_shape_validation(self, name: str) -> None:
+        assert isinstance(load_settings_file(_ASSET_DIR / name), dict)
 
-    def test_공통_파일에는_도구_전면_차단이_없다(self) -> None:
-        deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
+    def test_common_file_has_no_blanket_tool_block(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / common)["permissions"]["deny"]
         assert not {"Bash", "Edit", "Write", "NotebookEdit"} & set(deny)
 
-    def test_일반_덧씌움은_도구_넷만_막는다(self) -> None:
-        본보기 = load_settings_file(_ASSET_DIR / 일반)
-        assert 본보기 == {
+    def test_general_overlay_blocks_only_four_tools(self) -> None:
+        exemplar = load_settings_file(_ASSET_DIR / general)
+        assert exemplar == {
             "permissions": {"deny": ["Bash", "Edit", "Write", "NotebookEdit", "Read(~/.claude/**)"]}
         }
 
-    @pytest.mark.parametrize("이름", _비차단_덧씌움)
-    def test_도구를_막지_않는_덧씌움은_도구_넷을_안_막는다(self, 이름: str) -> None:
-        본보기 = load_settings_file(_ASSET_DIR / 이름)
-        deny = set((본보기.get("permissions") or {}).get("deny") or [])
+    @pytest.mark.parametrize("name", _nonblocking_overlay)
+    def test_an_overlay_that_does_not_block_tools_does_not_block_the_four_tools(self, name: str) -> None:
+        exemplar = load_settings_file(_ASSET_DIR / name)
+        deny = set((exemplar.get("permissions") or {}).get("deny") or [])
         assert not {"Bash", "Edit", "Write", "NotebookEdit"} & deny
 
-    def test_오너_덧씌움은_자격증명류만_막는다(self) -> None:
-        deny = load_settings_file(_ASSET_DIR / 소유자)["permissions"]["deny"]
-        assert any("Keychain" in 항목 for 항목 in deny)
-        assert any("token" in 항목 for 항목 in deny)
-        assert any("secret" in 항목 for 항목 in deny)
+    def test_owner_overlay_blocks_only_credentials(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / owner)["permissions"]["deny"]
+        assert any("Keychain" in item for item in deny)
+        assert any("token" in item for item in deny)
+        assert any("secret" in item for item in deny)
 
-    def test_신뢰와_운영자전권_덧씌움은_claude_디렉터리만_막는다(self) -> None:
+    def test_trust_and_operator_full_authority_overlay_only_block_claude_directory(self) -> None:
         """Blocking ~/.claude reads in the common layer would also block the owner's session
         records and memory (an overlay cannot remove a deny), so it lives in the non-owner overlays."""
-        for 이름 in (신뢰, 운영자전권):
-            assert load_settings_file(_ASSET_DIR / 이름) == {
+        for name in (trust, operator_full_access):
+            assert load_settings_file(_ASSET_DIR / name) == {
                 "permissions": {"deny": ["Read(~/.claude/**)"]}
             }
 
-    def test_claude_디렉터리는_소유자만_읽고_자격증명은_모두_막는다(self) -> None:
-        공통본 = load_settings_file(_ASSET_DIR / 공통)
-        공통deny = 공통본["permissions"]["deny"]
-        assert "Read(~/.claude/**)" not in 공통deny
-        assert "Read(~/.claude/.credentials.json)" in 공통deny
-        for 이름 in (일반, 신뢰, 운영자전권):
-            합본 = merge_settings(공통본, load_settings_file(_ASSET_DIR / 이름))
-            assert "Read(~/.claude/**)" in 합본["permissions"]["deny"]
-        소유자합본 = merge_settings(공통본, load_settings_file(_ASSET_DIR / 소유자))
-        assert "Read(~/.claude/**)" not in 소유자합본["permissions"]["deny"]
-        assert "Read(~/.claude/.credentials.json)" in 소유자합본["permissions"]["deny"]
+    def test_claude_directory_read_only_by_owner_and_all_credentials_blocked(self) -> None:
+        common_copy = load_settings_file(_ASSET_DIR / common)
+        common_deny = common_copy["permissions"]["deny"]
+        assert "Read(~/.claude/**)" not in common_deny
+        assert "Read(~/.claude/.credentials.json)" in common_deny
+        for name in (general, trust, operator_full_access):
+            merged_copy = merge_settings(common_copy, load_settings_file(_ASSET_DIR / name))
+            assert "Read(~/.claude/**)" in merged_copy["permissions"]["deny"]
+        owner_merged_copy = merge_settings(common_copy, load_settings_file(_ASSET_DIR / owner))
+        assert "Read(~/.claude/**)" not in owner_merged_copy["permissions"]["deny"]
+        assert "Read(~/.claude/.credentials.json)" in owner_merged_copy["permissions"]["deny"]
 
-    def test_훅을_두지_않는다(self) -> None:
-        for 이름 in (공통, 일반, 소유자, 신뢰, 운영자전권):
-            assert "hooks" not in load_settings_file(_ASSET_DIR / 이름)
+    def test_does_not_put_a_hook(self) -> None:
+        for name in (common, general, owner, trust, operator_full_access):
+            assert "hooks" not in load_settings_file(_ASSET_DIR / name)
 
-    def test_조직_고유값이_없다(self) -> None:
-        for 이름 in (공통, 일반, 소유자, 신뢰, 운영자전권):
-            assert "/Users/" not in (_ASSET_DIR / 이름).read_text(encoding="utf-8")
-
-
-class Test권한경로표기:
-    def test_홈_아래는_물결로_적는다(self) -> None:
-        표기 = install_settings.permission_path(Path("/home/u/.shinji"), Path("/home/u"))
-        assert 표기 == "~/.shinji"
-
-    def test_홈_밖은_두겹_빗금_절대경로다(self) -> None:
-        표기 = install_settings.permission_path(Path("/srv/shinji"), Path("/home/u"))
-        assert 표기 == "//srv/shinji"
+    def test_there_are_no_organization_specific_values(self) -> None:
+        for name in (common, general, owner, trust, operator_full_access):
+            assert "/Users/" not in (_ASSET_DIR / name).read_text(encoding="utf-8")
 
 
-class Test설치:
-    def test_상태_디렉터리에_본보기_다섯_개를_만든다(self, tmp_path: Path) -> None:
-        만든것, 건너뛴것 = install_settings.install(tmp_path / ".shinji", home=tmp_path)
-        assert [p.name for p in 만든것] == [공통, 일반, 신뢰, 소유자, 운영자전권]
-        assert 건너뛴것 == []
+class TestPermissionPathNotation:
+    def test_under_home_is_written_with_a_tilde(self) -> None:
+        notation = install_settings.permission_path(Path("/home/u/.shinji"), Path("/home/u"))
+        assert notation == "~/.shinji"
 
-    def test_이미_있는_파일을_덮지_않는다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        (상태 / "engine").mkdir(parents=True)
-        운영물 = 상태 / "engine" / 공통
-        운영물.write_text('{"permissions": {"deny": ["Read(//etc/**)"]}}', encoding="utf-8")
-        만든것, 건너뛴것 = install_settings.install(상태, home=tmp_path)
-        assert 운영물 in 건너뛴것
-        assert 운영물 not in 만든것
-        assert json.loads(운영물.read_text(encoding="utf-8"))["permissions"]["deny"] == [
+    def test_outside_home_is_a_double_slash_absolute_path(self) -> None:
+        notation = install_settings.permission_path(Path("/srv/shinji"), Path("/home/u"))
+        assert notation == "//srv/shinji"
+
+
+class TestInstallation:
+    def test_makes_five_samples_in_state_directory(self, tmp_path: Path) -> None:
+        created_item, skipped_item = install_settings.install(tmp_path / ".shinji", home=tmp_path)
+        assert [p.name for p in created_item] == [common, general, trust, owner, operator_full_access]
+        assert skipped_item == []
+
+    def test_does_not_overwrite_existing_file(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        (state / "engine").mkdir(parents=True)
+        production_files = state / "engine" / common
+        production_files.write_text('{"permissions": {"deny": ["Read(//etc/**)"]}}', encoding="utf-8")
+        created_item, skipped_item = install_settings.install(state, home=tmp_path)
+        assert production_files in skipped_item
+        assert production_files not in created_item
+        assert json.loads(production_files.read_text(encoding="utf-8"))["permissions"]["deny"] == [
             "Read(//etc/**)"
         ]
 
-    def test_자리표시자가_상태_경로로_바뀐다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        deny = load_settings_file(상태 / "engine" / 공통)["permissions"]["deny"]
+    def test_placeholder_becomes_state_path(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        deny = load_settings_file(state / "engine" / common)["permissions"]["deny"]
         assert "Read(~/.shinji/credentials.json)" in deny
-        assert not any(install_settings.PLACEHOLDER in 항목 for 항목 in deny)
+        assert not any(install_settings.PLACEHOLDER in item for item in deny)
 
-    def test_모르는_엔진은_거부한다(self, tmp_path: Path) -> None:
+    def test_an_unknown_engine_is_rejected(self, tmp_path: Path) -> None:
         with pytest.raises(SystemExit):
             install_settings.install(tmp_path / ".shinji", engine="codex", home=tmp_path)
 
 
-class Test합친결과:
-    def test_일반_요청은_도구_넷이_막힌다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        합친것 = merge_settings(
-            load_settings_file(상태 / "engine" / 공통),
-            load_settings_file(상태 / "engine" / 일반),
+class TestMergedResult:
+    def test_general_request_has_four_tools_blocked(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        merged_item = merge_settings(
+            load_settings_file(state / "engine" / common),
+            load_settings_file(state / "engine" / general),
             progress_hook_settings(tmp_path / "progress.log"),
         )
-        권한 = 합친것["permissions"]
-        assert 권한["defaultMode"] == "dontAsk"
-        assert {"Bash", "Edit", "Write", "NotebookEdit"} <= set(권한["deny"])
-        assert "Read(~/.ssh/**)" in 권한["deny"]
-        assert len(합친것["hooks"]["PreToolUse"]) == 1
+        permission = merged_item["permissions"]
+        assert permission["defaultMode"] == "dontAsk"
+        assert {"Bash", "Edit", "Write", "NotebookEdit"} <= set(permission["deny"])
+        assert "Read(~/.ssh/**)" in permission["deny"]
+        assert len(merged_item["hooks"]["PreToolUse"]) == 1
 
-    def test_소유자_요청에는_도구_차단이_없어_도구가_열린다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        덧씌움 = load_settings_file(상태 / "engine" / 소유자)
-        합친것 = merge_settings(load_settings_file(상태 / "engine" / 공통), 덧씌움)
-        assert "Bash" not in 합친것["permissions"]["deny"]
-        assert any("token" in 항목 for 항목 in 합친것["permissions"]["deny"])
+    def test_owner_request_has_no_tool_block_so_tools_are_open(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        overlay = load_settings_file(state / "engine" / owner)
+        merged_item = merge_settings(load_settings_file(state / "engine" / common), overlay)
+        assert "Bash" not in merged_item["permissions"]["deny"]
+        assert any("token" in item for item in merged_item["permissions"]["deny"])
 
-    def test_깨진_운영물은_조용히_넘어가지_않는다(self, tmp_path: Path) -> None:
-        깨진것 = tmp_path / "settings-claude.json"
-        깨진것.write_text('{"permissions": {"deny": {}}}', encoding="utf-8")
+    def test_broken_operational_files_are_not_silently_passed_over(self, tmp_path: Path) -> None:
+        broken_item = tmp_path / "settings-claude.json"
+        broken_item.write_text('{"permissions": {"deny": {}}}', encoding="utf-8")
         with pytest.raises(ConfigError):
-            load_settings_file(깨진것)
+            load_settings_file(broken_item)
 
 
-class Test까다로운_경로:
+class TestTrickyPaths:
     """Placeholders must be substituted per value; splicing into raw text breaks JSON on
     quotes, backslashes and newlines.
     """
 
     @pytest.mark.parametrize(
-        "이름",
+        "name",
         [
             '.shi"nji',
             ".shi\\nji",
@@ -180,137 +180,142 @@ class Test까다로운_경로:
             ".shi nji",
         ],
     )
-    def test_깨지는_글자가_들어도_설치된다(self, tmp_path: Path, 이름: str) -> None:
-        상태 = tmp_path / 이름
-        install_settings.install(상태, home=tmp_path)
-        deny = load_settings_file(상태 / "engine" / 공통)["permissions"]["deny"]
-        assert f"Read(~/{이름}/credentials.json)" in deny
+    def test_installs_even_with_broken_characters_in_it(self, tmp_path: Path, name: str) -> None:
+        state = tmp_path / name
+        install_settings.install(state, home=tmp_path)
+        deny = load_settings_file(state / "engine" / common)["permissions"]["deny"]
+        assert f"Read(~/{name}/credentials.json)" in deny
 
-    def test_상대_경로는_절대_경로로_기록된다(
+    def test_relative_path_is_recorded_as_absolute_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.chdir(tmp_path)
         install_settings.install(Path(".shinji"), home=tmp_path)
-        deny = load_settings_file(tmp_path / ".shinji" / "engine" / 공통)["permissions"]["deny"]
+        deny = load_settings_file(tmp_path / ".shinji" / "engine" / common)["permissions"]["deny"]
         assert "Read(~/.shinji/credentials.json)" in deny
 
 
-class Test어긋남점검:
+class TestMismatchCheck:
     """install() skips existing files, so fixing the template never reaches a running bot;
     check() must report that drift."""
 
-    def test_막_깐_상태는_어긋남이_없다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        assert install_settings.check(상태, home=tmp_path) == []
+    def test_a_freshly_laid_state_has_no_drift(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        assert install_settings.check(state, home=tmp_path) == []
 
-    def test_없는_덧씌움_파일을_보고한다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        (상태 / "engine" / 신뢰).unlink()
-        결과 = install_settings.check(상태, home=tmp_path)
-        assert len(결과) == 1 and 신뢰 in 결과[0] and "파일 없음" in 결과[0]
+    def test_missing_overlay_file_is_reported(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        (state / "engine" / trust).unlink()
+        result = install_settings.check(state, home=tmp_path)
+        assert len(result) == 1 and trust in result[0] and "파일 없음" in result[0]
 
-    def test_본보기에서_뺀_항목이_남으면_보고한다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        공통본 = 상태 / "engine" / 공통
-        문서 = json.loads(공통본.read_text(encoding="utf-8"))
-        문서["permissions"]["deny"].append("Read(~/.claude/**)")
-        공통본.write_text(json.dumps(문서), encoding="utf-8")
-        결과 = install_settings.check(상태, home=tmp_path)
-        assert any("본보기에서 뺀 항목이 남음 Read(~/.claude/**)" in 줄 for 줄 in 결과)
+    def test_reports_if_item_removed_from_sample_remains(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        common_copy = state / "engine" / common
+        document = json.loads(common_copy.read_text(encoding="utf-8"))
+        document["permissions"]["deny"].append("Read(~/.claude/**)")
+        common_copy.write_text(json.dumps(document), encoding="utf-8")
+        result = install_settings.check(state, home=tmp_path)
+        assert any("본보기에서 뺀 항목이 남음 Read(~/.claude/**)" in line_text for line_text in result)
 
-    def test_본보기_항목이_빠지면_보고한다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        일반본 = 상태 / "engine" / 일반
-        일반본.write_text('{"permissions": {"deny": ["Bash", "Edit", "Write", "NotebookEdit"]}}', encoding="utf-8")
-        결과 = install_settings.check(상태, home=tmp_path)
-        assert 결과 == [f"{일반본} : 본보기에 있는데 없음 Read(~/.claude/**)"]
+    def test_reports_if_sample_item_missing(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        general_copy = state / "engine" / general
+        general_copy.write_text(
+            '{"permissions": {"deny": ["Bash", "Edit", "Write", "NotebookEdit"]}}', encoding="utf-8"
+        )
+        result = install_settings.check(state, home=tmp_path)
+        assert result == [f"{general_copy} : 본보기에 있는데 없음 Read(~/.claude/**)"]
 
-    def test_상태경로가_든_뺀_항목도_보고한다(self, tmp_path: Path) -> None:
+    def test_also_reports_removed_item_holding_state_path(self, tmp_path: Path) -> None:
         """If a RETIRED entry contains __STATE__, it must be converted to the deployed notation before comparing;
         otherwise a leftover Read(~/.shinji/engine/**) in the deployed file is missed.
         """
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        공통본 = 상태 / "engine" / 공통
-        문서 = json.loads(공통본.read_text(encoding="utf-8"))
-        문서["permissions"]["deny"].append("Read(~/.shinji/engine/**)")
-        공통본.write_text(json.dumps(문서), encoding="utf-8")
-        결과 = install_settings.check(상태, home=tmp_path)
-        assert any("뺀 항목이 남음 Read(~/.shinji/engine/**)" in 줄 for 줄 in 결과)
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        common_copy = state / "engine" / common
+        document = json.loads(common_copy.read_text(encoding="utf-8"))
+        document["permissions"]["deny"].append("Read(~/.shinji/engine/**)")
+        common_copy.write_text(json.dumps(document), encoding="utf-8")
+        result = install_settings.check(state, home=tmp_path)
+        assert any("뺀 항목이 남음 Read(~/.shinji/engine/**)" in line_text for line_text in result)
 
-    def test_조직이_더한_항목과_더_넓은_항목은_보고하지_않는다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        공통본 = 상태 / "engine" / 공통
-        문서 = json.loads(공통본.read_text(encoding="utf-8"))
-        deny = 문서["permissions"]["deny"]
-        좁은항목 = [항목 for 항목 in deny if 항목.startswith("Read(~/.config/")]
-        문서["permissions"]["deny"] = [항목 for 항목 in deny if 항목 not in 좁은항목]
-        문서["permissions"]["deny"] += ["Read(~/.config/**)", "Read(//srv/company/**)"]
-        공통본.write_text(json.dumps(문서), encoding="utf-8")
-        assert install_settings.check(상태, home=tmp_path) == []
+    def test_items_added_by_the_organization_and_broader_items_are_not_reported(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        common_copy = state / "engine" / common
+        document = json.loads(common_copy.read_text(encoding="utf-8"))
+        deny = document["permissions"]["deny"]
+        narrow_item = [item for item in deny if item.startswith("Read(~/.config/")]
+        document["permissions"]["deny"] = [item for item in deny if item not in narrow_item]
+        document["permissions"]["deny"] += ["Read(~/.config/**)", "Read(//srv/company/**)"]
+        common_copy.write_text(json.dumps(document), encoding="utf-8")
+        assert install_settings.check(state, home=tmp_path) == []
 
 
-class Test엔진디렉터리_읽기:
-    def test_본보기는_엔진_읽기를_통째로_막지_않는다(self) -> None:
-        deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
+class TestEngineDirectoryReading:
+    def test_sample_does_not_block_engine_reading_wholesale(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / common)["permissions"]["deny"]
         assert "Read(__STATE__/engine/**)" not in deny
         assert "Read(__STATE__/engine/*env*)" in deny
         assert "Read(__STATE__/engine/gemini-home/**)" in deny
 
-    def test_엔진_쓰기는_그대로_막는다(self) -> None:
-        deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
+    def test_engine_writes_are_blocked_as_is(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / common)["permissions"]["deny"]
         assert "Write(__STATE__/engine/**)" in deny
         assert "Edit(__STATE__/engine/**)" in deny
 
 
-class Test운영물맞춤:
+class TestOpsArtifactMatch:
     """install() skips existing files, so a template edit does not reach running bots; sync() closes that gap."""
 
-    def _옛운영물(self, tmp_path: Path) -> tuple[Path, Path]:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        공통본 = 상태 / "engine" / 공통
-        문서 = json.loads(공통본.read_text(encoding="utf-8"))
-        deny = [항목 for 항목 in 문서["permissions"]["deny"] if "engine/*env*" not in 항목]
-        deny = [항목 for 항목 in deny if "engine/gemini-home" not in 항목]
-        문서["permissions"]["deny"] = ["Read(~/.shinji/engine/**)", *deny]
-        공통본.write_text(json.dumps(문서, ensure_ascii=False), encoding="utf-8")
-        return 상태, 공통본
+    def _old_production_files(self, tmp_path: Path) -> tuple[Path, Path]:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        common_copy = state / "engine" / common
+        document = json.loads(common_copy.read_text(encoding="utf-8"))
+        deny = [item for item in document["permissions"]["deny"] if "engine/*env*" not in item]
+        deny = [item for item in deny if "engine/gemini-home" not in item]
+        document["permissions"]["deny"] = ["Read(~/.shinji/engine/**)", *deny]
+        common_copy.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+        return state, common_copy
 
-    def test_뺀_항목을_지우고_빠진_항목을_더한다(self, tmp_path: Path) -> None:
-        상태, 공통본 = self._옛운영물(tmp_path)
-        고친것 = install_settings.sync(상태, home=tmp_path)
-        deny = load_settings_file(공통본)["permissions"]["deny"]
+    def test_deletes_removed_items_and_adds_missing_items(self, tmp_path: Path) -> None:
+        state, common_copy = self._old_production_files(tmp_path)
+        fixed_item = install_settings.sync(state, home=tmp_path)
+        deny = load_settings_file(common_copy)["permissions"]["deny"]
         assert "Read(~/.shinji/engine/**)" not in deny
         assert "Read(~/.shinji/engine/*env*)" in deny
         assert "Read(~/.shinji/engine/gemini-home/**)" in deny
         assert "Write(~/.shinji/engine/**)" in deny
-        assert any("뺐다" in 줄 for 줄 in 고친것) and any("더했다" in 줄 for 줄 in 고친것)
-        assert install_settings.check(상태, home=tmp_path) == []
+        assert (
+            any("뺐다" in line_text for line_text in fixed_item)
+            and any("더했다" in line_text for line_text in fixed_item)
+        )
+        assert install_settings.check(state, home=tmp_path) == []
 
-    def test_고치기_전_파일을_남긴다(self, tmp_path: Path) -> None:
-        상태, 공통본 = self._옛운영물(tmp_path)
-        install_settings.sync(상태, home=tmp_path)
-        백업 = 공통본.with_name(공통본.name + ".bak-sync")
-        assert "Read(~/.shinji/engine/**)" in json.loads(백업.read_text(encoding="utf-8"))["permissions"]["deny"]
+    def test_leaves_file_before_fixing(self, tmp_path: Path) -> None:
+        state, common_copy = self._old_production_files(tmp_path)
+        install_settings.sync(state, home=tmp_path)
+        backup = common_copy.with_name(common_copy.name + ".bak-sync")
+        assert "Read(~/.shinji/engine/**)" in json.loads(backup.read_text(encoding="utf-8"))["permissions"]["deny"]
 
-    def test_맞은_운영물은_건드리지_않는다(self, tmp_path: Path) -> None:
-        상태 = tmp_path / ".shinji"
-        install_settings.install(상태, home=tmp_path)
-        before = (상태 / "engine" / 공통).read_text(encoding="utf-8")
-        assert install_settings.sync(상태, home=tmp_path) == []
-        assert (상태 / "engine" / 공통).read_text(encoding="utf-8") == before
-        assert not (상태 / "engine" / (공통 + ".bak-sync")).exists()
+    def test_a_matching_production_file_is_not_touched(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        before = (state / "engine" / common).read_text(encoding="utf-8")
+        assert install_settings.sync(state, home=tmp_path) == []
+        assert (state / "engine" / common).read_text(encoding="utf-8") == before
+        assert not (state / "engine" / (common + ".bak-sync")).exists()
 
-    def test_조직이_더한_항목은_남긴다(self, tmp_path: Path) -> None:
-        상태, 공통본 = self._옛운영물(tmp_path)
-        문서 = json.loads(공통본.read_text(encoding="utf-8"))
-        문서["permissions"]["deny"].append("Read(//srv/company/**)")
-        공통본.write_text(json.dumps(문서, ensure_ascii=False), encoding="utf-8")
-        install_settings.sync(상태, home=tmp_path)
-        assert "Read(//srv/company/**)" in load_settings_file(공통본)["permissions"]["deny"]
+    def test_items_added_by_the_organization_are_kept(self, tmp_path: Path) -> None:
+        state, common_copy = self._old_production_files(tmp_path)
+        document = json.loads(common_copy.read_text(encoding="utf-8"))
+        document["permissions"]["deny"].append("Read(//srv/company/**)")
+        common_copy.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+        install_settings.sync(state, home=tmp_path)
+        assert "Read(//srv/company/**)" in load_settings_file(common_copy)["permissions"]["deny"]

@@ -33,7 +33,7 @@ def _unreadable_common(tmp_path: Path) -> Path:
     return broken
 
 
-def test_공통_파일_읽기가_실패해도_나머지_지식이_실린다(tmp_path: Path) -> None:
+def test_remaining_knowledge_loads_even_if_common_file_read_fails(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     _unreadable_common(tmp_path)
 
@@ -43,7 +43,7 @@ def test_공통_파일_읽기가_실패해도_나머지_지식이_실린다(tmp_
     assert "채널 지식 원문" in text
 
 
-def test_모든_공통_파일이_Errno11이어도_예외가_나가지_않는다(
+def test_even_if_every_common_file_is_errno11_no_exception_escapes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     loader = _loader(tmp_path)
@@ -54,7 +54,7 @@ def test_모든_공통_파일이_Errno11이어도_예외가_나가지_않는다(
     assert isinstance(text, str)
 
 
-def test_못_읽은_파일은_싣지_않은_목록에_경로로_남는다(tmp_path: Path) -> None:
+def test_an_unreadable_file_stays_in_the_not_loaded_list_by_path(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     broken = _unreadable_common(tmp_path)
 

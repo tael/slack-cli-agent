@@ -24,7 +24,7 @@ def write(path: Path, data: dict) -> None:
 
 
 class TestProfileEditorNames:
-    def test_검색_경로에서_찾은_프로필_이름을_정렬해서_돌려준다(self, tmp_path: Path) -> None:
+    def test_returns_profile_names_found_in_search_path_sorted(self, tmp_path: Path) -> None:
         d1 = tmp_path / "a"
         d2 = tmp_path / "b"
         d1.mkdir()
@@ -36,7 +36,7 @@ class TestProfileEditorNames:
 
         assert editor.names() == ["alpha", "zeta"]
 
-    def test_같은_이름이_여러_검색경로에_있으면_한번만_낸다(self, tmp_path: Path) -> None:
+    def test_same_name_in_several_search_paths_is_emitted_once(self, tmp_path: Path) -> None:
         d1 = tmp_path / "a"
         d2 = tmp_path / "b"
         d1.mkdir()
@@ -48,13 +48,13 @@ class TestProfileEditorNames:
 
         assert editor.names() == ["example"]
 
-    def test_검색_경로가_없으면_빈_목록(self, tmp_path: Path) -> None:
+    def test_missing_search_path_gives_empty_list(self, tmp_path: Path) -> None:
         editor = ProfileEditor([tmp_path / "없음"])
 
         assert editor.names() == []
 
 
-    def test_예시_프로필은_목록에서_뺀다(self, tmp_path: Path) -> None:
+    def test_sample_profile_is_left_out_of_list(self, tmp_path: Path) -> None:
         """`*.example.json` are sample files committed to the repo, not real bots, so they
         must not mix into the console bot list."""
         base = tmp_path / "profiles"
@@ -66,7 +66,7 @@ class TestProfileEditorNames:
 
 
 class TestProfileEditorRead:
-    def test_원본_JSON_그대로_돌려준다(self, tmp_path: Path) -> None:
+    def test_returns_source_json_as_is(self, tmp_path: Path) -> None:
         write(tmp_path / "example.json", MINIMAL)
         editor = ProfileEditor([tmp_path])
 
@@ -74,7 +74,7 @@ class TestProfileEditorRead:
 
         assert data == MINIMAL
 
-    def test_없는_이름을_읽으면_예외(self, tmp_path: Path) -> None:
+    def test_reading_missing_name_raises_exception(self, tmp_path: Path) -> None:
         editor = ProfileEditor([tmp_path])
 
         with pytest.raises(ConfigError):
@@ -82,7 +82,7 @@ class TestProfileEditorRead:
 
 
 class TestProfileEditorSave:
-    def test_검증을_통과하면_빈_오류_목록을_돌려주고_파일을_쓴다(self, tmp_path: Path) -> None:
+    def test_passing_validation_returns_empty_error_list_and_writes_file(self, tmp_path: Path) -> None:
         write(tmp_path / "example.json", MINIMAL)
         editor = ProfileEditor([tmp_path])
 
@@ -92,7 +92,7 @@ class TestProfileEditorSave:
         saved = json.loads((tmp_path / "example.json").read_text(encoding="utf-8"))
         assert saved["display_name"] == "새 이름"
 
-    def test_검증에_실패하면_오류_목록을_돌려주고_파일을_안_바꾼다(self, tmp_path: Path) -> None:
+    def test_validation_failure_returns_error_list_and_leaves_file_unchanged(self, tmp_path: Path) -> None:
         path = tmp_path / "example.json"
         write(path, MINIMAL)
         editor = ProfileEditor([tmp_path])
@@ -104,7 +104,7 @@ class TestProfileEditorSave:
         assert errors != []
         assert path.read_text(encoding="utf-8") == before
 
-    def test_구조가_아예_틀린_데이터도_ConfigError_메시지를_오류로_담는다(
+    def test_data_with_entirely_wrong_structure_also_carries_config_error_message_as_error(
         self, tmp_path: Path
     ) -> None:
         path = tmp_path / "example.json"
@@ -117,7 +117,7 @@ class TestProfileEditorSave:
         assert errors != []
         assert path.read_text(encoding="utf-8") == before
 
-    def test_없는_이름은_검색경로_첫번째_디렉터리에_새로_만든다(self, tmp_path: Path) -> None:
+    def test_missing_name_is_created_new_in_first_search_path_directory(self, tmp_path: Path) -> None:
         d1 = tmp_path / "a"
         d2 = tmp_path / "b"
         d1.mkdir()
@@ -130,7 +130,7 @@ class TestProfileEditorSave:
         assert (d1 / "new.json").is_file()
         assert not (d2 / "new.json").exists()
 
-    def test_저장은_임시파일을_거쳐_os_replace_로_교체한다(
+    def test_saving_goes_through_a_temp_file_and_swaps_with_os_replace(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         path = tmp_path / "example.json"
@@ -154,7 +154,7 @@ class TestProfileEditorSave:
         assert dst == path
         assert not (tmp_path / "example.json.tmp").exists()
 
-    def test_os_replace_전에_실패하면_원본은_그대로다(
+    def test_failure_before_os_replace_leaves_the_source_as_is(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         path = tmp_path / "example.json"
@@ -174,7 +174,7 @@ class TestProfileEditorSave:
 
 
 class TestChannelEditor:
-    def test_list_는_channel_id_를_포함한_평평한_딕셔너리_목록(self, tmp_path: Path) -> None:
+    def test_list_is_a_flat_dict_list_including_channel_id(self, tmp_path: Path) -> None:
         path = tmp_path / "channels.json"
         write(path, {"C1": {"name": "일반", "mode": "default"}})
         registry = ChannelRegistry(path)
@@ -186,7 +186,7 @@ class TestChannelEditor:
         assert result[0]["channel_id"] == "C1"
         assert result[0]["name"] == "일반"
 
-    def test_knowledge_는_문자열로_오가고_문자열로_저장된다(self, tmp_path: Path) -> None:
+    def test_knowledge_travels_as_a_string_and_is_stored_as_a_string(self, tmp_path: Path) -> None:
         """The original was a single alias. Passing a list would silently drop the second value."""
         path = tmp_path / "channels.json"
         write(path, {"C1": {"name": "개발-비공개", "knowledge": "개발"}})
@@ -200,7 +200,7 @@ class TestChannelEditor:
         raw = json.loads(path.read_text(encoding="utf-8"))
         assert raw["C1"]["knowledge"] == "운영"
 
-    def test_update_은_기존_ChannelRegistry_update_를_그대로_쓴다(self, tmp_path: Path) -> None:
+    def test_update_uses_the_existing_channelregistry_update_as_is(self, tmp_path: Path) -> None:
         path = tmp_path / "channels.json"
         write(path, {"C1": {"name": "일반"}})
         registry = ChannelRegistry(path)

@@ -33,32 +33,32 @@ def claim(queue: SqliteJobQueue, worker: str) -> Job:
     return job
 
 
-def _완료(queue: SqliteJobQueue, job: Job, *, ok: bool = True) -> None:
+def _done(queue: SqliteJobQueue, job: Job, *, ok: bool = True) -> None:
     queue.complete(job.id, ok=ok, lease=job.lease)
 
 
 class TestContract:
-    def test_구현이_큐_계약을_만족한다(self, queue: SqliteJobQueue) -> None:
+    def test_implementation_satisfies_queue_contract(self, queue: SqliteJobQueue) -> None:
         assert isinstance(queue, JobQueue)
 
 
 class TestEnqueue:
-    def test_같은_메시지를_두_번_등록하지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_same_message_is_not_registered_twice(self, queue: SqliteJobQueue) -> None:
         assert queue.enqueue(ctx("1.1")) is True
         assert queue.enqueue(ctx("1.1")) is False
 
-    def test_채널이_다르면_같은_ts_도_별개다(self, queue: SqliteJobQueue) -> None:
+    def test_same_ts_in_different_channels_is_distinct(self, queue: SqliteJobQueue) -> None:
         assert queue.enqueue(ctx("1.1", channel="C1")) is True
         assert queue.enqueue(ctx("1.1", channel="C2")) is True
 
-    def test_등록한_맥락이_그대로_복원된다(self, queue: SqliteJobQueue) -> None:
+    def test_the_registered_context_is_restored_as_is(self, queue: SqliteJobQueue) -> None:
         original = ctx("1.1")
         queue.enqueue(original)
         assert queue.pending()[0].context == original
 
 
 class TestClaim:
-    def test_같은_스레드는_동시에_실행되지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_same_thread_does_not_run_concurrently(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         queue.enqueue(ctx("1.2", "T1"))
 
@@ -70,13 +70,13 @@ class TestClaim:
         second = queue.claim_next("w2")
         assert second is not None and second.context.ts == "1.2"
 
-    def test_다른_스레드는_동시에_실행된다(self, queue: SqliteJobQueue) -> None:
+    def test_other_threads_run_concurrently(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         queue.enqueue(ctx("2.1", "T2"))
         assert queue.claim_next("w1") is not None
         assert queue.claim_next("w2") is not None
 
-    def test_등록_순서대로_나온다(self, queue: SqliteJobQueue) -> None:
+    def test_appears_in_registration_order(self, queue: SqliteJobQueue) -> None:
         for index in range(3):
             queue.enqueue(ctx(f"{index}.0", f"T{index}"))
             time.sleep(0.001)
@@ -84,21 +84,21 @@ class TestClaim:
             "0.0", "1.0", "2.0"
         ]
 
-    def test_대기_작업이_없으면_None_이다(self, queue: SqliteJobQueue) -> None:
+    def test_without_standby_jobs_it_is_none(self, queue: SqliteJobQueue) -> None:
         assert queue.claim_next("w1") is None
 
-    def test_잡으면_시도_횟수가_증가한다(self, queue: SqliteJobQueue) -> None:
+    def test_attempt_count_increases_when_picked(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         assert claim(queue, "w1").attempts == 1
 
-    def test_실패로_끝나도_그_스레드가_풀린다(self, queue: SqliteJobQueue) -> None:
+    def test_thread_is_released_even_when_it_ends_in_failure(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         queue.enqueue(ctx("1.2", "T1"))
         first = claim(queue, "w1")
         queue.complete(first.id, ok=False, failure="엔진 오류", lease=first.lease)
         assert queue.claim_next("w2") is not None
 
-    def test_여러_워커가_동시에_불러도_한_번만_나온다(self, database) -> None:
+    def test_comes_out_once_even_if_multiple_workers_call_simultaneously(self, database) -> None:
         SqliteJobQueue(database).enqueue(ctx("1.1"))
         claimed: list[object] = []
         barrier = threading.Barrier(4)
@@ -120,7 +120,7 @@ class TestClaim:
 
 
 class TestClaimRepresentative:
-    def test_같은_스레드_여럿이면_최신_하나만_돌고_나머지는_매장된다(
+    def test_many_in_same_thread_run_only_latest_and_bury_the_rest(
         self, queue: SqliteJobQueue
     ) -> None:
         for i in range(3):
@@ -134,7 +134,7 @@ class TestClaimRepresentative:
         assert queue.counts() == {"RUNNING": 1, "COMPLETED": 2}
         assert queue.claim_next("w2") is None
 
-    def test_하나뿐이면_매장할_것이_없다(self, queue: SqliteJobQueue) -> None:
+    def test_nothing_to_bury_when_there_is_only_one(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.0", "T1"))
 
         job, buried = queue.claim_next_representative("w1")
@@ -142,10 +142,10 @@ class TestClaimRepresentative:
         assert job is not None and job.context.ts == "1.0"
         assert buried == []
 
-    def test_대기_작업이_없으면_None_과_빈_목록이다(self, queue: SqliteJobQueue) -> None:
+    def test_without_standby_jobs_it_is_none_and_an_empty_list(self, queue: SqliteJobQueue) -> None:
         assert queue.claim_next_representative("w1") == (None, [])
 
-    def test_다른_스레드는_매장하지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_another_thread_is_not_buried(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.0", "T1"))
         time.sleep(0.001)
         queue.enqueue(ctx("2.0", "T2"))
@@ -157,7 +157,7 @@ class TestClaimRepresentative:
         other, _ = queue.claim_next_representative("w2")
         assert other is not None and other.context.thread_ts == "T2"
 
-    def test_실행중_스레드는_집지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_does_not_pick_up_thread_in_execution(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.0", "T1"))
         queue.enqueue(ctx("1.1", "T1"))
         running, _ = queue.claim_next_representative("w1")
@@ -166,7 +166,7 @@ class TestClaimRepresentative:
         # The representative emptied the queue, so no more work is left on this thread.
         assert queue.claim_next_representative("w2") == (None, [])
 
-    def test_매장된_건은_맥락이_그대로_복원된다(self, queue: SqliteJobQueue) -> None:
+    def test_a_buried_job_gets_its_context_restored_as_is(self, queue: SqliteJobQueue) -> None:
         old = ctx("1.0", "T1")
         queue.enqueue(old)
         time.sleep(0.001)
@@ -181,27 +181,27 @@ class TestBlockedOnThread:
     """`claim_next` serializes per thread_ts, so this job cannot start right away if
     the thread has any other unfinished job."""
 
-    def test_자기_혼자면_막히지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_not_blocked_when_alone(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         assert queue.blocked_on_thread("T1", "1.1") is False
 
-    def test_같은_스레드에_대기_작업이_있으면_막힌다(self, queue: SqliteJobQueue) -> None:
+    def test_standby_job_in_same_thread_blocks(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         queue.enqueue(ctx("1.2", "T1"))
         assert queue.blocked_on_thread("T1", "1.2") is True
 
-    def test_같은_스레드에_실행중_작업이_있으면_막힌다(self, queue: SqliteJobQueue) -> None:
+    def test_running_job_in_same_thread_blocks(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         queue.claim_next("w1")
         queue.enqueue(ctx("1.2", "T1"))
         assert queue.blocked_on_thread("T1", "1.2") is True
 
-    def test_다른_스레드의_작업은_막지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_a_job_of_another_thread_does_not_block(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         queue.enqueue(ctx("2.1", "T2"))
         assert queue.blocked_on_thread("T2", "2.1") is False
 
-    def test_끝난_작업은_막지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_a_finished_job_does_not_block(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
         first = queue.claim_next("w1")
         assert first is not None
@@ -211,32 +211,32 @@ class TestBlockedOnThread:
 
 
 class TestPersistence:
-    def test_재기동해도_대기_작업이_남는다(self, database) -> None:
+    def test_standby_job_remains_after_restart(self, database) -> None:
         SqliteJobQueue(database).enqueue(ctx("1.1"))
         # Reopening the same DB file stands in for a process restart.
         assert [j.context.ts for j in SqliteJobQueue(database).pending()] == ["1.1"]
 
-    def test_실행_중_되돌리면_다시_나온다(self, queue: SqliteJobQueue) -> None:
+    def test_comes_out_again_when_reverted_during_execution(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         job = claim(queue, "w1")
         queue.requeue(job.id, lease=job.lease)
         assert queue.claim_next("w2") is not None
 
-    def test_완료된_작업은_다시_안_나온다(self, queue: SqliteJobQueue) -> None:
+    def test_done_job_does_not_come_out_again(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
-        _완료(queue, claim(queue, "w1"))
+        _done(queue, claim(queue, "w1"))
         assert queue.claim_next("w2") is None
         assert queue.counts() == {JobStatus.COMPLETED.value: 1}
 
-    def test_끝난_지_오래된_작업을_지운다(self, queue: SqliteJobQueue) -> None:
+    def test_deletes_jobs_that_finished_long_ago(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
-        _완료(queue, claim(queue, "w1"))
+        _done(queue, claim(queue, "w1"))
         assert queue.purge_finished(before=time.time() + 1) == 1
         assert queue.counts() == {}
 
 
 class TestReclaim:
-    def test_갱신이_멈춘_작업은_대기로_되돌아간다(self, queue: SqliteJobQueue) -> None:
+    def test_job_whose_update_stalled_returns_to_standby(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         queue.claim_next("죽은워커")
 
@@ -245,7 +245,7 @@ class TestReclaim:
         assert [c.ts for c in result.requeued] == ["1.1"]
         assert queue.claim_next("산워커") is not None
 
-    def test_재시도_상한을_넘으면_실패로_둔다(self, queue: SqliteJobQueue) -> None:
+    def test_leaves_as_failure_when_retry_upper_bound_exceeded(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         queue.claim_next("죽은워커")
 
@@ -254,13 +254,13 @@ class TestReclaim:
         assert [c.ts for c in result.failed] == ["1.1"]
         assert queue.claim_next("산워커") is None
 
-    def test_갱신한_작업은_정체로_보지_않는다(self, queue: SqliteJobQueue) -> None:
+    def test_updated_job_is_not_treated_as_stalled(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         job = claim(queue, "w1")
         queue.heartbeat(job.id, job.lease)
         assert queue.reclaim_stale(deadline=time.time() - 1, max_attempts=3).total == 0
 
-    def test_부르는_쪽이_붙든_작업은_박동이_낡아도_안_건드린다(
+    def test_job_held_by_caller_is_untouched_even_if_heartbeat_stale(
         self, queue: SqliteJobQueue
     ) -> None:
         """A heartbeat right after wake-up is genuinely stale; reclaiming it would attach a
@@ -276,36 +276,36 @@ class TestReclaim:
         # Still RUNNING, so the next claim on the same thread stays closed.
         assert queue.claim_next("w2") is None
 
-    def test_붙들지_않은_작업은_그대로_되돌린다(self, queue: SqliteJobQueue) -> None:
+    def test_returns_unheld_job_as_is(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         queue.enqueue(ctx("2.1"))
-        붙든작업 = claim(queue, "w1")
-        남은작업 = claim(queue, "w1")
+        held_job = claim(queue, "w1")
+        remaining_job = claim(queue, "w1")
 
         result = queue.reclaim_stale(
-            deadline=time.time() + 1, max_attempts=3, exclude_ids=[붙든작업.id]
+            deadline=time.time() + 1, max_attempts=3, exclude_ids=[held_job.id]
         )
 
-        assert [c.ts for c in result.requeued] == [남은작업.context.ts]
+        assert [c.ts for c in result.requeued] == [remaining_job.context.ts]
 
 
-class Test소유권검증:
+class TestOwnershipVerification:
     """A reclaimed job gets a new attempt on the next claim. If the old worker returns
     meanwhile and writes a result, it overwrites the live attempt's state."""
 
-    def test_회수된_뒤_옛_워커의_완료는_안_먹힌다(self, queue: SqliteJobQueue) -> None:
+    def test_old_worker_completion_after_reclaim_has_no_effect(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
-        옛시도 = claim(queue, "죽은워커")
+        old_attempt = claim(queue, "죽은워커")
         queue.reclaim_stale(deadline=time.time() + 1, max_attempts=3)
-        새시도 = claim(queue, "산워커")
+        new_attempt = claim(queue, "산워커")
 
-        queue.complete(옛시도.id, True, "", lease=옛시도.lease)
+        queue.complete(old_attempt.id, True, "", lease=old_attempt.lease)
 
         # A job that already finished is excluded from reclaim, so it has to be still running.
         assert queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9).total == 1
-        assert 새시도.attempts != 옛시도.attempts
+        assert new_attempt.attempts != old_attempt.attempts
 
-    def test_지금_도는_시도의_완료는_먹힌다(self, queue: SqliteJobQueue) -> None:
+    def test_completing_the_currently_running_attempt_takes_effect(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         job = claim(queue, "w1")
 
@@ -313,37 +313,37 @@ class Test소유권검증:
 
         assert queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9).total == 0
 
-    def test_회수된_뒤_옛_워커의_박동은_정체_판정을_늦추지_못한다(
+    def test_old_worker_heartbeat_after_reclaim_cannot_delay_the_stall_verdict(
         self, database: Database
     ) -> None:
         """Holds the clock directly. If an old heartbeat counts, the judgment time slips by that much."""
-        시각 = [1000.0]
-        queue = SqliteJobQueue(database, now=lambda: 시각[0])
+        clock_time = [1000.0]
+        queue = SqliteJobQueue(database, now=lambda: clock_time[0])
         queue.enqueue(ctx("1.1"))
-        옛시도 = claim(queue, "죽은워커")
-        시각[0] = 1100.0
+        old_attempt = claim(queue, "죽은워커")
+        clock_time[0] = 1100.0
         queue.reclaim_stale(deadline=1050.0, max_attempts=9)
         claim(queue, "산워커")
 
-        시각[0] = 1200.0
-        queue.heartbeat(옛시도.id, lease=옛시도.lease)
+        clock_time[0] = 1200.0
+        queue.heartbeat(old_attempt.id, lease=old_attempt.lease)
 
         assert queue.reclaim_stale(deadline=1150.0, max_attempts=9).total == 1
 
 
-    def test_회수된_뒤_옛_워커의_되돌리기는_안_먹힌다(self, queue: SqliteJobQueue) -> None:
+    def test_old_worker_undo_after_reclaim_has_no_effect(self, queue: SqliteJobQueue) -> None:
         """If an old worker that is shutting down returns the live attempt to waiting,
         another worker picks up the same request twice."""
         queue.enqueue(ctx("1.1"))
-        옛시도 = claim(queue, "죽은워커")
+        old_attempt = claim(queue, "죽은워커")
         queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9)
         claim(queue, "산워커")
 
-        queue.requeue(옛시도.id, lease=옛시도.lease)
+        queue.requeue(old_attempt.id, lease=old_attempt.lease)
 
         assert queue.claim_next("또다른워커") is None
 
-    def test_지금_도는_시도의_되돌리기는_먹힌다(self, queue: SqliteJobQueue) -> None:
+    def test_reverting_the_currently_running_attempt_takes_effect(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         job = claim(queue, "w1")
 
@@ -351,32 +351,32 @@ class Test소유권검증:
 
         assert queue.claim_next("w2") is not None
 
-    def test_안_먹힌_완료는_거짓을_돌려준다(self, queue: SqliteJobQueue) -> None:
+    def test_done_that_did_not_take_returns_false(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
-        옛시도 = claim(queue, "죽은워커")
+        old_attempt = claim(queue, "죽은워커")
         queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9)
-        새시도 = claim(queue, "산워커")
+        new_attempt = claim(queue, "산워커")
 
-        assert queue.complete(옛시도.id, True, "", lease=옛시도.lease) is False
-        assert queue.complete(새시도.id, True, "", lease=새시도.lease) is True
+        assert queue.complete(old_attempt.id, True, "", lease=old_attempt.lease) is False
+        assert queue.complete(new_attempt.id, True, "", lease=new_attempt.lease) is True
 
 
-    def test_행을_비운_뒤_id가_재사용돼도_옛_결과가_안_먹힌다(
+    def test_old_results_are_not_applied_even_if_the_id_is_reused_after_emptying_the_rows(
         self, queue: SqliteJobQueue
     ) -> None:
         """jobs.id is a rowid and is reused after deletion. Attempt numbers also restart at
         0, so (id, attempt) alone would treat a different job as the same one."""
         queue.enqueue(ctx("1.1"))
-        옛작업 = claim(queue, "오래된워커")
-        queue.complete(옛작업.id, True, "", lease=옛작업.lease)
+        old_job = claim(queue, "오래된워커")
+        queue.complete(old_job.id, True, "", lease=old_job.lease)
         queue.purge_finished(before=time.time() + 1)
 
         queue.enqueue(ctx("2.2"))
-        새작업 = claim(queue, "지금워커")
-        assert 새작업.id == 옛작업.id, "이 시험은 id 재사용을 전제로 한다"
+        new_job = claim(queue, "지금워커")
+        assert new_job.id == old_job.id, "이 시험은 id 재사용을 전제로 한다"
 
-        assert queue.complete(옛작업.id, True, "", lease=옛작업.lease) is False
-        assert queue.complete(새작업.id, True, "", lease=새작업.lease) is True
+        assert queue.complete(old_job.id, True, "", lease=old_job.lease) is False
+        assert queue.complete(new_job.id, True, "", lease=new_job.lease) is True
 
 
 @dataclass
@@ -397,7 +397,7 @@ class FakeQueue:
 
 
 class TestWorkerHeartbeat:
-    def test_정체_기준을_설정값으로_계산한다(self) -> None:
+    def test_the_stall_baseline_is_computed_from_the_config_value(self) -> None:
         fake = FakeQueue()
         settings = RuntimeSettings(heartbeat_stale_sec=15, job_max_attempts=3)
 
@@ -405,7 +405,7 @@ class TestWorkerHeartbeat:
 
         assert fake.calls == [(985.0, 3)]
 
-    def test_되돌린_작업의_맥락을_그대로_전달한다(self) -> None:
+    def test_passes_the_context_of_the_reverted_job_as_is(self) -> None:
         target = ctx("1.1")
         fake = FakeQueue(result=ReclaimResult(requeued=[target], failed=[]))
 
@@ -413,7 +413,7 @@ class TestWorkerHeartbeat:
 
         assert result.requeued == [target]
 
-    def test_붙든_작업_목록을_큐에_그대로_넘긴다(self) -> None:
+    def test_passes_held_job_list_to_queue_as_is(self) -> None:
         fake = FakeQueue()
 
         WorkerHeartbeat(fake, RuntimeSettings()).reclaim_stale([7, 9])
@@ -421,7 +421,7 @@ class TestWorkerHeartbeat:
         assert fake.excluded == [(7, 9)]
 
 
-class Test실패건재등록:
+class TestFailedItemReregistration:
     """Can a failed entry be registered again?
 
     Because of `UNIQUE(channel, message_ts)` and `INSERT OR IGNORE`, a failed row keeps
@@ -432,7 +432,7 @@ class Test실패건재등록:
     twice, so that block stays.
     """
 
-    def test_실패한건은_다시_등록된다(self, database) -> None:
+    def test_failed_item_is_registered_again(self, database) -> None:
         queue = SqliteJobQueue(database)
         assert queue.enqueue(ctx("1.0")) is True
         job = queue.claim_next("w")
@@ -442,7 +442,7 @@ class Test실패건재등록:
         assert queue.enqueue(ctx("1.0")) is True
         assert [j.context.ts for j in queue.pending()] == ["1.0"]
 
-    def test_재등록해도_실패기록은_지워진다(self, database) -> None:
+    def test_failure_record_is_erased_even_on_reregistration(self, database) -> None:
         """A leftover failure reason from an earlier round misleads the current state."""
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))
@@ -452,7 +452,7 @@ class Test실패건재등록:
         queue.enqueue(ctx("1.0"))
         assert queue.counts().get(JobStatus.FAILED.value, 0) == 0
 
-    def test_완료된건은_다시_등록되지_않는다(self, database) -> None:
+    def test_done_item_is_not_registered_again(self, database) -> None:
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))
         job = queue.claim_next("w")
@@ -462,7 +462,7 @@ class Test실패건재등록:
         assert queue.enqueue(ctx("1.0")) is False
         assert queue.pending() == []
 
-    def test_시도상한을_넘긴건은_다시_등록되지_않는다(self, database) -> None:
+    def test_item_past_attempt_limit_is_not_registered_again(self, database) -> None:
         """If the same request keeps failing and catch-up revives it every time, it never ends."""
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))
@@ -473,13 +473,13 @@ class Test실패건재등록:
             queue.enqueue(ctx("1.0"), max_attempts=3)
         assert queue.enqueue(ctx("1.0"), max_attempts=3) is False
 
-    def test_대기중인_같은건은_그대로_무시된다(self, database) -> None:
+    def test_the_same_item_on_standby_is_simply_ignored(self, database) -> None:
         queue = SqliteJobQueue(database)
         assert queue.enqueue(ctx("1.0")) is True
         assert queue.enqueue(ctx("1.0")) is False
         assert len(queue.pending()) == 1
 
-    def test_실행중인_같은건은_그대로_무시된다(self, database) -> None:
+    def test_same_item_in_execution_is_ignored_as_is(self, database) -> None:
         """Returning an in-progress entry to waiting would send the same answer twice."""
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))

@@ -15,42 +15,42 @@ from slack_cli_agent.core.markers import (
 
 class TestTakeRecipientTag:
 
-    def test_OWNER_표식을_떼고_분류한다(self) -> None:
+    def test_classifies_after_stripping_owner_marker(self) -> None:
         text, recipient = take_recipient_tag("보고 드립니다.\n[[RECIPIENT:OWNER]]")
         assert text == "보고 드립니다."
         assert recipient == Recipient(kind="owner")
 
-    def test_ASKER_표식을_떼고_분류한다(self) -> None:
+    def test_classifies_after_stripping_asker_marker(self) -> None:
         text, recipient = take_recipient_tag("네, 맞습니다.\n[[RECIPIENT:ASKER]]")
         assert text == "네, 맞습니다."
         assert recipient == Recipient(kind="asker")
 
-    def test_BOT_표식은_봇_ID_를_담는다(self) -> None:
+    def test_bot_marker_carries_bot_id(self) -> None:
         text, recipient = take_recipient_tag("검토 부탁한다.\n[[RECIPIENT:BOT:U0ACANBHY3U]]")
         assert text == "검토 부탁한다."
         assert recipient == Recipient(kind="bot", bot_id="U0ACANBHY3U")
 
-    def test_표식이_없으면_그대로다(self) -> None:
+    def test_unchanged_when_there_is_no_marker(self) -> None:
         text, recipient = take_recipient_tag("그냥 답변입니다")
         assert text == "그냥 답변입니다"
         assert recipient is None
 
-    def test_빈_문자열은_그대로다(self) -> None:
+    def test_empty_string_is_as_is(self) -> None:
         text, recipient = take_recipient_tag("")
         assert text == ""
         assert recipient is None
 
-    def test_문장_중간의_언급은_표식으로_안_본다(self) -> None:
+    def test_a_mention_in_the_middle_of_a_sentence_is_not_seen_as_a_marker(self) -> None:
         text, recipient = take_recipient_tag("[[RECIPIENT:OWNER]] 표식은 이렇게 쓴다.")
         assert recipient is None
         assert text == "[[RECIPIENT:OWNER]] 표식은 이렇게 쓴다."
 
-    def test_정의되지_않은_값은_표식으로_안_본다(self) -> None:
+    def test_an_undefined_value_is_not_seen_as_a_marker(self) -> None:
         text, recipient = take_recipient_tag("답변입니다.\n[[RECIPIENT:FOO]]")
         assert recipient is None
         assert text == "답변입니다.\n[[RECIPIENT:FOO]]"
 
-    def test_뒤따르는_다른_표식은_되돌려_붙인다(self) -> None:
+    def test_a_following_other_marker_is_put_back_on(self) -> None:
         """A later stage needs the NOWATCH/ASK lines, so marker lines after RECIPIENT are
         left in place.
         """
@@ -63,18 +63,18 @@ class TestTakeRecipientTag:
 
 class TestResolveRecipient:
 
-    def test_기본값은_차단하지_않는다(self) -> None:
+    def test_default_value_does_not_block(self) -> None:
         resolution = resolve_recipient("표식 없는 답변입니다")
         assert resolution == RecipientResolution(
             text="표식 없는 답변입니다", recipient=None, blocked=False
         )
 
-    def test_플래그를_켜면_미표식_답변을_차단한다(self) -> None:
+    def test_blocks_an_unmarked_answer_when_the_flag_is_on(self) -> None:
         resolution = resolve_recipient("표식 없는 답변입니다", require_recipient=True)
         assert resolution.recipient is None
         assert resolution.blocked is True
 
-    def test_플래그를_켜도_표식이_있으면_차단하지_않는다(self) -> None:
+    def test_does_not_block_when_the_marker_is_present_even_with_the_flag_on(self) -> None:
         resolution = resolve_recipient(
             "확인 부탁드립니다.\n[[RECIPIENT:OWNER]]", require_recipient=True
         )
@@ -82,7 +82,7 @@ class TestResolveRecipient:
         assert resolution.blocked is False
         assert resolution.text == "확인 부탁드립니다."
 
-    def test_플래그가_꺼져_있으면_표식이_있어도_정상_분류한다(self) -> None:
+    def test_classifies_normally_when_the_flag_is_off_even_with_the_marker(self) -> None:
         resolution = resolve_recipient("고마워요.\n[[RECIPIENT:ASKER]]")
         assert resolution.recipient == Recipient(kind="asker")
         assert resolution.blocked is False
@@ -93,22 +93,22 @@ class TestStripUnknownTags:
     take_*_tag; only standalone unknown `[[...]]` lines are removed and logged.
     """
 
-    def test_미선언_표식_단독_줄을_떼고_기록한다(self) -> None:
+    def test_it_removes_an_undeclared_marker_standing_alone_on_a_line_and_records_it(self) -> None:
         text, dropped = strip_unknown_tags("답변입니다.\n[[테스트]]")
         assert text == "답변입니다."
         assert dropped == ["unknown:[[테스트]]"]
 
-    def test_표식이_없으면_그대로다(self) -> None:
+    def test_unchanged_when_there_is_no_marker(self) -> None:
         text, dropped = strip_unknown_tags("그냥 답변입니다")
         assert text == "그냥 답변입니다"
         assert dropped == []
 
-    def test_빈_문자열은_그대로다(self) -> None:
+    def test_empty_string_is_as_is(self) -> None:
         text, dropped = strip_unknown_tags("")
         assert text == ""
         assert dropped == []
 
-    def test_알려진_표식은_건드리지_않는다(self) -> None:
+    def test_known_marker_is_not_touched(self) -> None:
         body = (
             "본문입니다.\n"
             "[[ASK]]\n"
@@ -121,18 +121,18 @@ class TestStripUnknownTags:
         assert text == body
         assert dropped == []
 
-    def test_문장_중간의_대괄호는_건드리지_않는다(self) -> None:
+    def test_a_bracket_in_the_middle_of_a_sentence_is_not_touched(self) -> None:
         text, dropped = strip_unknown_tags("본문에 [[테스트]] 라는 말이 섞여 있다.")
         assert text == "본문에 [[테스트]] 라는 말이 섞여 있다."
         assert dropped == []
 
-    def test_코드블록_안의_예시는_건드리지_않는다(self) -> None:
+    def test_example_in_code_block_is_left_alone(self) -> None:
         body = "표식 예시입니다.\n```\n[[테스트]]\n```"
         text, dropped = strip_unknown_tags(body)
         assert text == body
         assert dropped == []
 
-    def test_여러_줄의_미선언_표식을_각각_기록한다(self) -> None:
+    def test_records_each_undeclared_marker_across_multiple_lines(self) -> None:
         text, dropped = strip_unknown_tags("[[하나]]\n본문\n[[둘]]")
         assert text == "본문"
         assert dropped == ["unknown:[[하나]]", "unknown:[[둘]]"]

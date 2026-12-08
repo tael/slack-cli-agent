@@ -302,7 +302,7 @@ class TestWatchPromiseGuard:
         assert PROMISE_WITHOUT_WATCH_RE.search("확인했습니다. 추가 조치는 없습니다.") is None
         assert PROMISE_WITHOUT_WATCH_RE.search("배포 후 반영되면 말씀드릴게요.") is not None
 
-    def test_기한_태그가_있으면_due와_desc를_함께_뽑는다(self) -> None:
+    def test_a_deadline_tag_yields_due_and_desc_together(self) -> None:
         guard = WatchPromiseGuard()
         body = "확인했습니다.\n\n[[WATCH@2026-09-26: 배포 파이프라인 완료 여부]]"
         result = guard.apply(body, GuardContext())
@@ -311,26 +311,26 @@ class TestWatchPromiseGuard:
         assert result.detail["watch_desc"] == "배포 파이프라인 완료 여부"
         assert result.detail["watch_due"] == "2026-09-26"
 
-    def test_기한_없는_태그는_watch_due가_빈값이다(self) -> None:
+    def test_a_tag_without_a_deadline_has_a_blank_watch_due(self) -> None:
         guard = WatchPromiseGuard()
         result = guard.apply("[[WATCH: 작업 상태]]", GuardContext())
         assert result.detail["watch_due"] == ""
 
 
-class TestWatchRE기한그룹:
-    def test_기한_있는_태그가_그룹으로_잡힌다(self) -> None:
+class TestWatchRegexDeadlineGroup:
+    def test_tags_with_a_deadline_are_grouped(self) -> None:
         m = WATCH_RE.search("[[WATCH@2026-09-26: 대상]]")
         assert m is not None
         assert m.group("due") == "2026-09-26"
         assert m.group("desc") == "대상"
 
-    def test_기한_없는_태그는_due가_None이다(self) -> None:
+    def test_a_tag_without_a_deadline_has_due_none(self) -> None:
         m = WATCH_RE.search("[[WATCH: 대상]]")
         assert m is not None
         assert m.group("due") is None
         assert m.group("desc") == "대상"
 
-    def test_자릿수가_다른_날짜는_기한으로_안_잡는다(self) -> None:
+    def test_date_with_different_digit_count_is_not_taken_as_deadline(self) -> None:
         """The whole tag fails to match; if the date slot is not filled after @ it does not fall back to plain WATCH
         either (same strictness as the original).
         """
@@ -338,41 +338,41 @@ class TestWatchRE기한그룹:
 
 
 class TestWatchDueAt:
-    def test_날짜를_그날_9시_KST로_바꾼다(self) -> None:
+    def test_converts_the_date_to_9_am_kst_that_day(self) -> None:
         from datetime import datetime
 
         from slack_cli_agent.core.timezones import KST
 
         assert watch_due_at("2026-09-26") == datetime(2026, 9, 26, 9, 0, tzinfo=KST).timestamp()
 
-    def test_빈값은_None이다(self) -> None:
+    def test_blank_value_is_none(self) -> None:
         assert watch_due_at("") is None
         assert watch_due_at(None) is None
 
-    def test_형식이_맞아도_달력에_없는_날짜는_None이다(self) -> None:
+    def test_none_for_a_date_not_on_the_calendar_even_if_the_form_is_right(self) -> None:
         assert watch_due_at("2026-13-40") is None
 
 
 class TestSameWatchTarget:
-    def test_긴_식별자가_겹치면_같은_대상이다(self) -> None:
+    def test_overlapping_long_identifiers_are_the_same_target(self) -> None:
         assert same_watch_target(
             "airflow dag_id=ingest_orders_daily run_id=scheduled__2026-09-26",
             "airflow dag_id=ingest_orders_daily run_id=scheduled__2026-09-26 재확인",
         ) is True
 
-    def test_식별자가_겹치지_않으면_다른_대상이다(self) -> None:
+    def test_different_target_if_identifiers_do_not_overlap(self) -> None:
         assert same_watch_target(
             "dag_id=ingest_orders_daily run_id=scheduled__2026-09-26",
             "dag_id=billing_export_weekly run_id=scheduled__2026-10-01",
         ) is False
 
-    def test_짧은_일반_낱말만_있으면_비교_대상이_없다(self) -> None:
+    def test_only_short_common_words_leave_nothing_to_compare(self) -> None:
         assert same_watch_target("배포 확인", "배포 확인") is False
         assert same_watch_target("", "") is False
 
 
 class TestWatchSupersededTag:
-    def test_표식_문자열이_같다(self) -> None:
+    def test_marker_strings_are_the_same(self) -> None:
         assert WATCH_SUPERSEDED_TAG == "[[WATCH_SUPERSEDED]]"
 
 
@@ -417,7 +417,7 @@ class TestGuardPipeline:
 
 
 class TestConfiguredLineDropGuard:
-    def test_기본값_빈_목록이면_아무것도_지우지_않는다(self) -> None:
+    def test_default_value_empty_list_deletes_nothing(self) -> None:
         from slack_cli_agent.guard.dropline import ConfiguredLineDropGuard
 
         guard = ConfiguredLineDropGuard(RuntimeSettings())
@@ -426,7 +426,7 @@ class TestConfiguredLineDropGuard:
         assert result.changed is False
         assert result.body == body
 
-    def test_설정된_문구로_시작하는_줄을_지운다(self) -> None:
+    def test_deletes_lines_starting_with_configured_phrase(self) -> None:
         from slack_cli_agent.guard.dropline import ConfiguredLineDropGuard
 
         settings = RuntimeSettings().override(
@@ -439,7 +439,7 @@ class TestConfiguredLineDropGuard:
         assert result.body == "본문입니다."
         assert result.detail["dropped"] == ["테스트 안내가 켜져 있습니다"]
 
-    def test_앞에_붙는_대시를_함께_지운다(self) -> None:
+    def test_leading_dash_is_deleted_together(self) -> None:
         from slack_cli_agent.guard.dropline import ConfiguredLineDropGuard
 
         settings = RuntimeSettings().override(
@@ -451,7 +451,7 @@ class TestConfiguredLineDropGuard:
         assert result.changed is True
         assert result.body == "본문입니다."
 
-    def test_문장_중간에_섞인_경우는_지우지_않는다(self) -> None:
+    def test_a_case_mixed_in_the_middle_of_a_sentence_is_not_erased(self) -> None:
         from slack_cli_agent.guard.dropline import ConfiguredLineDropGuard
 
         settings = RuntimeSettings().override(
@@ -463,7 +463,7 @@ class TestConfiguredLineDropGuard:
         assert result.changed is False
         assert result.body == body
 
-    def test_여러_문구_중_하나만_있어도_지운다(self) -> None:
+    def test_deleted_if_any_one_of_several_phrases_present(self) -> None:
         from slack_cli_agent.guard.dropline import ConfiguredLineDropGuard
 
         settings = RuntimeSettings().override(
@@ -479,7 +479,7 @@ class TestConfiguredLineDropGuard:
 
 
 
-class _가짜봇판정:
+class _fake_bot_verdict:
     def __init__(self, bots: set[str], names: dict[str, str] | None = None) -> None:
         self._bots = bots
         self._names = names or {}
@@ -493,7 +493,7 @@ class _가짜봇판정:
         return self._names.get(user_id, "")
 
 
-class Test봇_멘션을_지운다:
+class TestBotMentionRemoved:
     """A <@U...> of another bot in a reply wakes that bot.
 
     app_mention does not filter bot_id, so it must be blocked on the sending side or two bots wake each other forever.
@@ -502,10 +502,10 @@ class Test봇_멘션을_지운다:
     def _guard(self, bots: set[str], names: dict[str, str] | None = None):
         from slack_cli_agent.guard.mentions import BotMentionGuard
 
-        판정 = _가짜봇판정(bots, names)
-        return BotMentionGuard(is_bot=판정.is_bot, display_name=판정.display_name), 판정
+        verdict = _fake_bot_verdict(bots, names)
+        return BotMentionGuard(is_bot=verdict.is_bot, display_name=verdict.display_name), verdict
 
-    def test_봇_멘션은_표시_이름_평문으로_바뀐다(self) -> None:
+    def test_bot_mention_becomes_display_name_plain_text(self) -> None:
         guard, _ = self._guard({"U0REI"}, {"U0REI": "레이"})
 
         result = guard.apply("<@U0REI> 에게 물어보세요", GuardContext())
@@ -514,7 +514,7 @@ class Test봇_멘션을_지운다:
         assert result.changed is True
         assert result.detail == {"targets": ["U0REI"]}
 
-    def test_사람_멘션은_그대로_둔다(self) -> None:
+    def test_human_mention_is_left_as_is(self) -> None:
         """Mentioning people is a feature: PlainMentionGuard deliberately turns @name into a mention,
         so reverting it here would kill that.
         """
@@ -525,7 +525,7 @@ class Test봇_멘션을_지운다:
         assert result.body == "<@U0HUMAN> 확인 부탁드립니다"
         assert result.changed is False
 
-    def test_표시_이름을_모르면_멘션만_지운다(self) -> None:
+    def test_removes_only_the_mention_when_display_name_is_unknown(self) -> None:
         guard, _ = self._guard({"U0REI"})
 
         result = guard.apply("먼저 <@U0REI> 를 부르세요", GuardContext())
@@ -533,7 +533,7 @@ class Test봇_멘션을_지운다:
         assert "<@" not in result.body
         assert result.changed is True
 
-    def test_이름이_붙은_멘션_형식도_바꾼다(self) -> None:
+    def test_converts_mention_form_with_name_attached(self) -> None:
         """Slack also sends <@U123|display name>; missing that form lets the loop run."""
         guard, _ = self._guard({"U0REI"}, {"U0REI": "레이"})
 
@@ -541,7 +541,7 @@ class Test봇_멘션을_지운다:
 
         assert result.body == "레이 확인"
 
-    def test_코드_안의_멘션은_안_건드린다(self) -> None:
+    def test_mention_inside_code_is_left_alone(self) -> None:
         guard, _ = self._guard({"U0REI"}, {"U0REI": "레이"})
 
         body = "이렇게 씁니다 : `<@U0REI>`"
@@ -550,14 +550,14 @@ class Test봇_멘션을_지운다:
         assert result.body == body
         assert result.changed is False
 
-    def test_같은_봇을_여러_번_불러도_조회는_한_번이다(self) -> None:
-        guard, 판정 = self._guard({"U0REI"}, {"U0REI": "레이"})
+    def test_calling_same_bot_many_times_looks_up_once(self) -> None:
+        guard, verdict = self._guard({"U0REI"}, {"U0REI": "레이"})
 
         guard.apply("<@U0REI> 와 <@U0REI>", GuardContext())
 
-        assert 판정.calls == ["U0REI"]
+        assert verdict.calls == ["U0REI"]
 
-    def test_봇이_없으면_본문이_그대로다(self) -> None:
+    def test_body_is_unchanged_if_no_bot(self) -> None:
         guard, _ = self._guard(set())
 
         result = guard.apply("그냥 답", GuardContext())
@@ -565,7 +565,7 @@ class Test봇_멘션을_지운다:
         assert result.changed is False
 
 
-class Test봇_호출을_허용한_채널:
+class TestChannelAllowingBotCalls:
     """Plain names neither link nor notify, so a real mention is needed.
     The loop closes when the reply re-calls the bot that asked, so only that branch is cut.
     """
@@ -579,7 +579,7 @@ class Test봇_호출을_허용한_채널:
             allowed_in=lambda channel: allowed,
         )
 
-    def test_다른_봇_멘션은_남는다(self) -> None:
+    def test_another_bots_mention_remains(self) -> None:
         guard = self._guard(allowed=True)
 
         result = guard.apply(
@@ -590,7 +590,7 @@ class Test봇_호출을_허용한_채널:
         assert result.body == "<@UBOTHER> 조사 부탁드립니다"
         assert result.changed is False
 
-    def test_물어본_봇_멘션은_지운다(self) -> None:
+    def test_the_mention_of_the_bot_that_asked_is_erased(self) -> None:
         """Leaving this branch lets the bot wake again and the bots keep waking each other."""
         guard = self._guard(allowed=True)
 
@@ -602,7 +602,7 @@ class Test봇_호출을_허용한_채널:
         assert result.body == "아스카 확인했습니다"
         assert result.detail == {"targets": ["UBASKER"]}
 
-    def test_끄면_모든_봇_멘션을_지운다(self) -> None:
+    def test_turning_off_removes_all_bot_mentions(self) -> None:
         guard = self._guard(allowed=False)
 
         result = guard.apply(
@@ -612,7 +612,7 @@ class Test봇_호출을_허용한_채널:
 
         assert result.body == "레이 부탁드립니다"
 
-    def test_설정_조회가_실패하면_지운다(self) -> None:
+    def test_config_lookup_failure_clears_it(self) -> None:
         from slack_cli_agent.guard.mentions import BotMentionGuard
 
         def raises(channel: str) -> bool:
@@ -627,7 +627,7 @@ class Test봇_호출을_허용한_채널:
         assert result.body == "레이 부탁"
 
 
-class Test코드_구간_보호가_안_샌다:
+class TestCodeSpanProtectionDoesNotLeak:
     """Mentions written as examples inside code spans must not be rewritten into real mentions."""
 
     def _guard(self):
@@ -636,7 +636,7 @@ class Test코드_구간_보호가_안_샌다:
         return BotMentionGuard(is_bot=lambda uid: True, display_name=lambda uid: "레이")
 
     @pytest.mark.parametrize(
-        "본문",
+        "body",
         [
             "`<@U0REI>`",
             "``<@U0REI>``",
@@ -645,16 +645,16 @@ class Test코드_구간_보호가_안_샌다:
             "````<@U0REI>````",
         ],
     )
-    def test_백틱_개수와_무관하게_보호된다(self, 본문: str) -> None:
+    def test_it_is_protected_regardless_of_the_backtick_count(self, body: str) -> None:
         """Markdown closes a code span with an equal-length backtick run; handling only single and triple
         leaves the inside of longer runs rewritten.
         """
-        result = self._guard().apply(본문, GuardContext())
+        result = self._guard().apply(body, GuardContext())
 
-        assert result.body == 본문
+        assert result.body == body
         assert result.changed is False
 
-    def test_여는_백틱과_닫는_백틱_수가_다르면_코드_구간이_아니다(self) -> None:
+    def test_unequal_opening_and_closing_backtick_counts_is_not_code_span(self) -> None:
         """A backtick run of a different length opens no code span; treating it as one would hide a real mention
         and skip the guard entirely.
         """
@@ -663,19 +663,19 @@ class Test코드_구간_보호가_안_샌다:
         assert "레이" in result.body
         assert "<@U0REI>" not in result.body
 
-    def test_본문에_구분자로_쓰는_문자가_있어도_안_깨진다(self) -> None:
+    def test_survives_delimiter_characters_in_body(self) -> None:
         """If the placeholder used for stashed code spans already appears in the body, the restore step reads it
         as a span index: it raises when no spans exist, or swaps in a wrong fragment.
         """
-        본문 = "표식 \x000\x00 과 `코드` 와 <@U0REI>"
+        body = "표식 \x000\x00 과 `코드` 와 <@U0REI>"
 
-        result = self._guard().apply(본문, GuardContext())
+        result = self._guard().apply(body, GuardContext())
 
         assert "\x000\x00" in result.body
         assert "`코드`" in result.body
         assert "레이" in result.body
 
-    def test_평문_멘션_가드도_같은_보호를_받는다(self) -> None:
+    def test_plain_text_mention_guard_gets_the_same_protection(self) -> None:
         guard = PlainMentionGuard()
 
         result = guard.apply("``@레이``", GuardContext(mention_names={"레이": "U0REI"}))

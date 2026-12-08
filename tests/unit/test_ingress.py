@@ -252,7 +252,7 @@ def make_ingress(
         assistant=assistant,
         job_max_attempts=job_max_attempts,
         enqueue_attempts=enqueue_attempts,
-        sleep=lambda _초: None,
+        sleep=lambda _seconds: None,
         lock_budget=lock_budget,
         notices=NoticeCatalog(),
         is_shutting_down=is_shutting_down,
@@ -283,7 +283,7 @@ def dm_event(ts: str = "1.0", text: str = "안녕", user: str = "U1", channel: s
 
 
 class TestQueueing:
-    def test_멘션_이벤트가_큐에_들어간다(self, listener, admin_router, tmp_path) -> None:
+    def test_a_mention_event_enters_the_queue(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path)
 
@@ -293,7 +293,7 @@ class TestQueueing:
         assert queue.enqueued[0].channel == "C1"
         assert queue.enqueued[0].ts == "1.0"
 
-    def test_같은_이벤트가_두_번_오면_큐에_한_번만_들어간다(
+    def test_same_event_arriving_twice_enters_queue_once(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -304,7 +304,7 @@ class TestQueueing:
 
         assert len(queue.enqueued) == 1
 
-    def test_EventListener가_None을_돌려준_이벤트는_큐에_안_들어간다(
+    def test_event_for_which_event_listener_returned_none_not_queued(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -317,7 +317,7 @@ class TestQueueing:
 
 
 class TestReactionMark:
-    def test_큐에_새로_들어가면_접수_표식이_달린다(self, listener, admin_router, tmp_path) -> None:
+    def test_newly_entering_queue_gets_intake_marker(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         client = FakeWebClient()
         reactions = ReactionMarker(client)
@@ -330,7 +330,7 @@ class TestReactionMark:
 
         assert client.reaction_add_calls == [("C1", "1.0", "eyes")]
 
-    def test_앞선_요청이_없으면_대기_표식을_안_단다(self, listener, admin_router, tmp_path) -> None:
+    def test_no_preceding_request_sets_no_standby_marker(self, listener, admin_router, tmp_path) -> None:
         """An unconditional hourglass would always ride along with eyes and stop meaning "waiting"."""
         queue = FakeJobQueue(blocked=False)
         client = FakeWebClient()
@@ -344,7 +344,7 @@ class TestReactionMark:
 
         assert ("C1", "1.0", "hourglass") not in client.reaction_add_calls
 
-    def test_같은_스레드에_앞선_요청이_있으면_대기_표식이_달린다(
+    def test_earlier_request_in_same_thread_attaches_standby_marker(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue(blocked=True)
@@ -359,7 +359,7 @@ class TestReactionMark:
 
         assert client.reaction_add_calls == [("C1", "1.0", "hourglass")]
 
-    def test_enqueue가_False를_돌려주면_리액션을_안_단다(
+    def test_no_reaction_when_enqueue_returns_false(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Without this branch the same request gets the waiting mark twice."""
@@ -377,8 +377,8 @@ class TestReactionMark:
         assert client.reaction_add_calls == []
 
 
-class Test접근_판정:
-    def test_소유자는_미등록_채널에서도_통과한다(self, listener, admin_router, tmp_path) -> None:
+class TestAccessVerdict:
+    def test_owner_passes_even_in_unregistered_channel(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
@@ -389,7 +389,7 @@ class Test접근_판정:
 
         assert len(queue.enqueued) == 1
 
-    def test_미등록_채널의_제삼자_멘션은_접수하지_않고_소유자를_부른다(
+    def test_a_third_party_mention_in_an_unregistered_channel_is_not_taken_in_and_calls_the_owner(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Without the notice the caller only gets silence and assumes the bot is broken."""
@@ -411,7 +411,7 @@ class Test접근_판정:
         assert (channel, thread_ts) == ("C9", "5.0")
         assert "<@U_OWNER>" in body and "<@U1>님" in body
 
-    def test_미등록_채널의_봇_멘션은_소유자를_부르지_않는다(
+    def test_a_bot_mention_in_an_unregistered_channel_does_not_call_the_owner(
         self, listener, admin_router, tmp_path
     ) -> None:
         replies: list[tuple[str, str, str]] = []
@@ -427,7 +427,7 @@ class Test접근_판정:
 
         assert replies == []
 
-    def test_봇_자신이_미등록_채널에_초대되면_소유자를_부른다(
+    def test_calls_owner_when_bot_itself_invited_to_unregistered_channel(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -448,7 +448,7 @@ class Test접근_판정:
         assert (channel, thread_ts) == ("C9", "")
         assert "<@U_OWNER>" in body and "<@U9>님이" in body
 
-    def test_소유자가_봇을_초대하면_부르지_않는다(self, listener, admin_router, tmp_path) -> None:
+    def test_does_not_call_when_owner_invites_bot(self, listener, admin_router, tmp_path) -> None:
         replies: list[tuple[str, str, str]] = []
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=admin_router,
@@ -462,7 +462,7 @@ class Test접근_판정:
 
         assert replies == []
 
-    def test_등록된_채널의_제삼자는_통과한다(self, listener, admin_router, tmp_path) -> None:
+    def test_a_third_party_in_a_registered_channel_passes(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
@@ -473,7 +473,7 @@ class Test접근_판정:
 
         assert len(queue.enqueued) == 1
 
-    def test_소유자가_아닌_DM은_무시된다(self, listener, admin_router, tmp_path) -> None:
+    def test_dm_from_non_owner_is_ignored(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         replies: list[tuple[str, str, str]] = []
         ingress = make_ingress(
@@ -486,7 +486,7 @@ class Test접근_판정:
         assert queue.enqueued == []
         assert replies == []
 
-    def test_등록된_DM이라도_소유자가_아니면_무시된다(
+    def test_even_a_registered_dm_is_ignored_if_not_the_owner(
         self, listener, admin_router, tmp_path
     ) -> None:
         """DMs are filtered before registration is checked; the channels file may hold D-prefixed entries."""
@@ -500,7 +500,7 @@ class Test접근_판정:
 
         assert queue.enqueued == []
 
-    def test_소유자_DM은_통과한다(self, listener, admin_router, tmp_path) -> None:
+    def test_owner_dm_passes_through(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
@@ -510,7 +510,7 @@ class Test접근_판정:
 
         assert len(queue.enqueued) == 1
 
-    def test_미등록_채널의_제삼자는_관리_명령도_못_쓴다(
+    def test_a_third_party_in_an_unregistered_channel_cannot_use_admin_commands_either(
         self, listener, admin_router, tmp_path
     ) -> None:
         """The access check runs before admin command handling; the other order lets commands slip through."""
@@ -526,10 +526,10 @@ class Test접근_판정:
         assert all("pong" not in body for _, _, body in replies)
 
 
-class Test소유자_호출로_채널이_등록된다:
+class TestChannelRegisteredByOwnerCall:
     """With the access check alone and this missing, unregistered channels go completely silent."""
 
-    def test_소유자가_부르면_등록되고_그때만_안내가_나간다(
+    def test_registers_when_owner_calls_and_guidance_goes_out_only_then(
         self, listener, admin_router, tmp_path
     ) -> None:
         channels = make_channels(tmp_path, NO_CHANNELS)
@@ -541,12 +541,12 @@ class Test소유자_호출로_채널이_등록된다:
 
         ingress.handle_app_mention(mention_event(channel="C9", user="U_OWNER"))
 
-        등록 = channels.get("C9")
-        assert 등록 is not None
-        assert 등록.name == "이름-C9"
+        registration = channels.get("C9")
+        assert registration is not None
+        assert registration.name == "이름-C9"
         assert replies == [("C9", "1.0", NoticeCatalog().render(NoticeKey.JOINED))]
 
-    def test_이미_등록된_채널에서는_안내가_안_나간다(
+    def test_no_guidance_in_already_registered_channel(
         self, listener, admin_router, tmp_path
     ) -> None:
         channels = make_channels(tmp_path, {"C1": {"name": "테스트"}})
@@ -559,10 +559,10 @@ class Test소유자_호출로_채널이_등록된다:
         ingress.handle_app_mention(mention_event(channel="C1", user="U_OWNER"))
 
         assert replies == []
-        남은것 = channels.get("C1")
-        assert 남은것 is not None and 남은것.name == "테스트", "기존 설정을 덮어쓰면 안 된다"
+        remainder = channels.get("C1")
+        assert remainder is not None and remainder.name == "테스트", "기존 설정을 덮어쓰면 안 된다"
 
-    def test_소유자의_DM은_등록하지_않는다(self, listener, admin_router, tmp_path) -> None:
+    def test_owner_dm_is_not_registered(self, listener, admin_router, tmp_path) -> None:
         channels = make_channels(tmp_path, NO_CHANNELS)
         replies: list[tuple[str, str, str]] = []
         ingress = make_ingress(
@@ -575,7 +575,7 @@ class Test소유자_호출로_채널이_등록된다:
         assert channels.channel_ids() == []
         assert replies == []
 
-    def test_관리_명령은_채널을_등록하지_않는다(self, listener, admin_router, tmp_path) -> None:
+    def test_admin_command_does_not_register_channel(self, listener, admin_router, tmp_path) -> None:
         """Admin command handling runs before registration, so a command alone never registers a channel."""
         channels = make_channels(tmp_path, NO_CHANNELS)
         ingress = make_ingress(
@@ -589,7 +589,7 @@ class Test소유자_호출로_채널이_등록된다:
 
 
 class TestAdminCommand:
-    def test_관리_명령은_큐에_안_들어가고_그_자리에서_답한다(
+    def test_admin_command_skips_queue_and_replies_on_the_spot(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -606,7 +606,7 @@ class TestAdminCommand:
 
 
 class TestReactionEvent:
-    def test_리액션_이벤트는_큐에_안_들어가고_콜백으로_넘어간다(
+    def test_a_reaction_event_goes_to_the_callback_not_the_queue(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -627,7 +627,7 @@ class TestReactionEvent:
         assert queue.enqueued == []
         assert reaction_seen == [("dango", "C1", "1.0", "U1")]
 
-    def test_점검은_이벤트_처리기_밖에서_돈다(
+    def test_the_review_runs_outside_the_event_handler(
         self, listener, admin_router, tmp_path
     ) -> None:
         """A review calls the engine and takes minutes; running it inline blocks every socket event."""
@@ -656,7 +656,7 @@ class TestReactionEvent:
         spawned[0][1]()
         assert reaction_seen == [("dango", "C1", "1.0", "U1")]
 
-    def test_미등록_채널의_리액션도_콜백까지는_간다(
+    def test_a_reaction_in_an_unregistered_channel_also_reaches_the_callback(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Intake does not filter reactions; `Application.on_reaction` decides who may run a review."""
@@ -677,7 +677,7 @@ class TestReactionEvent:
 
         assert reaction_seen == [("dango", "C9", "1.0", "U1")]
 
-    def test_대상이_아닌_이모지는_콜백이_안_불린다(
+    def test_the_callback_does_not_get_invoked_for_a_non_target_emoji(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -699,7 +699,7 @@ class TestReactionEvent:
 
 
 class TestRegister:
-    def test_register_뒤_dispatch로_실제_분배_경로가_동작한다(
+    def test_after_register_dispatch_the_actual_distribution_path_works(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -712,52 +712,52 @@ class TestRegister:
         assert len(queue.enqueued) == 1
 
 
-class Test에이전트패널:
+class TestAgentPanel:
     """The agent panel sends this event when a thread opens; subscribing without dispatch opens an empty panel."""
 
-    def test_register_뒤_에이전트_스레드_시작이_패널로_간다(
+    def test_after_register_agent_thread_start_goes_to_the_panel(
         self, listener, admin_router, tmp_path
     ) -> None:
-        본것: list[dict] = []
+        seen_item: list[dict] = []
 
-        class Fake패널:
+        class FakePanel:
             def thread_started(self, event):
-                본것.append(dict(event))
+                seen_item.append(dict(event))
 
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=admin_router,
-            tmp_path=tmp_path, assistant=Fake패널(),
+            tmp_path=tmp_path, assistant=FakePanel(),
         )
         gateway = SlackGateway(client=FakeWebClient())
         ingress.register(gateway)
 
-        열림 = {"assistant_thread": {"channel_id": "D1", "user_id": "U_OWNER"}}
-        gateway.dispatch("assistant_thread_started", 열림)
+        opened_state = {"assistant_thread": {"channel_id": "D1", "user_id": "U_OWNER"}}
+        gateway.dispatch("assistant_thread_started", opened_state)
 
-        assert 본것 == [열림]
+        assert seen_item == [opened_state]
 
-    def test_소유자가_아닌_사람의_패널에는_인사하지_않는다(
+    def test_no_greeting_in_panel_of_non_owner_human(
         self, listener, admin_router, tmp_path
     ) -> None:
         """The panel is a DM: greeting a non-owner advertises the bot while every later message is ignored."""
-        본것: list[dict] = []
+        seen_item: list[dict] = []
 
-        class Fake패널:
+        class FakePanel:
             def thread_started(self, event):
-                본것.append(dict(event))
+                seen_item.append(dict(event))
 
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=admin_router,
-            tmp_path=tmp_path, assistant=Fake패널(),
+            tmp_path=tmp_path, assistant=FakePanel(),
         )
 
         ingress.handle_assistant_thread_started(
             {"assistant_thread": {"channel_id": "D1", "user_id": "U1"}}
         )
 
-        assert 본것 == []
+        assert seen_item == []
 
-    def test_패널이_없으면_아무_일도_하지_않는다(self, listener, admin_router, tmp_path) -> None:
+    def test_no_panel_means_nothing_happens(self, listener, admin_router, tmp_path) -> None:
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=admin_router, tmp_path=tmp_path,
         )
@@ -770,7 +770,7 @@ class Test에이전트패널:
 
 
 class TestResilience:
-    def test_큐_등록이_예외를_내도_이벤트_수신_루프가_죽지_않는다(
+    def test_event_receive_loop_survives_queue_registration_exception(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue(raise_on_enqueue=True)
@@ -787,10 +787,10 @@ class TestResilience:
         assert len(queue2.enqueued) == 1
 
 
-class Test적재가_실패한_요청:
+class TestRequestWhoseLoadingFailed:
     """Slack acks first: a failed enqueue revives only via redelivery, which a dedup mark would block."""
 
-    def test_적재가_실패하면_같은_이벤트를_다시_받아_처리한다(
+    def test_a_loading_failure_makes_the_same_event_be_received_and_handled_again(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue(fail_times=1)
@@ -804,7 +804,7 @@ class Test적재가_실패한_요청:
         ingress.handle_app_mention(mention_event(ts="1.0"))
         assert len(queue.enqueued) == 1
 
-    def test_적재가_한_번_실패해도_그_자리에서_다시_시도한다(
+    def test_a_single_loading_failure_is_retried_on_the_spot(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Slack does not resend an acked event, so this is the only chance to retry."""
@@ -818,7 +818,7 @@ class Test적재가_실패한_요청:
 
         assert len(queue.enqueued) == 1
 
-    def test_끝까지_실패하면_스레드에_알린다(
+    def test_notifies_the_thread_if_it_fails_to_the_end(
         self, listener, admin_router, tmp_path
     ) -> None:
         """A silent drop leaves the asker waiting for an answer that never comes."""
@@ -834,7 +834,7 @@ class Test적재가_실패한_요청:
         assert replies, "접수 실패를 알리지 않았다"
         assert "접수" in replies[-1][2]
 
-    def test_관리_명령은_되돌리지_않는다(
+    def test_admin_command_is_not_reverted(
         self, listener, admin_router, tmp_path
     ) -> None:
         """An admin command takes effect inline, so letting it be redelivered would run it twice."""
@@ -851,13 +851,13 @@ class Test적재가_실패한_요청:
         assert [r[2] for r in replies] == ["pong"]
         assert queue.enqueued == []
 
-    def test_첨부_저장이_실패해도_접수_실패로_다룬다(
+    def test_attachment_save_failing_is_still_treated_as_intake_failure(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Attachment saving runs before enqueue, so a failure there dropped the request with no mark or notice."""
         replies: list[tuple[str, str, str]] = []
 
-        class 터지는첨부(AttachmentStore):
+        class raising_attachment(AttachmentStore):
             def __init__(self) -> None:
                 super().__init__(
                     attach_dir=tmp_path / "attach",
@@ -871,14 +871,14 @@ class Test적재가_실패한_요청:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
-            attachments=터지는첨부(), replies=replies,
+            attachments=raising_attachment(), replies=replies,
         )
 
         ingress.handle_app_mention(mention_event(ts="1.0", files=[{"url_private": "u", "name": "a.png"}]))
 
         assert replies, "첨부 저장 실패를 알리지 않았다"
 
-    def test_재접수에_성공하면_실패_표식을_지운다(
+    def test_a_successful_re_intake_clears_the_failure_marker(
         self, listener, admin_router, tmp_path
     ) -> None:
         client = FakeWebClient()
@@ -896,7 +896,7 @@ class Test적재가_실패한_요청:
 
         assert ("C1", "1.0", "x") in client.reaction_remove_calls
 
-    def test_실패한_적_없으면_표식을_지우러_가지_않는다(
+    def test_does_not_go_remove_marker_if_never_failed(
         self, listener, admin_router, tmp_path
     ) -> None:
         """A healthy request must not spend an extra Slack call."""
@@ -910,7 +910,7 @@ class Test적재가_실패한_요청:
 
         assert all(name != "x" for _c, _t, name in client.reaction_remove_calls)
 
-    def test_적재에_성공하면_재전달을_계속_막는다(
+    def test_a_successful_load_keeps_blocking_redelivery(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -923,7 +923,7 @@ class Test적재가_실패한_요청:
 
         assert len(queue.enqueued) == 1
 
-    def test_이미_큐에_있어_False가_와도_재전달을_막는다(
+    def test_prevents_redelivery_even_if_false_returned_because_already_in_queue(
         self, listener, admin_router, tmp_path
     ) -> None:
         """False means already queued rather than failed, so there is nothing to revive."""
@@ -939,7 +939,7 @@ class Test적재가_실패한_요청:
 
 
 class TestAttachments:
-    def test_첨부가_있으면_저장하고_경로를_컨텍스트에_반영한다(
+    def test_attachment_present_saves_and_reflects_path_in_context(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -971,7 +971,7 @@ class TestAttachments:
         assert Path(ctx.files[0]["local_path"]).read_bytes() == b"pngdata"
         assert ctx.missed_files == 0
 
-    def test_일부_다운로드_실패는_missed_files_로_남는다(
+    def test_partial_download_failure_stays_as_missed_files(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Unsaved files must still reach the context so the prompt can mention that they exist."""
@@ -1004,8 +1004,8 @@ class TestAttachments:
         assert ctx.missed_files == 1
 
 
-class Test멘션이_붙은_관리_명령:
-    def test_이름을_부르며_준_관리_명령도_동작한다(
+class TestAdminCommandWithMention:
+    def test_admin_command_given_by_calling_name_also_works(
         self, listener, admin_router, tmp_path
     ) -> None:
         """Mention text arrives with the `<@...>` prefix; matching without stripping it sends commands to the model."""
@@ -1021,7 +1021,7 @@ class Test멘션이_붙은_관리_명령:
         assert replies == [("C1", "1.0", "pong")]
         assert queue.enqueued == []
 
-    def test_멘션을_지운_본문이_큐에_들어간다(self, listener, admin_router, tmp_path) -> None:
+    def test_the_body_with_the_mention_removed_enters_the_queue(self, listener, admin_router, tmp_path) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path
@@ -1031,7 +1031,7 @@ class Test멘션이_붙은_관리_명령:
 
         assert queue.enqueued[0].text == "배포 상태 알려줘"
 
-    def test_남을_부른_멘션은_큐에_남는다(self, listener, admin_router, tmp_path) -> None:
+    def test_a_mention_that_called_someone_else_stays_in_the_queue(self, listener, admin_router, tmp_path) -> None:
         """Stripping every mention would hide who was addressed, so only the bot's own mention is removed."""
         queue = FakeJobQueue()
         ingress = make_ingress(
@@ -1043,8 +1043,8 @@ class Test멘션이_붙은_관리_명령:
         assert queue.enqueued[0].text == "<@U9> 에게 물어봐"
 
 
-class Test삼킨_예외를_기록한다:
-    def test_큐_등록_실패가_로그에_남는다(
+class TestSwallowedExceptionIsRecorded:
+    def test_queue_registration_failure_is_left_in_log(
         self, listener, admin_router, tmp_path, caplog
     ) -> None:
         """A swallowed exception makes a lost request look exactly like no request at all."""
@@ -1059,10 +1059,10 @@ class Test삼킨_예외를_기록한다:
         assert any("큐 저장소 장애" in r.message or r.exc_info for r in caplog.records)
 
 
-class Test접수가_재시도상한을_넘긴다:
+class TestIntakeExceedsRetryLimit:
     """Intake must pass the retry cap along; without it an always-failing request revives on every redelivery."""
 
-    def test_등록에_상한이_함께_넘어간다(
+    def test_the_upper_bound_is_passed_along_with_the_registration(
         self, tmp_path: Path, listener: EventListener, admin_router: AdminRouter
     ) -> None:
         queue = FakeJobQueue()
@@ -1073,7 +1073,7 @@ class Test접수가_재시도상한을_넘긴다:
         service.handle_app_mention(mention_event())
         assert queue.enqueue_limits == [3]
 
-    def test_상한을_안_주면_제한없음으로_넘어간다(
+    def test_passes_as_no_restriction_if_upper_bound_not_given(
         self, tmp_path: Path, listener: EventListener, admin_router: AdminRouter
     ) -> None:
         queue = FakeJobQueue()
@@ -1084,10 +1084,10 @@ class Test접수가_재시도상한을_넘긴다:
         assert queue.enqueue_limits == [0]
 
 
-class Test봇이_넣은_멘션도_받는다:
+class TestMentionsInsertedByBotAreAlsoAccepted:
     """Keeping events that carry bot_id is the contract; loop risk is handled when sending, not on intake."""
 
-    def test_bot_id_가_붙은_멘션도_큐에_들어간다(
+    def test_mention_with_bot_id_also_enters_queue(
         self, listener: EventListener, admin_router: AdminRouter, tmp_path: Path
     ) -> None:
         queue = FakeJobQueue()
@@ -1100,96 +1100,96 @@ class Test봇이_넣은_멘션도_받는다:
 
         assert len(queue.enqueued) == 1
 
-    def test_사람이_넣은_멘션과_같게_다룬다(
+    def test_treats_same_as_mention_human_put_in(
         self, listener: EventListener, admin_router: AdminRouter, tmp_path: Path
     ) -> None:
         """bot_id must not change the queued item, or probe traffic would behave unlike real traffic."""
-        사람큐, 봇큐 = FakeJobQueue(), FakeJobQueue()
+        human_queue, bot_queue = FakeJobQueue(), FakeJobQueue()
         make_ingress(
-            listener=listener, queue=사람큐, admin_router=admin_router, tmp_path=tmp_path
+            listener=listener, queue=human_queue, admin_router=admin_router, tmp_path=tmp_path
         ).handle_app_mention(mention_event())
         make_ingress(
-            listener=listener, queue=봇큐, admin_router=admin_router, tmp_path=tmp_path
+            listener=listener, queue=bot_queue, admin_router=admin_router, tmp_path=tmp_path
         ).handle_app_mention(mention_event() | {"bot_id": "B_OTHER"})
 
-        사람, 봇 = 사람큐.enqueued[0], 봇큐.enqueued[0]
-        assert (봇.channel, 봇.ts, 봇.text) == (사람.channel, 사람.ts, 사람.text)
+        human, bot = human_queue.enqueued[0], bot_queue.enqueued[0]
+        assert (bot.channel, bot.ts, bot.text) == (human.channel, human.ts, human.text)
 
 
-class 기록하는예산:
+class recording_budget:
     """Records how often the lock budget is entered and how deep."""
 
     def __init__(self) -> None:
-        self.깊이 = 0
-        self.들어간_횟수 = 0
+        self.depth = 0
+        self.entered_times = 0
 
     @contextmanager
     def __call__(self) -> Iterator[None]:
-        self.깊이 += 1
-        self.들어간_횟수 += 1
+        self.depth += 1
+        self.entered_times += 1
         try:
             yield
         finally:
-            self.깊이 -= 1
+            self.depth -= 1
 
 
-class Test접수경로의_잠금예산:
+class TestIntakePathLockBudget:
     """If the socket thread blocks waiting on a lock, later events pile up behind it."""
 
-    def test_적재를_예산_안에서_한다(self, tmp_path: Path, listener: EventListener) -> None:
-        예산 = 기록하는예산()
+    def test_loading_is_done_within_the_budget(self, tmp_path: Path, listener: EventListener) -> None:
+        budget = recording_budget()
 
-        class 예산확인큐(FakeJobQueue):
+        class budget_check_queue(FakeJobQueue):
             def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
-                assert 예산.깊이 == 1, "적재가 예산 밖에서 돌았다"
+                assert budget.depth == 1, "적재가 예산 밖에서 돌았다"
                 return super().enqueue(ctx, max_attempts=max_attempts)
 
-        queue = 예산확인큐()
+        queue = budget_check_queue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]),
-            tmp_path=tmp_path, lock_budget=예산,
+            tmp_path=tmp_path, lock_budget=budget,
         )
         ingress.handle_app_mention(mention_event())
         assert len(queue.enqueued) == 1
-        assert 예산.들어간_횟수 >= 1
+        assert budget.entered_times >= 1
 
-    def test_대기_여부_조회도_예산_안에서_한다(self, tmp_path: Path, listener: EventListener) -> None:
+    def test_standby_status_lookup_stays_within_budget(self, tmp_path: Path, listener: EventListener) -> None:
         """It shares the same connection and lock, so leaving it outside the budget defeats the budget."""
-        예산 = 기록하는예산()
-        본_깊이: list[int] = []
+        budget = recording_budget()
+        seen_depth: list[int] = []
 
-        class 예산확인큐(FakeJobQueue):
+        class budget_check_queue(FakeJobQueue):
             def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool:
-                본_깊이.append(예산.깊이)
+                seen_depth.append(budget.depth)
                 return False
 
-        queue = 예산확인큐()
+        queue = budget_check_queue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]),
-            tmp_path=tmp_path, lock_budget=예산,
+            tmp_path=tmp_path, lock_budget=budget,
         )
         ingress.handle_app_mention(mention_event())
-        assert 본_깊이 == [1]
+        assert seen_depth == [1]
 
-    def test_관리_명령_판정도_예산_안에서_한다(self, tmp_path: Path, listener: EventListener) -> None:
+    def test_admin_command_verdict_is_also_made_within_budget(self, tmp_path: Path, listener: EventListener) -> None:
         """The verdict writes to the claim ledger, so outside the budget the socket thread blocks on that lock."""
-        예산 = 기록하는예산()
-        본_깊이: list[int] = []
+        budget = recording_budget()
+        seen_depth: list[int] = []
 
-        class 깊이보는판정:
+        class depth_checking_verdict:
             def handled(self, ctx: RequestContext) -> bool:
-                본_깊이.append(예산.깊이)
+                seen_depth.append(budget.depth)
                 return False
 
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=AdminRouter([]),
-            tmp_path=tmp_path, lock_budget=예산,
+            tmp_path=tmp_path, lock_budget=budget,
         )
-        ingress._admin = 깊이보는판정()  # type: ignore[assignment]
+        ingress._admin = depth_checking_verdict()  # type: ignore[assignment]
         ingress.handle_app_mention(mention_event())
-        assert 본_깊이 == [1]
+        assert seen_depth == [1]
 
-    def test_예산을_안_주면_그냥_돈다(self, tmp_path: Path, listener: EventListener) -> None:
+    def test_without_budget_just_runs(self, tmp_path: Path, listener: EventListener) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]),
@@ -1198,25 +1198,25 @@ class Test접수경로의_잠금예산:
         ingress.handle_app_mention(mention_event())
         assert len(queue.enqueued) == 1
 
-    def test_적재가_오래_걸리면_경고를_남긴다(self, tmp_path: Path, listener: EventListener, caplog) -> None:
-        시각 = [100.0]
+    def test_slow_loading_leaves_a_warning(self, tmp_path: Path, listener: EventListener, caplog) -> None:
+        clock_time = [100.0]
 
-        class 느린큐(FakeJobQueue):
+        class slow_queue(FakeJobQueue):
             def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
-                시각[0] += 2.0
+                clock_time[0] += 2.0
                 return super().enqueue(ctx, max_attempts=max_attempts)
 
-        queue = 느린큐()
+        queue = slow_queue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]),
             tmp_path=tmp_path,
         )
-        ingress._clock = lambda: 시각[0]  # type: ignore[assignment]
+        ingress._clock = lambda: clock_time[0]  # type: ignore[assignment]
         with caplog.at_level(logging.WARNING):
             ingress.handle_app_mention(mention_event())
         assert any("적재가 오래" in r.message for r in caplog.records), caplog.text
 
-    def test_빠른_적재는_경고를_안_남긴다(self, tmp_path: Path, listener: EventListener, caplog) -> None:
+    def test_fast_load_leaves_no_warning(self, tmp_path: Path, listener: EventListener, caplog) -> None:
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]),
@@ -1227,17 +1227,17 @@ class Test접수경로의_잠금예산:
         assert not any("적재가 오래" in r.message for r in caplog.records)
 
 
-class Test적재_뒤의_표식_실패:
+class TestMarkerFailureAfterLoading:
     """A failed mark lookup after a successful enqueue was logged as an intake failure."""
 
-    def test_표식이_실패해도_접수_실패로_적지_않는다(
+    def test_does_not_write_intake_failure_even_if_the_marker_fails(
         self, tmp_path: Path, listener: EventListener, caplog
     ) -> None:
-        class 조회가_막힌큐(FakeJobQueue):
+        class lookup_blocked_queue(FakeJobQueue):
             def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool:
                 raise RuntimeError("잠겨 있다")
 
-        queue = 조회가_막힌큐()
+        queue = lookup_blocked_queue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]),
             tmp_path=tmp_path,
@@ -1248,67 +1248,67 @@ class Test적재_뒤의_표식_실패:
         assert not any("요청 접수 실패" in r.message for r in caplog.records), caplog.text
         assert any("표식" in r.message for r in caplog.records), caplog.text
 
-    def test_표식이_실패해도_실패_안내를_보내지_않는다(
+    def test_no_failure_guidance_is_sent_even_if_the_marker_fails(
         self, tmp_path: Path, listener: EventListener
     ) -> None:
-        class 조회가_막힌큐(FakeJobQueue):
+        class lookup_blocked_queue(FakeJobQueue):
             def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool:
                 raise RuntimeError("잠겨 있다")
 
         replies: list[tuple[str, str, str]] = []
         ingress = make_ingress(
-            listener=listener, queue=조회가_막힌큐(), admin_router=AdminRouter([]),
+            listener=listener, queue=lookup_blocked_queue(), admin_router=AdminRouter([]),
             tmp_path=tmp_path, replies=replies,
         )
         ingress.handle_app_mention(mention_event())
         assert replies == []
 
 
-class Test관리_명령_점유를_못_했을_때:
+class TestWhenAdminCommandClaimFailed:
     """The command is not run here, and the dedup record alone would block redelivery and lose it for good."""
 
-    class 점유불가판정:
+    class unoccupiable_verdict:
         def handled(self, ctx: RequestContext) -> bool:
             from slack_cli_agent.admin.admission import ClaimUnavailable
 
             raise ClaimUnavailable("DB 오류")
 
-    def test_중복_방지_기록을_지운다(self, tmp_path: Path, listener: EventListener) -> None:
+    def test_the_duplicate_prevention_record_is_cleared(self, tmp_path: Path, listener: EventListener) -> None:
         dedup = DeduplicationTracker()
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=AdminRouter([]),
             tmp_path=tmp_path, dedup=dedup,
         )
-        ingress._admin = self.점유불가판정()  # type: ignore[assignment]
+        ingress._admin = self.unoccupiable_verdict()  # type: ignore[assignment]
         event = mention_event()
         ingress.handle_app_mention(event)
         assert dedup.already_seen_event(event["channel"], event["ts"]) is False
 
-    def test_다시_불러_달라고_알린다(self, tmp_path: Path, listener: EventListener) -> None:
-        보냄: list[tuple[str, str, str]] = []
+    def test_asks_to_be_called_again(self, tmp_path: Path, listener: EventListener) -> None:
+        sending: list[tuple[str, str, str]] = []
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=AdminRouter([]),
-            tmp_path=tmp_path, replies=보냄,
+            tmp_path=tmp_path, replies=sending,
         )
-        ingress._admin = self.점유불가판정()  # type: ignore[assignment]
+        ingress._admin = self.unoccupiable_verdict()  # type: ignore[assignment]
         ingress.handle_app_mention(mention_event())
-        assert 보냄 and "다시" in 보냄[0][2]
+        assert sending and "다시" in sending[0][2]
 
-    def test_큐에_넣지_않는다(self, tmp_path: Path, listener: EventListener) -> None:
+    def test_not_put_in_the_queue(self, tmp_path: Path, listener: EventListener) -> None:
         """Falling through to the model would run an unauthorized command as a model request."""
         queue = FakeJobQueue()
         ingress = make_ingress(
             listener=listener, queue=queue, admin_router=AdminRouter([]), tmp_path=tmp_path,
         )
-        ingress._admin = self.점유불가판정()  # type: ignore[assignment]
+        ingress._admin = self.unoccupiable_verdict()  # type: ignore[assignment]
         ingress.handle_app_mention(mention_event())
         assert queue.enqueued == []
 
 
-class Test빈_본문은_되묻는다:
+class TestEmptyBodyPromptsFollowUp:
     """An empty body after the self mention is stripped must ask back instead of reaching the engine."""
 
-    def test_이름만_부르면_되묻고_큐에_안_넣는다(
+    def test_only_calling_name_asks_back_and_does_not_enqueue(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -1323,7 +1323,7 @@ class Test빈_본문은_되묻는다:
         assert replies == [("C1", "1.0", NoticeCatalog().render(NoticeKey.ASK_WHAT))]
         assert queue.enqueued == []
 
-    def test_본문이_있으면_그대로_접수된다(
+    def test_accepted_as_is_if_body_present(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -1338,7 +1338,7 @@ class Test빈_본문은_되묻는다:
         assert replies == []
         assert len(queue.enqueued) == 1
 
-    def test_첨부만_있는_멘션은_되묻지_않고_접수된다(
+    def test_attachment_only_mention_is_taken_in_without_asking_back(
         self, listener, admin_router, tmp_path
     ) -> None:
         """A voice memo usually arrives with an empty body, so an attachment alone counts as a request."""
@@ -1357,8 +1357,8 @@ class Test빈_본문은_되묻는다:
         assert len(queue.enqueued) == 1
 
 
-class Test재시작_중에는_안내한다:
-    def test_재시작_중이면_안내가_나간다(
+class TestGuidanceGivenDuringRestart:
+    def test_guidance_goes_out_while_restarting(
         self, listener, admin_router, tmp_path
     ) -> None:
         queue = FakeJobQueue()
@@ -1374,7 +1374,7 @@ class Test재시작_중에는_안내한다:
         # The queue outlives the process, so the next worker picks this job up instead of dropping it.
         assert len(queue.enqueued) == 1
 
-    def test_평소에는_안_나간다(self, listener, admin_router, tmp_path) -> None:
+    def test_normally_does_not_go_out(self, listener, admin_router, tmp_path) -> None:
         replies: list[tuple[str, str, str]] = []
         ingress = make_ingress(
             listener=listener, queue=FakeJobQueue(), admin_router=admin_router,

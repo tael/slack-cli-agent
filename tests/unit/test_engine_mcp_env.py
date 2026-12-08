@@ -24,8 +24,8 @@ _ENGINES: dict[str, Callable[[Profile, RuntimeSettings], Engine]] = {
     "gemini": GeminiEngine,
 }
 
-_키 = "원격환경키"
-_값 = "원격환경값"
+_key = "원격환경키"
+_value = "원격환경값"
 
 
 def _profile(engine_type: str, server: dict[str, object]) -> Profile:
@@ -38,7 +38,7 @@ def _profile(engine_type: str, server: dict[str, object]) -> Profile:
     })
 
 
-def _주입된_설정(engine_type: str, profile: Profile, workdir: Path) -> str:
+def _injected_settings(engine_type: str, profile: Profile, workdir: Path) -> str:
     engine = _ENGINES[engine_type](profile, RuntimeSettings())
     request = EngineRequest(
         prompt="프롬프트", system_prompt="지침",
@@ -46,31 +46,31 @@ def _주입된_설정(engine_type: str, profile: Profile, workdir: Path) -> str:
         model="m", effort="medium", workdir=workdir,
     )
     engine.prepare(request)
-    본문 = " ".join(engine.build_command(request))
+    body = " ".join(engine.build_command(request))
     config = workdir / ".agents" / "mcp_config.json"
     if config.is_file():
-        본문 += " " + config.read_text(encoding="utf-8")
-    return 본문
+        body += " " + config.read_text(encoding="utf-8")
+    return body
 
 
 @pytest.mark.parametrize("engine_type", sorted(_ENGINES))
-class TestMCP원격env:
-    def test_원격_서버의_env_는_어느_엔진에도_안_실린다(
+class TestMcpRemoteEnv:
+    def test_remote_server_env_is_loaded_into_no_engine(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        본문 = _주입된_설정(
+        body = _injected_settings(
             engine_type,
-            _profile(engine_type, {"url": "https://mcp.example.com/api", "env": {_키: _값}}),
+            _profile(engine_type, {"url": "https://mcp.example.com/api", "env": {_key: _value}}),
             tmp_path,
         )
-        assert _키 not in 본문
-        assert _값 not in 본문
+        assert _key not in body
+        assert _value not in body
 
-    def test_stdio_서버의_env_는_세_엔진_모두_싣는다(
+    def test_stdio_server_env_is_carried_by_all_three_engines(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        본문 = _주입된_설정(
-            engine_type, _profile(engine_type, {"command": "서버", "env": {_키: _값}}), tmp_path
+        body = _injected_settings(
+            engine_type, _profile(engine_type, {"command": "서버", "env": {_key: _value}}), tmp_path
         )
-        assert _키 in 본문
-        assert _값 in 본문
+        assert _key in body
+        assert _value in body

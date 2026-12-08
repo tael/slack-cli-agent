@@ -46,16 +46,16 @@ def write_switch_state(ctx: AdminContext, **extra) -> None:
 
 class TestEngineApproveCommand:
     @pytest.mark.parametrize("text", ["엔진 승인", "엔진승인", "엔진 허용"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         assert EngineApproveCommand().matches(text) is True
 
-    def test_전환_기록이_없으면_승인할_전환이_없다고_답한다(self, tmp_path: Path) -> None:
+    def test_with_no_switch_record_it_answers_there_is_no_switch_to_approve(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = EngineApproveCommand().execute(ctx)
         assert "승인할 전환이 없습니다" in result.message
         assert "claude" in result.message
 
-    def test_전환_기록이_있으면_승인하고_상태를_바꾼다(self, tmp_path: Path) -> None:
+    def test_with_a_switch_record_approving_changes_the_state(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         write_switch_state(ctx)
         result = EngineApproveCommand().execute(ctx)
@@ -68,15 +68,15 @@ class TestEngineApproveCommand:
 
 class TestEngineDenyCommand:
     @pytest.mark.parametrize("text", ["엔진 거부", "엔진거부", "엔진 취소"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         assert EngineDenyCommand().matches(text) is True
 
-    def test_전환_기록이_없으면_거부할_전환이_없다고_답한다(self, tmp_path: Path) -> None:
+    def test_with_no_switch_record_it_answers_there_is_no_switch_to_reject(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = EngineDenyCommand().execute(ctx)
         assert "거부할 전환이 없습니다" in result.message
 
-    def test_전환_기록이_있으면_거부하고_상태를_바꾼다(self, tmp_path: Path) -> None:
+    def test_with_a_switch_record_rejecting_changes_the_state(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         write_switch_state(ctx)
         result = EngineDenyCommand().execute(ctx)

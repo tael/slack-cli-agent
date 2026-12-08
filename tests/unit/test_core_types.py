@@ -13,47 +13,47 @@ def ctx(**over) -> RequestContext:
 
 
 class TestOutcome:
-    def test_부재는_기본값으로_대체된다(self) -> None:
+    def test_absence_is_replaced_with_default(self) -> None:
         assert Outcome[list[str]].absent().value_or([]) == []
 
-    def test_판정_불가는_기본값으로_대체되지_않는다(self) -> None:
+    def test_undeterminable_is_not_replaced_by_default_value(self) -> None:
         with pytest.raises(ValueError, match="판정 불가"):
             Outcome[list[str]].unknown("조회 3회 실패").value_or([])
 
-    def test_판정_불가는_사유를_보존한다(self) -> None:
+    def test_undeterminable_preserves_reason(self) -> None:
         outcome: Outcome[list[str]] = Outcome.unknown("조회 3회 실패")
         assert outcome.is_unknown
         assert outcome.reason == "조회 3회 실패"
 
-    def test_값을_찾으면_그대로_돌려준다(self) -> None:
+    def test_returns_the_value_as_is_when_found(self) -> None:
         assert Outcome.found(["a"]).value() == ["a"]
 
-    def test_부재에서_값을_꺼내면_예외다(self) -> None:
+    def test_taking_value_from_absence_raises_exception(self) -> None:
         with pytest.raises(ValueError):
             Outcome.absent().value()
 
 
 class TestRequestContext:
-    def test_JSON_왕복이_손실이_없다(self) -> None:
+    def test_json_round_trip_is_lossless(self) -> None:
         original = ctx(files=({"id": "F1"},), unaddressed=True, queued_at=12.5)
         assert RequestContext.from_json(original.to_json()) == original
 
-    def test_언퍼얼_첨부도_JSON_왕복에서_튜플로_살아남는다(self) -> None:
+    def test_unfurl_attachment_survives_json_round_trip_as_tuple(self) -> None:
         original = ctx(unfurl_attachments=({"from_url": "https://x", "text": "본문"},))
         restored = RequestContext.from_json(original.to_json())
         assert restored == original
         assert isinstance(restored.unfurl_attachments, tuple)
 
-    def test_중복_판정_키는_채널과_메시지_ts_다(self) -> None:
+    def test_the_duplicate_verdict_key_is_channel_and_message_ts(self) -> None:
         assert ctx(channel="C1", ts="1.1").key == ("C1", "1.1")
 
-    def test_캐치업_표시는_원본을_바꾸지_않는다(self) -> None:
+    def test_catchup_display_mark_does_not_change_source(self) -> None:
         original = ctx()
         marked = original.marked_late()
         assert marked.late is True
         assert original.late is False
 
-    def test_대기줄_재진입은_등록_시각을_남긴다(self) -> None:
+    def test_waiting_line_re_entry_leaves_the_registration_clock_time(self) -> None:
         marked = ctx().marked_requeued(queued_at=100.0)
         assert marked.requeued is True
         assert marked.queued_at == 100.0

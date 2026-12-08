@@ -72,7 +72,7 @@ def text_row(role: str, text: str, ts: str) -> dict[str, Any]:
             "message": {"role": role, "content": content}}
 
 
-def test_사건_transcript_단일_dict_출력에서_위임_답을_채택한다(
+def test_incident_transcript_adopts_delegation_answer_from_single_dict_output(
     tmp_path: Path, caplog: pytest.LogCaptureFixture,
 ) -> None:
     put_transcript(tmp_path, fixture_rows())
@@ -88,7 +88,7 @@ def test_사건_transcript_단일_dict_출력에서_위임_답을_채택한다(
     assert "silence_recovered" in caplog.text
 
 
-def test_task_notification_이_아닌_user_메시지가_끼면_채택하지_않는다(tmp_path: Path) -> None:
+def test_does_not_adopt_when_a_user_message_that_is_not_task_notification_intervenes(tmp_path: Path) -> None:
     rows = fixture_rows()
     rows[4] = text_row("user", "그거 말고 다른 걸로 해줘", rows[4]["timestamp"])
     put_transcript(tmp_path, rows)
@@ -99,7 +99,7 @@ def test_task_notification_이_아닌_user_메시지가_끼면_채택하지_않�
     assert SILENCE_RECOVERED_RAW_KEY not in response.raw
 
 
-def test_task_notification_옆에_다른_user_메시지가_섞여도_채택하지_않는다(tmp_path: Path) -> None:
+def test_does_not_adopt_when_another_user_message_is_mixed_beside_task_notification(tmp_path: Path) -> None:
     rows = fixture_rows()
     rows.insert(5, text_row("user", "Stop hook feedback:\n철회", rows[4]["timestamp"]))
     put_transcript(tmp_path, rows)
@@ -107,7 +107,7 @@ def test_task_notification_옆에_다른_user_메시지가_섞여도_채택하�
     assert run(tmp_path).body == "[[침묵]]"
 
 
-def test_수신자_표식이_없으면_침묵이_남는다(tmp_path: Path) -> None:
+def test_silence_remains_without_recipient_marker(tmp_path: Path) -> None:
     rows = fixture_rows()
     draft = rows[3]["message"]["content"][0]
     draft["text"] = draft["text"].replace("[[RECIPIENT:BOT:U0BS6LBPHJ6]]", "")
@@ -116,7 +116,7 @@ def test_수신자_표식이_없으면_침묵이_남는다(tmp_path: Path) -> No
     assert run(tmp_path).body == "[[침묵]]"
 
 
-def test_철회된_초안은_채택하지_않는다(tmp_path: Path) -> None:
+def test_withdrawn_draft_is_not_adopted(tmp_path: Path) -> None:
     # # A draft directly followed by Stop hook feedback is withdrawn.
     rows = fixture_rows()
     retracted = [rows[0], rows[1], rows[2]]
@@ -126,7 +126,7 @@ def test_철회된_초안은_채택하지_않는다(tmp_path: Path) -> None:
     assert run(tmp_path).body == "[[침묵]]"
 
 
-def test_앞_텍스트가_침묵이면_침묵이_남는다(tmp_path: Path) -> None:
+def test_preceding_text_silent_leaves_silence(tmp_path: Path) -> None:
     rows = fixture_rows()
     rows[3]["message"]["content"][0]["text"] = "[[침묵]]\n[[RECIPIENT:OWNER]]"
     put_transcript(tmp_path, rows)
@@ -134,7 +134,7 @@ def test_앞_텍스트가_침묵이면_침묵이_남는다(tmp_path: Path) -> No
     assert run(tmp_path).body == "[[침묵]]"
 
 
-def test_침묵이_아닌_최종_답은_그대로다(tmp_path: Path) -> None:
+def test_non_silent_final_answer_is_unchanged(tmp_path: Path) -> None:
     put_transcript(tmp_path, fixture_rows())
     eng = engine()
     response = eng.parse(single_dict_stdout("최종 답"), "", 0)
@@ -142,11 +142,11 @@ def test_침묵이_아닌_최종_답은_그대로다(tmp_path: Path) -> None:
     assert eng.recover_silenced_answer(request(), response, {"HOME": str(tmp_path)}).body == "최종 답"
 
 
-def test_transcript_가_없으면_침묵이_남는다(tmp_path: Path) -> None:
+def test_missing_transcript_leaves_silence(tmp_path: Path) -> None:
     assert run(tmp_path).body == "[[침묵]]"
 
 
-def test_앞_턴의_위임_답은_마지막_프롬프트_뒤가_아니라서_채택하지_않는다(tmp_path: Path) -> None:
+def test_delegation_answer_before_last_prompt_is_not_adopted(tmp_path: Path) -> None:
     rows = fixture_rows()
     rows.append(text_row("user", "다음 요청입니다", "2026-11-15T12:00:00.000Z"))
     rows.append(text_row("assistant", "[[침묵]]", "2026-11-15T12:00:05.000Z"))
@@ -155,7 +155,7 @@ def test_앞_턴의_위임_답은_마지막_프롬프트_뒤가_아니라서_채
     assert run(tmp_path).body == "[[침묵]]"
 
 
-def test_러너가_실행_뒤_transcript_복구를_거친다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_runner_recovers_from_transcript_after_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from slack_cli_agent.engine.runner import EngineRunner
 
     put_transcript(tmp_path, fixture_rows())
@@ -176,7 +176,7 @@ def test_러너가_실행_뒤_transcript_복구를_거친다(tmp_path: Path, mon
     assert response.raw[SILENCE_RECOVERED_RAW_KEY] is True
 
 
-def test_dict_출력만으로는_parse_가_침묵을_바꾸지_않는다() -> None:
+def test_dict_output_alone_does_not_change_parse_silence() -> None:
     # # The array path is a no-op on dict output; recovery is the transcript path's job.
     assert engine().parse(single_dict_stdout(), "", 0).body == "[[침묵]]"
 

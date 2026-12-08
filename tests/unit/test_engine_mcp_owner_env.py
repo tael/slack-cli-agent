@@ -31,39 +31,39 @@ _ENGINES: dict[str, Callable[[Profile, RuntimeSettings], Engine]] = {
     "gemini": GeminiEngine,
 }
 
-_소유자변수 = "POST_ANY"
+_owner_var = "POST_ANY"
 
 
 class TestOwnerEnvSpec:
     def _spec(self) -> McpServerSpec:
         return McpServerSpec.from_dict(
-            "mermaid", {"command": "머메이드", "turn_env": {_소유자변수: "is_owner"}}
+            "mermaid", {"command": "머메이드", "turn_env": {_owner_var: "is_owner"}}
         )
 
-    def test_소유자_턴이면_변수를_1로_넣는다(self) -> None:
+    def test_owner_turn_sets_variable_to_1(self) -> None:
         assert self._spec().turn_env_for(can_act=False, is_owner=True) == {
-            _소유자변수: "1"
+            _owner_var: "1"
         }
 
-    def test_비소유자_턴이면_변수를_뺀다(self) -> None:
+    def test_drops_variable_if_non_owner_turn(self) -> None:
         # Omit the variable instead of setting it empty, so the server reads unset (guard active) as the default.
         assert self._spec().turn_env_for(can_act=True, is_owner=False) == {}
 
-    def test_기본값은_비소유자다(self) -> None:
+    def test_default_value_is_non_owner(self) -> None:
         assert self._spec().turn_env_for(can_act=True) == {}
 
-    def test_소유자_게이트는_쓰기여부와_독립이다(self) -> None:
+    def test_owner_gate_is_independent_of_write_flag(self) -> None:
         assert self._spec().turn_env_for(can_act=False, is_owner=True) == {
-            _소유자변수: "1"
+            _owner_var: "1"
         }
 
-    def test_모르는_맥락키는_로드에서_막는다(self) -> None:
+    def test_an_unknown_context_key_is_blocked_at_load(self) -> None:
         with pytest.raises(ConfigError):
             McpServerSpec.from_dict(
-                "mermaid", {"command": "머메이드", "turn_env": {_소유자변수: "없는키"}}
+                "mermaid", {"command": "머메이드", "turn_env": {_owner_var: "없는키"}}
             )
 
-    def test_세_게이트와_채널을_한_서버에서_함께_쓴다(self) -> None:
+    def test_three_gates_and_channel_share_one_server(self) -> None:
         spec = McpServerSpec.from_dict(
             "모두",
             {
@@ -89,7 +89,7 @@ def _profile(engine_type: str) -> Profile:
         "primary_engine": {"type": engine_type, "binary": f"/usr/bin/{engine_type}", "model": "m"},
         "owner_user_id": "U1",
         "troubleshoot_channel": "C1",
-        "mcp_servers": {"mermaid": {"command": "머메이드", "turn_env": {_소유자변수: "is_owner"}}},
+        "mcp_servers": {"mermaid": {"command": "머메이드", "turn_env": {_owner_var: "is_owner"}}},
     })
 
 
@@ -108,24 +108,24 @@ def _command(engine_type: str, trust: TrustLevel, workdir: Path) -> str:
         trust_level=trust,
     )
     engine.prepare(request)
-    본문 = " ".join(engine.build_command(request))
+    body = " ".join(engine.build_command(request))
     # agy writes its servers to a file in prepare() rather than the command.
     config = workdir / ".agents" / "mcp_config.json"
     if config.is_file():
-        본문 += " " + config.read_text(encoding="utf-8")
-    return 본문
+        body += " " + config.read_text(encoding="utf-8")
+    return body
 
 
 @pytest.mark.parametrize("engine_type", sorted(_ENGINES))
 class TestOwnerEnvWiring:
-    def test_소유자_턴이면_명령에_소유자변수가_실린다(
+    def test_owner_turn_puts_owner_variable_in_command(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        본문 = _command(engine_type, TrustLevel.OWNER, tmp_path)
-        assert _소유자변수 in 본문
+        body = _command(engine_type, TrustLevel.OWNER, tmp_path)
+        assert _owner_var in body
 
-    def test_비소유자_턴이면_명령에_소유자변수가_없다(
+    def test_no_owner_variable_in_command_if_non_owner_turn(
         self, engine_type: str, tmp_path: Path
     ) -> None:
-        본문 = _command(engine_type, TrustLevel.GENERAL, tmp_path)
-        assert _소유자변수 not in 본문
+        body = _command(engine_type, TrustLevel.GENERAL, tmp_path)
+        assert _owner_var not in body

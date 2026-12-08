@@ -32,14 +32,14 @@ def make_console(tmp_path: Path) -> WebConsole:
     return WebConsole([tmp_path / "profiles"])
 
 
-class Test조립:
-    def test_프로필_목록이_검색_경로에서_나온다(self, tmp_path: Path) -> None:
+class Test_assembly:
+    def test_profile_list_comes_from_the_search_path(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         res = console.router().handle("GET", "/api/profiles", {}, None)
         assert res.status == 200
         assert res.body == ["example"]
 
-    def test_프롬프트_편집기가_그_봇의_상태_디렉터리를_본다(self, tmp_path: Path) -> None:
+    def test_prompt_editor_looks_at_that_bots_state_directory(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         prompts = tmp_path / "state" / "prompts"
         prompts.mkdir(parents=True)
@@ -50,7 +50,7 @@ class Test조립:
         assert res.status == 200
         assert res.body == ["persona"]
 
-    def test_학습이_쌓은_파일은_다른_자리에서_읽는다(self, tmp_path: Path) -> None:
+    def test_files_learning_accumulated_are_read_in_a_different_slot(self, tmp_path: Path) -> None:
         """Exposing only the human-written dir leaves wrongly learned lines undeletable."""
         console = make_console(tmp_path)
         learned = tmp_path / "state" / "persona" / "learned"
@@ -62,7 +62,7 @@ class Test조립:
         assert res.body == ["잡담"]
         assert console.router().handle("GET", "/api/knowledge/example", {}, None).body == []
 
-    def test_지식_편집기는_페르소나_아래를_본다(self, tmp_path: Path) -> None:
+    def test_the_knowledge_editor_looks_under_the_persona(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         knowledge = tmp_path / "state" / "persona" / "knowledge"
         knowledge.mkdir(parents=True)
@@ -72,7 +72,7 @@ class Test조립:
 
         assert res.body == ["잡담"]
 
-    def test_채널_목록을_그_봇의_channels_json_에서_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_channel_list_from_that_bot_channels_json(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         state = tmp_path / "state"
         state.mkdir(parents=True, exist_ok=True)
@@ -86,13 +86,13 @@ class Test조립:
         rows = cast(list[dict[str, Any]], res.body)
         assert [row["channel_id"] for row in rows] == ["C9"]
 
-    def test_지표를_그_봇의_프로필로_모은다(self, tmp_path: Path) -> None:
+    def test_the_metrics_are_gathered_with_that_bots_profile(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         res = console.router().handle("GET", "/api/state/example", {"days": "1"}, None)
         assert res.status == 200
         assert cast(dict[str, Any], res.body)["bot"]["name"] == "example"
 
-    def test_봇_명부가_모든_프로필을_낸다(self, tmp_path: Path) -> None:
+    def test_bot_roster_yields_every_profile(self, tmp_path: Path) -> None:
         """The bot picker reads this; the metrics response carries only the selected bot."""
         console = make_console(tmp_path)
         profiles = tmp_path / "profiles"
@@ -107,7 +107,7 @@ class Test조립:
         assert isinstance(res.body, list)
         assert [row["name"] for row in res.body] == ["another", "example"]
 
-    def test_프로필을_저장하면_파일이_바뀐다(self, tmp_path: Path) -> None:
+    def test_saving_the_profile_changes_the_file(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         data = {**PROFILE, "state_dir": str(tmp_path / "state"), "display_name": "새이름"}
 
@@ -117,7 +117,7 @@ class Test조립:
         saved = json.loads((tmp_path / "profiles" / "example.json").read_text(encoding="utf-8"))
         assert saved["display_name"] == "새이름"
 
-    def test_서버는_127_0_0_1_에만_묶는다(self, tmp_path: Path) -> None:
+    def test_binds_server_only_to_127_0_0_1(self, tmp_path: Path) -> None:
         """Metrics carry raw questions, answers and cost: no other machine may reach them."""
         console = make_console(tmp_path)
         server = console.server(port=0)
@@ -128,10 +128,10 @@ class Test조립:
             server.stop()
 
 
-class Test슬러그_이사가_웹에도_걸린다:
+class TestSlugMigrationAlsoAppliesToWeb:
     """Hooking the rename callback only in application.py leaves web renames on the old name."""
 
-    def test_웹에서_이름을_바꾸면_배운_것이_따라_옮겨진다(self, tmp_path: Path) -> None:
+    def test_renaming_on_web_moves_learned_knowledge_along(self, tmp_path: Path) -> None:
         console = make_console(tmp_path)
         state = tmp_path / "state"
         learned = state / "persona" / "learned"

@@ -46,8 +46,8 @@ def mcp_config(cmd: list[str]) -> dict:
     return json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
 
 
-class Test운영자_설정_판독:
-    def test_사용자_범위_서버를_소유자_전용으로_읽는다(self, isolate_home: Path) -> None:
+class TestOperatorSettingsReading:
+    def test_reads_user_scope_server_as_owner_only(self, isolate_home: Path) -> None:
         path = write_operator_config(isolate_home, {
             "google-workspace": {"type": "stdio", "command": "uvx", "args": ["workspace-mcp"], "env": {"A": "1"}},
             "github": {"type": "http", "url": "https://example.test/mcp/", "headers": {"Authorization": "x"}},
@@ -58,33 +58,33 @@ class Test운영자_설정_판독:
         assert servers["google-workspace"].args == ("workspace-mcp",)
         assert servers["github"].is_remote
 
-    def test_명령도_주소도_없는_항목은_건너뛴다(self, isolate_home: Path) -> None:
+    def test_an_item_with_neither_command_nor_address_is_skipped(self, isolate_home: Path) -> None:
         path = write_operator_config(isolate_home, {"broken": {"type": "stdio"}, "ok": {"command": "x"}})
         assert set(operator_mcp_servers(path)) == {"ok"}
 
-    def test_파일이_없으면_빈_결과다(self, isolate_home: Path) -> None:
+    def test_missing_file_gives_empty_result(self, isolate_home: Path) -> None:
         assert operator_mcp_servers(isolate_home / ".claude.json") == {}
 
 
-class Test프로필_병합:
-    def test_설정이_꺼져_있으면_그대로다(self, tmp_path: Path, isolate_home: Path) -> None:
+class TestProfileMerge:
+    def test_config_off_leaves_things_as_is(self, tmp_path: Path, isolate_home: Path) -> None:
         write_operator_config(isolate_home, {"google-workspace": {"command": "uvx"}})
         profile = with_flag(profile_with(CLAUDE, tmp_path=tmp_path), enabled=False)
         assert inherit_operator_mcp(profile) is profile
 
-    def test_설정이_켜져_있으면_운영자_서버를_더한다(self, tmp_path: Path, isolate_home: Path) -> None:
+    def test_adds_operator_server_when_config_is_on(self, tmp_path: Path, isolate_home: Path) -> None:
         write_operator_config(isolate_home, {"google-workspace": {"command": "uvx"}})
         profile = inherit_operator_mcp(with_flag(profile_with(CLAUDE, tmp_path=tmp_path)))
         assert profile.mcp_servers["google-workspace"].owner_only
 
-    def test_같은_이름이면_프로필_항목이_우선한다(self, tmp_path: Path, isolate_home: Path) -> None:
+    def test_same_name_prefers_profile_item(self, tmp_path: Path, isolate_home: Path) -> None:
         write_operator_config(isolate_home, {"jira": {"command": "operator-jira"}})
         profile = with_flag(profile_with(CLAUDE, tmp_path=tmp_path, mcp_servers={"jira": {"command": "jira-mcp"}}))
         merged = inherit_operator_mcp(profile)
         assert merged.mcp_servers["jira"].command == "jira-mcp"
         assert not merged.mcp_servers["jira"].owner_only
 
-    def test_허용목록에는_서버별_와일드카드를_넣는다(self, tmp_path: Path, isolate_home: Path) -> None:
+    def test_allowlist_has_per_server_wildcards(self, tmp_path: Path, isolate_home: Path) -> None:
         write_operator_config(isolate_home, {"google-workspace": {"command": "uvx"}})
         profile = inherit_operator_mcp(with_flag(profile_with(
             CLAUDE, tmp_path=tmp_path, mcp_servers={"jira": {"command": "jira-mcp"}},
@@ -105,8 +105,8 @@ def owner_profile(tmp_path: Path, primary: dict):
 OWNER_TOOLS = ToolSelection.allow(["Read", "mcp__google-workspace__*"])
 
 
-class Test클로드_소유자_전용_서버:
-    def test_소유자_턴에만_붙는다(self, tmp_path: Path) -> None:
+class TestClaudeOwnerOnlyServers:
+    def test_attached_only_to_owner_turns(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(owner_profile(tmp_path, CLAUDE), SETTINGS)
         owner = engine.build_command(request(trust_level=TrustLevel.OWNER, tools=OWNER_TOOLS))
         general = engine.build_command(request(trust_level=TrustLevel.GENERAL))
@@ -117,22 +117,22 @@ class Test클로드_소유자_전용_서버:
         assert set(mcp_config(general)) == set()
         assert "--strict-mcp-config" in owner and "--strict-mcp-config" in general
 
-    def test_소유자_턴에서_와일드카드가_서버를_연다(self, tmp_path: Path) -> None:
+    def test_wildcard_opens_server_in_owner_turn(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(owner_profile(tmp_path, CLAUDE), SETTINGS)
         cmd = engine.build_command(request(trust_level=TrustLevel.OWNER, tools=OWNER_TOOLS))
         # ToolSearch is a name the engine adds on turns with an MCP server attached.
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,mcp__google-workspace__*,ToolSearch"
         assert cmd[cmd.index("--disallowedTools") + 1] == "mcp__jira__*"
 
-    def test_비소유자_턴의_거부목록에_소유자_서버가_안_나온다(self, tmp_path: Path) -> None:
+    def test_owner_server_absent_from_rejection_list_of_non_owner_turn(self, tmp_path: Path) -> None:
         """The server is not attached at all, so no deny pattern is needed to reveal the name."""
         engine = ClaudeEngine(owner_profile(tmp_path, CLAUDE), SETTINGS)
         cmd = engine.build_command(request(trust_level=TrustLevel.GENERAL))
         assert "google-workspace" not in cmd[cmd.index("--disallowedTools") + 1]
 
 
-class Test다른_엔진의_소유자_전용_서버:
-    def test_codex_는_소유자_턴에만_싣는다(self, tmp_path: Path) -> None:
+class TestOtherEnginesOwnerOnlyServers:
+    def test_codex_loaded_only_on_owner_turn(self, tmp_path: Path) -> None:
         engine = CodexEngine(owner_profile(tmp_path, CODEX), SETTINGS)
         owner = " ".join(engine.build_command(request(trust_level=TrustLevel.OWNER, model="gpt-5.6-sol")))
         general = " ".join(engine.build_command(request(trust_level=TrustLevel.GENERAL, model="gpt-5.6-sol")))
@@ -140,7 +140,7 @@ class Test다른_엔진의_소유자_전용_서버:
         assert "mcp_servers.google-workspace." not in general
         assert "mcp_servers.jira." in general
 
-    def test_gemini_는_파일로_공유되므로_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_gemini_not_loaded_since_shared_as_file(self, tmp_path: Path) -> None:
         engine = GeminiEngine(owner_profile(tmp_path, GEMINI), SETTINGS)
         workdir = tmp_path / "work"
         engine._ensure_mcp_config_file(workdir, engine.profile.mcp_servers)
@@ -148,8 +148,8 @@ class Test다른_엔진의_소유자_전용_서버:
         assert set(written["mcpServers"]) == {"jira"}
 
 
-class Test조립:
-    def test_Application_이_소유자_도구에_서버_와일드카드를_넣는다(self, tmp_path: Path, isolate_home: Path) -> None:
+class Test_assembly:
+    def test_application_puts_server_wildcard_in_owner_tools(self, tmp_path: Path, isolate_home: Path) -> None:
         from test_application import FakeSlackClient, write_profile
 
         from slack_cli_agent.auth.principal import Principal
@@ -166,7 +166,7 @@ class Test조립:
         assert policy.tool_list_for(owner) == ("Read", "Write", "mcp__google-workspace__*")
         assert policy.tool_list_for(general) == ("Read",)
 
-    def test_CLI_가_프로필을_읽을_때_운영자_서버를_붙인다(self, tmp_path: Path, isolate_home: Path) -> None:
+    def test_attaches_operator_server_when_cli_reads_profile(self, tmp_path: Path, isolate_home: Path) -> None:
         import argparse
         import io
 

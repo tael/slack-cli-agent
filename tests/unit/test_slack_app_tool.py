@@ -11,8 +11,8 @@ slack_app = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(slack_app)
 
 
-class Test멀티파트_본문:
-    def test_필드와_파일을_담는다(self, tmp_path: Path) -> None:
+class TestMultipartBody:
+    def test_carries_the_field_and_file(self, tmp_path: Path) -> None:
         png = tmp_path / "icon.png"
         png.write_bytes(b"\x89PNG\r\n\x1a\n" + "바이트".encode())
 
@@ -26,7 +26,7 @@ class Test멀티파트_본문:
         assert b'name="file"; filename="icon.png"' in body
         assert b"\x89PNG" in body
 
-    def test_본문이_마지막_경계로_끝난다(self, tmp_path: Path) -> None:
+    def test_body_ends_at_last_boundary(self, tmp_path: Path) -> None:
         png = tmp_path / "icon.png"
         png.write_bytes(b"x")
 
@@ -35,7 +35,7 @@ class Test멀티파트_본문:
 
         assert body.endswith(f"--{boundary}--\r\n".encode())
 
-    def test_줄바꿈은_CRLF_다(self, tmp_path: Path) -> None:
+    def test_the_line_break_is_crlf(self, tmp_path: Path) -> None:
         png = tmp_path / "icon.png"
         png.write_bytes(b"x")
 
@@ -44,9 +44,9 @@ class Test멀티파트_본문:
         assert b'name="app_id"\r\n\r\nA1\r\n' in body
 
 
-class Test봇_이름_복구:
+class TestBotNameRecovery:
 
-    def test_앱_ID_로_봇_사용자를_고른다(self) -> None:
+    def test_bot_user_is_chosen_by_app_id(self) -> None:
         members = [
             {"id": "U1", "is_bot": True, "profile": {"api_app_id": "A_OTHER"}},
             {"id": "U2", "is_bot": False, "profile": {"api_app_id": "A1"}},
@@ -56,8 +56,8 @@ class Test봇_이름_복구:
         assert slack_app.bot_user_of(members, "A1")["id"] == "U4"
         assert slack_app.bot_user_of(members, "A9") is None
 
-    def test_영문으로_덮였으면_복구_대상이다(self) -> None:
-        덮임 = {"profile": {"real_name": "guchipachi", "display_name": ""}}
-        정상 = {"profile": {"real_name": "구치파치", "display_name": "구치파치"}}
-        assert slack_app.needs_name_restore(덮임, "구치파치")
-        assert not slack_app.needs_name_restore(정상, "구치파치")
+    def test_overwritten_with_english_is_a_recovery_target(self) -> None:
+        covered = {"profile": {"real_name": "guchipachi", "display_name": ""}}
+        normal = {"profile": {"real_name": "구치파치", "display_name": "구치파치"}}
+        assert slack_app.needs_name_restore(covered, "구치파치")
+        assert not slack_app.needs_name_restore(normal, "구치파치")

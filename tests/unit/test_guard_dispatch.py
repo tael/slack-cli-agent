@@ -33,7 +33,7 @@ RESTART = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "l
 
 
 class TestSettings:
-    def test_PreToolUse_는_모든_도구용_디스패처_하나다(self) -> None:
+    def test_pretooluse_is_one_dispatcher_for_all_tools(self) -> None:
         groups = guard_hook_settings()["hooks"]["PreToolUse"]
         assert len(groups) == 1
         assert groups[0]["matcher"] == "*"
@@ -41,20 +41,20 @@ class TestSettings:
             shlex.join([sys.executable, str(dispatch.HOOK_SCRIPT)]),
         ]
 
-    def test_다른_훅_항목은_그대로다(self) -> None:
+    def test_other_hook_items_stay_as_they_are(self) -> None:
         hooks = guard_hook_settings()["hooks"]
         assert sorted(hooks) == ["PostToolUse", "PreToolUse", "Stop", "UserPromptSubmit"]
         assert "parallel_nudge.py" in hooks["PostToolUse"][0]["hooks"][0]["command"]
         assert "finish_hook.py" in hooks["Stop"][0]["hooks"][0]["command"]
         assert "plan_start.py" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
 
-    def test_가드_순서가_선언과_같다(self) -> None:
+    def test_guard_order_equals_the_declaration(self) -> None:
         assert [name for name, _, _ in dispatch.ORDER] == EXPECTED_ORDER
         assert [g.name for g in dispatch.guards()] == EXPECTED_ORDER
         assert {name for name, _, bash_only in dispatch.ORDER if bash_only} == BASH_ONLY
 
     @pytest.mark.parametrize(("name", "module"), [(n, m) for n, m, _ in dispatch.ORDER])
-    def test_가드마다_같은_이름의_check_가_있다(self, name: str, module: str) -> None:
+    def test_each_guard_has_a_check_of_the_same_name(self, name: str, module: str) -> None:
         loaded = importlib.import_module(module)
         assert name == loaded.NAME
         assert callable(loaded.check)
@@ -92,13 +92,13 @@ LOG_FIELDS = {"time", "session", "guard", "tool", "decision", "reason"}
 
 
 class TestRunGuards:
-    def test_Bash_전용_가드는_다른_도구에서_돌지_않는다(self, tmp_path: Path) -> None:
+    def test_bash_only_guard_does_not_run_on_other_tools(self, tmp_path: Path) -> None:
         seen: list[str] = []
         guards = [_guard("b", hookkit.GuardResult(deny="막음"), seen, bash_only=True), _guard("a", None, seen)]
         assert hookkit.run_guards(guards, _call(tmp_path, "Read", file_path="/x")) is None
         assert seen == ["a"]
 
-    def test_첫_거부에서_멈추고_뒤_가드는_돌지_않는다(self, tmp_path: Path) -> None:
+    def test_stops_at_first_rejection_and_later_guards_do_not_run(self, tmp_path: Path) -> None:
         seen: list[str] = []
         guards = [
             _guard("a", None, seen),
@@ -114,7 +114,7 @@ class TestRunGuards:
         }}
         assert [(x["guard"], x["decision"], x["reason"]) for x in _log_lines(tmp_path)] == [("b", "deny", "첫 거부")]
 
-    def test_예외를_낸_가드는_건너뛰고_기록한다(self, tmp_path: Path) -> None:
+    def test_guard_that_raised_exception_is_skipped_and_recorded(self, tmp_path: Path) -> None:
         seen: list[str] = []
         guards = [_boom(seen), _guard("b", hookkit.GuardResult(deny="거부"), seen)]
         reply = hookkit.run_guards(guards, _call(tmp_path, command="ls"))
@@ -124,15 +124,15 @@ class TestRunGuards:
         assert [(x["guard"], x["decision"]) for x in lines] == [("boom", "error"), ("b", "deny")]
         assert "RuntimeError" in lines[0]["reason"]
 
-    def test_예외만_나면_통과시킨다(self, tmp_path: Path) -> None:
+    def test_passes_through_if_only_exception_occurs(self, tmp_path: Path) -> None:
         assert hookkit.run_guards([_boom([])], _call(tmp_path, command="ls")) is None
 
-    def test_불러오지_못한_가드도_건너뛴다(self, tmp_path: Path) -> None:
+    def test_also_skips_guard_that_failed_to_load(self, tmp_path: Path) -> None:
         guards = [hookkit.Guard("없음", dispatch._lazy("slack_cli_agent.guard.pretool.없는_가드"))]
         assert hookkit.run_guards(guards, _call(tmp_path, command="ls")) is None
         assert _log_lines(tmp_path)[0]["decision"] == "error"
 
-    def test_기록_한_줄은_가드마다_같은_필드다(self, tmp_path: Path) -> None:
+    def test_one_record_line_has_same_fields_per_guard(self, tmp_path: Path) -> None:
         seen: list[str] = []
         guards = [
             _boom(seen),
@@ -147,13 +147,13 @@ class TestRunGuards:
             assert set(line) == LOG_FIELDS | extra
             assert line["session"] == "s1" and line["tool"] == "Bash"
 
-    def test_상태_디렉터리가_없으면_기록하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_record_if_no_state_directory(self, tmp_path: Path) -> None:
         call = hookkit.Call({"tool_name": "Bash", "tool_input": {}}, {})
         reply = hookkit.run_guards([_guard("b", hookkit.GuardResult(deny="거부"), [])], call)
         assert reply is not None
         assert list(tmp_path.iterdir()) == []
 
-    def test_주입한_맥락은_뒤_가드가_거부해도_함께_간다(self, tmp_path: Path) -> None:
+    def test_injected_context_still_goes_along_when_a_later_guard_rejects(self, tmp_path: Path) -> None:
         seen: list[str] = []
         guards = [
             _guard("plan", hookkit.GuardResult(context="[작업 순서] 계획"), seen),
@@ -164,7 +164,7 @@ class TestRunGuards:
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
         assert out["hookSpecificOutput"]["additionalContext"] == "[작업 순서] 계획"
 
-    def test_재작성은_거부되면_버린다(self, tmp_path: Path) -> None:
+    def test_a_rewrite_is_discarded_when_rejected(self, tmp_path: Path) -> None:
         guards = [
             _guard("scan", hookkit.GuardResult(context="뺐다", updated_input={"command": "find -prune"}), []),
             _guard("no", hookkit.GuardResult(deny="거부"), []),
@@ -174,7 +174,7 @@ class TestRunGuards:
         assert "updatedInput" not in out["hookSpecificOutput"]
         assert "additionalContext" not in out["hookSpecificOutput"]
 
-    def test_거부가_없으면_재작성과_맥락을_합친다(self, tmp_path: Path) -> None:
+    def test_without_rejection_merges_rewrite_and_context(self, tmp_path: Path) -> None:
         guards = [
             _guard("scan", hookkit.GuardResult(context="뺐다", updated_input={"command": "find -prune"}), []),
             _guard("plan", hookkit.GuardResult(context="계획"), []),
@@ -185,7 +185,7 @@ class TestRunGuards:
             "additionalContext": "뺐다\n\n계획",
         }}
 
-    def test_뒤_가드는_원래_입력을_본다(self, tmp_path: Path) -> None:
+    def test_a_later_guard_sees_the_original_input(self, tmp_path: Path) -> None:
         inputs: list[Any] = []
 
         def look(call: hookkit.Call) -> hookkit.GuardResult | None:
@@ -201,7 +201,7 @@ class TestRunGuards:
 
 
 class TestCallRecords:
-    def test_한_번_읽어_나눠_쓰고_fresh_면_다시_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_once_and_splits_the_write_and_rereads_when_fresh(self, tmp_path: Path) -> None:
         transcript = tmp_path / "s.jsonl"
         transcript.write_text(json.dumps({"type": "user", "n": 1}) + "\n")
         call = hookkit.Call({"transcript_path": str(transcript)}, {})
@@ -228,7 +228,7 @@ def _plan_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 class TestDispatchGuards:
-    def test_계획을_주입한다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_injects_plan(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         data = {"tool_name": "Read", "tool_input": {"file_path": "/tmp/x"}, "transcript_path": transcript}
         out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))
@@ -237,7 +237,7 @@ class TestDispatchGuards:
         assert out["hookSpecificOutput"]["additionalContext"].startswith(pg.INJECT_HEAD)
         assert [(x["guard"], x["decision"]) for x in _log_lines(tmp_path)] == [("plan_gate", "context")]
 
-    def test_뒤_가드가_거부해도_계획이_실린다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_plan_is_loaded_when_later_guard_rejects(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         data = {
             "tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/p/venv/lib/python3.14/site-packages"},
@@ -251,7 +251,9 @@ class TestDispatchGuards:
         assert hook["additionalContext"].startswith(pg.INJECT_HEAD)
         assert pg.injected_path(transcript).exists()
 
-    def test_앞_가드가_거부하면_계획을_소비하지_않는다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_earlier_guard_rejection_does_not_consume_plan(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         # The guard reads these at import time; a bot-launched shell leaks its own service list.
         monkeypatch.setattr(restart_guard, "_SERVICES", [])
@@ -262,7 +264,7 @@ class TestDispatchGuards:
         assert "additionalContext" not in out["hookSpecificOutput"]
         assert not pg.injected_path(transcript).exists()
 
-    def test_계획_대기는_한_프로세스에서_한_번만_센다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_plan_standby_counts_once_per_process(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         path = pg.plan_path(transcript)
         path.write_text(json.dumps({"status": "pending", "started_at": time.time()}))
@@ -298,23 +300,23 @@ PYTHONS = [
 
 @pytest.mark.parametrize("python", PYTHONS)
 class TestScript:
-    def test_빈_환경에서도_거부를_낸다(self, python: str) -> None:
+    def test_produces_rejection_even_in_empty_environment(self, python: str) -> None:
         proc = _run(python, RESTART)
         assert proc.returncode == 0, proc.stderr
         hook = json.loads(proc.stdout)["hookSpecificOutput"]
         assert hook["permissionDecision"] == "deny"
         assert hook["permissionDecisionReason"].endswith("[가드: restart_guard]")
 
-    def test_걸리는_것이_없으면_아무것도_내지_않는다(self, python: str) -> None:
+    def test_emits_nothing_when_nothing_matches(self, python: str) -> None:
         proc = _run(python, {"tool_name": "Read", "tool_input": {"file_path": "/tmp/x"}})
         assert (proc.returncode, proc.stdout) == (0, "")
 
-    def test_깨진_입력에도_실패하지_않는다(self, python: str) -> None:
+    def test_does_not_fail_on_broken_input(self, python: str) -> None:
         proc = _run(python, "not json")
         assert (proc.returncode, proc.stdout) == (0, "")
 
 
-def test_단독_실행_가드도_같은_모양으로_답한다(tmp_path: Path) -> None:
+def test_the_standalone_execution_guard_also_answers_in_the_same_shape(tmp_path: Path) -> None:
     from slack_cli_agent.guard.pretool import restart_guard
 
     proc = subprocess.run(

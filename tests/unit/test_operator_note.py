@@ -61,49 +61,49 @@ def _compose(tmp_path: Path, trust: TrustLevel, **kwargs: Any) -> str:
     return composer.compose(CompositionContext(principal=_principal(trust), **kwargs))
 
 
-class Test화자_지침_분기:
-    def test_operator_비소유자는_operator_지침을_받는다(self, tmp_path: Path) -> None:
+class TestSpeakerGuidelineBranch:
+    def test_non_owner_operator_receives_the_operator_guideline(self, tmp_path: Path) -> None:
         text = _compose(tmp_path, TrustLevel.GENERAL, operator=True)
         assert "operator 안내" in text
         assert "읽기 전용 안내" not in text
 
-    def test_operator_full_채널은_전체_지침을_받는다(self, tmp_path: Path) -> None:
+    def test_operator_full_channel_receives_the_whole_guideline(self, tmp_path: Path) -> None:
         text = _compose(tmp_path, TrustLevel.TRUSTED, operator=True, operator_full=True)
         assert "operator 전체 안내" in text
         assert "읽기 전용 안내" not in text
 
     @pytest.mark.parametrize("aside", ["postmortem", "debug_trace", "format_review"])
-    def test_aside_턴은_읽기_전용_지침을_유지한다(self, tmp_path: Path, aside: str) -> None:
+    def test_aside_turn_keeps_read_only_guideline(self, tmp_path: Path, aside: str) -> None:
         text = _compose(tmp_path, TrustLevel.GENERAL, operator=True, **{aside: True})
         assert "읽기 전용 안내" in text
         assert "operator" not in text
 
-    def test_operator_가_아닌_비소유자는_읽기_전용_지침이다(self, tmp_path: Path) -> None:
+    def test_non_owner_non_operator_gets_the_read_only_guideline(self, tmp_path: Path) -> None:
         text = _compose(tmp_path, TrustLevel.GENERAL, operator_full=True)
         assert "읽기 전용 안내" in text
         assert "operator" not in text
 
-    def test_소유자는_소유자_지침이다(self, tmp_path: Path) -> None:
+    def test_owner_gets_owner_guideline(self, tmp_path: Path) -> None:
         text = _compose(tmp_path, TrustLevel.OWNER, operator=True)
         assert "소유자 안내" in text
         assert "operator" not in text
 
-    def test_구조공개_채널은_가드_자리표를_비우고_구조_안내를_싣는다(self, tmp_path: Path) -> None:
+    def test_structure_disclosure_channel_clears_guard_placeholder_and_loads_guidance(self, tmp_path: Path) -> None:
         text = _compose(tmp_path, TrustLevel.GENERAL, operator=True, mechanism_open=True)
         assert "구조공개 안내" in text
         assert "[절대금지]" not in text
         assert "<<NEVER_DISCLOSE>>" not in text
 
 
-class Test동봉_기본_지침:
+class TestBundledDefaultGuidelines:
     @pytest.mark.parametrize("name", ["OPERATOR_NOTE", "OPERATOR_FULL_NOTE"])
-    def test_상태_디렉터리에_없어도_동봉본으로_읽힌다(self, tmp_path: Path, name: str) -> None:
+    def test_reads_bundled_copy_even_if_absent_in_state_directory(self, tmp_path: Path, name: str) -> None:
         empty = tmp_path / "state_prompts"
         empty.mkdir()
         assert PromptLibrary(empty).text(name).strip()
 
 
-class Test파이프라인_연결:
+class TestPipelineConnection:
     def _ctx(self, tmp_path: Path, config: ChannelConfig, user: str, *, disclose: bool = False) -> Any:
         pipeline, deps = build_pipeline(
             responses=[ok_response()], channels={"C1": config}, tmp_path=tmp_path,
@@ -112,27 +112,27 @@ class Test파이프라인_연결:
         pipeline.handle(make_ctx(channel="C1", user=user))
         return deps["composer"].contexts[0]
 
-    def test_구조공개_판정이_맥락에_실린다(self, tmp_path: Path) -> None:
+    def test_structure_disclosure_verdict_is_carried_in_context(self, tmp_path: Path) -> None:
         config = ChannelConfig.from_dict("C1", {"disclose_mechanism": True})
         assert self._ctx(tmp_path, config, "U1", disclose=True).mechanism_open is True
 
-    def test_구조공개가_아니면_꺼진다(self, tmp_path: Path) -> None:
+    def test_off_unless_structure_disclosure(self, tmp_path: Path) -> None:
         config = ChannelConfig.from_dict("C1", {})
         assert self._ctx(tmp_path, config, "U1").mechanism_open is False
 
-    def test_operator_full_채널의_operator_면_켜진다(self, tmp_path: Path) -> None:
+    def test_turns_on_for_the_operator_in_an_operator_full_channel(self, tmp_path: Path) -> None:
         config = ChannelConfig.from_dict("C1", {"operators": ["U1"], "operator_full": True})
         ctx = self._ctx(tmp_path, config, "U1")
         assert ctx.operator is True
         assert ctx.operator_full is True
 
-    def test_operator_가_아니면_operator_full_도_꺼진다(self, tmp_path: Path) -> None:
+    def test_non_operator_also_turns_operator_full_off(self, tmp_path: Path) -> None:
         config = ChannelConfig.from_dict("C1", {"operators": ["U1"], "operator_full": True})
         ctx = self._ctx(tmp_path, config, "U2")
         assert ctx.operator is False
         assert ctx.operator_full is False
 
-    def test_위임_턴은_operator_지침_맥락을_받는다(self, tmp_path: Path) -> None:
+    def test_delegation_turn_receives_operator_guideline_context(self, tmp_path: Path) -> None:
         """A delegated controller-bot turn gets operator tools and so needs OPERATOR_NOTE.
 
         Looking only at the operators list would give it execution tools with a read-only note.
@@ -155,7 +155,7 @@ class Test파이프라인_연결:
         assert ctx.operator is True
         assert ctx.operator_full is True
 
-    def test_위임되지_않은_컨트롤러_봇도_사람과_같이_operator_다(self, tmp_path: Path) -> None:
+    def test_undelegated_controller_bot_is_operator_like_human(self, tmp_path: Path) -> None:
         # # A controller bot is treated like an ordinary user. On a channel with operators "*" it is an operator.
         config = ChannelConfig.from_dict("C1", {"operators": ["*"], "operator_full": True})
         pipeline, deps = build_pipeline(

@@ -16,7 +16,7 @@ def _read(path: Path, channel: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))[channel]
 
 
-def test_새_채널은_등록하고_True를_돌려준다(tmp_path: Path) -> None:
+def test_registers_new_channel_and_returns_true(tmp_path: Path) -> None:
     path = tmp_path / "channels.json"
     registry = ChannelRegistry(path)
 
@@ -24,7 +24,7 @@ def test_새_채널은_등록하고_True를_돌려준다(tmp_path: Path) -> None
     assert _read(path, "C1")["name"] == "일반"
 
 
-def test_이름이_없으면_채널ID를_이름으로_쓴다(tmp_path: Path) -> None:
+def test_uses_channel_id_as_name_when_no_name(tmp_path: Path) -> None:
     path = tmp_path / "channels.json"
     registry = ChannelRegistry(path)
 
@@ -32,7 +32,7 @@ def test_이름이_없으면_채널ID를_이름으로_쓴다(tmp_path: Path) -> 
     assert _read(path, "C1")["name"] == "C1"
 
 
-def test_이미_등록된_채널은_False를_돌려주고_덮어쓰지_않는다(tmp_path: Path) -> None:
+def test_already_registered_channel_returns_false_and_does_not_overwrite(tmp_path: Path) -> None:
     path = tmp_path / "channels.json"
     path.write_text(
         json.dumps({"C1": {"name": "손으로_정한이름", "mode": "default"}}, ensure_ascii=False),
@@ -44,7 +44,7 @@ def test_이미_등록된_채널은_False를_돌려주고_덮어쓰지_않는다
     assert _read(path, "C1")["name"] == "손으로_정한이름"
 
 
-def test_이름자리가_채널ID면_실제이름으로_보정한다(tmp_path: Path) -> None:
+def test_corrects_to_actual_name_when_name_slot_is_channel_id(tmp_path: Path) -> None:
     path = tmp_path / "channels.json"
     path.write_text(
         json.dumps({"C1": {"name": "C1", "mode": "default"}}, ensure_ascii=False),
@@ -57,7 +57,7 @@ def test_이름자리가_채널ID면_실제이름으로_보정한다(tmp_path: P
     assert _read(path, "C1")["name"] == "일반"
 
 
-def test_이름자리가_비어있으면_실제이름으로_보정한다(tmp_path: Path) -> None:
+def test_corrects_to_actual_name_when_name_slot_is_blank(tmp_path: Path) -> None:
     path = tmp_path / "channels.json"
     path.write_text(
         json.dumps({"C1": {"name": "", "mode": "default"}}, ensure_ascii=False),
@@ -69,7 +69,7 @@ def test_이름자리가_비어있으면_실제이름으로_보정한다(tmp_pat
     assert _read(path, "C1")["name"] == "일반"
 
 
-def test_보정할_이름이_여전히_채널ID면_건드리지_않는다(tmp_path: Path) -> None:
+def test_if_the_name_to_correct_is_still_a_channel_id_it_is_not_touched(tmp_path: Path) -> None:
     path = tmp_path / "channels.json"
     path.write_text(
         json.dumps({"C1": {"name": "C1", "mode": "default"}}, ensure_ascii=False),

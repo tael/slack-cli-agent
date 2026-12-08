@@ -41,7 +41,7 @@ PRIMARY = (
 )
 
 
-def test_원문은_막힌다() -> None:
+def test_original_text_is_blocked() -> None:
     hit = causal_chain(Turn(answer=ORIGINAL, tool_calls=SLACK_ONLY))
     assert hit is not None
     assert "원천 조회 0회" in hit
@@ -51,15 +51,15 @@ def test_원문은_막힌다() -> None:
     assert "서비스개발1팀" not in hit
 
 
-def test_원문은_decide_가_막는다() -> None:
+def test_original_text_is_blocked_by_decide() -> None:
     decision = decide(Turn(answer=ORIGINAL, tool_calls=SLACK_ONLY))
     assert decision.action == "block"
     assert "causal_chain" in [f.name for f in decision.findings]
 
 
-def test_원천_수치로_뒷받침된_사슬은_통과한다() -> None:
+def test_chain_backed_by_source_figures_passes() -> None:
     assert causal_chain(Turn(answer=GOOD, tool_calls=PRIMARY)) is None
 
 
-def test_사슬이_아닌_답은_검사하지_않는다() -> None:
+def test_does_not_check_answer_that_is_not_a_chain() -> None:
     assert causal_chain(Turn(answer="적재 정상 재개됨.\n[[NOWATCH]]")) is None

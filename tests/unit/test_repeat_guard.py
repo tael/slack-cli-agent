@@ -85,7 +85,7 @@ def _denied(out: dict[str, Any] | None) -> bool:
 
 
 class TestRepeatGuardHook:
-    def test_같은_호출_3번_뒤_4번째는_거부한다(self, tmp_path: Path) -> None:
+    def test_fourth_after_same_call_three_times_is_rejected(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(3), _assistant("m3", ("t3", "Bash", {"command": CMD}))])
         out, proc = run_guard(path, "t3", "Bash", {"command": CMD})
@@ -96,19 +96,19 @@ class TestRepeatGuardHook:
         assert "3번" in reason
         assert "스크립트" in reason
 
-    def test_현재_줄이_아직_기록되지_않아도_거부한다(self, tmp_path: Path) -> None:
+    def test_rejects_even_if_the_current_line_is_not_yet_recorded(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(3)])
         out, _ = run_guard(path, "t3", "Bash", {"command": CMD})
         assert _denied(out)
 
-    def test_같은_출력을_3번_받은_뒤에도_거부한다(self, tmp_path: Path) -> None:
+    def test_rejects_even_after_receiving_same_output_3_times(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(3, output="running\n")])
         out, _ = run_guard(path, "t3", "Bash", {"command": CMD})
         assert _denied(out)
 
-    def test_결과가_매번_달라지면_진행으로_보고_통과한다(self, tmp_path: Path) -> None:
+    def test_result_changing_every_time_is_seen_as_progress_and_passes(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         records = [_human()]
         for i in range(3):
@@ -117,21 +117,21 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t3", "Bash", {"command": CMD})
         assert out is None
 
-    def test_같은_호출_2번이면_통과한다(self, tmp_path: Path) -> None:
+    def test_same_call_twice_passes(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(2)])
         out, proc = run_guard(path, "t2", "Bash", {"command": CMD})
         assert proc.returncode == 0
         assert out is None
 
-    def test_공백과_설명만_다른_명령도_같은_호출로_본다(self, tmp_path: Path) -> None:
+    def test_commands_differing_only_in_whitespace_and_description_count_as_same_call(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(3)])
         spaced = {"command": "uv  run python q.py\n--day 2026-11-07", "description": "다시"}
         out, _ = run_guard(path, "t3", "Bash", spaced)
         assert _denied(out)
 
-    def test_다른_명령이_끼면_끊긴다(self, tmp_path: Path) -> None:
+    def test_it_breaks_if_another_command_intervenes(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         records = [_human(), *_bash(2), _assistant("x", ("tx", "Bash", {"command": "cat q.py"})), _result("tx"),
                    *_bash(1, start=5)]
@@ -139,7 +139,7 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t9", "Bash", {"command": CMD})
         assert out is None
 
-    def test_거부된_뒤_다시_부르면_통과하고_다시_센다(self, tmp_path: Path) -> None:
+    def test_calling_again_after_rejection_passes_and_counts_again(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         denied = rg.REASON.format(run=3)
         records = [_human(), *_bash(3),
@@ -152,7 +152,7 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t7", "Bash", {"command": CMD})
         assert _denied(out)
 
-    def test_전사의_훅_거부_접두가_붙어도_자기_거부로_본다(self, tmp_path: Path) -> None:
+    def test_a_hook_rejection_prefix_in_the_transcript_still_counts_as_its_own_rejection(self, tmp_path: Path) -> None:
         # # claude 2.1.321 records a denial as "PreToolUse:<tool> hook error: <reason>".
         path = tmp_path / "t.jsonl"
         denied = "PreToolUse:Bash hook error: " + rg.REASON.format(run=3)
@@ -162,7 +162,7 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t4", "Bash", {"command": CMD})
         assert out is None
 
-    def test_다른_가드의_거부는_끊지_않는다(self, tmp_path: Path) -> None:
+    def test_a_rejection_by_another_guard_does_not_cut_off(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         records = [_human(), *_bash(2),
                    _assistant("m2", ("t2", "Bash", {"command": CMD})), _result("t2", "[연속 단건 조회] 묶어라", True)]
@@ -170,13 +170,13 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t3", "Bash", {"command": CMD})
         assert _denied(out)
 
-    def test_새_요청이면_센_것을_버린다(self, tmp_path: Path) -> None:
+    def test_discards_counted_ones_if_new_request(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(3), _human("다시 해 줘")])
         out, _ = run_guard(path, "t3", "Bash", {"command": CMD})
         assert out is None
 
-    def test_N_을_환경변수로_바꾸고_0_이면_끈다(self, tmp_path: Path) -> None:
+    def test_n_changed_via_env_and_0_turns_it_off(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(2)])
         out, _ = run_guard(path, "t2", "Bash", {"command": CMD}, env={"REPEAT_GUARD_RUN": "2"})
@@ -185,7 +185,7 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t5", "Bash", {"command": CMD}, env={"REPEAT_GUARD_RUN": "0"})
         assert out is None
 
-    def test_유사도를_1로_두면_정확히_같은_호출만_센다(self, tmp_path: Path) -> None:
+    def test_similarity_of_1_counts_only_exactly_same_calls(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         _write(path, [_human(), *_bash(3)])
         near = {"command": CMD.replace("07", "08")}
@@ -194,12 +194,12 @@ class TestRepeatGuardHook:
         out, _ = run_guard(path, "t3", "Bash", near, env={"REPEAT_GUARD_SIMILARITY": "1"})
         assert out is None
 
-    def test_대화록이_없어도_실패하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_fail_even_without_a_transcript(self, tmp_path: Path) -> None:
         out, proc = run_guard(tmp_path / "없음.jsonl", "t0", "Bash", {"command": CMD})
         assert proc.returncode == 0
         assert out is None
 
-    def test_긴_대화록도_빨리_판정한다(self, tmp_path: Path) -> None:
+    def test_judges_a_long_transcript_quickly(self, tmp_path: Path) -> None:
         path = tmp_path / "t.jsonl"
         long_cmd = "python - <<'EOF'\n" + "print(1)\n" * 400 + "EOF"
         records = [_human()]
@@ -213,20 +213,20 @@ class TestRepeatGuardHook:
 
 
 class TestSimilar:
-    def test_도구가_다르면_다르다(self) -> None:
+    def test_different_tools_are_different(self) -> None:
         assert not rg.similar("Bash", {"command": "ls"}, "Grep", {"command": "ls"})
 
-    def test_다른_파일은_경로가_길게_겹쳐도_다르다(self) -> None:
+    def test_another_file_is_different_even_if_the_paths_overlap_for_long(self) -> None:
         base = "/Users/someone/Jobs/tasks/a-very-long-task-directory-name/"
         assert not rg.similar("Read", {"file_path": base + "run1.out"}, "Read", {"file_path": base + "runner.log"})
 
-    def test_쪽_넘김은_반복이_아니다(self) -> None:
+    def test_page_turning_is_not_repetition(self) -> None:
         a = {"file_path": "/a/very/long/path/to/some/file.py", "offset": 100, "limit": 50}
         b = {**a, "offset": 150}
         assert not rg.similar("Read", a, "Read", b)
         assert rg.similar("Read", a, "Read", dict(a))
 
-    def test_입력이_조금_다르면_유사도로_본다(self) -> None:
+    def test_judges_by_similarity_when_input_slightly_differs(self) -> None:
         sql = {"statement": "SELECT count(*) FROM orders WHERE created_at >= '2026-11-01' AND status = 'DONE'"}
         fixed = {"statement": sql["statement"].replace("DONE", "DONE2")}
         other = {"statement": "SELECT * FROM riders LIMIT 10"}
@@ -234,7 +234,7 @@ class TestSimilar:
         assert not rg.similar("q", sql, "q", other)
         assert not rg.similar("q", sql, "q", fixed, threshold=1.0)
 
-    def test_긴_스크립트도_한_곳만_바뀌면_같은_호출로_본다(self) -> None:
+    def test_a_long_script_with_one_changed_spot_counts_as_the_same_call(self) -> None:
         body = "".join(f"print({i})\n" for i in range(800))
         a = {"command": f"python - <<'EOF'\n{body}EOF"}
         b = {"command": a["command"].replace("print(400)", "print(401)")}
@@ -245,12 +245,12 @@ class TestSimilar:
 
 
 class TestJudge:
-    def test_기본값은_앞선_응답_3개다(self) -> None:
+    def test_default_value_is_3_preceding_responses(self) -> None:
         assert rg.DEFAULT_RUN == 3
         responses = [Response(f"m{i}", [Use(f"t{i}", "Bash", {"command": CMD}, result="same")]) for i in range(3)]
         assert rg.judge(responses, "t3", "Bash", {"command": CMD}) == ("deny", 3)
 
-    def test_묶음_속의_같은_호출도_센다(self) -> None:
+    def test_the_same_call_inside_a_bundle_is_also_counted(self) -> None:
         responses = [
             Response(f"m{i}", [
                 Use(f"t{i}", "Bash", {"command": CMD}, result="same"), Use(f"u{i}", "Read", {"file_path": "/x"}),
@@ -259,27 +259,27 @@ class TestJudge:
         ]
         assert rg.judge(responses, "t3", "Bash", {"command": CMD})[0] == "deny"
 
-    def test_결과가_다르면_진행이다(self) -> None:
+    def test_different_result_means_progress(self) -> None:
         responses = [
             Response(f"m{i}", [Use(f"t{i}", "Bash", {"command": CMD}, result=f"page {i}")]) for i in range(3)
         ]
         assert rg.judge(responses, "t3", "Bash", {"command": CMD}) == ("progress", 3)
 
-    def test_결과가_아직_없으면_막지_않는다(self) -> None:
+    def test_does_not_block_when_result_not_yet_available(self) -> None:
         responses = [Response(f"m{i}", [Use(f"t{i}", "Bash", {"command": CMD})]) for i in range(3)]
         assert rg.judge(responses, "t3", "Bash", {"command": CMD})[0] == "progress"
 
-    def test_TodoWrite_는_막지_않는다(self) -> None:
+    def test_todowrite_not_blocked(self) -> None:
         todo = {"todos": [{"content": "a", "status": "in_progress"}]}
         responses = [Response(f"m{i}", [Use(f"t{i}", "TodoWrite", todo)]) for i in range(5)]
         assert rg.judge(responses, "t5", "TodoWrite", todo) == ("exempt", 0)
 
-    def test_tool_use_id_가_없으면_마지막_같은_호출을_자기로_본다(self) -> None:
+    def test_without_tool_use_id_the_last_same_call_is_taken_as_itself(self) -> None:
         responses = [Response(f"m{i}", [Use(f"t{i}", "Bash", {"command": CMD}, result="same")]) for i in range(4)]
         assert rg.judge(responses, None, "Bash", {"command": CMD}) == ("deny", 3)
 
 
-def test_엔진_설정에_모든_도구용_가드로_실린다() -> None:
+def test_loaded_into_engine_config_as_guard_for_all_tools() -> None:
     from slack_cli_agent.guard.pretool import dispatch
 
     groups = guard_hook_settings()["hooks"]["PreToolUse"]

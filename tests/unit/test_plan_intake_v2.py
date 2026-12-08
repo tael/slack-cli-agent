@@ -45,7 +45,7 @@ ODD_V1: dict[str, Any] = {
 
 
 class TestV1Unchanged:
-    def test_v1_주입문은_바이트가_같다(self) -> None:
+    def test_v1_injection_text_is_byte_identical(self) -> None:
         assert _sha(pg.render({**BRANCH_PLAN, **INTAKE}, intake=True)) == (
             "dbb0bd197b3be522e4a07737ad40cb4f53fc29728e02526395042d4aa0f11577")
         assert _sha(pg.render_compact({**SHORT_PLAN, **INTAKE})) == (
@@ -53,7 +53,7 @@ class TestV1Unchanged:
         assert _sha(pg.render({**BRANCH_PLAN, **ODD_V1}, intake=True)) == (
             "d3b046c82e7670a1ef5a0a1a4c5e1e379df028f38be3939d3485aeb6a6da1d91")
 
-    def test_v1_audit_필드는_바이트가_같다(self) -> None:
+    def test_v1_audit_field_is_byte_identical(self) -> None:
         def dump(plan: dict[str, Any]) -> str:
             return json.dumps(RequestPipeline._plan_intake_fields(plan), sort_keys=True, ensure_ascii=False)
 
@@ -61,12 +61,12 @@ class TestV1Unchanged:
         assert _sha(dump({**SHORT_PLAN, **INTAKE})) == (
             "8d24d881983f9b0298c8fb0c509e7b240cf43a5de2a9cc7205a890abbf150840")
 
-    def test_v1_점검_기준(self) -> None:
+    def test_v1_check_baseline(self) -> None:
         assert fr.plan_checks({"status": "ok", **INTAKE}) == [{"what": "기온 수치가 있다", "how": "웹 조회 결과"}]
 
 
 class TestIntakeView:
-    def test_v2_계획은_입력과_출력을_돌려준다(self) -> None:
+    def test_v2_plan_returns_input_and_output(self) -> None:
         view = pg.intake_view(V2)
         assert view.schema == 2
         assert [i["kind"] for i in view.inputs] == ["derived", "lookup", "guess", "given"]
@@ -74,12 +74,12 @@ class TestIntakeView:
         assert view.assumed == ["대상 봇: 신지"] and view.missing == []
         assert view.checks is None
 
-    def test_v1_계획은_스키마_1(self) -> None:
+    def test_v1_plan_is_schema_1(self) -> None:
         view = pg.intake_view(INTAKE)
         assert view.schema == 1 and view.inputs == [] and view.output_form == ""
         assert view.expected == "한 줄 요약" and view.assumed == ["오늘 기준"]
 
-    def test_틀린_항목은_버린다(self) -> None:
+    def test_wrong_item_is_discarded(self) -> None:
         plan = {
             "inputs": [
                 {"name": "a", "value": "1", "kind": "ask", "reason": "r"},
@@ -95,13 +95,13 @@ class TestIntakeView:
         assert view.output_items == ["a", "b"] + ["c"] * 4
         assert view.missing == ["a"]
 
-    def test_출력_형태가_enum_밖이면_출력을_뺀다(self) -> None:
+    def test_output_shape_outside_enum_drops_the_output(self) -> None:
         view = pg.intake_view({"inputs": [], "output": {"form": "시", "items": ["a"]}})
         assert view.output_form == "" and view.output_items == []
 
 
 class TestInjection:
-    def test_v2_전체_주입(self) -> None:
+    def test_v2_whole_injection(self) -> None:
         text = pg.render(V2_BRANCH, intake=True)
         assert "날짜: 2026-11-18 (derived)" in text and "audit 경로: ~/.shinji/audit.jsonl (lookup)" in text
         assert "대상 봇: 신지 (guess)" in text
@@ -113,23 +113,23 @@ class TestInjection:
         assert pg.INJECT_CHECKS not in text and "답변은 이 기준으로 점검된다" not in text
         assert "확인 기준" not in text and "가정 :" not in text
 
-    def test_v2_짧은_계획도_주입한다(self) -> None:
+    def test_v2_short_plan_is_also_injected(self) -> None:
         assert pg.has_compact_intake(V2_SHORT)
         text = pg.render_compact(V2_SHORT)
         assert text.startswith(pg.INJECT_HEAD_COMPACT) and "기대 결과 : 목록" in text
         assert "미확인" not in text.replace("'미확인' 으로 남기지 않는다", "")
 
-    def test_입출력이_없는_v2_짧은_계획은_주입하지_않는다(self) -> None:
+    def test_does_not_inject_v2_short_plan_without_input_output(self) -> None:
         plan = {**SHORT_PLAN, "inputs": [], "output": {"form": "", "items": []}, "ack": "a"}
         assert not pg.has_compact_intake(plan)
 
-    def test_lookup_과_guess_가_없으면_해당_규칙은_빠진다(self) -> None:
+    def test_without_lookup_and_guess_the_rule_is_missing(self) -> None:
         plan = {**V2_BRANCH, "inputs": [V2["inputs"][0]]}
         text = pg.render(plan, intake=True)
         assert "lookup 입력은" not in text and "guess 값은" not in text
         assert "답은 기대 결과의 형태와 항목대로" in text
 
-    def test_decide_는_v2_짧은_계획에_compact_표지를_남긴다(
+    def test_decide_leaves_compact_mark_on_v2_short_plan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         transcript = str(tmp_path / "t.jsonl")
@@ -141,7 +141,7 @@ class TestInjection:
         assert verdict == "inject" and "날짜: 2026-11-18 (derived)" in context
         assert pg.injected_path(transcript).read_text() == pg.KIND_COMPACT
 
-    def test_v1_짧은_계획은_v2_가_아니라서_그대로(self) -> None:
+    def test_v1_short_plan_stays_as_is_because_it_is_not_v2(self) -> None:
         assert pg.has_compact_intake({**SHORT_PLAN, **INTAKE})
 
 
@@ -161,11 +161,11 @@ class TestPlanStartV2:
         assert out["form"]["enum"] == ["한두줄", "문단", "목록", "표", "긴글"]
         assert out["items"]["maxItems"] == 6
 
-    def test_상수는_plan_gate_와_같다(self) -> None:
+    def test_constant_equals_plan_gate(self) -> None:
         assert ps.INPUT_KINDS == pg.INPUT_KINDS and ps.OUTPUT_FORMS == pg.OUTPUT_FORMS
         assert ps.INPUTS_MAX == pg.INPUTS_MAX and ps.OUTPUT_ITEMS_MAX == pg.OUTPUT_ITEMS_MAX
 
-    def test_지침_v2(self) -> None:
+    def test_guideline_v2(self) -> None:
         text = ps.planner_prompt(False, None, True, None, "", 2)
         assert text.endswith("\n[요청]\n") and "[입력 점검]" in text
         for word in ("lookup", "guess", "kind", "form", "ack"):
@@ -173,34 +173,34 @@ class TestPlanStartV2:
         assert "assumed" not in text and "missing" not in text and "checks" not in text
         assert "질문은 넣지 않는다" in text
 
-    def test_스키마_1_과_꺼짐은_바이트가_같다(self) -> None:
+    def test_schema_1_and_off_are_byte_identical(self) -> None:
         assert ps.planner_prompt(False, None, True, None, "", 1) == ps.planner_prompt(False, None, True)
         assert ps.schema(False, None, True, "", 1) == ps.schema(False, None, True)
         assert ps.planner_prompt(False, None, False, None, "", 2) == ps.planner_prompt(False)
         assert ps.schema(False, None, False, "", 2) == ps.schema(False)
 
-    def test_환경값_해석(self) -> None:
+    def test_environment_value_resolution(self) -> None:
         assert ps.intake_schema({}) == 1
         assert ps.intake_schema({ps.INTAKE_SCHEMA_ENV: "2"}) == 2
         assert ps.intake_schema({ps.INTAKE_SCHEMA_ENV: "x"}) == 1
 
-    def test_check_intake_v2_정상은_그대로(self) -> None:
+    def test_check_intake_v2_normal_stays_as_is(self) -> None:
         plan = json.loads(json.dumps({**V2, "ask": ""}))
         assert ps.check_intake(plan, True, 2) == []
         assert plan == V2
 
-    def test_ask_종류가_없는데_ask_가_있으면_비운다(self) -> None:
+    def test_ask_cleared_when_ask_present_without_ask_category(self) -> None:
         plan = json.loads(json.dumps({**V2, "ask": "어느 봇인가요?"}))
         ps.check_intake(plan, True, 2)
         assert plan["ask"] == ""
 
-    def test_ask_종류가_있으면_ask_를_둔다(self) -> None:
+    def test_ask_kept_when_ask_category_present(self) -> None:
         inputs = [*V2["inputs"], {"name": "수신자", "value": "", "kind": "ask", "reason": "정할 수 없다"}]
         plan = json.loads(json.dumps({**V2, "inputs": inputs, "ask": "누구에게 보낼까요?"}))
         ps.check_intake(plan, True, 2)
         assert plan["ask"] == "누구에게 보낼까요?"
 
-    def test_틀린_항목을_버리고_필드_전체가_틀리면_필드를_버린다(self) -> None:
+    def test_discards_wrong_items_and_discards_field_if_whole_field_wrong(self) -> None:
         plan = json.loads(json.dumps({**V2, "inputs": [*V2["inputs"], {"name": "x", "kind": "zzz"}, "q"]}))
         dropped = ps.check_intake(plan, True, 2)
         assert plan["inputs"] == V2["inputs"] and dropped == []
@@ -208,19 +208,19 @@ class TestPlanStartV2:
         dropped = ps.check_intake(plan, True, 2)
         assert "output" not in plan and "ack" not in plan and sorted(dropped) == ["ack", "output"]
 
-    def test_출력_항목_상한과_형태(self) -> None:
+    def test_output_item_upper_bound_and_shape(self) -> None:
         plan = {**V2, "output": {"form": "목록", "items": ["a"] * 9 + [3]}}
         ps.check_intake(plan, True, 2)
         assert plan["output"] == {"form": "목록", "items": ["a"] * 6}
         plan = {**V2, "output": {"form": "시", "items": ["a"]}}
         assert ps.check_intake(plan, True, 2) == ["output"]
 
-    def test_v1_필드는_v2_에서_버린다(self) -> None:
+    def test_v1_fields_are_dropped_in_v2(self) -> None:
         plan = {**V2, "assumed": ["a"], "missing": [], "expected_output": "x", "checks": []}
         ps.check_intake(plan, True, 2)
         assert not [k for k in ("assumed", "missing", "expected_output", "checks") if k in plan]
 
-    def test_run_은_보정을_기록한다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_records_the_correction(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
         monkeypatch.setenv(ps.INTAKE_SCHEMA_ENV, "2")
         transcript = str(tmp_path / "s.jsonl")
@@ -242,7 +242,7 @@ class TestPipelineV2:
         pipeline._plan_gate_responses = 3
         return pipeline, deps
 
-    def test_환경은_스키마_2_일_때만_싣는다(self, tmp_path: Path) -> None:
+    def test_environment_loads_only_when_schema_is_2(self, tmp_path: Path) -> None:
         for schema, expected in [(2, "2"), (1, None)]:
             pipeline, _ = self._pipeline(tmp_path, None, schema)
             assert pipeline._plan_gate_env("owner", None).get(ps.INTAKE_SCHEMA_ENV) == expected
@@ -250,7 +250,7 @@ class TestPipelineV2:
         pipeline._plan_intake = False
         assert ps.INTAKE_SCHEMA_ENV not in pipeline._plan_gate_env("owner", None)
 
-    def test_audit_키는_v2_에서도_남는다(self, tmp_path: Path) -> None:
+    def test_audit_key_remains_in_v2_too(self, tmp_path: Path) -> None:
         inputs = [*V2["inputs"], {"name": "수신자", "value": "", "kind": "ask", "reason": "x"}]
         pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **V2, "inputs": inputs, "ask": "누구?"})
         pipeline.handle(make_ctx())
@@ -259,13 +259,13 @@ class TestPipelineV2:
         assert rec["plan_intent"] == V2["intent"] and rec["plan_ack"] == V2["ack"] and rec["plan_ask"] == "누구?"
         assert "plan_checks_count" not in rec
 
-    def test_설정과_허용목록(self) -> None:
+    def test_config_and_allowlist(self) -> None:
         assert RuntimeSettings().plan_intake_schema == 1
         assert ps.INTAKE_SCHEMA_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
 
 
 class TestFinishReviewView:
-    def test_v2_계획은_점검_기준이_없다(self) -> None:
+    def test_v2_plan_has_no_check_baseline(self) -> None:
         assert fr.plan_checks({"status": "ok", **V2}) == []
 
 

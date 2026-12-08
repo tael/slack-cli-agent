@@ -28,7 +28,7 @@ def audit_log(database, jsonl_path) -> tuple[AuditLog, dict[str, float]]:
 
 
 class TestAuditLogRecord:
-    def test_DB에_한_건이_쌓인다(self, audit_log) -> None:
+    def test_one_item_accumulates_in_db(self, audit_log) -> None:
         log, _clock = audit_log
         log.record("split", channel="C1", thread_ts="T1", reason="too_long")
         rows = log._fetch_all("SELECT * FROM audit")
@@ -37,7 +37,7 @@ class TestAuditLogRecord:
         assert rows[0]["channel"] == "C1"
         assert rows[0]["thread_ts"] == "T1"
 
-    def test_payload에_추가필드가_그대로_담긴다(self, audit_log) -> None:
+    def test_payload_carries_extra_fields_as_is(self, audit_log) -> None:
         log, _clock = audit_log
         log.record("split", channel="C1", thread_ts="T1", reason="too_long", parts=3)
         row = log._fetch_all("SELECT * FROM audit")[0]
@@ -45,7 +45,7 @@ class TestAuditLogRecord:
         assert payload["reason"] == "too_long"
         assert payload["parts"] == 3
 
-    def test_jsonl_파일에도_한_줄이_남는다(self, audit_log, jsonl_path) -> None:
+    def test_one_line_also_remains_in_the_jsonl_file(self, audit_log, jsonl_path) -> None:
         log, _clock = audit_log
         log.record("split", channel="C1", thread_ts="T1", reason="too_long")
         lines = jsonl_path.read_text(encoding="utf-8").splitlines()
@@ -55,14 +55,14 @@ class TestAuditLogRecord:
         assert entry["channel"] == "C1"
         assert entry["reason"] == "too_long"
 
-    def test_여러_건이_누적된다(self, audit_log, jsonl_path) -> None:
+    def test_multiple_items_accumulate(self, audit_log, jsonl_path) -> None:
         log, _clock = audit_log
         log.record("split", channel="C1", thread_ts="T1")
         log.record("post_failed", channel="C1", thread_ts="T1")
         assert len(log._fetch_all("SELECT * FROM audit")) == 2
         assert len(jsonl_path.read_text(encoding="utf-8").splitlines()) == 2
 
-    def test_기록_시각이_now로_찍힌다(self, audit_log) -> None:
+    def test_record_time_is_stamped_as_now(self, audit_log) -> None:
         log, clock = audit_log
         log.record("split", channel="C1", thread_ts="T1")
         row = log._fetch_all("SELECT * FROM audit")[0]
@@ -70,7 +70,7 @@ class TestAuditLogRecord:
 
 
 class TestAuditLogRecordRequest:
-    def test_요청_처리_기록에_필요_필드가_모두_담긴다(self, audit_log, jsonl_path) -> None:
+    def test_request_handling_record_carries_all_required_fields(self, audit_log, jsonl_path) -> None:
         log, _clock = audit_log
         log.record_request(
             channel="C1", thread_ts="T1", message_ts="T1",
@@ -91,7 +91,7 @@ class TestAuditLogRecordRequest:
         assert entry["model"] == "claude-x"
         assert entry["ok"] is True
 
-    def test_사용자와_턴_수가_담긴다(self, audit_log, jsonl_path) -> None:
+    def test_includes_user_and_turn_count(self, audit_log, jsonl_path) -> None:
         log, _clock = audit_log
         log.record_request(
             channel="C1", thread_ts="T1", message_ts="T1",
@@ -107,7 +107,7 @@ class TestAuditLogRecordRequest:
         assert entry["user"] == "U1"
         assert entry["turns"] == 3
 
-    def test_턴_수를_안_주면_모름으로_None이_담긴다(self, audit_log) -> None:
+    def test_no_turn_count_given_stores_none_as_unknown(self, audit_log) -> None:
         """Zero turns and unknown must stay distinct — codex never reports a turn count."""
         log, _clock = audit_log
         log.record_request(
@@ -121,19 +121,19 @@ class TestAuditLogRecordRequest:
 
 
 class TestIncidentKind:
-    def test_새_사건_종류가_문자열_리터럴과_같다(self) -> None:
+    def test_new_incident_category_equals_string_literal(self) -> None:
         assert IncidentKind.LATE_ADDENDUM.value == "late_addendum"
         assert IncidentKind.WRONG_ADDRESSEE.value == "wrong_addressee"
         assert IncidentKind.REWRITE_LOSS.value == "rewrite_loss"
         assert IncidentKind.SILENT.value == "silent"
 
-    def test_기록에_그대로_쓸_수_있다(self, audit_log) -> None:
+    def test_can_be_used_in_record_as_is(self, audit_log) -> None:
         log, _clock = audit_log
         log.record(IncidentKind.LATE_ADDENDUM, channel="C1", thread_ts="T1", ok=True)
         row = log._fetch_all("SELECT * FROM audit")[0]
         assert row["kind"] == "late_addendum"
 
-    def test_kind이_비어있으면_request로_본다(self) -> None:
+    def test_blank_kind_is_treated_as_request(self) -> None:
         assert normalize_kind(None) == "request"
         assert normalize_kind("") == "request"
         assert normalize_kind("late_addendum") == "late_addendum"
@@ -144,64 +144,64 @@ class TestNoticeCatalog:
     def catalog(self) -> NoticeCatalog:
         return NoticeCatalog()
 
-    def test_안내문이_아닌_일반_답변은_False(self, catalog: NoticeCatalog) -> None:
+    def test_general_answer_that_is_not_guidance_text_is_false(self, catalog: NoticeCatalog) -> None:
         assert catalog.is_notice("이건 실제 답변입니다.") is False
 
-    def test_빈_문자열은_안내문이_아니다(self, catalog: NoticeCatalog) -> None:
+    def test_empty_string_is_not_guidance_text(self, catalog: NoticeCatalog) -> None:
         assert catalog.is_notice("") is False
         assert catalog.is_notice(None) is False
 
-    def test_기본_안내문_전부가_인식된다(self, catalog: NoticeCatalog) -> None:
+    def test_all_default_guidance_texts_are_recognized(self, catalog: NoticeCatalog) -> None:
         for key_ in NoticeKey:
             text = catalog.render(key_)
             assert catalog.is_notice(text) is True
 
-    def test_앞뒤_공백이_있어도_인식된다(self, catalog: NoticeCatalog) -> None:
+    def test_recognized_even_with_surrounding_whitespace(self, catalog: NoticeCatalog) -> None:
         text = catalog.render(NoticeKey.BUSY)
         assert catalog.is_notice(f"  {text}  ") is True
 
-    def test_render는_등록된_문구를_그대로_돌려준다(self, catalog: NoticeCatalog) -> None:
+    def test_render_returns_the_registered_phrase_as_is(self, catalog: NoticeCatalog) -> None:
         assert catalog.render(NoticeKey.JOINED) == "이 채널에 등록했습니다. 이제 여기서 답합니다."
 
-    def test_커스텀_문구로_덮어쓸_수_있다(self) -> None:
+    def test_can_be_overridden_with_custom_phrase(self) -> None:
         catalog = NoticeCatalog(overrides={NoticeKey.BUSY: "다른 문구"})
         assert catalog.render(NoticeKey.BUSY) == "다른 문구"
         assert catalog.is_notice("다른 문구") is True
         assert catalog.is_notice("앞 요청을 처리 중입니다. 끝나면 이어서 답하겠습니다.") is False
 
-    def test_모르는_키를_render하면_예외(self, catalog: NoticeCatalog) -> None:
+    def test_rendering_an_unknown_key_raises(self, catalog: NoticeCatalog) -> None:
         with pytest.raises(KeyError):
             catalog.render("존재하지않는키")
 
 
-class TestAudit기록직렬화:
+class TestAuditRecordSerialization:
     """One unserializable field must not drop the whole request record or fail the caller."""
 
-    def _감사(self, database, tmp_path):
+    def _audit(self, database, tmp_path):
         from slack_cli_agent.observability.audit import AuditLog
         return AuditLog(database, tmp_path / "audit.jsonl"), tmp_path / "audit.jsonl"
 
-    def test_엔진이_만든_usage가_그대로_기록된다(self, database, tmp_path) -> None:
+    def test_usage_made_by_engine_is_recorded_as_is(self, database, tmp_path) -> None:
         from slack_cli_agent.engine.base import Usage
-        감사, 경로 = self._감사(database, tmp_path)
+        audit, path = self._audit(database, tmp_path)
         usage = Usage.from_native({"input_tokens": 7}, {"input_tokens": "input_tokens"})
-        감사.record_request(
+        audit.record_request(
             channel="C1", thread_ts="1.1", message_ts="1.1", session_id="s",
             resumed=False, model="m", effort="low", elapsed=1.0, ok=True,
             usage=usage.as_audit_dict(),
         )
-        기록 = json.loads(경로.read_text(encoding="utf-8").strip())
-        assert 기록["usage"]["input_tokens"] == 7
-        assert "output_tokens" in 기록["usage"]["unavailable"]
+        record = json.loads(path.read_text(encoding="utf-8").strip())
+        assert record["usage"]["input_tokens"] == 7
+        assert "output_tokens" in record["usage"]["unavailable"]
 
-    def test_json으로_못_쓰는_값이_와도_기록이_남는다(self, database, tmp_path) -> None:
-        감사, 경로 = self._감사(database, tmp_path)
-        감사.record("request", channel="C1", 이상한값=frozenset({"b", "a"}))
-        기록 = json.loads(경로.read_text(encoding="utf-8").strip())
-        assert 기록["이상한값"] == ["a", "b"]
+    def test_record_remains_even_when_a_value_not_writable_as_json_arrives(self, database, tmp_path) -> None:
+        audit, path = self._audit(database, tmp_path)
+        audit.record("request", channel="C1", odd_value=frozenset({"b", "a"}))
+        record = json.loads(path.read_text(encoding="utf-8").strip())
+        assert record["odd_value"] == ["a", "b"]
 
     @pytest.mark.parametrize(
-        ("이름", "값"),
+        ("name", "value"),
         [
             # sorted() raises TypeError on these.
             ("비교_불가_집합", {1, "x"}),
@@ -210,64 +210,64 @@ class TestAudit기록직렬화:
             ("객체", object()),
         ],
     )
-    def test_어떤_타입이_와도_그_요청_기록은_남는다(self, database, tmp_path, 이름, 값) -> None:
-        감사, 경로 = self._감사(database, tmp_path)
-        감사.record("request", channel="C1", 이상한값=값, 멀쩡한값=7)
-        기록 = json.loads(경로.read_text(encoding="utf-8").strip())
-        assert 기록["멀쩡한값"] == 7
-        assert 기록["channel"] == "C1"
+    def test_request_record_remains_whatever_type_arrives(self, database, tmp_path, name, value) -> None:
+        audit, path = self._audit(database, tmp_path)
+        audit.record("request", channel="C1", odd_value=value, sound_value=7)
+        record = json.loads(path.read_text(encoding="utf-8").strip())
+        assert record["sound_value"] == 7
+        assert record["channel"] == "C1"
 
-    def test_순환_참조가_있어도_기록이_남는다(self, database, tmp_path) -> None:
-        감사, 경로 = self._감사(database, tmp_path)
-        고리: dict = {"이름": "고리"}
-        고리["자신"] = 고리
-        감사.record("request", channel="C1", 이상한값=고리, 멀쩡한값=7)
-        기록 = json.loads(경로.read_text(encoding="utf-8").strip())
-        assert 기록["멀쩡한값"] == 7
+    def test_record_remains_even_with_circular_reference(self, database, tmp_path) -> None:
+        audit, path = self._audit(database, tmp_path)
+        hook_ring: dict = {"이름": "고리"}
+        hook_ring["자신"] = hook_ring
+        audit.record("request", channel="C1", odd_value=hook_ring, sound_value=7)
+        record = json.loads(path.read_text(encoding="utf-8").strip())
+        assert record["sound_value"] == 7
         # A depth limit alone raises nothing but leaves 20 nested levels in the record.
-        assert 기록["이상한값"] == {"이름": "고리", "자신": "<순환 참조>"}
+        assert record["odd_value"] == {"이름": "고리", "자신": "<순환 참조>"}
 
 
-class Test열거형은_값_그대로_저장된다:
+class TestEnumsStoredAsTheirValues:
     """Dropping StrEnum makes str() yield 'IncidentKind.REQUEST' in logs and f-strings."""
 
-    열거형: ClassVar[tuple[type[StrEnum], ...]] = (
+    enumeration: ClassVar[tuple[type[StrEnum], ...]] = (
         IncidentKind, JobStatus, NoticeKey, ConnectionKind, SessionScope,
     )
 
-    @pytest.mark.parametrize("enum_cls", 열거형)
-    def test_StrEnum_이다(self, enum_cls: type[StrEnum]) -> None:
+    @pytest.mark.parametrize("enum_cls", enumeration)
+    def test_is_strenum(self, enum_cls: type[StrEnum]) -> None:
         assert issubclass(enum_cls, StrEnum), enum_cls.__name__
 
-    @pytest.mark.parametrize("enum_cls", 열거형)
-    def test_str_과_json_이_값과_같다(self, enum_cls: type[StrEnum]) -> None:
+    @pytest.mark.parametrize("enum_cls", enumeration)
+    def test_str_and_json_equal_the_value(self, enum_cls: type[StrEnum]) -> None:
         for member in enum_cls:
             assert str(member) == member.value
             assert json.dumps(member) == json.dumps(member.value)
 
-    @pytest.mark.parametrize("enum_cls", 열거형)
-    def test_sqlite_에도_값으로_들어간다(self, enum_cls: type[StrEnum]) -> None:
+    @pytest.mark.parametrize("enum_cls", enumeration)
+    def test_also_enters_sqlite_as_a_value(self, enum_cls: type[StrEnum]) -> None:
         con = sqlite3.connect(":memory:")
         con.execute("CREATE TABLE t(v TEXT)")
         for member in enum_cls:
             con.execute("INSERT INTO t VALUES (?)", (member,))
-        저장된 = [row[0] for row in con.execute("SELECT v FROM t")]
-        assert 저장된 == [m.value for m in enum_cls]
+        stored = [row[0] for row in con.execute("SELECT v FROM t")]
+        assert stored == [m.value for m in enum_cls]
 
 
-class Test감사_포트_계약:
+class TestAuditPortContract:
     """EngineRunner treats a normal record() return as proof the record landed; never swallow failures."""
 
-    def test_jsonl_을_못_쓰면_예외를_낸다(self, database, tmp_path) -> None:
+    def test_unwritable_jsonl_raises_exception(self, database, tmp_path) -> None:
         from slack_cli_agent.observability.audit import AuditLog
 
         # A directory where the file belongs makes append fail.
-        경로 = tmp_path / "audit.jsonl"
-        경로.mkdir()
+        path = tmp_path / "audit.jsonl"
+        path.mkdir()
         with pytest.raises(OSError):
-            AuditLog(database, 경로).record("capability", engine="fake")
+            AuditLog(database, path).record("capability", engine="fake")
 
-    def test_db_를_못_쓰면_예외를_낸다(self, tmp_path) -> None:
+    def test_raises_exception_when_db_unwritable(self, tmp_path) -> None:
         from slack_cli_agent.observability.audit import AuditLog
         from slack_cli_agent.storage.database import Database
 
@@ -279,13 +279,13 @@ class Test감사_포트_계약:
 class TestNoticeKeyOrphan:
     """A mode notice with no command emitting it makes is_notice() match text nobody sends."""
 
-    def test_MODE_안내문은_모두_admin_명령이_낸다(self) -> None:
+    def test_mode_guidance_texts_all_issued_by_admin_command(self) -> None:
         from pathlib import Path
 
         import slack_cli_agent
 
         admin = Path(slack_cli_agent.__file__).parent / "admin"
-        본문 = "\n".join(경로.read_text(encoding="utf-8") for 경로 in admin.rglob("*.py"))
-        모드키 = [키.name for 키 in NoticeKey if 키.name.startswith("MODE_")]
-        미사용 = [이름 for 이름 in 모드키 if f"NoticeKey.{이름}" not in 본문]
-        assert 미사용 == []
+        body = "\n".join(path.read_text(encoding="utf-8") for path in admin.rglob("*.py"))
+        mode_key = [key.name for key in NoticeKey if key.name.startswith("MODE_")]
+        unused = [name for name in mode_key if f"NoticeKey.{name}" not in body]
+        assert unused == []

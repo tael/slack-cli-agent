@@ -13,93 +13,93 @@ from slack_cli_agent.review.ledger import ReviewLedger
 from slack_cli_agent.review.stale_reporter import StaleReviewReporter
 
 
-class _게시:
-    def __init__(self, 실패: bool = False) -> None:
-        self.보낸것: list[tuple[str, str | None, str, bool]] = []
-        self._실패 = 실패
+class _post:
+    def __init__(self, failure: bool = False) -> None:
+        self.sent_item: list[tuple[str, str | None, str, bool]] = []
+        self._failure = failure
 
     def post(self, channel: str, thread_ts: str | None, text: str, *, rich: bool) -> str | None:
-        self.보낸것.append((channel, thread_ts, text, rich))
-        return None if self._실패 else "1.0"
+        self.sent_item.append((channel, thread_ts, text, rich))
+        return None if self._failure else "1.0"
 
 
 @pytest.fixture
-def 시각() -> dict[str, float]:
+def clock_time() -> dict[str, float]:
     return {"값": 1000.0}
 
 
 @pytest.fixture
-def 원장(database, 시각) -> ReviewLedger:
-    return ReviewLedger(database, now=lambda: 시각["값"], stale_after_sec=100.0)
+def ledger(database, clock_time) -> ReviewLedger:
+    return ReviewLedger(database, now=lambda: clock_time["값"], stale_after_sec=100.0)
 
 
-def _보고기(원장, 게시, 채널: str = "CTROUBLE") -> StaleReviewReporter:
-    return StaleReviewReporter(원장, 게시, 채널)
+def _reporter(ledger, fake_poster, channel: str = "CTROUBLE") -> StaleReviewReporter:
+    return StaleReviewReporter(ledger, fake_poster, channel)
 
 
-def test_중단된_점검을_보고_채널에_알린다(원장, 시각) -> None:
-    원장.begin("postmortem", "C1", "111.1", by="U1")
-    시각["값"] = 1200.0
-    게시 = _게시()
-    _보고기(원장, 게시).sweep()
-    assert len(게시.보낸것) == 1
-    채널, thread_ts, 본문, _ = 게시.보낸것[0]
-    assert (채널, thread_ts) == ("CTROUBLE", None)
-    assert "C1" in 본문 and "111.1" in 본문
+def test_an_interrupted_review_is_notified_to_the_report_channel(ledger, clock_time) -> None:
+    ledger.begin("postmortem", "C1", "111.1", by="U1")
+    clock_time["값"] = 1200.0
+    fake_poster = _post()
+    _reporter(ledger, fake_poster).sweep()
+    assert len(fake_poster.sent_item) == 1
+    channel, thread_ts, body, _ = fake_poster.sent_item[0]
+    assert (channel, thread_ts) == ("CTROUBLE", None)
+    assert "C1" in body and "111.1" in body
 
 
-def test_알린_행은_지워_다음_순회에_안_나온다(원장, 시각) -> None:
-    원장.begin("postmortem", "C1", "111.1", by="U1")
-    시각["값"] = 1200.0
-    게시 = _게시()
-    보고기 = _보고기(원장, 게시)
-    보고기.sweep()
-    보고기.sweep()
-    assert len(게시.보낸것) == 1
-    assert 원장.find("postmortem", "C1", "111.1") is None
+def test_notified_row_is_deleted_and_absent_next_round(ledger, clock_time) -> None:
+    ledger.begin("postmortem", "C1", "111.1", by="U1")
+    clock_time["값"] = 1200.0
+    fake_poster = _post()
+    reporter = _reporter(ledger, fake_poster)
+    reporter.sweep()
+    reporter.sweep()
+    assert len(fake_poster.sent_item) == 1
+    assert ledger.find("postmortem", "C1", "111.1") is None
 
 
-def test_게시가_실패하면_행을_남긴다(원장, 시각) -> None:
+def test_post_failure_leaves_row(ledger, clock_time) -> None:
     """Deleting the row and then failing to report leaves nobody ever knowing about that review."""
-    원장.begin("postmortem", "C1", "111.1", by="U1")
-    시각["값"] = 1200.0
-    보고기 = _보고기(원장, _게시(실패=True))
-    보고기.sweep()
-    assert 원장.find("postmortem", "C1", "111.1") is not None
+    ledger.begin("postmortem", "C1", "111.1", by="U1")
+    clock_time["값"] = 1200.0
+    reporter = _reporter(ledger, _post(failure=True))
+    reporter.sweep()
+    assert ledger.find("postmortem", "C1", "111.1") is not None
 
 
-def test_도는_중인_점검은_안_알린다(원장, 시각) -> None:
-    원장.begin("postmortem", "C1", "111.1", by="U1")
-    시각["값"] = 1050.0
-    게시 = _게시()
-    _보고기(원장, 게시).sweep()
-    assert 게시.보낸것 == []
+def test_does_not_notify_about_a_check_in_progress(ledger, clock_time) -> None:
+    ledger.begin("postmortem", "C1", "111.1", by="U1")
+    clock_time["값"] = 1050.0
+    fake_poster = _post()
+    _reporter(ledger, fake_poster).sweep()
+    assert fake_poster.sent_item == []
 
 
-def test_보고_채널이_비면_아무것도_안_한다(원장, 시각) -> None:
+def test_if_the_report_channel_is_empty_it_does_nothing(ledger, clock_time) -> None:
     """An unset channel is a valid setting; do not delete the row."""
-    원장.begin("postmortem", "C1", "111.1", by="U1")
-    시각["값"] = 1200.0
-    게시 = _게시()
-    _보고기(원장, 게시, 채널="").sweep()
-    assert 게시.보낸것 == []
-    assert 원장.find("postmortem", "C1", "111.1") is not None
+    ledger.begin("postmortem", "C1", "111.1", by="U1")
+    clock_time["값"] = 1200.0
+    fake_poster = _post()
+    _reporter(ledger, fake_poster, channel="").sweep()
+    assert fake_poster.sent_item == []
+    assert ledger.find("postmortem", "C1", "111.1") is not None
 
 
-def test_게시가_예외를_내도_순회가_안_멈춘다(원장, 시각) -> None:
+def test_post_raising_exception_does_not_stop_iteration(ledger, clock_time) -> None:
     """If one item blocks, the other interrupted items are never reported either."""
 
-    class _터짐(_게시):
+    class _raised(_post):
         def post(self, channel, thread_ts, text, *, rich):  # type: ignore[no-untyped-def]
             if "111.1" in text:
                 raise RuntimeError("슬랙 오류")
             return super().post(channel, thread_ts, text, rich=rich)
 
-    원장.begin("postmortem", "C1", "111.1", by="U1")
-    원장.begin("postmortem", "C1", "222.2", by="U2")
-    시각["값"] = 1200.0
-    게시 = _터짐()
-    _보고기(원장, 게시).sweep()
-    assert [t[2] for t in 게시.보낸것 if "222.2" in t[2]]
-    assert 원장.find("postmortem", "C1", "111.1") is not None
-    assert 원장.find("postmortem", "C1", "222.2") is None
+    ledger.begin("postmortem", "C1", "111.1", by="U1")
+    ledger.begin("postmortem", "C1", "222.2", by="U2")
+    clock_time["값"] = 1200.0
+    fake_poster = _raised()
+    _reporter(ledger, fake_poster).sweep()
+    assert [t[2] for t in fake_poster.sent_item if "222.2" in t[2]]
+    assert ledger.find("postmortem", "C1", "111.1") is not None
+    assert ledger.find("postmortem", "C1", "222.2") is None

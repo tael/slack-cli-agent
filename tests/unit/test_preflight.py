@@ -51,17 +51,17 @@ def make_executable(path: Path) -> None:
 
 
 class TestCheckResult:
-    def test_기본은_fatal이다(self) -> None:
+    def test_default_is_fatal(self) -> None:
         result = CheckResult(ok=False, detail="문제")
         assert result.fatal is True
 
-    def test_fatal을_False로_주면_경고만이다(self) -> None:
+    def test_fatal_false_gives_warning_only(self) -> None:
         result = CheckResult(ok=False, detail="경고", fatal=False)
         assert result.fatal is False
 
 
 class TestPreflightCheckContract:
-    def test_ABC라_직접_인스턴스화하지_못한다(self) -> None:
+    def test_abc_cannot_be_instantiated_directly(self) -> None:
         with pytest.raises(TypeError):
             PreflightCheck()  # type: ignore[abstract]
 
@@ -69,13 +69,13 @@ class TestPreflightCheckContract:
 
 
 class TestPromptFileCheck:
-    def test_필요한_이름이_없으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_when_the_needed_name_is_absent(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         check = PromptFileCheck(required_names=[])
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_파일이_없으면_실패한다(self, tmp_path: Path) -> None:
+    def test_missing_file_fails(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         check = PromptFileCheck(required_names=["PERSONA"])
         result = check.run(PreflightContext(profile=profile))
@@ -83,7 +83,7 @@ class TestPromptFileCheck:
         assert "PERSONA" in result.detail
         assert result.fatal is True
 
-    def test_파일이_비어있으면_실패한다(self, tmp_path: Path) -> None:
+    def test_blank_file_fails(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         profile.paths.prompts.mkdir(parents=True)
         (profile.paths.prompts / "persona.md").write_text("   ", encoding="utf-8")
@@ -92,7 +92,7 @@ class TestPromptFileCheck:
         assert result.ok is False
         assert "비어 있다" in result.detail
 
-    def test_파일이_있고_내용이_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_file_present_with_content_passes(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         profile.paths.prompts.mkdir(parents=True)
         (profile.paths.prompts / "persona.md").write_text("안녕", encoding="utf-8")
@@ -104,14 +104,14 @@ class TestPromptFileCheck:
 
 
 class TestWorkdirCheck:
-    def test_작업_자리가_없으면_실패한다(self, tmp_path: Path) -> None:
+    def test_fails_when_no_job_slot(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path, work_root=str(tmp_path / "work" / "missing"))
         check = WorkdirCheck()
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is False
         assert "없다" in result.detail
 
-    def test_작업_자리가_홈_안이면_실패한다(
+    def test_fails_when_job_slot_is_inside_home(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         home = tmp_path / "home"
@@ -125,7 +125,7 @@ class TestWorkdirCheck:
         assert result.ok is False
         assert "홈 안" in result.detail
 
-    def test_이름이_겹치는_형제_자리는_홈_안이_아니다(
+    def test_sibling_slot_with_overlapping_name_is_not_inside_home(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A prefix string compare would read /Users/example-work as inside /Users/example."""
@@ -138,7 +138,7 @@ class TestWorkdirCheck:
         result = WorkdirCheck().run(PreflightContext(profile=profile))
         assert result.ok is True, result.detail
 
-    def test_CLAUDE_MD가_있으면_실패한다(self, tmp_path: Path) -> None:
+    def test_fails_when_claude_md_exists(self, tmp_path: Path) -> None:
         # isolate_home points Path.home() at tmp_path, so "outside home" must live outside tmp_path.
         work_root = tmp_path.parent / "outside_home_claude_md" / "work"
         work_root.mkdir(parents=True)
@@ -149,7 +149,7 @@ class TestWorkdirCheck:
         assert result.ok is False
         assert "CLAUDE.md" in result.detail
 
-    def test_정상이면_통과한다(self, tmp_path: Path) -> None:
+    def test_normal_passes(self, tmp_path: Path) -> None:
         work_root = tmp_path.parent / "outside_home_normal" / "work"
         work_root.mkdir(parents=True)
         profile = make_profile(tmp_path, work_root=str(work_root))
@@ -161,14 +161,14 @@ class TestWorkdirCheck:
 
 
 class TestEngineBinaryCheck:
-    def test_절대경로_실행파일이_없으면_실패한다(self, tmp_path: Path) -> None:
+    def test_a_missing_absolute_path_executable_file_fails(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         check = EngineBinaryCheck()
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is False
         assert "1차" in result.detail
 
-    def test_절대경로_실행파일이_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_an_existing_absolute_path_executable_file_passes(self, tmp_path: Path) -> None:
         binary = tmp_path / "claude_bin"
         make_executable(binary)
         profile = make_profile(
@@ -179,7 +179,7 @@ class TestEngineBinaryCheck:
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_PATH로_찾는_이름이면_which로_확인한다(self, tmp_path: Path) -> None:
+    def test_name_found_via_path_checked_with_which(self, tmp_path: Path) -> None:
         profile = make_profile(
             tmp_path,
             primary_engine={"type": "codex", "binary": "python3", "model": "m"},
@@ -188,7 +188,7 @@ class TestEngineBinaryCheck:
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_2차_엔진도_확인한다(self, tmp_path: Path) -> None:
+    def test_secondary_engine_is_also_confirmed(self, tmp_path: Path) -> None:
         binary = tmp_path / "claude_bin"
         make_executable(binary)
         profile = make_profile(
@@ -217,12 +217,12 @@ class TestMcpCredentialCheck:
             mcp_servers={"깃허브": {"command": "서버", "env": {"GITHUB_TOKEN": value}}},
         )
 
-    def test_풀리면_통과한다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_passes_when_released(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GH", "값")
         result = McpCredentialCheck().run(PreflightContext(profile=self._profile(tmp_path, "${env:GH}")))
         assert result.ok is True
 
-    def test_안_풀리면_어느_서버인지_말한다(
+    def test_unresolved_says_which_server(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("GH", raising=False)
@@ -230,7 +230,7 @@ class TestMcpCredentialCheck:
         assert result.ok is False
         assert "깃허브" in result.detail
 
-    def test_서버가_없으면_볼_것이_없다(self, tmp_path: Path) -> None:
+    def test_nothing_to_see_if_no_server(self, tmp_path: Path) -> None:
         result = McpCredentialCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
 
@@ -253,25 +253,25 @@ class TestProfilePermissionCheck:
         path.chmod(mode)
         return Profile.load("example", [tmp_path])
 
-    def test_소유자_전용이면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_if_owner_only(self, tmp_path: Path) -> None:
         profile = self._profile_file(tmp_path, 0o600)
         result = ProfilePermissionCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_남이_읽을_수_있으면_경고한다(self, tmp_path: Path) -> None:
+    def test_warns_if_others_can_read_it(self, tmp_path: Path) -> None:
         profile = self._profile_file(tmp_path, 0o644)
         result = ProfilePermissionCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert result.fatal is False
         assert "644" in result.detail
 
-    def test_가릴_값이_없으면_권한을_보지_않는다(self, tmp_path: Path) -> None:
+    def test_without_a_value_to_mask_permission_is_not_looked_at(self, tmp_path: Path) -> None:
         """Profiles live in the repo, so warning on ones with nothing to hide would warn forever."""
         profile = self._profile_file(tmp_path, 0o644, mcp_env=False)
         result = ProfilePermissionCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_경로를_모르면_판정하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_judge_when_path_unknown(self, tmp_path: Path) -> None:
         """A profile built by from_dict has no source file; counting that as a violation invents a defect."""
         result = ProfilePermissionCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
@@ -281,50 +281,50 @@ class TestMcpServerCheck:
     """The subject of the check is the MCP servers declared by the profile, not any state-dir file."""
 
     @staticmethod
-    def 서버를_단다(tmp_path: Path, **서버):
-        return make_profile(tmp_path, mcp_servers=서버)
+    def attaches_server(tmp_path: Path, **server):
+        return make_profile(tmp_path, mcp_servers=server)
 
-    def test_선언된_서버가_없으면_경고만이고_기동을_막지_않는다(self, tmp_path: Path) -> None:
+    def test_no_declared_server_only_warns_and_does_not_block_startup(self, tmp_path: Path) -> None:
         result = McpServerCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
         assert result.fatal is False
 
-    def test_실행_파일이_없는_서버는_실패한다(self, tmp_path: Path) -> None:
-        profile = self.서버를_단다(tmp_path, broken={"command": str(tmp_path / "no_such")})
+    def test_server_without_executable_file_fails(self, tmp_path: Path) -> None:
+        profile = self.attaches_server(tmp_path, broken={"command": str(tmp_path / "no_such")})
         result = McpServerCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert "broken" in result.detail
         assert "실행 파일 없음" in result.detail
 
-    def test_셰뱅_인터프리터를_PATH에서_못_찾으면_실패한다(self, tmp_path: Path) -> None:
+    def test_fails_when_shebang_interpreter_not_found_on_path(self, tmp_path: Path) -> None:
         script = tmp_path / "server.js"
         script.write_text(
             "#!/usr/bin/env definitely-not-on-path\nconsole.log(1)\n", encoding="utf-8"
         )
         script.chmod(script.stat().st_mode | stat.S_IEXEC)
-        profile = self.서버를_단다(tmp_path, **{"js-server": {"command": str(script)}})
+        profile = self.attaches_server(tmp_path, **{"js-server": {"command": str(script)}})
         result = McpServerCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert "definitely-not-on-path" in result.detail
 
-    def test_원격_서버는_건너뛴다(self, tmp_path: Path) -> None:
+    def test_remote_server_is_skipped(self, tmp_path: Path) -> None:
         """A url-only server has no executable to verify."""
-        profile = self.서버를_단다(tmp_path, **{"url-only": {"url": "https://example.test"}})
+        profile = self.attaches_server(tmp_path, **{"url-only": {"url": "https://example.test"}})
         result = McpServerCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_꺼진_서버는_건너뛴다(self, tmp_path: Path) -> None:
+    def test_a_disabled_server_is_skipped(self, tmp_path: Path) -> None:
         """A disabled server attaches to no engine, so failing on it would block boot for nothing."""
-        profile = self.서버를_단다(
+        profile = self.attaches_server(
             tmp_path, off={"command": str(tmp_path / "no_such"), "disabled": True}
         )
         result = McpServerCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_정상_서버는_통과한다(self, tmp_path: Path) -> None:
+    def test_a_normal_server_passes(self, tmp_path: Path) -> None:
         binary = tmp_path / "ok_server"
         make_executable(binary)
-        profile = self.서버를_단다(tmp_path, ok={"command": str(binary)})
+        profile = self.attaches_server(tmp_path, ok={"command": str(binary)})
         result = McpServerCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
@@ -333,40 +333,40 @@ class TestEngineSettingsCheck:
     """build_command reads the settings file per request, so a broken file fails every request after boot."""
 
     @staticmethod
-    def 쓴다(profile, 이름: str, 내용: str) -> None:
-        path = profile.paths.engine_settings(이름)
+    def writes(profile, name: str, content: str) -> None:
+        path = profile.paths.engine_settings(name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(내용, encoding="utf-8")
+        path.write_text(content, encoding="utf-8")
 
-    def test_기본_파일이_없으면_경고하되_기동은_막지_않는다(self, tmp_path: Path) -> None:
+    def test_missing_default_file_warns_but_does_not_block_startup(self, tmp_path: Path) -> None:
         """A freshly installed bot has no operational file yet, which must not block boot."""
         result = EngineSettingsCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is False
         assert result.fatal is False
 
-    def test_기본_파일이_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_when_default_file_exists(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
-        self.쓴다(profile, "claude", '{"permissions": {"deny": ["Bash"]}}')
+        self.writes(profile, "claude", '{"permissions": {"deny": ["Bash"]}}')
         assert EngineSettingsCheck().run(PreflightContext(profile=profile)).ok is True
 
-    def test_깨진_파일은_기동을_막는다(self, tmp_path: Path) -> None:
+    def test_a_broken_file_blocks_startup(self, tmp_path: Path) -> None:
         """Not booting is better than running without the operator's deny rules loaded."""
         profile = make_profile(tmp_path)
-        self.쓴다(profile, "claude", "json 이 아니다")
+        self.writes(profile, "claude", "json 이 아니다")
         result = EngineSettingsCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert result.fatal is True
 
-    def test_덧씌움이_깨져도_막는다(self, tmp_path: Path) -> None:
+    def test_blocks_even_if_the_overlay_is_broken(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
-        self.쓴다(profile, "claude", "{}")
-        self.쓴다(profile, "claude.general", '{"permissions": []}')
+        self.writes(profile, "claude", "{}")
+        self.writes(profile, "claude.general", '{"permissions": []}')
         result = EngineSettingsCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert result.fatal is True
         assert "general" in result.detail
 
-    def test_claude_를_안_쓰면_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skipped_when_claude_unused(self, tmp_path: Path) -> None:
         """codex and gemini separate user settings by per-bot home and never read this file."""
         profile = make_profile(
             tmp_path,
@@ -374,10 +374,10 @@ class TestEngineSettingsCheck:
         )
         assert EngineSettingsCheck().run(PreflightContext(profile=profile)).ok is True
 
-    def test_통과한_뒤_파일이_사라지면_다음_점검을_막는다(self, tmp_path: Path) -> None:
+    def test_file_vanishing_after_pass_blocks_next_check(self, tmp_path: Path) -> None:
         """Reading a later-deleted file as merely absent would only warn, letting the bot run without deny."""
         profile = make_profile(tmp_path)
-        self.쓴다(profile, "claude", '{"permissions": {"deny": ["Bash"]}}')
+        self.writes(profile, "claude", '{"permissions": {"deny": ["Bash"]}}')
         assert EngineSettingsCheck().run(PreflightContext(profile=profile)).ok is True
 
         profile.paths.engine_settings("claude").unlink()
@@ -411,25 +411,25 @@ class _AlwaysWarn(PreflightCheck):
 
 
 class TestPreflightRunner:
-    def test_전부_통과하면_기동_가능하다(self, tmp_path: Path) -> None:
+    def test_all_passing_means_startable(self, tmp_path: Path) -> None:
         runner = PreflightRunner([_AlwaysOk(), _AlwaysOk()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert report.bootable is True
         assert report.failures() == ()
 
-    def test_fatal_실패가_있으면_기동_불가다(self, tmp_path: Path) -> None:
+    def test_fatal_failure_means_cannot_start(self, tmp_path: Path) -> None:
         runner = PreflightRunner([_AlwaysOk(), _AlwaysFatalFail()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert report.bootable is False
         assert len(report.fatal_failures()) == 1
 
-    def test_경고만_있으면_기동_가능하다(self, tmp_path: Path) -> None:
+    def test_only_warnings_can_start(self, tmp_path: Path) -> None:
         runner = PreflightRunner([_AlwaysOk(), _AlwaysWarn()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert report.bootable is True
         assert len(report.failures()) == 1
 
-    def test_첫_실패에서_멈추지_않고_전부_실행한다(self, tmp_path: Path) -> None:
+    def test_runs_everything_without_stopping_at_first_failure(self, tmp_path: Path) -> None:
         runner = PreflightRunner([_AlwaysFatalFail(), _AlwaysOk(), _AlwaysWarn()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert len(report.results) == 3
@@ -444,13 +444,13 @@ def write_channels(profile: Profile, data: dict) -> None:
 
 
 class TestOwnerSettingsInertCheck:
-    def test_설정이_없으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_without_config(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         check = OwnerSettingsInertCheck()
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_채널_모델은_소유자에게도_적용되므로_경고하지_않는다(self, tmp_path: Path) -> None:
+    def test_channel_model_applies_to_the_owner_too_so_no_warning(self, tmp_path: Path) -> None:
         """AccessPolicy.model_for applies the channel model to the owner too, so it is not an inert setting."""
         profile = make_profile(
             tmp_path,
@@ -469,7 +469,7 @@ class TestOwnerSettingsInertCheck:
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_effort가_소유자_하한보다_낮으면_경고를_낸다(self, tmp_path: Path) -> None:
+    def test_warning_when_effort_below_owner_floor(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"name": "잡담방", "effort": "low"}})
         check = OwnerSettingsInertCheck()
@@ -478,14 +478,14 @@ class TestOwnerSettingsInertCheck:
         assert "잡담방" in result.detail
         assert "low" in result.detail
 
-    def test_소유자_하한_이상의_effort는_경고하지_않는다(self, tmp_path: Path) -> None:
+    def test_owner_effort_at_or_above_floor_does_not_warn(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"name": "분석방", "effort": "high"}})
         check = OwnerSettingsInertCheck()
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_codex_엔진에서도_경고를_낸다(self, tmp_path: Path) -> None:
+    def test_warning_emitted_on_codex_engine_too(self, tmp_path: Path) -> None:
         """AccessPolicy ignores a low owner effort for every engine type, while channel model still applies."""
         profile = make_profile(
             tmp_path,
@@ -504,7 +504,7 @@ class TestOwnerSettingsInertCheck:
 class TestEngineHomeCredentialCheck:
     """A per-bot home starts with no login files, and a missing copy only shows as the engine not answering."""
 
-    def _프로필(self, tmp_path: Path, engine: str, home: Path) -> Profile:
+    def _build_profile(self, tmp_path: Path, engine: str, home: Path) -> Profile:
         return make_profile(
             tmp_path,
             primary_engine={
@@ -515,136 +515,136 @@ class TestEngineHomeCredentialCheck:
             },
         )
 
-    def test_홈을_안_가르면_점검_대상이_아니다(self, tmp_path: Path) -> None:
-        결과 = EngineHomeCredentialCheck().run(PreflightContext(make_profile(tmp_path)))
-        assert 결과.ok
+    def test_not_a_check_target_when_home_is_not_separated(self, tmp_path: Path) -> None:
+        result = EngineHomeCredentialCheck().run(PreflightContext(make_profile(tmp_path)))
+        assert result.ok
 
-    def test_codex_홈에_auth_json_이_없으면_막는다(self, tmp_path: Path) -> None:
-        홈 = tmp_path / "codex-home"
-        홈.mkdir()
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "codex", 홈))
+    def test_blocks_when_codex_home_has_no_auth_json(self, tmp_path: Path) -> None:
+        home_dir = tmp_path / "codex-home"
+        home_dir.mkdir()
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "codex", home_dir))
         )
-        assert not 결과.ok
-        assert 결과.fatal
-        assert "auth.json" in 결과.detail
+        assert not result.ok
+        assert result.fatal
+        assert "auth.json" in result.detail
 
-    def test_codex_홈에_auth_json_이_있으면_통과한다(self, tmp_path: Path) -> None:
-        홈 = tmp_path / "codex-home"
-        홈.mkdir()
-        자격 = 홈 / "auth.json"
-        자격.write_text("{}", encoding="utf-8")
-        자격.chmod(0o600)
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "codex", 홈))
+    def test_passes_when_codex_home_has_auth_json(self, tmp_path: Path) -> None:
+        home_dir = tmp_path / "codex-home"
+        home_dir.mkdir()
+        credential = home_dir / "auth.json"
+        credential.write_text("{}", encoding="utf-8")
+        credential.chmod(0o600)
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "codex", home_dir))
         )
-        assert 결과.ok
+        assert result.ok
 
-    def test_다른_사용자가_읽을_수_있으면_막는다(self, tmp_path: Path) -> None:
-        홈 = tmp_path / "codex-home"
-        홈.mkdir()
-        자격 = 홈 / "auth.json"
-        자격.write_text("{}", encoding="utf-8")
-        자격.chmod(0o604)
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "codex", 홈))
+    def test_blocks_if_another_user_can_read_it(self, tmp_path: Path) -> None:
+        home_dir = tmp_path / "codex-home"
+        home_dir.mkdir()
+        credential = home_dir / "auth.json"
+        credential.write_text("{}", encoding="utf-8")
+        credential.chmod(0o604)
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "codex", home_dir))
         )
-        assert not 결과.ok
-        assert "권한" in 결과.detail
+        assert not result.ok
+        assert "권한" in result.detail
 
-    def test_제미나이_토큰_파일이_없어도_통과한다(self, tmp_path: Path) -> None:
+    def test_it_passes_even_without_a_gemini_token_file(self, tmp_path: Path) -> None:
         """agy also reads the same login from the macOS keychain, so a missing file is not a failure."""
-        홈 = tmp_path / "gemini-home"
-        홈.mkdir()
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "gemini", 홈))
+        home_dir = tmp_path / "gemini-home"
+        home_dir.mkdir()
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "gemini", home_dir))
         )
-        assert 결과.ok
+        assert result.ok
 
-    def test_제미나이_토큰_파일이_있으면_권한을_본다(self, tmp_path: Path) -> None:
+    def test_with_a_gemini_token_file_the_permission_is_checked(self, tmp_path: Path) -> None:
         """The file is optional, but a copy readable by others is still a leak."""
-        홈 = tmp_path / "gemini-home"
-        자격 = 홈 / GeminiEnvironmentPolicy.OPTIONAL_CREDENTIAL_FILES[0][0]
-        자격.parent.mkdir(parents=True)
-        자격.write_text("t", encoding="utf-8")
-        자격.chmod(0o604)
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "gemini", 홈))
+        home_dir = tmp_path / "gemini-home"
+        credential = home_dir / GeminiEnvironmentPolicy.OPTIONAL_CREDENTIAL_FILES[0][0]
+        credential.parent.mkdir(parents=True)
+        credential.write_text("t", encoding="utf-8")
+        credential.chmod(0o604)
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "gemini", home_dir))
         )
-        assert not 결과.ok
-        assert "권한" in 결과.detail
-        자격.chmod(0o600)
+        assert not result.ok
+        assert "권한" in result.detail
+        credential.chmod(0o600)
         assert EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "gemini", 홈))
+            PreflightContext(self._build_profile(tmp_path, "gemini", home_dir))
         ).ok
 
-    def test_소유자가_못_읽는_파일도_막는다(self, tmp_path: Path) -> None:
+    def test_also_blocks_files_owner_cannot_read(self, tmp_path: Path) -> None:
         """Modes 000 and 100 have no group/other bits, so they slip past a permission check."""
-        홈 = tmp_path / "codex-home"
-        홈.mkdir()
-        자격 = 홈 / "auth.json"
-        자격.write_text("{}", encoding="utf-8")
-        for 권한 in (0o000, 0o100):
-            자격.chmod(권한)
-            결과 = EngineHomeCredentialCheck().run(
-                PreflightContext(self._프로필(tmp_path, "codex", 홈))
+        home_dir = tmp_path / "codex-home"
+        home_dir.mkdir()
+        credential = home_dir / "auth.json"
+        credential.write_text("{}", encoding="utf-8")
+        for permission in (0o000, 0o100):
+            credential.chmod(permission)
+            result = EngineHomeCredentialCheck().run(
+                PreflightContext(self._build_profile(tmp_path, "codex", home_dir))
             )
-            assert not 결과.ok, oct(권한)
-            assert "읽을 수 없다" in 결과.detail
-        자격.chmod(0o600)
+            assert not result.ok, oct(permission)
+            assert "읽을 수 없다" in result.detail
+        credential.chmod(0o600)
 
-    def test_클로드는_홈을_가르는_것_자체를_지원하지_않는다(self, tmp_path: Path) -> None:
+    def test_claude_does_not_support_splitting_home_itself(self, tmp_path: Path) -> None:
         """claude uses the keychain and CLAUDE_CODE_OAUTH_TOKEN, so it declares no credential files."""
         assert ClaudeEnvironmentPolicy.CREDENTIAL_FILES == ()
         with pytest.raises(ConfigError):
             ClaudeEnvironmentPolicy(profile_name="example", home_dir=tmp_path)
 
-    def test_홈을_못_가르는_엔진에_홈을_주면_막는다(self, tmp_path: Path) -> None:
+    def test_blocks_when_home_is_given_to_an_engine_that_cannot_separate_home(self, tmp_path: Path) -> None:
         """Passing just because the credential list is empty would call it bootable and fail on request one."""
-        홈 = tmp_path / "claude-home"
-        홈.mkdir()
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "claude", 홈))
+        home_dir = tmp_path / "claude-home"
+        home_dir.mkdir()
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "claude", home_dir))
         )
-        assert not 결과.ok
-        assert "봇별 홈" in 결과.detail
+        assert not result.ok
+        assert "봇별 홈" in result.detail
 
-    def test_안내에_복사할_원본_경로가_들어간다(self, tmp_path: Path) -> None:
-        홈 = tmp_path / "codex-home"
-        홈.mkdir()
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "codex", 홈))
+    def test_guidance_includes_source_path_to_copy(self, tmp_path: Path) -> None:
+        home_dir = tmp_path / "codex-home"
+        home_dir.mkdir()
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "codex", home_dir))
         )
-        assert "~/.codex/auth.json" in 결과.detail
+        assert "~/.codex/auth.json" in result.detail
 
-    def test_2차_엔진의_홈도_본다(self, tmp_path: Path) -> None:
-        홈 = tmp_path / "codex-home"
-        홈.mkdir()
-        프로필 = make_profile(
+    def test_secondary_engine_home_is_also_viewed(self, tmp_path: Path) -> None:
+        home_dir = tmp_path / "codex-home"
+        home_dir.mkdir()
+        profile = make_profile(
             tmp_path,
             fallback_engine={
                 "type": "codex",
                 "binary": str(tmp_path / "bin"),
                 "model": "m",
-                "home_dir": str(홈),
+                "home_dir": str(home_dir),
             },
         )
-        결과 = EngineHomeCredentialCheck().run(PreflightContext(프로필))
-        assert not 결과.ok
-        assert "2차" in 결과.detail
+        result = EngineHomeCredentialCheck().run(PreflightContext(profile))
+        assert not result.ok
+        assert "2차" in result.detail
 
-    def test_모르는_엔진은_점검을_건너뛴다(self, tmp_path: Path) -> None:
-        결과 = EngineHomeCredentialCheck().run(
-            PreflightContext(self._프로필(tmp_path, "없는엔진", tmp_path / "홈"))
+    def test_an_unknown_engine_skips_the_check(self, tmp_path: Path) -> None:
+        result = EngineHomeCredentialCheck().run(
+            PreflightContext(self._build_profile(tmp_path, "없는엔진", tmp_path / "홈"))
         )
-        assert 결과.ok
+        assert result.ok
 
 
 
 
-class Test도구강제_점검은_프로필_값을_본다:
+class TestToolEnforcementCheckReadsProfileValue:
     @staticmethod
-    def 결과(tmp_path: Path, sandbox: str | None):
+    def result(tmp_path: Path, sandbox: str | None):
         from slack_cli_agent.preflight.check import PreflightContext
         from slack_cli_agent.preflight.checks import ToolAllowlistEnforcementCheck
 
@@ -655,21 +655,21 @@ class Test도구강제_점검은_프로필_값을_본다:
         )
         return ToolAllowlistEnforcementCheck().run(PreflightContext(profile=profile))
 
-    def test_읽기전용_프로필과_전체접근_프로필의_안내가_다르다(self, tmp_path: Path) -> None:
-        읽기전용 = self.결과(tmp_path, "read-only")
-        전체접근 = self.결과(tmp_path, None)
-        assert 읽기전용.detail != 전체접근.detail
+    def test_guidance_differs_between_read_only_profile_and_full_access_profile(self, tmp_path: Path) -> None:
+        read_only = self.result(tmp_path, "read-only")
+        full_access = self.result(tmp_path, None)
+        assert read_only.detail != full_access.detail
 
-    def test_전체접근이면_아무것도_안_막힌다고_적는다(self, tmp_path: Path) -> None:
-        assert "none" in self.결과(tmp_path, None).detail
+    def test_full_access_states_that_nothing_is_blocked(self, tmp_path: Path) -> None:
+        assert "none" in self.result(tmp_path, None).detail
 
 
 class TestPreflightSuite:
-    def test_표준_점검을_전부_담는다(self) -> None:
+    def test_standard_check_carries_the_whole_set(self) -> None:
         from slack_cli_agent.preflight.suite import PreflightSuite
 
-        이름들 = [c.name for c in PreflightSuite().checks]
-        assert 이름들 == [
+        names = [c.name for c in PreflightSuite().checks]
+        assert names == [
             "workdir",
             "engine_binary",
             "engine_home_credentials",
@@ -700,12 +700,12 @@ class TestPreflightSuite:
             "slack_api_registration",
         ]
 
-    def test_추가_인자가_실제_점검에_반영된다(self, tmp_path: Path) -> None:
+    def test_additional_argument_is_reflected_in_actual_check(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.suite import PreflightSuite
 
         profile = make_profile(tmp_path)
-        기본 = {r.detail for r in PreflightSuite().run(profile).results}
-        추가 = {
+        default = {r.detail for r in PreflightSuite().run(profile).results}
+        addition = {
             r.detail
             for r in PreflightSuite(
                 required_prompts=["없는프롬프트"],
@@ -714,17 +714,17 @@ class TestPreflightSuite:
             .run(profile)
             .results
         }
-        assert any("없는프롬프트" in d for d in 추가)
-        assert any("없는자리" in d for d in 추가)
-        assert not any("없는프롬프트" in d for d in 기본)
+        assert any("없는프롬프트" in d for d in addition)
+        assert any("없는자리" in d for d in addition)
+        assert not any("없는프롬프트" in d for d in default)
 
-    def test_보고서를_낸다(self, tmp_path: Path) -> None:
+    def test_it_produces_a_report(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.suite import PreflightSuite
 
         report = PreflightSuite().run(make_profile(tmp_path))
         assert len(report.results) == len(PreflightSuite().checks)
 
-    def test_결과를_점검_이름과_함께_출력한다(self, tmp_path: Path) -> None:
+    def test_prints_result_with_check_name(self, tmp_path: Path) -> None:
         import io
 
         from slack_cli_agent.preflight.suite import PreflightSuite
@@ -733,12 +733,12 @@ class TestPreflightSuite:
         out = io.StringIO()
         report = suite.run(make_profile(tmp_path))
         suite.report_to(report, out)
-        본문 = out.getvalue()
+        body = out.getvalue()
         for check in suite.checks:
-            assert check.name in 본문
-        assert "기동 불가" in 본문
+            assert check.name in body
+        assert "기동 불가" in body
 
-    def test_통과하면_기동_가능을_출력한다(self, tmp_path: Path) -> None:
+    def test_pass_outputs_startable(self, tmp_path: Path) -> None:
         import io
 
         from slack_cli_agent.preflight.runner import PreflightReport
@@ -752,7 +752,7 @@ class TestPreflightSuite:
         suite.report_to(report, out)
         assert "기동 가능" in out.getvalue()
 
-    def test_출력_전체가_정해진_형식이다(self) -> None:
+    def test_whole_output_is_in_the_fixed_form(self) -> None:
         import io
 
         from slack_cli_agent.preflight.runner import PreflightReport
@@ -795,18 +795,18 @@ class TestPreflightSuite:
             "기동 불가\n"
         )
 
-    def test_messages가_판정줄에는_결과를_안_붙인다(self) -> None:
+    def test_messages_does_not_append_result_to_the_verdict_line(self) -> None:
         from slack_cli_agent.preflight.runner import PreflightReport
         from slack_cli_agent.preflight.suite import PreflightSuite
 
         suite = PreflightSuite()
         results = tuple(CheckResult(ok=True, detail="좋음") for _ in suite.checks)
-        쌍 = list(suite.messages(PreflightReport(results=results)))
-        assert [r for r, _ in 쌍[:-1]] == list(results)
-        assert 쌍[-1][0] is None
-        assert 쌍[-1][1] == "기동 가능"
+        pair = list(suite.messages(PreflightReport(results=results)))
+        assert [r for r, _ in pair[:-1]] == list(results)
+        assert pair[-1][0] is None
+        assert pair[-1][1] == "기동 가능"
 
-    def test_경고는_실패와_다르게_표시한다(self, tmp_path: Path) -> None:
+    def test_warning_displays_differently_from_failure(self, tmp_path: Path) -> None:
         import io
 
         from slack_cli_agent.preflight.runner import PreflightReport
@@ -817,50 +817,50 @@ class TestPreflightSuite:
         results = [CheckResult(ok=True, detail="통과") for _ in suite.checks]
         results[0] = CheckResult(ok=False, detail="주의", fatal=False)
         suite.report_to(PreflightReport(results=tuple(results)), out)
-        본문 = out.getvalue()
-        assert "[경고]" in 본문
-        assert "[실패]" not in 본문
-        assert "기동 가능" in 본문
+        body = out.getvalue()
+        assert "[경고]" in body
+        assert "[실패]" not in body
+        assert "기동 가능" in body
 
 
-class _터지는점검(PreflightCheck):
+class _raising_check(PreflightCheck):
     name = "터지는점검"
 
     def run(self, ctx: PreflightContext) -> CheckResult:
         raise OSError("디스크가 응답하지 않음")
 
 
-class TestRunner예외처리:
-    def test_예외를_fatal_결과로_바꾼다(self, tmp_path: Path) -> None:
-        runner = PreflightRunner([_터지는점검()])
+class TestRunnerExceptionHandling:
+    def test_converts_exception_into_fatal_result(self, tmp_path: Path) -> None:
+        runner = PreflightRunner([_raising_check()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert report.bootable is False
         assert "디스크가 응답하지 않음" in report.results[0].detail
 
-    def test_사유가_빈_예외여도_종류가_남는다(self, tmp_path: Path) -> None:
+    def test_exception_with_empty_reason_still_keeps_kind(self, tmp_path: Path) -> None:
         """Several builtin exceptions have an empty str(exc); using it as is leaves the reason the operator sees blank.
         """
 
-        class _조용히터지는점검(PreflightCheck):
+        class _silently_raising_check(PreflightCheck):
             name = "조용히터지는점검"
 
             def run(self, ctx: PreflightContext) -> CheckResult:
                 raise RecursionError
 
-        report = PreflightRunner([_조용히터지는점검()]).run_all(
+        report = PreflightRunner([_silently_raising_check()]).run_all(
             PreflightContext(profile=make_profile(tmp_path))
         )
         assert "RecursionError" in report.results[0].detail
 
-    def test_터진_뒤에도_나머지_점검을_돈다(self, tmp_path: Path) -> None:
-        runner = PreflightRunner([_터지는점검(), _AlwaysOk()])
+    def test_remaining_checks_run_even_after_blow_up(self, tmp_path: Path) -> None:
+        runner = PreflightRunner([_raising_check(), _AlwaysOk()])
         report = runner.run_all(PreflightContext(profile=make_profile(tmp_path)))
         assert len(report.results) == 2
         assert report.results[1].ok is True
 
 
-class Test검사_목록_주입:
-    def _프로필(self, tmp_path: Path) -> Profile:
+class TestCheckListInjection:
+    def _build_profile(self, tmp_path: Path) -> Profile:
         return Profile.from_dict(
             {
                 "name": "example",
@@ -871,35 +871,35 @@ class Test검사_목록_주입:
             }
         )
 
-    def test_주입한_검사만_돈다(self, tmp_path: Path) -> None:
-        from preflight_support import 고정점검
+    def test_only_the_injected_checks_run(self, tmp_path: Path) -> None:
+        from preflight_support import pinned_check
 
         from slack_cli_agent.preflight.suite import PreflightSuite
 
-        suite = PreflightSuite(checks=(고정점검(ok=True),))
+        suite = PreflightSuite(checks=(pinned_check(ok=True),))
         assert [c.name for c in suite.checks] == ["고정"]
-        assert suite.run(self._프로필(tmp_path)).bootable is True
+        assert suite.run(self._build_profile(tmp_path)).bootable is True
 
-    def test_주입해도_판정과_출력은_진짜_것을_쓴다(self, tmp_path: Path) -> None:
+    def test_even_with_injection_the_verdict_and_output_use_the_real_ones(self, tmp_path: Path) -> None:
         import io
 
-        from preflight_support import 고정점검
+        from preflight_support import pinned_check
 
         from slack_cli_agent.preflight.suite import PreflightSuite
 
-        suite = PreflightSuite(checks=(고정점검(ok=False),))
-        보고 = suite.run(self._프로필(tmp_path))
-        출력 = io.StringIO()
-        suite.report_to(보고, 출력)
-        assert "[실패] 고정" in 출력.getvalue()
-        assert "기동 불가" in 출력.getvalue()
+        suite = PreflightSuite(checks=(pinned_check(ok=False),))
+        report = suite.run(self._build_profile(tmp_path))
+        output = io.StringIO()
+        suite.report_to(report, output)
+        assert "[실패] 고정" in output.getvalue()
+        assert "기동 불가" in output.getvalue()
 
-    def test_안_주입하면_표준_검사를_쓴다(self, tmp_path: Path) -> None:
+    def test_not_injected_uses_standard_check(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.suite import PreflightSuite
 
         assert len(PreflightSuite().checks) > 1
 
-    def test_대역이_private_이름을_안_건드린다(self) -> None:
+    def test_the_test_double_does_not_touch_private_names(self) -> None:
         import inspect
 
         import preflight_support
@@ -910,13 +910,13 @@ class Test검사_목록_주입:
 
 
 class TestToolAllowlistEnforcementCheck:
-    def test_클로드는_허용목록을_강제하므로_통과한다(self, tmp_path: Path) -> None:
+    def test_claude_passes_because_it_enforces_allowlist(self, tmp_path: Path) -> None:
         result = ToolAllowlistEnforcementCheck().run(
             PreflightContext(profile=make_profile(tmp_path))
         )
         assert result.ok is True
 
-    def test_제미나이는_아무것도_강제하지_않는다고_알린다(self, tmp_path: Path) -> None:
+    def test_it_states_that_gemini_enforces_nothing(self, tmp_path: Path) -> None:
         profile = make_profile(
             tmp_path,
             primary_engine={"type": "gemini", "binary": str(tmp_path / "agy"), "model": "m"},
@@ -927,7 +927,7 @@ class TestToolAllowlistEnforcementCheck:
         assert "gemini" in result.detail
         assert "none" in result.detail
 
-    def test_코덱스는_샌드박스라는_다른_축임을_알린다(self, tmp_path: Path) -> None:
+    def test_codex_notes_sandbox_is_a_different_axis(self, tmp_path: Path) -> None:
         profile = make_profile(
             tmp_path,
             primary_engine={
@@ -941,7 +941,7 @@ class TestToolAllowlistEnforcementCheck:
         assert result.ok is False
         assert "coarse_sandbox" in result.detail
 
-    def test_2차_엔진도_함께_본다(self, tmp_path: Path) -> None:
+    def test_secondary_engine_is_viewed_together_too(self, tmp_path: Path) -> None:
         profile = make_profile(
             tmp_path,
             fallback_engine={"type": "codex", "binary": str(tmp_path / "codex"), "model": "m"},
@@ -950,7 +950,7 @@ class TestToolAllowlistEnforcementCheck:
         assert result.ok is False
         assert "2차" in result.detail
 
-    def test_모르는_엔진이면_판정하지_않는다(self, tmp_path: Path) -> None:
+    def test_with_an_unknown_engine_no_verdict_is_made(self, tmp_path: Path) -> None:
         """An engine added by a plugin is not in this list; reading that as no enforcement gives a false warning."""
         profile = make_profile(
             tmp_path,
@@ -959,7 +959,7 @@ class TestToolAllowlistEnforcementCheck:
         result = ToolAllowlistEnforcementCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_MCP_서버가_붙은_클로드는_서버_단위임을_알린다(self, tmp_path: Path) -> None:
+    def test_claude_with_mcp_server_attached_reports_server_granularity(self, tmp_path: Path) -> None:
         """Naming one MCP server's tool in the allowlist opens the whole server, so it must not read as a plain pass."""
         profile = make_profile(tmp_path, mcp_servers={"jira": {"command": "jira-mcp"}})
         result = ToolAllowlistEnforcementCheck().run(PreflightContext(profile=profile))
@@ -968,27 +968,27 @@ class TestToolAllowlistEnforcementCheck:
         assert "MCP" in result.detail
         assert "server_scoped_allowlist" in result.detail
 
-    def test_꺼둔_MCP_서버만_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_with_only_disabled_mcp_servers(self, tmp_path: Path) -> None:
         profile = make_profile(
             tmp_path, mcp_servers={"jira": {"command": "jira-mcp", "disabled": True}}
         )
         result = ToolAllowlistEnforcementCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_표준_점검_목록에_들어_있다(self) -> None:
+    def test_is_in_the_standard_check_list(self) -> None:
         names = [check.name for check in PreflightSuite().checks]
         assert ToolAllowlistEnforcementCheck.name in names
 
 
 class TestUsageCheckCommandCheck:
-    def test_명령이_없으면_점검_대상이_아니다(self, tmp_path: Path) -> None:
+    def test_without_a_command_it_is_not_a_check_target(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.checks import UsageCheckCommandCheck
 
         result = UsageCheckCommandCheck().run(PreflightContext(profile=make_profile(tmp_path)))
 
         assert result.ok is True
 
-    def test_절대경로_실행파일이_없으면_실패한다(self, tmp_path: Path) -> None:
+    def test_a_missing_absolute_path_executable_file_fails(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.checks import UsageCheckCommandCheck
 
         profile = make_profile(
@@ -1001,7 +1001,7 @@ class TestUsageCheckCommandCheck:
         assert "no_such" in result.detail
         assert result.fatal is False
 
-    def test_실행_권한이_없으면_실패한다(self, tmp_path: Path) -> None:
+    def test_fails_without_execute_permission(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.checks import UsageCheckCommandCheck
 
         binary = tmp_path / "usage.py"
@@ -1014,7 +1014,7 @@ class TestUsageCheckCommandCheck:
         assert result.ok is False
         assert "실행 권한" in result.detail
 
-    def test_실행파일이_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_when_executable_file_exists(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.checks import UsageCheckCommandCheck
 
         binary = tmp_path / "usage.py"
@@ -1025,7 +1025,7 @@ class TestUsageCheckCommandCheck:
 
         assert result.ok is True
 
-    def test_PATH로_찾는_이름이면_which로_확인한다(self, tmp_path: Path) -> None:
+    def test_name_found_via_path_checked_with_which(self, tmp_path: Path) -> None:
         from slack_cli_agent.preflight.checks import UsageCheckCommandCheck
 
         profile = make_profile(tmp_path, usage_check_command=["python3", "-V"])
@@ -1041,13 +1041,13 @@ class TestChannelUserToolsCheck:
 
         return ChannelUserToolsCheck()
 
-    def test_표가_없으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_when_there_is_no_table(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"name": "잡담방"}})
 
         assert self._check().run(PreflightContext(profile=profile)).ok is True
 
-    def test_사용자_ID_형식이면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_if_user_id_form(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(
             profile, {"C1": {"name": "잡담방", "user_tools": {"U012ABC": ["Bash(a.sh:*)"]}}}
@@ -1055,7 +1055,7 @@ class TestChannelUserToolsCheck:
 
         assert self._check().run(PreflightContext(profile=profile)).ok is True
 
-    def test_사용자_ID_형식이_아니면_경고한다(self, tmp_path: Path) -> None:
+    def test_warns_if_not_user_id_form(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(
             profile, {"C1": {"name": "잡담방", "user_tools": {"홍길동": ["Bash(a.sh:*)"]}}}
@@ -1068,7 +1068,7 @@ class TestChannelUserToolsCheck:
         assert "홍길동" in result.detail
         assert "잡담방" in result.detail
 
-    def test_도구_목록이_비면_경고한다(self, tmp_path: Path) -> None:
+    def test_warns_if_the_tool_list_is_empty(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"name": "잡담방", "user_tools": {"U012ABC": []}}})
 
@@ -1095,47 +1095,47 @@ class TestProfileUnknownKeysCheck:
         (tmp_path / "example.json").write_text(json.dumps(base), encoding="utf-8")
         return Profile.load("example", [tmp_path])
 
-    def test_모르는_최상위_키를_알린다(self, tmp_path: Path) -> None:
+    def test_it_reports_an_unknown_top_level_key(self, tmp_path: Path) -> None:
         profile = self.write(tmp_path, {"owner_dm_id": "D1"})
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert result.fatal is False
         assert "owner_dm_id" in result.detail
 
-    def test_settings_블록의_모르는_키도_알린다(self, tmp_path: Path) -> None:
+    def test_unknown_keys_in_the_settings_block_are_also_reported(self, tmp_path: Path) -> None:
         profile = self.write(tmp_path, {"settings": {"owner_only_channel": ["C1"]}})
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=profile))
         assert result.ok is False
         assert "owner_only_channel" in result.detail
         assert "settings" in result.detail
 
-    def test_아는_키만_있으면_통과한다(self, tmp_path: Path) -> None:
+    def test_only_known_keys_pass_through(self, tmp_path: Path) -> None:
         profile = self.write(
             tmp_path, {"owner_dm": "D1", "settings": {"owner_only_channels": ["C1"]}}
         )
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_파일에서_온_프로필이_아니면_판정하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_judge_profile_not_from_file(self, tmp_path: Path) -> None:
         """A profile the web console built in memory has no source to read; reading that as a missing key gives a false
         warning.
         """
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
 
-    def test_원본을_못_읽으면_판정하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_judge_when_source_unreadable(self, tmp_path: Path) -> None:
         profile = self.write(tmp_path, {})
         (tmp_path / "example.json").unlink()
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_표준_점검_목록에_들어_있다(self) -> None:
+    def test_is_in_the_standard_check_list(self) -> None:
         names = [check.name for check in PreflightSuite().checks]
         assert ProfileUnknownKeysCheck.name in names
 
 
 class TestProfileKnownKeys:
-    def test_from_dict_가_읽는_키가_전부_들어_있다(self) -> None:
+    def test_all_keys_from_dict_reads_are_included(self) -> None:
         """If KNOWN_KEYS drifts from from_dict, this check reports valid settings as typos; keys must be added in both
         places.
         """
@@ -1150,17 +1150,17 @@ class TestProfileKnownKeys:
 
 
 class TestChannelSettingsReadableCheck:
-    def test_설정이_없으면_통과한다(self, tmp_path: Path) -> None:
+    def test_passes_without_config(self, tmp_path: Path) -> None:
         result = ChannelSettingsReadableCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
 
-    def test_읽을_수_있는_값은_통과한다(self, tmp_path: Path) -> None:
+    def test_readable_value_passes(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"name": "잡담방", "tool_enforcement": "strict"}})
         result = ChannelSettingsReadableCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
-    def test_잘못된_값은_채널과_함께_경고한다(self, tmp_path: Path) -> None:
+    def test_invalid_value_warns_with_channel(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"name": "잡담방", "tool_enforcement": "strcit"}})
         result = ChannelSettingsReadableCheck().run(PreflightContext(profile=profile))
@@ -1169,15 +1169,15 @@ class TestChannelSettingsReadableCheck:
         assert "C1" in result.detail
         assert "strcit" in result.detail
 
-    def test_경고여도_부팅을_막지_않는다(self, tmp_path: Path) -> None:
+    def test_warning_does_not_block_boot(self, tmp_path: Path) -> None:
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"tool_enforcement": 3}, "C2": {"mode": "helpdesk"}})
         result = ChannelSettingsReadableCheck().run(PreflightContext(profile=profile))
         assert result.fatal is False
 
 
-class Test기동에서_deny_기준선을_잡는다:
-    def test_점검_뒤_deny_를_비우면_그_수준이_막힌다(self, tmp_path: Path) -> None:
+class TestStartupCapturesDenyBaseline:
+    def test_clearing_deny_after_the_review_blocks_that_level(self, tmp_path: Path) -> None:
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.engine.claude_settings import (
             ConfigError,

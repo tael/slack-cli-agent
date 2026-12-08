@@ -13,17 +13,17 @@ from slack_cli_agent.reliability.pending_report import PendingReportStore
 
 
 class TestPendingReportStore:
-    def test_저장할_보고가_없으면_flush는_아무_일도_하지_않는다(self, tmp_path: Path) -> None:
+    def test_flush_does_nothing_when_there_is_no_report_to_save(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
-        보낸_것: list[str] = []
-        store = PendingReportStore(path=tmp_path / "pending_report.json", sender=보낸_것.append)
+        sent_thing: list[str] = []
+        store = PendingReportStore(path=tmp_path / "pending_report.json", sender=sent_thing.append)
 
         store.flush()
 
-        assert 보낸_것 == []
+        assert sent_thing == []
 
-    def test_저장하면_파일에_JSON으로_남는다(self, tmp_path: Path) -> None:
+    def test_saving_leaves_json_in_the_file(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
@@ -31,10 +31,10 @@ class TestPendingReportStore:
 
         store.save("자동 재기동")
 
-        저장된_내용 = json.loads(path.read_text())
-        assert 저장된_내용["text"] == "자동 재기동"
+        stored_content = json.loads(path.read_text())
+        assert stored_content["text"] == "자동 재기동"
 
-    def test_저장_시각을_주입한_시계로_기록한다(self, tmp_path: Path) -> None:
+    def test_the_save_clock_time_is_recorded_with_the_injected_clock(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
@@ -42,10 +42,10 @@ class TestPendingReportStore:
 
         store.save("사유")
 
-        저장된_내용 = json.loads(path.read_text())
-        assert 저장된_내용["at"] == 1234.5
+        stored_content = json.loads(path.read_text())
+        assert stored_content["at"] == 1234.5
 
-    def test_상위_디렉터리가_없으면_만든다(self, tmp_path: Path) -> None:
+    def test_makes_parent_directory_if_absent(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "없던" / "디렉터리" / "pending_report.json"
@@ -55,93 +55,93 @@ class TestPendingReportStore:
 
         assert path.exists()
 
-    def test_flush가_성공하면_저장한_문구로_발송하고_파일을_지운다(self, tmp_path: Path) -> None:
+    def test_flush_success_sends_stored_phrase_and_deletes_file(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
-        받은_문구: list[str] = []
-        store = PendingReportStore(path=path, sender=받은_문구.append)
+        received_phrase: list[str] = []
+        store = PendingReportStore(path=path, sender=received_phrase.append)
         store.save("자동 재기동 사유")
 
         store.flush()
 
-        assert 받은_문구 == ["자동 재기동 사유"]
+        assert received_phrase == ["자동 재기동 사유"]
         assert not path.exists()
 
-    def test_발송이_실패하면_저장_파일이_그대로_남는다(self, tmp_path: Path) -> None:
+    def test_if_the_send_fails_the_stored_file_stays_as_is(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
-        def 항상_실패(text: str) -> None:
+        def always_failing(text: str) -> None:
             raise RuntimeError("슬랙에 아직 안 닿는다")
 
         path = tmp_path / "pending_report.json"
-        store = PendingReportStore(path=path, sender=항상_실패)
+        store = PendingReportStore(path=path, sender=always_failing)
         store.save("자동 재기동 사유")
 
         store.flush()
 
         assert path.exists()
-        저장된_내용 = json.loads(path.read_text())
-        assert 저장된_내용["text"] == "자동 재기동 사유"
+        stored_content = json.loads(path.read_text())
+        assert stored_content["text"] == "자동 재기동 사유"
 
-    def test_나중_저장이_이전_저장을_덮어쓴다(self, tmp_path: Path) -> None:
+    def test_a_later_save_overwrites_an_earlier_save(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
-        받은_문구: list[str] = []
-        store = PendingReportStore(path=path, sender=받은_문구.append)
+        received_phrase: list[str] = []
+        store = PendingReportStore(path=path, sender=received_phrase.append)
         store.save("첫 번째 사유")
         store.save("두 번째 사유")
 
         store.flush()
 
-        assert 받은_문구 == ["두 번째 사유"]
+        assert received_phrase == ["두 번째 사유"]
 
-    def test_flush를_두_번_부르면_두_번째는_아무_일도_안_한다(self, tmp_path: Path) -> None:
+    def test_second_flush_call_does_nothing(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
-        받은_문구: list[str] = []
-        store = PendingReportStore(path=path, sender=받은_문구.append)
+        received_phrase: list[str] = []
+        store = PendingReportStore(path=path, sender=received_phrase.append)
         store.save("사유")
 
         store.flush()
         store.flush()
 
-        assert 받은_문구 == ["사유"]
+        assert received_phrase == ["사유"]
 
-    def test_저장_파일이_깨진_JSON이면_예외없이_넘어간다(self, tmp_path: Path) -> None:
+    def test_a_saved_file_with_broken_json_is_skipped_without_raising(self, tmp_path: Path) -> None:
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
         path.write_text("{ 이것은 JSON 이 아니다")
-        받은_문구: list[str] = []
-        store = PendingReportStore(path=path, sender=받은_문구.append)
+        received_phrase: list[str] = []
+        store = PendingReportStore(path=path, sender=received_phrase.append)
 
         store.flush()
 
-        assert 받은_문구 == []
+        assert received_phrase == []
 
 
-class Test두프로세스가동시에보내지않는다:
+class TestTwoProcessesDoNotSendSimultaneously:
     """Ingress and worker read the same file. If both sent the same report, a duplicate DM goes out; and clearing a
     report saved while the other side was sending would lose it.
     """
 
-    def test_먼저_집은_쪽만_보낸다(self, tmp_path: Path) -> None:
+    def test_only_the_side_picked_first_is_sent(self, tmp_path: Path) -> None:
         path = tmp_path / "pending.json"
-        보낸것: list[str] = []
+        sent_item: list[str] = []
 
-        def 보내는_사이에_상대도_본다(text: str) -> None:
-            보낸것.append(text)
-            PendingReportStore(path=path, sender=보낸것.append).flush()
+        def other_also_sees_while_sending(text: str) -> None:
+            sent_item.append(text)
+            PendingReportStore(path=path, sender=sent_item.append).flush()
 
         PendingReportStore(path=path, sender=lambda _t: None).save("장애 보고")
-        PendingReportStore(path=path, sender=보내는_사이에_상대도_본다).flush()
+        PendingReportStore(path=path, sender=other_also_sees_while_sending).flush()
 
-        assert 보낸것 == ["장애 보고"]
+        assert sent_item == ["장애 보고"]
 
-    def test_보내는_사이_저장된_보고는_남는다(self, tmp_path: Path) -> None:
+    def test_a_report_stored_during_the_send_remains(self, tmp_path: Path) -> None:
         path = tmp_path / "pending.json"
         store = PendingReportStore(path=path, sender=lambda text: store.save("발송 중에 생긴 보고"))
         store.save("먼저 있던 보고")
@@ -151,18 +151,18 @@ class Test두프로세스가동시에보내지않는다:
         assert path.exists()
         assert "발송 중에 생긴 보고" in path.read_text(encoding="utf-8")
 
-    def test_발송에_실패하면_되돌려_다음_기회를_남긴다(self, tmp_path: Path) -> None:
+    def test_on_send_failure_it_is_put_back_and_leaves_the_next_chance(self, tmp_path: Path) -> None:
         path = tmp_path / "pending.json"
 
-        def 실패(text: str) -> None:
+        def failure(text: str) -> None:
             raise RuntimeError("슬랙에 못 닿는다")
 
-        store = PendingReportStore(path=path, sender=실패)
+        store = PendingReportStore(path=path, sender=failure)
         store.save("장애 보고")
 
         store.flush()
 
         assert path.exists()
-        보낸것: list[str] = []
-        PendingReportStore(path=path, sender=보낸것.append).flush()
-        assert 보낸것 == ["장애 보고"]
+        sent_item: list[str] = []
+        PendingReportStore(path=path, sender=sent_item.append).flush()
+        assert sent_item == ["장애 보고"]

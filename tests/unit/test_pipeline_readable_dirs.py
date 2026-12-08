@@ -12,7 +12,7 @@ from pathlib import Path
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 
-def test_설정한_읽기_경로가_요청에_실린다() -> None:
+def test_configured_read_path_is_carried_in_request() -> None:
     dirs = (Path("/tmp/읽기-가-고유"), Path("/tmp/읽기-나-고유"))
     pipeline, parts = build_pipeline(responses=[ok_response()], readable_dirs=dirs)
 
@@ -21,7 +21,7 @@ def test_설정한_읽기_경로가_요청에_실린다() -> None:
     assert parts["runner"].calls[0].readable_dirs == dirs
 
 
-def test_설정이_없으면_비어_있다() -> None:
+def test_empty_without_config() -> None:
     pipeline, parts = build_pipeline(responses=[ok_response()])
 
     pipeline.handle(make_ctx(user="U1"))
@@ -29,7 +29,7 @@ def test_설정이_없으면_비어_있다() -> None:
     assert parts["runner"].calls[0].readable_dirs == ()
 
 
-def test_Application이_상태_경로를_파이프라인에_넘긴다(tmp_path) -> None:
+def test_application_passes_state_path_to_pipeline(tmp_path) -> None:
     """Building a part differs from wiring it into the assembly. The review engine passes
     this value but the main pipeline did not.
     """
@@ -45,7 +45,7 @@ def test_Application이_상태_경로를_파이프라인에_넘긴다(tmp_path) 
     )
 
 
-def test_프로필_추가_읽기_경로가_상태_경로_뒤에_붙는다(tmp_path) -> None:
+def test_profile_additional_reading_path_is_attached_after_the_state_path(tmp_path) -> None:
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application
@@ -60,7 +60,7 @@ def test_프로필_추가_읽기_경로가_상태_경로_뒤에_붙는다(tmp_pa
     )
 
 
-def test_추가_읽기_경로는_상대경로를_거부한다(tmp_path) -> None:
+def test_additional_read_path_rejects_relative_path(tmp_path) -> None:
     import pytest
     from test_application import write_profile
 

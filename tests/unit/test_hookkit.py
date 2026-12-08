@@ -12,7 +12,7 @@ import pytest
 from slack_cli_agent.guard import hookkit
 
 
-def test_deny_는_PreToolUse_거부_한_줄을_쓴다(capsys: pytest.CaptureFixture[str]) -> None:
+def test_deny_writes_pretooluse_rejection_line(capsys: pytest.CaptureFixture[str]) -> None:
     hookkit.deny("거부 이유")
     out = json.loads(capsys.readouterr().out)
     assert out == {
@@ -24,7 +24,7 @@ def test_deny_는_PreToolUse_거부_한_줄을_쓴다(capsys: pytest.CaptureFixt
     }
 
 
-def test_append_jsonl_은_경로가_없거나_못_써도_넘어간다(tmp_path: Path) -> None:
+def test_append_jsonl_passes_even_if_path_missing_or_unwritable(tmp_path: Path) -> None:
     hookkit.append_jsonl(None, {"a": 1})
     log = tmp_path / "d" / "log.jsonl"
     hookkit.append_jsonl(log, {"a": "가"})
@@ -62,20 +62,20 @@ def test_split_segments(command: str, segments: list[str]) -> None:
     assert [s.strip() for s in hookkit.split_segments(command)] == segments
 
 
-def test_split_segments_는_원문의_부분_문자열이다() -> None:
+def test_split_segments_are_substrings_of_the_original_text() -> None:
     command = "cd /a && echo \"$(find / -name x)\" | wc -l"
     for segment in hookkit.split_segments(command):
         assert segment in command
 
 
-def test_strip_heredocs_는_실행하지_않는_본문만_뺀다() -> None:
+def test_strip_heredocs_removes_only_the_non_executing_body() -> None:
     assert hookkit.strip_heredocs("cat > f <<EOF\nwhile true; do sleep 1; done\nEOF\nls") == "cat > f <<EOF\nls"
     kept = "bash <<EOF\nwhile true; do sleep 1; done\nEOF"
     assert hookkit.strip_heredocs(kept) == kept
     assert hookkit.strip_heredocs("python - <<EOF\nx\nEOF", lambda head: True) == "python - <<EOF\nx\nEOF"
 
 
-def test_command_segments_는_cd_를_따라간다() -> None:
+def test_command_segments_follows_cd() -> None:
     got = [(s.words, s.cwd) for s in hookkit.command_segments(
         "cd /a && cd b; grep . ; (cd /x && make) && ls; cd $X && ls", "/s",
     )]
@@ -91,7 +91,7 @@ def test_command_segments_는_cd_를_따라간다() -> None:
     ]
 
 
-def test_command_segments_의_홈과_옵션(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_command_segments_home_and_options(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", "/h")
     cwds = [s.cwd for s in hookkit.command_segments("cd ~/p && a; cd -P /q && b; cd && c; cd - && d", "/s")]
     assert cwds == ["/s", "/h/p", "/h/p", "/q", "/q", "/h", "/h", None]
@@ -139,7 +139,7 @@ def test_rows_since_human_input() -> None:
     assert hookkit.rows_since_human_input(rows[1:3]) == rows[1:3]
 
 
-def test_read_records_는_끝부분만_읽고_깨진_줄을_건너뛴다(tmp_path: Path) -> None:
+def test_read_records_reads_only_the_tail_and_skips_broken_lines(tmp_path: Path) -> None:
     path = tmp_path / "t.jsonl"
     lines = [json.dumps({"n": i}) for i in range(50)]
     path.write_text("\n".join([*lines[:49], "{broken", "[1]", lines[49]]) + "\n", encoding="utf-8")
@@ -165,7 +165,7 @@ def _result(tool_use_id: str, text: str) -> dict[str, Any]:
     return _user([{"type": "tool_result", "tool_use_id": tool_use_id, "content": [{"type": "text", "text": text}]}])
 
 
-def test_responses_since_prompt_는_응답을_묶고_거부를_표시한다() -> None:
+def test_responses_since_prompt_bundles_responses_and_marks_rejections() -> None:
     records = [
         _user("옛 요청"),
         _assistant("old", ("u0", "Read")),

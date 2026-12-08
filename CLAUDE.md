@@ -48,8 +48,8 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 검사 방법이다.
 
 - `python3 tools/check_comments.py` 로 `src/`, `tests/`, `tools/` 의 주석과 docstring 을 검사한다. 경로 인자를 주면 그 파일이나 디렉터리만 본다. `hangul` kind 가 한글을 잡는다. `.py` 외에 `.sh`, `.yml`, `.toml`, `.gitignore`, `.beads/hooks/` 의 주석도 본다
-- 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests` 와 CI 의 tools 전용 줄에서 돈다
-- `tests/` 는 개명이 끝나기 전까지 ruff 에서 면제돼 있고, 대신 `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifier_baseline.py` 가 `tests/ascii-identifier-baseline.txt` 의 파일별 건수와 정확히 같은지 본다. 건수는 내려가기만 한다. 늘려서 통과시키지 않는다. 기준선이 비면 그 파일과 시험, pyproject 의 `tests/**` 면제를 함께 지운다
+- 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests` 와 CI 의 tools 전용 줄에서 돈다. `tests/` 면제는 개명이 끝나 없앴다
+- `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 기준선 파일은 없다
 - pre-commit 훅(`.beads/hooks/pre-commit`)이 커밋마다 위 세 검사를 돌려 막는다. beads 관리 구간 아래에 있다
 - `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. `src/`, `tests/`, `tools/` 전체에서 위반 0 이어야 통과한다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꾸거나 상한을 올려 통과시키지 않는다
 

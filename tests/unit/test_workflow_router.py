@@ -12,7 +12,7 @@ from slack_cli_agent.routing.workflow_router import (
 )
 
 
-def test_미적중은_deep_기본값이고_matched_false():
+def test_a_miss_is_the_deep_default_and_matched_false():
     d = route("이 함수가 왜 느린지 설명해 줘")
     assert d == RouteDecision(DEFAULT_WORKFLOW, ROUTER_VERSION, d.reason, False)
     assert d.workflow_id == "deep"
@@ -25,7 +25,7 @@ def test_미적중은_deep_기본값이고_matched_false():
     "오늘 주요 뉴스 알려줘",
     "웹 검색으로 이 라이브러리 최신 버전 찾아줘",
 ])
-def test_외부_실시간_정보는_web_lookup(text):
+def test_external_realtime_info_is_web_lookup(text):
     d = route(text)
     assert d.workflow_id == "web-lookup"
     assert d.matched is True
@@ -39,7 +39,7 @@ def test_외부_실시간_정보는_web_lookup(text):
     "신지 재기동해",
     "페르소나 파일에 한 줄 추가해",
 ])
-def test_신지_자신의_설정_수정은_shinji_maintenance(text):
+def test_shinji_own_config_edit_is_shinji_maintenance(text):
     d = route(text)
     assert d.workflow_id == "shinji-maintenance"
     assert d.reason.startswith("rule:shinji-maintenance:")
@@ -51,17 +51,17 @@ def test_신지_자신의_설정_수정은_shinji_maintenance(text):
     "내 개발 성향을 정리해 줘",
     "애플 메모에서 내 철학을 더 뽑아내봐",
 ])
-def test_본인_기록을_모아야_하는_질문은_personal_deep(text):
+def test_question_needing_own_records_is_personal_deep(text):
     d = route(text)
     assert d.workflow_id == "personal-deep"
     assert d.reason.startswith("rule:personal-deep:")
 
 
-def test_내일_같은_낱말은_본인_규칙에_걸리지_않는다():
+def test_a_word_like_tomorrow_does_not_trigger_its_own_rule():
     assert route("내일 서울 날씨").workflow_id == "web-lookup"
 
 
-def test_신지_수정이_날씨_낱말보다_우선한다():
+def test_shinji_edit_takes_priority_over_weather_word():
     assert route("신지 날씨 기능 코드 고쳐줘").workflow_id == "shinji-maintenance"
 
 
@@ -70,28 +70,28 @@ def test_신지_수정이_날씨_낱말보다_우선한다():
     ("!신지", "shinji-maintenance"),
     ("!깊게", "deep"),
 ])
-def test_명시_접두사는_규칙보다_우선한다(prefix, expected):
+def test_an_explicit_prefix_takes_priority_over_the_rule(prefix, expected):
     d = route(f"{prefix} 신지 말투 지침 고쳐줘 오늘 날씨")
     assert d.workflow_id == expected
     assert d.matched is True
     assert d.reason == f"prefix:{prefix}"
 
 
-def test_멘션_뒤의_접두사도_인식한다():
+def test_a_prefix_after_a_mention_is_also_recognized():
     assert route("<@U0C1WV8DRU1> !웹 코스피").workflow_id == "web-lookup"
 
 
-def test_문장_중간의_접두사는_무시한다():
+def test_a_prefix_in_the_middle_of_a_sentence_is_ignored():
     assert route("이건 !웹 으로 보내지 마").reason != "prefix:!웹"
 
 
-def test_strip_prefix는_접두사와_앞뒤_공백을_뺀다():
+def test_strip_prefix_strips_the_prefix_and_surrounding_whitespace():
     assert strip_prefix("!웹  오늘 날씨") == "오늘 날씨"
     assert strip_prefix("<@U1> !깊게 이거") == "<@U1> 이거"
     assert strip_prefix("접두사 없음") == "접두사 없음"
 
 
-def test_스레드_후속은_규칙_미적중일_때_직전_workflow를_잇는다():
+def test_thread_followup_continues_previous_workflow_when_no_rule_hits():
     ctx = ThreadContext(has_prior_bot_reply=True, prior_workflow="web-lookup")
     d = route("아니 부산으로", thread=ctx)
     assert d.workflow_id == "web-lookup"
@@ -99,24 +99,24 @@ def test_스레드_후속은_규칙_미적중일_때_직전_workflow를_잇는�
     assert d.reason == "thread-inherit:web-lookup"
 
 
-def test_스레드_후속도_규칙이_적중하면_규칙이_이긴다():
+def test_thread_followup_also_yields_to_rule_when_rule_hits():
     ctx = ThreadContext(has_prior_bot_reply=True, prior_workflow="web-lookup")
     assert route("신지 말투 지침 고쳐줘", thread=ctx).workflow_id == "shinji-maintenance"
 
 
-def test_직전_workflow가_deep이면_잇지_않고_미적중이다():
+def test_when_the_previous_workflow_is_deep_it_does_not_continue_and_is_a_miss():
     ctx = ThreadContext(has_prior_bot_reply=True, prior_workflow="deep")
     d = route("그래서 이 구조가 왜 이렇게 설계됐는지 처음부터 차근차근 설명해 줘", thread=ctx)
     assert (d.workflow_id, d.matched, d.reason) == ("deep", False, "no-rule")
 
 
-def test_채널_기본값은_주입한_매핑만_쓴다():
+def test_channel_default_value_uses_only_the_injected_mapping():
     assert route("그냥 인사", channel_id="C1").matched is False
     d = route("그냥 인사", channel_id="C1", channel_defaults={"C1": "web-lookup"})
     assert (d.workflow_id, d.matched, d.reason) == ("web-lookup", True, "channel-default:C1")
 
 
-def test_빈_문장은_미적중():
+def test_empty_sentence_is_no_hit():
     d = route("   ")
     assert (d.workflow_id, d.matched) == ("deep", False)
 
@@ -129,15 +129,15 @@ def test_빈_문장은_미적중():
     ("모든 에이전트가 이모지 동시에 발생하는 문제 해결", "shinji-maintenance"),
     ("아스카가 대답안해", "shinji-maintenance"),
 ])
-def test_v2_보강_규칙(text, expected):
+def test_v2_reinforcement_rule(text, expected):
     assert route(text).workflow_id == expected
 
 
-def test_v2_커리어_파일_포함_여부_질문은_본인_기록_규칙에_걸리지_않는다():
+def test_v2_career_file_inclusion_question_does_not_hit_the_own_record_rule():
     assert route("커리어 관련 포함되진않았지?").matched is False
 
 
-def test_라우터_버전은_규칙을_바꾸면_올린다():
+def test_the_router_version_is_raised_when_rules_change():
     assert ROUTER_VERSION == "rule-v3"
 
 
@@ -146,32 +146,32 @@ _RESUMED = ThreadContext(has_prior_bot_reply=True)
 
 
 @pytest.mark.parametrize("text", ["다시.", "진행하세요", "네가 시도한 도구는 무엇인가", "<@U123ABC> 적용해"])
-def test_재개_턴의_짧은_발화는_followup(text):
+def test_short_utterance_in_resumption_turn_is_followup(text):
     d = route(text, thread=_RESUMED)
     assert d.workflow_id == "followup"
     assert d.matched is True
     assert d.reason == "followup:short-resumed"
 
 
-def test_재개가_아니면_짧아도_followup_아님():
+def test_short_is_not_followup_unless_resumption():
     assert route("다시.", thread=ThreadContext(has_prior_bot_reply=False)).workflow_id == "deep"
     assert route("다시.").workflow_id == "deep"
 
 
-def test_followup_길이_경계():
+def test_followup_length_boundary():
     assert route("가" * 30, thread=_RESUMED).workflow_id == "followup"
     assert route("가" * 31, thread=_RESUMED).workflow_id == "deep"
 
 
-def test_followup_URL_포함이면_제외():
+def test_followup_excluded_if_url_included():
     assert route("이거 봐 https://a.b/c", thread=_RESUMED).workflow_id == "deep"
 
 
-def test_followup_키워드_규칙과_접두사가_우선():
+def test_followup_keyword_rule_and_prefix_take_priority():
     assert route("이력서 파일 가져와", thread=_RESUMED).workflow_id == "personal-deep"
     assert route("!웹 다시", thread=_RESUMED).workflow_id == "web-lookup"
 
 
-def test_followup_스레드_이어받기보다_뒤():
+def test_followup_after_thread_takeover():
     t = ThreadContext(has_prior_bot_reply=True, prior_workflow="web-lookup")
     assert route("다시.", thread=t).workflow_id == "web-lookup"

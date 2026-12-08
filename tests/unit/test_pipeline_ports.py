@@ -29,24 +29,24 @@ def _app(tmp_path: Path, **overrides: object) -> Application:
     return Application(write_profile(tmp_path, **overrides), FakeSlackClient())
 
 
-def test_게시기는_꼬리말과_삭제를_갖는다(tmp_path: Path) -> None:
+def test_poster_has_footer_and_deletion(tmp_path: Path) -> None:
     publisher = _app(tmp_path).publisher()
     assert isinstance(publisher, ElapsedFooterPublisher)
     assert isinstance(publisher, StatsFooterPublisher)
     assert isinstance(publisher, MessageDeleter)
 
 
-def test_조립기는_요청_머리와_지문을_만든다(tmp_path: Path) -> None:
+def test_the_assembler_builds_the_request_head_and_fingerprint(tmp_path: Path) -> None:
     composer = _app(tmp_path)._composer()
     assert isinstance(composer, RequestHeaderComposer)
     assert isinstance(composer, FingerprintComposer)
 
 
-def test_채널_목록을_통째로_읽는다(tmp_path: Path) -> None:
+def test_reads_the_whole_channel_list_at_once(tmp_path: Path) -> None:
     assert isinstance(_app(tmp_path).channels, ChannelListing)
 
 
-def test_엔진은_선택_기능을_갖는다(tmp_path: Path) -> None:
+def test_engine_has_optional_feature(tmp_path: Path) -> None:
     engine = _app(tmp_path).engine
     assert isinstance(engine, OpeningInstructionsEngine)
     assert isinstance(engine, AdvisorEngine)
@@ -54,7 +54,7 @@ def test_엔진은_선택_기능을_갖는다(tmp_path: Path) -> None:
     assert not isinstance(engine, FallbackPair)
 
 
-def test_대체_엔진이_있으면_짝으로_읽힌다(tmp_path: Path) -> None:
+def test_if_there_is_an_alternate_engine_it_is_read_as_a_pair(tmp_path: Path) -> None:
     binary = tmp_path / "bin" / "fake-codex"
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_text("#!/bin/sh\n", encoding="utf-8")

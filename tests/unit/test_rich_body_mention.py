@@ -43,19 +43,19 @@ def _rich(*elements: dict[str, Any]) -> list[dict[str, Any]]:
 _USER_SELF = {"type": "user", "user_id": "U_BOT"}
 
 
-class Test블록_평문화:
-    def test_user_요소를_멘션_문자열로_바꾼다(self) -> None:
+class TestBlockPlaintextConversion:
+    def test_converts_a_user_element_into_a_mention_string(self) -> None:
         blocks = _rich({"type": "text", "text": "검토 "}, _USER_SELF)
         assert "<@U_BOT>" in event_body({"blocks": blocks})
 
-    def test_section_fields_안의_멘션도_찾는다(self) -> None:
+    def test_also_finds_mentions_inside_section_fields(self) -> None:
         block = {
             "type": "section",
             "fields": [{"type": "mrkdwn", "text": "담당 <@U_BOT>"}],
         }
         assert "<@U_BOT>" in block_text(block)
 
-    def test_중첩된_목록과_인용_안의_멘션도_찾는다(self) -> None:
+    def test_mentions_inside_nested_lists_and_quotes_are_also_found(self) -> None:
         blocks = [{
             "type": "rich_text",
             "elements": [{
@@ -68,20 +68,20 @@ class Test블록_평문화:
         }]
         assert "<@U_BOT>" in event_body({"blocks": blocks})
 
-    def test_표_rows_안의_멘션도_찾는다(self) -> None:
+    def test_finds_mentions_inside_table_rows(self) -> None:
         block = {"type": "table", "rows": [[{"type": "rich_text", "elements": [
             {"type": "rich_text_section", "elements": [_USER_SELF]}]}]]}
         assert "<@U_BOT>" in block_text(block)
 
-    def test_blocks가_없으면_text를_쓴다(self) -> None:
+    def test_without_blocks_uses_text(self) -> None:
         assert event_body({"text": "미리보기"}) == "미리보기"
 
-    def test_이상한_노드는_무시한다(self) -> None:
+    def test_ignores_odd_node(self) -> None:
         assert block_text([None, 3, "x", {"type": "divider"}]) == ""
 
 
-class Test메시지_이벤트_blocks_멘션_접수:
-    def test_봇이_blocks로만_나를_부르면_받는다(self) -> None:
+class TestMessageEventBlocksMentionIntake:
+    def test_accepts_if_bot_calls_me_only_via_blocks(self) -> None:
         event = {
             "type": "message", "channel": "C1", "bot_id": "B_PEER", "ts": "2.0",
             "thread_ts": "1.0", "text": "검토 요청드립니다",
@@ -93,7 +93,7 @@ class Test메시지_이벤트_blocks_멘션_접수:
         assert ctx.user == "U_PEER"
         assert ctx.thread_ts == "1.0"
 
-    def test_사람이_blocks로만_나를_부르면_받는다(self) -> None:
+    def test_accepts_if_human_calls_me_only_via_blocks(self) -> None:
         event = {
             "type": "message", "channel": "C1", "user": "U1", "ts": "2.0",
             "text": "봐주세요", "blocks": _rich(_USER_SELF),
@@ -102,14 +102,14 @@ class Test메시지_이벤트_blocks_멘션_접수:
         assert ctx is not None
         assert ctx.unaddressed is False
 
-    def test_text에도_멘션이_있으면_app_mention에_맡긴다(self) -> None:
+    def test_leaves_it_to_app_mention_when_text_also_has_a_mention(self) -> None:
         event = {
             "type": "message", "channel": "C1", "bot_id": "B_PEER", "ts": "2.0",
             "thread_ts": "1.0", "text": "<@U_BOT> 검토", "blocks": _rich(_USER_SELF),
         }
         assert _listener().from_message(event) is None
 
-    def test_blocks에도_멘션이_없는_봇_말은_거른다(self) -> None:
+    def test_bot_remark_without_mention_in_blocks_too_filtered(self) -> None:
         event = {
             "type": "message", "channel": "C1", "bot_id": "B_PEER", "ts": "2.0",
             "thread_ts": "1.0", "text": "혼잣말",
@@ -117,21 +117,21 @@ class Test메시지_이벤트_blocks_멘션_접수:
         }
         assert _listener().from_message(event) is None
 
-    def test_내_메시지는_blocks에_내_멘션이_있어도_거른다(self) -> None:
+    def test_my_message_is_filtered_even_if_blocks_contain_my_mention(self) -> None:
         event = {
             "type": "message", "channel": "C1", "bot_id": "B_BOT", "ts": "2.0",
             "thread_ts": "1.0", "text": "요약", "blocks": _rich(_USER_SELF),
         }
         assert _listener().from_message(event) is None
 
-    def test_편집_이벤트는_거른다(self) -> None:
+    def test_edit_events_are_filtered_out(self) -> None:
         event = {
             "type": "message", "subtype": "message_changed", "channel": "C1",
             "bot_id": "B_PEER", "ts": "2.0", "text": "", "blocks": _rich(_USER_SELF),
         }
         assert _listener().from_message(event) is None
 
-    def test_봇간_왕복_상한이_걸린다(self) -> None:
+    def test_bot_to_bot_round_trip_limit_applies(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
         listener = _listener(peer_limiter=limiter)
         event = {
@@ -142,8 +142,8 @@ class Test메시지_이벤트_blocks_멘션_접수:
         assert listener.from_message({**event, "ts": "3.0"}) is None
 
 
-class Test앱_멘션_봇_판정:
-    def test_봇이_보낸_app_mention은_blocks의_멘션으로도_판정한다(self) -> None:
+class TestAppMentionBotVerdict:
+    def test_judges_app_mention_sent_by_bot_by_blocks_mention_too(self) -> None:
         event = {
             "channel": "C1", "bot_id": "B_PEER", "ts": "1.0",
             "text": "미리보기", "blocks": _rich(_USER_SELF),

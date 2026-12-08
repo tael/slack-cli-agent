@@ -75,32 +75,32 @@ def test_core_markers_and_guard_watch_are_the_same_object() -> None:
 
 
 class TestAskTag:
-    def test_tag_문자열이_같다(self) -> None:
+    def test_tag_strings_are_the_same(self) -> None:
         assert ASK_TAG == "[[ASK]]"
 
-    def test_표식만_있는_줄을_뗀다(self) -> None:
+    def test_strips_a_line_with_only_a_marker(self) -> None:
         text, had = take_ask_tag("진행할지 말씀 주시면 그때 실행하겠습니다.\n[[ASK]]")
         assert had is True
         assert text == "진행할지 말씀 주시면 그때 실행하겠습니다."
 
-    def test_표식_뒤_빈_줄까지_먹지_않는다(self) -> None:
+    def test_does_not_eat_the_blank_line_after_the_marker(self) -> None:
         """The blank line after the marker was eaten, gluing the next tag onto the sentence."""
         text, had = take_ask_tag("답변입니다.\n[[ASK]]\n\n[[NOWATCH]]")
         assert had is True
         assert text == "답변입니다.\n\n[[NOWATCH]]"
 
-    def test_표식이_없으면_그대로다(self) -> None:
+    def test_unchanged_when_there_is_no_marker(self) -> None:
         text, had = take_ask_tag("그냥 답변입니다")
         assert had is False
         assert text == "그냥 답변입니다"
 
-    def test_문장_중간의_언급은_표식으로_안_본다(self) -> None:
+    def test_a_mention_in_the_middle_of_a_sentence_is_not_seen_as_a_marker(self) -> None:
         """Only a whole line counts, or a sentence explaining the marker gets mangled."""
         text, had = take_ask_tag("[[ASK]] 표식은 답 대기를 뜻합니다.")
         assert had is False
         assert text == "[[ASK]] 표식은 답 대기를 뜻합니다."
 
-    def test_빈_문자열은_그대로다(self) -> None:
+    def test_empty_string_is_as_is(self) -> None:
         text, had = take_ask_tag("")
         assert had is False
         assert text == ""
@@ -109,32 +109,32 @@ class TestAskTag:
 class TestNowatchTag:
     """The model's "no watch needed" signal: it must never reach the user's screen."""
 
-    def test_tag_문자열이_같다(self) -> None:
+    def test_tag_strings_are_the_same(self) -> None:
         assert NOWATCH_TAG == "[[NOWATCH]]"
 
-    def test_끝에_붙은_표식을_뗀다(self) -> None:
+    def test_strips_the_marker_attached_at_the_end(self) -> None:
         text, had = take_nowatch_tag("정리해 드렸습니다.\n[[NOWATCH]]")
         assert had is True
         assert text == "정리해 드렸습니다."
 
-    def test_빈_줄을_사이에_두고_붙어도_뗀다(self) -> None:
+    def test_strips_even_when_joined_across_blank_line(self) -> None:
         """A rich render leaves a blank line before the marker, which leaked into fallback text."""
         text, had = take_nowatch_tag("| 품목 | 값 |\n| --- | --- |\n\n[[NOWATCH]]")
         assert had is True
         assert text == "| 품목 | 값 |\n| --- | --- |"
 
-    def test_표식이_없으면_그대로다(self) -> None:
+    def test_unchanged_when_there_is_no_marker(self) -> None:
         text, had = take_nowatch_tag("그냥 답변입니다")
         assert had is False
         assert text == "그냥 답변입니다"
 
-    def test_문장_중간의_언급은_표식으로_안_본다(self) -> None:
+    def test_a_mention_in_the_middle_of_a_sentence_is_not_seen_as_a_marker(self) -> None:
         """Only a whole line counts; a sentence explaining the marker stays."""
         text, had = take_nowatch_tag("[[NOWATCH]] 는 감시가 필요 없다는 뜻입니다.")
         assert had is False
         assert text == "[[NOWATCH]] 는 감시가 필요 없다는 뜻입니다."
 
-    def test_빈_문자열은_그대로다(self) -> None:
+    def test_empty_string_is_as_is(self) -> None:
         text, had = take_nowatch_tag("")
         assert had is False
         assert text == ""

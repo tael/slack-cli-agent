@@ -27,8 +27,8 @@ def rows(tmp_path: Path) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
-class Test기록자:
-    def test_마메치_형식으로_ts_마다_한_줄을_적는다(self, tmp_path: Path) -> None:
+class TestRecorder:
+    def test_it_writes_one_line_per_ts_in_the_mamechi_form(self, tmp_path: Path) -> None:
         n = recorder(tmp_path).record("C1", "1.0", "1.1", POSTED, "UBOT", scope="일")
         assert n == 2
         got = rows(tmp_path)
@@ -40,23 +40,23 @@ class Test기록자:
         }
         assert TTL_SEC == 1800
 
-    def test_만료된_줄은_적을_때_지운다(self, tmp_path: Path) -> None:
+    def test_an_expired_line_is_erased_when_writing(self, tmp_path: Path) -> None:
         old = {"message_ts": "0.1", "by": "mametchi", "expires": NOW - 1}
         live = {"message_ts": "0.2", "by": "mametchi", "expires": NOW + 10}
         (tmp_path / "delegations.json").write_text(json.dumps([old, live]), encoding="utf-8")
         recorder(tmp_path).record("C1", "1.0", "1.1", ("2.0",), "UBOT")
         assert [r["message_ts"] for r in rows(tmp_path)] == ["0.2", "2.0"]
 
-    def test_ts_나_수신자가_없으면_적지_않는다(self, tmp_path: Path) -> None:
+    def test_not_written_without_ts_or_recipient(self, tmp_path: Path) -> None:
         assert recorder(tmp_path).record("C1", "1.0", "1.1", (), "UBOT") == 0
         assert recorder(tmp_path).record("C1", "1.0", "1.1", ("2.0",), "") == 0
         assert rows(tmp_path) == []
 
-    def test_scope_는_500자로_자른다(self, tmp_path: Path) -> None:
+    def test_scope_is_truncated_to_500_chars(self, tmp_path: Path) -> None:
         recorder(tmp_path).record("C1", "1.0", "1.1", ("2.0",), "UBOT", scope="가" * 900)
         assert len(rows(tmp_path)[0]["scope"]) == 500
 
-    def test_적은_줄을_받는_봇의_원장_판정이_읽는다(self, tmp_path: Path) -> None:
+    def test_the_ledger_judge_of_a_bot_receiving_fewer_lines_reads_it(self, tmp_path: Path) -> None:
         recorder(tmp_path).record("C1", "1.0", "1.1", ("2.0",), "UGUCHI")
         reader = DelegationLedger(tmp_path / "delegations.json", self_user_id=lambda: "UGUCHI",
                                   own_name="guchi", delegator="mametchi", clock=lambda: NOW + 60)
@@ -64,7 +64,7 @@ class Test기록자:
         assert reader.lookup("C1", "2.1") is None
 
 
-class Test파이프라인_배선:
+class TestPipelineWiring:
     def _run(self, tmp_path: Path, body: str, user: str = "UOWNER", bots: set[str] | None = None):
         rec = recorder(tmp_path)
         pipeline, deps = build_pipeline(
@@ -78,7 +78,7 @@ class Test파이프라인_배선:
         pipeline.handle(ctx)
         return ctx, deps
 
-    def test_소유자_턴의_봇_수신자_게시는_원장에_남는다(self, tmp_path: Path) -> None:
+    def test_owner_turn_bot_recipient_post_stays_in_ledger(self, tmp_path: Path) -> None:
         ctx, deps = self._run(tmp_path, "이 건 처리해 주세요.\n[[RECIPIENT:BOT:UBOT]]")
         assert deps["publisher"].posted[0]["text"].startswith("<@UBOT>")
         got = rows(tmp_path)
@@ -91,19 +91,19 @@ class Test파이프라인_배선:
         recorded = [i for i in deps["audit"].incidents if i["kind"] == "delegation_recorded"]
         assert len(recorded) == 1 and recorded[0]["to"] == "UBOT"
 
-    def test_소유자에게_답하면_적지_않는다(self, tmp_path: Path) -> None:
+    def test_no_record_when_replying_to_owner(self, tmp_path: Path) -> None:
         self._run(tmp_path, "보고드립니다.\n[[RECIPIENT:OWNER]]")
         assert rows(tmp_path) == []
 
-    def test_소유자_답_본문에_봇_멘션만_있으면_적지_않는다(self, tmp_path: Path) -> None:
+    def test_not_written_when_owner_answer_body_has_only_bot_mention(self, tmp_path: Path) -> None:
         self._run(tmp_path, "<@UBOT> 에게 물어보겠습니다.\n[[RECIPIENT:OWNER]]")
         assert rows(tmp_path) == []
 
-    def test_봇이_아닌_BOT_표식은_적지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_write_bot_marker_that_is_not_a_bot(self, tmp_path: Path) -> None:
         self._run(tmp_path, "부탁합니다.\n[[RECIPIENT:BOT:UHUMAN]]", bots=set())
         assert rows(tmp_path) == []
 
-    def test_비소유자_턴은_봇에게_답해도_적지_않는다(self, tmp_path: Path) -> None:
+    def test_non_owner_turn_does_not_write_even_if_answering_bot(self, tmp_path: Path) -> None:
         # A turn called by a bot (including a delegated turn) growing the ledger would chain delegations.
         self._run(tmp_path, "확인했습니다.\n[[RECIPIENT:ASKER]]", user="UBOT")
         assert rows(tmp_path) == []
@@ -127,7 +127,7 @@ class Test파이프라인_배선:
         pipeline.handle(ctx)
         return ctx, deps
 
-    def test_위임받은_턴이_위임자에게_돌려준_답은_reply_로_남는다(self, tmp_path: Path) -> None:
+    def test_answer_returned_by_delegated_turn_to_delegator_stays_as_reply(self, tmp_path: Path) -> None:
         # The delegator also sees the original delegation in its own ledger and opens execution permission for only
         # one reply post.
         ctx, _deps = self._run_delegated(tmp_path, "끝냈습니다.\n[[RECIPIENT:ASKER]]")
@@ -138,15 +138,15 @@ class Test파이프라인_배선:
         assert {r["by"] for r in got} == {"guchipachi"}
         assert got[0]["origin_ts"] == ctx.ts
 
-    def test_위임받은_턴이_다른_봇에게_넘기면_적지_않는다(self, tmp_path: Path) -> None:
+    def test_delegated_turn_handing_to_other_bot_is_not_recorded(self, tmp_path: Path) -> None:
         self._run_delegated(tmp_path, "부탁합니다.\n[[RECIPIENT:BOT:UOTHERBOT]]")
         assert rows(tmp_path) == []
 
-    def test_위임받은_턴이_소유자에게_답하면_적지_않는다(self, tmp_path: Path) -> None:
+    def test_delegated_turn_answering_owner_is_not_recorded(self, tmp_path: Path) -> None:
         self._run_delegated(tmp_path, "보고드립니다.\n[[RECIPIENT:OWNER]]")
         assert rows(tmp_path) == []
 
-    def test_원장_쓰기_실패는_답을_실패로_바꾸지_않는다(self, tmp_path: Path) -> None:
+    def test_ledger_write_failure_does_not_turn_answer_into_failure(self, tmp_path: Path) -> None:
         blocker = tmp_path / "blocker"
         blocker.write_text("x", encoding="utf-8")
         rec = DelegationRecorder(blocker / "delegations.json", delegator="mametchi", clock=lambda: NOW)
@@ -169,11 +169,11 @@ PROFILE_BASE = {
 }
 
 
-class Test프로필:
+class TestProfile:
 
-    def test_delegation_record_키를_경로로_읽는다(self) -> None:
+    def test_reads_delegation_record_key_as_path(self) -> None:
         p = Profile.from_dict({**PROFILE_BASE, "delegation_record": "~/.mametchi/delegations.json"})
         assert p.delegation_record == Path("~/.mametchi/delegations.json").expanduser()
 
-    def test_키가_없으면_기록하지_않는다(self) -> None:
+    def test_no_key_means_not_recorded(self) -> None:
         assert Profile.from_dict(PROFILE_BASE).delegation_record is None

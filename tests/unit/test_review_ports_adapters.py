@@ -253,7 +253,7 @@ def test_post_returns_publisher_result_as_is() -> None:
     assert port2.post("C1", "999.000", "본문", rich=True) == "P42"
 
 
-class Test진행_표시_어댑터:
+class TestProgressDisplayAdapter:
     """Progress shows on the original thread where the user reacted, not the troubleshooting channel that receives
     results.
     """
@@ -265,50 +265,50 @@ class Test진행_표시_어댑터:
             log_dir=tmp_path,
         )
 
-    def test_Protocol_을_만족한다(self, tmp_path: Path) -> None:
-        표시 = ReviewProgressDisplay(
-            self._coordinator(tmp_path, _수집싱크()), _채널들(progress=True)
+    def test_satisfies_protocol(self, tmp_path: Path) -> None:
+        display_mark = ReviewProgressDisplay(
+            self._coordinator(tmp_path, _collect_sink()), _channels(progress=True)
         )
-        assert isinstance(표시, ReviewProgressPort)
+        assert isinstance(display_mark, ReviewProgressPort)
 
-    def test_진행이_켜진_채널이면_로그_경로를_내고_표시를_연다(self, tmp_path: Path) -> None:
-        싱크 = _수집싱크()
-        표시 = ReviewProgressDisplay(self._coordinator(tmp_path, 싱크), _채널들(progress=True))
-        대상 = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True)
-        with 표시.display(대상, "100.0") as 경로:
-            assert 경로 is not None
-            assert 경로.parent == tmp_path
-        assert 싱크.opened == 1
-        assert 싱크.closed == 1
+    def test_a_channel_with_progress_on_provides_a_log_path_and_opens_the_display(self, tmp_path: Path) -> None:
+        sink = _collect_sink()
+        display_mark = ReviewProgressDisplay(self._coordinator(tmp_path, sink), _channels(progress=True))
+        target = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True)
+        with display_mark.display(target, "100.0") as path:
+            assert path is not None
+            assert path.parent == tmp_path
+        assert sink.opened == 1
+        assert sink.closed == 1
 
-    def test_진행이_꺼진_채널이면_아무것도_안_띄운다(self, tmp_path: Path) -> None:
-        싱크 = _수집싱크()
-        표시 = ReviewProgressDisplay(self._coordinator(tmp_path, 싱크), _채널들(progress=False))
-        대상 = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True)
-        with 표시.display(대상, "100.0") as 경로:
-            assert 경로 is None
-        assert 싱크.opened == 0
+    def test_a_channel_with_progress_off_starts_nothing(self, tmp_path: Path) -> None:
+        sink = _collect_sink()
+        display_mark = ReviewProgressDisplay(self._coordinator(tmp_path, sink), _channels(progress=False))
+        target = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True)
+        with display_mark.display(target, "100.0") as path:
+            assert path is None
+        assert sink.opened == 0
 
-    def test_표시는_원_스레드에_붙는다(self, tmp_path: Path) -> None:
-        받은인자: list[tuple[str, str, str]] = []
+    def test_display_mark_attaches_to_the_original_thread(self, tmp_path: Path) -> None:
+        received_args: list[tuple[str, str, str]] = []
 
-        def 기록하는_싱크(channel: str, thread_ts: str, user: str) -> _수집싱크:
-            받은인자.append((channel, thread_ts, user))
-            return _수집싱크()
+        def recording_sink(channel: str, thread_ts: str, user: str) -> _collect_sink:
+            received_args.append((channel, thread_ts, user))
+            return _collect_sink()
 
         coordinator = ProgressCoordinator(
             settings=RuntimeSettings(),
-            sink_factory=기록하는_싱크,
+            sink_factory=recording_sink,
             log_dir=tmp_path,
         )
-        표시 = ReviewProgressDisplay(coordinator, _채널들(progress=True))
-        대상 = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True)
-        with 표시.display(대상, "100.0"):
+        display_mark = ReviewProgressDisplay(coordinator, _channels(progress=True))
+        target = ReviewTarget(channel="C1", ts="1.1", by_user="U2", channel_name="채널", rich=True)
+        with display_mark.display(target, "100.0"):
             pass
-        assert 받은인자 == [("C1", "100.0", "U2")]
+        assert received_args == [("C1", "100.0", "U2")]
 
 
-class _수집싱크:
+class _collect_sink:
     def __init__(self) -> None:
         self.opened = 0
         self.closed = 0
@@ -324,7 +324,7 @@ class _수집싱크:
         self.closed += 1
 
 
-class _채널들:
+class _channels:
     def __init__(self, *, progress: bool) -> None:
         self._config = ChannelConfig(channel_id="C1", name="채널", progress=progress)
 

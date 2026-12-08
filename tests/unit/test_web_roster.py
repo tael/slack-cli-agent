@@ -36,8 +36,8 @@ def write_snapshot(state: Path, **fields: object) -> None:
     (state / "state.json").write_text(json.dumps(fields), encoding="utf-8")
 
 
-class Test명부:
-    def test_검색_경로의_모든_봇을_낸다(self, tmp_path: Path) -> None:
+class TestRoster:
+    def test_emits_every_bot_in_search_path(self, tmp_path: Path) -> None:
         base = tmp_path / "profiles"
         write_profile(base, "asuka", tmp_path / "a", engine="codex")
         write_profile(base, "rei", tmp_path / "r", engine="gemini")
@@ -47,14 +47,14 @@ class Test명부:
         assert [r["name"] for r in rows] == ["asuka", "rei"]
         assert [r["engine"] for r in rows] == ["codex", "gemini"]
 
-    def test_예시_프로필은_안_낸다(self, tmp_path: Path) -> None:
+    def test_sample_profile_is_not_emitted(self, tmp_path: Path) -> None:
         base = tmp_path / "profiles"
         write_profile(base, "asuka", tmp_path / "a")
         (base / "example.example.json").write_text("{}", encoding="utf-8")
 
         assert [r["name"] for r in BotRoster([base], now=lambda: NOW).rows()] == ["asuka"]
 
-    def test_최근_스냅샷이_있으면_살아있는_것으로_낸다(self, tmp_path: Path) -> None:
+    def test_recent_snapshot_is_reported_as_alive(self, tmp_path: Path) -> None:
         base = tmp_path / "profiles"
         state = tmp_path / "a"
         write_profile(base, "asuka", state)
@@ -66,7 +66,7 @@ class Test명부:
         assert row["pid"] == 42
         assert row["inflight"] == 2
 
-    def test_한_주기를_막_넘긴_스냅샷은_아직_살아있는_것으로_낸다(self, tmp_path: Path) -> None:
+    def test_a_snapshot_just_past_one_cycle_is_reported_as_still_alive(self, tmp_path: Path) -> None:
         """A bot writes a snapshot every health_interval_sec; a shorter threshold would show 'unknown' every cycle, so
         only two missed writes in a row count as abnormal.
         """
@@ -79,7 +79,7 @@ class Test명부:
 
         assert row["available"] is True
 
-    def test_두_주기를_넘게_안_쓰면_상태를_모르는_것으로_낸다(self, tmp_path: Path) -> None:
+    def test_not_writing_for_over_two_cycles_reports_the_state_as_unknown(self, tmp_path: Path) -> None:
         base = tmp_path / "profiles"
         state = tmp_path / "a"
         write_profile(base, "asuka", state)
@@ -90,7 +90,7 @@ class Test명부:
         assert row["available"] is False
         assert "지났다" in str(row["reason"])
 
-    def test_한_봇의_프로필이_깨져도_나머지를_낸다(self, tmp_path: Path) -> None:
+    def test_emits_the_rest_even_if_one_bots_profile_is_corrupted(self, tmp_path: Path) -> None:
         base = tmp_path / "profiles"
         write_profile(base, "rei", tmp_path / "r")
         (base / "asuka.json").write_text("{ 깨진 JSON", encoding="utf-8")

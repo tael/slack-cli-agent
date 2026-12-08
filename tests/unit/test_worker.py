@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from test_admin_admission import 관리맥락
+from test_admin_admission import admin_context
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
@@ -144,7 +144,7 @@ def make_worker(
 
 
 class TestRunOnceEmpty:
-    def test_큐가_비었으면_False_를_돌려주고_처리기를_안_부른다(self, database) -> None:
+    def test_empty_queue_returns_false_and_does_not_call_handler(self, database) -> None:
         handler = FakeHandler()
         worker, _queue, _client = make_worker(database=database, handler=handler)
 
@@ -153,7 +153,7 @@ class TestRunOnceEmpty:
 
 
 class TestActiveRegistry:
-    def test_처리하는_동안_레지스트리에_담기고_끝나면_빠진다(self, database) -> None:
+    def test_held_in_registry_while_processing_and_removed_when_done(self, database) -> None:
         from slack_cli_agent.core.lifecycle import InflightRegistry
 
         registry = InflightRegistry()
@@ -177,7 +177,7 @@ class TestActiveRegistry:
 
 
 class TestRunOnceSuccess:
-    def test_작업을_집으면_처리기에_맥락이_넘어가고_성공완료가_불린다(self, database) -> None:
+    def test_picking_job_passes_context_to_handler_and_success_done_is_invoked(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler, now=lambda: 1000.0)
         original = ctx("1.1")
@@ -188,7 +188,7 @@ class TestRunOnceSuccess:
         assert handler.received == [original.with_first_reaction(1000.0)]
         assert queue.counts() == {"COMPLETED": 1}
 
-    def test_처리를_시작하면_첫_반응_시각이_맥락에_찍힌다(self, database) -> None:
+    def test_starting_processing_stamps_first_reaction_clock_time_in_context(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler, now=lambda: 1000.0)
         queue.enqueue(ctx("1.1"))
@@ -198,7 +198,7 @@ class TestRunOnceSuccess:
         assert len(handler.received) == 1
         assert handler.received[0].first_reaction_at == 1000.0
 
-    def test_이미_찍힌_첫_반응_시각은_재처리때_밀리지_않는다(self, database) -> None:
+    def test_first_reaction_time_already_stamped_is_not_pushed_back_on_reprocessing(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler, now=lambda: 2000.0)
         queue.enqueue(ctx("1.1").with_first_reaction(1500.0))
@@ -207,7 +207,7 @@ class TestRunOnceSuccess:
 
         assert handler.received[0].first_reaction_at == 1500.0
 
-    def test_성공하면_처리_표식과_완료_표식이_남는다(self, database) -> None:
+    def test_success_leaves_processed_and_done_markers(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -217,7 +217,7 @@ class TestRunOnceSuccess:
         assert ("add", "C1", "1.1", "eyes") in client.calls
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
 
-    def test_작업을_잡으면_대기_표식을_뗀다(self, database) -> None:
+    def test_clears_standby_marker_when_job_picked(self, database) -> None:
         """A leftover hourglass from ingress makes a running job look like it is still waiting."""
         worker, queue, client = make_worker(database=database)
         queue.enqueue(ctx("1.1"))
@@ -228,7 +228,7 @@ class TestRunOnceSuccess:
 
 
 class TestRunOnceFailure:
-    def test_실패면_완료가_False와_사유로_불리고_x_표식이_남는다(self, database) -> None:
+    def test_failure_calls_done_with_false_and_reason_and_leaves_x_marker(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=False, failure="엔진 오류"))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -240,7 +240,7 @@ class TestRunOnceFailure:
 
 
 class TestRunOnceException:
-    def test_처리기가_예외를_내도_워커가_죽지않고_작업이_실패로_완료된다(self, database) -> None:
+    def test_worker_survives_handler_exception_and_job_is_done_as_failure(self, database) -> None:
         worker, queue, client = make_worker(database=database, handler=RaisingHandler())
         queue.enqueue(ctx("1.1"))
 
@@ -255,7 +255,7 @@ class TestRunOnceException:
 
 
 class TestRunOnceSilent:
-    def test_침묵_결과는_입다문_표식이_달리고_완료로_빠진다(self, database) -> None:
+    def test_silence_result_gets_zipper_marker_and_leaves_as_done(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True, silent=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -270,7 +270,7 @@ class TestRunOnceSilent:
 class TestRunOnceWatch:
     """A watch-queued request is not done; a done mark also hides it from the catch-up scan."""
 
-    def test_감시로_넘긴_요청은_감시_표식이_남는다(self, database) -> None:
+    def test_request_handed_to_watch_keeps_the_watch_marker(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True, watching=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -280,7 +280,7 @@ class TestRunOnceWatch:
         assert ("add", "C1", "1.1", WATCH_MARK_EMOJI) in client.calls
         assert ("add", "C1", "1.1", "white_check_mark") not in client.calls
 
-    def test_큐에서는_완료로_빠진다(self, database) -> None:
+    def test_leaves_queue_as_done(self, database) -> None:
         """Only the mark stays incomplete; leaving the job queued makes the worker redo it."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True, watching=True))
         worker, queue, _client = make_worker(database=database, handler=handler)
@@ -290,7 +290,7 @@ class TestRunOnceWatch:
 
         assert queue.counts() == {"COMPLETED": 1}
 
-    def test_침묵이_감시보다_우선한다(self, database) -> None:
+    def test_silence_takes_priority_over_watching(self, database) -> None:
         """A request that gets no reply has nothing to watch."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True, silent=True, watching=True))
         worker, queue, client = make_worker(database=database, handler=handler)
@@ -301,14 +301,14 @@ class TestRunOnceWatch:
         assert ("add", "C1", "1.1", SILENT_MARK_EMOJI) in client.calls
         assert ("add", "C1", "1.1", WATCH_MARK_EMOJI) not in client.calls
 
-    def test_묻힌_건에는_감시_표식을_안_단다(self, database) -> None:
+    def test_a_buried_job_gets_no_watch_marker(self, database) -> None:
         """A mag mark on a buried message is never removed, so catch-up keeps re-picking that thread."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True, watching=True))
         worker, queue, client = make_worker(database=database, handler=handler)
-        대표 = ctx("1.1")
-        묻힌 = ctx("1.2", "1.1")
-        worker._skip_groups[대표.key] = [묻힌]
-        queue.enqueue(대표)
+        representative = ctx("1.1")
+        buried = ctx("1.2", "1.1")
+        worker._skip_groups[representative.key] = [buried]
+        queue.enqueue(representative)
 
         worker.run_once()
 
@@ -316,7 +316,7 @@ class TestRunOnceWatch:
         assert ("add", "C1", "1.2", "white_check_mark") in client.calls
         assert ("add", "C1", "1.2", WATCH_MARK_EMOJI) not in client.calls
 
-    def test_실패하면_감시_표식을_안_단다(self, database) -> None:
+    def test_failure_does_not_attach_watch_marker(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=False, failure="터짐", watching=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -328,7 +328,7 @@ class TestRunOnceWatch:
 
 
 class TestHeartbeat:
-    def test_처리_중_heartbeat가_갱신된다(self, database) -> None:
+    def test_heartbeat_is_refreshed_while_processing(self, database) -> None:
         blocking = BlockingHandler()
         settings = RuntimeSettings(heartbeat_interval_sec=0.01)
         worker, queue, _client = make_worker(
@@ -357,7 +357,7 @@ class TestHeartbeat:
 
         assert updated is True
 
-    def test_작업이_끝나면_하트비트_간격을_기다리지_않고_돌아온다(self, database) -> None:
+    def test_returns_without_waiting_heartbeat_interval_when_job_ends(self, database) -> None:
         settings = RuntimeSettings(heartbeat_interval_sec=3.0)
         worker, queue, _client = make_worker(
             database=database, settings=settings, sleep=time.sleep
@@ -369,7 +369,7 @@ class TestHeartbeat:
 
         assert time.monotonic() - started < 1.0
 
-    def test_주입한_sleep_은_하트비트_대기에도_쓰인다(self, database) -> None:
+    def test_the_injected_sleep_is_also_used_for_the_heartbeat_standby(self, database) -> None:
         settings = RuntimeSettings(heartbeat_interval_sec=7.5)
         waited: list[float] = []
         worker, queue, _client = make_worker(
@@ -383,7 +383,7 @@ class TestHeartbeat:
 
 
 class TestReclaim:
-    def test_되돌려진_작업과_실패한_작업의_표식을_각각_되돌린다(self, database) -> None:
+    def test_reverts_the_markers_of_a_reverted_job_and_a_failed_job_separately(self, database) -> None:
         from slack_cli_agent.core.worker import Worker
 
         requeued_ctx = ctx("1.1")
@@ -414,19 +414,19 @@ class TestReclaim:
         assert ("add", "C1", "1.1", "hourglass") in client.calls
         assert ("add", "C1", "2.1", "x") in client.calls
 
-    def test_처리_중인_작업은_회수_대상에서_빠진다(self, database) -> None:
+    def test_job_being_processed_is_excluded_from_reclaim_targets(self, database) -> None:
         """Requeuing a running job attaches a second engine; negative stale_sec makes all RUNNING look stale."""
 
-        class 처리중회수:
+        class in_progress_reclaim:
             def __init__(self) -> None:
                 self.worker: Any = None
-                self.결과: ReclaimResult | None = None
+                self.result: ReclaimResult | None = None
 
             def handle(self, ctx: RequestContext) -> HandleOutcome:
-                self.결과 = self.worker.reclaim()
+                self.result = self.worker.reclaim()
                 return HandleOutcome(ok=True)
 
-        handler = 처리중회수()
+        handler = in_progress_reclaim()
         worker, queue, _client = make_worker(
             database=database,
             handler=handler,
@@ -437,12 +437,12 @@ class TestReclaim:
 
         worker.run_once()
 
-        assert handler.결과 is not None
-        assert handler.결과.total == 0
+        assert handler.result is not None
+        assert handler.result.total == 0
         # A requeue would change the holder and drop this attempt's completion.
         assert queue.counts() == {"COMPLETED": 1}
 
-    def test_다른_프로세스가_두고_간_작업은_그대로_회수한다(self, database) -> None:
+    def test_a_job_left_by_another_process_is_reclaimed_as_is(self, database) -> None:
         worker, queue, _client = make_worker(
             database=database,
             settings=RuntimeSettings(heartbeat_interval_sec=0.01, heartbeat_stale_sec=-1000),
@@ -454,11 +454,11 @@ class TestReclaim:
 
         assert [c.ts for c in result.requeued] == ["1.1"]
 
-    def test_감시_중인_메시지는_대기_표식으로_안_바꾼다(self, database) -> None:
+    def test_message_being_watched_is_not_changed_to_the_standby_marker(self, database) -> None:
         """A waiting mark on a watched message makes it look both watched and queued."""
         from slack_cli_agent.core.worker import Worker
 
-        class 감시대역:
+        class watch_stub:
             def active_watch(self, channel: str, msg_ts: str) -> bool:
                 return (channel, msg_ts) == ("C1", "1.1")
 
@@ -474,17 +474,17 @@ class TestReclaim:
             catchup=FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[])),
             markers=ReactionMarker(client),
             settings=settings,
-            watch_jobs=감시대역(),
+            watch_jobs=watch_stub(),
         )
         worker.reclaim()
 
         assert ("add", "C1", "1.1", "mag") in client.calls
         assert ("add", "C1", "1.1", "hourglass") not in client.calls
 
-    def test_감시가_없으면_그대로_대기_표식이다(self, database) -> None:
+    def test_without_a_watch_it_is_the_standby_marker_as_is(self, database) -> None:
         from slack_cli_agent.core.worker import Worker
 
-        class 감시없음:
+        class no_watch:
             def active_watch(self, channel: str, msg_ts: str) -> bool:
                 return False
 
@@ -499,7 +499,7 @@ class TestReclaim:
             catchup=FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[])),
             markers=ReactionMarker(client),
             settings=settings,
-            watch_jobs=감시없음(),
+            watch_jobs=no_watch(),
         )
         worker.reclaim()
 
@@ -507,7 +507,7 @@ class TestReclaim:
 
 
 class TestCatchUpDedup:
-    def test_큐에_이미_대기중인_대표건은_큐에_안_들어간다(self, database) -> None:
+    def test_representative_item_already_standing_by_in_queue_does_not_enter_queue(self, database) -> None:
         worker, queue, _client = make_worker(database=database)
         queue.enqueue(ctx("1.1", "T1"))  # already pending
 
@@ -518,7 +518,7 @@ class TestCatchUpDedup:
 
         assert len(queue.pending()) == 1
 
-    def test_지금_실행중인_대표건은_큐에_안_들어간다(self, database) -> None:
+    def test_the_representative_item_running_now_does_not_enter_the_queue(self, database) -> None:
         release = threading.Event()
         entered = threading.Event()
 
@@ -547,7 +547,7 @@ class TestCatchUpDedup:
         assert result.missed == []
         assert queue.pending() == []
 
-    def test_소켓으로_들어와_끝난_건은_캐치업이_다시_돌리지_않는다(self, database) -> None:
+    def test_catchup_does_not_rerun_item_that_came_in_and_ended_via_socket(self, database) -> None:
         """Catch-up can refind a socket-handled message; the completed (channel, message_ts) row blocks it."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler)
@@ -563,7 +563,7 @@ class TestCatchUpDedup:
         assert worker.run_once() is False
         assert [c.ts for c in handler.received] == ["1.1"]
 
-    def test_캐치업이_먼저_넣은_건은_소켓_이벤트가_다시_넣지_않는다(self, database) -> None:
+    def test_item_put_in_first_by_catchup_is_not_put_in_again_by_socket_event(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, _client = make_worker(database=database, handler=handler)
         worker._catchup = FakeCatchup(
@@ -577,7 +577,7 @@ class TestCatchUpDedup:
         assert worker.run_once() is False
         assert [c.ts for c in handler.received] == ["1.1"]
 
-    def test_skipped는_큐에_안_들어간다(self, database) -> None:
+    def test_skipped_does_not_enter_the_queue(self, database) -> None:
         worker, queue, _client = make_worker(database=database)
         rep = ctx("1.2", "T1")
         skip = ctx("1.1", "T1")
@@ -589,7 +589,7 @@ class TestCatchUpDedup:
         pending_tss = {j.context.ts for j in queue.pending()}
         assert pending_tss == {"1.2"}
 
-    def test_대표건이_처리되면_묻힌_건도_같은_표식을_받는다(self, database) -> None:
+    def test_when_the_representative_is_handled_the_buried_items_receive_the_same_marker(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, _queue, client = make_worker(database=database, handler=handler)
         rep = ctx("1.2", "T1")
@@ -604,10 +604,10 @@ class TestCatchUpDedup:
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
 
 
-class TestQueue대표건묶음:
+class TestQueueRepresentativeGrouping:
     """Of queued requests on the same thread only the newest runs; the rest only get marks."""
 
-    def test_같은_스레드_3건은_1건_처리_2건_표식만_남는다(self, database) -> None:
+    def test_three_items_in_same_thread_process_one_and_leave_two_markers(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         for i in range(3):
@@ -622,7 +622,7 @@ class TestQueue대표건묶음:
         assert ("add", "C1", "1.0", "white_check_mark") in client.calls
         assert queue.counts() == {"COMPLETED": 3}
 
-    def test_침묵_대표건의_묻힌_건은_입다문_표식을_받는다(self, database) -> None:
+    def test_buried_item_of_silent_representative_gets_zipper_marker(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True, silent=True))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.0", "T1"))
@@ -636,7 +636,7 @@ class TestQueue대표건묶음:
 
 
 class TestShutdown:
-    def test_종료하면_실행중_작업을_대기로_되돌린다(self, database) -> None:
+    def test_shutting_down_returns_running_jobs_to_standby(self, database) -> None:
         release = threading.Event()
         entered = threading.Event()
 
@@ -664,8 +664,8 @@ class TestShutdown:
         thread.join(timeout=2)
 
 
-class Test대표건이_걸러져도_묻힌_건은_따라간다:
-    def test_이미_대기중인_대표건에_묻힌_건도_같은_표식을_받는다(self, database) -> None:
+class TestBuriedItemsFollowEvenIfRepresentativeFiltered:
+    def test_item_buried_under_already_standing_by_representative_gets_same_marker(self, database) -> None:
         """Dropping buried requests when the leader is filtered leaves them unmarked, so catch-up re-picks them."""
         handler = FakeHandler(outcome=HandleOutcome(ok=True))
         worker, queue, client = make_worker(database=database, handler=handler)
@@ -684,66 +684,66 @@ class Test대표건이_걸러져도_묻힌_건은_따라간다:
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
 
 
-class TestInflight진행중건수:
+class TestInflightInProgressCount:
     """Without an inflight count, shutdown returns at once and the in-progress reply never reaches Slack."""
 
-    def test_처리_중에는_건수가_1이다(self, database) -> None:
+    def test_count_is_1_while_processing(self, database) -> None:
         seen: list[int] = []
 
-        class 관찰핸들러(FakeHandler):
+        class observing_handler(FakeHandler):
             def handle(self, context):
                 seen.append(worker.inflight.count)
                 return super().handle(context)
 
-        worker, queue, _client = make_worker(database=database, handler=관찰핸들러())
+        worker, queue, _client = make_worker(database=database, handler=observing_handler())
         queue.enqueue(ctx("1"))
         worker.run_once()
         assert seen == [1]
 
-    def test_처리가_끝나면_0으로_돌아온다(self, database) -> None:
+    def test_returns_to_0_when_processing_ends(self, database) -> None:
         worker, queue, _client = make_worker(database=database)
         queue.enqueue(ctx("1"))
         worker.run_once()
         assert worker.inflight.count == 0
 
-    def test_처리기가_예외를_내도_0으로_돌아온다(self, database) -> None:
-        class 예외핸들러(FakeHandler):
+    def test_returns_to_0_even_if_handler_raises(self, database) -> None:
+        class exception_handler(FakeHandler):
             def handle(self, context):
                 raise RuntimeError("처리 실패")
 
-        worker, queue, _client = make_worker(database=database, handler=예외핸들러())
+        worker, queue, _client = make_worker(database=database, handler=exception_handler())
         queue.enqueue(ctx("1"))
         worker.run_once()
         assert worker.inflight.count == 0
 
 
-class Test빈큐대기:
+class TestEmptyQueueWait:
     """Without an idle wait inside the worker, an empty queue is polled in a tight loop and burns a core."""
 
-    def test_집을것이_없으면_기다린다(self, database) -> None:
+    def test_with_nothing_to_pick_it_waits(self, database) -> None:
         settings = RuntimeSettings(heartbeat_interval_sec=0.01)
-        기다린시간: list[float] = []
+        waited_time: list[float] = []
         worker, _queue, _client = make_worker(
-            database=database, settings=settings, sleep=기다린시간.append,
+            database=database, settings=settings, sleep=waited_time.append,
         )
-        멈춤 = [False, False, True]
-        worker.run_forever(lambda: 멈춤.pop(0))
+        halt = [False, False, True]
+        worker.run_forever(lambda: halt.pop(0))
         # The heartbeat thread sleeps on the same call, so only the idle-queue
         # value tells the two apart.
-        쉰횟수 = [t for t in 기다린시간 if t == settings.queue_idle_sleep_sec]
-        assert 쉰횟수 == [settings.queue_idle_sleep_sec] * 2
+        idle_times = [t for t in waited_time if t == settings.queue_idle_sleep_sec]
+        assert idle_times == [settings.queue_idle_sleep_sec] * 2
 
-    def test_집을것이_있으면_안_기다린다(self, database) -> None:
+    def test_with_something_to_pick_it_does_not_wait(self, database) -> None:
         """Sleeping while work remains delays the reply by that much."""
-        기다린시간: list[float] = []
-        worker, queue, _client = make_worker(database=database, sleep=기다린시간.append)
+        waited_time: list[float] = []
+        worker, queue, _client = make_worker(database=database, sleep=waited_time.append)
         queue.enqueue(ctx("1.0"))
         queue.enqueue(ctx("2.0"))
-        멈춤 = [False, False, True]
-        worker.run_forever(lambda: 멈춤.pop(0))
-        assert RuntimeSettings().queue_idle_sleep_sec not in 기다린시간
+        halt = [False, False, True]
+        worker.run_forever(lambda: halt.pop(0))
+        assert RuntimeSettings().queue_idle_sleep_sec not in waited_time
 
-    def test_멈추라면_한_회차도_안_돈다(self, database) -> None:
+    def test_if_told_to_stop_not_even_one_round_runs(self, database) -> None:
         """If a shutting-down process claims one more job, that job stays held."""
         handler = FakeHandler()
         worker, queue, _client = make_worker(database=database, handler=handler)
@@ -751,40 +751,40 @@ class Test빈큐대기:
         worker.run_forever(lambda: True)
         assert handler.received == []
 
-    def test_예외가_나도_반복이_끝나지_않는다(self, database) -> None:
+    def test_loop_does_not_end_even_on_exception(self, database) -> None:
         """If one failure ends the loop, that worker never processes anything again."""
         worker, queue, _client = make_worker(database=database, handler=RaisingHandler())
         queue.enqueue(ctx("1.0"))
         queue.enqueue(ctx("2.0"))
-        멈춤 = [False, False, True]
-        worker.run_forever(lambda: 멈춤.pop(0))
+        halt = [False, False, True]
+        worker.run_forever(lambda: halt.pop(0))
         # Both were claimed: the first one's exception did not end the loop.
         assert queue.claim_next("other") is None
 
 
-class Test캐치업이_실패건을_되살린다:
+class TestCatchupRevivesFailedItems:
     """A row that failed keeps occupying `(channel, message_ts)`, so even when catch-up
     finds an unanswered mention the registration is silently ignored and that
     request never gets an answer.
     """
 
-    def test_안_먹힌_완료는_표식을_안_단다(self, database) -> None:
+    def test_done_that_did_not_take_sets_no_marker(self, database) -> None:
         """A late result from an old worker marking completion on the request of the
         attempt now running makes it look finished to the user while it still runs.
         """
         worker, queue, client = make_worker(database=database)
         queue.enqueue(ctx("1.1", "T1"))
-        옛시도 = queue.claim_next("죽은워커")
-        assert 옛시도 is not None
+        old_attempt = queue.claim_next("죽은워커")
+        assert old_attempt is not None
         queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9)
         assert queue.claim_next("산워커") is not None
         client.calls.clear()
 
-        worker._finish(옛시도, 옛시도.context, HandleOutcome(ok=True))
+        worker._finish(old_attempt, old_attempt.context, HandleOutcome(ok=True))
 
         assert client.calls == []
 
-    def test_실패한_대표건은_다시_등록된다(self, database) -> None:
+    def test_failed_representative_item_is_registered_again(self, database) -> None:
         worker, queue, _client = make_worker(database=database)
         queue.enqueue(ctx("1.1", "T1"))
         job = queue.claim_next("w")
@@ -798,7 +798,7 @@ class Test캐치업이_실패건을_되살린다:
         assert [c.ts for c in accepted.missed] == ["1.1"]
         assert [j.context.ts for j in queue.pending()] == ["1.1"]
 
-    def test_시도상한을_넘긴건은_되살리지_않는다(self, database) -> None:
+    def test_item_past_attempt_limit_is_not_revived(self, database) -> None:
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, job_max_attempts=1)
         worker, queue, _client = make_worker(database=database, settings=settings)
         queue.enqueue(ctx("1.1", "T1"))
@@ -813,7 +813,7 @@ class Test캐치업이_실패건을_되살린다:
         assert accepted.missed == []
         assert queue.pending() == []
 
-    def test_완료된건은_되살리지_않는다(self, database) -> None:
+    def test_done_item_is_not_revived(self, database) -> None:
         worker, queue, _client = make_worker(database=database)
         queue.enqueue(ctx("1.1", "T1"))
         job = queue.claim_next("w")
@@ -825,12 +825,12 @@ class Test캐치업이_실패건을_되살린다:
         assert worker.catch_up(["C1"]).missed == []
 
 
-class Test마치지못한캐치업을다시본다:
+class TestUnfinishedCatchupRevisited:
     """When Slack returns an empty channel history, requests in that span are not
     caught; giving up after one failure leaves them unhandled on every path.
     """
 
-    def test_다시_보아_찾은_요청을_큐에_넣는다(self, database) -> None:
+    def test_puts_requests_found_on_a_second_look_in_the_queue(self, database) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus
 
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
@@ -841,7 +841,7 @@ class Test마치지못한캐치업을다시본다:
 
         assert [job.context.ts for job in queue.pending()] == ["9.1"]
 
-    def test_이미_대기중인_건은_다시_안_넣는다(self, database) -> None:
+    def test_does_not_enqueue_again_item_already_standing_by(self, database) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus
 
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
@@ -853,20 +853,20 @@ class Test마치지못한캐치업을다시본다:
 
         assert len(queue.pending()) == 1
 
-    def test_상태를_그대로_돌려준다(self, database) -> None:
+    def test_returns_state_as_is(self, database) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus
 
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
-        막힌것 = RetryStatus(channel="C9", stuck_sec=3600.0, alert=True)
-        catchup.retry_statuses = [막힌것]
+        blocked_item = RetryStatus(channel="C9", stuck_sec=3600.0, alert=True)
+        catchup.retry_statuses = [blocked_item]
         worker, _queue, _client = make_worker(database=database, catchup=catchup)
 
-        assert worker.retry_catchup() == [막힌것]
+        assert worker.retry_catchup() == [blocked_item]
 
 
-class Test캐치업창을받는다:
+class TestAcceptsCatchupWindow:
 
-    def test_창을_주면_그대로_쓴다(self, database) -> None:
+    def test_a_given_window_is_used_as_is(self, database) -> None:
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
         worker, _queue, _client = make_worker(database=database, catchup=catchup)
 
@@ -874,7 +874,7 @@ class Test캐치업창을받는다:
 
         assert catchup.calls == [(["C1"], 9999.0)]
 
-    def test_안_주면_설정값을_쓴다(self, database) -> None:
+    def test_omitted_uses_config_value(self, database) -> None:
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, catchup_window_sec=777.0)
         worker, _queue, _client = make_worker(database=database, catchup=catchup, settings=settings)
@@ -884,7 +884,7 @@ class Test캐치업창을받는다:
         assert catchup.calls == [(["C1"], 777.0)]
 
 
-class 동시계측핸들러:
+class concurrency_measuring_handler:
     """Double that measures how many requests are in flight at once; releases them together once the cap is reached."""
 
     def __init__(self, expected: int, timeout: float = 5.0) -> None:
@@ -892,45 +892,45 @@ class 동시계측핸들러:
         self._expected = expected
         self._timeout = timeout
         self._gate = threading.Event()
-        self.동시최대 = 0
-        self.진입 = 0
-        self.완료 = 0
-        self._현재 = 0
+        self.peak_concurrency = 0
+        self.entry = 0
+        self.done = 0
+        self._current = 0
 
     def handle(self, ctx: RequestContext) -> HandleOutcome:
         with self._lock:
-            self._현재 += 1
-            self.진입 += 1
-            self.동시최대 = max(self.동시최대, self._현재)
-            if self._현재 >= self._expected:
+            self._current += 1
+            self.entry += 1
+            self.peak_concurrency = max(self.peak_concurrency, self._current)
+            if self._current >= self._expected:
                 self._gate.set()
         self._gate.wait(self._timeout)
         with self._lock:
-            self._현재 -= 1
-            self.완료 += 1
+            self._current -= 1
+            self.done += 1
         return HandleOutcome(ok=True)
 
 
-class Test동시처리상한:
+class TestConcurrentProcessingLimit:
     """A single serial worker makes requests in different threads wait on each other; max_concurrent is the cap."""
 
     #: Cap so a defect that never fires the event cannot hang the test. The
     #: passing path never reaches it.
-    _마감초 = 10.0
+    _deadline_sec = 10.0
 
-    def _세_건이_다_진입할_때까지(self, handler: Any, 건수: int) -> Callable[[], bool]:
-        마감 = time.monotonic() + self._마감초
-        return lambda: handler.진입 >= 건수 or time.monotonic() > 마감
+    def _until_all_three_enter(self, handler: Any, count: int) -> Callable[[], bool]:
+        closing = time.monotonic() + self._deadline_sec
+        return lambda: handler.entry >= count or time.monotonic() > closing
 
-    def _두_건이_다_끝날_때까지(self, handler: Any, 건수: int) -> Callable[[], bool]:
+    def _until_both_finish(self, handler: Any, count: int) -> Callable[[], bool]:
         """With a cap of 1 two cannot enter at once; counted as complete."""
-        마감 = time.monotonic() + self._마감초
-        return lambda: handler.완료 >= 건수 or time.monotonic() > 마감
+        closing = time.monotonic() + self._deadline_sec
+        return lambda: handler.done >= count or time.monotonic() > closing
 
-    def test_상한만큼_동시에_처리한다(self, database) -> None:
+    def test_processes_concurrently_up_to_upper_bound(self, database) -> None:
         # On a slow runner the first two drain under the default idle sleep
         # before the third arrives, so the wait cap tracks the test deadline.
-        handler = 동시계측핸들러(expected=3, timeout=self._마감초)
+        handler = concurrency_measuring_handler(expected=3, timeout=self._deadline_sec)
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=3)
         # A no-op sleep turns each heartbeat loop into a tight write loop; under
         # xdist load two of them kept the third claim's BEGIN IMMEDIATE waiting
@@ -942,47 +942,47 @@ class Test동시처리상한:
             queue.enqueue(ctx(f"{i}.0", thread=f"t{i}"))
         # Not bounded by poll count: one empty poll would end the loop before
         # the third job is claimed.
-        worker.run_forever(self._세_건이_다_진입할_때까지(handler, 3))
-        assert handler.동시최대 == 3
+        worker.run_forever(self._until_all_three_enter(handler, 3))
+        assert handler.peak_concurrency == 3
 
-    def test_상한을_넘지_않는다(self, database) -> None:
-        handler = 동시계측핸들러(expected=2, timeout=0.3)
+    def test_does_not_exceed_upper_bound(self, database) -> None:
+        handler = concurrency_measuring_handler(expected=2, timeout=0.3)
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=1)
         worker, queue, _client = make_worker(
             database=database, handler=handler, settings=settings
         )
         for i in range(2):
             queue.enqueue(ctx(f"{i}.0", thread=f"t{i}"))
-        worker.run_forever(self._두_건이_다_끝날_때까지(handler, 2))
-        assert handler.동시최대 == 1
+        worker.run_forever(self._until_both_finish(handler, 2))
+        assert handler.peak_concurrency == 1
 
-    def test_반환하기_전에_처리_중인_건을_기다린다(self, database) -> None:
+    def test_before_returning_it_waits_for_the_items_in_progress(self, database) -> None:
         """Without waiting, a request that was mid-shutdown keeps only its in-progress mark and nobody finishes it."""
 
-        class 늦게끝나는핸들러:
+        class late_finishing_handler:
             def __init__(self) -> None:
-                self.끝났다 = False
+                self.finished = False
 
             def handle(self, ctx: RequestContext) -> HandleOutcome:
                 time.sleep(0.2)
-                self.끝났다 = True
+                self.finished = True
                 return HandleOutcome(ok=True)
 
-        handler = 늦게끝나는핸들러()
+        handler = late_finishing_handler()
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=2)
         worker, queue, _client = make_worker(
             database=database, handler=handler, settings=settings
         )
         queue.enqueue(ctx("1.0"))
-        멈춤 = [False, True]
-        worker.run_forever(lambda: 멈춤.pop(0) if 멈춤 else True)
-        assert handler.끝났다
+        halt = [False, True]
+        worker.run_forever(lambda: halt.pop(0) if halt else True)
+        assert handler.finished
 
 
-class Test점검과_상한을_나눠_쓴다:
+class TestCheckAndLimitUsedSeparately:
     """Ingress checks and worker requests share the same concurrency cap."""
 
-    def test_점검이_자리를_다_쓰면_요청을_집지_않는다(self, database, tmp_path) -> None:
+    def test_when_the_review_uses_all_slots_no_request_is_picked_up(self, database, tmp_path) -> None:
         from slack_cli_agent.core.slots import FileSlots
 
         handler = FakeHandler()
@@ -1007,110 +1007,110 @@ class Test점검과_상한을_나눠_쓴다:
         review.release(held.pop())
 
 
-class Test캐치업도_관리_명령_판정을_거친다:
+class TestCatchupAlsoGoesThroughAdminCommandVerdict:
     """A !ping recovered by catch-up must be judged as an admin command, as on the socket path, not
     sent to the model."""
 
-    def _명령판정(self, tmp_path: Path, 처리할본문: set[str], 보냄: list[Any], markers=None):
+    def _command_verdict(self, tmp_path: Path, body_to_process: set[str], sending: list[Any], markers=None):
         from slack_cli_agent.admin.admission import AdminAdmission
         from slack_cli_agent.admin.command import AdminResult
 
-        class 대역라우터:
+        class stub_router:
             def matches(self, text: str) -> bool:
-                return text in 처리할본문
+                return text in body_to_process
 
             def dispatch(self, text, ctx):
-                return AdminResult(message="pong") if text in 처리할본문 else None
+                return AdminResult(message="pong") if text in body_to_process else None
 
         return AdminAdmission(
-            router=대역라우터(),
-            context_builder=관리맥락(tmp_path),
-            reply=lambda channel, thread_ts, message: 보냄.append(message),
+            router=stub_router(),
+            context_builder=admin_context(tmp_path),
+            reply=lambda channel, thread_ts, message: sending.append(message),
             markers=markers,
         )
 
-    def _요청(self, ts: str, text: str) -> RequestContext:
+    def _request(self, ts: str, text: str) -> RequestContext:
         return RequestContext(channel="C1", user="U1", ts=ts, thread_ts="1.0", text=text)
 
-    def test_회수한_관리_명령은_큐에_안_들어간다(self, database, tmp_path: Path) -> None:
-        보냄: list[Any] = []
-        명령 = self._요청("1.1", "!ping")
+    def test_reclaimed_admin_command_does_not_enter_the_queue(self, database, tmp_path: Path) -> None:
+        sending: list[Any] = []
+        command = self._request("1.1", "!ping")
         worker, queue, _ = make_worker(
             database=database,
-            catchup=FakeCatchup(CatchupReport(missed=[명령], skipped=[], unchecked_channels=[])),
-            admin=self._명령판정(tmp_path, {"!ping"}, 보냄),
+            catchup=FakeCatchup(CatchupReport(missed=[command], skipped=[], unchecked_channels=[])),
+            admin=self._command_verdict(tmp_path, {"!ping"}, sending),
         )
         report = worker.catch_up(["C1"])
         assert queue.pending() == []
-        assert 보냄 == ["pong"]
+        assert sending == ["pong"]
         assert report.missed == []
 
-    def test_명령이_아닌_것은_그대로_큐에_들어간다(self, database, tmp_path: Path) -> None:
-        보냄: list[Any] = []
-        일반 = self._요청("1.2", "오늘 일정 알려줘")
+    def test_a_non_command_goes_into_the_queue_as_is(self, database, tmp_path: Path) -> None:
+        sending: list[Any] = []
+        general = self._request("1.2", "오늘 일정 알려줘")
         worker, queue, _ = make_worker(
             database=database,
-            catchup=FakeCatchup(CatchupReport(missed=[일반], skipped=[], unchecked_channels=[])),
-            admin=self._명령판정(tmp_path, {"!ping"}, 보냄),
+            catchup=FakeCatchup(CatchupReport(missed=[general], skipped=[], unchecked_channels=[])),
+            admin=self._command_verdict(tmp_path, {"!ping"}, sending),
         )
         report = worker.catch_up(["C1"])
         assert [job.context.ts for job in queue.pending()] == ["1.2"]
-        assert 보냄 == []
+        assert sending == []
         assert [c.ts for c in report.missed] == ["1.2"]
 
-    def test_회수한_관리_명령에_완료_표식을_단다(self, database, tmp_path: Path) -> None:
+    def test_attaches_the_done_marker_to_a_reclaimed_admin_command(self, database, tmp_path: Path) -> None:
         """It never enters the queue so _finish does not run; without the marker the next catch-up would run the
         command again.
 
         AdminAdmission sets the marker, leaving the same trace as the socket path.
         """
-        보냄: list[Any] = []
+        sending: list[Any] = []
         client = FakeSlackClient()
-        명령 = self._요청("1.1", "!ping")
+        command = self._request("1.1", "!ping")
         worker, _queue, _ = make_worker(
             database=database,
-            catchup=FakeCatchup(CatchupReport(missed=[명령], skipped=[], unchecked_channels=[])),
-            admin=self._명령판정(tmp_path, {"!ping"}, 보냄, markers=ReactionMarker(client)),
+            catchup=FakeCatchup(CatchupReport(missed=[command], skipped=[], unchecked_channels=[])),
+            admin=self._command_verdict(tmp_path, {"!ping"}, sending, markers=ReactionMarker(client)),
         )
         worker.catch_up(["C1"])
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
 
-    def test_관리_명령_뒤에_묻힌_요청도_표식을_받는다(self, database, tmp_path: Path) -> None:
+    def test_request_buried_behind_admin_command_also_gets_marker(self, database, tmp_path: Path) -> None:
         """If the representative is an admin command, nobody finishes the buried requests of that thread."""
-        보냄: list[Any] = []
-        명령 = self._요청("1.5", "!ping")
-        묻힘 = self._요청("1.4", "이전 질문")
+        sending: list[Any] = []
+        command = self._request("1.5", "!ping")
+        buried_state = self._request("1.4", "이전 질문")
         worker, _queue, client = make_worker(
             database=database,
             catchup=FakeCatchup(
-                CatchupReport(missed=[명령], skipped=[묻힘], unchecked_channels=[])
+                CatchupReport(missed=[command], skipped=[buried_state], unchecked_channels=[])
             ),
-            admin=self._명령판정(tmp_path, {"!ping"}, 보냄),
+            admin=self._command_verdict(tmp_path, {"!ping"}, sending),
         )
         worker.catch_up(["C1"])
         assert ("add", "C1", "1.4", "white_check_mark") in client.calls
 
-    def test_재시도_캐치업도_판정을_거친다(self, database, tmp_path: Path) -> None:
-        보냄: list[Any] = []
-        명령 = self._요청("1.6", "!ping")
+    def test_retry_catchup_also_goes_through_verdict(self, database, tmp_path: Path) -> None:
+        sending: list[Any] = []
+        command = self._request("1.6", "!ping")
         catchup = FakeCatchup(
             CatchupReport(missed=[], skipped=[], unchecked_channels=[]),
-            retry_statuses=[RetryStatus(channel="C1", stuck_sec=1.0, alert=False, missed=(명령,))],
+            retry_statuses=[RetryStatus(channel="C1", stuck_sec=1.0, alert=False, missed=(command,))],
         )
         worker, queue, _ = make_worker(
-            database=database, catchup=catchup, admin=self._명령판정(tmp_path, {"!ping"}, 보냄)
+            database=database, catchup=catchup, admin=self._command_verdict(tmp_path, {"!ping"}, sending)
         )
         worker.retry_catchup()
         assert queue.pending() == []
-        assert 보냄 == ["pong"]
+        assert sending == ["pong"]
 
-    def test_판정이_터지면_모델로_안_넘긴다(self, database, tmp_path: Path) -> None:
+    def test_a_verdict_blowing_up_does_not_hand_over_to_the_model(self, database, tmp_path: Path) -> None:
         """dispatch can fail after already running part of the command; handing it to the
         model would repeat that side effect.
         """
         from slack_cli_agent.admin.admission import AdminAdmission
 
-        class 터지는라우터:
+        class raising_router:
             def matches(self, text: str) -> bool:
                 return True
 
@@ -1118,35 +1118,35 @@ class Test캐치업도_관리_명령_판정을_거친다:
                 raise RuntimeError("판정 실패")
 
         client = FakeSlackClient()
-        판정 = AdminAdmission(
-            router=터지는라우터(),
-            context_builder=관리맥락(tmp_path),
+        verdict = AdminAdmission(
+            router=raising_router(),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
             markers=ReactionMarker(client),
         )
         worker, queue, _ = make_worker(
             database=database,
             catchup=FakeCatchup(
-                CatchupReport(missed=[self._요청("1.7", "!ping")], skipped=[], unchecked_channels=[])
+                CatchupReport(missed=[self._request("1.7", "!ping")], skipped=[], unchecked_channels=[])
             ),
-            admin=판정,
+            admin=verdict,
         )
         worker.catch_up(["C1"])
         assert queue.pending() == []
         assert ("add", "C1", "1.7", "x") in client.calls
 
-    def test_판정기가_없으면_예전처럼_전부_큐에_넣는다(self, database) -> None:
-        명령 = self._요청("1.3", "!ping")
+    def test_without_a_judge_everything_is_queued_as_before(self, database) -> None:
+        command = self._request("1.3", "!ping")
         worker, queue, _ = make_worker(
             database=database,
-            catchup=FakeCatchup(CatchupReport(missed=[명령], skipped=[], unchecked_channels=[])),
+            catchup=FakeCatchup(CatchupReport(missed=[command], skipped=[], unchecked_channels=[])),
         )
         worker.catch_up(["C1"])
         assert [job.context.ts for job in queue.pending()] == ["1.3"]
 
 
 class TestRunOnceSilentReason:
-    def test_침묵_사유가_있으면_그_이모지를_단다(self, database) -> None:
+    def test_silence_reason_present_attaches_that_emoji(self, database) -> None:
         handler = FakeHandler(outcome=HandleOutcome(ok=True, silent=True, silent_reason="감사"))
         worker, queue, client = make_worker(database=database, handler=handler)
         queue.enqueue(ctx("1.1"))
@@ -1158,7 +1158,7 @@ class TestRunOnceSilentReason:
         assert ("add", "C1", "1.1", "zipper_mouth_face") not in client.calls
 
 
-class TestRunOnce게시실패:
+class TestRunOncePostFailure:
     """The engine's turn finished; only Slack refused the answer."""
 
     def _run(self, database):
@@ -1168,17 +1168,17 @@ class TestRunOnce게시실패:
         worker.run_once()
         return queue, client
 
-    def test_작업은_엔진_실패가_아니라_완료로_남는다(self, database) -> None:
+    def test_job_remains_as_done_not_engine_failure(self, database) -> None:
         queue, _ = self._run(database)
 
         assert queue.counts() == {"COMPLETED": 1}
 
-    def test_다시_들어와도_엔진을_다시_돌리지_않는다(self, database) -> None:
+    def test_does_not_run_the_engine_again_even_on_re_entry(self, database) -> None:
         queue, _ = self._run(database)
 
         assert queue.enqueue(ctx("1.1")) is False
 
-    def test_질문에는_실패_표식을_단다(self, database) -> None:
+    def test_a_failure_marker_is_attached_to_a_question(self, database) -> None:
         _, client = self._run(database)
 
         assert ("add", "C1", "1.1", "x") in client.calls

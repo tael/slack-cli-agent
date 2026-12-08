@@ -20,17 +20,17 @@ from slack_cli_agent.reliability.gitcheckout import head_and_dirty
 from slack_cli_agent.reliability.supervisor import ApplySupervisor, Service
 
 
-class 가짜환경:
+class fake_env:
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self.t = 1000.0
-        self.살아있음: set[str] = {"11", "21"}
+        self.aliveness: set[str] = {"11", "21"}
         self.kick: list[str] = []
         self.dm: list[str] = []
-        self.다음pid = 100
-        self.교체함 = True
-        self.되돌림 = 0
+        self.next_pid = 100
+        self.replaced = True
+        self.reverted = 0
         self.services = [
             Service("local.t.worker", root / "worker.pid"),
             Service("local.t.ingress", root / "ingress.pid"),
@@ -48,18 +48,18 @@ class 가짜환경:
         self.kick.append(label)
         service = next(s for s in self.services if s.label == label)
         old = service.pid_path.read_text().strip() if service.pid_path.exists() else ""
-        self.살아있음.discard(old)
-        if self.교체함:
-            self.다음pid += 1
-            service.pid_path.write_text(f"{self.다음pid}\n")
-            self.살아있음.add(str(self.다음pid))
+        self.aliveness.discard(old)
+        if self.replaced:
+            self.next_pid += 1
+            service.pid_path.write_text(f"{self.next_pid}\n")
+            self.aliveness.add(str(self.next_pid))
         else:
             service.pid_path.unlink(missing_ok=True)
         return True
 
     def rollback(self) -> bool:
-        self.되돌림 += 1
-        self.교체함 = True
+        self.reverted += 1
+        self.replaced = True
         return True
 
     def supervisor(self, **kw: object) -> ApplySupervisor:
@@ -68,7 +68,7 @@ class 가짜환경:
             "running_path": self.root / "apply-running",
             "services": self.services,
             "kickstart": self.kickstart,
-            "alive": lambda pid: pid in self.살아있음,
+            "alive": lambda pid: pid in self.aliveness,
             "notify": self.dm.append,
             "now": self.now,
             "sleep": self.sleep,
@@ -78,24 +78,24 @@ class 가짜환경:
         args.update(kw)
         return ApplySupervisor(**args)  # type: ignore[arg-type]
 
-    def 표식(self, age: float) -> Path:
+    def marker(self, age: float) -> Path:
         path = self.root / "apply-request"
         path.write_text(f"{int(self.t - age)}\nC1:111.2\n")
         os.utime(path, (self.t - age, self.t - age))
         return path
 
 
-def test_유예_전의_표식은_집지_않는다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=5)
+def test_marker_before_grace_is_not_picked_up(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=5)
     assert env.supervisor().tick() is None
     assert (tmp_path / "apply-request").exists()
     assert env.kick == []
 
 
-def test_표식을_집어_재기동하고_PID_교체로_완료를_알린다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+def test_picks_the_marker_restarts_and_reports_completion_by_pid_swap(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
     started = env.t
     assert env.supervisor().tick() == "restarted"
     assert env.kick == ["local.t.worker", "local.t.ingress"]
@@ -106,50 +106,50 @@ def test_표식을_집어_재기동하고_PID_교체로_완료를_알린다(tmp_
     assert env.t - started < 60
 
 
-def test_PID가_그대로면_완료로_보지_않고_살아있으면_되돌리지_않는다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+def test_unchanged_pid_not_done_and_not_reverted_if_alive(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
 
-    def 무시(label: str) -> bool:
+    def ignored(label: str) -> bool:
         env.kick.append(label)
         return True
 
-    sup = env.supervisor(kickstart=무시, rollback=env.rollback)
+    sup = env.supervisor(kickstart=ignored, rollback=env.rollback)
     assert sup.tick() == "failed_running"
-    assert env.되돌림 == 0
+    assert env.reverted == 0
     assert "되돌리지 않았" in env.dm[0]
 
 
-def test_아무것도_안_돌면_되돌리고_다시_띄운다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.교체함 = False
-    env.표식(age=20)
+def test_nothing_running_rolls_back_and_starts_again(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.replaced = False
+    env.marker(age=20)
     assert env.supervisor(rollback=env.rollback).tick() == "rolled_back"
-    assert env.되돌림 == 1
+    assert env.reverted == 1
     assert env.kick.count("local.t.worker") == 2
     assert "되돌렸" in env.dm[0]
 
 
-def test_되돌릴_수단이_없으면_그렇게_알린다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.교체함 = False
-    env.표식(age=20)
+def test_says_so_if_there_is_no_means_of_reverting(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.replaced = False
+    env.marker(age=20)
     assert env.supervisor().tick() == "failed_down"
     assert "되돌릴 수단이 없" in env.dm[0]
 
 
-def test_진행_중_점검이_있으면_미룬다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+def test_with_an_in_progress_review_it_is_deferred(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
     assert env.supervisor(busy=lambda: 2).tick() == "deferred"
     assert (tmp_path / "apply-request").exists()
     assert env.kick == []
 
 
-def test_끊긴_실행은_TTL_뒤_다시_집는다(tmp_path: Path) -> None:
+def test_an_interrupted_execution_is_picked_up_again_after_the_ttl(tmp_path: Path) -> None:
     import time
 
-    env = 가짜환경(tmp_path)
+    env = fake_env(tmp_path)
     running = tmp_path / "apply-running"
     running.write_text(f"{int(env.t)}\n")
     env.t = time.time() + 1000
@@ -159,47 +159,47 @@ def test_끊긴_실행은_TTL_뒤_다시_집는다(tmp_path: Path) -> None:
     assert env.supervisor(run_ttl_sec=900).tick() == "restarted"
 
 
-def test_다른_감독이_먼저_옮긴_실행은_집지_않는다(tmp_path: Path) -> None:
+def test_an_execution_already_moved_by_another_supervisor_is_not_picked_up(tmp_path: Path) -> None:
     import time
 
-    env = 가짜환경(tmp_path)
+    env = fake_env(tmp_path)
     env.t = time.time()
-    env.표식(age=1000)
+    env.marker(age=1000)
 
-    def 그사이_옮김() -> int:
+    def moved_in_between() -> int:
         os.replace(tmp_path / "apply-request", tmp_path / "apply-running")
         return 0
 
-    assert env.supervisor(busy=그사이_옮김, run_ttl_sec=900).tick() is None
+    assert env.supervisor(busy=moved_in_between, run_ttl_sec=900).tick() is None
     assert env.kick == []
     assert (tmp_path / "apply-running").exists()
 
 
-def test_재기동_중에_들어온_새_표식은_지우지_않는다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
-    원래 = env.kickstart
+def test_does_not_erase_new_marker_that_came_in_during_restart(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
+    original = env.kickstart
 
-    def 중간에_새요청(label: str) -> bool:
+    def new_request_midway(label: str) -> bool:
         (tmp_path / "apply-request").write_text("9999\n")
-        return 원래(label)
+        return original(label)
 
-    assert env.supervisor(kickstart=중간에_새요청).tick() == "restarted"
+    assert env.supervisor(kickstart=new_request_midway).tick() == "restarted"
     assert (tmp_path / "apply-request").exists()
 
 
-def test_알림이_실패해도_감독은_계속한다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+def test_notification_failure_does_not_stop_supervision(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
 
-    def 터짐(text: str) -> None:
+    def raised(text: str) -> None:
         raise RuntimeError("slack down")
 
-    assert env.supervisor(notify=터짐).tick() == "restarted"
+    assert env.supervisor(notify=raised).tick() == "restarted"
     assert not (tmp_path / "apply-running").exists()
 
 
-def test_진행_중_점검을_센다(tmp_path: Path) -> None:
+def test_in_progress_reviews_are_counted(tmp_path: Path) -> None:
     import json
     import sqlite3
 
@@ -225,7 +225,7 @@ def test_진행_중_점검을_센다(tmp_path: Path) -> None:
     assert active_reviews(db, now=5000.0) == 1
 
 
-def test_supervise_명령이_등록돼_있고_once_로_한_번_돈다(tmp_path: Path) -> None:
+def test_supervise_command_is_registered_and_runs_once_with_once(tmp_path: Path) -> None:
     import io
     import json
 
@@ -244,12 +244,12 @@ def test_supervise_명령이_등록돼_있고_once_로_한_번_돈다(tmp_path: 
     )
     calls: list[str] = []
 
-    class 가짜감독:
+    class fake_supervisor:
         def tick(self) -> str | None:
             calls.append("tick")
             return None
 
-    cmd = SuperviseCommand(supervisor_factory=lambda profile, args: 가짜감독())
+    cmd = SuperviseCommand(supervisor_factory=lambda profile, args: fake_supervisor())
     out = io.StringIO()
     code = SlackCliAgent([cmd]).run(
         ["supervise", "--profile", "t", "--profile-dir", str(tmp_path), "--once"], out
@@ -260,69 +260,69 @@ def test_supervise_명령이_등록돼_있고_once_로_한_번_돈다(tmp_path: 
     assert "supervise" in SlackCliAgent().command_names()
 
 
-def test_kickstart가_예외를_내도_표식을_정리하고_실패를_알린다(tmp_path: Path) -> None:
+def test_kickstart_exception_cleans_up_marker_and_reports_failure(tmp_path: Path) -> None:
     import subprocess
 
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+    env = fake_env(tmp_path)
+    env.marker(age=20)
 
-    def 멈춤(label: str) -> bool:
+    def halt(label: str) -> bool:
         env.kick.append(label)
         raise subprocess.TimeoutExpired(cmd="launchctl", timeout=420)
 
-    assert env.supervisor(kickstart=멈춤).tick() == "failed_running"
+    assert env.supervisor(kickstart=halt).tick() == "failed_running"
     assert not (tmp_path / "apply-running").exists()
     assert len(env.dm) == 1 and "재기동 실패" in env.dm[0]
 
 
-def test_launchctl_kickstart가_시간초과나_실행불가면_False를_돌린다(monkeypatch) -> None:
+def test_launchctl_kickstart_timeout_or_unexecutable_returns_false(monkeypatch) -> None:
     import subprocess
 
     from slack_cli_agent import cli
 
-    def 시간초과(*args: object, **kwargs: object) -> object:
+    def timeout(*args: object, **kwargs: object) -> object:
         raise subprocess.TimeoutExpired(cmd="launchctl", timeout=420)
 
-    def 없음(*args: object, **kwargs: object) -> object:
+    def absence(*args: object, **kwargs: object) -> object:
         raise FileNotFoundError("launchctl")
 
-    monkeypatch.setattr(subprocess, "run", 시간초과)
+    monkeypatch.setattr(subprocess, "run", timeout)
     assert cli._kickstart("local.t.worker") is False
-    monkeypatch.setattr(subprocess, "run", 없음)
+    monkeypatch.setattr(subprocess, "run", absence)
     assert cli._kickstart("local.t.worker") is False
 
 
-def test_되돌리기가_예외를_내도_표식을_정리하고_실패를_알린다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.교체함 = False
-    env.표식(age=20)
+def test_even_if_the_revert_raises_an_exception_the_marker_is_cleaned_up_and_failure_reported(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.replaced = False
+    env.marker(age=20)
 
-    def 없는_명령() -> bool:
+    def missing_command() -> bool:
         raise FileNotFoundError("rollback.sh")
 
-    assert env.supervisor(rollback=없는_명령).tick() == "rollback_failed"
+    assert env.supervisor(rollback=missing_command).tick() == "rollback_failed"
     assert not (tmp_path / "apply-running").exists()
     assert len(env.dm) == 1 and "되돌려도 기동하지 못했" in env.dm[0]
 
 
-def test_되돌리기_명령이_시간초과나_실행불가면_False를_돌린다(monkeypatch) -> None:
+def test_returns_false_if_the_revert_command_hits_a_timeout_or_is_unrunnable(monkeypatch) -> None:
     import subprocess
 
     from slack_cli_agent import cli
 
-    받은: dict[str, object] = {}
+    received: dict[str, object] = {}
 
-    def 시간초과(*args: object, **kwargs: object) -> object:
-        받은.update(kwargs)
+    def timeout(*args: object, **kwargs: object) -> object:
+        received.update(kwargs)
         raise subprocess.TimeoutExpired(cmd="rollback.sh", timeout=1)
 
-    def 없음(*args: object, **kwargs: object) -> object:
+    def absence(*args: object, **kwargs: object) -> object:
         raise FileNotFoundError("rollback.sh")
 
-    monkeypatch.setattr(subprocess, "run", 시간초과)
+    monkeypatch.setattr(subprocess, "run", timeout)
     assert cli._run_rollback(["rollback.sh"]) is False
-    assert isinstance(받은.get("timeout"), (int, float))
-    monkeypatch.setattr(subprocess, "run", 없음)
+    assert isinstance(received.get("timeout"), (int, float))
+    monkeypatch.setattr(subprocess, "run", absence)
     assert cli._run_rollback(["rollback.sh"]) is False
 
 
@@ -330,14 +330,14 @@ HEAD_A = "a" * 40
 HEAD_B = "b" * 40
 
 
-class 스레드환경(가짜환경):
+class thread_env(fake_env):
 
-    def __init__(self, root: Path, *, 기동_head: str = HEAD_A, dirty: bool = False) -> None:
+    def __init__(self, root: Path, *, launch_head: str = HEAD_A, dirty: bool = False) -> None:
         super().__init__(root)
-        self.기동_head = 기동_head
+        self.launch_head = launch_head
         self.dirty = dirty
-        self.기록_남김 = True
-        self.스레드: list[tuple[str, str, str]] = []
+        self.record_left = True
+        self.thread: list[tuple[str, str, str]] = []
         self.services = [
             Service(s.label, s.pid_path, root / f"{s.pid_path.stem}.boot.json") for s in self.services
         ]
@@ -345,33 +345,33 @@ class 스레드환경(가짜환경):
     def kickstart(self, label: str) -> bool:
         ok = super().kickstart(label)
         service = next(s for s in self.services if s.label == label)
-        if self.기록_남김 and service.boot_path is not None and service.pid_path.exists():
+        if self.record_left and service.boot_path is not None and service.pid_path.exists():
             write_boot_record(
                 service.boot_path,
                 BootRecord(
                     pid=int(service.pid_path.read_text().strip()),
-                    started_at=self.t, head=self.기동_head, dirty=self.dirty,
+                    started_at=self.t, head=self.launch_head, dirty=self.dirty,
                 ),
             )
         return ok
 
-    def 스레드_감독(self, 설치_head: str = HEAD_A, **kw: object) -> ApplySupervisor:
+    def thread_supervisor(self, install_head: str = HEAD_A, **kw: object) -> ApplySupervisor:
         def git(args: list[str]) -> str | None:
             if args[:1] == ["rev-parse"]:
-                return 설치_head
+                return install_head
             return ""
 
         args: dict[str, object] = {
             "install_dir": self.root,
             "auto_apply": False,
             "git": git,
-            "notify_thread": lambda c, t, x: self.스레드.append((c, t, x)),
+            "notify_thread": lambda c, t, x: self.thread.append((c, t, x)),
         }
         args.update(kw)
         return self.supervisor(**args)
 
 
-def test_기동_기록을_쓰고_읽고_자기_것만_지운다(tmp_path: Path) -> None:
+def test_writes_and_reads_startup_record_and_removes_only_its_own(tmp_path: Path) -> None:
     path = tmp_path / "sub" / "worker.boot.json"
     record = BootRecord(pid=7, started_at=12.5, head=HEAD_A, dirty=True)
     write_boot_record(path, record)
@@ -383,7 +383,7 @@ def test_기동_기록을_쓰고_읽고_자기_것만_지운다(tmp_path: Path) 
     assert not path.exists()
 
 
-def test_기동_기록이_없거나_깨졌으면_None이다(tmp_path: Path) -> None:
+def test_startup_record_missing_or_broken_gives_none(tmp_path: Path) -> None:
     assert read_boot_record(tmp_path / "none.json") is None
     broken = tmp_path / "broken.json"
     broken.write_text("{not json")
@@ -392,7 +392,7 @@ def test_기동_기록이_없거나_깨졌으면_None이다(tmp_path: Path) -> N
     assert read_boot_record(broken) is None
 
 
-def test_head_and_dirty는_git을_못_쓰면_빈_값이다() -> None:
+def test_head_and_dirty_give_blank_value_when_git_is_unusable() -> None:
     assert head_and_dirty(lambda args: None) == ("", False)
 
     def git(args: list[str]) -> str | None:
@@ -401,137 +401,137 @@ def test_head_and_dirty는_git을_못_쓰면_빈_값이다() -> None:
     assert head_and_dirty(git) == (HEAD_A, True)
 
 
-def test_HEAD가_모두_일치하면_적용_커밋을_알린다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.표식(age=20)
-    assert env.스레드_감독().tick() == "restarted"
+def test_applied_commit_reported_when_all_heads_match(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
+    assert env.thread_supervisor().tick() == "restarted"
     assert "적용 커밋 : aaaaaaa" in env.dm[0]
     assert "작업 트리 변경" not in env.dm[0]
 
 
-def test_기동_기록이_dirty면_작업_트리_변경을_덧붙인다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path, dirty=True)
-    env.표식(age=20)
-    env.스레드_감독().tick()
-    assert "적용 커밋 : aaaaaaa (작업 트리 변경 있음)" in env.스레드[0][2]
+def test_startup_record_dirty_appends_work_tree_changes(tmp_path: Path) -> None:
+    env = thread_env(tmp_path, dirty=True)
+    env.marker(age=20)
+    env.thread_supervisor().tick()
+    assert "적용 커밋 : aaaaaaa (작업 트리 변경 있음)" in env.thread[0][2]
 
 
-def test_기동한_HEAD가_다르면_불일치로_알리고_경고를_남긴다(tmp_path: Path, caplog) -> None:
-    env = 스레드환경(tmp_path, 기동_head=HEAD_B)
-    env.표식(age=20)
+def test_startup_head_differing_reports_mismatch_and_leaves_warning(tmp_path: Path, caplog) -> None:
+    env = thread_env(tmp_path, launch_head=HEAD_B)
+    env.marker(age=20)
     with caplog.at_level("WARNING"):
-        assert env.스레드_감독().tick() == "restarted"
-    assert "적용 커밋 불일치 : 기대 aaaaaaa, 기동 worker=bbbbbbb, ingress=bbbbbbb" in env.스레드[0][2]
+        assert env.thread_supervisor().tick() == "restarted"
+    assert "적용 커밋 불일치 : 기대 aaaaaaa, 기동 worker=bbbbbbb, ingress=bbbbbbb" in env.thread[0][2]
     assert "기동 커밋 불일치" in caplog.text
 
 
-def test_기록이_없거나_HEAD를_모르면_확인_불가로_알린다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.기록_남김 = False
-    env.표식(age=20)
-    env.스레드_감독().tick()
-    assert "적용 커밋 확인 불가 : worker 기동 기록 없음" in env.스레드[0][2]
+def test_reports_unverifiable_when_record_missing_or_head_unknown(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.record_left = False
+    env.marker(age=20)
+    env.thread_supervisor().tick()
+    assert "적용 커밋 확인 불가 : worker 기동 기록 없음" in env.thread[0][2]
 
     (tmp_path / "b").mkdir()
-    env2 = 스레드환경(tmp_path / "b")
-    env2.표식(age=20)
-    env2.supervisor(notify_thread=lambda c, t, x: env2.스레드.append((c, t, x))).tick()
-    assert "적용 커밋 확인 불가 : 설치본 HEAD 를 알 수 없음" in env2.스레드[0][2]
+    env2 = thread_env(tmp_path / "b")
+    env2.marker(age=20)
+    env2.supervisor(notify_thread=lambda c, t, x: env2.thread.append((c, t, x))).tick()
+    assert "적용 커밋 확인 불가 : 설치본 HEAD 를 알 수 없음" in env2.thread[0][2]
 
 
-def test_기록의_PID가_현재와_다르면_확인_불가로_본다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    원래 = env.kickstart
+def test_record_pid_differing_from_current_counts_as_unverifiable(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    original = env.kickstart
 
-    def 낡은_기록(label: str) -> bool:
-        ok = 원래(label)
+    def stale_record(label: str) -> bool:
+        ok = original(label)
         service = next(s for s in env.services if s.label == label)
         assert service.boot_path is not None
         write_boot_record(service.boot_path, BootRecord(pid=1, started_at=1.0, head=HEAD_A))
         return ok
 
-    env.표식(age=20)
-    env.스레드_감독(kickstart=낡은_기록).tick()
-    assert "확인 불가 : worker 기동 기록이 현재 PID 와 다름" in env.스레드[0][2]
+    env.marker(age=20)
+    env.thread_supervisor(kickstart=stale_record).tick()
+    assert "확인 불가 : worker 기동 기록이 현재 PID 와 다름" in env.thread[0][2]
 
 
-def test_auto_apply가_꺼져도_반영_확인은_돈다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.표식(age=20)
-    env.스레드_감독(auto_apply=False).tick()
-    assert "적용 커밋 : aaaaaaa" in env.스레드[0][2]
+def test_apply_confirmation_runs_even_when_auto_apply_off(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
+    env.thread_supervisor(auto_apply=False).tick()
+    assert "적용 커밋 : aaaaaaa" in env.thread[0][2]
 
 
-def test_요청_스레드에_결과를_올리고_note는_싣지_않는다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    path = env.표식(age=20)
+def test_posts_result_to_request_thread_without_note(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    path = env.marker(age=20)
     path.write_text(f"{int(env.t - 20)}\nC1:111.2\n비밀 변경 내용\n")
     os.utime(path, (env.t - 20, env.t - 20))
-    env.스레드_감독().tick()
-    assert len(env.스레드) == 1
-    channel, thread_ts, text = env.스레드[0]
+    env.thread_supervisor().tick()
+    assert len(env.thread) == 1
+    channel, thread_ts, text = env.thread[0]
     assert (channel, thread_ts) == ("C1", "111.2")
     assert "재기동 완료" in text and "적용 커밋 : aaaaaaa" in text
     assert "비밀 변경 내용" not in text
     assert "비밀 변경 내용" in env.dm[0]
 
 
-def test_마커에_요청자가_없으면_스레드에_올리지_않는다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
+def test_when_the_marker_has_no_requester_it_is_not_posted_to_the_thread(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
     (tmp_path / "apply-request").write_text(f"{int(env.t - 20)}\n")
     os.utime(tmp_path / "apply-request", (env.t - 20, env.t - 20))
-    env.스레드_감독().tick()
-    assert env.스레드 == []
+    env.thread_supervisor().tick()
+    assert env.thread == []
 
 
-def test_되돌린_결과는_스레드에서_변경_미적용으로_구분한다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.교체함 = False
-    env.표식(age=20)
-    assert env.스레드_감독(rollback=env.rollback).tick() == "rolled_back"
-    assert "요청한 변경은 적용되지 않았습니다" in env.스레드[-1][2]
+def test_a_reverted_result_is_distinguished_in_the_thread_as_change_not_applied(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.replaced = False
+    env.marker(age=20)
+    assert env.thread_supervisor(rollback=env.rollback).tick() == "rolled_back"
+    assert "요청한 변경은 적용되지 않았습니다" in env.thread[-1][2]
 
 
-def test_admin_알림이_실패해도_스레드에는_올린다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.표식(age=20)
+def test_admin_notification_failure_still_posts_to_thread(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
 
-    def 터짐(text: str) -> None:
+    def raised(text: str) -> None:
         raise RuntimeError("admin down")
 
-    env.스레드_감독(notify=터짐).tick()
-    assert len(env.스레드) == 1
+    env.thread_supervisor(notify=raised).tick()
+    assert len(env.thread) == 1
 
 
-def test_스레드_알림이_실패해도_admin에는_올린다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.표식(age=20)
+def test_admin_gets_post_even_if_thread_notification_fails(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
 
-    def 터짐(channel: str, ts: str, text: str) -> None:
+    def raised(channel: str, ts: str, text: str) -> None:
         raise RuntimeError("thread down")
 
-    assert env.스레드_감독(notify_thread=터짐).tick() == "restarted"
+    assert env.thread_supervisor(notify_thread=raised).tick() == "restarted"
     assert len(env.dm) == 1
 
 
-def test_점검_때문에_미루면_요청_스레드에_한_번만_알린다(tmp_path: Path) -> None:
-    env = 스레드환경(tmp_path)
-    env.표식(age=20)
-    감독 = env.스레드_감독(busy=lambda: 1)
+def test_deferring_because_of_a_review_notifies_the_request_thread_only_once(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
+    supervisor = env.thread_supervisor(busy=lambda: 1)
     for _ in range(3):
-        assert 감독.tick() == "deferred"
-    assert len(env.스레드) == 1
-    assert env.스레드[0][:2] == ("C1", "111.2")
-    assert "점검이 진행 중이라 재기동을 미뤘습니다" in env.스레드[0][2]
+        assert supervisor.tick() == "deferred"
+    assert len(env.thread) == 1
+    assert env.thread[0][:2] == ("C1", "111.2")
+    assert "점검이 진행 중이라 재기동을 미뤘습니다" in env.thread[0][2]
 
 
-def test_재기동_뒤_baseline이_올라가_같은_커밋으로_다시_요청하지_않는다(tmp_path: Path) -> None:
+def test_baseline_rises_after_restart_so_same_commit_is_not_requested_again(tmp_path: Path) -> None:
     from slack_cli_agent.reliability.supervisor import _PendingUpdate
 
-    env = 스레드환경(tmp_path, 기동_head=HEAD_B)
-    감독 = env.스레드_감독(설치_head=HEAD_B, install_check_sec=10)
-    감독._baseline = HEAD_A
-    감독._update = _PendingUpdate(head=HEAD_B, since=env.t)
-    assert 감독._apply() == "restarted"
-    assert 감독._baseline == HEAD_B
-    assert 감독._update is None
+    env = thread_env(tmp_path, launch_head=HEAD_B)
+    supervisor = env.thread_supervisor(install_head=HEAD_B, install_check_sec=10)
+    supervisor._baseline = HEAD_A
+    supervisor._update = _PendingUpdate(head=HEAD_B, since=env.t)
+    assert supervisor._apply() == "restarted"
+    assert supervisor._baseline == HEAD_B
+    assert supervisor._update is None

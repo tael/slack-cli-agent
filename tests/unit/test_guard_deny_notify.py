@@ -57,7 +57,7 @@ def _make(
     return notifier, post, clock, log
 
 
-def test_새_거부_한건이_올라간다(tmp_path: Path) -> None:
+def test_new_rejection_goes_up_by_one(tmp_path: Path) -> None:
     notifier, post, _, log = _make(tmp_path)
     _append(log, _line(reason="x" * 500))
     notifier.tick()
@@ -68,7 +68,7 @@ def test_새_거부_한건이_올라간다(tmp_path: Path) -> None:
     assert "x" * 400 in text and "x" * 401 not in text
 
 
-def test_계획이_있으면_배경과_목표가_붙는다(tmp_path: Path) -> None:
+def test_plan_present_attaches_background_and_goal(tmp_path: Path) -> None:
     plan = {"intent": "제안서를 PDF 로 만들어 올려 달라는 요청", "done_when": ["PDF 업로드"]}
     notifier, post, _, log = _make(tmp_path, plan_lookup=lambda session: plan if session == "s1" else None)
     _append(log, _line())
@@ -78,7 +78,7 @@ def test_계획이_있으면_배경과_목표가_붙는다(tmp_path: Path) -> No
     assert "목표 : PDF 업로드" in text
 
 
-def test_done_when_이_없으면_출력항목을_목표로_쓴다(tmp_path: Path) -> None:
+def test_without_done_when_uses_output_item_as_goal(tmp_path: Path) -> None:
     plan = {"output": {"items": ["제안서 PDF 파일"]}, "ack": "올릴게요"}
     notifier, post, _, log = _make(tmp_path, plan_lookup=lambda _session: plan)
     _append(log, _line())
@@ -87,7 +87,7 @@ def test_done_when_이_없으면_출력항목을_목표로_쓴다(tmp_path: Path
     assert "배경" not in post.calls[0][1]
 
 
-def test_계획_조회가_깨져도_거부는_올라간다(tmp_path: Path) -> None:
+def test_rejection_propagates_even_if_plan_lookup_breaks(tmp_path: Path) -> None:
     def boom(_session: str) -> None:
         raise RuntimeError("no plan")
 
@@ -98,7 +98,7 @@ def test_계획_조회가_깨져도_거부는_올라간다(tmp_path: Path) -> No
     assert "배경" not in post.calls[0][1] and "목표" not in post.calls[0][1]
 
 
-def test_십분_안_재발은_기존_스레드에_덧붙는다(tmp_path: Path) -> None:
+def test_recurrence_within_ten_minutes_is_appended_to_existing_thread(tmp_path: Path) -> None:
     notifier, post, clock, log = _make(tmp_path)
     _append(log, _line())
     notifier.tick()
@@ -109,7 +109,7 @@ def test_십분_안_재발은_기존_스레드에_덧붙는다(tmp_path: Path) -
     assert "누적 2회" in post.calls[1][1]
 
 
-def test_십분이_지나면_새_메시지를_연다(tmp_path: Path) -> None:
+def test_opens_new_message_after_ten_minutes(tmp_path: Path) -> None:
     notifier, post, clock, log = _make(tmp_path)
     _append(log, _line())
     notifier.tick()
@@ -119,21 +119,21 @@ def test_십분이_지나면_새_메시지를_연다(tmp_path: Path) -> None:
     assert [c[0] for c in post.calls] == ["", ""]
 
 
-def test_다른_가드는_따로_묶인다(tmp_path: Path) -> None:
+def test_other_guards_are_grouped_separately(tmp_path: Path) -> None:
     notifier, post, _, log = _make(tmp_path)
     _append(log, _line(guard="a"), _line(guard="b"))
     notifier.tick()
     assert [c[0] for c in post.calls] == ["", ""]
 
 
-def test_context_는_알리지_않는다(tmp_path: Path) -> None:
+def test_context_not_reported(tmp_path: Path) -> None:
     notifier, post, _, log = _make(tmp_path)
     _append(log, _line("context"), _line("rewrite"))
     notifier.tick()
     assert post.calls == []
 
 
-def test_error_는_알린다(tmp_path: Path) -> None:
+def test_error_is_reported(tmp_path: Path) -> None:
     notifier, post, _, log = _make(tmp_path)
     _append(log, _line("error", reason="KeyError: x"))
     notifier.tick()
@@ -141,13 +141,13 @@ def test_error_는_알린다(tmp_path: Path) -> None:
     assert "KeyError" in post.calls[0][1]
 
 
-def test_첫_기동에_과거_레코드를_올리지_않는다(tmp_path: Path) -> None:
+def test_first_startup_does_not_post_past_records(tmp_path: Path) -> None:
     notifier, post, _, _ = _make(tmp_path)
     notifier.tick()
     assert post.calls == []
 
 
-def test_파일이_절단되면_offset_을_되돌려_다음_건을_놓치지_않는다(tmp_path: Path) -> None:
+def test_truncated_file_rewinds_offset_so_next_item_is_not_missed(tmp_path: Path) -> None:
     notifier, post, _, log = _make(tmp_path)
     log.write_text(_line(guard="n"), encoding="utf-8")
     assert log.stat().st_size < json.loads((tmp_path / "guard_deny_notify.json").read_text())["offset"]
@@ -155,7 +155,7 @@ def test_파일이_절단되면_offset_을_되돌려_다음_건을_놓치지_않
     assert len(post.calls) == 1
 
 
-def test_끄는_스위치가_0_이면_전송하지_않는다(tmp_path: Path) -> None:
+def test_does_not_send_when_the_off_switch_is_0(tmp_path: Path) -> None:
     notifier, post, _, log = _make(tmp_path, env={OFF_ENV: "0"})
     _append(log, _line())
     notifier.tick()
@@ -163,7 +163,7 @@ def test_끄는_스위치가_0_이면_전송하지_않는다(tmp_path: Path) -> 
     assert not (tmp_path / "guard_deny_notify.json").exists()
 
 
-def test_어드민_전송_실패시_소유자_DM_으로_넘어간다() -> None:
+def test_admin_send_failure_falls_over_to_owner_dm() -> None:
     dm: list[str] = []
 
     class FailingPublisher:
@@ -179,7 +179,7 @@ def test_어드민_전송_실패시_소유자_DM_으로_넘어간다() -> None:
     assert dm == ["본문"]
 
 
-def test_어드민_채널이_비면_소유자_DM_으로_간다() -> None:
+def test_empty_admin_channel_goes_to_owner_dm() -> None:
     dm: list[str] = []
     fake = SimpleNamespace(
         _profile=SimpleNamespace(troubleshoot_channel=""),
@@ -190,7 +190,7 @@ def test_어드민_채널이_비면_소유자_DM_으로_간다() -> None:
     assert dm == ["본문"]
 
 
-def test_blocked_selfheal_은_가드_꼬리표_건을_제외한다(tmp_path: Path) -> None:
+def test_blocked_selfheal_excludes_guard_tag_items(tmp_path: Path) -> None:
     posts: list[str] = []
     heals: list[str] = []
     svc = BlockedToolSelfHeal(

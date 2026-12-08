@@ -12,11 +12,11 @@ from slack_cli_agent.core.lifecycle import (
 
 
 class TestInflightCounter:
-    def test_시작값은_0이다(self):
+    def test_start_value_is_0(self):
         counter = InflightCounter()
         assert counter.count == 0
 
-    def test_enter는_증가시키고_leave는_감소시킨다(self):
+    def test_enter_increments_and_leave_decrements(self):
         counter = InflightCounter()
         counter.enter()
         counter.enter()
@@ -24,13 +24,13 @@ class TestInflightCounter:
         counter.leave()
         assert counter.count == 1
 
-    def test_work_컨텍스트는_진입시_증가_종료시_감소한다(self):
+    def test_work_context_increments_on_entry_and_decrements_on_exit(self):
         counter = InflightCounter()
         with counter.work():
             assert counter.count == 1
         assert counter.count == 0
 
-    def test_work_컨텍스트는_예외가_나도_감소한다(self):
+    def test_work_context_decrements_even_on_exception(self):
         counter = InflightCounter()
         with pytest.raises(ValueError), counter.work():
             assert counter.count == 1
@@ -39,23 +39,23 @@ class TestInflightCounter:
 
 
 class TestInflightRegistry:
-    def test_시작값은_빈_목록이다(self):
+    def test_start_value_is_empty_list(self):
         reg = InflightRegistry()
         assert reg.snapshot(now=100.0) == []
 
-    def test_enter한_요청이_경과시간과_함께_담긴다(self):
+    def test_entered_request_included_with_elapsed_time(self):
         reg = InflightRegistry()
         reg.enter("C1", "1.1", now=100.0)
         rows = reg.snapshot(now=142.0)
         assert rows == [{"channel": "C1", "ts": "1.1", "elapsed_sec": 42.0}]
 
-    def test_leave하면_목록에서_빠진다(self):
+    def test_leave_removes_it_from_the_list(self):
         reg = InflightRegistry()
         reg.enter("C1", "1.1", now=100.0)
         reg.leave("C1", "1.1")
         assert reg.snapshot(now=200.0) == []
 
-    def test_track_컨텍스트는_진입시_담고_종료시_뺀다(self):
+    def test_track_context_adds_on_entry_and_removes_on_exit(self):
         reg = InflightRegistry()
         with reg.track("C1", "1.1", now=100.0):
             assert reg.snapshot(now=100.0) == [
@@ -63,13 +63,13 @@ class TestInflightRegistry:
             ]
         assert reg.snapshot(now=100.0) == []
 
-    def test_track_컨텍스트는_예외가_나도_뺀다(self):
+    def test_track_context_removes_even_on_exception(self):
         reg = InflightRegistry()
         with pytest.raises(ValueError), reg.track("C1", "1.1", now=100.0):
             raise ValueError("처리 중 예외")
         assert reg.snapshot(now=100.0) == []
 
-    def test_오래된_요청이_먼저_나온다(self):
+    def test_oldest_request_comes_out_first(self):
         reg = InflightRegistry()
         reg.enter("C1", "1.1", now=100.0)
         reg.enter("C2", "2.2", now=130.0)
@@ -80,7 +80,7 @@ class TestInflightRegistry:
 
 
 class TestGracefulShutdown:
-    def test_대기중_요청이_없으면_바로_완료_콜백을_부른다(self):
+    def test_without_standby_requests_calls_the_done_callback_immediately(self):
         counter = InflightCounter()
         completed = []
         shutdown = GracefulShutdown(
@@ -93,7 +93,7 @@ class TestGracefulShutdown:
         assert completed == [True]
         assert shutdown.is_shutting_down is True
 
-    def test_진행중_요청이_대기중에_끝나면_기다린_뒤_종료한다(self):
+    def test_an_in_progress_request_finishing_during_standby_is_waited_for_then_shut_down(self):
         counter = InflightCounter()
         counter.enter()
         counter.enter()
@@ -120,7 +120,7 @@ class TestGracefulShutdown:
         assert completed == [True]
         assert len(sleep_calls) == 4
 
-    def test_대기상한을_넘기면_타임아웃_콜백에_남은_건수를_준다(self):
+    def test_exceeding_the_standby_upper_bound_gives_the_remaining_count_to_the_timeout_callback(self):
         counter = InflightCounter()
         counter.enter()
         timed_out = []
@@ -135,7 +135,7 @@ class TestGracefulShutdown:
         assert timed_out == [1]
         assert counter.count == 1
 
-    def test_실제_time_sleep을_쓰지_않는다(self, monkeypatch):
+    def test_does_not_use_actual_time_sleep(self, monkeypatch):
         import time as time_module
 
         def boom(sec):
@@ -153,7 +153,7 @@ class TestGracefulShutdown:
         shutdown.trigger()
         assert counter.count == 0
 
-    def test_두번째_trigger는_무시한다(self):
+    def test_the_second_trigger_is_ignored(self):
         counter = InflightCounter()
         starts = []
         shutdown = GracefulShutdown(
@@ -166,7 +166,7 @@ class TestGracefulShutdown:
         shutdown.trigger()
         assert starts == [0]
 
-    def test_trigger_시작시_현재_진행중_건수를_시작_콜백에_준다(self):
+    def test_trigger_start_gives_the_in_progress_count_to_the_start_callback(self):
         counter = InflightCounter()
         counter.enter()
         starts = []
@@ -179,7 +179,7 @@ class TestGracefulShutdown:
         shutdown.trigger()
         assert starts == [1]
 
-    def test_register는_주입된_등록함수로_신호를_건다(self):
+    def test_register_hooks_signals_with_the_injected_registration_function(self):
         registered = {}
 
         def fake_register(sig, handler):
@@ -197,7 +197,7 @@ class TestGracefulShutdown:
         registered[15](15, None)
         assert shutdown.is_shutting_down is True
 
-    def test_register는_실제_signal_signal을_기본으로_쓰지_않도록_주입해야한다(self):
+    def test_register_must_be_injected_so_it_does_not_default_to_the_real_signal_signal(self):
         # signal_register defaults to signal.signal; inject it so real process signals are untouched.
         calls = []
         shutdown = GracefulShutdown(
@@ -209,7 +209,7 @@ class TestGracefulShutdown:
         shutdown.register(signals=(15,))
         assert calls == [15]
 
-    def test_exit_fn이_주어지면_종료_후_호출된다(self):
+    def test_exit_fn_called_after_exit_when_given(self):
         exits = []
         shutdown = GracefulShutdown(
             InflightCounter(),
@@ -220,7 +220,7 @@ class TestGracefulShutdown:
         shutdown.trigger()
         assert exits == [True]
 
-    def test_exit_fn이_없어도_예외없이_끝난다(self):
+    def test_ends_without_exception_even_without_exit_fn(self):
         shutdown = GracefulShutdown(
             InflightCounter(),
             grace_sec=5,

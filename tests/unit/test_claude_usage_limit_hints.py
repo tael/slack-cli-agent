@@ -22,16 +22,16 @@ def _payload(result: str, status=None, subtype: str = "success") -> str:
     "Your org is out of usage - add funds to continue",
     "You've hit your org's monthly usage limit",
 ])
-def test_새_한도_문구를_한도로_읽는다(text: str) -> None:
+def test_reads_new_limit_phrase_as_limit(text: str) -> None:
     assert ClaudeEngine._limit_from_text(_payload(text)) is not None
 
 
-def test_일반_오류는_한도로_읽지_않는다() -> None:
+def test_general_error_is_not_read_as_limit() -> None:
     text = "API Error: Connection refused — a firewall or proxy may be blocking it"
     assert ClaudeEngine._limit_from_text(_payload(text)) is None
 
 
-def test_종료코드_0_의_is_error_429_도_한도로_읽는다() -> None:
+def test_is_error_429_with_exit_code_0_is_also_read_as_a_limit() -> None:
     engine = ClaudeEngine.__new__(ClaudeEngine)
     stdout = _payload("API Error: 429", status=429)
     resp = ClaudeEngine.parse(engine, stdout, "", 0)

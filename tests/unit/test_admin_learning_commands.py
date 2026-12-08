@@ -14,28 +14,28 @@ from slack_cli_agent.admin.learning_commands import (
 from slack_cli_agent.config.paths import StatePaths
 
 
-class Test경로계약:
-    def test_제안디렉터리와지식디렉터리가있다(self, tmp_path: Path) -> None:
+class TestPathContract:
+    def test_the_proposal_directory_and_knowledge_directory_exist(self, tmp_path: Path) -> None:
         paths = StatePaths.for_bot("testbot", home=tmp_path)
         assert paths.proposals == paths.root / "proposals"
         assert paths.knowledge == paths.persona / "knowledge"
 
-    def test_학습이_쌓는_자리는_사람이_쓰는_자리와_다르다(self, tmp_path: Path) -> None:
+    def test_the_slot_learning_accumulates_differs_from_the_slot_humans_write(self, tmp_path: Path) -> None:
         paths = StatePaths.for_bot("testbot", home=tmp_path)
         assert paths.learned == paths.persona / "learned"
         assert paths.learned != paths.knowledge
 
-    def test_관리_명령의_적용과_되돌리기가_학습_자리를_본다(self, tmp_path: Path) -> None:
+    def test_admin_command_apply_and_revert_look_at_learning_slot(self, tmp_path: Path) -> None:
         from slack_cli_agent.admin.learning_commands import _service
 
-        ctx = 맥락(tmp_path)
+        ctx = context(tmp_path)
         service = _service(ctx)
         paths = StatePaths(ctx.profile.state_dir)
         assert service._applier._dir == paths.learned
         assert service._reverter._dir == paths.learned
 
 
-def 맥락(tmp_path: Path, text: str = "") -> AdminContext:
+def context(tmp_path: Path, text: str = "") -> AdminContext:
     from slack_cli_agent.auth.principal import Principal, TrustLevel
     from slack_cli_agent.config.channel import ChannelRegistry
     from slack_cli_agent.config.profile import EngineSpec, Profile
@@ -65,9 +65,9 @@ def 맥락(tmp_path: Path, text: str = "") -> AdminContext:
     )
 
 
-class Test학습명령이붙는다:
+class TestLearningCommandAttached:
     @pytest.mark.parametrize(
-        "명령, 본문",
+        "command, body",
         [
             (LearningShowCommand, "학습 제안"),
             (LearningShowCommand, "학습제안"),
@@ -79,42 +79,42 @@ class Test학습명령이붙는다:
             (LearningRevertCommand, "학습되돌리기 2026-08-26"),
         ],
     )
-    def test_원본별칭을받는다(self, 명령, 본문: str) -> None:
-        assert 명령().matches(본문) is True
+    def test_accepts_source_alias(self, command, body: str) -> None:
+        assert command().matches(body) is True
 
-    def test_반영명령이제안명령을가로채지않는다(self) -> None:
+    def test_the_apply_command_does_not_hijack_the_proposal_command(self) -> None:
         assert LearningShowCommand().matches("배운 거 반영") is False
 
 
-class Test실제동작:
-    def test_제안이없으면그렇게답한다(self, tmp_path: Path) -> None:
-        결과 = LearningShowCommand().execute(맥락(tmp_path))
-        assert "없어요" in 결과.message
+class TestActualBehavior:
+    def test_without_a_proposal_it_answers_so(self, tmp_path: Path) -> None:
+        result = LearningShowCommand().execute(context(tmp_path))
+        assert "없어요" in result.message
 
-    def test_제안을읽어보여준다(self, tmp_path: Path) -> None:
+    def test_the_proposal_is_read_and_shown(self, tmp_path: Path) -> None:
         paths = StatePaths.for_bot("testbot", home=tmp_path)
         paths.proposals.mkdir(parents=True, exist_ok=True)
         (paths.proposals / "2026-08-26.json").write_text(
             json.dumps({"day": "2026-08-26", "channel_knowledge": {"일반": ["배포는 금요일에 안 한다"]}}),
             encoding="utf-8",
         )
-        결과 = LearningShowCommand().execute(맥락(tmp_path))
-        assert "배포는 금요일에 안 한다" in 결과.message
+        result = LearningShowCommand().execute(context(tmp_path))
+        assert "배포는 금요일에 안 한다" in result.message
 
-    def test_되돌리기는날짜를본문에서뽑는다(self, tmp_path: Path) -> None:
-        결과 = LearningRevertCommand().execute(맥락(tmp_path, "학습 되돌리기 2026-08-26"))
-        assert "2026-08-26" in 결과.message
+    def test_the_revert_extracts_the_date_from_the_body(self, tmp_path: Path) -> None:
+        result = LearningRevertCommand().execute(context(tmp_path, "학습 되돌리기 2026-08-26"))
+        assert "2026-08-26" in result.message
 
-    def test_날짜가없으면형식을알려준다(self, tmp_path: Path) -> None:
-        결과 = LearningRevertCommand().execute(맥락(tmp_path, "학습 되돌리기"))
-        assert "날짜" in 결과.message
+    def test_without_a_date_it_tells_the_form(self, tmp_path: Path) -> None:
+        result = LearningRevertCommand().execute(context(tmp_path, "학습 되돌리기"))
+        assert "날짜" in result.message
 
 
-class Test라우터가본문을맥락에담는다:
-    def test_명령이본문을읽을수있다(self, tmp_path: Path) -> None:
+class TestRouterPutsBodyInContext:
+    def test_a_command_can_read_the_body(self, tmp_path: Path) -> None:
         from slack_cli_agent.admin.router import AdminRouter
 
-        라우터 = AdminRouter([LearningRevertCommand()])
-        결과 = 라우터.dispatch("학습 되돌리기 2026-08-26", 맥락(tmp_path))
-        assert 결과 is not None
-        assert "2026-08-26" in 결과.message
+        router = AdminRouter([LearningRevertCommand()])
+        result = router.dispatch("학습 되돌리기 2026-08-26", context(tmp_path))
+        assert result is not None
+        assert "2026-08-26" in result.message

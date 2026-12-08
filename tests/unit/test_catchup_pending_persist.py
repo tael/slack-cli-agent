@@ -28,7 +28,7 @@ def _service(history: FakeHistoryReader, db: Database, now: float) -> CatchupSer
     )
 
 
-def test_재기동_뒤에도_첫_실패_시각을_이어서_알림한다(tmp_path: Path) -> None:
+def test_first_failure_time_continues_to_notify_even_after_restart(tmp_path: Path) -> None:
     db = Database(tmp_path / "state.db")
     history = FakeHistoryReader(history={"C1": None})
     first = 1000.0
@@ -41,7 +41,7 @@ def test_재기동_뒤에도_첫_실패_시각을_이어서_알림한다(tmp_pat
     assert statuses[0].stuck_sec == CATCHUP_ALERT_AFTER_SEC + 1
 
 
-def test_재기동_뒤에도_시도_횟수로_간격을_고른다(tmp_path: Path) -> None:
+def test_interval_chosen_by_attempt_count_even_after_restart(tmp_path: Path) -> None:
     db = Database(tmp_path / "state.db")
     history = FakeHistoryReader(history={"C1": None})
     service = _service(history, db, 1000.0)
@@ -54,7 +54,7 @@ def test_재기동_뒤에도_시도_횟수로_간격을_고른다(tmp_path: Path
     assert restarted.retry_pending() == []
 
 
-def test_회수되면_재기동_뒤에_재시도_대상이_아니다(tmp_path: Path) -> None:
+def test_once_reclaimed_it_is_not_a_retry_target_after_restart(tmp_path: Path) -> None:
     db = Database(tmp_path / "state.db")
     history = FakeHistoryReader(history={"C1": None})
     _service(history, db, 1000.0).sweep(["C1"], window=3600)
@@ -67,7 +67,7 @@ def test_회수되면_재기동_뒤에_재시도_대상이_아니다(tmp_path: P
     assert restarted.retry_pending() == []
 
 
-def test_알림을_낸_채널은_재기동_뒤에_다시_알리지_않는다(tmp_path: Path) -> None:
+def test_channel_already_notified_is_not_notified_again_after_restart(tmp_path: Path) -> None:
     db = Database(tmp_path / "state.db")
     history = FakeHistoryReader(history={"C1": None})
     _service(history, db, 1000.0).sweep(["C1"], window=3600)
@@ -78,7 +78,7 @@ def test_알림을_낸_채널은_재기동_뒤에_다시_알리지_않는다(tmp
     assert restarted.retry_pending() == []
 
 
-def test_전체_확인이_끝나면_저장된_대기도_비운다(tmp_path: Path) -> None:
+def test_finishing_the_whole_check_also_clears_the_stored_standby(tmp_path: Path) -> None:
     db = Database(tmp_path / "state.db")
     history = FakeHistoryReader(history={"C1": None, "C2": None})
     _service(history, db, 1000.0).sweep(["C1", "C2"], window=3600)

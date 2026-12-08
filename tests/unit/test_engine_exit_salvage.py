@@ -25,7 +25,7 @@ from slack_cli_agent.engine.stream import StreamedProcess
 SETTINGS = RuntimeSettings()
 
 
-class 통과정책(EngineEnvironmentPolicy):
+class pass_policy(EngineEnvironmentPolicy):
     def __init__(self) -> None:
         super().__init__("test")
 
@@ -53,7 +53,7 @@ def _request(**overrides: Any) -> EngineRequest:
     return EngineRequest(**base)
 
 
-class 명령고정코덱스(CodexEngine):
+class command_pinned_codex(CodexEngine):
     def prepare(self, request: EngineRequest) -> None:
         return None
 
@@ -61,7 +61,7 @@ class 명령고정코덱스(CodexEngine):
         return ["codex"]
 
 
-class 명령고정클로드(ClaudeEngine):
+class command_pinned_claude(ClaudeEngine):
     def prepare(self, request: EngineRequest) -> None:
         return None
 
@@ -73,7 +73,7 @@ def _timeout_runner(stdout: str, stderr: str = "") -> EngineRunner:
     def fake_subprocess(cmd, cwd, timeout, env=None, on_stdout_line=None):
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=stdout, stderr=stderr)
 
-    return EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=통과정책())
+    return EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
 
 
 def _claude_result(**overrides: Any) -> dict[str, Any]:
@@ -87,23 +87,24 @@ def _claude_result(**overrides: Any) -> dict[str, Any]:
     return event
 
 
-class Test시간초과_부분출력:
-    def test_코덱스_부분출력의_스레드와_토큰을_싣는다(self, tmp_path: Path) -> None:
-        engine = 명령고정코덱스(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
-        부분 = "\n".join([
+class TestTimeoutPartialOutput:
+    def test_codex_partial_output_carries_thread_and_tokens(self, tmp_path: Path) -> None:
+        engine = command_pinned_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
+        portion = "\n".join([
             json.dumps({"type": "thread.started", "thread_id": "th-real"}),
             json.dumps({"type": "turn.completed", "usage": {"input_tokens": 50, "output_tokens": 9}}),
         ])
 
-        resp = _timeout_runner(부분).run(engine, _request())
+        resp = _timeout_runner(portion).run(engine, _request())
 
         assert resp.ok is False
         assert resp.failure_reason == "timeout"
         assert resp.session_id == "th-real"
         assert resp.usage is not None and resp.usage.input_tokens == 50
 
-    def test_클로드_result_가_있으면_세션과_토큰을_싣는다(self, tmp_path: Path) -> None:
-        engine = 명령고정클로드(_profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"}), SETTINGS)
+    def test_claude_result_present_carries_session_and_tokens(self, tmp_path: Path) -> None:
+        profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"})
+        engine = command_pinned_claude(profile, SETTINGS)
 
         resp = _timeout_runner(json.dumps(_claude_result())).run(engine, _request())
 
@@ -113,8 +114,9 @@ class Test시간초과_부분출력:
         assert resp.turns == 4
         assert resp.model_usage is not None and "claude-sonnet-5" in resp.model_usage
 
-    def test_본문과_실패_사유는_시간초과_그대로다(self, tmp_path: Path) -> None:
-        engine = 명령고정클로드(_profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"}), SETTINGS)
+    def test_body_and_failure_reason_stay_timeout(self, tmp_path: Path) -> None:
+        profile = _profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"})
+        engine = command_pinned_claude(profile, SETTINGS)
 
         resp = _timeout_runner(json.dumps(_claude_result(result="중간 답"))).run(engine, _request())
 
@@ -122,12 +124,12 @@ class Test시간초과_부분출력:
         assert "시간이 오래 걸려" in resp.body
         assert resp.failure_detail.timeout_sec is not None
 
-    def test_파서가_예외를_내도_시간초과_응답은_나온다(self, tmp_path: Path) -> None:
-        class 터지는코덱스(명령고정코덱스):
+    def test_timeout_response_comes_out_even_if_parser_raises(self, tmp_path: Path) -> None:
+        class raising_codex(command_pinned_codex):
             def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
                 raise ValueError("깨진 출력")
 
-        engine = 터지는코덱스(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
+        engine = raising_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
 
         resp = _timeout_runner("{깨짐").run(engine, _request())
 
@@ -135,27 +137,27 @@ class Test시간초과_부분출력:
         assert resp.session_id is None
         assert resp.usage is None
 
-    def test_출력이_없으면_파서를_부르지_않는다(self, tmp_path: Path) -> None:
-        불린: list[str] = []
+    def test_no_output_does_not_call_the_parser(self, tmp_path: Path) -> None:
+        invoked: list[str] = []
 
-        class 기록코덱스(명령고정코덱스):
+        class recording_codex(command_pinned_codex):
             def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
-                불린.append(stdout)
+                invoked.append(stdout)
                 return super().parse(stdout, stderr, returncode)
 
-        engine = 기록코덱스(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
+        engine = recording_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
 
         resp = _timeout_runner("").run(engine, _request())
 
         assert resp.failure_reason == "timeout"
-        assert 불린 == []
+        assert invoked == []
 
 
-class Test클로드_비정상종료:
+class TestClaudeAbnormalTermination:
     def _engine(self, tmp_path: Path) -> ClaudeEngine:
         return ClaudeEngine(_profile(tmp_path, {"type": "claude", "binary": "claude", "model": "m"}), SETTINGS)
 
-    def test_result_이벤트의_세션과_토큰을_싣는다(self, tmp_path: Path) -> None:
+    def test_result_event_carries_session_and_tokens(self, tmp_path: Path) -> None:
         resp = self._engine(tmp_path).parse(json.dumps(_claude_result()), "", 1)
 
         assert resp.failure_reason == "nonzero_exit"
@@ -164,7 +166,7 @@ class Test클로드_비정상종료:
         assert (resp.usage.input_tokens, resp.usage.output_tokens) == (30, 12)
         assert resp.turns == 4
 
-    def test_거부도_세션과_토큰을_싣는다(self, tmp_path: Path) -> None:
+    def test_rejection_also_carries_session_and_token(self, tmp_path: Path) -> None:
         event = _claude_result(result="safeguards flagged this message. Details: [cyber_harm]")
 
         resp = self._engine(tmp_path).parse(json.dumps(event), "", 1)
@@ -173,7 +175,7 @@ class Test클로드_비정상종료:
         assert resp.session_id == "sess-real"
         assert resp.usage is not None and resp.usage.input_tokens == 30
 
-    def test_result_가_없으면_비워_둔다(self, tmp_path: Path) -> None:
+    def test_without_result_it_is_left_blank(self, tmp_path: Path) -> None:
         resp = self._engine(tmp_path).parse("죽었다", "", 1)
 
         assert resp.failure_reason == "nonzero_exit"
@@ -181,30 +183,30 @@ class Test클로드_비정상종료:
         assert resp.usage is None
 
 
-class Test출력수집_잘림:
-    def test_잘린_수집은_응답_raw_에_표식을_남긴다(self, tmp_path: Path) -> None:
-        engine = 명령고정코덱스(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
-        출력 = "\n".join([
+class TestOutputCollectionTruncation:
+    def test_truncated_collection_leaves_marker_in_response_raw(self, tmp_path: Path) -> None:
+        engine = command_pinned_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
+        output = "\n".join([
             json.dumps({"type": "thread.started", "thread_id": "th-1"}),
             json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "답"}}),
         ])
 
         def fake_subprocess(cmd, cwd, timeout, env=None, on_stdout_line=None):
-            return StreamedProcess(cmd, 0, 출력, "", output_truncated=True)
+            return StreamedProcess(cmd, 0, output, "", output_truncated=True)
 
-        runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=통과정책())
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
         resp = runner.run(engine, _request())
 
         assert resp.raw.get(OUTPUT_TRUNCATED_RAW_KEY) is True
 
-    def test_제때_끝난_수집에는_표식이_없다(self, tmp_path: Path) -> None:
-        engine = 명령고정코덱스(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
-        출력 = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "답"}})
+    def test_a_collection_finished_in_time_has_no_marker(self, tmp_path: Path) -> None:
+        engine = command_pinned_codex(_profile(tmp_path, {"type": "codex", "binary": "codex", "model": "m"}), SETTINGS)
+        output = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "답"}})
 
         def fake_subprocess(cmd, cwd, timeout, env=None, on_stdout_line=None):
-            return StreamedProcess(cmd, 0, 출력, "", output_truncated=False)
+            return StreamedProcess(cmd, 0, output, "", output_truncated=False)
 
-        runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=통과정책())
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
         resp = runner.run(engine, _request())
 
         assert OUTPUT_TRUNCATED_RAW_KEY not in resp.raw

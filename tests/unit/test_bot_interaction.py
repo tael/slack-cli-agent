@@ -29,28 +29,28 @@ def _is_bot(ids: set[str]):
 
 
 
-class Test다른_봇만_지목:
-    def test_다른_봇_둘만_불렀으면_침묵한다(self) -> None:
+class TestOnlyOtherBotsAddressed:
+    def test_stays_silent_if_only_two_other_bots_were_called(self) -> None:
         assert calls_other_bot(
             _is_bot({"U0OTHER1", "U0OTHER2"}), "U_BOT", "<@U0OTHER1> <@U0OTHER2> 검토해줘"
         ) is True
 
-    def test_자기도_함께_불렸으면_침묵하지_않는다(self) -> None:
+    def test_does_not_stay_silent_when_self_also_called(self) -> None:
         assert calls_other_bot(
             _is_bot({"U0OTHER1"}), "U0BOT", "<@U0BOT> <@U0OTHER1> 같이 봐줘"
         ) is False
 
-    def test_사람만_불렀으면_침묵하지_않는다(self) -> None:
+    def test_does_not_silence_if_only_humans_were_called(self) -> None:
         assert calls_other_bot(_is_bot(set()), "U_BOT", "<@U1> 확인해줘") is False
 
-    def test_아무도_안_불렀으면_침묵하지_않는다(self) -> None:
+    def test_nobody_addressed_does_not_stay_silent(self) -> None:
         assert calls_other_bot(_is_bot({"U0OTHER1"}), "U_BOT", "그냥 잡담") is False
 
 
 
 
-class Test이어말_판별:
-    def test_직전_사람_말이_다른_봇을_불렀으면_이어말이다(self) -> None:
+class TestFollowUpWordDiscrimination:
+    def test_it_is_a_follow_up_when_the_previous_human_utterance_called_another_bot(self) -> None:
         messages = [
             {"ts": "1.0", "user": "U1", "text": "<@U0OTHER> 검토해줘"},
         ]
@@ -58,7 +58,7 @@ class Test이어말_판별:
             messages, is_bot=_is_bot({"U0OTHER"}), self_id="U_BOT"
         ) is True
 
-    def test_직전_사람_말이_자기를_불렀으면_이어말이_아니다(self) -> None:
+    def test_it_is_not_a_follow_up_when_the_previous_human_utterance_called_itself(self) -> None:
         messages = [
             {"ts": "1.0", "user": "U1", "text": "<@U0BOT> 검토해줘"},
         ]
@@ -66,7 +66,7 @@ class Test이어말_판별:
             messages, is_bot=_is_bot({"U0OTHER"}), self_id="U0BOT"
         ) is False
 
-    def test_봇_메시지는_건너뛰고_그_전_사람_말을_본다(self) -> None:
+    def test_skips_bot_message_and_looks_at_human_words_before_it(self) -> None:
         messages = [
             {"ts": "1.0", "user": "U1", "text": "<@U0OTHER> 검토해줘"},
             {"ts": "1.1", "bot_id": "B_OTHER", "text": "확인할게요"},
@@ -75,13 +75,13 @@ class Test이어말_판별:
             messages, is_bot=_is_bot({"U0OTHER"}), self_id="U_BOT"
         ) is True
 
-    def test_아무도_안_불렀으면_이어말이_아니다(self) -> None:
+    def test_nobody_addressed_means_not_a_continuation(self) -> None:
         messages = [{"ts": "1.0", "user": "U1", "text": "그냥 잡담"}]
         assert talking_to_peer(
             messages, is_bot=_is_bot({"U0OTHER"}), self_id="U_BOT"
         ) is False
 
-    def test_upto_ts_이후_메시지는_보지_않는다(self) -> None:
+    def test_does_not_look_at_messages_after_upto_ts(self) -> None:
         messages = [
             {"ts": "1.0", "user": "U1", "text": "<@U0OTHER> 검토해줘"},
             {"ts": "2.0", "user": "U1", "text": "그 뒤 잡담"},
@@ -95,24 +95,24 @@ class Test이어말_판별:
 
 
 class TestPeerExchangeLimiter:
-    def test_한도_안에서는_허용한다(self) -> None:
+    def test_allows_within_the_limit(self) -> None:
         limiter = PeerExchangeLimiter(limit=3)
         assert limiter.allowed("T1") is True
         assert limiter.allowed("T1") is True
         assert limiter.allowed("T1") is True
 
-    def test_한도를_넘으면_거부한다(self) -> None:
+    def test_rejects_when_exceeding_the_limit(self) -> None:
         limiter = PeerExchangeLimiter(limit=2)
         assert limiter.allowed("T1") is True
         assert limiter.allowed("T1") is True
         assert limiter.allowed("T1") is False
 
-    def test_다른_스레드는_서로_간섭하지_않는다(self) -> None:
+    def test_other_threads_do_not_interfere_with_each_other(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
         assert limiter.allowed("T1") is True
         assert limiter.allowed("T2") is True
 
-    def test_사람이_말하면_리셋된다(self) -> None:
+    def test_resets_when_human_speaks(self) -> None:
         """Without a reset, the limiter stays silent for good after reaching the limit."""
         limiter = PeerExchangeLimiter(limit=1)
         assert limiter.allowed("T1") is True
@@ -122,7 +122,7 @@ class TestPeerExchangeLimiter:
 
         assert limiter.allowed("T1") is True
 
-    def test_리셋한_적_없는_스레드를_리셋해도_안전하다(self) -> None:
+    def test_resetting_a_thread_never_reset_is_safe(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
         limiter.reset("T_NEVER_SEEN")
 
@@ -141,22 +141,22 @@ class _FakeSlackClient:
         return {"user": self._profiles[user]}
 
 
-class TestBotUserResolver_캐시전용_조회:
-    def test_캐시_미스는_호출_없이_거짓이다(self) -> None:
+class TestBotUserResolverCacheOnlyLookup:
+    def test_cache_miss_is_false_without_a_call(self) -> None:
         client = _FakeSlackClient()
         resolver = BotUserResolver(client)
 
         assert resolver.known("U_UNKNOWN") is False
         assert client.call_count == 0
 
-    def test_빈_user_id도_호출_없이_거짓이다(self) -> None:
+    def test_empty_user_id_is_false_without_call(self) -> None:
         client = _FakeSlackClient()
         resolver = BotUserResolver(client)
 
         assert resolver.known("") is False
         assert client.call_count == 0
 
-    def test_is_bot으로_채운_캐시를_그대로_읽는다(self) -> None:
+    def test_reads_the_cache_filled_with_is_bot_as_is(self) -> None:
         client = _FakeSlackClient({"U0REI": {"id": "U0REI", "is_bot": True, "profile": {}, "name": ""}})
         resolver = BotUserResolver(client)
 
@@ -166,7 +166,7 @@ class TestBotUserResolver_캐시전용_조회:
         assert resolver.known("U0REI") is True
         assert client.call_count == 0
 
-    def test_사람으로_확인된_캐시도_그대로_읽는다(self) -> None:
+    def test_reads_cache_confirmed_as_human_as_is(self) -> None:
         client = _FakeSlackClient({"U0TAEL": {"id": "U0TAEL", "is_bot": False, "profile": {}, "name": ""}})
         resolver = BotUserResolver(client)
 
@@ -195,8 +195,8 @@ def _registry(tmp_path: Path, entries: dict[str, Any]) -> ChannelRegistry:
     return ChannelRegistry(path)
 
 
-class TestC26_다른_봇이_나를_불렀는지:
-    def test_나를_불렀으면_받는다(self) -> None:
+class TestC26WhetherAnotherBotCalledMe:
+    def test_accepts_if_it_called_me(self) -> None:
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),
@@ -204,7 +204,7 @@ class TestC26_다른_봇이_나를_불렀는지:
         event = {"channel": "C1", "bot_id": "B_OTHER", "ts": "1.0", "text": "<@U_BOT> 검토해줘"}
         assert listener.from_app_mention(event) is not None
 
-    def test_나를_안_불렀으면_안_받는다(self) -> None:
+    def test_does_not_accept_if_it_did_not_call_me(self) -> None:
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),
@@ -212,7 +212,7 @@ class TestC26_다른_봇이_나를_불렀는지:
         event = {"channel": "C1", "bot_id": "B_OTHER", "ts": "1.0", "text": "다른 봇들끼리 하는 말"}
         assert listener.from_app_mention(event) is None
 
-    def test_버릴_때_INFO_로_남긴다(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_it_leaves_the_info_log_when_discarding(self, caplog: pytest.LogCaptureFixture) -> None:
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),
@@ -220,12 +220,12 @@ class TestC26_다른_봇이_나를_불렀는지:
         event = {"channel": "C1", "bot_id": "B_OTHER", "ts": "1.0", "text": "다른 봇들끼리 하는 말"}
         with caplog.at_level(logging.INFO):
             assert listener.from_app_mention(event) is None
-        기록 = [r.getMessage() for r in caplog.records if "봇 명의 멘션을 버린다" in r.getMessage()]
-        assert len(기록) == 1
-        assert "C1:1.0" in 기록[0]
-        assert "신원" in 기록[0]
+        record = [r.getMessage() for r in caplog.records if "봇 명의 멘션을 버린다" in r.getMessage()]
+        assert len(record) == 1
+        assert "C1:1.0" in record[0]
+        assert "신원" in record[0]
 
-    def test_사람이_부른_말은_그대로_받는다(self) -> None:
+    def test_accepts_words_called_by_human_as_is(self) -> None:
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),
@@ -234,8 +234,8 @@ class TestC26_다른_봇이_나를_불렀는지:
         assert listener.from_app_mention(event) is not None
 
 
-class TestE6_네튜플:
-    def test_넷_다_돌려준다(self, tmp_path: Path) -> None:
+class TestE6FourTuple:
+    def test_returns_all_four(self, tmp_path: Path) -> None:
         client = _ThreadClient(
             [
                 {"ts": "0.9", "bot_id": "B_BOT", "text": "질문입니다"},
@@ -248,20 +248,20 @@ class TestE6_네튜플:
         joined, bot_asked, peer_talk, root_self = listener._thread_state("C1", "0.9")
         assert (joined, bot_asked, peer_talk, root_self) == (True, False, False, True)
 
-    def test_조회_실패는_넷_다_거짓이다(self) -> None:
-        class _터지는클라이언트:
+    def test_a_lookup_failure_makes_all_four_false(self) -> None:
+        class _raising_client:
             def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
                 raise RuntimeError("레이트리밋")
 
         listener = EventListener(
-            _터지는클라이언트(), ChannelRegistry(Path("/nonexistent.json")),
+            _raising_client(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),
         )
         assert listener._thread_state("C1", "1.0") == (False, False, False, False)
 
 
-class TestC17_배선_이름생략_이어말:
-    def test_직전_사람_말이_다른_봇을_불렀으면_끼어들지_않는다(self, tmp_path: Path) -> None:
+class TestC17WiringOmittedNameFollowUp:
+    def test_it_does_not_cut_in_when_the_previous_human_utterance_called_another_bot(self, tmp_path: Path) -> None:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient(
             [
@@ -279,7 +279,7 @@ class TestC17_배선_이름생략_이어말:
         }
         assert listener.from_message(event) is None
 
-    def test_봇이_되물은_뒤에는_이어말이어도_받는다(self, tmp_path: Path) -> None:
+    def test_accepts_follow_up_words_after_bot_asked_back(self, tmp_path: Path) -> None:
         """When bot_asked is true, that follow-up question takes precedence."""
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient(
@@ -301,8 +301,8 @@ class TestC17_배선_이름생략_이어말:
         assert ctx.unaddressed is True
 
 
-class TestE7_배선_첨부있으면_무조건_응답:
-    def test_첨부만_있고_본문이_비어도_받는다(self, tmp_path: Path) -> None:
+class TestE7WiringAlwaysRespondWhenAttachmentPresent:
+    def test_accepts_attachment_only_even_with_blank_body(self, tmp_path: Path) -> None:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient([{"ts": "0.9", "bot_id": "B_BOT", "text": "안녕"}])
         listener = EventListener(client, registry, ResponseGate(), identity=fake_identity())
@@ -314,7 +314,7 @@ class TestE7_배선_첨부있으면_무조건_응답:
         assert ctx is not None
         assert ctx.unaddressed is True
 
-    def test_첨부가_있어도_다른_참가자를_부른_말은_안_받는다(self, tmp_path: Path) -> None:
+    def test_speech_calling_another_participant_is_not_accepted_even_with_an_attachment(self, tmp_path: Path) -> None:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient([{"ts": "0.9", "bot_id": "B_BOT", "text": "안녕"}])
         listener = EventListener(client, registry, ResponseGate(), identity=fake_identity())
@@ -324,7 +324,7 @@ class TestE7_배선_첨부있으면_무조건_응답:
         }
         assert listener.from_message(event) is None
 
-    def test_참여하지_않은_스레드는_첨부가_있어도_안_받는다(self, tmp_path: Path) -> None:
+    def test_a_thread_not_joined_is_not_accepted_even_with_an_attachment(self, tmp_path: Path) -> None:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient([{"ts": "0.9", "user": "U1", "text": "그냥 잡담"}])
         listener = EventListener(client, registry, ResponseGate(), identity=fake_identity())
@@ -334,11 +334,11 @@ class TestE7_배선_첨부있으면_무조건_응답:
         }
         assert listener.from_message(event) is None
 
-    def test_감탄사만_있어도_첨부가_있으면_받는다(self) -> None:
+    def test_even_with_only_interjections_it_is_received_if_there_is_an_attachment(self) -> None:
         gate = ResponseGate()
         assert gate.worth_answering("감사합니다", False, has_files=True) is True
 
-    def test_첨부없는_감탄사는_여전히_거른다(self) -> None:
+    def test_interjection_without_attachment_is_still_filtered(self) -> None:
         gate = ResponseGate()
         assert gate.worth_answering("감사합니다", False, has_files=False) is False
 
@@ -356,8 +356,8 @@ def _ctx(**overrides: object) -> CompositionContext:
     return CompositionContext(**base)  # type: ignore[arg-type]
 
 
-class TestAskerSection_봇_3분기:
-    def test_소유자는_기존과_같다(self) -> None:
+class TestAskerSectionBotThreeBranches:
+    def test_owner_same_as_existing(self) -> None:
         ctx = _ctx(principal=Principal(
             user_id="U_OWNER", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False,
         ))
@@ -367,7 +367,7 @@ class TestAskerSection_봇_3분기:
         # the bot-speaker branch wording is not mixed in.
         assert "사람이 아니라 소유자가 함께 돌리는" not in note
 
-    def test_봇이_물으면_사람이_아니라고_알린다(self) -> None:
+    def test_says_not_human_if_bot_asked(self) -> None:
         ctx = _ctx(asker_is_bot=True, asker_name="구치파치", asker_id="U0PEER")
         note = AskerSection().render(ctx)
         assert "구치파치" in note
@@ -375,7 +375,7 @@ class TestAskerSection_봇_3분기:
         assert "<@U0PEER>" in note
         assert "상한" in note
 
-    def test_위임_원장에_있는_봇_요청은_실행_범위를_알린다(self) -> None:
+    def test_bot_request_in_delegation_ledger_announces_execution_scope(self) -> None:
         """Keeping the owner-only-execution sentence in a turn the ledger vouches for
         makes the engine refuse despite having execution tools. A bot turn without a
         ledger keeps that sentence."""
@@ -389,7 +389,7 @@ class TestAskerSection_봇_3분기:
         plain = AskerSection().render(_ctx(asker_is_bot=True, asker_id="U0PEER"))
         assert "실행 권한은 소유자의 지시에서만" in plain
 
-    def test_봇_판정이_빠져도_위임_턴은_위임_안내를_받는다(self) -> None:
+    def test_delegation_turn_gets_delegation_guidance_even_if_bot_verdict_missing(self) -> None:
         """If the bots_info lookup fails, asker_is_bot becomes false. A delegated turn
         holding execution tools must not get the human-speaker notice without the
         scope-limit notice."""
@@ -400,13 +400,13 @@ class TestAskerSection_봇_3분기:
         note = AskerSection().render(ctx)
         assert "위임 원장" in note and "권한이 없다고 멈추지 않는다" in note
 
-    def test_사람이_물으면_기존과_같다(self) -> None:
+    def test_same_as_before_if_human_asks(self) -> None:
         ctx = _ctx(asker_is_bot=False, asker_name="홍길동", asker_id="U1")
         note = AskerSection().render(ctx)
         assert "홍길동" in note
         assert "사람이 아니라" not in note
 
-    def test_asker_is_bot_기본값은_거짓이다(self) -> None:
+    def test_asker_is_bot_default_is_false(self) -> None:
         ctx = _ctx(asker_name="홍길동", asker_id="U1")
         assert ctx.asker_is_bot is False
 
@@ -417,7 +417,7 @@ class TestRecipientResolver:
     def _resolver(self, bots: set[str]) -> RecipientResolver:
         return RecipientResolver(_is_bot(bots))
 
-    def test_OWNER_표식을_읽는다(self) -> None:
+    def test_reads_owner_marker(self) -> None:
         body, recipient = self._resolver(set()).resolve(
             "보고 드립니다.\n\n[[RECIPIENT:OWNER]]"
         )
@@ -425,35 +425,35 @@ class TestRecipientResolver:
         assert "[[RECIPIENT" not in body
         assert body == "보고 드립니다."
 
-    def test_ASKER_표식을_읽는다(self) -> None:
+    def test_reads_asker_marker(self) -> None:
         body, recipient = self._resolver(set()).resolve(
             "확인했습니다.\n\n[[RECIPIENT:ASKER]]", asker_id="U1"
         )
         assert recipient == Recipient("asker")
         assert body == "확인했습니다."
 
-    def test_ASKER가_봇이면_BOT으로_접어_첫머리_멘션을_강제한다(self) -> None:
+    def test_bot_asker_folds_to_bot_and_forces_leading_mention(self) -> None:
         body, recipient = self._resolver({"U0PEER"}).resolve(
             "동의합니다.\n\n[[RECIPIENT:ASKER]]", asker_id="U0PEER"
         )
         assert recipient == Recipient("bot", "U0PEER")
         assert body == "<@U0PEER> 동의합니다."
 
-    def test_BOT_표식은_첫머리_멘션을_강제한다(self) -> None:
+    def test_bot_marker_forces_leading_mention(self) -> None:
         body, recipient = self._resolver({"U0PEER"}).resolve(
             "검토 부탁드립니다.\n\n[[RECIPIENT:BOT:U0PEER]]"
         )
         assert recipient == Recipient("bot", "U0PEER")
         assert body == "<@U0PEER> 검토 부탁드립니다."
 
-    def test_이미_그_봇을_부른_본문은_중복_멘션을_안_만든다(self) -> None:
+    def test_body_already_calling_that_bot_makes_no_duplicate_mention(self) -> None:
         body, recipient = self._resolver({"U0PEER"}).resolve(
             "<@U0PEER> 검토 부탁드립니다.\n\n[[RECIPIENT:BOT:U0PEER]]"
         )
         assert recipient == Recipient("bot", "U0PEER")
         assert body == "<@U0PEER> 검토 부탁드립니다."
 
-    def test_BOT_표식이_실제_봇이_아니면_미해결이다(self) -> None:
+    def test_bot_marker_not_actual_bot_is_unresolved(self) -> None:
         """Writing a human ID as BOT does not force a mention on the wrong person; the
         recipient is treated as unresolved and the caller blocks the post."""
         _body, recipient = self._resolver(set()).resolve(
@@ -461,12 +461,12 @@ class TestRecipientResolver:
         )
         assert recipient is None
 
-    def test_표식이_없으면_미해결이다(self) -> None:
+    def test_unresolved_when_there_is_no_marker(self) -> None:
         body, recipient = self._resolver(set()).resolve("그냥 답변입니다")
         assert recipient is None
         assert body == "그냥 답변입니다"
 
-    def test_뒤따르는_다른_표식은_보존한다(self) -> None:
+    def test_a_following_other_marker_is_preserved(self) -> None:
         body, recipient = self._resolver(set()).resolve(
             "확인했습니다.\n[[RECIPIENT:OWNER]]\n[[NOWATCH]]"
         )
@@ -476,7 +476,7 @@ class TestRecipientResolver:
 
 
 
-class TestC19_배선_봇왕복_한도:
+class TestC19WiringBotRoundTripLimit:
     """Pins that PeerExchangeLimiter really gates the listener path and cuts endless
     bot-to-bot exchange. Unlike the primitive unit tests (TestPeerExchangeLimiter),
     this checks the from_app_mention/from_message wiring itself.
@@ -491,7 +491,7 @@ class TestC19_배선_봇왕복_한도:
             peer_limiter=limiter,
         )
 
-    def test_봇_멘션이_한도를_넘으면_침묵한다(self) -> None:
+    def test_silent_if_bot_mentions_exceed_limit(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
         listener = self._listener(limiter)
         event = {
@@ -501,7 +501,7 @@ class TestC19_배선_봇왕복_한도:
         assert listener.from_app_mention(event) is not None
         assert listener.from_app_mention(event) is None
 
-    def test_한도를_처음_넘을_때_한_번만_어드민_알림을_보낸다(self) -> None:
+    def test_sends_an_admin_notification_only_once_when_first_exceeding_the_limit(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
         sent: list[tuple[str, int]] = []
         listener = EventListener(
@@ -521,7 +521,7 @@ class TestC19_배선_봇왕복_한도:
         assert listener.from_app_mention(event) is None
         assert sent == [("1.0", 1)]  # no resend on the second block
 
-    def test_사람이_말하면_봇왕복_한도가_리셋된다(self) -> None:
+    def test_bot_round_trip_limit_resets_when_human_speaks(self) -> None:
         """Without reset wiring, the listener stays silent for good after reaching the limit."""
         limiter = PeerExchangeLimiter(limit=1)
         listener = self._listener(limiter)
@@ -539,7 +539,7 @@ class TestC19_배선_봇왕복_한도:
         assert listener.from_app_mention(human) is not None
         assert listener.from_app_mention(bot_event) is not None
 
-    def test_from_message_사람말도_한도를_리셋한다(self, tmp_path: Path) -> None:
+    def test_from_message_human_speech_also_resets_limit(self, tmp_path: Path) -> None:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient([{"ts": "1.0", "bot_id": "B_BOT", "text": "지금 반영할까요?"}])
         limiter = PeerExchangeLimiter(limit=1)
@@ -555,7 +555,7 @@ class TestC19_배선_봇왕복_한도:
 
         assert limiter.allowed("1.0") is True
 
-    def test_limiter_없으면_제한이_없다(self) -> None:
+    def test_without_limiter_there_is_no_restriction(self) -> None:
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),

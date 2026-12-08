@@ -15,7 +15,7 @@ from slack_cli_agent.slack.web_client import web_client
 SRC = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent"
 
 
-def test_429_를_두_번까지_다시_보낸다() -> None:
+def test_429_is_resent_up_to_twice() -> None:
     client = web_client("xoxb-test")
 
     rate = [h for h in client.retry_handlers if isinstance(h, RateLimitErrorRetryHandler)]
@@ -23,20 +23,20 @@ def test_429_를_두_번까지_다시_보낸다() -> None:
     assert rate[0].max_retry_count == 2
 
 
-def test_기본_연결오류_재시도는_남긴다() -> None:
+def test_default_connection_error_retry_is_left() -> None:
     client = web_client("xoxb-test")
 
     assert any(isinstance(h, ConnectionErrorRetryHandler) for h in client.retry_handlers)
 
 
-def test_토큰과_머리글을_넘긴다() -> None:
+def test_passes_token_and_header() -> None:
     client = web_client("xoxp-test", headers={"Cookie": "d=abc"})
 
     assert client.token == "xoxp-test"
     assert client.headers.get("Cookie") == "d=abc"
 
 
-def test_팩토리_밖에서_WebClient_를_직접_만들지_않는다() -> None:
+def test_never_builds_webclient_directly_outside_the_factory() -> None:
     direct = re.compile(r"\bWebClient\(")
     offenders = [
         str(path.relative_to(SRC))

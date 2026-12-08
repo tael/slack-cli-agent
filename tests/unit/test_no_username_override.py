@@ -14,7 +14,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent"
 _POSTING = re.compile(r'''(username\s*=|["']username["']\s*[:\]])''')
 
 
-def test_슬랙_게시_코드에_username_덮어쓰기가_없다() -> None:
+def test_slack_post_code_has_no_username_override() -> None:
     hits = []
     for path in SRC.rglob("*.py"):
         for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -24,7 +24,7 @@ def test_슬랙_게시_코드에_username_덮어쓰기가_없다() -> None:
     assert not hits, "username 덮어쓰기가 남아 있다:\n" + "\n".join(hits)
 
 
-def test_진행_카드와_답변이_username_없이_게시된다() -> None:
+def test_the_progress_card_and_answer_are_posted_without_username() -> None:
     from slack_cli_agent.slack.progress import SlackProgressSink, SlackTaskCardProgressSink
 
     class Client:

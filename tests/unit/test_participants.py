@@ -28,20 +28,20 @@ def group_names(group_id: str) -> str:
     return {"S1": "개발팀"}.get(group_id, "")
 
 
-class Test그룹_호명:
+class TestGroupMention:
     """A group mention becomes one line without expanding members.
 
     Expanding would let one large group fill the list and multiply name lookups.
     """
 
-    def test_그룹_멘션을_한_줄로_넣는다(self) -> None:
+    def test_puts_group_mentions_on_one_line(self) -> None:
         history = FakeHistory([{"user": "U1", "text": "<!subteam^S1|@개발팀> 봐 주십시오"}])
         people = ThreadParticipants(
             history, names, bot_user_id="UBOT", group_resolver=group_names,
         ).of("C1", "1.0")
         assert people == (("말한사람", "<@U1>"), ("개발팀", "<!subteam^S1>"))
 
-    def test_같은_그룹을_두_번_안_넣는다(self) -> None:
+    def test_same_group_is_not_added_twice(self) -> None:
         history = FakeHistory([
             {"user": "U1", "text": "<!subteam^S1>"},
             {"user": "U1", "text": "<!subteam^S1|@개발팀>"},
@@ -51,7 +51,7 @@ class Test그룹_호명:
         ).of("C1", "1.0")
         assert [mention for _, mention in people] == ["<@U1>", "<!subteam^S1>"]
 
-    def test_이름을_못_찾으면_핸들_자리를_비우지_않는다(self) -> None:
+    def test_does_not_leave_handle_slot_blank_when_name_not_found(self) -> None:
         history = FakeHistory([{"user": "U1", "text": "<!subteam^S9>"}])
         people = ThreadParticipants(
             history, names, bot_user_id="UBOT", group_resolver=group_names,
@@ -59,19 +59,19 @@ class Test그룹_호명:
         assert people[-1][1] == "<!subteam^S9>"
         assert people[-1][0]
 
-    def test_해석기가_없으면_그룹을_안_넣는다(self) -> None:
+    def test_does_not_put_in_the_group_when_there_is_no_resolver(self) -> None:
         history = FakeHistory([{"user": "U1", "text": "<!subteam^S1>"}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
         assert people == (("말한사람", "<@U1>"),)
 
 
 class TestThreadParticipants:
-    def test_말한_사람과_멘션된_사람을_함께_센다(self) -> None:
+    def test_both_the_speaker_and_the_mentioned_are_counted(self) -> None:
         history = FakeHistory([{"user": "U1", "text": "<@U2> 봐 주십시오"}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
         assert people == (("말한사람", "<@U1>"), ("불린사람", "<@U2>"))
 
-    def test_같은_사람을_두_번_세지_않는다(self) -> None:
+    def test_same_human_is_not_counted_twice(self) -> None:
         history = FakeHistory([
             {"user": "U1", "text": "<@U2>"},
             {"user": "U2", "text": "<@U1>"},
@@ -79,12 +79,12 @@ class TestThreadParticipants:
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
         assert [mention for _, mention in people] == ["<@U1>", "<@U2>"]
 
-    def test_봇_자신은_넣지_않는다(self) -> None:
+    def test_does_not_include_bot_itself(self) -> None:
         history = FakeHistory([{"user": "U1", "text": "<@UBOT> 안녕"}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
         assert people == (("말한사람", "<@U1>"),)
 
-    def test_봇이_보낸_말의_발신자는_넣지_않는다(self) -> None:
+    def test_does_not_include_sender_of_words_sent_by_bot(self) -> None:
         """A bot message's user is not a person.
 
         Mentions are still counted: when a bot calls a person, that person gets a
@@ -94,12 +94,12 @@ class TestThreadParticipants:
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
         assert people == (("불린사람", "<@U2>"),)
 
-    def test_이름을_모르면_그렇게_적는다(self) -> None:
+    def test_writes_that_way_when_name_unknown(self) -> None:
         history = FakeHistory([{"user": "U9", "text": ""}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
         assert people == (("이름 모르는 사람", "<@U9>"),)
 
-    def test_디엠_채널은_읽지_않는다(self) -> None:
+    def test_a_dm_channel_is_not_read(self) -> None:
         history = FakeHistory([{"user": "U1", "text": ""}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("D1", "1.0")
         assert people == ()

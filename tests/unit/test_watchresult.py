@@ -15,157 +15,157 @@ from slack_cli_agent.reliability.watchresult import (
 )
 
 
-def _끝날_때까지_읽는다(리더: WatchResultReader, run_id: str = "r1") -> WatchOutcome:
+def _read_until_finished(reader: WatchResultReader, run_id: str = "r1") -> WatchOutcome:
     """With `nohup ... &` the child creates the result file only after the launching shell exits,
     so NOT_LAUNCHED is also a not-yet-finished state here."""
     import time
 
-    결과 = 리더.read(run_id)
+    result = reader.read(run_id)
     for _ in range(400):
-        if 결과 not in (WatchOutcome.RUNNING, WatchOutcome.NOT_LAUNCHED):
-            return 결과
+        if result not in (WatchOutcome.RUNNING, WatchOutcome.NOT_LAUNCHED):
+            return result
         time.sleep(0.05)
-        결과 = 리더.read(run_id)
-    return 결과
+        result = reader.read(run_id)
+    return result
 
 
 @pytest.fixture
-def 결과자리(tmp_path):
+def result_slot(tmp_path):
     return tmp_path / ".watch-out"
 
 
 @pytest.fixture
-def 리더(결과자리):
-    return WatchResultReader(결과자리)
+def reader(result_slot):
+    return WatchResultReader(result_slot)
 
 
-class Test경로계산:
-    def test_run_id로_경로를_만든다(self, 결과자리, 리더) -> None:
-        assert 리더.path_for("9f3a2b") == 결과자리 / "9f3a2b.out"
+class TestPathCalculation:
+    def test_builds_the_path_from_run_id(self, result_slot, reader) -> None:
+        assert reader.path_for("9f3a2b") == result_slot / "9f3a2b.out"
 
-    def test_run_id가_비면_None이다(self, 결과자리, 리더) -> None:
-        assert 리더.path_for("") is None
-
-
-    def test_run_id에_경로구분자가_있으면_None이다(self, 결과자리, 리더) -> None:
-        assert 리더.path_for("../etc/passwd") is None
-        assert 리더.path_for("a/b") is None
-
-    def test_run_id에_상위경로_표시만_있어도_None이다(self, 결과자리, 리더) -> None:
-        assert 리더.path_for("..") is None
+    def test_blank_run_id_is_none_for_path(self, result_slot, reader) -> None:
+        assert reader.path_for("") is None
 
 
-class Test판정:
-    def test_run_id가_비면_UNKNOWN이다(self, 결과자리, 리더) -> None:
-        assert 리더.read("") is WatchOutcome.UNKNOWN
+    def test_run_id_with_a_path_separator_is_none(self, result_slot, reader) -> None:
+        assert reader.path_for("../etc/passwd") is None
+        assert reader.path_for("a/b") is None
+
+    def test_run_id_with_only_a_parent_path_mark_is_none(self, result_slot, reader) -> None:
+        assert reader.path_for("..") is None
 
 
-    def test_run_id가_경로탈출을_시도하면_UNKNOWN이다(self, 결과자리, 리더) -> None:
-        assert 리더.read("../secret") is WatchOutcome.UNKNOWN
+class TestVerdict:
+    def test_blank_run_id_is_unknown(self, result_slot, reader) -> None:
+        assert reader.read("") is WatchOutcome.UNKNOWN
 
-    def test_파일이_없으면_NOT_LAUNCHED다(self, 결과자리, 리더) -> None:
-        assert 리더.read("9f3a2b") is WatchOutcome.NOT_LAUNCHED
 
-    def test_marker가_없으면_RUNNING이다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("아직 실행 중\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.RUNNING
+    def test_run_id_attempting_path_escape_is_unknown(self, result_slot, reader) -> None:
+        assert reader.read("../secret") is WatchOutcome.UNKNOWN
 
-    def test_marker값이_0이면_SUCCEEDED이다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("배포 완료\n__SCA_WATCH_EXIT__=0\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.SUCCEEDED
+    def test_missing_file_gives_not_launched(self, result_slot, reader) -> None:
+        assert reader.read("9f3a2b") is WatchOutcome.NOT_LAUNCHED
 
-    def test_marker값이_0이아니면_FAILED이다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("에러 발생\n__SCA_WATCH_EXIT__=1\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.FAILED
+    def test_without_marker_it_is_running(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("아직 실행 중\n")
+        assert reader.read("9f3a2b") is WatchOutcome.RUNNING
 
-    def test_음수도_FAILED로_본다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("__SCA_WATCH_EXIT__=-1\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.FAILED
+    def test_marker_value_0_is_succeeded(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("배포 완료\n__SCA_WATCH_EXIT__=0\n")
+        assert reader.read("9f3a2b") is WatchOutcome.SUCCEEDED
 
-    def test_marker가_여러번_나오면_마지막_값을_쓴다(self, 결과자리, 리더) -> None:
+    def test_marker_value_nonzero_is_failed(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("에러 발생\n__SCA_WATCH_EXIT__=1\n")
+        assert reader.read("9f3a2b") is WatchOutcome.FAILED
+
+    def test_negative_is_also_seen_as_failed(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("__SCA_WATCH_EXIT__=-1\n")
+        assert reader.read("9f3a2b") is WatchOutcome.FAILED
+
+    def test_marker_appearing_several_times_uses_the_last_value(self, result_slot, reader) -> None:
         """Command output may echo the marker; only the last one is the real exit status."""
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text(
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text(
             "echo 로 찍힌 옛 marker: __SCA_WATCH_EXIT__=1\n계속 실행\n__SCA_WATCH_EXIT__=0\n"
         )
-        assert 리더.read("9f3a2b") is WatchOutcome.SUCCEEDED
+        assert reader.read("9f3a2b") is WatchOutcome.SUCCEEDED
 
-    def test_marker값이_정수가_아니면_그_줄을_무시한다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("__SCA_WATCH_EXIT__=abc\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.RUNNING
+    def test_marker_value_not_an_integer_ignores_that_line(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("__SCA_WATCH_EXIT__=abc\n")
+        assert reader.read("9f3a2b") is WatchOutcome.RUNNING
 
-    def test_무효marker_뒤에_유효marker가_있으면_그것을_쓴다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("__SCA_WATCH_EXIT__=abc\n__SCA_WATCH_EXIT__=2\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.FAILED
+    def test_when_a_valid_marker_follows_an_invalid_marker_it_uses_that(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("__SCA_WATCH_EXIT__=abc\n__SCA_WATCH_EXIT__=2\n")
+        assert reader.read("9f3a2b") is WatchOutcome.FAILED
 
-    def test_인코딩오류_바이트가_섞여도_죽지_않는다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_bytes(b"\xff\xfe\x00\xff\xff\n__SCA_WATCH_EXIT__=0\n")
-        assert 리더.read("9f3a2b") is WatchOutcome.SUCCEEDED
+    def test_does_not_die_even_if_encoding_error_bytes_mixed_in(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"\xff\xfe\x00\xff\xff\n__SCA_WATCH_EXIT__=0\n")
+        assert reader.read("9f3a2b") is WatchOutcome.SUCCEEDED
 
-    def test_읽기권한이_없으면_UNKNOWN이고_경고를_남긴다(
-        self, 결과자리, 리더, caplog
+    def test_unknown_and_warning_when_no_read_permission(
+        self, result_slot, reader, caplog
     ) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("__SCA_WATCH_EXIT__=0\n")
-        경로.chmod(0o000)
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("__SCA_WATCH_EXIT__=0\n")
+        path.chmod(0o000)
         try:
             with caplog.at_level(logging.WARNING):
-                assert 리더.read("9f3a2b") is WatchOutcome.UNKNOWN
+                assert reader.read("9f3a2b") is WatchOutcome.UNKNOWN
             assert any(
                 record.levelno == logging.WARNING for record in caplog.records
             )
         finally:
-            경로.chmod(0o644)
+            path.chmod(0o644)
 
 
-class Test백그라운드명령생성:
-    def test_기본_형태를_만든다(self) -> None:
-        결과 = background_command("echo hi", "9f3a2b", ".watch-out")
-        assert 결과.startswith('mkdir -p ".watch-out"\n')
-        assert 'cat > ".watch-out/9f3a2b.sh" <<\'SCA_CMD_EOF\'\necho hi\nSCA_CMD_EOF' in 결과
-        assert 'nohup sh -c \'bash -o pipefail ".watch-out/9f3a2b.sh";' in 결과
-        assert '> ".watch-out/9f3a2b.out" 2>&1 &' in 결과
-        assert "__SCA_WATCH_EXIT__=%s" in 결과
+class TestBackgroundCommandCreation:
+    def test_builds_default_shape(self) -> None:
+        result = background_command("echo hi", "9f3a2b", ".watch-out")
+        assert result.startswith('mkdir -p ".watch-out"\n')
+        assert 'cat > ".watch-out/9f3a2b.sh" <<\'SCA_CMD_EOF\'\necho hi\nSCA_CMD_EOF' in result
+        assert 'nohup sh -c \'bash -o pipefail ".watch-out/9f3a2b.sh";' in result
+        assert '> ".watch-out/9f3a2b.out" 2>&1 &' in result
+        assert "__SCA_WATCH_EXIT__=%s" in result
 
-    def test_결과디렉터리는_받은_값을_쓴다(self) -> None:
+    def test_result_directory_uses_received_value(self) -> None:
         """A default would silently diverge from the directory the prompt note tells the model to use."""
-        결과 = background_command("echo hi", "9f3a2b", "/tmp/sca-out")
-        assert 'mkdir -p "/tmp/sca-out"' in 결과
-        assert '> "/tmp/sca-out/9f3a2b.out" 2>&1 &' in 결과
+        result = background_command("echo hi", "9f3a2b", "/tmp/sca-out")
+        assert 'mkdir -p "/tmp/sca-out"' in result
+        assert '> "/tmp/sca-out/9f3a2b.out" 2>&1 &' in result
 
-    def test_명령안의_작은따옴표가_안전하게_처리된다(self, tmp_path) -> None:
+    def test_a_single_quote_inside_a_command_is_handled_safely(self, tmp_path) -> None:
         """Inlining the command into `sh -c` breaks its single-quote nesting, so run it through sh."""
         import subprocess
 
-        명령 = "echo 'it'\\''s broken'"
-        결과 = background_command(명령, "9f3a2b", str(tmp_path / ".watch-out")).rstrip(" &\n")
-        subprocess.run(결과, shell=True, cwd=tmp_path, check=True)
-        내용 = (tmp_path / ".watch-out" / "9f3a2b.out").read_text()
-        assert "it's broken" in 내용
-        assert "__SCA_WATCH_EXIT__=0" in 내용
+        command = "echo 'it'\\''s broken'"
+        result = background_command(command, "9f3a2b", str(tmp_path / ".watch-out")).rstrip(" &\n")
+        subprocess.run(result, shell=True, cwd=tmp_path, check=True)
+        content = (tmp_path / ".watch-out" / "9f3a2b.out").read_text()
+        assert "it's broken" in content
+        assert "__SCA_WATCH_EXIT__=0" in content
 
-    def test_exit해도_marker가_남는다(self) -> None:
+    def test_marker_remains_even_after_exit(self) -> None:
         """The outer wrapper prints the status even when the script itself calls exit."""
-        결과 = background_command("exit 3", "9f3a2b", ".watch-out")
-        assert 'status=$?; printf "\\n__SCA_WATCH_EXIT__=%s\\n" "$status"; exit "$status"' in 결과
+        result = background_command("exit 3", "9f3a2b", ".watch-out")
+        assert 'status=$?; printf "\\n__SCA_WATCH_EXIT__=%s\\n" "$status"; exit "$status"' in result
 
-    def test_heredoc_종료표시가_명령에_있으면_거부한다(self) -> None:
+    def test_heredoc_terminator_marker_in_command_is_rejected(self) -> None:
         """That line inside the command would end the heredoc and leak the rest to the shell."""
         import pytest
 
@@ -173,143 +173,143 @@ class Test백그라운드명령생성:
             background_command("echo a\nSCA_CMD_EOF\nrm -rf /", "9f3a2b", ".watch-out")
 
 
-class Test이름검증이_명령에도_걸린다:
-    def test_경로를_품은_이름은_거부한다(self) -> None:
+class TestNameValidationAlsoAppliesToCommands:
+    def test_rejects_name_that_embeds_a_path(self) -> None:
         import pytest
 
         from slack_cli_agent.reliability.watchresult import background_command
 
-        for 나쁜이름 in ("../evil", "a/b", "", ".", ".."):
+        for bad_name in ("../evil", "a/b", "", ".", ".."):
             with pytest.raises(ValueError):
-                background_command("ls", 나쁜이름, ".watch-out")
+                background_command("ls", bad_name, ".watch-out")
 
-    def test_정상_이름은_명령을_만든다(self) -> None:
+    def test_a_normal_name_builds_a_command(self) -> None:
         from slack_cli_agent.reliability.watchresult import background_command
 
-        명령 = background_command("ls", "9f3a2b", ".watch-out")
-        assert ".watch-out/9f3a2b.out" in 명령
+        command = background_command("ls", "9f3a2b", ".watch-out")
+        assert ".watch-out/9f3a2b.out" in command
 
 
-class Test표식은_줄_단독일_때만_센다:
-    def test_앞에_다른_글자가_붙은_줄은_무시한다(self, tmp_path) -> None:
+class TestMarkerCountedOnlyWhenAloneOnLine:
+    def test_line_with_other_chars_in_front_is_ignored(self, tmp_path) -> None:
         from slack_cli_agent.reliability.watchresult import WatchOutcome, WatchResultReader
 
-        자리 = tmp_path / ".watch-out"
-        자리.mkdir()
-        (자리 / "r1.out").write_text(
+        slot = tmp_path / ".watch-out"
+        slot.mkdir()
+        (slot / "r1.out").write_text(
             "작업 중\necho __SCA_WATCH_EXIT__=0\n", encoding="utf-8"
         )
 
         assert WatchResultReader(tmp_path / ".watch-out").read("r1") is WatchOutcome.RUNNING
 
 
-class Test표식_문자열이_프롬프트와_같다:
-    def test_프롬프트_안내에_같은_표식이_있다(self) -> None:
+class TestMarkerStringMatchesPrompt:
+    def test_the_same_marker_is_in_the_prompt_guidance(self) -> None:
         from pathlib import Path
 
         from slack_cli_agent.reliability.watchresult import MARKER_PREFIX
 
-        본문 = (
+        body = (
             Path(__file__).resolve().parents[2]
             / "src/slack_cli_agent/assets/prompts/watch_background_note.md"
         ).read_text(encoding="utf-8")
-        assert MARKER_PREFIX in 본문
+        assert MARKER_PREFIX in body
 
 
-class Test띄웠는지_판정:
+class TestWasLaunchedVerdict:
     """Whether a background job launched is judged from the result file alone: the shell
     redirection creates it as soon as nohup runs. The script file comes earlier, so
     only that means nohup failed or the model stopped midway. Tag registration
     depends on model cooperation, so it is not evidence.
     """
 
-    def test_결과_파일이_있으면_띄운_것이다(self, 결과자리, 리더) -> None:
-        자리 = 결과자리
-        자리.mkdir()
-        (자리 / "9f3a2b.out").write_text("", encoding="utf-8")
-        assert 리더.launched("9f3a2b") is True
+    def test_result_file_present_means_it_was_launched(self, result_slot, reader) -> None:
+        slot = result_slot
+        slot.mkdir()
+        (slot / "9f3a2b.out").write_text("", encoding="utf-8")
+        assert reader.launched("9f3a2b") is True
 
-    def test_스크립트만_있으면_안_띄운_것이다(self, 결과자리, 리더) -> None:
-        자리 = 결과자리
-        자리.mkdir()
-        (자리 / "9f3a2b.sh").write_text("sleep 50\n", encoding="utf-8")
-        assert 리더.launched("9f3a2b") is False
+    def test_only_script_present_means_not_launched(self, result_slot, reader) -> None:
+        slot = result_slot
+        slot.mkdir()
+        (slot / "9f3a2b.sh").write_text("sleep 50\n", encoding="utf-8")
+        assert reader.launched("9f3a2b") is False
 
-    def test_아무것도_없으면_안_띄운_것이다(self, 결과자리, 리더) -> None:
-        assert 리더.launched("9f3a2b") is False
+    def test_nothing_present_means_not_started(self, result_slot, reader) -> None:
+        assert reader.launched("9f3a2b") is False
 
-    def test_다른_이름의_파일은_세지_않는다(self, 결과자리, 리더) -> None:
-        자리 = 결과자리
-        자리.mkdir()
-        (자리 / "다른이름.out").write_text("", encoding="utf-8")
-        assert 리더.launched("9f3a2b") is False
+    def test_files_with_other_names_are_not_counted(self, result_slot, reader) -> None:
+        slot = result_slot
+        slot.mkdir()
+        (slot / "다른이름.out").write_text("", encoding="utf-8")
+        assert reader.launched("9f3a2b") is False
 
-    def test_디렉터리는_결과_파일이_아니다(self, 결과자리, 리더) -> None:
-        자리 = 결과자리 / "9f3a2b.out"
-        자리.mkdir(parents=True)
-        assert 리더.launched("9f3a2b") is False
+    def test_a_directory_is_not_a_result_file(self, result_slot, reader) -> None:
+        slot = result_slot / "9f3a2b.out"
+        slot.mkdir(parents=True)
+        assert reader.launched("9f3a2b") is False
 
-    def test_쓸_수_없는_이름은_False다(self, 결과자리, 리더) -> None:
-        assert 리더.launched("../evil") is False
-        assert 리더.launched("") is False
+    def test_unusable_name_is_false(self, result_slot, reader) -> None:
+        assert reader.launched("../evil") is False
+        assert reader.launched("") is False
 
 
-class Test고아파일정리:
+class TestOrphanFileCleanup:
     """When the watch tag never appears or registration fails, the launched job's
     result and script files stay in .watch-out unseen.
     """
 
-    def _파일(self, 결과자리: Path, 이름: str, 나이초: float, 지금: float) -> Path:
-        자리 = 결과자리
-        자리.mkdir(exist_ok=True)
-        경로 = 자리 / 이름
-        경로.write_text("내용", encoding="utf-8")
+    def _file(self, result_slot: Path, name: str, age_sec: float, now: float) -> Path:
+        slot = result_slot
+        slot.mkdir(exist_ok=True)
+        path = slot / name
+        path.write_text("내용", encoding="utf-8")
         import os
 
-        os.utime(경로, (지금 - 나이초, 지금 - 나이초))
-        return 경로
+        os.utime(path, (now - age_sec, now - age_sec))
+        return path
 
-    def test_보관_기간이_지난_파일을_지운다(self, 결과자리, 리더) -> None:
-        지금 = 1_700_000_000.0
-        낡은것 = self._파일(결과자리, "낡음.out", 200_000, 지금)
-        지운수 = 리더.cleanup(older_than_sec=172_800, now=지금)
-        assert not 낡은것.exists()
-        assert 지운수 == 1
+    def test_it_deletes_files_past_the_retention_period(self, result_slot, reader) -> None:
+        now = 1_700_000_000.0
+        stale_item = self._file(result_slot, "낡음.out", 200_000, now)
+        erased_count = reader.cleanup(older_than_sec=172_800, now=now)
+        assert not stale_item.exists()
+        assert erased_count == 1
 
-    def test_기간_안의_파일은_남긴다(self, 결과자리, 리더) -> None:
-        지금 = 1_700_000_000.0
-        최근것 = self._파일(결과자리, "최근.out", 3_600, 지금)
-        assert 리더.cleanup(older_than_sec=172_800, now=지금) == 0
-        assert 최근것.exists()
+    def test_keeps_files_within_period(self, result_slot, reader) -> None:
+        now = 1_700_000_000.0
+        latest_item = self._file(result_slot, "최근.out", 3_600, now)
+        assert reader.cleanup(older_than_sec=172_800, now=now) == 0
+        assert latest_item.exists()
 
-    def test_스크립트_파일도_함께_지운다(self, 결과자리, 리더) -> None:
-        지금 = 1_700_000_000.0
-        스크립트 = self._파일(결과자리, "낡음.sh", 200_000, 지금)
-        리더.cleanup(older_than_sec=172_800, now=지금)
-        assert not 스크립트.exists()
+    def test_also_deletes_script_file(self, result_slot, reader) -> None:
+        now = 1_700_000_000.0
+        script = self._file(result_slot, "낡음.sh", 200_000, now)
+        reader.cleanup(older_than_sec=172_800, now=now)
+        assert not script.exists()
 
-    def test_디렉터리가_없어도_터지지_않는다(self, 결과자리, 리더) -> None:
-        assert 리더.cleanup(older_than_sec=172_800, now=1_700_000_000.0) == 0
+    def test_a_missing_directory_does_not_blow_up(self, result_slot, reader) -> None:
+        assert reader.cleanup(older_than_sec=172_800, now=1_700_000_000.0) == 0
 
 
 
-class Test한_번도_안_띄운_것과_도는_중을_가른다:
+class TestDistinguishesNeverLaunchedFromRunning:
     """The result file exists only when a background command is launched with nohup.
     A condition watch registered by tag alone has none; treating both as RUNNING
     would leave it unattended.
     """
 
-    def test_파일이_없으면_NOT_LAUNCHED다(self, 결과자리, 리더) -> None:
-        assert 리더.read("9f3a2b") is WatchOutcome.NOT_LAUNCHED
+    def test_missing_file_gives_not_launched(self, result_slot, reader) -> None:
+        assert reader.read("9f3a2b") is WatchOutcome.NOT_LAUNCHED
 
-    def test_파일은_있고_표식만_없으면_RUNNING이다(self, 결과자리, 리더) -> None:
-        경로 = 리더.path_for("9f3a2b")
-        경로.parent.mkdir(parents=True)
-        경로.write_text("도는 중\n", encoding="utf-8")
-        assert 리더.read("9f3a2b") is WatchOutcome.RUNNING
+    def test_file_present_but_only_marker_missing_is_running(self, result_slot, reader) -> None:
+        path = reader.path_for("9f3a2b")
+        path.parent.mkdir(parents=True)
+        path.write_text("도는 중\n", encoding="utf-8")
+        assert reader.read("9f3a2b") is WatchOutcome.RUNNING
 
 
-class Test안내문대로_띄우면_실패가_실패로_남는다:
+class TestLaunchingAsGuidedLeavesFailureAsFailure:
     """The run line from the guidance note must surface pipe failures; piping each
     check through tail made the exit status tail's.
     """
@@ -319,73 +319,73 @@ class Test안내문대로_띄우면_실패가_실패로_남는다:
         / "src/slack_cli_agent/assets/prompts/watch_background_note.md"
     )
 
-    def _실행줄(self, run_id: str, out_dir: Path) -> str:
-        for 줄 in self.NOTE.read_text(encoding="utf-8").splitlines():
-            if 줄.strip().startswith("nohup "):
+    def _exec_line(self, run_id: str, out_dir: Path) -> str:
+        for line_text in self.NOTE.read_text(encoding="utf-8").splitlines():
+            if line_text.strip().startswith("nohup "):
                 return (
-                    줄.strip()
+                    line_text.strip()
                     .replace("<<WATCH_RUN_ID>>", run_id)
                     .replace("<<WATCH_OUT_DIR>>", str(out_dir))
                 )
         raise AssertionError("안내문에 실행 줄이 없다")
 
-    def _돌린다(self, tmp_path: Path, 스크립트: str) -> WatchOutcome:
+    def _runs(self, tmp_path: Path, script: str) -> WatchOutcome:
         import subprocess
 
-        자리 = tmp_path / ".watch-out"
-        자리.mkdir()
-        (자리 / "r1.sh").write_text(스크립트, encoding="utf-8")
-        subprocess.run(self._실행줄("r1", 자리), shell=True, cwd=tmp_path, check=True)
-        결과 = _끝날_때까지_읽는다(WatchResultReader(자리))
-        if 결과 in (WatchOutcome.RUNNING, WatchOutcome.NOT_LAUNCHED):
-            출력 = 자리 / "r1.out"
+        slot = tmp_path / ".watch-out"
+        slot.mkdir()
+        (slot / "r1.sh").write_text(script, encoding="utf-8")
+        subprocess.run(self._exec_line("r1", slot), shell=True, cwd=tmp_path, check=True)
+        result = _read_until_finished(WatchResultReader(slot))
+        if result in (WatchOutcome.RUNNING, WatchOutcome.NOT_LAUNCHED):
+            output = slot / "r1.out"
             raise AssertionError(
-                f"표식이 안 남았다 : {출력.read_text() if 출력.exists() else '결과 파일 없음'!r}"
+                f"표식이 안 남았다 : {output.read_text() if output.exists() else '결과 파일 없음'!r}"
             )
-        return 결과
+        return result
 
-    def test_파이프_앞이_실패하면_실패로_남는다(self, tmp_path: Path) -> None:
-        결과 = self._돌린다(tmp_path, "python3 -c 'import sys; sys.exit(3)' | tail -1\n")
-        assert 결과 is WatchOutcome.FAILED, (tmp_path / ".watch-out/r1.out").read_text()
+    def test_failure_before_pipe_stays_as_failure(self, tmp_path: Path) -> None:
+        result = self._runs(tmp_path, "python3 -c 'import sys; sys.exit(3)' | tail -1\n")
+        assert result is WatchOutcome.FAILED, (tmp_path / ".watch-out/r1.out").read_text()
 
-    def test_전부_성공하면_성공으로_남는다(self, tmp_path: Path) -> None:
-        결과 = self._돌린다(tmp_path, "echo 확인 | tail -1\n")
-        assert 결과 is WatchOutcome.SUCCEEDED
+    def test_all_succeeding_is_recorded_as_success(self, tmp_path: Path) -> None:
+        result = self._runs(tmp_path, "echo 확인 | tail -1\n")
+        assert result is WatchOutcome.SUCCEEDED
 
-    def test_검사를_여러_개_이어_붙이는_법이_안내에_있다(self) -> None:
-        본문 = self.NOTE.read_text(encoding="utf-8")
-        assert "status=$((status" in 본문 or "|| status=1" in 본문
+    def test_guidance_explains_how_to_chain_several_checks(self) -> None:
+        body = self.NOTE.read_text(encoding="utf-8")
+        assert "status=$((status" in body or "|| status=1" in body
 
 
-class Test결과는_봇_상태_디렉터리에_모인다:
+class TestResultsGatherInBotStateDirectory:
     """Result files must not land in the working directory. One absolute location makes
     them independent of workdir, and the per-request run_id keeps them apart.
     """
 
-    def test_경로가_workdir_와_무관하다(self, tmp_path: Path) -> None:
-        리더 = WatchResultReader(tmp_path / "watch-out")
-        assert 리더.path_for("9f3a2b") == tmp_path / "watch-out" / "9f3a2b.out"
+    def test_path_is_independent_of_workdir(self, tmp_path: Path) -> None:
+        reader = WatchResultReader(tmp_path / "watch-out")
+        assert reader.path_for("9f3a2b") == tmp_path / "watch-out" / "9f3a2b.out"
 
-    def test_run_id가_경로_조각이면_거부한다(self, tmp_path: Path) -> None:
-        리더 = WatchResultReader(tmp_path / "watch-out")
-        assert 리더.path_for("../밖") is None
+    def test_run_id_that_is_a_path_fragment_is_rejected(self, tmp_path: Path) -> None:
+        reader = WatchResultReader(tmp_path / "watch-out")
+        assert reader.path_for("../밖") is None
 
-    def test_정리도_한_디렉터리만_본다(self, tmp_path: Path) -> None:
-        자리 = tmp_path / "watch-out"
-        자리.mkdir()
-        (자리 / "old.out").write_text("x", encoding="utf-8")
+    def test_cleanup_also_looks_at_one_directory_only(self, tmp_path: Path) -> None:
+        slot = tmp_path / "watch-out"
+        slot.mkdir()
+        (slot / "old.out").write_text("x", encoding="utf-8")
         import os
-        os.utime(자리 / "old.out", (0, 0))
-        리더 = WatchResultReader(자리)
-        assert 리더.cleanup(older_than_sec=60) == 1
+        os.utime(slot / "old.out", (0, 0))
+        reader = WatchResultReader(slot)
+        assert reader.cleanup(older_than_sec=60) == 1
 
-    def test_기동_때_디렉터리를_만든다(self, tmp_path: Path) -> None:
-        자리 = tmp_path / "watch-out"
-        WatchResultReader(자리).ensure_dir()
-        assert 자리.is_dir()
+    def test_creates_directory_at_startup(self, tmp_path: Path) -> None:
+        slot = tmp_path / "watch-out"
+        WatchResultReader(slot).ensure_dir()
+        assert slot.is_dir()
 
 
-class Test안내문과_코드가_같은_자리를_가리킨다:
+class TestGuidanceAndCodePointToSameLocation:
     """The note sets where the model writes and the reader where it reads; a mismatch
     silently drops watch registration.
     """
@@ -395,29 +395,29 @@ class Test안내문과_코드가_같은_자리를_가리킨다:
         / "src/slack_cli_agent/assets/prompts/watch_background_note.md"
     )
 
-    def test_안내문에_디렉터리_슬롯이_있다(self) -> None:
-        본문 = self.NOTE.read_text(encoding="utf-8")
-        assert "<<WATCH_OUT_DIR>>" in 본문
+    def test_guidance_text_has_directory_slot(self) -> None:
+        body = self.NOTE.read_text(encoding="utf-8")
+        assert "<<WATCH_OUT_DIR>>" in body
 
-    def test_안내문에_박힌_경로가_남아_있지_않다(self) -> None:
+    def test_no_baked_in_path_remains_in_guidance_text(self) -> None:
         assert ".watch-out" not in self.NOTE.read_text(encoding="utf-8")
 
-    def test_치환한_결과가_리더가_읽는_경로와_같다(self, tmp_path: Path) -> None:
-        리더 = WatchResultReader(tmp_path / "watch-out")
-        본문 = (
+    def test_substituted_result_equals_the_path_the_reader_reads(self, tmp_path: Path) -> None:
+        reader = WatchResultReader(tmp_path / "watch-out")
+        body = (
             self.NOTE.read_text(encoding="utf-8")
-            .replace("<<WATCH_OUT_DIR>>", str(리더.result_dir))
+            .replace("<<WATCH_OUT_DIR>>", str(reader.result_dir))
             .replace("<<WATCH_RUN_ID>>", "r1")
         )
-        assert str(리더.path_for("r1")) in 본문
+        assert str(reader.path_for("r1")) in body
 
-    def test_명령_생성기도_같은_자리를_쓴다(self, tmp_path: Path) -> None:
-        리더 = WatchResultReader(tmp_path / "watch-out")
-        명령 = background_command("echo hi", "r1", str(리더.result_dir))
-        assert str(리더.path_for("r1")) in 명령
+    def test_the_command_builder_also_uses_the_same_slot(self, tmp_path: Path) -> None:
+        reader = WatchResultReader(tmp_path / "watch-out")
+        command = background_command("echo hi", "r1", str(reader.result_dir))
+        assert str(reader.path_for("r1")) in command
 
 
-class Test경로에_공백이_있어도_같은_자리에_남는다:
+class TestPathWithSpacesStaysInSameLocation:
     """The state directory sits under home, so the username may contain spaces. An
     unquoted substitution in the note splits arguments and writes to the wrong place
     while the reader looks at the right one.
@@ -428,38 +428,38 @@ class Test경로에_공백이_있어도_같은_자리에_남는다:
         / "src/slack_cli_agent/assets/prompts/watch_background_note.md"
     )
 
-    def _실행줄(self, run_id: str, out_dir: Path) -> str:
-        for 줄 in self.NOTE.read_text(encoding="utf-8").splitlines():
-            if 줄.strip().startswith("nohup "):
+    def _exec_line(self, run_id: str, out_dir: Path) -> str:
+        for line_text in self.NOTE.read_text(encoding="utf-8").splitlines():
+            if line_text.strip().startswith("nohup "):
                 return (
-                    줄.strip()
+                    line_text.strip()
                     .replace("<<WATCH_RUN_ID>>", run_id)
                     .replace("<<WATCH_OUT_DIR>>", str(out_dir))
                 )
         raise AssertionError("안내문에 실행 줄이 없다")
 
-    def _기다린다(self, 리더: WatchResultReader) -> WatchOutcome:
-        return _끝날_때까지_읽는다(리더)
+    def _waits(self, reader: WatchResultReader) -> WatchOutcome:
+        return _read_until_finished(reader)
 
-    def test_안내문대로_띄우면_결과가_제자리에_남는다(self, tmp_path: Path) -> None:
+    def test_launching_as_guidance_text_says_leaves_result_in_place(self, tmp_path: Path) -> None:
         import subprocess
 
-        자리 = tmp_path / "example user" / "watch-out"
-        자리.mkdir(parents=True)
-        (자리 / "r1.sh").write_text("echo 확인\n", encoding="utf-8")
-        subprocess.run(self._실행줄("r1", 자리), shell=True, cwd=tmp_path, check=True)
-        assert self._기다린다(WatchResultReader(자리)) is WatchOutcome.SUCCEEDED
+        slot = tmp_path / "example user" / "watch-out"
+        slot.mkdir(parents=True)
+        (slot / "r1.sh").write_text("echo 확인\n", encoding="utf-8")
+        subprocess.run(self._exec_line("r1", slot), shell=True, cwd=tmp_path, check=True)
+        assert self._waits(WatchResultReader(slot)) is WatchOutcome.SUCCEEDED
 
-    def test_명령_생성기도_공백을_견딘다(self, tmp_path: Path) -> None:
+    def test_the_command_builder_also_tolerates_whitespace(self, tmp_path: Path) -> None:
         import subprocess
 
-        자리 = tmp_path / "example user" / "watch-out"
-        명령 = background_command("echo 확인", "r1", str(자리))
-        subprocess.run(명령, shell=True, cwd=tmp_path, check=True)
-        assert self._기다린다(WatchResultReader(자리)) is WatchOutcome.SUCCEEDED
+        slot = tmp_path / "example user" / "watch-out"
+        command = background_command("echo 확인", "r1", str(slot))
+        subprocess.run(command, shell=True, cwd=tmp_path, check=True)
+        assert self._waits(WatchResultReader(slot)) is WatchOutcome.SUCCEEDED
 
 
-class Test생성기와_안내문이_같은_실행_형태를_쓴다:
+class TestGeneratorAndGuidanceUseSameInvocationForm:
     """Fixing only one of generator and note makes the model's form and the code's form
     diverge.
     """
@@ -469,35 +469,35 @@ class Test생성기와_안내문이_같은_실행_형태를_쓴다:
         / "src/slack_cli_agent/assets/prompts/watch_background_note.md"
     )
 
-    def test_생성기도_파이프_실패를_올린다(self) -> None:
-        본문 = self.NOTE.read_text(encoding="utf-8")
-        assert "pipefail" in 본문
+    def test_generator_also_raises_pipe_failure(self) -> None:
+        body = self.NOTE.read_text(encoding="utf-8")
+        assert "pipefail" in body
         assert "pipefail" in background_command("echo hi", "r1", "/tmp/o")
 
-    def test_파이프_앞_실패가_생성기_명령에서도_실패로_남는다(self, tmp_path: Path) -> None:
+    def test_failure_before_pipe_stays_as_failure_in_generator_command_too(self, tmp_path: Path) -> None:
         import subprocess
 
-        자리 = tmp_path / "watch-out"
-        명령 = background_command("python3 -c 'import sys; sys.exit(3)' | tail -1", "r1", str(자리))
-        subprocess.run(명령, shell=True, cwd=tmp_path, check=True)
-        assert _끝날_때까지_읽는다(WatchResultReader(자리)) is WatchOutcome.FAILED
+        slot = tmp_path / "watch-out"
+        command = background_command("python3 -c 'import sys; sys.exit(3)' | tail -1", "r1", str(slot))
+        subprocess.run(command, shell=True, cwd=tmp_path, check=True)
+        assert _read_until_finished(WatchResultReader(slot)) is WatchOutcome.FAILED
 
 
-class Test숨김_파일은_낯선_것으로_세지_않는다:
+class TestHiddenFilesNotCountedAsUnfamiliar:
     """A .DS_Store warning on every sweep would stop warnings being read as signals."""
 
-    def test_DS_Store_는_경고를_내지_않는다(self, tmp_path: Path, caplog: Any) -> None:
-        자리 = tmp_path / "watch-out"
-        자리.mkdir()
-        (자리 / ".DS_Store").write_bytes(b"x")
+    def test_ds_store_gives_no_warning(self, tmp_path: Path, caplog: Any) -> None:
+        slot = tmp_path / "watch-out"
+        slot.mkdir()
+        (slot / ".DS_Store").write_bytes(b"x")
         with caplog.at_level(logging.WARNING):
-            WatchResultReader(자리).cleanup(older_than_sec=60)
+            WatchResultReader(slot).cleanup(older_than_sec=60)
         assert "결과 파일이 아닌 것" not in caplog.text
 
-    def test_낯선_보통_파일은_그대로_경고한다(self, tmp_path: Path, caplog: Any) -> None:
-        자리 = tmp_path / "watch-out"
-        자리.mkdir()
-        (자리 / "메모.txt").write_text("x", encoding="utf-8")
+    def test_an_unfamiliar_regular_file_is_warned_about_as_is(self, tmp_path: Path, caplog: Any) -> None:
+        slot = tmp_path / "watch-out"
+        slot.mkdir()
+        (slot / "메모.txt").write_text("x", encoding="utf-8")
         with caplog.at_level(logging.WARNING):
-            WatchResultReader(자리).cleanup(older_than_sec=60)
+            WatchResultReader(slot).cleanup(older_than_sec=60)
         assert "결과 파일이 아닌 것" in caplog.text

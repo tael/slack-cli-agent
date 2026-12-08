@@ -15,7 +15,7 @@ def _assistant(text: str) -> dict:
     return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}
 
 
-def test_재시도_지시_뒤_훅_피드백과_재촉이_끼어도_재시도_턴으로_본다() -> None:
+def test_still_sees_as_retry_turn_even_if_hook_feedback_and_prompting_wedge_in_after_retry_instruction() -> None:
     rows = [
         _user("원래 질문"), _assistant("답"),
         _user(missing_recipient_prompt()), _assistant("답\n[[RECIPIENT:ASKER]]"),
@@ -25,6 +25,6 @@ def test_재시도_지시_뒤_훅_피드백과_재촉이_끼어도_재시도_턴
     assert _is_recipient_retry_turn(rows)
 
 
-def test_보통_턴은_재시도_턴이_아니다() -> None:
+def test_normal_turn_is_not_a_retry_turn() -> None:
     rows = [_user(missing_recipient_prompt()), _assistant("답"), _user("재발방지."), _assistant("고쳤습니다")]
     assert not _is_recipient_retry_turn(rows)

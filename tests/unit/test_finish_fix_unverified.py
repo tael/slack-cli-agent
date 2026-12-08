@@ -17,55 +17,55 @@ def _bash(cmd: str) -> ToolCall:
     return ToolCall(name="Bash", input={"command": cmd}, result="ok")
 
 
-def test_지침만_고치고_재발방지라_쓰면_막는다() -> None:
+def test_it_blocks_fixing_only_guideline_and_calling_it_recurrence_prevention() -> None:
     turn = Turn(answer="접속 문제 해결함.\n- 지식에 규칙 추가", user_prompt=REQ,
                 tool_calls=(_bash("ssh -F cfg peteam true"), _edit("/x/persona/knowledge/private-taeil.md")))
     assert (fix_unverified(turn) or "").startswith("doc_only")
 
 
-def test_고친_뒤_재시험이_없으면_막는다() -> None:
+def test_blocks_when_no_retest_after_fix() -> None:
     turn = Turn(answer="재발방지 완료함.", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),))
     assert (fix_unverified(turn) or "").startswith("no_recheck")
 
 
-def test_실패한_대상을_재현하지_않으면_막는다() -> None:
+def test_blocks_if_failed_target_is_not_reproduced() -> None:
     turn = Turn(answer="해결함. 별칭으로 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"), _bash("ssh -F /x/ssh/config peteam true")))
     hit = fix_unverified(turn) or ""
     assert hit.startswith("target_miss") and "10.5.201.183" in hit and "MB-peteam.local" in hit
 
 
-def test_원래_형태로_재현했으면_통과() -> None:
+def test_passes_if_reproduced_in_original_shape() -> None:
     turn = Turn(answer="해결함. 두 주소 모두 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
                             _bash("ssh peagent@MB-peteam.local true; ssh peagent@10.5.201.183 true")))
     assert fix_unverified(turn) is None
 
 
-def test_고친_것이_없으면_대상_아님() -> None:
+def test_nothing_fixed_means_not_a_target() -> None:
     turn = Turn(answer="이미 해결됨.", user_prompt=REQ, tool_calls=(_bash("ssh peteam true"),))
     assert fix_unverified(turn) is None
 
 
-def test_부정문은_주장이_아니다() -> None:
+def test_negative_sentence_is_not_a_claim() -> None:
     turn = Turn(answer="15:39 조치로는 재발이 막혀 있지 않았음.", user_prompt=REQ,
                 tool_calls=(_edit("/x/persona/knowledge/a.md"),))
     assert fix_unverified(turn) is None
 
 
-def test_커밋과_적용예약은_수정으로_치지_않는다() -> None:
+def test_commit_and_apply_reservation_do_not_count_as_modification() -> None:
     turn = Turn(answer="재발방지 완료함.", user_prompt="고쳐",
                 tool_calls=(_edit("/x/src/a.py"), _bash("uv run pytest -q"),
                             _bash("git commit -m x && git push"), _bash("printf x > ~/.guchipachi-sca/apply-request")))
     assert fix_unverified(turn) is None
 
 
-def test_공통_규칙에_등록돼_있다() -> None:
+def test_is_registered_in_common_rules() -> None:
     assert "fix_unverified" in default_registry.names()
 
 
-def test_우회_옵션을_붙여서만_재현하면_막는다() -> None:
+def test_blocks_if_reproduced_only_with_bypass_option_attached() -> None:
     turn = Turn(answer="해결함. 두 주소 모두 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
                             _bash("ssh -F /x/ssh/config peagent@MB-peteam.local true && "
@@ -74,7 +74,7 @@ def test_우회_옵션을_붙여서만_재현하면_막는다() -> None:
     assert hit.startswith("target_bypass") and "10.5.201.183" in hit
 
 
-def test_우회와_원래_형태를_함께_돌렸으면_통과() -> None:
+def test_passes_if_bypass_and_original_shape_were_run_together() -> None:
     turn = Turn(answer="해결함. 두 주소 모두 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
                             _bash("ssh -F /x/c peagent@MB-peteam.local true; ssh peagent@MB-peteam.local true; "
@@ -82,7 +82,7 @@ def test_우회와_원래_형태를_함께_돌렸으면_통과() -> None:
     assert fix_unverified(turn) is None
 
 
-def test_grep_i_는_우회가_아니다() -> None:
+def test_grep_i_is_not_a_bypass() -> None:
     turn = Turn(answer="해결함.", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
                             _bash("ssh peagent@MB-peteam.local true; grep -i 10.5.201.183 /x/known_hosts")))

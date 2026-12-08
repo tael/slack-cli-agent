@@ -50,28 +50,28 @@ UNFURL_ATTACHMENTS = [
 ]
 
 
-class Test첨부본문_순수함수:
+class TestAttachmentBodyPureFunction:
     """Reconstruction helpers added to attachments.py. They must follow the same criteria
     as mametchi fmt()/blocks_text (expanded previews vs alert-style attachments)."""
 
-    def test_언퍼얼_첨부만_링크_미리보기로_잡는다(self) -> None:
+    def test_only_unfurl_attachment_is_taken_as_link_preview(self) -> None:
         assert is_unfurl_attachment(UNFURL_ATTACHMENTS[0]) is True
         assert is_unfurl_attachment(GRAFANA_ATTACHMENTS[0]) is False
 
-    def test_경보성_첨부에서_본문을_되살린다(self) -> None:
+    def test_restores_body_from_alert_like_attachment(self) -> None:
         texts = attachment_body_texts(GRAFANA_ATTACHMENTS)
         assert len(texts) == 1
         assert "datasource 연결이 끊겼습니다." in texts[0]
         assert "DatasourceError 8건" in texts[0]
         assert "severity: critical" in texts[0]
 
-    def test_언퍼얼_첨부는_경보성_본문에서_제외한다(self) -> None:
+    def test_unfurl_attachment_is_excluded_from_alert_like_body(self) -> None:
         assert attachment_body_texts(UNFURL_ATTACHMENTS) == ()
 
-    def test_본문도_fallback_도_없으면_빈_튜플이다(self) -> None:
+    def test_returns_empty_tuple_without_body_or_fallback(self) -> None:
         assert attachment_body_texts([{"color": "#ff0000"}]) == ()
 
-    def test_링크_미리보기_본문을_되살린다(self) -> None:
+    def test_the_link_preview_body_is_revived(self) -> None:
         out = unfurled_messages(UNFURL_ATTACHMENTS)
         assert out == (
             {
@@ -82,35 +82,35 @@ class Test첨부본문_순수함수:
             },
         )
 
-    def test_경보성_첨부는_언퍼얼_본문에서_제외한다(self) -> None:
+    def test_alert_like_attachment_is_excluded_from_unfurl_body(self) -> None:
         assert unfurled_messages(GRAFANA_ATTACHMENTS) == ()
 
-    def test_첨부가_없으면_둘_다_빈_튜플이다(self) -> None:
+    def test_no_attachment_gives_empty_tuple_for_both(self) -> None:
         assert attachment_body_texts(None) == ()
         assert unfurled_messages(None) == ()
         assert unfurled_messages([]) == ()
 
-    def test_파일_메타데이터만_추린다(self) -> None:
+    def test_selects_only_file_metadata(self) -> None:
         files = [
             {"id": "F1", "name": "식단표.png", "mimetype": "image/png", "url_private": "내부용"},
         ]
         assert file_metadata(files) == ({"id": "F1", "name": "식단표.png", "mimetype": "image/png"},)
         assert file_metadata(None) == ()
 
-    def test_언퍼얼_첨부가_그_링크의_것인지_대조한다(self) -> None:
+    def test_checks_whether_unfurl_attachment_belongs_to_that_link(self) -> None:
         link = SlackLink(channel="C0EXAMPLE01", ts="1788253544.408049", thread_ts="1788253544.408049")
         assert unfurl_matches(UNFURL_ATTACHMENTS[0], link.channel, link.thread_ts) is True
 
-    def test_다른_채널의_언퍼얼은_대조에서_떨어진다(self) -> None:
+    def test_unfurl_of_another_channel_drops_out_of_the_cross_check(self) -> None:
         assert unfurl_matches(UNFURL_ATTACHMENTS[0], "C0OTHER000", "1788253544.408049") is False
 
-    def test_경보성_첨부는_애초에_언퍼얼_대조_대상이_아니다(self) -> None:
+    def test_alert_like_attachment_is_not_an_unfurl_comparison_target_to_begin_with(self) -> None:
         assert unfurl_matches(GRAFANA_ATTACHMENTS[0], "C0EXAMPLE01", "1788253544.408049") is False
 
 
-class Test메시지_재구성:
+class TestMessageReconstruction:
 
-    def test_빈_text_알림을_attachments_로_복원한다(self) -> None:
+    def test_restores_empty_text_notification_from_attachments(self) -> None:
         msg = {"ts": "1799999999.000001", "text": "", "attachments": GRAFANA_ATTACHMENTS}
         out = reconstruct_message(msg)
         assert out["text"] == ""
@@ -118,7 +118,7 @@ class Test메시지_재구성:
         assert "datasource 연결이 끊겼습니다." in out["attachments_text"][0]
         assert "unfurled_messages" not in out
 
-    def test_링크_공유_메시지는_언퍼얼_본문을_싣는다(self) -> None:
+    def test_a_link_share_message_carries_the_unfurled_body(self) -> None:
         msg = {"ts": "1788253599.000001", "text": "<링크>", "attachments": UNFURL_ATTACHMENTS}
         out = reconstruct_message(msg)
         assert out["unfurled_messages"] == (
@@ -130,7 +130,7 @@ class Test메시지_재구성:
             },
         )
 
-    def test_파일만_있는_메시지는_files_를_낸다(self) -> None:
+    def test_file_only_message_emits_files(self) -> None:
         msg = {
             "ts": "1788253599.000002", "text": "",
             "files": [{"id": "F1", "name": "식단표.png", "mimetype": "image/png"}],
@@ -138,7 +138,7 @@ class Test메시지_재구성:
         out = reconstruct_message(msg)
         assert out["files"] == [{"id": "F1", "name": "식단표.png", "mimetype": "image/png"}]
 
-    def test_thread_broadcast_는_부모_ts_를_같이_낸다(self) -> None:
+    def test_thread_broadcast_emits_the_parent_ts_together(self) -> None:
         msg = {
             "ts": "1788253600.000001", "text": "채널에도 보냄",
             "thread_ts": "1788253544.408049", "subtype": "thread_broadcast",
@@ -147,17 +147,17 @@ class Test메시지_재구성:
         assert out["thread_ts"] == "1788253544.408049"
         assert out["subtype"] == "thread_broadcast"
 
-    def test_스레드_부모_자신은_thread_ts_를_안_낸다(self) -> None:
+    def test_thread_parent_itself_does_not_emit_thread_ts(self) -> None:
         msg = {"ts": "1788253544.408049", "text": "부모글", "thread_ts": "1788253544.408049"}
         out = reconstruct_message(msg)
         assert "thread_ts" not in out
 
-    def test_text_가_있으면_blocks_text_를_안_낸다(self) -> None:
+    def test_with_text_blocks_text_is_not_emitted(self) -> None:
         msg = {"ts": "1", "text": "이미 본문 있음", "blocks": [{"type": "header", "text": {"text": "제목"}}]}
         out = reconstruct_message(msg)
         assert "blocks_text" not in out
 
-    def test_text_가_비어_있으면_blocks_에서_되살린다(self) -> None:
+    def test_empty_text_is_revived_from_blocks(self) -> None:
         msg = {
             "ts": "1", "text": "",
             "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "블록 본문"}}],
@@ -176,7 +176,7 @@ def _by_method(responses: dict[tuple[str, str], dict]):
     return _fn, calls
 
 
-class Test비공개_채널_사용자_세션_경계:
+class TestPrivateChannelUserSessionBoundary:
     """Private channels the bot is not invited to are read with the user session on owner
     turns only. Opening them on a non-owner turn would put conversations only the owner
     can see into that person's answer. Personal conversations (DM, group DM) are never
@@ -189,7 +189,7 @@ class Test비공개_채널_사용자_세션_경계:
             ("conversations.replies", "사용자토큰"): {"ok": True, "messages": [{"ts": "1.1", "text": "비공개 본문"}]},
         }
 
-    def test_비소유자_턴은_비공개_채널을_사용자_토큰으로_읽지_않는다(self) -> None:
+    def test_non_owner_turn_does_not_read_private_channel_with_user_token(self) -> None:
         call, calls = _by_method(self._responses({"is_private": True}))
         result = lookup_message(call, "G1", "1.1", bot_token="봇토큰", user_token="사용자토큰")
         assert result.ok is False
@@ -197,7 +197,7 @@ class Test비공개_채널_사용자_세션_경계:
         assert ("conversations.replies", "사용자토큰") not in calls
         assert "소유자" in result.reason
 
-    def test_소유자_턴은_비공개_채널을_사용자_토큰으로_읽는다(self) -> None:
+    def test_owner_turn_reads_private_channel_with_user_token(self) -> None:
         call, calls = _by_method(self._responses({"is_private": True}))
         result = lookup_message(
             call, "G1", "1.1", bot_token="봇토큰", user_token="사용자토큰", owner_turn=True
@@ -209,7 +209,7 @@ class Test비공개_채널_사용자_세션_경계:
 
     @pytest.mark.parametrize("flag", ["is_im", "is_mpim"])
     @pytest.mark.parametrize("owner_turn", [False, True])
-    def test_개인_대화는_어느_턴에서도_읽지_않는다(self, flag: str, owner_turn: bool) -> None:
+    def test_private_conversation_is_never_read_on_any_turn(self, flag: str, owner_turn: bool) -> None:
         call, calls = _by_method(self._responses({flag: True, "is_private": True}))
         result = lookup_message(
             call, "D1", "1.1", bot_token="봇토큰", user_token="사용자토큰", owner_turn=owner_turn
@@ -218,7 +218,7 @@ class Test비공개_채널_사용자_세션_경계:
         assert ("conversations.replies", "사용자토큰") not in calls
 
     @pytest.mark.parametrize("owner_turn", [False, True])
-    def test_채널_종류를_확인하지_못하면_사용자_토큰으로_읽지_않는다(self, owner_turn: bool) -> None:
+    def test_unknown_channel_category_is_not_read_with_user_token(self, owner_turn: bool) -> None:
         responses = self._responses({})
         responses[("conversations.info", "사용자토큰")] = {"ok": False, "error": "channel_not_found"}
         call, calls = _by_method(responses)
@@ -228,7 +228,7 @@ class Test비공개_채널_사용자_세션_경계:
         assert result.ok is False
         assert ("conversations.replies", "사용자토큰") not in calls
 
-    def test_도구_호출은_소유자_턴_환경변수를_따른다(self) -> None:
+    def test_tool_calls_follow_the_owner_turn_environment_variable(self) -> None:
         call, _ = _by_method(self._responses({"is_private": True}))
         args = {"channel": "G1", "ts": "1.1"}
         out = handle_lookup(args, call=call, bot_token="봇토큰", user_token="사용자토큰")
@@ -238,7 +238,7 @@ class Test비공개_채널_사용자_세션_경계:
         )
         assert out["text"] == "비공개 본문"
 
-    def test_소유자_턴_판정은_환경변수가_1_일_때만_참이다(self) -> None:
+    def test_owner_turn_verdict_is_true_only_when_env_var_is_1(self) -> None:
         from slack_cli_agent.mcp.slack_readonly import OWNER_TURN_ENV, owner_turn_from
 
         assert owner_turn_from({OWNER_TURN_ENV: "1"}) is True
@@ -246,7 +246,7 @@ class Test비공개_채널_사용자_세션_경계:
         assert owner_turn_from({OWNER_TURN_ENV: "0"}) is False
         assert owner_turn_from({OWNER_TURN_ENV: "true"}) is False
 
-    def test_사용자_토큰_호출에는_d_쿠키를_싣는다(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_user_token_call_carries_d_cookie(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An xoxc session token fails with invalid_auth without the d cookie. Do not send it on bot-token calls."""
         import io
         import json as _json
@@ -267,7 +267,7 @@ class Test비공개_채널_사용자_세션_경계:
         assert "Cookie" not in sent[1]
 
 
-class Test조회_토큰_선택:
+class TestLookupTokenSelection:
     """lookup_message(): if the bot token is blocked, use the user token; if there is
     none either, give up with a reason."""
 
@@ -280,7 +280,7 @@ class Test조회_토큰_선택:
 
         return _fn, calls
 
-    def test_봇_토큰으로_바로_찾으면_사용자_토큰을_안_쓴다(self) -> None:
+    def test_direct_search_with_bot_token_does_not_use_user_token(self) -> None:
         call, calls = self._call({
             "봇토큰": {"ok": True, "messages": [{"ts": "1.1", "text": "본문"}]},
         })
@@ -288,7 +288,7 @@ class Test조회_토큰_선택:
         assert result == LookupResult(ok=True, message={"ts": "1.1", "text": "본문"})
         assert calls == [("conversations.replies", "봇토큰")]
 
-    def test_미초대_공개채널은_사용자_토큰으로_재조회한다(self) -> None:
+    def test_an_uninvited_public_channel_is_looked_up_again_with_the_user_token(self) -> None:
         call, calls = _by_method({
             ("conversations.replies", "봇토큰"): {"ok": False, "error": "not_in_channel"},
             ("conversations.info", "사용자토큰"): {"ok": True, "channel": {"is_private": False}},
@@ -303,7 +303,7 @@ class Test조회_토큰_선택:
             ("conversations.replies", "사용자토큰"),
         ]
 
-    def test_사용자_토큰_미설정이면_사유를_남기고_물러선다(self) -> None:
+    def test_backs_off_with_reason_if_user_token_not_configured(self) -> None:
         call, calls = self._call({"봇토큰": {"ok": False, "error": "not_in_channel"}})
         result = lookup_message(call, "C1", "1.1", bot_token="봇토큰", user_token="")
         assert result.ok is False
@@ -311,14 +311,14 @@ class Test조회_토큰_선택:
         assert "사용자 토큰" in result.reason
         assert calls == [("conversations.replies", "봇토큰")]
 
-    def test_채널_보임과_무관한_오류는_사용자_토큰으로_재시도하지_않는다(self) -> None:
+    def test_error_unrelated_to_channel_visibility_is_not_retried_with_user_token(self) -> None:
         call, calls = self._call({"봇토큰": {"ok": False, "error": "rate_limited"}})
         result = lookup_message(call, "C1", "1.1", bot_token="봇토큰", user_token="사용자토큰")
         assert result.ok is False
         assert "rate_limited" in result.reason
         assert calls == [("conversations.replies", "봇토큰")]
 
-    def test_둘_다_실패하면_둘_다의_사유를_남긴다(self) -> None:
+    def test_if_both_fail_the_reasons_of_both_are_left(self) -> None:
         call, _ = self._call({
             "봇토큰": {"ok": False, "error": "not_in_channel"},
             "사용자토큰": {"ok": False, "error": "invalid_auth"},
@@ -328,19 +328,19 @@ class Test조회_토큰_선택:
         assert "not_in_channel" in result.reason
         assert "invalid_auth" in result.reason
 
-    def test_봇_토큰도_사용자_토큰도_없으면_그렇게_말한다(self) -> None:
+    def test_says_so_if_neither_bot_token_nor_user_token(self) -> None:
         call, calls = self._call({})
         result = lookup_message(call, "C1", "1.1", bot_token="", user_token="")
         assert result.ok is False
         assert calls == []
 
-    def test_그_ts_의_메시지를_못_찾으면_사유를_남긴다(self) -> None:
+    def test_leaves_reason_when_message_for_that_ts_is_not_found(self) -> None:
         call, _ = self._call({"봇토큰": {"ok": True, "messages": [{"ts": "9.9", "text": "다른 글"}]}})
         result = lookup_message(call, "C1", "1.1", bot_token="봇토큰")
         assert result.ok is False
         assert "찾지 못했다" in result.reason
 
-    def test_thread_ts_가_있으면_부모_ts_를_앵커로_조회한다(self) -> None:
+    def test_with_thread_ts_it_looks_up_with_the_parent_ts_as_anchor(self) -> None:
         seen = {}
 
         def _fn(method, params, token):
@@ -354,8 +354,8 @@ class Test조회_토큰_선택:
         assert seen["oldest"] == "1.2"
 
 
-class Test도구_핸들러:
-    def test_정상_조회는_채널과_재구성_결과를_낸다(self) -> None:
+class TestToolHandler:
+    def test_a_normal_lookup_returns_the_channel_and_reconstruction_result(self) -> None:
         def _call(method, params, token):
             return {"ok": True, "messages": [{"ts": "1.1", "text": "", "attachments": GRAFANA_ATTACHMENTS}]}
 
@@ -363,7 +363,7 @@ class Test도구_핸들러:
         assert out["channel"] == "C1"
         assert len(out["attachments_text"]) == 1
 
-    def test_실패하면_error_키_하나만_낸다(self) -> None:
+    def test_failure_emits_only_one_error_key(self) -> None:
         def _call(method, params, token):
             return {"ok": False, "error": "not_in_channel"}
 
@@ -371,69 +371,69 @@ class Test도구_핸들러:
         assert set(out) == {"error"}
         assert "not_in_channel" in out["error"]
 
-    def test_도구_목록에_조회_도구가_하나_있다(self) -> None:
+    def test_there_is_one_lookup_tool_in_the_tool_list(self) -> None:
         names = [t["name"] for t in TOOLS]
         assert "slack_message_lookup" in names
         tool = next(t for t in TOOLS if t["name"] == "slack_message_lookup")
         assert set(tool["inputSchema"]["required"]) == {"channel", "ts"}
 
 
-class Test사용자_토큰_자격:
+class TestUserTokenCredentials:
     """user_token resolves with the same precedence as bot_token/app_token
     (argument > environment variable > file)."""
 
-    def _해석기(self, tmp_path: Path, env: dict | None = None) -> CredentialResolver:
+    def _resolver(self, tmp_path: Path, env: dict | None = None) -> CredentialResolver:
         return CredentialResolver(
             default_path=tmp_path / "credentials.json", configured_path=None, env=env or {},
         )
 
-    def test_환경변수로_읽는다(self, tmp_path: Path) -> None:
-        resolver = self._해석기(tmp_path, env={USER_TOKEN_ENV: "오너토큰"})
+    def test_reads_by_an_environment_variable(self, tmp_path: Path) -> None:
+        resolver = self._resolver(tmp_path, env={USER_TOKEN_ENV: "오너토큰"})
         assert resolver.user_token() == "오너토큰"
 
-    def test_파일에서도_읽는다(self, tmp_path: Path) -> None:
+    def test_also_reads_from_file(self, tmp_path: Path) -> None:
         import json
 
         path = tmp_path / "credentials.json"
         path.write_text(json.dumps({"bot_token": "봇", "user_token": "오너파일토큰"}), encoding="utf-8")
         path.chmod(0o600)
-        assert self._해석기(tmp_path).user_token() == "오너파일토큰"
+        assert self._resolver(tmp_path).user_token() == "오너파일토큰"
 
-    def test_설정_안_하면_빈_문자열이다(self, tmp_path: Path) -> None:
-        assert self._해석기(tmp_path).user_token() == ""
+    def test_unset_config_gives_empty_string(self, tmp_path: Path) -> None:
+        assert self._resolver(tmp_path).user_token() == ""
 
-    def test_인자가_가장_앞이다(self, tmp_path: Path) -> None:
-        resolver = self._해석기(tmp_path, env={USER_TOKEN_ENV: "환경값"})
+    def test_argument_comes_first(self, tmp_path: Path) -> None:
+        resolver = self._resolver(tmp_path, env={USER_TOKEN_ENV: "환경값"})
         assert resolver.user_token(given="인자값") == "인자값"
 
 
-class Test링크된스레드_attachments_폴백:
+class TestLinkedThreadAttachmentsFallback:
     """A link whose live lookup failed rebuilds the body from the unfurl attachments the
     event already carried (a link shared from a private channel the bot was not invited to)."""
 
     MSG_LINK = "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049"
 
-    class _실패하는_대역:
+    class _failing_stub:
         def read_thread(self, channel: str, thread_ts: str, before_ts: object = None) -> TranscriptRead:
             return TranscriptRead(body="", read_ok=False)
 
     def _reader(self) -> LinkedThreadReader:
         return LinkedThreadReader(
-            transcript=self._실패하는_대역(), channel_name=lambda c: "테스트", max_links=3,
+            transcript=self._failing_stub(), channel_name=lambda c: "테스트", max_links=3,
         )
 
-    def test_조회_실패해도_첨부로_본문을_되살린다(self) -> None:
+    def test_the_body_is_recovered_from_attachments_even_if_the_lookup_fails(self) -> None:
         reader = self._reader()
         out = reader.of(self.MSG_LINK, self_channel="C099", attachments=UNFURL_ATTACHMENTS)
         assert out == (LinkedThread(name="테스트", body="허지우님 요청 본문 전체", read_ok=True),)
 
-    def test_맞는_첨부가_없으면_그대로_읽기_실패다(self) -> None:
+    def test_without_a_matching_attachment_it_is_still_a_read_failure(self) -> None:
         reader = self._reader()
-        다른_채널_첨부 = [{**UNFURL_ATTACHMENTS[0], "from_url": "https://example.slack.com/archives/C0OTHER000/p1788253544408049"}]
-        out = reader.of(self.MSG_LINK, self_channel="C099", attachments=다른_채널_첨부)
+        other_channel_attachment = [{**UNFURL_ATTACHMENTS[0], "from_url": "https://example.slack.com/archives/C0OTHER000/p1788253544408049"}]
+        out = reader.of(self.MSG_LINK, self_channel="C099", attachments=other_channel_attachment)
         assert out == (LinkedThread(name="테스트", body="", read_ok=False),)
 
-    def test_attachments_를_안_주면_기존과_같다(self) -> None:
+    def test_without_attachments_same_as_existing(self) -> None:
         reader = self._reader()
         assert reader.of(self.MSG_LINK, self_channel="C099") == (
             LinkedThread(name="테스트", body="", read_ok=False),

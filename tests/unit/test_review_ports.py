@@ -22,7 +22,7 @@ from slack_cli_agent.review.base import (
 )
 
 
-class 엔진호출:
+class engine_call:
     model = "모델"
     effort = "medium"
 
@@ -31,17 +31,17 @@ class 엔진호출:
         raise NotImplementedError
 
 
-class 엔진호출아님:
+class not_engine_call:
     def call(self, prompt: str) -> None:
         return None
 
 
-class 메시지조회:
+class message_lookup:
     def find(self, channel: str, ts: str) -> Mapping[str, Any] | None:
         return None
 
 
-class 표식:
+class marker:
     def mark_processing(self, channel: str, ts: str) -> None:
         return None
 
@@ -49,29 +49,29 @@ class 표식:
         return None
 
 
-class 표식절반:
+class marker_half:
     """Lacks `clear_processing`: can set the in-progress marker but never clear it."""
 
     def mark_processing(self, channel: str, ts: str) -> None:
         return None
 
 
-class Test계약을_시험으로_확인할_수_있다:
-    def test_엔진호출_계약을_만족한다(self) -> None:
-        assert isinstance(엔진호출(), EngineCaller)
+class TestContractCanBeVerifiedByTests:
+    def test_satisfies_engine_call_contract(self) -> None:
+        assert isinstance(engine_call(), EngineCaller)
 
-    def test_run_이_없으면_만족하지_않는다(self) -> None:
-        assert not isinstance(엔진호출아님(), EngineCaller)
+    def test_missing_run_does_not_satisfy(self) -> None:
+        assert not isinstance(not_engine_call(), EngineCaller)
 
-    def test_메시지조회_계약을_만족한다(self) -> None:
-        assert isinstance(메시지조회(), MessageLookupPort)
+    def test_it_satisfies_the_message_lookup_contract(self) -> None:
+        assert isinstance(message_lookup(), MessageLookupPort)
 
-    def test_표식_계약을_만족한다(self) -> None:
-        assert isinstance(표식(), ReactionPort)
+    def test_satisfies_the_marker_contract(self) -> None:
+        assert isinstance(marker(), ReactionPort)
 
-    def test_메서드가_하나_빠지면_만족하지_않는다(self) -> None:
-        assert not isinstance(표식절반(), ReactionPort)
+    def test_missing_one_method_does_not_satisfy_it(self) -> None:
+        assert not isinstance(marker_half(), ReactionPort)
 
-    def test_나머지_계약도_확인할_수_있다(self) -> None:
+    def test_the_remaining_contracts_can_also_be_checked(self) -> None:
         for protocol in (TranscriptPort, AnswerRecordFinderPort, PermalinkPort, PublisherPort):
             assert not isinstance(object(), protocol)

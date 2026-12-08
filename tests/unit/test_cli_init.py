@@ -29,7 +29,7 @@ def run_init(
 
 
 class TestInitCommand:
-    def test_프로필_파일을_만든다(self, tmp_path: Path) -> None:
+    def test_creates_a_profile_file(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         state_dir = tmp_path / "state"
         code, _ = run_init(profile_dir, state_dir)
@@ -40,7 +40,7 @@ class TestInitCommand:
         assert data["name"] == "example"
         assert "primary_engine" in data
 
-    def test_상태_디렉터리_뼈대를_만든다(self, tmp_path: Path) -> None:
+    def test_makes_state_directory_skeleton(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         state_dir = tmp_path / "state"
         run_init(profile_dir, state_dir)
@@ -50,7 +50,7 @@ class TestInitCommand:
         assert (state_dir / "persona" / "learned").is_dir()
         assert (state_dir / "engine").is_dir()
 
-    def test_이미_있는_프로필_파일은_덮지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_overwrite_existing_profile_file(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         state_dir = tmp_path / "state"
         profile_dir.mkdir(parents=True)
@@ -64,7 +64,7 @@ class TestInitCommand:
         assert profile_path.read_text(encoding="utf-8") == original
         assert "건너뛰" in out
 
-    def test_이미_있는_상태_디렉터리_안의_파일은_그대로다(self, tmp_path: Path) -> None:
+    def test_file_inside_existing_state_directory_is_untouched(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         state_dir = tmp_path / "state"
         prompts_dir = state_dir / "prompts"
@@ -76,7 +76,7 @@ class TestInitCommand:
 
         assert existing_prompt.read_text(encoding="utf-8") == "사람이 직접 쓴 내용"
 
-    def test_두_번_실행하면_전부_건너뛴다고_출력한다(self, tmp_path: Path) -> None:
+    def test_running_twice_prints_that_everything_is_skipped(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         state_dir = tmp_path / "state"
         run_init(profile_dir, state_dir)
@@ -84,7 +84,7 @@ class TestInitCommand:
         assert code == 0
         assert "건너뛰" in out
 
-    def test_출력은_한국어이고_다음에_채울_값을_안내한다(self, tmp_path: Path) -> None:
+    def test_output_is_korean_and_guides_the_value_to_fill_next(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         state_dir = tmp_path / "state"
         _, out = run_init(profile_dir, state_dir)
@@ -92,12 +92,12 @@ class TestInitCommand:
         assert "owner_user_id" in out
 
 
-class Test만든_프로필이_바로_기동_가능하다:
+class TestCreatedProfileCanStartImmediately:
     """Broke once: the default work root sat inside $HOME, so preflight rejected a fresh
     install.
     """
 
-    def test_필수값을_채우면_preflight_가_통과한다(self, tmp_path: Path) -> None:
+    def test_preflight_passes_when_required_values_are_filled(self, tmp_path: Path) -> None:
         profile_dir = tmp_path / "profiles"
         # conftest repoints HOME at tmp_path, so the work root must sit outside tmp_path.
         work_root = tmp_path.parent / f"{tmp_path.name}-init-work"
@@ -106,38 +106,38 @@ class Test만든_프로필이_바로_기동_가능하다:
 
         # Fill only what the skeleton left blank; overriding work_root here would stop this
         # test from exercising the skeleton's own default.
-        경로 = profile_dir / "example.json"
-        data = json.loads(경로.read_text(encoding="utf-8"))
+        path = profile_dir / "example.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
         data["primary_engine"]["model"] = "m"
         data["primary_engine"]["binary"] = "python3"
         data["owner_user_id"] = "U1"
         data["troubleshoot_channel"] = "C1"
-        경로.write_text(json.dumps(data), encoding="utf-8")
+        path.write_text(json.dumps(data), encoding="utf-8")
 
         out = io.StringIO()
-        결과 = SlackCliAgent().run(
+        result = SlackCliAgent().run(
             ["preflight", "--profile", "example", "--profile-dir", str(profile_dir)], stdout=out
         )
-        assert 결과 == 0, out.getvalue()
+        assert result == 0, out.getvalue()
 
-    def test_작업_자리를_실제로_만든다(self, tmp_path: Path) -> None:
+    def test_actually_makes_job_slot(self, tmp_path: Path) -> None:
         """Writing the path without creating it makes preflight fail on a missing work root."""
         work_root = tmp_path.parent / f"{tmp_path.name}-init-work2"
         run_init(tmp_path / "profiles", tmp_path / "state", work_root=work_root)
         assert work_root.is_dir()
 
-    def test_기본_작업_자리는_홈_밖이다(self, tmp_path: Path) -> None:
+    def test_default_job_slot_is_outside_home(self, tmp_path: Path) -> None:
         """The no-argument path is the default; inside $HOME it blocks a fresh install."""
         profile_dir = tmp_path / "profiles"
         run_init(profile_dir, tmp_path / "state")
         data = json.loads((profile_dir / "example.json").read_text(encoding="utf-8"))
-        적힌곳 = Path(data["work_root"]).expanduser()
-        assert not 적힌곳.is_relative_to(Path.home()), 적힌곳
+        written_place = Path(data["work_root"]).expanduser()
+        assert not written_place.is_relative_to(Path.home()), written_place
 
 
-class Test배포_견본:
-    def test_견본의_작업_자리가_홈_밖이다(self) -> None:
+class TestDeploymentSample:
+    def test_sample_job_slot_is_outside_home(self) -> None:
         """Installs that copy the sample profile must honour the same contract."""
-        견본 = Path(__file__).resolve().parents[2] / "profiles" / "example.example.json"
-        적힌곳 = Path(json.loads(견본.read_text(encoding="utf-8"))["work_root"]).expanduser()
-        assert not 적힌곳.is_relative_to(Path.home()), 적힌곳
+        sample = Path(__file__).resolve().parents[2] / "profiles" / "example.example.json"
+        written_place = Path(json.loads(sample.read_text(encoding="utf-8"))["work_root"]).expanduser()
+        assert not written_place.is_relative_to(Path.home()), written_place

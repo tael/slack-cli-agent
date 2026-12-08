@@ -16,241 +16,245 @@ from slack_cli_agent.engine.gemini import GeminiEngine
 from slack_cli_agent.engine.tool_selection import ToolSelection
 
 
-class Test바이트를_센다:
-    def test_utf8_바이트로_센다(self, tmp_path: Path) -> None:
-        엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
-        발자국 = 엔진.footprint_for(request(prompt="한글", system_prompt="지침"))
-        assert 발자국.user_prompt_bytes == 6
-        assert 발자국.instruction_bytes == 6
+class TestCountsBytes:
+    def test_counts_in_utf8_bytes(self, tmp_path: Path) -> None:
+        engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
+        footprint = engine.footprint_for(request(prompt="한글", system_prompt="지침"))
+        assert footprint.user_prompt_bytes == 6
+        assert footprint.instruction_bytes == 6
 
-    def test_총량은_지침과_본문과_어댑터_추가분의_합이다(self, tmp_path: Path) -> None:
-        엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        발자국 = 엔진.footprint_for(request(prompt="본문", system_prompt="지침"))
-        assert 발자국.total_bytes == (
-            발자국.instruction_bytes + 발자국.user_prompt_bytes + 발자국.adapter_added_bytes
+    def test_total_volume_is_sum_of_guideline_body_and_adapter_additions(self, tmp_path: Path) -> None:
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        footprint = engine.footprint_for(request(prompt="본문", system_prompt="지침"))
+        assert footprint.total_bytes == (
+            footprint.instruction_bytes + footprint.user_prompt_bytes + footprint.adapter_added_bytes
         )
 
 
-class Test전달_방식을_선언한다:
-    def test_claude_는_지침을_따로_보낸다(self, tmp_path: Path) -> None:
-        엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
-        발자국 = 엔진.footprint_for(request(resume=True, session_id="s1"))
-        assert 발자국.instruction_transport == INSTRUCTION_TRANSPORT_NATIVE
-        assert 발자국.instruction_replayed_on_resume is False
+class TestDeclaresDeliveryMethod:
+    def test_claude_sends_guideline_separately(self, tmp_path: Path) -> None:
+        engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
+        footprint = engine.footprint_for(request(resume=True, session_id="s1"))
+        assert footprint.instruction_transport == INSTRUCTION_TRANSPORT_NATIVE
+        assert footprint.instruction_replayed_on_resume is False
 
-    def test_codex_신규턴은_지침을_따로_보낸다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        발자국 = 엔진.footprint_for(request(resume=False))
-        assert 발자국.instruction_transport == INSTRUCTION_TRANSPORT_NATIVE
-        assert 발자국.instruction_replayed_on_resume is False
+    def test_codex_new_turn_sends_guideline_separately(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        footprint = engine.footprint_for(request(resume=False))
+        assert footprint.instruction_transport == INSTRUCTION_TRANSPORT_NATIVE
+        assert footprint.instruction_replayed_on_resume is False
 
-    def test_codex_재개턴은_지침이_본문에_섞인다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        발자국 = 엔진.footprint_for(request(resume=True, session_id="s1"))
-        assert 발자국.instruction_transport == INSTRUCTION_TRANSPORT_USER_PROMPT
-        assert 발자국.instruction_replayed_on_resume is True
+    def test_codex_resumption_turn_mixes_guideline_into_body(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        footprint = engine.footprint_for(request(resume=True, session_id="s1"))
+        assert footprint.instruction_transport == INSTRUCTION_TRANSPORT_USER_PROMPT
+        assert footprint.instruction_replayed_on_resume is True
 
-    def test_gemini_는_언제나_본문에_섞는다(self, tmp_path: Path) -> None:
-        엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        신규 = 엔진.footprint_for(request(resume=False))
-        재개 = 엔진.footprint_for(request(resume=True, session_id="s1"))
-        assert 신규.instruction_transport == INSTRUCTION_TRANSPORT_USER_PROMPT
-        assert 신규.instruction_replayed_on_resume is False
-        assert 재개.instruction_replayed_on_resume is True
+    def test_gemini_always_mixes_into_body(self, tmp_path: Path) -> None:
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        newcomer = engine.footprint_for(request(resume=False))
+        resumption = engine.footprint_for(request(resume=True, session_id="s1"))
+        assert newcomer.instruction_transport == INSTRUCTION_TRANSPORT_USER_PROMPT
+        assert newcomer.instruction_replayed_on_resume is False
+        assert resumption.instruction_replayed_on_resume is True
 
 
-class Test모든_엔진이_선언한다:
-    def test_선언_누락은_계약_위반이다(self, tmp_path: Path) -> None:
-        만들기: list[tuple[Any, Any]] = [
+class TestAllEnginesDeclare:
+    def test_missing_declaration_is_a_contract_violation(self, tmp_path: Path) -> None:
+        building: list[tuple[Any, Any]] = [
             (ClaudeEngine, claude_profile), (CodexEngine, codex_profile), (GeminiEngine, gemini_profile),
         ]
-        for 종류, 프로필 in 만들기:
-            발자국 = 종류(프로필(tmp_path), SETTINGS).footprint_for(request())
-            assert 발자국.instruction_transport in (
+        for category, profile in building:
+            footprint = category(profile(tmp_path), SETTINGS).footprint_for(request())
+            assert footprint.instruction_transport in (
                 INSTRUCTION_TRANSPORT_NATIVE, INSTRUCTION_TRANSPORT_USER_PROMPT,
             )
 
 
-class Test감사에_남는다:
-    def _돌린다(self, tmp_path: Path, 감사: Any, **요청: Any) -> None:
-        from test_engine import FakeCompleted, RecordingEngine, 통과정책
+class TestLeavesAuditTrail:
+    def _runs(self, tmp_path: Path, audit: Any, **turn_request: Any) -> None:
+        from test_engine import FakeCompleted, RecordingEngine, pass_policy
 
         from slack_cli_agent.engine.runner import EngineRunner
 
-        엔진 = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
-            audit=감사,
-        ).run(엔진, request(**요청))
+            environment_policy=pass_policy(),
+            audit=audit,
+        ).run(engine, request(**turn_request))
 
-    def test_크기와_전달방식이_기록된다(self, tmp_path: Path) -> None:
-        from test_engine_capability import _감사
+    def test_size_and_delivery_method_are_recorded(self, tmp_path: Path) -> None:
+        from test_engine_capability import _audit
 
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사, prompt="본문", system_prompt="지침", request_id="req-1")
-        종류 = [kind for kind, _ in 감사.기록]
-        assert "payload" in 종류
-        필드 = next(f for kind, f in 감사.기록 if kind == "payload")
-        assert 필드["user_prompt_bytes"] == 6
-        assert 필드["instruction_transport"] == INSTRUCTION_TRANSPORT_NATIVE
-        assert 필드["request_id"] == "req-1"
+        audit = _audit()
+        self._runs(tmp_path, audit, prompt="본문", system_prompt="지침", request_id="req-1")
+        category = [kind for kind, _ in audit.audit_records]
+        assert "payload" in category
+        field = next(f for kind, f in audit.audit_records if kind == "payload")
+        assert field["user_prompt_bytes"] == 6
+        assert field["instruction_transport"] == INSTRUCTION_TRANSPORT_NATIVE
+        assert field["request_id"] == "req-1"
 
-    def test_프롬프트_원문은_안_남긴다(self, tmp_path: Path) -> None:
-        from test_engine_capability import _감사
+    def test_does_not_keep_the_original_prompt_text(self, tmp_path: Path) -> None:
+        from test_engine_capability import _audit
 
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사, prompt="비밀본문", system_prompt="비밀지침")
-        직렬 = repr(감사.기록)
-        assert "비밀본문" not in 직렬
-        assert "비밀지침" not in 직렬
+        audit = _audit()
+        self._runs(tmp_path, audit, prompt="비밀본문", system_prompt="비밀지침")
+        serial = repr(audit.audit_records)
+        assert "비밀본문" not in serial
+        assert "비밀지침" not in serial
 
-    def test_권한_등급이_같은_행에_남는다(self, tmp_path: Path) -> None:
-        from test_engine_capability import _감사
+    def test_permission_grade_stays_in_same_row(self, tmp_path: Path) -> None:
+        from test_engine_capability import _audit
 
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사, request_id="req-t", turn_tier="owner")
-        필드 = next(f for kind, f in 감사.기록 if kind == "payload")
-        assert 필드["tier"] == "owner"
+        audit = _audit()
+        self._runs(tmp_path, audit, request_id="req-t", turn_tier="owner")
+        field = next(f for kind, f in audit.audit_records if kind == "payload")
+        assert field["tier"] == "owner"
 
 
-class Test선언은_실제_명령과_맞는다:
-    def _모델이_읽는_바이트(self, cmd: list[str], *, 값을_가진_플래그: tuple[str, ...]) -> int:
+class TestDeclarationMatchesActualCommand:
+    def _bytes_model_reads(self, cmd: list[str], *, flag_with_value: tuple[str, ...]) -> int:
         """Sum only the argv text passed verbatim to the model; the CLI strips flag names and
         TOML quotes. Flag names vary per engine because claude's -p takes no value."""
-        보낸것 = ""
+        sent_item = ""
         for i, tok in enumerate(cmd):
-            if tok in 값을_가진_플래그:
-                보낸것 += cmd[i + 1]
+            if tok in flag_with_value:
+                sent_item += cmd[i + 1]
             elif tok.startswith("developer_instructions="):
-                보낸것 += tomllib.loads(tok)["developer_instructions"]
+                sent_item += tomllib.loads(tok)["developer_instructions"]
             elif tok == "--":
-                보낸것 += cmd[i + 1]
-        return len(보낸것.encode("utf-8"))
+                sent_item += cmd[i + 1]
+        return len(sent_item.encode("utf-8"))
 
-    def test_claude_합계가_실제_명령과_같다(self, tmp_path: Path) -> None:
-        엔진, 플래그 = ClaudeEngine(claude_profile(tmp_path), SETTINGS), ("--append-system-prompt",)
-        요청 = request(
+    def test_claude_sum_equals_actual_command(self, tmp_path: Path) -> None:
+        engine, flag = ClaudeEngine(claude_profile(tmp_path), SETTINGS), ("--append-system-prompt",)
+        turn_request = request(
             system_prompt="지침", prompt="본문", session_id="s1", readable_dirs=(tmp_path,),
         )
-        발자국 = 엔진.footprint_for(요청)
-        assert 발자국.total_bytes == self._모델이_읽는_바이트(엔진.build_command(요청), 값을_가진_플래그=플래그)
+        footprint = engine.footprint_for(turn_request)
+        model_reads = self._bytes_model_reads(engine.build_command(turn_request), flag_with_value=flag)
+        assert footprint.total_bytes == model_reads
 
-    def test_codex_신규턴_합계가_실제_명령과_같다(self, tmp_path: Path) -> None:
-        엔진, 플래그 = CodexEngine(codex_profile(tmp_path), SETTINGS), ()
-        요청 = request(resume=False, system_prompt="지침", prompt="본문", readable_dirs=(tmp_path,))
-        발자국 = 엔진.footprint_for(요청)
-        assert 발자국.total_bytes == self._모델이_읽는_바이트(엔진.build_command(요청), 값을_가진_플래그=플래그)
+    def test_codex_new_turn_sum_equals_actual_command(self, tmp_path: Path) -> None:
+        engine, flag = CodexEngine(codex_profile(tmp_path), SETTINGS), ()
+        turn_request = request(resume=False, system_prompt="지침", prompt="본문", readable_dirs=(tmp_path,))
+        footprint = engine.footprint_for(turn_request)
+        model_reads = self._bytes_model_reads(engine.build_command(turn_request), flag_with_value=flag)
+        assert footprint.total_bytes == model_reads
 
-    def test_codex_신규턴은_지침이_없어도_경로_안내를_보낸다(self, tmp_path: Path) -> None:
+    def test_codex_new_turn_sends_path_guidance_even_without_guideline(self, tmp_path: Path) -> None:
         """A review path opens the session with empty instructions; codex has no --add-dir,
         so the read-path notice is the only way to tell it where to read."""
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        요청 = request(resume=False, system_prompt="", readable_dirs=(tmp_path,))
-        cmd = 엔진.build_command(요청)
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        turn_request = request(resume=False, system_prompt="", readable_dirs=(tmp_path,))
+        cmd = engine.build_command(turn_request)
         assert any(tok.startswith("developer_instructions=") for tok in cmd)
-        assert 엔진.footprint_for(요청).adapter_added_bytes > 0
-        assert 엔진.footprint_for(요청).total_bytes == self._모델이_읽는_바이트(cmd, 값을_가진_플래그=())
+        assert engine.footprint_for(turn_request).adapter_added_bytes > 0
+        assert engine.footprint_for(turn_request).total_bytes == self._bytes_model_reads(cmd, flag_with_value=())
 
-    def test_codex_신규턴은_알릴_것이_없으면_안_보낸다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        요청 = request(
+    def test_codex_new_turn_sends_nothing_when_nothing_to_report(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        turn_request = request(
             resume=False, system_prompt="", readable_dirs=(),
             tools=ToolSelection.unrestricted(),
         )
-        cmd = 엔진.build_command(요청)
+        cmd = engine.build_command(turn_request)
         assert not any(tok.startswith("developer_instructions=") for tok in cmd)
-        assert 엔진.footprint_for(요청).adapter_added_bytes == 0
-        assert 엔진.footprint_for(요청).total_bytes == self._모델이_읽는_바이트(cmd, 값을_가진_플래그=())
+        assert engine.footprint_for(turn_request).adapter_added_bytes == 0
+        assert engine.footprint_for(turn_request).total_bytes == self._bytes_model_reads(cmd, flag_with_value=())
 
-    def test_codex_재개턴_합계가_실제_명령과_같다(self, tmp_path: Path) -> None:
-        엔진, 플래그 = CodexEngine(codex_profile(tmp_path), SETTINGS), ()
-        요청 = request(
+    def test_codex_resumption_turn_sum_equals_actual_command(self, tmp_path: Path) -> None:
+        engine, flag = CodexEngine(codex_profile(tmp_path), SETTINGS), ()
+        turn_request = request(
             resume=True, session_id="s1", system_prompt="지침", prompt="본문",
             readable_dirs=(tmp_path,),
         )
-        발자국 = 엔진.footprint_for(요청)
-        assert 발자국.total_bytes == self._모델이_읽는_바이트(엔진.build_command(요청), 값을_가진_플래그=플래그)
+        footprint = engine.footprint_for(turn_request)
+        model_reads = self._bytes_model_reads(engine.build_command(turn_request), flag_with_value=flag)
+        assert footprint.total_bytes == model_reads
 
-    def test_gemini_합계가_실제_명령과_같다(self, tmp_path: Path) -> None:
-        엔진, 플래그 = GeminiEngine(gemini_profile(tmp_path), SETTINGS), ("-p",)
-        요청 = request(system_prompt="지침", prompt="본문", readable_dirs=(tmp_path,))
-        발자국 = 엔진.footprint_for(요청)
-        assert 발자국.total_bytes == self._모델이_읽는_바이트(엔진.build_command(요청), 값을_가진_플래그=플래그)
+    def test_gemini_total_equals_the_actual_command(self, tmp_path: Path) -> None:
+        engine, flag = GeminiEngine(gemini_profile(tmp_path), SETTINGS), ("-p",)
+        turn_request = request(system_prompt="지침", prompt="본문", readable_dirs=(tmp_path,))
+        footprint = engine.footprint_for(turn_request)
+        model_reads = self._bytes_model_reads(engine.build_command(turn_request), flag_with_value=flag)
+        assert footprint.total_bytes == model_reads
 
 
-class Test안_보낸_요청은_안_센다:
-    def test_차단된_요청은_전송량을_남기지_않는다(self, tmp_path: Path) -> None:
-        from test_engine import FakeCompleted, 통과정책
-        from test_engine_capability import _감사, _준비기록엔진
+class TestUnsentRequestsNotCounted:
+    def test_a_blocked_request_leaves_no_transfer_volume(self, tmp_path: Path) -> None:
+        from test_engine import FakeCompleted, pass_policy
+        from test_engine_capability import _audit, _prepared_record_engine
 
         from slack_cli_agent.engine.capability import ExecutionRequirements, ToolRestriction
         from slack_cli_agent.engine.runner import EngineRunner
 
-        감사 = _감사()
-        응답 = EngineRunner(
+        audit = _audit()
+        response = EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
-            audit=감사,
+            environment_policy=pass_policy(),
+            audit=audit,
         ).run(
-            _준비기록엔진(claude_profile(tmp_path), SETTINGS),
+            _prepared_record_engine(claude_profile(tmp_path), SETTINGS),
             request(requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             )),
         )
-        assert 응답.ok is False
-        assert [kind for kind, _ in 감사.기록] == ["capability"]
+        assert response.ok is False
+        assert [kind for kind, _ in audit.audit_records] == ["capability"]
 
 
-class Test예산_보고가_전송량_기록에_실린다:
-    def test_요청이_실어온_값이_그대로_남는다(self, tmp_path: Path) -> None:
-        from test_engine import FakeCompleted, 통과정책
-        from test_engine_capability import _감사, _준비기록엔진
+class TestBudgetReportIncludedInPayloadRecord:
+    def test_value_carried_by_request_remains_as_is(self, tmp_path: Path) -> None:
+        from test_engine import FakeCompleted, pass_policy
+        from test_engine_capability import _audit, _prepared_record_engine
 
         from slack_cli_agent.engine.runner import EngineRunner
 
-        감사 = _감사()
+        audit = _audit()
         EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
-            audit=감사,
+            environment_policy=pass_policy(),
+            audit=audit,
         ).run(
-            _준비기록엔진(claude_profile(tmp_path), SETTINGS),
+            _prepared_record_engine(claude_profile(tmp_path), SETTINGS),
             request(
                 prompt="본문", system_prompt="지침", session_id="s1",
                 budget_report={"budget_limited": True, "omitted_document_count": 2},
             ),
         )
-        필드 = next(f for kind, f in 감사.기록 if kind == "payload")
-        assert 필드["budget_limited"] is True
-        assert 필드["omitted_document_count"] == 2
+        field = next(f for kind, f in audit.audit_records if kind == "payload")
+        assert field["budget_limited"] is True
+        assert field["omitted_document_count"] == 2
 
-    def test_값이_없으면_필드도_안_남는다(self, tmp_path: Path) -> None:
-        from test_engine import FakeCompleted, 통과정책
-        from test_engine_capability import _감사, _준비기록엔진
+    def test_a_missing_value_leaves_no_field_either(self, tmp_path: Path) -> None:
+        from test_engine import FakeCompleted, pass_policy
+        from test_engine_capability import _audit, _prepared_record_engine
 
         from slack_cli_agent.engine.runner import EngineRunner
 
-        감사 = _감사()
+        audit = _audit()
         EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
-            audit=감사,
+            environment_policy=pass_policy(),
+            audit=audit,
         ).run(
-            _준비기록엔진(claude_profile(tmp_path), SETTINGS),
+            _prepared_record_engine(claude_profile(tmp_path), SETTINGS),
             request(prompt="본문", system_prompt="지침", session_id="s1"),
         )
-        필드 = next(f for kind, f in 감사.기록 if kind == "payload")
-        assert "budget_limited" not in 필드
+        field = next(f for kind, f in audit.audit_records if kind == "payload")
+        assert "budget_limited" not in field

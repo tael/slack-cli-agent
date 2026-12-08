@@ -34,7 +34,7 @@ def result_event(**overrides: object) -> dict[str, object]:
     return event
 
 
-def test_이벤트_배열에서_result_를_읽는다() -> None:
+def test_reads_result_from_event_array() -> None:
     stdout = json.dumps([
         {"type": "system", "subtype": "init", "session_id": "sess-abc", "model": "claude-opus-5"},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "2입니다."}]}},
@@ -49,7 +49,7 @@ def test_이벤트_배열에서_result_를_읽는다() -> None:
     assert response.turns == 1
 
 
-def test_이벤트_배열의_실패도_읽는다() -> None:
+def test_reads_failure_in_event_array_too() -> None:
     stdout = json.dumps([
         {"type": "system", "subtype": "init"},
         result_event(is_error=True, subtype="error_max_turns", result=""),
@@ -61,14 +61,14 @@ def test_이벤트_배열의_실패도_읽는다() -> None:
     assert response.failure_reason == "is_error"
 
 
-def test_단일_객체도_그대로_읽는다() -> None:
+def test_a_single_object_is_read_as_is() -> None:
     response = engine().parse(json.dumps(result_event(), ensure_ascii=False), "", 0)
 
     assert response.ok
     assert response.body == "2입니다."
 
 
-def test_result_이벤트가_없으면_bad_json() -> None:
+def test_without_result_event_it_is_bad_json() -> None:
     stdout = json.dumps([{"type": "system", "subtype": "init"}], ensure_ascii=False)
 
     response = engine().parse(stdout, "", 0)
@@ -80,7 +80,7 @@ def test_result_이벤트가_없으면_bad_json() -> None:
 HANDOFF = "마메치에게 맡겼습니다.\n[[RECIPIENT:BOT:U0BS6LBPHJ6]]"
 
 
-def test_수신자_표식_답_뒤의_침묵은_앞_답을_최종_답으로_쓴다() -> None:
+def test_silence_after_recipient_marker_answer_uses_earlier_answer_as_final() -> None:
     stdout = json.dumps([
         {"type": "system", "subtype": "init", "session_id": "sess-abc"},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": HANDOFF}]}},
@@ -95,7 +95,7 @@ def test_수신자_표식_답_뒤의_침묵은_앞_답을_최종_답으로_쓴�
     assert response.body == HANDOFF
 
 
-def test_앞_답에_수신자_표식이_없으면_침묵이_그대로_남는다() -> None:
+def test_previous_answer_without_recipient_marker_leaves_silence_as_is() -> None:
     stdout = json.dumps([
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "중간 메모"}]}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "[[침묵]]"}]}},
@@ -105,7 +105,7 @@ def test_앞_답에_수신자_표식이_없으면_침묵이_그대로_남는다(
     assert engine().parse(stdout, "", 0).body == "[[침묵]]"
 
 
-def test_침묵이_아닌_최종_답은_앞_답으로_바뀌지_않는다() -> None:
+def test_non_silent_final_answer_is_not_replaced_by_earlier_answer() -> None:
     stdout = json.dumps([
         {"type": "assistant", "message": {"content": [{"type": "text", "text": HANDOFF}]}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "최종 답"}]}},
@@ -115,7 +115,7 @@ def test_침묵이_아닌_최종_답은_앞_답으로_바뀌지_않는다() -> N
     assert engine().parse(stdout, "", 0).body == "최종 답"
 
 
-def test_앞_답도_침묵이면_침묵이다() -> None:
+def test_previous_answer_silent_means_silent() -> None:
     stdout = json.dumps([
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "[[침묵]]\n[[RECIPIENT:OWNER]]"}]}},
         result_event(result="[[침묵]]"),
@@ -124,7 +124,7 @@ def test_앞_답도_침묵이면_침묵이다() -> None:
     assert engine().parse(stdout, "", 0).body == "[[침묵]]"
 
 
-def test_이벤트_배열로_끝난_실패의_사용_한도도_읽는다() -> None:
+def test_reads_usage_limit_of_failure_ended_as_event_array() -> None:
     """A nonzero exit whose array ends in a 429 result is a usage limit, the
     same as the single-object shape, so the fallback switch happens."""
     stdout = json.dumps([
@@ -137,7 +137,7 @@ def test_이벤트_배열로_끝난_실패의_사용_한도도_읽는다() -> No
     assert response.failure_reason == "usage_limit"
 
 
-def test_stream_json_줄로_끝난_실패도_세션을_건진다() -> None:
+def test_failure_ending_in_a_stream_json_line_also_salvages_the_session() -> None:
     stdout = "\n".join([
         json.dumps({"type": "system", "subtype": "init"}),
         json.dumps(result_event(is_error=True, subtype="error_during_execution", result="")),

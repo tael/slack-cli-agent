@@ -142,14 +142,14 @@ def settings() -> RuntimeSettings:
 
 
 class TestHistoryReader:
-    def test_slack_ts_는_소수_6자리로_고정한다(self, settings: RuntimeSettings) -> None:
+    def test_slack_ts_is_pinned_to_6_decimal_places(self, settings: RuntimeSettings) -> None:
         """A Slack ts carries 6 decimals, so a 7-digit input must be truncated."""
         client = FakeWebClient()
         reader = HistoryReader(client, settings)
         assert reader.slack_ts(1788253544.4080493) == "1788253544.408049"
         assert reader.slack_ts("1788253544.408049") == "1788253544.408049"
 
-    def test_연속_호출_간격이_최소간격보다_짧으면_그만큼_잔다(
+    def test_sleeps_the_shortfall_if_consecutive_call_interval_is_below_minimum(
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
@@ -161,7 +161,7 @@ class TestHistoryReader:
         reader.wait_history_slot()
         assert clock.sleeps == [pytest.approx(1.5)]
 
-    def test_빈_응답이면_재시도하고_그중_한번이라도_차있으면_그것을_돌려준다(
+    def test_retries_on_empty_response_and_returns_the_one_that_was_filled_at_least_once(
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
@@ -171,10 +171,10 @@ class TestHistoryReader:
         reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
         msgs = reader.read_history("C1", "0.000000", 40)
         assert msgs == [{"ts": "1", "text": "hi"}]
-        쉰횟수 = sum(1 for 초 in clock.sleeps if 초 == pytest.approx(settings.history_read_pause_sec))
-        assert 쉰횟수 >= 1
+        idle_times = sum(1 for seconds in clock.sleeps if seconds == pytest.approx(settings.history_read_pause_sec))
+        assert idle_times >= 1
 
-    def test_다_비었는데_구간_안_메시지가_있으면_판정불가_예외를_낸다(
+    def test_raises_an_unjudgeable_exception_if_all_are_empty_but_messages_exist_in_the_span(
         self, settings: RuntimeSettings
     ) -> None:
         """An all-empty windowed read is shaped like a 7-decimal oldest, so unavailability must be explicit."""
@@ -189,7 +189,7 @@ class TestHistoryReader:
             reader.read_history("C1", "100.000000", 40)
         assert len(client.calls) == settings.history_read_tries + 1
 
-    def test_확인조회_최신_메시지가_구간보다_오래되면_빈_목록을_돌려준다(
+    def test_confirmation_lookup_returns_an_empty_list_when_the_latest_message_is_older_than_the_span(
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
@@ -202,7 +202,7 @@ class TestHistoryReader:
         # The confirm read must omit oldest, or the same empty list comes back
         assert "oldest" not in client.calls[-1][1]
 
-    def test_확인조회가_실패하면_판정불가로_남긴다(
+    def test_leaves_it_undecidable_when_confirmation_lookup_fails(
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
@@ -215,7 +215,7 @@ class TestHistoryReader:
             reader.read_history("C1", "0.000000", 40)
         assert len(client.calls) == settings.history_read_tries + 1
 
-    def test_최신글이_창보다_오래됐으면_조용한_채널로_보고_빈_목록을_준다(
+    def test_latest_post_older_than_window_means_quiet_channel_and_gives_empty_list(
         self, settings: RuntimeSettings
     ) -> None:
         """A channel whose latest message predates the window used to be reported as undecidable."""
@@ -228,7 +228,7 @@ class TestHistoryReader:
         assert reader.read_history("C1", "1793615645.000000", 40) == []
         assert "oldest" not in client.calls[-1][1]
 
-    def test_최신글이_창_안인데_비어오면_여전히_판정불가다(
+    def test_latest_post_inside_window_but_empty_result_is_still_undeterminable(
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
@@ -240,7 +240,7 @@ class TestHistoryReader:
         with pytest.raises(HistoryUnavailable):
             reader.read_history("C1", "1793615645.000000", 40)
 
-    def test_창이_한_페이지를_넘으면_최신부터_커서로_이어_읽는다(
+    def test_a_window_over_one_page_continues_reading_by_cursor_from_the_latest(
         self, settings: RuntimeSettings
     ) -> None:
         """With only oldest given, Slack returns the window's oldest page and recent posts are lost."""
@@ -259,7 +259,7 @@ class TestHistoryReader:
         assert first["latest"] == "400.000000" and "cursor" not in first
         assert second["cursor"] == "c2" and second["latest"] == "400.000000"
 
-    def test_페이지_상한에서_멈춘다(self, settings: RuntimeSettings) -> None:
+    def test_stops_at_the_page_upper_bound(self, settings: RuntimeSettings) -> None:
         client = FakeWebClient()
         for i in range(settings.history_max_pages + 2):
             client.queue_history({
@@ -275,30 +275,30 @@ class TestHistoryReader:
 
 
 class TestReactionMarker:
-    def test_add_실패해도_조용히_넘긴다(self) -> None:
+    def test_add_failure_passes_silently(self) -> None:
         client = FakeWebClient()
         client._raise_on_reaction_add.add("eyes")
         marker = ReactionMarker(client)
         marker.mark_processing("C1", "1.0")  # must not raise
         assert client.reaction_add_calls == []
 
-    def test_ReactionPort_를_만족한다(self) -> None:
+    def test_satisfies_reaction_port(self) -> None:
         """Review calls clear_processing through this object, and a missing method only fails at runtime."""
         assert isinstance(ReactionMarker(FakeWebClient()), ReactionPort)
 
-    def test_clear_processing은_눈_표식을_뗀다(self) -> None:
+    def test_clear_processing_removes_eyes_marker(self) -> None:
         client = FakeWebClient()
         marker = ReactionMarker(client)
         marker.clear_processing("C1", "1.0")
         assert client.reaction_remove_calls == [("C1", "1.0", "eyes")]
 
-    def test_clear_waiting은_모래시계_표식을_뗀다(self) -> None:
+    def test_clear_waiting_removes_hourglass_marker(self) -> None:
         client = FakeWebClient()
         marker = ReactionMarker(client)
         marker.clear_waiting("C1", "1.0")
         assert client.reaction_remove_calls == [("C1", "1.0", "hourglass")]
 
-    def test_mark_done은_미완료_표식을_떼고_체크를_단다(self) -> None:
+    def test_mark_done_removes_the_incomplete_marker_and_adds_a_check(self) -> None:
         client = FakeWebClient()
         marker = ReactionMarker(client)
         marker.mark_done("C1", "1.0")
@@ -306,13 +306,13 @@ class TestReactionMarker:
         assert removed == set(STALE_ON_SETTLE)
         assert client.reaction_add_calls == [("C1", "1.0", "white_check_mark")]
 
-    def test_mark_silent은_눈을_떼고_zipper를_단다(self) -> None:
+    def test_mark_silent_removes_eyes_and_adds_zipper(self) -> None:
         client = FakeWebClient()
         marker = ReactionMarker(client)
         marker.mark_silent("C1", "1.0")
         assert client.reaction_add_calls == [("C1", "1.0", SILENT_MARK_EMOJI)]
 
-    def test_mark_resolved_like는_미완료_표식을_전부_떼고_새_표식을_단다(self) -> None:
+    def test_mark_resolved_like_removes_all_incomplete_markers_and_adds_a_new_marker(self) -> None:
         client = FakeWebClient()
         marker = ReactionMarker(client)
         marker.mark_resolved_like("C1", "1.0", "white_check_mark")
@@ -320,7 +320,7 @@ class TestReactionMarker:
         assert removed == set(STALE_ON_SETTLE)
         assert client.reaction_add_calls == [("C1", "1.0", "white_check_mark")]
 
-    def test_already_handled은_완료표식이_있을때만_참이다(self) -> None:
+    def test_already_handled_true_only_with_done_marker(self) -> None:
         marker = ReactionMarker(FakeWebClient())
         done_msg = {"reactions": [{"name": "white_check_mark"}]}
         unfinished_msg = {"reactions": [{"name": "eyes"}]}
@@ -376,7 +376,7 @@ def make_publisher(
     )
 
 
-class 펜스를_가르는_분할기(ContentSplitter):
+class fence_splitting_splitter(ContentSplitter):
     """Cuts at the opening fence so the split is damaged."""
 
     def split_for_blocks(self, text: str, limit: int | None = None) -> list[str]:
@@ -385,7 +385,7 @@ class 펜스를_가르는_분할기(ContentSplitter):
 
 
 class TestMessagePublisher:
-    def test_평문_채널은_mrkdwn으로_낮춰_스레드에_올린다(
+    def test_plain_channel_is_downgraded_to_mrkdwn_and_posted_in_the_thread(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -400,12 +400,12 @@ class TestMessagePublisher:
         assert kwargs["thread_ts"] == "100.0"
         assert "blocks" not in kwargs
 
-    def test_게시_영수증은_스레드_부모가_아니라_올린_메시지_ts_를_담는다(
+    def test_post_receipt_holds_posted_message_ts_not_thread_parent(
         self, settings, markdown, verifier, block_builder
     ) -> None:
         """Storing the parent ts as the reply ts makes a parent-targeted review pick the wrong reply."""
 
-        class 두조각(ContentSplitter):
+        class two_pieces(ContentSplitter):
             def chunk(self, text: str, size: int | None = None) -> list[str]:
                 return ["앞 조각", "뒤 조각"]
 
@@ -413,14 +413,14 @@ class TestMessagePublisher:
         client.queue_post({"ts": "111.000000"})
         client.queue_post({"ts": "222.000000"})
         pub = make_publisher(
-            client, settings, markdown, 두조각(settings, block_builder), verifier, block_builder
+            client, settings, markdown, two_pieces(settings, block_builder), verifier, block_builder
         )
         receipt = pub.post_receipt("C1", "100.0", "본문", rich=False)
         assert receipt is not None
         assert receipt.parent_ts == "100.0"
         assert receipt.message_ts == ("111.000000", "222.000000")
 
-    def test_게시_영수증은_csv_를_뺀_실제_게시_본문을_담는다(
+    def test_post_receipt_holds_actual_post_body_without_csv(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """Recording the raw body would let a correction revive the csv that was pulled out into a file."""
@@ -432,7 +432,7 @@ class TestMessagePublisher:
         assert "a,b" not in receipt.body
         assert "csv_1.csv" in receipt.body
 
-    def test_DM_게시_영수증의_첫_메시지는_스레드_부모와_같다(
+    def test_dm_post_receipt_first_message_equals_thread_parent(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -443,7 +443,7 @@ class TestMessagePublisher:
         assert receipt.parent_ts == "111.000000"
         assert receipt.message_ts == ("111.000000",)
 
-    def test_스레드_없이_채널에_올리면_첫_조각의_ts_를_돌려준다(
+    def test_posting_to_channel_without_thread_returns_ts_of_first_fragment(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """An empty thread_ts leaves no ts to return and later chunks land at top level, not in a thread."""
@@ -455,7 +455,7 @@ class TestMessagePublisher:
         assert parent_ts == "111.000000"
         assert "thread_ts" not in client.calls[0][1]
 
-    def test_DM은_스레드로_접지_않는다(
+    def test_dm_not_folded_into_thread(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -465,7 +465,7 @@ class TestMessagePublisher:
         _, kwargs = client.calls[0]
         assert "thread_ts" not in kwargs
 
-    def test_flat_채널은_스레드로_접지_않고_채널에_바로_올린다(
+    def test_flat_channel_posts_directly_to_channel_not_folded_into_thread(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -476,7 +476,7 @@ class TestMessagePublisher:
         assert "thread_ts" not in kwargs
         assert parent_ts == "111.000000"
 
-    def test_flat이_아니면_여전히_스레드에_접는다(
+    def test_non_flat_still_folds_into_thread(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -486,7 +486,7 @@ class TestMessagePublisher:
         _, kwargs = client.calls[0]
         assert kwargs["thread_ts"] == "100.0"
 
-    def test_csv_코드블록은_본문대신_BOM_파일로_올린다(
+    def test_csv_code_block_uploaded_as_bom_file_instead_of_body(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -506,7 +506,7 @@ class TestMessagePublisher:
         assert up["content"].startswith(b"\xef\xbb\xbf")
         assert "이름,수량" in up["content"].decode("utf-8-sig")
 
-    def test_csv가_아닌_코드블록은_본문에_그대로_둔다(
+    def test_non_csv_code_block_left_in_body_as_is(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -515,7 +515,7 @@ class TestMessagePublisher:
         pub.post("C1", "100.0", "코드:\n```python\nprint(1)\n```", rich=False)
         assert not [k for k in client.calls if k[0] == "files_upload_v2"]
 
-    def test_csv_업로드가_실패하면_본문으로_되돌려_올린다(
+    def test_csv_upload_failure_reposts_as_body(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -531,7 +531,7 @@ class TestMessagePublisher:
         reposts = [k for k in client.calls if k[0] == "chat_postMessage"]
         assert any("이름,수량" in (c[1].get("text") or "") for c in reposts)
 
-    def test_리치_채널은_markdown_블록으로_넘긴다(
+    def test_a_rich_channel_hands_over_with_a_markdown_block(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -541,7 +541,7 @@ class TestMessagePublisher:
         _, kwargs = client.calls[0]
         assert kwargs["blocks"][0] == {"type": "markdown", "text": "본문입니다"}
 
-    def test_리치_표기가_거절되면_평문으로_낮춰_재발신한다(
+    def test_when_the_rich_notation_is_rejected_it_is_downgraded_to_plain_text_and_resent(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -559,7 +559,7 @@ class TestMessagePublisher:
         assert second_kwargs["text"] == "본문입니다"
         assert any(a.get("kind") == "blocks_rejected" for a in audit)
 
-    def test_블록_수_한도면_더_잘게_나눠_리치로_다시_보낸다(
+    def test_resends_as_rich_in_smaller_pieces_if_block_count_limit(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """A block-count overflow is a length problem, and downgrading to plain text drops tables and headings."""
@@ -573,14 +573,14 @@ class TestMessagePublisher:
         )
         body = "\n\n".join(f"## 제목{i}\n\n문단{i}" for i in range(40))
         pub.post("C1", "100.0", body, rich=True)
-        재발신 = client.calls[1:]
-        assert len(재발신) >= 2
-        assert all("blocks" in kwargs for _, kwargs in 재발신)
-        보낸_본문 = "".join(kwargs["blocks"][0]["text"] for _, kwargs in 재발신)
-        assert "제목0" in 보낸_본문 and "제목39" in 보낸_본문
+        resend = client.calls[1:]
+        assert len(resend) >= 2
+        assert all("blocks" in kwargs for _, kwargs in resend)
+        sent_body = "".join(kwargs["blocks"][0]["text"] for _, kwargs in resend)
+        assert "제목0" in sent_body and "제목39" in sent_body
         assert any(a.get("kind") == "blocks_resplit" for a in audit)
 
-    def test_더_나눌_수_없으면_평문으로_낮춘다(
+    def test_if_it_cannot_be_split_further_it_falls_back_to_plain_text(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """A single-line body cannot be split further, so retrying rich would loop on the same rejection."""
@@ -591,7 +591,7 @@ class TestMessagePublisher:
         pub.post("C1", "100.0", "한 줄뿐인 본문", rich=True)
         assert "blocks" not in client.calls[-1][1]
 
-    def test_분할_점검_실패를_걸린_줄과_함께_남긴다(
+    def test_split_check_failure_is_recorded_with_offending_line(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """A reason name alone leaves no trace of the markdown, so the offending line is recorded instead."""
@@ -603,15 +603,15 @@ class TestMessagePublisher:
             client, settings, markdown, splitter, verifier, block_builder, audit=audit
         )
         # The real splitter re-attaches table headers and fences, so only the splitter is faked here
-        pub._splitter = 펜스를_가르는_분할기(settings, block_builder)
+        pub._splitter = fence_splitting_splitter(settings, block_builder)
         pub.post("C1", "100.0", "설명\n```python\nprint(1)\n```", rich=True)
-        (기록,) = [a for a in audit if a.get("kind") == "split_broken"]
-        assert 기록["problems"] == ["0번 조각 코드블록 펜스 짝 안 맞음"]
-        (근거,) = 기록["evidence"]
-        assert 근거["line_no"] == 2
-        assert "```python" in 근거["excerpt"]
+        (record,) = [a for a in audit if a.get("kind") == "split_broken"]
+        assert record["problems"] == ["0번 조각 코드블록 펜스 짝 안 맞음"]
+        (grounds,) = record["evidence"]
+        assert grounds["line_no"] == 2
+        assert "```python" in grounds["excerpt"]
 
-    def test_조각_전송_중_실패하면_부분전달_안내를_붙이고_예외를_낸다(
+    def test_a_failure_during_fragment_sending_adds_partial_delivery_guidance_and_raises(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -625,7 +625,7 @@ class TestMessagePublisher:
         notice_kwargs = client.calls[-1][1]
         assert "까지만 전달됐습니다" in notice_kwargs["text"]
 
-    def test_조각이_올라간_뒤_실패는_부분_게시_예외로_구분한다(
+    def test_a_failure_after_fragments_were_posted_is_distinguished_as_a_partial_post_exception(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -634,21 +634,21 @@ class TestMessagePublisher:
         client.queue_post(SlackApiError("some_other_error"))
         client.queue_post({"ts": "2.000000"})
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        with pytest.raises(PartialPostError) as 예외:
+        with pytest.raises(PartialPostError) as exception_raised:
             pub.post("C1", "100.0", long_text, rich=False)
-        assert 예외.value.sent == 1
+        assert exception_raised.value.sent == 1
 
-    def test_첫_조각부터_실패하면_부분_게시가_아니다(
+    def test_failing_from_the_first_fragment_is_not_a_partial_post(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
         client.queue_post(SlackApiError("some_other_error"))
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        with pytest.raises(SlackError) as 예외:
+        with pytest.raises(SlackError) as exception_raised:
             pub.post("C1", "100.0", "짧은 답", rich=False)
-        assert not isinstance(예외.value, PartialPostError)
+        assert not isinstance(exception_raised.value, PartialPostError)
 
-    def test_실행모델_표기는_rich_채널에서만_붙는다(
+    def test_execution_model_notation_is_attached_only_in_rich_channel(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -657,7 +657,7 @@ class TestMessagePublisher:
         out = pub.apply_elapsed_model_line("답변", "claude-opus-5", rich=True)
         assert out == "답변\n> 주 실행모델 : claude-opus-5"
 
-    def test_실행모델_표기는_기존_줄을_지우고_다시_붙인다(
+    def test_execution_model_notation_erases_existing_line_and_reattaches(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -669,11 +669,11 @@ class TestMessagePublisher:
 
 
 
-class Test이모지실패_흔적:
+class TestEmojiFailureTrace:
     """Swallowing every failure makes "the call failed" and "the call never happened" indistinguishable."""
 
     def _marker(self, failing: str):
-        class 실패하는클라이언트:
+        class failing_client:
             def reactions_add(self, **kwargs):
                 if failing == "add":
                     raise RuntimeError("no_reaction")
@@ -682,26 +682,26 @@ class Test이모지실패_흔적:
                 if failing == "remove":
                     raise RuntimeError("no_reaction")
 
-        return ReactionMarker(실패하는클라이언트())
+        return ReactionMarker(failing_client())
 
-    @pytest.mark.parametrize("동작", ["add", "remove"])
-    def test_실패_사유가_기록된다(self, 동작: str, caplog) -> None:
-        marker = self._marker(동작)
+    @pytest.mark.parametrize("behavior", ["add", "remove"])
+    def test_failure_reason_is_recorded(self, behavior: str, caplog) -> None:
+        marker = self._marker(behavior)
         with caplog.at_level(logging.DEBUG, logger="slack_cli_agent.slack.reactions"):
-            getattr(marker, 동작)("C1", "100.0", "mag")
+            getattr(marker, behavior)("C1", "100.0", "mag")
         assert any("no_reaction" in r.getMessage() for r in caplog.records)
 
-    def test_성공하면_아무것도_안_남긴다(self, caplog) -> None:
+    def test_success_leaves_nothing_at_all(self, caplog) -> None:
         marker = self._marker("add")
         with caplog.at_level(logging.DEBUG, logger="slack_cli_agent.slack.reactions"):
             marker.remove("C1", "100.0", "mag")
         assert caplog.records == []
 
 
-class Test빈본문게시:
+class TestEmptyBodyPost:
     """An empty body makes split_for_blocks return nothing, so a silent skip would look like success."""
 
-    def test_리치_채널에서_빈_본문이면_경고를_남기고_안_보낸다(
+    def test_an_empty_body_in_a_rich_channel_leaves_a_warning_and_is_not_sent(
         self, settings, markdown, splitter, verifier, block_builder, caplog
     ) -> None:
         client = FakeWebClient()
@@ -711,7 +711,7 @@ class Test빈본문게시:
         assert client.calls == []
         assert any("빈 본문" in r.getMessage() for r in caplog.records)
 
-    def test_보낼_내용이_있으면_경고가_안_남는다(
+    def test_if_there_is_content_to_send_no_warning_is_left(
         self, settings, markdown, splitter, verifier, block_builder, caplog
     ) -> None:
         client = FakeWebClient()
@@ -722,31 +722,31 @@ class Test빈본문게시:
         assert caplog.records == []
 
 
-class Test메시지갱신:
+class TestMessageUpdate:
     """Update touches a single ts, so a correction that does not fit is rejected instead of truncated."""
 
-    def test_리치_채널은_markdown_블록으로_갱신한다(
+    def test_a_rich_channel_updates_with_a_markdown_block(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        종류 = pub.update("C1", "100.0", "## 제목\n\n본문", rich=True)
-        assert 종류 == ["markdown"]
+        category = pub.update("C1", "100.0", "## 제목\n\n본문", rich=True)
+        assert category == ["markdown"]
         kind, kwargs = client.calls[0]
         assert kind == "chat_update"
         assert kwargs["ts"] == "100.0"
         assert kwargs["blocks"][0]["text"] == "## 제목\n\n본문"
 
-    def test_말미_인용줄은_context_블록으로_내린다(
+    def test_a_closing_quote_line_is_moved_down_into_a_context_block(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """Update must use the same render as post, or a correction changes how the message looks."""
         client = FakeWebClient()
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        종류 = pub.update("C1", "100.0", "본문\n> 주 실행모델 : m", rich=True)
-        assert 종류 == ["markdown", "context"]
+        category = pub.update("C1", "100.0", "본문\n> 주 실행모델 : m", rich=True)
+        assert category == ["markdown", "context"]
 
-    def test_평문_채널은_mrkdwn으로_낮춘다(
+    def test_plain_channel_is_downgraded_to_mrkdwn(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -756,18 +756,18 @@ class Test메시지갱신:
         assert kwargs["text"] == "*굵게*"
         assert "blocks" not in kwargs
 
-    def test_한_메시지에_안_들어가면_갱신하지_않는다(
+    def test_does_not_update_when_it_does_not_fit_in_one_message(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
         pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
-        긴본문 = "\n\n".join(["가" * 3000] * 6)
-        with pytest.raises(SlackError) as 오류:
-            pub.update("C1", "100.0", 긴본문, rich=True)
-        assert "조각" in str(오류.value)
+        long_body = "\n\n".join(["가" * 3000] * 6)
+        with pytest.raises(SlackError) as error:
+            pub.update("C1", "100.0", long_body, rich=True)
+        assert "조각" in str(error.value)
         assert client.calls == []
 
-    def test_빈_교정본은_갱신하지_않는다(
+    def test_does_not_update_empty_corrected_copy(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
@@ -776,15 +776,15 @@ class Test메시지갱신:
             pub.update("C1", "100.0", "   ", rich=True)
         assert client.calls == []
 
-    def test_블록_거부는_평문으로_낮춰_다시_갱신한다(
+    def test_block_rejection_degrades_to_plain_text_and_updates_again(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """Losing the whole correction is worse than landing it without formatting."""
         client = FakeWebClient()
         client.queue_update(SlackApiError("invalid_blocks"))
-        기록: list = []
+        record: list = []
         pub = make_publisher(
-            client, settings, markdown, splitter, verifier, block_builder, audit=기록
+            client, settings, markdown, splitter, verifier, block_builder, audit=record
         )
         assert pub.update("C1", "100.0", "**굵게**", rich=True) == []
         kinds = [kind for kind, _ in client.calls]
@@ -792,40 +792,40 @@ class Test메시지갱신:
         _, retry = client.calls[1]
         assert "blocks" not in retry
         assert retry["text"] == "*굵게*"
-        assert [a["kind"] for a in 기록] == ["blocks_rejected"]
+        assert [a["kind"] for a in record] == ["blocks_rejected"]
 
-    def test_평문_갱신도_실패하면_감사에_남기고_예외를_낸다(
+    def test_plain_text_update_failure_also_records_audit_and_exception_raised(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         client = FakeWebClient()
         client.queue_update(SlackApiError("invalid_blocks"))
         client.queue_update(RuntimeError("cant_update_message"))
-        기록: list = []
+        record: list = []
         pub = make_publisher(
-            client, settings, markdown, splitter, verifier, block_builder, audit=기록
+            client, settings, markdown, splitter, verifier, block_builder, audit=record
         )
         with pytest.raises(SlackError):
             pub.update("C1", "100.0", "본문", rich=True)
-        assert [a["kind"] for a in 기록] == ["blocks_rejected", "post_failed"]
-        assert 기록[-1]["error"] == "cant_update_message"
+        assert [a["kind"] for a in record] == ["blocks_rejected", "post_failed"]
+        assert record[-1]["error"] == "cant_update_message"
 
-    def test_갱신_실패는_감사에_남는다(
+    def test_update_failure_is_left_in_audit(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:
         """A silently dropped update makes the review report claim a fix that never landed."""
         client = FakeWebClient()
         client.queue_update(RuntimeError("cant_update_message"))
-        기록: list = []
+        record: list = []
         pub = make_publisher(
-            client, settings, markdown, splitter, verifier, block_builder, audit=기록
+            client, settings, markdown, splitter, verifier, block_builder, audit=record
         )
         with pytest.raises(SlackError):
             pub.update("C1", "100.0", "본문", rich=True)
-        assert 기록 and 기록[0]["error"] == "cant_update_message"
+        assert record and record[0]["error"] == "cant_update_message"
 
 
 class TestSlackGateway:
-    def test_등록한_핸들러_전부에게_이벤트를_분배한다(self) -> None:
+    def test_the_event_is_distributed_to_every_registered_handler(self) -> None:
         gateway = SlackGateway(client=FakeWebClient())
         received: list[tuple[str, Mapping[str, Any]]] = []
         gateway.on("app_mention", lambda e: received.append(("a", e)))
@@ -834,15 +834,15 @@ class TestSlackGateway:
         gateway.dispatch("app_mention", event)
         assert received == [("a", event), ("b", event)]
 
-    def test_등록되지_않은_이벤트타입은_아무_일도_하지_않는다(self) -> None:
+    def test_an_unregistered_event_type_does_nothing(self) -> None:
         """A handler of another type is the observation point; absence of side effects alone proves nothing."""
         gateway = SlackGateway(client=FakeWebClient())
-        받은것: list[Mapping[str, Any]] = []
-        gateway.on("app_mention", 받은것.append)
+        received_item: list[Mapping[str, Any]] = []
+        gateway.on("app_mention", received_item.append)
         gateway.dispatch("reaction_added", {"reaction": "dango"})
-        assert 받은것 == []
+        assert received_item == []
 
-    def test_핸들러_개수를_센다(self) -> None:
+    def test_counts_handlers(self) -> None:
         gateway = SlackGateway(client=FakeWebClient())
         assert gateway.handler_count("message") == 0
         gateway.on("message", lambda e: None)
@@ -850,24 +850,24 @@ class TestSlackGateway:
 
 
 class TestSlackGatewayConnection:
-    def test_events_api_payload_를_이벤트_타입으로_분배한다(self) -> None:
+    def test_events_api_payload_dispatched_by_event_type(self) -> None:
         gateway = SlackGateway(client=FakeWebClient())
         received: list[Mapping[str, Any]] = []
         gateway.on("app_mention", received.append)
         gateway.handle_events_api({"event": {"type": "app_mention", "channel": "C1"}})
         assert received == [{"type": "app_mention", "channel": "C1"}]
 
-    def test_event_가_없는_payload_는_아무_일도_하지_않는다(self) -> None:
+    def test_payload_without_event_does_nothing(self) -> None:
         """The handler on the empty type catches an implementation that dispatches an empty event."""
         gateway = SlackGateway(client=FakeWebClient())
-        받은것: list[Mapping[str, Any]] = []
-        gateway.on("app_mention", 받은것.append)
-        gateway.on("", 받은것.append)
+        received_item: list[Mapping[str, Any]] = []
+        gateway.on("app_mention", received_item.append)
+        gateway.on("", received_item.append)
         gateway.handle_events_api({})
         gateway.handle_events_api({"event": {}})
-        assert 받은것 == []
+        assert received_item == []
 
-    def test_핸들러_예외가_밖으로_나가지_않고_기록된다(
+    def test_handler_exception_is_recorded_without_going_out(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """One failing event must not drop the socket, which would lose every later request."""
@@ -881,17 +881,17 @@ class TestSlackGatewayConnection:
             gateway.handle_events_api({"event": {"type": "message"}})
         assert caplog.records
 
-    def test_앱_멘션은_INFO_로_남긴다(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_app_mention_is_logged_at_info(self, caplog: pytest.LogCaptureFixture) -> None:
         gateway = SlackGateway(client=FakeWebClient())
         with caplog.at_level(logging.INFO):
             gateway.handle_events_api(
                 {"event": {"type": "app_mention", "channel": "C1", "ts": "1.0", "bot_id": "B1"}}
             )
-        기록 = [r for r in caplog.records if r.levelno == logging.INFO and "이벤트 수신" in r.getMessage()]
-        assert len(기록) == 1
-        assert "C1" in 기록[0].getMessage() and "1.0" in 기록[0].getMessage()
+        record = [r for r in caplog.records if r.levelno == logging.INFO and "이벤트 수신" in r.getMessage()]
+        assert len(record) == 1
+        assert "C1" in record[0].getMessage() and "1.0" in record[0].getMessage()
 
-    def test_소유자_message_는_본문_없이_payload_구조만_INFO_로_남긴다(
+    def test_owner_message_logs_only_payload_structure_at_info_without_body(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         gateway = SlackGateway(client=FakeWebClient())
@@ -902,13 +902,13 @@ class TestSlackGatewayConnection:
         }
         with caplog.at_level(logging.INFO):
             gateway.handle_events_api({"event": event, "type": "events_api"})
-        기록 = [r.getMessage() for r in caplog.records if "소유자 이벤트 구조" in r.getMessage()]
-        assert len(기록) == 1
-        assert "client_msg_id=abc-1" in 기록[0] and "team=있음" in 기록[0]
-        assert "user_profile=없음" in 기록[0] and "rich_text" in 기록[0]
-        assert "비밀 본문" not in 기록[0]
+        record = [r.getMessage() for r in caplog.records if "소유자 이벤트 구조" in r.getMessage()]
+        assert len(record) == 1
+        assert "client_msg_id=abc-1" in record[0] and "team=있음" in record[0]
+        assert "user_profile=없음" in record[0] and "rich_text" in record[0]
+        assert "비밀 본문" not in record[0]
 
-    def test_다른_사용자_message_는_구조_로그를_남기지_않는다(
+    def test_another_users_message_leaves_no_structure_log(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         gateway = SlackGateway(client=FakeWebClient())
@@ -916,7 +916,7 @@ class TestSlackGatewayConnection:
             gateway.handle_events_api({"event": {"type": "message", "channel": "C1", "user": "U1"}})
         assert not [r for r in caplog.records if "소유자 이벤트 구조" in r.getMessage()]
 
-    def test_봇_명의_message_는_INFO_사람_message_는_INFO_로_남기지_않는다(
+    def test_bot_authored_message_logged_at_info_human_message_not_logged_at_info(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         gateway = SlackGateway(client=FakeWebClient())
@@ -931,12 +931,12 @@ class TestSlackGatewayConnection:
             )
         assert len([r for r in caplog.records if "이벤트 수신" in r.getMessage()]) == 1
 
-    def test_토큰이_비어_있으면_연결하지_않는다(self) -> None:
+    def test_blank_token_does_not_connect(self) -> None:
         gateway = SlackGateway(client=FakeWebClient())
         with pytest.raises(ConfigError):
             gateway.start("")
 
-    def test_주입한_연결기를_게이트웨이와_토큰으로_부른다(self) -> None:
+    def test_the_injected_connector_is_called_with_the_gateway_and_token(self) -> None:
         seen: list[tuple[object, str]] = []
         gateway = SlackGateway(
             client=FakeWebClient(), connector=lambda gw, token: seen.append((gw, token))
@@ -945,10 +945,10 @@ class TestSlackGatewayConnection:
         assert seen == [(gateway, "xapp-1-token")]
 
 
-class TestSlackGateway연결성공로그:
+class TestSlackGatewayConnectionSuccessLog:
     """Without a success line, a live connection and a dead one look the same in the log."""
 
-    def test_연결되면_워크스페이스와_봇과_프로필이_담긴_로그를_남긴다(
+    def test_on_connection_logs_workspace_bot_and_profile(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         client = FakeWebClient()
@@ -961,7 +961,7 @@ class TestSlackGateway연결성공로그:
             for r in caplog.records
         )
 
-    def test_auth_test가_실패해도_예외_없이_확인_안_됨으로_남는다(
+    def test_auth_test_failure_remains_unconfirmed_without_exception(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         class BrokenClient:
@@ -973,7 +973,7 @@ class TestSlackGateway연결성공로그:
             gateway.log_connected()
         assert any("확인 안 됨" in r.message for r in caplog.records)
 
-    def test_재연결_로그는_최초_연결과_문구가_다르다(
+    def test_reconnection_log_has_different_phrase_from_first_connection(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         client = FakeWebClient()
@@ -986,7 +986,7 @@ class TestSlackGateway연결성공로그:
         assert not any("재연결" in m for m in messages[:1])
         assert any("재연결" in m for m in messages[1:])
 
-    def test_토큰이_로그에_안_남는다(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_token_is_not_left_in_log(self, caplog: pytest.LogCaptureFixture) -> None:
         client = FakeWebClient()
         client.auth_test_response = {"team": "테스트팀", "user": "봇계정"}
         gateway = SlackGateway(client=client)
@@ -995,16 +995,16 @@ class TestSlackGateway연결성공로그:
         assert not any("xoxb-" in r.message or "xapp-" in r.message for r in caplog.records)
 
 
-class Test연결_상태_전환_감지:
+class TestConnectionStateTransitionDetection:
     """Logging every poll of is_connected() would hide the moment the socket actually connects."""
 
-    def test_최초_연결에서_initial을_낸다(self) -> None:
+    def test_initial_connection_emits_initial(self) -> None:
         from slack_cli_agent.slack.gateway import ConnectionEdgeDetector
 
         detector = ConnectionEdgeDetector()
         assert detector.on_poll(True) == "initial"
 
-    def test_연결된_채로_반복_확인해도_다시_안_낸다(self) -> None:
+    def test_does_not_emit_again_when_repeatedly_checked_while_connected(self) -> None:
         from slack_cli_agent.slack.gateway import ConnectionEdgeDetector
 
         detector = ConnectionEdgeDetector()
@@ -1012,7 +1012,7 @@ class Test연결_상태_전환_감지:
         assert detector.on_poll(True) is None
         assert detector.on_poll(True) is None
 
-    def test_끊긴_뒤_다시_붙으면_reconnect를_낸다(self) -> None:
+    def test_emits_reconnect_when_it_attaches_again_after_a_drop(self) -> None:
         from slack_cli_agent.slack.gateway import ConnectionEdgeDetector
 
         detector = ConnectionEdgeDetector()
@@ -1021,7 +1021,7 @@ class Test연결_상태_전환_감지:
         assert detector.on_poll(False) is None
         assert detector.on_poll(True) == "reconnect"
 
-    def test_연결_전에는_아무것도_안_낸다(self) -> None:
+    def test_nothing_is_emitted_before_connection(self) -> None:
         from slack_cli_agent.slack.gateway import ConnectionEdgeDetector
 
         detector = ConnectionEdgeDetector()
@@ -1036,7 +1036,7 @@ def gate() -> ResponseGate:
 
 
 class TestEventListener:
-    def test_app_mention은_항상_컨텍스트를_만든다(self, gate: ResponseGate) -> None:
+    def test_app_mention_always_builds_context(self, gate: ResponseGate) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         event = {"channel": "C1", "user": "U1", "ts": "1.0", "text": "<@U_BOT> 안녕"}
@@ -1045,7 +1045,7 @@ class TestEventListener:
         assert ctx.unaddressed is False
         assert ctx.thread_ts == "1.0"
 
-    def test_언퍼얼_첨부를_컨텍스트에_싣는다(self, gate: ResponseGate) -> None:
+    def test_unfurl_attachment_is_loaded_into_context(self, gate: ResponseGate) -> None:
         """Slack unfurls a pasted link into event['attachments'], the only body for an unreadable channel."""
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
@@ -1057,13 +1057,13 @@ class TestEventListener:
                "attachments": att, "channel_type": "im"}
         assert listener.from_message(msg).unfurl_attachments == tuple(att)
 
-    def test_첨부가_없으면_빈_튜플이다(self, gate: ResponseGate) -> None:
+    def test_no_attachment_gives_empty_tuple(self, gate: ResponseGate) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         event = {"channel": "C1", "user": "U1", "ts": "1.0", "text": "<@U_BOT> 안녕"}
         assert listener.from_app_mention(event).unfurl_attachments == ()
 
-    def test_user_없이_bot_id만_온_멘션은_bots_info로_사용자를_찾는다(
+    def test_mention_with_only_bot_id_and_no_user_finds_the_user_by_bots_info(
         self, gate: ResponseGate
     ) -> None:
         """A bot message posted with chat:write.customize has no user field, so a known bot looks unknown."""
@@ -1081,7 +1081,7 @@ class TestEventListener:
         assert listener.from_app_mention(event).user == "U_CTRL"
         assert [name for name, _ in client.calls] == ["bots_info"]
 
-    def test_bots_info가_실패하면_사용자는_비어_있다(self, gate: ResponseGate) -> None:
+    def test_user_empty_when_bots_info_fails(self, gate: ResponseGate) -> None:
         class FailingClient(FakeWebClient):
             def bots_info(self, **kwargs: Any) -> dict:
                 raise RuntimeError("ratelimited")
@@ -1091,7 +1091,7 @@ class TestEventListener:
         event = {"channel": "C1", "bot_id": "B_CTRL", "ts": "1.0", "text": "<@U_BOT> 봐줘"}
         assert listener.from_app_mention(event).user == ""
 
-    def test_bots_info_일시_실패는_그_자리에서_한_번_더_물어_복원한다(
+    def test_bots_info_transient_failure_asks_once_more_on_the_spot_and_recovers(
         self, gate: ResponseGate
     ) -> None:
         """An empty user drops the leading mention, so the calling bot never sees the reply."""
@@ -1111,7 +1111,7 @@ class TestEventListener:
         assert listener.from_app_mention(event).user == "U_CTRL"
         assert [name for name, _ in client.calls] == ["bots_info", "bots_info"]
 
-    def test_bots_info_연속_실패는_간격을_두고_다시_묻고_성공은_캐시한다(
+    def test_bots_info_consecutive_failures_ask_again_with_interval_and_success_cached(
         self, gate: ResponseGate
     ) -> None:
         """Failures are not cached, but the lookup must not repeat on every event either."""
@@ -1143,7 +1143,7 @@ class TestEventListener:
         assert listener.from_app_mention(event).user == "U_CTRL"
         assert len(client.calls) == 3
 
-    def test_bots_info_실패는_경고_로그로_남긴다(
+    def test_bots_info_failure_left_as_warning_log(
         self, gate: ResponseGate, caplog: pytest.LogCaptureFixture
     ) -> None:
         class FailingClient(FakeWebClient):
@@ -1157,7 +1157,7 @@ class TestEventListener:
             listener.from_app_mention(event)
         assert any("B_CTRL" in r.getMessage() for r in caplog.records)
 
-    def test_DM_메시지는_바로_컨텍스트가_된다(self, gate: ResponseGate) -> None:
+    def test_dm_message_becomes_context_immediately(self, gate: ResponseGate) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         event = {"channel": "D1", "user": "U1", "ts": "1.0", "text": "안녕",
@@ -1166,14 +1166,14 @@ class TestEventListener:
         assert ctx is not None
         assert ctx.is_direct_message is True
 
-    def test_봇_자신의_메시지는_거른다(self, gate: ResponseGate) -> None:
+    def test_filters_bot_own_messages(self, gate: ResponseGate) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         event = {"channel": "D1", "user": "U_BOT", "ts": "1.0", "text": "안녕",
                  "channel_type": "im", "bot_id": "B1"}
         assert listener.from_message(event) is None
 
-    def test_멘션이_있는_채널_메시지는_app_mention이_이미_받으므로_거른다(
+    def test_a_channel_message_with_a_mention_is_filtered_because_app_mention_already_receives_it(
         self, gate: ResponseGate
     ) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
@@ -1182,7 +1182,7 @@ class TestEventListener:
                  "text": "<@U_BOT> 다시 봐줘"}
         assert listener.from_message(event) is None
 
-    def test_등록안된_채널의_스레드_답글은_이름을_불러야만_받는다(
+    def test_a_thread_reply_in_an_unregistered_channel_is_accepted_only_if_the_name_is_called(
         self, gate: ResponseGate
     ) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
@@ -1191,7 +1191,7 @@ class TestEventListener:
                  "text": "고마워"}
         assert listener.from_message(event) is None
 
-    def test_answer_top_level_채널은_멘션없는_최상위글도_받는다(
+    def test_answer_top_level_channel_accepts_top_post_without_mention(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         channels_file = tmp_path / "channels.json"
@@ -1203,7 +1203,7 @@ class TestEventListener:
         assert ctx is not None
         assert ctx.unaddressed is True
 
-    def test_answer_top_level이_꺼진_채널의_최상위글은_거른다(
+    def test_answer_top_level_off_channel_top_post_filtered(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         channels_file = tmp_path / "channels.json"
@@ -1213,7 +1213,7 @@ class TestEventListener:
         event = {"channel": "C1", "user": "U1", "ts": "2.0", "text": "오늘 배포 어떻게 됐어"}
         assert listener.from_message(event) is None
 
-    def test_answer_top_level_채널이라도_자기멘션_최상위글은_app_mention에_맡긴다(
+    def test_answer_top_level_channel_self_mention_top_post_left_to_app_mention(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         channels_file = tmp_path / "channels.json"
@@ -1223,7 +1223,7 @@ class TestEventListener:
         event = {"channel": "C1", "user": "U1", "ts": "2.0", "text": "<@U_BOT> 봐줘"}
         assert listener.from_message(event) is None
 
-    def test_answer_top_level_채널에서_다른봇을_부른_최상위글은_그봇에_맡긴다(
+    def test_answer_top_level_channel_top_post_calling_other_bot_left_to_that_bot(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         channels_file = tmp_path / "channels.json"
@@ -1236,7 +1236,7 @@ class TestEventListener:
         event = {"channel": "C1", "user": "U1", "ts": "2.0", "text": "<@UOTHERBOT> 봐줘"}
         assert listener.from_message(event) is None
 
-    def test_answer_unaddressed가_켜진_채널에서_봇이_낀_스레드의_되물음답은_받는다(
+    def test_answer_unaddressed_on_channel_accepts_reply_to_followup_question_in_bot_thread(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         channels_file = tmp_path / "channels.json"
@@ -1255,7 +1255,7 @@ class TestEventListener:
         assert ctx is not None
         assert ctx.unaddressed is True
 
-    def test_채널에도_보낸_스레드_답글도_봇이_낀_스레드면_받는다(
+    def test_thread_reply_also_sent_to_channel_is_accepted_if_a_bot_is_in_the_thread(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         """Slack tags a reply sent to the channel as well with subtype thread_broadcast."""
@@ -1276,7 +1276,7 @@ class TestEventListener:
         assert ctx.thread_ts == "1.0"
         assert ctx.unaddressed is True
 
-    def test_표식만으로_물은_뒤_온_짧은_승인도_영속_플래그로_받는다(
+    def test_a_short_approval_after_asking_with_only_a_marker_is_also_accepted_as_a_persistent_flag(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         """An [[ASK]]-only question leaves no question wording, so the stored awaiting flag must decide."""
@@ -1304,7 +1304,7 @@ class TestEventListener:
         assert ctx is not None
         assert ctx.unaddressed is True
 
-    def test_영속_플래그가_없으면_질문어휘_없는_짧은_답은_거른다(
+    def test_without_persistence_flag_short_answer_lacking_question_vocabulary_is_filtered(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         """Without an awaiting port, only the live asked_back check applies."""
@@ -1320,7 +1320,7 @@ class TestEventListener:
                  "text": "좋아"}
         assert listener.from_message(event) is None
 
-    def test_봇이_안_낀_스레드는_거른다(self, gate: ResponseGate, tmp_path: Path) -> None:
+    def test_skips_thread_without_bot(self, gate: ResponseGate, tmp_path: Path) -> None:
         channels_file = tmp_path / "channels.json"
         channels_file.write_text(
             '{"C1": {"answer_unaddressed": true}}', encoding="utf-8"
@@ -1333,7 +1333,7 @@ class TestEventListener:
                  "text": "고마워"}
         assert listener.from_message(event) is None
 
-    def test_다른_봇만_말한_스레드는_이봇이_낀_것이_아니다(
+    def test_a_thread_only_other_bots_spoke_in_is_not_one_this_bot_joined(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         """Treating any bot_id as this bot would join threads another bot answered."""
@@ -1349,7 +1349,7 @@ class TestEventListener:
                  "text": "네"}
         assert listener.from_message(event) is None
 
-    def test_이봇의_bot_id_로_말한_스레드는_낀_것이다(
+    def test_thread_spoken_under_this_bots_bot_id_is_one_it_joined(
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         """A message posted by a bot carries bot_id instead of user."""
@@ -1367,7 +1367,7 @@ class TestEventListener:
         assert ctx is not None
         assert ctx.unaddressed is True
 
-    def test_리액션은_대상_이모지와_봇_자신의_답변일_때만_받는다(
+    def test_a_reaction_is_accepted_only_for_the_target_emoji_and_the_bots_own_reply(
         self, gate: ResponseGate
     ) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
@@ -1386,7 +1386,7 @@ class TestEventListener:
         self_reaction = {**good, "user": "U_BOT"}
         assert listener.from_reaction(self_reaction, allowed) is None
 
-    def test_item_user_가_없으면_받지_않는다(self, gate: ResponseGate) -> None:
+    def test_without_item_user_it_is_not_received(self, gate: ResponseGate) -> None:
         """A real reaction_added always carries item_user; accepting events without it fires on any message."""
         registry = ChannelRegistry(Path("/nonexistent.json"))
         client = FakeWebClient()
@@ -1397,7 +1397,7 @@ class TestEventListener:
         assert listener.from_reaction(event, frozenset({POSTMORTEM_EMOJI})) is None
         assert client.calls == []
 
-    def test_신원을_모르면_리액션을_받지_않는다(self, gate: ResponseGate) -> None:
+    def test_does_not_take_reactions_when_identity_unknown(self, gate: ResponseGate) -> None:
         """Without a known identity the item_user check cannot run, so review would fire on others' messages."""
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(
@@ -1417,7 +1417,7 @@ def notices() -> NoticeCatalog:
 
 
 class TestTranscriptBuilder:
-    def test_스레드_기록을_화자표시가_붙은_기록으로_만든다(
+    def test_turns_thread_record_into_record_with_speaker_marks(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         client = FakeWebClient()
@@ -1437,7 +1437,7 @@ class TestTranscriptBuilder:
         assert "테스트봇" in body
         assert "안녕하세요" in body
 
-    def test_파일을_붙여_보낸_말도_기록에_넣는다(
+    def test_speech_sent_with_file_attached_is_also_put_in_record(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         """A message missing from the transcript is invisible to the model."""
@@ -1455,7 +1455,7 @@ class TestTranscriptBuilder:
         body = builder.thread_transcript("C1", "1700000000.000001", before_ts=None)
         assert "이 그림 봐줘" in body
 
-    def test_채널_참여_알림은_기록에_안_넣는다(
+    def test_channel_join_notification_is_not_put_in_the_record(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         client = FakeWebClient()
@@ -1471,7 +1471,7 @@ class TestTranscriptBuilder:
         )
         assert "들어왔습니다" not in builder.thread_transcript("C1", "1700000000.000001", before_ts=None)
 
-    def test_다른_봇의_말은_이봇의_이름으로_적히지_않는다(
+    def test_another_bots_words_are_not_written_under_this_bots_name(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         """Catch-up reuses this speaker check, so a wrong label is not the only consequence."""
@@ -1491,7 +1491,7 @@ class TestTranscriptBuilder:
         assert "테스트봇" not in body
         assert "잠만보" in body
 
-    def test_공지문은_기록에서_제외한다(
+    def test_notice_text_is_excluded_from_record(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         client = FakeWebClient()
@@ -1515,7 +1515,7 @@ class TestTranscriptBuilder:
             identity=fake_identity(),
         )
 
-    def test_with_history는_지난_대화가_없어도_화자_머리를_붙인다(
+    def test_with_history_attaches_the_speaker_head_even_without_past_conversation(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         out = self._builder(settings, notices).with_history(
@@ -1525,7 +1525,7 @@ class TestTranscriptBuilder:
         assert "김철수" in out.splitlines()[0]
         assert out.endswith("지금 말")
 
-    def test_with_history는_지난_대화를_앞에_붙이고_다시_답하지_말라고_못박는다(
+    def test_with_history_prepends_past_conversation_and_nails_down_not_to_answer_again(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         out = self._builder(settings, notices).with_history(
@@ -1537,7 +1537,7 @@ class TestTranscriptBuilder:
         assert out.endswith("지금 말")
         assert out.splitlines()[-2].startswith("[")
 
-    def test_with_history는_짧은_질문을_직전_주제에서_해석하라고_현재_발언_바로_앞에_적는다(
+    def test_with_history_tells_to_read_a_short_question_in_prior_topic_right_before_current_turn(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         out = self._builder(settings, notices).with_history(
@@ -1549,7 +1549,7 @@ class TestTranscriptBuilder:
         assert "맥락을 잡는 데만 쓴다" not in out
         assert "지난 말에는 다시 답하지 않고 지금 질문에만 답한다" in out
 
-    def test_현재_발언_머리는_대화록_줄과_같은_형식이다(
+    def test_current_utterance_head_has_the_same_form_as_a_transcript_line(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         builder = self._builder(settings, notices)
@@ -1558,7 +1558,7 @@ class TestTranscriptBuilder:
         ).splitlines()[0]
         assert re.match(r"^\[\d\d:\d\d:\d\d .+ -> .+\]$", head), head
 
-    def test_with_history는_머리없는_문자열을_거부한다(
+    def test_with_history_rejects_a_string_without_a_head(
         self, settings: RuntimeSettings, notices: NoticeCatalog
     ) -> None:
         # A bare body used to pass straight through.
@@ -1569,7 +1569,7 @@ class TestTranscriptBuilder:
 
 
 class TestAttachmentStore:
-    def test_첨부를_내려받아_저장한다(self, tmp_path: Path) -> None:
+    def test_downloads_and_saves_the_attachment(self, tmp_path: Path) -> None:
         attach_dir = tmp_path / "attach"
 
         def downloader(url: str, token: str) -> DownloadResult:
@@ -1588,7 +1588,7 @@ class TestAttachmentStore:
         assert Path(saved[0].path).read_bytes() == b"pngdata"
         assert saved[0].name == "photo.png"
 
-    def test_토큰이_없으면_건너뛴다(self, tmp_path: Path) -> None:
+    def test_no_token_is_skipped(self, tmp_path: Path) -> None:
         store = AttachmentStore(
             attach_dir=tmp_path / "attach",
             token_provider=lambda: "",
@@ -1597,7 +1597,7 @@ class TestAttachmentStore:
         saved = store.save({"ts": "1", "files": [{"name": "a.png", "url_private_download": "u"}]})
         assert saved == []
 
-    def test_권한없는_로그인화면이_돌아오면_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_when_permissionless_login_screen_returns(self, tmp_path: Path) -> None:
         """An unauthorized download returns 200 with an HTML login page."""
         def downloader(url: str, token: str) -> DownloadResult:
             return DownloadResult(content_type="text/html", data=b"<html>login</html>")
@@ -1610,7 +1610,7 @@ class TestAttachmentStore:
         saved = store.save({"ts": "1", "files": [{"name": "a.png", "url_private_download": "u", "size": 5}]})
         assert saved == []
 
-    def test_상한을_넘는_첨부는_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_attachment_over_upper_bound(self, tmp_path: Path) -> None:
         store = AttachmentStore(
             attach_dir=tmp_path / "attach",
             token_provider=lambda: "xoxb-token",
@@ -1622,7 +1622,7 @@ class TestAttachmentStore:
         ]})
         assert saved == []
 
-    def test_attach_dir이_상대경로여도_local_path는_절대경로다(
+    def test_local_path_absolute_even_if_attach_dir_relative(
         self, tmp_path: Path, monkeypatch
     ) -> None:
         """A relative local_path resolves against the engine cwd, which is the workdir, not the save path."""
@@ -1638,7 +1638,7 @@ class TestAttachmentStore:
         assert len(saved) == 1
         assert Path(saved[0].path).is_absolute()
 
-    def test_저장_실패는_그_파일만_건너뛴다(self, tmp_path: Path) -> None:
+    def test_a_save_failure_skips_only_that_file(self, tmp_path: Path) -> None:
         """One attachment's write failure used to abort the whole channel, since catch-up has no try here."""
         attach_dir = tmp_path / "attach"
         # A file sits where the directory must go, so mkdir really fails
@@ -1655,7 +1655,7 @@ class TestAttachmentStore:
         ]})
         assert saved == []
 
-    def test_cleanup은_보관기한이_지난_파일을_지운다(self, tmp_path: Path) -> None:
+    def test_cleanup_deletes_files_past_retention_period(self, tmp_path: Path) -> None:
         attach_dir = tmp_path / "attach"
         sub = attach_dir / "1700000000.0"
         sub.mkdir(parents=True)
@@ -1671,12 +1671,12 @@ class TestAttachmentStore:
             downloader=lambda url, token: DownloadResult("image/png", b"x"),
             keep_hours=1,
         )
-        지운수 = store.cleanup(now=old_time + 3600 * 2)
+        erased_count = store.cleanup(now=old_time + 3600 * 2)
         assert not old_file.exists()
         assert not sub.exists()
-        assert 지운수 == 1
+        assert erased_count == 1
 
-    def test_cleanup은_지운_건수를_돌려준다(self, tmp_path: Path) -> None:
+    def test_cleanup_returns_deleted_count(self, tmp_path: Path) -> None:
         """Without a count, nothing deleted and never having run look the same in the log."""
         attach_dir = tmp_path / "attach"
         attach_dir.mkdir(parents=True)
@@ -1688,7 +1688,7 @@ class TestAttachmentStore:
         )
         assert store.cleanup(now=1_700_000_000.0) == 0
 
-    def test_cleanup은_실패를_삼키지_않고_기록한다(
+    def test_cleanup_records_failure_without_swallowing(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Passing silently makes a permission failure look like a normal clean run."""
@@ -1697,9 +1697,9 @@ class TestAttachmentStore:
         attach_dir = tmp_path / "attach"
         sub = attach_dir / "1700000000.0"
         sub.mkdir(parents=True)
-        오래된파일 = sub / "old.png"
-        오래된파일.write_bytes(b"x")
-        os.utime(오래된파일, (0, 0))
+        old_file = sub / "old.png"
+        old_file.write_bytes(b"x")
+        os.utime(old_file, (0, 0))
         # unlink fails when the parent directory is not writable
         sub.chmod(0o500)
         store = AttachmentStore(
@@ -1716,7 +1716,7 @@ class TestAttachmentStore:
         assert [r for r in caplog.records if "첨부" in r.getMessage()]
 
 
-class Test완료_표식은_미완료_표식을_전부_지운다:
+class TestCompletionMarkerRemovesAllIncompleteMarkers:
     """Two processes add unfinished marks, so a final mark clearing only one leaves the other behind."""
 
     def _removed(self, method: str) -> set[str]:
@@ -1724,40 +1724,40 @@ class Test완료_표식은_미완료_표식을_전부_지운다:
         getattr(ReactionMarker(client), method)("C1", "1.0")
         return {name for _, _, name in client.reaction_remove_calls}
 
-    def test_mark_done이_모래시계도_지운다(self) -> None:
+    def test_mark_done_also_removes_the_hourglass(self) -> None:
         assert "hourglass" in self._removed("mark_done")
 
-    def test_mark_silent이_모래시계도_지운다(self) -> None:
+    def test_mark_silent_also_removes_the_hourglass(self) -> None:
         assert "hourglass" in self._removed("mark_silent")
 
-    def test_mark_watch가_모래시계도_지운다(self) -> None:
+    def test_mark_watch_also_removes_the_hourglass(self) -> None:
         assert "hourglass" in self._removed("mark_watch")
 
-    def test_실패했던_요청이_성공하면_실패_표식도_지운다(self) -> None:
+    def test_previously_failed_request_clears_failure_marker_when_it_succeeds(self) -> None:
         """A leftover x after a successful retry reads as a failure."""
         assert "x" in self._removed("mark_done")
 
-    def test_mark_failed는_자기가_달_표식을_지우지_않는다(self) -> None:
+    def test_mark_failed_does_not_remove_the_marker_it_adds(self) -> None:
         """x is both an unfinished mark and the failure mark, so it is not removed and re-added."""
         assert self._removed("mark_failed") == {"eyes", "hourglass", WATCH_MARK_EMOJI}
 
 
-class Test감시표식도_정리_대상이다:
+class TestWatchMarkerIsAlsoCleanedUp:
     """The watch mark is an unfinished mark, so removal is centralized instead of left to each caller."""
 
-    def test_완료표식이_감시표식을_뗀다(self) -> None:
+    def test_done_marker_strips_watch_marker(self) -> None:
         client = FakeWebClient()
         ReactionMarker(client).mark_done("C1", "1.0")
         removed = {name for _, _, name in client.reaction_remove_calls}
         assert WATCH_MARK_EMOJI in removed
 
-    def test_실패표식이_감시표식을_뗀다(self) -> None:
+    def test_failure_marker_removes_watch_marker(self) -> None:
         client = FakeWebClient()
         ReactionMarker(client).mark_failed("C1", "1.0")
         removed = {name for _, _, name in client.reaction_remove_calls}
         assert WATCH_MARK_EMOJI in removed
 
-    def test_감시표식을_달_때는_자기를_안_뗀다(self) -> None:
+    def test_when_adding_the_watch_marker_it_does_not_remove_itself(self) -> None:
         """Removing and re-adding the same mark would only spend one more Slack call."""
         client = FakeWebClient()
         ReactionMarker(client).mark_watch("C1", "1.0")
@@ -1765,88 +1765,88 @@ class Test감시표식도_정리_대상이다:
         assert WATCH_MARK_EMOJI not in removed
         assert client.reaction_add_calls == [("C1", "1.0", WATCH_MARK_EMOJI)]
 
-    def test_미완료_판정_집합은_원본_그대로다(self) -> None:
+    def test_the_unfinished_verdict_set_is_the_source_as_is(self) -> None:
         """Widening the recovery-scan set would re-run watch-delegated requests as recovery targets."""
         assert WATCH_MARK_EMOJI not in UNFINISHED_EMOJI
         assert UNFINISHED_EMOJI | {WATCH_MARK_EMOJI} == STALE_ON_SETTLE
 
 
-class Test감시표식_제거_실패는_운영_로그에_남는다:
+class TestWatchMarkerRemovalFailureLeftInOpsLog:
     """Slack also raises no_reaction when the emoji was never there, which is not a removal failure."""
 
-    class 일부실패클라이언트:
-        def __init__(self, 실패이름: str, 사유: str = "ratelimited") -> None:
-            self.실패이름 = 실패이름
-            self.사유 = 사유
+    class partially_failing_client:
+        def __init__(self, failure_name: str, reason: str = "ratelimited") -> None:
+            self.failure_name = failure_name
+            self.reason = reason
             self.removed: list[str] = []
             self.added: list[str] = []
 
         def reactions_remove(self, *, channel: str, timestamp: str, name: str) -> None:
-            if name == self.실패이름:
-                raise RuntimeError(self.사유)
+            if name == self.failure_name:
+                raise RuntimeError(self.reason)
             self.removed.append(name)
 
         def reactions_add(self, *, channel: str, timestamp: str, name: str) -> None:
             self.added.append(name)
 
-    def test_감시표식만_제거_실패하면_경고를_남긴다(self, caplog) -> None:
-        client = self.일부실패클라이언트(WATCH_MARK_EMOJI)
+    def test_failure_removing_only_the_watch_marker_leaves_a_warning(self, caplog) -> None:
+        client = self.partially_failing_client(WATCH_MARK_EMOJI)
         with caplog.at_level(logging.WARNING, logger="slack_cli_agent.slack.reactions"):
             ReactionMarker(client).mark_done("C1", "1.0")
 
         assert client.added == ["white_check_mark"]
-        경고 = [r for r in caplog.records if r.levelno >= logging.WARNING]
-        assert 경고, "감시 표식이 남았는데 운영 로그에 아무 흔적이 없다"
-        assert any(WATCH_MARK_EMOJI in r.getMessage() for r in 경고)
+        warning = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert warning, "감시 표식이 남았는데 운영 로그에 아무 흔적이 없다"
+        assert any(WATCH_MARK_EMOJI in r.getMessage() for r in warning)
 
-    def test_없어서_난_오류는_경고가_아니다(self, caplog) -> None:
+    def test_error_from_absence_is_not_a_warning(self, caplog) -> None:
         """no_reaction means the emoji was never there, so the goal is already met."""
-        client = self.일부실패클라이언트(WATCH_MARK_EMOJI, 사유="no_reaction")
+        client = self.partially_failing_client(WATCH_MARK_EMOJI, reason="no_reaction")
         with caplog.at_level(logging.WARNING, logger="slack_cli_agent.slack.reactions"):
             ReactionMarker(client).mark_done("C1", "1.0")
 
         assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
-    def test_다_지워지면_경고가_없다(self, caplog) -> None:
-        client = self.일부실패클라이언트("없는이름")
+    def test_no_warning_if_all_are_erased(self, caplog) -> None:
+        client = self.partially_failing_client("없는이름")
         with caplog.at_level(logging.WARNING, logger="slack_cli_agent.slack.reactions"):
             ReactionMarker(client).mark_failed("C1", "1.0")
 
         assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
-    def test_remove가_제거_여부를_돌려준다(self) -> None:
+    def test_remove_returns_whether_it_was_removed(self) -> None:
         """Callers cannot retry or warn unless removal reports failure."""
-        client = self.일부실패클라이언트(WATCH_MARK_EMOJI)
+        client = self.partially_failing_client(WATCH_MARK_EMOJI)
         marker = ReactionMarker(client)
         assert marker.remove("C1", "1.0", "eyes") is True
         assert marker.remove("C1", "1.0", WATCH_MARK_EMOJI) is False
 
-    def test_no_reaction이면_제거된_것으로_본다(self) -> None:
-        client = self.일부실패클라이언트(WATCH_MARK_EMOJI, 사유="no_reaction")
+    def test_no_reaction_is_treated_as_removed(self) -> None:
+        client = self.partially_failing_client(WATCH_MARK_EMOJI, reason="no_reaction")
         assert ReactionMarker(client).remove("C1", "1.0", WATCH_MARK_EMOJI) is True
 
 
-class Test제거_한번_실패하면_재시도한다:
+class TestRetriesAfterSingleRemovalFailure:
     """reactions_remove fails transiently under load, and without a retry the stale mark stays forever."""
 
-    class 첫호출만실패클라이언트:
-        def __init__(self, 실패이름: str) -> None:
-            self.실패이름 = 실패이름
+    class first_call_only_failing_client:
+        def __init__(self, failure_name: str) -> None:
+            self.failure_name = failure_name
             self.call_count: dict[str, int] = {}
             self.removed: list[str] = []
             self.added: list[str] = []
 
         def reactions_remove(self, *, channel: str, timestamp: str, name: str) -> None:
             self.call_count[name] = self.call_count.get(name, 0) + 1
-            if name == self.실패이름 and self.call_count[name] == 1:
+            if name == self.failure_name and self.call_count[name] == 1:
                 raise RuntimeError("ratelimited")
             self.removed.append(name)
 
         def reactions_add(self, *, channel: str, timestamp: str, name: str) -> None:
             self.added.append(name)
 
-    def test_일시_실패는_재시도로_지워지고_경고가_없다(self, caplog) -> None:
-        client = self.첫호출만실패클라이언트("eyes")
+    def test_transient_failure_is_erased_by_retry_and_no_warning(self, caplog) -> None:
+        client = self.first_call_only_failing_client("eyes")
         with caplog.at_level(logging.WARNING, logger="slack_cli_agent.slack.reactions"):
             ReactionMarker(client).mark_done("C1", "1.0")
 

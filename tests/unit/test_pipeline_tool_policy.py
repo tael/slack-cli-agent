@@ -7,7 +7,7 @@ from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.engine.tool_selection import ToolAccess
 
 
-def test_일반_사용자는_기본_도구만_받는다() -> None:
+def test_general_user_receives_only_default_tools() -> None:
     policy = ToolPolicy(base_tools=("Read", "Grep"), owner_tools=("Write", "Edit"))
     pipeline, parts = build_pipeline(responses=[ok_response()], tool_policy=policy)
 
@@ -16,7 +16,7 @@ def test_일반_사용자는_기본_도구만_받는다() -> None:
     assert parts["runner"].calls[0].tools.names == ("Read", "Grep")
 
 
-def test_소유자는_소유자_도구까지_받는다() -> None:
+def test_owner_gets_owner_tools_too() -> None:
     policy = ToolPolicy(base_tools=("Read", "Grep"), owner_tools=("Write", "Edit"))
     pipeline, parts = build_pipeline(responses=[ok_response()], tool_policy=policy)
 
@@ -25,7 +25,7 @@ def test_소유자는_소유자_도구까지_받는다() -> None:
     assert parts["runner"].calls[0].tools.names == ("Read", "Grep", "Write", "Edit")
 
 
-def test_채널에서_스킬을_켜면_Skill_이_붙는다() -> None:
+def test_enabling_skills_in_the_channel_attaches_skill() -> None:
     policy = ToolPolicy(base_tools=("Read",))
     pipeline, parts = build_pipeline(
         responses=[ok_response()],
@@ -38,7 +38,7 @@ def test_채널에서_스킬을_켜면_Skill_이_붙는다() -> None:
     assert parts["runner"].calls[0].tools.names == ("Read", "Skill")
 
 
-def test_정책이_없으면_도구_목록이_비어_있다() -> None:
+def test_without_a_policy_the_tool_list_is_empty() -> None:
     pipeline, parts = build_pipeline(responses=[ok_response()])
 
     pipeline.handle(make_ctx(user="U1"))
@@ -46,7 +46,7 @@ def test_정책이_없으면_도구_목록이_비어_있다() -> None:
     assert parts["runner"].calls[0].tools.access is ToolAccess.UNRESTRICTED
 
 
-def test_Application_이_설정의_도구를_정책으로_조립한다(tmp_path) -> None:
+def test_application_assembles_config_tools_into_policy(tmp_path) -> None:
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -67,7 +67,7 @@ def test_Application_이_설정의_도구를_정책으로_조립한다(tmp_path)
     assert app.pipeline().tool_policy is policy
 
 
-def test_Application_이_채널별_사용자_도구를_정책에_연결한다(tmp_path) -> None:
+def test_application_wires_per_channel_user_tools_into_policy(tmp_path) -> None:
     import json
 
     from test_application import FakeSlackClient, write_profile
@@ -90,7 +90,7 @@ def test_Application_이_채널별_사용자_도구를_정책에_연결한다(tm
     assert app.tool_policy().tool_list_for(general) == ("Read", "Bash(ops_ctl.sh:*)")
 
 
-def test_위임_판정에_요청_메시지_ts_가_넘어가고_엔진_요청에_실린다() -> None:
+def test_delegation_verdict_passes_request_message_ts_into_engine_request() -> None:
     from test_pipeline import FakeAccessPolicy
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -120,7 +120,7 @@ def test_위임_판정에_요청_메시지_ts_가_넘어가고_엔진_요청에_
     assert call.tools.names == ("Read", "Write", "mcp__jira__*")
 
 
-def test_위임_턴은_봇_화자이자_operator_로_지침을_조립한다() -> None:
+def test_delegation_turn_assembles_guideline_as_bot_speaker_and_operator() -> None:
     """The controller is a bot account, so it counts as a bot speaker even if the bots_info check fails."""
     from test_pipeline import FakeAccessPolicy
 
@@ -155,7 +155,7 @@ def _controller_access(delegated: bool = False):
     return Controller()
 
 
-def test_컨트롤러_봇은_위임_없이도_일반_사용자와_같은_도구를_받는다() -> None:
+def test_controller_bot_gets_same_tools_as_general_user_without_delegation() -> None:
     """A controller mention without a ledger gets the same tools and operator judgment as a human."""
     policy = ToolPolicy(
         base_tools=("Read",),
@@ -181,7 +181,7 @@ def test_컨트롤러_봇은_위임_없이도_일반_사용자와_같은_도구�
     assert composed.operator is True
 
 
-def test_컨트롤러가_아닌_봇은_여전히_봇_등급이다() -> None:
+def test_non_controller_bot_is_still_bot_grade() -> None:
     policy = ToolPolicy(
         base_tools=("Read",),
         readonly_tools=("Bash(~/wrap/git_read.sh:*)",),

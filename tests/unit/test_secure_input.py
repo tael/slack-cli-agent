@@ -59,7 +59,7 @@ def submit(user: str = OWNER, value: str = SECRET, exp: int = 1600) -> dict[str,
     }
 
 
-def test_소유자_클릭은_모달을_연다() -> None:
+def test_owner_click_opens_modal() -> None:
     service, client, _ = make()
     assert service.handle(click()) is None
     opened = client.named("views_open")
@@ -68,20 +68,20 @@ def test_소유자_클릭은_모달을_연다() -> None:
     assert meta["target"] == "otp" and SECRET not in json.dumps(opened[0])
 
 
-def test_소유자_아닌_클릭은_모달을_열지_않는다() -> None:
+def test_non_owner_click_does_not_open_modal() -> None:
     service, client, _ = make()
     service.handle(click(user="U_OTHER"))
     assert client.named("views_open") == []
 
 
-def test_만료된_클릭은_모달_대신_안내만() -> None:
+def test_an_expired_click_gives_only_guidance_instead_of_a_modal() -> None:
     service, client, _ = make(now=2000.0)
     service.handle(click())
     assert client.named("views_open") == []
     assert client.named("chat_postEphemeral")
 
 
-def test_제출_값은_저장소로만_가고_알림에_없다() -> None:
+def test_the_submitted_value_goes_only_to_the_repository_and_not_to_the_notification() -> None:
     service, client, saved = make()
     assert service.handle(submit()) is None
     assert saved == [("otp", SECRET)]
@@ -89,32 +89,32 @@ def test_제출_값은_저장소로만_가고_알림에_없다() -> None:
     assert client.named("chat_update") and not client.named("chat_postMessage")
 
 
-def test_소유자_아닌_제출은_저장하지_않는다() -> None:
+def test_non_owner_submission_is_not_stored() -> None:
     service, _, saved = make()
     answer = service.handle(submit(user="U_OTHER"))
     assert saved == [] and answer["response_action"] == "errors"
 
 
-def test_만료된_제출은_저장하지_않는다() -> None:
+def test_an_expired_submission_is_not_stored() -> None:
     service, _, saved = make(now=2000.0)
     answer = service.handle(submit())
     assert saved == [] and answer["response_action"] == "errors"
 
 
-def test_빈_값과_여러_줄은_오류로_돌려준다() -> None:
+def test_returns_empty_value_and_multiple_lines_as_error() -> None:
     service, _, saved = make()
     assert service.handle(submit(value=""))["response_action"] == "errors"
     assert service.handle(submit(value="a\nb"))["response_action"] == "errors"
     assert saved == []
 
 
-def test_한글_값도_저장한다() -> None:
+def test_also_stores_korean_text_values() -> None:
     service, _, saved = make()
     assert service.handle(submit(value="비밀번호-테스트")) is None
     assert saved == [("otp", "비밀번호-테스트")]
 
 
-def test_저장_뒤_소유자_명의_멘션_이벤트로_봇을_깨운다() -> None:
+def test_after_saving_the_bot_is_woken_by_a_mention_event_in_the_owners_name() -> None:
     import threading
 
     got: list[dict[str, Any]] = []
@@ -138,7 +138,7 @@ def test_저장_뒤_소유자_명의_멘션_이벤트로_봇을_깨운다() -> N
     assert "bot_id" not in event
 
 
-def test_제출이_실패하면_봇을_깨우지_않는다() -> None:
+def test_a_failed_submission_does_not_wake_the_bot() -> None:
     got: list[Any] = []
     client = FakeClient()
 
@@ -150,7 +150,7 @@ def test_제출이_실패하면_봇을_깨우지_않는다() -> None:
     assert got == []
 
 
-def test_저장_실패는_오류로_돌려주고_값을_로그에_남기지_않는다(caplog) -> None:
+def test_a_save_failure_returns_an_error_and_does_not_log_the_value(caplog) -> None:
     client = FakeClient()
 
     def boom(target: str, value: str) -> None:
@@ -163,20 +163,20 @@ def test_저장_실패는_오류로_돌려주고_값을_로그에_남기지_않�
     assert SECRET not in caplog.text
 
 
-def test_대상_이름_검증() -> None:
+def test_target_name_validation() -> None:
     assert si.valid_target("peagent-google.2fa")
     assert not si.valid_target("a b")
     assert not si.valid_target("../x")
     assert not si.valid_target("")
 
 
-def test_게이트웨이는_핸들러가_없으면_interactive_를_처리하지_않는다() -> None:
+def test_gateway_does_not_handle_interactive_without_handler() -> None:
     gateway = SlackGateway(FakeClient())
     assert not gateway.has_interactive_handler()
     assert gateway.handle_interactive({"type": "block_actions"}) is None
 
 
-def test_게이트웨이는_핸들러_예외를_삼키고_로거를_INFO_로_고정한다(caplog) -> None:
+def test_gateway_swallows_handler_exception_and_pins_logger_to_info(caplog) -> None:
     gateway = SlackGateway(FakeClient())
 
     def bad(payload: Any) -> None:
@@ -188,18 +188,18 @@ def test_게이트웨이는_핸들러_예외를_삼키고_로거를_INFO_로_고
     assert logging.getLogger("slack_sdk").level == logging.INFO
 
 
-def test_기능은_기본으로_꺼져_있다() -> None:
+def test_feature_is_off_by_default() -> None:
     assert RuntimeSettings().secure_input is False
     assert RuntimeSettings().override({"secure_input": True}).secure_input is True
 
 
-def test_요청_문구를_바꿀_수_있다() -> None:
+def test_request_phrase_can_be_changed() -> None:
     blocks = si.request_blocks("otp", 1600.0, prompt="인증문자를 확인하고 입력해 주세요")
     assert "인증문자를 확인하고 입력해 주세요" in blocks[0]["text"]["text"]
     assert "otp" in blocks[0]["text"]["text"]
 
 
-def test_키체인_이름과_알림은_프로필_이름을_쓴다() -> None:
+def test_keychain_name_and_notification_use_profile_name() -> None:
     assert si.keychain_service("otp", "guchipachi") == "guchipachi/otp"
     client = FakeClient()
     service = si.SecureInput(
@@ -210,14 +210,14 @@ def test_키체인_이름과_알림은_프로필_이름을_쓴다() -> None:
     assert "guchipachi/otp" in texts and "shinji" not in texts
 
 
-def test_클릭_수신과_모달_열림을_로그에_남긴다(caplog) -> None:
+def test_click_reception_and_modal_opening_are_left_in_log(caplog) -> None:
     service, _, _ = make()
     with caplog.at_level(logging.INFO, logger="slack_cli_agent.slack.secure_input"):
         service.handle(click())
     assert "보안 입력 버튼 클릭" in caplog.text and "보안 입력 모달 열림 : target=otp" in caplog.text
 
 
-def test_버튼_메시지를_못_바꾸면_새_글로_알린다() -> None:
+def test_if_the_button_message_cannot_be_changed_it_notifies_with_a_new_post() -> None:
     class UpdateFails(FakeClient):
         def chat_update(self, **kwargs: Any) -> dict[str, Any]:
             raise RuntimeError("x")
@@ -239,7 +239,7 @@ def reveal_click(user: str = OWNER, value: str = "login|a@b.c|1600") -> dict[str
     }
 
 
-def test_값_보기는_모달에만_값을_싣고_채팅과_로그에는_남기지_않는다(monkeypatch, caplog) -> None:
+def test_value_viewing_puts_the_value_only_in_the_modal_not_in_chat_or_log(monkeypatch, caplog) -> None:
     monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
     service, client, _ = make()
     with caplog.at_level(logging.DEBUG):
@@ -251,7 +251,7 @@ def test_값_보기는_모달에만_값을_싣고_채팅과_로그에는_남기�
     assert client.named("chat_update")
 
 
-def test_값_보기는_소유자만_열고_만료되면_열지_않는다(monkeypatch) -> None:
+def test_value_viewing_is_opened_only_by_the_owner_and_not_after_expiry(monkeypatch) -> None:
     monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
     service, client, _ = make()
     service.handle(reveal_click(user="U_OTHER"))
@@ -262,7 +262,7 @@ def test_값_보기는_소유자만_열고_만료되면_열지_않는다(monkeyp
     assert client.named("chat_postEphemeral")
 
 
-def test_값_보기_닫기는_저장을_하지_않는다() -> None:
+def test_closing_value_viewing_does_not_save() -> None:
     service, _, saved = make()
     ack = service.handle({
         "type": "view_submission", "user": {"id": OWNER},

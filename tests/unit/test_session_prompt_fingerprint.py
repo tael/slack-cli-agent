@@ -25,8 +25,8 @@ def _manager(store) -> SessionManager:
                           new_session_id=lambda: next(ids))
 
 
-class Test판정:
-    def test_지문이_같으면_이어받는다(self, database) -> None:
+class TestVerdict:
+    def test_the_same_fingerprint_continues(self, database) -> None:
         mgr = _manager(SqliteSessionStore(database))
         first = mgr.resolve(KEY, engine="claude", tier="owner", fingerprint="a")
         again = mgr.resolve(KEY, engine="claude", tier="owner", fingerprint="a")
@@ -34,7 +34,7 @@ class Test판정:
         assert again.session_id == first.session_id
         assert again.reset_reason == ""
 
-    def test_지문이_다르면_새_세션으로_전체_재구성한다(self, database) -> None:
+    def test_a_different_fingerprint_rebuilds_everything_in_a_new_session(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store)
         first = mgr.resolve(KEY, engine="claude", tier="owner", fingerprint="a")
@@ -53,7 +53,7 @@ class Test판정:
                                 created_at=999.0, last_seen_ts="", updated_at=999.0,
                                 tier="owner"))
 
-    def test_지문이_없는_기존_행은_지문을_주는_턴이_이어받지_않는다(self, database) -> None:
+    def test_an_existing_row_without_a_fingerprint_is_not_continued_by_a_turn_that_gives_one(self, database) -> None:
         store = SqliteSessionStore(database)
         self._old_row(store)
         mgr = _manager(store)
@@ -65,19 +65,19 @@ class Test판정:
         assert record is not None and record.prompt_fingerprint == "a"
         assert mgr.resolve(KEY, engine="claude", tier="owner", fingerprint="a").resume is True
 
-    def test_지문을_쓰지_않는_엔진은_기존_행을_이어받는다(self, database) -> None:
+    def test_an_engine_that_does_not_use_the_fingerprint_continues_the_existing_row(self, database) -> None:
         store = SqliteSessionStore(database)
         self._old_row(store)
         decision = _manager(store).resolve(KEY, engine="claude", tier="owner")
         assert decision.resume is True
         assert decision.session_id == "old"
 
-    def test_지문을_주지_않는_호출은_비교하지_않는다(self, database) -> None:
+    def test_a_call_that_gives_no_fingerprint_does_not_compare(self, database) -> None:
         mgr = _manager(SqliteSessionStore(database))
         mgr.resolve(KEY, engine="claude", tier="owner", fingerprint="a")
         assert mgr.resolve(KEY, engine="claude", tier="owner").resume is True
 
-    def test_재시도_reset도_지문을_기록한다(self, database) -> None:
+    def test_retry_reset_also_records_fingerprint(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store)
         mgr.reset(KEY, engine="claude", tier="owner", fingerprint="a")
@@ -85,7 +85,7 @@ class Test판정:
         assert record is not None and record.prompt_fingerprint == "a"
 
 
-class Test지문안정성:
+class Test_fingerprint_stability:
 
     OWNER = Principal(user_id="U_OWNER", channel="C1", trust=TrustLevel.OWNER,
                       is_direct_message=False)
@@ -124,7 +124,7 @@ class Test지문안정성:
         )
         return first, second
 
-    def test_턴마다_바뀌는_값은_지문을_바꾸지_않는다(self, tmp_path: Path) -> None:
+    def test_per_turn_changing_value_does_not_change_fingerprint(self, tmp_path: Path) -> None:
         composer, _prompts, app = self._composer(tmp_path)
         knowledge = app.profile.paths.knowledge
         knowledge.mkdir(parents=True, exist_ok=True)
@@ -137,7 +137,7 @@ class Test지문안정성:
             assert composer.instruction_fingerprint(first) == composer.instruction_fingerprint(second)
         app.close()
 
-    def test_지침_파일을_고치면_지문이_바뀐다(self, tmp_path: Path) -> None:
+    def test_editing_the_guideline_file_changes_the_fingerprint(self, tmp_path: Path) -> None:
         composer, prompts, app = self._composer(tmp_path)
         ctx = self._ctx(self.OWNER, prompt="안녕", thread_ts="1.1")
         before = composer.instruction_fingerprint(ctx)
@@ -147,7 +147,7 @@ class Test지문안정성:
         app.close()
 
     @pytest.mark.parametrize("channel_mode", ["default", "chat"])
-    def test_학습_줄이_늘어도_지문이_같다(self, tmp_path: Path, channel_mode: str) -> None:
+    def test_fingerprint_is_the_same_even_when_learning_lines_grow(self, tmp_path: Path, channel_mode: str) -> None:
         composer, _prompts, app = self._composer(tmp_path)
         knowledge = app.profile.paths.knowledge
         knowledge.mkdir(parents=True, exist_ok=True)
@@ -168,7 +168,7 @@ class Test지문안정성:
         assert composer.instruction_fingerprint(ctx) == before
         app.close()
 
-    def test_학습_줄이_아닌_수정은_잡담_채널에서도_지문을_바꾼다(self, tmp_path: Path) -> None:
+    def test_a_non_learning_line_edit_changes_the_fingerprint_even_in_a_chat_channel(self, tmp_path: Path) -> None:
         composer, _prompts, app = self._composer(tmp_path)
         knowledge = app.profile.paths.knowledge
         knowledge.mkdir(parents=True, exist_ok=True)
@@ -180,7 +180,7 @@ class Test지문안정성:
         assert composer.instruction_fingerprint(ctx) != before
         app.close()
 
-    def test_고정_지식_문서를_고쳐도_지문이_바뀐다(self, tmp_path: Path) -> None:
+    def test_editing_pinned_knowledge_document_changes_fingerprint(self, tmp_path: Path) -> None:
         composer, _prompts, app = self._composer(tmp_path)
         knowledge = app.profile.paths.knowledge
         knowledge.mkdir(parents=True, exist_ok=True)
@@ -204,8 +204,8 @@ class _FingerprintComposer(FakeComposer):
         return self.value
 
 
-class Test파이프라인:
-    def test_지침이_같으면_세션을_이어받는다(self) -> None:
+class TestPipeline:
+    def test_the_same_guideline_continues_the_session(self) -> None:
         composer = _FingerprintComposer()
         pipeline, parts = build_pipeline(
             responses=[ok_response(), ok_response()], composer=composer,
@@ -217,7 +217,7 @@ class Test파이프라인:
         assert second.session_id == "sess-1"
         assert parts["audit"].records[-1]["context_reset"] is False
 
-    def test_지침이_바뀌면_새_세션을_열고_사유를_남긴다(self) -> None:
+    def test_changed_guideline_opens_a_new_session_and_records_the_reason(self) -> None:
         composer = _FingerprintComposer()
         pipeline, parts = build_pipeline(
             responses=[ok_response(), ok_response(session_id="sess-2")], composer=composer,
@@ -234,7 +234,7 @@ class Test파이프라인:
         assert "지침이 바뀌어 새 세션으로 이어 갑니다" in second.prompt
         assert "지침이 바뀌어" not in first.prompt
 
-    def test_지침을_다시_싣는_엔진은_지문을_비교하지_않는다(self) -> None:
+    def test_an_engine_that_reloads_the_guideline_does_not_compare_fingerprints(self) -> None:
         composer = _FingerprintComposer()
         pipeline, parts = build_pipeline(
             responses=[ok_response(), ok_response()], composer=composer,
@@ -246,7 +246,7 @@ class Test파이프라인:
         assert parts["runner"].calls[1].resume is True
         assert composer.fingerprint_contexts == []
 
-    def test_지문용_조립은_참석자와_이름을_조회하지_않는다(self) -> None:
+    def test_assembly_for_the_fingerprint_does_not_look_up_attendees_and_names(self) -> None:
         composer = _FingerprintComposer()
         pipeline, _parts = build_pipeline(responses=[ok_response()], composer=composer)
         pipeline.handle(make_ctx(user="U1", ts="1.1", thread_ts="1.1"))
@@ -255,15 +255,15 @@ class Test파이프라인:
         assert ctx.asker_name == ""
         assert ctx.request_header is True
 
-    def test_지문이_없는_조립기는_비교하지_않는다(self) -> None:
+    def test_an_assembler_without_a_fingerprint_does_not_compare(self) -> None:
         pipeline, parts = build_pipeline(responses=[ok_response(), ok_response()])
         pipeline.handle(make_ctx(user="UOWNER", ts="1.1", thread_ts="1.1"))
         pipeline.handle(make_ctx(user="UOWNER", ts="1.2", thread_ts="1.1"))
         assert parts["runner"].calls[1].resume is True
 
 
-class Test엔진범위:
-    def test_claude_계열만_첫_지침을_유지한다(self) -> None:
+class TestEngineScope:
+    def test_only_claude_family_keeps_first_guideline(self) -> None:
         from slack_cli_agent.engine.claude import ClaudeEngine
         from slack_cli_agent.engine.codex import CodexEngine
         from slack_cli_agent.engine.gemini import GeminiEngine
@@ -272,7 +272,7 @@ class Test엔진범위:
         assert CodexEngine.dedups_resumed_instructions is True
         assert GeminiEngine.dedups_resumed_instructions is True
 
-    def test_대체_엔진은_이번_턴에_쓸_엔진을_따른다(self) -> None:
+    def test_the_alternate_engine_follows_the_engine_to_be_used_this_turn(self) -> None:
         from slack_cli_agent.engine.runner import FallbackEngine
 
         class _Primary:

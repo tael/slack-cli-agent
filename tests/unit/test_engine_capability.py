@@ -41,243 +41,243 @@ def codex_profile(tmp_path: Path, **options: Any) -> Profile:
     return profile_with(primary, tmp_path=tmp_path)
 
 
-class Test축은_따로_본다:
-    def test_세_축이_각각_독립으로_선언된다(self) -> None:
-        보장 = EngineCapabilities(
+class TestAxesLookedAtSeparately:
+    def test_three_axes_are_declared_independently(self) -> None:
+        assurance = EngineCapabilities(
             tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             execution_isolation=ExecutionIsolation.NONE,
             instruction_boundary=InstructionBoundary.NATIVE,
         )
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
-        assert 보장.execution_isolation is ExecutionIsolation.NONE
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+        assert assurance.execution_isolation is ExecutionIsolation.NONE
 
 
-class Test요구와_대조:
-    def _요구(self, **kw: Any) -> ExecutionRequirements:
+class TestComparisonAgainstRequirement:
+    def _requirement(self, **kw: Any) -> ExecutionRequirements:
         return ExecutionRequirements(**kw)
 
-    def test_요구가_없으면_어느_엔진도_통과한다(self) -> None:
-        아무것도 = EngineCapabilities(
+    def test_no_requirement_lets_any_engine_pass(self) -> None:
+        nothing = EngineCapabilities(
             ToolRestriction.NONE, ExecutionIsolation.NONE, InstructionBoundary.UNAVAILABLE
         )
-        assert self._요구().unmet(아무것도) == ()
+        assert self._requirement().unmet(nothing) == ()
 
-    def test_요구보다_약하면_그_축을_돌려준다(self) -> None:
-        실제 = EngineCapabilities(
+    def test_weaker_than_requirement_returns_that_axis(self) -> None:
+        actual = EngineCapabilities(
             ToolRestriction.NONE, ExecutionIsolation.NONE, InstructionBoundary.UNAVAILABLE
         )
-        요구 = self._요구(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
-        assert 요구.unmet(실제) == ("tool_restriction",)
+        requirement = self._requirement(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
+        assert requirement.unmet(actual) == ("tool_restriction",)
 
-    def test_요구보다_강하면_통과한다(self) -> None:
-        실제 = EngineCapabilities(
+    def test_stronger_than_requirement_passes(self) -> None:
+        actual = EngineCapabilities(
             ToolRestriction.EXACT_ALLOWLIST, ExecutionIsolation.NONE, InstructionBoundary.NATIVE
         )
-        요구 = self._요구(tool_restriction=ToolRestriction.COARSE_SANDBOX)
-        assert 요구.unmet(실제) == ()
+        requirement = self._requirement(tool_restriction=ToolRestriction.COARSE_SANDBOX)
+        assert requirement.unmet(actual) == ()
 
-    def test_못_맞춘_축을_전부_돌려준다(self) -> None:
-        실제 = EngineCapabilities(
+    def test_it_returns_all_the_axes_it_could_not_match(self) -> None:
+        actual = EngineCapabilities(
             ToolRestriction.NONE, ExecutionIsolation.NONE, InstructionBoundary.UNAVAILABLE
         )
-        요구 = self._요구(
+        requirement = self._requirement(
             tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
             instruction_boundary=InstructionBoundary.NATIVE,
         )
-        assert 요구.unmet(실제) == (
+        assert requirement.unmet(actual) == (
             "tool_restriction",
             "execution_isolation",
             "instruction_boundary",
         )
 
-    def test_완화_대상_축은_기본이_비어_있다(self) -> None:
-        assert self._요구().downgradable_axes == frozenset()
+    def test_relaxation_target_axes_default_to_empty(self) -> None:
+        assert self._requirement().downgradable_axes == frozenset()
 
-    def test_완화는_명시한_축에만_적용된다(self) -> None:
-        요구 = self._요구(
+    def test_relaxation_applies_only_to_explicit_axes(self) -> None:
+        requirement = self._requirement(
             tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
             downgradable_axes=frozenset({TOOL_AXIS}),
         )
-        실제 = EngineCapabilities(
+        actual = EngineCapabilities(
             ToolRestriction.NONE, ExecutionIsolation.NONE, InstructionBoundary.NATIVE
         )
-        assert 요구.downgraded(요구.unmet(실제)) == ()
+        assert requirement.downgraded(requirement.unmet(actual)) == ()
 
-    def test_미충족이_전부_완화_대상이면_그_축들을_돌려준다(self) -> None:
-        요구 = self._요구(
+    def test_when_every_unmet_axis_is_a_relaxation_target_it_returns_those_axes(self) -> None:
+        requirement = self._requirement(
             tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             downgradable_axes=frozenset({TOOL_AXIS}),
         )
-        실제 = EngineCapabilities(
+        actual = EngineCapabilities(
             ToolRestriction.NONE, ExecutionIsolation.NONE, InstructionBoundary.NATIVE
         )
-        assert 요구.downgraded(요구.unmet(실제)) == (TOOL_AXIS,)
+        assert requirement.downgraded(requirement.unmet(actual)) == (TOOL_AXIS,)
 
 
-class Test엔진별_선언:
-    def test_claude_는_허용목록을_정확히_강제한다(self, tmp_path: Path) -> None:
-        엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
-        보장 = 엔진.capabilities_for(request(tools=ToolSelection.allow(["Read", "Grep"])))
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
-        assert 보장.instruction_boundary is InstructionBoundary.NATIVE
+class TestPerEngineDeclaration:
+    def test_claude_enforces_allowlist_exactly(self, tmp_path: Path) -> None:
+        engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
+        assurance = engine.capabilities_for(request(tools=ToolSelection.allow(["Read", "Grep"])))
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+        assert assurance.instruction_boundary is InstructionBoundary.NATIVE
 
-    def test_claude_도_허용목록이_비면_도구_제한이_없다(self, tmp_path: Path) -> None:
-        엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
-        보장 = 엔진.capabilities_for(request(tools=ToolSelection.unrestricted()))
-        assert 보장.tool_restriction is ToolRestriction.NONE
+    def test_claude_too_has_no_tool_restriction_when_allowlist_empty(self, tmp_path: Path) -> None:
+        engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
+        assurance = engine.capabilities_for(request(tools=ToolSelection.unrestricted()))
+        assert assurance.tool_restriction is ToolRestriction.NONE
 
-    def test_claude_는_파일계_격리가_없다(self, tmp_path: Path) -> None:
-        엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
-        assert 엔진.capabilities_for(request()).execution_isolation is ExecutionIsolation.NONE
+    def test_claude_has_no_filesystem_isolation(self, tmp_path: Path) -> None:
+        engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
+        assert engine.capabilities_for(request()).execution_isolation is ExecutionIsolation.NONE
 
-    def test_agy_는_도구도_격리도_보장하지_않는다(self, tmp_path: Path) -> None:
+    def test_agy_assures_neither_tools_nor_isolation(self, tmp_path: Path) -> None:
         """The trust boundary is only a marker inside one -p string, not enforcement."""
-        엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        보장 = 엔진.capabilities_for(request(model="gemini-3.8-flash"))
-        assert 보장.tool_restriction is ToolRestriction.NONE
-        assert 보장.execution_isolation is ExecutionIsolation.NONE
-        assert 보장.instruction_boundary is InstructionBoundary.PROMPT_ONLY
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        assurance = engine.capabilities_for(request(model="gemini-3.8-flash"))
+        assert assurance.tool_restriction is ToolRestriction.NONE
+        assert assurance.execution_isolation is ExecutionIsolation.NONE
+        assert assurance.instruction_boundary is InstructionBoundary.PROMPT_ONLY
 
-    def test_codex_기본은_전체_접근이라_격리가_없다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        보장 = 엔진.capabilities_for(request(model="gpt-5", tools=ToolSelection.unrestricted()))
-        assert 보장.execution_isolation is ExecutionIsolation.NONE
-        assert 보장.tool_restriction is ToolRestriction.NONE
+    def test_codex_default_is_whole_access_so_no_isolation(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        assurance = engine.capabilities_for(request(model="gpt-5", tools=ToolSelection.unrestricted()))
+        assert assurance.execution_isolation is ExecutionIsolation.NONE
+        assert assurance.tool_restriction is ToolRestriction.NONE
 
-    def test_codex_읽기전용_프로필은_격리를_보장한다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path, sandbox="read-only"), SETTINGS)
-        보장 = 엔진.capabilities_for(request(model="gpt-5"))
-        assert 보장.execution_isolation is ExecutionIsolation.READONLY_SANDBOX
-        assert 보장.tool_restriction is ToolRestriction.COARSE_SANDBOX
+    def test_codex_read_only_profile_assures_isolation(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path, sandbox="read-only"), SETTINGS)
+        assurance = engine.capabilities_for(request(model="gpt-5"))
+        assert assurance.execution_isolation is ExecutionIsolation.READONLY_SANDBOX
+        assert assurance.tool_restriction is ToolRestriction.COARSE_SANDBOX
 
-    def test_codex_작업공간_쓰기는_읽기전용보다_약하다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path, sandbox="workspace-write"), SETTINGS)
-        보장 = 엔진.capabilities_for(request(model="gpt-5", tools=ToolSelection.unrestricted()))
-        assert 보장.execution_isolation is ExecutionIsolation.WORKSPACE_WRITE
-        요구 = ExecutionRequirements(execution_isolation=ExecutionIsolation.READONLY_SANDBOX)
-        assert 요구.unmet(보장) == ("execution_isolation",)
+    def test_codex_workspace_write_is_weaker_than_read_only(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path, sandbox="workspace-write"), SETTINGS)
+        assurance = engine.capabilities_for(request(model="gpt-5", tools=ToolSelection.unrestricted()))
+        assert assurance.execution_isolation is ExecutionIsolation.WORKSPACE_WRITE
+        requirement = ExecutionRequirements(execution_isolation=ExecutionIsolation.READONLY_SANDBOX)
+        assert requirement.unmet(assurance) == ("execution_isolation",)
 
-    def test_codex_는_지침_경계가_네이티브다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        assert 엔진.capabilities_for(request(model="gpt-5")).instruction_boundary is (
+    def test_codex_guideline_boundary_is_native(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        assert engine.capabilities_for(request(model="gpt-5")).instruction_boundary is (
             InstructionBoundary.NATIVE
         )
 
 
-class Test선언_누락을_막는다:
+class TestMissingDeclarationBlocked:
     @pytest.mark.parametrize("engine_cls", [ClaudeEngine, CodexEngine, GeminiEngine])
-    def test_모든_엔진이_보장을_선언한다(self, engine_cls: type[Engine]) -> None:
+    def test_every_engine_declares_its_assurance(self, engine_cls: type[Engine]) -> None:
         assert isinstance(engine_cls.capabilities, EngineCapabilities), engine_cls
 
 
 
 
-class _감사:
+class _audit:
     def __init__(self) -> None:
-        self.기록: list[tuple[str, dict[str, Any]]] = []
+        self.audit_records: list[tuple[str, dict[str, Any]]] = []
 
     def record(self, kind: str, *, channel: str = "", thread_ts: str = "", **fields: Any) -> None:
-        self.기록.append((kind, fields))
+        self.audit_records.append((kind, fields))
 
     @property
-    def 보장기록(self) -> list[tuple[str, dict[str, Any]]]:
-        return [(kind, 필드) for kind, 필드 in self.기록 if kind == "capability"]
+    def assurance_record(self) -> list[tuple[str, dict[str, Any]]]:
+        return [(kind, field) for kind, field in self.audit_records if kind == "capability"]
 
 
-class _기록실패감사:
+class _record_failure_audit:
 
     def __init__(self) -> None:
-        self.시도: list[str] = []
+        self.attempt: list[str] = []
 
     def record(self, kind: str, *, channel: str = "", thread_ts: str = "", **fields: Any) -> None:
-        self.시도.append(kind)
+        self.attempt.append(kind)
         raise OSError("감사 파일을 쓰지 못했다")
 
 
-class Test보장을_감사에_남긴다:
-    def _돌린다(self, tmp_path: Path, 감사: _감사, **요청: Any) -> None:
-        from test_engine import FakeCompleted, RecordingEngine, 통과정책
+class TestGuaranteeLeftInAudit:
+    def _runs(self, tmp_path: Path, audit: _audit, **request_fields: Any) -> None:
+        from test_engine import FakeCompleted, RecordingEngine, pass_policy
 
-        엔진 = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         runner = EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
-            audit=감사,
+            environment_policy=pass_policy(),
+            audit=audit,
         )
-        runner.run(엔진, request(**요청))
+        runner.run(engine, request(**request_fields))
 
-    def test_모든_요청의_요구와_실제_보장을_남긴다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_it_leaves_the_requirement_and_actual_assurance_of_every_request(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사,
+            audit,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        [(kind, 필드)] = 감사.보장기록
+        [(kind, field)] = audit.assurance_record
         assert kind == CAPABILITY_KIND
-        assert 필드["required"]["tool_restriction"] == "exact_allowlist"
-        assert 필드["actual"]["tool_restriction"] == "none"
-        assert 필드["engine"] == "fake"
+        assert field["required"]["tool_restriction"] == "exact_allowlist"
+        assert field["actual"]["tool_restriction"] == "none"
+        assert field["engine"] == "fake"
 
-    def test_못_맞춘_축을_함께_남긴다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_it_also_leaves_the_axes_it_could_not_match(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사,
+            audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 instruction_boundary=InstructionBoundary.NATIVE,
             ),
         )
-        assert 감사.보장기록[0][1]["unmet"] == ["tool_restriction", "instruction_boundary"]
+        assert audit.assurance_record[0][1]["unmet"] == ["tool_restriction", "instruction_boundary"]
 
-    def test_어느_정책이_이_요구를_세웠는지_남는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_records_which_policy_set_this_requirement(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사,
+            audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
                 policy="audited",
             ),
         )
-        필드 = 감사.보장기록[0][1]
-        assert 필드["policy"] == "audited"
+        field = audit.assurance_record[0][1]
+        assert field["policy"] == "audited"
 
-    def test_완화가_실제로_적용된_경우를_구분해_남긴다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_records_distinguishing_case_where_relaxation_was_actually_applied(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사,
+            audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
                 policy="audited",
             ),
         )
-        assert 감사.보장기록[0][1]["downgrade_authorized"] is True
+        assert audit.assurance_record[0][1]["downgrade_authorized"] is True
 
-    def test_보장을_맞춘_요청은_완화로_세지_않는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_a_request_that_met_the_assurance_is_not_counted_as_a_relaxation(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사,
+            audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.NONE,
                 downgradable_axes=frozenset({TOOL_AXIS}),
                 policy="audited",
             ),
         )
-        assert 감사.보장기록[0][1]["downgrade_authorized"] is False
+        assert audit.assurance_record[0][1]["downgrade_authorized"] is False
 
     @pytest.mark.parametrize(
-        ("요구", "기대"),
+        ("requirement", "expected"),
         [
             (ExecutionRequirements(), "compatible"),
             (
@@ -293,386 +293,386 @@ class Test보장을_감사에_남긴다:
             ),
         ],
     )
-    def test_이_요청이_어떻게_끝났는지_한_값으로_남는다(
-        self, tmp_path: Path, 요구: ExecutionRequirements, 기대: str
+    def test_how_this_request_ended_remains_as_one_value(
+        self, tmp_path: Path, requirement: ExecutionRequirements, expected: str
     ) -> None:
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사, requirements=요구)
-        assert 감사.보장기록[0][1]["outcome"] == 기대
+        audit = _audit()
+        self._runs(tmp_path, audit, requirements=requirement)
+        assert audit.assurance_record[0][1]["outcome"] == expected
 
-    def test_요구가_없어도_실제_보장은_남는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사)
-        [(_, 필드)] = 감사.보장기록
-        assert 필드["required"] == {}
-        assert 필드["unmet"] == []
+    def test_actual_assurance_remains_even_without_requirement(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(tmp_path, audit)
+        [(_, field)] = audit.assurance_record
+        assert field["required"] == {}
+        assert field["unmet"] == []
 
-    def test_감사가_없어도_실행은_그대로다(self, tmp_path: Path) -> None:
-        from test_engine import FakeCompleted, RecordingEngine, 통과정책
+    def test_execution_stays_as_is_even_without_audit(self, tmp_path: Path) -> None:
+        from test_engine import FakeCompleted, RecordingEngine, pass_policy
 
-        엔진 = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         runner = EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
+            environment_policy=pass_policy(),
         )
-        assert runner.run(엔진, request()).ok is True
+        assert runner.run(engine, request()).ok is True
 
 
-class Test폴백은_실제로_도는_엔진의_보장을_낸다:
-    def _폴백(self, tmp_path: Path) -> FallbackEngine:
+class TestFallbackReportsGuaranteeOfActuallyRunningEngine:
+    def _fallback(self, tmp_path: Path) -> FallbackEngine:
         from engine_support import named
-        from test_engine import RecordingEngine, 통과정책
+        from test_engine import RecordingEngine, pass_policy
 
-        프로필 = claude_profile(tmp_path)
-        일차 = ClaudeEngine(프로필, SETTINGS)
-        이차 = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)(프로필, SETTINGS)
-        runner = EngineRunner(SETTINGS, environment_policy=통과정책())
-        return FallbackEngine(일차, 이차, EngineSwitcher(tmp_path / "engine_state.json"), runner)
+        profile = claude_profile(tmp_path)
+        primary = ClaudeEngine(profile, SETTINGS)
+        secondary = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)(profile, SETTINGS)
+        runner = EngineRunner(SETTINGS, environment_policy=pass_policy())
+        return FallbackEngine(primary, secondary, EngineSwitcher(tmp_path / "engine_state.json"), runner)
 
-    def test_이차로_넘어가면_이차의_보장을_돌려준다(self, tmp_path: Path) -> None:
-        폴백 = self._폴백(tmp_path)
-        assert 폴백.capabilities_for(request()) == ClaudeEngine.capabilities
-        폴백.switcher.begin_switch("weekly limit", engine_name="gemini")
-        폴백.switcher.approve()
-        assert 폴백.capabilities_for(request()) == GeminiEngine.capabilities
+    def test_returns_secondary_assurance_when_moved_to_secondary(self, tmp_path: Path) -> None:
+        fallback = self._fallback(tmp_path)
+        assert fallback.capabilities_for(request()) == ClaudeEngine.capabilities
+        fallback.switcher.begin_switch("weekly limit", engine_name="gemini")
+        fallback.switcher.approve()
+        assert fallback.capabilities_for(request()) == GeminiEngine.capabilities
 
-    def test_이번_턴에_돌_엔진_이름을_전환_상태로_낸다(self, tmp_path: Path) -> None:
-        폴백 = self._폴백(tmp_path)
-        assert 폴백.name == "fallback" and 폴백.serving_name() == "claude"
-        폴백.switcher.begin_switch("weekly limit", engine_name="gemini")
-        폴백.switcher.approve()
-        assert 폴백.serving_name() == "gemini"
+    def test_emits_engine_name_to_run_this_turn_as_switch_state(self, tmp_path: Path) -> None:
+        fallback = self._fallback(tmp_path)
+        assert fallback.name == "fallback" and fallback.serving_name() == "claude"
+        fallback.switcher.begin_switch("weekly limit", engine_name="gemini")
+        fallback.switcher.approve()
+        assert fallback.serving_name() == "gemini"
         assert ClaudeEngine(claude_profile(tmp_path), SETTINGS).serving_name() == "claude"
 
 
-class _그만(Exception):
+class _stop_now(Exception):
     pass
 
 
-class Test폴백은_요청의_요구를_그대로_넘긴다:
-    def _폴백(self, tmp_path: Path) -> tuple[FallbackEngine, Any]:
+class TestFallbackPassesRequestRequirementAsIs:
+    def _fallback(self, tmp_path: Path) -> tuple[FallbackEngine, Any]:
         from engine_support import named
-        from test_engine import RecordingEngine, profile_with, 통과정책
+        from test_engine import RecordingEngine, pass_policy, profile_with
 
-        프로필 = profile_with(
+        profile = profile_with(
             {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
             {"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash"},
             tmp_path=tmp_path,
         )
-        일차 = ClaudeEngine(프로필, SETTINGS)
-        이차종류 = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)
-        이차 = 이차종류(프로필, SETTINGS)
-        runner = EngineRunner(SETTINGS, environment_policy=통과정책())
-        폴백 = FallbackEngine(일차, 이차, EngineSwitcher(tmp_path / "engine_state.json"), runner)
-        return 폴백, 이차
+        primary = ClaudeEngine(profile, SETTINGS)
+        secondary_kind = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)
+        secondary = secondary_kind(profile, SETTINGS)
+        runner = EngineRunner(SETTINGS, environment_policy=pass_policy())
+        fallback = FallbackEngine(primary, secondary, EngineSwitcher(tmp_path / "engine_state.json"), runner)
+        return fallback, secondary
 
-    def test_이차로_넘길_때_요구를_버리지_않는다(self, tmp_path: Path) -> None:
-        폴백, _ = self._폴백(tmp_path)
-        요구 = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
-        받은: list[Any] = []
+    def test_does_not_drop_requirement_when_handing_to_secondary(self, tmp_path: Path) -> None:
+        fallback, _ = self._fallback(tmp_path)
+        requirement = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
+        received: list[Any] = []
 
-        def 받아둔다(engine: Any, req: Any) -> Any:
-            받은.append(req)
-            raise _그만()
+        def keeps_received(engine: Any, req: Any) -> Any:
+            received.append(req)
+            raise _stop_now()
 
-        폴백.runner.run = 받아둔다  # type: ignore[assignment,method-assign]
-        with pytest.raises(_그만):
-            폴백._run_secondary(request(requirements=요구))
-        assert 받은[0].requirements == 요구
+        fallback.runner.run = keeps_received  # type: ignore[assignment,method-assign]
+        with pytest.raises(_stop_now):
+            fallback._run_secondary(request(requirements=requirement))
+        assert received[0].requirements == requirement
 
-    def test_이차로_넘길_때_위임_표지를_버리지_않는다(self, tmp_path: Path) -> None:
-        폴백, _ = self._폴백(tmp_path)
-        받은: list[Any] = []
+    def test_does_not_drop_delegation_mark_when_handing_to_secondary(self, tmp_path: Path) -> None:
+        fallback, _ = self._fallback(tmp_path)
+        received: list[Any] = []
 
-        def 받아둔다(engine: Any, req: Any) -> Any:
-            받은.append(req)
-            raise _그만()
+        def keeps_received(engine: Any, req: Any) -> Any:
+            received.append(req)
+            raise _stop_now()
 
-        폴백.runner.run = 받아둔다  # type: ignore[assignment,method-assign]
-        with pytest.raises(_그만):
-            폴백._run_secondary(request(delegated=True))
-        assert 받은[0].delegated is True
+        fallback.runner.run = keeps_received  # type: ignore[assignment,method-assign]
+        with pytest.raises(_stop_now):
+            fallback._run_secondary(request(delegated=True))
+        assert received[0].delegated is True
 
-    def test_이차가_요구를_못_맞추면_실행하지_않는다(self, tmp_path: Path) -> None:
-        폴백, 이차 = self._폴백(tmp_path)
-        요구 = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
-        응답 = 폴백._run_secondary(request(requirements=요구))
-        assert 응답.ok is False
-        assert 이차.built == [], "명령을 만들었다는 것은 실행 경로에 들어갔다는 뜻이다"
+    def test_does_not_execute_when_secondary_cannot_meet_requirement(self, tmp_path: Path) -> None:
+        fallback, secondary = self._fallback(tmp_path)
+        requirement = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
+        response = fallback._run_secondary(request(requirements=requirement))
+        assert response.ok is False
+        assert secondary.built == [], "명령을 만들었다는 것은 실행 경로에 들어갔다는 뜻이다"
 
 
-class Test감사_종류:
-    def test_보장_기록은_사고로_세지_않는다(self) -> None:
+class TestAuditKinds:
+    def test_an_assurance_record_is_not_counted_as_an_incident(self) -> None:
         assert IncidentKind.CAPABILITY not in INCIDENT_KINDS
 
 
 
 
-class _준비기록엔진(RecordingEngine):
+class _prepared_record_engine(RecordingEngine):
 
     capabilities = EngineCapabilities(tool_restriction=ToolRestriction.NONE)
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.준비호출 = 0
+        self.prepare_call = 0
 
     def prepare(self, request: Any) -> None:
-        self.준비호출 += 1
+        self.prepare_call += 1
 
 
-class Test도구_제한을_못_맞추면_실행_전에_막는다:
-    def _돌린다(self, tmp_path: Path, 감사: Any = None, **요청: Any) -> tuple[Any, Any, list[int]]:
-        from test_engine import FakeCompleted, 통과정책
+class TestBlocksBeforeRunIfToolLimitCannotBeMet:
+    def _runs(self, tmp_path: Path, audit: Any = None, **request_fields: Any) -> tuple[Any, Any, list[int]]:
+        from test_engine import FakeCompleted, pass_policy
 
-        실행 = []
-        엔진 = _준비기록엔진(claude_profile(tmp_path), SETTINGS)
+        execution = []
+        engine = _prepared_record_engine(claude_profile(tmp_path), SETTINGS)
 
-        def 프로세스(cmd: Any, cwd: Any, timeout: Any, env: Any = None) -> Any:
-            실행.append(1)
+        def process(cmd: Any, cwd: Any, timeout: Any, env: Any = None) -> Any:
+            execution.append(1)
             return FakeCompleted(stdout="답변", returncode=0)
 
         runner = EngineRunner(
             SETTINGS,
-            subprocess_runner=프로세스,
-            environment_policy=통과정책(),
-            audit=감사,
+            subprocess_runner=process,
+            environment_policy=pass_policy(),
+            audit=audit,
         )
-        return runner.run(엔진, request(**요청)), 엔진, 실행
+        return runner.run(engine, request(**request_fields)), engine, execution
 
-    def test_프로세스를_띄우지_않고_실패로_돌려준다(self, tmp_path: Path) -> None:
-        응답, 엔진, 실행 = self._돌린다(
+    def test_returns_failure_without_starting_a_process(self, tmp_path: Path) -> None:
+        response, engine, execution = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert 응답.ok is False
-        assert 응답.failure_reason == "capability_unmet"
-        assert 응답.failure_detail is not None
-        assert 응답.failure_detail.code == "tool_restriction"
-        assert 실행 == []
-        assert 엔진.built == []
+        assert response.ok is False
+        assert response.failure_reason == "capability_unmet"
+        assert response.failure_detail is not None
+        assert response.failure_detail.code == "tool_restriction"
+        assert execution == []
+        assert engine.built == []
 
-    def test_막힌_응답에도_요청_모델이_실린다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_a_blocked_response_also_carries_the_request_model(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
             model="claude-opus-5",
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert 응답.model_asked == "claude-opus-5"
+        assert response.model_asked == "claude-opus-5"
 
-    def test_prepare_의_부수효과도_내지_않는다(self, tmp_path: Path) -> None:
-        _, 엔진, _ = self._돌린다(
+    def test_prepare_has_no_side_effects_either(self, tmp_path: Path) -> None:
+        _, engine, _ = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert 엔진.준비호출 == 0
+        assert engine.prepare_call == 0
 
-    def test_완화를_명시하면_그대로_실행한다(self, tmp_path: Path) -> None:
-        응답, _, 실행 = self._돌린다(
+    def test_explicit_relaxation_executes_as_is(self, tmp_path: Path) -> None:
+        response, _, execution = self._runs(
             tmp_path,
-            감사=_감사(),
+            audit=_audit(),
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        assert 응답.ok is True
-        assert 실행 == [1]
+        assert response.ok is True
+        assert execution == [1]
 
-    def test_감사할_곳이_없으면_완화를_안_받아준다(self, tmp_path: Path) -> None:
-        응답, 엔진, 실행 = self._돌린다(
+    def test_without_a_place_to_audit_relaxation_is_not_accepted(self, tmp_path: Path) -> None:
+        response, engine, execution = self._runs(
             tmp_path,
-            감사=None,
+            audit=None,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        assert 응답.ok is False
-        assert 실행 == []
-        assert 엔진.준비호출 == 0
+        assert response.ok is False
+        assert execution == []
+        assert engine.prepare_call == 0
 
-    def test_기록이_실패하면_완화를_받아주지_않는다(self, tmp_path: Path) -> None:
-        감사 = _기록실패감사()
-        응답, 엔진, 실행 = self._돌린다(
+    def test_does_not_accept_relaxation_when_recording_fails(self, tmp_path: Path) -> None:
+        audit = _record_failure_audit()
+        response, engine, execution = self._runs(
             tmp_path,
-            감사=감사,
+            audit=audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        assert 감사.시도.count("capability") == 1
-        assert 응답.ok is False
-        assert 실행 == []
-        assert 엔진.준비호출 == 0
+        assert audit.attempt.count("capability") == 1
+        assert response.ok is False
+        assert execution == []
+        assert engine.prepare_call == 0
 
-    def test_기록_실패는_안내문에_드러난다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_record_failure_shows_in_guidance_text(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
-            감사=_기록실패감사(),
+            audit=_record_failure_audit(),
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        assert "감사 기록을 남기지 못해" in 응답.body
+        assert "감사 기록을 남기지 못해" in response.body
 
-    def test_기록이_실패해도_요구를_맞춘_요청은_그대로_실행한다(self, tmp_path: Path) -> None:
-        응답, _, 실행 = self._돌린다(
+    def test_request_meeting_requirement_still_executes_even_if_recording_fails(self, tmp_path: Path) -> None:
+        response, _, execution = self._runs(
             tmp_path,
-            감사=_기록실패감사(),
+            audit=_record_failure_audit(),
             requirements=ExecutionRequirements(),
         )
-        assert 응답.ok is True
-        assert 실행 == [1]
+        assert response.ok is True
+        assert execution == [1]
 
-    def test_기록은_prepare_보다_먼저다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        _, 엔진, _ = self._돌린다(
+    def test_record_comes_before_prepare(self, tmp_path: Path) -> None:
+        audit = _audit()
+        _, engine, _ = self._runs(
             tmp_path,
-            감사=감사,
+            audit=audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        assert 엔진.준비호출 == 1
-        assert len(감사.보장기록) == 1
+        assert engine.prepare_call == 1
+        assert len(audit.assurance_record) == 1
 
-    def test_완화_기록은_승인_시점의_사실로_남는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_relaxation_record_remains_as_fact_at_approval_time(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사=감사,
+            audit=audit,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        _, 필드 = 감사.보장기록[0]
-        assert 필드["downgrade_authorized"] is True
-        assert "downgrade_applied" not in 필드
+        _, field = audit.assurance_record[0]
+        assert field["downgrade_authorized"] is True
+        assert "downgrade_applied" not in field
 
-    def test_감사_경로_부재는_안내문에_드러난다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_missing_audit_path_shows_in_the_guidance_text(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
-            감사=None,
+            audit=None,
             requirements=ExecutionRequirements(
                 tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
                 downgradable_axes=frozenset({TOOL_AXIS}),
             ),
         )
-        assert "감사 기록기가 구성되지 않아" in 응답.body
+        assert "감사 기록기가 구성되지 않아" in response.body
 
-    def test_완화를_요청하지_않은_차단에는_감사_문구가_없다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_block_without_relaxation_request_has_no_audit_phrase(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
-            감사=None,
+            audit=None,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert 응답.ok is False
-        assert "감사 기록기" not in 응답.body
+        assert response.ok is False
+        assert "감사 기록기" not in response.body
 
-    def test_도구_외_축도_막는다(self, tmp_path: Path) -> None:
-        응답, _, 실행 = self._돌린다(
+    def test_also_blocks_axes_other_than_tools(self, tmp_path: Path) -> None:
+        response, _, execution = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(
                 execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
                 instruction_boundary=InstructionBoundary.NATIVE,
             ),
         )
-        assert 응답.ok is False
-        assert 실행 == []
+        assert response.ok is False
+        assert execution == []
 
-    def test_안내문에_내부_식별자를_쓰지_않는다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_guidance_text_uses_no_internal_identifier(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert "exact_allowlist" not in 응답.body
-        assert "허용된 도구 목록" in 응답.body
+        assert "exact_allowlist" not in response.body
+        assert "허용된 도구 목록" in response.body
 
-    def test_막은_축이_감사에_읽히는_값으로_남는다(self, tmp_path: Path) -> None:
+    def test_the_blocked_axis_stays_as_a_value_the_audit_reads(self, tmp_path: Path) -> None:
         from slack_cli_agent.engine.base import KNOWN_DETAIL_CODES
 
-        응답, _, _ = self._돌린다(
+        response, _, _ = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(
                 execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
             ),
         )
-        assert 응답.failure_detail is not None
-        assert 응답.failure_detail.code in KNOWN_DETAIL_CODES
+        assert response.failure_detail is not None
+        assert response.failure_detail.code in KNOWN_DETAIL_CODES
 
-    def test_못_맞춘_축을_안내문에_적는다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_it_states_the_axes_it_could_not_match_in_the_guidance(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(
                 execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
             ),
         )
-        assert (응답.failure_detail.code if 응답.failure_detail else "") == "execution_isolation"
-        assert "격리" in 응답.body
+        assert (response.failure_detail.code if response.failure_detail else "") == "execution_isolation"
+        assert "격리" in response.body
 
-    def test_맞춘_축만_요구하면_그대로_실행한다(self, tmp_path: Path) -> None:
-        응답, _, 실행 = self._돌린다(
+    def test_it_only_requires_the_matched_axes_and_runs_as_is(self, tmp_path: Path) -> None:
+        response, _, execution = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(
                 execution_isolation=ExecutionIsolation.NONE,
             ),
         )
-        assert 응답.ok is True
-        assert 실행 == [1]
+        assert response.ok is True
+        assert execution == [1]
 
-    def test_요구가_없으면_그대로_실행한다(self, tmp_path: Path) -> None:
-        응답, _, 실행 = self._돌린다(tmp_path)
-        assert 응답.ok is True
-        assert 실행 == [1]
+    def test_no_requirement_executes_as_is(self, tmp_path: Path) -> None:
+        response, _, execution = self._runs(tmp_path)
+        assert response.ok is True
+        assert execution == [1]
 
-    def test_막을_때도_감사_기록은_남는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(
+    def test_the_audit_record_is_left_even_when_blocking(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(
             tmp_path,
-            감사,
+            audit,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        [(kind, 필드)] = 감사.보장기록
+        [(kind, field)] = audit.assurance_record
         assert kind == CAPABILITY_KIND
-        assert 필드["unmet"] == ["tool_restriction"]
+        assert field["unmet"] == ["tool_restriction"]
 
-    def test_차단_사유가_알려진_코드다(self, tmp_path: Path) -> None:
-        응답, _, _ = self._돌린다(
+    def test_block_reason_is_a_known_code(self, tmp_path: Path) -> None:
+        response, _, _ = self._runs(
             tmp_path,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert 응답.failure_detail is not None
-        assert "unknown" not in str(응답.failure_detail)
+        assert response.failure_detail is not None
+        assert "unknown" not in str(response.failure_detail)
 
 
-class Test전환_승인_안내는_요구_충족까지_말한다:
-    def _전환한다(self, tmp_path: Path, 요구: ExecutionRequirements) -> dict[str, Any]:
+class TestSwitchApprovalNoticeSaysRequirementFulfillment:
+    def _switches(self, tmp_path: Path, requirement: ExecutionRequirements) -> dict[str, Any]:
         from engine_support import named
-        from test_engine import FakeCompleted, RecordingEngine, profile_with, request, 통과정책
+        from test_engine import FakeCompleted, RecordingEngine, pass_policy, profile_with, request
 
         from slack_cli_agent.engine.base import EngineResponse
 
-        한도 = EngineResponse(
+        limit = EngineResponse(
             ok=False, body="한도 소진", session_id=None, model_actual=None,
             elapsed=0, turns=None, usage=None, failure_reason="usage_limit",
         )
-        프로필 = profile_with(
+        profile = profile_with(
             {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
             {"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash"},
             tmp_path=tmp_path,
         )
-        일차 = named(RecordingEngine, "claude", capabilities=ClaudeEngine.capabilities)(
-            프로필, SETTINGS, response=한도
+        primary = named(RecordingEngine, "claude", capabilities=ClaudeEngine.capabilities)(
+            profile, SETTINGS, response=limit
         )
-        이차 = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)(
-            프로필, SETTINGS
+        secondary = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)(
+            profile, SETTINGS
         )
         switcher = EngineSwitcher(tmp_path / "engine_state.json")
         runner = EngineRunner(
@@ -680,81 +680,81 @@ class Test전환_승인_안내는_요구_충족까지_말한다:
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
+            environment_policy=pass_policy(),
         )
-        FallbackEngine(일차, 이차, switcher, runner).run(request(requirements=요구))
+        FallbackEngine(primary, secondary, switcher, runner).run(request(requirements=requirement))
         return switcher.load()
 
-    def test_이차가_요구를_못_맞추면_안내에_적는다(self, tmp_path: Path) -> None:
-        상태 = self._전환한다(
+    def test_writes_in_guidance_when_secondary_cannot_meet_requirement(self, tmp_path: Path) -> None:
+        state = self._switches(
             tmp_path,
             ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
         )
-        assert "도구 제한" in 상태["probe_detail"]
+        assert "도구 제한" in state["probe_detail"]
 
-    def test_요구를_맞추면_그런_말을_안_적는다(self, tmp_path: Path) -> None:
-        상태 = self._전환한다(tmp_path, ExecutionRequirements())
-        assert "도구 제한" not in 상태["probe_detail"]
+    def test_meeting_requirement_writes_no_such_statement(self, tmp_path: Path) -> None:
+        state = self._switches(tmp_path, ExecutionRequirements())
+        assert "도구 제한" not in state["probe_detail"]
 
 
-class Test보장_기록에_상관관계_키가_남는다:
-    def _돌린다(self, tmp_path: Path, 감사: _감사, **요청: Any) -> None:
-        from test_engine import FakeCompleted, RecordingEngine, 통과정책
+class TestGuaranteeRecordKeepsCorrelationKey:
+    def _runs(self, tmp_path: Path, audit: _audit, **request_fields: Any) -> None:
+        from test_engine import FakeCompleted, RecordingEngine, pass_policy
 
-        엔진 = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         runner = EngineRunner(
             SETTINGS,
             subprocess_runner=lambda cmd, cwd, timeout, env=None: FakeCompleted(
                 stdout="답변", returncode=0
             ),
-            environment_policy=통과정책(),
-            audit=감사,
+            environment_policy=pass_policy(),
+            audit=audit,
         )
-        runner.run(엔진, request(**요청))
+        runner.run(engine, request(**request_fields))
 
-    def test_요청의_키가_그대로_남는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사, request_id="req-1")
-        assert 감사.보장기록[0][1]["request_id"] == "req-1"
+    def test_request_keys_remain_as_is(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(tmp_path, audit, request_id="req-1")
+        assert audit.assurance_record[0][1]["request_id"] == "req-1"
 
-    def test_키가_없으면_빈_값으로_남는다(self, tmp_path: Path) -> None:
-        감사 = _감사()
-        self._돌린다(tmp_path, 감사)
-        assert 감사.보장기록[0][1]["request_id"] == ""
+    def test_no_key_leaves_blank_value(self, tmp_path: Path) -> None:
+        audit = _audit()
+        self._runs(tmp_path, audit)
+        assert audit.assurance_record[0][1]["request_id"] == ""
 
 
-class Test폴백_시도도_같은_키로_묶인다:
-    def test_이차로_넘길_때_키를_버리지_않는다(self, tmp_path: Path) -> None:
+class TestFallbackAttemptAlsoGroupedByKey:
+    def test_does_not_drop_key_when_handing_to_secondary(self, tmp_path: Path) -> None:
         from engine_support import named
-        from test_engine import RecordingEngine, profile_with, 통과정책
+        from test_engine import RecordingEngine, pass_policy, profile_with
 
-        프로필 = profile_with(
+        profile = profile_with(
             {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
             {"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash"},
             tmp_path=tmp_path,
         )
-        이차종류 = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)
-        폴백 = FallbackEngine(
-            ClaudeEngine(프로필, SETTINGS), 이차종류(프로필, SETTINGS),
+        secondary_kind = named(RecordingEngine, "gemini", capabilities=GeminiEngine.capabilities)
+        fallback = FallbackEngine(
+            ClaudeEngine(profile, SETTINGS), secondary_kind(profile, SETTINGS),
             EngineSwitcher(tmp_path / "engine_state.json"),
-            EngineRunner(SETTINGS, environment_policy=통과정책()),
+            EngineRunner(SETTINGS, environment_policy=pass_policy()),
         )
-        받은: list[Any] = []
+        received: list[Any] = []
 
-        def 받아둔다(engine: Any, req: Any) -> Any:
-            받은.append(req)
-            raise _그만()
+        def keeps_received(engine: Any, req: Any) -> Any:
+            received.append(req)
+            raise _stop_now()
 
-        폴백.runner.run = 받아둔다  # type: ignore[assignment,method-assign]
-        with pytest.raises(_그만):
-            폴백._run_secondary(request(request_id="req-9"))
-        assert 받은[0].request_id == "req-9"
+        fallback.runner.run = keeps_received  # type: ignore[assignment,method-assign]
+        with pytest.raises(_stop_now):
+            fallback._run_secondary(request(request_id="req-9"))
+        assert received[0].request_id == "req-9"
 
 
-class Test허용목록_축은_MCP_차단_단위까지_본다:
+class TestAllowlistAxisAlsoChecksMcpBlockUnit:
     """--tools only closes built-in tools; naming any tool of an MCP server leaves that whole server open."""
 
-    def _보장(
+    def _guarantee(
         self, tmp_path: Path, names: list[str], mcp_servers: dict[str, Any] | None = None
     ) -> EngineCapabilities:
         profile = profile_with(
@@ -764,75 +764,75 @@ class Test허용목록_축은_MCP_차단_단위까지_본다:
         engine = ClaudeEngine(profile, SETTINGS)
         return engine.capabilities_for(request(tools=ToolSelection.allow(names)))
 
-    def test_MCP_서버가_열린_채_남으면_서버단위로_내려간다(self, tmp_path: Path) -> None:
-        보장 = self._보장(
+    def test_mcp_server_left_opened_is_lowered_per_server(self, tmp_path: Path) -> None:
+        assurance = self._guarantee(
             tmp_path, ["Read", "mcp__jira__jira_search"],
             {"jira": {"command": "jira-mcp"}, "github": {"command": "gh-mcp"}},
         )
-        assert 보장.tool_restriction is ToolRestriction.SERVER_SCOPED_ALLOWLIST
+        assert assurance.tool_restriction is ToolRestriction.SERVER_SCOPED_ALLOWLIST
 
-    def test_MCP_를_통째로_닫으면_정확한_허용목록이다(self, tmp_path: Path) -> None:
-        보장 = self._보장(tmp_path, ["Read"], {"jira": {"command": "jira-mcp"}})
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+    def test_closing_mcp_wholesale_gives_exact_allowlist(self, tmp_path: Path) -> None:
+        assurance = self._guarantee(tmp_path, ["Read"], {"jira": {"command": "jira-mcp"}})
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
-    def test_붙은_서버가_없으면_정확한_허용목록이다(self, tmp_path: Path) -> None:
-        보장 = self._보장(tmp_path, ["Read"])
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+    def test_exact_allowlist_if_no_attached_server(self, tmp_path: Path) -> None:
+        assurance = self._guarantee(tmp_path, ["Read"])
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
-    def test_꺼둔_서버는_열린_서버로_안_센다(self, tmp_path: Path) -> None:
-        보장 = self._보장(
+    def test_disabled_servers_are_not_counted_as_opened_servers(self, tmp_path: Path) -> None:
+        assurance = self._guarantee(
             tmp_path, ["mcp__jira__jira_search"],
             {"jira": {"command": "jira-mcp", "disabled": True}},
         )
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
-    def test_서버단위는_정확한_허용목록_요구를_못_채운다(self, tmp_path: Path) -> None:
-        보장 = self._보장(
+    def test_server_scope_cannot_meet_exact_allowlist_requirement(self, tmp_path: Path) -> None:
+        assurance = self._guarantee(
             tmp_path, ["mcp__jira__jira_search"], {"jira": {"command": "jira-mcp"}}
         )
-        요구 = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
-        assert 요구.unmet(보장) == ("tool_restriction",)
+        requirement = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
+        assert requirement.unmet(assurance) == ("tool_restriction",)
 
-    def test_서버단위도_샌드박스_수준보다는_세다(self) -> None:
-        보장 = EngineCapabilities(tool_restriction=ToolRestriction.SERVER_SCOPED_ALLOWLIST)
-        요구 = ExecutionRequirements(tool_restriction=ToolRestriction.COARSE_SANDBOX)
-        assert 요구.unmet(보장) == ()
+    def test_server_scope_is_also_stricter_than_sandbox_level(self) -> None:
+        assurance = EngineCapabilities(tool_restriction=ToolRestriction.SERVER_SCOPED_ALLOWLIST)
+        requirement = ExecutionRequirements(tool_restriction=ToolRestriction.COARSE_SANDBOX)
+        assert requirement.unmet(assurance) == ()
 
-    def test_사람이_읽는_이름이_있다(self) -> None:
+    def test_has_human_readable_name(self) -> None:
         from slack_cli_agent.engine.runner import LEVEL_NAMES
 
         assert LEVEL_NAMES[ToolRestriction.SERVER_SCOPED_ALLOWLIST] == "허용 목록, MCP 는 서버 단위"
 
 
-class Test기동_판정도_MCP_서버를_본다:
+class TestStartupVerdictAlsoChecksMcpServers:
     """configured_capabilities must account for profile MCP servers, or it disagrees with capabilities_for."""
 
-    def _프로필(self, tmp_path: Path, mcp_servers: dict[str, Any] | None = None) -> Profile:
+    def _profile(self, tmp_path: Path, mcp_servers: dict[str, Any] | None = None) -> Profile:
         return profile_with(
             {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
             tmp_path=tmp_path, mcp_servers=mcp_servers,
         )
 
-    def test_붙은_서버가_없으면_정확한_허용목록이다(self, tmp_path: Path) -> None:
-        profile = self._프로필(tmp_path)
-        보장 = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+    def test_exact_allowlist_if_no_attached_server(self, tmp_path: Path) -> None:
+        profile = self._profile(tmp_path)
+        assurance = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
-    def test_서버가_붙어_있으면_서버단위로_내려간다(self, tmp_path: Path) -> None:
-        profile = self._프로필(tmp_path, {"jira": {"command": "jira-mcp"}})
-        보장 = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
-        assert 보장.tool_restriction is ToolRestriction.SERVER_SCOPED_ALLOWLIST
+    def test_drops_to_server_scope_if_server_attached(self, tmp_path: Path) -> None:
+        profile = self._profile(tmp_path, {"jira": {"command": "jira-mcp"}})
+        assurance = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
+        assert assurance.tool_restriction is ToolRestriction.SERVER_SCOPED_ALLOWLIST
 
-    def test_꺼둔_서버만_있으면_정확한_허용목록이다(self, tmp_path: Path) -> None:
-        profile = self._프로필(tmp_path, {"jira": {"command": "jira-mcp", "disabled": True}})
-        보장 = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
-        assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+    def test_with_only_disabled_servers_it_is_an_exact_allowlist(self, tmp_path: Path) -> None:
+        profile = self._profile(tmp_path, {"jira": {"command": "jira-mcp", "disabled": True}})
+        assurance = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
+        assert assurance.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
-    def test_MCP_를_안_받는_엔진은_서버가_있어도_그대로다(self, tmp_path: Path) -> None:
+    def test_engine_not_accepting_mcp_unchanged_even_with_server(self, tmp_path: Path) -> None:
         profile = profile_with(
             {"type": "codex", "binary": "codex", "model": "gpt-5",
              "options": {"sandbox": "read-only"}},
             tmp_path=tmp_path, mcp_servers={"jira": {"command": "jira-mcp"}},
         )
-        보장 = CodexEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
-        assert 보장.tool_restriction is ToolRestriction.COARSE_SANDBOX
+        assurance = CodexEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
+        assert assurance.tool_restriction is ToolRestriction.COARSE_SANDBOX

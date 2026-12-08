@@ -31,7 +31,7 @@ def workspace(tmp_path: Path, events: list[SimEvent] | None = None) -> SimWorksp
 
 
 class TestSimWorkspace:
-    def test_스레드_조회는_질문과_봇_답을_시간순으로_준다(self, tmp_path: Path) -> None:
+    def test_thread_lookup_gives_question_and_bot_answers_chronologically(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         question = ws.post_user_message("C1", "U_OWNER", "안녕")
         ws.chat_postMessage(channel="C1", text="답", thread_ts=question["ts"])
@@ -39,7 +39,7 @@ class TestSimWorkspace:
         assert [m["text"] for m in messages] == ["안녕", "답"]
         assert messages[1]["bot_id"] == "B_BOT"
 
-    def test_수정과_삭제가_스레드에_반영된다(self, tmp_path: Path) -> None:
+    def test_edit_and_delete_are_reflected_in_thread(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         question = ws.post_user_message("C1", "U_OWNER", "질문")
         first = ws.chat_postMessage(channel="C1", text="처음", thread_ts=question["ts"])["ts"]
@@ -48,12 +48,12 @@ class TestSimWorkspace:
         ws.chat_delete(channel="C1", ts=second)
         assert [m["text"] for m in ws.thread("C1", question["ts"])] == ["질문", "고친 답"]
 
-    def test_블록만_보낸_글도_본문을_읽을_수_있다(self, tmp_path: Path) -> None:
+    def test_post_sent_only_with_blocks_can_read_body_too(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         ts = ws.chat_postMessage(channel="C1", blocks=[{"type": "markdown", "text": "**굵게**"}])["ts"]
         assert ws.thread("C1", ts)[0]["text"] == "**굵게**"
 
-    def test_블록이_있으면_화면_본문은_블록이고_text_는_슬랙처럼_그대로_둔다(self, tmp_path: Path) -> None:
+    def test_screen_body_is_blocks_and_text_stays_slack_like_if_blocks_present(self, tmp_path: Path) -> None:
         events: list[SimEvent] = []
         ws = workspace(tmp_path, events)
         blocks = [
@@ -66,7 +66,7 @@ class TestSimWorkspace:
         assert visible_text(message) == "첫 줄\n\n둘째 문단\n꼬리"
         assert events[0].text == "첫 줄\n\n둘째 문단\n꼬리"
 
-    def test_진행_스트림은_이어붙고_관찰자에게_새_줄만_간다(self, tmp_path: Path) -> None:
+    def test_the_progress_stream_is_appended_and_only_new_lines_go_to_the_observer(self, tmp_path: Path) -> None:
         events: list[SimEvent] = []
         ws = workspace(tmp_path, events)
         ts = ws.chat_startStream(channel="C1", thread_ts="1.0", markdown_text="시작")["ts"]
@@ -74,31 +74,31 @@ class TestSimWorkspace:
         assert ws.thread("C1", "1.0")[0]["text"] == "시작\n둘째 줄"
         assert [e.text for e in events] == ["시작", "둘째 줄"]
 
-    def test_같은_리액션을_두번_달면_슬랙처럼_거절한다(self, tmp_path: Path) -> None:
+    def test_adding_same_reaction_twice_is_rejected_like_slack(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         ts = ws.post_user_message("C1", "U_OWNER", "질문")["ts"]
         assert ws.reactions_add(channel="C1", timestamp=ts, name="eyes")["ok"] is True
         assert ws.reactions_add(channel="C1", timestamp=ts, name="eyes")["error"] == "already_reacted"
 
-    def test_신원과_사용자_조회가_봇과_사람을_구분한다(self, tmp_path: Path) -> None:
+    def test_identity_and_user_lookup_distinguish_bot_from_human(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         assert ws.auth_test()["user_id"] == "U_BOT"
         assert ws.users_info(user="U_BOT")["user"]["is_bot"] is True
         assert ws.users_info(user="U_OWNER")["user"]["is_bot"] is False
 
-    def test_api_call_은_같은_메서드로_보내고_data_로_읽힌다(self, tmp_path: Path) -> None:
+    def test_api_call_sent_with_same_method_and_read_as_data(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         ts = ws.post_user_message("C1", "U_OWNER", "질문")["ts"]
         data = ws.api_call("conversations.replies", params={"channel": "C1", "ts": ts}).data
         assert data["messages"][0]["text"] == "질문"
 
-    def test_없는_메서드는_기록되고_ok_를_돌려준다(self, tmp_path: Path) -> None:
+    def test_missing_method_is_recorded_and_returns_ok(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         assert ws.pins_add(channel="C1")["ok"] is True
         ws.api_call("team.info")
         assert ws.unknown_calls == ["pins_add", "team.info"]
 
-    def test_저장한_스레드를_다음_실행이_이어서_읽는다(self, tmp_path: Path) -> None:
+    def test_the_next_execution_continues_reading_the_saved_thread(self, tmp_path: Path) -> None:
         ws = workspace(tmp_path)
         ts = ws.post_user_message("C1", "U_OWNER", "질문")["ts"]
         ws.save()
@@ -121,7 +121,7 @@ class TestSimState:
         (source / "state.db").write_text("운영 큐", encoding="utf-8")
         return source
 
-    def test_읽는_파일은_복사하고_운영_큐는_가져오지_않는다(self, tmp_path: Path) -> None:
+    def test_copies_file_to_read_and_does_not_fetch_operating_queue(self, tmp_path: Path) -> None:
         source = self._source(tmp_path)
         target = tmp_path / "bot-sim"
         refresh_sim_state(source, target)
@@ -131,7 +131,7 @@ class TestSimState:
         assert not (target / "state.db").exists()
         assert not (target / "memory").is_symlink()
 
-    def test_시뮬레이션의_기억_쓰기는_운영_파일을_바꾸지_않는다(self, tmp_path: Path) -> None:
+    def test_simulation_memory_write_does_not_change_production_files(self, tmp_path: Path) -> None:
         source = self._source(tmp_path)
         target = tmp_path / "bot-sim"
         refresh_sim_state(source, target)
@@ -140,7 +140,7 @@ class TestSimState:
         assert (source / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "기억"
         assert os.stat(source / "memory" / "MEMORY.md").st_mtime_ns == before
 
-    def test_다시_맞추면_운영에서_지운_파일이_사라진다(self, tmp_path: Path) -> None:
+    def test_after_realigning_a_file_deleted_in_production_disappears(self, tmp_path: Path) -> None:
         source = self._source(tmp_path)
         target = tmp_path / "bot-sim"
         refresh_sim_state(source, target)
@@ -148,12 +148,12 @@ class TestSimState:
         refresh_sim_state(source, target)
         assert not (target / "persona" / "knowledge" / "_common.md").exists()
 
-    def test_운영_디렉터리를_대상으로_주면_거절한다(self, tmp_path: Path) -> None:
+    def test_rejects_ops_directory_given_as_target(self, tmp_path: Path) -> None:
         source = self._source(tmp_path)
         with pytest.raises(ValueError):
             refresh_sim_state(source, source)
 
-    def test_프로필은_상태_경로만_옮기고_작업_폴더는_둔다(self, tmp_path: Path) -> None:
+    def test_profile_moves_only_the_state_path_and_leaves_the_working_folder(self, tmp_path: Path) -> None:
         profile = write_profile(tmp_path, work_root=str(tmp_path / "work"))
         moved = sim_profile(profile, tmp_path / "sim")
         assert moved.paths.database == tmp_path / "sim" / "state.db"
@@ -190,7 +190,7 @@ class TestSimRunner:
 
         return SimRunner(profile, out=out, application_factory=factory, wait_timeout_sec=60)
 
-    def test_질문이_운영_경로를_거쳐_스레드에_답으로_올라온다(self, tmp_path: Path) -> None:
+    def test_question_goes_through_operating_path_and_comes_up_as_thread_reply(self, tmp_path: Path) -> None:
         invoker = AnsweringInvoker("시뮬레이션 답")
         out = io.StringIO()
         result = self._runner(tmp_path, invoker, out).run(SimRequest(text="안녕"))
@@ -200,7 +200,7 @@ class TestSimRunner:
         assert all(r["bot_id"] == SIM_BOT_ID for r in result.replies)
         assert result.timed_out is False
 
-    def test_이어_묻기는_같은_스레드에_붙는다(self, tmp_path: Path) -> None:
+    def test_follow_up_question_attaches_to_same_thread(self, tmp_path: Path) -> None:
         invoker = AnsweringInvoker("답")
         runner = self._runner(tmp_path, invoker, io.StringIO())
         first = runner.run(SimRequest(text="첫 질문"))
@@ -209,7 +209,7 @@ class TestSimRunner:
         asked = [r for r in invoker.requests if "둘째 질문" in r.prompt]
         assert asked and f"thread_ts={first.thread_ts}" in asked[0].prompt
 
-    def test_운영_상태_디렉터리의_큐를_건드리지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_touch_queue_in_ops_state_directory(self, tmp_path: Path) -> None:
         invoker = AnsweringInvoker("답")
         runner = self._runner(tmp_path, invoker, io.StringIO())
         runner.run(SimRequest(text="질문"))
@@ -217,5 +217,5 @@ class TestSimRunner:
         assert (runner.sim_dir / "state.db").exists()
 
 
-def test_sim_명령이_등록되어_있다() -> None:
+def test_sim_command_is_registered() -> None:
     assert "sim" in SlackCliAgent().command_names()

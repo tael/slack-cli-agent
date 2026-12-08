@@ -56,7 +56,7 @@ def _joined(cmd: list[str]) -> str:
 
 
 class TestModelAndEffortNormalization:
-    def test_접미사가_붙은_모델은_기본_이름과_effort로_갈린다(self, tmp_path: Path) -> None:
+    def test_a_model_with_a_suffix_splits_into_the_default_name_and_effort(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(model="gemini-3.8-flash-medium", effort=""))
         joined = _joined(cmd)
@@ -66,37 +66,37 @@ class TestModelAndEffortNormalization:
         eidx = cmd.index("--effort")
         assert cmd[eidx + 1] == "medium"
 
-    def test_프로필_effort가_접미사보다_우선한다(self, tmp_path: Path) -> None:
+    def test_profile_effort_takes_priority_over_the_suffix(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(model="gemini-3.8-flash-low", effort="high"))
         eidx = cmd.index("--effort")
         assert cmd[eidx + 1] == "high"
 
-    def test_접미사_없는_모델은_그대로_쓴다(self, tmp_path: Path) -> None:
+    def test_a_model_without_a_suffix_is_used_as_is(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(model="gemini-3.1-pro", effort="low"))
         idx = cmd.index("--model")
         assert cmd[idx + 1] == "gemini-3.1-pro"
 
-    def test_xhigh는_high로_내린다(self, tmp_path: Path) -> None:
+    def test_xhigh_is_lowered_to_high(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(effort="xhigh"))
         eidx = cmd.index("--effort")
         assert cmd[eidx + 1] == "high"
 
-    def test_max는_high로_내린다(self, tmp_path: Path) -> None:
+    def test_max_is_lowered_to_high(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(effort="max"))
         eidx = cmd.index("--effort")
         assert cmd[eidx + 1] == "high"
 
-    def test_빈_effort는_medium으로_내린다(self, tmp_path: Path) -> None:
+    def test_empty_effort_falls_to_medium(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(model="gemini-3.1-pro", effort=""))
         eidx = cmd.index("--effort")
         assert cmd[eidx + 1] == "medium"
 
-    def test_유효한_effort는_그대로_통과한다(self, tmp_path: Path) -> None:
+    def test_valid_effort_passes_through_unchanged(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         for value in ("low", "medium", "high"):
             cmd = engine.build_command(_request(effort=value))
@@ -105,18 +105,18 @@ class TestModelAndEffortNormalization:
 
 
 class TestArgumentOrder:
-    def test_p는_명령의_마지막_토큰_바로_앞이다(self, tmp_path: Path) -> None:
+    def test_p_is_right_before_the_last_token_of_the_command(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request())
         assert cmd[-2] == "-p"
 
-    def test_프롬프트에_시스템_프롬프트가_앞에_붙는다(self, tmp_path: Path) -> None:
+    def test_system_prompt_is_prepended_to_the_prompt(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(system_prompt="지침-X", prompt="본문-Y"))
         prompt_arg = cmd[-1]
         assert prompt_arg.index("지침-X") < prompt_arg.index("본문-Y")
 
-    def test_비신뢰_입력_앞에_경계_표시가_붙는다(self, tmp_path: Path) -> None:
+    def test_untrusted_input_gets_boundary_mark_in_front(self, tmp_path: Path) -> None:
         """agy has no system-prompt flag, so instructions and input share one string."""
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request(system_prompt="지침-X", prompt="본문-Y"))
@@ -124,16 +124,16 @@ class TestArgumentOrder:
         assert prompt_arg.index("지침-X") < prompt_arg.index(UNTRUSTED_INPUT_MARK)
         assert prompt_arg.index(UNTRUSTED_INPUT_MARK) < prompt_arg.index("본문-Y")
 
-    def test_경계가_표시뿐임을_capability_가_말한다(self, tmp_path: Path) -> None:
+    def test_capability_says_the_boundary_is_display_only(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         assert engine.capabilities.instruction_boundary is InstructionBoundary.PROMPT_ONLY
 
-    def test_dangerously_skip_permissions가_들어간다(self, tmp_path: Path) -> None:
+    def test_dangerously_skip_permissions_included(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         cmd = engine.build_command(_request())
         assert "--dangerously-skip-permissions" in cmd
 
-    def test_print_timeout은_실행기_제한보다_짧다(self, tmp_path: Path) -> None:
+    def test_print_timeout_is_shorter_than_the_executor_restriction(self, tmp_path: Path) -> None:
         """Leaves time for agy to write a partial answer after the limit hits."""
         settings = RuntimeSettings(request_timeout_sec=120)
         engine = GeminiEngine(_profile(tmp_path), settings)
@@ -141,12 +141,12 @@ class TestArgumentOrder:
         idx = cmd.index("--print-timeout")
         assert cmd[idx + 1] == f"{120 - int(GeminiEngine.PRINT_TIMEOUT_MARGIN_SEC)}s"
 
-    @pytest.mark.parametrize("제한", [1, 3, 5, 15])
-    def test_제한이_여유보다_짧아도_양수를_준다(self, tmp_path: Path, 제한: int) -> None:
+    @pytest.mark.parametrize("restriction", [1, 3, 5, 15])
+    def test_positive_value_given_when_limit_is_shorter_than_margin(self, tmp_path: Path, restriction: int) -> None:
         """A timeout of 0s means "no limit" in agy, the opposite. In this range the CLI is
         not guaranteed to finish first and the runner kills it, which is still better
         than unlimited."""
-        settings = RuntimeSettings(request_timeout_sec=제한)
+        settings = RuntimeSettings(request_timeout_sec=restriction)
         engine = GeminiEngine(_profile(tmp_path), settings)
         cmd = engine.build_command(_request())
         idx = cmd.index("--print-timeout")
@@ -154,7 +154,7 @@ class TestArgumentOrder:
 
 
 class TestParse:
-    def test_status가_SUCCESS면_ok(self, tmp_path: Path) -> None:
+    def test_status_success_is_ok(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "conv-1", "status": "SUCCESS", "response": "답변 본문",
@@ -168,7 +168,7 @@ class TestParse:
         assert resp.session_id == "conv-1"
         assert resp.turns == 2
 
-    def test_종료코드_0이어도_status가_SUCCESS가_아니면_실패(self, tmp_path: Path) -> None:
+    def test_exit_code_0_with_status_other_than_success_is_a_failure(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "", "status": "ERROR", "response": "",
@@ -180,7 +180,7 @@ class TestParse:
         assert not resp.ok
         assert resp.failure_reason == "is_error"
 
-    def test_종료코드_1_이어도_JSON을_그대로_읽는다(self, tmp_path: Path) -> None:
+    def test_json_is_read_as_is_even_with_exit_code_1(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "", "status": "ERROR", "response": "",
@@ -192,13 +192,13 @@ class TestParse:
         assert not resp.ok
         assert resp.failure_reason == "is_error"
 
-    def test_잘못된_JSON은_bad_json(self, tmp_path: Path) -> None:
+    def test_invalid_json_is_bad_json(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         resp = engine.parse("이건 JSON 이 아니다", "", 0)
         assert not resp.ok
         assert resp.failure_reason == "bad_json"
 
-    def test_빈_응답은_empty_response(self, tmp_path: Path) -> None:
+    def test_empty_response_is_empty_response(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "conv-2", "status": "SUCCESS", "response": "",
@@ -210,7 +210,7 @@ class TestParse:
         assert not resp.ok
         assert resp.failure_reason == "empty_response"
 
-    def test_usage의_thinking_tokens는_raw에_남는다(self, tmp_path: Path) -> None:
+    def test_thinking_tokens_of_usage_remain_in_raw(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "conv-3", "status": "SUCCESS", "response": "답변",
@@ -223,7 +223,7 @@ class TestParse:
         assert resp.usage is not None
         assert resp.usage.cache_creation_tokens == 0
 
-    def test_cache_read_tokens가_공통_어휘로_옮겨진다(self, tmp_path: Path) -> None:
+    def test_cache_read_tokens_moved_to_common_vocabulary(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "conv-4", "status": "SUCCESS", "response": "답변",
@@ -237,7 +237,7 @@ class TestParse:
 
 
 class TestDetectUsageLimit:
-    def test_항상_None이다(self, tmp_path: Path) -> None:
+    def test_always_none(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "c", "status": "SUCCESS", "response": "답",
@@ -250,12 +250,12 @@ class TestDetectUsageLimit:
 
 
 class TestSessionId:
-    def test_new_session_id는_문자열이다(self, tmp_path: Path) -> None:
+    def test_new_session_id_is_a_string(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         sid = engine.new_session_id()
         assert isinstance(sid, str) and sid
 
-    def test_session_id_from은_conversation_id를_돌려준다(self, tmp_path: Path) -> None:
+    def test_session_id_from_returns_conversation_id(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
         payload = {
             "conversation_id": "conv-9", "status": "SUCCESS", "response": "답",
@@ -268,7 +268,7 @@ class TestSessionId:
 
 
 class TestSettingsFile:
-    def test_home_dir이_있으면_settings_json을_전면허용으로_쓴다(self, tmp_path: Path) -> None:
+    def test_with_home_dir_writes_settings_json_as_full_allowance(self, tmp_path: Path) -> None:
         home = tmp_path / "bot-home"
         engine = _engine(tmp_path, home_dir=home)
         engine.prepare(_request())
@@ -281,7 +281,7 @@ class TestSettingsFile:
         assert data["permissions"]["deny"] == []
         assert data["permissions"]["ask"] == []
 
-    def test_home_dir이_없으면_아무_파일도_안_쓴다(self, tmp_path: Path) -> None:
+    def test_without_home_dir_no_file_is_written(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path, home_dir=None)
         engine.prepare(_request())
         assert not (tmp_path / ".gemini").exists()
@@ -291,7 +291,7 @@ class TestSettingsWriteIsNotDestructive:
     """agy's settings.json also holds other values (color scheme, editor,
     modelProvider). Change only our key and keep the rest."""
 
-    def test_기존_설정_키가_남는다(self, tmp_path: Path) -> None:
+    def test_existing_config_key_remains(self, tmp_path: Path) -> None:
         home = tmp_path / "gemini-home"
         path = home / ".gemini" / "antigravity-cli" / "settings.json"
         path.parent.mkdir(parents=True)
@@ -309,7 +309,7 @@ class TestSettingsWriteIsNotDestructive:
         assert data["allowNonWorkspaceAccess"] is True
         assert data["permissions"]["allow"] == ["*"]
 
-    def test_깨진_설정_파일이어도_전면허용을_쓴다(self, tmp_path: Path) -> None:
+    def test_a_broken_config_file_still_uses_full_allowance(self, tmp_path: Path) -> None:
         home = tmp_path / "gemini-home"
         path = home / ".gemini" / "antigravity-cli" / "settings.json"
         path.parent.mkdir(parents=True)
@@ -327,7 +327,7 @@ class TestBuildCommandHasNoSideEffect:
     tests call only build_command(), so writing the file there would make the test
     touch the disk."""
 
-    def test_build_command는_파일을_안_쓴다(self, tmp_path: Path) -> None:
+    def test_build_command_writes_no_file(self, tmp_path: Path) -> None:
         home = tmp_path / "gemini-home"
         engine = _engine(tmp_path, home_dir=home)
 
@@ -335,7 +335,7 @@ class TestBuildCommandHasNoSideEffect:
 
         assert not (home / ".gemini").exists()
 
-    def test_실행기가_prepare를_부른다(self, tmp_path: Path) -> None:
+    def test_executor_calls_prepare(self, tmp_path: Path) -> None:
         from slack_cli_agent.engine.runner import EngineRunner
 
         home = tmp_path / "gemini-home"
@@ -361,7 +361,7 @@ class TestKeychainLink:
     and a dialog appears on every token refresh; link the real keychain path.
     """
 
-    def test_격리_홈에_실제_키체인_경로를_연결한다(self, tmp_path: Path) -> None:
+    def test_links_real_keychain_path_into_isolated_home(self, tmp_path: Path) -> None:
         real = Path.home() / "Library" / "Keychains"
         real.mkdir(parents=True, exist_ok=True)
         home = tmp_path / "bot-home"
@@ -372,7 +372,7 @@ class TestKeychainLink:
         assert link.is_symlink()
         assert link.resolve() == real.resolve()
 
-    def test_홈이_실제_홈이면_연결하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_link_when_the_home_is_the_actual_home(self, tmp_path: Path) -> None:
         real = Path.home() / "Library" / "Keychains"
         real.mkdir(parents=True, exist_ok=True)
 
@@ -380,7 +380,7 @@ class TestKeychainLink:
 
         assert not (Path.home() / "Library" / "Keychains").is_symlink()
 
-    def test_이미_실제_디렉터리가_있으면_안_건드린다(self, tmp_path: Path) -> None:
+    def test_does_not_touch_when_actual_directory_already_exists(self, tmp_path: Path) -> None:
         (Path.home() / "Library" / "Keychains").mkdir(parents=True, exist_ok=True)
         home = tmp_path / "bot-home"
         existing = home / "Library" / "Keychains"
@@ -393,12 +393,12 @@ class TestKeychainLink:
         assert (existing / "login.keychain-db").read_text(encoding="utf-8") == "실물"
 
 
-class Test설정파일을바꿀것이없으면안쓴다:
+class TestSettingsFileNotWrittenIfNothingToChange:
     """prepare must not rewrite settings.json when nothing changed; overlapping runs
     sharing a home would overwrite each other's file.
     """
 
-    def test_두_번째_prepare_는_settings_json_을_다시_쓰지_않는다(self, tmp_path: Path) -> None:
+    def test_the_second_prepare_does_not_rewrite_settings_json(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         engine = _engine(tmp_path, home_dir=home)
         engine.prepare(_request())
@@ -409,22 +409,22 @@ class Test설정파일을바꿀것이없으면안쓴다:
 
         assert path.stat().st_mtime_ns == before
 
-    def test_값이_달라지면_다시_쓴다(self, tmp_path: Path) -> None:
+    def test_rewrites_when_the_value_changes(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         engine = _engine(tmp_path, home_dir=home)
         engine.prepare(_request())
         path = home / ".gemini" / "antigravity-cli" / "settings.json"
-        기존 = json.loads(path.read_text(encoding="utf-8"))
+        existing = json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps({"colorScheme": "dark"}), encoding="utf-8")
 
         engine.prepare(_request())
 
-        새것 = json.loads(path.read_text(encoding="utf-8"))
-        assert 새것["colorScheme"] == "dark"
-        for key, value in 기존.items():
-            assert 새것[key] == value
+        new_item = json.loads(path.read_text(encoding="utf-8"))
+        assert new_item["colorScheme"] == "dark"
+        for key, value in existing.items():
+            assert new_item[key] == value
 
-    def test_두_번째_prepare_는_mcp_설정을_다시_쓰지_않는다(self, tmp_path: Path) -> None:
+    def test_the_second_prepare_does_not_rewrite_the_mcp_config(self, tmp_path: Path) -> None:
         workdir = tmp_path / "work"
         workdir.mkdir()
         profile = Profile.from_dict({
@@ -443,7 +443,7 @@ class Test설정파일을바꿀것이없으면안쓴다:
         assert path.stat().st_mtime_ns == before
 
 
-class Test제한에_걸려_잘린_답을_그대로_안_낸다:
+class TestAnswerTruncatedByLimitNotEmittedAsIs:
     """agy reports status=SUCCESS and exit 0 even when --print-timeout cuts the answer.
     Only the stderr text differs; zero duration/usage is an indirect signal and is
     not used.
@@ -468,33 +468,33 @@ class Test제한에_걸려_잘린_답을_그대로_안_낸다:
     def parse(self, tmp_path, stderr: str):
         return _engine(tmp_path).parse(self.stdout(), stderr, 0)
 
-    def test_잘린_것을_알린다(self, tmp_path) -> None:
+    def test_notifies_that_it_was_truncated(self, tmp_path) -> None:
         answer = self.parse(tmp_path, self.TRUNCATED_ERR)
         assert TRUNCATION_NOTICE in answer.body
 
-    def test_받은_만큼은_버리지_않는다(self, tmp_path) -> None:
+    def test_what_was_received_is_not_thrown_away(self, tmp_path) -> None:
         """A partial answer is still useful. Rerunning from scratch as a fallback hits
         the same limit again."""
         answer = self.parse(tmp_path, self.TRUNCATED_ERR)
         assert answer.ok is True
         assert "1. 첫 줄" in answer.body
 
-    def test_감사에_잘림을_남긴다(self, tmp_path) -> None:
+    def test_leaves_truncation_in_the_audit(self, tmp_path) -> None:
         answer = self.parse(tmp_path, self.TRUNCATED_ERR)
         assert answer.raw.get("truncated") is True
 
-    def test_정상_완료에는_안_붙인다(self, tmp_path) -> None:
+    def test_it_is_not_attached_to_a_normal_completion(self, tmp_path) -> None:
         answer = self.parse(tmp_path, "")
         assert TRUNCATION_NOTICE not in answer.body
         assert answer.raw.get("truncated") is not True
 
-    def test_다른_경고는_잘림이_아니다(self, tmp_path) -> None:
+    def test_other_warnings_are_not_truncation(self, tmp_path) -> None:
         """Treating any stderr output as truncation changes the answer over one warning line."""
         answer = self.parse(tmp_path, "[agy] warning: something else\n")
         assert answer.raw.get("truncated") is not True
 
 
-class Test허용목록을_문구로_싣는다:
+class TestAllowlistLoadedAsPhrasing:
     """agy cannot take ALLOWLIST arguments, so the allowlist is written into the prompt
     to keep all engines consistent. This checks the text is actually sent.
     """
@@ -503,15 +503,15 @@ class Test허용목록을_문구로_싣는다:
         cmd = _engine(tmp_path).build_command(_request(tools=tools))
         return cmd[cmd.index("-p") + 1]
 
-    def test_읽기_전용_요청에_문구가_실린다(self, tmp_path: Path) -> None:
+    def test_phrase_is_loaded_into_read_only_request(self, tmp_path: Path) -> None:
         prompt = self._prompt(tmp_path, ToolSelection.allow(["Read", "Grep"]))
         assert "읽기만 한다" in prompt
 
-    def test_쓰기가_섞이면_이름이_실린다(self, tmp_path: Path) -> None:
+    def test_mixed_in_writes_carry_the_name(self, tmp_path: Path) -> None:
         prompt = self._prompt(tmp_path, ToolSelection.allow(["Read", "Write"]))
         assert "Write" in prompt
 
-    def test_제한_없는_요청에는_안_실린다(self, tmp_path: Path) -> None:
+    def test_it_is_not_carried_in_a_request_without_restriction(self, tmp_path: Path) -> None:
         prompt = self._prompt(tmp_path, ToolSelection.unrestricted())
         assert "이번 턴은 읽기만 한다" not in prompt
         assert "쓸 수 있는 것은 다음뿐이다" not in prompt

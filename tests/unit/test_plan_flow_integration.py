@@ -55,7 +55,7 @@ def _child_env(request: EngineRequest) -> dict[str, Any]:
     return policy.build({"PATH": "/usr/bin", **request.engine_env})
 
 
-def test_소유자_턴은_agents_와_PLAN_GATE_를_함께_받는다(tmp_path: Path) -> None:
+def test_owner_turn_receives_agents_and_plan_gate_together(tmp_path: Path) -> None:
     owner, _ = _requests(tmp_path)
     assert "Agent" in owner.tools.names
     cmd = _engine().build_command(owner)
@@ -63,7 +63,7 @@ def test_소유자_턴은_agents_와_PLAN_GATE_를_함께_받는다(tmp_path: Pa
     assert _child_env(owner).get(PLAN_GATE_ENV) == "3"
 
 
-def test_base_tools_턴은_둘_다_받지_않는다(tmp_path: Path) -> None:
+def test_base_tools_turn_receives_neither(tmp_path: Path) -> None:
     _, base = _requests(tmp_path)
     assert "Agent" not in base.tools.names
     cmd = _engine().build_command(base)
@@ -72,14 +72,14 @@ def test_base_tools_턴은_둘_다_받지_않는다(tmp_path: Path) -> None:
     assert PLAN_GATE_ENV not in _child_env(base)
 
 
-def test_감사_행은_Agent_가_열린_턴에만_Agent_를_남긴다(tmp_path: Path) -> None:
+def test_audit_row_leaves_agent_only_for_a_turn_where_agent_is_opened(tmp_path: Path) -> None:
     owner, base = _requests(tmp_path)
     engine = _engine()
     assert "Agent" in engine.footprint_for(owner).as_audit_dict()["tools_builtin"]
     assert "Agent" not in engine.footprint_for(base).as_audit_dict()["tools_builtin"]
 
 
-def test_FLOW_NOTE_가_부르는_작업자가_견본_정의에_있다() -> None:
+def test_worker_called_by_flow_note_is_in_sample_definition() -> None:
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     named = set(re.findall(r'subagent_type="(\w+)"', note))
     assert named == {"lookup", "analyst", "probe", "coder", "vault", "writer", "verifier", "slack"}
@@ -88,7 +88,7 @@ def test_FLOW_NOTE_가_부르는_작업자가_견본_정의에_있다() -> None:
         assert (REPO / "profiles" / "agents" / f"{name}.md").is_file()
 
 
-def test_전사에_남은_훅_거부_문구를_거부로_센다() -> None:
+def test_a_hook_rejection_phrase_left_in_the_transcript_counts_as_a_rejection() -> None:
     # claude records a PreToolUse denial in tool_result as "PreToolUse:<tool> hook error: <reason>";
     # without stripping that prefix denials count as zero and the retry allowance never applies.
     from slack_cli_agent.guard.pretool import serial_read_guard as srg
@@ -119,7 +119,7 @@ def _effective_workers(path: Path) -> set[str]:
     return set(profile.agents_for(profile.primary_engine, engine_takes_subagents=True)) - {ADVISOR_NAME}
 
 
-def test_플래너_WORKERS_가_프로필_작업자와_FLOW_NOTE_와_같다() -> None:
+def test_planner_workers_equals_profile_workers_and_flow_note() -> None:
     from slack_cli_agent.guard import plan_start
 
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
@@ -133,13 +133,13 @@ def test_플래너_WORKERS_가_프로필_작업자와_FLOW_NOTE_와_같다() -> 
         assert name in plan_start._DELEGATE_WITH_WORKERS
 
 
-def test_verifier_모델은_메인_이상이다() -> None:
+def test_verifier_model_is_at_least_the_main_model() -> None:
     from slack_cli_agent.config.default_agents import default_agents
 
     assert default_agents()["verifier"].model == "opus"
 
 
-def test_지침은_프로필에_없는_작업자를_안내하지_않는다() -> None:
+def test_the_guidance_does_not_mention_a_worker_missing_from_the_profile() -> None:
     from slack_cli_agent.prompt.sections import registered_lines
 
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
@@ -154,7 +154,7 @@ def plan_start_workers() -> tuple[str, ...]:
     return plan_start.WORKERS
 
 
-def test_플래너는_등록된_작업자만_고르게_한다() -> None:
+def test_planner_only_lets_registered_workers_be_chosen() -> None:
     from slack_cli_agent.guard import plan_start
 
     env = {plan_start.AGENT_DELEGATION_ENV: "lookup,analyst,executor"}
@@ -165,13 +165,13 @@ def test_플래너는_등록된_작업자만_고르게_한다() -> None:
     assert plan_start.delegate_line(plan_start.WORKERS) == plan_start._DELEGATE_WITH_WORKERS
 
 
-def test_위임_지침은_진단과_수정을_나누고_종료_기한을_둔다() -> None:
+def test_delegation_guideline_separates_diagnosis_from_fix_and_sets_end_deadline() -> None:
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     assert "진단과 수정을 한 작업자에게 함께 맡기지 않는다" in note
     assert "종료 기한" in note
 
 
-def test_로컬_프로필은_지침_작업자를_모두_등록한다() -> None:
+def test_the_local_profile_registers_all_guideline_workers() -> None:
     """A local profile with agents (gitignored, so absent in CI) must
     register every worker the delegation note names, else the main is told
     about agents that do not exist (FlowSection still filters them)."""

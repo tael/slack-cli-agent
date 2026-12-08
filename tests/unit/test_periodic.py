@@ -13,8 +13,8 @@ import time
 from slack_cli_agent.core.periodic import PeriodicRunner
 
 
-class TestPeriodicRunner실행:
-    def test_중단될_때까지_작업을_되풀이한다(self) -> None:
+class TestPeriodicRunnerExecution:
+    def test_the_job_repeats_until_interrupted(self) -> None:
         calls: list[int] = []
         runner: PeriodicRunner
 
@@ -27,7 +27,7 @@ class TestPeriodicRunner실행:
         runner.run_until_stopped()
         assert calls == [0, 1, 2]
 
-    def test_시작_전에_중단하면_한_번도_실행되지_않는다(self) -> None:
+    def test_interruption_before_start_means_never_executed(self) -> None:
         """Starting with a stop request already pending runs the job not at all.
 
         If one round ran first and the stop were checked after, a process that is shutting
@@ -39,7 +39,7 @@ class TestPeriodicRunner실행:
         runner.run_until_stopped()
         assert calls == []
 
-    def test_작업이_예외를_내도_반복이_멈추지_않는다(self) -> None:
+    def test_repetition_does_not_stop_even_if_job_raises_exception(self) -> None:
         """One round's failure does not block later rounds.
 
         Slack lookups fail transiently. If that one failure ended the loop, the roster
@@ -60,8 +60,8 @@ class TestPeriodicRunner실행:
         assert calls == [0, 1, 2]
 
 
-class TestPeriodicRunner스레드:
-    def test_start가_별도_스레드에서_돌고_stop으로_끝난다(self) -> None:
+class TestPeriodicRunnerThread:
+    def test_start_runs_in_a_separate_thread_and_ends_with_stop(self) -> None:
         done = threading.Event()
         calls: list[int] = []
 
@@ -78,14 +78,14 @@ class TestPeriodicRunner스레드:
             runner.join(timeout=5)
         assert calls
 
-    def test_stop_후에는_스레드가_살아_있지_않다(self) -> None:
+    def test_after_stop_the_thread_is_not_alive(self) -> None:
         runner = PeriodicRunner(lambda: None, interval_sec=0)
         runner.start()
         runner.stop()
         runner.join(timeout=5)
         assert not runner.is_running()
 
-    def test_start를_두_번_불러도_스레드가_하나다(self) -> None:
+    def test_calling_start_twice_leaves_one_thread(self) -> None:
         """Prevents duplicate startup. With two threads, both write the same file at once."""
         runner = PeriodicRunner(lambda: None, interval_sec=0)
         runner.start()
@@ -98,10 +98,10 @@ class TestPeriodicRunner스레드:
             runner.join(timeout=5)
 
 
-class TestPeriodicRunner첫실행지연:
+class TestPeriodicRunnerFirstRunDelay:
     """Some runners defer the first run after startup; the default is to run immediately."""
 
-    def test_기본값은_지연이_없다(self) -> None:
+    def test_default_value_has_no_delay(self) -> None:
         calls: list[int] = []
         runner: PeriodicRunner
 
@@ -111,12 +111,12 @@ class TestPeriodicRunner첫실행지연:
 
         runner = PeriodicRunner(task, interval_sec=0)
         assert runner.initial_delay_sec == 0
-        시작 = time.monotonic()
+        start = time.monotonic()
         runner.run_until_stopped()
         assert calls == [1]
-        assert time.monotonic() - 시작 < 0.5
+        assert time.monotonic() - start < 0.5
 
-    def test_지연을_주면_첫_실행이_그만큼_미뤄진다(self) -> None:
+    def test_giving_a_delay_postpones_the_first_execution_by_that_much(self) -> None:
         calls: list[int] = []
         runner: PeriodicRunner
 
@@ -125,13 +125,13 @@ class TestPeriodicRunner첫실행지연:
             runner.stop()
 
         runner = PeriodicRunner(task, interval_sec=0, initial_delay_sec=0.2)
-        시작 = time.monotonic()
+        start = time.monotonic()
         runner.run_until_stopped()
-        경과 = time.monotonic() - 시작
+        elapsed = time.monotonic() - start
         assert calls == [1]
-        assert 경과 >= 0.15, f"첫 실행이 미뤄지지 않았다 (경과 {경과:.3f}초)"
+        assert elapsed >= 0.15, f"첫 실행이 미뤄지지 않았다 (경과 {elapsed:.3f}초)"
 
-    def test_지연_중에_중단하면_한_번도_실행되지_않는다(self) -> None:
+    def test_interrupting_during_the_delay_means_it_never_executes(self) -> None:
         calls: list[int] = []
         runner = PeriodicRunner(lambda: calls.append(1), interval_sec=0, initial_delay_sec=30)
         runner.start()

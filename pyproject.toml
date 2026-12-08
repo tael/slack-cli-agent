@@ -103,10 +103,6 @@ ignore = [
 # The splitter tests' expected values are long single-line literals: input and
 # expected output have to line up side by side.
 "tests/unit/test_render.py" = ["E501"]
-# Korean test names are being migrated; tests/ascii-identifier-baseline.txt
-# holds the per-file counts and only lets them go down. Drop this entry and the
-# baseline together.
-"tests/**" = ["PLC2401", "PLC2403"]
 
 [tool.mypy]
 python_version = "3.11"

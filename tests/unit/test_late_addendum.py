@@ -133,7 +133,7 @@ class TestLateAddendumCheckerNewMessages:
         assert addendum.index("첫 번째 추가") < addendum.index("두 번째 추가")
         assert latest == "120.0"
 
-    def test_파일을_붙여_추가한_말도_반영한다(self):
+    def test_addendum_speech_with_file_attached_is_also_reflected(self):
         history = FakeHistory(thread_msgs=[
             {"ts": "100.0", "user": "U1", "text": "원래 물음"},
             {"ts": "150.5", "user": "U2", "subtype": "file_share", "text": "이 그림도 같이 봐줘"},
@@ -143,7 +143,7 @@ class TestLateAddendumCheckerNewMessages:
         assert "이 그림도 같이 봐줘" in addendum
         assert latest == "150.5"
 
-    def test_채널_참여_알림은_반영하지_않는다(self):
+    def test_channel_join_notification_is_not_reflected(self):
         history = FakeHistory(thread_msgs=[
             {"ts": "100.0", "user": "U1", "text": "원래 물음"},
             {"ts": "150.5", "user": "U2", "subtype": "channel_join", "text": "들어왔습니다"},
@@ -246,7 +246,7 @@ class TestLateAddendumPrompt:
         assert "빠짐없이" in prompt or "그대로 다시" in prompt
 
 
-class Test봇의말이들어와도화자를맞게적는다:
+class TestSpeakerRecordedCorrectlyEvenWhenBotWordsArrive:
     """Does not rely on bot messages never arriving here.
 
     `MessageKind.is_human` filters them out today. If that premise changed, this bot's speech would be logged as an
@@ -254,14 +254,14 @@ class Test봇의말이들어와도화자를맞게적는다:
     regardless of the premise.
     """
 
-    def test_이_봇의_말은_이_봇_이름으로_적는다(self) -> None:
+    def test_this_bots_speech_is_written_under_this_bots_name(self) -> None:
         checker = make_checker(FakeHistory(thread_msgs=[]))
         assert checker._speaker.speaker_of({"bot_id": "B_BOT"}) == "시험봇"
 
-    def test_다른_봇의_말은_다른_봇으로_적는다(self) -> None:
+    def test_another_bots_words_are_written_as_another_bot(self) -> None:
         checker = make_checker(FakeHistory(thread_msgs=[]))
-        적힌것 = checker._speaker.speaker_of({"bot_id": "B_OTHER", "bot_profile": {"name": "잠만보"}})
-        assert 적힌것 == "잠만보 (다른 봇)"
+        written_item = checker._speaker.speaker_of({"bot_id": "B_OTHER", "bot_profile": {"name": "잠만보"}})
+        assert written_item == "잠만보 (다른 봇)"
 
 
 ROUTING = {
@@ -274,30 +274,30 @@ ROUTING = {
 }
 
 
-class Test늦은말의_MCP_재선택:
+class TestLateWordMcpReselection:
     def _run(self, routing, addendum="그리고 캘린더 스샷"):
-        from test_pipeline import Fake늦은추가말, build_pipeline, make_ctx, ok_response
+        from test_pipeline import FakeLateAddendum, build_pipeline, make_ctx, ok_response
 
         pipeline, parts = build_pipeline(
             responses=[ok_response("첫 답"), ok_response("반영한 답")],
-            late_addendum=Fake늦은추가말(addendum, "1700000009.000000"),
+            late_addendum=FakeLateAddendum(addendum, "1700000009.000000"),
         )
         pipeline._mcp_routing = routing
         pipeline.handle(make_ctx(user="UOWNER", text="월-금 휴가 처리 (캘린더) 해줘"))
         return parts
 
-    def test_덧붙인_말이_고르는_서버를_재실행에_붙인다(self) -> None:
+    def test_attaches_the_server_chosen_by_the_appended_words_to_the_re_execution(self) -> None:
         first, rerun = self._run(ROUTING)["runner"].calls
         assert first.mcp_selection == frozenset({"slack", "calendar"})
         assert rerun.mcp_selection == frozenset({"slack", "calendar", "browser"})
 
-    def test_넓어진_선택을_세션에_남긴다(self) -> None:
+    def test_leaves_the_widened_selection_in_the_session(self) -> None:
         from slack_cli_agent.core.mcp_routing import decode_servers
 
         sessions = self._run(ROUTING)["sessions"]
         record = next(iter(sessions._store._data.values()))
         assert decode_servers(record.mcp_servers) == frozenset({"slack", "calendar", "browser"})
 
-    def test_선택하지_않는_설정이면_None_그대로(self) -> None:
+    def test_unselected_config_stays_none(self) -> None:
         first, rerun = self._run(None)["runner"].calls
         assert first.mcp_selection is None and rerun.mcp_selection is None

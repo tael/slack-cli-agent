@@ -29,7 +29,7 @@ def splitter(settings: RuntimeSettings, blocks: BlockBuilder) -> ContentSplitter
 
 
 class TestExtractCsvBlocks:
-    def test_csv_블록을_BOM_포함_파일로_바꾼다(self) -> None:
+    def test_converts_csv_block_to_file_with_bom(self) -> None:
         text = "결과입니다.\n```csv\n이름,나이\n철수,10\n```"
         out, payloads = extract_csv_blocks(text)
         assert len(payloads) == 1
@@ -41,34 +41,34 @@ class TestExtractCsvBlocks:
         assert "```csv" not in out
         assert payload.filename in out
 
-    def test_짧은_csv도_길이와_무관하게_변환한다(self) -> None:
+    def test_a_short_csv_is_converted_regardless_of_length(self) -> None:
         """Unlike the general snippet rule that leaves short blocks alone, csv always becomes a file."""
         text = "```csv\na,b\n```"
         out, payloads = extract_csv_blocks(text)
         assert len(payloads) == 1
         assert "```" not in out
 
-    def test_csv가_아닌_코드블록은_그대로_둔다(self) -> None:
+    def test_non_csv_code_block_left_alone(self) -> None:
         text = "쿼리입니다.\n```sql\nSELECT 1\n```"
         out, payloads = extract_csv_blocks(text)
         assert payloads == []
         assert out == text
 
-    def test_여러_csv_블록은_각각_다른_파일명을_받는다(self) -> None:
+    def test_multiple_csv_blocks_each_get_different_file_name(self) -> None:
         text = "```csv\na,b\n```\n그리고\n```csv\nc,d\n```"
         _out, payloads = extract_csv_blocks(text)
         assert len(payloads) == 2
         assert payloads[0].filename != payloads[1].filename
         assert len({p.filename for p in payloads}) == 2
 
-    def test_csv와_다른_언어가_섞이면_csv만_바뀐다(self) -> None:
+    def test_mixed_csv_and_other_language_changes_only_csv(self) -> None:
         text = "```python\nprint(1)\n```\n```csv\na,b\n1,2\n```"
         out, payloads = extract_csv_blocks(text)
         assert len(payloads) == 1
         assert "```python" in out
         assert "```csv" not in out
 
-    def test_표식이_없으면_빈_목록을_돌려준다(self) -> None:
+    def test_returns_an_empty_list_when_there_is_no_marker(self) -> None:
         out, payloads = extract_csv_blocks("그냥 답변입니다")
         assert out == "그냥 답변입니다"
         assert payloads == []
@@ -82,7 +82,7 @@ class TestSplitMarker:
     threshold (floor=500 chars) to exercise the path that really splits into separate posts.
     """
 
-    def test_split_마커로_여러_조각으로_나뉜다(self, splitter: ContentSplitter) -> None:
+    def test_split_marker_divides_into_several_fragments(self, splitter: ContentSplitter) -> None:
         first, second = "가" * 600, "나" * 600
         text = f"{first}{SPLIT_MARKER}{second}"
         chunks = splitter.split_for_blocks(text)
@@ -90,13 +90,13 @@ class TestSplitMarker:
         assert chunks[0] == first
         assert chunks[1] == second
 
-    def test_나뉜_조각에_마커_문자열이_남지_않는다(self, splitter: ContentSplitter) -> None:
+    def test_no_marker_string_remains_in_split_fragments(self, splitter: ContentSplitter) -> None:
         first, second, third = "가" * 600, "나" * 600, "다" * 600
         text = f"{first}{SPLIT_MARKER}{second}{SPLIT_MARKER}{third}"
         chunks = splitter.split_for_blocks(text)
         assert len(chunks) == 3
         assert all(SPLIT_MARKER not in c for c in chunks)
 
-    def test_마커가_없으면_한_조각이다(self, splitter: ContentSplitter) -> None:
+    def test_without_a_marker_it_is_one_fragment(self, splitter: ContentSplitter) -> None:
         chunks = splitter.split_for_blocks("그냥 답변입니다")
         assert chunks == ["그냥 답변입니다"]

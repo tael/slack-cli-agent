@@ -46,76 +46,76 @@ def _list(policy: AccessPolicy, channel: str, user: str, **kw) -> tuple[str, ...
     return _tools(policy).tool_list_for(policy.principal_for(channel, user), **kw)
 
 
-class Test선언필드:
-    def test_역할키는_코어필드로_읽힌다(self) -> None:
-        설정 = ChannelConfig.from_dict("C1", {
+class TestDeclarationFields:
+    def test_role_key_is_read_as_core_field(self) -> None:
+        config = ChannelConfig.from_dict("C1", {
             "operators": ["U1", "*"], "airflow_admins": ["U3"], "extra_tools": ["WebSearch", " ", 3],
         })
         assert {"operators", "airflow_admins", "extra_tools"} <= KNOWN_KEYS
-        assert 설정.operators == frozenset({"U1", "*"})
-        assert 설정.airflow_admins == frozenset({"U3"})
-        assert 설정.extra_tools == ("WebSearch",)
-        assert 설정.extra == {}
+        assert config.operators == frozenset({"U1", "*"})
+        assert config.airflow_admins == frozenset({"U3"})
+        assert config.extra_tools == ("WebSearch",)
+        assert config.extra == {}
 
 
-class Test운영자도구:
-    def test_operators_비소유자는_맨_쓰기도구를_뺀_소유자도구를_받는다(self, tmp_path: Path) -> None:
+class TestOperatorTools:
+    def test_operators_non_owner_gets_owner_tools_minus_bare_write_tools(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": [OP]}})
-        붙은것 = _list(policy, "C1", OP)
-        assert "WebFetch" in 붙은것 and "mcp__notion__notion-create-pages" in 붙은것
-        assert not {"Bash", "Edit", "Write"} & set(붙은것)
+        attached_item = _list(policy, "C1", OP)
+        assert "WebFetch" in attached_item and "mcp__notion__notion-create-pages" in attached_item
+        assert not {"Bash", "Edit", "Write"} & set(attached_item)
 
-    def test_operator_full_채널에서만_맨_Bash_Edit_Write가_붙는다(self, tmp_path: Path) -> None:
+    def test_bare_bash_edit_write_attach_only_in_operator_full_channel(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": [OP], "operator_full": True}})
         assert {"Bash", "Edit", "Write"} <= set(_list(policy, "C1", OP))
 
-    def test_operator_tools에_없는_소유자도구는_operator_full에도_가지_않는다(self, tmp_path: Path) -> None:
+    def test_owner_tool_missing_from_operator_tools_does_not_go_even_with_operator_full(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": ["*"], "operator_full": True}})
         assert "mcp__snowflake-rw__*" not in _list(policy, "C1", OP)
 
-    def test_별표는_모두를_operator로_연다(self, tmp_path: Path) -> None:
+    def test_an_asterisk_opens_everyone_as_operator(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": ["*"]}})
         assert "mcp__notion__notion-create-pages" in _list(policy, "C1", OTHER)
 
-    def test_명단에_없는_사람과_다른_채널은_기본도구뿐이다(self, tmp_path: Path) -> None:
+    def test_a_person_not_on_the_roster_and_another_channel_get_only_the_default_tools(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": [OP]}, "C2": {}})
         assert _list(policy, "C1", OTHER) == BASE
         assert _list(policy, "C2", OP) == BASE
 
-    def test_봇은_operator가_되지_않는다(self, tmp_path: Path) -> None:
+    def test_bot_does_not_become_operator(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": ["*"], "operator_full": True}})
         assert _list(policy, "C1", OP, asker_is_bot=True) == BASE
 
-    def test_aside_턴에는_운영자도구가_붙지_않는다(self, tmp_path: Path) -> None:
+    def test_operator_tools_not_attached_to_aside_turn(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": [OP]}})
         assert _list(policy, "C1", OP, aside=True) == BASE
 
-    def test_읽기전용_턴에는_쓰기도구가_남지_않는다(self, tmp_path: Path) -> None:
+    def test_no_write_tool_remains_in_read_only_turn(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"operators": [OP], "operator_full": True}})
-        붙은것 = _list(policy, "C1", OP, readonly=True)
-        assert not {"Bash", "Edit", "Write", "mcp__notion__notion-create-pages"} & set(붙은것)
+        attached_item = _list(policy, "C1", OP, readonly=True)
+        assert not {"Bash", "Edit", "Write", "mcp__notion__notion-create-pages"} & set(attached_item)
 
 
-class TestAirflow관리자:
-    def test_명단의_사람은_airflow_래퍼_Bash만_받는다(self, tmp_path: Path) -> None:
+class TestAirflowAdmin:
+    def test_a_person_on_the_roster_gets_only_the_airflow_wrapper_bash(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"airflow_admins": [OP]}})
         assert _list(policy, "C1", OP) == (*BASE, f"Bash({CTL}:*)")
         assert _list(policy, "C1", OTHER) == BASE
 
-    def test_래퍼경로가_없는_프로필은_붙이지_않는다(self, tmp_path: Path) -> None:
+    def test_a_profile_without_a_wrapper_path_does_not_attach_one(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"airflow_admins": [OP]}}, airflow_ctl=None)
         assert _list(policy, "C1", OP) == BASE
 
 
-class Test채널추가도구:
-    def test_누구에게나_그대로_붙는다(self, tmp_path: Path) -> None:
+class TestChannelAddTool:
+    def test_attached_as_is_to_anyone(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"extra_tools": ["mcp__openalex__*"]}})
         assert _list(policy, "C1", OTHER) == (*BASE, "mcp__openalex__*")
 
-    def test_소유자에게도_붙는다(self, tmp_path: Path) -> None:
+    def test_attached_to_owner_too(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"extra_tools": ["mcp__openalex__*"]}})
         assert "mcp__openalex__*" in _list(policy, "C1", OWNER)
 
-    def test_맨_쓰기도구는_operator_full_없이는_빠진다(self, tmp_path: Path) -> None:
+    def test_a_bare_write_tool_is_dropped_without_operator_full(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"extra_tools": ["Bash", "mcp__notion__notion-create-pages"]}})
         assert _list(policy, "C1", OTHER) == (*BASE, "mcp__notion__notion-create-pages")

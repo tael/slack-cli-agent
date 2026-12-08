@@ -61,11 +61,11 @@ def read_channel(tmp_path: Path, channel: str = "C1") -> dict:
 
 class TestChatActiveCommand:
     @pytest.mark.parametrize("text", ["말수 많게", "적극 모드", "말 많이", "수다 모드"])
-    def test_원본_별칭을_전부_받는다(self, text: str) -> None:
+    def test_accepts_all_source_aliases(self, text: str) -> None:
         cmd = ChatActiveCommand(NoticeCatalog())
         assert cmd.matches(text) is True
 
-    def test_실행하면_chat이_active로_저장된다(self, tmp_path: Path) -> None:
+    def test_running_saves_chat_as_active(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         cmd = ChatActiveCommand(NoticeCatalog())
         result = cmd.execute(ctx)
@@ -76,11 +76,11 @@ class TestChatActiveCommand:
 
 class TestChatNormalCommand:
     @pytest.mark.parametrize("text", ["말수 보통", "기본 말수"])
-    def test_원본_별칭을_전부_받는다(self, text: str) -> None:
+    def test_accepts_all_source_aliases(self, text: str) -> None:
         cmd = ChatNormalCommand(NoticeCatalog())
         assert cmd.matches(text) is True
 
-    def test_실행하면_chat이_normal로_저장된다(self, tmp_path: Path) -> None:
+    def test_running_saves_chat_as_normal(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         cmd = ChatNormalCommand(NoticeCatalog())
         cmd.execute(ctx)
@@ -89,11 +89,11 @@ class TestChatNormalCommand:
 
 class TestChatQuietCommand:
     @pytest.mark.parametrize("text", ["말수 적게", "조용 모드", "조용히"])
-    def test_원본_별칭을_전부_받는다(self, text: str) -> None:
+    def test_accepts_all_source_aliases(self, text: str) -> None:
         cmd = ChatQuietCommand(NoticeCatalog())
         assert cmd.matches(text) is True
 
-    def test_실행하면_chat이_quiet로_저장된다(self, tmp_path: Path) -> None:
+    def test_running_saves_chat_as_quiet(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         cmd = ChatQuietCommand(NoticeCatalog())
         cmd.execute(ctx)
@@ -101,7 +101,7 @@ class TestChatQuietCommand:
 
 
 class TestChatCommandsAreMutuallyExclusive:
-    def test_많게는_보통_적게_문구를_안_받는다(self) -> None:
+    def test_at_most_normal_at_least_does_not_take_the_phrase(self) -> None:
         cmd = ChatActiveCommand(NoticeCatalog())
         assert cmd.matches("말수 보통") is False
         assert cmd.matches("말수 적게") is False
@@ -111,10 +111,10 @@ class TestChatCommandsAreMutuallyExclusive:
 
 class TestUnaddressedOnCommand:
     @pytest.mark.parametrize("text", ["끼어들기 허용", "끼어들기허용", "호명 없이 응답", "멘션 없이 응답"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         assert UnaddressedOnCommand(NoticeCatalog()).matches(text) is True
 
-    def test_실행하면_answer_unaddressed가_켜진다(self, tmp_path: Path) -> None:
+    def test_running_turns_on_answer_unaddressed(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = UnaddressedOnCommand(NoticeCatalog()).execute(ctx)
         assert read_channel(tmp_path)["answer_unaddressed"] is True
@@ -124,10 +124,10 @@ class TestUnaddressedOnCommand:
 
 class TestUnaddressedOffCommand:
     @pytest.mark.parametrize("text", ["멘션 전용", "멘션전용", "호명 전용", "불러야 답해"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         assert UnaddressedOffCommand(NoticeCatalog()).matches(text) is True
 
-    def test_이미_켜진_채널도_꺼진다(self, tmp_path: Path) -> None:
+    def test_already_on_channel_is_also_turned_off(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(
             json.dumps({"C1": {"answer_unaddressed": True}}), encoding="utf-8"
@@ -138,7 +138,7 @@ class TestUnaddressedOffCommand:
 
 
 class TestUnaddressedCommandsAreMutuallyExclusive:
-    def test_허용_명령은_전용_문구를_안_받는다(self) -> None:
+    def test_allowed_command_does_not_get_the_dedicated_phrase(self) -> None:
         assert UnaddressedOnCommand(NoticeCatalog()).matches("멘션 전용") is False
         assert UnaddressedOffCommand(NoticeCatalog()).matches("끼어들기 허용") is False
 
@@ -147,11 +147,11 @@ class TestUnaddressedCommandsAreMutuallyExclusive:
 
 class TestCoachModeCommand:
     @pytest.mark.parametrize("text", ["코치 모드", "코치모드", "에이전트 코치"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         cmd = CoachModeCommand(NoticeCatalog())
         assert cmd.matches(text) is True
 
-    def test_실행하면_mode와_mention_only에_해당하는_설정이_함께_켜진다(self, tmp_path: Path) -> None:
+    def test_running_turns_on_config_matching_mode_and_mention_only(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         cmd = CoachModeCommand(NoticeCatalog())
         result = cmd.execute(ctx)
@@ -166,11 +166,11 @@ class TestCoachModeCommand:
 
 class TestDefaultModeCommand:
     @pytest.mark.parametrize("text", ["기본 모드", "기본모드"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         cmd = DefaultModeCommand(NoticeCatalog())
         assert cmd.matches(text) is True
 
-    def test_실행하면_mode가_private로_저장된다(self, tmp_path: Path) -> None:
+    def test_running_saves_mode_as_private(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         cmd = DefaultModeCommand(NoticeCatalog())
         cmd.execute(ctx)
@@ -181,25 +181,25 @@ class TestDefaultModeCommand:
 
 class TestChannelUnregisterCommand:
     @pytest.mark.parametrize("text", ["채널 해제", "채널해제", "여기서 나가", "응답 중지"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         cmd = ChannelUnregisterCommand(NoticeCatalog())
         assert cmd.matches(text) is True
 
-    def test_등록_안_된_채널이면_그_사실을_답한다(self, tmp_path: Path) -> None:
+    def test_if_the_channel_is_unregistered_that_fact_is_answered(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path, registered=False)
         cmd = ChannelUnregisterCommand(NoticeCatalog())
         result = cmd.execute(ctx)
         assert "목록에 없습니다" in result.message
         assert result.applied is False
 
-    def test_뺐으면_적용으로_적는다(self, tmp_path: Path) -> None:
+    def test_writes_as_applied_if_removed(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(json.dumps({"C1": {"name": "테스트채널"}}), encoding="utf-8")
         ctx = make_context(tmp_path, channels_path=channels_path)
         result = ChannelUnregisterCommand(NoticeCatalog()).execute(ctx)
         assert result.applied is True
 
-    def test_등록된_채널이면_목록에서_뺀다(self, tmp_path: Path) -> None:
+    def test_removes_it_from_the_list_if_it_is_a_registered_channel(self, tmp_path: Path) -> None:
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(json.dumps({"C1": {"name": "테스트채널"}}), encoding="utf-8")
         ctx = make_context(tmp_path, channels_path=channels_path)
@@ -211,16 +211,16 @@ class TestChannelUnregisterCommand:
 
 class TestApiModeCommand:
     @pytest.mark.parametrize("text", ["api 모드", "api모드", "API 모드"])
-    def test_별칭을_받는다(self, text: str) -> None:
+    def test_it_accepts_an_alias(self, text: str) -> None:
         assert ApiModeCommand(NoticeCatalog()).matches(text) is True
 
-    def test_채널_모드를_api_helpdesk_로_적는다(self, tmp_path: Path) -> None:
+    def test_records_channel_mode_as_api_helpdesk(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path)
         result = ApiModeCommand(NoticeCatalog()).execute(ctx)
         assert read_channel(tmp_path)["mode"] == "api_helpdesk"
         assert result.message
 
-    def test_알려진_모드에_들어_있다(self) -> None:
+    def test_is_among_known_modes(self) -> None:
         from slack_cli_agent.core.application import KNOWN_MODES
 
         assert "api_helpdesk" in KNOWN_MODES
@@ -235,11 +235,11 @@ SETTING_COMMANDS = [
 ]
 
 
-class Test미등록채널에서는_설정을_안_바꾼다:
+class TestSettingsNotChangedInUnregisteredChannel:
     """ChannelRegistry.update creates unknown channels, so a setting command must not run on an unregistered one."""
 
     @pytest.mark.parametrize("cmd_class", SETTING_COMMANDS)
-    def test_채널_파일에_아무것도_안_쓴다(self, tmp_path: Path, cmd_class: type) -> None:
+    def test_writes_nothing_to_the_channel_file(self, tmp_path: Path, cmd_class: type) -> None:
         ctx = make_context(tmp_path, registered=False)
         result = cmd_class(NoticeCatalog()).execute(ctx)
         assert (tmp_path / "channels.json").exists() is False
@@ -247,7 +247,7 @@ class Test미등록채널에서는_설정을_안_바꾼다:
         assert "목록에 없습니다" in result.message
         assert result.applied is False
 
-    def test_DM_식별자가_채널_파일에_안_남는다(self, tmp_path: Path) -> None:
+    def test_dm_identifier_not_left_in_channel_file(self, tmp_path: Path) -> None:
         ctx = make_context(tmp_path, channel="D1", registered=False)
         ApiModeCommand(NoticeCatalog()).execute(ctx)
         assert (tmp_path / "channels.json").exists() is False

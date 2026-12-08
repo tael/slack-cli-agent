@@ -110,34 +110,34 @@ def base_sections() -> list:
 
 
 class TestPromptLibrary:
-    def test_파일이_없으면_MissingPromptError(self, library: PromptLibrary) -> None:
+    def test_missing_file_gives_missingprompterror(self, library: PromptLibrary) -> None:
         with pytest.raises(MissingPromptError):
             library.text("NOT_EXIST")
 
-    def test_파일이_비어있으면_MissingPromptError(self, prompts_dir: Path) -> None:
+    def test_blank_file_gives_missingprompterror(self, prompts_dir: Path) -> None:
         write(prompts_dir / "empty.md", "   \n  ")
         library = PromptLibrary(prompts_dir)
         with pytest.raises(MissingPromptError):
             library.text("EMPTY")
 
-    def test_자리표를_채운다(self, library: PromptLibrary) -> None:
+    def test_fills_slot_table(self, library: PromptLibrary) -> None:
         text = library.text("PROMPT_PRIVATE")
         assert text == "채널 프롬프트 [절대금지] <<SLACK_FORMAT>>"
 
-    def test_keep_slots에_있으면_치환하지_않는다(self, library: PromptLibrary) -> None:
+    def test_slot_in_keep_slots_is_not_substituted(self, library: PromptLibrary) -> None:
         text = library.text("PROMPT_PRIVATE", keep_slots=("NEVER_DISCLOSE",))
         assert text == "채널 프롬프트 <<NEVER_DISCLOSE>> <<SLACK_FORMAT>>"
 
 
 class TestKnowledgeLoader:
-    def test_페르소나_파일이_없으면_빈_문자열(self, tmp_path: Path) -> None:
+    def test_empty_string_when_persona_file_is_missing(self, tmp_path: Path) -> None:
         loader = KnowledgeLoader(tmp_path / "없음.md", tmp_path / "knowledge")
         assert loader.persona_text() == ""
 
-    def test_페르소나_본문을_읽는다(self, knowledge: KnowledgeLoader) -> None:
+    def test_reads_persona_body(self, knowledge: KnowledgeLoader) -> None:
         assert knowledge.persona_text() == "페르소나 본문"
 
-    def test_도메인_파일은_include_domain일때만_붙는다(self, tmp_path: Path) -> None:
+    def test_the_domain_file_is_attached_only_when_include_domain(self, tmp_path: Path) -> None:
         persona_file = tmp_path / "PERSONA.md"
         write(persona_file, "페르소나")
         domain_file = tmp_path / "DOMAIN.md"
@@ -146,12 +146,12 @@ class TestKnowledgeLoader:
         assert loader.persona_text(include_domain=False) == "페르소나"
         assert loader.persona_text(include_domain=True) == "페르소나\n\n도메인 사실"
 
-    def test_when_표식이_없으면_늘_실린다(self, knowledge: KnowledgeLoader, tmp_path: Path) -> None:
+    def test_without_when_marker_it_is_always_loaded(self, knowledge: KnowledgeLoader, tmp_path: Path) -> None:
         write(tmp_path / "persona" / "knowledge" / "_어조.md", "늘 싣는 지식")
         text = knowledge.knowledge_text("chan", "아무 말")
         assert "늘 싣는 지식" in text
 
-    def test_when_표식의_낱말이_본문에_있어야_싣는다(
+    def test_when_marker_is_loaded_only_if_its_word_is_in_the_body(
         self, knowledge: KnowledgeLoader, tmp_path: Path
     ) -> None:
         write(
@@ -161,7 +161,7 @@ class TestKnowledgeLoader:
         assert "배포 지식" not in knowledge.knowledge_text("chan", "오늘 날씨")
         assert "배포 지식" in knowledge.knowledge_text("chan", "pipeline 상태 보여줘")
 
-    def test_싣지_않은_파일은_이름을_남긴다(
+    def test_unloaded_files_leave_their_names(
         self, knowledge: KnowledgeLoader, tmp_path: Path
     ) -> None:
         write(
@@ -172,7 +172,7 @@ class TestKnowledgeLoader:
         assert "배포" in text
         assert "지금 싣지 않은 주제별 지식" in text
 
-    def test_채널별_지식이_있으면_붙는다(self, knowledge: KnowledgeLoader, tmp_path: Path) -> None:
+    def test_per_channel_knowledge_is_attached_when_present(self, knowledge: KnowledgeLoader, tmp_path: Path) -> None:
         write(tmp_path / "persona" / "knowledge" / "chan.md", "이 채널만의 지식")
         text = knowledge.knowledge_text("chan", "")
         assert "이 채널만의 지식" in text
@@ -185,14 +185,14 @@ class TestSystemPromptComposer:
         ctx = CompositionContext(principal=principal, channel_mode="private", **kwargs)
         return composer.compose(ctx)
 
-    def test_일반_사용자는_NEVER_DISCLOSE가_치환된_채로_남는다(
+    def test_general_user_keeps_never_disclose_substituted(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER)
         assert "[절대금지]" in text
         assert "<<NEVER_DISCLOSE>>" not in text
 
-    def test_최고권한_자리에서는_NEVER_DISCLOSE가_지워진다(
+    def test_never_disclose_is_removed_in_top_permission_slot(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, OWNER)
@@ -200,64 +200,64 @@ class TestSystemPromptComposer:
         assert "<<NEVER_DISCLOSE>>" not in text
         assert "최고권한 안내" in text
 
-    def test_최고권한이_아니면_민감정보_가드가_붙는다(
+    def test_sensitive_info_guard_is_attached_unless_top_permission(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER)
         assert "민감정보 가드" in text
 
-    def test_소유자에게는_민감정보_가드가_안_붙는다(
+    def test_no_sensitive_info_guard_attached_to_owner(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, OWNER_PUBLIC)
         assert "민감정보 가드" not in text
 
-    def test_신뢰_사용자는_신뢰_안내가_붙는다(
+    def test_trusted_user_gets_trust_guidance(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, TRUSTED)
         assert "신뢰 안내" in text
 
-    def test_일반_사용자는_신뢰_안내가_안_붙는다(
+    def test_general_user_gets_no_trust_guidance(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER)
         assert "신뢰 안내" not in text
 
-    def test_리치_채널은_리치_서식이_들어간다(
+    def test_a_rich_channel_gets_rich_formatting(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER, is_rich=True)
         assert "리치 서식" in text
         assert "평문 서식" not in text
 
-    def test_평문_채널은_평문_서식이_들어간다(
+    def test_plain_channel_gets_plain_formatting(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER, is_rich=False)
         assert "평문 서식" in text
 
-    def test_부검_자리는_watch_안내가_안_붙는다(
+    def test_postmortem_slot_gets_no_watch_guidance(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER, postmortem=True)
         assert "부검 안내" in text
         assert "지켜보기 안내" not in text
 
-    def test_평소_대화는_watch_안내가_붙는다(
+    def test_regular_conversation_gets_watch_guidance_attached(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER)
         assert "지켜보기 안내" in text
 
-    def test_부르지_않았으면_침묵_규칙이_붙는다(
+    def test_silence_rule_attached_if_not_called(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         text = self._compose(library, knowledge, STRANGER, unaddressed=True)
         assert "[침묵]" in text
         assert "보통 채널 안내" in text
 
-    def test_조립_순서는_원본과_같다(
+    def test_the_assembly_order_equals_the_source(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         """persona -> channel knowledge -> channel mode -> speaker -> trust -> root -> watch."""
@@ -277,14 +277,14 @@ class TestPresentPeopleSection:
     once three or more people are in the thread.
     """
 
-    def test_사람이_둘_미만이면_붙지_않는다(self) -> None:
+    def test_not_attached_if_fewer_than_two_humans(self) -> None:
         from slack_cli_agent.prompt.sections import CompositionContext, PresentPeopleSection
 
         section = PresentPeopleSection()
         ctx = CompositionContext(principal=STRANGER, people=(("홍길동", "<@U1>"),))
         assert section.applies_to(ctx) is False
 
-    def test_사람이_둘_이상이면_붙는다(self) -> None:
+    def test_attached_if_two_or_more_humans(self) -> None:
         from slack_cli_agent.prompt.sections import CompositionContext, PresentPeopleSection
 
         section = PresentPeopleSection()
@@ -299,7 +299,7 @@ class TestPresentPeopleSection:
         assert "- 임꺽정 <@U2>" in text
         assert "여기 있는 사람을 없는 사람처럼 말하지 않는다." in text
 
-    def test_말을_건_사람에게는_표시가_붙는다(self) -> None:
+    def test_the_person_who_spoke_to_it_gets_the_display_mark(self) -> None:
         from slack_cli_agent.prompt.sections import CompositionContext, PresentPeopleSection
 
         section = PresentPeopleSection()
@@ -316,14 +316,14 @@ class TestPresentPeopleSection:
 class TestAttachmentSection:
     """Attachments were stored but their existence never reached the prompt."""
 
-    def test_첨부가_없으면_붙지_않는다(self) -> None:
+    def test_no_attachment_means_nothing_is_attached(self) -> None:
         from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
 
         section = AttachmentSection()
         ctx = CompositionContext(principal=STRANGER)
         assert section.applies_to(ctx) is False
 
-    def test_저장된_첨부를_이름과_경로로_알린다(self) -> None:
+    def test_a_stored_attachment_is_announced_by_name_and_path(self) -> None:
         from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
 
         section = AttachmentSection()
@@ -338,7 +338,7 @@ class TestAttachmentSection:
         assert "그 경로를 열어 내용을 직접 보고 답한다." in text
         assert "Read" not in text
 
-    def test_다운로드_실패_건수를_알린다(self) -> None:
+    def test_reports_the_download_failure_count(self) -> None:
         from slack_cli_agent.prompt.sections import AttachmentSection, CompositionContext
 
         section = AttachmentSection()
@@ -352,7 +352,7 @@ class TestAttachmentSection:
 class TestPromptLibraryDefaultsFallback:
     """Falls back to the prompts packaged with the code when the state dir has none."""
 
-    def test_상태_디렉터리에_있으면_그쪽을_쓴다(self, tmp_path: Path) -> None:
+    def test_uses_state_directory_one_if_present(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "state_prompts"
         state_dir.mkdir()
         defaults_dir = tmp_path / "pkg_defaults"
@@ -362,7 +362,7 @@ class TestPromptLibraryDefaultsFallback:
         library = PromptLibrary(state_dir, defaults_dir=defaults_dir)
         assert library.text("OWNER_NOTE") == "상태 디렉터리 본문"
 
-    def test_상태_디렉터리에_없으면_패키지_기본을_쓴다(self, tmp_path: Path) -> None:
+    def test_uses_package_default_if_absent_in_state_directory(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "state_prompts"
         state_dir.mkdir()
         defaults_dir = tmp_path / "pkg_defaults"
@@ -371,7 +371,7 @@ class TestPromptLibraryDefaultsFallback:
         library = PromptLibrary(state_dir, defaults_dir=defaults_dir)
         assert library.text("OWNER_NOTE") == "패키지 기본 본문"
 
-    def test_둘_다_없으면_MissingPromptError(self, tmp_path: Path) -> None:
+    def test_if_neither_exists_missing_prompt_error(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "state_prompts"
         state_dir.mkdir()
         defaults_dir = tmp_path / "pkg_defaults"
@@ -380,7 +380,7 @@ class TestPromptLibraryDefaultsFallback:
         with pytest.raises(MissingPromptError):
             library.text("OWNER_NOTE")
 
-    def test_defaults_dir을_생략하면_패키지_동봉_자산을_쓴다(self, tmp_path: Path) -> None:
+    def test_omitted_defaults_dir_uses_package_bundled_assets(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "state_prompts"
         state_dir.mkdir()
         library = PromptLibrary(state_dir)
@@ -411,74 +411,74 @@ class TestPromptLibraryDefaultsFallback:
             assert library.text(name).strip(), f"{name} 기본 프롬프트가 비어 있다"
 
 
-class Test감시_확인_턴의_안내:
+class TestWatchCheckTurnGuidance:
     """A check turn must only read. The ordinary watch instructions explain how to register a
     new watch, which would nudge a check turn into starting new work.
     """
 
-    def _조립(self, library: PromptLibrary, knowledge: KnowledgeLoader, *, watch_check: bool) -> str:
+    def _assemble(self, library: PromptLibrary, knowledge: KnowledgeLoader, *, watch_check: bool) -> str:
         composer = SystemPromptComposer(library, knowledge, base_sections())
         return composer.compose(
             CompositionContext(principal=OWNER, watch_check=watch_check)
         )
 
-    def test_일반_턴은_등록_안내를_받는다(
+    def test_general_turn_receives_registration_guidance(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
-        본문 = self._조립(library, knowledge, watch_check=False)
-        assert "지켜보기 안내" in 본문
-        assert "확인만 하는 안내" not in 본문
+        body = self._assemble(library, knowledge, watch_check=False)
+        assert "지켜보기 안내" in body
+        assert "확인만 하는 안내" not in body
 
-    def test_확인_턴은_확인_안내만_받는다(
+    def test_confirm_turn_receives_only_confirmation_guidance(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
-        본문 = self._조립(library, knowledge, watch_check=True)
-        assert "확인만 하는 안내" in 본문
-        assert "지켜보기 안내" not in 본문
+        body = self._assemble(library, knowledge, watch_check=True)
+        assert "확인만 하는 안내" in body
+        assert "지켜보기 안내" not in body
 
 
-class Test감시_결과_파일_안내:
+class TestWatchResultFileGuidance:
     """If the model picks the result file name, two watches can collide and the code cannot know
     which file a check turn should read, so the name is issued by the code.
     """
 
-    def _조립(self, library: PromptLibrary, knowledge: KnowledgeLoader, **overrides: Any) -> str:
+    def _assemble(self, library: PromptLibrary, knowledge: KnowledgeLoader, **overrides: Any) -> str:
         composer = SystemPromptComposer(library, knowledge, base_sections())
         return composer.compose(CompositionContext(principal=OWNER, **overrides))
 
-    def test_발급된_이름이_안내에_들어간다(
+    def test_the_issued_name_goes_into_the_guidance(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
-        본문 = self._조립(library, knowledge, watch_run_id="9f3a2b1c", watch_out_dir="/w")
+        body = self._assemble(library, knowledge, watch_run_id="9f3a2b1c", watch_out_dir="/w")
 
-        assert "결과 파일 9f3a2b1c 안내" in 본문
+        assert "결과 파일 9f3a2b1c 안내" in body
 
-    def test_이름이_없으면_그_안내를_안_준다(
+    def test_does_not_give_that_guidance_when_no_name(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         """An unsubstituted slot would be used by the model as the file name verbatim."""
-        본문 = self._조립(library, knowledge)
+        body = self._assemble(library, knowledge)
 
-        assert "결과 파일" not in 본문
-        assert "WATCH_RUN_ID" not in 본문
+        assert "결과 파일" not in body
+        assert "WATCH_RUN_ID" not in body
 
-    def test_확인_턴에는_안_준다(
+    def test_not_given_on_a_confirm_turn(
         self, library: PromptLibrary, knowledge: KnowledgeLoader
     ) -> None:
         """A check turn must not start new background work."""
-        본문 = self._조립(
+        body = self._assemble(
             library, knowledge, watch_check=True, watch_run_id="9f3a2b1c", watch_out_dir="/w",
         )
 
-        assert "결과 파일" not in 본문
+        assert "결과 파일" not in body
 
 
-class Test동봉_자산으로_조립한_결과:
+class TestResultAssembledFromBundledAssets:
     """A reduced fixture would miss a misspelled slot or a moved asset path, so this checks the
     real packaged assets land in the final prompt.
     """
 
-    def test_결과_파일_경로가_그대로_들어간다(self, tmp_path: Path) -> None:
+    def test_result_file_path_goes_in_as_is(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "prompts"
         state_dir.mkdir()
         composer = SystemPromptComposer(
@@ -487,88 +487,88 @@ class Test동봉_자산으로_조립한_결과:
             base_sections(),
         )
 
-        본문 = composer.compose(
+        body = composer.compose(
             CompositionContext(
                 principal=OWNER, watch_run_id="fixed-run-id", watch_out_dir="/상태/watch-out",
             )
         )
 
-        assert "/상태/watch-out/fixed-run-id.out" in 본문
-        assert "<<WATCH_RUN_ID>>" not in 본문
+        assert "/상태/watch-out/fixed-run-id.out" in body
+        assert "<<WATCH_RUN_ID>>" not in body
 
 
-class Test학습지식을_함께_싣는다:
+class TestLearningKnowledgeLoadedAlong:
     """Human-written and learned knowledge live in separate directories.
 
     Splitting them and then loading only one side makes everything learned vanish from the prompt.
     """
 
     @pytest.fixture(autouse=True)
-    def _디렉터리(self, tmp_path: Path) -> None:
+    def _directory(self, tmp_path: Path) -> None:
         for name in ("knowledge", "learned"):
             (tmp_path / name).mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def _로더(tmp_path: Path) -> KnowledgeLoader:
+    def _loader(tmp_path: Path) -> KnowledgeLoader:
         return KnowledgeLoader(
             tmp_path / "없음.md",
             tmp_path / "knowledge",
             learned_dir=tmp_path / "learned",
         )
 
-    def test_학습이_쌓은_공통_파일도_싣는다(self, tmp_path: Path) -> None:
+    def test_also_loads_the_common_file_learning_accumulated(self, tmp_path: Path) -> None:
         write(tmp_path / "learned" / "_writing-style.md", "학습이 쌓은 문체")
-        assert "학습이 쌓은 문체" in self._로더(tmp_path).knowledge_text("")
+        assert "학습이 쌓은 문체" in self._loader(tmp_path).knowledge_text("")
 
-    def test_학습이_쌓은_채널_파일도_싣는다(self, tmp_path: Path) -> None:
+    def test_also_loads_the_channel_file_learning_accumulated(self, tmp_path: Path) -> None:
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 채널 사실")
-        assert "학습이 쌓은 채널 사실" in self._로더(tmp_path).knowledge_text("잡담")
+        assert "학습이 쌓은 채널 사실" in self._loader(tmp_path).knowledge_text("잡담")
 
-    def test_이름이_같아도_두_출처를_모두_싣는다(self, tmp_path: Path) -> None:
+    def test_includes_both_sources_even_if_name_same(self, tmp_path: Path) -> None:
         """With the files split, the same name on both sides is normal."""
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 것")
-        text = self._로더(tmp_path).knowledge_text("잡담")
+        text = self._loader(tmp_path).knowledge_text("잡담")
         assert "사람이 쓴 것" in text
         assert "학습이 쌓은 것" in text
 
-    def test_학습이_쌓은_것임을_밝힌다(self, tmp_path: Path) -> None:
+    def test_states_that_it_was_accumulated_by_learning(self, tmp_path: Path) -> None:
         """Unlabelled, it reads with the same weight as what a human confirmed."""
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 것")
-        text = self._로더(tmp_path).knowledge_text("잡담")
+        text = self._loader(tmp_path).knowledge_text("잡담")
         assert "학습" in text.split("학습이 쌓은 것")[0]
 
-    def test_사람이_쓴_것이_먼저_온다(self, tmp_path: Path) -> None:
+    def test_words_written_by_human_come_first(self, tmp_path: Path) -> None:
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 것")
-        text = self._로더(tmp_path).knowledge_text("잡담")
+        text = self._loader(tmp_path).knowledge_text("잡담")
         assert text.index("사람이 쓴 것") < text.index("학습이 쌓은 것")
 
-    def test_학습_디렉터리를_안_주면_예전대로_동작한다(self, tmp_path: Path) -> None:
+    def test_behaves_as_before_when_no_learning_directory_is_given(self, tmp_path: Path) -> None:
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
         loader = KnowledgeLoader(tmp_path / "없음.md", tmp_path / "knowledge")
         assert "사람이 쓴 것" in loader.knowledge_text("잡담")
 
-    def test_학습_공통_파일도_when_표기를_따른다(self, tmp_path: Path) -> None:
+    def test_learning_common_file_also_follows_the_when_notation(self, tmp_path: Path) -> None:
         """Loading it by a different rule makes the same notation behave differently per place."""
         write(tmp_path / "learned" / "_배포.md", "<!-- when: 배포 -->\n배포 지식")
-        loader = self._로더(tmp_path)
+        loader = self._loader(tmp_path)
         assert "배포 지식" not in loader.knowledge_text("", prompt="잡담 얘기")
         assert "배포 지식" in loader.knowledge_text("", prompt="배포 얘기")
 
 
-class Test봇전용_로컬규정을_맨뒤에_싣는다:
+class TestBotOnlyLocalRulesLoadedLast:
     """knowledge/ is overwritten daily from the sibling bot, so rules meant for one bot only live
     in local/, outside the mirror, and are appended last to override every other knowledge source.
     """
 
     @pytest.fixture(autouse=True)
-    def _디렉터리(self, tmp_path: Path) -> None:
+    def _directory(self, tmp_path: Path) -> None:
         for name in ("knowledge", "learned", "local"):
             (tmp_path / name).mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def _로더(tmp_path: Path) -> KnowledgeLoader:
+    def _loader(tmp_path: Path) -> KnowledgeLoader:
         return KnowledgeLoader(
             tmp_path / "없음.md",
             tmp_path / "knowledge",
@@ -576,61 +576,61 @@ class Test봇전용_로컬규정을_맨뒤에_싣는다:
             local_dir=tmp_path / "local",
         )
 
-    def test_로컬_채널규정을_싣는다(self, tmp_path: Path) -> None:
+    def test_the_local_channel_rules_are_loaded(self, tmp_path: Path) -> None:
         write(tmp_path / "local" / "잡담.md", "이 봇만의 규정")
-        assert "이 봇만의 규정" in self._로더(tmp_path).knowledge_text("잡담")
+        assert "이 봇만의 규정" in self._loader(tmp_path).knowledge_text("잡담")
 
-    def test_봇전용_규정임을_밝힌다(self, tmp_path: Path) -> None:
+    def test_states_bot_only_rule(self, tmp_path: Path) -> None:
         write(tmp_path / "local" / "잡담.md", "이 봇만의 규정")
-        text = self._로더(tmp_path).knowledge_text("잡담")
+        text = self._loader(tmp_path).knowledge_text("잡담")
         assert "이 봇만의 채널 규정" in text.split("이 봇만의 규정")[0]
 
-    def test_로컬_규정이_맨뒤에_온다(self, tmp_path: Path) -> None:
+    def test_the_local_rules_come_last(self, tmp_path: Path) -> None:
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
         write(tmp_path / "learned" / "잡담.md", "학습이 쌓은 것")
         write(tmp_path / "local" / "잡담.md", "이 봇만의 규정")
-        text = self._로더(tmp_path).knowledge_text("잡담")
+        text = self._loader(tmp_path).knowledge_text("잡담")
         assert text.index("사람이 쓴 것") < text.index("이 봇만의 규정")
         assert text.index("학습이 쌓은 것") < text.index("이 봇만의 규정")
 
-    def test_로컬은_채널파일만_싣고_공통은_무시한다(self, tmp_path: Path) -> None:
+    def test_local_loads_only_the_channel_file_and_ignores_the_common_one(self, tmp_path: Path) -> None:
         """local/ holds per-channel rules only; shared knowledge stays in the mirrored knowledge/."""
         write(tmp_path / "local" / "_공통.md", "로컬 공통")
-        assert "로컬 공통" not in self._로더(tmp_path).knowledge_text("잡담")
+        assert "로컬 공통" not in self._loader(tmp_path).knowledge_text("잡담")
 
-    def test_로컬_디렉터리를_안_주면_예전대로_동작한다(self, tmp_path: Path) -> None:
+    def test_without_a_local_directory_it_behaves_as_before(self, tmp_path: Path) -> None:
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
         loader = KnowledgeLoader(tmp_path / "없음.md", tmp_path / "knowledge")
         assert "사람이 쓴 것" in loader.knowledge_text("잡담")
 
-    def test_로컬_파일이_없으면_건너뛴다(self, tmp_path: Path) -> None:
+    def test_a_missing_local_file_is_skipped(self, tmp_path: Path) -> None:
         write(tmp_path / "knowledge" / "잡담.md", "사람이 쓴 것")
-        text = self._로더(tmp_path).knowledge_text("잡담")
+        text = self._loader(tmp_path).knowledge_text("잡담")
         assert "사람이 쓴 것" in text
         assert "이 봇만의 채널 규정" not in text
 
-    def test_채널슬러그가_없으면_로컬을_안_싣는다(self, tmp_path: Path) -> None:
+    def test_no_channel_slug_means_local_is_not_loaded(self, tmp_path: Path) -> None:
         write(tmp_path / "local" / "잡담.md", "이 봇만의 규정")
-        assert "이 봇만의 규정" not in self._로더(tmp_path).knowledge_text("")
+        assert "이 봇만의 규정" not in self._loader(tmp_path).knowledge_text("")
 
 
-class Test이사_중_읽기:
+class TestReadingDuringMigration:
     """A channel knowledge file can vanish between `exists()` and the read while a rename runs."""
 
-    def test_읽는_사이에_사라진_채널_파일은_건너뛴다(self, tmp_path, monkeypatch) -> None:
+    def test_skips_channel_file_that_vanished_while_reading(self, tmp_path, monkeypatch) -> None:
         knowledge_dir = tmp_path / "knowledge"
         knowledge_dir.mkdir()
         (knowledge_dir / "_공통.md").write_text("공통 지식", encoding="utf-8")
         (knowledge_dir / "잡담.md").write_text("채널 지식", encoding="utf-8")
         loader = KnowledgeLoader(tmp_path / "없음.md", knowledge_dir)
 
-        원래 = Path.read_text
+        original = Path.read_text
 
-        def 사라진다(self, *args, **kwargs):
+        def vanishes(self, *args, **kwargs):
             if self.name == "잡담.md":
                 raise FileNotFoundError(2, "No such file or directory", str(self))
-            return 원래(self, *args, **kwargs)
+            return original(self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, "read_text", 사라진다)
+        monkeypatch.setattr(Path, "read_text", vanishes)
 
         assert "공통 지식" in loader.knowledge_text("잡담")

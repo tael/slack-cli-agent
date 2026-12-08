@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from test_engine import SETTINGS, codex_profile, profile_with, request, 통과정책
+from test_engine import SETTINGS, codex_profile, pass_policy, profile_with, request
 
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.engine.codex import CodexEngine
@@ -52,29 +52,29 @@ def fallback_profile(tmp_path: Path, fallbacks: list[str]) -> Profile:
 
 
 class TestDetectModelOutage:
-    def test_capacity_문구는_모델_장애다(self, tmp_path: Path) -> None:
+    def test_capacity_phrase_is_model_outage(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         assert engine.detect_model_outage("Selected model is at capacity", "") is True
 
-    def test_429는_모델_장애다(self, tmp_path: Path) -> None:
+    def test_429_is_model_outage(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         assert engine.detect_model_outage("", "429 Too Many Requests") is True
 
-    def test_계정_크레딧_소진은_모델_장애가_아니다(self, tmp_path: Path) -> None:
+    def test_account_credit_exhaustion_is_not_a_model_outage(self, tmp_path: Path) -> None:
         # # An account-level wall is the same on any model. No fallback even with a 429 mixed in.
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         text = "429 too many requests\nworkspace is out of credits"
         assert engine.detect_model_outage(text, "") is False
 
-    def test_사용_한도도_모델_장애가_아니다(self, tmp_path: Path) -> None:
+    def test_usage_limit_is_not_a_model_outage_either(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         assert engine.detect_model_outage("you have hit your usage limit", "") is False
 
-    def test_무관한_실패는_모델_장애가_아니다(self, tmp_path: Path) -> None:
+    def test_an_unrelated_failure_is_not_a_model_outage(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         assert engine.detect_model_outage("some other error", "") is False
 
-    def test_도구가_돈_턴을_가린다(self, tmp_path: Path) -> None:
+    def test_singles_out_a_turn_in_which_a_tool_ran(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         assert engine.tools_already_ran('... "command_execution" ...') is True
         assert engine.tools_already_ran("아무 일도 없었다") is False
@@ -84,9 +84,9 @@ class TestDetectModelOutage:
 
 class TestModelFallbackLoop:
     def _runner(self, fake: Any) -> EngineRunner:
-        return EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=통과정책())
+        return EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
 
-    def test_1차_모델_장애면_2차_모델로_재시도한다(self, tmp_path: Path) -> None:
+    def test_primary_model_outage_retries_with_secondary_model(self, tmp_path: Path) -> None:
         profile = fallback_profile(tmp_path, ["gpt-5.6-terra"])
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []
@@ -105,7 +105,7 @@ class TestModelFallbackLoop:
         assert resp.body == "폴백 답변"
         assert resp.model_asked == "gpt-5.6-terra"
 
-    def test_도구가_돈_턴은_폴백하지_않는다(self, tmp_path: Path) -> None:
+    def test_a_turn_in_which_a_tool_ran_does_not_fall_back(self, tmp_path: Path) -> None:
         # # Rerunning would perform the same write twice. Return the first model's failure as is.
         profile = fallback_profile(tmp_path, ["gpt-5.6-terra"])
         engine = CodexEngine(profile, SETTINGS)
@@ -121,7 +121,7 @@ class TestModelFallbackLoop:
         assert tried == ["gpt-5.6-sol"]
         assert resp.ok is False
 
-    def test_계정_벽은_폴백하지_않는다(self, tmp_path: Path) -> None:
+    def test_account_wall_does_not_fall_back(self, tmp_path: Path) -> None:
         profile = fallback_profile(tmp_path, ["gpt-5.6-terra"])
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []
@@ -135,7 +135,7 @@ class TestModelFallbackLoop:
         assert tried == ["gpt-5.6-sol"]
         assert resp.ok is False
 
-    def test_모델_장애_아닌_실패는_폴백하지_않는다(self, tmp_path: Path) -> None:
+    def test_a_failure_that_is_not_a_model_outage_does_not_fall_back(self, tmp_path: Path) -> None:
         profile = fallback_profile(tmp_path, ["gpt-5.6-terra"])
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []
@@ -149,7 +149,7 @@ class TestModelFallbackLoop:
         assert tried == ["gpt-5.6-sol"]
         assert resp.ok is False
 
-    def test_폴백_미설정이면_한_번만_돈다(self, tmp_path: Path) -> None:
+    def test_runs_once_when_fallback_is_not_configured(self, tmp_path: Path) -> None:
         # # Default (no fallback list): run once with no retry, as before.
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
@@ -164,7 +164,7 @@ class TestModelFallbackLoop:
         assert tried == ["gpt-5.6-sol"]
         assert resp.ok is False
 
-    def test_모든_모델_장애면_마지막_실패를_돌려준다(self, tmp_path: Path) -> None:
+    def test_when_every_model_is_down_it_returns_the_last_failure(self, tmp_path: Path) -> None:
         profile = fallback_profile(tmp_path, ["gpt-5.6-terra"])
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []

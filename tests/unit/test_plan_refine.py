@@ -57,25 +57,25 @@ def _run(tmp_path: Path, calls: Calls, request: str = "그거 왜 그래?", cont
 
 class TestSwitchOffIsUnchanged:
     @pytest.mark.parametrize("delegation", [False, True])
-    def test_꺼져_있으면_지침과_schema_가_변경_전_바이트와_같다(self, delegation: bool) -> None:
+    def test_when_off_guideline_and_schema_equal_the_pre_change_bytes(self, delegation: bool) -> None:
         prompt_sha, schema_sha = BASE_SHA[delegation]
         assert _sha(ps.planner_prompt(delegation, None, False, None, "")) == prompt_sha
         assert _sha(json.dumps(ps.schema(delegation, None, False, ""), sort_keys=True)) == schema_sha
 
-    def test_꺼져_있으면_정제_호출도_기록도_없다(self, tmp_path: Path) -> None:
+    def test_when_off_there_is_no_refine_call_or_record(self, tmp_path: Path) -> None:
         calls = Calls(refine=REFINE_OK)
         record = _run(tmp_path, calls, "요청 원문")
         assert calls.refine_prompts == [] and calls.planner_prompts == ["요청 원문"]
         assert "refine" not in record and record["status"] == "ok"
 
-    def test_알_수_없는_값은_꺼짐이다(self) -> None:
+    def test_unknown_value_means_off(self) -> None:
         for raw in ("", " ", "0", "on", "Separate1"):
             assert ps.refine_mode({ps.REFINE_ENV: raw}) == ""
         assert ps.refine_mode({}) == ""
         assert ps.refine_mode({ps.REFINE_ENV: " separate "}) == "separate"
         assert ps.refine_mode({ps.REFINE_ENV: "combined"}) == "combined"
 
-    def test_직전_대화는_정제가_켜져야_계획_옆_파일에_쓴다(
+    def test_the_previous_conversation_is_written_to_the_file_beside_the_plan_only_when_refinement_is_on(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         transcript = str(tmp_path / "t.jsonl")
@@ -91,7 +91,9 @@ class TestSwitchOffIsUnchanged:
 
 
 class TestSeparate:
-    def test_정제_결과가_계획_입력에_들어가고_기록된다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_the_refinement_result_enters_the_plan_input_and_is_recorded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
         calls = Calls(refine=REFINE_OK)
         record = _run(tmp_path, calls, "그거 왜 그래?", context="사용자: 어제 늦던데")
@@ -105,7 +107,7 @@ class TestSeparate:
         assert refine["unresolved"] == REFINE_OK["unresolved"] and isinstance(refine["elapsed_sec"], float)
         assert record["status"] == "ok"
 
-    def test_정제_입력에_현재_KST_시각과_직전_대화와_요청이_있다(
+    def test_the_refinement_input_has_the_current_kst_clock_time_the_previous_conversation_and_the_request(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
@@ -115,7 +117,7 @@ class TestSeparate:
         assert "2026-11-19 (목) 01:40 KST" in text
         assert "사용자: 어제 늦던데" in text and text.rstrip().endswith("그거 왜 그래?")
 
-    def test_정제_지침은_근거_없는_추정과_대상어_재해석과_범위_변경을_금한다(self) -> None:
+    def test_refinement_guideline_prohibits_groundless_guessing_target_rewording_and_scope_change(self) -> None:
         text = ps.refine_prompt()
         assert "basis" in text and "추측" in text
         assert "대상어" in text and "치과 캘린더" in text
@@ -129,7 +131,7 @@ class TestSeparate:
         ({"refined": ""}, "bad_output"),
         ({"refined": "x", "resolved": "no", "unresolved": []}, "bad_output"),
     ])
-    def test_정제가_실패해도_원문으로_계획을_이어간다(
+    def test_the_plan_continues_with_the_original_text_even_if_refinement_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Any, status: str,
     ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
@@ -139,7 +141,9 @@ class TestSeparate:
         assert record["status"] == "ok" and record["type"] == "branch"
         assert record["refine"]["status"] == status and "refined" not in record["refine"]
 
-    def test_근거_없는_resolved_는_unresolved_로_옮긴다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_resolved_without_grounds_moves_to_unresolved(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
         guess = {"from": "3시", "to": "15:00", "basis": " "}
         calls = Calls(refine={**REFINE_OK, "resolved": [*REFINE_OK["resolved"], guess]})
@@ -147,7 +151,7 @@ class TestSeparate:
         assert record["refine"]["resolved"] == REFINE_OK["resolved"]
         assert "3시" in record["refine"]["unresolved"]
 
-    def test_계획_지침에_추정은_assumed_로_넘기라고_적는다(
+    def test_plan_guideline_says_to_pass_estimates_as_assumed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
@@ -155,14 +159,14 @@ class TestSeparate:
         _run(tmp_path, calls)
         assert "assumed" in calls.planner_prompts[0]
 
-    def test_계획과_같은_환경_변수로_모델을_고른다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_picks_model_by_same_env_variable_as_plan(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
         monkeypatch.setenv(ps.PLAN_MODEL_ENV, "sonnet")
         assert _run(tmp_path, Calls(refine=REFINE_OK))["model"] == "sonnet"
 
 
 class TestCombined:
-    def test_schema_에_정제_필드가_필수로_생기고_호출은_한_번이다(
+    def test_schema_gets_the_refinement_field_as_required_and_one_call(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         result = ps.schema(False, None, False, "combined")
@@ -178,12 +182,12 @@ class TestCombined:
         assert not [key for key in ps.REFINE_FIELDS if key in record]
         assert record["type"] == "branch"
 
-    def test_지침은_먼저_정제하라고_적고_요청_표식_앞에_온다(self) -> None:
+    def test_the_guideline_says_to_refine_first_and_comes_before_the_request_marker(self) -> None:
         text = ps.planner_prompt(False, None, False, None, "combined")
         assert text.endswith("\n[요청]\n") and "[입력 정제]" in text and "refined" in text
         assert text.index("[입력 정제]") < text.rindex("[요청]")
 
-    def test_정제_필드가_틀리면_그_필드만_버리고_계획은_유지한다(
+    def test_a_wrong_refinement_field_drops_only_that_field_and_keeps_the_plan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "combined")
@@ -195,30 +199,30 @@ class TestCombined:
 class TestPlannerFixes:
     SOURCES: ClassVar[list[str]] = ["Read", "mcp__slack__search"]
 
-    def test_출처_목록_해석(self) -> None:
+    def test_origin_list_parsing(self) -> None:
         assert ps.sources_list({}) == []
         assert ps.sources_list({ps.SOURCES_ENV: "not json"}) == []
         assert ps.sources_list({ps.SOURCES_ENV: '{"a": 1}'}) == []
         assert ps.sources_list({ps.SOURCES_ENV: json.dumps(["a", "a", 3, " ", "b"])}) == ["a", "b"]
 
-    def test_입력_점검이_켜지고_목록이_있으면_출처를_그_목록으로_제한한다(self) -> None:
+    def test_input_check_on_with_list_restricts_source_to_that_list(self) -> None:
         text = ps.planner_prompt(False, None, True, self.SOURCES)
         assert "mcp__slack__search" in text and "확인 필요" in text and "만들지 않는다" in text
         assert text.endswith("\n[요청]\n")
 
-    def test_입력_점검이_꺼져_있으면_목록이_있어도_지침이_같다(self) -> None:
+    def test_guideline_same_with_list_when_input_check_off(self) -> None:
         assert ps.planner_prompt(False, None, False, self.SOURCES) == ps.planner_prompt(False)
         assert ps.planner_prompt(False, None, True, None) == ps.planner_prompt(False, None, True, [])
 
-    def test_ack_규칙은_해석과_할_일만_허용한다(self) -> None:
+    def test_ack_rule_allows_only_interpretation_and_todo(self) -> None:
         text = ps.planner_prompt(False, None, True)
         assert "공감" in text and "상담" in text and "요청에 없는 내용" in text
 
-    def test_쓰기_요청은_대상이나_필수값이_불명이면_ask_와_missing_을_채우게_한다(self) -> None:
+    def test_write_request_with_unclear_target_or_required_value_fills_ask_and_missing(self) -> None:
         text = ps.planner_prompt(False, None, True)
         assert "쓰기·전송·삭제" in text and "ask 는 비우지 않고" in text and "missing" in text
 
-    def test_run_이_환경의_목록을_계획_호출_지침에_넘긴다(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_run_passes_the_environment_list_to_the_plan_call_guideline(self, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, Any] = {}
 
         def fake_popen(cmd: list[str], **kwargs: Any) -> Any:
@@ -255,39 +259,39 @@ class TestPipelineAndWiring:
             setattr(pipeline, key, value)
         return pipeline
 
-    def test_꺼져_있으면_환경이_지금과_같다(self, tmp_path: Path) -> None:
+    def test_when_off_the_environment_is_the_same_as_now(self, tmp_path: Path) -> None:
         pipeline = self._pipeline(tmp_path)
         assert pipeline._plan_gate_env("owner", None, self.TOOLS) == {"PLAN_GATE": "3"}
         assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3"}
 
     @pytest.mark.parametrize("mode", ["separate", "combined"])
-    def test_정제_모드가_환경에_실린다(self, tmp_path: Path, mode: str) -> None:
+    def test_the_refinement_mode_is_carried_in_the_environment(self, tmp_path: Path, mode: str) -> None:
         pipeline = self._pipeline(tmp_path, _plan_refine=mode)
         assert pipeline._plan_gate_env("owner", None)[ps.REFINE_ENV] == mode
 
-    def test_알_수_없는_모드는_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_unknown_mode_is_not_loaded(self, tmp_path: Path) -> None:
         pipeline = self._pipeline(tmp_path, _plan_refine="bogus")
         assert ps.REFINE_ENV not in pipeline._plan_gate_env("owner", None)
 
-    def test_출처_목록은_입력_점검이_켜졌을_때만_싣는다(self, tmp_path: Path) -> None:
+    def test_origin_list_is_loaded_only_when_input_check_is_on(self, tmp_path: Path) -> None:
         on = self._pipeline(tmp_path, _plan_intake=True)._plan_gate_env("owner", None, self.TOOLS)
         assert json.loads(on[ps.SOURCES_ENV]) == ["Read", "mcp__slack__search"]
         off = self._pipeline(tmp_path)._plan_gate_env("owner", None, self.TOOLS)
         assert ps.SOURCES_ENV not in off
 
-    def test_도구_이름이_없으면_출처_목록을_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_load_the_source_list_if_there_are_no_tool_names(self, tmp_path: Path) -> None:
         pipeline = self._pipeline(tmp_path, _plan_intake=True)
         env = pipeline._plan_gate_env("owner", None, ToolSelection.unrestricted())
         assert ps.SOURCES_ENV not in env
 
-    def test_설정_기본값은_꺼짐이다(self) -> None:
+    def test_config_default_is_turned_off(self) -> None:
         assert RuntimeSettings().plan_refine == ""
 
-    def test_엔진_환경_허용목록에_있다(self) -> None:
+    def test_is_in_engine_environment_allowlist(self) -> None:
         for name in (ps.REFINE_ENV, ps.SOURCES_ENV):
             assert name in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
 
-    def test_입력_점검과_함께여도_정제_기록이_계획_필드를_가리지_않는다(
+    def test_refined_record_does_not_cover_plan_field_even_with_input_check(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "separate")
@@ -299,7 +303,7 @@ class TestPipelineAndWiring:
 class TestPlannerContext:
     """Intake and combined refine judge ask/missing from the thread, so the planner gets prior turns."""
 
-    def test_입력_점검만_켜져도_직전_대화를_계획_옆_파일에_쓴다(
+    def test_input_check_alone_on_writes_preceding_conversation_next_to_plan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         transcript = str(tmp_path / "t.jsonl")
@@ -311,7 +315,7 @@ class TestPlannerContext:
         ps.start({"transcript_path": transcript, "prompt": "후속"}, spawn=lambda *a, **k: None)
         assert "앞 질문" in ps.context_path(transcript).read_text(encoding="utf-8")
 
-    def test_입력_점검이_켜지면_계획_입력에_직전_대화가_붙는다(
+    def test_preceding_conversation_attached_to_plan_input_when_input_check_on(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
@@ -319,7 +323,7 @@ class TestPlannerContext:
         _run(tmp_path, calls, "그거 왜 그래?", context="사용자: 어제 늦던데")
         assert "어제 늦던데" in calls.planner_prompts[0]
 
-    def test_combined_정제는_계획_입력에_직전_대화가_붙는다(
+    def test_combined_refinement_attaches_previous_conversation_to_plan_input(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv(ps.REFINE_ENV, "combined")
@@ -327,7 +331,7 @@ class TestPlannerContext:
         _run(tmp_path, calls, "그거 왜 그래?", context="사용자: 어제 늦던데")
         assert "어제 늦던데" in calls.planner_prompts[0]
 
-    def test_전부_꺼져_있으면_계획_입력은_요청_그대로다(self, tmp_path: Path) -> None:
+    def test_with_everything_off_the_plan_input_is_the_request_as_is(self, tmp_path: Path) -> None:
         calls = Calls()
         _run(tmp_path, calls, "그거 왜 그래?", context="사용자: 어제 늦던데")
         assert calls.planner_prompts[0] == "그거 왜 그래?"
@@ -336,13 +340,13 @@ class TestPlannerContext:
 class TestCombinedRefineRules:
     """N3: combined refine added unstated targets and wrote unresolved guesses as settled (haiku 21/90)."""
 
-    def test_combined_정제_지침은_원문에_없는_대상_추가와_unresolved_확정을_금한다(self) -> None:
+    def test_combined_refinement_guideline_prohibits_adding_targets_not_in_original_and_fixing_unresolved(self) -> None:
         section = ps._COMBINED_REFINE_SECTION
         assert "원문에 없는 대상·지역·원천·기준·출력 형식·작업 범위를 더하지 않는다" in section
         assert "unresolved 에 적은 것을 refined 에 확정해 쓰지 않는다" in section
         assert "추정으로 채울 값은 assumed 에만 적는다" in section
 
-    def test_combined_정제_지침은_근거_있는_추정을_assumed_로_채우게_한다(self) -> None:
+    def test_combined_refinement_guideline_fills_grounded_estimate_as_assumed(self) -> None:
         section = ps._COMBINED_REFINE_SECTION
         assert "basis 가 아니다" not in section
         assert "확률 높은 추정은 assumed 에 적고 ack 에 밝힌 뒤 진행한다" in section
@@ -352,8 +356,8 @@ class TestAckAndMissingRules:
     """A live ack asked the user for a path while the turn went on and found the audit log
     by itself. The question was in the ack, and the missing value was one a tool could find."""
 
-    def test_ack_에_질문을_넣지_않는다(self) -> None:
+    def test_no_question_put_in_ack(self) -> None:
         assert "ack 에는 질문을 넣지 않는다. 되물을 것은 ask 에만 적는다" in ps._INTAKE_SECTION
 
-    def test_도구로_찾을_수_있는_값은_missing_이_아니다(self) -> None:
+    def test_a_value_findable_by_a_tool_is_not_missing(self) -> None:
         assert "파일 위치·설정 값·기록처럼 도구로 찾을 수 있는 값은 missing 이 아니다" in ps._INTAKE_SECTION

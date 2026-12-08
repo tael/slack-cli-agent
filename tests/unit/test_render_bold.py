@@ -16,7 +16,7 @@ from slack_cli_agent.render.bold import fix_bold_flanking
         ("**1.2TB → 85GB.**로", "**1.2TB → 85GB**.로"),
     ],
 )
-def test_굵게가_깨지는_위치는_문장부호를_밖으로_뺀다(src: str, want: str) -> None:
+def test_moves_punctuation_outside_where_bold_breaks(src: str, want: str) -> None:
     assert fix_bold_flanking(src) == want
 
 
@@ -31,9 +31,9 @@ def test_굵게가_깨지는_위치는_문장부호를_밖으로_뺀다(src: str
         "```\n**8%**였고\n```",
     ],
 )
-def test_렌더되는_굵게와_코드블록은_그대로_둔다(src: str) -> None:
+def test_rendered_bold_and_code_blocks_are_left_as_is(src: str) -> None:
     assert fix_bold_flanking(src) == src
 
 
-def test_문장부호만_굵게면_굵게를_뺀다() -> None:
+def test_if_only_punctuation_is_bold_the_bold_is_removed() -> None:
     assert fix_bold_flanking("값**%**였고") == "값%였고"

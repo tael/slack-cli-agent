@@ -36,7 +36,7 @@ def _run(tmp_path: Path, *, user: str, option: bool, channel: ChannelConfig) -> 
     return deps["publisher"].posted[0]["text"]
 
 
-def test_기본값은_False(tmp_path: Path) -> None:
+def test_default_value_is_false(tmp_path: Path) -> None:
     (tmp_path / "봇.json").write_text(
         '{"name":"봇","display_name":"봇","primary_engine":{"type":"claude","binary":"/x","model":"m",'
         '"model_owner":"m"},"state_dir":"~/s","work_root":"/w","launch_label":"l",'
@@ -44,37 +44,37 @@ def test_기본값은_False(tmp_path: Path) -> None:
     assert Profile.load("봇", [tmp_path]).owner_elapsed_footer is False
 
 
-def test_shinji_json_은_True() -> None:
+def test_shinji_json_is_true() -> None:
     # profiles/*.json is gitignored, so CI has no shinji.json.
     if not (PROFILES / "shinji.json").exists():
         pytest.skip("local-only profile")
     assert Profile.load("shinji", [PROFILES]).owner_elapsed_footer is True
 
 
-def test_소유자_턴은_stats_footer_꺼진_채널에서도_걸린_시간이_붙는다(tmp_path: Path) -> None:
+def test_owner_turn_gets_elapsed_time_even_in_channel_with_stats_footer_off(tmp_path: Path) -> None:
     ch = ChannelConfig(channel_id="C1", model_footer=False, rich=True)
     text = _run(tmp_path, user="UOWNER", option=True, channel=ch)
     assert text.count(ELAPSED) == 1 and text.endswith("초")
 
 
-def test_비소유자_턴은_붙지_않는다(tmp_path: Path) -> None:
+def test_not_attached_on_non_owner_turn(tmp_path: Path) -> None:
     ch = ChannelConfig(channel_id="C1", model_footer=False, rich=True)
     assert ELAPSED not in _run(tmp_path, user="U_OTHER", option=True, channel=ch)
 
 
-def test_옵션이_꺼져_있으면_붙지_않는다(tmp_path: Path) -> None:
+def test_not_attached_when_option_is_off(tmp_path: Path) -> None:
     ch = ChannelConfig(channel_id="C1", model_footer=False, rich=True)
     assert ELAPSED not in _run(tmp_path, user="UOWNER", option=False, channel=ch)
 
 
-def test_모델_푸터_채널은_걸린_시간이_모델_줄_위에_온다(tmp_path: Path) -> None:
+def test_in_a_model_footer_channel_the_elapsed_time_comes_above_the_model_line(tmp_path: Path) -> None:
     ch = ChannelConfig(channel_id="C1", rich=True)
     text = _run(tmp_path, user="UOWNER", option=True, channel=ch)
     assert text.count(ELAPSED) == 1
     assert text.index(ELAPSED) < text.index("> 주 실행모델 : ")
 
 
-def test_stats_footer_채널에서는_한_번만_나온다(tmp_path: Path) -> None:
+def test_stats_footer_channel_shows_it_only_once(tmp_path: Path) -> None:
     ch = ChannelConfig(channel_id="C1", stats_footer=True, rich=True)
     text = _run(tmp_path, user="UOWNER", option=True, channel=ch)
     assert text.count(ELAPSED) == 1

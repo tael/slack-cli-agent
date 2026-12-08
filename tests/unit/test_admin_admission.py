@@ -16,24 +16,24 @@ from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.storage.admin_claims import AdminClaims, ClaimState
 
 
-class 대역라우터:
+class stub_router:
     def __init__(self, result: AdminResult | None) -> None:
         self._result = result
-        self.본문: list[str] = []
+        self.body: list[str] = []
 
     def matches(self, text: str) -> bool:
         return self._result is not None
 
     def dispatch(self, text: str, ctx: AdminContext) -> AdminResult | None:
-        self.본문.append(text)
+        self.body.append(text)
         return self._result
 
 
-def 요청(text: str = "!ping") -> RequestContext:
+def request(text: str = "!ping") -> RequestContext:
     return RequestContext(channel="C1", user="U1", ts="1.1", thread_ts="1.0", text=text)
 
 
-def 관리맥락(tmp_path: Path):
+def admin_context(tmp_path: Path):
     profile = make_profile(tmp_path)
     channels = ChannelRegistry(Path("/nonexistent.json"))
 
@@ -50,268 +50,268 @@ def 관리맥락(tmp_path: Path):
     return build
 
 
-def 판정기(
-    tmp_path: Path, result: AdminResult | None, 보냄: list[Any] | None = None
+def judge(
+    tmp_path: Path, result: AdminResult | None, sending: list[Any] | None = None
 ) -> AdminAdmission:
-    보냄 = 보냄 if 보냄 is not None else []
+    sending = sending if sending is not None else []
     return AdminAdmission(
-        router=대역라우터(result),
-        context_builder=관리맥락(tmp_path),
-        reply=lambda channel, thread_ts, message: 보냄.append((channel, thread_ts, message)),
+        router=stub_router(result),
+        context_builder=admin_context(tmp_path),
+        reply=lambda channel, thread_ts, message: sending.append((channel, thread_ts, message)),
     )
 
 
-class Test명령이면_그_자리에서_끝낸다:
-    def test_명령이면_참을_돌려준다(self, tmp_path: Path) -> None:
-        assert 판정기(tmp_path, AdminResult(message="pong")).handled(요청()) is True
+class TestCommandEndsOnTheSpot:
+    def test_if_it_is_a_command_it_returns_true(self, tmp_path: Path) -> None:
+        assert judge(tmp_path, AdminResult(message="pong")).handled(request()) is True
 
-    def test_명령이면_답을_보낸다(self, tmp_path: Path) -> None:
-        보냄: list[Any] = []
-        판정기(tmp_path, AdminResult(message="pong"), 보냄).handled(요청())
-        assert 보냄 == [("C1", "1.0", "pong")]
+    def test_if_it_is_a_command_it_sends_the_answer(self, tmp_path: Path) -> None:
+        sending: list[Any] = []
+        judge(tmp_path, AdminResult(message="pong"), sending).handled(request())
+        assert sending == [("C1", "1.0", "pong")]
 
-    def test_명령이_아니면_거짓을_돌려준다(self, tmp_path: Path) -> None:
-        assert 판정기(tmp_path, None).handled(요청("오늘 날씨")) is False
+    def test_if_it_is_not_a_command_it_returns_false(self, tmp_path: Path) -> None:
+        assert judge(tmp_path, None).handled(request("오늘 날씨")) is False
 
-    def test_명령이_아니면_아무것도_안_보낸다(self, tmp_path: Path) -> None:
-        보냄: list[Any] = []
-        판정기(tmp_path, None, 보냄).handled(요청("오늘 날씨"))
-        assert 보냄 == []
+    def test_if_it_is_not_a_command_nothing_is_sent(self, tmp_path: Path) -> None:
+        sending: list[Any] = []
+        judge(tmp_path, None, sending).handled(request("오늘 날씨"))
+        assert sending == []
 
-    def test_권한이_모자란_명령도_그_자리에서_끝낸다(self, tmp_path: Path) -> None:
+    def test_command_with_insufficient_permission_also_ends_on_the_spot(self, tmp_path: Path) -> None:
         """Falling through to the model would run an unauthorized command as a model request."""
-        판정 = 판정기(tmp_path, AdminResult(message="권한 없음", applied=False))
-        assert 판정.handled(요청()) is True
+        verdict = judge(tmp_path, AdminResult(message="권한 없음", applied=False))
+        assert verdict.handled(request()) is True
 
-    def test_아무것도_안_바꾼_명령도_그_자리에서_끝낸다(self, tmp_path: Path) -> None:
+    def test_command_that_changed_nothing_also_ends_on_the_spot(self, tmp_path: Path) -> None:
         """AdminResult.applied means config changed, not that the request finished."""
-        판정 = 판정기(tmp_path, AdminResult(message="목록에 없습니다", applied=False))
-        assert 판정.handled(요청()) is True
+        verdict = judge(tmp_path, AdminResult(message="목록에 없습니다", applied=False))
+        assert verdict.handled(request()) is True
 
-    def test_아무것도_안_바꿔도_답은_보낸다(self, tmp_path: Path) -> None:
-        보냄: list[Any] = []
-        판정기(
-            tmp_path, AdminResult(message="목록에 없습니다", applied=False), 보냄
-        ).handled(요청())
-        assert 보냄 == [("C1", "1.0", "목록에 없습니다")]
+    def test_response_is_sent_even_if_nothing_changed(self, tmp_path: Path) -> None:
+        sending: list[Any] = []
+        judge(
+            tmp_path, AdminResult(message="목록에 없습니다", applied=False), sending
+        ).handled(request())
+        assert sending == [("C1", "1.0", "목록에 없습니다")]
 
-    def test_답을_못_보내도_명령_처리는_유지된다(self, tmp_path: Path) -> None:
+    def test_command_handling_survives_even_if_the_response_cannot_be_sent(self, tmp_path: Path) -> None:
         """If a publish failure fell through to the model, the same command would run twice."""
-        def 터짐(channel: str, thread_ts: str, message: str) -> None:
+        def raised(channel: str, thread_ts: str, message: str) -> None:
             raise RuntimeError("슬랙 오류")
 
-        판정 = AdminAdmission(
-            router=대역라우터(AdminResult(message="pong")),
-            context_builder=관리맥락(tmp_path),
-            reply=터짐,
+        verdict = AdminAdmission(
+            router=stub_router(AdminResult(message="pong")),
+            context_builder=admin_context(tmp_path),
+            reply=raised,
         )
-        assert 판정.handled(요청()) is True
+        assert verdict.handled(request()) is True
 
 
-class Test두_입구가_같은_판정을_쓴다:
+class TestTwoEntrancesUseSameVerdict:
     """Wiring must inject the same class on both sides, or they diverge again."""
 
-    def test_접수기가_이_클래스로_판정한다(self) -> None:
+    def test_intake_judges_with_this_class(self) -> None:
         import inspect
 
         from slack_cli_agent.core import ingress
 
-        본문 = inspect.getsource(ingress.IngressService)
-        assert "AdminAdmission" in 본문 or "self._admin.handled" in 본문
+        body = inspect.getsource(ingress.IngressService)
+        assert "AdminAdmission" in body or "self._admin.handled" in body
 
-    def test_워커도_이_클래스를_받는다(self) -> None:
+    def test_worker_also_accepts_this_class(self) -> None:
         import inspect
 
         from slack_cli_agent.core.worker import Worker
 
         assert "admin" in inspect.signature(Worker.__init__).parameters
 
-    def test_조립이_양쪽에_같은_판정기를_꽂는다(self) -> None:
+    def test_assembly_plugs_the_same_judge_into_both_sides(self) -> None:
         import inspect
 
         from slack_cli_agent.core.application import Application
 
-        본문 = inspect.getsource(Application)
-        assert 본문.count("self._admin_admission()") >= 2
+        body = inspect.getsource(Application)
+        assert body.count("self._admin_admission()") >= 2
 
-    def test_조립이_표식기를_꽂는다(self) -> None:
+    def test_assembly_plugs_in_the_marker_applier(self) -> None:
         """A missing injection means no marker, so catchup re-runs the command."""
         import inspect
 
         from slack_cli_agent.core.application import Application
 
-        본문 = inspect.getsource(Application._admin_admission)
-        assert "markers=self.reactions()" in 본문
+        body = inspect.getsource(Application._admin_admission)
+        assert "markers=self.reactions()" in body
 
 
-class Test명령을_처리했으면_완료_표식을_단다:
+class TestCompletionMarkerAttachedWhenCommandHandled:
     """Without the marker, catchup sees the message as unprocessed and picks it up again."""
 
-    def _표식(self, tmp_path: Path, result: AdminResult | None) -> list[Any]:
+    def _marker(self, tmp_path: Path, result: AdminResult | None) -> list[Any]:
         from slack_cli_agent.slack.reactions import ReactionMarker
 
-        찍힘: list[Any] = []
+        stamped: list[Any] = []
 
-        class 대역클라이언트:
+        class stub_client:
             def reactions_add(self, channel: str, timestamp: str, name: str) -> None:
-                찍힘.append(("add", channel, timestamp, name))
+                stamped.append(("add", channel, timestamp, name))
 
             def reactions_remove(self, channel: str, timestamp: str, name: str) -> None:
-                찍힘.append(("remove", channel, timestamp, name))
+                stamped.append(("remove", channel, timestamp, name))
 
-        판정 = AdminAdmission(
-            router=대역라우터(result),
-            context_builder=관리맥락(tmp_path),
+        verdict = AdminAdmission(
+            router=stub_router(result),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
-            markers=ReactionMarker(대역클라이언트()),
+            markers=ReactionMarker(stub_client()),
         )
-        판정.handled(요청())
-        return 찍힘
+        verdict.handled(request())
+        return stamped
 
-    def test_명령이면_완료_표식을_단다(self, tmp_path: Path) -> None:
-        assert ("add", "C1", "1.1", "white_check_mark") in self._표식(
+    def test_if_it_is_a_command_it_attaches_the_done_marker(self, tmp_path: Path) -> None:
+        assert ("add", "C1", "1.1", "white_check_mark") in self._marker(
             tmp_path, AdminResult(message="pong")
         )
 
-    def test_명령이_아니면_표식을_안_단다(self, tmp_path: Path) -> None:
-        assert self._표식(tmp_path, None) == []
+    def test_if_it_is_not_a_command_it_attaches_no_marker(self, tmp_path: Path) -> None:
+        assert self._marker(tmp_path, None) == []
 
-    def test_표식_없이도_판정은_돌아간다(self, tmp_path: Path) -> None:
+    def test_verdict_runs_even_without_a_marker(self, tmp_path: Path) -> None:
         """Even if wiring omits the injection, commands must not leak to the model."""
-        판정 = AdminAdmission(
-            router=대역라우터(AdminResult(message="pong")),
-            context_builder=관리맥락(tmp_path),
+        verdict = AdminAdmission(
+            router=stub_router(AdminResult(message="pong")),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
         )
-        assert 판정.handled(요청()) is True
+        assert verdict.handled(request()) is True
 
 
-class Test명령일_때만_점유한다:
+class TestClaimsOnlyForCommands:
     """Claiming is a DB write; doing it per request would block the socket handler on DB locks."""
 
-    def _판정(self, tmp_path, claims, result=..., router=None):
+    def _verdict(self, tmp_path, claims, result=..., router=None):
         if result is ...:
             result = AdminResult(message="pong")
         return AdminAdmission(
-            router=router or 대역라우터(result),
-            context_builder=관리맥락(tmp_path),
+            router=router or stub_router(result),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
             claims=claims,
             owner="ingress",
         )
 
-    def test_명령이_아니면_점유를_안_한다(self, tmp_path: Path, database) -> None:
+    def test_if_it_is_not_a_command_it_takes_no_occupancy(self, tmp_path: Path, database) -> None:
         claims = AdminClaims(database)
-        self._판정(tmp_path, claims, result=None).handled(요청("오늘 날씨"))
+        self._verdict(tmp_path, claims, result=None).handled(request("오늘 날씨"))
         assert claims.state("C1", "1.1") is None
 
-    def test_명령이면_점유하고_완료로_닫는다(self, tmp_path: Path, database) -> None:
+    def test_if_it_is_a_command_it_takes_occupancy_and_closes_as_done(self, tmp_path: Path, database) -> None:
         claims = AdminClaims(database)
-        self._판정(tmp_path, claims).handled(요청())
+        self._verdict(tmp_path, claims).handled(request())
         assert claims.state("C1", "1.1") is ClaimState.DONE
 
-    def test_이미_집힌_명령은_다시_실행하지_않는다(self, tmp_path: Path, database) -> None:
+    def test_does_not_rerun_already_picked_command(self, tmp_path: Path, database) -> None:
         """Another process already ran it; some commands give a different result when run twice."""
         claims = AdminClaims(database)
         claims.claim("C1", "1.1", owner="worker")
-        라우터 = 대역라우터(AdminResult(message="pong"))
-        판정 = self._판정(tmp_path, claims, router=라우터)
-        assert 판정.handled(요청()) is True
-        assert 라우터.본문 == []
+        router = stub_router(AdminResult(message="pong"))
+        verdict = self._verdict(tmp_path, claims, router=router)
+        assert verdict.handled(request()) is True
+        assert router.body == []
 
-    def test_실행_중_터지면_실패로_닫고_참을_돌려준다(self, tmp_path: Path, database) -> None:
+    def test_closes_as_failure_and_returns_true_when_execution_blows_up(self, tmp_path: Path, database) -> None:
         """Falling through to the model would repeat side effects that already happened."""
         claims = AdminClaims(database)
 
-        class 터지는라우터:
+        class raising_router:
             def matches(self, text: str) -> bool:
                 return True
 
             def dispatch(self, text, ctx):
                 raise RuntimeError("터짐")
 
-        판정 = self._판정(tmp_path, claims, router=터지는라우터())
-        assert 판정.handled(요청()) is True
+        verdict = self._verdict(tmp_path, claims, router=raising_router())
+        assert verdict.handled(request()) is True
         assert claims.state("C1", "1.1") is ClaimState.FAILED
 
-    def test_원장이_없어도_판정은_돌아간다(self, tmp_path: Path) -> None:
+    def test_verdict_runs_even_without_ledger(self, tmp_path: Path) -> None:
         """Even if wiring omits the injection, commands must not leak to the model."""
-        판정 = AdminAdmission(
-            router=대역라우터(AdminResult(message="pong")),
-            context_builder=관리맥락(tmp_path),
+        verdict = AdminAdmission(
+            router=stub_router(AdminResult(message="pong")),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
         )
-        assert 판정.handled(요청()) is True
+        assert verdict.handled(request()) is True
 
 
-class Test원장이_안_되면_실행하지_않는다:
+class TestNoExecutionIfLedgerUnavailable:
     """Without a usable claim another process could run the same command; raise so the caller decides."""
 
-    def _판정(self, tmp_path, claims, markers=None, 라우터=None):
+    def _verdict(self, tmp_path, claims, markers=None, router=None):
         return AdminAdmission(
-            router=라우터 or 대역라우터(AdminResult(message="pong")),
-            context_builder=관리맥락(tmp_path),
+            router=router or stub_router(AdminResult(message="pong")),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
             markers=markers,
             claims=claims,
             owner="ingress",
         )
 
-    class _터지는원장:
+    class _raising_ledger:
         def claim(self, channel, ts, *, owner):
             raise RuntimeError("DB 오류")
 
         def finish(self, channel, ts, *, owner, ok, failure=""):
             raise RuntimeError("DB 오류")
 
-    def test_점유를_못_하면_명령을_안_돌린다(self, tmp_path: Path) -> None:
+    def test_without_occupancy_the_command_is_not_run(self, tmp_path: Path) -> None:
         from slack_cli_agent.admin.admission import ClaimUnavailable
 
-        라우터 = 대역라우터(AdminResult(message="pong"))
-        판정 = self._판정(tmp_path, self._터지는원장(), 라우터=라우터)
+        router = stub_router(AdminResult(message="pong"))
+        verdict = self._verdict(tmp_path, self._raising_ledger(), router=router)
         with pytest.raises(ClaimUnavailable):
-            판정.handled(요청())
-        assert 라우터.본문 == []
+            verdict.handled(request())
+        assert router.body == []
 
-    def test_점유를_못_하면_표식도_안_단다(self, tmp_path: Path) -> None:
+    def test_without_occupancy_the_marker_is_not_attached_either(self, tmp_path: Path) -> None:
         """A marker would make catchup treat it as processed and stop looking for it."""
         from slack_cli_agent.slack.reactions import ReactionMarker
 
-        찍힘: list[Any] = []
+        stamped: list[Any] = []
 
-        class 대역클라이언트:
+        class stub_client:
             def reactions_add(self, channel: str, timestamp: str, name: str) -> None:
-                찍힘.append(name)
+                stamped.append(name)
 
             def reactions_remove(self, channel: str, timestamp: str, name: str) -> None:
                 pass
 
         from slack_cli_agent.admin.admission import ClaimUnavailable
 
-        판정 = self._판정(tmp_path, self._터지는원장(), markers=ReactionMarker(대역클라이언트()))
+        verdict = self._verdict(tmp_path, self._raising_ledger(), markers=ReactionMarker(stub_client()))
         with pytest.raises(ClaimUnavailable):
-            판정.handled(요청())
-        assert 찍힘 == []
+            verdict.handled(request())
+        assert stamped == []
 
 
-class Test회수된_뒤에는_완료_표식을_안_단다:
+class TestNoCompletionMarkerAfterReclaim:
     """A late completion marker over the reclaimer's failure mark would undo the reclaim."""
 
-    def test_종료를_못_하면_표식을_안_단다(self, tmp_path: Path, database) -> None:
+    def test_failing_to_terminate_does_not_attach_the_marker(self, tmp_path: Path, database) -> None:
         from slack_cli_agent.slack.reactions import ReactionMarker
 
-        찍힘: list[Any] = []
+        stamped: list[Any] = []
 
-        class 대역클라이언트:
+        class stub_client:
             def reactions_add(self, channel: str, timestamp: str, name: str) -> None:
-                찍힘.append(name)
+                stamped.append(name)
 
             def reactions_remove(self, channel: str, timestamp: str, name: str) -> None:
                 pass
 
         claims = AdminClaims(database)
 
-        class 느린라우터:
+        class slow_router:
             def matches(self, text: str) -> bool:
                 return True
 
@@ -319,36 +319,36 @@ class Test회수된_뒤에는_완료_표식을_안_단다:
                 claims.reclaim_stale(claims._now() + 1)
                 return AdminResult(message="pong")
 
-        판정 = AdminAdmission(
-            router=느린라우터(),
-            context_builder=관리맥락(tmp_path),
+        verdict = AdminAdmission(
+            router=slow_router(),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
-            markers=ReactionMarker(대역클라이언트()),
+            markers=ReactionMarker(stub_client()),
             claims=claims,
             owner="ingress",
         )
-        판정.handled(요청())
-        assert "white_check_mark" not in 찍힘
+        verdict.handled(request())
+        assert "white_check_mark" not in stamped
 
 
-class Test매치했는데_결과가_없으면:
-    def test_원장을_닫고_모델로_넘긴다(self, tmp_path: Path, database) -> None:
+class TestWhenMatchedButNoResult:
+    def test_closes_ledger_and_hands_over_to_model(self, tmp_path: Path, database) -> None:
         """Leaving it RUNNING makes the reclaim sweep mistake it for a dead process."""
         claims = AdminClaims(database)
 
-        class 빈결과라우터:
+        class empty_result_router:
             def matches(self, text: str) -> bool:
                 return True
 
             def dispatch(self, text, ctx):
                 return None
 
-        판정 = AdminAdmission(
-            router=빈결과라우터(),
-            context_builder=관리맥락(tmp_path),
+        verdict = AdminAdmission(
+            router=empty_result_router(),
+            context_builder=admin_context(tmp_path),
             reply=lambda channel, thread_ts, message: None,
             claims=claims,
             owner="ingress",
         )
-        assert 판정.handled(요청()) is False
+        assert verdict.handled(request()) is False
         assert claims.state("C1", "1.1") is ClaimState.DONE

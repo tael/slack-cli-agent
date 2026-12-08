@@ -11,7 +11,7 @@ def _clock(text: str):
     return lambda: moment
 
 
-def test_기준_시각_전에는_오늘을_돌리지_않는다():
+def test_does_not_return_today_before_baseline_time():
     """Learning the day from records up to that time would miss later conversations."""
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-14 21:59"), run_hour=22, is_done=lambda day: day == "2026-09-13"
@@ -19,12 +19,12 @@ def test_기준_시각_전에는_오늘을_돌리지_않는다():
     assert schedule.due_day() is None
 
 
-def test_기준_시각_이후에는_오늘을_돌린다():
+def test_returns_today_after_baseline_time():
     schedule = DailyBatchSchedule(clock=_clock("2026-09-14 22:00"), run_hour=22, is_done=lambda day: False)
     assert schedule.due_day() == "2026-09-14"
 
 
-def test_이미_끝낸_날은_다시_돌리지_않는다():
+def test_does_not_run_again_on_day_already_finished():
     done = {"2026-09-14", "2026-09-13"}
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-14 23:30"), run_hour=22, is_done=lambda day: day in done
@@ -32,7 +32,7 @@ def test_이미_끝낸_날은_다시_돌리지_않는다():
     assert schedule.due_day() is None
 
 
-def test_기준_시각_전이라도_전날이_안_끝났으면_전날을_돌린다():
+def test_returns_previous_day_before_baseline_time_if_previous_day_not_finished():
     """If the process was down overnight, that day's batch would be skipped entirely."""
     done = {"2026-09-12"}
     schedule = DailyBatchSchedule(
@@ -41,7 +41,7 @@ def test_기준_시각_전이라도_전날이_안_끝났으면_전날을_돌린�
     assert schedule.due_day() == "2026-09-13"
 
 
-def test_전날이_끝났고_오늘은_기준_시각_전이면_돌릴_날이_없다():
+def test_no_day_to_run_when_yesterday_is_done_and_today_is_before_the_baseline_clock_time():
     done = {"2026-09-13"}
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-14 09:00"), run_hour=22, is_done=lambda day: day in done
@@ -49,7 +49,7 @@ def test_전날이_끝났고_오늘은_기준_시각_전이면_돌릴_날이_없
     assert schedule.due_day() is None
 
 
-def test_이틀_전까지_거슬러_올라가지_않는다():
+def test_does_not_go_back_as_far_as_two_days_ago():
     """Unbounded catch-up would refill knowledge from stale records."""
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-14 09:00"), run_hour=22, is_done=lambda day: day == "2026-09-13"
@@ -57,14 +57,14 @@ def test_이틀_전까지_거슬러_올라가지_않는다():
     assert schedule.due_day() is None
 
 
-def test_오늘이_먼저다():
+def test_today_comes_first():
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-14 22:10"), run_hour=22, is_done=lambda day: False
     )
     assert schedule.due_day() == "2026-09-14"
 
 
-def test_기준_시각이_범위_밖이면_거부한다():
+def test_rejects_baseline_time_out_of_scope():
     """Hour 25 never arrives; accepting it makes a batch that silently never runs."""
     for hour in (-1, 24):
         try:
@@ -74,7 +74,7 @@ def test_기준_시각이_범위_밖이면_거부한다():
         raise AssertionError(f"{hour} 를 받아들였다")
 
 
-def test_미완료로_남은_날은_이틀이_지나도_다시_후보가_된다():
+def test_a_day_left_unfinished_becomes_a_candidate_again_after_two_days():
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-16 23:30"), run_hour=22,
         is_done=lambda day: day != "2026-09-14",
@@ -83,7 +83,7 @@ def test_미완료로_남은_날은_이틀이_지나도_다시_후보가_된다(
     assert schedule.due_day() == "2026-09-14"
 
 
-def test_미완료가_있어도_오늘이_먼저다():
+def test_even_with_unfinished_ones_today_comes_first():
     """An old unfinished date must not push today out, or today's records are delayed."""
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-16 23:30"), run_hour=22, is_done=lambda day: False,
@@ -92,15 +92,15 @@ def test_미완료가_있어도_오늘이_먼저다():
     assert schedule.due_day() == "2026-09-16"
 
 
-def test_미완료가_없으면_지금까지와_같다():
+def test_when_nothing_is_unfinished_it_is_the_same_as_before():
     schedule = DailyBatchSchedule(
         clock=_clock("2026-09-16 23:30"), run_hour=22,
         is_done=lambda day: True, unsettled_days=lambda: (),
     )
     assert schedule.due_day() is None
 
-class Test대기_중인_날은_순서를_넘긴다:
-    def 일정(self, *, waiting: set[str], unsettled: tuple[str, ...]) -> DailyBatchSchedule:
+class TestPendingDaysYieldTheirTurn:
+    def schedule(self, *, waiting: set[str], unsettled: tuple[str, ...]) -> DailyBatchSchedule:
         return DailyBatchSchedule(
             clock=lambda: datetime(2026, 9, 16, 5, 0, tzinfo=UTC),
             run_hour=4,
@@ -109,14 +109,14 @@ class Test대기_중인_날은_순서를_넘긴다:
             is_waiting=lambda day, now: day in waiting,
         )
 
-    def test_오늘이_대기_중이면_미완료_날짜를_돈다(self) -> None:
-        일정 = self.일정(waiting={"2026-09-16", "2026-09-15"}, unsettled=("2026-09-10",))
-        assert 일정.due_day() == "2026-09-10"
+    def test_today_in_standby_iterates_over_unfinished_dates(self) -> None:
+        schedule = self.schedule(waiting={"2026-09-16", "2026-09-15"}, unsettled=("2026-09-10",))
+        assert schedule.due_day() == "2026-09-10"
 
-    def test_전부_대기_중이면_돌_날이_없다(self) -> None:
-        일정 = self.일정(waiting={"2026-09-16", "2026-09-15", "2026-09-10"}, unsettled=("2026-09-10",))
-        assert 일정.due_day() is None
+    def test_no_day_to_run_when_all_are_standby(self) -> None:
+        schedule = self.schedule(waiting={"2026-09-16", "2026-09-15", "2026-09-10"}, unsettled=("2026-09-10",))
+        assert schedule.due_day() is None
 
-    def test_대기가_아니면_오늘이_먼저다(self) -> None:
-        일정 = self.일정(waiting=set(), unsettled=("2026-09-10",))
-        assert 일정.due_day() == "2026-09-16"
+    def test_if_not_standby_today_comes_first(self) -> None:
+        schedule = self.schedule(waiting=set(), unsettled=("2026-09-10",))
+        assert schedule.due_day() == "2026-09-16"

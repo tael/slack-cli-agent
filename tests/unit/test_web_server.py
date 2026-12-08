@@ -79,18 +79,18 @@ def put(port: int, path: str, payload: bytes, headers: Mapping[str, str]) -> int
         conn.close()
 
 
-class Test바인딩:
-    def test_127_0_0_1에만_묶는다(self, server: WebServer) -> None:
+class TestBinding:
+    def test_binds_only_to_127_0_0_1(self, server: WebServer) -> None:
         assert server.host == "127.0.0.1"
         assert server.bound_address[0] == "127.0.0.1"
 
-    def test_실제_포트가_배정된다(self, server: WebServer) -> None:
+    def test_actual_port_is_assigned(self, server: WebServer) -> None:
         assert server.port != 0
         assert server.bound_address[1] == server.port
 
 
 class TestHTTP_1_1:
-    def test_연결을_재사용한다(self, server: WebServer) -> None:
+    def test_reuses_connection(self, server: WebServer) -> None:
         conn = HTTPConnection("127.0.0.1", server.port, timeout=5)
         try:
             conn.request("GET", "/api/health")
@@ -106,7 +106,7 @@ class TestHTTP_1_1:
         finally:
             conn.close()
 
-    def test_모든_응답에_content_length가_있다(self, server: WebServer) -> None:
+    def test_every_response_has_content_length(self, server: WebServer) -> None:
         conn = HTTPConnection("127.0.0.1", server.port, timeout=5)
         try:
             conn.request("GET", "/api/health")
@@ -117,13 +117,13 @@ class TestHTTP_1_1:
             conn.close()
 
 
-class Test정적_파일:
-    def test_에셋이_없으면_안내문구_HTML을_낸다(self, server: WebServer) -> None:
+class TestStaticFiles:
+    def test_missing_asset_emits_guidance_phrase_html(self, server: WebServer) -> None:
         status, body = get(server.port, "/")
         assert status == 200
         assert b"<html" in body.lower()
 
-    def test_에셋이_있으면_그_파일을_낸다(self, tmp_path: Path) -> None:
+    def test_present_asset_emits_that_file(self, tmp_path: Path) -> None:
         assets = tmp_path / "assets"
         assets.mkdir()
         (assets / "index.html").write_text("<html>실제 화면</html>", encoding="utf-8")
@@ -137,53 +137,53 @@ class Test정적_파일:
             srv.stop()
 
 
-class TestAPI_위임:
-    def test_api_경로는_라우터로_넘긴다(self, server: WebServer) -> None:
+class TestApiDelegation:
+    def test_api_path_passed_to_router(self, server: WebServer) -> None:
         status, body = get(server.port, "/api/profiles")
         assert status == 200
         assert json.loads(body) == ["mametchi"]
 
-    def test_없는_api_경로는_404(self, server: WebServer) -> None:
+    def test_missing_api_path_is_404(self, server: WebServer) -> None:
         status, _ = get(server.port, "/api/" + quote("없는것"))
         assert status == 404
 
-    def test_PUT_본문을_JSON으로_읽어_넘긴다(self, server: WebServer) -> None:
+    def test_reads_put_body_as_json_and_passes_it(self, server: WebServer) -> None:
         payload = json.dumps({"model": "opus-5"}).encode("utf-8")
         headers = {"Content-Type": "application/json", TOKEN_HEADER: server.token}
         assert put(server.port, "/api/profile/mametchi", payload, headers) == 200
 
-    def test_JSON이_아닌_PUT_본문은_400이다(self, server: WebServer) -> None:
+    def test_non_json_put_body_is_400(self, server: WebServer) -> None:
         payload = "이것은 JSON 이 아니다".encode()
         headers = {"Content-Type": "text/plain", TOKEN_HEADER: server.token}
         assert put(server.port, "/api/profile/mametchi", payload, headers) == 400
 
 
-class Test출입_검사:
-    def test_다른_호스트_이름으로_온_요청은_403(self, server: WebServer) -> None:
+class TestEntryExitCheck:
+    def test_a_request_arriving_under_another_host_name_gets_403(self, server: WebServer) -> None:
         for path in ("/", "/api/profiles"):
             status, _ = get(server.port, path, {"Host": "evil.example"})
             assert status == 403
 
-    def test_localhost_로_온_요청은_받는다(self, server: WebServer) -> None:
+    def test_request_from_localhost_is_received(self, server: WebServer) -> None:
         status, _ = get(server.port, "/api/profiles", {"Host": f"localhost:{server.port}"})
         assert status == 200
 
-    def test_토큰_없는_PUT은_403(self, server: WebServer) -> None:
+    def test_put_without_token_is_403(self, server: WebServer) -> None:
         payload = json.dumps({"model": "opus-5"}).encode("utf-8")
         assert put(server.port, "/api/profile/mametchi", payload, {"Content-Type": "application/json"}) == 403
 
-    def test_틀린_토큰의_PUT은_403(self, server: WebServer) -> None:
+    def test_put_with_wrong_token_is_403(self, server: WebServer) -> None:
         payload = json.dumps({"model": "opus-5"}).encode("utf-8")
         headers = {"Content-Type": "application/json", TOKEN_HEADER: server.token + "x"}
         assert put(server.port, "/api/profile/mametchi", payload, headers) == 403
 
-    def test_서버마다_토큰이_다르다(self) -> None:
+    def test_token_differs_per_server(self) -> None:
         first = WebServer(host="127.0.0.1", port=0, router=make_router())
         second = WebServer(host="127.0.0.1", port=0, router=make_router())
         assert first.token
         assert first.token != second.token
 
-    def test_화면에_토큰을_심어_낸다(self, tmp_path: Path) -> None:
+    def test_plants_a_token_on_the_screen_and_emits_it(self, tmp_path: Path) -> None:
         assets = tmp_path / "assets"
         assets.mkdir()
         (assets / "index.html").write_text(
@@ -199,7 +199,7 @@ class Test출입_검사:
         finally:
             srv.stop()
 
-    def test_실제_화면은_토큰을_읽어_쓰기_요청에_싣는다(self) -> None:
+    def test_actual_screen_reads_token_and_puts_it_in_write_request(self) -> None:
         from slack_cli_agent.web.server import DEFAULT_ASSETS_DIR
 
         html = (DEFAULT_ASSETS_DIR / "index.html").read_text(encoding="utf-8")
@@ -207,8 +207,8 @@ class Test출입_검사:
         assert TOKEN_HEADER in html
 
 
-class Test지표_캐시:
-    def test_같은_봇과_창_길이면_다시_모으지_않는다(self) -> None:
+class TestMetricsCache:
+    def test_same_bot_and_window_length_does_not_regather(self) -> None:
         metrics = CountingMetrics()
         srv = WebServer(host="127.0.0.1", port=0, router=make_router(metrics), cache_ttl_sec=5.0)
         srv.start()
@@ -219,7 +219,7 @@ class Test지표_캐시:
         finally:
             srv.stop()
 
-    def test_창_길이가_다르면_따로_모은다(self) -> None:
+    def test_different_window_lengths_are_collected_separately(self) -> None:
         metrics = CountingMetrics()
         srv = WebServer(host="127.0.0.1", port=0, router=make_router(metrics), cache_ttl_sec=5.0)
         srv.start()
@@ -231,8 +231,8 @@ class Test지표_캐시:
             srv.stop()
 
 
-class Test예외_격리:
-    def test_핸들러_예외가_서버_스레드를_안_죽인다(self) -> None:
+class TestExceptionIsolation:
+    def test_handler_exception_does_not_kill_the_server_thread(self) -> None:
         class BoomRouter:
             def handle(self, method, path, query, body):  # type: ignore[no-untyped-def]
                 raise RuntimeError("의도한 고장")

@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parents[2]
 TEMPLATE = REPO / "tools" / "templates" / "run.sh"
 
 
-def _봇자리(tmp_path: Path, *, 종료코드: int, 지연초: float = 0, term무시: bool = False) -> Path:
+def _bot_slot(tmp_path: Path, *, exit_code: int, delay_sec: float = 0, term_ignored: bool = False) -> Path:
     """A fake bot: a CLI stand-in at the venv location with a fixed exit code. The ignore-TERM flag imitates a body that
     survives SIGTERM, as a process slow to exit while cleaning up does.
     """
@@ -28,27 +28,27 @@ def _봇자리(tmp_path: Path, *, 종료코드: int, 지연초: float = 0, term�
     (d / "venv" / "bin").mkdir(parents=True)
     (d / "logs").mkdir()
     cli = d / "venv" / "bin" / "slack-cli-agent"
-    무시 = "trap '' TERM INT HUP\n" if term무시 else ""
+    ignored = "trap '' TERM INT HUP\n" if term_ignored else ""
     write_fake(
         cli,
         "#!/bin/bash\n"
-        + 무시
+        + ignored
         + f'echo "$@" > "{d}/불린인자.txt"\n'
-        + (f"sleep {지연초}\n" if 지연초 else "")
-        + f"exit {종료코드}\n"
+        + (f"sleep {delay_sec}\n" if delay_sec else "")
+        + f"exit {exit_code}\n"
     )
     return d
 
 
-def _생길때까지(path: Path, 상한초: float = 10) -> None:
-    마감 = time.monotonic() + 상한초
+def _until_created(path: Path, upper_bound_sec: float = 10) -> None:
+    closing = time.monotonic() + upper_bound_sec
     while not path.exists():
-        assert time.monotonic() < 마감, f"{path} 가 {상한초}초 안에 안 생겼다"
+        assert time.monotonic() < closing, f"{path} 가 {upper_bound_sec}초 안에 안 생겼다"
         time.sleep(0.02)
 
 
-def _wrapper(tmp_path: Path, 봇자리: Path) -> Path:
-    run = 봇자리 / "run.sh"
+def _wrapper(tmp_path: Path, bot_slot: Path) -> Path:
+    run = bot_slot / "run.sh"
     run.write_text(
         TEMPLATE.read_text(encoding="utf-8")
         .replace("__NAME__", "testbot")
@@ -60,175 +60,175 @@ def _wrapper(tmp_path: Path, 봇자리: Path) -> Path:
     return run
 
 
-def _실행(
-    run: Path, tmp_path: Path, *인자: str, 대기: float = 20
+def _execution(
+    run: Path, tmp_path: Path, *argument: str, standby: float = 20
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ, HOME=str(tmp_path))
     return subprocess.run(
-        ["/bin/bash", str(run), *인자], capture_output=True, text=True, env=env, timeout=대기
+        ["/bin/bash", str(run), *argument], capture_output=True, text=True, env=env, timeout=standby
     )
 
 
-def _표식(봇자리: Path, role: str) -> Path:
-    return 봇자리 / "preflight-blocked" / role
+def _marker(bot_slot: Path, role: str) -> Path:
+    return bot_slot / "preflight-blocked" / role
 
 
-class Test차단표식:
+class TestBlockMarker:
     @pytest.mark.parametrize("role", ["worker", "ingress"])
-    def test_78_이면_역할별_표식을_남긴다(self, tmp_path: Path, role: str) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        결과 = _실행(_wrapper(tmp_path, 봇), tmp_path, role)
-        assert 결과.returncode == 78, 결과.stderr
-        assert _표식(봇, role).is_file()
-        다른역할 = "ingress" if role == "worker" else "worker"
-        assert not _표식(봇, 다른역할).exists()
+    def test_78_leaves_per_role_marker(self, tmp_path: Path, role: str) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        result = _execution(_wrapper(tmp_path, bot), tmp_path, role)
+        assert result.returncode == 78, result.stderr
+        assert _marker(bot, role).is_file()
+        other_role = "ingress" if role == "worker" else "worker"
+        assert not _marker(bot, other_role).exists()
 
-    def test_set_e_가_78_을_삼키지_않는다(self, tmp_path: Path) -> None:
+    def test_set_e_does_not_swallow_78(self, tmp_path: Path) -> None:
         """Under `set -e`, calling the body directly ends the shell at 78 immediately, leaving no place to write the
         marker; a naive implementation fails here.
         """
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        결과 = _실행(_wrapper(tmp_path, 봇), tmp_path, "worker")
-        assert _표식(봇, "worker").is_file()
-        assert 결과.returncode == 78
+        bot = _bot_slot(tmp_path, exit_code=78)
+        result = _execution(_wrapper(tmp_path, bot), tmp_path, "worker")
+        assert _marker(bot, "worker").is_file()
+        assert result.returncode == 78
 
-    @pytest.mark.parametrize("코드", [0, 1, 2])
-    def test_78_이_아니면_표식을_안_남긴다(self, tmp_path: Path, 코드: int) -> None:
+    @pytest.mark.parametrize("code", [0, 1, 2])
+    def test_no_marker_unless_78(self, tmp_path: Path, code: int) -> None:
         """Writing a marker for an ordinary runtime failure would keep the bot down forever after one crash."""
-        봇 = _봇자리(tmp_path, 종료코드=코드)
-        결과 = _실행(_wrapper(tmp_path, 봇), tmp_path, "worker")
-        assert 결과.returncode == 코드
-        assert not (봇 / "preflight-blocked").exists() or not _표식(봇, "worker").exists()
+        bot = _bot_slot(tmp_path, exit_code=code)
+        result = _execution(_wrapper(tmp_path, bot), tmp_path, "worker")
+        assert result.returncode == code
+        assert not (bot / "preflight-blocked").exists() or not _marker(bot, "worker").exists()
 
-    def test_사람이_돌린_preflight_의_78_은_표식이_아니다(self, tmp_path: Path) -> None:
+    def test_78_of_preflight_run_by_human_is_not_marker(self, tmp_path: Path) -> None:
         """`run.sh preflight` is run by a person to see state; making a marker from its 78 would stop the bot from
         starting because of the check.
         """
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        결과 = _실행(_wrapper(tmp_path, 봇), tmp_path, "preflight")
-        assert 결과.returncode == 78
-        assert not _표식(봇, "preflight").exists()
+        bot = _bot_slot(tmp_path, exit_code=78)
+        result = _execution(_wrapper(tmp_path, bot), tmp_path, "preflight")
+        assert result.returncode == 78
+        assert not _marker(bot, "preflight").exists()
 
-    def test_표식에_원인을_찾을_단서가_있다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        _실행(_wrapper(tmp_path, 봇), tmp_path, "worker")
-        본문 = _표식(봇, "worker").read_text(encoding="utf-8")
-        assert "78" in 본문
-        assert "worker" in 본문
-        assert "worker.err.log" in 본문
+    def test_marker_has_a_clue_to_find_the_cause(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        _execution(_wrapper(tmp_path, bot), tmp_path, "worker")
+        body = _marker(bot, "worker").read_text(encoding="utf-8")
+        assert "78" in body
+        assert "worker" in body
+        assert "worker.err.log" in body
 
 
-class Test신호전달:
-    def test_SIGTERM_을_자식에게_넘긴다(self, tmp_path: Path) -> None:
+class TestSignalDelivery:
+    def test_passes_sigterm_to_child(self, tmp_path: Path) -> None:
         """Without exec, launchd's SIGTERM reaches only this shell; if it is not forwarded, the body survives
         holding the socket.
         """
-        봇 = _봇자리(tmp_path, 종료코드=0, 지연초=30)
+        bot = _bot_slot(tmp_path, exit_code=0, delay_sec=30)
         proc = subprocess.Popen(
-            ["/bin/bash", str(_wrapper(tmp_path, 봇)), "worker"],
+            ["/bin/bash", str(_wrapper(tmp_path, bot)), "worker"],
             env=dict(os.environ, HOME=str(tmp_path)),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         # The wrapper installs its TERM trap a few lines after starting the child.
-        _생길때까지(봇 / "불린인자.txt")
+        _until_created(bot / "불린인자.txt")
         time.sleep(0.2)
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=10)
 
         # If the stand-in slept the full 30 seconds, the signal never arrived.
-        남은 = subprocess.run(
-            ["pgrep", "-f", str(봇 / "venv" / "bin" / "slack-cli-agent")],
+        remaining = subprocess.run(
+            ["pgrep", "-f", str(bot / "venv" / "bin" / "slack-cli-agent")],
             capture_output=True,
             text=True,
             check=False,
         )
-        assert 남은.returncode != 0, f"본체가 살아 있다 : {남은.stdout}"
+        assert remaining.returncode != 0, f"본체가 살아 있다 : {remaining.stdout}"
 
         # If the body ended within the grace period, the KILL-wait shell must end with it.
-        대기셸 = subprocess.run(
-            ["pgrep", "-f", str(봇 / "run.sh")],
+        waiting_shell = subprocess.run(
+            ["pgrep", "-f", str(bot / "run.sh")],
             capture_output=True,
             text=True,
             check=False,
         )
-        assert 대기셸.returncode != 0, f"KILL 대기 셸이 남았다 : {대기셸.stdout}"
+        assert waiting_shell.returncode != 0, f"KILL 대기 셸이 남았다 : {waiting_shell.stdout}"
 
-    def test_TERM_을_무시하는_본체도_유예_뒤에_끝난다(self, tmp_path: Path) -> None:
+    def test_main_body_ignoring_term_also_ends_after_grace(self, tmp_path: Path) -> None:
         """If the child ignores TERM, the wrapper never returns from wait, so launchd cannot
         tell whether the service is dead or alive."""
-        봇 = _봇자리(tmp_path, 종료코드=0, 지연초=60, term무시=True)
+        bot = _bot_slot(tmp_path, exit_code=0, delay_sec=60, term_ignored=True)
         proc = subprocess.Popen(
-            ["/bin/bash", str(_wrapper(tmp_path, 봇)), "worker"],
+            ["/bin/bash", str(_wrapper(tmp_path, bot)), "worker"],
             env=dict(os.environ, HOME=str(tmp_path), SHUTDOWN_GRACE_SEC="0.5"),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         # The wrapper installs its TERM trap a few lines after starting the child.
-        _생길때까지(봇 / "불린인자.txt")
+        _until_created(bot / "불린인자.txt")
         time.sleep(0.2)
         proc.send_signal(signal.SIGTERM)
         # Grace 0.5s plus margin; if it does not end, this fails with TimeoutExpired.
         proc.wait(timeout=15)
 
-        남은 = subprocess.run(
-            ["pgrep", "-f", str(봇 / "venv" / "bin" / "slack-cli-agent")],
+        remaining = subprocess.run(
+            ["pgrep", "-f", str(bot / "venv" / "bin" / "slack-cli-agent")],
             capture_output=True,
             text=True,
             check=False,
         )
-        assert 남은.returncode != 0, f"본체가 살아 있다 : {남은.stdout}"
+        assert remaining.returncode != 0, f"본체가 살아 있다 : {remaining.stdout}"
 
 
-class Test인자전달:
-    def test_역할과_프로필_인자를_본체에_넘긴다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=0)
-        _실행(_wrapper(tmp_path, 봇), tmp_path, "worker")
-        인자 = (봇 / "불린인자.txt").read_text(encoding="utf-8")
-        assert "worker" in 인자
-        assert "--profile testbot" in 인자
-        assert "--profile-dir" in 인자
+class TestArgumentPassing:
+    def test_passes_role_and_profile_arguments_to_main_body(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=0)
+        _execution(_wrapper(tmp_path, bot), tmp_path, "worker")
+        argument = (bot / "불린인자.txt").read_text(encoding="utf-8")
+        assert "worker" in argument
+        assert "--profile testbot" in argument
+        assert "--profile-dir" in argument
 
 
-class Test생성스크립트연결:
-    def test_new_bot_이_템플릿을_쓴다(self) -> None:
+class TestGenerationScriptConnection:
+    def test_new_bot_uses_the_template(self) -> None:
         """Even if the template is right, a separate run.sh written by new-bot.sh would still give new bots the exec
         version.
         """
-        본문 = (REPO / "tools" / "new-bot.sh").read_text(encoding="utf-8")
-        assert "templates/run.sh" in 본문
-        assert "exec " not in 본문, "생성부가 다시 wrapper 를 직접 쓰고 있다"
+        body = (REPO / "tools" / "new-bot.sh").read_text(encoding="utf-8")
+        assert "templates/run.sh" in body
+        assert "exec " not in body, "생성부가 다시 wrapper 를 직접 쓰고 있다"
 
-    def test_이미_있는_봇을_갱신할_수단이_있다(self) -> None:
+    def test_has_means_to_update_existing_bot(self) -> None:
         """Fixing only new-bot.sh protects only new bots; running bots hold the old version and lack the block marker.
         """
-        동기화 = REPO / "tools" / "sync-run-sh.sh"
-        assert 동기화.is_file()
-        assert "templates/run.sh" in 동기화.read_text(encoding="utf-8")
+        sync = REPO / "tools" / "sync-run-sh.sh"
+        assert sync.is_file()
+        assert "templates/run.sh" in sync.read_text(encoding="utf-8")
 
-    def test_복구_도구가_표식을_먼저_지운다(self) -> None:
+    def test_recovery_tool_deletes_marker_first(self) -> None:
         """kickstart starts regardless of KeepAlive conditions; without clearing the marker first it exits 78 again and
         only creates a new marker.
         """
-        본문 = (REPO / "tools" / "unblock.sh").read_text(encoding="utf-8")
-        assert 본문.index("rm -f") < 본문.index("launchctl kickstart")
+        body = (REPO / "tools" / "unblock.sh").read_text(encoding="utf-8")
+        assert body.index("rm -f") < body.index("launchctl kickstart")
 
 
-class Test기존봇동기화:
+class Test_existing_bot_sync:
     """Re-lay the wrapper of a running bot from the template.
 
     Bots differ in credential handling: some read `.slack_*_token` files and pass them as env vars, one body reads
     credentials.json itself. If overwriting breaks that, the bot starts without a token.
     """
 
-    동기화 = REPO / "tools" / "sync-run-sh.sh"
+    sync = REPO / "tools" / "sync-run-sh.sh"
 
-    def _봇(self, tmp_path: Path, name: str, *, 토큰파일: bool) -> Path:
+    def _bot(self, tmp_path: Path, name: str, *, token_file: bool) -> Path:
         d = tmp_path / f".{name}"
         (d / "venv" / "bin").mkdir(parents=True)
         (d / "logs").mkdir()
         (d / "run.sh").write_text("#!/bin/bash\n# 옛 판\nexec true\n", encoding="utf-8")
-        if 토큰파일:
+        if token_file:
             (d / ".slack_bot_token").write_text("xoxb-시험용\n", encoding="utf-8")
             (d / ".slack_app_token").write_text("xapp-1-시험용\n", encoding="utf-8")
         cli = d / "venv" / "bin" / "slack-cli-agent"
@@ -241,9 +241,9 @@ class Test기존봇동기화:
         )
         return d
 
-    def _돌린다(self, tmp_path: Path, name: str) -> subprocess.CompletedProcess[str]:
+    def _runs(self, tmp_path: Path, name: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["/bin/bash", str(self.동기화), name],
+            ["/bin/bash", str(self.sync), name],
             capture_output=True,
             text=True,
             timeout=60,
@@ -251,228 +251,228 @@ class Test기존봇동기화:
             check=False,
         )
 
-    def test_토큰_파일을_쓰는_봇의_방식이_유지된다(self, tmp_path: Path) -> None:
-        봇 = self._봇(tmp_path, "asuka", 토큰파일=True)
-        assert self._돌린다(tmp_path, "asuka").returncode == 0
-        _실행(봇 / "run.sh", tmp_path, "worker")
-        받은 = (봇 / "받은환경.txt").read_text(encoding="utf-8")
-        assert "BOT=xoxb-시험용" in 받은
-        assert "APP=xapp-1-시험용" in 받은
+    def test_bot_using_token_file_keeps_its_way(self, tmp_path: Path) -> None:
+        bot = self._bot(tmp_path, "asuka", token_file=True)
+        assert self._runs(tmp_path, "asuka").returncode == 0
+        _execution(bot / "run.sh", tmp_path, "worker")
+        received = (bot / "받은환경.txt").read_text(encoding="utf-8")
+        assert "BOT=xoxb-시험용" in received
+        assert "APP=xapp-1-시험용" in received
 
-    def test_자격_파일을_쓰는_봇에_빈_토큰을_안_넘긴다(self, tmp_path: Path) -> None:
+    def test_does_not_pass_blank_token_to_bot_using_credential_file(self, tmp_path: Path) -> None:
         """Passing an empty string to a bot without a token file makes the body read it as the token and skip
         credentials.json.
         """
-        봇 = self._봇(tmp_path, "shinji", 토큰파일=False)
-        assert self._돌린다(tmp_path, "shinji").returncode == 0
-        _실행(봇 / "run.sh", tmp_path, "worker")
-        받은 = (봇 / "받은환경.txt").read_text(encoding="utf-8")
-        assert "BOT=없음" in 받은
-        assert "APP=없음" in 받은
+        bot = self._bot(tmp_path, "shinji", token_file=False)
+        assert self._runs(tmp_path, "shinji").returncode == 0
+        _execution(bot / "run.sh", tmp_path, "worker")
+        received = (bot / "받은환경.txt").read_text(encoding="utf-8")
+        assert "BOT=없음" in received
+        assert "APP=없음" in received
 
-    def test_credentials_파일이_있어도_환경변수로_안_바꿔_넘긴다(self, tmp_path: Path) -> None:
-        봇 = self._봇(tmp_path, "shinji", 토큰파일=False)
-        (봇 / "credentials.json").write_text(
+    def test_credentials_file_not_converted_to_env_var_even_if_present(self, tmp_path: Path) -> None:
+        bot = self._bot(tmp_path, "shinji", token_file=False)
+        (bot / "credentials.json").write_text(
             '{"bot_token": "xoxb-자격파일", "app_token": "xapp-1-자격파일"}', encoding="utf-8"
         )
-        assert self._돌린다(tmp_path, "shinji").returncode == 0
-        _실행(봇 / "run.sh", tmp_path, "worker")
-        받은 = (봇 / "받은환경.txt").read_text(encoding="utf-8")
-        assert "자격파일" not in 받은
-        assert "BOT=없음" in 받은
+        assert self._runs(tmp_path, "shinji").returncode == 0
+        _execution(bot / "run.sh", tmp_path, "worker")
+        received = (bot / "받은환경.txt").read_text(encoding="utf-8")
+        assert "자격파일" not in received
+        assert "BOT=없음" in received
 
-    def test_덮기_전_판을_남긴다(self, tmp_path: Path) -> None:
-        봇 = self._봇(tmp_path, "asuka", 토큰파일=True)
-        self._돌린다(tmp_path, "asuka")
-        assert "옛 판" in (봇 / "run.sh.bak").read_text(encoding="utf-8")
+    def test_leaves_the_pre_overwrite_version(self, tmp_path: Path) -> None:
+        bot = self._bot(tmp_path, "asuka", token_file=True)
+        self._runs(tmp_path, "asuka")
+        assert "옛 판" in (bot / "run.sh.bak").read_text(encoding="utf-8")
 
-    def test_깐_것이_차단_표식_동작을_갖는다(self, tmp_path: Path) -> None:
-        봇 = self._봇(tmp_path, "asuka", 토큰파일=True)
-        self._돌린다(tmp_path, "asuka")
-        cli = 봇 / "venv" / "bin" / "slack-cli-agent"
+    def test_the_installed_copy_has_blocking_marker_behavior(self, tmp_path: Path) -> None:
+        bot = self._bot(tmp_path, "asuka", token_file=True)
+        self._runs(tmp_path, "asuka")
+        cli = bot / "venv" / "bin" / "slack-cli-agent"
         write_fake(cli, "#!/bin/bash\nexit 78\n")
 
-        결과 = _실행(봇 / "run.sh", tmp_path, "worker")
-        assert 결과.returncode == 78
-        assert (봇 / "preflight-blocked" / "worker").is_file()
+        result = _execution(bot / "run.sh", tmp_path, "worker")
+        assert result.returncode == 78
+        assert (bot / "preflight-blocked" / "worker").is_file()
 
-    def test_없는_봇이면_실패한다(self, tmp_path: Path) -> None:
-        결과 = self._돌린다(tmp_path, "없는봇")
-        assert 결과.returncode != 0
+    def test_missing_bot_fails(self, tmp_path: Path) -> None:
+        result = self._runs(tmp_path, "없는봇")
+        assert result.returncode != 0
 
 
-class Test표식을_못_쓰는_경우:
+class TestWhenMarkerCannotBeWritten:
     """If creating the marker itself fails, the 78 block is neutralized. Accepted as an operating limit, but not
     silently: restarts continuing without a marker must be distinguishable in the log from a normal block.
     """
 
     @pytest.fixture(autouse=True)
-    def _권한이_실제로_막는지(self) -> None:
+    def _whether_permission_actually_blocks(self) -> None:
         # root ignores write permission bits; the test would observe nothing there, so it must not stay as a pass.
         if os.geteuid() == 0:
             pytest.skip("root 에서는 권한 비트가 쓰기를 막지 않는다")
 
-    def _못쓰게_만든다(self, 봇자리: Path) -> None:
-        (봇자리 / "preflight-blocked").mkdir()
-        (봇자리 / "preflight-blocked").chmod(0o500)
+    def _make_unusable(self, bot_slot: Path) -> None:
+        (bot_slot / "preflight-blocked").mkdir()
+        (bot_slot / "preflight-blocked").chmod(0o500)
 
-    def test_사유를_stderr_에_남긴다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
-        self._못쓰게_만든다(봇)
+    def test_writes_reason_to_stderr(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
+        self._make_unusable(bot)
         try:
-            결과 = _실행(run, tmp_path, "worker")
+            result = _execution(run, tmp_path, "worker")
         finally:
-            (봇 / "preflight-blocked").chmod(0o700)
-        assert "차단 표식을 쓰지 못했다" in 결과.stderr
-        assert "재기동이 계속된다" in 결과.stderr
+            (bot / "preflight-blocked").chmod(0o700)
+        assert "차단 표식을 쓰지 못했다" in result.stderr
+        assert "재기동이 계속된다" in result.stderr
 
-    def test_그래도_78_로_끝난다(self, tmp_path: Path) -> None:
+    def test_still_ends_with_78(self, tmp_path: Path) -> None:
         """Failing to write the marker does not change the exit code; ending with 0 would read as a normal exit to
         launchd.
         """
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
-        self._못쓰게_만든다(봇)
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
+        self._make_unusable(bot)
         try:
-            결과 = _실행(run, tmp_path, "worker")
+            result = _execution(run, tmp_path, "worker")
         finally:
-            (봇 / "preflight-blocked").chmod(0o700)
-        assert 결과.returncode == 78
+            (bot / "preflight-blocked").chmod(0o700)
+        assert result.returncode == 78
 
-    def test_반쯤_쓰다_만_표식을_남기지_않는다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
-        self._못쓰게_만든다(봇)
+    def test_a_half_written_marker_is_not_left(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
+        self._make_unusable(bot)
         try:
-            _실행(run, tmp_path, "worker")
+            _execution(run, tmp_path, "worker")
         finally:
-            (봇 / "preflight-blocked").chmod(0o700)
-        assert list((봇 / "preflight-blocked").iterdir()) == []
+            (bot / "preflight-blocked").chmod(0o700)
+        assert list((bot / "preflight-blocked").iterdir()) == []
 
 
-class Test동기화_멱등성:
+class TestSyncIdempotency:
     """A second sync overwriting run.sh.bak would lose the hand-edited original. The backup exists for comparison, so
     the comparison target would become itself.
     """
 
-    def test_두_번_돌려도_원본_백업이_남는다(self, tmp_path: Path) -> None:
-        봇 = Test기존봇동기화()._봇(tmp_path, "asuka", 토큰파일=True)
-        Test기존봇동기화()._돌린다(tmp_path, "asuka")
-        Test기존봇동기화()._돌린다(tmp_path, "asuka")
-        assert "옛 판" in (봇 / "run.sh.bak").read_text(encoding="utf-8")
+    def test_the_source_backup_remains_even_when_run_twice(self, tmp_path: Path) -> None:
+        bot = Test_existing_bot_sync()._bot(tmp_path, "asuka", token_file=True)
+        Test_existing_bot_sync()._runs(tmp_path, "asuka")
+        Test_existing_bot_sync()._runs(tmp_path, "asuka")
+        assert "옛 판" in (bot / "run.sh.bak").read_text(encoding="utf-8")
 
-    def test_같으면_건드리지_않는다(self, tmp_path: Path) -> None:
-        Test기존봇동기화()._봇(tmp_path, "asuka", 토큰파일=True)
-        Test기존봇동기화()._돌린다(tmp_path, "asuka")
-        결과 = Test기존봇동기화()._돌린다(tmp_path, "asuka")
-        assert "이미 같다" in 결과.stdout
+    def test_equal_leaves_it_untouched(self, tmp_path: Path) -> None:
+        Test_existing_bot_sync()._bot(tmp_path, "asuka", token_file=True)
+        Test_existing_bot_sync()._runs(tmp_path, "asuka")
+        result = Test_existing_bot_sync()._runs(tmp_path, "asuka")
+        assert "이미 같다" in result.stdout
 
 
-class Test표식_자리를_못_만드는_경우:
+class TestWhenMarkerLocationCannotBeCreated:
     """The `mkdir -p` failure branch, blocked by a regular file of the same name rather than by permissions, so it
     behaves the same under root or ACL bypass.
     """
 
-    def _막는다(self, 봇자리: Path) -> None:
-        (봇자리 / "preflight-blocked").write_text("자리를 차지한 일반 파일\n", encoding="utf-8")
+    def _blocks(self, bot_slot: Path) -> None:
+        (bot_slot / "preflight-blocked").write_text("자리를 차지한 일반 파일\n", encoding="utf-8")
 
-    def test_사유를_stderr_에_남긴다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
-        self._막는다(봇)
-        결과 = _실행(run, tmp_path, "worker")
-        assert "차단 표식을 만들 자리를 확보하지 못했다" in 결과.stderr
-        assert 결과.returncode == 78
+    def test_writes_reason_to_stderr(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
+        self._blocks(bot)
+        result = _execution(run, tmp_path, "worker")
+        assert "차단 표식을 만들 자리를 확보하지 못했다" in result.stderr
+        assert result.returncode == 78
 
-    def test_막은_파일을_건드리지_않는다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
-        self._막는다(봇)
-        _실행(run, tmp_path, "worker")
-        assert (봇 / "preflight-blocked").is_file()
+    def test_it_does_not_touch_a_blocked_file(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
+        self._blocks(bot)
+        _execution(run, tmp_path, "worker")
+        assert (bot / "preflight-blocked").is_file()
 
 
-class Test표식을_옮기다_실패하는_경우:
+class TestWhenMarkerMoveFails:
     """The temp file was written but mv fails; unless removed, `.worker.<pid>` piles up on every restart."""
 
-    def test_임시_파일을_남기지_않는다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
+    def test_leaves_no_temporary_file(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
         # Put an always-failing mv at the front of PATH in the wrapper. Directory permissions cannot create this
         # branch: if writing works, a rename in the same place works too.
-        가짜 = tmp_path / ".local" / "bin"
-        가짜.mkdir(parents=True)
-        write_fake((가짜 / "mv"), "#!/bin/bash\nexit 1\n")
+        fake = tmp_path / ".local" / "bin"
+        fake.mkdir(parents=True)
+        write_fake((fake / "mv"), "#!/bin/bash\nexit 1\n")
 
-        결과 = _실행(run, tmp_path, "worker")
+        result = _execution(run, tmp_path, "worker")
 
-        assert 결과.returncode == 78
-        assert "차단 표식을 쓰지 못했다" in 결과.stderr
+        assert result.returncode == 78
+        assert "차단 표식을 쓰지 못했다" in result.stderr
         # Neither marker nor temp file exists; restarts continue, and that shows only in the stderr above.
-        assert list((봇 / "preflight-blocked").iterdir()) == []
+        assert list((bot / "preflight-blocked").iterdir()) == []
 
 
-class Test표식이_가리키는_로그:
+class TestLogMarkerPointsTo:
     """The gate writes check results to stdout. launchd splits stdout and stderr into different files, so a marker
     pointing only at the err log leaves the person recovering with an empty file.
     """
 
-    def test_점검_결과가_있는_쪽을_가리킨다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        _실행(_wrapper(tmp_path, 봇), tmp_path, "worker")
-        표식내용 = _표식(봇, "worker").read_text(encoding="utf-8")
-        assert "worker.out.log" in 표식내용
+    def test_it_points_to_the_side_that_has_the_review_result(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        _execution(_wrapper(tmp_path, bot), tmp_path, "worker")
+        marker_content = _marker(bot, "worker").read_text(encoding="utf-8")
+        assert "worker.out.log" in marker_content
 
 
-class Test잠자기방지:
+class TestSleepPrevention:
     """Hold off idle system sleep while the bot runs.
 
     caffeinate must not sit in front of the body (TERM would not reach it), so the body runs
     as a child and caffeinate -w follows its pid.
     """
 
-    def _가짜_caffeinate(self, tmp_path: Path) -> Path:
-        가짜 = tmp_path / "caffeinate"
-        write_fake(가짜, f'#!/bin/bash\necho "$@" > "{tmp_path}/caffeinate인자.txt"\n')
-        return 가짜
+    def _fake_caffeinate(self, tmp_path: Path) -> Path:
+        fake = tmp_path / "caffeinate"
+        write_fake(fake, f'#!/bin/bash\necho "$@" > "{tmp_path}/caffeinate인자.txt"\n')
+        return fake
 
-    def test_본체_pid_에_caffeinate_s_를_건다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=0, 지연초=1)
-        cli = 봇 / "venv" / "bin" / "slack-cli-agent"
-        write_fake(cli, f'echo $$ > "{봇}/pid.txt"\nexit 0\n')
-        run = _wrapper(tmp_path, 봇)
-        env = dict(os.environ, HOME=str(tmp_path), CAFFEINATE=str(self._가짜_caffeinate(tmp_path)))
-        결과 = subprocess.run(
+    def test_attaches_caffeinate_s_to_main_pid(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=0, delay_sec=1)
+        cli = bot / "venv" / "bin" / "slack-cli-agent"
+        write_fake(cli, f'echo $$ > "{bot}/pid.txt"\nexit 0\n')
+        run = _wrapper(tmp_path, bot)
+        env = dict(os.environ, HOME=str(tmp_path), CAFFEINATE=str(self._fake_caffeinate(tmp_path)))
+        result = subprocess.run(
             ["/bin/bash", str(run), "worker"], capture_output=True, text=True, env=env, timeout=20
         )
-        assert 결과.returncode == 0, 결과.stderr
+        assert result.returncode == 0, result.stderr
         # caffeinate runs in the background and the wrapper does not wait for it.
-        _생길때까지(tmp_path / "caffeinate인자.txt")
-        인자 = (tmp_path / "caffeinate인자.txt").read_text(encoding="utf-8").split()
-        pid = (봇 / "pid.txt").read_text(encoding="utf-8").strip()
-        assert "-s" in 인자
-        assert 인자[인자.index("-w") + 1] == pid
+        _until_created(tmp_path / "caffeinate인자.txt")
+        argument = (tmp_path / "caffeinate인자.txt").read_text(encoding="utf-8").split()
+        pid = (bot / "pid.txt").read_text(encoding="utf-8").strip()
+        assert "-s" in argument
+        assert argument[argument.index("-w") + 1] == pid
 
-    def test_caffeinate_가_없어도_뜨고_종료코드를_지킨다(self, tmp_path: Path) -> None:
-        봇 = _봇자리(tmp_path, 종료코드=78)
-        run = _wrapper(tmp_path, 봇)
+    def test_starts_without_caffeinate_and_keeps_exit_code(self, tmp_path: Path) -> None:
+        bot = _bot_slot(tmp_path, exit_code=78)
+        run = _wrapper(tmp_path, bot)
         env = dict(os.environ, HOME=str(tmp_path), CAFFEINATE=str(tmp_path / "없음"))
-        결과 = subprocess.run(
+        result = subprocess.run(
             ["/bin/bash", str(run), "worker"], capture_output=True, text=True, env=env, timeout=20
         )
-        assert 결과.returncode == 78
-        assert _표식(봇, "worker").is_file()
+        assert result.returncode == 78
+        assert _marker(bot, "worker").is_file()
 
 
-class Test본체_stdin:
-    def test_본체_stdin_은_비어_있다(self, tmp_path: Path) -> None:
+class TestMainBodyStdin:
+    def test_main_stdin_is_empty(self, tmp_path: Path) -> None:
         """Engine CLIs read stdin before the prompt arg; an inherited open stdin never gets EOF."""
-        봇 = _봇자리(tmp_path, 종료코드=0)
-        cli = 봇 / "venv" / "bin" / "slack-cli-agent"
-        write_fake(cli, f'cat > "{봇}/stdin.txt"\nexit 0\n')
+        bot = _bot_slot(tmp_path, exit_code=0)
+        cli = bot / "venv" / "bin" / "slack-cli-agent"
+        write_fake(cli, f'cat > "{bot}/stdin.txt"\nexit 0\n')
         proc = subprocess.Popen(
-            ["/bin/bash", str(_wrapper(tmp_path, 봇)), "worker"],
+            ["/bin/bash", str(_wrapper(tmp_path, bot)), "worker"],
             env=dict(os.environ, HOME=str(tmp_path)),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -485,40 +485,40 @@ class Test본체_stdin:
             if proc.stdin:
                 proc.stdin.close()
         assert proc.returncode == 0
-        assert (봇 / "stdin.txt").read_text(encoding="utf-8") == ""
+        assert (bot / "stdin.txt").read_text(encoding="utf-8") == ""
 
 
-class Test종료유예:
+class TestShutdownGrace:
     """The wrapper KILL grace must outlast the worker in-flight wait, and launchd ExitTimeOut
     must match as well.
     """
 
-    def _wrapper_기본값(self) -> float:
+    def _wrapper_default(self) -> float:
         import re
 
-        본문 = TEMPLATE.read_text(encoding="utf-8")
-        찾음 = re.search(r'SHUTDOWN_GRACE_SEC="\$\{SHUTDOWN_GRACE_SEC:-(\d+)\}"', 본문)
-        assert 찾음, "wrapper 에 유예 기본값이 없다"
-        return float(찾음.group(1))
+        body = TEMPLATE.read_text(encoding="utf-8")
+        found = re.search(r'SHUTDOWN_GRACE_SEC="\$\{SHUTDOWN_GRACE_SEC:-(\d+)\}"', body)
+        assert found, "wrapper 에 유예 기본값이 없다"
+        return float(found.group(1))
 
-    def test_wrapper_유예가_worker_대기보다_길다(self) -> None:
+    def test_wrapper_grace_is_longer_than_the_worker_standby(self) -> None:
         from slack_cli_agent.config.settings import RuntimeSettings
 
-        assert self._wrapper_기본값() > RuntimeSettings().shutdown_grace_sec
+        assert self._wrapper_default() > RuntimeSettings().shutdown_grace_sec
 
-    def test_프로필이_worker_대기를_wrapper_유예_이상으로_올리지_않는다(self) -> None:
+    def test_profile_does_not_raise_worker_standby_above_the_wrapper_grace(self) -> None:
         import json
 
-        기본값 = self._wrapper_기본값()
+        default_value = self._wrapper_default()
         for p in (REPO / "profiles").glob("*.json"):
-            설정 = json.loads(p.read_text(encoding="utf-8")).get("settings") or {}
-            if "shutdown_grace_sec" in 설정:
-                assert float(설정["shutdown_grace_sec"]) < 기본값, p.name
+            config = json.loads(p.read_text(encoding="utf-8")).get("settings") or {}
+            if "shutdown_grace_sec" in config:
+                assert float(config["shutdown_grace_sec"]) < default_value, p.name
 
-    def test_launchd_ExitTimeOut_이_wrapper_유예보다_길다(self) -> None:
+    def test_launchd_exit_timeout_is_longer_than_the_wrapper_grace(self) -> None:
         import re
 
-        본문 = (REPO / "tools" / "register-launchd.sh").read_text(encoding="utf-8")
-        찾음 = re.search(r"<key>ExitTimeOut</key><integer>(\d+)</integer>", 본문)
-        assert 찾음, "plist 에 ExitTimeOut 이 없어 launchd 가 20초 뒤 KILL 한다"
-        assert float(찾음.group(1)) > self._wrapper_기본값()
+        body = (REPO / "tools" / "register-launchd.sh").read_text(encoding="utf-8")
+        found = re.search(r"<key>ExitTimeOut</key><integer>(\d+)</integer>", body)
+        assert found, "plist 에 ExitTimeOut 이 없어 launchd 가 20초 뒤 KILL 한다"
+        assert float(found.group(1)) > self._wrapper_default()

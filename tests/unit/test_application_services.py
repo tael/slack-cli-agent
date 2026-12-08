@@ -64,7 +64,7 @@ RUNNER_ARGS: dict[str, Any] = {
     "usage_check_runner": lambda app: (),
     "attachment_cleanup_runner": lambda app: (),
     "watch_result_cleanup_runner": lambda app: (),
-    "health_runner": lambda app: (lambda 사유: None,),
+    "health_runner": lambda app: (lambda reason: None,),
     "catchup_retry_runner": lambda app: (app.worker(),),
     "startup_catchup_runner": lambda app: (app.worker(),),
     "connection_catchup_runner": lambda app: (app.worker(),),
@@ -77,32 +77,32 @@ RUNNER_ARGS: dict[str, Any] = {
 }
 
 
-class Test모든실행기가어딘가에서기동된다:
-    def test_소스에서_실행기_팩토리를_찾는다(self) -> None:
+class TestEveryRunnerIsStartedSomewhere:
+    def test_finds_executor_factory_in_source(self) -> None:
         """An empty list would make every comparison below vacuous."""
         assert len(runner_factory_names()) >= 5
 
-    def test_모든_팩토리의_호출법을_이_시험이_안다(self, app: Application) -> None:
+    def test_this_test_knows_the_calling_convention_of_every_factory(self, app: Application) -> None:
         """Factories needing arguments are listed here, so a new factory trips this test first."""
-        미상 = [이름 for 이름 in runner_factory_names() if 이름 not in RUNNER_ARGS]
-        assert 미상 == [], f"호출법을 모르는 실행기 팩토리: {미상}"
+        unknown = [name for name in runner_factory_names() if name not in RUNNER_ARGS]
+        assert unknown == [], f"호출법을 모르는 실행기 팩토리: {unknown}"
 
-    def test_정의된_실행기가_전부_어느_묶음엔가_들어_있다(self, app: Application) -> None:
-        묶음 = (
-            *app.ingress_services(lambda 사유: None).runner_names,
+    def test_every_defined_executor_is_in_some_bundle(self, app: Application) -> None:
+        bundle = (
+            *app.ingress_services(lambda reason: None).runner_names,
             *app.worker_services(app.worker()).runner_names,
         )
-        누락: list[str] = []
-        for 이름 in runner_factory_names():
-            러너 = getattr(app, 이름)(*RUNNER_ARGS[이름](app))
-            if 러너.name not in 묶음:
-                누락.append(f"{이름} (러너 이름 {러너.name})")
-        assert 누락 == [], f"어느 프로세스에서도 안 띄우는 실행기: {누락}"
+        omission: list[str] = []
+        for name in runner_factory_names():
+            runner = getattr(app, name)(*RUNNER_ARGS[name](app))
+            if runner.name not in bundle:
+                omission.append(f"{name} (러너 이름 {runner.name})")
+        assert omission == [], f"어느 프로세스에서도 안 띄우는 실행기: {omission}"
 
 
-class Test묶음구성:
-    def test_접수_묶음은_연결점검과_명부갱신과_첨부정리를_띄운다(self, app: Application) -> None:
-        assert set(app.ingress_services(lambda 사유: None).runner_names) == {
+class TestBundleComposition:
+    def test_intake_bundle_starts_connection_check_roster_refresh_attachment_cleanup(self, app: Application) -> None:
+        assert set(app.ingress_services(lambda reason: None).runner_names) == {
             "health",
             "roster",
             "owner_only_audit",
@@ -114,7 +114,7 @@ class Test묶음구성:
             "channel_join",
         }
 
-    def test_워커_묶음은_상태기록과_감시와_정리와_캐치업을_띄운다(self, app: Application) -> None:
+    def test_worker_bundle_starts_state_record_watch_cleanup_and_catchup(self, app: Application) -> None:
         assert set(app.worker_services(app.worker()).runner_names) == {
             "state_snapshot",
             "watch_jobs",
@@ -135,59 +135,62 @@ class Test묶음구성:
             "core:dm_daily_report",
         }
 
-    def test_정체_작업_회수는_주기로_돈다(self, app: Application) -> None:
+    def test_stalled_job_reclaim_runs_on_an_interval(self, app: Application) -> None:
         """Reclaiming once at startup leaves a dead worker's jobs unclaimed until the next restart."""
         assert "stale_reclaim" in app.worker_services(app.worker()).runner_names
 
-    def test_회수_주기는_정체_판정_시간보다_길다(self, app: Application) -> None:
+    def test_reclaim_cycle_is_longer_than_the_stall_verdict_time(self, app: Application) -> None:
         """Too short and it steals jobs from a healthy worker that is one heartbeat late."""
         assert app.settings.stale_reclaim_interval_sec > app.settings.heartbeat_stale_sec
 
-    def test_명부_갱신은_접수에만_있다(self, app: Application) -> None:
+    def test_the_roster_update_exists_only_in_intake(self, app: Application) -> None:
         """Workers run several at a time, so refreshing there would write the same file concurrently."""
         assert "roster" not in app.worker_services(app.worker()).runner_names
 
-    def test_같은_객체를_돌려준다(self, app: Application) -> None:
+    def test_returns_the_same_object(self, app: Application) -> None:
         """A fresh runner per call would make the started object differ from the one asked to stop."""
-        묶음 = app.ingress_services(lambda 사유: None)
-        assert 묶음.runners[0] is app.health_runner(lambda 사유: None) or 묶음.runners[1] is app.roster_refresher()
+        bundle = app.ingress_services(lambda reason: None)
+        assert (
+            bundle.runners[0] is app.health_runner(lambda reason: None)
+            or bundle.runners[1] is app.roster_refresher()
+        )
 
 
-class Test묶음이실제로기동한다:
-    def test_with_로_열면_전부_돌고_나오면_멈춘다(self, app: Application, monkeypatch: Any) -> None:
-        with app.worker_services(app.worker()) as 묶음:
-            러너들 = [러너 for 러너 in 묶음.runners if isinstance(러너, PeriodicRunner)]
-            assert 러너들 and len(러너들) == len(묶음.runners)
-            assert all(러너.is_running() for 러너 in 러너들)
-        for 러너 in 러너들:
-            러너.join(timeout=2.0)
-        assert not any(러너.is_running() for 러너 in 러너들)
+class TestBundleActuallyStarts:
+    def test_opening_with_with_runs_everything_and_stops_on_exit(self, app: Application, monkeypatch: Any) -> None:
+        with app.worker_services(app.worker()) as bundle:
+            runners = [runner for runner in bundle.runners if isinstance(runner, PeriodicRunner)]
+            assert runners and len(runners) == len(bundle.runners)
+            assert all(runner.is_running() for runner in runners)
+        for runner in runners:
+            runner.join(timeout=2.0)
+        assert not any(runner.is_running() for runner in runners)
 
 
-class Test첨부정리:
+class TestAttachmentCleanup:
     """A single cleanup at startup leaves every attachment received afterwards on disk."""
 
-    def test_첨부_저장소를_한_번만_만든다(self, app: Application) -> None:
+    def test_creates_the_attachment_repository_only_once(self, app: Application) -> None:
         """Two stores would split the directory that is cleaned from the one that is written."""
         assert app.attachments() is app.attachments()
 
-    def test_접수가_그_저장소를_쓴다(self, app: Application) -> None:
+    def test_intake_uses_that_repository(self, app: Application) -> None:
         app.ingress()
         assert app.attachments() is app.ingress()._attachments
 
-    def test_정리_실행기가_저장소의_정리를_부른다(self, app: Application, tmp_path: Path) -> None:
-        불린다: list[bool] = []
+    def test_the_cleanup_executor_calls_the_repository_cleanup(self, app: Application, tmp_path: Path) -> None:
+        gets_invoked: list[bool] = []
 
-        def 정리(now: float | None = None) -> int:
-            불린다.append(True)
+        def cleanup(now: float | None = None) -> int:
+            gets_invoked.append(True)
             return 0
 
-        app.attachments().cleanup = 정리  # type: ignore[method-assign]
-        러너 = app.attachment_cleanup_runner()
-        러너._task()
-        assert 불린다 == [True]
+        app.attachments().cleanup = cleanup  # type: ignore[method-assign]
+        runner = app.attachment_cleanup_runner()
+        runner._task()
+        assert gets_invoked == [True]
 
-    def test_정리_건수가_0이어도_로그에_남는다(
+    def test_the_cleanup_count_is_logged_even_when_zero(
         self, app: Application, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Zero removed must be distinguishable from never having run."""
@@ -196,61 +199,61 @@ class Test첨부정리:
             app.attachment_cleanup_runner()._task()
         assert any("첨부" in r.getMessage() for r in caplog.records)
 
-    def test_정리_실행기가_접수_묶음에_들어_있다(self, app: Application) -> None:
-        assert "attachment_cleanup" in app.ingress_services(lambda 사유: None).runner_names
+    def test_the_cleanup_executor_is_in_the_intake_bundle(self, app: Application) -> None:
+        assert "attachment_cleanup" in app.ingress_services(lambda reason: None).runner_names
 
-    def test_감시_결과_정리가_워커_묶음에_들어_있다(self, app: Application) -> None:
+    def test_watch_result_cleanup_is_in_the_worker_bundle(self, app: Application) -> None:
         """Results of failed registrations pass no completion path, so the periodic sweep is the only cleanup."""
         assert "watch_result_cleanup" in app.worker_services(app.worker()).runner_names
 
 
-class Test캐치업재시도:
+class TestCatchupRetries:
     """With no caller, retry_pending() never runs and requests from an empty-history window are lost."""
 
-    def test_실행기가_워커의_재시도를_부른다(self, app: Application) -> None:
+    def test_executor_calls_worker_retry(self, app: Application) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus
 
-        불린다: list[bool] = []
-        워커 = app.worker()
+        gets_invoked: list[bool] = []
+        worker = app.worker()
 
-        def 기록하고_빈_목록을_낸다() -> list[RetryStatus]:
-            불린다.append(True)
+        def records_and_returns_empty_list() -> list[RetryStatus]:
+            gets_invoked.append(True)
             return []
 
-        워커.retry_catchup = 기록하고_빈_목록을_낸다  # type: ignore[method-assign]
-        app.catchup_retry_runner(워커)._task()
-        assert 불린다 == [True]
+        worker.retry_catchup = records_and_returns_empty_list  # type: ignore[method-assign]
+        app.catchup_retry_runner(worker)._task()
+        assert gets_invoked == [True]
 
-    def test_오래_막힌_채널은_소유자에게_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_long_blocked_channel_is_notified_to_owner(self, app: Application, client: FakeSlackClient) -> None:
         """Without the alert nobody notices catchup has been stuck for hours."""
         from slack_cli_agent.reliability.catchup import RetryStatus
 
-        워커 = app.worker()
-        워커.retry_catchup = lambda: [RetryStatus(channel="C9", stuck_sec=7200.0, alert=True)]  # type: ignore[method-assign]
-        app.catchup_retry_runner(워커)._task()
-        보낸것 = [kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"]
-        assert any("C9" in str(kwargs) for kwargs in 보낸것), 보낸것
+        worker = app.worker()
+        worker.retry_catchup = lambda: [RetryStatus(channel="C9", stuck_sec=7200.0, alert=True)]  # type: ignore[method-assign]
+        app.catchup_retry_runner(worker)._task()
+        sent_item = [kwargs for name, kwargs in client.calls if name == "chat_postMessage"]
+        assert any("C9" in str(kwargs) for kwargs in sent_item), sent_item
 
-    def test_빈_기록이_사유면_빈_목록이라고_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_says_empty_list_if_empty_record_is_reason(self, app: Application, client: FakeSlackClient) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus, StuckCause
 
-        워커 = app.worker()
-        워커.retry_catchup = lambda: [  # type: ignore[method-assign]
+        worker = app.worker()
+        worker.retry_catchup = lambda: [  # type: ignore[method-assign]
             RetryStatus(channel="C9", stuck_sec=7200.0, alert=True, cause=StuckCause.EMPTY_HISTORY)
         ]
-        app.catchup_retry_runner(워커)._task()
-        본문 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
-        assert "빈 목록" in 본문
-        assert "스레드" not in 본문
+        app.catchup_retry_runner(worker)._task()
+        body = str([kwargs for name, kwargs in client.calls if name == "chat_postMessage"])
+        assert "빈 목록" in body
+        assert "스레드" not in body
 
-    def test_긴_스레드를_못_읽은_것이_사유면_그렇게_알린다(
+    def test_if_the_reason_is_a_long_thread_unread_it_says_so(
         self, app: Application, client: FakeSlackClient
     ) -> None:
         """Blaming "empty history" for another cause sends the owner hunting a Slack outage that never was."""
         from slack_cli_agent.reliability.catchup import RetryStatus, StuckCause
 
-        워커 = app.worker()
-        워커.retry_catchup = lambda: [  # type: ignore[method-assign]
+        worker = app.worker()
+        worker.retry_catchup = lambda: [  # type: ignore[method-assign]
             RetryStatus(
                 channel="C9",
                 stuck_sec=7200.0,
@@ -259,139 +262,139 @@ class Test캐치업재시도:
                 unreadable_threads=2,
             )
         ]
-        app.catchup_retry_runner(워커)._task()
-        본문 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
-        assert "C9" in 본문
-        assert "긴 스레드 2개를 끝까지 읽지 못했습니다" in 본문
-        assert "빈 목록" not in 본문
+        app.catchup_retry_runner(worker)._task()
+        body = str([kwargs for name, kwargs in client.calls if name == "chat_postMessage"])
+        assert "C9" in body
+        assert "긴 스레드 2개를 끝까지 읽지 못했습니다" in body
+        assert "빈 목록" not in body
 
-    def test_신원을_모르는_것이_사유면_그렇게_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_says_so_when_not_knowing_identity_is_the_reason(self, app: Application, client: FakeSlackClient) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus, StuckCause
 
-        워커 = app.worker()
-        워커.retry_catchup = lambda: [  # type: ignore[method-assign]
+        worker = app.worker()
+        worker.retry_catchup = lambda: [  # type: ignore[method-assign]
             RetryStatus(channel="C9", stuck_sec=7200.0, alert=True, cause=StuckCause.UNKNOWN_IDENTITY)
         ]
-        app.catchup_retry_runner(워커)._task()
-        본문 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
-        assert "사용자 정보를 확인하지 못해" in 본문
-        assert "빈 목록" not in 본문
+        app.catchup_retry_runner(worker)._task()
+        body = str([kwargs for name, kwargs in client.calls if name == "chat_postMessage"])
+        assert "사용자 정보를 확인하지 못해" in body
+        assert "빈 목록" not in body
 
-    def test_막히지_않았으면_안_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_if_not_blocked_it_does_not_notify(self, app: Application, client: FakeSlackClient) -> None:
         from slack_cli_agent.reliability.catchup import RetryStatus
 
-        워커 = app.worker()
-        워커.retry_catchup = lambda: [RetryStatus(channel="C1", stuck_sec=1.0, alert=False)]  # type: ignore[method-assign]
-        app.catchup_retry_runner(워커)._task()
-        assert [이름 for 이름, _ in client.calls if 이름 == "chat_postMessage"] == []
+        worker = app.worker()
+        worker.retry_catchup = lambda: [RetryStatus(channel="C1", stuck_sec=1.0, alert=False)]  # type: ignore[method-assign]
+        app.catchup_retry_runner(worker)._task()
+        assert [name for name, _ in client.calls if name == "chat_postMessage"] == []
 
 
-class Test보내지못한보고:
+class TestUnsentReport:
     """A restart notice goes out while the socket is still unstable, so a failed send must be retried."""
 
-    def test_발송이_실패하면_남긴다(self, app: Application, monkeypatch: Any) -> None:
-        def 실패(*args: Any, **kwargs: Any) -> None:
+    def test_on_send_failure_it_leaves_a_record(self, app: Application, monkeypatch: Any) -> None:
+        def failure(*args: Any, **kwargs: Any) -> None:
             raise RuntimeError("슬랙에 못 닿는다")
 
-        monkeypatch.setattr(app.publisher(), "post", 실패)
+        monkeypatch.setattr(app.publisher(), "post", failure)
         app._notify_owner("재기동 사유")
         assert "재기동 사유" in app.pending_report()._path.read_text(encoding="utf-8")
 
-    def test_발송에_성공하면_안_남긴다(self, app: Application) -> None:
+    def test_on_send_success_it_does_not_keep_it(self, app: Application) -> None:
         app._notify_owner("정상 보고")
         assert not app.pending_report()._path.exists()
 
-    def test_실행기가_남은_보고를_다시_보낸다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_executor_resends_remaining_reports(self, app: Application, client: FakeSlackClient) -> None:
         app.pending_report().save("밀린 보고")
         app.pending_report_runner()._task()
         assert not app.pending_report()._path.exists()
-        assert any("밀린 보고" in str(kwargs) for 이름, kwargs in client.calls if 이름 == "chat_postMessage")
+        assert any("밀린 보고" in str(kwargs) for name, kwargs in client.calls if name == "chat_postMessage")
 
-    def test_실행기가_양쪽_묶음에_들어_있다(self, app: Application) -> None:
+    def test_executor_is_in_both_bundles(self, app: Application) -> None:
         """A report left by one process must still go out when only the other process is alive."""
-        assert "pending_report" in app.ingress_services(lambda 사유: None).runner_names
+        assert "pending_report" in app.ingress_services(lambda reason: None).runner_names
         assert "pending_report" in app.worker_services(app.worker()).runner_names
 
 
-class Test복구직후캐치업:
+class Test_catchup_right_after_recovery:
     """Requests arriving while Slack was unreachable never come back as socket events."""
 
     @staticmethod
-    def 워커를_바꾼다(app: Application, 닿는다: list[bool]) -> tuple[Any, list[tuple[list[str], float | None]]]:
+    def swaps_worker(app: Application, reaches: list[bool]) -> tuple[Any, list[tuple[list[str], float | None]]]:
         from slack_cli_agent.reliability.catchup import CatchupReport
 
-        기록: list[tuple[list[str], float | None]] = []
-        워커 = app.worker()
-        워커.retry_catchup = list  # type: ignore[method-assign]
+        record: list[tuple[list[str], float | None]] = []
+        worker = app.worker()
+        worker.retry_catchup = list  # type: ignore[method-assign]
 
-        def 캐치업한다(channels: list[str], window_sec: float | None = None) -> CatchupReport:
-            기록.append((channels, window_sec))
+        def catches_up(channels: list[str], window_sec: float | None = None) -> CatchupReport:
+            record.append((channels, window_sec))
             return CatchupReport(missed=[], skipped=[], unchecked_channels=[])
 
-        워커.catch_up = 캐치업한다  # type: ignore[method-assign]
-        app._slack_reachable = lambda: 닿는다[0]  # type: ignore[method-assign]
-        return 워커, 기록
+        worker.catch_up = catches_up  # type: ignore[method-assign]
+        app._slack_reachable = lambda: reaches[0]  # type: ignore[method-assign]
+        return worker, record
 
-    def test_계속_닿으면_캐치업하지_않는다(self, app: Application) -> None:
-        워커, 기록 = self.워커를_바꾼다(app, [True])
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        러너._task()
-        assert 기록 == []
+    def test_continuing_to_hit_does_not_catch_up(self, app: Application) -> None:
+        worker, record = self.swaps_worker(app, [True])
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        runner._task()
+        assert record == []
 
-    def test_돌아온_회차에_캐치업한다(self, app: Application) -> None:
-        닿는다 = [True]
-        워커, 기록 = self.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        닿는다[0] = True
-        러너._task()
-        assert len(기록) == 1
+    def test_catches_up_in_the_round_that_came_back(self, app: Application) -> None:
+        reaches = [True]
+        worker, record = self.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        reaches[0] = True
+        runner._task()
+        assert len(record) == 1
 
-    def test_끊긴_시간이_길면_창을_넓힌다(self, profile: Profile, client: FakeSlackClient) -> None:
-        시각 = [1000.0]
-        app = Application(profile, client, clock=lambda: 시각[0])
-        닿는다 = [True]
-        워커, 기록 = self.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        시각[0] += 20000.0
-        닿는다[0] = True
-        러너._task()
+    def test_a_long_disconnected_time_widens_the_window(self, profile: Profile, client: FakeSlackClient) -> None:
+        clock_time = [1000.0]
+        app = Application(profile, client, clock=lambda: clock_time[0])
+        reaches = [True]
+        worker, record = self.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        clock_time[0] += 20000.0
+        reaches[0] = True
+        runner._task()
         # Outage span plus margin exceeds the default window, so that wins.
-        assert 기록[0][1] == 20000.0 + 600
+        assert record[0][1] == 20000.0 + 600
 
-    def test_창은_최대값을_넘지_않는다(self, profile: Profile, client: FakeSlackClient) -> None:
+    def test_the_window_does_not_exceed_the_max_value(self, profile: Profile, client: FakeSlackClient) -> None:
         """Widening without a cap makes one pass read days of history for the whole channel."""
-        시각 = [1000.0]
-        app = Application(profile, client, clock=lambda: 시각[0])
-        닿는다 = [True]
-        워커, 기록 = self.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        시각[0] += 10_000_000.0
-        닿는다[0] = True
-        러너._task()
-        assert 기록[0][1] == app.settings.catchup_max_window_sec
+        clock_time = [1000.0]
+        app = Application(profile, client, clock=lambda: clock_time[0])
+        reaches = [True]
+        worker, record = self.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        clock_time[0] += 10_000_000.0
+        reaches[0] = True
+        runner._task()
+        assert record[0][1] == app.settings.catchup_max_window_sec
 
 
-class Test복구보고:
+class TestRecoveryReport:
     """Without the notice the operator learns neither that there was an outage nor that the gap was swept."""
 
     @staticmethod
-    def 복구시킨다(app: Application) -> list[tuple[str, dict[str, Any]]]:
+    def recovers(app: Application) -> list[tuple[str, dict[str, Any]]]:
         from slack_cli_agent.reliability.catchup import CatchupReport
 
-        닿는다 = [True]
-        워커 = app.worker()
-        워커.retry_catchup = list  # type: ignore[method-assign]
-        워커.catch_up = lambda channels, window_sec=None: CatchupReport(  # type: ignore[method-assign]
+        reaches = [True]
+        worker = app.worker()
+        worker.retry_catchup = list  # type: ignore[method-assign]
+        worker.catch_up = lambda channels, window_sec=None: CatchupReport(  # type: ignore[method-assign]
             missed=[
                 RequestContext(channel="C1", user="U1", ts="1.1", thread_ts="1.1", text="안녕"),
                 RequestContext(channel="C1", user="U1", ts="1.2", thread_ts="1.2", text="또"),
@@ -399,184 +402,184 @@ class Test복구보고:
             skipped=[],
             unchecked_channels=[],
         )
-        app._slack_reachable = lambda: 닿는다[0]  # type: ignore[method-assign]
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        닿는다[0] = True
-        러너._task()
+        app._slack_reachable = lambda: reaches[0]  # type: ignore[method-assign]
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        reaches[0] = True
+        runner._task()
         return app._client.calls  # type: ignore[attr-defined]
 
-    def test_복구를_소유자에게_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        보낸것 = [kwargs for 이름, kwargs in self.복구시킨다(app) if 이름 == "chat_postMessage"]
-        assert any("연결 복구" in str(kwargs) for kwargs in 보낸것), 보낸것
+    def test_recovery_is_notified_to_owner(self, app: Application, client: FakeSlackClient) -> None:
+        sent_item = [kwargs for name, kwargs in self.recovers(app) if name == "chat_postMessage"]
+        assert any("연결 복구" in str(kwargs) for kwargs in sent_item), sent_item
 
-    def test_캐치업으로_처리한_건수를_함께_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_also_reports_count_processed_by_catchup(self, app: Application, client: FakeSlackClient) -> None:
         """Without the count, a swept gap and an empty gap look the same."""
-        보낸것 = [kwargs for 이름, kwargs in self.복구시킨다(app) if 이름 == "chat_postMessage"]
-        assert any("2건" in str(kwargs) for kwargs in 보낸것), 보낸것
+        sent_item = [kwargs for name, kwargs in self.recovers(app) if name == "chat_postMessage"]
+        assert any("2건" in str(kwargs) for kwargs in sent_item), sent_item
 
-    def test_캐치업이_실패해도_복구를_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_reports_recovery_even_if_catchup_fails(self, app: Application, client: FakeSlackClient) -> None:
         """check() consumes the recovery once, so a failing catchup must not swallow the recovery notice."""
-        닿는다 = [True]
-        워커 = app.worker()
-        워커.retry_catchup = list  # type: ignore[method-assign]
+        reaches = [True]
+        worker = app.worker()
+        worker.retry_catchup = list  # type: ignore[method-assign]
 
-        def 캐치업이_터진다(channels: list[str], window_sec: float | None = None) -> Any:
+        def catchup_raises(channels: list[str], window_sec: float | None = None) -> Any:
             raise RuntimeError("슬랙 기록 조회 실패")
 
-        워커.catch_up = 캐치업이_터진다  # type: ignore[method-assign]
-        app._slack_reachable = lambda: 닿는다[0]  # type: ignore[method-assign]
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        닿는다[0] = True
-        러너._task()
-        보낸것 = [kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"]
-        assert any("연결 복구" in str(kwargs) for kwargs in 보낸것), 보낸것
-        assert any("캐치업 실패" in str(kwargs) for kwargs in 보낸것), 보낸것
+        worker.catch_up = catchup_raises  # type: ignore[method-assign]
+        app._slack_reachable = lambda: reaches[0]  # type: ignore[method-assign]
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        reaches[0] = True
+        runner._task()
+        sent_item = [kwargs for name, kwargs in client.calls if name == "chat_postMessage"]
+        assert any("연결 복구" in str(kwargs) for kwargs in sent_item), sent_item
+        assert any("캐치업 실패" in str(kwargs) for kwargs in sent_item), sent_item
 
-    def test_복구는_한_번만_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_recovery_is_notified_only_once(self, app: Application, client: FakeSlackClient) -> None:
         """OutageTracker.check() reports a recovery for one pass only, so the wiring must notify once."""
-        닿는다 = [True]
-        워커, _ = Test복구직후캐치업.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        닿는다[0] = True
-        러너._task()
-        러너._task()
-        러너._task()
-        복구보고 = [
+        reaches = [True]
+        worker, _ = Test_catchup_right_after_recovery.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        reaches[0] = True
+        runner._task()
+        runner._task()
+        runner._task()
+        recovery_report = [
             kwargs
-            for 이름, kwargs in client.calls
-            if 이름 == "chat_postMessage" and "연결 복구" in str(kwargs)
+            for name, kwargs in client.calls
+            if name == "chat_postMessage" and "연결 복구" in str(kwargs)
         ]
-        assert len(복구보고) == 1, 복구보고
+        assert len(recovery_report) == 1, recovery_report
 
-    def test_MCP_서버_상태를_함께_알린다(self, app: Application, client: FakeSlackClient) -> None:
+    def test_mcp_server_state_reported_together(self, app: Application, client: FakeSlackClient) -> None:
         """After a sleeping laptop wakes, this report is the only place a silently dropped MCP shows up."""
-        보낸것 = [kwargs for 이름, kwargs in self.복구시킨다(app) if 이름 == "chat_postMessage"]
-        assert any("MCP 서버" in str(kwargs) for kwargs in 보낸것), 보낸것
+        sent_item = [kwargs for name, kwargs in self.recovers(app) if name == "chat_postMessage"]
+        assert any("MCP 서버" in str(kwargs) for kwargs in sent_item), sent_item
 
-    def test_기동_못_하는_MCP_서버를_이름으로_알린다(
+    def test_reports_mcp_server_that_cannot_start_by_name(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
         profile = write_profile(
             tmp_path, mcp_servers={"없는서버": {"command": "/없는/경로/binary"}}
         )
-        보낸것 = [
-            kwargs for 이름, kwargs in self.복구시킨다(Application(profile, client))
-            if 이름 == "chat_postMessage"
+        sent_item = [
+            kwargs for name, kwargs in self.recovers(Application(profile, client))
+            if name == "chat_postMessage"
         ]
-        합친것 = str(보낸것)
-        assert "없는서버" in 합친것, 보낸것
-        assert "도구가 빠진 채로" in 합친것, 보낸것
+        merged_item = str(sent_item)
+        assert "없는서버" in merged_item, sent_item
+        assert "도구가 빠진 채로" in merged_item, sent_item
 
-    def test_끊기지_않았으면_안_알린다(self, app: Application, client: FakeSlackClient) -> None:
-        워커 = app.worker()
-        워커.retry_catchup = list  # type: ignore[method-assign]
+    def test_does_not_notify_if_not_disconnected(self, app: Application, client: FakeSlackClient) -> None:
+        worker = app.worker()
+        worker.retry_catchup = list  # type: ignore[method-assign]
         app._slack_reachable = lambda: True  # type: ignore[method-assign]
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        러너._task()
-        assert [이름 for 이름, _ in client.calls if 이름 == "chat_postMessage"] == []
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        runner._task()
+        assert [name for name, _ in client.calls if name == "chat_postMessage"] == []
 
-    def test_오래_끊겼으면_네트워크_수준_장애로_알린다(
+    def test_long_disconnection_is_reported_as_network_level_outage(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
         """An outage longer than capture_after_sec is below the socket layer (DNS/Wi-Fi) and says so."""
-        시각 = [1000.0]
-        app = Application(profile, client, clock=lambda: 시각[0])
-        닿는다 = [True]
-        워커, _ = Test복구직후캐치업.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        시각[0] += 300.0  # Past capture_after_sec, so this counts as a network-level outage.
-        닿는다[0] = True
-        러너._task()
-        합친것 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
-        assert "연결 복구" in 합친것
-        assert "DNS" in 합친것 or "Wi-Fi" in 합친것, 합친것
-        assert "5분" in 합친것, 합친것
+        clock_time = [1000.0]
+        app = Application(profile, client, clock=lambda: clock_time[0])
+        reaches = [True]
+        worker, _ = Test_catchup_right_after_recovery.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        clock_time[0] += 300.0  # Past capture_after_sec, so this counts as a network-level outage.
+        reaches[0] = True
+        runner._task()
+        merged_item = str([kwargs for name, kwargs in client.calls if name == "chat_postMessage"])
+        assert "연결 복구" in merged_item
+        assert "DNS" in merged_item or "Wi-Fi" in merged_item, merged_item
+        assert "5분" in merged_item, merged_item
 
-    def test_짧게_끊겼으면_네트워크_수준_장애로_보지_않는다(
+    def test_a_short_drop_is_not_treated_as_a_network_level_outage(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
         """A short API blip must not be declared a DNS/Wi-Fi outage."""
-        시각 = [1000.0]
-        app = Application(profile, client, clock=lambda: 시각[0])
-        닿는다 = [True]
-        워커, _ = Test복구직후캐치업.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        시각[0] += 20.0  # Below capture_after_sec.
-        닿는다[0] = True
-        러너._task()
-        합친것 = str([kwargs for 이름, kwargs in client.calls if 이름 == "chat_postMessage"])
-        assert "연결 복구" in 합친것
-        assert "DNS" not in 합친것 and "Wi-Fi" not in 합친것, 합친것
+        clock_time = [1000.0]
+        app = Application(profile, client, clock=lambda: clock_time[0])
+        reaches = [True]
+        worker, _ = Test_catchup_right_after_recovery.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        clock_time[0] += 20.0  # Below capture_after_sec.
+        reaches[0] = True
+        runner._task()
+        merged_item = str([kwargs for name, kwargs in client.calls if name == "chat_postMessage"])
+        assert "연결 복구" in merged_item
+        assert "DNS" not in merged_item and "Wi-Fi" not in merged_item, merged_item
 
 
-class Test복구시남긴보고를즉시내보낸다:
+class TestReportLeftAtRecoveryIsEmittedImmediately:
     """Recovery is the moment the unstable socket clears, so a pending report must flush in that pass."""
 
-    def test_복구_회차에_남겨둔_보고를_보낸다(
+    def test_sends_report_left_in_recovery_round(
         self, app: Application, client: FakeSlackClient
     ) -> None:
         app.pending_report().save("남겨둔_재기동_보고_XYZ")
-        닿는다 = [True]
-        워커, _ = Test복구직후캐치업.워커를_바꾼다(app, 닿는다)
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        닿는다[0] = False
-        러너._task()
-        닿는다[0] = True
-        러너._task()
-        보낸것 = [
+        reaches = [True]
+        worker, _ = Test_catchup_right_after_recovery.swaps_worker(app, reaches)
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        reaches[0] = False
+        runner._task()
+        reaches[0] = True
+        runner._task()
+        sent_item = [
             kwargs
-            for 이름, kwargs in client.calls
-            if 이름 == "chat_postMessage" and "남겨둔_재기동_보고_XYZ" in str(kwargs)
+            for name, kwargs in client.calls
+            if name == "chat_postMessage" and "남겨둔_재기동_보고_XYZ" in str(kwargs)
         ]
-        assert 보낸것, client.calls
+        assert sent_item, client.calls
         assert not (app._profile.state_dir / "pending_report.json").exists()
 
-    def test_복구가_아니면_굳이_flush_하지_않는다(
+    def test_does_not_flush_needlessly_when_not_recovery(
         self, app: Application, client: FakeSlackClient
     ) -> None:
         """A normal pass belongs to the pending_report runner; flushing every pass duplicates that duty."""
         app.pending_report().save("평상_회차_보고_ABC")
-        워커 = app.worker()
-        워커.retry_catchup = list  # type: ignore[method-assign]
+        worker = app.worker()
+        worker.retry_catchup = list  # type: ignore[method-assign]
         app._slack_reachable = lambda: True  # type: ignore[method-assign]
-        러너 = app.catchup_retry_runner(워커)
-        러너._task()
-        러너._task()
-        보낸것 = [
+        runner = app.catchup_retry_runner(worker)
+        runner._task()
+        runner._task()
+        sent_item = [
             kwargs
-            for 이름, kwargs in client.calls
-            if 이름 == "chat_postMessage" and "평상_회차_보고_ABC" in str(kwargs)
+            for name, kwargs in client.calls
+            if name == "chat_postMessage" and "평상_회차_보고_ABC" in str(kwargs)
         ]
-        assert 보낸것 == [], 보낸것
+        assert sent_item == [], sent_item
 
 
-class Test느린요청보고의기록리더:
+class TestSlowRequestReportTranscriptReader:
     """Building ClaudeTranscriptReader unconditionally searches Claude transcript paths on a codex profile."""
 
-    def test_claude_프로필은_claude_리더를_쓴다(self, tmp_path: Path, client: FakeSlackClient) -> None:
+    def test_claude_profile_uses_claude_reader(self, tmp_path: Path, client: FakeSlackClient) -> None:
         from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
 
         app = Application(write_profile(tmp_path), client)
         assert isinstance(app.transcript_reader(), ClaudeTranscriptReader)
 
-    def test_codex_프로필은_claude_리더를_안_쓴다(self, tmp_path: Path, client: FakeSlackClient) -> None:
+    def test_codex_profile_does_not_use_claude_reader(self, tmp_path: Path, client: FakeSlackClient) -> None:
         binary = tmp_path / "bin" / "fake-engine"
         binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -589,17 +592,17 @@ class Test느린요청보고의기록리더:
         # An empty result proves nothing: the Claude reader is also empty when the file is missing.
         assert not isinstance(app.transcript_reader(), ClaudeTranscriptReader)
 
-    def test_한_번_만든_리더를_계속_쓴다(self, app: Application) -> None:
+    def test_keeps_using_the_reader_once_built(self, app: Application) -> None:
         """Two readers would read the transcript twice."""
         assert app.transcript_reader() is app.transcript_reader()
 
 
-class Test링크된스레드채널명:
+class TestLinkedThreadChannelName:
     """Without this wiring the notice carries a raw channel ID; the component test passes either way."""
 
     LINK = "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049"
 
-    def test_미등록_채널이면_슬랙에_조회한_이름을_쓴다(
+    def test_an_unregistered_channel_uses_the_name_looked_up_from_slack(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
         client.channel_names["C0EXAMPLE01"] = "운영-공지"
@@ -610,7 +613,7 @@ class Test링크된스레드채널명:
         assert "운영-공지" in note
         assert "C0EXAMPLE01" not in note
 
-    def test_조회에_실패하면_채널_ID_를_쓴다(
+    def test_a_failed_lookup_uses_the_channel_id(
         self, profile: Profile, client: FakeSlackClient
     ) -> None:
         client.channel_info_error = "조회 실패"
@@ -618,18 +621,18 @@ class Test링크된스레드채널명:
 
         assert "C0EXAMPLE01" in app._linked_threads().of(self.LINK)
 
-    def test_조회_결과를_캐시한다(self, profile: Profile, client: FakeSlackClient) -> None:
+    def test_the_lookup_result_is_cached(self, profile: Profile, client: FakeSlackClient) -> None:
         client.channel_names["C0EXAMPLE01"] = "운영-공지"
         app = Application(profile, client)
 
         app._linked_threads().of(self.LINK)
         app._linked_threads().of(self.LINK)
 
-        조회 = [call for call in client.calls if call[0] == "conversations_info"]
-        assert len(조회) == 1
+        lookup = [call for call in client.calls if call[0] == "conversations_info"]
+        assert len(lookup) == 1
 
 
-class _비공개막힘(FakeSlackClient):
+class _private_blocked(FakeSlackClient):
     """Fails thread lookup the way a private channel the bot was never invited to does."""
 
     def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
@@ -637,83 +640,83 @@ class _비공개막힘(FakeSlackClient):
         raise RuntimeError("channel_not_found")
 
 
-class _소유자세션(FakeSlackClient):
+class _owner_session(FakeSlackClient):
     def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
         self._record("conversations_replies", **kwargs)
         return {"messages": [{"ts": "1788253544.408049", "user": "U9", "text": "비공개 할증 요청"}]}
 
 
-class Test소유자세션링크읽기조립:
+class Test_owner_session_link_read_assembly:
     """The owner client must read links on owner turns only."""
 
     LINK = "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049"
 
-    def test_소유자_턴은_사용자_세션으로_읽는다(self, profile: Profile) -> None:
-        owner = _소유자세션()
-        app = Application(profile, _비공개막힘(), owner_client=owner)
+    def test_owner_turn_reads_with_user_session(self, profile: Profile) -> None:
+        owner = _owner_session()
+        app = Application(profile, _private_blocked(), owner_client=owner)
         note = app._linked_threads().of(self.LINK, as_owner=True)
         assert "비공개 할증 요청" in note
         assert any(c[0] == "conversations_replies" for c in owner.calls)
 
-    def test_비소유자_턴은_사용자_세션을_부르지_않는다(self, profile: Profile) -> None:
-        owner = _소유자세션()
-        app = Application(profile, _비공개막힘(), owner_client=owner)
+    def test_non_owner_turn_does_not_call_user_session(self, profile: Profile) -> None:
+        owner = _owner_session()
+        app = Application(profile, _private_blocked(), owner_client=owner)
         note = app._linked_threads().of(self.LINK)
         assert "비공개 할증 요청" not in note
         assert "읽지 못했다" in note
         assert owner.calls == []
 
-    def test_파이프라인은_비소유자_턴에_사용자_세션을_쓰지_않는다(self, profile: Profile) -> None:
-        owner = _소유자세션()
-        app = Application(profile, _비공개막힘(), owner_client=owner)
+    def test_pipeline_does_not_use_user_session_on_non_owner_turn(self, profile: Profile) -> None:
+        owner = _owner_session()
+        app = Application(profile, _private_blocked(), owner_client=owner)
         hook = app.pipeline()._linked_threads
         assert hook is not None
         assert "비공개 할증 요청" not in hook(self.LINK, "C099", (), False)
         assert owner.calls == []
         assert "비공개 할증 요청" in hook(self.LINK, "C099", (), True)
 
-    def test_사용자_세션이_없으면_소유자_턴도_봇_토큰만_쓴다(self, profile: Profile) -> None:
-        app = Application(profile, _비공개막힘())
+    def test_owner_turn_uses_only_bot_token_if_no_user_session(self, profile: Profile) -> None:
+        app = Application(profile, _private_blocked())
         assert "읽지 못했다" in app._linked_threads().of(self.LINK, as_owner=True)
 
 
-class Test사용량확인실행기:
+class TestUsageCheckRunner:
     """The command itself judges and alerts; what matters is that it is called, and not called unconfigured."""
 
-    def test_프로필에_명령이_있으면_그_명령을_부른다(
+    def test_calls_the_command_when_the_profile_has_one(
         self, tmp_path: Path, client: FakeSlackClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         profile = write_profile(tmp_path, usage_check_command=["usage.py", "--check"])
         app = Application(profile, client)
-        기록: list[Sequence[str]] = []
+        record: list[Sequence[str]] = []
 
         def run(command: Sequence[str], timeout_sec: float) -> CommandResult:
-            기록.append(command)
+            record.append(command)
             return CommandResult(returncode=0, stdout="", stderr="")
 
         app._usage_check_run = run
 
         app.usage_check_runner()._task()  # type: ignore[attr-defined]
 
-        assert 기록 == [("usage.py", "--check")]
+        assert record == [("usage.py", "--check")]
 
-    def test_명령이_없으면_아무것도_부르지_않는다(
+    def test_without_a_command_it_calls_nothing(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
         app = Application(write_profile(tmp_path), client)
-        기록: list[Sequence[str]] = []
+        record: list[Sequence[str]] = []
 
         def run(command: Sequence[str], timeout_sec: float) -> CommandResult:
-            기록.append(command)
+            record.append(command)
             return CommandResult(returncode=0, stdout="", stderr="")
 
         app._usage_check_run = run
 
         app.usage_check_runner()._task()  # type: ignore[attr-defined]
 
-        assert 기록 == []
+        assert record == []
 
-    def test_첫_확인은_기동_직후가_아니라_잠시_뒤에_돈다(
+    def test_first_check_runs_a_while_after_startup_not_immediately(
         self, tmp_path: Path, client: FakeSlackClient
     ) -> None:
         """The command decides how many samples it needs, so the first run waits instead of firing at startup."""
@@ -721,105 +724,105 @@ class Test사용량확인실행기:
 
         assert app.usage_check_runner().initial_delay_sec == 60
 
-    def test_다른_주기_실행기는_기동_즉시_돈다(self, app: Application) -> None:
+    def test_other_periodic_executors_run_immediately_at_startup(self, app: Application) -> None:
         """The delay applies only to the runner that asked for it."""
-        지연된 = [
-            이름
-            for 이름 in runner_factory_names()
-            if 이름 != "usage_check_runner"
-            and getattr(app, 이름)(*RUNNER_ARGS[이름](app)).initial_delay_sec != 0
+        delayed = [
+            name
+            for name in runner_factory_names()
+            if name != "usage_check_runner"
+            and getattr(app, name)(*RUNNER_ARGS[name](app)).initial_delay_sec != 0
         ]
-        assert 지연된 == []
+        assert delayed == []
 
 
-class Test묶음자기감시:
+class TestBundleSelfWatch:
     """A periodic runner thread can end without killing the process, so the bundle watches its threads."""
 
-    def test_접수_묶음에_감시_주기가_붙는다(self, app: Application) -> None:
-        group = app.ingress_services(lambda 사유: None)
+    def test_the_watch_interval_is_attached_to_the_intake_bundle(self, app: Application) -> None:
+        group = app.ingress_services(lambda reason: None)
 
         assert group._watch_interval_sec > 0  # type: ignore[attr-defined]
 
-    def test_워커_묶음에도_붙는다(self, app: Application) -> None:
+    def test_also_attached_to_worker_bundle(self, app: Application) -> None:
         group = app.worker_services(app.worker())
 
         assert group._watch_interval_sec > 0  # type: ignore[attr-defined]
 
-    def test_소유자가_있으면_알림_경로가_붙는다(self, app: Application) -> None:
-        group = app.ingress_services(lambda 사유: None)
+    def test_notification_path_attached_when_owner_exists(self, app: Application) -> None:
+        group = app.ingress_services(lambda reason: None)
 
         assert group._notify is not None  # type: ignore[attr-defined]
 
 
-class Test끝난연결세대정리:
+class TestFinishedConnectionGenerationCleanup:
     """No caller for purge_done let the ledger grow without bound."""
 
-    def test_보존_기간을_지나서_부른다(self, app: Application) -> None:
-        불린값: list[float] = []
+    def test_called_after_retention_has_passed(self, app: Application) -> None:
+        invoked_value: list[float] = []
 
-        def 기록(older_than: float) -> int:
-            불린값.append(older_than)
+        def record(older_than: float) -> int:
+            invoked_value.append(older_than)
             return 0
 
-        app.connection_epochs().purge_done = 기록  # type: ignore[method-assign]
+        app.connection_epochs().purge_done = record  # type: ignore[method-assign]
         app._purge_done_epochs()
-        assert 불린값
-        기대 = time.time() - app._settings.epoch_retention_sec
-        assert abs(불린값[0] - 기대) < 5
+        assert invoked_value
+        expected = time.time() - app._settings.epoch_retention_sec
+        assert abs(invoked_value[0] - expected) < 5
 
-    def test_보존_기간이_캐치업_유예보다_길다(self, app: Application) -> None:
+    def test_retention_is_longer_than_catchup_grace(self, app: Application) -> None:
         """Purging a generation too early destroys the evidence for sweeping that gap."""
         assert app._settings.epoch_retention_sec > app._settings.catchup_grace_sec
 
 
-class Test소유자전용점검이실제로조회한다:
+class TestOwnerOnlyCheckActuallyQueries:
     """Checking the wiring alone misses whether client is a property: it ended every pass with
     'WebClient' object is not callable."""
 
-    def test_멤버_조회가_슬랙까지_나간다(self, tmp_path: Path, client: FakeSlackClient) -> None:
+    def test_the_member_lookup_goes_out_to_slack(self, tmp_path: Path, client: FakeSlackClient) -> None:
         profile = write_profile(tmp_path, settings={"owner_only_channels": ["C1"]})
         app = Application(profile, client)
         app.owner_only_audit_runner()._task()
         assert [name for name, _ in client.calls if name == "conversations_members"]
 
-    def test_봇_판정이_슬랙까지_나간다(self, tmp_path: Path, client: FakeSlackClient) -> None:
+    def test_bot_verdict_goes_out_to_slack(self, tmp_path: Path, client: FakeSlackClient) -> None:
         app = Application(write_profile(tmp_path), client)
         app._is_bot_user("U1")
         assert [name for name, _ in client.calls if name == "users_info"]
 
 
-class Test접수의_잠금예산:
+class TestIntakeLockBudget:
     """Having the component is not the same as having it wired."""
 
-    def test_접수에_잠금예산이_배선된다(self, app: Application) -> None:
+    def test_the_lock_budget_is_wired_into_intake(self, app: Application) -> None:
         assert app.ingress()._lock_budget is not None
 
-    def test_예산_안에서_DB_잠금_대기가_짧아진다(self, app: Application) -> None:
-        예산 = app.ingress()._lock_budget
-        assert 예산 is not None
+    def test_db_lock_standby_gets_shorter_within_budget(self, app: Application) -> None:
+        budget = app.ingress()._lock_budget
+        assert budget is not None
         database = app.database
-        기본 = int(database.connect().execute("PRAGMA busy_timeout").fetchone()[0])
-        with 예산():
-            안 = int(database.connect().execute("PRAGMA busy_timeout").fetchone()[0])
-        assert 기본 == 30_000
-        assert 안 == int(app._settings.ingress_lock_budget_sec * 1000)
+        default = int(database.connect().execute("PRAGMA busy_timeout").fetchone()[0])
+        with budget():
+            busy_timeout_ms = int(database.connect().execute("PRAGMA busy_timeout").fetchone()[0])
+        assert default == 30_000
+        assert busy_timeout_ms == int(app._settings.ingress_lock_budget_sec * 1000)
 
-    def test_예산_합이_슬랙_ACK_한도보다_짧다(self, app: Application) -> None:
+    def test_budget_sum_is_shorter_than_slack_ack_limit(self, app: Application) -> None:
         """A fully blocked pool delays the callback of every event behind it."""
         settings = app._settings
         ingress = app.ingress()
-        시도 = ingress._enqueue_attempts
-        잠금_접근_횟수 = 시도 + 1  # enqueue attempts plus the blocked_on_thread check
-        대기 = settings.ingress_lock_budget_sec * 잠금_접근_횟수
-        백오프 = sum(ingress._enqueue_retry_wait_sec * (n + 1) for n in range(시도 - 1))
-        상한 = 대기 + 백오프
-        assert 상한 <= 1.5, f"접수 경로 상한이 {상한:.2f}초다"
+        attempt = ingress._enqueue_attempts
+        lock_access_count = attempt + 1  # enqueue attempts plus the blocked_on_thread check
+        standby = settings.ingress_lock_budget_sec * lock_access_count
+        backoff = sum(ingress._enqueue_retry_wait_sec * (n + 1) for n in range(attempt - 1))
+        upper_bound = standby + backoff
+        assert upper_bound <= 1.5, f"접수 경로 상한이 {upper_bound:.2f}초다"
 
 
-class Test소유자세션설정누락:
+class TestOwnerSessionSettingMissing:
     """A credentials file with no user_token left the owner session off, and nothing in the log said so."""
 
-    def test_소유자는_있는데_사용자_토큰이_없으면_경고를_남긴다(
+    def test_warns_when_owner_exists_but_user_token_missing(
         self, profile: Profile, caplog: pytest.LogCaptureFixture
     ) -> None:
         from slack_cli_agent.slack.credentials import CredentialResolver
@@ -832,7 +835,7 @@ class Test소유자세션설정누락:
         assert app._owner_client is None
         assert any("user_token" in r.getMessage() for r in caplog.records)
 
-    def test_xoxc_토큰에_쿠키가_없으면_소유자_세션을_만들지_않는다(
+    def test_xoxc_token_without_a_cookie_does_not_create_an_owner_session(
         self, profile: Profile, caplog: pytest.LogCaptureFixture
     ) -> None:
         from slack_cli_agent.slack.credentials import CredentialResolver
@@ -846,7 +849,7 @@ class Test소유자세션설정누락:
         assert app._owner_client is None
         assert any("user_cookie" in r.getMessage() for r in caplog.records)
 
-    def test_자격_파일의_토큰과_쿠키로_소유자_턴만_비공개_링크를_읽는다(
+    def test_only_owner_turn_reads_private_link_with_token_and_cookie_of_credential_file(
         self, profile: Profile, tmp_path: Path
     ) -> None:
         import json as _json
@@ -860,14 +863,14 @@ class Test소유자세션설정누락:
         }))
         _os.chmod(path, 0o600)
         resolver = CredentialResolver(default_path=path, configured_path=None, env={})
-        app = Application.from_profile(profile, client=_비공개막힘(), resolver=resolver)
+        app = Application.from_profile(profile, client=_private_blocked(), resolver=resolver)
         owner = app._owner_client
         assert owner is not None
         assert owner.token == "xoxc-1"
         assert owner.headers["Cookie"] == "d=xoxd-2"
-        app._owner_client = _소유자세션()
+        app._owner_client = _owner_session()
         hook = app.pipeline()._linked_threads
         assert hook is not None
-        assert "비공개 할증 요청" not in hook(Test소유자세션링크읽기조립.LINK, "C099", (), False)
+        assert "비공개 할증 요청" not in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), False)
         assert app._owner_client.calls == []
-        assert "비공개 할증 요청" in hook(Test소유자세션링크읽기조립.LINK, "C099", (), True)
+        assert "비공개 할증 요청" in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), True)

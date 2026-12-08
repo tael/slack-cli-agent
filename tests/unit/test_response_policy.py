@@ -10,7 +10,7 @@ from slack_cli_agent.slack.policy import (
     addresses_someone_else,
 )
 
-아스카 = "<@U0EXAMPLE03>"
+asuka = "<@U0EXAMPLE03>"
 
 
 @pytest.fixture
@@ -18,62 +18,62 @@ def policy() -> ResponsePolicy:
     return ResponsePolicy(ResponseGate())
 
 
-def 채널(**overrides: object) -> ChannelConfig:
+def channel(**overrides: object) -> ChannelConfig:
     return ChannelConfig.from_dict("C1", dict(overrides))
 
 
 class TestConsiders:
-    def test_등록안된_채널은_대상이_아니다(self, policy: ResponsePolicy) -> None:
+    def test_an_unregistered_channel_is_not_a_target(self, policy: ResponsePolicy) -> None:
         assert policy.considers(None) is False
 
-    def test_answer_unaddressed가_꺼져_있으면_대상이_아니다(
+    def test_answer_unaddressed_off_means_not_target(
         self, policy: ResponsePolicy
     ) -> None:
-        assert policy.considers(채널(answer_unaddressed=False)) is False
+        assert policy.considers(channel(answer_unaddressed=False)) is False
 
-    def test_켜져_있으면_대상이다(self, policy: ResponsePolicy) -> None:
-        assert policy.considers(채널(answer_unaddressed=True)) is True
+    def test_when_on_it_is_a_target(self, policy: ResponsePolicy) -> None:
+        assert policy.considers(channel(answer_unaddressed=True)) is True
 
-    def test_값이_없으면_켜진_것으로_본다(self, policy: ResponsePolicy) -> None:
-        assert policy.considers(채널()) is True
+    def test_a_missing_value_counts_as_enabled(self, policy: ResponsePolicy) -> None:
+        assert policy.considers(channel()) is True
 
 
 class TestAnswersTopLevel:
-    def test_등록안된_채널은_최상위글_대상이_아니다(self, policy: ResponsePolicy) -> None:
+    def test_an_unregistered_channel_is_not_a_target_for_top_level_posts(self, policy: ResponsePolicy) -> None:
         assert policy.answers_top_level(None) is False
 
-    def test_answer_top_level이_꺼져_있으면_대상이_아니다(self, policy: ResponsePolicy) -> None:
-        assert policy.answers_top_level(채널()) is False
+    def test_answer_top_level_off_means_not_target(self, policy: ResponsePolicy) -> None:
+        assert policy.answers_top_level(channel()) is False
 
-    def test_answer_unaddressed만_켜도_최상위글은_안_연다(self, policy: ResponsePolicy) -> None:
-        assert policy.answers_top_level(채널(answer_unaddressed=True)) is False
+    def test_answer_unaddressed_alone_does_not_open_top_post(self, policy: ResponsePolicy) -> None:
+        assert policy.answers_top_level(channel(answer_unaddressed=True)) is False
 
-    def test_answer_top_level이_켜져_있으면_대상이다(self, policy: ResponsePolicy) -> None:
-        assert policy.answers_top_level(채널(answer_top_level=True)) is True
+    def test_answer_top_level_on_means_target(self, policy: ResponsePolicy) -> None:
+        assert policy.answers_top_level(channel(answer_top_level=True)) is True
 
 
 class TestAnswers:
-    def test_봇이_안_낀_스레드는_안_받는다(self, policy: ResponsePolicy) -> None:
+    def test_does_not_accept_thread_without_bot(self, policy: ResponsePolicy) -> None:
         state = ThreadState(joined=False, bot_asked=False)
-        assert policy.answers(채널(answer_unaddressed=True), "이거 해줘", state) is False
+        assert policy.answers(channel(answer_unaddressed=True), "이거 해줘", state) is False
 
-    def test_봇이_낀_스레드의_용건은_받는다(self, policy: ResponsePolicy) -> None:
+    def test_accepts_business_in_bot_thread(self, policy: ResponsePolicy) -> None:
         state = ThreadState(joined=True, bot_asked=False)
-        assert policy.answers(채널(answer_unaddressed=True), "이거 해줘", state) is True
+        assert policy.answers(channel(answer_unaddressed=True), "이거 해줘", state) is True
 
-    def test_감탄사만_있는_말은_안_받는다(self, policy: ResponsePolicy) -> None:
+    def test_speech_of_only_interjections_is_not_received(self, policy: ResponsePolicy) -> None:
         state = ThreadState(joined=True, bot_asked=False)
-        assert policy.answers(채널(answer_unaddressed=True), "감사합니다", state) is False
+        assert policy.answers(channel(answer_unaddressed=True), "감사합니다", state) is False
 
-    def test_봇이_되물은_뒤의_짧은_답은_받는다(self, policy: ResponsePolicy) -> None:
+    def test_accepts_short_reply_after_bot_asked_back(self, policy: ResponsePolicy) -> None:
         state = ThreadState(joined=True, bot_asked=True)
-        assert policy.answers(채널(answer_unaddressed=True), "ㅇㅇ", state) is True
+        assert policy.answers(channel(answer_unaddressed=True), "ㅇㅇ", state) is True
 
-    def test_꺼진_채널은_봇이_낀_스레드여도_안_받는다(
+    def test_a_disabled_channel_is_not_received_even_in_a_thread_the_bot_joined(
         self, policy: ResponsePolicy
     ) -> None:
         state = ThreadState(joined=True, bot_asked=True)
-        assert policy.answers(채널(answer_unaddressed=False), "이거 해줘", state) is False
+        assert policy.answers(channel(answer_unaddressed=False), "이거 해줘", state) is False
 
 
 class TestAddressedToOther:
@@ -85,71 +85,71 @@ class TestAddressedToOther:
     @pytest.mark.parametrize(
         "text",
         [
-            f"{아스카} 리뷰해주세요",
-            f"{아스카}\n리뷰해주세요",
-            f"  {아스카}, 이거 해줘",
+            f"{asuka} 리뷰해주세요",
+            f"{asuka}\n리뷰해주세요",
+            f"  {asuka}, 이거 해줘",
             "<@U0EXAMPLE03|아스카> 이거 해줘",
-            f"{아스카} <@U0EXAMPLE04> 둘이 정리해주세요",
+            f"{asuka} <@U0EXAMPLE04> 둘이 정리해주세요",
         ],
     )
-    def test_선두_멘션은_다른_사람_몫이다(self, text: str) -> None:
+    def test_leading_mention_belongs_to_someone_else(self, text: str) -> None:
         assert addresses_someone_else(text) is True
 
     @pytest.mark.parametrize(
         "text",
         [
             "이거 해줘",
-            f"아까 {아스카} 가 말한 것 확인해줘",
+            f"아까 {asuka} 가 말한 것 확인해줘",
             "<!here> 다들 확인해주세요",
             "",
         ],
     )
-    def test_수신자_지정이_아니면_아니다(self, text: str) -> None:
+    def test_not_a_designated_recipient_means_no(self, text: str) -> None:
         assert addresses_someone_else(text) is False
 
-    def test_봇이_낀_스레드여도_다른_봇을_부르면_안_받는다(
+    def test_does_not_accept_if_calling_other_bot_even_in_bot_thread(
         self, policy: ResponsePolicy
     ) -> None:
         state = ThreadState(joined=True, bot_asked=False)
-        conf = 채널(answer_unaddressed=True)
-        assert policy.answers(conf, f"{아스카} 리뷰해주세요", state) is False
+        conf = channel(answer_unaddressed=True)
+        assert policy.answers(conf, f"{asuka} 리뷰해주세요", state) is False
 
-    def test_되물은_직후여도_다른_봇을_부르면_안_받는다(
+    def test_does_not_accept_calling_another_bot_even_right_after_a_clarifying_question(
         self, policy: ResponsePolicy
     ) -> None:
         state = ThreadState(joined=True, bot_asked=True)
         for level in ("quiet", "normal", "active"):
-            conf = 채널(answer_unaddressed=True, chat=level)
-            assert policy.answers(conf, f"{아스카} 네 진행해", state) is False
+            conf = channel(answer_unaddressed=True, chat=level)
+            assert policy.answers(conf, f"{asuka} 네 진행해", state) is False
 
-    def test_참조로_나온_멘션은_그대로_받는다(self, policy: ResponsePolicy) -> None:
+    def test_a_mention_that_came_as_a_reference_is_accepted_as_is(self, policy: ResponsePolicy) -> None:
         state = ThreadState(joined=True, bot_asked=False)
-        conf = 채널(answer_unaddressed=True)
-        assert policy.answers(conf, f"아까 {아스카} 가 말한 것 확인해줘", state) is True
+        conf = channel(answer_unaddressed=True)
+        assert policy.answers(conf, f"아까 {asuka} 가 말한 것 확인해줘", state) is True
 
 
 class TestChatLevel:
-    def test_quiet은_되물은_답만_받는다(self, policy: ResponsePolicy) -> None:
-        conf = 채널(answer_unaddressed=True, chat="quiet")
-        용건 = ThreadState(joined=True, bot_asked=False)
-        되물음답 = ThreadState(joined=True, bot_asked=True)
-        assert policy.answers(conf, "이거 해줘", 용건) is False
-        assert policy.answers(conf, "ㅇㅇ", 되물음답) is True
+    def test_quiet_accepts_only_answers_to_a_question_asked_back(self, policy: ResponsePolicy) -> None:
+        conf = channel(answer_unaddressed=True, chat="quiet")
+        errand = ThreadState(joined=True, bot_asked=False)
+        clarifying_answer = ThreadState(joined=True, bot_asked=True)
+        assert policy.answers(conf, "이거 해줘", errand) is False
+        assert policy.answers(conf, "ㅇㅇ", clarifying_answer) is True
 
-    def test_active는_봇이_안_낀_스레드도_받는다(self, policy: ResponsePolicy) -> None:
-        conf = 채널(answer_unaddressed=True, chat="active")
+    def test_active_accepts_thread_without_bot_too(self, policy: ResponsePolicy) -> None:
+        conf = channel(answer_unaddressed=True, chat="active")
         state = ThreadState(joined=False, bot_asked=False)
         assert policy.answers(conf, "이거 해줘", state) is True
 
-    def test_active여도_감탄사만_있는_말은_안_받는다(self, policy: ResponsePolicy) -> None:
-        conf = 채널(answer_unaddressed=True, chat="active")
+    def test_active_still_rejects_interjection_only_remark(self, policy: ResponsePolicy) -> None:
+        conf = channel(answer_unaddressed=True, chat="active")
         state = ThreadState(joined=False, bot_asked=False)
         assert policy.answers(conf, "감사합니다", state) is False
 
-    def test_말수를_안_정한_채널은_normal과_같다(self, policy: ResponsePolicy) -> None:
+    def test_a_channel_without_a_set_verbosity_is_the_same_as_normal(self, policy: ResponsePolicy) -> None:
         state = ThreadState(joined=False, bot_asked=False)
-        assert policy.answers(채널(answer_unaddressed=True), "이거 해줘", state) is False
+        assert policy.answers(channel(answer_unaddressed=True), "이거 해줘", state) is False
         assert (
-            policy.answers(채널(answer_unaddressed=True, chat="normal"), "이거 해줘", state)
+            policy.answers(channel(answer_unaddressed=True, chat="normal"), "이거 해줘", state)
             is False
         )

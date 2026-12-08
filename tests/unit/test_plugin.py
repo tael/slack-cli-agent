@@ -22,7 +22,7 @@ class _MinimalPlugin(BotPlugin):
 
 
 class TestBotPluginDefaults:
-    def test_전부_기본은_빈_튜플이다(self) -> None:
+    def test_all_defaults_are_empty_tuples(self) -> None:
         plugin = _MinimalPlugin()
         assert plugin.access_extensions() == ()
         assert plugin.admin_commands() == ()
@@ -30,14 +30,14 @@ class TestBotPluginDefaults:
         assert plugin.output_guards() == ()
         assert plugin.preflight_checks() == ()
 
-    def test_ABC라_name_없이는_보통_클래스처럼_인스턴스화된다(self) -> None:
+    def test_abc_without_name_instantiates_like_ordinary_class(self) -> None:
         assert isinstance(_MinimalPlugin(), BotPlugin)
 
 
 
 
 class TestPluginLoaderSuccess:
-    def test_module_콜론_클래스명_형식으로_적재한다(
+    def test_loads_in_module_colon_class_name_form(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(
@@ -51,7 +51,7 @@ class TestPluginLoaderSuccess:
         assert result.ok is True
         assert [p.name for p in result.plugins] == ["named"]
 
-    def test_콜론이_없으면_Plugin_속성을_찾는다(
+    def test_no_colon_looks_up_plugin_attribute(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(
@@ -65,7 +65,7 @@ class TestPluginLoaderSuccess:
         assert result.ok is True
         assert [p.name for p in result.plugins] == ["default_attr"]
 
-    def test_빈_목록이면_빈_결과다(self) -> None:
+    def test_empty_result_if_empty_list(self) -> None:
         result = PluginLoader().load([])
         assert result.plugins == ()
         assert result.failures == ()
@@ -75,7 +75,7 @@ class TestPluginLoaderSuccess:
 
 
 class TestPluginLoaderMissingModule:
-    def test_기본은_경고만_내고_계속한다(
+    def test_default_only_warns_and_continues(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(
@@ -93,7 +93,7 @@ class TestPluginLoaderMissingModule:
         assert result.failures[0].module_path == "no_such_module_at_all"
         assert [p.name for p in result.plugins] == ["ok_2"]
 
-    def test_strict면_첫_실패에서_예외를_던진다(self) -> None:
+    def test_strict_raises_at_the_first_failure(self) -> None:
         with pytest.raises(PluginLoadError):
             PluginLoader(strict=True).load(["no_such_module_at_all"])
 
@@ -101,7 +101,7 @@ class TestPluginLoaderMissingModule:
 
 
 class TestPluginLoaderWrongType:
-    def test_BotPlugin이_아니면_실패로_기록한다(
+    def test_non_botplugin_is_recorded_as_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(tmp_path, monkeypatch, "fake_plugin_wrong_type", "class Plugin:\n    name = 'x'\n")
@@ -109,7 +109,7 @@ class TestPluginLoaderWrongType:
         assert result.ok is False
         assert "BotPlugin" in result.failures[0].reason
 
-    def test_strict면_예외를_던진다(
+    def test_strict_raises_an_exception(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(tmp_path, monkeypatch, "fake_plugin_wrong_type_2", "class Plugin:\n    name = 'x'\n")
@@ -120,7 +120,7 @@ class TestPluginLoaderWrongType:
 
 
 class TestPluginLoaderNameCollision:
-    def test_같은_name이면_나중_것을_실패로_기록한다(
+    def test_same_name_records_the_later_one_as_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(
@@ -143,7 +143,7 @@ class TestPluginLoaderNameCollision:
         assert len(result.failures) == 1
         assert "dup" in result.failures[0].reason
 
-    def test_strict면_이름_충돌도_예외다(
+    def test_strict_also_raises_for_a_name_collision(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(
@@ -167,7 +167,7 @@ class TestPluginLoaderNameCollision:
 
 
 class TestPluginLoaderConstructionFailure:
-    def test_생성_중_예외는_실패로_기록한다(
+    def test_records_exception_during_generation_as_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         write_module(
@@ -185,10 +185,10 @@ class TestPluginLoaderConstructionFailure:
         assert "설정 오류" in result.failures[0].reason
 
 
-class TestBotPlugin엔진등록:
+class TestBotPluginEngineRegistration:
 
-    def test_기본은_빈_튜플이다(self) -> None:
-        class 아무것도안더하는플러그인(BotPlugin):
+    def test_default_is_empty_tuple(self) -> None:
+        class plugin_adding_nothing(BotPlugin):
             name = "plain"
 
-        assert 아무것도안더하는플러그인().engines() == ()
+        assert plugin_adding_nothing().engines() == ()

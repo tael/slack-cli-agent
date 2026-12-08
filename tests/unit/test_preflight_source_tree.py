@@ -54,13 +54,13 @@ def run(check: SourceTreeCheck, tmp_path: Path):
     return check.run(PreflightContext(profile=make_profile(tmp_path)))
 
 
-def test_깨끗하고_origin_main_과_같으면_통과(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_clean_and_equal_to_origin_main_passes(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     result = run(SourceTreeCheck(root=tree), tmp_path)
     assert result.ok is True, result.detail
 
 
-def test_원격이_앞서_있어도_조상이면_통과(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_passes_if_ancestor_even_when_remote_is_ahead(repos: tuple[Path, Path], tmp_path: Path) -> None:
     remote, tree = repos
     other = tmp_path / "other"
     git(tmp_path, "clone", "-q", str(remote), str(other))
@@ -72,7 +72,7 @@ def test_원격이_앞서_있어도_조상이면_통과(repos: tuple[Path, Path]
     assert result.ok is True, result.detail
 
 
-def test_커밋하지_않은_수정은_경고(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_uncommitted_modification_warns(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     (tree / "a.py").write_text("x = 2\n", encoding="utf-8")
     result = run(SourceTreeCheck(root=tree), tmp_path)
@@ -81,7 +81,7 @@ def test_커밋하지_않은_수정은_경고(repos: tuple[Path, Path], tmp_path
     assert "a.py" in result.detail
 
 
-def test_추적하지_않는_파일도_경고(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_untracked_file_also_warns(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     (tree / "new.py").write_text("z = 3\n", encoding="utf-8")
     result = run(SourceTreeCheck(root=tree), tmp_path)
@@ -89,7 +89,7 @@ def test_추적하지_않는_파일도_경고(repos: tuple[Path, Path], tmp_path
     assert result.fatal is False
 
 
-def test_origin_main_에_없는_커밋은_경고(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_commit_not_in_origin_main_is_a_warning(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     git(tree, "checkout", "-q", "-b", "local-work")
     (tree / "a.py").write_text("x = 9\n", encoding="utf-8")
@@ -100,7 +100,7 @@ def test_origin_main_에_없는_커밋은_경고(repos: tuple[Path, Path], tmp_p
     assert "origin/main" in result.detail
 
 
-def test_원격_조회_실패는_경고이고_기동을_막지_않는다(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_remote_lookup_failure_is_warning_and_does_not_block_startup(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     git(tree, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
     result = run(SourceTreeCheck(root=tree), tmp_path)
@@ -109,14 +109,14 @@ def test_원격_조회_실패는_경고이고_기동을_막지_않는다(repos: 
     assert "원격 조회 실패" in result.detail
 
 
-def test_git_작업_트리가_아니면_통과(tmp_path: Path) -> None:
+def test_not_a_git_work_tree_passes_through(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()
     result = run(SourceTreeCheck(root=plain), tmp_path)
     assert result.ok is True, result.detail
 
 
-def test_표준_점검_목록에_있고_실패해도_기동_가능(repos: tuple[Path, Path], tmp_path: Path) -> None:
+def test_is_in_the_standard_check_list_and_can_start_even_if_it_fails(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     (tree / "a.py").write_text("x = 2\n", encoding="utf-8")
     suite = PreflightSuite()

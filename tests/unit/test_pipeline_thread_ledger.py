@@ -50,7 +50,7 @@ def _build(ledger: FakeLedger, **kwargs: Any):
     return pipeline, parts
 
 
-def test_성공_턴_뒤_장부에_질문과_답이_붙는다() -> None:
+def test_question_and_answer_attach_to_ledger_after_success_turn() -> None:
     ledger = FakeLedger()
     pipeline, _ = _build(ledger, responses=[ok_response("답변입니다")])
     ctx = make_ctx(text="3번 질문")
@@ -65,7 +65,7 @@ def test_성공_턴_뒤_장부에_질문과_답이_붙는다() -> None:
     assert "답변입니다" in row["answer"]
 
 
-def test_새_세션이면_장부가_이력보다_앞에_온다() -> None:
+def test_ledger_comes_before_history_if_new_session() -> None:
     ledger = FakeLedger(rendered="LEDGER")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
@@ -77,7 +77,7 @@ def test_새_세션이면_장부가_이력보다_앞에_온다() -> None:
     assert prompt.index("LEDGER") < prompt.index("HISTORY")
 
 
-def test_이어받는_세션에는_장부를_넣지_않는다() -> None:
+def test_does_not_put_ledger_in_taken_over_session() -> None:
     ledger = FakeLedger(rendered="LEDGER")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
@@ -87,7 +87,7 @@ def test_이어받는_세션에는_장부를_넣지_않는다() -> None:
     assert ledger.render_calls == []
 
 
-def test_빈_장부는_프롬프트를_바꾸지_않는다() -> None:
+def test_empty_ledger_does_not_change_prompt() -> None:
     ledger = FakeLedger(rendered="")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
@@ -96,7 +96,7 @@ def test_빈_장부는_프롬프트를_바꾸지_않는다() -> None:
     assert prompt.startswith("HISTORY")
 
 
-def test_채널_스코프에는_장부를_넣지_않는다() -> None:
+def test_channel_scope_does_not_get_an_ledger() -> None:
     ledger = FakeLedger(rendered="LEDGER")
     pipeline, parts = _build(ledger, responses=[ok_response()])
 
@@ -105,7 +105,7 @@ def test_채널_스코프에는_장부를_넣지_않는다() -> None:
     assert "LEDGER" not in prompt
 
 
-def test_장부_기록이_실패해도_답은_게시된다() -> None:
+def test_answer_is_posted_even_if_ledger_record_fails() -> None:
     ledger = FakeLedger(fail_append=True)
     pipeline, parts = _build(ledger, responses=[ok_response("답변입니다")])
 

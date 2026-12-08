@@ -43,29 +43,29 @@ CASES = [
 
 
 @pytest.mark.parametrize(("text", "want"), CASES)
-def test_빈_약속_판정(text: str, want: bool) -> None:
+def test_empty_promise_verdict(text: str, want: bool) -> None:
     assert bool(PROMISE_WITHOUT_WATCH_RE.search(text)) is want
     assert bool(promise_search(text)) is want
 
 
-def test_줄바꿈을_넘어_잡지_않는다() -> None:
+def test_it_does_not_match_across_line_breaks() -> None:
     assert promise_search("작업이 끝나면\n\n다음 단계 보고서 형식은 아래와 같습니다.") is None
 
 
-def test_인용_줄_안의_일상_표현은_약속이_아니다() -> None:
+def test_everyday_expression_in_quote_line_is_not_a_promise() -> None:
     assert promise_search("> 이야기가 나오면 먼저 말씀 주셔도 좋고\n본문") is None
 
 
-def test_코드블록_안의_문구는_약속이_아니다() -> None:
+def test_phrase_in_code_block_is_not_a_promise() -> None:
     body = "예시입니다.\n```\n끝나면 보고하겠습니다\n```\n이상입니다."
     assert promise_search(body) is None
 
 
-def test_본문의_약속은_그대로_잡는다() -> None:
+def test_promise_in_body_is_caught_as_is() -> None:
     assert promise_search("결과가 나오면 말씀드릴게요") is not None
 
 
-def test_인용이_있는_답은_재요청하지_않는다() -> None:
+def test_answer_with_quote_is_not_rerequested() -> None:
     """The quoted line uses wording the unmasked regex matches, so a missing mask fails here."""
     body = "시뮬레이션 예시입니다.\n> 끝나면 보고하겠습니다\n위 문장은 고객 발화입니다."
     result = WatchPromiseGuard().apply(body, GuardContext())
@@ -73,7 +73,7 @@ def test_인용이_있는_답은_재요청하지_않는다() -> None:
     assert result.body == body
 
 
-def test_재시도_실패_시_인용_뒤의_본문_약속에서_자른다() -> None:
+def test_on_retry_failure_cuts_at_body_promise_after_quote() -> None:
     """Cutting at the quoted phrase would drop the whole body after the quote."""
     body = (
         "> 끝나면 보고하겠습니다\n"
@@ -87,7 +87,7 @@ def test_재시도_실패_시_인용_뒤의_본문_약속에서_자른다() -> N
     )
 
 
-def test_보정_프롬프트() -> None:
+def test_the_correction_prompt() -> None:
     out = promise_without_watch_prompt("완료되면 결과와 함께 보고할게요.")
     assert "완료되면 결과와 함께 보고할게요." in out
     assert "[[WATCH:" in out
@@ -104,7 +104,7 @@ CUT_BODY = "인용 예시입니다.\n> 끝나면 보고하겠습니다\n재실�
     [fail_response("timeout"), ok_response(body=f"{SILENT_MARK} 답할 것이 없습니다")],
     ids=["재작성_실패", "재작성_침묵"],
 )
-def test_재작성이_안_되면_약속_위치에서_자른다(rerun, tmp_path: Path) -> None:
+def test_a_failed_rewrite_cuts_at_the_promise_position(rerun, tmp_path: Path) -> None:
     """Even when the rewrite rerun fails or goes silent, an untagged promise must not be posted."""
     pipeline, deps = build_pipeline(
         responses=[ok_response(body=PROMISE_BODY), rerun],
@@ -118,7 +118,7 @@ def test_재작성이_안_되면_약속_위치에서_자른다(rerun, tmp_path: 
     assert deps["publisher"].posted[0]["text"] == CUT_BODY
 
 
-def test_감시_표식_아래의_수신자_표식을_지우지_않는다() -> None:
+def test_does_not_remove_the_recipient_marker_below_the_watch_marker() -> None:
     """Stripping the watch tag also removed the RECIPIENT tag below it, so nothing was posted."""
     body = (
         "옵션만 정해 주시면 진행하겠습니다.\n\n[[ASK]]\n"
@@ -130,14 +130,14 @@ def test_감시_표식_아래의_수신자_표식을_지우지_않는다() -> No
     assert result.body == "옵션만 정해 주시면 진행하겠습니다.\n\n[[ASK]]\n[[RECIPIENT:ASKER]]"
 
 
-def test_감시_표식이_마지막_줄이면_그대로_떼어_낸다() -> None:
+def test_watch_marker_on_the_last_line_is_detached_as_is() -> None:
     body = "확인했습니다.\n[[WATCH@2026-11-12: dag x run y 상태]]"
     result = WatchPromiseGuard().apply(body, GuardContext())
     assert result.detail == {"watch_desc": "dag x run y 상태", "watch_due": "2026-11-12"}
     assert result.body == "확인했습니다."
 
 
-def test_본문에_인용한_감시_표식은_감시로_등록하지_않는다() -> None:
+def test_quoted_watch_marker_in_body_is_not_registered_as_watch() -> None:
     """A [[WATCH: ...]] quoted inside the body was registered as a real watch."""
     body = (
         "- 왜 표식이 사라졌나\n"
@@ -150,7 +150,7 @@ def test_본문에_인용한_감시_표식은_감시로_등록하지_않는다()
     assert result.body.endswith("[[NOWATCH]]\n[[RECIPIENT:ASKER]]")
 
 
-def test_감시와_NOWATCH가_함께_끝나면_감시를_등록하지_않는다() -> None:
+def test_does_not_register_a_watch_when_watch_and_nowatch_end_together() -> None:
     body = "확인했습니다.\n[[WATCH: dag x run y 상태]]\n[[NOWATCH]]\n[[RECIPIENT:ASKER]]"
     result = WatchPromiseGuard().apply(body, GuardContext())
     assert "watch_desc" not in result.detail

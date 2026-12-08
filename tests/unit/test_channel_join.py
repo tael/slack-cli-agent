@@ -41,7 +41,7 @@ class _Audit:
         self.rows.append((str(kind), fields))
 
 
-def test_join_참인_채널에만_참여한다() -> None:
+def test_joins_only_channels_where_join_is_true() -> None:
     client = _Client()
     channels = _Channels({
         "C1": _config("C1", join=True),
@@ -56,7 +56,7 @@ def test_join_참인_채널에만_참여한다() -> None:
     assert report.failed == {}
 
 
-def test_문자열이나_숫자는_참여로_읽지_않는다() -> None:
+def test_a_string_or_number_is_not_read_as_participation() -> None:
     """A truthy string such as "false" would otherwise join channels that never opted in."""
     assert wants_join(_config("C1", join=True))
     assert not wants_join(_config("C1", join="false"))
@@ -64,7 +64,7 @@ def test_문자열이나_숫자는_참여로_읽지_않는다() -> None:
     assert not wants_join(None)
 
 
-def test_한_채널이_실패해도_나머지는_참여하고_감사에_남긴다() -> None:
+def test_the_rest_participate_and_leave_an_audit_record_even_if_one_channel_fails() -> None:
     client = _Client(fail={"C1"})
     audit = _Audit()
     channels = _Channels({"C1": _config("C1", join=True), "C2": _config("C2", join=True)})
@@ -81,12 +81,12 @@ def test_한_채널이_실패해도_나머지는_참여하고_감사에_남긴�
     }
 
 
-def test_성공은_사고로_집계하지_않고_실패는_사고로_집계한다() -> None:
+def test_success_is_not_counted_as_incident_and_failure_is() -> None:
     assert IncidentKind.CHANNEL_JOIN.value in BASELINE_KIND_VALUES
     assert IncidentKind.CHANNEL_JOIN_FAILED.value not in BASELINE_KIND_VALUES
 
 
-def test_DM_채널은_join_이_있어도_부르지_않는다() -> None:
+def test_dm_channel_not_called_even_with_join() -> None:
     client = _Client()
     channels = _Channels({"D1": _config("D1", join=True)})
 

@@ -34,135 +34,135 @@ def _ctx(**overrides: object) -> CompositionContext:
     return CompositionContext(**base)  # type: ignore[arg-type]
 
 
-class Test표식_표기:
-    def test_기본_표식은_이중_대괄호다(self) -> None:
+class TestMarkerNotation:
+    def test_default_marker_is_double_brackets(self) -> None:
         assert SILENT_MARK == "[[침묵]]"
 
-    def test_레거시_표식은_단일_대괄호다(self) -> None:
+    def test_the_legacy_marker_is_a_single_bracket(self) -> None:
         assert SILENT_MARK_LEGACY == "[침묵]"
 
 
-class Test접두_일치:
+class TestPrefixMatch:
 
-    def test_표식만_있으면_침묵이다(self) -> None:
+    def test_silence_when_only_the_marker_exists(self) -> None:
         assert is_silent(SILENT_MARK) is True
 
-    def test_레거시_표식만_있어도_침묵이다(self) -> None:
+    def test_a_legacy_marker_alone_is_silent(self) -> None:
         assert is_silent(SILENT_MARK_LEGACY) is True
 
-    def test_표식_뒤에_사유가_붙어도_침묵이다(self) -> None:
+    def test_silence_even_with_a_reason_attached_after_the_marker(self) -> None:
         assert is_silent(f"{SILENT_MARK} 부를 이유가 없어 보입니다") is True
 
-    def test_앞뒤_공백은_무시한다(self) -> None:
+    def test_surrounding_whitespace_is_ignored(self) -> None:
         assert is_silent(f"\n\n  {SILENT_MARK}\n") is True
 
 
-class Test줄단위_판정:
+class TestLineLevelVerdict:
     """A line consisting only of the marker, anywhere in the body, means silent."""
 
-    def test_설명_문장_뒤_독립된_줄의_표식도_침묵이다(self) -> None:
+    def test_marker_on_its_own_line_after_description_sentence_is_also_silence(self) -> None:
         body = (
             "이 호출은 메타몽을 부르는 말이에요. 마메치가 나설 자리가 아니에요.\n\n"
             f"{SILENT_MARK}"
         )
         assert is_silent(body) is True
 
-    def test_레거시_표식도_독립된_줄이면_침묵이다(self) -> None:
+    def test_a_legacy_marker_on_its_own_line_is_silent(self) -> None:
         body = f"설명 문장입니다.\n{SILENT_MARK_LEGACY}"
         assert is_silent(body) is True
 
-    def test_표식_줄_앞뒤_공백은_무시한다(self) -> None:
+    def test_ignores_whitespace_around_the_marker_line(self) -> None:
         body = f"설명입니다.\n   {SILENT_MARK}   \n"
         assert is_silent(body) is True
 
-    def test_같은_줄에_다른_글자가_있으면_침묵이_아니다(self) -> None:
+    def test_other_characters_on_same_line_means_not_silence(self) -> None:
         body = f"답하지 않을 때는 {SILENT_MARK} 를 씁니다"
         assert is_silent(body) is False
 
-    def test_표식을_언급만_하는_설명은_침묵이_아니다(self) -> None:
+    def test_an_explanation_that_merely_mentions_the_marker_is_not_silence(self) -> None:
         """A marker at line start matches by prefix first, so test it quoted mid-body instead."""
         body = f"답하지 않을 때는 {SILENT_MARK} 표식을 쓴다."
         assert is_silent(body) is False
 
 
-class Test코드펜스_예외:
+class TestCodeFenceException:
 
-    def test_코드블록_안의_표식_단독_줄은_침묵이_아니다(self) -> None:
+    def test_marker_only_line_in_code_block_is_not_silence(self) -> None:
         body = f"예시입니다.\n```\n{SILENT_MARK}\n```\n설명을 더 답니다."
         assert is_silent(body) is False
 
-    def test_코드블록_밖의_표식_단독_줄은_여전히_침묵이다(self) -> None:
+    def test_marker_only_line_outside_code_block_is_still_silence(self) -> None:
         body = f"```\n예시\n```\n\n{SILENT_MARK}"
         assert is_silent(body) is True
 
-    def test_닫히지_않은_펜스_뒤는_코드로_본다(self) -> None:
+    def test_after_an_unclosed_fence_is_seen_as_code(self) -> None:
         body = f"```\n{SILENT_MARK}"
         assert is_silent(body) is False
 
 
-class Test빈_본문:
-    def test_빈_문자열은_침묵이_아니다(self) -> None:
+class TestEmptyBody:
+    def test_empty_string_is_not_silence(self) -> None:
         assert is_silent("") is False
 
-    def test_공백만_있어도_침묵이_아니다(self) -> None:
+    def test_whitespace_only_is_not_silence(self) -> None:
         assert is_silent("   \n  ") is False
 
 
 class TestAskSection:
-    def test_항상_적용된다(self) -> None:
+    def test_always_applies(self) -> None:
         section = AskSection()
         assert section.applies_to(_ctx()) is True
 
-    def test_postmortem_에서는_빠진다(self) -> None:
+    def test_is_excluded_from_postmortem(self) -> None:
         section = AskSection()
         assert section.applies_to(_ctx(postmortem=True)) is False
 
-    def test_debug_trace_에서는_빠진다(self) -> None:
+    def test_dropped_from_debug_trace(self) -> None:
         section = AskSection()
         assert section.applies_to(_ctx(debug_trace=True)) is False
 
-    def test_format_review_에서는_빠진다(self) -> None:
+    def test_dropped_from_format_review(self) -> None:
         section = AskSection()
         assert section.applies_to(_ctx(format_review=True)) is False
 
-    def test_ASK_표식_설명을_담은_안내문을_낸다(self) -> None:
+    def test_emits_guidance_text_explaining_ask_marker(self) -> None:
         section = AskSection()
         text = section.render(_ctx())
         assert "[[ASK]]" in text
 
 
 class TestWorkStyleSection:
-    def test_보통_턴에는_적용된다(self) -> None:
+    def test_applies_to_normal_turn(self) -> None:
         assert WorkStyleSection().applies_to(_ctx()) is True
 
-    def test_돌아보는_턴에서는_빠진다(self) -> None:
+    def test_dropped_in_the_review_turn(self) -> None:
         for flag in ("postmortem", "debug_trace", "format_review"):
             assert WorkStyleSection().applies_to(_ctx(**{flag: True})) is False
 
-    def test_스크립트_1회_실행과_묶어_부르기를_담는다(self) -> None:
+    def test_includes_script_single_run_and_bundled_calls(self) -> None:
         text = WorkStyleSection().render(_ctx())
         assert "스크립트" in text
         assert "1회 실행" in text
         assert "한 응답에 함께" in text
 
-    def test_번호_조회는_정확_일치_컬럼_하나로_한다(self) -> None:
+    def test_the_number_lookup_uses_one_exact_match_column(self) -> None:
         text = WorkStyleSection().render(_ctx())
         assert "컬럼 하나에 `=`" in text
         assert "OR" in text
         assert "기간 조건" in text
 
-    def test_연관_조회는_한_Bash_에_묶는다(self) -> None:
+    def test_related_lookups_are_bundled_in_one_bash(self) -> None:
         text = WorkStyleSection().render(_ctx())
         assert "한 Bash 에 모두 묶어" in text
         assert "SHOW COLUMNS" in text
         assert "JOIN" in text
 
-    def test_짧게_유지한다(self) -> None:
+    def test_keeps_it_short(self) -> None:
         # This instruction is re-sent every turn, so keep it to a few lines.
         text = WorkStyleSection().render(_ctx())
         assert len(text.encode("utf-8")) < 1900
 
 
-def test_작업_방식_지침에_코드_용어_표기가_붙는다() -> None:
+def test_code_term_notation_attached_to_work_method_guideline() -> None:
     text = WorkStyleSection().render(_ctx())
     assert "escape hatch 는 예외" in text

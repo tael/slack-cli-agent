@@ -40,19 +40,19 @@ def _loader(tmp_path: Path) -> KnowledgeLoader:
     return KnowledgeLoader(tmp_path / "PERSONA.md", knowledge, always_skills=["metabase"])
 
 
-class Test학습줄:
+class TestLearningLine:
 
-    def test_잡담_채널은_학습_줄을_싣는다(self, tmp_path: Path) -> None:
+    def test_chat_channel_loads_learning_line(self, tmp_path: Path) -> None:
         text, _ = _loader(tmp_path).knowledge_selection("잡담", "점심 추천", chat=True)
         assert "지난 정정 <!-- learn:2026-11-01 -->" in text
         assert "학습 기록" not in text
 
-    def test_업무_채널은_학습_줄을_뺀다(self, tmp_path: Path) -> None:
+    def test_work_channel_drops_learning_line(self, tmp_path: Path) -> None:
         text, _ = _loader(tmp_path).knowledge_selection("잡담", "점심 추천")
         assert "<!-- learn:" not in text
         assert "학습 기록은 지침에서 뺐다" in text
 
-    def test_섹션이_채널_모드를_넘긴다(self, tmp_path: Path) -> None:
+    def test_section_passes_channel_mode(self, tmp_path: Path) -> None:
         loader = _loader(tmp_path)
         for ctx in (
             _ctx(knowledge=loader, channel_slug="잡담", channel_mode="chat"),
@@ -63,9 +63,9 @@ class Test학습줄:
         assert "<!-- learn:" not in KnowledgeSection(part="fixed").render(work)
 
 
-class Test늘싣는스킬지식:
+class TestAlwaysLoadedSkillKnowledge:
 
-    def test_잡담_채널은_낱말이_안_맞으면_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_chat_channel_does_not_load_if_word_does_not_match(self, tmp_path: Path) -> None:
         loader = _loader(tmp_path)
         fixed, _ = loader.knowledge_selection("잡담", "점심 추천", part=KNOWLEDGE_FIXED, chat=True)
         picked, _ = loader.knowledge_selection(
@@ -74,43 +74,43 @@ class Test늘싣는스킬지식:
         assert "메타베이스 권한 조회 지식" not in fixed + picked
         assert "metabase :" in picked
 
-    def test_잡담_채널도_낱말이_맞으면_싣는다(self, tmp_path: Path) -> None:
+    def test_chat_channel_also_loads_if_word_matches(self, tmp_path: Path) -> None:
         text, _ = _loader(tmp_path).knowledge_selection("잡담", "메타베이스 권한", chat=True)
         assert "메타베이스 권한 조회 지식" in text
 
-    def test_업무_채널은_늘_싣는다(self, tmp_path: Path) -> None:
+    def test_work_channel_always_loads(self, tmp_path: Path) -> None:
         fixed, _ = _loader(tmp_path).knowledge_selection(
             "잡담", "점심 추천", part=KNOWLEDGE_FIXED,
         )
         assert "메타베이스 권한 조회 지식" in fixed
 
 
-class Test지목안된말기준:
+class TestUnaddressedWordsCriterion:
 
     def _render(self, level: str) -> str:
         return SilenceRuleSection().render(_ctx(unaddressed=True, chat_level=level))
 
-    def test_보통_채널은_가볍게_받는다(self) -> None:
+    def test_normal_channel_is_received_lightly(self) -> None:
         text = self._render("normal")
         assert "너에 대해 하는 말. 이름을 부르거나 네가 한 일을 두고 하는 말" in text
         assert "한두 마디로 가볍게 받는다. 길게 늘이지 않는다." in text
         assert "정보 요청이나 실행을 기대하는 말에만 응답한다" not in text
 
-    def test_답할_대상을_트리거_발화_하나로_못박는다(self) -> None:
+    def test_pins_the_response_target_to_a_single_trigger_utterance(self) -> None:
         text = self._render("normal")
         assert "답할 대상은 지금 답할 말 하나다. 그 뒤에 달린 말은 맥락 참고용이다." in text
         assert "그 설명이 그대로 게시된다." in text
 
-    def test_활발한_채널은_농담도_받는다(self) -> None:
+    def test_an_active_channel_also_gets_jokes(self) -> None:
         assert "가벼운 농담과 감상. 받아주면 자리가 부드러워진다" in self._render("active")
 
-    def test_조용한_채널은_용건만(self) -> None:
+    def test_a_quiet_channel_gets_only_the_business(self) -> None:
         assert "너를 두고 한 말이라도 용건이 없으면 넘긴다" in self._render("quiet")
 
 
-class Test업무용블록:
+class TestBusinessBlock:
 
-    def test_작업방식과_ASK_안내는_잡담_채널에서_빠진다(self) -> None:
+    def test_work_method_and_ask_guidance_dropped_from_chat_channel(self) -> None:
         chat = _ctx(channel_mode="chat")
         active = _ctx(chat_level="active", channel_mode="private")
         work = _ctx(channel_mode="private")
@@ -119,23 +119,23 @@ class Test업무용블록:
             assert section.applies_to(active) is False
             assert section.applies_to(work) is True
 
-    def test_권한_고지는_남기고_조회_유도만_뺀다(self) -> None:
+    def test_keeps_permission_notice_and_drops_only_lookup_inducement(self) -> None:
         chat = _ctx(channel_mode="chat", turn_tier=TurnTier.READ, turn_reads_only=True)
         text = TurnTierSection().render(chat)
         assert "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다" in text
         assert "조회 도구로 먼저 찾아 답한다" not in text
 
-    def test_업무_채널은_조회_유도를_유지한다(self) -> None:
+    def test_work_channel_keeps_lookup_inducement(self) -> None:
         work = _ctx(channel_mode="private", turn_tier=TurnTier.READ, turn_reads_only=True)
         assert "조회 도구로 먼저 찾아 답한다" in TurnTierSection().render(work)
 
 
-class Test멘션뒤이름:
-    def test_화자_안내에_한_줄이_들어간다(self) -> None:
+class TestNameAfterMention:
+    def test_one_line_goes_into_the_speaker_guidance(self) -> None:
         text = AskerSection().render(_ctx(asker_name="신영철", asker_id="UHG"))
         assert "꺾쇠 멘션 뒤에 같은 사람 이름을 다시 쓰지 않는다." in text
 
-    def test_소유자_턴에도_들어간다(self) -> None:
+    def test_also_enters_owner_turn(self) -> None:
         owner = Principal(user_id="U0", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False)
         text = AskerSection().render(_ctx(principal=owner))
         assert "꺾쇠 멘션 뒤에 같은 사람 이름을 다시 쓰지 않는다." in text

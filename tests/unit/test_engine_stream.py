@@ -14,7 +14,7 @@ from slack_cli_agent.engine import stream
 from slack_cli_agent.engine.stream import run_streaming
 
 
-def _살아있다(pid: int) -> bool:
+def _is_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -24,36 +24,36 @@ def _살아있다(pid: int) -> bool:
     return True
 
 
-class Test정상종료:
-    def test_표준출력을_줄_단위로_넘기고_결과를_모은다(self, tmp_path) -> None:
-        줄: list[str] = []
+class TestNormalShutdown:
+    def test_passes_stdout_line_by_line_and_collects_the_result(self, tmp_path) -> None:
+        line_text: list[str] = []
 
-        결과 = run_streaming(
+        result = run_streaming(
             [sys.executable, "-c", "print('첫줄'); print('둘째줄')"],
             cwd=str(tmp_path),
             timeout=30,
             env=None,
-            on_stdout_line=줄.append,
+            on_stdout_line=line_text.append,
         )
 
-        assert 결과.returncode == 0
-        assert [받은.strip() for 받은 in 줄] == ["첫줄", "둘째줄"]
-        assert "둘째줄" in 결과.stdout
+        assert result.returncode == 0
+        assert [received.strip() for received in line_text] == ["첫줄", "둘째줄"]
+        assert "둘째줄" in result.stdout
 
 
-class Test콜백없는실행:
-    def test_콜백이_없어도_출력을_모은다(self, tmp_path) -> None:
-        본문 = "import sys; print('본문'); print('오류', file=sys.stderr)"
-        결과 = run_streaming(
-            [sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=30, env=None,
+class TestExecutionWithoutCallback:
+    def test_collects_output_even_without_callback(self, tmp_path) -> None:
+        body = "import sys; print('본문'); print('오류', file=sys.stderr)"
+        result = run_streaming(
+            [sys.executable, "-c", body], cwd=str(tmp_path), timeout=30, env=None,
         )
 
-        assert 결과.returncode == 0
-        assert "본문" in 결과.stdout
-        assert "오류" in 결과.stderr
+        assert result.returncode == 0
+        assert "본문" in result.stdout
+        assert "오류" in result.stderr
 
-    def test_콜백이_없어도_제한을_넘기면_죽인다(self, tmp_path) -> None:
-        시작 = time.monotonic()
+    def test_kills_over_restriction_even_without_callback(self, tmp_path) -> None:
+        start = time.monotonic()
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
                 [sys.executable, "-c", "import time; time.sleep(30)"],
@@ -62,12 +62,12 @@ class Test콜백없는실행:
                 env=None,
             )
 
-        assert time.monotonic() - 시작 < 10
+        assert time.monotonic() - start < 10
 
 
-class Test제한초과:
-    def test_제한을_넘기면_프로세스를_죽이고_TimeoutExpired_를_낸다(self, tmp_path) -> None:
-        시작 = time.monotonic()
+class TestLimitExceeded:
+    def test_exceeding_the_limit_kills_the_process_and_raises_timeoutexpired(self, tmp_path) -> None:
+        start = time.monotonic()
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
                 [sys.executable, "-c", "import time; time.sleep(30)"],
@@ -77,64 +77,64 @@ class Test제한초과:
                 on_stdout_line=lambda line: None,
             )
 
-        assert time.monotonic() - 시작 < 10
+        assert time.monotonic() - start < 10
 
-    def test_제한_직전까지_받은_출력은_예외에_담긴다(self, tmp_path) -> None:
-        본문 = "import time; print('받은줄', flush=True); time.sleep(30)"
-        with pytest.raises(subprocess.TimeoutExpired) as 예외:
+    def test_output_received_up_to_the_limit_is_carried_in_the_exception(self, tmp_path) -> None:
+        body = "import time; print('받은줄', flush=True); time.sleep(30)"
+        with pytest.raises(subprocess.TimeoutExpired) as exception_raised:
             run_streaming(
-                [sys.executable, "-c", 본문],
+                [sys.executable, "-c", body],
                 cwd=str(tmp_path),
                 timeout=1.0,
                 env=None,
                 on_stdout_line=lambda line: None,
             )
 
-        assert "받은줄" in (예외.value.output or "")
+        assert "받은줄" in (exception_raised.value.output or "")
 
-    def test_엔진이_띄운_자식까지_같이_죽는다(self, tmp_path) -> None:
-        본문 = (
+    def test_children_started_by_engine_die_together(self, tmp_path) -> None:
+        body = (
             "import subprocess, sys, time;"
             "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']);"
             "print(child.pid, flush=True);"
             "time.sleep(30)"
         )
-        손자: list[int] = []
+        grandchild: list[int] = []
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
-                [sys.executable, "-c", 본문],
+                [sys.executable, "-c", body],
                 cwd=str(tmp_path),
                 timeout=1.0,
                 env=None,
-                on_stdout_line=lambda line: 손자.append(int(line.strip())),
+                on_stdout_line=lambda line: grandchild.append(int(line.strip())),
             )
 
-        assert 손자, "자식 pid 를 못 받았다"
-        죽은 = False
-        끝 = time.monotonic() + 5
-        while time.monotonic() < 끝:
-            if not _살아있다(손자[0]):
-                죽은 = True
+        assert grandchild, "자식 pid 를 못 받았다"
+        dead = False
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if not _is_alive(grandchild[0]):
+                dead = True
                 break
             time.sleep(0.05)
-        if not 죽은:
-            os.kill(손자[0], signal.SIGKILL)
-        assert 죽은 is True
+        if not dead:
+            os.kill(grandchild[0], signal.SIGKILL)
+        assert dead is True
 
 
-def _기다려_죽음(pid: int, 초: float = 5.0) -> bool:
-    끝 = time.monotonic() + 초
-    while time.monotonic() < 끝:
-        if not _살아있다(pid):
+def _wait_for_death(pid: int, seconds: float = 5.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not _is_alive(pid):
             return True
         time.sleep(0.05)
     os.kill(pid, signal.SIGKILL)
     return False
 
 
-class Test두단계종료:
-    def test_기한에_먼저_SIGTERM_을_보내_정리할_틈을_준다(self, tmp_path) -> None:
-        본문 = (
+class TestTwoStageShutdown:
+    def test_sends_sigterm_first_at_the_deadline_to_leave_time_for_cleanup(self, tmp_path) -> None:
+        body = (
             "import signal, sys, time\n"
             "def 정리(*_):\n"
             "    print('정리하고끝', flush=True)\n"
@@ -143,63 +143,63 @@ class Test두단계종료:
             "print('시작', flush=True)\n"
             "time.sleep(30)\n"
         )
-        with pytest.raises(subprocess.TimeoutExpired) as 예외:
-            run_streaming([sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=1.0, env=None)
+        with pytest.raises(subprocess.TimeoutExpired) as exception_raised:
+            run_streaming([sys.executable, "-c", body], cwd=str(tmp_path), timeout=1.0, env=None)
 
-        assert "정리하고끝" in (예외.value.output or "")
+        assert "정리하고끝" in (exception_raised.value.output or "")
 
-    def test_SIGTERM_을_무시하면_유예_뒤_SIGKILL_로_끝낸다(self, tmp_path, monkeypatch) -> None:
+    def test_ignoring_sigterm_ends_with_sigkill_after_grace(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.5)
-        본문 = (
+        body = (
             "import signal, time\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             "print('시작', flush=True)\n"
             "time.sleep(30)\n"
         )
-        시작 = time.monotonic()
+        start = time.monotonic()
         with pytest.raises(subprocess.TimeoutExpired):
-            run_streaming([sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=1.0, env=None)
+            run_streaming([sys.executable, "-c", body], cwd=str(tmp_path), timeout=1.0, env=None)
 
-        assert time.monotonic() - 시작 < 8
+        assert time.monotonic() - start < 8
 
-    def test_리더가_먼저_끝나도_SIGTERM_을_무시한_자식은_SIGKILL_로_끝낸다(self, tmp_path, monkeypatch) -> None:
+    def test_child_ignoring_sigterm_gets_sigkill_when_reader_finishes_first(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.5)
-        본문 = (
+        body = (
             "import subprocess, sys, time\n"
             "자식 = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'\n"
             "child = subprocess.Popen([sys.executable, '-c', 자식], stdout=subprocess.DEVNULL)\n"
             "print(child.pid, flush=True)\n"
             "time.sleep(30)\n"
         )
-        손자: list[int] = []
+        grandchild: list[int] = []
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
-                [sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=1.5, env=None,
-                on_stdout_line=lambda line: 손자.append(int(line.strip())),
+                [sys.executable, "-c", body], cwd=str(tmp_path), timeout=1.5, env=None,
+                on_stdout_line=lambda line: grandchild.append(int(line.strip())),
             )
 
-        assert 손자, "자식 pid 를 못 받았다"
-        assert _기다려_죽음(손자[0]) is True
+        assert grandchild, "자식 pid 를 못 받았다"
+        assert _wait_for_death(grandchild[0]) is True
 
 
-class Test출력수집_상한:
-    def test_파이프를_쥔_자식이_남으면_잘림을_표시하고_그룹을_정리한다(self, tmp_path, monkeypatch) -> None:
+class TestOutputCollectionLimit:
+    def test_child_holding_pipe_remaining_marks_truncation_and_cleans_up_group(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(stream, "_DRAIN_TIMEOUT_SEC", 0.3)
-        본문 = (
+        body = (
             "import subprocess, sys\n"
             "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
             "print(child.pid, flush=True)\n"
         )
-        시작 = time.monotonic()
-        결과 = run_streaming([sys.executable, "-c", 본문], cwd=str(tmp_path), timeout=30, env=None)
+        start = time.monotonic()
+        result = run_streaming([sys.executable, "-c", body], cwd=str(tmp_path), timeout=30, env=None)
 
-        assert time.monotonic() - 시작 < 8
-        assert 결과.returncode == 0
-        assert 결과.output_truncated is True
-        손자 = int(결과.stdout.split()[0])
-        assert _기다려_죽음(손자) is True
+        assert time.monotonic() - start < 8
+        assert result.returncode == 0
+        assert result.output_truncated is True
+        grandchild = int(result.stdout.split()[0])
+        assert _wait_for_death(grandchild) is True
 
-    def test_제때_끝나면_잘림이_아니다(self, tmp_path) -> None:
-        결과 = run_streaming([sys.executable, "-c", "print('끝')"], cwd=str(tmp_path), timeout=30, env=None)
+    def test_finishing_in_time_is_not_a_truncation(self, tmp_path) -> None:
+        result = run_streaming([sys.executable, "-c", "print('끝')"], cwd=str(tmp_path), timeout=30, env=None)
 
-        assert 결과.output_truncated is False
+        assert result.output_truncated is False

@@ -47,14 +47,14 @@ def _put(root: Path, id_: str, text: str) -> None:
 KNOWN = frozenset({"web.search", "web.fetch", "local.files"})
 
 
-def test_정상_workflow_를_읽는다():
+def test_a_normal_workflow_is_read():
     w = parse_workflow(_wf(), "web-lookup", Path("p"), KNOWN)
     assert (w.id, w.model, w.effort, w.verify) == ("web-lookup", "sonnet", "medium", "standard")
     assert w.capabilities == ("web.search", "web.fetch")
     assert w.body.startswith("1. 검색한다")
 
 
-def test_model_effort_는_선택이다():
+def test_model_effort_is_optional():
     w = parse_workflow(_wf(model="<없음>", effort="<없음>"), "web-lookup", Path("p"), KNOWN)
     assert (w.model, w.effort) == ("", "")
 
@@ -75,23 +75,23 @@ def test_model_effort_는_선택이다():
         ({"typo": "1"}, "알 수 없는 키"),
     ],
 )
-def test_잘못된_workflow_는_사유와_함께_거부한다(over, reason):
+def test_invalid_workflow_is_rejected_with_reason(over, reason):
     with pytest.raises(WorkflowError, match=reason):
         parse_workflow(_wf(**over), "web-lookup", Path("p"), KNOWN)
 
 
-def test_본문이_비면_거부한다():
+def test_rejects_if_body_is_empty():
     text = _wf().split("---\n")[1]
     with pytest.raises(WorkflowError, match="본문"):
         parse_workflow(f"---\n{text}---\n\n", "web-lookup", Path("p"), KNOWN)
 
 
-def test_빈_capabilities_는_허용한다():
+def test_allows_empty_capabilities():
     w = parse_workflow(_wf(capabilities="[]"), "web-lookup", Path("p"), KNOWN)
     assert w.capabilities == ()
 
 
-def test_잘못된_항목만_거부하고_나머지는_켜진_상태로_싣는다(tmp_path):
+def test_rejects_only_invalid_items_and_loads_rest_in_enabled_state(tmp_path):
     _src(tmp_path / "s", "web", "[web.search, web.fetch]")
     _put(tmp_path / "w", "web-lookup", _wf())
     _put(tmp_path / "w", "bad", _wf(id="bad", capabilities="[ghost.cap]"))
@@ -102,19 +102,19 @@ def test_잘못된_항목만_거부하고_나머지는_켜진_상태로_싣는�
     assert {r.name for r in reg.rejected} == {"bad", "empty"}
 
 
-def test_소스_레지스트리_전체_오류면_workflow_전체를_끈다(tmp_path):
+def test_whole_source_registry_error_turns_off_whole_workflow(tmp_path):
     _put(tmp_path / "w", "web-lookup", _wf())
     reg = load_workflows(tmp_path / "w", tmp_path / "없는소스")
     assert not reg.enabled and "소스" in reg.reason and not reg.workflows
 
 
-def test_workflows_루트가_없으면_전체를_끈다(tmp_path):
+def test_missing_workflows_root_turns_off_the_whole(tmp_path):
     _src(tmp_path / "s", "web", "[web.search]")
     reg = load_workflows(tmp_path / "없음", tmp_path / "s")
     assert not reg.enabled and "workflows" in reg.reason
 
 
-def test_꺼진_소스의_능력은_등록은_되고_사용불가로_표시한다(tmp_path):
+def test_a_disabled_source_capability_is_registered_but_marked_unusable(tmp_path):
     _src(tmp_path / "s", "web", "[web.search, web.fetch]", enabled="false")
     _put(tmp_path / "w", "web-lookup", _wf())
     reg = load_workflows(tmp_path / "w", tmp_path / "s")
@@ -123,7 +123,7 @@ def test_꺼진_소스의_능력은_등록은_되고_사용불가로_표시한�
     assert reg.unavailable_capabilities("없음") == ()
 
 
-def test_켜진_소스가_있으면_사용불가가_아니다(tmp_path):
+def test_with_an_enabled_source_it_is_not_unavailable(tmp_path):
     _src(tmp_path / "s", "web", "[web.search, web.fetch]")
     _src(tmp_path / "s", "off", "[web.search]", enabled="false")
     _put(tmp_path / "w", "web-lookup", _wf())
@@ -132,7 +132,7 @@ def test_켜진_소스가_있으면_사용불가가_아니다(tmp_path):
 
 
 
-def test_렌더_블록은_id_요지_능력_본문경로를_담는다():
+def test_the_render_block_holds_id_summary_capability_and_body_path():
     w = parse_workflow(_wf(), "web-lookup", Path("/x/workflows/web-lookup/WORKFLOW.md"), KNOWN)
     block = render_workflow_block(w)
     lines = block.splitlines()
@@ -144,12 +144,12 @@ def test_렌더_블록은_id_요지_능력_본문경로를_담는다():
     assert len(lines) <= 4
 
 
-def test_렌더는_긴_요지를_자른다():
+def test_render_truncates_a_long_summary():
     w = parse_workflow(_wf(description="가" * 500), "web-lookup", Path("p"), KNOWN)
     assert len(render_workflow_block(w).splitlines()[1]) <= 130
 
 
-def test_렌더_결과는_요청헤더_제목_아래에_붙일_수_있는_순수_문자열이다():
+def test_the_render_result_is_a_pure_string_attachable_under_the_request_header_title():
     w = parse_workflow(_wf(), "web-lookup", Path("p"), KNOWN)
     assert render_workflow_block(w) == render_workflow_block(w)
     assert "**" not in render_workflow_block(w)
@@ -165,61 +165,61 @@ def _reg(tmp_path):
     return load_workflows(tmp_path / "w", tmp_path / "s")
 
 
-def test_첫_턴은_라우팅_결과_그대로(tmp_path):
+def test_first_turn_is_the_routing_result_as_is(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="", routed="web-lookup")
     assert (d.workflow_id, d.capabilities, d.widened) == ("web-lookup", ("web.search", "web.fetch"), False)
 
 
-def test_재개_턴에_더_넓은_workflow_로_라우팅되면_넓어진다(tmp_path):
+def test_widens_when_routed_to_wider_workflow_on_resumption_turn(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="web-lookup", routed="deep")
     assert d.workflow_id == "deep" and d.widened
     assert set(d.capabilities) == {"web.search", "web.fetch", "local.files"}
 
 
-def test_재개_턴에_더_좁은_workflow_로_라우팅돼도_좁히지_않는다(tmp_path):
+def test_does_not_narrow_when_routed_to_narrower_workflow_on_resumption_turn(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="deep", routed="web-lookup")
     assert d.workflow_id == "deep" and not d.widened
     assert set(d.capabilities) == {"web.search", "web.fetch", "local.files"}
 
 
-def test_서로_포함하지_않으면_합집합이고_id_는_라우팅_쪽(tmp_path):
+def test_union_if_not_mutually_containing_and_id_is_routing_side(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="web-lookup", routed="files")
     assert d.workflow_id == "files" and d.widened
     assert set(d.capabilities) == {"web.search", "web.fetch", "local.files"}
 
 
-def test_같은_workflow_면_변화_없음(tmp_path):
+def test_same_workflow_means_no_change(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="deep", routed="deep")
     assert d.workflow_id == "deep" and not d.widened
 
 
-def test_열린_workflow_가_사라졌으면_라우팅_결과만_쓴다(tmp_path):
+def test_opened_workflow_gone_uses_only_routing_result(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="삭제됨", routed="files")
     assert d.workflow_id == "files" and d.capabilities == ("local.files",) and not d.widened
 
 
-def test_라우팅_결과가_없으면_열린_workflow_를_유지한다(tmp_path):
+def test_without_a_routing_result_the_open_workflow_is_kept(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="deep", routed="")
     assert d.workflow_id == "deep"
 
 
-def test_둘_다_모르면_None_이다(tmp_path):
+def test_if_neither_is_known_it_is_none(tmp_path):
     assert resume_decision(_reg(tmp_path), opened="x", routed="y") is None
     assert resume_decision(_reg(tmp_path), opened="", routed="") is None
 
 
-def test_꺼진_레지스트리는_None_이다(tmp_path):
+def test_a_disabled_registry_is_none(tmp_path):
     reg = load_workflows(tmp_path / "없음", tmp_path / "없음2")
     assert resume_decision(reg, opened="a", routed="b") is None
 
 
 
-def test_workflows_enabled_기본은_꺼짐이고_override_로_켠다():
+def test_workflows_enabled_default_is_off_and_override_turns_it_on():
     assert RuntimeSettings().workflows_enabled is False
     assert RuntimeSettings().override({"workflows_enabled": True}).workflows_enabled is True
 
 
-def test_꺼진_레지스트리는_workflow_가_들어_있어도_None_이다(tmp_path):
+def test_a_disabled_registry_is_none_even_with_workflow_present(tmp_path):
     from dataclasses import replace
 
     live = _reg(tmp_path)

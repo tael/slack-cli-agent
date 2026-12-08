@@ -15,231 +15,231 @@ from slack_cli_agent.engine.footprint import utf8_bytes
 from slack_cli_agent.engine.gemini import GeminiEngine
 from slack_cli_agent.engine.instruction_replay import InstructionLedger, split_blocks
 
-지식 = "# 이 채널의 지식\n\n" + "정산 마감은 CREATED_AT 기준이다. " * 600 + "\n\n"
-페르소나 = "# 페르소나\n\n" + "건조체로 답한다. " * 300 + "\n\n"
+knowledge = "# 이 채널의 지식\n\n" + "정산 마감은 CREATED_AT 기준이다. " * 600 + "\n\n"
+persona = "# 페르소나\n\n" + "건조체로 답한다. " * 300 + "\n\n"
 
 
-def 지침(질문자: str = "오너") -> str:
-    return 페르소나 + 지식 + f"# 이번 요청\n\n질문자 : {질문자}\n\n"
+def guideline(asker: str = "오너") -> str:
+    return persona + knowledge + f"# 이번 요청\n\n질문자 : {asker}\n\n"
 
 
-def 성공(session_id: str) -> EngineResponse:
+def success(session_id: str) -> EngineResponse:
     return EngineResponse(ok=True, body="답", session_id=session_id, model_actual=None,
                           elapsed=1.0, turns=None, usage=None)
 
 
-def 실패(session_id: str) -> EngineResponse:
+def failure(session_id: str) -> EngineResponse:
     return EngineResponse(ok=False, body="", session_id=session_id, model_actual=None,
                           elapsed=1.0, turns=None, usage=None, failure_reason="nonzero_exit")
 
 
-def 첫턴(sid: str = "T1"):
-    return request(resume=False, session_id=sid, system_prompt=지침(), model="m")
+def first_turn(sid: str = "T1"):
+    return request(resume=False, session_id=sid, system_prompt=guideline(), model="m")
 
 
-def 재개(sid: str = "T1", 질문자: str = "오너"):
-    return request(resume=True, session_id=sid, system_prompt=지침(질문자), model="m")
+def resumption(sid: str = "T1", asker: str = "오너"):
+    return request(resume=True, session_id=sid, system_prompt=guideline(asker), model="m")
 
 
-class Test블록_분할:
-    def test_합치면_원문과_같다(self) -> None:
-        assert "".join(split_blocks(지침())) == 지침()
+class TestBlockSplitting:
+    def test_merged_equals_the_original_text(self) -> None:
+        assert "".join(split_blocks(guideline())) == guideline()
 
-    def test_제목마다_나눈다(self) -> None:
-        assert len(split_blocks(지침())) == 3
-
-
-class Test원장:
-    def test_기록이_없으면_그대로_보낸다(self) -> None:
-        assert InstructionLedger().reduce("T1", 지침()) == 지침()
-
-    def test_같은_큰_블록만_참조로_바꾼다(self) -> None:
-        원장 = InstructionLedger()
-        원장.record("T1", 지침("오너"))
-        줄인것 = 원장.reduce("T1", 지침("정희윤"))
-        assert "정산 마감은" not in 줄인것
-        assert "「# 이 채널의 지식」" in 줄인것
-        assert "질문자 : 정희윤" in 줄인것
-
-    def test_바뀐_블록은_다시_싣는다(self) -> None:
-        원장 = InstructionLedger()
-        원장.record("T1", 지침())
-        바뀐 = 지침().replace("CREATED_AT", "SUBMITTED_AT")
-        assert "SUBMITTED_AT" in 원장.reduce("T1", 바뀐)
-
-    def test_다른_세션에는_적용하지_않는다(self) -> None:
-        원장 = InstructionLedger()
-        원장.record("T1", 지침())
-        assert 원장.reduce("T2", 지침()) == 지침()
-
-    def test_오래된_세션부터_잊는다(self) -> None:
-        원장 = InstructionLedger(max_sessions=1)
-        원장.record("T1", 지침())
-        원장.record("T2", 지침())
-        assert 원장.reduce("T1", 지침()) == 지침()
+    def test_it_splits_at_every_title(self) -> None:
+        assert len(split_blocks(guideline())) == 3
 
 
-class Test코덱스_재개턴:
-    def test_재개턴_바이트가_첫턴의_3분의1_이하다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        첫 = 엔진.footprint_for(첫턴())
-        엔진.note_delivered(첫턴(), 성공("T1"))
-        다음 = 엔진.footprint_for(재개())
-        assert 다음.total_bytes * 3 <= 첫.total_bytes
-        prompt = 엔진.build_command(재개())[-1]
-        assert utf8_bytes(prompt) * 3 <= 첫.total_bytes
+class TestLedger:
+    def test_sends_as_is_without_record(self) -> None:
+        assert InstructionLedger().reduce("T1", guideline()) == guideline()
+
+    def test_only_same_large_blocks_are_replaced_by_reference(self) -> None:
+        ledger = InstructionLedger()
+        ledger.record("T1", guideline("오너"))
+        shortened_item = ledger.reduce("T1", guideline("정희윤"))
+        assert "정산 마감은" not in shortened_item
+        assert "「# 이 채널의 지식」" in shortened_item
+        assert "질문자 : 정희윤" in shortened_item
+
+    def test_a_changed_block_is_loaded_again(self) -> None:
+        ledger = InstructionLedger()
+        ledger.record("T1", guideline())
+        changed = guideline().replace("CREATED_AT", "SUBMITTED_AT")
+        assert "SUBMITTED_AT" in ledger.reduce("T1", changed)
+
+    def test_does_not_apply_to_other_sessions(self) -> None:
+        ledger = InstructionLedger()
+        ledger.record("T1", guideline())
+        assert ledger.reduce("T2", guideline()) == guideline()
+
+    def test_forgets_from_oldest_session(self) -> None:
+        ledger = InstructionLedger(max_sessions=1)
+        ledger.record("T1", guideline())
+        ledger.record("T2", guideline())
+        assert ledger.reduce("T1", guideline()) == guideline()
+
+
+class TestCodexResumeTurn:
+    def test_resumption_turn_bytes_are_at_most_one_third_of_first_turn(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        first_item = engine.footprint_for(first_turn())
+        engine.note_delivered(first_turn(), success("T1"))
+        following = engine.footprint_for(resumption())
+        assert following.total_bytes * 3 <= first_item.total_bytes
+        prompt = engine.build_command(resumption())[-1]
+        assert utf8_bytes(prompt) * 3 <= first_item.total_bytes
         assert "질문자 : 오너" in prompt
 
-    def test_실패한_턴은_기록하지_않는다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        엔진.note_delivered(첫턴(), 실패("T1"))
-        assert "정산 마감은" in 엔진.build_command(재개())[-1]
+    def test_failed_turn_is_not_recorded(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        engine.note_delivered(first_turn(), failure("T1"))
+        assert "정산 마감은" in engine.build_command(resumption())[-1]
 
-    def test_재개턴_내용은_기록하지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_record_resumption_turn_content(self, tmp_path: Path) -> None:
         """Resumed turn text can shrink via compaction; only the first turn developer_instructions is pinned."""
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        엔진.note_delivered(재개(), 성공("T1"))
-        assert "정산 마감은" in 엔진.build_command(재개())[-1]
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        engine.note_delivered(resumption(), success("T1"))
+        assert "정산 마감은" in engine.build_command(resumption())[-1]
 
-    def test_첫턴은_줄이지_않는다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        엔진.note_delivered(첫턴(), 성공("T1"))
-        명령 = " ".join(엔진.build_command(첫턴()))
-        assert "정산 마감은" in 명령
+    def test_first_turn_is_not_shortened(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        engine.note_delivered(first_turn(), success("T1"))
+        command = " ".join(engine.build_command(first_turn()))
+        assert "정산 마감은" in command
 
 
-class Test제미나이_재개턴:
-    def test_재개턴_바이트가_첫턴의_3분의1_이하다(self, tmp_path: Path) -> None:
-        엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        첫 = 엔진.footprint_for(첫턴())
-        엔진.note_delivered(첫턴(), 성공("C1"))
-        다음턴 = 재개("C1")
-        assert 엔진.footprint_for(다음턴).total_bytes * 3 <= 첫.total_bytes
-        cmd = 엔진.build_command(다음턴)
+class TestGeminiResumeTurn:
+    def test_resumption_turn_bytes_are_at_most_one_third_of_first_turn(self, tmp_path: Path) -> None:
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        first_item = engine.footprint_for(first_turn())
+        engine.note_delivered(first_turn(), success("C1"))
+        next_turn = resumption("C1")
+        assert engine.footprint_for(next_turn).total_bytes * 3 <= first_item.total_bytes
+        cmd = engine.build_command(next_turn)
         prompt = cmd[cmd.index("-p") + 1]
         assert "정산 마감은" not in prompt
         assert "질문자 : 오너" in prompt
 
-    def test_엔진이_발급한_대화_id로_기록한다(self, tmp_path: Path) -> None:
+    def test_records_with_conversation_id_issued_by_engine(self, tmp_path: Path) -> None:
         """The first-turn session_id is a placeholder; the real id comes from the response."""
-        엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        엔진.note_delivered(첫턴("자리표시자"), 성공("실제"))
-        cmd = 엔진.build_command(재개("실제"))
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        engine.note_delivered(first_turn("자리표시자"), success("실제"))
+        cmd = engine.build_command(resumption("실제"))
         assert "정산 마감은" not in cmd[cmd.index("-p") + 1]
 
 
-class Test하위_제목:
-    def test_하위_제목에서는_나누지_않는다(self) -> None:
+class TestSubheading:
+    def test_does_not_split_at_a_subheading(self) -> None:
         """Splitting on every ## in one knowledge file drops small blocks below the threshold,
         so most would be re-sent."""
-        본문 = "# 파일\n\n" + "가" * 400 + "\n\n## 소제목\n\n" + "나" * 400 + "\n\n"
-        assert split_blocks(본문) == [본문]
+        body = "# 파일\n\n" + "가" * 400 + "\n\n## 소제목\n\n" + "나" * 400 + "\n\n"
+        assert split_blocks(body) == [body]
 
 
-class Test실행기가_기록한다:
-    def test_성공한_턴_뒤_재개턴이_줄어든다(self, tmp_path: Path) -> None:
-        from test_engine import FakeCompleted, 통과정책
+class TestRunnerRecords:
+    def test_resume_turns_decrease_after_successful_turn(self, tmp_path: Path) -> None:
+        from test_engine import FakeCompleted, pass_policy
 
         from slack_cli_agent.engine.runner import EngineRunner
 
-        class 응답고정(GeminiEngine):
+        class response_pinned(GeminiEngine):
             def prepare(self, request) -> None:
                 pass
 
             def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
-                return 성공("C1")
+                return success("C1")
 
-        엔진 = 응답고정(gemini_profile(tmp_path), SETTINGS)
-        보낸것: list[list[str]] = []
+        engine = response_pinned(gemini_profile(tmp_path), SETTINGS)
+        sent_item: list[list[str]] = []
 
         def fake_subprocess(cmd, cwd, timeout, env=None):
-            보낸것.append(cmd)
+            sent_item.append(cmd)
             return FakeCompleted(stdout="", returncode=0)
 
-        실행기 = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess,
-                           environment_policy=통과정책())
-        실행기.run(엔진, 첫턴("C1"))
-        실행기.run(엔진, 재개("C1"))
-        첫, 다음 = (cmd[cmd.index("-p") + 1] for cmd in 보낸것)
-        assert "정산 마감은" in 첫
-        assert "정산 마감은" not in 다음
-        assert utf8_bytes(다음) * 3 <= utf8_bytes(첫)
+        executor = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess,
+                           environment_policy=pass_policy())
+        executor.run(engine, first_turn("C1"))
+        executor.run(engine, resumption("C1"))
+        first_item, following = (cmd[cmd.index("-p") + 1] for cmd in sent_item)
+        assert "정산 마감은" in first_item
+        assert "정산 마감은" not in following
+        assert utf8_bytes(following) * 3 <= utf8_bytes(first_item)
 
 
-def 경계지침(소유자: bool) -> str:
+def boundary_guideline(owner: bool) -> str:
     """Prompt library sections have no `# ` heading, so the owner notice attaches to the previous block."""
-    안내 = "지금 말을 건 사람은 소유자 본인이다." if 소유자 else "지금 말을 건 사람은 소유자가 아니다."
-    명단 = "# 계정 핸들과 사람 이름\n\n" + "- U0000 : 오너\n" * 120 + "\n" + 안내 + "\n\n"
-    return 페르소나 + 지식 + 명단
+    guidance = "지금 말을 건 사람은 소유자 본인이다." if owner else "지금 말을 건 사람은 소유자가 아니다."
+    roster = "# 계정 핸들과 사람 이름\n\n" + "- U0000 : 오너\n" * 120 + "\n" + guidance + "\n\n"
+    return persona + knowledge + roster
 
 
-class Test질문자가_바뀌는_스레드:
+class TestThreadWhereAskerChanges:
     """Non-owner, owner, non-owner on one thread: the third turn boundary block must not become a
     reference, because the last copy under that title is the owner version and the model would read it so."""
 
-    def _턴들(self, 엔진, sid: str) -> list[str]:
-        def 보낼것(req) -> str:
-            cmd = 엔진.build_command(req)
+    def _turns(self, engine, sid: str) -> list[str]:
+        def to_send(req) -> str:
+            cmd = engine.build_command(req)
             return cmd[cmd.index("-p") + 1] if "-p" in cmd else cmd[-1] + " ".join(cmd)
 
-        보낸 = []
-        첫 = request(resume=False, session_id=sid, system_prompt=경계지침(False), model="m")
-        보낸.append(보낼것(첫))
-        엔진.note_delivered(첫, 성공(sid))
-        for 소유자 in (True, False):
-            req = request(resume=True, session_id=sid, system_prompt=경계지침(소유자), model="m")
-            보낸.append(보낼것(req))
-            엔진.note_delivered(req, 성공(sid))
-        return 보낸
+        sent = []
+        first_item = request(resume=False, session_id=sid, system_prompt=boundary_guideline(False), model="m")
+        sent.append(to_send(first_item))
+        engine.note_delivered(first_item, success(sid))
+        for owner in (True, False):
+            req = request(resume=True, session_id=sid, system_prompt=boundary_guideline(owner), model="m")
+            sent.append(to_send(req))
+            engine.note_delivered(req, success(sid))
+        return sent
 
-    def test_코덱스_세번째_턴에_비소유자_경계가_실린다(self, tmp_path: Path) -> None:
-        보낸 = self._턴들(CodexEngine(codex_profile(tmp_path), SETTINGS), "T1")
-        assert "소유자가 아니다" in 보낸[2]
-        assert "「# 계정 핸들과 사람 이름」" not in 보낸[2]
+    def test_codex_third_turn_carries_non_owner_boundary(self, tmp_path: Path) -> None:
+        sent = self._turns(CodexEngine(codex_profile(tmp_path), SETTINGS), "T1")
+        assert "소유자가 아니다" in sent[2]
+        assert "「# 계정 핸들과 사람 이름」" not in sent[2]
 
-    def test_제미나이_세번째_턴에_비소유자_경계가_실린다(self, tmp_path: Path) -> None:
-        보낸 = self._턴들(GeminiEngine(gemini_profile(tmp_path), SETTINGS), "C1")
-        assert "소유자가 아니다" in 보낸[2]
-        assert "「# 계정 핸들과 사람 이름」" not in 보낸[2]
+    def test_the_non_owner_boundary_is_carried_on_the_gemini_third_turn(self, tmp_path: Path) -> None:
+        sent = self._turns(GeminiEngine(gemini_profile(tmp_path), SETTINGS), "C1")
+        assert "소유자가 아니다" in sent[2]
+        assert "「# 계정 핸들과 사람 이름」" not in sent[2]
 
-    def test_반대_순서에서도_소유자_턴을_좁히지_않는다(self) -> None:
-        원장 = InstructionLedger()
-        원장.record("T1", 경계지침(True))
-        원장.record("T1", 경계지침(False), delivered=False)
-        줄인것 = 원장.reduce("T1", 경계지침(True))
-        assert "소유자 본인이다" in 줄인것
-        assert "정산 마감은" not in 줄인것
+    def test_in_the_reverse_order_it_does_not_narrow_the_owner_turn_either(self) -> None:
+        ledger = InstructionLedger()
+        ledger.record("T1", boundary_guideline(True))
+        ledger.record("T1", boundary_guideline(False), delivered=False)
+        shortened_item = ledger.reduce("T1", boundary_guideline(True))
+        assert "소유자 본인이다" in shortened_item
+        assert "정산 마감은" not in shortened_item
 
-    def test_같은_판이_이어지면_다시_참조한다(self) -> None:
-        원장 = InstructionLedger()
-        원장.record("T1", 경계지침(False))
-        assert "「# 계정 핸들과 사람 이름」" in 원장.reduce("T1", 경계지침(False))
+    def test_same_version_continuing_references_again(self) -> None:
+        ledger = InstructionLedger()
+        ledger.record("T1", boundary_guideline(False))
+        assert "「# 계정 핸들과 사람 이름」" in ledger.reduce("T1", boundary_guideline(False))
 
-    def test_실패한_시도도_최신판을_바꾼다(self) -> None:
+    def test_failed_attempt_also_changes_latest_version(self) -> None:
         """A failed call may still have reached the model; only ever err toward blocking references."""
-        원장 = InstructionLedger()
-        원장.record("T1", 경계지침(False))
-        원장.record("T1", 경계지침(True), delivered=False)
-        assert "소유자가 아니다" in 원장.reduce("T1", 경계지침(False))
+        ledger = InstructionLedger()
+        ledger.record("T1", boundary_guideline(False))
+        ledger.record("T1", boundary_guideline(True), delivered=False)
+        assert "소유자가 아니다" in ledger.reduce("T1", boundary_guideline(False))
 
 
-class Test제미나이_주기적_전체전송:
-    def test_참조한_재개턴이_이어지면_전체를_다시_싣는다(self, tmp_path: Path) -> None:
-        엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        엔진.note_delivered(첫턴("C1"), 성공("C1"))
-        보낸 = []
-        for _ in range(엔진.instruction_refresh_after + 2):
-            req = 재개("C1")
-            cmd = 엔진.build_command(req)
-            보낸.append("정산 마감은" in cmd[cmd.index("-p") + 1])
-            엔진.note_delivered(req, 성공("C1"))
-        n = 엔진.instruction_refresh_after
-        assert 보낸 == [False] * n + [True, False]
+class TestGeminiPeriodicFullTransmission:
+    def test_a_continuing_resumption_turn_with_a_reference_reloads_the_whole(self, tmp_path: Path) -> None:
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        engine.note_delivered(first_turn("C1"), success("C1"))
+        sent = []
+        for _ in range(engine.instruction_refresh_after + 2):
+            req = resumption("C1")
+            cmd = engine.build_command(req)
+            sent.append("정산 마감은" in cmd[cmd.index("-p") + 1])
+            engine.note_delivered(req, success("C1"))
+        n = engine.instruction_refresh_after
+        assert sent == [False] * n + [True, False]
 
-    def test_코덱스는_주기적으로_다시_싣지_않는다(self, tmp_path: Path) -> None:
-        엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        엔진.note_delivered(첫턴(), 성공("T1"))
+    def test_codex_does_not_reload_periodically(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        engine.note_delivered(first_turn(), success("T1"))
         for _ in range(6):
-            req = 재개()
-            assert "정산 마감은" not in 엔진.build_command(req)[-1]
-            엔진.note_delivered(req, 성공("T1"))
+            req = resumption()
+            assert "정산 마감은" not in engine.build_command(req)[-1]
+            engine.note_delivered(req, success("T1"))

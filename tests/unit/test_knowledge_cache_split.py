@@ -29,7 +29,7 @@ def _loader(tmp_path: Path) -> KnowledgeLoader:
     return KnowledgeLoader(tmp_path / "PERSONA.md", knowledge)
 
 
-def test_늘_실리는_부분은_요청_낱말과_무관하게_같다(tmp_path: Path) -> None:
+def test_the_always_loaded_portion_is_the_same_regardless_of_request_words(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     a, _ = loader.knowledge_selection("general", "에어플로우 봐줘", part=KNOWLEDGE_FIXED)
     b, _ = loader.knowledge_selection("general", "메타베이스 봐줘", part=KNOWLEDGE_FIXED)
@@ -39,7 +39,7 @@ def test_늘_실리는_부분은_요청_낱말과_무관하게_같다(tmp_path: 
     assert "에어플로우 지식 원문" not in a and "메타베이스 지식 원문" not in a
 
 
-def test_고른_부분에_고른_문서와_안_고른_목록이_간다(tmp_path: Path) -> None:
+def test_chosen_portion_gets_chosen_document_and_unchosen_list(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     text, _ = loader.knowledge_selection("general", "에어플로우 봐줘", part=KNOWLEDGE_SELECTED)
     assert "에어플로우 지식 원문" in text
@@ -48,7 +48,7 @@ def test_고른_부분에_고른_문서와_안_고른_목록이_간다(tmp_path:
     assert "공통 지식 원문" not in text
 
 
-def test_두_부분을_합치면_예전_전체와_같은_문서가_실린다(tmp_path: Path) -> None:
+def test_combining_the_two_portions_loads_the_same_document_as_the_old_whole(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     whole, _ = loader.knowledge_selection("general", "에어플로우 봐줘")
     fixed, _ = loader.knowledge_selection("general", "에어플로우 봐줘", part=KNOWLEDGE_FIXED)
@@ -57,7 +57,7 @@ def test_두_부분을_합치면_예전_전체와_같은_문서가_실린다(tmp
         assert chunk in fixed or chunk in picked
 
 
-def test_늘_싣는_스킬로_지정한_문서는_늘_실리는_부분이다(tmp_path: Path) -> None:
+def test_a_document_designated_as_an_always_loaded_skill_is_part_of_the_always_loaded_portion(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     loader = KnowledgeLoader(
         tmp_path / "PERSONA.md", tmp_path / "knowledge", always_skills=("metabase",),
@@ -66,7 +66,7 @@ def test_늘_싣는_스킬로_지정한_문서는_늘_실리는_부분이다(tmp
     assert "메타베이스 지식 원문" in fixed
 
 
-def test_상한이_0이면_해당_부분_문서만_빠진_것으로_센다(tmp_path: Path) -> None:
+def test_counts_as_missing_only_that_portion_document_if_upper_bound_is_0(tmp_path: Path) -> None:
     loader = _loader(tmp_path)
     text, omitted = loader.knowledge_selection(
         "general", "에어플로우", budget=0, part=KNOWLEDGE_SELECTED,

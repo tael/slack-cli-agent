@@ -12,7 +12,7 @@ def _spec(name: str, command: str, *args: str) -> McpServerSpec:
     return McpServerSpec.from_dict(name, {"command": command, "args": list(args)})
 
 
-def test_다른_봇_디렉터리의_서버를_잡는다(tmp_path: Path) -> None:
+def test_catches_a_server_in_another_bots_directory(tmp_path: Path) -> None:
     (tmp_path / ".mametchi" / "persona").mkdir(parents=True)
     (tmp_path / ".guchi" / "persona").mkdir(parents=True)
     servers = {
@@ -24,13 +24,13 @@ def test_다른_봇_디렉터리의_서버를_잡는다(tmp_path: Path) -> None:
     assert len(found) == 1 and found[0].startswith("slack :")
 
 
-def test_persona_가_없는_공용_디렉터리는_통과한다(tmp_path: Path) -> None:
+def test_common_directory_without_persona_passes_through(tmp_path: Path) -> None:
     (tmp_path / ".mcp").mkdir()
     servers = {"sf": _spec("sf", "/usr/bin/uvx", "--service-config-file", str(tmp_path / ".mcp/c.yaml"))}
     assert foreign_bot_mcp_paths(servers, tmp_path / ".guchi", home=str(tmp_path)) == []
 
 
-def test_다른_봇_디렉터리로_가는_스킬_링크를_잡는다(tmp_path: Path) -> None:
+def test_catches_a_skill_link_pointing_to_another_bots_directory(tmp_path: Path) -> None:
     from slack_cli_agent.engine.mcp_health import foreign_bot_skill_links
 
     (tmp_path / ".mametchi" / "persona").mkdir(parents=True)

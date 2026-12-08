@@ -22,7 +22,7 @@ def _fixed_guard(result: hookkit.GuardResult) -> hookkit.Guard:
     return hookkit.Guard("g", lambda _call: result)
 
 
-def test_deny_기록에_입력_요약과_해시와_규칙이_남는다(tmp_path: Path) -> None:
+def test_deny_record_keeps_input_summary_hash_and_rule(tmp_path: Path) -> None:
     call = hookkit.Call(
         {"tool_name": "Bash", "tool_input": {"command": "ls -la", "timeout": 5}},
         {hookkit.STATE_DIR_ENV: str(tmp_path)},
@@ -35,7 +35,7 @@ def test_deny_기록에_입력_요약과_해시와_규칙이_남는다(tmp_path:
     assert row["match"] == "count=6 limit=5"
 
 
-def test_rewrite_기록에도_새_필드가_남고_빈_필드는_빠진다(tmp_path: Path) -> None:
+def test_rewrite_record_also_keeps_new_fields_and_drops_blank_fields(tmp_path: Path) -> None:
     call = hookkit.Call({"tool_name": "Bash", "tool_input": {"command": "x"}}, {hookkit.STATE_DIR_ENV: str(tmp_path)})
     result = hookkit.GuardResult(context="c", updated_input={"command": "y"})
     hookkit.run_guards([_fixed_guard(result)], call)
@@ -46,7 +46,7 @@ def test_rewrite_기록에도_새_필드가_남고_빈_필드는_빠진다(tmp_p
     assert "match" not in row
 
 
-def test_요약은_비밀을_가리고_300자로_자른다() -> None:
+def test_summary_masks_secrets_and_truncates_to_300_chars() -> None:
     secrets = [
         "xoxb-1234567890-abcdefghij",
         "sk-abcdefghijklmnop",
@@ -68,18 +68,18 @@ def test_요약은_비밀을_가리고_300자로_자른다() -> None:
     assert len(hookkit.summarize_input({"command": "a" * 1000})) == hookkit.INPUT_SUMMARY_CHARS
 
 
-def test_match_도_비밀을_가린다(tmp_path: Path) -> None:
+def test_match_also_masks_secrets(tmp_path: Path) -> None:
     call = hookkit.Call({"tool_name": "Bash", "tool_input": {"command": "x"}}, {hookkit.STATE_DIR_ENV: str(tmp_path)})
     hookkit.run_guards([_fixed_guard(hookkit.GuardResult(deny="no", match="token=abc123456"))], call)
     assert _read_log(tmp_path)[0]["match"] == "token=***"
 
 
-def test_input_sha_는_키_순서와_무관하다() -> None:
+def test_input_sha_is_independent_of_key_order() -> None:
     assert hookkit.input_sha({"a": 1, "b": 2}) == hookkit.input_sha({"b": 2, "a": 1})
     assert hookkit.input_sha({"a": 1}) != hookkit.input_sha({"a": 2})
 
 
-def test_plan_steps_브라우저_스크립트는_규칙과_주변_문자열을_돌려준다() -> None:
+def test_plan_steps_browser_script_returns_the_rule_and_surrounding_strings() -> None:
     call = hookkit.Call({
         "tool_name": "Write",
         "transcript_path": "/nonexistent/t.jsonl",
@@ -92,7 +92,7 @@ def test_plan_steps_브라우저_스크립트는_규칙과_주변_문자열을_�
     assert len(result.match) <= 80
 
 
-def test_vendor_path_는_규칙과_걸린_경로를_돌려준다() -> None:
+def test_vendor_path_returns_the_rule_and_the_hit_path() -> None:
     call = hookkit.Call({"tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/work/app/node_modules/x"}}, {})
     result = vendor_path_guard.check(call)
     assert result is not None
@@ -101,7 +101,7 @@ def test_vendor_path_는_규칙과_걸린_경로를_돌려준다() -> None:
     assert len(result.match) <= 80
 
 
-def test_serial_read_guard_는_카운터와_임계를_돌려준다(tmp_path: Path) -> None:
+def test_serial_read_guard_returns_counter_and_threshold(tmp_path: Path) -> None:
     transcript = tmp_path / "t.jsonl"
     new_use = ("tNew", "Read", {"file_path": "/new"})
     _write(transcript, [_human(), *_singles(9), _assistant("mNew", new_use)])
@@ -117,7 +117,7 @@ def test_serial_read_guard_는_카운터와_임계를_돌려준다(tmp_path: Pat
     assert result.match == "count=9 limit=9"
 
 
-def test_turn_budget_은_남은_시간과_필요_시간을_돌려준다() -> None:
+def test_turn_budget_returns_remaining_time_and_required_time() -> None:
     call = hookkit.Call(
         {"tool_name": "Bash", "tool_input": {"command": "sleep 1", "timeout": 90_000}},
         {"TURN_DEADLINE_MONO": str(time.monotonic() + 30)},

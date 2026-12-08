@@ -23,8 +23,8 @@ def _verdicts(deps: dict) -> list[str]:
     ]
 
 
-class TestWatch판정감사:
-    def test_NOWATCH_표식이면_verdict_가_nowatch다(self, tmp_path: Path) -> None:
+class TestWatchVerdictAudit:
+    def test_nowatch_marker_gives_nowatch_verdict(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="끝났습니다.\n[[NOWATCH]]")], tmp_path=tmp_path
         )
@@ -33,14 +33,14 @@ class TestWatch판정감사:
         # # The marker itself is not shown on the human-facing screen.
         assert "[[NOWATCH]]" not in deps["publisher"].posted[0]["text"]
 
-    def test_감시도_표식도_없으면_verdict_가_missing다(self, tmp_path: Path) -> None:
+    def test_without_watch_or_marker_verdict_is_missing(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="그냥 평범한 답변입니다.")], tmp_path=tmp_path
         )
         pipeline.handle(make_ctx())
         assert _verdicts(deps) == ["missing"]
 
-    def test_판정은_게시한_답마다_한_번만_남는다(self, tmp_path: Path) -> None:
+    def test_one_verdict_is_recorded_per_posted_reply(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="답변입니다")], tmp_path=tmp_path
         )

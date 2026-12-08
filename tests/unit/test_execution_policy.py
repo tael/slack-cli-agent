@@ -20,71 +20,71 @@ from slack_cli_agent.engine.capability import ToolRestriction
 from slack_cli_agent.engine.tool_selection import ToolSelection
 
 
-def 채널(**kw: object) -> ChannelConfig:
+def channel(**kw: object) -> ChannelConfig:
     return ChannelConfig(channel_id="C1", **kw)  # type: ignore[arg-type]
 
 
-class Test기본은_감사_완화다:
-    def test_채널_설정이_없으면_완화를_허용한다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.allow(["Read"]))
-        assert 요구.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
-        assert 요구.downgradable_axes == frozenset({"tool_restriction"})
+class TestDefaultIsAuditRelaxation:
+    def test_no_channel_config_allows_relaxation(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.allow(["Read"]))
+        assert requirement.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+        assert requirement.downgradable_axes == frozenset({"tool_restriction"})
 
-    def test_audited_채널도_같다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(
-            config=채널(tool_enforcement=TOOL_ENFORCEMENT_AUDITED), tools=ToolSelection.allow(["Read"])
+    def test_audited_channel_same_too(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(
+            config=channel(tool_enforcement=TOOL_ENFORCEMENT_AUDITED), tools=ToolSelection.allow(["Read"])
         )
-        assert 요구.downgradable_axes == frozenset({"tool_restriction"})
+        assert requirement.downgradable_axes == frozenset({"tool_restriction"})
 
 
-class Test강제_채널:
-    def test_strict_면_완화를_안_준다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(
-            config=채널(tool_enforcement=TOOL_ENFORCEMENT_STRICT), tools=ToolSelection.allow(["Read"])
+class TestForcedChannel:
+    def test_strict_gives_no_relaxation(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(
+            config=channel(tool_enforcement=TOOL_ENFORCEMENT_STRICT), tools=ToolSelection.allow(["Read"])
         )
-        assert 요구.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
-        assert 요구.downgradable_axes == frozenset()
+        assert requirement.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
+        assert requirement.downgradable_axes == frozenset()
 
 
-class Test도구_목록이_비면_요구가_없다:
-    def test_빈_목록에는_강제할_경계가_없다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.unrestricted())
-        assert 요구.tool_restriction is None
-        assert 요구.downgradable_axes == frozenset()
+class TestEmptyToolListMeansNoRequirement:
+    def test_empty_list_has_no_boundary_to_enforce(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.unrestricted())
+        assert requirement.tool_restriction is None
+        assert requirement.downgradable_axes == frozenset()
 
-    def test_strict_채널이어도_빈_목록은_요구가_없다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(
-            config=채널(tool_enforcement=TOOL_ENFORCEMENT_STRICT), tools=ToolSelection.unrestricted()
+    def test_strict_channel_with_an_empty_list_is_no_requirement(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(
+            config=channel(tool_enforcement=TOOL_ENFORCEMENT_STRICT), tools=ToolSelection.unrestricted()
         )
-        assert 요구.tool_restriction is None
+        assert requirement.tool_restriction is None
 
 
-class Test정책_이름을_남긴다:
-    def test_감사_완화는_audited_로_남는다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.allow(["Read"]))
-        assert 요구.policy == TOOL_ENFORCEMENT_AUDITED
+class TestPolicyNameRecorded:
+    def test_audit_relaxation_remains_as_audited(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.allow(["Read"]))
+        assert requirement.policy == TOOL_ENFORCEMENT_AUDITED
 
-    def test_강제_채널은_strict_로_남는다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(
-            config=채널(tool_enforcement=TOOL_ENFORCEMENT_STRICT), tools=ToolSelection.allow(["Read"])
+    def test_forced_channel_stays_strict(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(
+            config=channel(tool_enforcement=TOOL_ENFORCEMENT_STRICT), tools=ToolSelection.allow(["Read"])
         )
-        assert 요구.policy == TOOL_ENFORCEMENT_STRICT
+        assert requirement.policy == TOOL_ENFORCEMENT_STRICT
 
-    def test_도구가_없어_요구를_안_세운_것도_이름이_있다(self) -> None:
-        요구 = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.unrestricted())
-        assert 요구.policy == NO_TOOLS_POLICY
+    def test_a_case_with_no_requirement_set_because_there_is_no_tool_also_has_a_name(self) -> None:
+        requirement = ExecutionPolicy().requirements_for(config=None, tools=ToolSelection.unrestricted())
+        assert requirement.policy == NO_TOOLS_POLICY
 
-    def test_아무도_안_세운_요구는_이름이_비어_있다(self) -> None:
+    def test_requirement_nobody_set_has_empty_name(self) -> None:
         from slack_cli_agent.engine.capability import ExecutionRequirements
 
         assert ExecutionRequirements().policy == ""
 
 
-class Test설정값_검증:
-    @pytest.mark.parametrize("값", ["strinct", "", None, False, 0, ["strict"]])
-    def test_키가_있는데_값이_잘못되면_막는다(self, 값: object) -> None:
+class TestSettingValueValidation:
+    @pytest.mark.parametrize("value", ["strinct", "", None, False, 0, ["strict"]])
+    def test_blocks_when_key_present_but_value_wrong(self, value: object) -> None:
         with pytest.raises(ConfigError):
-            ChannelConfig.from_dict("C1", {"tool_enforcement": 값})
+            ChannelConfig.from_dict("C1", {"tool_enforcement": value})
 
-    def test_설정이_없으면_기본은_audited_다(self) -> None:
+    def test_default_is_audited_without_config(self) -> None:
         assert ChannelConfig.from_dict("C1", {}).tool_enforcement == TOOL_ENFORCEMENT_AUDITED

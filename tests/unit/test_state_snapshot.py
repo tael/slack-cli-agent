@@ -63,7 +63,7 @@ class RaisingSource(FakeSource):
 
 
 class TestStateSnapshotBuilder:
-    def test_기본_필드가_모두_담긴다(self) -> None:
+    def test_all_default_fields_are_included(self) -> None:
         source = FakeSource()
         source.inflight = 2
         source.catchup_pending = 5
@@ -79,19 +79,19 @@ class TestStateSnapshotBuilder:
         assert snap["watch_jobs"] == 7
         assert snap["shutting_down"] is False
 
-    def test_처리중인_요청_목록이_담긴다(self) -> None:
+    def test_list_of_in_progress_requests_is_included(self) -> None:
         source = FakeSource()
         source.active = [{"channel": "C1", "ts": "1.1", "elapsed_sec": 12.0}]
         builder = StateSnapshotBuilder(source, now=lambda: 1_100.0, pid=lambda: 1)
         snap = builder.build()
         assert snap["active"] == [{"channel": "C1", "ts": "1.1", "elapsed_sec": 12.0}]
 
-    def test_처리중인_요청이_없으면_빈_목록이다(self) -> None:
+    def test_no_in_progress_requests_gives_empty_list(self) -> None:
         source = FakeSource()
         builder = StateSnapshotBuilder(source, now=lambda: 0.0, pid=lambda: 1)
         assert builder.build()["active"] == []
 
-    def test_대기줄에서_빈_항목은_제외되고_합계가_계산된다(self) -> None:
+    def test_blank_items_are_excluded_from_the_waiting_line_and_the_total_is_computed(self) -> None:
         source = FakeSource()
         source.queued = {"T1": 3, "T2": 0, "T3": 2}
         builder = StateSnapshotBuilder(source, now=lambda: 0.0, pid=lambda: 1)
@@ -100,7 +100,7 @@ class TestStateSnapshotBuilder:
         assert snap["queued_threads"] == 2
         assert snap["queued_total"] == 5
 
-    def test_최근_3분_소켓_오류만_따로_집계된다(self) -> None:
+    def test_only_socket_errors_of_last_3_minutes_are_aggregated_separately(self) -> None:
         source = FakeSource()
         now = 1_000.0
         source.socket_errors = [now - 500, now - 100, now - 10]
@@ -112,14 +112,14 @@ class TestStateSnapshotBuilder:
         assert snap["socket_reconnects_total"] == 2
         assert snap["socket_reconnects_3min"] == 1
 
-    def test_watch_jobs가_None이면_그대로_담긴다(self) -> None:
+    def test_watch_jobs_none_is_carried_as_is(self) -> None:
         source = FakeSource()
         source.watch_jobs = None
         builder = StateSnapshotBuilder(source, now=lambda: 0.0, pid=lambda: 1)
         snap = builder.build()
         assert snap["watch_jobs"] is None
 
-    def test_종료_중_상태가_반영된다(self) -> None:
+    def test_the_shutting_down_state_is_reflected(self) -> None:
         source = FakeSource()
         source.shutting_down = True
         builder = StateSnapshotBuilder(source, now=lambda: 0.0, pid=lambda: 1)
@@ -128,7 +128,7 @@ class TestStateSnapshotBuilder:
 
 
 class TestStateSnapshotWriter:
-    def test_파일에_json으로_기록된다(self, tmp_path) -> None:
+    def test_recorded_as_json_in_file(self, tmp_path) -> None:
         source = FakeSource()
         source.inflight = 1
         path = tmp_path / "state.json"
@@ -138,7 +138,7 @@ class TestStateSnapshotWriter:
         assert data["inflight"] == 1
         assert data["pid"] == 99
 
-    def test_임시_파일이_남지_않는다(self, tmp_path) -> None:
+    def test_no_temporary_file_remains(self, tmp_path) -> None:
         source = FakeSource()
         path = tmp_path / "state.json"
         writer = StateSnapshotWriter(path, StateSnapshotBuilder(source))
@@ -146,7 +146,7 @@ class TestStateSnapshotWriter:
         leftovers = [p for p in tmp_path.iterdir() if p.name != "state.json"]
         assert leftovers == []
 
-    def test_여러_번_써도_최신값으로_갈아_끼워진다(self, tmp_path) -> None:
+    def test_writing_many_times_swaps_in_latest_value(self, tmp_path) -> None:
         source = FakeSource()
         path = tmp_path / "state.json"
         writer = StateSnapshotWriter(path, StateSnapshotBuilder(source, now=lambda: 1.0, pid=lambda: 1))
@@ -157,14 +157,14 @@ class TestStateSnapshotWriter:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert data["inflight"] == 9
 
-    def test_값_수집_실패해도_예외가_밖으로_안_나간다(self, tmp_path) -> None:
+    def test_value_collection_failure_does_not_raise_an_exception_outward(self, tmp_path) -> None:
         source = RaisingSource()
         path = tmp_path / "state.json"
         writer = StateSnapshotWriter(path, StateSnapshotBuilder(source))
         writer.write()
         assert not path.exists()
 
-    def test_쓰기_실패해도_예외가_밖으로_안_나간다(self, tmp_path) -> None:
+    def test_write_failure_does_not_leak_exception_outside(self, tmp_path) -> None:
         source = FakeSource()
         # Point at a nonexistent directory so the write itself fails.
         path = tmp_path / "no-such-dir" / "state.json"
@@ -172,21 +172,21 @@ class TestStateSnapshotWriter:
         writer.write()
 
 
-class Test측정_불가와_0을_구분한다:
+class TestDistinguishesUnmeasurableFromZero:
     """Without a socket in the snapshot-writing process the error count is None (unknown), not 0.
 
     The socket lives only in the receiver process while a worker writes the snapshot;
     0 would make "no errors" and "could not count" the same value.
     """
 
-    def test_오류_이력이_None이면_건수도_None이다(self) -> None:
+    def test_error_history_none_means_count_is_none_too(self) -> None:
         source = FakeSource()
         source.socket_errors = None
         snapshot = StateSnapshotBuilder(source, now=lambda: 1_100.0).build()
         assert snapshot["socket_errors_3min"] is None
         assert snapshot["socket_errors_total"] is None
 
-    def test_재연결_이력은_그대로_센다(self) -> None:
+    def test_reconnection_history_is_counted_as_is(self) -> None:
         """The ingress records reconnects in the ledger so the worker can count them too."""
         source = FakeSource()
         source.socket_errors = None

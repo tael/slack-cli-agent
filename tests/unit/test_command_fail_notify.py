@@ -42,7 +42,7 @@ def _handle(notifier: CommandFailNotifier, *calls: FailedToolCall) -> None:
     notifier.handle(calls, channel="C1", thread_ts="1.1", turn_id="sess@1")
 
 
-def test_같은_이유_실패_2회면_알린다(tmp_path: Path) -> None:
+def test_two_failures_for_same_reason_notify(tmp_path: Path) -> None:
     notifier, post, _ = _make(tmp_path)
     _handle(notifier, _fail(), _fail())
     assert len(post.calls) == 1
@@ -51,19 +51,19 @@ def test_같은_이유_실패_2회면_알린다(tmp_path: Path) -> None:
     assert "Bash 2회" in text and "git push" in text and "C1" in text and "sess@1" in text
 
 
-def test_같은_이유_실패_1회면_알리지_않는다(tmp_path: Path) -> None:
+def test_one_failure_for_same_reason_does_not_notify(tmp_path: Path) -> None:
     notifier, post, _ = _make(tmp_path)
     _handle(notifier, _fail())
     assert post.calls == []
 
 
-def test_다른_이유_실패_1회씩이면_알리지_않는다(tmp_path: Path) -> None:
+def test_does_not_notify_if_failures_with_different_reasons_occur_once_each(tmp_path: Path) -> None:
     notifier, post, _ = _make(tmp_path)
     _handle(notifier, _fail("Exit code 1\ntests failed"), _fail("Exit code 128\nbranch protection"))
     assert post.calls == []
 
 
-def test_임시경로와_시각만_다른_실패는_같은_이유로_묶인다(tmp_path: Path) -> None:
+def test_failures_differing_only_in_temporary_path_and_time_group_under_same_reason(tmp_path: Path) -> None:
     notifier, post, _ = _make(tmp_path)
     _handle(
         notifier,
@@ -73,14 +73,14 @@ def test_임시경로와_시각만_다른_실패는_같은_이유로_묶인다(t
     assert len(post.calls) == 1
 
 
-def test_가드_꼬리표가_붙은_실패는_제외된다(tmp_path: Path) -> None:
+def test_failure_with_a_guard_tag_is_excluded(tmp_path: Path) -> None:
     notifier, post, _ = _make(tmp_path)
     tagged = "막힘" + GUARD_TAG.format(name="g1")
     _handle(notifier, _fail(tagged), _fail(tagged))
     assert post.calls == []
 
 
-def test_10분_안의_재발은_기존_스레드에_덧붙는다(tmp_path: Path) -> None:
+def test_recurrence_within_10_minutes_appends_to_existing_thread(tmp_path: Path) -> None:
     notifier, post, clock = _make(tmp_path)
     _handle(notifier, _fail(), _fail())
     clock.t += 300
@@ -92,14 +92,14 @@ def test_10분_안의_재발은_기존_스레드에_덧붙는다(tmp_path: Path)
     assert post.calls[2][0] == ""
 
 
-def test_끄는_스위치가_0_이면_전송하지_않는다(tmp_path: Path) -> None:
+def test_does_not_send_when_the_off_switch_is_0(tmp_path: Path) -> None:
     notifier, post, _ = _make(tmp_path, env={OFF_ENV: "0"})
     _handle(notifier, _fail(), _fail())
     assert post.calls == []
     assert not (tmp_path / "command_fail_notify.json").exists()
 
 
-def test_어드민_전송_실패시_소유자_DM_으로_넘어간다(tmp_path: Path) -> None:
+def test_admin_send_failure_falls_over_to_owner_dm(tmp_path: Path) -> None:
     dm: list[str] = []
 
     class FailingPublisher:
@@ -117,7 +117,7 @@ def test_어드민_전송_실패시_소유자_DM_으로_넘어간다(tmp_path: P
     assert len(dm) == 1 and "Bash 2회" in dm[0]
 
 
-def test_트랜스크립트의_실패_형태를_추출한다(tmp_path: Path) -> None:
+def test_extracts_failure_shape_from_transcript(tmp_path: Path) -> None:
     def line(role: str, ts: str, block: dict[str, object]) -> str:
         return json.dumps({"type": role, "timestamp": ts, "message": {"content": [block]}})
 

@@ -33,13 +33,13 @@ def _put(root: Path, name: str, text: str) -> None:
     (d / "SOURCE.md").write_text(text, encoding="utf-8")
 
 
-def test_정상_항목을_읽는다():
+def test_a_normal_item_is_read():
     s = parse_source(_text(health="true"), "web", Path("x"))
     assert (s.name, s.kind, s.enabled, s.health) == ("web", "read", True, "true")
     assert s.capabilities == ("web.search", "web.fetch")
 
 
-def test_enabled_를_생략하면_켜짐이다():
+def test_omitted_enabled_means_on():
     assert parse_source(_text(enabled="<없음>"), "web", Path("x")).enabled is True
 
 
@@ -62,21 +62,21 @@ def test_enabled_를_생략하면_켜짐이다():
         ({"health": "curl -H xoxb-1234567890-abcdef"}, "비밀"),
     ],
 )
-def test_잘못된_항목은_사유와_함께_거부한다(over, reason):
+def test_rejects_invalid_item_with_reason(over, reason):
     from slack_cli_agent.registry.sources import SourceError
 
     with pytest.raises(SourceError, match=reason):
         parse_source(_text(**over), "web", Path("x"))
 
 
-def test_본문의_비밀도_거부한다():
+def test_rejects_secret_in_body_too():
     from slack_cli_agent.registry.sources import SourceError
 
     with pytest.raises(SourceError, match="비밀"):
         parse_source(_text() + "sk-ant-abcdefghijklmnopqrstuv\n", "web", Path("x"))
 
 
-def test_잘못된_항목만_거부하고_나머지는_싣는다(tmp_path):
+def test_rejects_only_invalid_items_and_loads_rest(tmp_path):
     _put(tmp_path, "web", _text())
     _put(tmp_path, "bad", _text(name="bad", kind="nope"))
     (tmp_path / "nofile").mkdir()
@@ -89,12 +89,12 @@ def test_잘못된_항목만_거부하고_나머지는_싣는다(tmp_path):
     assert "SOURCE.md 가 없다" in {r.name: r.reason for r in load.rejected}["nofile"]
 
 
-def test_루트가_없으면_전체_오류다(tmp_path):
+def test_without_a_root_it_is_a_whole_error(tmp_path):
     load = load_sources(tmp_path / "없음")
     assert load.error and not load.sources
 
 
-def test_읽을_수_없는_파일은_그_항목만_거부한다(tmp_path):
+def test_rejects_only_that_item_for_unreadable_file(tmp_path):
     _put(tmp_path, "web", _text())
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "SOURCE.md").write_bytes(b"\xff\xfe\x00bad")
@@ -108,35 +108,35 @@ def _src(**over: str):
     return parse_source(_text(**over), "web", Path("x"))
 
 
-def test_health_종료코드_0은_ok_아니면_fail():
+def test_health_exit_code_0_is_ok_otherwise_fail():
     ok = check_source(_src(health=f"{PY} -c 'import sys; sys.exit(0)'"))
     bad = check_source(_src(health=f"{PY} -c 'import sys; sys.exit(3)'"))
     assert ok.status == "ok"
     assert bad.status == "fail" and "3" in bad.detail
 
 
-def test_health_stderr_마지막줄을_사유에_남기고_길이를_자른다():
+def test_health_stderr_keeps_last_line_in_reason_and_truncates_length():
     r = check_source(_src(health=f"{PY} -c 'import sys; sys.stderr.write(\"x\"*500); sys.exit(1)'"))
     assert r.status == "fail" and len(r.detail) < 200
 
 
-def test_health_명령이_없으면_fail():
+def test_health_without_command_is_fail():
     r = check_source(_src(health="no-such-cli-zzz --version"))
     assert r.status == "fail" and "찾지 못" in r.detail
 
 
-def test_health_시간초과는_fail():
+def test_health_timeout_is_fail():
     r = check_source(_src(health=f"{PY} -c 'import time; time.sleep(5)'"), timeout=0.3)
     assert r.status == "fail" and "시간 초과" in r.detail
 
 
-def test_health_인자의_틸드를_홈으로_푼다(tmp_path):
+def test_health_argument_expands_tilde_to_home(tmp_path):
     (tmp_path / "f").write_text("x")
     r = check_source(_src(health=f"{PY} -c 'import sys,os; sys.exit(0 if os.path.exists(sys.argv[1]) else 4)' ~/f"))
     assert r.status == "ok"
 
 
-def test_health_가_없으면_경로_존재를_본다(tmp_path):
+def test_without_health_checks_path_existence(tmp_path):
     (tmp_path / "d").mkdir()
     assert check_source(_src(access=str(tmp_path / "d"))).status == "ok"
     assert check_source(_src(access="~/d")).status == "ok"
@@ -144,23 +144,23 @@ def test_health_가_없으면_경로_존재를_본다(tmp_path):
     assert miss.status == "fail" and "없는경로" in miss.detail
 
 
-def test_health_가_없는_cli_는_실행파일_존재를_본다():
+def test_cli_without_health_checks_executable_existence():
     assert check_source(_src(access=f"{PY} --version")).status == "ok"
     assert check_source(_src(access="no-such-cli-zzz run")).status == "fail"
 
 
-def test_내장_도구는_skip_이고_실패가_아니다():
+def test_a_built_in_tool_is_skip_not_failure():
     r = check_source(_src(access="builtin:WebSearch,WebFetch"))
     assert r.status == "skip"
 
 
-def test_꺼진_소스는_점검하지_않는다():
+def test_a_disabled_source_is_not_inspected():
     r = check_source(_src(enabled="false", health="false"))
     assert r.status == "skip" and "enabled" in r.detail
 
 
 
-def test_점검은_실패가_있으면_exit_1(tmp_path):
+def test_the_review_exits_1_when_there_is_a_failure(tmp_path):
     _put(tmp_path / "sources", "web", _text())
     _put(tmp_path / "sources", "ghost", _text(name="ghost", access=str(tmp_path / "없는경로")))
     rows, code = run_check(tmp_path)
@@ -170,7 +170,7 @@ def test_점검은_실패가_있으면_exit_1(tmp_path):
     assert by[("source", "ghost")].status == "fail"
 
 
-def test_점검은_모두_ok_또는_skip_이면_exit_0(tmp_path):
+def test_the_review_exits_0_when_all_are_ok_or_skip(tmp_path):
     _put(tmp_path / "sources", "web", _text())
     (tmp_path / "d").mkdir()
     _put(tmp_path / "sources", "d", _text(name="d", access=str(tmp_path / "d")))
@@ -178,18 +178,18 @@ def test_점검은_모두_ok_또는_skip_이면_exit_0(tmp_path):
     assert code == 0
 
 
-def test_거부된_항목도_exit_1_이고_행으로_남는다(tmp_path):
+def test_rejected_item_is_also_exit_1_and_stays_as_row(tmp_path):
     _put(tmp_path / "sources", "bad", _text(name="bad", kind="x"))
     rows, code = run_check(tmp_path)
     assert code == 1 and rows[0].status == "reject"
 
 
-def test_루트가_없으면_exit_1(tmp_path):
+def test_without_a_root_it_is_exit_1(tmp_path):
     rows, code = run_check(tmp_path / "없음")
     assert code == 1 and rows[0].status == "fail"
 
 
-def test_workflows_디렉터리가_있으면_함께_점검한다(tmp_path):
+def test_checks_together_when_a_workflows_directory_exists(tmp_path):
     _put(tmp_path / "sources", "web", _text())
     wf = tmp_path / "workflows" / "w"
     wf.mkdir(parents=True)
@@ -206,7 +206,7 @@ def test_workflows_디렉터리가_있으면_함께_점검한다(tmp_path):
     assert code == 1
 
 
-def test_main_은_표를_출력하고_종료코드를_돌려준다(tmp_path, capsys):
+def test_main_prints_the_table_and_returns_the_exit_code(tmp_path, capsys):
     from slack_cli_agent.registry.__main__ import main
 
     _put(tmp_path / "sources", "ghost", _text(name="ghost", access=str(tmp_path / "없음")))

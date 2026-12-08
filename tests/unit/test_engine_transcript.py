@@ -30,19 +30,19 @@ def _write_jsonl(path: Path, lines: list[dict]) -> None:
     )
 
 
-class TestClaudeTranscriptReader경로:
-    def test_workdir_슬러그로_경로를_만든다(self, tmp_path: Path) -> None:
+class TestClaudeTranscriptReaderPath:
+    def test_builds_the_path_from_the_workdir_slug(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/Users/x/proj.name"), home=tmp_path)
         path = reader.transcript_path("세션1")
         assert path == tmp_path / ".claude" / "projects" / "-Users-x-proj-name" / "세션1.jsonl"
 
-    def test_파일이_없으면_빈_목록이다(self, tmp_path: Path) -> None:
+    def test_missing_file_gives_empty_list(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         assert reader.read("없는세션") == []
 
 
-class TestClaudeTranscriptReader읽기:
-    def test_tool_use와_text를_이벤트로_읽는다(self, tmp_path: Path) -> None:
+class TestClaudeTranscriptReaderReading:
+    def test_reads_tool_use_and_text_as_events(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s1")
         _write_jsonl(path, [
@@ -70,7 +70,7 @@ class TestClaudeTranscriptReader읽기:
                              brief="", output_tokens=None),
         ]
 
-    def test_시각을_못읽는_줄은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_skips_line_whose_time_cannot_be_read(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s2")
         _write_jsonl(path, [
@@ -80,7 +80,7 @@ class TestClaudeTranscriptReader읽기:
         events = reader.read("s2")
         assert len(events) == 1
 
-    def test_깨진_json_줄은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_broken_json_lines_are_skipped(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s3")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,7 +93,7 @@ class TestClaudeTranscriptReader읽기:
         events = reader.read("s3")
         assert len(events) == 1
 
-    def test_시각순으로_정렬한다(self, tmp_path: Path) -> None:
+    def test_sorts_in_time_order(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s4")
         _write_jsonl(path, [
@@ -103,7 +103,7 @@ class TestClaudeTranscriptReader읽기:
         events = reader.read("s4")
         assert [e.ts for e in events] == sorted(e.ts for e in events)
 
-    def test_캐시_사용량과_요청id를_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_cache_usage_and_request_id(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s5")
         _write_jsonl(path, [
@@ -127,7 +127,7 @@ class TestClaudeTranscriptReader읽기:
         assert events[0].cache_read_tokens == 50
         assert events[0].request_id == "req-1"
 
-    def test_사용량이나_요청id가_없으면_None이다(self, tmp_path: Path) -> None:
+    def test_none_if_no_usage_or_request_id(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s6")
         _write_jsonl(path, [
@@ -139,13 +139,13 @@ class TestClaudeTranscriptReader읽기:
         assert events[0].request_id is None
 
 
-class TestClaudeTranscriptReader입력토큰:
+class TestClaudeTranscriptReaderInputTokens:
     """input_tokens must be read: context size is the sum of input, cache_creation,
     cache_read and output tokens of the last assistant turn, so omitting it
     undercounts.
     """
 
-    def test_usage의_input_tokens를_담는다(self, tmp_path: Path) -> None:
+    def test_carries_input_tokens_of_usage(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_jsonl(reader.transcript_path("s1"), [
             {
@@ -165,7 +165,7 @@ class TestClaudeTranscriptReader입력토큰:
         event = reader.read("s1")[0]
         assert event.input_tokens == 11
 
-    def test_usage가_없으면_input_tokens는_None이다(self, tmp_path: Path) -> None:
+    def test_without_usage_input_tokens_is_none(self, tmp_path: Path) -> None:
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_jsonl(reader.transcript_path("s1"), [
             {
@@ -177,7 +177,7 @@ class TestClaudeTranscriptReader입력토큰:
         assert reader.read("s1")[0].input_tokens is None
 
 
-class 남의리더(SessionTranscriptReader):
+class others_reader(SessionTranscriptReader):
     """Current shape of an externally registered reader: takes workdir, home and spec."""
 
     def __init__(self, workdir: Path, home: Path | None = None, spec: EngineSpec | None = None) -> None:
@@ -189,16 +189,16 @@ class 남의리더(SessionTranscriptReader):
         return []
 
 
-class Test기록리더선택:
+class TestTranscriptReaderSelection:
     """Transcript format differs per engine, so the reader is chosen by engine name.
     A codex profile must not search Claude transcript paths.
     """
 
-    def test_claude_는_claude_리더를_준다(self, tmp_path: Path) -> None:
+    def test_claude_gives_claude_reader(self, tmp_path: Path) -> None:
         reader = TranscriptReaderRegistry().create("claude", tmp_path)
         assert isinstance(reader, ClaudeTranscriptReader)
 
-    def test_codex_는_claude_기록이_있어도_안_읽는다(self, tmp_path: Path) -> None:
+    def test_codex_does_not_read_even_with_claude_record(self, tmp_path: Path) -> None:
         """An empty result alone does not show codex was skipped (the Claude reader also
         returns an empty list without a file), so a real transcript is created and compared.
         """
@@ -221,29 +221,29 @@ class Test기록리더선택:
 
         assert registry.create("codex", workdir, home=home).read("S1") == []
 
-    def test_모르는_엔진도_빈_기록을_준다(self, tmp_path: Path) -> None:
+    def test_an_unknown_engine_also_gives_an_empty_record(self, tmp_path: Path) -> None:
         """Must not raise: a failed breakdown must not break handling of a request that already finished."""
         reader = TranscriptReaderRegistry().create("남의엔진", tmp_path)
         assert reader.read("어떤세션") == []
 
-    def test_등록을_열어_둔다(self, tmp_path: Path) -> None:
+    def test_leaves_the_registration_open(self, tmp_path: Path) -> None:
         registry = TranscriptReaderRegistry()
-        registry.register("남의엔진", 남의리더)
-        assert isinstance(registry.create("남의엔진", tmp_path), 남의리더)
+        registry.register("남의엔진", others_reader)
+        assert isinstance(registry.create("남의엔진", tmp_path), others_reader)
 
-    def test_spec_을_받는_factory에_spec이_그대로_전달된다(self, tmp_path: Path) -> None:
+    def test_spec_is_passed_as_is_to_a_factory_that_receives_spec(self, tmp_path: Path) -> None:
         registry = TranscriptReaderRegistry()
-        registry.register("남의엔진", 남의리더)
+        registry.register("남의엔진", others_reader)
         spec = EngineSpec.from_dict({"type": "남의엔진", "binary": "x", "model": "m"})
         reader = registry.create("남의엔진", tmp_path, spec=spec)
-        assert isinstance(reader, 남의리더)
+        assert isinstance(reader, others_reader)
         assert reader.spec is spec
 
-    def test_spec_이전의_두_인자_factory도_그대로_동작한다(self) -> None:
+    def test_two_argument_factory_from_before_spec_also_works_as_is(self) -> None:
         """Always passing a third argument would make old-shape factories registered
         externally fail with TypeError at request time, so they are wrapped on registration.
         """
-        class 옛리더(SessionTranscriptReader):
+        class old_reader(SessionTranscriptReader):
             def __init__(self, workdir: Path, home: Path | None = None) -> None:
                 self.workdir = workdir
 
@@ -251,11 +251,11 @@ class Test기록리더선택:
                 return []
 
         registry = TranscriptReaderRegistry()
-        registry.register("옛엔진", 옛리더)
+        registry.register("옛엔진", old_reader)
         spec = EngineSpec.from_dict({"type": "옛엔진", "binary": "x", "model": "m"})
-        assert isinstance(registry.create("옛엔진", Path("/w"), spec=spec), 옛리더)
+        assert isinstance(registry.create("옛엔진", Path("/w"), spec=spec), old_reader)
 
-    def test_spec_은_위치인자로_못_넘긴다(self) -> None:
+    def test_spec_cannot_be_passed_positionally(self) -> None:
         """Passed positionally it is confused with the home slot and silently dropped, so
         an isolated profile would see the default home.
         """
@@ -264,10 +264,10 @@ class Test기록리더선택:
         with pytest.raises(TypeError):
             registry.create("claude", Path("/w"), None, spec)  # type: ignore[misc]
 
-    def test_등록소끼리_서로_영향이_없다(self, tmp_path: Path) -> None:
+    def test_registries_do_not_affect_each_other(self, tmp_path: Path) -> None:
         first = TranscriptReaderRegistry()
-        first.register("남의엔진", 남의리더)
-        assert not isinstance(TranscriptReaderRegistry().create("남의엔진", tmp_path), 남의리더)
+        first.register("남의엔진", others_reader)
+        assert not isinstance(TranscriptReaderRegistry().create("남의엔진", tmp_path), others_reader)
 
 
 def _write_codex_rollout(home: Path, session_id: str, lines: list[dict]) -> Path:
@@ -286,34 +286,34 @@ def _write_codex_rollout_at(sessions_root: Path, session_id: str, lines: list[di
     return path
 
 
-class TestCodexTranscriptReader경로:
-    def test_세션id_접미사로_회전본을_찾는다(self, tmp_path: Path) -> None:
+class TestCodexTranscriptReaderPath:
+    def test_finds_rotated_copy_by_session_id_suffix(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         expected = _write_codex_rollout(tmp_path, "세션1", [
             {"timestamp": "2026-09-16T00:47:42Z", "type": "session_meta", "payload": {"session_id": "세션1"}},
         ])
         assert reader.find_transcript_path("세션1") == expected
 
-    def test_회전본이_없으면_None이다(self, tmp_path: Path) -> None:
+    def test_none_when_there_is_no_rotated_copy(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         (tmp_path / ".codex" / "sessions").mkdir(parents=True)
         assert reader.find_transcript_path("없는세션") is None
 
-    def test_codex_디렉터리_자체가_없으면_None이다(self, tmp_path: Path) -> None:
+    def test_none_when_codex_directory_itself_absent(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         assert reader.find_transcript_path("아무거나") is None
 
-    def test_read_파일이_없으면_빈_목록이다(self, tmp_path: Path) -> None:
+    def test_missing_read_file_gives_an_empty_list(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         assert reader.read("없는세션") == []
 
 
-class TestCodexTranscriptReader읽기:
+class TestCodexTranscriptReaderReading:
     """Fixture shaped like real codex rollout files (originator codex_exec), with
     sensitive prompt and reasoning content removed.
     """
 
-    def test_message를_text로_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_message_as_text(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s1", [
             {
@@ -339,7 +339,7 @@ class TestCodexTranscriptReader읽기:
             ("assistant", "text", ""),
         ]
 
-    def test_reasoning을_thinking으로_assistant_귀속으로_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_reasoning_as_thinking_with_assistant_attribution(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s2", [
             {
@@ -353,7 +353,7 @@ class TestCodexTranscriptReader읽기:
         assert events[0].role == "assistant"
         assert events[0].kind == "thinking"
 
-    def test_custom_tool_call과_결과를_tool_use_tool_result로_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_custom_tool_call_and_result_as_tool_use_tool_result(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s3", [
             {
@@ -377,7 +377,7 @@ class TestCodexTranscriptReader읽기:
         assert events[1].role == "user"
         assert events[1].kind == "tool_result"
 
-    def test_function_call과_결과를_tool_use_tool_result로_읽는다(self, tmp_path: Path) -> None:
+    def test_reads_function_call_and_result_as_tool_use_tool_result(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s4", [
             {
@@ -397,7 +397,7 @@ class TestCodexTranscriptReader읽기:
         assert events[0].brief.startswith("mcp__codex_app.list_threads")
         assert events[1].kind == "tool_result"
 
-    def test_token_usage_record가_직전_이벤트에_병합된다(self, tmp_path: Path) -> None:
+    def test_token_usage_record_is_merged_into_the_previous_event(self, tmp_path: Path) -> None:
         """Pins cache_write_input_tokens to a non-zero value: with 0, a wrong mapping that
         leaves the old None could not be told apart.
         """
@@ -431,7 +431,7 @@ class TestCodexTranscriptReader읽기:
         assert event.output_tokens == 494
         assert event.request_id == "resp_1"
 
-    def test_시각_역순으로_기록된_사용량도_올바른_이벤트에_붙는다(self, tmp_path: Path) -> None:
+    def test_usage_recorded_in_reverse_time_order_attaches_to_correct_event(self, tmp_path: Path) -> None:
         """Merging follows file order (the previous event). When that differs from time
         order, sorting after the merge attaches usage to the wrong event. In this file,
         A (ts=0) and B (ts=20) are followed by a usage record (ts=10) that belongs right after A.
@@ -462,7 +462,7 @@ class TestCodexTranscriptReader읽기:
         assert b_event.request_id is None
         assert b_event.output_tokens is None
 
-    def test_직전_이벤트가_없으면_사용량은_버려진다(self, tmp_path: Path) -> None:
+    def test_without_a_previous_event_the_usage_is_discarded(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s6", [
             {
@@ -473,14 +473,14 @@ class TestCodexTranscriptReader읽기:
         ])
         assert reader.read("s6") == []
 
-    def test_알수없는_response_item_타입은_건너뛴다(self, tmp_path: Path) -> None:
+    def test_unknown_response_item_type_is_skipped(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s7", [
             {"timestamp": "2026-09-15T15:47:53.212Z", "type": "response_item", "payload": {"type": "웃긴타입"}},
         ])
         assert reader.read("s7") == []
 
-    def test_event_msg와_world_state는_무시한다(self, tmp_path: Path) -> None:
+    def test_event_msg_and_world_state_ignored(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s8", [
             {"timestamp": "2026-09-15T15:47:42.999Z", "type": "event_msg",
@@ -492,7 +492,7 @@ class TestCodexTranscriptReader읽기:
         events = reader.read("s8")
         assert len(events) == 1
 
-    def test_시각순으로_정렬한다(self, tmp_path: Path) -> None:
+    def test_sorts_in_time_order(self, tmp_path: Path) -> None:
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s9", [
             {"timestamp": "2026-09-15T15:47:50.000Z", "type": "response_item",
@@ -504,20 +504,20 @@ class TestCodexTranscriptReader읽기:
         assert [e.ts for e in events] == sorted(e.ts for e in events)
 
 
-class Test기록리더선택_codex:
-    def test_codex_는_이제_CodexTranscriptReader_다(self, tmp_path: Path) -> None:
+class TestTranscriptReaderSelectionCodex:
+    def test_codex_is_now_codex_transcript_reader(self, tmp_path: Path) -> None:
         reader = TranscriptReaderRegistry().create("codex", tmp_path)
         assert isinstance(reader, CodexTranscriptReader)
 
 
-class TestCodexHome격리:
+class TestCodexHomeIsolation:
     """For codex profiles EngineSpec.home_dir is CODEX_HOME itself
     (CodexEnvironmentPolicy in engine/environment.py). It replaces ~/.codex rather
     than nesting under it, so a reader looking at <home>/.codex/sessions would never
     find a transcript in an isolated profile.
     """
 
-    def test_codex_home이_설정되면_그_자리의_sessions를_본다(self, tmp_path: Path) -> None:
+    def test_codex_home_set_views_sessions_at_that_slot(self, tmp_path: Path) -> None:
         from slack_cli_agent.config.profile import EngineSpec
 
         real_home = tmp_path / "real-home"
@@ -537,7 +537,7 @@ class TestCodexHome격리:
         assert isinstance(reader, CodexTranscriptReader)
         assert reader.find_transcript_path("격리세션") == expected
 
-    def test_codex_home이_없으면_기존대로_home_아래_codex를_본다(self, tmp_path: Path) -> None:
+    def test_without_codex_home_views_codex_under_home_as_existing(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         expected = _write_codex_rollout(home, "구프로필세션", [
             {"timestamp": "2026-09-16T00:00:00Z", "type": "session_meta", "payload": {}},
@@ -548,13 +548,13 @@ class TestCodexHome격리:
         assert reader.find_transcript_path("구프로필세션") == expected
 
 
-class TestClaude스펙_home_dir_전달:
+class TestClaudeSpecHomeDirPassing:
     """HOME_ENV_VAR of ClaudeEnvironmentPolicy is HOME itself, so spec.home_dir is the
     $HOME the process really used. If the registry did not receive the spec, the
     reader would see the real user home.
     """
 
-    def test_claude_스펙의_home_dir을_우선한다(self, tmp_path: Path) -> None:
+    def test_claude_spec_home_dir_takes_priority(self, tmp_path: Path) -> None:
         from slack_cli_agent.config.profile import EngineSpec
 
         bot_home = tmp_path / "bot-home"
@@ -567,19 +567,19 @@ class TestClaude스펙_home_dir_전달:
             bot_home / ".claude" / "projects" / "-w" / "s1.jsonl"
         )
 
-    def test_스펙이_없으면_전달된_home을_그대로_쓴다(self, tmp_path: Path) -> None:
+    def test_uses_passed_home_as_is_without_spec(self, tmp_path: Path) -> None:
         registry = TranscriptReaderRegistry()
         reader = registry.create("claude", Path("/w"), home=tmp_path, spec=None)
         assert isinstance(reader, ClaudeTranscriptReader)
         assert reader.transcript_path("s1") == tmp_path / ".claude" / "projects" / "-w" / "s1.jsonl"
 
 
-class Test병합된사용량을_관찰계산이_기대대로_읽는다:
+class TestObservationCalcReadsMergedUsageAsExpected:
     """Checks the merged usage from the consumer side: the values detect_retries() and
     TimeBreakdownCalculator in observability.slow_report expect, not the reader's output.
     """
 
-    def test_병합된_usage로_재시도를_감지한다(self, tmp_path: Path) -> None:
+    def test_it_detects_a_retry_with_the_merged_usage(self, tmp_path: Path) -> None:
         from slack_cli_agent.observability.slow_report import detect_retries
 
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
@@ -603,7 +603,7 @@ class Test병합된사용량을_관찰계산이_기대대로_읽는다:
         orphan = next(iter(retries.values()))
         assert orphan == 50
 
-    def test_time_breakdown_calculator가_codex_기록에서_도구_구간을_계산한다(self, tmp_path: Path) -> None:
+    def test_time_breakdown_calculator_computes_the_tool_segment_from_the_codex_record(self, tmp_path: Path) -> None:
         from slack_cli_agent.observability.slow_report import TimeBreakdownCalculator
 
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)

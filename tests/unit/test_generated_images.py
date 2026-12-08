@@ -75,15 +75,15 @@ class FakeAudit:
         self.records.append(kw)
 
 
-class Test새그림고르기:
-    def test_이번_턴_뒤에_생긴_그림만_만든_순서로(self, tmp_path: Path) -> None:
+class TestPickingNewImage:
+    def test_only_pictures_made_after_this_turn_in_order_made(self, tmp_path: Path) -> None:
         _image(tmp_path, "th-1", "old.png", 100.0)
         b = _image(tmp_path, "th-1", "b.png", 300.0)
         a = _image(tmp_path, "th-1", "a.webp", 200.0)
         _image(tmp_path, "th-1", "note.txt", 250.0)
         assert new_generated_images(tmp_path, "th-1", 150.0) == [a, b]
 
-    def test_폴더가_없으면_빈_목록(self, tmp_path: Path) -> None:
+    def test_empty_list_when_folder_is_missing(self, tmp_path: Path) -> None:
         assert new_generated_images(tmp_path, "th-x", 0.0) == []
         assert new_generated_images(tmp_path, "", 0.0) == []
 
@@ -96,8 +96,8 @@ def _poster(tmp_path: Path, client: FakeClient, audit: FakeAudit,
     )
 
 
-class Test게시기:
-    def test_codex_턴의_새_그림을_스레드에_올린다(self, tmp_path: Path) -> None:
+class TestPoster:
+    def test_codex_turn_new_image_posted_to_thread(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
         client, audit = FakeClient(), FakeAudit()
         poster = _poster(tmp_path, client, audit)
@@ -110,13 +110,13 @@ class Test게시기:
         assert "initial_comment" not in up
         assert audit.records[0]["kind"] == IncidentKind.GENERATED_IMAGE_AUTOPOST.value
 
-    def test_올리는_도구를_불렀으면_건드리지_않는다(self, tmp_path: Path) -> None:
+    def test_if_posting_tool_was_called_does_not_touch(self, tmp_path: Path) -> None:
         _image(tmp_path, "th-1", "exec-1.png", 200.0)
         client = FakeClient()
         resp = codex("x", tools=["mermaid.image_post_from_file"])
         assert _poster(tmp_path, client, FakeAudit()).pending(150.0, [resp]) == []
 
-    def test_실패한_게시_도구는_올린_것으로_보지_않는다(self, tmp_path: Path) -> None:
+    def test_failed_post_tool_is_not_seen_as_posted(self, tmp_path: Path) -> None:
         _image(tmp_path, "th-1", "exec-1.png", 200.0)
         client = FakeClient()
         resp = EngineResponse(**{**codex("x").__dict__, "raw": {
@@ -125,39 +125,39 @@ class Test게시기:
         }})
         assert len(_poster(tmp_path, client, FakeAudit()).pending(150.0, [resp])) == 1
 
-    def test_codex_가_아닌_엔진은_건드리지_않는다(self, tmp_path: Path) -> None:
+    def test_engine_other_than_codex_untouched(self, tmp_path: Path) -> None:
         _image(tmp_path, "th-1", "exec-1.png", 200.0)
         client = FakeClient()
         resp = codex("x", engine="claude")
         assert _poster(tmp_path, client, FakeAudit()).pending(150.0, [resp]) == []
 
-    def test_업로드가_실패하면_거짓과_감사(self, tmp_path: Path) -> None:
+    def test_upload_failure_gives_false_and_audit(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
         audit = FakeAudit()
         assert _poster(tmp_path, FakeClient(fail=True), audit).upload("C1", "1.0", [f]).ok is False
         assert audit.records[0]["kind"] == IncidentKind.GENERATED_IMAGE_AUTOPOST_FAILED.value
 
 
-class Test공유대기:
+class TestSharedWait:
     """Right after the completion response the file message is not in the thread yet.
     Wait until the share shows and return its ts so the answer lands in the same message.
     """
 
-    def test_공유가_늦게_보이면_기다렸다가_ts_를_돌려준다(self, tmp_path: Path) -> None:
+    def test_late_visible_share_waits_then_returns_ts(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
         client, sleeps = FakeClient(shared_after=3), []
         res = _poster(tmp_path, client, FakeAudit(), sleeps).upload("C1", "1.0", [f])
         assert res == ImageUpload(ok=True, ts="1700000002.000200")
         assert client.info_calls == 3 and len(sleeps) == 2
 
-    def test_끝내_공유가_없으면_ts_없이_성공(self, tmp_path: Path) -> None:
+    def test_succeeds_without_ts_if_there_is_no_share_after_all(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
         client = FakeClient(shared_after=None)
         res = _poster(tmp_path, client, FakeAudit()).upload("C1", "1.0", [f])
         assert res == ImageUpload(ok=True, ts=None)
         assert client.info_calls == 10
 
-    def test_다른_스레드_공유는_고르지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_pick_a_share_from_another_thread(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
 
         class Elsewhere(FakeClient):
@@ -172,7 +172,7 @@ class Test공유대기:
         assert res == ImageUpload(ok=True, ts=None)
 
 
-class Fake게시기:
+class FakePoster:
     def __init__(self, images: list[Path], ok: bool = True) -> None:
         self.images = images
         self.ok = ok
@@ -188,7 +188,7 @@ class Fake게시기:
         return ImageUpload(ok=self.ok, ts="1700000002.000200" if self.ok else None)
 
 
-class 빈스레드Client:
+class empty_thread_client:
 
     def __init__(self) -> None:
         self.replies_calls = 0
@@ -198,8 +198,8 @@ class 빈스레드Client:
         return {"messages": [{"ts": "1700000001.000100", "text": "질문"}]}
 
 
-def _merger(updates: list[tuple]) -> tuple[SlackToolPostMerger, 빈스레드Client]:
-    client = 빈스레드Client()
+def _merger(updates: list[tuple]) -> tuple[SlackToolPostMerger, empty_thread_client]:
+    client = empty_thread_client()
     merger = SlackToolPostMerger(
         client, is_self=lambda _m: True,
         update=lambda channel, ts, body, rich: updates.append((channel, ts, body)),
@@ -207,18 +207,18 @@ def _merger(updates: list[tuple]) -> tuple[SlackToolPostMerger, 빈스레드Clie
     return merger, client
 
 
-class Test파이프라인:
-    def test_올린_뒤_답은_평소_경로로_나간다(self) -> None:
-        poster = Fake게시기([Path("/x/a.png")])
+class TestPipeline:
+    def test_response_after_posting_goes_via_usual_path(self) -> None:
+        poster = FakePoster([Path("/x/a.png")])
         pipeline, parts = build_pipeline(responses=[codex("방 이미지예요")], generated_images=poster)
         pipeline.handle(make_ctx(channel="C1", thread_ts="1700000001.000100"))
         assert poster.uploads == [("C1", "1700000001.000100", [Path("/x/a.png")])]
         assert parts["publisher"].posted[-1]["text"] == "방 이미지예요"
 
-    def test_스레드에_아직_없어도_답은_올린_그림_메시지에_들어간다(self) -> None:
+    def test_answer_enters_uploaded_image_message_even_if_not_yet_in_thread(self) -> None:
         updates: list[tuple] = []
         merger, client = _merger(updates)
-        poster = Fake게시기([Path("/x/a.png")])
+        poster = FakePoster([Path("/x/a.png")])
         pipeline, parts = build_pipeline(responses=[codex("방 이미지예요")],
                                          generated_images=poster, tool_post_merger=merger)
         outcome = pipeline.handle(make_ctx(channel="C1", thread_ts="1700000001.000100"))
@@ -230,8 +230,8 @@ class Test파이프라인:
         assert rec["answer_ts"] == "1700000002.000200"
         assert rec["answer_parts"] == ["1700000002.000200"]
 
-    def test_공유_ts_를_모르면_스레드를_읽어_합친다(self) -> None:
-        class TsUnknown(Fake게시기):
+    def test_unknown_shared_ts_reads_thread_and_merges(self) -> None:
+        class TsUnknown(FakePoster):
             def upload(self, channel, thread_ts, images):
                 super().upload(channel, thread_ts, images)
                 return ImageUpload(ok=True, ts=None)
@@ -245,15 +245,15 @@ class Test파이프라인:
         assert client.replies_calls == 1
         assert parts["publisher"].posted[-1]["text"] == "답"
 
-    def test_침묵한_턴도_그림은_올린다(self) -> None:
-        poster = Fake게시기([Path("/x/a.png")])
+    def test_silent_turn_also_posts_the_picture(self) -> None:
+        poster = FakePoster([Path("/x/a.png")])
         pipeline, parts = build_pipeline(responses=[codex("[[침묵]]")], generated_images=poster)
         outcome = pipeline.handle(make_ctx(channel="C1", thread_ts="1700000001.000100"))
         assert outcome.silent is True
         assert poster.uploads == [("C1", "1700000001.000100", [Path("/x/a.png")])]
         assert parts["publisher"].posted == []
 
-    def test_렌더_회수_재실행이_올린_것도_게시로_본다(self, tmp_path: Path) -> None:
+    def test_a_render_retrieval_rerun_upload_counts_as_a_post(self, tmp_path: Path) -> None:
         _image(tmp_path, "th-1", "exec-1.png", 2000.0)
         client = FakeClient()
         poster = _poster(tmp_path, client, FakeAudit())
@@ -268,27 +268,27 @@ class Test파이프라인:
         pipeline.handle(make_ctx())
         assert client.uploads == []
 
-    def test_업로드에_실패하면_본문에_사실을_덧붙인다(self) -> None:
+    def test_upload_failure_appends_the_fact_to_body(self) -> None:
         pipeline, parts = build_pipeline(responses=[codex("방 이미지예요")],
-                                         generated_images=Fake게시기([Path("/x/a.png")], ok=False))
+                                         generated_images=FakePoster([Path("/x/a.png")], ok=False))
         pipeline.handle(make_ctx())
         posted = parts["publisher"].posted[-1]["text"]
         assert posted.startswith("방 이미지예요")
         assert posted.endswith(NOTICE_IMAGE_UPLOAD_FAILED)
 
-    def test_새_그림이_없으면_본문_그대로(self) -> None:
-        poster = Fake게시기([])
+    def test_body_as_is_if_no_new_picture(self) -> None:
+        poster = FakePoster([])
         pipeline, parts = build_pipeline(responses=[codex("답")], generated_images=poster)
         pipeline.handle(make_ctx())
         assert poster.uploads == []
         assert parts["publisher"].posted[-1]["text"] == "답"
 
-    def test_물음이_지워졌으면_올리지_않는다(self) -> None:
+    def test_if_the_question_was_erased_it_does_not_post(self) -> None:
         class Gone:
             def alive(self, channel, ts):
                 return False
 
-        poster = Fake게시기([Path("/x/a.png")])
+        poster = FakePoster([Path("/x/a.png")])
         pipeline, _ = build_pipeline(responses=[codex("답")], generated_images=poster,
                                      origin_alive=Gone())
         pipeline.handle(make_ctx())

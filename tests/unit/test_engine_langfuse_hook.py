@@ -19,11 +19,11 @@ from slack_cli_agent.engine.claude_settings import merge_settings
 
 
 @pytest.fixture(autouse=True)
-def _경고_기록_초기화() -> None:
+def _reset_warning_record() -> None:
     claude_module._LANGFUSE_WARNED.clear()
 
 
-def _훅_명령(settings: dict[str, Any], event: str) -> list[str]:
+def _hook_command(settings: dict[str, Any], event: str) -> list[str]:
     return [
         h["command"]
         for entry in settings.get("hooks", {}).get(event, [])
@@ -32,7 +32,7 @@ def _훅_명령(settings: dict[str, Any], event: str) -> list[str]:
     ]
 
 
-def _엔진(
+def _engine(
     tmp_path: Path, langfuse_hook: str = "", base: dict[str, Any] | None = None
 ) -> ClaudeEngine:
     profile = claude_profile(tmp_path)
@@ -43,59 +43,59 @@ def _엔진(
     return ClaudeEngine(profile, runtime)
 
 
-def _조각(engine: ClaudeEngine) -> dict[str, Any]:
+def _fragment(engine: ClaudeEngine) -> dict[str, Any]:
     return engine._settings_value(request())
 
 
-def _훅_파일(tmp_path: Path) -> Path:
-    훅 = tmp_path / "hook.sh"
-    훅.write_text("#!/bin/sh\n")
-    return 훅
+def _hook_file(tmp_path: Path) -> Path:
+    hook_config = tmp_path / "hook.sh"
+    hook_config.write_text("#!/bin/sh\n")
+    return hook_config
 
 
-def test_기본값은_빈_문자열이다() -> None:
+def test_default_value_is_empty_string() -> None:
     assert RuntimeSettings().langfuse_hook == ""
 
 
-def test_꺼짐이면_조각이_현재_출력과_같다(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_when_off_the_fragment_equals_the_current_output(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     base = {"permissions": {"deny": ["공통"]}}
-    기대 = merge_settings(base, guard_hook_settings(), NO_ATTRIBUTION_SETTINGS)
+    expected = merge_settings(base, guard_hook_settings(), NO_ATTRIBUTION_SETTINGS)
     with caplog.at_level(logging.WARNING):
-        assert _조각(_엔진(tmp_path, base=base)) == 기대
+        assert _fragment(_engine(tmp_path, base=base)) == expected
     assert not [r for r in caplog.records if "langfuse_hook" in r.getMessage()]
 
 
-def test_켜짐과_파일_있음이면_Stop과_SessionEnd에_한_번씩(tmp_path: Path) -> None:
-    훅 = _훅_파일(tmp_path)
-    조각 = _조각(_엔진(tmp_path, str(훅)))
-    assert _훅_명령(조각, "Stop").count(str(훅)) == 1
-    assert _훅_명령(조각, "SessionEnd") == [str(훅)]
+def test_on_and_file_present_gives_stop_and_sessionend_once_each(tmp_path: Path) -> None:
+    hook_config = _hook_file(tmp_path)
+    fragment = _fragment(_engine(tmp_path, str(hook_config)))
+    assert _hook_command(fragment, "Stop").count(str(hook_config)) == 1
+    assert _hook_command(fragment, "SessionEnd") == [str(hook_config)]
 
 
-def test_켜짐인데_파일이_없으면_훅이_없고_경고는_한_번(
+def test_on_but_file_missing_gives_no_hook_and_one_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    없는경로 = str(tmp_path / "없음.sh")
-    engine = _엔진(tmp_path, 없는경로)
+    missing_path = str(tmp_path / "없음.sh")
+    engine = _engine(tmp_path, missing_path)
     with caplog.at_level(logging.WARNING):
         for _ in range(3):
-            조각 = _조각(engine)
-    assert 없는경로 not in json.dumps(조각)
-    경고 = [r for r in caplog.records if "langfuse_hook" in r.getMessage()]
-    assert len(경고) == 1
+            fragment = _fragment(engine)
+    assert missing_path not in json.dumps(fragment)
+    warning = [r for r in caplog.records if "langfuse_hook" in r.getMessage()]
+    assert len(warning) == 1
 
 
-def test_운영_settings에_이미_있으면_다시_붙이지_않는다(tmp_path: Path) -> None:
-    훅 = _훅_파일(tmp_path)
-    항목 = [{"hooks": [{"type": "command", "command": str(훅), "timeout": 60}]}]
-    base = {"hooks": {"Stop": 항목, "SessionEnd": 항목}}
-    조각 = _조각(_엔진(tmp_path, str(훅), base))
-    assert _훅_명령(조각, "Stop").count(str(훅)) == 1
-    assert _훅_명령(조각, "SessionEnd").count(str(훅)) == 1
+def test_not_attached_again_if_already_in_ops_settings(tmp_path: Path) -> None:
+    hook_config = _hook_file(tmp_path)
+    item = [{"hooks": [{"type": "command", "command": str(hook_config), "timeout": 60}]}]
+    base = {"hooks": {"Stop": item, "SessionEnd": item}}
+    fragment = _fragment(_engine(tmp_path, str(hook_config), base))
+    assert _hook_command(fragment, "Stop").count(str(hook_config)) == 1
+    assert _hook_command(fragment, "SessionEnd").count(str(hook_config)) == 1
 
 
-def test_물결표_경로는_홈으로_풀린다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_tilde_path_resolves_to_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    훅 = _훅_파일(tmp_path)
-    조각 = _조각(_엔진(tmp_path, "~/hook.sh"))
-    assert _훅_명령(조각, "Stop").count(str(훅)) == 1
+    hook_config = _hook_file(tmp_path)
+    fragment = _fragment(_engine(tmp_path, "~/hook.sh"))
+    assert _hook_command(fragment, "Stop").count(str(hook_config)) == 1

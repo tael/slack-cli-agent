@@ -20,27 +20,27 @@ from slack_cli_agent.slack.identity import SlackBotIdentity
 
 
 class TestDeduplicationTracker:
-    def test_처음_보는_조합은_False_다(self) -> None:
+    def test_a_first_seen_combination_is_false(self) -> None:
         from slack_cli_agent.reliability.dedup import DeduplicationTracker
 
         tracker = DeduplicationTracker()
         assert tracker.already_seen_event("C1", "1.1") is False
 
-    def test_같은_조합을_다시_보면_True_다(self) -> None:
+    def test_seeing_same_combination_again_is_true(self) -> None:
         from slack_cli_agent.reliability.dedup import DeduplicationTracker
 
         tracker = DeduplicationTracker()
         tracker.already_seen_event("C1", "1.1")
         assert tracker.already_seen_event("C1", "1.1") is True
 
-    def test_채널이_다르면_같은_ts_도_별개다(self) -> None:
+    def test_same_ts_in_different_channels_is_distinct(self) -> None:
         from slack_cli_agent.reliability.dedup import DeduplicationTracker
 
         tracker = DeduplicationTracker()
         tracker.already_seen_event("C1", "1.1")
         assert tracker.already_seen_event("C2", "1.1") is False
 
-    def test_상한을_넘기면_통째로_비운다(self) -> None:
+    def test_empties_whole_if_upper_bound_exceeded(self) -> None:
         from slack_cli_agent.reliability.dedup import DeduplicationTracker
 
         tracker = DeduplicationTracker(max_entries=2)
@@ -53,13 +53,13 @@ class TestDeduplicationTracker:
 
 
 class TestReactionsOn:
-    def test_리액션_이름_집합을_돌려준다(self) -> None:
+    def test_it_returns_the_reaction_name_set(self) -> None:
         from slack_cli_agent.reliability.catchup import reactions_on
 
         msg = {"reactions": [{"name": "white_check_mark"}, {"name": "eyes"}]}
         assert reactions_on(msg) == {"eyes", "white_check_mark"}
 
-    def test_리액션이_없으면_빈_집합이다(self) -> None:
+    def test_without_reactions_it_is_an_empty_set(self) -> None:
         from slack_cli_agent.reliability.catchup import reactions_on
 
         assert reactions_on({}) == set()
@@ -77,7 +77,7 @@ class TestAlreadyHandled:
             ([], False),
         ],
     )
-    def test_판정_결과(self, reactions: list[dict], expected: bool) -> None:
+    def test_verdict_result(self, reactions: list[dict], expected: bool) -> None:
         from slack_cli_agent.reliability.catchup import already_handled
 
         assert already_handled({"reactions": reactions}) is expected
@@ -90,7 +90,7 @@ class TestUnanswered:
     def _is_self(msg: Mapping[str, Any]) -> bool:
         return msg.get("bot_id") == "B123"
 
-    def test_뒤_요청의_답이_앞_요청을_묻지_않는다(self) -> None:
+    def test_the_response_of_a_later_request_does_not_bury_an_earlier_request(self) -> None:
         from slack_cli_agent.reliability.catchup import unanswered
 
         thread = [
@@ -102,7 +102,7 @@ class TestUnanswered:
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["110.0"]
 
-    def test_안내문은_답으로_세지_않는다(self) -> None:
+    def test_guidance_text_is_not_counted_as_a_response(self) -> None:
         from slack_cli_agent.reliability.catchup import unanswered
 
         thread = [
@@ -119,7 +119,7 @@ class TestUnanswered:
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=notices.is_notice)
         assert [m["ts"] for m in result] == ["200.0"]
 
-    def test_연속된_봇_글은_하나로_본다(self) -> None:
+    def test_consecutive_bot_posts_are_seen_as_one(self) -> None:
         from slack_cli_agent.reliability.catchup import unanswered
 
         thread = [
@@ -132,7 +132,7 @@ class TestUnanswered:
         result = unanswered(thread, asked, is_self=self._is_self, is_notice=lambda t: False)
         assert [m["ts"] for m in result] == ["310.0"]
 
-    def test_다른_봇의_말은_흐름을_끊지_않는다(self) -> None:
+    def test_another_bots_words_do_not_break_the_flow(self) -> None:
         from slack_cli_agent.reliability.catchup import unanswered
 
         thread = [
@@ -190,7 +190,7 @@ def make_service(
 
 
 class TestFindMissed:
-    def test_기록을_못_읽으면_판정_불가다(self) -> None:
+    def test_verdict_impossible_when_record_cannot_be_read(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         service = make_service(history)
 
@@ -198,7 +198,7 @@ class TestFindMissed:
 
         assert outcome.kind is OutcomeKind.UNKNOWN
 
-    def test_멘션된_말_중_답_없는_것을_찾는다(self) -> None:
+    def test_it_finds_the_mentioned_utterances_with_no_answer(self) -> None:
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -216,7 +216,7 @@ class TestFindMissed:
         assert missed[0].channel == "C1"
         assert missed[0].thread_ts == "99000.0"
 
-    def test_파일을_붙여_부른_말도_찾는다(self) -> None:
+    def test_speech_calling_with_file_attached_is_also_found(self) -> None:
         """Slack tags file uploads with a subtype, so filtering on subtype would drop a real mention."""
         history = FakeHistoryReader(
             history={
@@ -231,7 +231,7 @@ class TestFindMissed:
 
         assert [m.ts for m in outcome.value()] == ["99000.0"]
 
-    def test_붙은_파일을_그대로_싣는다(self) -> None:
+    def test_includes_attached_file_as_is(self) -> None:
         """Without this, requests recovered by catchup reach the engine with no attachments."""
         history = FakeHistoryReader(
             history={
@@ -252,7 +252,7 @@ class TestFindMissed:
 
         assert [f.get("id") for f in missed[0].files] == ["F1"]
 
-    def test_본문_없는_부름은_안_찾는다(self) -> None:
+    def test_call_without_body_does_not_search(self) -> None:
         """Ingress asks back on an empty body instead of queueing it, so catchup must match that."""
         history = FakeHistoryReader(
             history={
@@ -265,7 +265,7 @@ class TestFindMissed:
 
         assert service.find_missed("C1", window=3600).value() == []
 
-    def test_채널_참여_알림은_안_찾는다(self) -> None:
+    def test_channel_join_notification_is_not_searched_for(self) -> None:
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -277,7 +277,7 @@ class TestFindMissed:
 
         assert service.find_missed("C1", window=3600).value() == []
 
-    def test_표시_이름이_붙은_멘션도_찾는다(self) -> None:
+    def test_finds_mentions_that_carry_a_display_name(self) -> None:
         """Slack also sends mentions as `<@U123|name>`, which a plain substring check misses."""
         history = FakeHistoryReader(
             history={
@@ -290,7 +290,7 @@ class TestFindMissed:
 
         assert [m.ts for m in service.find_missed("C1", window=3600).value()] == ["99000.0"]
 
-    def test_다른_봇을_부른_것은_안_찾는다(self) -> None:
+    def test_does_not_find_ones_that_called_another_bot(self) -> None:
         """`<@U_BOT2>` contains `U_BOT`, so a plain substring check would match it."""
         history = FakeHistoryReader(
             history={
@@ -303,7 +303,7 @@ class TestFindMissed:
 
         assert service.find_missed("C1", window=3600).value() == []
 
-    def test_봇이_낀_스레드여도_다른_참가자를_부른_말은_안_찾는다(self) -> None:
+    def test_does_not_find_words_calling_other_participant_even_in_bot_thread(self) -> None:
         """A message addressed to another participant was revived by catchup after realtime skipped it."""
         history = FakeHistoryReader(
             history={
@@ -328,10 +328,10 @@ class TestFindMissed:
 
         assert service.find_missed("C1", window=3600).value() == []
 
-    def test_신원을_모르면_판정_불가로_올린다(self) -> None:
+    def test_reports_as_unjudgeable_when_identity_unknown(self) -> None:
         """Reporting "nothing missed" when identity lookup failed would drop the window from retry."""
 
-        class 조회실패:
+        class lookup_failure:
             def auth_test(self, **kwargs):
                 raise RuntimeError("슬랙에 못 닿는다")
 
@@ -342,23 +342,23 @@ class TestFindMissed:
                 ]
             }
         )
-        service = make_service(history, identity=SlackBotIdentity(조회실패()))
+        service = make_service(history, identity=SlackBotIdentity(lookup_failure()))
 
         assert service.find_missed("C1", window=3600).kind is OutcomeKind.UNKNOWN
 
-    def test_판정_불가인_채널은_다시_볼_목록에_남는다(self) -> None:
-        class 조회실패:
+    def test_undeterminable_channel_remains_in_list_to_review_again(self) -> None:
+        class lookup_failure:
             def auth_test(self, **kwargs):
                 raise RuntimeError("슬랙에 못 닿는다")
 
         history = FakeHistoryReader(history={"C1": []})
-        service = make_service(history, identity=SlackBotIdentity(조회실패()))
+        service = make_service(history, identity=SlackBotIdentity(lookup_failure()))
 
         report = service.sweep(["C1"], window=3600)
 
         assert report.unchecked_channels == ["C1"]
 
-    def test_스레드를_끝까지_못_읽으면_판정_불가로_다시_볼_목록에_남는다(self) -> None:
+    def test_unreadable_thread_to_the_end_stays_in_review_list_as_unjudgeable(self) -> None:
         """A failed page or a page cap is not "nothing missed", or long-thread mentions never get recovered."""
         history = FakeHistoryReader(
             history={
@@ -373,7 +373,7 @@ class TestFindMissed:
         assert service.find_missed("C1", window=3600).kind is OutcomeKind.UNKNOWN
         assert service.sweep(["C1"], window=3600).unchecked_channels == ["C1"]
 
-    def test_못_읽은_스레드가_있어도_같은_채널의_다른_부름은_회수한다(self) -> None:
+    def test_a_call_to_another_bot_in_the_same_channel_is_collected_even_with_an_unreadable_thread(self) -> None:
         """One unreadable thread must not discard recovery for the rest of the channel."""
         history = FakeHistoryReader(
             history={
@@ -398,7 +398,7 @@ class TestFindMissed:
         assert sorted(c.ts for c in report.missed) == ["98600.0", "99000.0"]
         assert report.unchecked_channels == ["C1"]
 
-    def test_재시도에서도_못_읽은_스레드_밖의_부름은_회수한다(self) -> None:
+    def test_recalls_call_outside_thread_that_could_not_be_read_on_retry_too(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         now = 100_000.0
         service = make_service(history, now=now)
@@ -420,7 +420,7 @@ class TestFindMissed:
         assert statuses[0].unreadable_threads == 1
         assert "C1" in service._pending  # type: ignore[attr-defined]
 
-    def test_이미_답변_표식이_있으면_빠진다(self) -> None:
+    def test_already_answered_marker_makes_it_drop_out(self) -> None:
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -439,7 +439,7 @@ class TestFindMissed:
 
         assert outcome.value() == []
 
-    def test_유예_시간_안의_방금_온_말은_아직_대상이_아니다(self) -> None:
+    def test_fresh_message_within_grace_time_is_not_yet_target(self) -> None:
         settings = RuntimeSettings(catchup_grace_sec=120)
         now = 100_000.0
         history = FakeHistoryReader(
@@ -466,7 +466,7 @@ class TestFindMissed:
 
         assert outcome.value() == []
 
-    def test_스레드_답글도_찾는다(self) -> None:
+    def test_finds_thread_replies_too(self) -> None:
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -493,7 +493,7 @@ class TestFindMissed:
 
         assert [m.ts for m in outcome.value()] == ["99005.0"]
 
-    def test_채널에도_보낸_스레드_답글은_한_번만_찾는다(self) -> None:
+    def test_thread_reply_also_sent_to_channel_is_searched_only_once(self) -> None:
         """Slack returns a thread_broadcast reply in both channel history and thread replies with the same ts."""
         broadcast = {
             "ts": "99005.0",
@@ -529,7 +529,7 @@ class TestFindMissed:
 
         assert [(m.ts, m.thread_ts) for m in missed] == [("99005.0", "99000.0")]
 
-    def test_직접_안_불러도_답한_스레드_계속은_unaddressed_다(self) -> None:
+    def test_continuing_a_thread_already_answered_without_a_direct_call_is_unaddressed(self) -> None:
         """Leaving unaddressed at its default drops SilenceRuleSection from these requests."""
         history = FakeHistoryReader(
             history={
@@ -554,7 +554,7 @@ class TestFindMissed:
         assert ctx.ts == "99010.0"
         assert ctx.unaddressed is True
 
-    def test_직접_부른_말은_unaddressed가_아니다(self) -> None:
+    def test_a_directly_called_utterance_is_not_unaddressed(self) -> None:
         history = FakeHistoryReader(
             history={"C1": [{"ts": "99000.0", "user": "U1", "text": "<@U_BOT> 질문"}]}
         )
@@ -566,7 +566,7 @@ class TestFindMissed:
 
 
 class TestSweep:
-    def test_한_스레드에_여럿이면_최근_것만_대표로_남는다(self) -> None:
+    def test_when_a_thread_has_several_only_the_latest_remains_as_the_representative(self) -> None:
         history = FakeHistoryReader(
             history={
                 "C1": [
@@ -595,7 +595,7 @@ class TestSweep:
         assert [c.ts for c in report.skipped] == ["99000.0"]
         assert report.missed[0].late is True
 
-    def test_대표건은_늦었다는_표식이_붙는다(self) -> None:
+    def test_the_representative_item_gets_a_marker_saying_it_was_late(self) -> None:
         history = FakeHistoryReader(
             history={"C1": [{"ts": "99000.0", "user": "U1", "text": "<@U_BOT> 질문"}]}
         )
@@ -605,7 +605,7 @@ class TestSweep:
 
         assert report.missed[0].late is True
 
-    def test_조회_실패한_채널은_다시_볼_목록에_남는다(self) -> None:
+    def test_a_channel_whose_lookup_failed_stays_on_the_list_to_look_at_again(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         service = make_service(history)
 
@@ -614,7 +614,7 @@ class TestSweep:
         assert report.unchecked_channels == ["C1"]
         assert report.missed == []
 
-    def test_대표로_안_뽑힌_후보는_첨부를_안_받는다(self) -> None:
+    def test_a_candidate_not_picked_as_representative_gets_no_attachment(self) -> None:
         """Downloading per candidate would fetch attachments for messages the representative pick discards."""
 
         class SpyAttachmentStore:
@@ -667,7 +667,7 @@ class TestSweep:
 
 
 class TestRetryPending:
-    def test_아직_유예_안의_채널은_다시_보지_않는다(self) -> None:
+    def test_channel_still_within_grace_is_not_checked_again(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         now = 1000.0
         service = make_service(history, now=now)
@@ -678,7 +678,7 @@ class TestRetryPending:
 
         assert statuses == []
 
-    def test_유예가_지나면_다시_보고_찾으면_돌려준다(self) -> None:
+    def test_after_grace_looks_again_and_returns_if_found(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         now = 1000.0
         service = make_service(history, now=now)
@@ -697,7 +697,7 @@ class TestRetryPending:
         assert statuses[0].channel == "C1"
         assert [m.ts for m in statuses[0].missed] == ["800.0"]
 
-    def test_기록이_계속_비면_빈_기록을_사유로_남긴다(self) -> None:
+    def test_leaves_empty_record_as_reason_when_record_keeps_being_empty(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         now = 1000.0
         service = make_service(history, now=now)
@@ -708,14 +708,14 @@ class TestRetryPending:
 
         assert [(s.cause, s.unreadable_threads) for s in statuses] == [(StuckCause.EMPTY_HISTORY, 0)]
 
-    def test_신원을_모르면_신원_미확인을_사유로_남긴다(self) -> None:
-        class 조회실패:
+    def test_leaves_unconfirmed_identity_as_reason_when_identity_unknown(self) -> None:
+        class lookup_failure:
             def auth_test(self, **kwargs):
                 raise RuntimeError("슬랙에 못 닿는다")
 
         history = FakeHistoryReader(history={"C1": []})
         now = 1000.0
-        service = make_service(history, now=now, identity=SlackBotIdentity(조회실패()))
+        service = make_service(history, now=now, identity=SlackBotIdentity(lookup_failure()))
         service.sweep(["C1"], window=3600)
         service._now = lambda: now + 31  # type: ignore[attr-defined]
 
@@ -727,7 +727,7 @@ class TestRetryPending:
 
 
 class TestSocketErrorWatch:
-    def test_오류_문구를_세어둔다(self) -> None:
+    def test_error_phrases_are_tallied(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         watch = SocketErrorWatch(now=lambda: 100.0)
@@ -737,7 +737,7 @@ class TestSocketErrorWatch:
         watch.emit(record)
         assert watch.recent_errors(window=10) == 1
 
-    def test_재연결_문구를_따로_센다(self) -> None:
+    def test_counts_reconnection_phrase_separately(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         watch = SocketErrorWatch(now=lambda: 100.0)
@@ -754,7 +754,7 @@ class TestSocketErrorWatch:
         assert watch.recent_reconnects(window=10) == 1
         assert watch.recent_errors(window=10) == 0
 
-    def test_무관한_문구는_세지_않는다(self) -> None:
+    def test_an_unrelated_phrase_is_not_counted(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         watch = SocketErrorWatch(now=lambda: 100.0)
@@ -765,7 +765,7 @@ class TestSocketErrorWatch:
         assert watch.recent_errors(window=10) == 0
         assert watch.recent_reconnects(window=10) == 0
 
-    def test_창_밖의_기록은_안_센다(self) -> None:
+    def test_records_outside_the_window_are_not_counted(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         clock = {"t": 0.0}
@@ -777,7 +777,7 @@ class TestSocketErrorWatch:
         clock["t"] = 1000.0
         assert watch.recent_errors(window=180) == 0
 
-    def test_clear_로_비운다(self) -> None:
+    def test_emptied_with_clear(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         watch = SocketErrorWatch(now=lambda: 100.0)
@@ -799,7 +799,7 @@ class RestartSpy:
 
 
 class TestHealthMonitor:
-    def test_안닿으면_DOWN을_돌려준다(self) -> None:
+    def test_unreachable_returns_down(self) -> None:
         from slack_cli_agent.reliability.health import (
             HealthEventKind,
             HealthMonitor,
@@ -815,7 +815,7 @@ class TestHealthMonitor:
         event = monitor.check()
         assert event.kind is HealthEventKind.DOWN
 
-    def test_끊겼다_돌아오면_RECOVERED_를_돌려주고_끊긴_시간을_잰다(self) -> None:
+    def test_returns_recovered_after_reconnecting_and_measures_the_disconnected_time(self) -> None:
         from slack_cli_agent.reliability.health import (
             HealthEventKind,
             HealthMonitor,
@@ -840,7 +840,7 @@ class TestHealthMonitor:
         assert event.kind is HealthEventKind.RECOVERED
         assert event.outage_sec == 90.0
 
-    def test_재연결_상한을_넘으면_재기동한다(self) -> None:
+    def test_restarts_when_reconnection_upper_bound_exceeded(self) -> None:
         from slack_cli_agent.reliability.health import (
             HealthEventKind,
             HealthMonitor,
@@ -871,7 +871,7 @@ class TestHealthMonitor:
         assert len(spy.reasons) == 1
         assert "4" in spy.reasons[0]
 
-    def test_재연결이_상한_미만이면_그대로_돈다(self) -> None:
+    def test_runs_as_is_when_reconnection_below_upper_bound(self) -> None:
         from slack_cli_agent.reliability.health import (
             HealthEventKind,
             HealthMonitor,
@@ -887,7 +887,7 @@ class TestHealthMonitor:
         event = monitor.check()
         assert event.kind is HealthEventKind.OK
 
-    def test_오류_상한을_넘어도_재기동한다(self) -> None:
+    def test_restarts_even_when_error_upper_bound_exceeded(self) -> None:
         from slack_cli_agent.reliability.health import (
             HealthEventKind,
             HealthMonitor,
@@ -939,22 +939,22 @@ def watch_queue(database, clock: Clock):
 
 
 class TestWatchJobQueue:
-    def test_등록하면_id를_돌려준다(self, watch_queue) -> None:
+    def test_registering_returns_an_id(self, watch_queue) -> None:
         job_id = watch_queue.enqueue("C1", "T1", "배포 결과 확인")
         assert isinstance(job_id, int)
 
-    def test_방금_등록한_것은_유예_전에는_대상이_아니다(self, watch_queue) -> None:
+    def test_a_just_registered_one_is_not_a_target_before_the_grace_period(self, watch_queue) -> None:
         watch_queue.enqueue("C1", "T1", "확인")
         due = watch_queue.due(now=1000.0, min_gap=300)
         assert due == []
 
-    def test_유예가_지나면_확인_대상이다(self, watch_queue) -> None:
+    def test_after_grace_it_is_confirm_target(self, watch_queue) -> None:
         watch_queue.enqueue("C1", "T1", "확인")
         due = watch_queue.due(now=1000.0 + 301, min_gap=300)
         assert len(due) == 1
         assert due[0].condition == "확인"
 
-    def test_확인_뒤_last_run을_갱신하면_다음_유예까지_다시_안_나온다(
+    def test_does_not_appear_again_until_the_next_grace_if_last_run_is_updated_after_confirmation(
         self, watch_queue
     ) -> None:
         job_id = watch_queue.enqueue("C1", "T1", "확인")
@@ -962,33 +962,33 @@ class TestWatchJobQueue:
         assert watch_queue.due(now=1200.0, min_gap=300) == []
         assert len(watch_queue.due(now=1301.0, min_gap=300)) == 1
 
-    def test_완료로_표시하면_대상에서_빠진다(self, watch_queue) -> None:
+    def test_marking_as_done_drops_it_from_target(self, watch_queue) -> None:
         job_id = watch_queue.enqueue("C1", "T1", "확인")
         watch_queue.mark_done(job_id)
         assert watch_queue.due(now=2000.0, min_gap=300) == []
 
-    def test_재기동해도_등록된_건이_남는다(self, database, clock: Clock) -> None:
+    def test_registered_item_remains_after_restart(self, database, clock: Clock) -> None:
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         WatchJobQueue(database, now=clock).enqueue("C1", "T1", "확인")
         again = WatchJobQueue(database, now=clock)
         assert len(again.due(now=2000.0, min_gap=300)) == 1
 
-    def test_24시간을_넘긴_건을_가려낸다(self, watch_queue) -> None:
+    def test_picks_out_items_older_than_24_hours(self, watch_queue) -> None:
         job_id = watch_queue.enqueue("C1", "T1", "확인")
         expired = watch_queue.expired(now=1000.0 + 24 * 3600 + 1, max_age=24 * 3600)
         assert [j.id for j in expired] == [job_id]
 
-    def test_완료된_건은_만료_목록에도_없다(self, watch_queue) -> None:
+    def test_done_item_is_absent_from_expiry_list_too(self, watch_queue) -> None:
         job_id = watch_queue.enqueue("C1", "T1", "확인")
         watch_queue.mark_done(job_id)
         expired = watch_queue.expired(now=1000.0 + 24 * 3600 + 1, max_age=24 * 3600)
         assert expired == []
 
 
-class TestSocketErrorWatch이력조회:
+class TestSocketErrorWatchHistoryLookup:
 
-    def test_오류_시각_목록을_준다(self) -> None:
+    def test_gives_error_clock_time_list(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         clock = {"now": 100.0}
@@ -996,7 +996,7 @@ class TestSocketErrorWatch이력조회:
         watch.emit(logging.LogRecord("x", logging.ERROR, "f", 1, "on_error invoked", None, None))
         assert list(watch.error_timestamps()) == [100.0]
 
-    def test_재접속_시각_목록을_준다(self) -> None:
+    def test_reconnect_clock_time_list_is_returned(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
 
         clock = {"now": 100.0}
@@ -1005,76 +1005,76 @@ class TestSocketErrorWatch이력조회:
         assert list(watch.reconnect_timestamps()) == [100.0]
 
 
-class TestWatchJobQueue열린건수:
+class TestWatchJobQueueOpenCount:
 
-    def test_끝나지_않은_것만_센다(self, watch_queue) -> None:
+    def test_counts_only_unfinished_ones(self, watch_queue) -> None:
         first = watch_queue.enqueue("C1", "T1", "조건1")
         watch_queue.enqueue("C1", "T2", "조건2")
         watch_queue.mark_done(first)
         assert watch_queue.open_count() == 1
 
 
-class Test스스로재기동:
+class TestSelfRestart:
     """A process alive with a dead socket receives no events; exit so the supervisor relaunches it."""
 
-    def test_0이_아닌_코드로_나간다(self) -> None:
+    def test_exits_with_nonzero_code(self) -> None:
         from slack_cli_agent.reliability.health import SelfRestarter
 
-        나간코드: list[int] = []
-        SelfRestarter(exit_process=나간코드.append)("소켓 오류 9건")
-        assert 나간코드 == [1]
+        outgoing_code: list[int] = []
+        SelfRestarter(exit_process=outgoing_code.append)("소켓 오류 9건")
+        assert outgoing_code == [1]
 
-    def test_나가기전에_사유를_알린다(self) -> None:
+    def test_announces_the_reason_before_leaving(self) -> None:
         from slack_cli_agent.reliability.health import SelfRestarter
 
-        알린것: list[str] = []
-        나간코드: list[int] = []
-        SelfRestarter(notify=알린것.append, exit_process=나간코드.append)("소켓 오류 9건")
-        assert 알린것 and "소켓 오류 9건" in 알린것[0]
-        assert 나간코드 == [1]
+        notified_item: list[str] = []
+        outgoing_code: list[int] = []
+        SelfRestarter(notify=notified_item.append, exit_process=outgoing_code.append)("소켓 오류 9건")
+        assert notified_item and "소켓 오류 9건" in notified_item[0]
+        assert outgoing_code == [1]
 
-    def test_알림이_실패해도_나간다(self) -> None:
+    def test_goes_out_even_if_notification_fails(self) -> None:
         from slack_cli_agent.reliability.health import SelfRestarter
 
         def boom(text: str) -> None:
             raise RuntimeError("발송 실패")
 
-        나간코드: list[int] = []
-        SelfRestarter(notify=boom, exit_process=나간코드.append)("소켓 오류 9건")
-        assert 나간코드 == [1]
+        outgoing_code: list[int] = []
+        SelfRestarter(notify=boom, exit_process=outgoing_code.append)("소켓 오류 9건")
+        assert outgoing_code == [1]
 
-    def test_처리중인_요청이_끝나기를_기다린다(self) -> None:
+    def test_waits_for_in_progress_requests_to_finish(self) -> None:
         from slack_cli_agent.reliability.health import SelfRestarter
 
-        남은건수 = [2, 1, 0]
-        기다린시간: list[float] = []
-        나간코드: list[int] = []
+        remaining_count = [2, 1, 0]
+        waited_time: list[float] = []
+        outgoing_code: list[int] = []
         SelfRestarter(
-            inflight_count=lambda: 남은건수.pop(0) if 남은건수 else 0,
-            sleep=기다린시간.append,
-            exit_process=나간코드.append,
+            inflight_count=lambda: remaining_count.pop(0) if remaining_count else 0,
+            sleep=waited_time.append,
+            exit_process=outgoing_code.append,
         )("소켓 오류 9건")
-        assert 기다린시간 and 나간코드 == [1]
+        assert waited_time and outgoing_code == [1]
 
-    def test_끝나기를_무한정_기다리지는_않는다(self) -> None:
+    def test_does_not_wait_indefinitely_for_it_to_finish(self) -> None:
         from slack_cli_agent.reliability.health import SelfRestarter
 
-        기다린시간: list[float] = []
-        나간코드: list[int] = []
+        waited_time: list[float] = []
+        outgoing_code: list[int] = []
         SelfRestarter(
             inflight_count=lambda: 1,
-            sleep=기다린시간.append,
+            sleep=waited_time.append,
             grace_sec=2.0,
-            exit_process=나간코드.append,
+            exit_process=outgoing_code.append,
         )("소켓 오류 9건")
-        assert sum(기다린시간) <= 2.0
-        assert 나간코드 == [1]
+        assert sum(waited_time) <= 2.0
+        assert outgoing_code == [1]
 
 
-class Test재시도도대표건만남긴다:
+class TestRetryAlsoKeepsOnlyRepresentativeItem:
 
     @staticmethod
-    def 한_스레드에_여럿인_기록() -> FakeHistoryReader:
+    def many_records_in_one_thread() -> FakeHistoryReader:
         return FakeHistoryReader(
             history={
                 "C1": [
@@ -1092,18 +1092,18 @@ class Test재시도도대표건만남긴다:
             },
         )
 
-    def test_정상_캐치업은_대표_하나만_남긴다(self) -> None:
-        service = make_service(self.한_스레드에_여럿인_기록())
+    def test_a_normal_catchup_keeps_only_one_representative(self) -> None:
+        service = make_service(self.many_records_in_one_thread())
         report = service.sweep(["C1"], window=3600)
         assert [m.ts for m in report.missed] == ["99002.0"]
 
-    def test_재시도도_대표_하나만_남긴다(self) -> None:
+    def test_retry_also_leaves_only_one_representative(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         service = make_service(history)
         assert service.sweep(["C1"], window=3600).unchecked_channels == ["C1"]
 
-        복구된것 = self.한_스레드에_여럿인_기록()
-        service._history = 복구된것  # type: ignore[attr-defined]
+        recovered_item = self.many_records_in_one_thread()
+        service._history = recovered_item  # type: ignore[attr-defined]
         service._now = lambda: 100_030.0 + 1  # type: ignore[attr-defined]
 
         statuses = service.retry_pending()
@@ -1111,18 +1111,18 @@ class Test재시도도대표건만남긴다:
         assert [s.channel for s in statuses] == ["C1"]
         assert [m.ts for m in statuses[0].missed] == ["99002.0"]
 
-    def test_재시도가_찾은_것도_늦었다는_표식이_붙는다(self) -> None:
+    def test_marker_attached_that_what_retry_found_was_also_late(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         service = make_service(history)
         service.sweep(["C1"], window=3600)
-        service._history = self.한_스레드에_여럿인_기록()  # type: ignore[attr-defined]
+        service._history = self.many_records_in_one_thread()  # type: ignore[attr-defined]
         service._now = lambda: 100_030.0 + 1  # type: ignore[attr-defined]
 
         statuses = service.retry_pending()
 
         assert statuses[0].missed[0].late
 
-    def test_재시도도_대표에게만_첨부를_받는다(self) -> None:
+    def test_retry_also_receives_attachment_only_from_representative(self) -> None:
         """retry_pending() must route through _pick_representatives like sweep(), fetching attachments only for the
         representative.
         """
@@ -1177,22 +1177,22 @@ class Test재시도도대표건만남긴다:
         assert attachments.calls == ["99001.0"]
 
 
-class Test캐치업_본문도_실시간과_같게_만든다:
+class TestCatchupBodyMadeSameAsRealtime:
     """Catch-up bypasses ingress, so its body must be normalized to match the same text received live."""
 
-    def _본문(self, text: str) -> str:
+    def _body(self, text: str) -> str:
         history = FakeHistoryReader(history={"C1": [{"ts": "99000.0", "user": "U1", "text": text}]})
         outcome = make_service(history).find_missed("C1", window=3600)
         return outcome.value()[0].text
 
-    def test_봇_자신의_멘션을_지운다(self) -> None:
-        assert self._본문("<@U_BOT> 질문") == "질문"
+    def test_removes_bot_own_mention(self) -> None:
+        assert self._body("<@U_BOT> 질문") == "질문"
 
-    def test_남을_부른_멘션은_남긴다(self) -> None:
-        assert self._본문("<@U_BOT> <@U9> 에게 물어봐") == "<@U9> 에게 물어봐"
+    def test_keeps_a_mention_that_called_someone_else(self) -> None:
+        assert self._body("<@U_BOT> <@U9> 에게 물어봐") == "<@U9> 에게 물어봐"
 
 
-class Test캐치업도_첨부를_내려받는다:
+class TestCatchupAlsoDownloadsAttachments:
     """Catch-up keeps Slack's raw files dict without downloading, so local_path is missing and the engine cannot open
     the file.
 
@@ -1200,7 +1200,7 @@ class Test캐치업도_첨부를_내려받는다:
     in find_missed, so discarded candidates are not fetched; hence these tests go through sweep.
     """
 
-    def test_저장된_첨부의_local_path_를_담는다(self, tmp_path: Path) -> None:
+    def test_the_stored_attachments_local_path_is_included(self, tmp_path: Path) -> None:
         from slack_cli_agent.slack.attachments import AttachmentStore, DownloadResult
 
         attachments = AttachmentStore(
@@ -1226,7 +1226,7 @@ class Test캐치업도_첨부를_내려받는다:
         assert Path(ctx.files[0]["local_path"]).read_bytes() == b"pngdata"
         assert ctx.missed_files == 0
 
-    def test_첨부_저장소가_없으면_원본_그대로다(self) -> None:
+    def test_no_attachment_repository_leaves_source_as_is(self) -> None:
         history = FakeHistoryReader(
             history={"C1": [{"ts": "99000.0", "user": "U1", "text": "<@U_BOT> 질문"}]}
         )

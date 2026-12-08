@@ -22,25 +22,25 @@ def _policy(**kw) -> ToolPolicy:
     return ToolPolicy(base_tools=("Read", "Grep", "Glob"), readonly_tools=_BUNDLE, **kw)
 
 
-def test_비소유자_턴에_조회_묶음이_붙는다() -> None:
+def test_lookup_bundle_attached_to_non_owner_turn() -> None:
     tools = _policy().tool_list_for(_GEN)
     for name in _BUNDLE:
         assert name in tools
     assert tools[:3] == ("Read", "Grep", "Glob")
 
 
-def test_조회_묶음_기본값은_비어_있다() -> None:
+def test_the_lookup_bundle_default_is_empty() -> None:
     assert ToolPolicy(base_tools=("Read", "Grep", "Glob")).tool_list_for(_GEN) == (
         "Read", "Grep", "Glob",
     )
 
 
-def test_aside_턴에도_조회_묶음이_붙는다() -> None:
+def test_lookup_bundle_attached_to_aside_turn_too() -> None:
     tools = _policy().tool_list_for(_GEN, aside=True)
     assert "mcp__snowflake__run_snowflake_query" in tools
 
 
-def test_브라우저_조작과_와일드카드와_맨_쓰기도구는_빠진다() -> None:
+def test_excludes_browser_actions_wildcards_and_bare_write_tools() -> None:
     policy = ToolPolicy(
         base_tools=("Read",),
         readonly_tools=(
@@ -61,19 +61,19 @@ def test_브라우저_조작과_와일드카드와_맨_쓰기도구는_빠진다
     )
 
 
-def test_소유자_턴은_조회_묶음과_무관하다() -> None:
+def test_owner_turn_is_unrelated_to_lookup_bundle() -> None:
     policy = _policy(owner_tools=("Bash", "mcp__snowflake__*"))
     assert policy.tool_list_for(_OWNER) == ("Read", "Grep", "Glob", "Bash", "mcp__snowflake__*")
 
 
-def test_소유자_턴은_조회_묶음과_무관하다_회귀() -> None:
+def test_owner_turn_is_unrelated_to_lookup_bundle_regression() -> None:
     policy = _policy(owner_tools=("Bash",))
     assert ToolSelection.from_names(
         policy.tool_list_for(_OWNER), lookups=policy.lookups_for(_OWNER),
     ).can_act is True
 
 
-def test_읽기전용_턴도_마메치처럼_조회_묶음을_받는다() -> None:
+def test_read_only_turn_also_gets_lookup_bundle_like_mametchi() -> None:
     for who in (_GEN, _OWNER):
         tools = _policy().tool_list_for(who, readonly=True)
         for name in _BUNDLE:
@@ -81,7 +81,7 @@ def test_읽기전용_턴도_마메치처럼_조회_묶음을_받는다() -> Non
         assert not any(t.rsplit("__", 1)[-1] in ("browser_click", "browser_type") for t in tools)
 
 
-def test_범위_지정_Bash_는_경로를_적은_래퍼만_남긴다() -> None:
+def test_a_scoped_bash_leaves_only_the_wrappers_with_a_written_path() -> None:
     """A surviving Bash(curl:*) makes the claude engine lift its bare-Bash deny, so non-owners run it."""
     policy = ToolPolicy(
         base_tools=("Read",),
@@ -98,7 +98,7 @@ def test_범위_지정_Bash_는_경로를_적은_래퍼만_남긴다() -> None:
     )
 
 
-def test_Application이_설정의_조회_묶음을_정책에_연결한다(tmp_path) -> None:
+def test_application_wires_config_lookup_bundle_to_policy(tmp_path) -> None:
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application
@@ -111,20 +111,20 @@ def test_Application이_설정의_조회_묶음을_정책에_연결한다(tmp_pa
     assert "mcp__snowflake__run_snowflake_query" in app.tool_policy().tool_list_for(_GEN)
 
 
-def test_배포_견본의_조회_묶음은_거르는_항목_없이_비소유자에게_붙는다() -> None:
+def test_the_lookup_bundle_of_the_deployment_sample_is_attached_to_a_non_owner_with_no_filtered_item() -> None:
     """Live profiles are gitignored, so the sample is the only place these bundle values get reviewed."""
     import json
     from pathlib import Path
 
-    견본 = Path(__file__).resolve().parents[2] / "profiles" / "example.example.json"
-    names = tuple(json.loads(견본.read_text(encoding="utf-8"))["settings"]["readonly_tools"])
+    sample = Path(__file__).resolve().parents[2] / "profiles" / "example.example.json"
+    names = tuple(json.loads(sample.read_text(encoding="utf-8"))["settings"]["readonly_tools"])
     policy = ToolPolicy(base_tools=("Read", "Grep", "Glob"), readonly_tools=names)
     tools = policy.tool_list_for(_GEN)
     assert all(name in tools for name in names)
     assert ToolSelection.from_names(tools, lookups=policy.lookups_for(_GEN)).can_act is False
 
 
-def test_범용_프로그램_경로와_홈_밖_경로는_래퍼가_아니다() -> None:
+def test_a_general_program_path_and_a_path_outside_home_are_not_a_wrapper() -> None:
     """awk system(), find -exec, sed -i and git run commands or write files, so only home scripts pass."""
     from pathlib import Path
 

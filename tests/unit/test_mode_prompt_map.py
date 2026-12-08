@@ -26,13 +26,13 @@ def write(path: Path, text: str) -> None:
 
 
 class TestKNOWN_MODES:
-    def test_chat_모드가_포함된다(self) -> None:
+    def test_chat_mode_included(self) -> None:
         assert "chat" in KNOWN_MODES
 
-    def test_기존_모드도_그대로_있다(self) -> None:
+    def test_existing_mode_also_stays(self) -> None:
         assert {"private", "agent_coach", "api_helpdesk"} <= set(KNOWN_MODES)
 
-    def test_각_모드가_PROMPT_이름으로_매핑된다(self) -> None:
+    def test_each_mode_maps_to_a_prompt_name(self) -> None:
         names = mode_prompt_names()
         assert names["chat"] == "PROMPT_CHAT"
         assert names["private"] == "PROMPT_PRIVATE"
@@ -40,10 +40,10 @@ class TestKNOWN_MODES:
         assert names["api_helpdesk"] == "PROMPT_API_HELPDESK"
 
 
-class Test패키지_기본_프롬프트:
+class TestPackageDefaultPrompt:
     """Mapped names must exist as packaged assets, so an empty state dir raises no MissingPromptError."""
 
-    def test_모든_모드가_기본_자산을_갖는다(self, tmp_path: Path) -> None:
+    def test_every_mode_has_a_default_asset(self, tmp_path: Path) -> None:
         empty_state = tmp_path / "state_prompts"
         empty_state.mkdir()
         library = PromptLibrary(empty_state)
@@ -51,14 +51,14 @@ class Test패키지_기본_프롬프트:
             text = library.text(prompt_name)
             assert text.strip(), f"{mode} -> {prompt_name} 본문이 비어 있다"
 
-    def test_DEFAULT_PROMPT도_실존한다(self, tmp_path: Path) -> None:
+    def test_default_prompt_also_exists(self, tmp_path: Path) -> None:
         empty_state = tmp_path / "state_prompts"
         empty_state.mkdir()
         library = PromptLibrary(empty_state)
         assert library.text(DEFAULT_PROMPT).strip()
 
 
-class TestChannelModeSection_매핑:
+class TestChannelModeSectionMapping:
     @pytest.fixture
     def prompts_dir(self, tmp_path: Path) -> Path:
         d = tmp_path / "prompts"
@@ -85,26 +85,26 @@ class TestChannelModeSection_매핑:
             ("chat", "잡담 채널 조각"),
         ],
     )
-    def test_모드별로_기대한_조각을_고른다(
+    def test_it_picks_the_expected_fragments_per_mode(
         self, library: PromptLibrary, mode: str, expected: str
     ) -> None:
         section = ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT)
         ctx = CompositionContext(principal=PRINCIPAL, channel_mode=mode, library=library)
         assert section.render(ctx) == expected
 
-    def test_모르는_모드는_기본_조각으로_떨어진다(self, library: PromptLibrary) -> None:
+    def test_an_unknown_mode_falls_to_the_default_fragment(self, library: PromptLibrary) -> None:
         section = ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT)
         ctx = CompositionContext(principal=PRINCIPAL, channel_mode="없는모드", library=library)
         assert section.render(ctx) == "기본 채널 조각"
 
 
-class TestALWAYS_SKILLS_기본값:
-    def test_기본값은_빈_튜플이다(self) -> None:
+class TestAlwaysSkillsDefaults:
+    def test_default_value_is_empty_tuple(self) -> None:
         """Org-specific skill names must not ship in the repo; only the shared skeleton does."""
         assert ALWAYS_SKILLS == ()
 
 
-class TestKnowledgeLoader_상시스킬:
+class TestKnowledgeLoaderAlwaysOnSkills:
     @pytest.fixture
     def persona_file(self, tmp_path: Path) -> Path:
         p = tmp_path / "persona" / "PERSONA.md"
@@ -118,28 +118,28 @@ class TestKnowledgeLoader_상시스킬:
         write(d / "_metabase.md", "<!-- when: metabase,메타베이스 -->\n메타베이스 스킬 지식")
         return d
 
-    def test_트리거가_안_맞으면_기본은_빠진다(
+    def test_non_matching_trigger_drops_default(
         self, persona_file: Path, knowledge_dir: Path
     ) -> None:
         loader = KnowledgeLoader(persona_file, knowledge_dir)
         text = loader.knowledge_text("chan", "오늘 날씨 어때")
         assert "메타베이스 스킬 지식" not in text
 
-    def test_always_skills에_들어있으면_트리거와_무관하게_실린다(
+    def test_always_skills_member_loaded_regardless_of_trigger(
         self, persona_file: Path, knowledge_dir: Path
     ) -> None:
         loader = KnowledgeLoader(persona_file, knowledge_dir, always_skills=("metabase",))
         text = loader.knowledge_text("chan", "오늘 날씨 어때")
         assert "메타베이스 스킬 지식" in text
 
-    def test_always_skills에_없으면_여전히_트리거를_따른다(
+    def test_non_always_skills_member_still_follows_trigger(
         self, persona_file: Path, knowledge_dir: Path
     ) -> None:
         loader = KnowledgeLoader(persona_file, knowledge_dir, always_skills=("다른스킬",))
         text = loader.knowledge_text("chan", "오늘 날씨 어때")
         assert "메타베이스 스킬 지식" not in text
 
-    def test_트리거가_맞으면_always_skills와_무관하게_실린다(
+    def test_matching_trigger_is_loaded_regardless_of_always_skills(
         self, persona_file: Path, knowledge_dir: Path
     ) -> None:
         loader = KnowledgeLoader(persona_file, knowledge_dir)
@@ -148,7 +148,7 @@ class TestKnowledgeLoader_상시스킬:
 
 
 
-class TestChannelModeSection_잡담_활성:
+class TestChannelModeSectionChitchatActive:
     """chat=active must beat mode: a channel left at mode=private was getting the formal prompt."""
 
     @pytest.fixture
@@ -159,7 +159,7 @@ class TestChannelModeSection_잡담_활성:
         write(d / "prompt_default.md", "기본 채널 조각")
         return PromptLibrary(d)
 
-    def test_active_면_잡담_조각이_이긴다(self, library: PromptLibrary) -> None:
+    def test_active_chatter_fragment_wins(self, library: PromptLibrary) -> None:
         section = ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT)
         ctx = CompositionContext(
             principal=PRINCIPAL, channel_mode="private", chat_level="active", library=library,
@@ -167,7 +167,7 @@ class TestChannelModeSection_잡담_활성:
         assert section.render(ctx) == "잡담 채널 조각"
 
     @pytest.mark.parametrize("level", ["normal", "quiet"])
-    def test_active_가_아니면_mode_를_따른다(self, library: PromptLibrary, level: str) -> None:
+    def test_non_active_follows_mode(self, library: PromptLibrary, level: str) -> None:
         section = ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT)
         ctx = CompositionContext(
             principal=PRINCIPAL, channel_mode="private", chat_level=level, library=library,

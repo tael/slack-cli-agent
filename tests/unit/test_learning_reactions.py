@@ -54,7 +54,7 @@ def make_collector(
 
 
 class TestReactionCollector:
-    def test_봇_응답_뒤_사람_메시지를_반응으로_담는다(self) -> None:
+    def test_includes_human_message_after_bot_response_as_reaction(self) -> None:
         collect, _ = make_collector(
             day_map={"공지": "- 스레드 : 111.222"},
             thread_map={
@@ -71,7 +71,7 @@ class TestReactionCollector:
             "공지": ({"channel": "공지", "thread": "111.222", "text": "고마워요"},)
         }
 
-    def test_봇_메시지보다_앞에_봇_메시지가_없으면_제외한다(self) -> None:
+    def test_excluded_if_no_bot_message_precedes_bot_message(self) -> None:
         collect, _ = make_collector(
             day_map={"공지": "본문"},
             thread_map={
@@ -86,7 +86,7 @@ class TestReactionCollector:
         result = collect()
         assert result == {}
 
-    def test_bot_id_있는_메시지는_반응이_아니다(self) -> None:
+    def test_message_with_bot_id_is_not_reaction(self) -> None:
         collect, _ = make_collector(
             day_map={"공지": "본문"},
             thread_map={
@@ -101,7 +101,7 @@ class TestReactionCollector:
         result = collect()
         assert result == {}
 
-    def test_공백만_있는_본문은_제외한다(self) -> None:
+    def test_whitespace_only_body_is_excluded(self) -> None:
         collect, _ = make_collector(
             day_map={"공지": "본문"},
             thread_map={
@@ -116,7 +116,7 @@ class TestReactionCollector:
         result = collect()
         assert result == {}
 
-    def test_본문을_천_자로_자른다(self) -> None:
+    def test_cuts_body_to_a_thousand_chars(self) -> None:
         long_text = "가" * 1500
         collect, _ = make_collector(
             day_map={"공지": "본문"},
@@ -132,7 +132,7 @@ class TestReactionCollector:
         result = collect()
         assert len(str(result["공지"][0]["text"])) == 1000
 
-    def test_채널_ID_를_모르면_건너뛴다(self) -> None:
+    def test_unknown_channel_id_is_skipped(self) -> None:
         collect, threads = make_collector(
             day_map={"모르는채널": "본문"},
             thread_map={},
@@ -143,7 +143,7 @@ class TestReactionCollector:
         assert result == {}
         assert threads.calls == []
 
-    def test_스레드_조회_실패는_그_스레드만_건너뛰고_계속한다(self) -> None:
+    def test_thread_lookup_failure_skips_only_that_thread_and_continues(self) -> None:
         collect, _ = make_collector(
             day_map={"공지": "본문"},
             thread_map={
@@ -161,7 +161,7 @@ class TestReactionCollector:
             "공지": ({"channel": "공지", "thread": "222.222", "text": "이건 잡힌다"},)
         }
 
-    def test_반응이_없는_채널은_키를_안_넣는다(self) -> None:
+    def test_a_channel_without_reactions_does_not_put_the_key(self) -> None:
         collect, _ = make_collector(
             day_map={"공지": "본문", "잡담": "본문2"},
             thread_map={
@@ -177,7 +177,7 @@ class TestReactionCollector:
         result = collect()
         assert set(result.keys()) == {"잡담"}
 
-    def test_limit_이_스레드_조회에_전달된다(self) -> None:
+    def test_limit_is_passed_to_the_thread_lookup(self) -> None:
         collect, threads = make_collector(
             day_map={"공지": "본문"},
             thread_map={("C1", "111.222"): []},

@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 class TestClaudeEngineWiring:
-    def test_guard_hook_settings_에_PreToolUse_디스패처_하나와_stop_훅이_있다(self) -> None:
+    def test_guard_hook_settings_has_one_pretooluse_dispatcher_and_a_stop_hook(self) -> None:
         from slack_cli_agent.engine.claude import GUARD_DISPATCH_TIMEOUT_SEC, guard_hook_settings
         from slack_cli_agent.guard.pretool import dispatch
 
@@ -33,7 +33,7 @@ class TestClaudeEngineWiring:
         assert posttool_groups[0]["matcher"] == "*"
         assert "parallel_nudge.py" in posttool_groups[0]["hooks"][0]["command"]
 
-    def test_build_command_의_settings에_progress_훅과_bash_가드가_함께_실린다(
+    def test_build_command_settings_carry_progress_hook_and_bash_guard_together(
         self, tmp_path: Path
     ) -> None:
         from slack_cli_agent.auth.principal import TrustLevel

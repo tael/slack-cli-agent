@@ -15,151 +15,151 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "tools" / "restart-and-probe.sh"
 
 
-def _대역(tmp_path: Path, 이름: str, 종료코드: str = "0") -> Path:
-    path = tmp_path / 이름
-    기록 = tmp_path / f"{이름}.기록"
+def _stub(tmp_path: Path, name: str, exit_code: str = "0") -> Path:
+    path = tmp_path / name
+    record = tmp_path / f"{name}.기록"
     write_fake(
         path,
         "#!/bin/bash\n"
-        f'echo "$@" >> "{기록}"\n'
-        f"exit {종료코드}\n"
+        f'echo "$@" >> "{record}"\n'
+        f"exit {exit_code}\n"
     )
     return path
 
 
-def _봇별대역(tmp_path: Path, 코드들: dict[str, str]) -> Path:
+def _per_bot_stub(tmp_path: Path, codes: dict[str, str]) -> Path:
     path = tmp_path / "probe-mixed"
-    기록 = tmp_path / "probe-mixed.기록"
-    갈래 = "\n".join(f'  {이름}) exit {코드} ;;' for 이름, 코드 in 코드들.items())
+    record = tmp_path / "probe-mixed.기록"
+    branch = "\n".join(f'  {name}) exit {code} ;;' for name, code in codes.items())
     write_fake(
         path,
         "#!/bin/bash\n"
-        f'echo "$@" >> "{기록}"\n'
+        f'echo "$@" >> "{record}"\n'
         'case "$1" in\n'
-        f"{갈래}\n"
+        f"{branch}\n"
         "  *) exit 0 ;;\n"
         "esac\n"
     )
     return path
 
 
-def _섞어돌린다(tmp_path: Path, 코드들: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_interleaved(tmp_path: Path, codes: dict[str, str]) -> subprocess.CompletedProcess[str]:
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": str(tmp_path),
-        "LAUNCHCTL": str(_대역(tmp_path, "launchctl")),
-        "PROBE": str(_봇별대역(tmp_path, 코드들)),
+        "LAUNCHCTL": str(_stub(tmp_path, "launchctl")),
+        "PROBE": str(_per_bot_stub(tmp_path, codes)),
         "RESTART_PROBE_WARMUP_SEC": "0",
     }
     return subprocess.run(
-        ["/bin/bash", str(SCRIPT), *코드들],
+        ["/bin/bash", str(SCRIPT), *codes],
         capture_output=True, text=True, env=env, timeout=30,
     )
 
 
-def _돌린다(tmp_path: Path, 봇들: list[str], 점검코드: str = "0") -> subprocess.CompletedProcess[str]:
+def _runs(tmp_path: Path, bots: list[str], check_code: str = "0") -> subprocess.CompletedProcess[str]:
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": str(tmp_path),
-        "LAUNCHCTL": str(_대역(tmp_path, "launchctl")),
-        "PROBE": str(_대역(tmp_path, "probe", 점검코드)),
+        "LAUNCHCTL": str(_stub(tmp_path, "launchctl")),
+        "PROBE": str(_stub(tmp_path, "probe", check_code)),
         "RESTART_PROBE_WARMUP_SEC": "0",
     }
     return subprocess.run(
-        ["/bin/bash", str(SCRIPT), *봇들],
+        ["/bin/bash", str(SCRIPT), *bots],
         capture_output=True, text=True, env=env, timeout=30,
     )
 
 
-def _기록(tmp_path: Path, 이름: str) -> list[str]:
-    path = tmp_path / f"{이름}.기록"
+def _record(tmp_path: Path, name: str) -> list[str]:
+    path = tmp_path / f"{name}.기록"
     return path.read_text(encoding="utf-8").strip().splitlines() if path.exists() else []
 
 
-class Test재기동:
-    def test_봇마다_접수기와_워커를_둘_다_올린다(self, tmp_path: Path) -> None:
-        _돌린다(tmp_path, ["아무봇"])
-        불린 = _기록(tmp_path, "launchctl")
-        assert any("아무봇.ingress" in line for line in 불린)
-        assert any("아무봇.worker" in line for line in 불린)
+class TestRestart:
+    def test_brings_up_both_intake_and_worker_per_bot(self, tmp_path: Path) -> None:
+        _runs(tmp_path, ["아무봇"])
+        invoked = _record(tmp_path, "launchctl")
+        assert any("아무봇.ingress" in line for line in invoked)
+        assert any("아무봇.worker" in line for line in invoked)
 
-    def test_받은_봇만_돈다(self, tmp_path: Path) -> None:
-        _돌린다(tmp_path, ["가봇"])
-        assert not any("나봇" in line for line in _기록(tmp_path, "launchctl"))
-
-
-class Test점검:
-    def test_재기동한_봇마다_한_번씩_잰다(self, tmp_path: Path) -> None:
-        _돌린다(tmp_path, ["가봇", "나봇"])
-        불린 = _기록(tmp_path, "probe")
-        assert len(불린) == 2
-        assert 불린[0].startswith("가봇 ") and 불린[1].startswith("나봇 ")
-
-    def test_점검이_실패하면_종료코드가_0이_아니다(self, tmp_path: Path) -> None:
-        결과 = _돌린다(tmp_path, ["가봇"], 점검코드="3")
-        assert 결과.returncode != 0
-
-    def test_한_봇이_실패해도_나머지를_계속_잰다(self, tmp_path: Path) -> None:
-        결과 = _돌린다(tmp_path, ["가봇", "나봇"], 점검코드="1")
-        assert len(_기록(tmp_path, "probe")) == 2
-        assert 결과.returncode != 0
-
-    def test_봇별_결과를_출력한다(self, tmp_path: Path) -> None:
-        결과 = _돌린다(tmp_path, ["가봇"], 점검코드="4")
-        assert "가봇" in 결과.stdout
-        assert "4" in 결과.stdout
+    def test_only_the_bot_that_received_it_runs(self, tmp_path: Path) -> None:
+        _runs(tmp_path, ["가봇"])
+        assert not any("나봇" in line for line in _record(tmp_path, "launchctl"))
 
 
-class Test슬랙에_못_닿은_것:
+class TestChecking:
+    def test_measures_once_per_restarted_bot(self, tmp_path: Path) -> None:
+        _runs(tmp_path, ["가봇", "나봇"])
+        invoked = _record(tmp_path, "probe")
+        assert len(invoked) == 2
+        assert invoked[0].startswith("가봇 ") and invoked[1].startswith("나봇 ")
+
+    def test_a_failed_review_gives_a_nonzero_exit_code(self, tmp_path: Path) -> None:
+        result = _runs(tmp_path, ["가봇"], check_code="3")
+        assert result.returncode != 0
+
+    def test_keeps_measuring_the_rest_even_if_one_bot_fails(self, tmp_path: Path) -> None:
+        result = _runs(tmp_path, ["가봇", "나봇"], check_code="1")
+        assert len(_record(tmp_path, "probe")) == 2
+        assert result.returncode != 0
+
+    def test_prints_result_per_bot(self, tmp_path: Path) -> None:
+        result = _runs(tmp_path, ["가봇"], check_code="4")
+        assert "가봇" in result.stdout
+        assert "4" in result.stdout
+
+
+class TestThingsThatDidNotReachSlack:
     """The probe tool exits with code 5 when Slack is unreachable; that is reported separately from a bot failure."""
 
-    def test_봇_실패로_세지_않는다(self, tmp_path: Path) -> None:
-        결과 = _돌린다(tmp_path, ["가봇"], 점검코드="5")
-        assert "슬랙에 못 닿음" in 결과.stdout
+    def test_not_counted_as_bot_failure(self, tmp_path: Path) -> None:
+        result = _runs(tmp_path, ["가봇"], check_code="5")
+        assert "슬랙에 못 닿음" in result.stdout
 
-    def test_그래도_종료코드는_0이_아니다(self, tmp_path: Path) -> None:
-        결과 = _돌린다(tmp_path, ["가봇"], 점검코드="5")
-        assert 결과.returncode != 0
+    def test_still_exit_code_is_nonzero(self, tmp_path: Path) -> None:
+        result = _runs(tmp_path, ["가봇"], check_code="5")
+        assert result.returncode != 0
 
-    def test_봇_실패와_종료코드를_가른다(self, tmp_path: Path) -> None:
-        못닿음 = _돌린다(tmp_path, ["가봇"], 점검코드="5")
-        봇실패 = _돌린다(tmp_path, ["가봇"], 점검코드="1")
-        assert 못닿음.returncode != 봇실패.returncode
-
-
-class Test결과가_섞였을_때:
-
-    def test_봇_실패가_못_닿음을_이긴다(self, tmp_path: Path) -> None:
-        결과 = _섞어돌린다(tmp_path, {"가봇": "1", "나봇": "5"})
-        assert 결과.returncode == 1
-
-    def test_반응_없음은_그대로_나온다(self, tmp_path: Path) -> None:
-        결과 = _섞어돌린다(tmp_path, {"가봇": "3", "나봇": "5"})
-        assert 결과.returncode == 3
-
-    def test_미완결도_그대로_나온다(self, tmp_path: Path) -> None:
-        결과 = _섞어돌린다(tmp_path, {"가봇": "4", "나봇": "5"})
-        assert 결과.returncode == 4
-
-    def test_정상과_못_닿음만_있으면_못_닿음이다(self, tmp_path: Path) -> None:
-        결과 = _섞어돌린다(tmp_path, {"가봇": "0", "나봇": "5"})
-        assert 결과.returncode == 5
-
-    def test_먼저_실패한_코드를_쓴다(self, tmp_path: Path) -> None:
-        결과 = _섞어돌린다(tmp_path, {"가봇": "3", "나봇": "1"})
-        assert 결과.returncode == 3
+    def test_separates_bot_failure_from_exit_code(self, tmp_path: Path) -> None:
+        unreachable = _runs(tmp_path, ["가봇"], check_code="5")
+        bot_failure = _runs(tmp_path, ["가봇"], check_code="1")
+        assert unreachable.returncode != bot_failure.returncode
 
 
-class Test못_닿음_코드는_한_곳에서_온다:
+class TestWhenResultsAreMixed:
 
-    def test_두_파일의_값이_같다(self) -> None:
+    def test_bot_failure_beats_unreachable(self, tmp_path: Path) -> None:
+        result = _run_interleaved(tmp_path, {"가봇": "1", "나봇": "5"})
+        assert result.returncode == 1
+
+    def test_no_reaction_comes_out_as_is(self, tmp_path: Path) -> None:
+        result = _run_interleaved(tmp_path, {"가봇": "3", "나봇": "5"})
+        assert result.returncode == 3
+
+    def test_an_unfinished_one_comes_out_as_is(self, tmp_path: Path) -> None:
+        result = _run_interleaved(tmp_path, {"가봇": "4", "나봇": "5"})
+        assert result.returncode == 4
+
+    def test_with_only_normal_and_unreachable_the_verdict_is_unreachable(self, tmp_path: Path) -> None:
+        result = _run_interleaved(tmp_path, {"가봇": "0", "나봇": "5"})
+        assert result.returncode == 5
+
+    def test_it_uses_the_code_that_failed_first(self, tmp_path: Path) -> None:
+        result = _run_interleaved(tmp_path, {"가봇": "3", "나봇": "1"})
+        assert result.returncode == 3
+
+
+class TestUnreachableCodeComesFromOnePlace:
+
+    def test_the_values_of_two_files_are_the_same(self) -> None:
         import re
 
-        셸 = re.search(r"^TRANSPORT_EXIT=(\d+)", SCRIPT.read_text(encoding="utf-8"), re.MULTILINE)
-        파이썬 = re.search(
+        shell_match = re.search(r"^TRANSPORT_EXIT=(\d+)", SCRIPT.read_text(encoding="utf-8"), re.MULTILINE)
+        python_exe = re.search(
             r"^TRANSPORT_EXIT = (\d+)",
             (REPO / "tools" / "test-channel-probe.py").read_text(encoding="utf-8"),
             re.MULTILINE,
         )
-        assert 셸 and 파이썬
-        assert 셸.group(1) == 파이썬.group(1)
+        assert shell_match and python_exe
+        assert shell_match.group(1) == python_exe.group(1)

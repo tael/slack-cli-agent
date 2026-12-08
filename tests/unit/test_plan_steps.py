@@ -26,13 +26,13 @@ def _ledger(tmp_path: Path, turn: str = "C1:1.0") -> Path:
     return path
 
 
-def test_순서를_건너뛴_start_는_거부된다(tmp_path: Path) -> None:
+def test_start_that_skips_order_is_rejected(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     code, out = plan_steps.run_command(path, ["start", "2"])
     assert code == 3 and "1단계가 끝나지 않았다" in out
 
 
-def test_승인_단계는_승인_없이_시작되지_않는다(tmp_path: Path) -> None:
+def test_approval_step_does_not_start_without_approval(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -41,7 +41,7 @@ def test_승인_단계는_승인_없이_시작되지_않는다(tmp_path: Path) -
     assert code == 3 and "승인" in out
 
 
-def test_계획한_턴과_비소유자_턴은_승인할_수_없다(tmp_path: Path) -> None:
+def test_planned_turn_and_non_owner_turn_cannot_approve(tmp_path: Path) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -53,7 +53,7 @@ def test_계획한_턴과_비소유자_턴은_승인할_수_없다(tmp_path: Pat
     assert plan_steps.run_command(path, ["start", "3"])[0] == 0
 
 
-def test_게이트는_계획한_턴에서_승인_단계_앞의_쓰기_도구를_막는다(tmp_path: Path) -> None:
+def test_gate_blocks_write_tool_before_approval_step_on_planned_turn(tmp_path: Path) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     transcript = str(path).removesuffix(".plan.steps.json")
     data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": "node browser.mjs click e1"}}
@@ -67,7 +67,7 @@ def test_게이트는_계획한_턴에서_승인_단계_앞의_쓰기_도구를_
     assert plan_steps.gate(data, {"TURN_ID": "C1:2.0"}) == ""  # a later turn may answer or approve
 
 
-def test_승인_기록_없이는_approved_플래그를_막는다(tmp_path: Path) -> None:
+def test_blocks_approved_flag_without_approval_record(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     transcript = str(path).removesuffix(".plan.steps.json")
     data = {"transcript_path": transcript, "tool_name": "Bash",
@@ -75,7 +75,7 @@ def test_승인_기록_없이는_approved_플래그를_막는다(tmp_path: Path)
     assert "--approved" in plan_steps.gate(data, {"TURN_ID": "C1:9.0"})
 
 
-def test_실패하면_재계획하고_상한에서_멈춘다(tmp_path: Path) -> None:
+def test_failure_replans_and_stops_at_upper_bound(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     ledger = plan_steps.read(path)
     assert ledger is not None
@@ -91,14 +91,14 @@ def test_실패하면_재계획하고_상한에서_멈춘다(tmp_path: Path) -> 
     assert "상한" in out and ledger["status"] == "halted"
 
 
-def test_스킬_목록을_frontmatter_에서_읽는다(tmp_path: Path) -> None:
+def test_reads_skill_list_from_frontmatter(tmp_path: Path) -> None:
     skill = tmp_path / "browser"
     skill.mkdir()
     (skill / "SKILL.md").write_text("---\nname: browser\ndescription: 브라우저 조작\n---\n본문\n", encoding="utf-8")
     assert [(s["name"], s["description"]) for s in plan_steps.scan_skills(tmp_path)] == [("browser", "브라우저 조작")]
 
 
-def test_설명_끝의_트리거_낱말이_잘리지_않는다(tmp_path: Path) -> None:
+def test_trailing_trigger_word_in_description_is_not_truncated(tmp_path: Path) -> None:
     skill = tmp_path / "casting"
     skill.mkdir()
     desc = "쓰임" * 200 + ' 트리거 - "팀으로 해줘".'
@@ -106,7 +106,7 @@ def test_설명_끝의_트리거_낱말이_잘리지_않는다(tmp_path: Path) -
     assert "팀으로 해줘" in plan_steps.scan_skills(tmp_path)[0]["description"]
 
 
-def test_계획_파일의_steps_가_장부가_되고_주입된다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_steps_in_plan_file_become_ledger_and_are_injected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     transcript = str(tmp_path / "s.jsonl")
     monkeypatch.setenv("SCA_PLAN_STEPS", "1")
     monkeypatch.setenv("PLAN_GATE", "3")
@@ -125,7 +125,7 @@ def test_계획_파일의_steps_가_장부가_되고_주입된다(tmp_path: Path
     assert "start N" in context and "--ledger" in context
 
 
-def test_진행_표시는_실행_중_단계를_보여_준다(tmp_path: Path) -> None:
+def test_the_progress_display_shows_the_step_being_executed(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     plan_steps.run_command(path, ["start", "1"])
     log = tmp_path / "progress.log"
@@ -134,7 +134,7 @@ def test_진행_표시는_실행_중_단계를_보여_준다(tmp_path: Path) -> 
     assert ProgressLogReader().read_new_labels(log) == ["1/3 상품 페이지 열기"]
 
 
-def test_스킬_단계가_없는_계획은_장부를_만들지_않는다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plan_without_skill_step_creates_no_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     transcript = str(tmp_path / "s.jsonl")
     monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
     monkeypatch.setenv("TURN_ID", "C1:1.0")
@@ -147,7 +147,9 @@ def test_스킬_단계가_없는_계획은_장부를_만들지_않는다(tmp_pat
     assert plan_start._write_ledger(transcript, RAW, "상품권 2장 구매") == "created:3"
 
 
-def test_승인_대기_장부는_스킬_없는_새_계획에도_남는다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_approval_standby_ledger_remains_for_new_plan_without_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _ledger(tmp_path)
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -159,12 +161,12 @@ def test_승인_대기_장부는_스킬_없는_새_계획에도_남는다(tmp_pa
     assert path.exists()
 
 
-def test_executor_는_승인_단계_앞까지_한_번에_넘긴다() -> None:
+def test_executor_passes_up_to_before_approval_step_at_once() -> None:
     assert "한 번에 모두 넘긴다" in plan_gate.STEPS_EXECUTOR
     assert "한 번에 모두 넘긴다" in plan_gate.STEPS_EXECUTOR_RESUME
 
 
-def test_승인_턴에서_approve_전_executor_호출은_막는다(tmp_path: Path) -> None:
+def test_blocks_executor_call_before_approve_in_approval_turn(tmp_path: Path) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -179,7 +181,7 @@ def test_승인_턴에서_approve_전_executor_호출은_막는다(tmp_path: Pat
     assert plan_steps.gate(call, later) == ""
 
 
-def test_승인_대기_단계는_첫_응답_전에_알린다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_approval_standby_step_announced_before_first_response(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -197,13 +199,13 @@ def test_승인_대기_단계는_첫_응답_전에_알린다(tmp_path: Path, mon
     assert plan_start._waiting_context({"transcript_path": transcript}) == ""
 
 
-def test_start_없는_done_은_거부된다(tmp_path: Path) -> None:
+def test_done_without_start_is_rejected(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     code, out = plan_steps.run_command(path, ["done", "1"])
     assert code == 3 and "start 1" in out
 
 
-def test_승인_단계는_done_으로_건너뛸_수_없다(tmp_path: Path) -> None:
+def test_approval_step_cannot_be_skipped_with_done(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -213,7 +215,7 @@ def test_승인_단계는_done_으로_건너뛸_수_없다(tmp_path: Path) -> No
     assert ledger is not None and ledger["status"] == "active"
 
 
-def test_장부가_있으면_브라우저를_직접_다루는_코드를_막는다(tmp_path: Path) -> None:
+def test_blocks_code_that_manipulates_browser_directly_when_ledger_exists(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     transcript = str(path).removesuffix(".plan.steps.json")
     env = {"TURN_ID": "C1:9.0"}
@@ -227,7 +229,7 @@ def test_장부가_있으면_브라우저를_직접_다루는_코드를_막는�
     assert plan_steps.gate(skill, env) == ""
 
 
-def test_장부가_없어도_approved_는_막고_hold_로_승인을_받는다(tmp_path: Path) -> None:
+def test_approved_blocked_and_approval_via_hold_even_without_ledger(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     path = plan_steps.ledger_path(transcript)
     click = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": "$B click e5 --approved"}}
@@ -241,14 +243,14 @@ def test_장부가_없어도_approved_는_막고_hold_로_승인을_받는다(tm
     assert plan_steps.gate(click, {"TURN_ID": "C1:2.0"}) == ""
 
 
-def test_도구_이름에_스킬이_섞여_있어도_장부를_만든다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_builds_ledger_if_skills_are_mixed_into_tool_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     transcript = str(tmp_path / "s.jsonl")
     monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
     raw = [{"do": "로그인", "tool": "vault, browser", "approval": False}]
     assert plan_start._write_ledger(transcript, raw, "로그인") == "created:1"
 
 
-def test_장부가_멈춰도_직접_조작과_approved_는_막는다(tmp_path: Path) -> None:
+def test_direct_manipulation_and_approved_blocked_even_if_ledger_stops(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     ledger = plan_steps.read(path)
     assert ledger is not None
@@ -263,7 +265,7 @@ def test_장부가_멈춰도_직접_조작과_approved_는_막는다(tmp_path: P
     assert "hold" in plan_steps.gate(approved, env)
 
 
-def test_장부가_없어도_직접_조작은_막고_조회와_코드_수정은_둔다(tmp_path: Path) -> None:
+def test_direct_manipulation_blocked_but_lookup_and_code_edit_left_even_without_ledger(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     run = {"transcript_path": transcript, "tool_name": "Bash",
@@ -278,7 +280,7 @@ def test_장부가_없어도_직접_조작은_막고_조회와_코드_수정은_
     assert plan_steps.gate(edit, env) == ""
 
 
-def test_장부가_도는_동안_허용_목록_밖의_명령은_막는다(tmp_path: Path) -> None:
+def test_command_outside_allowlist_blocked_while_ledger_runs(tmp_path: Path) -> None:
     path = _ledger(tmp_path)
     transcript = str(path).removesuffix(".plan.steps.json")
     env = {"TURN_ID": "C1:1.0"}
@@ -299,7 +301,7 @@ def test_장부가_도는_동안_허용_목록_밖의_명령은_막는다(tmp_pa
     assert plan_steps.gate(agent, env) == ""
 
 
-def test_승인_대기_중_다른_요청_턴은_허용_목록을_걸지_않는다(tmp_path: Path) -> None:
+def test_other_request_turn_while_awaiting_approval_does_not_apply_allowlist(tmp_path: Path) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     transcript = str(path).removesuffix(".plan.steps.json")
     data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": "curl -s https://x.example"}}
@@ -307,7 +309,7 @@ def test_승인_대기_중_다른_요청_턴은_허용_목록을_걸지_않는�
     assert plan_steps.gate(data, {"TURN_ID": "C1:2.0"}) == ""
 
 
-def test_저장과_실행을_나눈_직접_스크립트도_막는다(tmp_path: Path) -> None:
+def test_a_direct_script_split_into_save_and_execute_is_also_blocked(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     script = tmp_path / "run.mjs"
@@ -331,19 +333,19 @@ def _gate_bash(tmp_path: Path, command: str, turn: str = "C1:1.0", tool: str = "
     return plan_steps.gate(data, {"TURN_ID": turn})
 
 
-def test_커밋_메시지_속_approved_낱말은_승인_클릭이_아니다() -> None:
+def test_approved_word_in_commit_message_is_not_an_approval_click() -> None:
     assert not plan_steps._approved_click('git commit -m "browser: --approved 플래그 설명"')
     assert not plan_steps._approved_click("git commit -m 'fix browser approve gate'")
     assert not plan_steps._approved_click("cat > /tmp/n <<'EOF'\n$B click --approved\nEOF")
 
 
-def test_실제_approved_클릭은_계속_승인_클릭이다() -> None:
+def test_actual_approved_click_is_still_approval_click() -> None:
     assert plan_steps._approved_click("$B click e5 --approved")
     assert plan_steps._approved_click("git status; $B click e5 --approved")
     assert plan_steps._approved_click("bash -c '$B click e5 --approved'")
 
 
-def test_포트와_경로에_든_9333_은_직접_조작이_아니다(tmp_path: Path) -> None:
+def test_9333_in_port_and_path_is_not_direct_manipulation(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     for command in (
@@ -354,7 +356,7 @@ def test_포트와_경로에_든_9333_은_직접_조작이_아니다(tmp_path: P
         assert plan_steps.gate(data, env) == ""
 
 
-def test_stderr_합치기는_파일_쓰기가_아니라_조회는_통과한다(tmp_path: Path) -> None:
+def test_merging_stderr_is_a_lookup_not_a_file_write_so_it_passes(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     for command in (
@@ -369,7 +371,7 @@ def test_stderr_합치기는_파일_쓰기가_아니라_조회는_통과한다(t
     assert "browser.mjs" in plan_steps.gate(data, env)
 
 
-def test_라이브러리_이름만_든_메모와_집계_스크립트는_통과한다(tmp_path: Path) -> None:
+def test_a_note_that_only_names_a_library_and_an_aggregation_script_pass(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     memo = ("browser 스킬에 pdf 명령이 없어 Chrome·playwright 를 직접 찾았고 가드가 막았음.\n"
@@ -382,7 +384,7 @@ def test_라이브러리_이름만_든_메모와_집계_스크립트는_통과�
     assert plan_steps.gate(data, env) == ""
 
 
-def test_코드로_쓴_라이브러리는_계속_막는다(tmp_path: Path) -> None:
+def test_library_written_as_code_stays_blocked(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     for content in (
@@ -399,7 +401,7 @@ def test_코드로_쓴_라이브러리는_계속_막는다(tmp_path: Path) -> No
         assert "browser.mjs" in plan_steps.gate(data, env), command
 
 
-def test_CDP_접속과_devtools_주소는_계속_막는다(tmp_path: Path) -> None:
+def test_cdp_connection_and_devtools_address_stay_blocked(tmp_path: Path) -> None:
     transcript = str(tmp_path / "s.jsonl")
     env = {"TURN_ID": "C1:1.0"}
     for command in (
@@ -413,7 +415,7 @@ def test_CDP_접속과_devtools_주소는_계속_막는다(tmp_path: Path) -> No
         assert "browser.mjs" in plan_steps.gate(data, env), command
 
 
-def test_장부가_도는_동안_읽기_전용_명령은_리디렉션과_분할에도_통과한다(tmp_path: Path) -> None:
+def test_read_only_command_passes_redirection_and_split_while_ledger_runs(tmp_path: Path) -> None:
     for command in (
         "ls /tmp 2>&1",
         "git status 2>&1 | head -5",
@@ -425,7 +427,7 @@ def test_장부가_도는_동안_읽기_전용_명령은_리디렉션과_분할�
         assert _gate_bash(tmp_path, command) == "", command
 
 
-def test_장부가_도는_동안_쓰기와_curl_과_스크립트는_계속_막는다(tmp_path: Path) -> None:
+def test_write_curl_and_script_stay_blocked_while_ledger_runs(tmp_path: Path) -> None:
     for command in (
         "ls && curl -s https://x.example",
         "cat > /tmp/a.sh <<'EOF'\necho hi\nEOF",
@@ -438,13 +440,13 @@ def test_장부가_도는_동안_쓰기와_curl_과_스크립트는_계속_막�
         assert _gate_bash(tmp_path, command), command
 
 
-def test_장부가_도는_동안_조회_작업자_Agent_는_허용한다(tmp_path: Path) -> None:
+def test_lookup_worker_agent_allowed_while_ledger_runs(tmp_path: Path) -> None:
     for kind in ("advisor", "lookup", "probe", "verifier", "executor"):
         assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=kind) == "", kind
     assert _gate_bash(tmp_path, "", tool="Agent", subagent_type="coder")
 
 
-_직접_조작_표 = (
+_direct_manipulation_table = (
     ("Agent", {"subagent_type": "executor", "prompt": "from playwright import sync_api 는 쓰지 마라"}, False),
     ("Write", {"file_path": "/tmp/notes.md", "content": "import playwright 금지"}, False),
     ("Write", {"file_path": "/tmp/notes.txt", "content": "chromium.launch() 금지"}, False),
@@ -460,8 +462,10 @@ _직접_조작_표 = (
 )
 
 
-@pytest.mark.parametrize(("tool", "tool_input", "denied"), _직접_조작_표)
-def test_직접_조작_판정_사례표(tmp_path: Path, tool: str, tool_input: dict[str, object], denied: bool) -> None:
+@pytest.mark.parametrize(("tool", "tool_input", "denied"), _direct_manipulation_table)
+def test_direct_manipulation_verdict_sample_table(
+    tmp_path: Path, tool: str, tool_input: dict[str, object], denied: bool
+) -> None:
     data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": tool, "tool_input": tool_input}
     reason = plan_steps.gate(data, {"TURN_ID": "C1:1.0"})
     assert ("browser.mjs" in reason) is denied

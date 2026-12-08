@@ -71,18 +71,18 @@ def _assert_full(text: str) -> None:
         assert part in text
 
 
-class Test봇_리치_요청_본문:
-    def test_blocks에만_멘션이_있는_봇_요청은_본문_전체를_넘긴다(self) -> None:
+class TestBotRichRequestBody:
+    def test_bot_request_with_mention_only_in_blocks_passes_whole_body(self) -> None:
         ctx = _listener().from_message(_bot_event())
         assert ctx is not None
         _assert_full(ctx.text)
 
-    def test_app_mention으로_온_봇_요청도_본문_전체를_넘긴다(self) -> None:
+    def test_bot_request_via_app_mention_also_passes_whole_body(self) -> None:
         ctx = _listener().from_app_mention(_bot_event(text="<@U_BOT> 검토 부탁"))
         assert ctx is not None
         _assert_full(ctx.text)
 
-    def test_사람_요청은_text를_그대로_쓴다(self) -> None:
+    def test_human_request_uses_text_as_is(self) -> None:
         event = {
             "channel": "C1", "ts": "1.0", "user": "U_HUMAN",
             "text": "<@U_BOT> *굵게* 원문", "blocks": _rich_body(mention=True),
@@ -91,7 +91,7 @@ class Test봇_리치_요청_본문:
         assert ctx is not None
         assert ctx.text == "<@U_BOT> *굵게* 원문"
 
-    def test_blocks가_없는_봇_요청은_text를_쓴다(self) -> None:
+    def test_bot_request_without_blocks_uses_text(self) -> None:
         ctx = _listener().from_app_mention(
             {"channel": "C1", "ts": "1.0", "bot_id": "B_PEER", "text": "<@U_BOT> 평문"}
         )
@@ -108,20 +108,20 @@ def _reader() -> LinkedThreadReader:
     return LinkedThreadReader(transcript=_Failing(), channel_name=lambda c: "테스트", max_links=3)
 
 
-class Test언퍼얼_폴백_본문:
-    def test_첨부의_blocks_본문을_미리보기보다_먼저_쓴다(self) -> None:
+class TestUnfurlFallbackBody:
+    def test_attachment_blocks_body_is_used_before_the_preview(self) -> None:
         att = [{"is_msg_unfurl": True, "from_url": MSG, "text": "검토 부탁",
                 "blocks": _rich_body(mention=False)}]
         body = _reader().of(MSG, self_channel="C099", attachments=att)[0].body
         for part in ("첫째 항목", "둘째 항목", "열1", "값B"):
             assert part in body
 
-    def test_message_blocks에_실린_본문도_쓴다(self) -> None:
+    def test_body_carried_in_message_blocks_is_also_used(self) -> None:
         att = [{"is_msg_unfurl": True, "from_url": MSG, "text": "검토 부탁",
                 "message_blocks": [{"message": {"blocks": _rich_body(mention=False)}}]}]
         body = _reader().of(MSG, self_channel="C099", attachments=att)[0].body
         assert "둘째 항목" in body and "값B" in body
 
-    def test_blocks가_없으면_text를_쓴다(self) -> None:
+    def test_without_blocks_uses_text(self) -> None:
         att = [{"is_msg_unfurl": True, "from_url": MSG, "text": "평문 본문"}]
         assert _reader().of(MSG, self_channel="C099", attachments=att)[0].body == "평문 본문"

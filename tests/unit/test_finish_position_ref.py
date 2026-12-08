@@ -11,43 +11,43 @@ def _hit(answer: str) -> str | None:
     return position_ref(Turn(answer=answer))
 
 
-def test_제출_전_질문의_행_번호를_잡는다() -> None:
+def test_the_row_number_of_the_pre_submission_question_is_captured() -> None:
     hit = _hit("**제출 전에 55행 괄호 문구를 고칠지 정해 주세요.**")
     assert hit is not None
     assert "55행" in hit
 
 
-def test_행_번호_뒤_따옴표_인용을_잡는다() -> None:
+def test_catches_a_quoted_citation_after_a_row_number() -> None:
     hit = _hit('- **구치파치 괄호 문구가 거꾸로 읽힐 수 있음**: 55행 "로그 시작이..." 은 ...')
     assert hit is not None
     assert "55행" in hit
 
 
-def test_행_번호별로_알려_달라는_요청을_잡는다() -> None:
+def test_catches_a_request_to_report_per_row_number() -> None:
     hit = _hit("확인만 하면 되는 6행은 틀린 것만, 나머지 7행은 행 번호별로 알려 주시면 페이지에 반영하겠습니다.")
     assert hit is not None
 
 
-def test_항목_코드_질문을_잡는다() -> None:
+def test_catches_item_code_questions() -> None:
     hit = _hit("B5, G8 지금 시작할까요?")
     assert hit is not None
     assert "B5" in hit
 
 
 @pytest.mark.parametrize("text", ["55-75행 문구", "55~75줄 내용", "12줄 문장", "3행의 표현"])
-def test_범위와_줄도_대상_명사가_이어지면_잡는다(text: str) -> None:
+def test_a_range_and_a_line_are_also_caught_when_the_target_noun_follows(text: str) -> None:
     assert _hit(text) is not None
 
 
-def test_여러_행_번호_삭제_질문을_잡는다() -> None:
+def test_catches_multiple_row_number_deletion_question() -> None:
     assert _hit("302·304행 중복도 지금 삭제할까요?") is not None
 
 
-def test_ask_태그_앞_줄의_번호를_잡는다() -> None:
+def test_catches_line_number_before_ask_tag() -> None:
     assert _hit("7번 항목은 그대로 둡니다\n[[ASK]]") is not None
 
 
-def test_걸린_구절은_60자_이하다() -> None:
+def test_matched_phrase_is_at_most_60_chars() -> None:
     hit = _hit("55행 " + "가" * 100 + " 어떻게 할까요?")
     assert hit is None or len(hit) <= 60
 
@@ -72,11 +72,11 @@ def test_걸린_구절은_60자_이하다() -> None:
         "**107행 → 35행으로 줄일까요?**",
     ],
 )
-def test_위치_번호가_아닌_것은_통과(text: str) -> None:
+def test_non_position_number_passes(text: str) -> None:
     assert _hit(text) is None
 
 
-def test_따옴표_안의_행_번호_뒤_따옴표는_무시() -> None:
+def test_a_quote_after_a_line_number_inside_quotation_marks_is_ignored() -> None:
     assert _hit("지적은 '55행 \"로그\"' 였음") is None
 
 
@@ -93,7 +93,7 @@ def test_따옴표_안의_행_번호_뒤_따옴표는_무시() -> None:
         "13행 기준 **직접은 8행",
     ],
 )
-def test_제목이_붙은_코드와_행_개수는_통과(text: str) -> None:
+def test_code_with_a_title_and_the_row_count_pass(text: str) -> None:
     assert _hit(text) is None
 
 
@@ -110,16 +110,16 @@ def test_제목이_붙은_코드와_행_개수는_통과(text: str) -> None:
         "항목 번호별로 답해 주세요",
     ],
 )
-def test_코드_나열과_위치_회신_요구는_차단(text: str) -> None:
+def test_code_listing_and_location_reply_request_is_blocked(text: str) -> None:
     assert _hit(text) is not None
 
 
 # Known limit: the code list and the question sit on separate lines, so neither line blocks.
-def test_알려진_한계_코드_나열과_질문이_다른_줄이면_통과() -> None:
+def test_known_limit_code_listing_and_question_on_different_lines_passes() -> None:
     assert _hit("- **G1** : 재발급 여부, 만료일 정리\n**6건 지금 시작할까요?**") is None
 
 
-def test_공통_규칙에_등록돼_있다() -> None:
+def test_is_registered_in_common_rules() -> None:
     assert "position_ref" in default_registry.names()
 
 
@@ -163,21 +163,21 @@ def _org_env(tmp_path: Path, body: str = _ORG_NOT_ITEM_CODES) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("answer", _ORG_CODE_QUESTIONS)
-def test_상태_디렉터리에_등록한_이름_코드는_통과(answer: str, tmp_path: Path) -> None:
+def test_registered_name_code_in_state_directory_passes(answer: str, tmp_path: Path) -> None:
     assert position_ref(Turn(answer=answer), _org_env(tmp_path)) is None
 
 
 @pytest.mark.parametrize("answer", _ORG_CODE_QUESTIONS)
-def test_등록_파일이_없으면_코드를_항목으로_본다(answer: str, tmp_path: Path) -> None:
+def test_without_a_registration_file_the_code_is_seen_as_the_item(answer: str, tmp_path: Path) -> None:
     assert position_ref(Turn(answer=answer), {}) is not None
     assert position_ref(Turn(answer=answer), {"SCA_STATE_DIR": str(tmp_path)}) is not None
 
 
-def test_등록한_코드_밖의_항목_코드는_그대로_잡는다(tmp_path: Path) -> None:
+def test_item_codes_outside_the_registered_code_are_caught_as_is(tmp_path: Path) -> None:
     assert position_ref(Turn(answer="B5, G8 지금 시작할까요?"), _org_env(tmp_path)) is not None
 
 
-def test_정규식이_아닌_줄은_건너뛴다(tmp_path: Path) -> None:
+def test_lines_that_are_not_regex_are_skipped(tmp_path: Path) -> None:
     env = _org_env(tmp_path, "S3\n[\nK8\n")
     assert position_ref(Turn(answer="S3 에 올릴까요?"), env) is None
     assert position_ref(Turn(answer="K8 로 갈까요?"), env) is None

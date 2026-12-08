@@ -81,8 +81,8 @@ def _job(queue: WatchJobQueue):
     return queue._fetch_one("SELECT * FROM watch_jobs ORDER BY id DESC")
 
 
-class Test중간보고:
-    def test_still이고_기한이_지나면_한번_게시하고_기한을_민다(self, queue, clock) -> None:
+class TestInterimReport:
+    def test_still_past_its_deadline_posts_once_and_pushes_the_deadline(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인\n둘째 줄", report_due_at=T0 + 600)
         pub = _Publisher()
         c = _checker(queue, clock, pub, response=_still("- 미충족 : 프로세스 B 가 아직 안 뜸"))
@@ -102,7 +102,7 @@ class Test중간보고:
         assert row["done"] == 0
         assert row["due_at"] is None
 
-    def test_뽑을_조건이_없으면_그_줄을_생략한다(self, queue, clock) -> None:
+    def test_omits_that_line_if_no_extraction_condition(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인", report_due_at=T0)
         pub = _Publisher()
         _checker(queue, clock, pub).check_once()
@@ -112,7 +112,7 @@ class Test중간보고:
         assert len(pub.posts) == 1
         assert "미충족" not in pub.posts[0][2]
 
-    def test_기한_전에는_게시하지_않는다(self, queue, clock) -> None:
+    def test_does_not_post_before_the_deadline(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인", report_due_at=T0 + 5000)
         pub = _Publisher()
         clock.now = T0 + 400
@@ -121,7 +121,7 @@ class Test중간보고:
         assert pub.posts == []
         assert _job(queue)["reports_sent"] == 0
 
-    def test_기한이_없는_옛_행은_게시하지_않는다(self, queue, clock) -> None:
+    def test_old_rows_without_a_deadline_are_not_posted(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인")
         pub = _Publisher()
         clock.now = T0 + 400
@@ -129,7 +129,7 @@ class Test중간보고:
 
         assert pub.posts == []
 
-    def test_세번까지만_게시한다(self, queue, clock) -> None:
+    def test_posts_at_most_three_times(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인", report_due_at=T0)
         pub = _Publisher()
         c = _checker(queue, clock, pub)
@@ -143,7 +143,7 @@ class Test중간보고:
         assert "마지막" in pub.posts[2][2] and "다음 확인은 " not in pub.posts[2][2]
         assert _job(queue)["done"] == 0
 
-    def test_running도_기한이_지나면_엔진을_부르지_않고_게시한다(self, queue, clock) -> None:
+    def test_running_past_its_deadline_posts_without_calling_the_engine(self, queue, clock) -> None:
         queue.enqueue("C1", "1.1", "배포 확인", report_due_at=T0 + 100, run_id="r1")
         pub = _Publisher()
         calls: list[Any] = []
@@ -165,14 +165,14 @@ class Test중간보고:
         assert _job(queue)["checks"] == 0
 
 
-class Test등록값:
-    def test_enqueue가_report_due_at을_저장한다(self, queue) -> None:
+class TestRegisteredValue:
+    def test_enqueue_stores_report_due_at(self, queue) -> None:
         queue.enqueue("C1", "1.1", "배포 확인", due_at=None, report_due_at=T0 + 600)
         row = _job(queue)
         assert row["report_due_at"] == T0 + 600
         assert row["due_at"] is None
 
-    def test_안내_시각과_저장_시각이_같다(self) -> None:
+    def test_guidance_clock_time_equals_stored_clock_time(self) -> None:
         saved: dict[str, Any] = {}
 
         class _Queue:
@@ -196,8 +196,8 @@ class Test등록값:
         assert shown.endswith(f"> 다음 확인 : {format_watch_time(at, T0)} 까지")
 
 
-class Test마이그레이션:
-    def test_컬럼이_더해지고_옛_행은_빈_값이다(self, tmp_path) -> None:
+class TestMigration:
+    def test_column_is_added_and_old_rows_are_blank_value(self, tmp_path) -> None:
         path = tmp_path / "v15.db"
         conn = sqlite3.connect(path)
         for step in MIGRATIONS[:15]:

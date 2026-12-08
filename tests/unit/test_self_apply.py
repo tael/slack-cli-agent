@@ -9,12 +9,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from test_supervisor import 가짜환경
+from test_supervisor import fake_env
 
 from slack_cli_agent.reliability.restart import ApplyRequest
 
 
-def test_표식_셋째_줄부터_변경_요약을_읽는다() -> None:
+def test_reads_the_change_summary_from_the_third_line_of_the_marker() -> None:
     request = ApplyRequest.parse("1700000000\nC1:5.0\n답변 형식을 바꿨다\n- a.py 수정\n")
     assert request is not None
     assert request.turn_id == "C1:5.0"
@@ -22,16 +22,16 @@ def test_표식_셋째_줄부터_변경_요약을_읽는다() -> None:
     assert ApplyRequest.parse(request.render()) == request
 
 
-def test_턴_없이_요약만_있어도_둘째_줄을_비우지_않는다() -> None:
+def test_does_not_blank_second_line_even_with_summary_only_and_no_turn() -> None:
     text = ApplyRequest(requested_at=1700000000, note="요약").render()
     assert text.splitlines()[1] == "unknown"
     parsed = ApplyRequest.parse(text)
     assert parsed is not None and parsed.turn_id is None and parsed.note == "요약"
 
 
-def test_점검이_실패하면_재기동하지_않고_실패를_알린다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+def test_a_failed_review_does_not_restart_and_reports_the_failure(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
     sup = env.supervisor(check=lambda: (False, "FAILED tests/x.py::test_a\n1 failed"))
     assert sup.tick() == "check_failed"
     assert env.kick == []
@@ -40,21 +40,21 @@ def test_점검이_실패하면_재기동하지_않고_실패를_알린다(tmp_p
     assert "점검 실패" in env.dm[0] and "1 failed" in env.dm[0]
 
 
-def test_점검이_예외를_내도_재기동하지_않고_알린다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    env.표식(age=20)
+def test_an_exception_in_the_review_does_not_restart_and_reports(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    env.marker(age=20)
 
-    def 터짐() -> tuple[bool, str]:
+    def raised() -> tuple[bool, str]:
         raise OSError("pytest 없음")
 
-    assert env.supervisor(check=터짐).tick() == "check_failed"
+    assert env.supervisor(check=raised).tick() == "check_failed"
     assert env.kick == []
     assert "점검 실패" in env.dm[0]
 
 
-def test_점검을_통과하면_재기동하고_변경_요약을_DM에_싣는다(tmp_path: Path) -> None:
-    env = 가짜환경(tmp_path)
-    path = env.표식(age=20)
+def test_passing_the_review_restarts_and_posts_the_change_summary_in_a_dm(tmp_path: Path) -> None:
+    env = fake_env(tmp_path)
+    path = env.marker(age=20)
     stamp = path.stat().st_mtime
     path.write_text(f"{int(stamp)}\nC1:111.2\n답변 형식을 바꿨다\n- a.py 수정\n")
     import os
@@ -62,16 +62,16 @@ def test_점검을_통과하면_재기동하고_변경_요약을_DM에_싣는다
     os.utime(path, (stamp, stamp))
     calls: list[int] = []
 
-    def 통과() -> tuple[bool, str]:
+    def pass_through() -> tuple[bool, str]:
         calls.append(1)
         return True, "10 passed"
 
-    assert env.supervisor(check=통과).tick() == "restarted"
+    assert env.supervisor(check=pass_through).tick() == "restarted"
     assert calls == [1]
     assert "답변 형식을 바꿨다" in env.dm[0] and "- a.py 수정" in env.dm[0]
 
 
-def test_가드_안내에_표식_경로와_요약_줄이_있다(monkeypatch) -> None:
+def test_guard_guidance_has_the_marker_path_and_a_summary_line(monkeypatch) -> None:
     from slack_cli_agent.guard.pretool import restart_guard
 
     monkeypatch.setattr(restart_guard, "_MARKER_PATH", "/x/apply-request")
@@ -79,7 +79,7 @@ def test_가드_안내에_표식_경로와_요약_줄이_있다(monkeypatch) -> 
     assert "/x/apply-request" in hint and "변경 요약" in hint
 
 
-def test_Claude_턴_환경이_가드_표식_경로를_넘긴다() -> None:
+def test_claude_turn_environment_passes_guard_marker_path() -> None:
     from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 
     env = ClaudeEnvironmentPolicy("test").build({
@@ -91,7 +91,7 @@ def test_Claude_턴_환경이_가드_표식_경로를_넘긴다() -> None:
     assert env["RESTART_GUARD_LABELS"] == "local.t.worker,local.t.ingress"
 
 
-def test_파이프라인이_턴에_표식_경로를_싣는다(tmp_path: Path) -> None:
+def test_pipeline_carries_marker_path_on_turn(tmp_path: Path) -> None:
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application
@@ -103,7 +103,7 @@ def test_파이프라인이_턴에_표식_경로를_싣는다(tmp_path: Path) ->
     assert app._profile.launch_label in env["RESTART_GUARD_LABELS"]
 
 
-def test_파이프라인이_가드_환경을_엔진_환경에_합친다(tmp_path: Path) -> None:
+def test_pipeline_merges_guard_environment_into_engine_environment(tmp_path: Path) -> None:
     from test_pipeline import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -114,7 +114,7 @@ def test_파이프라인이_가드_환경을_엔진_환경에_합친다(tmp_path
     assert env["TURN_ID"].startswith("C1:")
 
 
-def test_소유자가_아닌_턴에는_표식_경로를_싣지_않는다(tmp_path: Path) -> None:
+def test_marker_path_is_not_carried_in_non_owner_turn(tmp_path: Path) -> None:
     # Knowing the marker path would let a non-owner turn request a restart. Self-apply is a path open only to owner
     # turns.
     from test_pipeline import build_pipeline, make_ctx, ok_response
@@ -127,7 +127,7 @@ def test_소유자가_아닌_턴에는_표식_경로를_싣지_않는다(tmp_pat
     assert env["TURN_ID"].startswith("C1:")
 
 
-def test_점검_명령은_종료코드로_통과를_가르고_출력을_돌려준다() -> None:
+def test_the_check_command_splits_pass_by_exit_code_and_returns_output() -> None:
     import sys
 
     from slack_cli_agent.cli import _run_check
@@ -139,7 +139,7 @@ def test_점검_명령은_종료코드로_통과를_가르고_출력을_돌려�
     assert ok is False and "실행 실패" in out
 
 
-def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> None:
+def test_supervise_passes_check_command_to_the_supervisor(tmp_path: Path) -> None:
     import argparse
     import io
     import json
@@ -152,13 +152,13 @@ def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> 
     }), encoding="utf-8")
     seen: list[object] = []
 
-    class 가짜감독:
+    class fake_supervisor:
         def tick(self) -> None:
             return None
 
-    def factory(profile: object, args: argparse.Namespace) -> 가짜감독:
+    def factory(profile: object, args: argparse.Namespace) -> fake_supervisor:
         seen.append(args.check_command)
-        return 가짜감독()
+        return fake_supervisor()
 
     SlackCliAgent([SuperviseCommand(supervisor_factory=factory)]).run([
         "supervise", "--profile", "t", "--profile-dir", str(tmp_path), "--once",
@@ -167,7 +167,7 @@ def test_supervise_가_check_command_를_감독에_넘긴다(tmp_path: Path) -> 
     assert seen == ["python -m pytest -q tests"]
 
 
-def test_오너_턴에는_스스로_해결_규칙이_실린다() -> None:
+def test_owner_turn_carries_self_resolve_rule() -> None:
     from slack_cli_agent.prompt.sections import OWNER_SELF_RESOLVE
 
     assert "터미널 명령" in OWNER_SELF_RESOLVE

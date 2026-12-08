@@ -46,7 +46,9 @@ def _import_check(suite: PreflightSuite):
     return found[0]
 
 
-def test_표준_점검이_코어_import_실패를_기동_불가로_잡는다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_standard_check_catches_core_import_failure_as_unable_to_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A None in sys.modules makes importing that name raise ImportError.
     monkeypatch.setitem(sys.modules, CORE_MODULE, None)
     report = PreflightSuite().run(make_profile(tmp_path))
@@ -56,13 +58,13 @@ def test_표준_점검이_코어_import_실패를_기동_불가로_잡는다(tmp
     assert report.bootable is False
 
 
-def test_코어가_정상이면_통과한다(tmp_path: Path) -> None:
+def test_normal_core_passes(tmp_path: Path) -> None:
     check = _import_check(PreflightSuite())
     result = check.run(PreflightContext(profile=make_profile(tmp_path)))
     assert result.ok is True, result.detail
 
 
-def test_import_중_예외도_실패로_적는다(tmp_path: Path) -> None:
+def test_exception_during_import_is_also_recorded_as_failure(tmp_path: Path) -> None:
     from slack_cli_agent.preflight.checks import CoreImportCheck
 
     pkg = tmp_path / "broken_core_pkg_w5"
@@ -80,14 +82,14 @@ def test_import_중_예외도_실패로_적는다(tmp_path: Path) -> None:
     assert "boom" in result.detail
 
 
-def test_worker_게이트가_코어_import_실패에_78로_끝난다(tmp_path: Path) -> None:
+def test_worker_gate_ends_with_78_on_core_import_failure(tmp_path: Path) -> None:
     from slack_cli_agent.preflight.checks import CoreImportCheck
 
-    def 터지는_앱(*_args, **_kwargs):
+    def raising_app(*_args, **_kwargs):
         raise AssertionError("게이트가 막았어야 앱 조립까지 오지 않는다")
 
     command = WorkerCommand(
-        application_factory=터지는_앱,
+        application_factory=raising_app,
         signal_register=lambda *_a: None,
         preflight_suite_factory=lambda: PreflightSuite(checks=(CoreImportCheck(modules=("no_such_core_module_w5",)),)),
     )
@@ -99,7 +101,7 @@ def test_worker_게이트가_코어_import_실패에_78로_끝난다(tmp_path: P
 
 
 @pytest.mark.parametrize("missing", ["slack_sdk", "slack_sdk.socket_mode"])
-def test_표준_점검이_슬랙_SDK_부재를_기동_불가로_잡는다(
+def test_standard_check_catches_missing_slack_sdk_as_unable_to_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     # core.application imports slack_sdk late, inside from_profile, and ingress imports socket_mode late, inside

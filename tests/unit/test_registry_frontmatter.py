@@ -5,7 +5,7 @@ import pytest
 from slack_cli_agent.registry.frontmatter import FrontmatterError, parse_document
 
 
-def test_문자열_불리언_인라인목록_블록목록과_본문을_읽는다():
+def test_it_reads_a_string_boolean_inline_list_block_list_and_body():
     text = (
         "---\n"
         "# 주석\n"
@@ -47,11 +47,11 @@ def test_문자열_불리언_인라인목록_블록목록과_본문을_읽는다
         ("---\nk: [a, b\n---\n", "목록"),
     ],
 )
-def test_잘못된_형식은_사유와_함께_거부한다(text, reason):
+def test_rejects_invalid_form_with_reason(text, reason):
     with pytest.raises(FrontmatterError, match=reason):
         parse_document(text)
 
 
-def test_값이_빈_키는_빈_문자열이고_뒤에_목록이_없을_때만이다():
+def test_blank_value_key_is_an_empty_string_only_when_no_list_follows():
     meta, _ = parse_document("---\nhealth:\nname: a\n---\n")
     assert meta["health"] == ""

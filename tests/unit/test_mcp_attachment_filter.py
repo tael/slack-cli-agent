@@ -110,7 +110,7 @@ def _arg(cmd: list[str], flag: str) -> str:
     return cmd[cmd.index(flag) + 1]
 
 
-def test_MCP_서버가_열린_턴은_ToolSearch_를_붙여_도구_정의를_미룬다(tmp_path: Path) -> None:
+def test_turn_with_mcp_server_opened_attaches_toolsearch_to_defer_tool_definitions(tmp_path: Path) -> None:
     """Without ToolSearch in --tools, claude loads every MCP tool definition on each call.
     It is also put in the allow list so dontAsk does not block it."""
     cmd = _engine().build_command(
@@ -120,13 +120,13 @@ def test_MCP_서버가_열린_턴은_ToolSearch_를_붙여_도구_정의를_미�
     assert "ToolSearch" in _arg(cmd, "--allowedTools").split(",")
 
 
-def test_MCP_서버가_닫힌_턴은_ToolSearch_를_붙이지_않는다(tmp_path: Path) -> None:
+def test_turn_with_mcp_server_closed_does_not_attach_toolsearch(tmp_path: Path) -> None:
     cmd = _engine().build_command(_request(tmp_path, ToolSelection.allow(["Read", "Grep"])))
     assert _arg(cmd, "--tools") == "Read,Grep"
     assert "ToolSearch" not in _arg(cmd, "--allowedTools")
 
 
-def test_이미_허용한_ToolSearch_는_두_번_싣지_않는다(tmp_path: Path) -> None:
+def test_does_not_load_toolsearch_twice_if_already_allowed(tmp_path: Path) -> None:
     cmd = _engine().build_command(
         _request(tmp_path, ToolSelection.allow(["ToolSearch", "mcp__jira__*"]))
     )

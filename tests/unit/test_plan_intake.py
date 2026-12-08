@@ -56,7 +56,7 @@ class TestNoExternalSystemNames:
     @pytest.mark.parametrize("intake_version", [1, 2])
     @pytest.mark.parametrize("refine", ["", "combined"])
     @pytest.mark.parametrize("with_steps", [False, True])
-    def test_공용_프롬프트에_외부_시스템_이름이_없다(
+    def test_common_prompt_has_no_external_system_name(
         self, delegation: bool, intake_version: int, refine: str, with_steps: bool,
     ) -> None:
         section = ps.steps_section([], ["Read"]) if with_steps else ""
@@ -66,7 +66,7 @@ class TestNoExternalSystemNames:
         for name in ("노션", "notion", "지라", "jira"):
             assert text.count(name) == 0
 
-    def test_원천_목록_구간은_ack_에_목록_밖_이름을_금지한다(self) -> None:
+    def test_source_list_section_prohibits_names_outside_list_in_ack(self) -> None:
         assert "목록에 없는 시스템 이름은 ack 에도 적지 않는다" in ps.sources_section(["Read"])
 
 
@@ -80,7 +80,7 @@ class TestPlanSourcesEnv:
         pipeline._plan_skills_dir = skills_dir
         return pipeline, ToolSelection.allow(["Read", "vault"])
 
-    def test_스킬_이름이_도구_이름_뒤에_중복_없이_실린다(self, tmp_path: Path) -> None:
+    def test_skill_name_is_loaded_after_tool_name_without_duplicates(self, tmp_path: Path) -> None:
         for name in ("vault", "browser"):
             (tmp_path / "skills" / name).mkdir(parents=True)
             (tmp_path / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
@@ -88,7 +88,7 @@ class TestPlanSourcesEnv:
         env = pipeline._plan_gate_env("owner", None, tools)
         assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault", "browser"]
 
-    def test_스킬_디렉터리가_없으면_도구_이름만_실린다(self, tmp_path: Path) -> None:
+    def test_only_tool_names_are_loaded_when_skill_directory_missing(self, tmp_path: Path) -> None:
         pipeline, tools = self._pipeline(tmp_path, None)
         env = pipeline._plan_gate_env("owner", None, tools)
         assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault"]
@@ -96,18 +96,18 @@ class TestPlanSourcesEnv:
 
 class TestSwitchOffIsUnchanged:
     @pytest.mark.parametrize("delegation", [False, True])
-    def test_꺼져_있으면_schema_와_지침이_변경_전_바이트와_같다(self, delegation: bool) -> None:
+    def test_when_off_schema_and_guideline_equal_the_pre_change_bytes(self, delegation: bool) -> None:
         prompt_sha, schema_sha = BASE_SHA[delegation]
         assert _sha(ps.planner_prompt(delegation)) == prompt_sha
         assert _sha(ps.planner_prompt(delegation, None, False)) == prompt_sha
         assert _sha(json.dumps(ps.schema(delegation), sort_keys=True)) == schema_sha
         assert _sha(json.dumps(ps.schema(delegation, None, False), sort_keys=True)) == schema_sha
 
-    def test_상수는_그대로다(self) -> None:
+    def test_constant_stays_as_is(self) -> None:
         assert ps.planner_prompt(False) == ps.PLANNER_PROMPT
         assert ps.schema(False) == ps.SCHEMA
 
-    def test_환경값_해석(self) -> None:
+    def test_environment_value_resolution(self) -> None:
         assert not ps.intake_enabled({})
         assert not ps.intake_enabled({ps.INTAKE_ENV: "0"})
         assert not ps.intake_enabled({ps.INTAKE_ENV: " "})
@@ -115,25 +115,25 @@ class TestSwitchOffIsUnchanged:
 
 
 class TestSwitchOn:
-    def test_schema_에_필드와_필수가_생긴다(self) -> None:
+    def test_schema_gets_fields_and_required(self) -> None:
         result = ps.schema(False, None, True)
         for key in ("intent", "missing", "ask", "ack"):
             assert key in result["properties"] and key in result["required"]
         assert result["properties"]["checks"]["items"]["required"] == ["what", "how"]
 
-    def test_지침은_요청_표식_앞에_붙고_해석_공개와_도구_확인을_적는다(self) -> None:
+    def test_guideline_precedes_the_request_marker_and_states_interpretation_disclosure_and_tool_checks(self) -> None:
         text = ps.planner_prompt(False, None, True)
         assert text.endswith("\n[요청]\n")
         assert text.startswith(ps.planner_prompt(False)[: -len("\n[요청]\n")])
         assert "ack" in text and "추정한 해석" in text and "도구 결과로 확인되는 조건만" in text
 
-    def test_workflow_와_함께면_workflow_뒤에_붙는다(self) -> None:
+    def test_with_workflow_it_attaches_after_workflow(self) -> None:
         text = ps.planner_prompt(False, {"deep": "기본"}, True)
         assert text.index("[workflow 후보]") < text.index("[입력 점검]") < text.rindex("[요청]")
 
 
 class TestRun:
-    def test_정상_필드는_계획_파일에_남는다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_normal_fields_remain_in_the_plan_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
         record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE})
         assert record["status"] == "ok"
@@ -144,7 +144,7 @@ class TestRun:
         {"intent": 3}, {"assumed": "x"}, {"missing": [1]}, {"ack": None},
         {"checks": [{"what": "a"}]}, {"checks": "x"},
     ])
-    def test_틀린_필드만_버리고_status_와_계획은_유지한다(
+    def test_discards_only_wrong_field_and_keeps_status_and_plan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad: dict[str, Any],
     ) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
@@ -154,7 +154,7 @@ class TestRun:
         assert key not in record and record["intake_dropped"] == [key]
         assert all(other in record for other in ps.INTAKE_FIELDS if other != key)
 
-    def test_꺼져_있으면_모델이_낸_필드도_기록하지_않는다(self, tmp_path: Path) -> None:
+    def test_when_off_fields_emitted_by_the_model_are_not_recorded_either(self, tmp_path: Path) -> None:
         record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE})
         assert record["status"] == "ok"
         assert not [key for key in ps.INTAKE_FIELDS if key in record]
@@ -162,7 +162,7 @@ class TestRun:
 
 
 class TestInjectionUnchanged:
-    def test_plan_gate_는_새_필드_값을_주입하지_않는다(self) -> None:
+    def test_plan_gate_does_not_inject_new_field_values(self) -> None:
         plan = {**BRANCH_PLAN, **INTAKE, "intent": "의도값", "missing": ["빠진값"], "ask": "질문값", "ack": "응답값"}
         for text in (plan_gate.render(plan, intake=True), plan_gate.render_compact(plan)):
             for value in ("의도값", "빠진값", "질문값", "응답값"):
@@ -177,17 +177,17 @@ class TestPipeline:
         pipeline._plan_result = lambda engine, session, workdir=None: plan
         return pipeline, deps
 
-    def test_환경에_1_을_싣는다(self, tmp_path: Path) -> None:
+    def test_loads_1_into_the_environment(self, tmp_path: Path) -> None:
         pipeline, _ = self._pipeline(tmp_path, None)
         pipeline._plan_gate_responses = 3
         assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3", ps.INTAKE_ENV: "1"}
 
-    def test_꺼져_있으면_환경에_싣지_않는다(self, tmp_path: Path) -> None:
+    def test_when_off_it_is_not_loaded_into_the_environment(self, tmp_path: Path) -> None:
         pipeline, _ = self._pipeline(tmp_path, None, intake=False)
         pipeline._plan_gate_responses = 3
         assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3"}
 
-    def test_workflow_후보_없이도_행에_남는다(self, tmp_path: Path) -> None:
+    def test_remains_in_the_row_even_without_a_workflow_candidate(self, tmp_path: Path) -> None:
         pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **INTAKE})
         pipeline.handle(make_ctx())
         rec = deps["audit"].records[0]
@@ -197,19 +197,19 @@ class TestPipeline:
         assert rec["plan_checks_count"] == 1 and rec["plan_checks"] == INTAKE["checks"]
         assert "plan_workflow_id" not in rec
 
-    def test_긴_문자열은_자른다(self, tmp_path: Path) -> None:
+    def test_a_long_string_is_truncated(self, tmp_path: Path) -> None:
         plan = {**SHORT_PLAN, **INTAKE, "ack": "가" * 1000, "assumed": ["나" * 500] * 9}
         pipeline, deps = self._pipeline(tmp_path, plan)
         pipeline.handle(make_ctx())
         rec = deps["audit"].records[0]
         assert len(rec["plan_ack"]) == 300 and len(rec["plan_assumed"]) == 5 and len(rec["plan_assumed"][0]) == 100
 
-    def test_꺼져_있고_후보도_없으면_필드가_없다(self, tmp_path: Path) -> None:
+    def test_when_off_and_no_candidates_there_is_no_field(self, tmp_path: Path) -> None:
         pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **INTAKE}, intake=False)
         pipeline.handle(make_ctx())
         assert not [key for key in deps["audit"].records[0] if key.startswith("plan_")]
 
-    def test_workflow_와_함께여도_둘_다_남는다(self, tmp_path: Path) -> None:
+    def test_both_remain_even_with_workflow(self, tmp_path: Path) -> None:
         plan = {**SHORT_PLAN, **INTAKE, "workflow": "deep", "workflow_confidence": "low", "workflow_reason": "r"}
         pipeline, deps = self._pipeline(tmp_path, plan, workflows={"deep": "기본"})
         pipeline.handle(make_ctx())
@@ -218,8 +218,8 @@ class TestPipeline:
 
 
 class TestWiring:
-    def test_설정_기본값은_꺼짐이다(self) -> None:
+    def test_config_default_is_turned_off(self) -> None:
         assert RuntimeSettings().plan_intake is False
 
-    def test_엔진_환경_허용목록에_있다(self) -> None:
+    def test_is_in_engine_environment_allowlist(self) -> None:
         assert ps.INTAKE_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS

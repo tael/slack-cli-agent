@@ -28,18 +28,18 @@ ROUTING = {
 }
 
 
-class Test라우팅:
-    def test_설정이_없으면_고르지_않는다(self) -> None:
+class TestRouting:
+    def test_no_pick_without_config(self) -> None:
         assert select_mcp_servers(None, "노션 문서") is None
         assert select_mcp_servers({}, "노션 문서") is None
         assert select_mcp_servers({"groups": "틀린 형식"}, "노션 문서") is None
 
-    def test_맞는_묶음과_상시_묶음을_붙인다(self) -> None:
+    def test_it_attaches_the_matching_bundle_and_the_always_on_bundle(self) -> None:
         assert select_mcp_servers(ROUTING, "노션 페이지 찾아줘") == frozenset(
             {"slack", "local-rag", "notion"}
         )
 
-    def test_정규식과_대소문자_무시(self) -> None:
+    def test_regex_and_case_insensitivity(self) -> None:
         assert select_mcp_servers(ROUTING, "이 SQL 돌려줘") == frozenset(
             {"slack", "local-rag", "snowflake", "metabase"}
         )
@@ -47,29 +47,29 @@ class Test라우팅:
             {"slack", "local-rag", "notion"}
         )
 
-    def test_여러_묶음이_맞으면_합친다(self) -> None:
+    def test_matching_multiple_bundles_are_merged(self) -> None:
         got = select_mcp_servers(ROUTING, "스노우플레이크 결과를 노션에 정리")
         assert got == frozenset({"slack", "local-rag", "snowflake", "metabase", "notion"})
 
-    def test_분류가_불확실하면_전부(self) -> None:
+    def test_all_if_classification_is_uncertain(self) -> None:
         assert select_mcp_servers(ROUTING, "안녕하세요") is None
 
-    def test_fallback_always_는_상시_묶음만(self) -> None:
+    def test_fallback_always_is_standing_bundle_only(self) -> None:
         routing = {**ROUTING, "fallback": "always"}
         assert select_mcp_servers(routing, "안녕하세요") == frozenset({"slack", "local-rag"})
 
-    def test_재개_턴은_앞서_붙인_서버를_유지한다(self) -> None:
+    def test_resumption_turn_keeps_server_attached_earlier(self) -> None:
         got = select_mcp_servers(ROUTING, "노션 페이지", previous="snowflake,slack")
         assert got == frozenset({"slack", "local-rag", "notion", "snowflake"})
 
-    def test_앞서_전부를_붙였으면_이번에도_전부(self) -> None:
+    def test_if_all_attached_earlier_all_again_this_time(self) -> None:
         assert select_mcp_servers(ROUTING, "노션 페이지", previous="*") is None
 
-    def test_잘못된_정규식은_무시한다(self) -> None:
+    def test_ignores_invalid_regex(self) -> None:
         routing = {"groups": {"x": {"when": ["re:(", "노션"], "servers": ["notion"]}}}
         assert select_mcp_servers(routing, "노션") == frozenset({"notion"})
 
-    def test_부호화_왕복(self) -> None:
+    def test_encoding_round_trip(self) -> None:
         assert encode_servers(None) == "*"
         assert decode_servers(encode_servers(None)) is None
         assert decode_servers(encode_servers(frozenset({"b", "a"}))) == frozenset({"a", "b"})
@@ -82,8 +82,8 @@ def _manager(store, limit: int = 150000) -> SessionManager:
                           now=lambda: 1000.0, new_session_id=lambda: next(ids))
 
 
-class Test세션_기록과_임계:
-    def test_턴_기록이_저장되고_재개_판정에_실린다(self, database) -> None:
+class TestSessionRecordAndThreshold:
+    def test_turn_record_is_stored_and_carried_in_resumption_verdict(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store)
         first = mgr.resolve(KEY, engine="claude", tier="owner")
@@ -97,7 +97,7 @@ class Test세션_기록과_임계:
         assert again.mcp_servers == "notion,slack"
         assert again.reset_reason == ""
 
-    def test_다른_세션_기록은_건드리지_않는다(self, database) -> None:
+    def test_does_not_touch_other_session_records(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store)
         mgr.resolve(KEY, engine="claude", tier="owner")
@@ -105,7 +105,7 @@ class Test세션_기록과_임계:
         record = store.get(KEY)
         assert record is not None and record.mcp_servers == "" and record.last_context_tokens == 0
 
-    def test_임계_이상이면_새_세션(self, database) -> None:
+    def test_new_session_at_or_above_threshold(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store)
         first = mgr.resolve(KEY, engine="claude", tier="owner")
@@ -119,21 +119,21 @@ class Test세션_기록과_임계:
         record = store.get(KEY)
         assert record is not None and record.last_context_tokens == 0
 
-    def test_임계_미만이면_이어받는다(self, database) -> None:
+    def test_takes_over_below_threshold(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store)
         first = mgr.resolve(KEY, engine="claude", tier="owner")
         mgr.record_turn(KEY, first.session_id, mcp_servers="", context_tokens=149999)
         assert mgr.resolve(KEY, engine="claude", tier="owner").resume is True
 
-    def test_0_이면_끈다(self, database) -> None:
+    def test_0_turns_it_off(self, database) -> None:
         store = SqliteSessionStore(database)
         mgr = _manager(store, limit=0)
         first = mgr.resolve(KEY, engine="claude", tier="owner")
         mgr.record_turn(KEY, first.session_id, mcp_servers="", context_tokens=10**7)
         assert mgr.resolve(KEY, engine="claude", tier="owner").resume is True
 
-    def test_새_세션을_못_열면_이어받는다(self, database) -> None:
+    def test_resumes_if_new_session_cannot_be_opened(self, database) -> None:
         store = SqliteSessionStore(database)
         calls = iter(["s-1"])
 
@@ -157,8 +157,8 @@ def _big(session_id: str = "sess-1"):
     )
 
 
-class Test파이프라인:
-    def test_라우팅_선택이_요청에_실리고_세션에_남는다(self) -> None:
+class TestPipeline:
+    def test_the_routing_selection_is_carried_on_the_request_and_kept_in_the_session(self) -> None:
         pipeline, parts = build_pipeline(responses=[ok_response(), ok_response()])
         pipeline._mcp_routing = ROUTING
         pipeline.handle(make_ctx(user="UOWNER", ts="1.1", thread_ts="1.1", text="노션 찾아줘"))
@@ -170,12 +170,12 @@ class Test파이프라인:
             {"slack", "local-rag", "notion", "snowflake", "metabase"}
         )
 
-    def test_라우팅이_없으면_선택하지_않는다(self) -> None:
+    def test_without_routing_nothing_is_selected(self) -> None:
         pipeline, parts = build_pipeline(responses=[ok_response()])
         pipeline.handle(make_ctx(user="UOWNER", ts="1.1", thread_ts="1.1", text="노션"))
         assert parts["runner"].calls[0].mcp_selection is None
 
-    def test_컨텍스트가_크면_다음_요청은_새_세션(self) -> None:
+    def test_large_context_makes_next_request_a_new_session(self) -> None:
         ids = iter(f"session-{i}" for i in range(1, 10))
         store_mgr = SessionManager(
             __import__("test_pipeline").InMemorySessionStore(),
@@ -199,29 +199,29 @@ class Test파이프라인:
         assert "context_reset_reason" not in parts["audit"].records[0]
 
 
-class Test턴토큰경고:
-    def test_임계를_넘으면_합계와_호출수를_적는다(self) -> None:
+class TestTurnTokenWarning:
+    def test_writes_total_and_call_count_when_over_threshold(self) -> None:
         warning = turn_token_warning(_big(), 300000)
         assert "300014" in warning
         assert "엔진 호출 2회" in warning
 
-    def test_임계_아래는_경고하지_않는다(self) -> None:
+    def test_does_not_warn_below_threshold(self) -> None:
         assert turn_token_warning(_big(), 400000) == ""
 
-    def test_0_이하는_끈다(self) -> None:
+    def test_0_or_below_turns_it_off(self) -> None:
         assert turn_token_warning(_big(), 0) == ""
         assert turn_token_warning(_big(), -1) == ""
 
-    def test_usage_가_없으면_경고하지_않는다(self) -> None:
+    def test_without_usage_it_does_not_warn(self) -> None:
         assert turn_token_warning(replace(_big(), usage=None), 1) == ""
 
-    def test_파이프라인이_턴_끝에_경고를_남긴다(self, caplog) -> None:
+    def test_pipeline_leaves_warning_at_turn_end(self, caplog) -> None:
         pipeline, _ = build_pipeline(responses=[_big("session-1")])
         pipeline._turn_token_warn = 300000
         with caplog.at_level("WARNING"):
             pipeline.handle(make_ctx(user="UOWNER", ts="1.1", thread_ts="1.1"))
         assert any("턴 토큰 300014" in r.getMessage() for r in caplog.records)
 
-    def test_끈_상태에서는_로그가_없다(self) -> None:
+    def test_there_is_no_log_while_off(self) -> None:
         pipeline, _ = build_pipeline(responses=[_big("session-1")])
         assert pipeline._turn_token_warn == 0

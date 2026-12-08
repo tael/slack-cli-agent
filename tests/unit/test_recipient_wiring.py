@@ -14,8 +14,8 @@ def _is_bot(bots: set[str]):
     return lambda user_id: user_id in bots
 
 
-class Test봇_수신자_멘션강제:
-    def test_BOT_표식은_첫머리_멘션을_강제한다(self, tmp_path: Path) -> None:
+class TestBotRecipientMentionEnforcement:
+    def test_bot_marker_forces_leading_mention(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="검토했습니다.\n[[RECIPIENT:BOT:UBOT]]")],
             asker_is_bot=_is_bot({"UBOT"}),
@@ -26,7 +26,7 @@ class Test봇_수신자_멘션강제:
         assert posted == "<@UBOT> 검토했습니다."
         assert "RECIPIENT" not in posted
 
-    def test_봇화자_ASKER는_그_봇_멘션으로_접힌다(self, tmp_path: Path) -> None:
+    def test_bot_speaker_asker_collapses_to_that_bot_mention(self, tmp_path: Path) -> None:
         # A bot is only notified when mentioned, so ASKER from a bot asker becomes that bot's mention.
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="확인했습니다.\n[[RECIPIENT:ASKER]]")],
@@ -37,7 +37,7 @@ class Test봇_수신자_멘션강제:
         posted = deps["publisher"].posted[0]["text"]
         assert posted == "<@UPEER> 확인했습니다."
 
-    def test_봇화자에게_표식없이_답하면_그_봇을_멘션한다(self, tmp_path: Path) -> None:
+    def test_replying_to_bot_speaker_without_marker_mentions_that_bot(self, tmp_path: Path) -> None:
         # A resumed session can drop the marker, so publishing still wakes the asking bot.
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="Dear 마메치님, 시험을 돌리고 있습니다.")],
@@ -48,7 +48,7 @@ class Test봇_수신자_멘션강제:
         posted = deps["publisher"].posted[0]["text"]
         assert posted == "<@UPEER> 시험을 돌리고 있습니다."
 
-    def test_봇화자에게_이미_멘션했으면_다시_붙이지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_mention_again_if_bot_speaker_already_mentioned(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="진행합니다. <@UPEER> 결과는 곧 드립니다.")],
             asker_is_bot=_is_bot({"UPEER"}),
@@ -58,7 +58,7 @@ class Test봇_수신자_멘션강제:
         posted = deps["publisher"].posted[0]["text"]
         assert posted.count("<@UPEER>") == 1
 
-    def test_사람화자에게_표식없이_답하면_멘션을_붙이지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_attach_mention_if_replying_to_human_speaker_without_marker(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="답입니다.")],
             asker_is_bot=_is_bot({"UPEER"}),
@@ -68,7 +68,7 @@ class Test봇_수신자_멘션강제:
         posted = deps["publisher"].posted[0]["text"]
         assert "<@" not in posted
 
-    def test_OWNER는_멘션을_붙이지_않는다(self, tmp_path: Path) -> None:
+    def test_owner_gets_no_mention(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="보고드립니다.\n[[RECIPIENT:OWNER]]")],
             tmp_path=tmp_path,
@@ -79,13 +79,13 @@ class Test봇_수신자_멘션강제:
         assert "<@" not in posted
 
 
-class Test미표식_재요청_B1:
+class TestUnmarkedRerequestB1:
     """A markerless reply keeps its body and gets one marker-only retry, then stays silent.
 
     The retry resumes the same session with no tools so the previous turn's side effects do not repeat.
     """
 
-    def test_표식없으면_도구없이_표식만_다시_받아_원본문을_게시한다(self, tmp_path: Path) -> None:
+    def test_no_marker_re_receives_only_marker_without_tools_and_posts_source_body(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="표식 없는 답입니다."),
@@ -109,7 +109,7 @@ class Test미표식_재요청_B1:
         assert len(retry_rows) == 1
         assert retry_rows[0]["recovered"] is True
 
-    def test_재요청이_본문을_바꿔와도_원본문만_게시한다(self, tmp_path: Path) -> None:
+    def test_a_rerequest_with_a_changed_body_posts_only_the_original_text(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="원래 답입니다."),
@@ -121,7 +121,7 @@ class Test미표식_재요청_B1:
         pipeline.handle(make_ctx())
         assert [p["text"] for p in deps["publisher"].posted] == ["원래 답입니다."]
 
-    def test_재요청에도_표식없으면_침묵하고_감사에_남긴다(self, tmp_path: Path) -> None:
+    def test_silent_and_leaves_in_audit_when_no_marker_even_on_rerequest(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="표식 없는 답입니다."),
@@ -140,7 +140,7 @@ class Test미표식_재요청_B1:
         retry_rows = [i for i in deps["audit"].incidents if i["kind"] == "missing_recipient_retry"]
         assert retry_rows and retry_rows[0]["recovered"] is False
 
-    def test_재요청이_두_수신자를_섞으면_침묵한다(self, tmp_path: Path) -> None:
+    def test_a_rerequest_mixing_two_recipients_goes_silent(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="표식 없는 답입니다."),
@@ -153,7 +153,7 @@ class Test미표식_재요청_B1:
         assert deps["publisher"].posted == []
         assert outcome.silent is True
 
-    def test_재요청이_침묵을_고르면_침묵한다(self, tmp_path: Path) -> None:
+    def test_a_rerequest_choosing_silence_goes_silent(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="표식 없는 답입니다."),
@@ -166,7 +166,7 @@ class Test미표식_재요청_B1:
         assert deps["publisher"].posted == []
         assert outcome.silent is True
 
-    def test_재요청_엔진이_실패하면_침묵한다(self, tmp_path: Path) -> None:
+    def test_silent_when_rerequest_engine_fails(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="표식 없는 답입니다."), fail_response()],
             require_recipient=True,
@@ -177,7 +177,7 @@ class Test미표식_재요청_B1:
         assert outcome.silent is True
         assert outcome.ok is True
 
-    def test_flat_채널도_안내문_없이_침묵한다(self, tmp_path: Path) -> None:
+    def test_flat_channel_also_silent_without_guidance_text(self, tmp_path: Path) -> None:
         from slack_cli_agent.config.channel import ChannelConfig
 
         pipeline, deps = build_pipeline(
@@ -189,7 +189,7 @@ class Test미표식_재요청_B1:
         pipeline.handle(make_ctx(channel="C1"))
         assert deps["publisher"].posted == []
 
-    def test_표식_있으면_재요청하지_않는다(self, tmp_path: Path) -> None:
+    def test_no_rerequest_when_the_marker_is_present(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="보고드립니다.\n[[RECIPIENT:OWNER]]")],
             require_recipient=True,
@@ -199,7 +199,7 @@ class Test미표식_재요청_B1:
         assert len(deps["runner"].calls) == 1
         assert deps["publisher"].posted[0]["text"] == "보고드립니다."
 
-    def test_플래그_꺼지면_표식없어도_재요청없이_게시한다(self, tmp_path: Path) -> None:
+    def test_posts_without_rerequest_when_the_flag_is_off_even_without_the_marker(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="표식 없는 답입니다.")],
             tmp_path=tmp_path,
@@ -210,7 +210,7 @@ class Test미표식_재요청_B1:
         kinds = [i["kind"] for i in deps["audit"].incidents]
         assert "missing_recipient" not in kinds
 
-    def test_재요청의_BOT표식이_봇이_아니면_침묵한다(self, tmp_path: Path) -> None:
+    def test_silent_when_bot_marker_of_rerequest_is_not_a_bot(self, tmp_path: Path) -> None:
         # BOT:<id> for a non-bot id resolves to None; silence beats mentioning the wrong user.
         pipeline, deps = build_pipeline(
             responses=[
@@ -225,7 +225,7 @@ class Test미표식_재요청_B1:
         assert deps["publisher"].posted == []
         assert outcome.silent is True
 
-    def test_재요청의_BOT표식이면_그_봇_멘션을_강제한다(self, tmp_path: Path) -> None:
+    def test_a_rerequest_with_a_bot_marker_forces_that_bots_mention(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="검토했습니다."),
@@ -239,7 +239,7 @@ class Test미표식_재요청_B1:
         assert deps["publisher"].posted[0]["text"] == "<@UBOT> 검토했습니다."
 
 
-    def test_미해석_표식을_지우고_재요청_표식을_쓴다(self, tmp_path: Path) -> None:
+    def test_an_unresolved_marker_is_erased_and_the_re_request_marker_is_used(self, tmp_path: Path) -> None:
         # A marker left over from the first reply would be re-read instead of the retry's choice.
         pipeline, deps = build_pipeline(
             responses=[
@@ -253,7 +253,7 @@ class Test미표식_재요청_B1:
         pipeline.handle(make_ctx())
         assert [p["text"] for p in deps["publisher"].posted] == ["검토했습니다."]
 
-    def test_대체엔진_턴이면_재요청하지_않고_침묵한다(self, tmp_path: Path) -> None:
+    def test_on_an_alternate_engine_turn_it_stays_silent_without_re_requesting(self, tmp_path: Path) -> None:
         # The fallback engine opens a fresh session each time, so it cannot re-pick a marker.
         from dataclasses import replace
         from types import SimpleNamespace
@@ -270,10 +270,10 @@ class Test미표식_재요청_B1:
         assert outcome.silent is True
 
 
-class TestApplication배선_J11:
+class TestApplicationWiringJ11:
     """require_recipient worked in the pipeline but Application never passed it, so it was always off."""
 
-    def test_설정이_켜지면_파이프라인까지_전달된다(self, tmp_path: Path) -> None:
+    def test_config_on_reaches_the_pipeline(self, tmp_path: Path) -> None:
         from test_application import FakeSlackClient, write_profile
 
         from slack_cli_agent.core.application import Application
@@ -282,7 +282,7 @@ class TestApplication배선_J11:
         app = Application(profile, FakeSlackClient())
         assert app.pipeline()._require_recipient is True
 
-    def test_설정이_없으면_파이프라인은_켜짐이다(self, tmp_path: Path) -> None:
+    def test_pipeline_is_on_without_config(self, tmp_path: Path) -> None:
         # The persona always demands a marker (RECIPIENT_RULE), so the default is on.
         from test_application import FakeSlackClient, write_profile
 
@@ -292,7 +292,7 @@ class TestApplication배선_J11:
         app = Application(profile, FakeSlackClient())
         assert app.pipeline()._require_recipient is True
 
-    def test_설정으로_끌_수_있다(self, tmp_path: Path) -> None:
+    def test_can_be_turned_off_by_config(self, tmp_path: Path) -> None:
         from test_application import FakeSlackClient, write_profile
 
         from slack_cli_agent.core.application import Application
@@ -302,10 +302,10 @@ class TestApplication배선_J11:
         assert app.pipeline()._require_recipient is False
 
 
-class Test소유자_턴_미표식_폴백:
+class TestOwnerTurnUnmarkedFallback:
     """On an owner turn ASKER is the owner, so a still-markerless reply is posted instead of dropped."""
 
-    def test_재요청에도_표식없으면_소유자에게_원본문을_게시한다(self, tmp_path: Path) -> None:
+    def test_posts_original_text_to_owner_when_no_marker_even_on_rerequest(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[
                 ok_response(body="표식 없는 답입니다."),
@@ -321,7 +321,7 @@ class Test소유자_턴_미표식_폴백:
         assert rows[-1]["tag"] == "owner_fallback"
         assert rows[-1]["recovered"] is True
 
-    def test_소유자가_아니면_그대로_침묵한다(self, tmp_path: Path) -> None:
+    def test_stays_silent_as_is_if_not_owner(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="표식 없는 답입니다."), fail_response()],
             require_recipient=True,
@@ -331,7 +331,7 @@ class Test소유자_턴_미표식_폴백:
         assert deps["publisher"].posted == []
         assert outcome.silent is True
 
-    def test_본문이_표식뿐이면_폴백하지_않는다(self, tmp_path: Path) -> None:
+    def test_no_fallback_if_body_is_only_markers(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="[[RECIPIENT:BOT:UNOTBOT]]"), fail_response()],
             require_recipient=True,

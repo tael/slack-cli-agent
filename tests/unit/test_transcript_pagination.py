@@ -15,7 +15,7 @@ from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.slack.transcript import TranscriptBuilder
 
 
-class 페이지클라이언트:
+class page_client:
 
     def __init__(self, pages: list[dict[str, Any]]) -> None:
         self._pages = pages
@@ -33,7 +33,7 @@ class 페이지클라이언트:
         return self.conversations_replies(**kwargs)
 
 
-def 만들기(client: 페이지클라이언트, **settings: Any) -> TranscriptBuilder:
+def building(client: page_client, **settings: Any) -> TranscriptBuilder:
     return TranscriptBuilder(
         client,
         RuntimeSettings(**settings),
@@ -48,8 +48,8 @@ def _msg(ts: str, text: str) -> dict[str, Any]:
     return {"ts": ts, "user": "U1", "text": text}
 
 
-class Test답글페이지네이션:
-    def test_여러_페이지_답글이_모두_본문에_들어간다(self) -> None:
+class TestReplyPagination:
+    def test_multi_page_replies_all_go_into_body(self) -> None:
         pages = [
             {
                 "_cursor": "",
@@ -69,15 +69,15 @@ class Test답글페이지네이션:
                 "has_more": False,
             },
         ]
-        client = 페이지클라이언트(pages)
-        read = 만들기(client).read_thread("C1", "1700000000.000001", None)
+        client = page_client(pages)
+        read = building(client).read_thread("C1", "1700000000.000001", None)
         assert read.read_ok is True
         assert "첫째줄" in read.body
         assert "둘째줄" in read.body
         assert "마지막줄" in read.body
         assert client.calls == ["", "c2", "c3"]
 
-    def test_페이지_상한을_넘으면_멈춘다(self) -> None:
+    def test_stops_when_exceeding_the_page_upper_bound(self) -> None:
         pages = [
             {
                 "_cursor": "",
@@ -86,12 +86,12 @@ class Test답글페이지네이션:
                 "response_metadata": {"next_cursor": ""},
             }
         ]
-        client = 페이지클라이언트(pages)
-        read = 만들기(client, history_max_pages=3).read_thread("C1", "1700000000.000001", None)
+        client = page_client(pages)
+        read = building(client, history_max_pages=3).read_thread("C1", "1700000000.000001", None)
         assert read.read_ok is True
         assert len(client.calls) == 1
 
-    def test_최신쪽_페이지가_먼저_와도_잘림_뒤_최신_메시지가_남는다(self) -> None:
+    def test_latest_message_remains_after_truncation_even_if_newest_page_arrives_first(self) -> None:
         parent = _msg("1700000000.000001", "부모글")
         pages = [
             {
@@ -106,23 +106,23 @@ class Test답글페이지네이션:
                 "has_more": False,
             },
         ]
-        client = 페이지클라이언트(pages)
-        builder = 만들기(client, history_max_chars=60)
+        client = page_client(pages)
+        builder = building(client, history_max_chars=60)
         read = builder.read_thread("C1", "1700000000.000001", None)
         assert "최신답글" in read.body
         assert "오래된답글" not in read.body
         assert read.body.startswith("[앞선 메시지 ")
         assert read.body.index("중간답글") < read.body.index("최신답글")
 
-        full = 만들기(client).read_thread("C1", "1700000000.000001", None)
+        full = building(client).read_thread("C1", "1700000000.000001", None)
         assert full.body.count("부모글") == 1
         assert not full.body.startswith("[앞선")
         order = [full.body.index(t) for t in ("부모글", "오래된답글", "중간답글", "최신답글")]
         assert order == sorted(order)
 
-    def test_한_페이지면_기존처럼_한_번만_조회한다(self) -> None:
+    def test_looks_up_only_once_as_before_when_there_is_one_page(self) -> None:
         pages = [{"_cursor": "", "messages": [_msg("1700000000.000001", "안녕")]}]
-        client = 페이지클라이언트(pages)
-        read = 만들기(client).read_thread("C1", "1700000000.000001", None)
+        client = page_client(pages)
+        read = building(client).read_thread("C1", "1700000000.000001", None)
         assert "안녕" in read.body
         assert client.calls == [""]

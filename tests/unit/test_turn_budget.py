@@ -10,7 +10,7 @@ from slack_cli_agent.guard.pretool import turn_budget
 
 
 class TestTurnBudget:
-    def test_마감_임박에_긴_timeout_은_거부한다(self) -> None:
+    def test_a_long_timeout_is_rejected_near_the_deadline(self) -> None:
         mono_deadline = time.monotonic() + 30
         payload = {
             "tool_name": "Bash",
@@ -26,7 +26,7 @@ class TestTurnBudget:
         assert hook_out["hookEventName"] == "PreToolUse"
         assert hook_out["permissionDecision"] == "deny"
 
-    def test_남은_시간이_하한_이상이면_timeout_을_줄여_통과한다(self) -> None:
+    def test_if_the_remaining_time_is_at_or_above_the_floor_it_shortens_timeout_and_passes(self) -> None:
         mono_deadline = time.monotonic() + 160
         payload = {
             "tool_name": "Bash",
@@ -45,7 +45,7 @@ class TestTurnBudget:
         assert 90_000 <= new_input["timeout"] <= 100_000
         assert "run_in_background" in hook_out["additionalContext"]
 
-    def test_timeout_미지정_기본값도_남은_시간으로_줄인다(self) -> None:
+    def test_unspecified_timeout_default_is_also_reduced_to_the_remaining_time(self) -> None:
         mono_deadline = time.monotonic() + 100
         payload = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "ls"}}
         result, _ = run_hook(
@@ -54,7 +54,7 @@ class TestTurnBudget:
         assert result is not None
         assert 30_000 <= result["hookSpecificOutput"]["updatedInput"]["timeout"] <= 40_000
 
-    def test_남은_시간이_하한_미만이면_거부한다(self) -> None:
+    def test_rejects_if_the_remaining_time_is_below_the_floor(self) -> None:
         mono_deadline = time.monotonic() + 80
         payload = {
             "tool_name": "Bash",
@@ -67,7 +67,7 @@ class TestTurnBudget:
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
-    def test_남은_시간_이내_timeout_은_그대로_통과한다(self) -> None:
+    def test_a_timeout_within_the_remaining_time_passes_through_unchanged(self) -> None:
         mono_deadline = time.monotonic() + 160
         payload = {
             "tool_name": "Bash",
@@ -79,7 +79,7 @@ class TestTurnBudget:
         )
         assert result is None
 
-    def test_run_in_background_은_마감이_임박해도_통과한다(self) -> None:
+    def test_run_in_background_passes_even_when_the_deadline_is_near(self) -> None:
         mono_deadline = time.monotonic() + 5
         payload = {
             "tool_name": "Bash",
@@ -92,7 +92,7 @@ class TestTurnBudget:
         assert proc.returncode == 0
         assert result is None
 
-    def test_deadline_env_이_없으면_사람_세션이라_통과한다(self) -> None:
+    def test_without_deadline_env_human_session_so_passes(self) -> None:
         payload = {
             "tool_name": "Bash",
             "session_id": "s1",
@@ -102,7 +102,7 @@ class TestTurnBudget:
         assert proc.returncode == 0
         assert result is None
 
-    def test_시간이_충분하면_통과한다(self) -> None:
+    def test_passes_when_time_is_sufficient(self) -> None:
         mono_deadline = time.monotonic() + 10_000
         payload = {
             "tool_name": "Bash",

@@ -19,7 +19,7 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent"
 _NAME_BRANCH = re.compile(r"""\.type\s*[!=]=\s*["'](claude|codex|gemini)["']""")
 
 
-def test_src_에_엔진_이름_비교_분기가_없다() -> None:
+def test_src_has_no_branch_comparing_engine_names() -> None:
     found = [
         f"{path.relative_to(SRC)}:{number}"
         for path in SRC.rglob("*.py")
@@ -29,7 +29,7 @@ def test_src_에_엔진_이름_비교_분기가_없다() -> None:
     assert found == []
 
 
-def test_엔진별_선언값() -> None:
+def test_per_engine_declared_value() -> None:
     assert ClaudeEngine.takes_subagents and not CodexEngine.takes_subagents
     assert not GeminiEngine.takes_subagents
     assert ClaudeEngine.reads_settings_documents
@@ -50,7 +50,7 @@ def _profile(engine_type: str) -> Profile:
     })
 
 
-def test_기본_작업자는_엔진_선언을_따른다() -> None:
+def test_default_worker_follows_engine_declaration() -> None:
     spec = _profile("someengine").primary_engine
     table = _profile("someengine").agents_for(spec, engine_takes_subagents=True)
     assert table[ADVISOR_NAME].model == DEFAULT_ADVISOR_MODEL
@@ -59,7 +59,7 @@ def test_기본_작업자는_엔진_선언을_따른다() -> None:
     ) == {}
 
 
-def test_모델_ID_안내는_넘겨받은_문구다() -> None:
+def test_the_model_id_guidance_is_the_handed_over_phrase() -> None:
     owner = CompositionContext(principal=Principal(
         user_id="U", channel="C", trust=TrustLevel.OWNER, is_direct_message=False,
     ))

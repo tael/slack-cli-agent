@@ -10,26 +10,26 @@ def _env(tmp_path: Path) -> dict[str, str]:
     return {"SCA_STATE_DIR": str(tmp_path)}
 
 
-def test_묻지_않은_폐기_이름을_잡는다(tmp_path: Path) -> None:
+def test_it_catches_a_discarded_name_nobody_asked_about(tmp_path: Path) -> None:
     turn = Turn(answer="gh 로그인 정리함.\n\n## 데이전트 상태\n- 잡 0개", user_prompt="gh 인증 바꿔")
     assert retired_name(turn, _env(tmp_path)) == "데이전트"
 
 
-def test_대소문자_무시(tmp_path: Path) -> None:
+def test_case_ignored(tmp_path: Path) -> None:
     turn = Turn(answer="DEAGENT 계정 삭제 상태", user_prompt="슬랙 앱 정리")
     assert retired_name(turn, _env(tmp_path)) == "deagent"
 
 
-def test_요청이_그_이름을_물으면_통과(tmp_path: Path) -> None:
+def test_passes_when_request_asks_for_that_name(tmp_path: Path) -> None:
     turn = Turn(answer="데이전트는 15:16 삭제됨", user_prompt="데이전트 지금 어때?")
     assert retired_name(turn, _env(tmp_path)) is None
 
 
-def test_목록이_없으면_통과(tmp_path: Path) -> None:
+def test_without_a_list_it_passes(tmp_path: Path) -> None:
     turn = Turn(answer="데이전트 상태", user_prompt="x")
     assert retired_name(turn, {}) is None
     assert retired_name(turn, {"SCA_STATE_DIR": str(tmp_path)}) is None
 
 
-def test_공통_규칙에_등록돼_있다() -> None:
+def test_is_registered_in_common_rules() -> None:
     assert "retired_name" in default_registry.names()

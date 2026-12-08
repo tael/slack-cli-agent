@@ -20,25 +20,25 @@ from slack_cli_agent.engine.environment import (
     GeminiEnvironmentPolicy,
 )
 
-_정책들 = (ClaudeEnvironmentPolicy, CodexEnvironmentPolicy, GeminiEnvironmentPolicy)
+_policies = (ClaudeEnvironmentPolicy, CodexEnvironmentPolicy, GeminiEnvironmentPolicy)
 
 
-class Test래퍼_별칭:
-    @pytest.mark.parametrize("policy", _정책들, ids=lambda p: p.__name__)
-    def test_별칭_이름으로도_턴_식별자를_넘긴다(self, policy) -> None:
+class TestWrapperAlias:
+    @pytest.mark.parametrize("policy", _policies, ids=lambda p: p.__name__)
+    def test_the_turn_identifier_is_also_passed_under_the_alias_name(self, policy) -> None:
         env = policy("test").build({
             "PATH": "/bin", "TURN_ID": "C1:5.0", TURN_ID_ALIASES_ENV: "MAMETCHI_TURN",
         })
         assert env["TURN_ID"] == "C1:5.0"
         assert env["MAMETCHI_TURN"] == "C1:5.0"
 
-    @pytest.mark.parametrize("policy", _정책들, ids=lambda p: p.__name__)
-    def test_턴_식별자가_없으면_별칭도_없다(self, policy) -> None:
+    @pytest.mark.parametrize("policy", _policies, ids=lambda p: p.__name__)
+    def test_no_turn_identifier_means_no_alias_either(self, policy) -> None:
         env = policy("test").build({"PATH": "/bin", TURN_ID_ALIASES_ENV: "MAMETCHI_TURN"})
         assert "MAMETCHI_TURN" not in env
 
-    @pytest.mark.parametrize("policy", _정책들, ids=lambda p: p.__name__)
-    def test_기본_변수를_덮는_별칭은_무시한다(self, policy) -> None:
+    @pytest.mark.parametrize("policy", _policies, ids=lambda p: p.__name__)
+    def test_ignores_alias_overriding_default_variable(self, policy) -> None:
         env = policy("test").build({
             "PATH": "/bin", "HOME": "/h", "TURN_ID": "C1:5.0",
             TURN_ID_ALIASES_ENV: "PATH, HOME,BOT_PROFILE,bad-name,OK_TURN",
@@ -48,7 +48,7 @@ class Test래퍼_별칭:
         assert "bad-name" not in env
         assert env["OK_TURN"] == "C1:5.0"
 
-    def test_별칭이_정책이_채운_가드_변수를_덮지_않는다(self) -> None:
+    def test_an_alias_does_not_overwrite_a_guard_variable_filled_by_the_policy(self) -> None:
         names = "SCA_VERIFY_NESTED,TURN_DEADLINE_MONO,CI,POST_CHANNEL,MCP_TOOL_TIMEOUT,OK_TURN"
         env = ClaudeEnvironmentPolicy("test").build({
             "PATH": "/bin", "TURN_ID": "C1:5.0", "TURN_DEADLINE_MONO": "123.5",
@@ -63,7 +63,7 @@ class Test래퍼_별칭:
 
     @pytest.mark.parametrize("policy", (CodexEnvironmentPolicy, GeminiEnvironmentPolicy),
                              ids=lambda p: p.__name__)
-    def test_다른_엔진도_가드_변수_이름을_별칭으로_만들지_않는다(self, policy) -> None:
+    def test_other_engines_also_do_not_make_the_guard_variable_name_an_alias(self, policy) -> None:
         env = policy("test").build({
             "PATH": "/bin", "TURN_ID": "C1:5.0",
             TURN_ID_ALIASES_ENV: "CI,SCA_VERIFY_NESTED,GIT_TERMINAL_PROMPT,OK_TURN",
@@ -73,32 +73,32 @@ class Test래퍼_별칭:
         assert "SCA_VERIFY_NESTED" not in env
         assert env["OK_TURN"] == "C1:5.0"
 
-    def test_별칭_목록_변수_자체는_자식에_넘기지_않는다(self) -> None:
-        for policy in _정책들:
+    def test_the_alias_list_variable_itself_is_not_passed_to_the_child(self) -> None:
+        for policy in _policies:
             env = policy("test").build({"TURN_ID": "C1:5.0", TURN_ID_ALIASES_ENV: "X_TURN"})
             assert TURN_ID_ALIASES_ENV not in env, policy.__name__
 
 
-class TestMCP_턴키:
+class TestMcpTurnKey:
     def _spec(self) -> McpServerSpec:
         return McpServerSpec.from_dict(
             "metabase", {"command": "서버", "turn_env": {"MAMETCHI_TURN": "turn_id"}}
         )
 
-    def test_턴_식별자를_서버_env_에_넣는다(self) -> None:
+    def test_puts_turn_identifier_in_server_env(self) -> None:
         assert self._spec().turn_env_for(
             can_act=False, turn_context={"turn_id": "C1:5.0"}
         ) == {"MAMETCHI_TURN": "C1:5.0"}
 
-    def test_턴_식별자가_비면_뺀다(self) -> None:
+    def test_blank_turn_identifier_is_dropped(self) -> None:
         assert self._spec().turn_env_for(can_act=True, turn_context={}) == {}
 
-    def test_모르는_키는_여전히_막는다(self) -> None:
+    def test_an_unknown_key_is_still_blocked(self) -> None:
         with pytest.raises(ConfigError):
             McpServerSpec.from_dict("x", {"command": "서버", "turn_env": {"A": "turn"}})
 
 
-def test_파이프라인이_턴_식별자를_MCP_맥락에_싣는다(tmp_path: Path) -> None:
+def test_pipeline_carries_turn_identifier_in_mcp_context(tmp_path: Path) -> None:
     from test_pipeline import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -110,7 +110,7 @@ def test_파이프라인이_턴_식별자를_MCP_맥락에_싣는다(tmp_path: P
     assert request.turn_context["channel"] == "C1"
 
 
-def test_2차_엔진_전환_턴도_턴_환경을_유지한다(tmp_path: Path) -> None:
+def test_secondary_engine_switch_turn_keeps_turn_environment(tmp_path: Path) -> None:
     from test_engine import TestFallbackEngine, request
 
     fallback, _primary, secondary, switcher = TestFallbackEngine()._fallback(tmp_path)
@@ -127,7 +127,7 @@ def test_2차_엔진_전환_턴도_턴_환경을_유지한다(tmp_path: Path) ->
     assert built.turn_context["turn_id"] == "C1:5.0"
 
 
-class Test턴_밖_호출의_턴키:
+class TestTurnKeyOfOutOfTurnCalls:
     """Watch, review and learning calls invoke the engine without the pipeline's TURN_ID. The original bot passed
     MAMETCHI_TURN=unknown for such calls to tell them from a human terminal call.
     """
@@ -151,7 +151,7 @@ class Test턴_밖_호출의_턴키:
         ).run(engine, req)
         return engine.built[-1], envs[0]
 
-    def test_요청_식별자를_턴키로_쓴다(self, tmp_path: Path) -> None:
+    def test_uses_request_identifier_as_turn_key(self, tmp_path: Path) -> None:
         from test_engine import request
 
         built, env = self._run(tmp_path, request(request_id="watch-7-3"))
@@ -159,14 +159,14 @@ class Test턴_밖_호출의_턴키:
         assert env["MAMETCHI_TURN"] == "watch-7-3"
         assert built.turn_context["turn_id"] == "watch-7-3"
 
-    def test_식별자도_없으면_unknown(self, tmp_path: Path) -> None:
+    def test_unknown_without_identifier_too(self, tmp_path: Path) -> None:
         from test_engine import request
 
         built, env = self._run(tmp_path, request())
         assert env["TURN_ID"] == "unknown"
         assert built.turn_context["turn_id"] == "unknown"
 
-    def test_호출자가_준_턴키는_바꾸지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_change_the_turn_key_given_by_the_caller(self, tmp_path: Path) -> None:
         from test_engine import request
 
         built, env = self._run(tmp_path, request(

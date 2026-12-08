@@ -36,7 +36,7 @@ class _Runner:
         return subprocess.CompletedProcess(args, self.code, "", self.stderr)
 
 
-def test_받아쓴_글을_공백_정리해_돌려준다(tmp_path: Path) -> None:
+def test_it_returns_the_dictated_text_with_whitespace_cleaned_up(tmp_path: Path) -> None:
     clip = tmp_path / "voice.m4a"
     clip.write_bytes(b"x")
     runner = _Runner()
@@ -50,31 +50,31 @@ def test_받아쓴_글을_공백_정리해_돌려준다(tmp_path: Path) -> None:
     assert call["env"]["PATH"].startswith("/opt/homebrew/bin")
 
 
-def test_엔진이_없으면_실패_사유를_돌려준다(tmp_path: Path) -> None:
+def test_missing_engine_returns_failure_reason(tmp_path: Path) -> None:
     words, why = Transcriber(binary=tmp_path / "없음", runner=_Runner())(str(tmp_path / "a.m4a"))
     assert words is None and "받아쓰기 엔진이 없다" in why
 
 
-def test_종료_코드가_0이_아니면_실패(tmp_path: Path) -> None:
+def test_a_nonzero_exit_code_is_a_failure(tmp_path: Path) -> None:
     runner = _Runner(code=1, stderr="line1\nffmpeg not found")
     words, why = Transcriber(binary=_engine(tmp_path), runner=runner)(str(tmp_path / "a.m4a"))
     assert words is None and "종료 코드 1" in why and "ffmpeg not found" in why
 
 
-def test_시간_초과는_실패(tmp_path: Path) -> None:
+def test_timeout_counts_as_failure(tmp_path: Path) -> None:
     runner = _Runner(error=subprocess.TimeoutExpired("x", 1))
     words, why = Transcriber(binary=_engine(tmp_path), runner=runner, timeout_sec=1)(
         str(tmp_path / "a.m4a"))
     assert words is None and "1초 안에 끝나지 않았다" in why
 
 
-def test_빈_글은_실패(tmp_path: Path) -> None:
+def test_empty_post_is_failure(tmp_path: Path) -> None:
     runner = _Runner(text="  \n ")
     words, why = Transcriber(binary=_engine(tmp_path), runner=runner)(str(tmp_path / "a.m4a"))
     assert words is None and "말소리를 찾지 못했다" in why
 
 
-def test_확장자만_다른_두_클립은_글_파일이_겹치지_않는다(tmp_path: Path) -> None:
+def test_two_clips_differing_only_in_extension_do_not_overlap_text_files(tmp_path: Path) -> None:
     runner = _Runner()
     t = Transcriber(binary=_engine(tmp_path), runner=runner)
     for n in ("voice.m4a", "voice.webm"):
@@ -84,7 +84,7 @@ def test_확장자만_다른_두_클립은_글_파일이_겹치지_않는다(tmp
     assert len(set(names)) == 2
 
 
-def test_지난_실행의_글_파일을_이번_결과로_읽지_않는다(tmp_path: Path) -> None:
+def test_the_transcript_file_of_a_past_execution_is_not_read_as_this_result(tmp_path: Path) -> None:
     clip = tmp_path / "voice.m4a"
     clip.write_bytes(b"x")
     (tmp_path / "voice_m4a_stt.txt").write_text("지난번 말")
@@ -100,7 +100,7 @@ def _saved() -> tuple[dict[str, Any], ...]:
     )
 
 
-def test_첨부_저장은_받아쓰지_않는다(tmp_path: Path) -> None:
+def test_attachment_saving_does_not_transcribe(tmp_path: Path) -> None:
     store = AttachmentStore(
         attach_dir=tmp_path / "attach",
         token_provider=lambda: "xoxb",
@@ -113,7 +113,7 @@ def test_첨부_저장은_받아쓰지_않는다(tmp_path: Path) -> None:
     assert "transcript" not in files[0] and "transcript_error" not in files[0]
 
 
-def test_음성_첨부만_받아쓴다() -> None:
+def test_transcribes_only_voice_attachments() -> None:
     calls: list[str] = []
 
     def fake(path: str) -> tuple[str | None, str]:
@@ -126,13 +126,13 @@ def test_음성_첨부만_받아쓴다() -> None:
     assert "transcript" not in photo and "transcript_error" not in photo
 
 
-def test_받아쓰기_실패는_사유를_싣는다() -> None:
+def test_a_dictation_failure_carries_the_reason() -> None:
     files = transcribe_files(_saved(), lambda p: (None, "받아쓰기 실패, 종료 코드 1 : x"))
     assert files[0]["transcript_error"] == "받아쓰기 실패, 종료 코드 1 : x"
     assert "transcript" not in files[0]
 
 
-def test_받아쓰기_예외도_실패로_싣는다() -> None:
+def test_a_dictation_exception_is_also_carried_as_a_failure() -> None:
     def boom(path: str) -> tuple[str | None, str]:
         raise RuntimeError("터짐")
 
@@ -140,12 +140,12 @@ def test_받아쓰기_예외도_실패로_싣는다() -> None:
     assert "받아쓰기를 실행하지 못했다" in files[0]["transcript_error"]
 
 
-def test_받아쓰기기가_없으면_실패로_싣는다() -> None:
+def test_without_a_dictation_engine_it_is_carried_as_a_failure() -> None:
     files = transcribe_files(_saved(), None)
     assert "받아쓰기 엔진이 설정되지 않았다" in files[0]["transcript_error"]
 
 
-def test_이미_받아쓴_첨부는_다시_받아쓰지_않는다() -> None:
+def test_does_not_retranscribe_already_transcribed_attachment() -> None:
     calls: list[str] = []
     done = ({"name": "v.m4a", "mimetype": "audio/mp4", "local_path": "/a/v.m4a",
              "transcript": "앞서 들은 말"},)
@@ -153,7 +153,7 @@ def test_이미_받아쓴_첨부는_다시_받아쓰지_않는다() -> None:
     assert calls == [] and files[0]["transcript"] == "앞서 들은 말"
 
 
-def test_첨부만_있는_말은_요청이다() -> None:
+def test_attachment_only_speech_is_a_request() -> None:
     base = RequestContext(channel="C1", user="U1", ts="1.0", thread_ts="1.0", text="  ")
     assert base.has_no_request
     with_file = RequestContext(channel="C1", user="U1", ts="1.0", thread_ts="1.0", text="",
@@ -161,7 +161,7 @@ def test_첨부만_있는_말은_요청이다() -> None:
     assert not with_file.has_no_request
 
 
-def test_프롬프트에_받아쓴_말과_지시를_싣는다() -> None:
+def test_puts_the_dictated_words_and_instruction_in_the_prompt() -> None:
     ctx = CompositionContext(principal=STRANGER, files=(
         {"name": "voice.m4a", "mimetype": "audio/mp4", "local_path": "/a/voice.m4a",
          "transcript": "회의 잡아 줘"},
@@ -174,7 +174,7 @@ def test_프롬프트에_받아쓴_말과_지시를_싣는다() -> None:
     assert "그 경로를 열어" not in text
 
 
-def test_프롬프트에_받아쓰기_실패를_싣는다() -> None:
+def test_puts_the_dictation_failure_in_the_prompt() -> None:
     ctx = CompositionContext(principal=STRANGER, files=(
         {"name": "voice.m4a", "mimetype": "audio/mp4", "local_path": "/a/voice.m4a",
          "transcript_error": "받아쓴 글이 비어 있다"},

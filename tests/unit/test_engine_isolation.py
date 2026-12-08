@@ -151,12 +151,12 @@ class TestEnvironmentIsolation:
 
         assert str(home_b) not in env_text
 
-    def test_claude_에_home_dir_을_적으면_거부한다(self, tmp_path):
+    def test_home_dir_written_for_claude_is_rejected(self, tmp_path):
         """claude has no per-bot home; leaving one set would promise isolation while using the user's home."""
         with pytest.raises(ConfigError):
             create_environment_policy("claude", "bot_a", tmp_path / "bot-a-home")
 
-    def test_claude_에_home_dir_이_없으면_만들어진다(self):
+    def test_home_dir_created_when_claude_has_none(self):
         assert create_environment_policy("claude", "bot_a", None) is not None
 
 

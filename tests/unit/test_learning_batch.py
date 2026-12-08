@@ -102,14 +102,14 @@ def make_clock(moment: datetime) -> Callable[[], datetime]:
     return lambda: moment
 
 
-class 가변시계:
+class mutable_clock:
     def __init__(self, moment: datetime) -> None:
         self.now = moment
 
     def __call__(self) -> datetime:
         return self.now
 
-    def 다음_재시도까지(self) -> None:
+    def until_next_retry(self) -> None:
         self.now += timedelta(hours=1)
 
 
@@ -152,7 +152,7 @@ def make_batch(
 
 
 class TestLearningBatch:
-    def test_응답_기록이_없으면_ran_False(self, tmp_path: Path) -> None:
+    def test_ran_false_without_response_record(self, tmp_path: Path) -> None:
         batch, _store, rec = make_batch(tmp_path, archives=FakeArchives({}))
         report = batch.run(DAY)
         assert report.ran is False
@@ -160,7 +160,7 @@ class TestLearningBatch:
         assert report.proposal is None
         assert rec.calls == []
 
-    def test_정상_흐름은_저장하고_반영하고_알린다(self, tmp_path: Path) -> None:
+    def test_the_normal_flow_saves_applies_and_notifies(self, tmp_path: Path) -> None:
         batch, store, rec = make_batch(tmp_path)
         report = batch.run(DAY)
 
@@ -186,7 +186,7 @@ class TestLearningBatch:
         assert "지식에 반영했습니다. 공지 1건" in text
         assert f"학습 되돌리기 {DAY}" in text
 
-    def test_반응_조회가_실패해도_배치는_계속한다(self, tmp_path: Path) -> None:
+    def test_a_reaction_lookup_failure_still_continues_the_batch(self, tmp_path: Path) -> None:
         batch, _store, rec = make_batch(tmp_path, reactions=FakeReactions(raise_error=True))
         report = batch.run(DAY)
         assert report.ran is True
@@ -194,7 +194,7 @@ class TestLearningBatch:
         assert report.proposal.has_content is True
         assert rec.calls
 
-    def test_반영할_내용이_없으면_머리말과_꼬리말이_없다(self, tmp_path: Path) -> None:
+    def test_when_there_is_nothing_to_apply_there_is_no_header_or_footer(self, tmp_path: Path) -> None:
         empty_result = ChannelAnalysisResult(note="특별히 배울 게 없었다")
         batch, _store, rec = make_batch(tmp_path, analyzer_result=empty_result)
         report = batch.run(DAY)
@@ -208,7 +208,7 @@ class TestLearningBatch:
         assert "지식에 반영했습니다" not in text
         assert "학습 되돌리기" not in text
 
-    def test_분석_실패도_ran_True다_응답_기록은_있었다(self, tmp_path: Path) -> None:
+    def test_analysis_failure_is_also_ran_true_response_record_existed(self, tmp_path: Path) -> None:
         batch, _store, rec = make_batch(tmp_path, analyzer_fail="분석 실행에 실패했다")
         report = batch.run(DAY)
         assert report.ran is True
@@ -217,7 +217,7 @@ class TestLearningBatch:
         assert report.applied == {}
         assert rec.calls
 
-    def test_알림_발송이_실패해도_반영은_ran_True로_남는다(self, tmp_path: Path) -> None:
+    def test_notification_send_failure_still_records_applied_as_ran_true(self, tmp_path: Path) -> None:
         rec = Recorder(fail=True)
         batch, store, _ = make_batch(tmp_path, notify=rec)
         report = batch.run(DAY)
@@ -228,7 +228,7 @@ class TestLearningBatch:
         outcome = store.latest()
         assert outcome.is_found
 
-    def test_day를_생략하면_clock에서_만든다(self, tmp_path: Path) -> None:
+    def test_omitted_day_made_from_clock(self, tmp_path: Path) -> None:
         moment = datetime(2026, 9, 1, 3, 0, tzinfo=UTC)
         batch, store, _rec = make_batch(
             tmp_path, archives=FakeArchives({"공지": "글"}), clock=make_clock(moment),
@@ -237,7 +237,7 @@ class TestLearningBatch:
         assert report.day == "2026-09-01"
         assert store.latest().value().day == "2026-09-01"
 
-    def test_같은_날짜가_이미_잠겨_있으면_건너뛴다(self, tmp_path: Path) -> None:
+    def test_same_date_already_locked_is_skipped(self, tmp_path: Path) -> None:
         batch, store, rec = make_batch(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
         assert store.acquire_lock(DAY, now=now) is True
@@ -249,7 +249,7 @@ class TestLearningBatch:
         assert rec.calls == []
         assert store.acquire_lock(DAY, now=now) is False
 
-    def test_잠금을_풀면_다시_돌_수_있다(self, tmp_path: Path) -> None:
+    def test_can_run_again_when_lock_released(self, tmp_path: Path) -> None:
         batch, store, rec = make_batch(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
         store.acquire_lock(DAY, now=now)
@@ -261,24 +261,24 @@ class TestLearningBatch:
 
 
 class TestProposalStoreLock:
-    def test_두번째_잠금_시도는_실패한다(self, tmp_path: Path) -> None:
+    def test_the_second_lock_attempt_fails(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
         assert store.acquire_lock(DAY, now=now) is True
         assert store.acquire_lock(DAY, now=now) is False
 
-    def test_release_후_다시_잡을_수_있다(self, tmp_path: Path) -> None:
+    def test_can_be_taken_again_after_release(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
         assert store.acquire_lock(DAY, now=now) is True
         store.release_lock(DAY)
         assert store.acquire_lock(DAY, now=now) is True
 
-    def test_release는_없는_잠금에도_예외를_안_낸다(self, tmp_path: Path) -> None:
+    def test_release_raises_no_exception_even_for_a_missing_lock(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         store.release_lock("2026-01-01")
 
-    def test_오래된_잠금은_죽은_프로세스로_보고_다시_가져온다(self, tmp_path: Path) -> None:
+    def test_stale_lock_is_seen_as_dead_process_and_taken_again(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         old_now = datetime(2026, 9, 14, 0, 0, tzinfo=UTC)
         assert store.acquire_lock(DAY, now=old_now, stale_after=timedelta(hours=6)) is True
@@ -292,20 +292,20 @@ class TestProposalStoreLock:
         later = old_now + timedelta(hours=7)
         assert store.acquire_lock(DAY, now=later, stale_after=timedelta(hours=6)) is True
 
-    def test_최근_잠금은_다시_가져오지_못한다(self, tmp_path: Path) -> None:
+    def test_recent_lock_cannot_be_acquired_again(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
         assert store.acquire_lock(DAY, now=now, stale_after=timedelta(hours=6)) is True
         soon = now + timedelta(hours=1)
         assert store.acquire_lock(DAY, now=soon, stale_after=timedelta(hours=6)) is False
 
-    def test_완료_표식은_잠금과_별개다(self, tmp_path: Path) -> None:
+    def test_done_marker_is_separate_from_lock(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         assert store.is_done(DAY) is False
         store.mark_done(DAY)
         assert store.is_done(DAY) is True
 
-    def test_남이_쥔_잠금은_풀지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_release_a_lock_held_by_someone_else(self, tmp_path: Path) -> None:
         holder = ProposalStore(tmp_path)
         other = ProposalStore(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
@@ -316,7 +316,7 @@ class TestProposalStoreLock:
         assert (tmp_path / f"{DAY}.lock").exists()
         assert other.acquire_lock(DAY, now=now) is False
 
-    def test_집고_보니_다른_잠금이면_되돌리고_포기한다(self, tmp_path: Path) -> None:
+    def test_when_the_picked_lock_turns_out_to_be_another_it_is_reverted_and_given_up(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         lock_path = tmp_path / f"{DAY}.lock"
         claimed = tmp_path / f"{DAY}.lock.stale-시험"
@@ -328,7 +328,7 @@ class TestProposalStoreLock:
         assert lock_path.read_text(encoding="utf-8") == "새워커"
         assert not claimed.exists()
 
-    def test_집은_것이_집으려던_잠금이면_치운다(self, tmp_path: Path) -> None:
+    def test_when_the_picked_one_is_the_lock_it_tried_to_pick_it_is_removed(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         lock_path = tmp_path / f"{DAY}.lock"
         claimed = tmp_path / f"{DAY}.lock.stale-시험"
@@ -344,8 +344,8 @@ class FailingApplier:
         raise OSError("지식 파일을 쓸 수 없다")
 
 
-class Test알림상태:
-    def test_발송기가_실패를_값으로_알리면_notified_False(self, tmp_path: Path) -> None:
+class TestNotificationState:
+    def test_if_the_sender_reports_failure_as_a_value_notified_is_false(self, tmp_path: Path) -> None:
         batch, _store, rec = make_batch(tmp_path, notify=Recorder(result=False))
         report = batch.run(DAY)
         assert report.ran is True
@@ -353,21 +353,21 @@ class Test알림상태:
         assert rec.calls != []
 
 
-class Test완료표식:
+class TestCompletionMarker:
     """Judged by the proposal file existing, a day whose apply failed after saving would never rerun."""
 
-    def test_정상_흐름은_완료로_표시한다(self, tmp_path: Path) -> None:
+    def test_the_normal_flow_is_marked_done(self, tmp_path: Path) -> None:
         batch, store, _ = make_batch(tmp_path)
         batch.run(DAY)
         assert store.is_done(DAY) is True
 
-    def test_응답_기록이_없어도_완료로_표시한다(self, tmp_path: Path) -> None:
+    def test_marks_done_even_without_response_record(self, tmp_path: Path) -> None:
         batch, store, _ = make_batch(tmp_path, archives=FakeArchives({}))
         report = batch.run(DAY)
         assert report.ran is False
         assert store.is_done(DAY) is True
 
-    def test_반영이_실패하면_완료로_표시하지_않는다(self, tmp_path: Path) -> None:
+    def test_if_the_apply_fails_it_is_not_marked_done(self, tmp_path: Path) -> None:
         batch, store, _ = make_batch(tmp_path, applier=FailingApplier())
         with pytest.raises(OSError):
             batch.run(DAY)
@@ -377,109 +377,109 @@ if __name__ == "__main__":
     pytest.main([__file__])
 
 
-class Test한_채널만_실패한_날:
+class TestDayWhenOnlyOneChannelFailed:
     """A failed channel must stay retryable; the completion marker must not hide it."""
 
-    def _배치(self, tmp_path: Path, analyzer: FakeAnalyzer, rec: Recorder | None = None):
-        self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
+    def _batch(self, tmp_path: Path, analyzer: FakeAnalyzer, rec: Recorder | None = None):
+        self.clock = mutable_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
         return make_batch(
             tmp_path,
             archives=FakeArchives({"공지": "기록1", "잡담": "기록2"}),
             analyzer=analyzer,
             notify=rec,
-            clock=self.시계,
+            clock=self.clock,
         )
 
-    def test_성공한_채널은_반영된다(self, tmp_path: Path) -> None:
-        batch, store, _rec = self._배치(tmp_path, FakeAnalyzer(fail_channels={"잡담"}))
+    def test_successful_channel_is_applied(self, tmp_path: Path) -> None:
+        batch, store, _rec = self._batch(tmp_path, FakeAnalyzer(fail_channels={"잡담"}))
         batch.run(DAY)
         assert "공지" in store.latest().value().channel_knowledge
 
-    def test_실패한_채널이_알림에_실린다(self, tmp_path: Path) -> None:
-        batch, _store, rec = self._배치(tmp_path, FakeAnalyzer(fail_channels={"잡담"}))
+    def test_failed_channel_goes_into_notification(self, tmp_path: Path) -> None:
+        batch, _store, rec = self._batch(tmp_path, FakeAnalyzer(fail_channels={"잡담"}))
         batch.run(DAY)
         assert "잡담" in rec.calls[0]
 
-    def test_그날을_완료로_안_찍는다(self, tmp_path: Path) -> None:
-        batch, store, _rec = self._배치(tmp_path, FakeAnalyzer(fail_channels={"잡담"}))
+    def test_does_not_stamp_that_day_as_done(self, tmp_path: Path) -> None:
+        batch, store, _rec = self._batch(tmp_path, FakeAnalyzer(fail_channels={"잡담"}))
         batch.run(DAY)
         assert store.is_done(DAY) is False
 
-    def test_다음_순회는_실패한_채널만_다시_분석한다(self, tmp_path: Path) -> None:
+    def test_the_next_round_re_analyzes_only_failed_channels(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
-        batch, _store, _rec = self._배치(tmp_path, analyzer)
+        batch, _store, _rec = self._batch(tmp_path, analyzer)
         batch.run(DAY)
         analyzer.calls.clear()
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
         assert analyzer.calls == ["잡담"]
 
-    def test_실패가_풀리면_두_채널이_다_남는다(self, tmp_path: Path) -> None:
+    def test_both_channels_remain_when_failure_clears(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
-        batch, store, _rec = self._배치(tmp_path, analyzer)
+        batch, store, _rec = self._batch(tmp_path, analyzer)
         batch.run(DAY)
         analyzer.fail_channels.clear()
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
 
         proposal = store.latest().value()
         assert set(proposal.channel_knowledge) == {"공지", "잡담"}
         assert store.is_done(DAY) is True
 
-    def test_복구_알림에_앞서_알린_채널_내용을_안_싣는다(self, tmp_path: Path) -> None:
+    def test_recovery_notification_omits_previously_notified_channel_content(self, tmp_path: Path) -> None:
         """Proposals are rebuilt from the full stored result, so already-notified channels would be sent twice."""
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
-        batch, _store, rec = self._배치(tmp_path, analyzer)
+        batch, _store, rec = self._batch(tmp_path, analyzer)
         batch.run(DAY)
         analyzer.fail_channels.clear()
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
 
         assert "잡담" in rec.calls[-1]
         assert "공지" not in rec.calls[-1]
 
-    def test_발송이_실패하면_다음_순회가_다시_알린다(self, tmp_path: Path) -> None:
+    def test_if_the_send_fails_the_next_round_notifies_again(self, tmp_path: Path) -> None:
         """Notifying only this pass's results would never re-send a failed notification."""
         analyzer = FakeAnalyzer()
         rec = Recorder(result=False)
-        batch, _store, _rec = self._배치(tmp_path, analyzer, rec)
+        batch, _store, _rec = self._batch(tmp_path, analyzer, rec)
         batch.run(DAY)
-        보낸_수 = len(rec.calls)
+        sent_count = len(rec.calls)
         rec._result = True
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
-        assert len(rec.calls) == 보낸_수 + 1
+        assert len(rec.calls) == sent_count + 1
         assert "공지" in rec.calls[-1]
 
-    def test_반영이_늦게_성공하면_그것도_알린다(self, tmp_path: Path) -> None:
+    def test_if_the_apply_succeeds_late_that_is_also_notified(self, tmp_path: Path) -> None:
         """A late-succeeding apply must still be announced, not completed silently as already-notified."""
-        class 늦는반영기:
+        class late_applier:
             def __init__(self) -> None:
                 self.works = False
 
             def apply(self, proposal):
                 return dict.fromkeys(proposal.channel_knowledge, 1) if self.works else {}
 
-        반영기 = 늦는반영기()
-        self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
+        applier = late_applier()
+        self.clock = mutable_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
         batch, _store, rec = make_batch(
             tmp_path,
             archives=FakeArchives({"공지": "기록1", "잡담": "기록2"}),
             analyzer=FakeAnalyzer(fail_channels={"잡담"}),
-            clock=self.시계,
-            applier=반영기,
+            clock=self.clock,
+            applier=applier,
         )
         batch.run(DAY)
-        보낸_수 = len(rec.calls)
-        반영기.works = True
-        self.시계.다음_재시도까지()
+        sent_count = len(rec.calls)
+        applier.works = True
+        self.clock.until_next_retry()
         batch.run(DAY)
 
-        assert len(rec.calls) == 보낸_수 + 1
+        assert len(rec.calls) == sent_count + 1
         assert "반영했습니다" in rec.calls[-1]
         assert "공지" in rec.calls[-1]
 
-    def test_발송이_실패한_날을_완료로_안_찍는다(self, tmp_path: Path) -> None:
+    def test_a_day_whose_send_failed_is_not_stamped_done(self, tmp_path: Path) -> None:
         """Marking the day complete would stop the scheduler from picking it again for re-sending."""
         rec = Recorder(result=False)
         batch, store, _rec = make_batch(
@@ -491,7 +491,7 @@ class Test한_채널만_실패한_날:
         batch.run(DAY)
         assert store.is_done(DAY) is False
 
-    def test_기록이_비어도_안_알린_것이_있으면_완료로_안_찍는다(self, tmp_path: Path) -> None:
+    def test_does_not_mark_done_when_record_is_empty_but_something_is_unnotified(self, tmp_path: Path) -> None:
         """An archive lookup failure looks like no records; the early return must still consult progress state."""
         archives = FakeArchives({"공지": "기록1"})
         rec = Recorder(result=False)
@@ -500,98 +500,98 @@ class Test한_채널만_실패한_날:
 
         archives._data = {}
         rec._result = True
-        보낸_수 = len(rec.calls)
+        sent_count = len(rec.calls)
         batch.run(DAY)
-        assert len(rec.calls) == 보낸_수 + 1
+        assert len(rec.calls) == sent_count + 1
         assert store.is_done(DAY) is True
 
-    def test_읽기가_실패한_채널의_진행_상태를_안_지운다(self, tmp_path: Path) -> None:
+    def test_does_not_clear_progress_state_of_channel_whose_reading_failed(self, tmp_path: Path) -> None:
         """A skipped channel looks like one with no records; clearing its state would drop it from retries."""
         archives = FakeArchives({"공지": "기록1", "잡담": "기록2"})
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
-        self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
+        self.clock = mutable_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
         batch, store, _rec = make_batch(
-            tmp_path, archives=archives, analyzer=analyzer, clock=self.시계)
+            tmp_path, archives=archives, analyzer=analyzer, clock=self.clock)
         batch.run(DAY)
 
         archives._data = {"공지": "기록1"}
         archives.unreadable = {"잡담"}
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
         assert store.is_done(DAY) is False
 
-    def test_같은_실패를_되풀이_알리지_않는다(self, tmp_path: Path) -> None:
+    def test_same_failure_is_not_notified_repeatedly(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer(fail_channels={"잡담"}, fail_kind=FailureKind.USAGE_LIMIT)
-        batch, _store, rec = self._배치(tmp_path, analyzer)
+        batch, _store, rec = self._batch(tmp_path, analyzer)
         batch.run(DAY)
         before = len(rec.calls)
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
         assert len(rec.calls) == before
 
-    def test_시도_상한을_넘기면_실패를_남긴_채_완료로_찍는다(self, tmp_path: Path) -> None:
+    def test_exceeding_attempt_upper_bound_stamps_done_leaving_failure(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
-        batch, store, _rec = self._배치(tmp_path, analyzer)
+        batch, store, _rec = self._batch(tmp_path, analyzer)
         for _ in range(MAX_ATTEMPTS):
             batch.run(DAY)
-            self.시계.다음_재시도까지()
+            self.clock.until_next_retry()
         assert store.is_done(DAY) is True
 
-    def test_한도_소진은_상한을_넘어도_안_포기한다(self, tmp_path: Path) -> None:
+    def test_limit_exhaustion_does_not_give_up_even_past_the_upper_bound(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer(fail_channels={"잡담"}, fail_kind=FailureKind.USAGE_LIMIT)
-        batch, store, _rec = self._배치(tmp_path, analyzer)
+        batch, store, _rec = self._batch(tmp_path, analyzer)
         for _ in range(MAX_ATTEMPTS + 2):
             batch.run(DAY)
-            self.시계.다음_재시도까지()
+            self.clock.until_next_retry()
         assert store.is_done(DAY) is False
 
 
-class Test상태_기록_순서와_알림_보존:
+class TestStateRecordOrderAndNotificationPreserved:
     """The marker and progress state are separate files; writing progress first avoids a marker-only window."""
 
-    def test_진행_상태를_완료_표식보다_먼저_남긴다(self, tmp_path: Path) -> None:
-        순서: list[str] = []
+    def test_the_progress_state_is_recorded_before_the_done_marker(self, tmp_path: Path) -> None:
+        order: list[str] = []
 
-        class 기록제안저장소(ProposalStore):
+        class recording_proposal_store(ProposalStore):
             def mark_done(self, day: str):
-                순서.append("done")
+                order.append("done")
                 return super().mark_done(day)
 
-        class 기록진행저장소(ProgressStore):
+        class recording_progress_store(ProgressStore):
             def save(self, progress):
-                순서.append("progress")
+                order.append("progress")
                 return super().save(progress)
 
-        store = 기록제안저장소(tmp_path / "proposals")
+        store = recording_proposal_store(tmp_path / "proposals")
         batch = LearningBatch(
             archives=FakeArchives({"공지": "기록1"}),
             reactions=FakeReactions(),
             builder=ProposalBuilder(FakeAnalyzer()),
             store=store,
-            progress=기록진행저장소(tmp_path / "progress"),
+            progress=recording_progress_store(tmp_path / "progress"),
             applier=LearningApplier(tmp_path / "knowledge", "테스트봇"),
             renderer=ProposalRenderer(),
             notify=Recorder(),
             clock=make_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC)),
         )
         batch.run(DAY)
-        assert 순서[-1] == "done"
-        assert "progress" in 순서[:-1]
+        assert order[-1] == "done"
+        assert "progress" in order[:-1]
 
-    def test_알림_전송이_실패하면_다음_순회에_다시_알린다(self, tmp_path: Path) -> None:
+    def test_notification_delivery_failure_notifies_again_next_round(self, tmp_path: Path) -> None:
         rec = Recorder(result=False)
         analyzer = FakeAnalyzer(fail_channels={"잡담"}, fail_kind=FailureKind.USAGE_LIMIT)
-        시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
+        clock = mutable_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
         batch, _store, _ = make_batch(
             tmp_path, archives=FakeArchives({"공지": "기록1", "잡담": "기록2"}),
-            analyzer=analyzer, notify=rec, clock=시계,
+            analyzer=analyzer, notify=rec, clock=clock,
         )
         batch.run(DAY)
-        시계.다음_재시도까지()
+        clock.until_next_retry()
         batch.run(DAY)
         assert len(rec.calls) == 2
 
-    def test_기록에서_사라진_채널_때문에_그날이_안_끝나는_일은_없다(self, tmp_path: Path) -> None:
+    def test_channel_vanished_from_record_never_keeps_the_day_unfinished(self, tmp_path: Path) -> None:
         archives = FakeArchives({"공지": "기록1", "잡담": "기록2"})
         analyzer = FakeAnalyzer(fail_channels={"잡담"}, fail_kind=FailureKind.USAGE_LIMIT)
         batch, store, _rec = make_batch(tmp_path, archives=archives, analyzer=analyzer)
@@ -602,18 +602,18 @@ class Test상태_기록_순서와_알림_보존:
         assert store.is_done(DAY) is True
 
 
-class Test반영보다_진행_상태를_먼저_남긴다:
+class TestProgressStateRecordedBeforeApplying:
     """A crash right after apply would re-analyze the channel and could duplicate same-day knowledge."""
 
-    def _순서기록배치(self, tmp_path: Path, 순서: list[str]):
-        class 기록반영기(LearningApplier):
+    def _ordered_record_batch(self, tmp_path: Path, order: list[str]):
+        class record_applier(LearningApplier):
             def apply(self, proposal):
-                순서.append("apply")
+                order.append("apply")
                 return super().apply(proposal)
 
-        class 기록진행저장소(ProgressStore):
+        class recording_progress_store(ProgressStore):
             def save(self, progress):
-                순서.append("progress")
+                order.append("progress")
                 return super().save(progress)
 
         return LearningBatch(
@@ -621,19 +621,19 @@ class Test반영보다_진행_상태를_먼저_남긴다:
             reactions=FakeReactions(),
             builder=ProposalBuilder(FakeAnalyzer()),
             store=ProposalStore(tmp_path / "proposals"),
-            progress=기록진행저장소(tmp_path / "progress"),
-            applier=기록반영기(tmp_path / "knowledge", "테스트봇"),
+            progress=recording_progress_store(tmp_path / "progress"),
+            applier=record_applier(tmp_path / "knowledge", "테스트봇"),
             renderer=ProposalRenderer(),
             notify=Recorder(),
             clock=make_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC)),
         )
 
-    def test_진행_상태가_반영보다_앞선다(self, tmp_path: Path) -> None:
-        순서: list[str] = []
-        self._순서기록배치(tmp_path, 순서).run(DAY)
-        assert 순서.index("progress") < 순서.index("apply")
+    def test_the_progress_state_comes_before_the_application(self, tmp_path: Path) -> None:
+        order: list[str] = []
+        self._ordered_record_batch(tmp_path, order).run(DAY)
+        assert order.index("progress") < order.index("apply")
 
-    def test_반영_뒤_중단돼도_다시_분석하지_않는다(self, tmp_path: Path) -> None:
+    def test_even_if_interrupted_after_applying_it_does_not_analyze_again(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer()
         batch, store, _rec = make_batch(
             tmp_path, archives=FakeArchives({"공지": "기록1"}), analyzer=analyzer)
@@ -649,70 +649,70 @@ class Test반영보다_진행_상태를_먼저_남긴다:
         assert report.proposal.has_content is True
 
 
-class Test읽기가_실패한_채널:
+class TestChannelWhereReadingFailed:
     """A skipped channel looks like one with no records; without recording it the day would be marked complete."""
 
-    def _배치(self, tmp_path: Path, archives: FakeArchives):
-        self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
-        return make_batch(tmp_path, archives=archives, analyzer=FakeAnalyzer(), clock=self.시계)
+    def _batch(self, tmp_path: Path, archives: FakeArchives):
+        self.clock = mutable_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
+        return make_batch(tmp_path, archives=archives, analyzer=FakeAnalyzer(), clock=self.clock)
 
-    def test_처음부터_못_읽은_채널이_있으면_완료로_안_찍는다(self, tmp_path: Path) -> None:
+    def test_channel_unreadable_from_the_start_is_not_stamped_done(self, tmp_path: Path) -> None:
         archives = FakeArchives({"공지": "기록1"})
         archives.unreadable = {"잡담"}
-        batch, store, _rec = self._배치(tmp_path, archives)
+        batch, store, _rec = self._batch(tmp_path, archives)
         batch.run(DAY)
         assert store.is_done(DAY) is False
 
-    def test_못_읽은_채널이_알림에_실린다(self, tmp_path: Path) -> None:
+    def test_an_unreadable_channel_is_carried_in_the_notification(self, tmp_path: Path) -> None:
         archives = FakeArchives({"공지": "기록1"})
         archives.unreadable = {"잡담"}
-        batch, _store, rec = self._배치(tmp_path, archives)
+        batch, _store, rec = self._batch(tmp_path, archives)
         batch.run(DAY)
         assert "잡담" in rec.calls[0]
 
-    def test_전부_못_읽어도_완료로_안_찍는다(self, tmp_path: Path) -> None:
+    def test_failing_to_read_everything_is_not_marked_done(self, tmp_path: Path) -> None:
         archives = FakeArchives({})
         archives.unreadable = {"잡담"}
-        batch, store, _rec = self._배치(tmp_path, archives)
+        batch, store, _rec = self._batch(tmp_path, archives)
         batch.run(DAY)
         assert store.is_done(DAY) is False
 
-    def test_다시_읽히면_그때_분석한다(self, tmp_path: Path) -> None:
+    def test_analyzes_at_that_point_when_it_becomes_readable_again(self, tmp_path: Path) -> None:
         archives = FakeArchives({"공지": "기록1"})
         archives.unreadable = {"잡담"}
-        batch, store, _rec = self._배치(tmp_path, archives)
+        batch, store, _rec = self._batch(tmp_path, archives)
         batch.run(DAY)
 
         archives._data = {"공지": "기록1", "잡담": "기록2"}
         archives.unreadable = set()
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
         assert set(store.latest().value().channel_knowledge) == {"공지", "잡담"}
         assert store.is_done(DAY) is True
 
-    def test_끝난_채널이_안_읽히게_돼도_결과가_남는다(self, tmp_path: Path) -> None:
+    def test_the_result_remains_even_if_a_finished_channel_becomes_unreadable(self, tmp_path: Path) -> None:
         archives = FakeArchives({"공지": "기록1", "잡담": "기록2"})
-        batch, store, _rec = self._배치(tmp_path, archives)
+        batch, store, _rec = self._batch(tmp_path, archives)
         batch.run(DAY)
 
         archives._data = {"공지": "기록1"}
         archives.unreadable = {"잡담"}
-        self.시계.다음_재시도까지()
+        self.clock.until_next_retry()
         batch.run(DAY)
         assert set(store.latest().value().channel_knowledge) == {"공지", "잡담"}
 
-    def test_읽기_실패는_재시도_간격을_지킨다(self, tmp_path: Path) -> None:
+    def test_read_failure_keeps_retry_interval(self, tmp_path: Path) -> None:
         """Ignoring the interval would burn the attempt cap on every re-send pass while the file is unchanged."""
         archives = FakeArchives({"공지": "기록1"})
         archives.unreadable = {"잡담"}
         rec = Recorder(result=False)
-        self.시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
+        self.clock = mutable_clock(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
         batch, _store, _rec = make_batch(
-            tmp_path, archives=archives, analyzer=FakeAnalyzer(), clock=self.시계, notify=rec)
+            tmp_path, archives=archives, analyzer=FakeAnalyzer(), clock=self.clock, notify=rec)
         for _ in range(5):
             batch.run(DAY)
-        진행 = ProgressStore(tmp_path / "progress").load(DAY)
-        assert 진행.failures["잡담"].attempts == 1
+        progress = ProgressStore(tmp_path / "progress").load(DAY)
+        assert progress.failures["잡담"].attempts == 1
 
 
 def _entry(question: str, stamp: str = "10:00") -> str:
@@ -744,8 +744,8 @@ def _gated(tmp_path: Path, archives: FakeDayArchives, *, min_entries: int = 3, m
     return batch, store, rec, carry, analyzer
 
 
-class Test분석_게이트:
-    def test_기록이_적으면_분석하지_않고_이월한다(self, tmp_path: Path, caplog) -> None:
+class TestAnalysisGate:
+    def test_carries_over_without_analysis_when_records_are_few(self, tmp_path: Path, caplog) -> None:
         archives = FakeDayArchives({"2026-09-14": {"공지": _entry("안녕") + _entry("시각")}})
         batch, _store, rec, carry, analyzer = _gated(tmp_path, archives)
 
@@ -760,7 +760,7 @@ class Test분석_게이트:
         assert not (tmp_path / "proposals" / "2026-09-14.json").exists()
         assert "공지" in caplog.text and "누적 2건" in caplog.text
 
-    def test_건너뛴_날도_끝난_날로_처리한다(self, tmp_path: Path) -> None:
+    def test_skipped_day_is_also_treated_as_finished_day(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({"2026-09-14": {"공지": _entry("안녕")}})
         batch, store, _rec, _carry, analyzer = _gated(tmp_path, archives)
         batch.run("2026-09-14")
@@ -768,7 +768,7 @@ class Test분석_게이트:
         batch.run("2026-09-14")
         assert analyzer.calls == []
 
-    def test_누적량이_기준을_넘으면_이월분과_묶어_분석한다(self, tmp_path: Path) -> None:
+    def test_accumulated_amount_over_baseline_is_analyzed_bundled_with_carryover(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({
             "2026-09-13": {"공지": _entry("첫째 날 질문")},
             "2026-09-14": {"공지": _entry("둘째 날 질문 하나") + _entry("둘째 날 질문 둘")},
@@ -785,7 +785,7 @@ class Test분석_게이트:
         assert report.ran is True
         assert carry.load() == {}
 
-    def test_정정_신호가_있으면_한_건이어도_분석한다(self, tmp_path: Path) -> None:
+    def test_with_a_correction_signal_even_one_item_is_analyzed(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({"2026-09-14": {"공지": _entry("아니다. 그건 틀렸다")}})
         batch, _store, _rec, carry, analyzer = _gated(tmp_path, archives)
         report = batch.run("2026-09-14")
@@ -793,7 +793,7 @@ class Test분석_게이트:
         assert report.ran is True
         assert carry.load() == {}
 
-    def test_최대_간격이_지나면_그날_기록이_없어도_분석한다(self, tmp_path: Path) -> None:
+    def test_analyzes_after_max_interval_even_without_that_day_records(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({"2026-09-07": {"공지": _entry("한 건")}})
         batch, _store, _rec, carry, analyzer = _gated(tmp_path, archives, max_days=7)
         batch.run("2026-09-07")
@@ -810,13 +810,13 @@ class Test분석_게이트:
         assert report.ran is True
         assert carry.load() == {}
 
-    def test_분석이_실패하면_이월분을_지우지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_delete_carryover_if_analysis_fails(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({
             "2026-09-13": {"공지": _entry("첫째 날")},
             "2026-09-14": {"공지": _entry("가") + _entry("나")},
         })
         failing = FakeAnalyzer(fail_reason="엔진 실패")
-        clock = 가변시계(datetime(2026, 9, 14, 23, 0, tzinfo=UTC))
+        clock = mutable_clock(datetime(2026, 9, 14, 23, 0, tzinfo=UTC))
         batch, _store, _rec, carry, analyzer = _gated(
             tmp_path, archives, analyzer=failing, clock=clock,
         )
@@ -825,13 +825,13 @@ class Test분석_게이트:
         assert carry.load() == {"공지": ("2026-09-13",)}
 
         failing._fail_reason = None
-        clock.다음_재시도까지()
+        clock.until_next_retry()
         batch.run("2026-09-14")
 
         assert carry.load() == {}
         assert "첫째 날" in analyzer.texts[-1]
 
-    def test_이월분을_읽지_못하면_분석하지_않고_이월을_유지한다(self, tmp_path: Path) -> None:
+    def test_does_not_analyze_and_keeps_carryover_when_carryover_unreadable(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({
             "2026-09-13": {"공지": _entry("첫째 날")},
             "2026-09-14": {"공지": _entry("가") + _entry("나")},
@@ -847,7 +847,7 @@ class Test분석_게이트:
         assert "읽지 못" in report.reason
         assert carry.load() == {"공지": ("2026-09-13", "2026-09-14")}
 
-    def test_채널마다_따로_판정한다(self, tmp_path: Path) -> None:
+    def test_judges_each_channel_separately(self, tmp_path: Path) -> None:
         archives = FakeDayArchives({"2026-09-14": {
             "공지": _entry("가"),
             "잡담": _entry("a") + _entry("b") + _entry("c"),
@@ -858,7 +858,7 @@ class Test분석_게이트:
         assert carry.load() == {"공지": ("2026-09-14",)}
         assert report.ran is True
 
-    def test_게이트가_없으면_기록이_적어도_분석한다(self, tmp_path: Path) -> None:
+    def test_analyzes_even_with_few_records_when_no_gate(self, tmp_path: Path) -> None:
         analyzer = FakeAnalyzer()
         batch, _store, _rec = make_batch(
             tmp_path, archives=FakeDayArchives({"2026-09-14": {"공지": _entry("한 건")}}),  # type: ignore[arg-type]

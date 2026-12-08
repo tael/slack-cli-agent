@@ -13,7 +13,7 @@ from slack_cli_agent.guard.pretool import scan_guard
 
 
 class TestScanGuard:
-    def test_library를_제외해도_rg_홈_전체_스캔은_거부한다(self, tmp_path: Path) -> None:
+    def test_rg_whole_home_scan_is_rejected_even_when_excluding_library(self, tmp_path: Path) -> None:
         """Blocks the slow command against the real account home even in a dedicated HOME environment."""
         log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
@@ -38,7 +38,7 @@ class TestScanGuard:
         assert "699.6" not in hook_out["permissionDecisionReason"]
         assert len(log_path.read_text(encoding="utf-8").strip().splitlines()) == 1
 
-    def test_find_루트_전체_스캔은_prune_재작성되고_로그가_한_줄_남는다(self, tmp_path: Path) -> None:
+    def test_find_root_full_scan_rewritten_with_prune_and_one_log_line_left(self, tmp_path: Path) -> None:
         log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
@@ -61,7 +61,7 @@ class TestScanGuard:
         assert log_path.exists()
         assert len(log_path.read_text(encoding="utf-8").strip().splitlines()) == 1
 
-    def test_보호경로가_없는_find는_통과한다(self, tmp_path: Path) -> None:
+    def test_find_without_protected_path_passes_through(self, tmp_path: Path) -> None:
         log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
@@ -105,7 +105,7 @@ _PRUNED = "-prune"
         ("ls /", "/tmp", None),
     ],
 )
-def test_rewrite_find_사례(segment: str, cwd: str | None, expected: tuple[str, object] | None) -> None:
+def test_rewrite_find_case(segment: str, cwd: str | None, expected: tuple[str, object] | None) -> None:
     result = scan_guard.rewrite_find(segment, cwd)
     if expected is None:
         assert result is None
@@ -142,25 +142,25 @@ def _bash(command: str, cwd: str = "/tmp") -> dict[str, Any]:
         'echo "결과 | grep -r x / 로 찾음" >> note.txt',
     ],
 )
-def test_실행하지_않는_글자는_훑기가_아니다(command: str) -> None:
+def test_non_executing_characters_are_not_a_scan(command: str) -> None:
     result, proc = run_hook(scan_guard.HOOK_SCRIPT, _bash(command))
     assert proc.returncode == 0
     assert result is None
 
 
-def test_셸이_실행하는_heredoc_본문은_본다() -> None:
+def test_shell_executed_heredoc_body_is_inspected() -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash("bash <<'EOF'\nfind / -name x\nEOF"))
     assert result is not None
     assert _PRUNED in result["hookSpecificOutput"]["updatedInput"]["command"]
 
 
-def test_cd_뒤의_find_점은_cd_한_경로를_훑는다() -> None:
+def test_find_dot_after_cd_scans_cd_path() -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash("cd / && find . -name x"))
     assert result is not None
     assert "find / '('" in result["hookSpecificOutput"]["updatedInput"]["command"]
 
 
-def test_cd_뒤의_재귀_grep_점은_cd_한_경로로_판정한다() -> None:
+def test_recursive_grep_dot_after_cd_judged_as_cd_path() -> None:
     denied, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash("cd / && grep -rn x ."))
     assert denied is not None
     assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -168,7 +168,7 @@ def test_cd_뒤의_재귀_grep_점은_cd_한_경로로_판정한다() -> None:
     assert passed is None
 
 
-def test_상대_경로는_점_꼴만_cd_기준으로_푼다() -> None:
+def test_relative_path_resolves_only_dot_form_relative_to_cd() -> None:
     assert scan_guard.check_segment("grep -rn x .", "/") is not None
     assert scan_guard.check_segment("grep -rn x ../..", "/a/b") is not None
     assert scan_guard.check_segment("grep -rn Library src", scan_guard.HOME) is None

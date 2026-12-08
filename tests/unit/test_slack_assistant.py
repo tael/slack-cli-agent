@@ -11,7 +11,7 @@ from slack_cli_agent.config.profile import AgentPrompt
 from slack_cli_agent.slack.assistant import AssistantPanel
 
 
-class Fake클라이언트:
+class FakeClient:
     def __init__(self, *, raise_on_prompts: bool = False) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._raise = raise_on_prompts
@@ -23,8 +23,8 @@ class Fake클라이언트:
         return {"ok": True}
 
 
-def 패널(
-    client: Fake클라이언트,
+def panel(
+    client: FakeClient,
     replies: list[tuple[str, str, str]],
     *,
     greeting: str = "무엇을 도와드릴까요?",
@@ -38,7 +38,7 @@ def 패널(
     )
 
 
-def 시작이벤트(channel: str = "D1", thread_ts: str = "1.1") -> dict[str, Any]:
+def start_event(channel: str = "D1", thread_ts: str = "1.1") -> dict[str, Any]:
     return {
         "type": "assistant_thread_started",
         "assistant_thread": {
@@ -50,47 +50,47 @@ def 시작이벤트(channel: str = "D1", thread_ts: str = "1.1") -> dict[str, An
     }
 
 
-class Test첫안내:
-    def test_스레드에_안내를_올린다(self) -> None:
+class TestFirstGuidance:
+    def test_posts_guidance_in_thread(self) -> None:
         replies: list[tuple[str, str, str]] = []
-        패널(Fake클라이언트(), replies).thread_started(시작이벤트())
+        panel(FakeClient(), replies).thread_started(start_event())
         assert replies == [("D1", "1.1", "무엇을 도와드릴까요?")]
 
-    def test_안내_문구가_비면_아무것도_안_올린다(self) -> None:
+    def test_empty_guidance_phrase_posts_nothing(self) -> None:
         replies: list[tuple[str, str, str]] = []
-        패널(Fake클라이언트(), replies, greeting="").thread_started(시작이벤트())
+        panel(FakeClient(), replies, greeting="").thread_started(start_event())
         assert replies == []
 
-    def test_제안_프롬프트를_그_스레드에_건다(self) -> None:
-        client = Fake클라이언트()
-        패널(
+    def test_the_proposal_prompt_is_attached_to_that_thread(self) -> None:
+        client = FakeClient()
+        panel(
             client, [],
             prompts=(AgentPrompt(title="오늘 할 일", message="오늘 할 일을 알려줘"),),
-        ).thread_started(시작이벤트())
+        ).thread_started(start_event())
         assert client.calls[0][0] == "prompts"
-        인자 = client.calls[0][1]
-        assert 인자["channel_id"] == "D1"
-        assert 인자["thread_ts"] == "1.1"
-        assert 인자["prompts"] == [{"title": "오늘 할 일", "message": "오늘 할 일을 알려줘"}]
+        argument = client.calls[0][1]
+        assert argument["channel_id"] == "D1"
+        assert argument["thread_ts"] == "1.1"
+        assert argument["prompts"] == [{"title": "오늘 할 일", "message": "오늘 할 일을 알려줘"}]
 
-    def test_제안이_없으면_슬랙을_안_부른다(self) -> None:
+    def test_without_a_proposal_slack_is_not_called(self) -> None:
         """Sending an empty list also erases the default suggestions written in the manifest."""
-        client = Fake클라이언트()
-        패널(client, []).thread_started(시작이벤트())
+        client = FakeClient()
+        panel(client, []).thread_started(start_event())
         assert client.calls == []
 
-    def test_제안_설정이_실패해도_안내는_남는다(self) -> None:
+    def test_guidance_remains_even_if_the_proposal_setup_fails(self) -> None:
         """The two are independent; if one failing kills event handling, the panel stays empty."""
         replies: list[tuple[str, str, str]] = []
-        패널(
-            Fake클라이언트(raise_on_prompts=True), replies,
+        panel(
+            FakeClient(raise_on_prompts=True), replies,
             prompts=(AgentPrompt(title="ㄱ", message="ㄴ"),),
-        ).thread_started(시작이벤트())
+        ).thread_started(start_event())
         assert replies == [("D1", "1.1", "무엇을 도와드릴까요?")]
 
-    def test_자리를_모르는_이벤트는_아무_일도_하지_않는다(self) -> None:
+    def test_event_with_unknown_slot_does_nothing(self) -> None:
         replies: list[tuple[str, str, str]] = []
-        client = Fake클라이언트()
-        패널(client, replies).thread_started({"type": "assistant_thread_started"})
+        client = FakeClient()
+        panel(client, replies).thread_started({"type": "assistant_thread_started"})
         assert replies == []
         assert client.calls == []

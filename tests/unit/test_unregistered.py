@@ -74,8 +74,8 @@ def make_access(
     )
 
 
-class Test소유자_호출:
-    def test_미등록_채널_멘션이면_그_스레드에_소유자를_부른다(self, tmp_path: Path) -> None:
+class TestOwnerCall:
+    def test_a_mention_in_an_unregistered_channel_calls_the_owner_in_that_thread(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies)
 
@@ -89,7 +89,7 @@ class Test소유자_호출:
         assert "테스트봇" in body
         assert "담당자 <@U_OWNER>님이 이 채널에서" in body
 
-    def test_같은_채널은_간격_안에_다시_부르지_않는다(self, tmp_path: Path) -> None:
+    def test_same_channel_is_not_called_again_within_interval(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         clock = Clock()
         access = make_access(tmp_path, replies, clock)
@@ -103,7 +103,7 @@ class Test소유자_호출:
         access.call_owner("C1", "U2", "111.3", "mention")
         assert len(replies) == 2
 
-    def test_간격은_채널마다_따로_센다(self, tmp_path: Path) -> None:
+    def test_interval_is_counted_separately_per_channel(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies)
 
@@ -112,7 +112,7 @@ class Test소유자_호출:
 
         assert [r[0] for r in replies] == ["C1", "C2"]
 
-    def test_간격은_재기동해도_유지된다(self, tmp_path: Path) -> None:
+    def test_interval_persists_across_restart(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         clock = Clock()
         make_access(tmp_path, replies, clock).call_owner("C1", "U1", "1.0", "mention")
@@ -120,7 +120,7 @@ class Test소유자_호출:
 
         assert len(replies) == 1
 
-    def test_등록된_채널과_DM_은_부르지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_call_registered_channels_and_dms(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies)
 
@@ -130,7 +130,7 @@ class Test소유자_호출:
 
         assert replies == []
 
-    def test_소유자와_제어자_본인은_부르지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_call_owner_and_controller_themselves(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies)
 
@@ -139,7 +139,7 @@ class Test소유자_호출:
 
         assert replies == []
 
-    def test_소유자가_없으면_부르지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_call_without_owner(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies, owner="")
 
@@ -147,7 +147,7 @@ class Test소유자_호출:
 
         assert replies == []
 
-    def test_초대_안내에_초대한_사람을_적는다(self, tmp_path: Path) -> None:
+    def test_invite_guidance_names_the_inviter(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies)
 
@@ -157,7 +157,7 @@ class Test소유자_호출:
         assert (channel, thread_ts) == ("C1", "")
         assert "<@U9>님이" in body and "초대했지만" in body
 
-    def test_초대한_사람을_모르면_누군가로_적는다(self, tmp_path: Path) -> None:
+    def test_unknown_inviter_is_written_as_someone(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies)
 
@@ -165,7 +165,7 @@ class Test소유자_호출:
 
         assert "누군가" in replies[0][2]
 
-    def test_게시가_실패해도_예외를_내지_않는다(self, tmp_path: Path) -> None:
+    def test_post_failure_raises_no_exception(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
 
         def broken(channel: str, thread_ts: str, body: str) -> None:
@@ -175,27 +175,27 @@ class Test소유자_호출:
         access.call_owner("C1", "U1", "1.0", "mention")
 
 
-class Test봇_입장_알림:
-    def test_봇_자신이_초대되면_초대자를_넘긴다(self, tmp_path: Path) -> None:
+class TestBotJoinNotice:
+    def test_passes_inviter_when_bot_itself_invited(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
         event = {"subtype": "channel_join", "user": BOT, "inviter": "U9", "channel": "C3"}
 
         assert access.self_join(event) == ("C3", "U9")
 
-    def test_다른_사람_입장은_넘기지_않는다(self, tmp_path: Path) -> None:
+    def test_another_persons_join_is_not_passed_on(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
         event = {"subtype": "channel_join", "user": "U7", "channel": "C3"}
 
         assert access.self_join(event) is None
 
-    def test_입장_알림이_아니면_넘기지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_pass_on_if_not_join_notification(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
 
         assert access.self_join({"user": BOT, "channel": "C3", "text": "안녕"}) is None
 
 
-class Test기록_파일:
-    def test_깨진_기록은_빈_기록으로_본다(self, tmp_path: Path) -> None:
+class TestRecordFile:
+    def test_a_broken_record_is_treated_as_an_empty_record(self, tmp_path: Path) -> None:
         path = tmp_path / "unreg.json"
         path.write_text("{깨짐", encoding="utf-8")
         log = UnregisteredNoticeLog(path, clock=Clock())
@@ -208,7 +208,7 @@ class TestOwnerDirectMessage:
     """Slack does not notify a non-member mentioned in a private channel, so the
     in-channel call alone may never reach the owner."""
 
-    def test_소유자_개인_대화로도_채널을_알린다(self, tmp_path: Path) -> None:
+    def test_owner_private_conversation_also_announces_channel(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         dms: list[str] = []
         access = make_access(tmp_path, replies, dms=dms)
@@ -216,20 +216,20 @@ class TestOwnerDirectMessage:
         assert len(dms) == 1
         assert "<#CNEW>" in dms[0] and "<@U_X>" in dms[0] and "이름-CNEW" in dms[0]
 
-    def test_초대도_개인_대화로_알린다(self, tmp_path: Path) -> None:
+    def test_invite_is_also_notified_by_private_conversation(self, tmp_path: Path) -> None:
         dms: list[str] = []
         access = make_access(tmp_path, [], dms=dms)
         access.call_owner("CNEW", "U_X", "", "invite")
         assert len(dms) == 1 and "초대" in dms[0]
 
-    def test_간격_안에서는_개인_대화도_보내지_않는다(self, tmp_path: Path) -> None:
+    def test_within_the_interval_personal_conversation_is_not_sent_either(self, tmp_path: Path) -> None:
         dms: list[str] = []
         access = make_access(tmp_path, [], dms=dms)
         access.call_owner("CNEW", "U_X", "1.1", "mention")
         access.call_owner("CNEW", "U_X", "1.2", "mention")
         assert len(dms) == 1
 
-    def test_채널_게시가_실패해도_개인_대화는_보낸다(self, tmp_path: Path) -> None:
+    def test_private_conversation_is_sent_even_if_channel_post_fails(self, tmp_path: Path) -> None:
         dms: list[str] = []
         access = make_access(tmp_path, [], dms=dms)
         access._reply = lambda *a: (_ for _ in ()).throw(RuntimeError("not_in_channel"))
@@ -241,7 +241,7 @@ class TestOwnerDirectMessagePermalink:
     """The owner's DM carries a link to the thread where the bot was called, so
     the owner does not have to hunt for it."""
 
-    def test_개인_대화에_스레드_링크를_붙인다(self, tmp_path: Path) -> None:
+    def test_attaches_thread_link_to_private_conversation(self, tmp_path: Path) -> None:
         dms: list[str] = []
         asked: list[tuple[str, str]] = []
 
@@ -254,7 +254,7 @@ class TestOwnerDirectMessagePermalink:
         assert asked == [("CNEW", "1.1")]
         assert "스레드 : https://x.slack.com/archives/CNEW/p11" in dms[0]
 
-    def test_스레드가_없으면_링크를_묻지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_ask_for_link_without_thread(self, tmp_path: Path) -> None:
         dms: list[str] = []
         asked: list[tuple[str, str]] = []
         access = make_access(
@@ -263,7 +263,7 @@ class TestOwnerDirectMessagePermalink:
         access.call_owner("CNEW", "U_X", "", "invite")
         assert asked == [] and "스레드 :" not in dms[0]
 
-    def test_링크_조회가_실패해도_개인_대화는_보낸다(self, tmp_path: Path) -> None:
+    def test_a_link_lookup_failure_still_sends_the_private_conversation(self, tmp_path: Path) -> None:
         dms: list[str] = []
 
         def broken(channel: str, ts: str) -> str:
@@ -273,7 +273,7 @@ class TestOwnerDirectMessagePermalink:
         access.call_owner("CNEW", "U_X", "1.1", "mention")
         assert len(dms) == 1 and "스레드 :" not in dms[0]
 
-    def test_링크가_비면_줄을_넣지_않는다(self, tmp_path: Path) -> None:
+    def test_an_empty_link_adds_no_line(self, tmp_path: Path) -> None:
         dms: list[str] = []
         access = make_access(tmp_path, [], dms=dms, permalink=lambda c, t: "")
         access.call_owner("CNEW", "U_X", "1.1", "mention")
@@ -281,10 +281,10 @@ class TestOwnerDirectMessagePermalink:
         assert "\n\n" not in dms[0]
 
 
-class Test사람별_시도_기록:
+class TestPerPersonAttemptRecord:
     """Attempts are kept per person so the DM reply knows which channel is meant."""
 
-    def test_시도를_사람별로_채널_이름과_함께_남긴다(self, tmp_path: Path) -> None:
+    def test_records_attempts_per_human_with_channel_name(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
         access.call_owner("C1", "U1", "1.0", "mention")
         access.call_owner("C2", "U2", "2.0", "invite")
@@ -295,7 +295,7 @@ class Test사람별_시도_기록:
         assert data["attempts"]["U2"][0]["kind"] == "invite"
         assert set(data["notified"]) == {"C1", "C2"}
 
-    def test_간격_안의_시도도_기록한다(self, tmp_path: Path) -> None:
+    def test_attempt_within_the_interval_is_also_recorded(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
         access.call_owner("C1", "U1", "1.0", "mention")
         access.call_owner("C1", "U2", "1.1", "mention")
@@ -303,7 +303,7 @@ class Test사람별_시도_기록:
         data = json.loads((tmp_path / "unreg.json").read_text(encoding="utf-8"))
         assert "U2" in data["attempts"]
 
-    def test_같은_채널은_최근_시도_하나만_남긴다(self, tmp_path: Path) -> None:
+    def test_same_channel_keeps_only_latest_attempt(self, tmp_path: Path) -> None:
         clock = Clock()
         access = make_access(tmp_path, [], clock)
         access.call_owner("C1", "U1", "1.0", "mention")
@@ -313,7 +313,7 @@ class Test사람별_시도_기록:
         rows = json.loads((tmp_path / "unreg.json").read_text(encoding="utf-8"))["attempts"]["U1"]
         assert [(r["channel"], r["kind"]) for r in rows] == [("C1", "invite")]
 
-    def test_사흘이_지난_시도와_열_건_넘는_시도는_버린다(self, tmp_path: Path) -> None:
+    def test_discards_attempt_older_than_three_days_and_attempts_beyond_ten(self, tmp_path: Path) -> None:
         clock = Clock()
         access = make_access(tmp_path, [], clock)
         access.call_owner("COLD", "U1", "0.1", "mention")
@@ -324,7 +324,7 @@ class Test사람별_시도_기록:
         rows = json.loads((tmp_path / "unreg.json").read_text(encoding="utf-8"))["attempts"]["U1"]
         assert [r["channel"] for r in rows] == [f"C{i}" for i in range(2, 12)]
 
-    def test_기존_파일의_시도_기록을_지우지_않는다(self, tmp_path: Path) -> None:
+    def test_does_not_erase_attempt_record_of_existing_file(self, tmp_path: Path) -> None:
         path = tmp_path / "unreg.json"
         path.write_text(json.dumps({"notified": {}, "attempts": {"U9": [
             {"channel": "C9", "name": "옛채널", "kind": "mention", "at": 999_000.0}]}}), encoding="utf-8")
@@ -334,7 +334,7 @@ class Test사람별_시도_기록:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert data["attempts"]["U9"][0]["channel"] == "C9"
 
-    def test_DM_답_생성에_붙일_최근_채널_목록을_만든다(self, tmp_path: Path) -> None:
+    def test_builds_recent_channel_list_to_attach_to_dm_answer_generation(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
         access.call_owner("C1", "U1", "1.0", "mention")
 
@@ -345,14 +345,14 @@ class Test사람별_시도_기록:
         assert access.recent_unregistered_context("U_NONE") == ""
         assert access.recent_unregistered_context("") == ""
 
-    def test_그새_등록된_채널은_목록에서_뺀다(self, tmp_path: Path) -> None:
+    def test_removes_channel_registered_in_the_meantime_from_list(self, tmp_path: Path) -> None:
         access = make_access(tmp_path, [])
         access.call_owner("C1", "U1", "1.0", "mention")
         access._channels.register("C1", "이름-C1")
 
         assert access.recent_unregistered_context("U1") == ""
 
-    def test_사흘_지난_시도는_목록에서_뺀다(self, tmp_path: Path) -> None:
+    def test_drops_attempt_older_than_three_days_from_list(self, tmp_path: Path) -> None:
         clock = Clock()
         access = make_access(tmp_path, [], clock)
         access.call_owner("C1", "U1", "1.0", "mention")
@@ -361,8 +361,8 @@ class Test사람별_시도_기록:
         assert access.recent_unregistered_context("U1") == ""
 
 
-class Test시도_감사_기록:
-    def test_시도마다_kind_와_호출_여부를_감사에_남긴다(self, tmp_path: Path) -> None:
+class TestAttemptAuditRecord:
+    def test_records_attempt_kind_and_whether_called_in_audit(self, tmp_path: Path) -> None:
         audits: list[dict] = []
         access = make_access(tmp_path, [], audits=audits)
         access.call_owner("C1", "U1", "1.0", "mention")
@@ -373,7 +373,7 @@ class Test시도_감사_기록:
             {"kind": "unregistered_invite", "channel": "C1", "user": "U2", "notified": False},
         ]
 
-    def test_등록_채널과_소유자_시도는_감사하지_않는다(self, tmp_path: Path) -> None:
+    def test_an_attempt_by_a_registered_channel_and_the_owner_is_not_audited(self, tmp_path: Path) -> None:
         audits: list[dict] = []
         access = make_access(tmp_path, [], audits=audits)
         access.call_owner("CREG", "U1", "1.0", "mention")
@@ -382,7 +382,7 @@ class Test시도_감사_기록:
 
         assert audits == []
 
-    def test_감사_실패가_안내를_막지_않는다(self, tmp_path: Path) -> None:
+    def test_audit_failure_does_not_block_guidance(self, tmp_path: Path) -> None:
         replies: list[tuple[str, str, str]] = []
         access = make_access(tmp_path, replies, audits=[])
         access._audit = lambda kind, **f: (_ for _ in ()).throw(RuntimeError("db"))
@@ -390,7 +390,7 @@ class Test시도_감사_기록:
 
         assert len(replies) == 1
 
-    def test_시도_kind_는_장애_집계에서_뺀다(self) -> None:
+    def test_attempt_kind_is_excluded_from_incident_count(self) -> None:
         assert IncidentKind.UNREGISTERED_MENTION.value == "unregistered_mention"
         assert IncidentKind.UNREGISTERED_INVITE.value == "unregistered_invite"
         assert {"unregistered_mention", "unregistered_invite"} <= BASELINE_KIND_VALUES

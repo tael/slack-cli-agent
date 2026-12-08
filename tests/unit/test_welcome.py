@@ -118,7 +118,7 @@ def _dispatch(plugin: WelcomePlugin, event: dict[str, Any], slots: ThreadSlots |
         callback(event)
 
 
-def test_입장_알림에_채널_본문으로_한_번_환영한다(tmp_path: Path) -> None:
+def test_welcomes_once_with_channel_body_on_join_notification(tmp_path: Path) -> None:
     service, publisher, prompts = _service(tmp_path)
     _dispatch(_plugin(service), JOIN)
 
@@ -130,7 +130,7 @@ def test_입장_알림에_채널_본문으로_한_번_환영한다(tmp_path: Pat
     assert "잡담" in prompts[0] and "수다" in prompts[0] and "엔지니어" in prompts[0]
 
 
-def test_같은_입장이_두_번_와도_한_번만_올린다(tmp_path: Path) -> None:
+def test_same_join_arriving_twice_is_posted_once(tmp_path: Path) -> None:
     service, publisher, _ = _service(tmp_path)
     plugin = _plugin(service)
     _dispatch(plugin, JOIN)
@@ -139,7 +139,7 @@ def test_같은_입장이_두_번_와도_한_번만_올린다(tmp_path: Path) ->
     assert len(publisher.posts) == 1
 
 
-def test_환영을_켜지_않은_채널과_다른_메시지는_넘긴다(tmp_path: Path) -> None:
+def test_skips_a_channel_without_welcome_enabled_and_other_messages(tmp_path: Path) -> None:
     service, publisher, _ = _service(tmp_path)
     _dispatch(_plugin(service, {CH: {"welcome": "yes"}}), JOIN)
     _dispatch(_plugin(service), {**JOIN, "subtype": None, "text": "안녕"})
@@ -147,14 +147,14 @@ def test_환영을_켜지_않은_채널과_다른_메시지는_넘긴다(tmp_pat
     assert publisher.posts == []
 
 
-def test_봇과_자기_자신의_입장은_환영하지_않는다(tmp_path: Path) -> None:
+def test_does_not_welcome_join_of_bot_and_itself(tmp_path: Path) -> None:
     service, publisher, _ = _service(tmp_path, is_bot=True)
     _dispatch(_plugin(service), JOIN)
     _dispatch(_plugin(service), {**JOIN, "user": "U_BOT"})
     assert publisher.posts == []
 
 
-def test_글을_만들지_못하면_표시를_지워_다음에_다시_환영한다(tmp_path: Path) -> None:
+def test_clears_display_mark_when_text_cannot_be_made_so_it_welcomes_again_next_time(tmp_path: Path) -> None:
     service, publisher, _ = _service(
         tmp_path, bodies=[_response("", ok=False), _response("[[침묵]]"), _response("<@UNEW1> 반가워요")],
     )
@@ -164,7 +164,7 @@ def test_글을_만들지_못하면_표시를_지워_다음에_다시_환영한�
     assert len(publisher.posts) == 1
 
 
-def test_최근_환영_첫머리를_채널별로_다음_프롬프트에_싣는다(tmp_path: Path) -> None:
+def test_recent_welcome_openers_are_loaded_per_channel_into_next_prompt(tmp_path: Path) -> None:
     service, _, prompts = _service(tmp_path, bodies=[
         _response("<@UNEW1> 님 어서 오세요 #잡담 에!"), _response("두 번째"),
     ])
@@ -175,7 +175,7 @@ def test_최근_환영_첫머리를_채널별로_다음_프롬프트에_싣는�
     assert example_line("<@U1> 안녕 <#C1|잡담>\n둘째 줄", "잡담") == "안녕 이 채널"
 
 
-def test_자리가_없으면_소급_대기열에_넣고_작업이_다시_환영한다(tmp_path: Path) -> None:
+def test_no_slot_queues_into_catchup_queue_and_job_welcomes_again(tmp_path: Path) -> None:
     service, publisher, _ = _service(tmp_path)
     plugin = _plugin(service)
     slots = ThreadSlots(1)
@@ -200,7 +200,7 @@ def _ctx(trust: TrustLevel, text: str, channels: Any) -> AdminContext:
                         profile=None, text=text)  # type: ignore[arg-type]
 
 
-def test_소급_환영_명령은_소유자_전용이고_대기열에_넣는다(tmp_path: Path) -> None:
+def test_retroactive_welcome_command_is_owner_only_and_queued(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path)
     (command,) = _plugin(service).admin_commands()
     assert isinstance(command, WelcomeCommand)
@@ -217,7 +217,7 @@ def test_소급_환영_명령은_소유자_전용이고_대기열에_넣는다(t
     assert service.store.take_request() is None
 
 
-def test_채널을_적지_않은_환영_인사는_관리_명령이_가로채지_않는다(tmp_path: Path) -> None:
+def test_a_welcome_greeting_without_a_channel_is_not_intercepted_by_admin_command(tmp_path: Path) -> None:
     # # When an ordinary member greets a newcomer with the welcome command form, it must
     # # fall through to an ordinary request, not a permission refusal.
     service, _, _ = _service(tmp_path)
@@ -227,7 +227,7 @@ def test_채널을_적지_않은_환영_인사는_관리_명령이_가로채지_
     assert router.dispatch("환영 <@UNEW1> <@UNEW2>", ctx) is None
 
 
-def test_환영을_켜지_않은_채널은_소급_환영을_받지_않는다(tmp_path: Path) -> None:
+def test_a_channel_without_welcome_enabled_gets_no_retroactive_welcome(tmp_path: Path) -> None:
     service, publisher, _ = _service(tmp_path)
     (command,) = _plugin(service).admin_commands()
     channels = _Channels({"COFF1": {"name": "업무"}})
@@ -241,7 +241,7 @@ def test_환영을_켜지_않은_채널은_소급_환영을_받지_않는다(tmp
     assert publisher.posts == []
 
 
-def test_애플리케이션이_환영을_훅과_관리_명령으로_건다(tmp_path: Path) -> None:
+def test_application_wires_welcome_via_hook_and_admin_command(tmp_path: Path) -> None:
     profile = write_profile(tmp_path)
     app = Application(profile, FakeSlackClient(), plugins=[])
     assert app.plugins == ()

@@ -13,7 +13,7 @@ from slack_cli_agent.guard import finish_hook
 
 
 class TestFinishHook:
-    def test_transcript_가_없으면_빈_출력으로_통과한다(self, tmp_path: Path) -> None:
+    def test_missing_transcript_passes_with_blank_output(self, tmp_path: Path) -> None:
         payload = {
             "session_id": "fh-1",
             "transcript_path": str(tmp_path / "없는파일.jsonl"),
@@ -23,7 +23,7 @@ class TestFinishHook:
         assert proc.stdout.strip() == ""
         assert result is None
 
-    def test_위반이_있으면_두_번은_막고_세_번째는_풀어준다(self, tmp_path: Path) -> None:
+    def test_blocks_twice_on_violation_and_releases_on_third(self, tmp_path: Path) -> None:
         transcript_path = tmp_path / "transcript.jsonl"
         transcript_path.write_text(
             json.dumps({
@@ -58,7 +58,7 @@ class TestFinishHook:
         assert proc3.stdout.strip() == ""
         assert third is None
 
-    def test_대화이력없는_오너의_완_뒤_재승인요청을_막는다(self, tmp_path: Path) -> None:
+    def test_blocks_re_approval_request_after_completion_for_owner_with_no_history(self, tmp_path: Path) -> None:
         transcript_path = tmp_path / "owner-approval.jsonl"
         transcript_path.write_text(
             json.dumps({
@@ -113,7 +113,7 @@ class TestFinishHook:
             ),
         }
 
-    def test_지식_파일에_있는_코드표_문장은_막지_않는다(self, tmp_path: Path) -> None:
+    def test_a_code_table_sentence_in_a_knowledge_file_is_not_blocked(self, tmp_path: Path) -> None:
         """Knowledge files the engine passes count as evidence, so code-table readings are not blocked
         as unsupported."""
         knowledge = tmp_path / "knowledge.md"
@@ -154,7 +154,7 @@ class TestFinishHook:
             "last_assistant_message": "### 방안\n1. A안\n2. B안\n[[ASK]]",
         }
 
-    def test_조언자_활성_턴의_결정형답은_조언자_없이_막힌다(self, tmp_path: Path) -> None:
+    def test_a_decisive_answer_in_an_advisor_active_turn_is_blocked_without_the_advisor(self, tmp_path: Path) -> None:
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
@@ -165,7 +165,7 @@ class TestFinishHook:
         assert proc.returncode == 0
         assert result is not None and result["decision"] == "block"
 
-    def test_ADVISOR_ACTIVE_0_이면_채널_목록이_있어도_통과한다(self, tmp_path: Path) -> None:
+    def test_advisor_active_0_passes_even_with_channel_list(self, tmp_path: Path) -> None:
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
@@ -178,7 +178,7 @@ class TestFinishHook:
         assert proc.stdout.strip() == ""
         assert result is None
 
-    def test_옛_env_는_채널_목록으로_판정한다(self, tmp_path: Path) -> None:
+    def test_old_env_is_judged_by_channel_list(self, tmp_path: Path) -> None:
         """No ADVISOR_ACTIVE: the channel list decides, as before."""
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
@@ -190,7 +190,7 @@ class TestFinishHook:
         assert proc.returncode == 0
         assert result is not None and result["decision"] == "block"
 
-    def test_비자문채널이면_같은_결정형답도_통과한다(self, tmp_path: Path) -> None:
+    def test_same_decision_form_answer_passes_in_non_advisory_channel(self, tmp_path: Path) -> None:
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
@@ -218,7 +218,7 @@ class TestFinishHook:
             "last_assistant_message": "트래커 기준으로 cm_v1 은 재무리포트예요. https://notion.so/abc",
         }
 
-    def test_코드우선채널_문서만_근거면_막는다(self, tmp_path: Path) -> None:
+    def test_code_first_channel_blocks_when_only_documents_are_grounds(self, tmp_path: Path) -> None:
         """Wiring: when POST_CHANNEL is in CODE_FIRST_CHANNELS, the finish review
         blocks with code_first.
         """
@@ -232,7 +232,7 @@ class TestFinishHook:
         assert proc.returncode == 0
         assert result is not None and result["decision"] == "block"
 
-    def test_비코드우선채널이면_같은_문서답도_통과한다(self, tmp_path: Path) -> None:
+    def test_same_document_answer_passes_in_non_code_priority_channel(self, tmp_path: Path) -> None:
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
