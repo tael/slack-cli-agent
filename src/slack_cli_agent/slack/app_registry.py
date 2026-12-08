@@ -1,7 +1,7 @@
-"""어느 앱이 어느 정본에 대응하는지의 운영 기록, 그리고 그 전체를 도는 감사.
+"""Operational record of which app maps to which canonical source, and the audit that walks all of them.
 
-레지스트리는 app ID 와 워크스페이스 이름을 담는다. 조직 고유값이라 저장소에
-넣지 않고 설정 토큰과 같은 `~/.slack-app-config/` 에 같은 권한으로 둔다.
+The registry holds app IDs and workspace names. They are organization-specific, so they stay out
+of the repository and live in `~/.slack-app-config/` with the same permissions as the config tokens.
 """
 
 from __future__ import annotations
@@ -27,8 +27,6 @@ class AppEntry:
 
 @dataclass(frozen=True)
 class AuditFinding:
-    """차이가 있었거나 조회 자체가 안 된 봇 하나."""
-
     name: str
     differences: tuple[str, ...]
     error: str = ""
@@ -95,16 +93,16 @@ class AppRegistry:
 def audit(
     entries: Iterable[AppEntry], compare: Callable[[AppEntry], Sequence[str]]
 ) -> list[AuditFinding]:
-    """전체를 돌며 차이를 모은다. 이상 없는 봇은 결과에 안 담는다.
+    """Collect differences across all entries; bots with none are left out.
 
-    한 봇의 조회 실패가 나머지를 멎게 하면 그 뒤 봇들은 조회 실패와 이상
-    없음이 구분되지 않는다. 그래서 예외는 그 봇의 소견으로만 남긴다.
+    An exception is recorded only as that bot's finding: if one failure stopped the walk,
+    the later bots could not be told apart from "no difference".
     """
     findings: list[AuditFinding] = []
     for entry in entries:
         try:
             differences = tuple(compare(entry))
-        except Exception as exc:  # noqa: BLE001 — 한 봇의 실패가 순회를 끊으면 안 된다
+        except Exception as exc:  # noqa: BLE001
             findings.append(AuditFinding(name=entry.name, differences=(), error=str(exc)))
             continue
         if differences:
@@ -113,10 +111,10 @@ def audit(
 
 
 def read_bot_token(state_dir: Path) -> str:
-    """봇 토큰을 상태 디렉터리에서 읽는다. 없으면 빈 문자열이다.
+    """Read the bot token from the state directory; empty string if absent.
 
-    tools/templates/run.sh 와 같은 순서로 본다 — 옛 형태(.slack_bot_token)가
-    있으면 그것이 실제로 도는 봇의 토큰이다.
+    Same lookup order as tools/templates/run.sh: the legacy `.slack_bot_token`, if present,
+    is the token of the bot actually running.
     """
     old = state_dir / ".slack_bot_token"
     if old.is_file():

@@ -158,7 +158,6 @@ def snapshot_stale_after(profile: Profile) -> float:
 
 
 def read_snapshot(path: Path, now: float, stale_after: float) -> dict[str, Any]:
-    """워커가 남긴 상태 스냅샷을 읽는다. 명부와 지표가 같이 쓴다."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -179,7 +178,6 @@ def read_snapshot(path: Path, now: float, stale_after: float) -> dict[str, Any]:
 
 
 def bot_row(profile: Profile, snapshot: Mapping[str, Any]) -> dict[str, Any]:
-    """봇 선택줄 한 줄. 프로필의 고정값과 스냅샷의 현재값을 합친다."""
     return {
         "name": profile.name,
         "display_name": profile.display_name,
@@ -428,7 +426,7 @@ class MetricsCollector:
         already existed, so a row can be missing the key entirely rather than
         carrying an empty/None value — presence of the key, not truthiness of
         the value, marks when instrumentation started. Without this, a window
-        that predates the change would read as "0 사용자" instead of
+        that predates the change would read as zero users instead of
         "collection hadn't started yet".
         """
         rows = db.connect().execute(
@@ -514,7 +512,7 @@ class MetricsCollector:
             "display_name": self._profile.display_name,
             "engine": engine.type,
             "default_model": engine.model,
-            # model_owner 는 부검 기본값으로만 남아 있어 부검 모델을 보인다.
+            # # model_owner survives only as the postmortem default, so this shows the postmortem model.
             "postmortem_model": engine.model_for_postmortem(),
             "not_applicable": not_applicable,
         }
@@ -651,7 +649,7 @@ class MetricsCollector:
         missing_n = watch_verdicts.get("missing", 0)
         watch_total = watch_n + nowatch_n + missing_n
         watch_first = first_seen.get(IncidentKind.WATCH_VERDICT.value)
-        # 판정률: of every published reply, how often the model made an explicit
+        # # Verdict rate: of every published reply, how often the model made an explicit
         # watch call (registered a watch or said [[NOWATCH]]) rather than
         # leaving it ambiguous. None before any verdict was ever recorded —
         # a 0 would read as "always ambiguous" instead of "not instrumented".

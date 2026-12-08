@@ -1,6 +1,6 @@
-"""스레드 참여자 추출.
+"""Thread participant extraction.
 
-원본 `thread_people()` 이식. 말한 사람과 멘션으로 불려 들어온 사람을 추린다.
+Picks out who spoke and who was pulled in by mention.
 """
 
 from __future__ import annotations
@@ -85,10 +85,10 @@ class TestThreadParticipants:
         assert people == (("말한사람", "<@U1>"),)
 
     def test_봇이_보낸_말의_발신자는_넣지_않는다(self) -> None:
-        """bot_id 가 붙은 메시지의 user 는 사람이 아니다.
+        """A bot message's user is not a person.
 
-        원본과 같다. 멘션은 그대로 센다 — 봇이 사람을 부른 것도 그 사람이
-        알림을 받아 스레드를 보고 있다는 뜻이다.
+        Mentions are still counted: when a bot calls a person, that person gets a
+        notification and is watching the thread.
         """
         history = FakeHistory([{"user": "UOTHERBOT", "bot_id": "B1", "text": "<@U2>"}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("C1", "1.0")
@@ -100,7 +100,6 @@ class TestThreadParticipants:
         assert people == (("이름 모르는 사람", "<@U9>"),)
 
     def test_디엠_채널은_읽지_않는다(self) -> None:
-        """원본 `recent_thread()` 와 같다. 디엠에는 다른 참여자가 없다."""
         history = FakeHistory([{"user": "U1", "text": ""}])
         people = ThreadParticipants(history, names, bot_user_id="UBOT").of("D1", "1.0")
         assert people == ()

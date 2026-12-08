@@ -261,8 +261,8 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         self._home = home or Path.home()
 
     def transcript_path(self, session_id: str) -> Path:
-        # CLI 는 심링크를 푼 실경로(/tmp -> /private/tmp)로 slug 를 만든다.
-        # 적힌 경로에 기록이 없으면 실경로 slug 를 쓴다.
+        # The CLI builds the slug from the symlink-resolved real path (/tmp ->
+        # /private/tmp). If nothing exists at the recorded path, use the real-path slug.
         path = self._path_for(self._workdir, session_id)
         if not path.exists():
             try:
@@ -356,7 +356,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         """subagent_type of each Agent/Task call made at or after since_ts, in
         call order. A call without subagent_type is the default agent and is
         named "general-purpose", as Claude Code does. None when the file is
-        missing or empty, so the footer leaves the line out instead of saying 없음.
+        missing or empty, so the footer leaves the line out instead of saying none.
         """
         path = self.transcript_path(session_id)
         lines = _read_timestamped_lines(path)
@@ -587,7 +587,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
             attachment = data.get("attachment")
             attachment = attachment if isinstance(attachment, dict) else {}
             event = attachment.get("hookEvent")
-            # The finish review (마무리 검수) is a Stop hook. A block sends the
+            # The finish review is a Stop hook. A block sends the
             # model back to rewrite, and everything after it is that rewrite.
             if event == "Stop" and attachment.get("type") == "hook_blocking_error":
                 return TimingEvent(ts=ts, kind="stop_block")
@@ -669,7 +669,7 @@ def recover_handoff_over_silence(path: Path) -> str | None:
     """The handoff text a background task-notification step buried in silence.
 
     Only the last text reaches the result event, so a recipient-tagged handoff
-    followed by a task-notification step that ends on `[[침묵]]` is never
+    followed by a task-notification step that ends on the silence marker is never
     posted.
 
     Reads only the segment after the last real user prompt (a user text that
@@ -1067,7 +1067,7 @@ class GeminiTranscriptReader(SessionTranscriptReader):
     def _rows(self, path: Path) -> list[tuple[int, bytes | None, bytes | None]]:
         # Read-only URI so a live CLI writing the same file isn't blocked.
         # The short timeout keeps a lock held by that CLI from stalling the
-        # report; a timeout surfaces as the "읽지 못했다" warning like any
+        # report; a timeout surfaces as the unreadable-file warning like any
         # other failure.
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=self.LOCK_TIMEOUT_SEC)
         with contextlib.closing(conn) as con:

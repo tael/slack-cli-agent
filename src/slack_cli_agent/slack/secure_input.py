@@ -32,7 +32,7 @@ REVEAL_INPUT_ACTION_ID = "secure_reveal_value"
 BLOCK_ID = "secure_input_block"
 INPUT_ACTION_ID = "secure_input_value"
 KEYCHAIN_ACCOUNT = "value"
-#: 키체인 서비스 이름 앞부분. 봇 프로필 이름을 넘긴다.
+#: Leading part of the keychain service name. Pass the bot profile name.
 DEFAULT_PREFIX = "slack-cli-agent"
 DEFAULT_TTL_SEC = 600
 
@@ -267,8 +267,8 @@ class SecureInput:
         )
         if action is None:
             return
-        # 성공 경로에 기록이 없으면 "눌러도 무응답" 을 재기동 공백과 처리 실패
-        # 중 무엇인지 가를 수 없다.
+        # Without a record on the success path, a button press with no response cannot be told apart as a restart gap
+        # or a processing failure.
         log.info("보안 입력 버튼 클릭 : value=%s", action.get("value"))
         if not self._is_owner(payload):
             log.info("보안 입력 버튼 : 소유자 아님 user=%s", (payload.get("user") or {}).get("id"))
@@ -432,8 +432,8 @@ class SecureInput:
         thread_ts = str(meta.get("thread_ts") or "")
         posted_ts = ""
         try:
-            # 버튼 메시지를 "입력 받음" 으로 바꾸면 그것이 알림이다. 새 글은
-            # 버튼 메시지를 못 바꿨을 때만 올린다.
+            # Rewriting the button message to the received state is the notification itself. A new post is made only
+            # when the button message could not be rewritten.
             if meta.get("ts"):
                 try:
                     self._client.chat_update(

@@ -1,5 +1,3 @@
-"""운영 셸에서 물려받은 환경변수가 시험 결과를 바꾸지 않는지 본다."""
-
 from __future__ import annotations
 
 import os

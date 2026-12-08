@@ -286,14 +286,12 @@ MENTIONED_SILENCE_NOTE = (
 def should_rerun_mentioned_silence(
     body: str, *, from_bot: bool, unaddressed: bool, direct_message: bool,
 ) -> bool:
-    """사람이 이 봇을 직접 멘션한 말에 침묵한 답인지. 맞으면 한 번 다시 돌린다."""
     return is_silent(body or "") and not from_bot and not unaddressed and not direct_message
 
 
 def should_rerun_owner_silence(
     body: str, *, owner: bool, from_bot: bool, ts: str, thread_ts: str, answer_top_level: bool,
 ) -> bool:
-    """소유자 최상위 글에 침묵한 답인지. 맞으면 한 번 다시 돌린다."""
     return (
         is_silent(body or "") and owner and not from_bot
         and bool(ts) and ts == thread_ts and answer_top_level
@@ -389,7 +387,7 @@ class RequestPipeline:
         blocked_selfheal: Callable[[str, str, Path | None, float, str, str], None] | None = None,
         command_fail_notify: Callable[[str, str, Path | None, float, str, str], None] | None = None,
         # Seconds from registration to the latest first watch check. None
-        # leaves the "다음 확인" line off.
+        # # leaves the next-check line off.
         watch_eta_sec: float | None = None,
         # Optional to avoid an extra Slack lookup where it's not needed.
         participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None,
@@ -1158,8 +1156,8 @@ class RequestPipeline:
         return HandleOutcome(ok=True, posted_ts=delivery.ts, watching=watching)
 
     def _with_footer(self, turn: _Turn, footer_config: ChannelConfig | None, text: str) -> str:
-        # 사람이 기다린 시간은 요청 메시지부터 게시까지다. 엔진 구간만 재면
-        # 대기열 대기와 검수·재작성 시간이 빠진다.
+        # # Waiting time runs from the request message to the post; timing only the
+        # # engine would omit queue wait and review/rewrite time.
         publisher = self._publisher
         response = turn.response
         shown_model = self._footer_model(turn.model, response)
@@ -1709,7 +1707,7 @@ class RequestPipeline:
             "CODE_FIRST_CHANNELS": ",".join(
                 sorted(cid for cid, c in configs.items() if c.code_first)
             ),
-            # finish_review.named_turn also blocks "<owner name> 턴" written without 님.
+            # # finish_review.named_turn also blocks an owner-name turn reference written without the honorific.
             "OWNER_NAME": self._owner_name(),
             # guard/pending_ledger: "0" drops the cross-turn ledger chain.
             _ledger.OFF_ENV: "1" if self._pending_ledger else "0",
@@ -2081,7 +2079,7 @@ class RequestPipeline:
             return None
 
     def _footer_model(self, model: str, response: EngineResponse) -> str:
-        """하단에 적을 모델. 채널 설정값이 아니라 실제로 돈 모델이다."""
+        """The model that actually ran, not the channel setting."""
         if response.model_actual:
             return response.model_actual
         engine = self._engine
@@ -2597,17 +2595,17 @@ class RequestPipeline:
     def _plan_workflow_fields(
         self, session_id: str | None, *, workdir: Path | None, start: float,
     ) -> dict[str, Any]:
-        """계획 호출의 workflow 분류를 request 행에 남길 필드. 기록 전용이다.
+        """Fields recording the plan call's workflow classification on the request row. Record-only.
 
-        계획은 비동기라 행을 쓰는 시점에 없거나 끝나지 않았을 수 있다. 분류를
-        못 읽은 사유는 `plan_status` 로 남겨 "분류 안 됨" 과 구분한다.
+        Planning is async, so the plan may be missing or unfinished when the row is written.
+        The reason a classification could not be read goes to `plan_status`.
 
-        - ok: 분류가 있음. plan_workflow_id, plan_workflow_confidence, plan_workflow_reason
-        - ok_no_workflow: 계획은 성공했으나 분류 값이 후보 밖이라 버려짐
-        - pending/timeout/error:*/bad_output: 계획 파일의 status 그대로
-        - no_plan_file: 계획 파일이 없음(훅이 이 요청에서 안 돌았거나 세션 경로를 못 찾음)
-        - stale: 계획 파일이 이 요청보다 먼저 만들어진 것
-        - read_error: 읽기 예외
+        - ok: classified; plan_workflow_id, plan_workflow_confidence, plan_workflow_reason
+        - ok_no_workflow: plan succeeded but the value was outside the candidates and dropped
+        - pending/timeout/error:*/bad_output: the plan file's status as is
+        - no_plan_file: no plan file (hook did not run for this request or session path not found)
+        - stale: plan file predates this request
+        - read_error: read raised
         """
         if not (self._plan_workflows or self._plan_intake) or self._plan_result is None:
             return {}
@@ -2643,7 +2641,6 @@ class RequestPipeline:
 
     @staticmethod
     def _plan_intake_fields(plan: Mapping[str, Any]) -> dict[str, Any]:
-        """계획의 입력 점검 필드를 request 행에 남길 짧은 형태로. 기록 전용이다."""
         fields: dict[str, Any] = {}
         for key, limit in (("intent", 200), ("ack", 300), ("ask", 200)):
             value = plan.get(key)
@@ -2664,10 +2661,10 @@ class RequestPipeline:
 
     @staticmethod
     def _route_shadow_fields(ctx: RequestContext, resumed: bool) -> dict[str, Any]:
-        """규칙 라우터 결과를 request 행에 남길 필드. 기록 전용이다(shadow).
+        """Rule router result fields for the request row. Record-only (shadow).
 
-        요청 처리에는 영향이 없다. 라우터 예외는 삼키고 `route_error` 에만 남긴다.
-        미적중(deep, matched False)도 필드를 쓴다.
+        Router exceptions are swallowed and left only in `route_error`.
+        Misses (deep, matched False) write fields too.
         """
         try:
             decision = route(ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed))
@@ -2706,7 +2703,7 @@ class RequestPipeline:
         return self._now() if self._request_timing is not None else 0.0
 
     def _request_total_sec(self, ctx: RequestContext, fallback: float) -> float:
-        """요청 메시지 게시 시각부터 지금까지. ts 를 못 읽으면 넘겨받은 값을 쓴다."""
+        """Falls back to the passed value when ts cannot be read."""
         try:
             total = self._now() - float(ctx.ts)
         except (TypeError, ValueError):
@@ -2892,10 +2889,8 @@ _SYSTEM_PROMPT_RESET_NOTE = (
 
 
 def turn_token_warning(response: EngineResponse, warn_at: int) -> str:
-    """이 턴의 토큰 합이 임계 이상이면 경고 문장을, 아니면 빈 문자열을 낸다.
-
-    답을 막지 않고 로그에 남기는 것은 상한으로 끊으면 그 턴의 답이 사라지기
-    때문이다.
+    """Logged rather than blocking the answer: cutting the turn at a limit
+    would lose its answer.
     """
     usage = response.usage
     if warn_at <= 0 or usage is None:
@@ -2913,10 +2908,11 @@ def turn_token_warning(response: EngineResponse, warn_at: int) -> str:
 
 
 def _per_call_context_tokens(response: EngineResponse) -> int:
-    """이 턴의 호출당 컨텍스트 토큰 (input + cache_read + cache_creation).
+    """Per-call context tokens for this turn (input + cache_read + cache_creation).
 
-    응답 usage 는 턴 안 모든 호출의 합이라 호출 수로 나눈다. 뒤 호출일수록
-    커지므로 마지막 호출보다 조금 작게 나오고, 리셋은 그만큼 늦게 걸린다.
+    Response usage is the sum over every call in the turn, so it is divided by the
+    call count. Later calls are larger, so the result runs slightly below the last
+    call and a reset triggers that much later.
     """
     usage = response.usage
     if usage is None:

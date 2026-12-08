@@ -10,7 +10,7 @@ On only where the engine set PLAN_GATE (core/pipeline._plan_gate_env, the
 same flow_applies as FlowSection). Absent, empty or <= 0 means off. A
 worker's (Agent subagent's) calls are skipped: the plan is the main's.
 
-The delegation line and each branch's "위임" field are shown only where the
+The delegation line and each branch's delegation field are shown only where the
 engine set AGENT_DELEGATION (the turn's tool list has Agent or Task, so the
 profile's subagents exist). Absent means no delegation text: a turn without
 the tool must not be told to call it.

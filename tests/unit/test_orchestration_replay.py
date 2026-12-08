@@ -1,4 +1,3 @@
-"""기준선 재생 도구 tools/orchestration_replay.py 의 집계 규칙을 고정한다."""
 
 from __future__ import annotations
 

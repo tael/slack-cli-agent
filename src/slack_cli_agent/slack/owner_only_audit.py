@@ -1,11 +1,11 @@
-"""owner_only_channels 선언이 실제 멤버 구성과 맞는지 주기적으로 본다.
+"""Periodically checks that owner_only_channels declarations match the real members.
 
-소유자 전용 선언은 선언한 시점의 사실이라 나중에 사람이 초대되면 조용히
-어긋난다. 그 채널로
-느린 요청 보고가 나가므로 어긋난 상태가 곧 유출이다.
+An owner-only declaration is a fact at declaration time and silently drifts
+when someone is invited later. Slow-request reports go to those channels, so a
+drifted state is a leak.
 
-기동 점검에 넣지 않는다. 슬랙 조회가 실패하는 동안 봇이 못 뜨면, 설정이
-맞는데도 장애 시간이 늘어난다.
+Not part of the startup check: if the bot could not start while Slack lookups
+fail, outage time would grow even when the config is right.
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class OwnerOnlyFinding:
-    """소유자 전용으로 선언된 채널 하나의 조회 결과.
+    """Lookup result for one channel declared owner-only.
 
-    outsiders 가 비고 error 도 비면 이상 없음이다. 조회 자체가 안 된 것은
-    error 로만 남긴다 — 비공개 채널에 봇이 없으면 조회가 실패하는데, 그것을
-    위반으로 읽으면 정상 설정에 매번 경고가 뜬다.
+    Clean when outsiders and error are both empty. A failed lookup is recorded only
+    as error: a private channel the bot is not in fails the lookup, and reading
+    that as a violation would warn on every correct setup.
     """
 
     channel: str
@@ -47,7 +47,7 @@ class OwnerOnlyChannelAudit:
     ) -> None:
         self._channels = tuple(channels)
         self._owner_user_id = owner_user_id
-        # controller 봇은 소유자 전용 채널의 정당한 멤버이므로 유출로 세지 않는다.
+        # Controller bots are legitimate members of owner-only channels, so they do not count as a leak.
         self._insiders = frozenset((owner_user_id, *controller_user_ids))
         self._list_members = list_members
         self._is_bot = is_bot
@@ -61,7 +61,7 @@ class OwnerOnlyChannelAudit:
         for channel in self._channels:
             try:
                 members = self._list_members(channel)
-            except Exception as exc:  # noqa: BLE001 — 한 채널의 조회 실패가 나머지를 막으면 안 된다
+            except Exception as exc:  # noqa: BLE001
                 found.append(OwnerOnlyFinding(channel=channel, outsiders=(), error=str(exc)))
                 continue
             outsiders = tuple(sorted(
@@ -74,21 +74,20 @@ class OwnerOnlyChannelAudit:
 
     @staticmethod
     def _label(resolve: Callable[[str], str] | None, ident: str) -> str:
-        """사람이 알아볼 수 있게 이름(ID) 로 쓴다. 이름을 못 찾으면 ID 만 단독으로
-        쓰지 않고 이름 미확인으로 밝힌다. 조회 실패가 알림을 막으면 안 된다."""
         name = ""
         if resolve is not None:
             try:
                 name = (resolve(ident) or "").strip()
-            except Exception as exc:  # noqa: BLE001 — 이름 조회 실패가 알림을 막으면 안 된다
+            except Exception as exc:  # noqa: BLE001
                 log.warning("소유자 전용 채널 점검 이름 조회 실패 %s : %s", ident, exc)
         if not name or name == ident:
             name = "이름 미확인"
         return f"{name}({ident})"
 
     def check(self) -> None:
-        """한 번 돈다. 같은 상태가 이어지면 다시 알리지 않는다 — 주기마다 같은
-        경고를 보내면 읽히지 않는다. 해소도 한 번 알린다."""
+        """Runs once. An unchanged state is not announced again (the same warning every
+        cycle goes unread); resolution is announced once.
+        """
         current = tuple(self.findings())
         if self._last is not None and current == self._last:
             return
@@ -118,5 +117,5 @@ class OwnerOnlyChannelAudit:
             return
         try:
             self._notify(text)
-        except Exception as exc:  # noqa: BLE001 — 알림 실패가 주기 작업을 끊으면 안 된다
+        except Exception as exc:  # noqa: BLE001
             log.warning("소유자 전용 채널 점검 알림 발송 실패 : %s", exc)

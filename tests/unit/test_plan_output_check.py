@@ -1,4 +1,3 @@
-"""입출력 절차 v2 3단계: 계획의 output 대비 Stop 훅 점검 (SCA_PLAN_OUTPUT_CHECK)."""
 
 from __future__ import annotations
 

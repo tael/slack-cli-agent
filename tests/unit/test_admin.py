@@ -1,4 +1,3 @@
-"""관리 명령. AdminCommand 계약, AdminRouter 권한 대조, 기본 명령 3종."""
 
 from __future__ import annotations
 
@@ -130,7 +129,7 @@ class TestHelpCommand:
         assert "예시봇" in result.message
 
     def test_등록된_명령을_전부_안내한다(self, tmp_path: Path) -> None:
-        """안내가 고정 문구면 명령을 추가해도 안 보인다. 실제로 등록된 것을 낸다."""
+        """A fixed help text would hide newly added commands; output what is actually registered."""
         router = AdminRouter([HelpCommand(), _EchoCommand()])
         result = router.dispatch("도움말", make_context(tmp_path))
         assert result is not None
@@ -140,7 +139,7 @@ class TestHelpCommand:
 
 class TestApplicationHelpCoverage:
     def test_안내에_실제_명령이_전부_있다(self, tmp_path: Path) -> None:
-        """관리 명령을 새로 넣고 안내에 안 넣으면 사용자는 그것을 모른다."""
+        """A new admin command missing from the help is unknown to users."""
         commands = default_admin_commands(NoticeCatalog())
         result = AdminRouter(commands).dispatch("도움말", make_context(tmp_path))
         assert result is not None
@@ -169,7 +168,6 @@ class TestChannelListCommand:
         assert "많음" in result.message
 
     def test_호명_정책과_세션_단위를_같이_보여준다(self, tmp_path: Path) -> None:
-        """어느 채널이 멘션 없이 답하는지 슬랙에서 확인할 방법이 없었다."""
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(
             json.dumps({
@@ -257,10 +255,9 @@ class TestInflightStatusCommand:
 
 
 class Test채널목록은이름을보여준다:
-    """원본은 저장된 채널 이름을 보여주고 없을 때만 채널 ID 로 대신한다.
+    """Shows the stored channel name and falls back to the channel ID only when there is none.
 
-    채널 ID 만 나오면 어느 채널인지 사람이 알아볼 수 없다. `name` 이 정식
-    필드로 올라간 뒤에도 이 표시가 채널 ID 그대로였다.
+    An ID alone does not tell a person which channel it is.
     """
 
     def test_이름이있으면이름을쓴다(self, tmp_path: Path) -> None:

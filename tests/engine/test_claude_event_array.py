@@ -1,6 +1,4 @@
-"""claude -p --output-format json 이 이벤트 배열을 내는 경우.
-
-The CLI emits an array of [system, assistant, result] events rather than a
+"""The CLI emits an array of [system, assistant, result] events rather than a
 single object; a dict-only parser would fail with bad_json.
 """
 

@@ -69,7 +69,6 @@ class TestPendingReportStore:
         assert not path.exists()
 
     def test_발송이_실패하면_저장_파일이_그대로_남는다(self, tmp_path: Path) -> None:
-        """실패했는데 지우면 그 보고가 유실된다 — 이 모듈이 존재하는 이유다."""
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         def 항상_실패(text: str) -> None:
@@ -86,7 +85,6 @@ class TestPendingReportStore:
         assert 저장된_내용["text"] == "자동 재기동 사유"
 
     def test_나중_저장이_이전_저장을_덮어쓴다(self, tmp_path: Path) -> None:
-        """단일 슬롯이다 — 원본이 write_text 로 매번 통째로 덮어쓰는 것과 같다."""
         from slack_cli_agent.reliability.pending_report import PendingReportStore
 
         path = tmp_path / "pending_report.json"
@@ -126,16 +124,11 @@ class TestPendingReportStore:
 
 
 class Test두프로세스가동시에보내지않는다:
-    """접수와 워커가 같은 파일을 본다. 둘이 같은 보고를 각각 보내면 중복 DM 이 간다.
-
-    또 한쪽이 보내는 사이 새로 저장된 보고를 다른 쪽이 지우면 그 보고가 사라진다.
+    """Ingress and worker read the same file. If both sent the same report, a duplicate DM goes out; and clearing a
+    report saved while the other side was sending would lose it.
     """
 
     def test_먼저_집은_쪽만_보낸다(self, tmp_path: Path) -> None:
-        """한쪽이 발송하는 사이에 다른 쪽이 같은 파일을 보면 같은 보고를 두 번 보낸다.
-
-        발송 중에 상대가 flush 를 시작하는 상황을 그대로 만든다.
-        """
         path = tmp_path / "pending.json"
         보낸것: list[str] = []
 
@@ -149,7 +142,6 @@ class Test두프로세스가동시에보내지않는다:
         assert 보낸것 == ["장애 보고"]
 
     def test_보내는_사이_저장된_보고는_남는다(self, tmp_path: Path) -> None:
-        """집어 간 뒤에 저장된 것을 그 발송이 지우면 안 된다."""
         path = tmp_path / "pending.json"
         store = PendingReportStore(path=path, sender=lambda text: store.save("발송 중에 생긴 보고"))
         store.save("먼저 있던 보고")

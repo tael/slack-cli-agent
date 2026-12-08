@@ -1,16 +1,13 @@
-"""소스 레지스트리: `sources/<이름>/SOURCE.md` 로더와 검증기.
+"""Source registry: loader and validator for `sources/<name>/SOURCE.md`.
 
-프론트매터 필드
+Frontmatter fields
 
-    name          디렉터리 이름과 같아야 한다
-    description   무엇이 있고 언제 뒤지는지
-    access        CLI 명령, 경로, 또는 `builtin:<도구,...>`(엔진 내장 도구)
-    kind          read | write | send
-    capabilities  능력 이름 목록 (예 web.search, local.files)
-    enabled       true | false (생략하면 true)
-    health        짧은 점검 명령 (생략하면 access 의 경로·실행파일 존재 확인)
+    name          must equal the directory name     description   what is there and when to look     access        CLI
+command, path, or `builtin:<tool,...>` (engine built-in tools)     kind          read | write | send     capabilities
+capability names (e.g. web.search, local.files)     enabled       true | false (default true)     health        short
+check command (default: the access path or executable exists)
 
-잘못된 항목은 그 항목만 거부하고 사유를 `SourceLoad.rejected` 에 남긴다.
+A bad entry is rejected alone and its reason goes to `SourceLoad.rejected`.
 """
 
 from __future__ import annotations
@@ -57,7 +54,7 @@ class Source:
 class SourceLoad:
     sources: tuple[Source, ...]
     rejected: tuple[Rejection, ...]
-    #: 비어 있지 않으면 레지스트리 전체를 못 읽은 것이다(루트 디렉터리 오류).
+    #: Non-empty means the whole registry could not be read (root directory error).
     error: str = ""
 
 

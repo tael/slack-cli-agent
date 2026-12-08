@@ -86,7 +86,7 @@ class Test이어말_판별:
             {"ts": "1.0", "user": "U1", "text": "<@U0OTHER> 검토해줘"},
             {"ts": "2.0", "user": "U1", "text": "그 뒤 잡담"},
         ]
-        # upto_ts=1.0 이면 1.0 자체도 보지 않는다(그 메시지가 지금 판정 대상).
+        # upto_ts=1.0 also excludes 1.0 itself (that message is the one being judged).
         assert talking_to_peer(
             messages, is_bot=_is_bot({"U0OTHER"}), self_id="U_BOT", upto_ts="1.0"
         ) is False
@@ -113,18 +113,18 @@ class TestPeerExchangeLimiter:
         assert limiter.allowed("T2") is True
 
     def test_사람이_말하면_리셋된다(self) -> None:
-        """C18 — 리셋이 없으면 한도 도달 뒤 영구 침묵한다."""
+        """Without a reset, the limiter stays silent for good after reaching the limit."""
         limiter = PeerExchangeLimiter(limit=1)
         assert limiter.allowed("T1") is True
-        assert limiter.allowed("T1") is False  # 한도 도달
+        assert limiter.allowed("T1") is False
 
-        limiter.reset("T1")  # 사람이 한 마디 남겼다
+        limiter.reset("T1")
 
-        assert limiter.allowed("T1") is True  # 다시 봇 왕복을 받을 수 있다
+        assert limiter.allowed("T1") is True
 
     def test_리셋한_적_없는_스레드를_리셋해도_안전하다(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
-        limiter.reset("T_NEVER_SEEN")  # 예외 없이 지나간다
+        limiter.reset("T_NEVER_SEEN")
 
 
 
@@ -160,8 +160,8 @@ class TestBotUserResolver_캐시전용_조회:
         client = _FakeSlackClient({"U0REI": {"id": "U0REI", "is_bot": True, "profile": {}, "name": ""}})
         resolver = BotUserResolver(client)
 
-        resolver.is_bot("U0REI")  # 조회가 일어나 캐시를 채운다
-        client.call_count = 0  # 이후 known() 은 조회하지 않는지 확인
+        resolver.is_bot("U0REI")
+        client.call_count = 0  # known() must not look up afterwards
 
         assert resolver.known("U0REI") is True
         assert client.call_count == 0
@@ -226,7 +226,6 @@ class TestC26_다른_봇이_나를_불렀는지:
         assert "신원" in 기록[0]
 
     def test_사람이_부른_말은_그대로_받는다(self) -> None:
-        """기존 계약 — bot_id 가 없는 사람 멘션은 영향 없다."""
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),
@@ -281,7 +280,7 @@ class TestC17_배선_이름생략_이어말:
         assert listener.from_message(event) is None
 
     def test_봇이_되물은_뒤에는_이어말이어도_받는다(self, tmp_path: Path) -> None:
-        """bot_asked 가 참이면 C17 보다 그 되물음이 앞선다."""
+        """When bot_asked is true, that follow-up question takes precedence."""
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient(
             [
@@ -316,7 +315,6 @@ class TestE7_배선_첨부있으면_무조건_응답:
         assert ctx.unaddressed is True
 
     def test_첨부가_있어도_다른_참가자를_부른_말은_안_받는다(self, tmp_path: Path) -> None:
-        """E7 이 addresses_someone_else 보다 앞서지 않는다."""
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient([{"ts": "0.9", "bot_id": "B_BOT", "text": "안녕"}])
         listener = EventListener(client, registry, ResponseGate(), identity=fake_identity())
@@ -365,7 +363,8 @@ class TestAskerSection_봇_3분기:
         ))
         note = AskerSection().render(ctx)
         assert "소유자 본인" in note
-        # 소유자 갈래도 짝 봇 안내 줄에 "다른 봇" 이 들어간다. 봇 화자 갈래 문구가 섞이지 않는지만 본다
+        # The owner branch also puts the peer-bot notice line in; this only checks that
+        # the bot-speaker branch wording is not mixed in.
         assert "사람이 아니라 소유자가 함께 돌리는" not in note
 
     def test_봇이_물으면_사람이_아니라고_알린다(self) -> None:
@@ -374,11 +373,12 @@ class TestAskerSection_봇_3분기:
         assert "구치파치" in note
         assert "사람이 아니라" in note
         assert "<@U0PEER>" in note
-        assert "상한" in note  # 왕복 상한이 있다는 안내
+        assert "상한" in note
 
     def test_위임_원장에_있는_봇_요청은_실행_범위를_알린다(self) -> None:
-        """A7. 원장이 보증한 턴에 '실행 권한은 소유자 지시에서만' 을 그대로 두면
-        실행 도구를 받고도 거부한다. 원장 없는 봇 턴은 그 문구를 유지한다."""
+        """Keeping the owner-only-execution sentence in a turn the ledger vouches for
+        makes the engine refuse despite having execution tools. A bot turn without a
+        ledger keeps that sentence."""
         delegated = _ctx(asker_is_bot=True, asker_id="U0PEER", principal=Principal(
             user_id="U0PEER", channel="C1", trust=TrustLevel.GENERAL, is_direct_message=False,
             is_controller=True, delegated=True,
@@ -390,8 +390,9 @@ class TestAskerSection_봇_3분기:
         assert "실행 권한은 소유자의 지시에서만" in plain
 
     def test_봇_판정이_빠져도_위임_턴은_위임_안내를_받는다(self) -> None:
-        """bots_info 조회가 실패하면 asker_is_bot 이 거짓이 된다. 위임 턴이
-        실행 도구를 받은 채 범위 제한 안내 없이 사람 화자 안내를 받으면 안 된다."""
+        """If the bots_info lookup fails, asker_is_bot becomes false. A delegated turn
+        holding execution tools must not get the human-speaker notice without the
+        scope-limit notice."""
         ctx = _ctx(asker_is_bot=False, asker_id="U0PEER", principal=Principal(
             user_id="U0PEER", channel="C1", trust=TrustLevel.GENERAL, is_direct_message=False,
             is_controller=True, delegated=True,
@@ -453,8 +454,8 @@ class TestRecipientResolver:
         assert body == "<@U0PEER> 검토 부탁드립니다."
 
     def test_BOT_표식이_실제_봇이_아니면_미해결이다(self) -> None:
-        """사람 ID 를 BOT 으로 적으면 엉뚱한 사람에게 멘션이 강제되는 대신
-        수신자 미확정으로 처리된다 — 호출자가 게시를 막는다."""
+        """Writing a human ID as BOT does not force a mention on the wrong person; the
+        recipient is treated as unresolved and the caller blocks the post."""
         _body, recipient = self._resolver(set()).resolve(
             "검토 부탁드립니다.\n\n[[RECIPIENT:BOT:U0HUMAN]]"
         )
@@ -476,9 +477,9 @@ class TestRecipientResolver:
 
 
 class TestC19_배선_봇왕복_한도:
-    """PeerExchangeLimiter 가 리스너 경로에 실제로 걸려 봇-봇 무한왕복을
-    끊는지 고정한다. 유닛 primitive 시험(TestPeerExchangeLimiter)과 달리
-    from_app_mention/from_message 배선 자체를 검증한다 (C19 cap, C18 reset).
+    """Pins that PeerExchangeLimiter really gates the listener path and cuts endless
+    bot-to-bot exchange. Unlike the primitive unit tests (TestPeerExchangeLimiter),
+    this checks the from_app_mention/from_message wiring itself.
     """
 
     def _listener(self, limiter: PeerExchangeLimiter) -> EventListener:
@@ -497,8 +498,8 @@ class TestC19_배선_봇왕복_한도:
             "channel": "C1", "bot_id": "B_OTHER", "ts": "1.0", "thread_ts": "1.0",
             "text": "<@U_BOT> 다시 봐줘",
         }
-        assert listener.from_app_mention(event) is not None  # 1회차 허용
-        assert listener.from_app_mention(event) is None  # 한도 초과 → 침묵
+        assert listener.from_app_mention(event) is not None
+        assert listener.from_app_mention(event) is None
 
     def test_한도를_처음_넘을_때_한_번만_어드민_알림을_보낸다(self) -> None:
         limiter = PeerExchangeLimiter(limit=1)
@@ -518,10 +519,10 @@ class TestC19_배선_봇왕복_한도:
         assert listener.from_app_mention(event) is not None
         assert listener.from_app_mention(event) is None
         assert listener.from_app_mention(event) is None
-        assert sent == [("1.0", 1)]  # 두 번째 차단에는 다시 보내지 않는다
+        assert sent == [("1.0", 1)]  # no resend on the second block
 
     def test_사람이_말하면_봇왕복_한도가_리셋된다(self) -> None:
-        """C18 — 리셋이 배선 안 되면 한도 도달 뒤 영구 침묵한다."""
+        """Without reset wiring, the listener stays silent for good after reaching the limit."""
         limiter = PeerExchangeLimiter(limit=1)
         listener = self._listener(limiter)
         bot_event = {
@@ -529,15 +530,14 @@ class TestC19_배선_봇왕복_한도:
             "text": "<@U_BOT> 다시",
         }
         assert listener.from_app_mention(bot_event) is not None
-        assert listener.from_app_mention(bot_event) is None  # 한도 도달
+        assert listener.from_app_mention(bot_event) is None
 
-        # 사람이 스레드에 한 마디 → 리셋되어야 한다.
         human = {
             "channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0",
             "text": "<@U_BOT> 이어서",
         }
         assert listener.from_app_mention(human) is not None
-        assert listener.from_app_mention(bot_event) is not None  # 다시 왕복 허용
+        assert listener.from_app_mention(bot_event) is not None
 
     def test_from_message_사람말도_한도를_리셋한다(self, tmp_path: Path) -> None:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
@@ -548,15 +548,14 @@ class TestC19_배선_봇왕복_한도:
             peer_limiter=limiter,
         )
         assert limiter.allowed("1.0") is True
-        assert limiter.allowed("1.0") is False  # 한도 도달
+        assert limiter.allowed("1.0") is False
 
         human = {"channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0", "text": "네"}
-        listener.from_message(human)  # 사람이 말했으니 리셋되어야 한다
+        listener.from_message(human)
 
         assert limiter.allowed("1.0") is True
 
     def test_limiter_없으면_제한이_없다(self) -> None:
-        """기존 계약 — peer_limiter 미전달 시 봇 멘션을 몇 번이든 받는다."""
         listener = EventListener(
             _ThreadClient(), ChannelRegistry(Path("/nonexistent.json")),
             ResponseGate(), identity=fake_identity(),

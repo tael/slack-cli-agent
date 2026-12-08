@@ -1,10 +1,9 @@
-"""review_ports.py 의 실물 어댑터 4개 테스트.
+"""Tests for the four real adapters in review_ports.py.
 
-review/base.py 의 Protocol(MessageLookupPort, TranscriptPort, PermalinkPort,
-PublisherPort)을 실제로 만족하는 어댑터가 없어 조립 계층이 점검을 연결하지
-못하던 문제를 해결한다. 각 어댑터가 해당 Protocol 의 isinstance 를 통과하는
-것과, 슬랙 client·TranscriptBuilder·MessagePublisher 시그니처 차이를 올바르게
-흡수하는지를 확인한다.
+They satisfy the review/base.py Protocols (MessageLookupPort, TranscriptPort,
+PermalinkPort, PublisherPort); before them the assembly layer could not wire the
+review. Checks that each passes isinstance for its Protocol and absorbs the
+signature differences of the Slack client, TranscriptBuilder and MessagePublisher.
 """
 
 from __future__ import annotations
@@ -37,7 +36,6 @@ from slack_cli_agent.slack.review_ports import (
 
 
 class FakeSlackClient:
-    """conversations_history/chat_getPermalink 호출 인자를 기록하는 가짜 client."""
 
     def __init__(
         self,
@@ -76,10 +74,8 @@ class FakeSlackClient:
 
 
 class FakeTranscriptBuilder:
-    """TranscriptBuilder 대신 호출 인자만 기록하는 가짜.
-
-    ThreadTranscriptPort 는 진짜 TranscriptBuilder 를 받게 타입을 두었지만,
-    시험에서는 호출 인자 기록이 목적이라 duck-typing 으로 대신한다.
+    """Fake that only records call arguments. ThreadTranscriptPort is typed to take a
+    real TranscriptBuilder; the test stands in with duck typing.
     """
 
     def __init__(self, result: str = "", exc: Exception | None = None) -> None:
@@ -95,10 +91,7 @@ class FakeTranscriptBuilder:
 
 
 class FakePublisher:
-    """MessagePublisher 대신 rich 가 키워드로 넘어오는지 검증하는 가짜.
-
-    위치 인자로 넘기면 TypeError 가 나게 rich 를 키워드 전용으로 선언한다.
-    """
+    """Declares rich keyword-only so that passing it positionally raises TypeError."""
 
     def __init__(self, result: str | None = "P1") -> None:
         self.result = result
@@ -129,7 +122,7 @@ def test_find_calls_slack_with_correct_args() -> None:
 
 
 def test_find_uses_replies_so_thread_replies_are_found() -> None:
-    """conversations.history 는 스레드 답글을 안 돌려준다. 점검 이모지는 대개 답글에 달린다."""
+    """conversations.history does not return thread replies, and review emoji usually sit on replies."""
     client = FakeSlackClient()
     client.replies_result = {"messages": [{"ts": "1.0"}, {"ts": "111.222", "text": "답글"}]}
     lookup = SlackMessageLookup(client)
@@ -244,8 +237,6 @@ def test_post_passes_rich_as_keyword() -> None:
     publisher = FakePublisher()
     port = ReviewPublisher(publisher)
 
-    # FakePublisher.post 가 rich 를 키워드 전용으로 선언했으므로, ReviewPublisher
-    # 가 위치 인자로 넘기면 여기서 TypeError 가 난다.
     port.post("C1", "999.000", "본문", rich=False)
 
     assert publisher.calls[0]["rich"] is False

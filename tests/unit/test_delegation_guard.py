@@ -1,9 +1,3 @@
-"""위임 턴에서 계획이 작업자에게 맡긴 조회를 메인이 직접 하지 못하게 막는다.
-
-계획은 갈래마다 작업자를 정했는데 메인이 계획 도착 전에 고른 도구로 바로 조회하거나,
-작업자 결과가 모자라면 그 갈래를 넘겨받아 직접 조회를 길게 이어 갔다.
-"""
-
 from __future__ import annotations
 
 import io
@@ -33,7 +27,6 @@ def _plan(delegates: tuple[str, ...] = ("analyst", "lookup", "slack"), status: s
 
 
 class _Log:
-    """요청 하나의 세션 기록을 만든다."""
 
     def __init__(self) -> None:
         self.records: list[dict[str, Any]] = [
@@ -42,7 +35,6 @@ class _Log:
         self._n = 0
 
     def call(self, *names: str, denied: str = "") -> list[str]:
-        """한 응답에 도구를 부르고 결과를 붙인다. denied 면 그 표지로 거부된 결과다."""
         self._n += 1
         ids = [f"t{self._n}_{i}" for i in range(len(names))]
         pairs = list(zip(ids, names, strict=True))

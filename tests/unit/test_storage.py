@@ -1,5 +1,3 @@
-"""기계 상태 DB. 커넥션, 트랜잭션, 마이그레이션."""
-
 from __future__ import annotations
 
 import sqlite3
@@ -83,8 +81,7 @@ class TestConnection:
 
 
 class FakeConn:
-    """journal_mode 만 흉내내는 대역. 실제 잠금 충돌은 다른 프로세스가
-    있어야 나므로 단위 시험에서는 예외로 대신한다."""
+    """Fake that mimics only journal_mode. A real lock conflict needs another process, so unit tests raise instead."""
 
     def __init__(self, mode: str, fail_times: int = 0) -> None:
         self.mode = mode
@@ -226,8 +223,9 @@ class Test잠금대기예산:
         assert busy_timeout(db) == 30_000
 
     def test_예산_안에서_처음_연결해도_대기가_짧다(self, tmp_path: Path) -> None:
-        """연결 생성 자체가 잠금 대기를 쓴다. 컨텍스트에 들어간 뒤 PRAGMA 로
-        낮추는 방식이면 첫 접속의 상한을 못 잡는다."""
+        """Connection creation itself waits on locks; lowering the wait with PRAGMA after entering the context cannot
+        bound the first connect.
+        """
         db = Database(tmp_path / "state.db")
         db.migrate()
         측정: list[int] = []
@@ -312,8 +310,9 @@ class TestWAL전환은_예산_안에서_재시도를_안_한다:
 
     @staticmethod
     def 전환이_막힌_DB(tmp_path: Path, 쉰시간: list[float]) -> tuple[Database, sqlite3.Connection]:
-        """DELETE 모드에서 다른 연결이 쓰기 잠금을 쥐면 journal_mode 조회는
-        되고 WAL 전환만 막힌다."""
+        """In DELETE mode, when another connection holds the write lock, reading journal_mode works and only the WAL
+        switch is blocked.
+        """
         path = tmp_path / "state.db"
         준비 = sqlite3.connect(path, isolation_level=None)
         준비.execute("PRAGMA journal_mode=DELETE")
@@ -361,8 +360,7 @@ class Test동시_마이그레이션:
     """
 
     class _StaleFirstRead:
-        """첫 user_version 조회만 0 을 돌려준다. 다른 프로세스가 그 사이에
-        마이그레이션을 끝낸 상황이다."""
+        """Only the first user_version read returns 0, as if another process finished the migration in between."""
 
         def __init__(self, conn: sqlite3.Connection) -> None:
             self._conn = conn
@@ -397,7 +395,7 @@ class Test동시_마이그레이션:
             barrier.wait()
             try:
                 db.migrate()
-            except BaseException as exc:  # noqa: BLE001 -- 시험이 실패를 모은다
+            except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
 
         threads = [threading.Thread(target=run) for _ in range(2)]

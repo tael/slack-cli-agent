@@ -1,9 +1,7 @@
-"""종료 검수(finish-review) Stop 훅 판정 시험.
+"""Stop hook judgments of finish-review.
 
-mametchi finish_work_hook.py 의 공통 판정(도메인 문구 제외)을 엔진 기본값으로
-이식한 것을 검증한다. 각 판정 함수는 transcript 를 직접 파싱하지 않고
-Turn/ToolCall 값 객체를 받는 순수 함수라, 여기서는 그 값 객체를 손으로
-만들어 넣는다.
+Each judgment function is pure over Turn/ToolCall value objects instead of parsing
+the transcript, so tests build those objects by hand.
 """
 
 from __future__ import annotations
@@ -360,7 +358,6 @@ class TestAdvisorSkipped:
         assert finish_review.advisor_skipped(turn) is False
 
     def test_allows_when_fable_was_called_through_claude_cli(self):
-        # Agent 도구가 꺼진 세션에서 CLI 로 조언자를 부른 경우
         cmd = 'cd /tmp && timeout 300 ~/.local/bin/claude -p --model claude-fable-5-1 --tools "" < p.txt'
         turn = _turn(
             "### 방안\n1. A안\n2. B안\n[[ASK]]",
@@ -387,7 +384,6 @@ class TestAdvisorSkipped:
 
 
 class TestResolveAdvisorChannel:
-    """G16 배선: POST_CHANNEL 이 ADVISOR_CHANNELS 에 들면 자문 채널로 본다."""
 
     def test_true_when_current_channel_is_in_the_configured_set(self):
         env = {"POST_CHANNEL": "C002", "ADVISOR_CHANNELS": "C001,C002,C003"}
@@ -415,11 +411,6 @@ class TestResolveAdvisorChannel:
 
 
 class TestCodeFirstDocOnly:
-    """G13: 코드 우선 채널에서 문서만 근거로 답을 끝내지 못하게 막는다.
-
-    mametchi code_first_hook.py 의 판정(doc / code / github_link / code_lead)을
-    조직 중립 기본값으로 이식한 것을 검증한다.
-    """
 
     _doc_only = "트래커에서 cm_v1 도 재무리포트로 분류하고 있어요. https://notion.so/abc 참고."
 
@@ -493,7 +484,7 @@ class TestCodeFirstDocOnly:
             ),
         )
 
-        # 코드 조회·저장소 링크는 있으나 노션 링크가 먼저라 문서 중심 답이다.
+        # Code lookup and repo link are present but a Notion link comes first, so the answer is doc-centered.
         assert finish_review.code_first_doc_only(turn) is not None
 
     def test_blocks_when_code_looked_up_but_no_repo_link(self):
@@ -509,7 +500,6 @@ class TestCodeFirstDocOnly:
 
 
 class TestResolveCodeFirstChannel:
-    """G13 배선: POST_CHANNEL 이 CODE_FIRST_CHANNELS 에 들면 코드 우선 채널로 본다."""
 
     def test_true_when_current_channel_is_in_the_configured_set(self):
         env = {"POST_CHANNEL": "C002", "CODE_FIRST_CHANNELS": "C001,C002,C003"}
@@ -1028,8 +1018,9 @@ class TestDecideReleaseRules:
         assert "원하시면" in reason
 
     def test_allows_when_transcript_is_missing(self):
-        """DM 안내처럼 --no-session-persistence 로 돈 턴은 transcript 가 없다.
-        근거를 못 읽는 채로 검수하면 조회에 성공한 답도 전부 막히므로 건너뛴다."""
+        """A turn run with --no-session-persistence, like a DM notice, has no transcript.
+        Reviewing without readable evidence would block even answers whose lookup
+        succeeded, so it is skipped."""
         turn = _turn("원하시면 이어서 확인해 볼게요", has_transcript=False)
 
         assert finish_review.decide(turn).action == "allow"
@@ -1051,10 +1042,10 @@ class TestTimeLeft:
 
 
 class TestExtensionPoint:
-    """프로필 플러그인이 lastmile 코드/Snowflake 같은 도메인 판정을 더하는 지점.
+    """Where a profile plugin adds domain judgments such as lastmile code/Snowflake.
 
-    이 모듈은 공통 판정만 들고 있고, 도메인 규칙은 JudgmentRegistry.register()
-    로 별도 모듈(프로필 플러그인)이 덧붙인다.
+    This module holds only shared judgments; domain rules are added by a separate
+    module (a profile plugin) through JudgmentRegistry.register().
     """
 
     def test_a_plugin_can_register_a_domain_rule_without_editing_this_module(self):

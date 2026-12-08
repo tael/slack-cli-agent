@@ -1,13 +1,3 @@
-"""ResponseArchive 시험.
-
-확인할 것:
-  - 기록 형식이 고정돼 있다(제목·질문자·스레드·소요·질문·응답 절)
-  - 같은 파일에 이어 붙인다(덮어쓰지 않는다)
-  - `read_day()` 는 채널별 파일 전문을 돌려주고, 없으면 빈 매핑이다
-  - 읽기 실패한 파일 하나가 나머지 채널을 못 읽게 만들지 않는다
-  - `thread_timestamps()` 는 중복을 없애고 등장 순서를 지킨다
-  - 실제 시계 대신 주입한 clock 만 쓴다
-"""
 
 from __future__ import annotations
 
@@ -129,7 +119,6 @@ def test_read_day는_읽기_실패한_파일이_있어도_나머지를_읽는다
         channel_slug="dm", user="U1", thread_ts="1.1", question="q1", body="b1",
         ok=True, elapsed_sec=1.0, turns=1,
     )
-    # "broken" 채널의 그날 파일 자리에 디렉터리를 둬 읽기를 실패시킨다.
     broken_dir = tmp_path / "broken" / "2026-09-14.md"
     broken_dir.mkdir(parents=True)
 

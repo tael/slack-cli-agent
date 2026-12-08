@@ -18,7 +18,6 @@ def test_DM은_설정없어도_채널스코프로_세션이_이어진다() -> No
 
     pipeline.handle(ctx)
 
-    # 채널 스코프 키에 세션이 저장돼 다음 요청이 이어받을 수 있다.
     decision = parts["sessions"].resolve(
         SessionKey(scope="channel", key="D1"), engine="fake-engine"
     )
@@ -27,7 +26,6 @@ def test_DM은_설정없어도_채널스코프로_세션이_이어진다() -> No
 
 
 def test_DM은_ts가_달라도_같은_세션으로_이어진다() -> None:
-    # 같은 DM 의 두 번째 메시지는 ts 가 다르지만 같은 채널 세션을 이어야 한다.
     pipeline, parts = build_pipeline(
         responses=[ok_response(session_id="엔진발급"), ok_response(session_id="엔진발급")]
     )

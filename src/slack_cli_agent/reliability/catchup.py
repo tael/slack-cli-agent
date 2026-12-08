@@ -347,8 +347,8 @@ class CatchupService:
                 # never applies to a recovered continuation.
                 unaddressed=not called,
                 # Marks a peer's request so the bot-to-bot cap can count it
-                # in _pick_representatives. 원문은 현재 줄 머리의 "-> 이 봇" 을
-                # 그리는 데 쓴다.
+                # # in _pick_representatives. raw_text feeds the bot-addressed arrow at the
+                # # head of the current line.
                 extra={**({"bot_id": bot_id} if bot_id else {}), "raw_text": event_body(m)},
             )
             # The socket path asks back instead of queueing this; without the

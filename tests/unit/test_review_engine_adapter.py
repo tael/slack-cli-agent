@@ -1,15 +1,3 @@
-"""review/engine_adapter.py 의 ReviewEngineCaller 테스트.
-
-점검(부검·디버그 추적·서식 점검)은 EngineRequest 를 사람 대화와 다른 값으로
-조립해야 한다 — workdir 은 봇 코드/지침 경로, model/effort 는 소유자 수준,
-trust_level 은 OWNER 고정. 이 어댑터가 그 조립만 맡고 실행은 EngineInvoker 에
-위임하는지를 검증한다.
-
-실행기(EngineRunner)를 직접 받지 않는다 — 폴백이 설정돼 있어도 EngineRunner.run()
-을 부르면 FallbackEngine.run() 의 한도 감지와 전환 기록이 건너뛰어져, 점검 리액션
-경로만 1차 엔진에 계속 묶인다.
-"""
-
 from __future__ import annotations
 
 import inspect
@@ -56,7 +44,6 @@ def make_profile(**overrides) -> Profile:
 
 
 class FakeEngine(Engine):
-    """실제 Engine 계약을 만족하는 최소 가짜. build_command/parse 는 안 쓰인다."""
 
     name = "fake"
 
@@ -74,7 +61,6 @@ class FakeEngine(Engine):
 
 
 class FakeInvoker(EngineInvoker):
-    """EngineInvoker 대역. 넘어온 request 를 그대로 기록하고 정해 둔 응답을 돌려준다."""
 
     def __init__(self, response: EngineResponse) -> None:
         self._response = response
@@ -113,11 +99,8 @@ def make_caller(**overrides) -> tuple[ReviewEngineCaller, FakeInvoker]:
 
 class TestProtocol준수:
     def test_EngineCaller_Protocol을만족한다(self) -> None:
-        # EngineCaller 는 @runtime_checkable 이 아니라 isinstance 판정이 안 된다
-        # (다른 review 시험 파일도 이 Protocol 을 isinstance 로 검사하지 않는다).
-        # run() 이 Protocol 계약과 같은 시그니처(prompt, session_id, resume)로
-        # 존재하는지, ReviewTask 가 기대하는 자리에 실제로 꽂히는지로 구조적으로
-        # 확인한다.
+        # EngineCaller is not @runtime_checkable, so isinstance cannot be used. Check structurally that run()
+        # exists with the Protocol signature (prompt, session_id, resume) and plugs into the slot ReviewTask expects.
         caller, _ = make_caller()
         params = list(inspect.signature(caller.run).parameters)
         protocol_params = list(inspect.signature(EngineCaller.run).parameters)[1:]
@@ -165,7 +148,6 @@ class TestEngineRequest조립:
         assert request.trust_level is TrustLevel.OWNER
 
     def test_주입받은_invoker로_실행한다(self) -> None:
-        """실행기를 직접 받아 엔진을 고르지 않는다. 어느 엔진을 쓸지는 조립이 정한다."""
         profile = make_profile()
         engine = FakeEngine(profile, RuntimeSettings())
         invoker = DirectInvoker(EngineRunner(RuntimeSettings()), engine)
@@ -173,7 +155,6 @@ class TestEngineRequest조립:
         assert caller._invoker is invoker
 
     def test_실행기를_직접_받지_않는다(self) -> None:
-        """생성자에 runner/engine 을 받으면 호출부가 폴백을 우회할 수 있다."""
         params = set(inspect.signature(ReviewEngineCaller.__init__).parameters)
         assert "runner" not in params
         assert "engine" not in params
@@ -182,8 +163,6 @@ class TestEngineRequest조립:
 
 class Test기본값:
     def test_model을안주면기본모델과소유자effort하한을쓴다(self) -> None:
-        """A13 부터 소유자에게 큰 모델을 강제하지 않는다. 점검 모델은
-        호출부(application.py)가 정하고, 안 정하면 기본 model 이다."""
         profile = make_profile()
         caller, invoker = make_caller(profile=profile)
         caller.run("프롬프트", "세션1", False)
@@ -275,8 +254,6 @@ class Test요청_모델이_실행기에서_호출자까지_온다:
 
         response = caller.run("프롬프트", None, False)
 
-        # 차단 응답도 model_asked 를 채우므로 그 경로로 새면 이 시험이
-        # 실행기 경로를 안 본 것이 된다.
         assert response.failure_reason is None
         assert response.model_asked == "opus"
 
@@ -303,7 +280,6 @@ class Test요청자:
         assert request.requirements.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
     def test_범위_함수가_없으면_비소유자_점검을_돌리지_않는다(self) -> None:
-        """소유자 지침과 무제한 도구로 떨어지면 A18 이전과 같아진다."""
         import pytest
 
         caller, invoker = make_caller(tools=None)

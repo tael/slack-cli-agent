@@ -149,7 +149,6 @@ def promise_search(text: str) -> re.Match[str] | None:
     return PROMISE_WITHOUT_WATCH_RE.search(_mask_quotes_and_code(text))
 
 
-# 종결 형식에 덜 타는 명사형으로 둔다
 PROMISE_FALLBACK_LINE = "추가 확인은 재요청 필요."
 
 

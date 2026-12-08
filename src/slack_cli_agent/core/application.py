@@ -1085,7 +1085,7 @@ class Application:
                 readable_dirs=self.readable_dirs,
                 progress=self.progress(),
                 # Persists the per-thread "waiting on a decision" flag so a
-                # short approval ("좋아") arriving hours later still reads as an
+                # short approval arriving hours later still reads as an
                 # answer and not a stray reaction — see session/awaiting.py.
                 awaiting=SqliteAwaitingStore(self._database),
                 restart_env=self.restart_guard_env(),
@@ -1345,7 +1345,6 @@ class Application:
         return True
 
     def _notify_admin(self, text: str) -> bool:
-        """학습 보고, DM 일일 점검이 쓰는 이름. 소유자 알림과 같은 경로다."""
         return self._notify_owner(text)
 
     def _watch_run_check(self, job: WatchJob, outcome: WatchOutcome) -> EngineResponse:
@@ -1648,7 +1647,7 @@ class Application:
         """Posts one line to the troubleshoot channel when a thread's
         bot-to-bot exchange first goes past the cap and this bot stops answering.
 
-        한도에서 멈추는 것은 괜찮지만 아무도 모르게 버려지면 안 된다.
+        Stopping at the cap is fine; being dropped silently is not.
         """
         target = self._profile.troubleshoot_channel
         if not target:
@@ -1681,7 +1680,7 @@ class Application:
                     channel_registry=self._channels,
                     gate=ResponseGate(),
                     identity=self.identity,
-                    # Lets an unaddressed short approval ("좋아") land as an
+                    # Lets an unaddressed short approval land as an
                     # answer when the bot's prior turn marked the thread
                     # awaiting — including across a restart, or when the turn
                     # signalled only through the (now-stripped) [[ASK]] tag.
@@ -2029,8 +2028,9 @@ class Application:
         return self._once("_roster_refresher", build)
 
     def owner_only_audit_runner(self) -> PeriodicRunner:
-        """소유자 전용 선언과 실제 멤버가 어긋나는지 본다. ingress 에만 둔다 -
-        워커는 여러 개가 돌 수 있어 같은 경고가 여러 번 나간다."""
+        """Checks that owner-only declarations still match real members. Ingress only:
+        several workers would send the same warning repeatedly.
+        """
         audit = OwnerOnlyChannelAudit(
             channels=sorted(self._settings.owner_only_channels),
             owner_user_id=self._profile.owner_user_id,
@@ -2055,8 +2055,9 @@ class Application:
         )
 
     def usage_check_runner(self) -> PeriodicRunner:
-        """운영자가 건 사용량 확인 명령을 주기로 돌린다. ingress 에만 둔다 -
-        워커마다 돌면 같은 알림이 여러 번 나간다."""
+        """Runs the operator-registered usage check command periodically. Ingress only:
+        running it per worker would repeat the same notice.
+        """
         check = UsageCheck(
             self._profile.usage_check_command,
             self._usage_check_run,
@@ -2086,7 +2087,7 @@ class Application:
         # violation notice each cycle with nothing to fix.
         try:
             user = self.client.users_info(user=user_id).get("user") or {}
-        except Exception as exc:  # noqa: BLE001 — 한 사람의 조회 실패가 점검을 끊으면 안 된다
+        except Exception as exc:  # noqa: BLE001
             log.warning("사용자 조회 실패, 봇으로 본다 : %s : %s", user_id, exc)
             return True
         return bool(user.get("is_bot") or user.get("id") == "USLACKBOT")

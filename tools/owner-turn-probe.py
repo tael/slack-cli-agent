@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
-"""소유자 턴 하나를 슬랙에 글을 남기지 않고 실제 파이프라인으로 돌린다.
+"""Runs one owner turn through the real pipeline without leaving posts in Slack.
 
-    ~/.<봇>/venv/bin/python tools/owner-turn-probe.py <봇이름> <본문>
-    ~/.<봇>/venv/bin/python tools/owner-turn-probe.py <봇이름> <본문> --thread /tmp/t.json
+    ~/.<bot>/venv/bin/python tools/owner-turn-probe.py <bot name> <body>
+    ~/.<bot>/venv/bin/python tools/owner-turn-probe.py <bot name> <body> --thread /tmp/t.json
 
---thread 파일을 주면 그 파일에 스레드(질문과 봇 답)를 남기고, 다음 실행에서 같은
-파일을 주면 같은 스레드의 다음 턴으로 이어 돌린다. 승인을 기다리는 단계에
-"승인" 으로 답하는 두 턴 시험에 쓴다.
+With a --thread file, the thread (question and bot answer) is saved to it, and giving
+the same file next run continues as the next turn of the same thread. Used for
+two-turn tests where an approval-waiting step is answered with an approval.
 
-test-channel-probe.py 는 다른 봇 토큰으로 멘션하므로 그 턴은 일반 사용자
-턴이다. 소유자 턴에만 붙는 지침(OWNER_NOTE, SelfConfigSection)과 도구는 그
-경로로 시험되지 않는다. 소유자 세션 토큰이 없는 봇도 있어 소유자로 글을 올리는
-방법도 없다.
+test-channel-probe.py mentions with another bot's token, so that turn is an ordinary
+user turn. Instructions attached only to owner turns (OWNER_NOTE, SelfConfigSection)
+and tools are not tested on that path. Some bots have no owner session token, so there
+is no way to post as the owner either.
 
-이 도구는 실행 중인 봇과 같은 프로필, 같은 상태 디렉터리, 같은 엔진으로
-RequestPipeline.handle 을 부른다. 채널은 프로필의 troubleshoot_channel,
-화자는 owner_user_id 다. 슬랙 쓰기 호출(chat.*, reactions.*, files.* 업로드)은
-보내지 않고 기록만 해서 출력한다. 읽기 호출은 실제 슬랙으로 간다.
+This tool calls RequestPipeline.handle with the same profile, state directory and
+engine as the running bot. The channel is the profile's troubleshoot_channel and the
+speaker is owner_user_id. Slack write calls (chat.*, reactions.*, files.* uploads)
+are only recorded and printed, not sent. Read calls go to the real Slack.
 
-주의
-- 엔진 턴은 실제로 돈다. 턴이 고친 파일, 남긴 apply-request 마커는 실제다.
-  마커를 남기면 supervisor 가 실행 중인 봇을 재기동한다
-- audit.jsonl 과 세션 기록에 이 턴이 남는다. 슬랙에 없는 ts 라 스레드 조회는 실패로 남는다
+Caution
+- The engine turn really runs. Files the turn edits and apply-request markers it
+  leaves are real. A marker makes the supervisor restart the running bot
+- This turn is left in audit.jsonl and the session record. The ts is not in Slack,
+  so thread lookups fail and are recorded as failures
 """
 
 from __future__ import annotations
@@ -48,13 +49,13 @@ from slack_cli_agent.slack.credentials import resolver_for  # noqa: E402
 PROFILE_DIR = REPO / "profiles"
 NAME_PATTERN = re.compile(r"\A[a-z0-9_-]+\Z")
 
-#: 이 접두사로 시작하는 메서드는 슬랙에 상태를 남긴다. 보내지 않는다.
+#: #: Methods starting with these prefixes leave state in Slack. They are not sent.
 WRITE_PREFIXES = ("chat_", "reactions_", "files_upload", "files_complete", "files_delete", "pins_", "bookmarks_")
 WRITE_API = re.compile(r"\A(chat|reactions|pins|bookmarks)\.|\Afiles\.(upload|completeUpload|delete)")
 
 
 class FakeResponse(dict):
-    """slack_sdk SlackResponse 대신 돌려준다. ["ts"], .get, .data 로 읽힌다."""
+    """Returned in place of slack_sdk SlackResponse. Readable as ["ts"], .get and .data."""
 
     @property
     def data(self) -> dict[str, Any]:
@@ -65,7 +66,7 @@ class FakeResponse(dict):
 
 
 class WriteRecordingClient:
-    """읽기는 실제 클라이언트로 넘기고 쓰기는 기록만 한다."""
+    """Reads go to the real client; writes are only recorded."""
 
     def __init__(self, real: Any) -> None:
         self._real = real

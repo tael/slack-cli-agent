@@ -1,5 +1,3 @@
-"""TaskSpawner 시험."""
-
 from __future__ import annotations
 
 import logging
@@ -19,7 +17,7 @@ def test_inline_은_그_자리에서_돌린다() -> None:
 def test_inline_은_예외를_기록하고_호출자에게_안_넘긴다(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """예외가 올라가면 슬랙 이벤트 처리기가 그 뒤 이벤트를 못 받는다."""
+    """If the exception propagates, the Slack event handler stops receiving later events."""
     def boom() -> None:
         raise RuntimeError("터졌다")
 

@@ -1,6 +1,6 @@
 """Run shadow answers without posting to Slack and compare them with the real answers in the original threads.
 
-    ~/.<봇>/venv/bin/python tools/shadow-eval.py <프로필> [--target C...] [--days N]
+    ~/.<bot>/venv/bin/python tools/shadow-eval.py <profile> [--target C...] [--days N]
         [--limit N] [--ts TS ...] [--workers N] [--out DIR]
 
 Used after changing channel instructions to check answer quality on many questions.

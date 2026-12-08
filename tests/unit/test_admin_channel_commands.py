@@ -1,5 +1,3 @@
-"""채널 설정을 바꾸는 관리 명령 — 말수 3종, 모드 전환, 채널 해제."""
-
 from __future__ import annotations
 
 import json
@@ -130,7 +128,6 @@ class TestUnaddressedOffCommand:
         assert UnaddressedOffCommand(NoticeCatalog()).matches(text) is True
 
     def test_이미_켜진_채널도_꺼진다(self, tmp_path: Path) -> None:
-        """값을 지우지 않고 False 로 명시해야 한다. 키를 지우면 기본값 판정에 기댄다."""
         channels_path = tmp_path / "channels.json"
         channels_path.write_text(
             json.dumps({"C1": {"answer_unaddressed": True}}), encoding="utf-8"

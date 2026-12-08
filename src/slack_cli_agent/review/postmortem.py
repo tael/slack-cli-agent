@@ -1,4 +1,4 @@
-# Only this review kind retries when the `===상세===` divider is missing --
+# Only this review kind retries when the detail divider is missing --
 # without it, summary and detail can't be split and a long report floods
 # the channel.
 

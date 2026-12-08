@@ -14,7 +14,7 @@ from slack_cli_agent.guard.pretool import scan_guard
 
 class TestScanGuard:
     def test_library를_제외해도_rg_홈_전체_스캔은_거부한다(self, tmp_path: Path) -> None:
-        """전용 HOME 환경에서도 실제 계정 홈 699.6초 지연 명령을 차단한다."""
+        """Blocks the slow command against the real account home even in a dedicated HOME environment."""
         log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
@@ -52,7 +52,7 @@ class TestScanGuard:
         assert proc.returncode == 0
         assert result is not None
         hook_out = result["hookSpecificOutput"]
-        # 거부가 아니라 -prune 재작성으로 그대로 실행되는 경로다
+        # Runs as-is via the -prune rewrite instead of being denied.
         denied = hook_out.get("permissionDecision") == "deny"
         rewritten = "updatedInput" in hook_out
         assert denied or rewritten

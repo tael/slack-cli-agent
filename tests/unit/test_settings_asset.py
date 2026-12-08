@@ -37,21 +37,15 @@ _SPEC.loader.exec_module(install_settings)
 신뢰 = "settings-claude.trusted.json"
 운영자전권 = "settings-claude.operator_full.json"
 
-#: 도구를 막지 않는 덧씌움 셋 — 공통 파일의 Bash/Edit/Write/NotebookEdit
-#: 비차단을 그대로 둔다. 전면 차단은 general 하나뿐이다.
 _비차단_덧씌움 = (소유자, 신뢰, 운영자전권)
 
 
 class Test본보기내용:
     @pytest.mark.parametrize("이름", [공통, 일반, 소유자, 신뢰, 운영자전권])
     def test_모양_검증을_통과한다(self, 이름: str) -> None:
-        """빈 조각(`{}`)도 모양 검증은 통과해야 한다 — load_settings_file 이
-        아니라 파일 자체가 유효한 JSON 객체인지 본다."""
         assert isinstance(load_settings_file(_ASSET_DIR / 이름), dict)
 
     def test_공통_파일에는_도구_전면_차단이_없다(self) -> None:
-        """공통 파일은 owner·trusted·operator_full 에도 걸린다. 여기에 Bash 를
-        넣으면 소유자가 아무 도구도 못 쓴다."""
         deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
         assert not {"Bash", "Edit", "Write", "NotebookEdit"} & set(deny)
 
@@ -63,18 +57,11 @@ class Test본보기내용:
 
     @pytest.mark.parametrize("이름", _비차단_덧씌움)
     def test_도구를_막지_않는_덧씌움은_도구_넷을_안_막는다(self, 이름: str) -> None:
-        """owner·trusted·operator_full 덧씌움은 전면 차단 넷(Bash/Edit/Write/
-        NotebookEdit) 을 추가로 막지 않는다 — 막으면 각자의 설계 의도(오너
-        전권, 이름으로 이미 열린 도구)가 깨진다."""
         본보기 = load_settings_file(_ASSET_DIR / 이름)
         deny = set((본보기.get("permissions") or {}).get("deny") or [])
         assert not {"Bash", "Edit", "Write", "NotebookEdit"} & deny
 
     def test_오너_덧씌움은_자격증명류만_막는다(self) -> None:
-        """gaps_D 3절 — 오너는 Bash/Edit/Write 전부 열리되 자격증명 경로만
-        deny. 공통 파일이 이미 ssh/aws/config/claude/Library/mcp.json/
-        *credentials*/.env* 를 막으므로, 여기는 공통이 놓치는 자격증명류
-        (키체인, *api*key*, *token* 파일, secret* 파일) 만 보탠다."""
         deny = load_settings_file(_ASSET_DIR / 소유자)["permissions"]["deny"]
         assert any("Keychain" in 항목 for 항목 in deny)
         assert any("token" in 항목 for 항목 in deny)
@@ -101,13 +88,10 @@ class Test본보기내용:
         assert "Read(~/.claude/.credentials.json)" in 소유자합본["permissions"]["deny"]
 
     def test_훅을_두지_않는다(self) -> None:
-        """진행 훅은 요청마다 엔진이 붙인다. 본보기에 훅을 두면 한 턴에 둘이
-        실행된다."""
         for 이름 in (공통, 일반, 소유자, 신뢰, 운영자전권):
             assert "hooks" not in load_settings_file(_ASSET_DIR / 이름)
 
     def test_조직_고유값이_없다(self) -> None:
-        """설치물이라 사람 이름이 든 홈 경로가 박히면 안 된다."""
         for 이름 in (공통, 일반, 소유자, 신뢰, 운영자전권):
             assert "/Users/" not in (_ASSET_DIR / 이름).read_text(encoding="utf-8")
 
@@ -154,8 +138,6 @@ class Test설치:
 
 class Test합친결과:
     def test_일반_요청은_도구_넷이_막힌다(self, tmp_path: Path) -> None:
-        """엔진이 실제로 하는 합침과 같은 순서로 본다 - 공통, 수준별 덧씌움,
-        요청별 진행 훅."""
         상태 = tmp_path / ".shinji"
         install_settings.install(상태, home=tmp_path)
         합친것 = merge_settings(
@@ -172,7 +154,6 @@ class Test합친결과:
     def test_소유자_요청에는_도구_차단이_없어_도구가_열린다(self, tmp_path: Path) -> None:
         상태 = tmp_path / ".shinji"
         install_settings.install(상태, home=tmp_path)
-        # owner 덧씌움은 이제 실제 파일이다 — 자격증명류만 더 막고 Bash 는 안 막는다.
         덧씌움 = load_settings_file(상태 / "engine" / 소유자)
         합친것 = merge_settings(load_settings_file(상태 / "engine" / 공통), 덧씌움)
         assert "Bash" not in 합친것["permissions"]["deny"]
@@ -249,8 +230,9 @@ class Test어긋남점검:
         assert 결과 == [f"{일반본} : 본보기에 있는데 없음 Read(~/.claude/**)"]
 
     def test_상태경로가_든_뺀_항목도_보고한다(self, tmp_path: Path) -> None:
-        """RETIRED 항목에 __STATE__ 가 들면 운영물 표기로 바꿔 대조해야 한다 —
-        치환하지 않으면 운영물에 남은 `Read(~/.shinji/engine/**)` 를 못 본다."""
+        """If a RETIRED entry contains __STATE__, it must be converted to the deployed notation before comparing;
+        otherwise a leftover Read(~/.shinji/engine/**) in the deployed file is missed.
+        """
         상태 = tmp_path / ".shinji"
         install_settings.install(상태, home=tmp_path)
         공통본 = 상태 / "engine" / 공통
@@ -274,9 +256,6 @@ class Test어긋남점검:
 
 
 class Test엔진디렉터리_읽기:
-    """봇이 자기 엔진 settings·hooks 를 읽어 확인할 수 있어야 한다. 비밀값은
-    이름에 env 가 든 파일과 gemini-home 에 있고, 그 둘만 막는다."""
-
     def test_본보기는_엔진_읽기를_통째로_막지_않는다(self) -> None:
         deny = load_settings_file(_ASSET_DIR / 공통)["permissions"]["deny"]
         assert "Read(__STATE__/engine/**)" not in deny
@@ -290,8 +269,7 @@ class Test엔진디렉터리_읽기:
 
 
 class Test운영물맞춤:
-    """install() 이 기존 파일을 건너뛰므로 본보기 수정이 도는 봇에 닿지 않는다.
-    sync() 가 그 간격을 메운다."""
+    """install() skips existing files, so a template edit does not reach running bots; sync() closes that gap."""
 
     def _옛운영물(self, tmp_path: Path) -> tuple[Path, Path]:
         상태 = tmp_path / ".shinji"

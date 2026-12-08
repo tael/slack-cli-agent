@@ -28,8 +28,8 @@ def _profile(tmp_path: Path, home: Path) -> Profile:
             "type": "claude",
             "binary": "/usr/bin/claude",
             "model": "test-model",
-            # ClaudeEnvironmentPolicy 의 HOME_ENV_VAR 가 HOME 자체라 이 값이
-            # CLI 가 실제로 쓰는 홈이다. 시험은 이 홈 아래를 본다.
+            # # HOME_ENV_VAR in ClaudeEnvironmentPolicy is HOME itself, so this is the home the
+            # # CLI really uses. The test looks under this home.
             "home_dir": str(home),
         },
         "owner_user_id": "U-OWNER",

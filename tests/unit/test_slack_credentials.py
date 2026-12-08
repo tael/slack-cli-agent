@@ -139,7 +139,7 @@ class Test우선순위:
         assert _해석기(tmp_path).bot_token() == ""
 
     def test_토큰마다_따로_고른다(self, tmp_path: Path) -> None:
-        """앱 토큰만 인자로 주고 봇 토큰은 파일에서 읽는 조합이 돼야 한다."""
+        """The combination must work: app token passed as an argument, bot token read from the file."""
         _자격파일(tmp_path / "credentials.json", bot_token="파일봇")
         해석기 = _해석기(tmp_path)
         assert 해석기.app_token(given="인자앱") == "인자앱"
@@ -191,8 +191,7 @@ class Test자격_파일_형식:
         assert str(path) in str(잡힌것.value)
 
     def test_모르는_키_이름을_오류에_안_담는다(self, tmp_path: Path) -> None:
-        """토큰을 키 자리에 붙여넣은 경우, 키 이름을 찍으면 그것이 콘솔로
-        나간다(코덱스 리뷰).
+        """If a token is pasted into the key slot, printing the key name would send it to the console.
         """
         path = tmp_path / "credentials.json"
         path.write_text(json.dumps({"xoxb-비밀이-키에": "값"}), encoding="utf-8")
@@ -203,8 +202,8 @@ class Test자격_파일_형식:
         assert "1개" in str(잡힌것.value)
 
     def test_이름있는_파이프는_기동을_멈추지_않고_거부한다(self, tmp_path: Path) -> None:
-        """읽기 전용 open 은 쓰는 쪽이 생길 때까지 멈춘다. 멈추면 로그 한 줄
-        없이 기동이 서므로 O_NONBLOCK 으로 연다 (코덱스 리뷰).
+        """A read-only open blocks until a writer appears. A hang stops startup without a
+        single log line, so it opens with O_NONBLOCK.
         """
         path = tmp_path / "credentials.json"
         os.mkfifo(path, 0o600)
@@ -213,11 +212,11 @@ class Test자격_파일_형식:
         def 읽기() -> None:
             try:
                 _해석기(tmp_path).bot_token()
-            except BaseException as exc:  # noqa: BLE001 — 스레드 밖으로 옮겨 단언한다
+            except BaseException as exc:  # noqa: BLE001
                 결과.append(exc)
 
-        # 별도 스레드로 두는 이유는 멈춤을 실패로 판정하기 위해서다. 같은
-        # 스레드에서 부르면 시험 자체가 안 끝나 CI 가 시간 초과로 죽는다.
+        # A separate thread so a hang is judged as a failure. Called on the same thread, the
+        # test itself never ends and CI dies on timeout.
         스레드 = threading.Thread(target=읽기, daemon=True)
         스레드.start()
         스레드.join(timeout=5.0)
@@ -231,7 +230,7 @@ class Test자격_파일_형식:
         path.chmod(0o600)
         with pytest.raises(ConfigError) as 잡힌것:
             _해석기(tmp_path).bot_token()
-        # 잘린 내용을 파싱해 실패하는 것과 구분한다. 그러면 사유가 엉뚱하게 남는다.
+        # Distinguish this from failing while parsing truncated content, which would leave a wrong reason.
         assert "너무 크다" in str(잡힌것.value)
 
     def test_한쪽_토큰만_있어도_된다(self, tmp_path: Path) -> None:
@@ -249,8 +248,8 @@ class Test파일_권한:
             _해석기(tmp_path).bot_token()
 
     def test_다른_사용자_비트만_켜져도_거부한다(self, tmp_path: Path) -> None:
-        """0644 는 그룹 비트도 켜져 있어, 그것만으로는 다른 사용자 비트를
-        보는지 못 가린다.
+        """0644 also has the group bit set, so it alone cannot tell whether the other-user bit
+        is checked.
         """
         path = _자격파일(tmp_path / "credentials.json", bot_token="값")
         path.chmod(0o604)
@@ -276,7 +275,7 @@ class Test파일_권한:
             _해석기(tmp_path).bot_token()
 
     def test_읽기_전용_0400_은_받는다(self, tmp_path: Path) -> None:
-        """0600 정확히를 요구하면 더 엄격한 설정을 거부하게 된다."""
+        """Requiring exactly 0600 would reject stricter settings."""
         path = _자격파일(tmp_path / "credentials.json", bot_token="값")
         path.chmod(0o400)
         assert _해석기(tmp_path).bot_token() == "값"
@@ -294,7 +293,7 @@ class Test파일_권한:
             _해석기(tmp_path).bot_token()
 
     def test_환경변수가_있으면_파일을_아예_안_본다(self, tmp_path: Path) -> None:
-        """기존 운영이 자격 파일 때문에 못 뜨면 안 된다."""
+        """Existing operation must not fail to start because of the credentials file."""
         path = _자격파일(tmp_path / "credentials.json", bot_token="값")
         path.chmod(0o666)
         assert _해석기(tmp_path, env={BOT_TOKEN_ENV: "환경값"}).bot_token() == "환경값"
@@ -302,11 +301,11 @@ class Test파일_권한:
 
 class Test파일_부재:
     def test_기본_자리에_없으면_빈_값이다(self, tmp_path: Path) -> None:
-        """설치 직후에는 자격 파일이 없다. 그것은 설정 오류가 아니다."""
+        """Right after install there is no credentials file; that is not a config error."""
         assert _해석기(tmp_path).bot_token() == ""
 
     def test_프로필이_가리킨_파일이_없으면_오류다(self, tmp_path: Path) -> None:
-        """운영자가 경로를 적었는데 그 파일이 없는 것은 설정 오류다."""
+        """If the operator wrote a path and the file is missing, it is a config error."""
         해석기 = CredentialResolver(
             default_path=tmp_path / "credentials.json",
             configured_path=tmp_path / "없는파일.json",
@@ -326,7 +325,7 @@ class Test파일_부재:
         assert 해석기.bot_token() == "지정값"
 
     def test_상대경로를_가리키면_오류다(self, tmp_path: Path) -> None:
-        """Profile 이 원본 파일 경로를 안 갖고 있어 기준을 정할 수 없다."""
+        """Profile does not hold the original file path, so a baseline cannot be set."""
         with pytest.raises(ConfigError):
             CredentialResolver(
                 default_path=tmp_path / "credentials.json",
@@ -337,7 +336,7 @@ class Test파일_부재:
 
 class Test파일을_한_번만_읽는다:
     def test_두_토큰을_읽어도_파일은_한_번만_연다(self, tmp_path: Path) -> None:
-        """두 번 읽으면 그 사이에 바뀐 파일로 봇 토큰과 앱 토큰이 어긋난다."""
+        """Reading twice makes the bot token and app token disagree if the file changes between reads."""
         path = _자격파일(tmp_path / "credentials.json", bot_token="봇", app_token="앱")
         해석기 = _해석기(tmp_path)
         assert 해석기.bot_token() == "봇"
@@ -353,7 +352,7 @@ class TestSlackCredentials값:
 
 class Test토큰_형태_탐지:
     def test_워크플로_토큰도_거부한다(self) -> None:
-        """xwfp 는 슬랙 공식 토큰 접두사인데 정규식에 없었다 (코덱스 리뷰)."""
+        """xwfp is an official Slack token prefix that the regex lacked."""
         with pytest.raises(ConfigError):
             Profile.from_dict(
                 {
@@ -385,8 +384,8 @@ class Test토큰_형태_탐지:
 
 
 class Testinit_명령:
-    """state_dir 은 프로필 JSON 에 그대로 들어간다. 쓰기 전에 막지 않으면
-    프로필 값 검사를 우회한다 (코덱스 리뷰).
+    """state_dir goes into the profile JSON as is. Not blocking it before writing bypasses
+    the profile value check.
     """
 
     def _실행(self, tmp_path: Path, **인자: str) -> tuple[int, str]:
@@ -422,7 +421,7 @@ class Testinit_명령:
 
 
 class Test프로필_이름_검사:
-    """이름이 파일 이름이 된다. 웹 콘솔은 URL 에서 그대로 받는다 (코덱스 리뷰)."""
+    """The name becomes a file name, and the web console takes it straight from the URL."""
 
     def test_토큰_형태_이름을_거부한다(self) -> None:
         with pytest.raises(ConfigError):
@@ -439,8 +438,9 @@ class Test프로필_이름_검사:
 
     @staticmethod
     def _저장가능(tmp_path: Path) -> dict[str, object]:
-        """이름 검사가 없으면 실제로 저장되는 내용이어야 한다. 검증에서 걸리는
-        내용을 쓰면 이름과 무관하게 안 써져 시험이 헛돈다.
+        """Without a name check, the content must be something that actually gets stored.
+        Content that fails validation is never written regardless of the name, so the test
+        would run idle.
         """
         return {
             "name": "봇",
@@ -494,7 +494,7 @@ class Test프로필_목록과_조회:
             Profile.load("../밖", [안])
 
     def test_목록이_토큰_형태_파일명을_안_낸다(self, tmp_path: Path) -> None:
-        """손으로 둔 파일은 아무 이름이나 가질 수 있다 (코덱스 리뷰)."""
+        """A hand-placed file can have any name."""
         (tmp_path / "xoxb-비밀값.json").write_text("{}", encoding="utf-8")
         (tmp_path / "정상봇.json").write_text("{}", encoding="utf-8")
         assert Profile.discover([tmp_path]) == ["정상봇"]
@@ -502,7 +502,7 @@ class Test프로필_목록과_조회:
 
 class Test프로필_조회_오류:
     def test_검색_경로의_토큰을_가린다(self, tmp_path: Path) -> None:
-        """프로필을 읽기 전 단계라 값 검사가 못 본다 (코덱스 리뷰)."""
+        """This is before the profile is read, so the value check cannot see it."""
         with pytest.raises(ConfigError) as 잡힌것:
             Profile.load("없는봇", [tmp_path / "xoxb-비밀값"])
         assert "xoxb-비밀값" not in str(잡힌것.value)
@@ -514,8 +514,8 @@ class Test프로필_조회_오류:
 
 
 class Test오류_메시지_가림:
-    """프로필을 안 거치고 해석기를 직접 만드는 경로가 있다. 그 자리의 오류도
-    경로를 그대로 출력하면 토큰이 로그로 샌다 (코덱스 리뷰).
+    """There is a path that builds the resolver directly without a profile. Printing the
+    path as is in that path's errors would leak the token into the log.
     """
 
     def test_없는_파일_오류가_경로의_토큰을_가린다(self, tmp_path: Path) -> None:
@@ -549,10 +549,11 @@ class Test오류_메시지_가림:
 
 
 class Test프로필_스키마:
-    """프로필 JSON 은 경로만 가리키고 토큰 자체는 못 갖는다.
+    """A profile JSON points only to a path and cannot hold the token itself.
 
-    .gitignore 는 우발 커밋을 줄일 뿐 강제 추가·복사·백업을 못 막고, 웹 콘솔이
-    프로필 JSON 을 읽고 다시 저장하므로 노출 면이 는다(코덱스 설계 논의).
+    .gitignore only reduces accidental commits; it cannot stop forced adds, copies or
+    backups, and the web console reads and re-saves the profile JSON, widening the
+    exposure surface.
     """
 
     def _프로필(self, **extra: object) -> dict[str, object]:
@@ -576,7 +577,7 @@ class Test프로필_스키마:
             Profile.from_dict(self._프로필(slack_user_token="xoxc-비밀"))
 
     def test_대문자_키도_거부한다(self) -> None:
-        """SLACK_BOT_TOKEN 은 실제 환경변수 이름이라 그대로 적기 쉽다."""
+        """SLACK_BOT_TOKEN is a real environment variable name, so it is easy to write it as is."""
         with pytest.raises(ConfigError):
             Profile.from_dict(self._프로필(SLACK_BOT_TOKEN="xoxb-비밀"))
 
@@ -585,8 +586,7 @@ class Test프로필_스키마:
             Profile.from_dict(self._프로필(Bot_Token="xoxb-비밀"))
 
     def test_중첩_블록의_토큰_키도_거부한다(self) -> None:
-        """settings 는 그대로 보존되므로 최상위만 보면 거기로 새어 들어간다
-        (코덱스 리뷰).
+        """settings is preserved as is, so checking only the top level lets a token leak in there.
         """
         with pytest.raises(ConfigError):
             Profile.from_dict(self._프로필(settings={"bot_token": "값"}))
@@ -596,13 +596,13 @@ class Test프로필_스키마:
             Profile.from_dict(self._프로필(settings={"슬랙": {"app_token": "값"}}))
 
     def test_접두사가_없는_토큰_키도_거부한다(self) -> None:
-        """user_token · api_token · token 은 접두사 목록에 안 걸린다."""
+        """user_token, api_token and token are not caught by the prefix list."""
         for key in ("user_token", "api_token", "token"):
             with pytest.raises(ConfigError):
                 Profile.from_dict(self._프로필(**{key: "값"}))
 
     def test_키_이름이_달라도_슬랙_토큰_값을_거부한다(self) -> None:
-        """키 이름 규칙은 이름을 바꾸면 끝난다. 값 형태로도 본다."""
+        """A key-name rule ends once the name changes; the value shape is checked too."""
         with pytest.raises(ConfigError):
             Profile.from_dict(self._프로필(owner_dm="xoxb-비밀"))
 
@@ -615,8 +615,8 @@ class Test프로필_스키마:
             Profile.from_dict(self._프로필(plugins=["정상", "xapp-비밀"]))
 
     def test_mcp_서버의_env_키_이름은_막지_않는다(self) -> None:
-        """MCP 서버는 자기 자격을 env 로 받는 것 말고 다른 경로가 없다.
-        슬랙 토큰 형태의 값은 그래도 거부한다.
+        """An MCP server has no way to get its credentials other than env. Values shaped
+        like a Slack token are rejected anyway.
         """
         서버 = {"깃헙": {"command": "/bin/echo", "env": {"GITHUB_TOKEN": "ghp_값"}}}
         assert Profile.from_dict(self._프로필(mcp_servers=서버)).mcp_servers
@@ -625,8 +625,7 @@ class Test프로필_스키마:
             Profile.from_dict(self._프로필(mcp_servers=새는것))
 
     def test_값_가운데_박힌_토큰도_거부한다(self) -> None:
-        """startswith 만 보면 Bearer 접두나 URL 쿼리를 그대로 통과시킨다
-        (코덱스 리뷰).
+        """Checking only startswith lets a Bearer prefix or URL query through.
         """
         새는것 = {"슬랙": {"command": "/bin/echo", "env": {"X": "Bearer xoxb-비밀값"}}}
         with pytest.raises(ConfigError):
@@ -638,8 +637,8 @@ class Test프로필_스키마:
             Profile.from_dict(self._프로필(mcp_servers=서버))
 
     def test_경로에_토큰이_박힌_credentials_file_을_거부한다(self) -> None:
-        """파일 이름을 토큰으로 지은 경우다. 값 검사가 문자열 어디든 보므로
-        프로필 단계에서 걸린다 (코덱스 리뷰).
+        """A file name built from a token. The value check looks anywhere in the string, so it
+        is caught at the profile stage.
         """
         with pytest.raises(ConfigError) as 잡힌것:
             Profile.from_dict(self._프로필(credentials_file="/tmp/xoxb-비밀값-cred.json"))
@@ -651,8 +650,8 @@ class Test프로필_스키마:
         assert "xoxb-비밀" not in str(잡힌것.value)
 
     def test_상대경로를_가리키면_프로필_단계에서_거부한다(self) -> None:
-        """웹 콘솔이 프로필을 저장할 때 걸러야 한다. resolver 를 만들 때만
-        보면 기동 불가능한 프로필이 저장에 성공한다(코덱스 리뷰).
+        """Must be filtered when the web console saves a profile. Looking only when the
+        resolver is built lets an unbootable profile save successfully.
         """
         with pytest.raises(ConfigError):
             Profile.from_dict(self._프로필(credentials_file="상대/경로.json"))
@@ -681,7 +680,6 @@ class Test프로필_스키마:
 
 
 class Test진입점_조립:
-    """만든 것과 거기에 연결한 것은 다르다."""
 
     def _프로필(self, tmp_path: Path) -> Profile:
         return Profile.from_dict(
@@ -734,8 +732,8 @@ class Test진입점_조립:
 
 class Test명령_안내:
     def test_init_이_자격_파일_자리를_안내한다(self, tmp_path: Path) -> None:
-        """자동 생성은 안 한다. 빈 파일만 만들면 그 파일이 있다는 것과 토큰이
-        채워졌다는 것이 구분되지 않는다(코덱스 설계 논의).
+        """No automatic creation. If only an empty file were created, "the file exists" and
+        "the token is filled in" could not be told apart.
         """
         out = io.StringIO()
         상태 = tmp_path / "state"
@@ -747,9 +745,9 @@ class Test명령_안내:
         assert not (상태 / "credentials.json").exists()
 
     def test_ingress_가_자격_파일을_한_번만_읽는다(self, tmp_path: Path) -> None:
-        """앱 토큰은 cli 가, 봇 토큰은 Application 이 읽는다. 각자 resolver 를
-        만들면 파일이 그 사이에 바뀔 때 두 토큰이 다른 판본에서 나온다
-        (코덱스 리뷰).
+        """The cli reads the app token and Application reads the bot token. If each built its
+        own resolver, the two tokens would come from different versions if the file changed
+        in between.
         """
         _자격파일(tmp_path / "credentials.json", bot_token="봇값", app_token="앱값")
         받은: list[object] = []
@@ -778,7 +776,7 @@ class Test명령_안내:
             return 가짜앱()
 
         parser = argparse.ArgumentParser()
-        # 게이트는 이 시험의 대상이 아니다. 자격 해석기 전달만 본다.
+        # The gate is not under test here; only the credential resolver handoff is checked.
         command = IngressCommand(공장, preflight_suite_factory=통과하는_suite)
         command.add_arguments(parser)
         프로필_자리 = tmp_path / "프로필자리"
@@ -795,8 +793,8 @@ class Test명령_안내:
         )
         args = parser.parse_args(["--profile", "봇", "--profile-dir", str(프로필_자리)])
         assert command.execute(args, io.StringIO()) == 0
-        # 앱 토큰을 읽은 그 해석기가 그대로 넘어가야 한다. 새로 만들면 파일을
-        # 다시 읽어 두 토큰이 다른 판본에서 나온다.
+        # The very resolver that read the app token must be passed on. A new one would reread
+        # the file and the two tokens would come from different versions.
         assert 받은 and isinstance(받은[0], CredentialResolver)
         os.remove(tmp_path / "credentials.json")
         assert 받은[0].bot_token() == "봇값"  # type: ignore[attr-defined]
@@ -839,7 +837,7 @@ class Test명령_안내:
             ),
             encoding="utf-8",
         )
-        # 봇 토큰도 넣는다 - 접수기는 게이트에서 둘 다 본다.
+        # Add the bot token too; the ingress command checks both at the gate.
         _자격파일(tmp_path / "state" / "credentials.json", bot_token="파일봇", app_token="파일앱")
         받은: list[str] = []
 
@@ -869,7 +867,7 @@ class Test명령_안내:
                 pass
 
         parser = argparse.ArgumentParser()
-        # 게이트는 이 시험의 대상이 아니다. 자격 해석기 전달만 본다.
+        # The gate is not under test here; only the credential resolver handoff is checked.
         command = IngressCommand(
             lambda _profile, _resolver: 가짜앱(), preflight_suite_factory=통과하는_suite
         )
@@ -880,7 +878,7 @@ class Test명령_안내:
 
 
 class Test소유자세션클라이언트:
-    """D5 : 사용자 토큰과 쿠키로 소유자 세션 클라이언트를 만든다. 없으면 None 이다."""
+    """Builds an owner-session client from a user token and cookie. None if absent."""
 
     def _resolver(self, tmp_path, env):
         from slack_cli_agent.slack.credentials import CredentialResolver

@@ -64,7 +64,6 @@ class Test학습줄:
 
 
 class Test늘싣는스킬지식:
-    """구 봇은 always 스킬이어도 when 낱말이 안 맞으면 지식을 싣지 않았다."""
 
     def test_잡담_채널은_낱말이_안_맞으면_싣지_않는다(self, tmp_path: Path) -> None:
         loader = _loader(tmp_path)
@@ -110,7 +109,6 @@ class Test지목안된말기준:
 
 
 class Test업무용블록:
-    """구 봇 잡담 지침에 없던 업무 유도 문구는 잡담 채널에서 뺀다."""
 
     def test_작업방식과_ASK_안내는_잡담_채널에서_빠진다(self) -> None:
         chat = _ctx(channel_mode="chat")

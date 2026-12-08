@@ -1,8 +1,7 @@
-"""소켓 재연결 전이가 캐치업을 부르는 계약.
+"""Contract for socket reconnect transitions triggering catch-up.
 
-접수기와 워커는 별도 프로세스라 소켓 상태가 함수 호출로 전달되지 않는다. 접수기가
-연결 세대를 원장에 남기고 워커가 그것을 점유해 캐치업을 돌리는 것이 유일한 통로이므로,
-그 통로를 프로세스를 띄우지 않고 이 시험으로 고정한다.
+Ingress and worker are separate processes, so socket state reaches the worker only through the connection generation
+in the ledger; that path is pinned here without starting processes.
 """
 
 from __future__ import annotations
@@ -62,7 +61,6 @@ class Test연결세대기록:
         assert 원장.pending()[0].gap_started_at == 1000.0
 
     def test_접수기가_강제_종료돼도_마지막_생존_시각이_남는다(self, database, 시계):
-        """SIGKILL 은 단절을 못 남긴다. 다음 기동의 최초 연결이 그 공백을 잇는다."""
         첫판 = SqliteConnectionEpochs(database, now=시계, heartbeat_sec=0.0)
         첫판.record_connection(ConnectionKind.INITIAL)
         시계.now = 1080.0
@@ -232,9 +230,6 @@ class Fake기록기:
 
 
 class Test게이트웨이_배선:
-    """소켓 상태 관측이 원장 기록으로 이어지는지. 여기가 끊기면 워커는 영원히
-    점유할 것이 없고, 그 침묵은 무사고와 구분되지 않는다."""
-
     def 게이트웨이(self, 기록기):
         from slack_cli_agent.slack.gateway import SlackGateway
 
@@ -265,7 +260,6 @@ class Test게이트웨이_배선:
         assert 기록기.연결 == [ConnectionKind.INITIAL]
 
     def test_붙어_있는_동안_생존을_남긴다(self):
-        """전이 폴링은 세대를 남기므로 생존을 따로 안 남긴다. 그 뒤부터가 생존이다."""
         기록기 = Fake기록기()
         gw = self.게이트웨이(기록기)
         gw.observe_connection(True)
@@ -299,9 +293,6 @@ def app(tmp_path):
 
 
 class Test조립:
-    """부품을 만든 것과 배선한 것은 다르다. 주입이 빠지면 단위 시험은 전부
-    통과하면서 운영에서만 안 돈다."""
-
     def test_접수기_게이트웨이에_기록기가_붙어_있다(self, app):
         assert app.gateway()._epoch_recorder is app.connection_epochs()
 
@@ -318,9 +309,9 @@ class Test조립:
 
 
 class Test시각기준:
-    """원장은 프로세스 경계를 넘어 읽힌다. 단조 시계는 프로세스마다 원점이 달라
-    공백 계산이 무의미해진다. Application 의 기본 시계가 time.monotonic 이라
-    그대로 주입하면 이 사고가 난다."""
+    """The ledger is read across process boundaries. A monotonic clock has a different origin per process, which makes
+    gap arithmetic meaningless; Application's default clock is time.monotonic, so injecting it as is would cause that.
+    """
 
     def test_원장은_벽시계를_쓴다(self, app):
         import time
@@ -352,7 +343,6 @@ class Test끝난세대정리:
         assert 원장.reconnect_timestamps() == (3000.0,)
 
     def test_아직_안_끝난_세대는_지우지_않는다(self, 원장, 시계):
-        """점유되지 않은 세대를 지우면 그 구간의 공백 회수 근거가 사라진다."""
         시계.now = 1000.0
         원장.record_connection(ConnectionKind.RECONNECT)
         시계.now = 9000.0

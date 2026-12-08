@@ -14,8 +14,6 @@ from slack_cli_agent.slack.late_addendum import (
 
 
 class FakeHistory:
-    """HistoryReader 계약(reliability.ports)을 만족하는 대역."""
-
     def __init__(self, thread_msgs=None, channel_msgs=None):
         self.thread_msgs = thread_msgs if thread_msgs is not None else []
         self.channel_msgs = channel_msgs if channel_msgs is not None else []
@@ -99,7 +97,6 @@ class TestLateAddendumCheckerNoNewMessages:
         assert latest is None
 
     def test_history_unavailable_returns_empty(self):
-        """read_history 가 None(판정 불가)을 주면 새 말이 없는 것처럼 조용히 끝낸다."""
         class UnavailableHistory:
             def read_history(self, channel, oldest, limit):
                 return None
@@ -137,7 +134,6 @@ class TestLateAddendumCheckerNewMessages:
         assert latest == "120.0"
 
     def test_파일을_붙여_추가한_말도_반영한다(self):
-        """답변을 준비하는 사이 파일을 붙여 덧붙인 말이 빠지면 그 요청을 못 본 채 답한다."""
         history = FakeHistory(thread_msgs=[
             {"ts": "100.0", "user": "U1", "text": "원래 물음"},
             {"ts": "150.5", "user": "U2", "subtype": "file_share", "text": "이 그림도 같이 봐줘"},
@@ -251,11 +247,11 @@ class TestLateAddendumPrompt:
 
 
 class Test봇의말이들어와도화자를맞게적는다:
-    """봇 메시지가 여기까지 오지 않는다는 전제에 기대지 않는다.
+    """Does not rely on bot messages never arriving here.
 
-    `MessageKind.is_human` 이 걸러 내므로 지금은 안 들어온다. 그 전제가 바뀌면
-    이 봇의 말이 "이름 모르는 봇" 으로 적히고, 그 오류는 화면을 볼 때까지
-    드러나지 않는다. 신원을 받아 두면 전제와 무관하게 맞는다.
+    `MessageKind.is_human` filters them out today. If that premise changed, this bot's speech would be logged as an
+    unnamed bot, and that error stays hidden until someone looks at the screen. Taking the identity makes it right
+    regardless of the premise.
     """
 
     def test_이_봇의_말은_이_봇_이름으로_적는다(self) -> None:

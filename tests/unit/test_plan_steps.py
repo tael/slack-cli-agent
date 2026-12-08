@@ -445,7 +445,6 @@ def test_장부가_도는_동안_조회_작업자_Agent_는_허용한다(tmp_pat
 
 
 _직접_조작_표 = (
-    # (도구, 입력, 거부 여부)
     ("Agent", {"subagent_type": "executor", "prompt": "from playwright import sync_api 는 쓰지 마라"}, False),
     ("Write", {"file_path": "/tmp/notes.md", "content": "import playwright 금지"}, False),
     ("Write", {"file_path": "/tmp/notes.txt", "content": "chromium.launch() 금지"}, False),

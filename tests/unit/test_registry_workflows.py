@@ -1,5 +1,3 @@
-"""WORKFLOW.md 로더·검증기, 요청 헤더 렌더, 재개 규칙, 설정 키."""
-
 from __future__ import annotations
 
 from pathlib import Path

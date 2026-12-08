@@ -15,8 +15,8 @@ from slack_cli_agent.render.splitter import ContentSplitter
 from slack_cli_agent.render.verifier import SplitVerifier
 from slack_cli_agent.slack.publisher import MessagePublisher
 
-# 가짜 값이다. 원문 그대로 두면 GitHub 푸시 보호가 실제 토큰으로 보고 거부하므로
-# 접두와 본문을 실행 시점에 잇는다.
+# Fake values. Left verbatim, GitHub push protection would take them for real tokens
+# and reject the push, so the prefix and body are joined at run time.
 SLACK_BOT = "-".join(["xoxb", "1234567890", "0987654321", "AbCdEfGhIjKlMnOpQrStUvWx"])
 SLACK_XOXC = "-".join(["xoxc", "1111111111", "2222222222", "3333333333", "abcdef0123456789"])
 SLACK_XOXD = "xoxd" + "-AbCdEf%2BGhIjKl%2FMnOpQrStUv"

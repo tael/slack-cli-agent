@@ -1,4 +1,3 @@
-"""해결·재발방지를 주장하면서 고친 뒤 원래 실패를 재현하지 않으면 막는지 ."""
 
 from __future__ import annotations
 

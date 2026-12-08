@@ -218,8 +218,6 @@ class EngineEnvironmentPolicy(ABC):
         except OSError:
             _log.warning("봇 tmp 생성 실패: %s", self.tmp_dir, exc_info=True)
         env = {"TMPDIR": str(self.tmp_dir)}
-        # finish_review.retired_name 이 <state_dir>/retired_names.txt 를 읽는다.
-        # 경로일 뿐 자격증명이 아니다.
         env["SCA_STATE_DIR"] = str(self.tmp_dir.parent)
         if claude:
             env["CLAUDE_CODE_TMPDIR"] = str(self.tmp_dir)
@@ -356,13 +354,12 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "ADVISOR_ACTIVE",
         "ADVISOR_MODEL",
         "CODE_FIRST_CHANNELS",
-        # finish_review.named_turn: the owner's display name, so "<이름> 턴"
-        # without 님 is caught too. A name, not a credential.
+        # finish_review.named_turn: the owner's display name. A name, not a credential.
         "OWNER_NAME",
         # guard/pending_ledger: "0" turns the cross-turn ledger chain off.
         "SCA_PENDING_LEDGER",
         # guard/pretool/plan_gate: the response number from which a call needs
-        # a `[계획]` block first. Set per turn by the pipeline.
+        # a plan block first. Set per turn by the pipeline.
         "PLAN_GATE",
         # The turn's tool list has Agent or Task, so guard hooks and the
         # planner may name the profile's subagents.

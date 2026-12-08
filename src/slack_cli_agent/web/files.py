@@ -1,6 +1,6 @@
-"""프롬프트·지식 파일 읽기와 쓰기.
+"""Read and write prompt and knowledge files.
 
-이름은 브라우저에서 온다 -- root 밖을 가리키는 이름은 전부 거부한다.
+Names come from the browser -- every name pointing outside root is rejected.
 """
 
 from __future__ import annotations

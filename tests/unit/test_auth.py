@@ -1,5 +1,3 @@
-"""권한 계층 — Principal, AccessPolicy, ToolPolicy."""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +43,6 @@ class TestPrincipalFor:
         assert principal.is_direct_message is True
 
     def test_소유자는_일반_채널에서도_OWNER_등급이다(self, tmp_path: Path) -> None:
-        """모델·effort 상향은 채널과 무관해야 한다 — 원본의 is_owner 와 같은 축."""
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("C_PUBLIC", OWNER)
         assert principal.trust is TrustLevel.OWNER
@@ -81,8 +78,6 @@ class TestPrincipalFor:
         assert principal.trust is TrustLevel.GENERAL
 
     def test_controller_user_ids는_접수만_하고_OWNER로_올리지_않는다(self, tmp_path: Path) -> None:
-        """A7. 봇이 말을 거는 것만으로 소유자 권한이 열리면 안 된다. 실행 도구는
-        위임 원장이 정한다 (test_delegation.py)."""
         profile = Profile.from_dict({**MINIMAL_PROFILE, "controller_user_ids": ["U_CTRL"]})
         policy = AccessPolicy(profile, make_channels(tmp_path / "c.json", {}))
         ctrl = policy.principal_for("C1", "U_CTRL")
@@ -117,7 +112,6 @@ class TestFullAuthorityAndMechanism:
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", STRANGER)
         assert policy.may_disclose_mechanism(principal) is True
-        # 구조 공개와 최고권한은 다르다. 최고권한 없이 구조만 연다
         assert policy.is_full_authority(principal) is False
 
     def test_토큰_사용_현황은_최고권한_자리에서만_본다(self, tmp_path: Path) -> None:
@@ -127,13 +121,10 @@ class TestFullAuthorityAndMechanism:
         policy = AccessPolicy(make_profile(), channels)
         mechanism_open_principal = policy.principal_for("C1", OWNER)
         owner_dm_principal = policy.principal_for("D1", OWNER)
-        # 구조공개 채널이라도 DM 이 아니면 사용 현황은 안 본다
         assert policy.may_see_usage(mechanism_open_principal) is False
         assert policy.may_see_usage(owner_dm_principal) is True
 
     def test_채널이_full_authority면_소유자는_DM처럼_최고권한이다(self, tmp_path: Path) -> None:
-        """소유자가 자기 콘솔처럼 쓰는 채널이다. DM 과 같은 축이라 구조공개·
-        사용현황·자기설정까지 열린다. 특정 채널 ID 하드코딩이 아니라 플래그다."""
         channels = make_channels(tmp_path / "c.json", {"C1": {"full_authority": True}})
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", OWNER)
@@ -142,7 +133,6 @@ class TestFullAuthorityAndMechanism:
         assert policy.may_see_usage(principal) is True
 
     def test_full_authority_채널이라도_소유자가_아니면_최고권한이_아니다(self, tmp_path: Path) -> None:
-        """플래그는 소유자(컨트롤러 포함) 에게만 작동한다. 남에게는 아무 효과 없다."""
         channels = make_channels(tmp_path / "c.json", {"C1": {"full_authority": True}})
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", STRANGER)
@@ -150,7 +140,6 @@ class TestFullAuthorityAndMechanism:
         assert policy.may_see_usage(principal) is False
 
     def test_컨트롤러는_full_authority_채널에서도_최고권한이_아니다(self, tmp_path: Path) -> None:
-        """A7: controller_user_ids 는 접수 목록이다. 최고권한은 소유자에게만 간다."""
         profile = Profile.from_dict({**MINIMAL_PROFILE, "controller_user_ids": ["U_CTRL"]})
         channels = make_channels(tmp_path / "c.json", {"C1": {"full_authority": True}})
         policy = AccessPolicy(profile, channels)
@@ -287,22 +276,18 @@ class TestToolPolicy:
         assert tools.tools_for(principal, readonly=True) == "Read,Grep"
 
     def test_읽기전용이_아니면_기본_도구를_그대로_둔다(self, tmp_path: Path) -> None:
-        """거르는 자리는 읽기 전용 턴뿐이다. 일반 턴의 도구를 줄이면 답을 못 한다."""
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("C1", STRANGER)
         tools = ToolPolicy(("Read", "Bash"), self.OWNER_EXTRA)
         assert tools.tools_for(principal) == "Read,Bash"
 
     def test_모르는_도구는_읽기_전용으로_치지_않는다(self, tmp_path: Path) -> None:
-        """MCP 도구처럼 이름만 보고는 판단할 수 없는 것이 들어온다. 허용목록에
-        없으면 뺀다 — 목록을 부정형으로 두면 새 쓰기 도구가 조용히 통과한다."""
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("D1", OWNER)
         tools = ToolPolicy(("Read", "mcp__github__create_pull_request"), self.OWNER_EXTRA)
         assert tools.tools_for(principal, readonly=True) == "Read"
 
     def test_읽기전용_턴에는_스킬을_안_붙인다(self, tmp_path: Path) -> None:
-        """스킬은 무엇이든 실행할 수 있어 읽기 전용 보장을 깬다."""
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("D1", OWNER)
         tools = ToolPolicy(self.BASE, self.OWNER_EXTRA)
@@ -363,10 +348,7 @@ class TestToolPolicy:
 
 
 class Test채널별사용자도구:
-    """채널 설정에 적힌 사용자에게만 도구를 더 붙인다.
-
-    Owners already get owner tools, so this table does not apply to them.
-    """
+    """Owners already get owner tools, so this table does not apply to them."""
 
     def _policy(self, tmp_path: Path) -> AccessPolicy:
         channels = {"C1": {"user_tools": {STRANGER: ["Bash(airflow_ctl.sh:*)"]}}}
@@ -430,15 +412,12 @@ class Test오너전권_채널플래그와_도구이름:
         assert policy.channel_tools_for(principal) == ("Bash", "Edit", "Read")
 
     def test_범위를_좁힌_Bash는_operator_full과_무관하게_나간다(self, tmp_path: Path) -> None:
-        """`Bash(x:*)` 는 OPERATOR_TOOLS 의 원소가 아니다 — 이미 안전한 모양."""
         channels = {"C1": {"user_tools": {STRANGER: ["Bash(airflow_ctl.sh:*)"]}}}
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", channels))
         principal = policy.principal_for("C1", STRANGER)
         assert policy.channel_tools_for(principal) == ("Bash(airflow_ctl.sh:*)",)
 
     def test_트러스티드여도_operator_full이_꺼져있으면_빠진다(self, tmp_path: Path) -> None:
-        """TRUSTED 는 더 신뢰된 사람이지만, 쓰기 도구를 실제로 여는 결정은
-        channel 수준의 operator_full 하나뿐이다 — trust 등급과는 별개 축."""
         channels = {"C1": {"trusted_users": [TRUSTED_USER], "user_tools": {TRUSTED_USER: ["Bash"]}}}
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", channels))
         principal = policy.principal_for("C1", TRUSTED_USER)

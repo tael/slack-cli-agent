@@ -532,7 +532,7 @@ def planner_prompt(
     steps: str = "",
 ) -> str:
     """The instruction placed before the request. The workflow section goes
-    after item 3 and before the [요청] marker, then the intake section (with
+    after item 3 and before the request marker, then the intake section (with
     the source list); absent candidates, an off intake and an off refine leave
     the text exactly as it was. Sources count only with intake."""
     tail = _PLANNER_TAIL
@@ -1179,15 +1179,14 @@ def _drop_finished_ledger(transcript: str) -> None:
 def _write_ledger(transcript: str, raw_steps: Any, request: str) -> str:
     """Write the step ledger from the plan's steps; returns what it did.
     A ledger waiting for approval is kept when the new plan has no steps, so
-    a short "승인" reply does not erase the step it answers."""
+    a short approval reply does not erase the step it answers."""
     module = _steps_module()
     path = module.ledger_path(transcript)
     steps = module.clean_steps(raw_steps)
     current = module.read(path)
     skills = skills_from_env()
-    # 단계 실행은 스킬(browser, vault 등) 단계가 있는 요청에만 쓴다.
     names = {s["name"] for s in skills}
-    # The planner writes "vault, browser" or "browser 스킬" too.
+    # The planner may write several names ("vault, browser") or a name followed by a suffix word.
     uses_skill = any(name in str(step.get("tool") or "") for step in steps for name in names)
     if not steps or not uses_skill:
         if current and module.waiting_approval(current):

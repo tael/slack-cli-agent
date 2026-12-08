@@ -1,4 +1,3 @@
-"""GuardDenyNotifier: 가드 거부 jsonl 꼬리를 읽어 관리채널에 알린다."""
 
 from __future__ import annotations
 

@@ -1,18 +1,18 @@
-"""SOURCE.md·WORKFLOW.md 의 프론트매터 파서.
+"""Frontmatter parser for SOURCE.md and WORKFLOW.md.
 
-yaml 의존을 늘리지 않으려고 이 파일 형식이 쓰는 부분만 받는다.
+To avoid a yaml dependency, it accepts only the parts this file format uses.
 
     ---
-    key: 문자열            # 따옴표는 선택
-    flag: true             # 스칼라는 전부 문자열이다. 불리언 변환은 쓰는 쪽이 한다
-    caps: [a.b, c]         # 인라인 목록
-    more:                  # 블록 목록
+    key: string            # quotes are optional
+    flag: true             # every scalar is a string; the caller converts booleans
+    caps: [a.b, c]         # inline list
+    more:                  # block list
       - x
     ---
-    본문
+    body
 
-그 밖의 형식(중첩 매핑, 여러 줄 문자열, 앵커)은 줄 번호와 함께 거부한다.
-조용히 다르게 읽는 것보다 항목 하나를 거부하는 편이 낫다.
+Anything else (nested mappings, multi-line strings, anchors) is rejected with its
+line number. Rejecting one entry beats silently reading it differently.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ class FrontmatterError(RegistryError):
 
 
 def _scalar(raw: str) -> str:
-    """따옴표를 벗긴 문자열. `health: true` 가 명령 true 일 수 있어 불리언으로 안 바꾼다."""
+    """Unquoted string. `health: true` may be the command true, so it is not turned into a boolean."""
     raw = raw.strip()
     if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
         return raw[1:-1]
@@ -48,7 +48,7 @@ def _inline_list(raw: str, number: int) -> list[str]:
 
 
 def parse_document(text: str) -> tuple[dict[str, Value], str]:
-    """(프론트매터 dict, 본문). 형식이 틀리면 FrontmatterError."""
+    """(frontmatter dict, body). Raises FrontmatterError on a malformed file."""
     lines = text.splitlines()
     if not lines or lines[0].strip() != _FENCE:
         raise FrontmatterError("프론트매터가 없다. 첫 줄이 --- 여야 한다")

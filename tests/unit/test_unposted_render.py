@@ -76,7 +76,6 @@ class Test파이프라인:
         assert calls[1].session_id == "sess-1"
         assert "mermaid_render_and_post" in calls[1].prompt
         assert "channel=C1" in calls[1].prompt
-        # 같은 도구 범위로 다시 돈다. 비소유자 턴이 권한을 더 얻지 않는다.
         assert calls[1].tools == calls[0].tools
         posted = parts["publisher"].posted[-1]["text"]
         assert posted == "도식을 그렸습니다"
@@ -126,7 +125,7 @@ def failing(body: str, tools: list[str], errors: list[str]) -> EngineResponse:
 
 
 class Test실패한_호출:
-    """codex 는 status=failed 인 MCP 호출도 tools 에 넣고 tool_errors 에 다시 적는다."""
+    """codex also puts MCP calls with status=failed into tools and again into tool_errors."""
 
     def test_게시가_거부됐으면_올린_것으로_보지_않는다(self) -> None:
         resp = failing(
@@ -166,7 +165,6 @@ class Test실패한_호출:
 
 
 class Test재실행과_함께_판정:
-    """늦은 추가말 재실행이나 가드 재작성이 돈 턴은 그 호출의 도구까지 함께 본다."""
 
     def test_추가말_재실행이_올렸으면_다시_돌리지_않는다(self) -> None:
         from test_pipeline import Fake늦은추가말

@@ -15,13 +15,12 @@ from slack_cli_agent.observability.state_snapshot import (
 
 
 class FakeSource:
-    """시험용 값 제공자. 필드를 자유롭게 바꿔가며 빌더 동작을 본다."""
 
     def __init__(self) -> None:
         self.inflight = 0
         self.active: list[dict] = []
         self.queued: dict[str, int] = {}
-        # None 은 이 프로세스가 소켓을 못 본다는 뜻이다
+        # None means this process cannot see the socket.
         self.socket_errors: list[float] | None = []
         self.socket_reconnects: list[float] = []
         self.catchup_pending = 0
@@ -58,7 +57,6 @@ class FakeSource:
 
 
 class RaisingSource(FakeSource):
-    """값을 모으는 도중 예외를 낸다."""
 
     def inflight_count(self) -> int:
         raise RuntimeError("값 조회 실패")
@@ -163,15 +161,15 @@ class TestStateSnapshotWriter:
         source = RaisingSource()
         path = tmp_path / "state.json"
         writer = StateSnapshotWriter(path, StateSnapshotBuilder(source))
-        writer.write()  # 예외 없이 끝나야 한다
+        writer.write()
         assert not path.exists()
 
     def test_쓰기_실패해도_예외가_밖으로_안_나간다(self, tmp_path) -> None:
         source = FakeSource()
-        # 존재하지 않는 디렉터리를 대상으로 지정해 쓰기 자체가 실패하게 만든다.
+        # Point at a nonexistent directory so the write itself fails.
         path = tmp_path / "no-such-dir" / "state.json"
         writer = StateSnapshotWriter(path, StateSnapshotBuilder(source))
-        writer.write()  # 예외 없이 끝나야 한다
+        writer.write()
 
 
 class Test측정_불가와_0을_구분한다:
@@ -189,7 +187,7 @@ class Test측정_불가와_0을_구분한다:
         assert snapshot["socket_errors_total"] is None
 
     def test_재연결_이력은_그대로_센다(self) -> None:
-        """재연결은 접수기가 원장에 적어 워커도 셀 수 있다."""
+        """The ingress records reconnects in the ledger so the worker can count them too."""
         source = FakeSource()
         source.socket_errors = None
         source.socket_reconnects = [1_000.0, 1_050.0]

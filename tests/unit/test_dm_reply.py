@@ -1,7 +1,4 @@
-"""비소유자 DM 응대 묶음 (E1-E5, E7, E8).
-
-Non-owner DMs get an isolated, read-only-tools reply instead of silence.
-"""
+"""Non-owner DMs get an isolated, read-only-tools reply instead of silence."""
 
 from __future__ import annotations
 
@@ -91,7 +88,6 @@ class Test격리_응대:
         fields = h.audit[0][1]
         assert fields["dm_kind"] == "조회" and fields["fallback"] is False
         assert fields["question"] == "어제 주문 건수 알려줘" and fields["reply"] == "답입니다"
-        # 요약이 아니라 받은 글과 보낸 답 전문.
         assert len(h.owner) == 1
         assert "<@U1>" in h.owner[0]
         assert "> 어제 주문 건수 알려줘" in h.owner[0] and "> 답입니다" in h.owner[0]
@@ -321,8 +317,8 @@ class Test조립:
         assert tools.access is ToolAccess.ALLOWLIST
         names = set(tools.names)
         assert "mcp__snowflake__run_snowflake_query" in names
-        # 브라우저 도구는 읽기라도 없다. 소유자 로그인 세션의 브라우저를 이동시키고
-        # 화면을 읽는다.
+        # Browser tools are excluded even for reading: they would move the owner's
+        # logged-in browser session and read its screen.
         assert not any("playwright" in name or "browser_" in name for name in names)
         for banned in ("Bash", "Edit", "mcp__notion__*",
                        "mcp__gmail__*", "mcp__snowflake__*", "Read", "Grep", "Glob", "Skill"):
@@ -332,8 +328,8 @@ class Test조립:
     def test_남는_도구가_없으면_전부_금지다(self, tmp_path: Path) -> None:
         app = Application(write_profile(tmp_path), FakeSlackClient(),
                           settings=RuntimeSettings().override({"dm_reply": True}))
-        # 기본 base_tools 는 Read, Grep, Glob 뿐이라 빼고 나면 아무것도 없다.
-        # 빈 목록은 제한이 아니라 무제한이므로 전부 금지여야 한다.
+        # The default base_tools are only Read, Grep, Glob, so removing them leaves
+        # nothing. An empty list means unrestricted, not restricted, so all must be forbidden.
         assert app.dm_turn_tools("U1", "D1").access is ToolAccess.FORBIDDEN
 
 
@@ -347,7 +343,6 @@ class FakeInvoker:
 
 
 class TestDM_턴_요청:
-    """DM 턴이 실제로 만드는 EngineRequest. 경계는 여기서 정해진다."""
 
     def _request(self, tmp_path: Path, which: str = "reply") -> Any:
         app = Test조립()._app(tmp_path, dm_reply=True)
@@ -387,13 +382,13 @@ class TestDM_턴_요청:
         _, request = self._request(tmp_path)
         required = request.requirements
         assert TOOL_AXIS not in required.downgradable_axes
-        # read-only codex 는 파일 읽기를 막지 못한다. 이 요구를 맞추지 못하고,
-        # 완화도 받지 않으므로 실행기가 거부한다.
+        # read-only codex cannot block file reads, so it cannot meet this requirement; the
+        # requirement is not downgradable, so the executor refuses.
         readonly_codex = CodexEngine._capabilities_for_sandbox("read-only")
         unmet = required.unmet(readonly_codex)
         assert TOOL_AXIS in unmet
         assert required.downgraded(unmet) == ()
-        # MCP 도구가 목록에 있는 claude 는 서버 단위 허용 목록을 보장하므로 그대로 돈다.
+        # claude with MCP tools in the list guarantees a server-scoped allowlist, so it runs as is.
         from slack_cli_agent.engine.capability import EngineCapabilities, ToolRestriction
 
         claude = EngineCapabilities(tool_restriction=ToolRestriction.SERVER_SCOPED_ALLOWLIST)

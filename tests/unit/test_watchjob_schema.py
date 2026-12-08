@@ -1,9 +1,7 @@
-"""감시 작업 스키마가 원본 동작에 필요한 값을 전부 담는지 고정한다.
+"""Pins that the watch job schema holds every value the original behavior needs.
 
-W2-C 보고 — 완료 시 감시 표식 리액션을 떼고 완료 표식을 붙이는 동작이 구현
-불가였다. 그 리액션이 붙은 메시지의 ts 를 저장할 컬럼이 없었기 때문이다.
-
-원본 register_watch_job 이 저장하는 항목과 대조해 정한다.
+Without a column for the ts of the message carrying the watch mark reaction,
+removing it and adding the done mark on completion could not be implemented.
 """
 
 from __future__ import annotations
@@ -19,25 +17,23 @@ def 컬럼목록(db) -> set[str]:
 
 class Test감시작업스키마:
     def test_스키마버전이올라간다(self) -> None:
-        """감시 작업 컬럼이 v3 단계로 들어간 것을 고정한다. 그 뒤 단계가 더 붙어도
-        이 시험이 깨지면 안 되므로 전체 버전 수가 아니라 단계 번호를 본다."""
+        """Pins that the watch job columns arrived at step v3. Checks the step number, not
+        the total version count, so later steps do not break this test.
+        """
         assert 3 in [단계[0] for 단계 in MIGRATIONS]
         assert [단계[0] for 단계 in MIGRATIONS] == list(range(1, SCHEMA_VERSION + 1))
 
     def test_리액션대상메시지를저장한다(self, database) -> None:
-        """원본은 감시 표식을 붙인 메시지의 ts 를 들고 있다가 완료 시 바꾼다."""
         assert "msg_ts" in 컬럼목록(database.connect())
 
     def test_확인횟수를저장한다(self, database) -> None:
-        """원본의 checks. 몇 번 확인했는지 모르면 상한을 둘 수 없다."""
+        """Without the number of checks done, no cap can be set."""
         assert "checks" in 컬럼목록(database.connect())
 
     def test_실행권한을저장한다(self, database) -> None:
-        """원본의 is_owner. 확인 작업을 어느 권한으로 실행할지가 등록 시점에 정해진다."""
         assert "trust_level" in 컬럼목록(database.connect())
 
     def test_플러그인이쓸자리가있다(self, database) -> None:
-        """원본의 org_admin 처럼 조직 전용 값은 코어 컬럼으로 올리지 않는다."""
         assert "extra" in 컬럼목록(database.connect())
 
     def test_v2로만든DB도최신으로올라간다(self, tmp_path) -> None:
@@ -58,7 +54,6 @@ class Test감시작업스키마:
         assert db.connect().execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
 
     def test_기존행은기본값으로남는다(self, tmp_path) -> None:
-        """돌고 있는 DB 의 행이 컬럼 추가로 깨지면 안 된다."""
         경로 = tmp_path / "v2rows.db"
         연결 = sqlite3.connect(경로)
         for 단계 in MIGRATIONS[:2]:
@@ -83,9 +78,9 @@ class Test감시작업스키마:
 
 
 class Test실행자리컬럼:
-    """v5 로 올라가는 기존 행이 빈 값으로 남고, 조회가 그 행에서 안 깨지는지 본다.
+    """Existing rows upgraded to v5 stay empty, and lookups must not break on them.
 
-    ALTER TABLE 의 기본값만 보면 실제 행에 무엇이 들어갔는지 모른다 (코덱스 검토).
+    Looking only at the ALTER TABLE default does not show what actually went into real rows.
     """
 
     def _v4에_감시행을_넣는다(self, tmp_path):
@@ -139,8 +134,9 @@ class Test활성감시멱등:
         assert len(q.due(2000.0, 0.0)) == 1
 
     def test_완료된_뒤에는_다시_등록된다(self, database) -> None:
-        """같은 메시지에 새 감시를 다는 것 자체는 막지 않는다. 앞 건이 끝난
-        뒤라면 중복 보고가 안 난다."""
+        """Attaching a new watch to the same message is not blocked per se; once the
+        earlier one is done, no duplicate report results.
+        """
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         q = WatchJobQueue(database, now=lambda: 1000.0)
@@ -152,12 +148,12 @@ class Test활성감시멱등:
         assert len(q.due(2000.0, 0.0)) == 1
 
     def test_표식_대상이_없으면_제약을_안_건다(self, database) -> None:
-        """msg_ts 가 빈 행은 어느 메시지도 안 가리키므로 같은 것으로 볼 수 없다."""
+        """A row with an empty msg_ts points at no message, so rows cannot be treated as the same."""
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         q = WatchJobQueue(database, now=lambda: 1000.0)
-        # 대상이 분명히 다른 두 감시로 둔다. 대상 표시가 없는 평문 감시는 같은
-        # 스레드의 조건 감시로 합쳐지므로 이 시험의 대상이 아니다.
+        # Use two watches with clearly different targets. Plain-text watches with no
+        # target mark merge into the thread's condition watch, which is not under test here.
         가 = "dag_id=ingest_orders_daily 확인"
         나 = "dag_id=billing_export_weekly 확인"
         assert q.enqueue("C1", "111.1", 가) != q.enqueue("C1", "111.1", 나)
@@ -172,8 +168,9 @@ class Test활성감시멱등:
         assert len(q.due(2000.0, 0.0)) == 2
 
     def test_이미_중복이_있는_DB도_올라간다(self, tmp_path) -> None:
-        """운영 DB 에 이미 중복 행이 있으면 제약을 그대로 걸 수 없다. 올리다
-        실패하면 봇이 기동을 못 한다."""
+        """A production DB that already has duplicate rows cannot take the constraint as
+        is; if the upgrade fails the bot cannot start.
+        """
         경로 = tmp_path / "v5.db"
         연결 = sqlite3.connect(경로)
         for 단계 in MIGRATIONS[:5]:
@@ -272,10 +269,9 @@ class Test감시기한컬럼:
 
         q = WatchJobQueue(database, now=lambda: 1000.0)
         q.enqueue("C1", "111.1", "배포 확인", due_at=5000.0)
-        # 등록 후 바로 4000초가 지났지만 기한(5000.0)부터는 아직 100초밖에
-        # 안 지났다 — max_age=500 이어도 포기 대상이 아니다.
+        # Registered, then 4000 seconds pass, but only 100 seconds since the due time
+        # (5000.0), so it is not given up even with max_age=500.
         assert q.expired(now=5100.0, max_age=500.0) == []
-        # 기한부터 600초가 지나면 포기 대상이다.
         assert len(q.expired(now=5600.0, max_age=500.0)) == 1
 
     def test_기한_없는_건은_생성시각부터_나이를_센다(self, database) -> None:
@@ -323,7 +319,7 @@ class Test같은대상_감시_교체:
         assert len(q.due(now=2000.0, min_gap=0.0)) == 2
 
     def test_기한_있는_건과_없는_건은_서로_교체하지_않는다(self, database) -> None:
-        """기한이 붙은 약속은 별개다. 평문 감시가 기한부 감시를 지우면 안 된다."""
+        """A promise with a due time is separate; a plain watch must not delete a timed watch."""
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         q = WatchJobQueue(database, now=lambda: 1000.0)

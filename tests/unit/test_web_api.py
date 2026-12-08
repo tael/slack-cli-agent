@@ -1,8 +1,3 @@
-"""웹 콘솔 API 라우터.
-
-ApiRouter 는 HTTP 서버와 분리돼 있다. 실물 편집기 대신 대역을 주입해 시험한다.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -129,8 +124,6 @@ class Test경로_판정:
 
 
 class Test봇명부:
-    """봇 선택줄이 쓰는 경로. 지표는 봇 하나만 보므로 명부는 따로 낸다."""
-
     def test_모든_봇의_한줄_상태를_낸다(self) -> None:
         rows = [{"name": "asuka", "available": True}, {"name": "rei", "available": False}]
         router = make_router(roster=FakeRoster(rows))
@@ -330,9 +323,6 @@ class Test예외_처리:
 
 
 class Test빈_본문_저장:
-    """빈 프롬프트는 그 봇을 다음 기동에서 죽인다. 사용자 입력 오류이므로
-    500 이 아니라 400 으로 알리고 화면이 그 사유를 보여줄 수 있어야 한다."""
-
     def test_파일_편집기가_거부하면_400과_사유를_낸다(self) -> None:
         class 거부하는편집기:
             def names(self) -> list[str]:
@@ -346,7 +336,7 @@ class Test빈_본문_저장:
 
         router = make_router(
             profiles=FakeProfiles({"mametchi": {"name": "mametchi"}}),
-            prompts={"mametchi": 거부하는편집기()},  # type: ignore[dict-item]  # 계약만 만족하면 된다
+            prompts={"mametchi": 거부하는편집기()},  # type: ignore[dict-item]
         )
         res = router.handle("PUT", "/api/prompt/mametchi/persona", {}, {"text": "   "})
 

@@ -56,7 +56,7 @@ class ChannelNameResolver:
             return cached[0] or channel
         found = self._lookup(channel)
         self._cache[channel] = (found, self._now())
-        # 채널 ID 를 성공으로 캐시하면 잠깐의 rate limit 이 그 채널을 ID 표기로 굳힌다.
+        # Caching the channel ID as a success would pin the ID form after a brief rate limit.
         return found or channel
 
     def _ttl_of(self, name: str) -> float:

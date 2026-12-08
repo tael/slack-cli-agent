@@ -20,9 +20,10 @@ transcript file is one session. Parsing rules:
 Heavy sessions are labelled by a heuristic (first human prompt plus the
 distinct data sources the session touched):
 
-- ``갈래형``: two or more independent branches (parallel-able lookups)
-- ``탐색형``: exploratory, the next lookup depends on the previous result
-- ``단답형``: one or two lookups are enough
+- branching: two or more independent branches (parallel-able lookups)
+- exploratory: the next lookup depends on the previous result
+- short answer: one or two lookups are enough
+  (the tool prints these three labels in Korean)
 
 The label comes with the evidence it was based on, so a person can overrule it.
 """

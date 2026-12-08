@@ -36,7 +36,7 @@ def test_이어진_사슬은_통과한다() -> None:
 
 
 def test_5_Why_절이_없으면_점검하지_않는다() -> None:
-    """기본 postmortem_note.md 형식에는 5 Why 절이 없다. 매번 재작성을 부르면 안 된다."""
+    """The default postmortem_note.md format has no 5 Why section; asking for a rewrite every time is wrong."""
     assert check_five_why("## 원인\n| 원인 | 근거 위치 |\n|---|---|\n| a | b |\n") == []
 
 

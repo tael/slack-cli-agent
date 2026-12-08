@@ -1,17 +1,17 @@
-"""WORKFLOW.md 로더·검증기, 요청 헤더용 렌더, 재개 턴 규칙.
+"""WORKFLOW.md loader and validator, request-header rendering, resume-turn rules.
 
-`workflows/<id>/WORKFLOW.md` 프론트매터
+Front matter of `workflows/<id>/WORKFLOW.md`:
 
-    id            디렉터리 이름과 같아야 한다
-    description   쓸 때와 쓰지 않을 때를 예시 발화와 함께 (한 줄). 의미 분류기가 읽는
-                  입력이므로 발화 길이가 아니라 의미로 갈리게 쓴다
-    capabilities  능력 이름 목록. 소스 레지스트리에 없는 이름이면 그 workflow 거부
-    model         선택
-    effort        선택. low|medium|high|xhigh|max
-    verify        off | standard | strict (완료 검토 강도)
+    id            must equal the directory name
+    description   when to use and when not, with example utterances (one line). Input of the semantic
+                  classifier, so it must differ by meaning, not by utterance length
+    capabilities  capability names; a name missing from the source registry rejects the workflow
+    model         optional
+    effort        optional. low|medium|high|xhigh|max
+    verify        off | standard | strict (completion review strength)
 
-이 모듈은 파이프라인에 연결돼 있지 않다. 연결은 `RuntimeSettings.workflows_enabled`
-가 켜진 뒤 별도 변경으로 한다.
+This module is not wired into the pipeline. Wiring is a separate change, made once
+`RuntimeSettings.workflows_enabled` is on.
 """
 
 from __future__ import annotations
@@ -95,16 +95,16 @@ def parse_workflow(text: str, dir_name: str, path: Path, known_capabilities: fro
 
 @dataclass(frozen=True)
 class WorkflowRegistry:
-    """로드 결과. enabled=False 면 workflow 기능 전체가 꺼진 것이고 reason 이 사유다.
+    """Load result. enabled=False means the whole workflow feature is off and reason says why.
 
-    경보는 호출 측이 낸다. 이 객체는 값만 돌려준다.
+    The caller raises alerts; this object only returns values.
     """
 
     enabled: bool
     reason: str
     workflows: Mapping[str, Workflow]
     rejected: tuple[Rejection, ...]
-    #: 켜진 소스가 하나도 제공하지 않는 능력. 등록은 돼 있으나 지금 쓸 수 없다.
+    #: Capabilities no enabled source provides: registered but unusable now.
     _unavailable: frozenset[str] = frozenset()
 
     def unavailable_capabilities(self, workflow_id: str) -> tuple[str, ...]:
@@ -135,9 +135,9 @@ def load_workflows(workflows_root: Path, sources_root: Path) -> WorkflowRegistry
 
 
 def classification_candidates(registry: WorkflowRegistry) -> dict[str, str]:
-    """계획 호출(guard/plan_start)이 분류할 후보. `{id: description}`.
+    """Candidates for the planning call (guard/plan_start) to classify: `{id: description}`.
 
-    기능이 꺼진 레지스트리는 빈 dict 이고, 빈 dict 면 분류하지 않는다.
+    A disabled registry gives an empty dict, and an empty dict means no classification.
     """
     if not registry.enabled:
         return {}
@@ -145,13 +145,11 @@ def classification_candidates(registry: WorkflowRegistry) -> dict[str, str]:
 
 
 def render_workflow_block(workflow: Workflow) -> str:
-    """요청 헤더(prompt/sections.render_request_header)에 한 덩어리로 붙일 블록.
+    """Block attached whole to the request header (prompt/sections.render_request_header).
 
-    id, 요지 한 줄, 능력, 본문 파일 경로만 담는다. 본문은 싣지 않는다 - 모델이
-    필요할 때 Read 로 연다. 시스템 지침이 아니라 요청 헤더에 두는 이유: claude
-    --resume 은 --append-system-prompt 를 버리므로(session/manager.py) 재개
-    턴에는 시스템 지침 쪽 주입이 가지 않는다. 헤더는 매 턴 사용자 프롬프트 앞에
-    붙는다. 입력이 같으면 출력이 같은 순수 함수다.
+    Holds only id, one-line summary, capabilities and body path; the model opens the body with Read.
+    It goes in the request header, not the system instruction, because claude --resume drops
+    --append-system-prompt (session/manager.py). Pure function.
     """
     summary = " ".join(workflow.description.split())
     if len(summary) > _SUMMARY_LIMIT:
@@ -175,31 +173,20 @@ class ResumeDecision:
 
 
 def resume_decision(registry: WorkflowRegistry, *, opened: str, routed: str) -> ResumeDecision | None:
-    """재개 턴에 적용할 workflow 와 능력. 규칙은 "넓히기만 허용" 이다.
+    """Workflow and capabilities for a resumed turn. The rule is "widen only".
 
-    opened 는 세션을 연 턴의 workflow id, routed 는 이번 턴 라우터가 고른 id
-    (둘 다 없으면 ""). 반환 None 은 적용할 workflow 가 없다는 뜻이다(기능 꺼짐,
-    둘 다 모르는 id).
+    opened is the workflow id of the turn that opened the session, routed the id the router chose this turn
+    (both may be ""). None means no workflow applies (feature off, or both ids unknown).
 
-    - 라우팅 능력이 열린 workflow 능력의 부분집합이면 열린 것을 유지한다
-    - 스레드가 열린 workflow 를 이어받을지(상속)는 workflow 선택 단계의 일이다.
-      이 함수는 선택 결과를 받아 능력만 합친다. 이어받는 호출 측은 routed 를
-      ""(열린 것 유지)로 넘긴다. 발화 길이로 workflow 를 정하지 않는다
-    - 아니면 합집합 능력으로 넓히고 id 는 이번 라우팅 결과로 바꾼다
-    - 좁히는 경우는 없다
+    - routed capabilities a subset of opened ones: keep the opened workflow
+    - otherwise widen to the union of capabilities and take this turn's routed id
+    - never narrow
 
-    "세션을 연 workflow 유지" 가 아니라 넓히기를 고른 근거:
-    1. core/mcp_routing.py 가 재개 턴에 앞서 붙인 서버를 계속 붙이는 것과 같은
-       이유다. 대화 기록의 도구 호출이 가리키는 도구가 허용 목록에서 사라지면
-       이어 가는 맥락이 깨진다. 넓히기만 하면 한 번 허용된 도구는 세션 동안 남는다.
-    2. 짧은 후속 질문("그래서?")은 라우터가 매 턴 다른 workflow 로 판정할 수 있어,
-       따라가면 도구 집합이 턴마다 흔들린다.
-       좁히지 않으므로 흔들림은 넓어지는 방향 한 번뿐이다.
-    3. 단순 유지는 웹 조회로 연 세션에서 개인 자료를 묻는 후속 질문이 도구가 없어
-       실패하거나 새 세션을 강제한다. 넓히기는 그 경우를 통과시킨다.
-    치르는 값: 넓어진 세션은 이후 줄어들지 않아 최소 권한이 약해진다. 세션 TTL
-    (session_ttl_hours)이 끝나면 새로 열린다. 모델·effort 는 이 함수가 다루지
-    않는다 - 재개 세션의 캐시와 맥락을 따라 열린 쪽을 유지하는 것이 호출 측 몫이다.
+    Widening, not keeping the opened workflow, because a tool referenced by earlier tool calls in the
+    transcript must not vanish from the allow list mid-session (same reason as core/mcp_routing.py),
+    and a short follow-up can be routed to a different workflow each turn.
+    Cost: a widened session never shrinks, which weakens least privilege until the session TTL ends.
+    Model and effort are not handled here.
     """
     if not registry.enabled:
         return None

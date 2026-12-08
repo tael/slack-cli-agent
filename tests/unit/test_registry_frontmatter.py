@@ -1,5 +1,3 @@
-"""프론트매터 파서. 외부 yaml 의존 없이 쓰는 최소 형식만 받는다."""
-
 from __future__ import annotations
 
 import pytest

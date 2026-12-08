@@ -51,8 +51,8 @@ UNFURL_ATTACHMENTS = [
 
 
 class Test첨부본문_순수함수:
-    """attachments.py 에 추가한 재구성 함수들 — mametchi fmt()/blocks_text 와
-    같은 판단 기준(펼침 미리보기 vs 경보성 첨부 구분)으로 동작해야 한다."""
+    """Reconstruction helpers added to attachments.py. They must follow the same criteria
+    as mametchi fmt()/blocks_text (expanded previews vs alert-style attachments)."""
 
     def test_언퍼얼_첨부만_링크_미리보기로_잡는다(self) -> None:
         assert is_unfurl_attachment(UNFURL_ATTACHMENTS[0]) is True
@@ -109,7 +109,6 @@ class Test첨부본문_순수함수:
 
 
 class Test메시지_재구성:
-    """reconstruct_message() 가 mametchi fmt() 와 같은 관찰 가능한 모양을 내는가."""
 
     def test_빈_text_알림을_attachments_로_복원한다(self) -> None:
         msg = {"ts": "1799999999.000001", "text": "", "attachments": GRAFANA_ATTACHMENTS}
@@ -168,7 +167,6 @@ class Test메시지_재구성:
 
 
 def _by_method(responses: dict[tuple[str, str], dict]):
-    """(method, token) 으로 응답을 고르는 가짜 호출. 부른 순서를 남긴다."""
     calls: list[tuple[str, str]] = []
 
     def _fn(method: str, params: dict, token: str) -> dict:
@@ -179,9 +177,10 @@ def _by_method(responses: dict[tuple[str, str], dict]):
 
 
 class Test비공개_채널_사용자_세션_경계:
-    """D5 : 봇이 초대되지 않은 비공개 채널은 소유자 턴에서만 사용자 세션으로 읽는다.
-    비소유자 턴에 열면 소유자만 볼 수 있는 대화가 그 사람의 답에 실린다.
-    개인 대화(DM, 그룹 DM)는 어느 턴에서도 열지 않는다."""
+    """Private channels the bot is not invited to are read with the user session on owner
+    turns only. Opening them on a non-owner turn would put conversations only the owner
+    can see into that person's answer. Personal conversations (DM, group DM) are never
+    opened on any turn."""
 
     def _responses(self, channel: dict) -> dict[tuple[str, str], dict]:
         return {
@@ -248,7 +247,7 @@ class Test비공개_채널_사용자_세션_경계:
         assert owner_turn_from({OWNER_TURN_ENV: "true"}) is False
 
     def test_사용자_토큰_호출에는_d_쿠키를_싣는다(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """xoxc 세션 토큰은 d 쿠키 없이 invalid_auth 다. 봇 토큰 호출에는 싣지 않는다."""
+        """An xoxc session token fails with invalid_auth without the d cookie. Do not send it on bot-token calls."""
         import io
         import json as _json
 
@@ -269,8 +268,8 @@ class Test비공개_채널_사용자_세션_경계:
 
 
 class Test조회_토큰_선택:
-    """lookup_message() — 봇 토큰이 막히면 사용자 토큰으로, 그것도 없으면
-    사유를 남기고 물러선다 (gaps.md C40)."""
+    """lookup_message(): if the bot token is blocked, use the user token; if there is
+    none either, give up with a reason."""
 
     def _call(self, responses: dict[str, dict]):
         calls: list[tuple[str, str]] = []
@@ -310,7 +309,7 @@ class Test조회_토큰_선택:
         assert result.ok is False
         assert "not_in_channel" in result.reason
         assert "사용자 토큰" in result.reason
-        assert calls == [("conversations.replies", "봇토큰")]  # 사용자 토큰으로는 재시도 안 함
+        assert calls == [("conversations.replies", "봇토큰")]
 
     def test_채널_보임과_무관한_오류는_사용자_토큰으로_재시도하지_않는다(self) -> None:
         call, calls = self._call({"봇토큰": {"ok": False, "error": "rate_limited"}})
@@ -350,8 +349,8 @@ class Test조회_토큰_선택:
 
         result = lookup_message(_fn, "C1", "1.2", thread_ts="1.1", bot_token="봇토큰")
         assert result.ok is True
-        assert seen["ts"] == "1.1"  # 스레드 부모를 앵커로 conversations.replies 를 부른다
-        assert seen["latest"] == "1.2"  # 찾는 메시지 자체는 latest/oldest 로 고정한다
+        assert seen["ts"] == "1.1"  # anchor on the thread parent for conversations.replies
+        assert seen["latest"] == "1.2"  # pin the target message itself with latest/oldest
         assert seen["oldest"] == "1.2"
 
 
@@ -380,8 +379,8 @@ class Test도구_핸들러:
 
 
 class Test사용자_토큰_자격:
-    """credentials.py 에 추가한 user_token — bot_token/app_token 과 같은
-    우선순위(인자 > 환경변수 > 파일)로 읽혀야 한다 (gaps.md C40)."""
+    """user_token resolves with the same precedence as bot_token/app_token
+    (argument > environment variable > file)."""
 
     def _해석기(self, tmp_path: Path, env: dict | None = None) -> CredentialResolver:
         return CredentialResolver(
@@ -409,8 +408,8 @@ class Test사용자_토큰_자격:
 
 
 class Test링크된스레드_attachments_폴백:
-    """C39 — 실시간 조회가 실패한 링크는 이벤트에 이미 실려 온 언퍼얼
-    attachments 로 본문을 복원한다 (봇 미초대 비공개 채널 링크 공유 사례)."""
+    """A link whose live lookup failed rebuilds the body from the unfurl attachments the
+    event already carried (a link shared from a private channel the bot was not invited to)."""
 
     MSG_LINK = "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049"
 

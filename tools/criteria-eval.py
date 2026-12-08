@@ -1,11 +1,12 @@
-"""소유자 평가기준 10가지로 봇 답을 사후 평가한다 (턴 밖, 응답 지연 없음).
+"""Evaluates bot answers after the fact against the owner's ten criteria (outside the turn, no response delay).
 
-    ~/.<봇>/venv/bin/python tools/criteria-eval.py <봇> label   # score the evaluator on the answer set
-    ~/.<봇>/venv/bin/python tools/criteria-eval.py <봇> hourly  # rate the last hour; no model call if no answers
+    ~/.<bot>/venv/bin/python tools/criteria-eval.py <bot> label   # score the evaluator on the answer set
+    ~/.<bot>/venv/bin/python tools/criteria-eval.py <bot> hourly  # rate the last hour; no model call if no answers
 
-기준 원문은 아스카 메모리 owner-evaluation-criteria.md 다. 코드로 판정하는 기준(1 남김,
-3 푸시 주장, 7 소요 시간, 10 형식)과 모델로 판정하는 기준(1, 2, 4, 5, 6, 8, 9)을 합친다.
-결과는 <상태 디렉터리>/criteria_eval/ 아래 json 과 state.db reviews(kind=criteria)에 남긴다.
+The criteria text lives in the Asuka memory owner-evaluation-criteria.md. Combines the
+criteria judged by code (1 leftover, 3 push claim, 7 elapsed time, 10 format) and those
+judged by model (1, 2, 4, 5, 6, 8, 9). Results go to json under <state dir>/criteria_eval/
+and to state.db reviews (kind=criteria).
 """
 
 from __future__ import annotations

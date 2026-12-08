@@ -1,5 +1,3 @@
-"""요청 맥락과 조회 결과 타입."""
-
 from __future__ import annotations
 
 import pytest
@@ -41,8 +39,6 @@ class TestRequestContext:
         assert RequestContext.from_json(original.to_json()) == original
 
     def test_언퍼얼_첨부도_JSON_왕복에서_튜플로_살아남는다(self) -> None:
-        """링크 미리보기 첨부(C39 폴백용)는 ingress 가 큐에 적재할 때 함께 직렬화돼
-        worker 의 파이프라인까지 가야 한다. files 와 같은 방식으로 튜플 복원한다."""
         original = ctx(unfurl_attachments=({"from_url": "https://x", "text": "본문"},))
         restored = RequestContext.from_json(original.to_json())
         assert restored == original

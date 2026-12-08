@@ -215,7 +215,7 @@ class BotMentionGuard(OutputGuard):
 
     def _requested(self, user_id: str, request_text: str) -> bool:
         """Same reading as AddresseeGuard._requested, plus the display name:
-        "구치파치 불러 줘" names the bot without its markup."""
+        a request naming the bot in plain text, without its markup, counts too."""
         if not request_text:
             return False
         text = CODE_SPANS.sub("", request_text)

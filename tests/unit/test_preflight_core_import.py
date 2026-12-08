@@ -1,10 +1,8 @@
-"""코어 모듈 import 실패를 기동 게이트에서 막는다.
+"""Block core module import failures at the startup gate.
 
-worker 와 ingress 는 사전 점검을 통과한 뒤에야 `core.application` 을 늦게
-import 한다. 사전 점검이 그 import 를 시도하지 않으면 깨진 코어가 "기동
-가능" 으로 통과하고, 그 뒤 ImportError 가 종료코드 1 로 나가 launchd 가
-10초마다 재기동한다. 설정 오류 종료코드(78)로 나가야 run.sh 가 차단 표식을
-남기고 재기동이 멈춘다.
+worker and ingress import `core.application` late, only after preflight passes. If preflight does not try that import,
+a broken core passes as startable and the ImportError exits with code 1, so launchd restarts every 10 seconds. It must
+exit with the config-error code (78) so run.sh leaves a block marker and restarts stop.
 """
 
 from __future__ import annotations
@@ -49,7 +47,7 @@ def _import_check(suite: PreflightSuite):
 
 
 def test_표준_점검이_코어_import_실패를_기동_불가로_잡는다(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # sys.modules 의 None 은 그 이름의 import 를 ImportError 로 만든다.
+    # A None in sys.modules makes importing that name raise ImportError.
     monkeypatch.setitem(sys.modules, CORE_MODULE, None)
     report = PreflightSuite().run(make_profile(tmp_path))
 
@@ -104,15 +102,14 @@ def test_worker_게이트가_코어_import_실패에_78로_끝난다(tmp_path: P
 def test_표준_점검이_슬랙_SDK_부재를_기동_불가로_잡는다(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
-    # core.application 은 slack_sdk 를 from_profile 안에서, ingress 는
-    # socket_mode 를 _socket_mode_connect 안에서 늦게 import 한다. 코어 모듈
-    # import 만으로는 SDK 부재가 드러나지 않는다.
-    import slack_cli_agent.core.application  # noqa: F401 - 이미 import 된 상태를 재현한다
+    # core.application imports slack_sdk late, inside from_profile, and ingress imports socket_mode late, inside
+    # _socket_mode_connect. Importing the core module alone does not reveal a missing SDK.
+    import slack_cli_agent.core.application  # noqa: F401 - reproduces the already-imported state
 
     monkeypatch.setitem(sys.modules, missing, None)
     report = PreflightSuite().run(make_profile(tmp_path))
 
-    # tmp_path 에 모듈 이름이 섞일 수 있어 코어 import 점검 결과로만 판정한다.
+    # tmp_path may contain module names, so judge only by the core import check result.
     hits = [
         r
         for r in report.fatal_failures()

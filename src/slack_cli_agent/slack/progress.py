@@ -2,8 +2,8 @@
 
 Four implementations, picked at runtime rather than by config:
 
-- SlackAgentStatusProgressSink turns on Slack's agent status ("<앱> 앱이
-  작업 중") and off again. Nothing is posted to the thread. This is what
+- SlackAgentStatusProgressSink turns on Slack's agent status (a "<app> is working"
+  line) and off again. Nothing is posted to the thread. This is what
   the bot uses first.
 - SlackTaskCardProgressSink posts a task_card block and rewrites it with
   chat.update. The card carries the current step as its title and the
@@ -22,7 +22,7 @@ between showing progress and showing nothing.
 
 The fallback's placeholder is deleted when the request finishes, so the
 thread ends up holding the answer alone. A failed delete leaves the last
-step line visible, which is why the lines read as steps ("파일 읽는 중")
+step line visible, which is why the lines read as steps
 rather than as an answer.
 """
 
@@ -197,7 +197,7 @@ class SlackTaskCardProgressSink:
 
 
 class SlackAgentStatusProgressSink:
-    """One request's progress shown as Slack's agent status, "<앱> 앱이 작업 중".
+    """One request's progress shown as Slack's agent status.
 
     Puts nothing in the thread: agents.sessions.setStatus turns on the
     status line Slack draws under the thread and turns it off again, so
@@ -375,8 +375,8 @@ class FallbackProgressSink:
             action(self._sink)
             return
         except Exception as exc:
-            # 고쳐 쓰기까지 실패한 것은 표시가 아니라 슬랙 쪽 문제다.
-            # ProgressSession 이 삼키므로 요청은 그대로 답한다.
+            # A failure to rewrite is a Slack-side problem, not a display one. ProgressSession swallows it, so the
+            # request still answers.
             if not self._streaming:
                 raise
             log.info("진행 스트리밍 실패, 고쳐 쓰기로 전환 : %s", exc)

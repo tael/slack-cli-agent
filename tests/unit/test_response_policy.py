@@ -1,5 +1,3 @@
-"""ResponsePolicy: 이름을 안 부른 스레드 답글에 나설지 판정한다."""
-
 from __future__ import annotations
 
 import pytest
@@ -48,7 +46,6 @@ class TestAnswersTopLevel:
         assert policy.answers_top_level(채널()) is False
 
     def test_answer_unaddressed만_켜도_최상위글은_안_연다(self, policy: ResponsePolicy) -> None:
-        # 두 키는 독립이다. 스레드 답글만 여는 answer_unaddressed 로는 최상위글이 안 열린다.
         assert policy.answers_top_level(채널(answer_unaddressed=True)) is False
 
     def test_answer_top_level이_켜져_있으면_대상이다(self, policy: ResponsePolicy) -> None:
@@ -69,7 +66,6 @@ class TestAnswers:
         assert policy.answers(채널(answer_unaddressed=True), "감사합니다", state) is False
 
     def test_봇이_되물은_뒤의_짧은_답은_받는다(self, policy: ResponsePolicy) -> None:
-        """되물음에 대한 'ㅇㅇ' 는 감탄사가 아니라 승인이다."""
         state = ThreadState(joined=True, bot_asked=True)
         assert policy.answers(채널(answer_unaddressed=True), "ㅇㅇ", state) is True
 
@@ -121,7 +117,6 @@ class TestAddressedToOther:
     def test_되물은_직후여도_다른_봇을_부르면_안_받는다(
         self, policy: ResponsePolicy
     ) -> None:
-        """quiet 과 bot_asked 보다 수신자 판정이 앞선다."""
         state = ThreadState(joined=True, bot_asked=True)
         for level in ("quiet", "normal", "active"):
             conf = 채널(answer_unaddressed=True, chat=level)
@@ -134,8 +129,6 @@ class TestAddressedToOther:
 
 
 class TestChatLevel:
-    """말수 설정이 판정 자체를 바꾼다. 지금까지는 프롬프트 문구에만 쓰였다."""
-
     def test_quiet은_되물은_답만_받는다(self, policy: ResponsePolicy) -> None:
         conf = 채널(answer_unaddressed=True, chat="quiet")
         용건 = ThreadState(joined=True, bot_asked=False)
@@ -154,7 +147,6 @@ class TestChatLevel:
         assert policy.answers(conf, "감사합니다", state) is False
 
     def test_말수를_안_정한_채널은_normal과_같다(self, policy: ResponsePolicy) -> None:
-        """기본값이 바뀌면 기존 채널의 응답 빈도가 조용히 달라진다."""
         state = ThreadState(joined=False, bot_asked=False)
         assert policy.answers(채널(answer_unaddressed=True), "이거 해줘", state) is False
         assert (

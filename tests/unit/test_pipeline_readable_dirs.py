@@ -1,8 +1,8 @@
-"""읽기 허용 경로가 요청까지 전달되는지 본다.
+"""Readable directories reach the request.
 
-허용 도구 목록과 같은 자리에서 readable_dirs 도 비어 있었다. claude 는
---add-dir 로, codex·gemini 는 시스템 지침 문장으로 이 값을 받으므로, 비면
-작업 디렉터리 밖의 페르소나·프롬프트 파일을 못 읽는다.
+readable_dirs was empty at the same spot as the allowed tool list. claude receives it
+as --add-dir and codex and gemini as a system instruction sentence, so when empty,
+persona and prompt files outside the working directory cannot be read.
 """
 
 from __future__ import annotations
@@ -30,8 +30,9 @@ def test_설정이_없으면_비어_있다() -> None:
 
 
 def test_Application이_상태_경로를_파이프라인에_넘긴다(tmp_path) -> None:
-    """부품을 만든 것과 조립에 연결한 것은 다르다. 리뷰 엔진은 이 값을 넘기는데
-    본 파이프라인은 안 넘겼다."""
+    """Building a part differs from wiring it into the assembly. The review engine passes
+    this value but the main pipeline did not.
+    """
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.core.application import Application

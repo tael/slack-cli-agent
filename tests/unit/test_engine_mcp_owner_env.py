@@ -46,14 +46,13 @@ class TestOwnerEnvSpec:
         }
 
     def test_비소유자_턴이면_변수를_뺀다(self) -> None:
-        # 빈 값이 아니라 아예 빼서 서버가 미설정(가드 작동)을 기본으로 읽게 한다.
+        # Omit the variable instead of setting it empty, so the server reads unset (guard active) as the default.
         assert self._spec().turn_env_for(can_act=True, is_owner=False) == {}
 
     def test_기본값은_비소유자다(self) -> None:
         assert self._spec().turn_env_for(can_act=True) == {}
 
     def test_소유자_게이트는_쓰기여부와_독립이다(self) -> None:
-        # 읽기 턴(can_act=False)이라도 소유자면 가드를 푼다.
         assert self._spec().turn_env_for(can_act=False, is_owner=True) == {
             _소유자변수: "1"
         }
@@ -76,11 +75,9 @@ class TestOwnerEnvSpec:
                 },
             },
         )
-        # 소유자 행동 턴: 세 축이 모두 열린다.
         assert spec.turn_env_for(
             can_act=True, is_owner=True, turn_context={"channel": "C1"}
         ) == {"WRITE": "1", "ANY": "1", "CH": "C1"}
-        # 비소유자 읽기 턴: 게이트 둘은 빠지고 채널만 남는다.
         assert spec.turn_env_for(
             can_act=False, is_owner=False, turn_context={"channel": "C1"}
         ) == {"CH": "C1"}
@@ -102,8 +99,8 @@ def _command(engine_type: str, trust: TrustLevel, workdir: Path) -> str:
         prompt="프롬프트", system_prompt="지침",
         session_id="11111111-1111-1111-1111-111111111111", resume=False,
         model="m", effort="medium", workdir=workdir,
-        # 서버 이름이 허용목록에 있어야 claude 가 붙인다. 조회로
-        # 묶어 두어 읽기 턴 성격은 그대로다.
+        # claude attaches a server only if its name is in the allowlist. Declaring it as a
+        # lookup keeps the read-turn character.
         tools=ToolSelection(
             access=ToolAccess.ALLOWLIST, names=("Read", "Grep", "mcp__mermaid__render"),
             lookups=frozenset({"mcp__mermaid__render"}),

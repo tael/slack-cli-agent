@@ -1,8 +1,8 @@
-"""웹 콘솔 API 라우팅. HTTP 서버와 분리해 소켓 없이 시험한다.
+"""Web console API routing. Kept apart from the HTTP server so it is tested without a socket.
 
-경로 존재·타입 검증은 이 계층이 직접 한다. 주입된 편집기·수집기가 예외를
-내면 그 원인을 알 수 없으므로 전부 500 으로 옮긴다 -- 이 파일이 문서화한
-404/400 판정만 명시적으로 앞서 걸러낸다.
+This layer checks path existence and types itself. An exception from an injected
+editor or collector has an unknown cause, so all of them become 500; only the
+404/400 judgments documented in this file are filtered out explicitly first.
 """
 
 from __future__ import annotations
@@ -115,7 +115,7 @@ class ApiRouter:
             return _NOT_FOUND
         try:
             return self._dispatch(method, segments, query, body)
-        except Exception as exc:  # noqa: BLE001 - 핸들러 예외를 밖으로 내지 않는다
+        except Exception as exc:  # noqa: BLE001
             return ApiResponse(500, {"error": f"{type(exc).__name__}: {exc}"})
 
     @staticmethod

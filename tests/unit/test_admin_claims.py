@@ -33,14 +33,14 @@ class Test먼저_집은_쪽만_실행한다:
         assert claims.claim("C1", "1.2", owner="worker") is True
 
     def test_끝난_뒤에도_다시_안_집힌다(self, 점유) -> None:
-        """완료 기록이 사라지면 캐치업이 같은 명령을 다시 실행한다."""
+        """If the completion record vanishes, catch-up reruns the same command."""
         claims, _ = 점유
         claims.claim("C1", "1.1", owner="ingress")
         claims.finish("C1", "1.1", owner="ingress", ok=True)
         assert claims.claim("C1", "1.1", owner="worker") is False
 
     def test_실패한_뒤에도_다시_안_집힌다(self, 점유) -> None:
-        """명령 일부가 이미 실행됐을 수 있어 재시도가 더 위험하다."""
+        """Part of the command may already have run, so retrying is riskier."""
         claims, _ = 점유
         claims.claim("C1", "1.1", owner="ingress")
         claims.finish("C1", "1.1", owner="ingress", ok=False, failure="터짐")
@@ -48,8 +48,8 @@ class Test먼저_집은_쪽만_실행한다:
 
 
 class Test점유한_프로세스가_죽으면_회수한다:
-    """RUNNING 인 채로 남으면 캐치업이 매번 그 메시지를 찾는데 점유에 막혀
-    아무도 실행하지 않고 표식도 안 남는다."""
+    """Left as RUNNING, catch-up finds the message every time but the claim blocks it:
+    nobody runs it and no marker is left."""
 
     def test_임계를_넘긴_것만_회수한다(self, 점유) -> None:
         claims, 시각 = 점유
@@ -80,8 +80,8 @@ class Test점유한_프로세스가_죽으면_회수한다:
 
 
 class Test종료는_점유한_쪽만_한다:
-    """회수된 뒤에도 원래 프로세스가 무조건 DONE 으로 덮으면 회수가 아무
-    효과가 없다. 정상 실행과 회수 결과가 경쟁한다 (코덱스 리뷰)."""
+    """If the original process overwrites with DONE unconditionally even after a
+    reclaim, the reclaim has no effect: the normal run and the reclaim result race."""
 
     def test_점유한_쪽이_닫으면_참이다(self, 점유) -> None:
         claims, _ = 점유
@@ -104,7 +104,7 @@ class Test종료는_점유한_쪽만_한다:
 
 
 class Test오래된_기록을_지운다:
-    """캐치업 창보다 짧게 지우면 그 사이 명령이 다시 실행된다."""
+    """Pruning younger than the catch-up window reruns the command in between."""
 
     def test_임계보다_오래된_완료를_지운다(self, 점유) -> None:
         claims, 시각 = 점유
@@ -122,8 +122,8 @@ class Test오래된_기록을_지운다:
         assert claims.purge(시각[0] - 500.0, failures_before=시각[0] - 500.0) == 0
 
     def test_실패는_완료보다_오래_남긴다(self, 점유) -> None:
-        """실패 표식(x)은 캐치업 대상이라 계속 다시 발견된다. 이 행이
-        사라지면 그때 명령이 다시 실행된다 (코덱스 리뷰)."""
+        """A failure marker (x) is a catch-up target and keeps being rediscovered.
+        If this row disappears, the command reruns."""
         claims, 시각 = 점유
         claims.claim("C1", "1.1", owner="ingress")
         claims.finish("C1", "1.1", owner="ingress", ok=False, failure="터짐")
@@ -132,8 +132,8 @@ class Test오래된_기록을_지운다:
         assert claims.state("C1", "1.1") is ClaimState.FAILED
 
     def test_실패도_충분히_지나면_지운다(self, 점유) -> None:
-        """안 지우면 원장이 무한히 커진다. 캐치업 최대 창 밖으로 나간 뒤에는
-        그 메시지가 다시 안 잡히므로 지워도 된다 (코덱스 리뷰)."""
+        """Without pruning the ledger grows without bound. Past the maximum catch-up
+        window the message is never picked up again, so pruning is safe."""
         claims, 시각 = 점유
         claims.claim("C1", "1.1", owner="ingress")
         claims.finish("C1", "1.1", owner="ingress", ok=False, failure="터짐")

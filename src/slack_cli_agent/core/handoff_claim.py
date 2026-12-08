@@ -14,7 +14,7 @@ from collections.abc import Iterable
 
 #: A bot name followed within 20 characters by a handoff verb.
 HANDOFF_CLAIM = re.compile(r"(마메치|데이전트|구치파치|봇)[^\n]{0,20}(넘겼|맡겼|위임했|전달했)")
-#: "넘기지 않았", "않았음", "못했", "안 넘겼" ... the sentence denies the handoff.
+#: A sentence containing any of these denies the handoff.
 _NEGATION = re.compile(r"않|못\s?했|안\s?(넘|맡|위임|전달)")
 _SENTENCE_SPLIT = re.compile(r"[.!?。\n]+")
 SLACK_PERMALINK = "slack.com/archives"

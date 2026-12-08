@@ -776,37 +776,33 @@ class Engine(ABC):
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None: ...
 
     def detect_model_outage(self, stdout: str, stderr: str = "") -> bool:
-        """이 엔진의 실패가 모델 하나의 일시 장애인지 본다.
+        """True means the same turn may be rerun on another model within this engine.
 
-        True 면 같은 엔진 안에서 다른 모델로 같은 턴을 다시 돌릴 근거가 된다.
-        모델 폴백을 가진 엔진(코덱스)만 이 상태가 있다 - 기본은 아니다(False).
-        계정 단위 벽(크레딧 소진, 사용 한도)은 모델을 바꿔도 같으므로 여기
-        해당하지 않는다. 그런 것까지 모델 장애로 세면 같은 벽에 한 번 더 부딪친다.
+        Only engines with model fallback (codex) have this state; the default is False.
+        Account-level walls (credits exhausted, usage limit) are not model outages:
+        another model hits the same wall.
         """
         return False
 
     def tools_already_ran(self, stdout: str) -> bool:
-        """이 실패 출력에 도구 실행 흔적이 있으면 True. 폴백 재시도 금지 신호다.
+        """True when this failure output shows tools already ran: a fallback retry must not happen.
 
-        도구가 이미 돈 턴을 다른 모델로 다시 돌리면 같은 쓰기가 두 번 난다.
-        출력 형식을 모르는 엔진은 보수적으로 True 를 내 재시도를 막는다. 모델
-        폴백이 없는 엔진은 어차피 detect_model_outage 가 False 라 쓰이지 않는다.
+        Rerunning a turn whose tools already ran would repeat the same writes. An engine
+        that does not know its output format returns True to block the retry.
         """
         return True
 
     def detect_auth_failure(self, response: EngineResponse) -> str | None:
-        """이 엔진의 로그인이 풀려 사람이 다시 로그인해야 하는 실패인지 본다.
+        """Returns a one-line human-facing message when this engine's login lapsed and a person must log in again.
 
-        사용량 한도와 계기는 다르지만 폴백 쪽에서 보면 같다 - 1차가 이 상태면
-        이 요청도 다음 요청도 전부 실패하므로 2차로 넘겨야 한다. 시간이 지나면
-        풀리는 실패(네트워크 오류, 타임아웃, 일시적 5xx)는 여기 해당하지
-        않는다. 그런 것까지 계기로 삼으면 한 번 끊긴 것으로 엔진이 바뀐다.
+        From the fallback's view this is like a usage limit: the primary will fail every
+        request from now on, so hand over to the secondary. Failures that clear with time
+        (network error, timeout, transient 5xx) are not auth failures; counting them
+        would switch engines after one blip.
 
-        돌려주는 값은 사람에게 보일 한 줄이다. None 은 인증 실패가 아니라는
-        뜻이고, 문구를 아직 확보하지 못한 엔진도 None 을 낸다.
-
-        판정은 여기 한 자리에 둔다. 엔진이 대는 것은 자기 CLI 가 내는 문구와
-        다시 로그인하는 법뿐이다 - 엔진마다 따로 구현하면 한쪽만 고쳐 어긋난다.
+        None means not an auth failure, or the engine has no known wording yet.
+        The decision lives here once; an engine only supplies its CLI's wording and the
+        re-login steps, since per-engine implementations would drift apart.
         """
         # Filtered by failure, judged by wording: the failure reason differs per
         # engine, since gemini emits a non-JSON line and lands on bad_json.
@@ -833,18 +829,17 @@ class Engine(ABC):
     AUTH_FAILURE_API_STATUS: ClassVar[int | None] = None
 
     def _api_error_status(self, response: EngineResponse) -> int | None:
-        """CLI 자신의 API 오류 상태 코드. 담는 자리는 엔진이 정한다."""
         raw = response.raw if isinstance(response.raw, Mapping) else {}
         value = raw.get("api_error_status")
         return value if isinstance(value, int) and not isinstance(value, bool) else None
 
     @staticmethod
     def _failure_text(response: EngineResponse) -> str:
-        """CLI 가 낸 원문만 본다.
+        """Looks only at the text the CLI itself emitted.
 
-        담기는 자리가 엔진마다 다르다 - codex 는 stderr, claude 의 is_error 는
-        result, gemini 는 error 다. body 는 보지 않는다: 사람이 쓴 말이 섞여,
-        인증 문구를 물어본 턴이 다른 이유로 실패하면 그것만으로 엔진이 바뀐다.
+        Where it lands differs per engine: codex stderr, claude result when is_error,
+        gemini error. body is not read: it mixes in human-written text, so a turn that
+        merely asks about login wording would switch engines on an unrelated failure.
         """
         raw = response.raw if isinstance(response.raw, Mapping) else {}
         return "\n".join(str(raw.get(key) or "") for key in ("stderr", "stdout", "result", "error"))
@@ -874,7 +869,7 @@ class Engine(ABC):
         """This request's actual guarantee. Default: the class declaration."""
         return self.capabilities
 
-    def prepare(self, request: EngineRequest) -> None:  # noqa: B027 — 기본이 아무것도 안 하는 것이다. 추상으로 두면 필요 없는 엔진까지 빈 정의를 쓰게 된다
+    def prepare(self, request: EngineRequest) -> None:  # noqa: B027 - the default is a no-op; making it abstract would force empty definitions on engines that do not need it
         """Side effects the engine needs before running, e.g. writing its
         own config file. Separate from build_command() so building a
         command stays free of filesystem writes. Default: nothing."""

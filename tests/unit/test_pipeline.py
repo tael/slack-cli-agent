@@ -3306,7 +3306,7 @@ class Test라우터_shadow_기록:
 
 
 class Test종결답:
-    """A reply whose first line starts with "종결" closes the thread."""
+    """A reply whose first line starts with the closing keyword closes the thread."""
 
     def test_종결답이면_감시와_승인대기를_해제한다(self, tmp_path: Path) -> None:
         큐 = Fake감시큐()
@@ -3353,7 +3353,6 @@ class Test종결답:
 
 
 class Test차단도구셀프해소훅:
-    """_report_blocked_tools: 턴이 끝나면 세션·채널·시각을 콜백에 넘긴다."""
 
     def test_세션이_있으면_콜백을_부른다(self, tmp_path: Path) -> None:
         calls: list[tuple] = []

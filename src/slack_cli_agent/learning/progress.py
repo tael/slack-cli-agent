@@ -36,7 +36,7 @@ class FailureKind(StrEnum):
     def waits_for_approval(self) -> bool:
         """Whether this clears by itself once someone acts, rather than by retrying.
 
-        재시도 횟수를 깎으면 그 채널이 사람 손이 닿기 전에 포기된다.
+        Counting down retries would give the channel up before a person could act.
         """
         return self in (FailureKind.USAGE_LIMIT, FailureKind.AUTH_FAILURE)
 

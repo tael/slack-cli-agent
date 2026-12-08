@@ -101,7 +101,7 @@ class TestGracefulShutdown:
 
         def fake_sleep(sec):
             sleep_calls.append(sec)
-            # 두 번째, 네 번째 대기에서 각각 하나씩 끝난다고 가정한다.
+            # Assume one waiter finishes on the 2nd wait and one on the 4th.
             if len(sleep_calls) == 2:
                 counter.leave()
             if len(sleep_calls) == 4:
@@ -194,13 +194,11 @@ class TestGracefulShutdown:
         shutdown.register(signals=(15, 2))
         assert set(registered.keys()) == {15, 2}
 
-        # 등록된 핸들러를 실제로 불러도 종료 절차가 시작돼야 한다.
         registered[15](15, None)
         assert shutdown.is_shutting_down is True
 
     def test_register는_실제_signal_signal을_기본으로_쓰지_않도록_주입해야한다(self):
-        # signal_register 를 안 주면 signal.signal 이 기본값이 되므로,
-        # 이 시험은 반드시 주입해서 실제 프로세스 신호를 안 건드린다.
+        # signal_register defaults to signal.signal; inject it so real process signals are untouched.
         calls = []
         shutdown = GracefulShutdown(
             InflightCounter(),
@@ -228,5 +226,5 @@ class TestGracefulShutdown:
             grace_sec=5,
             sleep_fn=lambda sec: None,
         )
-        shutdown.trigger()  # 예외가 나지 않아야 한다
+        shutdown.trigger()
         assert shutdown.is_shutting_down is True

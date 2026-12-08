@@ -1,5 +1,6 @@
-"""A14 : 모델별 토큰·비용 집계. 감사 행의 모델별 표는 세션 누적이라 행마다
-직전 행과의 차이를 그 행의 사용량으로 본다."""
+"""Per-model token and cost totals. The audit row's per-model table is cumulative
+per session, so each row's usage is its difference from the previous row.
+"""
 
 from __future__ import annotations
 
@@ -54,7 +55,7 @@ class Test세션_누적값의_차이:
         assert spends[1].by_model["m"]["output_tokens"] == 100
 
     def test_차이가_이번_실행_출력보다_작으면_누적이_아니다(self) -> None:
-        """CLI 가 세션 계수를 복원하지 못한 경우. 차이를 쓰면 과소 집계다."""
+        """When the CLI failed to restore session counters, using the difference undercounts."""
         spends = row_spends([
             행(1, "s", {"m": (1000, 1.0)}),
             행(2, "s", {"m": (1200, 1.2)}, run_output=1200),

@@ -174,7 +174,6 @@ class Test인자_생성:
         assert "--agents" not in engine.build_command(_request(tmp_path, tools))
 
     def test_agents_가_없는_프로필은_명령이_그대로다(self, tmp_path: Path) -> None:
-        """키를 더한 뒤에도 정의 없는 프로필의 명령은 한 글자도 바뀌지 않는다."""
         plain = ClaudeEngine(_profile(agents=False), RuntimeSettings())
         with_agents = ClaudeEngine(_profile(agents={"lookup": LOOKUP}), RuntimeSettings())
         req = _request(tmp_path, OWNER_TOOLS)

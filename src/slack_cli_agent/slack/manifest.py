@@ -24,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
-#: `__NAME__` 같은 템플릿 자리. 치환 후에도 남아 있으면 오류다.
+#: Template slot such as `__NAME__`; one left after substitution is an error.
 _PLACEHOLDER_RE = re.compile(r"__[A-Z_]+__")
 
 

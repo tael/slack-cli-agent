@@ -13,27 +13,27 @@ def gate() -> ResponseGate:
 
 
 class TestWorthAnswering:
-    """Judged by vocabulary, not length: short imperatives like "올려" must still be answered."""
+    """Judged by vocabulary, not length: short imperatives must still be answered."""
 
     @pytest.mark.parametrize(
         "text,bot_asked,expected",
         [
-            # 맞장구 어휘만으로 이뤄진 말은 답이 아니다.
+            # Words made only of backchannel vocabulary are not an answer.
             ("네넵", False, False),
             ("음", False, False),
-            # 이모지·문장부호만 남으면 답이 아니다.
+            # Only emoji or punctuation left: not an answer.
             ("😊", False, False),
             ("ㅋㅋㅋ", False, False),
-            # 짧은 한국어 지시문은 답변 대상이다 — 길이로 거르지 않는다.
+            # Short Korean imperatives are answerable; length is not a filter.
             ("올려", False, True),
-            # 물음표가 있는 되물음은 봇이 안 물어도 답변 대상이다.
+            # A question with a question mark is answerable even if the bot did not ask.
             ("배포해도 될까요?", False, True),
-            # 맺음 인사는 물음표가 없으면 답이 아니다.
+            # Closing pleasantries without a question mark are not an answer.
             ("잘 부탁드립니다", False, False),
             ("잘 부탁드립니다 감사합니다", False, False),
-            # 괄호로 감싼 혼잣말은 봇이 되물은 자리라도 답이 아니다.
+            # A parenthesized aside is not an answer even where the bot asked.
             ("(하품)", True, False),
-            # 봇이 되물은 자리에서는 짧아도, 이모지·자모만 있어도 답이다.
+            # Where the bot asked, even short text or only emoji/jamo is an answer.
             (":+1:", True, True),
             ("이거", True, True),
             ("네", True, True),
@@ -49,18 +49,18 @@ class TestWorthAnswering:
         assert gate.worth_answering(None) is False  # type: ignore[arg-type]
 
     def test_mutter_only_beats_bot_asked(self, gate: ResponseGate) -> None:
-        """괄호 혼잣말 판정이 되물음 판정보다 먼저 걸린다."""
+        """The parenthesized-aside check runs before the asked-back check."""
         assert gate.worth_answering("(딴생각)", bot_asked=True) is False
 
 
 class TestAskedBack:
-    """봇이 되물었는지 판정한다. 걸린 시간 줄은 판정 전에 걷어낸다."""
+    """The elapsed-time line is stripped before judging."""
 
     @pytest.mark.parametrize(
         "text,expected",
         [
             ("지금 반영할까요?", True),
-            # 걸린 시간 줄이 끝에 붙어 있어도 되물음 판정은 그대로다.
+            # A trailing elapsed-time line does not change the asked-back judgment.
             ("지금 반영할까요.\n\n> 걸린 시간 : 42초", True),
             ("네 알겠습니다.", False),
             ("확인해볼까요", True),
@@ -74,7 +74,7 @@ class TestAskedBack:
 
 class TestAwaitingDecision:
     """Declarative approval requests carry no question mark or ASKED_BACK ending,
-    so a following "좋아" must not be dropped as a backchannel.
+    so a following short agreement must not be dropped as a backchannel.
     """
 
     def test_정규식_원문이_원본과_같다(self) -> None:
@@ -91,14 +91,14 @@ class TestAwaitingDecision:
     @pytest.mark.parametrize(
         "text,expected",
         [
-            # 물음표 없이 승인을 구한다.
+            # Seeks approval without a question mark.
             ("진행할지 말씀 주시면 그때 실행하겠습니다.", True),
             ("반영할지 말씀 주세요.", True),
             ("배포 여부는 지시해 주세요.", True),
             ("삭제할지 결정해 주시면 진행하겠습니다.", True),
-            # 종결어미로도 안 걸리고 평서형 패턴도 없으면 되물음이 아니다.
+            # Matched by neither an ending nor a declarative pattern: not an asked-back.
             ("네 알겠습니다.", False),
-            # 이미 종결어미(ASKED_BACK)로 걸리던 문장은 그대로 걸린다.
+            # A sentence already matched by an ending (ASKED_BACK) still matches.
             ("지금 반영할까요?", True),
         ],
     )

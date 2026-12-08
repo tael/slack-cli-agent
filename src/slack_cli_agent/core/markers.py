@@ -12,7 +12,7 @@ from typing import Literal
 # Trailing marker, not part of the reply body — strip it before follow-up-question detection.
 ELAPSED_LINE = re.compile(r"(?:\n\s*>\s*걸린 시간 : \s*\d+초\s*)+$")
 # Models sometimes echo this line back from earlier turns; strip it too.
-# "주 실행모델" is the current label; the stats footer's token, cache and
+# # The stats footer's token, cache and subagent lines are echoed the same way.
 # subagent lines are echoed the same way.
 ELAPSED_MODEL_LINE = re.compile(
     r"\n*>\s*(?:(?:주\s*)?실행\s*(?:모델|엔진)|토큰|캐시 적중률|사용한 서브에이전트|사용한 도구|블로킹된 도구)\s*:.*$",
@@ -20,7 +20,7 @@ ELAPSED_MODEL_LINE = re.compile(
 )
 
 # The model's own mark that this turn is waiting on a human decision. A short approval
-# ("좋아", "네", "ㅇㅇ") reads the same as a reaction; the only thing that tells them apart
+# # A short approval reads the same as a reaction; the only thing that tells them apart
 # is whether the bot's own last turn actually asked for one, and that fact has to survive a
 # restart since the decision can land hours later (see session/awaiting.py).
 ASK_TAG = "[[ASK]]"
@@ -60,13 +60,12 @@ def take_nowatch_tag(text: str) -> tuple[str, bool]:
     return stripped.rstrip(), stripped != text
 
 
-# "미종결" does not match: the verdict word must open the line, so only a reply that
+# # The negated form does not match: the verdict word must open the line, so only a reply that
 # states closure itself closes the thread.
 _CLOSING_LINE_RE = re.compile(r"[ \t>*_]*종결")
 
 
 def is_closing_reply(text: str) -> bool:
-    """True when the first non-blank line starts with "종결"."""
     for line in (text or "").split("\n"):
         if line.strip():
             return _CLOSING_LINE_RE.match(line) is not None
@@ -273,7 +272,7 @@ def _inside_open_fence(prefix: str) -> bool:
 
 
 # The default flow's plan block (prompt FLOW_NOTE, guard/pretool/plan_gate):
-# a `[계획]` or `[계획 갱신]` line and the list lines under it. It belongs in
+# # a plan head line and the list lines under it. It belongs in
 # the text of a tool-calling response, which never reaches Slack (claude's
 # result and codex's last agent_message carry only the final message), but a
 # model that puts it in its final message must not post its work notes.
@@ -282,9 +281,10 @@ _PLAN_ITEM_RE = re.compile(r"\A(?:[ \t]*(?:[-*]|\d+[.)])[ \t]|[ \t]+\S)")
 
 
 def strip_plan_blocks(text: str) -> tuple[str, list[str]]:
-    """Drops `[계획]` / `[계획 갱신]` blocks outside fenced code: the head
+    """Drops plan blocks outside fenced code: the head
     line and the list or indented lines right under it, up to the first
-    other line. Returns the dropped head lines for the audit log."""
+    other line. Returns the dropped head lines for the audit log.
+    """
     if not text or "[계획" not in text:
         return text, []
     dropped: list[str] = []

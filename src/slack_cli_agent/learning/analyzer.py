@@ -21,7 +21,7 @@ from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
 from .decoder import ChannelAnalysisResult, ProposalDecoder
 from .progress import ChannelFailure, FailureKind
 
-#: 여기 없는 사유는 재시도로 풀릴 수 있는 것이라 ENGINE_FAILED 로 떨어진다.
+#: Reasons missing here can be fixed by a retry, so they fall to ENGINE_FAILED.
 _FAILURE_KINDS: Mapping[str, FailureKind] = {
     USAGE_LIMIT_REASON: FailureKind.USAGE_LIMIT,
     AUTH_FAILURE_REASON: FailureKind.AUTH_FAILURE,

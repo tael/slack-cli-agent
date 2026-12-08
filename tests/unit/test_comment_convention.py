@@ -1,4 +1,4 @@
-"""주석 규약 검사기가 규약 위반을 잡는지 본다. 규약 본문은 CLAUDE.md 에 있다."""
+"""Checks that the comment-convention checker catches violations. The convention itself is in CLAUDE.md."""
 
 from __future__ import annotations
 

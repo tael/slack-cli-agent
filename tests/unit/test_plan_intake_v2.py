@@ -282,7 +282,7 @@ def test_v2_prompt_lists_interpretation_inputs_and_identifying_items() -> None:
 
 
 def test_v2_one_or_two_line_output_keeps_two_items() -> None:
-    # 한두줄 plans listed 3-4 items, so the output check found "missing" items the request never asked.
+    # # A one-or-two-line form listed 3-4 items, so the output check found "missing" items the request never asked.
     plan = {"output": {"form": "한두줄", "items": ["기온", "날씨", "습도", "풍속"]}}
     ps.check_intake_v2(plan)
     assert plan["output"]["items"] == ["기온", "날씨"]

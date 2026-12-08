@@ -20,7 +20,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # A pid in the condition: a bare 3-7 digit number. Clock times, dates and
-# commit hashes fall outside it; a stray number only costs one "없음" line.
+# commit hashes fall outside it; a stray number only costs one not-found line.
 _PID = re.compile(r"(?<![\w.:/-])(\d{3,7})(?![\w.:/-])")
 # A pid file the condition names; its current value is looked up too.
 _PID_FILE = re.compile(r"(/[^\s'\"`,()]+\.pid)\b")
@@ -49,14 +49,14 @@ def _ps(pids: list[str]) -> dict[str, str]:
     return alive
 
 
-# A restart watch that names no pid file by path ("pid 파일 변경") still needs
-# the bot's own pid files; without them the section was empty and the turn
-# answered WATCH_STILL every round.
+# A restart watch that mentions a pid file change without naming a pid file path
+# still needs the bot's own pid files; without them the section was empty and the
+# turn answered WATCH_STILL every round.
 _RESTART_WORDS = re.compile(r"재기동|재시작|restart|pid", re.IGNORECASE)
 
 
 def _boot_note(pid_file: Path) -> str:
-    """" (시작 HH:MM:SS)" from the boot.json next to a pid file, or ""."""
+    """The start-time suffix from the boot.json next to a pid file, or ""."""
     boot = pid_file.with_name(pid_file.stem + ".boot.json")
     try:
         started = float(json.loads(boot.read_text())["started_at"])
@@ -75,7 +75,7 @@ def process_snapshot_note(
     or "" when it names none.
 
     own_pid_files are added when the condition talks about a restart without
-    naming a pid file path, so "pid 파일 변경" can be checked against the
+    naming a pid file path, so a pid file change can be checked against the
     watch's registration time.
     """
     named = list(dict.fromkeys(_PID_FILE.findall(condition)))

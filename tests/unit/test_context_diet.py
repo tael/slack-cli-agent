@@ -1,5 +1,3 @@
-"""S2 컨텍스트 다이어트: MCP 2단계 라우팅과 컨텍스트 임계 리셋."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -140,7 +138,7 @@ class Test세션_기록과_임계:
         calls = iter(["s-1"])
 
         def ids() -> str:
-            return next(calls)  # 두 번째 호출에서 StopIteration
+            return next(calls)
 
         mgr = SessionManager(store, RuntimeSettings(context_reset_tokens=10),
                              now=lambda: 1000.0, new_session_id=ids)
@@ -202,8 +200,6 @@ class Test파이프라인:
 
 
 class Test턴토큰경고:
-    """턴당 토큰에는 상한도 경보도 없었다. 답을 끊지 않고 로그로만 알린다."""
-
     def test_임계를_넘으면_합계와_호출수를_적는다(self) -> None:
         warning = turn_token_warning(_big(), 300000)
         assert "300014" in warning

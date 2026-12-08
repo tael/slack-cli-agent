@@ -68,8 +68,8 @@ class RuntimeSettings:
     #: cap off.
     system_prompt_budget_bytes: int = DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES
     linked_thread_max: int = 3
-    #: 링크된 스레드 노트 전체의 글자 상한. 링크 하나의 본문은
-    #: history_max_chars 로 잘리지만 노트 합계에는 따로 상한이 없다. 0 이하는 끈다.
+    #: Cap on total characters of linked-thread notes. Each linked body is cut by
+    #: history_max_chars but the sum has no other cap. 0 or less turns it off.
     linked_thread_note_max_chars: int = 12000
 
     socket_reconnect_limit: int = 4
@@ -101,7 +101,7 @@ class RuntimeSettings:
     watch_result_cleanup_interval_sec: float = 3600
 
     roster_refresh_sec: float = 12 * 3600
-    #: 명부에 넣을 계정 핸들이 맞아야 하는 정규식. 빈 문자열이면 형식을 안 본다.
+    #: Pattern an account handle must match to enter the roster. Empty skips the check.
     roster_handle_pattern: str = r"\."
 
     owner_only_audit_interval_sec: float = 6 * 3600
@@ -114,9 +114,9 @@ class RuntimeSettings:
     late_rewrite_min_ratio: float = 0.6
     late_rewrite_min_chars: int = 200
 
-    #: 미완 항목 장부(guard/pending_ledger). 켜면 소유자 턴의 답이 남긴 일을
-    #: 적어 두고 다음 턴 앞에 되돌려 주며, 그 항목을 건드리지 않고 끝나는 턴을
-    #: 막는다. 끄면 그 사슬만 빠지고 같은 턴 안의 미룸·남김 차단은 그대로다.
+    #: When on, the pending ledger records what an owner turn's answer left open,
+    #: replays it before the next turn, and blocks a turn that ends without touching
+    #: it. Off drops only that chain; same-turn deferral blocking stays.
     pending_ledger: bool = True
 
     #: A separate model rewrites figurative wording before posting.
@@ -163,8 +163,8 @@ class RuntimeSettings:
     #: refusal is not silent. Empty posts nothing.
     dm_off_notice: str = ""
 
-    #: Langfuse 로 턴을 보내는 훅 실행 파일 경로. 빈 값이면 꺼짐이고, 값이 있고
-    #: 파일이 있으면 Stop·SessionEnd 에 붙는다.
+    #: Path of the hook that sends turns to Langfuse. Empty is off; a path that exists
+    #: is attached to Stop and SessionEnd.
     langfuse_hook: str = ""
 
     progress_tick_sec: float = 3
@@ -188,8 +188,8 @@ class RuntimeSettings:
     # already-answered message as unanswered and reply to it twice.
     job_retention_sec: float = 7 * 86400
     job_purge_interval_sec: float = 3600
-    #: 끝난 연결 세대를 남겨 두는 기간. 캐치업 유예보다 길어야 한다 -- 세대를
-    #: 지우면 그 구간의 공백을 회수할 근거가 사라진다.
+    #: How long ended connection epochs are kept. Must exceed the catch-up grace:
+    #: deleting an epoch loses the basis for recovering that gap.
     epoch_retention_sec: float = 7 * 86400
     epoch_purge_interval_sec: float = 3600
     # Admin command claims. Retention must exceed the catch-up window for the
@@ -284,55 +284,58 @@ class RuntimeSettings:
     # addressed.
     require_recipient: bool = True
 
-    # MCP 2단계 라우팅. 요청 문장으로 이 턴에 붙일 MCP 서버 묶음을 고른다.
-    # {"always": [...], "groups": {이름: {"when": [키워드 또는 "re:정규식"],
-    # "servers": [...]}}, "fallback": "all"}. 없으면 전부 붙인다.
+    # Two-stage MCP routing: picks the MCP server groups attached to a turn from the
+    # request text. Shape and fallback semantics are in core/mcp_routing.py. None
+    # attaches every server.
     mcp_routing: Mapping[str, Any] | None = field(default=None, hash=False, compare=False)
 
-    # 컨텍스트 임계 리셋. 세션 마지막 턴의 호출당 컨텍스트 토큰
-    # (input + cache_read + cache_creation) 이 이 값 이상이면 다음 요청은 새
-    # 세션으로 시작하고 스레드 기록을 다시 읽어 이어 간다. 0 이하는 끈다.
+    # Context reset threshold. When the last turn's per-call context tokens
+    # (input + cache_read + cache_creation) reach this, the next request starts a new
+    # session and re-reads the thread history. 0 or less turns it off.
     context_reset_tokens: int = 0
 
-    # 턴 토큰 경고. 한 턴의 토큰 합(input + cache_read + cache_creation +
-    # output)이 이 값 이상이면 로그에 경고를 남긴다. 0 이하는 끈다. 답을
-    # 끊지는 않는다.
+    # Per-turn token warning: a turn whose token sum (input + cache_read +
+    # cache_creation + output) reaches this logs a warning. 0 or less turns it off.
+    # It never truncates the answer.
     turn_token_warn: int = 0
 
-    # True 면 Agent 가 열린 티어(소유자, 운영자, 위임)의 작업 턴에 FLOW_NOTE 를
-    # 넣고 plan_gate 훅을 켠다. false 면 지침과 훅이 함께 꺼진다.
+    # When on, work turns of tiers that can use Agent (owner, operator, delegate) get
+    # FLOW_NOTE and the plan_gate hook. Off removes the guidance and the hook together.
     plan_flow: bool = True
-    # 0 보다 크면 엔진 계획 호출(guard/plan_start)과 계획 주입(plan_gate)을 켠다.
-    # 0 이하는 두 훅만 끈다. 엔진에는 PLAN_GATE 로 넘어간다.
+    # Above 0 turns on the engine plan call (guard/plan_start) and plan injection
+    # (plan_gate). 0 or less turns off only those two hooks. Passed as PLAN_GATE.
     plan_gate_responses: int = 3
-    # True 면 계획 호출이 요청 해석·추정한 인풋·ack·확인 기준도 계획 파일에
-    # 적고 request 행에 남긴다. 기록 전용이라 모델 입력은 그대로다.
-    # 엔진에는 SCA_PLAN_INTAKE 로 넘어간다.
+    # When on, the plan call also writes the request reading, assumed inputs, ack and
+    # checks to the plan file and the request row. Record only; model input is
+    # unchanged. Passed as SCA_PLAN_INTAKE.
     plan_intake: bool = False
-    # 계획 앞 입력 정제. "" 꺼짐, "separate" 계획 앞에 도구 없는 호출 한 번,
-    # "combined" 계획 호출이 먼저 정제. 엔진에는 SCA_PLAN_REFINE 로 넘어간다.
+    # Input refinement before planning. "" is off, "separate" runs one tool-less call
+    # before the plan, "combined" has the plan call refine first. Passed as
+    # SCA_PLAN_REFINE.
     plan_refine: str = ""
-    # True 면 plan_intake 와 함께일 때 계획 주입에 기대 결과·가정·확인 기준도
-    # 싣는다(짧은 계획 포함). 모델 입력이 바뀐다. SCA_PLAN_INTAKE_INJECT 로 넘어간다.
+    # With plan_intake, plan injection also carries expected result, assumptions and
+    # checks (short plans included). This changes model input. Passed as
+    # SCA_PLAN_INTAKE_INJECT.
     plan_intake_inject: bool = False
-    # True 면 Stop 훅이 계획의 확인 기준(checks)과 이번 턴 결과를 대조한다. plan_intake 가 켜져
-    # 있어야 효과가 있다. 엔진에는 SCA_PLAN_INTAKE_CHECK 로 넘어간다.
+    # When on, the Stop hook compares the plan's checks with the turn result. Needs
+    # plan_intake. Passed as SCA_PLAN_INTAKE_CHECK.
     plan_intake_check: bool = False
-    # 2 면 계획 호출이 assumed/missing/expected_output/checks 대신 inputs(kind 분류)와
-    # output(형태·항목)을 적는다. plan_intake 가 켜져 있어야 효과가 있다. 엔진에는
-    # SCA_PLAN_INTAKE_SCHEMA=2 로 넘어간다. 1 이면 넘기지 않는다.
+    # 2 makes the plan call write inputs (kind classification) and output (shape and
+    # items) instead of assumed/missing/expected_output/checks. Needs plan_intake.
+    # Passed as SCA_PLAN_INTAKE_SCHEMA=2; 1 passes nothing.
     plan_intake_schema: int = 1
-    # v2 계획(output 있음)의 기대 결과와 답을 Stop 훅이 대조한다. "" 꺼짐, "record" 분리
-    # 프로세스가 판정해 기록만, "block" 인라인 판정 후 한 번 차단. plan_intake 가 켜져
-    # 있어야 한다. 엔진에는 SCA_PLAN_OUTPUT_CHECK 로 넘어간다.
+    # The Stop hook compares a v2 plan's expected output with the answer. "" is off,
+    # "record" judges in a separate process and only records, "block" judges inline
+    # and blocks once. Needs plan_intake. Passed as SCA_PLAN_OUTPUT_CHECK.
     plan_output_check: str = ""
-    # True 면 계획 호출이 스킬·도구 목록을 받아 작고 순서 있는 단계(steps)를 세우고 단계 장부
-    # (guard/plan_steps)에 쓴다. 승인 필요 단계는 다음 소유자 턴의 승인 전까지 막힌다.
-    # 엔진에는 SCA_PLAN_STEPS, SCA_PLAN_SKILLS 로 넘어간다.
+    # When on, the plan call receives the skill and tool lists, builds small ordered
+    # steps and writes them to the step ledger (guard/plan_steps). A step needing
+    # approval stays blocked until the next owner turn approves. Passed as
+    # SCA_PLAN_STEPS and SCA_PLAN_SKILLS.
     plan_steps: bool = False
-    # True 면 엔진이 도는 중 계획의 ack 를 스레드에 한 번 게시한다. 게시 기준은
-    # 계획의 type 예측이 아니라 요청 시작 후 경과 시간이다. plan_intake 가
-    # 켜져 있어야 동작한다. 0 초면 계획이 도착하면 바로 게시한다.
+    # When on, the plan's ack is posted once to the thread while the engine runs. The
+    # trigger is elapsed time since the request began, not the plan's type guess.
+    # Needs plan_intake. 0 seconds posts as soon as the plan arrives.
     intake_ack: bool = False
     intake_ack_after_sec: float = 0
 
@@ -345,8 +348,9 @@ class RuntimeSettings:
 
     workflows_enabled: bool = False
 
-    #: 보안 입력(slack/secure_input.py). True 면 interactive 요청(버튼·모달)을
-    #: 받아 소유자가 모달에 입력한 값을 채팅에 남기지 않고 키체인에 저장한다.
+    #: Secure input (slack/secure_input.py). When on, accepts interactive requests
+    #: (buttons, modals) and stores the value the owner types in the modal in the
+    #: keychain without leaving it in chat.
     secure_input: bool = False
 
     #: Retrieval excerpts in the request header of OWNER_TRUSTED turns. Keys:

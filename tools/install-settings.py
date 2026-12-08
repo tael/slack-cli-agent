@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""봇 상태 디렉터리에 엔진 settings 본보기를 깐다.
+"""Install the engine settings templates into a bot state directory.
 
-    tools/install-settings.py <봇이름> [--state-dir 경로] [--engine claude]
-    tools/install-settings.py <봇이름> --check   # 본보기와 운영물의 deny 차이
-    tools/install-settings.py <봇이름> --sync    # 운영물 deny 를 본보기에 맞춘다
+    tools/install-settings.py <bot-name> [--state-dir PATH] [--engine claude]
+    tools/install-settings.py <bot-name> --check   # deny differences between template and installed file
+    tools/install-settings.py <bot-name> --sync    # bring installed deny entries in line with the template
 
-settings 는 운영물이라 저장소에 없다. 없으면 엔진이 빈 조각으로 돌아
-permissions.deny 가 하나도 안 걸린다. 그래서 설치물 쪽에 본보기를 두고
-(src/slack_cli_agent/assets/engine/) 이 명령이 상태 디렉터리로 옮긴다.
+settings files are operational artifacts and not in the repository. Without them the engine runs
+with an empty fragment and no permissions.deny applies. So the templates live with the installed
+code (src/slack_cli_agent/assets/engine/) and this command copies them to the state directory.
 
-이미 있는 파일은 건드리지 않는다. 설치물 갱신이 운영물을 덮으면 안 된다.
+Existing files are never touched: updating the installed code must not overwrite operational files.
 """
 
 from __future__ import annotations
@@ -28,14 +28,14 @@ sys.path.insert(0, str(REPO / "src"))
 
 from slack_cli_agent.engine.claude_settings import load_settings_file  # noqa: E402
 
-#: 본보기 파일 이름. 공통 파일, 신뢰 수준별 덧씌움(general·trusted·owner),
-#: operator_full 채널 전용 덧씌움까지 전부 깐다. owner·trusted·operator_full
-#: 셋 다 지금은 빈 조각(`{}`)이거나 자격증명류만 더 막아 공통 파일의 Bash/
-#: Edit/Write 비차단을 바꾸지 않는다 — 도구 전면 차단은 general 에만 있다.
-#: operator_full 은 engine/claude.py 의 _settings_value 가 GENERAL 요청인데
-#: 도구 이름에 Bash/Edit/Write/NotebookEdit 가 이미 있을 때만 general 대신
-#: 골라 쓴다(그 이름은 auth/policy.py 의 channel_tools_for 가 채널의
-#: operator_full 플래그를 봤을 때만 내준다 — 두 축이 한 플래그로 묶여 있다).
+#: Template file names: the common file, per-trust-level overlays (general, trusted, owner),
+#: and the operator_full channel overlay. owner, trusted and operator_full are empty fragments
+#: or only block credentials, so they leave the common file's Bash/Edit/Write non-blocking;
+#: blanket tool blocking exists only in general.
+#: engine/claude.py `_settings_value` picks operator_full instead of general only for a GENERAL
+#: request whose tool names already include Bash/Edit/Write/NotebookEdit (auth/policy.py
+#: `channel_tools_for` yields those only for a channel with the operator_full flag, so both
+#: axes hang on one flag).
 ASSET_NAMES = (
     "settings-claude.json",
     "settings-claude.general.json",
@@ -46,7 +46,7 @@ ASSET_NAMES = (
 
 
 def permission_path(state_dir: Path, home: Path) -> str:
-    """claude 권한 규칙이 쓰는 경로 표기. 홈 아래면 ~, 밖이면 // 절대경로.
+    """Path notation used by claude permission rules: `~` under home, `//` absolute outside it.
 
     Both sides get resolved first: a relative state dir would otherwise never
     match home and get written as a bogus //relative/path rule.
@@ -84,7 +84,7 @@ def install(
     home: Path | None = None,
     asset_dir: Path | None = None,
 ) -> tuple[list[Path], list[Path]]:
-    """만든 파일과 이미 있어 건너뛴 파일."""
+    """Files created and files skipped because they already exist."""
     if engine != "claude":
         raise SystemExit(f"{engine} 엔진에는 settings 본보기가 없다")
     home = home or Path.home()
@@ -106,12 +106,12 @@ def install(
     return created, skipped
 
 
-#: 본보기에서 뺀 deny 항목. 이미 깔린 운영물은 install() 이 건너뛰므로 본보기를
-#: 고쳐도 도는 봇에는 반영되지 않는다. 운영물에만 있는 항목은 조직이 더한 것과
-#: 구분이 안 되므로, 뺀 항목을 여기 적어 두고 check() 가 운영물에 남은 것을 보고한다.
-#: 본보기에서 deny 를 뺄 때 이 표에 함께 적는다.
-#: 항목에 __STATE__ 를 써도 된다. check() 와 sync() 가 운영물과 대조하기 전에
-#: 본보기와 같은 방식으로 치환한다.
+#: deny entries removed from the template. install() skips installed files, so editing the
+#: template never reaches running bots, and an entry only in the installed file cannot be told
+#: apart from one the organization added. So removed entries are listed here and check() reports
+#: the ones still left in installed files. Add to this table whenever a deny is removed from
+#: the template. Entries may use __STATE__; check() and sync() substitute it as for the template
+#: before comparing.
 RETIRED: dict[str, dict[str, str]] = {
     "settings-claude.json": {
         "Read(~/.claude/**)": "2026-11-09 c6f8355f 소유자 밖 수준 덧씌움으로 옮김",
@@ -123,13 +123,13 @@ RETIRED: dict[str, dict[str, str]] = {
 
 
 def retired_for(name: str, state_dir: Path, home: Path, retired: dict[str, dict[str, str]]) -> dict[str, str]:
-    """`__STATE__` 를 운영물 표기로 바꾼 뺀 항목 표."""
+    """The removed-entry table with `__STATE__` replaced by the installed notation."""
     value = permission_path(state_dir, home)
     return {substitute(entry, value): reason for entry, reason in retired.get(name, {}).items()}
 
 
 def _covered(entry: str, installed: list[str]) -> bool:
-    """`Read(~/.config/gh/**)` 는 운영물의 `Read(~/.config/**)` 가 이미 막는다."""
+    """True if an installed entry already covers it, e.g. `Read(~/.config/**)` covers `Read(~/.config/gh/**)`."""
     if entry in installed:
         return True
     if "(" not in entry or not entry.endswith(")"):
@@ -150,11 +150,11 @@ def check(
     asset_dir: Path | None = None,
     retired: dict[str, dict[str, str]] | None = None,
 ) -> list[str]:
-    """깔린 settings 와 지금 본보기의 deny 차이. 빈 목록이면 어긋남 없음.
+    """Deny differences between installed settings and the current template; empty means in sync.
 
-    보고 대상은 본보기에 있는데 운영물에 없는 파일·deny 항목과, 본보기에서
-    뺐는데 운영물에 남은 항목이다. 운영물에만 있는 그 밖의 항목은 조직이 더한
-    것이라 보고하지 않는다.
+    Reported: files and deny entries in the template but not installed, and entries removed from
+    the template but still installed. Other installed-only entries were added by the organization
+    and are not reported.
     """
     home = home or Path.home()
     asset_dir = asset_dir or ASSET_DIR
@@ -182,12 +182,12 @@ def sync(
     asset_dir: Path | None = None,
     retired: dict[str, dict[str, str]] | None = None,
 ) -> list[str]:
-    """운영물의 deny 를 지금 본보기에 맞춘다. 고친 내용을 줄 단위로 돌려준다.
+    """Bring installed deny entries in line with the template; returns the changes, one per line.
 
-    install() 은 이미 있는 파일을 건너뛰므로 본보기 수정이 도는 봇에 닿지 않는다.
-    이 함수가 그 간격을 메운다. 하는 일은 둘뿐이다 — RETIRED 에 적힌 항목을 지우고,
-    본보기에 있는데 운영물에 없는 항목을 더한다. 운영물에만 있는 그 밖의 항목은
-    조직이 더한 것이라 그대로 둔다. deny 가 빈 목록이 되는 쓰기는 하지 않는다.
+    install() skips existing files, so template edits never reach running bots; this fills that
+    gap. It does two things only: remove entries listed in RETIRED, and add entries in the
+    template but not installed. Other installed-only entries were added by the organization and
+    stay. It never writes an empty deny list.
     """
     home = home or Path.home()
     asset_dir = asset_dir or ASSET_DIR
@@ -209,8 +209,6 @@ def sync(
                 changes.append(f"{target} : 뺐다 {entry}")
         expected = json.loads(render(asset_dir / name, state_dir, home))
         for entry in (expected.get("permissions") or {}).get("deny") or []:
-            # 운영물의 더 넓은 항목이 이미 막는 것은 더하지 않는다 — check() 가
-            # 보고하지 않는 것과 같은 기준이다.
             if not _covered(entry, deny):
                 deny.append(entry)
                 changes.append(f"{target} : 더했다 {entry}")
@@ -222,7 +220,6 @@ def sync(
         backup.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
         permissions["deny"] = deny
         target.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        # 쓴 결과로 모양을 확인한다. 깨진 운영물은 기동을 멈추게 한다.
         load_settings_file(target)
     return changes
 

@@ -1,8 +1,9 @@
-"""게시한 답마다 watch 판정을 감사에 남긴다.
+"""A watch verdict is left in the audit for every posted answer.
 
-`[[NOWATCH]]` 판정률 집계. 모델이 감시가 필요없다고 명시
-(`[[NOWATCH]]`)했는지, 감시를 걸었는지, 둘 다 아닌지(missing)를 감사 로그에
-남겨 판정률을 집계할 수 있게 한다. 침묵 응답은 게시가 없으므로 제외한다.
+For the `[[NOWATCH]]` verdict-rate tally. The audit log records whether the model
+explicitly said no watch is needed (`[[NOWATCH]]`), set a watch, or did neither
+(missing), so the verdict rate can be aggregated. Silent responses post nothing, so
+they are excluded.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ class TestWatch판정감사:
         )
         pipeline.handle(make_ctx())
         assert _verdicts(deps) == ["nowatch"]
-        # 표식 자체는 사람 화면에 나가지 않는다.
+        # # The marker itself is not shown on the human-facing screen.
         assert "[[NOWATCH]]" not in deps["publisher"].posted[0]["text"]
 
     def test_감시도_표식도_없으면_verdict_가_missing다(self, tmp_path: Path) -> None:

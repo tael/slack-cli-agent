@@ -1,5 +1,3 @@
-"""ClaudeTranscriptReader.turn_blocked_calls: 차단된 도구 호출을 입력·사유와 함께 읽는다."""
-
 from __future__ import annotations
 
 import json

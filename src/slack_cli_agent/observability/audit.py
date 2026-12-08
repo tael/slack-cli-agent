@@ -163,10 +163,10 @@ class IncidentKind(StrEnum):
     #: The posted reply waits on the asker's decision. `by` is "tag" or
     #: "pattern".
     AWAITING_REPLY = "awaiting_reply"
-    #: A reply opening with "종결" also carried a WATCH or ASK tag; the tags
+    #: A reply opening with the closing marker also carried a WATCH or ASK tag; the tags
     #: were dropped. `watch` and `ask` say which.
     CLOSING_TAG_CONFLICT = "closing_tag_conflict"
-    #: A "종결" reply was posted and the thread's pending watches and awaiting
+    #: A closing-marker reply was posted and the thread's pending watches and awaiting
     #: state were released. `watches` is how many watches were closed.
     THREAD_CLOSED = "thread_closed"
     PEER_TURN_LIMIT = "peer_turn_limit"

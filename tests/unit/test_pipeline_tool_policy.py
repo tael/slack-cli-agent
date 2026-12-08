@@ -1,9 +1,3 @@
-"""도구 허용 목록이 요청까지 전달되는지 본다.
-
-RequestPipeline must apply ToolPolicy to EngineRequest.allowed_tools; an empty
-list is the absence of a ban, not a ban, so no boundary would apply.
-"""
-
 from __future__ import annotations
 
 from test_pipeline import build_pipeline, make_ctx, ok_response
@@ -49,14 +43,10 @@ def test_정책이_없으면_도구_목록이_비어_있다() -> None:
 
     pipeline.handle(make_ctx(user="U1"))
 
-    # 이름만 보면 '전부 금지' 와 구분이 안 된다. 일반 대화 경로가 실수로
-    # 금지를 넘겨 도구를 다 막아도 그 시험은 통과한다.
     assert parts["runner"].calls[0].tools.access is ToolAccess.UNRESTRICTED
 
 
 def test_Application_이_설정의_도구를_정책으로_조립한다(tmp_path) -> None:
-    """부품을 만든 것과 조립에 연결한 것은 다르다. ToolPolicy 는 예전에도
-    있었지만 Application 이 안 불러 도구가 하나도 안 실렸다."""
     from test_application import FakeSlackClient, write_profile
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -74,12 +64,10 @@ def test_Application_이_설정의_도구를_정책으로_조립한다(tmp_path)
 
     assert policy.tool_list_for(general) == ("Read", "Grep")
     assert policy.tool_list_for(owner) == ("Read", "Grep", "Write", "Edit")
-    # 정책을 만든 것과 파이프라인에 넘긴 것은 다르다
     assert app.pipeline().tool_policy is policy
 
 
 def test_Application_이_채널별_사용자_도구를_정책에_연결한다(tmp_path) -> None:
-    """표를 읽는 코드가 있어도 조립이 안 붙으면 채널 설정이 아무 효과가 없다."""
     import json
 
     from test_application import FakeSlackClient, write_profile
@@ -103,8 +91,6 @@ def test_Application_이_채널별_사용자_도구를_정책에_연결한다(tm
 
 
 def test_위임_판정에_요청_메시지_ts_가_넘어가고_엔진_요청에_실린다() -> None:
-    """A7. 원장은 메시지 ts 로 찾는다. 파이프라인이 ts 를 넘기지 않으면 위임은
-    한 번도 성립하지 않고, 판정 결과가 엔진 요청에 안 실리면 입력 표식이 갈리지 않는다."""
     from test_pipeline import FakeAccessPolicy
 
     from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -131,7 +117,6 @@ def test_위임_판정에_요청_메시지_ts_가_넘어가고_엔진_요청에_
     assert "1700000009.000900" in seen
     assert call.delegated is True
     assert call.trust_level is TrustLevel.GENERAL
-    # Write 는 operator_full 채널에서만 열린다
     assert call.tools.names == ("Read", "Write", "mcp__jira__*")
 
 
@@ -192,7 +177,7 @@ def test_컨트롤러_봇은_위임_없이도_일반_사용자와_같은_도구�
     assert "Bash(~/wrap/git_read.sh:*)" in names
     assert "mcp__jira__create_issue" in names
     composed = parts["composer"].contexts[0]
-    assert composed.asker_is_bot is True  # 봇 화자 지침은 유지
+    assert composed.asker_is_bot is True
     assert composed.operator is True
 
 

@@ -1,12 +1,3 @@
-"""시스템 지침이 바뀐 턴은 세션을 이어받지 않는다.
-
-claude ignores --append-system-prompt on --resume turns, so an open thread
-session keeps the first turn's instructions even after the instruction files
-change. A new session is opened when the fingerprint of the opening turn
-differs from this turn's. The fingerprint excludes per-turn values, so equal
-instructions give equal fingerprints.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -95,7 +86,6 @@ class Test판정:
 
 
 class Test지문안정성:
-    """실물 조립기로 지문이 턴 사이에 흔들리지 않는지 확인한다."""
 
     OWNER = Principal(user_id="U_OWNER", channel="C1", trust=TrustLevel.OWNER,
                       is_direct_message=False)
@@ -120,7 +110,6 @@ class Test지문안정성:
         return CompositionContext(**base)
 
     def _two_turns(self, principal: Principal) -> tuple[CompositionContext, CompositionContext]:
-        """같은 스레드의 두 턴. 턴마다 바뀌는 값을 전부 다르게 준다."""
         first = self._ctx(
             principal, prompt="안녕", thread_ts="1.1", watch_run_id="run-1",
             asker_name="가", asker_id="U_A", people=(("가", "<@U_A>"), ("나", "<@U_B>")),
@@ -139,7 +128,6 @@ class Test지문안정성:
         composer, _prompts, app = self._composer(tmp_path)
         knowledge = app.profile.paths.knowledge
         knowledge.mkdir(parents=True, exist_ok=True)
-        # 요청 문구로 골라지는 문서가 있어도 지문은 같다.
         (knowledge / "_settlement.md").write_text(
             "<!-- when: 정산 -->\n정산 문서\n", encoding="utf-8",
         )
@@ -160,9 +148,6 @@ class Test지문안정성:
 
     @pytest.mark.parametrize("channel_mode", ["default", "chat"])
     def test_학습_줄이_늘어도_지문이_같다(self, tmp_path: Path, channel_mode: str) -> None:
-        """야간 학습기가 한 줄을 더해도 열린 세션이 리셋되면 안 된다. 업무 채널은
-        학습 줄을 빼고 개수만 안내하고, 잡담 채널은 학습 줄을 그대로 싣는다
-        (PR #183). 두 경우 모두 지문은 같아야 한다."""
         composer, _prompts, app = self._composer(tmp_path)
         knowledge = app.profile.paths.knowledge
         knowledge.mkdir(parents=True, exist_ok=True)
@@ -208,7 +193,6 @@ class Test지문안정성:
 
 
 class _FingerprintComposer(FakeComposer):
-    """instruction_fingerprint 를 가진 조립기. 값은 시험이 바꾼다."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -247,12 +231,10 @@ class Test파이프라인:
         record = parts["audit"].records[-1]
         assert record["context_reset"] is True
         assert record["context_reset_reason"] == SYSTEM_PROMPT_RESET_REASON
-        # 임계 리셋처럼 이어 가는 대화라는 안내가 붙는다.
         assert "지침이 바뀌어 새 세션으로 이어 갑니다" in second.prompt
         assert "지침이 바뀌어" not in first.prompt
 
     def test_지침을_다시_싣는_엔진은_지문을_비교하지_않는다(self) -> None:
-        """codex, gemini 는 재개 턴에도 이번 턴 지침을 싣는다 (dedups_resumed_instructions)."""
         composer = _FingerprintComposer()
         pipeline, parts = build_pipeline(
             responses=[ok_response(), ok_response()], composer=composer,

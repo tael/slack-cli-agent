@@ -1,8 +1,8 @@
-"""요청 처리의 공용 계약 — core/ports.py.
+"""Shared contract for request handling, core/ports.py.
 
-워커(큐를 소비하는 루프)와 파이프라인(요청 하나를 끝까지 처리)이 이 계약
-하나로만 만난다. 워커가 파이프라인 구현을 직접 알면 큐 소비 로직을 시험할 때
-엔진·슬랙까지 전부 대역으로 세워야 한다.
+The worker (queue-consuming loop) and the pipeline (handles one request to the
+end) meet only through this contract. If the worker knew the pipeline
+implementation, testing queue consumption would need engine and Slack doubles too.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ class Test처리결과:
         assert outcome.failure == "엔진 시간 초과"
 
     def test_올린_글의_시각을_담는다(self) -> None:
-        """워커가 감시 작업 등록에 쓴다. 못 올렸으면 빈 문자열이다."""
+        """Used by the worker to register a watch job. Empty string if it could not be posted."""
         assert HandleOutcome(ok=True).posted_ts == ""
         assert HandleOutcome(ok=True, posted_ts="17.5").posted_ts == "17.5"
 
@@ -53,6 +53,6 @@ class Test처리결과:
             outcome.ok = False  # type: ignore[misc]
 
     def test_침묵은_성공이되_올린_글이_없다(self) -> None:
-        """답하지 않기로 한 것도 처리 실패가 아니다. 큐에서 완료로 빠진다."""
+        """Deciding not to answer is not a processing failure; the job leaves the queue as done."""
         outcome = HandleOutcome(ok=True, silent=True)
         assert outcome.ok and outcome.silent and outcome.posted_ts == ""

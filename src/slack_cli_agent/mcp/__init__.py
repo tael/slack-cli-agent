@@ -1,7 +1,8 @@
-"""리포에 내장된 MCP 서버.
+"""MCP servers bundled in the repo.
 
-조직 고유값(채널 ID·토큰·도구 등재 여부)은 여기 두지 않는다 — 프로필의
-`mcp_servers` 와 환경변수로만 받는다(docs/패키징-경계.md).
+Organization-specific values (channel IDs, tokens, tool registration) are not kept
+here; they come only from the profile's `mcp_servers` and environment variables
+(docs/패키징-경계.md).
 """
 
 from __future__ import annotations

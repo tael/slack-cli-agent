@@ -1,10 +1,3 @@
-"""OutageTracker — 슬랙에 닿는지를 보고 끊겼다 돌아온 순간을 판정한다.
-
-같은 판정을 `HealthMonitor` 와 캐치업이 각자 들고 있으면, 한쪽만 고칠 때
-동작이 갈린다. 두 프로세스가 각각 이것을 쓴다 — 접수는 소켓 재기동 판정에,
-워커는 복구 직후 캐치업에 쓴다.
-"""
-
 from __future__ import annotations
 
 from slack_cli_agent.reliability.outage import OutageTracker
@@ -43,7 +36,6 @@ class Test복구판정:
         assert tracker.check() == 90.0
 
     def test_복구_직후_회차는_다시_복구가_아니다(self) -> None:
-        """매 회차 복구로 보면 캐치업이 쉬지 않고 돈다."""
         닿는다 = [False]
         시계 = Clock()
         tracker = OutageTracker(reachable=lambda: 닿는다[0], now=시계)
@@ -54,7 +46,6 @@ class Test복구판정:
         assert tracker.check() is None
 
     def test_지금_닿는지를_따로_알려준다(self) -> None:
-        """복구가 아니어도 지금 닿는지는 호출부가 쓴다."""
         tracker = OutageTracker(reachable=lambda: False, now=Clock())
         tracker.check()
         assert tracker.healthy is False

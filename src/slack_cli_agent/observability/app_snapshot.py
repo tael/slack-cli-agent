@@ -92,7 +92,7 @@ class ApplicationSnapshotSource:
         if self._connection_epochs is not None:
             try:
                 return self._connection_epochs.reconnect_timestamps()
-            except Exception:  # noqa: BLE001 -- 한 값의 조회 실패로 스냅샷 전체를 잃지 않는다
+            except Exception:  # noqa: BLE001
                 return ()
         if self._socket_watch is None:
             return ()

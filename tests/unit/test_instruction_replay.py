@@ -96,8 +96,7 @@ class Test코덱스_재개턴:
         assert "정산 마감은" in 엔진.build_command(재개())[-1]
 
     def test_재개턴_내용은_기록하지_않는다(self, tmp_path: Path) -> None:
-        """재개 턴 본문은 압축으로 세션에서 줄어들 수 있다. 첫 턴의
-        developer_instructions 만 세션에 고정된다."""
+        """Resumed turn text can shrink via compaction; only the first turn developer_instructions is pinned."""
         엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
         엔진.note_delivered(재개(), 성공("T1"))
         assert "정산 마감은" in 엔진.build_command(재개())[-1]
@@ -122,7 +121,7 @@ class Test제미나이_재개턴:
         assert "질문자 : 오너" in prompt
 
     def test_엔진이_발급한_대화_id로_기록한다(self, tmp_path: Path) -> None:
-        """첫 턴의 session_id 는 자리표시자이고 실제 id 는 응답에서 온다."""
+        """The first-turn session_id is a placeholder; the real id comes from the response."""
         엔진 = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
         엔진.note_delivered(첫턴("자리표시자"), 성공("실제"))
         cmd = 엔진.build_command(재개("실제"))
@@ -131,8 +130,8 @@ class Test제미나이_재개턴:
 
 class Test하위_제목:
     def test_하위_제목에서는_나누지_않는다(self) -> None:
-        """지식 파일 하나 안의 ## 마다 나누면 작은 블록이 기준 아래로 떨어져
-        대부분 다시 실린다."""
+        """Splitting on every ## in one knowledge file drops small blocks below the threshold,
+        so most would be re-sent."""
         본문 = "# 파일\n\n" + "가" * 400 + "\n\n## 소제목\n\n" + "나" * 400 + "\n\n"
         assert split_blocks(본문) == [본문]
 
@@ -168,16 +167,15 @@ class Test실행기가_기록한다:
 
 
 def 경계지침(소유자: bool) -> str:
-    """프롬프트 라이브러리 섹션에는 `# ` 제목이 없어 소유자 안내가 앞 블록에 붙는다."""
+    """Prompt library sections have no `# ` heading, so the owner notice attaches to the previous block."""
     안내 = "지금 말을 건 사람은 소유자 본인이다." if 소유자 else "지금 말을 건 사람은 소유자가 아니다."
     명단 = "# 계정 핸들과 사람 이름\n\n" + "- U0000 : 오너\n" * 120 + "\n" + 안내 + "\n\n"
     return 페르소나 + 지식 + 명단
 
 
 class Test질문자가_바뀌는_스레드:
-    """비소유자, 소유자, 비소유자 순서로 같은 스레드에 말을 걸면 세 번째 턴의
-    경계 블록은 참조로 바뀌면 안 된다. 같은 제목 아래 마지막으로 받은 것이
-    소유자 판이라 모델은 참조를 소유자 판으로 읽는다."""
+    """Non-owner, owner, non-owner on one thread: the third turn boundary block must not become a
+    reference, because the last copy under that title is the owner version and the model would read it so."""
 
     def _턴들(self, 엔진, sid: str) -> list[str]:
         def 보낼것(req) -> str:
@@ -218,7 +216,7 @@ class Test질문자가_바뀌는_스레드:
         assert "「# 계정 핸들과 사람 이름」" in 원장.reduce("T1", 경계지침(False))
 
     def test_실패한_시도도_최신판을_바꾼다(self) -> None:
-        """실패한 호출도 모델에 닿았을 수 있다. 참조를 막는 방향으로만 쓴다."""
+        """A failed call may still have reached the model; only ever err toward blocking references."""
         원장 = InstructionLedger()
         원장.record("T1", 경계지침(False))
         원장.record("T1", 경계지침(True), delivered=False)

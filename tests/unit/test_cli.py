@@ -1,7 +1,7 @@
-"""단일 진입점 CLI.
+"""Single entry-point CLI.
 
-하위 프로세스를 띄우지 않는다. `SlackCliAgent.run()` 에 argv 목록을 직접 넘겨
-파서와 명령 객체를 그대로 호출한다 — 격리가 유지되고 빠르다.
+No subprocess is started. argv lists are passed straight to `SlackCliAgent.run()`,
+calling the parser and command objects as they are, which keeps isolation and is fast.
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def write_profile(profiles_dir: Path, state_dir: Path, name: str = "example", **
     profiles_dir.mkdir(parents=True, exist_ok=True)
     data = {**MINIMAL_PROFILE, "state_dir": str(state_dir), **overrides}
     if "work_root" not in data:
-        # conftest 가 HOME 을 tmp_path 로 바꾸므로 그 아래 자리는 WorkdirCheck 가
-        # 막는다. 시험별 tmp_path 의 형제 자리에 둔다 - 홈 밖이고 겹치지 않는다.
+        # # conftest sets HOME to tmp_path, so places under it are blocked by WorkdirCheck.
+        # # Use a sibling of the per-test tmp_path: outside home and not overlapping.
         기준 = Path(state_dir).parent
         data["work_root"] = str(기준.parent / f"{기준.name}-work")
     Path(data["work_root"]).mkdir(parents=True, exist_ok=True)
@@ -93,8 +93,8 @@ class TestPreflightCommand:
         assert "기동 불가" in out.getvalue()
 
     def test_명령_옵션이_점검에_실제로_닿는다(self, tmp_path: Path) -> None:
-        """Suite 가 두 값을 쓰는 것과 명령이 그 값을 넘기는 것은 다르다.
-        누락하거나 뒤바꿔 넘겨도 Suite 단위 시험은 통과한다 (코덱스 리뷰).
+        """A Suite using two values differs from the command passing them on.
+        Suite-level tests pass even if the command drops or swaps them.
         """
         profiles = tmp_path / "profiles"
         state_dir = tmp_path.parent / "outside_home_state2"
@@ -122,8 +122,8 @@ class TestPreflightCommand:
             if " : " in line
         }
         assert code == BLOCKED_EXIT
-        # 어느 점검이 어느 값을 보는지까지 본다. 포함 여부만 단언하면 두 옵션을
-        # 뒤바꿔 넘겨도 통과한다.
+        # # Check which probe reads which value. Asserting only inclusion passes even
+        # # when the two options are swapped.
         assert "없는프롬프트" in 줄["prompt_files"]
         assert "없는하위자리" in 줄["workdir"]
 
@@ -248,7 +248,6 @@ class TestCliParserContract:
 
 
 class FakeGateway:
-    """게이트웨이 이중체. start 호출 여부와 인자만 기록한다."""
 
     def __init__(self, raise_on_start: Exception | None = None) -> None:
         self.start_calls: list[str] = []
@@ -261,7 +260,6 @@ class FakeGateway:
 
 
 class FakeIngress:
-    """등록 대상 게이트웨이를 기억해 두는 이중체."""
 
     def __init__(self) -> None:
         self.registered_with: object | None = None
@@ -271,7 +269,6 @@ class FakeIngress:
 
 
 class FakeRefresher:
-    """주기 실행기의 시작·정지 호출을 기록하는 대역."""
 
     def __init__(self) -> None:
         self.start_calls = 0
@@ -293,7 +290,6 @@ class FakeRefresher:
 
 
 class FakeApplication:
-    """IngressCommand/WorkerCommand 가 기대하는 계약만 흉내 낸 이중체."""
 
     def __init__(
         self,
@@ -316,14 +312,12 @@ class FakeApplication:
         self.health_runner_ = FakeRefresher()
         self.purge_runner_ = FakeRefresher()
         self.catchup_retry_runner_ = FakeRefresher()
-        # 접수 프로세스가 재기동 동작을 무엇으로 넘겼는지 기록한다.
         self.health_restart: object | None = None
         self.restarter_calls = 0
         self.shutdown_marks = 0
         self.ingress_services_calls = 0
         self.worker_services_calls = 0
         self.worker_services_arg: object | None = None
-        # 종료 대기 상한을 여기서 가져간다. 실제 Application 과 같은 계약이다.
         self.settings = RuntimeSettings()
 
     def ingress_services(self, restart: object) -> ServiceGroup:
@@ -389,14 +383,13 @@ class FakeApplication:
 
 
 class TestIngressRosterRefresh:
-    """접수 프로세스가 명부 갱신기를 시작하는가.
+    """Ingress starts the roster refresher.
 
-    명부 파일을 소비하는 것은 워커의 프롬프트 조립이지만, 갱신은 접수
-    프로세스가 맡는다. 워커는 여럿 뜰 수 있어 거기서 실행하면 같은 파일을
-    여러 프로세스가 동시에 쓴다. 접수는 소켓 연결 하나당 하나다.
+    The worker's prompt assembly consumes the roster file, but ingress owns refreshing it:
+    workers can be many, and running it there would have several processes write the same
+    file at once. Ingress is one per socket connection.
 
-    시작하지 않으면 명부 파일이 만들어지지 않고, 프롬프트 절은 늘 빈
-    문자열을 낸다 — 기능이 연결된 것과 동작하는 것은 다르다.
+    If it never starts, the roster file is never created and the prompt section is always empty.
     """
 
     def test_기동_전에_명부_갱신기를_시작한다(self, tmp_path: Path) -> None:
@@ -449,10 +442,10 @@ class TestIngressRosterRefresh:
 
 
 class TestIngressConnectionWatch:
-    """접수 프로세스가 연결 감시를 켜는가.
+    """Ingress turns the connection watch on.
 
-    감시를 안 켜면 소켓이 끊겨도 아무것도 세지 않는다. 소켓 연결은 접수
-    프로세스에만 있으므로 여기서 켜지 않으면 어디서도 안 켜진다.
+    Without it, no socket error is ever counted. The socket connection exists only in
+    ingress, so if it is not started here it is started nowhere.
     """
 
     def test_기동_전에_연결_감시를_켠다(self, tmp_path: Path) -> None:
@@ -484,9 +477,9 @@ class TestIngressConnectionWatch:
     def test_토큰이_없으면_감시를_켜지_않는다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """토큰이 없으면 기동 자체를 안 하므로 감시도 안 켠다.
+        """Without a token startup does not happen at all, so the watch is not started either.
 
-        켜 두면 로거에 핸들러만 붙고 그 프로세스는 곧 끝난다.
+        Starting it anyway would attach only a logger handler to a process that exits soon.
         """
         monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
         profiles = tmp_path / "profiles"
@@ -509,10 +502,8 @@ class TestIngressConnectionWatch:
 
 
 class FakeWorker:
-    """WorkerCommand 가 부르는 순서를 기록하는 이중체."""
 
     def __init__(self, stop_after_run_once: int | None = None) -> None:
-        # 종료 절차가 이 값을 본다. 실제 Worker 와 같은 계약이다.
         self.inflight = InflightCounter()
         self.calls: list[str] = []
         self.reclaim_calls = 0
@@ -520,8 +511,6 @@ class FakeWorker:
         self.catch_up_calls: list[list[str]] = []
         self.shutdown_calls = 0
         self._stop_after_run_once = stop_after_run_once
-        # run_forever 가 받은 중단 판정 함수. 조립이 종료 신호를 실제로
-        # 넘겼는지 본다.
         self.stop_checks: list[object] = []
 
     def run_forever(self, should_stop) -> None:
@@ -686,7 +675,6 @@ class TestIngressCommand:
 
 class TestWorkerCommand:
     def test_reclaim_먼저_부르고_처리를_시작한다(self, tmp_path: Path) -> None:
-        """붙잡힌 채 남은 작업을 되돌리기 전에 새 작업을 집으면 안 된다."""
         profiles = tmp_path / "profiles"
         write_profile(profiles, tmp_path / "state")
         worker = FakeWorker(stop_after_run_once=1)
@@ -728,11 +716,11 @@ class TestWorkerCommand:
         assert worker.run_once_calls == 1
 
     def test_기동하면_플래그_없이도_캐치업한다(self, tmp_path: Path) -> None:
-        """원본은 기동 직후 캐치업을 예약한다.
+        """Startup runs catch-up even without a flag.
 
-        재기동 중에 들어온 멘션은 소켓 이벤트로 다시 오지 않는다. 캐치업하지
-        않으면 그 요청들은 어느 경로에서도 처리되지 않는다. 플래그를 줘야만
-        캐치업으면 운영에서 그 플래그를 빠뜨린 순간 유실이 난다.
+        Mentions that arrive during a restart are not redelivered as socket events. Without
+        catch-up those requests are handled on no path. If a flag were required, forgetting
+        it in production would lose them.
         """
         profiles = tmp_path / "profiles"
         write_profile(profiles, tmp_path / "state")
@@ -774,7 +762,6 @@ class TestWorkerCommand:
         assert worker.calls[:2] == ["reclaim", "run_forever"]
 
     def test_no_catch_up_을_주면_안_캐치업한다(self, tmp_path: Path) -> None:
-        """캐치업은 슬랙 기록 조회를 동반한다. 끌 수단은 남긴다."""
         profiles = tmp_path / "profiles"
         write_profile(profiles, tmp_path / "state")
         worker = FakeWorker()
@@ -878,7 +865,6 @@ class TestWorkerCommandPid기록:
         )
         assert code == 0
         assert seen.get("content") == str(os.getpid())
-        # 정상 종료 뒤에는 지워져 죽은 상태 디렉터리와 구분된다.
         assert not (state_dir / "worker.pid").exists()
 
     def test_worker_id별로_다른_파일에_쓴다(self, tmp_path: Path) -> None:
@@ -925,12 +911,11 @@ class TestWorkerCommandPid기록:
 
 
 class TestWorkerCommand종료신호:
-    """SIGTERM 을 받았을 때 처리 중인 요청을 마치고 끝나는가.
+    """SIGTERM finishes the in-flight request, then exits.
 
-    지금까지는 KeyboardInterrupt(SIGINT)만 받았다. 배포 스크립트와
-    프로세스 관리자는 SIGTERM 을 보내므로, 그 신호를 안 받으면 워커가
-    그 자리에서 죽는다 — 집어 둔 작업이 큐에 잡힌 채로 남아 다음
-    워커가 정체 판정 시각까지 그 작업을 못 집는다.
+    Only KeyboardInterrupt (SIGINT) used to be handled. Deploy scripts and process
+    managers send SIGTERM; without handling it the worker dies on the spot, and the job
+    it had picked stays claimed in the queue until the next worker's stall cutoff.
     """
 
     def _run(self, tmp_path: Path, worker: FakeWorker, registered: list) -> int:
@@ -954,7 +939,6 @@ class TestWorkerCommand종료신호:
     def test_종료_신호를_받으면_반복이_끝나고_정리한다(self, tmp_path: Path) -> None:
         registered: list = []
         worker = FakeWorker()
-        # 한 번 처리한 뒤 종료 신호가 온 상황을 만든다.
         original_run_once = worker.run_once
 
         def 신호와_함께(self_worker=worker):
@@ -971,10 +955,10 @@ class TestWorkerCommand종료신호:
 
 
 class TestPreflight소유자설정경고:
-    """소유자에게 적용되지 않는 채널 설정을 기동 점검이 실제로 알리는가.
+    """Startup check really reports channel settings that do not apply to the owner.
 
-    점검 항목을 만들기만 하고 목록에 안 넣으면 어떤 기동에서도 실행되지 않는다.
-    설정을 바꿔 두고 왜 안 바뀌는지 찾게 된다.
+    A check that is built but not added to the list never runs on any startup.
+    Someone changes the setting and then hunts for why nothing changed.
     """
 
     def test_점검_목록에_들어간다(self, tmp_path: Path) -> None:
@@ -990,9 +974,9 @@ class TestPreflight소유자설정경고:
 
 
 class TestWorkerCommand상태기록:
-    """워커가 도는 동안 상태 기록이 실제로 갱신되는가.
+    """Status record really updates while the worker runs.
 
-    기록기를 만들어도 주기 실행에 안 걸면 파일이 한 번도 안 바뀐다.
+    A recorder that is built but not scheduled leaves the file unchanged forever.
     """
 
     def test_주기_실행기를_띄우고_종료_때_멈춘다(self, tmp_path: Path) -> None:
@@ -1011,8 +995,9 @@ class TestWorkerCommand상태기록:
         assert app.snapshot_runner.stop_calls == 1
 
     def test_종료_신호를_상태_기록에_알린다(self, tmp_path: Path) -> None:
-        """알리지 않으면 상태 파일만 보는 쪽이 멈춘 프로세스와 종료 중인
-        프로세스를 구분하지 못한다."""
+        """Without the notice, a reader of only the status file cannot tell a stopped
+        process from one that is shutting down.
+        """
         profiles = tmp_path / "profiles"
         write_profile(profiles, tmp_path / "state")
         app = FakeApplication(worker=FakeWorker(stop_after_run_once=1))
@@ -1030,9 +1015,9 @@ class TestWorkerCommand상태기록:
 
 
 class TestWorkerCommand감시확인:
-    """등록된 감시 건을 주기적으로 확인하는 실행기가 워커에서 도는가.
+    """The worker runs the executor that periodically checks registered watches.
 
-    등록 경로만 있고 이 실행기를 안 띄우면 큐에 들어간 건을 아무도 확인하지 않는다.
+    With only a registration path and no executor started, nobody checks queued entries.
     """
 
     def test_주기_실행기를_띄우고_종료_때_멈춘다(self, tmp_path: Path) -> None:
@@ -1051,7 +1036,7 @@ class TestWorkerCommand감시확인:
         assert app.watch_runner_.stop_calls == 1
 
     def test_한_번만_처리하는_실행에서도_멈춘다(self, tmp_path: Path) -> None:
-        """멈추지 않으면 워커가 끝나도 감시 스레드가 남아 프로세스가 안 끝난다."""
+        """Without stopping, the watch thread outlives the worker and the process never ends."""
         profiles = tmp_path / "profiles"
         write_profile(profiles, tmp_path / "state")
         app = FakeApplication(worker=FakeWorker())
@@ -1068,11 +1053,11 @@ class TestWorkerCommand감시확인:
 
 
 class TestIngress연결점검주기:
-    """접수 프로세스가 연결 점검을 주기적으로 실행하는가.
+    """Ingress runs the connection check periodically.
 
-    오류를 세는 핸들러를 붙이는 것과 그 값이 상한을 넘었는지 보는 것은 다른
-    일이다. 점검 주기가 안 돌면 소켓 오류가 아무리 발생해도 재기동이
-    발화하지 않는다.
+    Attaching a handler that counts errors is different from checking whether the count
+    exceeded the limit. If the check never runs, no restart fires however many socket
+    errors occur.
     """
 
     @staticmethod
@@ -1098,13 +1083,13 @@ class TestIngress연결점검주기:
         assert app.health_runner_.start_calls == 1
 
     def test_끝날때_점검_주기실행기를_멈춘다(self, tmp_path: Path) -> None:
-        """안 멈추면 종료 절차가 끝난 뒤에도 그 스레드가 슬랙 API 를 계속 부른다."""
+        """Without stopping, that thread keeps calling the Slack API after shutdown finished."""
         app = FakeApplication()
         self._기동한다(tmp_path, app)
         assert app.health_runner_.stop_calls == 1
 
     def test_재기동_동작을_함께_넘긴다(self, tmp_path: Path) -> None:
-        """넘기지 않으면 판정만 나오고 아무 일도 일어나지 않는다."""
+        """Without passing it, only a verdict is produced and nothing happens."""
         app = FakeApplication()
         self._기동한다(tmp_path, app)
         assert app.restarter_calls == 1
@@ -1120,11 +1105,11 @@ class TestIngress연결점검주기:
 
 
 class TestWorker빈큐대기:
-    """워커 명령이 빈 큐를 쉬지 않고 조회하지 않는가.
+    """The worker command does not poll an empty queue without pausing.
 
-    `run_once()` 를 그대로 되풀이하면 큐가 비어 있어도 SQLite 조회가 계속
-    일어난다. 대기를 포함한 반복은 워커가 맡으므로, 조립은 그 경로를 써야
-    한다 — 여기서 직접 반복하면 대기가 빠진다.
+    Repeating `run_once()` as is keeps querying SQLite even when the queue is empty. The
+    worker owns the loop that includes waiting, so the assembly must use that path;
+    looping directly here drops the wait.
     """
 
     @staticmethod
@@ -1152,7 +1137,7 @@ class TestWorker빈큐대기:
         assert "run_forever" in worker.calls
 
     def test_종료신호를_중단_판정으로_넘긴다(self, tmp_path: Path) -> None:
-        """안 넘기면 종료 신호를 받아도 반복이 안 끝난다."""
+        """Without passing it, the loop does not end even after a shutdown signal."""
         worker = FakeWorker(stop_after_run_once=2)
         self._돌린다(tmp_path, worker)
         assert worker.stop_checks and callable(worker.stop_checks[0])
@@ -1165,10 +1150,10 @@ class TestWorker빈큐대기:
 
 
 class TestWorker끝난작업정리:
-    """워커가 끝난 작업 정리를 주기적으로 실행하는가.
+    """The worker periodically cleans up finished jobs.
 
-    안 띄우면 완료·실패 행이 계속 남아 jobs 표가 무한히 커진다. 워커가
-    여럿 떠도 삭제는 조건이 같아 서로 어긋나지 않는다.
+    Without it, completed and failed rows pile up and the jobs table grows without
+    bound. With several workers, deletion conditions are identical so they do not conflict.
     """
 
     @staticmethod
@@ -1201,10 +1186,10 @@ class TestWorker끝난작업정리:
 
 
 class Test주기실행기를묶음으로띄운다:
-    """CLI 가 실행기를 하나씩 손으로 띄우면 새 실행기를 추가할 때 빠뜨린다.
+    """Starting executors by hand in the CLI would miss new ones when they are added.
 
-    묶음을 쓰면 `Application` 쪽에 넣는 것만으로 기동과 종료가 함께 갖춰지고,
-    누락은 `test_application_services.py` 의 대조 시험으로 검출된다.
+    With the bundle, adding one to `Application` alone gets startup and shutdown together,
+    and omissions are caught by the cross-check test in `test_application_services.py`.
     """
 
     def test_접수는_묶음을_기동한다(self, tmp_path: Path) -> None:
@@ -1262,7 +1247,6 @@ class FakeLearningBatch:
 
 
 class FakeLearningApplication:
-    """LearnCommand 가 기대하는 계약만 흉내 낸 이중체."""
 
     def __init__(self, batch: FakeLearningBatch) -> None:
         self._batch = batch
@@ -1276,10 +1260,10 @@ class FakeLearningApplication:
 
 
 class TestLearnCommand:
-    """원본 `learn.py` 를 손으로 돌리던 경로에 대응한다.
+    """Matches the path that used to run `learn.py` by hand.
 
-    워커 주기 실행기와 같은 배치를 부른다. 손으로 부르는 쪽이 다른 코드를
-    쓰면 그 둘의 동작이 갈린다.
+    Calls the same batch as the worker's periodic executor. If the manual side used
+    different code, the two would behave differently.
     """
 
     def _run(self, tmp_path: Path, report: object, extra: list[str] | None = None):
@@ -1308,7 +1292,7 @@ class TestLearnCommand:
         assert batch.days == ["2026-09-01"]
 
     def test_돌지_않았으면_사유를_출력하고_1을_돌려준다(self, tmp_path: Path) -> None:
-        """조용히 0 을 돌려주면 launchd 기록만 보고는 돈 줄로 읽는다."""
+        """Silently returning 0 would read as having run, judging only from the launchd record."""
         report = BatchReport(day="2026-09-14", ran=False, reason="응답 기록이 없다", proposal=None)
         code, _, _, text = self._run(tmp_path, report)
         assert code == 1
@@ -1396,7 +1380,7 @@ class TestRewriteCommand:
         assert app.close_calls == 1
 
     def test_평문_채널은_리치로_갱신하지_않는다(self, tmp_path: Path) -> None:
-        """표기 규약을 추측하면 교정 전후로 표시가 달라진다."""
+        """Guessing the notation convention would make the display differ before and after correction."""
         _, publisher, _, _ = self._run(
             tmp_path, [], channels={"C1": {"name": "회의방", "rich": False}}
         )
@@ -1426,8 +1410,9 @@ class TestRewriteCommand:
         assert "읽지 못했다" in out.getvalue()
 
     def test_갱신_실패는_ok_거짓으로_출력하고_2를_돌려준다(self, tmp_path: Path) -> None:
-        """점검 보고가 읽는 값이다. 실패를 조용히 넘기면 안 고쳐진 것이
-        고쳐진 것으로 보고된다."""
+        """This is the value the check report reads. Passing over a failure silently would
+        report an unfixed item as fixed.
+        """
         code, _, app, text = self._run(tmp_path, SlackError("교정본이 한 메시지에 들어가지 않는다"))
         assert code == 2
         결과 = json.loads(text)
@@ -1456,19 +1441,19 @@ class FakeWebServer:
 
 
 class Test웹서버계약:
-    """대역이 실물과 어긋나면 시험은 통과하고 실행은 죽는다.
+    """A double that diverges from the real thing lets tests pass while execution dies.
 
-    실제로 그렇게 났다 — 대역에만 있던 serve_forever 를 명령이 불렀고,
-    시험 전부가 통과한 채로 서버가 기동 직후 예외로 끝났다.
+    This actually happened: the command called serve_forever, which only the double had,
+    and the server ended with an exception right after startup while every test passed.
     """
 
     @staticmethod
     def _빠진_멤버(target: object) -> list[str]:
-        """ServerLike 멤버 중 target 에 없는 이름.
+        """Names of ServerLike members missing from target.
 
-        isinstance 를 쓰지 않는다. 3.11 의 runtime_checkable 은 hasattr 로
-        속성을 읽어, 기동 전에 예외를 내는 port 속성을 없는 것으로 본다.
-        getattr_static 은 속성을 실행하지 않으므로 판과 무관하게 같다.
+        isinstance is not used: runtime_checkable on 3.11 reads attributes with hasattr, so
+        a port attribute that raises before startup would be treated as absent. getattr_static
+        does not execute attributes, so the result is the same across versions.
         """
         members = [n for n in vars(ServerLike) if not n.startswith("_")]
         assert members, "ServerLike 멤버를 읽지 못했다"
@@ -1483,7 +1468,7 @@ class Test웹서버계약:
     def test_실물_서버가_명령이_부르는_계약을_만족한다(self, tmp_path: Path) -> None:
         from slack_cli_agent.web.server import WebServer
 
-        server = WebServer(port=0, router=None)  # type: ignore[arg-type]  # 계약만 본다
+        server = WebServer(port=0, router=None)  # type: ignore[arg-type]  # only the contract is checked
         assert self._빠진_멤버(server) == []
 
     def test_대역도_같은_계약을_만족한다(self) -> None:
@@ -1492,10 +1477,11 @@ class Test웹서버계약:
 
 
 class TestWebCommand:
-    """설정 콘솔을 띄우는 명령. 다른 명령과 달리 프로필 하나를 요구하지 않는다.
+    """The command that starts the settings console. Unlike other commands it does not
+    require a single profile.
 
-    서버 하나가 프로필 전부를 본다. 봇마다 서버를 띄우면 화면을 열 때마다
-    어느 포트가 어느 봇인지 사람이 외워야 한다.
+    One server sees every profile. With a server per bot, a person would have to remember
+    which port is which bot each time the screen is opened.
     """
 
     def _run(self, tmp_path: Path, server: FakeWebServer, extra: list[str] | None = None) -> int:
@@ -1514,7 +1500,6 @@ class TestWebCommand:
         assert server.stopped == 1
 
     def test_프로필_이름을_요구하지_않는다(self, tmp_path: Path) -> None:
-        """한 서버가 프로필 전부를 본다. 화면에서 봇을 고른다."""
         parser = SlackCliAgent([WebCommand()]).build_parser()
         args = parser.parse_args(["web"])
         assert not hasattr(args, "profile") or args.profile is None

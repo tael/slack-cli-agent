@@ -1,8 +1,7 @@
-"""재기동 감독 통합 (H2 검증 기준).
+"""Restart supervision: after apply-request is written, the PID swap and the DM must happen within 60 seconds.
 
-apply-request 를 쓴 뒤 60초 안에 PID 교체와 DM 이 일어나야 한다. 실제
-프로세스를 띄우고 가짜 kickstart 가 옛 프로세스를 죽이고 새 프로세스를
-띄워 PID 파일을 바꾼다. launchctl 만 가리고 시계, 파일, 프로세스는 진짜다.
+Real processes; a fake kickstart kills the old process, starts a new one and rewrites the PID file.
+Only launchctl is faked; clock, files and processes are real.
 """
 
 from __future__ import annotations

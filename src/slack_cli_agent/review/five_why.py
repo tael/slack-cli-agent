@@ -60,7 +60,7 @@ def _table_rows(text: str) -> list[list[str]]:
 
 def _tokens(text: str) -> set[str]:
     """Comparison tokens. Korean particles and endings change a word's form
-    (검사합니다 vs 검사), so the two-syllable stem is added too."""
+    (a verb with a polite ending vs its bare stem), so the two-syllable stem is added too."""
     out: set[str] = set()
     for t in _TOKEN_RE.findall(text or ""):
         low = t.lower()

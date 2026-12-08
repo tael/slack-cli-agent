@@ -1,8 +1,8 @@
 """Bot posts do not override username.
 
-username 을 주면 슬랙이 그 글을 user 없는 bot_message 로 저장한다. 같은 봇이
-username 없이 올린 글(봇 사용자 명의)과 한 스레드에 섞이면 같은 이름의 발신자가
-둘로 보인다. 봇 사용자 이름은 users.profile.set 으로 이미 한글이라 덮어쓸 이유가 없다.
+With username set, Slack stores the post as a bot_message without user. Mixed in one thread with posts the same bot
+made without username (under the bot user's name), the same sender looks like two. The bot user's non-English name is
+already set via users.profile.set, so there is no reason to override.
 """
 
 from __future__ import annotations

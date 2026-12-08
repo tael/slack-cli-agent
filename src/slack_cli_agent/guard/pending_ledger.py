@@ -1,4 +1,5 @@
-"""미완 항목 장부. 답이 남긴 일을 세션별로 적어 두고 다음 턴에 되돌려 준다.
+"""Pending-item ledger: records what an answer left open per session and replays
+it on the next turn.
 
 Rules in the persona did not keep an answer from leaving work open, so the
 leftover is carried in state instead: the Stop hook writes what the allowed
@@ -38,7 +39,7 @@ _HANDED_RE = re.compile(
     r"(?:진행|처리|실행|이어|하겠|할게|함\b|함\.)"
 )
 _LEFT_RE = re.compile(r"남은\s?(?:일|작업|항목|단계)")
-#: A "남은 일" that is reported as done or absent is not left open.
+#: A left-over phrase reported as done or absent is not left open.
 _LEFT_DONE_RE = re.compile(r"없|처리했|처리함|마쳤|끝냈|끝났|완료|해결했|0\s?[건개]")
 _NOT_STARTED_RE = re.compile(
     r"아직\s?(?:시작하지\s?않|안\s?한|하지\s?않은|안\s?돌|못\s?한|손대지\s?않"

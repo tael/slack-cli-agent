@@ -1,10 +1,8 @@
-"""MessageKind — 슬랙 메시지를 무엇으로 볼지 한 곳에서 판정한다.
+"""MessageKind: decides in one place how a Slack message is treated.
 
-같은 판정이 네 곳에 따로 적혀 있었고 기준이 갈렸다. 소켓 이벤트를 받는
-`EventListener` 는 파일을 붙여 보낸 말(`subtype="file_share"`)을 사람이 새로
-건넨 말로 받는데, 캐치업·추가 발언 수집·대화 기록은 `subtype` 이 있으면 무조건
-걸렀다. 그래서 파일을 붙여 부른 요청은 소켓으로 들어올 때만 처리되고, 재기동
-중에 들어오면 캐치업이 못 잡아 유실된다.
+A message with subtype file_share must count as a human message everywhere. If catch-up, extra-speech
+collection or history drops any subtype, a request sent with an attachment is lost when it arrives
+during a restart.
 """
 
 from __future__ import annotations
@@ -17,7 +15,7 @@ class Test사람이건넨말:
         assert MessageKind().is_human({"user": "U1", "text": "안녕"})
 
     def test_파일을_붙인_말도_사람_말이다(self) -> None:
-        """슬랙은 파일을 붙이면 subtype 을 붙인다. 그것으로 거르면 그 요청이 유실된다."""
+        """Slack sets a subtype when a file is attached; filtering on it would lose the request."""
         assert MessageKind().is_human({"user": "U1", "subtype": "file_share", "text": "이거 봐줘"})
 
     def test_채널_참여_알림은_사람_말이_아니다(self) -> None:
@@ -31,7 +29,7 @@ class Test사람이건넨말:
 
 
 class Test기록에넣을말:
-    """대화 기록은 봇의 답도 포함한다. 사람 말만 남기면 문맥이 끊긴다."""
+    """History includes bot replies; keeping only human messages breaks the context."""
 
     def test_사람_말을_넣는다(self) -> None:
         assert MessageKind().is_transcribable({"user": "U1", "text": "안녕"})

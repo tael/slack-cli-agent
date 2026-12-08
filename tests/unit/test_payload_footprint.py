@@ -18,7 +18,6 @@ from slack_cli_agent.engine.tool_selection import ToolSelection
 
 class Test바이트를_센다:
     def test_utf8_바이트로_센다(self, tmp_path: Path) -> None:
-        """글자 수로 세면 한글이 실제 비용의 3분의 1로 읽힌다."""
         엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         발자국 = 엔진.footprint_for(request(prompt="한글", system_prompt="지침"))
         assert 발자국.user_prompt_bytes == 6
@@ -62,7 +61,6 @@ class Test전달_방식을_선언한다:
 
 class Test모든_엔진이_선언한다:
     def test_선언_누락은_계약_위반이다(self, tmp_path: Path) -> None:
-        """새 엔진이 선언을 빠뜨리면 그 봇만 집계에서 사라진다."""
         만들기: list[tuple[Any, Any]] = [
             (ClaudeEngine, claude_profile), (CodexEngine, codex_profile), (GeminiEngine, gemini_profile),
         ]
@@ -102,7 +100,6 @@ class Test감사에_남는다:
         assert 필드["request_id"] == "req-1"
 
     def test_프롬프트_원문은_안_남긴다(self, tmp_path: Path) -> None:
-        """감사 파일은 조회 권한이 다른 자리다. 크기만 남기면 충분하다."""
         from test_engine_capability import _감사
 
         감사 = _감사()
@@ -112,7 +109,6 @@ class Test감사에_남는다:
         assert "비밀지침" not in 직렬
 
     def test_권한_등급이_같은_행에_남는다(self, tmp_path: Path) -> None:
-        """도구 이름은 엔진이 footprint 에 싣는다 (test_mcp_attachment_filter 가 시험한다)."""
         from test_engine_capability import _감사
 
         감사 = _감사()
@@ -144,7 +140,6 @@ class Test선언은_실제_명령과_맞는다:
         assert 발자국.total_bytes == self._모델이_읽는_바이트(엔진.build_command(요청), 값을_가진_플래그=플래그)
 
     def test_codex_신규턴_합계가_실제_명령과_같다(self, tmp_path: Path) -> None:
-        """지침이 developer_instructions 에 실리는 유일한 경우다."""
         엔진, 플래그 = CodexEngine(codex_profile(tmp_path), SETTINGS), ()
         요청 = request(resume=False, system_prompt="지침", prompt="본문", readable_dirs=(tmp_path,))
         발자국 = 엔진.footprint_for(요청)
@@ -162,7 +157,6 @@ class Test선언은_실제_명령과_맞는다:
 
     def test_codex_신규턴은_알릴_것이_없으면_안_보낸다(self, tmp_path: Path) -> None:
         엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
-        # 허용목록도 알릴 것에 든다. 제한 없는 요청이라야 전제가 성립한다.
         요청 = request(
             resume=False, system_prompt="", readable_dirs=(),
             tools=ToolSelection.unrestricted(),
@@ -241,8 +235,6 @@ class Test예산_보고가_전송량_기록에_실린다:
         assert 필드["omitted_document_count"] == 2
 
     def test_값이_없으면_필드도_안_남는다(self, tmp_path: Path) -> None:
-        """조합기를 안 거친 요청도 있다. 빈 값을 0 으로 적으면 '상한에 안
-        걸렸다' 와 '조합기를 안 거쳤다' 가 같은 모습이 된다."""
         from test_engine import FakeCompleted, 통과정책
         from test_engine_capability import _감사, _준비기록엔진
 

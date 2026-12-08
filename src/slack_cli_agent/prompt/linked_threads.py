@@ -64,9 +64,9 @@ class LinkedThreadNote:
         return note
 
     def _capped(self, note: str) -> str:
-        """노트 합계가 상한을 넘으면 앞부분만 남기고 자른 사실을 적는다.
+        """Cuts to the leading part when the note total exceeds the cap and says so.
 
-        앞부분을 남기는 것은 링크가 본문에 적힌 순서대로 실리기 때문이다.
+        The head is kept because links are loaded in the order they appear in the body.
         """
         limit = self._max_chars
         if limit <= 0 or len(note) <= limit:

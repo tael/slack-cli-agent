@@ -18,13 +18,13 @@ class TestSweepLog:
         assert any("끝난 작업" in r.getMessage() and "3" in r.getMessage() for r in caplog.records)
 
     def test_0건도_남긴다(self, caplog: pytest.LogCaptureFixture) -> None:
-        """이것이 없으면 조용한 것이 정상인지 고장인지 갈리지 않는다."""
+        """Without this, a quiet log cannot be told apart as normal or broken."""
         with caplog.at_level(logging.INFO):
             SweepLog("첨부").record(0)
         assert any("첨부" in r.getMessage() and "0" in r.getMessage() for r in caplog.records)
 
     def test_연속_0건이면_몇_회째인지_함께_남긴다(self, caplog: pytest.LogCaptureFixture) -> None:
-        """같은 줄만 반복되면 마지막 실행 시각을 로그에서 못 읽는다."""
+        """If the same line only repeats, the last run time cannot be read from the log."""
         sweep = SweepLog("첨부")
         with caplog.at_level(logging.INFO):
             sweep.record(0)
@@ -44,7 +44,7 @@ class TestSweepLog:
         assert "1회" in caplog.records[-1].getMessage()
 
     def test_누적_삭제_수를_함께_남긴다(self, caplog: pytest.LogCaptureFixture) -> None:
-        """한 줄만 보고도 이 프로세스가 사는 동안 실제로 지운 것이 있는지 갈린다."""
+        """One line alone shows whether this process has actually deleted anything while alive."""
         sweep = SweepLog("끝난 작업")
         sweep.record(2)
         with caplog.at_level(logging.INFO):

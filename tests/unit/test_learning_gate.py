@@ -1,9 +1,3 @@
-"""학습 분석 게이트 판정 시험.
-
-기록량이 적은 채널-일은 LLM 분석을 건너뛰고 이월한다. 이 파일은 순수 판정과
-이월 목록 저장을 다룬다. 배치와 엮인 흐름은 test_learning_batch.py 에 있다.
-"""
-
 from __future__ import annotations
 
 import json

@@ -1,4 +1,4 @@
-"""SlackOriginAliveChecker: True 살아있음 / False 지워짐 / None 모름."""
+"""SlackOriginAliveChecker: True alive / False deleted / None unknown."""
 
 from __future__ import annotations
 
@@ -42,13 +42,13 @@ def test_message_not_found도_지워짐_False() -> None:
 
 
 def test_그밖의_오류는_모름_None() -> None:
-    """조회 실패를 삭제로 단정하지 않는다 — None 은 발송 쪽에서 올린다."""
+    """A failed lookup is not decided as deleted; None is escalated by the sending side."""
     client = FakeClient(raise_exc=FakeSlackError("ratelimited"))
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is None
 
 
 def test_성공했으나_목록에_없으면_모름_None() -> None:
-    """호출은 됐지만 ts 를 못 찾은 경우를 삭제로 단정하지 않는다."""
+    """A call that succeeded but did not find the ts is not decided as deleted."""
     client = FakeClient(reply={"messages": [{"ts": "999.000"}]})
     assert SlackOriginAliveChecker(client).alive("C1", "111.222") is None
 

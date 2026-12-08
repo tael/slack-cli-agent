@@ -107,7 +107,6 @@ class ReactionMarker:
         for stale in sorted(STALE_ON_SETTLE):
             if stale == mark:
                 continue
-            # 영영 남은 미완료 표식은 사람 눈에 아직 처리 중으로 읽힌다.
             if not self.remove(channel, ts, stale) and not self.remove(channel, ts, stale):
                 remaining.append(stale)
         self.add(channel, ts, mark)

@@ -1,8 +1,7 @@
-"""학습 제안 JSON 디코딩 — 엔진이 내는 자유 형식 본문에서 제안 하나를 꺼낸다.
+"""Decode a learning proposal JSON from the free-form body an engine produces.
 
-CLI 출력 형식은 각 엔진의 parse() 가 흡수하지만 모델이 쓴 본문은 그대로
-`response.body` 로 온다. 코드펜스로 감싸는지, 앞뒤에 설명을 붙이는지는
-엔진마다 다르므로 이 계층이 그 차이를 흡수한다.
+Each engine's parse() absorbs the CLI output format, but the model's body arrives as is in `response.body`. Whether it
+is wrapped in a code fence or has prose around it differs per engine, so this layer absorbs that.
 """
 
 from __future__ import annotations
@@ -35,7 +34,6 @@ class Test본문에서_꺼내기:
         assert 결과.value().writing_style == ("짧게",)
 
     def test_설명_안에_중괄호가_있어도_꺼낸다(self) -> None:
-        """greedy 정규식이 첫 { 부터 마지막 } 까지 먹던 자리다."""
         결과 = 디코더.decode(f'형식은 {{"writing_style": [...]}} 입니다.\n\n{정상}')
         assert 결과.is_found
         assert 결과.value().writing_style == ("짧게",)
@@ -47,7 +45,6 @@ class Test본문에서_꺼내기:
 
 class Test모호하거나_못_읽을_때:
     def test_유효한_제안이_둘이면_고르지_않고_실패한다(self) -> None:
-        """임의로 하나를 고르면 어느 쪽이 쓰였는지 아무도 모른다."""
         다른 = '{"writing_style": ["길게"], "channel_facts": [], "corrections": [], "note": ""}'
         결과 = 디코더.decode(f"{정상}\n\n{다른}")
         assert 결과.kind is OutcomeKind.UNKNOWN
@@ -58,9 +55,7 @@ class Test모호하거나_못_읽을_때:
 
 
 class Test필드_타입_검증:
-    """배열 자리에 다른 것이 오면 tuple() 이 조용히 다른 값으로 바꾼다.
-    문자열은 한 글자씩 쪼개지고 사전은 키만 남는다.
-    """
+    """tuple() on a non-list silently converts: a string splits per character and a dict keeps only its keys."""
 
     @pytest.mark.parametrize("값", ['"문장 하나"', '{"a": 1}', "123"])
     def test_배열이_아닌_값은_판정_불가다(self, 값) -> None:
@@ -76,16 +71,12 @@ class Test필드_타입_검증:
         assert 디코더.decode(본문).kind is OutcomeKind.UNKNOWN
 
     def test_null_은_빈_값으로_관용한다(self) -> None:
-        """모델이 빈 배열을 null 로 쓰는 것은 흔하고 뜻이 모호하지 않다.
-        다른 타입과 달리 조용히 다른 값으로 바뀔 여지가 없어 실패로 보지 않는다.
-        """
         본문 = '{"writing_style": null, "channel_facts": [], "corrections": [], "note": ""}'
         결과 = 디코더.decode(본문)
         assert 결과.is_found
         assert 결과.value().writing_style == ()
 
     def test_없는_필드는_빈_값으로_둔다(self) -> None:
-        """모델이 빈 배열을 통째로 생략하는 것은 형식 위반으로 보지 않는다."""
         결과 = 디코더.decode('{"note": "제안 없음"}')
         assert 결과.is_found
         assert 결과.value().writing_style == ()
@@ -93,10 +84,6 @@ class Test필드_타입_검증:
 
 
 class Test무관한_객체는_후보가_아니다:
-    """알려진 필드가 하나도 없는 객체는 제안이 아니다. 후보로 세면 빈 제안으로
-    성공하거나, 진짜 제안 앞에 있을 때 후보 둘로 실패한다.
-    """
-
     @pytest.mark.parametrize("본문", ["{}", '{"example": true}', '{"a": 1, "b": 2}'])
     def test_알려진_필드가_없으면_판정_불가다(self, 본문) -> None:
         assert 디코더.decode(본문).kind is OutcomeKind.UNKNOWN
@@ -114,14 +101,13 @@ class Test무관한_객체는_후보가_아니다:
 
 class Test긴_본문:
     def test_닫히지_않은_중괄호가_많으면_포기한다(self) -> None:
-        """실패한 { 마다 남은 문자열 전체를 다시 넘기면 최악 O(N^2) 이다.
-        시간을 재는 대신 탐색을 포기한 사유가 남는 것으로 판정한다.
+        """Passing the remaining string again at every failed brace is O(N^2) in the worst case. Judged by the recorded
+        reason for giving up the search, not by timing.
         """
         결과 = 디코더.decode("{" * 100_000 + 정상)
         assert 결과.kind is OutcomeKind.UNKNOWN
         assert "500개" in 결과.reason
 
     def test_길기만_한_정상_본문은_그대로_읽는다(self) -> None:
-        """길이로 자르면 긴 인용이 붙은 유효한 답까지 버린다."""
         결과 = 디코더.decode("가" * 300_000 + "\n\n" + 정상)
         assert 결과.is_found

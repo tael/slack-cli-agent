@@ -11,7 +11,6 @@ from pathlib import Path
 import slack_cli_agent
 from slack_cli_agent.core.slots import FileSlots, ThreadSlots
 
-#: 하위 프로세스가 설치본이 아니라 시험 중인 소스를 읽게 한다.
 _SRC = str(Path(slack_cli_agent.__file__).resolve().parents[1])
 
 

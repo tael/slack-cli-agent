@@ -44,13 +44,13 @@ class TestChannelEnvSpec:
         ) == {_채널변수: _채널}
 
     def test_읽기_턴에도_채널은_주입된다(self) -> None:
-        # 채널 가드는 쓰기 여부와 무관하다 — 읽기 턴에도 어느 채널인지 알아야 한다.
+        # # The channel guard does not depend on write ability: even a read turn must know which channel.
         assert self._spec().turn_env_for(
             can_act=True, turn_context={"channel": _채널}
         ) == {_채널변수: _채널}
 
     def test_채널_토큰이_비면_변수를_뺀다(self) -> None:
-        # 빈 값은 아예 빼서 서버가 미설정을 기본값으로 읽게 한다.
+        # # An empty value is omitted entirely so the server reads it as unset and uses its default.
         assert self._spec().turn_env_for(can_act=True, turn_context={"channel": ""}) == {}
 
     def test_맥락이_없으면_변수를_뺀다(self) -> None:
@@ -71,7 +71,7 @@ class TestChannelEnvSpec:
             "WRITE": "1",
             _채널변수: _채널,
         }
-        # 읽기 턴: 쓰기 게이트는 빠지고 채널만 남는다.
+        # # Read turn: the write gate drops out and only the channel remains.
         assert spec.turn_env_for(can_act=False, turn_context={"channel": _채널}) == {
             _채널변수: _채널,
         }
@@ -93,8 +93,8 @@ def _command(engine_type: str, turn_context: dict[str, str], workdir: Path) -> s
         prompt="프롬프트", system_prompt="지침",
         session_id="11111111-1111-1111-1111-111111111111", resume=False,
         model="m", effort="medium", workdir=workdir,
-        # 서버 이름이 허용목록에 있어야 claude 가 붙인다. 조회로
-        # 묶어 두어 읽기 턴 성격은 그대로다.
+        # # The server name must be on the allow list for claude to attach it. Bundled
+        # # with lookups so the read-turn character stays the same.
         tools=ToolSelection(
             access=ToolAccess.ALLOWLIST, names=("Read", "Grep", "mcp__mermaid__render"),
             lookups=frozenset({"mcp__mermaid__render"}),

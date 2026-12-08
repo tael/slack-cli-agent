@@ -60,7 +60,7 @@ class TestPlainMentionGuard:
         return {"홍길동": "U0EXAMPLE01", "홍길동 개발팀": "U0EXAMPLE02"}
 
     def test_replaces_longest_name_first(self, names: dict[str, str]) -> None:
-        """이름이 긴 것부터 바꾼다. 짧은 이름을 먼저 바꾸면 뒤 토막이 남는다."""
+        """Replace longer names first; replacing a short name first leaves the tail."""
         guard = PlainMentionGuard()
         ctx = GuardContext(mention_names=names)
         result = guard.apply("@홍길동 개발팀 님 확인 부탁드립니다", ctx)
@@ -122,7 +122,6 @@ class TestAddresseeGuard:
         assert "첫머리를 지웠습니다" not in result.body
 
     def test_owner_calling_owner_id_is_untouched(self) -> None:
-        """소유자가 자기 자신을 부르는 것은 예외로 허용된다."""
         guard = AddresseeGuard()
         ctx = GuardContext(asker_id="U123", is_owner=True, owner_user_id="UOWNER")
         body = "<@UOWNER> 님 확인했습니다"
@@ -131,8 +130,7 @@ class TestAddresseeGuard:
         assert result.body == body
 
     def test_peer_bot_at_head_is_kept(self) -> None:
-        """짝 봇(controller) 판정을 받은 대상은 부를 수 있다. 조회 실패 시에도 짝 봇을
-        봇으로 치는 판정은 조립(Application._is_bot_or_peer)이 넘긴다."""
+        """Peer bots count as bots even when lookup fails; Application._is_bot_or_peer decides that and is passed in."""
         guard = AddresseeGuard(is_bot=lambda uid: uid == "UPEER")
         ctx = GuardContext(asker_id="U123", owner_user_id="UOWNER")
         body = "<@UPEER> 이 건 같이 봐 주세요"
@@ -171,7 +169,6 @@ class TestAddresseeGuard:
             assert result.body == body
 
     def test_mention_inside_request_code_span_does_not_count(self) -> None:
-        """코드 예시 안의 멘션은 요청이 부른 것이 아니다. 예외 범위를 넓히지 않는다."""
         guard = AddresseeGuard(is_bot=lambda _uid: False)
         ctx = GuardContext(asker_id="U123", owner_user_id="UOWNER", request_text="이 형식 `<@UA>` 맞아?")
         result = guard.apply("<@UA> 님 맞습니다", ctx)
@@ -207,14 +204,12 @@ class TestRewriteLossGuard:
         assert result.changed is False
 
     def test_short_before_is_not_judged_by_ratio(self) -> None:
-        """LATE_REWRITE_MIN_CHARS 아래는 애초에 짧은 답이라 비율로 재지 않는다."""
         guard = RewriteLossGuard(self._settings())
         ctx = GuardContext(previous_body="짧다")
         result = guard.apply("더 짧", ctx)
         assert result.changed is False
 
     def test_shrunk_past_ratio_keeps_both(self) -> None:
-        """40% 이상 짧아지면 유실로 보고, 앞 답을 버리지 않고 뒤에 잇는다."""
         guard = RewriteLossGuard(self._settings())
         before = "가" * 250
         after = "가" * 100
@@ -282,19 +277,17 @@ class TestWatchPromiseGuard:
         assert result.rerun is None
 
     def test_promise_without_tag_requests_rerun_without_calling_engine(self) -> None:
-        """엔진 재호출은 이 작업의 범위 밖이다 — rerun 요청만 돌려준다."""
         guard = WatchPromiseGuard()
         body = "지켜보다가 끝나면 보고하겠습니다."
         result = guard.apply(body, GuardContext())
         assert result.changed is False
-        assert result.body == body  # 직접 고치지 않는다
+        assert result.body == body
         assert result.detail["promise_without_watch"] is True
         assert result.rerun is not None
         assert result.rerun.guard_name == "watch_promise"
         assert "[[WATCH:" in result.rerun.rewrite_prompt
 
     def test_retry_still_failing_cuts_sentence_and_appends_fallback(self) -> None:
-        """재시도에도 실패하면 그 문장을 잘라내고 대체 문구를 붙인다."""
         guard = WatchPromiseGuard()
         body = "지켜보다가 끝나면 보고하겠습니다."
         ctx = GuardContext(is_rewrite_retry=True)
@@ -305,7 +298,6 @@ class TestWatchPromiseGuard:
         assert result.detail["promise_without_watch_retry_failed"] is True
 
     def test_regexes_match_original(self) -> None:
-        """정규식 자체가 원본과 같은 문자열에 일치하는지 본다."""
         assert WATCH_RE.search("그냥 답변입니다") is None
         assert PROMISE_WITHOUT_WATCH_RE.search("확인했습니다. 추가 조치는 없습니다.") is None
         assert PROMISE_WITHOUT_WATCH_RE.search("배포 후 반영되면 말씀드릴게요.") is not None
@@ -339,8 +331,9 @@ class TestWatchRE기한그룹:
         assert m.group("desc") == "대상"
 
     def test_자릿수가_다른_날짜는_기한으로_안_잡는다(self) -> None:
-        """전체 태그 자체가 매치하지 않는다 — @ 뒤가 날짜 자리를 못 채우면
-        평문 WATCH 로도 떨어지지 않는다(원본과 동일한 엄격함)."""
+        """The whole tag fails to match; if the date slot is not filled after @ it does not fall back to plain WATCH
+        either (same strictness as the original).
+        """
         assert WATCH_RE.search("[[WATCH@내일: 대상]]") is None
 
 
@@ -374,7 +367,6 @@ class TestSameWatchTarget:
         ) is False
 
     def test_짧은_일반_낱말만_있으면_비교_대상이_없다(self) -> None:
-        """식별 토큰이 없는 짧은 한국어 설명은 겹침 판단을 안 한다."""
         assert same_watch_target("배포 확인", "배포 확인") is False
         assert same_watch_target("", "") is False
 
@@ -405,11 +397,7 @@ class TestGuardPipeline:
         assert result.applied == ()
 
     def test_rerun_stops_pipeline_without_calling_engine(self) -> None:
-        """rerun 을 받으면 그 자리에서 멈추고 이후 가드는 적용하지 않는다.
-
-        엔진을 실제로 다시 부르는 것은 파이프라인의 책임이 아니다 — 여기서는
-        rerun 요청이 그대로 호출부로 전달되는지만 본다.
-        """
+        """Only checks that the rerun request reaches the caller; re-invoking the engine is not the pipeline's job."""
         after_rerun = _AlwaysChanges()
         pipeline = GuardPipeline([_RequestsRerun(), after_rerun])
         result = pipeline.run("본문", GuardContext())
@@ -420,7 +408,6 @@ class TestGuardPipeline:
         assert result.changed is False
 
     def test_watch_promise_guard_rerun_travels_through_pipeline(self) -> None:
-        """실제 WatchPromiseGuard 를 넣어도 같은 방식으로 멈춘다."""
         pipeline = GuardPipeline([WatchPromiseGuard()])
         result = pipeline.run("지켜보다가 끝나면 보고하겠습니다.", GuardContext())
         assert result.rerun is not None
@@ -465,7 +452,6 @@ class TestConfiguredLineDropGuard:
         assert result.body == "본문입니다."
 
     def test_문장_중간에_섞인_경우는_지우지_않는다(self) -> None:
-        """줄 단위로만 판단한다 — 그 줄이 인사 형태로 시작할 때만 지운다."""
         from slack_cli_agent.guard.dropline import ConfiguredLineDropGuard
 
         settings = RuntimeSettings().override(
@@ -494,8 +480,6 @@ class TestConfiguredLineDropGuard:
 
 
 class _가짜봇판정:
-    """user ID -> 봇인가. 조회 횟수를 센다."""
-
     def __init__(self, bots: set[str], names: dict[str, str] | None = None) -> None:
         self._bots = bots
         self._names = names or {}
@@ -531,8 +515,9 @@ class Test봇_멘션을_지운다:
         assert result.detail == {"targets": ["U0REI"]}
 
     def test_사람_멘션은_그대로_둔다(self) -> None:
-        """사람을 부르는 것은 이 봇의 기능이다. PlainMentionGuard 가 일부러
-        @이름 을 멘션으로 바꾸는데 여기서 되돌리면 그 기능이 죽는다."""
+        """Mentioning people is a feature: PlainMentionGuard deliberately turns @name into a mention,
+        so reverting it here would kill that.
+        """
         guard, _ = self._guard({"U0REI"})
 
         result = guard.apply("<@U0HUMAN> 확인 부탁드립니다", GuardContext())
@@ -549,8 +534,7 @@ class Test봇_멘션을_지운다:
         assert result.changed is True
 
     def test_이름이_붙은_멘션_형식도_바꾼다(self) -> None:
-        """슬랙은 <@U123|표시이름> 형태로도 보낸다. 이 형태를 놓치면
-        루프가 그대로 난다."""
+        """Slack also sends <@U123|display name>; missing that form lets the loop run."""
         guard, _ = self._guard({"U0REI"}, {"U0REI": "레이"})
 
         result = guard.apply("<@U0REI|rei> 확인", GuardContext())
@@ -558,8 +542,6 @@ class Test봇_멘션을_지운다:
         assert result.body == "레이 확인"
 
     def test_코드_안의_멘션은_안_건드린다(self) -> None:
-        """예시로 적은 것은 실제로 부르지 않는다. PlainMentionGuard 가 같은
-        이유로 코드 구간을 비켜 간다."""
         guard, _ = self._guard({"U0REI"}, {"U0REI": "레이"})
 
         body = "이렇게 씁니다 : `<@U0REI>`"
@@ -584,10 +566,8 @@ class Test봇_멘션을_지운다:
 
 
 class Test봇_호출을_허용한_채널:
-    """bot_mentions 를 켠 채널은 다른 봇에게 일을 넘길 수 있어야 한다.
-
-    평문 이름은 링크도 알림도 안 되므로 넘기려면 진짜 멘션이 필요하다.
-    루프는 답이 물어본 봇을 되부를 때 닫히므로 그 갈래만 자른다.
+    """Plain names neither link nor notify, so a real mention is needed.
+    The loop closes when the reply re-calls the bot that asked, so only that branch is cut.
     """
 
     def _guard(self, allowed: bool):
@@ -611,7 +591,7 @@ class Test봇_호출을_허용한_채널:
         assert result.changed is False
 
     def test_물어본_봇_멘션은_지운다(self) -> None:
-        """이 갈래를 남기면 그 봇이 다시 깨어나 서로를 계속 깨운다."""
+        """Leaving this branch lets the bot wake again and the bots keep waking each other."""
         guard = self._guard(allowed=True)
 
         result = guard.apply(
@@ -633,7 +613,6 @@ class Test봇_호출을_허용한_채널:
         assert result.body == "레이 부탁드립니다"
 
     def test_설정_조회가_실패하면_지운다(self) -> None:
-        """읽을 수 없는 설정은 허용이 아니라 기존 동작으로 떨어진다."""
         from slack_cli_agent.guard.mentions import BotMentionGuard
 
         def raises(channel: str) -> bool:
@@ -667,25 +646,27 @@ class Test코드_구간_보호가_안_샌다:
         ],
     )
     def test_백틱_개수와_무관하게_보호된다(self, 본문: str) -> None:
-        """마크다운은 백틱을 몇 개든 같은 수로 닫으면 코드 구간이다. 홑겹과
-        세겹만 보면 겹백틱 예시의 안쪽이 바뀐다."""
+        """Markdown closes a code span with an equal-length backtick run; handling only single and triple
+        leaves the inside of longer runs rewritten.
+        """
         result = self._guard().apply(본문, GuardContext())
 
         assert result.body == 본문
         assert result.changed is False
 
     def test_여는_백틱과_닫는_백틱_수가_다르면_코드_구간이_아니다(self) -> None:
-        """길이가 다른 백틱 run 은 코드 구간을 열지 않는다. 그런데도 구간으로
-        읽으면 그 안의 진짜 멘션이 가려져 가드를 통째로 건너뛴다(코덱스 리뷰)."""
+        """A backtick run of a different length opens no code span; treating it as one would hide a real mention
+        and skip the guard entirely.
+        """
         result = self._guard().apply("````<@U0REI> ```", GuardContext())
 
         assert "레이" in result.body
         assert "<@U0REI>" not in result.body
 
     def test_본문에_구분자로_쓰는_문자가_있어도_안_깨진다(self) -> None:
-        """코드 구간을 빼 둘 때 쓰는 표식이 본문에 이미 있으면 되돌리는
-        단계가 그것을 구간 번호로 읽는다. 구간이 없으면 예외가 나고 있으면
-        본문이 다른 조각으로 바뀐다."""
+        """If the placeholder used for stashed code spans already appears in the body, the restore step reads it
+        as a span index: it raises when no spans exist, or swaps in a wrong fragment.
+        """
         본문 = "표식 \x000\x00 과 `코드` 와 <@U0REI>"
 
         result = self._guard().apply(본문, GuardContext())
@@ -695,7 +676,6 @@ class Test코드_구간_보호가_안_샌다:
         assert "레이" in result.body
 
     def test_평문_멘션_가드도_같은_보호를_받는다(self) -> None:
-        """두 가드가 같은 절차를 쓴다. 한쪽만 고치면 다른 쪽이 그대로 샌다."""
         guard = PlainMentionGuard()
 
         result = guard.apply("``@레이``", GuardContext(mention_names={"레이": "U0REI"}))

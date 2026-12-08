@@ -6,7 +6,6 @@ from slack_cli_agent.slack.names import DisplayNameResolver, UserNamer
 
 
 class _FakeSlackClient:
-    """가짜 슬랙 client. users_info 호출 횟수를 센다."""
 
     def __init__(self, profiles: dict[str, dict[str, Any]] | None = None) -> None:
         self._profiles = profiles or {}
@@ -249,9 +248,10 @@ def test_슬랙봇도_봇으로_본다() -> None:
 
 
 def test_조회가_안_되면_사람으로_본다() -> None:
-    """이 판정의 쓰임은 멘션을 지우는 것이다. 조회 실패를 봇으로 읽으면
-    일시적 장애에 사람 멘션이 지워진다. 소유자 전용 채널 점검은 반대로
-    실패를 봇으로 보는데, 거기서는 사람으로 읽는 쪽이 헛경보를 낸다."""
+    """This judgment is used to strip mentions. Reading a failed lookup as a bot would
+    strip a human mention on a transient outage. The owner-only channel check does the
+    opposite and treats a failure as a bot, where reading it as human would raise a
+    false alarm."""
     from slack_cli_agent.slack.names import BotUserResolver
 
     assert BotUserResolver(_FakeSlackClient()).is_bot("U0GONE") is False
@@ -270,9 +270,9 @@ def test_같은_사용자를_두_번_물어도_조회는_한_번이다() -> None
 
 
 def test_조회_실패는_간격을_두고_다시_묻는다() -> None:
-    """실패를 사람으로 굳혀 캐시하면 그 봇의 멘션이 프로세스가 사는 내내
-    안 지워져 막으려던 루프가 그대로 난다. 그렇다고 매번 다시 물으면 답
-    하나에 멘션 수만큼 조회가 나간다. 그래서 간격을 둔다(코덱스 리뷰)."""
+    """Caching a failure as human leaves that bot's mention unstripped for the whole
+    process lifetime, so the loop it was meant to stop still happens. Asking again every
+    time costs one lookup per mention per answer, hence the interval."""
     from slack_cli_agent.slack.names import BotUserResolver
 
     client = _FakeSlackClient()
@@ -365,8 +365,8 @@ class TestUserNamer:
         assert namer.name_of("UBOT") == "Shinji Ikari Bot"
 
     def test_신원_조회가_터져도_resolver_로_떨어진다(self) -> None:
-        """신원은 슬랙 조회라 실패할 수 있다. 그때 이름이 안 나오면
-        대화록 전체가 빈 이름이 된다."""
+        """Identity comes from a Slack lookup and can fail. If the name is then missing, the
+        whole transcript gets blank names."""
 
         class 터지는신원:
             @property
@@ -379,7 +379,6 @@ class TestUserNamer:
         assert namer.name_of("U1") == "홍길동"
 
     def test_resolver_자리에_그대로_넣을_수_있다(self) -> None:
-        """CalledNames 가 Callable[[str], str] 을 받는다."""
         namer = UserNamer(
             lambda uid: "Shinji Ikari Bot",
             identity=_가짜신원("UBOT"),

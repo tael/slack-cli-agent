@@ -763,16 +763,15 @@ class Test빈큐대기:
 
 
 class Test캐치업이_실패건을_되살린다:
-    """실패로 끝난 건을 캐치업이 다시 등록하는가.
-
-    실패한 행이 `(channel, message_ts)` 를 계속 차지하면, 캐치업이 미응답
-    멘션을 찾아내도 등록이 조용히 무시된다. 그 요청은 답을 못 받은 채로
-    영영 남는다.
+    """A row that failed keeps occupying `(channel, message_ts)`, so even when catch-up
+    finds an unanswered mention the registration is silently ignored and that
+    request never gets an answer.
     """
 
     def test_안_먹힌_완료는_표식을_안_단다(self, database) -> None:
-        """옛 워커의 늦은 결과가 지금 도는 시도의 요청에 완료 표식을 달면,
-        사용자에게는 끝난 것으로 보이는데 실제로는 아직 돌고 있다."""
+        """A late result from an old worker marking completion on the request of the
+        attempt now running makes it look finished to the user while it still runs.
+        """
         worker, queue, client = make_worker(database=database)
         queue.enqueue(ctx("1.1", "T1"))
         옛시도 = queue.claim_next("죽은워커")
@@ -800,7 +799,6 @@ class Test캐치업이_실패건을_되살린다:
         assert [j.context.ts for j in queue.pending()] == ["1.1"]
 
     def test_시도상한을_넘긴건은_되살리지_않는다(self, database) -> None:
-        """계속 실패하는 요청을 캐치업이 매번 되살리면 끝나지 않는다."""
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, job_max_attempts=1)
         worker, queue, _client = make_worker(database=database, settings=settings)
         queue.enqueue(ctx("1.1", "T1"))
@@ -828,10 +826,8 @@ class Test캐치업이_실패건을_되살린다:
 
 
 class Test마치지못한캐치업을다시본다:
-    """슬랙이 채널 기록을 빈 목록으로 주면 그 구간의 요청이 안 잡힌다.
-
-    한 번 실패하고 끝내면 그 요청들은 어느 경로에서도 처리되지 않는다.
-    원본은 건강 점검이 돌 때마다 다시 봤다.
+    """When Slack returns an empty channel history, requests in that span are not
+    caught; giving up after one failure leaves them unhandled on every path.
     """
 
     def test_다시_보아_찾은_요청을_큐에_넣는다(self, database) -> None:
@@ -858,7 +854,6 @@ class Test마치지못한캐치업을다시본다:
         assert len(queue.pending()) == 1
 
     def test_상태를_그대로_돌려준다(self, database) -> None:
-        """오래 못 본 채널을 사람에게 알릴지는 호출부가 정한다."""
         from slack_cli_agent.reliability.catchup import RetryStatus
 
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
@@ -870,7 +865,6 @@ class Test마치지못한캐치업을다시본다:
 
 
 class Test캐치업창을받는다:
-    """끊겼던 시간이 기본 창보다 길면 그만큼 넓게 봐야 그 구간이 잡힌다."""
 
     def test_창을_주면_그대로_쓴다(self, database) -> None:
         catchup = FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[]))
@@ -891,7 +885,7 @@ class Test캐치업창을받는다:
 
 
 class 동시계측핸들러:
-    """동시에 몇 건이 처리 중인지 재는 대역. 상한만큼 모이면 함께 풀어준다."""
+    """Double that measures how many requests are in flight at once; releases them together once the cap is reached."""
 
     def __init__(self, expected: int, timeout: float = 5.0) -> None:
         self._lock = threading.Lock()
@@ -929,7 +923,7 @@ class Test동시처리상한:
         return lambda: handler.진입 >= 건수 or time.monotonic() > 마감
 
     def _두_건이_다_끝날_때까지(self, handler: Any, 건수: int) -> Callable[[], bool]:
-        """상한이 1이면 둘이 동시에 진입할 수 없다. 완료로 센다."""
+        """With a cap of 1 two cannot enter at once; counted as complete."""
         마감 = time.monotonic() + self._마감초
         return lambda: handler.완료 >= 건수 or time.monotonic() > 마감
 
@@ -963,7 +957,7 @@ class Test동시처리상한:
         assert handler.동시최대 == 1
 
     def test_반환하기_전에_처리_중인_건을_기다린다(self, database) -> None:
-        """안 기다리면 종료 중이던 건이 처리 표식만 남고 아무도 끝내지 않는다."""
+        """Without waiting, a request that was mid-shutdown keeps only its in-progress mark and nobody finishes it."""
 
         class 늦게끝나는핸들러:
             def __init__(self) -> None:
@@ -1082,7 +1076,7 @@ class Test캐치업도_관리_명령_판정을_거친다:
         assert ("add", "C1", "1.1", "white_check_mark") in client.calls
 
     def test_관리_명령_뒤에_묻힌_요청도_표식을_받는다(self, database, tmp_path: Path) -> None:
-        """대표가 관리 명령이면 그 스레드의 묻힌 요청을 아무도 안 끝낸다."""
+        """If the representative is an admin command, nobody finishes the buried requests of that thread."""
         보냄: list[Any] = []
         명령 = self._요청("1.5", "!ping")
         묻힘 = self._요청("1.4", "이전 질문")
@@ -1097,7 +1091,6 @@ class Test캐치업도_관리_명령_판정을_거친다:
         assert ("add", "C1", "1.4", "white_check_mark") in client.calls
 
     def test_재시도_캐치업도_판정을_거친다(self, database, tmp_path: Path) -> None:
-        """첫 조회가 실패한 뒤 재시도에서 찾은 관리 명령이 모델로 갔다."""
         보냄: list[Any] = []
         명령 = self._요청("1.6", "!ping")
         catchup = FakeCatchup(
@@ -1112,8 +1105,9 @@ class Test캐치업도_관리_명령_판정을_거친다:
         assert 보냄 == ["pong"]
 
     def test_판정이_터지면_모델로_안_넘긴다(self, database, tmp_path: Path) -> None:
-        """dispatch 가 명령 일부를 이미 실행한 뒤 터질 수 있다. 모델로 넘기면
-        그 부작용이 두 번 일어난다 (코덱스 리뷰)."""
+        """dispatch can fail after already running part of the command; handing it to the
+        model would repeat that side effect.
+        """
         from slack_cli_agent.admin.admission import AdminAdmission
 
         class 터지는라우터:
@@ -1142,7 +1136,6 @@ class Test캐치업도_관리_명령_판정을_거친다:
         assert ("add", "C1", "1.7", "x") in client.calls
 
     def test_판정기가_없으면_예전처럼_전부_큐에_넣는다(self, database) -> None:
-        """조립이 주입을 빠뜨려도 요청이 사라지지는 않는다."""
         명령 = self._요청("1.3", "!ping")
         worker, queue, _ = make_worker(
             database=database,

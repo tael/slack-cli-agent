@@ -317,7 +317,7 @@ class Test블록_개수_상한:
     def test_짧은_조각을_붙일_때도_상한을_지킨다(self, splitter: ContentSplitter) -> None:
         from slack_cli_agent.render.splitter import MAX_BLOCKS, block_cost
 
-        # 둘 다 500자 미만이라 merge_tiny 의 병합 대상이지만 합치면 상한을 넘는다.
+        # # Both are under 500 chars so merge_tiny would merge them, but merged they exceed the limit.
         parts = ["\n".join(f"## 제목 {i}" for i in range(40)), "\n".join(f"## 끝 {i}" for i in range(10))]
         merged = splitter.merge_tiny(parts, [False, False], 12000)
         assert all(block_cost(c) <= MAX_BLOCKS for c in merged)

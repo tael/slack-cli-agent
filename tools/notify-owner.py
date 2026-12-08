@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""그 봇의 토큰으로 소유자 DM 에 한 줄 보낸다. 봇 프로세스 밖에서 쓴다.
+"""Send one line to the owner DM with that bot's token. Used outside the bot process.
 
-    tools/notify-owner.py <봇이름> <본문>
+    tools/notify-owner.py <bot-name> <text>
 
-봇 본체의 소유자 알림 경로와 달리 재시도도 보류 저장도 없다. 발송 실패는
-종료코드로만 알린다 - 이것을 부르는 쪽이 로그를 남긴다.
+Unlike the bot's own owner-notification path there is no retry and no pending store. A send failure is
+reported only by exit code; the caller logs it.
 """
 
 from __future__ import annotations

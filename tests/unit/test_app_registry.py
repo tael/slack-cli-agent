@@ -27,12 +27,9 @@ class Test레지스트리:
         assert 항목.workspace == "example"
 
     def test_없는_파일이면_빈_목록이다(self, tmp_path: Path) -> None:
-        """레지스트리가 없는 것은 오류가 아니다. 아직 봇을 안 만든 설치본이다."""
         assert AppRegistry(tmp_path / "없다.json").entries() == []
 
     def test_같은_이름을_다시_등록하면_덮어쓴다(self, tmp_path: Path) -> None:
-        """앱을 다시 만들면 app ID 가 바뀐다. 중복 항목이 남으면 감사가 없는
-        앱을 조회해 매번 실패한다."""
         registry = AppRegistry(tmp_path / "registry.json")
         registry.register(AppEntry("shinji", "example", "A01", tmp_path / "s.json"))
         registry.register(AppEntry("shinji", "example", "A02", tmp_path / "s.json"))
@@ -42,9 +39,8 @@ class Test레지스트리:
         assert len(registry.entries()) == 1
 
     def test_이름순으로_낸다(self, tmp_path: Path) -> None:
-        """감사 보고의 줄 순서가 실행마다 달라지면 차이를 눈으로 못 읽는다."""
-        # 파일을 직접 쓴다. register 가 정렬해 저장하므로 그것을 거치면
-        # entries() 의 정렬이 아니라 저장 쪽 정렬을 재게 된다.
+        # Write the file directly: going through register would measure its sorting on save, not the sorting in
+        # entries().
         path = tmp_path / "registry.json"
         path.write_text(json.dumps({
             name: {"workspace": "example", "app_id": "A1", "manifest": f"{name}.json"}
@@ -53,13 +49,11 @@ class Test레지스트리:
         assert [항목.name for 항목 in AppRegistry(path).entries()] == ["asuka", "rei", "shinji"]
 
     def test_app_id_가_담기므로_소유자만_읽게_한다(self, tmp_path: Path) -> None:
-        """조직 고유값이다. 토큰과 같은 디렉터리에 같은 권한으로 둔다."""
         path = tmp_path / "registry.json"
         AppRegistry(path).register(AppEntry("shinji", "example", "A01", tmp_path / "s.json"))
         assert path.stat().st_mode & 0o777 == 0o600
 
     def test_망가진_파일은_빈_목록으로_읽는다(self, tmp_path: Path) -> None:
-        """손으로 고치다 깨진 파일 하나가 감사 전체를 멎게 하면 안 된다."""
         path = tmp_path / "registry.json"
         path.write_text("{ 깨짐", encoding="utf-8")
         assert AppRegistry(path).entries() == []
@@ -87,8 +81,6 @@ class Test감사:
         ]
 
     def test_한_봇이_실패해도_나머지를_계속_본다(self) -> None:
-        """워크스페이스 하나의 토큰이 만료된 것이 다른 봇의 감사를 막으면,
-        그 뒤 봇들은 조회 실패와 이상 없음이 구분되지 않는다."""
         def compare(entry: AppEntry) -> list[str]:
             if entry.name == "rei":
                 raise RuntimeError("토큰 만료")
@@ -108,8 +100,9 @@ def _던진다(entry: AppEntry) -> list[str]:
 
 
 class Test봇토큰읽기:
-    """app ID 를 잃어버린 봇은 자기 봇 토큰으로 되찾을 수 있다. 토큰 자리는
-    봇마다 다르다 - 옛 형태(.slack_bot_token)와 credentials.json 둘 다 있다."""
+    """A bot that lost its app ID recovers it with its own bot token. The token location differs per bot: the old form
+    (.slack_bot_token) and credentials.json both exist.
+    """
 
     def test_옛_형태_파일에서_읽는다(self, tmp_path: Path) -> None:
         (tmp_path / ".slack_bot_token").write_text("xoxb-옛것\n", encoding="utf-8")
@@ -121,8 +114,9 @@ class Test봇토큰읽기:
         assert read_bot_token(tmp_path) == "xoxb-새것"
 
     def test_둘_다_있으면_옛_형태를_쓴다(self, tmp_path: Path) -> None:
-        """run.sh 가 그 순서로 환경변수를 넘긴다. 여기서 다른 것을 고르면
-        실제로 도는 봇과 다른 앱을 조회하게 된다."""
+        """run.sh passes the environment variables in this order; choosing differently would look up a
+        different app than the running bot.
+        """
         (tmp_path / ".slack_bot_token").write_text("xoxb-옛것", encoding="utf-8")
         (tmp_path / "credentials.json").write_text(
             json.dumps({"bot_token": "xoxb-새것"}), encoding="utf-8")
@@ -164,7 +158,6 @@ class Test없음과못읽음을가른다:
         assert caplog.text == ""
 
     def test_경로를_드러낸다(self, tmp_path: Path) -> None:
-        """감사가 어느 파일이 비었는지 사람에게 말할 수 있어야 한다."""
         path = tmp_path / "registry.json"
 
         assert AppRegistry(path).path == path

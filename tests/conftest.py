@@ -1,9 +1,3 @@
-"""테스트 격리. 규칙이 아니라 기본값으로 둔다.
-
-실제 상태 디렉터리를 여는 코드가 테스트 맥락에서 실행되면 예외를 낸다. 파일만
-격리하면 실제 시계·실제 경로가 남아 코드를 안 고쳐도 실패하는 시험이 생긴다.
-"""
-
 from __future__ import annotations
 
 import os
@@ -17,14 +11,14 @@ import pytest
 _REAL_HOME = Path.home()
 _ALLOWED_PREFIXES: list[str] = []
 
-#: 임시 경로. TMPDIR 이 홈 아래로 잡힌 환경(이 봇은 `~/.shinji/tmp`)에서는 tmp_path
-#: 와 `tempfile.mkdtemp()` 결과가 모두 실제 홈 아래라, 허용하지 않으면 격리가 된
-#: 시험까지 홈 접근으로 막힌다. 상태 디렉터리가 아니므로 접두사로 열어 둔다.
+#: Temp paths. Where TMPDIR sits under home (this bot uses `~/.shinji/tmp`), tmp_path and
+#: `tempfile.mkdtemp()` both resolve under the real home, so without allowing them even isolated
+#: tests are blocked as home access. Not a state directory, so opened by prefix.
 _TEMP_PREFIXES = tuple({str(Path(tempfile.gettempdir())), os.path.realpath(tempfile.gettempdir())})
 
-#: 실행한 셸에 있으면 시험이 그 값을 읽어 버리는 자격 변수. 하위 프로세스를 띄우는
-#: 시험은 `os.environ` 을 그대로 물려주므로, 지우지 않으면 운영 토큰이 시험에
-#: 흘러들고 실패 메시지에 그 값이 찍힌다.
+#: Credential variables a test would read if present in the launching shell. Tests that spawn
+#: subprocesses pass `os.environ` through, so without clearing them production tokens leak into
+#: tests and get printed in failure messages.
 _CREDENTIAL_ENV = (
     "SLACK_BOT_TOKEN",
     "SLACK_APP_TOKEN",
@@ -38,11 +32,10 @@ _CREDENTIAL_ENV = (
     "GH_TOKEN",
 )
 
-#: 봇 런타임이 자기 프로세스에 심는 변수. 시험을 봇 안에서 돌리면 하위 프로세스가
-#: 이 값을 물려받아, 시험이 명시한 값이 아니라 그 봇의 운영값으로 판정한다.
-#: 접두사 `SCA_`, `TURN_`, `RESTART_GUARD_` 는 `_RUNTIME_PREFIXES` 로 통째로
-#: 지운다. 변수를 새로 늘릴 때 목록에 적는 것을 잊어도 새 변수가 새 접두사가
-#: 아니면 격리가 유지된다. 접두사 밖 변수만 적는다.
+#: Variables the bot runtime plants in its own process. When tests run inside a bot, subprocesses
+#: inherit them and judge by that bot's production values instead of the values the test set.
+#: The prefixes `SCA_`, `TURN_`, `RESTART_GUARD_` are cleared wholesale via `_RUNTIME_PREFIXES`,
+#: so list only variables outside those prefixes.
 _RUNTIME_PREFIXES = ("SCA_", "TURN_", "RESTART_GUARD_")
 _RUNTIME_ENV = (
     "RESTART_GUARD_LABELS",
@@ -67,11 +60,6 @@ _RUNTIME_ENV = (
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """엔진 의존성이 없는 인터프리터로 돌린 것을 수집 전에 끊는다.
-
-    slack_sdk 가 없으면 import 실패와 표준 점검 실패가 흩어져 나와, 원인이
-    인터프리터 선택이라는 것이 실패 목록에서 보이지 않는다.
-    """
     try:
         import slack_sdk  # noqa: F401
     except ModuleNotFoundError as exc:
@@ -102,15 +90,6 @@ sys.addaudithook(_guard)
 
 @pytest.fixture(autouse=True)
 def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """홈을 임시 경로로 바꾼다. 저장소와 파이썬 설치 경로만 예외로 둔다.
-
-    settings 판독 기준선도 여기서 비운다. 그 기준선은 프로세스 전역이라, 실제
-    기동에서는 preflight 가 잡은 뒤 같은 프로세스에서 안 비워져야 하고(코덱스
-    6차 리뷰 결함1·2), 시험 사이의 격리는 이 fixture 처럼 구조로 만든다.
-
-    자격 환경변수도 함께 비운다. 값이 필요한 시험은 스스로 `monkeypatch.setenv`
-    로 넣는다.
-    """
     from slack_cli_agent.engine.lifecycle import reset_engine_state
 
     repo = str(Path(__file__).resolve().parents[1])
@@ -121,8 +100,8 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     for 이름 in (*_CREDENTIAL_ENV, *_RUNTIME_ENV, *지울_것):
         monkeypatch.delenv(이름, raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    # 표준 점검의 운영 트리 점검은 저장소 원격을 fetch 한다. 시험은 네트워크를 쓰지
-    # 않게 git 트리가 없는 것으로 둔다. 그 점검 자체는 root 를 직접 넘겨 시험한다.
+    # The standard check of the production tree fetches the repository remote. Tests avoid the network
+    # by pretending there is no git tree; that check itself is tested by passing root directly.
     monkeypatch.setattr("slack_cli_agent.preflight.checks._package_source_root", lambda: None)
     reset_engine_state()
     yield tmp_path

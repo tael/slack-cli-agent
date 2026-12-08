@@ -13,10 +13,10 @@ from .command import AdminCommand, AdminContext, AdminResult
 
 
 def _recovery_note(switcher: EngineSwitcher, primary: str) -> str:
-    """전환 계기별로 1차로 돌아오는 조건이 다르다.
+    """Each trigger returns to the primary engine under a different condition.
 
-    인증 실패를 "한도가 풀리면" 으로 안내하면 기다리면 되는 것으로 읽혀
-    아무도 다시 로그인하지 않는다.
+    Telling the user an auth failure clears once a limit lifts reads as wait-it-out,
+    so nobody logs in again.
     """
     if switcher.reason() == EngineSwitcher.AUTH_FAILURE:
         return f"{primary} 에 다시 로그인하면 알아서 되돌립니다."

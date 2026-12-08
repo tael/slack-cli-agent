@@ -1,6 +1,5 @@
-# A review that died with its process leaves only a "진행" row. Nothing else
-# records it -- not the log, not the channel -- so the person who asked keeps
-# waiting. This sweeps those rows into the troubleshooting channel and drops
+# A review that died with its process leaves only an IN_PROGRESS row. Nothing else records it -- not the log, not the
+# channel -- so the person who asked keeps waiting. This sweeps those rows into the troubleshooting channel and drops
 # them, and only drops the ones it managed to report.
 
 from __future__ import annotations

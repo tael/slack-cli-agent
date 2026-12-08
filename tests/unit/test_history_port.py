@@ -1,13 +1,3 @@
-"""SlackHistoryPort 시험.
-
-`reliability.ports.HistoryReader` Protocol 과 `slack.history.HistoryReader`
-실물의 시그니처 차이를 어댑터가 메운다. 확인할 것:
-  - oldest float 가 소수 6자리 문자열로 변환돼 실물에 전달된다
-  - 판정 불가(HistoryUnavailable)가 예외가 아니라 None 으로 나온다
-  - 스레드 조회 실패가 예외를 밖으로 안 내보내고 빈 목록이 된다
-  - 스레드 조회 전에 wait_history_slot 이 호출된다
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -19,7 +9,6 @@ from slack_cli_agent.slack.history_port import SlackHistoryPort
 
 
 class FakeWebClient:
-    """conversations_history/conversations_replies 를 흉내내는 대역."""
 
     def __init__(self) -> None:
         self.history_calls: list[dict[str, Any]] = []
@@ -65,7 +54,7 @@ def test_read_history_converts_float_oldest_to_six_decimal_string() -> None:
     client.queue_history({"ok": True, "messages": [{"ts": "1.0"}]})
     port = _make_port(client)
 
-    # 파이썬 str() 이면 소수 7자리가 나올 수 있는 값을 일부러 고른다.
+    # Chosen so that Python str() could yield 7 decimal places.
     oldest = 1700000000.1234567
 
     port.read_history("C123", oldest, 10)
@@ -73,7 +62,7 @@ def test_read_history_converts_float_oldest_to_six_decimal_string() -> None:
     assert len(client.history_calls) == 1
     sent_oldest = client.history_calls[0]["oldest"]
     assert sent_oldest == "1700000000.123457"
-    # 소수점 뒤 정확히 6자리여야 한다 — 7자리면 슬랙이 오류 없이 빈 목록을 준다.
+    # Exactly 6 decimals required: with 7 Slack silently returns an empty list.
     decimals = sent_oldest.split(".")[1]
     assert len(decimals) == 6
 
@@ -92,8 +81,8 @@ def test_read_history_returns_list_on_success() -> None:
 def test_read_history_returns_none_when_unavailable_not_exception() -> None:
     client = FakeWebClient()
     settings = RuntimeSettings()
-    # tries 만큼 빈 응답을 채우고, 확인 조회에는 구간 안 메시지를 돌려줘
-    # 실물이 HistoryUnavailable 을 내게 만든다.
+    # Fill tries empty responses; the confirmation read returns an in-range message,
+    # so the real reader raises HistoryUnavailable.
     for _ in range(settings.history_read_tries):
         client.queue_history({"ok": True, "messages": []})
     client.queue_history({"ok": True, "messages": [{"ts": "1700000500.000000"}]})
@@ -105,8 +94,7 @@ def test_read_history_returns_none_when_unavailable_not_exception() -> None:
 
 
 def test_read_history_returns_empty_list_for_a_quiet_channel() -> None:
-    """조용한 채널은 None(판정 불가)이 아니라 빈 목록이어야 한다 —
-    None 이면 캐치업이 그 채널을 무한 재시도에 둔다."""
+    """A quiet channel yields [], not None: None would put it in endless catch-up retries."""
     client = FakeWebClient()
     settings = RuntimeSettings()
     for _ in range(settings.history_read_tries):
@@ -118,12 +106,11 @@ def test_read_history_returns_empty_list_for_a_quiet_channel() -> None:
 
 
 def test_read_history_none_is_distinguishable_from_actual_empty() -> None:
-    """실제로 비어 있는 것(빈 목록)과 판정 불가(None)가 같은 값이 되면 안 된다."""
     empty_client = FakeWebClient()
     empty_client.queue_history({"ok": True, "messages": []})
     empty_client._history_responses = [{"ok": True, "messages": []}]
-    # read_history 실물이 첫 시도에 성공하려면 messages 가 비어 있지 않아야 하므로,
-    # "실제로 비어 있음"을 확인하려면 실물 대신 대역 reader 로 직접 [] 를 반환시킨다.
+# The real read_history needs non-empty messages to succeed on the first try,
+# so a stub reader returns [] directly.
 
     class EmptyResultReader:
         def slack_ts(self, value: Any) -> str:
@@ -189,7 +176,6 @@ def test_read_thread_calls_wait_history_slot_before_replies() -> None:
 
 
 class PagedRepliesClient(FakeWebClient):
-    """conversations_replies 를 cursor 페이지로 나눠 돌려주는 대역."""
 
     def __init__(self, pages: list[list[dict[str, Any]]]) -> None:
         super().__init__()
@@ -206,7 +192,6 @@ class PagedRepliesClient(FakeWebClient):
 
 
 def test_read_thread_reads_one_page_with_limit_as_total_cap() -> None:
-    """요청 경로(참가자, 추가 메시지, 반응 수집)는 페이지를 넘기지 않는다."""
     pages = [[{"ts": f"{p}.{i}"} for i in range(2)] for p in range(3)]
     client = PagedRepliesClient(pages)
     port = _make_port(client)
@@ -219,7 +204,6 @@ def test_read_thread_reads_one_page_with_limit_as_total_cap() -> None:
 
 
 def test_read_full_thread_follows_next_cursor_to_the_last_page() -> None:
-    """50건을 넘는 스레드는 다음 페이지에 최근 답글이 있다. 끝 페이지까지 읽는다."""
     pages = [[{"ts": f"{p}.{i}"} for i in range(2)] for p in range(3)]
     client = PagedRepliesClient(pages)
     port = _make_port(client)
@@ -235,7 +219,6 @@ def test_read_full_thread_follows_next_cursor_to_the_last_page() -> None:
 
 
 def test_read_full_thread_drops_parent_repeated_on_later_pages() -> None:
-    """뒤 페이지 맨 앞에 부모 메시지가 다시 오면 한 번만 남긴다."""
     parent = {"ts": "1700000000.000000", "user": "U1"}
     pages = [[parent, {"ts": "1700000001.0"}], [parent, {"ts": "1700000002.0"}]]
     client = PagedRepliesClient(pages)
@@ -248,7 +231,6 @@ def test_read_full_thread_drops_parent_repeated_on_later_pages() -> None:
 
 
 def test_read_full_thread_sorts_newest_first_pages_oldest_first() -> None:
-    """Slack 이 최신 쪽 페이지부터 줘도 ts 오름차순으로 돌려준다."""
     parent = {"ts": "1700000000.000000"}
     pages = [
         [parent, {"ts": "1700000030.0"}, {"ts": "1700000020.0"}],
@@ -266,8 +248,6 @@ def test_read_full_thread_sorts_newest_first_pages_oldest_first() -> None:
 
 
 def test_read_full_thread_returns_none_when_a_later_page_fails() -> None:
-    """뒤 페이지가 실패하면 앞 페이지만 돌려주지 않는다. 빈 목록과 구분되는
-    None 을 내 호출자가 판정 불가로 처리하게 한다."""
 
     class FailsOnSecondPage(PagedRepliesClient):
         def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
@@ -282,7 +262,6 @@ def test_read_full_thread_returns_none_when_a_later_page_fails() -> None:
 
 
 def test_read_full_thread_returns_none_when_page_cap_is_hit() -> None:
-    """페이지 상한에서 끊기면 최근 답글이 빠진다. 잘린 스레드를 내지 않는다."""
     pages = [[{"ts": f"{p}.0"}] for p in range(5)]
     client = PagedRepliesClient(pages)
     settings = RuntimeSettings()

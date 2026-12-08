@@ -1,5 +1,3 @@
-"""BlockedToolSelfHeal: 관리채널 별도 스레드 알림과 해소 턴 게시, 중복 억제."""
-
 from __future__ import annotations
 
 from pathlib import Path

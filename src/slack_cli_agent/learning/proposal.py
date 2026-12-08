@@ -105,8 +105,6 @@ class LearningProposal:
 
 
 class ProposalStore:
-    """제안 파일을 읽고 쓴다. 쓰기는 임시 파일을 거쳐 os.replace 로 교체한다."""
-
     def __init__(self, proposal_dir: Path) -> None:
         self._dir = proposal_dir
         # Identifies which lock this instance holds, so release_lock never

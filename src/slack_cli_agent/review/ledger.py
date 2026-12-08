@@ -4,10 +4,9 @@
 # (hand-edited or left over from an older format) is treated as empty
 # rather than raising.
 
-# A row in "진행" only blocks a retry for a while. A restart mid-run leaves a
-# row neither completed nor dropped, and treating it like a completed one makes
-# re-adding the emoji do nothing, permanently. Blocking for a bounded window
-# still keeps a review that is genuinely running from being started twice.
+# A row with IN_PROGRESS status only blocks a retry for a while. A restart mid-run leaves a row neither completed nor
+# dropped, and treating it like a completed one makes re-adding the emoji do nothing, permanently. Blocking for a
+# bounded window still keeps a review that is genuinely running from being started twice.
 
 from __future__ import annotations
 
@@ -34,7 +33,7 @@ class ReviewRecord:
 
 @dataclass(frozen=True)
 class StaleReview:
-    """A "진행" row whose deadline passed, meaning nobody is running it now."""
+    """An IN_PROGRESS row whose deadline passed, meaning nobody is running it now."""
 
     kind: str
     channel: str
@@ -45,9 +44,8 @@ class StaleReview:
 
 class ReviewLedger(SqliteRepository):
 
-    #: How long a "진행" row blocks a retry. Must exceed the longest a review
-    #: can legitimately take -- the engine call plus the missing-split retry.
-    #: Callers that know their engine's timeout should pass their own.
+    #: How long an IN_PROGRESS row blocks a retry. Must exceed the longest a review can legitimately take -- the
+    #: engine call plus the missing-split retry. Callers that know their engine's timeout should pass their own.
     DEFAULT_STALE_SEC: float = 1800.0
 
     def __init__(

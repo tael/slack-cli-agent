@@ -698,7 +698,6 @@ class TestRetryPending:
         assert [m.ts for m in statuses[0].missed] == ["800.0"]
 
     def test_기록이_계속_비면_빈_기록을_사유로_남긴다(self) -> None:
-        """소유자 알림이 막힌 사유를 맞게 설명하려면 사유가 상태에 실려야 한다."""
         history = FakeHistoryReader(history={"C1": None})
         now = 1000.0
         service = make_service(history, now=now)
@@ -870,7 +869,6 @@ class TestHealthMonitor:
 
         assert event.kind is HealthEventKind.RESTARTED
         assert len(spy.reasons) == 1
-        # 실제 프로세스를 죽이지 않는다 — 주입한 대역이 사유 문자열만 받는다
         assert "4" in spy.reasons[0]
 
     def test_재연결이_상한_미만이면_그대로_돈다(self) -> None:
@@ -973,7 +971,6 @@ class TestWatchJobQueue:
         from slack_cli_agent.reliability.watchjobs import WatchJobQueue
 
         WatchJobQueue(database, now=clock).enqueue("C1", "T1", "확인")
-        # 같은 DB 를 다시 여는 것이 프로세스 재기동에 대응한다
         again = WatchJobQueue(database, now=clock)
         assert len(again.due(now=2000.0, min_gap=300)) == 1
 
@@ -990,10 +987,6 @@ class TestWatchJobQueue:
 
 
 class TestSocketErrorWatch이력조회:
-    """상태 기록이 쓸 수 있게 시각 목록 자체를 내주는가.
-
-    최근 N초 건수만 내면 기록하는 쪽이 다른 창으로 셀 수 없다.
-    """
 
     def test_오류_시각_목록을_준다(self) -> None:
         from slack_cli_agent.reliability.health import SocketErrorWatch
@@ -1013,10 +1006,6 @@ class TestSocketErrorWatch이력조회:
 
 
 class TestWatchJobQueue열린건수:
-    """상태 기록에 적을 감시 작업 수를 셀 수 있는가.
-
-    끝난 것까지 세면 상태 파일만 보는 쪽이 밀린 일이 있다고 읽는다.
-    """
 
     def test_끝나지_않은_것만_센다(self, watch_queue) -> None:
         first = watch_queue.enqueue("C1", "T1", "조건1")
@@ -1029,7 +1018,6 @@ class Test스스로재기동:
     """A process alive with a dead socket receives no events; exit so the supervisor relaunches it."""
 
     def test_0이_아닌_코드로_나간다(self) -> None:
-        """0 으로 나가면 감독 프로세스가 정상 종료로 보고 다시 안 띄운다."""
         from slack_cli_agent.reliability.health import SelfRestarter
 
         나간코드: list[int] = []
@@ -1046,7 +1034,6 @@ class Test스스로재기동:
         assert 나간코드 == [1]
 
     def test_알림이_실패해도_나간다(self) -> None:
-        """알릴 곳이 죽어 있다고 끊긴 프로세스가 그대로 살아 있으면 안 된다."""
         from slack_cli_agent.reliability.health import SelfRestarter
 
         def boom(text: str) -> None:
@@ -1057,7 +1044,6 @@ class Test스스로재기동:
         assert 나간코드 == [1]
 
     def test_처리중인_요청이_끝나기를_기다린다(self) -> None:
-        """처리 중인 답을 버리고 나가면 그 요청은 답 없이 사라진다."""
         from slack_cli_agent.reliability.health import SelfRestarter
 
         남은건수 = [2, 1, 0]
@@ -1086,11 +1072,6 @@ class Test스스로재기동:
 
 
 class Test재시도도대표건만남긴다:
-    """한 스레드에 놓친 것이 여럿이면 가장 최근 것 하나만 처리한다.
-
-    Normal catch-up groups this way; the retry path must too, or each
-    request in one thread gets its own reply after a history lookup recovers.
-    """
 
     @staticmethod
     def 한_스레드에_여럿인_기록() -> FakeHistoryReader:
@@ -1108,7 +1089,7 @@ class Test재시도도대표건만남긴다:
                     {"ts": "99001.0", "user": "U1", "text": "<@U_BOT> 두 번째"},
                     {"ts": "99002.0", "user": "U1", "text": "<@U_BOT> 세 번째"},
                 ]
-            },  # 기본 now 는 100_000.0 — 유예 120초 밖이다
+            },
         )
 
     def test_정상_캐치업은_대표_하나만_남긴다(self) -> None:
@@ -1119,13 +1100,10 @@ class Test재시도도대표건만남긴다:
     def test_재시도도_대표_하나만_남긴다(self) -> None:
         history = FakeHistoryReader(history={"C1": None})
         service = make_service(history)
-        # 한 번 조회에 실패해 재시도 목록에 남는다
         assert service.sweep(["C1"], window=3600).unchecked_channels == ["C1"]
 
-        # 그 뒤 조회가 복구된다
         복구된것 = self.한_스레드에_여럿인_기록()
         service._history = 복구된것  # type: ignore[attr-defined]
-        # 첫 재시도 대기(30초)를 넘긴다
         service._now = lambda: 100_030.0 + 1  # type: ignore[attr-defined]
 
         statuses = service.retry_pending()
@@ -1134,7 +1112,6 @@ class Test재시도도대표건만남긴다:
         assert [m.ts for m in statuses[0].missed] == ["99002.0"]
 
     def test_재시도가_찾은_것도_늦었다는_표식이_붙는다(self) -> None:
-        """정상 경로는 붙이는데 재시도만 안 붙이면 늦은 답이 늦었다고 안 밝힌다."""
         history = FakeHistoryReader(history={"C1": None})
         service = make_service(history)
         service.sweep(["C1"], window=3600)
@@ -1250,8 +1227,6 @@ class Test캐치업도_첨부를_내려받는다:
         assert ctx.missed_files == 0
 
     def test_첨부_저장소가_없으면_원본_그대로다(self) -> None:
-        """기존 시험이 attachments 인자 없이 make_service 를 부르므로,
-        주입이 없을 때의 하위호환도 지킨다."""
         history = FakeHistoryReader(
             history={"C1": [{"ts": "99000.0", "user": "U1", "text": "<@U_BOT> 질문"}]}
         )

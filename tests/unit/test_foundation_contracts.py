@@ -1,7 +1,3 @@
-"""웨이브 1 이 기반 패키지에서 보고한 계약 구멍 3건을 고정한다.
-
-각 보고의 출처를 테스트에 남긴다. 계약이 다시 좁아지면 여기서 실패한다.
-"""
 
 from __future__ import annotations
 
@@ -14,10 +10,7 @@ from slack_cli_agent.storage.schema import MIGRATIONS, SCHEMA_VERSION
 
 
 class Test신뢰등급정의는하나다:
-    """W1-D 보고 — engine/base.py 가 auth 부재 때문에 TrustLevel 을 임시로 정의했다.
-
-    정의가 두 곳이면 한쪽만 고쳤을 때 서수 비교가 조용히 어긋난다.
-    """
+    """TrustLevel is defined once; with two definitions, fixing only one silently breaks ordinal comparison."""
 
     def test_엔진이쓰는것과권한계층이쓰는것이같은객체다(self) -> None:
         from slack_cli_agent.auth.principal import TrustLevel as 권한계층
@@ -32,18 +25,14 @@ class Test신뢰등급정의는하나다:
 
 
 class Test세션의실행환경이영속된다:
-    """W1-E 보고 — sessions 테이블에 workdir·model 컬럼이 없었다.
-
-    원본은 실행 환경을 화자가 아니라 대화 단위로 정하고 한 번 넓어진 값을
-    좁히지 않는다. 그 규칙을 지키려면 대화 단위로 저장할 컬럼이 필요하다.
+    """The execution environment is set per conversation and never narrowed once
+    widened, so per-conversation columns are needed.
     """
 
     def test_마이그레이션단계로들어간다(self) -> None:
-        """버전 숫자를 여기 박지 않는다.
-
-        단계가 늘 때마다 이 테스트가 깨지는데, 그 실패는 실행 환경 컬럼과
-        무관하다. 최신 버전 고정은 가장 최근 단계를 다루는 테스트 한 곳에서만
-        한다.
+        """Do not pin the version number here: the test would break at every new step for
+        reasons unrelated to these columns. Pin the latest version in the one test that
+        covers the newest step.
         """
         assert 2 in [단계[0] for 단계 in MIGRATIONS]
         assert SCHEMA_VERSION >= 2
@@ -53,7 +42,6 @@ class Test세션의실행환경이영속된다:
         assert {"workdir", "model"} <= 컬럼
 
     def test_v1로만든DB도최신으로올라간다(self, tmp_path) -> None:
-        """이미 돌고 있는 DB 가 컬럼 추가만으로 올라가는지 본다."""
         경로 = tmp_path / "v1.db"
         연결 = sqlite3.connect(경로)
         for 문장 in MIGRATIONS[0][2]:
@@ -92,7 +80,6 @@ class Test세션의실행환경이영속된다:
         assert 기록.model == "opus"
 
     def test_실행환경없이저장하면빈값으로돌아온다(self, database) -> None:
-        """기존 호출부가 두 인자를 안 넘겨도 깨지지 않아야 한다."""
         저장소 = SqliteSessionStore(database)
         키 = SessionKey(scope="thread", key="C1:222.2")
         저장소.put(
@@ -150,23 +137,20 @@ class Test채널설정키가정식필드다:
         assert 설정.extra == {}
 
     def test_조직고유키는extra에남는다(self) -> None:
-        """org_admins 는 회사 전용이라 플러그인이 읽는다. 코어 필드가 아니다."""
+        """org_admins is company-specific and read by a plugin; it is not a core field."""
         설정 = ChannelConfig.from_dict("C1", {"org_admins": ["U1"]})
         assert 설정.extra == {"org_admins": ["U1"]}
 
     def test_operator_full키도필드로읽힌다(self) -> None:
-        """gaps_D 3절 — mametchi 의 channels.json `operator_full` 상당. 기본은
-        꺼짐이라 보통 채널은 이름으로 Bash 를 줘도 settings 단계에서 막힌다."""
+        """Off by default, so a normal channel granting Bash by name is blocked at the settings stage."""
         assert "operator_full" in KNOWN_KEYS
         assert ChannelConfig.from_dict("C1", {"operator_full": True}).operator_full is True
         assert ChannelConfig.from_dict("C1", {}).operator_full is False
         assert ChannelConfig.from_dict("C1", {"operator_full": True}).extra == {}
 
     def test_진행표시키도필드로읽힌다(self) -> None:
-        """진행 표시 on/off 도 채널 설정이라 extra 가 아니라 정식 필드다.
-
-        `disclose_mechanism` 을 extra 로 조회하다 값이 항상 꺼진 것으로 판정된
-        회귀가 있었다. 같은 원인을 반복하지 않는다.
+        """Progress display on/off is a proper field, not extra. Regression: looking up
+        disclose_mechanism through extra always judged it off.
         """
         assert "progress" in KNOWN_KEYS
         assert ChannelConfig.from_dict("C1", {"progress": True}).progress is True
@@ -174,20 +158,19 @@ class Test채널설정키가정식필드다:
         assert ChannelConfig.from_dict("C1", {"progress": True}).extra == {}
 
     def test_code_first키도필드로읽힌다(self) -> None:
-        """G13 — mametchi channels.json `code_first` 상당. 기본은 꺼짐이고,
-        켜진 채널만 종료검수의 code_first 판정 대상이 된다. extra 가 아니라
-        정식 필드라 preflight 가 오타를 잡고 값이 항상 꺼진 판정이 나지 않는다."""
+        """Off by default; only enabled channels are subject to the finish review's
+        code_first judgment. A proper field, so preflight catches typos and the value is
+        never wrongly judged off.
+        """
         assert "code_first" in KNOWN_KEYS
         assert ChannelConfig.from_dict("C1", {"code_first": True}).code_first is True
         assert ChannelConfig.from_dict("C1", {}).code_first is False
         assert ChannelConfig.from_dict("C1", {"code_first": True}).extra == {}
 
     def test_조직역할키는extra로플러그인에넘어간다(self) -> None:
-        """I82 — mametchi channels.json 의 조직 키(advisor/broadcast/
-        shadow_source)는 코어 필드가 아니라 `extra` 로 보존돼 플러그인이 읽는다.
-        값이 손실·변형 없이 그대로 남는지 잠근다. operators/extra_tools/
-        airflow_admins 는 A9 에서 도구 목록을 정하게 돼 정식 필드로 올렸다
-        (test_channel_role_tools.py)."""
+        """Organization keys (advisor/broadcast/shadow_source) are kept in `extra` for
+        plugins to read, with no loss or change of the value.
+        """
         org = {
             "advisor": "opus",
             "broadcast": "C999",

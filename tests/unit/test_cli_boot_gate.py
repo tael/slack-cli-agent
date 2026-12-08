@@ -85,7 +85,6 @@ class Test점검이_막으면:
         assert 명령.호출 == 0
 
     def test_왜_막혔는지_출력한다(self, tmp_path: Path) -> None:
-        """차단만 하고 사유를 안 내면 로그에 아무것도 안 남아 원인을 못 찾는다."""
         _, 나온것 = _돌린다(기록하는명령(bootable=False), _프로필(tmp_path))
         assert "기동 불가" in 나온것
         assert "고정" in 나온것
@@ -99,12 +98,11 @@ class Test점검을_통과하면:
         assert code == 0
 
     def test_본체의_종료코드를_그대로_돌려준다(self, tmp_path: Path) -> None:
-        """게이트가 0 으로 덮으면 토큰 없음(2) 같은 기동 실패가 성공으로 읽힌다."""
+        """A gate that overrides with 0 would make startup failures such as a missing token (2) look like success."""
         code, _ = _돌린다(기록하는명령(bootable=True, 반환=2), _프로필(tmp_path))
         assert code == 2
 
     def test_통과도_출력한다(self, tmp_path: Path) -> None:
-        """성공 경로가 조용하면 실패 로그 하나가 그 뒤 구간 전체로 읽힌다."""
         _, 나온것 = _돌린다(기록하는명령(bootable=True), _프로필(tmp_path))
         assert "기동 가능" in 나온것
 
@@ -126,8 +124,6 @@ class Test점검을_통과하면:
 
 
 class Test상시_기동_명령이_게이트를_거친다:
-    """게이트를 만든 것과 그것을 기동 경로에 연결한 것은 다르다."""
-
     @pytest.mark.parametrize("클래스", [WorkerCommand, IngressCommand])
     def test_게이트_기반_클래스를_상속한다(self, 클래스: type) -> None:
         assert issubclass(클래스, PreflightGatedServiceCommand)
@@ -156,18 +152,17 @@ class Test상시_기동_명령이_게이트를_거친다:
 
 class Test종료코드가_wrapper_와_같다:
     def test_템플릿의_BLOCKED_EXIT_와_일치한다(self) -> None:
-        """두 자리에 따로 박힌 78 은 한쪽만 고치면 조용히 어긋난다.
-        어긋나면 게이트가 막아도 표식이 안 생겨 재기동이 계속된다."""
+        """The 78 is written in two places. If they drift, the gate blocks but no marker is created.
+
+        Restarts would then continue.
+        """
         본문 = (REPO / "tools" / "templates" / "run.sh").read_text(encoding="utf-8")
         줄 = [line for line in 본문.splitlines() if line.startswith("BLOCKED_EXIT=")]
         assert 줄 == [f"BLOCKED_EXIT={BLOCKED_EXIT}"], 줄
 
 
 class Test점검과_토큰이_같이_없으면:
-    """게이트가 토큰 검사보다 먼저 돈다. 둘 다 잘못됐을 때 어느 쪽을 내는지는
-    정책이므로 시험에 적어 둔다 - 78 은 차단 표식을 남기고 2 는 남기지 않아
-    복구 절차가 달라진다 (코덱스 리뷰).
-    """
+    """The gate runs before the token check. Exit 78 leaves a block marker and 2 does not, so recovery differs."""
 
     def _프로필_토큰없이(self, tmp_path: Path) -> Path:
         return _프로필(tmp_path)
@@ -183,8 +178,7 @@ class Test점검과_토큰이_같이_없으면:
             stdout=out,
         )
         assert code == BLOCKED_EXIT
-        # 토큰 안내가 아니라 점검 결과가 나와야 한다. 둘을 같이 내면 어느
-        # 것을 먼저 고쳐야 하는지가 흐려진다.
+        # Expect the preflight result, not token guidance; emitting both obscures which to fix first.
         assert "기동 불가" in out.getvalue()
         assert "앱 토큰이 없다" not in out.getvalue()
 
@@ -206,13 +200,10 @@ class Test점검과_토큰이_같이_없으면:
 
 
 class Test실제_점검으로도_막는다:
-    """위 시험들은 전부 대역 suite 를 주입한다. 그러면 게이트가 진짜 검사
-    목록과 연결됐는지는 아무도 안 본다 - 기본값을 PreflightSuite 가 아닌
-    것으로 바꿔도 통과한다.
-    """
+    """The other tests inject a fake suite, so swapping the default for a non-PreflightSuite would go unnoticed."""
 
     def test_기본_suite_로_돌면_작업_자리_없음이_막는다(self, tmp_path: Path) -> None:
-        profiles = _프로필(tmp_path)  # work_root 를 안 만든다
+        profiles = _프로필(tmp_path)
         명령 = WorkerCommand(
             application_factory=lambda profile, resolver: pytest.fail("기동이 막혀야 한다")
         )
@@ -249,8 +240,6 @@ class Test결과가_로그에_실제로_닿는다:
         assert self._돌린다(tmp_path, bootable=True).flush_횟수 >= 1
 
     def test_막을_때도_비운다(self, tmp_path: Path) -> None:
-        """차단은 곧 프로세스 종료라 대개 비워지지만, 종료 경로가 바뀌어도
-        사유가 남아야 한다."""
         assert self._돌린다(tmp_path, bootable=False).flush_횟수 >= 1
 
 
@@ -277,7 +266,7 @@ class Test설정_오류는_차단_코드로_끝낸다:
         assert code == BLOCKED_EXIT
 
     def test_설정이_아닌_실패는_그대로_2다(self, tmp_path: Path) -> None:
-        """슬랙이 잠깐 안 되는 것은 재기동으로 풀린다. 그것까지 차단하면 봇이 안 뜬다."""
+        """A transient Slack outage is cured by a restart; blocking on it would keep the bot from starting."""
 
         class 슬랙이막힌명령(PreflightGatedServiceCommand):
             name = "슬랙막힘"
@@ -374,7 +363,7 @@ class Test자격은_게이트에서_확인한다:
     def test_자격이_다_있으면_조립까지_간다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """막는 것만 시험하면 항상 막는 구현도 통과한다."""
+        """Testing only the blocking path would pass an implementation that always blocks."""
         monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-있음")
         조립했다: list[str] = []
 

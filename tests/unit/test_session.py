@@ -1,5 +1,3 @@
-"""세션 관리 계약과 정책 시험. SessionStore 는 영속화, SessionManager 는 판정."""
-
 from __future__ import annotations
 
 import pytest
@@ -11,7 +9,6 @@ from slack_cli_agent.session.store import SqliteSessionStore
 
 
 def stored(store: SessionStore, session_key: SessionKey) -> SessionRecord:
-    """get 이 None 을 내면 그 자리에서 실패시킨다."""
     record = store.get(session_key)
     assert record is not None
     return record
@@ -144,7 +141,7 @@ class TestSessionManagerResolveExisting:
             scope=SessionScope.THREAD, key="T1", session_id="old-sid", engine="claude",
             created_at=clock["now"], last_seen_ts="1000.1", updated_at=clock["now"],
         ))
-        clock["now"] += 3600  # 1시간 경과. 24시간 TTL 안
+        clock["now"] += 3600
         decision = mgr.resolve(key(), engine="claude")
         assert decision.resume is True
         assert decision.session_id == "old-sid"
@@ -157,7 +154,7 @@ class TestSessionManagerResolveExisting:
             scope=SessionScope.THREAD, key="T1", session_id="old-sid", engine="claude",
             created_at=clock["now"], last_seen_ts="1000.1", updated_at=clock["now"],
         ))
-        clock["now"] += 25 * 3600  # 24시간 TTL 초과
+        clock["now"] += 25 * 3600
         decision = mgr.resolve(key(), engine="claude")
         assert decision.resume is False
         assert decision.rebuild_full is True
@@ -172,15 +169,14 @@ class TestSessionManagerResolveExisting:
         ))
         base = clock["now"]
 
-        clock["now"] = base + 6 * 86400  # 6일 경과. 7일 TTL 안
+        clock["now"] = base + 6 * 86400
         assert mgr.resolve(ch_key, engine="claude").resume is True
 
-        # 갱신 없이 새 기록으로 다시 놓아 8일 경과 상태를 만든다.
         store.put(SessionRecord(
             scope=SessionScope.CHANNEL, key="C1", session_id="old-sid", engine="claude",
             created_at=base, last_seen_ts="", updated_at=base,
         ))
-        clock["now"] = base + 8 * 86400  # 8일 경과. 7일 TTL 초과
+        clock["now"] = base + 8 * 86400
         assert mgr.resolve(ch_key, engine="claude").resume is False
 
     def test_엔진이_다르면_이어가지_않는다(self, manager, store: SqliteSessionStore) -> None:
@@ -249,18 +245,12 @@ class TestSessionManagerRetryPolicy:
         assert mgr.should_retry_with_new_session("capability_unmet") is False
 
     def test_엔진_설정_오류도_재시도하지_않는다(self, manager) -> None:
-        """설정 오류는 새 세션을 열어도 같은 파일이 여전히 없거나 비어 있다.
-        재시도가 같은 오류를 한 번 더 만들 뿐이다 (코덱스 6차 리뷰 결함4)."""
         mgr, _clock = manager
         assert mgr.should_retry_with_new_session("engine_config") is False
 
 
 class TestSqliteSessionStoreReassignSessionId:
-    """실행기가 새로 발급한 세션 ID로 갈아 끼운다. 원본 persist_runner_session 이식.
-
-    WHERE 절에 session_id·engine 을 함께 건다. 그 사이 다른 요청이 이미 세션을
-    바꿔 놓았으면 지금 갱신이 그 변경을 덮어쓰면 안 되기 때문이다.
-    """
+    """The WHERE clause matches both session_id and engine so a concurrent session change is not overwritten."""
 
     def test_기대와_일치하면_갱신하고_참을_돌려준다(self, store: SqliteSessionStore) -> None:
         store.put(SessionRecord(
@@ -312,11 +302,8 @@ class TestSqliteSessionStoreReassignSessionId:
 
 
 class TestSessionManager실제세션ID반영:
-    """엔진이 스스로 발급한 세션 ID 를 매핑에 반영하는가.
-
-    엔진에 따라 우리가 만든 임시 ID 가 아니라 엔진이 새로 발급한 ID 를
-    돌려준다. 그것을 반영하지 않으면 다음 요청이 엔진이 모르는 ID 로
-    이어받기를 시도해 대화 맥락이 끊긴다.
+    """Engines may return their own new session id instead of our temporary one. If it is not recorded, the next request
+    tries to resume with an id the engine does not know and the conversation context is lost.
     """
 
     def test_실제_ID_로_바꾼다(self, manager) -> None:

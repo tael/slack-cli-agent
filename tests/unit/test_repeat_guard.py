@@ -1,8 +1,8 @@
-"""guard/pretool/repeat_guard.py 시험.
+"""Tests for guard/pretool/repeat_guard.py.
 
-serial_read_guard 시험과 같이 실제 서브프로세스로 돌려 훅 프로토콜(stdin,
-exit 0, stdout JSON)을 함께 보고, 판정 규칙은 judge() 와 similar() 를 직접
-불러 가볍게 본다.
+Like the serial_read_guard tests, it runs as a real subprocess to check the hook
+protocol (stdin, exit 0, stdout JSON), and exercises the decision rules lightly by
+calling judge() and similar() directly.
 """
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ class TestRepeatGuardHook:
         assert _denied(out)
 
     def test_전사의_훅_거부_접두가_붙어도_자기_거부로_본다(self, tmp_path: Path) -> None:
-        # claude 2.1.321 은 거부를 "PreToolUse:<도구> hook error: <사유>" 로 남긴다.
+        # # claude 2.1.321 records a denial as "PreToolUse:<tool> hook error: <reason>".
         path = tmp_path / "t.jsonl"
         denied = "PreToolUse:Bash hook error: " + rg.REASON.format(run=3)
         records = [_human(), *_bash(3),

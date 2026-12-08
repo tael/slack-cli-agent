@@ -1,5 +1,3 @@
-"""CommandFailNotifier: 같은 턴에 같은 이유로 반복 실패한 명령을 관리채널에 알린다."""
-
 from __future__ import annotations
 
 import json

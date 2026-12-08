@@ -1,11 +1,3 @@
-"""엔진 자식 프로세스의 stdin.
-
-엔진 CLI(codex exec, claude -p)는 프롬프트를 인자로 받아도 stdin 을 먼저 읽는다.
-부모의 열린 stdin 을 물려받으면 EOF 를 못 받아 타임아웃까지 멈춘다
-부모가 무엇을 물려받았든 같게 동작하도록
-엔진 호출은 stdin 을 /dev/null 로 둔다.
-"""
-
 from __future__ import annotations
 
 import os
@@ -19,7 +11,6 @@ from slack_cli_agent.engine.stream import run_streaming
 
 @pytest.fixture
 def 열린_stdin() -> Iterator[None]:
-    """fd 0 을 아무도 쓰지 않는 열린 파이프로 바꾼다. 상속되면 cat 이 멈춘다."""
     r, w = os.pipe()
     saved = os.dup(0)
     os.dup2(r, 0)

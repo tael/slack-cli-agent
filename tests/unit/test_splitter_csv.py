@@ -75,12 +75,11 @@ class TestExtractCsvBlocks:
 
 
 class TestSplitMarker:
-    """<<<SPLIT>>> 는 한 응답을 여러 게시물로 나누는 경계다.
+    """<<<SPLIT>>> is the boundary that splits one response into several posts.
 
-    양쪽 조각이 짧으면 merge_tiny 가 다시 합친다 -- 이미 locked 된 동작
-    (test_render.py::test_마커로_나눈_자리를_존중해_분할한다). 여기서는 둘
-    다 합치기 문턱(floor=500자)을 넘겨, 실제로 별도 게시물 여러 개로
-    나뉘는 경로를 검증한다.
+    If both pieces are short, merge_tiny merges them again -- already locked behavior
+    (see the marker-split test in test_render.py). Here both exceed the merge
+    threshold (floor=500 chars) to exercise the path that really splits into separate posts.
     """
 
     def test_split_마커로_여러_조각으로_나뉜다(self, splitter: ContentSplitter) -> None:

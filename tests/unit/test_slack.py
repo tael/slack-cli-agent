@@ -243,7 +243,7 @@ class TestHistoryReader:
     def test_창이_한_페이지를_넘으면_최신부터_커서로_이어_읽는다(
         self, settings: RuntimeSettings
     ) -> None:
-        """oldest 만 주면 Slack 이 창의 가장 오래된 페이지를 줘 최근 글이 빠진다."""
+        """With only oldest given, Slack returns the window's oldest page and recent posts are lost."""
         client = FakeWebClient()
         client.queue_history({
             "ok": True, "messages": [{"ts": "300.000000"}, {"ts": "250.000000"}],
@@ -279,7 +279,7 @@ class TestReactionMarker:
         client = FakeWebClient()
         client._raise_on_reaction_add.add("eyes")
         marker = ReactionMarker(client)
-        marker.mark_processing("C1", "1.0")  # 예외를 내지 않아야 한다
+        marker.mark_processing("C1", "1.0")  # must not raise
         assert client.reaction_add_calls == []
 
     def test_ReactionPort_를_만족한다(self) -> None:

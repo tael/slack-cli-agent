@@ -38,8 +38,9 @@ def codex(body: str, thread_id: str = "th-1", tools: list[str] | None = None,
 
 
 class FakeClient:
-    """files.completeUploadExternal 은 공유 전에 돌아온다. files.info 가
-    ``shared_after`` 번째 조회부터 스레드 공유를 보여준다. None 이면 끝내 공유가 없다."""
+    """files.completeUploadExternal returns before the share. files.info shows the
+    thread share from the ``shared_after``-th call on; None means never shared.
+    """
 
     def __init__(self, fail: bool = False, shared_after: int | None = 1,
                  share_ts: str = "1700000002.000200") -> None:
@@ -138,8 +139,9 @@ class Test게시기:
 
 
 class Test공유대기:
-    """완료 응답 직후에는 파일 메시지가 스레드에 아직 없다. 공유가 보일 때까지 기다려
-    그 ts 를 돌려줘야 답이 같은 메시지에 들어간다."""
+    """Right after the completion response the file message is not in the thread yet.
+    Wait until the share shows and return its ts so the answer lands in the same message.
+    """
 
     def test_공유가_늦게_보이면_기다렸다가_ts_를_돌려준다(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
@@ -187,7 +189,6 @@ class Fake게시기:
 
 
 class 빈스레드Client:
-    """업로드 직후라 conversations_replies 에 파일 메시지가 아직 없다."""
 
     def __init__(self) -> None:
         self.replies_calls = 0
@@ -225,7 +226,6 @@ class Test파이프라인:
         assert updates == [("C1", "1700000002.000200", "방 이미지예요")]
         assert outcome.posted_ts == "1700000002.000200"
         assert client.replies_calls == 0
-        # 서식 점검이 덮어쓸 답 조각은 답이 들어간 그림 메시지 하나다.
         rec = parts["audit"].records[0]
         assert rec["answer_ts"] == "1700000002.000200"
         assert rec["answer_parts"] == ["1700000002.000200"]
@@ -254,7 +254,6 @@ class Test파이프라인:
         assert parts["publisher"].posted == []
 
     def test_렌더_회수_재실행이_올린_것도_게시로_본다(self, tmp_path: Path) -> None:
-        """D1 재실행이 image_post_from_file 로 그림까지 올렸으면 다시 올리지 않는다."""
         _image(tmp_path, "th-1", "exec-1.png", 2000.0)
         client = FakeClient()
         poster = _poster(tmp_path, client, FakeAudit())

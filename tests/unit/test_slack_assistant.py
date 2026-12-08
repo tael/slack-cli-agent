@@ -74,13 +74,13 @@ class Test첫안내:
         assert 인자["prompts"] == [{"title": "오늘 할 일", "message": "오늘 할 일을 알려줘"}]
 
     def test_제안이_없으면_슬랙을_안_부른다(self) -> None:
-        """빈 목록을 보내면 매니페스트에 적힌 기본 제안까지 지워진다."""
+        """Sending an empty list also erases the default suggestions written in the manifest."""
         client = Fake클라이언트()
         패널(client, []).thread_started(시작이벤트())
         assert client.calls == []
 
     def test_제안_설정이_실패해도_안내는_남는다(self) -> None:
-        """둘은 별개다. 하나가 실패해서 이벤트 처리가 죽으면 패널이 빈 채로 남는다."""
+        """The two are independent; if one failing kills event handling, the panel stays empty."""
         replies: list[tuple[str, str, str]] = []
         패널(
             Fake클라이언트(raise_on_prompts=True), replies,

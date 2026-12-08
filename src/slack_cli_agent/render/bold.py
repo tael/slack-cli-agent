@@ -1,8 +1,8 @@
 """Keeps **bold** renderable in Slack markdown blocks.
 
 CommonMark closes ** only when it is right-flanking: a closing ** right after
-punctuation must be followed by whitespace or punctuation. "**8%**였고" fails
-that test and Slack shows the asterisks. Moving the edge punctuation outside
+punctuation must be followed by whitespace or punctuation. A closing ** directly followed by a Hangul
+particle fails that test and Slack shows the asterisks. Moving the edge punctuation outside
 the span keeps the text and makes the delimiters valid.
 """
 

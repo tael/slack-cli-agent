@@ -22,10 +22,10 @@ from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
 
 class EngineSwitcher:
     DEFAULT_PROBE_INTERVAL_SEC = 600.0
-    # 인증 실패는 사람이 다시 로그인해야 풀리고, 확인 자체가 실제 요청이라
-    # 사람 하나가 1차 실패를 기다린다. 한도와 같은 주기를 쓰면 그 대기가 반복된다.
+    # An auth failure clears only when a person logs in again, and the check is a
+    # real request that makes one person wait on the first failure, so a limit's
+    # interval would repeat that wait.
     AUTH_PROBE_INTERVAL_SEC = 3600.0
-    #: 세션 재시도 판정이 같은 문자열을 보므로 정의를 한 자리에 둔다.
     USAGE_LIMIT = USAGE_LIMIT_REASON
     AUTH_FAILURE = AUTH_FAILURE_REASON
 
@@ -120,8 +120,8 @@ class EngineSwitcher:
     def limit_reply(self) -> str:
         """What to tell a human while approval is pending or denied.
 
-        계기마다 사람이 할 일이 다르다. 같은 문구로 내면 로그인이 풀린 것을
-        한도로 읽어 아무도 손대지 않는다.
+        The action differs per reason; one wording would read a cleared login as a
+        limit and nobody would act.
         """
         state = self.load()
         detail = (state.get("detail") or "").strip()

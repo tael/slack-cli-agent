@@ -174,9 +174,6 @@ class Test백그라운드명령생성:
 
 
 class Test이름검증이_명령에도_걸린다:
-    """읽을 때만 거르면 쓰는 쪽이 그대로 통과한다. 결과 디렉터리 밖으로
-    리다이렉트하는 명령이 만들어진다."""
-
     def test_경로를_품은_이름은_거부한다(self) -> None:
         import pytest
 
@@ -194,9 +191,6 @@ class Test이름검증이_명령에도_걸린다:
 
 
 class Test표식은_줄_단독일_때만_센다:
-    """명령 출력 안에 그 문자열이 섞여 나올 수 있다. 실제 표식은 자기 줄에
-    단독으로 찍힌다."""
-
     def test_앞에_다른_글자가_붙은_줄은_무시한다(self, tmp_path) -> None:
         from slack_cli_agent.reliability.watchresult import WatchOutcome, WatchResultReader
 
@@ -210,9 +204,6 @@ class Test표식은_줄_단독일_때만_센다:
 
 
 class Test표식_문자열이_프롬프트와_같다:
-    """두 자리에 따로 박힌 문자열은 한쪽만 고치면 조용히 어긋난다. 어긋나면
-    모델이 찍는 표식을 코드가 못 읽어 모든 감시가 진행 중으로 남는다."""
-
     def test_프롬프트_안내에_같은_표식이_있다(self) -> None:
         from pathlib import Path
 
@@ -239,7 +230,6 @@ class Test띄웠는지_판정:
         assert 리더.launched("9f3a2b") is True
 
     def test_스크립트만_있으면_안_띄운_것이다(self, 결과자리, 리더) -> None:
-        """등록하면 결과 파일이 영영 안 생겨 24시간 뒤 포기 알림만 나간다."""
         자리 = 결과자리
         자리.mkdir()
         (자리 / "9f3a2b.sh").write_text("sleep 50\n", encoding="utf-8")
@@ -249,14 +239,12 @@ class Test띄웠는지_판정:
         assert 리더.launched("9f3a2b") is False
 
     def test_다른_이름의_파일은_세지_않는다(self, 결과자리, 리더) -> None:
-        """이름을 코드가 발급하는 이유다. 남의 결과를 내 것으로 읽으면 안 된다."""
         자리 = 결과자리
         자리.mkdir()
         (자리 / "다른이름.out").write_text("", encoding="utf-8")
         assert 리더.launched("9f3a2b") is False
 
     def test_디렉터리는_결과_파일이_아니다(self, 결과자리, 리더) -> None:
-        """exists 는 디렉터리에도 참이다. 읽을 수 없는 것을 증거로 쓰지 않는다."""
         자리 = 결과자리 / "9f3a2b.out"
         자리.mkdir(parents=True)
         assert 리더.launched("9f3a2b") is False
@@ -289,8 +277,6 @@ class Test고아파일정리:
         assert 지운수 == 1
 
     def test_기간_안의_파일은_남긴다(self, 결과자리, 리더) -> None:
-        """감시 작업은 최대 24시간 살아 있다. 그 안의 파일을 지우면 아직 도는
-        작업의 결과를 못 읽는다."""
         지금 = 1_700_000_000.0
         최근것 = self._파일(결과자리, "최근.out", 3_600, 지금)
         assert 리더.cleanup(older_than_sec=172_800, now=지금) == 0
@@ -367,8 +353,6 @@ class Test안내문대로_띄우면_실패가_실패로_남는다:
         assert 결과 is WatchOutcome.SUCCEEDED
 
     def test_검사를_여러_개_이어_붙이는_법이_안내에_있다(self) -> None:
-        """파이프를 고쳐도 앞 검사의 실패는 마지막 검사가 성공하면 덮인다.
-        안내문에 실패를 모으는 형태가 없으면 모델이 매번 다르게 쓴다."""
         본문 = self.NOTE.read_text(encoding="utf-8")
         assert "status=$((status" in 본문 or "|| status=1" in 본문
 
@@ -396,7 +380,6 @@ class Test결과는_봇_상태_디렉터리에_모인다:
         assert 리더.cleanup(older_than_sec=60) == 1
 
     def test_기동_때_디렉터리를_만든다(self, tmp_path: Path) -> None:
-        """지금은 모델의 mkdir -p 가 유일한 생성자다."""
         자리 = tmp_path / "watch-out"
         WatchResultReader(자리).ensure_dir()
         assert 자리.is_dir()

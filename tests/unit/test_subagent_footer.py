@@ -1,4 +1,3 @@
-"""Stats footer: 주 실행모델 label and the 사용한 서브에이전트 line."""
 
 from __future__ import annotations
 

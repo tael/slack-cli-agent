@@ -35,7 +35,7 @@ def redact(text: str) -> str:
 # this is not a port; it closes the gap on both bots' shared output path.
 
 # Stricter than SLACK_TOKEN_RE on purpose: a reply often *talks about*
-# tokens ("xoxc-토큰", "xoxb-..."), and masking prose would garble the answer.
+# tokens ("xoxc-...", "xoxb-..."), and masking prose would garble the answer.
 # Each pattern asks for the length a real credential has.
 _OUTBOUND_PATTERNS: tuple[re.Pattern[str], ...] = (
     # PEM private key, header to footer, so no line of the key survives.

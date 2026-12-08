@@ -27,7 +27,7 @@ from slack_cli_agent.guard.pretool.vendor_path_guard import (
 
 @pytest.fixture(autouse=True)
 def _리그렙_설정_없음(monkeypatch: pytest.MonkeyPatch) -> None:
-    """봇 턴에서 돌리면 RIPGREP_CONFIG_PATH 가 잡혀 rg 판정이 달라진다. 테스트는 설정 없는 상태가 기준이다."""
+    """Run inside a bot turn, RIPGREP_CONFIG_PATH would be set and change the rg decision. Tests assume no config."""
     monkeypatch.delenv("RIPGREP_CONFIG_PATH", raising=False)
 
 
@@ -51,7 +51,7 @@ class Test경로판정:
         assert vendored("~/x/site-packages/y.py") == "site-packages"
 
     def test_실행_파일은_통과한다(self) -> None:
-        """가상환경을 쓰는 것과 그 안을 읽는 것은 다르다."""
+        """Using the virtual environment is different from reading inside it."""
         assert vendored("/p/.venv/bin/python") is None
         assert vendored("/p/venv/bin/activate") is None
         assert vendored("/p/venv/Scripts/python.exe") is None
@@ -75,12 +75,12 @@ class TestBash명령:
         env_dir = f"{tmp_path}/venv"
         assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} uv run --no-sync mypy src") is None
         assert bash_hit(f"export VIRTUAL_ENV={env_dir}/; uv run pytest") is None
-        # 값이 폴더 안 파일이거나 명령 인자로 폴더를 뒤지면 계속 걸린다
+        # # Still blocked when the value is a file in a folder or a command argument scans the folder
         assert bash_hit(f"X={env_dir}/lib ls -R {env_dir}/lib") == "venv"
         assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} grep -rn x {env_dir}") == "venv"
 
     def test_다른_파일에_가상환경_경로_문자열을_쓰기만_하면_통과한다(self, tmp_path: Path) -> None:
-        """sed 로 다른 스크립트 파일에 환경변수 줄을 넣는 명령은 읽기가 아니다."""
+        """A command that uses sed to put an environment variable line into another script file is not a read."""
         _의존성_트리(tmp_path)
         env_dir = f"{tmp_path}/venv"
         line = f"export UV_PROJECT_ENVIRONMENT={env_dir}"
@@ -88,7 +88,7 @@ class TestBash명령:
         assert bash_hit(f"sed -i -e 's|X|{env_dir}|' /tmp/job.sh") is None
         assert bash_hit(f"echo '{line}' >> /tmp/job.sh") is None
         assert bash_hit(f"printf '%s\\n' '{line}' | tee -a /tmp/job.sh") is None
-        # echo 가 glob 으로 목록을 내면 계속 걸린다
+        # # Still blocked when echo lists via a glob
         assert bash_hit(f"echo {env_dir}/lib/*") == "venv"
 
     def test_실존하지_않는_경로_리터럴은_통과한다(self, tmp_path: Path) -> None:
@@ -107,12 +107,11 @@ class TestBash명령:
         assert bash_hit("source /p/venv/bin/activate && python x.py") is None
 
     def test_제외_인자는_통과한다(self) -> None:
-        """탐색을 좁히는 인자가 막히면 규칙이 거꾸로 선다."""
+        """If an argument that narrows the search is blocked, the rule works backwards."""
         assert bash_hit("grep -rn x . --exclude-dir=node_modules") is None
         assert bash_hit("rg x --glob '!**/.venv/**' src") is None
 
     def test_안을_읽지_않는_명령은_통과한다(self, tmp_path: Path) -> None:
-        """작업 복사본에서 저장소 가상환경에 링크를 걸어 테스트를 돌린 호출이 막혔던 사례."""
         venv = tmp_path / ".venv"
         venv.mkdir()
         assert bash_hit(
@@ -159,7 +158,7 @@ class Test판정과문구:
         assert REASON.format(where="venv").startswith(MARKER)
 
     def test_거부_문구가_막지_않는_것을_함께_적는다(self) -> None:
-        """막힌 호출이 허용 대상이었는지 사람이 알림만 보고 가릴 수 있어야 한다."""
+        """A person must be able to tell from the notice alone whether the blocked call was one that is allowed."""
         문구 = REASON.format(where=".venv")
         assert "설치된 라이브러리 폴더" in 문구
         assert "ln -s" in 문구
@@ -247,7 +246,7 @@ class Test재귀탐색:
 
 class Test오탐:
     def test_cd_뒤의_점은_cd_한_경로다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """세션 디렉터리에 의존성 트리가 있어도 cd 로 옮긴 곳을 훑는 것이다."""
+        """Even if the session directory holds a dependency tree, this scans the place moved to with cd."""
         세션 = tmp_path / "session"
         _의존성_트리(세션)
         다른곳 = tmp_path / "other"
@@ -309,7 +308,7 @@ class Test오탐:
 class Test넓은_루트는_읽지_않는다:
     @pytest.mark.parametrize("root", ["/", "/Users", "/Volumes", "/net", ACCOUNT_HOME, "/System/Volumes/Data"])
     def test_디스크_최상위와_홈은_목록을_읽지_않는다(self, root: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        """/net, /home 은 자동 마운트라 목록을 읽다 멈추고, 홈 아래는 허용 창을 띄운다."""
+        """/net and /home are automounts so listing them hangs; under home it raises a permission prompt."""
         읽은곳: list[str] = []
 
         def 기록(path: object) -> object:
@@ -414,7 +413,7 @@ class Test재귀grep자동제외:
         assert 결과.updated_input == {"command": f"find {root} {FIND_PRUNE} -name x"}
 
     def test_거부됐던_명령_형태도_통과시킨다(self, tmp_path: Path) -> None:
-        """명령 치환 안, 시작 디렉터리 둘, 따옴표 패턴, 리다이렉션."""
+        """Inside command substitution, two start directories, quoted patterns, redirection."""
         from slack_cli_agent.guard import hookkit
         from slack_cli_agent.guard.pretool.vendor_path_guard import FIND_PRUNE, check
 
@@ -481,7 +480,7 @@ class Test리그렙설정:
 
 
 class Test완화사례표:
-    """(명령, 거부 여부). {V} 는 가상환경 site-packages, {R} 은 .venv 가 든 저장소."""
+    """(command, whether denied). {V} is the virtual environment's site-packages, {R} the repository holding .venv."""
 
     허용 = (
         "ls {V}",
@@ -545,7 +544,7 @@ class Test완화사례표:
 
 
 class Test감싸는모양:
-    """감싸는 셸 문법이 판정을 바꾸지 않는다. 루프 헤더를 조회로 본 12-09 거부가 이 계열이다."""
+    """The surrounding shell syntax does not change the decision, e.g. a loop header must not be treated as a lookup."""
 
     안쪽_허용 = (
         "ls {V}",
@@ -600,7 +599,6 @@ class Test감싸는모양:
 
 
 class Test거부됐던_호출:
-    """12-08~12-09 에 거부된 실제 호출. 전부 폴더 안을 훑지 않는다."""
 
     def test_사고_명령_원문이_통과한다(self, tmp_path: Path) -> None:
         _의존성_트리(tmp_path)
@@ -683,7 +681,6 @@ class Test따옴표안의_셸:
 
 class Test사유문대조:
     def test_막지_않는다고_적은_명령은_실제로_통과한다(self, tmp_path: Path) -> None:
-        """사유문과 판정이 어긋난 것이 12-09 거부의 형태다."""
         site = _의존성_트리(tmp_path)
         venv = tmp_path / "venv"
         for 명령 in (

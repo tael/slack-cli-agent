@@ -55,7 +55,7 @@ class BlockBuilder:
             if plain:
                 return plain[:150]
         # An answer made only of headings or only of a table would otherwise
-        # notify as "<봇> 답변", which says nothing about what arrived. Those
+        # notify with only the bot name and a generic label, which says nothing about what arrived. Those
         # lines are skipped above because they render badly, not because they
         # are empty.
         for line in lines:

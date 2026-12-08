@@ -1,12 +1,3 @@
-"""위임 안내는 이 턴 도구 목록에 Agent(또는 Task)가 있을 때만 보인다.
-
-신지 프로필은 소유자 턴 도구에 Agent 도 agents 정의도 없는데, 기본 처리 흐름 지침과
-훅 문구가 Agent(subagent_type="lookup"|"analyst") 위임을 안내했다. 실행할 수 없는
-도구를 안내하는 것이므로, 파이프라인이 도구 목록을 보고 AGENT_DELEGATION 을 훅
-환경에 싣고 FlowSection 이 같은 판단(CompositionContext.delegation)을 받는다.
-환경변수가 없으면 위임 문구 없음이 기본값이다.
-"""
-
 from __future__ import annotations
 
 import io
@@ -71,8 +62,6 @@ class TestCanDelegate:
         ToolSelection.forbid_all(),
     ])
     def test_없거나_닫히지_않은_턴은_거짓(self, selection: ToolSelection) -> None:
-        # 열린 턴에는 profile.agents 가 안 넘어가 lookup, analyst 가 없다
-        # (engine/claude._agent_args 와 같은 기준).
         assert selection.can_delegate is False
 
 
@@ -251,11 +240,9 @@ class TestPipelineDelegation:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITHOUT_AGENT)
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False
-        # 흐름 자체(PLAN_GATE)는 위임과 무관하게 켜진다
         assert request.engine_env.get("PLAN_GATE") == "3"
 
     def test_Agent_가_있어도_프로필_작업자가_없으면_싣지_않는다(self, tmp_path: Path) -> None:
-        # --agents 가 안 붙어 lookup 을 부를 수 없으니 안내도 끈다.
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITH_AGENT, subagents=False)
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False

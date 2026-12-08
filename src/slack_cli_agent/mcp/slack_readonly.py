@@ -1,10 +1,7 @@
-"""슬랙 조회 전용 MCP 서버 — 읽기만 한다.
+"""Read-only Slack MCP server.
 
-조직 고유값은 프로필의 `mcp_servers` env 와
-`SLACK_BOT_TOKEN`/`SLACK_USER_TOKEN`/자격 파일로만 받는다.
-
-재구성 로직(순수 함수)과 네트워크 I/O 를 갈라 둔다 — 시험이 가짜 payload 로
-네트워크 없이 재구성 로직만 볼 수 있게 하기 위해서다.
+Org-specific values come only from the profile's mcp_servers env, SLACK_BOT_TOKEN/SLACK_USER_TOKEN, or the credentials
+file. Pure reconstruction logic is kept apart from network I/O so tests can run it on fake payloads without a network.
 """
 
 from __future__ import annotations
@@ -26,35 +23,29 @@ from ..slack.transcript import blocks_to_text
 API = "https://slack.com/api/"
 TIMEOUT = 20
 
-# MCP 서버는 별도 프로세스로 뜨므로 Profile 객체를 못 받는다 — 경로는 env 로만
-# 넘어온다.
+# An MCP server runs as a separate process and cannot receive a Profile object; the path arrives only through env.
 CREDENTIALS_FILE_ENV = "SLACK_CLI_AGENT_MCP_CREDENTIALS_FILE"
 _DEFAULT_CREDENTIALS_PATH = Path.home() / ".slack-cli-agent" / "credentials.json"
-# 프로필의 mcp_servers.<id>.turn_env 에
-# {"SLACK_CLI_AGENT_MCP_OWNER_TURN": "is_owner"} 로 이어 두면 소유자 턴에만
-# "1" 이 실린다. 없으면 비소유자 턴으로 본다.
+# Wire it as {"SLACK_CLI_AGENT_MCP_OWNER_TURN": "is_owner"} in the profile's mcp_servers.<id>.turn_env so only owner
+# turns carry "1". Absent means a non-owner turn.
 OWNER_TURN_ENV = "SLACK_CLI_AGENT_MCP_OWNER_TURN"
 
-# 봇이 그 채널을 "못 본다" 고 판단하는 오류들. 이 경우에만 사용자 토큰
-# 폴백을 시도한다 — 그 밖의 오류(요율 제한, 인증 만료 등)는 사용자 토큰을
-# 써도 같은 결과이거나 엉뚱한 재시도가 된다.
+# Errors meaning the bot cannot see the channel; only these try the user-token fallback. Other errors (rate limit,
+# expired auth) give the same result with the user token or a pointless retry.
 _NOT_VISIBLE_ERRORS = frozenset({"not_in_channel", "channel_not_found", "missing_scope"})
 
 
 def reconstruct_message(msg: Mapping[str, Any]) -> dict[str, Any]:
-    """메시지 하나를 text 뿐 아니라 attachments/blocks/files/thread_ts 까지
-    포함한 모양으로 펼친다.
+    """Expand one message beyond text: attachments, blocks, files and thread_ts.
 
-    blocks_text 는 text 가 빈 메시지에만 채운다. 알림 봇이 text 자리를 비워
-    두는 경우를 노린 것이라, text 가 있는 보통 메시지에까지 블록 본문을
-    겹쳐 내면 오히려 소음이다.
+    blocks_text is filled only when text is empty (alert bots leave text blank); adding block text to ordinary
+    messages is noise.
     """
     out: dict[str, Any] = {"ts": msg.get("ts"), "text": msg.get("text") or ""}
     if msg.get("subtype"):
         out["subtype"] = msg["subtype"]
-    # "채널에도 보내기" 로 올린 스레드 답글(thread_broadcast)은 채널 기록에
-    # 최상위 글처럼 섞여 나온다. thread_ts 가 ts 와 다를 때만 실어, 어느
-    # 스레드의 말인지 알 수 있게 한다.
+    # A thread reply also sent to the channel (thread_broadcast) shows up in channel history like a top-level post;
+    # include thread_ts only when it differs from ts.
     if msg.get("thread_ts") and msg.get("thread_ts") != msg.get("ts"):
         out["thread_ts"] = msg["thread_ts"]
     files = file_metadata(msg.get("files"))
@@ -73,8 +64,7 @@ def reconstruct_message(msg: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-#: (method, params, token) -> 슬랙 API 응답. 시험은 네트워크 없이 가짜 dict 를
-#: 돌려주는 함수를 넣는다.
+#: (method, params, token) -> Slack API response. Tests pass a function returning a fake dict.
 Caller = Callable[[str, Mapping[str, str], str], Mapping[str, Any]]
 
 
@@ -94,18 +84,16 @@ def _find(resp: Mapping[str, Any], ts: str) -> Mapping[str, Any] | None:
 
 
 def owner_turn_from(env: Mapping[str, str]) -> bool:
-    """turn_env 의 is_owner 게이트는 소유자 턴에 "1" 을 싣고 그 밖에는 변수를 뺀다."""
     return env.get(OWNER_TURN_ENV, "") == "1"
 
 
 def _user_token_refusal(
     call: Caller, channel: str, user_token: str, owner_turn: bool
 ) -> str:
-    """사용자 토큰으로 이 채널을 읽어도 되는지. 되면 빈 문자열, 안 되면 사유다.
+    """Empty string if the user token may read this channel, else the reason.
 
-    공개 채널은 조직 구성원 누구나 보는 곳이라 어느 턴이든 연다. 비공개 채널은
-    소유자가 멤버인 곳까지 열리므로 소유자 턴에만 연다. 개인 대화는 열지 않는다.
-    종류를 확인하지 못하면 열지 않는다.
+    Public channels open on any turn; private ones only on owner turns; DMs never. An unknown channel kind stays
+    closed.
     """
     resp = call("conversations.info", {"channel": channel}, user_token)
     if not resp.get("ok"):
@@ -127,19 +115,16 @@ def lookup_message(
     user_token: str = "",
     owner_turn: bool = False,
 ) -> LookupResult:
-    """channel+ts(옵션으로 thread_ts) 로 메시지 한 건을 찾는다.
+    """Find one message by channel+ts (optional thread_ts).
 
-    봇 토큰으로 먼저 본다. 봇이 그 채널에 없어서 막힌 경우(not_in_channel 등)
-    에만, 설정된 사용자 토큰으로 한 번 더 본다. 공개 채널은 조직 구성원
-    누구나 볼 수 있어 사용자 토큰으로 읽어도 접근 범위가 넓어지지 않는다.
-    비공개 채널은 owner_turn 일 때만, 개인 대화는 어느 턴에도 사용자 토큰으로
-    읽지 않는다. 사용자 토큰이 없으면 사유를 남기고 물러선다.
+    Try the bot token first; only when blocked because the bot is not in the channel, retry with the configured user
+    token, subject to the channel-kind rules in _user_token_refusal. Without a user token, record the reason and back
+    off.
     """
     params = {
         "channel": channel,
-        # 답글이면 스레드 부모 ts 를 앵커로 conversations.replies 를 부른다.
-        # 최상위 메시지는 thread_ts 가 없으므로 ts 자신이 앵커가 된다 —
-        # 슬랙은 답글 없는 메시지도 자신만의 스레드로 다룬다.
+        # For a reply, anchor conversations.replies on the thread parent ts; a top-level message anchors on its own
+        # ts, since Slack treats a message without replies as its own thread.
         "ts": thread_ts or ts,
         "latest": ts,
         "oldest": ts,
@@ -245,8 +230,9 @@ def _credentials() -> CredentialResolver:
 def _default_caller(
     timeout: int = TIMEOUT, *, user_token: str = "", user_cookie: str = ""
 ) -> Caller:
-    """사용자 토큰 호출에만 d 쿠키를 싣는다. 브라우저 세션 토큰(xoxc)은 쿠키가
-    없으면 invalid_auth 다. 봇 토큰 호출에 쿠키를 실을 이유가 없다."""
+    """Attach the d cookie to user-token calls only: a browser session token (xoxc) gives invalid_auth without it. A bot
+    token has no use for it.
+    """
 
     def _call(method: str, params: Mapping[str, str], token: str) -> Mapping[str, Any]:
         headers = {
@@ -312,7 +298,7 @@ def main() -> None:
                     user_token=user_token, owner_turn=owner_turn,
                 )
                 text = json.dumps(result, ensure_ascii=False, indent=2)
-            except Exception as e:  # noqa: BLE001 - 원인을 감추면 같은 오류가 되풀이된다
+            except Exception as e:  # noqa: BLE001 - a swallowed cause repeats the same failure
                 text = f"슬랙 조회에 실패했다. {type(e).__name__}: {e}"
             _reply(msg_id, {"content": [{"type": "text", "text": text}]})
         elif msg_id is not None:

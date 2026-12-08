@@ -1,6 +1,6 @@
 """Per-thread "waiting on a human decision" state.
 
-A short approval ("좋아", "네", "ㅇㅇ") only reads as answering a pending
+A short approval only reads as answering a pending
 decision, not a stray reaction, when the bot's own last turn in that thread
 actually asked for one. That fact has to survive a restart since the
 decision can come hours later, so it's kept in the same SQLite file as

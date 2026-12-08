@@ -121,7 +121,7 @@ class TestFinishHook:
         base_env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
-            # 모델 검증 대신 숫자 휴리스틱으로 판정해 서브프로세스 모델을 띄우지 않는다.
+            # # Decide by a numeric heuristic instead of model verification, so no subprocess model is started.
             "SCA_FINISH_VERIFY": "0",
         }
 
@@ -219,8 +219,9 @@ class TestFinishHook:
         }
 
     def test_코드우선채널_문서만_근거면_막는다(self, tmp_path: Path) -> None:
-        """G13 배선: POST_CHANNEL 이 CODE_FIRST_CHANNELS 에 들면 종료검수가
-        code_first 로 차단한다."""
+        """Wiring: when POST_CHANNEL is in CODE_FIRST_CHANNELS, the finish review
+        blocks with code_first.
+        """
         env = {
             "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"),
             "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),

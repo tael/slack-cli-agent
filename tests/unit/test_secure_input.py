@@ -1,5 +1,3 @@
-"""보안 입력: 소유자만, 만료 거절, 값이 로그·알림 어디에도 없음, 게이트웨이 분기."""
-
 from __future__ import annotations
 
 import json

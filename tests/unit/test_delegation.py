@@ -1,4 +1,3 @@
-"""A7 — controller_user_ids 는 접수만, 실행 도구는 위임 원장이 정한다."""
 
 from __future__ import annotations
 
@@ -19,7 +18,6 @@ ME = "U_ME"
 NOW = 1_800_000_000.0
 BASE = ("Read", "Grep", "Glob")
 OWNER_TOOLS = ("Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "mcp__jira__*", "mcp__gmail__*")
-# 위임 턴은 소유자 도구가 아니라 채널 operator 와 같은 프로필 operator_tools 를 받는다
 OPERATOR_GRANT = ("Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "mcp__jira__create_issue")
 
 PROFILE = {
@@ -78,8 +76,9 @@ class TestLedger:
         assert ledger(tmp_path, [row(by="guchi"), row(by="")]).lookup("C1", "2.0") is None
 
     def test_지정한_위임자가_적은_행만_위임이다(self, tmp_path: Path) -> None:
-        """마메치 delegation.lookup 은 by == DELEGATOR 만 받는다. 자기 이름만
-        거르면 같은 파일에 다른 봇이 적은 행도 위임으로 받는다."""
+        """lookup accepts only rows written by the configured DELEGATOR. Filtering on the
+        own name alone would also accept rows other bots wrote to the same file.
+        """
         assert ledger(tmp_path, [row(by="other_bot")]).lookup("C1", "2.0") is None
 
     def test_위임자가_자기_이름이면_위임이_아니다(self, tmp_path: Path) -> None:
@@ -123,17 +122,13 @@ class TestControllerPrincipal:
         pol = policy(tmp_path, [row()])
         p = pol.principal_for("C1", CTRL, "2.0")
         assert p.delegated
-        # 소유자 등급은 아니다. 모델·effort·최고권한은 채널 값 그대로다
         assert p.trust is TrustLevel.GENERAL
         assert pol.is_full_authority(pol.principal_for("D1", CTRL, "2.0")) is False
         assert pol.model_for(p) == "s"
         got = tools(pol).tool_list_for(p, asker_is_bot=True)
-        # 위임 턴은 소유자 턴에서 시작된 일이라 소유자 도구를 그대로 받는다
         assert "mcp__jira__*" in got and "mcp__gmail__*" in got and "WebFetch" in got
-        # 위임 턴은 operator_full 이 없는 채널에서도 맨 실행 도구를 받는다
         assert {"Bash", "Edit", "Write"} <= set(got)
         assert pol.operator_level(p, is_bot=True) == "operator_full"
-        # 봇이어도 원장이 보증한 메시지는 실행 턴이다
         assert tools(pol).lookups_for(p, asker_is_bot=True) == ()
 
     def test_operator_full_채널의_위임은_맨_실행_도구까지_받는다(self, tmp_path: Path) -> None:

@@ -192,12 +192,11 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
                    reason: str, detail: str, probe_ok: bool,
                    probe_detail: str, switched_at: float,
                    approved: bool = False) -> str:
-    """전환을 시작했음을 소유자에게 알리는 DM 본문.
+    """Owner DM body announcing a switch.
 
-    사유·시각·확인결과를 담는다. 한도 소진과 로그인 만료 두 계기를 구분한다 -
-    사람이 할 일이 다르기 때문이다(한도는 기다리면 풀리고 로그인은 다시
-    로그인해야 한다). 승인 전에는 전환 사유와 똑같이 답하므로, 바로 쓰려면
-    승인/거부를 안내한다.
+    Distinguishes usage-limit exhaustion from login expiry because the human action
+    differs (a limit clears by waiting, a login needs re-login). Before approval the
+    reply text equals the switch reason, so the body tells how to approve or reject.
     """
     cause = "로그인 만료" if reason == AUTH_FAILURE_REASON else "구독 한도 소진"
     lines = [
@@ -216,7 +215,6 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
             f"이 요청부터 {to_engine} 로 답합니다. {from_engine} 가 돌아오면 자동으로 되돌립니다.",
         ]
         if reason == AUTH_FAILURE_REASON:
-            # 로그인 만료는 기다려도 풀리지 않는다. 사람이 할 일을 적는다.
             lines.append(f"{from_engine} 는 다시 로그인하거나 토큰을 다시 발급해야 돌아옵니다.")
         lines.append("쓰지 않으려면 `엔진 거부` 를 보내주세요.")
     elif probe_ok:
@@ -237,7 +235,6 @@ def switch_dm_body(*, bot_name: str, from_engine: str, to_engine: str,
 
 
 def recovery_dm_body(*, bot_name: str, primary_engine: str, recovered_at: float) -> str:
-    """기본 실행기가 돌아와 되돌렸음을 알리는 DM 본문."""
     return (
         f"*{bot_name} 실행기를 {primary_engine} 로 되돌렸습니다*\n\n"
         f"- {primary_engine} 가 정상 복귀해 원래 실행기로 답합니다\n"
@@ -445,8 +442,6 @@ class EngineRunner:
 
     @staticmethod
     def _model_candidates(engine: Engine, request: EngineRequest) -> list[str]:
-        """이번 턴에 순서대로 시도할 모델들. 첫 모델은 요청 모델, 이어서 겹치지
-        않는 폴백 모델들이다. 폴백이 없으면 요청 모델 하나뿐이다."""
         primary = request.model or ""
         try:
             spec = engine.spec
@@ -755,9 +750,9 @@ DIRECT_AUTH_NOTIFY_INTERVAL_SEC = 3600.0
 class DirectInvoker(EngineInvoker):
     """No fallback configured — runs that one engine via the runner.
 
-    로그인이 풀린 실패는 여기서 사람에게 보이게 바꾼다. 폴백이 없으면
-    FallbackEngine 의 인증 실패 감지가 돌지 않아, codex 의 종료코드 1 이
-    비공개 실패로 남고 스레드에는 아무 답도 가지 않는다.
+    A lapsed-login failure is made visible to people here. Without a fallback,
+    FallbackEngine's auth-failure detection never runs, so codex exit code 1 stays a
+    private failure and the thread gets no reply.
     """
 
     def __init__(self, runner: EngineRunPort, engine: Engine,
@@ -954,12 +949,12 @@ class FallbackEngine(Engine):
         return self._run_primary(request)
 
     def _run_primary(self, request: EngineRequest) -> EngineResponse:
-        """1차로 돌리고, 다음 요청도 똑같이 실패할 상태면 전환을 시작한다.
+        """Runs the primary; starts a switch when the next request would fail the same way.
 
-        전환 계기는 둘이다. 사용량 한도와 로그인 만료다. 둘 다 그 요청 하나의
-        문제가 아니라 1차 엔진이 당분간 아무 요청도 처리하지 못하는 상태라서
-        2차로 넘긴다. 일반적인 실패(타임아웃, 형식 오류, 종료코드 1)는 계기가
-        아니다 - 그것까지 넣으면 한 번 끊긴 것으로 엔진이 바뀐다.
+        The two triggers are usage limit and login expiry: both mean the primary cannot
+        serve any request for a while, not that this one request is bad. Generic failures
+        (timeout, format error, exit 1) are not triggers; including them would switch
+        engines after one blip.
         """
         self._active = self.primary
         response = self.runner.run(self.primary, self._fit(self.primary, request))
@@ -987,15 +982,15 @@ class FallbackEngine(Engine):
         return response
 
     def _announce_switch(self, response: EngineResponse) -> EngineResponse:
-        """전환을 시작한 그 요청에도 사람에게 보일 답을 낸다.
+        """Produces a human-facing reply for the request that started the switch too.
 
-        1차의 실패 응답은 기본이 비공개다 - codex 의 종료코드 1 이 그렇다.
-        그대로 돌려주면 pipeline 이 아무것도 게시하지 않아, 전환을 만든 그
-        요청 하나만 답 없이 끝난다. 두 번째 요청부터는 run() 의
-        승인 대기 분기가 같은 문구를 낸다.
+        The primary's failure response is private by default (codex exit code 1), so
+        returning it as is would make the pipeline post nothing and only the request that
+        created the switch would end unanswered. From the second request the approval-wait
+        branch of run() produces the same text.
 
-        실패 사유도 전환 계기로 바꿔 쓴다. nonzero_exit 으로 남기면 새 세션
-        재시도 대상이 되어 같은 자격으로 한 번 더 실패한다.
+        The failure reason is rewritten as the switch trigger: leaving it as nonzero_exit
+        would make it a new-session retry target that fails once more with the same credentials.
         """
         if response.user_facing and response.body.strip():
             return response
@@ -1021,7 +1016,6 @@ class FallbackEngine(Engine):
         return self.primary.profile.display_name or self.primary.profile.name
 
     def _send(self, body: str, what: str) -> None:
-        """소유자 DM 을 보내되, 실패가 요청 처리를 끝내지 않게 삼킨다."""
         if self._notify is None:
             return
         try:
@@ -1031,10 +1025,6 @@ class FallbackEngine(Engine):
 
     def _notify_switch(self, state: Mapping[str, Any], reason: str, detail: str,
                        probe_ok: bool, probe_detail: str) -> None:
-        """전환이 시작되면 소유자 DM 으로 사유·시각·확인결과를 push 한다.
-
-        '엔진 상태' 를 조회하지 않아도 전환 사실이 바로 소유자에게 닿게 한다.
-        """
         if self._notify is None:
             return
         body = switch_dm_body(
@@ -1047,7 +1037,6 @@ class FallbackEngine(Engine):
         self._send(body, "실행기 전환")
 
     def _notify_recovery(self) -> None:
-        """기본 엔진이 복귀하면 되돌렸다는 DM 을 발송한다."""
         if self._notify is None:
             return
         body = recovery_dm_body(

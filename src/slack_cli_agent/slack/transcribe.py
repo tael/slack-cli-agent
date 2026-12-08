@@ -1,14 +1,8 @@
-"""음성 첨부를 이 노트북에서 받아쓴다.
+"""Transcribes voice attachments locally with mlx-whisper.
 
-모델은 소리를 듣지 못한다. 클립을 받아도 경로만 전달되면 내용을 짐작해
-답한다. 받아쓰기는 mlx-whisper 로 로컬에서 하므로 음성이 밖으로 나가지 않는다.
-
-launchd 가 주는 PATH 에는 ffmpeg 가 없어 mlx-whisper 가 파일을 열지 못한다.
-그래서 실행 경로와 PATH 를 직접 준다.
-
-실패하면 글은 None 이고 사유를 그대로 돌려준다. 받아쓴 척 지어내지 않는다.
+launchd's PATH has no ffmpeg, so mlx-whisper cannot open files; the executable path and PATH are passed explicitly.
+On failure the text is None and the reason is returned as is.
 """
-
 from __future__ import annotations
 
 import logging
@@ -21,7 +15,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-#: (글, 실패 사유). 성공이면 사유는 빈 문자열, 실패면 글이 None 이다.
+#: (text, failure reason). The reason is empty on success; the text is None on failure.
 TranscribeResult = tuple[str | None, str]
 TranscribeFn = Callable[[str], TranscribeResult]
 
@@ -43,7 +37,7 @@ class Transcriber:
         timeout_sec: int = DEFAULT_TIMEOUT_SEC,
         runner: Callable[..., Any] = subprocess.run,
     ) -> None:
-        # 홈은 호출 시점에 읽는다. 모듈을 읽는 시점에 고정하면 시험 격리가 바꾼 홈을 따르지 않는다.
+        # Home is read at call time; fixing it at import would ignore the HOME that test isolation sets.
         self._binary = binary
         self._model = model
         self._language = language
@@ -58,15 +52,14 @@ class Transcriber:
         exe = self.binary
         if not exe.exists():
             return None, f"받아쓰기 엔진이 없다 : {exe}"
-        # 첨부와 같은 디렉터리에 둔다. 하위 디렉터리에 두면 첨부 정리가 지우지 못한다.
+        # Same directory as the attachment: a subdirectory would escape attachment cleanup.
         out = Path(path).parent
-        # 점을 넣으면 mlx-whisper 가 확장자로 보고 잘라낸다. 확장자까지 이름에 넣는다.
-        # stem 만 쓰면 한 메시지의 voice.m4a 와 voice.webm 이 같은 글 파일을 쓴다.
+        # A dot makes mlx-whisper treat the tail as an extension and cut it, so the extension goes into the name;
+        # the stem alone would let voice.m4a and voice.webm of one message share a text file.
         name = Path(path).name.replace(".", "_") + "_stt"
         txt = out / f"{name}.txt"
-        # 재시도나 되짚기가 같은 ts 디렉터리에 다시 받으면 지난 실행의 글 파일이
-        # 남아 있다. 엔진이 글을 다시 쓰지 않고 0 으로 끝나면 그 글을 이번 결과로
-        # 읽게 되므로 먼저 지운다.
+        # A retry may download into the same ts directory and leave the previous text file; if the engine exits 0
+        # without rewriting it, that text would be read as this result, so delete it first.
         try:
             txt.unlink(missing_ok=True)
         except OSError as exc:
@@ -81,7 +74,7 @@ class Transcriber:
             )
         except subprocess.TimeoutExpired:
             return None, f"받아쓰기가 {self._timeout_sec}초 안에 끝나지 않았다"
-        except Exception as exc:  # noqa: BLE001 - 실패 사유를 그대로 프롬프트에 싣는다
+        except Exception as exc:  # noqa: BLE001
             return None, f"받아쓰기를 실행하지 못했다 : {exc}"
         if proc.returncode != 0 or not txt.exists():
             tail = (proc.stderr or "").strip().splitlines()[-1:] or [""]
@@ -95,12 +88,10 @@ class Transcriber:
 def transcribe_files(
     files: Sequence[Mapping[str, Any]], transcriber: TranscribeFn | None
 ) -> tuple[Mapping[str, Any], ...]:
-    """저장된 음성 첨부에 `transcript` 또는 `transcript_error` 를 붙여 돌려준다.
+    """Attach `transcript` or `transcript_error` to each stored audio attachment.
 
-    워커가 큐에서 꺼낸 뒤 부른다. 접수 단계(소켓 핸들러 스레드)에서 부르면
-    받아쓰는 동안 접수 표식이 늦고 뒤 이벤트가 밀린다.
-
-    실패도 사유를 그대로 실어 프롬프트가 실패를 밝히게 한다.
+    Called by the worker after dequeue: calling it at intake (socket handler thread) would delay the ack
+    and stall later events while transcribing. A failure also carries its reason so the prompt can say so.
     """
     out: list[Mapping[str, Any]] = []
     for f in files:
@@ -116,7 +107,7 @@ def transcribe_files(
         t0 = time.time()
         try:
             words, why = transcriber(str(path))
-        except Exception as exc:  # noqa: BLE001 - 한 클립 실패가 요청 전체를 막지 않는다
+        except Exception as exc:  # noqa: BLE001
             words, why = None, f"받아쓰기를 실행하지 못했다 : {exc}"
         log.info("음성을 받아썼다 : %s %.1f초 %s", f.get("name"),
                  time.time() - t0, "성공" if words else why)

@@ -1,8 +1,7 @@
-"""학습 제안을 지식 파일에 반영/되돌리기.
+"""Applying and reverting learning proposals in knowledge files.
 
-원본 learn.py 의 apply_items()/apply_proposal()/revert() 를 대응한다.
-각 줄 끝에 `<!-- learn:YYYY-MM-DD -->` 꼬리표를 달고, 되돌리기는 그 꼬리표가
-붙은 줄만 지운다. 이미 파일에 있는 문장은 중복으로 넣지 않는다.
+Each line gets a `<!-- learn:YYYY-MM-DD -->` tag, and revert removes only tagged
+lines. Sentences already in the file are not added twice.
 """
 
 from __future__ import annotations

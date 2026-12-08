@@ -1,12 +1,3 @@
-"""재기동 위임, PID교체 판정, 롤백 분기, 네트워크 장애 감시, 미완료 보고.
-
-~/Projects/mametchi-slack-bot 의 apply.sh/apply-restart.sh/restart.sh/
-watchdog.py 를 코드로만 확인해 기대값을 정했다 (실행 없이 순수 로직만 뽑음).
-turn 의 Seatbelt 샌드박스는 launchctl kickstart 를 거부하므로, 봇 턴은
-재기동을 직접 하지 않고 요청 표식만 남긴다. 실제 재기동/프로세스 종료/
-네트워크 호출은 하지 않는다 — 전부 주입한 가짜로 돈다.
-"""
-
 from __future__ import annotations
 
 import json
@@ -36,7 +27,6 @@ class Clock:
 
 
 class Test재기동요청표식:
-    """봇 턴은 launchctl 을 직접 못 부른다. 표식만 남기고 감시기에 넘긴다."""
 
     def test_타임스탬프를_첫줄에_남긴다(self, tmp_path: Path) -> None:
         path = tmp_path / "apply-request"
@@ -74,7 +64,6 @@ class Test재기동요청표식:
 
 
 class Test재기동_잠금:
-    """mkdir 은 원자적이라 동시에 둘이 성공하지 못한다. apply.sh 의 LOCK 과 같다."""
 
     def test_처음_잡으면_성공한다(self, tmp_path: Path) -> None:
         lock = RestartLock(path=tmp_path / "apply.lock")
@@ -98,7 +87,6 @@ class Test재기동_잠금:
         assert RestartLock(path=path).acquire() is True
 
     def test_묵은_잠금은_걷어내고_다시_잡는다(self, tmp_path: Path) -> None:
-        """끊긴 적용이 남긴 잠금은 20분(stale_after_sec)이 지나면 죽은 것으로 본다."""
         path = tmp_path / "apply.lock"
         시계 = Clock(0.0)
         RestartLock(path=path, now=시계, stale_after_sec=1200.0).acquire()
@@ -126,18 +114,15 @@ class TestPID교체_판정:
         assert restart_confirmed(pid_before="111", pid_after="222", alive=lambda pid: pid == "222") is True
 
     def test_PID가_그대로면_실패다(self) -> None:
-        """기동 시도가 조용히 아무 일도 안 한 경우 — 기존 프로세스가 살아 있어도 실패다."""
         assert restart_confirmed(pid_before="111", pid_after="111", alive=lambda pid: True) is False
 
     def test_새_PID가_죽어있으면_실패다(self) -> None:
         assert restart_confirmed(pid_before="111", pid_after="222", alive=lambda pid: False) is False
 
     def test_PID파일이_비어있으면_실패다(self) -> None:
-        """봇이 아예 못 떴을 때 — 갈아탈 대상 자체가 없다."""
         assert restart_confirmed(pid_before="111", pid_after=None, alive=lambda pid: True) is False
 
     def test_원래_내려가_있었으면_새로_뜬_것만_보면_된다(self) -> None:
-        """before 가 없던 경우(처음부터 내려가 있었음)는 교체 비교가 필요 없다."""
         assert restart_confirmed(pid_before=None, pid_after="222", alive=lambda pid: True) is True
 
 
@@ -147,7 +132,6 @@ class Test롤백_분기:
         assert should_rollback(restarted=True, process_running=True) is False
 
     def test_실패했지만_기존_프로세스가_살아있으면_롤백하지_않는다(self) -> None:
-        """멀쩡히 도는 것을 되돌릴 이유가 없다 — 새 코드가 나쁘다는 증거가 아니다."""
         assert should_rollback(restarted=False, process_running=True) is False
 
     def test_실패했고_완전히_내려갔으면_롤백한다(self) -> None:
@@ -202,8 +186,6 @@ class Test반복실패_재알림:
 
 
 class Test미완료작업_표식:
-    """봇이 일을 하던 중에 내려가면 복귀할 때 그 일을 알려야 한다. 그렇지 않으면
-    요청자는 자기 요청이 조용히 사라졌다는 것을 모른다."""
 
     def test_표식이_없으면_peek은_None이다(self, tmp_path: Path) -> None:
         marker = PendingWorkMarker(path=tmp_path / "pending-work.json")
@@ -272,8 +254,6 @@ class Test복구보고_조립:
 
 
 class Test재기동_흐름_결합:
-    """표식 작성 -> PID 교체 판정 -> 롤백 분기 -> 복구 보고까지 전체 경로를
-    가짜로 한 번 이어 돈다."""
 
     def test_재기동_성공시_표식에서_보고까지(self, tmp_path: Path) -> None:
         req_path = tmp_path / "apply-request"
@@ -295,7 +275,6 @@ class Test재기동_흐름_결합:
 
 
 def test_pending_work와_JSON_직렬화가_서로_호환된다(tmp_path: Path) -> None:
-    """PendingWorkMarker 가 쓰는 포맷을 다른 프로세스가 그대로 읽을 수 있어야 한다."""
     path = tmp_path / "pending-work.json"
     marker = PendingWorkMarker(path=path, now=lambda: 42.0)
     marker.start("점검")
@@ -306,7 +285,6 @@ def test_pending_work와_JSON_직렬화가_서로_호환된다(tmp_path: Path) -
 
 
 class Test재기동요청읽기:
-    """감시기가 집기 전(apply-request)과 집은 뒤(apply-running) 표식을 같은 형식으로 읽는다."""
 
     def test_둘째줄의_턴을_채널과_ts로_나눈다(self) -> None:
         from slack_cli_agent.reliability.restart import ApplyRequest
@@ -328,7 +306,6 @@ class Test재기동요청읽기:
         assert ApplyRequest.parse("abc\nC1:5.0\n") is None
 
     def test_기동_전에_남은_표식은_무시한다(self, tmp_path: Path) -> None:
-        """새 프로세스가 이미 처리된 요청을 또 따르면 재기동이 되풀이된다."""
         from slack_cli_agent.reliability.restart import ApplyRequestWatch
 
         req_path = tmp_path / "apply-request"
@@ -352,7 +329,6 @@ def _지금() -> float:
 
 
 def _steps(n: int):
-    """n 번째 호출부터 멈추라고 답하는 should_stop."""
     count = {"n": 0}
 
     def should_stop() -> bool:
@@ -372,7 +348,6 @@ class Test재기동요청_워커_유예:
 
         from slack_cli_agent.config.settings import RuntimeSettings
 
-        # 유예와 종료 대기는 실제 시간으로 잰다. 요청한 턴의 유예만 짧게 줄인다.
         worker, queue, client = make_worker(
             database=database,
             handler=handler,
@@ -400,7 +375,6 @@ class Test재기동요청_워커_유예:
             stop = _steps(30)
             worker.run_forever(stop)
             assert handler.received == []
-            # should_stop 이 멈추라고 할 때까지 돌았다 : 표식만으로 돌아오지 않는다.
             assert stop() is True
             assert f"{slots}.0" in [j.context.ts for j in queue.pending()]
             assert not hasattr(worker, "exit_code")
@@ -420,7 +394,6 @@ class Test재기동요청_워커_유예:
         assert [c.ts for c in handler.received] == ["1.0"]
 
     def test_아무도_집지_않는_표식은_보류_한도_뒤_다시_집는다(self, database) -> None:
-        """감시기가 없으면 보류가 끝나지 않아 모든 응답이 멈춘다."""
         from test_worker import FakeHandler, ctx
 
         from slack_cli_agent.reliability.restart import ApplyRequest
@@ -482,7 +455,6 @@ class Test재기동요청_워커_유예:
             def handle(self, context):
                 시작.append(context.ts)
                 if context.ts == "1.0":
-                    # 두 슬롯이 다 찬 뒤 표식이 생기고 새 작업이 들어온다.
                     while len(시작) < 2:
                         time.sleep(0.01)
                     box.append(ApplyRequest(requested_at=_지금()))
@@ -501,7 +473,6 @@ class Test재기동요청_워커_유예:
         assert [j.context.ts for j in queue.pending()] == ["3.0"]
 
     def test_종료할_때_요청한_턴이_아닌_작업은_끝까지_기다린다(self, database) -> None:
-        """grace 가 지났다고 끊으면 슬랙 중간 게시와 파일 쓰기가 남은 채 다시 돈다."""
         from test_worker import ctx
 
         from slack_cli_agent.core.ports import HandleOutcome
@@ -550,15 +521,12 @@ class Test재기동요청_워커_유예:
         try:
             시작 = time.monotonic()
             worker.run_forever(should_stop)
-            # 처리기는 5초 동안 막혀 있다. 유예 0.1초 뒤 돌아와야 한다.
             assert time.monotonic() - 시작 < 2.0
             assert worker.restart_requester_discount(0.0) == 0
             assert worker.restart_requester_discount(0.1) == 1
-            # 감시기가 kickstart 뒤 표식을 지워도 요청한 턴을 기억한다.
             box.clear()
             assert worker.restart_requester_discount(0.1) == 1
             worker.shutdown()
-            # 다시 큐로 돌리지 않는다. 돌리면 같은 턴이 또 재기동을 예약한다.
             assert queue.pending() == []
             assert ("add", "C1", "5.0", "hourglass") not in client.calls
         finally:
@@ -581,14 +549,11 @@ class Test재기동요청_워커_유예:
 
             worker._requester_grace_sec = 0.0
             discount = None
-            # 요청자가 아니면 끝까지 기다리므로 별도 스레드에서 돌린다.
             import threading
 
             t = threading.Thread(target=worker.run_forever, args=(should_stop,), daemon=True)
             t.start()
             handler.entered_event.wait(timeout=2)
-            # 요청자면 run_forever 가 턴을 끊고 돌아온다. 고정 대기로는 그 판정이
-            # 끝나기 전에 차감을 읽어 가끔 0 이 나왔다. 요청자가 아니면 시한까지 기다린다.
             t.join(timeout=1.0)
             discount = worker.restart_requester_discount(1.0)
             worker.shutdown()
@@ -597,7 +562,6 @@ class Test재기동요청_워커_유예:
             handler.release()
 
     def test_표식보다_늦게_시작한_작업은_요청자로_보지_않는다(self, database) -> None:
-        """표식에 적힌 턴이 표식을 쓴 턴인지 대조한다."""
         from slack_cli_agent.reliability.restart import ApplyRequest
 
         discount, pending = self._요청자_판정(
@@ -607,7 +571,6 @@ class Test재기동요청_워커_유예:
         assert pending == ["7.0"]
 
     def test_요청자_허용_조건을_통과하지_못하면_요청자로_보지_않는다(self, database) -> None:
-        """소유자가 아닌 사람의 요청을 다른 턴이 적은 표식으로 완료 처리하지 않는다."""
         from slack_cli_agent.reliability.restart import ApplyRequest
 
         request = ApplyRequest(requested_at=_지금() + 10, turn_id="C1:7.0")
@@ -639,7 +602,6 @@ class Test재기동요청_워커_유예:
         assert "답 게시 확인 없이 종료 처리한다" in caplog.text
 
     def test_요청자_유예는_종료_유예보다_짧고_답을_쓸_만큼_길다(self) -> None:
-        """마커는 답이 게시되기 전에 쓰인다. 유예가 짧으면 보고를 쓰던 턴이 끊긴다."""
         from slack_cli_agent.config.settings import RuntimeSettings
         from slack_cli_agent.reliability.restart import APPLY_REQUESTER_GRACE_SEC
 
@@ -647,9 +609,6 @@ class Test재기동요청_워커_유예:
         assert RuntimeSettings().shutdown_grace_sec > APPLY_REQUESTER_GRACE_SEC
 
     def test_메인_스레드가_잠금을_쥔_채_신호를_받아도_차감_판정이_멈추지_않는다(self, database) -> None:
-        """TERM 처리기는 메인 스레드에서 돈다. 메인 스레드가 holding_claims 등으로
-        워커 잠금을 쥔 구간에 신호가 오면 처리기가 같은 잠금을 다시 잡는다.
-        재진입이 안 되는 잠금이면 SIGKILL 까지 멈춘다."""
         import threading
 
         from test_worker import make_worker
@@ -664,7 +623,6 @@ class Test재기동요청_워커_유예:
         결과: list[int] = []
 
         def 신호_처리기_흉내() -> None:
-            # 같은 스레드에서 잠금을 쥔 채 처리기가 끼어든 상황을 만든다.
             with worker._lock:
                 결과.append(worker.restart_requester_discount(1.0))
 
@@ -683,7 +641,6 @@ class Test재기동요청_워커_유예:
 
 
 def test_종료_대기는_요청한_턴을_빼고_센다() -> None:
-    """launchctl kickstart 의 TERM 도 요청한 턴을 330초 기다리지 않는다."""
     from slack_cli_agent.core.lifecycle import GracefulShutdown, InflightCounter
 
     counter = InflightCounter()
@@ -704,8 +661,6 @@ def test_종료_대기는_요청한_턴을_빼고_센다() -> None:
 
 
 class Test재기동요청_배선:
-    """운영 경로에서 표식 둘째 줄의 턴 식별자가 실제로 채워지고, 감시 확인도
-    보류된다. 시험이 turn_id 를 직접 넣으면 이 공백을 잡지 못한다."""
 
     def test_파이프라인이_턴_식별자를_엔진_환경에_싣는다(self, tmp_path: Path) -> None:
         from test_pipeline import build_pipeline, make_ctx, ok_response

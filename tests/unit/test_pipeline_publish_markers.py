@@ -1,8 +1,8 @@
-"""게시 전 표식 정리 배선 — core/pipeline.py 가 strip_unknown_tags 와
-resolve_recipient 를 출력 경로에 적용하는지 본다 (B1 배선, gaps J18/D3).
+"""Wiring of pre-publish marker cleanup.
 
-마커 함수 자체의 동작은 test_markers.py·test_markers_recipient.py 가 검증한다.
-여기서는 파이프라인이 게시 직전에 그 함수를 실제로 부르는지(배선)만 본다.
+Checks that core/pipeline.py applies strip_unknown_tags and resolve_recipient on the
+output path. The marker functions themselves are covered by test_markers.py and
+test_markers_recipient.py; here only the call right before posting is checked.
 """
 
 from __future__ import annotations

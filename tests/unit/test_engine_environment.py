@@ -20,7 +20,6 @@ from slack_cli_agent.engine.environment import (
 
 
 def _rich_source_env() -> dict[str, str]:
-    """슬랙 토큰·다른 엔진 자격증명이 섞인 실행 환경을 흉내낸다."""
     return {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "en_US.UTF-8",
@@ -49,7 +48,6 @@ class TestCodexEnvironmentPolicy:
         policy = CodexEnvironmentPolicy(profile_name="examplebot", home_dir=Path("/bot/codex-home"))
         env = policy.build(_rich_source_env())
 
-        # 실행 환경에 사용자 개인 CODEX_HOME 이 있어도 봇 전용 경로로 덮어써야 한다.
         assert env["CODEX_HOME"] == "/bot/codex-home"
         assert env["CODEX_HOME"] != _rich_source_env()["CODEX_HOME"]
 
@@ -129,8 +127,6 @@ class TestGeminiEnvironmentPolicy:
         assert env["HOME"] != _rich_source_env()["HOME"]
 
     def test_pins_home_away_from_a_different_bots_home_in_source_env(self):
-        """부모 프로세스의 HOME 이 다른 봇의 홈을 가리켜도(예: 오기동·설정
-        실수) 이 봇의 home_dir 가 이겨야 한다."""
         source = dict(_rich_source_env())
         source["HOME"] = "/Users/other-bot-home"
         policy = GeminiEnvironmentPolicy(profile_name="examplebot", home_dir=Path("/bot/gemini-home"))
@@ -202,8 +198,6 @@ class TestClaudeEnvironmentPolicy:
         assert "CLAUDE_CODE_SESSION_ID" not in env
 
     def test_preserves_oauth_token_for_subscription_auth(self):
-        """허용 목록으로 바뀌어도, 원래 차단 목록의 목적이던 구독 OAuth 인증
-        경로는 계속 동작해야 한다."""
         policy = ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None)
         env = policy.build(_rich_source_env())
 
@@ -230,8 +224,6 @@ class TestClaudeEnvironmentPolicy:
         assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
 
     def test_carries_advisor_channel_vars_for_the_stop_hook(self):
-        """G16: Stop 훅이 자문 채널을 판정하도록 POST_CHANNEL/ADVISOR_CHANNELS 를
-        허용 목록으로 통과시킨다."""
         policy = ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None)
         source = {
             **_rich_source_env(),
@@ -247,8 +239,6 @@ class TestClaudeEnvironmentPolicy:
         assert env["TURN_TIER"] == "owner_trusted"
 
     def test_carries_code_first_channel_vars_for_the_stop_hook(self):
-        """G13: Stop 훅이 코드 우선 채널을 판정하도록 CODE_FIRST_CHANNELS 를
-        허용 목록으로 통과시킨다."""
         policy = ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None)
         source = {**_rich_source_env(), "POST_CHANNEL": "C002", "CODE_FIRST_CHANNELS": "C002,C003"}
 
@@ -296,18 +286,13 @@ class TestCreateEnvironmentPolicy:
 
 
 class _FakeEnvironmentPolicy(EngineEnvironmentPolicy):
-    """등록 시험용 가짜 정책. 아무 변수도 넘기지 않는다."""
-
     def _base_env(self, source_env):
         return {}
 
 
 class TestEngineEnvironmentPolicyRegistry:
-    """레지스트리 자체의 등록·해제 동작을 검증한다.
-
-    모듈 전역 ``registry`` 를 직접 건드리는 시험은 반드시 ``finally`` 에서
-    ``unregister()`` 로 되돌린다. 그러지 않으면 등록한 것이 다음 시험에
-    남는다.
+    """Tests touching the module-global registry must restore it with unregister() in a finally block,
+    or the registration leaks into later tests.
     """
 
     def test_register_opens_up_a_new_engine_name(self):
@@ -330,7 +315,7 @@ class TestEngineEnvironmentPolicyRegistry:
     def test_unregister_unknown_name_is_a_no_op(self):
         local_registry = EngineEnvironmentPolicyRegistry()
 
-        local_registry.unregister("never-registered")  # 예외 없이 넘어가야 한다.
+        local_registry.unregister("never-registered")
 
     def test_known_names_lists_registered_engines_sorted(self):
         local_registry = EngineEnvironmentPolicyRegistry()
@@ -340,8 +325,7 @@ class TestEngineEnvironmentPolicyRegistry:
         assert local_registry.known_names() == ["alpha", "zeta"]
 
     def test_separate_registry_instances_do_not_share_registrations(self):
-        """인스턴스마다 독립된 dict 를 쥐어야 한다 — 클래스 변수로 공유하면
-        한 인스턴스의 등록이 다른 인스턴스에도 보인다."""
+        """Sharing a class-level dict would make one instance's registrations visible to the others."""
         registry_a = EngineEnvironmentPolicyRegistry()
         registry_b = EngineEnvironmentPolicyRegistry()
 
@@ -351,8 +335,6 @@ class TestEngineEnvironmentPolicyRegistry:
 
 
 class TestDefaultRegistryExtension:
-    """모듈 전역 ``registry`` 로 확장할 때의 시험 격리를 검증한다."""
-
     def test_registering_on_default_registry_makes_create_environment_policy_see_it(self):
         try:
             registry.register("fake", _FakeEnvironmentPolicy)
@@ -361,16 +343,11 @@ class TestDefaultRegistryExtension:
         finally:
             registry.unregister("fake")
 
-        # 정리 후에는 다시 알 수 없는 엔진이어야 한다 — 이 시험이 다음 시험을 오염시키지 않는다.
         with pytest.raises(ConfigError):
             create_environment_policy("fake", profile_name="examplebot", home_dir=None)
 
     def test_previous_test_registration_did_not_leak_into_this_test(self):
-        """앞 시험이 등록한 "fake" 가 정리됐는지 독립적으로 확인한다.
-
-        시험 실행 순서가 바뀌어도 이 시험 하나만으로 오염 여부를 판정할 수
-        있게, known_names() 에 "fake" 가 없는 것까지 함께 본다.
-        """
+        """Also assert known_names() lacks "fake" so contamination is detectable regardless of run order."""
         assert "fake" not in registry.known_names()
         assert {"codex", "claude", "gemini"}.issubset(set(registry.known_names()))
 
@@ -425,14 +402,13 @@ class TestTurnBudgetEnv:
         assert TURN_WRAPUP_SEC == DEFAULT_WRAPUP_SEC
 
     def test_값은_time_left_가_읽을_수_있는_문자열이다(self) -> None:
-        # 훅들이 float(env[...]) 로 되읽으므로 왕복이 가능해야 한다.
+        # hooks read it back via float(env[...]), so it must round-trip.
         env = turn_budget_env(123.5, now_wall=10.0, now_monotonic=5.0)
         assert float(env["TURN_DEADLINE"]) == 133.5
         assert float(env["TURN_DEADLINE_MONO"]) == 128.5
 
     def test_claude_allowlist_가_그대로_자식에_넘긴다(self) -> None:
-        """생성한 마감시각이 ClaudeEnvironmentPolicy 허용목록을 통과하는지 —
-        둘이 짝이 맞아야 자식이 실제로 마감을 본다."""
+        """The generated deadline must pass the ClaudeEnvironmentPolicy allowlist, or the child never sees it."""
         budget = turn_budget_env(900.0, now_wall=1000.0, now_monotonic=50.0)
         policy = ClaudeEnvironmentPolicy(profile_name="봇A")
         env = policy.build({"PATH": "/bin", **budget})

@@ -16,7 +16,6 @@ from slack_cli_agent.engine.tool_selection import ToolAccess, ToolSelection
 
 class Test세_상태를_가른다:
     def test_기본은_제한_없음이다(self) -> None:
-        """예전 기본값인 빈 튜플이 뜻하던 것이 이것이다."""
         선택 = ToolSelection()
         assert 선택.access is ToolAccess.UNRESTRICTED
         assert 선택.names == ()
@@ -32,14 +31,12 @@ class Test세_상태를_가른다:
         assert 선택.names == ()
 
     def test_빈_허용목록은_거부한다(self) -> None:
-        """빈 목록을 넘기던 실수가 조용히 '제한 없음' 이 되던 자리다.
-        의도가 둘 중 무엇인지 호출자가 밝히게 한다."""
+        """An empty list used to silently mean 'no restriction'; the caller must state which is intended."""
         with pytest.raises(ValueError, match="forbid_all"):
             ToolSelection.allow([])
 
 
 class Test축_수준으로_옮긴다:
-    """엔진이 실제로 무엇을 강제하는지는 ToolRestriction 축이 말한다."""
 
     @pytest.mark.parametrize(
         ("선택", "수준"),
@@ -55,7 +52,6 @@ class Test축_수준으로_옮긴다:
 
 class Test전부_금지가_가장_강하다:
     def test_허용목록보다_위다(self) -> None:
-        """허용목록의 극한이 0개다. 같은 축에서 더 강한 쪽에 둔다."""
         순서 = tuple(ToolRestriction)
         assert 순서.index(ToolRestriction.ALL_FORBIDDEN) > 순서.index(
             ToolRestriction.EXACT_ALLOWLIST
@@ -70,8 +66,6 @@ class Test전부_금지가_가장_강하다:
 
 
 class Test엔진이_도구_금지를_다루는_법:
-    """세 엔진이 같은 요구를 받는다. 강제할 수 있는 것은 claude 뿐이고,
-    나머지 둘은 선언을 올리지 않아 기존 unmet-axis 기계가 처리한다."""
 
     def _claude(self, tmp_path):
         from test_engine import claude_profile
@@ -96,8 +90,9 @@ class Test엔진이_도구_금지를_다루는_법:
         assert 보장.tool_restriction is ToolRestriction.ALL_FORBIDDEN
 
     def test_codex_와_gemini_는_선언을_올리지_않는다(self, tmp_path) -> None:
-        """codex 의 --sandbox 는 쓰기 범위만, agy 의 --sandbox 는 터미널만
-        제한한다. 도구 사용 자체를 막는 수단이 없다."""
+        """codex --sandbox limits only the write scope and agy --sandbox only the terminal; nothing blocks tool use
+        itself.
+        """
         from test_engine import codex_profile, gemini_profile, request
         from test_engine_capability import SETTINGS
 
@@ -107,9 +102,8 @@ class Test엔진이_도구_금지를_다루는_법:
         요청 = request(tools=ToolSelection.forbid_all())
         codex = CodexEngine(codex_profile(tmp_path), SETTINGS)
         gemini = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
-        # codex 는 금지 턴을 read-only 샌드박스로 내리므로 COARSE_SANDBOX 까지만
-        # 선언한다. 도구 자체를 막지는 못하므로 ALL_FORBIDDEN 은 아니다.
-        # agy 는 언제나 NONE 이다.
+        # codex runs a forbidden turn in a read-only sandbox, so it declares only up to COARSE_SANDBOX (it cannot block
+        # tools, so not ALL_FORBIDDEN). agy is always NONE.
         assert codex.capabilities_for(요청).tool_restriction is ToolRestriction.COARSE_SANDBOX
         assert gemini.capabilities_for(요청).tool_restriction is ToolRestriction.NONE
 
@@ -130,7 +124,6 @@ class Test실행_정책이_금지를_요구로_옮긴다:
 
 class Test기록에_이름이_있다:
     def test_감사_문구가_있다(self) -> None:
-        """이름이 없으면 감사에 열거형 값이 그대로 실린다."""
         from slack_cli_agent.engine.runner import LEVEL_NAMES
 
         assert LEVEL_NAMES[ToolRestriction.ALL_FORBIDDEN] == "도구 전부 금지"
@@ -159,10 +152,10 @@ class Test팩토리를_우회해도_모순이_안_만들어진다:
 
 
 class Test축의_뜻을_고정한다:
-    """리뷰 지적 - 요구가 허용목록인데 엔진이 전부 금지면 미달로 안 잡힌다.
-    이 축은 '얼마나 조였는가' 를 재므로 더 조인 쪽이 약한 요구를 만족하는
-    것이 맞다. 그 판정이 해로워지는 조합이 실제로 생기지 않는다는 것을
-    여기서 고정한다 - 요구와 선언이 같은 ToolSelection 하나에서 나온다."""
+    """Requirement is an allowlist but the engine forbids everything: this is not flagged as unmet. The axis measures
+    tightness, so a tighter engine satisfies a weaker requirement. Requirement and declaration come from the same
+    ToolSelection, so a harmful combination cannot occur.
+    """
 
     def test_claude_의_선언은_요청의_선택에서_나온다(self, tmp_path) -> None:
         from test_engine import claude_profile, request
@@ -215,7 +208,6 @@ class Test정책_출력을_옮기는_자리는_하나다:
         assert 선택.names == ("Read", "Grep")
 
     def test_이름이_없으면_제한_없음이다(self) -> None:
-        """정책이 아무것도 안 낸 것은 금지가 아니다. 금지는 호출자가 밝힌다."""
         assert ToolSelection.from_names(()).access is ToolAccess.UNRESTRICTED
 
     def test_감시_경로가_빈_목록에도_안_터진다(self) -> None:
@@ -229,9 +221,7 @@ class Test정책_출력을_옮기는_자리는_하나다:
 
 
 class Test강제할_수_없는_엔진은_말로_전한다:
-    """Only claude can empty its tool set; the other two must say so in the prompt.
-
-    이것은 강제가 아니다. 축 선언은 그대로 두고 감사에 강등이 남는다."""
+    """Only claude can empty its tool set; the other two must say so in the prompt."""
 
     def _요청(self, **kw):
         from test_engine import request
@@ -251,7 +241,6 @@ class Test강제할_수_없는_엔진은_말로_전한다:
                 GeminiEngine(gemini_profile(tmp_path), SETTINGS))
 
     def test_claude_는_말로_안_전한다(self, tmp_path) -> None:
-        """실제로 막으므로 지침에 한 줄을 더하면 바이트만 늘어난다."""
         claude, _, _ = self._엔진들(tmp_path)
         assert claude.tool_ban_note(self._요청(tools=ToolSelection.forbid_all())) == ""
 
@@ -268,16 +257,18 @@ class Test강제할_수_없는_엔진은_말로_전한다:
                 assert 엔진.tool_ban_note(self._요청(tools=선택)) == ""
 
     def test_codex_는_턴_프롬프트로_전한다(self, tmp_path) -> None:
-        """developer_instructions 는 세션 첫 턴에 고정된다. 거기 실으면 금지가
-        세션 수명 동안 남아, 도구를 허용한 뒤 턴까지 묶인다."""
+        """developer_instructions is fixed at the session's first turn; putting the ban there would persist for the
+        whole session and bind later turns that allow tools.
+        """
         _, codex, _ = self._엔진들(tmp_path)
         cmd = codex.build_command(self._요청(tools=ToolSelection.forbid_all()))
         assert "도구" in cmd[cmd.index("--") + 1]
         assert not any("도구를 하나도" in tok for tok in cmd[: cmd.index("--")])
 
     def test_codex_는_시스템_지침이_비어도_전한다(self, tmp_path) -> None:
-        """리뷰 경로가 빈 시스템 지침으로 돈다. 지침 인자에 실으면 그 경로에서
-        금지가 통째로 사라진다."""
+        """The review path runs with empty system instructions; if the ban rode on the instructions argument it would
+        vanish there.
+        """
         _, codex, _ = self._엔진들(tmp_path)
         cmd = codex.build_command(
             self._요청(tools=ToolSelection.forbid_all(), system_prompt="")
@@ -285,8 +276,8 @@ class Test강제할_수_없는_엔진은_말로_전한다:
         assert "도구" in cmd[cmd.index("--") + 1]
 
     def test_codex_첫_턴_금지문은_입력_표식_앞에_온다(self, tmp_path) -> None:
-        """표식 뒤는 사용자 입력 자리다. 제약이 그 뒤로 가면 입력이 제약을
-        덮어쓰는 것처럼 읽힌다."""
+        """After the marker comes the user input slot; a constraint placed after it reads as overridable by the input.
+        """
         from slack_cli_agent.engine.base import UNTRUSTED_INPUT_MARK
 
         _, codex, _ = self._엔진들(tmp_path)
@@ -305,8 +296,9 @@ class Test강제할_수_없는_엔진은_말로_전한다:
         assert prompt.index("도구를 하나도") < prompt.index(UNTRUSTED_INPUT_MARK)
 
     def test_codex_전송량에_그_바이트가_들어간다(self, tmp_path) -> None:
-        """빈 시스템 지침이면 전송량을 0 으로 되돌리던 자리다. 금지문을 보내고도
-        0 으로 세면 감사 수치가 실제와 어긋난다."""
+        """With empty system instructions the sent size used to be reset to 0; counting 0 after sending the ban text
+        makes the audit figure wrong.
+        """
         _, codex, _ = self._엔진들(tmp_path)
         for 시스템지침 in ("시스템 지침", ""):
             금지 = self._요청(tools=ToolSelection.forbid_all(), system_prompt=시스템지침)
@@ -316,21 +308,21 @@ class Test강제할_수_없는_엔진은_말로_전한다:
             assert 차이 > 0
             보낸것 = codex.build_command(금지)[-1]
             안보낸것 = codex.build_command(없음)[-1]
-            # 금지 턴은 read-only 로 내려가 바깥 쓰기 수단 안내가
-            # developer_instructions 에 함께 실린다. 그 바이트도 실제로 보낸다.
+            # A forbidden turn runs read-only, so the note about outside write paths is also carried in
+            # developer_instructions; those bytes are really sent too.
             지침차이 = (len(codex._session_path_note(금지).encode("utf-8"))
                     - len(codex._session_path_note(없음).encode("utf-8")))
             assert 차이 == (len(보낸것.encode("utf-8")) - len(안보낸것.encode("utf-8"))
                           + 지침차이)
 
     def test_금지문이_뒤_입력으로_풀리지_않는다고_적는다(self, tmp_path) -> None:
-        """사용자 입력이 제약 해제를 요구하는 것이 가장 흔한 우회다."""
         _, codex, _ = self._엔진들(tmp_path)
         assert "해제" in codex.tool_ban_note(self._요청(tools=ToolSelection.forbid_all()))
 
     def test_codex_재개_턴에도_실린다(self, tmp_path) -> None:
-        """재개는 지침을 프롬프트로 다시 싣는다. 거기에 빠지면 두 번째 턴부터
-        금지가 사라진다."""
+        """Resume re-sends the instructions as the prompt; if the ban is missing there it disappears from the second
+        turn on.
+        """
         _, codex, _ = self._엔진들(tmp_path)
         cmd = codex.build_command(self._요청(tools=ToolSelection.forbid_all(), resume=True))
         assert any("도구" in tok for tok in cmd[cmd.index("--") :])
@@ -341,7 +333,6 @@ class Test강제할_수_없는_엔진은_말로_전한다:
         assert "도구" in cmd[cmd.index("-p") + 1]
 
     def test_전송량_계산에_그_바이트가_들어간다(self, tmp_path) -> None:
-        """감사가 세는 바이트와 실제로 보낸 바이트가 어긋나면 안 된다."""
         _, _, gemini = self._엔진들(tmp_path)
         금지 = self._요청(tools=ToolSelection.forbid_all())
         없음 = self._요청(tools=ToolSelection.unrestricted())
@@ -351,9 +342,7 @@ class Test강제할_수_없는_엔진은_말로_전한다:
 
 
 class Test허용목록은_tools_로_건다:
-    """--allowedTools 는 자동 승인을 더할 뿐 목록 밖 도구를 닫지 않는다.
-
-    With only --allowedTools "Read", Bash still runs, even with
+    """With only --allowedTools "Read", Bash still runs, even with
     --setting-sources project and empty permissions. Adding a deny removes the tool,
     so the settings are being read.
 
@@ -379,13 +368,13 @@ class Test허용목록은_tools_로_건다:
         assert self.tools_arg(cmd) == "Read,Grep,Glob"
 
     def test_자동_승인도_함께_넘긴다(self, tmp_path) -> None:
-        """--tools 는 도구를 붙이는 것이고 승인은 별개다."""
         cmd = self.cmd(tmp_path, ToolSelection.allow(["Read", "Grep"]))
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,Grep"
 
     def test_MCP_이름은_tools_에서_뺀다(self, tmp_path) -> None:
-        """--tools 는 내장 도구 집합만 받는다. MCP 이름을 섞어도 오류는 안 나지만
-        그 자리에서 뜻이 없으므로 승인 쪽에만 남긴다."""
+        """--tools accepts only built-in tools; MCP names do not error but mean nothing there, so keep them on the
+        approval side only.
+        """
         cmd = self.cmd(tmp_path, ToolSelection.allow(["Read", "mcp__slack__channels_list"]))
         assert self.tools_arg(cmd) == "Read"
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,mcp__slack__channels_list"
@@ -400,8 +389,7 @@ class Test허용목록은_tools_로_건다:
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,Bash(echo:*),Bash(ls:*)"
 
     def test_MCP_만_허용하면_tools_를_비운다(self, tmp_path) -> None:
-        """내장 도구를 하나도 안 허용한 것이므로 빈 값이 맞다. 인자를 빼면
-        전체 내장 도구가 열린다."""
+        """No built-in tool is allowed, so the empty value is right; omitting the argument opens all built-in tools."""
         cmd = self.cmd(tmp_path, ToolSelection.allow(["mcp__slack__channels_list"]))
         assert self.tools_arg(cmd) == ""
 
@@ -443,7 +431,6 @@ class Test전역_MCP_서버가_안_붙는다:
         assert "--strict-mcp-config" in self.cmd(tmp_path)
 
     def test_서버가_있으면_그것만_붙인다(self, tmp_path) -> None:
-        # 허용목록이 이 서버를 가리켜야 붙는다. 이름 없는 서버는 안 붙인다.
         cmd = self.cmd(
             tmp_path, tools=ToolSelection.allow(["Read", "mcp__jira__search"]),
             mcp_servers={"jira": {"command": "jira-mcp"}},
@@ -452,7 +439,6 @@ class Test전역_MCP_서버가_안_붙는다:
         assert "jira" in cmd[cmd.index("--mcp-config") + 1]
 
     def test_서버가_없으면_설정_인자를_안_붙인다(self, tmp_path) -> None:
-        """빈 mcpServers 를 넘길 자리가 아니다. 제한만 걸면 된다."""
         assert "--mcp-config" not in self.cmd(tmp_path)
 
 
@@ -488,7 +474,6 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(self.cmd(tmp_path, ["Read", "Grep"])) == "mcp__*"
 
     def test_서버가_붙어_있어도_닫는다(self, tmp_path) -> None:
-        """서버를 붙인 것과 이번 턴이 그 도구를 써도 되는 것은 다르다."""
         cmd = self.cmd(tmp_path, ["Read"], mcp_servers={"jira": {"command": "jira-mcp"}})
         assert self.denied(cmd) == "mcp__*"
 
@@ -520,15 +505,14 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(cmd) == "mcp__local-rag__*"
 
     def test_프로필에_없는_서버를_허용해도_전체를_닫는다(self, tmp_path) -> None:
-        """허용 이름이 어느 실제 서버에도 안 붙으면 열어 둘 서버가 없다.
-        여집합만 계산하면 빈 목록이 나와 아무것도 안 닫히는 fail-open 이
-        된다 (코덱스 리뷰)."""
+        """If an allowed name matches no real server there is nothing to leave open. Computing only the complement would
+        give an empty list and close nothing (fail-open).
+        """
         cmd = self.cmd(tmp_path, ["Read", "mcp__ghost__x"])
         assert self.denied(cmd) == "mcp__*"
 
     def test_이름에_도구_부분이_없으면_허용으로_안_친다(self, tmp_path) -> None:
-        """mcp__jira 는 서버도 도구도 안 가리킨다. 이것을 jira 허용으로
-        읽으면 그 서버 전체가 열린다 (코덱스 리뷰)."""
+        """mcp__jira names neither a server nor a tool; reading it as a jira allow would open that whole server."""
         cmd = self.cmd(
             tmp_path, ["mcp__jira"],
             mcp_servers={"jira": {"command": "j"}},
@@ -536,8 +520,9 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(cmd) == "mcp__*"
 
     def test_서버_이름에_밑줄_둘이_있어도_맞게_가른다(self, tmp_path) -> None:
-        """이름을 왼쪽부터 쪼개면 foo__bar 서버가 foo 로 읽힌다. 프로필의
-        서버 이름으로 맞춰야 한다 (코덱스 리뷰)."""
+        """Splitting the name from the left reads server foo__bar as foo; match against the profile's server names
+        instead.
+        """
         cmd = self.cmd(
             tmp_path, ["mcp__foo__bar__search"],
             mcp_servers={"foo__bar": {"command": "f"}, "other": {"command": "o"}},
@@ -545,8 +530,8 @@ class Test프로필_MCP_도구도_허용목록_밖이면_닫는다:
         assert self.denied(cmd) == "mcp__other__*"
 
     def test_꺼진_서버는_열린_것으로_안_친다(self, tmp_path) -> None:
-        """disabled 서버는 --mcp-config 에 안 들어가므로 붙지 않는다.
-        그 이름으로 허용해도 열어 둘 서버가 없다."""
+        """A disabled server is not in --mcp-config, so nothing is attached; allowing its name leaves no server to open.
+        """
         cmd = self.cmd(
             tmp_path, ["mcp__jira__x"],
             mcp_servers={"jira": {"command": "j", "disabled": True}, "gh": {"command": "g"}},
@@ -565,8 +550,8 @@ class Test허용목록을_못_거는_엔진은_말로_적는다:
     """codex and gemini cannot enforce an ALLOWLIST; only claude closes it via --tools.
     The prompt wording keeps all three engines treating the request the same way.
 
-    문구는 도구 이름이 아니라 동작으로 쓴다. codex 의 도구는 셸 하나라
-    "Read, Grep, Glob 만 쓴다" 가 그 엔진에서 뜻이 없다.
+    The wording describes behavior, not tool names: codex has a single shell tool, so naming
+    Read, Grep and Glob would mean nothing on that engine.
     """
 
     def engine(self, restriction):
@@ -611,12 +596,10 @@ class Test허용목록을_못_거는_엔진은_말로_적는다:
         assert "Read" in note
 
     def test_해제_요구를_따르지_않는다고_적는다(self) -> None:
-        """뒤에 오는 입력이 제약을 푸는 형태를 막는다. TOOL_BAN_NOTE 와 같다."""
         note = self.note(ToolRestriction.NONE, tools=ToolSelection.allow(["Read"]))
         assert "해제" in note
 
     def test_실제로_거는_엔진에는_안_붙인다(self) -> None:
-        """claude 는 --tools 로 닫으므로 문구가 중복이다."""
         note = self.note(
             ToolRestriction.EXACT_ALLOWLIST, tools=ToolSelection.allow(["Read"]),
         )
@@ -626,11 +609,9 @@ class Test허용목록을_못_거는_엔진은_말로_적는다:
         assert self.note(ToolRestriction.NONE, tools=ToolSelection()) == ""
 
     def test_전부_금지에는_안_붙인다(self) -> None:
-        """그 자리는 TOOL_BAN_NOTE 가 맡는다. 둘이 함께 나가면 어긋난다."""
         assert self.note(ToolRestriction.NONE, tools=ToolSelection.forbid_all()) == ""
 
     def test_집계에_이_문구가_들어간다(self) -> None:
-        """프롬프트에 실려 나가는 바이트는 전부 세어야 한다."""
         from test_engine import request as make_request
 
         engine = self.engine(ToolRestriction.NONE)
@@ -641,9 +622,8 @@ class Test허용목록을_못_거는_엔진은_말로_적는다:
 
 
 class Test허용문구가_실제_명령에_실린다:
-    """가짜 엔진으로는 문구가 프롬프트의 어느 자리에 몇 번 들어가는지가 안
-    잡힌다. 금지 문구는 codex 신규·재개 두 경로를 다 고정해 두었는데
-    허용 문구는 그렇지 않았다 (codex 리뷰).
+    """A fake engine cannot show where or how often the wording lands in the prompt. The ban wording pins both codex new
+    and resume paths; the allow wording did not.
     """
 
     허용 = ("Read", "Write")
@@ -671,15 +651,12 @@ class Test허용문구가_실제_명령에_실린다:
     @pytest.mark.parametrize("resume", [False, True])
     @pytest.mark.parametrize("자리", [0, 1])
     def test_허용_문구가_정확히_한_번_실린다(self, tmp_path, 자리, resume) -> None:
-        """두 번 나가면 같은 제약을 두 번 말하는 것이고 집계도 어긋난다."""
         engine = self._엔진들(tmp_path)[자리]
         assert self._프롬프트(engine, tmp_path, resume=resume).count(self.문구) == 1
 
     @pytest.mark.parametrize("resume", [False, True])
     @pytest.mark.parametrize("자리", [0, 1])
     def test_금지_문구는_함께_안_나간다(self, tmp_path, 자리, resume) -> None:
-        """허용목록과 전부 금지는 배타적이다. 둘이 함께 나가면 어느 쪽을
-        따라야 하는지가 프롬프트 안에서 모순이 된다."""
         engine = self._엔진들(tmp_path)[자리]
         assert self.금지문구 not in self._프롬프트(engine, tmp_path, resume=resume)
 
@@ -695,15 +672,13 @@ class Test허용문구가_실제_명령에_실린다:
     @pytest.mark.parametrize("resume", [False, True])
     @pytest.mark.parametrize("자리", [0, 1])
     def test_집계가_실제로_늘어난_바이트와_같다(self, tmp_path, 자리, resume) -> None:
-        """쓰기 도구가 섞인 허용목록은 문구가 길어 읽기 전용 분기보다
-        어긋남이 크게 드러난다."""
         from test_engine import request
 
         from slack_cli_agent.auth.principal import TrustLevel
 
-        # 두 요청 모두 소유자다. codex 는 비소유자 허용목록 턴을 read-only 로 내려
-        # developer_instructions 의 쓰기 경로 안내가 무제한 요청과 달라진다. 그 차이는
-        # 프롬프트 밖에 실리므로 여기서 비교하려는 바이트가 아니다.
+        # Both requests are owner requests. codex runs a non-owner allowlist turn read-only, which changes the write-
+        # path note in developer_instructions versus an unrestricted request; that note is outside the prompt and not
+        # the bytes compared here.
         engine = self._엔진들(tmp_path)[자리]
         실은것 = self._요청(resume=resume, trust_level=TrustLevel.OWNER)
         안실은것 = request(tools=ToolSelection.unrestricted(), resume=resume, trust_level=TrustLevel.OWNER)

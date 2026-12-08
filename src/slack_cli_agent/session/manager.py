@@ -24,17 +24,15 @@ USAGE_LIMIT_REASON = "usage_limit"
 #: The engine refused before running because it can't hold the requested
 #: guarantee. Shared with EngineRunner, which writes it.
 CAPABILITY_UNMET_REASON = "capability_unmet"
-#: 엔진 로그인이 풀린 상태다. 새 세션도 같은 자격으로 붙으므로 다시 시도해도
-#: 똑같이 실패한다. EngineSwitcher 가 전환 계기 이름으로도 이 값을 쓴다.
+#: Engine login lapsed. Also used by EngineSwitcher as its switch trigger name.
 AUTH_FAILURE_REASON = "auth_failure"
-#: settings 파일이 없거나 비어 명령을 못 만든 상태다. 새 세션을 열어도 같은
-#: 파일이 그대로다. Must match EngineRunner.ENGINE_CONFIG_REASON -- kept a
+#: Settings file missing or empty, so no command could be built.
+#: Must match EngineRunner.ENGINE_CONFIG_REASON -- kept a
 #: literal here rather than imported, same reason as USAGE_LIMIT_REASON above.
 ENGINE_CONFIG_REASON = "engine_config"
 
-#: 모델이 프롬프트 자체를 거부한 상태다. 같은 프롬프트면 새 세션에서도 같은
-#: 거부가 돌아온다. 고칠 대상은 프롬프트 문구다.
-#: Must match ClaudeEngine.parse 의 failure_reason 리터럴.
+#: The model refused the prompt itself; only changing the prompt text helps.
+#: Must match the failure_reason literal in ClaudeEngine.parse.
 MODEL_REFUSAL_REASON = "model_refusal"
 
 #: Failures a new session can't get past -- properties of the engine, the
@@ -51,16 +49,14 @@ class SessionDecision:
     resume: bool
     rebuild_full: bool
     after_ts: str | None
-    #: 재개 턴이면 이 세션이 앞서 붙인 MCP 서버 (SessionRecord.mcp_servers).
     mcp_servers: str = ""
-    #: 새 세션을 연 까닭. "threshold" 는 컨텍스트 임계 리셋이다. "" 는 그냥
-    #: 기록이 없거나 만료된 경우다.
+    #: Why a new session was opened. "threshold" is the context-threshold reset; "" means no record or expired.
     reset_reason: str = ""
     previous_context_tokens: int = 0
 
-#: SessionDecision.reset_reason 값. 감사 기록 context_reset_reason 에 그대로 간다.
+#: SessionDecision.reset_reason value; goes verbatim into the audit field context_reset_reason.
 THRESHOLD_RESET_REASON = "threshold"
-#: 세션을 연 턴과 이번 턴의 시스템 지침 지문이 다르다. 지침 파일을 고친 뒤다.
+#: The system-instruction fingerprint of the opening turn differs from this turn's.
 SYSTEM_PROMPT_RESET_REASON = "system_prompt"
 
 
@@ -121,7 +117,7 @@ class SessionManager:
             if self._over_context_threshold(record):
                 try:
                     started = self._start_new(key, engine, now, tier, fingerprint)
-                except Exception:  # noqa: BLE001 -- 리셋이 안 되면 그냥 재개한다
+                except Exception:  # noqa: BLE001
                     started = None
                 if started is not None:
                     return replace(
@@ -164,10 +160,9 @@ class SessionManager:
     def record_turn(
         self, key: SessionKey, session_id: str, *, mcp_servers: str, context_tokens: int
     ) -> None:
-        """끝난 턴이 붙인 MCP 서버와 호출당 컨텍스트 토큰을 세션에 남긴다.
+        """Store the MCP servers and per-call context tokens of the finished turn on the session.
 
-        세션 ID 가 다르면(그 사이 다른 턴이 새 세션을 열었으면) 건드리지 않는다.
-        get/put 만 쓰므로 저장소 계약은 그대로다.
+        Does nothing if the session id differs (another turn opened a new session meanwhile).
         """
         record = self._store.get(key)
         if record is None or record.session_id != session_id:

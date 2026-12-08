@@ -58,7 +58,6 @@ class RequestContext:
         return replace(self, requeued=True, queued_at=queued_at)
 
     def with_first_reaction(self, at: float) -> RequestContext:
-        """첫 상태 리액션이 달린 시각을 찍는다. 접수부터 첫 반응까지 걸린 시간을 audit 로그에 남기는 데 쓴다."""
         return replace(self, first_reaction_at=at)
 
     def to_json(self) -> str:

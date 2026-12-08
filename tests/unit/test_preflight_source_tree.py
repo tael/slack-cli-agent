@@ -1,11 +1,3 @@
-"""운영 작업 트리 고정 점검.
-
-구치파치는 운영 작업 트리를 editable 설치로 실행한다. 그 트리에서 브랜치를
-바꾸거나 커밋하지 않은 수정이 남으면, 리뷰를 거치지 않은 코드가 다음 기동에
-그대로 실린다. 점검은 HEAD 가 origin/main 의 조상인지와 작업 트리가 깨끗한지를
-보고, 위반은 경고로만 남긴다(기동은 막지 않는다).
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -44,7 +36,6 @@ def git(cwd: Path, *args: str) -> str:
 
 @pytest.fixture
 def repos(tmp_path: Path) -> tuple[Path, Path]:
-    """원격 역할의 bare 저장소와 그것을 clone 한 운영 트리."""
     remote = tmp_path / "remote.git"
     seed = tmp_path / "seed"
     tree = tmp_path / "tree"

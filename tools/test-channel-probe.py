@@ -41,8 +41,8 @@ RUNNING = "처리 중"
 WAITING = "차례 기다리는 중"
 NO_REACTION = "반응 없음"
 
-#: 표식에서 상태로. 앞선 것이 이긴다 - 최종 표식은 하나만 남는 것이 정상이라
-#: 둘이 함께 보이면 이상 신호이므로 나쁜 쪽을 쓴다.
+#: #: Mark to state. The earlier entry wins; normally only one final mark remains,
+#: #: so seeing both is an anomaly and the worse one is used.
 OUTCOMES: tuple[tuple[str, str], ...] = (
     ("x", FAILED),
     ("white_check_mark", DONE),
@@ -53,26 +53,26 @@ OUTCOMES: tuple[tuple[str, str], ...] = (
     ("eyes", RUNNING),
 )
 
-#: 원인이 다르면 종료코드도 다르다. 전부 1로 내면 자동화가 봇 실패와
-#: 멘션 미도달과 시간 초과를 구분하지 못한다.
+#: #: Different causes get different exit codes. Exiting 1 for all would leave automation
+#: #: unable to tell a bot failure, a mention that never arrived and a timeout apart.
 EXIT_CODES = {DONE: 0, SILENT: 0, FAILED: 1, NO_REACTION: 3}
 UNFINISHED_EXIT = 4
 
-#: 슬랙에 못 닿은 것은 봇 실패가 아니다.
+#: #: Not reaching Slack is not a bot failure.
 TRANSPORT_EXIT = 5
 
-#: 다시 해 보면 달라지는 것만 고른다. 서버 오류와 rate limit, 그리고 연결
-#: 자체가 안 된 것이다. 4xx 는 다시 해도 같아 원인만 늦게 드러난다.
+#: #: Only those that change on retry: server errors, rate limit, and the connection
+#: #: itself failing. A 4xx is the same on retry and only delays the cause.
 RETRY_STATUS = (429, 500, 502, 503, 504)
 RETRY_ATTEMPTS = 3
 RETRY_DELAY_SEC = 3
 
-#: 슬랙은 internal_error 에서 일부 작업이 이미 성공했을 수 있다고 적는다.
-#: 게시를 다시 하면 같은 멘션이 두 번 나가고 봇이 둘 다 처리한다. 한 번만
-#: 보내고 못 닿았으면 그대로 끝낸다 - 다시 재는 것은 사람이 하면 된다.
+#: #: Slack states that on internal_error some operations may already have succeeded.
+#: #: Posting again sends the same mention twice and the bot handles both. Send once and,
+#: #: if it did not arrive, end as is; measuring again is for a person to do.
 WRITE_METHODS = ("chat.postMessage", "chat.update", "chat.delete", "reactions.add")
 
-#: 이 상태에서는 더 기다리면 바뀐다. 나머지는 기다려도 그대로다.
+#: #: Waiting longer can change these states. The rest stay the same however long we wait.
 PENDING = (NO_REACTION, RUNNING, WAITING)
 
 NAME_PATTERN = re.compile(r"\A[a-z0-9_-]+\Z")
@@ -81,7 +81,7 @@ DEFAULT_WAIT_SEC = 600
 
 
 class TransportFailed(Exception):
-    """슬랙에 못 닿았다. 봇이 답을 못 낸 것과 고칠 자리가 다르다."""
+    """Could not reach Slack. A different place to fix than the bot failing to answer."""
 
 
 def is_transient(exc: Exception) -> bool:
@@ -91,8 +91,7 @@ def is_transient(exc: Exception) -> bool:
 
 
 def wait_sec(exc: Exception, default: float) -> float:
-    """429 는 슬랙이 얼마나 기다리라고 알려 준다. 그 값을 무시하면 429 가
-    계속 돌아온다."""
+    """On a 429 Slack says how long to wait. Ignoring that value keeps getting 429s."""
     headers = getattr(exc, "headers", None)
     raw = headers.get("Retry-After") if headers else None
     try:
@@ -107,7 +106,7 @@ def call_with_retry(
     delay: float = RETRY_DELAY_SEC,
     sleep: Any = time.sleep,
 ) -> Any:
-    """일시 오류면 다시 해 보고, 한도를 넘기면 마지막 오류를 담아 올린다."""
+    """Retries on a transient error; past the limit, raises with the last error."""
     last: Exception | None = None
     for attempt in range(1, attempts + 1):
         try:
@@ -123,8 +122,10 @@ def call_with_retry(
 
 
 def check_name(name: str) -> str:
-    """봇 이름이 그대로 프로필 경로에 붙는다. 검증이 없으면 프로필 밖 JSON 을
-    읽혀 임의 채널로 보낼 수 있고, 채널을 인자로 안 받는 안전장치가 무의미해진다."""
+    """The bot name is attached to the profile path as is. Without validation a JSON outside
+    the profile could be read and sent to any channel, and the safeguard of not taking the
+    channel as an argument would mean nothing.
+    """
     if not NAME_PATTERN.match(name):
         raise SystemExit(f"봇 이름이 아니다 : {name!r}")
     return name
@@ -163,7 +164,7 @@ def _post(method: str, payload: dict[str, Any], token: str) -> dict[str, Any]:
             loaded: dict[str, Any] = json.loads(res.read().decode())
         return loaded
 
-    # 쓰기는 한 번만. 다시 하면 같은 멘션이 두 번 나갈 수 있다.
+    # # Writes happen once. Retrying could send the same mention twice.
     attempts = 1 if method in WRITE_METHODS else RETRY_ATTEMPTS
     result: dict[str, Any] = call_with_retry(once, attempts=attempts)
     if not result.get("ok"):
@@ -187,8 +188,10 @@ def _get(url: str, token: str, cookie: str = "") -> dict[str, Any]:
 
 
 def thread_state(channel: str, ts: str, token: str, cookie: str = "") -> tuple[str, list[str]]:
-    """멘션에 붙은 표식과 봇이 단 답. 조회가 실패하면 멈춘다 - 권한이나 rate
-    limit 오류를 표식 없음으로 읽으면 원인이 안 남은 채 시간 초과까지 기다린다."""
+    """The mark on the mention and the bot's reply. Stops if the lookup fails: reading a
+    permission or rate limit error as no mark would leave the cause unrecorded and wait
+    until the timeout.
+    """
     query = urllib.parse.urlencode({"channel": channel, "ts": ts, "limit": 50})
     data = _get(f"{API}conversations.replies?{query}", token, cookie)
     if not data.get("ok"):
@@ -202,7 +205,7 @@ def thread_state(channel: str, ts: str, token: str, cookie: str = "") -> tuple[s
     return outcome_of(reactions), replies
 
 
-#: 지우고 끝내도 되는 결과. 그 밖은 사람이 원인을 봐야 하므로 남긴다.
+#: #: Results that may be cleaned up and finished. Others are kept for a person to see the cause.
 CLEARABLE = (DONE, SILENT)
 
 
@@ -222,12 +225,12 @@ def clear_probe(
 
 
 def _clear_one(channel: str, ts: str, token: str) -> None:
-    """정리는 곁다리다. 못 지운 것이 점검 판정을 뒤집으면 안 된다."""
+    """Cleanup is incidental. A failure to delete must not flip the check verdict."""
     try:
         _post("chat.delete", {"channel": channel, "ts": ts}, token)
-    # _post 는 슬랙 오류를 SystemExit 로 낸다. Exception 만 잡으면 그것이
-    # 그대로 올라가 점검 종료코드를 덮는다.
-    except (SystemExit, Exception) as exc:  # noqa: BLE001 - 점검은 이미 끝났다
+    # # _post raises Slack errors as SystemExit. Catching only Exception would let it
+    # # propagate and override the check's exit code.
+    except (SystemExit, Exception) as exc:  # noqa: BLE001 - the check is already finished
         print(f"점검 흔적을 못 지웠다 : {channel} {ts} : {exc}", file=sys.stderr)
 
 
@@ -256,8 +259,10 @@ def _token_of(name: str) -> str:
 
 
 def _poster_dirs(target: str) -> list[Path]:
-    """멘션을 넣어 줄 후보 상태 디렉터리. 대상 프로필의 probe_poster_state_dirs 를 먼저,
-    그다음 같은 리포의 다른 프로필 state_dir 을 본다. 이름을 코드에 박지 않는다."""
+    """Candidate state directories to post the mention from. First the target profile's
+    probe_poster_state_dirs, then other profiles' state_dir in the same repo. Names are
+    not hard-coded.
+    """
     dirs: list[Path] = []
     for raw in _profile(target).get("probe_poster_state_dirs") or ():
         dirs.append(Path(str(raw)).expanduser())
@@ -278,7 +283,7 @@ def _poster_dirs(target: str) -> list[Path]:
 
 
 def _poster_token(target: str) -> str:
-    """대상이 아닌 다른 봇의 토큰. 자기 자신을 멘션하면 자기 대화가 된다."""
+    """Token of a bot other than the target. Mentioning itself would be talking to itself."""
     for state_dir in _poster_dirs(target):
         token = read_bot_token(state_dir)
         if token:
@@ -313,8 +318,9 @@ def main(argv: list[str]) -> None:
 
 
 def run(argv: list[str]) -> None:
-    """못 닿은 것을 봇 실패와 가르는 자리. main 을 직접 부르면 TransportFailed
-    가 그대로 올라가 종료코드 1 이 된다."""
+    """Where not reaching Slack is told apart from a bot failure. Calling main directly would
+    let TransportFailed propagate as exit code 1.
+    """
     try:
         main(argv)
     except TransportFailed as exc:

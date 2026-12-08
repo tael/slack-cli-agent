@@ -27,7 +27,7 @@ _DAY_FORMAT = "%Y-%m-%d"
 _ENTRY_PATTERN = re.compile(r"^## \d\d:\d\d KST", re.MULTILINE)
 _QUESTION_PATTERN = re.compile(r"### 질문\n\n(.*?)\n\n### 응답", re.DOTALL)
 # Phrases a person uses when the bot was wrong or told to stop doing
-# something. Kept narrow on purpose: "다시" and "왜" are in ordinary requests
+# # something. Kept narrow on purpose: the plain words for "again" and "why" are in ordinary requests
 # and would make every day a signal day.
 _CORRECTION_PATTERN = re.compile(
     r"아니[다지에야요]|아냐|그[게거] 아니|틀[렸림려]|잘못|하지 ?(?:마|말)|말고"

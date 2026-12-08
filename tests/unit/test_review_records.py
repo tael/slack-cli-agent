@@ -100,8 +100,10 @@ class Test답변기록찾기_정렬:
         assert rec is not None and rec["model"] == "m1"
 
     def test_양쪽을같은방식으로다듬어대조한다(self, database, tmp_path) -> None:
-        """뒤에 쓴 다른 답이 먼저 대조된다. 슬랙 쪽만 다듬으면 그 다른 답도,
-        목표 답도 안 맞아야 하므로 고른 기록의 모델까지 본다."""
+        """Another answer written later is compared first. Polishing only the Slack side
+        would make both that answer and the target fail to match, so the chosen record's
+        model is checked too.
+        """
         clock = [1000.0]
         audit = self._audit(database, tmp_path, clock)
         self._rec(audit, model="m1", answer="<@U0ACANBHY3U> **장애 보고** [대시보드](https://x.com) 링크를 확인했다")
@@ -139,7 +141,6 @@ class Test답변기록찾기_정렬:
 
 
 class Test답변기록찾기_검토보완:
-    """B6 PR 검토에서 재현한 오선택을 막는다."""
 
     def _audit(self, database, tmp_path, clock):
         return AuditLog(database, tmp_path / "audit.jsonl", now=lambda: clock[0])
@@ -153,7 +154,6 @@ class Test답변기록찾기_검토보완:
         )
 
     def test_게시ts가있는다른답은본문이나시각으로고르지않는다(self, database, tmp_path) -> None:
-        """case1 : 부모 1000.0 을 지목했는데 같은 스레드 후속 답 기록이 골라졌다."""
         clock = [0.0]
         audit = self._audit(database, tmp_path, clock)
         self._rec(audit, clock, 1001.0, thread_ts="1000.000000", model="followup",
@@ -164,7 +164,6 @@ class Test답변기록찾기_검토보완:
         assert rec is None
 
     def test_메시지보다한참뒤에쓴기록은고르지않는다(self, database, tmp_path) -> None:
-        """case2 : 기록 없는 감시 확인 2000.0 을 지목했는데 40초 뒤 다른 답이 골라졌다."""
         clock = [0.0]
         audit = self._audit(database, tmp_path, clock)
         self._rec(audit, clock, 2040.5, thread_ts="T2", model="later", answer="나중에 올라간 다른 답")
@@ -178,7 +177,9 @@ class Test답변기록찾기_검토보완:
         assert rec is not None and rec["model"] == "mine"
 
     def test_DM과flat답은스레드가달라도게시ts로찾는다(self, database, tmp_path) -> None:
-        """최상위로 올라간 답은 지목 메시지 thread_ts 가 자기 ts 라 질문 스레드와 다르다."""
+        """For an answer promoted to top level, the pointed message's thread_ts is its own
+        ts, so it differs from the question thread.
+        """
         clock = [0.0]
         audit = self._audit(database, tmp_path, clock)
         self._rec(audit, clock, 3001.0, thread_ts="2990.000000", model="dm",

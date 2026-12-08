@@ -1,11 +1,9 @@
-"""봇 A 실행 시 봇 B 의 MCP 서버·스킬·홈 경로가 새지 않는 것을 검증한다.
+"""Verify that running bot A leaks none of bot B's MCP servers, skills, or home paths.
 
-관찰 지점은 실제로 만들어지는 것 셋이다 — build_command() 가 만드는 인자
-리스트, EngineEnvironmentPolicy.build() 가 만드는 환경 변수 dict, 엔진이
-prepare() 에서 실제로 쓰는 설정 파일(agy 의 settings.json). "안 새는 것"을
-부작용의 부재로만 보면 검출력이 0 이 되므로, 봇 A 와 봇 B 에 서로 다른
-MCP 서버 이름·명령·환경변수·홈 경로를 주고 봇 A 를 실행한 산출물 안에 봇 B
-쪽 고유 문자열이 하나도 없는 것을 직접 문자열 검색으로 확인한다.
+Observation points: the argument list from build_command(), the env dict from EngineEnvironmentPolicy.build(),
+and the settings file the engine writes in prepare() (agy settings.json). Absence of side effects alone has
+zero detection power, so bots A and B get distinct MCP names, commands, env vars and home paths, and the output
+for bot A is searched for any string unique to bot B.
 
 Observation points not implemented yet stay xfail(strict=True), so an
 unexpected pass (XPASS) fails and forces the marker to be removed.
@@ -39,7 +37,6 @@ _ENGINE_NAMES = tuple(_ENGINE_CLASSES)
 def _make_profile(
     bot_name: str, engine_type: str, home_dir: Path | None,
 ) -> Profile:
-    """봇 하나의 프로필. MCP 서버 이름·명령·env 값이 전부 그 봇 고유 문자열을 담는다."""
     mcp_name = f"mcp-{bot_name}-only"
     return Profile.from_dict({
         "name": bot_name,
@@ -100,8 +97,6 @@ def _bot_b_markers(bot_b_name: str, home_dir_b: Path) -> list[str]:
 
 
 class TestCommandLineIsolation:
-    """build_command() 산출물에 다른 봇의 고유 문자열이 없는 것을 본다."""
-
     @pytest.mark.parametrize("engine_type", _ENGINE_NAMES)
     def test_bot_a_command_has_no_bot_b_markers(self, tmp_path, engine_type):
         home_a = tmp_path / "bot-a-home"
@@ -117,17 +112,14 @@ class TestCommandLineIsolation:
 
 
 class TestEnvironmentIsolation:
-    """EngineEnvironmentPolicy.build() 산출물에 다른 봇의 고유 문자열이 없는 것을 본다."""
-
     @pytest.mark.parametrize("engine_type", _ENGINE_NAMES)
     def test_bot_a_env_has_no_bot_b_markers(self, tmp_path, engine_type):
-        # claude 는 봇별 홈을 지원하지 않는다. 적으면 거부되므로 여기서는 안 준다.
+        # claude has no per-bot home and rejects one, so none is given here.
         home_a = None if engine_type == "claude" else tmp_path / "bot-a-home"
         home_b = tmp_path / "bot-b-home"
         profile_a = _make_profile("bot_a", engine_type, home_a)
 
-        # 부모 프로세스 환경에 봇 B 몫 값이 실제로 섞여 있는 상황을 흉내낸다 —
-        # 이 값들이 봇 A 실행에 새면 격리가 깨진 것이다.
+        # Simulate bot B's values present in the parent environment; leaking into bot A's run breaks isolation.
         polluted_source_env = {
             "PATH": "/usr/bin:/bin",
             "LANG": "ko_KR.UTF-8",
@@ -145,8 +137,6 @@ class TestEnvironmentIsolation:
 
     @pytest.mark.parametrize("engine_type", ("codex", "gemini"))
     def test_bot_a_env_home_is_not_bot_b_home(self, tmp_path, engine_type):
-        """codex(CODEX_HOME)·gemini(HOME) 는 홈 경로 환경변수를 프로필 값으로
-        덮어쓰는 격리 지점이 있다 — claude 는 아직 없어서(아래 xfail) 따로 뺐다."""
         home_a = tmp_path / "bot-a-home"
         home_b = tmp_path / "bot-b-home"
         profile_a = _make_profile("bot_a", engine_type, home_a)
@@ -162,8 +152,7 @@ class TestEnvironmentIsolation:
         assert str(home_b) not in env_text
 
     def test_claude_에_home_dir_을_적으면_거부한다(self, tmp_path):
-        """claude 는 봇별 홈 개념이 없다. 그대로 두면 프로필이 격리를 약속하고
-        실제로는 사용자 홈을 쓴다."""
+        """claude has no per-bot home; leaving one set would promise isolation while using the user's home."""
         with pytest.raises(ConfigError):
             create_environment_policy("claude", "bot_a", tmp_path / "bot-a-home")
 
@@ -172,7 +161,7 @@ class TestEnvironmentIsolation:
 
 
 class TestGeminiSettingsFileIsolation:
-    """agy 는 prepare() 에서 settings.json 을 실제로 쓴다 — 그 파일이 관찰 지점이다."""
+    """agy writes settings.json in prepare(); that file is the observation point."""
 
     def test_bot_a_prepare_does_not_touch_bot_b_home(self, tmp_path):
         home_a = tmp_path / "bot-a-home"

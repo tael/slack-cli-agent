@@ -1,11 +1,10 @@
-"""웹 콘솔 HTTP 서버. http.server 위에 얇게 얹는다.
+"""Web console HTTP server, a thin layer over http.server.
 
-127.0.0.1 에만 묶는다 -- 지표에 질문·답변 원문과 토큰·비용이 들어간다.
-HTTP/1.1 로 응답한다. 기본값 HTTP/1.0 은 응답마다 연결을 닫아 TIME_WAIT 가
-쌓여 새 연결이 막힌다.
+Bound to 127.0.0.1 only -- the metrics carry question and answer text, tokens and costs. Responds with HTTP/1.1: the
+default HTTP/1.0 closes the connection after every response, piling up TIME_WAIT until new connections are blocked.
 
-Binding to loopback is not enough on its own: a DNS-rebinding page reaches it
-under another Host, and any page can send it a write. RequestGuard covers both.
+Binding to loopback is not enough on its own: a DNS-rebinding page reaches it under another Host, and any page can
+send it a write. RequestGuard covers both.
 """
 
 from __future__ import annotations
@@ -169,7 +168,7 @@ def _make_handler_class(
         def _safely(self, action: Callable[[], None]) -> None:
             try:
                 action()
-            except Exception as exc:  # noqa: BLE001 - 요청 스레드가 죽으면 화면 전체가 멎는다
+            except Exception as exc:  # noqa: BLE001 - a dead request thread would freeze the whole screen
                 try:
                     self._send_json(ApiResponse(500, {"error": f"{type(exc).__name__}: {exc}"}))
                 except Exception:

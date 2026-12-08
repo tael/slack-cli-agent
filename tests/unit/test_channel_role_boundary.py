@@ -28,7 +28,7 @@ OWNER = "U_OWNER"
 OP = "U_OP"
 CTL = "/opt/bot/airflow_ctl.sh"
 BASE = ("Read", "Grep")
-#: 구치파치 profiles/guchipachi.json owner_tools 와 같은 모양(서버 와일드카드).
+#: #: Same shape as a profile's owner_tools (server wildcards).
 PROFILE_OWNER_TOOLS = (
     "Write", "Edit", "Bash", "WebFetch",
     "mcp__gmail__*", "mcp__kubernetes__*", "mcp__browser__*", "mcp__slack__*",
@@ -80,7 +80,7 @@ class Test운영자는_명시목록만_받는다:
         policy = _policy(tmp_path, {"C1": {"operators": [OP], "operator_full": True}})
         붙은것 = set(_list(policy, "C1", OP))
         assert {"Bash", "Edit"} <= 붙은것
-        assert "Write" not in 붙은것  # operator_tools 에 없다
+        assert "Write" not in 붙은것
 
     def test_채널_extra_tools의_브라우저_조작도_비소유자에게_빠진다(self, tmp_path: Path) -> None:
         policy = _policy(tmp_path, {"C1": {"extra_tools": ["mcp__browser__browser_evaluate",
@@ -144,8 +144,8 @@ class Test대체엔진_codex_샌드박스:
             assert "sandbox_workspace_write.network_access=true" not in cmd
 
     def test_operator_full_채널의_비소유자도_read_only다(self, tmp_path: Path) -> None:
-        # codex 는 허용목록을 강제하지 않고 프로필 MCP 서버를 모두 넘긴다. workspace-write 와
-        # --approve-for-me 로 가면 gmail 발송, pods_delete, browser click 이 열린다.
+        # # codex does not enforce the allow list and passes every profile MCP server. With workspace-write and
+        # # --approve-for-me, gmail send, pods_delete and browser click open up.
         for trust, names in ((TrustLevel.GENERAL, ["Read", "Bash", "mcp__slack__slack_post_message"]),
                              (TrustLevel.GENERAL, ["Read", "Grep", "Bash"]),
                              (TrustLevel.TRUSTED, ["Read", "Edit", "Write", "Bash"])):
@@ -159,7 +159,7 @@ class Test대체엔진_codex_샌드박스:
     ) -> None:
         policy = _policy(tmp_path, {"C1": {"operator_full": True, "extra_tools": ["Bash"]}})
         names = list(_list(policy, "C1", "U_STRANGER"))
-        assert "Bash" in names  # 도구 목록은 그대로다. 막는 것은 샌드박스다
+        assert "Bash" in names  # tool list unchanged; the sandbox does the blocking
         cmd = self._cmd(tmp_path, TrustLevel.GENERAL, names)
         assert 'sandbox_mode="read-only"' in cmd
         assert "--approve-for-me" not in cmd
@@ -178,7 +178,7 @@ class Test봇판정은_이벤트로_한다:
         )
         pipeline, parts = build_pipeline(
             responses=[ok_response(), ok_response()], tool_policy=policy,
-            asker_is_bot=lambda user_id: False,  # users_info 조회 실패 = 사람으로 본다
+            asker_is_bot=lambda user_id: False,  # users_info lookup failure counts as human
         )
         pipeline.handle(make_ctx(user="UBOT", from_bot=True))
         assert parts["runner"].calls[0].tools.names == ("Read",)

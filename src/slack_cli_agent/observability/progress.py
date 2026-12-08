@@ -65,15 +65,14 @@ TOOL_LABELS: Sequence[tuple[str, str]] = (
     ("Agent", "따로 조사 돌리는 중"),
     ("Skill", "스킬 여는 중"),
     ("TodoWrite", "할 일 정리 중"),
-    # codex — item.type 이 도구 이름 자리다.
+    # codex: item.type holds the tool name.
     ("command_execution", "명령 실행 중"),
     ("file_change", "파일 고치는 중"),
     ("web_search", "웹 찾는 중"),
     ("mcp_tool_call", "조회 중"),
     ("agent_message", "답 쓰는 중"),
     ("agent_response", "답 쓰는 중"),
-    # agy — step_update.tool_name. 첫 접두어가 이기므로 browser_subagent 가
-    # browser_ 보다 뒤에 있으면 브라우저 문구로 덮인다.
+    # agy: step_update.tool_name. The first matching prefix wins, so browser_subagent must come before browser_.
     ("browser_subagent", "따로 조사 돌리는 중"),
     ("invoke_subagent", "따로 조사 돌리는 중"),
     ("run_command", "명령 실행 중"),

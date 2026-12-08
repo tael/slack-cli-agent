@@ -1,6 +1,6 @@
 """Silence reason emoji.
 
-A reason word after [[침묵]] selects that reason's emoji; unknown or missing reasons keep
+A reason word after the silence marker selects that reason's emoji; unknown or missing reasons keep
 zipper_mouth_face. New emojis must count as handled, or restart catchup re-picks silenced messages.
 """
 

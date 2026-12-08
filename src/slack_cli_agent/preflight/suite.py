@@ -79,7 +79,7 @@ class PreflightSuite:
             EngineHomeCredentialCheck(),
             McpServerCheck(),
             McpOwnDirCheck(),
-            # fatal 은 EngineSettingsCheck 가 결과마다 정한다 - 부재는 경고, 깨짐은 기동 정지.
+            # EngineSettingsCheck sets fatal per result: absent warns, broken stops boot.
             EngineSettingsCheck(),
             PromptFileCheck(required_names=list(required_prompts or ())),
             # fatal=False: only meant to prevent a misread config, not to block boot.
@@ -87,29 +87,29 @@ class PreflightSuite:
             OwnerSettingsInertCheck(),
             # fatal=False: a chmod fixes it, taking the bot down does not.
             ProfilePermissionCheck(),
-            # fatal=False: 허용목록이 안 걸리는 엔진을 쓰는 것은 운영자의 선택일 수 있다.
+            # fatal=False: using an engine the allowlist does not cover can be the operator's choice.
             ToolAllowlistEnforcementCheck(),
             UsageCheckCommandCheck(),
-            # fatal=False: 미설정과 오타가 같은 모습이 된다.
+            # fatal=False: unset and a typo look the same.
             ProfileUnknownKeysCheck(),
             ChannelUserToolsCheck(),
-            # 표기가 안 풀리면 MCP 서버는 빈 자격으로 인증 실패만 낸다. 기동에서 막는다.
+            # An unresolved reference gives the MCP server empty credentials and only an auth failure; stop at boot.
             McpCredentialCheck(),
-            # 여기서 먼저 시도하지 않으면 깨진 코어가 기동 가능으로 통과하고
-            # 죽어 launchd 재기동이 반복된다.
+            # Without trying here first, a broken core passes as bootable,
+            # dies, and launchd restarts it in a loop.
             CoreImportCheck(),
-            # fatal=False: 원격 조회 실패도 경고로만 남긴다.
+            # fatal=False: a failed remote lookup is only a warning.
             SourceTreeCheck(),
-            # 깨진 구문은 ast.parse 가 SyntaxError 로 터지고 PluginAstCheck 는 그것을
-            # 건너뛰므로, 컴파일 점검이 PluginAstCheck 앞에 서야 기동 전에 걸린다.
+            # A syntax error makes ast.parse raise SyntaxError and PluginAstCheck skips it,
+            # so the compile check must come before PluginAstCheck to catch it at boot.
             CompileCheck(),
             PluginAstCheck(),
             SkillSymlinkCheck(),
             CodexConfigLoadCheck(),
             McpScriptOwnershipCheck(),
-            # fatal=False: 전체 디스크 접근은 권한 창 하나를 줄이는 사전 조치일 뿐이다.
+            # fatal=False: full disk access only saves one permission prompt.
             FullDiskAccessCheck(),
-            # 아래 네 점검은 조직 지식이 없으면 아무것도 보지 않는다.
+            # The four checks below see nothing without organization knowledge.
             PromptToolConsistencyCheck(
                 promises=prompt_tool_promises, base_tools=prompt_tool_base_tools
             ),

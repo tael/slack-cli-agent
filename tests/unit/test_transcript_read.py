@@ -52,7 +52,7 @@ class Test조회결과구분:
         assert read.read_ok is True
 
     def test_제외_규칙으로_다_빠져도_조회는_성공이다(self) -> None:
-        """조회는 됐고 기록에 넣을 말만 없는 경우다."""
+        """Lookup succeeded; only text to put in the record is missing."""
         messages = [{"ts": "1700000000.000001", "user": "U1", "text": "   "}]
         read = 만들기(대역클라이언트(messages)).read_thread("C1", "1700000000.000001", None)
         assert read.body == ""

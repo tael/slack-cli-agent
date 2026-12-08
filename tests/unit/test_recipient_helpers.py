@@ -38,11 +38,10 @@ class Test재요청_지시문:
         assert "RECIPIENT:BOT" in prompt
 
     def test_본문을_다시_쓰지_말라고_한다(self) -> None:
-        # 재실행은 표식만 받는다. 본문이 바뀌면 앞 턴의 발송이 되풀이될 수 있다.
+        # A rerun receives only the marker; if the body changed, the previous turn's send could repeat.
         prompt = missing_recipient_prompt()
         assert "본문" in prompt
 
     def test_조직_고정값을_담지_않는다(self) -> None:
-        # 공통 골격이다. 특정 사람 이름이나 특정 봇 ID 를 박아 두지 않는다.
         prompt = missing_recipient_prompt()
         assert "오너" not in prompt

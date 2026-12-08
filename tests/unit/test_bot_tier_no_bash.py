@@ -1,4 +1,4 @@
-"""봇 명의 요청에는 Bash 가 어떤 형태로도 붙지 않는다.
+"""Bash is never attached to a bot-identity request, in any form.
 
 If Bash(<wrapper>:*) from the lookup bundle is in the tool list, engine/claude.py
 lifts the bare Bash deny of the general overlay, and Claude Code then runs

@@ -1,7 +1,7 @@
-"""A8 — 소유자 턴에서 다른 봇을 부른 게시 메시지 ts 를 위임 원장에 적는다.
+"""Record in the delegation ledger the ts of a posted message that called another bot in an owner turn.
 
-읽는 쪽은 A7 (DelegationLedger) 이다. 적는 형식은 마메치 delegation.record 와
-같다. 소유자 턴이 아니거나 수신자가 봇이 아니면 적지 않는다.
+The reader is DelegationLedger. The format matches the delegation record of the original bot. Nothing is recorded when
+the turn is not an owner turn or the recipient is not a bot.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ class Test파이프라인_배선:
         assert rows(tmp_path) == []
 
     def test_비소유자_턴은_봇에게_답해도_적지_않는다(self, tmp_path: Path) -> None:
-        # 봇이 부른 턴 (위임받은 턴 포함) 이 원장을 늘리면 위임이 사슬로 이어진다.
+        # A turn called by a bot (including a delegated turn) growing the ledger would chain delegations.
         self._run(tmp_path, "확인했습니다.\n[[RECIPIENT:ASKER]]", user="UBOT")
         assert rows(tmp_path) == []
 
@@ -128,7 +128,8 @@ class Test파이프라인_배선:
         return ctx, deps
 
     def test_위임받은_턴이_위임자에게_돌려준_답은_reply_로_남는다(self, tmp_path: Path) -> None:
-        # 위임자는 자기 원장의 원 위임을 함께 보고 회신 글 하나에만 실행 권한을 연다.
+        # The delegator also sees the original delegation in its own ledger and opens execution permission for only
+        # one reply post.
         ctx, _deps = self._run_delegated(tmp_path, "끝냈습니다.\n[[RECIPIENT:ASKER]]")
         got = rows(tmp_path)
         assert [r["message_ts"] for r in got] == list(POSTED)

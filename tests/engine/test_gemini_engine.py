@@ -143,9 +143,9 @@ class TestArgumentOrder:
 
     @pytest.mark.parametrize("제한", [1, 3, 5, 15])
     def test_제한이_여유보다_짧아도_양수를_준다(self, tmp_path: Path, 제한: int) -> None:
-        """0s 는 agy 에서 '제한 없음' 이라 정반대가 된다. 이 구간에서는 CLI 가
-        먼저 끝난다는 보장이 없고 실행기가 먼저 죽인다 - 그래도 무제한보다는
-        낫다 (코덱스 리뷰)."""
+        """A timeout of 0s means "no limit" in agy, the opposite. In this range the CLI is
+        not guaranteed to finish first and the runner kills it, which is still better
+        than unlimited."""
         settings = RuntimeSettings(request_timeout_sec=제한)
         engine = GeminiEngine(_profile(tmp_path), settings)
         cmd = engine.build_command(_request())
@@ -288,8 +288,8 @@ class TestSettingsFile:
 
 
 class TestSettingsWriteIsNotDestructive:
-    """settings.json 은 agy 가 색 구성·편집기·modelProvider 같은 다른 값도 두는
-    파일이다. 우리 키만 바꾸고 나머지는 남겨야 한다."""
+    """agy's settings.json also holds other values (color scheme, editor,
+    modelProvider). Change only our key and keep the rest."""
 
     def test_기존_설정_키가_남는다(self, tmp_path: Path) -> None:
         home = tmp_path / "gemini-home"
@@ -323,8 +323,9 @@ class TestSettingsWriteIsNotDestructive:
 
 
 class TestBuildCommandHasNoSideEffect:
-    """명령을 만드는 것과 파일을 쓰는 것은 다른 일이다. 계약 시험은
-    build_command() 만 부르므로, 거기서 파일을 쓰면 시험이 디스크를 건드린다."""
+    """Building the command and writing the file are different things. Contract
+    tests call only build_command(), so writing the file there would make the test
+    touch the disk."""
 
     def test_build_command는_파일을_안_쓴다(self, tmp_path: Path) -> None:
         home = tmp_path / "gemini-home"
@@ -372,7 +373,6 @@ class TestKeychainLink:
         assert link.resolve() == real.resolve()
 
     def test_홈이_실제_홈이면_연결하지_않는다(self, tmp_path: Path) -> None:
-        """자기 자신을 가리키는 연결을 만들지 않는다."""
         real = Path.home() / "Library" / "Keychains"
         real.mkdir(parents=True, exist_ok=True)
 
@@ -473,8 +473,8 @@ class Test제한에_걸려_잘린_답을_그대로_안_낸다:
         assert TRUNCATION_NOTICE in answer.body
 
     def test_받은_만큼은_버리지_않는다(self, tmp_path) -> None:
-        """부분 답에도 쓸 것이 있다. 폴백으로 처음부터 다시 돌리면 같은 제한에
-        또 걸린다."""
+        """A partial answer is still useful. Rerunning from scratch as a fallback hits
+        the same limit again."""
         answer = self.parse(tmp_path, self.TRUNCATED_ERR)
         assert answer.ok is True
         assert "1. 첫 줄" in answer.body
@@ -489,7 +489,7 @@ class Test제한에_걸려_잘린_답을_그대로_안_낸다:
         assert answer.raw.get("truncated") is not True
 
     def test_다른_경고는_잘림이_아니다(self, tmp_path) -> None:
-        """stderr 에 무엇이든 있으면 잘림으로 읽으면 경고 한 줄에 답이 바뀐다."""
+        """Treating any stderr output as truncation changes the answer over one warning line."""
         answer = self.parse(tmp_path, "[agy] warning: something else\n")
         assert answer.raw.get("truncated") is not True
 

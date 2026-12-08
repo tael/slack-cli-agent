@@ -43,7 +43,6 @@ def codex_profile(tmp_path: Path, **options: Any) -> Profile:
 
 class Test축은_따로_본다:
     def test_세_축이_각각_독립으로_선언된다(self) -> None:
-        """단일 등급으로 합치면 도구 제한과 파일계 경계가 섞인다."""
         보장 = EngineCapabilities(
             tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             execution_isolation=ExecutionIsolation.NONE,
@@ -71,7 +70,6 @@ class Test요구와_대조:
         assert 요구.unmet(실제) == ("tool_restriction",)
 
     def test_요구보다_강하면_통과한다(self) -> None:
-        """허용목록은 샌드박스보다 강하다. 더 강한 것을 막으면 안 된다."""
         실제 = EngineCapabilities(
             ToolRestriction.EXACT_ALLOWLIST, ExecutionIsolation.NONE, InstructionBoundary.NATIVE
         )
@@ -94,11 +92,9 @@ class Test요구와_대조:
         )
 
     def test_완화_대상_축은_기본이_비어_있다(self) -> None:
-        """기본이 전부 완화면 아무도 안 끄고 강제가 없는 것과 같아진다."""
         assert self._요구().downgradable_axes == frozenset()
 
     def test_완화는_명시한_축에만_적용된다(self) -> None:
-        """도구 축 설정 하나가 격리까지 낮추면 세 축을 따로 둔 뜻이 없다."""
         요구 = self._요구(
             tool_restriction=ToolRestriction.EXACT_ALLOWLIST,
             execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
@@ -107,7 +103,6 @@ class Test요구와_대조:
         실제 = EngineCapabilities(
             ToolRestriction.NONE, ExecutionIsolation.NONE, InstructionBoundary.NATIVE
         )
-        # 완화 대상이 아닌 축이 하나라도 걸리면 아무것도 완화하지 않는다.
         assert 요구.downgraded(요구.unmet(실제)) == ()
 
     def test_미충족이_전부_완화_대상이면_그_축들을_돌려준다(self) -> None:
@@ -129,13 +124,11 @@ class Test엔진별_선언:
         assert 보장.instruction_boundary is InstructionBoundary.NATIVE
 
     def test_claude_도_허용목록이_비면_도구_제한이_없다(self, tmp_path: Path) -> None:
-        """--allowedTools 를 빈 문자열로 넘긴 것은 제한을 건 것이 아니다."""
         엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         보장 = 엔진.capabilities_for(request(tools=ToolSelection.unrestricted()))
         assert 보장.tool_restriction is ToolRestriction.NONE
 
     def test_claude_는_파일계_격리가_없다(self, tmp_path: Path) -> None:
-        """읽기 전용은 도구 목록으로 지키는 것이지 샌드박스가 아니다."""
         엔진 = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         assert 엔진.capabilities_for(request()).execution_isolation is ExecutionIsolation.NONE
 
@@ -154,7 +147,6 @@ class Test엔진별_선언:
         assert 보장.tool_restriction is ToolRestriction.NONE
 
     def test_codex_읽기전용_프로필은_격리를_보장한다(self, tmp_path: Path) -> None:
-        """클래스 속성이 아니라 이번 요청의 실제 보장을 봐야 하는 이유다."""
         엔진 = CodexEngine(codex_profile(tmp_path, sandbox="read-only"), SETTINGS)
         보장 = 엔진.capabilities_for(request(model="gpt-5"))
         assert 보장.execution_isolation is ExecutionIsolation.READONLY_SANDBOX
@@ -168,7 +160,6 @@ class Test엔진별_선언:
         assert 요구.unmet(보장) == ("execution_isolation",)
 
     def test_codex_는_지침_경계가_네이티브다(self, tmp_path: Path) -> None:
-        """developer_instructions 는 프롬프트와 다른 자리다."""
         엔진 = CodexEngine(codex_profile(tmp_path), SETTINGS)
         assert 엔진.capabilities_for(request(model="gpt-5")).instruction_boundary is (
             InstructionBoundary.NATIVE
@@ -178,7 +169,6 @@ class Test엔진별_선언:
 class Test선언_누락을_막는다:
     @pytest.mark.parametrize("engine_cls", [ClaudeEngine, CodexEngine, GeminiEngine])
     def test_모든_엔진이_보장을_선언한다(self, engine_cls: type[Engine]) -> None:
-        """선언이 없으면 대조가 조용히 통과해 강제가 사라진다."""
         assert isinstance(engine_cls.capabilities, EngineCapabilities), engine_cls
 
 
@@ -193,12 +183,10 @@ class _감사:
 
     @property
     def 보장기록(self) -> list[tuple[str, dict[str, Any]]]:
-        """전송량 기록도 같은 포트로 들어온다. 보장 쪽만 본다."""
         return [(kind, 필드) for kind, 필드 in self.기록 if kind == "capability"]
 
 
 class _기록실패감사:
-    """AuditLog 처럼 기록에 실패하면 예외를 낸다."""
 
     def __init__(self) -> None:
         self.시도: list[str] = []
@@ -237,7 +225,6 @@ class Test보장을_감사에_남긴다:
         assert 필드["engine"] == "fake"
 
     def test_못_맞춘_축을_함께_남긴다(self, tmp_path: Path) -> None:
-        """기록만 보고 3단계에서 무엇이 막힐지 미리 셀 수 있어야 한다."""
         감사 = _감사()
         self._돌린다(
             tmp_path,
@@ -264,8 +251,6 @@ class Test보장을_감사에_남긴다:
         assert 필드["policy"] == "audited"
 
     def test_완화가_실제로_적용된_경우를_구분해_남긴다(self, tmp_path: Path) -> None:
-        """허용됐다는 것과 이번에 썼다는 것은 다르다. 완화 건수를 세려면
-        후자가 필요하다."""
         감사 = _감사()
         self._돌린다(
             tmp_path,
@@ -311,14 +296,11 @@ class Test보장을_감사에_남긴다:
     def test_이_요청이_어떻게_끝났는지_한_값으로_남는다(
         self, tmp_path: Path, 요구: ExecutionRequirements, 기대: str
     ) -> None:
-        """unmet 과 완화 목록을 조합해야 알 수 있으면 집계마다 그 규칙을 다시
-        쓴다. 세는 쪽이 한 값을 읽게 한다."""
         감사 = _감사()
         self._돌린다(tmp_path, 감사, requirements=요구)
         assert 감사.보장기록[0][1]["outcome"] == 기대
 
     def test_요구가_없어도_실제_보장은_남는다(self, tmp_path: Path) -> None:
-        """0건이 요구 없음인지 기록 자체가 안 도는 것인지 구분돼야 한다."""
         감사 = _감사()
         self._돌린다(tmp_path, 감사)
         [(_, 필드)] = 감사.보장기록
@@ -351,11 +333,8 @@ class Test폴백은_실제로_도는_엔진의_보장을_낸다:
         return FallbackEngine(일차, 이차, EngineSwitcher(tmp_path / "engine_state.json"), runner)
 
     def test_이차로_넘어가면_이차의_보장을_돌려준다(self, tmp_path: Path) -> None:
-        """대리가 자기 기본값을 돌려주면 폴백 턴의 기록이 전부 거짓이 된다."""
         폴백 = self._폴백(tmp_path)
         assert 폴백.capabilities_for(request()) == ClaudeEngine.capabilities
-        # 실행 전에도 묻는다 (pipeline.turn_reach). 직전 턴의 _active 가 아니라
-        # 전환 상태로 이번 턴에 돌 엔진을 고른다.
         폴백.switcher.begin_switch("weekly limit", engine_name="gemini")
         폴백.switcher.approve()
         assert 폴백.capabilities_for(request()) == GeminiEngine.capabilities
@@ -370,7 +349,7 @@ class Test폴백은_실제로_도는_엔진의_보장을_낸다:
 
 
 class _그만(Exception):
-    """대역이 요청만 받고 멈춘다. 응답을 지어내면 계약이 바뀔 때 안 깨진다."""
+    pass
 
 
 class Test폴백은_요청의_요구를_그대로_넘긴다:
@@ -405,9 +384,6 @@ class Test폴백은_요청의_요구를_그대로_넘긴다:
         assert 받은[0].requirements == 요구
 
     def test_이차로_넘길_때_위임_표지를_버리지_않는다(self, tmp_path: Path) -> None:
-        """위임 입력 표식은 input_mark_for 를 쓰는 codex 와 gemini 에서만
-        쓰인다. 그 엔진으로 넘어가는 경로에서 delegated 가 빠지면 도구와 위임
-        안내는 그대로인데 입력은 자료로 읽으라는 표식을 받는다."""
         폴백, _ = self._폴백(tmp_path)
         받은: list[Any] = []
 
@@ -421,8 +397,6 @@ class Test폴백은_요청의_요구를_그대로_넘긴다:
         assert 받은[0].delegated is True
 
     def test_이차가_요구를_못_맞추면_실행하지_않는다(self, tmp_path: Path) -> None:
-        """gemini 의 도구 제한은 NONE 이다. 정확한 허용 목록을 요구한 요청이
-        폴백에서 그냥 도는 것이 이 이슈의 실제 피해다."""
         폴백, 이차 = self._폴백(tmp_path)
         요구 = ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST)
         응답 = 폴백._run_secondary(request(requirements=요구))
@@ -432,14 +406,12 @@ class Test폴백은_요청의_요구를_그대로_넘긴다:
 
 class Test감사_종류:
     def test_보장_기록은_사고로_세지_않는다(self) -> None:
-        """기준 통행량이라 사고 집계에 들어가면 사고율이 전부 바뀐다."""
         assert IncidentKind.CAPABILITY not in INCIDENT_KINDS
 
 
 
 
 class _준비기록엔진(RecordingEngine):
-    """prepare 가 불렸는지 본다. 검증은 그 부수 효과보다 앞서야 한다."""
 
     capabilities = EngineCapabilities(tool_restriction=ToolRestriction.NONE)
 
@@ -549,8 +521,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert "감사 기록을 남기지 못해" in 응답.body
 
     def test_기록이_실패해도_요구를_맞춘_요청은_그대로_실행한다(self, tmp_path: Path) -> None:
-        """감사는 완화의 근거일 뿐이다. 완화가 필요 없는 요청까지 기록 실패로
-        막으면 감사 장애가 곧 서비스 중단이 된다."""
         응답, _, 실행 = self._돌린다(
             tmp_path,
             감사=_기록실패감사(),
@@ -587,8 +557,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert "downgrade_applied" not in 필드
 
     def test_감사_경로_부재는_안내문에_드러난다(self, tmp_path: Path) -> None:
-        """엔진 제약만 말하면 배선 문제를 엔진 탓으로 읽는다. 완화를 요청했는데
-        기록할 곳이 없어 막힌 것이 이 차단의 직접 조건이다."""
         응답, _, _ = self._돌린다(
             tmp_path,
             감사=None,
@@ -620,7 +588,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert 실행 == []
 
     def test_안내문에_내부_식별자를_쓰지_않는다(self, tmp_path: Path) -> None:
-        """사람이 읽는 문구다. exact_allowlist 같은 값은 내부 이름이다."""
         응답, _, _ = self._돌린다(
             tmp_path,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
@@ -629,7 +596,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert "허용된 도구 목록" in 응답.body
 
     def test_막은_축이_감사에_읽히는_값으로_남는다(self, tmp_path: Path) -> None:
-        """코드가 허용 목록에 없으면 unknown:N 으로 적혀 축 정보가 사라진다."""
         from slack_cli_agent.engine.base import KNOWN_DETAIL_CODES
 
         응답, _, _ = self._돌린다(
@@ -678,7 +644,6 @@ class Test도구_제한을_못_맞추면_실행_전에_막는다:
         assert 필드["unmet"] == ["tool_restriction"]
 
     def test_차단_사유가_알려진_코드다(self, tmp_path: Path) -> None:
-        """unknown:N 으로 찍히면 로그에서 무엇이 막혔는지 못 읽는다."""
         응답, _, _ = self._돌린다(
             tmp_path,
             requirements=ExecutionRequirements(tool_restriction=ToolRestriction.EXACT_ALLOWLIST),
@@ -753,7 +718,6 @@ class Test보장_기록에_상관관계_키가_남는다:
         assert 감사.보장기록[0][1]["request_id"] == "req-1"
 
     def test_키가_없으면_빈_값으로_남는다(self, tmp_path: Path) -> None:
-        """없는 것과 안 남긴 것이 갈려야 한다. 필드 자체는 항상 있다."""
         감사 = _감사()
         self._돌린다(tmp_path, 감사)
         assert 감사.보장기록[0][1]["request_id"] == ""
@@ -816,7 +780,6 @@ class Test허용목록_축은_MCP_차단_단위까지_본다:
         assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
     def test_꺼둔_서버는_열린_서버로_안_센다(self, tmp_path: Path) -> None:
-        """--mcp-config 에 안 실리므로 그 이름으로 열리는 도구가 없다."""
         보장 = self._보장(
             tmp_path, ["mcp__jira__jira_search"],
             {"jira": {"command": "jira-mcp", "disabled": True}},
@@ -831,13 +794,11 @@ class Test허용목록_축은_MCP_차단_단위까지_본다:
         assert 요구.unmet(보장) == ("tool_restriction",)
 
     def test_서버단위도_샌드박스_수준보다는_세다(self) -> None:
-        """축을 새로 끼워 넣은 자리가 맞는지 본다. 내장 도구는 정확히 닫힌다."""
         보장 = EngineCapabilities(tool_restriction=ToolRestriction.SERVER_SCOPED_ALLOWLIST)
         요구 = ExecutionRequirements(tool_restriction=ToolRestriction.COARSE_SANDBOX)
         assert 요구.unmet(보장) == ()
 
     def test_사람이_읽는_이름이_있다(self) -> None:
-        """없으면 슬랙 알림에 내부 식별자가 그대로 나간다."""
         from slack_cli_agent.engine.runner import LEVEL_NAMES
 
         assert LEVEL_NAMES[ToolRestriction.SERVER_SCOPED_ALLOWLIST] == "허용 목록, MCP 는 서버 단위"
@@ -858,20 +819,16 @@ class Test기동_판정도_MCP_서버를_본다:
         assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
     def test_서버가_붙어_있으면_서버단위로_내려간다(self, tmp_path: Path) -> None:
-        """어느 서버가 열릴지는 요청의 허용목록이 정한다. 기동 때는 어느
-        요청도 없으므로 열릴 수 있다는 사실 자체가 그 프로필의 상한이다."""
         profile = self._프로필(tmp_path, {"jira": {"command": "jira-mcp"}})
         보장 = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
         assert 보장.tool_restriction is ToolRestriction.SERVER_SCOPED_ALLOWLIST
 
     def test_꺼둔_서버만_있으면_정확한_허용목록이다(self, tmp_path: Path) -> None:
-        """--mcp-config 에 안 실리므로 그 이름으로 열리는 도구가 없다."""
         profile = self._프로필(tmp_path, {"jira": {"command": "jira-mcp", "disabled": True}})
         보장 = ClaudeEngine.configured_capabilities(profile.primary_engine, profile.mcp_servers)
         assert 보장.tool_restriction is ToolRestriction.EXACT_ALLOWLIST
 
     def test_MCP_를_안_받는_엔진은_서버가_있어도_그대로다(self, tmp_path: Path) -> None:
-        """codex 의 축은 샌드박스다. 서버 유무가 그 축을 바꾸지 않는다."""
         profile = profile_with(
             {"type": "codex", "binary": "codex", "model": "gpt-5",
              "options": {"sandbox": "read-only"}},

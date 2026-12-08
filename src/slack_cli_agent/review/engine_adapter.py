@@ -43,8 +43,8 @@ class ReviewEngineCaller:
         self._workdir = workdir
         self._system_prompt = system_prompt
         self._readable_dirs = tuple(readable_dirs)
-        # callable 이면 실행할 때마다 다시 고른다. 점검 객체는 캐시되므로
-        # 생성 시점 값으로 두면 channels.json 수정이 재기동 전까지 반영되지 않는다.
+        # A callable is re-evaluated on every run. The review object is cached, so a
+        # value fixed at construction would not pick up channels.json edits until restart.
         self._model_source = model
         self._default_model = profile.primary_engine.model
         self._effort = effort or OWNER_EFFORT_MIN

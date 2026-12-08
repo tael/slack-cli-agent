@@ -52,7 +52,7 @@ class Test프롬프트:
         assert "/venv/bin/python -m slack_cli_agent.cli rewrite --profile example --channel C1 --update 1.1" in prompt
 
     def test_원문기록이없으면교정명령을주지않는다(self) -> None:
-        """기록이 없으면 본문은 알림 미리보기 한 줄이다. 그걸로 --update 하면 본문이 지워진다."""
+        """Without a record the body is a one-line notification preview; running --update with that erases the body."""
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         prompt = task.build_prompt(target, transcript="", flagged="미리보기", question="", record=None)
@@ -69,7 +69,7 @@ class Test프롬프트:
         assert "--channel C1 --update 1.1" in prompt
 
     def test_여러조각으로나간답이면교정명령을주지않는다(self) -> None:
-        """조각 하나에 답 전체 교정본을 쓰면 첫 조각 내용이 겹치고 스레드가 무너진다."""
+        """Writing the whole corrected answer into one piece duplicates the first piece and breaks the thread."""
         task = make_task()
         target = ReviewTarget(channel="C1", ts="1.2", by_user="U1", channel_name="회의방", rich=True)
         record = {"answer": "긴 답 전체", "answer_ts": "1.1", "answer_parts": ["1.1", "1.2"]}
@@ -107,7 +107,7 @@ class Test머리말:
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)
         header = task.build_header(target, None, "")
         assert "감사 기록에서 이 답변을 찾지 못해 뺐습니다" in header
-        # 표기는 이 점검의 판정 기준이므로 실행 기록 유무와 무관하게 넣는다.
+        # # The notation is this check's criterion, so it is included whether or not an execution record exists.
         assert "리치" in header
 
     def test_요청자를표안에한형태로보인다(self) -> None:
@@ -119,7 +119,6 @@ class Test머리말:
 
 
 class FakeRewriter:
-    """MessagePublisher.update 대역. 받은 대상과 본문을 남긴다."""
 
     def __init__(self, fail: Exception | None = None) -> None:
         self.calls: list[tuple[str, str, str, bool]] = []
@@ -145,12 +144,12 @@ def _비소유자_대상(**overrides: Any) -> ReviewTarget:
 
 
 class Test비소유자_교정:
-    """비소유자 서식 점검은 명령을 실행하지 않는다. 교정본을 리포트에 담으면
-    봇이 지목한 메시지 1건만 고친다 (A18 검토).
+    """A non-owner format check does not run commands. Putting the corrected text in the
+    report fixes only the one message the bot points at.
 
-    명령 접두 허용(:*)은 --channel, --update, 파일 인자를 모두 열어 두어 다른
-    봇 메시지를 덮거나 작업 디렉터리 밖 파일을 게시할 수 있었다. 쓰기 도구가
-    없어 교정본 파일을 만들 수도 없었다.
+    Allowing a command prefix (:*) left --channel, --update and file arguments all open,
+    so it could overwrite another bot's message or post a file outside the working
+    directory. With no write tool, the corrected-text file could not be created either.
     """
 
     _기록: ClassVar[dict[str, str]] = {"answer": "| 표 | 원문 |\n|---|---|\n| a | b |"}
@@ -210,7 +209,6 @@ class Test비소유자_교정:
         assert rewriter.calls == []
 
     def test_소유자_턴은_봇이_고치지_않는다(self) -> None:
-        """소유자 턴은 지금처럼 명령으로 직접 고친다. 봇이 한 번 더 쓰지 않는다."""
         rewriter = FakeRewriter()
         task = make_task(rewriter=rewriter)
         target = ReviewTarget(channel="C1", ts="1.1", by_user="U1", channel_name="회의방", rich=True)

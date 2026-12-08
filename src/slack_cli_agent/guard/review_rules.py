@@ -50,7 +50,7 @@ OFFER_RE = re.compile(
     r"|(더|이어서|추가로|바로)[^\n]{0,20}?(확인|조사|살펴|파|찾아|조회)\S*\s*(볼까요|드릴까요|할까요)"
     r"|(돌려|집계해|확인해|조회해|찾아|살펴|분석해|대조해|재\s?볼|모으면|모아\s?보면)"
     r"[^\n]{0,6}?(볼\s?수\s?있어요|볼\s?수\s?있습니다|잴\s?수도\s?있어요|잴\s?수\s?있어요"
-    # The noun-ending summary style ("~볼 수 있음") is the same offer.
+    # Noun-ending summary forms of the same offer.
     r"|볼\s?수\s?있음|잴\s?수\s?있음)"
     # Asking leave to proceed and deferring to the next turn are offers too.
     r"|(진행|반영|적용|시작|수정|처리)\s?(해도|할지|할까)[^\n]{0,15}(확인\s?필요|여부|말씀|알려|물어)"
@@ -66,8 +66,8 @@ APPROVAL_WORK_RE = re.compile(
     re.IGNORECASE,
 )
 
-#: The act itself, not a mention: "배포 상태" names a thing to look up, "배포 뒤"
-#: and "메일을 보내" name work that waits for approval.
+#: The act itself, not a mention: naming a thing to look up (a status) does not count, naming work that waits for
+#: approval does.
 APPROVAL_ACT_RE = re.compile(
     r"(?:삭제|제거|폐기|발송|전송|결제|구매|주문|배포|재기동|재시작|머지|해지|환불|송금|이체|제출|게시|과금)"
     r"(?:을|를)?\s?(?:하|해|한|할|시|뒤|후|전|승인|대기)"
@@ -86,8 +86,7 @@ ON_REQUEST_RE = re.compile(
     r"(?:원하시면|원하면|필요하시면|필요하면|말씀\s?주시면|말씀해\s?주시면)[^\n]*?(?:겠습니다|겠어요|게요|겠음)"
 )
 
-#: "끝났는지 확인되지 않았습니다" reports a completion state the bot could
-#: have looked up itself, so it counts as a skipped check too.
+#: A completion state the bot could have looked up itself counts as a skipped check too.
 UNCHECKED_RE = re.compile(
     r"아직[^\n.]{0,20}?(?:(?:확인|조회|검증|점검|대조|테스트|시험)(?:은|는|을|를)?\s?(?:하지|해\s?보지)"
     r"|보지|돌리지|돌려\s?보지|열지|읽지)\s?(?:않았(?!던)|않음|않은|못했(?!던)|못함|못한)"
@@ -106,21 +105,21 @@ HANGUL_BASE = 0xAC00
 HANGUL_FINALS = 28
 FINAL_RIEUL = 8
 
-#: "-ㄹ까요" endings that wonder aloud instead of asking the person to decide.
-#: A bot's own set phrases ("도와드릴까요") come from RHETORICAL_STEMS_FILE.
+#: Rhetorical question endings that wonder aloud instead of asking the person to decide. The bot's own set phrases
+#: come from RHETORICAL_STEMS_FILE.
 RHETORICAL_STEMS = ("일", "럴", "있을", "없을", "했을", "였을", "됐을")
 
 NONE_LEFT_RE = re.compile(r"없(?:습니다|어요|음|다)")
 
 WATCH_TAG_RE = re.compile(r"\[\[WATCH:")
 
-#: "왜 그랬을까요", "뭐 먹을까요" ask an open question, not leave to act.
+#: Open questions ask for information; they do not ask the person to act.
 OPEN_QUESTION_RE = re.compile(
     r"(?:^|\s)(?:왜|뭐|무엇|무슨|어디|어디서|언제|누가|누구|어느|어떤)(?:\s|$|를|을|가|이|에)"
 )
 
-#: "<이름>님 턴" names the person instead of the role. The owner is profile
-#: config, not a fixed person, so turn tiers are written as 오너 턴 / 요청자 턴.
+#: A turn named after a person instead of the role. The owner is profile config, not a fixed person, so turn tiers are
+#: written by role.
 NAMED_TURN_RE = re.compile(r"[가-힣A-Za-z]{2,10}님\s?(?:의\s?)?턴")
 
 ROW_TARGET_RE = re.compile(
@@ -130,7 +129,7 @@ ROW_TARGET_RE = re.compile(
 
 DECISION_REQUEST_RE = re.compile(r"까요|주세요|주십시오|부탁드립니다|알려 ?주|정해 ?주")
 
-#: A count of rows or lines ("107줄 → 35줄", "13행 모두") is a size, not a position.
+#: A count of rows or lines is a size, not a position.
 POSITION_RE = re.compile(
     r"(?<![\d,·])(?<!→)(?<!→ )\d+(?:\s?[·,]\s?\d+)*\s?행"
     r"(?!\s?(?:[은는이가을를]\s?)?(?:모두|전부|씩|짜리|중(?![가-힣])|이상|이하|→|\d+\s?열))"
@@ -203,12 +202,9 @@ PARTICLE_TAIL_RE = re.compile(r"(?:으로|에서|에게|까지|부터|이랑|하
 
 WORD_RE = re.compile(r"[0-9A-Za-z가-힣]{2,}")
 
-#: Summary-style endings ("확인 못 함", "조회하지 않아 확인 못 함") count too: not
-#: trying reads the same to the asker as trying and failing.
-#: The 못 함/안 함/불가 forms take a particle when they name an earlier state
-#: instead of declaring one now ("확인 못 함으로 넘겼던 두 건을 조회했고"), which is a
-#: report of a lookup already done — without the exclusion the judgment fires on
-#: the very answer that went back and ran the lookup.
+#: Summary-style endings count too: not trying reads the same to the asker as trying and failing. The give-up forms
+#: take a particle when they name an earlier state instead of declaring one now, which is a report of a lookup already
+#: done; without the exclusion the judgment fires on the very answer that went back and ran the lookup.
 GAVE_UP_RE = re.compile(
     r"(조회|확인|열람)"
     r"(하지\s?못|하지\s?않아|할 수 없었"
@@ -255,8 +251,7 @@ NOT_OPENED_RE = re.compile(r"(열어\s?보지|읽어\s?보지|열람하지|열�
 
 NOT_OPENED_TARGET_RE = re.compile(r"(판단|대조|확인|본문|내용|완료조건|있는지|없는지|안내)")
 
-#: A past-tense confession carries no target word of its own ("원본 메시지를 열어
-#: 보지 않아 이름까지는 모릅니다"), so it is matched separately.
+#: A past-tense confession carries no target word of its own, so it is matched separately.
 NOT_OPENED_PAST_RE = re.compile(
     r"(열어\s?보지|읽어\s?보지|열람하지|열지|읽지)\s*(않았(?!다고|다는)|않아서|않아\s|못했(?!다고|다는)|못해|못한|않음|못함)[^\n]{0,30}"
 )
@@ -330,10 +325,8 @@ CLAIM_MARK_RE = re.compile(
 #: check on every reply costs a model call and a rewrite round trip.
 VERIFY_MIN_LEN = 400
 
-#: Length is the wrong gate for one shape of claim: a self-assessment ratio
-#: ("준수율이 아직 100%가 아님", "정확도 24/24") fits in one short line and is
-#: exactly the sentence no tool result backs, so an answer matching this runs
-#: the check whatever its length.
+#: Length is the wrong gate for one shape of claim: a self-assessment ratio fits in one short line and is exactly the
+#: sentence no tool result backs, so an answer matching this runs the check whatever its length.
 SELF_RATE_RE = re.compile(
     r"(?:준수율|정확도|성공률|품질\s*점수|재현율|일치율)"
     r"|(?<![\w.])\d{1,3}(?:\.\d+)?\s*(?:%|퍼센트)"

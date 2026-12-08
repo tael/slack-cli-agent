@@ -16,7 +16,6 @@ from slack_cli_agent.slack.transcript import TranscriptBuilder
 
 
 class 페이지클라이언트:
-    """cursor 를 따라 여러 페이지를 돌려주는 대역."""
 
     def __init__(self, pages: list[dict[str, Any]]) -> None:
         self._pages = pages
@@ -79,7 +78,6 @@ class Test답글페이지네이션:
         assert client.calls == ["", "c2", "c3"]
 
     def test_페이지_상한을_넘으면_멈춘다(self) -> None:
-        # has_more 가 계속 True 여도 history_max_pages 만큼만 조회한다.
         pages = [
             {
                 "_cursor": "",
@@ -90,7 +88,6 @@ class Test답글페이지네이션:
         ]
         client = 페이지클라이언트(pages)
         read = 만들기(client, history_max_pages=3).read_thread("C1", "1700000000.000001", None)
-        # next_cursor 가 빈 문자열이면 has_more 여도 더 못 돌므로 1회에 멈춘다.
         assert read.read_ok is True
         assert len(client.calls) == 1
 

@@ -15,7 +15,6 @@ from .default_agents import ADVISOR_NAME, default_agents
 from .paths import StatePaths
 from .secret_ref import resolve_mapping
 
-# 저장소에 올리는 견본 프로필이라 검색에서 뺀다.
 EXAMPLE_SUFFIX = ".example.json"
 
 # The profile may point at a credentials file but never hold a token itself.
@@ -95,10 +94,10 @@ class EngineSpec:
     binary: Path
     model: str
     model_owner: str = ""
-    #: 비어 있으면 모델 폴백을 쓰지 않고 model 하나로만 돈다. 계정 한도는 모델을
-    #: 바꿔도 같으므로 이 목록은 모델 단위 장애에만 쓰인다.
+    #: Empty means no model fallback; only `model` runs. The account limit is the same
+    #: for every model, so this list covers model-level failures only.
     model_fallbacks: tuple[str, ...] = ()
-    #: 부검에만 쓰는 모델. 비어 있으면 model_for_owner() 다.
+    #: Empty falls back to model_for_owner().
     postmortem_model: str = ""
     options: Mapping[str, Any] = field(default_factory=dict)
     # Engine-specific home path (e.g. CODEX_HOME). Keeps sessions/auth
@@ -481,8 +480,8 @@ class Profile:
     #: Bot accounts whose requests this bot accepts. Acceptance only: their
     #: turns are GENERAL unless delegation_ledger vouches for the message.
     controller_user_ids: frozenset[str] = frozenset()
-    #: 여기 든 사람도 채널과 무관하게 OWNER 다. 소유자 DM, 알림, 소유자 슬랙
-    #: 세션처럼 한 사람에게만 가야 하는 것은 계속 owner_user_id 하나가 받는다.
+    #: Also OWNER regardless of channel. Things that go to one person only (owner DM,
+    #: alerts, owner Slack session) still go to owner_user_id alone.
     co_owner_user_ids: frozenset[str] = frozenset()
     #: The delegating bot's ledger file, read only. None means no controller
     #: turn is ever delegated.
@@ -548,7 +547,6 @@ class Profile:
 
     @property
     def owner_user_ids(self) -> frozenset[str]:
-        """OWNER 로 판정할 사람 전체. owner_user_id 와 co_owner_user_ids 의 합이다."""
         return frozenset(u for u in (self.owner_user_id, *self.co_owner_user_ids) if u)
 
     @property
@@ -562,11 +560,11 @@ class Profile:
 
     @classmethod
     def discover(cls, search_paths: Sequence[Path]) -> list[str]:
-        """검색 경로에 있는 프로필 이름을 정렬해 돌려준다.
+        """Sorted profile names found on the search path.
 
-        `*.example.json` 은 저장소에 올리는 견본이라 실제 봇이 아니다
-        (`docs/패키징-경계.md`). 걸러내지 않으면 웹 콘솔 봇 목록에
-        `example.example` 이 실제 봇처럼 섞인다.
+        `*.example.json` are sample files committed to the repo, not real bots
+        (`docs/패키징-경계.md`). Unfiltered, `example.example` would show up in the web
+        console bot list as if it were real.
         """
         found: set[str] = set()
         for base in search_paths:

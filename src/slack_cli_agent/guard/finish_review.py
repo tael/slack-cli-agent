@@ -224,7 +224,7 @@ def offer(turn: Turn) -> str | None:
 
 
 def _asks_to_proceed(line: str, rhetorical: tuple[str, ...] = rules.RHETORICAL_STEMS) -> str | None:
-    """The "-ㄹ까요" question in `line`, if it asks the person whether to act."""
+    """The "shall I/we" question (Korean -lkkayo form) in `line`, if it asks the person whether to act."""
     for match in re.finditer(r"([가-힣]+)까요", line):
         if rules.OPEN_QUESTION_RE.search(line[: match.start()]):
             continue
@@ -281,9 +281,9 @@ def deferred(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
 
 
 def _owner_turn_re(env: Mapping[str, str]) -> re.Pattern[str] | None:
-    """"<오너 이름> 턴", "<오너 이름> 본인 턴", "<오너 이름>이 아닌 사람의 턴"
-    -- the owner named within a few characters before 턴, with or without 님.
-    The name comes from OWNER_NAME (pipeline._engine_env), never hardcoded."""
+    """Pattern for the owner's name followed within a few characters by the word "turn",
+    with or without an honorific. The name comes from OWNER_NAME (pipeline._engine_env),
+    never hardcoded."""
     name = (env.get("OWNER_NAME") or "").strip()
     if len(name) < 2:
         return None
@@ -291,7 +291,7 @@ def _owner_turn_re(env: Mapping[str, str]) -> re.Pattern[str] | None:
 
 
 def named_turn(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
-    """The first "<이름>님 턴" (or "<오너 이름> 턴") outside quotes, if any."""
+    """The first "<name> turn" (honorific optional, or the owner's name) outside quotes, if any."""
     answer = turn.answer
     if not answer:
         return None
@@ -320,7 +320,7 @@ NOT_ITEM_CODES_FILE = "not_item_codes.txt"
 CODE_MARKERS_FILE = "code_markers.txt"
 #: Words that make an answer opening on them doc-centered (a regex per line).
 DOC_WORDS_FILE = "doc_words.txt"
-#: The bot's own "-ㄹ까요" set phrases that offer rather than ask (plain stems).
+#: The bot's own "shall I/we" (-lkkayo) set phrases that offer rather than ask (plain stems).
 RHETORICAL_STEMS_FILE = "rhetorical_stems.txt"
 
 
@@ -466,10 +466,8 @@ def _write_target(call: ToolCall) -> str | None:
     if call.name == "Bash":
         cmd = str(call.input.get("command") or "")
         cmd = re.sub(r"\d?>\s*/dev/null|2>&1", "", cmd)
-        # 게시·적용 예약은 고친 것이 아니라 내보낸 것이다. 그 뒤 재시험을 요구하지 않는다
         if "apply-request" in cmd or re.search(r"\bgit\s+(?:commit|push)|\bgh\s+pr\b|apply\.sh", cmd):
             return None
-        # /tmp 스크래치 파일 쓰기는 고친 것이 아니다
         cmd = re.sub(r">{1,2}\s*['\"]?(?:/tmp|/private/tmp|\$TMPDIR)/\S*", "", cmd)
         if rules.BASH_WRITE_RE.search(cmd) or re.search(r"\.write(?:_text)?\(|open\([^)]*['\"][wa]['\"]", cmd):
             return cmd
@@ -494,7 +492,6 @@ def fix_unverified(turn: Turn) -> str | None:
     request = _current_request(turn.user_prompt)
     if rules.FAIL_WORD_RE.search(request):
         targets = {m.group(0) for m in rules.FAIL_TARGET_RE.finditer(request)}
-        # 호스트, IP, 파일처럼 점이 든 대상만 본다. 티켓 번호 같은 식별자는 재현 대상이 아니다
         targets = {t for t in targets if "." in t}
         blob = "\n".join(_input_blob(c.input) for c in after)
         missed = sorted(t for t in targets if t not in blob)
@@ -1365,7 +1362,7 @@ def _cc_refute_block(answer: str) -> str | None:
 
 
 def causal_chain(turn: Turn) -> str | None:
-    """Problems of a '- 왜' chain answer, joined; None if not a chain or clean."""
+    """Problems of a "why" chain answer, joined; None if not a chain or clean."""
     answer = turn.answer
     if not answer or "[[침묵]]" in answer:
         return None
@@ -1394,7 +1391,7 @@ def causal_chain(turn: Turn) -> str | None:
     else:
         if not _cc_grounded(rb, nums):
             probs.append("반증 줄에 도구 결과 수치가 없음")
-        # 반증 줄에서 "가설은 깨짐" 은 정상 서술이라 가설 단어만 빼고 본다
+        # "The hypothesis broke" is a normal statement on a rebuttal line, so the hypothesis word is stripped.
         h = rules.CC_HEDGE_RE.search(rb.replace("가설", ""))
         if h:
             probs.append(f'반증 줄에 추정 표현 "{h.group(0)}"')
@@ -1852,7 +1849,7 @@ def plan_check_outcome(
     results: Sequence[Mapping[str, Any]], *, prior_keys: frozenset[str], block_count: int, cap: int,
 ) -> PlanCheckOutcome:
     """Block reason for unmet checks and for unknown ones the answer has not
-    marked 미확인. Past the cap, or for a check text already blocked on, no
+    marked as unconfirmed. Past the cap, or for a check text already blocked on, no
     block (repeat suppression is keyed by the check text)."""
     if block_count >= cap:
         return PlanCheckOutcome(None)
@@ -1875,7 +1872,7 @@ def plan_check_outcome(
 #: inline and block once. Set by the pipeline only with plan_intake on.
 PLAN_OUTPUT_CHECK_ENV = "SCA_PLAN_OUTPUT_CHECK"
 PLAN_OUTPUT_MODES = ("record", "block", "block_form")
-#: Forms whose violation block_form blocks. A 문단 answer in the owner's bullet
+#: Forms whose violation block_form blocks. A paragraph-form answer in the owner's bullet
 #: style is not a fault, so it is left out.
 FORM_BLOCK_FORMS = ("한두줄",)
 OUTPUT_CHECK_DEFAULT_MODEL = "haiku"
@@ -1942,7 +1939,7 @@ def plan_output_spec(plan: object) -> dict[str, Any] | None:
 
 
 def form_violation(form: str, answer: str) -> str | None:
-    """`form` when the answer breaks it, for 한두줄 and 문단 only: a bullet or
+    """`form` when the answer breaks it, for the one-or-two-line and paragraph forms only: a bullet or
     numbered line, or too many non-blank lines. Marker and WATCH lines are
     not content. An answer offering two or more numbered choices is exempt:
     choices the user picks from are read line by line, so the form must not

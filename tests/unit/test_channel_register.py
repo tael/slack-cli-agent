@@ -45,7 +45,6 @@ def test_이미_등록된_채널은_False를_돌려주고_덮어쓰지_않는다
 
 
 def test_이름자리가_채널ID면_실제이름으로_보정한다(tmp_path: Path) -> None:
-    # 이전 조회 실패로 name 에 채널 ID 가 남은 상태에서 실제 이름이 들어오면 갱신.
     path = tmp_path / "channels.json"
     path.write_text(
         json.dumps({"C1": {"name": "C1", "mode": "default"}}, ensure_ascii=False),
@@ -53,7 +52,7 @@ def test_이름자리가_채널ID면_실제이름으로_보정한다(tmp_path: P
     )
     registry = ChannelRegistry(path)
 
-    # 새 등록이 아니므로 False (재안내 억제) 를 돌려주되 이름은 보정한다.
+    # # Not a new registration, so False (suppresses re-announcement), but the name is corrected.
     assert registry.register("C1", "일반") is False
     assert _read(path, "C1")["name"] == "일반"
 

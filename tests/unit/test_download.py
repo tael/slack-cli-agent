@@ -1,7 +1,4 @@
-"""HttpDownloader 단위 시험.
-
-실제 네트워크를 부르지 않는다. `opener` 자리에 가짜를 넣어 확인한다.
-"""
+"""HttpDownloader unit tests. No real network; a fake is injected as `opener`."""
 
 from __future__ import annotations
 
@@ -15,7 +12,6 @@ from slack_cli_agent.slack.download import HttpDownloader
 
 
 class _FakeResponse:
-    """urlopen 이 돌려주는 컨텍스트 매니저를 흉내낸다."""
 
     def __init__(self, data: bytes, headers: dict[str, str] | None = None) -> None:
         self._data = data
@@ -32,7 +28,6 @@ class _FakeResponse:
 
 
 class _RecordingOpener:
-    """opener 호출 인자를 기록해 검증에 쓴다."""
 
     def __init__(self, response: _FakeResponse | None = None, error: Exception | None = None) -> None:
         self._response = response
@@ -152,11 +147,11 @@ def test_예외_메시지에_토큰이_없다() -> None:
 
 
 def test_AttachmentStore가_실제로_파일을_저장한다(tmp_path: Path) -> None:
-    """HttpDownloader 를 AttachmentStore 의 downloader 자리에 연결해 저장까지 확인한다.
+    """Wire HttpDownloader into AttachmentStore.downloader and check it stores.
 
-    AttachmentStore.downloader 타입은 (url, token) 두 인자를 받는다. HttpDownloader
-    는 token_provider 로 자기 토큰을 직접 얻으므로, 실제 조립 코드가 그렇게 하듯
-    url 만 넘기는 얇은 어댑터로 감싼다.
+    AttachmentStore.downloader takes (url, token), but HttpDownloader gets its own
+    token through token_provider, so wrap it in a thin adapter that passes only the
+    url, as the real wiring does.
     """
     opener = _RecordingOpener(_FakeResponse(b"pngdata", headers={"Content-Type": "image/png"}))
     downloader = HttpDownloader(token_provider=lambda: "xoxb-token", opener=opener)

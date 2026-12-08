@@ -255,9 +255,9 @@ def _deny_ledger_writes(settings: dict[str, Any], *ledgers: Path | None) -> dict
 
 
 def _named_mcp_servers(names: Iterable[str], servers: Iterable[str]) -> set[str]:
-    """허용목록 이름이 가리키는 서버. 서버 자리에 * 가 든 이름(mcp__*__*,
-    mcp__*)은 패턴으로 읽어 맞는 서버를 모두 넣는다. 와일드카드 허용을 쓰던
-    프로필이 서버를 잃지 않게 하려는 것이다."""
+    """Servers named by an allowlist entry. A name with * in the server slot
+    (mcp__*__*, mcp__*) is read as a pattern and adds every matching server, so a
+    profile that used wildcard allows does not lose servers."""
     server_list = list(servers)
     named: set[str] = set()
     for name in names:
@@ -278,13 +278,13 @@ def _named_mcp_servers(names: Iterable[str], servers: Iterable[str]) -> set[str]
 def _attached_mcp_servers(
     request: EngineRequest, servers: Iterable[str]
 ) -> list[str]:
-    """이 턴에 --mcp-config 로 붙일 서버 이름.
+    """Server names to attach to this turn with --mcp-config.
 
-    1단계: 허용목록(ALLOWLIST) 턴은 허용 이름이 하나도 없는 서버를 붙이지
-    않는다. 붙여 봐야 --disallowedTools 로 닫히는 서버라 동작은 같고, 도구
-    정의만 컨텍스트에서 빠진다. 도구 금지(FORBIDDEN) 턴은 어떤 서버도 못 쓰니
-    아무것도 붙이지 않는다. 제한 없는(UNRESTRICTED) 턴은 그대로 다 붙인다.
-    2단계: request.mcp_selection 이 있으면 그 안의 서버만 남긴다.
+    Step 1: an ALLOWLIST turn skips servers with no allowed name. They would be
+    closed by --disallowedTools anyway, so behavior is the same and only the tool
+    definitions drop out of the context. A FORBIDDEN turn can use no server, so
+    nothing is attached. An UNRESTRICTED turn attaches everything.
+    Step 2: if request.mcp_selection is set, keep only servers in it.
     """
     attached = list(servers)
     if request.tools.access is ToolAccess.FORBIDDEN:
@@ -861,8 +861,8 @@ class ClaudeEngine(Engine):
     AUTH_FAILURE_API_STATUS: ClassVar[int | None] = 401
 
     def _api_error_status(self, response: EngineResponse) -> int | None:
-        """is_error 경로는 raw 에 필드가 있고, 종료코드가 0 이 아니면 stdout 의
-        result 이벤트에 있다. 두 자리를 모두 본다."""
+        """On the is_error path the field is in raw; with a nonzero exit code it is in
+        the stdout result event. Check both."""
         found = super()._api_error_status(response)
         if found is not None:
             return found
@@ -883,7 +883,6 @@ class ClaudeEngine(Engine):
 
     @classmethod
     def _refusal_category(cls, stdout: str) -> str | None:
-        """거부 카테고리를 돌려준다. 거부가 아니면 None 이다."""
         if not stdout or cls.REFUSAL_MARKER not in stdout:
             return None
         found = cls.REFUSAL_CATEGORY_RE.search(stdout)
@@ -988,7 +987,7 @@ class ClaudeEngine(Engine):
         """Keeps an addressed answer that a later silent step would bury.
 
         The model can write a handoff reply ending in a recipient tag and then
-        be woken for one more step that answers `[[침묵]]`. The result event
+        be woken for one more step that answers with the silence marker. The result event
         carries only that last text, so the handoff would never be posted.
         When the final text is silence, the last earlier assistant text that
         carries a recipient tag is the answer.

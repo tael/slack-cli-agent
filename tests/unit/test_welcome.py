@@ -2,7 +2,7 @@
 
 Only channels with "welcome": true in channels.json get a welcome post (as channel body)
 on the join notice, once even if Slack sends the same join twice. For a missed join
-notice, the owner's "환영 #채널 @사람" command welcomes retroactively.
+notice, the owner's retroactive welcome command (channel plus users) posts the welcome after the fact.
 """
 
 from __future__ import annotations
@@ -126,7 +126,7 @@ def test_입장_알림에_채널_본문으로_한_번_환영한다(tmp_path: Pat
     channel, thread_ts, text, flat = publisher.posts[0]
     assert (channel, thread_ts, flat) == (CH, "", True)
     assert "UNEW1" in text
-    # 채널 이름과 성격, 프로필이 프롬프트에 실린다
+    # # The channel name and character and the profile are carried in the prompt
     assert "잡담" in prompts[0] and "수다" in prompts[0] and "엔지니어" in prompts[0]
 
 
@@ -134,7 +134,7 @@ def test_같은_입장이_두_번_와도_한_번만_올린다(tmp_path: Path) ->
     service, publisher, _ = _service(tmp_path)
     plugin = _plugin(service)
     _dispatch(plugin, JOIN)
-    # 슬랙 재전송은 ts 가 같고, 다른 소켓 연결의 같은 입장은 ts 가 다를 수 있다
+    # # A Slack resend has the same ts; the same join over another socket connection can have a different ts
     _dispatch(plugin, {**JOIN, "ts": "1.2"})
     assert len(publisher.posts) == 1
 
@@ -218,8 +218,8 @@ def test_소급_환영_명령은_소유자_전용이고_대기열에_넣는다(t
 
 
 def test_채널을_적지_않은_환영_인사는_관리_명령이_가로채지_않는다(tmp_path: Path) -> None:
-    # 일반 구성원이 새 사람에게 "환영 @사람" 으로 인사하면 권한 거절이 아니라
-    # 평소 요청으로 넘어가야 한다.
+    # # When an ordinary member greets a newcomer with the welcome command form, it must
+    # # fall through to an ordinary request, not a permission refusal.
     service, _, _ = _service(tmp_path)
     router = AdminRouter(_plugin(service).admin_commands())
     ctx = _ctx(TrustLevel.GENERAL, "", _Channels({}))
@@ -234,7 +234,7 @@ def test_환영을_켜지_않은_채널은_소급_환영을_받지_않는다(tmp
     result = command.execute(_ctx(TrustLevel.OWNER, "환영 <#COFF1> <@UAAA1>", channels))
     assert not result.applied
     assert service.store.take_request() is None
-    # 켜 둔 뒤 끈 채널에 남은 요청도 올리지 않는다
+    # # A request left on a channel that was turned off after being on is not posted either
     service.store.request("COFF1", "UAAA1")
     service.store.request("D_OWNER", "UAAA1")
     service.drain(_free)
@@ -250,8 +250,8 @@ def test_애플리케이션이_환영을_훅과_관리_명령으로_건다(tmp_p
     assert any(r.name == "welcome:retro" for r in app.plugin_job_runners("worker"))
     assert app.plugin_job_runners("ingress") == []
     assert app.welcome_service() is app.welcome_service()
-    # 환영 턴이 실제로 받는 도구는 읽기 전용 목록이다. 아무 입장자가 여는 턴의
-    # 유일한 경계라서, 계산식이 아니라 호출자가 들고 있는 값을 본다
+    # # The tools a welcome turn really gets are the read-only list. It is the only boundary
+    # # of a turn any joiner can open, so look at the value the caller holds, not a computed formula
     caller = app._welcome_caller
     assert caller is not None
     selection = caller._tools

@@ -97,7 +97,7 @@ def test_post_without_file_link_records_nothing() -> None:
 
 @pytest.mark.parametrize("method", ["post", "update"])
 def test_redaction_runs_before_file_link_strip(method: str) -> None:
-    """A17 비밀값 마스킹이 먼저, 파일 링크 제거가 다음이다. 두 감사가 그 순서로 남는다."""
+    """Secret masking runs first, then file-link removal; the two audits stay in that order."""
     token = "-".join(["xoxb", "1234567890", "0987654321", "AbCdEfGhIjKlMnOpQrStUvWx"])
     client, audits = FakeClient(), []
     getattr(make_publisher(client, audits), method)("C1", "1.0", f"값 {token} 파일 <{FILE_URL}|a.pdf>", False)
@@ -112,7 +112,7 @@ def test_redaction_runs_before_file_link_strip(method: str) -> None:
 
 @pytest.mark.parametrize("rich", [True, False], ids=["rich", "plain"])
 def test_link_only_body_keeps_link_instead_of_posting_nothing(rich: bool) -> None:
-    """링크만 있는 답을 떼면 본문이 비어 아무것도 안 올라간다. 그때는 링크를 남긴다."""
+    """Stripping a link-only answer would leave an empty body and post nothing; the link is kept then."""
     client, audits = FakeClient(), []
     ts = make_publisher(client, audits).post("C1", "1.0", f"<{FILE_URL}>", rich)
     assert ts
@@ -128,7 +128,10 @@ def test_link_only_correction_keeps_link() -> None:
 
 
 def test_link_only_body_with_model_footer_keeps_link() -> None:
-    """rich 채널 본 답변은 게시 전에 실행 모델 꼬리 줄이 붙는다. 꼬리 줄만 남는 것도 빈 본문으로 본다."""
+    """On a rich channel a model footer line is appended before posting.
+
+    A body left with only the footer counts as empty too.
+    """
     client, audits = FakeClient(), []
     publisher = make_publisher(client, audits)
     body = publisher.apply_elapsed_model_line(f"<{FILE_URL}>", "gpt-5", True)

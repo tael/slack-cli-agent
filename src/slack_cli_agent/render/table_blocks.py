@@ -18,20 +18,20 @@ from __future__ import annotations
 import re
 from typing import Any
 
-TABLE_CHAR_LIMIT = 10000   # 한 메시지의 표 칸 글자 합 상한
+TABLE_CHAR_LIMIT = 10000  # max total chars of table cells per message
 TABLE_ROW_LIMIT = 100
 TABLE_COL_LIMIT = 20
-MARKDOWN_LIMIT = 12000     # 한 메시지의 markdown 블록 글자 합 상한
+MARKDOWN_LIMIT = 12000  # max total chars of markdown blocks per message
 
 _SEP = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
 _BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _INLINE = re.compile(
-    r"\[([^\]]+)\]\((https?://[^)\s]+)\)"     # 1,2 마크다운 링크
-    r"|<(https?://[^|>]+)\|([^>]+)>"          # 3,4 슬랙 링크
-    r"|\*\*(.+?)\*\*"                         # 5 굵게
-    r"|<@([UW][A-Z0-9]+)>"                    # 6 사람 멘션
-    r"|<#(C[A-Z0-9]+)(?:\|[^>]*)?>"           # 7 채널
-    r"|(https?://[^\s<>|]+)"                  # 8 맨 주소
+    r"\[([^\]]+)\]\((https?://[^)\s]+)\)"  # groups 1,2 markdown link
+    r"|<(https?://[^|>]+)\|([^>]+)>"  # groups 3,4 Slack link
+    r"|\*\*(.+?)\*\*"  # group 5 bold
+    r"|<@([UW][A-Z0-9]+)>"  # group 6 user mention
+    r"|<#(C[A-Z0-9]+)(?:\|[^>]*)?>"  # group 7 channel
+    r"|(https?://[^\s<>|]+)"  # group 8 bare URL
 )
 
 

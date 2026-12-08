@@ -1,4 +1,3 @@
-"""N0: 계획 앞 입력 정제(SCA_PLAN_REFINE)와 계획 지침 보정(SCA_PLAN_SOURCES). 꺼짐이 기본."""
 
 from __future__ import annotations
 
@@ -350,8 +349,8 @@ class TestCombinedRefineRules:
 
 
 class TestAckAndMissingRules:
-    """11-19 live ack: '경로만 알려주시면 바로 확인할게요' was posted while the turn went on
-    and found the audit log by itself. The question was in the ack and missing listed a tool-findable value."""
+    """A live ack asked the user for a path while the turn went on and found the audit log
+    by itself. The question was in the ack, and the missing value was one a tool could find."""
 
     def test_ack_에_질문을_넣지_않는다(self) -> None:
         assert "ack 에는 질문을 넣지 않는다. 되물을 것은 ask 에만 적는다" in ps._INTAKE_SECTION

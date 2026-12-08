@@ -241,8 +241,8 @@ class GeminiEngine(Engine):
 
     streams_progress = True
 
-    # step_update 의 step_type 이 "tool" 인 이벤트에만 tool_name 이 온다.
-    # 나머지 step_type(user_input, agent_response)은 도구 호출이 아니다.
+    # Only step_update events with step_type "tool" carry tool_name; the other
+    # step_types (user_input, agent_response) are not tool calls.
     def progress_tool_name(self, line: str) -> str:
         event = json_object_line(line)
         if event is None or event.get("event") != "step_update":
@@ -269,12 +269,12 @@ class GeminiEngine(Engine):
     def session_id_from(self, response: EngineResponse) -> str | None:
         return response.session_id
 
-    #: 로그인이 풀리면 "Error: authentication required. Run '<명령>' to log
-    #: in." 을 내고, 로그인 상태 화면은 "You are
-    #: currently not signed in." 을 낸다. 인증 실패는 JSON 이 아니라 이 줄로
-    #: 나와 bad_json 으로 떨어지므로 실패 종류로는 못 가린다.
-    #: 문구는 CLI 가 내는 문장 형태 그대로 잡는다. 'authentication required'
-    #: 조각만 보면 MCP 서버가 낸 같은 말에도 엔진이 바뀐다.
+    #: When login lapses the CLI prints "Error: authentication required. Run '<command>'
+    #: to log in." and the login-status screen prints "You are currently not signed in."
+    #: The failure arrives as this line, not JSON, so it falls into bad_json and cannot
+    #: be told apart by failure kind.
+    #: Match the CLI's full sentence shape: the bare 'authentication required' fragment
+    #: would also switch engines on the same words from an MCP server.
     AUTH_FAILURE_MARKERS: ClassVar[tuple[str, ...]] = (
         "authentication required. Run",
         "You are currently not signed in",
@@ -305,8 +305,8 @@ class GeminiEngine(Engine):
                 failure_detail=FailureDetail(code=status), elapsed_source=elapsed_source,
             )
 
-        # agy 는 실패에 exit 1 과 status=ERROR 를 함께 낸다. 권한 거부는 exit 0
-        # 으로 나므로 status 판정을 대체하지 않고 조건을 더한다.
+        # agy reports a failure as exit 1 with status=ERROR. A permission denial exits 0,
+        # so this adds a condition instead of replacing the status check.
         if returncode != 0:
             return EngineResponse(
                 ok=False, body="처리에 실패했습니다.", session_id=session_id, model_actual=None,

@@ -60,5 +60,5 @@ class AssistantPanel:
                 thread_ts=thread_ts,
                 prompts=[{"title": p.title, "message": p.message} for p in self._prompts],
             )
-        except Exception as exc:  # noqa: BLE001 - 안내는 이미 나갔다. 여기서 죽으면 그것까지 잃는다
+        except Exception as exc:  # noqa: BLE001
             log.warning("제안 프롬프트를 걸지 못했다 : %s", exc)

@@ -1,4 +1,3 @@
-"""본문에 걸린 슬랙 링크의 스레드를 프롬프트에 싣는 경로."""
 
 from __future__ import annotations
 
@@ -40,8 +39,8 @@ class Test링크파싱:
 
 
 class 기록대역:
-    """bodies 에 없는 채널은 조회 실패로, 빈 문자열이 들어 있으면 조회 성공에
-    옮길 메시지가 없는 것으로 흉내낸다."""
+    """A channel missing from bodies imitates a failed lookup; an empty string imitates
+    a successful lookup with no message to carry."""
 
     def __init__(self, bodies: dict[str, str]) -> None:
         self.bodies = bodies
@@ -103,8 +102,8 @@ class Test링크된스레드읽기:
         assert len(transcript.calls) == 2
 
     def test_상한은_찾은_링크에_걸리고_남긴_링크에_걸리지_않는다(self):
-        """원본과 같은 순서다. 자기 채널 링크가 앞에 있어도 그 뒤 링크가
-        상한 안으로 당겨 들어오지 않는다."""
+        """Order is preserved: a link to the own channel placed first does not pull later
+        links in under the cap."""
         bodies = {"C0000000001": "본문", "C0000000002": "본문"}
         text = (
             "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049 "
@@ -133,7 +132,7 @@ class Test링크된스레드읽기:
 
     def test_실시간_조회_실패는_언퍼얼_첨부로_본문을_되살린다(self):
         """read_thread fails for channels the bot was not invited to; fall back to Slack's unfurl text."""
-        reader, _ = 리더({})  # 실시간 조회는 모두 실패
+        reader, _ = 리더({})
         att = [{
             "is_msg_unfurl": True,
             "from_url": MSG,
@@ -206,7 +205,7 @@ class Test링크된스레드안내:
         assert len(note) > 5000
 
     def test_실시간_실패해도_언퍼얼_첨부_본문을_안내에_싣는다(self):
-        """C39: 못 읽은 링크라도 붙인 사람의 미리보기 본문을 그대로 근거로 쓴다."""
+        """A link that could not be read still uses the poster's preview text as evidence."""
         att = [{"is_msg_unfurl": True, "from_url": MSG, "text": "미리보기 본문"}]
         note = 안내({}).of(MSG, self_channel="C099", attachments=att)
         assert "미리보기 본문" in note
@@ -214,10 +213,10 @@ class Test링크된스레드안내:
 
 
 class Test엔진무관_전달:
-    """링크된 스레드 본문이 세 엔진 모두에서, 새 세션과 이어받기 양쪽에 전달되는가.
+    """Is the linked thread body delivered to all three engines, for both new sessions and resume?
 
-    시스템 프롬프트 절로 두면 codex 이어받기에서 사라진다. codex 는 resume 일 때
-    developer_instructions 를 안 붙이기 때문이다. 요청 프롬프트에 두어야 같다.
+    As a system-prompt section it vanishes on codex resume, because codex attaches no
+    developer_instructions on resume. Placing it in the request prompt keeps it the same.
     """
 
     @pytest.mark.parametrize("engine_type", ["claude", "codex", "gemini"])

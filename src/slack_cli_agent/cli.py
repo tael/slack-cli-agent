@@ -771,9 +771,7 @@ def _default_console(search_dirs: Sequence[Path], port: int) -> ServerLike:
 
 
 class WebCommand(CliCommand):
-    """설정과 지표를 브라우저에서 보는 콘솔을 띄운다.
-
-    One server covers every profile: per-bot servers would force the operator to
+    """One server covers every profile: per-bot servers would force the operator to
     remember which port belongs to which bot.
     """
 
@@ -1158,12 +1156,8 @@ _LOG_LEVEL_ENV = "SLACK_CLI_AGENT_LOG_LEVEL"
 
 
 def configure_logging(source_env: Mapping[str, str] | None = None) -> None:
-    """루트 로거에 stderr 핸들러를 붙이고 수준을 INFO 로 내린다.
-
-    파이썬 기본 수준이 WARNING 이라, 설정이 없으면 log.info 가 전부
-    버려진다. launchd 가 stderr 를 파일로 보내므로 핸들러는 stderr 로
-    낸다. 이미 핸들러가 있으면 건드리지 않는다 - 시험이나 상위
-    프로그램이 잡은 설정을 덮지 않기 위해서다.
+    """Python's default level is WARNING, so without this every log.info is dropped.
+    An existing handler is left alone so a test or host program's setup is not overridden.
     """
     env = os.environ if source_env is None else source_env
     level_name = env.get(_LOG_LEVEL_ENV, "INFO").upper()

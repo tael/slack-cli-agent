@@ -43,14 +43,12 @@ class Test표기해석:
             resolve_mapping({"T": f"${{file:{tmp_path / '없음'}}}"}, where="서버 a")
 
     def test_빈_값은_못_찾은_것과_같이_다룬다(self, tmp_path: Path) -> None:
-        """빈 토큰을 넘기면 MCP 서버가 인증 실패로만 알려 원인이 안 보인다."""
         path = tmp_path / "gh"
         path.write_text("\n", encoding="utf-8")
         with pytest.raises(ConfigError):
             resolve_mapping({"T": f"${{file:{path}}}"}, where="서버 a")
 
     def test_값_가운데의_표기는_해석하지_않는다(self) -> None:
-        """부분 치환을 허용하면 값이 조용히 잘못 조립된다. 전체가 표기일 때만 본다."""
         원본 = {"U": "https://x/${env:GH}"}
         assert resolve_mapping(원본, where="서버 a", environ={"GH": "값"}) == 원본
 

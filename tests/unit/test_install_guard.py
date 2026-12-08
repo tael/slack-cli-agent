@@ -86,7 +86,6 @@ class TestInstallGuard:
 
     def test_가상환경_안_설치는_통과한다(self, tmp_path: Path) -> None:
         for command in (
-            # 오탐 사례: venv 에 matplotlib 를 넣는 명령이 막혔다
             (
                 "(uv pip install --python .venv-cad/bin/python matplotlib 2>&1 "
                 "|| .venv-cad/bin/python -m pip install -q matplotlib 2>&1) | tail -3"
@@ -106,7 +105,7 @@ class TestInstallGuard:
             "python3 -m pip install requests",
             "uv pip install --python /usr/bin/python3 requests",
             "uv pip install --system requests",
-            # venv 설치 옆에 붙은 전역 설치는 예외를 물려받지 않는다
+            # A global install next to a venv install does not inherit the exception.
             ".venv/bin/pip install a && pip install requests",
             ".venv/bin/pip install a; brew install ghidra",
         ):

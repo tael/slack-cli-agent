@@ -687,8 +687,7 @@ class TestPreflightSuite:
             "mcp_credentials",
             "core_import",
             "source_tree",
-            # plugin_compile 은 apply.sh 의 py_compile 게이트로, 이름 검사
-            # 앞에 선다.
+            # plugin_compile is the py_compile gate of apply.sh and comes before the name check.
             "plugin_compile",
             "plugin_ast_names",
             "skill_symlinks",
@@ -702,9 +701,6 @@ class TestPreflightSuite:
         ]
 
     def test_추가_인자가_실제_점검에_반영된다(self, tmp_path: Path) -> None:
-        """내부 속성이 아니라 점검 결과로 본다. 넘기기만 하고 쓰이지 않으면
-        속성 단언은 통과하면서 점검은 아무것도 안 본다.
-        """
         from slack_cli_agent.preflight.suite import PreflightSuite
 
         profile = make_profile(tmp_path)
@@ -729,7 +725,6 @@ class TestPreflightSuite:
         assert len(report.results) == len(PreflightSuite().checks)
 
     def test_결과를_점검_이름과_함께_출력한다(self, tmp_path: Path) -> None:
-        """출력 규칙이 명령에만 있으면 게이트의 출력이 달라진다."""
         import io
 
         from slack_cli_agent.preflight.suite import PreflightSuite
@@ -758,10 +753,6 @@ class TestPreflightSuite:
         assert "기동 가능" in out.getvalue()
 
     def test_출력_전체가_정해진_형식이다(self) -> None:
-        """이름 포함 여부만 보면 표식, 공백, 줄 순서가 바뀌어도 통과한다
-        (코덱스 리뷰). 게이트가 같은 문구를 로그에 내야 하므로 형식 자체를
-        고정한다.
-        """
         import io
 
         from slack_cli_agent.preflight.runner import PreflightReport
@@ -805,7 +796,6 @@ class TestPreflightSuite:
         )
 
     def test_messages가_판정줄에는_결과를_안_붙인다(self) -> None:
-        """게이트가 로그 레벨을 고르려면 어느 줄이 어느 결과인지 알아야 한다."""
         from slack_cli_agent.preflight.runner import PreflightReport
         from slack_cli_agent.preflight.suite import PreflightSuite
 
@@ -848,8 +838,7 @@ class TestRunner예외처리:
         assert "디스크가 응답하지 않음" in report.results[0].detail
 
     def test_사유가_빈_예외여도_종류가_남는다(self, tmp_path: Path) -> None:
-        """str(exc) 가 빈 내장 예외가 여럿이다. 그대로 쓰면 운영자가 보는
-        사유가 빈칸이 된다 (코덱스 리뷰).
+        """Several builtin exceptions have an empty str(exc); using it as is leaves the reason the operator sees blank.
         """
 
         class _조용히터지는점검(PreflightCheck):
@@ -911,7 +900,6 @@ class Test검사_목록_주입:
         assert len(PreflightSuite().checks) > 1
 
     def test_대역이_private_이름을_안_건드린다(self) -> None:
-        """이 시험이 곧 재발 방지다 — 덮어쓰기로 되돌아가면 여기서 걸린다."""
         import inspect
 
         import preflight_support
@@ -954,8 +942,6 @@ class TestToolAllowlistEnforcementCheck:
         assert "coarse_sandbox" in result.detail
 
     def test_2차_엔진도_함께_본다(self, tmp_path: Path) -> None:
-        """한도 소진 뒤에는 2차 엔진이 같은 요청을 받는다. 그때 허용목록이
-        풀리는 것을 켤 때 알아야 한다."""
         profile = make_profile(
             tmp_path,
             fallback_engine={"type": "codex", "binary": str(tmp_path / "codex"), "model": "m"},
@@ -965,8 +951,7 @@ class TestToolAllowlistEnforcementCheck:
         assert "2차" in result.detail
 
     def test_모르는_엔진이면_판정하지_않는다(self, tmp_path: Path) -> None:
-        """플러그인이 더한 엔진은 이 목록에 없다. 없는 것을 강제 없음으로 읽으면
-        거짓 경고가 된다."""
+        """An engine added by a plugin is not in this list; reading that as no enforcement gives a false warning."""
         profile = make_profile(
             tmp_path,
             primary_engine={"type": "플러그인엔진", "binary": str(tmp_path / "x"), "model": "m"},
@@ -984,7 +969,6 @@ class TestToolAllowlistEnforcementCheck:
         assert "server_scoped_allowlist" in result.detail
 
     def test_꺼둔_MCP_서버만_있으면_통과한다(self, tmp_path: Path) -> None:
-        """--mcp-config 에 안 실리므로 그 이름으로 열리는 도구가 없다."""
         profile = make_profile(
             tmp_path, mcp_servers={"jira": {"command": "jira-mcp", "disabled": True}}
         )
@@ -1015,7 +999,6 @@ class TestUsageCheckCommandCheck:
 
         assert result.ok is False
         assert "no_such" in result.detail
-        # 사용량 확인이 안 돼도 봇은 답할 수 있다. 기동을 막지 않는다.
         assert result.fatal is False
 
     def test_실행_권한이_없으면_실패한다(self, tmp_path: Path) -> None:
@@ -1134,8 +1117,9 @@ class TestProfileUnknownKeysCheck:
         assert result.ok is True
 
     def test_파일에서_온_프로필이_아니면_판정하지_않는다(self, tmp_path: Path) -> None:
-        """웹 콘솔이 메모리에서 만든 프로필에는 읽을 원본이 없다. 없는 것을
-        키 없음으로 읽으면 거짓 경고가 된다."""
+        """A profile the web console built in memory has no source to read; reading that as a missing key gives a false
+        warning.
+        """
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=make_profile(tmp_path)))
         assert result.ok is True
 
@@ -1152,8 +1136,9 @@ class TestProfileUnknownKeysCheck:
 
 class TestProfileKnownKeys:
     def test_from_dict_가_읽는_키가_전부_들어_있다(self) -> None:
-        """KNOWN_KEYS 가 from_dict 와 어긋나면 이 점검이 정상 설정을 오타로
-        보고한다. 키를 더할 때 두 곳을 같이 고치게 한다."""
+        """If KNOWN_KEYS drifts from from_dict, this check reports valid settings as typos; keys must be added in both
+        places.
+        """
         import inspect
         import re as _re
 
@@ -1185,8 +1170,6 @@ class TestChannelSettingsReadableCheck:
         assert "strcit" in result.detail
 
     def test_경고여도_부팅을_막지_않는다(self, tmp_path: Path) -> None:
-        """그 채널은 이미 strict 로 떨어져 돈다. 무관한 채널까지 봇을 내리는
-        것이 이 이슈가 고치려는 것이다."""
         profile = make_profile(tmp_path)
         write_channels(profile, {"C1": {"tool_enforcement": 3}, "C2": {"mode": "helpdesk"}})
         result = ChannelSettingsReadableCheck().run(PreflightContext(profile=profile))

@@ -1,8 +1,3 @@
-"""앱 상태를 스냅샷 출처 계약으로 잇는 어댑터.
-
-원본 `state_snapshot()` 이 전역에서 직접 읽던 값을 실제 부품에서 가져온다.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -57,7 +52,6 @@ class TestApplicationSnapshotSource:
         assert make_source(inflight=inflight).inflight_count() == 1
 
     def test_대기_건수를_큐_상태별_집계에서_읽는다(self) -> None:
-        """완료된 것은 빼고 센다. 그것까지 세면 밀린 일이 있다고 읽힌다."""
         assert make_source().queued_threads() == {"queued": 3}
 
     def test_소켓_이력을_그대로_넘긴다(self) -> None:
@@ -74,14 +68,12 @@ class TestApplicationSnapshotSource:
         ]
 
     def test_레지스트리가_없으면_빈_목록이다(self) -> None:
-        """소켓만 있고 요청을 처리하지 않는 프로세스는 남길 처리 건이 없다."""
         assert make_source().active_events(now=0.0) == []
 
     def test_감시_작업_수를_읽는다(self) -> None:
         assert make_source().watch_job_count() == 4
 
     def test_감시_작업_조회가_실패하면_None_이다(self) -> None:
-        """0 으로 적으면 등록된 것이 없는 것과 구분되지 않는다."""
         assert make_source(watch_jobs=FakeWatchJobs(None)).watch_job_count() is None
 
     def test_종료_여부와_기동_시각을_넘긴다(self) -> None:
@@ -90,9 +82,8 @@ class TestApplicationSnapshotSource:
         assert source.started_at() == 500.0
 
     def test_캐치업_대기는_아직_세지_않는다(self) -> None:
-        """캐치업은 접수 시점에 바로 처리돼 대기 개념이 없다.
-
-        원본에 있던 항목이라 계약에는 남기고 0 으로 둔다. 값을 지어내지 않는다.
+        """Catch-up is handled on receipt, so there is no queue. The field stays in the contract at 0 rather than
+        inventing a value.
         """
         assert make_source().catchup_pending_count() == 0
 

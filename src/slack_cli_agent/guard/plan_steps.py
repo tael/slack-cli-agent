@@ -8,8 +8,8 @@ step as it goes:
 
     <python> plan_steps.py --ledger <path> show
     <python> plan_steps.py --ledger <path> start N
-    <python> plan_steps.py --ledger <path> done N [메모]
-    <python> plan_steps.py --ledger <path> fail N 사유
+    <python> plan_steps.py --ledger <path> done N [note]
+    <python> plan_steps.py --ledger <path> fail N reason
     <python> plan_steps.py --ledger <path> approve
     <python> plan_steps.py --ledger <path> cancel
 
@@ -69,7 +69,6 @@ REPLAN_TIMEOUT_SEC = 30.0
 OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch"})
 APPROVED_FLAG = "--approved"
-#: 브라우저 동작은 browser 스킬 명령으로만 한다.
 #: A library name alone is prose (a memo, a grep pattern, a keyword list);
 #: only its use as code counts: an import, a require, a CLI call, or an API call.
 DIRECT_BROWSER_USE = re.compile(
@@ -226,7 +225,7 @@ def any_approved(ledger: dict[str, Any]) -> bool:
 
 
 def progress_label(ledger: dict[str, Any]) -> str:
-    """"2/5 로그인 버튼 클릭" for the running step, else ""."""
+    """"2/5 <step title>" for the running step, else ""."""
     steps = [s for s in ledger.get("steps") or [] if isinstance(s, dict)]
     for step in steps:
         if step.get("status") == RUNNING:
@@ -398,8 +397,8 @@ def cmd_fail(ledger: dict[str, Any], n: int, reason: str, *, replanner: Any = _c
 def cmd_hold(path: Path, what: str, env: dict[str, str] | os._Environ[str]) -> tuple[int, str]:
     """A one-step approval ledger for a risky click the plan did not foresee.
 
-    --approved 는 승인된 장부 단계가 있어야 통하고, 장부가 없으면 이 명령으로 승인
-    단계를 만든 뒤 답을 끝내 다음 소유자 말에서 승인받는다.
+    --approved only works with an approved ledger step; with no ledger, this command
+    creates the approval step, ends the answer, and the next owner message approves it.
     """
     current = read(path)
     if current is not None and current.get("status") == "active":
@@ -470,9 +469,9 @@ def _is_ledger_command(command: str) -> bool:
     return str(HOOK_SCRIPT) in command or "plan_steps.py" in command
 
 
-#: 이것 없이 낱말만 들어간 grep 같은 조회는 막지 않는다.
+#: Without one of these, a lookup such as grep that merely contains the word is not blocked.
 INTERPRETERS = ("node", "python", "python3", "npx", "deno", "bun", "tsx")
-#: 이 아래 파일은 스킬과 봇 코드다. 고치는 일은 막지 않는다.
+#: Files under these are skill and bot code; editing them is not blocked.
 CODE_HOMES = ("/skills/installed/", "/slack-cli-agent/")
 
 
@@ -488,7 +487,7 @@ def _runs_script(command: str) -> bool:
     return False
 
 
-#: 위험 동작을 하나씩 막는 대신, 장부가 도는 동안은 허용 목록 밖을 막는다.
+#: Instead of blocking dangerous actions one by one, block everything outside the allow list while a ledger is running.
 STEP_BASH_HEADS = frozenset({
     "browser.mjs", "vault.sh", "$B", "$V", "ls", "cat", "head", "tail", "grep", "rg", "wc", "echo",
     "printf", "date", "pwd", "true", "test", "[",
@@ -597,8 +596,8 @@ def _writes_code_file(segment: str) -> bool:
 def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
     """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
-        # 저장과 실행을 나눠 부르면 실행 명령에는 표식이 없다.
-        # ``2>&1`` 과 ``/dev/null`` 은 파일을 남기지 않는다.
+        # # When saving and running are called separately, the run command carries no marker.
+        # # ``2>&1`` and ``/dev/null`` leave no file.
         # Heredoc bodies and comments are not segments, so cut the data-only
         # segments out of the raw text instead of rebuilding it.
         kept = []
@@ -650,7 +649,6 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
     command = str(tool_input.get("command") or "") if tool == "Bash" else ""
     if command and _is_ledger_command(command):
         return "", "", ""
-    # 직접 조작 차단은 장부 상태와 무관하게 건다.
     browser_match = _direct_browser_match(tool, tool_input, command)
     if browser_match is not None:
         return (
@@ -673,7 +671,7 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
             "approve 를 기록하고 진행한다. 지금은 멈추고 승인을 구한다"
         ), "approved_without_approval", APPROVED_FLAG
     turn = (env.get("TURN_ID") or "").strip()
-    # 승인을 기다리는 동안 들어온 다른 요청 턴은 막지 않는다.
+    # # Other request turns that arrive while approval is pending are not blocked.
     running = not turn or turn in (ledger.get("turn"), ledger.get("approved_turn"))
     if running and tool not in READ_TOOLS and not _step_tool_ok(tool, tool_input, command):
         return (
@@ -684,7 +682,6 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
     if step is None or tool in READ_TOOLS:
         return "", "", ""
     if (env.get("TURN_ID") or "").strip() and env.get("TURN_ID") != ledger.get("turn"):
-        # 승인 기록이 먼저다.
         if tool == "Agent" and tool_input.get("subagent_type") == "executor":
             return (
                 f"{step['n']}단계 '{step['do']}' 의 승인이 아직 장부에 없다. 소유자의 이번 말이 승인이면 "

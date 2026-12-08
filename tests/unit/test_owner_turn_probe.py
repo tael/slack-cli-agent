@@ -1,4 +1,4 @@
-"""tools/owner-turn-probe.py — --set 으로 프로필 settings 를 이번 실행에만 덮어쓴다."""
+"""tools/owner-turn-probe.py: --set overrides profile settings for this run only."""
 
 from __future__ import annotations
 

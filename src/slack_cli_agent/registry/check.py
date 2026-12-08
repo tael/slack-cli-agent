@@ -1,8 +1,7 @@
-"""레지스트리를 한 차례 점검한다. 소스마다 health 를 돌리고 workflow 로드 결과를 함께 낸다.
+"""Check the registry once: run health for each source and report the workflow load results alongside.
 
-루트 디렉터리 구조: `<root>/sources/<이름>/SOURCE.md`, `<root>/workflows/<id>/WORKFLOW.md`.
-`workflows/` 가 없으면 소스만 점검한다.
-실패(fail)나 거부(reject)가 하나라도 있으면 종료코드 1. skip 은 실패가 아니다.
+Root layout: `<root>/sources/<name>/SOURCE.md`, `<root>/workflows/<id>/WORKFLOW.md`. Without `workflows/`, only
+sources are checked. Exit code 1 if any fail or reject exists; skip is not a failure.
 """
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-"""사내 도메인 지식 적재 — 프로필 domain_file 배선과 적재 조건."""
 
 from __future__ import annotations
 
@@ -30,7 +29,6 @@ class Test도메인적재조건:
         assert _domain_applies(home / "bot" / "chat", home) is False
 
     def test_홈_밖_workdir면_적재한다(self) -> None:
-        """실제 리포에서 일할 때만 사내 도메인 사실을 붙인다 — 원본과 같은 축."""
         assert _domain_applies(Path("/srv/repo"), Path("/Users/x")) is True
 
 

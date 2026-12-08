@@ -11,7 +11,7 @@ from slack_cli_agent.guard.pretool import turn_budget
 
 class TestTurnBudget:
     def test_마감_임박에_긴_timeout_은_거부한다(self) -> None:
-        mono_deadline = time.monotonic() + 30  # 여유(60초)를 빼면 이미 마이너스
+        mono_deadline = time.monotonic() + 30
         payload = {
             "tool_name": "Bash",
             "session_id": "s1",
@@ -27,7 +27,7 @@ class TestTurnBudget:
         assert hook_out["permissionDecision"] == "deny"
 
     def test_남은_시간이_하한_이상이면_timeout_을_줄여_통과한다(self) -> None:
-        mono_deadline = time.monotonic() + 160  # 여유 60초를 빼면 약 100초
+        mono_deadline = time.monotonic() + 160
         payload = {
             "tool_name": "Bash",
             "session_id": "s1",
@@ -46,7 +46,7 @@ class TestTurnBudget:
         assert "run_in_background" in hook_out["additionalContext"]
 
     def test_timeout_미지정_기본값도_남은_시간으로_줄인다(self) -> None:
-        mono_deadline = time.monotonic() + 100  # 여유를 빼면 약 40초 < 기본 120초
+        mono_deadline = time.monotonic() + 100
         payload = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "ls"}}
         result, _ = run_hook(
             turn_budget.HOOK_SCRIPT, payload, {"TURN_DEADLINE_MONO": str(mono_deadline)}
@@ -55,7 +55,7 @@ class TestTurnBudget:
         assert 30_000 <= result["hookSpecificOutput"]["updatedInput"]["timeout"] <= 40_000
 
     def test_남은_시간이_하한_미만이면_거부한다(self) -> None:
-        mono_deadline = time.monotonic() + 80  # 여유를 빼면 약 20초 < 하한 30초
+        mono_deadline = time.monotonic() + 80
         payload = {
             "tool_name": "Bash",
             "session_id": "s1",
@@ -107,7 +107,6 @@ class TestTurnBudget:
         payload = {
             "tool_name": "Bash",
             "session_id": "s1",
-            # timeout 을 안 주면 기본 120초로 본다 - 그래도 10000초 마감엔 넉넉하다
             "tool_input": {"command": "ls"},
         }
         result, proc = run_hook(

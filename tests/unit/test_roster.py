@@ -1,8 +1,3 @@
-"""RosterBuilder, RosterSection 시험.
-
-Pins the expected behaviour. All person examples are fictional (alice.kim, bob.lee, ...).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -15,7 +10,6 @@ from slack_cli_agent.slack.roster import RosterBuilder
 
 
 class _FakeSlackClient:
-    """`users_list` 를 커서 페이지네이션으로 흉내낸다."""
 
     def __init__(self, pages: list[dict[str, Any]] | None = None, error: Exception | None = None) -> None:
         self._pages = pages or []
@@ -305,7 +299,6 @@ class TestRosterSection:
         rendered = section.render(self._ctx())
 
         assert str(roster_path) in rendered
-        # 내용 전체를 프롬프트에 싣지 않는다. 표 헤더가 그대로 들어가면 안 된다.
         assert "계정 핸들 | 이름 | 상태" not in rendered
 
 
@@ -323,7 +316,6 @@ class Test핸들패턴을설정으로받는다:
         assert "alice" in (tmp_path / "roster.md").read_text(encoding="utf-8")
 
     def test_잘못된_패턴이면_명부를_만들지_않는다(self, tmp_path: Path, caplog) -> None:
-        """조용히 기본값으로 돌아가면 설정한 대로 걸러졌다고 읽게 된다."""
         client = _FakeSlackClient(pages=[_page([_member()])])
         with caplog.at_level(logging.WARNING):
             builder = RosterBuilder(client, tmp_path / "roster.md", handle_pattern="[")

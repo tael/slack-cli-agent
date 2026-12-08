@@ -28,7 +28,7 @@ def test_상시스킬_기본값은_없음() -> None:
 
 
 def test_넓은_Skill이_켜지면_개별_grant는_생략된다() -> None:
-    # 넓은 Skill 이 모든 이름을 포함하므로 중복 grant 를 붙이지 않는다.
+    # The broad Skill grant already covers every name, so no duplicate grant is added.
     policy = ToolPolicy(base_tools=("Read",), always_skills=("metabase",))
     tools = policy.tool_list_for(_GEN, skills_enabled=True)
     assert "Skill" in tools
@@ -36,7 +36,7 @@ def test_넓은_Skill이_켜지면_개별_grant는_생략된다() -> None:
 
 
 def test_읽기전용_턴에는_상시스킬도_빠진다() -> None:
-    # 읽기 전용 턴(감시 점검 등)은 스킬을 일절 받지 않는다.
+    # A read-only turn (watch checks etc.) gets no skills at all.
     policy = ToolPolicy(base_tools=("Read",), always_skills=("metabase",))
     tools = policy.tool_list_for(_GEN, readonly=True)
     assert all("Skill" not in t for t in tools)

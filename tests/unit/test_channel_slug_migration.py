@@ -122,8 +122,6 @@ class Test응답_아카이브_이동:
 
 
 class Test등록부가_이사를_부른다:
-    """`ChannelRegistry` 가 슬러그 변화를 감지해 이사를 부른다. 관리 명령·웹
-    콘솔·손편집이 전부 이 한 곳을 지난다."""
 
     @pytest.fixture
     def 설정파일(self, tmp_path):
@@ -168,8 +166,6 @@ class Test등록부가_이사를_부른다:
         assert (learned / "C1.md").exists()
 
     def test_손으로_고친_등록도_다시_읽을_때_옮겨진다(self, 상태, 이사, 설정파일) -> None:
-        """등록부는 mtime 이 바뀌면 다시 읽는다. 사람이 파일을 직접 고쳐
-        등록해도 그 경로를 지난다."""
         _, learned, _ = 상태
         (learned / "C1.md").write_text("배운 것", encoding="utf-8")
         self._기록(설정파일, {})
@@ -183,8 +179,6 @@ class Test등록부가_이사를_부른다:
         assert (learned / "테스트.md").exists()
 
     def test_새_프로세스는_남아_있던_채널ID_파일을_거둔다(self, 상태, 이사, 설정파일) -> None:
-        """봇이 꺼진 사이에 등록됐으면 변화를 못 본다. 처음 읽을 때 등록된
-        채널마다 채널 ID 자리를 확인한다 - rei 가 이 상태였다."""
         _, learned, _ = 상태
         (learned / "C0EXAMPLE01.md").write_text("배운 것", encoding="utf-8")
         self._기록(설정파일, {"C0EXAMPLE01": {"name": "테스트"}})
@@ -207,7 +201,6 @@ class Test등록부가_이사를_부른다:
         assert 불린것 == []
 
     def test_DM_은_설정이_생겨도_옮기지_않는다(self, 설정파일) -> None:
-        """DM 슬러그는 등록 여부와 무관하게 `dm` 이다."""
         불린것: list[tuple[str, str]] = []
         self._기록(설정파일, {})
         registry = ChannelRegistry(설정파일, on_slug_change=lambda old, new: 불린것.append((old, new)))
@@ -279,7 +272,6 @@ class Test두_프로세스_경합:
     def test_옮기는_중_원본_디렉터리가_사라져도_예외가_나가지_않는다(
         self, 상태, 이사, monkeypatch
     ) -> None:
-        """다른 프로세스가 같은 이사를 먼저 끝내면 `iterdir` 이 깨진다."""
         _, _, responses = 상태
         (responses / "C1").mkdir()
         (responses / "C1" / "2026-09-20.md").write_text("응답", encoding="utf-8")
@@ -354,7 +346,6 @@ class Test이사_실패는_다시_시도된다:
     def test_실패한_이사가_끝나면_더는_부르지_않는다(
         self, 상태, 설정파일, tmp_path, monkeypatch
     ) -> None:
-        """락을 쥔 다른 프로세스 때문에 못 옮긴 뒤, 락이 풀리면 옮긴다."""
         monkeypatch.setattr(channel_module, "SLUG_RETRY_INTERVAL_SEC", 0.0)
         knowledge, learned, responses = 상태
         (learned / "C1.md").write_text("배운 것", encoding="utf-8")
@@ -451,7 +442,6 @@ class Test재시도_간격:
         assert 시도 == [("C1", "테스트"), ("C2", "둘")]
 
     def test_슬러그가_다시_바뀌면_간격을_기다리지_않는다(self, 설정파일) -> None:
-        """이름이 또 바뀐 것은 앞선 실패와 다른 사건이다."""
         시도: list[tuple[str, str]] = []
         self._기록(설정파일, {})
         registry = ChannelRegistry(설정파일, on_slug_change=self._늘_실패하는_콜백(시도))

@@ -1,7 +1,7 @@
-"""지식 문서를 늘 실리는 것과 요청 낱말로 고른 것으로 나눈다 (S4 2회차).
+"""Split knowledge docs into always-loaded ones and ones selected by request words.
 
-요청 낱말로 고른 문서가 시스템 프롬프트 앞쪽에 있으면 같은 채널이라도
-요청마다 앞부분이 달라져 프롬프트 캐시를 다시 쓴다.
+Request-selected docs early in the system prompt make the prefix differ per request even in one
+channel, which defeats the prompt cache.
 """
 
 from __future__ import annotations

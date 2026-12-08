@@ -41,8 +41,6 @@ class TestTakeRecipientTag:
         assert recipient is None
 
     def test_문장_중간의_언급은_표식으로_안_본다(self) -> None:
-        """줄 끝(또는 뒤따르는 다른 표식)까지 와야 표식이다 -- 규약을
-        설명하는 문장은 지워지면 안 된다."""
         text, recipient = take_recipient_tag("[[RECIPIENT:OWNER]] 표식은 이렇게 쓴다.")
         assert recipient is None
         assert text == "[[RECIPIENT:OWNER]] 표식은 이렇게 쓴다."
@@ -64,7 +62,6 @@ class TestTakeRecipientTag:
 
 
 class TestResolveRecipient:
-    """엔진이 게시 전 호출할 상위 함수 -- 미표식 차단은 플래그 뒤에 있다."""
 
     def test_기본값은_차단하지_않는다(self) -> None:
         resolution = resolve_recipient("표식 없는 답변입니다")

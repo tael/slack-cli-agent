@@ -1,8 +1,8 @@
-"""답변 사후 점검이 밖에 기대는 계약들.
+"""Contracts that the post-answer review depends on from outside.
 
-Protocol 이 `runtime_checkable` 이어야 구현이 계약을 만족하는지 시험으로
-확인할 수 있다. 그렇지 않으면 `isinstance` 가 TypeError 를 내서, 조립 계층이
-계약을 어긴 객체를 넣어도 실행 시점까지 드러나지 않는다.
+Protocols must be runtime_checkable so tests can verify an implementation satisfies the contract.
+Otherwise isinstance raises TypeError, and an object that breaks the contract is not noticed
+until run time.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ class 표식:
 
 
 class 표식절반:
-    """`clear_processing` 이 없다. 처리 중 표식을 달기만 하고 못 지우는 구현이다."""
+    """Lacks `clear_processing`: can set the in-progress marker but never clear it."""
 
     def mark_processing(self, channel: str, ts: str) -> None:
         return None
@@ -73,6 +73,5 @@ class Test계약을_시험으로_확인할_수_있다:
         assert not isinstance(표식절반(), ReactionPort)
 
     def test_나머지_계약도_확인할_수_있다(self) -> None:
-        """`isinstance` 가 TypeError 를 내지 않는 것 자체가 확인 대상이다."""
         for protocol in (TranscriptPort, AnswerRecordFinderPort, PermalinkPort, PublisherPort):
             assert not isinstance(object(), protocol)

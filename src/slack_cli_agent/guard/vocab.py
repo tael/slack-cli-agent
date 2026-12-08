@@ -10,13 +10,11 @@ import re
 IDENT = r"[A-Za-z][A-Za-z0-9]*(?:[_.\-][A-Za-z0-9]+)+"
 IDENT_RE = re.compile(IDENT)
 
-#: The trailing group must end on a digit, not a comma: "48291," in
-#: "건수는 48291, 원인은..." must not take the comma, or it stops matching the
-#: same number's bare form elsewhere.
+#: The trailing group must end on a digit, not a comma: a number followed by a comma in running text
+#: must not take the comma, or it stops matching the same number's bare form elsewhere.
 NUMBER_RE = re.compile(r"(?<![\w.])\d(?:[\d,]*\d)?(?:\.\d+)?")
 
 CHECK_VERBS = "확인|조회|검증|점검|비교|대조|측정"
-#: "확인 필요", "조회가 필요": a check named as still to be done.
 CHECK_NEEDED = rf"(?:{CHECK_VERBS})(?:이|가)?\s?필요"
 CHECK_NEEDED_RE = re.compile(CHECK_NEEDED)
 

@@ -1,4 +1,3 @@
-"""영속 작업 큐. 원본의 인메모리 대기줄과 복구 로직을 대체한다."""
 
 from __future__ import annotations
 
@@ -29,7 +28,6 @@ def queue(database) -> SqliteJobQueue:
 
 
 def claim(queue: SqliteJobQueue, worker: str) -> Job:
-    """claim_next 가 None 을 내면 그 자리에서 실패시킨다."""
     job = queue.claim_next(worker)
     assert job is not None
     return job
@@ -165,7 +163,7 @@ class TestClaimRepresentative:
         running, _ = queue.claim_next_representative("w1")
         assert running is not None
 
-        # 대표가 매장하며 큐를 비웠으므로 같은 스레드에 더 돌 것이 없다
+        # The representative emptied the queue, so no more work is left on this thread.
         assert queue.claim_next_representative("w2") == (None, [])
 
     def test_매장된_건은_맥락이_그대로_복원된다(self, queue: SqliteJobQueue) -> None:
@@ -180,8 +178,8 @@ class TestClaimRepresentative:
 
 
 class TestBlockedOnThread:
-    """`claim_next` 가 같은 thread_ts 를 직렬화하므로, 그 스레드에 미완료 작업이
-    하나라도 더 있으면 이 작업은 바로 시작하지 못한다."""
+    """`claim_next` serializes per thread_ts, so this job cannot start right away if
+    the thread has any other unfinished job."""
 
     def test_자기_혼자면_막히지_않는다(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
@@ -215,7 +213,7 @@ class TestBlockedOnThread:
 class TestPersistence:
     def test_재기동해도_대기_작업이_남는다(self, database) -> None:
         SqliteJobQueue(database).enqueue(ctx("1.1"))
-        # 같은 DB 파일을 다시 여는 것이 프로세스 재기동에 대응한다
+        # Reopening the same DB file stands in for a process restart.
         assert [j.context.ts for j in SqliteJobQueue(database).pending()] == ["1.1"]
 
     def test_실행_중_되돌리면_다시_나온다(self, queue: SqliteJobQueue) -> None:
@@ -275,7 +273,7 @@ class TestReclaim:
         )
 
         assert result.total == 0
-        # 아직 RUNNING 이라 같은 스레드의 다음 claim 도 열리지 않는다.
+        # Still RUNNING, so the next claim on the same thread stays closed.
         assert queue.claim_next("w2") is None
 
     def test_붙들지_않은_작업은_그대로_되돌린다(self, queue: SqliteJobQueue) -> None:
@@ -292,8 +290,8 @@ class TestReclaim:
 
 
 class Test소유권검증:
-    """회수된 작업은 다음 claim 이 새 시도를 연다. 그 사이 옛 워커가 돌아와
-    결과를 쓰면 지금 도는 시도의 상태를 덮는다."""
+    """A reclaimed job gets a new attempt on the next claim. If the old worker returns
+    meanwhile and writes a result, it overwrites the live attempt's state."""
 
     def test_회수된_뒤_옛_워커의_완료는_안_먹힌다(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
@@ -303,7 +301,7 @@ class Test소유권검증:
 
         queue.complete(옛시도.id, True, "", lease=옛시도.lease)
 
-        # 완료로 굳었으면 회수 대상에서 빠진다. 아직 도는 중이어야 한다.
+        # A job that already finished is excluded from reclaim, so it has to be still running.
         assert queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9).total == 1
         assert 새시도.attempts != 옛시도.attempts
 
@@ -318,7 +316,7 @@ class Test소유권검증:
     def test_회수된_뒤_옛_워커의_박동은_정체_판정을_늦추지_못한다(
         self, database: Database
     ) -> None:
-        """시계를 직접 쥔다. 옛 박동이 먹히면 판정 시점이 그만큼 밀린다."""
+        """Holds the clock directly. If an old heartbeat counts, the judgment time slips by that much."""
         시각 = [1000.0]
         queue = SqliteJobQueue(database, now=lambda: 시각[0])
         queue.enqueue(ctx("1.1"))
@@ -334,8 +332,8 @@ class Test소유권검증:
 
 
     def test_회수된_뒤_옛_워커의_되돌리기는_안_먹힌다(self, queue: SqliteJobQueue) -> None:
-        """종료 중인 옛 워커가 지금 도는 시도를 대기로 되돌리면, 또 다른
-        워커가 같은 요청을 겹쳐 집는다."""
+        """If an old worker that is shutting down returns the live attempt to waiting,
+        another worker picks up the same request twice."""
         queue.enqueue(ctx("1.1"))
         옛시도 = claim(queue, "죽은워커")
         queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9)
@@ -354,7 +352,6 @@ class Test소유권검증:
         assert queue.claim_next("w2") is not None
 
     def test_안_먹힌_완료는_거짓을_돌려준다(self, queue: SqliteJobQueue) -> None:
-        """워커가 이 값을 보고 슬랙 표식을 달지 말지 정한다."""
         queue.enqueue(ctx("1.1"))
         옛시도 = claim(queue, "죽은워커")
         queue.reclaim_stale(deadline=time.time() + 1, max_attempts=9)
@@ -367,8 +364,8 @@ class Test소유권검증:
     def test_행을_비운_뒤_id가_재사용돼도_옛_결과가_안_먹힌다(
         self, queue: SqliteJobQueue
     ) -> None:
-        """jobs.id 는 rowid 라 지운 뒤 다시 쓰인다. 시도 번호도 0부터라
-        (id, 시도) 만으로는 다른 작업을 같은 작업으로 본다."""
+        """jobs.id is a rowid and is reused after deletion. Attempt numbers also restart at
+        0, so (id, attempt) alone would treat a different job as the same one."""
         queue.enqueue(ctx("1.1"))
         옛작업 = claim(queue, "오래된워커")
         queue.complete(옛작업.id, True, "", lease=옛작업.lease)
@@ -384,7 +381,6 @@ class Test소유권검증:
 
 @dataclass
 class FakeQueue:
-    """호출 인자만 기록하는 대역. Protocol 경계 덕에 DB 없이 검증한다."""
 
     calls: list[tuple[float, int]] = field(default_factory=list)
     excluded: list[tuple[int, ...]] = field(default_factory=list)
@@ -426,14 +422,14 @@ class TestWorkerHeartbeat:
 
 
 class Test실패건재등록:
-    """실패로 끝난 건을 다시 등록할 수 있는가.
+    """Can a failed entry be registered again?
 
-    `UNIQUE(channel, message_ts)` 와 `INSERT OR IGNORE` 때문에, 실패한 행이
-    그 키를 계속 차지한다. 캐치업이 미응답 멘션을 찾아내도 재등록이 조용히
-    무시돼 그 요청은 영영 처리되지 않는다.
+    Because of `UNIQUE(channel, message_ts)` and `INSERT OR IGNORE`, a failed row keeps
+    holding the key. Even if catch-up finds an unanswered mention, re-registration is
+    silently ignored and the request is never handled.
 
-    완료된 건은 반대다. 다시 등록하면 같은 답이 두 번 나간다 — 그 차단은
-    그대로 둔다.
+    Completed entries are the opposite: re-registering would send the same answer
+    twice, so that block stays.
     """
 
     def test_실패한건은_다시_등록된다(self, database) -> None:
@@ -447,7 +443,7 @@ class Test실패건재등록:
         assert [j.context.ts for j in queue.pending()] == ["1.0"]
 
     def test_재등록해도_실패기록은_지워진다(self, database) -> None:
-        """앞 회차의 실패 사유가 남아 있으면 지금 상태를 잘못 읽는다."""
+        """A leftover failure reason from an earlier round misleads the current state."""
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))
         job = queue.claim_next("w")
@@ -467,7 +463,7 @@ class Test실패건재등록:
         assert queue.pending() == []
 
     def test_시도상한을_넘긴건은_다시_등록되지_않는다(self, database) -> None:
-        """같은 요청이 계속 실패하는데 캐치업이 매번 되살리면 끝나지 않는다."""
+        """If the same request keeps failing and catch-up revives it every time, it never ends."""
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))
         for _ in range(3):
@@ -484,7 +480,7 @@ class Test실패건재등록:
         assert len(queue.pending()) == 1
 
     def test_실행중인_같은건은_그대로_무시된다(self, database) -> None:
-        """처리 중인 건을 대기로 되돌리면 같은 답이 두 번 나간다."""
+        """Returning an in-progress entry to waiting would send the same answer twice."""
         queue = SqliteJobQueue(database)
         queue.enqueue(ctx("1.0"))
         queue.claim_next("w")

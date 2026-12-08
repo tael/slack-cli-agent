@@ -91,7 +91,6 @@ class Test명부:
         assert "지났다" in str(row["reason"])
 
     def test_한_봇의_프로필이_깨져도_나머지를_낸다(self, tmp_path: Path) -> None:
-        """봇 하나가 고장 나서 콘솔 전체가 빈 화면이 되면 안 된다."""
         base = tmp_path / "profiles"
         write_profile(base, "rei", tmp_path / "r")
         (base / "asuka.json").write_text("{ 깨진 JSON", encoding="utf-8")
@@ -100,5 +99,5 @@ class Test명부:
 
         assert [r["name"] for r in rows] == ["asuka", "rei"]
         assert rows[0]["available"] is False
-        assert rows[1]["available"] is False  # 스냅샷이 없다
+        assert rows[1]["available"] is False
         assert "프로필을 읽지 못했다" in str(rows[0]["reason"])

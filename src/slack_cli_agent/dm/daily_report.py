@@ -2,7 +2,7 @@
 
 Once a day at or after `run_hour` KST, yesterday's dm_ audit rows go to a
 tool-less turn, and its reading goes to the owner's DM. No rows sends a
-"기록 없음" line; a failed turn sends the failure with the row count, so a
+a no-records line; a failed turn sends the failure with the row count, so a
 silent day and a broken report never look the same.
 
 The day is marked done right before the turn runs, so a turn that hangs or

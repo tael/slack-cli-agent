@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""새 봇을 만들 때 넣을 값의 후보를 지금 환경에서 찾는다.
+"""Find candidate values for a new bot in the current environment.
 
-워크스페이스·소유자·문제 채널은 조직 고유값이라 스크립트가 기본값으로 가지면
-안 된다. 대신 이미 있는 것에서 후보를 찾아 보여주고, 사람이 고른 값을 명령에
-실어 넘긴다. 추론한 값을 그대로 쓰지 않고 한 번 보여주는 것이 요점이다.
+Workspace, owner and problem channel are org-specific, so the script must not hold them as defaults. It finds
+candidates from what already exists, shows them, and the person passes the chosen values on the command. The point is
+to show inferred values once instead of using them as is.
 
-    tools/detect-defaults.py [프로필디렉터리]
+    tools/detect-defaults.py [profiles-dir]
 """
 
 from __future__ import annotations
@@ -19,14 +19,12 @@ EXAMPLE_SUFFIX = ".example.json"
 
 
 def workspaces(config_dir: Path) -> list[str]:
-    """설정 토큰이 있는 워크스페이스. 앱을 만들 수 있는 곳이 여기뿐이다."""
     if not config_dir.is_dir():
         return []
     return sorted(p.stem for p in config_dir.glob("*.access"))
 
 
 def from_profiles(profiles_dir: Path) -> dict[str, dict[str, list[str]]]:
-    """이미 있는 봇이 쓰는 소유자와 문제 채널을 값별로 모은다."""
     owners: dict[str, list[str]] = {}
     channels: dict[str, list[str]] = {}
     if profiles_dir.is_dir():

@@ -1,4 +1,4 @@
-"""N5: 계획 주입에 기대 결과·가정·확인 기준 포함(SCA_PLAN_INTAKE_INJECT)."""
+"""Plan injection includes expected result, assumptions and acceptance criteria (SCA_PLAN_INTAKE_INJECT)."""
 
 from __future__ import annotations
 

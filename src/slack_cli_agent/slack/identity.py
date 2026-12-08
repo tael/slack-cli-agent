@@ -37,7 +37,7 @@ class BotIdentity(ABC):
     @property
     @abstractmethod
     def team_id(self) -> str:
-        """이 봇이 붙은 워크스페이스. chat.startStream 이 수신자 팀으로 요구한다."""
+        """The workspace this bot is installed in. chat.startStream requires it as the recipient team."""
 
     @property
     @abstractmethod

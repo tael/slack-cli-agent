@@ -29,7 +29,7 @@ def varint(value: int) -> bytes:
 
 
 def metadata_with_ts(ts: int) -> bytes:
-    """실제 파일과 같은 모양 - field 1 이 protobuf Timestamp 하위 메시지다."""
+    """Same shape as the real file: field 1 is a protobuf Timestamp submessage."""
     inner = b"\x08" + varint(ts)
     return b"\x0a" + varint(len(inner)) + inner
 
@@ -44,7 +44,7 @@ def field(number: int, body: bytes) -> bytes:
 
 
 def tool_payload(call_id: str, tool: str) -> bytes:
-    """실제 파일의 중첩 - step_payload 5 -> 4 안에 call id(1)와 이름(2)이 있다."""
+    """Nesting as in the real file: step_payload 5 -> 4 holds the call id (1) and name (2)."""
     call = field(1, call_id.encode()) + field(2, tool.encode())
     return field(5, field(1, b"\x08\x01") + field(4, call))
 
@@ -75,7 +75,7 @@ class Test제미나이_기록을_읽는다:
         assert [event.ts for event in events] == [1789754523.0, 1789754530.0]
 
     def test_초_아래_자리까지_읽는다(self) -> None:
-        """초로 자르면 구간 합이 총 구간을 넘어 비중이 100퍼센트를 넘는다."""
+        """Truncating to seconds makes the span sum exceed the total span, pushing a share past 100 percent."""
         from slack_cli_agent.engine.transcript import _gemini_step_ts
 
         assert _gemini_step_ts(metadata_with_precise_ts(1789754523, 140929000)) == 1789754523.140929
@@ -109,7 +109,7 @@ class Test제미나이_기록을_읽는다:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).read("없는세션") == []
 
     def test_시각을_못_읽은_step_은_버린다(self, tmp_path: Path) -> None:
-        """형식이 바뀌면 여기로 온다. 예외를 내면 이미 끝난 요청 처리가 망가진다."""
+        """An unreadable format lands here. Raising would break handling of a request that already finished."""
         write_db(tmp_path, "S1", [
             (0, USER_STEP, b"\xff\xff", b""),
             (1, MODEL_STEP, metadata_with_ts(1789754530), b""),
@@ -119,7 +119,7 @@ class Test제미나이_기록을_읽는다:
         assert [event.ts for event in events] == [1789754530.0]
 
     def test_읽은_것보다_버린_것이_많으면_경고를_낸다(self, tmp_path: Path, caplog) -> None:
-        """조용히 빈 목록이 되면 지금과 같아지고 아무도 모른다(코덱스 지적)."""
+        """A silent empty list would look the same as today and nobody would notice."""
         write_db(tmp_path, "S1", [
             (0, USER_STEP, b"\xff\xff", b""),
             (1, MODEL_STEP, b"\xff\xff", b""),
@@ -139,8 +139,9 @@ class Test제미나이_기록을_읽는다:
 
 
 class Test도구_시간을_가를_수_없다고_알린다:
-    """제미나이 기록은 도구 호출과 결과가 한 step 이라 그 둘을 못 가른다.
-    가를 수 있는 척하면 보고가 "도구 실행 0.0초" 라는 거짓을 낸다."""
+    """A Gemini transcript has tool call and result in one step, so they cannot be
+    separated. Pretending otherwise makes the report claim 0.0 seconds of tool time.
+    """
 
     def test_제미나이_리더는_도구_시간을_못_가른다(self, tmp_path: Path) -> None:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).splits_tool_time is False
@@ -163,8 +164,9 @@ class Test도구_시간을_가를_수_없다고_알린다:
 
 
 class Test레지스트리에_붙어_있다:
-    """리더를 만들어도 레지스트리에 안 붙이면 NullTranscriptReader 로 가서
-    붙기 전과 똑같아진다. 단위 시험은 그것을 안 본다."""
+    """A reader that is built but not attached to the registry falls back to
+    NullTranscriptReader and behaves as before; unit tests do not see that.
+    """
 
     def test_gemini_이름으로_제미나이_리더가_나온다(self, tmp_path: Path) -> None:
         from slack_cli_agent.engine.transcript import TranscriptReaderRegistry
@@ -180,12 +182,14 @@ class Test레지스트리에_붙어_있다:
 
 
 class Test방어적으로_읽는다:
-    """형식은 CLI 내부 구조다. 어긋난 바이트에 예외를 내면 이미 끝난 요청의
-    보고가 통째로 날아간다(코덱스 지적)."""
+    """The format is CLI-internal. Raising on malformed bytes would lose the whole
+    report of a request that already finished.
+    """
 
     def test_시각_앞에_모르는_필드가_있어도_읽는다(self, tmp_path: Path) -> None:
-        """protobuf 는 필드 순서를 보장하지 않는다. 머리 바이트만 보면 판이
-        올라가 필드가 하나 붙는 순간 전부 버린다."""
+        """protobuf does not guarantee field order. Checking only the head bytes would drop
+        everything the moment one field is added.
+        """
         meta = field(9, b"\x01\x02") + metadata_with_ts(1789754523)
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
 
@@ -194,7 +198,7 @@ class Test방어적으로_읽는다:
         assert [event.ts for event in events] == [1789754523.0]
 
     def test_길이가_남은_바이트보다_크면_버린다(self, tmp_path: Path) -> None:
-        """잘린 값을 온전한 것으로 읽으면 없는 내용을 지어낸다."""
+        """Reading a truncated value as whole would invent content."""
         meta = b"\x0a\x40" + b"\x08\x01"
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
 
@@ -207,7 +211,7 @@ class Test방어적으로_읽는다:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).read("S1") == []
 
     def test_varint_이_지나치게_길면_버린다(self, tmp_path: Path) -> None:
-        """길이 상한이 없으면 깨진 바이트가 터무니없는 수로 읽힌다."""
+        """Without a length cap, broken bytes read as an absurd number."""
         inner = b"\x08" + b"\xff" * 12 + b"\x01"
         meta = b"\x0a" + varint(len(inner)) + inner
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
@@ -215,7 +219,7 @@ class Test방어적으로_읽는다:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).read("S1") == []
 
     def test_고정폭_필드를_건너뛴다(self, tmp_path: Path) -> None:
-        """wire type 5(4바이트)와 1(8바이트)을 잘못 건너뛰면 뒤 필드가 밀린다."""
+        """Skipping wire type 5 (4 bytes) or 1 (8 bytes) wrongly shifts the following fields."""
         meta = b"\x0d\x01\x02\x03\x04" + b"\x11" + b"\x00" * 8 + metadata_with_ts(1789754530)
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
 
@@ -225,7 +229,7 @@ class Test방어적으로_읽는다:
 
 
     def test_64비트를_넘는_varint_를_버린다(self, tmp_path: Path) -> None:
-        """10바이트여도 마지막 바이트가 0x01 을 넘으면 64비트를 넘는다."""
+        """Even at 10 bytes, a last byte above 0x01 overflows 64 bits."""
         inner = b"\x08" + b"\x81" * 9 + b"\x02"
         meta = b"\x0a" + varint(len(inner)) + inner
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
@@ -233,7 +237,7 @@ class Test방어적으로_읽는다:
         assert GeminiTranscriptReader(tmp_path / "일", home=tmp_path).read("S1") == []
 
     def test_epoch_0_도_시각으로_본다(self, tmp_path: Path) -> None:
-        """0 을 없는 값으로 보면 1970-01-01 의 기록이 통째로 사라진다."""
+        """Treating 0 as missing would drop every 1970-01-01 record."""
         write_db(tmp_path, "S1", [
             (0, USER_STEP, metadata_with_ts(0), b""),
             (1, MODEL_STEP, metadata_with_ts(10), b""),
@@ -243,7 +247,7 @@ class Test방어적으로_읽는다:
         assert [event.ts for event in events] == [0.0, 10.0]
 
     def test_음수_시각을_부호_있는_값으로_읽는다(self, tmp_path: Path) -> None:
-        """Timestamp.seconds 는 int64 다. 부호를 안 풀면 1970 이전이 먼 미래가 된다."""
+        """Timestamp.seconds is int64; without sign handling, pre-1970 becomes the far future."""
         inner = b"\x08" + varint((1 << 64) - 1)
         meta = b"\x0a" + varint(len(inner)) + inner
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
@@ -253,8 +257,9 @@ class Test방어적으로_읽는다:
         assert [event.ts for event in events] == [-1.0]
 
     def test_그룹이_앞에_있으면_그_뒤를_안_읽는다(self, tmp_path: Path) -> None:
-        """deprecated 그룹은 CLI 가 안 쓴다. 만나면 멈추는 것이 지금 선택이고,
-        추측으로 건너뛰어 엉뚱한 필드를 읽는 것보다 낫다."""
+        """The CLI does not use deprecated groups. Stopping at one is the current choice,
+        better than guessing a skip and reading a wrong field.
+        """
         meta = b"\x0b" + metadata_with_ts(1789754530)
         write_db(tmp_path, "S1", [(0, USER_STEP, meta, b"")])
 
@@ -262,8 +267,9 @@ class Test방어적으로_읽는다:
 
 
 class Test실제_바이트로_고정한다:
-    """조립한 모형만 쓰면 CLI 형식이 바뀌어도 시험이 안 깨진다(코덱스 지적).
-    실물에서 뜬 바이트를 넣어 형식 변경이 시험으로 드러나게 한다."""
+    """A hand-built model alone would not fail when the CLI format changes; real
+    captured bytes make a format change show up in the tests.
+    """
 
     def _raw(self, name: str) -> bytes:
         return (Path(__file__).parent.parent / "fixtures" / "gemini" / name).read_bytes()
@@ -276,8 +282,7 @@ class Test실제_바이트로_고정한다:
         ])
         events = GeminiTranscriptReader(tmp_path / "일", home=tmp_path).read("S1")
 
-        # nanos 를 버리면 세 step 이 모두 초 경계로 붙어 구간이 최대 1초씩
-        # 어긋난다.
+        # Dropping nanos would put all three steps on second boundaries and skew spans by up to 1 second each.
         assert [event.ts for event in events] == [
             1789754523.140929, 1789754523.203539, 1789754525.885261,
         ]

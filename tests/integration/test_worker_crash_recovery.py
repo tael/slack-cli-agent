@@ -1,12 +1,10 @@
-"""워커 프로세스가 SIGKILL 로 죽었을 때 그 작업이 다시 처리되는지 검증한다.
+"""A job whose worker process died of SIGKILL is processed again.
 
-단위 시험(`tests/unit/test_jobs.py`)은 전부 대역이나 같은 프로세스 안의 스레드로
-동시성을 흉내낸다. 여기서는 실제 자식 프로세스를 `subprocess` 로 띄우고 실제
-SQLite 파일을 공유하게 한 뒤, 그 프로세스를 `SIGKILL` 로 강제 종료해 크래시를
-재현한다. `terminate()`(SIGTERM) 를 쓰지 않는 이유는 정리 코드가 돌 여지를 주면
-크래시가 아니라 정상 종료가 되기 때문이다.
+Unit tests fake concurrency with doubles or in-process threads. Here real child processes share a real SQLite
+file and are killed with SIGKILL. terminate() (SIGTERM) is not used because cleanup code could run and make
+it a normal exit instead of a crash.
 
-느리므로 `@pytest.mark.integration` 을 붙인다. 기본 실행에서 제외하지는 않는다.
+Slow, so marked `@pytest.mark.integration`; not excluded from the default run.
 """
 
 from __future__ import annotations
@@ -47,7 +45,6 @@ def _spawn_worker(action: str, db_path: Path, worker_id: str, status_path: Path)
 
 
 def _wait_for_status(status_path: Path, timeout: float = _CLAIM_TIMEOUT_SEC) -> dict:
-    """자식이 상태 파일을 쓸 때까지 짧게 폴링한다. 마감을 넘기면 명확히 실패시킨다."""
     deadline = time.monotonic() + timeout
     last_error: Exception | None = None
     while time.monotonic() < deadline:
@@ -63,7 +60,6 @@ def _wait_for_status(status_path: Path, timeout: float = _CLAIM_TIMEOUT_SEC) -> 
 
 
 def _kill_and_wait(proc: subprocess.Popen, timeout: float = _PROC_EXIT_TIMEOUT_SEC) -> None:
-    """SIGKILL 을 보내고 프로세스가 실제로 죽을 때까지 기다린다."""
     with suppress(ProcessLookupError):
         os.kill(proc.pid, signal.SIGKILL)
     proc.wait(timeout=timeout)
@@ -78,8 +74,6 @@ def _cleanup(proc: subprocess.Popen) -> None:
 
 
 class TestCrashedWorkerJobIsReclaimed:
-    """워커를 SIGKILL 로 죽인 뒤 그 작업이 회수돼 다시 처리되는지 검증한다."""
-
     def test_죽은_워커의_작업이_RUNNING으로_남고_회수_후_다시_집힌다(self, tmp_path: Path) -> None:
         db_path = tmp_path / "state.db"
         database = Database(db_path)
@@ -147,8 +141,6 @@ class TestCrashedWorkerJobIsReclaimed:
 
 
 class TestConcurrentClaimAcrossProcesses:
-    """두 프로세스가 동시에 같은 작업을 집으려 해도 하나만 성공하는지 검증한다."""
-
     def test_두_프로세스가_동시에_불러도_한_프로세스만_집는다(self, tmp_path: Path) -> None:
         db_path = tmp_path / "state.db"
         database = Database(db_path)

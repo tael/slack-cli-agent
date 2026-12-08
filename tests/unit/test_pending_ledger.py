@@ -236,10 +236,10 @@ class TestOnlineLeftJudge:
 
 
 class TestLedgerSwitch:
-    """`SCA_PENDING_LEDGER=0` 이 턴을 넘기는 장부 사슬만 끈다.
+    """`SCA_PENDING_LEDGER=0` turns off only the ledger chain that crosses turns.
 
-    값이 없을 때 켜짐이어야 한다 — 프로필에 아무 말도 안 적은 봇의 동작이
-    바뀌면 이 스위치가 다른 봇에 번진다.
+    It must default to on when unset: changing the behavior of a bot whose profile
+    says nothing would spread this switch to other bots.
     """
 
     def test_default_on_when_unset(self) -> None:
@@ -252,15 +252,15 @@ class TestLedgerSwitch:
         assert pending_ledger.enabled({pending_ledger.OFF_ENV: ""}) is True
 
     def test_same_turn_blocks_survive(self) -> None:
-        """장부를 비워도 같은 턴 안의 남김 차단은 그대로여야 한다 — 끄는 것은
-        턴을 넘겨 되돌려 주는 사슬뿐이다."""
+        """Same-turn blocks survive an emptied ledger; only the replay across turns is turned off."""
         turn = _owner(SHINJI_LEFT_LIST, pending_ledger=())
         assert finish_review.ledger_unworked(turn) is None
         assert pending_ledger.left_hit(SHINJI_LEFT_LIST) is not None
 
     def test_plan_start_injection_honors_switch(self, tmp_path, monkeypatch) -> None:
-        """주입 지점이 스위치를 실제로 본다. 이 시험이 통과하는데 사슬이 돌면
-        게이트가 다른 곳에 있다는 뜻이다."""
+        """The injection point really reads the switch. If this passes while the chain
+        still runs, the gate is somewhere else.
+        """
         from slack_cli_agent.guard import plan_start
 
         pending_ledger.write(tmp_path, "s1", ("푸터가 붙는지 눈으로 확인",))

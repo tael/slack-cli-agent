@@ -1,4 +1,3 @@
-"""엔진 승인/거부 관리 명령."""
 
 from __future__ import annotations
 

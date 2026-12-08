@@ -1,11 +1,3 @@
-"""학습 배치 흐름 시험.
-
-원본 learn.py 의 main() 을 옮긴 LearningBatch 를 시험한다. 엔진과 슬랙
-API 실물을 부르지 않는다 — 분석은 시험용 분석기를 주입한 ProposalBuilder
-로, 자료 조회는 ports.py 의 계약을 흉내 낸 페이크로 대신한다. 시계도
-주입한 것만 쓴다.
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,8 +29,6 @@ DAY = "2026-09-14"
 
 
 class FakeArchives:
-    """ResponseArchiveReader 를 흉내 낸다."""
-
     def __init__(self, data: Mapping[str, str] | None = None) -> None:
         self._data = {"공지": "오늘 응답 기록 전문"} if data is None else data
         self.unreadable: set[str] = set()
@@ -48,8 +38,6 @@ class FakeArchives:
 
 
 class FakeReactions:
-    """ReactionSource 를 흉내 낸다."""
-
     def __init__(
         self,
         data: Mapping[str, Sequence[Mapping[str, object]]] | None = None,
@@ -66,8 +54,6 @@ class FakeReactions:
 
 
 class FakeAnalyzer:
-    """ProposalAnalyzer 를 흉내 낸다. analyze_channel() 만 쓰인다."""
-
     def __init__(
         self,
         result: ChannelAnalysisResult | None = None,
@@ -100,12 +86,9 @@ class FakeAnalyzer:
 
 
 class Recorder:
-    """notify 로 넘어온 문자열을 받아 둔다."""
-
     def __init__(self, *, fail: bool = False, result: bool = True) -> None:
         self.calls: list[str] = []
         self._fail = fail
-        # 발송기가 예외를 내지 않고 실패를 값으로 알리는 경우를 만든다.
         self._result = result
 
     def __call__(self, text: str) -> bool:
@@ -120,9 +103,6 @@ def make_clock(moment: datetime) -> Callable[[], datetime]:
 
 
 class 가변시계:
-    """순회 사이에 시간을 넘긴다. 실패 재시도에는 간격이 있어서 같은 시각으로
-    두 번 돌리면 두 번째가 아무것도 안 한다."""
-
     def __init__(self, moment: datetime) -> None:
         self.now = moment
 
@@ -161,7 +141,7 @@ def make_batch(
         builder=builder,
         store=store,
         progress=ProgressStore(tmp_path / "progress"),
-        applier=applier,  # type: ignore[arg-type]  # 대역을 끼울 수 있게 둔다
+        applier=applier,  # type: ignore[arg-type]
         renderer=renderer,
         notify=rec,
         clock=fixed_clock,  # type: ignore[arg-type]
@@ -212,7 +192,7 @@ class TestLearningBatch:
         assert report.ran is True
         assert report.proposal is not None
         assert report.proposal.has_content is True
-        assert rec.calls  # 알림까지 정상적으로 갔다
+        assert rec.calls
 
     def test_반영할_내용이_없으면_머리말과_꼬리말이_없다(self, tmp_path: Path) -> None:
         empty_result = ChannelAnalysisResult(note="특별히 배울 게 없었다")
@@ -235,16 +215,15 @@ class TestLearningBatch:
         assert report.proposal is not None
         assert report.proposal.has_content is False
         assert report.applied == {}
-        assert rec.calls  # 실패해도 "배울 게 없다" 로 알림은 간다
+        assert rec.calls
 
     def test_알림_발송이_실패해도_반영은_ran_True로_남는다(self, tmp_path: Path) -> None:
         rec = Recorder(fail=True)
         batch, store, _ = make_batch(tmp_path, notify=rec)
-        report = batch.run(DAY)  # 예외가 밖으로 안 나온다
+        report = batch.run(DAY)
 
         assert report.ran is True
         assert report.notified is False
-        # 알림이 실패해도 반영은 이미 끝나 있다.
         assert report.applied == {"공지": 1}
         outcome = store.latest()
         assert outcome.is_found
@@ -261,15 +240,13 @@ class TestLearningBatch:
     def test_같은_날짜가_이미_잠겨_있으면_건너뛴다(self, tmp_path: Path) -> None:
         batch, store, rec = make_batch(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
-        # 다른 워커가 그날 배치를 이미 돌리고 있다고 가정한다.
         assert store.acquire_lock(DAY, now=now) is True
 
         report = batch.run(DAY)
 
         assert report.ran is False
         assert report.proposal is None
-        assert rec.calls == []  # 알림도, 분석도 전혀 안 돌았다
-        # 잠금을 쥔 쪽이 안 풀었으니 배치가 그걸 풀어 버리면 안 된다.
+        assert rec.calls == []
         assert store.acquire_lock(DAY, now=now) is False
 
     def test_잠금을_풀면_다시_돌_수_있다(self, tmp_path: Path) -> None:
@@ -284,8 +261,6 @@ class TestLearningBatch:
 
 
 class TestProposalStoreLock:
-    """배치의 중복 방지가 기대는 ProposalStore 잠금 메서드 자체를 시험한다."""
-
     def test_두번째_잠금_시도는_실패한다(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
@@ -301,14 +276,13 @@ class TestProposalStoreLock:
 
     def test_release는_없는_잠금에도_예외를_안_낸다(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
-        store.release_lock("2026-01-01")  # 예외 없이 넘어간다
+        store.release_lock("2026-01-01")
 
     def test_오래된_잠금은_죽은_프로세스로_보고_다시_가져온다(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)
         old_now = datetime(2026, 9, 14, 0, 0, tzinfo=UTC)
         assert store.acquire_lock(DAY, now=old_now, stale_after=timedelta(hours=6)) is True
 
-        # 잠금 파일의 mtime 을 6시간보다 더 이전으로 되돌린다.
         lock_path = tmp_path / f"{DAY}.lock"
         stale_epoch = old_now.timestamp() - timedelta(hours=7).total_seconds()
         import os
@@ -332,7 +306,6 @@ class TestProposalStoreLock:
         assert store.is_done(DAY) is True
 
     def test_남이_쥔_잠금은_풀지_않는다(self, tmp_path: Path) -> None:
-        """워커가 여럿일 때 먼저 끝난 쪽이 남의 잠금을 지우면 배치가 두 번 돈다."""
         holder = ProposalStore(tmp_path)
         other = ProposalStore(tmp_path)
         now = datetime(2026, 9, 14, 10, 0, tzinfo=UTC)
@@ -344,10 +317,6 @@ class TestProposalStoreLock:
         assert other.acquire_lock(DAY, now=now) is False
 
     def test_집고_보니_다른_잠금이면_되돌리고_포기한다(self, tmp_path: Path) -> None:
-        """오래된 것으로 보고 집는 사이 다른 워커가 새 잠금을 만들 수 있다.
-
-        되돌리지 않으면 그 워커의 잠금을 빼앗아 같은 날 배치가 두 번 돈다.
-        """
         store = ProposalStore(tmp_path)
         lock_path = tmp_path / f"{DAY}.lock"
         claimed = tmp_path / f"{DAY}.lock.stale-시험"
@@ -371,18 +340,12 @@ class TestProposalStoreLock:
 
 
 class FailingApplier:
-    """지식 파일 쓰기가 실패하는 상황을 만든다."""
-
     def apply(self, proposal: object) -> Mapping[str, int]:
         raise OSError("지식 파일을 쓸 수 없다")
 
 
 class Test알림상태:
     def test_발송기가_실패를_값으로_알리면_notified_False(self, tmp_path: Path) -> None:
-        """조립의 발송기는 실패를 예외가 아니라 보류 저장으로 처리한다.
-
-        예외만 보면 즉시 발송 실패가 보고에서 성공으로 읽힌다.
-        """
         batch, _store, rec = make_batch(tmp_path, notify=Recorder(result=False))
         report = batch.run(DAY)
         assert report.ran is True
@@ -391,10 +354,7 @@ class Test알림상태:
 
 
 class Test완료표식:
-    """다음 틱이 그날을 다시 실행할지 판정하는 근거다.
-
-    제안 파일 존재로 판정하면 저장 뒤 반영이 실패한 날이 영영 다시 실행되지 않는다.
-    """
+    """Judged by the proposal file existing, a day whose apply failed after saving would never rerun."""
 
     def test_정상_흐름은_완료로_표시한다(self, tmp_path: Path) -> None:
         batch, store, _ = make_batch(tmp_path)
@@ -402,7 +362,6 @@ class Test완료표식:
         assert store.is_done(DAY) is True
 
     def test_응답_기록이_없어도_완료로_표시한다(self, tmp_path: Path) -> None:
-        """표시하지 않으면 기록이 없던 날을 주기마다 다시 집는다."""
         batch, store, _ = make_batch(tmp_path, archives=FakeArchives({}))
         report = batch.run(DAY)
         assert report.ran is False
@@ -447,7 +406,6 @@ class Test한_채널만_실패한_날:
         assert store.is_done(DAY) is False
 
     def test_다음_순회는_실패한_채널만_다시_분석한다(self, tmp_path: Path) -> None:
-        """성공한 채널을 다시 분석하면 10분마다 중복 반영과 중복 알림이 난다."""
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
         batch, _store, _rec = self._배치(tmp_path, analyzer)
         batch.run(DAY)
@@ -572,7 +530,6 @@ class Test한_채널만_실패한_날:
         assert len(rec.calls) == before
 
     def test_시도_상한을_넘기면_실패를_남긴_채_완료로_찍는다(self, tmp_path: Path) -> None:
-        """영원히 미완료로 두면 그날이 매 순회 후보로 나온다."""
         analyzer = FakeAnalyzer(fail_channels={"잡담"})
         batch, store, _rec = self._배치(tmp_path, analyzer)
         for _ in range(MAX_ATTEMPTS):
@@ -622,7 +579,6 @@ class Test상태_기록_순서와_알림_보존:
         assert "progress" in 순서[:-1]
 
     def test_알림_전송이_실패하면_다음_순회에_다시_알린다(self, tmp_path: Path) -> None:
-        """보냈다고 기록해 버리면 그 실패는 영원히 소유자에게 안 닿는다."""
         rec = Recorder(result=False)
         analyzer = FakeAnalyzer(fail_channels={"잡담"}, fail_kind=FailureKind.USAGE_LIMIT)
         시계 = 가변시계(datetime(2026, 9, 14, 10, 0, tzinfo=UTC))
@@ -678,12 +634,10 @@ class Test반영보다_진행_상태를_먼저_남긴다:
         assert 순서.index("progress") < 순서.index("apply")
 
     def test_반영_뒤_중단돼도_다시_분석하지_않는다(self, tmp_path: Path) -> None:
-        """진행 상태만 남아 있으면 다음 순회는 저장된 결과로 반영만 마무리한다."""
         analyzer = FakeAnalyzer()
         batch, store, _rec = make_batch(
             tmp_path, archives=FakeArchives({"공지": "기록1"}), analyzer=analyzer)
         batch.run(DAY)
-        # 완료 표식이 없는 상태를 만든다 — 표식 직전에 죽은 것과 같다.
         (tmp_path / "proposals" / f"{DAY}.done").unlink()
         analyzer.calls.clear()
 
@@ -737,7 +691,6 @@ class Test읽기가_실패한_채널:
         assert store.is_done(DAY) is True
 
     def test_끝난_채널이_안_읽히게_돼도_결과가_남는다(self, tmp_path: Path) -> None:
-        """읽은 채널만으로 정리하면 그 결과가 지워지고 제안에서 사라진다."""
         archives = FakeArchives({"공지": "기록1", "잡담": "기록2"})
         batch, store, _rec = self._배치(tmp_path, archives)
         batch.run(DAY)
@@ -770,8 +723,6 @@ def _entry(question: str, stamp: str = "10:00") -> str:
 
 
 class FakeDayArchives:
-    """날짜마다 다른 기록을 돌려준다. 이월은 지난 날짜를 다시 읽는 것이라 필요하다."""
-
     def __init__(self, days: Mapping[str, Mapping[str, str]]) -> None:
         self.days = {day: dict(texts) for day, texts in days.items()}
         self.unreadable_days: dict[str, set[str]] = {}
@@ -810,7 +761,6 @@ class Test분석_게이트:
         assert "공지" in caplog.text and "누적 2건" in caplog.text
 
     def test_건너뛴_날도_끝난_날로_처리한다(self, tmp_path: Path) -> None:
-        """이월 목록에 남았으니 다시 읽히고, 날짜는 매 틱 후보로 남지 않는다."""
         archives = FakeDayArchives({"2026-09-14": {"공지": _entry("안녕")}})
         batch, store, _rec, _carry, analyzer = _gated(tmp_path, archives)
         batch.run("2026-09-14")
@@ -844,7 +794,6 @@ class Test분석_게이트:
         assert carry.load() == {}
 
     def test_최대_간격이_지나면_그날_기록이_없어도_분석한다(self, tmp_path: Path) -> None:
-        """조용해진 채널의 이월분이 영영 안 읽히는 일을 막는다."""
         archives = FakeDayArchives({"2026-09-07": {"공지": _entry("한 건")}})
         batch, _store, _rec, carry, analyzer = _gated(tmp_path, archives, max_days=7)
         batch.run("2026-09-07")

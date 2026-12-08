@@ -57,8 +57,6 @@ def test_소유자_턴은_여전히_쓰기_턴이다() -> None:
 
 
 def test_operator_턴은_마메치처럼_쓰기_턴이다() -> None:
-    """operator 는 마메치에서 can_act 가 참이다. 받은 도구가 묶음과 겹쳐도
-    조회로 셈하지 않는다."""
     policy = _policy(
         operator_level=lambda principal, is_bot=False: "operator",
         operator_tools=("mcp__metabase__execute_query",),
@@ -69,8 +67,6 @@ def test_operator_턴은_마메치처럼_쓰기_턴이다() -> None:
 
 
 def test_읽기전용_턴의_묶음은_codex_를_read_only_로_둔다() -> None:
-    """소유자 감시 확인도 묶음을 받는다. 묶음 이름을 쓰기로 셈하면 codex 가
-    read-only 대신 프로필 sandbox 로 돈다."""
     owner = Principal(user_id="U0", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False)
     policy = _policy(owner_tools=("Bash",))
     selection = ToolSelection.from_names(

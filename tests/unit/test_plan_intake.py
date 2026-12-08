@@ -1,5 +1,3 @@
-"""N1: 계획 호출의 입력 점검 필드(SCA_PLAN_INTAKE). 기록 전용."""
-
 from __future__ import annotations
 
 import hashlib

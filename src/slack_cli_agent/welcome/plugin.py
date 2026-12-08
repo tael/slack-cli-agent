@@ -16,7 +16,7 @@ from ..plugin.base import BotPlugin
 from ..plugin.hooks import BackgroundJob, EventHandler, HookEvent
 from .service import WelcomeService, _Channels, is_member_join, welcome_enabled
 
-# The channel is required. "환영 @사람" alone is how anyone greets a newcomer,
+# # The channel is required. A bare welcome command with only a user is how anyone greets a newcomer,
 # and the router answers a match it denies with a refusal instead of passing
 # it on, so a bare form would turn members' greetings into permission errors.
 _RETRO = re.compile(

@@ -1,7 +1,7 @@
-"""S2 컨텍스트 다이어트: 이 턴이 쓸 수 없는 MCP 서버는 --mcp-config 에 붙이지 않는다.
+"""Context diet: MCP servers this turn cannot use are not attached to --mcp-config.
 
-관찰 지점은 build_command() 가 만드는 --mcp-config JSON 의 서버 이름과
-footprint_for() 의 mcp_servers_attached 다.
+Observed through the server names in the --mcp-config JSON that build_command() makes and mcp_servers_attached of
+footprint_for().
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def test_allowlist_without_mcp_names_attaches_nothing(tmp_path):
     tools = ToolSelection.allow(["Read", "Grep"])
     cmd = _engine().build_command(_request(tmp_path, tools))
     assert "--mcp-config" not in cmd
-    # 전역 설정 서버가 끼어들지 않도록 strict 는 남는다.
+    # strict stays so servers from global settings do not slip in.
     assert "--strict-mcp-config" in cmd
 
 

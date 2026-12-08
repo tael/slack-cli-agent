@@ -189,7 +189,6 @@ def test_HEAD_재조회_간격과_무관하게_유휴를_매회차_본다(tmp_pa
 
 
 def test_대기_상한을_넘기면_진행_중이어도_쓴다(tmp_path: Path) -> None:
-    """바쁜 봇도 결국 갱신된다. 상한을 넘긴 뒤는 기존 동작과 같다."""
     git = 가짜git()
     clock = 시계()
     sup = 감독(tmp_path, git, now=clock, inflight=lambda: 1, idle_max_wait_sec=1800)
@@ -237,8 +236,6 @@ def test_기다리는_동안_main을_벗어나면_쓰지_않는다(tmp_path: Pat
 
 
 def test_기다리는_동안_턴이_쓴_요청은_건드리지_않는다(tmp_path: Path) -> None:
-    """소유자가 턴에서 요청한 재기동은 기존 경로 그대로다. 그 재기동이 같은
-    HEAD 를 싣으므로 기준만 옮긴다."""
     git = 가짜git()
     clock = 시계()
     running = {"n": 1}
@@ -272,7 +269,6 @@ def test_대기_상한_기본값은_600초다() -> None:
 
 
 def test_진행_중_작업은_박동이_살아_있는_RUNNING_만_센다(tmp_path: Path) -> None:
-    """감독은 별도 프로세스라 워커의 inflight 를 못 본다. 같은 DB 를 읽는다."""
     import sqlite3
 
     from slack_cli_agent.reliability.supervisor import running_jobs
@@ -283,8 +279,8 @@ def test_진행_중_작업은_박동이_살아_있는_RUNNING_만_센다(tmp_pat
     Database(db).migrate()
     conn = sqlite3.connect(db)
     rows = [
-        ("1.1", "RUNNING", 995.0),  # 박동 살아 있음
-        ("1.2", "RUNNING", 900.0),  # 죽은 워커가 남긴 행
+        ("1.1", "RUNNING", 995.0),
+        ("1.2", "RUNNING", 900.0),
         ("1.3", "QUEUED", None),
         ("1.4", "COMPLETED", 999.0),
     ]

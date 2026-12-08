@@ -1,4 +1,4 @@
-"""Claude 계정 파일을 매 턴 다시 읽어 토큰을 고르는 동작 시험.
+"""Reading the Claude account file on every turn to pick the token.
 
 Switching accounts must take effect on the next turn by editing one file, without a restart.
 """

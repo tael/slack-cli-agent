@@ -70,7 +70,7 @@ def turn_tier(
     return TurnTier.READ
 
 
-class AccessExtension(ABC):  # noqa: B024 — 확장점이다. 기본이 no-op 이라 강제할 메서드가 없다
+class AccessExtension(ABC):  # noqa: B024
     """Extension point for company-specific permission logic. No-op by
     default, so not extending changes nothing."""
 

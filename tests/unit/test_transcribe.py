@@ -1,8 +1,3 @@
-"""음성 첨부 받아쓰기 단위 시험.
-
-mlx-whisper 를 실제로 부르지 않는다. runner 자리에 가짜를 넣는다.
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -25,8 +20,6 @@ def _engine(tmp_path: Path) -> Path:
 
 
 class _Runner:
-    """subprocess.run 을 흉내내고, 성공이면 받아쓴 글 파일을 남긴다."""
-
     def __init__(self, text: str | None = "안녕 하세요  마메치", code: int = 0,
                  error: Exception | None = None, stderr: str = "") -> None:
         self.text, self.code, self.error, self.stderr = text, code, error, stderr
@@ -51,7 +44,7 @@ def test_받아쓴_글을_공백_정리해_돌려준다(tmp_path: Path) -> None:
     assert (words, why) == ("안녕 하세요 마메치", "")
     call = runner.calls[0]
     assert "--language" in call["args"] and "ko" in call["args"]
-    # 점을 넣으면 mlx-whisper 가 확장자로 보고 잘라낸다
+    # A dot in the name makes mlx-whisper treat the tail as an extension and cut it off.
     assert call["args"][call["args"].index("--output-name") + 1] == "voice_m4a_stt"
     assert call["stdin"] is subprocess.DEVNULL
     assert call["env"]["PATH"].startswith("/opt/homebrew/bin")
@@ -95,7 +88,6 @@ def test_지난_실행의_글_파일을_이번_결과로_읽지_않는다(tmp_pa
     clip = tmp_path / "voice.m4a"
     clip.write_bytes(b"x")
     (tmp_path / "voice_m4a_stt.txt").write_text("지난번 말")
-    # 엔진이 0 으로 끝났지만 글을 쓰지 않았다
     runner = _Runner(text=None)
     words, why = Transcriber(binary=_engine(tmp_path), runner=runner)(str(clip))
     assert words is None and "종료 코드 0" in why
@@ -109,7 +101,6 @@ def _saved() -> tuple[dict[str, Any], ...]:
 
 
 def test_첨부_저장은_받아쓰지_않는다(tmp_path: Path) -> None:
-    """접수 경로(소켓 핸들러)에서 받아쓰면 접수가 밀린다. 저장만 한다(G6 검토)."""
     store = AttachmentStore(
         attach_dir=tmp_path / "attach",
         token_provider=lambda: "xoxb",
@@ -163,7 +154,6 @@ def test_이미_받아쓴_첨부는_다시_받아쓰지_않는다() -> None:
 
 
 def test_첨부만_있는_말은_요청이다() -> None:
-    """접수와 되짚기가 함께 쓰는 판정이다. 음성 메모는 본문이 비어 온다(G6 검토)."""
     base = RequestContext(channel="C1", user="U1", ts="1.0", thread_ts="1.0", text="  ")
     assert base.has_no_request
     with_file = RequestContext(channel="C1", user="U1", ts="1.0", thread_ts="1.0", text="",
@@ -181,7 +171,6 @@ def test_프롬프트에_받아쓴_말과_지시를_싣는다() -> None:
     assert "받아쓴 말을 그 사람의 요청으로 보고 답한다." in text
     assert "음성 파일은 열지 않는다." in text
     assert "> 들은 말 : <받아쓴 말>" in text
-    # 음성만 있으면 "그 경로를 열어" 지시를 내지 않는다
     assert "그 경로를 열어" not in text
 
 

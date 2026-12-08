@@ -1,6 +1,7 @@
-"""백그라운드 감시 결과 판정: marker 기반으로 성공/실패를 구분한다.
+"""Background watch result judgment: success vs failure from a marker.
 
-백그라운드 명령이 결과 파일 끝에 남기는 종료 상태 marker 를 직접 읽는다.
+Reads directly the exit-status marker a background command leaves at the end of
+its result file.
 """
 
 from __future__ import annotations
@@ -24,9 +25,9 @@ _MARKER_RE = re.compile(r"^\s*" + re.escape(MARKER_PREFIX) + r"(-?\d+)\s*$")
 
 
 class WatchOutcome(Enum):
-    #: 결과 파일이 아직 표식을 안 남겼다. 띄운 작업이 도는 중이다.
+    #: The result file has no marker yet; the launched job is still running.
     RUNNING = auto()
-    #: 결과 파일이 아예 없다. 백그라운드 작업을 띄운 적이 없는 조건 감시다.
+    #: No result file at all; this condition watch never launched a background job.
     NOT_LAUNCHED = auto()
     SUCCEEDED = auto()
     FAILED = auto()
@@ -36,8 +37,8 @@ class WatchOutcome(Enum):
 def _is_safe_run_id(run_id: str) -> bool:
     if run_id in ("", ".", ".."):
         return False
-    # PurePosixPath 로 구분자·상위경로 조각을 걸러낸다. run_id 는 단일
-    # 파일명 컴포넌트여야 한다.
+    # Filter separators and parent-path pieces with PurePosixPath; run_id must be a
+    # single filename component.
     parts = PurePosixPath(run_id).parts
     return len(parts) == 1 and parts[0] == run_id
 

@@ -1,10 +1,3 @@
-"""`tools/slack-app.py diff` 의 실행 경로.
-
-ManifestDiff 단위 시험이 통과해도 이 명령이 export 결과를 그것에 넘기지
-않거나 종료코드를 안 내면 아무 소용이 없다. 부품을 만든 것과 연결한 것은
-다르고, 단위 시험은 그 연결을 안 본다 (코덱스 리뷰).
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -18,7 +11,6 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def _도구() -> Any:
-    """하이픈이 든 파일명이라 일반 import 로는 못 읽는다."""
     spec = importlib.util.spec_from_file_location("slack_app_tool", REPO / "tools" / "slack-app.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -41,8 +33,7 @@ def _정본(tmp_path: Path) -> Path:
 @pytest.fixture
 def 도구(monkeypatch: pytest.MonkeyPatch) -> Any:
     module = _도구()
-    # 설정 토큰 갱신은 네트워크와 디스크를 건드린다. 이 시험이 보는 것은
-    # export 결과가 대조로 흘러가는지까지다.
+    # Token rotation touches the network and disk; this test only covers the export result reaching the diff.
     monkeypatch.setattr(module, "rotate", lambda ws: "토큰")
     return module
 
@@ -64,7 +55,6 @@ class TestDiff명령:
     ) -> None:
         정본 = _정본(tmp_path)
         원격 = json.loads(정본.read_text(encoding="utf-8"))
-        # 슬랙이 덧붙이는 필드가 있어도 차이가 아니다.
         원격["settings"] = {"org_deploy_enabled": False}
         방법 = _export를(도구, monkeypatch, {"ok": True, "manifest": 원격})
 
@@ -95,8 +85,7 @@ class TestDiff명령:
     def test_export_가_실패하면_사유와_함께_멈춘다(
         self, 도구: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """실패를 '차이 없음' 으로 읽으면 이 명령은 아무것도 안 보면서
-        통과만 낸다."""
+        """Reading a failure as 'no diff' would make the command pass while checking nothing."""
         _export를(도구, monkeypatch, {"ok": False, "error": "app_not_found"})
 
         with pytest.raises(SystemExit) as exc:
@@ -108,7 +97,7 @@ class TestDiff명령:
     def test_넘긴_app_id_로_export_한다(
         self, 도구: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """인자를 뒤바꿔 넘겨도 위 시험들은 통과한다."""
+        """Swapping the arguments would still pass the tests above."""
         받은: dict[str, str] = {}
 
         def 가짜_post(method: str, data: dict[str, str], token: str | None = None) -> dict[str, Any]:

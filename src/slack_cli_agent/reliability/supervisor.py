@@ -42,7 +42,7 @@ APPLY_RUN_TTL_SEC = 900.0
 #: exceeds launchd's ExitTimeOut.
 CONFIRM_TIMEOUT_SEC = 400.0
 CHECK_TAIL_LINES = 15
-#: An ingress restart also ends that process's review threads. A "진행" row
+#: #: An ingress restart also ends that process's review threads. A row in the in-progress state
 #: newer than this defers the restart.
 REVIEW_ACTIVE_SEC = 1800.0
 INSTALL_CHECK_SEC = 60.0

@@ -87,7 +87,7 @@ class AttachmentStore:
                 where.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(result.data)
             except OSError:
-                # 한 파일의 쓰기 실패가 채널 전체 처리를 끊는다.
+                # One file's write failure must not abort the whole channel.
                 log.warning("첨부 저장 실패 : %s", name)
                 continue
             saved.append(
@@ -123,7 +123,6 @@ class AttachmentStore:
         return tuple(merged), missed
 
     def cleanup(self, now: float | None = None) -> int:
-        """지운 파일 수를 돌려준다."""
         cut = (now if now is not None else time.time()) - self._keep_hours * 3600
         removed = 0
         try:
@@ -135,24 +134,24 @@ class AttachmentStore:
                 if d.is_dir() and not any(d.iterdir()):
                     d.rmdir()
         except OSError as exc:
-            # 조용히 넘기면 권한 문제로 한 번도 못 지운 상태가 정상과 같아 보인다.
+            # Swallowing silently would make "never able to delete, due to permissions" look healthy.
             log.warning("첨부 정리 실패 : %s", exc)
         return removed
 
 
-# Slack 의 `attachments` 필드는 두 가지 전혀 다른 용도로 쓰인다.
-# 1. 사람이 링크를 붙여넣으면 슬랙이 그 메시지를 미리보기로 "펼친다"(unfurl).
-#    `is_msg_unfurl` 또는 `from_url` 이 있고, 그 안의 `text`/`fallback` 은
-#    "링크가 가리키는 메시지"의 본문이다.
-# 2. 알림 앱(Grafana 등)은 최상위 `text` 를 비워 두고 본문 전체를
-#    `attachments` 의 pretext/title/text/fields 에 싣는다.
-# 둘을 섞으면 알림 본문에 "링크 미리보기" 라벨이 붙는다 — 그래서 함수를 나눈다.
+# # Slack's `attachments` field is used for two entirely different things.
+# # 1. When a person pastes a link, Slack "unfurls" that message into a preview.
+# #    It has `is_msg_unfurl` or `from_url`, and its `text`/`fallback` is the body
+# #    of the message the link points to.
+# # 2. Alert apps (Grafana etc.) leave the top-level `text` empty and carry the whole
+# #    body in the attachments' pretext/title/text/fields.
+# # Mixing the two would put the link-preview label on an alert body, hence two functions.
 
 
 def is_unfurl_attachment(attachment: Mapping[str, Any]) -> bool:
-    """링크를 붙여넣어 슬랙이 직접 펼친 미리보기인가.
+    """Whether this is a preview Slack unfurled itself from a pasted link.
 
-    알림 앱의 경보성 첨부는 이 둘을 달지 않는다.
+    Alert-app attachments carry neither marker.
     """
     return bool(attachment.get("is_msg_unfurl") or attachment.get("from_url"))
 
@@ -160,10 +159,10 @@ def is_unfurl_attachment(attachment: Mapping[str, Any]) -> bool:
 def unfurled_messages(
     attachments: Iterable[Mapping[str, Any]] | None, limit: int = 2000
 ) -> tuple[dict[str, Any], ...]:
-    """링크 미리보기 첨부에서 그 링크가 가리키는 메시지의 본문을 되살린다.
+    """Recovers the body of the message a link-preview attachment points to.
 
-    읽을 수 없는 채널의 링크라도 그걸 붙인 사람의 메시지에는 슬랙이 이미
-    펼친 본문이 실려 있다.
+    Even for a link into an unreadable channel, the pasting person's message already
+    carries the body Slack unfurled.
     """
     out: list[dict[str, Any]] = []
     for a in attachments or ():
@@ -184,9 +183,9 @@ def unfurled_messages(
 def attachment_body_texts(
     attachments: Iterable[Mapping[str, Any]] | None, limit: int = 12000
 ) -> tuple[str, ...]:
-    """경보성(비(非) 언퍼얼) 첨부에서 본문을 되살린다.
+    """Recovers the body from an alert-style (non-unfurl) attachment.
 
-    알림 앱은 최상위 text 를 비우고 본문 전체를 여기에 싣는다.
+    Alert apps leave the top-level text empty and carry the whole body here.
     """
     out: list[str] = []
     for a in attachments or ():
@@ -201,10 +200,10 @@ def attachment_body_texts(
 
 
 def file_metadata(files: Iterable[Mapping[str, Any]] | None) -> tuple[dict[str, Any], ...]:
-    """첨부 파일의 존재를 알리는 최소 정보만 추린다.
+    """Keeps only the minimum that tells a file is attached.
 
-    내용은 여기서 받지 않는다 — files 가 있다는 사실 자체를 빼면 본문에
-    글자가 없는 것을 내용이 없는 것으로 읽는다.
+    Content is not fetched here. Dropping the fact that files exist would make a body
+    with no text read as having no content.
     """
     return tuple(
         {"id": f.get("id"), "name": f.get("name"), "mimetype": f.get("mimetype")}
@@ -213,11 +212,11 @@ def file_metadata(files: Iterable[Mapping[str, Any]] | None) -> tuple[dict[str, 
 
 
 def unfurl_matches(attachment: Mapping[str, Any], channel: str, thread_ts: str) -> bool:
-    """이 언퍼얼 첨부가 정확히 이 링크(channel+thread_ts)의 것인가.
+    """Whether this unfurl attachment is for exactly this link (channel+thread_ts).
 
-    `from_url` 에 박힌 permalink 로 대조한다. 문자열 동등 비교가 아니라
-    `parse_slack_links` 로 같은 규칙을 한 번 더 태워, 쿼리 문자열의
-    thread_ts 유무 같은 표기 차이에 흔들리지 않게 한다.
+    Matched against the permalink in `from_url`. `parse_slack_links` applies the same
+    rules once more instead of comparing strings, so notation differences such as the
+    presence of thread_ts in the query string do not matter.
     """
     if not is_unfurl_attachment(attachment):
         return False

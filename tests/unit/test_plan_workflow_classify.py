@@ -1,8 +1,9 @@
-"""계획 호출의 workflow 분류(기록 전용).
+"""Record-only workflow classification of the plan call.
 
-plan_start 가 후보 workflow 를 받으면 같은 호출에서 workflow, workflow_confidence,
-workflow_reason 을 plan.json 에 남긴다. plan_gate 주입 문구와 모델·도구 동작은
-그대로이고, 파이프라인은 결과를 request 행의 plan_* 필드로 남긴다.
+When plan_start receives candidate workflows it writes workflow,
+workflow_confidence and workflow_reason to plan.json in the same call. The
+plan_gate injection text and model/tool behavior are unchanged; the pipeline
+stores the result in the request row's plan_* fields.
 """
 
 from __future__ import annotations
@@ -144,7 +145,7 @@ class TestRun:
             seen.append(prompt)
             return _cli(BRANCH_PLAN)
 
-        ps.run(transcript, caller=caller)  # 후보 없음
+        ps.run(transcript, caller=caller)
         assert seen == ["그래서?"]
         assert not ps.context_path(transcript).exists()
 
@@ -385,8 +386,8 @@ class TestRegistryCandidates:
 
 
 
-#: 운영 조립 지침의 sha256.
-#: 지침을 고치는 변경이면 이 값을 의도해서 바꾼다.
+#: sha256 of the production assembled instructions.
+#: Change it deliberately when a change edits the instructions.
 GOLDEN = {
     "owner-chat": "26ed1138aec1f63954fcc7bb84b1eba157bf1de5605db048a808d3437db68fa5",
     "owner-work": "2f2baa92fe05cdc577b42adc693a793011f1a29aa6b39336eb7ad14c6e5f9a28",

@@ -13,12 +13,12 @@ from slack_cli_agent.core.markers import ELAPSED_LINE
 
 # Matches the bot's own text ending in a question mark or a Korean
 # question-ending suffix.
-# 질문 문장을 굵게("**진행할까요?**") 쓰므로 끝의 강조 기호도 건너뛴다
+# # The question is often written in bold, so trailing emphasis marks are skipped too
 ASKED_BACK = re.compile(r"(?:[?？]|까요|을까|ㄹ까|나요|린가요|드릴까)[\s.!*_~]*$")
 
 # A plain-statement way of leaving a decision to the human, without a
-# question mark. "진행할지 말씀 주시면 그때 실행하겠습니다." isn't a question by
-# ASKED_BACK's pattern, so a "좋아" answering it is discarded as a reaction.
+# # question mark. A statement that defers to the person's reply isn't a question by
+# # ASKED_BACK's pattern, so a short approval answering it is discarded as a reaction.
 AWAITING_DECISION = re.compile(
     r"(?:말씀\s*(?:주시면|주세요|주시는\s*대로|부탁)"
     r"|알려\s*주(?:시면|세요)"
@@ -51,7 +51,7 @@ REACTION_ONLY = re.compile(rf"^\s*(?:{REACTION_WORD}{REACTION_GAP})+$")
 # skips the reaction check and falls through to answering.
 REACTION_MAX_LEN = 120
 
-# A message entirely wrapped in one pair of parentheses, like (딴생각) —
+# # A message entirely wrapped in one pair of parentheses, like an aside —
 # a self-directed aside, not something addressed to the bot.
 MUTTER_ONLY = re.compile(r"^[\(（].*[\)）]$", re.DOTALL)
 
@@ -62,10 +62,9 @@ class ResponseGate:
     ) -> bool:
         """Decide whether to jump into a thread the bot wasn't addressed in.
 
-        Filters by vocabulary, not length — Korean commands are short
-        ("올려", "보내", "취소해"). Anything that isn't purely reaction
-        words gets forwarded to the model, including the judgment that
-        this isn't a place to speak up.
+        Filters by vocabulary, not length — Korean commands are short (post, send,
+        cancel). Anything that isn't purely reaction words gets forwarded to the model,
+        including the judgment that this isn't a place to speak up.
 
         `has_files` overrides every filter below, including the empty-text
         and mutter-only checks: a screenshot or file can answer a question
@@ -87,16 +86,15 @@ class ResponseGate:
             return False
         if len(t) <= REACTION_MAX_LEN and REACTION_ONLY.match(t):
             return False
-        # A closing pleasantry ("앞으로 잘 부탁") isn't a request even
-        # though it contains 부탁, unless it's phrased as a question.
+        # # A closing pleasantry ("looking forward to working together") isn't a request even
+        # # though it contains the word for "please", unless it's phrased as a question.
         return not (re.search(r"(?:잘|앞으로|많이)\s*부탁", t) and not re.search(r"[?？]", t))
 
     def asked_back(self, text: str) -> bool:
         """Whether the bot's last message was left awaiting a reply.
 
-        Strips the timing footer first — otherwise a trailing "네" after
-        "지금 반영할까요." is misread as a reaction because the footer sits
-        between them.
+        Strips the timing footer first — otherwise a trailing short approval after a
+        question is misread as a reaction because the footer sits between them.
 
         Checks both a question-ending suffix (ASKED_BACK) and the
         plain-statement approval request (AWAITING_DECISION) — either one

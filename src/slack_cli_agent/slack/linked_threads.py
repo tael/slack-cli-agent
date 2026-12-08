@@ -61,9 +61,9 @@ class LinkedThreadReader:
         self._transcript = transcript
         self._channel_name = channel_name
         self._max_links = max_links
-        # 봇이 초대되지 않은 비공개 대화는 봇 토큰으로 channel_not_found 가 나지만
-        # 소유자가 멤버면 열린다. 비소유자 턴에 쓰면 소유자만 볼 수 있는 대화가
-        # 그 사람의 답에 실린다.
+        # A private conversation the bot was not invited to gives channel_not_found with the bot token,
+        # but opens if the owner is a member. Using it on a non-owner turn would carry owner-only
+        # conversation into that person's reply.
         self._owner_transcript = owner_transcript
         self._owner_channel_name = owner_channel_name
 
@@ -95,7 +95,6 @@ class LinkedThreadReader:
                         link.channel,
                     )
                 elif link.channel.startswith("D"):
-                    # 소유자의 DM 이 다른 사람이 보는 답에 실릴 수 있다.
                     log.info("개인 대화 링크라 소유자 세션으로 읽지 않는다 : %s", link.channel)
                 else:
                     read = self._read_of(self._owner_transcript, link.channel, link.thread_ts)

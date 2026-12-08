@@ -26,16 +26,15 @@ REPO = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def 생성된plist(tmp_path: Path) -> dict[str, Any]:
-    """임시 HOME 에서 등록기를 돌리고 나온 plist 두 개를 읽는다."""
     (tmp_path / "Library" / "LaunchAgents").mkdir(parents=True)
     (tmp_path / ".testbot").mkdir()
 
-    # launchctl 을 실제로 부르면 이 기기의 서비스를 건드린다. 가짜로 가린다.
+    # A real launchctl call would touch this machine's services; mask it with a fake.
     bin_dir = tmp_path / "가짜bin"
     bin_dir.mkdir()
     가짜 = bin_dir / "launchctl"
-    # print 는 113(서비스 없음)을 낸다. bootout 뒤 사라짐을 기다리는 쪽이
-    # 여기서 멈추지 않게 한다.
+    # print exits 113 (no service) so a caller waiting for bootout to finish does not
+    # stall here.
     write_fake(
         가짜,
         "#!/bin/bash\n"
@@ -62,7 +61,7 @@ def 생성된plist(tmp_path: Path) -> dict[str, Any]:
     for role in ("worker", "ingress"):
         path = tmp_path / "Library" / "LaunchAgents" / f"local.testbot.{role}.plist"
         assert path.is_file(), f"{role} plist 가 없다"
-        # 문자열 grep 이 아니라 구조로 본다. 형태가 깨진 plist 도 grep 은 통과한다.
+        # Check the structure, not a string grep; a malformed plist passes a grep.
         assert (
             subprocess.run(
                 ["plutil", "-lint", str(path)], capture_output=True, check=False
@@ -79,21 +78,21 @@ class TestKeepAlive조건:
     def test_차단_표식이_없을_때만_살려_둔다(self, 생성된plist: dict[str, Any], role: str) -> None:
         home = 생성된plist["_home"]
         keep = 생성된plist[role]["KeepAlive"]
-        # true 그대로면 표식이 있어도 재기동한다. 조건 자체가 없어야 잡힌다.
+        # A bare true would restart even with the marker present; the condition itself must exist.
         assert isinstance(keep, dict), f"KeepAlive 가 아직 {keep!r} 이다"
         기대경로 = f"{home}/.testbot/preflight-blocked/{role}"
         assert keep["PathState"] == {기대경로: False}
 
     def test_역할마다_다른_표식을_본다(self, 생성된plist: dict[str, Any]) -> None:
-        """한 표식을 둘이 나눠 보면 ingress 만 막혀도 worker 까지 멈춘다."""
+        """If one marker is shared, blocking only ingress also stops the worker."""
         worker = set(생성된plist["worker"]["KeepAlive"]["PathState"])
         ingress = set(생성된plist["ingress"]["KeepAlive"]["PathState"])
         assert worker != ingress
 
     @pytest.mark.parametrize("role", ["worker", "ingress"])
     def test_표식_경로가_절대경로다(self, 생성된plist: dict[str, Any], role: str) -> None:
-        """launchd 는 상대경로를 자기 기준으로 푼다. 그러면 조건이 영영
-        거짓이 되어 아무것도 안 막는다."""
+        """launchd resolves relative paths against its own base, so the condition would stay
+        false forever and block nothing."""
         for 경로 in 생성된plist[role]["KeepAlive"]["PathState"]:
             assert 경로.startswith("/"), 경로
 
@@ -109,8 +108,8 @@ class Test기존설정유지:
     def test_재기동_간격과_로그_자리가_그대로다(
         self, 생성된plist: dict[str, Any], role: str
     ) -> None:
-        """이번 변경은 KeepAlive 조건만 바꾼다. 나머지가 함께 바뀌면 무엇이
-        무엇을 만들었는지 못 가린다."""
+        """This change alters only the KeepAlive condition. If anything else changed too, you
+        could not tell what produced what."""
         plist = 생성된plist[role]
         assert plist["ThrottleInterval"] == 10
         assert plist["StandardErrorPath"].endswith(f"/logs/{role}.err.log")
@@ -119,17 +118,17 @@ class Test기존설정유지:
 
 
 class Test재등록:
-    """표식을 둔 채 재등록하면 방금 고친 설정으로도 봇이 안 뜬다. 그런데
-    지우는 시점이 중요하다 - 둘을 한꺼번에 미리 지우면 재등록이 중간에
-    실패했을 때 다른 역할이 의도치 않게 살아난다 (코덱스 리뷰).
+    """Re-registering with the marker in place leaves the bot down even with the fixed
+    settings. When it is removed matters: clearing both up front revives the other role
+    unintentionally if re-registration fails midway.
     """
 
     @staticmethod
     def _돌린다(tmp_path: Path) -> tuple[subprocess.CompletedProcess[str], Path]:
-        """가짜 launchctl 이 호출 순서를 기록하게 해서 돌린다.
+        """Run with a fake launchctl that records call order.
 
-        표식이 사라졌다는 것만 보면 bootstrap 보다 먼저 지웠는지, 아예 순서가
-        뒤바뀌었는지 구별되지 않는다. 그래서 삭제 자취도 같은 기록에 남긴다.
+        Seeing only that the marker is gone cannot tell whether it was removed before
+        bootstrap or the order was reversed, so the removal trace goes in the same record.
         """
         (tmp_path / "Library" / "LaunchAgents").mkdir(parents=True)
         표식자리 = tmp_path / ".testbot" / "preflight-blocked"
@@ -144,19 +143,19 @@ class Test재등록:
         write_fake(
             가짜,
             "#!/bin/bash\n"
-            # bootstrap 이 불릴 때 그 역할의 표식이 이미 없어야 한다. 그
-            # 사실을 호출 시점에 그대로 기록한다.
+            # At bootstrap time the role's marker must already be gone; record that fact as it
+            # stands at call time.
             f'if [ "$1" = "bootstrap" ]; then\n'
             f'  role=$(basename "$3" .plist)\n'
             f"  role=${{role##*.}}\n"
-            # 셸 변수 이름은 ASCII 여야 한다. 한글 이름은 bash 가 명령으로 읽는다.
+            # Shell variable names must be ASCII; bash reads a Hangul name as a command.
             f'  if [ -f "{표식자리}/$role" ]; then state=표식있음; else state=표식없음; fi\n'
             f'  echo "bootstrap $role $state" >> "{기록}"\n'
             f"else\n"
             f'  echo "$1 $2" >> "{기록}"\n'
             f"fi\n"
-            # print 는 113(서비스 없음). bootout 완료를 기다리는 쪽이 여기서
-            # 멈추지 않게 한다.
+            # print exits 113 (no service) so a caller waiting for bootout to finish does not
+            # stall here.
             '[ "$1" = print ] && exit 113\n'
             "exit 0\n"
         )
@@ -176,7 +175,7 @@ class Test재등록:
         return 결과, 기록
 
     def test_등록기가_성공으로_끝난다(self, tmp_path: Path) -> None:
-        """실패한 실행의 부작용을 보고 통과를 선언하지 않는다."""
+        """Do not declare a pass from the side effects of a failed run."""
         결과, _ = self._돌린다(tmp_path)
         assert 결과.returncode == 0, 결과.stderr
 
@@ -208,8 +207,8 @@ class Test기존서비스가_사라질_때까지_기다린다:
         bin_dir = tmp_path / "가짜bin"
         bin_dir.mkdir()
         가짜 = bin_dir / "launchctl"
-        # bootout 뒤 print 가 몇 번은 "아직 있다" 를 돌려준다. 그 사이에
-        # bootstrap 을 부르면 기록에 남아 시험이 검출한다.
+        # After bootout, print returns "still present" a few times; a bootstrap call in that
+        # window is recorded and the test detects it.
         write_fake(
             가짜,
             f"""#!/bin/bash
@@ -245,7 +244,7 @@ exit 0
     def test_아직_남아있으면_bootstrap_을_부르지_않는다(self, tmp_path: Path) -> None:
         결과 = self._돌린다(tmp_path, 남아있는_횟수=3)
         기록 = (tmp_path / "launchctl.log").read_text(encoding="utf-8").split()
-        # bootout -> print 가 사라짐을 확인 -> bootstrap 순서여야 한다.
+        # Order must be bootout, then print confirms it is gone, then bootstrap.
         assert 결과.returncode == 0, 결과.stderr
         첫bootstrap = 기록.index("bootstrap")
         확인횟수 = 기록[:첫bootstrap].count("print")
@@ -272,7 +271,7 @@ class Test등록이_실패하면_그렇게_끝난다:
             "#!/bin/bash\n"
             'echo "$1" >> "$HOME/launchctl.log"\n'
             '[ "$1" = print ] && exit 113\n'
-            # launchd 가 내는 것과 같은 실패.
+            # The same failure launchd produces.
             '[ "$1" = bootstrap ] && { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }\n'
             "exit 0\n"
         )
@@ -339,9 +338,9 @@ class Test감독_등록:
 
     @pytest.mark.parametrize("role", ["supervisor", "worker", "ingress"])
     def test_plist_인자가_CLI_파서를_통과한다(self, tmp_path: Path, role: str) -> None:
-        """run.sh 는 받은 인자를 그대로 slack-cli-agent 에 넘긴다. 역할 이름과
-        명령 이름이 어긋나면 argparse 가 2 로 끝나고 launchd 가 10초마다 다시
-        띄운다. plist 와 파서를 따로 시험하면 이 어긋남이 안 잡힌다."""
+        """run.sh passes its arguments straight to slack-cli-agent. If the role name and
+        command name diverge, argparse exits 2 and launchd restarts every 10 seconds.
+        Testing the plist and the parser separately misses this mismatch."""
         from slack_cli_agent.cli import SlackCliAgent
 
         결과, _ = self._돌린다(tmp_path, role)
@@ -372,10 +371,10 @@ class Test감독_등록:
 
 
 class Test감독_차단표식:
-    """감독이 설정 오류(78)로 끝나면 남긴 표식이 그 plist 의 PathState 와 같은
-    경로여야 재기동이 멈춘다. 역할 이름(supervisor)과 명령 이름(supervise)이
-    갈려, run.sh 가 첫 인자로 표식을 만들면 PathState 가 감시하지 않는 자리에
-    생기고 launchd 가 10초마다 다시 띄운다."""
+    """When the supervisor ends with a config error (78), the marker must be at the same
+    path as that plist's PathState for restarts to stop. The role name (supervisor) and
+    command name (supervise) differ, so if run.sh builds the marker from its first
+    argument it lands where PathState does not watch, and launchd restarts every 10 seconds."""
 
     @pytest.mark.parametrize("role", ["supervisor", "worker", "ingress"])
     def test_78_종료_표식이_PathState_경로와_같다(self, tmp_path: Path, role: str) -> None:
@@ -404,7 +403,7 @@ class Test감독_차단표식:
         (감시경로,) = plist["KeepAlive"]["PathState"]
         assert Path(감시경로).is_file()
         assert sorted(p.name for p in (봇자리 / "preflight-blocked").iterdir()) == [role]
-        # 표식이 가리키는 로그가 plist 가 실제로 쓰는 로그여야 원인을 찾는다.
+        # The log the marker points to must be the log the plist actually writes, or the cause is hard to find.
         assert Path(plist["StandardErrorPath"]).name in Path(감시경로).read_text(encoding="utf-8")
 
     def test_unblock_이_supervisor_표식을_지우고_그_레이블을_띄운다(

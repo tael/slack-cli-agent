@@ -1,4 +1,3 @@
-"""진행 표시 계층 시험 — 도구 이름 -> 단계 문구, 로그 새 줄 읽기, 유휴 판단."""
 
 from __future__ import annotations
 
@@ -29,7 +28,6 @@ class TestToolLabelMapper:
         assert mapper.label_for("Bash") == "명령 실행 중"
 
     def test_mcp_도구는_서버_이름으로_문구를_만든다(self, mapper: ToolLabelMapper) -> None:
-        # 표에 없는 신규 mcp 서버라도 이름이 그대로 노출되지 않고 일반화된다
         assert mapper.label_for("mcp__새서버__무엇") == "새서버 조회 중"
 
     def test_표에_있는_mcp_서버는_전용_문구를_쓴다(self, mapper: ToolLabelMapper) -> None:
@@ -47,7 +45,7 @@ class TestToolLabelMapper:
             ("web_search", "웹 찾는 중"),
             ("agent_message", "답 쓰는 중"),
             ("agent_response", "답 쓰는 중"),
-            # agy — step_update.tool_name (init 이벤트의 도구 목록)
+            # agy: step_update.tool_name (tool list of the init event)
             ("run_command", "명령 실행 중"),
             ("view_file", "파일 읽는 중"),
             ("grep_search", "코드 찾는 중"),
@@ -87,7 +85,7 @@ class Test표에_없는_이름을_남긴다:
         assert 본것 == ["모르는도구"]
 
     def test_같은_이름은_한_번만_알린다(self) -> None:
-        """진행 표시는 한 요청에서도 여러 번 돈다. 매번 남기면 원장이 덮인다."""
+        """Progress display runs several times per request; recording each would flood the ledger."""
         본것: list[str] = []
         mapper = ToolLabelMapper(on_unknown=본것.append)
         for _ in range(5):
@@ -103,14 +101,12 @@ class Test표에_없는_이름을_남긴다:
         assert 본것 == []
 
     def test_빈_이름은_안_알린다(self) -> None:
-        """도구 호출이 아니라 읽지 못한 줄이다. 이름이 없으니 표에 더할 것도 없다."""
         본것: list[str] = []
         mapper = ToolLabelMapper(on_unknown=본것.append)
         mapper.label_for("")
         assert 본것 == []
 
     def test_모르는_mcp_서버는_안_알린다(self) -> None:
-        """서버 이름으로 문구를 만들어 내므로 표에 더할 것이 없다."""
         본것: list[str] = []
         mapper = ToolLabelMapper(on_unknown=본것.append)
         assert mapper.label_for("mcp__새서버__무엇") == "새서버 조회 중"
@@ -125,8 +121,9 @@ class TestProgressLogReader:
         )
 
     def test_ASCII가_아닌_줄_뒤도_읽는다(self, tmp_path: Path) -> None:
-        """오프셋을 글자로 세면서 바이트로 늘리면 그만큼 앞서 나가 뒤가 잘린다.
-        표에 없는 이름은 그대로 쓰이므로 한글 이름이 언제든 들어올 수 있다."""
+        """Counting offsets in characters but advancing in bytes runs ahead and cuts the
+        tail. Names not in the table are used as is, so non-ASCII names can appear any time.
+        """
         log_path = tmp_path / "s0.log"
         self._write_lines(log_path, ["한글도구"])
         reader = ProgressLogReader()
@@ -143,7 +140,6 @@ class TestProgressLogReader:
         self._write_lines(log_path, ["Read", "Bash"])
         reader = ProgressLogReader()
         assert reader.read_new_labels(log_path) == ["파일 읽는 중", "명령 실행 중"]
-        # 다시 읽으면 이미 읽은 자리 뒤로는 아무것도 없다
         assert reader.read_new_labels(log_path) == []
 
     def test_연달아_같은_단계는_하나로_줄인다(self, tmp_path: Path) -> None:
@@ -167,7 +163,7 @@ class TestProgressLogReader:
         reader = ProgressLogReader()
         assert reader.read_new_labels(log_path) == ["파일 읽는 중"]
         with open(log_path, "a", encoding="utf-8") as f:
-            f.write('{"tool": "Ba')  # 쓰는 도중
+            f.write('{"tool": "Ba')
         assert reader.read_new_labels(log_path) == []
         with open(log_path, "a", encoding="utf-8") as f:
             f.write('sh"}\n')
@@ -227,7 +223,6 @@ class TestProgressTracker:
         tracker.start()
         clock["now"] += 46
         assert tracker.poll(tmp_path / "없음.log") == [IDLE_TEXT]
-        # 방금 냈으니 다시 유휴 기준시각이 갱신되어 곧바로 또 나오지 않는다
         clock["now"] += 1
         assert tracker.poll(tmp_path / "없음.log") == []
 

@@ -1,4 +1,3 @@
-"""N6: 계획의 확인 기준(checks) 대비 점검. Stop 훅, 스위치 SCA_PLAN_INTAKE_CHECK."""
 
 from __future__ import annotations
 
@@ -64,7 +63,7 @@ class TestJudge:
         assert "배포 로그에 오류가 없다" in call["input"] and "로그 정상" in call["input"]
 
     def test_이벤트_배열_출력에서_마지막_result_를_읽는다(self):
-        """claude -p --output-format json 2.1.325 는 객체가 아니라 이벤트 배열을 낸다."""
+        """claude -p --output-format json 2.1.325 emits an event array, not an object."""
         events = [
             {"type": "system", "subtype": "init", "tools": []},
             {"type": "assistant", "message": {"content": [{"type": "text", "text": "{x}"}]}},

@@ -1,11 +1,4 @@
-"""채널 설정 쓰기 계약.
-
-원본은 관리 명령으로 채널 설정을 바꾼다(말수 조정, 응답 방식 전환, 채널 등록과
-해제). 그 명령을 옮기려면 쓰기가 필요하다.
-
-원본의 save_channels 는 통짜 덮어쓰기라 쓰는 도중 읽으면 잘린 JSON 이 읽힌다.
-여기서는 임시 파일에 쓰고 교체한다.
-"""
+"""Channel config writes go through a temp file and replace, so a concurrent read never sees truncated JSON."""
 
 from __future__ import annotations
 
@@ -37,10 +30,8 @@ class Test채널설정쓰기:
         assert 저장된["C1"]["mode"] == "default"
 
     def test_쓴값이곧바로읽힌다(self, 설정파일) -> None:
-        """mtime 해상도가 1초인 파일 시스템에서도 쓴 값이 바로 보여야 한다.
-
-        연달아 두 번 바꾸면 두 번째가 같은 초에 일어나 mtime 이 안 바뀔 수 있다.
-        그 경우 캐시가 유지되면 첫 번째 값이 읽힌다.
+        """With 1-second mtime resolution, two quick writes can leave mtime unchanged.
+        A retained cache would then return the first value.
         """
         registry = ChannelRegistry(설정파일)
         registry.update("C1", {"chat": "quiet"})
@@ -59,7 +50,6 @@ class Test채널설정쓰기:
         assert 설정.mode == "review"
 
     def test_알수없는키는보존된다(self, tmp_path) -> None:
-        """플러그인이 쓰는 키를 코어의 쓰기가 지우면 안 된다."""
         경로 = tmp_path / "c.json"
         경로.write_text(
             json.dumps({"C1": {"mode": "default", "org_admins": ["U1"]}}),
@@ -88,11 +78,6 @@ class Test채널설정쓰기:
         assert 경로.exists()
 
     def test_쓰기는원자적이다(self, 설정파일) -> None:
-        """쓰는 도중 읽어도 잘린 JSON 이 안 나온다.
-
-        임시 파일에 쓰고 os.replace 로 교체하면 읽는 쪽은 옛 파일이나 새 파일
-        하나를 본다. 원본의 write_text 는 이 보장이 없다.
-        """
         registry = ChannelRegistry(설정파일)
         원본크기 = 설정파일.stat().st_size
         큰값 = {"persona": "x" * 100_000}
@@ -101,13 +86,10 @@ class Test채널설정쓰기:
         읽은것 = json.loads(설정파일.read_text(encoding="utf-8"))
         assert len(읽은것["C1"]["persona"]) == 100_000
         assert 설정파일.stat().st_size > 원본크기
-        # 교체 방식이면 임시 파일이 남지 않는다
         assert list(설정파일.parent.glob("*.tmp*")) == []
 
 
 class Test채널이름:
-    """원본은 슬랙에서 조회한 채널 이름을 설정에 저장한다. 목록 표시에 쓴다."""
-
     def test_이름을읽는다(self, tmp_path) -> None:
         경로 = tmp_path / "c.json"
         경로.write_text(json.dumps({"C1": {"name": "팀-채널"}}), encoding="utf-8")
@@ -116,7 +98,6 @@ class Test채널이름:
         assert 설정.name == "팀-채널"
 
     def test_이름이없으면채널ID를쓴다(self, tmp_path) -> None:
-        """원본도 조회 실패 시 채널 ID 를 이름 자리에 넣는다."""
         경로 = tmp_path / "c.json"
         경로.write_text(json.dumps({"C1": {}}), encoding="utf-8")
         설정 = ChannelRegistry(경로).get("C1")
@@ -148,7 +129,7 @@ class Test못읽는파일을덮지않는다:
         assert 경로.read_text(encoding="utf-8") == 깨진것
 
     def test_파일이_아예_없으면_새로_만든다(self, tmp_path) -> None:
-        """없는 것과 못 읽는 것은 다르다. 첫 등록을 막으면 안 된다."""
+        """A missing file is not an unreadable file; it must not block the first registration."""
         registry = ChannelRegistry(tmp_path / "channels.json")
 
         registry.update("C1", {"chat": "quiet"})

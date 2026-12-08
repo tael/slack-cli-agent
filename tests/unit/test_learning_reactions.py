@@ -1,9 +1,3 @@
-"""반응 수집 — 응답 스레드에서 사람의 말을 모은다.
-
-원본 learn.py 의 collect_reactions() 를 이식한 것이다. 판정 규칙은 원본과
-같다: 채널마다 그날 기록 본문에서 스레드 ts 를 뽑아 각 스레드를 읽고,
-`bot_id` 가 없고 그 앞에 봇 메시지가 하나라도 있는 메시지만 반응으로 센다.
-"""
 
 from __future__ import annotations
 
@@ -14,10 +8,6 @@ from slack_cli_agent.learning.reactions import ReactionCollector
 
 
 class FakeThreads:
-    """HistoryReader 대역. read_thread 호출을 기록하고 정해 둔 결과를 낸다.
-
-    key 는 (channel_id, thread_ts). 그 key 가 raise_on 에 있으면 예외를 낸다.
-    """
 
     def __init__(
         self,
@@ -60,7 +50,6 @@ def make_collector(
         channel_id_of=lambda name: channel_ids.get(name),
         limit=limit,
     )
-    # 그날 본문은 배치가 이미 읽어 넘긴다. 시험에서도 같은 자료를 묶어 둔다.
     return lambda: collector.collect(day_map), threads
 
 

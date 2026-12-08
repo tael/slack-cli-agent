@@ -93,8 +93,8 @@ def make_publisher(client: FakeClient) -> MessagePublisher:
 
 @pytest.mark.parametrize("rich", [True, False], ids=["rich", "plain"])
 def test_post_fixes_notion_link_for_every_caller(rich: bool) -> None:
-    # 감시 확인 보고, 리뷰 결과, 엔진 실패 본문은 가드 파이프라인을 거치지 않고
-    # publisher.post 로 바로 게시한다. 보정이 여기 있어야 그 경로도 덮인다.
+    # Watch-check reports, review results and engine failure bodies are posted straight
+    # through publisher.post, skipping the guard pipeline. The fix must live here to cover those paths.
     client = FakeClient()
     make_publisher(client).post("C1", "1.0", f"감시 결과 : [요청서]({BAD})", rich)
     sent = client.sent_text()

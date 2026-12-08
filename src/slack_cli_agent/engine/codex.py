@@ -172,9 +172,7 @@ class _CodexStream:
     tool_errors: list[str]
     malformed: bool
     tools: list[str]
-    #: 샌드박스가 쓰기를 막은 자리. 턴은 성공으로 끝나도 시킨 일은 못 했다.
     blocked: list[str]
-    #: 샌드박스 밖 도구로 돌아간 자리.
     bypass: list[str]
 
 
@@ -384,9 +382,9 @@ class CodexEngine(Engine):
 
     streams_progress = True
 
-    # item.started/item.completed 의 item.type 이 도구 이름 자리다
-    # (command_execution, file_change, web_search, agent_message). started 와
-    # completed 가 잇달아 같은 이름을 내지만 ProgressLogReader 가 연속 중복을 합친다.
+    # item.type of item.started/item.completed stands in for the tool name
+    # (command_execution, file_change, web_search, agent_message). The two events
+    # emit the same name back to back; ProgressLogReader merges consecutive repeats.
     def progress_tool_name(self, line: str) -> str:
         event = json_object_line(line)
         if event is None or event.get("type") not in ("item.started", "item.completed"):
@@ -450,21 +448,22 @@ class CodexEngine(Engine):
             turns=None, usage=usage, raw=raw, failure_reason=None,
         )
 
-    #: 워크스페이스 크레딧 소진 문구. 이 요청도 다음 요청도 똑같이 막히는
-    #: 계정 벽이라 대체 엔진 전환 계기다.
+    #: Credit exhaustion text. An account wall that blocks this and every later
+    #: request, so it triggers a switch to the fallback engine.
     CREDIT_HINTS: ClassVar[tuple[str, ...]] = (
         "workspace is out of credits",
         "out of credits",
     )
 
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None:
-        """크레딧 소진을 사용량 한도로 돌려준다. 다른 실패는 None 이다.
+        """Maps credit exhaustion to a usage limit; other failures give None.
 
-        Codex 는 크레딧 소진을 종료코드 1 과 JSONL 오류 이벤트로 알린다.
-        CLI 자신이 낸 오류만 본다 - stderr, 최상위 ``error`` 이벤트의 message,
-        ``turn.failed`` 의 error.message 다. stdout 의 나머지(도구 출력, MCP
-        결과, 모델 메시지)와 본문은 보지 않는다. 이 문구를 담은 코드를 읽고
-        다른 이유로 실패한 턴이 크레딧 소진으로 읽혀 엔진이 바뀐다.
+        Codex reports credit exhaustion as exit code 1 plus a JSONL error event. Only
+        errors the CLI itself raised are read: stderr, the message of a top-level
+        ``error`` event, and error.message of ``turn.failed``. The rest of stdout (tool
+        output, MCP results, model messages) is ignored; a turn that merely read code
+        containing these phrases and failed otherwise would be misread as credit
+        exhaustion and switch the engine.
         """
         if response.ok:
             return None
@@ -479,7 +478,6 @@ class CodexEngine(Engine):
 
     @staticmethod
     def _cli_error_messages(stdout: str) -> list[str]:
-        """JSONL 에서 CLI 가 낸 오류 문구만 꺼낸다. item 안의 텍스트는 뺀다."""
         messages: list[str] = []
         for line in stdout.splitlines():
             try:
@@ -500,20 +498,20 @@ class CodexEngine(Engine):
                 messages.append(message)
         return messages
 
-    #: 모델 하나가 지금 요청을 못 받는 상태를 알리는 문구. 계정 벽과 달리
-    #: 모델을 바꾸면 풀린다.
+    #: Text meaning one model cannot take the request now. Unlike the account wall,
+    #: switching models clears it.
     MODEL_OUTAGE_HINTS: ClassVar[tuple[str, ...]] = (
         "selected model is at capacity",
         "429 too many requests",
     )
-    #: 계정 단위 벽. 모델을 바꿔도 같으므로 모델 장애로 읽지 않는다.
+    #: Account-level wall. Same for any model, so not read as a model outage.
     ACCOUNT_LIMIT_HINTS: ClassVar[tuple[str, ...]] = (
         "workspace is out of credits",
         "out of credits",
         "usage limit",
     )
-    #: 출력에 이 표식이 있으면 그 턴은 이미 도구를 돌렸다. 다른 모델로 다시
-    #: 돌리면 같은 쓰기가 두 번 난다 - 폴백하지 않는다.
+    #: A turn whose output has one of these marks already ran tools; re-running it on
+    #: another model would repeat the same writes, so never fall back.
     TOOL_EVENT_MARKS: ClassVar[tuple[str, ...]] = (
         'command_execution"',
         '"mcp_tool_call"',
@@ -521,10 +519,11 @@ class CodexEngine(Engine):
     )
 
     def detect_model_outage(self, stdout: str, stderr: str = "") -> bool:
-        """Codex 실패가 모델 하나의 일시 장애인지 가른다. 계정 한도는 제외.
+        """Tells a single model's transient outage from other Codex failures; account
+        limits are excluded.
 
-        계정 크레딧 소진·사용 한도가 먼저 걸리면 모델을 바꿔도 같으므로 False
-        다 - 429 가 섞여 있어도 계정 벽이면 폴백하지 않는다.
+        An account credit or usage limit is checked first and returns False even with a
+        429 mixed in, since changing models does not help.
         """
         text = f"{stdout or ''}\n{stderr or ''}".lower()
         if any(hint in text for hint in self.ACCOUNT_LIMIT_HINTS):
@@ -534,26 +533,28 @@ class CodexEngine(Engine):
     def tools_already_ran(self, stdout: str) -> bool:
         return any(mark in (stdout or "") for mark in self.TOOL_EVENT_MARKS)
 
-    #: 샌드박스가 쓰기를 막았을 때 출력에 나오는 문구. 이 문구가 있으면 모델은
-    #: 시킨 일을 못 했는데 턴은 성공으로 끝나므로, 잡아서 남기지 않으면 실패가
-    #: 성공으로 집계된다.
+    #: Output text when the sandbox blocked a write. The model did not do the task but
+    #: the turn still ends successfully, so without catching this the failure is
+    #: counted as a success.
     SANDBOX_BLOCKED_MARKS: ClassVar[tuple[str, ...]] = (
         "blocked by read-only sandbox",
         "patch rejected",
         "rejected by user approval settings",
         "Read-only file system",
     )
-    #: 샌드박스 밖에서 파일을 쓸 수 있는 도구. 셸이 막히면 모델이 이쪽으로
-    #: 돌아간다 — 샌드박스를 지나지 않아 무엇을 고쳤는지 기록에 안 남는다.
+    #: Tools that can write files outside the sandbox. When the shell is blocked the
+    #: model falls back to these, and since they skip the sandbox nothing records what
+    #: was changed.
     SANDBOX_BYPASS_TOOLS: ClassVar[tuple[str, ...]] = (
         "browser.browser_run_code_unsafe",
     )
 
     @staticmethod
     def _item_text(item: Mapping[str, Any]) -> str:
-        """아이템에서 차단 문구를 찾을 텍스트를 모은다. 명령 자체(command/
-        parsed_cmd/arguments)는 뺀다 — 모델이 검색한 낱말이 그대로 걸려 오탐이
-        되기 때문이다."""
+        """Collects the item text searched for block phrases. The command itself
+        (command/parsed_cmd/arguments) is excluded: words the model searched for would
+        match and give false positives.
+        """
         parts: list[str] = []
         for key, value in (item or {}).items():
             if key in ("command", "parsed_cmd", "arguments"):
@@ -566,17 +567,15 @@ class CodexEngine(Engine):
 
     @classmethod
     def _blocked_mark(cls, item: Mapping[str, Any]) -> str | None:
-        """샌드박스 차단 문구가 있으면 그 문구를 돌려준다."""
         text = cls._item_text(item).lower()
         for mark in cls.SANDBOX_BLOCKED_MARKS:
             if mark.lower() in text:
                 return mark
         return None
 
-    #: 토큰이 폐기됐을 때만 나오는 문구다. CLI 는 인증 실패도 다른 실패도
-    #: 종료코드 1 로 내서 코드로는 못 가린다. 401 이라는 상태 코드만으로
-    #: 좁히지 않는 이유는 MCP 서버 하나가 401 을 내도 codex 자체의 로그인은
-    #: 멀쩡하기 때문이다.
+    #: Text that appears only when the token was revoked. The CLI exits 1 for auth
+    #: failures and other failures alike, so the code cannot tell them apart. A bare
+    #: 401 is not enough: one MCP server returning 401 leaves codex's own login intact.
     AUTH_FAILURE_MARKERS: ClassVar[tuple[str, ...]] = (
         "refresh_token_invalidated",
         "token_revoked",

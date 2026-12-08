@@ -1,5 +1,3 @@
-"""BotPlugin 확장점과 PluginLoader 적재."""
-
 from __future__ import annotations
 
 import sys
@@ -12,7 +10,6 @@ from slack_cli_agent.plugin.loader import PluginLoader, PluginLoadError
 
 
 def write_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module_name: str, source: str) -> None:
-    """임시 모듈 파일을 만들고 import 가능하게 sys.path 에 얹는다."""
     (tmp_path / f"{module_name}.py").write_text(source, encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     sys.modules.pop(module_name, None)
@@ -34,9 +31,6 @@ class TestBotPluginDefaults:
         assert plugin.preflight_checks() == ()
 
     def test_ABC라_name_없이는_보통_클래스처럼_인스턴스화된다(self) -> None:
-        # BotPlugin 은 추상 메서드가 없어 ABC 라도 인스턴스화 자체는 막히지
-        # 않는다. name 이 없다는 것은 서브클래스가 정의를 빠뜨렸다는 뜻이고,
-        # 그것은 로더가 잡는다(플러그인 이름 중복·부재 판정에 name 을 쓴다).
         assert isinstance(_MinimalPlugin(), BotPlugin)
 
 
@@ -192,13 +186,6 @@ class TestPluginLoaderConstructionFailure:
 
 
 class TestBotPlugin엔진등록:
-    """플러그인이 자기 엔진을 더할 수 있는가.
-
-    접근 정책·관리 명령·프롬프트 절·출력 가드·사전 점검은 전부 플러그인이
-    더할 수 있는데 엔진만 빠져 있었다. 이 저장소는 특정 조직에 묶이지 않는
-    범용 유틸리티를 지향하므로, 엔진 종류가 코드에 고정되면 쓰는 쪽이 자기
-    엔진을 못 붙인다.
-    """
 
     def test_기본은_빈_튜플이다(self) -> None:
         class 아무것도안더하는플러그인(BotPlugin):

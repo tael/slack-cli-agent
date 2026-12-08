@@ -1,10 +1,11 @@
-"""B6 — 기동 점검 확충. 마메치 check.py 의 관측 동작(실패 문구 포함)에 맞춰
-이식한 9종 점검.
+"""Expanded startup checks. Nine checks ported to match the observed behavior
+(including failure wording) of Mametchi's check.py.
 
-각 점검은 개별 호출·시험 가능해야 하고, 대상 자원이 없으면 경고/생략으로
-내려가야 한다(크래시 금지). 조직 특화 값(어떤 MCP 서버가 같은 시스템을
-가리키는지, 어떤 프롬프트 낱말이 어떤 도구를 약속하는지, capabilities.json
-등급 체계)은 공통 골격에 넣지 않고 생성자 주입점으로 남겨 조직이 채운다.
+Each check must be callable and testable on its own, and degrade to a warning or skip
+when the target resource is missing (never crash). Organization-specific values
+(which MCP servers point at the same system, which prompt words promise which tools,
+the capabilities.json tier scheme) stay out of the common skeleton and are left as
+constructor injection points for the organization to fill.
 """
 
 from __future__ import annotations
@@ -93,7 +94,6 @@ class TestPluginAstCheck:
         assert result.ok is True
 
     def test_모듈을_못_찾으면_건너뛴다(self, tmp_path: Path) -> None:
-        """모듈 로드 실패는 PluginLoader 의 몫이다 — 여기서 겹쳐 보고하지 않는다."""
         profile = make_profile(tmp_path, plugins=["없는모듈_zzz_plugin"])
         result = PluginAstCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
@@ -144,7 +144,6 @@ class TestCompileCheck:
     def test_정상_구문이면_미정의_이름이_있어도_통과한다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """컴파일은 구문만 본다 — 미정의 이름은 PluginAstCheck 의 몫이다."""
         self._install_module(
             tmp_path, monkeypatch, "names_only_plugin_mod",
             "def handler():\n    return 어딘가에도_없는_이름\n",
@@ -154,7 +153,6 @@ class TestCompileCheck:
         assert result.ok is True
 
     def test_모듈을_못_찾으면_건너뛴다(self, tmp_path: Path) -> None:
-        """로드 실패는 PluginLoader 의 몫이다 — 겹쳐 보고하지 않는다."""
         profile = make_profile(tmp_path, plugins=["없는모듈_zzz_compile"])
         result = CompileCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
@@ -173,8 +171,9 @@ class TestCompileCheck:
     def test_PluginAstCheck가_삼키는_구문오류를_잡는다(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """핵심 회귀: 같은 깨진 플러그인을 PluginAstCheck 는 통과시키고(이름
-        검사 전용, SyntaxError 를 continue 로 넘김) CompileCheck 만 막는다."""
+        """Core regression: the same broken plugin passes PluginAstCheck (name-check only, it
+        skips SyntaxError with continue) and only CompileCheck blocks it.
+        """
         self._install_module(
             tmp_path, monkeypatch, "both_checks_plugin_mod",
             "def handler(\n    return 1\n",
@@ -352,7 +351,6 @@ class TestMcpScriptOwnershipCheck:
         assert result.ok is True
 
     def test_원본을_모르면_비교할_것이_없다(self, tmp_path: Path) -> None:
-        """from_dict 로 만든 프로필에는 source_file 이 없다."""
         script = tmp_path / "server.py"
         script.write_text("print('hi')", encoding="utf-8")
         profile = make_profile(tmp_path, mcp_servers={"서버": {"command": str(script)}})
@@ -739,7 +737,6 @@ class TestPreflightSuite확장:
             assert cls.name in names, cls.name
 
     def test_컴파일_점검이_표준_목록에_있고_이름검사보다_먼저_돈다(self) -> None:
-        """apply.sh 와 같은 순서: py_compile 먼저, 그 다음 이름 검사(check.py)."""
         names = [c.name for c in PreflightSuite().checks]
         assert CompileCheck.name in names
         assert names.index(CompileCheck.name) < names.index(PluginAstCheck.name)

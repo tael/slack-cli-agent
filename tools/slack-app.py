@@ -1,49 +1,37 @@
 #!/usr/bin/env python3
-"""Slack 앱을 설정 토큰으로 다룬다. 브라우저 없이 되는 것만 여기서 한다.
+"""Manage Slack apps with a configuration token. Only what works without a browser is done here.
 
-토큰은 ~/.slack-app-config/<워크스페이스>.{access,refresh} 에 둔다.
-access 토큰은 12시간이면 만료되므로 매 호출 전에 자동으로 갱신한다.
+Tokens live in ~/.slack-app-config/<workspace>.{access,refresh}. The access token expires in 12 hours, so it is
+refreshed automatically before every call.
 
-    tools/slack-app.py rotate   <ws>
-    tools/slack-app.py validate <ws> <매니페스트파일>
-    tools/slack-app.py create   <ws> <매니페스트파일>
-    tools/slack-app.py get     <ws> <app_id>
-    tools/slack-app.py icon    <ws> <app_id> <PNG파일>
-    tools/slack-app.py update  <ws> <app_id> <매니페스트파일>
-    tools/slack-app.py list    <ws>
-    tools/slack-app.py diff    <ws> <app_id> <매니페스트파일>
-    tools/slack-app.py register <ws> <app_id> <봇이름> <매니페스트파일>
-    tools/slack-app.py audit   [<ws>]
-    tools/slack-app.py discover <ws> <봇이름> <매니페스트파일>
-    tools/slack-app.py restore-name <ws> <app_id>
+    tools/slack-app.py rotate   <ws>     tools/slack-app.py validate <ws> <manifest-file>     tools/slack-app.py
+create   <ws> <manifest-file>     tools/slack-app.py get     <ws> <app_id>     tools/slack-app.py icon    <ws>
+<app_id> <png-file>     tools/slack-app.py update  <ws> <app_id> <manifest-file>     tools/slack-app.py list    <ws>
+tools/slack-app.py diff    <ws> <app_id> <manifest-file>     tools/slack-app.py register <ws> <app_id> <bot-name>
+<manifest-file>     tools/slack-app.py audit   [<ws>]     tools/slack-app.py discover <ws> <bot-name> <manifest-file>
+tools/slack-app.py restore-name <ws> <app_id>
 
-diff 는 저장소 정본(slack-apps/<이름>.json)과 슬랙에 실제로 올라간 설정을
-대조한다. 정본을 고치고 반영을 빠뜨리면 시험은 전부 통과하는데 봇은 옛
-설정으로 돈다. 부팅 경로인
-preflight 에는 넣지 않는다. 슬랙 장애가 봇 기동을 막으면 안 된다.
-차이가 있으면 종료코드 1 이다.
+diff compares the repository source of truth (slack-apps/<name>.json) with the settings actually uploaded to Slack. If
+the source is edited and the upload is forgotten, every test passes while the bot runs on the old settings. It is not
+part of preflight on the boot path: a Slack outage must not block bot startup. Exit code 1 if there is any difference.
 
-register 는 그 앱을 운영 레지스트리(~/.slack-app-config/registry.json)에
-적는다. audit 은 그 레지스트리 전체를 돌며 같은 대조를 하고, 차이나 조회
-실패가 하나라도 있으면 종료코드 1 이다. 그래야 launchd 일일 감사가 그것을
-읽는 계기가 된다 - diff 만 있고 도는 사람이 없으면 값을 남기고 아무도 안
-읽는 것과 같다. ws 를 주면 그 워크스페이스만 본다.
+register records the app in the operating registry (~/.slack-app-config/registry.json). audit walks that whole
+registry doing the same comparison, and exits 1 if there is any difference or lookup failure, so that the daily
+launchd audit has something to read; a diff nobody runs is the same as a value written that nobody reads. With ws,
+only that workspace is checked.
 
-discover 는 app ID 를 모르는 봇을 위한 것이다. 그 봇의 상태 디렉터리에서
-봇 토큰을 읽어 auth.test 와 bots.info 로 app ID 를 되찾아 등록한다.
+discover is for bots whose app ID is unknown. It reads the bot token from the bot's state directory, recovers the app
+ID with auth.test and bots.info, and registers it.
 
-브라우저가 필요한 것은 두 가지뿐이다 - 워크스페이스 설치 승인과 앱 수준
-토큰(xapp) 발급. 아이콘은 apps.icon.set 으로 올라간다(512px 에서 2000px
-정사각). 나머지는 전부 이 스크립트로 된다.
+Only two things need a browser: approving the workspace install and issuing the app-level token (xapp). The icon is
+uploaded with apps.icon.set (square, 512px to 2000px). Everything else is done by this script.
 
-icon 과 update 는 끝에 봇 사용자 이름을 되살린다. 슬랙은 앱 설정이 바뀌면
-봇 사용자 레코드의 real_name 을 bot_user.display_name(영문)으로 덮고
-display_name 을 비운다. 한글 이름은 users.profile.set 으로만 넣을 수 있고
-(봇 토큰은 not_allowed_token_type) manifest 에 한글을 쓰면 bad_username 이다.
-apps.icon.set 직후 실명이 영문으로 바뀌어 멘션 자동완성이
-영문으로 돌아간다. 되살릴 이름은
-display_information.name 이고, 사용자 토큰은 ~/.mcp.json 의 slack 항목
-(xoxc+xoxd)에서 읽는다. restore-name 은 그 단계만 따로 돌린다.
+icon and update restore the bot user name at the end. When app settings change, Slack overwrites the bot user record's
+real_name with bot_user.display_name (English) and blanks display_name. A non-English name can only be set with
+users.profile.set (a bot token gets not_allowed_token_type), and a non-ASCII name in the manifest gives bad_username.
+Right after apps.icon.set the real name turns English and mention autocomplete falls back to English. The name to
+restore is display_information.name, and the user token is read from the slack entry (xoxc+xoxd) in ~/.mcp.json.
+restore-name runs only that step.
 """
 
 from __future__ import annotations
@@ -56,8 +44,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-# 대조 규칙은 패키지 쪽에 둔다. 단위 시험이 보는 것과 이 명령이 쓰는 것이
-# 같은 코드여야 한 쪽만 고쳐 어긋나지 않는다.
+# The comparison rules live in the package, so the unit tests and this command run the same code and one side cannot
+# be fixed alone.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from slack_cli_agent.slack.app_registry import AppEntry, AppRegistry, audit, read_bot_token
 from slack_cli_agent.slack.manifest import AppManifest, ManifestDiff
@@ -77,7 +65,7 @@ def _post(method: str, data: dict[str, str], token: str | None = None) -> dict:
 
 
 def multipart_body(fields: dict[str, str], file_field: str, path: Path) -> tuple[bytes, str]:
-    """multipart/form-data 본문을 만든다. 줄바꿈은 CRLF 여야 한다."""
+    """Build a multipart/form-data body. Line breaks must be CRLF."""
     boundary = secrets.token_hex(16)
     parts: list[bytes] = []
     for name, value in fields.items():
@@ -139,8 +127,8 @@ def _audit(only_workspace: str = "") -> None:
     if not entries:
         registry = AppRegistry()
         if registry.is_configured():
-            # 파일이 있는데 0건이면 부재가 아니라 사고다. 종료코드 0 으로 끝내면
-            # 매일 도는 감사가 이상 없음과 같은 모습으로 지나간다.
+            # A file with zero entries is an incident, not an absence. Exiting 0 would let the daily audit pass
+            # looking like all clear.
             print(f"레지스트리에 읽을 항목이 없다 : {registry.path}")
             raise SystemExit(1)
         print("레지스트리에 등록된 앱이 없다. register 로 먼저 적는다")
@@ -166,8 +154,9 @@ def _get(method: str, params: dict[str, str], token: str) -> dict:
 
 
 def _app_id_of(name: str) -> str:
-    """도는 봇 자신의 토큰으로 app ID 를 되찾는다. auth.test 는 bot_id 만
-    주므로 bots.info 를 한 번 더 부른다."""
+    """Recover the app ID with the running bot's own token. auth.test returns only bot_id, so bots.info is called once
+    more.
+    """
     token = read_bot_token(Path.home() / f".{name}")
     if not token:
         raise SystemExit(f"{name} 의 봇 토큰을 찾지 못했다: ~/.{name}")
@@ -181,7 +170,6 @@ def _app_id_of(name: str) -> str:
 
 
 def bot_user_of(members: list[dict], app_id: str) -> dict | None:
-    """users.list 결과에서 그 앱의 봇 사용자를 고른다."""
     for member in members:
         profile = member.get("profile") or {}
         if member.get("is_bot") and not member.get("deleted") and profile.get("api_app_id") == app_id:
@@ -211,7 +199,7 @@ def _user_call(method: str, data: dict[str, str], session: tuple[str, str]) -> d
 
 
 def restore_bot_name(app_id: str, token: str) -> str:
-    """앱 설정 변경 뒤 봇 사용자 실명, 표시 이름을 앱 이름(한글)으로 되돌린다."""
+    """After an app settings change, restore the bot user real name and display name to the app name (non-English)."""
     exported = _post("apps.manifest.export", {"app_id": app_id}, token)
     if not exported.get("ok"):
         return f"이름 복구 실패: manifest 조회 {exported.get('error')}"
@@ -313,8 +301,8 @@ def main(argv: list[str]) -> None:
             _fail(out)
         print("갱신했다")
         print(restore_bot_name(argv[3], token))
-        # 반영 확인을 여기서 한다. "갱신했다" 는 요청이 받아들여졌다는 뜻일
-        # 뿐이고, 슬랙이 일부 키를 버려도 ok 로 돌아온다.
+        # Confirm the applied result here. A successful update only means the request was accepted; Slack returns ok
+        # even when it drops some keys.
         diffs = ManifestDiff().differences(
             AppManifest.from_path(Path(argv[4])),
             AppManifest(_post("apps.manifest.export", {"app_id": argv[3]}, token)["manifest"]),

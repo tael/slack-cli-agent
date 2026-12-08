@@ -1,9 +1,9 @@
 """Rich message edits back up the original and verify by re-reading afterward.
 
-- backup_original: chat.update 전에 현재 본문(markdown 블록 text 우선, 없으면
-  message text)을 상태 디렉터리에 파일로 남기고, 조회 실패면 고치지 않고 멈춘다.
-- verify: 수정 후 메시지를 다시 읽어 저장된 블록 타입을 확인한다. 헤딩·표·구분선을
-  적었는데 rich_text 하나만 남았으면 변환이 걸리지 않은 것으로 본다.
+- backup_original: before chat.update, save the current body (markdown block text, else message text)
+  to a file in the state dir; if the read fails, stop without editing.
+- verify: re-read after the edit and check the stored block types; if headings, tables or dividers
+  were written but only rich_text remains, the conversion did not apply.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from slack_cli_agent.slack.publisher import MessagePublisher
 
 
 class FakeClient:
-    """replies/history 응답을 큐에서 꺼내 돌려주는 대역."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict]] = []
@@ -140,7 +139,7 @@ class TestRewriteBackup:
         audit: list[dict] = []
         client = FakeClient()
         client.queue_replies({"messages": [_msg("100.0", markdown="원문")]})
-        # 헤딩을 적었는데 저장은 rich_text 하나뿐 — 변환 실패.
+        # Heading written but only one rich_text block saved: conversion failed.
         client.queue_replies({"messages": [_msg("100.0", blocks=[{"type": "rich_text"}])]})
         pub = make_publisher(client, tmp_path, audit=audit)
 
@@ -170,7 +169,7 @@ class TestRewriteBackup:
         client.queue_replies({"messages": [_msg("100.0", blocks=[{"type": "rich_text"}])]})
         pub = make_publisher(client, tmp_path, audit=audit)
 
-        # 헤딩·표·구분선이 없으면 rich_text 하나가 정상.
+        # Without headings, tables or dividers a single rich_text block is normal.
         pub.update("C1", "100.0", "그냥 **굵은** 한 문단", rich=True)
 
         kinds = [a.get("kind") for a in audit]

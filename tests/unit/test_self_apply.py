@@ -115,8 +115,8 @@ def test_파이프라인이_가드_환경을_엔진_환경에_합친다(tmp_path
 
 
 def test_소유자가_아닌_턴에는_표식_경로를_싣지_않는다(tmp_path: Path) -> None:
-    # 표식 경로를 알면 소유자가 아닌 턴도 재기동을 요청할 수 있다. 자기 수정
-    # 적용은 소유자 턴에만 열린 경로다.
+    # Knowing the marker path would let a non-owner turn request a restart. Self-apply is a path open only to owner
+    # turns.
     from test_pipeline import build_pipeline, make_ctx, ok_response
 
     pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)

@@ -161,11 +161,10 @@ class MessagePublisher:
         tools_used: Sequence[str] | None = None,
         tools_blocked: Sequence[str] | None = None,
     ) -> str:
-        """Mametchi 와 같은 푸터: 걸린 시간, 주 실행모델 · effort, 토큰, 캐시 적중률,
-        사용한 서브에이전트.
+        """Stats footer: elapsed time, main model and effort, tokens, cache hit rate, subagents used.
 
-        모델이 흉내 낸 줄은 먼저 지운다. subagents 가 None 이면(기록을 읽지
-        못한 엔진, 감시 보고) 서브에이전트 줄을 쓰지 않는다. 빈 목록은 "없음" 이다.
+        Lines the model imitated are removed first. subagents None (an engine that could
+        not read the record, watch reports) omits the subagent line; an empty list means none.
         """
         if not rich or not model:
             return body
@@ -425,8 +424,8 @@ class MessagePublisher:
         idx = 0
         while idx < len(pending):
             part = pending[idx]
-            # username 을 주지 않는다. 덮어쓰면 user 없는 bot_message 로 저장돼
-            # 봇 사용자 명의 글과 한 스레드에 두 명으로 보인다.
+            # # No username is passed: overriding it stores a bot_message without user, and the
+            # # thread would show two identities next to posts under the bot user.
             kwargs: dict[str, Any] = {"channel": channel}
             note = ""
             if rich:

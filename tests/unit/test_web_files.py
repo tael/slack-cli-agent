@@ -1,10 +1,3 @@
-"""웹 콘솔의 프롬프트·지식 파일 편집 계층.
-
-FileEditor 는 <state>/prompts, <state>/persona/knowledge 같은 디렉터리를
-브라우저에서 온 이름으로 읽고 쓴다. 이름은 신뢰할 수 없으므로 root 밖을
-가리키는 요청을 거부하는 것이 핵심이다.
-"""
-
 from __future__ import annotations
 
 import os

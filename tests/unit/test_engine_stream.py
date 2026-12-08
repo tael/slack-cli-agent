@@ -77,7 +77,6 @@ class Test제한초과:
                 on_stdout_line=lambda line: None,
             )
 
-        # wait() 가 깨어나기를 기다리지 않는다. 제한 직후에 끝나야 한다.
         assert time.monotonic() - 시작 < 10
 
     def test_제한_직전까지_받은_출력은_예외에_담긴다(self, tmp_path) -> None:
@@ -94,8 +93,6 @@ class Test제한초과:
         assert "받은줄" in (예외.value.output or "")
 
     def test_엔진이_띄운_자식까지_같이_죽는다(self, tmp_path) -> None:
-        """도구 실행이 자식으로 떠 있으면 엔진만 죽여도 그 자식이 남는다.
-        프로세스 그룹째 죽이는지를 손자 pid 로 확인한다."""
         본문 = (
             "import subprocess, sys, time;"
             "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']);"

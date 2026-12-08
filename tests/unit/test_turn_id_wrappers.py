@@ -49,8 +49,6 @@ class Test래퍼_별칭:
         assert env["OK_TURN"] == "C1:5.0"
 
     def test_별칭이_정책이_채운_가드_변수를_덮지_않는다(self) -> None:
-        """SCA_VERIFY_NESTED 가 비어 있지 않으면 Stop 훅 모델 검증이 꺼진다
-        (finish_review). 비어 있는 가드 변수도 별칭으로 채워지면 안 된다."""
         names = "SCA_VERIFY_NESTED,TURN_DEADLINE_MONO,CI,POST_CHANNEL,MCP_TOOL_TIMEOUT,OK_TURN"
         env = ClaudeEnvironmentPolicy("test").build({
             "PATH": "/bin", "TURN_ID": "C1:5.0", "TURN_DEADLINE_MONO": "123.5",
@@ -130,8 +128,9 @@ def test_2차_엔진_전환_턴도_턴_환경을_유지한다(tmp_path: Path) ->
 
 
 class Test턴_밖_호출의_턴키:
-    """감시, 리뷰, 학습 호출은 파이프라인의 TURN_ID 없이 엔진을 부른다. 마메치는
-    이런 호출에 MAMETCHI_TURN=unknown 을 넘겨 사람의 터미널 호출과 구분했다."""
+    """Watch, review and learning calls invoke the engine without the pipeline's TURN_ID. The original bot passed
+    MAMETCHI_TURN=unknown for such calls to tell them from a human terminal call.
+    """
 
     def _run(self, tmp_path: Path, req):
         from test_engine import SETTINGS, FakeCompleted, RecordingEngine, claude_profile

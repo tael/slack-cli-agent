@@ -1,8 +1,7 @@
-"""tools/detect-defaults.py — 새 봇을 만들 때 넣을 값을 환경에서 추론한다.
+"""tools/detect-defaults.py: infer values for a new bot from the environment.
 
-Workspace, owner and troubleshoot channel are organisation-specific, so the
-script must not carry defaults. It finds candidates in the running environment
-and shows them to a person, who passes the chosen values on the command.
+Workspace, owner and troubleshoot channel are organisation-specific, so the script must not carry defaults. It finds
+candidates in the running environment and shows them to a person, who passes the chosen values on the command.
 """
 
 from __future__ import annotations

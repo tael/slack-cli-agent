@@ -7,8 +7,8 @@ text. Posting the final answer as a second message gives one question two
 replies: the file with a half-written comment, and the real answer below it.
 
 Dropping the second post keeps the tool's comment as the answer, and that
-comment is often process talk ("이 스레드의 원 요청과 CSV 수신 위치를
-slack_thread_replies로 확인했습니다"). So the final answer is written over the
+comment is often process talk (a line saying it checked the thread and the
+upload location). So the final answer is written over the
 file message instead: chat.update keeps the attached file and replaces only
 the text, leaving one reply that holds both.
 

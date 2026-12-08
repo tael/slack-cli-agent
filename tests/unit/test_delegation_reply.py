@@ -89,8 +89,6 @@ class TestReplyOnly:
 
 
 class TestNoChain:
-    """마메치 원장에는 오너 턴이 넘긴 행만 위임 근거다. 회신 턴이 쓴 kind=reply 행으로
-    두 봇이 서로 실행 도구를 열어 주면 사람 턴 없이 소유자 도구가 오간다."""
 
     def test_회신_행으로_두_봇이_서로_열어_주지_않는다(self, tmp_path: Path) -> None:
         mame_led = tmp_path / "mame.json"

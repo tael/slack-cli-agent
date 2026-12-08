@@ -96,8 +96,8 @@ class TestParallelNudge:
         assert parallel_nudge.is_read("mcp__slack__slack_search", {}) is True
         assert parallel_nudge.is_read("mcp__slack__slack_post_message", {}) is False
         assert parallel_nudge.is_read("Edit", {}) is False
-        # serial_read_guard 가 이 판정으로 거부하므로 신호, 복사, 제자리 수정,
-        # 스크립트 쓰기는 조회로 세지 않는다
+        # serial_read_guard rejects on this judgment, so signals, copies, in-place edits and script writes must not
+        # count as lookups.
         for command in (
             "kill -TERM 123", "cp a b", "sed -i '' s/a/b/ f", "echo x | tee out",
             "python3 - <<'EOF'\nopen(p, 'w').write(s)\nEOF",
@@ -106,7 +106,7 @@ class TestParallelNudge:
         assert parallel_nudge.is_read("Bash", {"command": "grep -n x f.py | head; git log -3"}) is True
 
     def test_설치와_시험_실행은_조회로_세지_않는다(self) -> None:
-        # 가상환경 pip 설치가 연속 단건 조회로 세어져 거부된 사례
+        # A virtualenv pip install was counted as consecutive single lookups and rejected.
         for command in (
             "cd /w; .venv-cad/bin/python -m pip install -q matplotlib 2>&1 | tail -3",
             "pip install foo", "pip3 install foo", "uv pip install --python .venv/bin/python x",

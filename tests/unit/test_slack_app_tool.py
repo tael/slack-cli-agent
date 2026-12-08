@@ -1,9 +1,3 @@
-"""tools/slack-app.py 의 multipart 본문 조립.
-
-앱 아이콘은 apps.icon.set 에 파일로 올린다. 표준 라이브러리만 쓰므로 본문을
-직접 만든다 - 경계 문자열과 줄바꿈이 틀리면 슬랙이 missing_arguments 를 낸다.
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -42,7 +36,6 @@ class Test멀티파트_본문:
         assert body.endswith(f"--{boundary}--\r\n".encode())
 
     def test_줄바꿈은_CRLF_다(self, tmp_path: Path) -> None:
-        """LF 만 쓰면 슬랙이 본문을 못 읽는다."""
         png = tmp_path / "icon.png"
         png.write_bytes(b"x")
 
@@ -52,7 +45,6 @@ class Test멀티파트_본문:
 
 
 class Test봇_이름_복구:
-    """앱 설정 변경이 봇 사용자 실명을 영문으로 덮는 것을 되돌린다."""
 
     def test_앱_ID_로_봇_사용자를_고른다(self) -> None:
         members = [

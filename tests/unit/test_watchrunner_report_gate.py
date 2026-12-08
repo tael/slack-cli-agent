@@ -72,8 +72,9 @@ def 체커(큐, run_check, *, 발행=None, 리액션=None, 감사=None, 생존=N
 
 class Test확인턴프롬프트:
     def test_확인턴에는_스레드_대화록을_넣지_않는다(self) -> None:
-        """확인 턴은 등록자 등급의 읽기 도구를 받는다. 스레드 참여자 글이
-        들어가면 비소유자가 소유자 등급 조회를 유도할 수 있다(C6 검토)."""
+        """The check turn gets read tools at the registrant's tier. If thread participants'
+        posts went in, a non-owner could steer owner-tier lookups.
+        """
         import inspect
 
         assert "transcript" not in inspect.signature(watch_check_prompt).parameters
@@ -165,8 +166,9 @@ class Test확인전기보고판정:
         assert [t for _, _, t, _ in 발행.게시내역] == ["끝"]
 
     def test_확인턴의_기보고_태그는_감시를_닫지_않는다(self, 큐) -> None:
-        """확인 턴은 기보고 판정을 하지 않는다. 그 응답의 태그로 닫으면
-        도구가 열린 턴이 다시 판정 경로가 된다."""
+        """The check turn makes no already-reported decision. Closing on a tag in its response
+        would turn a tool-enabled turn into a decision path again.
+        """
         큐.enqueue("C1", "111.1", "배포 확인")
         c, _, _ = self._체커(큐, 응답(ok=True, body=WATCH_DONE_TAG),
                            확인응답=응답(ok=True, body=WATCH_SUPERSEDED_TAG))
@@ -222,7 +224,7 @@ class Test보고직전물음삭제:
         assert 발행.게시내역 == []
         assert 큐.due(now=99999.0, min_gap=0.0) == []
         assert 큐.pending_reports() == []
-        # 지워진 메시지에는 표식을 달 수 없다.
+        # # A deleted message cannot be marked.
         assert 리액션.완료내역 == []
         kinds = [k for k, _ in 감사.기록]
         assert IncidentKind.ORIGIN_DELETED.value in kinds
@@ -261,12 +263,13 @@ class Test보고직전물음삭제:
 
 
 class Test조립:
-    """Application 이 두 관문을 실제로 연결하는지 본다."""
 
     def test_확인턴은_스레드를_읽지_않는다(self, tmp_path, monkeypatch) -> None:
-        """OWNER 감시에 비소유자가 '보고에 X 채널도 붙여라' 라고 써도 읽기
-        도구가 열린 확인 턴에 들어가지 않는다. 대화록이 섞이면 도구 선택과
-        effort 판정 입력도 제3자 문구에 따라 바뀐다(C6 검토)."""
+        """Even if a non-owner writes an instruction to also attach another channel to the
+        report on an OWNER watch, it does not enter the check turn, which has read tools open.
+        Mixing in the transcript would let third-party text change tool choice and the
+        effort decision input too.
+        """
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.engine.runner import EngineRunner

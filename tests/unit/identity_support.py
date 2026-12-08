@@ -1,8 +1,8 @@
-"""시험용 봇 신원. 슬랙 조회 없이 고정 값을 쓴다.
+"""Bot identity for tests, with fixed values and no Slack lookup.
 
-`SlackBotIdentity` 는 `auth_test` 로 신원을 받는다. 판정이 아니라 다른 것을
-확인하는 시험에서는 그 조회 자체가 관심사가 아니므로, 값을 바로 돌려주는
-최소 대역을 쓴다.
+`SlackBotIdentity` gets its identity from `auth_test`. Tests that check something
+other than the judgment do not care about that lookup, so a minimal double
+returns the value directly.
 """
 
 from __future__ import annotations
@@ -23,5 +23,4 @@ class _FixedAuthClient:
 def fake_identity(
     user_id: str = "U_BOT", bot_id: str = "B_BOT", team_id: str = "T_TEAM",
 ) -> BotIdentity:
-    """고정 신원. 조회는 일어나지 않는다."""
     return SlackBotIdentity(_FixedAuthClient(user_id, bot_id, team_id))

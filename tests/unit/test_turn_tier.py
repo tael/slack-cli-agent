@@ -123,8 +123,6 @@ def _render(**fields: Any) -> str:
 
 
 class Test실제_도구로_고지한다:
-    """검토 결함 (A12 리뷰). 등급 문구가 엔진과 실제 부여 도구를 보지 않았다."""
-
     def test_조회만_하는_턴은_실행을_권한_밖으로_적는다(self) -> None:
         text = _render(turn_tier="operator_full", turn_reads_only=True)
         assert "이 턴은 조회만 한다" in text
@@ -148,7 +146,6 @@ class Test실제_도구로_고지한다:
 
 class Test파이프라인_경로:
     def test_새_세션_재시도도_등급을_고지한다(self) -> None:
-        """재시도가 tier 없이 지침을 다시 조립해 고지가 빠지고 감사 행에만 남았다."""
         composer = FakeComposer()
         pipeline, parts = build_pipeline(
             responses=[fail_response("nonzero_exit"), ok_response()], composer=composer,
@@ -174,7 +171,6 @@ class Test파이프라인_경로:
         assert composer.contexts[0].turn_acting_tools == ("Bash(ops_ctl.sh:*)",)
 
     def test_읽기전용_샌드박스_엔진은_operator_턴도_조회만으로_고지한다(self, monkeypatch) -> None:
-        """codex 는 비소유자 턴을 늘 read-only 로 돌린다 (_non_owner_reads_only)."""
         monkeypatch.setattr(
             FakeEngine, "capabilities_for",
             lambda self, request: EngineCapabilities(
@@ -258,10 +254,6 @@ class Test보장_기록:
 
 
 class Test대체_엔진:
-    """검토 결함 (A12 리뷰 2차). 대체 엔진으로 돈 턴은 감사 행에 등급이 빠졌고,
-    지침의 도달 범위는 직전 턴 엔진 기준이라 전환 직후나 복구 탐침 턴에
-    반대 엔진의 샌드박스를 설명했다. 대체 엔진은 늘 1차와 다른 종류다."""
-
     _ACTING = ToolSelection.allow(["Read", "Bash"])
 
     def _fallback(self, tmp_path):
@@ -273,7 +265,7 @@ class Test대체_엔진:
         profile = codex_profile(tmp_path)
         primary = named(RecordingEngine, "claude")(profile, SETTINGS)
         secondary = named(RecordingEngine, "codex")(profile, SETTINGS)
-        # Claude 1차는 비소유자 operator 턴에 Bash 를 쥐고, codex 2차는 read-only 로 돈다.
+        # Claude as the primary holds Bash on a non-owner operator turn, while codex as the secondary runs read-only.
         primary.capabilities_for = lambda request: EngineCapabilities(  # type: ignore[method-assign]
             execution_isolation=ExecutionIsolation.NONE,
         )
@@ -321,13 +313,13 @@ class Test대체_엔진:
         switcher.begin_switch("weekly limit", engine_name="codex")
         switcher.approve()
 
-        # 새로 띄운 프로세스라 _active 는 1차다. 실행할 엔진은 2차다.
+        # A freshly started process, so _active is the primary; the engine to run is the secondary.
         assert turn_reach(fallback, self._request(fallback)) == (True, ())
 
     def test_턴_안에서_대체_엔진으로_넘어가면_조회_전용_문장을_받는다(self, tmp_path) -> None:
         fallback, _primary, secondary, _switcher = self._fallback(tmp_path)
         request = self._request(fallback)
-        assert "Bash" in request.system_prompt  # 1차 기준으로 썼다
+        assert "Bash" in request.system_prompt
 
         fallback._run_secondary(request)
 
@@ -341,7 +333,7 @@ class Test대체_엔진:
         switcher.begin_switch("weekly limit", engine_name="codex")
         switcher.approve()
         request = self._request(fallback)
-        assert "이 턴은 조회만 한다" in request.system_prompt  # 2차 기준으로 썼다
+        assert "이 턴은 조회만 한다" in request.system_prompt
 
         fallback._probe_primary_recovery(request)
 

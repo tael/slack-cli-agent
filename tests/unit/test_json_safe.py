@@ -26,9 +26,7 @@ class Test요청_문맥_직렬화:
         assert sorted(되읽은것["extra"]["태그"]) == ["가", "나"]
 
     def test_되읽으면_extra_까지_같은_문맥이_된다(self) -> None:
-        """집합은 JSON 에 형식이 없어 list 로 돌아온다. 대기줄이 다시 꺼낼 때
-        보는 것이 이 형태다 (코덱스 리뷰).
-        """
+        """Sets have no JSON form and come back as lists; the queue sees this shape on re-dequeue."""
         되읽은것 = RequestContext.from_json(_문맥(태그=frozenset({"가"})).to_json())
         assert 되읽은것 == _문맥(태그=["가"])
 
@@ -80,7 +78,7 @@ class Test최상위_예외_기록:
         assert not 결과.ok
         기록 = [r for r in caplog.records if r.exc_info]
         assert 기록, "트레이스백이 붙은 기록이 없다"
-        # 사유 문자열이 아니라 예외가 난 자리를 봐야 한다.
+        # Assert on where the exception was raised, not on the reason string.
         찍힌것 = 기록[0]
         assert 찍힌것.exc_info is not None
         새긴것 = 찍힌것.exc_info[1]

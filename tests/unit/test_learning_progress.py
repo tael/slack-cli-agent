@@ -30,7 +30,7 @@ class Test다음_순회_대상:
         assert progress.pending(["공지", "잡담"], NOW) == ("잡담",)
 
     def test_뽑을_것이_없어도_분석에_성공했으면_끝난_것이다(self) -> None:
-        """항목이 비었다고 재시도하면 같은 답을 매 순회 다시 받는다."""
+        """Retrying because the items are empty gets the same answer back on every pass."""
         progress = DayProgress(day=DAY, completed={"공지": ChannelAnalysisResult(note="배울 게 없다")})
         assert progress.pending(["공지"], NOW) == ()
 
@@ -43,7 +43,7 @@ class Test다음_순회_대상:
         assert progress.pending(["잡담"], NOW) == ()
 
     def test_한도_소진은_상한을_넘어도_계속_돈다(self) -> None:
-        """전환을 승인하면 풀리는 것이라 포기하면 승인이 무의미해진다."""
+        """Approving the switch is what clears it, so giving up makes the approval meaningless."""
         progress = DayProgress(
             day=DAY, failures={"잡담": 실패("잡담", FailureKind.USAGE_LIMIT, attempts=MAX_ATTEMPTS + 5)})
         assert progress.pending(["잡담"], NOW) == ("잡담",)
@@ -58,7 +58,7 @@ class Test완료_판정:
         assert DayProgress(day=DAY, failures={"잡담": 실패("잡담")}).settled is False
 
     def test_포기한_실패만_남으면_끝난_것이다(self) -> None:
-        """영원히 미완료로 두면 그날이 계속 후보로 나온다."""
+        """Left incomplete forever, that day keeps coming up as a candidate."""
         progress = DayProgress(day=DAY, failures={"잡담": 실패("잡담", attempts=MAX_ATTEMPTS)})
         assert progress.with_reported().settled is True
 
@@ -112,7 +112,7 @@ class Test한도_소진은_일반_실패_횟수를_안_깎는다:
 
 class Test기록에서_사라진_채널:
     def test_그_채널의_실패는_정리된다(self) -> None:
-        """분석할 기록이 없어진 채널을 미완료로 두면 그날이 영영 안 끝난다."""
+        """A channel whose records to analyze are gone, left incomplete, means the day never finishes."""
         progress = DayProgress(day=DAY, failures={"잡담": 실패("잡담")})
         assert progress.restricted_to(["공지"]).failures == {}
 
@@ -175,7 +175,7 @@ class Test파일로_남는다:
         assert progress.failures == {}
 
     def test_깨진_파일은_빈_상태로_읽는다(self, tmp_path: Path) -> None:
-        """진행 상태를 못 읽는다고 그날 학습을 통째로 버릴 이유는 없다."""
+        """Being unable to read progress is no reason to throw away that day's learning wholesale."""
         directory = tmp_path / "progress"
         directory.mkdir(parents=True)
         (directory / f"{DAY}.progress.json").write_text("{깨짐", encoding="utf-8")
@@ -191,7 +191,7 @@ class Test파일로_남는다:
         assert store.unsettled_days() == (DAY,)
 
     def test_값이_깨진_파일도_예외를_안_낸다(self, tmp_path: Path) -> None:
-        """JSON 문법은 맞는데 값이 이상하면 예외가 나 배치 틱이 멎는다."""
+        """Valid JSON syntax with odd values raises and stops the batch tick."""
         directory = tmp_path / "progress"
         directory.mkdir(parents=True)
         (directory / f"{DAY}.progress.json").write_text(
@@ -202,7 +202,7 @@ class Test파일로_남는다:
 class Test사유_종류:
     @pytest.mark.parametrize("kind", list(FailureKind))
     def test_사유마다_사람이_읽을_문구가_있다(self, kind: FailureKind) -> None:
-        """종류를 늘리고 문구를 안 붙이면 알림에 코드 이름이 그대로 나간다."""
+        """Adding a kind without wording sends the raw code name out in the notification."""
         assert kind.description
 
 
@@ -231,7 +231,7 @@ class Test깨진_파일은_계약_전체로_판정한다:
         return ProgressStore(directory)
 
     def test_재시도_시각_형식이_깨지면_못_읽은_것이다(self, tmp_path: Path) -> None:
-        """읽을 때 안 걸러내면 pending 이 ValueError 를 내고 배치가 멎는다."""
+        """Without filtering on read, pending raises ValueError and stops the batch."""
         store = self.쓰기(tmp_path, '{"completed": {}, "notified": [], "announced": [], "failures": '
                           '{"잡담": {"kind": "usage_limit", "detail": "", "attempts": 0,'
                           ' "next_retry_at": "시각아님"}}}')
@@ -239,7 +239,7 @@ class Test깨진_파일은_계약_전체로_판정한다:
         assert store.load(DAY).pending(["잡담"], NOW) == ("잡담",)
 
     def test_시간대_없는_재시도_시각도_못_읽은_것이다(self, tmp_path: Path) -> None:
-        """naive 와 aware 를 비교하면 TypeError 가 난다."""
+        """Comparing naive and aware datetimes raises TypeError."""
         store = self.쓰기(tmp_path, '{"completed": {}, "notified": [], "announced": [], "failures": '
                           '{"잡담": {"kind": "usage_limit", "detail": "", "attempts": 0,'
                           ' "next_retry_at": "2026-09-14T10:00:00"}}}')

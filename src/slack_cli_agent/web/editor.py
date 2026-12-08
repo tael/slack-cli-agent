@@ -1,4 +1,4 @@
-"""웹 콘솔이 설정을 읽고 고칠 때 쓰는 계층. 검증과 쓰기는 기존 모듈을 재사용한다."""
+"""Layer the web console uses to read and edit settings; validation and writes reuse existing modules."""
 
 from __future__ import annotations
 

@@ -1,7 +1,8 @@
-"""중단된 점검을 보고 채널에 알린다.
+"""Reports interrupted reviews to the report channel.
 
-재기동으로 점검이 죽으면 원장에 진행 행만 남고 아무 데도 흔적이 없다.
-훑어서 알리고, 알린 행은 지워 다음 순회에 다시 안 나오게 한다.
+When a restart kills a review, only the in-progress row stays in the ledger and
+nothing else marks it. Sweep and report them, then delete the reported rows so they
+do not reappear on the next pass.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ def test_알린_행은_지워_다음_순회에_안_나온다(원장, 시각) -> 
 
 
 def test_게시가_실패하면_행을_남긴다(원장, 시각) -> None:
-    """지워 놓고 못 알리면 그 점검은 영영 아무도 모른다."""
+    """Deleting the row and then failing to report leaves nobody ever knowing about that review."""
     원장.begin("postmortem", "C1", "111.1", by="U1")
     시각["값"] = 1200.0
     보고기 = _보고기(원장, _게시(실패=True))
@@ -76,7 +77,7 @@ def test_도는_중인_점검은_안_알린다(원장, 시각) -> None:
 
 
 def test_보고_채널이_비면_아무것도_안_한다(원장, 시각) -> None:
-    """채널 미설정은 유효한 설정이다. 행을 지우면 안 된다."""
+    """An unset channel is a valid setting; do not delete the row."""
     원장.begin("postmortem", "C1", "111.1", by="U1")
     시각["값"] = 1200.0
     게시 = _게시()
@@ -86,7 +87,7 @@ def test_보고_채널이_비면_아무것도_안_한다(원장, 시각) -> None
 
 
 def test_게시가_예외를_내도_순회가_안_멈춘다(원장, 시각) -> None:
-    """한 건이 막으면 나머지 중단 건도 영영 안 알려진다."""
+    """If one item blocks, the other interrupted items are never reported either."""
 
     class _터짐(_게시):
         def post(self, channel, thread_ts, text, *, rich):  # type: ignore[no-untyped-def]

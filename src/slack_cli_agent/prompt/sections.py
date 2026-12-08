@@ -57,8 +57,8 @@ def is_silent(body: str) -> bool:
 
 
 def _mark_with_reason(line: str) -> bool:
-    # A mid-body "[[침묵]] 감사" line must count as silence like a bare mark
-    # does, or the whole body posts.
+    # A mid-body silent-mark line followed by a reason word must count as silence like a bare mark does, or the whole
+    # body posts.
     if not line.startswith(SILENT_MARK):
         return False
     rest = line[len(SILENT_MARK):].split()
@@ -70,7 +70,7 @@ def silent_reason(body: str) -> str:
 
     The reaction emoji follows the reason (slack.reactions silent_emoji). The
     word stays on the mark's line so is_silent's prefix match and the literal
-    "[[침묵]]" checks in the finish hooks still hold.
+    silent-mark checks in the finish hooks still hold.
     """
     for line in (body or "").splitlines():
         bare = line.strip()
@@ -561,8 +561,7 @@ RECIPIENT_RULE = (
 )
 
 
-#: Slack shows a mention as the person's name, so a name written right
-#: after it reads twice ("@신영철 신영철님").
+#: Slack shows a mention as the person's name, so a name written right after it reads twice.
 MENTION_NAME_RULE = (
     "\n\n꺾쇠 멘션 뒤에 같은 사람 이름을 다시 쓰지 않는다. 슬랙이 멘션을 이름으로 보여 준다."
 )
@@ -802,10 +801,10 @@ class AskSection(PromptSection):
     """Tells the engine how to set the `[[ASK]]` marker.
 
     A short approval
-    ("좋아", "네", "ㅇㅇ") only reads as an answer to a pending decision, not
+    (a bare "ok") only reads as an answer to a pending decision, not
     a stray reaction, when the bot's own last turn actually asked for one —
     and a question-mark check alone misses the plain-statement phrasing this
-    workspace actually uses ("진행할지 말씀 주시면..."). The marker is this
+    workspace actually uses. The marker is this
     section's only job; stripping it and turning it into a persisted
     awaiting-reply state is core/pipeline.py's.
 
@@ -903,7 +902,7 @@ def registered_lines(text: str, workers: tuple[str, ...]) -> str:
 class FlowSection(PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
-    The note tells the model to follow the `[작업 순서]`
+    The note tells the model to follow the plan-steps
     plan the engine makes (guard/plan_start) and plan_gate injects, and hands
     every branch of a request that needs more than one call to Agent(subagent_type="lookup"|"analyst") -- the
     delegation lines (flow_delegation_note.md) only on a turn whose tool list

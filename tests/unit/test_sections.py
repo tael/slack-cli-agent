@@ -1,7 +1,8 @@
 """is_silent() tests.
 
 Silent means the body starts with the marker or any standalone line is only the marker.
-Lines inside code fences are skipped. `[[침묵]]` is canonical; legacy `[침묵]` is still accepted.
+Lines inside code fences are skipped. The double-bracket marker is canonical; the legacy
+single-bracket form is still accepted.
 """
 
 from __future__ import annotations
@@ -42,7 +43,6 @@ class Test표식_표기:
 
 
 class Test접두_일치:
-    """본문 맨 앞이 표식이면 뒤에 사유가 붙어도 침묵이다."""
 
     def test_표식만_있으면_침묵이다(self) -> None:
         assert is_silent(SILENT_MARK) is True
@@ -80,14 +80,12 @@ class Test줄단위_판정:
         assert is_silent(body) is False
 
     def test_표식을_언급만_하는_설명은_침묵이_아니다(self) -> None:
-        """표식이 줄 맨 앞에 오면 접두 일치로 먼저 걸리므로, 본문 중간에
-        인용하는 경우로 확인한다."""
+        """A marker at line start matches by prefix first, so test it quoted mid-body instead."""
         body = f"답하지 않을 때는 {SILENT_MARK} 표식을 쓴다."
         assert is_silent(body) is False
 
 
 class Test코드펜스_예외:
-    """코드블록 안에 표식을 예시로 적은 설명은 침묵이 아니다."""
 
     def test_코드블록_안의_표식_단독_줄은_침묵이_아니다(self) -> None:
         body = f"예시입니다.\n```\n{SILENT_MARK}\n```\n설명을 더 답니다."
@@ -160,7 +158,7 @@ class TestWorkStyleSection:
         assert "JOIN" in text
 
     def test_짧게_유지한다(self) -> None:
-        # 매 턴 다시 실리는 지침이라 몇 줄로 둔다.
+        # This instruction is re-sent every turn, so keep it to a few lines.
         text = WorkStyleSection().render(_ctx())
         assert len(text.encode("utf-8")) < 1900
 

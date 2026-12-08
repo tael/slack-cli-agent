@@ -237,8 +237,8 @@ class ToolPolicy:
             return self._readonly_tools(granted)
         tools: list[str] = list(self._base_tools)
         if principal.trust is TrustLevel.OWNER or principal.delegated:
-            # 위임 턴은 소유자 턴에서 시작된 일이라 소유자 도구를 그대로 받는다.
-            # operator_tools 로는 Snowflake 쓰기, 노션, 슬랙 등이 빠진다.
+            # A delegated turn started from an owner turn, so it keeps the owner tools;
+            # operator_tools would drop Snowflake writes, Notion and Slack.
             tools += self._owner_tools
             if self._channel_tools is not None:
                 tools += [t for t in self._channel_tools(principal) if t not in tools]

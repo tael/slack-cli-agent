@@ -21,8 +21,7 @@ from slack_cli_agent.slack.gate import ResponseGate
 # Every caller rules out this bot's own mention before asking, so a leading
 # mention reaching here always names a third party — another bot or another
 # person in the thread.
-# Only the leading position counts. A mention inside a sentence ("아까
-# <@U1> 가 말한 것 확인해줘") refers to a person rather than addressing them,
+# Only the leading position counts. A mention inside a sentence refers to a person rather than addressing them,
 # and treating that as someone else's request would drop real work.
 # Channel-wide calls (`<!here>`, `<!channel>`) use a different form and are
 # not matched: those do include this bot.

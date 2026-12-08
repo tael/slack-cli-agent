@@ -32,15 +32,15 @@ log = logging.getLogger(__name__)
 
 BOT_TOKEN_ENV = "SLACK_BOT_TOKEN"
 APP_TOKEN_ENV = "SLACK_APP_TOKEN"
-# 봇 토큰으로 못 보는 채널(미초대 공개 채널)을 읽을 때만 쓰는 폴백이다.
+# Fallback used only to read channels the bot token cannot see (uninvited public channels).
 USER_TOKEN_ENV = "SLACK_USER_TOKEN"
-# 브라우저 세션 토큰(xoxc)은 d 쿠키(xoxd)가 함께 가야 통한다. xoxp 토큰이면
-# 비워 둔다.
+# A browser session token (xoxc) only works together with the d cookie (xoxd).
+# Leave empty for an xoxp token.
 USER_COOKIE_ENV = "SLACK_USER_COOKIE"
-# 자격 파일과 환경이 비면 macOS 키체인에서 읽는다. 이 값이 빈 문자열이면
-# 키체인을 보지 않는다.
+# Read from the macOS keychain when the credentials file and environment are empty.
+# An empty value skips the keychain.
 USER_KEYCHAIN_ENV = "SLACK_USER_KEYCHAIN_SERVICE"
-#: 키체인 서비스 하나에 계정 이름으로 두 값이 들어 있다.
+#: One keychain service holds both values, keyed by account name.
 KEYCHAIN_ACCOUNTS = {"user_token": "xoxc", "user_cookie": "xoxd"}
 
 _ALLOWED_KEYS = frozenset({"bot_token", "app_token", "user_token", "user_cookie"})
@@ -60,9 +60,9 @@ class SlackCredentials:
 
 
 def read_keychain_item(service: str, account: str) -> str:
-    """macOS 키체인의 한 항목 값. 없으면 빈 문자열이다.
+    """Value of one macOS keychain item, or empty if absent.
 
-    값은 반환만 하고 로그에 남기지 않는다. 실패도 종료 코드로만 본다.
+    The value is returned only, never logged. Failure is judged by exit code alone.
     """
     try:
         done = subprocess.run(
@@ -89,7 +89,6 @@ class CredentialResolver:
         default_path: Path,
         configured_path: Path | None,
         env: Mapping[str, str] | None = None,
-        # 테스트가 security 명령 없이 돌게 주입으로 둔다.
         keychain_reader: Callable[[str, str], str] | None = None,
     ) -> None:
         if configured_path is not None and not configured_path.is_absolute():
@@ -109,12 +108,10 @@ class CredentialResolver:
         return self._resolve(given, APP_TOKEN_ENV, "app_token")
 
     def user_token(self, given: str | None = None) -> str:
-        """오너 개인 세션 토큰. 설정돼 있지 않으면 빈 문자열이다 — 그 자체가
-        폴백을 끄는 스위치다."""
+        """Owner personal session token. Empty when unset, which itself turns the fallback off."""
         return self._resolve(given, USER_TOKEN_ENV, "user_token")
 
     def user_cookie(self, given: str | None = None) -> str:
-        """user_token 이 xoxc 일 때 함께 보내는 d 쿠키 값(xoxd)."""
         return self._resolve(given, USER_COOKIE_ENV, "user_cookie")
 
     def _resolve(self, given: str | None, env_name: str, field: str) -> str:
@@ -129,10 +126,10 @@ class CredentialResolver:
         return self._from_keychain(field)
 
     def _from_keychain(self, field: str) -> str:
-        """자격 파일과 환경이 비었을 때 키체인에서 소유자 세션 값을 읽는다.
+        """Read the owner session values from the keychain when the credentials file and environment are empty.
 
-        봇 토큰과 앱 토큰은 대상이 아니다. 그 둘은 자격 파일에 있고, 없으면
-        기동 자체가 실패해 누락이 곧바로 드러난다.
+        Bot and app tokens are out of scope: they live in the credentials file, and a
+        missing one fails startup so the omission shows at once.
         """
         account = KEYCHAIN_ACCOUNTS.get(field, "")
         service = self._env.get(USER_KEYCHAIN_ENV, "")
@@ -140,7 +137,7 @@ class CredentialResolver:
             return ""
         try:
             return self._keychain_reader(service, account)
-        except Exception:  # noqa: BLE001 -- 키체인이 막혀도 턴을 멈추지 않는다
+        except Exception:  # noqa: BLE001
             log.warning("키체인에서 소유자 세션 값을 읽지 못했다 (계정 %s)", account)
             return ""
 
@@ -218,13 +215,13 @@ class CredentialResolver:
 
 
 def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "") -> object | None:
-    """소유자 사용자 세션으로 슬랙을 읽는 클라이언트. user_token 이 없으면 None 이고,
-    그러면 소유자 턴의 링크 선읽기도 봇 토큰만 쓴다.
+    """Client that reads Slack as the owner user session. None when user_token is unset,
+    in which case the owner turn's link prefetch also uses the bot token only.
 
-    호출하는 쪽이 소유자 턴에서만 쓴다. 이 클라이언트는 소유자가 멤버인 비공개
-    대화까지 읽는다.
+    Callers use it on owner turns only. This client reads even private conversations
+    the owner is a member of.
 
-    owner_user_id 가 있는데 세션을 만들지 못하면 경고를 남긴다.
+    Logs a warning when owner_user_id is set but no session could be built.
     """
     token = resolver.user_token()
     if not token:
@@ -237,7 +234,7 @@ def owner_session_client(resolver: CredentialResolver, *, owner_user_id: str = "
         return None
     cookie = resolver.user_cookie()
     if token.startswith("xoxc-") and not cookie:
-        # 브라우저 세션 토큰은 d 쿠키 없이 invalid_auth 다.
+        # A browser session token fails with invalid_auth without the d cookie.
         log.warning(
             "소유자 세션 토큰이 xoxc 인데 user_cookie(%s) 가 없어 소유자 세션을 끈다",
             USER_COOKIE_ENV,

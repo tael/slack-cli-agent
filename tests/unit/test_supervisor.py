@@ -1,8 +1,8 @@
 """Restart request supervision.
 
-턴은 apply-request 표식만 쓴다. 감독은 launchd 가 샌드박스 밖에서 띄워
-표식을 집고, 재기동하고, PID 가 바뀌었는지로 성공을 판정하고, 아무것도
-안 돌면 되돌리고, 결과를 소유자 DM 으로 알린다.
+A turn writes only the apply-request marker. The supervisor, started by launchd outside the
+sandbox, picks up the marker, restarts, judges success by whether the PID changed, rolls back
+if nothing runs, and reports the result to the owner by DM.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from slack_cli_agent.reliability.supervisor import ApplySupervisor, Service
 
 
 class 가짜환경:
-    """시계, launchctl, 프로세스 생존을 한곳에서 흉내 낸다."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -153,7 +152,6 @@ def test_끊긴_실행은_TTL_뒤_다시_집는다(tmp_path: Path) -> None:
     env = 가짜환경(tmp_path)
     running = tmp_path / "apply-running"
     running.write_text(f"{int(env.t)}\n")
-    # ctime 은 되돌릴 수 없어 시계를 앞으로 보낸다. 마지막 변경이 1000초 전이다.
     env.t = time.time() + 1000
     os.utime(running, (env.t - 10, env.t - 10))
     assert env.supervisor(run_ttl_sec=900).tick() is None
@@ -162,12 +160,6 @@ def test_끊긴_실행은_TTL_뒤_다시_집는다(tmp_path: Path) -> None:
 
 
 def test_다른_감독이_먼저_옮긴_실행은_집지_않는다(tmp_path: Path) -> None:
-    """마메치 watchdog 이 _due 와 _claim 사이에 apply-request 를 apply-running
-    으로 옮기면, 그 파일은 남의 재기동이다. 집으면 한 요청으로 두 번 재기동한다.
-
-    rename 은 mtime 을 그대로 두므로 오래 미뤄진 요청은 mtime 만 보면 TTL 을
-    넘은 것처럼 보인다. 옮긴 시각은 ctime 에 남는다.
-    """
     import time
 
     env = 가짜환경(tmp_path)
@@ -222,7 +214,7 @@ def test_진행_중_점검을_센다(tmp_path: Path) -> None:
         rows = [
             ("진행", 4900.0),
             ("완료", 4900.0),
-            ("진행", 1000.0),  # 오래된 행은 죽은 점검이다
+            ("진행", 1000.0),
         ]
         for i, (status, at) in enumerate(rows):
             conn.execute(
@@ -339,7 +331,6 @@ HEAD_B = "b" * 40
 
 
 class 스레드환경(가짜환경):
-    """kickstart 직후 새 프로세스가 기동 기록을 남기는 것까지 흉내 낸다."""
 
     def __init__(self, root: Path, *, 기동_head: str = HEAD_A, dirty: bool = False) -> None:
         super().__init__(root)
@@ -539,7 +530,6 @@ def test_재기동_뒤_baseline이_올라가_같은_커밋으로_다시_요청�
 
     env = 스레드환경(tmp_path, 기동_head=HEAD_B)
     감독 = env.스레드_감독(설치_head=HEAD_B, install_check_sec=10)
-    # 대기 중인 갱신이 있는 채로 표식이 먼저 처리된 상황.
     감독._baseline = HEAD_A
     감독._update = _PendingUpdate(head=HEAD_B, since=env.t)
     assert 감독._apply() == "restarted"

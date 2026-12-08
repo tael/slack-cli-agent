@@ -1,4 +1,4 @@
-"""Comment convention checker. Rules and rationale live in the 주석 규약 section of CLAUDE.md."""
+"""Comment convention checker. Rules and rationale live in the comment convention section of CLAUDE.md."""
 
 from __future__ import annotations
 

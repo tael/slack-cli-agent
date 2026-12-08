@@ -1,5 +1,3 @@
-"""규칙 라우터 (shadow 단계) 시험. 파이프라인에는 아직 연결되지 않는다."""
-
 from __future__ import annotations
 
 import pytest
@@ -73,7 +71,6 @@ def test_신지_수정이_날씨_낱말보다_우선한다():
     ("!깊게", "deep"),
 ])
 def test_명시_접두사는_규칙보다_우선한다(prefix, expected):
-    # 본문이 다른 규칙에 걸리더라도 접두사가 이긴다
     d = route(f"{prefix} 신지 말투 지침 고쳐줘 오늘 날씨")
     assert d.workflow_id == expected
     assert d.matched is True

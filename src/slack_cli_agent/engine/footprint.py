@@ -33,12 +33,9 @@ class PayloadFootprint:
     instruction_transport: str
     #: true means N resumes cost N times the instruction size.
     instruction_replayed_on_resume: bool
-    #: None 은 엔진이 세지 않은 것이다.
     mcp_servers_attached: int | None = None
-    #: 내장 도구 이름 (--tools). None 은 엔진이 도구 집합을
-    #: 닫지 않았거나 세지 않은 것이고, 빈 튜플은 내장 도구를 하나도 열지 않은 것이다.
+    #: None: the engine did not close the tool set or did not count it. Empty tuple: no builtin tool is open.
     tools_builtin: tuple[str, ...] | None = None
-    #: --allowedTools 에 넘긴 이름. 값이나 자격증명은 담지 않는다.
     tools_allowed: tuple[str, ...] | None = None
     tools_disallowed: tuple[str, ...] | None = None
 

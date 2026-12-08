@@ -1,8 +1,7 @@
-"""guard/pretool/serial_read_guard.py 시험.
+"""Tests for guard/pretool/serial_read_guard.py.
 
-다른 가드 시험(test_pretool_guards.py)과 같이 실제 서브프로세스로 돌려 훅
-프로토콜(stdin, exit 0, stdout JSON)을 함께 본다. 판정 규칙 자체는 judge() 를
-직접 불러 가볍게 본다.
+Like the other guard tests, it runs a real subprocess to cover the hook protocol
+(stdin, exit 0, stdout JSON); the judging rule is checked lightly by calling judge() directly.
 """
 
 from __future__ import annotations
@@ -63,7 +62,7 @@ def run_guard(
     for key in ("SERIAL_READ_RUN", "SERIAL_READ_SIBLING_WAIT_SEC"):
         full_env.pop(key, None)
     full_env["SERIAL_READ_SIBLING_WAIT_SEC"] = "0"
-    # 시험은 N=4 로 고정해 기록을 짧게 둔다. 기본값은 TestJudge 에서 본다.
+    # Pin N=4 to keep records short; the default is checked in TestJudge.
     full_env["SERIAL_READ_RUN"] = "4"
     if env:
         full_env.update(env)
@@ -125,7 +124,7 @@ class TestSerialReadGuardHook:
         assert result is None
 
     def test_전사의_훅_거부_접두가_붙어도_재호출을_통과시킨다(self, tmp_path: Path) -> None:
-        # claude 2.1.321 은 거부를 "PreToolUse:<도구> hook error: <사유>" 로 남긴다.
+        # claude 2.1.321 records a denial as "PreToolUse:<tool> hook error: <reason>".
         path = tmp_path / "t.jsonl"
         records = [
             _human(), *_singles(4),
@@ -146,11 +145,11 @@ class TestSerialReadGuardHook:
             *_singles(2, start=6),
         ]
         _write(path, records)
-        # 거부 뒤 단건 3번(재호출 포함)이면 아직 통과
+        # Three single calls after the denial (including the retry) still pass.
         result, _ = run_guard(path, "t9", "Read", {"file_path": "/q"})
         assert result is None
         _write(path, [*records, *_singles(1, start=8)])
-        # 4번째가 쌓이면 다시 거부
+        # The fourth one piling up denies again.
         result, _ = run_guard(path, "t10", "Read", {"file_path": "/q"})
         assert result is not None
 

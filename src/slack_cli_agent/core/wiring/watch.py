@@ -296,7 +296,7 @@ def watch_workdir(job: WatchJob, config: ChannelConfig | None, work_root: Path) 
 
 
 def watch_owner_id(job: WatchJob, owner_user_id: str) -> str:
-    """OWNER 감시의 확인 턴을 돌릴 사람. 등록한 사람이 남아 있으면 그 ID 이고, 기록이 없으면 주 소유자 ID 다."""
+    """The registrant if still recorded, else the primary owner ID."""
     if job.trust is not TrustLevel.OWNER:
         return ""
     return str((job.extra or {}).get("user") or owner_user_id)

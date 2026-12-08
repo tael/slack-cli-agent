@@ -1,10 +1,3 @@
-"""SpeakerNamer 단위 시험.
-
-TranscriptBuilder 와 LateAddendumChecker 가 각각 들고 있던 화자 표시 로직을
-하나로 모은 것을 검증한다. 봇 분기(자기 자신·다른 봇)를 포함한 완전한 판정을
-여기서 검증하고, 두 사용처는 이 클래스에 위임만 한다.
-"""
-
 from __future__ import annotations
 
 from slack_cli_agent.slack.speaker import SpeakerNamer

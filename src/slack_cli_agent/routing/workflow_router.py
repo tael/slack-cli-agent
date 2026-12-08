@@ -1,22 +1,24 @@
-"""요청 문장과 맥락으로 workflow 를 고르는 규칙 라우터.
+"""Rule router that picks a workflow from the request text and context.
 
-순수 함수다. 파이프라인에 연결하지 않았고 고른 결과로 동작을 바꾸지 않는다.
-다음 단계(shadow)에서 결과를 trace 태그로만 기록한다.
+Pure function. Not wired into the pipeline and does not change behavior; the
+next stage (shadow) only records the result as a trace tag.
 
-판정 순서:
+Decision order:
 
-1. 명시 접두사 (`!웹`, `!신지`, `!깊게`). 문장 맨 앞(멘션 뒤)에 있을 때만 쓴다.
-   슬랙 `/` 는 슬래시 명령과 겹쳐서 쓰지 않는다.
-2. 키워드 규칙. RULES 순서대로 먼저 걸린 workflow 가 이긴다.
-3. 스레드 후속: 규칙이 안 걸리고 직전 봇 답의 workflow 가 deep 이 아니면 이어받는다.
-4. followup: 스레드 재개 턴(같은 스레드에 이전 봇 답이 있음)이고 규칙이 안 걸린 짧은 발화
-   (`FOLLOWUP_MAX_CHARS` 자 이하, URL 없음). 새 대상 명사가 있으면 3번까지의 키워드 규칙이
-   먼저 걸리므로 followup 은 "새 대상이 없는 짧은 한마디"만 남는다.
-5. 채널 기본값: 호출자가 준 매핑에 있을 때만 쓴다.
-6. 전부 미적중이면 deep, matched=False.
+1. Explicit prefix (the PREFIXES keys). Used only at the very start of the text
+   (after mentions). Slack `/` collides with slash commands, so it is not used.
+2. Keyword rules. In RULES order, the first workflow that hits wins.
+3. Thread follow-up: if no rule hits and the previous bot answer's workflow is
+   not deep, inherit it.
+4. followup: a thread-resume turn (an earlier bot answer exists in the thread)
+   with no rule hit and a short utterance (at most `FOLLOWUP_MAX_CHARS`, no
+   URL). A new target noun hits the keyword rules of step 2 first, so followup
+   is left for short remarks with no new target.
+5. Channel default: used only if the caller's mapping has one.
+6. Nothing hit: deep, matched=False.
 
-키워드 매칭은 `core.mcp_routing._matches` 를 재사용한다. 패턴은 대소문자를 무시한
-부분 문자열이고 `re:` 로 시작하면 정규식이다.
+Keyword matching reuses `core.mcp_routing._matches`: case-insensitive
+substring, and a `re:` prefix makes it a regex.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from dataclasses import dataclass
 
 from slack_cli_agent.core.mcp_routing import _matches
 
-#: 규칙을 바꿀 때마다 올린다. shadow 기록에서 어느 규칙판의 결과인지 구분한다.
+#: Bump on every rule change so shadow records show which rule version produced them.
 ROUTER_VERSION = "rule-v3"
 DEFAULT_WORKFLOW = "deep"
 
@@ -36,7 +38,8 @@ SHINJI_MAINTENANCE = "shinji-maintenance"
 PERSONAL_DEEP = "personal-deep"
 FOLLOWUP = "followup"
 
-#: followup 으로 볼 최대 글자 수(멘션 제거·공백 정리 뒤). 근거는 router-backfill/REPORT.md.
+#: Max characters to count as followup (after mention removal and whitespace
+#: cleanup). Basis: router-backfill/REPORT.md.
 FOLLOWUP_MAX_CHARS = 30
 
 PREFIXES: dict[str, str] = {
@@ -45,9 +48,8 @@ PREFIXES: dict[str, str] = {
     "!깊게": DEFAULT_WORKFLOW,
 }
 
-#: (workflow, 패턴 목록). 앞에 있을수록 우선한다.
-#: 신지 수정은 날씨 같은 낱말이 섞여도 이겨야 하므로 맨 앞이고, 본인 기록은
-#: 외부 정보보다 앞이다.
+#: (workflow, pattern list). Earlier entries win. Shinji maintenance goes first so
+#: it wins even with words like weather mixed in; own records precede outside info.
 RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (SHINJI_MAINTENANCE, (
         "re:(신지|봇|에이전트).{0,12}(설정|지침|말투|페르소나|프롬프트|코드|소스|재기동|재시작|업데이트|고쳐|수정|개선)",
@@ -94,7 +96,6 @@ def _is_short_followup(text: str) -> bool:
 
 @dataclass(frozen=True)
 class ThreadContext:
-    """스레드 맥락. 최소한만 받는다."""
 
     has_prior_bot_reply: bool = False
     prior_workflow: str = ""
@@ -113,7 +114,6 @@ def _decision(workflow: str, reason: str, matched: bool) -> RouteDecision:
 
 
 def strip_prefix(text: str) -> str:
-    """명시 접두사를 걷어 낸다. 앞의 멘션은 남긴다. 접두사가 없으면 그대로다."""
     m = _PREFIX_RE.match(text)
     if not m:
         return text

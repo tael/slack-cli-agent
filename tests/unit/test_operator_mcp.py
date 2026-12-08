@@ -110,10 +110,9 @@ class Test클로드_소유자_전용_서버:
         engine = ClaudeEngine(owner_profile(tmp_path, CLAUDE), SETTINGS)
         owner = engine.build_command(request(trust_level=TrustLevel.OWNER, tools=OWNER_TOOLS))
         general = engine.build_command(request(trust_level=TrustLevel.GENERAL))
-        # 허용목록 턴은 허용 이름이 하나도 없는 서버를 붙이지 않으므로
-        # (claude.py _attached_mcp_servers) 소유자 턴에는 와일드카드가 가리킨
-        # 소유자 전용 서버만 남고, 어떤 MCP 이름도 없는 비소유자 턴에는
-        # 프로필 서버도 붙지 않는다.
+        # An allowlist turn attaches no server with zero allowed names (claude.py
+        # _attached_mcp_servers), so an owner turn keeps only the owner-only server the
+        # wildcard points at, and a non-owner turn with no MCP name gets no profile server.
         assert set(mcp_config(owner)) == {"google-workspace"}
         assert set(mcp_config(general)) == set()
         assert "--strict-mcp-config" in owner and "--strict-mcp-config" in general
@@ -121,12 +120,12 @@ class Test클로드_소유자_전용_서버:
     def test_소유자_턴에서_와일드카드가_서버를_연다(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(owner_profile(tmp_path, CLAUDE), SETTINGS)
         cmd = engine.build_command(request(trust_level=TrustLevel.OWNER, tools=OWNER_TOOLS))
-        # ToolSearch 는 MCP 서버가 붙은 턴에 엔진이 더하는 이름이다.
+        # ToolSearch is a name the engine adds on turns with an MCP server attached.
         assert cmd[cmd.index("--allowedTools") + 1] == "Read,mcp__google-workspace__*,ToolSearch"
         assert cmd[cmd.index("--disallowedTools") + 1] == "mcp__jira__*"
 
     def test_비소유자_턴의_거부목록에_소유자_서버가_안_나온다(self, tmp_path: Path) -> None:
-        """서버 자체가 안 붙으므로 거부 패턴으로 이름을 드러낼 필요도 없다."""
+        """The server is not attached at all, so no deny pattern is needed to reveal the name."""
         engine = ClaudeEngine(owner_profile(tmp_path, CLAUDE), SETTINGS)
         cmd = engine.build_command(request(trust_level=TrustLevel.GENERAL))
         assert "google-workspace" not in cmd[cmd.index("--disallowedTools") + 1]
@@ -151,7 +150,6 @@ class Test다른_엔진의_소유자_전용_서버:
 
 class Test조립:
     def test_Application_이_소유자_도구에_서버_와일드카드를_넣는다(self, tmp_path: Path, isolate_home: Path) -> None:
-        """부품을 만든 것과 조립에 연결한 것은 다르다."""
         from test_application import FakeSlackClient, write_profile
 
         from slack_cli_agent.auth.principal import Principal

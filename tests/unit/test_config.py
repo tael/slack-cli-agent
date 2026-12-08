@@ -1,4 +1,3 @@
-"""프로필, 채널 설정, 실행 상수, 상태 경로."""
 
 from __future__ import annotations
 
@@ -29,7 +28,6 @@ MINIMAL = {
 
 
 def channel(registry: ChannelRegistry, channel_id: str) -> ChannelConfig:
-    """get 이 None 을 내면 그 자리에서 실패시킨다."""
     config = registry.get(channel_id)
     assert config is not None
     return config
@@ -37,7 +35,6 @@ def channel(registry: ChannelRegistry, channel_id: str) -> ChannelConfig:
 
 def write(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
-    # mtime 초 단위 해상도로 변경을 놓치지 않게 한다
     os.utime(path, (0, 0))
 
 
@@ -59,7 +56,6 @@ class TestEngineSpec:
         assert spec.model_for_postmortem() == "big"
 
     def test_부검_모델이_있으면_그것을_쓴다(self) -> None:
-        """마메치 bot_profile.postmortem_model 과 같은 규칙이다."""
         spec = EngineSpec.from_dict(
             {"type": "claude", "binary": "c", "model": "m", "model_owner": "big",
              "postmortem_model": "deep"}
@@ -214,7 +210,6 @@ class TestProfileMcpServers:
             Profile.from_dict({**MINIMAL, "mcp_servers": {"a": {}}})
 
     def test_설치물_기본_프로필에는_서버_이름이_없다(self) -> None:
-        """새 봇을 만들 때 특정 MCP 서버가 딸려오면 안 된다."""
         assert Profile.from_dict(MINIMAL).mcp_servers == {}
 
     def test_존재하지_않는_cwd는_검증에_걸린다(self, tmp_path: Path) -> None:
@@ -296,7 +291,6 @@ class Test설정항목이살아있다:
         return {name for name in fields if not re.search(r"\b" + name + r"\b", source)}
 
     def test_항목을_찾기는_한다(self) -> None:
-        """대조의 근거가 실제로 잡히는지 먼저 본다. 빈 목록이면 이 시험이 공전한다."""
         assert len(RuntimeSettings.__dataclass_fields__) > 30
 
     def test_읽는_자리가_없는_항목은_미결_목록에만_있다(self) -> None:
@@ -348,8 +342,9 @@ class TestChannelRegistry:
         assert channel(registry, "C2").mode == "helpdesk"
 
     def test_잘못된_값은_안전한_쪽으로_떨어진다(self, tmp_path: Path) -> None:
-        """읽어 낼 수 없는 값을 관대한 기본값으로 읽으면 오타 하나가 조용히
-        강제를 없앤다. 그 채널만 strict 로 둔다."""
+        """Reading an unreadable value as a lenient default would silently remove enforcement
+        because of one typo. Only that channel is kept strict.
+        """
         path = tmp_path / "channels.json"
         write(path, {"C1": {"tool_enforcement": "strcit"}})
         assert channel(ChannelRegistry(path), "C1").tool_enforcement == TOOL_ENFORCEMENT_STRICT
@@ -362,8 +357,9 @@ class TestChannelRegistry:
         assert 읽은값.tool_enforcement == TOOL_ENFORCEMENT_STRICT
 
     def test_쓰기_경로는_잘못된_값을_그대로_거부한다(self, tmp_path: Path) -> None:
-        """조회는 그 채널만 낮추고 넘어가지만, 저장은 멈춘다. 잘못된 값이
-        파일에 굳으면 이후 모든 조회가 계속 안전값으로 떨어진다."""
+        """A lookup lowers only that channel and carries on, but a save stops. If a bad value
+        settled into the file, every later lookup would keep falling back to the safe value.
+        """
         with pytest.raises(ConfigError):
             ChannelConfig.from_dict("C1", {"tool_enforcement": "strcit"})
 
@@ -379,11 +375,11 @@ class TestChannelRegistry:
 
 
 class TestRuntimeSettings집합항목:
-    """프로필 JSON 에서 온 목록이 집합 항목에 그대로 들어가는 문제.
+    """A list from the profile JSON going straight into a set field.
 
-    `owner_only_channels` 는 `frozenset[str]` 인데 JSON 에는 집합 형식이
-    없어 목록으로 온다. 목록 그대로 두면 포함 여부 판정은 되지만 타입
-    계약이 깨지고, 같은 값이 중복으로 들어와도 걸러지지 않는다.
+    `owner_only_channels` is a `frozenset[str]`, but JSON has no set form so it arrives
+    as a list. Left as a list, membership checks work but the type contract breaks and
+    duplicates are not filtered.
     """
 
     def test_목록으로_준_값이_frozenset이_된다(self) -> None:
@@ -397,10 +393,10 @@ class TestRuntimeSettings집합항목:
 
 
 class TestRuntimeSettings지울문구목록:
-    """dropped_line_heads — ConfiguredLineDropGuard 가 읽는 설정.
+    """dropped_line_heads: the setting ConfiguredLineDropGuard reads.
 
-    owner_only_channels 와 같은 이유로 목록이 튜플로 들어와야 타입 계약이
-    유지된다. 조직 고유 문구를 코드에 두지 않기 위해 기본값은 빈 목록이다.
+    For the same reason as owner_only_channels, a list must come in as a tuple to keep
+    the type contract. The default is empty so that no organization-specific phrase lives in code.
     """
 
     def test_기본값은_빈_목록이다(self) -> None:
@@ -425,7 +421,6 @@ class TestRuntimeSettings수신자강제:
 
 class TestStatePaths상태기록:
     def test_상태_기록_파일_경로가_있다(self, tmp_path: Path) -> None:
-        """주기적으로 갈아 끼우는 프로세스 상태 파일. 원본 STATE_FILE."""
         from slack_cli_agent.config.paths import StatePaths
 
         assert StatePaths(tmp_path).state_snapshot == tmp_path / "state.json"

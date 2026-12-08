@@ -1,8 +1,3 @@
-"""웹 콘솔 HTTP 서버.
-
-실제 소켓을 열되 포트 0 으로 띄워 시험끼리 포트를 다투지 않는다.
-"""
-
 from __future__ import annotations
 
 import json
@@ -103,7 +98,6 @@ class TestHTTP_1_1:
             body1 = res1.read()
             assert res1.status == 200
             assert res1.version == 11
-            # HTTP/1.1 연결이 살아 있으면 같은 소켓으로 두번째 요청이 간다.
             conn.request("GET", "/api/health")
             res2 = conn.getresponse()
             body2 = res2.read()
@@ -248,7 +242,6 @@ class Test예외_격리:
         try:
             status, _ = get(srv.port, "/api/health")
             assert status == 500
-            # 서버가 살아있으면 두번째 요청도 응답한다.
             status2, _ = get(srv.port, "/api/health")
             assert status2 == 500
         finally:

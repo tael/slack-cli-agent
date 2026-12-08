@@ -42,7 +42,6 @@ def _model_in(cmd: list[str]) -> str:
 
 
 def fallback_profile(tmp_path: Path, fallbacks: list[str]) -> Profile:
-    """Codex 를 1차로, model_fallbacks 를 지정한 프로필."""
     primary = {
         "type": "codex", "binary": "codex", "model": "gpt-5.6-sol",
         "model_fallbacks": fallbacks,
@@ -62,7 +61,7 @@ class TestDetectModelOutage:
         assert engine.detect_model_outage("", "429 Too Many Requests") is True
 
     def test_계정_크레딧_소진은_모델_장애가_아니다(self, tmp_path: Path) -> None:
-        # 계정의 벽이라 모델을 바꿔도 같다. 429 가 섞여 있어도 폴백하지 않는다.
+        # # An account-level wall is the same on any model. No fallback even with a 429 mixed in.
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
         text = "429 too many requests\nworkspace is out of credits"
         assert engine.detect_model_outage(text, "") is False
@@ -107,7 +106,7 @@ class TestModelFallbackLoop:
         assert resp.model_asked == "gpt-5.6-terra"
 
     def test_도구가_돈_턴은_폴백하지_않는다(self, tmp_path: Path) -> None:
-        # 다시 돌리면 같은 쓰기가 두 번 난다. 첫 모델 실패를 그대로 돌려준다.
+        # # Rerunning would perform the same write twice. Return the first model's failure as is.
         profile = fallback_profile(tmp_path, ["gpt-5.6-terra"])
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []
@@ -151,7 +150,7 @@ class TestModelFallbackLoop:
         assert resp.ok is False
 
     def test_폴백_미설정이면_한_번만_돈다(self, tmp_path: Path) -> None:
-        # 기본(폴백 목록 없음)은 재시도 없이 예전 그대로 한 번만 실행한다.
+        # # Default (no fallback list): run once with no retry, as before.
         profile = codex_profile(tmp_path)
         engine = CodexEngine(profile, SETTINGS)
         tried: list[str] = []

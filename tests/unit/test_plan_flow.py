@@ -126,8 +126,7 @@ class TestPlannerParse:
         assert ps.parse(json.dumps({"is_error": True}))[0] == "error:cli"
 
     def test_이벤트_배열_출력에서도_계획을_꺼낸다(self) -> None:
-        # 운영자 settings 의 verbose: true 가 --setting-sources "" 로도
-        # 안 빠져 CLI 가 이벤트 배열을 낸다.
+        # Operator settings with verbose: true survive even --setting-sources "", so the CLI emits an event array.
         result = json.loads(_cli_result(_PLAN))
         events = [{"type": "system", "subtype": "init"}, {"type": "assistant"}, {"type": "result", **result}]
         status, plan = ps.parse(json.dumps(events))

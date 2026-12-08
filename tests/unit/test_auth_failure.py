@@ -39,7 +39,7 @@ def 엔진들(tmp_path: Path):
 
 
 class Test세_엔진이_모두_판정한다:
-    #: 각 CLI 가 로그인이 풀렸을 때 실제로 내는 출력이다.
+    #: Output each CLI actually emits when its login lapses.
     실측문구: ClassVar[dict[str, str]] = {
         "claude": "Please run /login · API Error: 401",
         "codex": "ERROR codex_login::auth::manager: Failed to refresh token: "
@@ -53,13 +53,11 @@ class Test세_엔진이_모두_판정한다:
             assert 사유 is not None, 이름
 
     def test_안내에_다시_로그인하는_법이_들어간다(self, 엔진들) -> None:
-        """'한도가 풀리면' 으로 읽히면 아무도 다시 로그인하지 않는다."""
         for 이름, 엔진 in 엔진들.items():
             사유 = 엔진.detect_auth_failure(실패(raw={"stderr": self.실측문구[이름]}))
             assert "로그인" in (사유 or ""), 이름
 
     def test_성공한_응답은_인증_실패가_아니다(self, 엔진들) -> None:
-        """실패 텍스트가 아니라 사용자가 쓴 말에 그 문구가 들어갈 수 있다."""
         성공 = EngineResponse(
             ok=True, body="Please run /login 이 무슨 뜻인지 물어보셨습니다.", session_id=None,
             model_actual=None, elapsed=0.0, turns=None, usage=None,
@@ -75,8 +73,6 @@ class Test세_엔진이_모두_판정한다:
             assert 엔진.detect_auth_failure(응답) is None, 이름
 
     def test_도구가_낸_인증_오류는_판정하지_않는다(self, 엔진들) -> None:
-        """MCP 서버나 gh·aws 같은 도구도 인증 오류를 낸다. 그것으로 엔진을
-        바꾸면 CLI 로그인은 멀쩡한데 1차가 통째로 내려간다."""
         도구출력 = [
             "MCP session expired for airflow - send mcp_reconnect and retry",
             "MCP server authentication required for notion",
@@ -89,15 +85,12 @@ class Test세_엔진이_모두_판정한다:
                 assert 엔진.detect_auth_failure(실패(raw={"stderr": 줄})) is None, (이름, 줄)
 
     def test_MCP_서버의_401은_인증_실패가_아니다(self, 엔진들) -> None:
-        """MCP 서버 하나가 401 을 내도 그 CLI 의 로그인은 멀쩡하다. 401 만으로
-        좁히면 엔진이 통째로 바뀐다."""
         for 이름, 엔진 in 엔진들.items():
             응답 = 실패(raw={"stderr": "ERROR rmcp::transport::worker: "
                             "worker quit with fatal: HTTP 401 Unauthorized"})
             assert 엔진.detect_auth_failure(응답) is None, 이름
 
     def test_다른_엔진의_문구로는_판정하지_않는다(self, 엔진들) -> None:
-        """문구 표를 공용으로 두면 한 CLI 의 출력이 다른 엔진을 전환시킨다."""
         for 낸쪽 in 엔진들:
             for 보는쪽, 엔진 in 엔진들.items():
                 if 보는쪽 == 낸쪽:
@@ -107,7 +100,6 @@ class Test세_엔진이_모두_판정한다:
 
 
 class Test판정이_한_자리에_있다:
-    """엔진마다 따로 구현하면 한쪽만 고쳐 어긋난다. 엔진이 대는 것은 문구뿐이다."""
 
     def test_엔진은_판정_함수를_각자_두지_않는다(self, 엔진들) -> None:
         from slack_cli_agent.engine.base import Engine
@@ -116,7 +108,6 @@ class Test판정이_한_자리에_있다:
             assert type(엔진).detect_auth_failure is Engine.detect_auth_failure, 이름
 
     def test_문구가_없는_엔진은_판정하지_않는다(self, tmp_path: Path) -> None:
-        """새 엔진이 붙었을 때 문구를 안 대면 조용히 전환되면 안 된다."""
         from slack_cli_agent.engine.base import Engine
 
         class 문구없는엔진(ClaudeEngine):
@@ -127,8 +118,6 @@ class Test판정이_한_자리에_있다:
 
 
 class Test응답의_어느_자리든_본다:
-    """엔진마다 실패 텍스트가 담기는 자리가 다르다 - codex 는 stderr, claude 의
-    is_error 는 result, gemini 는 error 다. 한 자리만 보면 그 엔진만 샌다."""
 
     @pytest.mark.parametrize("자리", ["stderr", "stdout", "result", "error"])
     def test_자리마다_같게_본다(self, 엔진들, 자리: str) -> None:

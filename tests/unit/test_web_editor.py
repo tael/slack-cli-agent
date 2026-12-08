@@ -1,4 +1,3 @@
-"""웹 콘솔의 프로필·채널 편집 계층."""
 
 from __future__ import annotations
 
@@ -56,8 +55,8 @@ class TestProfileEditorNames:
 
 
     def test_예시_프로필은_목록에서_뺀다(self, tmp_path: Path) -> None:
-        """`*.example.json` 은 저장소에 올리는 견본이다. 실제 봇이 아니므로
-        콘솔 봇 목록에 섞이면 안 된다."""
+        """`*.example.json` are sample files committed to the repo, not real bots, so they
+        must not mix into the console bot list."""
         base = tmp_path / "profiles"
         base.mkdir()
         (base / "asuka.json").write_text("{}", encoding="utf-8")
@@ -188,7 +187,7 @@ class TestChannelEditor:
         assert result[0]["name"] == "일반"
 
     def test_knowledge_는_문자열로_오가고_문자열로_저장된다(self, tmp_path: Path) -> None:
-        """원본은 별칭 하나다. 목록으로 주고받으면 둘째 값이 조용히 버려진다."""
+        """The original was a single alias. Passing a list would silently drop the second value."""
         path = tmp_path / "channels.json"
         write(path, {"C1": {"name": "개발-비공개", "knowledge": "개발"}})
         editor = ChannelEditor(ChannelRegistry(path))

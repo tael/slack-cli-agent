@@ -49,8 +49,9 @@ def append_tool(log_path: Path, tool_name: str) -> None:
 
 
 def step_label(transcript_path: str) -> str:
-    """"2/5 로그인 버튼 클릭" for the step ledger's running step
-    (guard/plan_steps ``<transcript>.plan.steps.json``), else ""."""
+    """Label like "2/5 <step title>" for the step ledger's running step (guard/plan_steps
+    ``<transcript>.plan.steps.json``), else "".
+    """
     if not transcript_path:
         return ""
     try:

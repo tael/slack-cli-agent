@@ -186,7 +186,7 @@ class SlackGateway:
     def log_connected(self, *, reconnect: bool = False) -> None:
         """Logs one line for an actual Socket Mode connection, not just the
         process having started. `auth_test` failing doesn't block the log —
-        it just leaves the workspace/bot fields as "확인 안 됨" instead of
+        it just leaves the workspace/bot fields at the unknown placeholder instead of
         losing the connection event entirely.
         """
         team = "확인 안 됨"

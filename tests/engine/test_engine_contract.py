@@ -287,8 +287,9 @@ class TestEngineContract:
     def test_못_받는_effort는_그_엔진이_받는_값으로_내려간다(
         self, fx: EngineFixture, tmp_path: Path
     ) -> None:
-        """사다리 맨 위 값은 엔진에 따라 거부된다(agy 는 xhigh 를 거부한다).
-        그래도 명령에는 그 엔진이 받는 값이 하나 실려 있어야 한다."""
+        """The top ladder value is rejected by some engines (agy rejects xhigh), yet the
+        command must still carry a value that engine accepts.
+        """
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
         for value in (*EFFORT_LEVELS, "사다리에-없는-값"):
             resolved = engine.resolve_effort(_request(effort=value))
@@ -302,8 +303,6 @@ class TestEngineContract:
         assert resp.usage == fx.expected_usage
 
     def test_응답에_실행한_엔진_이름이_박힌다(self, fx: EngineFixture, tmp_path: Path) -> None:
-        """보고 쪽이 이 이름으로 기록 리더를 고른다. 비어 있으면 fallback 응답도
-        primary 형식으로 읽는다."""
         engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
 
         def fake_run(cmd: list[str], cwd: str, timeout: float, **_: Any) -> _FakeCompleted:
@@ -339,11 +338,11 @@ def test_허용_도구_목록이_명령에_반영된다(fx: EngineFixture, tmp_p
 
 @pytest.mark.parametrize("fx", _fixture_params())
 def test_허용목록을_강제하거나_문구로_싣거나_둘_중_하나다(fx: EngineFixture, tmp_path: Path) -> None:
-    """명령에 이름이 보이는 것으로는 강제와 알림이 구분되지 않는다.
+    """Seeing a name in the command cannot tell enforcement from notice.
 
-    도구 집합을 실제로 닫는 엔진은 문구를 안 싣는다. 같은 제약을 두 번
-    말하는 것이 되고 전송 바이트만 늘기 때문이다. 못 닫는 엔진은 반드시
-    싣는다. 안 실으면 허용목록이 모델에 아무 형태로도 안 닿는다.
+    An engine that really closes the tool set does not carry the wording (it would
+    say the same constraint twice and add bytes). An engine that cannot close it
+    must carry it, or the allowlist reaches the model in no form.
     """
     engine = fx.engine_class(fx.configured_profile(tmp_path), SETTINGS)
     request = _request(tools=ToolSelection.allow(["전용도구A", "전용도구B"]))
@@ -363,7 +362,7 @@ def test_프롬프트가_하이픈으로_시작해도_플래그로_안_읽힌다
     prompt = "--version 이라는 말은 빼고 답하라"
     cmd = engine.build_command(_request(prompt=prompt))
 
-    # 엔진에 따라 시스템 지침을 프롬프트 앞에 붙이므로 정확히 일치하지 않는다.
+    # Some engines prepend the system instruction to the prompt, so it is not an exact match.
     carrier = next(i for i, arg in enumerate(cmd) if prompt in arg)
     assert carrier > 0, "프롬프트가 명령의 첫 인자로 들어갔다"
     assert cmd[carrier - 1] in ("--", "-p"), (

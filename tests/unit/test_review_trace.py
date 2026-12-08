@@ -1,9 +1,3 @@
-"""review/trace.py 의 DebugTraceTask 테스트.
-
-프롬프트·머리말 문구는 원본 `_run_debug_trace()` 의 리터럴을 그대로 옮겼다.
-원본은 요청자 이름을 문자열로 박아 뒀다 — 조직 고유값이라 새 코드베이스에
-넣을 수 없어 `owner_display_name` 생성자 인자로 뺐다(이 작업의 명시적 지침).
-"""
 
 from __future__ import annotations
 
@@ -68,7 +62,7 @@ class Test머리말:
         assert header.startswith("# 디버그 : 회의방\n")
         assert "| 요청한 사람 | <@U1> |" in header
         assert "https://slack/x" in header
-        # 세 점검의 머리말 형태를 표 한 벌로 맞췄다.
+        # The headers of the three reviews share one table shape.
         assert_header_is_one_table(header)
 
     def test_링크가없으면그줄을뺀다(self) -> None:
@@ -139,12 +133,11 @@ class _FakeEngine:
 
 
 class Test중복방지:
-    """원본 load_debug_traces()/save_debug_trace() 가 막던 것 — 이미 흐름을
-    낸 답변에 다시 흐름을 내지 않는다.
+    """Does not trace again for an answer that already got a trace.
 
-    새 코드베이스에서는 이 중복 방지를 ReviewLedger + ReviewTask.run() 이
-    이미 일반화해 담당한다. DebugTraceTask 는 log_name="debug_trace" 로
-    그 구조에 맞춰 붙기만 하면 된다 — 새 저장 계층을 만들지 않는다.
+    ReviewLedger + ReviewTask.run() already generalize this duplicate prevention, so
+    DebugTraceTask only attaches to that structure with log_name="debug_trace"; no new
+    storage layer.
     """
 
     def test_이미_흐름을_낸_답변은_다시_내지_않는다(self, database) -> None:

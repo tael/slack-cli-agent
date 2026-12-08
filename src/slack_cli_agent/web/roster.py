@@ -1,7 +1,7 @@
-"""봇 선택줄이 쓰는 한 줄 상태 명부.
+"""One-line status roster the bot selector uses.
 
-지표 수집기는 봇 하나만 본다. 선택줄은 모든 봇을 봐야 하므로 여러 봇을
-가로로 보는 관심사를 여기로 분리한다.
+The metrics collector sees a single bot; the selector must see all of them, so the cross-bot
+concern lives here.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class BotRoster:
     def _row(self, name: str, now: float) -> dict[str, object]:
         try:
             profile = Profile.load(name, self._search_dirs)
-        except Exception as exc:  # noqa: BLE001 - 한 봇의 프로필이 깨져도 나머지는 보여준다
+        except Exception as exc:  # noqa: BLE001
             return {
                 "name": name,
                 "display_name": name,

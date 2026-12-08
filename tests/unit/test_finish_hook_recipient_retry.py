@@ -1,5 +1,3 @@
-"""수신자 표식 재시도 턴에서는 Stop 훅이 판정하지 않는다."""
-
 from __future__ import annotations
 
 from slack_cli_agent.core.markers import missing_recipient_prompt

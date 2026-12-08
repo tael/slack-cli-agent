@@ -37,8 +37,6 @@ class Test소견:
         assert self._감사({"C1": [OWNER, "B봇1", "B봇2"]}).findings() == []
 
     def test_controller_도_내부인이라_유출로_안_센다(self) -> None:
-        """R0: controller 는 소유자와 같은 최고 권한을 받으므로 소유자 전용
-        채널의 정당한 멤버다. 외부인으로 오탐하면 안 된다."""
         감사 = OwnerOnlyChannelAudit(
             channels=("C1",), owner_user_id=OWNER,
             controller_user_ids=("U-마메치",),
@@ -61,13 +59,10 @@ class Test소견:
         assert 소견 == [OwnerOnlyFinding(channel="C1", outsiders=("U-남",), error="")]
 
     def test_여러_명이면_정렬해서_낸다(self) -> None:
-        """순서가 실행마다 달라지면 같은 상태가 다른 소견으로 보인다."""
         소견 = self._감사({"C1": [OWNER, "U-나", "U-가"]}).findings()
         assert 소견[0].outsiders == ("U-가", "U-나")
 
     def test_조회_실패는_위반이_아니다(self) -> None:
-        """비공개 채널이고 봇이 멤버가 아니면 조회가 실패한다. 그것을 위반으로
-        읽으면 정상 설정에 매번 경고가 뜬다."""
         소견 = self._감사({}).findings()
         assert len(소견) == 1
         assert 소견[0].outsiders == ()
@@ -106,7 +101,6 @@ class Test알림:
         assert "C1" in 보낸것[0] and "U-남" in 보낸것[0]
 
     def test_같은_상태가_이어지면_다시_안_알린다(self) -> None:
-        """주기마다 같은 경고를 보내면 읽히지 않는다."""
         보낸것: list[str] = []
         감사 = self._감사({"C1": [OWNER, "U-남"]}, notify=보낸것.append)
         감사.check()
@@ -123,8 +117,6 @@ class Test알림:
         assert len(보낸것) == 2
 
     def test_해소되면_그것도_알린다(self) -> None:
-        """경고만 보내고 해소를 안 알리면 아직 위반 중인지 사람이 다시 조회해야
-        한다."""
         보낸것: list[str] = []
         멤버 = {"C1": [OWNER, "U-남"]}
         감사 = self._감사(멤버, notify=보낸것.append)

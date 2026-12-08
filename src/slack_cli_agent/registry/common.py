@@ -1,5 +1,3 @@
-"""레지스트리 로더 공통부: 항목 디렉터리 순회, 거부 기록, 이름 규칙, 비밀 검출."""
-
 from __future__ import annotations
 
 import re
@@ -11,8 +9,6 @@ from typing import TypeVar
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 
-#: 파일에 적으면 안 되는 비밀값의 대표 형태. 완전한 검출이 아니라 실수로 붙여
-#: 넣은 토큰을 거르는 최소 장치다. 비밀은 환경변수나 키체인에서 읽는다.
 _SECRET_PATTERNS = (
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
@@ -25,12 +21,12 @@ _SECRET_PATTERNS = (
 
 
 class RegistryError(ValueError):
-    """한 항목을 거부하는 사유. 메시지가 그대로 사용자에게 나간다."""
+    """Reason a single entry is rejected; the message is shown to the user as is."""
 
 
 @dataclass(frozen=True)
 class Rejection:
-    """거부된 항목. name 은 디렉터리 이름이다."""
+    """A rejected entry; name is the directory name."""
 
     name: str
     path: Path
@@ -38,7 +34,6 @@ class Rejection:
 
 
 def reject_secret(text: str) -> None:
-    """프론트매터·본문 어디든 비밀값 형태가 있으면 그 항목을 거부한다."""
     if any(p.search(text) for p in _SECRET_PATTERNS):
         raise RegistryError("비밀값으로 보이는 문자열이 있다. 환경변수나 키체인으로 옮긴다")
 
@@ -97,11 +92,11 @@ T = TypeVar("T")
 def scan_directory(
     root: Path, filename: str, parse: Callable[[str, str, Path], T]
 ) -> tuple[list[T], list[Rejection], str]:
-    """root 아래 항목 디렉터리마다 filename 을 읽어 parse 한다.
+    """Parse filename in each entry directory under root.
 
-    반환은 (성공 항목, 거부 목록, 전체 오류). 전체 오류는 root 자체를 못 읽을 때만
-    채워지고 그때 나머지는 비어 있다. 항목 하나의 오류는 그 항목만 거부한다.
-    점으로 시작하는 이름과 디렉터리가 아닌 것은 건너뛴다.
+    Returns (loaded entries, rejections, global error). The global error is set only when root itself is
+    unreadable, and then the rest are empty. One bad entry rejects only that entry.
+    Dot-prefixed names and non-directories are skipped.
     """
     try:
         entries = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))

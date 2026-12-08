@@ -1,9 +1,8 @@
-"""요청별 시간 분해 시험 — observability/request_timing.py (S0 계측).
+"""Per-request time breakdown, observability/request_timing.py.
 
-기존 느린 요청 분해는 세션 기록 첫 줄과 끝 줄 사이만 나눠, 959초 요청의
-21.6퍼센트만 설명하고 대기를 0.2초로 적었다. 여기서는 새 분해가 요청의
-벽시계 시간을 빠짐없이 나눠 항목 합이 elapsed 와 같은지, 서브에이전트·MCP·
-훅·마무리 검수 재작성·기동이 각각 제 항목에 들어가는지를 본다.
+Checks that the breakdown divides the request's wall-clock time with no gaps so the
+items sum to elapsed, and that subagent, MCP, hook, final-review rewrite and startup
+time each land in their own item.
 """
 
 from __future__ import annotations
@@ -44,16 +43,16 @@ class Test_도구_분류:
 
 class Test_시간_나누기:
     def _full_request(self) -> list[TimingEvent]:
-        # 100 시작, 엔진 110 기동, 첫 모델 요청 130.
+        # Starts at 100, engine up at 110, first model request at 130.
         return [
-            _ev(105, "assistant"),  # 이전 요청의 줄, 창 밖이라 버린다
-            _ev(120, "other"),  # 큐 등록, 기동 중
+            _ev(105, "assistant"),  # earlier request's line, outside the window, discarded
+            _ev(120, "other"),  # queued, starting up
             _ev(130, "api_request"),
             _ev(140, "tool_use", tool_uses=(("a", "Bash"), ("b", "Bash"))),
             _ev(150, "tool_result", tool_results=("a",)),
-            # 두 결과 사이도 도구 시간이다. 옛 분해는 이 구간을 버렸다.
+            # Time between two results is tool time too.
             _ev(155, "tool_result", tool_results=("b",)),
-            _ev(155, "hook", hook_sec=2.0),  # PostToolUse 훅, 결과 뒤에 적힌다
+            _ev(155, "hook", hook_sec=2.0),  # PostToolUse hook, written after the result
             _ev(155, "api_request"),
             _ev(165, "tool_use", tool_uses=(("c", "Agent"),)),
             _ev(225, "tool_result", tool_results=("c",)),
@@ -62,7 +61,7 @@ class Test_시간_나누기:
             _ev(250, "tool_result", tool_results=("d",)),
             _ev(250, "api_request"),
             _ev(260, "assistant"),
-            _ev(261, "hook", hook_sec=1.0),  # Stop 훅 요약
+            _ev(261, "hook", hook_sec=1.0),  # Stop hook summary
             _ev(261, "stop_block"),
             _ev(261, "api_request"),
             _ev(281, "assistant"),
@@ -77,7 +76,7 @@ class Test_시간_나누기:
         assert timing.parts_sum == pytest.approx(192)
         assert timing.pre_engine_sec == pytest.approx(10)
         assert timing.startup_sec == pytest.approx(20)
-        # 130-140 + 155-165 + 225-230 + 250-260 + 260-261 중 훅 1초를 뺀 값
+        # 130-140 + 155-165 + 225-230 + 250-260 + 260-261, less 1s of hook time
         assert timing.model_api_sec == pytest.approx(10 + 10 + 5 + 10 + 0)
         assert timing.tool_sec == pytest.approx(15 - 2)
         assert timing.subagent_sec == pytest.approx(60)
@@ -150,7 +149,7 @@ class Test_클로드_기록_읽기:
             {"type": "assistant", "timestamp": _iso(t0 + 2), "isSidechain": False, "message": {"content": [
                 {"type": "tool_use", "id": "t1", "name": "Agent", "input": {}},
             ]}},
-            # 서브에이전트 자신의 줄은 부모의 Agent 호출이 이미 덮는다.
+            # The subagent's own lines are already covered by the parent's Agent call.
             {"type": "assistant", "timestamp": _iso(t0 + 3), "isSidechain": True, "message": {"content": [
                 {"type": "tool_use", "id": "s1", "name": "Bash", "input": {}},
             ]}},
@@ -260,10 +259,10 @@ class Test_파이프라인_기록:
         assert breakdown["parts_sum_sec"] == pytest.approx(record["elapsed"], abs=0.05)
         assert breakdown["subagent_sec"] == pytest.approx(4)
         assert breakdown["transcript"] is True
-        # 메시지 게시 시각에서 처리 시작까지. 재큐가 아니어도 남는다.
+        # From message post time to processing start; present even when not a requeue.
         assert breakdown["queue_wait_sec"] is not None
         assert breakdown["queue_wait_sec"] > 0
-        # 예전 필드는 그대로다.
+        # The old field is unchanged.
         assert "queue_wait_sec" in record and record["queue_wait_sec"] is None
         assert reader.asked and reader.asked[0][0] == "sess-1"
 
@@ -274,7 +273,7 @@ class Test_파이프라인_기록:
 
 
 def _tool_line(ts: float, msg_id: str, *tool_ids: str, sidechain: bool = False) -> dict[str, Any]:
-    """한 응답의 tool_use 블록 하나를 한 줄로 쓴다. CLI 는 같은 message.id 로 줄을 나눠 쓴다."""
+    """One tool_use block of a response written as one line. The CLI splits lines of the same message.id."""
     return {
         "type": "assistant", "timestamp": _iso(ts), "isSidechain": sidechain,
         "message": {"id": msg_id, "content": [
@@ -300,7 +299,7 @@ class Test_툴콜_왕복_수:
         timing = self._compute(tmp_path, [
             {"type": "api-request", "timestamp": _iso(t0 + 1)},
             _tool_line(t0 + 2, "msg_A", "a1"),
-            _tool_line(t0 + 2.1, "msg_A", "a2"),  # 같은 응답의 둘째 줄
+            _tool_line(t0 + 2.1, "msg_A", "a2"),  # second line of the same response
             _tool_line(t0 + 8, "msg_B", "b1"),
         ])
         assert timing.tool_round_trips == 2

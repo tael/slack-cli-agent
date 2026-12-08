@@ -50,7 +50,7 @@ class RosterEntry:
 
 
 class RosterBuilder:
-    #: 계정 핸들이 맞아야 하는 형태. 빈 문자열은 형식을 안 본다는 뜻이다.
+    #: #: Shape the account handle must match. An empty string means no format check.
     DEFAULT_HANDLE_PATTERN = r"\."
 
     def __init__(
@@ -77,8 +77,8 @@ class RosterBuilder:
         out the roster and make every reply fall back to bare handles.
         """
         if self._pattern_error:
-            # 기본값으로 되돌아가면 설정한 대로 걸러졌다고 읽게 된다. 명부를
-            # 건드리지 않고 사유만 남긴다.
+            # # Falling back to the default would read as filtered as configured; leave the
+            # # roster untouched and record only the reason.
             logger.warning("명부 핸들 패턴이 정규식이 아니다: %s", self._pattern_error)
             return 0
 
@@ -90,7 +90,7 @@ class RosterBuilder:
 
         if not entries:
             if seen:
-                # 조회 실패와 같은 문구를 쓰면 스코프나 네트워크를 의심하게 된다.
+                # # Reusing the lookup-failure wording would send people to check scopes or network.
                 logger.warning(
                     "명부에 넣을 사람이 없다. 조회 %d명 중 규칙에 맞는 사람이 0명이다."
                     " 기존 파일을 그대로 둔다.",

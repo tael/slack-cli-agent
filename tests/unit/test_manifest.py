@@ -19,7 +19,6 @@ SLACK_APPS = REPO / "slack-apps"
 
 
 def _정책_어긋남(기준: AppManifest, 정본: AppManifest) -> list[str]:
-    """정본이 기준 정책에서 벗어난 점. 스코프는 기준보다 많아도 된다."""
     어긋남 = []
     if sorted(정본.bot_events) != sorted(기준.bot_events):
         어긋남.append(f"이벤트 {sorted(정본.bot_events)} != {sorted(기준.bot_events)}")
@@ -32,7 +31,7 @@ def _정책_어긋남(기준: AppManifest, 정본: AppManifest) -> list[str]:
 
 
 def _정본_경로들() -> list[Path]:
-    """밑줄로 시작하는 것은 봇이 아니라 템플릿이다."""
+    """Names starting with an underscore are templates, not bots."""
     return sorted(p for p in SLACK_APPS.glob("*.json") if not p.name.startswith("_"))
 
 
@@ -69,7 +68,6 @@ class TestManifestContract:
         assert any("messages_tab_enabled" in v for v in ManifestContract().violations(AppManifest(data)))
 
     def test_메시지탭이_읽기전용이면_잡는다(self) -> None:
-        """읽기 전용이면 탭은 열리는데 보낼 수가 없다. 꺼진 것과 결과가 같다."""
         data = _온전한_매니페스트()
         data["features"]["app_home"]["messages_tab_read_only_enabled"] = True
         assert any("read_only" in v for v in ManifestContract().violations(AppManifest(data)))
@@ -81,9 +79,8 @@ class TestManifestContract:
 
     @pytest.mark.parametrize("scope", ["im:history", "im:read", "im:write", "chat:write"])
     def test_DM_왕복에_필요한_스코프가_없으면_잡는다(self, scope: str) -> None:
-        """chat:write 까지 본다. 받기만 하고 답을 못 보내면 DM 이 꺼진 것과
-        사용자가 보는 결과가 같은데, 세 정본과 템플릿에서 함께 빠지면
-        정책 지문도 계약도 통과한다 (코덱스 리뷰 [높음])."""
+        """Checks chat:write too: if it vanished from all manifests and the template together,
+        the policy fingerprint and the contract would still pass."""
         data = _온전한_매니페스트()
         data["oauth_config"]["scopes"]["bot"].remove(scope)
         assert any(scope in v for v in ManifestContract().violations(AppManifest(data)))
@@ -95,7 +92,6 @@ class TestManifestContract:
         assert any("display_name" in v for v in ManifestContract().violations(AppManifest(data)))
 
     def test_위반을_한꺼번에_전부_낸다(self) -> None:
-        """하나 고치고 다시 돌리기를 반복하지 않도록 모아서 낸다."""
         위반 = ManifestContract().violations(AppManifest({}))
         assert len(위반) >= 5
 
@@ -114,16 +110,13 @@ class TestAppManifest:
         assert AppManifest(_온전한_매니페스트()).policy_fingerprint() != AppManifest(자료).policy_fingerprint()
 
     def test_정책_지문이_순서에_흔들리지_않는다(self) -> None:
-        """슬랙이 내주는 순서와 우리가 적은 순서가 달라도 같은 정책이다."""
         자료 = _온전한_매니페스트()
         자료["oauth_config"]["scopes"]["bot"].reverse()
         자료["settings"]["event_subscriptions"]["bot_events"].reverse()
         assert AppManifest(_온전한_매니페스트()).policy_fingerprint() == AppManifest(자료).policy_fingerprint()
 
     def test_정책_지문이_app_home_차이를_잡는다(self) -> None:
-        """이번 결함이 걸린 바로 그 필드다. 지문이 이것을 안 보면 한 봇만
-        DM 이 꺼져 있어도 "정책이 같다" 가 통과한다 (뮤테이션으로 확인).
-        """
+        """If the fingerprint ignored this field, "same policy" would pass even with DM off on one bot."""
         자료 = _온전한_매니페스트()
         자료["features"]["app_home"]["messages_tab_enabled"] = False
         assert AppManifest(_온전한_매니페스트()).policy_fingerprint() != AppManifest(자료).policy_fingerprint()
@@ -141,9 +134,8 @@ class TestAppManifest:
 
 class Test저장소정본:
     def test_정책_원천인_템플릿이_있다(self) -> None:
-        """정본은 조직 고유값이라 추적하지 않는다(docs/패키징-경계.md). 그래서
-        갓 clone 한 자리에는 정본이 없고, 그때도 정책을 들고 있는 것은
-        템플릿이다. 이것까지 없으면 새 봇이 받을 설정의 원천이 사라진다."""
+        """Manifests are org-specific and untracked (docs/패키징-경계.md), so a fresh clone has none;
+        the template still carries the policy and must not disappear."""
         assert (SLACK_APPS / "_template.json").is_file()
 
     def test_정본이_전부_계약을_지킨다(self) -> None:
@@ -154,9 +146,8 @@ class Test저장소정본:
         assert {k: v for k, v in 나쁨.items() if v} == {}
 
     def test_정본마다_템플릿_정책을_빠짐없이_갖는다(self) -> None:
-        """템플릿은 모든 봇이 받는 최소 정책이다. 이벤트와 앱 홈은 같아야 하고,
-        스코프는 템플릿 것을 전부 가져야 한다. 봇이 템플릿보다 스코프를 더 받는
-        것은 허용한다(aoi 앱은 다른 워크스페이스에서 스코프를 더 받아 돈다)."""
+        """The template is the minimum policy: events and app home must match, scopes must include all
+        template scopes. A bot may have more scopes (the aoi app gets more in another workspace)."""
         기준 = AppManifest.from_path(SLACK_APPS / "_template.json")
         어긋남 = {
             p.name: _정책_어긋남(기준, AppManifest.from_path(p)) for p in _정본_경로들()
@@ -182,7 +173,6 @@ class Test저장소정본:
         assert _정책_어긋남(기준, AppManifest(자료))
 
     def test_프로필마다_정본이_있다(self) -> None:
-        """새 봇 프로필을 넣고 매니페스트 정본을 안 만들면 여기서 걸린다."""
         프로필 = {
             p.stem for p in (REPO / "profiles").glob("*.json") if not p.name.endswith(".example.json")
         }
@@ -207,20 +197,18 @@ class Test템플릿렌더링:
         m = AppManifest.from_template(template, name="rei", display="아야나미 레이")
         assert m.raw["display_information"]["name"] == "아야나미 레이"
         assert m.raw["display_information"]["description"] == "아야나미 레이 에이전트"
-        # 사람이 보는 이름과 슬랙 내부 username 은 다른 필드다. 한쪽 값을
-        # 양쪽에 넣으면 apps.manifest.update 가 bad_username 으로 거부한다.
+        # Display name and Slack internal username are different fields; putting one value in
+        # both makes apps.manifest.update reject with bad_username.
         assert m.bot_username == "rei"
 
     def test_채우지_못한_자리를_남기지_않는다(self, tmp_path: Path) -> None:
-        """치환을 빠뜨리면 __NAME__ 이 그대로 슬랙에 올라간다."""
         template = tmp_path / "t.json"
         template.write_text(json.dumps({"features": {"bot_user": {"display_name": "__MISSING__"}}}), encoding="utf-8")
         with pytest.raises(ValueError, match="__MISSING__"):
             AppManifest.from_template(template, name="rei", display="레이")
 
     def test_저장소_템플릿으로_만든_것이_계약을_지킨다(self) -> None:
-        """템플릿 파일만 보는 것으로는 부족하다 - 치환이 계약 대상 필드를
-        망가뜨릴 수도 있다."""
+        """Checking only the template file is not enough: substitution can corrupt contract fields."""
         m = AppManifest.from_template(SLACK_APPS / "_template.json", name="newbot", display="새봇")
         assert ManifestContract().violations(m) == []
 
@@ -234,8 +222,7 @@ class Test템플릿렌더링:
 
 
 class Test생성스크립트연결:
-    """만든 것과 연결한 것은 다르다. 렌더링 함수가 옳아도 new-bot.sh 가
-    그것을 안 부르면 새 봇은 여전히 제각각으로 태어난다."""
+    """A correct render function is not enough: if new-bot.sh does not call it, new bots still differ."""
 
     def test_new_bot_이_템플릿_렌더링을_부른다(self) -> None:
         본문 = (REPO / "tools" / "new-bot.sh").read_text(encoding="utf-8")
@@ -244,11 +231,9 @@ class Test생성스크립트연결:
 
 
 class TestManifestDiff:
-    """저장소 정본과 슬랙에 실제로 올라간 설정을 대조한다.
+    """Compare the repo manifests with the settings actually live on Slack.
 
-    정본을 고치고 반영을 빠뜨리면 시험은 전부 통과하는데 봇은 옛 설정으로
-    돈다. 계약 시험이 보는 것은 "우리가 의도한 설정" 까지다.
-    """
+    Contract tests only see the intended settings; a manifest fix that was never applied still passes."""
 
     def test_같으면_차이가_없다(self) -> None:
         assert ManifestDiff().differences(
@@ -263,8 +248,8 @@ class TestManifestDiff:
         assert ManifestDiff().differences(AppManifest(_온전한_매니페스트()), AppManifest(원격)) == []
 
     def test_허용_목록_밖의_원격_추가는_잡는다(self) -> None:
-        """사람이 슬랙 UI 에서 켠 기능이 이 형태로 나타난다. 자동 생성분과
-        같이 무시하면 누가 무엇을 켰는지 아무 데도 안 남는다."""
+        """A feature a human enabled in the Slack UI shows up in this form; ignoring it along with
+        generated entries would leave no trace of who enabled what."""
         원격 = _온전한_매니페스트()
         원격["settings"]["socket_mode_enabled"] = True
         원격["features"]["shortcuts"] = [{"name": "사람이 켠 것"}]
@@ -275,9 +260,8 @@ class TestManifestDiff:
         assert all("정본에 없다" in d for d in 차이), 차이
 
     def test_묶음째_새로_생겨도_안이_전부_허용이면_차이가_아니다(self) -> None:
-        """정본이 settings 를 아예 안 적은 봇이 있다. 그러면 슬랙이 채운
-        org_deploy_enabled 가 묶음째 새 키로 보인다. 허용 경로만 든 묶음은
-        차이가 아니다."""
+        """Some manifests omit settings entirely, so Slack-filled org_deploy_enabled looks like a new key
+        as a whole group; a group holding only allowed paths is not a diff."""
         정본 = _온전한_매니페스트()
         del 정본["settings"]
         원격 = _온전한_매니페스트()

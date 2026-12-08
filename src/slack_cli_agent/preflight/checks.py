@@ -617,7 +617,7 @@ class CoreImportCheck(PreflightCheck):
     """Imports the core modules boot needs, before boot.
 
     worker and ingress import `core.application` only after the suite reports
-    기동 가능. A broken core (a syntax error, a missing dependency, an
+    boot-ready. A broken core (a syntax error, a missing dependency, an
     exception at module level) would otherwise pass every check and then die
     with an ImportError, which launchd answers with a restart. Restarting does
     not fix a broken install, so the failure has to surface here, where a
@@ -746,7 +746,7 @@ class CompileCheck(PreflightCheck):
     treats that as "can't read, not my job" and passes (its concern is
     undefined names, not whether the file compiles). So without this check a
     plugin that does not even parse sails through preflight and blows up at
-    import — long after boot has reported 기동 가능.
+    import — long after boot has reported boot-ready.
 
     Degrades to a pass when a module can't be found or its source can't be
     read, for the same reason PluginAstCheck does: locating and loading the

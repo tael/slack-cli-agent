@@ -1,9 +1,8 @@
-"""review/postmortem.py 의 PostmortemTask 테스트.
+"""Tests for PostmortemTask in review/postmortem.py.
 
-프롬프트·머리말 문구는 원본 `_run_postmortem()` 의 리터럴을 그대로 옮겨
-검증한다. `missing_split_prompt()` 의 기대값은 원본 함수를 AST 추출해
-실제로 실행해서 얻었다(POSTMORTEM_SPLIT = "===상세===" 를 주입한 네임스페이스에서
-실행).
+Prompt and header text copy the literals of the original _run_postmortem(). Expected values of
+missing_split_prompt() come from running the original function (AST-extracted) in a namespace
+with POSTMORTEM_SPLIT injected.
 """
 
 from __future__ import annotations
@@ -104,7 +103,6 @@ class Test구분선없을때재시도프롬프트:
 
 
 class Test5Why점검:
-    """B8 — 부검은 5 Why 사슬을 기계로 점검한다."""
 
     def test_끊긴_5_Why_를_문제로_돌려준다(self) -> None:
         task = make_task()

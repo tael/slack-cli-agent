@@ -104,9 +104,6 @@ class TestClaudeTranscriptReader읽기:
         assert [e.ts for e in events] == sorted(e.ts for e in events)
 
     def test_캐시_사용량과_요청id를_읽는다(self, tmp_path: Path) -> None:
-        """재시도 감지에 쓸 값이다. 원본 `time_breakdown()` 앞부분의 이벤트
-        파싱(3260행 근처)이 usage 의 cache_creation_input_tokens·
-        cache_read_input_tokens 와 줄의 requestId 를 함께 담는 것과 같다."""
         reader = ClaudeTranscriptReader(workdir=Path("/w"), home=tmp_path)
         path = reader.transcript_path("s5")
         _write_jsonl(path, [
@@ -181,7 +178,7 @@ class TestClaudeTranscriptReader입력토큰:
 
 
 class 남의리더(SessionTranscriptReader):
-    """밖에서 등록하는 리더의 현재 형태 — workdir, home, spec 3개를 받는다."""
+    """Current shape of an externally registered reader: takes workdir, home and spec."""
 
     def __init__(self, workdir: Path, home: Path | None = None, spec: EngineSpec | None = None) -> None:
         self.workdir = workdir
@@ -202,11 +199,8 @@ class Test기록리더선택:
         assert isinstance(reader, ClaudeTranscriptReader)
 
     def test_codex_는_claude_기록이_있어도_안_읽는다(self, tmp_path: Path) -> None:
-        """codex 는 같은 형식의 기록을 안 남긴다. 그 경로를 찾지 않는다.
-
-        "찾지 않는다" 는 결과가 빈 목록인 것만으로는 안 드러난다 — Claude
-        리더도 파일이 없으면 빈 목록이다. 기록이 실제로 있는 상태를 만들어
-        대조한다.
+        """An empty result alone does not show codex was skipped (the Claude reader also
+        returns an empty list without a file), so a real transcript is created and compared.
         """
         workdir = tmp_path / "work"
         home = tmp_path / "home"
@@ -223,13 +217,12 @@ class Test기록리더선택:
             }) + "\n",
             encoding="utf-8",
         )
-        # 대조군 — 같은 자리를 Claude 리더는 읽는다
         assert claude.read("S1") != []
 
         assert registry.create("codex", workdir, home=home).read("S1") == []
 
     def test_모르는_엔진도_빈_기록을_준다(self, tmp_path: Path) -> None:
-        """예외를 내지 않는다. 구간 분해가 실패해도 이미 끝난 요청 처리를 망기면 안 된다."""
+        """Must not raise: a failed breakdown must not break handling of a request that already finished."""
         reader = TranscriptReaderRegistry().create("남의엔진", tmp_path)
         assert reader.read("어떤세션") == []
 
@@ -247,8 +240,9 @@ class Test기록리더선택:
         assert reader.spec is spec
 
     def test_spec_이전의_두_인자_factory도_그대로_동작한다(self) -> None:
-        """세 번째 인자를 항상 넘기게 되면서, 밖에서 등록해 둔 옛 형태의
-        factory 가 요청 시점에 TypeError 로 터진다. 등록할 때 감싸 둔다."""
+        """Always passing a third argument would make old-shape factories registered
+        externally fail with TypeError at request time, so they are wrapped on registration.
+        """
         class 옛리더(SessionTranscriptReader):
             def __init__(self, workdir: Path, home: Path | None = None) -> None:
                 self.workdir = workdir
@@ -262,8 +256,9 @@ class Test기록리더선택:
         assert isinstance(registry.create("옛엔진", Path("/w"), spec=spec), 옛리더)
 
     def test_spec_은_위치인자로_못_넘긴다(self) -> None:
-        """위치로 받으면 home 자리와 헷갈려 조용히 빠진다. 빠지면 격리
-        프로필에서 기본 홈을 보게 된다."""
+        """Passed positionally it is confused with the home slot and silently dropped, so
+        an isolated profile would see the default home.
+        """
         registry = TranscriptReaderRegistry()
         spec = EngineSpec.from_dict({"type": "claude", "binary": "x", "model": "m"})
         with pytest.raises(TypeError):
@@ -403,9 +398,9 @@ class TestCodexTranscriptReader읽기:
         assert events[1].kind == "tool_result"
 
     def test_token_usage_record가_직전_이벤트에_병합된다(self, tmp_path: Path) -> None:
-        """cache_write_input_tokens 를 0이 아닌 값으로 고정한다(코덱스 리뷰
-        지적 5번) — 0이면 매핑이 아예 틀려도(엉뚱한 키를 읽어 기존 None 값이
-        그대로 남아도) 우연히 0과 구분되지 않을 여지가 있다."""
+        """Pins cache_write_input_tokens to a non-zero value: with 0, a wrong mapping that
+        leaves the old None could not be told apart.
+        """
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s5", [
             {
@@ -437,10 +432,10 @@ class TestCodexTranscriptReader읽기:
         assert event.request_id == "resp_1"
 
     def test_시각_역순으로_기록된_사용량도_올바른_이벤트에_붙는다(self, tmp_path: Path) -> None:
-        """코덱스 리뷰 지적 6번 — 병합은 파일에 쓰인 순서(직전 이벤트)를 보고
-        일어난다. 그 순서가 시각순과 다르면(드물지만 방어 대상) 병합 뒤에
-        정렬하던 예전 방식은 usage 를 엉뚱한 이벤트에 붙인다. 이 파일에서
-        A(ts=0), B(ts=20) 뒤에 시각상 A 직후인 usage 기록(ts=10)이 온다."""
+        """Merging follows file order (the previous event). When that differs from time
+        order, sorting after the merge attaches usage to the wrong event. In this file,
+        A (ts=0) and B (ts=20) are followed by a usage record (ts=10) that belongs right after A.
+        """
         reader = CodexTranscriptReader(workdir=Path("/w"), home=tmp_path)
         _write_codex_rollout(tmp_path, "s11", [
             {
@@ -516,13 +511,10 @@ class Test기록리더선택_codex:
 
 
 class TestCodexHome격리:
-    """코덱스 리뷰 지적 1번 — CODEX_HOME 격리가 리더에 안 이어지던 문제.
-
-    EngineSpec.home_dir 는 codex 프로필에서 CODEX_HOME 그 자체가 된다
-    (engine/environment.py 의 CodexEnvironmentPolicy). 그 자리는
-    ~/.codex 를 대체하는 것이지 그 아래 중첩되는 게 아니라서, 리더가
-    <CODEX_HOME>/sessions 를 보지 않고 <home>/.codex/sessions 를 보면
-    격리 프로필에서 기록을 영영 못 찾는다.
+    """For codex profiles EngineSpec.home_dir is CODEX_HOME itself
+    (CodexEnvironmentPolicy in engine/environment.py). It replaces ~/.codex rather
+    than nesting under it, so a reader looking at <home>/.codex/sessions would never
+    find a transcript in an isolated profile.
     """
 
     def test_codex_home이_설정되면_그_자리의_sessions를_본다(self, tmp_path: Path) -> None:
@@ -535,8 +527,8 @@ class TestCodexHome격리:
         expected = _write_codex_rollout_at(codex_home / "sessions", "격리세션", [
             {"timestamp": "2026-09-16T00:00:00Z", "type": "session_meta", "payload": {}},
         ])
-        # 진짜 $HOME 아래에도 같은 세션id로 다른 파일이 있으면 안 된다 —
-        # 격리된 자리를 "찾아서" 읽은 것과 "우연히 못 찾아 빈 목록" 을 구분한다.
+        # There must be no file with the same session id under the real $HOME either, so
+        # reading the isolated location is told apart from an accidental miss giving an empty list.
         assert not (real_home / ".codex").exists()
 
         spec = EngineSpec(type="codex", binary=Path("codex"), model="m", home_dir=codex_home)
@@ -557,9 +549,10 @@ class TestCodexHome격리:
 
 
 class TestClaude스펙_home_dir_전달:
-    """Claude 도 같은 한계가 있었다 — ClaudeEnvironmentPolicy 의 HOME_ENV_VAR
-    는 "HOME" 자체라서, spec.home_dir 이 곧 그 프로세스가 실제로 쓴 $HOME
-    이다. registry 가 spec 을 안 받으면 리더는 진짜 사용자 홈을 보게 된다."""
+    """HOME_ENV_VAR of ClaudeEnvironmentPolicy is HOME itself, so spec.home_dir is the
+    $HOME the process really used. If the registry did not receive the spec, the
+    reader would see the real user home.
+    """
 
     def test_claude_스펙의_home_dir을_우선한다(self, tmp_path: Path) -> None:
         from slack_cli_agent.config.profile import EngineSpec
@@ -582,9 +575,9 @@ class TestClaude스펙_home_dir_전달:
 
 
 class Test병합된사용량을_관찰계산이_기대대로_읽는다:
-    """코덱스 리뷰 지적 7번 — usage 병합 결과가 실제로
-    observability.slow_report 의 detect_retries()/TimeBreakdownCalculator 가
-    기대하는 값을 내는지를, 리더가 아니라 그 산출물의 소비자 쪽에서 본다."""
+    """Checks the merged usage from the consumer side: the values detect_retries() and
+    TimeBreakdownCalculator in observability.slow_report expect, not the reader's output.
+    """
 
     def test_병합된_usage로_재시도를_감지한다(self, tmp_path: Path) -> None:
         from slack_cli_agent.observability.slow_report import detect_retries
