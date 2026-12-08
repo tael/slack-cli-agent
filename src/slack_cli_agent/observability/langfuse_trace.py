@@ -48,7 +48,7 @@ class SubagentSpan:
 @dataclass(frozen=True)
 class ToolTotal:
     scope: str
-    """"메인" for the main thread, "하위" for inside a subagent."""
+    """Label for where the call ran: the main thread or inside a subagent."""
     name: str
     calls: int
     total_sec: float

@@ -116,7 +116,7 @@ class ChannelConfig:
     doesn't butt in -- a separate key from `answer_unaddressed` for exactly
     that reason."""
     model_footer: bool = True
-    """Ends a rich reply with the short "실행 모델" line. False drops it, and
+    """Ends a rich reply with the short model line. False drops it, and
     stats_footer is ignored too, since that footer also names the model."""
     stats_footer: bool = False
     """Ends each reply with elapsed time, model, effort, token count and cache

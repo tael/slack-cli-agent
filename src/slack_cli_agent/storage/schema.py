@@ -246,7 +246,7 @@ CREATE TABLE awaiting_replies (
 """
 """Per-thread "waiting on a human decision" flag, surviving a restart.
 
-A short approval ("좋아") only reads as answering a pending decision, not a stray
+A short approval only reads as answering a pending decision, not a stray
 reaction, when the bot's own last turn in that thread actually asked for
 one — and the decision can come hours later, so this has to survive a
 restart the same way a session record does. Overwritten on every turn
@@ -288,19 +288,20 @@ V14_SESSION_CONTEXT_SQL = """
 ALTER TABLE sessions ADD COLUMN mcp_servers TEXT NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN last_context_tokens INTEGER NOT NULL DEFAULT 0;
 """
-"""컨텍스트 다이어트. mcp_servers 는 이 세션에서 지금까지 붙인 MCP 서버
-이름(쉼표 구분, '*' 는 전부, '' 는 기록 없음)이라 재개 턴이 앞서 쓴 도구를
-잃지 않게 한다. last_context_tokens 는 마지막 턴의 호출당 컨텍스트 토큰으로,
-임계 리셋(session/manager.py)이 읽는다."""
+"""Context trimming. mcp_servers lists the MCP servers attached in this session so far
+(comma separated, '*' for all, '' for no record), so a resumed turn keeps the tools the
+earlier turns had. last_context_tokens holds the last turn's per-call context tokens, read
+by the threshold reset in session/manager.py."""
 
 
 V15_SESSION_PROMPT_FINGERPRINT_SQL = """
 ALTER TABLE sessions ADD COLUMN prompt_fingerprint TEXT NOT NULL DEFAULT '';
 """
-"""세션을 연 턴의 시스템 지침 지문. claude --resume 은 --append-system-prompt 를
-반영하지 않아 지침 파일을 고쳐도 열린 세션은 첫 턴 지침을 쓴다. 지문이 다른
-턴은 새 세션을 연다 (session/manager.py). 기존 행은 '' 이고, 지문을 쓰는
-claude 턴은 이 행을 이어받지 않는다."""
+"""Fingerprint of the system instructions the session opened with. claude --resume does not
+pick up --append-system-prompt, so an open session keeps its first turn's instructions even
+after the instruction file changes. A turn with a different fingerprint opens a new session
+(session/manager.py). Rows written before this column are '', and a claude turn that writes a
+fingerprint does not inherit such a row."""
 
 
 V16_WATCH_JOB_PROGRESS_SQL = """

@@ -81,10 +81,40 @@ def test_tool_pragma_comments_are_exempt(tmp_path: Path) -> None:
     target.write_text(
         "#!/usr/bin/env python3\n"
         "X = 1  # noqa: E501 2026-11-07\n"
-        "Y = 2  # type: ignore[assignment] 3건\n"
-        "Z = 3  # pragma: no cover 실측\n",
+        "Y = 2  # type: ignore[assignment] 3 of them\n"
+        "Z = 3  # pragma: no cover measured\n",
         encoding="utf-8",
     )
+    assert _kinds(target) == []
+
+
+def test_korean_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "korean_comment.py"
+    target.write_text("# 재시도 상한\nX = 1\n", encoding="utf-8")
+    assert _kinds(target) == ["cmt/hangul"]
+
+
+def test_korean_docstring_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "korean_doc.py"
+    target.write_text('"""재시도 상한."""\n', encoding="utf-8")
+    assert _kinds(target) == ["doc/hangul"]
+
+
+def test_korean_attribute_docstring_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "korean_attr_doc.py"
+    target.write_text('X = 1\n"""재시도 상한."""\n', encoding="utf-8")
+    assert _kinds(target) == ["doc/hangul"]
+
+
+def test_korean_after_a_tool_pragma_is_still_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "korean_after_pragma.py"
+    target.write_text("X = 1  # noqa: E501 재시도 상한\n", encoding="utf-8")
+    assert _kinds(target) == ["cmt/hangul"]
+
+
+def test_korean_string_literal_is_not_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "korean_string.py"
+    target.write_text('MESSAGE = "요청을 처리하지 못했습니다."\n', encoding="utf-8")
     assert _kinds(target) == []
 
 

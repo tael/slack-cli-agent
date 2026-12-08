@@ -28,11 +28,16 @@ PATTERNS: dict[str, re.Pattern[str]] = {
     "measure": re.compile(r"측정|실측|measured|measurement|\d[\d,]*\s*(?:건|회|턴|토큰)\b"),
     "divider": re.compile(r"#\s*[-=*~#_]{4,}\s*$"),
     "empty": re.compile(r"^#\s*$"),
+    "hangul": re.compile(r"[\uac00-\ud7a3]"),
 }
 
 EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
 
 COMMENT_ONLY_KINDS = ("divider", "empty")
+
+# Checked even in a comment EXEMPT_COMMENT would otherwise skip, so that text
+# after a noqa or type directive is not a way around the rule.
+UNSKIPPABLE_KINDS = ("hangul",)
 
 
 class Violation(NamedTuple):
@@ -63,9 +68,11 @@ def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
             yield path
 
 
-def _match_kinds(text: str, comment: bool) -> list[str]:
+def _match_kinds(text: str, comment: bool, *, only: tuple[str, ...] | None = None) -> list[str]:
     kinds = []
     for kind, pattern in PATTERNS.items():
+        if only is not None and kind not in only:
+            continue
         if not comment and kind in COMMENT_ONLY_KINDS:
             continue
         if pattern.search(text):
@@ -99,9 +106,8 @@ def check_file(path: Path) -> list[Violation]:
         if token.type != tokenize.COMMENT:
             continue
         text = token.string.strip()
-        if EXEMPT_COMMENT.match(text):
-            continue
-        kinds = _match_kinds(text, comment=True)
+        exempt = EXEMPT_COMMENT.match(text) is not None
+        kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS if exempt else None)
         if kinds:
             found.append(
                 Violation(path, token.start[0], f"cmt/{','.join(kinds)}", text[:120])
