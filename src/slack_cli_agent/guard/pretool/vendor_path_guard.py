@@ -16,6 +16,8 @@ Allowed:
   `bin/` or `Scripts/` (`.venv/bin/python -m pytest`,
   `source .venv/bin/activate`). The deny is about reading vendored source,
   not about running the environment.
+- a command that names the directory without reading inside it (`ln -s
+  <project>/.venv .venv-link` in a worktree, `readlink`, `stat`, `test -d`).
 - an argument that *excludes* the path (`--exclude-dir`, `--glob=!`, ...),
   so narrowing a scan is never what gets blocked.
 - every call on a turn whose env sets `VENDOR_PATH_GUARD` to 0/false/off.
@@ -80,11 +82,11 @@ RUNNABLE_SEGMENTS = ("bin", "Scripts")
 MARKER = "[의존성 사본 경로]"
 
 REASON = (
-    MARKER + " {where} 는 설치된 의존성 사본이라 탐색 대상이 아니다. "
-    "거기서 읽은 내용은 이 저장소가 관리하지 않는 복사본이고, 한 디렉터리에 파일이 수만 개라 "
-    "턴을 전부 쓴다. 저장소의 소스와 설정에서 같은 것을 찾고, 설치된 패키지의 버전·배포 정보가 "
-    "필요하면 `pip show`, `pip download` 없이 `importlib.metadata` 로 묻는다. "
-    "가상환경의 실행 파일(`bin/`, `Scripts/`)은 그대로 쓸 수 있다."
+    MARKER + " {where} 는 설치된 라이브러리 폴더다. 그 안의 파일을 읽거나 뒤지는 호출이라 막았다. "
+    "우리 코드가 아니고 파일이 수만 개라 턴을 다 쓴다. "
+    "대신 저장소의 소스와 설정에서 찾는다. 패키지 버전이 궁금하면 `importlib.metadata` 로 묻는다. "
+    "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
+    "`readlink`·`stat`·`test` 처럼 폴더 안을 읽지 않는 명령."
 )
 
 #: Arguments whose value is an exclusion, not a target.
@@ -113,6 +115,13 @@ RECURSIVE_REASON = (
     "--exclude-dir=site-packages --exclude-dir=node_modules`, "
     "`rg 패턴 {root} --glob='!**/site-packages/**' --glob='!**/venv/**'`."
 )
+
+#: Commands that take a vendored directory as an argument without reading
+#: what is inside it: linking a worktree to the project's venv, or asking
+#: where a link points or whether the directory exists.
+NON_READING_TOOLS = frozenset({
+    "ln", "readlink", "realpath", "stat", "test", "[", "[[", "dirname", "basename",
+})
 
 #: Tool input keys that name a path.
 PATH_KEYS = ("file_path", "notebook_path", "path", "file", "directory")
@@ -185,6 +194,8 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
     ``cwd`` is the session directory, the hook's own when not given.
     """
     for segment in _segments_of(command, cwd):
+        if segment.words and os.path.basename(segment.words[0]) in NON_READING_TOOLS:
+            continue
         previous = ""
         for token in segment.words:
             skip = previous in EXCLUDE_OPTS

@@ -89,6 +89,22 @@ class TestBash명령:
         assert bash_hit("grep -rn x . --exclude-dir=node_modules") is None
         assert bash_hit("rg x --glob '!**/.venv/**' src") is None
 
+    def test_안을_읽지_않는_명령은_통과한다(self, tmp_path: Path) -> None:
+        """작업 복사본에서 저장소 가상환경에 링크를 걸어 테스트를 돌린 호출이 막혔던 사례."""
+        venv = tmp_path / ".venv"
+        venv.mkdir()
+        assert bash_hit(
+            f"cd {tmp_path} && ln -s {venv} .venv-link && "
+            "PYTHONPATH=src .venv-link/bin/python -m pytest -q tests/unit; rm .venv-link"
+        ) is None
+        assert bash_hit(f"readlink {venv}") is None
+        assert bash_hit(f"stat {venv}") is None
+        assert bash_hit(f"test -d {venv} && echo ok") is None
+
+    def test_링크와_같은_줄의_읽기는_여전히_걸린다(self, tmp_path: Path) -> None:
+        site = _의존성_트리(tmp_path)
+        assert bash_hit(f"ln -s {tmp_path}/venv v && cat {site}/x.py") == "venv"
+
     def test_의존성_이름만_든_명령은_통과한다(self) -> None:
         assert bash_hit("python -m pip show pygments") is None
         assert bash_hit("echo venv") is None
@@ -119,6 +135,13 @@ class Test판정과문구:
 
     def test_거부_문구가_표식으로_시작한다(self) -> None:
         assert REASON.format(where="venv").startswith(MARKER)
+
+    def test_거부_문구가_막지_않는_것을_함께_적는다(self) -> None:
+        """막힌 호출이 허용 대상이었는지 사람이 알림만 보고 가릴 수 있어야 한다."""
+        문구 = REASON.format(where=".venv")
+        assert "설치된 라이브러리 폴더" in 문구
+        assert "ln -s" in 문구
+        assert "pip show" not in 문구
 
 
 class Test재귀탐색:
