@@ -8,29 +8,47 @@ thousands of files, so the turn is spent reading them.
 
 Denied: a Grep or Glob call, or an Edit/Write-style call, whose target path
 has a vendored directory segment (`venv`, `.venv`, `site-packages`,
-`dist-packages`, `node_modules`, `.tox`), and a Bash command that walks or
-reads such a path.
+`dist-packages`, `node_modules`, `.tox`), and a Bash command that reads what
+is inside such a path. Naming the directory is not reading it, so the Bash
+deny asks what the command does with the path:
 
-Allowed:
+- it walks the tree (`grep -r`, `rg`, `find`, `fd`, `tree`, `ls -R`, `du`
+  without `-s`), or
+- a glob in the word expands to a listing of it (`cat <venv>/lib/*`), or
+- the tool reads or copies what it is given (`grep`, `sed`, `awk`, `cp`,
+  `tar`, `rsync`, `diff`), or
+- the command walks the tree while the shell already sits inside one
+  (`cd <site-packages> && rg x`): the search root is the vendored directory
+  itself, which `_vendor_below` cannot see from the root it is handed.
 
-- a single non-recursive look at one vendored path: `ls` without `-R`,
-  `cat`/`head`/`tail`/`wc`/`file` on one path, `du -s`, and a `Read` of one
-  file. A glob in the path is not a single look.
+Everything else passes, including a tool this guard does not know. Shell
+keywords, wrappers and leading assignments are stripped before the tool is
+read (`for v in <venv>; do ls "$v"; done`, `if [ -d <venv> ]`, `FOO=1 ls`,
+`command`, `time`, `sudo`), so wrapping a call does not change the verdict in
+either direction. A path that appears only in a stripped assignment
+(`UV_PROJECT_ENVIRONMENT=<repo>/.venv uv run`) names an environment to use.
+
+Also allowed:
+
 - a pattern word that merely mentions a vendored name (`... | grep -v .venv/`):
   the first plain argument of grep/rg is text to match, not a path. A
   `grep` fed by a pipe is a stdin filter and names no path at all.
 - the interpreter and tools a virtualenv exists for -- anything under its
   `bin/` or `Scripts/` (`.venv/bin/python -m pytest`,
-  `source .venv/bin/activate`). The deny is about reading vendored source,
-  not about running the environment.
-- a command that names the directory without reading inside it (`ln -s
-  <project>/.venv .venv-link` in a worktree, `readlink`, `stat`, `test -d`).
+  `source .venv/bin/activate`).
+- creating and removing the environment (`uv venv`, `python -m venv`,
+  `rm -rf <venv>`) and asking about it without opening it (`ln -s`,
+  `readlink`, `stat`, `test -d`).
 - an argument that *excludes* the path (`--exclude-dir`, `--glob=!`, ...),
   so narrowing a scan is never what gets blocked.
 - every call on a turn whose env sets `VENDOR_PATH_GUARD` to 0/false/off.
 - a recursive `rg` while `RIPGREP_CONFIG_PATH` names an existing file and the
   command does not pass `--no-config`: guard/ripgreprc already skips every
   vendored name.
+
+Known misses, kept as xfail tests: a path reached through `xargs`, through
+`bash -c`, or through a shell variable, where the segment that walks the tree
+holds no path of its own.
 
 Rewritten, not denied: a recursive `grep` over a tree with a vendored
 directory and no exclusion. The guard inserts `--exclude-dir=<name>` for
@@ -89,14 +107,16 @@ RUNNABLE_SEGMENTS = ("bin", "Scripts")
 MARKER = "[의존성 사본 경로]"
 
 REASON = (
-    MARKER + " {where} 는 설치된 라이브러리 폴더다. 그 안의 파일을 읽거나 뒤지는 호출이라 막았다. "
+    MARKER + " {where} 는 설치된 라이브러리 폴더다. 그 안을 훑는 호출이라 막았다. "
     "우리 코드가 아니고 파일이 수만 개라 턴을 다 쓴다. "
     "대신 저장소의 소스와 설정에서 찾는다. 패키지 버전이 궁금하면 `importlib.metadata` 로 묻는다. "
+    "막는 것 : `Grep`·`Glob` 도구와 `grep`·`rg`·`find`·`fd`·`tree`·`ls -R` 로 폴더 안을 훑는 호출, "
+    "`*` 로 여러 건을 펼치는 호출, `cp -r`·`tar`·`rsync` 같은 대량 복사, "
+    "그 폴더 안에서 `cd` 한 뒤 도는 재귀 탐색. "
     "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
-    "`readlink`·`stat`·`test` 처럼 폴더 안을 읽지 않는 명령, "
-    "경로 하나만 짚는 `ls`(`-R` 없이)·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
-    "`Read` 로 파일 하나 읽기, 파이프 뒤 `grep` 필터. "
-    "막는 것 : `Grep`·`Glob` 도구와 `grep -r`·`rg`·`find`·`fd`·`tree`·`ls -R` 로 폴더 안을 훑는 호출."
+    "`readlink`·`stat`·`test`, 경로를 짚는 `ls`·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
+    "`Read` 로 파일 하나 읽기, 환경변수로 경로 지정, `uv venv`·`rm -rf` 로 만들고 지우기. "
+    "같은 명령을 루프·조건문으로 감싸도 판정은 같다."
 )
 
 #: Arguments whose value is an exclusion, not a target.
@@ -110,6 +130,25 @@ EXCLUDE_PREFIXES = ("--exclude", "--glob=!", "-g!", "--ignore", "-prune")
 
 #: Tools that walk a tree with no recursion flag.
 ALWAYS_RECURSIVE = frozenset({"rg", "ag", "find", "fd", "fdfind", "tree", "du"})
+
+#: Shell keywords and wrappers that may lead a segment before the real tool.
+#: `hookkit` splits on `;`, `&&`, `|` and parentheses only, so without this the
+#: keyword itself is read as the tool and every known tool looks unknown.
+LEADING_WORDS = frozenset({
+    "if", "then", "elif", "else", "fi", "do", "done", "while", "until", "for", "in", "case", "esac",
+    "!", "{", "}", "time", "command", "env", "sudo", "nohup", "exec", "builtin", "eval",
+})
+
+#: Tools that read what is inside the path they are given. Walking tools are
+#: judged by `_is_recursive` instead, so only the single-shot readers and the
+#: bulk copiers are listed.
+READING_TOOLS = frozenset({
+    "grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "cp", "scp", "rsync", "tar", "zip", "ditto",
+    "diff", "cmp",
+})
+
+#: Characters that make the shell expand one word into a directory listing.
+GLOB_CHARS = "*?[{"
 
 #: How many child directories get their own children read.
 MAX_SUBDIRS = 30
@@ -125,13 +164,6 @@ RECURSIVE_REASON = (
     "--exclude-dir=site-packages --exclude-dir=node_modules`, "
     "`rg 패턴 {root} --glob='!**/site-packages/**' --glob='!**/venv/**'`."
 )
-
-#: Commands that take a vendored directory as an argument without reading
-#: what is inside it: linking a worktree to the project's venv, or asking
-#: where a link points or whether the directory exists.
-NON_READING_TOOLS = frozenset({
-    "ln", "readlink", "realpath", "stat", "test", "[", "[[", "dirname", "basename",
-})
 
 #: Tool input keys that name a path.
 PATH_KEYS = ("file_path", "notebook_path", "path", "file", "directory")
@@ -207,10 +239,6 @@ VALUE_OPTS = frozenset({
     "--color", "--colour", "-g", "--glob", "-t", "--type", "-T", "--type-not",
 })
 
-#: Tools that show one named path without walking below it.
-VIEW_TOOLS = frozenset({"cat", "head", "tail", "wc", "file"})
-
-
 #: Tools whose arguments are text to print, not paths to open.
 TEXT_TOOLS = frozenset({"echo", "printf"})
 
@@ -264,58 +292,51 @@ def _summarizes(args: list[str]) -> bool:
     return "--summarize" in args or any(re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", a) for a in args)
 
 
-def _view_allowed(tool: str, args: list[str], token: str) -> bool:
-    """Whether a command naming exactly one vendored path only looks at it
-    without walking below it."""
-    if any(char in token for char in "*?[{"):
-        return False
-    if tool in VIEW_TOOLS:
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _tool_words(words: tuple[str, ...]) -> list[str]:
+    """The segment's words from the real tool on. Shell keywords, wrappers and
+    leading ``NAME=value`` assignments are dropped: a path that only appears in
+    a dropped word (``UV_PROJECT_ENVIRONMENT=<repo>/.venv uv run``) is not read."""
+    index = 0
+    while index < len(words) and (words[index] in LEADING_WORDS or _ASSIGNMENT.match(words[index])):
+        index += 1
+    return list(words[index:])
+
+
+def _reads_inside(tool: str, args: list[str], token: str) -> bool:
+    """Whether this command reads what is inside the vendored path it names."""
+    if any(char in token for char in GLOB_CHARS):
         return True
-    if tool == "ls":
-        return not _is_recursive(tool, args)
-    return tool == "du" and _summarizes(args)
-
-
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=(.+)$")
-#: Words that may lead a line of variable assignments.
-_ASSIGNING_WORDS = frozenset({"export", "declare", "env", "readonly", "local"})
-
-
-def _environment_assignments(words: tuple[str, ...]) -> set[int]:
-    """Indexes of leading ``NAME=<dir>`` words whose value is a vendored
-    directory itself (``UV_PROJECT_ENVIRONMENT=<repo>/.venv``). Pointing a
-    variable at an environment reads nothing inside it."""
-    marked: set[int] = set()
-    for index, word in enumerate(words):
-        if index == 0 and word in _ASSIGNING_WORDS:
-            continue
-        match = _ASSIGNMENT.match(word)
-        if match is None:
-            break
-        value = match.group(1).rstrip("/")
-        found = _vendored_at(value)
-        if found and found[1] == len(_segments(value)) - 1:
-            marked.add(index)
-    return marked
+    if tool == "du":
+        return not _summarizes(args)
+    if _is_recursive(tool, args):
+        return True
+    return tool in READING_TOOLS
 
 
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
-    """The vendored directory a Bash command names, or None.
+    """The vendored directory a Bash command reads inside, or None.
 
-    A single non-recursive look at one vendored path (`ls`, `cat`, `head`,
-    `tail`, `wc`, `file`, `du -s`) is not a hit. ``cwd`` is the session
-    directory, the hook's own when not given.
+    Naming the directory is not enough: the command has to walk it, expand a
+    glob in it, copy it in bulk, or be one of READING_TOOLS. ``cwd`` is the
+    session directory, the hook's own when not given.
     """
     for segment in _segments_of(command, cwd):
-        if segment.words and os.path.basename(segment.words[0]) in NON_READING_TOOLS:
+        words = _tool_words(segment.words)
+        if not words:
             continue
-        tool = os.path.basename(segment.words[0]) if segment.words else ""
-        patterns = _pattern_words(tool, list(segment.words))
-        hits: list[tuple[str, str]] = []
+        tool = os.path.basename(words[0])
+        args = words[1:]
+        if _reads_inside(tool, args, "") and segment.cwd:
+            inside = vendored(segment.cwd)
+            if inside:
+                return inside
+        patterns = _pattern_words(tool, words)
         previous = ""
-        roots = _environment_assignments(segment.words)
-        for index, token in enumerate(segment.words):
-            skip = previous in EXCLUDE_OPTS or index in patterns or index in roots
+        for index, token in enumerate(words):
+            skip = previous in EXCLUDE_OPTS or index in patterns
             previous = token
             if skip or token.startswith(("--exclude", "--glob=!", "-g!", "--ignore")):
                 continue
@@ -323,13 +344,9 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
                 if not _looks_like_path(piece):
                     continue
                 found = _vendored_at(piece)
-                if found and _vendored_exists(piece, found[1], segment.cwd):
-                    hits.append((found[0], piece))
-        if not hits:
-            continue
-        if len(hits) == 1 and _view_allowed(tool, list(segment.words[1:]), hits[0][1]):
-            continue
-        return hits[0][0]
+                if found and _vendored_exists(piece, found[1], segment.cwd) \
+                        and _reads_inside(tool, args, piece):
+                    return found[0]
     return None
 
 

@@ -76,7 +76,7 @@ class TestBash명령:
         assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} uv run --no-sync mypy src") is None
         assert bash_hit(f"export VIRTUAL_ENV={env_dir}/; uv run pytest") is None
         # 값이 폴더 안 파일이거나 명령 인자로 폴더를 뒤지면 계속 걸린다
-        assert bash_hit(f"X={env_dir}/lib cat {env_dir}/lib/a.py b.py") == "venv"
+        assert bash_hit(f"X={env_dir}/lib ls -R {env_dir}/lib") == "venv"
         assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} grep -rn x {env_dir}") == "venv"
 
     def test_다른_파일에_가상환경_경로_문자열을_쓰기만_하면_통과한다(self, tmp_path: Path) -> None:
@@ -542,3 +542,157 @@ class Test완화사례표:
         assert tool_hit("Read", {"file_path": "/p/.venv/lib/x.py"}) is None
         assert tool_hit("Grep", {"pattern": "x", "path": "/p/.venv/lib"}) == ".venv"
         assert tool_hit("Glob", {"pattern": "**/*.py", "path": "/p/venv"}) == "venv"
+
+
+class Test감싸는모양:
+    """감싸는 셸 문법이 판정을 바꾸지 않는다. 루프 헤더를 조회로 본 12-09 거부가 이 계열이다."""
+
+    안쪽_허용 = (
+        "ls {V}",
+        "cat {V}/x.py",
+        "du -sh {V}",
+        "readlink {E}",
+        "test -d {E}",
+    )
+    안쪽_거부 = (
+        "grep -rn combine {V}",
+        "find {V} -name x",
+        "ls -R {V}",
+        "rg combine {V}",
+    )
+    모양 = (
+        "{cmd}",
+        "for v in a; do {cmd}; done",
+        "while true; do {cmd}; done",
+        "if true; then {cmd}; fi",
+        "if false; then :; else {cmd}; fi",
+        "case a in a) {cmd};; esac",
+        "{{ {cmd}; }}",
+        "( {cmd} )",
+        "X=$({cmd})",
+        "FOO=1 {cmd}",
+        "env FOO=1 {cmd}",
+        "command {cmd}",
+        "time {cmd}",
+        "! {cmd}",
+        "true && {cmd}",
+        "{cmd} 2>/dev/null | head",
+    )
+
+    def _채운다(self, tmp_path: Path, 명령: str) -> str:
+        site = _의존성_트리(tmp_path)
+        return 명령.replace("{V}", str(site)).replace("{E}", str(tmp_path / "venv"))
+
+    @pytest.mark.parametrize("모양", 모양)
+    @pytest.mark.parametrize("안쪽", 안쪽_허용)
+    def test_감싸도_허용은_허용이다(self, tmp_path: Path, 안쪽: str, 모양: str) -> None:
+        명령 = self._채운다(tmp_path, 모양.format(cmd=안쪽))
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(tmp_path)}
+        assert bash_hit(명령, str(tmp_path)) is None, 명령
+        assert deny_reason(데이터, env={}) is None, 명령
+
+    @pytest.mark.parametrize("모양", 모양)
+    @pytest.mark.parametrize("안쪽", 안쪽_거부)
+    def test_감싸도_거부는_거부다(self, tmp_path: Path, 안쪽: str, 모양: str) -> None:
+        명령 = self._채운다(tmp_path, 모양.format(cmd=안쪽))
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(tmp_path)}
+        assert deny_reason(데이터, env={}) is not None, 명령
+
+
+class Test거부됐던_호출:
+    """12-08~12-09 에 거부된 실제 호출. 전부 폴더 안을 훑지 않는다."""
+
+    def test_사고_명령_원문이_통과한다(self, tmp_path: Path) -> None:
+        _의존성_트리(tmp_path)
+        venv = tmp_path / "venv"
+        명령 = (
+            f'for v in {venv} /tmp/none/.venv-cad; do echo "== $v"; readlink "$v"; ls "$v"; '
+            f'cat "$v/pyvenv.cfg"; du -sh "$v"; done'
+        )
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(tmp_path)}
+        assert bash_hit(명령, str(tmp_path)) is None
+        assert deny_reason(데이터, env={}) is None
+
+    @pytest.mark.parametrize(
+        "명령",
+        [
+            "if test -d {E}; then echo ok; fi",
+            "if [ -d {E} ]; then ls {E}; fi",
+            "{{ ls {E}; }}",
+            "FOO=1 ls {E}",
+            "env FOO=1 ls {E}",
+            "command ls {E}",
+            "time ls {E}",
+            "cd {E} && ls",
+            "uv venv {E}",
+            "python3 -m venv {E}",
+            "rm -rf {E}",
+            "ls {E} {E}/lib",
+            "while read p; do :; done < {E}/pyvenv.cfg",
+            "case {E} in *) ls -d {E};; esac",
+        ],
+    )
+    def test_폴더를_훑지_않는_호출은_통과한다(self, tmp_path: Path, 명령: str) -> None:
+        _의존성_트리(tmp_path)
+        채운 = 명령.replace("{E}", str(tmp_path / "venv"))
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 채운}, "cwd": str(tmp_path)}
+        assert bash_hit(채운, str(tmp_path)) is None, 채운
+        assert deny_reason(데이터, env={}) is None, 채운
+
+
+class Test감싸도_훑는_호출:
+    def test_헤더의_glob_은_걸린다(self, tmp_path: Path) -> None:
+        site = _의존성_트리(tmp_path)
+        명령 = f'for d in {site}/*; do grep -rn x "$d"; done'
+        assert bash_hit(명령, str(tmp_path)) == "venv"
+
+    def test_여러건_glob_열람은_걸린다(self, tmp_path: Path) -> None:
+        site = _의존성_트리(tmp_path)
+        assert bash_hit(f"cat {site}/*.py", str(tmp_path)) == "venv"
+
+    @pytest.mark.parametrize("명령", ["grep -rn x .", "rg x .", "find . -name '*.py'", "rg x"])
+    def test_의존성_폴더_안에서_돈_재귀_탐색은_걸린다(self, tmp_path: Path, 명령: str) -> None:
+        site = _의존성_트리(tmp_path)
+        채운 = f"cd {site} && {명령}"
+        데이터 = {"tool_name": "Bash", "tool_input": {"command": 채운}, "cwd": str(tmp_path)}
+        assert bash_hit(채운, str(tmp_path)) == "venv", 채운
+        assert rewrite_for(데이터, env={}) is None, 채운
+        assert deny_reason(데이터, env={}) is not None, 채운
+
+    def test_세션이_의존성_폴더_안이면_걸린다(self, tmp_path: Path) -> None:
+        site = _의존성_트리(tmp_path)
+        assert bash_hit("grep -rn x .", str(site)) == "venv"
+
+    @pytest.mark.parametrize(
+        "명령",
+        ["echo {S} | xargs grep -rn x", 'bash -c "grep -rn x {S}"', 'V={S}; grep -rn x "$V"'],
+    )
+    @pytest.mark.xfail(strict=True, reason="알려진 미탐. 우회 경로를 기록만 해 둔다")
+    def test_우회_경로는_아직_못_잡는다(self, tmp_path: Path, 명령: str) -> None:
+        site = _의존성_트리(tmp_path)
+        채운 = 명령.replace("{S}", str(site))
+        assert bash_hit(채운, str(tmp_path)) is not None
+
+
+class Test사유문대조:
+    def test_막지_않는다고_적은_명령은_실제로_통과한다(self, tmp_path: Path) -> None:
+        """사유문과 판정이 어긋난 것이 12-09 거부의 형태다."""
+        site = _의존성_트리(tmp_path)
+        venv = tmp_path / "venv"
+        for 명령 in (
+            f"ln -s {venv} /tmp/none-link",
+            f"readlink {venv}",
+            f"stat {venv}",
+            f"test -d {venv}",
+            f"ls {venv}",
+            f"cat {venv}/pyvenv.cfg",
+            f"du -sh {venv}",
+            f"wc -l {site}/x.py",
+            f"file {site}/x.py",
+            f"{venv}/bin/python -m pytest -q",
+            f"rm -rf {venv}",
+            f"uv venv {venv}",
+        ):
+            데이터 = {"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(tmp_path)}
+            assert bash_hit(명령, str(tmp_path)) is None, 명령
+            assert deny_reason(데이터, env={}) is None, 명령
