@@ -79,6 +79,20 @@ class TestBash명령:
         assert bash_hit(f"X={env_dir}/lib cat {env_dir}/lib/a.py b.py") == "venv"
         assert bash_hit(f"UV_PROJECT_ENVIRONMENT={env_dir} grep -rn x {env_dir}") == "venv"
 
+    def test_다른_파일에_가상환경_경로_문자열을_쓰기만_하면_통과한다(self, tmp_path: Path) -> None:
+        """sed 로 다른 스크립트 파일에 환경변수 줄을 넣는 명령은 읽기가 아니다."""
+        site = _의존성_트리(tmp_path)
+        env_dir = f"{tmp_path}/venv"
+        line = f"export UV_PROJECT_ENVIRONMENT={env_dir}"
+        assert bash_hit(f"sed -i '' '1a\\\n{line}\n' /tmp/job.sh") is None
+        assert bash_hit(f"sed -i -e 's|X|{env_dir}|' /tmp/job.sh") is None
+        assert bash_hit(f"echo '{line}' >> /tmp/job.sh") is None
+        assert bash_hit(f"printf '%s\\n' '{line}' | tee -a /tmp/job.sh") is None
+        # 파일 인자가 폴더 안이거나 echo 가 glob 으로 목록을 내면 계속 걸린다
+        assert bash_hit(f"sed -n 1,5p {site}/x.py") == "venv"
+        assert bash_hit(f"sed -e 1p {site}/x.py") == "venv"
+        assert bash_hit(f"echo {env_dir}/lib/*") == "venv"
+
     def test_실존하지_않는_경로_리터럴은_통과한다(self, tmp_path: Path) -> None:
         assert bash_hit("python scan.py --pattern '/venv/'") is None
         assert bash_hit("python scan.py /venv/lib/x.py") is None

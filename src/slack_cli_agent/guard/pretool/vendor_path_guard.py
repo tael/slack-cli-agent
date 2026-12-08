@@ -211,10 +211,37 @@ VALUE_OPTS = frozenset({
 VIEW_TOOLS = frozenset({"cat", "head", "tail", "wc", "file"})
 
 
+#: Tools whose arguments are text to print, not paths to open.
+TEXT_TOOLS = frozenset({"echo", "printf"})
+
+
+def _sed_script_words(words: list[str]) -> set[int]:
+    """Indexes of the sed script words. A script such as
+    ``1a\\ export X=<repo>/.venv`` is text to insert, not a path to read."""
+    marked: set[int] = set()
+    for index in range(1, len(words)):
+        if words[index - 1] in ("-e", "--expression") or words[index].startswith("--expression="):
+            marked.add(index)
+    if marked or any(word in ("-f", "--file") or word.startswith("--file=") for word in words[1:]):
+        return marked
+    for index, word in enumerate(words[1:], start=1):
+        # BSD sed takes the backup suffix of -i as its own word: `sed -i '' ...`
+        if word.startswith("-") or (word == "" and words[index - 1] == "-i"):
+            continue
+        marked.add(index)
+        break
+    return marked
+
+
 def _pattern_words(tool: str, words: list[str]) -> set[int]:
-    """Indexes of the words that are search patterns. A pattern such as
-    `.venv/` is text to match, and naming a vendored directory in it is not
-    a read of that directory."""
+    """Indexes of the words that are search patterns or text. A pattern such
+    as `.venv/` is text to match, and naming a vendored directory in it is not
+    a read of that directory. The same holds for a sed script and for what
+    `echo` and `printf` print, unless a glob in it makes the shell list files."""
+    if tool == "sed":
+        return _sed_script_words(words)
+    if tool in TEXT_TOOLS:
+        return {i for i, word in enumerate(words[1:], start=1) if not any(c in word for c in "*?[")}
     if tool not in PATTERN_TOOLS:
         return set()
     marked: set[int] = set()
