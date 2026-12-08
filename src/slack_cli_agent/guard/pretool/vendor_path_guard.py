@@ -15,8 +15,7 @@ deny asks what the command does with the path:
 - it walks the tree (`grep -r`, `rg`, `find`, `fd`, `tree`, `ls -R`, `du`
   without `-s`), or
 - a glob in the word expands to a listing of it (`cat <venv>/lib/*`), or
-- the tool reads or copies what it is given (`grep`, `sed`, `awk`, `cp`,
-  `tar`, `rsync`, `diff`), or
+- it copies the tree in bulk (`cp -r`, `tar`, `rsync`), or
 - the command walks the tree while the shell already sits inside one
   (`cd <site-packages> && rg x`): the search root is the vendored directory
   itself, which `_vendor_below` cannot see from the root it is handed.
@@ -46,8 +45,14 @@ Also allowed:
   command does not pass `--no-config`: guard/ripgreprc already skips every
   vendored name.
 
-Known misses, kept as xfail tests: a path reached through `xargs`, through
-`bash -c`, or through a shell variable, where the segment that walks the tree
+One named file is not denied, whichever tool opens it: `cat`, `head`, a
+`Read`, and a non-recursive `grep`/`sed -n` all pass. A turn is spent on a
+directory, not on one file, and denying `grep <file>` while `cat <file>`
+passes only moves the call.
+
+A `sh -c '...'` body is scanned as its own command, so quoting the walk does
+not hide it. Known misses, kept as xfail tests: a path reached through
+`xargs` or through a shell variable, where the segment that walks the tree
 holds no path of its own.
 
 Rewritten, not denied: a recursive `grep` over a tree with a vendored
@@ -115,7 +120,8 @@ REASON = (
     "그 폴더 안에서 `cd` 한 뒤 도는 재귀 탐색. "
     "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
     "`readlink`·`stat`·`test`, 경로를 짚는 `ls`·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
-    "`Read` 로 파일 하나 읽기, 환경변수로 경로 지정, `uv venv`·`rm -rf` 로 만들고 지우기. "
+    "`Read`·`grep`·`sed -n` 으로 파일 하나 읽기, 환경변수로 경로 지정, "
+    "`uv venv`·`rm -rf` 로 만들고 지우기. "
     "같은 명령을 루프·조건문으로 감싸도 판정은 같다."
 )
 
@@ -139,13 +145,10 @@ LEADING_WORDS = frozenset({
     "!", "{", "}", "time", "command", "env", "sudo", "nohup", "exec", "builtin", "eval",
 })
 
-#: Tools that read what is inside the path they are given. Walking tools are
-#: judged by `_is_recursive` instead, so only the single-shot readers and the
-#: bulk copiers are listed.
-READING_TOOLS = frozenset({
-    "grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "cp", "scp", "rsync", "tar", "zip", "ditto",
-    "diff", "cmp",
-})
+#: Tools that read a whole tree at once. Walking tools are judged by
+#: `_is_recursive` instead, and one named file is not a turn (`Read` and `cat`
+#: already pass), so only the bulk copiers are listed.
+READING_TOOLS = frozenset({"cp", "scp", "rsync", "tar", "zip", "ditto"})
 
 #: Characters that make the shell expand one word into a directory listing.
 GLOB_CHARS = "*?[{"
@@ -323,6 +326,10 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
     glob in it, copy it in bulk, or be one of READING_TOOLS. ``cwd`` is the
     session directory, the hook's own when not given.
     """
+    for inner in hookkit.inner_shell_cmds(hookkit.strip_heredocs(command)):
+        quoted = bash_hit(inner, cwd)
+        if quoted:
+            return quoted
     for segment in _segments_of(command, cwd):
         words = _tool_words(segment.words)
         if not words:

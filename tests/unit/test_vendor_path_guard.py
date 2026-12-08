@@ -81,16 +81,14 @@ class TestBash명령:
 
     def test_다른_파일에_가상환경_경로_문자열을_쓰기만_하면_통과한다(self, tmp_path: Path) -> None:
         """sed 로 다른 스크립트 파일에 환경변수 줄을 넣는 명령은 읽기가 아니다."""
-        site = _의존성_트리(tmp_path)
+        _의존성_트리(tmp_path)
         env_dir = f"{tmp_path}/venv"
         line = f"export UV_PROJECT_ENVIRONMENT={env_dir}"
         assert bash_hit(f"sed -i '' '1a\\\n{line}\n' /tmp/job.sh") is None
         assert bash_hit(f"sed -i -e 's|X|{env_dir}|' /tmp/job.sh") is None
         assert bash_hit(f"echo '{line}' >> /tmp/job.sh") is None
         assert bash_hit(f"printf '%s\\n' '{line}' | tee -a /tmp/job.sh") is None
-        # 파일 인자가 폴더 안이거나 echo 가 glob 으로 목록을 내면 계속 걸린다
-        assert bash_hit(f"sed -n 1,5p {site}/x.py") == "venv"
-        assert bash_hit(f"sed -e 1p {site}/x.py") == "venv"
+        # echo 가 glob 으로 목록을 내면 계속 걸린다
         assert bash_hit(f"echo {env_dir}/lib/*") == "venv"
 
     def test_실존하지_않는_경로_리터럴은_통과한다(self, tmp_path: Path) -> None:
@@ -495,6 +493,9 @@ class Test완화사례표:
         "file {V}/x.py",
         "du -s {V}",
         "ls {V} | grep -i combine",
+        "grep combine {V}/x.py",
+        "sed -n 1,5p {V}/x.py",
+        "awk 'NR==1' {V}/x.py",
         "ls {V} | grep -v .venv/",
         "cd {R} && grep -rn x --include=* . | grep -v .venv/ | head",
         "cd {R} && grep -rn x --include=* . | grep -v node_modules | head",
@@ -505,7 +506,6 @@ class Test완화사례표:
         "ls -lR {V}",
         "cat {V}/*.py",
         "grep -rn combine {V}",
-        "grep combine {V}/x.py",
         "rg combine {V}",
         "find {V} -name x",
         "tree {V}",
@@ -665,13 +665,20 @@ class Test감싸도_훑는_호출:
 
     @pytest.mark.parametrize(
         "명령",
-        ["echo {S} | xargs grep -rn x", 'bash -c "grep -rn x {S}"', 'V={S}; grep -rn x "$V"'],
+        ["echo {S} | xargs grep -rn x", 'V={S}; grep -rn x "$V"'],
     )
     @pytest.mark.xfail(strict=True, reason="알려진 미탐. 우회 경로를 기록만 해 둔다")
     def test_우회_경로는_아직_못_잡는다(self, tmp_path: Path, 명령: str) -> None:
         site = _의존성_트리(tmp_path)
         채운 = 명령.replace("{S}", str(site))
         assert bash_hit(채운, str(tmp_path)) is not None
+
+
+class Test따옴표안의_셸:
+    def test_sh_c_본문도_같은_기준으로_본다(self, tmp_path: Path) -> None:
+        site = _의존성_트리(tmp_path)
+        assert bash_hit(f'bash -c "grep -rn x {site}"', str(tmp_path)) == "venv"
+        assert bash_hit(f'sh -c "ls {site}"', str(tmp_path)) is None
 
 
 class Test사유문대조:

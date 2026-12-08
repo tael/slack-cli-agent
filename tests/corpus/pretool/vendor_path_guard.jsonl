@@ -7,7 +7,8 @@
 {"expect": "pass", "command": "grep -rn --exclude-dir=venv combine {root}", "origin": "aoi", "note": "제외 인자를 준 재귀 탐색"}
 {"expect": "pass", "command": "ln -s {venv} /tmp/wt/venv", "origin": "aoi", "note": "링크 걸기"}
 {"expect": "block", "command": "grep -rn combine {venv}/lib", "origin": "aoi", "note": "의존성 폴더 안 재귀 탐색"}
-{"expect": "block", "command": "sed -n 1,5p {site}/x.py", "origin": "synthetic", "note": "sed 파일 인자가 폴더 안"}
+{"expect": "pass", "command": "sed -n 1,5p {site}/x.py", "origin": "synthetic", "note": "sed 로 폴더 안 파일 한 건 읽기 (cat 과 같은 기준)"}
+{"expect": "block", "command": "cp -r {site} /tmp/copy", "origin": "synthetic", "note": "폴더를 통째로 복사"}
 {"expect": "block", "command": "echo {venv}/lib/*", "origin": "synthetic", "note": "glob 으로 폴더 목록"}
 {"expect": "block", "command": "cp {site}/x.py /tmp/x", "origin": "synthetic", "note": "폴더 안 파일 복사"}
 {"expect": "block", "command": "UV_PROJECT_ENVIRONMENT={venv} grep -rn x {venv}", "origin": "synthetic", "note": "환경변수와 함께 폴더를 뒤짐"}
