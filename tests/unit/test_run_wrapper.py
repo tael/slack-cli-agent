@@ -148,6 +148,15 @@ class Test신호전달:
         )
         assert 남은.returncode != 0, f"본체가 살아 있다 : {남은.stdout}"
 
+        # 본체가 유예 안에 끝났으면 KILL 대기 셸도 함께 끝나야 한다.
+        대기셸 = subprocess.run(
+            ["pgrep", "-f", str(봇 / "run.sh")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert 대기셸.returncode != 0, f"KILL 대기 셸이 남았다 : {대기셸.stdout}"
+
     def test_TERM_을_무시하는_본체도_유예_뒤에_끝난다(self, tmp_path: Path) -> None:
         """If the child ignores TERM, the wrapper never returns from wait, so launchd cannot
         tell whether the service is dead or alive."""

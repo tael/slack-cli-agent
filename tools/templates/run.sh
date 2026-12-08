@@ -57,6 +57,7 @@ SHUTDOWN_GRACE_SEC="${SHUTDOWN_GRACE_SEC:-345}"
 _shutdown() {
   kill -TERM "$CHILD" 2>/dev/null || return 0
   ( sleep "$SHUTDOWN_GRACE_SEC"; kill -KILL "$CHILD" 2>/dev/null ) &
+  KILLER=$!
 }
 trap _shutdown TERM INT HUP
 
@@ -69,6 +70,11 @@ CODE=$?
 if [ "$CODE" -gt 128 ]; then
   wait "$CHILD" 2>/dev/null
   CODE=$?
+fi
+# 본체가 유예 안에 끝났으면 KILL 대기 셸을 거둔다. 남겨 두면 유예 동안 살아
+# 있다가, 그 사이 같은 번호를 받은 다른 프로세스에 KILL 을 보낼 수 있다.
+if [ -n "${KILLER:-}" ]; then
+  kill "$KILLER" 2>/dev/null
 fi
 set -e
 
