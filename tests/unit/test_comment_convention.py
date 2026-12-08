@@ -8,7 +8,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_comments import check_file, check_hash_comment_file, check_paths  # noqa: E402
+from check_comments import (  # noqa: E402
+    check_file,
+    check_hash_comment_file,
+    check_paths,
+    default_targets,
+)
 
 
 def _kinds(path: Path) -> list[str]:
@@ -16,7 +21,7 @@ def _kinds(path: Path) -> list[str]:
 
 
 def test_repo_has_no_comment_violations() -> None:
-    violations = check_paths([REPO_ROOT / name for name in ("src", "tests", "tools")])
+    violations = check_paths(default_targets())
     detail = "\n".join(v.format(REPO_ROOT) for v in violations)
     assert violations == [], f"주석 규약 위반 {len(violations)}\n{detail}"
 
