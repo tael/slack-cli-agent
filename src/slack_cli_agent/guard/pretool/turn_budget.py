@@ -79,12 +79,18 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
                 f"{left}초만 남아서다. 더 오래 걸릴 일은 run_in_background 로 돌리고 WATCH 로 넘긴다."
             ),
             updated_input={**tool_input, "timeout": left * 1000},
+            rule_id="timeout_clamp",
+            match=f"left={left}s need={int(wanted_ms / 1000)}s",
         )
-    return hookkit.GuardResult(deny=(
-        f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
-        f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
-        "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
-    ))
+    return hookkit.GuardResult(
+        deny=(
+            f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
+            f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
+            "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
+        ),
+        rule_id="timeout_over_budget",
+        match=f"left={left}s need={int(wanted_ms / 1000)}s",
+    )
 
 
 def main(argv: list[str]) -> int:

@@ -171,7 +171,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     verdict, run = decide(call.data, call)
     if verdict != "deny":
         return None
-    return hookkit.GuardResult(deny=build_reason(run, delegation_enabled()))
+    return hookkit.GuardResult(
+        deny=build_reason(run, delegation_enabled()),
+        rule_id="serial_read_run",
+        match=f"count={run} limit={int(_env_number('SERIAL_READ_RUN', DEFAULT_RUN))}",
+    )
 
 
 def main(argv: list[str]) -> int:

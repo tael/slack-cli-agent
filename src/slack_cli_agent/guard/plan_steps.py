@@ -554,7 +554,14 @@ def _script_text(command: str) -> str:
     return " ".join(out)
 
 
-def _direct_browser(tool: str, tool_input: dict[str, Any], command: str) -> bool:
+def _window(text: str, start: int, end: int, width: int = 80) -> str:
+    """Up to ``width`` characters of ``text`` around ``start:end``."""
+    begin = max(0, start - max(0, width - (end - start)) // 2)
+    return text[begin:begin + width]
+
+
+def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
+    """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
         # 저장과 실행을 나눠 부르면 실행 명령에는 표식이 없다.
         # ``2>&1`` 과 ``/dev/null`` 은 파일을 남기지 않는다.
@@ -562,17 +569,22 @@ def _direct_browser(tool: str, tool_input: dict[str, Any], command: str) -> bool
             _writes_file(segment) for segment in hookkit.split_segments(command)
         )
         if not _runs_script(command) and not writes_file:
-            return False
+            return None
         text = command + " " + _script_text(command)
     elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
         if any(home in target for home in CODE_HOMES) or target.lower().endswith(PROSE_SUFFIXES):
-            return False
+            return None
         text = " ".join(str(tool_input.get(k) or "") for k in ("content", "new_string", "new_source", "edits"))
     else:
-        return False
+        return None
     lowered = text.lower()
-    return bool(DIRECT_BROWSER_USE.search(lowered) or CDP_CONTEXT.search(lowered))
+    found = DIRECT_BROWSER_USE.search(lowered) or CDP_CONTEXT.search(lowered)
+    return _window(lowered, found.start(), found.end()) if found else None
+
+
+def _direct_browser(tool: str, tool_input: dict[str, Any], command: str) -> bool:
+    return _direct_browser_match(tool, tool_input, command) is not None
 
 
 def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
@@ -583,12 +595,12 @@ def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     return False
 
 
-def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
-    """The deny reason, or "" to let the call through."""
+def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> tuple[str, str, str]:
+    """(deny reason, rule id, matched text); the reason is "" to let the call through."""
     env = env if env is not None else os.environ
     transcript = data.get("transcript_path")
     if not transcript:
-        return ""
+        return "", "", ""
     path = ledger_path(transcript)
     ledger = read(path)
     tool = str(data.get("tool_name") or "")
@@ -596,28 +608,29 @@ def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
     tool_input: dict[str, Any] = raw_input if isinstance(raw_input, dict) else {}
     command = str(tool_input.get("command") or "") if tool == "Bash" else ""
     if command and _is_ledger_command(command):
-        return ""
+        return "", "", ""
     # 직접 조작 차단은 장부 상태와 무관하게 건다.
-    if _direct_browser(tool, tool_input, command):
+    browser_match = _direct_browser_match(tool, tool_input, command)
+    if browser_match is not None:
         return (
             "브라우저를 직접 다루는 스크립트는 쓰거나 실행하지 않는다. browser 스킬 명령(browser.mjs)으로 "
             "한 동작씩 한다. 먼저 browser 스킬의 SKILL.md 명령표를 읽는다. 필요한 동작이 명령표에 없으면 "
             "browser.mjs 에 그 명령을 추가하고 SKILL.md 명령표와 frontmatter description 에 적은 뒤 그 경로로 "
             "한다. 스킬로 안 되면 멈추고 막힌 동작과 화면을 보고한다"
-        )
+        ), "direct_browser_script", browser_match
     if ledger is None or ledger.get("status") != "active":
         if command and _approved_click(command):
             return (
                 "승인된 단계가 없어 --approved 를 쓸 수 없다. 결제·주문 확정·발송·삭제는 소유자 승인 뒤에만 한다. "
                 f"`{command_prefix(path)} hold <무엇을 얼마에 어디로>` 로 승인 단계를 만들고, "
                 "지금 멈춰 승인할 내용을 적어 답한 뒤 [[ASK]] 를 붙인다"
-            )
-        return ""
+            ), "approved_without_step", APPROVED_FLAG
+        return "", "", ""
     if command and _approved_click(command) and not any_approved(ledger):
         return (
             "승인된 단계가 없어 --approved 를 쓸 수 없다. 결제·발송·삭제는 소유자가 다음 말로 승인한 뒤 "
             "approve 를 기록하고 진행한다. 지금은 멈추고 승인을 구한다"
-        )
+        ), "approved_without_approval", APPROVED_FLAG
     turn = (env.get("TURN_ID") or "").strip()
     # 승인을 기다리는 동안 들어온 다른 요청 턴은 막지 않는다.
     running = not turn or turn in (ledger.get("turn"), ledger.get("approved_turn"))
@@ -625,10 +638,10 @@ def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
         return (
             "단계 실행 중에는 장부 명령, browser·vault 스킬 명령, 읽기 도구, executor 만 쓴다. "
             "curl, 직접 스크립트, 다른 명령으로 단계를 대신하지 않는다. 스킬로 안 되면 fail 로 기록한다"
-        )
+        ), "step_tool_not_allowed", f"tool={tool} cmd={command[:60]}"
     step = waiting_approval(ledger)
     if step is None or tool in READ_TOOLS:
-        return ""
+        return "", "", ""
     if (env.get("TURN_ID") or "").strip() and env.get("TURN_ID") != ledger.get("turn"):
         # 승인 기록이 먼저다.
         if tool == "Agent" and tool_input.get("subagent_type") == "executor":
@@ -636,19 +649,24 @@ def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
                 f"{step['n']}단계 '{step['do']}' 의 승인이 아직 장부에 없다. 소유자의 이번 말이 승인이면 "
                 "장부 명령 approve 를 먼저 부르고 '승인 기록' 출력을 확인한 뒤 executor 를 부른다. "
                 "승인이 아니면 executor 를 부르지 않는다"
-            )
-        return ""
+            ), "executor_before_approve", f"step={step['n']}"
+        return "", "", ""
     return (
         f"{step['n']}단계 '{step['do']}' 는 소유자 승인이 필요하다. 이 턴에서는 더 진행하지 않는다. "
         "지금까지 한 단계와 승인할 내용을 적어 답하고 답 끝에 [[ASK]] 를 붙인다"
-    )
+    ), "step_waiting_approval", f"step={step['n']}"
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.env.get("SCA_PLAN_NESTED") or call.env.get("SCA_VERIFY_NESTED"):
         return None
-    reason = gate(call.data, call.env)
-    return hookkit.GuardResult(deny=reason) if reason else None
+    reason, rule_id, match = gate_detail(call.data, call.env)
+    return hookkit.GuardResult(deny=reason, rule_id=rule_id, match=match) if reason else None
+
+
+def gate(data: dict[str, Any], env: Mapping[str, str] | None = None) -> str:
+    """The deny reason, or "" to let the call through."""
+    return gate_detail(data, env)[0]
 
 
 def gate_main() -> int:

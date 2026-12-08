@@ -338,8 +338,28 @@ def _recursive_for(name: str, tool_input: dict[str, Any], cwd: str | None) -> tu
     return recursive_hit(command, cwd)
 
 
-def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str | None:
-    """The full denial text for this call, or None to let it through."""
+def _window(text: str, needle: str, width: int = 80) -> str:
+    """Up to ``width`` characters of ``text`` around the first ``needle``."""
+    index = text.find(needle) if needle else -1
+    if index < 0:
+        return text[:width]
+    start = max(0, index - (width - len(needle)) // 2)
+    return text[start:start + width]
+
+
+def _hit_source(name: str, tool_input: dict[str, Any], needle: str) -> str:
+    """The input text the vendored name was found in."""
+    if name == "Bash":
+        return str(tool_input.get("command") or "")
+    for key in PATH_KEYS:
+        value = tool_input.get(key)
+        if isinstance(value, str) and needle in value:
+            return value
+    return ""
+
+
+def deny_detail(data: dict[str, Any], env: dict[str, str] | None = None) -> tuple[str, str, str] | None:
+    """(denial text, rule id, matched text) for this call, or None."""
     if not enabled(env):
         return None
     tool_input = data.get("tool_input")
@@ -349,16 +369,29 @@ def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str 
     cwd = _session_dir(data)
     hit = tool_hit(name, tool_input, cwd)
     if hit:
-        return REASON.format(where=hit)
+        return REASON.format(where=hit), "vendored_path", _window(_hit_source(name, tool_input, hit), hit)
     found = _recursive_for(name, tool_input, cwd)
     if found:
-        return RECURSIVE_REASON.format(root=found[0], found=found[1])
+        command = str(tool_input.get("command") or "")
+        return (
+            RECURSIVE_REASON.format(root=found[0], found=found[1]),
+            "recursive_into_vendor",
+            _window(command, found[0]),
+        )
     return None
 
 
+def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str | None:
+    """The full denial text for this call, or None to let it through."""
+    detail = deny_detail(data, env)
+    return detail[0] if detail else None
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    reason = deny_reason(call.data, dict(call.env))
-    return hookkit.GuardResult(deny=reason) if reason else None
+    detail = deny_detail(call.data, dict(call.env))
+    if detail is None:
+        return None
+    return hookkit.GuardResult(deny=detail[0], rule_id=detail[1], match=detail[2])
 
 
 def main(argv: list[str]) -> int:

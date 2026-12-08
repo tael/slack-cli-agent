@@ -143,7 +143,8 @@ class TestRunGuards:
         lines = _log_lines(tmp_path)
         assert [x["decision"] for x in lines] == ["error", "context", "deny"]
         for line in lines:
-            assert set(line) == LOG_FIELDS
+            extra = {"input_summary", "input_sha"} if line["decision"] == "deny" else set()
+            assert set(line) == LOG_FIELDS | extra
             assert line["session"] == "s1" and line["tool"] == "Bash"
 
     def test_상태_디렉터리가_없으면_기록하지_않는다(self, tmp_path: Path) -> None:

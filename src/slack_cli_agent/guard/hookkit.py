@@ -9,6 +9,7 @@ sys.path when run straight from a checkout.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,10 @@ class GuardResult:
     deny: str = ""
     context: str = ""
     updated_input: dict[str, Any] | None = None
+    #: Which rule of the guard fired, and the text or counters that fired it.
+    #: Only the guard log reads them.
+    rule_id: str = ""
+    match: str = ""
 
 
 class Call:
@@ -95,15 +100,62 @@ def guard_log_path(env: Mapping[str, str]) -> Path | None:
     return Path(state_dir) / GUARD_LOG_FILE if state_dir else None
 
 
-def _log(call: Call, guard: str, decision: str, reason: str) -> None:
-    append_jsonl(guard_log_path(call.env), {
+#: Stdlib-only on purpose: hooks run synchronously and must not import the
+#: engine's secret scrubber.
+_SECRET_PATTERNS = (
+    re.compile(r"xox[a-zA-Z]-[A-Za-z0-9-]{6,}"),
+    re.compile(r"xapp-[A-Za-z0-9-]{6,}"),
+    re.compile(r"sk-[A-Za-z0-9_-]{8,}"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{8,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{8,}"),
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b"),
+    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}"),
+    re.compile(r"(?i)((?:password|passwd|token|secret|api[_-]?key)\w*[\"']?\s*[=:]\s*[\"']?)[^\s\"'&,;]+"),
+)
+INPUT_SUMMARY_CHARS = 300
+LOG_MATCH_CHARS = 200
+
+
+def mask_secrets(text: str) -> str:
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(lambda m: (m.group(1) if m.groups() else "") + "***", text)
+    return text
+
+
+def summarize_input(tool_input: Mapping[str, Any]) -> str:
+    """The tool input as ``key=value`` pairs, masked, cut to a short line."""
+    parts = []
+    for key, value in tool_input.items():
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+        parts.append(f"{key}={text}")
+    line = " ".join(" ".join(parts).split())
+    return mask_secrets(line)[:INPUT_SUMMARY_CHARS]
+
+
+def input_sha(tool_input: Mapping[str, Any]) -> str:
+    raw = json.dumps(tool_input, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _log(call: Call, guard: str, decision: str, reason: str, result: GuardResult | None = None) -> None:
+    record: dict[str, Any] = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "session": call.data.get("session_id"),
         "guard": guard,
         "tool": call.tool_name,
         "decision": decision,
         "reason": reason[:LOG_REASON_CHARS],
-    })
+    }
+    if decision in ("deny", "rewrite"):
+        extra: dict[str, str] = {}
+        if call.tool_input:
+            extra["input_summary"] = summarize_input(call.tool_input)
+            extra["input_sha"] = input_sha(call.tool_input)
+        if result is not None:
+            extra["rule_id"] = result.rule_id
+            extra["match"] = mask_secrets(result.match)[:LOG_MATCH_CHARS]
+        record.update({k: v for k, v in extra.items() if v})
+    append_jsonl(guard_log_path(call.env), record)
 
 
 def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
@@ -128,7 +180,7 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
         if result is None:
             continue
         if result.deny:
-            _log(call, guard.name, "deny", result.deny)
+            _log(call, guard.name, "deny", result.deny, result)
             out: dict[str, Any] = {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
@@ -142,7 +194,7 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
             # rewrite could not build on the first; the first one stands.
             if rewrite is None:
                 rewrite = result
-                _log(call, guard.name, "rewrite", result.context)
+                _log(call, guard.name, "rewrite", result.context, result)
             continue
         if result.context:
             contexts.append(result.context)
