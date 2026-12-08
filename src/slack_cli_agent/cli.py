@@ -28,6 +28,7 @@ from .config.profile import Profile, validate_profile_name
 from .core.errors import AgentError, ConfigError
 from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
+from .core.source_state import record_boot_commit
 from .preflight.suite import PreflightSuite
 from .reliability.gitcheckout import git_in, head_and_dirty, install_root
 from .reliability.pidfile import PidFile
@@ -163,6 +164,9 @@ class PreflightGatedServiceCommand(ProfileAwareCommand):
         # After the suite, so a profile that is broken in several ways reports
         # every check before stopping at the credentials.
         self.check_tokens(profile, args)
+        # The commit the loaded modules came from, so a failure after a branch
+        # switch in an editable tree can name that as the reason.
+        record_boot_commit()
         return self.run_service(profile, args, stdout)
 
     @abstractmethod

@@ -18,7 +18,7 @@ from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
-from slack_cli_agent.core.errors import PartialPostError, SlackError
+from slack_cli_agent.core.errors import MissingPromptError, PartialPostError, SlackError
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import (
     NO_DETAIL,
@@ -345,6 +345,19 @@ class _AlwaysRerun(OutputGuard):
             body=body, changed=False,
             rerun=RerunRequest(reason="계속 다시 써라", rewrite_prompt="또 다시 써라", guard_name=self.name),
         )
+
+
+_SECRET_PATH = "/Users/someone/.state/prompts/watch_background_rules.md"
+
+
+class _ExplodesMissingPrompt:
+    """Stub for the outage: a prompt file the loaded code asks for is not on disk."""
+
+    def compose_with_report(self, ctx: Any) -> tuple[str, Any]:
+        raise MissingPromptError(f"프롬프트 파일을 읽지 못했다: {_SECRET_PATH}")
+
+    def instruction_fingerprint(self, stable: Any = None) -> str:
+        raise MissingPromptError(f"프롬프트 파일을 읽지 못했다: {_SECRET_PATH}")
 
 
 class _Explodes:
@@ -868,6 +881,70 @@ class Test실패_안내를_사람에게_보인다:
 
         assert outcome.ok is False
         assert deps["audit"].records[0]["ok"] is False
+
+
+class Test내부_예외도_사유를_보인다:
+    """A failed request with no reason posted leaves the asker to call again."""
+
+    def test_내부_예외면_스레드에_사유를_올린다(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[ok_response()], composer=_ExplodesMissingPrompt(), tmp_path=tmp_path,
+        )
+        ctx = make_ctx()
+        outcome = pipeline.handle(ctx)
+
+        assert outcome.ok is False
+        assert len(deps["publisher"].posted) == 1
+        posted = deps["publisher"].posted[0]
+        assert posted["thread_ts"] == ctx.thread_ts
+        assert "처리하지 못했습니다" in posted["text"]
+
+    def test_안내에_예외_원문을_담지_않는다(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[ok_response()], composer=_ExplodesMissingPrompt(), tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx())
+
+        assert _SECRET_PATH not in deps["publisher"].posted[0]["text"]
+
+    def test_안내를_올려도_실패로_남는다(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[ok_response()], composer=_ExplodesMissingPrompt(), tmp_path=tmp_path,
+        )
+        outcome = pipeline.handle(make_ctx())
+
+        assert outcome.ok is False
+        assert deps["audit"].records[0]["ok"] is False
+
+    def test_안내_게시가_실패해도_예외는_안_나간다(self, tmp_path: Path) -> None:
+        class BoomPublisher(FakePublisher):
+            def post(self, channel, thread_ts, text, rich, *, flat=False):  # type: ignore[no-untyped-def]
+                raise RuntimeError("게시 실패")
+
+        pipeline, _deps = build_pipeline(
+            responses=[ok_response()], composer=_ExplodesMissingPrompt(),
+            publisher=BoomPublisher(), tmp_path=tmp_path,
+        )
+        outcome = pipeline.handle(make_ctx())
+
+        assert outcome.ok is False
+
+    def test_답을_올린_뒤_예외가_나면_안내를_덧붙이지_않는다(self, tmp_path: Path) -> None:
+        """A notice under a correct answer reads as the answer having failed.
+
+        The watch verdict record runs after the answer is up and is not wrapped,
+        so an incident-log failure there reaches `handle`.
+        """
+        class BoomIncidents(FakeAuditLog):
+            def record(self, kind: str, **fields: Any) -> None:
+                raise RuntimeError("사건 기록 실패")
+
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(body="답변입니다")], audit=BoomIncidents(), tmp_path=tmp_path,
+        )
+        pipeline.handle(make_ctx())
+
+        assert [p["text"] for p in deps["publisher"].posted] == ["답변입니다"]
 
 
 class Test세션이어받기실패:

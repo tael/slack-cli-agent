@@ -8,7 +8,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-xdist", "pytest-cov", "mypy", "ruff"]
+dev = ["pytest>=8.0", "pytest-xdist", "pytest-cov", "pytest-timeout", "mypy", "ruff"]
 
 [project.scripts]
 slack-cli-agent = "slack_cli_agent.cli:main"
@@ -43,7 +43,10 @@ markers = [
     "real_cli: 실제 엔진 CLI 를 부른다. 로그인 상태와 요금에 의존하므로 기본 실행에서 제외한다",
 ]
 # real_cli runs only when asked for: pytest tests/real_cli -m real_cli
-addopts = "-n 12 -m 'not real_cli'"
+# --timeout caps every test: a wait with no bound of its own (thread.join(),
+# Event.wait(), queue.get(), a poll loop) fails under its own name instead of
+# sitting until the CI job limit (docs/시험-상한.md).
+addopts = "-n 12 -m 'not real_cli' --timeout=120 --timeout-method=signal"
 
 [tool.ruff]
 # 120 is this environment's shared cap, and unlike the older 100 it is enforced.

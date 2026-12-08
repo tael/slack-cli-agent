@@ -26,6 +26,7 @@ from slack_cli_agent.cli import (
     WorkerCommand,
 )
 from slack_cli_agent.config.profile import Profile
+from slack_cli_agent.core import source_state
 from slack_cli_agent.core.errors import SlackError
 
 REPO = Path(__file__).resolve().parents[2]
@@ -106,6 +107,22 @@ class Test점검을_통과하면:
         """성공 경로가 조용하면 실패 로그 하나가 그 뒤 구간 전체로 읽힌다."""
         _, 나온것 = _돌린다(기록하는명령(bootable=True), _프로필(tmp_path))
         assert "기동 가능" in 나온것
+
+    def test_기동_커밋을_기록한다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without the boot commit there is no telling that the tree moved under a
+        running process."""
+        # A git archive export has no .git, so the real head is empty there.
+        monkeypatch.setattr(source_state, "_boot_commit", None)
+        monkeypatch.setattr(source_state, "head_commit", lambda root: "a" * 40)
+        _돌린다(기록하는명령(bootable=True), _프로필(tmp_path))
+
+        assert source_state.boot_commit() == "a" * 40
+
+    def test_점검이_막으면_기동_커밋을_기록하지_않는다(self, tmp_path: Path) -> None:
+        source_state.forget_boot_commit()
+        _돌린다(기록하는명령(bootable=False), _프로필(tmp_path))
+
+        assert source_state.boot_commit() == ""
 
 
 class Test상시_기동_명령이_게이트를_거친다:

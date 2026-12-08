@@ -100,6 +100,13 @@ class RequestHeaderComposer(Protocol):
 
 
 @runtime_checkable
+class KnowledgePathComposer(Protocol):
+    """Names the knowledge documents a request's system prompt already carries."""
+
+    def knowledge_paths(self, ctx: CompositionContext) -> tuple[str, ...]: ...
+
+
+@runtime_checkable
 class FingerprintComposer(Protocol):
     def instruction_fingerprint(self, ctx: CompositionContext) -> str: ...
 

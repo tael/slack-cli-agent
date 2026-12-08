@@ -7,6 +7,30 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..prompt.composer import DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES
+from ..prompt.retrieval import RetrievalConfig
+
+
+def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
+    """Unreadable values fall back to the defaults, and enabled stays off unless it is exactly true."""
+    block = block if isinstance(block, Mapping) else {}
+    base = RetrievalConfig(enabled=False)
+
+    def number(key: str, default: Any, kind: type) -> Any:
+        value = block.get(key, default)
+        if isinstance(value, bool):
+            return default
+        try:
+            return kind(value)
+        except (TypeError, ValueError):
+            return default
+
+    return replace(
+        base,
+        enabled=block.get("enabled") is True,
+        max_bytes=number("max_bytes", base.max_bytes, int),
+        top_k=number("top_k", base.top_k, int),
+        min_score=number("min_score", base.min_score, float),
+    )
 
 
 @dataclass(frozen=True)
@@ -323,6 +347,14 @@ class RuntimeSettings:
     #: 보안 입력(slack/secure_input.py). True 면 interactive 요청(버튼·모달)을
     #: 받아 소유자가 모달에 입력한 값을 채팅에 남기지 않고 키체인에 저장한다.
     secure_input: bool = False
+
+    #: Retrieval excerpts in the request header of OWNER_TRUSTED turns. Keys:
+    #: enabled (default false), max_bytes, top_k, min_score. The running bot
+    #: re-reads this block from the profile file every turn.
+    retrieval: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
+
+    def retrieval_config(self) -> RetrievalConfig:
+        return retrieval_config_from(self.retrieval)
 
     def override(self, values: Mapping[str, Any]) -> RuntimeSettings:
         """Overrides only the fields present in `values`; unknown keys are
