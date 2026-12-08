@@ -56,6 +56,25 @@ class TestParallelNudge:
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
         assert result is None
 
+    def test_Bash_한_줄에_묶은_조회를_센다(self) -> None:
+        count = parallel_nudge.bash_lookups
+        assert count("cd /r; ls src; grep -n x a.py") == 2
+        assert count("grep -rn x . 2>&1 | head -20") == 1
+        assert count("echo ---; cat a && cat b || true") == 2
+        assert count("rg 'a;b' src") == 1
+        assert count("python3 - <<'EOF'\nimport os\nprint(1)\nprint(2)\nEOF") == 1
+        assert count("X=1 cat a\nwc -l b") == 2
+        assert parallel_nudge.is_bundled("Bash", {"command": "cat a; cat b"}) is True
+        assert parallel_nudge.is_bundled("Read", {"file_path": "/a"}) is False
+
+    def test_묶은_Bash_가_끼면_알리지_않는다(self, tmp_path: Path) -> None:
+        records = [
+            *self._single_reads(2),
+            assistant_row("mb", ("Bash", {"command": "cat a; grep x b"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+        assert result is None
+
     def test_쓰기_명령은_조회로_세지_않는다(self) -> None:
         assert parallel_nudge.is_read("Bash", {"command": "git push origin main"}) is False
         assert parallel_nudge.is_read("Bash", {"command": "rg foo src"}) is True

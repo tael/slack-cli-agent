@@ -217,6 +217,18 @@ class TestJudge:
         ]
         assert srg.judge(responses, "x", "Read", {}, 4) == ("short_run", 3)
 
+    def test_여러_조회를_한_Bash_에_묶은_호출은_통과하고_연속을_끊는다(self) -> None:
+        bundled = {"command": "cd /r; grep -n x a.py; sed -n 1,40p b.py"}
+        singles = [Response(f"c{i}", [Use(f"c{i}", "Read", {})]) for i in range(6)]
+        assert srg.judge(singles, "x", "Bash", bundled) == ("batched", 0)
+        chain = [Response(f"b{i}", [Use(f"b{i}", "Bash", bundled)]) for i in range(7)]
+        assert srg.judge(chain, "x", "Read", {}) == ("short_run", 0)
+
+    def test_파이프와_cd_만_붙은_Bash_는_단건으로_센다(self) -> None:
+        single = {"command": "cd /r && grep -rn x . 2>&1 | head -20"}
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", single)]) for i in range(6)]
+        assert srg.judge(responses, "x", "Bash", single) == ("deny", 6)
+
     def test_tool_use_id_가_없으면_마지막_같은_호출을_자기로_본다(self) -> None:
         responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {"p": i})]) for i in range(5)]
         assert srg.judge(responses, None, "Read", {"p": 4}, 4) == ("deny", 4)

@@ -81,11 +81,86 @@ def is_read(name: str, tool_input: dict[str, Any]) -> bool:
     return False
 
 
+#: Commands that only set up or label a bundled shell line; not lookups.
+_NOT_LOOKUP = frozenset({
+    "cd", "pushd", "popd", "echo", "printf", "true", ":", "export", "set", "sleep",
+})
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _sequential_commands(command: str) -> list[str]:
+    """Commands of one shell line joined by ``;``, ``&&``, ``||``, ``&`` or a
+    newline at the top level. A pipeline stays one command (its stages work
+    on one lookup), and so does anything inside quotes or parentheses."""
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    quote = ""
+    i = 0
+    n = len(command)
+    while i < n:
+        c = command[i]
+        if quote:
+            if c == "\\" and quote == '"':
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+            i += 1
+            continue
+        if c == "\\":
+            i += 2
+            continue
+        if c in "'\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and (c in ";\n&" or command.startswith("||", i)):
+            if c == "&" and command[i - 1:i] in (">", "<") or command.startswith("&>", i):
+                i += 1  # redirection such as 2>&1 or &>file, not a separator
+                continue
+            parts.append(command[start:i])
+            i += 2 if command.startswith(("&&", "||"), i) else 1
+            start = i
+            continue
+        i += 1
+    parts.append(command[start:])
+    return [p.strip() for p in parts if p.strip() and not p.strip().startswith("#")]
+
+
+def bash_lookups(command: str) -> int:
+    """How many lookups one Bash command line bundles. Heredoc bodies the
+    shell does not run and set-up commands (cd, echo ...) are not counted."""
+    count = 0
+    for part in _sequential_commands(hookkit.strip_heredocs(command)):
+        body = [w for w in hookkit.words(part) if not _ASSIGNMENT.match(w)]
+        if body and body[0] not in _NOT_LOOKUP:
+            count += 1
+    return count
+
+
+def is_bundled(name: str, tool_input: dict[str, Any]) -> bool:
+    """A single Bash call that already bundles two or more lookups -- what
+    the instructions ask for (one Bash running every query at once), so it
+    counts like a batched response, not as one more single lookup."""
+    return name == "Bash" and bash_lookups(str(tool_input.get("command", ""))) >= 2
+
+
+def is_single_read(response: hookkit.Response) -> bool:
+    """One read-only call that is not itself a bundle of lookups."""
+    if len(response.uses) != 1:
+        return False
+    use = response.uses[0]
+    return is_read(use.name, use.tool_input) and not is_bundled(use.name, use.tool_input)
+
+
 def single_read_run(responses: list[hookkit.Response]) -> int:
     """How many responses at the end each made exactly one read-only call."""
     run = 0
     for response in reversed(responses):
-        if len(response.uses) == 1 and is_read(response.uses[0].name, response.uses[0].tool_input):
+        if is_single_read(response):
             run += 1
         else:
             break
