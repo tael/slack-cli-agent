@@ -229,6 +229,12 @@ class TestJudge:
         responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", single)]) for i in range(6)]
         assert srg.judge(responses, "x", "Bash", single) == ("deny", 6)
 
+    def test_준비_명령만_덧붙인_Bash_로는_연속을_끊지_못한다(self) -> None:
+        padded = {"command": "[ -f a ] && cat a; pwd; cat a # x; y"}
+        responses = [Response(f"c{i}", [Use(f"c{i}", "Bash", padded)]) for i in range(6)]
+        assert srg.judge(responses, "x", "Bash", padded) == ("deny", 6)
+        assert srg.judge(responses, "x", "Read", {}) == ("deny", 6)
+
     def test_tool_use_id_가_없으면_마지막_같은_호출을_자기로_본다(self) -> None:
         responses = [Response(f"c{i}", [Use(f"c{i}", "Read", {"p": i})]) for i in range(5)]
         assert srg.judge(responses, None, "Read", {"p": 4}, 4) == ("deny", 4)

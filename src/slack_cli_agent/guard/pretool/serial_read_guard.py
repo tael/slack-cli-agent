@@ -17,8 +17,8 @@ Escape hatches:
 - Repeating the call that was just denied (same tool, same input) is allowed.
   A denied response breaks the run, so a dependent chain is denied at most
   once every ``RUN + 1`` responses.
-- A Bash call that bundles two or more lookups on one line (``;``, ``&&``,
-  newlines; see parallel_nudge.is_bundled) is a batch too: it is allowed and
+- A Bash call that bundles two or more distinct lookups (joined by ``;``,
+  ``&&``, ``||`` or newlines; see parallel_nudge.is_bundled) is a batch too: it is allowed and
   breaks the run, because the instructions ask for exactly that.
 - A call whose response already has another tool_use on record (a parallel
   batch) is allowed. Claude Code writes the sibling tool_use lines of one

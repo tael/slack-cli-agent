@@ -81,23 +81,34 @@ def is_read(name: str, tool_input: dict[str, Any]) -> bool:
     return False
 
 
-#: Commands that only set up or label a bundled shell line; not lookups.
+#: Commands that only set up, test or label a bundled shell line; not lookups.
 _NOT_LOOKUP = frozenset({
-    "cd", "pushd", "popd", "echo", "printf", "true", ":", "export", "set", "sleep",
+    "cd", "pushd", "popd", "echo", "printf", "true", "false", ":", "export", "set", "unset",
+    "sleep", "pwd", "date", "wait", "source", ".", "[", "[[", "test", "fi", "done", "esac",
+    "}", ";;", "for", "case", "select", "function",
 })
+#: Shell keywords that may lead a command; the command after them is judged.
+_LEADING_KEYWORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_COMMENT_START = " \t\n;&|()"
 
 
 def _sequential_commands(command: str) -> list[str]:
     """Commands of one shell line joined by ``;``, ``&&``, ``||``, ``&`` or a
-    newline at the top level. A pipeline stays one command (its stages work
-    on one lookup), and so does anything inside quotes or parentheses."""
+    newline at the top level. A pipeline (``|``, ``|&``) stays one command,
+    and so does anything inside quotes, parentheses or backticks. ``#``
+    comments are dropped."""
     parts: list[str] = []
     start = 0
     depth = 0
+    backtick = False
     quote = ""
     i = 0
     n = len(command)
+
+    def cut(end: int) -> None:
+        parts.append(command[start:end])
+
     while i < n:
         c = command[i]
         if quote:
@@ -111,34 +122,52 @@ def _sequential_commands(command: str) -> list[str]:
         if c == "\\":
             i += 2
             continue
+        if c == "#" and (i == 0 or command[i - 1] in _COMMENT_START):
+            end = command.find("\n", i)
+            end = n if end < 0 else end
+            cut(i)
+            start = i = end  # the newline, if any, still separates
+            continue
         if c in "'\"":
             quote = c
+        elif c == "`":
+            backtick = not backtick
         elif c == "(":
             depth += 1
         elif c == ")":
             depth = max(0, depth - 1)
-        elif depth == 0 and (c in ";\n&" or command.startswith("||", i)):
-            if c == "&" and command[i - 1:i] in (">", "<") or command.startswith("&>", i):
-                i += 1  # redirection such as 2>&1 or &>file, not a separator
+        elif depth == 0 and not backtick and (c in ";\n&" or command.startswith("||", i)):
+            if c == "&" and (command[i - 1:i] in (">", "<", "|") or command.startswith("&>", i)):
+                i += 1  # 2>&1, &>file or |& -- not a separator
                 continue
-            parts.append(command[start:i])
-            i += 2 if command.startswith(("&&", "||"), i) else 1
+            cut(i)
+            i += 2 if command.startswith(("&&", "||", ";;"), i) else 1
             start = i
             continue
         i += 1
-    parts.append(command[start:])
-    return [p.strip() for p in parts if p.strip() and not p.strip().startswith("#")]
+    cut(n)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _lookup_head(part: str) -> list[str]:
+    """Words of one command with leading assignments and keywords removed."""
+    body = hookkit.words(part)
+    while body and (_ASSIGNMENT.match(body[0]) or body[0] in _LEADING_KEYWORDS):
+        body = body[1:]
+    return body
 
 
 def bash_lookups(command: str) -> int:
-    """How many lookups one Bash command line bundles. Heredoc bodies the
-    shell does not run and set-up commands (cd, echo ...) are not counted."""
-    count = 0
+    """How many distinct lookups one Bash command line bundles. Heredoc
+    bodies the shell does not run, set-up and test commands (cd, echo,
+    ``[``, ``test`` ...), shell keywords and repeats of the same command
+    are not counted."""
+    seen: set[tuple[str, ...]] = set()
     for part in _sequential_commands(hookkit.strip_heredocs(command)):
-        body = [w for w in hookkit.words(part) if not _ASSIGNMENT.match(w)]
+        body = _lookup_head(part)
         if body and body[0] not in _NOT_LOOKUP:
-            count += 1
-    return count
+            seen.add(tuple(body))
+    return len(seen)
 
 
 def is_bundled(name: str, tool_input: dict[str, Any]) -> bool:
@@ -157,7 +186,8 @@ def is_single_read(response: hookkit.Response) -> bool:
 
 
 def single_read_run(responses: list[hookkit.Response]) -> int:
-    """How many responses at the end each made exactly one read-only call."""
+    """How many responses at the end each made exactly one read-only call
+    that does not bundle several lookups (is_single_read)."""
     run = 0
     for response in reversed(responses):
         if is_single_read(response):

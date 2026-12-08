@@ -67,6 +67,21 @@ class TestParallelNudge:
         assert parallel_nudge.is_bundled("Bash", {"command": "cat a; cat b"}) is True
         assert parallel_nudge.is_bundled("Read", {"file_path": "/a"}) is False
 
+    def test_준비_검사_예약어_주석_중복은_조회로_세지_않는다(self) -> None:
+        count = parallel_nudge.bash_lookups
+        assert count("cat f; pwd") == 1
+        assert count("cat f; date") == 1
+        assert count("cat f; cat f") == 1
+        assert count("[ -f x ] && cat x") == 1
+        assert count("test -d d && ls d") == 1
+        assert count("if [ -f x ]; then cat x; fi") == 1
+        assert count("{ cat f; }") == 1
+        assert count("for f in a; do cat $f; done") == 1
+        assert count("cat f # a; b") == 1
+        assert count("# don't\ncat a\ncat b") == 2
+        assert count("make 2>&1 |& grep x") == 1
+        assert count("echo `ls; pwd`; cat a") == 1
+
     def test_묶은_Bash_가_끼면_알리지_않는다(self, tmp_path: Path) -> None:
         records = [
             *self._single_reads(2),
