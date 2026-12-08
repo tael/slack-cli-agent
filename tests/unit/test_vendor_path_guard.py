@@ -24,6 +24,12 @@ from slack_cli_agent.guard.pretool.vendor_path_guard import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _리그렙_설정_없음(monkeypatch: pytest.MonkeyPatch) -> None:
+    """봇 턴에서 돌리면 RIPGREP_CONFIG_PATH 가 잡혀 rg 판정이 달라진다. 테스트는 설정 없는 상태가 기준이다."""
+    monkeypatch.delenv("RIPGREP_CONFIG_PATH", raising=False)
+
+
 def _의존성_트리(root: Path) -> Path:
     site = root / "venv" / "lib" / "python3.14" / "site-packages"
     site.mkdir(parents=True)
@@ -309,3 +315,70 @@ class TestRipgrep설정:
         monkeypatch.setattr("slack_cli_agent.engine.environment.RIPGREP_CONFIG_FILE", tmp_path / "none")
         env = ClaudeEnvironmentPolicy(profile_name="봇A").build({"PATH": "/bin"})
         assert "RIPGREP_CONFIG_PATH" not in env
+
+
+class Test재귀grep자동제외:
+    def _트리(self, tmp_path: Path) -> Path:
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "a.py").write_text("combine\n")
+        _의존성_트리(tmp_path)
+        return tmp_path
+
+    def test_재귀_grep_은_제외_인자를_붙여_통과시킨다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.guard import hookkit
+        from slack_cli_agent.guard.pretool.vendor_path_guard import GREP_EXCLUDES, check
+
+        root = self._트리(tmp_path)
+        명령 = f'cd {root} && grep -rn "combine" --include=*.py . | head -8'
+        결과 = check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(root)}, env={}))
+        assert 결과 is not None and not 결과.deny
+        assert 결과.updated_input is not None
+        새명령 = 결과.updated_input["command"]
+        assert f"grep {GREP_EXCLUDES} -rn" in 새명령
+        assert 새명령.endswith("| head -8")
+
+    def test_자동_제외한_명령은_사본을_내지_않는다(self, tmp_path: Path) -> None:
+        import subprocess
+
+        from slack_cli_agent.guard.pretool.vendor_path_guard import grep_rewrite
+
+        root = self._트리(tmp_path)
+        새명령 = grep_rewrite(f"grep -rn combine {root}", str(root), env={})
+        assert 새명령 is not None
+        out = subprocess.run(새명령, shell=True, capture_output=True, text=True).stdout
+        assert "src/a.py" in out
+        assert "site-packages" not in out
+
+    def test_의존성_경로를_직접_지목하면_여전히_거부한다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.guard import hookkit
+        from slack_cli_agent.guard.pretool.vendor_path_guard import check
+
+        root = self._트리(tmp_path)
+        명령 = f"grep -rn combine {root}/venv/lib"
+        결과 = check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(root)}, env={}))
+        assert 결과 is not None and 결과.deny
+
+    def test_find_는_다시_쓰지_않고_거부한다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.guard import hookkit
+        from slack_cli_agent.guard.pretool.vendor_path_guard import check
+
+        root = self._트리(tmp_path)
+        입력 = {"tool_name": "Bash", "tool_input": {"command": f"find {root} -name x"}, "cwd": str(root)}
+        결과 = check(hookkit.Call(입력, env={}))
+        assert 결과 is not None and 결과.deny
+
+
+class Test리그렙설정:
+    def test_설정이_적용된_rg_는_통과한다(self, tmp_path: Path) -> None:
+        _의존성_트리(tmp_path)
+        env = {"RIPGREP_CONFIG_PATH": str(RIPGREP_CONFIG_FILE)}
+        assert recursive_hit(f"rg combine {tmp_path}", env=env) is None
+
+    def test_설정을_끈_rg_는_걸린다(self, tmp_path: Path) -> None:
+        _의존성_트리(tmp_path)
+        env = {"RIPGREP_CONFIG_PATH": str(RIPGREP_CONFIG_FILE)}
+        assert recursive_hit(f"rg --no-config combine {tmp_path}", env=env) is not None
+
+    def test_설정이_없으면_rg_도_걸린다(self, tmp_path: Path) -> None:
+        _의존성_트리(tmp_path)
+        assert recursive_hit(f"rg combine {tmp_path}", env={}) is not None

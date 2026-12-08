@@ -19,6 +19,14 @@ Allowed:
 - an argument that *excludes* the path (`--exclude-dir`, `--glob=!`, ...),
   so narrowing a scan is never what gets blocked.
 - every call on a turn whose env sets `VENDOR_PATH_GUARD` to 0/false/off.
+- a recursive `rg` while `RIPGREP_CONFIG_PATH` names an existing file and the
+  command does not pass `--no-config`: guard/ripgreprc already skips every
+  vendored name.
+
+Rewritten, not denied: a recursive `grep` over a tree with a vendored
+directory and no exclusion. The guard inserts `--exclude-dir=<name>` for
+every vendored name right after `grep` and lets the call run, so the search
+the model meant still happens without the vendored copies.
 
 Runs for every tool (matcher ``*``), not just Bash: `Read`, `Grep` and
 `Glob` reach a vendored path without a shell.
@@ -266,13 +274,33 @@ def _vendor_below(root: str) -> str | None:
     return None
 
 
-def recursive_hit(command: str, cwd: str | None = None) -> tuple[str, str] | None:
-    """(searched directory, vendored directory under it), or None.
+#: grep spellings the rewrite handles. All accept --exclude-dir (GNU and BSD).
+GREP_TOOLS = frozenset({"grep", "egrep", "fgrep"})
 
-    Only explicit directory arguments are looked at: a bare `rg x` searches
-    the working directory, which is the project itself. A relative argument
-    is resolved against the directory the command runs in after any ``cd``.
-    """
+#: --exclude-dir flags the rewrite inserts.
+GREP_EXCLUDES = " ".join(f"--exclude-dir={name}" for name in VENDOR_SEGMENTS)
+
+REWRITE_NOTE = (
+    MARKER + " 재귀 grep 에 의존성 디렉터리 제외 인자({names})를 자동으로 붙여 실행했다. "
+    "결과에 설치된 패키지 사본은 없다. 다음부터 재귀 탐색은 `rg` 를 쓴다(의존성 디렉터리를 기본으로 뺀다)."
+)
+
+
+def _ripgrep_config_active(args: list[str], env: dict[str, str] | None) -> bool:
+    """Whether guard/ripgreprc (or any config) applies to this rg call."""
+    if "--no-config" in args:
+        return False
+    source = env if env is not None else os.environ
+    config = source.get("RIPGREP_CONFIG_PATH", "")
+    return bool(config) and os.path.isfile(config)
+
+
+def _recursive_segments(
+    command: str, cwd: str | None, env: dict[str, str] | None = None,
+) -> list[tuple[hookkit.Segment, str, str]]:
+    """(segment, searched directory, vendored directory) for every segment
+    that walks into a vendored tree with no exclusion."""
+    hits: list[tuple[hookkit.Segment, str, str]] = []
     for segment in _segments_of(command, cwd):
         if not segment.words:
             continue
@@ -282,14 +310,50 @@ def recursive_hit(command: str, cwd: str | None = None) -> tuple[str, str] | Non
             continue
         if _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
             continue
+        if tool == "rg" and _ripgrep_config_active(args, env):
+            continue
         for arg in args:
             if arg.startswith("-") or not arg:
                 continue
             root = hookkit.resolve(arg, segment.cwd)
             found = _vendor_below(root) if root else None
             if found:
-                return arg, found
-    return None
+                hits.append((segment, arg, found))
+                break
+    return hits
+
+
+def grep_rewrite(command: str, cwd: str | None = None, env: dict[str, str] | None = None) -> str | None:
+    """The command with --exclude-dir inserted into every recursive grep that
+    walks into a vendored tree, or None when some hit is not a grep this can
+    rewrite (or nothing hits)."""
+    hits = _recursive_segments(command, cwd, env)
+    if not hits:
+        return None
+    new = command
+    for segment, _root, _found in hits:
+        if os.path.basename(segment.words[0]) not in GREP_TOOLS:
+            return None
+        text = segment.text.strip()
+        head = re.match(r"(\S*grep)(?=\s)", text)
+        if head is None or text not in new:
+            return None
+        rewritten = head.group(1) + " " + GREP_EXCLUDES + text[head.end():]
+        new = new.replace(text, rewritten, 1)
+    return new
+
+
+def recursive_hit(
+    command: str, cwd: str | None = None, env: dict[str, str] | None = None,
+) -> tuple[str, str] | None:
+    """(searched directory, vendored directory under it), or None.
+
+    Only explicit directory arguments are looked at: a bare `rg x` searches
+    the working directory, which is the project itself. A relative argument
+    is resolved against the directory the command runs in after any ``cd``.
+    """
+    hits = _recursive_segments(command, cwd, env)
+    return (hits[0][1], hits[0][2]) if hits else None
 
 
 def tool_hit(name: str, tool_input: dict[str, Any], cwd: str | None = None) -> str | None:
@@ -322,7 +386,7 @@ def decide(data: dict[str, Any], env: dict[str, str] | None = None) -> str | Non
     hit = tool_hit(name, tool_input, cwd)
     if hit:
         return hit
-    found = _recursive_for(name, tool_input, cwd)
+    found = _recursive_for(name, tool_input, cwd, env)
     return found[1] if found else None
 
 
@@ -331,11 +395,13 @@ def _session_dir(data: dict[str, Any]) -> str | None:
     return cwd if isinstance(cwd, str) and cwd else None
 
 
-def _recursive_for(name: str, tool_input: dict[str, Any], cwd: str | None) -> tuple[str, str] | None:
+def _recursive_for(
+    name: str, tool_input: dict[str, Any], cwd: str | None, env: dict[str, str] | None = None,
+) -> tuple[str, str] | None:
     command = tool_input.get("command")
     if name != "Bash" or not isinstance(command, str):
         return None
-    return recursive_hit(command, cwd)
+    return recursive_hit(command, cwd, env)
 
 
 def _window(text: str, needle: str, width: int = 80) -> str:
@@ -370,7 +436,7 @@ def deny_detail(data: dict[str, Any], env: dict[str, str] | None = None) -> tupl
     hit = tool_hit(name, tool_input, cwd)
     if hit:
         return REASON.format(where=hit), "vendored_path", _window(_hit_source(name, tool_input, hit), hit)
-    found = _recursive_for(name, tool_input, cwd)
+    found = _recursive_for(name, tool_input, cwd, env)
     if found:
         command = str(tool_input.get("command") or "")
         return (
@@ -387,8 +453,36 @@ def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str 
     return detail[0] if detail else None
 
 
+def rewrite_for(data: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """The rewritten Bash input when every vendored hit is a recursive grep
+    with no explicit vendored path, or None."""
+    if not enabled(env) or str(data.get("tool_name") or "") != "Bash":
+        return None
+    tool_input = data.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    command = tool_input.get("command")
+    if not isinstance(command, str):
+        return None
+    cwd = _session_dir(data)
+    if bash_hit(command, cwd):
+        return None
+    new = grep_rewrite(command, cwd, env)
+    if new is None or new == command:
+        return None
+    return {**tool_input, "command": new}
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    detail = deny_detail(call.data, dict(call.env))
+    env = dict(call.env)
+    updated = rewrite_for(call.data, env)
+    if updated is not None:
+        names = ", ".join(VENDOR_SEGMENTS)
+        return hookkit.GuardResult(
+            context=REWRITE_NOTE.format(names=names), updated_input=updated,
+            rule_id="recursive_grep_rewrite", match=str(updated["command"])[:80],
+        )
+    detail = deny_detail(call.data, env)
     if detail is None:
         return None
     return hookkit.GuardResult(deny=detail[0], rule_id=detail[1], match=detail[2])
