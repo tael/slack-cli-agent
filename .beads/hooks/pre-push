@@ -32,5 +32,5 @@ if command -v bd >/dev/null 2>&1; then
 fi
 # --- END BEADS INTEGRATION v1.2.2 ---
 
-# CI 와 같은 단위 시험을 추적 파일만 꺼낸 사본에서 돌린다. 실패하면 푸시를 막는다.
+# Run the same unit tests as CI on a copy with only tracked files; a failure blocks the push.
 "$(git rev-parse --show-toplevel)/tools/prepush-tests.sh" || exit 1

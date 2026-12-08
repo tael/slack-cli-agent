@@ -16,6 +16,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 DEFAULT_ROOTS = ("src", "tests", "tools")
 
+# Config and hook files outside those roots that also carry "#" comments.
+DEFAULT_EXTRA_TARGETS = (".gitignore", "pyproject.toml", ".github/workflows", ".beads/hooks")
+
+SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", "node_modules"})
+
 PATTERNS: dict[str, re.Pattern[str]] = {
     "date": re.compile(r"20\d\d[-./]\d{1,2}[-./]\d{1,2}|\b\d{1,2}월 ?\d{1,2}일"),
     "time": re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b|오전 ?\d|오후 ?\d"),
@@ -32,6 +37,15 @@ PATTERNS: dict[str, re.Pattern[str]] = {
 }
 
 EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
+
+# Files outside .py whose "#" comments are checked. Only a line whose first
+# non-space character is "#" counts: a "#" later in the line can sit inside a
+# shell string or a glob, and telling those apart needs a parser per format.
+HASH_COMMENT_SUFFIXES = (".sh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
+
+HASH_COMMENT_NAMES = (".gitignore", ".dockerignore")
+
+HASH_COMMENT_DIRS = (".beads/hooks",)
 
 COMMENT_ONLY_KINDS = ("divider", "empty")
 
@@ -54,17 +68,72 @@ class Violation(NamedTuple):
         return f"{shown}:{self.lineno} [{self.kind}] {self.text}"
 
 
-def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
+def is_hash_comment_file(path: Path) -> bool:
+    if path.suffix in HASH_COMMENT_SUFFIXES or path.name in HASH_COMMENT_NAMES:
+        return True
+    parent = path.parent.as_posix()
+    return any(parent.endswith(name) for name in HASH_COMMENT_DIRS)
+
+
+HEREDOC_START = re.compile(r"<<-?\s*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
+
+
+def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
+    """Lines that are not inside a shell heredoc body.
+
+    A heredoc writes a file, so a "#" there is the written file's content: the
+    markdown heading in new-bot.sh's PERSONA.md, for one.
+    """
+    terminator: str | None = None
+    for lineno, line in enumerate(lines, start=1):
+        if terminator is not None:
+            if line.strip() == terminator:
+                terminator = None
+            continue
+        match = HEREDOC_START.search(line)
+        if match and not line.strip().startswith("#"):
+            terminator = match.group(1)
+            continue
+        yield lineno, line
+
+
+def check_hash_comment_file(path: Path) -> list[Violation]:
+    """Only UNSKIPPABLE_KINDS applies here.
+
+    The other kinds encode a Python comment convention: a bare "#" separates
+    paragraphs in a shell doc block, and a shebang-adjacent divider is the
+    normal form there.
+    """
+    found: list[Violation] = []
+    for lineno, line in _outside_heredoc(path.read_text(encoding="utf-8").splitlines()):
+        text = line.strip()
+        if not text.startswith("#"):
+            continue
+        kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS)
+        if kinds:
+            found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text[:120]))
+    return found
+
+
+def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
     seen: set[Path] = set()
     for target in targets:
-        candidates = [target] if target.is_file() else sorted(target.rglob("*.py"))
+        candidates = [target] if target.is_file() else sorted(target.rglob("*"))
         for path in candidates:
-            if path.suffix != ".py" or "__pycache__" in path.parts:
+            if not path.is_file() or SKIP_DIRS & set(path.parts):
+                continue
+            if path.suffix != ".py" and not is_hash_comment_file(path):
                 continue
             resolved = path.resolve()
             if resolved in seen:
                 continue
             seen.add(resolved)
+            yield path
+
+
+def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
+    for path in iter_checked_files(targets):
+        if path.suffix == ".py":
             yield path
 
 
@@ -117,13 +186,17 @@ def check_file(path: Path) -> list[Violation]:
 
 def check_paths(targets: Iterable[Path]) -> list[Violation]:
     found: list[Violation] = []
-    for path in iter_python_files(targets):
-        found.extend(check_file(path))
+    for path in iter_checked_files(targets):
+        if path.suffix == ".py":
+            found.extend(check_file(path))
+        else:
+            found.extend(check_hash_comment_file(path))
     return found
 
 
 def default_targets() -> list[Path]:
-    return [REPO_ROOT / name for name in DEFAULT_ROOTS if (REPO_ROOT / name).is_dir()]
+    names = (*DEFAULT_ROOTS, *DEFAULT_EXTRA_TARGETS)
+    return [REPO_ROOT / name for name in names if (REPO_ROOT / name).exists()]
 
 
 def main(argv: list[str] | None = None) -> int:

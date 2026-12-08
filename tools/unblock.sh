@@ -1,14 +1,14 @@
 #!/bin/bash
-# 기동 차단 표식을 지우고 그 역할을 다시 띄운다.
+# Clears the startup-block marker and starts that role again.
 #
-#   tools/unblock.sh <이름> [worker|ingress|supervisor]
+#   tools/unblock.sh <name> [worker|ingress|supervisor]
 #
-# 역할을 안 주면 worker, ingress 를 본다. 감독은 supervisor 로 따로 준다.
-# 설정 오류를 고친 뒤 이것을 부른다.
+# With no role it handles worker and ingress; pass supervisor separately.
+# Call this after fixing the config error.
 #
-# 표식이 있으면 launchd 의 KeepAlive 조건이 거짓이라 스스로는 안 뜬다.
-# kickstart 는 그 조건을 무시하므로 반드시 표식을 먼저 지운다 - 순서가
-# 바뀌면 다시 78 로 끝나고 표식만 새로 생긴다.
+# While the marker exists launchd's KeepAlive condition is false, so the role will not
+# start by itself. kickstart ignores that condition, so always clear the marker first:
+# in the other order it ends with 78 again and a new marker appears.
 set -e
 NAME=$1
 [ -z "$NAME" ] && { sed -n '2,10p' "$0"; exit 2; }
@@ -24,8 +24,8 @@ for ROLE in $ROLES; do
   else
     echo "== $NAME.$ROLE : 표식 없음"
   fi
-  # 실패하면 표식을 되돌리지 않고 그대로 실패한다. 조용히 복구한 척하면
-  # 사람이 안 뜬 이유를 다시 찾아야 한다.
+# On failure, do not restore the marker; fail as is. Quietly pretending to recover
+# would make people hunt again for why it did not start.
   launchctl kickstart -k "gui/$(id -u)/local.$NAME.$ROLE"
   echo "   다시 띄웠다"
 done

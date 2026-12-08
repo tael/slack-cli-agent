@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_comments import check_file, check_paths  # noqa: E402
+from check_comments import check_file, check_hash_comment_file, check_paths  # noqa: E402
 
 
 def _kinds(path: Path) -> list[str]:
@@ -126,3 +126,45 @@ def test_clean_file_has_no_violations(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert _kinds(target) == []
+
+
+def test_korean_shell_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "script.sh"
+    target.write_text("#!/bin/bash\n# 표식을 먼저 지운다\nrm -f mark\n", encoding="utf-8")
+    assert [v.kind for v in check_hash_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_korean_shell_output_text_is_not_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "echoing.sh"
+    target.write_text('#!/bin/bash\necho "상태 디렉터리가 없다"\n', encoding="utf-8")
+    assert check_hash_comment_file(target) == []
+
+
+def test_korean_inside_a_heredoc_is_not_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "heredoc.sh"
+    target.write_text(
+        "#!/bin/bash\ncat > out.md <<EOF\n# 정체\n나는 봇이다\nEOF\necho done\n",
+        encoding="utf-8",
+    )
+    assert check_hash_comment_file(target) == []
+
+
+def test_a_comment_after_the_heredoc_is_flagged_again(tmp_path: Path) -> None:
+    target = tmp_path / "after_heredoc.sh"
+    target.write_text(
+        "#!/bin/bash\ncat > out.md <<'EOF'\n# 정체\nEOF\n# 표식을 지운다\n",
+        encoding="utf-8",
+    )
+    assert [v.lineno for v in check_hash_comment_file(target)] == [5]
+
+
+def test_korean_gitignore_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / ".gitignore"
+    target.write_text("# 상태와 산출물\nstate/\n", encoding="utf-8")
+    assert [v.kind for v in check_hash_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_shell_comments_are_only_checked_for_korean(tmp_path: Path) -> None:
+    target = tmp_path / "dated.sh"
+    target.write_text("#!/bin/bash\n# fixed on 2026-11-07\n# --------\n#\n", encoding="utf-8")
+    assert check_hash_comment_file(target) == []

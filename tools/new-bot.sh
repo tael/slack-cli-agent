@@ -1,25 +1,25 @@
 #!/bin/bash
-# 봇 하나를 만드는 절차 중 스크립트로 되는 부분. 브라우저가 필요한 단계는
-# 안내만 하고 멈춘다. 절차 전체는 docs/에이전트-추가-입력정보.md 에 있다.
+# Does the part of creating a bot that a script can do. Steps that need a browser
+# are only announced, then it stops. The full procedure is under docs/.
 #
-#   tools/new-bot.sh <ascii이름> <표시이름> <엔진> <모델> [아이콘경로]
+#   tools/new-bot.sh <ascii-name> <display-name> <engine> <model> [icon-path]
 #
-# 조직 고유값은 환경변수로 받는다. 저장소에 박아 두면 다른 사람이 이 저장소를
-# 써도 남의 소유자 ID 가 들어간 프로필이 만들어진다.
+# Organization-specific values come from environment variables. Hardcoded in the repo,
+# they would put someone else's owner ID into profiles made by other users.
 #
-#   BOT_WORKSPACE            앱을 만들 슬랙 워크스페이스 이름
-#   BOT_OWNER_USER_ID        소유자 슬랙 사용자 ID (U 로 시작)
-#   BOT_TROUBLESHOOT_CHANNEL 문제를 알릴 채널 ID (C 로 시작)
+#   BOT_WORKSPACE            Slack workspace name to create the app in
+#   BOT_OWNER_USER_ID        owner Slack user ID (starts with U)
+#   BOT_TROUBLESHOOT_CHANNEL channel ID for problem reports (starts with C)
 #
-# 기본값을 두지 않는다. 조직 고유값이라 스크립트가 임의로 정하면 안 된다.
-# 후보를 모르면 tools/detect-defaults.py 가 지금 환경에서 찾아 보여준다.
+# No defaults: these are organization-specific and the script must not guess them.
+# If candidates are unknown, tools/detect-defaults.py finds them in the current environment.
 #
-# 예: tools/new-bot.sh rei "아야나미 레이" gemini gemini-3.8-flash ~/Jobs/tasks/bot-assets/rei-icon.png
+# e.g. tools/new-bot.sh rei "Rei Ayanami" gemini gemini-3.8-flash ~/Jobs/tasks/bot-assets/rei-icon.png
 set -e
 NAME=$1; DISPLAY=$2; ENGINE=$3; MODEL=$4; ICON=$5
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-# 아이콘을 안 주면 동봉한 기본 아이콘을 안내한다. 슬랙 앱 아이콘은 API 로 못
-# 올려서 브라우저로 올리는 것까지는 사람이 한다.
+# Without an icon, point to the bundled default. Slack app icons cannot be uploaded
+# via API, so uploading one in the browser stays manual.
 [ -z "$ICON" ] && ICON="$REPO/src/slack_cli_agent/assets/default-bot-icon.png"
 [ -z "$MODEL" ] && { sed -n '2,20p' "$0"; exit 2; }
 
@@ -39,13 +39,11 @@ case "$ENGINE" in
 esac
 
 echo "== 1. 매니페스트"
-# 정본 템플릿에서 이름 두 자리만 갈아 끼운다. 여기서 매니페스트를 새로 쓰면
-# 저장소 정본과 갈린다 - 실제로 그래서 봇마다 설정이 달라졌고 세 봇의 DM 이
-# 꺼진 채로 돌았다 (sca-1v7, sca-4zy). 치환은 AppManifest.from_template 가
-# 하고 tests/unit/test_manifest.py 가 그 결과에 계약을 건다.
+# Substitute only the two name slots in the canonical template. A manifest written
+# here would drift from the repo's canonical one.
 #
-# venv 가 아니라 PYTHONPATH 로 부른다. 이 스크립트는 봇을 만들기 전에 도는
-# 것이라 그 봇의 venv 가 아직 없고, manifest.py 는 표준 라이브러리만 쓴다.
+# Called through PYTHONPATH, not the venv: this runs before the bot exists, so its
+# venv does not exist yet, and manifest.py uses only the standard library.
 PYTHONPATH="$REPO/src" python3 - "$NAME" "$DISPLAY" "$REPO/slack-apps/_template.json" > /tmp/$NAME-manifest.json <<'PY'
 import json, sys
 from pathlib import Path
@@ -65,8 +63,8 @@ APP_ID=$("$REPO/tools/slack-app.py" create "$BOT_WORKSPACE" /tmp/$NAME-manifest.
 echo "  app_id=$APP_ID"
 
 echo "== 3-1. 레지스트리"
-# app_id 를 여기서 안 적으면 그 뒤로 아무 데도 없다. 매니페스트 일일 감사가
-# 전체 봇을 돌려면 이 값이 있어야 한다 (sca-4eo).
+# If app_id is not recorded here it is stored nowhere, and the daily manifest audit
+# needs it to cover every bot.
 "$REPO/tools/slack-app.py" register "$BOT_WORKSPACE" "$APP_ID" "$NAME" "$REPO/slack-apps/$NAME.json"
 
 echo "== 4. 아이콘"
@@ -82,13 +80,13 @@ case "$ENGINE" in
   codex)  mkdir -p "$D/engine/codex-home"
           cp ~/.codex/auth.json "$D/engine/codex-home/" 2>/dev/null || echo "  ! codex auth.json 을 손으로 복사해야 한다" ;;
   claude) mkdir -p "$D/engine/claude-home"
-          # settings 가 없으면 엔진이 빈 조각으로 돌아 deny 가 하나도 안 걸린다
-          # (sca-j2zp). 이미 있는 파일은 이 명령이 건너뛴다.
+# Without settings the engine runs with an empty fragment and no deny rule applies.
+# The command skips files that already exist.
           "$REPO/tools/install-settings.py" "$NAME" --state-dir "$D" ;;
 esac
 
-# 기동 wrapper 는 저장소 템플릿에서 만든다. 여기서 따로 쓰면 봇마다 갈리고,
-# 그러면 차단 표식 같은 공통 동작이 일부 봇에만 들어간다 (sca-y4q).
+# Build the launch wrapper from the repo template. A separate copy here would drift
+# per bot, and shared behavior such as the block marker would reach only some bots.
 sed -e "s|__NAME__|$NAME|g" -e "s|__DISPLAY__|$DISPLAY|g" -e "s|__REPO__|$REPO|g" \
   "$REPO/tools/templates/run.sh" > "$D/run.sh"
 chmod +x "$D/run.sh"
@@ -113,7 +111,7 @@ python3 - "$NAME" "$DISPLAY" "$ENGINE" "$MODEL" "$BIN" "$REPO" \
          "$BOT_OWNER_USER_ID" "$BOT_TROUBLESHOOT_CHANNEL" <<'PY'
 import json, sys
 name, display, engine, model, binary, repo, owner, channel = sys.argv[1:9]
-# claude 는 봇별 홈이 없다. 적으면 프로필 적재가 거부된다.
+# claude has no per-bot home; setting one makes profile loading reject it.
 if engine != "claude":
     engine_home = {"home_dir": f"~/.{name}/engine/{engine}-home"}
 else:

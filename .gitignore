@@ -1,8 +1,8 @@
-# 봇별 실제 설정과 상태. 조직 고유값이 들어간다
+# Real per-bot config and state; contains organization-specific values
 profiles/*.json
 !profiles/*.example.json
-# 슬랙 앱 매니페스트 정본. 봇 표시명과 설명이 들어가 프로필과 성질이 같다.
-# 정책 원천인 _template.json 만 올린다
+# Slack app manifests. They hold bot display names and descriptions, like profiles.
+# Only the policy source _template.json is committed
 slack-apps/*.json
 !slack-apps/_template.json
 prompts/*.md
@@ -10,7 +10,6 @@ prompts/*.md
 persona/
 *.local.json
 
-# 상태와 산출물
 *.db
 *.db-wal
 *.db-shm
@@ -19,7 +18,6 @@ persona/
 *.pid
 *.log
 
-# 파이썬
 __pycache__/
 *.py[cod]
 .venv/
@@ -36,11 +34,10 @@ coverage.md
 .dolt/
 .beads-credential-key
 .beads/proxieddb/
-# 프로필 백업본. 원본 profiles/*.json 과 같은 조직 고유값을 담는다
+# Profile backups; hold the same organization-specific values as profiles/*.json
 profiles/*.bak*
 profiles/*.pre-*
 
-# 에이전트 작업 트리
 .claude/worktrees/
 .venv
 .venv-*

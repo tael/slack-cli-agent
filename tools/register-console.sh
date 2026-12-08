@@ -1,24 +1,24 @@
 #!/bin/bash
-# 웹 콘솔을 launchd 에 등록해 상시 기동한다.
+# Registers the web console with launchd to run continuously.
 #
-# 콘솔은 모든 봇을 함께 보여주므로 특정 봇에 매지 않는다. 전에는
-# local.asuka.web 으로 등록돼 있어서, 아스카를 내리면 콘솔도 같이
-# 내려갔다(2026-09-15 에 고침). 상태 디렉터리와 venv 도 봇과 따로 둔다.
+# The console shows all bots together, so it is not tied to any one bot (it was once
+# registered as local.asuka.web and went down with that bot). Its state directory
+# and venv are also separate from the bots'.
 #
-# 마메치 대시보드(mametchi-slack-bot/dashboard)는 ~/.mametchi 만 읽어
-# 구치파치 지표를 내지 못한다. 이 콘솔이 그 대체다(H8). 대시보드가
-# 같은 8787 을 쓰므로 포트가 겹치면 등록하지 않고 멈춘다.
+# The mametchi dashboard (mametchi-slack-bot/dashboard) reads only ~/.mametchi, so it
+# cannot show the other bot's metrics; this console replaces it. The dashboard uses
+# the same port 8787, so on a port clash this stops without registering.
 #
-#   tools/register-console.sh [포트]
+#   tools/register-console.sh [port]
 #
-# 환경변수
-#   CONSOLE_PROFILE_DIRS  프로필 디렉터리 목록, 콜론 구분. 기본 <리포>/profiles.
-#                         봇 프로필(<이름>.json, example 제외)이 하나도 없는
-#                         디렉터리는 거부한다. 작업 트리 사본의 profiles/ 에는
-#                         example 만 있어 구치파치가 콘솔에 나오지 않는다
-#   CONSOLE_HEALTH_TIMEOUT_SEC  기동 확인 대기 상한. 기본 20
-#   CONSOLE_HEALTH_POLL_SEC  기동 확인 간격. 기본 1
-#   LAUNCHCTL, LSOF, CURL  시험용 대역
+# Environment variables
+#   CONSOLE_PROFILE_DIRS  colon-separated profile directories. Default <repo>/profiles.
+#                         A directory with no bot profile (<name>.json, excluding example)
+#                         is rejected: a worktree copy's profiles/ holds only the
+#                         example, so another bot would be missing from the console
+#   CONSOLE_HEALTH_TIMEOUT_SEC  max wait for the startup check. Default 20
+#   CONSOLE_HEALTH_POLL_SEC  startup check interval. Default 1
+#   LAUNCHCTL, LSOF, CURL  test doubles
 set -e
 PORT=${1:-8787}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,7 +33,7 @@ HEALTH_TRIES=$(awk -v t="$HEALTH_TIMEOUT" -v p="$HEALTH_POLL" 'BEGIN { print int
 
 fail() { echo "  $*" >&2; exit 1; }
 
-# 프로필 디렉터리 확인. 봇 프로필이 없으면 콘솔이 빈 목록으로 뜬다.
+# Without any bot profile the console comes up with an empty list.
 IFS=: read -r -a PROFILE_DIRS <<< "${CONSOLE_PROFILE_DIRS:-$REPO/profiles}"
 PROFILE_ARGS=""
 for dir in "${PROFILE_DIRS[@]}"; do
@@ -45,8 +45,8 @@ done
 
 mkdir -p "$D/logs" "$HOME/Library/LaunchAgents"
 
-# venv 는 이 리포를 editable 로 설치한다. 다른 경로에서 설치된 venv 면
-# 다시 설치한다. 그대로 두면 지워진 작업 트리의 코드를 계속 읽는다.
+# The venv installs this repo as editable. If it was installed from another path,
+# reinstall; otherwise it keeps reading code from a deleted worktree.
 if [ ! -x "$D/venv/bin/slack-cli-agent" ] || [ "$(cat "$D/repo" 2>/dev/null)" != "$REPO" ]; then
   [ -x "$D/venv/bin/python" ] || python3 -m venv "$D/venv"
   "$D/venv/bin/pip" install -q -e "$REPO"
@@ -55,7 +55,7 @@ fi
 
 cat > "$D/run.sh" <<EOF
 #!/bin/bash
-# 웹 콘솔 기동. 슬랙 토큰은 안 쓴다 - 파일만 읽고 쓴다.
+# No Slack token is used; the console only reads and writes files.
 set -e
 export PATH="\$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 exec "$D/venv/bin/slack-cli-agent" web$PROFILE_ARGS "\$@"
@@ -81,7 +81,7 @@ cat > "$PLIST" <<EOF
 </plist>
 EOF
 
-# 이전 콘솔을 먼저 내린 뒤 포트를 본다. 그래도 점유 중이면 다른 프로세스다.
+# If the port is still held after taking down the previous console, it is another process.
 "$LAUNCHCTL" bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 holder=$("$LSOF" -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)
 if [ -n "$holder" ]; then
@@ -90,12 +90,12 @@ fi
 
 "$LAUNCHCTL" bootstrap "gui/$(id -u)" "$PLIST"
 
-# launchctl list 에 이름이 있어도 bind 에 실패하면 재기동만 반복한다. HTTP 로 확인한다.
+# A name in launchctl list does not prove bind succeeded (it restarts in a loop); check over HTTP.
 URL="http://127.0.0.1:$PORT"
 tries=0
 until "$CURL" -fsS -m 2 "$URL/api/health" 2>/dev/null | grep -q '"ok"'; do
   if [ "$tries" -ge "$HEALTH_TRIES" ]; then
-    # 등록을 남겨 두면 bind 실패로 재기동만 반복한다. 내리고 끝낸다.
+# Leaving the registration makes it restart in a loop on bind failure; unload it and stop.
     "$LAUNCHCTL" bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     fail "기동 확인 실패 : $URL/api/health 가 ${HEALTH_TIMEOUT}초 안에 응답하지 않아 등록을 해제했다. 로그 $D/logs/web.err.log"
   fi

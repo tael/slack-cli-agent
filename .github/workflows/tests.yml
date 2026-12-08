@@ -1,10 +1,8 @@
 name: tests
 
-# PR 과 main push 에서 린트, 타입 검사, 시험을 돌린다.
-# 시험 범위는 로그인과 요금 없이 도는 전부다. tests/engine 은 엔진 CLI 를
-# 부르지 않고, tests/integration 은 실제 자식 프로세스와 SQLite 만 쓰며,
-# tests/shadow 는 원본과 맞춘 상수·판정 규칙만 본다.
-# 실제 엔진 CLI 를 부르는 tests/real_cli 만 뺀다. 로그인 상태와 요금에 의존한다.
+# Runs lint, type check and tests on PRs and pushes to main. Scope is everything that
+# runs without login or billing; only tests/real_cli, which calls the real engine
+# CLIs, is excluded.
 on:
   pull_request:
   push:
@@ -19,8 +17,8 @@ concurrency:
 
 jobs:
   unit:
-    # 운영 기준이 macOS(launchd)다 (docs/02-PRD.md). 시험이 plutil 과
-    # /Users/Shared 기본 작업 경로를 그대로 쓰므로 Linux 러너에서는 돌지 않는다.
+# Production is macOS (launchd) (docs/02-PRD.md). The tests use plutil and the
+# /Users/Shared default work path as is, so they do not run on Linux runners.
     runs-on: macos-latest
     timeout-minutes: 15
     strategy:

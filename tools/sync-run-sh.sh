@@ -1,15 +1,15 @@
 #!/bin/bash
-# 이미 있는 봇의 기동 wrapper 를 저장소 템플릿으로 다시 깐다.
+# Re-lays an existing bot's launch wrapper from the repo template.
 #
-#   tools/sync-run-sh.sh <이름> [<이름> ...]
+#   tools/sync-run-sh.sh <name> [<name> ...]
 #
-# new-bot.sh 만 고치면 새로 만드는 봇만 보호된다. 이미 도는 봇들은 옛 판을
-# 그대로 들고 있어, 차단 표식 같은 공통 동작이 그 봇들에는 없다 (sca-y4q).
+# Fixing only new-bot.sh protects only newly created bots; running bots keep the old
+# version and lack shared behavior such as the block marker.
 #
-# 이전 판은 run.sh.bak 으로 남긴다. 봇마다 손으로 고친 것이 있을 수 있어
-# 덮기 전에 대조할 수 있어야 한다. 렌더 결과가 이미 같으면 아무것도 하지 않는다
-# - 두 번째 동기화가 run.sh.bak 을 동기화된 판으로 덮으면 손으로 고친 원본이
-# 사라진다 (코덱스 리뷰).
+# The previous version is kept as run.sh.bak: bots may carry hand edits that must be
+# comparable before overwriting. If the rendered result is already identical, do
+# nothing - a second sync would overwrite run.sh.bak with the synced version and lose
+# the hand-edited original.
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -eq 0 ] && { sed -n '2,12p' "$0"; exit 2; }

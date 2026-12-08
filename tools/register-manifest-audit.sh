@@ -1,9 +1,9 @@
 #!/bin/bash
-# 매니페스트 일일 감사를 launchd 에 등록한다.
+# Registers the daily manifest audit with launchd.
 #
-#   tools/register-manifest-audit.sh [<보내는봇>]
+#   tools/register-manifest-audit.sh [<sending-bot>]
 #
-# 봇 기동과 무관한 별개 작업이다. 봇에 매면 그 봇을 내릴 때 감사도 사라진다.
+# Independent of bot startup: tying it to a bot would remove the audit when that bot is taken down.
 set -e
 BOT="${1:-shinji}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
