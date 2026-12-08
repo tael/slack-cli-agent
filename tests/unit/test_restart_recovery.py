@@ -587,7 +587,9 @@ class Test재기동요청_워커_유예:
             t = threading.Thread(target=worker.run_forever, args=(should_stop,), daemon=True)
             t.start()
             handler.entered_event.wait(timeout=2)
-            time.sleep(0.05)
+            # 요청자면 run_forever 가 턴을 끊고 돌아온다. 고정 대기로는 그 판정이
+            # 끝나기 전에 차감을 읽어 가끔 0 이 나왔다. 요청자가 아니면 시한까지 기다린다.
+            t.join(timeout=1.0)
             discount = worker.restart_requester_discount(1.0)
             worker.shutdown()
             return discount, [j.context.ts for j in queue.pending()]
