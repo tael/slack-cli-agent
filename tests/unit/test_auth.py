@@ -218,33 +218,33 @@ class TestModelFor:
 
 
 class TestEffortFor:
-    def test_ultrathink이_있으면_high로_올린다(self, tmp_path: Path) -> None:
+    def test_프롬프트의_ultrathink로는_올리지_않는다(self, tmp_path: Path) -> None:
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("C1", STRANGER)
-        assert policy.effort_for(principal, "ultrathink 로 봐줘") == "high"
+        assert policy.effort_for(principal) == "medium"
 
     def test_채널값이_소유자_하한보다_낮으면_하한으로_올린다(self, tmp_path: Path) -> None:
         channels = make_channels(tmp_path / "c.json", {"C1": {"effort": "low"}})
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", OWNER)
-        assert policy.effort_for(principal, "그냥 물음") == OWNER_EFFORT_MIN
+        assert policy.effort_for(principal) == OWNER_EFFORT_MIN
 
     def test_일반_사용자는_채널값을_그대로_쓴다(self, tmp_path: Path) -> None:
         channels = make_channels(tmp_path / "c.json", {"C1": {"effort": "low"}})
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", STRANGER)
-        assert policy.effort_for(principal, "그냥 물음") == "low"
+        assert policy.effort_for(principal) == "low"
 
     def test_채널값이_없으면_기본은_medium이다(self, tmp_path: Path) -> None:
         policy = AccessPolicy(make_profile(), make_channels(tmp_path / "c.json", {}))
         principal = policy.principal_for("C1", STRANGER)
-        assert policy.effort_for(principal, "그냥 물음") == "medium"
+        assert policy.effort_for(principal) == "medium"
 
     def test_소유자는_채널값이_이미_하한_이상이면_그대로_쓴다(self, tmp_path: Path) -> None:
         channels = make_channels(tmp_path / "c.json", {"C1": {"effort": "xhigh"}})
         policy = AccessPolicy(make_profile(), channels)
         principal = policy.principal_for("C1", OWNER)
-        assert policy.effort_for(principal, "그냥 물음") == "xhigh"
+        assert policy.effort_for(principal) == "xhigh"
 
 
 class TestAccessExtension:

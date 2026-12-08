@@ -15,6 +15,7 @@ class NoticeKey(StrEnum):
     LATE = "late"
     BUSY = "busy"
     FULL = "full"
+    LONG_TURN = "long_turn"
     JOINED = "joined"
     RESTART = "restart"
     ASK_WHAT = "ask_what"
@@ -44,6 +45,8 @@ DEFAULT_NOTICES: Mapping[NoticeKey, str] = {
     NoticeKey.LATE: "답이 늦었어요. 지금 확인해서 이어서 답할게요.",
     NoticeKey.BUSY: "앞 요청을 처리 중입니다. 끝나면 이어서 답하겠습니다.",
     NoticeKey.FULL: "처리 대기가 한도를 넘었습니다. 잠시 후 다시 멘션해주세요.",
+    # Fixed text on purpose: is_notice() is an exact match, so no elapsed time here.
+    NoticeKey.LONG_TURN: "아직 처리 중입니다. 재기동이 아니고, 끝나면 이 스레드에 답합니다.",
     NoticeKey.JOINED: "이 채널에 등록했습니다. 이제 여기서 답합니다.",
     NoticeKey.RESTART: "지금은 재시작 중이에요. 잠시 후 다시 불러주세요.",
     NoticeKey.ASK_WHAT: "무엇을 확인할까요.",

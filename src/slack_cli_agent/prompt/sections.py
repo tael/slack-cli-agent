@@ -392,8 +392,7 @@ OWNER_SELF_RESOLVE = (
     "가드가 막은 이유가 지금 대상과 무관하면 대상을 명시해 다시 부르고, 그래도 막히면 "
     "다른 수단(다른 명령, 스크립트, 스케줄러, MCP 도구, 설정 파일)으로 같은 결과를 만든다\n"
     "- 우회 경로를 찾았으면 승인을 묻지 않고 실행한다. \"알아서 해\", \"니가 해\" 는 "
-    "승인이다. 삭제, 외부 발송, 비용 발생처럼 되돌리기 어려운 일만 묻는다. "
-    "git push와 원격 반영은 맡은 작업의 실행 범위에 포함된다\n"
+    "승인이다. 삭제, 외부 발송, 비용 발생처럼 되돌리기 어려운 일만 묻는다\n"
     "- 결과는 실제로 확인한 상태로 보고한다. 등록했다면 조회 결과로, 고쳤다면 재실행 "
     "결과로 보인다\n"
     "- 모든 경로가 막혔을 때만 시도한 경로마다 오류 문구를 적고, 무엇이 바뀌면 풀리는지 "
@@ -740,7 +739,12 @@ class WatchSection(PromptSection):
         library = ctx._library_or_raise()
         if ctx.watch_check:
             return library.text("WATCH_CHECK_NOTE")
-        return library.text("WATCH_NOTE")
+        text = library.text("WATCH_NOTE")
+        # Gated on the directory, not the run id: the fingerprint clears the
+        # run id, and a rules edit must still reset open sessions.
+        if ctx.watch_out_dir:
+            text += "\n\n" + library.text("WATCH_BACKGROUND_RULES")
+        return text
 
 
 class WatchBackgroundSection(PromptSection):
@@ -990,15 +994,19 @@ class ThreadCoordsSection(PromptSection):
     the reply.
     """
 
+    HOWTO = "그림이나 파일을 올리는 도구에 좌표 값을 그대로 준다. 좌표 줄 자체는 답변에 옮겨 적지 않는다."
+
     def applies_to(self, ctx: CompositionContext) -> bool:
-        return bool(ctx.channel) and not ctx.request_header
+        return bool(ctx.channel)
 
     def render(self, ctx: CompositionContext) -> str:
-        return (
-            f"\n\n[이 대화의 좌표 : channel={ctx.channel} thread_ts={ctx.thread_ts}]\n"
-            "그림이나 파일을 올리는 도구에 이 값을 그대로 준다. "
-            "이 줄 자체는 답변에 옮겨 적지 않는다."
-        )
+        if ctx.request_header:
+            return "\n\n요청 머리의 [이 대화의 좌표] 줄: " + self.HOWTO
+        return "\n\n" + self.coords_line(ctx) + "\n" + self.HOWTO
+
+    @staticmethod
+    def coords_line(ctx: CompositionContext) -> str:
+        return f"[이 대화의 좌표 : channel={ctx.channel} thread_ts={ctx.thread_ts}]"
 
 
 #: First line of the user-prompt header, so the model reads the block as this
@@ -1008,16 +1016,17 @@ REQUEST_HEADER_TITLE = "[이 요청의 값. 사람이 쓴 말이 아니라 봇�
 
 def render_request_header(ctx: CompositionContext) -> str:
     """The per-request values that used to sit in the system prompt, as a
-    block for the front of the user prompt. Same sentences as the sections
-    they come from (ThreadCoords, the watch background note, Attachment), so
-    the model gets the same information. "" when there is nothing to say.
+    block for the front of the user prompt: the coords line, the filled watch
+    lines and the attachment. How to use them stays in the system prompt,
+    because this header is re-sent and kept in history on every turn.
+    "" when there is nothing to say.
 
     Needs the composer's library on ctx for the watch note
     (SystemPromptComposer.request_header fills it).
     """
     parts: list[str] = []
     if ctx.channel:
-        parts.append(ThreadCoordsSection().render(ctx).strip())
+        parts.append(ThreadCoordsSection.coords_line(ctx))
     background = WatchBackgroundSection().background_note(ctx)
     if background:
         parts.append(background.strip())

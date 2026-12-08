@@ -44,6 +44,22 @@ def test_restart_watch_without_pid_path_uses_own_pid_files(tmp_path: Path) -> No
     assert "- 감시 등록 시각 : " in note
 
 
+def test_restart_watch_naming_one_pid_path_still_gets_the_other(tmp_path: Path) -> None:
+    ingress = tmp_path / "ingress.pid"
+    worker = tmp_path / "worker.pid"
+    ingress.write_text("88097\n")
+    worker.write_text("88091\n")
+
+    note = process_snapshot_note(
+        f"재기동 확인. {ingress} 가 59482 에서, worker.pid 가 59478 에서 바뀌었고 새 pid 가 살아 있으면 성공",
+        lambda pids: {p: "Sun Dec 6 17:58:49 2026 | x" for p in pids if p.startswith("88")},
+        own_pid_files=(worker, ingress),
+    )
+    assert f"- {worker} 현재 값 : 88091" in note
+    assert "- pid 88091 : 실행 중" in note
+    assert note.count(f"- {ingress} 현재 값") == 1
+
+
 def test_own_pid_files_skipped_when_not_a_restart_watch(tmp_path: Path) -> None:
     pid_file = tmp_path / "worker.pid"
     pid_file.write_text("47314\n")

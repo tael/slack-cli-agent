@@ -47,7 +47,7 @@ from slack_cli_agent.guard import pending_ledger as _ledger
 from slack_cli_agent.guard import review_rules as rules
 from slack_cli_agent.guard import vocab
 from slack_cli_agent.guard.hookkit import STOP_HOOK_FEEDBACK_PREFIX, is_human_input, rows_since_human_input
-from slack_cli_agent.guard.plan_start import result_event
+from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 from slack_cli_agent.guard.pretool.plan_gate import intake_view
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -1098,7 +1098,7 @@ class ModelClaimVerifier:
                 [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
                  "--mcp-config", '{"mcpServers":{}}', "--setting-sources", ""],
                 input=prompt, capture_output=True, text=True, timeout=self.timeout,
-                env={**self._env, VERIFY_NESTED_ENV: "1"},
+                env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},
             )
         except Exception as exc:  # noqa: BLE001 - a failed check never blocks
             self.status = "error:" + type(exc).__name__
@@ -1807,7 +1807,7 @@ class PlanCheckJudge:
                  "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
                  "--output-format", "json", "--json-schema", json.dumps(_PLAN_CHECK_SCHEMA)],
                 input=prompt, capture_output=True, text=True, timeout=self.timeout,
-                env={**self._env, VERIFY_NESTED_ENV: "1"},
+                env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},
             )
         except Exception as exc:  # noqa: BLE001 - a failed judge never blocks
             self.status = "error:" + type(exc).__name__
@@ -2000,7 +2000,7 @@ class OutputCheckJudge:
                  "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
                  "--output-format", "json", "--json-schema", json.dumps(_OUTPUT_CHECK_SCHEMA)],
                 input=prompt, capture_output=True, text=True, timeout=self.timeout,
-                env={**self._env, VERIFY_NESTED_ENV: "1"},
+                env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},
             )
         except Exception as exc:  # noqa: BLE001 - a failed judge never blocks
             self.status = "error:" + type(exc).__name__

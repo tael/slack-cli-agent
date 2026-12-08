@@ -1467,9 +1467,7 @@ class Application:
             session_id=None,
             resume=False,
             model=self.access_policy.model_for(principal),
-            # Not the prompt: it carries the source question and thread replies,
-            # and a third party's "ultrathink" would raise the effort.
-            effort=self.access_policy.effort_for(principal, ""),
+            effort=self.access_policy.effort_for(principal),
             workdir=self._profile.work_root,
             tools=tools,
             requirements=self.execution_policy.requirements_for(config=config, tools=tools),
@@ -1528,6 +1526,7 @@ class Application:
             watch_jobs=self.watch_jobs(),
             admin=self._admin_admission(),
             slots=self.concurrency_slots(),
+            notify=self._reply,
         )
         # A marker from before this process started was for the restart
         # that produced it; following it again would loop.
@@ -1746,6 +1745,7 @@ class Application:
                 # failed jobs get resurrected via re-registration; capping attempts
                 # keeps a permanently-failing request from reviving on every redelivery
                 job_max_attempts=self._settings.job_max_attempts,
+                busy_notice_cooldown_sec=self._settings.busy_notice_cooldown_sec,
                 assistant=AssistantPanel(
                     client=self._client,
                     reply=self._reply,

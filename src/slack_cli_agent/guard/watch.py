@@ -25,6 +25,10 @@ log = logging.getLogger(__name__)
 # Internal markers the model returns with its check result; never shown to the user.
 WATCH_DONE_TAG = "[[WATCH_DONE]]"
 WATCH_STILL_TAG = "[[WATCH_STILL]]"
+# The check turn could not look up a condition with its own tools (a denied
+# command, a denied file). Distinct from STILL: nothing was learned about the
+# work, so a progress report would claim a state nobody verified.
+WATCH_UNVERIFIABLE_TAG = "[[WATCH_UNVERIFIABLE]]"
 # The model's own verdict that a completion report it's about to write has
 # already been said in the thread by the time the check ran. Never shown to
 # the user either.

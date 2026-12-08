@@ -745,7 +745,7 @@ class RequestPipeline:
 
         principal = self._access.principal_for(ctx.channel, ctx.user, ctx.ts)
         model = self._access.model_for(principal)
-        effort = self._access.effort_for(principal, ctx.text)
+        effort = self._access.effort_for(principal)
 
         config = self._channels.get(ctx.channel)
         light_turn = self._light_workdir_for(config, principal)

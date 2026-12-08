@@ -60,7 +60,7 @@ class FakeAccessPolicy:
     def model_for(self, principal: Principal) -> str:
         return "model-owner" if principal.trust is TrustLevel.OWNER else "model-general"
 
-    def effort_for(self, principal: Principal, prompt: str) -> str:
+    def effort_for(self, principal: Principal) -> str:
         return "medium"
 
     def is_full_authority(self, principal: Principal) -> bool:

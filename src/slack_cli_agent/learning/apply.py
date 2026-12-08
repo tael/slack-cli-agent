@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ..prompt.knowledge import LEARNED_PREAMBLE_FIX, LEARNED_PREAMBLE_TAIL
 from .proposal import LearningProposal
 
 STAMP_TEMPLATE = "<!-- learn:{day} -->"
@@ -61,8 +62,8 @@ class LearningApplier:
         if SECTION_HEADING not in text:
             text += (
                 f"\n\n{SECTION_HEADING}\n\n"
-                f"{self._bot_name}가 대화에서 확인한 것을 날짜와 함께 쌓는다.\n"
-                "틀린 것이 보이면 그 줄을 지우면 된다.\n"
+                f"{self._bot_name}{LEARNED_PREAMBLE_TAIL}\n"
+                f"{LEARNED_PREAMBLE_FIX}\n"
             )
         stamp = STAMP_TEMPLATE.format(day=day)
         lines = []

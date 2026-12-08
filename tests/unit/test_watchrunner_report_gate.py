@@ -300,7 +300,7 @@ class Test조립:
         assert "재무" not in 보낸요청[0].prompt
         assert all("재무" not in p for p in 받은프롬프트)
 
-    def test_기보고_판정턴은_도구를_막고_effort를_조건으로_정한다(self, tmp_path, monkeypatch) -> None:
+    def test_기보고_판정턴은_도구를_막는다(self, tmp_path, monkeypatch) -> None:
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.engine.runner import EngineRunner
@@ -309,12 +309,6 @@ class Test조립:
         from tests.unit.test_application import FakeSlackClient, write_profile
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        effort입력: list[str] = []
-        원래 = app.access_policy.effort_for
-        monkeypatch.setattr(
-            app.access_policy, "effort_for",
-            lambda principal, prompt: effort입력.append(prompt) or 원래(principal, prompt),
-        )
         보낸요청: list = []
         monkeypatch.setattr(EngineRunner, "run", lambda self, engine, request: 보낸요청.append(request))
 
@@ -325,7 +319,6 @@ class Test조립:
 
         assert 보낸요청[0].tools.access is ToolAccess.FORBIDDEN
         assert "ultrathink" in 보낸요청[0].prompt
-        assert effort입력 == ["배포 확인"]
 
     def test_감시_체커에_기보고_판정이_연결된다(self, tmp_path) -> None:
         from slack_cli_agent.core.application import Application

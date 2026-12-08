@@ -391,6 +391,12 @@ def _log_decision(
     base = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or "")}
     blocker = next((f.name for f in decision.findings), None) if decision.action == "block" else None
     spent = {"spent": budget.spent, "by_rule": dict(budget.by_rule)}
+    if decision.findings:
+        # A turn with no line here had no finding; an empty "names" is a defect.
+        _log_verify(state_dir, {
+            **base, "decision": decision.action, "names": [f.name for f in decision.findings],
+            "block_count": budget.spent, "decide_sec": elapsed,
+        }, name="finish-hook-blocks.jsonl")
     verify_ran = verifier is not None and turn.has_transcript and needs_verification(turn.answer)
     if blocker is not None and not verify_ran:
         _log_verify(state_dir, {

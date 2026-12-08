@@ -8,6 +8,7 @@ based on the response.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import time
@@ -26,6 +27,7 @@ from ..guard.watch import (
     WATCH_DONE_TAG,
     WATCH_STILL_TAG,
     WATCH_SUPERSEDED_TAG,
+    WATCH_UNVERIFIABLE_TAG,
     format_watch_time,
 )
 from ..observability.audit import (
@@ -234,17 +236,24 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
     return (
         "다음 백그라운드 작업이 끝났는지 지금 확인해라. 조회만 하고 새로 시키지 않는다.\n\n"
         f"지켜보는 작업 : {description}\n\n"
-        "아직 끝나지 않았으면 다른 말 없이 답변 끝에 " + WATCH_STILL_TAG + " 만 붙여라.\n"
+        "조건을 이번 턴 도구로 조회해 봤고 아직 충족되지 않았을 때만 다른 말 없이 답변 끝에 "
+        + WATCH_STILL_TAG + " 만 붙여라.\n"
+        "조건을 이번 턴 도구로 조회할 수 없으면(명령 실행 거부, 파일 접근 거부 등) "
+        + WATCH_STILL_TAG + " 를 쓰지 말고, 어느 조건을 왜 조회하지 못했는지 한두 줄로 쓰고 "
+        "맨 끝에 " + WATCH_UNVERIFIABLE_TAG + " 를 붙여라.\n"
         "성공이든 실패든 끝났으면, 그 결과를 알리는 완료 보고 문구를 평소 답변 형식으로 쓰고 "
         "맨 끝에 " + WATCH_DONE_TAG + " 를 붙여라.\n"
         + REPORT_FORMAT + "\n\n"
         "완료 판정 기준\n"
-        "- 위에 적힌 조건을 하나씩 이번 턴에 직접 조회한 결과로 확인한다. 하나라도 확인하지 "
-        "못했으면 끝나지 않은 것이다\n"
+        "- 위에 적힌 조건을 하나씩 이번 턴에 직접 조회한 결과로 확인한다. 조회는 됐지만 조건이 "
+        "아직 충족되지 않았을 때만 끝나지 않은 것이다. 조회 자체를 못 한 조건은 끝나지 않았다고 "
+        "추정하지 않는다\n"
         "- 재기동을 지켜보는 경우 새 프로세스가 실제로 떠 있는지와 이전 프로세스가 "
         "종료됐는지를 프로세스 목록으로 확인한다. 아래에 '프로세스 조회' 절이 있으면 "
         "그 값이 프로세스 목록이다. pid 파일이나 요청 파일 상태만으로 "
         "재기동 완료라고 쓰지 않는다\n"
+        "- 확인할 pid 가 '프로세스 조회' 절에 없으면 사유에 'pid <번호> 가 프로세스 조회 절에 "
+        "없다' 고 그대로 적는다. 도구가 막혔다고 쓰지 않는다\n"
         "- 보고에는 조건마다 확인한 값을 적는다. 확인하지 않은 범위를 완료라고 쓰지 않는다"
     )
 
@@ -303,6 +312,9 @@ class WatchJobChecker:
         run_reported_check: Callable[[WatchJob, str], EngineResponse] | None = None,
         # None skips the deleted-question check and posts as before.
         origin_alive: OriginAliveChecker | None = None,
+        # (channel, ts) -> URL, "" when unknown. None leaves the target line as
+        # plain text.
+        permalink: Callable[[str, str], str] | None = None,
         # None turns the failed-watch follow-up off.
         job_queue: FollowupQueuePort | None = None,
         owner_user_id: str = "",
@@ -323,6 +335,7 @@ class WatchJobChecker:
         self._run_supersede_check = run_supersede_check
         self._run_reported_check = run_reported_check
         self._origin_alive = origin_alive
+        self._permalink = permalink
         self._now = now
 
     def check_once(self) -> None:
@@ -466,6 +479,10 @@ class WatchJobChecker:
             self._finish(job, response.body, checked_at=now, response=response)
             return
 
+        if response.ok and WATCH_UNVERIFIABLE_TAG in response.body:
+            self._give_up_unverifiable(job, now, response.body)
+            return
+
         # The body and the condition can carry Slack conversations or file
         # contents, so neither goes into the log. The two failures get separate
         # wording because they need different fixes.
@@ -484,6 +501,20 @@ class WatchJobChecker:
         if response.ok and WATCH_STILL_TAG in response.body:
             self._report_progress(job, now, response.body)
 
+    def _give_up_unverifiable(self, job: WatchJob, now: float, body: str) -> None:
+        """Stops a watch whose condition the check turn cannot look up. Another
+        round would hit the same denial, and a progress note would state a
+        status nobody verified. Same close-out as the expired path."""
+        log.warning("감시 확인 불가로 멈춘다 : 작업 %d, 확인 %d회", job.id, job.checks)
+        if self._notify_owner is not None:
+            self._notify_owner(_unverifiable_report(job, _strip_tags(body), self._target_line(job)))
+        self._queue.mark_done(job.id)
+        self._settle_mark(job, failed=True)
+        self._record(
+            WATCH_ABANDONED_KIND, job, age_sec=now - job.created_at,
+            reason=GiveUpReason.UNVERIFIABLE.value,
+        )
+
     def _report_progress(self, job: WatchJob, now: float, still_body: str = "") -> None:
         """Posts one interim "still running" note once the promised next-check
         time has passed, so the thread is not left silent. The job stays open;
@@ -500,10 +531,31 @@ class WatchJobChecker:
         )
         next_at = now + gap
         last = job.reports_sent + 1 >= self._settings.watch_progress_max_reports
-        body = _progress_report(_unmet_line(still_body), format_watch_time(next_at, now), last=last)
+        body = _progress_report(
+            _unmet_line(still_body), format_watch_time(next_at, now), last=last,
+            target=self._target_line(job),
+        )
         if not self._post_report(job.id, job.channel, job.thread_ts, body):
             return
         self._queue.mark_progress_reported(job.id, next_at)
+
+    def _target_line(self, job: WatchJob) -> str:
+        """"대상" line naming the watch by its registration time, linked to the
+        registering message when a permalink is available. Never the condition.
+        """
+        now = self._now()
+        at = job.created_at
+        if job.msg_ts:
+            with contextlib.suppress(ValueError):
+                at = float(job.msg_ts)
+        label = f"{format_watch_time(at, now)} 에 등록한 감시"
+        link = ""
+        if self._permalink is not None and job.msg_ts:
+            try:
+                link = self._permalink(job.channel, job.msg_ts) or ""
+            except Exception as exc:  # noqa: BLE001 - the link is optional; the time still identifies the watch
+                log.warning("감시 등록 메시지 링크 조회 실패 : 작업 %d, %s", job.id, exc)
+        return f"대상 : [{label}]({link})" if link else f"대상 : {label}"
 
     def _settle_mark(self, job: WatchJob, *, failed: bool) -> None:
         """Applies the final mark. The watch mark comes off inside that call —
@@ -546,7 +598,7 @@ class WatchJobChecker:
         # A reply that is nothing but the done tag leaves an empty body, and an
         # empty body posts nothing at all. The job is marked done either way, so
         # without this the watch just disappears from the thread.
-        body = _strip_tags(raw_body) or _bare_done_report(outcome)
+        body = _strip_tags(raw_body) or _bare_done_report(outcome, self._target_line(job))
 
         if checked_at is not None and self._superseded(job, body, checked_at):
             self._queue.mark_done(job.id)
@@ -774,7 +826,7 @@ def _strip_tags(raw_body: str) -> str:
     branch is the only caller.
     """
     body = raw_body
-    for tag in (WATCH_DONE_TAG, WATCH_STILL_TAG):
+    for tag in (WATCH_DONE_TAG, WATCH_STILL_TAG, WATCH_UNVERIFIABLE_TAG):
         body = body.replace(tag, "")
     return body.strip()
 
@@ -793,10 +845,15 @@ def _unmet_line(still_body: str) -> str:
     return ""
 
 
-def _progress_report(unmet: str, next_shown: str, *, last: bool = False) -> str:
+def _progress_report(
+    unmet: str, next_shown: str, *, last: bool = False, target: str = ""
+) -> str:
     """Omits job.condition for the same reason as _bare_done_report: it can
-    carry pulled-in thread or file content. The thread says what is watched."""
+    carry pulled-in thread or file content. `target` points at the message that
+    registered the watch instead, so several watches in one thread stay apart."""
     text = "진행 중입니다. 지켜보던 작업이 약속한 확인 시각까지 끝나지 않았습니다."
+    if target:
+        text += f"\n{target}"
     if unmet:
         text += f"\n미충족 : {unmet}"
     if last:
@@ -804,11 +861,11 @@ def _progress_report(unmet: str, next_shown: str, *, last: bool = False) -> str:
     return text + f"\n다음 확인은 {next_shown} 입니다."
 
 
-def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
+def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN, target: str = "") -> str:
     """Deliberately omits job.condition. The condition can carry content pulled
     from a linked thread or a file, and this goes to a channel thread — unlike
-    the give-up report, which goes to the owner alone. The thread itself says
-    what was being watched.
+    the give-up report, which goes to the owner alone. `target` points at the
+    registering message so the watch can still be told apart.
 
     A failed exit with an empty report would otherwise read as success.
     """
@@ -817,6 +874,8 @@ def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
         if outcome is WatchOutcome.FAILED
         else "*지켜보던 작업이 끝났습니다*"
     )
+    if target:
+        머리 += f"\n{target}"
     return (
         f"{머리}\n\n"
         "확인 응답에 내용이 없어 결과를 옮기지 못했습니다. 직접 확인이 필요합니다."
@@ -829,6 +888,7 @@ class GiveUpReason(StrEnum):
 
     MAX_CHECKS = "max_checks"
     MAX_AGE = "max_age"
+    UNVERIFIABLE = "unverifiable"
 
 
 def _give_up_reason(job: WatchJob, max_checks: int) -> GiveUpReason:
@@ -850,6 +910,25 @@ def _elapsed_text(age_sec: float) -> str:
     if age_sec >= 60:
         return f"{int(age_sec // 60)}분"
     return f"{int(age_sec)}초"
+
+
+_UNVERIFIABLE_REASON_MAX = 400
+
+
+def _unverifiable_report(job: WatchJob, reason_text: str, target: str) -> str:
+    """Owner-only, so the check turn's own reason line may be quoted."""
+    사유 = reason_text[:_UNVERIFIABLE_REASON_MAX] or "확인 턴이 사유를 적지 않았습니다."
+    return (
+        # The cause is in 사유 below; the title must not name one. A fixed
+        # "tool could not look it up" was wrong when the value was simply
+        # missing from the runner's process section.
+        "*확인 턴이 판정하지 못해 멈춘 감시 건이 있습니다*\n\n"
+        f"- {target}\n"
+        f"- 채널 : {job.channel}\n"
+        f"- 확인 횟수 : {job.checks}회\n"
+        f"- 사유 : {사유}\n\n"
+        "감시를 여기서 멈춥니다. 직접 확인이 필요합니다."
+    )
 
 
 def _give_up_report(job: WatchJob, reason: GiveUpReason, max_checks: int, age_sec: float) -> str:

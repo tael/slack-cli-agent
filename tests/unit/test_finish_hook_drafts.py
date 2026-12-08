@@ -77,3 +77,52 @@ def test_state_counts_each_blocking_rule_and_keeps_its_repeat_filters():
     assert first["spent"] == 1 and first["by_rule"] == {"gave_up": 1} and first["plan_keys"] == []
     assert second["spent"] == 2 and second["by_rule"] == {"gave_up": 1, "verify": 1}
     assert second["flagged"] == ["근거 없는 문장"] and len(second["drafts"]) == 2
+
+
+class Test차단판정이름기록:
+    """어느 판정이 턴을 되돌렸는지 `finish-hook-blocks.jsonl` 에 남는다.
+
+    audit 에는 건수(`finish_review_blocks`)만 있어서 지연 조사가 대상을 고를 수
+    없었다. 줄이 없는 턴은 어떤 판정도 지적하지 않은 턴이고, `names` 가 빈 줄이
+    나오면 그것이 결함이다.
+    """
+
+    @staticmethod
+    def _run(monkeypatch, tmp_path, decision):
+        import io
+        import json
+
+        monkeypatch.setenv("SCA_FINISH_VERIFY", "0")
+        monkeypatch.setenv("FINISH_HOOK_STATE_DIR", str(tmp_path))
+        monkeypatch.setattr(finish_hook, "settle", lambda *a, **k: decision)
+        payload = {"session_id": "s-blk", "transcript_path": "", "last_assistant_message": "답"}
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+        finish_hook.main(["x"])
+        path = tmp_path / "finish-hook-blocks.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines() if row.strip()]
+
+    def test_차단한_판정_이름이_남는다(self, monkeypatch, tmp_path) -> None:
+        from slack_cli_agent.guard.finish_review import Finding, StopDecision
+
+        rows = self._run(monkeypatch, tmp_path, StopDecision(
+            action="block", findings=(Finding("left_pending", "x", "g"), Finding("verify", "y", "g")),
+        ))
+        assert [r["names"] for r in rows] == [["left_pending", "verify"]]
+        assert rows[0]["decision"] == "block"
+
+    def test_되돌리지_못해_내보낸_턴도_남는다(self, monkeypatch, tmp_path) -> None:
+        """release 는 지적이 있었는데 예산이 없어 그대로 내보낸 것이라, 기록이
+        없으면 그 판정이 무엇을 늦췄는지 영영 안 보인다."""
+        from slack_cli_agent.guard.finish_review import Finding, StopDecision
+
+        rows = self._run(monkeypatch, tmp_path, StopDecision(
+            action="release", findings=(Finding("gave_up", "x", "g"),)))
+        assert [r["names"] for r in rows] == [["gave_up"]]
+        assert rows[0]["decision"] == "release"
+
+    def test_지적이_없으면_줄이_안_생긴다(self, monkeypatch, tmp_path) -> None:
+        from slack_cli_agent.guard.finish_review import StopDecision
+
+        assert self._run(monkeypatch, tmp_path, StopDecision(action="allow")) == []

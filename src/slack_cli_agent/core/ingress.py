@@ -112,7 +112,12 @@ class IngressService:
         # (channel, user, text) for a refused DM when dm_reply is off: the
         # attempt is only recorded, for the daily DM report. None drops it.
         dm_attempt: Callable[[str, str, str], None] | None = None,
+        # Minimum seconds between BUSY notices in one thread; 0 posts every time.
+        busy_notice_cooldown_sec: float = 300,
     ) -> None:
+        self._busy_cooldown = busy_notice_cooldown_sec
+        self._busy_posted: dict[tuple[str, str], float] = {}
+        self._busy_lock = threading.Lock()
         self._listener = listener
         self._access = access
         self._strip_self_mention = strip_self_mention
@@ -375,8 +380,27 @@ class IngressService:
         """
         if self._queue.blocked_on_thread(ctx.thread_ts, ctx.ts):
             self._reactions.mark_waiting(ctx.channel, ctx.ts)
+            self._post_busy_notice(ctx)
         else:
             self._reactions.mark_processing(ctx.channel, ctx.ts)
+
+    _BUSY_TRACKED_MAX = 512
+
+    def _post_busy_notice(self, ctx: RequestContext) -> None:
+        key = (ctx.channel, ctx.thread_ts)
+        now = self._clock()
+        with self._busy_lock:
+            last = self._busy_posted.get(key)
+            if last is not None and now - last < self._busy_cooldown:
+                return
+            self._busy_posted.pop(key, None)
+            self._busy_posted[key] = now
+            while len(self._busy_posted) > self._BUSY_TRACKED_MAX:
+                del self._busy_posted[next(iter(self._busy_posted))]
+        try:
+            self._reply(ctx.channel, ctx.thread_ts, self._notices.render(NoticeKey.BUSY))
+        except Exception:
+            log.warning("대기 안내 게시 실패: channel=%s thread=%s", ctx.channel, ctx.thread_ts, exc_info=True)
 
     def _merge_attachments(
         self, ctx: RequestContext, event: Mapping[str, Any]

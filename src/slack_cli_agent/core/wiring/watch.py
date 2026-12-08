@@ -26,6 +26,7 @@ from ...reliability.watchrunner import (
     watch_supersede_prompt,
 )
 from ...slack.origin_alive import SlackOriginAliveChecker
+from ...slack.review_ports import SlackPermalinks
 from ...slack.thread_activity import SlackThreadActivity
 from ..channel_kind import is_direct_message_channel
 from ..periodic import PeriodicRunner
@@ -98,6 +99,8 @@ class WatchWiring:
             # A question deleted between registration and report would leave
             # the report in a thread that is no longer the asker's.
             origin_alive=SlackOriginAliveChecker(app._client),
+            # Reports point at the registering message, not the condition text.
+            permalink=SlackPermalinks(app._client).permalink,
             # A failed watch of the owner queues one follow-up work turn here.
             job_queue=app.queue(),
             owner_user_id=app._profile.owner_user_id,
@@ -172,7 +175,7 @@ class WatchWiring:
             session_id=None,
             resume=False,
             model=app.access_policy.model_for(principal),
-            effort=app.access_policy.effort_for(principal, prompt),
+            effort=app.access_policy.effort_for(principal),
             workdir=workdir,
             # readonly: the check only looks. Owner extras and Skill would let
             # this turn start new work, which `watch_check_prompt` forbids.
@@ -253,7 +256,7 @@ class WatchWiring:
             model=app.access_policy.model_for(principal),
             # The condition, not the prompt: the prompt carries thread text,
             # and a participant's "ultrathink" would raise the effort.
-            effort=app.access_policy.effort_for(principal, job.condition),
+            effort=app.access_policy.effort_for(principal),
             workdir=workdir,
             tools=no_tools,
             requirements=app.execution_policy.requirements_for(

@@ -173,6 +173,13 @@ class RuntimeSettings:
     # Stall detection fires at 3x the heartbeat interval.
     heartbeat_interval_sec: float = 5
     heartbeat_stale_sec: float = 15
+    #: 턴 경과가 이 값(초)을 넘으면 스레드에 "처리 중" 안내를 처음 게시한다.
+    #: 0 이면 끈다.
+    long_turn_notice_sec: float = 150
+    #: 첫 안내 이후 이 간격(초)마다 다시 게시한다. 0 이면 1회만.
+    long_turn_notice_repeat_sec: float = 300
+    #: 같은 스레드에 "앞 요청 처리 중" 안내를 다시 게시하기까지의 최소 간격(초).
+    busy_notice_cooldown_sec: float = 300
     #: How often a running worker sweeps for jobs a crashed worker left behind.
     #: Above heartbeat_stale_sec, so a worker that is merely slow to beat once
     #: isn't treated as dead.

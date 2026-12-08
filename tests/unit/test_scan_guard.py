@@ -38,13 +38,24 @@ class TestScanGuard:
         assert "699.6" not in hook_out["permissionDecisionReason"]
         assert len(log_path.read_text(encoding="utf-8").strip().splitlines()) == 1
 
-    def test_find_루트_전체_스캔은_prune_재작성되고_로그가_한_줄_남는다(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "find / -iname 'channels.json'",
+            "find /System/Volumes/Data -name x",
+            "find /Users -name x",
+            f"find {scan_guard.HOME} -name x",
+            "sudo find / -name x",
+            "bash -c \"find / -name x\"",
+        ],
+    )
+    def test_find_디스크_홈_전체_스캔은_재작성_없이_거부한다(self, tmp_path: Path, command: str) -> None:
         log_path = tmp_path / hookkit.GUARD_LOG_FILE
         payload = {
             "tool_name": "Bash",
             "session_id": "sg-1",
             "cwd": "/tmp",
-            "tool_input": {"command": "find / -iname 'channels.json'"},
+            "tool_input": {"command": command},
         }
         result, proc = run_hook(
             scan_guard.HOOK_SCRIPT, payload, {"SCA_STATE_DIR": str(tmp_path)}
@@ -52,14 +63,31 @@ class TestScanGuard:
         assert proc.returncode == 0
         assert result is not None
         hook_out = result["hookSpecificOutput"]
-        # 거부가 아니라 -prune 재작성으로 그대로 실행되는 경로다
-        denied = hook_out.get("permissionDecision") == "deny"
-        rewritten = "updatedInput" in hook_out
-        assert denied or rewritten
-        if rewritten:
-            assert "/" in hook_out["updatedInput"]["command"] or "-prune" in hook_out["updatedInput"]["command"]
-        assert log_path.exists()
+        assert hook_out["permissionDecision"] == "deny"
+        assert "updatedInput" not in hook_out
         assert len(log_path.read_text(encoding="utf-8").strip().splitlines()) == 1
+
+    def test_find_루트_거부_사유에_금지_문구가_들어간다(self, tmp_path: Path) -> None:
+        payload = {
+            "tool_name": "Bash",
+            "session_id": "sg-1b",
+            "cwd": "/tmp",
+            "tool_input": {"command": "find / -name x"},
+        }
+        result, _ = run_hook(scan_guard.HOOK_SCRIPT, payload, {"SCA_STATE_DIR": str(tmp_path)})
+        assert result is not None
+        assert "전체 find 는 금지다" in result["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_find_허용_maxdepth_이하는_통과한다(self, tmp_path: Path) -> None:
+        payload = {
+            "tool_name": "Bash",
+            "session_id": "sg-1c",
+            "cwd": "/tmp",
+            "tool_input": {"command": "find / -maxdepth 2 -name x"},
+        }
+        result, proc = run_hook(scan_guard.HOOK_SCRIPT, payload, {"SCA_STATE_DIR": str(tmp_path)})
+        assert proc.returncode == 0
+        assert result is None
 
     def test_보호경로가_없는_find는_통과한다(self, tmp_path: Path) -> None:
         log_path = tmp_path / hookkit.GUARD_LOG_FILE
@@ -77,53 +105,34 @@ class TestScanGuard:
         assert not log_path.exists()
 
 
-_PRUNED = "-prune"
-
-
 @pytest.mark.parametrize(
-    ("segment", "cwd", "expected"),
+    ("segment", "cwd", "denied"),
     [
-        ("find / -name x", "/tmp", ("rewrite", ["find / '('", _PRUNED, "-print"])),
+        ("find / -name x", "/tmp", "전체 find 는 금지다"),
         ("find / -maxdepth 2 -name x", "/tmp", None),
-        ("find / -maxdepth 3 -name x", "/tmp", ("rewrite", [_PRUNED])),
+        ("find / -maxdepth 3 -name x", "/tmp", "전체 find 는 금지다"),
         ("find /Users -maxdepth 1 -name x", "/tmp", None),
-        ("find /Users -name x", "/tmp", ("rewrite", ["find /Users '('", _PRUNED])),
-        (f"find {scan_guard.HOME} -name x", "/tmp", ("rewrite", [_PRUNED])),
-        (f"find {scan_guard.HOME}/Library/Messages -name x", "/tmp", ("deny", "~/Library")),
+        ("find /Users -name x", "/tmp", "전체 find 는 금지다"),
+        (f"find {scan_guard.HOME} -name x", "/tmp", "전체 find 는 금지다"),
+        (f"find {scan_guard.HOME}/Library/Messages -name x", "/tmp", "~/Library"),
         (f"find {scan_guard.HOME}/Library/Logs -name x", "/tmp", None),
         ("find /tmp -name x", "/tmp", None),
-        ("find . -name x", "/", ("rewrite", ["find / '('", _PRUNED])),
+        ("find . -name x", "/", "전체 find 는 금지다"),
         ("find . -name x", "/tmp", None),
         ("find . -name x", None, None),
-        ("sudo find / -name x", "/tmp", ("deny", "감싼")),
-        ("xargs find / -name x", "/tmp", ("deny", "감싼")),
-        ("find / -name x -delete", "/tmp", ("deny", "후위 순회")),
-        ("find -d / -name x", "/tmp", ("deny", "후위 순회")),
-        ("find / -depth -name x", "/tmp", ("deny", "후위 순회")),
-        ("find / -name x -exec ls {} ;", "/tmp", ("rewrite", [_PRUNED, "-exec"])),
-        ("timeout 5 find / -name x", "/tmp", ("rewrite", ["timeout 5 find / '('"])),
+        ("find / -name x -delete", "/tmp", "전체 find 는 금지다"),
+        ("find / -name x -exec ls {} ;", "/tmp", "전체 find 는 금지다"),
+        ("timeout 5 find / -name x", "/tmp", "전체 find 는 금지다"),
         ("ls /", "/tmp", None),
     ],
 )
-def test_rewrite_find_사례(segment: str, cwd: str | None, expected: tuple[str, object] | None) -> None:
-    result = scan_guard.rewrite_find(segment, cwd)
-    if expected is None:
+def test_check_find_사례(segment: str, cwd: str | None, denied: str | None) -> None:
+    result = scan_guard.check_find(segment, cwd)
+    if denied is None:
         assert result is None
         return
     assert result is not None
-    kind, detail = expected
-    if kind == "deny":
-        assert result[0] == "DENY"
-        assert isinstance(detail, str) and detail in str(result[1])
-        return
-    new_command, excluded = result
-    assert new_command != "DENY"
-    assert isinstance(detail, list)
-    for piece in detail:
-        assert piece in new_command, (piece, new_command)
-    assert f"{scan_guard.HOME}/Library" in excluded
-    if "-exec" in segment:
-        assert not new_command.endswith("-print")
+    assert denied in result
 
 
 def _bash(command: str, cwd: str = "/tmp") -> dict[str, Any]:
@@ -151,13 +160,13 @@ def test_실행하지_않는_글자는_훑기가_아니다(command: str) -> None
 def test_셸이_실행하는_heredoc_본문은_본다() -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash("bash <<'EOF'\nfind / -name x\nEOF"))
     assert result is not None
-    assert _PRUNED in result["hookSpecificOutput"]["updatedInput"]["command"]
+    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_cd_뒤의_find_점은_cd_한_경로를_훑는다() -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash("cd / && find . -name x"))
     assert result is not None
-    assert "find / '('" in result["hookSpecificOutput"]["updatedInput"]["command"]
+    assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_cd_뒤의_재귀_grep_점은_cd_한_경로로_판정한다() -> None:

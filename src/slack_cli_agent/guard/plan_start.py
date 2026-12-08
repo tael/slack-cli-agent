@@ -53,6 +53,10 @@ PLAN_GATE_ENV = "PLAN_GATE"
 PLAN_NESTED_ENV = "SCA_PLAN_NESTED"
 #: Set inside the finish-review verify claude (finish_review.VERIFY_NESTED_ENV).
 VERIFY_NESTED_ENV = "SCA_VERIFY_NESTED"
+#: For a one-shot `claude -p` judge. Each runs once per session, so the CLI's
+#: default 1-hour cache write (billed at twice the input rate) is never read
+#: back, and the auto-memory index of the work directory is not its input.
+ONE_SHOT_JUDGE_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 #: Set by the pipeline when this turn's tool list has Agent or Task.
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 PLAN_MODEL_ENV = "SCA_PLAN_MODEL"
@@ -773,7 +777,8 @@ def _call_claude(
         "--output-format", "json", "--json-schema", json.dumps(json_schema),
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            stderr=subprocess.PIPE, text=True, start_new_session=True,
+                            env={**os.environ, **ONE_SHOT_JUDGE_ENV})
     try:
         out, err = proc.communicate(input=prompt, timeout=timeout)
     except subprocess.TimeoutExpired:

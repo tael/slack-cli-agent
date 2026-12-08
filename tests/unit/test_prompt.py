@@ -69,6 +69,7 @@ def prompts_dir(tmp_path: Path) -> Path:
         "watch_note": "지켜보기 안내",
         "watch_check_note": "확인만 하는 안내",
         "watch_background_note": "결과 파일 <<WATCH_RUN_ID>> 안내",
+        "watch_background_rules": "결과 파일 규칙",
         "chat_guide_normal": "보통 채널 안내",
     }.items():
         write(d / f"{name}.md", body)
@@ -403,6 +404,7 @@ class TestPromptLibraryDefaultsFallback:
             "WATCH_NOTE",
             "WATCH_CHECK_NOTE",
             "WATCH_BACKGROUND_NOTE",
+            "WATCH_BACKGROUND_RULES",
             "CHAT_GUIDE_ACTIVE",
             "CHAT_GUIDE_NORMAL",
             "CHAT_GUIDE_QUIET",

@@ -83,6 +83,7 @@ class Test예산을_넘으면_선택_지식부터_뺀다:
         본문 = 조립(tmp_path, library, 예산=4000)
         assert "지금 싣지 않은 주제별 지식" in 본문
         assert BUDGET_OMITTED_HEADER in 본문
+        assert 본문.count("파일을 직접 읽는다") == 1
 
     def test_페르소나는_예산_때문에_빠지지_않는다(self, tmp_path: Path, 지식폴더: Path, library) -> None:
         """정체성과 안전 지침은 자르지 않는다. 그것까지 넘으면 구성 오류이지

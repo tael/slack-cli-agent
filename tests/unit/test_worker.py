@@ -1165,6 +1165,98 @@ class TestRunOnceSilentReason:
         assert ("add", "C1", "1.1", "zipper_mouth_face") not in client.calls
 
 
+class Test긴턴_진행_안내:
+    """Drives _heartbeat_loop with a fake clock and sleep, so nothing really waits."""
+
+    def _돌린다(self, database, *, 비트: int, notify, **설정):
+        from types import SimpleNamespace
+
+        clock = [1000.0]
+        stop = threading.Event()
+        beats = [0]
+
+        def sleep(sec: float) -> None:
+            clock[0] += sec
+            beats[0] += 1
+            if beats[0] >= 비트:
+                stop.set()
+
+        settings = RuntimeSettings(heartbeat_interval_sec=5, **설정)
+        worker, _queue, _client = make_worker(
+            database=database, settings=settings, sleep=sleep, now=lambda: clock[0]
+        )
+        worker._notify = notify
+        worker._queue = SimpleNamespace(heartbeat=lambda job_id, lease: None)
+        worker._started_at[7] = 1000.0
+        # The loop checks stop_event only after sleeping, so the last sleep ends it.
+        worker._heartbeat_loop(7, "lease", stop, "C9", "9.9")
+        return worker
+
+    @staticmethod
+    def _기다린다(sent: list, 개수: int) -> None:
+        deadline = time.time() + 2
+        while len(sent) < 개수 and time.time() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.05)
+
+    def test_임계를_넘으면_한_번_보내고_반복_간격마다_다시_보낸다(self, database) -> None:
+        from slack_cli_agent.observability.notices import NoticeCatalog
+
+        sent: list[tuple[str, str, str]] = []
+        self._돌린다(
+            database, 비트=100, notify=lambda c, t, x: sent.append((c, t, x)),
+            long_turn_notice_sec=150, long_turn_notice_repeat_sec=300,
+        )
+        self._기다린다(sent, 2)
+
+        assert len(sent) == 2
+        assert all(c == "C9" and t == "9.9" for c, t, _ in sent)
+        assert NoticeCatalog().is_notice(sent[0][2])
+
+    def test_임계_미만이면_안_보낸다(self, database) -> None:
+        sent: list[tuple[str, str, str]] = []
+        self._돌린다(
+            database, 비트=20, notify=lambda c, t, x: sent.append((c, t, x)),
+            long_turn_notice_sec=150, long_turn_notice_repeat_sec=300,
+        )
+        self._기다린다(sent, 1)
+
+        assert sent == []
+
+    def test_반복_간격이_0이면_한_번만_보낸다(self, database) -> None:
+        sent: list[tuple[str, str, str]] = []
+        self._돌린다(
+            database, 비트=200, notify=lambda c, t, x: sent.append((c, t, x)),
+            long_turn_notice_sec=150, long_turn_notice_repeat_sec=0,
+        )
+        self._기다린다(sent, 2)
+
+        assert len(sent) == 1
+
+    def test_notify가_None이면_하트비트만_돈다(self, database) -> None:
+        worker = self._돌린다(
+            database, 비트=100, notify=None,
+            long_turn_notice_sec=150, long_turn_notice_repeat_sec=300,
+        )
+
+        assert worker._notify is None
+
+    def test_게시가_예외를_던져도_하트비트는_계속된다(self, database) -> None:
+        calls: list[int] = []
+
+        def boom(c: str, t: str, x: str) -> None:
+            calls.append(1)
+            raise RuntimeError("슬랙 장애")
+
+        self._돌린다(
+            database, 비트=100, notify=boom,
+            long_turn_notice_sec=150, long_turn_notice_repeat_sec=300,
+        )
+        self._기다린다(calls, 2)
+
+        assert len(calls) == 2
+
+
 class TestRunOnce게시실패:
     """The engine's turn finished; only Slack refused the answer."""
 

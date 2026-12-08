@@ -74,7 +74,7 @@ def test_점검을_통과하면_재기동하고_변경_요약을_DM에_싣는다
 def test_가드_안내에_표식_경로와_요약_줄이_있다(monkeypatch) -> None:
     from slack_cli_agent.guard.pretool import restart_guard
 
-    monkeypatch.setattr(restart_guard, "_MARKER_PATH", "/x/apply-request")
+    monkeypatch.setenv("RESTART_GUARD_MARKER", "/x/apply-request")
     hint = restart_guard._marker_hint()
     assert "/x/apply-request" in hint and "변경 요약" in hint
 
@@ -172,5 +172,7 @@ def test_오너_턴에는_스스로_해결_규칙이_실린다() -> None:
 
     assert "터미널 명령" in OWNER_SELF_RESOLVE
     assert "승인을 묻지 않고" in OWNER_SELF_RESOLVE
-    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in OWNER_SELF_RESOLVE
+    prompts = Path(__file__).parents[2] / "src/slack_cli_agent/assets/prompts"
+    owner_note = (prompts / "owner_note.md").read_text(encoding="utf-8")
+    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in owner_note
     assert "삭제, 원격 반영" not in OWNER_SELF_RESOLVE

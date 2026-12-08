@@ -248,7 +248,7 @@ def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
 # Every marker the engine-to-bot protocol defines, as a whole line. Unlike
 # _KNOWN_TAG_LINE_RE, which exists to *skip* these lines, this one exists to drop them.
 _CONTROL_TAG_LINE_RE = re.compile(
-    r"\A[ \t]*\[\[(?:ASK|NOWATCH|침묵|WATCH_DONE|WATCH_STILL|WATCH_SUPERSEDED"
+    r"\A[ \t]*\[\[(?:ASK|NOWATCH|침묵|WATCH_DONE|WATCH_STILL|WATCH_UNVERIFIABLE|WATCH_SUPERSEDED"
     r"|WATCH(?:@\d{4}-\d{2}-\d{2})?(?::.*)?"
     r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\][ \t]*\Z",
     re.DOTALL,

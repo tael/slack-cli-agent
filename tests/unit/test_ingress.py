@@ -1384,3 +1384,70 @@ class Test재시작_중에는_안내한다:
         ingress.handle_app_mention(mention_event())
 
         assert replies == []
+
+
+class Test대기_안내:
+    def _만든다(self, listener, admin_router, tmp_path, blocked: bool = True):
+        replies: list[tuple[str, str, str]] = []
+        ingress = make_ingress(
+            listener=listener, queue=FakeJobQueue(blocked=blocked),
+            admin_router=admin_router, tmp_path=tmp_path, replies=replies,
+        )
+        return ingress, replies
+
+    def test_막힌_요청에_BUSY_를_한_번_보내고_쿨다운_안에는_다시_안_보낸다(
+        self, listener, admin_router, tmp_path
+    ) -> None:
+        ingress, replies = self._만든다(listener, admin_router, tmp_path)
+        clock = [100.0]
+        ingress._clock = lambda: clock[0]
+        busy = NoticeCatalog().render(NoticeKey.BUSY)
+
+        ingress.handle_app_mention({**mention_event(ts="1.0"), "thread_ts": "1.0"})
+        clock[0] += 10
+        ingress.handle_app_mention({**mention_event(ts="2.0"), "thread_ts": "1.0"})
+
+        assert [r for r in replies if r[2] == busy] == [("C1", "1.0", busy)]
+
+    def test_쿨다운이_지나면_다시_보낸다(self, listener, admin_router, tmp_path) -> None:
+        ingress, replies = self._만든다(listener, admin_router, tmp_path)
+        clock = [100.0]
+        ingress._clock = lambda: clock[0]
+        busy = NoticeCatalog().render(NoticeKey.BUSY)
+
+        ingress.handle_app_mention({**mention_event(ts="1.0"), "thread_ts": "1.0"})
+        clock[0] += 301
+        ingress.handle_app_mention({**mention_event(ts="2.0"), "thread_ts": "1.0"})
+
+        assert len([r for r in replies if r[2] == busy]) == 2
+
+    def test_막히지_않았으면_안_보낸다(self, listener, admin_router, tmp_path) -> None:
+        ingress, replies = self._만든다(listener, admin_router, tmp_path, blocked=False)
+
+        ingress.handle_app_mention(mention_event())
+
+        assert replies == []
+
+    def test_게시가_실패해도_적재는_끝난다(self, listener, admin_router, tmp_path) -> None:
+        queue = FakeJobQueue(blocked=True)
+        ingress = make_ingress(
+            listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path,
+        )
+
+        def boom(channel: str, thread_ts: str, text: str) -> None:
+            raise RuntimeError("슬랙 장애")
+
+        ingress._reply = boom
+        ingress.handle_app_mention(mention_event())
+
+        assert len(queue.enqueued) == 1
+
+    def test_추적_항목은_상한을_넘기지_않는다(self, listener, admin_router, tmp_path) -> None:
+        ingress, _replies = self._만든다(listener, admin_router, tmp_path)
+
+        for n in range(ingress._BUSY_TRACKED_MAX + 20):
+            ingress._post_busy_notice(
+                RequestContext(channel="C1", user="U1", ts=f"{n}.0", thread_ts=f"{n}.0", text="x")
+            )
+
+        assert len(ingress._busy_posted) == ingress._BUSY_TRACKED_MAX

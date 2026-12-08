@@ -74,13 +74,15 @@ def process_snapshot_note(
     """Prompt section with the live state of every pid the condition names,
     or "" when it names none.
 
-    own_pid_files are added when the condition talks about a restart without
-    naming a pid file path, so "pid 파일 변경" can be checked against the
+    own_pid_files are added when the condition talks about a restart, so "pid 파일 변경" can be checked against the
     watch's registration time.
     """
     named = list(dict.fromkeys(_PID_FILE.findall(condition)))
-    if not named and _RESTART_WORDS.search(condition):
-        named = [str(p) for p in own_pid_files]
+    # Added even when the condition names some pid file by path: a condition
+    # that writes one file as a full path and the other bare ("worker.pid")
+    # would otherwise leave the bare one out of the snapshot.
+    if _RESTART_WORDS.search(condition):
+        named = list(dict.fromkeys([*named, *(str(p) for p in own_pid_files)]))
     files: dict[str, str] = {}
     for raw in named:
         try:
