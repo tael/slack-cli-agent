@@ -57,7 +57,7 @@ class PromptBudgetReport:
 
 log = logging.getLogger(__name__)
 
-#: Derived in docs/지침-예산.md from the smallest supported context, never from
+#: Derived in docs/instruction-budget.md from the smallest supported context, never from
 #: how large the prompt happens to be today.
 DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES = 65536
 

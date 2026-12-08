@@ -511,7 +511,7 @@ class Profile:
     agent_prompts: tuple[AgentPrompt, ...] = ()
     settings_override: Mapping[str, Any] = field(default_factory=dict)
     # An installed bot must not carry another bot's MCP servers along.
-    # See docs/패키징-경계.md.
+    # See docs/packaging-boundary.md.
     mcp_servers: Mapping[str, McpServerSpec] = field(default_factory=dict)
     # Path only. Defaults to StatePaths.credentials when unset.
     credentials_file: Path | None = None
@@ -563,7 +563,7 @@ class Profile:
         """Sorted profile names found on the search path.
 
         `*.example.json` are sample files committed to the repo, not real bots
-        (`docs/패키징-경계.md`). Unfiltered, `example.example` would show up in the web
+        (`docs/packaging-boundary.md`). Unfiltered, `example.example` would show up in the web
         console bot list as if it were real.
         """
         found: set[str] = set()

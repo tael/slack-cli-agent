@@ -4,7 +4,7 @@ Removing `--timeout` from addopts or dropping pytest-timeout from the dev
 extra brings back a hang that runs until the CI job limit, and a cancelled job
 names no failing test at all. The cap's own behaviour belongs to
 pytest-timeout; this only asserts the setting reaches the run
-(docs/시험-상한.md).
+(docs/test-time-cap.md).
 """
 
 from __future__ import annotations

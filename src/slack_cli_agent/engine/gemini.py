@@ -426,7 +426,7 @@ class GeminiEngine(Engine):
         )
         if not servers:
             # An installed bot with no configured servers must not create
-            # this file at all — see docs/패키징-경계.md.
+            # this file at all — see docs/packaging-boundary.md.
             return
         config_path = workdir / ".agents" / "mcp_config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)

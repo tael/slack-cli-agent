@@ -116,7 +116,7 @@
 | [02-PRD.md](docs/02-PRD.md) | 제품 요구사항 |
 | [03-TRD.md](docs/03-TRD.md) | 기술 설계 |
 | [엔진-보장-축.md](docs/엔진-보장-축.md) | 엔진별로 무엇이 보장되고 무엇이 안 되는지 |
-| [패키징-경계.md](docs/패키징-경계.md) | 패키지 기본값과 상태 디렉터리 override 경계 |
+| [packaging-boundary.md](docs/packaging-boundary.md) | 패키지 기본값과 상태 디렉터리 override 경계 |
 
 ## 라이선스
 

@@ -1,7 +1,7 @@
 """The whole system prompt has a byte cap; optional knowledge is dropped first when exceeded.
 
 codex and gemini resend the full prompt on every resumed turn, so without a cap cost
-grows with the knowledge files. The cap comes from docs/지침-예산.md.
+grows with the knowledge files. The cap comes from docs/instruction-budget.md.
 """
 
 from __future__ import annotations

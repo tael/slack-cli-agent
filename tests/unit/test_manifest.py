@@ -134,7 +134,7 @@ class TestAppManifest:
 
 class Test저장소정본:
     def test_정책_원천인_템플릿이_있다(self) -> None:
-        """Manifests are org-specific and untracked (docs/패키징-경계.md), so a fresh clone has none;
+        """Manifests are org-specific and untracked (docs/packaging-boundary.md), so a fresh clone has none;
         the template still carries the policy and must not disappear."""
         assert (SLACK_APPS / "_template.json").is_file()
 

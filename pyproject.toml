@@ -45,7 +45,7 @@ markers = [
 # real_cli runs only when asked for: pytest tests/real_cli -m real_cli
 # --timeout caps every test: a wait with no bound of its own (thread.join(),
 # Event.wait(), queue.get(), a poll loop) fails under its own name instead of
-# sitting until the CI job limit (docs/시험-상한.md).
+# sitting until the CI job limit (docs/test-time-cap.md).
 addopts = "-n 12 -m 'not real_cli' --timeout=120 --timeout-method=signal"
 
 [tool.ruff]
