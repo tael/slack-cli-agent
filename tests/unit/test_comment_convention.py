@@ -9,6 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
 from check_comments import (  # noqa: E402
+    check_block_comment_file,
     check_file,
     check_hash_comment_file,
     check_paths,
@@ -173,3 +174,51 @@ def test_shell_comments_are_only_checked_for_korean(tmp_path: Path) -> None:
     target = tmp_path / "dated.sh"
     target.write_text("#!/bin/bash\n# fixed on 2026-11-07\n# --------\n#\n", encoding="utf-8")
     assert check_hash_comment_file(target) == []
+
+
+def test_korean_jamo_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "jamo.py"
+    target.write_text("# ㅇㅇ 로 승인한다\nX = 1\n", encoding="utf-8")
+    assert _kinds(target) == ["cmt/hangul"]
+
+
+def test_a_shift_operator_does_not_turn_the_check_off(tmp_path: Path) -> None:
+    target = tmp_path / "shift.sh"
+    target.write_text("#!/bin/bash\nx=$((1 << n))\n# 표식을 지운다\n", encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [3]
+
+
+def test_a_here_string_does_not_turn_the_check_off(tmp_path: Path) -> None:
+    target = tmp_path / "herestring.sh"
+    target.write_text('#!/bin/bash\nread a <<< "$v"\n# 표식을 지운다\n', encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [3]
+
+
+def test_korean_css_block_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "page.html"
+    target.write_text("<style>\n/* 탭 자리 */\n.tab { color: red; }\n</style>\n", encoding="utf-8")
+    assert [v.kind for v in check_block_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_korean_html_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "markup.html"
+    target.write_text("<!-- 상단 요약 줄 -->\n<div></div>\n", encoding="utf-8")
+    assert [v.kind for v in check_block_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_korean_line_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "script.js"
+    target.write_text("// 실패하면 덮어쓰지 않는다\nconst a = 1;\n", encoding="utf-8")
+    assert [v.kind for v in check_block_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_korean_screen_text_in_an_asset_is_not_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "screen.html"
+    target.write_text("<h1>봇 콘솔</h1>\n<script>const m = \"요청 실패\";</script>\n", encoding="utf-8")
+    assert check_block_comment_file(target) == []
+
+
+def test_a_url_in_an_asset_is_not_read_as_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "link.js"
+    target.write_text('const u = "https://example.com/경로";\n', encoding="utf-8")
+    assert check_block_comment_file(target) == []

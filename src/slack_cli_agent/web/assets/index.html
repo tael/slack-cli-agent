@@ -63,7 +63,6 @@ td.num,th.num{text-align:right}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
 .pend{color:var(--dim);font-style:normal}
 .err{border-color:var(--bad);color:var(--bad)}
-/* 봇 고르는 자리. 고르지 않은 봇의 생사도 같이 보이게 둔다. */
 .bots{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .bots button{display:flex;align-items:center;gap:8px;cursor:pointer;
   background:var(--panel);color:var(--ink);border:1px solid var(--line);
@@ -74,20 +73,17 @@ td.num,th.num{text-align:right}
 .bots .meta{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
 footer{margin-top:28px;color:var(--dim);font-size:11.5px}
 
-/* 상단 요약 줄. 어느 탭에 있어도 늘 보인다. */
 .summary{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;
   padding:9px 13px;background:var(--panel);border:1px solid var(--line);border-radius:8px;
   font-size:12.5px;margin-bottom:14px}
 .summary .sep{color:var(--line)}
 
-/* 탭 */
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:16px}
 .tabs button{cursor:pointer;background:none;border:none;border-bottom:2px solid transparent;
   color:var(--dim);font:inherit;font-size:13.5px;padding:9px 14px;margin-bottom:-1px}
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-current="true"]{color:var(--ink);border-bottom-color:var(--c1);font-weight:600}
 
-/* 설정 폼 공통 */
 .form-grid{display:grid;grid-template-columns:160px 1fr;gap:10px 14px;align-items:start}
 .form-grid label{font-size:12.5px;color:var(--dim);padding-top:8px}
 .form-grid input[type=text],.form-grid textarea{
@@ -135,8 +131,7 @@ td.editcell{white-space:normal;min-width:90px}
     내주지 않는다는 뜻이고 마우스를 올리면 사유가 나온다. 둘 다 0 이 아니다. 추정값을 넣지 않는다.</footer>
 </div>
 <script>
-/* ---------- 공통 유틸 (원본 dashboard/index.html 을 그대로 가져왔다) ---------- */
-const STATE_POLL_MS = 5000; // 원본 폴링 주기
+const STATE_POLL_MS = 5000;
 const PALETTE = ["--c1","--c2","--c3","--c4","--c5","--c6","--c7","--c8","--c9","--c10"];
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -223,7 +218,7 @@ async function api(path, opts){
   if (o.method && o.method !== "GET") o.headers = Object.assign({"X-Console-Token": CONSOLE_TOKEN}, o.headers || {});
   const res = await fetch(path, o);
   let body = null;
-  try { body = await res.json(); } catch (e) { /* 본문 없는 응답도 있다 */ }
+  try { body = await res.json(); } catch (e) { /* error responses may have no JSON body */ }
   if (!res.ok){
     const err = new Error((body && (body.error || (body.errors||[]).join(", "))) || res.statusText);
     err.status = res.status;
@@ -233,15 +228,13 @@ async function api(path, opts){
   return body;
 }
 
-/* ---------- 전역 상태 ---------- */
 let current = null;
 try { current = localStorage.getItem("console.bot"); } catch (e) { current = null; }
-let profileNames = [];       // /api/profiles 로 얻은 이름. 명부를 아직 못 받았을 때 쓴다.
-let botRows = [];            // /api/bots 로 얻은 모든 봇의 한 줄 상태. 선택줄이 쓴다.
-let lastMetrics = null;      // 최근 성공한 /api/state 응답. 실패하면 갱신하지 않는다.
+let profileNames = [];
+let botRows = [];
+let lastMetrics = null;      // not overwritten on failure
 let activeTab = "state";
 
-/* ---------- 봇 선택줄과 상단 요약 ---------- */
 function botBar(){
   const bots = botRows.length
     ? botRows
@@ -273,7 +266,7 @@ function botBar(){
     el.onclick = () => {
       if (el.dataset.bot === current) return;
       current = el.dataset.bot;
-      try { localStorage.setItem("console.bot", current); } catch (e) { /* 저장 못 해도 본다 */ }
+      try { localStorage.setItem("console.bot", current); } catch (e) { /* storage may be unavailable */ }
       lastMetrics = null;
       onBotChanged();
     };
@@ -296,7 +289,6 @@ function summaryLine(d){
     `<span class="sep">·</span><span>처리 중 ${s.available?num(s.inflight):nil} · 대기 ${s.available?num(s.queued_total):nil}</span>`;
 }
 
-/* ---------- 상태 탭 (원본 index.html 을 그대로 이어받았다) ---------- */
 function statusBand(d){
   const s = d.snapshot || {};
   let dot, label, note;
@@ -310,7 +302,7 @@ function statusBand(d){
     note = "pid " + s.pid + " · 스냅샷 " + Math.round(s.age_sec) + "초 전";
   }
   const q = s.available ? (s.queued_total || 0) : null;
-  /* null 은 미계측이다. 0 으로 바꾸면 "오류 없음" 과 구분이 안 된다(sca-qi5.3) */
+  /* null means not measured. Turning it into 0 would read as "no errors". */
   const sockErr = s.available && s.socket_errors_3min != null ? s.socket_errors_3min : null;
   const rel = d.reliability || {};
   const resp = d.responsiveness || {};
@@ -558,7 +550,6 @@ function renderStateTab(d){
     `<h2>사용과 비용</h2>${usPanel}`;
 }
 
-/* ---------- 봇 명부 폴링 ---------- */
 async function tickRoster(){
   try{
     botRows = await api("/api/bots");
@@ -571,7 +562,6 @@ async function tickRoster(){
   botBar();
 }
 
-/* ---------- 지표 폴링 ---------- */
 let stateFailures = 0;
 async function tickState(){
   if (!current){ summaryLine(null); return; }
@@ -596,8 +586,7 @@ async function tickState(){
   }
 }
 
-/* ---------- 설정 탭 ---------- */
-let profileData = null; // 서버에서 읽은 그대로. 편집하지 않는 필드도 여기 보관했다가 그대로 되돌려 보낸다.
+let profileData = null; // keep unedited fields and send them back unchanged
 
 function renderSettingsTab(){
   const host = document.getElementById("app");
@@ -710,7 +699,6 @@ async function saveProfile(){
   }
 }
 
-/* ---------- 채널 탭 ---------- */
 let channelsData = null;
 
 function channelRowHtml(c, idx){
@@ -817,14 +805,12 @@ async function saveChannel(idx){
   }
 }
 
-/* ---------- 프롬프트 · 지식 탭 (구조가 같아 kind 로 나눈다) ---------- */
 const fileTabState = {
   prompts: {names:null, current:null, text:""},
   knowledge: {names:null, current:null, text:""},
   learned: {names:null, current:null, text:""},
 };
 
-/* 탭 이름과 API 경로 조각. 지식과 학습은 자리가 다르다 */
 const FILE_TAB_API = {prompts: ["prompts", "prompt"], knowledge: ["knowledge", "knowledge"],
                       learned: ["learned", "learned"]};
 
@@ -932,7 +918,6 @@ async function saveFile(kind){
   }
 }
 
-/* ---------- 탭 전환과 봇 전환 ---------- */
 function loadTab(){
   if (!current){
     document.getElementById("app").innerHTML = `<div class="panel">${unknown} — 봇을 먼저 고른다.</div>`;
@@ -965,7 +950,6 @@ document.querySelectorAll("#tabs button").forEach(b => {
 });
 document.querySelector('#tabs button[data-tab="state"]').setAttribute("aria-current", "true");
 
-/* ---------- 시작 ---------- */
 async function init(){
   try{
     profileNames = await api("/api/profiles");

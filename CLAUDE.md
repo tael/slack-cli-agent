@@ -47,11 +47,11 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 
 검사 방법이다.
 
-- `python3 tools/check_comments.py` 로 `src/`, `tests/`, `tools/` 의 주석과 docstring 을 검사한다. 경로 인자를 주면 그 파일이나 디렉터리만 본다. `hangul` kind 가 한글을 잡는다. `.py` 외에 `.sh`, `.yml`, `.toml`, `.gitignore`, `.beads/hooks/` 의 주석도 본다
+- `python3 tools/check_comments.py` 로 주석과 docstring 을 검사한다. 경로 인자를 주면 그 파일이나 디렉터리만 본다. `hangul` kind 가 한글 음절과 자모를 잡는다. `.py` 외에 `.sh`, `.yml`, `.toml`, `.gitignore`, `.beads/hooks/` 의 `#` 주석과 `.html`, `.css`, `.js` 의 `/* */`, `<!-- -->`, 줄 머리 `//` 주석도 본다. 위반 허용 상한은 없다
 - 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests` 와 CI 의 tools 전용 줄에서 돈다. `tests/` 면제는 개명이 끝나 없앴다
-- `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 기준선 파일은 없다
+- `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 기준선 파일과 그것을 쓰는 인자는 없앴다 — 있으면 한글 이름을 허용하는 경로가 된다. ruff 가 못 보는 import 모듈 이름과 파일·디렉터리 이름까지 이쪽이 본다
 - pre-commit 훅(`.beads/hooks/pre-commit`)이 커밋마다 위 세 검사를 돌려 막는다. beads 관리 구간 아래에 있다
-- `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. `src/`, `tests/`, `tools/` 전체에서 위반 0 이어야 통과한다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꾸거나 상한을 올려 통과시키지 않는다
+- `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. 검사기의 기본 대상 전부에서 위반 0 이어야 통과한다. 훅은 `--no-verify` 로 넘길 수 있으니 실제 강제는 CI 에서 도는 이 시험이다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꿔 통과시키지 않는다
 
 ## 코드 규약
 

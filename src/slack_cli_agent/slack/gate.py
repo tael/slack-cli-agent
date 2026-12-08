@@ -31,9 +31,8 @@ AWAITING_DECISION = re.compile(
 
 # Reaction words that don't expect a reply.
 # No alternative here gets its own `+`. REACTION_ONLY wraps this whole
-# group in `+` below, so an inner `+` would produce a form like
-# (?:ㅋ+)+, where the number of ways to split the same string doubles
-# per character.
+# group in `+` below, so an inner `+` would produce the form `(?:X+)+`,
+# where the number of ways to split the same string doubles per character.
 REACTION_WORD = (
     r"(?:오|와|우와|헐|아|어|음|흠|네|넵|예|응|good|굿|"
     r"감사(?:합니다|해요|요)?|고맙(?:습니다|다)|반가(?:워요|워|웠어요)|"
@@ -42,9 +41,9 @@ REACTION_WORD = (
     r"수고(?:하셨습니다|하셨어요|요)?|고생(?:하셨습니다|하셨어요)?|"
     r"ㅇㅇ|ㅋ|ㅎ|ㄱㅅ|굳)"
 )
-# Characters allowed between reaction words. Deliberately excludes ㅋ/ㅎ
-# — including them would let this class overlap with the word
-# alternatives above and blow up backtracking.
+# Characters allowed between reaction words. The single-letter laughter
+# alternatives REACTION_WORD already lists are deliberately left out:
+# including them here would overlap that group and blow up backtracking.
 REACTION_GAP = r"[\s.!~,]*"
 REACTION_ONLY = re.compile(rf"^\s*(?:{REACTION_WORD}{REACTION_GAP})+$")
 # Caps backtracking cost, not realistic input length. Longer input just
@@ -78,8 +77,8 @@ class ResponseGate:
         # Filter this first: a muttered aside isn't an answer even if the bot just asked something.
         if MUTTER_ONLY.match(t):
             return False
-        # A reply to the bot's own question counts no matter how short —
-        # "ㅇㅇ" or a thumbs-up emoji is a valid approval.
+        # A reply to the bot's own question counts no matter how short: the
+        # shortest REACTION_WORD alternatives and a thumbs-up both approve.
         if bot_asked:
             return True
         if not re.search(r"[가-힣a-zA-Z0-9]", t):

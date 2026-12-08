@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_identifiers import count_file, count_paths, diff_against_baseline  # noqa: E402
+from check_identifiers import count_file, count_paths  # noqa: E402
 
 
 def test_the_repo_has_no_non_ascii_identifiers() -> None:
@@ -46,16 +46,27 @@ def test_korean_string_is_not_counted(tmp_path: Path) -> None:
     assert count_file(target) == 0
 
 
-def test_a_file_above_its_baseline_is_reported() -> None:
-    problems = diff_against_baseline({"tests/x.py": 3}, {"tests/x.py": 2})
-    assert problems == ["tests/x.py: 3 non-ASCII identifiers, baseline allows 2"]
+def test_korean_import_module_name_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "korean_module.py"
+    target.write_text("import 패키지.모듈 as m\n", encoding="utf-8")
+    assert count_file(target) == 1
 
 
-def test_a_file_below_its_baseline_is_reported() -> None:
-    problems = diff_against_baseline({"tests/x.py": 1}, {"tests/x.py": 2})
-    assert problems == ["tests/x.py: 1 non-ASCII identifiers, baseline still lists 2; lower it"]
+def test_korean_from_import_module_name_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "korean_from.py"
+    target.write_text("from 패키지 import name\n", encoding="utf-8")
+    assert count_file(target) == 1
 
 
-def test_a_file_absent_from_the_baseline_must_be_clean() -> None:
-    problems = diff_against_baseline({"tests/new.py": 1}, {})
-    assert problems == ["tests/new.py: 1 non-ASCII identifiers, baseline allows 0"]
+def test_korean_file_name_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "모듈.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    assert count_file(target) == 1
+
+
+def test_korean_directory_name_is_counted(tmp_path: Path) -> None:
+    directory = tmp_path / "묶음"
+    directory.mkdir()
+    target = directory / "mod.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    assert count_file(target) == 1

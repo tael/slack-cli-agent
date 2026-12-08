@@ -33,7 +33,7 @@ PATTERNS: dict[str, re.Pattern[str]] = {
     "measure": re.compile(r"측정|실측|measured|measurement|\d[\d,]*\s*(?:건|회|턴|토큰)\b"),
     "divider": re.compile(r"#\s*[-=*~#_]{4,}\s*$"),
     "empty": re.compile(r"^#\s*$"),
-    "hangul": re.compile(r"[\uac00-\ud7a3]"),
+    "hangul": re.compile(r"[\uac00-\ud7a3\u3131-\u318e]"),
 }
 
 EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
@@ -46,6 +46,16 @@ HASH_COMMENT_SUFFIXES = (".sh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
 HASH_COMMENT_NAMES = (".gitignore", ".dockerignore")
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
+
+# Shipped web assets. Their comment markers differ from "#", so they need their
+# own extractor; the rule they have to satisfy is the same one.
+BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs")
+
+BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.DOTALL)
+
+# Only a line that starts with "//" counts. A "//" later in the line sits in a
+# URL or a string far more often than it opens a comment.
+LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
 
 COMMENT_ONLY_KINDS = ("divider", "empty")
 
@@ -68,6 +78,24 @@ class Violation(NamedTuple):
         return f"{shown}:{self.lineno} [{self.kind}] {self.text}"
 
 
+def is_block_comment_file(path: Path) -> bool:
+    return path.suffix in BLOCK_COMMENT_SUFFIXES
+
+
+def check_block_comment_file(path: Path) -> list[Violation]:
+    """Only UNSKIPPABLE_KINDS applies, for the reason check_hash_comment_file gives."""
+    source = path.read_text(encoding="utf-8")
+    found: list[Violation] = []
+    for pattern in (BLOCK_COMMENT, LINE_COMMENT):
+        for match in pattern.finditer(source):
+            text = match.group(0)
+            kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS)
+            if kinds:
+                lineno = source.count("\n", 0, match.start()) + 1
+                found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))
+    return sorted(found, key=lambda v: v.lineno)
+
+
 def is_hash_comment_file(path: Path) -> bool:
     if path.suffix in HASH_COMMENT_SUFFIXES or path.name in HASH_COMMENT_NAMES:
         return True
@@ -75,7 +103,10 @@ def is_hash_comment_file(path: Path) -> bool:
     return any(parent.endswith(name) for name in HASH_COMMENT_DIRS)
 
 
-HEREDOC_START = re.compile(r"<<-?\s*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
+# "<<<" is a here-string and "$((1 << n))" is a shift: neither opens a body.
+# Reading either as one turns the check off for the rest of the file, silently.
+HEREDOC_START = re.compile(r"<<(?!<)-?[ \t]*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
+SHIFT = re.compile(r"[0-9A-Za-z_)\]]\s*<<\s")
 
 
 def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
@@ -91,7 +122,7 @@ def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
                 terminator = None
             continue
         match = HEREDOC_START.search(line)
-        if match and not line.strip().startswith("#"):
+        if match and not line.strip().startswith("#") and not SHIFT.search(line):
             terminator = match.group(1)
             continue
         yield lineno, line
@@ -122,7 +153,7 @@ def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
         for path in candidates:
             if not path.is_file() or SKIP_DIRS & set(path.parts):
                 continue
-            if path.suffix != ".py" and not is_hash_comment_file(path):
+            if path.suffix != ".py" and not is_hash_comment_file(path) and not is_block_comment_file(path):
                 continue
             resolved = path.resolve()
             if resolved in seen:
@@ -189,6 +220,8 @@ def check_paths(targets: Iterable[Path]) -> list[Violation]:
     for path in iter_checked_files(targets):
         if path.suffix == ".py":
             found.extend(check_file(path))
+        elif is_block_comment_file(path):
+            found.extend(check_block_comment_file(path))
         else:
             found.extend(check_hash_comment_file(path))
     return found
@@ -202,17 +235,14 @@ def default_targets() -> list[Path]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="주석 규약 검사기 (CLAUDE.md 참조)")
     parser.add_argument("paths", nargs="*", type=Path, help="검사할 파일이나 디렉터리")
-    parser.add_argument(
-        "--baseline", type=int, default=0, help="허용할 위반 상한. 넘으면 실패한다"
-    )
     args = parser.parse_args(argv)
 
     targets = list(args.paths) or default_targets()
     violations = check_paths(targets)
     for violation in violations:
         print(violation.format(REPO_ROOT))
-    print(f"위반 {len(violations)}, 허용 상한 {args.baseline}")
-    return 1 if len(violations) > args.baseline else 0
+    print(f"위반 {len(violations)}")
+    return 1 if violations else 0
 
 
 if __name__ == "__main__":
