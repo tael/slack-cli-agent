@@ -40,3 +40,19 @@ if git diff --cached --name-only --diff-filter=ACMR | grep -q '\.py$'; then
     exit 1
   fi
 fi
+
+# Comment and identifier gate: no Korean in comments, docstrings or identifiers.
+# Runs on every commit, not only a .py one, because the comment checker also
+# reads .sh, .yml, .toml, .gitignore and this hooks directory.
+if ! uv run --no-sync python tools/check_comments.py; then
+  echo >&2 "주석·docstring 에 한글이나 규약 위반이 있어 커밋을 막았다. 'uv run --no-sync python tools/check_comments.py' 로 확인 후 고친다"
+  exit 1
+fi
+if ! uv run --no-sync ruff check --select PLC2401,PLC2403 src tools; then
+  echo >&2 "src·tools 에 비ASCII 식별자가 있어 커밋을 막았다"
+  exit 1
+fi
+if ! uv run --no-sync python tools/check_identifiers.py; then
+  echo >&2 "비ASCII 식별자 기준선과 어긋나 커밋을 막았다. 줄었으면 'uv run --no-sync python tools/check_identifiers.py --write-baseline' 로 기준선을 낮춘다"
+  exit 1
+fi
