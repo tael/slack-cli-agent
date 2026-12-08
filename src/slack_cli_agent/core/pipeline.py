@@ -20,7 +20,7 @@ from typing import Any, TypeVar
 from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.policy import turn_tier
-from ..auth.principal import Principal, TrustLevel
+from ..auth.principal import Principal, TrustLevel, TurnTier
 from ..auth.tools import SKILL_TOOL, ToolPolicy
 from ..config.channel import (
     ChannelConfig,
@@ -84,6 +84,7 @@ from ..observability.request_timing import RequestTiming, RequestTimingCalculato
 from ..observability.response_archive import ResponseArchive
 from ..observability.slow_report import SlowRequestMeta, SlowRequestReporter
 from ..prompt.composer import PromptComposer
+from ..prompt.retrieval import IndexCache, RetrievalConfig, render_excerpts, retrieve
 from ..prompt.sections import (
     TIER_NOTES,
     CompositionContext,
@@ -142,6 +143,7 @@ from .pipeline_ports import (
     ElapsedFooterPublisher,
     FallbackPair,
     FingerprintComposer,
+    KnowledgePathComposer,
     MessageDeleter,
     OpeningInstructionsEngine,
     PublisherPort,
@@ -161,6 +163,8 @@ from .unposted_render import (
 )
 
 log = logging.getLogger(__name__)
+
+_RETRIEVAL_SENT_KEYS = 1024
 
 # Set per request, read by the failure path. A ContextVar, not an attribute: the
 # worker handles several requests at once on one pipeline instance.
@@ -462,7 +466,14 @@ class RequestPipeline:
         # settings.pending_ledger. False drops the cross-turn ledger chain from
         # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
         pending_ledger: bool = True,
+        # Read every turn, so the retrieval block can be switched off without a
+        # restart. None never retrieves.
+        retrieval_config: Callable[[], RetrievalConfig] | None = None,
     ) -> None:
+        self._retrieval_config = retrieval_config
+        self._retrieval_index = IndexCache()
+        self._retrieval_sent: dict[tuple[str, str], set[str]] = {}
+        self._retrieval_lock = threading.Lock()
         self._post_corrector = post_corrector
         self._figurative_env = figurative_env
         self._pending_ledger = pending_ledger
@@ -873,7 +884,12 @@ class RequestPipeline:
         # resume leaves, and without it nothing can say how often context is
         # lost.
         context_reset = decision.reset_reason in (THRESHOLD_RESET_REASON, SYSTEM_PROMPT_RESET_REASON)
+        excerpts, excerpt_paths, retrieval_audit = self._excerpts_for(
+            ctx, principal, tier, key, decision, channel_mode, channel_slug, rich, chat_level,
+            delegation,
+        )
         turn = _Turn(
+            excerpts=excerpts, excerpt_paths=excerpt_paths, retrieval_audit=retrieval_audit,
             ctx=ctx, start=start, mono_start=mono_start, principal=principal,
             model=model, effort=effort, config=config, workdir=workdir, rich=rich,
             flat=bool(config and config.flat_reply),
@@ -941,6 +957,9 @@ class RequestPipeline:
         )
         turn.context_reset = True
         turn.context_reset_reason = "retry"
+        # The new session has seen only this turn's excerpts.
+        with self._retrieval_lock:
+            self._retrieval_sent[(turn.key.scope, turn.key.key)] = set(turn.excerpt_paths)
         prompt = self._build_prompt(ctx, turn.scope, turn.decision)
         # A fresh name: the first attempt may already have launched the
         # background command, and reusing the name puts two processes
@@ -1428,6 +1447,70 @@ class RequestPipeline:
             log.warning("링크된 스레드를 읽지 못했다 : %s", exc)
             return ""
 
+    def _excerpts_for(
+        self,
+        ctx: RequestContext,
+        principal: Principal,
+        tier: str,
+        key: SessionKey,
+        decision: SessionDecision,
+        channel_mode: str,
+        channel_slug: str,
+        rich: bool,
+        chat_level: str,
+        delegation: bool,
+    ) -> tuple[str, tuple[str, ...], dict[str, Any]]:
+        """Retrieval excerpts for the request header, worked out once per turn.
+
+        Only an OWNER_TRUSTED turn searches. The query is this request's text
+        alone. Paths the system prompt already carries, and paths an earlier
+        turn of the same resumed session carried, are left out. The audit
+        fields hold sizes and counts, never text.
+        """
+        if self._retrieval_config is None or tier != TurnTier.OWNER_TRUSTED.value:
+            return "", (), {}
+        try:
+            config = self._retrieval_config()
+        except Exception:  # a broken setting must not stop the reply
+            log.warning("검색 설정을 읽지 못해 이번 턴은 검색하지 않는다", exc_info=True)
+            return "", (), {}
+        if not config.enabled or config.max_bytes <= 0:
+            return "", (), {}
+        sent_key = (key.scope, key.key)
+        started = self._monotonic()
+        try:
+            excluded: set[str] = set()
+            if isinstance(self._composer, KnowledgePathComposer):
+                excluded.update(self._composer.knowledge_paths(self._composition_context(
+                    ctx, principal, channel_mode, channel_slug, rich, chat_level,
+                    tier=tier, delegation=delegation, request_header=True, stable=True,
+                )))
+            with self._retrieval_lock:
+                if not decision.resume:
+                    self._retrieval_sent.pop(sent_key, None)
+                excluded.update(self._retrieval_sent.get(sent_key, ()))
+            found = retrieve(
+                ctx.text, config, owner_turn=True, index_cache=self._retrieval_index,
+                excluded_paths=excluded,
+            )
+        except Exception:  # retrieval is optional context, never a reason to fail the turn
+            log.warning("검색에 실패해 이번 턴은 발췌 없이 진행한다", exc_info=True)
+            return "", (), {"retrieval_count": 0, "retrieval_error": True}
+        text = render_excerpts(found)
+        paths = tuple(ex.path for ex in found)
+        with self._retrieval_lock:
+            if paths:
+                self._retrieval_sent.setdefault(sent_key, set()).update(paths)
+            while len(self._retrieval_sent) > _RETRIEVAL_SENT_KEYS:
+                del self._retrieval_sent[next(iter(self._retrieval_sent))]
+        audit = {
+            "retrieval_count": len(found),
+            "retrieval_excerpt_bytes": len(text.encode("utf-8")),
+            "retrieval_ms": int((self._monotonic() - started) * 1000),
+            "retrieval_read_failures": self._retrieval_index.read_failures,
+        }
+        return text, paths, audit
+
     def _compose_system_prompt(self, turn: _Turn) -> tuple[str, dict[str, Any], str, str]:
         """System prompt, its budget report, the user-prompt header, and the
         knowledge text the prompt carried (for the Stop hook's verify,
@@ -1448,11 +1531,11 @@ class RequestPipeline:
         composition_ctx = self._composition_context(
             turn.ctx, turn.principal, turn.channel_mode, turn.channel_slug, turn.rich, turn.chat_level,
             turn.run_id, tier=turn.tier, reach=turn.reach, delegation=turn.delegation,
-            request_header=with_header,
+            request_header=with_header, excerpts=turn.excerpts if with_header else "",
         )
         text, report = composer.compose_with_report(composition_ctx)
         header = composer.request_header(composition_ctx) if isinstance(composer, RequestHeaderComposer) else ""
-        return text, report.as_audit_dict(), header, report.knowledge_text
+        return text, {**report.as_audit_dict(), **turn.retrieval_audit}, header, report.knowledge_text
 
     def _instruction_fingerprint(
         self,
@@ -1500,6 +1583,7 @@ class RequestPipeline:
         delegation: bool = False,
         request_header: bool = False,
         stable: bool = False,
+        excerpts: str = "",
     ) -> CompositionContext:
         """`stable` skips the lookups whose values the fingerprint drops
         anyway (who is present, the asker's display name), so working out
@@ -1554,6 +1638,7 @@ class RequestPipeline:
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
             request_header=request_header,
+            request_excerpts=excerpts,
         )
 
     def _advisor_model(self) -> str:
@@ -2710,6 +2795,11 @@ class _Turn:
     reach: tuple[bool, tuple[str, ...]]
     context_reset: bool
     context_reset_reason: str
+    # Rendered retrieval excerpts, their paths and the audit fields. Worked out
+    # once: the new-session retry composes again and must not search again.
+    excerpts: str = ""
+    excerpt_paths: tuple[str, ...] = ()
+    retrieval_audit: dict[str, Any] = field(default_factory=dict)
     # The run_id of the attempt before a session reset, kept so its
     # background work stays watched after the retry mints a new name.
     earlier_run_id: str = ""

@@ -172,6 +172,10 @@ class CompositionContext:
     #: new thread. Callers that do not build the header leave it False and
     #: keep the values in the system prompt.
     request_header: bool = False
+    #: Rendered retrieval excerpts for this request (retrieval.render_excerpts).
+    #: Only the request header reads it, so the system prompt and its
+    #: fingerprint stay the same with or without it.
+    request_excerpts: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -1019,6 +1023,8 @@ def render_request_header(ctx: CompositionContext) -> str:
         parts.append(background.strip())
     if AttachmentSection.has_content(ctx):
         parts.append(AttachmentSection().render(ctx).strip())
+    if ctx.request_excerpts.strip():
+        parts.append(ctx.request_excerpts.strip())
     if not parts:
         return ""
     return "\n\n".join([REQUEST_HEADER_TITLE, *parts])

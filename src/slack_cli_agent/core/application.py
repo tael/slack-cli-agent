@@ -40,7 +40,7 @@ from ..config.channel import (
 from ..config.channel import channel_slug as slug_for
 from ..config.operator_mcp import owner_mcp_tool_patterns
 from ..config.profile import EngineSpec, Profile
-from ..config.settings import RuntimeSettings
+from ..config.settings import RuntimeSettings, retrieval_config_from
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
 from ..dm.service import DmReplyService
 from ..engine.base import CallOrigin, Engine, EngineRequest, EngineResponse
@@ -119,6 +119,7 @@ from ..prompt.composer import PromptComposer, SystemPromptComposer
 from ..prompt.knowledge import KnowledgeLoader
 from ..prompt.library import PromptLibrary
 from ..prompt.linked_threads import LinkedThreadNote
+from ..prompt.retrieval import RetrievalConfig
 from ..prompt.sections import (
     AdvisorSection,
     AskerSection,
@@ -297,6 +298,7 @@ class Application:
 
         base = settings or RuntimeSettings()
         self._settings = base.override(profile.settings_override)
+        self._retrieval_block: tuple[int, Mapping[str, Any]] | None = None
 
         self._plugins = tuple(plugins) if plugins is not None else self._load_plugins()
         self._warn_unloaded_bundled_plugins()
@@ -692,6 +694,24 @@ class Application:
             budget_bytes=self._settings.system_prompt_budget_bytes,
         )
 
+    def _retrieval_config(self) -> RetrievalConfig:
+        """Re-read from the profile file when it changes, so the block can be
+        turned off without a restart. A block missing from a readable file
+        means off."""
+        source = self._profile.source_file
+        if source is None:
+            return self._settings.retrieval_config()
+        try:
+            mtime = source.stat().st_mtime_ns
+            if self._retrieval_block is None or self._retrieval_block[0] != mtime:
+                data = json.loads(source.read_text(encoding="utf-8"))
+                block = (data.get("settings") or {}).get("retrieval") or {}
+                self._retrieval_block = (mtime, block if isinstance(block, Mapping) else {})
+        except (OSError, ValueError, AttributeError):
+            log.warning("프로필의 retrieval 설정을 다시 읽지 못했다. 시작 때 값을 쓴다", exc_info=True)
+            return self._settings.retrieval_config()
+        return retrieval_config_from(self._retrieval_block[1])
+
     def _bot_mentions_allowed(self, channel: str) -> bool:
         """Read per request, not captured at build time, so turning the key on
         in channels.json applies without a restart like every other key."""
@@ -1004,6 +1024,7 @@ class Application:
                 # attaches all of them.
                 mcp_routing=self._settings.mcp_routing,
                 turn_token_warn=self._settings.turn_token_warn,
+                retrieval_config=self._retrieval_config,
                 # 0 when the profile turned the flow off.
                 plan_gate_responses=(
                     self._settings.plan_gate_responses if self._settings.plan_flow else 0

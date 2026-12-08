@@ -159,7 +159,7 @@ class SystemPromptComposer:
         stable = replace(
             ctx, prompt="", thread_ts="", asker_name="", asker_id="", unaddressed=False,
             watch_run_id="", turn_reads_only=False, turn_acting_tools=(),
-            people=(), files=(), missed_files=0,
+            people=(), files=(), missed_files=0, request_excerpts="",
         )
         text, _ = self.compose_with_report(stable)
         text = "\n".join(line for line in text.split("\n") if LEARN_MARK not in line)
@@ -172,6 +172,11 @@ class SystemPromptComposer:
         return render_request_header(
             replace(ctx, library=self._library, knowledge=self._knowledge),
         )
+
+    def knowledge_paths(self, ctx: CompositionContext) -> tuple[str, ...]:
+        """Paths of the knowledge documents this request's system prompt carries."""
+        documents, _ = self._knowledge.documents(ctx.channel_slug, ctx.prompt, chat=ctx.is_chat)
+        return tuple(str(doc.path) for doc in documents)
 
     def _substitute(self, text: str, ctx: CompositionContext, format_value: str) -> str:
         if format_value:
