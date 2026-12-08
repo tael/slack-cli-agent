@@ -143,7 +143,8 @@ class TestRunGuards:
         lines = _log_lines(tmp_path)
         assert [x["decision"] for x in lines] == ["error", "context", "deny"]
         for line in lines:
-            assert set(line) == LOG_FIELDS
+            extra = {"input_summary", "input_sha"} if line["decision"] == "deny" else set()
+            assert set(line) == LOG_FIELDS | extra
             assert line["session"] == "s1" and line["tool"] == "Bash"
 
     def test_상태_디렉터리가_없으면_기록하지_않는다(self, tmp_path: Path) -> None:
@@ -239,7 +240,7 @@ class TestDispatchGuards:
     def test_뒤_가드가_거부해도_계획이_실린다(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         data = {
-            "tool_name": "Read", "tool_input": {"file_path": "/p/venv/lib/python3.14/site-packages/x.py"},
+            "tool_name": "Grep", "tool_input": {"pattern": "x", "path": "/p/venv/lib/python3.14/site-packages"},
             "transcript_path": transcript,
         }
         out = hookkit.run_guards(dispatch.guards(), hookkit.Call(data))

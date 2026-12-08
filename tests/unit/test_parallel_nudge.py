@@ -56,6 +56,40 @@ class TestParallelNudge:
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
         assert result is None
 
+    def test_Bash_한_줄에_묶은_조회를_센다(self) -> None:
+        count = parallel_nudge.bash_lookups
+        assert count("cd /r; ls src; grep -n x a.py") == 2
+        assert count("grep -rn x . 2>&1 | head -20") == 1
+        assert count("echo ---; cat a && cat b || true") == 2
+        assert count("rg 'a;b' src") == 1
+        assert count("python3 - <<'EOF'\nimport os\nprint(1)\nprint(2)\nEOF") == 1
+        assert count("X=1 cat a\nwc -l b") == 2
+        assert parallel_nudge.is_bundled("Bash", {"command": "cat a; cat b"}) is True
+        assert parallel_nudge.is_bundled("Read", {"file_path": "/a"}) is False
+
+    def test_준비_검사_예약어_주석_중복은_조회로_세지_않는다(self) -> None:
+        count = parallel_nudge.bash_lookups
+        assert count("cat f; pwd") == 1
+        assert count("cat f; date") == 1
+        assert count("cat f; cat f") == 1
+        assert count("[ -f x ] && cat x") == 1
+        assert count("test -d d && ls d") == 1
+        assert count("if [ -f x ]; then cat x; fi") == 1
+        assert count("{ cat f; }") == 1
+        assert count("for f in a; do cat $f; done") == 1
+        assert count("cat f # a; b") == 1
+        assert count("# don't\ncat a\ncat b") == 2
+        assert count("make 2>&1 |& grep x") == 1
+        assert count("echo `ls; pwd`; cat a") == 1
+
+    def test_묶은_Bash_가_끼면_알리지_않는다(self, tmp_path: Path) -> None:
+        records = [
+            *self._single_reads(2),
+            assistant_row("mb", ("Bash", {"command": "cat a; grep x b"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+        assert result is None
+
     def test_쓰기_명령은_조회로_세지_않는다(self) -> None:
         assert parallel_nudge.is_read("Bash", {"command": "git push origin main"}) is False
         assert parallel_nudge.is_read("Bash", {"command": "rg foo src"}) is True
@@ -70,6 +104,19 @@ class TestParallelNudge:
         ):
             assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
         assert parallel_nudge.is_read("Bash", {"command": "grep -n x f.py | head; git log -3"}) is True
+
+    def test_설치와_시험_실행은_조회로_세지_않는다(self) -> None:
+        # 가상환경 pip 설치가 연속 단건 조회로 세어져 거부된 사례
+        for command in (
+            "cd /w; .venv-cad/bin/python -m pip install -q matplotlib 2>&1 | tail -3",
+            "pip install foo", "pip3 install foo", "uv pip install --python .venv/bin/python x",
+            "uv sync", "python3 -m venv env", "npm ci", "brew install jq",
+            ".venv/bin/python -m pytest -q tests/unit", "pytest -x",
+            "git worktree add -b b /tmp/w HEAD",
+        ):
+            assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
+        for command in ("pip show foo", "pip list | head", "uv pip list", "rg pytest src"):
+            assert parallel_nudge.is_read("Bash", {"command": command}) is True, command
 
     def test_대화록이_없어도_실패하지_않는다(self, tmp_path: Path) -> None:
         result, proc = run_hook(

@@ -22,19 +22,17 @@ from ..core.secrets import redact_outbound
 from ..core.timezones import KST
 from ..guard.hookkit import STATE_DIR_ENV, guard_log_path
 from ..storage.atomic_file import file_lock, write_text_atomic
+from .thread_dedup import WINDOW_SEC, Poster, post_grouped, prune_groups
 
 log = logging.getLogger(__name__)
 
 #: "0" disables the notifier (other values or absent: on).
 OFF_ENV = "SCA_GUARD_DENY_NOTIFY"
 STATE_FILE = "guard_deny_notify.json"
-WINDOW_SEC = 600.0
 REASON_CHARS = 400
+#: Length cap for the background/goal lines taken from the plan file.
+CONTEXT_CHARS = 200
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
-
-#: post(thread_ts, text) -> ts of the posted message; "" thread_ts is top-level.
-#: Returns "" or None when the message only reached a place without threads.
-Poster = Callable[[str, str], "str | None"]
 
 
 @dataclass(frozen=True)
@@ -56,6 +54,7 @@ class GuardDenyNotifier:
         now: Callable[[], float] = time.time,
         window_sec: float = WINDOW_SEC,
         env: Mapping[str, str] | None = None,
+        plan_lookup: Callable[[str], Mapping[str, Any] | None] | None = None,
     ) -> None:
         self._log_path = guard_log_path({STATE_DIR_ENV: str(state_dir)})
         self._state_path = state_dir / STATE_FILE
@@ -63,6 +62,7 @@ class GuardDenyNotifier:
         self._now = now
         self._window = window_sec
         self._env = os.environ if env is None else env
+        self._plan_lookup = plan_lookup
 
     def tick(self) -> None:
         if self._env.get(OFF_ENV, "").strip() == "0" or self._log_path is None:
@@ -100,8 +100,7 @@ class GuardDenyNotifier:
             denies = [d for d in map(_parse, chunk[:end].splitlines()) if d]
             now = self._now()
             groups: dict[str, dict[str, Any]] = state.get("groups", {})
-            for key in [k for k, v in groups.items() if now - float(v.get("last_ts", 0.0)) > self._window]:
-                del groups[key]
+            prune_groups(groups, now, self._window)
             state["groups"] = groups
             state["offset"] = offset + end
             try:
@@ -111,16 +110,10 @@ class GuardDenyNotifier:
                 self._save_state(state)
 
     def _notify(self, deny: GuardDeny, groups: dict[str, dict[str, Any]], now: float) -> None:
-        key = f"{deny.session}\n{deny.guard}"
-        entry = groups.get(key)
-        if entry and now - float(entry.get("last_ts", 0.0)) <= self._window:
-            entry["count"] = int(entry.get("count", 1)) + 1
-            entry["last_ts"] = now
-            thread = str(entry.get("thread_ts", ""))
-            self._post(thread, self._recurrence_text(deny, int(entry["count"])))
-            return
-        ts = self._post("", self._text(deny))
-        groups[key] = {"thread_ts": ts or "", "first_ts": now, "last_ts": now, "count": 1}
+        post_grouped(
+            groups, f"{deny.session}\n{deny.guard}", now=now, window=self._window, post=self._post,
+            text=self._text(deny), recurrence_text=lambda count: self._recurrence_text(deny, count),
+        )
 
     def _text(self, deny: GuardDeny) -> str:
         label = "가드 오류(통과됨)" if deny.decision == "error" else "가드 거부"
@@ -128,9 +121,33 @@ class GuardDenyNotifier:
             f"{label} : {deny.guard}",
             f"도구 : {deny.tool}",
             f"사유 : {redact_outbound(deny.reason)[:REASON_CHARS]}",
+            *self._context_lines(deny.session),
             f"시각 : {deny.time or self._stamp()}",
             f"세션 : {deny.session or '(없음)'}",
         ])
+
+    def _context_lines(self, session: str) -> list[str]:
+        """The deny reason alone doesn't say what the turn was doing, so the
+        plan file of the same session supplies the request it came from and
+        what the turn was to produce."""
+        plan = self._plan(session)
+        if plan is None:
+            return []
+        lines = []
+        for label, value in (("배경", _intent(plan)), ("목표", _goal(plan))):
+            if value:
+                lines.append(f"{label} : {redact_outbound(value)[:CONTEXT_CHARS]}")
+        return lines
+
+    def _plan(self, session: str) -> Mapping[str, Any] | None:
+        if not session or self._plan_lookup is None:
+            return None
+        try:
+            plan = self._plan_lookup(session)
+        except Exception:  # a missing plan must not drop the deny notice
+            log.warning("가드 거부 알림 계획 조회 실패", exc_info=True)
+            return None
+        return plan if isinstance(plan, Mapping) else None
 
     def _recurrence_text(self, deny: GuardDeny, count: int) -> str:
         return (
@@ -150,6 +167,30 @@ class GuardDenyNotifier:
 
     def _save_state(self, state: Mapping[str, Any]) -> None:
         write_text_atomic(self._state_path, json.dumps(state, ensure_ascii=False))
+
+
+def _intent(plan: Mapping[str, Any]) -> str:
+    return _text_of(plan.get("intent"))
+
+
+def _goal(plan: Mapping[str, Any]) -> str:
+    """done_when first: it states the finish condition. Falls back to the
+    output items, then to the ack line shown to the asker."""
+    output = plan.get("output")
+    items = output.get("items") if isinstance(output, Mapping) else None
+    for value in (plan.get("done_when"), items, plan.get("ack")):
+        text = _text_of(value)
+        if text:
+            return text
+    return ""
+
+
+def _text_of(value: Any) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple)):
+        return ", ".join(part for part in (_text_of(item) for item in value) if part)
+    return ""
 
 
 def _parse(line: bytes) -> GuardDeny | None:

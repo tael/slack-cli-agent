@@ -7,7 +7,7 @@ model round trip, so a run of single lookups is the largest avoidable cost.
 This hook turns the reminder into a decision. Within the current request
 (everything after the last human input):
 
-- when the previous ``RUN`` responses (default 6, SERIAL_READ_RUN) each made exactly one
+- when the previous ``RUN`` responses (default 9, SERIAL_READ_RUN) each made exactly one
   read-only call, and this call is read-only too, it is denied with a reason
   telling the model to put the remaining independent lookups in one response,
   or -- when it truly needs the previous result -- to repeat the same call.
@@ -17,6 +17,9 @@ Escape hatches:
 - Repeating the call that was just denied (same tool, same input) is allowed.
   A denied response breaks the run, so a dependent chain is denied at most
   once every ``RUN + 1`` responses.
+- A Bash call that bundles two or more distinct lookups (joined by ``;``,
+  ``&&``, ``||`` or newlines; see parallel_nudge.is_bundled) is a batch too: it is allowed and
+  breaks the run, because the instructions ask for exactly that.
 - A call whose response already has another tool_use on record (a parallel
   batch) is allowed. Claude Code writes the sibling tool_use lines of one
   response a second or two apart and starts running the first one before the
@@ -47,18 +50,28 @@ from typing import Any
 try:
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.hookkit import Response
-    from slack_cli_agent.guard.posttool.parallel_nudge import delegation_enabled, is_read
+    from slack_cli_agent.guard.posttool.parallel_nudge import (
+        delegation_enabled,
+        is_bundled,
+        is_read,
+        is_single_read,
+    )
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.hookkit import Response
-    from slack_cli_agent.guard.posttool.parallel_nudge import delegation_enabled, is_read
+    from slack_cli_agent.guard.posttool.parallel_nudge import (
+        delegation_enabled,
+        is_bundled,
+        is_read,
+        is_single_read,
+    )
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "serial_read_guard"
 
 #: Single-read responses in a row before the next read is denied.
-DEFAULT_RUN = 6
+DEFAULT_RUN = 9
 
 #: Seconds to keep re-reading the transcript for sibling tool_use lines of
 #: the current response before denying (see module docstring).
@@ -122,7 +135,7 @@ def judge(
         # Older payloads carry no tool_use_id: take a matching last response
         # as this call's own so it is not counted towards its own run.
         current, prior = responses[-1], responses[:-1]
-    if current is not None and len(current.uses) > 1:
+    if (current is not None and len(current.uses) > 1) or is_bundled(name, tool_input):
         return "batched", 0
     if prior and any(
         u.denied and u.name == name and u.tool_input == tool_input for u in prior[-1].uses
@@ -132,7 +145,7 @@ def judge(
     for response in reversed(prior):
         if any(u.denied for u in response.uses):
             break
-        if len(response.uses) == 1 and is_read(response.uses[0].name, response.uses[0].tool_input):
+        if is_single_read(response):
             run += 1
         else:
             break
@@ -171,7 +184,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     verdict, run = decide(call.data, call)
     if verdict != "deny":
         return None
-    return hookkit.GuardResult(deny=build_reason(run, delegation_enabled()))
+    return hookkit.GuardResult(
+        deny=build_reason(run, delegation_enabled()),
+        rule_id="serial_read_run",
+        match=f"count={run} limit={int(_env_number('SERIAL_READ_RUN', DEFAULT_RUN))}",
+    )
 
 
 def main(argv: list[str]) -> int:

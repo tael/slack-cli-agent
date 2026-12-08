@@ -91,6 +91,7 @@ from ..observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
 )
 from ..observability.blocked_selfheal import BlockedToolSelfHeal, HealOutcome
+from ..observability.command_fail_notify import CommandFailNotifier
 from ..observability.guard_deny_notify import GuardDenyNotifier
 from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
 from ..observability.model_cost import record_engine_spend
@@ -1047,6 +1048,7 @@ class Application:
                 turn_subagents=self._turn_subagent_names,
                 turn_tool_usage=self._turn_tool_usage,
                 blocked_selfheal=self._selfheal_blocked_tools,
+                command_fail_notify=self._notify_command_failures,
                 watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
                 # Workflow classification in the plan file lands in the request
                 # row (record only).
@@ -1264,7 +1266,8 @@ class Application:
 
     def guard_deny_notify_runner(self) -> PeriodicRunner:
         notifier = GuardDenyNotifier(
-            state_dir=self._profile.state_dir, post=self._post_guard_deny,
+            state_dir=self._profile.state_dir, post=self._post_admin_threaded,
+            plan_lookup=lambda session: self._read_plan_result("", session),
         )
         return PeriodicRunner(
             notifier.tick,
@@ -1272,7 +1275,7 @@ class Application:
             name="guard_deny_notify",
         )
 
-    def _post_guard_deny(self, thread_ts: str, text: str) -> str | None:
+    def _post_admin_threaded(self, thread_ts: str, text: str) -> str | None:
         """Admin channel first (threaded when thread_ts is set), then the
         owner DM, which has no thread to return."""
         channel = self._profile.troubleshoot_channel
@@ -1283,7 +1286,7 @@ class Application:
                 if ts:
                     return ts
             except Exception as exc:  # noqa: BLE001 — any Slack/network failure falls back to the owner DM
-                log.warning("가드 거부 알림 admin 발송 실패, 소유자 DM 으로 보낸다 : %s", exc)
+                log.warning("관리채널 스레드 알림 발송 실패, 소유자 DM 으로 보낸다 : %s", exc)
         self._post_owner_dm(text)
         return None
 
@@ -1874,6 +1877,23 @@ class Application:
         if not blocked:
             return
         service.handle(blocked, origin_channel=origin_channel, origin_ts=origin_ts)
+
+    def _notify_command_failures(
+        self, engine: str, session_id: str, workdir: Path | None, start: float,
+        origin_channel: str, origin_ts: str,
+    ) -> None:
+        """Pipeline hook: tell the admin channel about commands that failed
+        repeatedly for the same reason in this turn."""
+        notifier = CommandFailNotifier(state_dir=self._profile.state_dir, post=self._post_admin_threaded)
+        if not notifier.enabled:
+            return
+        find = getattr(self._footer_reader(engine, workdir), "turn_failed_calls", None)
+        failures = find(session_id, start) if find else None
+        if not failures:
+            return
+        notifier.handle(
+            failures, channel=origin_channel, thread_ts=origin_ts, turn_id=f"{session_id}@{int(start)}",
+        )
 
     def _plan_file_path(self, engine: str, session_id: str, workdir: Path | None = None) -> Path | None:
         """The plan file of a session. The transcript dir follows the cwd the

@@ -42,12 +42,18 @@ class Clock:
         return self.t
 
 
-def _make(tmp_path: Path, env: dict[str, str] | None = None, post: FakePost | None = None):
+def _make(
+    tmp_path: Path, env: dict[str, str] | None = None, post: FakePost | None = None,
+    plan_lookup: object | None = None,
+):
     log = tmp_path / GUARD_LOG_FILE
     log.write_text(_line(guard="old"), encoding="utf-8")
     post = post or FakePost()
     clock = Clock()
-    notifier = GuardDenyNotifier(state_dir=tmp_path, post=post, now=clock, env=env or {})
+    notifier = GuardDenyNotifier(
+        state_dir=tmp_path, post=post, now=clock, env=env or {},
+        plan_lookup=plan_lookup,  # type: ignore[arg-type]
+    )
     notifier.tick()  # first run only records the end offset
     return notifier, post, clock, log
 
@@ -61,6 +67,36 @@ def test_새_거부_한건이_올라간다(tmp_path: Path) -> None:
     assert thread == ""
     assert "g1" in text and "Bash" in text and "s1" in text
     assert "x" * 400 in text and "x" * 401 not in text
+
+
+def test_계획이_있으면_배경과_목표가_붙는다(tmp_path: Path) -> None:
+    plan = {"intent": "제안서를 PDF 로 만들어 올려 달라는 요청", "done_when": ["PDF 업로드"]}
+    notifier, post, _, log = _make(tmp_path, plan_lookup=lambda session: plan if session == "s1" else None)
+    _append(log, _line())
+    notifier.tick()
+    text = post.calls[0][1]
+    assert "배경 : 제안서를 PDF 로 만들어 올려 달라는 요청" in text
+    assert "목표 : PDF 업로드" in text
+
+
+def test_done_when_이_없으면_출력항목을_목표로_쓴다(tmp_path: Path) -> None:
+    plan = {"output": {"items": ["제안서 PDF 파일"]}, "ack": "올릴게요"}
+    notifier, post, _, log = _make(tmp_path, plan_lookup=lambda _session: plan)
+    _append(log, _line())
+    notifier.tick()
+    assert "목표 : 제안서 PDF 파일" in post.calls[0][1]
+    assert "배경" not in post.calls[0][1]
+
+
+def test_계획_조회가_깨져도_거부는_올라간다(tmp_path: Path) -> None:
+    def boom(_session: str) -> None:
+        raise RuntimeError("no plan")
+
+    notifier, post, _, log = _make(tmp_path, plan_lookup=boom)
+    _append(log, _line())
+    notifier.tick()
+    assert len(post.calls) == 1
+    assert "배경" not in post.calls[0][1] and "목표" not in post.calls[0][1]
 
 
 def test_십분_안_재발은_기존_스레드에_덧붙는다(tmp_path: Path) -> None:
@@ -140,7 +176,7 @@ def test_어드민_전송_실패시_소유자_DM_으로_넘어간다() -> None:
         publisher=lambda: FailingPublisher(),
         _post_owner_dm=dm.append,
     )
-    assert Application._post_guard_deny(fake, "", "본문") is None  # type: ignore[arg-type]
+    assert Application._post_admin_threaded(fake, "", "본문") is None  # type: ignore[arg-type]
     assert dm == ["본문"]
 
 
@@ -151,7 +187,7 @@ def test_어드민_채널이_비면_소유자_DM_으로_간다() -> None:
         publisher=lambda: None,
         _post_owner_dm=dm.append,
     )
-    Application._post_guard_deny(fake, "", "본문")  # type: ignore[arg-type]
+    Application._post_admin_threaded(fake, "", "본문")  # type: ignore[arg-type]
     assert dm == ["본문"]
 
 

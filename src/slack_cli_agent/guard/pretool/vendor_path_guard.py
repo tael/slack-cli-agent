@@ -6,19 +6,42 @@ reads a vendored file instead of the project's own source: the answer comes
 from a copy nobody maintains here, and one directory can hold tens of
 thousands of files, so the turn is spent reading them.
 
-Denied: any tool call whose target path has a vendored directory segment
-(`venv`, `.venv`, `site-packages`, `dist-packages`, `node_modules`, `.tox`,
-`site-packages` inside any of them), and any Bash command naming such a path.
+Denied: a Grep or Glob call, or an Edit/Write-style call, whose target path
+has a vendored directory segment (`venv`, `.venv`, `site-packages`,
+`dist-packages`, `node_modules`, `.tox`), and a Bash command that walks or
+reads such a path.
 
 Allowed:
 
+- a single non-recursive look at one vendored path: `ls` without `-R`,
+  `cat`/`head`/`tail`/`wc`/`file` on one path, `du -s`, and a `Read` of one
+  file. A glob in the path is not a single look.
+- a pattern word that merely mentions a vendored name (`... | grep -v .venv/`):
+  the first plain argument of grep/rg is text to match, not a path. A
+  `grep` fed by a pipe is a stdin filter and names no path at all.
 - the interpreter and tools a virtualenv exists for -- anything under its
   `bin/` or `Scripts/` (`.venv/bin/python -m pytest`,
   `source .venv/bin/activate`). The deny is about reading vendored source,
   not about running the environment.
+- a command that names the directory without reading inside it (`ln -s
+  <project>/.venv .venv-link` in a worktree, `readlink`, `stat`, `test -d`).
 - an argument that *excludes* the path (`--exclude-dir`, `--glob=!`, ...),
   so narrowing a scan is never what gets blocked.
 - every call on a turn whose env sets `VENDOR_PATH_GUARD` to 0/false/off.
+- a recursive `rg` while `RIPGREP_CONFIG_PATH` names an existing file and the
+  command does not pass `--no-config`: guard/ripgreprc already skips every
+  vendored name.
+
+Rewritten, not denied: a recursive `grep` over a tree with a vendored
+directory and no exclusion. The guard inserts `--exclude-dir=<name>` for
+every vendored name right after `grep` and lets the call run, so the search
+the model meant still happens without the vendored copies.
+
+A `find` over such a tree is rewritten the same way: a prune group
+(`( -name venv -o ... ) -prune -false -o`, parentheses escaped) goes right after the start
+directories, so the walk never enters a vendored directory and the rest of
+the expression is evaluated as written. A `find` with `-delete` or `-depth`
+is still denied: `-prune` does nothing under a depth-first walk.
 
 Runs for every tool (matcher ``*``), not just Bash: `Read`, `Grep` and
 `Glob` reach a vendored path without a shell.
@@ -66,11 +89,14 @@ RUNNABLE_SEGMENTS = ("bin", "Scripts")
 MARKER = "[의존성 사본 경로]"
 
 REASON = (
-    MARKER + " {where} 는 설치된 의존성 사본이라 탐색 대상이 아니다. "
-    "거기서 읽은 내용은 이 저장소가 관리하지 않는 복사본이고, 한 디렉터리에 파일이 수만 개라 "
-    "턴을 전부 쓴다. 저장소의 소스와 설정에서 같은 것을 찾고, 설치된 패키지의 버전·배포 정보가 "
-    "필요하면 `pip show`, `pip download` 없이 `importlib.metadata` 로 묻는다. "
-    "가상환경의 실행 파일(`bin/`, `Scripts/`)은 그대로 쓸 수 있다."
+    MARKER + " {where} 는 설치된 라이브러리 폴더다. 그 안의 파일을 읽거나 뒤지는 호출이라 막았다. "
+    "우리 코드가 아니고 파일이 수만 개라 턴을 다 쓴다. "
+    "대신 저장소의 소스와 설정에서 찾는다. 패키지 버전이 궁금하면 `importlib.metadata` 로 묻는다. "
+    "막지 않는 것 : 가상환경 실행 파일(`bin/`, `Scripts/`) 실행, `ln -s` 로 링크 걸기, "
+    "`readlink`·`stat`·`test` 처럼 폴더 안을 읽지 않는 명령, "
+    "경로 하나만 짚는 `ls`(`-R` 없이)·`cat`·`head`·`tail`·`wc`·`file`·`du -s`, "
+    "`Read` 로 파일 하나 읽기, 파이프 뒤 `grep` 필터. "
+    "막는 것 : `Grep`·`Glob` 도구와 `grep -r`·`rg`·`find`·`fd`·`tree`·`ls -R` 로 폴더 안을 훑는 호출."
 )
 
 #: Arguments whose value is an exclusion, not a target.
@@ -99,6 +125,13 @@ RECURSIVE_REASON = (
     "--exclude-dir=site-packages --exclude-dir=node_modules`, "
     "`rg 패턴 {root} --glob='!**/site-packages/**' --glob='!**/venv/**'`."
 )
+
+#: Commands that take a vendored directory as an argument without reading
+#: what is inside it: linking a worktree to the project's venv, or asking
+#: where a link points or whether the directory exists.
+NON_READING_TOOLS = frozenset({
+    "ln", "readlink", "realpath", "stat", "test", "[", "[[", "dirname", "basename",
+})
 
 #: Tool input keys that name a path.
 PATH_KEYS = ("file_path", "notebook_path", "path", "file", "directory")
@@ -165,15 +198,73 @@ def _segments_of(command: str, cwd: str | None) -> list[hookkit.Segment]:
     return hookkit.command_segments(command, cwd if cwd is not None else os.getcwd())
 
 
+#: Search tools whose first plain argument is a pattern, not a path.
+PATTERN_TOOLS = frozenset({"grep", "egrep", "fgrep", "rg", "ag"})
+
+#: Options of those tools that take the next word as a value.
+VALUE_OPTS = frozenset({
+    "-A", "-B", "-C", "-m", "--max-count", "--include", "--exclude", "--exclude-dir",
+    "--color", "--colour", "-g", "--glob", "-t", "--type", "-T", "--type-not",
+})
+
+#: Tools that show one named path without walking below it.
+VIEW_TOOLS = frozenset({"cat", "head", "tail", "wc", "file"})
+
+
+def _pattern_words(tool: str, words: list[str]) -> set[int]:
+    """Indexes of the words that are search patterns. A pattern such as
+    `.venv/` is text to match, and naming a vendored directory in it is not
+    a read of that directory."""
+    if tool not in PATTERN_TOOLS:
+        return set()
+    marked: set[int] = set()
+    explicit = False
+    for index in range(1, len(words)):
+        if words[index - 1] in ("-e", "--regexp"):
+            marked.add(index)
+            explicit = True
+    if explicit:
+        return marked
+    for index, word in enumerate(words[1:], start=1):
+        if word.startswith("-") or words[index - 1] in VALUE_OPTS:
+            continue
+        marked.add(index)
+        break
+    return marked
+
+
+def _summarizes(args: list[str]) -> bool:
+    return "--summarize" in args or any(re.fullmatch(r"-[A-Za-z]*s[A-Za-z]*", a) for a in args)
+
+
+def _view_allowed(tool: str, args: list[str], token: str) -> bool:
+    """Whether a command naming exactly one vendored path only looks at it
+    without walking below it."""
+    if any(char in token for char in "*?[{"):
+        return False
+    if tool in VIEW_TOOLS:
+        return True
+    if tool == "ls":
+        return not _is_recursive(tool, args)
+    return tool == "du" and _summarizes(args)
+
+
 def bash_hit(command: str, cwd: str | None = None) -> str | None:
     """The vendored directory a Bash command names, or None.
 
-    ``cwd`` is the session directory, the hook's own when not given.
+    A single non-recursive look at one vendored path (`ls`, `cat`, `head`,
+    `tail`, `wc`, `file`, `du -s`) is not a hit. ``cwd`` is the session
+    directory, the hook's own when not given.
     """
     for segment in _segments_of(command, cwd):
+        if segment.words and os.path.basename(segment.words[0]) in NON_READING_TOOLS:
+            continue
+        tool = os.path.basename(segment.words[0]) if segment.words else ""
+        patterns = _pattern_words(tool, list(segment.words))
+        hits: list[tuple[str, str]] = []
         previous = ""
-        for token in segment.words:
-            skip = previous in EXCLUDE_OPTS
+        for index, token in enumerate(segment.words):
+            skip = previous in EXCLUDE_OPTS or index in patterns
             previous = token
             if skip or token.startswith(("--exclude", "--glob=!", "-g!", "--ignore")):
                 continue
@@ -182,7 +273,12 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
                     continue
                 found = _vendored_at(piece)
                 if found and _vendored_exists(piece, found[1], segment.cwd):
-                    return found[0]
+                    hits.append((found[0], piece))
+        if not hits:
+            continue
+        if len(hits) == 1 and _view_allowed(tool, list(segment.words[1:]), hits[0][1]):
+            continue
+        return hits[0][0]
     return None
 
 
@@ -266,13 +362,81 @@ def _vendor_below(root: str) -> str | None:
     return None
 
 
-def recursive_hit(command: str, cwd: str | None = None) -> tuple[str, str] | None:
-    """(searched directory, vendored directory under it), or None.
+#: grep spellings the rewrite handles. All accept --exclude-dir (GNU and BSD).
+GREP_TOOLS = frozenset({"grep", "egrep", "fgrep"})
 
-    Only explicit directory arguments are looked at: a bare `rg x` searches
-    the working directory, which is the project itself. A relative argument
-    is resolved against the directory the command runs in after any ``cd``.
-    """
+#: --exclude-dir flags the rewrite inserts.
+GREP_EXCLUDES = " ".join(f"--exclude-dir={name}" for name in VENDOR_SEGMENTS)
+
+#: find prune group the rewrite inserts after the start directories.
+FIND_PRUNE = (
+    "\\( " + " -o ".join(f"-name {name}" for name in VENDOR_SEGMENTS) + " \\) -prune -false -o"
+)
+
+#: find primaries that turn the walk depth-first, where -prune has no effect.
+FIND_DEPTH_FIRST = frozenset({"-delete", "-depth", "-d"})
+
+#: find options that may sit between the start directories and the expression.
+FIND_LEADING = frozenset({"-H", "-L", "-P", "-E", "-X", "-s", "-x", "-f"})
+FIND_GLOBAL_ARG = frozenset({"-maxdepth", "-mindepth"})
+FIND_GLOBAL_FLAG = frozenset({"-xdev", "-mount", "-follow", "-noleaf"})
+
+#: One shell word in a segment's text, quotes kept.
+_WORD = re.compile(r"""(?:'[^']*'|"[^"]*"|[^\s'"])+""")
+
+REWRITE_NOTE = (
+    MARKER + " 재귀 탐색(grep, find)에 의존성 디렉터리 제외 인자({names})를 자동으로 붙여 실행했다. "
+    "결과에 설치된 패키지 사본은 없다. 다음부터 재귀 탐색은 `rg` 를 쓴다(의존성 디렉터리를 기본으로 뺀다)."
+)
+
+
+def _find_rewrite(text: str) -> str | None:
+    """The find segment with FIND_PRUNE after its start directories, or None
+    when the segment cannot be rewritten safely."""
+    words = [(m.group(0), m.start(), m.end()) for m in _WORD.finditer(text)]
+    if not words or os.path.basename(words[0][0]) not in ("find", "gfind"):
+        return None
+    index = 1
+    while index < len(words) and words[index][0] in FIND_LEADING:
+        index += 1
+    roots = index
+    while index < len(words) and not words[index][0].startswith(("-", "(", "\\(", "!", ")")) \
+            and not re.match(r"\d*[<>]", words[index][0]):
+        index += 1
+    if index == roots:
+        return None
+    while index < len(words):
+        word = words[index][0]
+        if word in FIND_GLOBAL_ARG and index + 1 < len(words):
+            index += 2
+        elif word in FIND_GLOBAL_FLAG:
+            index += 1
+        else:
+            break
+    rest = [w for w, _s, _e in words[index:]]
+    if any(w in FIND_DEPTH_FIRST for w in rest):
+        return None
+    expression = [w for w in rest if not re.match(r"\d*[<>]", w)]
+    cut = words[index - 1][2]
+    insert = " " + FIND_PRUNE + ("" if expression else " -true")
+    return text[:cut] + insert + text[cut:]
+
+
+def _ripgrep_config_active(args: list[str], env: dict[str, str] | None) -> bool:
+    """Whether guard/ripgreprc (or any config) applies to this rg call."""
+    if "--no-config" in args:
+        return False
+    source = env if env is not None else os.environ
+    config = source.get("RIPGREP_CONFIG_PATH", "")
+    return bool(config) and os.path.isfile(config)
+
+
+def _recursive_segments(
+    command: str, cwd: str | None, env: dict[str, str] | None = None,
+) -> list[tuple[hookkit.Segment, str, str]]:
+    """(segment, searched directory, vendored directory) for every segment
+    that walks into a vendored tree with no exclusion."""
+    hits: list[tuple[hookkit.Segment, str, str]] = []
     for segment in _segments_of(command, cwd):
         if not segment.words:
             continue
@@ -282,14 +446,58 @@ def recursive_hit(command: str, cwd: str | None = None) -> tuple[str, str] | Non
             continue
         if _has_exclusion(args, fd_style=tool in ("fd", "fdfind")):
             continue
+        if tool == "rg" and _ripgrep_config_active(args, env):
+            continue
         for arg in args:
             if arg.startswith("-") or not arg:
                 continue
             root = hookkit.resolve(arg, segment.cwd)
             found = _vendor_below(root) if root else None
             if found:
-                return arg, found
-    return None
+                hits.append((segment, arg, found))
+                break
+    return hits
+
+
+def grep_rewrite(command: str, cwd: str | None = None, env: dict[str, str] | None = None) -> str | None:
+    """The command with vendored directories excluded from every recursive
+    grep or find that walks into one, or None when some hit is not a grep or
+    find this can rewrite (or nothing hits)."""
+    hits = _recursive_segments(command, cwd, env)
+    if not hits:
+        return None
+    new = command
+    for segment, _root, _found in hits:
+        tool = os.path.basename(segment.words[0])
+        text = segment.text.strip()
+        if text not in new:
+            return None
+        if tool in ("find", "gfind"):
+            rewritten = _find_rewrite(text)
+            if rewritten is None:
+                return None
+        elif tool in GREP_TOOLS:
+            head = re.match(r"(\S*grep)(?=\s)", text)
+            if head is None:
+                return None
+            rewritten = head.group(1) + " " + GREP_EXCLUDES + text[head.end():]
+        else:
+            return None
+        new = new.replace(text, rewritten, 1)
+    return new
+
+
+def recursive_hit(
+    command: str, cwd: str | None = None, env: dict[str, str] | None = None,
+) -> tuple[str, str] | None:
+    """(searched directory, vendored directory under it), or None.
+
+    Only explicit directory arguments are looked at: a bare `rg x` searches
+    the working directory, which is the project itself. A relative argument
+    is resolved against the directory the command runs in after any ``cd``.
+    """
+    hits = _recursive_segments(command, cwd, env)
+    return (hits[0][1], hits[0][2]) if hits else None
 
 
 def tool_hit(name: str, tool_input: dict[str, Any], cwd: str | None = None) -> str | None:
@@ -297,6 +505,8 @@ def tool_hit(name: str, tool_input: dict[str, Any], cwd: str | None = None) -> s
     if name == "Bash":
         command = tool_input.get("command")
         return bash_hit(command, cwd) if isinstance(command, str) else None
+    if name == "Read":
+        return None
     for key in PATH_KEYS:
         value = tool_input.get(key)
         if isinstance(value, str) and value:
@@ -322,7 +532,7 @@ def decide(data: dict[str, Any], env: dict[str, str] | None = None) -> str | Non
     hit = tool_hit(name, tool_input, cwd)
     if hit:
         return hit
-    found = _recursive_for(name, tool_input, cwd)
+    found = _recursive_for(name, tool_input, cwd, env)
     return found[1] if found else None
 
 
@@ -331,15 +541,37 @@ def _session_dir(data: dict[str, Any]) -> str | None:
     return cwd if isinstance(cwd, str) and cwd else None
 
 
-def _recursive_for(name: str, tool_input: dict[str, Any], cwd: str | None) -> tuple[str, str] | None:
+def _recursive_for(
+    name: str, tool_input: dict[str, Any], cwd: str | None, env: dict[str, str] | None = None,
+) -> tuple[str, str] | None:
     command = tool_input.get("command")
     if name != "Bash" or not isinstance(command, str):
         return None
-    return recursive_hit(command, cwd)
+    return recursive_hit(command, cwd, env)
 
 
-def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str | None:
-    """The full denial text for this call, or None to let it through."""
+def _window(text: str, needle: str, width: int = 80) -> str:
+    """Up to ``width`` characters of ``text`` around the first ``needle``."""
+    index = text.find(needle) if needle else -1
+    if index < 0:
+        return text[:width]
+    start = max(0, index - (width - len(needle)) // 2)
+    return text[start:start + width]
+
+
+def _hit_source(name: str, tool_input: dict[str, Any], needle: str) -> str:
+    """The input text the vendored name was found in."""
+    if name == "Bash":
+        return str(tool_input.get("command") or "")
+    for key in PATH_KEYS:
+        value = tool_input.get(key)
+        if isinstance(value, str) and needle in value:
+            return value
+    return ""
+
+
+def deny_detail(data: dict[str, Any], env: dict[str, str] | None = None) -> tuple[str, str, str] | None:
+    """(denial text, rule id, matched text) for this call, or None."""
     if not enabled(env):
         return None
     tool_input = data.get("tool_input")
@@ -349,16 +581,57 @@ def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str 
     cwd = _session_dir(data)
     hit = tool_hit(name, tool_input, cwd)
     if hit:
-        return REASON.format(where=hit)
-    found = _recursive_for(name, tool_input, cwd)
+        return REASON.format(where=hit), "vendored_path", _window(_hit_source(name, tool_input, hit), hit)
+    found = _recursive_for(name, tool_input, cwd, env)
     if found:
-        return RECURSIVE_REASON.format(root=found[0], found=found[1])
+        command = str(tool_input.get("command") or "")
+        return (
+            RECURSIVE_REASON.format(root=found[0], found=found[1]),
+            "recursive_into_vendor",
+            _window(command, found[0]),
+        )
     return None
 
 
+def deny_reason(data: dict[str, Any], env: dict[str, str] | None = None) -> str | None:
+    """The full denial text for this call, or None to let it through."""
+    detail = deny_detail(data, env)
+    return detail[0] if detail else None
+
+
+def rewrite_for(data: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """The rewritten Bash input when every vendored hit is a recursive grep
+    with no explicit vendored path, or None."""
+    if not enabled(env) or str(data.get("tool_name") or "") != "Bash":
+        return None
+    tool_input = data.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    command = tool_input.get("command")
+    if not isinstance(command, str):
+        return None
+    cwd = _session_dir(data)
+    if bash_hit(command, cwd):
+        return None
+    new = grep_rewrite(command, cwd, env)
+    if new is None or new == command:
+        return None
+    return {**tool_input, "command": new}
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    reason = deny_reason(call.data, dict(call.env))
-    return hookkit.GuardResult(deny=reason) if reason else None
+    env = dict(call.env)
+    updated = rewrite_for(call.data, env)
+    if updated is not None:
+        names = ", ".join(VENDOR_SEGMENTS)
+        return hookkit.GuardResult(
+            context=REWRITE_NOTE.format(names=names), updated_input=updated,
+            rule_id="recursive_grep_rewrite", match=str(updated["command"])[:80],
+        )
+    detail = deny_detail(call.data, env)
+    if detail is None:
+        return None
+    return hookkit.GuardResult(deny=detail[0], rule_id=detail[1], match=detail[2])
 
 
 def main(argv: list[str]) -> int:

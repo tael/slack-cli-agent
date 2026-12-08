@@ -155,3 +155,32 @@ def test_restart_guard_env_에_서비스_라벨이_있다() -> None:
     )
     env = Application.restart_guard_env(fake)  # type: ignore[arg-type]
     assert env["RESTART_GUARD_SERVICES"] == "local.deagent.worker,local.deagent.ingress"
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cat > \"/tmp/x/apply.sh\" <<'EOF'\n./apply.sh\nlaunchctl kickstart x\nEOF",
+            "cat >> /tmp/x/restart.sh <<EOF\nbash apply.sh\nEOF",
+            "echo '#!/bin/sh' > ./apply.sh && chmod +x /tmp/x/apply.sh",
+        ],
+    )
+    def test_스크립트를_쓰기만_하면_통과한다(self, command: str) -> None:
+        result, proc = self._run(command)
+        assert proc.returncode == 0
+        assert result is None
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "bash apply.sh",
+            "./apply.sh",
+            "sh -c './apply.sh'",
+            "cat > /tmp/x/apply.sh <<'EOF'\nx\nEOF\nbash /tmp/x/apply.sh",
+            "bash apply.sh > /tmp/log 2>&1",
+            "echo hi > /tmp/o; ./apply.sh",
+        ],
+    )
+    def test_쓴_뒤_실행하거나_리디렉션이_있어도_실행은_거부한다(self, command: str) -> None:
+        result, _ = self._run(command)
+        assert result is not None
+        assert result["hookSpecificOutput"]["permissionDecision"] == "deny"

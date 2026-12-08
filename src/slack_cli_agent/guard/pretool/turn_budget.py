@@ -3,8 +3,9 @@
 The engine propagates the wall-clock time a turn is cut off at as
 TURN_DEADLINE (and, when available, the sleep-proof monotonic equivalent as
 TURN_DEADLINE_MONO), and this hook denies a Bash call whose own `timeout`
-would run past what is left once a wrap-up margin is set aside. Whatever the
-Bash call is stuck on, it cannot eat a turn that never gets to send an answer.
+would run past what is left once a wrap-up margin is set aside. When enough
+time is left (MIN_CLAMP_SEC) the timeout is clamped to it; otherwise the call
+is denied. Either way a Bash call cannot eat a turn that never gets to answer.
 
 A call with no `timeout` is read as Claude Code's own default of 120s.
 `run_in_background` calls do not hold the turn open, so they are exempt.
@@ -39,6 +40,9 @@ DEFAULT_BASH_MS = 120_000
 #: result and write/send an answer.
 DEFAULT_WRAPUP_SEC = 60
 
+#: Below this many seconds left, a clamped timeout is useless; deny instead.
+MIN_CLAMP_SEC = 30
+
 
 def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
     """Seconds left in the turn once wrap-up is set aside, or None when
@@ -68,11 +72,25 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if wanted_ms / 1000 <= remaining:
         return None
     left = max(int(remaining), 0)
-    return hookkit.GuardResult(deny=(
-        f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
-        f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
-        "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
-    ))
+    if left >= MIN_CLAMP_SEC:
+        return hookkit.GuardResult(
+            context=(
+                f"Bash timeout 을 {int(wanted_ms / 1000)}초에서 {left}초로 줄였다. 이 턴이 마무리 시간을 빼고 "
+                f"{left}초만 남아서다. 더 오래 걸릴 일은 run_in_background 로 돌리고 WATCH 로 넘긴다."
+            ),
+            updated_input={**tool_input, "timeout": left * 1000},
+            rule_id="timeout_clamp",
+            match=f"left={left}s need={int(wanted_ms / 1000)}s",
+        )
+    return hookkit.GuardResult(
+        deny=(
+            f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
+            f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
+            "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
+        ),
+        rule_id="timeout_over_budget",
+        match=f"left={left}s need={int(wanted_ms / 1000)}s",
+    )
 
 
 def main(argv: list[str]) -> int:
