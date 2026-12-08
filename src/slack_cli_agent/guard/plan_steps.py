@@ -70,7 +70,26 @@ OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch"})
 APPROVED_FLAG = "--approved"
 #: 브라우저 동작은 browser 스킬 명령으로만 한다.
-DIRECT_BROWSER_MARKERS = ("playwright", "puppeteer", "connectovercdp", "chromium.connect", "9333", "devtools")
+#: A library name alone is prose (a memo, a grep pattern, a keyword list);
+#: only its use as code counts: an import, a require, a CLI call, or an API call.
+DIRECT_BROWSER_USE = re.compile(
+    r"""(?:^|[^\w.])(?:import|from)\s+(?:playwright|pyppeteer)\b"""
+    r"""|(?:from|require\(|import\()\s*['"](?:playwright|puppeteer)"""
+    r"""|\b(?:npx|bunx|pnpm\s+dlx)\s+(?:playwright|puppeteer)\b"""
+    r"""|\bpython3?\s+-m\s+playwright\b"""
+    r"""|\bplaywright\s+(?:install|open|codegen|screenshot|pdf)\b"""
+    r"""|connectovercdp|chromium\.(?:connect|launch)|puppeteer\.(?:connect|launch)""",
+    re.MULTILINE,
+)
+#: Prose files hold notes about tools, not runnable code.
+PROSE_SUFFIXES = (".md", ".markdown", ".txt", ".rst")
+#: The debug port and devtools endpoint only count as a call target: a host
+#: or port option, a ws URL, or the DevTools endpoint names. A path or id that
+#: merely contains the digits does not.
+CDP_CONTEXT = re.compile(
+    r":9333(?!\d)|port\W{0,4}9333(?!\d)|wss?://\S*(?:9333|devtools)"
+    r"|devtools/(?:browser|page)|devtoolsactiveport|remote-debugging|cdpsession|chrome-remote-interface"
+)
 
 PENDING, RUNNING, DONE, FAILED, SKIPPED = "pending", "running", "done", "failed", "skipped"
 FINISHED = frozenset({DONE, SKIPPED})
@@ -428,9 +447,23 @@ def run_command(path: Path, argv: list[str], env: dict[str, str] | os._Environ[s
     return 0, out
 
 
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+#: Commands whose arguments are text, never the browser skill's flag.
+TEXT_ONLY_HEADS = frozenset({"git", "echo", "printf", "grep", "rg"})
+
+
 def _approved_click(command: str) -> bool:
     """The browser skill's approved flag on a browser command, not the word in a commit message."""
-    return APPROVED_FLAG in command.split() and ("browser" in command or "$B" in command)
+    if "browser" not in command and "$B" not in command:
+        return False
+    body = hookkit.strip_heredocs(command)
+    for segment in hookkit.split_segments(body):
+        tokens = [t for t in hookkit.words(segment) if not _ASSIGNMENT.match(t)]
+        if tokens and tokens[0].rsplit("/", 1)[-1] in TEXT_ONLY_HEADS:
+            continue
+        if APPROVED_FLAG in tokens:
+            return True
+    return any(_approved_click(inner) for inner in hookkit.inner_shell_cmds(body))
 
 
 def _is_ledger_command(command: str) -> bool:
@@ -462,17 +495,49 @@ STEP_BASH_HEADS = frozenset({
 })
 
 
+STEP_GIT_READS = frozenset({"status", "log", "diff"})
+#: Agent workers that only look things up.
+STEP_AGENTS = frozenset({"executor", "advisor", "lookup", "probe", "verifier"})
+
+
+def _writes_file(segment: str) -> bool:
+    """An output redirect to a file; ``2>&1`` and ``/dev/null`` are not."""
+    tokens = segment.split()
+    for i, token in enumerate(tokens):
+        m = re.match(r"^(?:\d*|&)>>?(.*)$", token)
+        if not m:
+            continue
+        target = m.group(1) or (tokens[i + 1] if i + 1 < len(tokens) else "")
+        if not target.startswith("&") and target.strip("\"'") != "/dev/null":
+            return True
+    return False
+
+
+def _git_read_only(args: list[str]) -> bool:
+    rest = list(args)
+    while rest and rest[0].startswith("-"):
+        rest = rest[2:] if rest[0] in ("-C", "-c") else rest[1:]
+    return bool(rest) and rest[0] in STEP_GIT_READS and not any(a.startswith("--output") for a in rest)
+
+
 def _step_bash_ok(command: str) -> bool:
-    for segment in re.split(r"[;&|\n]+", command):
-        words = segment.split()
-        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+    for segment in hookkit.split_segments(hookkit.strip_heredocs(command)):
+        if _writes_file(segment):
+            return False
+        words = hookkit.words(segment)
+        while words and _ASSIGNMENT.match(words[0]):
             words = words[1:]
         if not words:
             continue
         head = words[0].strip("\"'")
-        if head.rsplit("/", 1)[-1] == "node" and len(words) > 1 and words[1].endswith("browser.mjs"):
+        base = head.rsplit("/", 1)[-1]
+        if base == "node" and len(words) > 1 and words[1].endswith("browser.mjs"):
             continue
-        if head.rsplit("/", 1)[-1] not in STEP_BASH_HEADS and head not in STEP_BASH_HEADS:
+        if base == "git":
+            if _git_read_only(words[1:]):
+                continue
+            return False
+        if base not in STEP_BASH_HEADS and head not in STEP_BASH_HEADS:
             return False
     return True
 
@@ -492,26 +557,29 @@ def _script_text(command: str) -> str:
 def _direct_browser(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     if tool == "Bash":
         # 저장과 실행을 나눠 부르면 실행 명령에는 표식이 없다.
-        writes_file = ">" in command
+        # ``2>&1`` 과 ``/dev/null`` 은 파일을 남기지 않는다.
+        writes_file = "<<" in command or any(
+            _writes_file(segment) for segment in hookkit.split_segments(command)
+        )
         if not _runs_script(command) and not writes_file:
             return False
         text = command + " " + _script_text(command)
     elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-        if any(home in target for home in CODE_HOMES):
+        if any(home in target for home in CODE_HOMES) or target.lower().endswith(PROSE_SUFFIXES):
             return False
         text = " ".join(str(tool_input.get(k) or "") for k in ("content", "new_string", "new_source", "edits"))
     else:
         return False
     lowered = text.lower()
-    return any(marker in lowered for marker in DIRECT_BROWSER_MARKERS)
+    return bool(DIRECT_BROWSER_USE.search(lowered) or CDP_CONTEXT.search(lowered))
 
 
 def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     if tool == "Bash":
         return _step_bash_ok(command)
     if tool == "Agent":
-        return tool_input.get("subagent_type") == "executor"
+        return tool_input.get("subagent_type") in STEP_AGENTS
     return False
 
 

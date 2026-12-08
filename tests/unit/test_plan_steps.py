@@ -302,7 +302,7 @@ def test_장부가_도는_동안_허용_목록_밖의_명령은_막는다(tmp_pa
 def test_승인_대기_중_다른_요청_턴은_허용_목록을_걸지_않는다(tmp_path: Path) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     transcript = str(path).removesuffix(".plan.steps.json")
-    data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": "git status"}}
+    data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": "curl -s https://x.example"}}
     assert plan_steps.gate(data, {"TURN_ID": "C1:1.0"})
     assert plan_steps.gate(data, {"TURN_ID": "C1:2.0"}) == ""
 
@@ -321,3 +321,124 @@ def test_저장과_실행을_나눈_직접_스크립트도_막는다(tmp_path: P
     plain = tmp_path / "ok.py"
     plain.write_text("print(1)", encoding="utf-8")
     assert plan_steps.gate({**run, "tool_input": {"command": f"python3 {plain}"}}, env) == ""
+
+
+def _gate_bash(tmp_path: Path, command: str, turn: str = "C1:1.0", tool: str = "Bash", **extra: object) -> str:
+    path = _ledger(tmp_path)
+    transcript = str(path).removesuffix(".plan.steps.json")
+    tool_input = {"command": command} if tool == "Bash" else dict(extra)
+    data = {"transcript_path": transcript, "tool_name": tool, "tool_input": tool_input}
+    return plan_steps.gate(data, {"TURN_ID": turn})
+
+
+def test_커밋_메시지_속_approved_낱말은_승인_클릭이_아니다() -> None:
+    assert not plan_steps._approved_click('git commit -m "browser: --approved 플래그 설명"')
+    assert not plan_steps._approved_click("git commit -m 'fix browser approve gate'")
+    assert not plan_steps._approved_click("cat > /tmp/n <<'EOF'\n$B click --approved\nEOF")
+
+
+def test_실제_approved_클릭은_계속_승인_클릭이다() -> None:
+    assert plan_steps._approved_click("$B click e5 --approved")
+    assert plan_steps._approved_click("git status; $B click e5 --approved")
+    assert plan_steps._approved_click("bash -c '$B click e5 --approved'")
+
+
+def test_포트와_경로에_든_9333_은_직접_조작이_아니다(tmp_path: Path) -> None:
+    transcript = str(tmp_path / "s.jsonl")
+    env = {"TURN_ID": "C1:1.0"}
+    for command in (
+        "ls /tmp/19333 > /tmp/o",
+        "python3 - <<'EOF' > /tmp/o\nimport json\nopen('/x/sessions/9333-ab.jsonl').read()\nEOF",
+    ):
+        data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
+        assert plan_steps.gate(data, env) == ""
+
+
+def test_stderr_합치기는_파일_쓰기가_아니라_조회는_통과한다(tmp_path: Path) -> None:
+    transcript = str(tmp_path / "s.jsonl")
+    env = {"TURN_ID": "C1:1.0"}
+    for command in (
+        "lsof -nP -iTCP:9333 -sTCP:LISTEN 2>&1 | head -3; ls skills/browser/references",
+        "grep -n playwright SKILL.md 2>&1 | head -3",
+        "ls /x/playwright >/dev/null 2>&1",
+    ):
+        data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
+        assert plan_steps.gate(data, env) == "", command
+    blocked = "echo \"require('playwright')\" > /tmp/a.js"
+    data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": blocked}}
+    assert "browser.mjs" in plan_steps.gate(data, env)
+
+
+def test_라이브러리_이름만_든_메모와_집계_스크립트는_통과한다(tmp_path: Path) -> None:
+    transcript = str(tmp_path / "s.jsonl")
+    env = {"TURN_ID": "C1:1.0"}
+    memo = ("browser 스킬에 pdf 명령이 없어 Chrome·playwright 를 직접 찾았고 가드가 막았음.\n"
+            "HTML→PDF 는 `$B open file:///x.html` 뒤 `$B pdf <경로>` 다. require('playwright') 는 쓰지 않는다")
+    write = {"transcript_path": transcript, "tool_name": "Write",
+             "tool_input": {"file_path": "/Users/x/.shinji/memory/feedback-skill.md", "content": memo}}
+    assert plan_steps.gate(write, env) == ""
+    scan = "python3 - <<'EOF' > /tmp/o\nkeys = ['playwright', 'chrome', 'puppeteer']\nprint(keys)\nEOF"
+    data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": scan}}
+    assert plan_steps.gate(data, env) == ""
+
+
+def test_코드로_쓴_라이브러리는_계속_막는다(tmp_path: Path) -> None:
+    transcript = str(tmp_path / "s.jsonl")
+    env = {"TURN_ID": "C1:1.0"}
+    for content in (
+        "from playwright.sync_api import sync_playwright",
+        "import { chromium } from 'playwright'",
+        "import puppeteer from \"puppeteer\"",
+        "const b = await chromium.launch()",
+    ):
+        write = {"transcript_path": transcript, "tool_name": "Write",
+                 "tool_input": {"file_path": "/tmp/x.mjs", "content": content}}
+        assert "browser.mjs" in plan_steps.gate(write, env), content
+    for command in ("npx playwright pdf a.html a.pdf", "python3 -m playwright install chromium"):
+        data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
+        assert "browser.mjs" in plan_steps.gate(data, env), command
+
+
+def test_CDP_접속과_devtools_주소는_계속_막는다(tmp_path: Path) -> None:
+    transcript = str(tmp_path / "s.jsonl")
+    env = {"TURN_ID": "C1:1.0"}
+    for command in (
+        "python3 -c \"import websocket; websocket.create_connection('ws://127.0.0.1:9333/devtools/browser/x')\"",
+        "node -e \"fetch('http://localhost:9333/json/version')\"",
+        "cat > /tmp/a.py <<EOF\nconnect('ws://h:9333/x')\nEOF",
+        "node run.js --remote-debugging-port=9333 > /tmp/o",
+        "node -e \"require('puppeteer')\"",
+    ):
+        data = {"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}}
+        assert "browser.mjs" in plan_steps.gate(data, env), command
+
+
+def test_장부가_도는_동안_읽기_전용_명령은_리디렉션과_분할에도_통과한다(tmp_path: Path) -> None:
+    for command in (
+        "ls /tmp 2>&1",
+        "git status 2>&1 | head -5",
+        "ls a && cat b && grep -n x c",
+        "rg foo src 2>/dev/null; wc -l x",
+        "git log --oneline -5 && git diff HEAD",
+        "git -C /repo status",
+    ):
+        assert _gate_bash(tmp_path, command) == "", command
+
+
+def test_장부가_도는_동안_쓰기와_curl_과_스크립트는_계속_막는다(tmp_path: Path) -> None:
+    for command in (
+        "ls && curl -s https://x.example",
+        "cat > /tmp/a.sh <<'EOF'\necho hi\nEOF",
+        "echo x > /tmp/f",
+        "git commit -m x",
+        "git status && git push",
+        "ls $(curl -s https://x.example)",
+        "python3 /tmp/a.py 2>&1",
+    ):
+        assert _gate_bash(tmp_path, command), command
+
+
+def test_장부가_도는_동안_조회_작업자_Agent_는_허용한다(tmp_path: Path) -> None:
+    for kind in ("advisor", "lookup", "probe", "verifier", "executor"):
+        assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=kind) == "", kind
+    assert _gate_bash(tmp_path, "", tool="Agent", subagent_type="coder")
