@@ -18,6 +18,19 @@ REPO = Path(__file__).resolve().parents[2]
 SLACK_APPS = REPO / "slack-apps"
 
 
+def _정책_어긋남(기준: AppManifest, 정본: AppManifest) -> list[str]:
+    """정본이 기준 정책에서 벗어난 점. 스코프는 기준보다 많아도 된다."""
+    어긋남 = []
+    if sorted(정본.bot_events) != sorted(기준.bot_events):
+        어긋남.append(f"이벤트 {sorted(정본.bot_events)} != {sorted(기준.bot_events)}")
+    if dict(정본.app_home) != dict(기준.app_home):
+        어긋남.append(f"앱 홈 {dict(정본.app_home)} != {dict(기준.app_home)}")
+    빠진 = sorted(set(기준.bot_scopes) - set(정본.bot_scopes))
+    if 빠진:
+        어긋남.append(f"빠진 스코프 {빠진}")
+    return 어긋남
+
+
 def _정본_경로들() -> list[Path]:
     """밑줄로 시작하는 것은 봇이 아니라 템플릿이다."""
     return sorted(p for p in SLACK_APPS.glob("*.json") if not p.name.startswith("_"))
@@ -140,12 +153,33 @@ class Test저장소정본:
         }
         assert {k: v for k, v in 나쁨.items() if v} == {}
 
-    def test_정본들의_정책_필드가_전부_같다(self) -> None:
-        지문 = {
-            p.name: AppManifest.from_path(p).policy_fingerprint()
-            for p in [*_정본_경로들(), SLACK_APPS / "_template.json"]
+    def test_정본마다_템플릿_정책을_빠짐없이_갖는다(self) -> None:
+        """템플릿은 모든 봇이 받는 최소 정책이다. 이벤트와 앱 홈은 같아야 하고,
+        스코프는 템플릿 것을 전부 가져야 한다. 봇이 템플릿보다 스코프를 더 받는
+        것은 허용한다(aoi 앱은 다른 워크스페이스에서 스코프를 더 받아 돈다)."""
+        기준 = AppManifest.from_path(SLACK_APPS / "_template.json")
+        어긋남 = {
+            p.name: _정책_어긋남(기준, AppManifest.from_path(p)) for p in _정본_경로들()
         }
-        assert len(set(지문.values())) == 1, 지문
+        assert {k: v for k, v in 어긋남.items() if v} == {}
+
+    def test_스코프가_빠진_정본은_걸린다(self) -> None:
+        기준 = AppManifest(_온전한_매니페스트())
+        자료 = _온전한_매니페스트()
+        자료["oauth_config"]["scopes"]["bot"] = 자료["oauth_config"]["scopes"]["bot"][1:]
+        assert _정책_어긋남(기준, AppManifest(자료))
+
+    def test_스코프를_더_가진_정본은_통과한다(self) -> None:
+        기준 = AppManifest(_온전한_매니페스트())
+        자료 = _온전한_매니페스트()
+        자료["oauth_config"]["scopes"]["bot"].append("canvases:write")
+        assert _정책_어긋남(기준, AppManifest(자료)) == []
+
+    def test_이벤트가_다른_정본은_걸린다(self) -> None:
+        기준 = AppManifest(_온전한_매니페스트())
+        자료 = _온전한_매니페스트()
+        자료["settings"]["event_subscriptions"]["bot_events"].append("reaction_added")
+        assert _정책_어긋남(기준, AppManifest(자료))
 
     def test_프로필마다_정본이_있다(self) -> None:
         """새 봇 프로필을 넣고 매니페스트 정본을 안 만들면 여기서 걸린다."""
@@ -194,9 +228,9 @@ class Test템플릿렌더링:
         정본들 = _정본_경로들()
         if not 정본들:
             pytest.skip("정본은 .gitignore 대상이라 clone 한 저장소에는 없다")
-        기존 = AppManifest.from_path(정본들[0])
         m = AppManifest.from_template(SLACK_APPS / "_template.json", name="newbot", display="새봇")
-        assert m.policy_fingerprint() == 기존.policy_fingerprint()
+        어긋남 = {p.name: _정책_어긋남(m, AppManifest.from_path(p)) for p in 정본들}
+        assert {k: v for k, v in 어긋남.items() if v} == {}
 
 
 class Test생성스크립트연결:
