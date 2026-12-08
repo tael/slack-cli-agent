@@ -7,8 +7,9 @@ reported as found stays denied even after the check, so a result that was
 never read does not open the door either -- the only way past that is
 prefixing the command with ``INSTALL_DESPITE_EXISTING=<reason>``.
 
-Project-dependency installs (pip install -r/-e, a venv's own pip, uv sync)
-are exempt.
+Project-dependency installs (pip install -r/-e, a venv's own pip or
+``python -m pip``, ``uv pip install --python <venv>``) are exempt. Each
+command of a compound line is judged on its own.
 
 Never fails the tool call -- every path here ends in exit 0.
 """
@@ -52,9 +53,16 @@ INSTALL_PATTERNS = [
     r"\b(curl|wget)\b[^|;&]*(releases/download|/archive/|\.dmg\b|\.pkg\b)",
 ]
 
+#: A venv path segment: .venv, venv, .venv-cad, venv311 -- relative or absolute.
+_VENV = r"(?:^|[\s/=])\.?venv[^\s/]*"
+
 EXEMPT_PATTERNS = [
     r"\b(pip3?|uv\s+pip)\s+install\s+(-r|--requirement|-e|--editable)\b",
-    r"/\.?venv[^\s]*/bin/pip3?\s+install\b",
+    # A venv's own pip, or its python running pip -- the install stays in that venv.
+    _VENV + r"/bin/pip3?\s+install\b",
+    _VENV + r"/bin/python[0-9.]*\s+-m\s+pip\s+install\b",
+    # uv pip aimed at a venv interpreter.
+    r"\buv\s+pip\s+install\b[^|;&]*--python[=\s]+(?:\S*/)?\.?venv[^\s/]*/",
 ]
 
 
@@ -87,10 +95,13 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
             (sess_dir / name.lower().replace("/", "_")).touch()
         return None
 
-    effective = _effective_text(cmd)
-    if not any(re.search(p, effective) for p in INSTALL_PATTERNS):
-        return None
-    if any(re.search(p, effective) for p in EXEMPT_PATTERNS):
+    # Judged per command: one venv install next to a global one must not exempt both.
+    installs = [
+        line for line in _effective_text(cmd).splitlines()
+        if any(re.search(p, line) for p in INSTALL_PATTERNS)
+        and not any(re.search(p, line) for p in EXEMPT_PATTERNS)
+    ]
+    if not installs:
         return None
 
     low = cmd.lower()
