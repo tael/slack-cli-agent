@@ -156,7 +156,9 @@ def _self_restart_reason(cmd: str) -> str | None:
             "지금 처리 중인 바로 그 요청이 끝나길 기다리는데, 그 요청이 이 턴이다."
             + _marker_hint() + _OTHER_JOBS_OK
         )
-    if _RESTART_SCRIPT.search(cmd):
+    # Writing the script (redirect target, heredoc body) does not run it.
+    runnable = _REDIRECT_TARGET.sub(" ", hookkit.strip_heredocs(cmd))
+    if _RESTART_SCRIPT.search(runnable):
         return (
             "봇 턴 안에서 재기동·적용 스크립트를 직접 돌리면 교착된다 "
             "(reliability/restart.py 참고)." + _marker_hint()
