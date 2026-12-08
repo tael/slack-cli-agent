@@ -51,14 +51,20 @@ try:
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.posttool.parallel_nudge import (
-        delegation_enabled, is_bundled, is_read, is_single_read,
+        delegation_enabled,
+        is_bundled,
+        is_read,
+        is_single_read,
     )
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit
     from slack_cli_agent.guard.hookkit import Response
     from slack_cli_agent.guard.posttool.parallel_nudge import (
-        delegation_enabled, is_bundled, is_read, is_single_read,
+        delegation_enabled,
+        is_bundled,
+        is_read,
+        is_single_read,
     )
 
 HOOK_SCRIPT = Path(__file__).resolve()

@@ -87,8 +87,10 @@ class TestInstallGuard:
     def test_가상환경_안_설치는_통과한다(self, tmp_path: Path) -> None:
         for command in (
             # 오탐 사례: venv 에 matplotlib 를 넣는 명령이 막혔다
-            "(uv pip install --python .venv-cad/bin/python matplotlib 2>&1 "
-            "|| .venv-cad/bin/python -m pip install -q matplotlib 2>&1) | tail -3",
+            (
+                "(uv pip install --python .venv-cad/bin/python matplotlib 2>&1 "
+                "|| .venv-cad/bin/python -m pip install -q matplotlib 2>&1) | tail -3"
+            ),
             "cd /Users/Shared/aoi-work; .venv-cad/bin/python -m pip install -q matplotlib pymupdf",
             ".venv/bin/pip install requests",
             "/Users/x/proj/.venv/bin/pip3 install requests",
