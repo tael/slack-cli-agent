@@ -14,6 +14,7 @@ import contextlib
 import inspect
 import json
 import logging
+import re
 import sqlite3
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
@@ -105,6 +106,32 @@ class BlockedToolCall:
     tool_input: Mapping[str, Any]
     reason: str
     resolved: bool
+
+
+@dataclass(frozen=True)
+class FailedToolCall:
+    """One main-thread tool call that failed for a reason other than a block."""
+
+    tool: str
+    tool_input: Mapping[str, Any]
+    reason: str
+
+
+@dataclass(frozen=True)
+class _ToolResult:
+    order: int
+    tool: str
+    tool_input: Mapping[str, Any]
+    body: str
+    is_error: bool
+
+
+_EXIT_CODE_RE = re.compile(r"\s*Exit code (\d+)")
+
+
+def _nonzero_exit(body: str) -> bool:
+    match = _EXIT_CODE_RE.match(body)
+    return bool(match) and int(match.group(1)) != 0  # type: ignore[union-attr]
 
 
 def _parse_iso_ts(value: Any) -> float | None:
@@ -425,6 +452,39 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         followed, which needs no operator action. None when the file is
         missing or empty.
         """
+        results = self._turn_results(session_id, since_ts)
+        if results is None:
+            return None
+        last_success = max((r.order for r in results if not r.is_error), default=-1)
+        return tuple(
+            BlockedToolCall(tool=r.tool, tool_input=r.tool_input, reason=r.body, resolved=r.order < last_success)
+            for r in results if r.is_error and self._is_block_text(r.body)
+        )
+
+    def turn_failed_calls(
+        self, session_id: str, since_ts: float,
+    ) -> tuple[FailedToolCall, ...] | None:
+        """Main-thread tool calls at or after since_ts whose result is a plain
+        failure, in call order. Claude Code writes a failed call as a
+        tool_result block with is_error true; a failing Bash command reads
+        "Exit code N" first. A result that starts "Exit code" with N != 0 is
+        also a failure when is_error is missing. Hook and permission refusals
+        are left out (turn_blocked_calls owns them). None when the file is
+        missing or empty.
+        """
+        results = self._turn_results(session_id, since_ts)
+        if results is None:
+            return None
+        return tuple(
+            FailedToolCall(tool=r.tool, tool_input=r.tool_input, reason=r.body)
+            for r in results
+            if (r.is_error or _nonzero_exit(r.body)) and not self._is_block_text(r.body)
+        )
+
+    def _turn_results(self, session_id: str, since_ts: float) -> list[_ToolResult] | None:
+        """Every answered main-thread tool call at or after since_ts, in call
+        order, with its input and flattened result text. One transcript read
+        serves both the blocked and the failed extraction."""
         path = self.transcript_path(session_id)
         lines = _read_timestamped_lines(path)
         if not lines:
@@ -432,8 +492,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         order_by_id: dict[str, int] = {}
         call_by_id: dict[str, tuple[str, Mapping[str, Any]]] = {}
         order = 0
-        blocked: list[tuple[int, str, str, Mapping[str, Any]]] = []
-        success_orders: list[int] = []
+        results: list[_ToolResult] = []
         for ts, data in sorted(lines, key=lambda item: item[0]):
             if ts < since_ts or data.get("isSidechain") is True:
                 continue
@@ -460,17 +519,13 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
                         body = " ".join(
                             str(part.get("text") or "") for part in body if isinstance(part, dict)
                         )
-                    body = body if isinstance(body, str) else ""
-                    if block.get("is_error") is True and self._is_block_text(body):
-                        name, tool_input = call_by_id[call_id]
-                        blocked.append((order_by_id[call_id], body, name, tool_input))
-                    elif block.get("is_error") is not True:
-                        success_orders.append(order_by_id[call_id])
-        last_success = max(success_orders, default=-1)
-        return tuple(
-            BlockedToolCall(tool=name, tool_input=tool_input, reason=reason, resolved=pos < last_success)
-            for pos, reason, name, tool_input in sorted(blocked, key=lambda item: item[0])
-        )
+                    name, tool_input = call_by_id[call_id]
+                    results.append(_ToolResult(
+                        order=order_by_id[call_id], tool=name, tool_input=tool_input,
+                        body=body if isinstance(body, str) else "", is_error=block.get("is_error") is True,
+                    ))
+        results.sort(key=lambda r: r.order)
+        return results
 
     #: Lines are appended in time order, but parallel writers can interleave a
     #: little. Reading back from the end stops only once a line is this much

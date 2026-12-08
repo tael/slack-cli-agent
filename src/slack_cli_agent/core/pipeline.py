@@ -387,6 +387,7 @@ class RequestPipeline:
         # any tool the turn had blocked. None leaves the feature off. Runs in a
         # spawned thread after the answer is up, so it never delays the reply.
         blocked_selfheal: Callable[[str, str, Path | None, float, str, str], None] | None = None,
+        command_fail_notify: Callable[[str, str, Path | None, float, str, str], None] | None = None,
         # Seconds from registration to the latest first watch check. None
         # leaves the "다음 확인" line off.
         watch_eta_sec: float | None = None,
@@ -533,6 +534,7 @@ class RequestPipeline:
         self._turn_subagents = turn_subagents
         self._turn_tool_usage = turn_tool_usage
         self._blocked_selfheal = blocked_selfheal
+        self._command_fail_notify = command_fail_notify
         self._watch_eta_sec = watch_eta_sec
         self._participants = participants
         self._linked_threads = linked_threads
@@ -1258,8 +1260,13 @@ class RequestPipeline:
     ) -> None:
         # Off the answer's path: a blocked-tool alert and heal turn must never
         # delay or fail the reply that is already up.
-        callback = self._blocked_selfheal
-        if callback is None:
+        callbacks = [
+            (cb, label) for cb, label in (
+                (self._blocked_selfheal, "차단 도구 셀프 해소"),
+                (self._command_fail_notify, "명령 반복 실패 알림"),
+            ) if cb is not None
+        ]
+        if not callbacks:
             return
         session = response.session_id or decision.session_id or ""
         if not session:
@@ -1267,13 +1274,15 @@ class RequestPipeline:
         engine = response.engine or self._engine.name
         channel, ts = ctx.channel, ctx.ts
 
-        def run() -> None:
-            try:
-                callback(engine, session, workdir, start, channel, ts)
-            except Exception:
-                log.warning("차단 도구 셀프 해소 실패 channel=%s", channel, exc_info=True)
+        for callback, label in callbacks:
+            def run(callback: Callable[[str, str, Path | None, float, str, str], None] = callback,
+                    label: str = label) -> None:
+                try:
+                    callback(engine, session, workdir, start, channel, ts)
+                except Exception:
+                    log.warning("%s 실패 channel=%s", label, channel, exc_info=True)
 
-        self._spawn(run)
+            self._spawn(run)
 
     def _correct_after_post(
         self, ctx: RequestContext, principal: Any, body: str,
