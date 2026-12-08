@@ -358,12 +358,63 @@ class Test재귀grep자동제외:
         결과 = check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(root)}, env={}))
         assert 결과 is not None and 결과.deny
 
-    def test_find_는_다시_쓰지_않고_거부한다(self, tmp_path: Path) -> None:
+    def test_find_는_제외_묶음을_붙여_통과시킨다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.guard import hookkit
+        from slack_cli_agent.guard.pretool.vendor_path_guard import FIND_PRUNE, check
+
+        root = self._트리(tmp_path)
+        입력 = {"tool_name": "Bash", "tool_input": {"command": f"find {root} -name x"}, "cwd": str(root)}
+        결과 = check(hookkit.Call(입력, env={}))
+        assert 결과 is not None and not 결과.deny
+        assert 결과.updated_input == {"command": f"find {root} {FIND_PRUNE} -name x"}
+
+    def test_거부됐던_명령_형태도_통과시킨다(self, tmp_path: Path) -> None:
+        """명령 치환 안, 시작 디렉터리 둘, 따옴표 패턴, 리다이렉션."""
+        from slack_cli_agent.guard import hookkit
+        from slack_cli_agent.guard.pretool.vendor_path_guard import FIND_PRUNE, check
+
+        root = self._트리(tmp_path)
+        other = tmp_path / "src"
+        명령 = f"T=$(find {root} {other} -name 'a.py' 2>/dev/null | head -1); echo $T"
+        결과 = check(hookkit.Call({"tool_name": "Bash", "tool_input": {"command": 명령}, "cwd": str(root)}, env={}))
+        assert 결과 is not None and not 결과.deny and 결과.updated_input is not None
+        assert f"find {root} {other} {FIND_PRUNE} -name 'a.py' 2>/dev/null |" in 결과.updated_input["command"]
+
+    @pytest.mark.parametrize(
+        "식",
+        ["", "-name '*.py'", "-type f", "-maxdepth 5 -name '*.py' -o -name '*.txt'", "-name '*.py' -print"],
+    )
+    def test_다시_쓴_find_는_사본을_내지_않는다(self, tmp_path: Path, 식: str) -> None:
+        import subprocess
+
+        from slack_cli_agent.guard.pretool.vendor_path_guard import grep_rewrite
+
+        root = self._트리(tmp_path)
+        원래 = f"find {root} {식}".rstrip()
+        새명령 = grep_rewrite(원래, str(root), env={})
+        assert 새명령 is not None
+        run = subprocess.run(새명령, shell=True, capture_output=True, text=True)
+        assert run.returncode == 0, run.stderr
+        assert "src/a.py" in run.stdout
+        assert "site-packages" not in run.stdout
+        assert not [line for line in run.stdout.splitlines() if "/venv/" in line]
+
+    @pytest.mark.parametrize("식", ["-name x -delete", "-depth -name x"])
+    def test_깊이_우선_find_는_여전히_거부한다(self, tmp_path: Path, 식: str) -> None:
         from slack_cli_agent.guard import hookkit
         from slack_cli_agent.guard.pretool.vendor_path_guard import check
 
         root = self._트리(tmp_path)
-        입력 = {"tool_name": "Bash", "tool_input": {"command": f"find {root} -name x"}, "cwd": str(root)}
+        입력 = {"tool_name": "Bash", "tool_input": {"command": f"find {root} {식}"}, "cwd": str(root)}
+        결과 = check(hookkit.Call(입력, env={}))
+        assert 결과 is not None and 결과.deny
+
+    def test_find_가_의존성_경로를_직접_지목하면_거부한다(self, tmp_path: Path) -> None:
+        from slack_cli_agent.guard import hookkit
+        from slack_cli_agent.guard.pretool.vendor_path_guard import check
+
+        root = self._트리(tmp_path)
+        입력 = {"tool_name": "Bash", "tool_input": {"command": f"find {root}/venv -name x"}, "cwd": str(root)}
         결과 = check(hookkit.Call(입력, env={}))
         assert 결과 is not None and 결과.deny
 

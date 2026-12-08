@@ -28,6 +28,12 @@ directory and no exclusion. The guard inserts `--exclude-dir=<name>` for
 every vendored name right after `grep` and lets the call run, so the search
 the model meant still happens without the vendored copies.
 
+A `find` over such a tree is rewritten the same way: a prune group
+(`( -name venv -o ... ) -prune -false -o`, parentheses escaped) goes right after the start
+directories, so the walk never enters a vendored directory and the rest of
+the expression is evaluated as written. A `find` with `-delete` or `-depth`
+is still denied: `-prune` does nothing under a depth-first walk.
+
 Runs for every tool (matcher ``*``), not just Bash: `Read`, `Grep` and
 `Glob` reach a vendored path without a shell.
 
@@ -280,10 +286,58 @@ GREP_TOOLS = frozenset({"grep", "egrep", "fgrep"})
 #: --exclude-dir flags the rewrite inserts.
 GREP_EXCLUDES = " ".join(f"--exclude-dir={name}" for name in VENDOR_SEGMENTS)
 
+#: find prune group the rewrite inserts after the start directories.
+FIND_PRUNE = (
+    "\\( " + " -o ".join(f"-name {name}" for name in VENDOR_SEGMENTS) + " \\) -prune -false -o"
+)
+
+#: find primaries that turn the walk depth-first, where -prune has no effect.
+FIND_DEPTH_FIRST = frozenset({"-delete", "-depth", "-d"})
+
+#: find options that may sit between the start directories and the expression.
+FIND_LEADING = frozenset({"-H", "-L", "-P", "-E", "-X", "-s", "-x", "-f"})
+FIND_GLOBAL_ARG = frozenset({"-maxdepth", "-mindepth"})
+FIND_GLOBAL_FLAG = frozenset({"-xdev", "-mount", "-follow", "-noleaf"})
+
+#: One shell word in a segment's text, quotes kept.
+_WORD = re.compile(r"""(?:'[^']*'|"[^"]*"|[^\s'"])+""")
+
 REWRITE_NOTE = (
-    MARKER + " 재귀 grep 에 의존성 디렉터리 제외 인자({names})를 자동으로 붙여 실행했다. "
+    MARKER + " 재귀 탐색(grep, find)에 의존성 디렉터리 제외 인자({names})를 자동으로 붙여 실행했다. "
     "결과에 설치된 패키지 사본은 없다. 다음부터 재귀 탐색은 `rg` 를 쓴다(의존성 디렉터리를 기본으로 뺀다)."
 )
+
+
+def _find_rewrite(text: str) -> str | None:
+    """The find segment with FIND_PRUNE after its start directories, or None
+    when the segment cannot be rewritten safely."""
+    words = [(m.group(0), m.start(), m.end()) for m in _WORD.finditer(text)]
+    if not words or os.path.basename(words[0][0]) not in ("find", "gfind"):
+        return None
+    index = 1
+    while index < len(words) and words[index][0] in FIND_LEADING:
+        index += 1
+    roots = index
+    while index < len(words) and not words[index][0].startswith(("-", "(", "\\(", "!", ")")) \
+            and not re.match(r"\d*[<>]", words[index][0]):
+        index += 1
+    if index == roots:
+        return None
+    while index < len(words):
+        word = words[index][0]
+        if word in FIND_GLOBAL_ARG and index + 1 < len(words):
+            index += 2
+        elif word in FIND_GLOBAL_FLAG:
+            index += 1
+        else:
+            break
+    rest = [w for w, _s, _e in words[index:]]
+    if any(w in FIND_DEPTH_FIRST for w in rest):
+        return None
+    expression = [w for w in rest if not re.match(r"\d*[<>]", w)]
+    cut = words[index - 1][2]
+    insert = " " + FIND_PRUNE + ("" if expression else " -true")
+    return text[:cut] + insert + text[cut:]
 
 
 def _ripgrep_config_active(args: list[str], env: dict[str, str] | None) -> bool:
@@ -324,21 +378,29 @@ def _recursive_segments(
 
 
 def grep_rewrite(command: str, cwd: str | None = None, env: dict[str, str] | None = None) -> str | None:
-    """The command with --exclude-dir inserted into every recursive grep that
-    walks into a vendored tree, or None when some hit is not a grep this can
-    rewrite (or nothing hits)."""
+    """The command with vendored directories excluded from every recursive
+    grep or find that walks into one, or None when some hit is not a grep or
+    find this can rewrite (or nothing hits)."""
     hits = _recursive_segments(command, cwd, env)
     if not hits:
         return None
     new = command
     for segment, _root, _found in hits:
-        if os.path.basename(segment.words[0]) not in GREP_TOOLS:
-            return None
+        tool = os.path.basename(segment.words[0])
         text = segment.text.strip()
-        head = re.match(r"(\S*grep)(?=\s)", text)
-        if head is None or text not in new:
+        if text not in new:
             return None
-        rewritten = head.group(1) + " " + GREP_EXCLUDES + text[head.end():]
+        if tool in ("find", "gfind"):
+            rewritten = _find_rewrite(text)
+            if rewritten is None:
+                return None
+        elif tool in GREP_TOOLS:
+            head = re.match(r"(\S*grep)(?=\s)", text)
+            if head is None:
+                return None
+            rewritten = head.group(1) + " " + GREP_EXCLUDES + text[head.end():]
+        else:
+            return None
         new = new.replace(text, rewritten, 1)
     return new
 
