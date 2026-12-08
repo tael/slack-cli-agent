@@ -45,6 +45,9 @@ jobs:
       - name: 린트
         run: uv run --no-sync ruff check src tests
 
+      - name: tools 비ASCII 식별자 검사
+        run: uv run --no-sync ruff check --select PLC2401,PLC2403 tools
+
       - name: 타입 검사
         run: uv run --no-sync mypy src
 

@@ -55,7 +55,7 @@ target-version = "py311"
 
 # Listed explicitly: without select, a ruff upgrade changes which rules are
 # enforced. Rules left out, and why:
-#   N PLC2401       identifiers are Korean, in test names and fake classes
+#   N               naming conventions are a separate concern
 #   PLR2004         expected-value literals in tests read worse as constants
 #   PLC0415         function-level imports are deliberate (cycles, test isolation)
 #   ARG             unused args are mostly fakes, whose signatures must match
@@ -63,25 +63,27 @@ target-version = "py311"
 #   PT PTH          worth doing, but as separate work
 [tool.ruff.lint]
 select = [
-    "A",     # 내장 이름 가리기
-    "B",     # 흔한 버그 형태
-    "BLE",   # 넓은 except
-    "C4",    # 불필요한 컴프리헨션
-    "DTZ",   # 시간대 없는 datetime
-    "E",     # pycodestyle 오류
-    "F",     # 미사용·미정의 이름
-    "FURB",  # 낡은 관용구
-    "G",     # 로깅 호출 형식
-    "I",     # import 정렬
-    "ISC",   # 문자열 암시적 이어붙임
-    "LOG",   # 로깅 오용
-    "PERF",  # 명백한 성능 손해
-    "PIE",   # 군더더기 문법
-    "RET",   # return 흐름
-    "RUF",   # ruff 고유
-    "SIM",   # 단순화
-    "UP",    # 옛 문법
-    "W",     # pycodestyle 경고
+    "A",       # shadowed builtins
+    "B",       # common bug shapes
+    "BLE",     # blind except
+    "C4",      # needless comprehensions
+    "DTZ",     # naive datetime
+    "E",       # pycodestyle errors
+    "F",       # unused and undefined names
+    "FURB",    # outdated idioms
+    "G",       # logging call form
+    "I",       # import order
+    "ISC",     # implicit string concatenation
+    "LOG",     # logging misuse
+    "PERF",    # plain performance losses
+    "PIE",     # redundant syntax
+    "PLC2401", # non-ASCII identifier
+    "PLC2403", # non-ASCII import name
+    "RET",     # return flow
+    "RUF",     # ruff's own
+    "SIM",     # simplification
+    "UP",      # dated syntax
+    "W",       # pycodestyle warnings
 ]
 ignore = [
     # Flags Korean mixed with Latin letters as a typo; here it is all false
@@ -101,6 +103,10 @@ ignore = [
 # The splitter tests' expected values are long single-line literals: input and
 # expected output have to line up side by side.
 "tests/unit/test_render.py" = ["E501"]
+# Korean test names are being migrated; tests/ascii-identifier-baseline.txt
+# holds the per-file counts and only lets them go down. Drop this entry and the
+# baseline together.
+"tests/**" = ["PLC2401", "PLC2403"]
 
 [tool.mypy]
 python_version = "3.11"
