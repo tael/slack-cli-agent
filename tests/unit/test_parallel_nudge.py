@@ -105,6 +105,19 @@ class TestParallelNudge:
             assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
         assert parallel_nudge.is_read("Bash", {"command": "grep -n x f.py | head; git log -3"}) is True
 
+    def test_설치와_시험_실행은_조회로_세지_않는다(self) -> None:
+        # 가상환경 pip 설치가 연속 단건 조회로 세어져 거부된 사례
+        for command in (
+            "cd /w; .venv-cad/bin/python -m pip install -q matplotlib 2>&1 | tail -3",
+            "pip install foo", "pip3 install foo", "uv pip install --python .venv/bin/python x",
+            "uv sync", "python3 -m venv env", "npm ci", "brew install jq",
+            ".venv/bin/python -m pytest -q tests/unit", "pytest -x",
+            "git worktree add -b b /tmp/w HEAD",
+        ):
+            assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
+        for command in ("pip show foo", "pip list | head", "uv pip list", "rg pytest src"):
+            assert parallel_nudge.is_read("Bash", {"command": command}) is True, command
+
     def test_대화록이_없어도_실패하지_않는다(self, tmp_path: Path) -> None:
         result, proc = run_hook(
             parallel_nudge.HOOK_SCRIPT, {"transcript_path": str(tmp_path / "없음.jsonl")},
