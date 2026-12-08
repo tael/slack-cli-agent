@@ -41,11 +41,11 @@ class StaleReviewReporter:
 
     @staticmethod
     def _text(stale: StaleReview) -> str:
-        시작 = datetime.fromtimestamp(stale.at, UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S")
-        요청자 = stale.record.by or "알 수 없음"
+        started_at = datetime.fromtimestamp(stale.at, UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        requester = stale.record.by or "알 수 없음"
         return (
             f"점검이 중단된 채로 남아 있었다 : {stale.kind}\n"
-            f"- 채널 {stale.channel} / 대상 {stale.target_ts} / 요청 {요청자}\n"
-            f"- 시작 {시작}\n"
+            f"- 채널 {stale.channel} / 대상 {stale.target_ts} / 요청 {requester}\n"
+            f"- 시작 {started_at}\n"
             "프로세스 재기동으로 중단된 것으로 본다. 이모지를 다시 붙이면 점검이 새로 돈다."
         )

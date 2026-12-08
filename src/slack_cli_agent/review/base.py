@@ -369,8 +369,8 @@ class ReviewTask(ABC):
             entered = display.__enter__()
         except Exception as exc:  # noqa: BLE001 - see ReviewProgressPort
             log.debug("진행 표시를 열지 못했다 : %s", exc)
-            with nullcontext(None) as 없음:
-                yield 없음
+            with nullcontext(None) as unused:
+                yield unused
             return
         try:
             yield entered

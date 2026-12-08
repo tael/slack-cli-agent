@@ -445,11 +445,11 @@ class ChannelRegistry:
         be noticed.
         """
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        임시 = self._path.with_name(self._path.name + ".tmp")
-        임시.write_text(
+        tmp_path = self._path.with_name(self._path.name + ".tmp")
+        tmp_path.write_text(
             json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        os.replace(임시, self._path)
+        os.replace(tmp_path, self._path)
         self._configs = {
             cid: ChannelConfig.from_dict(cid, data)
             for cid, data in raw.items()

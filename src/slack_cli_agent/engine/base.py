@@ -1008,7 +1008,7 @@ class Engine(ABC):
             "셸 스크립트 경로로 바깥에 남기려 하지 않는다.",
             "바깥에 남기는 일은 이번 턴에 붙은 아래 도구로만 한다.\n",
         ]
-        lines += [f"- {수단}" for 수단 in self._outbound_means(request)] or [
+        lines += [f"- {means}" for means in self._outbound_means(request)] or [
             "- 없다. 이 턴에는 도구가 붙지 않았다."
         ]
         lines += [

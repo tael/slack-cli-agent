@@ -161,9 +161,9 @@ class ManifestContract:
         for event in self.REQUIRED_EVENTS:
             if event not in manifest.bot_events:
                 bad.append(f"bot_events 에 {event} 가 없다 : 봇이 DM 을 아예 못 받는다")
-        for scope, 사유 in self.REQUIRED_SCOPES.items():
+        for scope, reason in self.REQUIRED_SCOPES.items():
             if scope not in manifest.bot_scopes:
-                bad.append(f"봇 스코프에 {scope} 가 없다 : {사유}")
+                bad.append(f"봇 스코프에 {scope} 가 없다 : {reason}")
         bad.extend(self._username_violations(manifest))
         return bad
 
@@ -281,10 +281,10 @@ class ManifestDiff:
         if not cls._is_string_list(remote):
             return [f"{path} : 슬랙 쪽 값의 형태가 다르다 : {remote!r}"]
         bad: list[str] = []
-        빠짐 = sorted(set(local) - set(remote))
-        더함 = sorted(set(remote) - set(local))
-        if 빠짐:
-            bad.append(f"{path} : 슬랙 쪽에 없다 : {', '.join(빠짐)}")
-        if 더함:
-            bad.append(f"{path} : 정본에 없는 것이 슬랙에 있다 : {', '.join(더함)}")
+        missing = sorted(set(local) - set(remote))
+        extra = sorted(set(remote) - set(local))
+        if missing:
+            bad.append(f"{path} : 슬랙 쪽에 없다 : {', '.join(missing)}")
+        if extra:
+            bad.append(f"{path} : 정본에 없는 것이 슬랙에 있다 : {', '.join(extra)}")
         return bad

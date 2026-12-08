@@ -103,21 +103,21 @@ class ReactionMarker:
         applied itself — x doubles as an unfinished mark, and clearing
         then re-adding it would cost an extra Slack call for nothing.
         """
-        남은 = []
+        remaining = []
         for stale in sorted(STALE_ON_SETTLE):
             if stale == mark:
                 continue
             # 영영 남은 미완료 표식은 사람 눈에 아직 처리 중으로 읽힌다.
             if not self.remove(channel, ts, stale) and not self.remove(channel, ts, stale):
-                남은.append(stale)
+                remaining.append(stale)
         self.add(channel, ts, mark)
-        if 남은:
+        if remaining:
             # The final mark goes on either way — a message with no mark at all
             # reads as untouched. But a leftover watch mark says the request is
             # still being followed up on, so it can't stay at debug level.
             log.warning(
                 "미완료 표식이 남은 채 최종 표식을 달았다 : %s %s:%s, 남은 표식 %s",
-                mark, channel, ts, ", ".join(남은),
+                mark, channel, ts, ", ".join(remaining),
             )
 
     def mark_done(self, channel: str, ts: str) -> None:

@@ -148,8 +148,8 @@ class ChannelSlugMigrator:
         lines = text.splitlines(keepends=True)
         changed = False
         for index, line in enumerate(lines):
-            머리, 기호, 제목 = line.partition(" ")
-            if not 기호 or set(머리) != {"#"} or 제목.strip() != old_slug:
+            prefix, separator, heading = line.partition(" ")
+            if not separator or set(prefix) != {"#"} or heading.strip() != old_slug:
                 continue
             lines[index] = line.replace(old_slug, new_slug, 1)
             changed = True
@@ -175,21 +175,21 @@ class ChannelSlugMigrator:
             # out from under the listing.
             log.warning("응답 기록을 훑지 못해 다음에 다시 시도한다 : %s : %s", source, exc)
             return False
-        겹친것: list[str] = []
-        못옮긴것: list[str] = []
+        conflicting: list[str] = []
+        failed: list[str] = []
         for child in children:
-            자리 = target / child.name
-            if 자리.exists():
-                겹친것.append(child.name)
-            elif not self._replace(child, 자리):
-                못옮긴것.append(child.name)
-        if 겹친것:
+            destination = target / child.name
+            if destination.exists():
+                conflicting.append(child.name)
+            elif not self._replace(child, destination):
+                failed.append(child.name)
+        if conflicting:
             log.warning(
                 "응답 기록을 옮기지 못한 파일이 있다 : %s 에 같은 이름이 있어 %s 에 남겨 둔다 : %s",
-                target, source, ", ".join(겹친것),
+                target, source, ", ".join(conflicting),
             )
-        if 겹친것 or 못옮긴것:
-            return not 못옮긴것
+        if conflicting or failed:
+            return not failed
         try:
             source.rmdir()
         except OSError as exc:

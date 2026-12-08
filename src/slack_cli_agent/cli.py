@@ -134,13 +134,13 @@ class PreflightGatedServiceCommand(ProfileAwareCommand):
 
     def check_tokens(self, profile: Profile, args: argparse.Namespace) -> None:
         resolver = self.resolver(profile)
-        읽는법 = {
+        token_readers = {
             "bot": ("봇 토큰", BOT_TOKEN_ENV, resolver.bot_token),
             "app": ("앱 토큰", APP_TOKEN_ENV, resolver.app_token),
         }
         given = {"app": getattr(args, "app_token", None)}
         for name in self.required_tokens:
-            label, env_name, read = 읽는법[name]
+            label, env_name, read = token_readers[name]
             if not read(given.get(name)):
                 raise ConfigError(
                     f"{label}이 없다. 환경변수 {env_name} 또는 "

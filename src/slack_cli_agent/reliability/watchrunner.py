@@ -221,13 +221,13 @@ def watch_check_prompt(description: str, outcome: WatchOutcome = WatchOutcome.UN
     (`watch_already_reported_prompt`).
     """
     if outcome in (WatchOutcome.SUCCEEDED, WatchOutcome.FAILED):
-        결과 = "성공으로" if outcome is WatchOutcome.SUCCEEDED else "실패로"
-        어디 = f"결과 파일 : {result_path}\n\n" if result_path else ""
+        outcome_word = "성공으로" if outcome is WatchOutcome.SUCCEEDED else "실패로"
+        result_location = f"결과 파일 : {result_path}\n\n" if result_path else ""
         return (
-            f"다음 백그라운드 작업이 {결과} 끝났다. 끝났는지는 이미 확인했으니 다시 판단하지 "
+            f"다음 백그라운드 작업이 {outcome_word} 끝났다. 끝났는지는 이미 확인했으니 다시 판단하지 "
             "말고, 결과를 알리는 보고 문구만 평소 답변 형식으로 써라.\n\n"
             f"지켜보던 작업 : {description}\n\n"
-            f"{어디}"
+            f"{result_location}"
             "결과 파일이 있으면 읽고 무엇이 어떻게 됐는지 옮겨 적어라. 조회만 하고 새로 "
             "시키지 않는다.\n\n" + TERMINAL_REPORT_FORMAT
         )
@@ -418,10 +418,10 @@ class WatchJobChecker:
             )
             return
 
-        실제모델 = {"model_actual": response.model_actual} if response.model_actual else {}
+        actual_model = {"model_actual": response.model_actual} if response.model_actual else {}
         self._record(
             WATCH_CHECKED_KIND, job, ok=response.ok, outcome=outcome.name,
-            engine=response.engine, model=response.model_asked, **실제모델,
+            engine=response.engine, model=response.model_asked, **actual_model,
             elapsed=response.elapsed, turns=response.turns,
             failure=response.failure_reason or "", body_len=len(response.body),
             # The check is an engine call too; the per-model rollup reads it.
@@ -812,13 +812,13 @@ def _bare_done_report(outcome: WatchOutcome = WatchOutcome.UNKNOWN) -> str:
 
     A failed exit with an empty report would otherwise read as success.
     """
-    머리 = (
+    header = (
         "*지켜보던 작업이 실패로 끝났습니다*"
         if outcome is WatchOutcome.FAILED
         else "*지켜보던 작업이 끝났습니다*"
     )
     return (
-        f"{머리}\n\n"
+        f"{header}\n\n"
         "확인 응답에 내용이 없어 결과를 옮기지 못했습니다. 직접 확인이 필요합니다."
     )
 
@@ -854,15 +854,15 @@ def _elapsed_text(age_sec: float) -> str:
 
 def _give_up_report(job: WatchJob, reason: GiveUpReason, max_checks: int, age_sec: float) -> str:
     if reason is GiveUpReason.MAX_CHECKS:
-        머리 = "*확인 횟수 상한에 닿은 감시 건이 있습니다*"
-        횟수 = f"- 확인 횟수 : {job.checks}회 (상한 {max_checks}회)"
+        header = "*확인 횟수 상한에 닿은 감시 건이 있습니다*"
+        check_count_line = f"- 확인 횟수 : {job.checks}회 (상한 {max_checks}회)"
     else:
-        머리 = f"*{_elapsed_text(age_sec)} 넘게 못 끝낸 감시 건이 있습니다*"
-        횟수 = f"- 확인 횟수 : {job.checks}회"
+        header = f"*{_elapsed_text(age_sec)} 넘게 못 끝낸 감시 건이 있습니다*"
+        check_count_line = f"- 확인 횟수 : {job.checks}회"
     return (
-        f"{머리}\n\n"
+        f"{header}\n\n"
         f"- 무엇 : {job.condition}\n"
         f"- 채널 : {job.channel}\n"
-        f"{횟수}\n\n"
+        f"{check_count_line}\n\n"
         "감시를 여기서 멈춥니다. 직접 확인이 필요합니다."
     )

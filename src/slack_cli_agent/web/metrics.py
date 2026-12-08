@@ -279,11 +279,11 @@ class MetricsCollector:
                 # Parsed rather than only tallied: the sizes are the point of
                 # this kind, and a count alone answers nothing.
                 try:
-                    사이즈 = json.loads(row["payload"])
+                    parsed = json.loads(row["payload"])
                 except json.JSONDecodeError:
                     continue
-                if isinstance(사이즈, dict):
-                    payloads.append(사이즈)
+                if isinstance(parsed, dict):
+                    payloads.append(parsed)
                 continue
             if kind != REQUEST_KIND:
                 if kind not in BASELINE_KIND_VALUES:
@@ -814,18 +814,18 @@ class MetricsCollector:
         for row in rows:
             by_engine[_audit_label(row.get("engine"))] += 1
             by_transport[_audit_label(row.get("instruction_transport"))] += 1
-            지침 = _byte_count(row.get("instruction_bytes"))
-            if 지침 is not None:
+            instruction_size = _byte_count(row.get("instruction_bytes"))
+            if instruction_size is not None:
                 sampled += 1
-                instruction.append(float(지침))
+                instruction.append(float(instruction_size))
                 # A resume with no instructions pays nothing again, so counting
                 # it would raise the count without raising the bytes.
-                if 지침 > 0 and row.get("instruction_replayed_on_resume") is True:
+                if instruction_size > 0 and row.get("instruction_replayed_on_resume") is True:
                     replayed += 1
-                    replayed_bytes += 지침
-            전체 = _byte_count(row.get("total_bytes"))
-            if 전체 is not None:
-                total.append(float(전체))
+                    replayed_bytes += instruction_size
+            total_size = _byte_count(row.get("total_bytes"))
+            if total_size is not None:
+                total.append(float(total_size))
         instruction.sort()
         total.sort()
         return {

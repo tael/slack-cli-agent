@@ -301,11 +301,11 @@ def main(argv: list[str]) -> None:
         if not out.get("ok"):
             _fail(out)
         local = AppManifest.from_path(Path(argv[4]))
-        차이 = ManifestDiff().differences(local, AppManifest(out["manifest"]))
-        for line in 차이:
+        diffs = ManifestDiff().differences(local, AppManifest(out["manifest"]))
+        for line in diffs:
             print(line)
-        print("정본과 같다" if not 차이 else f"차이 {len(차이)}건")
-        raise SystemExit(1 if 차이 else 0)
+        print("정본과 같다" if not diffs else f"차이 {len(diffs)}건")
+        raise SystemExit(1 if diffs else 0)
     if cmd == "update":
         manifest = Path(argv[4]).read_text(encoding="utf-8")
         out = _post("apps.manifest.update", {"app_id": argv[3], "manifest": manifest}, token)
@@ -315,13 +315,13 @@ def main(argv: list[str]) -> None:
         print(restore_bot_name(argv[3], token))
         # 반영 확인을 여기서 한다. "갱신했다" 는 요청이 받아들여졌다는 뜻일
         # 뿐이고, 슬랙이 일부 키를 버려도 ok 로 돌아온다.
-        차이 = ManifestDiff().differences(
+        diffs = ManifestDiff().differences(
             AppManifest.from_path(Path(argv[4])),
             AppManifest(_post("apps.manifest.export", {"app_id": argv[3]}, token)["manifest"]),
         )
-        for line in 차이:
+        for line in diffs:
             print(f"  반영 안 됨: {line}")
-        if 차이:
+        if diffs:
             raise SystemExit(1)
         print("정본과 같다")
         return

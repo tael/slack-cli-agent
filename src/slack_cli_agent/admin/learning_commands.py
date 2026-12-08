@@ -68,5 +68,5 @@ class LearningRevertCommand(AdminCommand):
         return text.strip().startswith(("학습 되돌리기", "학습되돌리기"))
 
     def execute(self, ctx: AdminContext) -> AdminResult:
-        조각 = ctx.text.split()
-        return AdminResult(message=_service(ctx).revert(조각[-1] if 조각 else ""))
+        parts = ctx.text.split()
+        return AdminResult(message=_service(ctx).revert(parts[-1] if parts else ""))

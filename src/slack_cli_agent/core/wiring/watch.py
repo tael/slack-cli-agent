@@ -147,8 +147,8 @@ class WatchWiring:
         principal = _watch_principal(job, app._profile.owner_user_id)
         config = app._channels.get(job.channel)
         workdir = watch_workdir(job, config, app._profile.work_root)
-        결과파일 = app.watch_results().path_for(job.run_id)
-        prompt = watch_check_prompt(job.condition, outcome, str(결과파일) if 결과파일 else "")
+        result_file = app.watch_results().path_for(job.run_id)
+        prompt = watch_check_prompt(job.condition, outcome, str(result_file) if result_file else "")
         # The runner posts to any other thread the condition names; say so,
         # or the read-only turn reports that it lacked the right.
         prompt += extra_targets_note(extra_report_targets(job))
