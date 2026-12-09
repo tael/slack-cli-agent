@@ -92,13 +92,15 @@ ops_dirty="$(ops status --porcelain --untracked-files=no)" || die "운영 트리
 say "    대상 $(git -C "$DEV_DIR" rev-parse --short "$target" 2>/dev/null \
   || ops rev-parse --short "$target") / 개발 $branch / 운영 $ops_branch $(ops rev-parse --short HEAD)"
 
-begin "main 푸시"
+begin "트렁크 확인"
 if [ -z "$target_arg" ]; then
-  dev push origin main || die "main 푸시가 실패했다"
+  dev fetch --quiet origin main || die "origin/main 조회가 실패했다"
   # A commit that is not on origin/main is not deployable: the ops checkout
-  # takes the trunk, and nothing else has been reviewed as the trunk.
+  # takes the trunk, and nothing else has been reviewed as the trunk. The
+  # script does not push: main takes pull requests only, so a local commit
+  # that is not there yet has not been through its checks.
   dev merge-base --is-ancestor "$target" origin/main \
-    || die "대상이 origin/main 의 조상이 아니다 : ${target:0:7}"
+    || die "대상이 origin/main 의 조상이 아니다 : ${target:0:7} - PR 로 머지한 뒤 배포한다"
   say "    origin/main : $(dev rev-parse --short origin/main)"
 else
   # A rollback target lives in a tag or the ops checkout, not necessarily on
