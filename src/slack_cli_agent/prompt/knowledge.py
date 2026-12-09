@@ -16,6 +16,9 @@ WHEN_MARK = "<!-- when:"
 #: These are dated incident notes, not standing rules, so they leave the
 #: prompt and stay one Grep away in the file they live in.
 LEARN_MARK = "<!-- learn:"
+#: A comment line among the leading ones marks the file as first to keep when
+#: the byte budget is tight.
+PRIORITY_MARK = "<!-- priority: high -->"
 
 #: The wiki index the knowledge mirror writes into `knowledge/` for a loader
 #: that could not read `wiki/index.md` itself. Once the loader reads the index,
@@ -71,6 +74,8 @@ class KnowledgeDocument:
     #: part every request in a channel shares stays byte-identical for the
     #: prompt cache.
     selected: bool = False
+    #: Channel knowledge or local overlay: judged first against the budget.
+    pinned: bool = False
 
     @property
     def size(self) -> int:
@@ -205,7 +210,7 @@ class KnowledgeLoader:
         text = _read_or_none(local_file)
         if text is None:
             return []
-        return [KnowledgeDocument(path=local_file, text=_LOCAL_HEADER + text)]
+        return [KnowledgeDocument(path=local_file, text=_LOCAL_HEADER + text, pinned=True)]
 
     def _wiki_index(self) -> list[KnowledgeDocument]:
         """The wiki index with `~/` paths spelled out. Read takes absolute paths
@@ -261,16 +266,20 @@ class KnowledgeLoader:
                 parts.append(KnowledgeDocument(
                     path=channel_file,
                     text=_CHANNEL_HEADER + channel_text,
+                    pinned=True,
                 ))
         return parts
 
     @staticmethod
     def _triggers(text: str) -> list[str] | None:
-        first = text.lstrip().split("\n", 1)[0]
-        if not first.startswith(WHEN_MARK):
-            return None
-        body = first[len(WHEN_MARK) :].split("-->", 1)[0]
-        return [w.strip().lower() for w in body.split(",") if w.strip()]
+        for line in text.lstrip().split("\n"):
+            line = line.strip()
+            if line.startswith(WHEN_MARK):
+                body = line[len(WHEN_MARK) :].split("-->", 1)[0]
+                return [w.strip().lower() for w in body.split(",") if w.strip()]
+            if not (line.startswith("<!--") and line.endswith("-->")):
+                return None
+        return None
 
 
 #: The line count in the deferred-learning note. SystemPromptComposer's
@@ -278,6 +287,26 @@ class KnowledgeLoader:
 #: night does not reset every open session.
 LEARN_NOTE_COUNT = re.compile(r"\(학습 기록 \d+줄은 지침에서 뺐다")
 LEARN_NOTE_COUNT_FIXED = "(학습 기록 N줄은 지침에서 뺐다"
+
+
+def _has_priority_mark(text: str) -> bool:
+    """True when a leading run of `<!-- ... -->` lines holds the priority mark."""
+    for line in text.lstrip().split("\n"):
+        line = line.strip()
+        if not (line.startswith("<!--") and line.endswith("-->")):
+            return False
+        if line == PRIORITY_MARK:
+            return True
+    return False
+
+
+def _priority(doc: KnowledgeDocument) -> int:
+    """Budget rank, higher is judged first."""
+    if doc.pinned:
+        return 3
+    if _has_priority_mark(doc.text):
+        return 2
+    return 1 if doc.selected else 0
 
 
 def _defer_learn_lines(doc: KnowledgeDocument) -> KnowledgeDocument:
@@ -375,8 +404,8 @@ def _within_budget(
     """Picks the documents whose rendered text fits in `budget` bytes.
 
     Not a prefix cut: a document that doesn't fit is skipped and the ones
-    behind it are still considered. File order is alphabetical, not a
-    priority, so one oversized file must not cost everything after it.
+    behind it are still considered. Documents are judged by priority, not
+    file order, but kept and omitted come back in the order given.
 
     The size compared against the budget is the rendered text, headers and blank
     lines included. Counting document bodies alone let the omission note push the
@@ -384,15 +413,19 @@ def _within_budget(
     """
     if budget is None:
         return list(documents), []
-    kept: list[KnowledgeDocument] = []
-    omitted: list[KnowledgeDocument] = []
-    for doc in documents:
-        candidate = [*kept, doc]
-        rest = [d for d in documents if d not in candidate]
-        if _size(_render(candidate, [*omitted, *rest], skipped)) <= budget:
-            kept.append(doc)
+    order = sorted(range(len(documents)), key=lambda i: (-_priority(documents[i]), i))
+    kept_idx: set[int] = set()
+    omitted_idx: set[int] = set()
+    for i in order:
+        pending = [j for j in order if j not in kept_idx and j != i and j not in omitted_idx]
+        candidate = [documents[j] for j in sorted([*kept_idx, i])]
+        rest = [documents[j] for j in sorted([*omitted_idx, *pending])]
+        if _size(_render(candidate, rest, skipped)) <= budget:
+            kept_idx.add(i)
         else:
-            omitted.append(doc)
+            omitted_idx.add(i)
+    kept = [documents[i] for i in sorted(kept_idx)]
+    omitted = [documents[i] for i in sorted(omitted_idx)]
     return kept, omitted
 
 
