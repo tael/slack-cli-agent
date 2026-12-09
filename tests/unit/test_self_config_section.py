@@ -83,3 +83,33 @@ def test_restart_caution_parsed_from_profile_json(tmp_path: Path) -> None:
     }
     assert "self_restart_caution" in KNOWN_KEYS
     assert Profile.from_dict(data).self_restart_caution == "systemctl 로 내리지 않는다."
+
+
+def test_persona_is_marked_as_reread_every_turn(tmp_path: Path) -> None:
+    text = SelfConfigSection(_profile(tmp_path)).render(_ctx(TrustLevel.OWNER))
+    assert "PERSONA.md 는 턴마다 다시 읽으므로 재기동이 필요 없다" in text
+
+
+def test_code_dir_is_named_outside_site_packages(tmp_path: Path, monkeypatch) -> None:
+    from slack_cli_agent.prompt import sections
+
+    monkeypatch.setattr(sections, "_package_dir", lambda: tmp_path / "repo" / "src" / "pkg")
+    text = SelfConfigSection(_profile(tmp_path)).render(_ctx(TrustLevel.OWNER))
+    assert f"- 이 봇의 코드 : {tmp_path / 'repo' / 'src' / 'pkg'}." in text
+
+
+def test_code_dir_is_left_out_for_site_packages_copy(tmp_path: Path, monkeypatch) -> None:
+    from slack_cli_agent.prompt import sections
+
+    monkeypatch.setattr(sections, "_package_dir", lambda: None)
+    text = SelfConfigSection(_profile(tmp_path)).render(_ctx(TrustLevel.OWNER))
+    assert "이 봇의 코드" not in text
+
+
+def test_package_dir_skips_site_packages(monkeypatch) -> None:
+    from slack_cli_agent.prompt import sections
+
+    monkeypatch.setattr(sections, "__file__", "/v/lib/python3.12/site-packages/slack_cli_agent/prompt/sections.py")
+    assert sections._package_dir() is None
+    monkeypatch.setattr(sections, "__file__", "/r/src/slack_cli_agent/prompt/sections.py")
+    assert sections._package_dir() == Path("/r/src/slack_cli_agent")
