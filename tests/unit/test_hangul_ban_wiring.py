@@ -127,6 +127,7 @@ def _run_hook(repo: Path, bindir: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=60,
     )
 
 
@@ -175,34 +176,42 @@ def test_ruff_reports_a_korean_identifier_under_the_repo_config(tmp_path: Path) 
         capture_output=True,
         text=True,
         check=False,
+        timeout=60,
     )
     assert done.returncode != 0, done.stdout + done.stderr
     for directory in ("src", "tests", "tools"):
         assert f"{directory}/mod.py" in done.stdout, done.stdout
 
 
-def test_the_repo_pytest_config_still_collects_the_convention_tests() -> None:
-    """An addopts --deselect, or a renamed test, leaves the suite green and blind."""
-    done = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "--collect-only",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "-n0",
-            "tests/unit/test_comment_convention.py::test_repo_has_no_comment_violations",
-            "tests/unit/test_ascii_identifiers.py::test_the_repo_has_no_non_ascii_identifiers",
-        ],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.count("::") >= 2, done.stdout
+def pytest_addopts(pyproject_text: str) -> str:
+    data = tomllib.loads(pyproject_text)
+    return str(data.get("tool", {}).get("pytest", {}).get("ini_options", {}).get("addopts", ""))
+
+
+SKIPPING_FLAGS = ("--deselect", "--ignore", "--collect-only", "-k ", "--co")
+
+
+def test_pytest_addopts_cannot_skip_the_convention_tests() -> None:
+    """A --deselect in addopts leaves the suite green with the guard tests unrun."""
+    addopts = pytest_addopts((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert not any(flag in addopts for flag in SKIPPING_FLAGS), addopts
+
+
+def test_the_addopts_check_notices_a_deselect() -> None:
+    drifted = '[tool.pytest.ini_options]\naddopts = "-n 12 --deselect tests/unit/test_comment_convention.py"\n'
+    assert any(flag in pytest_addopts(drifted) for flag in SKIPPING_FLAGS)
+
+
+GUARD_TESTS = {
+    "tests/unit/test_comment_convention.py": "def test_repo_has_no_comment_violations(",
+    "tests/unit/test_ascii_identifiers.py": "def test_the_repo_has_no_non_ascii_identifiers(",
+}
+
+
+def test_the_repo_wide_guard_tests_still_exist() -> None:
+    """Renaming one of these leaves nothing checking the repo as a whole."""
+    for name, signature in GUARD_TESTS.items():
+        assert signature in (REPO_ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_ci_neither_ignores_the_lint_result_nor_lets_a_step_fail_silently() -> None:
