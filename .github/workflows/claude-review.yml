@@ -1,0 +1,193 @@
+name: Claude Review
+
+# Posts an AI review as PR comments. It is never a required check: LLM verdicts are
+# not deterministic, so branch protection must not depend on this workflow.
+# Review rules: docs/code-review-rules.md
+#
+# Setup: repository secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) and the
+# Claude GitHub App installed on the repository. Without the secret the review job
+# prints a notice and ends successfully.
+#
+# Re-review: comment "@claude review" on the PR (write access or higher only).
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  gate:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request != null &&
+       contains(github.event.comment.body, '@claude review') &&
+       github.event.comment.user.type != 'Bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.pr.outputs.proceed }}
+      number: ${{ steps.pr.outputs.number }}
+      total: ${{ steps.pr.outputs.total }}
+      effort: ${{ steps.pr.outputs.effort }}
+      size_warning: ${{ steps.pr.outputs.size_warning }}
+    steps:
+      - name: Inspect PR
+        id: pr
+        # Expressions go through env, never into the script: branch names may contain
+        # quotes, dollar signs, backticks and semicolons, which would inject shell.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+        run: |
+          set -euo pipefail
+          META=$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+            --json additions,deletions,isDraft,isCrossRepository)
+          IS_DRAFT=$(echo "$META" | jq -r .isDraft)
+          IS_FORK=$(echo "$META" | jq -r .isCrossRepository)
+          TOTAL=$(( $(echo "$META" | jq -r .additions) + $(echo "$META" | jq -r .deletions) ))
+
+          PROCEED=true
+
+          # author_association is not a permission: MEMBER does not imply write access.
+          # Query the real permission and deny when the lookup fails.
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            PERM=$(gh api "repos/$REPO/collaborators/$COMMENT_AUTHOR/permission" \
+              --jq '.permission' 2>/dev/null || echo "unknown")
+            case "$PERM" in
+              admin|maintain|write) ;;
+              *)
+                PROCEED=false
+                echo "::notice::코멘트 작성자의 저장소 권한이 $PERM 이라 리뷰를 실행하지 않습니다. 쓰기 권한 이상이 필요합니다"
+                ;;
+            esac
+          fi
+
+          if [ "$IS_DRAFT" = "true" ]; then
+            PROCEED=false
+            echo "::notice::draft PR 이라 리뷰하지 않습니다. ready 로 전환하면 다시 실행됩니다"
+          fi
+          # Secrets are not passed to fork PRs. isCrossRepository covers every head that
+          # is not this repository.
+          if [ "$IS_FORK" = "true" ]; then
+            PROCEED=false
+            echo "::notice::fork PR 에는 시크릿이 전달되지 않아 리뷰를 실행하지 않습니다"
+          fi
+
+          SIZE_WARNING=false
+          if [ "$TOTAL" -le 200 ]; then
+            EFFORT="medium"
+          else
+            EFFORT="high"
+            if [ "$TOTAL" -gt 800 ]; then
+              SIZE_WARNING=true
+            fi
+          fi
+
+          {
+            echo "proceed=$PROCEED"
+            echo "number=$PR_NUMBER"
+            echo "total=$TOTAL"
+            echo "effort=$EFFORT"
+            echo "size_warning=$SIZE_WARNING"
+          } >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # Job level, per PR. At workflow level, ignored comment events would join the same
+    # group and cancel a running review before skipping their own job.
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Check secret
+        id: secret
+        env:
+          OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OAUTH_TOKEN}" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLAUDE_CODE_OAUTH_TOKEN 시크릿이 없어 리뷰를 건너뜁니다. 저장소 Actions 시크릿에 등록하면 다음 실행부터 리뷰가 게시됩니다"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.secret.outputs.present == 'true'
+        # Pinned to a commit: this workflow handles a secret and tags can move.
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.number }}/head
+          fetch-depth: 0
+
+      - name: Warn on oversized PR
+        if: steps.secret.outputs.present == 'true' && needs.gate.outputs.size_warning == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.gate.outputs.number }}
+          TOTAL: ${{ needs.gate.outputs.total }}
+        run: |
+          set -euo pipefail
+          gh pr comment "$PR_NUMBER" --repo "$REPO" \
+            --body "변경이 ${TOTAL}줄로 800줄을 넘었습니다. 리뷰 정확도가 떨어질 수 있으니 PR 을 나누는 것을 권합니다."
+
+      - name: Review
+        id: review
+        if: steps.secret.outputs.present == 'true'
+        # Pinned to the commit of tag v1 (checked against the action docs).
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
+          plugins: "code-review@claude-plugins-official"
+          prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ needs.gate.outputs.number }}"
+          claude_args: >-
+            --allowedTools "mcp__github_inline_comment__create_inline_comment"
+            --append-system-prompt "Review against docs/code-review-rules.md in this repository. Reasoning effort for this PR: ${{ needs.gate.outputs.effort }}."
+
+      - name: Verify review output
+        if: steps.secret.outputs.present == 'true'
+        env:
+          CONCLUSION: ${{ steps.review.outputs.conclusion }}
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+        run: |
+          set -euo pipefail
+          # An empty execution file means the tool produced nothing, which is a tool
+          # failure rather than a clean review.
+          if [ "${CONCLUSION:-}" != "success" ]; then
+            echo "::error::리뷰 도구가 실패했습니다. conclusion=${CONCLUSION:-none}"
+            exit 1
+          fi
+          if [ -z "${EXECUTION_FILE:-}" ] || [ ! -s "$EXECUTION_FILE" ]; then
+            echo "::error::리뷰 실행 기록이 비어 있습니다. 도구가 리뷰를 산출하지 못했습니다"
+            exit 1
+          fi
+
+      - name: Expose execution log on failure
+        if: failure() && steps.secret.outputs.present == 'true'
+        env:
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+        run: |
+          echo "=== execution log (tail) ==="
+          if [ -n "${EXECUTION_FILE:-}" ] && [ -f "$EXECUTION_FILE" ]; then
+            tail -c 4000 "$EXECUTION_FILE"
+          else
+            echo "no execution file"
+          fi
