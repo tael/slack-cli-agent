@@ -456,3 +456,12 @@ def test_a_skip_name_above_the_target_does_not_turn_the_check_off(tmp_path: Path
     inside.mkdir(parents=True)
     (inside / "mod.py").write_text("# 한글 주석\nX = 1\n", encoding="utf-8")
     assert [v.kind for v in check_paths([inside])] == ["cmt/hangul"]
+
+
+def test_default_targets_reach_a_tracked_file_outside_the_roots() -> None:
+    """src/tests/tools plus a hand-kept extras list leaves new config files uncovered."""
+    from check_comments import iter_checked_files
+
+    covered = {path.resolve() for path in iter_checked_files(default_targets())}
+    assert (REPO_ROOT / ".codex/config.toml").resolve() in covered
+    assert (REPO_ROOT / ".beads/config.yaml").resolve() in covered

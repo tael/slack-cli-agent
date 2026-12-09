@@ -6,6 +6,7 @@ import argparse
 import ast
 import io
 import re
+import subprocess
 import sys
 import tokenize
 import unicodedata
@@ -408,7 +409,31 @@ def check_paths(targets: Iterable[Path]) -> list[Violation]:
     return found
 
 
+def tracked_files() -> list[Path] | None:
+    """Every file git has in the index, or None where git cannot answer.
+
+    A hand-kept list of roots and extra targets leaves each new config file
+    uncovered until somebody remembers to add it. The index is the repo's own
+    file list, and it excludes virtualenvs and caches without naming them.
+    Returns None in a `git archive` export, which is not a repository.
+    """
+    done = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        return None
+    paths = [REPO_ROOT / name for name in done.stdout.split("\0") if name]
+    return [path for path in paths if path.is_file()] or None
+
+
 def default_targets() -> list[Path]:
+    tracked = tracked_files()
+    if tracked is not None:
+        return tracked
     names = (*DEFAULT_ROOTS, *DEFAULT_EXTRA_TARGETS)
     return [REPO_ROOT / name for name in names if (REPO_ROOT / name).exists()]
 

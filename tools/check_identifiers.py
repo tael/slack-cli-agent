@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -20,6 +21,33 @@ DEFAULT_ROOTS = ("src", "tests", "tools")
 PYTHON_SUFFIXES = (".py", ".pyi")
 
 SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", "node_modules"})
+
+# Code files, whose name is a name. Prose and data are left out: docs/ is
+# written in Korean on purpose, and renaming those is not what the rule asks.
+CODE_SUFFIXES = (
+    *PYTHON_SUFFIXES,
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".cfg",
+    ".ini",
+    ".html",
+    ".htm",
+    ".css",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".scss",
+)
+
+# Hooks and the like carry no suffix, so they have to be named by directory.
+CODE_DIRS = (".beads/hooks",)
 
 
 def is_ascii_name(name: str) -> bool:
@@ -46,6 +74,15 @@ def iter_files(targets: Iterable[Path]) -> Iterator[Path]:
 
 def is_python_file(path: Path) -> bool:
     return path.suffix in PYTHON_SUFFIXES
+
+
+def is_code_file(path: Path) -> bool:
+    if path.suffix in CODE_SUFFIXES:
+        return True
+    if path.suffix:
+        return False
+    parent = path.parent.as_posix()
+    return any(parent.endswith(name) for name in CODE_DIRS)
 
 
 # PEP 695 type-parameter nodes only exist on 3.12+, and the checker runs on 3.11.
@@ -117,13 +154,42 @@ def display_name(path: Path) -> str:
 def count_paths(targets: Iterable[Path]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for path in iter_files(targets):
-        found = count_file(path) if is_python_file(path) else count_path_only(path)
+        if is_python_file(path):
+            found = count_file(path)
+        elif is_code_file(path):
+            found = count_path_only(path)
+        else:
+            continue
         if found:
             counts[display_name(path)] = found
     return counts
 
 
+def tracked_files() -> list[Path] | None:
+    """Every file git has in the index, or None where git cannot answer.
+
+    A hand-kept list of roots and extra targets leaves each new config file
+    uncovered until somebody remembers to add it. The index is the repo's own
+    file list, and it excludes virtualenvs and caches without naming them.
+    Returns None in a `git archive` export, which is not a repository.
+    """
+    done = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        return None
+    paths = [REPO_ROOT / name for name in done.stdout.split("\0") if name]
+    return [path for path in paths if path.is_file()] or None
+
+
 def default_targets() -> list[Path]:
+    tracked = tracked_files()
+    if tracked is not None:
+        return tracked
     return [REPO_ROOT / name for name in DEFAULT_ROOTS if (REPO_ROOT / name).is_dir()]
 
 

@@ -125,3 +125,17 @@ def test_a_skip_name_above_the_target_does_not_turn_the_check_off(tmp_path: Path
     inside.mkdir(parents=True)
     (inside / "mod.py").write_text("결과 = 1\n", encoding="utf-8")
     assert count_paths([inside]) != {}
+
+
+def test_default_targets_reach_a_tracked_file_outside_the_roots() -> None:
+    from check_identifiers import default_targets, iter_files
+
+    covered = {path.resolve() for path in iter_files(default_targets())}
+    assert (REPO_ROOT / ".beads/hooks/pre-commit").resolve() in covered
+
+
+def test_a_korean_document_name_is_not_counted(tmp_path: Path) -> None:
+    """docs/ is prose, named in Korean on purpose. The rule is about code."""
+    target = tmp_path / "설계.md"
+    target.write_text("# 설계\n", encoding="utf-8")
+    assert count_paths([target]) == {}
