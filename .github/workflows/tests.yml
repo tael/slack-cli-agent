@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
+# Only a superseded pull request run is cancelled. Every main push keeps its own
+# group so the verdict on a merge commit is never discarded.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:

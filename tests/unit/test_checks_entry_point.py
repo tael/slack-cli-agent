@@ -192,3 +192,9 @@ def test_lint_runs_on_linux_and_tests_stay_on_macos() -> None:
 def test_no_job_waits_on_another_because_a_skipped_job_satisfies_a_required_check() -> None:
     assert not re.search(r"^\s+needs:", WORKFLOW.read_text(encoding="utf-8"), re.MULTILINE)
 
+
+def test_only_pull_request_runs_are_cancelled_and_main_pushes_get_their_own_group() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in text
+    group = re.search(r"^  group: (.+)$", text, re.MULTILINE)
+    assert group and "github.sha" in group.group(1)
