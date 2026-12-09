@@ -41,3 +41,5 @@ profiles/*.pre-*
 .claude/worktrees/
 .venv
 .venv-*
+
+build/
