@@ -508,3 +508,23 @@ def test_a_yaml_plain_scalar_apostrophe_does_not_hide_the_comment(tmp_path: Path
     target = tmp_path / "msg.yml"
     target.write_text("msg: it's done # 끝났다고 알린다\n", encoding="utf-8")
     assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_toml_multiline_string_is_data(tmp_path: Path) -> None:
+    """A "#" inside a multi-line string is the string's own text."""
+    target = tmp_path / "msg.toml"
+    target.write_text('help = """\n# 사용법\n돌리면 된다\n"""\n', encoding="utf-8")
+    assert check_paths([target]) == []
+
+
+def test_a_yaml_block_scalar_is_data(tmp_path: Path) -> None:
+    target = tmp_path / "block.yml"
+    target.write_text("note: |\n  # 제목\n  본문이다\n", encoding="utf-8")
+    assert check_paths([target]) == []
+
+
+def test_a_comment_after_a_yaml_block_scalar_is_still_checked(tmp_path: Path) -> None:
+    """The block ends where the indentation drops, not at the end of the file."""
+    target = tmp_path / "after.yml"
+    target.write_text("note: |\n  body\nkey: 1 # 한글 주석\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]

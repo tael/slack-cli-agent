@@ -76,6 +76,33 @@ MARKER_ANYWHERE_SUFFIXES = (".toml",)
 # YAML, whose plain scalars are unquoted text that may contain an apostrophe.
 PLAIN_SCALAR_SUFFIXES = (".yml", ".yaml")
 
+# A TOML multi-line string. Its body is the value, so a "#" there is text.
+TOML_MULTILINE = re.compile('"""(?:[^"\\\\]|\\\\.|"(?!""))*"""' + "|'''(?:.|\\n)*?'''")
+
+# A YAML block scalar header. The body is every following line indented past the
+# key, so a "#" there is the value's own text and not a comment.
+BLOCK_SCALAR_HEADER = re.compile(r"""^(\s*)(?:[\w.\-"']+\s*:|-)\s*[|>][+-]?\d*\s*$""")
+
+
+def _blank_block_scalars(source: str) -> str:
+    """The block scalar bodies blanked, with the line count kept."""
+    out: list[str] = []
+    body_indent: int | None = None
+    for line in source.splitlines(keepends=True):
+        bare = line.rstrip("\n")
+        ending = line[len(bare) :]
+        if body_indent is not None:
+            indent = len(bare) - len(bare.lstrip())
+            if not bare.strip() or indent > body_indent:
+                out.append(" " * len(bare) + ending)
+                continue
+            body_indent = None
+        header = BLOCK_SCALAR_HEADER.match(bare)
+        out.append(line)
+        if header is not None:
+            body_indent = len(header.group(1))
+    return "".join(out)
+
 # Shipped web assets. Their comment markers differ from "#", so they need their
 # own extractor; the rule they have to satisfy is the same one.
 BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".scss")
@@ -332,6 +359,10 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     markers = ("#", ";") if path.suffix in SEMICOLON_COMMENT_SUFFIXES else ("#",)
     source = read_source(path)
     found: list[Violation] = _xml_comment_violations(path, source)
+    if path.suffix in MARKER_ANYWHERE_SUFFIXES:
+        source = TOML_MULTILINE.sub(_blank, source)
+    if path.suffix in PLAIN_SCALAR_SUFFIXES:
+        source = _blank_block_scalars(source)
     lines = source.splitlines()
     if is_shell_file(path):
         numbered = _outside_heredoc(lines)
