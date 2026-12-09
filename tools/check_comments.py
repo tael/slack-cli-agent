@@ -81,6 +81,12 @@ BLOCK_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL)
 
 LINE_COMMENT_MARKERS = ("//",)
 
+# Markup, where "//" is ordinary text: a path or a Korean prose separator. The
+# script it embeds is scanned on its own, below.
+MARKUP_SUFFIXES = (".html", ".htm")
+
+SCRIPT_ELEMENT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.DOTALL | re.IGNORECASE)
+
 TEMPLATE_LITERAL = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
 
 
@@ -163,6 +169,16 @@ def is_block_comment_file(path: Path) -> bool:
     return path.suffix in BLOCK_COMMENT_SUFFIXES
 
 
+def _only_script_elements(source: str) -> str:
+    """The script bodies, with everything else blanked and the lines kept."""
+    kept = re.sub(r"[^\n]", " ", source)
+    pieces = list(kept)
+    for match in SCRIPT_ELEMENT.finditer(source):
+        start, end = match.span(1)
+        pieces[start:end] = list(source[start:end])
+    return "".join(pieces)
+
+
 def check_block_comment_file(path: Path) -> list[Violation]:
     """Only UNSKIPPABLE_KINDS applies, for the reason check_hash_comment_file gives."""
     source = read_source(path)
@@ -177,6 +193,10 @@ def check_block_comment_file(path: Path) -> list[Violation]:
     # per-line scan below cannot see where it started.
     blanked = BLOCK_COMMENT.sub(_blank, source)
     blanked = TEMPLATE_LITERAL.sub(_blank, blanked)
+    if path.suffix in MARKUP_SUFFIXES:
+        # Everything outside <script> is markup, so blank it rather than read
+        # its "//" as a comment marker.
+        blanked = _only_script_elements(blanked)
     for lineno, line in enumerate(blanked.splitlines(), start=1):
         text = comment_after_marker(line, LINE_COMMENT_MARKERS, JS_QUOTES)
         if text is None:
@@ -194,13 +214,13 @@ def is_hash_comment_file(path: Path) -> bool:
     return any(parent.endswith(name) for name in HASH_COMMENT_DIRS)
 
 
-# The operator has to follow whitespace or a command separator. That rules out
-# the arithmetic shift in "$((1<<n))" and the here-string "<<<word", both of
-# which would otherwise be read as an opener and turn the check off for the
-# rest of the file with nothing printed. The terminator runs to the next
+# No preceding separator is required: "cat<<EOF" opens one, and so does "a<<b".
+# The here-string "<<<word" is excluded, and an arithmetic shift is blanked
+# before this runs -- reading either as an opener would turn the check off for
+# the rest of the file with nothing printed. The terminator runs to the next
 # unquoted separator, so "<<END-X" and '<<"A B"' end where they really end.
 HEREDOC_START = re.compile(
-    r"(?:^|(?<=[\s;&|(]))<<(?!<)-?[ \t]*"
+    r"(?<!<)<<(?!<)-?[ \t]*"
     r"(?:\"([^\"]+)\"|\'([^\']+)\'|([^\s;&|<>()]+))"
 )
 

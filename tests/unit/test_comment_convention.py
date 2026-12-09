@@ -481,3 +481,23 @@ def test_a_file_that_is_not_utf8_is_reported_not_raised(tmp_path: Path) -> None:
     target = tmp_path / "cp949.sh"
     target.write_bytes("# 주석\n".encode("cp949"))
     assert [v.kind for v in check_paths([target])] == ["read/unreadable"]
+
+
+def test_html_body_text_with_a_double_slash_is_not_a_comment(tmp_path: Path) -> None:
+    """"//" is a comment in script, not in markup: body text is user-facing prose."""
+    target = tmp_path / "page.html"
+    target.write_text("<p>경로 // 구분자</p>\n", encoding="utf-8")
+    assert check_paths([target]) == []
+
+
+def test_a_script_comment_inside_html_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "inline.html"
+    target.write_text("<script>\n// 눌리면 보낸다\nsend();\n</script>\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_heredoc_opened_with_no_space_is_still_data(tmp_path: Path) -> None:
+    """"cat<<EOF" opens a heredoc, so its body is the written file's content."""
+    target = tmp_path / "nospace.sh"
+    target.write_text("cat<<EOF > out.md\n# 제목\nEOF\n", encoding="utf-8")
+    assert check_paths([target]) == []
