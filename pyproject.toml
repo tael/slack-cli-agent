@@ -1,6 +1,6 @@
 [project]
 name = "slack-cli-agent"
-version = "0.1.0"
+dynamic = ["version"]
 description = "로컬 CLI 에이전트를 슬랙에 연결하는 범용 어댑터"
 requires-python = ">=3.11"
 dependencies = [
