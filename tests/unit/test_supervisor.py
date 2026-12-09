@@ -292,6 +292,54 @@ def test_launchctl_kickstart_timeout_or_unexecutable_returns_false(monkeypatch) 
     assert cli._kickstart("local.t.worker") is False
 
 
+def test_kickstart_uses_launchctl_on_macos(monkeypatch) -> None:
+    import subprocess
+
+    from slack_cli_agent import cli
+
+    seen: list[list[str]] = []
+
+    def record(argv: list[str], **kwargs: object) -> object:
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", record)
+    assert cli._kickstart("local.t.worker") is True
+    assert seen[0][:2] == ["launchctl", "kickstart"]
+    assert seen[0][-1].endswith("/local.t.worker")
+
+
+def test_kickstart_uses_systemctl_off_macos(monkeypatch) -> None:
+    import subprocess
+
+    from slack_cli_agent import cli
+
+    seen: list[list[str]] = []
+
+    def record(argv: list[str], **kwargs: object) -> object:
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(subprocess, "run", record)
+    assert cli._kickstart("local.t.worker") is True
+    assert seen[0] == ["systemctl", "restart", "local.t.worker.service"]
+
+
+def test_kickstart_reports_failure_when_the_service_manager_is_absent(monkeypatch) -> None:
+    import subprocess
+
+    from slack_cli_agent import cli
+
+    def absence(*args: object, **kwargs: object) -> object:
+        raise FileNotFoundError("systemctl")
+
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(subprocess, "run", absence)
+    assert cli._kickstart("local.t.worker") is False
+
+
 def test_even_if_the_revert_raises_an_exception_the_marker_is_cleaned_up_and_failure_reported(tmp_path: Path) -> None:
     env = fake_env(tmp_path)
     env.replaced = False

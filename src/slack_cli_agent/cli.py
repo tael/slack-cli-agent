@@ -812,14 +812,24 @@ class WebCommand(CliCommand):
         return 0
 
 
+def _service_restart_argv(label: str) -> list[str]:
+    # systemd has no label namespace, so the launchd label doubles as the unit
+    # name and the units must be installed under that exact name.
+    if sys.platform == "darwin":
+        return ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"]
+    return ["systemctl", "restart", f"{label}.service"]
+
+
 def _kickstart(label: str) -> bool:
     import subprocess
 
-    # A hung kickstart (worker drain, stuck launchd) or a missing launchctl is
-    # a failed kickstart: the supervisor then judges by PID and reports it.
+    # A hung kickstart (worker drain, stuck launchd) or a missing service
+    # manager is a failed kickstart: the supervisor then judges by PID and
+    # reports it.
+    argv = _service_restart_argv(label)
     try:
         done = subprocess.run(
-            ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"],
+            argv,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -827,7 +837,7 @@ def _kickstart(label: str) -> bool:
             check=False,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
-        logging.getLogger(__name__).warning("launchctl kickstart 실행 실패 : %s (%s)", label, exc)
+        logging.getLogger(__name__).warning("%s 재기동 실행 실패 : %s (%s)", argv[0], label, exc)
         return False
     return done.returncode == 0
 
