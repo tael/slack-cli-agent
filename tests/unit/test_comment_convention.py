@@ -468,3 +468,16 @@ def test_default_targets_reach_a_tracked_file_outside_the_roots() -> None:
     covered = {path.resolve() for path in iter_checked_files(default_targets())}
     assert (REPO_ROOT / ".codex/config.toml").resolve() in covered
     assert (REPO_ROOT / ".beads/config.yaml").resolve() in covered
+
+
+def test_a_file_that_cannot_be_parsed_is_reported_not_raised(tmp_path: Path) -> None:
+    """A traceback stops the sweep, so the rest of the files go unchecked."""
+    target = tmp_path / "broken.py"
+    target.write_text("def f(:\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["read/unreadable"]
+
+
+def test_a_file_that_is_not_utf8_is_reported_not_raised(tmp_path: Path) -> None:
+    target = tmp_path / "cp949.sh"
+    target.write_bytes("# 주석\n".encode("cp949"))
+    assert [v.kind for v in check_paths([target])] == ["read/unreadable"]

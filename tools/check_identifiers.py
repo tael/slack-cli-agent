@@ -155,7 +155,12 @@ def count_paths(targets: Iterable[Path]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for path in iter_files(targets):
         if is_python_file(path):
-            found = count_file(path)
+            try:
+                found = count_file(path)
+            except (UnicodeDecodeError, SyntaxError, ValueError):
+                # Reported, not raised: a traceback ends the sweep and every
+                # file after it goes unread with nothing said about them.
+                found = 1
         elif is_code_file(path):
             found = count_path_only(path)
         else:

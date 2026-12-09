@@ -397,16 +397,27 @@ def check_file(path: Path) -> list[Violation]:
     return sorted(found, key=lambda v: (str(v.path), v.lineno))
 
 
+# A file the checker cannot read is reported, not raised: a traceback ends the
+# sweep, so every file after it goes unchecked with nothing said about them.
+UNREADABLE = (UnicodeDecodeError, SyntaxError, ValueError, tokenize.TokenError)
+
+
 def check_paths(targets: Iterable[Path]) -> list[Violation]:
     found: list[Violation] = []
     for path in iter_checked_files(targets):
-        if is_python_file(path):
-            found.extend(check_file(path))
-        elif is_block_comment_file(path):
-            found.extend(check_block_comment_file(path))
-        else:
-            found.extend(check_hash_comment_file(path))
+        try:
+            found.extend(_check_one(path))
+        except UNREADABLE as error:
+            found.append(Violation(path, 1, "read/unreadable", str(error)[:120]))
     return found
+
+
+def _check_one(path: Path) -> list[Violation]:
+    if is_python_file(path):
+        return check_file(path)
+    if is_block_comment_file(path):
+        return check_block_comment_file(path)
+    return check_hash_comment_file(path)
 
 
 def tracked_files() -> list[Path] | None:

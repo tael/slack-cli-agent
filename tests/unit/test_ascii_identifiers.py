@@ -142,3 +142,10 @@ def test_a_korean_document_name_is_not_counted(tmp_path: Path) -> None:
     target = tmp_path / "설계.md"
     target.write_text("# 설계\n", encoding="utf-8")
     assert count_paths([target]) == {}
+
+
+def test_a_file_that_cannot_be_parsed_is_reported_not_raised(tmp_path: Path) -> None:
+    """A traceback ends the sweep, leaving every later file unread."""
+    target = tmp_path / "broken.py"
+    target.write_text("def f(:\n", encoding="utf-8")
+    assert count_paths([target]) == {str(target): 1}
