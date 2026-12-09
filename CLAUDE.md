@@ -49,7 +49,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 
 - `python3 tools/check_comments.py` 로 주석과 docstring 을 검사한다. 경로 인자를 주면 그 파일이나 디렉터리만 본다. 위반 허용 상한은 없다
 - `hangul` kind 가 한글 음절·자모·반각·원문자를 잡는다. 읽을 때 NFC 로 정규화하므로 macOS 에서 붙여넣은 분해형도 걸린다
-- `.py` 외에 `.sh`, `.bash`, `.zsh`, `.yml`, `.toml`, `.cfg`, `.gitignore`, `.beads/hooks/` 의 `#`(`.cfg` 는 `;` 도)와 `.html`, `.css`, `.js`, `.ts` 의 `/* */`, `<!-- -->`, `//` 주석을 본다. 줄 머리뿐 아니라 줄 끝 주석도 본다
+- `.py` 외에 `.sh`, `.bash`, `.zsh`, `.yml`, `.toml`, `.cfg`, `.gitignore`, `ripgreprc`, `.beads/hooks/` 의 `#`(`.cfg` 는 `;` 도)와 `.html`, `.css`, `.js`, `.ts` 의 `/* */`, `<!-- -->`, `//` 주석을 본다. 줄 머리뿐 아니라 줄 끝 주석도 본다. 확장자가 없는 파일은 이름으로 지목해야 한다 — 접미사만 보는 분기는 그 파일을 아무 표시 없이 건너뛴다
 - 따옴표 안의 `#`·`//`, 템플릿 리터럴, 셸 heredoc 본문은 주석이 아니라 데이터라 검사하지 않는다. heredoc 판별에서 산술 시프트와 here-string 은 제외한다 — 시작으로 오인하면 그 파일 검사가 아무 표시 없이 꺼진다
 - `date`·`time`·`ticket`·`srcline`·`measure` kind 는 한국어 기록을 잡으려고 만든 것이라, 영어 주석에서 `measurement`, `127.0.0.1:80`, `(S3)`, `bot.py` 가 걸리지 않게 좁혔다. `bot.py:1234` 꼴 줄 번호 인용은 그대로 잡는다
 - 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests` 와 CI 의 tools 전용 줄에서 돈다. `tests/` 면제는 개명이 끝나 없앴다

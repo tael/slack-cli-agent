@@ -53,7 +53,9 @@ EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
 # Files outside .py whose "#" comments are checked.
 HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
 
-HASH_COMMENT_NAMES = (".gitignore", ".dockerignore")
+# Files whose name is the whole file name. A suffix-only dispatch skips these and
+# prints nothing, so a comment in one of them is checked by nobody.
+HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc")
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
 

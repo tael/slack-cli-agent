@@ -322,3 +322,10 @@ def test_a_url_in_an_asset_is_not_read_as_a_comment(tmp_path: Path) -> None:
     target = tmp_path / "link.js"
     target.write_text('const u = "https://example.com/경로";\n', encoding="utf-8")
     assert check_block_comment_file(target) == []
+
+
+def test_a_korean_comment_in_the_ripgrep_config_is_flagged(tmp_path: Path) -> None:
+    """The file has no suffix, so a suffix-only dispatch skips it and prints nothing."""
+    target = tmp_path / "ripgreprc"
+    target.write_text("# 의존성 폴더를 글롭으로 제외한다\n--glob=!**/venv/**\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
