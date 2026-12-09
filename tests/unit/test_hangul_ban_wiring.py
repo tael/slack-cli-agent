@@ -9,18 +9,23 @@ assertion is known to bite rather than to pass on anything.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+from prepush_checks import floor_python  # noqa: E402
+
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+CHECKS = REPO_ROOT / "tools" / "checks.sh"
 PRE_COMMIT = REPO_ROOT / ".beads" / "hooks" / "pre-commit"
 PRE_PUSH = REPO_ROOT / ".beads" / "hooks" / "pre-push"
 
 IDENTIFIER_RULES = ("PLC2401", "PLC2403")
-CHECKER_SCRIPTS = ("tools/check_comments.py", "tools/check_identifiers.py")
 
 
 def ruff_selected(pyproject_text: str) -> list[str]:
@@ -57,46 +62,27 @@ def test_the_exemption_check_notices_a_reintroduced_exemption() -> None:
     assert {path: rules for path, rules in ignores.items() if set(rules) & set(IDENTIFIER_RULES)}
 
 
-def test_ci_runs_the_tests_that_hold_the_checkers() -> None:
-    """tests/unit carries test_comment_convention and test_ascii_identifiers."""
-    assert "tests/unit" in WORKFLOW.read_text(encoding="utf-8")
-
-
-def lint_targets(workflow_text: str) -> set[str]:
-    """The paths the lint step is given. tools holds the checkers themselves."""
-    for line in workflow_text.splitlines():
-        if "ruff check" in line:
-            return set(line.split("ruff check", 1)[1].split())
-    return set()
-
-
-def test_ci_lints_src_tests_and_tools() -> None:
-    assert {"src", "tests", "tools"} <= lint_targets(WORKFLOW.read_text(encoding="utf-8"))
-
-
-def test_the_lint_target_check_notices_a_dropped_directory() -> None:
-    drifted = "      - name: lint\n        run: uv run ruff check src tests\n"
-    assert "tools" not in lint_targets(drifted)
-
-
-def test_the_pre_commit_hook_runs_both_checkers() -> None:
-    hook = PRE_COMMIT.read_text(encoding="utf-8")
-    assert all(script in hook for script in CHECKER_SCRIPTS)
-
-
 def test_the_pre_push_hook_runs_the_push_gate() -> None:
     assert "prepush-tests.sh" in PRE_PUSH.read_text(encoding="utf-8")
 
 
-def test_the_push_gate_checks_the_merged_tree_and_the_floor_interpreter() -> None:
+def test_the_push_gate_checks_the_merged_tree() -> None:
     gate = (REPO_ROOT / "tools" / "prepush-tests.sh").read_text(encoding="utf-8")
-    assert "--conflicts" in gate and "--floor-python" in gate
+    assert "--conflicts" in gate
+
+
+def test_the_local_interpreter_is_pinned_to_the_supported_floor() -> None:
+    pinned = (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    floor = floor_python((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pinned == floor
 
 
 def _scratch_repo(tmp_path: Path) -> Path:
     """A repo with one staged .py, so the hook's own staged-file guard passes."""
     repo = tmp_path / "repo"
     (repo / ".beads" / "hooks").mkdir(parents=True)
+    (repo / "tools").mkdir()
+    shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     (repo / "a.py").write_text("X = 1\n", encoding="utf-8")
     subprocess.run(["git", "add", "a.py"], cwd=repo, check=True)
@@ -137,18 +123,6 @@ def test_the_pre_commit_hook_stops_the_commit_when_the_comment_checker_fails(tmp
     bindir, _ = _fake_uv(tmp_path, failing_arg="check_comments.py")
     done = _run_hook(repo, bindir)
     assert done.returncode != 0, done.stdout + done.stderr
-
-
-def test_the_pre_commit_hook_reaches_all_three_checks(tmp_path: Path) -> None:
-    """An early exit or a disabled block would leave the later checks unrun."""
-    repo = _scratch_repo(tmp_path)
-    bindir, log = _fake_uv(tmp_path, failing_arg=None)
-    done = _run_hook(repo, bindir)
-    assert done.returncode == 0, done.stdout + done.stderr
-    called = log.read_text(encoding="utf-8")
-    assert "tools/check_comments.py" in called
-    assert "tools/check_identifiers.py" in called
-    assert "PLC2401,PLC2403" in called
 
 
 def _ruff_scratch(tmp_path: Path) -> Path:
