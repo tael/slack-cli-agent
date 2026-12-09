@@ -8,6 +8,9 @@ assertion is known to bite rather than to pass on anything.
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -88,3 +91,91 @@ def test_the_pre_push_hook_runs_the_push_gate() -> None:
 def test_the_push_gate_checks_the_merged_tree_and_the_floor_interpreter() -> None:
     gate = (REPO_ROOT / "tools" / "prepush-tests.sh").read_text(encoding="utf-8")
     assert "--conflicts" in gate and "--floor-python" in gate
+
+
+def _scratch_repo(tmp_path: Path) -> Path:
+    """A repo with one staged .py, so the hook's own staged-file guard passes."""
+    repo = tmp_path / "repo"
+    (repo / ".beads" / "hooks").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / "a.py").write_text("X = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.py"], cwd=repo, check=True)
+    hook = repo / ".beads" / "hooks" / "pre-commit"
+    hook.write_text(PRE_COMMIT.read_text(encoding="utf-8"), encoding="utf-8")
+    hook.chmod(0o755)
+    return repo
+
+
+def _fake_uv(tmp_path: Path, *, failing_arg: str | None) -> tuple[Path, Path]:
+    """A uv that records what it was asked to run, and fails on one argument."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "uv-calls.log"
+    script = bindir / "uv"
+    fail = f'case "$*" in *{failing_arg}*) exit 1 ;; esac\n' if failing_arg else ""
+    script.write_text(f'#!/bin/sh\necho "$*" >> {log}\n{fail}exit 0\n', encoding="utf-8")
+    script.chmod(0o755)
+    return bindir, log
+
+
+def _run_hook(repo: Path, bindir: Path) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ, PATH=f"{bindir}:/usr/bin:/bin:/usr/sbin:/sbin")
+    return subprocess.run(
+        [str(repo / ".beads" / "hooks" / "pre-commit")],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_pre_commit_hook_stops_the_commit_when_the_comment_checker_fails(tmp_path: Path) -> None:
+    """Text saying the checker is called does not say its exit status is acted on."""
+    repo = _scratch_repo(tmp_path)
+    bindir, _ = _fake_uv(tmp_path, failing_arg="check_comments.py")
+    done = _run_hook(repo, bindir)
+    assert done.returncode != 0, done.stdout + done.stderr
+
+
+def test_the_pre_commit_hook_reaches_all_three_checks(tmp_path: Path) -> None:
+    """An early exit or a disabled block would leave the later checks unrun."""
+    repo = _scratch_repo(tmp_path)
+    bindir, log = _fake_uv(tmp_path, failing_arg=None)
+    done = _run_hook(repo, bindir)
+    assert done.returncode == 0, done.stdout + done.stderr
+    called = log.read_text(encoding="utf-8")
+    assert "tools/check_comments.py" in called
+    assert "tools/check_identifiers.py" in called
+    assert "PLC2401,PLC2403" in called
+
+
+def _ruff_scratch(tmp_path: Path) -> Path:
+    """The repo's own ruff config, with a Korean identifier in src and in tests.
+
+    Reading the select list says nothing about what ruff resolves: a global
+    ignore, a per-file-ignores prefix like "PLC24", or a ruff.toml next to
+    pyproject all change the answer without touching that list.
+    """
+    for name in ("pyproject.toml", "ruff.toml", ".ruff.toml"):
+        source = REPO_ROOT / name
+        if source.exists():
+            (tmp_path / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    for directory in ("src", "tests", "tools"):
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "mod.py").write_text("결과 = 1\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_ruff_reports_a_korean_identifier_under_the_repo_config(tmp_path: Path) -> None:
+    scratch = _ruff_scratch(tmp_path)
+    done = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--no-cache", "src", "tests", "tools"],
+        cwd=scratch,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode != 0, done.stdout + done.stderr
+    for directory in ("src", "tests", "tools"):
+        assert f"{directory}/mod.py" in done.stdout, done.stdout
