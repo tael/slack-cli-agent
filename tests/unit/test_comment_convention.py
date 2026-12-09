@@ -542,3 +542,22 @@ def test_an_xml_comment_in_a_heredoc_is_still_checked(tmp_path: Path) -> None:
     target = tmp_path / "plist.sh"
     target.write_text("cat > a.plist <<EOF\n<!-- 하루 한 번 돈다 -->\nEOF\n", encoding="utf-8")
     assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_an_odd_backtick_in_a_line_comment_does_not_mask_the_rest(tmp_path: Path) -> None:
+    """Read as a template opener, it swallows every line down to the next backtick."""
+    target = tmp_path / "tick.js"
+    target.write_text("// use `send\nconst a = 1;\n// 눌리면 보낸다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_quote_inside_a_regex_does_not_hide_the_comment(tmp_path: Path) -> None:
+    target = tmp_path / "regex.js"
+    target.write_text("const r = /it's/; // 어포스트로피를 지운다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_double_slash_inside_a_template_literal_is_not_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "tpl.js"
+    target.write_text("const u = `https://host\n// 주소 문자열이다\n`;\n", encoding="utf-8")
+    assert check_paths([target]) == []

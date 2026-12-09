@@ -110,6 +110,13 @@ MARKUP_SUFFIXES = (".html", ".htm")
 
 SCRIPT_ELEMENT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.DOTALL | re.IGNORECASE)
 
+# A regex literal, which may hold a quote ("/it's/") that would otherwise read
+# as an opener and hide the comment after it. A regex can only start where a
+# value can, which is what the lookbehind lists; that keeps division out.
+JS_REGEX = re.compile(
+    r"(?<=[(,=:\[!&|?{};])\s*/(?![/*])(?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[gimsuyd]*"
+)
+
 TEMPLATE_LITERAL = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
 
 
@@ -225,6 +232,7 @@ def check_block_comment_file(path: Path) -> list[Violation]:
     # per-line scan below cannot see where it started.
     blanked = BLOCK_COMMENT.sub(_blank, source)
     blanked = TEMPLATE_LITERAL.sub(_blank, blanked)
+    blanked = JS_REGEX.sub(_blank, blanked)
     if path.suffix in MARKUP_SUFFIXES:
         blanked = _only_script_elements(blanked)
     for lineno, line in enumerate(blanked.splitlines(), start=1):
