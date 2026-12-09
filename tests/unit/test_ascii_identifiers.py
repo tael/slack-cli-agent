@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_identifiers import count_file, count_paths  # noqa: E402
+from check_identifiers import count_file, count_paths, display_name  # noqa: E402
 
 
 def test_the_repo_has_no_non_ascii_identifiers() -> None:
@@ -70,3 +70,27 @@ def test_korean_directory_name_is_counted(tmp_path: Path) -> None:
     target = directory / "mod.py"
     target.write_text("x = 1\n", encoding="utf-8")
     assert count_file(target) == 1
+
+
+def test_korean_match_capture_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "korean_match.py"
+    target.write_text("match x:\n    case int() as 이름:\n        pass\n", encoding="utf-8")
+    assert count_file(target) == 1
+
+
+def test_korean_type_parameter_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "korean_typevar.py"
+    target.write_text("def f[타입](a: 타입) -> 타입:\n    return a\n", encoding="utf-8")
+    assert count_file(target) >= 1
+
+
+def test_a_byte_order_mark_does_not_stop_the_count(tmp_path: Path) -> None:
+    target = tmp_path / "bom.py"
+    target.write_text("\ufeff결과 = 1\n", encoding="utf-8")
+    assert count_file(target) == 1
+
+
+def test_a_path_outside_the_repo_is_shown_as_is(tmp_path: Path) -> None:
+    target = tmp_path / "outside.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    assert display_name(target) == str(target)

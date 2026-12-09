@@ -8,6 +8,7 @@ import io
 import re
 import sys
 import tokenize
+import unicodedata
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -23,39 +24,94 @@ SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", "node_modules"})
 
 PATTERNS: dict[str, re.Pattern[str]] = {
     "date": re.compile(r"20\d\d[-./]\d{1,2}[-./]\d{1,2}|\b\d{1,2}월 ?\d{1,2}일"),
-    "time": re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b|오전 ?\d|오후 ?\d"),
+    # A dotted quad's last octet ("127.0.0.1:80") is not a clock time.
+    "time": re.compile(r"(?<![\d.])\d{1,2}:\d{2}(?::\d{2})?\b|오전 ?\d|오후 ?\d"),
+    # The parenthesised form has to carry one of the two review words listed
+    # below. A bare "(S3)", "(H264)" or "(A4)" is a product name, and comments
+    # are English now, so that shape shows up in ordinary prose.
     "ticket": re.compile(
         r"\bsca-[a-z0-9]{2,}"
-        r"|\(\s*[A-Z]\d{1,3}(?:\s+review)?\s*[).,]"
+        r"|\(\s*[A-Z]\d{1,3}\s+(?:review|단계)\s*[).,]"
         r"|\b[A-Z]\d{1,3}\s+(?:review|\d+\s*단계|단계)\b"
     ),
-    "srcline": re.compile(r"\bbot\.py\b|\bbot_profile\.py\b"),
-    "measure": re.compile(r"측정|실측|measured|measurement|\d[\d,]*\s*(?:건|회|턴|토큰)\b"),
+    # What the convention bans is a line-number citation, not naming the file.
+    "srcline": re.compile(r"\bbot\.py:\d+|\bbot_profile\.py:\d+"),
+    "measure": re.compile(r"측정|실측|\d[\d,]*\s*(?:건|회|턴|토큰)\b"),
     "divider": re.compile(r"#\s*[-=*~#_]{4,}\s*$"),
     "empty": re.compile(r"^#\s*$"),
-    "hangul": re.compile(r"[\uac00-\ud7a3\u3131-\u318e]"),
+    # Compatibility jamo, conjoining jamo, the extended blocks, halfwidth forms
+    # and the circled letters. Text is NFC-normalised before this runs, so a
+    # decomposed syllable pasted from macOS arrives here composed.
+    "hangul": re.compile(
+        r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f"
+        r"\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc\u3200-\u321e\u3260-\u327e]"
+    ),
 }
 
 EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
 
-# Files outside .py whose "#" comments are checked. Only a line whose first
-# non-space character is "#" counts: a "#" later in the line can sit inside a
-# shell string or a glob, and telling those apart needs a parser per format.
-HASH_COMMENT_SUFFIXES = (".sh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
+# Files outside .py whose "#" comments are checked.
+HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
 
 HASH_COMMENT_NAMES = (".gitignore", ".dockerignore")
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
 
+# .cfg and .ini take ";" as well as "#".
+SEMICOLON_COMMENT_SUFFIXES = (".cfg", ".ini")
+
 # Shipped web assets. Their comment markers differ from "#", so they need their
 # own extractor; the rule they have to satisfy is the same one.
-BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs")
+BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".scss")
 
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.DOTALL)
 
-# Only a line that starts with "//" counts. A "//" later in the line sits in a
-# URL or a string far more often than it opens a comment.
-LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
+LINE_COMMENT_MARKERS = ("//",)
+
+TEMPLATE_LITERAL = re.compile(r"`(?:[^`\\]|\\.)*`", re.DOTALL)
+
+
+def _blank(match: re.Match[str]) -> str:
+    """Spaces of the same length, so later line and column numbers still line up."""
+    return re.sub(r"[^\n]", " ", match.group(0))
+
+# Quote characters that hide a comment marker, per format family.
+HASH_QUOTES = "\"'"
+JS_QUOTES = "\"'`"
+
+
+def normalize(text: str) -> str:
+    """NFC, so a decomposed syllable is matched by the composed-syllable range."""
+    return unicodedata.normalize("NFC", text)
+
+
+def comment_after_marker(line: str, markers: tuple[str, ...], quotes: str) -> str | None:
+    """The comment on this line, or None. Skips a marker inside a quoted span.
+
+    A marker has to start the line or follow whitespace or one of `;{}()`:
+    otherwise `http://host` and `a//b` read as comments.
+    """
+    opener = ""
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if opener:
+            if char == "\\":
+                index += 2
+                continue
+            if char == opener:
+                opener = ""
+            index += 1
+            continue
+        if char in quotes:
+            opener = char
+            index += 1
+            continue
+        for marker in markers:
+            if line.startswith(marker, index) and (index == 0 or line[index - 1] in " \t;{}()"):
+                return line[index:]
+        index += 1
+    return None
 
 COMMENT_ONLY_KINDS = ("divider", "empty")
 
@@ -84,15 +140,25 @@ def is_block_comment_file(path: Path) -> bool:
 
 def check_block_comment_file(path: Path) -> list[Violation]:
     """Only UNSKIPPABLE_KINDS applies, for the reason check_hash_comment_file gives."""
-    source = path.read_text(encoding="utf-8")
+    source = read_source(path)
     found: list[Violation] = []
-    for pattern in (BLOCK_COMMENT, LINE_COMMENT):
-        for match in pattern.finditer(source):
-            text = match.group(0)
-            kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS)
-            if kinds:
-                lineno = source.count("\n", 0, match.start()) + 1
-                found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))
+    for match in BLOCK_COMMENT.finditer(source):
+        kinds = _match_kinds(match.group(0), comment=True, only=UNSKIPPABLE_KINDS)
+        if kinds:
+            lineno = source.count("\n", 0, match.start()) + 1
+            found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", match.group(0).strip()[:120]))
+    # Blank the block comments already reported, then the template literals: a
+    # template spans lines, so a "//" inside one is not a comment and the
+    # per-line scan below cannot see where it started.
+    blanked = BLOCK_COMMENT.sub(_blank, source)
+    blanked = TEMPLATE_LITERAL.sub(_blank, blanked)
+    for lineno, line in enumerate(blanked.splitlines(), start=1):
+        text = comment_after_marker(line, LINE_COMMENT_MARKERS, JS_QUOTES)
+        if text is None:
+            continue
+        kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
+        if kinds:
+            found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))
     return sorted(found, key=lambda v: v.lineno)
 
 
@@ -103,10 +169,36 @@ def is_hash_comment_file(path: Path) -> bool:
     return any(parent.endswith(name) for name in HASH_COMMENT_DIRS)
 
 
-# "<<<" is a here-string and "$((1 << n))" is a shift: neither opens a body.
-# Reading either as one turns the check off for the rest of the file, silently.
-HEREDOC_START = re.compile(r"<<(?!<)-?[ \t]*[\"\']?([A-Za-z_][A-Za-z0-9_]*)[\"\']?")
-SHIFT = re.compile(r"[0-9A-Za-z_)\]]\s*<<\s")
+# The operator has to follow whitespace or a command separator. That rules out
+# the arithmetic shift in "$((1<<n))" and the here-string "<<<word", both of
+# which would otherwise be read as an opener and turn the check off for the
+# rest of the file with nothing printed. The terminator runs to the next
+# unquoted separator, so "<<END-X" and '<<"A B"' end where they really end.
+HEREDOC_START = re.compile(
+    r"(?:^|(?<=[\s;&|(]))<<(?!<)-?[ \t]*"
+    r"(?:\"([^\"]+)\"|\'([^\']+)\'|([^\s;&|<>()]+))"
+)
+
+# Arithmetic expansion, where "<<" is a shift however it is spaced.
+ARITHMETIC = re.compile(r"\$\(\(.*?\)\)|\$\[.*?\]")
+
+
+def heredoc_terminator(line: str) -> str | None:
+    """The terminator this line opens a heredoc body with, or None.
+
+    Only the part of the line outside quotes and outside its own trailing
+    comment counts: `echo "<<EOF"` and `x=1 # <<EOF` open nothing.
+    """
+    comment = comment_after_marker(line, ("#",), HASH_QUOTES)
+    code = line[: len(line) - len(comment)] if comment is not None else line
+    stripped = ARITHMETIC.sub(_blank, code)
+    stripped = re.sub(r"\"[^\"]*\"|\'[^\']*\'", _blank, stripped)
+    # Put the quoted terminator back: only that one is meaningful here.
+    for match in HEREDOC_START.finditer(code):
+        if stripped[match.start() : match.start() + 2] != "<<":
+            continue
+        return next(group for group in match.groups() if group is not None)
+    return None
 
 
 def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
@@ -121,9 +213,9 @@ def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
             if line.strip() == terminator:
                 terminator = None
             continue
-        match = HEREDOC_START.search(line)
-        if match and not line.strip().startswith("#") and not SHIFT.search(line):
-            terminator = match.group(1)
+        opened = heredoc_terminator(line)
+        if opened is not None and not line.strip().startswith("#"):
+            terminator = opened
             continue
         yield lineno, line
 
@@ -135,14 +227,15 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     paragraphs in a shell doc block, and a shebang-adjacent divider is the
     normal form there.
     """
+    markers = ("#", ";") if path.suffix in SEMICOLON_COMMENT_SUFFIXES else ("#",)
     found: list[Violation] = []
-    for lineno, line in _outside_heredoc(path.read_text(encoding="utf-8").splitlines()):
-        text = line.strip()
-        if not text.startswith("#"):
+    for lineno, line in _outside_heredoc(read_source(path).splitlines()):
+        text = comment_after_marker(line, markers, HASH_QUOTES)
+        if text is None:
             continue
-        kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS)
+        kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
         if kinds:
-            found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text[:120]))
+            found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))
     return found
 
 
@@ -195,8 +288,13 @@ def _docstring_lines(source: str) -> Iterator[tuple[int, str]]:
             yield node.lineno + offset, line
 
 
+def read_source(path: Path) -> str:
+    """NFC text with any BOM dropped, so neither hides a Korean comment."""
+    return normalize(path.read_text(encoding="utf-8-sig"))
+
+
 def check_file(path: Path) -> list[Violation]:
-    source = path.read_text(encoding="utf-8")
+    source = read_source(path)
     found: list[Violation] = []
     for lineno, line in _docstring_lines(source):
         kinds = _match_kinds(line, comment=False)

@@ -58,6 +58,12 @@ def _names(tree: ast.AST) -> Iterator[str]:
             yield node.name
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             yield from node.names
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name is not None:
+            yield node.name
+        elif isinstance(node, ast.MatchMapping) and node.rest is not None:
+            yield node.rest
+        elif isinstance(node, (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple)):
+            yield node.name
 
 
 def path_names(path: Path) -> Iterator[str]:
@@ -68,9 +74,17 @@ def path_names(path: Path) -> Iterator[str]:
 
 
 def count_file(path: Path) -> int:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    # utf-8-sig: a BOM is legal in Python source but ast.parse rejects it.
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     found = sum(1 for name in _names(tree) if not is_ascii_name(name))
     return found + sum(1 for name in path_names(path) if not is_ascii_name(name))
+
+
+def display_name(path: Path) -> str:
+    resolved = path.resolve()
+    if resolved.is_relative_to(REPO_ROOT):
+        return str(resolved.relative_to(REPO_ROOT))
+    return str(path)
 
 
 def count_paths(targets: Iterable[Path]) -> dict[str, int]:
@@ -78,7 +92,7 @@ def count_paths(targets: Iterable[Path]) -> dict[str, int]:
     for path in iter_python_files(targets):
         found = count_file(path)
         if found:
-            counts[str(path.relative_to(REPO_ROOT))] = found
+            counts[display_name(path)] = found
     return counts
 
 

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sys
+import unicodedata
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -72,7 +75,7 @@ def test_measurement_comment_is_flagged(tmp_path: Path) -> None:
 
 def test_foreign_source_line_reference_is_flagged(tmp_path: Path) -> None:
     target = tmp_path / "srcline.py"
-    target.write_text("# same as bot.py in the original\nX = 1\n", encoding="utf-8")
+    target.write_text("# same as bot.py:88 in the original\nX = 1\n", encoding="utf-8")
     assert any("srcline" in kind for kind in _kinds(target))
 
 
@@ -182,16 +185,113 @@ def test_korean_jamo_comment_is_flagged(tmp_path: Path) -> None:
     assert _kinds(target) == ["cmt/hangul"]
 
 
-def test_a_shift_operator_does_not_turn_the_check_off(tmp_path: Path) -> None:
-    target = tmp_path / "shift.sh"
-    target.write_text("#!/bin/bash\nx=$((1 << n))\n# 표식을 지운다\n", encoding="utf-8")
+NOT_A_HEREDOC = {
+    "shift_with_spaces": "x=$((1 << n))",
+    "shift_without_spaces": "x=$((1<<n))",
+    "here_string": 'read a <<< "$v"',
+    "operator_inside_a_string": 'echo "<<EOF"',
+    "operator_inside_a_comment": "x=1  # <<EOF",
+}
+
+
+@pytest.mark.parametrize("line", NOT_A_HEREDOC.values(), ids=list(NOT_A_HEREDOC))
+def test_these_do_not_turn_the_shell_check_off(tmp_path: Path, line: str) -> None:
+    target = tmp_path / "notheredoc.sh"
+    target.write_text(f"#!/bin/bash\n{line}\n# 표식을 지운다\n", encoding="utf-8")
     assert [v.lineno for v in check_hash_comment_file(target)] == [3]
 
 
-def test_a_here_string_does_not_turn_the_check_off(tmp_path: Path) -> None:
-    target = tmp_path / "herestring.sh"
-    target.write_text('#!/bin/bash\nread a <<< "$v"\n# 표식을 지운다\n', encoding="utf-8")
-    assert [v.lineno for v in check_hash_comment_file(target)] == [3]
+def test_a_dashed_heredoc_terminator_ends_where_it_really_ends(tmp_path: Path) -> None:
+    target = tmp_path / "dashed.sh"
+    target.write_text("#!/bin/bash\ncat <<END-X\n# 정체\nEND-X\n# 표식을 지운다\n", encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [5]
+
+
+def test_a_quoted_heredoc_terminator_with_a_space_ends_too(tmp_path: Path) -> None:
+    target = tmp_path / "spaced.sh"
+    target.write_text('#!/bin/bash\ncat <<"A B"\n# 정체\nA B\n# 표식을 지운다\n', encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [5]
+
+
+def test_a_decomposed_syllable_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "nfd.py"
+    body = unicodedata.normalize("NFD", "# 재시도 상한")
+    target.write_text(f"{body}\nX = 1\n", encoding="utf-8")
+    assert _kinds(target) == ["cmt/hangul"]
+
+
+def test_a_halfwidth_jamo_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "halfwidth.py"
+    target.write_text("# \uffb1\uffb1 로 승인한다\nX = 1\n", encoding="utf-8")
+    assert _kinds(target) == ["cmt/hangul"]
+
+
+def test_a_byte_order_mark_does_not_hide_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "bom.sh"
+    target.write_text("\ufeff# 표식을 지운다\n", encoding="utf-8")
+    assert [v.kind for v in check_hash_comment_file(target)] == ["cmt/hangul"]
+
+
+LINE_END_COMMENT = {
+    "shell": ("tail.sh", 'echo hi  # 한글'),
+    "toml": ("tail.toml", "a = 1  # 한글"),
+    "yaml": ("tail.yml", "a: b  # 한글"),
+}
+
+
+@pytest.mark.parametrize("name,line", LINE_END_COMMENT.values(), ids=list(LINE_END_COMMENT))
+def test_a_line_end_hash_comment_is_flagged(tmp_path: Path, name: str, line: str) -> None:
+    target = tmp_path / name
+    target.write_text(f"{line}\n", encoding="utf-8")
+    assert [v.kind for v in check_hash_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_a_hash_inside_a_shell_string_is_not_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "quoted.sh"
+    target.write_text('#!/bin/bash\necho "색 #한글"\n', encoding="utf-8")
+    assert check_hash_comment_file(target) == []
+
+
+def test_a_semicolon_comment_is_flagged_in_an_ini_file(tmp_path: Path) -> None:
+    target = tmp_path / "setup.cfg"
+    target.write_text("; 한글 설명\n[section]\n", encoding="utf-8")
+    assert [v.kind for v in check_hash_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_a_line_end_slash_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "tail.js"
+    target.write_text("var x = 1;  // 한글\n", encoding="utf-8")
+    assert [v.kind for v in check_block_comment_file(target)] == ["cmt/hangul"]
+
+
+def test_a_slash_inside_a_template_literal_is_not_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "template.js"
+    target.write_text("const s = `\n// 한글 줄\n`;\n", encoding="utf-8")
+    assert check_block_comment_file(target) == []
+
+
+def test_a_comment_after_a_template_literal_is_flagged_again(tmp_path: Path) -> None:
+    target = tmp_path / "after_template.js"
+    target.write_text("const s = `\nx\n`;\n// 한글 주석\n", encoding="utf-8")
+    assert [v.lineno for v in check_block_comment_file(target)] == [4]
+
+
+ENGLISH_PROSE = (
+    "# the unit of measurement",
+    "# bind 127.0.0.1:80",
+    "# object storage (S3)",
+    "# codec (H264)",
+    "# paper size (A4).",
+    "# see bot.py for why",
+)
+
+
+@pytest.mark.parametrize("comment", ENGLISH_PROSE)
+def test_ordinary_english_prose_is_not_flagged(tmp_path: Path, comment: str) -> None:
+    target = tmp_path / "prose.py"
+    target.write_text(f"{comment}\nX = 1\n", encoding="utf-8")
+    assert _kinds(target) == []
+
 
 
 def test_korean_css_block_comment_is_flagged(tmp_path: Path) -> None:
