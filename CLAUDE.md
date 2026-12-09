@@ -54,6 +54,8 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - `.py` 외에 `.sh`, `.bash`, `.zsh`, `.yml`, `.toml`, `.cfg`, `.gitignore`, `ripgreprc`, `.beads/hooks/` 의 `#`(`.cfg` 는 `;` 도)와 `.html`, `.css`, `.js`, `.ts` 의 `/* */`, `<!-- -->`, `//` 주석을 본다. 줄 머리뿐 아니라 줄 끝 주석도 본다. 확장자가 없는 파일은 이름으로 지목해야 한다 — 접미사만 보는 분기는 그 파일을 아무 표시 없이 건너뛴다
 - `<!-- -->` 는 어느 파일형식에 있어도 주석으로 본다. 셸 heredoc 이 쓰는 plist 가 자기 주석을 들고 있고, heredoc 본문을 데이터로 건너뛰면 그 주석을 아무도 안 읽는다
 - 따옴표 안의 `#`·`//`, 템플릿 리터럴, 셸 heredoc 본문은 주석이 아니라 데이터라 검사하지 않는다. heredoc 판별에서 산술 시프트와 here-string 은 제외한다 — 시작으로 오인하면 그 파일 검사가 아무 표시 없이 꺼진다
+- heredoc 판별은 셸 파일(`.sh`, `.bash`, `.zsh`, `.beads/hooks/`)에만 적용한다. `.yml` 의 `<<:` 는 머지 키라 heredoc 시작으로 읽으면 그 파일의 나머지가 안 보인다
+- `.pyi` 스텁도 파이썬으로 검사한다
 - `date`·`time`·`ticket`·`srcline`·`measure` kind 는 한국어 기록을 잡으려고 만든 것이라, 영어 주석에서 `measurement`, `127.0.0.1:80`, `(S3)`, `bot.py` 가 걸리지 않게 좁혔다. `bot.py:1234` 꼴 줄 번호 인용은 그대로 잡는다
 - 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests tools` 에서 돈다. `tests/` 면제는 개명이 끝나 없앴다
 - `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 기준선 파일과 그것을 쓰는 인자는 없앴다 — 있으면 한글 이름을 허용하는 경로가 된다. ruff 가 못 보는 import 모듈 이름과 파일·디렉터리 이름까지 이쪽이 본다

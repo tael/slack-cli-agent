@@ -23,21 +23,27 @@ DEFAULT_EXTRA_TARGETS = (".gitignore", "pyproject.toml", ".github/workflows", ".
 SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", "node_modules"})
 
 PATTERNS: dict[str, re.Pattern[str]] = {
-    "date": re.compile(r"20\d\d[-./]\d{1,2}[-./]\d{1,2}|\b\d{1,2}월 ?\d{1,2}일"),
-    # A dotted quad's last octet ("127.0.0.1:80") is not a clock time.
-    "time": re.compile(r"(?<![\d.])\d{1,2}:\d{2}(?::\d{2})?\b|오전 ?\d|오후 ?\d"),
-    # The parenthesised form has to carry one of the two review words listed
-    # below. A bare "(S3)", "(H264)" or "(A4)" is a product name, and comments
-    # are English now, so that shape shows up in ordinary prose.
+    # Hyphens only. A slashed date is a URL path ("/changelog/2024/05/01") and a
+    # dotted one is a version ("tzdata 2024.1.15").
+    "date": re.compile(r"20\d\d-\d{1,2}-\d{1,2}|\b\d{1,2}월 ?\d{1,2}일"),
+    # Only the Korean forms. A bare "HH:MM" is a slice ("text[0:40]"), a ratio
+    # ("16:10") or a reported position ("file.py:12:34") far more often than it is
+    # a clock, and a comment carrying a clock time is rare enough to catch by eye.
+    "time": re.compile(r"오전 ?\d|오후 ?\d"),
+    # A beads id is short, so "sca-knowledge" and "sca-figurative" are names rather
+    # than ids -- both are real strings in src. The review form has to be
+    # parenthesised: a bare "P0 review" is ordinary English, and so are "(S3)",
+    # "(H264)" and "(A4)" without a review word.
     "ticket": re.compile(
-        r"\bsca-[a-z0-9]{2,}"
+        r"\bsca-[a-z0-9]{2,4}\b"
         r"|\(\s*[A-Z]\d{1,3}\s+(?:review|단계)\s*[).,]"
-        r"|\b[A-Z]\d{1,3}\s+(?:review|\d+\s*단계|단계)\b"
+        r"|\b[A-Z]\d{1,3}\s+(?:\d+\s*단계|단계)\b"
     ),
     # What the convention bans is a line-number citation, not naming the file.
     "srcline": re.compile(r"\bbot\.py:\d+|\bbot_profile\.py:\d+"),
     "measure": re.compile(r"측정|실측|\d[\d,]*\s*(?:건|회|턴|토큰)\b"),
-    "divider": re.compile(r"#\s*[-=*~#_]{4,}\s*$"),
+    # Anchored: "# the marker is #####" is prose about a divider, not one.
+    "divider": re.compile(r"^#\s*[-=*~#_]{4,}\s*$"),
     "empty": re.compile(r"^#\s*$"),
     # Compatibility jamo, conjoining jamo, the extended blocks, halfwidth forms
     # and the circled letters. Text is NFC-normalised before this runs, so a
@@ -181,8 +187,9 @@ HEREDOC_START = re.compile(
     r"(?:\"([^\"]+)\"|\'([^\']+)\'|([^\s;&|<>()]+))"
 )
 
-# Arithmetic expansion, where "<<" is a shift however it is spaced.
-ARITHMETIC = re.compile(r"\$\(\(.*?\)\)|\$\[.*?\]")
+# Arithmetic, where "<<" is a shift however it is spaced. The bare "(( ... ))"
+# form counts: it is a valid command on its own, not only inside "$( )".
+ARITHMETIC = re.compile(r"\$?\(\(.*?\)\)|\$\[.*?\]")
 
 
 def heredoc_terminator(line: str) -> str | None:
@@ -199,8 +206,24 @@ def heredoc_terminator(line: str) -> str | None:
     for match in HEREDOC_START.finditer(code):
         if stripped[match.start() : match.start() + 2] != "<<":
             continue
-        return next(group for group in match.groups() if group is not None)
+        word = next(group for group in match.groups() if group is not None)
+        # "<<\\EOF" quotes the terminator the same way "<<'EOF'" does, and the
+        # closing line is still a bare EOF.
+        return word.lstrip("\\")
     return None
+
+
+SHELL_SUFFIXES = (".sh", ".bash", ".zsh")
+
+
+def is_shell_file(path: Path) -> bool:
+    """Whether heredoc rules apply. A ".yml" <<: is the merge key, not an opener."""
+    if path.suffix in SHELL_SUFFIXES:
+        return True
+    if path.suffix:
+        return False
+    parent = path.parent.as_posix()
+    return any(parent.endswith(name) for name in HASH_COMMENT_DIRS)
 
 
 def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
@@ -248,7 +271,9 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     markers = ("#", ";") if path.suffix in SEMICOLON_COMMENT_SUFFIXES else ("#",)
     source = read_source(path)
     found: list[Violation] = _xml_comment_violations(path, source)
-    for lineno, line in _outside_heredoc(source.splitlines()):
+    lines = source.splitlines()
+    numbered = _outside_heredoc(lines) if is_shell_file(path) else enumerate(lines, start=1)
+    for lineno, line in numbered:
         text = comment_after_marker(line, markers, HASH_QUOTES)
         if text is None:
             continue
@@ -258,6 +283,14 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     return sorted(found, key=lambda v: v.lineno)
 
 
+# A stub carries comments and docstrings like any module, and ast parses it.
+PYTHON_SUFFIXES = (".py", ".pyi")
+
+
+def is_python_file(path: Path) -> bool:
+    return path.suffix in PYTHON_SUFFIXES
+
+
 def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
     seen: set[Path] = set()
     for target in targets:
@@ -265,7 +298,7 @@ def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
         for path in candidates:
             if not path.is_file() or SKIP_DIRS & set(path.parts):
                 continue
-            if path.suffix != ".py" and not is_hash_comment_file(path) and not is_block_comment_file(path):
+            if not is_python_file(path) and not is_hash_comment_file(path) and not is_block_comment_file(path):
                 continue
             resolved = path.resolve()
             if resolved in seen:
@@ -276,7 +309,7 @@ def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
 
 def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
     for path in iter_checked_files(targets):
-        if path.suffix == ".py":
+        if is_python_file(path):
             yield path
 
 
@@ -335,7 +368,7 @@ def check_file(path: Path) -> list[Violation]:
 def check_paths(targets: Iterable[Path]) -> list[Violation]:
     found: list[Violation] = []
     for path in iter_checked_files(targets):
-        if path.suffix == ".py":
+        if is_python_file(path):
             found.extend(check_file(path))
         elif is_block_comment_file(path):
             found.extend(check_block_comment_file(path))

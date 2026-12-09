@@ -345,3 +345,60 @@ def test_a_shell_heredoc_body_without_a_comment_marker_is_still_data(tmp_path: P
     target = tmp_path / "persona.sh"
     target.write_text('cat > PERSONA.md <<EOF\n# 정체\n나는 봇이다\nEOF\n', encoding="utf-8")
     assert check_paths([target]) == []
+
+
+SILENCED = (
+    # One line that is read as a heredoc opener turns the rest of the file off with
+    # nothing printed, so each of these shapes gets its own case.
+    ("yaml_merge.yml", "a: &b\n  k: 1\nc:\n  <<: *b\nx: 1  # 한글 주석\n"),
+    ("paren_arith.sh", "(( mask = 1 << 4 ))\n# 한글 주석\n"),
+    ("backslash_eof.sh", "cat <<\\EOF\nbody\nEOF\n# 한글 주석\n"),
+)
+
+
+@pytest.mark.parametrize(("name", "body"), SILENCED, ids=[n for n, _ in SILENCED])
+def test_a_line_that_is_not_a_heredoc_does_not_silence_the_file(name: str, body: str, tmp_path: Path) -> None:
+    target = tmp_path / name
+    target.write_text(body, encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+NOT_A_LOG = (
+    "# text[0:40] is the header",
+    "# aspect ratio 16:10",
+    "# reported as file.py:12:34",
+    "# see https://example.com/changelog/2024/05/01",
+    "# needs tzdata 2024.1.15",
+    "# stored under sca-knowledge",
+    "# P0 review queue",
+    "# heading marker is #####",
+)
+
+
+@pytest.mark.parametrize("comment", NOT_A_LOG)
+def test_english_prose_that_looks_like_a_log_is_not_flagged(comment: str, tmp_path: Path) -> None:
+    target = tmp_path / "prose.py"
+    target.write_text(comment + "\nvalue = 1\n", encoding="utf-8")
+    assert check_paths([target]) == []
+
+
+STILL_A_LOG = (
+    "# 2026-12-09 에 고쳤다",
+    "# 오전 9 시에 돌린다",
+    "# sca-y4q 에서 다룬다",
+    "# (A9 review) 에서 지적",
+    "# ----------------",
+)
+
+
+@pytest.mark.parametrize("comment", STILL_A_LOG)
+def test_a_record_in_a_comment_is_still_flagged(comment: str, tmp_path: Path) -> None:
+    target = tmp_path / "record.py"
+    target.write_text(comment + "\nvalue = 1\n", encoding="utf-8")
+    assert check_paths([target]) != []
+
+
+def test_a_stub_file_comment_is_checked(tmp_path: Path) -> None:
+    target = tmp_path / "x.pyi"
+    target.write_text("# 한글 주석\nvalue: int\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
