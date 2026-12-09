@@ -1,6 +1,10 @@
 # Agent Instructions
 
-**Comments:** read the 주석 규약 section in [CLAUDE.md](CLAUDE.md) before you write or edit code here. Code is not a log — no dates, incident stories, measurements, ticket ids, or restatements of the line below. Everyone and every agent editing this repo follows it. Check your edits with `python3 tools/check_comments.py` (same check runs as `tests/unit/test_comment_convention.py`).
+**Comments and names:** read the 주석 규약 section in [CLAUDE.md](CLAUDE.md) before you write or edit code here. Code is not a log — no dates, incident stories, measurements, ticket ids, or restatements of the line below. Everyone and every agent editing this repo follows it.
+
+- Comments, docstrings and identifiers are English. Keep them short.
+- String literals are not covered: user-facing text, logs and exception messages stay Korean.
+- Check your edits with `python3 tools/check_comments.py` and `python3 tools/check_identifiers.py`. The same two checks run as `tests/unit/test_comment_convention.py` and `tests/unit/test_ascii_identifiers.py`, so CI blocks what you skip.
 
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
