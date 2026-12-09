@@ -123,9 +123,16 @@ else
   say "실패한 시험"
   grep -E '^(FAILED|ERROR)' "$test_log" | sed 's/^/  /' | head -40
   tail -5 "$test_log" | sed 's/^/  /'
-  ops reset --hard "$ops_before" >/dev/null \
-    && say "운영 체크아웃을 직전 커밋으로 되돌렸다 : $(ops rev-parse --short HEAD)" \
-    || say "운영 체크아웃을 되돌리지 못했다. 지금 HEAD : $(ops rev-parse --short HEAD)"
+  if ops reset --hard "$ops_before" >/dev/null; then
+    say "운영 체크아웃을 직전 커밋으로 되돌렸다 : $(ops rev-parse --short HEAD)"
+    # The record names the commit meant to be in service. Left pointing at the
+    # commit this run gave up on, every later restart report carries a warning
+    # about a deploy that never happened.
+    printf '{"head": "%s", "source": "%s"}\n' "$ops_before" "되돌린 커밋" \
+      > "$STATE_DIR/deploy-target.json" || say "배포 대상 기록을 되돌리지 못했다"
+  else
+    say "운영 체크아웃을 되돌리지 못했다. 지금 HEAD : $(ops rev-parse --short HEAD)"
+  fi
   say "시험 출력 전문 : $test_log"
   die "운영 트리 시험이 실패했다. 재기동하지 않았다"
 fi

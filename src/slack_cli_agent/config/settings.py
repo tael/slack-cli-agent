@@ -345,6 +345,10 @@ class RuntimeSettings:
     #: How long that request waits for the worker to have no running job.
     #: Past it the request is written anyway, so a busy bot still updates.
     restart_idle_max_wait_sec: float = 600
+    #: Development checkout the deploy script pushes from. The supervisor reads
+    #: its branch HEAD to tell a restart report that the install checkout is
+    #: behind what has been committed. Empty leaves the comparison out.
+    dev_checkout_dir: str = ""
 
     workflows_enabled: bool = False
 

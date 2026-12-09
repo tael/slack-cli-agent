@@ -994,6 +994,7 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
         ),
         idle_max_wait_sec=settings.restart_idle_max_wait_sec,
         deploy_target_path=paths.deploy_target,
+        dev_dir=Path(settings.dev_checkout_dir).expanduser() if settings.dev_checkout_dir else None,
     )
 
 
