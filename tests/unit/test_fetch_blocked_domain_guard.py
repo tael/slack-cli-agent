@@ -14,18 +14,19 @@ def _agent(subagent: str, prompt: str, tool: str = "Agent") -> hookkit.Call:
     return hookkit.Call({"tool_name": tool, "tool_input": {"subagent_type": subagent, "prompt": prompt}})
 
 
-@pytest.mark.parametrize("agent", ["web-fetch", "lookup"])
 @pytest.mark.parametrize("url", ["https://www.daangn.com/kr/x", "http://daangn.com/", "HTTPS://WWW.Daangn.com"])
-def test_denies_fetch_only_worker_with_blocked_url(agent: str, url: str) -> None:
-    result = g.check(_agent(agent, f"목표: {url} 본문 요약"))
+def test_denies_fetch_only_worker_with_blocked_url(url: str) -> None:
+    result = g.check(_agent("web-fetch", f"목표: {url} 본문 요약"))
     assert result is not None
     assert result.deny is not None
     assert "analyst" in result.deny
     assert "curl" in result.deny
 
 
-def test_passes_analyst_with_blocked_url() -> None:
-    assert g.check(_agent("analyst", "https://www.daangn.com/kr/x 를 curl 로 받는다")) is None
+@pytest.mark.parametrize("agent", ["analyst", "lookup"])
+def test_passes_workers_that_carry_bash(agent: str) -> None:
+    """lookup now carries Bash for the curl fallback, so a blocked host is its own job."""
+    assert g.check(_agent(agent, "https://www.daangn.com/kr/x 를 curl 로 받는다")) is None
 
 
 def test_passes_web_fetch_with_other_url() -> None:

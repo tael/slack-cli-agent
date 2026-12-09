@@ -1,12 +1,12 @@
-"""PreToolUse guard: keep blocked-site URLs away from the WebFetch-only workers.
+"""PreToolUse guard: keep blocked-site URLs away from the WebFetch-only worker.
 
-`web-fetch` and `lookup` hold WebFetch and nothing else. A site that refuses
-automated fetches (HTTP 403) ends the worker's turn there: it cannot change
-the user agent or fall back to curl. A worker with Bash can.
+`web-fetch` holds WebFetch and nothing else. A site that refuses automated
+fetches (HTTP 403) ends the worker's turn there: it cannot change the user
+agent or fall back to curl. A worker with Bash -- `lookup`, `analyst` -- can.
 
-Denied: an Agent call whose subagent_type is `web-fetch` or `lookup` and whose
-prompt holds a URL on one of ``BLOCKED_HOSTS``. Everything else passes: other
-tools, other subagent types, other hosts.
+Denied: an Agent call whose subagent_type is `web-fetch` and whose prompt
+holds a URL on one of ``BLOCKED_HOSTS``. Everything else passes: other tools,
+other subagent types, other hosts.
 
 Never fails the tool call -- every path ends in exit 0. A denial is
 communicated through the PreToolUse JSON on stdout.
@@ -35,14 +35,15 @@ MARKER = "[조회 거부 도메인]"
 BLOCKED_HOSTS = ("www.daangn.com", "daangn.com")
 
 #: Workers that only have WebFetch.
-FETCH_ONLY_AGENTS = frozenset({"web-fetch", "lookup"})
+FETCH_ONLY_AGENTS = frozenset({"web-fetch"})
 
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 
 REASON = (
     MARKER + " {host} 는 자동 조회를 거부하는 사이트다(HTTP 403). `{agent}` 는 WebFetch 만 있어 "
     "사용자 에이전트를 바꾸거나 curl 로 돌아갈 수 없고, 같은 URL 을 다시 보내도 같은 결과다. "
-    "Bash 가 붙은 analyst 에 맡기고 curl 로 받으라고 지시문에 적어 다시 부른다."
+    "Bash 가 붙은 lookup 이나 analyst 에 맡기고 브라우저 사용자 에이전트를 붙인 curl 로 "
+    "받으라고 지시문에 적어 다시 부른다."
 )
 
 _URL_HOST = re.compile(r"https?://(?:[^/\s@]*@)?([A-Za-z0-9.-]+)", re.IGNORECASE)

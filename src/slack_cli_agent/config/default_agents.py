@@ -25,8 +25,11 @@ _READ = ("Read", "Grep", "Glob")
 #: name -> (model, tools, description)
 _TABLE: dict[str, tuple[str, tuple[str, ...], str]] = {
     "lookup": (
-        "sonnet", (*_READ, "WebSearch", "WebFetch"),
-        "조회 전용. 파일·웹 조회 갈래를 맡는다. Bash 집계는 analyst, 봇 기록은 probe, 슬랙은 slack 몫",
+        "sonnet", (*_READ, "WebSearch", "WebFetch", "Bash"),
+        (
+            "조회 전용. 파일·웹 조회 갈래를 맡는다. Bash 는 curl 폴백에만 쓴다. Bash 집계는 analyst, 봇 "
+            "기록은 probe, 슬랙은 slack 몫"
+        ),
     ),
     "analyst": (
         "sonnet", (*_READ, "Bash", "WebSearch", "WebFetch"),

@@ -61,7 +61,7 @@ class TestDefaults:
         assert table["advisor"].model == DEFAULT_ADVISOR_MODEL
         assert table["advisor"].tools == ("Read", "Grep", "Glob", "Bash")
         assert table["verifier"].model == "opus"
-        assert table["lookup"].tools == ("Read", "Grep", "Glob", "WebSearch", "WebFetch")
+        assert table["lookup"].tools == ("Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash")
         assert all(d.prompt for d in table.values())
         assert _advisor(profile) == DEFAULT_ADVISOR_MODEL
 
