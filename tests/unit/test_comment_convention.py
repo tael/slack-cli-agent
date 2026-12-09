@@ -581,3 +581,31 @@ def test_a_korean_comment_in_a_make_include_is_flagged(tmp_path: Path) -> None:
     target = tmp_path / "rules.mk"
     target.write_text("# 공통 규칙\nCC = cc\n", encoding="utf-8")
     assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+#: Tracked types with no comment syntax the checker reads. A new type that is
+#: neither recognised nor listed here fails the test below, so a file kind
+#: cannot join the repo and be skipped in silence.
+UNCHECKED_SUFFIXES = frozenset({".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
+UNCHECKED_NAMES = frozenset({"LICENSE"})
+
+
+def test_every_tracked_file_is_either_checked_or_listed_as_unchecked() -> None:
+    from check_comments import (
+        is_block_comment_file,
+        is_hash_comment_file,
+        is_python_file,
+        tracked_files,
+    )
+
+    tracked = tracked_files()
+    if tracked is None:
+        pytest.skip("추적 파일 목록이 없는 export 에서는 판정할 수 없다")
+    unknown = sorted(
+        str(path.relative_to(REPO_ROOT))
+        for path in tracked
+        if not (is_python_file(path) or is_hash_comment_file(path) or is_block_comment_file(path))
+        and path.suffix not in UNCHECKED_SUFFIXES
+        and path.name not in UNCHECKED_NAMES
+    )
+    assert unknown == [], f"검사기가 모르는 형식이 추적되고 있다: {unknown}"

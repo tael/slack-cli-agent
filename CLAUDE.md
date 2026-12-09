@@ -50,6 +50,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 검사 방법이다.
 
 - `python3 tools/check_comments.py` 로 주석과 docstring 을 검사한다. 경로 인자를 주면 그 파일이나 디렉터리만 본다. 위반 허용 상한은 없다
+- 검사기가 모르는 형식이 추적되면 `test_every_tracked_file_is_either_checked_or_listed_as_unchecked` 가 실패한다. 주석 문법이 없는 형식은 그 시험의 목록에 적고, 있는 형식은 검사기에 넣는다
 - 두 검사기의 기본 대상은 `git ls-files` 가 내는 추적 파일 전부다. 루트 목록과 예외 목록을 손으로 유지하면 새로 만든 설정 파일이 아무도 지목하지 않아 빠진다. `git archive` export 처럼 저장소가 아닌 곳에서는 `src`·`tests`·`tools` 와 예외 목록으로 되돌아간다
 - 읽거나 파싱하지 못한 파일은 위반(`read/unreadable`)으로 보고한다. traceback 으로 끝내면 그 뒤 파일 전부가 아무 표시 없이 검사에서 빠진다
 - 식별자 검사의 파일 이름 검사는 코드 파일만 본다. `docs/` 의 한글 문서 이름은 의도한 것이라 대상이 아니다
