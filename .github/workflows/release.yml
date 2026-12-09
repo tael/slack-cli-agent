@@ -1,0 +1,56 @@
+name: release
+
+# Publishes a wheel for a main commit once the tests workflow has passed on it.
+# A separate workflow_run is used because tests.yml is shared with pull requests
+# and a job that needs a failed one is skipped, which reads as passed. This
+# workflow only ever starts from a finished tests run, so its trigger is that verdict.
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # The repository is public, so a release asset is public too. Publishing
+    # stays off until the repository variable SCA_PUBLISH_RELEASE is "true".
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && vars.SCA_PUBLISH_RELEASE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      SCA_BUILD_COMMIT: ${{ github.event.workflow_run.head_sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: wheel 과 constraints 빌드
+        run: tools/build_release.sh
+
+      - name: 릴리스 생성
+        run: |
+          tag="build-${SCA_BUILD_COMMIT:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "이미 있는 릴리스라 건너뛴다 : $tag"
+            exit 0
+          fi
+          gh release create "$tag" dist/*.whl dist/constraints.txt \
+            --target "$SCA_BUILD_COMMIT" \
+            --title "$tag" \
+            --notes "main $SCA_BUILD_COMMIT" \
+            --latest=false
