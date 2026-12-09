@@ -175,3 +175,20 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
     assert sorted(_calls(log)) == sorted(_direct(tmp_path, "test", "tests/unit"))
+
+
+def _job_block(name: str) -> str:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    match = re.search(rf"^  {name}:\n(.*?)(?=^  \w[\w-]*:\n|\Z)", text, re.MULTILINE | re.DOTALL)
+    assert match, name
+    return match.group(1)
+
+
+def test_lint_runs_on_linux_and_tests_stay_on_macos() -> None:
+    assert re.search(r"runs-on: ubuntu-latest", _job_block("lint"))
+    assert re.search(r"runs-on: macos-latest", _job_block("unit"))
+
+
+def test_no_job_waits_on_another_because_a_skipped_job_satisfies_a_required_check() -> None:
+    assert not re.search(r"^\s+needs:", WORKFLOW.read_text(encoding="utf-8"), re.MULTILINE)
+
