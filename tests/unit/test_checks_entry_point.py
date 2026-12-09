@@ -1,0 +1,177 @@
+"""The hook, the push gate and CI must reach the same checks through tools/checks.sh.
+
+Reading the callers for a phrase says nothing about what they end up running. Each
+caller is executed here with a recording stand-in for uv, and the commands it
+issued are compared with what tools/checks.sh issues when called directly.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CHECKS = REPO_ROOT / "tools" / "checks.sh"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+PRE_COMMIT = REPO_ROOT / ".beads" / "hooks" / "pre-commit"
+PREPUSH = REPO_ROOT / "tools" / "prepush-tests.sh"
+
+SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+TOOL_NAMES = ("ruff", "mypy", "pytest", "check_comments", "check_identifiers")
+
+
+def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
+    """A fresh bin directory per call, so recorded calls never mix across runs."""
+    workdir = Path(tempfile.mkdtemp(dir=tmp_path))
+    bindir = workdir / "bin"
+    bindir.mkdir()
+    log = workdir / "uv-calls.log"
+    script = bindir / "uv"
+    script.write_text('#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\nexit 0\n', encoding="utf-8")
+    script.chmod(0o755)
+    return bindir, log
+
+
+def _env(bindir: Path, log: Path) -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if key != "SKIP_PREPUSH_TESTS"}
+    env["PATH"] = f"{bindir}:{SYSTEM_PATH}"
+    env["UV_CALL_LOG"] = str(log)
+    return env
+
+
+def _calls(log: Path) -> list[str]:
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def _run(argv: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, check=False, timeout=60)
+
+
+def _direct(tmp_path: Path, name: str, *args: str) -> list[str]:
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(CHECKS), name, *args], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 0, done.stdout + done.stderr
+    return _calls(log)
+
+
+def _workflow_commands() -> list[str]:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    return [match.group(1).strip() for match in re.finditer(r"^\s+run: (?!>-|\|)(.+)$", text, re.MULTILINE)]
+
+
+def _checks_commands() -> list[str]:
+    return [command for command in _workflow_commands() if command.startswith("tools/checks.sh ")]
+
+
+def test_lint_runs_the_full_rule_set_over_src_tests_and_tools(tmp_path: Path) -> None:
+    (call,) = _direct(tmp_path, "lint")
+    assert "ruff check" in call
+    assert "--select" not in call and "--ignore" not in call
+    assert {"src", "tests", "tools"} <= set(call.split())
+
+
+def test_every_subcommand_issues_a_command(tmp_path: Path) -> None:
+    for name in ("lint", "type", "comments", "identifiers"):
+        assert len(_direct(tmp_path, name)) == 1, name
+
+
+def test_the_test_subcommand_defaults_to_the_ci_scope_and_accepts_a_narrower_one(tmp_path: Path) -> None:
+    (default,) = _direct(tmp_path, "test")
+    (narrow,) = _direct(tmp_path, "test", "tests/unit")
+    for scope in ("tests/unit", "tests/engine", "tests/integration", "tests/shadow"):
+        assert scope in default
+    assert "tests/engine" not in narrow and "tests/unit" in narrow
+
+
+def test_an_unknown_subcommand_fails(tmp_path: Path) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(CHECKS), "nope"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode != 0
+    assert _calls(log) == []
+
+
+def _hook_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / ".beads" / "hooks").mkdir(parents=True)
+    (repo / "tools").mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=60)
+    (repo / "a.py").write_text("X = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.py"], cwd=repo, check=True, timeout=60)
+    shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
+    shutil.copy2(PRE_COMMIT, repo / ".beads" / "hooks" / "pre-commit")
+    return repo
+
+
+def test_the_pre_commit_hook_issues_what_checks_sh_issues_for_every_gate(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
+    assert done.returncode == 0, done.stdout + done.stderr
+    expected = [call for name in ("type", "comments", "lint", "identifiers") for call in _direct(tmp_path, name)]
+    assert sorted(_calls(log)) == sorted(expected)
+
+
+def test_the_pre_commit_hook_skips_only_the_type_gate_when_no_python_is_staged(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    subprocess.run(["git", "rm", "-q", "--cached", "a.py"], cwd=repo, check=True, timeout=60)
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
+    assert done.returncode == 0, done.stdout + done.stderr
+    expected = [call for name in ("comments", "lint", "identifiers") for call in _direct(tmp_path, name)]
+    assert sorted(_calls(log)) == sorted(expected)
+
+
+def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
+    commands = _checks_commands()
+    names = {command.split()[1] for command in commands}
+    assert {"lint", "type", "test"} <= names, commands
+    bindir, log = _recording_uv(tmp_path)
+    for command in commands:
+        done = _run(["bash", "-c", command], cwd=REPO_ROOT, env=_env(bindir, log))
+        assert done.returncode == 0, done.stdout + done.stderr
+    expected = [call for command in commands for call in _direct(tmp_path, *command.split()[1:])]
+    assert sorted(_calls(log)) == sorted(expected)
+
+
+def test_ci_has_no_check_command_of_its_own() -> None:
+    """A direct ruff, mypy or pytest line is a second definition that can drift."""
+    own = [
+        command
+        for command in _workflow_commands()
+        if not command.startswith("tools/checks.sh ") and any(tool in command for tool in TOOL_NAMES)
+    ]
+    assert own == []
+
+
+def test_the_ci_scan_notices_a_direct_ruff_line() -> None:
+    drifted = "      - name: lint\n        run: uv run --no-sync ruff check src\n"
+    found = [m.group(1) for m in re.finditer(r"^\s+run: (.+)$", drifted, re.MULTILINE)]
+    assert any("ruff" in command for command in found)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    python.chmod(0o755)
+    shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
+    shutil.copy2(PREPUSH, repo / "tools" / "prepush-tests.sh")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True, timeout=60)
+    subprocess.run([*git, "add", "tools"], cwd=repo, check=True, timeout=60)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=repo, check=True, timeout=60)
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert sorted(_calls(log)) == sorted(_direct(tmp_path, "test", "tests/unit"))

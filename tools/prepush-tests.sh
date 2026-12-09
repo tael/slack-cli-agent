@@ -61,4 +61,5 @@ echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-pars
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 cd "$tmp"
-"$python" -m pytest -q tests/unit -p no:cacheprovider
+# The export has no venv of its own; point uv at the one that has the dependencies.
+UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" test tests/unit
