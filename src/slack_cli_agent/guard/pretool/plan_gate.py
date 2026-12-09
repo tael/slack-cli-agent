@@ -327,6 +327,14 @@ def render_compact(plan: dict[str, Any]) -> str:
     return "\n".join([INJECT_HEAD_COMPACT, *_intake_lines(plan), INJECT_TAIL_END])
 
 
+def delegation_brief(branch: dict[str, Any]) -> str:
+    """Five-item brief; fields the plan lacks stay as placeholders to fill in."""
+    return (
+        f"범위: {branch.get('source', '')} 안의 <대상 하나> / 목표: {branch.get('goal', '')} / "
+        f"금지: 외부 쓰기 금지 / 반환: {branch.get('returns', '')} (항목당 한 줄) / 기한: <분>분"
+    )
+
+
 def _parallel_calls(plan: dict[str, Any]) -> list[str]:
     """Agent calls for the delegated branches that depend on nothing."""
     calls = []
@@ -336,10 +344,7 @@ def _parallel_calls(plan: dict[str, Any]) -> list[str]:
         delegate = branch.get("delegate") or "none"
         if delegate == "none":
             continue
-        brief = (
-            f"목표: {branch.get('goal', '')} / 원천: {branch.get('source', '')} / "
-            f"반환: {branch.get('returns', '')}"
-        )
+        brief = delegation_brief(branch)
         calls.append(f'  Agent(subagent_type="{delegate}", prompt="{brief}")')
     return calls
 

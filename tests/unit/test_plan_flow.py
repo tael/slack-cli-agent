@@ -356,8 +356,11 @@ class TestPlanGateForceParallel:
     def test_writes_call_shape_when_two_or_more_independent_delegation_branches(self) -> None:
         text = pg.render(_PARALLEL_PLAN, delegation=True, force_parallel=True)
         assert pg.FORCE_PARALLEL_HEAD in text
-        assert 'Agent(subagent_type="lookup", prompt="목표: 환율 / 원천: open.er-api.com / 반환: 수치")' in text
-        assert 'Agent(subagent_type="analyst", prompt="목표: 메모 검색' in text
+        assert (
+            'Agent(subagent_type="lookup", prompt="범위: open.er-api.com 안의 <대상 하나> / 목표: 환율 / '
+            '금지: 외부 쓰기 금지 / 반환: 수치 (항목당 한 줄) / 기한: <분>분")'
+        ) in text
+        assert 'Agent(subagent_type="analyst", prompt="범위: ' in text
         assert "목표: 요약" not in text.split(pg.FORCE_PARALLEL_HEAD)[1]
         assert "목표: 일정" not in text.split(pg.FORCE_PARALLEL_HEAD)[1]
         assert text.endswith(pg.INJECT_TAIL_END)
