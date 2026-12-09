@@ -402,3 +402,49 @@ def test_a_stub_file_comment_is_checked(tmp_path: Path) -> None:
     target = tmp_path / "x.pyi"
     target.write_text("# 한글 주석\nvalue: int\n", encoding="utf-8")
     assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_toml_comment_with_no_space_before_the_marker_is_flagged(tmp_path: Path) -> None:
+    """TOML takes a comment straight after a value, with no whitespace between."""
+    target = tmp_path / "conf.toml"
+    target.write_text("retries = 3# 재시도 횟수\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_comment_after_a_backgrounded_command_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "run.sh"
+    target.write_text("sleep 1 &# 백그라운드로 돌린다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_comment_after_an_escaped_apostrophe_is_flagged(tmp_path: Path) -> None:
+    """The backslash escapes the quote, so no span is open when the marker arrives."""
+    target = tmp_path / "escaped.sh"
+    target.write_text("echo it\\'s done # 끝났다고 알린다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_colon_heredoc_block_is_checked(tmp_path: Path) -> None:
+    """`: <<'NOTE'` writes nothing: the body is a block comment, not data."""
+    target = tmp_path / "noted.sh"
+    target.write_text(": <<'NOTE'\n이 스크립트는 하루 한 번 돈다\nNOTE\necho ok\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_an_unclosed_block_comment_is_flagged(tmp_path: Path) -> None:
+    """Everything after an unclosed "/*" is comment, so requiring the close hides it."""
+    target = tmp_path / "unclosed.js"
+    target.write_text("const a = 1;\n/* 남은 작업을 여기 적는다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_an_unclosed_xml_comment_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "unclosed.html"
+    target.write_text("<p>x</p>\n<!-- 여기부터 손본다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_the_korean_standard_symbol_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "symbol.py"
+    target.write_text("# marker ㉿\nX = 1\n", encoding="utf-8")
+    assert any("hangul" in kind for kind in _kinds(target))

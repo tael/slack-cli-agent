@@ -50,7 +50,7 @@ PATTERNS: dict[str, re.Pattern[str]] = {
     # decomposed syllable pasted from macOS arrives here composed.
     "hangul": re.compile(
         r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f"
-        r"\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc\u3200-\u321e\u3260-\u327e]"
+        r"\ua960-\ua97f\ud7b0-\ud7ff\uffa0-\uffdc\u3200-\u321e\u3260-\u327f]"
     ),
 }
 
@@ -68,11 +68,15 @@ HASH_COMMENT_DIRS = (".beads/hooks",)
 # .cfg and .ini take ";" as well as "#".
 SEMICOLON_COMMENT_SUFFIXES = (".cfg", ".ini")
 
+# TOML takes a comment straight after a value, with no whitespace between, so
+# requiring a separator in front of the marker skips it.
+MARKER_ANYWHERE_SUFFIXES = (".toml",)
+
 # Shipped web assets. Their comment markers differ from "#", so they need their
 # own extractor; the rule they have to satisfy is the same one.
 BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".scss")
 
-BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.DOTALL)
+BLOCK_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL)
 
 LINE_COMMENT_MARKERS = ("//",)
 
@@ -93,20 +97,30 @@ def normalize(text: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
-def comment_after_marker(line: str, markers: tuple[str, ...], quotes: str) -> str | None:
+# A marker has to start the line or follow one of these, or else "http://host"
+# and "a//b" read as comments. "&" and "|" are here because a comment can follow
+# a backgrounded command or a pipe with no space between.
+MARKER_PRECEDERS = " \t;{}()&|"
+
+
+def comment_after_marker(
+    line: str, markers: tuple[str, ...], quotes: str, *, needs_preceder: bool = True
+) -> str | None:
     """The comment on this line, or None. Skips a marker inside a quoted span.
 
-    A marker has to start the line or follow whitespace or one of `;{}()`:
-    otherwise `http://host` and `a//b` read as comments.
+    `needs_preceder` is off for the formats that take a marker straight after a
+    value, where "retries = 3# note" carries a comment.
     """
     opener = ""
     index = 0
     while index < len(line):
         char = line[index]
+        if char == "\\":
+            # Outside a quoted span too: an escaped quote opens nothing, and
+            # reading it as an opener hides every marker after it on the line.
+            index += 2
+            continue
         if opener:
-            if char == "\\":
-                index += 2
-                continue
             if char == opener:
                 opener = ""
             index += 1
@@ -116,7 +130,9 @@ def comment_after_marker(line: str, markers: tuple[str, ...], quotes: str) -> st
             index += 1
             continue
         for marker in markers:
-            if line.startswith(marker, index) and (index == 0 or line[index - 1] in " \t;{}()"):
+            if line.startswith(marker, index) and (
+                index == 0 or not needs_preceder or line[index - 1] in MARKER_PRECEDERS
+            ):
                 return line[index:]
         index += 1
     return None
@@ -226,28 +242,39 @@ def is_shell_file(path: Path) -> bool:
     return any(parent.endswith(name) for name in HASH_COMMENT_DIRS)
 
 
-def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
-    """Lines that are not inside a shell heredoc body.
+# ": <<EOF" and "true <<EOF" discard the body, which is the shell idiom for a
+# block comment. Skipped as data, a whole commented block goes unchecked.
+NULL_COMMAND = re.compile(r"^\s*(?::|true)\s+(?=<<)")
+
+
+def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str, bool]]:
+    """Lines to check, each with whether the whole line is comment text.
 
     A heredoc writes a file, so a "#" there is the written file's content: the
-    markdown heading in new-bot.sh's PERSONA.md, for one.
+    markdown heading in new-bot.sh's PERSONA.md, for one. The exception is a
+    body the shell throws away.
     """
     terminator: str | None = None
+    whole_line_is_comment = False
     for lineno, line in enumerate(lines, start=1):
         if terminator is not None:
             if line.strip() == terminator:
                 terminator = None
+                continue
+            if whole_line_is_comment:
+                yield lineno, line, True
             continue
         opened = heredoc_terminator(line)
         if opened is not None and not line.strip().startswith("#"):
             terminator = opened
+            whole_line_is_comment = NULL_COMMAND.search(line) is not None
             continue
-        yield lineno, line
+        yield lineno, line, False
 
 
 #: An XML comment is a comment wherever it sits. A shell heredoc that writes a plist
 #: carries its own, and the heredoc body is skipped as data, so nothing read them.
-XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+XML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 
 def _xml_comment_violations(path: Path, source: str) -> list[Violation]:
@@ -272,9 +299,16 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     source = read_source(path)
     found: list[Violation] = _xml_comment_violations(path, source)
     lines = source.splitlines()
-    numbered = _outside_heredoc(lines) if is_shell_file(path) else enumerate(lines, start=1)
-    for lineno, line in numbered:
-        text = comment_after_marker(line, markers, HASH_QUOTES)
+    if is_shell_file(path):
+        numbered = _outside_heredoc(lines)
+    else:
+        numbered = ((lineno, line, False) for lineno, line in enumerate(lines, start=1))
+    needs_preceder = path.suffix not in MARKER_ANYWHERE_SUFFIXES
+    for lineno, line, whole_line_is_comment in numbered:
+        if whole_line_is_comment:
+            text: str | None = line
+        else:
+            text = comment_after_marker(line, markers, HASH_QUOTES, needs_preceder=needs_preceder)
         if text is None:
             continue
         kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
