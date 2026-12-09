@@ -85,9 +85,11 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 
 - main 은 트렁크이자 보호 브랜치다. 직접 push 하지 않는다. GitHub 보호 설정이 PR 없는 머지, force push, 브랜치 삭제를 막는다
 - 모든 변경은 `feat/*`, `fix/*`, `chore/*` 짧은 브랜치에서 작업하고 PR 로 main 에 넣는다. 한 PR 은 한 목적이다
-- 머지는 squash merge 를 기본으로 한다. PR 본문에 변경 요약과 시험 결과를 적는다
-- 머지 조건은 그 PR 의 tests 통과다. 필수 체크는 `unit (3.11)`, `unit (3.14)` 두 개다. 빨간불인 PR 을 머지하지 않고, 원인을 고친 커밋을 그 브랜치에 올린다
-- 리뷰 승인은 요구하지 않는다(승인자 0). 1인 저장소라 승인 요구가 머지를 막는다
+- 머지는 squash merge 를 기본으로 한다. 커밋이 각각 한 목적을 갖게 나눠 둔 PR 은 rebase merge 로 그 분리를 보존한다. PR 본문에 변경 요약과 시험 결과를 적는다
+- 머지 조건은 필수 체크 3개 통과다 — `lint`, `unit (3.11)`, `unit (3.14)`. 빨간불인 PR 을 머지하지 않고, 원인을 고친 커밋을 그 브랜치에 올린다
+- 리뷰 승인은 요구하지 않는다(승인자 0). 1인 저장소라 작성자가 자기 PR 을 승인할 수 없어 승인 요구가 머지를 막는다. AI 리뷰는 코멘트로만 게시하고 필수 체크로 걸지 않는다 — LLM 판정의 비결정성을 머지 조건으로 만들지 않는다
+- 최신 main 동기화를 머지 조건으로 걸지 않는다(strict 끔). 동시 macOS 잡 상한이 5개이고 PR 1건이 2개를 쓰므로, strict 는 머지마다 열린 PR 전부를 재실행시켜 머지를 직렬화한다. 머지 전 조합 검증이 비는 것은 남는 위험이다. 조합 파손이 실제로 나면 그때 켠다
+- `cancelled` 로 끝난 잡의 단계 수가 0 이고 러너 이름이 비면 러너를 받지 못한 것이고 실패가 아니다. `gh run rerun <run> --failed` 로 다시 돌린다. 이것을 실패로 집계하면 CI 실패율이 부풀려진다
 - 머지된 브랜치는 머지 직후 지운다. 머지되지 않은 브랜치는 남긴다
 - 히스토리 재작성을 하지 않는다. 강제푸시는 `deploy` 브랜치의 force-with-lease 만 허용한다
 
@@ -113,10 +115,11 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 
 - 가상환경 `.venv` (`uv sync --extra dev`). 맨 `python3` 는 홈브루 쪽이라 쓰지 않는다
 - 시험 `uv run --no-sync python -m pytest tests`. `-n 12` 는 pyproject addopts 에 있다. CI 는 `tests/real_cli` 를 뺀 전부(`tests/unit`, `tests/engine`, `tests/integration`, `tests/shadow`, `tests/test_handoff_claim.py`)를 커버리지 보고와 함께 돈다. 이 범위는 엔진 CLI, 로그인, 요금 없이 돈다
-- 린트 `uvx ruff check src tests tools`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests tools`)으로 막는다. `tools` 는 검사기가 있는 곳이라 같은 규칙으로 본다
+- 검사는 `tools/checks.sh` 하나로 정의한다. 하위 명령은 `lint`, `type`, `comments`, `identifiers`, `test` 다. pre-commit 훅, 푸시 전 게이트, CI 가 모두 이 스크립트만 부른다 — 훅과 CI 가 다른 룰을 보는 일을 구조로 막는다. 새 검사도 워크플로에 직접 쓰지 않고 이 스크립트에 넣는다
+- 린트 `tools/checks.sh lint`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests tools`)으로 막는다. `tools` 는 검사기가 있는 곳이라 같은 규칙으로 본다
 - 타입 `uv run --no-sync mypy src`. 오류 0 건을 유지한다. pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 오류가 있으면 막는다. 시험까지는 `uvx --with pytest mypy src tests`. pytest 를 빼면 fixture 표기가 풀려 없는 오류가 수백 건 나온다
 - 시험 안에서 pytest 를 다시 띄우지 않는다. CI 러너는 코어가 적고 바깥 suite 가 `-n 12` 로 돌아, 안쪽 pytest 가 느려지면 바깥 시험의 `--timeout` 이 먼저 터지고 자식이 안 죽어 job 15분을 그대로 쓴다. 외부 명령을 띄우는 시험은 `subprocess` 에 `timeout` 을 붙여 자식이 먼저 죽게 둔다
-- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 추적 파일만 담은 export 로 unit 을 돌리고, 그 위에 CI 의 판정 조건 두 축을 본다 — `origin/main` 과 머지했을 때 충돌하는지, `requires-python` 하한 판(지금 3.11)에서 통과하는지. 로컬 `.venv` 는 그 하한도 CI 최신 판도 아니라 전체 시험 통과가 CI 통과를 뜻하지 않는다
+- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 추적 파일만 담은 export 로 unit 을 돌리고, 그 위에 CI 의 판정 조건 두 축을 본다 — `origin/main` 과 머지했을 때 충돌하는지를 본다. 하한 판 재실행은 없앴다 — `.python-version` 이 `requires-python` 하한과 같아 로컬 `.venv` 자체가 하한 판이다. CI 최신 판(3.14)은 로컬에 없어 전체 시험 통과가 CI 통과를 뜻하지는 않는다
 - 충돌이 있으면 푸시를 막는다. GitHub 이 `refs/pull/N/merge` 를 만들지 못해 run 이 생성되지 않고, PR 에는 실패가 아니라 체크 0건으로 뜬다. 체크가 없는 것을 통과나 설정 오류로 읽지 않는다 — `gh pr view N --json mergeable` 을 본다
 
 ## 이슈 추적
