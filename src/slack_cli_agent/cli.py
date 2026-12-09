@@ -28,7 +28,7 @@ from .config.profile import Profile, validate_profile_name
 from .core.errors import AgentError, ConfigError
 from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
-from .core.source_state import record_boot_commit
+from .core.source_state import installed_commit, record_boot_commit
 from .preflight.suite import PreflightSuite
 from .reliability.gitcheckout import git_in, head_and_dirty, install_root
 from .reliability.pidfile import PidFile
@@ -911,10 +911,11 @@ def _installed_head() -> tuple[str, bool]:
     """HEAD and dirtiness of the checkout this package runs from."""
     import slack_cli_agent
 
-    root = install_root(Path(slack_cli_agent.__file__).resolve().parent)
-    if root is None:
-        return ("", False)
-    return head_and_dirty(git_in(root))
+    package_dir = Path(slack_cli_agent.__file__).resolve().parent
+    head = installed_commit(package_dir)
+    root = install_root(package_dir)
+    dirty = root is not None and head_and_dirty(git_in(root))[1]
+    return (head, dirty)
 
 
 def _admin_sender(profile: Profile) -> Callable[[str], object]:
