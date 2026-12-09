@@ -39,21 +39,21 @@ gen() {
   <key>ProgramArguments</key>
   <array><string>/bin/bash</string><string>$SD/run.sh</string><string>$cmd</string>$extra</array>
   <key>RunAtLoad</key><true/>
-  <!-- KeepAlive 를 참으로 두면 설정 오류로 못 뜨는 봇이 ThrottleInterval
-       주기로 영원히 재기동한다. 표식이 없을 때만 살려 두어 설정 오류는 한 번
-       기록되고 멈추게 하고, 프로세스 충돌 같은 런타임 실패는 그대로 복구되게
-       한다. 표식은 run.sh 가 종료코드 78 을 받았을 때 남긴다 (sca-y4q).
-       표식을 만든 직후 한 번 더 뜨는 것은 정상이다 - launchd 의 경로 감시는
-       경합에 취약하다고 man 5 launchd.plist 가 밝히고 있고, 실측으로도
-       2회 기동 뒤 멈췄다. -->
+  <!-- Gated on the marker file rather than plain true: a bot that cannot start
+       for a config reason would otherwise restart forever at ThrottleInterval.
+       run.sh writes the marker when the preflight exits EX_CONFIG, so a config
+       error is recorded once and stops while a runtime crash still recovers.
+       One extra start right after the marker appears is expected -- man 5
+       launchd.plist says the path watch is race-prone. -->
   <key>KeepAlive</key>
   <dict>
     <key>PathState</key>
     <dict><key>$SD/preflight-blocked/$role</key><false/></dict>
   </dict>
   <key>ThrottleInterval</key><integer>10</integer>
-  <!-- 기본값 20초가 지나면 launchd 가 KILL 한다. worker 는 TERM 뒤 진행 중 작업을
-       최대 330초 기다리고 run.sh 는 345초 뒤 KILL 한다. 그보다 길게 둔다 (H67). -->
+  <!-- launchd KILLs after this, and the default is shorter than the worker's own
+       shutdown: it waits for the request in flight and run.sh kills after that.
+       This has to outlast the wrapper's kill delay or launchd kills first. -->
   <key>ExitTimeOut</key><integer>360</integer>
   <key>WorkingDirectory</key><string>$SD</string>
   <key>StandardOutPath</key><string>$SD/logs/$role.out.log</string>

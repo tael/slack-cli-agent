@@ -18,8 +18,8 @@ cat > "$PLIST" <<EOF
   <key>Label</key><string>local.manifest-audit</string>
   <key>ProgramArguments</key>
   <array><string>/bin/bash</string><string>$REPO/tools/manifest-audit.sh</string><string>$BOT</string></array>
-  <!-- 하루 한 번. 슬랙 설정은 사람이 바꾸는 것이라 이보다 자주 볼 이유가 없고,
-       자주 보면 차이 하나를 매일 여러 번 알리게 된다. -->
+  <!-- Once a day: the Slack settings this compares are changed by hand, and a
+       shorter interval reports one unchanged difference again and again. -->
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
   <key>WorkingDirectory</key><string>$REPO</string>

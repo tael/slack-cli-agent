@@ -329,3 +329,19 @@ def test_a_korean_comment_in_the_ripgrep_config_is_flagged(tmp_path: Path) -> No
     target = tmp_path / "ripgreprc"
     target.write_text("# 의존성 폴더를 글롭으로 제외한다\n--glob=!**/venv/**\n", encoding="utf-8")
     assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_an_xml_comment_inside_a_shell_script_is_flagged(tmp_path: Path) -> None:
+    """A plist written by a heredoc carries its own comments, and nothing read them."""
+    target = tmp_path / "register.sh"
+    target.write_text(
+        'cat > a.plist <<EOF\n<dict>\n  <!-- 하루 한 번만 돈다 -->\n  <key>X</key>\nEOF\n',
+        encoding="utf-8",
+    )
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_shell_heredoc_body_without_a_comment_marker_is_still_data(tmp_path: Path) -> None:
+    target = tmp_path / "persona.sh"
+    target.write_text('cat > PERSONA.md <<EOF\n# 정체\n나는 봇이다\nEOF\n', encoding="utf-8")
+    assert check_paths([target]) == []

@@ -222,6 +222,22 @@ def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
         yield lineno, line
 
 
+#: An XML comment is a comment wherever it sits. A shell heredoc that writes a plist
+#: carries its own, and the heredoc body is skipped as data, so nothing read them.
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _xml_comment_violations(path: Path, source: str) -> list[Violation]:
+    found: list[Violation] = []
+    for match in XML_COMMENT.finditer(source):
+        text = " ".join(match.group(0).split())
+        kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS)
+        if kinds:
+            lineno = source.count("\n", 0, match.start()) + 1
+            found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text[:120]))
+    return found
+
+
 def check_hash_comment_file(path: Path) -> list[Violation]:
     """Only UNSKIPPABLE_KINDS applies here.
 
@@ -230,15 +246,16 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     normal form there.
     """
     markers = ("#", ";") if path.suffix in SEMICOLON_COMMENT_SUFFIXES else ("#",)
-    found: list[Violation] = []
-    for lineno, line in _outside_heredoc(read_source(path).splitlines()):
+    source = read_source(path)
+    found: list[Violation] = _xml_comment_violations(path, source)
+    for lineno, line in _outside_heredoc(source.splitlines()):
         text = comment_after_marker(line, markers, HASH_QUOTES)
         if text is None:
             continue
         kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
         if kinds:
             found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))
-    return found
+    return sorted(found, key=lambda v: v.lineno)
 
 
 def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
