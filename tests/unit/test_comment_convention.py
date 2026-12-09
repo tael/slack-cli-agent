@@ -587,7 +587,7 @@ def test_a_korean_comment_in_a_make_include_is_flagged(tmp_path: Path) -> None:
 #: neither recognised nor listed here fails the test below, so a file kind
 #: cannot join the repo and be skipped in silence.
 UNCHECKED_SUFFIXES = frozenset({".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
-UNCHECKED_NAMES = frozenset({"LICENSE"})
+UNCHECKED_NAMES = frozenset({".python-version", "LICENSE"})
 
 
 def test_every_tracked_file_is_either_checked_or_listed_as_unchecked() -> None:

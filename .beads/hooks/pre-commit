@@ -32,11 +32,15 @@ if command -v bd >/dev/null 2>&1; then
 fi
 # --- END BEADS INTEGRATION v1.2.2 ---
 
+# Every check below is defined once in tools/checks.sh, the same entry point
+# the push gate and CI call, so the hook cannot run a narrower rule set.
+checks="$(git rev-parse --show-toplevel)/tools/checks.sh"
+
 # Type gate: src must stay free of mypy errors. Checks the working tree, not
 # only the staged copy.
 if git diff --cached --name-only --diff-filter=ACMR | grep -q '\.py$'; then
-  if ! uv run --no-sync mypy src; then
-    echo >&2 "mypy 오류가 있어 커밋을 막았다. 'uv run --no-sync mypy src' 로 확인 후 고친다"
+  if ! "$checks" type; then
+    echo >&2 "mypy 오류가 있어 커밋을 막았다. 'tools/checks.sh type' 로 확인 후 고친다"
     exit 1
   fi
 fi
@@ -44,15 +48,15 @@ fi
 # Comment and identifier gate: no Korean in comments, docstrings or identifiers.
 # Runs on every commit, not only a .py one, because the comment checker also
 # reads .sh, .yml, .toml, .html, .gitignore and this hooks directory.
-if ! uv run --no-sync python tools/check_comments.py; then
-  echo >&2 "주석·docstring 에 한글이나 규약 위반이 있어 커밋을 막았다. 'uv run --no-sync python tools/check_comments.py' 로 확인 후 고친다"
+if ! "$checks" comments; then
+  echo >&2 "주석·docstring 에 한글이나 규약 위반이 있어 커밋을 막았다. 'tools/checks.sh comments' 로 확인 후 고친다"
   exit 1
 fi
-if ! uv run --no-sync ruff check --select PLC2401,PLC2403 src tools; then
-  echo >&2 "src·tools 에 비ASCII 식별자가 있어 커밋을 막았다"
+if ! "$checks" lint; then
+  echo >&2 "ruff 위반이 있어 커밋을 막았다. 'tools/checks.sh lint' 로 확인 후 고친다"
   exit 1
 fi
-if ! uv run --no-sync python tools/check_identifiers.py; then
-  echo >&2 "비ASCII 식별자가 있어 커밋을 막았다. 'uv run --no-sync python tools/check_identifiers.py' 로 확인 후 영어 이름으로 고친다"
+if ! "$checks" identifiers; then
+  echo >&2 "비ASCII 식별자가 있어 커밋을 막았다. 'tools/checks.sh identifiers' 로 확인 후 영어 이름으로 고친다"
   exit 1
 fi
