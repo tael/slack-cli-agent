@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,10 +32,12 @@ class Poster:
     def __init__(self, *, delay: float = 0.0, fail: bool = False) -> None:
         self.texts: list[str] = []
         self.finished_at: list[float] = []
+        self.attempts = 0
         self._delay = delay
         self._fail = fail
 
     def __call__(self, text: str) -> None:
+        self.attempts += 1
         if self._fail:
             raise RuntimeError("slack down")
         time.sleep(self._delay)
@@ -53,12 +56,23 @@ def _hold(seconds: float) -> None:
     time.sleep(seconds)
 
 
+def _wait_for(condition: Callable[[], object], timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "조건이 제한 시간 안에 충족되지 않았다"
+        time.sleep(0.005)
+
+
+def _decided(ack: IntakeAck) -> Callable[[], bool]:
+    return lambda: ack._posted is not None
+
+
 class TestIntakeAck:
     def test_posts_once_if_answer_not_finished_after_t_seconds(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster()
         _write(plan_file, _plan())
         with _ack(plan_file, poster) as ack:
-            _hold(0.3)
+            _wait_for(_decided(ack))
         assert poster.texts == [ACK]
         assert ack.outcome.posted and ack.outcome.reason == ""
         assert ack.outcome.latency_sec is not None and ack.outcome.latency_sec >= 0.05
@@ -94,14 +108,14 @@ class TestIntakeAck:
         with _ack(plan_file, poster):
             _hold(0.1)
             _write(plan_file, _plan())
-            _hold(0.2)
+            _wait_for(lambda: poster.texts)
         assert poster.texts == [ACK]
 
     def test_ack_finishes_before_reply_even_if_reply_ends_during_posting(self, tmp_path: Path) -> None:
         plan_file, poster = tmp_path / "t.plan.json", Poster(delay=0.2)
         _write(plan_file, _plan())
         with _ack(plan_file, poster):
-            _hold(0.1)
+            _wait_for(lambda: poster.attempts)
         left = time.time()
         assert poster.texts == [ACK] and poster.finished_at[0] <= left
 
@@ -132,7 +146,7 @@ class TestIntakeAck:
         plan_file = tmp_path / "t.plan.json"
         _write(plan_file, _plan())
         with _ack(plan_file, Poster(fail=True)) as ack:
-            _hold(0.2)
+            _wait_for(_decided(ack))
         assert not ack.outcome.posted and ack.outcome.reason == "post_failed:RuntimeError"
 
     def test_posts_once_even_if_plan_file_changes(self, tmp_path: Path) -> None:
@@ -141,7 +155,7 @@ class TestIntakeAck:
         _write(second, _plan(ack="다시 확인할게요"))
         current = [first]
         with _ack(first, poster, resolve=lambda: current[0]):
-            _hold(0.2)
+            _wait_for(lambda: poster.texts)
             current[0] = second
             _hold(0.2)
         assert poster.texts == [ACK]
@@ -153,14 +167,15 @@ class TestIntakeAck:
         with _ack(first, poster, resolve=lambda: current[0]):
             _hold(0.1)
             current[0] = second
-            _hold(0.2)
+            _wait_for(lambda: poster.texts)
         assert poster.texts == ["새 세션 계획"]
 
     def test_leaves_result_in_ack_json(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"
         _write(plan_file, _plan())
-        with _ack(plan_file, Poster()):
-            _hold(0.2)
+        poster = Poster()
+        with _ack(plan_file, poster):
+            _wait_for(lambda: poster.texts)
         record = json.loads(ack_record_path(plan_file).read_text(encoding="utf-8"))
         assert ack_record_path(plan_file).name == "t.plan.ack.json"
         assert record["posted"] is True and record["latency_sec"] >= 0.05
@@ -352,7 +367,7 @@ class TestQuestionDeletion:
             start=time.time(), poll_sec=0.01, alive=lambda: False,
         )
         with ack:
-            _hold(0.3)
+            _wait_for(_decided(ack))
         assert poster.texts == []
         assert not ack.outcome.posted and ack.outcome.reason == "origin_deleted"
 
@@ -364,7 +379,7 @@ class TestQuestionDeletion:
             start=time.time(), poll_sec=0.01, alive=lambda: None,
         )
         with ack:
-            _hold(0.3)
+            _wait_for(lambda: poster.texts)
         assert poster.texts == [ACK]
 
     def test_retract_deletes_the_posted_ack(self, tmp_path: Path) -> None:
@@ -375,7 +390,7 @@ class TestQuestionDeletion:
             after_sec=0.05, start=time.time(), poll_sec=0.01,
         )
         with ack:
-            _hold(0.3)
+            _wait_for(lambda: ack.posted_ts)
         deleted: list[str] = []
         assert ack.retract(deleted.append) == 2
         assert deleted == ["111.1", "111.2"] and ack.posted_ts == ()
