@@ -43,7 +43,7 @@ gen() {
        for a config reason would otherwise restart forever at ThrottleInterval.
        run.sh writes the marker when the preflight exits EX_CONFIG, so a config
        error is recorded once and stops while a runtime crash still recovers.
-       One extra start right after the marker appears is expected -- man 5
+       One extra start right after the marker appears is expected, because man 5
        launchd.plist says the path watch is race-prone. -->
   <key>KeepAlive</key>
   <dict>
