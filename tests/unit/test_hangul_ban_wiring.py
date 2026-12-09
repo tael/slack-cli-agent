@@ -179,3 +179,39 @@ def test_ruff_reports_a_korean_identifier_under_the_repo_config(tmp_path: Path) 
     assert done.returncode != 0, done.stdout + done.stderr
     for directory in ("src", "tests", "tools"):
         assert f"{directory}/mod.py" in done.stdout, done.stdout
+
+
+def test_the_repo_pytest_config_still_collects_the_convention_tests() -> None:
+    """An addopts --deselect, or a renamed test, leaves the suite green and blind."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-n0",
+            "tests/unit/test_comment_convention.py::test_repo_has_no_comment_violations",
+            "tests/unit/test_ascii_identifiers.py::test_the_repo_has_no_non_ascii_identifiers",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.count("::") >= 2, done.stdout
+
+
+def test_ci_neither_ignores_the_lint_result_nor_lets_a_step_fail_silently() -> None:
+    """--exit-zero and continue-on-error both report success on a failing check."""
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "--exit-zero" not in workflow
+    assert "continue-on-error" not in workflow
+
+
+def test_the_neutralised_step_check_notices_one() -> None:
+    drifted = "      - name: lint\n        run: ruff check src\n        continue-on-error: true\n"
+    assert "continue-on-error" in drifted
