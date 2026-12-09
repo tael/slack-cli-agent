@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Puts a development commit into service and carries the restart through.
+#
+#     scripts/deploy.sh              # deploy the current dev branch HEAD
+#     scripts/deploy.sh --to <sha>   # deploy that commit (rollback)
+#
+# The ops checkout is the tree the bot's virtualenv points at as an editable
+# install. Cherry-picking or resetting it by hand produces commits whose
+# content matches a dev commit under a different hash, and the restart check
+# compares that tree with the process it started - so a tree nobody updated
+# also reports a match. One script is the whole deploy path for that reason.
+#
+# Run it detached (nohup) from inside a turn: the restart takes the worker
+# down with that turn, and a process tied to the turn dies before the
+# confirmation steps.
+set -uo pipefail
+
+DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STATE_DIR="${DEPLOY_STATE_DIR:-$HOME/.shinji}"
+LAUNCH_PREFIX="${DEPLOY_LAUNCH_PREFIX:-local.shinji}"
+LAUNCHCTL="${LAUNCHCTL:-/bin/launchctl}"
+# The worker finishes in-flight work after TERM, so the PID swap arrives late.
+CONFIRM_TIMEOUT_SEC="${DEPLOY_CONFIRM_TIMEOUT_SEC:-900}"
+SUPERVISOR_SETTLE_SEC="${DEPLOY_SUPERVISOR_SETTLE_SEC:-15}"
+ROLES=(worker ingress)
+# Bare python3 is the homebrew one; this reads boot records only.
+PY_BIN="${DEPLOY_PYTHON:-$STATE_DIR/venv/bin/python}"
+
+step=0
+say() { printf '[deploy] %s\n' "$*"; }
+begin() { step=$((step + 1)); say "$step/8 $*"; }
+die() { say "실패 : $step 단계에서 멈췄다 - $*"; exit 1; }
+
+usage() {
+  cat <<'TXT'
+scripts/deploy.sh              개발 브랜치 HEAD 를 운영에 배포한다
+scripts/deploy.sh --to <sha>   그 커밋으로 배포한다 (롤백)
+TXT
+}
+
+target_arg=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --to) target_arg="${2:-}"; shift 2 || die "--to 뒤에 커밋이 없다" ;;
+    --to=*) target_arg="${1#--to=}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; die "모르는 인자 : $1" ;;
+  esac
+done
+
+ops_dir_from_install() {
+  local python="$STATE_DIR/venv/bin/python"
+  [ -x "$python" ] || return 1
+  "$python" - <<'PY' 2>/dev/null
+import pathlib
+import slack_cli_agent
+print(pathlib.Path(slack_cli_agent.__file__).resolve().parents[2])
+PY
+}
+
+OPS_DIR="${DEPLOY_OPS_DIR:-$(ops_dir_from_install)}"
+[ -n "$OPS_DIR" ] && [ -d "$OPS_DIR/.git" ] || die "운영 체크아웃을 찾지 못했다 : '$OPS_DIR'"
+[ "$OPS_DIR" != "$DEV_DIR" ] || die "운영 체크아웃과 개발 체크아웃이 같은 트리다 : $DEV_DIR"
+
+dev() { git -C "$DEV_DIR" "$@"; }
+ops() { git -C "$OPS_DIR" "$@"; }
+
+begin "대상 커밋 확인"
+branch="$(dev rev-parse --abbrev-ref HEAD)" || die "개발 브랜치를 읽지 못했다"
+if [ -n "$target_arg" ]; then
+  # A rollback target may exist only in the ops checkout.
+  target="$(dev rev-parse --verify --quiet "$target_arg^{commit}" \
+    || ops rev-parse --verify --quiet "$target_arg^{commit}")" \
+    || die "그런 커밋이 두 체크아웃에 다 없다 : $target_arg"
+else
+  target="$(dev rev-parse --verify HEAD)" || die "개발 HEAD 를 읽지 못했다"
+fi
+dirty="$(dev status --porcelain --untracked-files=no)" || die "개발 트리 상태를 읽지 못했다"
+[ -z "$dirty" ] || {
+  printf '%s\n' "$dirty" | sed 's/^/  /'
+  die "개발 트리에 커밋하지 않은 변경이 있다. 커밋하거나 stash 한 뒤 다시 돈다"
+}
+ops_before="$(ops rev-parse --verify HEAD)" || die "운영 HEAD 를 읽지 못했다"
+ops_branch="$(ops rev-parse --abbrev-ref HEAD)" || die "운영 브랜치를 읽지 못했다"
+ops_dirty="$(ops status --porcelain --untracked-files=no)" || die "운영 트리 상태를 읽지 못했다"
+[ -z "$ops_dirty" ] || {
+  printf '%s\n' "$ops_dirty" | sed 's/^/  /'
+  die "운영 트리에 커밋하지 않은 변경이 있다. 덮어쓰기 전에 사람이 봐야 한다"
+}
+say "    대상 $(git -C "$DEV_DIR" rev-parse --short "$target" 2>/dev/null \
+  || ops rev-parse --short "$target") / 개발 $branch / 운영 $ops_branch $(ops rev-parse --short HEAD)"
+
+begin "개발 브랜치 푸시"
+if [ "$target" = "$(dev rev-parse --verify HEAD)" ] && [ "$branch" != "HEAD" ]; then
+  dev push origin "$branch" || die "개발 브랜치 푸시가 실패했다 : $branch"
+else
+  say "    건너뜀 - 대상이 개발 브랜치 HEAD 가 아니다 (롤백 배포)"
+fi
+
+begin "운영 체크아웃 이동"
+ops fetch --quiet origin || say "    origin 조회에 실패했다. 이미 받아 둔 객체로 간다"
+ops rev-parse --verify --quiet "$target^{commit}" >/dev/null \
+  || die "대상 커밋이 운영 체크아웃에 없다 : $target"
+if ops merge --ff-only "$target" >/dev/null 2>&1; then
+  moved="fast-forward"
+else
+  ops reset --hard "$target" >/dev/null || die "운영 체크아웃을 대상 커밋으로 옮기지 못했다"
+  moved="diverged - reset --hard"
+fi
+say "    $moved : $(ops rev-parse --short HEAD)"
+
+begin "운영 트리 시험"
+(cd "$OPS_DIR" && uv sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
+test_log="$(mktemp "${TMPDIR:-/tmp}/deploy-tests.XXXXXX")"
+if (cd "$OPS_DIR" && uv run --no-sync python -m pytest -q tests) >"$test_log" 2>&1; then
+  say "    $(grep -E 'passed|failed' "$test_log" | tail -1)"
+  rm -f "$test_log"
+  step=5
+else
+  # A failed suite stops the deploy: the ops tree goes back to what was
+  # serving, and nothing is restarted.
+  step=5
+  say "실패한 시험"
+  grep -E '^(FAILED|ERROR)' "$test_log" | sed 's/^/  /' | head -40
+  tail -5 "$test_log" | sed 's/^/  /'
+  ops reset --hard "$ops_before" >/dev/null \
+    && say "운영 체크아웃을 직전 커밋으로 되돌렸다 : $(ops rev-parse --short HEAD)" \
+    || say "운영 체크아웃을 되돌리지 못했다. 지금 HEAD : $(ops rev-parse --short HEAD)"
+  say "시험 출력 전문 : $test_log"
+  die "운영 트리 시험이 실패했다. 재기동하지 않았다"
+fi
+
+begin "재기동 요청"
+printf '{"head": "%s", "source": "%s"}\n' "$target" "origin/$branch" \
+  > "$STATE_DIR/deploy-target.json" || die "배포 대상 기록을 쓰지 못했다"
+before=()
+for role in "${ROLES[@]}"; do
+  before+=("$(cat "$STATE_DIR/$role.pid" 2>/dev/null || echo none)")
+done
+# The supervisor is resident and does not replace its own code, so it is
+# restarted before the marker: otherwise this deploy's restart report comes
+# out of whatever code that process booted with.
+"$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LAUNCH_PREFIX.supervisor" >/dev/null 2>&1 \
+  || say "    감독 재기동 요청이 거부됐다. 옛 감독이 이 요청을 처리한다"
+sleep "$SUPERVISOR_SETTLE_SEC"
+printf '%s\n%s\n%s\n' "$(date +%s)" "${TURN_ID:-unknown}" \
+  "scripts/deploy.sh : ${target:0:7} 배포" \
+  > "$STATE_DIR/apply-request" || die "재기동 마커를 쓰지 못했다"
+say "    마커 작성. PID 교체를 기다린다 (최대 ${CONFIRM_TIMEOUT_SEC}초)"
+
+begin "기동 확인"
+deadline=$(( $(date +%s) + CONFIRM_TIMEOUT_SEC ))
+while :; do
+  swapped=1
+  for i in "${!ROLES[@]}"; do
+    now="$(cat "$STATE_DIR/${ROLES[$i]}.pid" 2>/dev/null || echo none)"
+    [ "$now" != "none" ] && [ "$now" != "${before[$i]}" ] || swapped=0
+  done
+  [ "$swapped" = 1 ] && break
+  [ "$(date +%s)" -lt "$deadline" ] || die "PID 가 바뀌지 않았다. 재기동이 되지 않았다"
+  sleep 3
+done
+bad=""
+for role in "${ROLES[@]}"; do
+  head="$("$PY_BIN" -c 'import json,sys;print(json.load(open(sys.argv[1])).get("head",""))' \
+    "$STATE_DIR/$role.boot.json" 2>/dev/null)"
+  [ "$head" = "$target" ] || bad="$bad $role=${head:-없음}"
+  say "    $role pid=$(cat "$STATE_DIR/$role.pid" 2>/dev/null) head=${head:0:7}"
+done
+[ -z "$bad" ] || die "기동 커밋이 대상과 다르다 : 기대 ${target:0:7}, 기동$bad"
+
+begin "origin/deploy 갱신"
+ops push --force-with-lease origin "HEAD:refs/heads/deploy" \
+  || die "origin/deploy 푸시가 실패했다. 운영은 이미 대상 커밋으로 돌고 있다"
+ops branch --set-upstream-to=origin/deploy "$ops_branch" >/dev/null 2>&1 || true
+
+say "배포 완료 : ${target:0:7} ($branch) - 운영 $(ops rev-parse --short HEAD), origin/deploy 일치"

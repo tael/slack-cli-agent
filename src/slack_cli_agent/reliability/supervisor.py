@@ -27,6 +27,7 @@ from pathlib import Path
 
 from ..storage.atomic_file import write_text_atomic
 from .bootrecord import read_boot_record
+from .deploytarget import read_deploy_target
 from .gitcheckout import GitRunner, git_in, head_and_dirty
 from .gitcheckout import install_root as install_root
 from .restart import ApplyRequest, restart_confirmed, should_rollback
@@ -148,6 +149,7 @@ class ApplySupervisor:
         inflight: Callable[[], int] = lambda: 0,
         idle_max_wait_sec: float = RESTART_IDLE_MAX_WAIT_SEC,
         notify_thread: Callable[[str, str, str], object] | None = None,
+        deploy_target_path: Path | None = None,
     ) -> None:
         self._request = request_path
         self._running = running_path
@@ -173,6 +175,8 @@ class ApplySupervisor:
         )
         self._expected_head = ""
         self._applied = ""
+        self._target_path = deploy_target_path
+        self._target_warn = ""
         self._deferred_told: float | None = None
         self._git = None
         if auto_apply and install_dir is not None:
@@ -198,6 +202,7 @@ class ApplySupervisor:
         if request is None:
             return None
         self._applied = ""
+        self._target_warn = ""
         try:
             outcome = "check_failed" if not self._checked() else self._apply()
         finally:
@@ -425,6 +430,20 @@ class ApplySupervisor:
             return "적용 커밋 확인 불가 : 기동 기록 경로 없음"
         return f"적용 커밋 : {expected[:7]}" + (" (작업 트리 변경 있음)" if changed else "")
 
+    def _target_warning(self, booted: str) -> str:
+        """One line when what came up is not the commit the last deploy aimed
+        at. The checkout and the process it started agree even when the
+        checkout was never updated, so that pair cannot catch a skipped
+        deploy on its own."""
+        target = read_deploy_target(self._target_path)
+        if target is None or not booted or target.head == booted:
+            return ""
+        where = f" ({target.source})" if target.source else ""
+        return (
+            f"경고 : 배포 대상 {target.head[:7]}{where} 과 다른 커밋이 떴습니다."
+            " scripts/deploy.sh 로 배포합니다"
+        )
+
     def _restart(self) -> bool:
         if self._head_git is not None:
             self._expected_head, expected_dirty = head_and_dirty(self._head_git)
@@ -449,6 +468,9 @@ class ApplySupervisor:
                 for s in self._services
             ):
                 self._applied = self._commit_line(self._expected_head, expected_dirty)
+                self._target_warn = self._target_warning(self._expected_head)
+                if self._target_warn:
+                    log.warning("%s", self._target_warn)
                 return True
             if self._now() >= deadline:
                 return False
@@ -527,6 +549,8 @@ class ApplySupervisor:
             lines.append(f"```\n{self._check_tail}\n```")
         if self._applied:
             lines.append(f"- {self._applied}")
+        if self._target_warn:
+            lines.append(f"- {self._target_warn}")
         try:
             self._notify("\n".join(lines))
         except Exception:
@@ -548,6 +572,8 @@ class ApplySupervisor:
             lines.append("- 봇은 떴지만 요청한 변경은 적용되지 않았습니다")
         if self._applied:
             lines.append(f"- {self._applied}")
+        if self._target_warn:
+            lines.append(f"- {self._target_warn}")
         try:
             self._notify_thread(target[0], target[1], "\n".join(lines))
         except Exception:

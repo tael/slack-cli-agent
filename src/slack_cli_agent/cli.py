@@ -993,6 +993,7 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
             paths.database, now=time.time(), stale_sec=settings.heartbeat_stale_sec
         ),
         idle_max_wait_sec=settings.restart_idle_max_wait_sec,
+        deploy_target_path=paths.deploy_target,
     )
 
 

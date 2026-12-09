@@ -7,6 +7,7 @@ if nothing runs, and reports the result to the owner by DM.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from slack_cli_agent.reliability.bootrecord import (
     remove_boot_record,
     write_boot_record,
 )
+from slack_cli_agent.reliability.deploytarget import DeployTarget, read_deploy_target
 from slack_cli_agent.reliability.gitcheckout import head_and_dirty
 from slack_cli_agent.reliability.supervisor import ApplySupervisor, Service
 
@@ -583,3 +585,63 @@ def test_baseline_rises_after_restart_so_same_commit_is_not_requested_again(tmp_
     assert supervisor._apply() == "restarted"
     assert supervisor._baseline == HEAD_B
     assert supervisor._update is None
+
+
+def _write_target(root: Path, head: str, source: str = "") -> Path:
+    path = root / "deploy-target.json"
+    path.write_text(json.dumps({"head": head, "source": source}), encoding="utf-8")
+    return path
+
+
+def test_booting_the_deploy_target_adds_no_warning(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    target = _write_target(tmp_path, HEAD_A, source="origin/dev")
+    env.marker(age=20)
+    assert env.thread_supervisor(deploy_target_path=target).tick() == "restarted"
+    assert "적용 커밋 : aaaaaaa" in env.dm[0]
+    assert "배포 대상" not in env.dm[0]
+    assert "배포 대상" not in env.thread[0][2]
+
+
+def test_booting_a_commit_behind_the_deploy_target_warns(tmp_path: Path, caplog) -> None:
+    env = thread_env(tmp_path)
+    target = _write_target(tmp_path, HEAD_B, source="origin/dev")
+    env.marker(age=20)
+    with caplog.at_level("WARNING"):
+        assert env.thread_supervisor(deploy_target_path=target).tick() == "restarted"
+    for text in (env.dm[0], env.thread[0][2]):
+        assert "적용 커밋 : aaaaaaa" in text
+        assert "경고 : 배포 대상 bbbbbbb (origin/dev) 과 다른 커밋이 떴습니다" in text
+        assert "scripts/deploy.sh" in text
+    assert "배포 대상 bbbbbbb" in caplog.text
+
+
+def test_no_deploy_target_file_leaves_the_message_as_it_was(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
+    env.thread_supervisor(deploy_target_path=tmp_path / "deploy-target.json").tick()
+    assert "배포 대상" not in env.dm[0]
+
+
+def test_unreadable_or_empty_deploy_target_is_read_as_none(tmp_path: Path) -> None:
+    assert read_deploy_target(None) is None
+    assert read_deploy_target(tmp_path / "none.json") is None
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json")
+    assert read_deploy_target(broken) is None
+    broken.write_text('{"head": "   "}')
+    assert read_deploy_target(broken) is None
+    broken.write_text('{"head": "' + HEAD_A + '"}')
+    assert read_deploy_target(broken) == DeployTarget(head=HEAD_A, source="")
+
+
+def test_warning_is_cleared_between_passes(tmp_path: Path) -> None:
+    env = thread_env(tmp_path)
+    target = _write_target(tmp_path, HEAD_B)
+    env.marker(age=20)
+    supervisor = env.thread_supervisor(deploy_target_path=target)
+    assert supervisor.tick() == "restarted"
+    _write_target(tmp_path, HEAD_A)
+    env.marker(age=20)
+    assert supervisor.tick() == "restarted"
+    assert "배포 대상" not in env.dm[1]

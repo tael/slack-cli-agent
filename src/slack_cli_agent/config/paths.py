@@ -246,6 +246,17 @@ class StatePaths:
         return self.root / f"{role}.boot.json"
 
     @property
+    def deploy_target(self) -> Path:
+        """Commit the deploy script meant to put into service.
+
+        A restart only compares the install checkout with what the new process
+        loaded, so a checkout left behind matches itself and reports success.
+        This file is the outside reference that catches that
+        (reliability/deploytarget.py).
+        """
+        return self.root / "deploy-target.json"
+
+    @property
     def progress(self) -> Path:
         """One log per in-flight request, written by the engine's own tool hook.
 
