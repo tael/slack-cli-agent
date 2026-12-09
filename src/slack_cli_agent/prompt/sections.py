@@ -409,6 +409,19 @@ DEFAULT_SELF_RESTART_CAUTION = (
 )
 
 
+def _package_dir() -> Path | None:
+    """Source dir of this package, or None when it is a copy inside site-packages.
+
+    An editable install resolves to the repository, where a search is cheap; a
+    site-packages copy sits under the vendor path guard, so naming it would
+    only lead to a blocked search.
+    """
+    here = Path(__file__).resolve().parents[1]
+    if {"site-packages", "dist-packages"} & set(here.parts):
+        return None
+    return here
+
+
 class SelfConfigSection(PromptSection):
     """Tells the owner's turn where this bot's own settings live.
 
@@ -449,7 +462,7 @@ class SelfConfigSection(PromptSection):
                 " 턴마다 다시 읽으므로 재기동이 필요 없다"
             ),
             f"- 채널 설정 : {paths.channels}",
-            f"- 페르소나 : {paths.persona}",
+            f"- 페르소나 : {paths.persona}. PERSONA.md 는 턴마다 다시 읽으므로 재기동이 필요 없다",
             f"- 프롬프트 덮어쓰기 : {paths.prompts}",
             (
                 f"- {paths.root / 'engine'} 아래는 엔진 권한 설정이라 쓰기가 막혀 있다."
@@ -463,6 +476,12 @@ class SelfConfigSection(PromptSection):
                 " 점검하고 재기동한 다음 결과를 DM 으로 보낸다"
             ),
         ]
+        code_dir = _package_dir()
+        if code_dir is not None:
+            lines.append(
+                f"- 이 봇의 코드 : {code_dir}. 설정을 언제 읽는지, 재기동이 필요한지는"
+                " 이 경로의 코드에서 찾는다. 가상환경(venv) 안을 훑지 않는다"
+            )
         if self._model_id_note:
             lines.append(f"- {self._model_id_note}")
         return "\n".join(lines)

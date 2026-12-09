@@ -164,6 +164,9 @@ class TestVerdictAndPhrasing:
         assert "ln -s" in phrase
         assert "pip show" not in phrase
 
+    def test_rejection_phrase_points_to_package_location_query(self) -> None:
+        assert "__file__" in REASON.format(where="venv")
+
 
 class TestRecursiveSearch:
     def test_recursive_search_of_parent_directory_is_caught(self, tmp_path: Path) -> None:

@@ -395,8 +395,8 @@ class TestRegistryCandidates:
 #: sha256 of the production assembled instructions.
 #: Change it deliberately when a change edits the instructions.
 GOLDEN = {
-    "owner-chat": "26ed1138aec1f63954fcc7bb84b1eba157bf1de5605db048a808d3437db68fa5",
-    "owner-work": "4285b178c936bb466d5934eaa0be80485dda8d2adb2e4e9b2a8a46fea3106b82",
+    "owner-chat": "2139409b99c2c7dc317426de7936785141c74284f8e7c0def917b6f282092069",
+    "owner-work": "e468caea8da18904076c4df6a71753662447d83976a0dd319f7381d73b9d7d4f",
     "read-work": "e730856b582f614baf6d3fe16e48dbd1be23830913cac1578e8d79fc2c8c9a79",
 }
 
@@ -418,6 +418,11 @@ class TestInstructionBytes:
         finally:
             app.close()
         text = text.replace(str(tmp_path), "<TMP>")
+        from slack_cli_agent.prompt import sections
+
+        code_dir = sections._package_dir()
+        if code_dir is not None:
+            text = text.replace(str(code_dir), "<PKG>")
         assert "workflow_confidence" not in text and "SCA_PLAN_WORKFLOWS" not in text
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
