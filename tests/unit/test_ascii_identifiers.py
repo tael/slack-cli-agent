@@ -97,3 +97,31 @@ def test_a_path_outside_the_repo_is_shown_as_is(tmp_path: Path) -> None:
     target = tmp_path / "outside.py"
     target.write_text("x = 1\n", encoding="utf-8")
     assert display_name(target) == str(target)
+
+
+def test_korean_class_pattern_attribute_is_counted(tmp_path: Path) -> None:
+    """A class pattern keeps its keyword names in kwd_attrs, not in ast.keyword."""
+    target = tmp_path / "korean_match_class.py"
+    target.write_text("match x:\n    case Point(가로=1):\n        pass\n", encoding="utf-8")
+    assert count_file(target) == 1
+
+
+def test_a_korean_stub_file_is_counted(tmp_path: Path) -> None:
+    target = tmp_path / "모듈.pyi"
+    target.write_text("x: int\n", encoding="utf-8")
+    assert count_paths([target]) != {}
+
+
+def test_a_korean_shell_file_name_is_counted(tmp_path: Path) -> None:
+    """A file name is a name whatever the suffix, and nothing else reads these."""
+    target = tmp_path / "등록.sh"
+    target.write_text("echo ok\n", encoding="utf-8")
+    assert count_paths([target]) != {}
+
+
+def test_a_skip_name_above_the_target_does_not_turn_the_check_off(tmp_path: Path) -> None:
+    """The skip list is for directories inside the target, not for its own path."""
+    inside = tmp_path / ".venv" / "proj"
+    inside.mkdir(parents=True)
+    (inside / "mod.py").write_text("결과 = 1\n", encoding="utf-8")
+    assert count_paths([inside]) != {}

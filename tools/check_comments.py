@@ -330,7 +330,10 @@ def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
     for target in targets:
         candidates = [target] if target.is_file() else sorted(target.rglob("*"))
         for path in candidates:
-            if not path.is_file() or SKIP_DIRS & set(path.parts):
+            # Relative to the target: a checkout that happens to sit under a
+            # directory named ".venv" would otherwise report nothing at all.
+            inside = path.relative_to(target).parts if path != target else ()
+            if not path.is_file() or SKIP_DIRS & set(inside):
                 continue
             if not is_python_file(path) and not is_hash_comment_file(path) and not is_block_comment_file(path):
                 continue
@@ -338,12 +341,6 @@ def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
             if resolved in seen:
                 continue
             seen.add(resolved)
-            yield path
-
-
-def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
-    for path in iter_checked_files(targets):
-        if is_python_file(path):
             yield path
 
 

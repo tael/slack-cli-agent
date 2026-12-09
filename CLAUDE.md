@@ -55,13 +55,14 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - `<!-- -->` 는 어느 파일형식에 있어도 주석으로 본다. 셸 heredoc 이 쓰는 plist 가 자기 주석을 들고 있고, heredoc 본문을 데이터로 건너뛰면 그 주석을 아무도 안 읽는다
 - 따옴표 안의 `#`·`//`, 템플릿 리터럴, 셸 heredoc 본문은 주석이 아니라 데이터라 검사하지 않는다. heredoc 판별에서 산술 시프트와 here-string 은 제외한다 — 시작으로 오인하면 그 파일 검사가 아무 표시 없이 꺼진다
 - heredoc 판별은 셸 파일(`.sh`, `.bash`, `.zsh`, `.beads/hooks/`)에만 적용한다. `.yml` 의 `<<:` 는 머지 키라 heredoc 시작으로 읽으면 그 파일의 나머지가 안 보인다
-- `.pyi` 스텁도 파이썬으로 검사한다
+- `.pyi` 스텁도 파이썬으로 검사한다. 식별자 검사도 같다
+- `__pycache__`, `.git`, `.venv`, `node_modules` 건너뛰기는 대상 디렉터리 아래에만 적용한다. 절대경로 전체를 보면 그런 이름 아래에 둔 체크아웃이 위반 0 으로 나온다
 - `: <<'EOF'` 와 `true <<EOF` 의 본문은 셸이 버리는 블록 주석이라 데이터로 건너뛰지 않고 검사한다
 - 마커 앞에는 공백이나 `;{}()&|` 가 와야 한다. `.toml` 은 예외로 값 바로 뒤의 `#` 도 주석으로 본다
 - 닫히지 않은 `/*`, `<!--` 는 파일 끝까지 주석으로 본다. 닫는 기호를 요구하면 그 뒤 내용이 검사에서 빠진다
 - `date`·`time`·`ticket`·`srcline`·`measure` kind 는 한국어 기록을 잡으려고 만든 것이라, 영어 주석에서 `measurement`, `127.0.0.1:80`, `(S3)`, `bot.py` 가 걸리지 않게 좁혔다. `bot.py:1234` 꼴 줄 번호 인용은 그대로 잡는다
 - 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests tools` 에서 돈다. `tests/` 면제는 개명이 끝나 없앴다
-- `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 기준선 파일과 그것을 쓰는 인자는 없앴다 — 있으면 한글 이름을 허용하는 경로가 된다. ruff 가 못 보는 import 모듈 이름과 파일·디렉터리 이름까지 이쪽이 본다
+- `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 파이썬이 아닌 파일도 이름은 본다 — `.sh`, 자료 파일의 한글 이름은 다른 검사가 없다. 기준선 파일과 그것을 쓰는 인자는 없앴다 — 있으면 한글 이름을 허용하는 경로가 된다. ruff 가 못 보는 import 모듈 이름과 파일·디렉터리 이름까지 이쪽이 본다
 - pre-commit 훅(`.beads/hooks/pre-commit`)이 커밋마다 위 세 검사를 돌려 막는다. beads 관리 구간 아래에 있다. 계층마다 보는 트리가 다르다 — 훅은 작업 트리를, 푸시 전 게이트는 `git archive HEAD` 로 커밋된 트리를, CI 는 main 과 머지한 트리를 본다. 그래서 스테이지한 뒤 작업 트리에서만 고친 위반은 훅을 통과하고 푸시 전 게이트에서 걸린다. 훅 통과를 커밋 내용이 깨끗하다는 뜻으로 읽지 않는다
 - `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. 검사기의 기본 대상 전부에서 위반 0 이어야 통과한다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꿔 통과시키지 않는다
 - 커밋 전 검사를 우회하지 않는다. `--no-verify`(`git commit -n`), `core.hooksPath` 조작, `commit-tree`, 훅 파일 삭제·이동·실행권한 제거·덮어쓰기는 `commit_bypass_guard` 가 거부한다. 검사가 내 변경과 무관한 기존 위반으로 실패하면 그 위반을 고쳐 커밋하거나 실패 출력을 그대로 소유자에게 보고한다

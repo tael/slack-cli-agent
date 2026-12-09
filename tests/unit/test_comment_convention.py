@@ -448,3 +448,11 @@ def test_the_korean_standard_symbol_is_flagged(tmp_path: Path) -> None:
     target = tmp_path / "symbol.py"
     target.write_text("# marker ㉿\nX = 1\n", encoding="utf-8")
     assert any("hangul" in kind for kind in _kinds(target))
+
+
+def test_a_skip_name_above_the_target_does_not_turn_the_check_off(tmp_path: Path) -> None:
+    """The skip list is for directories inside the target, not for its own path."""
+    inside = tmp_path / "node_modules" / "proj"
+    inside.mkdir(parents=True)
+    (inside / "mod.py").write_text("# 한글 주석\nX = 1\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([inside])] == ["cmt/hangul"]

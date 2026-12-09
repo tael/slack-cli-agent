@@ -16,23 +16,36 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 DEFAULT_ROOTS = ("src", "tests", "tools")
 
+# A stub declares names like any module, and ast parses it.
+PYTHON_SUFFIXES = (".py", ".pyi")
+
+SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", "node_modules"})
+
 
 def is_ascii_name(name: str) -> bool:
     return name.isascii()
 
 
-def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
+def iter_files(targets: Iterable[Path]) -> Iterator[Path]:
+    """Every file under the targets. A file name is a name whatever the suffix."""
     seen: set[Path] = set()
     for target in targets:
-        candidates = [target] if target.is_file() else sorted(target.rglob("*.py"))
+        candidates = [target] if target.is_file() else sorted(target.rglob("*"))
         for path in candidates:
-            if path.suffix != ".py" or "__pycache__" in path.parts:
+            # Relative to the target: a checkout that happens to sit under a
+            # directory named ".venv" would otherwise report nothing at all.
+            inside = path.relative_to(target).parts if path != target else ()
+            if not path.is_file() or SKIP_DIRS & set(inside):
                 continue
             resolved = path.resolve()
             if resolved in seen:
                 continue
             seen.add(resolved)
             yield path
+
+
+def is_python_file(path: Path) -> bool:
+    return path.suffix in PYTHON_SUFFIXES
 
 
 # PEP 695 type-parameter nodes only exist on 3.12+, and the checker runs on 3.11.
@@ -68,6 +81,9 @@ def _names(tree: ast.AST) -> Iterator[str]:
             yield node.name
         elif isinstance(node, ast.MatchMapping) and node.rest is not None:
             yield node.rest
+        elif isinstance(node, ast.MatchClass):
+            # A class pattern keeps its keyword names here, not in ast.keyword.
+            yield from node.kwd_attrs
         elif TYPE_PARAM_NODES and isinstance(node, TYPE_PARAM_NODES):
             yield node.name
 
@@ -76,14 +92,19 @@ def path_names(path: Path) -> Iterator[str]:
     """The parts a module name is built from, so a renamed file cannot hide one."""
     relative = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
     yield from relative.parent.parts
-    yield relative.stem
+    yield relative.stem if is_python_file(path) else relative.name
+
+
+def count_path_only(path: Path) -> int:
+    """For a file nothing else reads: its own name is still an identifier here."""
+    return sum(1 for name in path_names(path) if not is_ascii_name(name))
 
 
 def count_file(path: Path) -> int:
     # utf-8-sig: a BOM is legal in Python source but ast.parse rejects it.
     tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     found = sum(1 for name in _names(tree) if not is_ascii_name(name))
-    return found + sum(1 for name in path_names(path) if not is_ascii_name(name))
+    return found + count_path_only(path)
 
 
 def display_name(path: Path) -> str:
@@ -95,8 +116,8 @@ def display_name(path: Path) -> str:
 
 def count_paths(targets: Iterable[Path]) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for path in iter_python_files(targets):
-        found = count_file(path)
+    for path in iter_files(targets):
+        found = count_file(path) if is_python_file(path) else count_path_only(path)
         if found:
             counts[display_name(path)] = found
     return counts
