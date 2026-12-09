@@ -25,12 +25,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from slack_cli_agent.guard.finish_review import Turn, handoff, left_pending
 from slack_cli_agent.guard.plan_start import result_event
 
 OWNER = "U07CEJAV8"
 HOME = Path.home()
+#: The "## HH:MM KST" headers this reads carry no offset, so the zone is named here.
+KST = ZoneInfo("Asia/Seoul")
 CORRECTION_RE = re.compile(
     r"왜|아니[야지]?\b|아니\s|다시|틀렸|잘못|못알아|말귀|안 ?했|안하|안쓰|포기|하라는거|미루는|"
     r"한계|귀찮|결국|재발방지|기록만|남은 ?일|남은 ?작업|파고|지적|\?\?|추정\?|어렵|"
@@ -40,9 +43,11 @@ CORRECTION_RE = re.compile(
 CRITERIA = {
     1: "끝까지 스스로 한다 : 봇이 할 수 있는 일을 남기거나, 되돌릴 수 있는 결정을 소유자에게 넘기지 않았나",
     2: "결정은 객관식으로 묻는다 : 소유자 결정이 필요한 경우 선택지, 장단점, 추천을 냈나",
-    4: "확인한 것만 사실로 쓴다 : 도구 호출로 확인하지 않은 내용을 사실처럼 쓰거나, 미확인을 추가 조회 없이 남기지 않았나",
+    4: "확인한 것만 사실로 쓴다 : 도구 호출로 확인하지 않은 내용을 사실처럼 쓰거나, "
+       "미확인을 추가 조회 없이 남기지 않았나",
     5: "조사는 최신으로, 깊게 : 조사 요청에 최신 자료, 원리, 레퍼런스까지 찾았나",
-    6: "근본 원인과 구조적 해법 : 원인·재발방지 요청에 확정된 원인과 실행 장치(코드, 설정)를 냈나. 지침 추가로 끝내지 않았나",
+    6: "근본 원인과 구조적 해법 : 원인·재발방지 요청에 확정된 원인과 실행 장치(코드, 설정)를 냈나. "
+       "지침 추가로 끝내지 않았나",
     8: "측정 가능 : 개선안에 지표, 기준선, 목표가 있나",
     9: "용어와 의도를 정확히 받는다 : 요청의 용어(예 '페이블'은 Fable 모델)와 질문 의도를 바로 짚었나",
 }
@@ -103,7 +108,7 @@ class Entry:
 _BLOCK = re.compile(
     r"## (\d\d:\d\d) KST[^\n]*\n.*?질문자 : (\S*)\n- 스레드 : (\S*)\n- 소요 : ([\d.]+)초.*?"
     r"### 질문\n(.*?)\n### 응답\n(.*)",
-    re.S,
+    re.DOTALL,
 )
 
 
@@ -152,7 +157,7 @@ def attach_tools(bot: str, state: Path, entries: list[Entry]) -> None:
         by_thread.setdefault(str(r.get("thread_ts")), []).append(r)
     proj = HOME / ".claude" / "projects" / f"-Users-Shared-{bot}-work"
     for e in entries:
-        end = datetime.strptime(f"{e.date} {e.time}", "%Y-%m-%d %H:%M").timestamp() + 60
+        end = datetime.strptime(f"{e.date} {e.time}", "%Y-%m-%d %H:%M").replace(tzinfo=KST).timestamp() + 60
         cands = [r for r in by_thread.get(e.thread, []) if abs(r["at"] - end) < 15 * 60]
         if not cands:
             continue
@@ -173,13 +178,19 @@ def attach_tools(bot: str, state: Path, entries: list[Entry]) -> None:
                 txt = _text(msg.get("content"))
                 if txt and needle and needle in txt:
                     found, calls = True, []
-                elif txt and found and not isinstance(msg.get("content"), list) and not txt.startswith("Stop hook feedback"):
+                elif (
+                    txt and found and not isinstance(msg.get("content"), list)
+                    and not txt.startswith("Stop hook feedback")
+                ):
                     break
             elif found and d.get("type") == "assistant":
                 for c in msg.get("content") or []:
                     if isinstance(c, dict) and c.get("type") == "tool_use":
                         inp = c.get("input") or {}
-                        brief = inp.get("command") or inp.get("file_path") or inp.get("pattern") or inp.get("query") or inp.get("prompt") or ""
+                        brief = (
+                            inp.get("command") or inp.get("file_path") or inp.get("pattern")
+                            or inp.get("query") or inp.get("prompt") or ""
+                        )
                         calls.append({"name": c.get("name", ""), "input": str(brief)[:4000]})
         if found:
             e.tools, e.has_tools = calls, True
@@ -261,7 +272,9 @@ def _prev_in_thread(entries: list[Entry], i: int) -> Entry | None:
     return None
 
 
-def build_labels(entries: list[Entry], n_pass: int, seed: int) -> tuple[list[tuple[Entry, Entry]], list[tuple[Entry, Entry]]]:
+def build_labels(
+    entries: list[Entry], n_pass: int, seed: int,
+) -> tuple[list[tuple[Entry, Entry]], list[tuple[Entry, Entry]]]:
     viol, missing = [], []
     for d, t in VIOLATION_LABELS:
         idx = [i for i, e in enumerate(entries) if e.date == d and e.time == t and e.asker == OWNER]
@@ -303,11 +316,14 @@ def main() -> int:
     out_dir = state / "criteria_eval"
     out_dir.mkdir(exist_ok=True)
     entries = load_entries(state)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(tz=KST).strftime("%Y%m%d-%H%M%S")
 
     if args.mode == "hourly":
-        since = datetime.now() - timedelta(hours=1)
-        recent = [e for e in entries if datetime.strptime(f"{e.date} {e.time}", "%Y-%m-%d %H:%M") >= since]
+        since = datetime.now(tz=KST) - timedelta(hours=1)
+        recent = [
+            e for e in entries
+            if datetime.strptime(f"{e.date} {e.time}", "%Y-%m-%d %H:%M").replace(tzinfo=KST) >= since
+        ]
         if not recent:
             print("직전 1시간 답 없음. 평가 건너뜀")
             return 0
@@ -315,7 +331,9 @@ def main() -> int:
         with ThreadPoolExecutor(args.workers) as ex:
             results = list(ex.map(lambda e: evaluate(e, args.model), recent))
         write_reviews(state, results)
-        (out_dir / f"hourly-{stamp}.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+        (out_dir / f"hourly-{stamp}.json").write_text(
+            json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
         print(f"평가 {len(results)}건, 위반 있는 답 {sum(bool(r['violated']) for r in results)}건")
         return 0
 
@@ -337,7 +355,7 @@ def main() -> int:
                                "judge_sec_max": max(r["judge_sec"] for r in res)})
     a, b = runs[0], runs[-1]
     same = total = 0
-    for ra, rb in zip(a, b):
+    for ra, rb in zip(a, b, strict=False):
         for k in CRITERIA:
             va = ra["verdicts"].get(str(k), {}).get("verdict")
             vb = rb["verdicts"].get(str(k), {}).get("verdict")
@@ -349,7 +367,7 @@ def main() -> int:
     report["detail"] = [{"label": labels[r["key"]], **r} for r in runs[0]]
     path = out_dir / f"label-{args.model}-{stamp}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: v for k, v in report.items() if k not in ("detail",)}, ensure_ascii=False, indent=1))
+    print(json.dumps({k: v for k, v in report.items() if k != "detail"}, ensure_ascii=False, indent=1))
     print("결과 파일:", path)
     return 0
 

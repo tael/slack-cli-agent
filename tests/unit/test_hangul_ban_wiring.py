@@ -59,10 +59,21 @@ def test_ci_runs_the_tests_that_hold_the_checkers() -> None:
     assert "tests/unit" in WORKFLOW.read_text(encoding="utf-8")
 
 
-def test_ci_lints_the_tools_directory_for_non_ascii_names() -> None:
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert all(rule in workflow for rule in IDENTIFIER_RULES)
-    assert "tools" in workflow
+def lint_targets(workflow_text: str) -> set[str]:
+    """The paths the lint step is given. tools holds the checkers themselves."""
+    for line in workflow_text.splitlines():
+        if "ruff check" in line:
+            return set(line.split("ruff check", 1)[1].split())
+    return set()
+
+
+def test_ci_lints_src_tests_and_tools() -> None:
+    assert {"src", "tests", "tools"} <= lint_targets(WORKFLOW.read_text(encoding="utf-8"))
+
+
+def test_the_lint_target_check_notices_a_dropped_directory() -> None:
+    drifted = "      - name: lint\n        run: uv run ruff check src tests\n"
+    assert "tools" not in lint_targets(drifted)
 
 
 def test_the_pre_commit_hook_runs_both_checkers() -> None:
