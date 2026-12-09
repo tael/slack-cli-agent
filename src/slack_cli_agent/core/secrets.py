@@ -12,7 +12,7 @@ import re
 
 # Slack's own prefixes. Matched anywhere in the text, not only at the start:
 # "Bearer xoxb-..." and "?access_token=xoxb-..." are the same secret.
-# xoxb/xoxp/xoxa/xoxr/xoxs/xoxe user·bot·app tokens, xoxc/xoxd browser
+# xoxb/xoxp/xoxa/xoxr/xoxs/xoxe user, bot and app tokens, xoxc/xoxd browser
 # credentials, xapp app-level tokens, xwfp workflow tokens
 # (docs.slack.dev/authentication/tokens).
 SLACK_TOKEN_RE = re.compile(r"(?:xox[abcdeprs]|xapp|xwfp)-[A-Za-z0-9가-힣-]{2,}")
