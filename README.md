@@ -10,11 +10,31 @@
 - 채널마다 모델·응답 정책·권한을 따로 준다
 - 기본 권한은 읽기 전용이다. 쓰기 도구는 프로필과 채널 설정으로 연다
 
+## 연동 방식
+
+슬랙 연동은 수신과 발신이 다른 경로다.
+
+    수신   앱 토큰(xapp)으로 소켓 모드 연결을 연다. 공개 URL 과 서명 검증이 필요 없다
+    발신   봇 토큰(xoxb)으로 Web API(chat.postMessage 등)를 호출한다. 소켓과 무관한 HTTPS 요청이다
+
+소켓 모드는 수신 전용이다. 소켓으로 메시지를 보내는 길은 Legacy RTM 뿐이고 granular
+권한 앱은 RTM 을 쓸 수 없다.
+
+이 조합을 고르는 기준이다.
+
+- 사람이 슬랙에서 에이전트를 부르는 구조면 수신 경로가 필요하다. MCP 서버로는 안 된다.
+  MCP 도구는 에이전트가 호출할 때만 도는 조회라 이벤트를 받지 못한다
+- 알림만 내보내면 Incoming Webhook 이 더 짧다. 스레드 답글·메시지 수정·파일 업로드가
+  필요하면 Web API 를 쓴다
+- 소켓 모드는 공개 엔드포인트가 없는 사내망·개인 장비에 맞는다. 대가는 프로세스 상주다.
+  서버리스로 인스턴스를 0 으로 내리려면 Events API(HTTP 수신)가 필요하고 이 저장소는
+  그 모드를 제공하지 않는다
+
 ## 요구 사항
 
 - Python 3.11 이상
 - 붙일 CLI 에이전트 바이너리 (claude, codex, gemini 중 하나 이상)
-- 슬랙 앱의 봇 토큰(`xoxb-`)과 앱 토큰(`xapp-`). 앱 토큰은 소켓 모드용이다
+- 슬랙 앱의 봇 토큰(`xoxb-`)과 앱 토큰(`xapp-`). 봇 토큰은 발신과 조회용, 앱 토큰은 소켓 모드 수신용이다
 
 ## 설치
 
@@ -91,7 +111,7 @@
     src/slack_cli_agent/config/    Profile, EngineSpec, ChannelRegistry, StatePaths
     src/slack_cli_agent/core/      요청 파이프라인, RequestContext, 예외 계층
     src/slack_cli_agent/engine/    claude·codex·gemini 어댑터, fallback 전환
-    src/slack_cli_agent/slack/     접수, 표기 변환, 자격, 응답 정책
+    src/slack_cli_agent/slack/     접수(소켓 수신), 발신(Web API), 표기 변환, 자격, 응답 정책
     src/slack_cli_agent/jobs/      작업 큐와 워커 하트비트
     src/slack_cli_agent/storage/   SQLite 저장소와 마이그레이션
     src/slack_cli_agent/web/       설정·지표 웹 콘솔
