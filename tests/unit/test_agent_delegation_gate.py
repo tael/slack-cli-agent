@@ -198,13 +198,13 @@ class TestSerialReadGuardReason:
 
 
 class TestParallelNudgeMessage:
-    def test_default_value_has_no_agent_guidance(self) -> None:
+    def test_one_wording_that_never_names_agent(self) -> None:
+        # Naming a branch count or Agent here steered the model into
+        # delegating instead of batching, so both tool sets get one line.
         text = pn.build_message(3, delegation=False)
-        assert "Agent" not in text and "3번" in text
-        assert "앞 결과가 있어야 다음을 정할 수 있는 조회만 순서대로 둔다" in text
-
-    def test_agent_guidance_present_when_delegation_possible(self) -> None:
-        assert "Agent" in pn.build_message(3, delegation=True)
+        assert "Agent" not in text
+        assert text == pn.MESSAGE == pn.build_message(3, delegation=True)
+        assert "doesn't depend on another's result in this one response" in text
 
 
 
