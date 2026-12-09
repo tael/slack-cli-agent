@@ -10,8 +10,12 @@ Behaviour
   request's assistant responses (one message id = one response).
 - When NUDGE_EVERY responses in a row each made a single read-only call, add
   an ``additionalContext`` reminder. It repeats every NUDGE_EVERY more.
+- A response that already called two or more tools resets the run, so the
+  reminder never lands right after a batched response.
 - Never blocks: some lookups really do need the previous result to decide the
   next one.
+- One parallel-nudge.jsonl line per reminder, written on the next hook run so
+  the line can carry how many tool_use blocks the response after it held.
 
 Never fails the tool call -- every path ends in exit 0.
 """
@@ -22,6 +26,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +38,15 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
-NUDGE_EVERY = 3
+NUDGE_EVERY = 1
+
+#: One line per reminder, under SCA_STATE_DIR like the other hook logs.
+NUDGE_LOG_FILE = "parallel-nudge.jsonl"
+#: The reminder is logged one hook run later, when the response after it is
+#: on the transcript and its tool_use blocks can be counted.
+NUDGE_PENDING_FILE = "parallel-nudge-pending.json"
+#: Thread coordinates the pipeline puts in the request header.
+CHANNEL_RE = re.compile(r"channel=([A-Z0-9]+)")
 
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch"})
 MCP_READ = re.compile(
@@ -52,16 +65,10 @@ BASH_WRITE = re.compile(
 #: Set when this turn's tool list has Agent or Task.
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 
-MESSAGE_HEAD = (
-    "[병렬 점검] 조회를 하나씩 {run}번 연달아 불렀다. 응답 하나마다 왕복 시간이 더해진다. "
-    "남은 조회를 지금 전부 적고, 앞 결과 없이도 부를 수 있는 것은 다음 응답에서 한꺼번에 부른다. "
-    "같은 파일을 sed, grep 으로 조각내 읽는 중이면 Read 로 필요한 범위를 한 번에 읽는다. "
-    "파일 여러 개, 로그와 설정, 여러 집계는 한 응답에 묶는다. "
+MESSAGE = (
+    "First privately list what you need next; then request every item that "
+    "doesn't depend on another's result in this one response."
 )
-#: Only where AGENT_DELEGATION is set.
-MESSAGE_DELEGATION = "갈래가 둘 이상이면 Agent 를 한 응답에서 함께 띄운다. "
-MESSAGE_TAIL = "앞 결과가 있어야 다음을 정할 수 있는 조회만 순서대로 둔다."
-MESSAGE = MESSAGE_HEAD + MESSAGE_TAIL
 
 
 def delegation_enabled(env: Any = None) -> bool:
@@ -70,8 +77,11 @@ def delegation_enabled(env: Any = None) -> bool:
     return str(raw).strip() not in ("", "0")
 
 
-def build_message(run: int, delegation: bool = False) -> str:
-    return (MESSAGE_HEAD + (MESSAGE_DELEGATION if delegation else "") + MESSAGE_TAIL).format(run=run)
+def build_message(run: int = 0, delegation: bool = False) -> str:
+    """The reminder. One wording for every run length and both tool sets:
+    naming a branch count or Agent here steered the model into delegating
+    instead of batching."""
+    return MESSAGE
 
 
 def is_read(name: str, tool_input: dict[str, Any]) -> bool:
@@ -200,17 +210,96 @@ def single_read_run(responses: list[hookkit.Response]) -> int:
     return run
 
 
+def _state_dir(env: Any = None) -> Path | None:
+    raw = (env if env is not None else os.environ).get(hookkit.STATE_DIR_ENV)
+    return Path(raw) if raw else None
+
+
+def channel_of(records: list[Any]) -> str | None:
+    """Slack channel id from the thread coordinates in the request header."""
+    for record in records:
+        if not isinstance(record, dict) or record.get("type") != "user":
+            continue
+        message = record.get("message")
+        content = message.get("content", "") if isinstance(message, dict) else ""
+        found = CHANNEL_RE.search(json.dumps(content, ensure_ascii=False))
+        if found:
+            return found.group(1)
+    return None
+
+
+def uses_after(responses: list[hookkit.Response], message_id: Any) -> int | None:
+    """tool_use blocks of the response after `message_id`. None while that
+    response has not called a tool yet, or once the request has moved on."""
+    for index, response in enumerate(responses):
+        if response.message_id == message_id:
+            following = responses[index + 1:]
+            return len(following[0].uses) if following else None
+    return None
+
+
+def flush_pending(state_dir: Path | None, responses: list[hookkit.Response]) -> None:
+    """Write the line held back from the previous reminder, now that the
+    response after it can be counted. ``next_uses`` null means the request
+    ended without another tool call."""
+    if state_dir is None:
+        return
+    pending_path = state_dir / NUDGE_PENDING_FILE
+    try:
+        pending = json.loads(pending_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(pending, dict):
+        pending_path.unlink(missing_ok=True)
+        return
+    message_id = pending.pop("message_id", None)
+    next_uses = uses_after(responses, message_id)
+    if next_uses is None and any(r.message_id == message_id for r in responses):
+        return  # the response after the reminder is still open
+    hookkit.append_jsonl(state_dir / NUDGE_LOG_FILE, {**pending, "next_uses": next_uses})
+    pending_path.unlink(missing_ok=True)
+
+
+def remember_pending(state_dir: Path | None, record: dict[str, Any]) -> None:
+    if state_dir is None:
+        return
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / NUDGE_PENDING_FILE).write_text(
+            json.dumps(record, ensure_ascii=False), encoding="utf-8",
+        )
+    except OSError:
+        return
+
+
 def main(argv: list[str]) -> int:
     try:
         data = json.load(sys.stdin)
         raw_path = data.get("transcript_path")
         if not raw_path or not os.path.exists(raw_path):
             return 0
-        run = single_read_run(hookkit.responses_since_prompt(hookkit.read_records(raw_path)))
+        records = hookkit.read_records(raw_path)
+        responses = hookkit.responses_since_prompt(records)
+        run = single_read_run(responses)
+        state_dir = _state_dir()
+        flush_pending(state_dir, responses)
     except Exception:  # noqa: BLE001 - never fail the tool call
         return 0
     if run == 0 or run % NUDGE_EVERY:
         return 0
+    try:
+        trigger = responses[-1].uses[0]
+        remember_pending(state_dir, {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "session": data.get("session_id"),
+            "channel": channel_of(records),
+            "run": run,
+            "trigger_tool": trigger.name,
+            "trigger_input": hookkit.summarize_input(trigger.tool_input),
+            "message_id": responses[-1].message_id,
+        })
+    except Exception:  # noqa: BLE001 - logging must not fail the tool call
+        pass
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",

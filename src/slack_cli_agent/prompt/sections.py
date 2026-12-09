@@ -844,6 +844,23 @@ class WorkStyleSection(PromptSection):
         return ctx._library_or_raise().text("WORK_STYLE_NOTE") + "\n\n" + CODE_TERM_NOTE
 
 
+class ParallelToolCallsSection(PromptSection):
+    """PARALLEL_TOOL_CALLS_NOTE: batch independent tool calls in one response.
+
+    The work-style note asks for the same in Korean among its other steps.
+    This one stands alone in the engine's own wording because every extra
+    response costs a model round trip, which measured several seconds while
+    a turn averaged barely more than one call per round trip. Its closing
+    line keeps calls that need an earlier result out of the batch.
+    """
+
+    def applies_to(self, ctx: CompositionContext) -> bool:
+        return not ctx.aside and not ctx.is_chat
+
+    def render(self, ctx: CompositionContext) -> str:
+        return ctx._library_or_raise().text("PARALLEL_TOOL_CALLS_NOTE")
+
+
 #: Tiers the default flow applies to: the owner, a channel operator, and a
 #: delegated turn, which gets the operator's tool set (ToolPolicy
 #: operator_level). FlowSection and the plan_gate hook apply only here. Whether
