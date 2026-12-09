@@ -69,6 +69,28 @@ def pytest_configure(config: pytest.Config) -> None:
         ) from exc
 
 
+def git_admin_prefixes(repo: Path) -> tuple[str, ...]:
+    """Paths holding the git administrative files of `repo`, when they sit outside it.
+
+    In a linked worktree `.git` is a file pointing at `<main>/.git/worktrees/<name>`, so a read of
+    HEAD lands outside the checkout and the audit hook below rejects it.
+    """
+    entry = repo / ".git"
+    if not entry.is_file():
+        return ()
+    try:
+        text = entry.read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    pointer = next((line for line in text.splitlines() if line.startswith("gitdir:")), None)
+    if pointer is None:
+        return ()
+    admin = Path(pointer.removeprefix("gitdir:").strip())
+    if not admin.is_absolute():
+        admin = (repo / admin).resolve()
+    return (str(admin), str(admin.parents[1]))
+
+
 def _guard(event: str, args: tuple) -> None:
     if event != "open" or not _ALLOWED_PREFIXES:
         return
@@ -92,8 +114,16 @@ sys.addaudithook(_guard)
 def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     from slack_cli_agent.engine.lifecycle import reset_engine_state
 
-    repo = str(Path(__file__).resolve().parents[1])
-    _ALLOWED_PREFIXES[:] = [repo, str(tmp_path), sys.prefix, sys.base_prefix, *_TEMP_PREFIXES]
+    repo_root = Path(__file__).resolve().parents[1]
+    repo = str(repo_root)
+    _ALLOWED_PREFIXES[:] = [
+        repo,
+        str(tmp_path),
+        sys.prefix,
+        sys.base_prefix,
+        *_TEMP_PREFIXES,
+        *git_admin_prefixes(repo_root),
+    ]
     monkeypatch.setenv("HOME", str(tmp_path))
     already_written_item = {*_CREDENTIAL_ENV, *_RUNTIME_ENV}
     to_erase = [name for name in os.environ if name.startswith(_RUNTIME_PREFIXES) and name not in already_written_item]
