@@ -83,6 +83,7 @@ class StatsFooterPublisher(Protocol):
         subagents: Sequence[str] | None = None,
         tools_used: Sequence[str] | None = None,
         tools_blocked: Sequence[str] | None = None,
+        tools_failed: Sequence[str] | None = None,
     ) -> str: ...
 
 

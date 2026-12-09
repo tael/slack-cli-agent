@@ -481,6 +481,21 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
             if (r.is_error or _nonzero_exit(r.body)) and not self._is_block_text(r.body)
         )
 
+    def turn_failed_tool_names(self, session_id: str, since_ts: float) -> tuple[str, ...] | None:
+        """Names of the failed main-thread calls, one per call. A subagent call
+        reads Agent(<subagent_type>), the default agent general-purpose."""
+        failed = self.turn_failed_calls(session_id, since_ts)
+        if failed is None:
+            return None
+        names: list[str] = []
+        for call in failed:
+            if call.tool in ("Agent", "Task"):
+                kind = call.tool_input.get("subagent_type") if isinstance(call.tool_input, dict) else None
+                names.append(f"Agent({kind or 'general-purpose'})")
+            elif call.tool:
+                names.append(call.tool)
+        return tuple(names)
+
     def _turn_results(self, session_id: str, since_ts: float) -> list[_ToolResult] | None:
         """Every answered main-thread tool call at or after since_ts, in call
         order, with its input and flattened result text. One transcript read

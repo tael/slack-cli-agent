@@ -380,6 +380,7 @@ class RequestPipeline:
         turn_tool_usage: Callable[
             [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
         ] | None = None,
+        turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
         # (engine, session id, workdir, turn start epoch, origin channel, origin
         # ts) -> posts a troubleshoot-channel alert and runs the heal turn for
         # any tool the turn had blocked. None leaves the feature off. Runs in a
@@ -531,6 +532,7 @@ class RequestPipeline:
         self._turn_tools = turn_tools
         self._turn_subagents = turn_subagents
         self._turn_tool_usage = turn_tool_usage
+        self._turn_failed_tools = turn_failed_tools
         self._blocked_selfheal = blocked_selfheal
         self._command_fail_notify = command_fail_notify
         self._watch_eta_sec = watch_eta_sec
@@ -1174,6 +1176,9 @@ class RequestPipeline:
             usage_names = self._footer_tool_usage(response, turn.decision, turn.workdir, turn.start)
             if usage_names is not None:
                 extra["tools_used"], extra["tools_blocked"] = usage_names
+            failed_names = self._footer_failed_tools(response, turn.decision, turn.workdir, turn.start)
+            if failed_names:
+                extra["tools_failed"] = failed_names
             return publisher.apply_stats_footer(
                 text, shown_model, turn.rich, elapsed=self._request_total_sec(turn.ctx, turn.elapsed),
                 effort=turn.effort, usage=response.usage, **extra)
@@ -2076,6 +2081,21 @@ class RequestPipeline:
             return self._turn_tool_usage(response.engine or self._engine.name, session, workdir, start)
         except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
             log.warning("도구 사용 푸터 조회 실패 : %s", exc)
+            return None
+
+    def _footer_failed_tools(
+        self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
+    ) -> Sequence[str] | None:
+        """Names of tool calls whose result was an error; None when unknown."""
+        if self._turn_failed_tools is None:
+            return None
+        session = response.session_id or decision.session_id or ""
+        if not session:
+            return None
+        try:
+            return self._turn_failed_tools(response.engine or self._engine.name, session, workdir, start)
+        except Exception as exc:  # noqa: BLE001 - a footer must never drop the answer
+            log.warning("실패 도구 푸터 조회 실패 : %s", exc)
             return None
 
     def _footer_model(self, model: str, response: EngineResponse) -> str:

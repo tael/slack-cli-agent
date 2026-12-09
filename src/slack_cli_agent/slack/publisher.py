@@ -160,6 +160,7 @@ class MessagePublisher:
         subagents: Sequence[str] | None = None,
         tools_used: Sequence[str] | None = None,
         tools_blocked: Sequence[str] | None = None,
+        tools_failed: Sequence[str] | None = None,
     ) -> str:
         """Stats footer: elapsed time, main model and effort, tokens, cache hit rate, subagents used.
 
@@ -191,6 +192,8 @@ class MessagePublisher:
         if tools_used is not None:
             out += f"\n> 사용한 도구 : {_tool_counts(tools_used)}"
             out += f"\n> 블로킹된 도구 : {_tool_counts(tools_blocked or ())}"
+        if tools_failed:
+            out += f"\n> 실패한 도구 : {_tool_counts(tools_failed)}"
         return out
 
     def _rich_payload(self, part: str, *, split_note: bool) -> RichPayload:

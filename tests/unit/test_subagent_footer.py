@@ -91,6 +91,38 @@ def test_echoed_tool_lines_are_stripped() -> None:
     assert "사용한 도구" not in again and "블로킹된 도구" not in again
 
 
+def test_failed_tools_line_only_when_nonempty_and_stripped() -> None:
+    out = _footer(tools_used=["Bash"], tools_blocked=[], tools_failed=["Agent(web-fetch)", "Bash", "Bash"])
+    assert out.splitlines()[-1] == "> 실패한 도구 : Bash 2, Agent(web-fetch) 1"
+    assert "실패한 도구" not in _footer(tools_used=["Bash"], tools_blocked=[], tools_failed=[])
+    again = MessagePublisher.apply_stats_footer(
+        None, out, "m2", True, elapsed=1, effort=None, usage=USAGE)
+    assert "실패한 도구" not in again
+
+
+def test_reader_names_failed_tools_with_subagent_type(tmp_path: Path) -> None:
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    folder = tmp_path / ".claude" / "projects" / claude_project_slug(workdir)
+    folder.mkdir(parents=True)
+    rows = [
+        _line(201, "assistant", [
+            {"type": "tool_use", "id": "a", "name": "Agent", "input": {"subagent_type": "web-fetch"}},
+            {"type": "tool_use", "id": "b", "name": "WebFetch", "input": {}},
+            {"type": "tool_use", "id": "c", "name": "Read", "input": {}},
+        ]),
+        _line(202, "user", [
+            {"type": "tool_result", "tool_use_id": "a", "is_error": True, "content": "403 Forbidden"},
+            {"type": "tool_result", "tool_use_id": "b", "is_error": True, "content": "403"},
+            {"type": "tool_result", "tool_use_id": "c", "content": "ok"},
+        ]),
+    ]
+    (folder / "s1.jsonl").write_text("\n".join(rows))
+    reader = ClaudeTranscriptReader(workdir, home=tmp_path)
+    assert reader.turn_failed_tool_names("s1", 150) == ("Agent(web-fetch)", "WebFetch")
+    assert reader.turn_failed_tool_names("missing", 0) is None
+
+
 def test_reader_counts_main_thread_tools_and_blocks(tmp_path: Path) -> None:
     workdir = tmp_path / "work"
     workdir.mkdir()
