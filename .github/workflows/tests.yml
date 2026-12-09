@@ -45,16 +45,13 @@ jobs:
         run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
 
       - name: 린트
-        run: uv run --no-sync ruff check src tests tools
+        run: tools/checks.sh lint
 
       - name: 타입 검사
-        run: uv run --no-sync mypy src
+        run: tools/checks.sh type
 
       - name: 시험과 커버리지
-        run: >-
-          uv run --no-sync python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180
-          tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py
-          --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
+        run: tools/checks.sh test
 
       - name: 커버리지 요약
         if: always()
