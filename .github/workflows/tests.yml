@@ -20,7 +20,11 @@ jobs:
 # Production is macOS (launchd) (docs/02-PRD.md). The tests use plutil and the
 # /Users/Shared default work path as is, so they do not run on Linux runners.
     runs-on: macos-latest
-    timeout-minutes: 15
+# The budget covers the macOS runner queue wait as well. On 2026-12-09 the 3.11
+# job was cancelled at exactly 15 minutes twice (runs 48265433018, 48310583365)
+# with no runner assigned and no step started, while the 3.14 job of the same run
+# waited 5 to 10 minutes and then passed in 3 minutes. 30 leaves room for the wait.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

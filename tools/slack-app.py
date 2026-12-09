@@ -30,7 +30,8 @@ icon and update restore the bot user name at the end. When app settings change, 
 real_name with bot_user.display_name (English) and blanks display_name. A non-English name can only be set with
 users.profile.set (a bot token gets not_allowed_token_type), and a non-ASCII name in the manifest gives bad_username.
 Right after apps.icon.set the real name turns English and mention autocomplete falls back to English. The name to
-restore is display_information.name, and the user token is read from ~/.slack-app-config/<ws>.user.json, or from the slack entry (xoxc+xoxd) in ~/.mcp.json.
+restore is display_information.name, and the user token is read from
+~/.slack-app-config/<ws>.user.json, or from the slack entry (xoxc+xoxd) in ~/.mcp.json.
 restore-name runs only that step.
 """
 
