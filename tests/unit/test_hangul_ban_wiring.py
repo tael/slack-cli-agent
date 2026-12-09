@@ -15,6 +15,10 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+
+from prepush_checks import floor_python  # noqa: E402
+
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tests.yml"
 PRE_COMMIT = REPO_ROOT / ".beads" / "hooks" / "pre-commit"
 PRE_PUSH = REPO_ROOT / ".beads" / "hooks" / "pre-push"
@@ -88,9 +92,15 @@ def test_the_pre_push_hook_runs_the_push_gate() -> None:
     assert "prepush-tests.sh" in PRE_PUSH.read_text(encoding="utf-8")
 
 
-def test_the_push_gate_checks_the_merged_tree_and_the_floor_interpreter() -> None:
+def test_the_push_gate_checks_the_merged_tree() -> None:
     gate = (REPO_ROOT / "tools" / "prepush-tests.sh").read_text(encoding="utf-8")
-    assert "--conflicts" in gate and "--floor-python" in gate
+    assert "--conflicts" in gate
+
+
+def test_the_local_interpreter_is_pinned_to_the_supported_floor() -> None:
+    pinned = (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    floor = floor_python((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pinned == floor
 
 
 def _scratch_repo(tmp_path: Path) -> Path:
