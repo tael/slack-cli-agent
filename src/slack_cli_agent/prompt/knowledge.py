@@ -325,7 +325,46 @@ def _render(
 
 
 def _name_lines(paths: Sequence[Path]) -> str:
-    return "\n".join(f"- {path.stem.lstrip('_')} : {path}" for path in paths)
+    lines = []
+    for path in paths:
+        line = f"- {path.stem.lstrip('_')} : {path}"
+        heading = _heading(path)
+        if heading:
+            line += f" — {heading}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+#: Headings of files left out, keyed by path and mtime so an edited file is
+#: read again. `_within_budget` renders the omission list once per candidate
+#: document, so reading the file every time would be one open per pair.
+_HEADING_CACHE: dict[tuple[str, int], str] = {}
+
+
+def _heading(path: Path) -> str:
+    """The file's `# ` title, for a name that says what the file holds.
+
+    A slug alone ("지식저장") does not tell the model whether the file answers
+    the question in front of it, so a file left out for lack of room goes
+    unopened. Empty when the file has no heading or cannot be read: a name
+    without a title is still a usable pointer.
+    """
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return ""
+    cached = _HEADING_CACHE.get(key)
+    if cached is not None:
+        return cached
+    text = _read_or_none(path)
+    heading = ""
+    if text is not None:
+        for line in text.splitlines():
+            if line.startswith("# "):
+                heading = line[2:].strip()
+                break
+    _HEADING_CACHE[key] = heading
+    return heading
 
 
 def _within_budget(
