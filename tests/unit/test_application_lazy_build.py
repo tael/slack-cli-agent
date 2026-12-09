@@ -16,6 +16,8 @@ from slack_cli_agent.core.wiring import review as review_wiring
 from slack_cli_agent.core.wiring import watch as watch_wiring
 
 THREADS = 8
+BARRIER_TIMEOUT_SEC = 10.0
+JOIN_TIMEOUT_SEC = 20.0
 
 
 def _slow_counting(original: type, built: list[Any]) -> type:
@@ -28,8 +30,8 @@ def _slow_counting(original: type, built: list[Any]) -> type:
     return Slow
 
 
-def _call_together(call: Any) -> list[Any]:
-    barrier = threading.Barrier(THREADS)
+def _call_together(call: Any, *, barrier_timeout: float = BARRIER_TIMEOUT_SEC) -> list[Any]:
+    barrier = threading.Barrier(THREADS, timeout=barrier_timeout)
     results: list[Any] = [None] * THREADS
     errors: list[BaseException] = []
 
@@ -40,12 +42,14 @@ def _call_together(call: Any) -> list[Any]:
         except BaseException as exc:  # noqa: BLE001 - surfaced by the assertion below
             errors.append(exc)
 
-    threads = [threading.Thread(target=run, args=(i,)) for i in range(THREADS)]
+    threads = [threading.Thread(target=run, args=(i,), daemon=True) for i in range(THREADS)]
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join()
-    assert not errors
+        thread.join(JOIN_TIMEOUT_SEC)
+    stuck = [thread for thread in threads if thread.is_alive()]
+    assert not stuck, f"스레드 {len(stuck)}개가 {JOIN_TIMEOUT_SEC}초 안에 끝나지 않았다"
+    assert not errors, errors
     return results
 
 
@@ -95,3 +99,25 @@ def test_pipeline_is_assembled_only_once(app: Application, monkeypatch: pytest.M
     results = _call_together(app.pipeline)
     assert len(built) == 1
     assert all(result is results[0] for result in results)
+
+
+class _FirstThreadDiesBeforeTarget(threading.Thread):
+    started_count = 0
+
+    def run(self) -> None:
+        type(self).started_count += 1
+        if type(self).started_count == 1:
+            raise RuntimeError("thread died before reaching the barrier")
+        super().run()
+
+
+def test_a_thread_that_dies_before_the_barrier_fails_fast_instead_of_hanging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_FirstThreadDiesBeforeTarget, "started_count", 0)
+    monkeypatch.setattr(threading, "Thread", _FirstThreadDiesBeforeTarget)
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    started = time.monotonic()
+    with pytest.raises(AssertionError):
+        _call_together(lambda: None, barrier_timeout=0.5)
+    assert time.monotonic() - started < 10.0
