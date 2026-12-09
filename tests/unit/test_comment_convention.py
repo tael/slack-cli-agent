@@ -501,3 +501,10 @@ def test_a_heredoc_opened_with_no_space_is_still_data(tmp_path: Path) -> None:
     target = tmp_path / "nospace.sh"
     target.write_text("cat<<EOF > out.md\n# 제목\nEOF\n", encoding="utf-8")
     assert check_paths([target]) == []
+
+
+def test_a_yaml_plain_scalar_apostrophe_does_not_hide_the_comment(tmp_path: Path) -> None:
+    """In YAML a quote only quotes where a token starts, so "it's" opens nothing."""
+    target = tmp_path / "msg.yml"
+    target.write_text("msg: it's done # 끝났다고 알린다\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]

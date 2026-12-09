@@ -73,6 +73,9 @@ SEMICOLON_COMMENT_SUFFIXES = (".cfg", ".ini")
 # requiring a separator in front of the marker skips it.
 MARKER_ANYWHERE_SUFFIXES = (".toml",)
 
+# YAML, whose plain scalars are unquoted text that may contain an apostrophe.
+PLAIN_SCALAR_SUFFIXES = (".yml", ".yaml")
+
 # Shipped web assets. Their comment markers differ from "#", so they need their
 # own extractor; the rule they have to satisfy is the same one.
 BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".scss")
@@ -110,8 +113,18 @@ def normalize(text: str) -> str:
 MARKER_PRECEDERS = " \t;{}()&|"
 
 
+# Where a quoted span can start. YAML plain scalars carry apostrophes inside a
+# word ("it's done"), and reading one as an opener hides the comment after it.
+QUOTE_PRECEDERS = " \t[{(,:=>|-"
+
+
 def comment_after_marker(
-    line: str, markers: tuple[str, ...], quotes: str, *, needs_preceder: bool = True
+    line: str,
+    markers: tuple[str, ...],
+    quotes: str,
+    *,
+    needs_preceder: bool = True,
+    quote_starts_token: bool = False,
 ) -> str | None:
     """The comment on this line, or None. Skips a marker inside a quoted span.
 
@@ -132,7 +145,7 @@ def comment_after_marker(
                 opener = ""
             index += 1
             continue
-        if char in quotes:
+        if char in quotes and not (quote_starts_token and index > 0 and line[index - 1] not in QUOTE_PRECEDERS):
             opener = char
             index += 1
             continue
@@ -329,7 +342,13 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
         if whole_line_is_comment:
             text: str | None = line
         else:
-            text = comment_after_marker(line, markers, HASH_QUOTES, needs_preceder=needs_preceder)
+            text = comment_after_marker(
+                line,
+                markers,
+                HASH_QUOTES,
+                needs_preceder=needs_preceder,
+                quote_starts_token=path.suffix in PLAIN_SCALAR_SUFFIXES,
+            )
         if text is None:
             continue
         kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
