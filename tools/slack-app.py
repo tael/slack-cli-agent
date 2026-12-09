@@ -30,7 +30,7 @@ icon and update restore the bot user name at the end. When app settings change, 
 real_name with bot_user.display_name (English) and blanks display_name. A non-English name can only be set with
 users.profile.set (a bot token gets not_allowed_token_type), and a non-ASCII name in the manifest gives bad_username.
 Right after apps.icon.set the real name turns English and mention autocomplete falls back to English. The name to
-restore is display_information.name, and the user token is read from the slack entry (xoxc+xoxd) in ~/.mcp.json.
+restore is display_information.name, and the user token is read from ~/.slack-app-config/<ws>.user.json, or from the slack entry (xoxc+xoxd) in ~/.mcp.json.
 restore-name runs only that step.
 """
 
@@ -182,7 +182,13 @@ def needs_name_restore(member: dict, name: str) -> bool:
     return bool(name) and (profile.get("real_name") != name or profile.get("display_name") != name)
 
 
-def _user_session() -> tuple[str, str]:
+def _user_session(ws: str = "") -> tuple[str, str]:
+    """User session (xoxc+xoxd) for the workspace. ~/.mcp.json only holds one workspace, so a per-workspace
+    file takes precedence: ~/.slack-app-config/<ws>.user.json with keys xoxc and xoxd."""
+    per_ws = BASE / f"{ws}.user.json"
+    if ws and per_ws.exists():
+        saved = json.loads(per_ws.read_text())
+        return saved["xoxc"], saved["xoxd"]
     env = json.loads((Path.home() / ".mcp.json").read_text())["mcpServers"]["slack"]["env"]
     return env["SLACK_MCP_XOXC_TOKEN"], env["SLACK_MCP_XOXD_TOKEN"]
 
@@ -198,7 +204,7 @@ def _user_call(method: str, data: dict[str, str], session: tuple[str, str]) -> d
         return json.loads(res.read().decode())
 
 
-def restore_bot_name(app_id: str, token: str) -> str:
+def restore_bot_name(app_id: str, token: str, ws: str = "") -> str:
     """After an app settings change, restore the bot user real name and display name to the app name (non-English)."""
     exported = _post("apps.manifest.export", {"app_id": app_id}, token)
     if not exported.get("ok"):
@@ -206,7 +212,7 @@ def restore_bot_name(app_id: str, token: str) -> str:
     name = str((exported["manifest"].get("display_information") or {}).get("name", ""))
     if not name or name.isascii():
         return "이름 복구 대상 아님: 앱 이름이 영문"
-    session = _user_session()
+    session = _user_session(ws)
     cursor, member = "", None
     while member is None:
         page = _user_call("users.list", {"limit": "500", "cursor": cursor}, session)
@@ -279,10 +285,10 @@ def main(argv: list[str]) -> None:
         if not out.get("ok"):
             _fail(out)
         print("아이콘을 올렸다")
-        print(restore_bot_name(argv[3], token))
+        print(restore_bot_name(argv[3], token, ws))
         return
     if cmd == "restore-name":
-        print(restore_bot_name(argv[3], token))
+        print(restore_bot_name(argv[3], token, ws))
         return
     if cmd == "diff":
         out = _post("apps.manifest.export", {"app_id": argv[3]}, token)
@@ -300,7 +306,7 @@ def main(argv: list[str]) -> None:
         if not out.get("ok"):
             _fail(out)
         print("갱신했다")
-        print(restore_bot_name(argv[3], token))
+        print(restore_bot_name(argv[3], token, ws))
         # Confirm the applied result here. A successful update only means the request was accepted; Slack returns ok
         # even when it drops some keys.
         diffs = ManifestDiff().differences(
