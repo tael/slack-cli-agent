@@ -434,25 +434,34 @@ class ApplySupervisor:
             return "적용 커밋 확인 불가 : 기동 기록 경로 없음"
         return f"적용 커밋 : {expected[:7]}" + (" (작업 트리 변경 있음)" if changed else "")
 
-    def _dev_branch_warning(self, booted: str) -> str:
-        """One line when the commit that came up is not what the development
-        checkout has committed. The deploy target record only exists once a
-        deploy has run, so an install checkout left behind from the start is
-        caught by this comparison and not by that one."""
+    def _trunk_warning(self, booted: str) -> str:
+        """One line when the commit that came up is not what the trunk has.
+
+        main is the only branch a deploy takes, so what it points at is the
+        code meant to be serving. The deploy target record only exists once a
+        deploy has run; an install checkout left behind from the start is
+        caught here and not by that one.
+        """
         if self._dev_git is None or not booted:
             return ""
-        branch = self._dev_git(["rev-parse", "--abbrev-ref", "HEAD"]) or ""
-        head = self._dev_git(["rev-parse", "HEAD"]) or ""
-        if not head and branch and branch != "HEAD":
-            head = self._dev_git(["rev-parse", f"origin/{branch}"]) or ""
+        basis = "main"
+        head = self._dev_git(["rev-parse", "main"]) or ""
         if not head:
-            log.info("개발 체크아웃을 읽지 못해 브랜치 비교를 건너뛴다 : %s", self._dev_dir)
+            basis = "origin/main"
+            head = self._dev_git(["rev-parse", "origin/main"]) or ""
+            if head:
+                log.info(
+                    "main 을 읽지 못해 마지막으로 받아 둔 origin/main 으로 비교한다 : %s",
+                    self._dev_dir,
+                )
+        if not head:
+            log.info("개발 체크아웃을 읽지 못해 main 비교를 건너뛴다 : %s", self._dev_dir)
             return ""
         if head == booted:
             return ""
         return (
-            f"경고 : 개발 브랜치 {branch} HEAD {head[:7]} 와 다른 커밋"
-            f" {booted[:7]} 이 떴습니다. scripts/deploy.sh 로 배포하세요"
+            f"경고 : {basis} {head[:7]} 와 다른 커밋 {booted[:7]} 이 떴습니다."
+            " scripts/deploy.sh 로 배포하세요"
         )
 
     def _target_warning(self, booted: str) -> str:
@@ -495,7 +504,7 @@ class ApplySupervisor:
                 self._applied = self._commit_line(self._expected_head, expected_dirty)
                 for warning in (
                     self._target_warning(self._expected_head),
-                    self._dev_branch_warning(self._expected_head),
+                    self._trunk_warning(self._expected_head),
                 ):
                     if warning:
                         self._warnings.append(warning)

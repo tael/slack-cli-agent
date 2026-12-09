@@ -647,46 +647,45 @@ def test_warning_is_cleared_between_passes(tmp_path: Path) -> None:
     assert "배포 대상" not in env.dm[1]
 
 
-def _dev_git(head: str, branch: str = "chore/x", origin: str = "") -> object:
+def _dev_git(main: str, origin: str = "") -> object:
     def git(args: list[str]) -> str | None:
-        if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
-            return branch
-        if args == ["rev-parse", "HEAD"]:
-            return head
-        if args == ["rev-parse", f"origin/{branch}"]:
+        if args == ["rev-parse", "main"]:
+            return main
+        if args == ["rev-parse", "origin/main"]:
             return origin
         return ""
 
     return git
 
 
-def test_dev_branch_ahead_of_the_booted_commit_warns(tmp_path: Path, caplog) -> None:
+def test_trunk_ahead_of_the_booted_commit_warns(tmp_path: Path, caplog) -> None:
     env = thread_env(tmp_path)
     env.marker(age=20)
     with caplog.at_level("WARNING"):
-        supervisor = env.thread_supervisor(dev_git=_dev_git(HEAD_B))
-        assert supervisor.tick() == "restarted"
+        assert env.thread_supervisor(dev_git=_dev_git(HEAD_B)).tick() == "restarted"
     for text in (env.dm[0], env.thread[0][2]):
         assert "적용 커밋 : aaaaaaa" in text
         assert (
-            "경고 : 개발 브랜치 chore/x HEAD bbbbbbb 와 다른 커밋 aaaaaaa 이 떴습니다."
+            "경고 : main bbbbbbb 와 다른 커밋 aaaaaaa 이 떴습니다."
             " scripts/deploy.sh 로 배포하세요"
         ) in text
-    assert "개발 브랜치 chore/x HEAD bbbbbbb" in caplog.text
+    assert "경고 : main bbbbbbb" in caplog.text
 
 
-def test_dev_branch_at_the_booted_commit_is_quiet(tmp_path: Path) -> None:
+def test_trunk_at_the_booted_commit_is_quiet(tmp_path: Path) -> None:
     env = thread_env(tmp_path)
     env.marker(age=20)
     assert env.thread_supervisor(dev_git=_dev_git(HEAD_A)).tick() == "restarted"
-    assert "개발 브랜치" not in env.dm[0]
+    assert "경고" not in env.dm[0]
 
 
-def test_unreadable_dev_head_falls_back_to_the_remote_branch(tmp_path: Path) -> None:
+def test_unreadable_main_falls_back_to_the_fetched_remote_trunk(tmp_path: Path, caplog) -> None:
     env = thread_env(tmp_path)
     env.marker(age=20)
-    env.thread_supervisor(dev_git=_dev_git("", origin=HEAD_B)).tick()
-    assert "경고 : 개발 브랜치 chore/x HEAD bbbbbbb" in env.dm[0]
+    with caplog.at_level("INFO"):
+        env.thread_supervisor(dev_git=_dev_git("", origin=HEAD_B)).tick()
+    assert "경고 : origin/main bbbbbbb 와 다른 커밋 aaaaaaa" in env.dm[0]
+    assert "마지막으로 받아 둔 origin/main 으로 비교한다" in caplog.text
 
 
 def test_dev_checkout_that_cannot_be_read_warns_about_nothing(tmp_path: Path, caplog) -> None:
@@ -694,21 +693,21 @@ def test_dev_checkout_that_cannot_be_read_warns_about_nothing(tmp_path: Path, ca
     env.marker(age=20)
     with caplog.at_level("INFO"):
         env.thread_supervisor(dev_git=lambda args: None).tick()
-    assert "개발 브랜치" not in env.dm[0]
-    assert "개발 체크아웃을 읽지 못해 브랜치 비교를 건너뛴다" in caplog.text
+    assert "경고" not in env.dm[0]
+    assert "개발 체크아웃을 읽지 못해 main 비교를 건너뛴다" in caplog.text
 
 
 def test_no_dev_checkout_configured_leaves_the_message_as_it_was(tmp_path: Path) -> None:
     env = thread_env(tmp_path)
     env.marker(age=20)
     env.thread_supervisor().tick()
-    assert "개발 브랜치" not in env.dm[0]
+    assert "경고" not in env.dm[0]
 
 
 def test_both_warnings_can_appear_on_one_report(tmp_path: Path) -> None:
     env = thread_env(tmp_path)
-    target = _write_target(tmp_path, HEAD_B, source="origin/chore/x")
+    target = _write_target(tmp_path, HEAD_B, source="origin/main")
     env.marker(age=20)
     env.thread_supervisor(deploy_target_path=target, dev_git=_dev_git(HEAD_B)).tick()
     assert "경고 : 배포 대상 bbbbbbb" in env.dm[0]
-    assert "경고 : 개발 브랜치 chore/x HEAD bbbbbbb" in env.dm[0]
+    assert "경고 : main bbbbbbb 와 다른 커밋 aaaaaaa" in env.dm[0]

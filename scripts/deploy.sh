@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a development commit into service and carries the restart through.
 #
-#     scripts/deploy.sh              # deploy the current dev branch HEAD
+#     scripts/deploy.sh              # deploy the development checkout's main
 #     scripts/deploy.sh --to <sha>   # deploy that commit (rollback)
 #
 # The ops checkout is the tree the bot's virtualenv points at as an editable
@@ -33,7 +33,7 @@ die() { say "실패 : $step 단계에서 멈췄다 - $*"; exit 1; }
 
 usage() {
   cat <<'TXT'
-scripts/deploy.sh              개발 브랜치 HEAD 를 운영에 배포한다
+scripts/deploy.sh              개발 체크아웃 main 의 HEAD 를 운영에 배포한다
 scripts/deploy.sh --to <sha>   그 커밋으로 배포한다 (롤백)
 TXT
 }
@@ -73,7 +73,9 @@ if [ -n "$target_arg" ]; then
     || ops rev-parse --verify --quiet "$target_arg^{commit}")" \
     || die "그런 커밋이 두 체크아웃에 다 없다 : $target_arg"
 else
-  target="$(dev rev-parse --verify HEAD)" || die "개발 HEAD 를 읽지 못했다"
+  # main is the trunk, and the only branch the ops checkout takes.
+  [ "$branch" = "main" ] || die "개발 트리가 main 이 아니다 : $branch. main 으로 switch 한 뒤 다시 돈다"
+  target="$(dev rev-parse --verify main)" || die "개발 main 을 읽지 못했다"
 fi
 dirty="$(dev status --porcelain --untracked-files=no)" || die "개발 트리 상태를 읽지 못했다"
 [ -z "$dirty" ] || {
@@ -90,11 +92,18 @@ ops_dirty="$(ops status --porcelain --untracked-files=no)" || die "운영 트리
 say "    대상 $(git -C "$DEV_DIR" rev-parse --short "$target" 2>/dev/null \
   || ops rev-parse --short "$target") / 개발 $branch / 운영 $ops_branch $(ops rev-parse --short HEAD)"
 
-begin "개발 브랜치 푸시"
-if [ "$target" = "$(dev rev-parse --verify HEAD)" ] && [ "$branch" != "HEAD" ]; then
-  dev push origin "$branch" || die "개발 브랜치 푸시가 실패했다 : $branch"
+begin "main 푸시"
+if [ -z "$target_arg" ]; then
+  dev push origin main || die "main 푸시가 실패했다"
+  # A commit that is not on origin/main is not deployable: the ops checkout
+  # takes the trunk, and nothing else has been reviewed as the trunk.
+  dev merge-base --is-ancestor "$target" origin/main \
+    || die "대상이 origin/main 의 조상이 아니다 : ${target:0:7}"
+  say "    origin/main : $(dev rev-parse --short origin/main)"
 else
-  say "    건너뜀 - 대상이 개발 브랜치 HEAD 가 아니다 (롤백 배포)"
+  # A rollback target lives in a tag or the ops checkout, not necessarily on
+  # the trunk, so the trunk check is left to the no-argument path.
+  say "    건너뜀 - 롤백 배포 (대상 ${target:0:7})"
 fi
 
 begin "운영 체크아웃 이동"
@@ -138,7 +147,7 @@ else
 fi
 
 begin "재기동 요청"
-printf '{"head": "%s", "source": "%s"}\n' "$target" "origin/$branch" \
+printf '{"head": "%s", "source": "%s"}\n' "$target" "origin/main" \
   > "$STATE_DIR/deploy-target.json" || die "배포 대상 기록을 쓰지 못했다"
 before=()
 for role in "${ROLES[@]}"; do
@@ -181,4 +190,4 @@ ops push --force-with-lease origin "HEAD:refs/heads/deploy" \
   || die "origin/deploy 푸시가 실패했다. 운영은 이미 대상 커밋으로 돌고 있다"
 ops branch --set-upstream-to=origin/deploy "$ops_branch" >/dev/null 2>&1 || true
 
-say "배포 완료 : ${target:0:7} ($branch) - 운영 $(ops rev-parse --short HEAD), origin/deploy 일치"
+say "배포 완료 : ${target:0:7} (main) - 운영 $(ops rev-parse --short HEAD), origin/deploy 일치"
