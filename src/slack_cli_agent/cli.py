@@ -30,6 +30,15 @@ from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
 from .core.source_state import installed_commit, record_boot_commit
 from .preflight.suite import PreflightSuite
+from .release_install import (
+    DEFAULT_REPO,
+    Installer,
+    PipInstaller,
+    ReleaseSwitcher,
+    discover_targets,
+    fetch_release,
+    resolve_commit_prefix,
+)
 from .reliability.gitcheckout import git_in, head_and_dirty, install_root
 from .reliability.pidfile import PidFile
 from .slack.credentials import (
@@ -1097,6 +1106,73 @@ class SimCommand(ProfileAwareCommand):
         return 1 if result.timed_out else 0
 
 
+class ReleaseCommand(CliCommand):
+    """Switches bots to a released wheel, or back to an earlier release directory."""
+
+    name: ClassVar[str] = "release"
+    help: ClassVar[str] = "릴리스 wheel 을 봇별 불변 디렉터리에 설치하고 current 를 바꿔 재기동한다"
+
+    def __init__(
+        self,
+        installer: Installer | None = None,
+        kickstart: Callable[[str], bool] | None = None,
+        fetch: Callable[[str, str, Path], tuple[Path, Path]] | None = None,
+    ) -> None:
+        self._installer = installer
+        self._kickstart = kickstart
+        self._fetch = fetch
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        parser.description = (
+            "재기동은 진행 중인 턴을 끊는다. 턴 안에서 부르면 재기동이 이 명령까지 죽이므로 "
+            "nohup 으로 떼어 돌리고 로그를 본다. 성공은 <역할>.boot.json 의 head 가 대상과 같을 때만이다."
+        )
+        group = parser.add_mutually_exclusive_group(required=True)
+        group.add_argument("--to", help="배포할 커밋(12자리 이상)이나 build-<커밋> 태그")
+        group.add_argument(
+            "--rollback", metavar="릴리스", help="current 를 되돌릴 릴리스 디렉터리 이름(releases/ 아래)"
+        )
+        parser.add_argument("--profile", action="append", default=None, help="대상 봇. 여러 번 줄 수 있다")
+        parser.add_argument("--all", action="store_true", help="launchd 에 올라 있는 프로필의 봇 전부")
+        parser.add_argument("--profile-dir", action="append", default=None, help="프로필 파일을 찾을 디렉터리")
+        parser.add_argument("--repo", default=DEFAULT_REPO, help="릴리스를 받을 GitHub 저장소")
+        parser.add_argument("--wheel", default=None, help="내려받지 않고 쓸 wheel 파일")
+        parser.add_argument("--constraints", default=None, help="내려받지 않고 쓸 constraints 파일")
+        parser.add_argument(
+            "--confirm-timeout", type=float, default=900.0,
+            help="기동 확인을 기다릴 초. 워커가 일을 마치고 내려가므로 길다",
+        )
+
+    def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
+        import tempfile
+
+        if not args.profile and not args.all:
+            print("오류 : 대상 봇을 --profile <이름> 으로 주거나 --all 을 준다", file=stdout)
+            return 2
+        if bool(args.wheel) != bool(args.constraints):
+            print("오류 : --wheel 과 --constraints 는 함께 준다", file=stdout)
+            return 2
+        bots = discover_targets(_search_dirs(args.profile_dir), None if args.all else args.profile)
+        if not bots:
+            print("오류 : launchd 에 올라 있는 봇이 없다", file=stdout)
+            return 2
+        switcher = ReleaseSwitcher(
+            installer=self._installer or PipInstaller(),
+            kickstart=self._kickstart or _kickstart,
+            out=stdout,
+            confirm_timeout_sec=args.confirm_timeout,
+        )
+        if args.rollback:
+            return 0 if switcher.rollback(bots, args.rollback) else 1
+        prefix = resolve_commit_prefix(args.to)
+        with tempfile.TemporaryDirectory(prefix="sca-release-") as scratch:
+            if args.wheel and args.constraints:
+                wheel, constraints = Path(args.wheel), Path(args.constraints)
+            else:
+                wheel, constraints = (self._fetch or fetch_release)(args.repo, prefix, Path(scratch))
+            return 0 if switcher.switch(bots, prefix, wheel, constraints) else 1
+
+
 def _log_to_file(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     root = logging.getLogger()
@@ -1123,6 +1199,7 @@ DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     WebCommand(),
     SuperviseCommand(),
     SimCommand(),
+    ReleaseCommand(),
 )
 
 
