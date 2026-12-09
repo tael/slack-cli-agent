@@ -2,7 +2,8 @@ name: tests
 
 # Runs lint, type check and tests on PRs and pushes to main. Scope is everything that
 # runs without login or billing; only tests/real_cli, which calls the real engine
-# CLIs, is excluded.
+# CLIs, is excluded. Lint and tests are independent jobs on purpose: a job that
+# needs a failed one is skipped, and a skipped required check counts as passed.
 on:
   pull_request:
   push:
@@ -11,11 +12,33 @@ on:
 permissions:
   contents: read
 
+# Only a superseded pull request run is cancelled. Every main push keeps its own
+# group so the verdict on a merge commit is never discarded.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: 의존성 설치 (uv.lock 고정)
+        run: uv sync --locked --extra dev --python 3.11
+
+      - name: 린트
+        run: tools/checks.sh lint
+
+      - name: 타입 검사
+        run: tools/checks.sh type
+
   unit:
 # Production is macOS (launchd) (docs/02-PRD.md). The tests use plutil and the
 # /Users/Shared default work path as is, so they do not run on Linux runners.
@@ -44,17 +67,8 @@ jobs:
       - name: 의존성 설치 (uv.lock 고정)
         run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
 
-      - name: 린트
-        run: uv run --no-sync ruff check src tests tools
-
-      - name: 타입 검사
-        run: uv run --no-sync mypy src
-
       - name: 시험과 커버리지
-        run: >-
-          uv run --no-sync python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180
-          tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py
-          --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
+        run: tools/checks.sh test
 
       - name: 커버리지 요약
         if: always()

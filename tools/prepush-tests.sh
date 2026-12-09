@@ -7,12 +7,10 @@
 # drops untracked and ignored files, so the same failures show up here,
 # before the push. Skip once with SKIP_PREPUSH_TESTS=1.
 #
-# Two more axes CI judges on that a local run never reaches:
-#   - the tree merged with the base branch. A conflicting pull request gets no
-#     workflow run at all, so it reports no checks rather than a failure.
-#   - the oldest supported interpreter. The local venv is one version; the
-#     matrix is the floor and the newest, and a 3.12-only name passes here and
-#     fails there.
+# One more axis CI judges on that a local run never reaches: the tree merged
+# with the base branch. A conflicting pull request gets no workflow run at all,
+# so it reports no checks rather than a failure. The local venv is pinned to the
+# oldest supported interpreter by .python-version, so no second run is needed.
 set -euo pipefail
 
 if [ "${SKIP_PREPUSH_TESTS:-}" = "1" ]; then
@@ -63,12 +61,5 @@ echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-pars
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 cd "$tmp"
-"$python" -m pytest -q tests/unit -p no:cacheprovider
-
-floor=$("$python" "$repo/tools/prepush_checks.py" --repo "$repo" --floor-python)
-if ! command -v uv >/dev/null 2>&1; then
-  echo >&2 "prepush-tests: uv 가 없어 하한 판 $floor 검사를 건너뛴다"
-  exit 0
-fi
-echo >&2 "prepush-tests: unit tests on the oldest supported interpreter ($floor)"
-uv run --python "$floor" --extra dev python -m pytest -q tests/unit -p no:cacheprovider
+# The export has no venv of its own; point uv at the one that has the dependencies.
+UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" test tests/unit
