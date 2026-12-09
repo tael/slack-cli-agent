@@ -25,33 +25,43 @@ class TestParallelNudge:
             records += [assistant_row(f"m{i}", ("Read", {"file_path": f"/f{i}"})), tool_result_row()]
         return records
 
-    def test_notifies_when_single_lookups_continue_three_times(self, tmp_path: Path) -> None:
-        result, proc = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, self._single_reads(3)))
+    def test_notifies_from_the_first_single_lookup(self, tmp_path: Path) -> None:
+        result, proc = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, self._single_reads(1)))
         assert proc.returncode == 0
         assert result is not None
         out = result["hookSpecificOutput"]
         assert out["hookEventName"] == "PostToolUse"
-        assert "3번" in out["additionalContext"]
+        assert out["additionalContext"] == parallel_nudge.MESSAGE
         assert "permissionDecision" not in out
 
-    def test_twice_is_quiet(self, tmp_path: Path) -> None:
-        result, proc = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, self._single_reads(2)))
+    def test_a_run_of_single_lookups_keeps_notifying(self, tmp_path: Path) -> None:
+        result, proc = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, self._single_reads(3)))
         assert proc.returncode == 0
+        assert result is not None
+        assert result["hookSpecificOutput"]["additionalContext"] == parallel_nudge.MESSAGE
+
+    def test_quiet_right_after_a_response_that_called_two_tools(self, tmp_path: Path) -> None:
+        records = [
+            *self._single_reads(2),
+            assistant_row("mb", ("Read", {"file_path": "/a"}), ("Grep", {"pattern": "x"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
         assert result is None
 
-    def test_when_a_bundled_call_response_intervenes_it_counts_again(self, tmp_path: Path) -> None:
+    def test_counts_again_after_a_batched_response(self, tmp_path: Path) -> None:
         records = [
             *self._single_reads(2),
             assistant_row("mb", ("Read", {"file_path": "/a"}), ("Grep", {"pattern": "x"})), tool_result_row(),
             assistant_row("mc", ("Glob", {"pattern": "*"})), tool_result_row(),
         ]
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
-        assert result is None
+        assert result is not None
 
     def test_discards_counted_ones_when_new_request_comes(self, tmp_path: Path) -> None:
         records = [
             *self._single_reads(2), human_row("다음 일"),
             assistant_row("n1", ("Read", {"file_path": "/x"})), tool_result_row(),
+            assistant_row("n2", ("Read", {"file_path": "/y"}), ("Grep", {"pattern": "z"})), tool_result_row(),
         ]
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
         assert result is None
@@ -117,6 +127,42 @@ class TestParallelNudge:
             assert parallel_nudge.is_read("Bash", {"command": command}) is False, command
         for command in ("pip show foo", "pip list | head", "uv pip list", "rg pytest src"):
             assert parallel_nudge.is_read("Bash", {"command": command}) is True, command
+
+    def test_logs_one_line_per_reminder_with_the_next_response_width(self, tmp_path: Path) -> None:
+        state = tmp_path / "state"
+        env = {"SCA_STATE_DIR": str(state)}
+        first = [
+            human_row("[이 대화의 좌표 : channel=C0CJP5WM64Q thread_ts=1.1] 조사해 줘"),
+            assistant_row("m0", ("Read", {"file_path": "/f0"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, first), env)
+        assert result is not None
+        log = state / parallel_nudge.NUDGE_LOG_FILE
+        assert (state / parallel_nudge.NUDGE_PENDING_FILE).exists()
+        assert not log.exists()  # held back until the next response is countable
+
+        batched = [
+            *first,
+            assistant_row("m1", ("Read", {"file_path": "/a"}), ("Grep", {"pattern": "x"})), tool_result_row(),
+        ]
+        run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, batched), env)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 1
+        record = json.loads(lines[0])
+        assert record["channel"] == "C0CJP5WM64Q"
+        assert record["trigger_tool"] == "Read"
+        assert "/f0" in record["trigger_input"]
+        assert record["next_uses"] == 2
+        assert record["run"] == 1
+        assert record["time"]
+        assert not (state / parallel_nudge.NUDGE_PENDING_FILE).exists()
+
+    def test_without_a_state_dir_it_still_notifies(self, tmp_path: Path) -> None:
+        result, proc = run_hook(
+            parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, self._single_reads(1)), {"SCA_STATE_DIR": ""},
+        )
+        assert proc.returncode == 0
+        assert result is not None
 
     def test_does_not_fail_even_without_a_transcript(self, tmp_path: Path) -> None:
         result, proc = run_hook(
