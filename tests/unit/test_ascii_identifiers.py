@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -78,6 +80,7 @@ def test_korean_match_capture_is_counted(tmp_path: Path) -> None:
     assert count_file(target) == 1
 
 
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 695 type parameters do not parse before 3.12")
 def test_korean_type_parameter_is_counted(tmp_path: Path) -> None:
     target = tmp_path / "korean_typevar.py"
     target.write_text("def f[타입](a: 타입) -> 타입:\n    return a\n", encoding="utf-8")

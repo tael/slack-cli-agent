@@ -35,6 +35,12 @@ def iter_python_files(targets: Iterable[Path]) -> Iterator[Path]:
             yield path
 
 
+# PEP 695 type-parameter nodes only exist on 3.12+, and the checker runs on 3.11.
+TYPE_PARAM_NODES: tuple[type[ast.AST], ...] = tuple(
+    node for node in (getattr(ast, name, None) for name in ("TypeVar", "ParamSpec", "TypeVarTuple")) if node is not None
+)
+
+
 def _names(tree: ast.AST) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
@@ -62,7 +68,7 @@ def _names(tree: ast.AST) -> Iterator[str]:
             yield node.name
         elif isinstance(node, ast.MatchMapping) and node.rest is not None:
             yield node.rest
-        elif isinstance(node, (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple)):
+        elif TYPE_PARAM_NODES and isinstance(node, TYPE_PARAM_NODES):
             yield node.name
 
 
