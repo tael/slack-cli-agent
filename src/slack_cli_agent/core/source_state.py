@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from ..build_stamp import STAMP_FILE
+
 log = logging.getLogger(__name__)
 
 _boot_commit: str | None = None
@@ -74,14 +76,43 @@ def head_commit(root: Path) -> str:
         return ""
 
 
-def package_source_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+def package_dir() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def stamped_commit(pkg_dir: Path) -> str:
+    """The commit written into the package at build time, or "" when unstamped."""
+    try:
+        return (pkg_dir / STAMP_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def installed_commit(pkg_dir: Path | None = None) -> str:
+    """The commit the installed code came from: the build stamp, else the source checkout's HEAD.
+
+    A package that is neither stamped nor at <checkout>/src/<name> claims
+    nothing, so a venv inside an unrelated repository is never mistaken for it.
+    """
+    pkg = pkg_dir if pkg_dir is not None else package_dir()
+    stamped = stamped_commit(pkg)
+    if stamped:
+        return stamped
+    if pkg.parent.name == "src":
+        return head_commit(pkg.parent.parent)
+    return ""
+
+
+def code_root(pkg_dir: Path | None = None) -> Path:
+    """Where the code a reviewer may read lives: the checkout for a source install, else the package."""
+    pkg = pkg_dir if pkg_dir is not None else package_dir()
+    return pkg.parent.parent if pkg.parent.name == "src" else pkg
 
 
 def record_boot_commit(root: Path | None = None) -> str:
     """Pins the commit the loaded code came from, for later comparison."""
     global _boot_commit
-    _boot_commit = head_commit(root if root is not None else package_source_root())
+    _boot_commit = head_commit(root) if root is not None else installed_commit()
     return _boot_commit
 
 
@@ -102,5 +133,5 @@ def changed_since_boot(root: Path | None = None) -> bool:
     """
     if not _boot_commit:
         return False
-    current = head_commit(root if root is not None else package_source_root())
+    current = head_commit(root) if root is not None else installed_commit()
     return bool(current) and current != _boot_commit

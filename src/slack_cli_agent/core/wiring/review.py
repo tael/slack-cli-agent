@@ -35,6 +35,7 @@ from ...slack.review_ports import (
 from ..channel_kind import is_direct_message_channel
 from ..periodic import PeriodicRunner
 from ..pipeline import _domain_applies, turn_reach
+from ..source_state import code_root
 
 if TYPE_CHECKING:
     from ..application import Application
@@ -43,7 +44,7 @@ log = logging.getLogger(__name__)
 
 #: Source repo root of this package, handed to postmortem and trace turns as the code
 #: location they may read.
-CODE_ROOT = Path(__file__).resolve().parents[4]
+CODE_ROOT = code_root()
 
 
 class ReviewWiring:
