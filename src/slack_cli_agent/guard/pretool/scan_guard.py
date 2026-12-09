@@ -53,9 +53,9 @@ LIB_SAFE = ("LaunchAgents", "Logs", "Caches", "Preferences", "Python", "pnpm", "
 # Downloads is left out -- it is not one of the directories macOS gates.
 TCC_HOME_DIRS = ("Desktop", "Documents", "Pictures", "Movies", "Music", ".Trash")
 
-# Directories commands may open directly (ls, cat, brctl, ...). Recursive
-# scans rooted here are still judged by risk().
-DIRECT_OPEN_ALLOWED = (
+# Paths macOS does not gate for this bot, so neither a direct open nor a
+# recursive scan rooted here can pop a dialog.
+TCC_EXEMPT_PATHS = (
     f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael",
 )
 
@@ -77,8 +77,8 @@ def norm(path: str) -> str:
 def protected(path: str) -> bool:
     """True when any command opening this path directly can pop a dialog."""
     p = norm(path)
-    for allowed in DIRECT_OPEN_ALLOWED:
-        if p == allowed or p.startswith(allowed + "/"):
+    for exempt in TCC_EXEMPT_PATHS:
+        if p == exempt or p.startswith(exempt + "/"):
             return False
     for d in TCC_HOME_DIRS:
         if p == f"{HOME}/{d}" or p.startswith(f"{HOME}/{d}/"):
@@ -90,6 +90,9 @@ def protected(path: str) -> bool:
 def risk(path: str) -> tuple[str, int] | None:
     """(kind, allowed maxdepth) when `path` is a risky scan root, else None."""
     p = norm(path)
+    for exempt in TCC_EXEMPT_PATHS:
+        if p == exempt or p.startswith(exempt + "/"):
+            return None
     for d in TCC_HOME_DIRS:
         if p == f"{HOME}/{d}" or p.startswith(f"{HOME}/{d}/"):
             return ("library", -1)

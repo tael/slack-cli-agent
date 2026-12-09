@@ -173,3 +173,23 @@ def test_relative_path_resolves_only_dot_form_relative_to_cd() -> None:
     assert scan_guard.check_segment("grep -rn x ../..", "/a/b") is not None
     assert scan_guard.check_segment("grep -rn Library src", scan_guard.HOME) is None
     assert scan_guard.check_segment("grep -rn x .", None) is None
+
+
+VAULT = f"{scan_guard.HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael"
+
+
+def test_vault_recursive_scan_is_not_a_risky_root() -> None:
+    """The vault is exempt from TCC, so a scan rooted inside it needs no dialog."""
+    assert scan_guard.risk(VAULT) is None
+    assert scan_guard.risk(f"{VAULT}/Topics") is None
+
+
+def test_vault_recursive_find_passes_through() -> None:
+    result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"find '{VAULT}' -name '*.md'"))
+    assert result is None
+
+
+def test_other_mobile_documents_subtree_is_still_denied() -> None:
+    """Exemption covers the vault only; the rest of Mobile Documents stays protected."""
+    other = f"{scan_guard.HOME}/Library/Mobile Documents/com~apple~CloudDocs"
+    assert scan_guard.risk(other) == ("library", -1)
