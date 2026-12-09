@@ -18,7 +18,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 DEFAULT_ROOTS = ("src", "tests", "tools")
 
-# Config and hook files outside those roots that also carry "#" comments.
 DEFAULT_EXTRA_TARGETS = (".gitignore", "pyproject.toml", ".github/workflows", ".beads/hooks")
 
 SKIP_DIRS = frozenset({"__pycache__", ".git", ".venv", "node_modules"})
@@ -28,8 +27,7 @@ PATTERNS: dict[str, re.Pattern[str]] = {
     # dotted one is a version ("tzdata 2024.1.15").
     "date": re.compile(r"20\d\d-\d{1,2}-\d{1,2}|\b\d{1,2}월 ?\d{1,2}일"),
     # Only the Korean forms. A bare "HH:MM" is a slice ("text[0:40]"), a ratio
-    # ("16:10") or a reported position ("file.py:12:34") far more often than it is
-    # a clock, and a comment carrying a clock time is rare enough to catch by eye.
+    # ("16:10") or a reported position ("file.py:12:34") far more often than a clock.
     "time": re.compile(r"오전 ?\d|오후 ?\d"),
     # A beads id is short, so "sca-knowledge" and "sca-figurative" are names rather
     # than ids -- both are real strings in src. The review form has to be
@@ -57,7 +55,6 @@ PATTERNS: dict[str, re.Pattern[str]] = {
 
 EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
 
-# Files outside .py whose "#" comments are checked.
 HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
 
 # Files whose name is the whole file name. A suffix-only dispatch skips these and
@@ -66,7 +63,6 @@ HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc")
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
 
-# .cfg and .ini take ";" as well as "#".
 SEMICOLON_COMMENT_SUFFIXES = (".cfg", ".ini")
 
 # TOML takes a comment straight after a value, with no whitespace between, so
@@ -103,16 +99,13 @@ def _blank_block_scalars(source: str) -> str:
             body_indent = len(header.group(1))
     return "".join(out)
 
-# Shipped web assets. Their comment markers differ from "#", so they need their
-# own extractor; the rule they have to satisfy is the same one.
 BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".scss")
 
 BLOCK_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL)
 
 LINE_COMMENT_MARKERS = ("//",)
 
-# Markup, where "//" is ordinary text: a path or a Korean prose separator. The
-# script it embeds is scanned on its own, below.
+# Markup, where "//" is ordinary text: a path, or a separator in Korean prose.
 MARKUP_SUFFIXES = (".html", ".htm")
 
 SCRIPT_ELEMENT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.DOTALL | re.IGNORECASE)
@@ -124,7 +117,6 @@ def _blank(match: re.Match[str]) -> str:
     """Spaces of the same length, so later line and column numbers still line up."""
     return re.sub(r"[^\n]", " ", match.group(0))
 
-# Quote characters that hide a comment marker, per format family.
 HASH_QUOTES = "\"'"
 JS_QUOTES = "\"'`"
 
@@ -234,8 +226,6 @@ def check_block_comment_file(path: Path) -> list[Violation]:
     blanked = BLOCK_COMMENT.sub(_blank, source)
     blanked = TEMPLATE_LITERAL.sub(_blank, blanked)
     if path.suffix in MARKUP_SUFFIXES:
-        # Everything outside <script> is markup, so blank it rather than read
-        # its "//" as a comment marker.
         blanked = _only_script_elements(blanked)
     for lineno, line in enumerate(blanked.splitlines(), start=1):
         text = comment_after_marker(line, LINE_COMMENT_MARKERS, JS_QUOTES)
@@ -255,10 +245,9 @@ def is_hash_comment_file(path: Path) -> bool:
 
 
 # No preceding separator is required: "cat<<EOF" opens one, and so does "a<<b".
-# The here-string "<<<word" is excluded, and an arithmetic shift is blanked
-# before this runs -- reading either as an opener would turn the check off for
-# the rest of the file with nothing printed. The terminator runs to the next
-# unquoted separator, so "<<END-X" and '<<"A B"' end where they really end.
+# The here-string "<<<word" is excluded and an arithmetic shift is blanked
+# first, because reading either as an opener turns the check off for the rest of
+# the file with nothing printed.
 HEREDOC_START = re.compile(
     r"(?<!<)<<(?!<)-?[ \t]*"
     r"(?:\"([^\"]+)\"|\'([^\']+)\'|([^\s;&|<>()]+))"
@@ -279,13 +268,13 @@ def heredoc_terminator(line: str) -> str | None:
     code = line[: len(line) - len(comment)] if comment is not None else line
     stripped = ARITHMETIC.sub(_blank, code)
     stripped = re.sub(r"\"[^\"]*\"|\'[^\']*\'", _blank, stripped)
-    # Put the quoted terminator back: only that one is meaningful here.
+    # Matched on the raw line, then kept only where the blanked copy still has
+    # the operator: that is what rules out a quoted or arithmetic "<<".
     for match in HEREDOC_START.finditer(code):
         if stripped[match.start() : match.start() + 2] != "<<":
             continue
         word = next(group for group in match.groups() if group is not None)
-        # "<<\\EOF" quotes the terminator the same way "<<'EOF'" does, and the
-        # closing line is still a bare EOF.
+        # "<<\\EOF" quotes it like "<<'EOF'" does, and the closing line is bare.
         return word.lstrip("\\")
     return None
 
@@ -333,8 +322,8 @@ def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str, bool]]:
         yield lineno, line, False
 
 
-#: An XML comment is a comment wherever it sits. A shell heredoc that writes a plist
-#: carries its own, and the heredoc body is skipped as data, so nothing read them.
+# An XML comment is a comment wherever it sits. A shell heredoc that writes a
+# plist carries its own, and that body is skipped as data, so nothing read them.
 XML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 
