@@ -118,7 +118,7 @@ explicit_package_bases = true
 # tests is listed too: helpers shared across tests/unit and tests/shadow
 # live directly under tests/, which pytest puts on sys.path because
 # tests/conftest.py is there.
-mypy_path = "src:tests:tests/unit"
+mypy_path = "src:tests:tests/unit:tools"
 
 # Annotation-requiring rules are off by default and turned back on for the
 # package below. They cannot be scoped the other way round: mypy only accepts
