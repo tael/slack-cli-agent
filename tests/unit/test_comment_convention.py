@@ -528,3 +528,17 @@ def test_a_comment_after_a_yaml_block_scalar_is_still_checked(tmp_path: Path) ->
     target = tmp_path / "after.yml"
     target.write_text("note: |\n  body\nkey: 1 # 한글 주석\n", encoding="utf-8")
     assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_an_xml_comment_inside_a_shell_string_is_not_a_comment(tmp_path: Path) -> None:
+    """The shell writes it as text, so it is the written file's content."""
+    target = tmp_path / "echoed.sh"
+    target.write_text('echo "<!-- 안내 문구 -->" > out.html\n', encoding="utf-8")
+    assert check_paths([target]) == []
+
+
+def test_an_xml_comment_in_a_heredoc_is_still_checked(tmp_path: Path) -> None:
+    """The plist case: the heredoc body is data, and its comment is a comment."""
+    target = tmp_path / "plist.sh"
+    target.write_text("cat > a.plist <<EOF\n<!-- 하루 한 번 돈다 -->\nEOF\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]

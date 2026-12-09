@@ -327,6 +327,23 @@ def _outside_heredoc(lines: Iterable[str]) -> Iterator[tuple[int, str, bool]]:
 XML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 
+def _shell_xml_source(source: str) -> str:
+    """Quoted shell text blanked, heredoc bodies left alone.
+
+    A heredoc that writes a plist carries real XML comments, while an echoed
+    "<!--" is a string the shell prints.
+    """
+    lines = source.splitlines(keepends=True)
+    outside = {lineno for lineno, _, _ in _outside_heredoc([line.rstrip("\n") for line in lines])}
+    out: list[str] = []
+    for lineno, line in enumerate(lines, start=1):
+        if lineno in outside:
+            out.append(re.sub(r"\"[^\"]*\"|'[^']*'", _blank, line))
+        else:
+            out.append(line)
+    return "".join(out)
+
+
 def _xml_comment_violations(path: Path, source: str) -> list[Violation]:
     found: list[Violation] = []
     for match in XML_COMMENT.finditer(source):
@@ -347,7 +364,8 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     """
     markers = ("#", ";") if path.suffix in SEMICOLON_COMMENT_SUFFIXES else ("#",)
     source = read_source(path)
-    found: list[Violation] = _xml_comment_violations(path, source)
+    xml_source = _shell_xml_source(source) if is_shell_file(path) else source
+    found: list[Violation] = _xml_comment_violations(path, xml_source)
     if path.suffix in MARKER_ANYWHERE_SUFFIXES:
         source = TOML_MULTILINE.sub(_blank, source)
     if path.suffix in PLAIN_SCALAR_SUFFIXES:
