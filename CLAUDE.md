@@ -55,7 +55,10 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests` 와 CI 의 tools 전용 줄에서 돈다. `tests/` 면제는 개명이 끝나 없앴다
 - `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 기준선 파일과 그것을 쓰는 인자는 없앴다 — 있으면 한글 이름을 허용하는 경로가 된다. ruff 가 못 보는 import 모듈 이름과 파일·디렉터리 이름까지 이쪽이 본다
 - pre-commit 훅(`.beads/hooks/pre-commit`)이 커밋마다 위 세 검사를 돌려 막는다. beads 관리 구간 아래에 있다
-- `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. 검사기의 기본 대상 전부에서 위반 0 이어야 통과한다. 훅은 `--no-verify` 로 넘길 수 있으니 실제 강제는 CI 에서 도는 이 시험이다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꿔 통과시키지 않는다
+- `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. 검사기의 기본 대상 전부에서 위반 0 이어야 통과한다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꿔 통과시키지 않는다
+- 커밋 전 검사를 우회하지 않는다. `--no-verify`(`git commit -n`), `core.hooksPath` 조작, `commit-tree`, 훅 파일 삭제·이동·실행권한 제거·덮어쓰기는 `commit_bypass_guard` 가 거부한다. 검사가 내 변경과 무관한 기존 위반으로 실패하면 그 위반을 고쳐 커밋하거나 실패 출력을 그대로 소유자에게 보고한다
+- 커밋하지 않은 변경이 있는 상태로 재기동 마커(`apply-request`)를 쓰지 않는다. 같은 가드가 거부한다. 마커를 쓰면 감독이 작업 트리 그대로 기동해서 어떤 커밋에도 없고 훅이 검사하지 않은 코드가 돌고, 재기동 보고에 작업 트리 변경 표시가 남는다. 순서는 커밋 → 푸시 → 마커다. 이번 기동에 넣지 않을 변경은 `git stash` 로 뺀다
+- 워크트리는 `core.hooksPath` 를 상대경로 `.beads/hooks` 로 둔다. 절대경로면 본 트리(다른 브랜치)의 훅이 모든 워크트리에 적용돼 그 브랜치에 없는 검사가 돈다. 훅 자체도 커밋되는 워크트리의 훅으로 위임한다
 
 ## 코드 규약
 

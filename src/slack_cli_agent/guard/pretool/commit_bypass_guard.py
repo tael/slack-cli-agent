@@ -1,0 +1,199 @@
+"""PreToolUse guard: skipping the commit checks, or shipping code that was never committed, denies.
+
+The repository enforces its comment, identifier and type checks in one place
+only: the pre-commit hook under ``.beads/hooks``. Every rule written in
+CLAUDE.md about those checks is worth exactly as much as the hook that runs
+them, so each way of getting code into the running bot without that hook is a
+hole, not a shortcut. This guard closes the four that exist:
+
+- ``--no-verify`` (and ``git commit -n``) tells git to skip the hook.
+- ``core.hooksPath`` pointed elsewhere (via ``git -c``, ``git config`` or the
+  ``GIT_CONFIG_*`` env pairs) leaves the hook installed but unused.
+- ``git commit-tree`` writes a commit object with no hook in the path at all.
+- deleting, moving, truncating or un-executing the hook file disarms it while
+  leaving the commit command innocent.
+
+The fourth hole is the one that does not involve git at all: a turn edits the
+checkout, writes the apply-request marker, and the supervisor restarts the bot
+on a working tree that was never committed. The restart report then flags the
+applied commit as carrying working-tree changes (supervisor._commit_line) --
+running code that exists in no commit, that no hook checked and that no review
+can see. So a marker write is denied while the install checkout has tracked
+changes.
+
+Edits to the hook file itself (Write/Edit) are deliberately left alone: the
+hook is version-controlled, so adding a check there is normal work that shows
+up in a diff. Only the destructive shell forms deny.
+
+There is no escape hatch. Every deny here has a correct path that takes one
+more command (fix the violation, commit, stash), and an env var that waves the
+guard through would be the fifth hole.
+
+Never fails the tool call -- every path ends in exit 0.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+
+from slack_cli_agent.reliability.gitcheckout import git_in, head_and_dirty, install_root
+
+HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "commit_bypass_guard"
+
+#: Where the package sits, for finding the checkout the running bot uses.
+PACKAGE_DIR = HOOK_SCRIPT.parents[2]
+
+#: Overrides the checkout whose tracked changes block a marker write. Set by
+#: the tests; in production the checkout is found from the package location.
+REPO_ENV = "COMMIT_BYPASS_GUARD_REPO"
+
+#: Tool inputs that name a path instead of a command.
+_PATH_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+
+_GIT = r"(?:^|[;&|(`]|\$\()\s*(?:\w+=\S*\s+)*(?:sudo\s+|env\s+(?:\w+=\S*\s+)*)?git\b"
+
+#: ``--no-verify`` on any git subcommand, and the ``-n`` short form that only
+#: ``git commit`` reads as no-verify (``git push -n`` is a dry run, which is
+#: harmless and must keep passing).
+_NO_VERIFY = re.compile(_GIT + r"[^;&|]*?--no-verify\b")
+_COMMIT_SHORT_N = re.compile(
+    _GIT + r"\s+(?:-\S+\s+|-c\s+\S+\s+)*commit\b[^;&|]*?\s-[A-Za-z]*n[A-Za-z]*(?=\s|$)"
+)
+
+#: An assignment to core.hooksPath, not a read of it. ``git config
+#: core.hooksPath`` with no value prints the setting and is left alone.
+_HOOKS_PATH_SET = re.compile(
+    r"core\.hooksPath\s*=|core\.hooksPath[ \t]+[^\s;&|]|--unset[^;&|]*core\.hooksPath",
+    re.IGNORECASE,
+)
+_HOOKS_PATH_ENV = re.compile(r"GIT_CONFIG_(?:KEY|VALUE)_\d+\s*=", re.IGNORECASE)
+
+_COMMIT_TREE = re.compile(_GIT + r"[^;&|]*?\bcommit-tree\b")
+
+#: A hook path under either hook directory, in a command that would remove,
+#: replace, truncate or un-execute it.
+_HOOK_PATH = re.compile(r"(?:\.beads|\.git)/hooks/[A-Za-z0-9._-]*")
+_HOOK_DESTRUCTIVE = re.compile(
+    r"\b(?:rm|mv|chmod|truncate|install|ln|unlink|sed)\b|>\s*\S*(?:\.beads|\.git)/hooks/"
+    r"|\btee\b"
+)
+
+#: The marker file name a turn writes to ask the supervisor for a restart.
+MARKER_NAME = "apply-request"
+_MARKER_WRITE = re.compile(
+    r"(?:>>?[ \t]*\S*" + MARKER_NAME + r"\b)"
+    r"|(?:\b(?:tee|cp|mv|touch|install)\b[^;&|]*" + MARKER_NAME + r"\b)"
+    r"|(?:\bwrite_text\b[^;&|]*" + MARKER_NAME + r"\b)"
+)
+
+_DENY_NO_VERIFY = (
+    "`--no-verify`(`git commit -n`) 로 커밋 검사를 건너뛰려 했다. 주석·식별자·타입 검사는 "
+    "이 훅에서만 강제되므로 건너뛴 커밋은 아무도 검사하지 않는다. 검사가 내 변경과 무관한 "
+    "기존 위반으로 실패하면 그 위반을 고쳐 커밋하거나 실패 출력을 그대로 소유자에게 보고한다."
+)
+
+_DENY_HOOKS_PATH = (
+    "`core.hooksPath` 를 바꿔 커밋 검사를 피하려 했다. 훅 경로는 저장소 설정 그대로 둔다. "
+    "워크트리가 본 트리의 훅을 받아서 생기는 문제면 경로를 상대경로 `.beads/hooks` 로 두고, "
+    "검사 자체를 끄지 않는다."
+)
+
+_DENY_COMMIT_TREE = (
+    "`git commit-tree` 는 훅을 거치지 않고 커밋 객체를 만든다. `git commit` 으로 커밋한다."
+)
+
+_DENY_HOOK_TAMPER = (
+    "훅 파일({path})을 지우거나 바꿔 커밋 검사를 무력화하려 했다. 훅에 검사를 더하는 편집은 "
+    "그대로 하면 되고, 삭제·이동·실행권한 제거·덮어쓰기는 하지 않는다."
+)
+
+_COMMIT_FIRST = (
+    "지금 커밋되지 않은 변경이 있는 상태에서 재기동 마커를 쓰려 했다. 마커를 쓰면 감독이 "
+    "작업 트리 그대로 기동해서, 어떤 커밋에도 없고 pre-commit 검사도 거치지 않은 코드가 "
+    "돌게 된다. 먼저 변경을 커밋하고 푸시한 다음 마커를 쓴다. 이번 기동에 넣지 말 변경이면 "
+    "`git stash` 로 빼고 쓴다."
+)
+
+
+def hooks_bypass(command: str) -> tuple[str, str] | None:
+    """(rule id, deny text) when the command skips the commit hook, else None."""
+    if _NO_VERIFY.search(command) or _COMMIT_SHORT_N.search(command):
+        return ("no_verify", _DENY_NO_VERIFY)
+    if _HOOKS_PATH_SET.search(command) or _HOOKS_PATH_ENV.search(command):
+        return ("hooks_path", _DENY_HOOKS_PATH)
+    if _COMMIT_TREE.search(command):
+        return ("commit_tree", _DENY_COMMIT_TREE)
+    hook_path = _HOOK_PATH.search(command)
+    if hook_path and _HOOK_DESTRUCTIVE.search(command):
+        return ("hook_tamper", _DENY_HOOK_TAMPER.format(path=hook_path.group(0)))
+    return None
+
+
+def checkout() -> Path | None:
+    """The git checkout the running bot loads its code from, or None."""
+    override = os.environ.get(REPO_ENV)
+    if override:
+        return Path(override)
+    return install_root(PACKAGE_DIR)
+
+
+def dirty_files(root: Path) -> list[str]:
+    """Tracked paths with uncommitted changes in `root` (empty when git can't say)."""
+    runner = git_in(root)
+    head, dirty = head_and_dirty(runner)
+    if not head or not dirty:
+        return []
+    status = runner(["status", "--porcelain", "--untracked-files=no"]) or ""
+    # "XY path": the two status columns, then the path. Strip rather than slice
+    # a fixed width -- git drops the leading space in some porcelain lines.
+    return [line[2:].strip() for line in status.splitlines() if line[2:].strip()]
+
+
+def marker_write(call: hookkit.Call) -> bool:
+    """True when this call writes the apply-request marker."""
+    if call.tool_name == "Bash":
+        return bool(_MARKER_WRITE.search(str(call.tool_input.get("command", ""))))
+    if call.tool_name in _PATH_TOOLS:
+        path = str(call.tool_input.get("file_path") or call.tool_input.get("notebook_path") or "")
+        return Path(path).name == MARKER_NAME
+    return False
+
+
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name == "Bash":
+        command = str(call.tool_input.get("command", ""))
+        hit = hooks_bypass(command)
+        if hit is not None:
+            return hookkit.GuardResult(deny=hit[1], rule_id=hit[0], match=command[:200])
+    if not marker_write(call):
+        return None
+    root = checkout()
+    if root is None:
+        return None
+    changed = dirty_files(root)
+    if not changed:
+        return None
+    listed = ", ".join(changed[:5]) + (" 외" if len(changed) > 5 else "")
+    return hookkit.GuardResult(
+        deny=f"{_COMMIT_FIRST}\n미커밋 변경 : {listed}",
+        rule_id="dirty_apply",
+        match=listed[:200],
+    )
+
+
+def main() -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
