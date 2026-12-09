@@ -72,6 +72,8 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 시험 `uv run --no-sync python -m pytest tests`. `-n 12` 는 pyproject addopts 에 있다. CI 는 `tests/real_cli` 를 뺀 전부(`tests/unit`, `tests/engine`, `tests/integration`, `tests/shadow`, `tests/test_handoff_claim.py`)를 커버리지 보고와 함께 돈다. 이 범위는 엔진 CLI, 로그인, 요금 없이 돈다
 - 린트 `uvx ruff check src tests`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests`)으로 막는다
 - 타입 `uv run --no-sync mypy src`. 오류 0 건을 유지한다. pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 오류가 있으면 막는다. 시험까지는 `uvx --with pytest mypy src tests`. pytest 를 빼면 fixture 표기가 풀려 없는 오류가 수백 건 나온다
+- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 추적 파일만 담은 export 로 unit 을 돌리고, 그 위에 CI 의 판정 조건 두 축을 본다 — `origin/main` 과 머지했을 때 충돌하는지, `requires-python` 하한 판(지금 3.11)에서 통과하는지. 로컬 `.venv` 는 그 하한도 CI 최신 판도 아니라 전체 시험 통과가 CI 통과를 뜻하지 않는다
+- 충돌이 있으면 푸시를 막는다. GitHub 이 `refs/pull/N/merge` 를 만들지 못해 run 이 생성되지 않고, PR 에는 실패가 아니라 체크 0건으로 뜬다. 체크가 없는 것을 통과나 설정 오류로 읽지 않는다 — `gh pr view N --json mergeable` 을 본다
 
 ## 이슈 추적
 
