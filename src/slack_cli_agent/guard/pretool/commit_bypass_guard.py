@@ -1,10 +1,13 @@
 """PreToolUse guard: skipping the commit checks, or shipping code that was never committed, denies.
 
-The repository enforces its comment, identifier and type checks in one place
-only: the pre-commit hook under ``.beads/hooks``. Every rule written in
-CLAUDE.md about those checks is worth exactly as much as the hook that runs
-them, so each way of getting code into the running bot without that hook is a
-hole, not a shortcut. This guard closes the four that exist:
+The comment, identifier and type checks run in three places that read
+different trees: the pre-commit hook under ``.beads/hooks`` (working tree), the
+pre-push gate (committed tree) and CI (tree merged with main). CI is the
+authority -- main is protected and a pull request cannot merge without it. The
+hook is what keeps a violation from reaching the bot that runs this checkout,
+which CI cannot do because the bot boots from a local tree, so each way of
+getting code into the running bot without the hook is a hole, not a shortcut.
+This guard closes the four that exist:
 
 - ``--no-verify`` (and ``git commit -n``) tells git to skip the hook.
 - ``core.hooksPath`` pointed elsewhere (via ``git -c``, ``git config`` or the
