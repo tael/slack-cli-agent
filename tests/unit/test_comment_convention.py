@@ -561,3 +561,23 @@ def test_a_double_slash_inside_a_template_literal_is_not_a_comment(tmp_path: Pat
     target = tmp_path / "tpl.js"
     target.write_text("const u = `https://host\n// 주소 문자열이다\n`;\n", encoding="utf-8")
     assert check_paths([target]) == []
+
+
+def test_a_korean_comment_in_a_makefile_is_flagged(tmp_path: Path) -> None:
+    """No suffix, so only naming the file reaches it."""
+    target = tmp_path / "Makefile"
+    target.write_text("# 전체 시험을 돌린다\ntest:\n\tpytest\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_korean_comment_in_a_plist_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "bot.plist"
+    target.write_text("<dict>\n  <!-- 하루 한 번 돈다 -->\n</dict>\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]
+
+
+def test_a_korean_comment_in_a_make_include_is_flagged(tmp_path: Path) -> None:
+    """A ".mk" takes "#", not the block markers."""
+    target = tmp_path / "rules.mk"
+    target.write_text("# 공통 규칙\nCC = cc\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([target])] == ["cmt/hangul"]

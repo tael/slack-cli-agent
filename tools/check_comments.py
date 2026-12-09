@@ -55,11 +55,11 @@ PATTERNS: dict[str, re.Pattern[str]] = {
 
 EXEMPT_COMMENT = re.compile(r"^#\s*(?:noqa|type:|pragma|ruff:|mypy:|fmt:|!)")
 
-HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg", ".ini")
+HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg", ".ini", ".mk")
 
 # Files whose name is the whole file name. A suffix-only dispatch skips these and
 # prints nothing, so a comment in one of them is checked by nobody.
-HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc")
+HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc", "Makefile", "makefile", "GNUmakefile")
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
 
@@ -99,7 +99,20 @@ def _blank_block_scalars(source: str) -> str:
             body_indent = len(header.group(1))
     return "".join(out)
 
-BLOCK_COMMENT_SUFFIXES = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".scss")
+BLOCK_COMMENT_SUFFIXES = (
+    ".html",
+    ".htm",
+    ".css",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".scss",
+    ".plist",
+    ".xml",
+)
 
 BLOCK_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL)
 
