@@ -460,7 +460,10 @@ def test_a_skip_name_above_the_target_does_not_turn_the_check_off(tmp_path: Path
 
 def test_default_targets_reach_a_tracked_file_outside_the_roots() -> None:
     """src/tests/tools plus a hand-kept extras list leaves new config files uncovered."""
-    from check_comments import iter_checked_files
+    from check_comments import iter_checked_files, tracked_files
+
+    if tracked_files() is None:
+        pytest.skip("추적 파일 목록이 없는 export 에서는 루트 목록으로 되돌아간다")
 
     covered = {path.resolve() for path in iter_checked_files(default_targets())}
     assert (REPO_ROOT / ".codex/config.toml").resolve() in covered
