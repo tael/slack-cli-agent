@@ -895,6 +895,7 @@ class RequestPipeline:
             ctx=ctx, start=start, mono_start=mono_start, principal=principal,
             model=model, effort=effort, config=config, workdir=workdir, rich=rich,
             flat=bool(config and config.flat_reply),
+            broadcast=bool(config and config.broadcast_reply),
             channel_mode=channel_mode, channel_slug=channel_slug, chat_level=chat_level,
             scope=scope, tier=tier, tools=tools, delegation=delegation, key=key,
             fingerprint=fingerprint, decision=decision, run_id=run_id,
@@ -991,7 +992,10 @@ class RequestPipeline:
         if response.user_facing and response.body.strip():
             try:
                 _post_once_more(
-                    lambda: self._publisher.post(ctx.channel, ctx.thread_ts, response.body, turn.rich, flat=turn.flat)
+                    lambda: self._publisher.post(
+                        ctx.channel, ctx.thread_ts, response.body, turn.rich,
+                        flat=turn.flat, **turn.broadcast_kwargs,
+                    )
                 )
             except Exception:  # the engine failure is what this turn records
                 log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
@@ -1223,7 +1227,10 @@ class RequestPipeline:
         error = ""
         try:
             receipt = _post_once_more(
-                lambda: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, turn.rich, flat=turn.flat)
+                lambda: self._publisher.post_receipt(
+                    ctx.channel, ctx.thread_ts, body, turn.rich,
+                    flat=turn.flat, **turn.broadcast_kwargs,
+                )
             )
         except Exception as exc:  # the turn is done; only its delivery failed
             log.exception("답 게시 실패 : %s %s", ctx.channel, ctx.ts)
@@ -2804,6 +2811,8 @@ class _Turn:
     # A flat_reply channel posts straight to the channel, not a thread off
     # the triggering message.
     flat: bool
+    # Thread reply that is also sent to the channel (broadcast_reply).
+    broadcast: bool
     channel_mode: str
     channel_slug: str
     chat_level: str
@@ -2840,6 +2849,12 @@ class _Turn:
     elapsed: float = 0.0
     mono_elapsed: float = 0.0
     timing: RequestTiming | None = None
+
+    @property
+    def broadcast_kwargs(self) -> dict[str, bool]:
+        """Passed to the publisher only when broadcast_reply is on, so the
+        default call stays what it was."""
+        return {"broadcast": True} if self.broadcast else {}
 
 
 @dataclass(frozen=True)
