@@ -291,3 +291,77 @@ def test_only_pull_request_runs_are_cancelled_and_main_pushes_get_their_own_grou
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in text
     group = re.search(r"^  group: (.+)$", text, re.MULTILINE)
     assert group and "github.sha" in group.group(1)
+
+
+
+def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: int) -> tuple[Path, Path]:
+    """A uv that matches argv one argument at a time, so a probe passed as one word does not match.
+
+    Its run of tool ends with run_status and its tool --version with version_status.
+    """
+    bindir, log = _recording_uv(tmp_path)
+    bars = tool.replace(" ", "|")
+    (bindir / "uv").write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> "$UV_CALL_LOG"\n'
+        'argv=$(printf "%s|" "$@")\n'
+        'case "$argv" in\n'
+        f'  "run|--no-sync|{bars}|--version|") echo probe-output; exit {version_status} ;;\n'
+        f'  "run|--no-sync|{bars}|"*) exit {run_status} ;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    return bindir, log
+
+
+@pytest.mark.parametrize(
+    ("subcommand", "tool"),
+    [
+        ("lint", "ruff"),
+        ("type", "mypy"),
+        ("comments", "python"),
+        ("identifiers", "python"),
+        ("test", "python -m pytest"),
+    ],
+)
+def test_a_missing_tool_is_reported_as_missing_not_as_a_violation(tmp_path: Path, subcommand: str, tool: str) -> None:
+    bindir, log = _uv_failing(tmp_path, tool, run_status=2, version_status=2)
+    done = _run([str(CHECKS), subcommand], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 69, done.stderr
+    assert "uv sync --extra dev" in done.stderr
+    assert "probe-output" not in done.stdout + done.stderr
+    assert f"run --no-sync {tool} --version" in _calls(log)
+
+
+@pytest.mark.parametrize("status", [1, 2, 3])
+def test_a_failure_with_the_tool_present_keeps_the_tools_exit_code(tmp_path: Path, status: int) -> None:
+    bindir, log = _uv_failing(tmp_path, "python -m pytest", run_status=status, version_status=0)
+    done = _run([str(CHECKS), "test"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == status
+    assert "uv sync" not in done.stderr
+
+
+def test_a_missing_uv_is_named_as_uv(tmp_path: Path) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").unlink()
+    done = _run([str(CHECKS), "lint"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 69
+    assert "uv 를 PATH 에서 찾지 못했다" in done.stderr
+
+
+def test_the_pre_commit_hook_points_at_uv_sync_when_the_tool_is_missing(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    bindir, log = _uv_failing(tmp_path, "ruff", run_status=2, version_status=2)
+    done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
+    assert done.returncode != 0
+    assert "uv sync --extra dev" in done.stderr
+    assert "ruff 위반" not in done.stderr
+
+
+def test_the_pre_commit_hook_still_reports_a_violation(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    bindir, log = _uv_failing(tmp_path, "ruff", run_status=1, version_status=0)
+    done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
+    assert done.returncode != 0
+    assert "ruff 위반" in done.stderr

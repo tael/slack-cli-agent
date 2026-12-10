@@ -63,27 +63,29 @@ fi
 # the push gate and CI call, so the hook cannot run a narrower rule set.
 checks="$(git rev-parse --show-toplevel)/tools/checks.sh"
 
+# A check that exits 69 already said which tool is missing; any other
+# failure is a violation in the tree and gets the gate's own message.
+gate() {
+  "$checks" "$1"
+  _sca_rc=$?
+  if [ "$_sca_rc" -eq 69 ]; then
+    exit 1
+  fi
+  if [ "$_sca_rc" -ne 0 ]; then
+    echo >&2 "$2"
+    exit 1
+  fi
+}
+
 # Type gate: src must stay free of mypy errors. Checks the working tree, not
 # only the staged copy.
 if git diff --cached --name-only --diff-filter=ACMR | grep -q '\.py$'; then
-  if ! "$checks" type; then
-    echo >&2 "mypy 오류가 있어 커밋을 막았다. 'tools/checks.sh type' 로 확인 후 고친다"
-    exit 1
-  fi
+  gate type "mypy 오류가 있어 커밋을 막았다. 'tools/checks.sh type' 로 확인 후 고친다"
 fi
 
 # Comment and identifier gate: no Korean in comments, docstrings or identifiers.
 # Runs on every commit, not only a .py one, because the comment checker also
 # reads .sh, .yml, .toml, .html, .gitignore and this hooks directory.
-if ! "$checks" comments; then
-  echo >&2 "주석·docstring 에 한글이나 규약 위반이 있어 커밋을 막았다. 'tools/checks.sh comments' 로 확인 후 고친다"
-  exit 1
-fi
-if ! "$checks" lint; then
-  echo >&2 "ruff 위반이 있어 커밋을 막았다. 'tools/checks.sh lint' 로 확인 후 고친다"
-  exit 1
-fi
-if ! "$checks" identifiers; then
-  echo >&2 "비ASCII 식별자가 있어 커밋을 막았다. 'tools/checks.sh identifiers' 로 확인 후 영어 이름으로 고친다"
-  exit 1
-fi
+gate comments "주석·docstring 에 한글이나 규약 위반이 있어 커밋을 막았다. 'tools/checks.sh comments' 로 확인 후 고친다"
+gate lint "ruff 위반이 있어 커밋을 막았다. 'tools/checks.sh lint' 로 확인 후 고친다"
+gate identifiers "비ASCII 식별자가 있어 커밋을 막았다. 'tools/checks.sh identifiers' 로 확인 후 영어 이름으로 고친다"

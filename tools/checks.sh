@@ -12,8 +12,27 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# Distinct from the tools' own codes: pytest uses 1-5 and ruff 1-2.
+MISSING_TOOL=69
+
 run() {
   uv run --no-sync "$@"
+}
+
+# A failing tool that cannot even print its version means the environment
+# lacks it, which is not a violation in the checked code.
+checked() {
+  local probe=$1
+  shift
+  local status=0
+  local -a probe_argv
+  read -ra probe_argv <<<"$probe"
+  run "$@" || status=$?
+  if [ "$status" -ne 0 ] && ! run "${probe_argv[@]}" --version >/dev/null 2>&1; then
+    echo >&2 "검사가 실패했고 '$probe --version' 도 실패했다. 이 트리의 가상환경에 개발 의존성이 없으면 uv sync --extra dev 를 먼저 실행한다"
+    exit "$MISSING_TOOL"
+  fi
+  return "$status"
 }
 
 usage() {
@@ -25,18 +44,23 @@ usage() {
 cmd=$1
 shift
 
+if ! command -v uv >/dev/null 2>&1; then
+  echo >&2 "uv 를 PATH 에서 찾지 못했다. 검사를 돌리려면 uv 를 설치한다"
+  exit "$MISSING_TOOL"
+fi
+
 case "$cmd" in
   lint)
-    run ruff check src tests tools
+    checked ruff ruff check src tests tools
     ;;
   type)
-    run mypy --platform darwin src
+    checked mypy mypy --platform darwin src
     ;;
   comments)
-    run python tools/check_comments.py
+    checked python python tools/check_comments.py
     ;;
   identifiers)
-    run python tools/check_identifiers.py
+    checked python python tools/check_identifiers.py
     ;;
   test)
     if [ $# -eq 0 ]; then
@@ -54,7 +78,7 @@ case "$cmd" in
     if [ -n "${SCA_PYTEST_WORKERS:-}" ]; then
       workers=(-n "$SCA_PYTEST_WORKERS")
     fi
-    run python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 ${workers[@]+"${workers[@]}"} "$@"
+    checked "python -m pytest" python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 ${workers[@]+"${workers[@]}"} "$@"
     ;;
   *)
     usage
