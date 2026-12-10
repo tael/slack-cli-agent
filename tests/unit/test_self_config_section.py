@@ -121,4 +121,6 @@ def test_running_commit_points_at_the_worker_boot_record(tmp_path: Path) -> None
     text = SelfConfigSection(_profile(tmp_path)).render(_ctx(TrustLevel.OWNER))
     line = next(line for line in text.splitlines() if "worker.boot.json" in line)
     assert str(tmp_path / ".asuka" / "worker.boot.json") in line
-    assert "head" in line
+    assert str(tmp_path / ".asuka" / "ingress.boot.json") in line
+    for key in ("head", "started_at", "dirty"):
+        assert key in line, key
