@@ -45,11 +45,14 @@ class PromptLibrary:
             text = text.replace(f"<<{key}>>", value)
         return text
 
-    def _read(self, name: str) -> str:
+    def resolve(self, name: str) -> Path:
+        """The file `text(name)` reads: the state dir copy, else the package default."""
         filename = f"{name.lower()}.md"
         path = self._dir / filename
-        if not path.is_file():
-            path = self._defaults_dir / filename
+        return path if path.is_file() else self._defaults_dir / filename
+
+    def _read(self, name: str) -> str:
+        path = self.resolve(name)
         try:
             raw = path.read_text(encoding="utf-8")
         except OSError as exc:

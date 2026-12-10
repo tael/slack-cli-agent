@@ -35,6 +35,7 @@ from ..engine.claude_settings import load_merged_settings
 from ..engine.environment import registry
 from ..engine.mcp_health import broken_mcp_servers, foreign_bot_mcp_paths, foreign_bot_skill_links
 from ..engine.registry import default_registry, registry_for_profile
+from ..prompt.library import PromptLibrary
 from .check import CheckResult, PreflightCheck, PreflightContext
 
 #: A login file readable past its owner is not isolated.
@@ -42,10 +43,11 @@ _SHARED_BITS = stat.S_IRWXG | stat.S_IRWXO
 
 
 class PromptFileCheck(PreflightCheck):
-    """Checks that required prompt files exist and aren't empty.
+    """Checks that the prompt files a turn will read exist and are not blank.
 
-    Required names come from the caller — the names its `PromptSection`
-    list actually needs — since there's no single source file to scan for them.
+    Names are resolved the way PromptLibrary resolves them, so a name the
+    package default serves passes. Every override in the state dir is checked
+    too: the library reads it before the default, and a blank one fails the turn.
     """
 
     name: ClassVar[str] = "prompt_files"
@@ -54,18 +56,17 @@ class PromptFileCheck(PreflightCheck):
         self._required_names = tuple(required_names)
 
     def run(self, ctx: PreflightContext) -> CheckResult:
-        if not self._required_names:
-            return CheckResult(ok=True, detail="점검할 프롬프트 이름이 없다")
-        prompts_dir = ctx.profile.paths.prompts
-        bad: list[str] = []
-        for raw_name in self._required_names:
-            path = prompts_dir / f"{raw_name.lower()}.md"
-            if not path.exists():
-                bad.append(f"{raw_name} : 파일 없음 {path}")
-            elif not path.read_text(encoding="utf-8").strip():
-                bad.append(f"{raw_name} : 파일이 비어 있다 {path}")
-        if bad:
-            return CheckResult(ok=False, detail="; ".join(bad))
+        library = PromptLibrary(ctx.profile.paths.prompts)
+        required = [_prompt_problem(raw, library.resolve(raw)) for raw in self._required_names]
+        missing = [problem for problem in required if problem]
+        if missing:
+            return CheckResult(ok=False, detail="; ".join(missing))
+        overrides_dir = ctx.profile.paths.prompts
+        overrides = sorted(overrides_dir.glob("*.md")) if overrides_dir.is_dir() else []
+        broken = [problem for path in overrides if path.is_file() and (problem := _prompt_problem(path.stem, path))]
+        if broken:
+            # fatal=False: an override the bot never reads would otherwise stop boot.
+            return CheckResult(ok=False, detail="; ".join(broken), fatal=False)
         return CheckResult(ok=True, detail="프롬프트 파일 점검 통과")
 
 
@@ -123,6 +124,18 @@ class AgentFileCheck(PreflightCheck):
             for path in agents_dir.glob("*.md")
             if path.stem not in read and path.resolve() not in pointed
         )
+
+
+def _prompt_problem(name: str, path: Path) -> str:
+    if not path.is_file():
+        return f"{name} : 파일 없음 {path}"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"{name} : 읽지 못했다 {path} ({exc.__class__.__name__})"
+    if not text.strip():
+        return f"{name} : 파일이 비어 있다 {path}"
+    return ""
 
 
 class WorkdirCheck(PreflightCheck):
