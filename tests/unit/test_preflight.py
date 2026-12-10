@@ -14,6 +14,7 @@ from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy, GeminiEnvironmentPolicy
 from slack_cli_agent.preflight.check import CheckResult, PreflightCheck, PreflightContext
 from slack_cli_agent.preflight.checks import (
+    AgentFileCheck,
     ChannelSettingsReadableCheck,
     EngineBinaryCheck,
     EngineHomeCredentialCheck,
@@ -677,6 +678,7 @@ class TestPreflightSuite:
             "mcp_own_dir",
             "engine_settings",
             "prompt_files",
+            "agent_files",
             "channel_settings_readable",
             "owner_settings_inert",
             "profile_permissions",
@@ -772,6 +774,7 @@ class TestPreflightSuite:
             "[통과] mcp_own_dir : 좋음\n"
             "[통과] engine_settings : 좋음\n"
             "[통과] prompt_files : 좋음\n"
+            "[통과] agent_files : 좋음\n"
             "[통과] channel_settings_readable : 좋음\n"
             "[통과] owner_settings_inert : 좋음\n"
             "[통과] profile_permissions : 좋음\n"
@@ -1202,3 +1205,111 @@ class TestStartupCapturesDenyBaseline:
         overlay.write_text("{}", encoding="utf-8")
         with pytest.raises(ConfigError):
             load_merged_settings(common, overlay)
+
+
+class TestAgentFileCheck:
+    """A broken <state>/agents file fails every claude turn; boot says so first."""
+
+    @staticmethod
+    def _agents(tmp_path: Path) -> Path:
+        directory = tmp_path / "state" / "agents"
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    def _run(self, tmp_path: Path, **overrides) -> CheckResult:
+        return AgentFileCheck().run(PreflightContext(profile=make_profile(tmp_path, **overrides)))
+
+    def test_no_agents_directory_passes(self, tmp_path: Path) -> None:
+        assert self._run(tmp_path).ok
+
+    def test_a_readable_file_passes(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text("봇 지시", encoding="utf-8")
+        assert self._run(tmp_path).ok
+
+    @pytest.mark.parametrize("content", ["  \n", b"\xff\xfe\x00"])
+    def test_a_blank_or_undecodable_file_warns(self, tmp_path: Path, content: str | bytes) -> None:
+        path = self._agents(tmp_path) / "slack.md"
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding="utf-8")
+        result = self._run(tmp_path)
+        assert not result.ok
+        assert not result.fatal
+        assert str(path) in result.detail
+
+    def test_a_dangling_link_warns(self, tmp_path: Path) -> None:
+        link = self._agents(tmp_path) / "probe.md"
+        link.symlink_to(tmp_path / "gone.md")
+        result = self._run(tmp_path)
+        assert not result.ok
+        assert not result.fatal
+        assert "probe.md" in result.detail
+
+    def test_a_file_no_default_worker_reads_warns(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        result = self._run(tmp_path)
+        assert not result.ok
+        assert not result.fatal
+        assert "slak.md" in result.detail
+
+    def test_a_name_the_profile_defines_is_not_read_as_a_prompt(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text("  ", encoding="utf-8")
+        own = {"description": "d", "prompt": "프로필 지시"}
+        detail = self._run(tmp_path, agents={"slack": own}).detail
+        assert "비어 있다" not in detail
+        assert "읽지 않는 파일" in detail
+
+    def test_an_engine_without_subagents_reads_nothing(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text("  ", encoding="utf-8")
+        gemini = {"type": "gemini", "binary": str(tmp_path / "gemini_bin"), "model": "m"}
+        assert self._run(tmp_path, primary_engine=gemini).ok
+
+    def test_an_engine_without_subagents_does_not_judge_file_names(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        gemini = {"type": "gemini", "binary": str(tmp_path / "gemini_bin"), "model": "m"}
+        assert self._run(tmp_path, primary_engine=gemini).ok
+
+    def test_a_file_the_profile_points_at_is_not_reported_unused(self, tmp_path: Path) -> None:
+        path = self._agents(tmp_path) / "reviewer.md"
+        path.write_text("리뷰 지시", encoding="utf-8")
+        own = {"description": "d", "prompt_file": str(path)}
+        assert self._run(tmp_path, agents={"reviewer": own}).ok
+
+    def test_a_broken_file_and_an_unused_name_are_both_reported(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text(" ", encoding="utf-8")
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        detail = self._run(tmp_path).detail
+        assert "slack.md" in detail
+        assert "slak.md" in detail
+
+    def test_a_broken_file_read_only_by_the_fallback_engine_is_reported(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text(" ", encoding="utf-8")
+        gemini = {"type": "gemini", "binary": str(tmp_path / "gemini_bin"), "model": "m"}
+        claude = {"type": "claude", "binary": str(tmp_path / "claude_bin"), "model": "m"}
+        result = self._run(tmp_path, primary_engine=gemini, fallback_engine=claude)
+        assert not result.ok
+        assert result.detail.count("slack.md") == 1
+
+    @pytest.mark.parametrize(
+        "agents",
+        [{"slack": None}, {"slack": {"description": "d", "prompt": "프로필 지시"}}],
+    )
+    def test_a_file_for_a_switched_off_or_replaced_worker_is_reported_unread(self, tmp_path: Path, agents) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text("상태 지시", encoding="utf-8")
+        result = self._run(tmp_path, agents=agents)
+        assert not result.ok
+        assert not result.fatal
+        assert "slack.md" in result.detail
+
+    def test_agents_false_reads_no_file_names(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        assert self._run(tmp_path, agents=False).ok
+
+    def test_an_agents_path_that_is_a_file_passes(self, tmp_path: Path) -> None:
+        (tmp_path / "state").mkdir()
+        (tmp_path / "state" / "agents").write_text("x", encoding="utf-8")
+        assert self._run(tmp_path).ok
+
+    def test_the_default_suite_runs_it(self) -> None:
+        assert "agent_files" in [check.name for check in PreflightSuite().checks]

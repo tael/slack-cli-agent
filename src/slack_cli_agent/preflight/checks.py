@@ -25,6 +25,7 @@ from typing import ClassVar
 from ..auth.policy import EFFORT_LEVELS, OWNER_EFFORT_MIN
 from ..auth.principal import TrustLevel
 from ..config.channel import ChannelConfig, ChannelRegistry
+from ..config.default_agents import default_agents
 from ..config.profile import EXAMPLE_SUFFIX, EngineSpec, Profile
 from ..config.profile import KNOWN_KEYS as PROFILE_KNOWN_KEYS
 from ..config.settings import RuntimeSettings
@@ -66,6 +67,62 @@ class PromptFileCheck(PreflightCheck):
         if bad:
             return CheckResult(ok=False, detail="; ".join(bad))
         return CheckResult(ok=True, detail="프롬프트 파일 점검 통과")
+
+
+class AgentFileCheck(PreflightCheck):
+    """Reads the per-bot default worker files the way a turn does.
+
+    A blank, unreadable or dangling <state>/agents file raises on every claude
+    turn, so boot reports it first. fatal=False: only turns with subagents
+    fail, and the prompts/ overrides warn the same way.
+    """
+
+    name: ClassVar[str] = "agent_files"
+
+    def run(self, ctx: PreflightContext) -> CheckResult:
+        profile = ctx.profile
+        engines = registry_for_profile(profile)
+        problems: list[str] = []
+        specs = [profile.primary_engine]
+        if profile.fallback_engine:
+            specs.append(profile.fallback_engine)
+        reads_files = False
+        for spec in specs:
+            engine_class = engines.engine_class(spec.type)
+            takes = engine_class is not None and engine_class.takes_subagents
+            reads_files = reads_files or (spec.takes_default_agents(takes) and not profile.agents_defaults_off)
+            try:
+                profile.agents_for(spec, engine_takes_subagents=takes)
+            except ConfigError as exc:
+                if str(exc) not in problems:
+                    problems.append(str(exc))
+        if reads_files:
+            try:
+                unused = self._unread_files(profile)
+            except (OSError, RuntimeError, ConfigError) as exc:
+                problems.append(f"작업자 지시문 디렉터리를 읽지 못했다 : {profile.paths.agents} ({exc})")
+            else:
+                if unused:
+                    problems.append(
+                        f"어느 기본 작업자도 읽지 않는 파일 : {', '.join(unused)} ({profile.paths.agents})"
+                    )
+        if problems:
+            return CheckResult(ok=False, fatal=False, detail="; ".join(problems))
+        return CheckResult(ok=True, detail="작업자 지시문 파일 점검 통과")
+
+    @staticmethod
+    def _unread_files(profile: Profile) -> list[str]:
+        """Files in agents/ that no turn reads: not a default worker, or one the profile replaces or switches off."""
+        agents_dir = profile.paths.agents
+        if not agents_dir.is_dir():
+            return []
+        read = set(default_agents()) - profile.agents_disabled - set(profile.agents)
+        pointed = {d.prompt_file.resolve() for d in profile.agents.values() if d.prompt_file is not None}
+        return sorted(
+            path.name
+            for path in agents_dir.glob("*.md")
+            if path.stem not in read and path.resolve() not in pointed
+        )
 
 
 class WorkdirCheck(PreflightCheck):
