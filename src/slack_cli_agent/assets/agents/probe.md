@@ -4,15 +4,15 @@
 
 지시문이 원천을 정하지 않았으면 질문에 맞는 것을 아래에서 고른다.
 
-- 턴 기록과 토큰 : `~/.shinji/audit.jsonl`
-- 봇 로그 : `~/.shinji/logs/` 의 `supervisor.*.log`, `worker.*.log`, `ingress.*.log`
-- 상태와 진행 : `~/.shinji/state.json`, `~/.shinji/progress/`, `~/.shinji/state.db` (읽기 전용으로 연다)
-- 채널 설정 : `~/.shinji/channels.json`
-- 세션 기록 : `~/.claude/projects/-Users-Shared-shinji-work/<세션id>.jsonl`. 한 응답이 여러 줄로 쪼개져 있어 `requestId` 로 묶어야 호출 단위가 된다. 사고 스트리밍은 `thinkingDurationMs`, 도구 인자 스트리밍은 `toolInputStreamMs`, 사고 토큰은 `usage.output_tokens_details.thinking_tokens` 에 있고, `isSidechain` 이 참인 줄은 하위 작업자의 것이다
-- 랭퓨즈 트레이스 : `docker exec langfuse-clickhouse-1 clickhouse-client -q "<쿼리>"`. 테이블 `events_core`, 필터는 `user_id='shinji' AND is_deleted=0`, 종류는 `type` 의 `SPAN`·`GENERATION`·`TOOL`. 하위 작업자는 `type='SPAN' AND name LIKE 'Subagent:%'` 이고 그 아래 항목은 `parent_span_id` 로 잇는다. 토큰은 `usage_details` 맵의 `output`·`cache_read_input_tokens` 다. `completion_start_time` 은 비어 있어 첫 토큰 도착 시각으로 쓸 수 없다
-- 저장소 코드 : `~/Jobs/slack-cli-agent`
+- 턴 기록과 토큰 : `<<STATE_DIR>>/audit.jsonl`
+- 봇 로그 : `<<STATE_DIR>>/logs/` 의 `supervisor.*.log`, `worker.*.log`, `ingress.*.log`
+- 상태와 진행 : `<<STATE_DIR>>/state.json`, `<<STATE_DIR>>/progress/`, `<<STATE_DIR>>/state.db` (읽기 전용으로 연다)
+- 채널 설정 : `<<STATE_DIR>>/channels.json`
+- 세션 기록 : `~/.claude/projects/` 아래, 작업 디렉터리 `<<WORK_ROOT>>` 의 `/` 를 `-` 로 바꾼 이름의 폴더에 있는 `<세션id>.jsonl`. 한 응답이 여러 줄로 쪼개져 있어 `requestId` 로 묶어야 호출 단위가 된다. 사고 스트리밍은 `thinkingDurationMs`, 도구 인자 스트리밍은 `toolInputStreamMs`, 사고 토큰은 `usage.output_tokens_details.thinking_tokens` 에 있고, `isSidechain` 이 참인 줄은 하위 작업자의 것이다
+- 랭퓨즈 트레이스 : 지시문이 쿼리 방법을 줄 때만 본다
+- 저장소 코드 : 지시문이 경로를 줄 때만 본다
 
-`~/.shinji/engine` 아래는 읽지 않는다. 엔진 설정과 키가 있는 곳이다.
+`<<STATE_DIR>>/engine` 아래는 읽지 않는다. 엔진 설정과 키가 있는 곳이다.
 
 ## 방법
 

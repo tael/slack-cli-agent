@@ -804,9 +804,34 @@ class Profile:
                     if not advisor_model:
                         continue
                     definition = replace(definition, model=advisor_model)
-                merged[name] = definition
+                merged[name] = self._for_this_bot(definition)
         merged.update(self.agents)
         return merged
+
+    def _for_this_bot(self, definition: AgentDefinition) -> AgentDefinition:
+        """A default worker with this bot's own wording, if any, and its directories filled in.
+
+        Read on every call like the prompt library, so an edit needs no restart.
+        A present but blank or unreadable file fails rather than falling back:
+        the package wording lacks the bot's own paths.
+        """
+        override = self.paths.agents / f"{definition.name}.md"
+        if override.is_file():
+            try:
+                raw = override.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ConfigError(f"작업자 {definition.name} 의 지시문을 읽지 못했다 : {override}") from exc
+            if not raw.strip():
+                raise ConfigError(f"작업자 {definition.name} 의 지시문이 비어 있다 : {override}")
+            definition = replace(definition, prompt=raw.strip(), prompt_file=override)
+        prompt = definition.prompt
+        for slot, value in (
+            ("<<STATE_DIR>>", self.state_dir),
+            ("<<DATA_DIR>>", self.data_dir),
+            ("<<WORK_ROOT>>", self.work_root),
+        ):
+            prompt = prompt.replace(slot, str(value))
+        return definition if prompt == definition.prompt else replace(definition, prompt=prompt)
 
     def _engines(self) -> list[tuple[str, EngineSpec]]:
         pairs = [("1차", self.primary_engine)]

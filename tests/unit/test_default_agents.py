@@ -6,9 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from slack_cli_agent.config.default_agents import default_agents
 from slack_cli_agent.config.profile import DEFAULT_ADVISOR_MODEL, Profile
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.engine.base import Engine
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
@@ -156,3 +159,89 @@ class TestAdvisorNote:
         text = PromptLibrary(tmp_path).text("ADVISOR_NOTE")
         assert 'subagent_type="advisor"' in text
         assert "[[ASK]]" in text
+
+
+class TestStateDirectoryOverride:
+    """A bot's own wording for a core default worker lives in its state directory."""
+
+    @staticmethod
+    def _bot(tmp_path: Path, **extra: Any) -> Profile:
+        return _profile(state_dir=str(tmp_path / "state"), **extra)
+
+    @staticmethod
+    def _write(tmp_path: Path, name: str, text: str | bytes) -> Path:
+        path = tmp_path / "state" / "agents" / f"{name}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(text, bytes):
+            path.write_bytes(text)
+        else:
+            path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_file_in_the_state_directory_replaces_the_package_prompt(self, tmp_path: Path) -> None:
+        path = self._write(tmp_path, "slack", "봇 전용 슬랙 지시\n")
+        table = _table(self._bot(tmp_path))
+        assert table["slack"].prompt == "봇 전용 슬랙 지시"
+        assert table["slack"].prompt_file == path
+        assert table["slack"].description == default_agents()["slack"].description
+        assert table["probe"].prompt != "봇 전용 슬랙 지시"
+
+    def test_without_a_file_the_package_prompt_is_used_with_the_bots_directories(self, tmp_path: Path) -> None:
+        profile = self._bot(tmp_path)
+        prompt = _table(profile)["probe"].prompt
+        assert f"{profile.state_dir}/audit.jsonl" in prompt
+        assert str(profile.work_root) in prompt
+        assert "<<" not in prompt
+
+    def test_slots_in_the_state_directory_file_are_filled_too(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "vault", "노트 <<DATA_DIR>>/kg")
+        profile = self._bot(tmp_path, data_dir=str(tmp_path / "elsewhere"))
+        assert _table(profile)["vault"].prompt == f"노트 {tmp_path / 'elsewhere'}/kg"
+
+    def test_filling_one_bots_slots_leaves_the_shared_default_alone(self, tmp_path: Path) -> None:
+        _table(self._bot(tmp_path))
+        assert "<<STATE_DIR>>" in default_agents()["probe"].prompt
+
+    def test_an_edit_takes_effect_on_the_next_call(self, tmp_path: Path) -> None:
+        profile = self._bot(tmp_path)
+        self._write(tmp_path, "slack", "첫째")
+        assert _table(profile)["slack"].prompt == "첫째"
+        self._write(tmp_path, "slack", "둘째")
+        assert _table(profile)["slack"].prompt == "둘째"
+
+    def test_a_blank_file_fails_instead_of_falling_back(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "slack", "  \n")
+        with pytest.raises(ConfigError, match="비어 있다"):
+            _table(self._bot(tmp_path))
+
+    def test_an_undecodable_file_fails_instead_of_falling_back(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "slack", b"\xff\xfe\x00bad")
+        with pytest.raises(ConfigError, match="읽지 못했다"):
+            _table(self._bot(tmp_path))
+
+    def test_the_profiles_own_agents_item_still_wins(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "slack", "상태 디렉터리 지시")
+        own = {"description": "내 슬랙", "prompt": "프로필 지시"}
+        assert _table(self._bot(tmp_path, agents={"slack": own}))["slack"].prompt == "프로필 지시"
+
+    def test_a_switched_off_default_stays_off_even_with_a_file(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "slack", "상태 디렉터리 지시")
+        assert "slack" not in _table(self._bot(tmp_path, agents={"slack": None}))
+
+    def test_a_file_for_a_name_that_is_not_a_default_adds_nothing(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "extra", "없는 작업자")
+        assert set(_table(self._bot(tmp_path))) == NAMES
+
+
+BOT_SPECIFIC = ("/Users/", ".shinji", "taelkim", "vroong", "부릉", "tael", "shinji", "langfuse-clickhouse", "Jobs/")
+
+
+def test_shipped_worker_prompts_carry_no_single_bots_values() -> None:
+    assets = Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/agents"
+    found = [
+        f"{path.name}: {needle}"
+        for path in sorted(assets.glob("*.md"))
+        for needle in BOT_SPECIFIC
+        if needle in path.read_text(encoding="utf-8")
+    ]
+    assert found == []
