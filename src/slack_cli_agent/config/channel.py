@@ -57,7 +57,7 @@ def _now() -> float:
 KNOWN_KEYS = frozenset(
     {
         "name", "mode", "workdir", "model", "effort", "persona", "knowledge",
-        "trusted_users", "answer_unaddressed", "answer_top_level", "flat_reply",
+        "trusted_users", "answer_unaddressed", "answer_top_level", "flat_reply", "broadcast_reply",
         "session_scope",
         "disclose_mechanism", "full_authority", "operator_full", "skills",
         "light_context", "rich", "chat",
@@ -124,6 +124,10 @@ class ChannelConfig:
     intake_ack: bool = True
     """Channel-level off for the intake ack (RuntimeSettings.intake_ack is the
     process switch). Only matters when that switch is on."""
+    broadcast_reply: bool = False
+    """Replies in the thread and also sends the answer to the channel
+    (reply_broadcast). Ignored when flat_reply is on, since that posts no
+    thread reply at all."""
     flat_reply: bool = False
     """Posts the reply straight to the channel instead of opening a thread off
     the triggering message. DMs already post flat; this extends that to a
@@ -228,6 +232,7 @@ class ChannelConfig:
             model_footer=bool(data.get("model_footer", True)),
             intake_ack=bool(data.get("intake_ack", True)),
             flat_reply=bool(data.get("flat_reply", False)),
+            broadcast_reply=bool(data.get("broadcast_reply", False)),
             session_scope=str(data.get("session_scope") or "thread"),
             disclose_mechanism=bool(data.get("disclose_mechanism", False)),
             full_authority=bool(data.get("full_authority", False)),

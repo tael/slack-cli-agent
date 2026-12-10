@@ -341,14 +341,16 @@ class MessagePublisher:
         return stripped
 
     def post(
-        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
+        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False,
+        broadcast: bool = False,
     ) -> str | None:
         """Posts and returns the thread parent ts (see post_receipt)."""
-        receipt = self.post_receipt(channel, thread_ts, text, rich, flat=flat)
+        receipt = self.post_receipt(channel, thread_ts, text, rich, flat=flat, broadcast=broadcast)
         return (receipt.parent_ts or None) if receipt is not None else None
 
     def post_receipt(
-        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
+        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False,
+        broadcast: bool = False,
     ) -> PostReceipt | None:
         """Posts using the channel's rendering mode.
 
@@ -360,6 +362,11 @@ class MessagePublisher:
         block; everything else gets it downgraded to mrkdwn. Channels
         reply in a thread; DMs post directly, and so does a `flat` channel
         (flat_reply) that reads as a feed rather than a conversation.
+
+        `broadcast` (broadcast_reply) keeps the thread reply and also sends its
+        first message to the channel (Slack's reply_broadcast). Only the first
+        chunk is broadcast, so a long answer does not repeat in the channel.
+        It has no effect when the post is flat or a DM, which have no thread.
 
         A ```csv fenced block is always pulled out and uploaded as a file
         instead of being posted inline: a csv left in the message can't be
@@ -440,6 +447,8 @@ class MessagePublisher:
                 kwargs["text"] = part
             if parent_ts:
                 kwargs["thread_ts"] = parent_ts
+                if broadcast and not posted:
+                    kwargs["reply_broadcast"] = True
 
             try:
                 res = self._post_with_table_fallback(kwargs, payload if rich else None,
