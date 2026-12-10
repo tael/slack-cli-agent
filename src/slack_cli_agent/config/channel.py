@@ -58,7 +58,7 @@ KNOWN_KEYS = frozenset(
     {
         "name", "mode", "workdir", "model", "effort", "persona", "knowledge",
         "trusted_users", "answer_unaddressed", "answer_top_level", "flat_reply",
-        "session_scope",
+        "broadcast_reply", "session_scope",
         "disclose_mechanism", "full_authority", "operator_full", "skills",
         "light_context", "rich", "chat",
         "progress", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer", "intake_ack",
@@ -128,6 +128,10 @@ class ChannelConfig:
     """Posts the reply straight to the channel instead of opening a thread off
     the triggering message. DMs already post flat; this extends that to a
     channel that reads as a feed rather than a conversation."""
+    broadcast_reply: bool = False
+    """Posts the final thread answer with "Also send to channel" (Slack's
+    reply_broadcast), so it shows in the channel as well as the thread. Has no
+    effect on flat_reply channels or DMs, which already post at top level."""
     session_scope: str = "thread"
     disclose_mechanism: bool = False
     full_authority: bool = False
@@ -228,6 +232,7 @@ class ChannelConfig:
             model_footer=bool(data.get("model_footer", True)),
             intake_ack=bool(data.get("intake_ack", True)),
             flat_reply=bool(data.get("flat_reply", False)),
+            broadcast_reply=bool(data.get("broadcast_reply", False)),
             session_scope=str(data.get("session_scope") or "thread"),
             disclose_mechanism=bool(data.get("disclose_mechanism", False)),
             full_authority=bool(data.get("full_authority", False)),

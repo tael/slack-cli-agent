@@ -341,14 +341,16 @@ class MessagePublisher:
         return stripped
 
     def post(
-        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
+        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False,
+        broadcast: bool = False,
     ) -> str | None:
         """Posts and returns the thread parent ts (see post_receipt)."""
-        receipt = self.post_receipt(channel, thread_ts, text, rich, flat=flat)
+        receipt = self.post_receipt(channel, thread_ts, text, rich, flat=flat, broadcast=broadcast)
         return (receipt.parent_ts or None) if receipt is not None else None
 
     def post_receipt(
-        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False
+        self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False,
+        broadcast: bool = False,
     ) -> PostReceipt | None:
         """Posts using the channel's rendering mode.
 
@@ -440,6 +442,9 @@ class MessagePublisher:
                 kwargs["text"] = part
             if parent_ts:
                 kwargs["thread_ts"] = parent_ts
+                # Only the first chunk goes to the channel; the rest stay in the thread.
+                if broadcast and sent == 0:
+                    kwargs["reply_broadcast"] = True
 
             try:
                 res = self._post_with_table_fallback(kwargs, payload if rich else None,

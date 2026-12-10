@@ -1223,7 +1223,10 @@ class RequestPipeline:
         error = ""
         try:
             receipt = _post_once_more(
-                lambda: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, body, turn.rich, flat=turn.flat)
+                lambda: self._publisher.post_receipt(
+                    ctx.channel, ctx.thread_ts, body, turn.rich, flat=turn.flat,
+                    **({"broadcast": True} if turn.config and turn.config.broadcast_reply else {}),
+                )
             )
         except Exception as exc:  # the turn is done; only its delivery failed
             log.exception("답 게시 실패 : %s %s", ctx.channel, ctx.ts)
