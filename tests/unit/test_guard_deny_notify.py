@@ -9,7 +9,7 @@ from slack_cli_agent.core.application import Application
 from slack_cli_agent.engine.transcript import BlockedToolCall
 from slack_cli_agent.guard.hookkit import GUARD_LOG_FILE, GUARD_TAG
 from slack_cli_agent.observability.blocked_selfheal import BlockedToolSelfHeal
-from slack_cli_agent.observability.guard_deny_notify import OFF_ENV, GuardDenyNotifier
+from slack_cli_agent.observability.guard_deny_notify import OFF_ENV, REASON_CHARS, GuardDenyNotifier
 
 
 class FakePost:
@@ -238,3 +238,32 @@ def test_blocked_selfheal_excludes_guard_tag_items(tmp_path: Path) -> None:
     )
     svc.handle([call], origin_channel="C1", origin_ts="1.0")
     assert posts == [] and heals == []
+
+
+def test_a_cut_reason_does_not_end_inside_an_inline_code_span(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    # The span opens just under the cap and closes past it, so a plain slice
+    # leaves the opening backtick unmatched and Slack renders the rest as code.
+    reason = "낱" * (REASON_CHARS - 5) + "`readlink` 호출"
+    _append(log, _line(reason=reason))
+    notifier.tick()
+    text = post.calls[0][1]
+    body = text.split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body.count("`") % 2 == 0, body[-60:]
+
+
+def test_a_cut_reason_ends_at_a_word_boundary_and_says_it_was_cut(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line(reason="가 " * 400))
+    notifier.tick()
+    body = post.calls[0][1].split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body.endswith("…(생략)")
+    assert "가 가" in body
+
+
+def test_a_reason_short_enough_is_left_alone(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line(reason="venv 는 설치된 라이브러리 폴더다"))
+    notifier.tick()
+    body = post.calls[0][1].split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body == "venv 는 설치된 라이브러리 폴더다"

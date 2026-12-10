@@ -37,6 +37,28 @@ CONTEXT_CHARS = 200
 #: without it. hookkit.summarize_input already cut it to 300 chars.
 INPUT_CHARS = 300
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
+#: Marks a line the cap cut, so a sentence that stops mid-thought is not read
+#: as the whole reason.
+CUT_MARK = " …(생략)"
+
+
+def clip(text: str, limit: int) -> str:
+    """Cuts `text` to `limit` without ending inside a word or an inline-code span.
+
+    A plain slice of a guard reason stopped after an opening backtick, and Slack
+    then rendered everything after it as code.
+    """
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    if head.count("`") % 2:
+        head = head[: head.rfind("`")]
+    boundary = max(head.rfind(" "), head.rfind("\n"))
+    # A cut far before the cap would throw away readable text, so a line with no
+    # break near the end keeps the hard slice.
+    if boundary >= limit // 2:
+        head = head[:boundary]
+    return head.rstrip() + CUT_MARK
 
 
 @dataclass(frozen=True)
@@ -126,7 +148,7 @@ class GuardDenyNotifier:
             f"{label} : {deny.guard}",
             f"도구 : {deny.tool}",
             *self._input_lines(deny),
-            f"사유 : {redact_outbound(deny.reason)[:REASON_CHARS]}",
+            f"사유 : {clip(redact_outbound(deny.reason), REASON_CHARS)}",
             *self._context_lines(deny.session),
             f"시각 : {deny.time or self._stamp()}",
             f"세션 : {deny.session or '(없음)'}",
@@ -138,7 +160,7 @@ class GuardDenyNotifier:
         false one."""
         if not deny.input_summary:
             return []
-        return [f"입력 : {redact_outbound(deny.input_summary)[:INPUT_CHARS]}"]
+        return [f"입력 : {clip(redact_outbound(deny.input_summary), INPUT_CHARS)}"]
 
     def _context_lines(self, session: str) -> list[str]:
         """The deny reason alone doesn't say what the turn was doing, so the
@@ -150,7 +172,7 @@ class GuardDenyNotifier:
         lines = []
         for label, value in (("배경", _intent(plan)), ("목표", _goal(plan))):
             if value:
-                lines.append(f"{label} : {redact_outbound(value)[:CONTEXT_CHARS]}")
+                lines.append(f"{label} : {clip(redact_outbound(value), CONTEXT_CHARS)}")
         return lines
 
     def _plan(self, session: str) -> Mapping[str, Any] | None:
@@ -168,7 +190,7 @@ class GuardDenyNotifier:
             f"같은 가드 재발 : {deny.guard} · {deny.tool} · 누적 {count}회 · "
             f"{deny.time or self._stamp()}\n"
             + "\n".join([*self._input_lines(deny),
-                         f"사유 : {redact_outbound(deny.reason)[:REASON_CHARS]}"])
+                         f"사유 : {clip(redact_outbound(deny.reason), REASON_CHARS)}"])
         )
 
     def _stamp(self) -> str:
