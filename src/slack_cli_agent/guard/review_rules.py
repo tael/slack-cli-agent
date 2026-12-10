@@ -448,6 +448,15 @@ POSITION_REF_GUIDANCE = (
     "쓴다. 이 턴 도구로 직접 고칠 수 있는 것이면 묻지 말고 고친 뒤 결과를 보고한다."
 )
 
+PRIOR_ANSWER_RE = re.compile(r"앞서 낸 답|앞선 답|앞 답|위 답|이전 답")
+
+#: A body shorter than this after the first sentence cannot hold a full answer.
+PRIOR_REF_MIN_BODY = 600
+
+REFERS_PRIOR_GUIDANCE = (
+    "차단된 초안은 게시되지 않았다. 앞 답을 가리키지 말고 질문에 대한 답 전체를 처음부터 다시 쓴다."
+)
+
 VERIFY_GUIDANCE = (
     "다음 문장은 이번 턴 조회 결과와 지식 파일에 근거가 없다 : {hit}. 질문의 답을 이루는 사실 문장이면 같은 턴에 "
     "원본 메시지, 코드, 데이터, 로그로 직접 조회해 확정한다. 질문에 필요 없는 해석이나 부연만 지운다. 답의 핵심 "
@@ -500,6 +509,7 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec("named_turn", "named_turn", NAMED_TURN_GUIDANCE),
     RuleSpec("retired_name", "retired_name", RETIRED_NAME_GUIDANCE),
     RuleSpec("position_ref", "position_ref", POSITION_REF_GUIDANCE),
+    RuleSpec("refers_prior", "refers_prior", REFERS_PRIOR_GUIDANCE),
     RuleSpec("fix_unverified", "fix_unverified", FIX_UNVERIFIED_GUIDANCE, reasons=FIX_UNVERIFIED_REASONS),
     RuleSpec("verify", "unsupported_claims_check", VERIFY_GUIDANCE),
     RuleSpec("causal_chain", "causal_chain", CAUSAL_CHAIN_GUIDANCE),

@@ -1081,6 +1081,7 @@ class TestExtensionPoint:
             "named_turn",
             "retired_name",
             "position_ref",
+            "refers_prior",
             "unable_unlooked",
             "verify",
             "causal_chain",

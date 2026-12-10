@@ -455,6 +455,22 @@ def position_ref(turn: Turn, env: Mapping[str, str] | None = None) -> str | None
     return None
 
 
+def refers_prior(turn: Turn) -> str | None:
+    """The phrase that points at an earlier answer, if the text after the
+    first sentence is too short to stand alone. A blocked draft was never
+    posted, so the reader has no earlier answer to look at."""
+    lines = [line for line in turn.answer.splitlines() if line.strip() and not _TAG_LINE.match(line)]
+    text = "\n".join(lines).strip()
+    match = rules.PRIOR_ANSWER_RE.search(_QUOTED.sub("", text))
+    if not match:
+        return None
+    first = re.search(r"[.!?。]\s|\n", text)
+    body = text[first.end():] if first else ""
+    if len(body.strip()) >= rules.PRIOR_REF_MIN_BODY:
+        return None
+    return match.group(0)
+
+
 _WRITE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _DOC_PATH_RE = re.compile(r"/persona/|/knowledge/|/memory/|/prompts/|/wiki/|\.md\b")
 
