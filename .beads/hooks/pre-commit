@@ -54,8 +54,8 @@ fi
 # restart without review. A detached HEAD (rebase in progress) has no branch.
 if [ "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)" = "main" ]; then
   echo >&2 "main 에 직접 커밋하지 않는다. 이 체크아웃은 main 에 두고, 작업은 새 워크트리에서 한다 :"
-  echo >&2 "  git worktree add ../<디렉터리> -b fix/<이름> origin/main"
-  echo >&2 "그 워크트리에서 커밋하고 PR 로 main 에 넣는다. 이미 만든 변경은 그 워크트리로 옮긴다"
+  echo >&2 "  git worktree add --no-track $(dirname "$(git rev-parse --show-toplevel)")/<디렉터리> -b fix/<이름> origin/main"
+  echo >&2 "그 워크트리에서 커밋하고 git push -u origin fix/<이름> 뒤 PR 로 main 에 넣는다. 이미 만든 변경은 그 워크트리로 옮긴다"
   exit 1
 fi
 

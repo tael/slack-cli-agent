@@ -133,7 +133,7 @@ def test_the_pre_commit_hook_refuses_a_commit_on_main_before_any_check(tmp_path:
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
     assert done.returncode != 0
-    assert "git worktree add" in done.stderr
+    assert f"git worktree add --no-track {repo.parent.resolve()}/" in done.stderr
     assert _calls(log) == []
 
 
