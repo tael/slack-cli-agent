@@ -100,7 +100,7 @@ def _hook_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / ".beads" / "hooks").mkdir(parents=True)
     (repo / "tools").mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=60)
+    subprocess.run(["git", "init", "-q", "-b", "feat/x"], cwd=repo, check=True, timeout=60)
     (repo / "a.py").write_text("X = 1\n", encoding="utf-8")
     subprocess.run(["git", "add", "a.py"], cwd=repo, check=True, timeout=60)
     shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
@@ -125,6 +125,27 @@ def test_the_pre_commit_hook_skips_only_the_type_gate_when_no_python_is_staged(t
     assert done.returncode == 0, done.stdout + done.stderr
     expected = [call for name in ("comments", "lint", "identifiers") for call in _direct(tmp_path, name)]
     assert sorted(_calls(log)) == sorted(expected)
+
+
+def test_the_pre_commit_hook_refuses_a_commit_on_main_before_any_check(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    subprocess.run(["git", "checkout", "-q", "-b", "main"], cwd=repo, check=True, timeout=60)
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
+    assert done.returncode != 0
+    assert "git worktree add" in done.stderr
+    assert _calls(log) == []
+
+
+def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> None:
+    repo = _hook_repo(tmp_path)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=repo, check=True, timeout=60)
+    subprocess.run(["git", "checkout", "-q", "-b", "main"], cwd=repo, check=True, timeout=60)
+    subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repo, check=True, timeout=60)
+    bindir, log = _recording_uv(tmp_path)
+    done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
