@@ -1262,5 +1262,23 @@ class TestAgentFileCheck:
         gemini = {"type": "gemini", "binary": str(tmp_path / "gemini_bin"), "model": "m"}
         assert self._run(tmp_path, primary_engine=gemini).ok
 
+    def test_an_engine_without_subagents_does_not_judge_file_names(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        gemini = {"type": "gemini", "binary": str(tmp_path / "gemini_bin"), "model": "m"}
+        assert self._run(tmp_path, primary_engine=gemini).ok
+
+    def test_a_file_the_profile_points_at_is_not_reported_unused(self, tmp_path: Path) -> None:
+        path = self._agents(tmp_path) / "reviewer.md"
+        path.write_text("리뷰 지시", encoding="utf-8")
+        own = {"description": "d", "prompt_file": str(path)}
+        assert self._run(tmp_path, agents={"reviewer": own}).ok
+
+    def test_a_broken_file_and_an_unused_name_are_both_reported(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text(" ", encoding="utf-8")
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        detail = self._run(tmp_path).detail
+        assert "slack.md" in detail
+        assert "slak.md" in detail
+
     def test_the_default_suite_runs_it(self) -> None:
         assert "agent_files" in [check.name for check in PreflightSuite().checks]

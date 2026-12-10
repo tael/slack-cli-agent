@@ -81,23 +81,30 @@ class AgentFileCheck(PreflightCheck):
 
     def run(self, ctx: PreflightContext) -> CheckResult:
         profile = ctx.profile
-        engines = default_registry()
+        engines = registry_for_profile(profile)
         problems: list[str] = []
         specs = [profile.primary_engine]
         if profile.fallback_engine:
             specs.append(profile.fallback_engine)
+        any_takes = False
         for spec in specs:
             engine_class = engines.engine_class(spec.type)
             takes = engine_class is not None and engine_class.takes_subagents
+            any_takes = any_takes or takes
             try:
                 profile.agents_for(spec, engine_takes_subagents=takes)
             except ConfigError as exc:
                 if str(exc) not in problems:
                     problems.append(str(exc))
         agents_dir = profile.paths.agents
-        if agents_dir.is_dir():
+        if any_takes and agents_dir.is_dir():
             known = set(default_agents())
-            unused = sorted(path.name for path in agents_dir.glob("*.md") if path.stem not in known)
+            named = {d.prompt_file.resolve() for d in profile.agents.values() if d.prompt_file is not None}
+            unused = sorted(
+                path.name
+                for path in agents_dir.glob("*.md")
+                if path.stem not in known and path.resolve() not in named
+            )
             if unused:
                 problems.append(f"기본 작업자 이름이 아니라 읽히지 않는 파일 : {', '.join(unused)} ({agents_dir})")
         if problems:
