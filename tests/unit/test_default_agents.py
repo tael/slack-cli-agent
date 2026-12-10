@@ -188,10 +188,30 @@ class TestStateDirectoryOverride:
 
     def test_without_a_file_the_package_prompt_is_used_with_the_bots_directories(self, tmp_path: Path) -> None:
         profile = self._bot(tmp_path)
-        prompt = _table(profile)["probe"].prompt
-        assert f"{profile.state_dir}/audit.jsonl" in prompt
-        assert str(profile.work_root) in prompt
-        assert "<<" not in prompt
+        table = _table(profile)
+        assert f"{profile.state_dir}/audit.jsonl" in table["probe"].prompt
+        assert [name for name, definition in table.items() if "<<" in definition.prompt] == []
+
+    def test_the_session_log_folder_follows_claude_codes_naming(self) -> None:
+        profile = _profile(work_root="/Users/Shared/ba_bot/.work")
+        assert "~/.claude/projects/-Users-Shared-ba_bot--work/" in _table(profile)["probe"].prompt
+
+    def test_a_dangling_link_fails_instead_of_falling_back(self, tmp_path: Path) -> None:
+        link = tmp_path / "state" / "agents" / "slack.md"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(tmp_path / "gone.md")
+        with pytest.raises(ConfigError, match="읽지 못했다"):
+            _table(self._bot(tmp_path))
+
+    def test_slots_in_the_profiles_own_item_are_filled(self, tmp_path: Path) -> None:
+        own = {"description": "d", "prompt": "로그 <<STATE_DIR>>/logs"}
+        profile = self._bot(tmp_path, agents={"probe": own})
+        assert _table(profile)["probe"].prompt == f"로그 {profile.state_dir}/logs"
+
+    def test_a_name_the_profile_defines_does_not_read_the_state_directory_file(self, tmp_path: Path) -> None:
+        self._write(tmp_path, "slack", "  ")
+        own = {"description": "d", "prompt": "프로필 지시"}
+        assert _table(self._bot(tmp_path, agents={"slack": own}))["slack"].prompt == "프로필 지시"
 
     def test_slots_in_the_state_directory_file_are_filled_too(self, tmp_path: Path) -> None:
         self._write(tmp_path, "vault", "노트 <<DATA_DIR>>/kg")
@@ -233,7 +253,9 @@ class TestStateDirectoryOverride:
         assert set(_table(self._bot(tmp_path))) == NAMES
 
 
-BOT_SPECIFIC = ("/Users/", ".shinji", "taelkim", "vroong", "부릉", "tael", "shinji", "langfuse-clickhouse", "Jobs/")
+BOT_SPECIFIC = (
+    "/users/", "vroong", "부릉", "tael", "shinji", "asuka", "oyajichi", "aoi", "langfuse-clickhouse", "jobs/",
+)
 
 
 def test_shipped_worker_prompts_carry_no_single_bots_values() -> None:
@@ -242,6 +264,6 @@ def test_shipped_worker_prompts_carry_no_single_bots_values() -> None:
         f"{path.name}: {needle}"
         for path in sorted(assets.glob("*.md"))
         for needle in BOT_SPECIFIC
-        if needle in path.read_text(encoding="utf-8")
+        if needle in path.read_text(encoding="utf-8").lower()
     ]
     assert found == []

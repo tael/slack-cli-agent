@@ -49,7 +49,7 @@
 `state_dir` 하나에 성질이 다른 것이 같이 있다. 백업·이전·초기화 기준을 세우려면
 이 둘을 갈라야 한다.
 
-    사람이 편집한다    prompts/, persona/knowledge/, channels.json
+    사람이 편집한다    prompts/, agents/, persona/knowledge/, channels.json
     기계가 쌓는다      persona/learned/, state.db, audit.jsonl, responses/,
                       proposals/, state.json, engine/, engine_state.json
 
@@ -161,7 +161,7 @@ claude 엔진 턴에 기본 작업자를 싣는다. 프로필의 `agents.<이름
 반영되고, 있는데 비었거나 못 읽으면 패키지 자산으로 넘어가지 않고 실패한다. 프로필
 `prompt_file` 은 프로필을 읽을 때 한 번 읽으므로 고치면 재기동이 필요하다.
 
-패키지 자산과 상태 디렉터리 파일의 `<<STATE_DIR>>`, `<<DATA_DIR>>`, `<<WORK_ROOT>>` 는
+패키지 자산과 상태 디렉터리 파일의 `<<STATE_DIR>>`, `<<DATA_DIR>>`, `<<WORK_ROOT>>`, `<<SESSION_LOG_DIR>>` 는
 그 봇의 경로로 채운다. 패키지 자산에는 봇 하나에만 맞는 경로·워크스페이스·컨테이너
 이름을 쓰지 않는다. `tests/unit/test_default_agents.py` 가 그런 낱말이 없는지 본다.
 신지의 slack·vault·probe 지시문은 범용화 전 문구 그대로 `~/.shinji/agents/` 에 있다.

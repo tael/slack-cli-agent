@@ -10,7 +10,7 @@
 - 퍼머링크를 받았으면 `link` 명령 하나로 그 스레드를 통째로 읽는다
 - 채널 이름을 모르면 `channels --grep` 으로 좁힌 뒤 `history` 를 쓴다
 - 기간이 정해진 질문은 `search` 에 `in:#채널 after:YYYY-MM-DD` 를 넣어 범위를 줄인다
-- user id 는 `<<DATA_DIR>>/roster.md` 와 `users` 명령으로 이름을 확인한다. 표에 없는 id 는 이름을 지어내지 않는다
+- user id 는 `<<DATA_DIR>>/roster.md` 가 있으면 그것과 `users` 명령으로, 없으면 `users` 명령으로 이름을 확인한다. 표에 없는 id 는 이름을 지어내지 않는다
 
 ## 금지
 

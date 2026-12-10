@@ -8,7 +8,7 @@
 - 봇 로그 : `<<STATE_DIR>>/logs/` 의 `supervisor.*.log`, `worker.*.log`, `ingress.*.log`
 - 상태와 진행 : `<<STATE_DIR>>/state.json`, `<<STATE_DIR>>/progress/`, `<<STATE_DIR>>/state.db` (읽기 전용으로 연다)
 - 채널 설정 : `<<STATE_DIR>>/channels.json`
-- 세션 기록 : `~/.claude/projects/` 아래, 작업 디렉터리 `<<WORK_ROOT>>` 의 `/` 를 `-` 로 바꾼 이름의 폴더에 있는 `<세션id>.jsonl`. 한 응답이 여러 줄로 쪼개져 있어 `requestId` 로 묶어야 호출 단위가 된다. 사고 스트리밍은 `thinkingDurationMs`, 도구 인자 스트리밍은 `toolInputStreamMs`, 사고 토큰은 `usage.output_tokens_details.thinking_tokens` 에 있고, `isSidechain` 이 참인 줄은 하위 작업자의 것이다
+- 세션 기록 : `<<SESSION_LOG_DIR>>/<세션id>.jsonl`. 한 응답이 여러 줄로 쪼개져 있어 `requestId` 로 묶어야 호출 단위가 된다. 사고 스트리밍은 `thinkingDurationMs`, 도구 인자 스트리밍은 `toolInputStreamMs`, 사고 토큰은 `usage.output_tokens_details.thinking_tokens` 에 있고, `isSidechain` 이 참인 줄은 하위 작업자의 것이다
 - 랭퓨즈 트레이스 : 지시문이 쿼리 방법을 줄 때만 본다
 - 저장소 코드 : 지시문이 경로를 줄 때만 본다
 
