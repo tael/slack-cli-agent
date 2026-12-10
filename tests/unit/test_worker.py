@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pytest
 from test_admin_admission import admin_context
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -918,6 +919,22 @@ class TestConcurrentProcessingLimit:
     #: passing path never reaches it.
     _deadline_sec = 10.0
 
+    @pytest.fixture
+    def thread_errors(self) -> Iterator[list[str]]:
+        # A request thread that dies before handle() leaves the peak one short,
+        # which reads as a cap the worker never honoured. The hook names it.
+        collected: list[str] = []
+        previous = threading.excepthook
+
+        def record(args: threading.ExceptHookArgs) -> None:
+            collected.append(f"{args.thread.name if args.thread else '?'}: {args.exc_type.__name__}: {args.exc_value}")
+
+        threading.excepthook = record
+        try:
+            yield collected
+        finally:
+            threading.excepthook = previous
+
     def _until_all_three_enter(self, handler: Any, count: int) -> Callable[[], bool]:
         closing = time.monotonic() + self._deadline_sec
         return lambda: handler.entry >= count or time.monotonic() > closing
@@ -927,7 +944,7 @@ class TestConcurrentProcessingLimit:
         closing = time.monotonic() + self._deadline_sec
         return lambda: handler.done >= count or time.monotonic() > closing
 
-    def test_processes_concurrently_up_to_upper_bound(self, database) -> None:
+    def test_processes_concurrently_up_to_upper_bound(self, database, thread_errors: list[str]) -> None:
         # On a slow runner the first two drain under the default idle sleep
         # before the third arrives, so the wait cap tracks the test deadline.
         handler = concurrency_measuring_handler(expected=3, timeout=self._deadline_sec)
@@ -943,6 +960,9 @@ class TestConcurrentProcessingLimit:
         # Not bounded by poll count: one empty poll would end the loop before
         # the third job is claimed.
         worker.run_forever(self._until_all_three_enter(handler, 3))
+
+        assert not thread_errors, f"요청 스레드가 예외로 죽었다 : {thread_errors}"
+        assert handler.entry == 3, f"{self._deadline_sec}초 안에 3개가 다 들어오지 않았다 : 진입 {handler.entry}"
         assert handler.peak_concurrency == 3
 
     def test_does_not_exceed_upper_bound(self, database) -> None:
