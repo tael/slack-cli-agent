@@ -28,7 +28,7 @@ PY_BIN="${DEPLOY_PYTHON:-$STATE_DIR/venv/bin/python}"
 
 step=0
 say() { printf '[deploy] %s\n' "$*"; }
-begin() { step=$((step + 1)); say "$step/8 $*"; }
+begin() { step=$((step + 1)); say "$step/7 $*"; }
 die() { say "실패 : $step 단계에서 멈췄다 - $*"; exit 1; }
 
 usage() {
@@ -82,7 +82,7 @@ dirty="$(dev status --porcelain --untracked-files=no)" || die "개발 트리 상
   printf '%s\n' "$dirty" | sed 's/^/  /'
   die "개발 트리에 커밋하지 않은 변경이 있다. 커밋하거나 stash 한 뒤 다시 돈다"
 }
-ops_before="$(ops rev-parse --verify HEAD)" || die "운영 HEAD 를 읽지 못했다"
+ops rev-parse --verify HEAD >/dev/null || die "운영 HEAD 를 읽지 못했다"
 ops_branch="$(ops rev-parse --abbrev-ref HEAD)" || die "운영 브랜치를 읽지 못했다"
 ops_dirty="$(ops status --porcelain --untracked-files=no)" || die "운영 트리 상태를 읽지 못했다"
 [ -z "$ops_dirty" ] || {
@@ -108,6 +108,16 @@ else
   say "    건너뜀 - 롤백 배포 (대상 ${target:0:7})"
 fi
 
+begin "필수 체크 확인"
+if [ -n "$target_arg" ]; then
+  # A rollback target has already been in service, and an old commit may have
+  # no check runs left to read.
+  say "    건너뜀 - 롤백 배포 (대상 ${target:0:7})"
+else
+  (cd "$DEV_DIR" && bash tools/require_checks.sh "$target") | sed 's/^/    /' \
+    || die "대상 커밋의 필수 체크를 확인하지 못했다 : ${target:0:7}"
+fi
+
 begin "운영 체크아웃 이동"
 ops fetch --quiet origin || say "    origin 조회에 실패했다. 이미 받아 둔 객체로 간다"
 ops rev-parse --verify --quiet "$target^{commit}" >/dev/null \
@@ -119,34 +129,7 @@ else
   moved="diverged - reset --hard"
 fi
 say "    $moved : $(ops rev-parse --short HEAD)"
-
-begin "운영 트리 시험"
 (cd "$OPS_DIR" && uv sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
-test_log="$(mktemp "${TMPDIR:-/tmp}/deploy-tests.XXXXXX")"
-if (cd "$OPS_DIR" && uv run --no-sync python -m pytest -q tests) >"$test_log" 2>&1; then
-  say "    $(grep -E 'passed|failed' "$test_log" | tail -1)"
-  rm -f "$test_log"
-  step=5
-else
-  # A failed suite stops the deploy: the ops tree goes back to what was
-  # serving, and nothing is restarted.
-  step=5
-  say "실패한 시험"
-  grep -E '^(FAILED|ERROR)' "$test_log" | sed 's/^/  /' | head -40
-  tail -5 "$test_log" | sed 's/^/  /'
-  if ops reset --hard "$ops_before" >/dev/null; then
-    say "운영 체크아웃을 직전 커밋으로 되돌렸다 : $(ops rev-parse --short HEAD)"
-    # The record names the commit meant to be in service. Left pointing at the
-    # commit this run gave up on, every later restart report carries a warning
-    # about a deploy that never happened.
-    printf '{"head": "%s", "source": "%s"}\n' "$ops_before" "되돌린 커밋" \
-      > "$STATE_DIR/deploy-target.json" || say "배포 대상 기록을 되돌리지 못했다"
-  else
-    say "운영 체크아웃을 되돌리지 못했다. 지금 HEAD : $(ops rev-parse --short HEAD)"
-  fi
-  say "시험 출력 전문 : $test_log"
-  die "운영 트리 시험이 실패했다. 재기동하지 않았다"
-fi
 
 begin "재기동 요청"
 printf '{"head": "%s", "source": "%s"}\n' "$target" "origin/main" \
