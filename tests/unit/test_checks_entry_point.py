@@ -295,14 +295,19 @@ def test_only_pull_request_runs_are_cancelled_and_main_pushes_get_their_own_grou
 
 
 def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: int) -> tuple[Path, Path]:
-    """A uv whose run of tool ends with run_status and whose tool --version ends with version_status."""
+    """A uv that matches argv one argument at a time, so a probe passed as one word does not match.
+
+    Its run of tool ends with run_status and its tool --version with version_status.
+    """
     bindir, log = _recording_uv(tmp_path)
+    bars = tool.replace(" ", "|")
     (bindir / "uv").write_text(
         "#!/bin/sh\n"
         'echo "$*" >> "$UV_CALL_LOG"\n'
-        'case "$*" in\n'
-        f'  "run --no-sync {tool} --version") exit {version_status} ;;\n'
-        f'  "run --no-sync {tool} "*) exit {run_status} ;;\n'
+        'argv=$(printf "%s|" "$@")\n'
+        'case "$argv" in\n'
+        f'  "run|--no-sync|{bars}|--version|") echo probe-output; exit {version_status} ;;\n'
+        f'  "run|--no-sync|{bars}|"*) exit {run_status} ;;\n'
         "esac\n"
         "exit 0\n",
         encoding="utf-8",
@@ -312,14 +317,21 @@ def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: i
 
 @pytest.mark.parametrize(
     ("subcommand", "tool"),
-    [("lint", "ruff"), ("type", "mypy"), ("comments", "python"), ("test", "python -m pytest")],
+    [
+        ("lint", "ruff"),
+        ("type", "mypy"),
+        ("comments", "python"),
+        ("identifiers", "python"),
+        ("test", "python -m pytest"),
+    ],
 )
 def test_a_missing_tool_is_reported_as_missing_not_as_a_violation(tmp_path: Path, subcommand: str, tool: str) -> None:
     bindir, log = _uv_failing(tmp_path, tool, run_status=2, version_status=2)
     done = _run([str(CHECKS), subcommand], cwd=REPO_ROOT, env=_env(bindir, log))
     assert done.returncode == 69, done.stderr
     assert "uv sync --extra dev" in done.stderr
-    assert done.stdout == ""
+    assert "probe-output" not in done.stdout + done.stderr
+    assert f"run --no-sync {tool} --version" in _calls(log)
 
 
 @pytest.mark.parametrize("status", [1, 2, 3])

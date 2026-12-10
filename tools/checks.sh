@@ -25,9 +25,11 @@ checked() {
   local probe=$1
   shift
   local status=0
+  local -a probe_argv
+  read -ra probe_argv <<<"$probe"
   run "$@" || status=$?
-  if [ "$status" -ne 0 ] && ! run $probe --version >/dev/null 2>&1; then
-    echo >&2 "이 트리의 가상환경에서 $probe 를 실행하지 못했다. uv sync --extra dev 를 먼저 실행한다"
+  if [ "$status" -ne 0 ] && ! run "${probe_argv[@]}" --version >/dev/null 2>&1; then
+    echo >&2 "검사가 실패했고 '$probe --version' 도 실패했다. 이 트리의 가상환경에 개발 의존성이 없으면 uv sync --extra dev 를 먼저 실행한다"
     exit "$MISSING_TOOL"
   fi
   return "$status"
