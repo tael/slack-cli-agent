@@ -455,7 +455,13 @@ class TestRestartRequestWorkerGrace:
             def handle(self, context):
                 start.append(context.ts)
                 if context.ts == "1.0":
+                    # Bounded: if the second request thread dies before handle(),
+                    # an open-ended wait holds this test until the suite timeout.
+                    deadline = time.monotonic() + 10
                     while len(start) < 2:
+                        if time.monotonic() > deadline:
+                            holder["stalled"] = True
+                            return HandleOutcome(ok=True)
                         time.sleep(0.01)
                     box.append(ApplyRequest(requested_at=_now()))
                     holder["queue"].enqueue(ctx("3.0", thread="t3"))
@@ -469,6 +475,7 @@ class TestRestartRequestWorkerGrace:
         queue.enqueue(ctx("2.0", thread="t2"))
         threading.Timer(0.5, unpacking.set).start()
         worker.run_forever(_steps(100))
+        assert not holder.get("stalled"), f"두 번째 요청이 10초 안에 handle 에 들어오지 않았다 : 시작 {start}"
         assert sorted(start) == ["1.0", "2.0"]
         assert [j.context.ts for j in queue.pending()] == ["3.0"]
 

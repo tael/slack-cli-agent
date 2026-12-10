@@ -40,8 +40,13 @@ case "$cmd" in
     ;;
   test)
     if [ $# -eq 0 ]; then
-      set -- tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py \
-        --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
+      set -- tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py
+      # Python 3.11 lets a thread die at start when coverage installs its trace
+      # hook while another install is in progress (CPython gh-98257), so a job
+      # on that version can run without coverage.
+      if [ "${SCA_PYTEST_COVERAGE:-1}" != "0" ]; then
+        set -- "$@" --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
+      fi
     fi
     # Overrides the -n of pyproject addopts while a -n among the caller's
     # arguments, which comes later, still wins.

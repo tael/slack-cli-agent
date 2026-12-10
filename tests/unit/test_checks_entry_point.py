@@ -39,7 +39,13 @@ def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def _env(bindir: Path, log: Path) -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key != "SKIP_PREPUSH_TESTS"}
+    # CI sets SCA_PYTEST_* on the job itself, so the checks.sh under test would
+    # otherwise inherit the runner's choice instead of the case each test sets.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key != "SKIP_PREPUSH_TESTS" and not key.startswith("SCA_PYTEST_")
+    }
     env["PATH"] = f"{bindir}:{SYSTEM_PATH}"
     env["UV_CALL_LOG"] = str(log)
     return env
@@ -126,6 +132,33 @@ def test_ci_sets_the_worker_count_in_the_unit_job_env() -> None:
     assert job_env, _job_block("unit")
     assert re.search(r"^      SCA_PYTEST_WORKERS: auto$", job_env.group(1), re.MULTILINE)
     assert "SCA_PYTEST_WORKERS" not in _job_block("lint")
+
+
+def _test_argv_with(tmp_path: Path, env_extra: dict[str, str], *args: str) -> list[str]:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "$UV_CALL_LOG"\n', encoding="utf-8")
+    env = _env(bindir, log)
+    env.update(env_extra)
+    done = _run([str(CHECKS), "test", *args], cwd=REPO_ROOT, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return _calls(log)
+
+
+def test_coverage_off_keeps_the_default_scope_and_drops_only_the_cov_flags(tmp_path: Path) -> None:
+    on = _test_argv_with(tmp_path, {})
+    assert _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "1"}) == on
+    off = _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "0"})
+    assert any(arg.startswith("--cov") for arg in on)
+    assert not any(arg.startswith("--cov") for arg in off)
+    assert [a for a in on if not a.startswith("--cov")] == off
+
+
+def test_ci_turns_coverage_off_only_for_python_311() -> None:
+    unit = _job_block("unit")
+    job_env = re.search(r"^    env:\n((?:      .*\n)+)", unit, re.MULTILINE)
+    assert job_env, unit
+    expected = "      SCA_PYTEST_COVERAGE: ${{ matrix.python-version == '3.11' && '0' || '1' }}"
+    assert expected in job_env.group(1).splitlines(), job_env.group(1)
 
 
 def test_an_unknown_subcommand_fails(tmp_path: Path) -> None:
