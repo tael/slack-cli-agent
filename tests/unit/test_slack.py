@@ -486,6 +486,37 @@ class TestMessagePublisher:
         _, kwargs = client.calls[0]
         assert kwargs["thread_ts"] == "100.0"
 
+    def test_broadcast_sends_thread_reply_to_channel_too(
+        self, settings, markdown, splitter, verifier, block_builder
+    ) -> None:
+        client = FakeWebClient()
+        client.queue_post({"ts": "111.000000"})
+        pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
+        pub.post("C1", "100.0", "본문", rich=False, broadcast=True)
+        _, kwargs = client.calls[0]
+        assert kwargs["thread_ts"] == "100.0"
+        assert kwargs["reply_broadcast"] is True
+
+    def test_broadcast_is_off_by_default(
+        self, settings, markdown, splitter, verifier, block_builder
+    ) -> None:
+        client = FakeWebClient()
+        client.queue_post({"ts": "111.000000"})
+        pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
+        pub.post("C1", "100.0", "본문", rich=False)
+        _, kwargs = client.calls[0]
+        assert "reply_broadcast" not in kwargs
+
+    def test_broadcast_without_thread_adds_no_flag(
+        self, settings, markdown, splitter, verifier, block_builder
+    ) -> None:
+        client = FakeWebClient()
+        client.queue_post({"ts": "111.000000"})
+        pub = make_publisher(client, settings, markdown, splitter, verifier, block_builder)
+        pub.post("C1", "100.0", "본문", rich=False, flat=True, broadcast=True)
+        _, kwargs = client.calls[0]
+        assert "reply_broadcast" not in kwargs
+
     def test_csv_code_block_uploaded_as_bom_file_instead_of_body(
         self, settings, markdown, splitter, verifier, block_builder
     ) -> None:

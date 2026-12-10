@@ -378,7 +378,8 @@ class WatchJobChecker:
         # message.
         flat = bool(getattr(config, "flat_reply", False))
         try:
-            self._publisher.post(channel, thread_ts, body, channel_is_rich(config), flat=flat)
+            self._publisher.post(channel, thread_ts, body, channel_is_rich(config), flat=flat,
+                                 **({"broadcast": True} if getattr(config, "broadcast_reply", False) else {}))
         except Exception as exc:  # noqa: BLE001 — a post failure must not stop the job from being marked done
             # The body can carry Slack conversations or file contents, so the
             # log gets the identifiers only.

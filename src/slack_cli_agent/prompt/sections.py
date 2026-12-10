@@ -651,12 +651,8 @@ class AskerSection(PromptSection):
             "앞 턴에서 멘션했다는 이유로 이어 붙이지 않는다."
         )
         note += library.text("DIRECTION_NOTE")
-        if ctx.asker_id:
-            note += (
-                f"\n\n지금 말을 건 이 사람에게 답할 때는 <@{ctx.asker_id}> 로 멘션한다.\n"
-                "이름만 적는 것보다 멘션이 낫다. 자기를 부른 걸 알아채고 대화가 이어진다.\n"
-                "한 답변에 한 번이면 충분하다. 문장마다 붙이지 않는다."
-            )
+        # Owner directive: never mention people when replying, in every channel.
+        note += "\n\n지금 말을 건 사람에게 답할 때 <@ID> 멘션을 붙이지 않는다. 이름 없이 본문만 쓴다."
         return note
 
     def _bot_asker_note(self, ctx: CompositionContext) -> str:
@@ -1089,8 +1085,8 @@ class PresentPeopleSection(PromptSection):
             "여기 있는 사람을 없는 사람처럼 말하지 않는다.",
             "멘션으로 불렸으면 알림을 받고 이 스레드를 보고 있다.",
             '"그분께 전달하실 때" 나 "넘기실 때" 처럼 제3자로 두고 말하지 않는다.',
-            "그 사람에게 물을 것이 있으면 그 사람을 멘션해 직접 묻는다.",
-            "누가 답해야 할 일이면 그 사람을 불러 그렇게 말한다.",
+            "그 사람에게 물을 것이 있으면 멘션 없이 이름으로 직접 묻는다.",
+            "누가 답해야 할 일이면 이름으로 그렇게 말한다. 사람에게 <@ID> 멘션을 쓰지 않는다.",
         ]
         return "\n".join(lines)
 

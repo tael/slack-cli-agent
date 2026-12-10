@@ -2509,7 +2509,7 @@ class TestBotMentionGuardConnection:
         assert "<@U0REI>" not in result.body
         assert "레이" in result.body
 
-    def test_human_mention_remains(self, tmp_path: Path) -> None:
+    def test_human_mention_becomes_name(self, tmp_path: Path) -> None:
         client = FakeSlackClient()
         client.users_info = lambda **kw: {  # type: ignore[method-assign]
             "user": {"id": kw.get("user"), "is_bot": False, "profile": {"real_name": "홍길동"}}
@@ -2518,7 +2518,8 @@ class TestBotMentionGuardConnection:
 
         result = app._guards().run("확인은 <@U0TAEL> 께 부탁드립니다", GuardContext())
 
-        assert "<@U0TAEL>" in result.body
+        assert "<@U0TAEL>" not in result.body
+        assert "홍길동" in result.body
 
 
 class TestChitchatChannelBotMention:
@@ -2594,7 +2595,7 @@ class TestRecipientGuardExceptionAssembly:
 
         result = app._guards().run("<@U0NEW> 님 반갑습니다", ctx)
 
-        assert result.body == "<@U0NEW> 님 반갑습니다"
+        assert result.body == "홍길동 님 반갑습니다"
 
     def test_wrong_person_is_deleted_but_no_guidance_text_attached(self, tmp_path: Path) -> None:
         client = FakeSlackClient()

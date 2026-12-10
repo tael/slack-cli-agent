@@ -72,6 +72,7 @@ from ..guard.lineref import BareLineRefGuard
 from ..guard.mentions import (
     AddresseeGuard,
     BotMentionGuard,
+    HumanMentionGuard,
     PeerExchangeLimiter,
     PlainMentionGuard,
 )
@@ -759,6 +760,11 @@ class Application:
                 requested_only_in=self._is_chat_channel,
             ),
             AddresseeGuard(is_bot=self._is_bot_or_peer),
+            # After AddresseeGuard so a wrong head is deleted first; what is
+            # left of a person's mention becomes a plain name that notifies nobody.
+            HumanMentionGuard(
+                is_bot=self._is_bot_or_peer, display_name=self._names.resolve
+            ),
             # Before WatchPromiseGuard: its rerun comes back with the draft's
             # `[[WATCH]]` tag still attached, so the watch is read off the
             # rewritten body on the second pass instead of being stripped
