@@ -475,6 +475,13 @@ class SelfConfigSection(PromptSection):
                 " 로 apply-request 마커를 쓰고 턴을 끝낸다. 감독(supervisor)이 턴이 끝난 뒤"
                 " 점검하고 재기동한 다음 결과를 DM 으로 보낸다"
             ),
+            (
+                f"- 지금 떠 있는 코드의 커밋 : 턴을 처리하는 워커는 {paths.boot_record('worker')},"
+                f" 슬랙 이벤트를 받는 인그레스는 {paths.boot_record('ingress')} 의 head."
+                " started_at 이 재기동 요청보다 뒤여야 새로 뜬 프로세스의 기록이고, dirty 가 true 면"
+                " 커밋되지 않은 수정이 섞여 떴다. 설치된 패키지 파일은 디스크 내용이라"
+                " 떠 있는 프로세스가 적재한 코드와 다를 수 있다"
+            ),
         ]
         code_dir = _package_dir()
         if code_dir is not None:

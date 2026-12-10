@@ -113,3 +113,14 @@ def test_package_dir_skips_site_packages(monkeypatch) -> None:
     assert sections._package_dir() is None
     monkeypatch.setattr(sections, "__file__", "/r/src/slack_cli_agent/prompt/sections.py")
     assert sections._package_dir() == Path("/r/src/slack_cli_agent")
+
+
+def test_running_commit_points_at_the_worker_boot_record(tmp_path: Path) -> None:
+    # Without a named source, a turn asking which commit is live reads the
+    # installed package under the venv, which shows files on disk, not loaded code.
+    text = SelfConfigSection(_profile(tmp_path)).render(_ctx(TrustLevel.OWNER))
+    line = next(line for line in text.splitlines() if "worker.boot.json" in line)
+    assert str(tmp_path / ".asuka" / "worker.boot.json") in line
+    assert str(tmp_path / ".asuka" / "ingress.boot.json") in line
+    for key in ("head", "started_at", "dirty"):
+        assert key in line, key
