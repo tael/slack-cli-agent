@@ -89,6 +89,45 @@ def test_the_test_subcommand_defaults_to_the_ci_scope_and_accepts_a_narrower_one
     assert "tests/engine" not in narrow and "tests/unit" in narrow
 
 
+def _test_argv(tmp_path: Path, workers: str | None, *args: str) -> list[str]:
+    """The argv checks.sh hands to uv, one element per argument."""
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "$UV_CALL_LOG"\n', encoding="utf-8")
+    env = _env(bindir, log)
+    env.pop("SCA_PYTEST_WORKERS", None)
+    if workers is not None:
+        env["SCA_PYTEST_WORKERS"] = workers
+    done = _run([str(CHECKS), "test", *args], cwd=REPO_ROOT, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return _calls(log)
+
+
+def _flag_at(argv: list[str], value: str) -> int:
+    pairs = [i for i in range(len(argv) - 1) if argv[i] == "-n" and argv[i + 1] == value]
+    assert pairs, argv
+    return pairs[0]
+
+
+def test_the_worker_count_from_env_goes_before_the_callers_arguments(tmp_path: Path) -> None:
+    argv = _test_argv(tmp_path, "auto")
+    assert "--cov=slack_cli_agent" in argv
+    assert _flag_at(argv, "auto") < argv.index("tests/unit")
+    explicit = _test_argv(tmp_path, "auto", "tests/unit", "-n", "0")
+    assert _flag_at(explicit, "auto") < _flag_at(explicit, "0")
+
+
+def test_an_unset_or_empty_worker_count_adds_no_flag(tmp_path: Path) -> None:
+    for workers in (None, ""):
+        assert "-n" not in _test_argv(tmp_path, workers), workers
+
+
+def test_ci_sets_the_worker_count_in_the_unit_job_env() -> None:
+    job_env = re.search(r"^    env:\n((?:      .*\n)+)", _job_block("unit"), re.MULTILINE)
+    assert job_env, _job_block("unit")
+    assert re.search(r"^      SCA_PYTEST_WORKERS: auto$", job_env.group(1), re.MULTILINE)
+    assert "SCA_PYTEST_WORKERS" not in _job_block("lint")
+
+
 def test_an_unknown_subcommand_fails(tmp_path: Path) -> None:
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(CHECKS), "nope"], cwd=REPO_ROOT, env=_env(bindir, log))
