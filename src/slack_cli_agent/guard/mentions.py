@@ -275,6 +275,64 @@ class BotMentionGuard(OutputGuard):
         )
 
 
+class HumanMentionGuard(OutputGuard):
+    """Replaces mentions of people with their plain display name.
+
+    The owner asked for replies that never notify a person, in every channel.
+    The prompt says so, but the transcript shows speakers as `name <@ID>` and
+    the model copies that form, so the rule is enforced here in code. Bots are
+    left to BotMentionGuard: handing work to a peer bot needs a real mention.
+    Code spans stay untouched, as in the other guards.
+    """
+
+    name: ClassVar[str] = "human_mention"
+
+    def __init__(
+        self,
+        is_bot: Callable[[str], bool],
+        display_name: Callable[[str], str],
+    ) -> None:
+        self._is_bot = is_bot
+        self._display_name = display_name
+
+    def _bot(self, user_id: str) -> bool:
+        try:
+            return bool(self._is_bot(user_id))
+        except Exception:  # noqa: BLE001 - an unreadable verdict counts as a person
+            return False
+
+    def apply(self, body: str, ctx: GuardContext) -> GuardResult:
+        if not body or "<@" not in body:
+            return GuardResult(body=body, changed=False)
+
+        mask = CodeSpanMask(body)
+        targets: list[str] = []
+        verdicts: dict[str, bool] = {}
+
+        def swap(m: re.Match[str]) -> str:
+            user_id = m.group(1)
+            if user_id == ctx.recipient_bot_id:
+                return m.group(0)
+            if user_id not in verdicts:
+                verdicts[user_id] = self._bot(user_id)
+            if verdicts[user_id]:
+                return m.group(0)
+            try:
+                name = (self._display_name(user_id) or "").strip()
+            except Exception:  # noqa: BLE001 - an unknown name still must not notify
+                name = ""
+            if user_id not in targets:
+                targets.append(user_id)
+            return name or "담당자"
+
+        out = mask.restore(ANY_MENTION.sub(swap, mask.masked))
+        if not targets:
+            return GuardResult(body=body, changed=False)
+        return GuardResult(
+            body=INNER_RUN_OF_SPACES.sub(" ", out), changed=True, detail={"targets": targets}
+        )
+
+
 def calls_other_bot(is_bot: Callable[[str], bool], self_id: str, text: str) -> bool:
     """Whether a message names only other bots, not this one.
 
