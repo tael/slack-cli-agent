@@ -804,9 +804,45 @@ class Profile:
                     if not advisor_model:
                         continue
                     definition = replace(definition, model=advisor_model)
-                merged[name] = definition
-        merged.update(self.agents)
+                if name in self.agents:
+                    continue
+                merged[name] = self._for_this_bot(definition)
+        merged.update({name: self._with_slots_filled(definition) for name, definition in self.agents.items()})
         return merged
+
+    def _for_this_bot(self, definition: AgentDefinition) -> AgentDefinition:
+        """A default worker with this bot's own wording, if any, and its directories filled in.
+
+        Read on every call like the prompt library, so an edit needs no restart.
+        A present but blank or unreadable file fails rather than falling back:
+        the package wording lacks the bot's own paths.
+        """
+        override = self.paths.agents / f"{definition.name}.md"
+        try:
+            present = override.is_symlink() or override.exists()
+            if present:
+                raw = override.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ConfigError(f"작업자 {definition.name} 의 지시문을 읽지 못했다 : {override}") from exc
+        if present:
+            if not raw.strip():
+                raise ConfigError(f"작업자 {definition.name} 의 지시문이 비어 있다 : {override}")
+            definition = replace(definition, prompt=raw.strip(), prompt_file=override)
+        return self._with_slots_filled(definition)
+
+    def _with_slots_filled(self, definition: AgentDefinition) -> AgentDefinition:
+        # Claude Code names a project's session folder after its path with every
+        # character other than ASCII letters, digits, '_' and '-' turned into '-'.
+        session_folder = re.sub(r"[^A-Za-z0-9_-]", "-", str(self.work_root))
+        prompt = definition.prompt
+        for slot, value in (
+            ("<<STATE_DIR>>", str(self.state_dir)),
+            ("<<DATA_DIR>>", str(self.data_dir)),
+            ("<<WORK_ROOT>>", str(self.work_root)),
+            ("<<SESSION_LOG_DIR>>", f"~/.claude/projects/{session_folder}"),
+        ):
+            prompt = prompt.replace(slot, value)
+        return definition if prompt == definition.prompt else replace(definition, prompt=prompt)
 
     def _engines(self) -> list[tuple[str, EngineSpec]]:
         pairs = [("1차", self.primary_engine)]

@@ -81,6 +81,11 @@ class StatePaths:
         return self.root / "prompts"
 
     @property
+    def agents(self) -> Path:
+        """Per-bot wording of the core default workers, read before the package copy."""
+        return self.root / "agents"
+
+    @property
     def persona(self) -> Path:
         return self.root / "persona"
 
