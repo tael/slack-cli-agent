@@ -32,6 +32,10 @@ STATE_FILE = "guard_deny_notify.json"
 REASON_CHARS = 400
 #: Length cap for the background/goal lines taken from the plan file.
 CONTEXT_CHARS = 200
+#: Length cap for the denied tool input. The reason alone does not say which
+#: call was refused, so whether the deny was warranted cannot be judged
+#: without it. hookkit.summarize_input already cut it to 300 chars.
+INPUT_CHARS = 300
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
 
 
@@ -43,6 +47,7 @@ class GuardDeny:
     decision: str
     reason: str
     time: str
+    input_summary: str = ""
 
 
 class GuardDenyNotifier:
@@ -120,11 +125,20 @@ class GuardDenyNotifier:
         return "\n".join([
             f"{label} : {deny.guard}",
             f"도구 : {deny.tool}",
+            *self._input_lines(deny),
             f"사유 : {redact_outbound(deny.reason)[:REASON_CHARS]}",
             *self._context_lines(deny.session),
             f"시각 : {deny.time or self._stamp()}",
             f"세션 : {deny.session or '(없음)'}",
         ])
+
+    def _input_lines(self, deny: GuardDeny) -> list[str]:
+        """The refused call itself. Without it the notice says a guard fired
+        but not on what, so the reader cannot tell a needed deny from a
+        false one."""
+        if not deny.input_summary:
+            return []
+        return [f"입력 : {redact_outbound(deny.input_summary)[:INPUT_CHARS]}"]
 
     def _context_lines(self, session: str) -> list[str]:
         """The deny reason alone doesn't say what the turn was doing, so the
@@ -152,7 +166,9 @@ class GuardDenyNotifier:
     def _recurrence_text(self, deny: GuardDeny, count: int) -> str:
         return (
             f"같은 가드 재발 : {deny.guard} · {deny.tool} · 누적 {count}회 · "
-            f"{deny.time or self._stamp()}\n사유 : {redact_outbound(deny.reason)[:REASON_CHARS]}"
+            f"{deny.time or self._stamp()}\n"
+            + "\n".join([*self._input_lines(deny),
+                         f"사유 : {redact_outbound(deny.reason)[:REASON_CHARS]}"])
         )
 
     def _stamp(self) -> str:
@@ -207,4 +223,5 @@ def _parse(line: bytes) -> GuardDeny | None:
         decision=str(rec["decision"]),
         reason=str(rec.get("reason") or ""),
         time=str(rec.get("time") or ""),
+        input_summary=str(rec.get("input_summary") or ""),
     )

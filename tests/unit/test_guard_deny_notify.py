@@ -21,11 +21,17 @@ class FakePost:
         return thread_ts or f"{len(self.calls)}.0"
 
 
-def _line(decision: str = "deny", *, session: str = "s1", guard: str = "g1", reason: str = "막힘") -> str:
-    return json.dumps({
+def _line(
+    decision: str = "deny", *, session: str = "s1", guard: str = "g1", reason: str = "막힘",
+    input_summary: str | None = None,
+) -> str:
+    rec = {
         "time": "2026-12-08T10:00:00+0900", "session": session, "guard": guard,
         "tool": "Bash", "decision": decision, "reason": reason,
-    }, ensure_ascii=False) + "\n"
+    }
+    if input_summary is not None:
+        rec["input_summary"] = input_summary
+    return json.dumps(rec, ensure_ascii=False) + "\n"
 
 
 def _append(path: Path, *lines: str) -> None:
@@ -66,6 +72,31 @@ def test_new_rejection_goes_up_by_one(tmp_path: Path) -> None:
     assert thread == ""
     assert "g1" in text and "Bash" in text and "s1" in text
     assert "x" * 400 in text and "x" * 401 not in text
+
+
+def test_denied_input_is_reported(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line(input_summary="command=pip install pypdf " + "y" * 400))
+    notifier.tick()
+    text = post.calls[0][1]
+    assert "입력 : command=pip install pypdf" in text
+    assert "y" * 300 not in text
+
+
+def test_input_absent_drops_the_line(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line())
+    notifier.tick()
+    assert "입력 :" not in post.calls[0][1]
+
+
+def test_recurrence_reports_the_input(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line(input_summary="command=brew install jq"))
+    notifier.tick()
+    _append(log, _line(input_summary="command=brew install fd"))
+    notifier.tick()
+    assert "입력 : command=brew install fd" in post.calls[1][1]
 
 
 def test_plan_present_attaches_background_and_goal(tmp_path: Path) -> None:
