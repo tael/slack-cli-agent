@@ -42,23 +42,34 @@ NOTIFY_DECISIONS = frozenset({"deny", "error"})
 CUT_MARK = " …(생략)"
 
 
-def clip(text: str, limit: int) -> str:
-    """Cuts `text` to `limit` without ending inside a word or an inline-code span.
+def _balance_backticks(text: str) -> str:
+    """Drops an unmatched backtick so Slack does not render the rest as code.
 
-    A plain slice of a guard reason stopped after an opening backtick, and Slack
-    then rendered everything after it as code.
+    The input summary is already cut upstream at the same cap, so a line too
+    short to need cutting here can still end inside a code span.
     """
-    if len(text) <= limit:
+    if text.count("`") % 2 == 0:
         return text
-    head = text[:limit]
-    if head.count("`") % 2:
-        head = head[: head.rfind("`")]
+    balanced = text[: text.rfind("`")].rstrip("`")
+    # Cutting at the last backtick of a fence or a leading one would discard
+    # most of the line, so the backticks go instead of the text.
+    if len(balanced) < len(text) // 2:
+        return text.replace("`", "")
+    return balanced
+
+
+def clip(text: str, limit: int) -> str:
+    """Cuts `text` to at most `limit` chars without ending inside a word or a code span."""
+    if len(text) <= limit:
+        return _balance_backticks(text)
+    room = limit - len(CUT_MARK)
+    head = text[:room]
     boundary = max(head.rfind(" "), head.rfind("\n"))
     # A cut far before the cap would throw away readable text, so a line with no
     # break near the end keeps the hard slice.
-    if boundary >= limit // 2:
+    if boundary >= room // 2:
         head = head[:boundary]
-    return head.rstrip() + CUT_MARK
+    return _balance_backticks(head).rstrip() + CUT_MARK
 
 
 @dataclass(frozen=True)
