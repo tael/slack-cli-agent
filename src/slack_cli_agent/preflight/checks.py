@@ -25,6 +25,7 @@ from typing import ClassVar
 from ..auth.policy import EFFORT_LEVELS, OWNER_EFFORT_MIN
 from ..auth.principal import TrustLevel
 from ..config.channel import ChannelConfig, ChannelRegistry
+from ..config.default_agents import default_agents
 from ..config.profile import EXAMPLE_SUFFIX, EngineSpec, Profile
 from ..config.profile import KNOWN_KEYS as PROFILE_KNOWN_KEYS
 from ..config.settings import RuntimeSettings
@@ -66,6 +67,42 @@ class PromptFileCheck(PreflightCheck):
         if bad:
             return CheckResult(ok=False, detail="; ".join(bad))
         return CheckResult(ok=True, detail="프롬프트 파일 점검 통과")
+
+
+class AgentFileCheck(PreflightCheck):
+    """Reads the per-bot default worker files the way a turn does.
+
+    A blank, unreadable or dangling <state>/agents file raises on every claude
+    turn, so boot reports it first. fatal=False: only turns with subagents
+    fail, and the prompts/ overrides warn the same way.
+    """
+
+    name: ClassVar[str] = "agent_files"
+
+    def run(self, ctx: PreflightContext) -> CheckResult:
+        profile = ctx.profile
+        engines = default_registry()
+        problems: list[str] = []
+        specs = [profile.primary_engine]
+        if profile.fallback_engine:
+            specs.append(profile.fallback_engine)
+        for spec in specs:
+            engine_class = engines.engine_class(spec.type)
+            takes = engine_class is not None and engine_class.takes_subagents
+            try:
+                profile.agents_for(spec, engine_takes_subagents=takes)
+            except ConfigError as exc:
+                if str(exc) not in problems:
+                    problems.append(str(exc))
+        agents_dir = profile.paths.agents
+        if agents_dir.is_dir():
+            known = set(default_agents())
+            unused = sorted(path.name for path in agents_dir.glob("*.md") if path.stem not in known)
+            if unused:
+                problems.append(f"기본 작업자 이름이 아니라 읽히지 않는 파일 : {', '.join(unused)} ({agents_dir})")
+        if problems:
+            return CheckResult(ok=False, fatal=False, detail="; ".join(problems))
+        return CheckResult(ok=True, detail="작업자 지시문 파일 점검 통과")
 
 
 class WorkdirCheck(PreflightCheck):

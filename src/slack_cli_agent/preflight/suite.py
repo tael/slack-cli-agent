@@ -16,6 +16,7 @@ from ..config.profile import Profile
 from ..plugin.loader import PluginLoader
 from .check import CheckResult, PreflightCheck, PreflightContext
 from .checks import (
+    AgentFileCheck,
     ChannelSettingsReadableCheck,
     ChannelUserToolsCheck,
     CodexConfigLoadCheck,
@@ -82,6 +83,8 @@ class PreflightSuite:
             # EngineSettingsCheck sets fatal per result: absent warns, broken stops boot.
             EngineSettingsCheck(),
             PromptFileCheck(required_names=list(required_prompts or ())),
+            # fatal=False: a broken worker file fails only turns that carry subagents.
+            AgentFileCheck(),
             # fatal=False: only meant to prevent a misread config, not to block boot.
             ChannelSettingsReadableCheck(),
             OwnerSettingsInertCheck(),
