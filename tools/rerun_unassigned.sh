@@ -30,28 +30,31 @@ if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
 fi
 
 jobs="$(gh api "repos/{owner}/{repo}/actions/runs/$run_id/jobs?per_page=100")"
-# A run with a real failure stays red for its author; --failed would rerun it too.
-failed="$(jq -er '[.jobs[] | select(.conclusion == "failure")] | length' <<<"$jobs")"
-if [ "$failed" -gt 0 ]; then
-  say "run $run_id 에 실패한 잡이 있어 다시 돌리지 않는다"
+# A failed, timed out or otherwise unfinished job stays for its author; --failed would rerun it too.
+other="$(jq -er '[.jobs[] | select(.conclusion != "success" and .conclusion != "cancelled" and .conclusion != "skipped")] | length' <<<"$jobs")"
+if [ "$other" -gt 0 ]; then
+  say "run $run_id 에 성공·취소 말고 다른 결론의 잡이 있어 다시 돌리지 않는다"
   exit 0
 fi
 
-starved=0
-for job_id in $(jq -er '.jobs[] | select(.conclusion == "cancelled") | .id' <<<"$jobs"); do
+cancelled_ids="$(jq -er '[.jobs[] | select(.conclusion == "cancelled") | .id] | map(tostring) | join(" ")' <<<"$jobs")"
+if [ -z "$cancelled_ids" ]; then
+  say "run $run_id 에 취소된 잡이 없어 다시 돌리지 않는다"
+  exit 0
+fi
+# Every cancelled job must be a runner starvation; a superseded or manually
+# cancelled job next to it means the run is not wanted any more.
+for job_id in $cancelled_ids; do
   messages="$(gh api "repos/{owner}/{repo}/check-runs/$job_id/annotations" | jq -er '[.[].message] | join("\n")')"
   if grep -qF "$SUPERSEDED" <<<"$messages"; then
     say "잡 $job_id 은 새 run 에 밀려 취소됐다. 다시 돌리지 않는다"
     exit 0
   fi
-  if grep -qF "$NO_RUNNER" <<<"$messages"; then
-    starved=1
+  if ! grep -qF "$NO_RUNNER" <<<"$messages"; then
+    say "잡 $job_id 은 러너 미할당이 아닌 이유로 취소됐다. 다시 돌리지 않는다"
+    exit 0
   fi
 done
-if [ "$starved" -eq 0 ]; then
-  say "run $run_id 에 러너를 못 받은 잡이 없어 다시 돌리지 않는다"
-  exit 0
-fi
 
 if [ "$event" = pull_request ]; then
   workflow_id="$(jq -er '.workflow_id' <<<"$run")"
