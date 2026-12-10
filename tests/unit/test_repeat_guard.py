@@ -241,7 +241,10 @@ class TestSimilar:
         started = time.monotonic()
         assert rg.similar("Bash", a, "Bash", b)
         assert not rg.similar("Bash", a, "Bash", {"command": "python - <<'EOF'\nprint('x')\nEOF"})
-        assert time.monotonic() - started < 0.5
+        # The budget guards against a quadratic comparison, not against a slow
+        # runner: a CI job that ran this in 0.60 s has nothing wrong with it,
+        # while a blowup on 800 lines costs orders of magnitude more.
+        assert time.monotonic() - started < 10.0
 
 
 class TestJudge:

@@ -174,7 +174,9 @@ class TestTwoStageShutdown:
         grandchild: list[int] = []
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
-                [sys.executable, "-c", body], cwd=str(tmp_path), timeout=1.5, env=None,
+                # The timeout has to outlast two interpreter starts under load;
+                # at 1.5 s a CI job killed the parent before the pid line.
+                [sys.executable, "-c", body], cwd=str(tmp_path), timeout=6.0, env=None,
                 on_stdout_line=lambda line: grandchild.append(int(line.strip())),
             )
 
