@@ -86,30 +86,43 @@ class AgentFileCheck(PreflightCheck):
         specs = [profile.primary_engine]
         if profile.fallback_engine:
             specs.append(profile.fallback_engine)
-        any_takes = False
+        reads_files = False
         for spec in specs:
             engine_class = engines.engine_class(spec.type)
             takes = engine_class is not None and engine_class.takes_subagents
-            any_takes = any_takes or takes
+            reads_files = reads_files or (spec.takes_default_agents(takes) and not profile.agents_defaults_off)
             try:
                 profile.agents_for(spec, engine_takes_subagents=takes)
             except ConfigError as exc:
                 if str(exc) not in problems:
                     problems.append(str(exc))
-        agents_dir = profile.paths.agents
-        if any_takes and agents_dir.is_dir():
-            known = set(default_agents())
-            named = {d.prompt_file.resolve() for d in profile.agents.values() if d.prompt_file is not None}
-            unused = sorted(
-                path.name
-                for path in agents_dir.glob("*.md")
-                if path.stem not in known and path.resolve() not in named
-            )
-            if unused:
-                problems.append(f"기본 작업자 이름이 아니라 읽히지 않는 파일 : {', '.join(unused)} ({agents_dir})")
+        if reads_files:
+            try:
+                unused = self._unread_files(profile)
+            except (OSError, RuntimeError, ConfigError) as exc:
+                problems.append(f"작업자 지시문 디렉터리를 읽지 못했다 : {profile.paths.agents} ({exc})")
+            else:
+                if unused:
+                    problems.append(
+                        f"어느 기본 작업자도 읽지 않는 파일 : {', '.join(unused)} ({profile.paths.agents})"
+                    )
         if problems:
             return CheckResult(ok=False, fatal=False, detail="; ".join(problems))
         return CheckResult(ok=True, detail="작업자 지시문 파일 점검 통과")
+
+    @staticmethod
+    def _unread_files(profile: Profile) -> list[str]:
+        """Files in agents/ that no turn reads: not a default worker, or one the profile replaces or switches off."""
+        agents_dir = profile.paths.agents
+        if not agents_dir.is_dir():
+            return []
+        read = set(default_agents()) - profile.agents_disabled - set(profile.agents)
+        pointed = {d.prompt_file.resolve() for d in profile.agents.values() if d.prompt_file is not None}
+        return sorted(
+            path.name
+            for path in agents_dir.glob("*.md")
+            if path.stem not in read and path.resolve() not in pointed
+        )
 
 
 class WorkdirCheck(PreflightCheck):

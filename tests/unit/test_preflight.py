@@ -1244,6 +1244,7 @@ class TestAgentFileCheck:
         result = self._run(tmp_path)
         assert not result.ok
         assert not result.fatal
+        assert "probe.md" in result.detail
 
     def test_a_file_no_default_worker_reads_warns(self, tmp_path: Path) -> None:
         (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
@@ -1252,10 +1253,12 @@ class TestAgentFileCheck:
         assert not result.fatal
         assert "slak.md" in result.detail
 
-    def test_a_name_the_profile_defines_is_not_read(self, tmp_path: Path) -> None:
+    def test_a_name_the_profile_defines_is_not_read_as_a_prompt(self, tmp_path: Path) -> None:
         (self._agents(tmp_path) / "slack.md").write_text("  ", encoding="utf-8")
         own = {"description": "d", "prompt": "프로필 지시"}
-        assert self._run(tmp_path, agents={"slack": own}).ok
+        detail = self._run(tmp_path, agents={"slack": own}).detail
+        assert "비어 있다" not in detail
+        assert "읽지 않는 파일" in detail
 
     def test_an_engine_without_subagents_reads_nothing(self, tmp_path: Path) -> None:
         (self._agents(tmp_path) / "slack.md").write_text("  ", encoding="utf-8")
@@ -1279,6 +1282,34 @@ class TestAgentFileCheck:
         detail = self._run(tmp_path).detail
         assert "slack.md" in detail
         assert "slak.md" in detail
+
+    def test_a_broken_file_read_only_by_the_fallback_engine_is_reported(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text(" ", encoding="utf-8")
+        gemini = {"type": "gemini", "binary": str(tmp_path / "gemini_bin"), "model": "m"}
+        claude = {"type": "claude", "binary": str(tmp_path / "claude_bin"), "model": "m"}
+        result = self._run(tmp_path, primary_engine=gemini, fallback_engine=claude)
+        assert not result.ok
+        assert result.detail.count("slack.md") == 1
+
+    @pytest.mark.parametrize(
+        "agents",
+        [{"slack": None}, {"slack": {"description": "d", "prompt": "프로필 지시"}}],
+    )
+    def test_a_file_for_a_switched_off_or_replaced_worker_is_reported_unread(self, tmp_path: Path, agents) -> None:
+        (self._agents(tmp_path) / "slack.md").write_text("상태 지시", encoding="utf-8")
+        result = self._run(tmp_path, agents=agents)
+        assert not result.ok
+        assert not result.fatal
+        assert "slack.md" in result.detail
+
+    def test_agents_false_reads_no_file_names(self, tmp_path: Path) -> None:
+        (self._agents(tmp_path) / "slak.md").write_text("오타", encoding="utf-8")
+        assert self._run(tmp_path, agents=False).ok
+
+    def test_an_agents_path_that_is_a_file_passes(self, tmp_path: Path) -> None:
+        (tmp_path / "state").mkdir()
+        (tmp_path / "state" / "agents").write_text("x", encoding="utf-8")
+        assert self._run(tmp_path).ok
 
     def test_the_default_suite_runs_it(self) -> None:
         assert "agent_files" in [check.name for check in PreflightSuite().checks]
