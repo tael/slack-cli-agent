@@ -43,7 +43,13 @@ case "$cmd" in
       set -- tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py \
         --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
     fi
-    run python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 "$@"
+    # Overrides the -n of pyproject addopts while a -n among the caller's
+    # arguments, which comes later, still wins.
+    workers=()
+    if [ -n "${SCA_PYTEST_WORKERS:-}" ]; then
+      workers=(-n "$SCA_PYTEST_WORKERS")
+    fi
+    run python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 ${workers[@]+"${workers[@]}"} "$@"
     ;;
   *)
     usage

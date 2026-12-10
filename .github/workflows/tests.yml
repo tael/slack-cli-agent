@@ -56,6 +56,9 @@ jobs:
       # Matrix jobs can share one workspace; a per-version env dir avoids the
       # ".venv: File exists" race seen on 2026-11-27.
       UV_PROJECT_ENVIRONMENT: .venv-${{ matrix.python-version }}
+      # The runner has 3 vCPUs. The addopts default of 12 workers is sized for a
+      # development machine and puts the timing-dependent tests under 4x load.
+      SCA_PYTEST_WORKERS: auto
     steps:
       - uses: actions/checkout@v4
 
