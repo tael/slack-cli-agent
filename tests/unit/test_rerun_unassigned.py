@@ -1,0 +1,241 @@
+"""The workflow that re-runs a tests run whose macOS jobs never got a runner.
+
+A job GitHub never found a runner for ends cancelled while the run as a whole
+ends failure, so both run conclusions are looked at.
+A cancelled job means two different things here: GitHub gave up finding a
+runner, or the concurrency group cancelled a superseded run. Only the first is
+re-run; re-running the second would cancel the newer run in turn. Each verdict
+is exercised against a fake ``gh`` that serves recorded API payloads.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "rerun_unassigned.sh"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "rerun-unassigned.yml"
+RUN_ID = 500
+NO_RUNNER = "The job was not acquired by Runner of type hosted even after multiple attempts"
+SUPERSEDED = "Canceling since a higher priority waiting request for tests-refs/pull/9/merge exists"
+CAPACITY = "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+
+pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq 가 없다")
+
+
+def job(job_id: int, conclusion: str, name: str = "unit (3.11)") -> dict[str, object]:
+    return {"id": job_id, "name": name, "conclusion": conclusion}
+
+
+def write_fake_gh(
+    directory: Path,
+    *,
+    run: dict[str, object],
+    jobs: list[dict[str, object]],
+    annotations: dict[int, list[str]],
+    latest_id: int,
+) -> Path:
+    payloads = {
+        "run": run,
+        "jobs": {"jobs": jobs},
+        "latest": {"workflow_runs": [{"id": latest_id}]},
+    }
+    for job_id, messages in annotations.items():
+        payloads[f"ann-{job_id}"] = [{"message": message} for message in messages]
+    for key, value in payloads.items():
+        (directory / f"{key}.json").write_text(json.dumps(value), encoding="utf-8")
+    fake = directory / "gh"
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        f'dir="{directory}"\n'
+        'if [ "$1" = run ]; then echo "$*" >> "$dir/calls"; exit 0; fi\n'
+        '[ "$1" = api ] || { echo "unexpected: $*" >> "$dir/calls"; exit 1; }\n'
+        'echo "api $2" >> "$dir/calls"\n'
+        'case "$2" in\n'
+        f'  */actions/runs/{RUN_ID}) cat "$dir/run.json" ;;\n'
+        f'  */actions/runs/{RUN_ID}/jobs*) cat "$dir/jobs.json" ;;\n'
+        '  */check-runs/*/annotations) id="${2%/annotations}"; id="${id##*/}"; cat "$dir/ann-$id.json" ;;\n'
+        '  */workflows/*/runs\\?*) cat "$dir/latest.json" ;;\n'
+        '  *) echo "unexpected endpoint: $2" >&2; exit 1 ;;\n'
+        'esac\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    return fake
+
+
+def run_script(tmp_path: Path, **fake: object) -> tuple[subprocess.CompletedProcess[str], str]:
+    write_fake_gh(tmp_path, **fake)  # type: ignore[arg-type]
+    result = subprocess.run(
+        ["bash", str(SCRIPT), str(RUN_ID)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(tmp_path)},
+    )
+    calls = tmp_path / "calls"
+    return result, calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+
+def a_run(**overrides: object) -> dict[str, object]:
+    run: dict[str, object] = {
+        "id": RUN_ID,
+        "run_attempt": 1,
+        "conclusion": "failure",
+        "event": "pull_request",
+        "head_branch": "fix/a b",
+        "workflow_id": 77,
+    }
+    run.update(overrides)
+    return run
+
+
+def starved(**run_overrides: object) -> dict[str, object]:
+    return {
+        "run": a_run(**run_overrides),
+        "jobs": [job(1, "success", "lint"), job(2, "cancelled"), job(3, "success", "unit (3.14)")],
+        "annotations": {2: [CAPACITY, NO_RUNNER]},
+        "latest_id": RUN_ID,
+    }
+
+
+def test_a_job_that_never_got_a_runner_is_rerun(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"run rerun {RUN_ID} --failed" in calls
+
+
+def test_a_run_that_github_marked_cancelled_is_rerun_too(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(conclusion="cancelled"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"run rerun {RUN_ID} --failed" in calls
+
+
+def test_the_latest_run_lookup_encodes_the_branch(tmp_path: Path) -> None:
+    _, calls = run_script(tmp_path, **starved())
+    assert "branch=fix%2Fa%20b" in calls
+
+
+def test_a_superseded_run_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["annotations"] = {2: [SUPERSEDED, CAPACITY]}
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_cancelled_job_without_the_runner_message_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["annotations"] = {2: [CAPACITY, "The operation was canceled."]}
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_starved_job_next_to_a_superseded_one_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["jobs"] = [job(2, "cancelled"), job(3, "cancelled", "unit (3.14)")]
+    fake["annotations"] = {2: [NO_RUNNER], 3: [SUPERSEDED]}
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_starved_job_next_to_a_plainly_cancelled_one_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["jobs"] = [job(2, "cancelled"), job(3, "cancelled", "unit (3.14)")]
+    fake["annotations"] = {2: [NO_RUNNER], 3: ["The operation was canceled."]}
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_run_with_a_timed_out_job_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["jobs"] = [job(2, "cancelled"), job(3, "timed_out", "unit (3.14)")]
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_run_without_cancelled_jobs_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["jobs"] = [job(1, "success", "lint")]
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_the_second_attempt_is_still_rerun(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(run_attempt=2))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"run rerun {RUN_ID} --failed" in calls
+
+
+def test_a_run_with_a_failed_job_is_left_to_the_author(tmp_path: Path) -> None:
+    fake = starved()
+    fake["jobs"] = [job(2, "cancelled"), job(3, "failure", "unit (3.14)")]
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_pull_request_run_with_a_newer_run_is_not_rerun(tmp_path: Path) -> None:
+    fake = starved()
+    fake["latest_id"] = RUN_ID + 1
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_main_push_run_is_rerun_even_when_newer_main_runs_exist(tmp_path: Path) -> None:
+    fake = starved(event="push", head_branch="main")
+    fake["latest_id"] = RUN_ID + 1
+    result, calls = run_script(tmp_path, **fake)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"run rerun {RUN_ID} --failed" in calls
+
+
+def test_the_third_attempt_is_not_rerun(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(run_attempt=3))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_a_successful_run_is_not_rerun(tmp_path: Path) -> None:
+    result, calls = run_script(tmp_path, **starved(conclusion="success"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "run rerun" not in calls
+
+
+def test_an_unreadable_api_response_fails_without_rerunning(tmp_path: Path) -> None:
+    fake = starved()
+    write_fake_gh(tmp_path, **fake)  # type: ignore[arg-type]
+    (tmp_path / "jobs.json").write_text("not json", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", str(SCRIPT), str(RUN_ID)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(tmp_path)},
+    )
+    assert result.returncode != 0
+    assert "run rerun" not in (tmp_path / "calls").read_text(encoding="utf-8")
+
+
+def test_the_workflow_reacts_to_cancelled_tests_runs_with_write_access_to_actions() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert "workflow_run:" in text
+    assert "workflows: [tests]" in text
+    assert "types: [completed]" in text
+    assert "github.event.workflow_run.conclusion == 'cancelled'" in text
+    assert "github.event.workflow_run.conclusion == 'failure'" in text
+    assert "github.event.workflow_run.run_attempt < 3" in text
+    assert "actions: write" in text
+    assert "tools/rerun_unassigned.sh ${{ github.event.workflow_run.id }}" in text
