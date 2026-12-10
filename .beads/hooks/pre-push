@@ -32,5 +32,21 @@ if command -v bd >/dev/null 2>&1; then
 fi
 # --- END BEADS INTEGRATION v1.2.2 ---
 
+# Hand over to the hook of the worktree being pushed, so a core.hooksPath shared
+# with another tree still runs the checks of the tree that pushes. CLAUDE.md
+# states this rule; without the handover a worktree runs another branch's hook.
+if [ -z "${SCA_HOOK_DELEGATED:-}" ]; then
+  _sca_top=$(git rev-parse --show-toplevel 2>/dev/null)
+  if [ -n "$_sca_top" ] && [ -x "$_sca_top/.beads/hooks/pre-push" ]; then
+    _sca_target=$(cd "$_sca_top/.beads/hooks" 2>/dev/null && pwd -P)
+    _sca_self=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+    if [ -n "$_sca_target" ] && [ -n "$_sca_self" ] && [ "$_sca_target" != "$_sca_self" ]; then
+      SCA_HOOK_DELEGATED=1
+      export SCA_HOOK_DELEGATED
+      exec "$_sca_target/pre-push" "$@"
+    fi
+  fi
+fi
+
 # Run the same unit tests as CI on a copy with only tracked files; a failure blocks the push.
 "$(git rev-parse --show-toplevel)/tools/prepush-tests.sh" || exit 1
