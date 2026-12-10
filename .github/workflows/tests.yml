@@ -59,6 +59,9 @@ jobs:
       # The runner has 3 vCPUs. The addopts default of 12 workers is sized for a
       # development machine and puts the timing-dependent tests under 4x load.
       SCA_PYTEST_WORKERS: auto
+      # Coverage on 3.11 kills threads at start (tools/checks.sh test); the 3.14
+      # job reports coverage for the same code.
+      SCA_PYTEST_COVERAGE: ${{ matrix.python-version == '3.11' && '0' || '1' }}
     steps:
       - uses: actions/checkout@v4
 

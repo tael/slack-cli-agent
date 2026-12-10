@@ -115,7 +115,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 ## 명령
 
 - 가상환경 `.venv` (`uv sync --extra dev`). 맨 `python3` 는 홈브루 쪽이라 쓰지 않는다
-- 시험 `uv run --no-sync python -m pytest tests`. `-n 12` 는 pyproject addopts 에 있다. CI 는 `tests/real_cli` 를 뺀 전부(`tests/unit`, `tests/engine`, `tests/integration`, `tests/shadow`, `tests/test_handoff_claim.py`)를 커버리지 보고와 함께 돈다. 이 범위는 엔진 CLI, 로그인, 요금 없이 돈다
+- 시험 `uv run --no-sync python -m pytest tests`. `-n 12` 는 pyproject addopts 에 있다. CI 는 `tests/real_cli` 를 뺀 전부(`tests/unit`, `tests/engine`, `tests/integration`, `tests/shadow`, `tests/test_handoff_claim.py`)를 돈다. 워커 수는 러너 코어 수(`SCA_PYTEST_WORKERS=auto`), 커버리지는 3.14 잡에서만 잰다 — 3.11 은 커버리지 트레이스 훅 설치 경합으로 스레드가 시작 시 죽는다(CPython gh-98257). 이 범위는 엔진 CLI, 로그인, 요금 없이 돈다
 - 검사는 `tools/checks.sh` 하나로 정의한다. 하위 명령은 `lint`, `type`, `comments`, `identifiers`, `test` 다. pre-commit 훅, 푸시 전 게이트, CI 가 모두 이 스크립트만 부른다 — 훅과 CI 가 다른 룰을 보는 일을 구조로 막는다. 새 검사도 워크플로에 직접 쓰지 않고 이 스크립트에 넣는다
 - 린트 `tools/checks.sh lint`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests tools`)으로 막는다. `tools` 는 검사기가 있는 곳이라 같은 규칙으로 본다
 - 타입 `uv run --no-sync mypy src`. 오류 0 건을 유지한다. pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 오류가 있으면 막는다. 시험까지는 `uvx --with pytest mypy src tests`. pytest 를 빼면 fixture 표기가 풀려 없는 오류가 수백 건 나온다

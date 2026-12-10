@@ -128,6 +128,30 @@ def test_ci_sets_the_worker_count_in_the_unit_job_env() -> None:
     assert "SCA_PYTEST_WORKERS" not in _job_block("lint")
 
 
+def _test_argv_with(tmp_path: Path, env_extra: dict[str, str], *args: str) -> list[str]:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "$UV_CALL_LOG"\n', encoding="utf-8")
+    env = _env(bindir, log)
+    env.pop("SCA_PYTEST_COVERAGE", None)
+    env.update(env_extra)
+    done = _run([str(CHECKS), "test", *args], cwd=REPO_ROOT, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return _calls(log)
+
+
+def test_coverage_off_keeps_the_default_scope_and_drops_only_the_cov_flags(tmp_path: Path) -> None:
+    on = _test_argv_with(tmp_path, {})
+    off = _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "0"})
+    assert any(arg.startswith("--cov") for arg in on)
+    assert not any(arg.startswith("--cov") for arg in off)
+    assert [a for a in on if not a.startswith("--cov")] == off
+
+
+def test_ci_turns_coverage_off_only_for_python_311() -> None:
+    unit = _job_block("unit")
+    assert re.search(r"^      SCA_PYTEST_COVERAGE: .*matrix\.python-version == '3\.11'", unit, re.MULTILINE), unit
+
+
 def test_an_unknown_subcommand_fails(tmp_path: Path) -> None:
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(CHECKS), "nope"], cwd=REPO_ROOT, env=_env(bindir, log))
