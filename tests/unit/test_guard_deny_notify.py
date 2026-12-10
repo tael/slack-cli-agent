@@ -9,7 +9,13 @@ from slack_cli_agent.core.application import Application
 from slack_cli_agent.engine.transcript import BlockedToolCall
 from slack_cli_agent.guard.hookkit import GUARD_LOG_FILE, GUARD_TAG
 from slack_cli_agent.observability.blocked_selfheal import BlockedToolSelfHeal
-from slack_cli_agent.observability.guard_deny_notify import OFF_ENV, GuardDenyNotifier
+from slack_cli_agent.observability.guard_deny_notify import (
+    CUT_MARK,
+    OFF_ENV,
+    REASON_CHARS,
+    GuardDenyNotifier,
+    clip,
+)
 
 
 class FakePost:
@@ -71,7 +77,8 @@ def test_new_rejection_goes_up_by_one(tmp_path: Path) -> None:
     thread, text = post.calls[0]
     assert thread == ""
     assert "g1" in text and "Bash" in text and "s1" in text
-    assert "x" * 400 in text and "x" * 401 not in text
+    body = text.split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body.endswith(CUT_MARK) and len(body) <= REASON_CHARS
 
 
 def test_denied_input_is_reported(tmp_path: Path) -> None:
@@ -238,3 +245,59 @@ def test_blocked_selfheal_excludes_guard_tag_items(tmp_path: Path) -> None:
     )
     svc.handle([call], origin_channel="C1", origin_ts="1.0")
     assert posts == [] and heals == []
+
+
+def test_a_cut_reason_does_not_end_inside_an_inline_code_span(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    # The span opens just under the cap and closes past it, so a plain slice
+    # leaves the opening backtick unmatched and Slack renders the rest as code.
+    reason = "낱" * (REASON_CHARS - 5) + "`readlink` 호출"
+    _append(log, _line(reason=reason))
+    notifier.tick()
+    text = post.calls[0][1]
+    body = text.split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body.count("`") % 2 == 0, body[-60:]
+
+
+def test_a_cut_reason_ends_at_a_word_boundary_and_says_it_was_cut(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line(reason="가 " * 400))
+    notifier.tick()
+    body = post.calls[0][1].split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body.endswith("…(생략)")
+    assert "가 가" in body
+
+
+def test_a_reason_short_enough_is_left_alone(tmp_path: Path) -> None:
+    notifier, post, _, log = _make(tmp_path)
+    _append(log, _line(reason="venv 는 설치된 라이브러리 폴더다"))
+    notifier.tick()
+    body = post.calls[0][1].split("사유 : ", 1)[1].split("\n", 1)[0]
+    assert body == "venv 는 설치된 라이브러리 폴더다"
+
+
+def test_a_closed_span_cut_at_a_space_inside_it_keeps_its_backticks_even() -> None:
+    out = clip("가" * 380 + "`pip install foo`에서는금지됨", 400)
+    assert out.count("`") % 2 == 0, out[-40:]
+
+
+def test_a_cut_line_never_exceeds_the_cap() -> None:
+    assert len(clip("x" * 500, 400)) <= 400
+    assert len(clip("`" * 50, 30)) <= 30
+
+
+def test_a_cut_inside_a_fenced_block_leaves_no_stray_backticks() -> None:
+    out = clip("설명\n```\n" + "a" * 500 + "\n```", 400)
+    assert "`" not in out, out[:40]
+
+
+def test_a_leading_backtick_does_not_wipe_the_text() -> None:
+    out = clip("`" + "a" * 500, 400)
+    assert out.count("a") > 300
+
+
+def test_an_uncut_line_with_an_unmatched_backtick_is_balanced() -> None:
+    # The input summary arrives already cut upstream at the same cap, so a line
+    # short enough to skip the cut can still end inside a code span.
+    out = clip("command=echo `" + "a" * 286, 300)
+    assert out.count("`") % 2 == 0
