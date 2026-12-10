@@ -230,7 +230,10 @@ class TestPipeline:
 
         def slow(engine: Any, request: Any) -> Any:
             if wait_ack:
-                deadline = time.monotonic() + 5.0
+                # The cap only keeps a never-posting ack from hanging the test.
+                # At 5 s a loaded CI runner let the engine past a live ack
+                # thread, and the turn then held the answer alone.
+                deadline = time.monotonic() + 30.0
                 while ACK not in order and time.monotonic() < deadline:
                     _hold(0.01)
             _hold(engine_delay)
@@ -410,6 +413,7 @@ class TestQuestionDeletion:
         pipeline._origin_alive = _Alive(live_calls=99)
         pipeline.handle(make_ctx(user="UOWNER"))
         pub = deps["publisher"]
+        _wait_for(lambda: len(pub.posted) >= 2)
         assert len(pub.posted) == 2 and pub.posted[0]["text"] == ACK and pub.deleted == []
 
 
