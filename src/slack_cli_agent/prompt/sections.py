@@ -475,6 +475,11 @@ class SelfConfigSection(PromptSection):
                 " 로 apply-request 마커를 쓰고 턴을 끝낸다. 감독(supervisor)이 턴이 끝난 뒤"
                 " 점검하고 재기동한 다음 결과를 DM 으로 보낸다"
             ),
+            (
+                f"- 지금 떠 있는 코드의 커밋 : {paths.boot_record('worker')} 의 head."
+                " 재기동 뒤 변경이 반영됐는지는 이 값으로 본다. 설치된 패키지 파일은 디스크 내용이라"
+                " 떠 있는 프로세스가 적재한 코드와 다를 수 있다"
+            ),
         ]
         code_dir = _package_dir()
         if code_dir is not None:
