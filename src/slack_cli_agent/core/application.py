@@ -1700,6 +1700,7 @@ class Application:
                     # other bots, or an unaddressed reply that follows a
                     # human's address to a peer, is left to that bot.
                     is_bot=self._bot_users.is_bot,
+                    owner_user_id=self._profile.owner_user_id or "",
                     # Caps bot-to-bot roundtrips in a thread, reset when a
                     # human speaks, so two bots can't wake each other
                     # forever if the outgoing mention-strip ever misses.
