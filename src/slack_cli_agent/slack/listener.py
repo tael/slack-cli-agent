@@ -60,7 +60,12 @@ class EventListener:
         # Called once per run of denials, when a thread first goes past the
         # peer cap.
         peer_limit_notice: Callable[[Mapping[str, Any], int], None] | None = None,
+        # A message the owner sends through a connected app arrives with that
+        # app's bot_id but the owner's user id. Without this it reads as a bot
+        # post and is dropped without a trace.
+        owner_user_id: str = "",
     ) -> None:
+        self._owner_user_id = owner_user_id
         self._client = client
         self._channels = channel_registry
         self._gate = gate
@@ -234,7 +239,24 @@ class EventListener:
             event.get("text") or ""
         ) and self._identity.is_mentioned(event_body(event))
 
+    def _owner_via_app(self, event: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The event as the owner's own message when an app posted it for them.
+
+        Only the owner's user id qualifies, and never this bot's own post, so a
+        peer bot cannot pass itself off as the owner.
+        """
+        if (
+            self._owner_user_id
+            and event.get("bot_id")
+            and event.get("user") == self._owner_user_id
+            and not event.get("subtype")
+            and not self._identity.is_self(event)
+        ):
+            return {k: v for k, v in event.items() if k not in ("bot_id", "app_id")}
+        return event
+
     def from_message(self, event: Mapping[str, Any]) -> RequestContext | None:
+        event = self._owner_via_app(event)
         if event.get("channel_type") != "im" and self._named_only_in_blocks(event):
             return self.from_app_mention(event)
         if not self._kind.is_human(event):
