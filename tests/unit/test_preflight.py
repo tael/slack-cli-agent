@@ -101,6 +101,47 @@ class TestPromptFileCheck:
         result = check.run(PreflightContext(profile=profile))
         assert result.ok is True
 
+    def test_a_required_name_served_by_the_package_default_passes(self, tmp_path: Path) -> None:
+        profile = make_profile(tmp_path)
+        result = PromptFileCheck(required_names=["WELCOME"]).run(PreflightContext(profile=profile))
+        assert result.ok is True, result.detail
+
+    def test_a_blank_override_in_the_state_dir_warns_without_any_required_name(self, tmp_path: Path) -> None:
+        # The library serves the state dir copy before the package default, so a
+        # blank override fails the turn that reads it even though nobody listed it.
+        profile = make_profile(tmp_path)
+        profile.paths.prompts.mkdir(parents=True)
+        (profile.paths.prompts / "welcome.md").write_text("\n", encoding="utf-8")
+        result = PromptFileCheck(required_names=[]).run(PreflightContext(profile=profile))
+        assert result.ok is False
+        assert result.fatal is False
+        assert "welcome" in result.detail
+
+    def test_an_undecodable_override_is_reported_not_raised(self, tmp_path: Path) -> None:
+        profile = make_profile(tmp_path)
+        profile.paths.prompts.mkdir(parents=True)
+        (profile.paths.prompts / "welcome.md").write_bytes(b"\xff\xfe\xfd")
+        result = PromptFileCheck(required_names=[]).run(PreflightContext(profile=profile))
+        assert result.ok is False and result.fatal is False
+
+    def test_resolve_falls_back_to_the_package_default_and_prefers_the_state_dir(self, tmp_path: Path) -> None:
+        from slack_cli_agent.prompt.library import PACKAGE_DEFAULTS_DIR, PromptLibrary
+
+        profile = make_profile(tmp_path)
+        library = PromptLibrary(profile.paths.prompts)
+        assert library.resolve("WELCOME") == PACKAGE_DEFAULTS_DIR / "welcome.md"
+        profile.paths.prompts.mkdir(parents=True)
+        (profile.paths.prompts / "welcome.md").write_text("x", encoding="utf-8")
+        assert library.resolve("WELCOME") == profile.paths.prompts / "welcome.md"
+
+    def test_a_required_name_reads_the_state_dir_copy_before_the_default(self, tmp_path: Path) -> None:
+        profile = make_profile(tmp_path)
+        profile.paths.prompts.mkdir(parents=True)
+        (profile.paths.prompts / "welcome.md").write_text(" ", encoding="utf-8")
+        result = PromptFileCheck(required_names=["WELCOME"]).run(PreflightContext(profile=profile))
+        assert result.ok is False and result.fatal is True
+        assert str(profile.paths.prompts / "welcome.md") in result.detail
+
 
 
 
