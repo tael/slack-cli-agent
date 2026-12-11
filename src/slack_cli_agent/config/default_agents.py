@@ -77,7 +77,7 @@ _TABLE: dict[str, tuple[str, tuple[str, ...], str]] = {
     "slack": (
         "sonnet", (*_READ, "Bash"),
         (
-            "슬랙 조회. 부릉·tael 슬랙의 채널·스레드·검색을 슬랙조회 스킬로 읽는다. 슬랙 밖 조회는 "
+            "슬랙 조회. 이 봇이 닿는 슬랙의 채널·스레드·검색을 슬랙조회 스킬로 읽는다. 슬랙 밖 조회는 "
             "lookup·analyst·probe 몫. 전송·수정 없음"
         ),
     ),
