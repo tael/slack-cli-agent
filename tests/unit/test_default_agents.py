@@ -259,11 +259,22 @@ BOT_SPECIFIC = (
 
 
 def test_shipped_worker_prompts_carry_no_single_bots_values() -> None:
-    assets = Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/agents"
+    package = Path(__file__).resolve().parents[2] / "src/slack_cli_agent"
+    shipped = sorted([*(package / "assets/agents").glob("*.md"), *(package / "assets/prompts").glob("*.md")])
     found = [
         f"{path.name}: {needle}"
-        for path in sorted(assets.glob("*.md"))
+        for path in shipped
         for needle in BOT_SPECIFIC
         if needle in path.read_text(encoding="utf-8").lower()
+    ]
+    assert found == []
+
+
+def test_shipped_worker_descriptions_carry_no_single_bots_values() -> None:
+    found = [
+        f"{name}: {needle}"
+        for name, definition in default_agents().items()
+        for needle in BOT_SPECIFIC
+        if needle in definition.description.lower()
     ]
     assert found == []
