@@ -469,3 +469,43 @@ def test_direct_manipulation_verdict_sample_table(
     data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": tool, "tool_input": tool_input}
     reason = plan_steps.gate(data, {"TURN_ID": "C1:1.0"})
     assert ("browser.mjs" in reason) is denied
+
+
+_HOME_DIR = "/Users/x/.shinji/skills/installed/browser"
+_JS_PATCH = (
+    "s=s.replace(\"async function targetId(page) {\", \"\"\"// check port\n"
+    "function assertOwnEndpoint() { /* remote-debugging 9333 chromium.connectOverCDP */ }\"\"\")\n"
+)
+
+
+def _patch_command(directory: str, path: str) -> str:
+    return (
+        f"cd {directory}; python3 - <<'EOF'\n"
+        f"p='{path}'; s=open(p,encoding='utf8').read()\n"
+        f"{_JS_PATCH}"
+        "open(p,'w',encoding='utf8').write(s)\nEOF"
+    )
+
+
+def test_bash_edit_of_code_home_source_is_not_direct_browser() -> None:
+    command = _patch_command(_HOME_DIR, "scripts/browser.mjs")
+    assert plan_steps._direct_browser_match("Bash", {}, command) is None
+
+
+def test_bash_edit_outside_code_home_stays_blocked() -> None:
+    command = _patch_command("/tmp/work", "scripts/browser.mjs")
+    assert plan_steps._direct_browser_match("Bash", {}, command) is not None
+
+
+def test_bash_python_playwright_run_blocked_even_in_code_home() -> None:
+    command = (
+        f"cd {_HOME_DIR}; python3 - <<'EOF'\n"
+        "from playwright.sync_api import sync_playwright\n"
+        "with sync_playwright() as p:\n    open('out.txt', 'w').write('x')\nEOF"
+    )
+    assert plan_steps._direct_browser_match("Bash", {}, command) is not None
+
+
+def test_bash_node_script_run_outside_code_home_stays_blocked() -> None:
+    command = "node scripts/x.mjs  # chromium.connectOverCDP('http://127.0.0.1:9333')"
+    assert plan_steps._direct_browser_match("Bash", {}, command) is not None
