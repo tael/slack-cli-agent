@@ -18,6 +18,7 @@ from typing import Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.observability.notices import NoticeCatalog
+from slack_cli_agent.reliability.channel_join import mark_self_join
 from slack_cli_agent.slack.identity import BotIdentity
 from slack_cli_agent.slack.mentions import CalledNames
 from slack_cli_agent.slack.message_kind import MessageKind
@@ -235,7 +236,7 @@ class TranscriptBuilder:
                 ).get("messages", [])
                 msgs = list(reversed(msgs))
             else:
-                msgs = self._read_all_replies(channel, thread_ts, limit)
+                msgs = self._read_replies_joining(channel, thread_ts, limit)
         except Exception as exc:  # noqa: BLE001 - a failed history read falls back to empty rather than raising
             log.warning("대화록 조회 실패 : channel=%s scope=%s error=%s", channel, scope, exc)
             return TranscriptRead(body="", read_ok=False)
@@ -278,6 +279,22 @@ class TranscriptBuilder:
         if dropped:
             body = f"[앞선 메시지 {dropped}건은 길이 상한으로 생략됨]\n\n{body}"
         return TranscriptRead(body=body, read_ok=True)
+
+    def _read_replies_joining(
+        self, channel: str, thread_ts: str, limit: int
+    ) -> list[dict[str, Any]]:
+        """Reads the replies; a public channel the bot is not in is joined once
+        and read again. A private channel or a DM cannot be joined, so its
+        error propagates and the read counts as failed."""
+        try:
+            return self._read_all_replies(channel, thread_ts, limit)
+        except Exception as exc:
+            if "not_in_channel" not in str(exc) or not channel.startswith("C"):
+                raise
+            self._client.conversations_join(channel=channel)
+            mark_self_join(channel)
+            log.info("읽으려고 공개 채널에 참여했다 : %s", channel)
+            return self._read_all_replies(channel, thread_ts, limit)
 
     def _read_all_replies(
         self, channel: str, thread_ts: str, limit: int

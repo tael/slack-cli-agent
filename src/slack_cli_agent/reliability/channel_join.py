@@ -11,8 +11,11 @@ is skipped and a private channel's error goes to the audit log.
 from __future__ import annotations
 
 import logging
+import os
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 from ..config.channel import ChannelConfig
@@ -62,3 +65,39 @@ def join_registered_channels(
         log.info("채널에 참여했다 : %s %s", cid, config.name)
         audit(IncidentKind.CHANNEL_JOIN, channel=cid)
     return report
+
+
+#: A self-join marker is honoured for this long. The join event reaches the
+#: ingress within seconds; the window only has to outlast that delay.
+SELF_JOIN_WINDOW = 300.0
+
+
+def _marker_dir() -> Path:
+    base = os.environ.get("SCA_STATE_DIR") or str(Path.home() / ".oyajichi")
+    return Path(base) / "tmp" / "self_join"
+
+
+def mark_self_join(channel: str) -> None:
+    """Records that this bot joined `channel` on its own, to read it.
+
+    The ingress sees the same join as an invite with no inviter and would post
+    an unregistered-channel notice into the channel. The worker that joined
+    and the ingress are different processes, so the marker is a file.
+    """
+    try:
+        directory = _marker_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / channel).write_text(str(time.time()), encoding="utf-8")
+    except OSError as exc:
+        log.warning("자가 가입 표식을 남기지 못했다 : %s %s", channel, exc)
+
+
+def consume_self_join(channel: str) -> bool:
+    """True once for a join this bot made itself within SELF_JOIN_WINDOW."""
+    path = _marker_dir() / channel
+    try:
+        stamp = float(path.read_text(encoding="utf-8"))
+        path.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        return False
+    return time.time() - stamp <= SELF_JOIN_WINDOW
