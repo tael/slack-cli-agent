@@ -186,14 +186,14 @@ class TestChannelSettingsKeysAreCanonicalFields:
 
         answer_unaddressed defaults on (thread replies answer without a mention),
         so a mention-only channel sets answer_unaddressed: false. Top-level
-        unmentioned posts stay closed.
+        unmentioned posts answer by default too (answer_top_level defaults on).
         """
         default = ChannelConfig.from_dict("C1", {})
         assert default.answer_unaddressed is True
-        assert default.answer_top_level is False
+        assert default.answer_top_level is True
         explicit = ChannelConfig.from_dict("C1", {"mention_only": True})
         assert explicit.answer_unaddressed is True
-        assert explicit.answer_top_level is False
+        assert explicit.answer_top_level is True
         assert explicit.extra == {"mention_only": True}
         disabled_channel = ChannelConfig.from_dict("C1", {"answer_unaddressed": False})
         assert disabled_channel.answer_unaddressed is False

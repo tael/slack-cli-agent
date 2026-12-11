@@ -1238,7 +1238,7 @@ class TestEventListener:
         self, gate: ResponseGate, tmp_path: Path
     ) -> None:
         channels_file = tmp_path / "channels.json"
-        channels_file.write_text('{"C1": {"answer_unaddressed": true}}', encoding="utf-8")
+        channels_file.write_text('{"C1": {"answer_top_level": false}}', encoding="utf-8")
         registry = ChannelRegistry(channels_file)
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         event = {"channel": "C1", "user": "U1", "ts": "2.0", "text": "오늘 배포 어떻게 됐어"}
