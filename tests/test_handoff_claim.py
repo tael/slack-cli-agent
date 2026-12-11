@@ -6,34 +6,41 @@ from slack_cli_agent.core.handoff_claim import find_handoff_claim, handoff_claim
 from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
 
 CLAIM = "휴가신청은 마메치에게 넘겼고 아직 상신 전임."
+BOTS = ("마메치", "데이전트")
 
 
 def test_claim_found():
-    assert find_handoff_claim(CLAIM) is not None
-    assert find_handoff_claim("데이전트에게 위임했음") is not None
-    assert find_handoff_claim("봇이 알아서 전달했다") is not None
+    assert find_handoff_claim(CLAIM, BOTS) is not None
+    assert find_handoff_claim("데이전트에게 위임했음", BOTS) is not None
+    assert find_handoff_claim("봇이 알아서 전달했다", BOTS) is not None
+
+
+def test_a_bot_name_counts_only_when_the_profile_lists_it():
+    assert find_handoff_claim(CLAIM) is None
+    assert find_handoff_claim("봇에게 넘겼다") is not None
+    assert find_handoff_claim(CLAIM, ("마메치",)) is not None
 
 
 def test_negated_or_unrelated_not_a_claim():
-    assert find_handoff_claim("마메치에게 넘기지 않았음") is None
-    assert find_handoff_claim("마메치에게 넘겼다는 말은 거짓이라 않았음") is None
-    assert find_handoff_claim("사람에게 넘겼다") is None
-    assert find_handoff_claim("마메치 " + "가" * 30 + " 넘겼다") is None
-    assert find_handoff_claim("") is None
+    assert find_handoff_claim("마메치에게 넘기지 않았음", BOTS) is None
+    assert find_handoff_claim("마메치에게 넘겼다는 말은 거짓이라 않았음", BOTS) is None
+    assert find_handoff_claim("사람에게 넘겼다", BOTS) is None
+    assert find_handoff_claim("마메치 " + "가" * 30 + " 넘겼다", BOTS) is None
+    assert find_handoff_claim("", BOTS) is None
 
 
 def test_unbacked_without_post():
-    assert handoff_claim_unbacked(CLAIM, ["Bash", "mcp__browser__browser_navigate"]) == CLAIM.rstrip(".")
-    assert handoff_claim_unbacked(CLAIM, []) is not None
+    assert handoff_claim_unbacked(CLAIM, ["Bash", "mcp__browser__browser_navigate"], BOTS) == CLAIM.rstrip(".")
+    assert handoff_claim_unbacked(CLAIM, [], BOTS) is not None
 
 
 def test_backed_by_post_or_permalink():
-    assert handoff_claim_unbacked(CLAIM, ["mcp__slack__slack_post_message"]) is None
-    assert handoff_claim_unbacked(CLAIM + " https://x.slack.com/archives/C1/p1", []) is None
+    assert handoff_claim_unbacked(CLAIM, ["mcp__slack__slack_post_message"], BOTS) is None
+    assert handoff_claim_unbacked(CLAIM + " https://x.slack.com/archives/C1/p1", [], BOTS) is None
 
 
 def test_unreadable_transcript_is_not_flagged():
-    assert handoff_claim_unbacked(CLAIM, None) is None
+    assert handoff_claim_unbacked(CLAIM, None, BOTS) is None
 
 
 def _line(kind, minute, content):
@@ -87,6 +94,7 @@ def _pipeline_stub(tools):
     pipe._audit = SimpleNamespace(record=lambda kind, **kw: rows.append((kind, kw)))
     pipe._engine = SimpleNamespace(name="claude")
     pipe._turn_tools = tools
+    pipe._other_bot_names = BOTS
     return pipe, rows
 
 

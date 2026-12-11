@@ -36,7 +36,7 @@ KNOWN_KEYS = frozenset(
         "settings", "mcp_servers", "domain_file", "light_workdir", "airflow_ctl", "peer",
         "delegation_ledger", "delegation_by", "delegation_record", "delegation_reply_only",
         "owner_elapsed_footer", "self_restart_caution",
-        "extra_readable_dirs", "agents",
+        "extra_readable_dirs", "agents", "call_names", "other_bot_names",
     }
 )
 """Top-level keys `from_dict` reads. Anything else is dropped, so a mistyped
@@ -448,6 +448,17 @@ class PeerProfile:
         )
 
 
+def _name_list(data: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    """A list of non-blank names. A blank one would become an empty regex
+    alternative and match every sentence, so it is refused."""
+    value = data.get(key)
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise ConfigError(f"{key} 는 빈 값 없는 문자열 목록이어야 한다")
+    return tuple(v.strip() for v in value)
+
+
 def _peer_str_list(data: Mapping[str, Any], key: str) -> list[str]:
     raw = data.get(key)
     if raw is None:
@@ -530,6 +541,12 @@ class Profile:
     # Directories outside the state dir every engine call may also read, such as
     # API spec repos a helpdesk channel answers from.
     extra_readable_dirs: tuple[Path, ...] = ()
+    # Names people call this bot by in a sentence. The shadow router reads
+    # them; shared code holds no bot name of its own.
+    call_names: tuple[str, ...] = ()
+    # Names of other bots this one may hand work to or hear about. The shadow
+    # router and the handoff claim audit read them.
+    other_bot_names: tuple[str, ...] = ()
     # A sibling bot this one can revive on the owner's word. None means there is
     # no peer, and the revival guidance is left out of the prompt entirely
     # (PeerRecoverySection).
@@ -698,6 +715,8 @@ class Profile:
             ),
             delegation_by=str(data.get("delegation_by") or ""),
             extra_readable_dirs=extra_readable_dirs,
+            call_names=_name_list(data, "call_names"),
+            other_bot_names=_name_list(data, "other_bot_names"),
             delegation_reply_only=data.get("delegation_reply_only") is True,
             owner_elapsed_footer=data.get("owner_elapsed_footer") is True,
             self_restart_caution=str(data.get("self_restart_caution") or "").strip(),

@@ -1053,6 +1053,8 @@ class Application:
                 # answered decides the transcript format.
                 request_timing=RequestTimingCalculator(self.transcript_reader),
                 turn_tools=self._turn_tool_names,
+                call_names=self._profile.call_names,
+                other_bot_names=self._profile.other_bot_names,
                 turn_subagents=self._turn_subagent_names,
                 turn_tool_usage=self._turn_tool_usage,
                 turn_failed_tools=self._turn_failed_tools,

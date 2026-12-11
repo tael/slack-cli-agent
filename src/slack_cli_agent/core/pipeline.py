@@ -374,6 +374,10 @@ class RequestPipeline:
         # (engine name, session id) -> names of the tools the turn called, None
         # when unreadable. Feeds the audit-only handoff claim check.
         turn_tools: Callable[[str, str], Sequence[str] | None] | None = None,
+        # Names people call this bot, and names of other bots. Both come from the
+        # profile; the shadow router and the handoff claim check read them.
+        call_names: Sequence[str] = (),
+        other_bot_names: Sequence[str] = (),
         # (engine name, session id, workdir, turn start epoch) -> subagent names
         # the turn delegated to, None when unreadable. Feeds the stats footer.
         turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
@@ -530,6 +534,8 @@ class RequestPipeline:
         self._slow_reporter = slow_reporter
         self._request_timing = request_timing
         self._turn_tools = turn_tools
+        self._call_names = tuple(call_names)
+        self._other_bot_names = tuple(other_bot_names)
         self._turn_subagents = turn_subagents
         self._turn_tool_usage = turn_tool_usage
         self._turn_failed_tools = turn_failed_tools
@@ -1336,11 +1342,11 @@ class RequestPipeline:
         if self._turn_tools is None:
             return
         try:
-            if find_handoff_claim(body) is None:
+            if find_handoff_claim(body, self._other_bot_names) is None:
                 return
             session = response.session_id or decision.session_id or ""
             tools = self._turn_tools(response.engine or self._engine.name, session) if session else None
-            claim = handoff_claim_unbacked(body, tools)
+            claim = handoff_claim_unbacked(body, tools, self._other_bot_names)
             if claim is not None:
                 self._audit.record(
                     IncidentKind.HANDOFF_CLAIM_UNBACKED.value, channel=ctx.channel,
@@ -2686,15 +2692,17 @@ class RequestPipeline:
             ]
         return fields
 
-    @staticmethod
-    def _route_shadow_fields(ctx: RequestContext, resumed: bool) -> dict[str, Any]:
+    def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]:
         """Rule router result fields for the request row. Record-only (shadow).
 
         Router exceptions are swallowed and left only in `route_error`.
         Misses (deep, matched False) write fields too.
         """
         try:
-            decision = route(ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed))
+            decision = route(
+                ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed),
+                call_names=self._call_names, other_bot_names=self._other_bot_names,
+            )
         except Exception as exc:  # shadow recording must not block the request
             log.warning("라우터 실행 실패", exc_info=True)
             return {"route_error": f"{type(exc).__name__}: {exc}"[:200]}
