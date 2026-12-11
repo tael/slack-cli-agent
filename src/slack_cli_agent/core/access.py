@@ -25,6 +25,7 @@ from ..auth.principal import TrustLevel
 from ..config.channel import ChannelRegistry
 from ..observability.audit import IncidentKind
 from ..observability.notices import NoticeCatalog, NoticeKey
+from ..reliability.channel_join import consume_self_join
 from .channel_kind import is_direct_message_channel
 from .unregistered import UnregisteredNoticeLog
 
@@ -119,6 +120,11 @@ class RequestAccess:
         if not channel or is_direct_message_channel(channel):
             return
         if self._channels.is_registered(channel):
+            return
+        # The bot joined this public channel itself to read a linked thread;
+        # nobody invited it, so there is nobody to answer or to call the owner for.
+        if kind == "invite" and consume_self_join(channel):
+            log.info("읽으려고 직접 참여한 채널이라 미등록 안내를 올리지 않는다 : %s", channel)
             return
         if user:
             principal = self._policy.principal_for(channel, user)
