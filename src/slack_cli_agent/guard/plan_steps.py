@@ -593,6 +593,37 @@ def _writes_code_file(segment: str) -> bool:
     return "<<" in segment and not targets and _segment_head(segment) != "cat"
 
 
+#: Editing source through an inline script or in-place sed.
+_SOURCE_EDIT = re.compile(
+    r"""open\([^)]*['"][wa]b?['"]|\.write_text\(|\.write\(|\bsed\s+(?:-\w+\s+)*-\w*i|\bperl\s+(?:-\w+\s+)*-\w*i"""
+)
+#: Python that drives a browser when run; the same names inside a JS string are data.
+_PY_BROWSER_RUN = re.compile(
+    r"\b(?:sync_playwright|async_playwright|connect_over_cdp)\(|^\s*(?:import|from)\s+(?:playwright|pyppeteer)\b",
+    re.MULTILINE,
+)
+_SCRIPT_SUFFIXES = (".mjs", ".cjs", ".js", ".py", ".ts")
+
+
+def _edits_code_home(command: str) -> bool:
+    """The command rewrites source under CODE_HOMES instead of driving a browser."""
+    if not _SOURCE_EDIT.search(command) or _PY_BROWSER_RUN.search(command):
+        return False
+    outside = hookkit.strip_heredocs(command)
+    if DIRECT_BROWSER_USE.search(outside.lower()) or CDP_CONTEXT.search(outside.lower()):
+        return False
+    segments = hookkit.command_segments(outside, None)
+    for segment in segments:
+        head = segment.words[0].rsplit("/", 1)[-1] if segment.words else ""
+        if head in INTERPRETERS and any(w.endswith(_SCRIPT_SUFFIXES) for w in segment.words[1:]):
+            return False
+    return any(
+        (segment.cwd is not None and any(home in segment.cwd.rstrip("/") + "/" for home in CODE_HOMES))
+        or any(home in word for home in CODE_HOMES for word in segment.words)
+        for segment in segments
+    )
+
+
 def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
     """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
@@ -607,6 +638,8 @@ def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -
                 body = body.replace(segment, " ", 1)
             else:
                 kept.append(segment)
+        if _edits_code_home(command):
+            return None
         writes_file = any(_writes_code_file(segment) for segment in kept)
         if not _runs_script(body) and not writes_file:
             return None
