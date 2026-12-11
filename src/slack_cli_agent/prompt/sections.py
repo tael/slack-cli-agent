@@ -1026,7 +1026,10 @@ class ThreadCoordsSection(PromptSection):
     tool that uploads a file or image can be handed channel + thread_ts
     verbatim. Without these in the prompt the model can't call the uploading
     tool and falls back to one that only makes the file, so the result is
-    rendered but never posted. The coord line itself must not be echoed into
+    rendered but never posted. Engines that run without the file-post MCP
+    tools have no such tool at all, so the line also names the skill that
+    uploads over the bot token; naming only a tool once led to a capture being
+    reported as unpostable. The coord line itself must not be echoed into
     the reply.
     """
 
@@ -1036,7 +1039,9 @@ class ThreadCoordsSection(PromptSection):
     def render(self, ctx: CompositionContext) -> str:
         return (
             f"\n\n[이 대화의 좌표 : channel={ctx.channel} thread_ts={ctx.thread_ts}]\n"
-            "그림이나 파일을 올리는 도구에 이 값을 그대로 준다. "
+            "그림이나 파일을 올릴 때 이 값을 그대로 준다. 올리는 도구가 안 붙은 "
+            "턴이면 슬랙올리기 스킬로 올린다. 도구가 없다는 이유로 올리기를 "
+            "거르지 않는다. "
             "이 줄 자체는 답변에 옮겨 적지 않는다."
         )
 
