@@ -102,19 +102,18 @@ class ChannelConfig:
     answer_unaddressed: bool = True
     """Answers a mention-less *thread reply* in this channel. On by default: a
     thread the bot already speaks in reads as a conversation. A channel that
-    must answer only when named sets it to false explicitly. Top-level
-    mention-less messages stay closed; `answer_top_level` is the separate key
-    for those."""
+    must answer only when named sets it to false explicitly.
+    `answer_top_level` is the separate key for top-level messages."""
     peer_turn_limit: int | None = None
     """Bot-to-bot exchange cap for this channel's threads. None keeps the
     process default, 0 turns the cap off."""
-    answer_top_level: bool = False
+    answer_top_level: bool = True
     """Answers a mention-less *top-level* message (not a thread reply) in this
-    channel. `answer_unaddressed` only releases thread replies; a top-level
-    message with no mention is otherwise dropped unconditionally. A team
-    channel where people talk to each other must leave this off so the bot
-    doesn't butt in -- a separate key from `answer_unaddressed` for exactly
-    that reason."""
+    channel. On by default, so every bot answers
+    without a mention. `answer_unaddressed` only releases thread replies. A
+    team channel where people talk to each other sets this to false so the
+    bot doesn't butt in -- a separate key from `answer_unaddressed` for
+    exactly that reason."""
     model_footer: bool = True
     """Ends a rich reply with the short model line. False drops it, and
     stats_footer is ignored too, since that footer also names the model."""
@@ -226,7 +225,7 @@ class ChannelConfig:
                 for user, tools in (data.get("user_tools") or {}).items()
             },
             answer_unaddressed=bool(data.get("answer_unaddressed", True)),
-            answer_top_level=bool(data.get("answer_top_level", False)),
+            answer_top_level=bool(data.get("answer_top_level", True)),
             peer_turn_limit=_peer_turn_limit(data.get("peer_turn_limit")),
             stats_footer=bool(data.get("stats_footer", False)),
             model_footer=bool(data.get("model_footer", True)),

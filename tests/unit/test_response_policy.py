@@ -43,10 +43,13 @@ class TestAnswersTopLevel:
         assert policy.answers_top_level(None) is False
 
     def test_answer_top_level_off_means_not_target(self, policy: ResponsePolicy) -> None:
-        assert policy.answers_top_level(channel()) is False
+        assert policy.answers_top_level(channel(answer_top_level=False)) is False
+
+    def test_default_channel_answers_top_post(self, policy: ResponsePolicy) -> None:
+        assert policy.answers_top_level(channel()) is True
 
     def test_answer_unaddressed_alone_does_not_open_top_post(self, policy: ResponsePolicy) -> None:
-        assert policy.answers_top_level(channel(answer_unaddressed=True)) is False
+        assert policy.answers_top_level(channel(answer_unaddressed=True, answer_top_level=False)) is False
 
     def test_answer_top_level_on_means_target(self, policy: ResponsePolicy) -> None:
         assert policy.answers_top_level(channel(answer_top_level=True)) is True
