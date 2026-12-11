@@ -1341,6 +1341,9 @@ class TestWatchSupersedePrompt:
         assert WATCH_SUPERSEDED_TAG in prompt
         assert WATCH_DONE_TAG in prompt
 
+    def test_names_no_particular_bot(self) -> None:
+        assert "마메치" not in watch_supersede_prompt("배포 확인", "대화 내용", "완료 보고 초안")
+
 
 class TestJustBeforeSendDuplicateVerdict:
     """Right before posting, `_finish` rechecks whether the main reply already said the same result."""

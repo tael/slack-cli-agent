@@ -21,6 +21,11 @@
   "owner_user_id": "U00000000",
   "controller_user_ids": [],
   "troubleshoot_channel": "C00000000",
+  "_comment_bot_names": "call_names 는 사람이 문장에서 이 봇을 부르는 이름, other_bot_names 는 이 봇이 일을 넘기는 다른 봇 이름. 그림자 라우터와 위임 주장 audit 이 쓴다. 빈 문자열은 거부한다",
+  "call_names": [
+    "예시봇"
+  ],
+  "other_bot_names": [],
   "_comment_peer": "짝 봇 되살리기 안내(소유자 턴 전용). services 를 생략하면 sca 배치(<label>.worker, <label>.ingress, <service>.pid)다. bot.py 같은 단일 잡 봇은 services 를 [] 로 두고 pid_files, log_files(state_dir 기준 상대 경로 가능), restart_command 를 적는다.",
   "peer": {
     "name": "sibling",

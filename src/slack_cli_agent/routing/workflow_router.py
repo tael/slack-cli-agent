@@ -19,22 +19,28 @@ Decision order:
 
 Keyword matching reuses `core.mcp_routing._matches`: case-insensitive
 substring, and a `re:` prefix makes it a regex.
+
+Bot names come from the profile (`call_names`, `other_bot_names`), never from
+this module. A rule pattern holds `<<SELF>>` / `<<BOTS>>` slots that expand to
+those names; the reason string keeps the slot form so it reads the same on
+every bot.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 from slack_cli_agent.core.mcp_routing import _matches
 
 #: Bump on every rule change so shadow records show which rule version produced them.
-ROUTER_VERSION = "rule-v3"
+ROUTER_VERSION = "rule-v4"
 DEFAULT_WORKFLOW = "deep"
 
 WEB_LOOKUP = "web-lookup"
-SHINJI_MAINTENANCE = "shinji-maintenance"
+BOT_MAINTENANCE = "bot-maintenance"
 PERSONAL_DEEP = "personal-deep"
 FOLLOWUP = "followup"
 
@@ -42,17 +48,23 @@ FOLLOWUP = "followup"
 #: cleanup). Basis: router-backfill/REPORT.md.
 FOLLOWUP_MAX_CHARS = 30
 
+#: Fixed prefixes. `!<call name>` for each of the bot's own call names is
+#: added per bot and goes to BOT_MAINTENANCE.
 PREFIXES: dict[str, str] = {
     "!웹": WEB_LOOKUP,
-    "!신지": SHINJI_MAINTENANCE,
     "!깊게": DEFAULT_WORKFLOW,
 }
 
-#: (workflow, pattern list). Earlier entries win. Shinji maintenance goes first so
+#: Expands to the bot's own call names, each followed by `|`; empty when none.
+SELF_SLOT = "<<SELF>>"
+#: Expands to the other bots' names, each followed by `|`; empty when none.
+BOTS_SLOT = "<<BOTS>>"
+
+#: (workflow, pattern list). Earlier entries win. Bot maintenance goes first so
 #: it wins even with words like weather mixed in; own records precede outside info.
 RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (SHINJI_MAINTENANCE, (
-        "re:(신지|봇|에이전트).{0,12}(설정|지침|말투|페르소나|프롬프트|코드|소스|재기동|재시작|업데이트|고쳐|수정|개선)",
+    (BOT_MAINTENANCE, (
+        "re:(<<SELF>>봇|에이전트).{0,12}(설정|지침|말투|페르소나|프롬프트|코드|소스|재기동|재시작|업데이트|고쳐|수정|개선)",
         "re:(어드민|admin)\\s*채널로\\s*설정",
         "re:모델.{0,4}(변경|바꿔|바꾸)",
         "re:(재기동|재시작)\\s*(해|하|시켜)",
@@ -60,7 +72,7 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "re:채널(별|마다).{0,8}설정",
         "re:멘션\\s*없이.{0,8}(답|응답|대답)",
         "re:(이모지|리액션|진행\\s*표시|응답\\s*형식|끝줄|말투|문체).{0,25}(문제|고쳐|해결|개선|바꿔|켜|꺼)",
-        "re:(아스카|레이|신지|마메치|봇|에이전트)(가|이|은|는)?\\s*(대답|응답|답)\\s*(을\\s*)?(안|못)",
+        "re:(<<SELF>><<BOTS>>봇|에이전트)(가|이|은|는)?\\s*(대답|응답|답)\\s*(을\\s*)?(안|못)",
     )),
     (PERSONAL_DEEP, (
         "re:내\\s*(개발\\s*)?(성향|이력서?|경력|철학|서사|과거|메일|메모|노트|일정|캘린더|구글\\s*캘린더|개인\\s*캘린더|스타일|습관|기록|드라이브)",
@@ -81,9 +93,32 @@ RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     )),
 )
 
-_PREFIX_RE = re.compile(
-    r"^(?P<lead>\s*(?:<@[A-Z0-9]+>\s*)*)(?P<prefix>" + "|".join(map(re.escape, PREFIXES)) + r")(?=\s|$)"
-)
+
+
+def _alternatives(names: Sequence[str]) -> str:
+    return "".join(re.escape(name) + "|" for name in names)
+
+
+@lru_cache(maxsize=8)
+def _prefixes(call_names: tuple[str, ...]) -> tuple[dict[str, str], re.Pattern[str]]:
+    table = {**PREFIXES, **{"!" + name: BOT_MAINTENANCE for name in call_names}}
+    keys = sorted(table, key=len, reverse=True)
+    pattern = re.compile(
+        r"^(?P<lead>\s*(?:<@[A-Z0-9]+>\s*)*)(?P<prefix>" + "|".join(map(re.escape, keys)) + r")(?=\s|$)"
+    )
+    return table, pattern
+
+
+@lru_cache(maxsize=8)
+def _rules(
+    call_names: tuple[str, ...], other_bot_names: tuple[str, ...],
+) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
+    """(workflow, ((template, expanded pattern), ...)) for one bot's names."""
+    own, others = _alternatives(call_names), _alternatives(other_bot_names)
+    return tuple(
+        (workflow, tuple((p, p.replace(SELF_SLOT, own).replace(BOTS_SLOT, others)) for p in patterns))
+        for workflow, patterns in RULES
+    )
 
 
 _MENTION_RE = re.compile(r"<@[A-Z0-9]+>")
@@ -113,8 +148,8 @@ def _decision(workflow: str, reason: str, matched: bool) -> RouteDecision:
     return RouteDecision(workflow, ROUTER_VERSION, reason, matched)
 
 
-def strip_prefix(text: str) -> str:
-    m = _PREFIX_RE.match(text)
+def strip_prefix(text: str, call_names: Sequence[str] = ()) -> str:
+    m = _prefixes(tuple(call_names))[1].match(text)
     if not m:
         return text
     rest = text[m.end():].lstrip()
@@ -126,16 +161,20 @@ def route(
     channel_id: str = "",
     thread: ThreadContext | None = None,
     channel_defaults: Mapping[str, str] | None = None,
+    *,
+    call_names: Sequence[str] = (),
+    other_bot_names: Sequence[str] = (),
 ) -> RouteDecision:
-    m = _PREFIX_RE.match(text)
+    prefixes, prefix_re = _prefixes(tuple(call_names))
+    m = prefix_re.match(text)
     if m:
         prefix = m.group("prefix")
-        return _decision(PREFIXES[prefix], f"prefix:{prefix}", True)
+        return _decision(prefixes[prefix], f"prefix:{prefix}", True)
     if text.strip():
-        for workflow, patterns in RULES:
-            for pattern in patterns:
+        for workflow, patterns in _rules(tuple(call_names), tuple(other_bot_names)):
+            for template, pattern in patterns:
                 if _matches(pattern, text):
-                    return _decision(workflow, f"rule:{workflow}:{pattern}", True)
+                    return _decision(workflow, f"rule:{workflow}:{template}", True)
     if (
         thread is not None
         and thread.has_prior_bot_reply

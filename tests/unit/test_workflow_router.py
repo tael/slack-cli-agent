@@ -2,14 +2,23 @@ from __future__ import annotations
 
 import pytest
 
+from slack_cli_agent.routing import workflow_router
 from slack_cli_agent.routing.workflow_router import (
     DEFAULT_WORKFLOW,
     ROUTER_VERSION,
     RouteDecision,
     ThreadContext,
-    route,
     strip_prefix,
 )
+
+CALL_NAMES = ("신지",)
+OTHER_BOTS = ("아스카", "레이", "마메치")
+
+
+def route(text, *args, **kwargs):
+    kwargs.setdefault("call_names", CALL_NAMES)
+    kwargs.setdefault("other_bot_names", OTHER_BOTS)
+    return workflow_router.route(text, *args, **kwargs)
 
 
 def test_a_miss_is_the_deep_default_and_matched_false():
@@ -39,10 +48,10 @@ def test_external_realtime_info_is_web_lookup(text):
     "신지 재기동해",
     "페르소나 파일에 한 줄 추가해",
 ])
-def test_shinji_own_config_edit_is_shinji_maintenance(text):
+def test_own_config_edit_is_bot_maintenance(text):
     d = route(text)
-    assert d.workflow_id == "shinji-maintenance"
-    assert d.reason.startswith("rule:shinji-maintenance:")
+    assert d.workflow_id == "bot-maintenance"
+    assert d.reason.startswith("rule:bot-maintenance:")
 
 
 @pytest.mark.parametrize("text", [
@@ -61,13 +70,13 @@ def test_a_word_like_tomorrow_does_not_trigger_its_own_rule():
     assert route("내일 서울 날씨").workflow_id == "web-lookup"
 
 
-def test_shinji_edit_takes_priority_over_weather_word():
-    assert route("신지 날씨 기능 코드 고쳐줘").workflow_id == "shinji-maintenance"
+def test_own_config_edit_takes_priority_over_weather_word():
+    assert route("신지 날씨 기능 코드 고쳐줘").workflow_id == "bot-maintenance"
 
 
 @pytest.mark.parametrize("prefix,expected", [
     ("!웹", "web-lookup"),
-    ("!신지", "shinji-maintenance"),
+    ("!신지", "bot-maintenance"),
     ("!깊게", "deep"),
 ])
 def test_an_explicit_prefix_takes_priority_over_the_rule(prefix, expected):
@@ -83,6 +92,32 @@ def test_a_prefix_after_a_mention_is_also_recognized():
 
 def test_a_prefix_in_the_middle_of_a_sentence_is_ignored():
     assert route("이건 !웹 으로 보내지 마").reason != "prefix:!웹"
+
+
+def test_bot_names_come_only_from_the_caller():
+    bare = workflow_router.route("신지 프롬프트 수정해", call_names=(), other_bot_names=())
+    assert bare.workflow_id != "bot-maintenance"
+    assert workflow_router.route("!신지 이거").reason != "prefix:!신지"
+    assert workflow_router.route("아스카가 대답안해").workflow_id != "bot-maintenance"
+    assert workflow_router.route("봇이 대답안해").workflow_id == "bot-maintenance"
+
+
+def test_the_reason_keeps_the_slot_form_so_it_reads_the_same_on_every_bot():
+    one = route("신지 프롬프트 수정해").reason
+    other = workflow_router.route("아스카 프롬프트 수정해", call_names=("아스카",)).reason
+    assert one == other
+    assert "신지" not in one and workflow_router.SELF_SLOT in one
+
+
+def test_a_name_with_regex_characters_is_taken_literally():
+    d = workflow_router.route("a.b 프롬프트 수정해", call_names=("a.b",))
+    assert d.workflow_id == "bot-maintenance"
+    assert workflow_router.route("axb 프롬프트 수정해", call_names=("a.b",)).workflow_id != "bot-maintenance"
+
+
+def test_strip_prefix_strips_a_call_name_prefix_given_the_names():
+    assert strip_prefix("!신지 이거", CALL_NAMES) == "이거"
+    assert strip_prefix("!신지 이거") == "!신지 이거"
 
 
 def test_strip_prefix_strips_the_prefix_and_surrounding_whitespace():
@@ -101,7 +136,7 @@ def test_thread_followup_continues_previous_workflow_when_no_rule_hits():
 
 def test_thread_followup_also_yields_to_rule_when_rule_hits():
     ctx = ThreadContext(has_prior_bot_reply=True, prior_workflow="web-lookup")
-    assert route("신지 말투 지침 고쳐줘", thread=ctx).workflow_id == "shinji-maintenance"
+    assert route("신지 말투 지침 고쳐줘", thread=ctx).workflow_id == "bot-maintenance"
 
 
 def test_when_the_previous_workflow_is_deep_it_does_not_continue_and_is_a_miss():
@@ -126,8 +161,8 @@ def test_empty_sentence_is_no_hit():
     ("이력서 초안을 보면 너무 짧지 않은가", "personal-deep"),
     ("커리어 관련 진행사항 브리핑", "personal-deep"),
     ("메일에 강의 일정 확인", "personal-deep"),
-    ("모든 에이전트가 이모지 동시에 발생하는 문제 해결", "shinji-maintenance"),
-    ("아스카가 대답안해", "shinji-maintenance"),
+    ("모든 에이전트가 이모지 동시에 발생하는 문제 해결", "bot-maintenance"),
+    ("아스카가 대답안해", "bot-maintenance"),
 ])
 def test_v2_reinforcement_rule(text, expected):
     assert route(text).workflow_id == expected
@@ -138,7 +173,7 @@ def test_v2_career_file_inclusion_question_does_not_hit_the_own_record_rule():
 
 
 def test_the_router_version_is_raised_when_rules_change():
-    assert ROUTER_VERSION == "rule-v3"
+    assert ROUTER_VERSION == "rule-v4"
 
 
 

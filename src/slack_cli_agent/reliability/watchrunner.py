@@ -257,7 +257,7 @@ def watch_supersede_prompt(description: str, transcript: str, draft: str) -> str
     compare against and the report goes out as usual.
     """
     return (
-        "감시 완료 보고를 스레드에 올리려 한다. 그런데 이 보고를 만드는 사이 마메치가 "
+        "감시 완료 보고를 스레드에 올리려 한다. 그런데 이 보고를 만드는 사이 이 봇이 "
         "같은 스레드에 답을 올렸다. 그 답이 이미 같은 결과를 보고했는지만 판정해라.\n\n"
         f"지켜본 작업 : {description}\n\n"
         "===== 감시 등록 뒤 스레드 =====\n" + transcript + "\n===== 여기까지 =====\n\n"
