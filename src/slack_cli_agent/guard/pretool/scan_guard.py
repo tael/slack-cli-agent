@@ -45,6 +45,9 @@ NAME = "scan_guard"
 HOME = pwd.getpwuid(os.getuid()).pw_dir
 ENV_HOME = os.environ.get("HOME", HOME)
 SCANNERS = {"find", "grep", "egrep", "rg", "fd", "du", "ls", "tree", "ag", "gfind"}
+# Commands that only print or split their arguments as text and never open the
+# path, so a protected path as an argument cannot pop a dialog.
+STRING_ONLY = {"echo", "printf", "basename", "dirname"}
 # Subdirectories under ~/Library that are not TCC-protected.
 LIB_SAFE = ("LaunchAgents", "Logs", "Caches", "Preferences", "Python", "pnpm", "Fonts")
 
@@ -145,7 +148,10 @@ def check_segment(seg: str, cwd: str | None = None) -> str | None:
     # Even a non-recursive command (ls, cat, stat, cp, sqlite3, ...) can pop
     # a dialog if it opens a protected path directly.
     prev_tok = ""
+    string_only = os.path.basename(toks[i]) in STRING_ONLY
     for t in toks[i + 1:]:
+        if string_only:
+            break
         skip = prev_tok in (
             "-path", "-ipath", "-wholename", "-not", "!", "--exclude-dir",
             "--exclude", "-g", "--glob", "--ignore",

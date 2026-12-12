@@ -624,6 +624,24 @@ def _edits_code_home(command: str) -> bool:
     )
 
 
+_RUNS_OTHER_CODE = re.compile(r"\b(?:subprocess|os\.system|os\.exec\w*|exec|eval|__import__|importlib)\b")
+_CODE_PATH_LITERAL = re.compile(r"""['"][^'"\s]+\.(?:mjs|cjs|js|py|ts|sh)['"]""")
+_PROSE_PATH_LITERAL = re.compile(r"""['"][^'"\s]+\.(?:md|markdown|txt|rst)['"]""")
+
+
+def _writes_prose_only(command: str) -> bool:
+    """A python script that only edits notes (.md, .txt): the browser API names
+    in it are text being written, not calls."""
+    if _PY_BROWSER_RUN.search(command) or _RUNS_OTHER_CODE.search(command):
+        return False
+    segments = hookkit.command_segments(hookkit.strip_heredocs(command), None)
+    heads = [s.words[0].rsplit("/", 1)[-1] for s in segments if s.words]
+    others = set(INTERPRETERS) - {"python", "python3"}
+    if not any(h in ("python", "python3") for h in heads) or any(h in others for h in heads):
+        return False
+    return bool(_PROSE_PATH_LITERAL.search(command)) and not _CODE_PATH_LITERAL.search(command)
+
+
 def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -> str | None:
     """Text around the browser-driving code the call writes or runs, or None."""
     if tool == "Bash":
@@ -638,7 +656,7 @@ def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -
                 body = body.replace(segment, " ", 1)
             else:
                 kept.append(segment)
-        if _edits_code_home(command):
+        if _edits_code_home(command) or _writes_prose_only(command):
             return None
         writes_file = any(_writes_code_file(segment) for segment in kept)
         if not _runs_script(body) and not writes_file:

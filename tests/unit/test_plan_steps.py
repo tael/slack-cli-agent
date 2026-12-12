@@ -509,3 +509,26 @@ def test_bash_python_playwright_run_blocked_even_in_code_home() -> None:
 def test_bash_node_script_run_outside_code_home_stays_blocked() -> None:
     command = "node scripts/x.mjs  # chromium.connectOverCDP('http://127.0.0.1:9333')"
     assert plan_steps._direct_browser_match("Bash", {}, command) is not None
+
+
+def test_python_note_edit_naming_browser_api_is_not_direct_browser() -> None:
+    word = "connect" + "OverCDP"
+    command = f"python3 - <<'EOF'\nt = '`{word}` 스크립트 금지'\nopen('/tmp/n.md', 'w').write(t)\nEOF"
+    assert plan_steps._direct_browser_match("Bash", {}, command) is None
+
+
+def test_python_playwright_run_that_also_writes_note_stays_blocked() -> None:
+    command = (
+        "python3 - <<'EOF'\nfrom playwright.sync_api import sync_playwright\n"
+        "with sync_playwright() as p:\n    open('/tmp/n.md', 'w').write('x')\nEOF"
+    )
+    assert plan_steps._direct_browser_match("Bash", {}, command) is not None
+
+
+def test_node_script_writing_note_stays_blocked() -> None:
+    word = "connect" + "OverCDP"
+    command = (
+        f"cat > wc.cjs <<'EOF'\nchromium.{word}('http://127.0.0.1:9334'); fs.writeFileSync('n.md','x')\n"
+        "EOF\nnode wc.cjs"
+    )
+    assert plan_steps._direct_browser_match("Bash", {}, command) is not None

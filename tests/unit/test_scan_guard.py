@@ -175,6 +175,26 @@ def test_relative_path_resolves_only_dot_form_relative_to_cd() -> None:
     assert scan_guard.check_segment("grep -rn x .", None) is None
 
 
+CHROME = f"{scan_guard.HOME}/Library/Application Support/Google/Chrome"
+
+
+@pytest.mark.parametrize("prog", ["echo", "printf '%s\\n'", "basename", "dirname"])
+def test_text_only_command_may_name_a_protected_path(prog: str) -> None:
+    result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"{prog} '{CHROME}'"))
+    assert result is None
+
+
+@pytest.mark.parametrize("prog", ["ls", "cat", "stat", "cp -r"])
+def test_opening_command_on_protected_path_is_still_denied(prog: str) -> None:
+    result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"{prog} '{CHROME}'"))
+    assert result is not None
+
+
+def test_denied_command_in_chain_with_echo_is_still_denied() -> None:
+    result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"echo start && ls '{CHROME}' | head -3"))
+    assert result is not None
+
+
 VAULT = f"{scan_guard.HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael"
 
 
