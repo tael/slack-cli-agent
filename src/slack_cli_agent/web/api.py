@@ -150,41 +150,32 @@ class ApiRouter:
         if head == "channels" and len(rest) == 2:
             bot, channel_id = rest
             return self._require(method, "PUT", lambda: self._put_channel(bot, channel_id, body))
-        if head == "prompts" and len(rest) == 1:
-            (bot,) = rest
-            return self._require(method, "GET", lambda: self._get_names(bot, self._prompts_for))
-        if head == "prompt" and len(rest) == 2:
-            bot, name = rest
-            if method == "GET":
-                return self._get_file(bot, name, self._prompts_for)
-            if method == "PUT":
-                return self._put_file(bot, name, body, self._prompts_for)
-            return _METHOD_NOT_ALLOWED
-        if head == "knowledge" and len(rest) == 1:
-            (bot,) = rest
-            return self._require(method, "GET", lambda: self._get_names(bot, self._knowledge_for))
-        if head == "knowledge" and len(rest) == 2:
-            bot, name = rest
-            if method == "GET":
-                return self._get_file(bot, name, self._knowledge_for)
-            if method == "PUT":
-                return self._put_file(bot, name, body, self._knowledge_for)
-            return _METHOD_NOT_ALLOWED
-        if head == "learned" and len(rest) == 1:
-            (bot,) = rest
-            return self._require(method, "GET", lambda: self._get_names(bot, self._learned_for))
-        if head == "learned" and len(rest) == 2:
-            bot, name = rest
-            if method == "GET":
-                return self._get_file(bot, name, self._learned_for)
-            if method == "PUT":
-                return self._put_file(bot, name, body, self._learned_for)
-            return _METHOD_NOT_ALLOWED
+        files = self._file_route(method, head, rest, body)
+        if files is not None:
+            return files
         if head == "state" and len(rest) == 1:
             (bot,) = rest
             return self._require(method, "GET", lambda: self._get_state(bot, query))
 
         return _NOT_FOUND
+
+    def _file_route(
+        self, method: str, head: str, rest: Sequence[str], body: object | None
+    ) -> ApiResponse | None:
+        """Prompt, knowledge and learned files share one shape: list by bot, read or write by name."""
+        listing = {"prompts": self._prompts_for, "knowledge": self._knowledge_for, "learned": self._learned_for}
+        single = {"prompt": self._prompts_for, "knowledge": self._knowledge_for, "learned": self._learned_for}
+        if head in listing and len(rest) == 1:
+            (bot,) = rest
+            return self._require(method, "GET", lambda: self._get_names(bot, listing[head]))
+        if head in single and len(rest) == 2:
+            bot, name = rest
+            if method == "GET":
+                return self._get_file(bot, name, single[head])
+            if method == "PUT":
+                return self._put_file(bot, name, body, single[head])
+            return _METHOD_NOT_ALLOWED
+        return None
 
     @staticmethod
     def _require(method: str, expected: str, handler: Callable[[], ApiResponse]) -> ApiResponse:
