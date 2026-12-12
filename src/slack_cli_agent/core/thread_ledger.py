@@ -6,12 +6,13 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
+
+from .timezones import KST
 
 log = logging.getLogger(__name__)
 
-KST = timezone(timedelta(hours=9))
 
 QUESTION_LIMIT = 500
 HEAD_LIMIT = 300

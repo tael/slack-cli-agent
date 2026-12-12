@@ -25,15 +25,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
+from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.finish_review import Turn, handoff, left_pending
 from slack_cli_agent.guard.plan_start import result_event
 
 OWNER = "U07CEJAV8"
 HOME = Path.home()
-#: The "## HH:MM KST" headers this reads carry no offset, so the zone is named here.
-KST = ZoneInfo("Asia/Seoul")
 CORRECTION_RE = re.compile(
     r"왜|아니[야지]?\b|아니\s|다시|틀렸|잘못|못알아|말귀|안 ?했|안하|안쓰|포기|하라는거|미루는|"
     r"한계|귀찮|결국|재발방지|기록만|남은 ?일|남은 ?작업|파고|지적|\?\?|추정\?|어렵|"

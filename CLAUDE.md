@@ -115,6 +115,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 새 동작은 실패하는 시험을 먼저 만들고 실제로 실패하는 것을 확인한 뒤 구현한다. 구현 뒤 판정을 되돌려 시험이 실패하는지 다시 잰다
 - 함수 복잡도(McCabe)는 15 이하. `tools/check_complexity.py` 와 `tests/unit/test_complexity_ratchet.py` 가 `src/`, `tests/`, `tools/` 전체를 잰다. 이미 넘는 함수는 `tools/complexity_baseline.json` 에 현재 값으로 있고 늘면 실패, 줄면 `python3 tools/check_complexity.py --update` 로 기준선을 낮춰야 통과한다. `--update` 는 항목을 더하거나 올리지 않는다
 - 모듈 길이는 1000줄 이하. `tools/check_module_length.py` 와 `tests/unit/test_module_length_ratchet.py` 가 같은 방식으로 잰다. 기준선은 `tools/module_length_baseline.json` 이고 줄이면 같은 PR 에서 `python3 tools/check_module_length.py --update` 로 낮춘다
+- 한국 시간대는 `slack_cli_agent.core.timezones.KST` 하나만 쓴다. `tools/check_kst.py` 와 `tests/unit/test_kst_single_source.py` 가 다른 곳의 고정 오프셋·`Asia/Seoul` 정의를 찾는다. 예외는 표준 라이브러리만 쓰는 훅과 패키지 없이 도는 도구이고 `ALLOWED` 에 이유와 함께 둔다
 
 ## 명령
 

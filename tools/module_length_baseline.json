@@ -10,7 +10,7 @@
   "src/slack_cli_agent/guard/plan_start.py": 1335,
   "src/slack_cli_agent/preflight/checks.py": 1361,
   "src/slack_cli_agent/prompt/sections.py": 1208,
-  "src/slack_cli_agent/web/metrics.py": 1030,
+  "src/slack_cli_agent/web/metrics.py": 1029,
   "tests/unit/test_application.py": 3296,
   "tests/unit/test_cli.py": 1541,
   "tests/unit/test_engine.py": 3499,

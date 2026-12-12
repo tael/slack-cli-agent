@@ -1,14 +1,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
+from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.observability.response_archive import ResponseArchive
-
-KST = timezone(timedelta(hours=9))
 
 
 def _clock_at(stamp: datetime):

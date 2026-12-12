@@ -14,7 +14,7 @@ import math
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,7 @@ from ..config.channel import ChannelConfig, ChannelRegistry, advisor_executor
 from ..config.profile import Profile
 from ..config.settings import RuntimeSettings
 from ..core.channel_kind import is_direct_message_channel
+from ..core.timezones import KST
 from ..engine.base import CONTEXT_RESET_RAW_KEY, MODEL_USAGE_KEY, TRUNCATED_RAW_KEY, USAGE_FIELDS
 from ..engine.registry import registry_for_profile
 from ..jobs.ports import JobStatus
@@ -39,8 +40,6 @@ from ..observability.audit import (
 )
 from ..session.manager import SYSTEM_PROMPT_RESET_REASON
 from ..storage.database import Database
-
-KST = timezone(timedelta(hours=9))
 
 # The snapshot is rewritten every health_interval_sec, so a threshold shorter
 # than that period marks every bot stale for part of each cycle.
