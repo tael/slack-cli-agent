@@ -2551,10 +2551,10 @@ class TestEngineCallPath:
         """If only the rerun calls the runner directly, no switching happens on that path."""
         import inspect
 
-        from slack_cli_agent.core import pipeline as pipeline_module
+        from slack_cli_agent.core import pipeline, pipeline_reply
 
-        body = inspect.getsource(pipeline_module.RequestPipeline)
-        assert "self._runner.run(" not in body
+        for cls in (pipeline.RequestPipeline, pipeline_reply.ReplyStageMixin):
+            assert "self._runner.run(" not in inspect.getsource(cls)
 
 
 
