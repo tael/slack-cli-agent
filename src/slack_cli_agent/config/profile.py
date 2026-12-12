@@ -36,7 +36,7 @@ KNOWN_KEYS = frozenset(
         "settings", "mcp_servers", "domain_file", "light_workdir", "airflow_ctl", "peer",
         "delegation_ledger", "delegation_by", "delegation_record", "delegation_reply_only",
         "owner_elapsed_footer", "self_restart_caution",
-        "extra_readable_dirs", "agents", "call_names", "other_bot_names",
+        "extra_readable_dirs", "agents", "agent_models", "call_names", "other_bot_names",
     }
 )
 """Top-level keys `from_dict` reads. Anything else is dropped, so a mistyped
@@ -386,6 +386,22 @@ def _disabled_agents(block: Any) -> frozenset[str]:
     return frozenset(str(n) for n, data in block.items() if data is None or data is False)
 
 
+def _parse_agent_models(block: Any) -> dict[str, str]:
+    """Worker name -> model override applied after the worker table is merged."""
+    if block is None:
+        return {}
+    if not isinstance(block, Mapping):
+        raise ConfigError("agent_models 는 작업자 이름을 키로 하는 객체여야 한다")
+    models: dict[str, str] = {}
+    for name, model in block.items():
+        if not isinstance(name, str) or not _AGENT_NAME_RE.fullmatch(name):
+            raise ConfigError(f"agent_models 의 이름은 소문자, 숫자, -, _ 만 쓴다 : {redact(str(name))}")
+        if not isinstance(model, str) or not model.strip():
+            raise ConfigError(f"agent_models.{name} 은 비어 있지 않은 문자열이어야 한다")
+        models[name] = model.strip()
+    return models
+
+
 @dataclass(frozen=True)
 class PeerProfile:
     """Where a sibling bot lives, so this bot can revive it on the owner's word.
@@ -558,6 +574,9 @@ class Profile:
     agents_disabled: frozenset[str] = frozenset()
     # `"agents": false`: no core default subagents at all.
     agents_defaults_off: bool = False
+    # Per-worker model overrides applied to the merged table (defaults and the
+    # profile's own workers alike). The default table itself stays untouched.
+    agent_models: Mapping[str, str] = field(default_factory=dict)
     # The file this was read from. None when built straight from a dict --
     # checks about the file itself have nothing to look at then.
     source_file: Path | None = None
@@ -736,6 +755,7 @@ class Profile:
             agents=_parse_agents(data.get("agents")),
             agents_disabled=_disabled_agents(data.get("agents")),
             agents_defaults_off=data.get("agents") is False,
+            agent_models=_parse_agent_models(data.get("agent_models")),
         )
 
     @staticmethod
@@ -800,6 +820,10 @@ class Profile:
         for server in self.mcp_servers.values():
             if server.cwd is not None and server.cwd.is_absolute() and not server.cwd.exists():
                 problems.append(f"MCP 서버 {server.name} 의 cwd 가 없다: {server.cwd}")
+        known_workers = set(default_agents()) | set(self.agents)
+        for name in self.agent_models:
+            if name not in known_workers:
+                problems.append(f"agent_models 의 {name} 은 기본 작업자에도 agents 에도 없다")
         return problems
 
     def agents_for(
@@ -811,7 +835,8 @@ class Profile:
         profile's own entries overriding by name. A name set to null/false in
         the profile drops that default, and `"agents": false` drops all of
         them. The advisor takes the engine's advisor model and is absent when
-        the engine has none.
+        the engine has none. `agent_models` then overrides the model of any
+        worker in the merged table, the advisor included.
         """
         merged: dict[str, AgentDefinition] = {}
         advisor_model = spec.advisor_model_for(engine_takes_subagents)
@@ -827,6 +852,9 @@ class Profile:
                     continue
                 merged[name] = self._for_this_bot(definition)
         merged.update({name: self._with_slots_filled(definition) for name, definition in self.agents.items()})
+        for name, model in self.agent_models.items():
+            if name in merged:
+                merged[name] = replace(merged[name], model=model)
         return merged
 
     def _for_this_bot(self, definition: AgentDefinition) -> AgentDefinition:

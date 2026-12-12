@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -278,3 +278,51 @@ def test_shipped_worker_descriptions_carry_no_single_bots_values() -> None:
         if needle in definition.description.lower()
     ]
     assert found == []
+
+
+class TestAgentModels:
+    OWN: ClassVar[dict[str, str]] = {"description": "own worker", "prompt": "do it", "model": "sonnet"}
+
+    def test_a_default_worker_gets_the_override_and_the_rest_keep_theirs(self) -> None:
+        base = _table(_profile())
+        table = _table(_profile(agent_models={"lookup": "haiku"}))
+        assert table["lookup"].model == "haiku"
+        assert base["lookup"].model != "haiku"
+        for name in base:
+            if name != "lookup":
+                assert table[name].model == base[name].model
+
+    def test_the_default_table_itself_is_not_changed(self) -> None:
+        _table(_profile(agent_models={"lookup": "haiku"}))
+        assert default_agents()["lookup"].model != "haiku"
+
+    def test_a_profile_own_worker_gets_the_override(self) -> None:
+        table = _table(_profile(agents={"mine": self.OWN}, agent_models={"mine": "haiku"}))
+        assert table["mine"].model == "haiku"
+
+    def test_the_advisor_is_overridden_when_named(self) -> None:
+        table = _table(_profile(agent_models={"advisor": "haiku"}))
+        assert table["advisor"].model == "haiku"
+
+    def test_without_the_key_nothing_changes(self) -> None:
+        assert _table(_profile()) == _table(_profile(agent_models={}))
+        assert _profile().agent_models == {}
+
+    def test_an_unknown_name_is_reported_by_validate(self) -> None:
+        problems = _profile(agent_models={"nope": "haiku"}).validate()
+        assert any("agent_models" in p and "nope" in p for p in problems)
+        assert not any("agent_models" in p for p in _profile(agent_models={"lookup": "haiku"}).validate())
+
+    @pytest.mark.parametrize("bad", [["lookup"], "haiku"])
+    def test_a_non_object_block_is_rejected(self, bad: Any) -> None:
+        with pytest.raises(ConfigError):
+            _profile(agent_models=bad)
+
+    @pytest.mark.parametrize("value", [1, "", "  ", None, ["haiku"]])
+    def test_a_bad_model_value_is_rejected(self, value: Any) -> None:
+        with pytest.raises(ConfigError):
+            _profile(agent_models={"lookup": value})
+
+    def test_a_bad_name_is_rejected(self) -> None:
+        with pytest.raises(ConfigError):
+            _profile(agent_models={"Look Up": "haiku"})
