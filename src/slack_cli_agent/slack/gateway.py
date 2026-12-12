@@ -6,6 +6,7 @@ a real socket.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -191,12 +192,11 @@ class SlackGateway:
         """
         team = "확인 안 됨"
         bot_user = "확인 안 됨"
-        try:
+        # Identifying the workspace is best-effort; the connection event itself must still be logged.
+        with contextlib.suppress(Exception):
             info = self._client.auth_test()
             team = str(info.get("team") or team)
             bot_user = str(info.get("user") or info.get("user_id") or bot_user)
-        except Exception:  # noqa: BLE001 — identifying the workspace is best-effort; the connection event itself must still be logged
-            pass
         log.info(
             "슬랙 소켓 %s : 워크스페이스=%s 봇=%s 프로필=%s",
             "재연결" if reconnect else "연결",

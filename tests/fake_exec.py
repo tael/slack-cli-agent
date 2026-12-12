@@ -9,6 +9,7 @@ fake's body file with /bin/bash, so pid and signal handling belong to the body.
 from __future__ import annotations
 
 import atexit
+import functools
 import shutil
 import subprocess
 import tempfile
@@ -19,24 +20,20 @@ BODY_SUFFIX = ".fakebody"
 # Only bash parameter expansion: tests may narrow PATH.
 _LAUNCHER = f'#!/bin/bash\nexec /bin/bash "$0{BODY_SUFFIX}" "$@"\n'
 
-_launcher: Path | None = None
 
-
+@functools.cache
 def _shared_launcher() -> Path:
-    global _launcher
-    if _launcher is None:
-        directory = Path(tempfile.mkdtemp(prefix="fake-exec-"))
-        atexit.register(shutil.rmtree, directory, True)
-        path = directory / "launcher"
-        path.write_text(_LAUNCHER, encoding="utf-8")
-        path.chmod(0o755)
-        Path(f"{path}{BODY_SUFFIX}").write_text("exit 0\n", encoding="utf-8")
-        subprocess.run([str(path)], check=True, timeout=30)
-        # Read-only so a test writing through a fake's symlink fails instead of
-        # rewriting every fake in this worker.
-        path.chmod(0o555)
-        _launcher = path
-    return _launcher
+    directory = Path(tempfile.mkdtemp(prefix="fake-exec-"))
+    atexit.register(shutil.rmtree, directory, True)
+    path = directory / "launcher"
+    path.write_text(_LAUNCHER, encoding="utf-8")
+    path.chmod(0o755)
+    Path(f"{path}{BODY_SUFFIX}").write_text("exit 0\n", encoding="utf-8")
+    subprocess.run([str(path)], check=True, timeout=30)
+    # Read-only so a test writing through a fake's symlink fails instead of
+    # rewriting every fake in this worker.
+    path.chmod(0o555)
+    return path
 
 
 def write_fake(path: Path, body: str) -> Path:

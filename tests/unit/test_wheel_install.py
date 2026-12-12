@@ -65,7 +65,7 @@ def test_code_root_is_the_package_for_a_wheel_and_the_checkout_for_a_source_inst
 def test_boot_commit_of_a_stamped_install_is_the_stamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     package = _site_package(tmp_path, stamp=COMMIT)
     monkeypatch.setattr(source_state, "package_dir", lambda: package)
-    monkeypatch.setattr(source_state, "_boot_commit", None)
+    monkeypatch.setattr(source_state, "_boot", {})
     assert source_state.record_boot_commit() == COMMIT
     assert source_state.changed_since_boot() is False
     source_state.forget_boot_commit()

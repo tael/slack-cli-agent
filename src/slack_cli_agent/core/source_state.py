@@ -14,7 +14,8 @@ from ..build_stamp import STAMP_FILE
 
 log = logging.getLogger(__name__)
 
-_boot_commit: str | None = None
+# Holds the one boot commit; a dict so the functions below need no global statement.
+_boot: dict[str, str] = {}
 
 
 def _git_dir(root: Path) -> Path | None:
@@ -111,18 +112,16 @@ def code_root(pkg_dir: Path | None = None) -> Path:
 
 def record_boot_commit(root: Path | None = None) -> str:
     """Pins the commit the loaded code came from, for later comparison."""
-    global _boot_commit
-    _boot_commit = head_commit(root) if root is not None else installed_commit()
-    return _boot_commit
+    _boot["commit"] = head_commit(root) if root is not None else installed_commit()
+    return _boot["commit"]
 
 
 def boot_commit() -> str:
-    return _boot_commit or ""
+    return _boot.get("commit", "")
 
 
 def forget_boot_commit() -> None:
-    global _boot_commit
-    _boot_commit = None
+    _boot.clear()
 
 
 def changed_since_boot(root: Path | None = None) -> bool:
@@ -131,7 +130,8 @@ def changed_since_boot(root: Path | None = None) -> bool:
     False unless both commits are known: an unrecorded boot or a tree without
     git must not accuse a deploy that may not have happened.
     """
-    if not _boot_commit:
+    boot = boot_commit()
+    if not boot:
         return False
     current = head_commit(root) if root is not None else installed_commit()
-    return bool(current) and current != _boot_commit
+    return bool(current) and current != boot

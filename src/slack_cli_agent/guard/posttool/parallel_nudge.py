@@ -22,6 +22,7 @@ Never fails the tool call -- every path ends in exit 0.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -287,7 +288,8 @@ def main(argv: list[str]) -> int:
         return 0
     if run == 0 or run % NUDGE_EVERY:
         return 0
-    try:
+    # Recording must not fail the tool call.
+    with contextlib.suppress(Exception):
         trigger = responses[-1].uses[0]
         remember_pending(state_dir, {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -298,8 +300,6 @@ def main(argv: list[str]) -> int:
             "trigger_input": hookkit.summarize_input(trigger.tool_input),
             "message_id": responses[-1].message_id,
         })
-    except Exception:  # noqa: BLE001 - logging must not fail the tool call
-        pass
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",

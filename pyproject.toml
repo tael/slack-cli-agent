@@ -79,8 +79,10 @@ select = [
     "PIE",     # redundant syntax
     "PLC2401", # non-ASCII identifier
     "PLC2403", # non-ASCII import name
+    "PLW0603", # global statement: module state goes in a holder object
     "RET",     # return flow
     "RUF",     # ruff's own
+    "S110",    # silent try-except-pass: suppress() names the intent
     "SIM",     # simplification
     "UP",      # dated syntax
     "W",       # pycodestyle warnings

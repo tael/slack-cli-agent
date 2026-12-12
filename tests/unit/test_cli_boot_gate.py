@@ -110,7 +110,7 @@ class TestWhenCheckPasses:
         """Without the boot commit there is no telling that the tree moved under a
         running process."""
         # A git archive export has no .git, so the real head is empty there.
-        monkeypatch.setattr(source_state, "_boot_commit", None)
+        monkeypatch.setattr(source_state, "_boot", {})
         monkeypatch.setattr(source_state, "head_commit", lambda root: "a" * 40)
         _runs(recording_command(bootable=True), _profile(tmp_path))
 
