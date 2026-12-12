@@ -92,3 +92,24 @@ jobs:
               echo "</details>"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # Not a required check: a macOS runner queue wait must not block a pull request.
+  # It runs the modules the ubuntu unit job skips (plutil, /Users/Shared).
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      UV_PROJECT_ENVIRONMENT: .venv-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: 의존성 설치 (uv.lock 고정)
+        run: uv sync --locked --extra dev --python 3.14
+
+      - name: macOS 전용 시험
+        run: tools/checks.sh test tests/unit/test_register_launchd.py tests/unit/test_cli_init.py tests/unit/test_slack_credentials.py tests/unit/test_profile_lookup.py -n 0

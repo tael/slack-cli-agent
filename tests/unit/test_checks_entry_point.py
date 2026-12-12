@@ -59,6 +59,10 @@ def _run(argv: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.Compl
     return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, check=False, timeout=60)
 
 
+# printf, not echo: dash echo swallows an "-n" argument.
+UV_ARGV_LOGGER = '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "$UV_CALL_LOG"\n'
+
+
 def _direct(tmp_path: Path, name: str, *args: str) -> list[str]:
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(CHECKS), name, *args], cwd=REPO_ROOT, env=_env(bindir, log))
@@ -98,7 +102,7 @@ def test_the_test_subcommand_defaults_to_the_ci_scope_and_accepts_a_narrower_one
 def _test_argv(tmp_path: Path, workers: str | None, *args: str) -> list[str]:
     """The argv checks.sh hands to uv, one element per argument."""
     bindir, log = _recording_uv(tmp_path)
-    (bindir / "uv").write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "$UV_CALL_LOG"\n', encoding="utf-8")
+    (bindir / "uv").write_text(UV_ARGV_LOGGER, encoding="utf-8")
     env = _env(bindir, log)
     env.pop("SCA_PYTEST_WORKERS", None)
     if workers is not None:
@@ -136,7 +140,7 @@ def test_ci_sets_the_worker_count_in_the_unit_job_env() -> None:
 
 def _test_argv_with(tmp_path: Path, env_extra: dict[str, str], *args: str) -> list[str]:
     bindir, log = _recording_uv(tmp_path)
-    (bindir / "uv").write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "$UV_CALL_LOG"\n', encoding="utf-8")
+    (bindir / "uv").write_text(UV_ARGV_LOGGER, encoding="utf-8")
     env = _env(bindir, log)
     env.update(env_extra)
     done = _run([str(CHECKS), "test", *args], cwd=REPO_ROOT, env=env)

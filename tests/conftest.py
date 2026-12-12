@@ -145,3 +145,22 @@ def database(tmp_path: Path):
     db = Database(tmp_path / "state.db")
     db.migrate()
     return db
+
+
+# These modules need plutil or write under /Users/Shared, which exist on macOS only.
+# The ubuntu unit job skips them and the macos job in tests.yml runs them.
+MACOS_ONLY_FILES = (
+    "test_register_launchd.py",
+    "test_cli_init.py",
+    "test_slack_credentials.py",
+    "test_profile_lookup.py",
+)
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if sys.platform == "darwin":
+        return
+    skip = pytest.mark.skip(reason="macOS only: plutil or /Users/Shared is required")
+    for item in items:
+        if item.path.name in MACOS_ONLY_FILES:
+            item.add_marker(skip)
