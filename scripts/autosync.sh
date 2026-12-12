@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Keeps the checkout this script lives in on origin/main, so a merge reaches
+# every bot installed from it without anyone running a deploy.
+#
+#     scripts/autosync.sh            one pass; launchd or a systemd timer runs it every 5 minutes
+#
+# Each pass compares state and acts on the difference, so a pass that missed
+# something is made up by the next one:
+#   1. origin/main moved and its required checks passed -> record the target in
+#      every bot's deploy-target.json, then fast-forward the checkout. The bots'
+#      supervisors restart each bot once it is idle (supervisor_auto_apply).
+#   2. a bot still runs another commit long after the move and no restart is
+#      pending -> write its restart marker, the same one scripts/deploy.sh writes.
+#   3. every bot runs the checkout's commit -> restart each supervisor once for
+#      that commit; a supervisor does not reload its own code.
+#
+# A pinned rollback (scripts/deploy.sh --to writes source "rollback"; a plain
+# deploy.sh run clears it), a dirty or off-main checkout, a commit origin/main
+# lacks, and failed checks stop step 1 and DM the owner once per reason.
+set -uo pipefail
+
+CO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STATE="${AUTOSYNC_STATE_DIR:-$HOME/.local/state/sca-autosync}"
+# Longer than the supervisor's idle wait plus its review deferral, so the marker
+# is the fallback and not the usual path.
+STALE_SEC="${AUTOSYNC_STALE_SEC:-3600}"
+LAUNCHCTL="${LAUNCHCTL:-/bin/launchctl}"
+SYSTEMCTL="${SYSTEMCTL:-systemctl}"
+CHECKS_API="${AUTOSYNC_CHECKS_API:-https://api.github.com/repos/tael/slack-cli-agent}"
+# Without gh the protection settings are unreadable, so the list is fixed here.
+FIXED_CHECKS="lint|unit (3.11)|unit (3.14)"
+ROLES="worker ingress"
+mkdir -p "$STATE"
+
+say() { printf '%s [autosync] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+g() { git -C "$CO" -c core.hooksPath=/dev/null "$@"; }
+
+field() {
+  python3 -c 'import json,sys
+try: print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))
+except Exception: print("")' "$1" "$2"
+}
+
+install_root_of() {
+  local python="$1/venv/bin/python"
+  [ -x "$python" ] || return 1
+  "$python" - <<'PY' 2>/dev/null
+import pathlib
+import slack_cli_agent
+print(pathlib.Path(slack_cli_agent.__file__).resolve().parents[2])
+PY
+}
+
+bots=()
+for dir in "$HOME"/.*/; do
+  dir="${dir%/}"
+  [ -x "$dir/venv/bin/python" ] || continue
+  [ "$(install_root_of "$dir")" = "$CO" ] || continue
+  bots+=("$dir")
+done
+[ "${#bots[@]}" -gt 0 ] || exit 0
+
+name_of() { local n; n="$(basename "$1")"; printf '%s' "${n#.}"; }
+
+notify() {
+  local reason="$1"
+  say "$reason"
+  [ "$(cat "$STATE/last-notice" 2>/dev/null)" = "$reason" ] && return 0
+  printf '%s' "$reason" > "$STATE/last-notice"
+  "${bots[0]}/venv/bin/python" "$CO/tools/notify-owner.py" "$(name_of "${bots[0]}")" \
+    "자동 반영($(hostname -s)) : $reason" >/dev/null 2>&1 || say "소유자 알림 실패"
+}
+
+# Prints success, pending or failed for the required checks of a commit.
+checks_of() {
+  local commit="$1"
+  if [ -n "${AUTOSYNC_CHECKS_CMD:-}" ]; then
+    $AUTOSYNC_CHECKS_CMD "$commit"
+    return
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    local out
+    out="$(cd "$CO" && bash tools/require_checks.sh "$commit" 2>&1)" && { echo success; return; }
+    case "$out" in *pending*) echo pending ;; *) echo failed ;; esac
+    return
+  fi
+  curl -fsS "$CHECKS_API/commits/$commit/check-runs?per_page=100" 2>/dev/null | python3 -c '
+import json, sys
+required = sys.argv[1].split("|")
+try:
+    runs = json.load(sys.stdin)["check_runs"]
+except Exception:
+    print("pending"); sys.exit()
+latest = {}
+for r in runs:
+    if r["name"] in required and (r["name"] not in latest or r["started_at"] > latest[r["name"]]["started_at"]):
+        latest[r["name"]] = r
+verdicts = [(latest.get(n) or {}).get("conclusion") for n in required]
+print("success" if all(v == "success" for v in verdicts)
+      else "pending" if any(v is None for v in verdicts) else "failed")' "$FIXED_CHECKS"
+}
+
+move_checkout() {
+  local head want
+  g fetch --quiet origin main || { say "origin 조회 실패. 다음 회차에 다시 본다"; return 0; }
+  head="$(g rev-parse HEAD)"; want="$(g rev-parse origin/main)"
+  [ "$head" != "$want" ] || return 0
+  local dir
+  for dir in "${bots[@]}"; do
+    if [ "$(field "$dir/deploy-target.json" source)" = "rollback" ]; then
+      notify "롤백 고정 중이라 ${want:0:7} 을 반영하지 않는다 ($(name_of "$dir")). 해제는 scripts/deploy.sh"
+      return 0
+    fi
+  done
+  [ "$(g rev-parse --abbrev-ref HEAD)" = "main" ] \
+    || { notify "운영 체크아웃이 main 이 아니라 반영하지 않는다 : $CO"; return 1; }
+  [ -z "$(g status --porcelain --untracked-files=no)" ] \
+    || { notify "운영 체크아웃에 커밋하지 않은 변경이 있어 반영하지 않는다 : $CO"; return 1; }
+  g merge-base --is-ancestor HEAD "$want" \
+    || { notify "운영 체크아웃에 origin/main 에 없는 커밋이 있어 반영하지 않는다 : $(g log --format=%h HEAD --not "$want" | tr '\n' ' ')"; return 1; }
+  case "$(checks_of "$want")" in
+    success) ;;
+    pending) say "${want:0:7} 필수 체크 진행 중. 다음 회차에 다시 본다"; return 0 ;;
+    *) notify "${want:0:7} 필수 체크가 통과하지 않아 반영하지 않는다"; return 1 ;;
+  esac
+  # The record comes first: the supervisor compares the restart it makes with it.
+  for dir in "${bots[@]}"; do
+    printf '{"head": "%s", "source": "origin/main"}\n' "$want" > "$dir/deploy-target.json"
+  done
+  g merge --ff-only --quiet "$want" || { notify "fast-forward 실패 : ${head:0:7} -> ${want:0:7}"; return 1; }
+  g branch --unset-upstream main >/dev/null 2>&1 || true
+  date +%s > "$STATE/moved-at"
+  say "${head:0:7} -> ${want:0:7}"
+  if [ -d "$CO/.venv" ]; then
+    (cd "$CO" && "$(command -v uv || echo "$HOME/.local/bin/uv")" sync --frozen --extra dev >/dev/null 2>&1) \
+      || say "uv sync 실패"
+  fi
+  rm -f "$STATE/last-notice"
+}
+
+marker_pending() { [ -e "$1/apply-request" ] || [ -e "$1/apply-running" ]; }
+
+restart_supervisor() {
+  if [ "$(uname)" = "Darwin" ]; then
+    "$LAUNCHCTL" kickstart -k "gui/$(id -u)/local.$1.supervisor" >/dev/null 2>&1
+  else
+    "$SYSTEMCTL" restart "local.$1.supervise.service" >/dev/null 2>&1
+  fi
+}
+
+move_checkout
+status=$?
+
+head="$(g rev-parse HEAD)"
+[ -f "$STATE/moved-at" ] || date +%s > "$STATE/moved-at"
+moved_at="$(cat "$STATE/moved-at")"
+late=""
+for dir in "${bots[@]}"; do
+  behind=""
+  for role in $ROLES; do
+    [ "$(field "$dir/$role.boot.json" head)" = "$head" ] || behind=1
+  done
+  [ -n "$behind" ] || continue
+  late="$late $(name_of "$dir")"
+  if ! marker_pending "$dir" && [ $(( $(date +%s) - moved_at )) -ge "$STALE_SEC" ]; then
+    printf '%s\n%s\n%s\n' "$(date +%s)" "unknown" "scripts/autosync.sh : ${head:0:7} 반영" > "$dir/apply-request"
+    say "$(name_of "$dir") 가 ${head:0:7} 로 뜨지 않아 재기동 마커를 썼다"
+  fi
+done
+
+if [ -z "$late" ]; then
+  for dir in "${bots[@]}"; do
+    marker_pending "$dir" && continue
+    name="$(name_of "$dir")"
+    [ "$(cat "$STATE/supervisor-$name" 2>/dev/null)" = "$head" ] && continue
+    restart_supervisor "$name" || say "$name 감독 재기동 실패"
+    echo "$head" > "$STATE/supervisor-$name"
+    say "$name 감독을 ${head:0:7} 로 재기동했다"
+  done
+fi
+exit "$status"

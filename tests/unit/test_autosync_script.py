@@ -1,0 +1,138 @@
+"""scripts/autosync.sh on throwaway clones: it moves the checkout to origin/main
+once the checks passed, records the target for every bot installed from it,
+falls back to a restart marker for a bot left behind, and leaves the checkout
+alone when a rollback is pinned or it holds a commit origin/main lacks."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "autosync.sh"
+
+
+def _git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, check=True)
+    return done.stdout.strip()
+
+
+def _setup(tmp_path: Path) -> tuple[Path, Path, str, str]:
+    """An ops clone one commit behind origin/main, and a bot installed from it."""
+    (tmp_path / ".gitconfig").write_text(
+        "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n", encoding="utf-8"
+    )
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, timeout=60)
+    dev = tmp_path / "dev"
+    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, timeout=60)
+    (dev / "scripts").mkdir()
+    (dev / "scripts" / "autosync.sh").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    _git(dev, "add", ".")
+    _git(dev, "commit", "-q", "-m", "c1")
+    _git(dev, "push", "-q", "origin", "HEAD:main")
+    old = _git(dev, "rev-parse", "HEAD")
+    ops = tmp_path / "ops"
+    subprocess.run(["git", "clone", "-q", str(origin), str(ops)], check=True, timeout=60)
+    (dev / "next.txt").write_text("y", encoding="utf-8")
+    _git(dev, "add", ".")
+    _git(dev, "commit", "-q", "-m", "c2")
+    _git(dev, "push", "-q", "origin", "HEAD:main")
+    new = _git(dev, "rev-parse", "HEAD")
+    bot = tmp_path / ".bot"
+    (bot / "venv" / "bin").mkdir(parents=True)
+    python = bot / "venv" / "bin" / "python"
+    python.write_text(f"#!/bin/sh\ncat >/dev/null\necho {ops}\n", encoding="utf-8")
+    python.chmod(0o755)
+    return ops, bot, old, new
+
+
+def _run(
+    tmp_path: Path, ops: Path, checks: str = "success", stale_sec: str = "3600"
+) -> subprocess.CompletedProcess[str]:
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": "/usr/bin:/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "AUTOSYNC_CHECKS_CMD": f"printf {checks}",
+        "AUTOSYNC_STALE_SEC": stale_sec,
+        "LAUNCHCTL": "true",
+        "SYSTEMCTL": "true",
+    }
+    return subprocess.run(
+        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
+    )
+
+
+def _boot(bot: Path, head: str) -> None:
+    for role in ("worker", "ingress"):
+        (bot / f"{role}.boot.json").write_text(json.dumps({"head": head}), encoding="utf-8")
+
+
+def test_moves_to_origin_main_and_records_the_target(tmp_path: Path) -> None:
+    ops, bot, old, new = _setup(tmp_path)
+    _boot(bot, old)
+
+    done = _run(tmp_path, ops)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _git(ops, "rev-parse", "HEAD") == new
+    assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8")) == {
+        "head": new,
+        "source": "origin/main",
+    }
+    assert not (bot / "apply-request").exists()
+
+
+def test_waits_while_the_checks_are_pending(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+
+    _run(tmp_path, ops, checks="pending")
+
+    assert _git(ops, "rev-parse", "HEAD") == old
+    assert not (bot / "deploy-target.json").exists()
+
+
+def test_a_bot_left_behind_gets_a_restart_marker(tmp_path: Path) -> None:
+    ops, bot, old, new = _setup(tmp_path)
+    _boot(bot, old)
+
+    _run(tmp_path, ops, stale_sec="0")
+
+    assert new[:7] in (bot / "apply-request").read_text(encoding="utf-8")
+
+
+def test_restarts_the_supervisor_once_every_bot_runs_the_commit(tmp_path: Path) -> None:
+    ops, bot, _, new = _setup(tmp_path)
+    _boot(bot, new)
+
+    first = _run(tmp_path, ops)
+    second = _run(tmp_path, ops)
+
+    assert "감독을" in first.stdout
+    assert "감독을" not in second.stdout
+    assert (tmp_path / ".local" / "state" / "sca-autosync" / "supervisor-bot").read_text().strip() == new
+
+
+def test_a_pinned_rollback_keeps_the_checkout(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    (bot / "deploy-target.json").write_text(json.dumps({"head": old, "source": "rollback"}), encoding="utf-8")
+
+    done = _run(tmp_path, ops)
+
+    assert _git(ops, "rev-parse", "HEAD") == old
+    assert "롤백 고정" in done.stdout
+
+
+def test_a_commit_origin_main_lacks_stops_the_sync(tmp_path: Path) -> None:
+    ops, _, _, _ = _setup(tmp_path)
+    (ops / "local.txt").write_text("x", encoding="utf-8")
+    _git(ops, "add", ".")
+    _git(ops, "commit", "-q", "-m", "ops only")
+    stray = _git(ops, "rev-parse", "HEAD")
+
+    done = _run(tmp_path, ops)
+
+    assert done.returncode != 0
+    assert _git(ops, "rev-parse", "HEAD") == stray
+    assert stray[:7] in done.stdout

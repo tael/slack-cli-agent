@@ -24,16 +24,19 @@
 
 ## 2. 배포
 
-- 배포는 scripts/deploy.sh 한 경로로만 한다. 손으로 체리픽하지 않는다.
+- 2026-12-13 부터 머지가 곧 배포다. 각 호스트의 운영 체크아웃에 있는 scripts/autosync.sh 를 launchd(맥, local.sca-autosync)와 systemd 타이머(서버, sca-autosync.timer)가 5분마다 돌린다. 등록은 그 체크아웃에서 tools/register-autosync.sh.
+- autosync 한 회차: origin/main 이 옮겨졌고 필수 체크가 success 면 봇마다 deploy-target.json 을 쓰고 운영 체크아웃을 fast-forward 한다. 봇 재기동은 감독의 설치본 갱신 재기동이 유휴 때 한다. 옮긴 뒤 STALE_SEC(기본 3600초)이 지나도 옛 커밋으로 떠 있는 봇은 apply-request 를 쓴다. 모든 봇이 새 커밋으로 뜨면 감독을 커밋당 한 번 재기동한다. 로그는 맥 ~/Library/Logs/sca-autosync.log, 서버 journalctl -u sca-autosync.
+- autosync 는 롤백 고정(deploy-target.json 의 source 가 rollback), main 이 아니거나 커밋하지 않은 변경이 있는 체크아웃, origin/main 에 없는 커밋, 실패한 필수 체크에서 멈추고 소유자에게 이유마다 한 번 DM 한다.
+- 손으로 배포하는 경로는 롤백과 즉시 반영용으로 scripts/deploy.sh 가 남는다. 손으로 체리픽하지 않는다.
 - 배포 절차(deploy.sh 의 6단계): 대상 커밋 확인 → 트렁크 확인(대상이 origin/main 의 조상) → 필수 체크 확인(tools/require_checks.sh, 대상 커밋의 필수 체크가 전부 success) → 운영 체크아웃(~/Jobs/slack-cli-agent-ops) 이동(원격 브랜치·태그에 없는 운영 커밋이 있으면 멈춤, 아니면 로컬 main 을 대상으로 옮기고 core.hooksPath 를 .beads/hooks 로 둠, 옛 운영 브랜치 삭제)과 uv sync → 재기동 요청(설치본이 운영 체크아웃이고 감독이 launchd 에 있는 봇 전부에 deploy-target.json 기록, 감독 kickstart, apply-request 마커) → 기동 확인(그 봇 전부의 worker·ingress). ~/.config/slack-cli-agent/deploy-remotes 에 적힌 원격 체크아웃(한 줄에 `<원격 셸 명령 접두어> | <체크아웃 경로> | <봇 디렉터리...>`)도 같은 단계를 scripts/deploy-remote.sh 로 밟는다. 원격 검사는 운영 체크아웃 이동 전에 돌아서, 원격이 거부되면 어느 호스트도 옮기지 않는다. 스크립트는 푸시하지 않는다. main 은 PR 머지로 이미 origin 에 있다.
 - 필수 체크가 success 가 아니면 운영 체크아웃을 옮기기 전에 멈춘다. 운영 트리에서 시험을 다시 돌리지 않는다. 롤백(--to)은 트렁크·필수 체크 확인을 건너뛴다.
 - 배포 성공 판정은 worker 와 ingress 둘 다 PID 가 바뀌고 각자의 boot.json head 가 대상 커밋과 일치할 때만이다. 재기동 메시지의 "적용 커밋"만 보고 성공이라 하지 않는다.
-- 롤백은 deploy.sh --to <커밋> 한 줄로 끝나야 한다. 2026-12-09 기준 롤백 지점은 2187da80.
+- 롤백은 deploy.sh --to <커밋> 한 줄로 끝나야 한다. 롤백은 autosync 를 멈춰 두고, 인자 없는 deploy.sh 가 고정을 푼다. 2026-12-09 기준 롤백 지점은 2187da80.
 - 운영 체크아웃이 main 이라 감독의 설치본 갱신 재기동(supervisor_auto_apply)이 동작한다. 배포 뒤 감독이 있는 봇은 유휴 때 스스로 재기동한다. 4단계에서 HEAD 가 옮겨진 뒤 5단계 감독 kickstart 전에 감독이 먼저 재기동을 요청할 수 있고, 그러면 재기동이 두 번 일어난다. 6단계가 최종 기동 커밋을 확인한다.
 
 ## 3. 재기동
 
-- 재기동 마커(apply-request)는 지금 운영 트리를 다시 띄울 뿐 코드를 바꾸지 않는다. 코드를 바꾸는 경로는 deploy.sh 하나다. 머지한 변경을 운영에 넣으려고 마커만 쓰면 옛 코드가 다시 뜬다.
+- 재기동 마커(apply-request)는 지금 운영 트리를 다시 띄울 뿐 코드를 바꾸지 않는다. 코드를 바꾸는 경로는 autosync 와 deploy.sh 다. 머지한 변경을 운영에 넣으려고 마커만 쓰면 옛 코드가 다시 뜬다.
 - 재기동 결과는 PID 교체 + 기동 커밋(boot.json head) + 운영 HEAD 로 확인한다.
 - 감독은 뜬 커밋이 deploy-target.json 의 커밋과 다르면 재기동 보고에 경고 줄을 붙인다. 설정 dev_checkout_dir 가 있으면 그 체크아웃의 main(못 읽으면 origin/main)과도 비교한다. 비어 있으면 이 비교는 하지 않는다.
 - 재기동 실패는 자동 재시도한다. 지수 백오프, 상한 횟수, 원인이 사라지면 자동 kickstart. 재시도하지 않고 알림만 하고 끝내는 것은 금지.

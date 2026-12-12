@@ -95,13 +95,13 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 
 ## 배포
 
-- 운영 절차는 `docs/OPERATIONS.md` 를 따른다. 배포는 `scripts/deploy.sh` 로만 한다
-- main 이 트렁크다. 모든 커밋은 PR 머지로 main 에 모이고, 운영 체크아웃(봇 가상환경이 editable 로 가리키는 트리)은 main 에서만 받는다. 코드를 넣는 경로는 `scripts/deploy.sh` 하나다. 배포는 머지 뒤에만 돈다. 스크립트는 푸시하지 않는다
+- 운영 절차는 `docs/OPERATIONS.md` 를 따른다. 2026-12-13 부터 머지가 곧 배포다 — 호스트마다 `scripts/autosync.sh` 가 5분마다 운영 체크아웃을 필수 체크를 통과한 `origin/main` 으로 옮기고, 감독이 유휴 때 봇을 재기동한다. `scripts/deploy.sh` 는 롤백과 즉시 반영용으로 남는다
+- main 이 트렁크다. 모든 커밋은 PR 머지로 main 에 모이고, 운영 체크아웃(봇 가상환경이 editable 로 가리키는 트리)은 main 에서만 받는다. 코드를 넣는 경로는 `scripts/autosync.sh` 와 `scripts/deploy.sh` 다. 배포는 머지 뒤에만 돈다. 스크립트는 푸시하지 않는다
 - 인자 없는 `scripts/deploy.sh` 는 개발 체크아웃 main 의 HEAD 를 배포한다. 개발 트리가 main 이 아니면 중단하고, 대상이 `origin/main` 의 조상이 아니면 배포를 거부한다
 - 운영 체크아웃은 upstream 없는 로컬 `main` 에 두고 `.beads/hooks` 를 건다. 그래서 운영에서 직접 커밋하면 pre-commit 이 거부한다. 2026-12-12 까지 운영 `deploy` 브랜치에 직접 커밋한 5건이 main 에 없었고, 그중 2건은 배포의 reset 이 말없이 지웠다. 스크립트는 원격 브랜치·태그 어디에도 없는 운영 커밋이 있으면 옮기지 않고 멈춘다
 - 운영 체크아웃이 main 이라 감독의 설치본 갱신 재기동이 켜진다. deploy.sh 는 설치본이 운영 체크아웃인 봇 전부(launchd 감독이 있는 것)를 재기동하고 기동 커밋을 확인한다. 다른 호스트의 봇(서버의 레이·아스카)은 `~/.config/slack-cli-agent/deploy-remotes` 에 적어 두면 같은 단계로 함께 배포한다(`scripts/deploy-remote.sh`)
 - 운영 체크아웃을 손으로 체리픽하거나 `git reset` 하지 않는다. 내용은 같고 해시만 다른 커밋이 생기고, 재기동 확인은 그 트리와 그 트리로 뜬 프로세스를 맞춰 봐서 아무도 갱신하지 않은 트리도 일치로 나온다
-- 롤백은 `scripts/deploy.sh --to <sha>`. 되돌릴 지점은 `deploy-rollback-*` 태그로 남긴다. 롤백 대상은 태그나 운영 체크아웃에서 해석하므로 트렁크 조건을 적용하지 않는다
+- 롤백은 `scripts/deploy.sh --to <sha>`. 롤백하면 autosync 가 멈추고(source rollback), 인자 없는 `scripts/deploy.sh` 가 다시 푼다. 되돌릴 지점은 `deploy-rollback-*` 태그로 남긴다. 롤백 대상은 태그나 운영 체크아웃에서 해석하므로 트렁크 조건을 적용하지 않는다
 - 배포 전 판정은 `tools/require_checks.sh <커밋>` 이다. main 보호 설정의 필수 체크 목록을 읽어 그 커밋의 check-run 결과가 전부 success 인지 본다. 운영 트리에서 전체 시험을 다시 돌리지 않는다 — CI 가 본 트리와 같은 커밋이고, 운영 트리를 옮긴 뒤 실패해 되돌리는 경로보다 옮기기 전에 막는 쪽이 짧다. 롤백(`--to`)은 이 판정을 건너뛴다 — 이미 운영에 떠 있던 커밋이고 옛 커밋은 check-run 이 남아 있지 않다
 - 기동 뒤 `<role>.boot.json` 의 커밋이 대상과 다르면 실패로 끝난다
 - 배포 대상은 `~/<상태 디렉터리>/deploy-target.json` 에 남는다. 감독은 그 커밋과 실제로 뜬 커밋이 다르면 재기동 보고에 경고 줄을 붙인다.
