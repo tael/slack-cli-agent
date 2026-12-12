@@ -113,6 +113,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 사용자 대면 문자열, 로그, 예외 메시지는 한국어로 쓴다
 - 긴 설계 근거는 `docs/` 에 둔다
 - 새 동작은 실패하는 시험을 먼저 만들고 실제로 실패하는 것을 확인한 뒤 구현한다. 구현 뒤 판정을 되돌려 시험이 실패하는지 다시 잰다
+- 함수 복잡도(McCabe)는 15 이하. `tools/check_complexity.py` 와 `tests/unit/test_complexity_ratchet.py` 가 `src/`, `tests/`, `tools/` 전체를 잰다. 이미 넘는 함수는 `tools/complexity_baseline.json` 에 현재 값으로 있고 늘면 실패, 줄면 `python3 tools/check_complexity.py --update` 로 기준선을 낮춰야 통과한다. `--update` 는 항목을 더하거나 올리지 않는다
 
 ## 명령
 

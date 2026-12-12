@@ -1,0 +1,17 @@
+{
+  "src/slack_cli_agent/engine/codex.py::_parse_jsonl": 20,
+  "src/slack_cli_agent/guard/hookkit.py::_scan": 26,
+  "src/slack_cli_agent/guard/plan_start.py::run": 17,
+  "src/slack_cli_agent/guard/pretool/scan_guard.py::check_segment": 21,
+  "src/slack_cli_agent/guard/pretool/scan_guard.py::rewrite_find": 22,
+  "src/slack_cli_agent/observability/slow_report.py::_format_detail": 16,
+  "src/slack_cli_agent/reliability/catchup.py::_scan": 25,
+  "src/slack_cli_agent/render/splitter.py::fit_chunk": 17,
+  "src/slack_cli_agent/slack/publisher.py::post_receipt": 20,
+  "src/slack_cli_agent/web/api.py::_dispatch": 22,
+  "src/slack_cli_agent/web/server.py::_make_handler_class": 28,
+  "tests/unit/test_pipeline.py::build_pipeline": 28,
+  "tools/check_identifiers.py::_names": 16,
+  "tools/orchestration_replay.py::parse_session": 17,
+  "tools/slack-app.py::main": 23
+}
