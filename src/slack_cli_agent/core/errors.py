@@ -20,11 +20,6 @@ class EngineError(AgentError):
     pass
 
 
-class UsageLimitError(EngineError):
-    # Signals the fallback-engine switch, not just a generic engine failure.
-    pass
-
-
 class SlackError(AgentError):
     pass
 

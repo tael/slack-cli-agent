@@ -99,21 +99,6 @@ def steps_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
     return str(raw).strip() not in ("", "0")
 
 
-def skills_list(env: dict[str, str] | os._Environ[str] | None = None) -> list[dict[str, str]]:
-    """``[{name, description}]`` from SCA_PLAN_SKILLS; empty when absent or invalid."""
-    raw = (env if env is not None else os.environ).get(SKILLS_ENV, "")
-    try:
-        value = json.loads(raw) if str(raw).strip() else []
-    except ValueError:
-        return []
-    found = []
-    for item in value if isinstance(value, list) else []:
-        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
-            desc = str(item.get("description") or "")
-            found.append({"name": item["name"].strip(), "description": " ".join(desc.split())[:SKILL_DESC_CHARS]})
-    return found[:SKILLS_MAX]
-
-
 def _frontmatter(text: str) -> dict[str, str]:
     if not text.startswith("---"):
         return {}
@@ -222,15 +207,6 @@ def any_approved(ledger: dict[str, Any]) -> bool:
     return ledger.get("status") == "active" and any(
         isinstance(s, dict) and s.get("approved") for s in ledger.get("steps") or []
     )
-
-
-def progress_label(ledger: dict[str, Any]) -> str:
-    """"2/5 <step title>" for the running step, else ""."""
-    steps = [s for s in ledger.get("steps") or [] if isinstance(s, dict)]
-    for step in steps:
-        if step.get("status") == RUNNING:
-            return f"{step.get('n')}/{len(steps)} {step.get('do', '')}"[:120]
-    return ""
 
 
 def render(ledger: dict[str, Any]) -> str:
@@ -672,10 +648,6 @@ def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -
     lowered = text.lower()
     found = DIRECT_BROWSER_USE.search(lowered) or CDP_CONTEXT.search(lowered)
     return _window(lowered, found.start(), found.end()) if found else None
-
-
-def _direct_browser(tool: str, tool_input: dict[str, Any], command: str) -> bool:
-    return _direct_browser_match(tool, tool_input, command) is not None
 
 
 def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:

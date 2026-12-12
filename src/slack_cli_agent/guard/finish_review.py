@@ -918,10 +918,6 @@ def heuristic_claim_verifier(answer: str, evidence: str) -> list[str]:
     return findings[:3]
 
 
-def _tool_result_text(turn: Turn) -> str:
-    return "\n".join(call.result for call in turn.tool_calls if call.result)
-
-
 def pick_evidence(answer: str, results: Sequence[str], *, limit: int = VERIFY_EVIDENCE_CHARS) -> str:
     """Tool results that fit under `limit`, preferring ones that share
     identifiers with the answer.
