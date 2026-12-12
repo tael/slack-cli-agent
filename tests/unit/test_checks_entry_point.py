@@ -277,9 +277,9 @@ def _job_block(name: str) -> str:
     return match.group(1)
 
 
-def test_lint_runs_on_linux_and_tests_stay_on_macos() -> None:
+def test_lint_and_unit_run_on_linux() -> None:
     assert re.search(r"runs-on: ubuntu-latest", _job_block("lint"))
-    assert re.search(r"runs-on: macos-latest", _job_block("unit"))
+    assert re.search(r"runs-on: ubuntu-latest", _job_block("unit"))
 
 
 def test_no_job_waits_on_another_because_a_skipped_job_satisfies_a_required_check() -> None:
