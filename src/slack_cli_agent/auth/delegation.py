@@ -25,6 +25,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..storage.atomic_file import write_text_atomic
+
 log = logging.getLogger(__name__)
 
 #: How long one handed-over message stays valid. The writer stamps `expires`
@@ -220,9 +222,7 @@ class DelegationRecorder:
                     "created": now,
                     "expires": now + TTL_SEC,
                 })
-            tmp = self._path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self._path)
+            write_text_atomic(self._path, json.dumps(rows, ensure_ascii=False, indent=1), mode=0o666)
         return len(message_ts)
 
     def _load(self) -> list[Mapping[str, Any]]:

@@ -50,6 +50,8 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard import hookkit
 
+from slack_cli_agent.storage.atomic_file import write_text_atomic
+
 HOOK_SCRIPT = Path(__file__).resolve()
 #: The approval gate's name in guard replies and the guard log.
 NAME = "plan_steps"
@@ -139,9 +141,7 @@ def ledger_path(transcript_path: str) -> Path:
 
 def _write(path: Path, ledger: dict[str, Any]) -> None:
     ledger["updated_at"] = time.time()
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    write_text_atomic(path, json.dumps(ledger, ensure_ascii=False, indent=1), mode=0o666, parents=False)
 
 
 def read(path: Path, now: float | None = None) -> dict[str, Any] | None:

@@ -7,9 +7,9 @@ so a concurrent reader never sees a half-written file.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
 from .proposal import LearningProposal
 
 STAMP_TEMPLATE = "<!-- learn:{day} -->"
@@ -17,10 +17,7 @@ SECTION_HEADING = "## 대화에서 배운 것"
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    write_text_atomic(path, text, mode=0o666)
 
 
 class LearningApplier:

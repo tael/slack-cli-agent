@@ -5,17 +5,25 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import os
-import tempfile
+import secrets
 from collections.abc import Iterator
 from pathlib import Path
 
 
-def write_text_atomic(path: Path, text: str, *, encoding: str = "utf-8") -> None:
+def write_text_atomic(
+    path: Path, text: str, *, encoding: str = "utf-8", mode: int = 0o600, parents: bool = True,
+) -> None:
     """Writes beside the target and renames over it, so a reader sees the old
-    file or the new one and never a partial write."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    file or the new one and never a partial write.
+
+    The staging file is created with `mode` and the umask applies, so 0o666
+    gives what Path.write_text gives. With `parents=False` a missing directory
+    raises instead of being created."""
+    if parents:
+        path.parent.mkdir(parents=True, exist_ok=True)
     # A fixed staging name lets two writers interleave into one temp file.
-    fd, staging = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    staging = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     try:
         with os.fdopen(fd, "w", encoding=encoding) as handle:
             handle.write(text)

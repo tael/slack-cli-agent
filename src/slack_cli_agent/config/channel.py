@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -15,6 +14,7 @@ from typing import Any, Protocol
 
 from ..core.channel_kind import is_direct_message_channel
 from ..core.errors import ConfigError
+from ..storage.atomic_file import write_text_atomic
 
 log = logging.getLogger(__name__)
 
@@ -448,11 +448,7 @@ class ChannelRegistry:
         be noticed.
         """
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = self._path.with_name(self._path.name + ".tmp")
-        tmp_path.write_text(
-            json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        os.replace(tmp_path, self._path)
+        write_text_atomic(self._path, json.dumps(raw, ensure_ascii=False, indent=2), mode=0o666)
         self._configs = {
             cid: ChannelConfig.from_dict(cid, data)
             for cid, data in raw.items()

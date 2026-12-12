@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..storage.atomic_file import write_text_atomic
 from .timezones import KST
 
 log = logging.getLogger(__name__)
@@ -109,8 +110,6 @@ class UnregisteredNoticeLog:
     def _save(self, data: dict[str, Any]) -> None:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(self._path.suffix + ".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self._path)
+            write_text_atomic(self._path, json.dumps(data, ensure_ascii=False), mode=0o666)
         except OSError as exc:
             log.warning("미등록 채널 기록을 남기지 못했다 : %s", exc)

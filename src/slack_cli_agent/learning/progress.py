@@ -8,13 +8,13 @@ ones.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
 from .decoder import ChannelAnalysisResult
 
 # Without a ceiling a permanently broken channel keeps the day incomplete.
@@ -342,7 +342,5 @@ class ProgressStore:
     def save(self, progress: DayProgress) -> Path:
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._path(progress.day)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(progress.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        write_text_atomic(path, json.dumps(progress.to_dict(), ensure_ascii=False, indent=2), mode=0o666)
         return path

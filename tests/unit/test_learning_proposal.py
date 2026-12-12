@@ -93,7 +93,7 @@ class TestProposalStore:
         path = store.save(proposal)
         assert path == tmp_path / "2026-09-14.json"
         assert json.loads(path.read_text(encoding="utf-8")) == make_data()
-        assert not (tmp_path / "2026-09-14.json.tmp").exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["2026-09-14.json"]
 
     def test_after_save_it_is_read_as_is_via_latest(self, tmp_path: Path) -> None:
         store = ProposalStore(tmp_path)

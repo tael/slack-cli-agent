@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 from datetime import datetime
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
 from .timezones import KST
 
 log = logging.getLogger(__name__)
@@ -114,9 +114,9 @@ class ThreadLedger:
             else:
                 entries.append(entry)
             entries = entries[-self._max_entries :]
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), encoding="utf-8")
-            os.replace(tmp, path)
+            write_text_atomic(
+                path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), mode=0o666,
+            )
         except (OSError, ValueError) as exc:
             log.warning("작업 장부 기록 실패 : %s", exc)
 

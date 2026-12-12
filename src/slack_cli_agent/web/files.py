@@ -5,8 +5,9 @@ Names come from the browser -- every name pointing outside root is rejected.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
+
+from ..storage.atomic_file import write_text_atomic
 
 
 class PathEscapeError(Exception):
@@ -35,9 +36,7 @@ class FileEditor:
             raise ValueError(f"빈 내용은 저장할 수 없다: {name}")
         self._root.mkdir(parents=True, exist_ok=True)
         path = self._resolve(name)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        write_text_atomic(path, text, mode=0o666)
 
     def _resolve(self, name: str) -> Path:
         if "/" in name or "\\" in name or name in {"", ".", ".."}:

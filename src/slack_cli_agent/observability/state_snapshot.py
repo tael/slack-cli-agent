@@ -12,6 +12,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..storage.atomic_file import write_text_atomic
+
 log = logging.getLogger(__name__)
 
 RECENT_WINDOW_SEC = 180.0
@@ -102,8 +104,6 @@ class StateSnapshotWriter:
     def write(self) -> None:
         try:
             snapshot = self._builder.build()
-            tmp = self._path.with_name(self._path.name + ".tmp")
-            tmp.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self._path)
+            write_text_atomic(self._path, json.dumps(snapshot, ensure_ascii=False), mode=0o666, parents=False)
         except Exception:
             log.exception("상태 스냅샷 기록 실패")

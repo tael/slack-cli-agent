@@ -170,6 +170,7 @@ class TestStateSnapshotWriter:
         path = tmp_path / "no-such-dir" / "state.json"
         writer = StateSnapshotWriter(path, StateSnapshotBuilder(source))
         writer.write()
+        assert not path.parent.exists()
 
 
 class TestDistinguishesUnmeasurableFromZero:

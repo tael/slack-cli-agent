@@ -18,6 +18,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
+from ..storage.atomic_file import write_text_atomic
+
 log = logging.getLogger(__name__)
 
 ACK_LIMIT = 300
@@ -288,6 +290,4 @@ class IntakeAck:
             self.outcome = AckOutcome(posted=False, reason=reason)
         if path is not None:
             target = ack_record_path(path)
-            tmp = target.with_name(target.name + ".tmp")
-            tmp.write_text(json.dumps(self.outcome.record(), ensure_ascii=False), encoding="utf-8")
-            tmp.replace(target)
+            write_text_atomic(target, json.dumps(self.outcome.record(), ensure_ascii=False), mode=0o666, parents=False)

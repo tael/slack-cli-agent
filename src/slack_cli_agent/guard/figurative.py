@@ -37,6 +37,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard
 from slack_cli_agent.prompt.code_terms import replace_code_terms
 from slack_cli_agent.prompt.sections import is_silent
+from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 FIGURATIVE_CHECK_SYSTEM = """너는 한국어 교정자다. <reply> 안의 슬랙 답글을 읽고 아래 네 가지에 해당하는 문장만 고친다.
 - 의인화 : 사물, 감정, 신체 상태, 시간, 지표처럼 사람이 아닌 것을 주어로 세워 사람이 하는 동작을 시킨 문장. 예 : \
@@ -299,9 +300,7 @@ def _draft_dir(out: Path) -> Path:
 
 
 def _write_json(path: Path, value: Mapping[str, Any]) -> None:
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    write_text_atomic(path, json.dumps(value, ensure_ascii=False), mode=0o666)
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

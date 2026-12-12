@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ..core.result import Outcome
+from ..storage.atomic_file import write_text_atomic
 from .decoder import ChannelAnalysisResult
 
 _DEFAULT_STALE_AFTER = timedelta(hours=6)
@@ -158,9 +159,7 @@ class ProposalStore:
 
     @staticmethod
     def _write_json(path: Path, payload: Mapping[str, object]) -> None:
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2), mode=0o666)
 
     def acquire_lock(
         self, day: str, *, now: datetime, stale_after: timedelta = _DEFAULT_STALE_AFTER,

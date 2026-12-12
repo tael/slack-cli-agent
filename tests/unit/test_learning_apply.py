@@ -66,7 +66,7 @@ class TestLearningApplier:
     def test_write_replaces_via_a_temp_file(self, tmp_path: Path) -> None:
         applier = LearningApplier(tmp_path, bot_name="봇")
         applier.apply(make_proposal())
-        assert not (tmp_path / "공지.md.tmp").exists()
+        assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
 
 
 class TestLearningReverter:

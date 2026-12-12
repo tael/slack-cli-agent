@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from ..storage.atomic_file import write_text_atomic
+
 log = logging.getLogger(__name__)
 
 _DAY_FORMAT = "%Y-%m-%d"
@@ -146,8 +148,8 @@ class CarryStore:
 
     def _write(self, carry: Mapping[str, Sequence[str]]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_name(self._path.name + ".tmp")
-        tmp.write_text(
-            json.dumps({k: list(v) for k, v in carry.items()}, ensure_ascii=False, indent=2), encoding="utf-8"
+        write_text_atomic(
+            self._path,
+            json.dumps({k: list(v) for k, v in carry.items()}, ensure_ascii=False, indent=2),
+            mode=0o666,
         )
-        os.replace(tmp, self._path)

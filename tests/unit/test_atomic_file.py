@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -59,6 +62,33 @@ class TestWriteTextAtomic:
             t.join()
 
         assert target.read_text(encoding="utf-8") in bodies
+
+
+@pytest.fixture
+def umask_022() -> Iterator[int]:
+    old = os.umask(0o022)
+    try:
+        yield 0o022
+    finally:
+        os.umask(old)
+
+
+class TestWriteTextAtomicMode:
+    def test_default_mode_stays_owner_only(self, tmp_path: Path, umask_022: int) -> None:
+        target = tmp_path / "state.json"
+        write_text_atomic(target, "x")
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+    def test_mode_0o666_follows_the_umask_like_write_text(self, tmp_path: Path, umask_022: int) -> None:
+        target = tmp_path / "state.json"
+        write_text_atomic(target, "x", mode=0o666)
+        assert stat.S_IMODE(target.stat().st_mode) == 0o666 & ~umask_022
+
+    def test_without_parents_a_missing_directory_fails_and_leaves_nothing(self, tmp_path: Path) -> None:
+        target = tmp_path / "missing" / "state.json"
+        with pytest.raises(FileNotFoundError):
+            write_text_atomic(target, "x", parents=False)
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestFileLock:

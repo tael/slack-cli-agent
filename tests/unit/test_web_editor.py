@@ -152,7 +152,7 @@ class TestProfileEditorSave:
         assert src != dst
         assert src.name != path.name
         assert dst == path
-        assert not (tmp_path / "example.json.tmp").exists()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["example.json"]
 
     def test_failure_before_os_replace_leaves_the_source_as_is(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

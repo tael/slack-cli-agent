@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..storage.atomic_file import write_text_atomic
+
 SIM_TEAM_ID = "T0SIM0000"
 
 
@@ -95,9 +97,7 @@ class SimWorkspace:
     def save(self) -> None:
         with self._lock:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._state, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self._path)
+            write_text_atomic(self._path, json.dumps(self._state, ensure_ascii=False, indent=1), mode=0o666)
 
     def _next_ts(self) -> str:
         with self._lock:

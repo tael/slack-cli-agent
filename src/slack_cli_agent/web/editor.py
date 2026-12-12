@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..config.channel import ChannelConfig, ChannelRegistry
 from ..config.profile import Profile, validate_profile_name
 from ..core.errors import ConfigError
+from ..storage.atomic_file import write_text_atomic
 
 
 class ProfileEditor:
@@ -43,9 +43,7 @@ class ProfileEditor:
         if path is None:
             path = self._search_dirs[0] / f"{name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        write_text_atomic(path, json.dumps(dict(data), ensure_ascii=False, indent=2), mode=0o666)
         return []
 
     def _find(self, name: str) -> Path | None:
