@@ -60,121 +60,133 @@ class _MetricsCache:
             self._entries[key] = (time.time(), response)
 
 
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    _router: _ApiRouterLike
+    _assets_dir: Path
+    _cache: _MetricsCache
+    _guard: RequestGuard
+    _token: str
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        self._safely(self._handle_get)
+
+    def do_PUT(self) -> None:
+        self._safely(self._handle_put)
+
+    def _admitted(self) -> bool:
+        refusal = self._guard.check(self.command, self.headers.get("Host"), self.headers.get(TOKEN_HEADER))
+        if refusal is None:
+            return True
+        # The body is left unread, so the connection cannot carry another request.
+        self.close_connection = True
+        self._send_json(refusal)
+        return False
+
+    def _handle_get(self) -> None:
+        if not self._admitted():
+            return
+        parts = urlsplit(self.path)
+        path = parts.path
+        if path in ("", "/"):
+            self._serve_index()
+            return
+        if path.startswith("/api/"):
+            query = dict(parse_qsl(parts.query))
+            self._respond_via_cache(path, query)
+            return
+        self._send_json(ApiResponse(404, {"error": "찾을 수 없다"}))
+
+    def _handle_put(self) -> None:
+        if not self._admitted():
+            return
+        parts = urlsplit(self.path)
+        path = parts.path
+        if not path.startswith("/api/"):
+            self._send_json(ApiResponse(404, {"error": "찾을 수 없다"}))
+            return
+        query = dict(parse_qsl(parts.query))
+        body = self._read_json_body()
+        response = self._router.handle("PUT", path, query, body)
+        self._send_json(response)
+
+    def _respond_via_cache(self, path: str, query: Mapping[str, str]) -> None:
+        cache_key = self._state_cache_key(path, query)
+        if cache_key is not None:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                self._send_json(cached)
+                return
+        response = self._router.handle("GET", path, query, None)
+        if cache_key is not None and response.status == 200:
+            self._cache.put(cache_key, response)
+        self._send_json(response)
+
+    @staticmethod
+    def _state_cache_key(path: str, query: Mapping[str, str]) -> tuple[str, str] | None:
+        prefix = "/api/state/"
+        if not path.startswith(prefix):
+            return None
+        bot = path[len(prefix):]
+        return (bot, query.get("days", ""))
+
+    def _read_json_body(self) -> object | None:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length == 0:
+            return None
+        raw = self.rfile.read(length)
+        try:
+            parsed: object = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return parsed
+
+    def _serve_index(self) -> None:
+        index_path = self._assets_dir / "index.html"
+        if index_path.is_file():
+            content = index_path.read_text(encoding="utf-8").replace(TOKEN_PLACEHOLDER, self._token).encode("utf-8")
+        else:
+            content = _FALLBACK_HTML.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _send_json(self, response: ApiResponse) -> None:
+        body = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
+        self.send_response(response.status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _safely(self, action: Callable[[], None]) -> None:
+        try:
+            action()
+        except Exception as exc:  # noqa: BLE001 - a dead request thread would freeze the whole screen
+            try:
+                self._send_json(ApiResponse(500, {"error": f"{type(exc).__name__}: {exc}"}))
+            except Exception:
+                _LOGGER.exception("500 응답 전송에 실패했다")
+
+
 def _make_handler_class(
     router: _ApiRouterLike, assets_dir: Path, cache: _MetricsCache, token: str
 ) -> type[BaseHTTPRequestHandler]:
-    guard = RequestGuard(token)
-
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, fmt: str, *args: object) -> None:
-            pass
-
-        def do_GET(self) -> None:
-            self._safely(self._handle_get)
-
-        def do_PUT(self) -> None:
-            self._safely(self._handle_put)
-
-        def _admitted(self) -> bool:
-            refusal = guard.check(self.command, self.headers.get("Host"), self.headers.get(TOKEN_HEADER))
-            if refusal is None:
-                return True
-            # The body is left unread, so the connection cannot carry another request.
-            self.close_connection = True
-            self._send_json(refusal)
-            return False
-
-        def _handle_get(self) -> None:
-            if not self._admitted():
-                return
-            parts = urlsplit(self.path)
-            path = parts.path
-            if path in ("", "/"):
-                self._serve_index()
-                return
-            if path.startswith("/api/"):
-                query = dict(parse_qsl(parts.query))
-                self._respond_via_cache(path, query)
-                return
-            self._send_json(ApiResponse(404, {"error": "찾을 수 없다"}))
-
-        def _handle_put(self) -> None:
-            if not self._admitted():
-                return
-            parts = urlsplit(self.path)
-            path = parts.path
-            if not path.startswith("/api/"):
-                self._send_json(ApiResponse(404, {"error": "찾을 수 없다"}))
-                return
-            query = dict(parse_qsl(parts.query))
-            body = self._read_json_body()
-            response = router.handle("PUT", path, query, body)
-            self._send_json(response)
-
-        def _respond_via_cache(self, path: str, query: Mapping[str, str]) -> None:
-            cache_key = self._state_cache_key(path, query)
-            if cache_key is not None:
-                cached = cache.get(cache_key)
-                if cached is not None:
-                    self._send_json(cached)
-                    return
-            response = router.handle("GET", path, query, None)
-            if cache_key is not None and response.status == 200:
-                cache.put(cache_key, response)
-            self._send_json(response)
-
-        @staticmethod
-        def _state_cache_key(path: str, query: Mapping[str, str]) -> tuple[str, str] | None:
-            prefix = "/api/state/"
-            if not path.startswith(prefix):
-                return None
-            bot = path[len(prefix):]
-            return (bot, query.get("days", ""))
-
-        def _read_json_body(self) -> object | None:
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            if length == 0:
-                return None
-            raw = self.rfile.read(length)
-            try:
-                parsed: object = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                return None
-            return parsed
-
-        def _serve_index(self) -> None:
-            index_path = assets_dir / "index.html"
-            if index_path.is_file():
-                content = index_path.read_text(encoding="utf-8").replace(TOKEN_PLACEHOLDER, token).encode("utf-8")
-            else:
-                content = _FALLBACK_HTML.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            self.wfile.write(content)
-
-        def _send_json(self, response: ApiResponse) -> None:
-            body = json.dumps(response.body, ensure_ascii=False).encode("utf-8")
-            self.send_response(response.status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _safely(self, action: Callable[[], None]) -> None:
-            try:
-                action()
-            except Exception as exc:  # noqa: BLE001 - a dead request thread would freeze the whole screen
-                try:
-                    self._send_json(ApiResponse(500, {"error": f"{type(exc).__name__}: {exc}"}))
-                except Exception:
-                    _LOGGER.exception("500 응답 전송에 실패했다")
-
-    return Handler
+    attrs = {
+        "_router": router,
+        "_assets_dir": assets_dir,
+        "_cache": cache,
+        "_guard": RequestGuard(token),
+        "_token": token,
+    }
+    return type("Handler", (_Handler,), attrs)
 
 
 class _Server(ThreadingHTTPServer):
