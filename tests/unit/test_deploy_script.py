@@ -33,7 +33,7 @@ def test_writes_the_file_names_the_bot_reads(tmp_path: Path) -> None:
     paths = StatePaths(root=tmp_path)
     body = SCRIPT.read_text(encoding="utf-8")
     for path in (paths.deploy_target, paths.apply_requests[0]):
-        assert f'STATE_DIR/{path.name}"' in body
+        assert f'dir/{path.name}"' in body
 
 
 def test_unknown_argument_fails_without_touching_anything(tmp_path: Path) -> None:
@@ -146,3 +146,32 @@ def test_never_pushes_a_deploy_branch() -> None:
     body = SCRIPT.read_text(encoding="utf-8")
     assert "refs/heads/deploy" not in body
     assert not re.search(r"\b(ops|dev|git)\b[^\n]*\bpush\b", body)
+
+
+def _fake_bot(home: Path, name: str, install_root: Path) -> Path:
+    """A state directory whose venv python reports `install_root` as its install."""
+    bot = home / f".{name}"
+    bin_dir = bot / "venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    python = bin_dir / "python"
+    python.write_text(f"#!/bin/sh\ncat >/dev/null\necho {install_root}\n", encoding="utf-8")
+    python.chmod(0o755)
+    return bot
+
+
+def test_every_bot_installed_from_ops_gets_the_record_and_marker(tmp_path: Path, monkeypatch) -> None:
+    _identity(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    dev, ops, trunk = _checkouts(tmp_path)
+    _git(ops, "tag", "kept", "HEAD")
+    sharing = _fake_bot(tmp_path, "peer", ops)
+    elsewhere = _fake_bot(tmp_path, "other", tmp_path / "somewhere")
+
+    done = _deploy(tmp_path, dev, ops, trunk)
+
+    assert "peer" in done.stdout
+    assert f'"head": "{trunk}"' in (sharing / "deploy-target.json").read_text(encoding="utf-8")
+    assert (sharing / "apply-request").is_file()
+    assert not (elsewhere / "deploy-target.json").exists()
+    assert not (elsewhere / "apply-request").exists()

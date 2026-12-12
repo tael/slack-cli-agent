@@ -54,8 +54,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-ops_dir_from_install() {
-  local python="$STATE_DIR/venv/bin/python"
+install_root_of() {
+  local python="$1/venv/bin/python"
   [ -x "$python" ] || return 1
   "$python" - <<'PY' 2>/dev/null
 import pathlib
@@ -64,7 +64,7 @@ print(pathlib.Path(slack_cli_agent.__file__).resolve().parents[2])
 PY
 }
 
-OPS_DIR="${DEPLOY_OPS_DIR:-$(ops_dir_from_install)}"
+OPS_DIR="${DEPLOY_OPS_DIR:-$(install_root_of "$STATE_DIR")}"
 [ -n "$OPS_DIR" ] && [ -d "$OPS_DIR/.git" ] || die "운영 체크아웃을 찾지 못했다 : '$OPS_DIR'"
 [ "$OPS_DIR" != "$DEV_DIR" ] || die "운영 체크아웃과 개발 체크아웃이 같은 트리다 : $DEV_DIR"
 
@@ -152,42 +152,66 @@ say "    $moved : main $(ops rev-parse --short HEAD)"
 (cd "$OPS_DIR" && "$UV" sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
 
 begin "재기동 요청"
-source="origin/main"; [ -z "$target_arg" ] || source="rollback"
-printf '{"head": "%s", "source": "%s"}\n' "$target" "$source" \
-  > "$STATE_DIR/deploy-target.json" || die "배포 대상 기록을 쓰지 못했다"
-before=()
-for role in "${ROLES[@]}"; do
-  before+=("$(cat "$STATE_DIR/$role.pid" 2>/dev/null || echo none)")
+# Every running bot whose install is this checkout loads the new tree, so each
+# gets the same record, supervisor restart and marker. A bot left out kept the
+# code it booted with while its hook scripts already ran the new one.
+bot_dirs=("$STATE_DIR"); bot_labels=("$LAUNCH_PREFIX")
+for dir in "$HOME"/.*/; do
+  dir="${dir%/}"
+  [ "$dir" != "$STATE_DIR" ] || continue
+  [ "$(install_root_of "$dir")" = "$OPS_DIR" ] || continue
+  label="local.$(basename "$dir" | sed 's/^\.//')"
+  # A bot whose launchd jobs are switched off would never swap its PID.
+  "$LAUNCHCTL" print "gui/$(id -u)/$label.supervisor" >/dev/null 2>&1 || continue
+  bot_dirs+=("$dir"); bot_labels+=("$label")
 done
-# The supervisor is resident and does not replace its own code, so it is
-# restarted before the marker: otherwise this deploy's restart report comes
-# out of whatever code that process booted with.
-"$LAUNCHCTL" kickstart -k "gui/$(id -u)/$LAUNCH_PREFIX.supervisor" >/dev/null 2>&1 \
-  || say "    감독 재기동 요청이 거부됐다. 옛 감독이 이 요청을 처리한다"
+say "    대상 봇 : $(for d in "${bot_dirs[@]}"; do basename "$d"; done | tr '\n' ' ')"
+source="origin/main"; [ -z "$target_arg" ] || source="rollback"
+before=()
+for b in "${!bot_dirs[@]}"; do
+  dir="${bot_dirs[$b]}"
+  printf '{"head": "%s", "source": "%s"}\n' "$target" "$source" \
+    > "$dir/deploy-target.json" || die "배포 대상 기록을 쓰지 못했다 : $dir"
+  for role in "${ROLES[@]}"; do
+    before+=("$(cat "$dir/$role.pid" 2>/dev/null || echo none)")
+  done
+  # The supervisor is resident and does not replace its own code, so it is
+  # restarted before the marker: otherwise this deploy's restart report comes
+  # out of whatever code that process booted with.
+  "$LAUNCHCTL" kickstart -k "gui/$(id -u)/${bot_labels[$b]}.supervisor" >/dev/null 2>&1 \
+    || say "    $(basename "$dir") 감독 재기동 요청이 거부됐다. 옛 감독이 이 요청을 처리한다"
+done
 sleep "$SUPERVISOR_SETTLE_SEC"
-printf '%s\n%s\n%s\n' "$(date +%s)" "${TURN_ID:-unknown}" \
-  "scripts/deploy.sh : ${target:0:7} 배포" \
-  > "$STATE_DIR/apply-request" || die "재기동 마커를 쓰지 못했다"
+for dir in "${bot_dirs[@]}"; do
+  printf '%s\n%s\n%s\n' "$(date +%s)" "${TURN_ID:-unknown}" \
+    "scripts/deploy.sh : ${target:0:7} 배포" \
+    > "$dir/apply-request" || die "재기동 마커를 쓰지 못했다 : $dir"
+done
 say "    마커 작성. PID 교체를 기다린다 (최대 ${CONFIRM_TIMEOUT_SEC}초)"
 
 begin "기동 확인"
 deadline=$(( $(date +%s) + CONFIRM_TIMEOUT_SEC ))
 while :; do
-  swapped=1
-  for i in "${!ROLES[@]}"; do
-    now="$(cat "$STATE_DIR/${ROLES[$i]}.pid" 2>/dev/null || echo none)"
-    [ "$now" != "none" ] && [ "$now" != "${before[$i]}" ] || swapped=0
+  swapped=1; i=0
+  for dir in "${bot_dirs[@]}"; do
+    for role in "${ROLES[@]}"; do
+      now="$(cat "$dir/$role.pid" 2>/dev/null || echo none)"
+      [ "$now" != "none" ] && [ "$now" != "${before[$i]}" ] || swapped=0
+      i=$((i + 1))
+    done
   done
   [ "$swapped" = 1 ] && break
   [ "$(date +%s)" -lt "$deadline" ] || die "PID 가 바뀌지 않았다. 재기동이 되지 않았다"
   sleep 3
 done
 bad=""
-for role in "${ROLES[@]}"; do
-  head="$("$PY_BIN" -c 'import json,sys;print(json.load(open(sys.argv[1])).get("head",""))' \
-    "$STATE_DIR/$role.boot.json" 2>/dev/null)"
-  [ "$head" = "$target" ] || bad="$bad $role=${head:-없음}"
-  say "    $role pid=$(cat "$STATE_DIR/$role.pid" 2>/dev/null) head=${head:0:7}"
+for dir in "${bot_dirs[@]}"; do
+  for role in "${ROLES[@]}"; do
+    head="$("$PY_BIN" -c 'import json,sys;print(json.load(open(sys.argv[1])).get("head",""))' \
+      "$dir/$role.boot.json" 2>/dev/null)"
+    [ "$head" = "$target" ] || bad="$bad $(basename "$dir")/$role=${head:-없음}"
+    say "    $(basename "$dir") $role pid=$(cat "$dir/$role.pid" 2>/dev/null) head=${head:0:7}"
+  done
 done
 [ -z "$bad" ] || die "기동 커밋이 대상과 다르다 : 기대 ${target:0:7}, 기동$bad"
 
