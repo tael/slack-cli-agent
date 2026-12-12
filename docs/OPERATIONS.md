@@ -18,18 +18,18 @@
 - 머지는 squash merge 를 기본으로 한다. PR 본문에 변경 요약과 시험 결과를 적는다.
 - 머지 조건은 필수 체크 lint·unit (3.11)·unit (3.14) 통과다. 빨간불이면 원인을 고친 커밋을 그 브랜치에 올려 다시 돌린다. 임계값이나 검사 범위를 줄여 통과시키지 않는다.
 - 머지된 브랜치는 머지 직후 지운다. 머지되지 않은 브랜치는 남긴다.
-- 배포는 머지 뒤에만 한다. 운영 체크아웃(deploy)은 main 에서만 받는다. scripts/deploy.sh 는 인자가 없으면 개발 체크아웃 main 의 HEAD 를 배포하고, 개발 트리가 main 이 아니면 중단한다. 대상이 origin/main 의 조상이 아니면 배포를 거부한다.
+- 배포는 머지 뒤에만 한다. 운영 체크아웃은 로컬 main 브랜치이고 main 에서만 받는다. scripts/deploy.sh 는 인자가 없으면 개발 체크아웃 main 의 HEAD 를 배포하고, 개발 트리가 main 이 아니면 중단한다. 대상이 origin/main 의 조상이 아니면 배포를 거부한다.
 - 롤백은 scripts/deploy.sh --to <커밋> 으로 하고, 되돌릴 지점은 deploy-rollback-* 태그로 남긴다. 롤백 대상은 태그나 운영 체크아웃에서 해석하므로 트렁크 조건을 적용하지 않는다.
-- 히스토리 재작성을 하지 않는다. 강제푸시는 deploy 브랜치의 force-with-lease 만 허용한다.
+- 히스토리 재작성과 강제푸시를 하지 않는다. deploy 브랜치는 2026-12-12 에 없앴다(태그 archive/deploy-20261212).
 
 ## 2. 배포
 
 - 배포는 scripts/deploy.sh 한 경로로만 한다. 손으로 체리픽하지 않는다.
-- 배포 절차(deploy.sh 의 7단계): 대상 커밋 확인 → 트렁크 확인(대상이 origin/main 의 조상) → 필수 체크 확인(tools/require_checks.sh, 대상 커밋의 필수 체크가 전부 success) → 운영 체크아웃(~/Jobs/slack-cli-agent-ops) 이동(fast-forward, 안 되면 reset --hard)과 uv sync → 재기동 요청(deploy-target.json 기록, 감독 kickstart, apply-request 마커) → 기동 확인 → origin/deploy 갱신(force-with-lease). 개발 브랜치는 푸시하지 않는다. main 은 PR 머지로 이미 origin 에 있다.
+- 배포 절차(deploy.sh 의 6단계): 대상 커밋 확인 → 트렁크 확인(대상이 origin/main 의 조상) → 필수 체크 확인(tools/require_checks.sh, 대상 커밋의 필수 체크가 전부 success) → 운영 체크아웃(~/Jobs/slack-cli-agent-ops) 이동(원격 브랜치·태그에 없는 운영 커밋이 있으면 멈춤, 아니면 로컬 main 을 대상으로 옮기고 core.hooksPath 를 .beads/hooks 로 둠, 옛 운영 브랜치 삭제)과 uv sync → 재기동 요청(deploy-target.json 기록, 감독 kickstart, apply-request 마커) → 기동 확인. 스크립트는 푸시하지 않는다. main 은 PR 머지로 이미 origin 에 있다.
 - 필수 체크가 success 가 아니면 운영 체크아웃을 옮기기 전에 멈춘다. 운영 트리에서 시험을 다시 돌리지 않는다. 롤백(--to)은 트렁크·필수 체크 확인을 건너뛴다.
 - 배포 성공 판정은 worker 와 ingress 둘 다 PID 가 바뀌고 각자의 boot.json head 가 대상 커밋과 일치할 때만이다. 재기동 메시지의 "적용 커밋"만 보고 성공이라 하지 않는다.
 - 롤백은 deploy.sh --to <커밋> 한 줄로 끝나야 한다. 2026-12-09 기준 롤백 지점은 2187da80.
-- 운영 브랜치(deploy)는 origin에 있어야 한다. 로컬에만 있는 배포 커밋은 유실 위험으로 취급한다.
+- 운영 체크아웃이 main 이라 감독의 설치본 갱신 재기동(supervisor_auto_apply)이 동작한다. 배포 뒤 감독이 있는 봇은 유휴 때 스스로 재기동한다. 4단계에서 HEAD 가 옮겨진 뒤 5단계 감독 kickstart 전에 감독이 먼저 재기동을 요청할 수 있고, 그러면 재기동이 두 번 일어난다. 6단계가 최종 기동 커밋을 확인한다.
 
 ## 3. 재기동
 

@@ -1,14 +1,19 @@
-"""The deploy script, as far as a test can judge it without a second checkout.
+"""The deploy script: its file names, and how it moves the ops checkout.
 
 What it can hold: the script parses, it is runnable, and the two file names it
 shares with the running bot - the restart marker and the deploy target record -
 are the ones the code reads. A name drifting apart on one side would leave the
 deploy writing a file nobody looks at, which looks exactly like a deploy that
 worked.
+
+The move is run on throwaway clones up to the restart step: a commit only the
+ops branch reaches stops it, and otherwise the checkout lands on a local main
+with the hooks and no upstream.
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -42,3 +47,102 @@ def test_unknown_argument_fails_without_touching_anything(tmp_path: Path) -> Non
     assert done.returncode != 0
     assert "모르는 인자" in done.stdout
     assert list(tmp_path.iterdir()) == []
+
+
+def _git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, check=True
+    )
+    return done.stdout.strip()
+
+
+def _checkouts(tmp_path: Path) -> tuple[Path, Path, str]:
+    """A dev clone carrying this script, and an ops clone on a branch one local commit ahead."""
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, timeout=60)
+    dev = tmp_path / "dev"
+    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, timeout=60)
+    (dev / "scripts").mkdir()
+    (dev / "scripts" / "deploy.sh").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    _git(dev, "add", ".")
+    _git(dev, "commit", "-q", "-m", "c1")
+    _git(dev, "push", "-q", "origin", "HEAD:main")
+    trunk = _git(dev, "rev-parse", "HEAD")
+    ops = tmp_path / "ops"
+    subprocess.run(["git", "clone", "-q", str(origin), str(ops)], check=True, timeout=60)
+    _git(ops, "checkout", "-q", "-b", "deploy")
+    (ops / "local.txt").write_text("x", encoding="utf-8")
+    _git(ops, "add", ".")
+    _git(ops, "commit", "-q", "-m", "ops only")
+    return dev, ops, trunk
+
+
+def _deploy(tmp_path: Path, dev: Path, ops: Path, target: str) -> subprocess.CompletedProcess[str]:
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": "/usr/bin:/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "DEPLOY_OPS_DIR": str(ops),
+        "DEPLOY_STATE_DIR": str(state),
+        "DEPLOY_UV": "true",
+        "LAUNCHCTL": "true",
+        "DEPLOY_SUPERVISOR_SETTLE_SEC": "0",
+        "DEPLOY_CONFIRM_TIMEOUT_SEC": "0",
+    }
+    return subprocess.run(
+        ["bash", str(dev / "scripts" / "deploy.sh"), "--to", target],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+    )
+
+
+def _identity(tmp_path: Path) -> None:
+    (tmp_path / ".gitconfig").write_text(
+        "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n",
+        encoding="utf-8",
+    )
+
+
+def test_refuses_to_drop_an_ops_commit_no_other_ref_reaches(tmp_path: Path, monkeypatch) -> None:
+    _identity(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    dev, ops, trunk = _checkouts(tmp_path)
+    stray = _git(ops, "rev-parse", "HEAD")
+
+    done = _deploy(tmp_path, dev, ops, trunk)
+
+    assert done.returncode != 0
+    assert stray[:7] in done.stdout
+    assert "4 단계" in done.stdout
+    assert _git(ops, "rev-parse", "HEAD") == stray
+
+
+def test_moves_ops_onto_local_main_with_the_hooks(tmp_path: Path, monkeypatch) -> None:
+    _identity(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    dev, ops, trunk = _checkouts(tmp_path)
+    _git(ops, "tag", "kept", "HEAD")
+
+    _deploy(tmp_path, dev, ops, trunk)
+
+    assert _git(ops, "rev-parse", "HEAD") == trunk
+    assert _git(ops, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+    assert _git(ops, "config", "core.hooksPath") == ".beads/hooks"
+    assert _git(ops, "branch", "--list", "deploy") == ""
+    upstream = subprocess.run(
+        ["git", "-C", str(ops), "rev-parse", "--abbrev-ref", "main@{upstream}"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert upstream.returncode != 0
+
+
+def test_never_pushes_a_deploy_branch() -> None:
+    body = SCRIPT.read_text(encoding="utf-8")
+    assert "refs/heads/deploy" not in body
+    assert not re.search(r"\b(ops|dev|git)\b[^\n]*\bpush\b", body)

@@ -10,6 +10,11 @@
 # compares that tree with the process it started - so a tree nobody updated
 # also reports a match. One script is the whole deploy path for that reason.
 #
+# The ops checkout sits on a local main with no upstream and the repo's hooks,
+# so a commit made there is refused by the same pre-commit check as the dev
+# main. Being on main also lets the restart supervisor restart a bot whose
+# install moved. The move refuses to drop a commit no other ref reaches.
+#
 # Run it detached (nohup) from inside a turn: the restart takes the worker
 # down with that turn, and a process tied to the turn dies before the
 # confirmation steps.
@@ -19,6 +24,7 @@ DEV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="${DEPLOY_STATE_DIR:-$HOME/.shinji}"
 LAUNCH_PREFIX="${DEPLOY_LAUNCH_PREFIX:-local.shinji}"
 LAUNCHCTL="${LAUNCHCTL:-/bin/launchctl}"
+UV="${DEPLOY_UV:-uv}"
 # The worker finishes in-flight work after TERM, so the PID swap arrives late.
 CONFIRM_TIMEOUT_SEC="${DEPLOY_CONFIRM_TIMEOUT_SEC:-900}"
 SUPERVISOR_SETTLE_SEC="${DEPLOY_SUPERVISOR_SETTLE_SEC:-15}"
@@ -28,7 +34,7 @@ PY_BIN="${DEPLOY_PYTHON:-$STATE_DIR/venv/bin/python}"
 
 step=0
 say() { printf '[deploy] %s\n' "$*"; }
-begin() { step=$((step + 1)); say "$step/7 $*"; }
+begin() { step=$((step + 1)); say "$step/6 $*"; }
 die() { say "실패 : $step 단계에서 멈췄다 - $*"; exit 1; }
 
 usage() {
@@ -63,7 +69,9 @@ OPS_DIR="${DEPLOY_OPS_DIR:-$(ops_dir_from_install)}"
 [ "$OPS_DIR" != "$DEV_DIR" ] || die "운영 체크아웃과 개발 체크아웃이 같은 트리다 : $DEV_DIR"
 
 dev() { git -C "$DEV_DIR" "$@"; }
-ops() { git -C "$OPS_DIR" "$@"; }
+# The script's own git calls skip the hooks: post-checkout runs bd, whose
+# failure would fail a checkout that has already moved the tree.
+ops() { git -C "$OPS_DIR" -c core.hooksPath=/dev/null "$@"; }
 
 begin "대상 커밋 확인"
 branch="$(dev rev-parse --abbrev-ref HEAD)" || die "개발 브랜치를 읽지 못했다"
@@ -119,20 +127,33 @@ else
 fi
 
 begin "운영 체크아웃 이동"
-ops fetch --quiet origin || say "    origin 조회에 실패했다. 이미 받아 둔 객체로 간다"
+ops fetch --quiet --prune origin || say "    origin 조회에 실패했다. 이미 받아 둔 객체로 간다"
 ops rev-parse --verify --quiet "$target^{commit}" >/dev/null \
   || die "대상 커밋이 운영 체크아웃에 없다 : $target"
-if ops merge --ff-only "$target" >/dev/null 2>&1; then
-  moved="fast-forward"
-else
-  ops reset --hard "$target" >/dev/null || die "운영 체크아웃을 대상 커밋으로 옮기지 못했다"
-  moved="diverged - reset --hard"
+# A commit only the current branch reaches is lost by the move. One a remote
+# branch or a tag reaches is kept there, which is also how to let this pass.
+stray="$(ops log --format='%h %s' HEAD --not "$target" --remotes --tags)" \
+  || die "운영에만 있는 커밋을 읽지 못했다"
+if [ -n "$stray" ]; then
+  printf '%s\n' "$stray" | sed 's/^/  /'
+  die "운영 체크아웃에 main 에 없는 커밋이 있다. PR 로 main 에 넣거나 태그를 단 뒤 다시 돈다"
 fi
-say "    $moved : $(ops rev-parse --short HEAD)"
-(cd "$OPS_DIR" && uv sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
+dropped="$(ops log --format='%h %s' HEAD --not "$target")"
+[ -z "$dropped" ] || { say "    대상에 없는 커밋 (원격·태그에 남아 있다) :"; printf '%s\n' "$dropped" | sed 's/^/      /'; }
+if ops merge-base --is-ancestor HEAD "$target"; then moved="fast-forward"; else moved="reset"; fi
+ops checkout --quiet -B main "$target" || die "운영 체크아웃을 대상 커밋으로 옮기지 못했다"
+ops branch --unset-upstream main >/dev/null 2>&1 || true
+if [ "$ops_branch" != "main" ] && [ "$ops_branch" != "HEAD" ]; then
+  ops branch -D "$ops_branch" >/dev/null || die "옛 운영 브랜치를 지우지 못했다 : $ops_branch"
+  say "    옛 운영 브랜치 삭제 : $ops_branch"
+fi
+git -C "$OPS_DIR" config core.hooksPath .beads/hooks || die "운영 체크아웃에 훅을 걸지 못했다"
+say "    $moved : main $(ops rev-parse --short HEAD)"
+(cd "$OPS_DIR" && "$UV" sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
 
 begin "재기동 요청"
-printf '{"head": "%s", "source": "%s"}\n' "$target" "origin/main" \
+source="origin/main"; [ -z "$target_arg" ] || source="rollback"
+printf '{"head": "%s", "source": "%s"}\n' "$target" "$source" \
   > "$STATE_DIR/deploy-target.json" || die "배포 대상 기록을 쓰지 못했다"
 before=()
 for role in "${ROLES[@]}"; do
@@ -170,9 +191,4 @@ for role in "${ROLES[@]}"; do
 done
 [ -z "$bad" ] || die "기동 커밋이 대상과 다르다 : 기대 ${target:0:7}, 기동$bad"
 
-begin "origin/deploy 갱신"
-ops push --force-with-lease origin "HEAD:refs/heads/deploy" \
-  || die "origin/deploy 푸시가 실패했다. 운영은 이미 대상 커밋으로 돌고 있다"
-ops branch --set-upstream-to=origin/deploy "$ops_branch" >/dev/null 2>&1 || true
-
-say "배포 완료 : ${target:0:7} (main) - 운영 $(ops rev-parse --short HEAD), origin/deploy 일치"
+say "배포 완료 : ${target:0:7} - 운영 main $(ops rev-parse --short HEAD)"
