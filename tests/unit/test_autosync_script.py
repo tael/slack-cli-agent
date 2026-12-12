@@ -48,7 +48,7 @@ def _setup(tmp_path: Path) -> tuple[Path, Path, str, str]:
 
 
 def _run(
-    tmp_path: Path, ops: Path, checks: str = "success", stale_sec: str = "3600"
+    tmp_path: Path, ops: Path, checks: str = "success", stale_sec: str = "3600", launchctl: str = "true"
 ) -> subprocess.CompletedProcess[str]:
     env = {
         "HOME": str(tmp_path),
@@ -56,8 +56,8 @@ def _run(
         "GIT_CONFIG_NOSYSTEM": "1",
         "AUTOSYNC_CHECKS_CMD": f"printf {checks}",
         "AUTOSYNC_STALE_SEC": stale_sec,
-        "LAUNCHCTL": "true",
-        "SYSTEMCTL": "true",
+        "LAUNCHCTL": launchctl,
+        "SYSTEMCTL": launchctl,
     }
     return subprocess.run(
         ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
@@ -136,3 +136,13 @@ def test_a_commit_origin_main_lacks_stops_the_sync(tmp_path: Path) -> None:
     assert done.returncode != 0
     assert _git(ops, "rev-parse", "HEAD") == stray
     assert stray[:7] in done.stdout
+
+
+def test_a_bot_without_a_registered_supervisor_is_left_out(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    _boot(bot, old)
+
+    _run(tmp_path, ops, stale_sec="0", launchctl="false")
+
+    assert not (bot / "deploy-target.json").exists()
+    assert not (bot / "apply-request").exists()

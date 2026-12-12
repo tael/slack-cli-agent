@@ -51,16 +51,27 @@ print(pathlib.Path(slack_cli_agent.__file__).resolve().parents[2])
 PY
 }
 
+name_of() { local n; n="$(basename "$1")"; printf '%s' "${n#.}"; }
+
+# A bot whose supervisor is not registered never restarts, and a venv that is
+# not a bot (the console) has no boot record; both would hold the pass forever.
+supervised() {
+  if [ "$(uname)" = "Darwin" ]; then
+    "$LAUNCHCTL" print "gui/$(id -u)/local.$1.supervisor" >/dev/null 2>&1
+  else
+    "$SYSTEMCTL" is-enabled --quiet "local.$1.supervise.service" >/dev/null 2>&1
+  fi
+}
+
 bots=()
 for dir in "$HOME"/.*/; do
   dir="${dir%/}"
   [ -x "$dir/venv/bin/python" ] || continue
   [ "$(install_root_of "$dir")" = "$CO" ] || continue
+  supervised "$(name_of "$dir")" || continue
   bots+=("$dir")
 done
 [ "${#bots[@]}" -gt 0 ] || exit 0
-
-name_of() { local n; n="$(basename "$1")"; printf '%s' "${n#.}"; }
 
 notify() {
   local reason="$1"
