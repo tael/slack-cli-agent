@@ -53,7 +53,8 @@ def _wrapper(tmp_path: Path, bot_slot: Path) -> Path:
         TEMPLATE.read_text(encoding="utf-8")
         .replace("__NAME__", "testbot")
         .replace("__DISPLAY__", "시험봇")
-        .replace("__REPO__", str(REPO)),
+        .replace("__REPO__", str(REPO))
+        .replace("__PROFILE_DIR__", str(tmp_path / "profiles")),
         encoding="utf-8",
     )
     run.chmod(0o755)

@@ -18,6 +18,7 @@
 set -e
 NAME=$1; DISPLAY=$2; ENGINE=$3; MODEL=$4; ICON=$5
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+PROFILE_DIR=$("$REPO/tools/profile-dir.sh")
 # Without an icon, point to the bundled default. Slack app icons cannot be uploaded
 # via API, so uploading one in the browser stays manual.
 [ -z "$ICON" ] && ICON="$REPO/src/slack_cli_agent/assets/default-bot-icon.png"
@@ -88,7 +89,7 @@ esac
 # Build the launch wrapper from the repo template. A separate copy here would drift
 # per bot, and shared behavior such as the block marker would reach only some bots.
 sed -e "s|__NAME__|$NAME|g" -e "s|__DISPLAY__|$DISPLAY|g" -e "s|__REPO__|$REPO|g" \
-  "$REPO/tools/templates/run.sh" > "$D/run.sh"
+  -e "s|__PROFILE_DIR__|$PROFILE_DIR|g" "$REPO/tools/templates/run.sh" > "$D/run.sh"
 chmod +x "$D/run.sh"
 
 cat > "$D/persona/PERSONA.md" <<EOF
@@ -107,10 +108,11 @@ cat > "$D/persona/PERSONA.md" <<EOF
 EOF
 
 echo "== 6. 프로필"
-python3 - "$NAME" "$DISPLAY" "$ENGINE" "$MODEL" "$BIN" "$REPO" \
+mkdir -p "$PROFILE_DIR"
+python3 - "$NAME" "$DISPLAY" "$ENGINE" "$MODEL" "$BIN" "$PROFILE_DIR" \
          "$BOT_OWNER_USER_ID" "$BOT_TROUBLESHOOT_CHANNEL" <<'PY'
 import json, sys
-name, display, engine, model, binary, repo, owner, channel = sys.argv[1:9]
+name, display, engine, model, binary, profile_dir, owner, channel = sys.argv[1:9]
 # claude has no per-bot home; setting one makes profile loading reject it.
 if engine != "claude":
     engine_home = {"home_dir": f"~/.{name}/engine/{engine}-home"}
@@ -127,7 +129,7 @@ data = {
                "base_tools": ["Read", "Grep", "Glob"],
                "owner_tools": ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "WebSearch"]},
 }
-open(f"{repo}/profiles/{name}.json", "w", encoding="utf-8").write(
+open(f"{profile_dir}/{name}.json", "w", encoding="utf-8").write(
     json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 PY
 

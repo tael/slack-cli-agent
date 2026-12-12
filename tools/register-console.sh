@@ -34,12 +34,12 @@ HEALTH_TRIES=$(awk -v t="$HEALTH_TIMEOUT" -v p="$HEALTH_POLL" 'BEGIN { print int
 fail() { echo "  $*" >&2; exit 1; }
 
 # Without any bot profile the console comes up with an empty list.
-IFS=: read -r -a PROFILE_DIRS <<< "${CONSOLE_PROFILE_DIRS:-$REPO/profiles}"
+IFS=: read -r -a PROFILE_DIRS <<< "${CONSOLE_PROFILE_DIRS:-$("$REPO/tools/profile-dir.sh")}"
 PROFILE_ARGS=""
 for dir in "${PROFILE_DIRS[@]}"; do
   [ -d "$dir" ] || fail "프로필 디렉터리가 없다 : $dir"
   found=$(find "$dir" -maxdepth 1 -name '*.json' ! -name '*.example.json' | head -1)
-  [ -n "$found" ] || fail "봇 프로필(<이름>.json)이 없는 디렉터리다 : $dir. 운영 작업 트리의 profiles/ 를 CONSOLE_PROFILE_DIRS 로 준다"
+  [ -n "$found" ] || fail "봇 프로필(<이름>.json)이 없는 디렉터리다 : $dir. 봇 프로필이 있는 디렉터리를 CONSOLE_PROFILE_DIRS 로 준다"
   PROFILE_ARGS="$PROFILE_ARGS --profile-dir \"$dir\""
 done
 

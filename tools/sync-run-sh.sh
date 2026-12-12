@@ -13,6 +13,7 @@
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -eq 0 ] && { sed -n '2,12p' "$0"; exit 2; }
+PROFILE_DIR=$("$REPO/tools/profile-dir.sh")
 
 for NAME in "$@"; do
   D="$HOME/.$NAME"
@@ -20,11 +21,11 @@ for NAME in "$@"; do
   DISPLAY=$(python3 -c "
 import json, sys
 from pathlib import Path
-p = Path('$REPO/profiles/$NAME.json')
+p = Path('$PROFILE_DIR/$NAME.json')
 print(json.loads(p.read_text(encoding='utf-8')).get('display_name', '$NAME') if p.is_file() else '$NAME')
 ")
   RENDERED=$(sed -e "s|__NAME__|$NAME|g" -e "s|__DISPLAY__|$DISPLAY|g" -e "s|__REPO__|$REPO|g" \
-    "$REPO/tools/templates/run.sh")
+    -e "s|__PROFILE_DIR__|$PROFILE_DIR|g" "$REPO/tools/templates/run.sh")
   if [ -f "$D/run.sh" ] && [ "$RENDERED" = "$(cat "$D/run.sh")" ]; then
     echo "$NAME : 이미 같다. 건드리지 않았다"
     continue

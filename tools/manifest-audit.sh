@@ -22,7 +22,7 @@ audit_engine_settings() {
     # install-settings.py skips files that already exist, so a template fix never
     # reaches a running bot on its own (2026-11-18: ~/.claude deny left on shinji 9 days).
     local profile bot drift="" out
-    for profile in "$REPO"/profiles/*.json; do
+    for profile in "$("$REPO/tools/profile-dir.sh")"/*.json; do
         bot="$(basename "$profile" .json)"
         [ -f "$HOME/.$bot/engine/settings-claude.json" ] || continue
         out=$("$REPO/tools/install-settings.py" "$bot" --check 2>&1) || drift+="$out"$'\n'

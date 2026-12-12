@@ -16,6 +16,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from slack_cli_agent.config.paths import default_profile_write_dir
 from slack_cli_agent.slack.app_registry import read_bot_token
 
 API = "https://slack.com/api/"
@@ -34,8 +35,7 @@ def main(argv: list[str]) -> None:
         print(__doc__)
         raise SystemExit(2)
     name, text = argv[1], argv[2]
-    repo = Path(__file__).resolve().parents[1]
-    profile = json.loads((repo / "profiles" / f"{name}.json").read_text(encoding="utf-8"))
+    profile = json.loads((default_profile_write_dir() / f"{name}.json").read_text(encoding="utf-8"))
     owner = profile.get("owner_user_id")
     if not owner:
         raise SystemExit(f"{name} 프로필에 owner_user_id 가 없다")

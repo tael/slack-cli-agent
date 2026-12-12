@@ -25,7 +25,7 @@ BLOCKED_EXIT=78
 # stdin is /dev/null. Engine CLIs (codex exec, claude -p) read stdin first even when
 # the prompt is an argument; an inherited open stdin never gets EOF and hangs.
 # A non-interactive shell already gives & a /dev/null, but do not rely on that rule.
-"$D/venv/bin/slack-cli-agent" "$@" --profile __NAME__ --profile-dir __REPO__/profiles < /dev/null &
+"$D/venv/bin/slack-cli-agent" "$@" --profile __NAME__ --profile-dir "__PROFILE_DIR__" < /dev/null &
 CHILD=$!
 
 # Block idle system sleep while the main process runs. -s applies only on AC power;

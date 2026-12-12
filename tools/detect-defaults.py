@@ -14,6 +14,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from slack_cli_agent.config.paths import default_profile_write_dir
+
 CONFIG_DIR = Path.home() / ".slack-app-config"
 EXAMPLE_SUFFIX = ".example.json"
 
@@ -54,8 +57,7 @@ def _print_table(title: str, table: dict[str, list[str]]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    repo = Path(__file__).resolve().parent.parent
-    profiles_dir = Path(argv[1]) if len(argv) > 1 else repo / "profiles"
+    profiles_dir = Path(argv[1]) if len(argv) > 1 else default_profile_write_dir()
 
     found = from_profiles(profiles_dir)
     names = workspaces(CONFIG_DIR)
