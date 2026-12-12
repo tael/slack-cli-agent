@@ -64,6 +64,8 @@ def _checkouts(tmp_path: Path) -> tuple[Path, Path, str]:
     subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, timeout=60)
     (dev / "scripts").mkdir()
     (dev / "scripts" / "deploy.sh").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    remote_script = SCRIPT.with_name("deploy-remote.sh")
+    (dev / "scripts" / remote_script.name).write_text(remote_script.read_text(encoding="utf-8"), encoding="utf-8")
     _git(dev, "add", ".")
     _git(dev, "commit", "-q", "-m", "c1")
     _git(dev, "push", "-q", "origin", "HEAD:main")
@@ -175,3 +177,59 @@ def test_every_bot_installed_from_ops_gets_the_record_and_marker(tmp_path: Path,
     assert (sharing / "apply-request").is_file()
     assert not (elsewhere / "deploy-target.json").exists()
     assert not (elsewhere / "apply-request").exists()
+
+
+def _remote(tmp_path: Path, dev: Path) -> tuple[Path, Path, str]:
+    """A remote checkout cloned at the trunk, a bot dir there, and a newer trunk commit to deploy."""
+    remote = tmp_path / "remote"
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "origin.git"), str(remote)], check=True, timeout=60)
+    (dev / "next.txt").write_text("y", encoding="utf-8")
+    _git(dev, "add", ".")
+    _git(dev, "commit", "-q", "-m", "c2")
+    _git(dev, "push", "-q", "origin", "HEAD:main")
+    bot = tmp_path / "remote_home" / ".far"
+    bot.mkdir(parents=True)
+    config = tmp_path / ".config" / "slack-cli-agent"
+    config.mkdir(parents=True)
+    # The prefix stands in for ssh: it starts the shell the remote script runs in.
+    (config / "deploy-remotes").write_text(
+        f"# test host\nenv SYSTEMCTL=true | {remote} | {bot}\n", encoding="utf-8"
+    )
+    return remote, bot, _git(dev, "rev-parse", "HEAD")
+
+
+def test_a_remote_checkout_moves_and_its_bots_get_the_record_and_marker(tmp_path: Path, monkeypatch) -> None:
+    _identity(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    dev, ops, _ = _checkouts(tmp_path)
+    _git(ops, "tag", "kept", "HEAD")
+    remote, bot, target = _remote(tmp_path, dev)
+
+    done = _deploy(tmp_path, dev, ops, target)
+
+    assert _git(remote, "rev-parse", "HEAD") == target, done.stdout
+    assert _git(remote, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+    assert f'"head": "{target}"' in (bot / "deploy-target.json").read_text(encoding="utf-8")
+    assert (bot / "apply-request").is_file()
+
+
+def test_a_dirty_remote_stops_the_deploy_before_any_checkout_moves(tmp_path: Path, monkeypatch) -> None:
+    _identity(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    dev, ops, _ = _checkouts(tmp_path)
+    _git(ops, "tag", "kept", "HEAD")
+    ops_head = _git(ops, "rev-parse", "HEAD")
+    remote, bot, target = _remote(tmp_path, dev)
+    remote_head = _git(remote, "rev-parse", "HEAD")
+    (remote / "next.txt").write_text("edited by hand", encoding="utf-8")
+    _git(remote, "add", "next.txt")
+
+    done = _deploy(tmp_path, dev, ops, target)
+
+    assert done.returncode != 0
+    assert "커밋하지 않은 변경" in done.stdout
+    assert _git(remote, "rev-parse", "HEAD") == remote_head
+    assert _git(ops, "rev-parse", "HEAD") == ops_head
+    assert not (bot / "apply-request").exists()

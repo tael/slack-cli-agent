@@ -15,6 +15,16 @@
 # main. Being on main also lets the restart supervisor restart a bot whose
 # install moved. The move refuses to drop a commit no other ref reaches.
 #
+# Bots on other hosts are listed one per line in the remotes file
+# (DEPLOY_REMOTES_FILE, default ~/.config/slack-cli-agent/deploy-remotes):
+#
+#     <command prefix that runs a shell there> | <checkout path> | <bot dir> ...
+#     ssh -o BatchMode=yes proxmox pct exec 112 -- | /root/Jobs/slack-cli-agent-ops | /root/.rei /root/.asuka
+#
+# Each remote checkout gets the same checks, move, record, marker and boot
+# confirmation as the local one, through scripts/deploy-remote.sh. Without
+# that a remote bot stayed on whatever commit someone last pulled by hand.
+#
 # Run it detached (nohup) from inside a turn: the restart takes the worker
 # down with that turn, and a process tied to the turn dies before the
 # confirmation steps.
@@ -29,6 +39,8 @@ UV="${DEPLOY_UV:-uv}"
 CONFIRM_TIMEOUT_SEC="${DEPLOY_CONFIRM_TIMEOUT_SEC:-900}"
 SUPERVISOR_SETTLE_SEC="${DEPLOY_SUPERVISOR_SETTLE_SEC:-15}"
 ROLES=(worker ingress)
+REMOTES_FILE="${DEPLOY_REMOTES_FILE:-$HOME/.config/slack-cli-agent/deploy-remotes}"
+REMOTE_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/deploy-remote.sh"
 # Bare python3 is the homebrew one; this reads boot records only.
 PY_BIN="${DEPLOY_PYTHON:-$STATE_DIR/venv/bin/python}"
 
@@ -67,6 +79,31 @@ PY
 OPS_DIR="${DEPLOY_OPS_DIR:-$(install_root_of "$STATE_DIR")}"
 [ -n "$OPS_DIR" ] && [ -d "$OPS_DIR/.git" ] || die "운영 체크아웃을 찾지 못했다 : '$OPS_DIR'"
 [ "$OPS_DIR" != "$DEV_DIR" ] || die "운영 체크아웃과 개발 체크아웃이 같은 트리다 : $DEV_DIR"
+
+r_prefix=(); r_checkout=(); r_bots=()
+if [ -f "$REMOTES_FILE" ]; then
+  trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+  while IFS='|' read -r prefix checkout bots; do
+    case "$(trim "$prefix")" in ''|\#*) continue ;; esac
+    r_prefix+=("$(trim "$prefix")"); r_checkout+=("$(trim "$checkout")"); r_bots+=("$(trim "$bots")")
+  done < "$REMOTES_FILE"
+fi
+[ "${#r_prefix[@]}" -eq 0 ] || [ -f "$REMOTE_SCRIPT" ] || die "원격 배포 스크립트가 없다 : $REMOTE_SCRIPT"
+
+# remote <index> <command> <args>... runs deploy-remote.sh on that host.
+remote() {
+  local i="$1"; shift
+  local -a prefix
+  read -r -a prefix <<< "${r_prefix[$i]}"
+  "${prefix[@]}" bash -s -- "$@" < "$REMOTE_SCRIPT"
+}
+
+# remote_state <index> prints "<dir> <role> <pid> <head>" for that host's bots.
+remote_state() {
+  local i="$1"; local -a bots
+  read -r -a bots <<< "${r_bots[$i]}"
+  remote "$i" state "${bots[@]}"
+}
 
 dev() { git -C "$DEV_DIR" "$@"; }
 # The script's own git calls skip the hooks: post-checkout runs bd, whose
@@ -138,6 +175,14 @@ if [ -n "$stray" ]; then
   printf '%s\n' "$stray" | sed 's/^/  /'
   die "운영 체크아웃에 main 에 없는 커밋이 있다. PR 로 main 에 넣거나 태그를 단 뒤 다시 돈다"
 fi
+# Remote checks run before the local move, so a refused remote leaves every
+# host where it was.
+for ((i = 0; i < ${#r_prefix[@]}; i++)); do
+  out="$(remote "$i" prepare "${r_checkout[$i]}" "$target" 2>&1)" || {
+    printf '%s\n' "$out" | sed 's/^/  /'
+    die "원격 체크아웃을 옮길 수 없다 : ${r_prefix[$i]} ${r_checkout[$i]}"
+  }
+done
 dropped="$(ops log --format='%h %s' HEAD --not "$target")"
 [ -z "$dropped" ] || { say "    대상에 없는 커밋 (원격·태그에 남아 있다) :"; printf '%s\n' "$dropped" | sed 's/^/      /'; }
 if ops merge-base --is-ancestor HEAD "$target"; then moved="fast-forward"; else moved="reset"; fi
@@ -150,6 +195,11 @@ fi
 git -C "$OPS_DIR" config core.hooksPath .beads/hooks || die "운영 체크아웃에 훅을 걸지 못했다"
 say "    $moved : main $(ops rev-parse --short HEAD)"
 (cd "$OPS_DIR" && "$UV" sync --frozen --extra dev >/dev/null) || die "운영 가상환경을 맞추지 못했다"
+for ((i = 0; i < ${#r_prefix[@]}; i++)); do
+  moved_to="$(remote "$i" move "${r_checkout[$i]}" "$target" 2>&1)" \
+    || die "원격 체크아웃을 옮기지 못했다 : ${r_prefix[$i]} ${r_checkout[$i]} - $moved_to"
+  say "    원격 ${r_checkout[$i]} : main $moved_to"
+done
 
 begin "재기동 요청"
 # Every running bot whose install is this checkout loads the new tree, so each
@@ -181,7 +231,21 @@ for b in "${!bot_dirs[@]}"; do
   "$LAUNCHCTL" kickstart -k "gui/$(id -u)/${bot_labels[$b]}.supervisor" >/dev/null 2>&1 \
     || say "    $(basename "$dir") 감독 재기동 요청이 거부됐다. 옛 감독이 이 요청을 처리한다"
 done
+r_before=()
+for ((i = 0; i < ${#r_prefix[@]}; i++)); do
+  say "    원격 대상 봇 : ${r_bots[$i]}"
+  state_now="$(remote_state "$i")" || die "원격 봇 상태를 읽지 못했다 : ${r_prefix[$i]}"
+  r_before+=("$state_now")
+  read -r -a rb <<< "${r_bots[$i]}"
+  remote "$i" record "$target" "$source" "${rb[@]}" | sed 's/^/    /'
+  [ "${PIPESTATUS[0]}" = 0 ] || die "원격 배포 대상 기록을 쓰지 못했다 : ${r_prefix[$i]}"
+done
 sleep "$SUPERVISOR_SETTLE_SEC"
+for ((i = 0; i < ${#r_prefix[@]}; i++)); do
+  read -r -a rb <<< "${r_bots[$i]}"
+  remote "$i" mark "$target" "${rb[@]}" \
+    || die "원격 재기동 마커를 쓰지 못했다 : ${r_prefix[$i]}"
+done
 for dir in "${bot_dirs[@]}"; do
   printf '%s\n%s\n%s\n' "$(date +%s)" "${TURN_ID:-unknown}" \
     "scripts/deploy.sh : ${target:0:7} 배포" \
@@ -200,6 +264,13 @@ while :; do
       i=$((i + 1))
     done
   done
+  for ((i = 0; i < ${#r_prefix[@]}; i++)); do
+    now="$(remote_state "$i")" || { swapped=0; continue; }
+    # Rows line up with the ones read before the marker: same dirs, same roles.
+    changed="$(paste -d' ' <(printf '%s\n' "${r_before[$i]}") <(printf '%s\n' "$now") \
+      | awk '$3 == $7 || $7 == "none" { bad = 1 } END { print bad ? 0 : 1 }')"
+    [ "$changed" = 1 ] || swapped=0
+  done
   [ "$swapped" = 1 ] && break
   [ "$(date +%s)" -lt "$deadline" ] || die "PID 가 바뀌지 않았다. 재기동이 되지 않았다"
   sleep 3
@@ -212,6 +283,12 @@ for dir in "${bot_dirs[@]}"; do
     [ "$head" = "$target" ] || bad="$bad $(basename "$dir")/$role=${head:-없음}"
     say "    $(basename "$dir") $role pid=$(cat "$dir/$role.pid" 2>/dev/null) head=${head:0:7}"
   done
+done
+for ((i = 0; i < ${#r_prefix[@]}; i++)); do
+  while read -r dir role pid head; do
+    [ "$head" = "$target" ] || bad="$bad $dir/$role=$head"
+    say "    원격 $dir $role pid=$pid head=${head:0:7}"
+  done < <(remote_state "$i")
 done
 [ -z "$bad" ] || die "기동 커밋이 대상과 다르다 : 기대 ${target:0:7}, 기동$bad"
 

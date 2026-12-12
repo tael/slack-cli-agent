@@ -25,7 +25,7 @@
 ## 2. 배포
 
 - 배포는 scripts/deploy.sh 한 경로로만 한다. 손으로 체리픽하지 않는다.
-- 배포 절차(deploy.sh 의 6단계): 대상 커밋 확인 → 트렁크 확인(대상이 origin/main 의 조상) → 필수 체크 확인(tools/require_checks.sh, 대상 커밋의 필수 체크가 전부 success) → 운영 체크아웃(~/Jobs/slack-cli-agent-ops) 이동(원격 브랜치·태그에 없는 운영 커밋이 있으면 멈춤, 아니면 로컬 main 을 대상으로 옮기고 core.hooksPath 를 .beads/hooks 로 둠, 옛 운영 브랜치 삭제)과 uv sync → 재기동 요청(설치본이 운영 체크아웃이고 감독이 launchd 에 있는 봇 전부에 deploy-target.json 기록, 감독 kickstart, apply-request 마커) → 기동 확인(그 봇 전부의 worker·ingress). 스크립트는 푸시하지 않는다. main 은 PR 머지로 이미 origin 에 있다.
+- 배포 절차(deploy.sh 의 6단계): 대상 커밋 확인 → 트렁크 확인(대상이 origin/main 의 조상) → 필수 체크 확인(tools/require_checks.sh, 대상 커밋의 필수 체크가 전부 success) → 운영 체크아웃(~/Jobs/slack-cli-agent-ops) 이동(원격 브랜치·태그에 없는 운영 커밋이 있으면 멈춤, 아니면 로컬 main 을 대상으로 옮기고 core.hooksPath 를 .beads/hooks 로 둠, 옛 운영 브랜치 삭제)과 uv sync → 재기동 요청(설치본이 운영 체크아웃이고 감독이 launchd 에 있는 봇 전부에 deploy-target.json 기록, 감독 kickstart, apply-request 마커) → 기동 확인(그 봇 전부의 worker·ingress). ~/.config/slack-cli-agent/deploy-remotes 에 적힌 원격 체크아웃(한 줄에 `<원격 셸 명령 접두어> | <체크아웃 경로> | <봇 디렉터리...>`)도 같은 단계를 scripts/deploy-remote.sh 로 밟는다. 원격 검사는 운영 체크아웃 이동 전에 돌아서, 원격이 거부되면 어느 호스트도 옮기지 않는다. 스크립트는 푸시하지 않는다. main 은 PR 머지로 이미 origin 에 있다.
 - 필수 체크가 success 가 아니면 운영 체크아웃을 옮기기 전에 멈춘다. 운영 트리에서 시험을 다시 돌리지 않는다. 롤백(--to)은 트렁크·필수 체크 확인을 건너뛴다.
 - 배포 성공 판정은 worker 와 ingress 둘 다 PID 가 바뀌고 각자의 boot.json head 가 대상 커밋과 일치할 때만이다. 재기동 메시지의 "적용 커밋"만 보고 성공이라 하지 않는다.
 - 롤백은 deploy.sh --to <커밋> 한 줄로 끝나야 한다. 2026-12-09 기준 롤백 지점은 2187da80.
