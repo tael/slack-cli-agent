@@ -44,6 +44,19 @@ class TestReportNamesSections:
         assert "MainAckSection" not in off.sections
         assert "MainAckSection" in on.sections
 
+    def test_section_that_renders_nothing_is_absent(self, tmp_path: Path, library) -> None:
+        from slack_cli_agent.prompt.sections import PromptSection
+
+        class EmptySection(PromptSection):
+            def applies_to(self, ctx: CompositionContext) -> bool:
+                return True
+
+            def render(self, ctx: CompositionContext) -> str:
+                return "  "
+
+        _, report = _composer(tmp_path, library, [EmptySection()]).compose_with_report(_ctx())
+        assert "EmptySection" not in report.sections
+
     def test_audit_carries_hash_and_sections(self, tmp_path: Path, library) -> None:
         text, report = _composer(tmp_path, library).compose_with_report(_ctx())
         audit = report.as_audit_dict()
