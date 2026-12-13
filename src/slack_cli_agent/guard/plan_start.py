@@ -18,13 +18,9 @@ The plan file is also the record: status is ``ok``, ``timeout``,
 
 Workflow classification (record only). Where the pipeline sets
 SCA_PLAN_WORKFLOWS (JSON ``{id: description}``), the same call also picks the
-workflow that fits the request's meaning and writes ``workflow``,
-``workflow_confidence`` and ``workflow_reason`` into the plan file. No length
-or keyword rule: the description of each candidate carries example utterances.
-plan_gate never reads these fields, so the injected text and the turn's
-behavior are unchanged. On a resumed turn the tail of the earlier conversation
-(transcript) is added after the request, because short follow-ups cannot be
-read without it.
+workflow that fits the request's meaning and records it in the plan file;
+plan_gate never reads these fields. On a resumed turn the earlier
+conversation's tail follows the request: short follow-ups need it.
 
 Standard library only. Never fails the prompt: every path ends in exit 0
 with nothing on stdout (UserPromptSubmit stdout would be added to context).
@@ -158,7 +154,6 @@ WORKER_ROLES = {
 
 
 def delegate_line(workers: tuple[str, ...]) -> str:
-    """The planner's delegate rule naming only `workers`."""
     if tuple(workers) == WORKERS:
         return _DELEGATE_WITH_WORKERS
     roles = ", ".join(WORKER_ROLES[name] for name in WORKER_ROLES if name in workers)
@@ -166,7 +161,6 @@ def delegate_line(workers: tuple[str, ...]) -> str:
 
 
 def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
-    """AGENT_DELEGATION on: set and not "0". Absent or empty means off."""
     raw = (env if env is not None else os.environ).get(AGENT_DELEGATION_ENV, "")
     return str(raw).strip() not in ("", "0")
 
@@ -189,7 +183,6 @@ def workflow_candidates(env: dict[str, str] | os._Environ[str] | None = None) ->
 
 
 def intake_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
-    """SCA_PLAN_INTAKE on: set and not "0". Absent or empty means off."""
     raw = (env if env is not None else os.environ).get(INTAKE_ENV, "")
     return str(raw).strip() not in ("", "0")
 
@@ -734,8 +727,6 @@ def _gate_context(transcript: str) -> str:
 
 
 def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = None) -> str:
-    """Reset this request's plan files and launch the planner. Returns what
-    it did, for tests and the hook's silence."""
     if not enabled():
         return "off"
     if data.get("agent_id"):
@@ -922,25 +913,30 @@ def result_event(stdout: str) -> dict[str, Any] | None:
 
 
 def parse(stdout: str) -> tuple[str, dict[str, Any] | None]:
-    """(status, plan) from the CLI's ``--output-format json`` result."""
     result = result_event(stdout)
     if result is None:
         return "bad_output", None
     if result.get("is_error"):
         return "error:cli", None
-    plan = result.get("structured_output")
-    if not isinstance(plan, dict) or plan.get("type") not in ("short", "branch", "explore"):
+    plan = valid_plan(result.get("structured_output"))
+    if plan is None:
         return "bad_output", None
+    plan["cost_usd"] = result.get("total_cost_usd")
+    return "ok", plan
+
+
+def valid_plan(plan: Any) -> dict[str, Any] | None:
+    if not isinstance(plan, dict) or plan.get("type") not in ("short", "branch", "explore"):
+        return None
     branches = plan.get("branches")
     if not isinstance(branches, list):
-        return "bad_output", None
+        return None
     kind, count = plan["type"], len(branches)
     if (kind == "short" and count) or (kind == "branch" and not 2 <= count <= 5) or (
         kind == "explore" and not 1 <= count <= 3
     ):
         plan["count_note"] = f"{kind}:{count}"  # recorded, plan kept as given
-    plan["cost_usd"] = result.get("total_cost_usd")
-    return "ok", plan
+    return plan
 
 
 WORKFLOW_FIELDS = ("workflow", "workflow_confidence", "workflow_reason")
@@ -1002,7 +998,6 @@ def _clean_output_v2(value: Any) -> dict[str, Any] | None:
 
 
 def _clean_work(plan: dict[str, Any], dropped: list[str], enabled: bool = True) -> None:
-    """Keep ``work`` only as one of WORK_VALUES; an off intake removes it."""
     if "work" not in plan:
         return
     if enabled and str(plan["work"]).strip() in WORK_VALUES:
@@ -1204,11 +1199,34 @@ def _write_ledger(transcript: str, raw_steps: Any, request: str) -> str:
     return f"created:{len(steps)}"
 
 
+def settle_plan(
+    plan: dict[str, Any], record: dict[str, Any], *, transcript: str, request: str,
+    context: str, candidates: dict[str, str], mode: str, intake: bool,
+) -> None:
+    if (refined := check_refine(plan, mode)) is not None:
+        record["refine"] = refined
+    if check_workflow(plan, candidates) == "invalid":
+        record["workflow_error"] = "invalid"
+    if intake and intake_schema() == 2:
+        dropped, fixed = check_intake_v2(plan)
+        if demoted := demote_unsupported_guess(plan, request, context):
+            record["guess_demoted"] = demoted
+        if fixed:
+            record["intake_fixed"] = fixed
+    else:
+        dropped = check_intake(plan, intake)
+    if dropped:
+        record["intake_dropped"] = dropped
+    raw_steps = plan.pop("steps", None)
+    if steps_enabled():
+        record["steps_ledger"] = _write_ledger(transcript, raw_steps, request)
+    record.update(plan)
+
+
 def run(
     transcript: str, *, caller: Any = _call_planner, timeout: float = TIMEOUT_SEC,
     refiner: Any = _call_refiner, now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Planner process body: call the model and write the plan file."""
     model = os.environ.get(PLAN_MODEL_ENV) or DEFAULT_MODEL
     started = time.monotonic()
     record: dict[str, Any] = {"model": model}
@@ -1236,28 +1254,10 @@ def run(
             proc = caller(prompt + RCA_RETRY_NOTE, model, timeout)
             status, plan = parse(proc.stdout or "")
         if plan is not None:
-            combined = check_refine(plan, mode)
-            if combined is not None:
-                record["refine"] = combined
-            note = check_workflow(plan, candidates)
-            if note == "invalid":
-                record["workflow_error"] = "invalid"
-            if intake and intake_schema() == 2:
-                dropped, fixed = check_intake_v2(plan)
-                demoted = demote_unsupported_guess(plan, request, context)
-                if demoted:
-                    record["guess_demoted"] = demoted
-                if fixed:
-                    record["intake_fixed"] = fixed
-            else:
-                dropped = check_intake(plan, intake)
-            if dropped:
-                record["intake_dropped"] = dropped
-            if steps_enabled():
-                record["steps_ledger"] = _write_ledger(transcript, plan.pop("steps", None), request)
-            else:
-                plan.pop("steps", None)
-            record.update(plan)
+            settle_plan(
+                plan, record, transcript=transcript, request=request, context=context,
+                candidates=candidates, mode=mode, intake=intake,
+            )
     except subprocess.TimeoutExpired:
         status = "timeout"
     except Exception as exc:  # noqa: BLE001 - the plan file records the failure
