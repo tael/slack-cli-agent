@@ -88,6 +88,19 @@ class TestPlanSourcesEnv:
         env = pipeline._plan_gate_env("owner", None, tools)
         assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault", "browser"]
 
+    @pytest.mark.parametrize("delegates", [True, False])
+    def test_skill_names_reach_the_hooks_on_a_delegating_turn_without_steps(
+        self, tmp_path: Path, delegates: bool,
+    ) -> None:
+        from slack_cli_agent.guard.pretool import plan_gate
+
+        (tmp_path / "skills" / "google-calendar").mkdir(parents=True)
+        (tmp_path / "skills" / "google-calendar" / "SKILL.md").write_text("---\nname: google-calendar\n---\n")
+        pipeline, tools = self._pipeline(tmp_path, tmp_path / "skills")
+        pipeline._can_delegate = lambda _tools: delegates
+        env = pipeline._plan_gate_env("owner", None, tools)
+        assert (plan_gate.skill_names(env) == {"google-calendar"}) is delegates
+
     def test_only_tool_names_are_loaded_when_skill_directory_missing(self, tmp_path: Path) -> None:
         pipeline, tools = self._pipeline(tmp_path, None)
         env = pipeline._plan_gate_env("owner", None, tools)

@@ -45,6 +45,8 @@ AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 HANDOFF_NAME = "handoff"
 #: Same as plan_start.SKILLS_ENV: the skills the planner was offered as sources.
 SKILLS_ENV = "SCA_PLAN_SKILLS"
+#: JSON list of the bot's skill names, set by the pipeline on every delegating turn.
+SKILL_NAMES_ENV = "SCA_PLAN_SKILL_NAMES"
 #: Skills a read-only worker runs; every other skill runs commands that lookup may not.
 SKILL_WORKERS = {"slack-read": "slack"}
 #: Workers that cannot run a skill's commands, so a skill branch planned for them goes to handoff.
@@ -348,13 +350,18 @@ def render_compact(plan: dict[str, Any]) -> str:
 
 
 def skill_names(env: dict[str, str] | os._Environ[str] | None = None) -> frozenset[str]:
-    raw = (env if env is not None else os.environ).get(SKILLS_ENV, "")
-    try:
-        value = json.loads(raw) if str(raw).strip() else []
-    except ValueError:
-        return frozenset()
-    items = value if isinstance(value, list) else []
-    return frozenset(str(i["name"]).strip() for i in items if isinstance(i, dict) and str(i.get("name") or "").strip())
+    env = env if env is not None else os.environ
+    names: set[str] = set()
+    for key in (SKILL_NAMES_ENV, SKILLS_ENV):
+        try:
+            value = json.loads(env.get(key, "") or "[]")
+        except ValueError:
+            continue
+        for item in value if isinstance(value, list) else []:
+            name = item.get("name") if isinstance(item, dict) else item
+            if isinstance(name, str) and name.strip():
+                names.add(name.strip())
+    return frozenset(names)
 
 
 def _branch_skill(branch: dict[str, Any], skills: frozenset[str]) -> str:

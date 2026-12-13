@@ -66,6 +66,7 @@ from ..guard.plan_steps import SKILLS_ENV as PLAN_SKILLS_ENV
 from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV, intake_view
+from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
 from ..guard.watch import (
     watch_due_at,
     watch_next_check_at,
@@ -1670,9 +1671,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
     def _plan_gate_env(
         self, tier: str, config: ChannelConfig | None, tools: ToolSelection | None = None,
     ) -> dict[str, str]:
-        """PLAN_GATE for guard/plan_start and guard/pretool/plan_gate. Only
-        on a turn FlowSection applies to (same flow_applies), so no plan is
-        injected where the prompt never mentions one. Absent means off."""
+        """PLAN_GATE for guard/plan_start and guard/pretool/plan_gate, only on a turn FlowSection applies to
+        (same flow_applies), so no plan is injected where the prompt never mentions one. Absent means off."""
         chat = config is not None and (config.chat == "active" or config.mode == "chat")
         if self._plan_gate_responses <= 0 or not flow_applies(tier, chat=chat):
             return {}
@@ -1688,8 +1688,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             env[PLAN_INTAKE_ENV] = "1"
             if self._plan_intake_schema == 2:
                 env[PLAN_INTAKE_SCHEMA_ENV] = "2"
-            if sources:
-                env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
             if self._plan_intake_inject:
                 env[INTAKE_INJECT_ENV] = "1"
             if self._plan_intake_check:
@@ -1703,8 +1701,10 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             env[PLAN_SKILLS_ENV] = json.dumps(
                 [{"name": s["name"], "description": s["description"]} for s in skills], ensure_ascii=False,
             )
-            if sources:
-                env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
+        if sources and (self._plan_intake or self._plan_steps):
+            env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
+        if skills and tools is not None and self._can_delegate(tools):
+            env[PLAN_SKILL_NAMES_ENV] = json.dumps([s["name"] for s in skills], ensure_ascii=False)
         return env
 
     def _plan_sources(self, tools: ToolSelection | None, skills: list[dict[str, str]]) -> list[str]:
