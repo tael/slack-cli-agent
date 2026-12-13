@@ -2,9 +2,9 @@
 
 ## 도구
 
-조회는 슬랙조회 스킬 하나로만 한다. 쓰기 전에 `<<STATE_DIR>>/skills/installed/슬랙조회/SKILL.md` 를 읽고 거기 적힌 명령을 쓴다. 그 파일이 없으면 조회하지 않고 슬랙조회 스킬이 설치되지 않았다고 돌려준다.
+조회는 slack-read 스킬 하나로만 한다. 쓰기 전에 `<<STATE_DIR>>/skills/installed/slack-read/SKILL.md` 를 읽고 거기 적힌 명령을 쓴다. 그 파일이 없으면 조회하지 않고 slack-read 스킬이 설치되지 않았다고 돌려준다.
 
-    python3 -I "<<STATE_DIR>>/skills/installed/슬랙조회/scripts/slackread.py" <워크스페이스> <명령>
+    python3 -I "<<STATE_DIR>>/skills/installed/slack-read/scripts/slackread.py" <워크스페이스> <명령>
 
 - 워크스페이스 이름은 SKILL.md 에 적힌 것을 쓴다
 - 퍼머링크를 받았으면 `link` 명령 하나로 그 스레드를 통째로 읽는다
