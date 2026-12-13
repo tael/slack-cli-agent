@@ -47,10 +47,8 @@ HANDOFF_NAME = "handoff"
 SKILLS_ENV = "SCA_PLAN_SKILLS"
 #: JSON list of the bot's skill names, set by the pipeline on every delegating turn.
 SKILL_NAMES_ENV = "SCA_PLAN_SKILL_NAMES"
-#: Skills a read-only worker runs; every other skill runs commands that lookup may not.
+#: Skills with their own worker; every other skill branch goes to handoff, whatever the planner named.
 SKILL_WORKERS = {"slack-read": "slack"}
-#: Workers that cannot run a skill's commands, so a skill branch planned for them goes to handoff.
-NO_SKILL_RUNNERS = frozenset({"lookup", "none", ""})
 
 #: Default for PLAN_GATE when the pipeline sets it; only its sign matters.
 DEFAULT_RESPONSES = 3
@@ -371,15 +369,13 @@ def _branch_skill(branch: dict[str, Any], skills: frozenset[str]) -> str:
 
 
 def branch_delegate(branch: dict[str, Any], skills: frozenset[str]) -> str:
-    """The worker that runs the branch on a delegating turn. The main calls no tool,
-    so a branch without one goes to handoff; a skill branch goes to a worker that can run it."""
+    """The worker that runs the branch on a delegating turn. The main calls no tool, so a branch
+    without one goes to handoff. The planner misnames skill branches (lookup, slack), so those are fixed here."""
     delegate = str(branch.get("delegate") or "none")
     skill = _branch_skill(branch, skills)
-    if skill and skill in SKILL_WORKERS:
-        return SKILL_WORKERS[skill]
-    if delegate == "none" or (skill and delegate in NO_SKILL_RUNNERS):
-        return HANDOFF_NAME
-    return delegate
+    if skill:
+        return SKILL_WORKERS.get(skill, HANDOFF_NAME)
+    return HANDOFF_NAME if delegate == "none" else delegate
 
 
 def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset()) -> str:

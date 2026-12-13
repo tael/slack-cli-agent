@@ -34,6 +34,11 @@ class TestSkillBranchGoesToAWorkerThatCanRunIt:
         assert 'Agent(subagent_type="handoff", prompt="범위: google-calendar / 목표: 일정' in text
         assert 'Agent(subagent_type="lookup", prompt="범위: WebFetch / 목표: 날씨' in text
 
+    @pytest.mark.parametrize("planned", ["slack", "analyst", "probe"])
+    def test_skill_branch_goes_to_handoff_whatever_worker_was_planned(self, planned: str) -> None:
+        branch = _branch("일정", "google-calendar", planned)
+        assert pg.branch_delegate(branch, frozenset({"google-calendar"})) == "handoff"
+
     def test_slack_read_skill_goes_to_slack(self) -> None:
         plan = _plan(_branch("스레드", "slack-read", "lookup"), _branch("날씨", "WebFetch", "lookup"))
         assert 'Agent(subagent_type="slack", prompt="범위: slack-read' in pg.render(plan, True, True)
