@@ -221,7 +221,7 @@ class TestApiModeCommand:
         assert result.message
 
     def test_is_among_known_modes(self) -> None:
-        from slack_cli_agent.core.application import KNOWN_MODES
+        from slack_cli_agent.prompt.sections import KNOWN_MODES
 
         assert "api_helpdesk" in KNOWN_MODES
 

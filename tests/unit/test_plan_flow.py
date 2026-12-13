@@ -21,11 +21,11 @@ from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import plan_start as ps
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
+from slack_cli_agent.prompt.flow_sections import FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import (
     FLOW_TIERS,
     CompositionContext,
-    FlowSection,
     flow_applies,
 )
 

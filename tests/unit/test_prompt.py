@@ -384,7 +384,7 @@ class TestPromptLibraryDefaultsFallback:
         state_dir = tmp_path / "state_prompts"
         state_dir.mkdir()
         library = PromptLibrary(state_dir)
-        from slack_cli_agent.core.application import DEFAULT_PROMPT, mode_prompt_names
+        from slack_cli_agent.prompt.sections import DEFAULT_PROMPT, mode_prompt_names
 
         required = {DEFAULT_PROMPT, *mode_prompt_names().values()}
         required |= {

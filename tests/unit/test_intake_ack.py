@@ -179,7 +179,7 @@ class TestIntakeAck:
         record = json.loads(ack_record_path(plan_file).read_text(encoding="utf-8"))
         assert ack_record_path(plan_file).name == "t.plan.ack.json"
         assert record["posted"] is True and record["latency_sec"] >= 0.05
-        assert set(record) == {"posted", "posted_at", "latency_sec", "reason_if_not"}
+        assert set(record) == {"posted", "posted_at", "latency_sec", "reason_if_not", "source"}
 
     def test_a_non_post_also_leaves_the_reason_in_ack_json(self, tmp_path: Path) -> None:
         plan_file = tmp_path / "t.plan.json"

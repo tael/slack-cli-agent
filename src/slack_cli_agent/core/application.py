@@ -119,11 +119,13 @@ from ..plugin.hooks import (
 from ..plugin.loader import PluginLoader
 from ..plugin.peer import PeerRecoveryPlugin
 from ..prompt.composer import PromptComposer, SystemPromptComposer
+from ..prompt.flow_sections import FlowSection, MainAckSection
 from ..prompt.knowledge import KnowledgeLoader
 from ..prompt.library import PromptLibrary
 from ..prompt.linked_threads import LinkedThreadNote
 from ..prompt.retrieval import RetrievalConfig
 from ..prompt.sections import (
+    DEFAULT_PROMPT,
     AdvisorSection,
     AskerSection,
     AskSection,
@@ -132,7 +134,6 @@ from ..prompt.sections import (
     CacheBoundarySection,
     ChannelModeSection,
     CompositionContext,
-    FlowSection,
     GoalSection,
     KnowledgeSection,
     MemoryPathSection,
@@ -153,6 +154,7 @@ from ..prompt.sections import (
     WatchBackgroundSection,
     WatchSection,
     WorkStyleSection,
+    mode_prompt_names,
 )
 from ..reliability.catchup import CatchupService
 from ..reliability.channel_join import join_registered_channels
@@ -251,11 +253,6 @@ log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
-# One prompt file per channel mode, by naming convention — mode "agent_coach"
-# maps to prompts/prompt_agent_coach.md without needing a lookup table.
-DEFAULT_PROMPT = "PROMPT_DEFAULT"
-KNOWN_MODES: tuple[str, ...] = ("private", "agent_coach", "api_helpdesk", "chat")
-
 # Common knowledge files (prompt/knowledge.py's `_*.md` convention) named
 # after one of these load on every request, regardless of whether the
 # request's words match that file's own `when:` trigger. Empty by default —
@@ -267,11 +264,6 @@ ALWAYS_SKILLS: tuple[str, ...] = ()
 SOCKET_LOGGERS: tuple[str, ...] = ("slack_sdk.socket_mode", "slack_bolt")
 # Delays the first usage check so one sample is stored before any judgement.
 USAGE_CHECK_FIRST_DELAY_SEC = 60.0
-
-
-def mode_prompt_names(modes: Sequence[str] = KNOWN_MODES) -> dict[str, str]:
-    return {mode: f"PROMPT_{mode.upper()}" for mode in modes}
-
 
 
 class Application:
@@ -655,6 +647,7 @@ class Application:
             WorkStyleSection(),
             ParallelToolCallsSection(),
             FlowSection(enabled=self._settings.plan_flow),
+            MainAckSection(enabled=self._settings.main_ack),
             WatchSection(),
             CacheBoundarySection(enabled=self._settings.system_prompt_split),
             # The tier note's reach follows the tools this message unlocked.
@@ -1067,6 +1060,7 @@ class Application:
                 plan_file=self._plan_file_path,
                 intake_ack=self._settings.intake_ack,
                 intake_ack_after_sec=self._settings.intake_ack_after_sec,
+                main_ack=self._settings.main_ack,
                 # built lazily rather than as a field — eagerly building it here would
                 # look up the bot user ID, making assembly alone call out to Slack
                 participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),

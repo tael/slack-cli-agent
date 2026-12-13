@@ -338,6 +338,9 @@ class RuntimeSettings:
     # Needs plan_intake. 0 seconds posts as soon as the plan arrives.
     intake_ack: bool = False
     intake_ack_after_sec: float = 0
+    # When on, a turn that posts an intake ack asks the claude main model for an `ACK:` line
+    # before its first tool call and posts that line, ahead of the plan's ack. Needs intake_ack.
+    main_ack: bool = False
 
     #: The restart supervisor writes an apply-request itself when the install
     #: checkout's HEAD moves on main with a clean tree.

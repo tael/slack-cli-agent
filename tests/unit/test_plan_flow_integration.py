@@ -140,7 +140,7 @@ def test_verifier_model_is_at_least_the_main_model() -> None:
 
 
 def test_the_guidance_does_not_mention_a_worker_missing_from_the_profile() -> None:
-    from slack_cli_agent.prompt.sections import registered_lines
+    from slack_cli_agent.prompt.flow_sections import registered_lines
 
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     kept = registered_lines(note, ("lookup", "analyst"))

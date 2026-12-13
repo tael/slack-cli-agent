@@ -7,15 +7,16 @@ from pathlib import Path
 import pytest
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
-from slack_cli_agent.core.application import (
-    ALWAYS_SKILLS,
-    DEFAULT_PROMPT,
-    KNOWN_MODES,
-    mode_prompt_names,
-)
+from slack_cli_agent.core.application import ALWAYS_SKILLS
 from slack_cli_agent.prompt.knowledge import KnowledgeLoader
 from slack_cli_agent.prompt.library import PromptLibrary
-from slack_cli_agent.prompt.sections import ChannelModeSection, CompositionContext
+from slack_cli_agent.prompt.sections import (
+    DEFAULT_PROMPT,
+    KNOWN_MODES,
+    ChannelModeSection,
+    CompositionContext,
+    mode_prompt_names,
+)
 
 PRINCIPAL = Principal(user_id="U1", channel="C1", trust=TrustLevel.GENERAL, is_direct_message=False)
 

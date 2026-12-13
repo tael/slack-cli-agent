@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from types import TracebackType
 from typing import Any
@@ -41,11 +42,13 @@ class AckOutcome:
     posted_at: float | None = None
     latency_sec: float | None = None
     reason: str = ""
+    source: str = ""
 
     def audit_fields(self) -> dict[str, Any]:
         fields: dict[str, Any] = {"ack_posted": self.posted}
         if self.posted:
             fields["ack_latency_sec"] = self.latency_sec
+            fields["ack_source"] = self.source
         else:
             fields["ack_skip_reason"] = self.reason
         return fields
@@ -54,6 +57,7 @@ class AckOutcome:
         return {
             "posted": self.posted, "posted_at": self.posted_at,
             "latency_sec": self.latency_sec, "reason_if_not": self.reason,
+            "source": self.source,
         }
 
 
@@ -135,12 +139,87 @@ def judge_plan(
     ack = plan.get("ack")
     if not isinstance(ack, str) or not ack.strip():
         return "", "no_ack"
+    return clean_ack(ack, sources), ""
+
+
+def clean_ack(ack: str, sources: Sequence[str] = ()) -> str:
+    """The postable form of an ack written before any lookup ran."""
     if _DENIAL_RE.search(ack):
-        return NEUTRAL_ACK, ""
+        return NEUTRAL_ACK
     text = _drop_capability_denials(ack)
     if text != NEUTRAL_WORK_ACK:
         text = _drop_unavailable_systems(text, sources) or NEUTRAL_WORK_ACK
-    return text[:ACK_LIMIT], ""
+    return text[:ACK_LIMIT]
+
+
+#: Line prefix the main model writes its ack under (prompt MAIN_ACK_NOTE).
+ACK_PREFIX = "ACK:"
+
+
+def strip_leading_ack(body: str) -> str:
+    """`body` without its first line when that line is the main model's ack.
+
+    A body that is only the ack keeps the sentence, so a turn never ends ok with nothing to post.
+    """
+    head, sep, rest = body.partition("\n")
+    if not head.startswith(ACK_PREFIX):
+        return body
+    remainder = rest.lstrip("\n")
+    return remainder if sep and remainder.strip() else head.removeprefix(ACK_PREFIX).strip()
+
+
+def _epoch(stamp: object) -> float | None:
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except ValueError:
+        return None
+
+
+def _first_block(row: dict[str, Any]) -> dict[str, Any] | None:
+    content = (row.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return None
+    for block in content:
+        if isinstance(block, dict) and block.get("type") in ("text", "tool_use"):
+            return block
+    return None
+
+
+def read_main_ack(path: Path, offset: int, start: float) -> tuple[str | None, bool]:
+    """(ack sentence, decided) from the transcript bytes after `offset`.
+
+    Claude Code writes the text line of a message only once the whole message is done, so a
+    line whose message stopped for a tool call is an ack written before any tool ran. Its
+    first text or tool_use block decides the turn; the rows before `start` belong to an
+    earlier turn of a resumed session.
+    """
+    try:
+        with path.open("rb") as f:
+            f.seek(offset)
+            data = f.read()
+    except OSError:
+        return None, False
+    for raw in data.split(b"\n"):
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("type") != "assistant":
+            continue
+        at = _epoch(row.get("timestamp"))
+        if at is None or at < start - STALE_SLACK_SEC:
+            continue
+        block = _first_block(row)
+        if block is None:
+            continue
+        text = str(block.get("text") or "").strip() if block.get("type") == "text" else ""
+        stop = (row.get("message") or {}).get("stop_reason")
+        if text.startswith(ACK_PREFIX) and "\n" not in text and stop == "tool_use":
+            return text.removeprefix(ACK_PREFIX).strip() or None, True
+        return None, True
+    return None, False
 
 
 def _ts_of(result: object) -> tuple[str, ...]:
@@ -171,9 +250,14 @@ class IntakeAck:
         poll_sec: float = 1.0,
         alive: Callable[[], bool | None] | None = None,
         sources: Sequence[str] = (),
+        resolve_transcript: Callable[[], Path | None] | None = None,
     ) -> None:
         self._sources = tuple(sources)
         self._resolve_plan = resolve_plan
+        # The main model's `ACK:` line; None leaves the plan as the only source.
+        self._resolve_transcript = resolve_transcript
+        self._transcript_offsets: dict[Path, int] = {}
+        self._main_decided = resolve_transcript is None
         # The asker can delete the question mid-turn, leaving the ack alone in the channel
         # with its parent gone. ``alive`` is checked right before the ack posts; only a
         # definite deletion (False) skips, an unknown (None) still posts.
@@ -193,6 +277,12 @@ class IntakeAck:
         self.outcome = AckOutcome(posted=False, reason="not_finished")
 
     def __enter__(self) -> IntakeAck:
+        transcript = self._safe_call(self._resolve_transcript)
+        if transcript is not None:
+            try:
+                self._transcript_offsets[transcript] = transcript.stat().st_size
+            except OSError:
+                self._transcript_offsets[transcript] = 0
         self._thread = threading.Thread(target=self._run, name="intake-ack", daemon=True)
         self._thread.start()
         return self
@@ -215,20 +305,40 @@ class IntakeAck:
             if remaining > 0:
                 self._stop.wait(min(remaining, self._poll))
                 continue
+            main = self._main_ack()
+            if main and self._try_post(main, source="main"):
+                return
             text, _ = judge_plan(
                 read_plan(self._safe_resolve()), start=self._start, sources=self._sources,
             )
-            if text and self._try_post(text):
+            if text and self._try_post(text, source="plan"):
                 return
             self._stop.wait(self._poll)
 
+    def _main_ack(self) -> str:
+        if self._main_decided:
+            return ""
+        path = self._safe_call(self._resolve_transcript)
+        if path is None:
+            return ""
+        # A retry on a new session writes a file that did not exist at enter: read it all.
+        sentence, decided = read_main_ack(path, self._transcript_offsets.get(path, 0), self._start)
+        self._main_decided = decided
+        return clean_ack(sentence, self._sources) if sentence else ""
+
     def _safe_resolve(self) -> Path | None:
+        return self._safe_call(self._resolve_plan)
+
+    @staticmethod
+    def _safe_call(resolve: Callable[[], Path | None] | None) -> Path | None:
+        if resolve is None:
+            return None
         try:
-            return self._resolve_plan()
+            return resolve()
         except Exception:  # noqa: BLE001 -- path lookup is best effort
             return None
 
-    def _try_post(self, text: str) -> bool:
+    def _try_post(self, text: str, *, source: str) -> bool:
         with self._lock:
             if self._stop.is_set():
                 return False
@@ -245,6 +355,7 @@ class IntakeAck:
             self.posted_ts = _ts_of(result)
             self._posted = AckOutcome(
                 posted=True, posted_at=posted_at, latency_sec=round(posted_at - self._start, 3),
+                source=source,
             )
             return True
 

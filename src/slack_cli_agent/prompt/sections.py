@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import re
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -152,6 +151,8 @@ class CompositionContext:
     #: Subagent names the profile registers. FlowSection drops delegation
     #: lines naming any other; () keeps them all.
     workers: tuple[str, ...] = ()
+    #: This turn posts the main model's `ACK:` line as its intake ack (pipeline._main_ack_applies).
+    main_ack: bool = False
     chat_level: str = "normal"
     silent_mark: str = SILENT_MARK
     library: PromptLibrary | None = None
@@ -317,6 +318,15 @@ class RosterSection(PromptSection):
             "사내 데이터는 사람을 계정 핸들로 남긴다. 계정 핸들이 나오면 이 파일을 "
             "열어 이름을 확인한다. 표에 없는 핸들은 지어내지 않는다.\n"
         )
+
+
+# One prompt file per channel mode, by naming convention — mode "agent_coach"
+# maps to prompts/prompt_agent_coach.md without needing a lookup table.
+DEFAULT_PROMPT = "PROMPT_DEFAULT"
+KNOWN_MODES: tuple[str, ...] = ("private", "agent_coach", "api_helpdesk", "chat")
+
+def mode_prompt_names(modes: Sequence[str] = KNOWN_MODES) -> dict[str, str]:
+    return {mode: f"PROMPT_{mode.upper()}" for mode in modes}
 
 
 class ChannelModeSection(PromptSection):
@@ -906,70 +916,6 @@ def flow_applies(tier: str, *, chat: bool, aside: bool = False) -> bool:
     check only look back.
     """
     return tier in FLOW_TIERS and not chat and not aside
-
-
-#: Slot in flow_note.md where the delegation lines go (flow_delegation_note.md).
-FLOW_DELEGATION_SLOT = "FLOW_DELEGATION"
-
-#: Step 3 lines for a turn without subagents. A delegating turn gets
-#: flow_delegation_note.md in their place, so the main is never told both to
-#: run every branch itself and to hand branches to workers.
-FLOW_MAIN_ONLY_LINES = (
-    "- 의존이 없는 갈래는 한 응답에서 함께 시작한다. 갈래마다 2단계에서 정한 도구로 부른다\n"
-    "- 조회는 병렬로 돌리고 쓰기는 한 흐름에 둔다. 같은 파일에 두 갈래가 쓰지 않게 한다\n"
-    "- 갈래는 메인이 도구 호출을 묶어 부른다\n"
-)
-
-
-_SUBAGENT_NAME = re.compile(r'subagent_type="(\w+)"')
-
-
-def registered_lines(text: str, workers: tuple[str, ...]) -> str:
-    """`text` without the lines that name a subagent outside `workers`.
-
-    The delegation note lists every worker any profile has. A profile with
-    fewer must not be told about the rest, or the main calls an agent that
-    does not exist and falls back to a general one.
-    """
-    keep = set(workers)
-    return "".join(
-        line for line in text.splitlines(keepends=True)
-        if all(name in keep for name in _SUBAGENT_NAME.findall(line))
-    )
-
-
-class FlowSection(PromptSection):
-    """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
-
-    The note tells the model to follow the plan-steps
-    plan the engine makes (guard/plan_start) and plan_gate injects, and hands
-    every branch of a request that needs more than one call to Agent(subagent_type="lookup"|"analyst") -- the
-    delegation lines (flow_delegation_note.md) only on a turn whose tool list
-    has Agent or Task (ctx.delegation). The pipeline turns both hooks on with
-    the same flow_applies.
-    `enabled` comes from the profile setting `plan_flow`.
-    """
-
-    def __init__(self, enabled: bool = True) -> None:
-        self._enabled = enabled
-
-    def applies_to(self, ctx: CompositionContext) -> bool:
-        return self._enabled and flow_applies(
-            ctx.turn_tier, chat=ctx.is_chat, aside=ctx.aside or ctx.watch_check,
-        )
-
-    def render(self, ctx: CompositionContext) -> str:
-        library = ctx._library_or_raise()
-        note = library.text("FLOW_NOTE")
-        # The slot takes its whole line. A state-dir flow_note.md without the
-        # slot keeps its own text.
-        lines = (
-            library.text("FLOW_DELEGATION_NOTE").rstrip("\n") + "\n"
-            if ctx.delegation else FLOW_MAIN_ONLY_LINES
-        )
-        if ctx.delegation and ctx.workers:
-            lines = registered_lines(lines, ctx.workers)
-        return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
 
 class AttachmentSection(PromptSection):

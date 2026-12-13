@@ -117,6 +117,7 @@ from .markers import (
     take_recipient_tag,
 )
 from .mcp_routing import encode_servers, select_mcp_servers
+from .pipeline_ack import IntakeAckStageMixin
 from .pipeline_ports import (
     AccessPolicyPort,
     AdvisorEngine,
@@ -127,7 +128,6 @@ from .pipeline_ports import (
     ElapsedFooterPublisher,
     FingerprintComposer,
     KnowledgePathComposer,
-    MessageDeleter,
     OpeningInstructionsEngine,
     PublisherPort,
     ReactionPort,
@@ -252,7 +252,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
 
 
-class RequestPipeline(ReplyStageMixin):
+class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
     def __init__(
         self,
         *,
@@ -316,6 +316,8 @@ class RequestPipeline(ReplyStageMixin):
         # intake_ack_after_sec after the request started.
         intake_ack: bool = False,
         intake_ack_after_sec: float = 12.0,
+        # The claude main model's `ACK:` line becomes the ack (RuntimeSettings.main_ack).
+        main_ack: bool = False,
         mention_table: Callable[[], Mapping[str, str]] = dict,
         slow_reporter: SlowRequestReporter | None = None,
         # Splits each request's wall time into named items for its audit row
@@ -474,6 +476,7 @@ class RequestPipeline(ReplyStageMixin):
         self._plan_file = plan_file
         self._intake_ack = intake_ack
         self._intake_ack_after_sec = intake_ack_after_sec
+        self._main_ack = main_ack
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
         # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
@@ -633,37 +636,6 @@ class RequestPipeline(ReplyStageMixin):
             ),
             lookups=self._tool_policy.lookups_for(principal, asker_is_bot=is_bot),
         )
-
-    def _intake_ack_watcher(
-        self, ctx: RequestContext, config: ChannelConfig | None, tier: str, *, start: float,
-        post: Callable[[str], object], plan_path: Callable[[], Path | None],
-        sources: Sequence[str] = (),
-    ) -> IntakeAck | None:
-        """The ack watcher for this request, or None when it does not apply."""
-        if (
-            not self._intake_ack or not self._plan_intake or self._plan_file is None
-            or (config is not None and not config.intake_ack)
-            or not self._plan_gate_env(tier, config)
-        ):
-            return None
-        checker = self._origin_alive
-        return IntakeAck(
-            resolve_plan=plan_path, post=post, after_sec=self._intake_ack_after_sec, start=start,
-            now=self._now, poll_sec=self._intake_ack_poll_sec, sources=sources,
-            alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
-        )
-
-    def _retract_ack(self, turn: _Turn) -> int:
-        """Deletes the intake ack when the question is gone; returns how many.
-
-        A deleted question leaves no reply, so the ack must not stay behind as
-        a lone message with nothing to answer.
-        """
-        ack = turn.ack
-        publisher = self._publisher
-        if ack is None or not isinstance(publisher, MessageDeleter) or not ack.posted_ts:
-            return 0
-        return ack.retract(lambda ts: publisher.delete(turn.ctx.channel, ts))
 
     def _progress_session(self, ctx: RequestContext, log_path: Path | None) -> AbstractContextManager[None]:
         """The progress display for this request, or a pass-through when it has none."""
@@ -1612,6 +1584,7 @@ class RequestPipeline(ReplyStageMixin):
             turn_acting_tools=reach[1],
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
+            main_ack=self._main_ack_applies(tier, config),
             request_header=request_header,
             request_excerpts=excerpts,
         )
