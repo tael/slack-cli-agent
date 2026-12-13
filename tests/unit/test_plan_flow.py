@@ -385,16 +385,17 @@ class TestPlanGateForceParallel:
         text = pg.render(_PARALLEL_PLAN, delegation=True, force_parallel=True)
         assert pg.FORCE_PARALLEL_HEAD in text
         assert (
-            'Agent(subagent_type="lookup", prompt="범위: open.er-api.com 안의 <대상 하나> / 목표: 환율 / '
-            '금지: 외부 쓰기 금지 / 반환: 수치 (항목당 한 줄) / 기한: <분>분")'
+            'Agent(subagent_type="lookup", prompt="범위: open.er-api.com / 목표: 환율 / '
+            '금지: 외부 쓰기 금지 / 반환: 수치 (항목당 한 줄)")'
         ) in text
         assert 'Agent(subagent_type="analyst", prompt="범위: ' in text
         assert "목표: 요약" not in text.split(pg.FORCE_PARALLEL_HEAD)[1]
-        assert "목표: 일정" not in text.split(pg.FORCE_PARALLEL_HEAD)[1]
+        assert 'Agent(subagent_type="handoff", prompt="범위: 캘린더 / 목표: 일정' in text
         assert text.endswith(pg.INJECT_TAIL_END)
 
-    def test_no_forced_paragraph_when_only_one_delegation_branch(self) -> None:
-        assert pg.FORCE_PARALLEL_HEAD not in pg.render(_PLAN, delegation=True, force_parallel=True)
+    def test_no_forced_paragraph_when_only_one_independent_branch(self) -> None:
+        single = {**_PLAN, "branches": _PLAN["branches"][1:]}
+        assert pg.FORCE_PARALLEL_HEAD not in pg.render(single, delegation=True, force_parallel=True)
 
     def test_no_forced_paragraph_when_switch_or_delegation_is_off(self) -> None:
         assert pg.FORCE_PARALLEL_HEAD not in pg.render(_PARALLEL_PLAN, delegation=True, force_parallel=False)

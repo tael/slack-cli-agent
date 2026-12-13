@@ -27,7 +27,7 @@ PLANNER_FIRST_LINE = (
     "- 작업 단위가 둘 이상이거나 사내 기록(시스템·데이터·업무의 사실, 현황, 일정, 경위, 결정)을 찾아야 하는 "
     f'요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}", prompt="plan") 를 한 번 부르고 돌아온 작업 순서대로 '
     "진행한다. 그 밖의 short 요청(인사·잡담, 외부 조회 하나, 지정한 대상 하나를 고치거나 실행하는 지시)은 "
-    "planner 없이 바로 처리한다\n"
+    "planner 없이 바로 맞는 작업자에게 맡긴다\n"
 )
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 

@@ -5,8 +5,10 @@ subagent, not from the nested claude call). While the request's plan is
 pending, the main session's first call decides: Agent(subagent_type="planner")
 gets its prompt replaced by the request the nested planner would have read;
 any other non-Agent call marks the plan "skipped" (the main judged the request
-short) and goes through. A worker Agent/Task call before the planner, pending
-or skipped, is denied with the call to make: delegating means several steps.
+short) and goes through. On a delegating turn (AGENT_DELEGATION) the main calls
+no tool itself, so a worker Agent/Task call is that short signal instead: it
+skips the plan and goes through. Elsewhere a worker call before the planner,
+pending or skipped, is denied with the call to make.
 After MAX_DENIED_RESPONSES responses with a denial the calls go through, so a
 turn that never calls the planner is not stuck. A late planner call after a
 skip is still rewritten. A worker's own calls (agent_id) are skipped.
@@ -86,7 +88,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if plan_agent.is_planner_call(call.tool_name, call.tool_input):
         return _rewrite(call)
-    if call.tool_name not in plan_agent.AGENT_TOOLS:
+    if call.tool_name not in plan_agent.AGENT_TOOLS or plan_gate.delegation_from_env(dict(call.env)):
         if status == "pending":
             _skip(call.data["transcript_path"], plan)
         return None

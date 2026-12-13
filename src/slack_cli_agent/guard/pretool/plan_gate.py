@@ -43,6 +43,12 @@ PLAN_GATE_ENV = "PLAN_GATE"
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 #: Same as config.default_agents.HANDOFF_NAME; hooks do not import the config package.
 HANDOFF_NAME = "handoff"
+#: Same as plan_start.SKILLS_ENV: the skills the planner was offered as sources.
+SKILLS_ENV = "SCA_PLAN_SKILLS"
+#: Skills a read-only worker runs; every other skill runs commands that lookup may not.
+SKILL_WORKERS = {"slack-read": "slack"}
+#: Workers that cannot run a skill's commands, so a skill branch planned for them goes to handoff.
+NO_SKILL_RUNNERS = frozenset({"lookup", "none", ""})
 
 #: Default for PLAN_GATE when the pipeline sets it; only its sign matters.
 DEFAULT_RESPONSES = 3
@@ -73,8 +79,13 @@ PLAN_WAIT_UNTIL = "plan_wait_until"
 FORCE_PARALLEL_MIN = 2
 #: Written as the calls to make, not as advice.
 FORCE_PARALLEL_HEAD = (
-    "- 아래 Agent 호출을 지금 다음 응답 하나에 모두 함께 낸다. 이 갈래들을 직접 조회로 대신하지 않는다. "
-    "결과가 모두 돌아온 뒤 합쳐서 답한다\n"
+    "- 아래 Agent 호출을 지시문을 고치지 않고 지금 다음 응답 하나에 모두 함께 낸다. 지시문에 절차를 더하지 않는다. "
+    "이 갈래들을 직접 조회로 대신하지 않는다. 결과가 모두 돌아온 뒤 합쳐서 답한다\n"
+)
+INJECT_RETRY_DELEGATION = (
+    "- 답하기 전에 완료 조건을 하나씩 대조한다. 충족을 확인하지 못한 조건은 직접 조회하지 않고, 실패 사유와 "
+    "바꿔 쓸 도구나 원천을 지시문에 적어 맞는 작업자에게 다시 맡긴다. 맞는 작업자가 없으면 handoff 에 다시 맡긴다. "
+    "모든 경로가 막힌 조건만 시도한 경로와 오류를 적는다"
 )
 INJECT_TAIL_END = (
     "- 갈래가 요청과 맞지 않거나 빠진 일이 있으면 요청을 따른다\n"
@@ -336,31 +347,60 @@ def render_compact(plan: dict[str, Any]) -> str:
     return "\n".join([INJECT_HEAD_COMPACT, *_intake_lines(plan), INJECT_TAIL_END])
 
 
-def delegation_brief(branch: dict[str, Any]) -> str:
-    """Five-item brief; fields the plan lacks stay as placeholders to fill in."""
+def skill_names(env: dict[str, str] | os._Environ[str] | None = None) -> frozenset[str]:
+    raw = (env if env is not None else os.environ).get(SKILLS_ENV, "")
+    try:
+        value = json.loads(raw) if str(raw).strip() else []
+    except ValueError:
+        return frozenset()
+    items = value if isinstance(value, list) else []
+    return frozenset(str(i["name"]).strip() for i in items if isinstance(i, dict) and str(i.get("name") or "").strip())
+
+
+def _branch_skill(branch: dict[str, Any], skills: frozenset[str]) -> str:
+    source = str(branch.get("source") or "").strip()
+    bare = source.rsplit(":", 1)[-1]
+    return bare if bare in skills else ""
+
+
+def branch_delegate(branch: dict[str, Any], skills: frozenset[str]) -> str:
+    """The worker that runs the branch on a delegating turn. The main calls no tool,
+    so a branch without one goes to handoff; a skill branch goes to a worker that can run it."""
+    delegate = str(branch.get("delegate") or "none")
+    skill = _branch_skill(branch, skills)
+    if skill and skill in SKILL_WORKERS:
+        return SKILL_WORKERS[skill]
+    if delegate == "none" or (skill and delegate in NO_SKILL_RUNNERS):
+        return HANDOFF_NAME
+    return delegate
+
+
+def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset()) -> str:
+    """A finished brief the main sends unchanged."""
+    skill = _branch_skill(branch, skills)
+    step = f" / 절차: Skill 도구로 {skill} 스킬을 먼저 연다" if skill else ""
     return (
-        f"범위: {branch.get('source', '')} 안의 <대상 하나> / 목표: {branch.get('goal', '')} / "
-        f"금지: 외부 쓰기 금지 / 반환: {branch.get('returns', '')} (항목당 한 줄) / 기한: <분>분"
+        f"범위: {branch.get('source', '')} / 목표: {branch.get('goal', '')} / "
+        f"금지: 외부 쓰기 금지 / 반환: {branch.get('returns', '')} (항목당 한 줄){step}"
     )
 
 
-def _parallel_calls(plan: dict[str, Any]) -> list[str]:
-    """Agent calls for the delegated branches that depend on nothing."""
+def _parallel_calls(plan: dict[str, Any], skills: frozenset[str] | None = None) -> list[str]:
+    """Agent calls for the branches that depend on nothing."""
+    skills = skill_names() if skills is None else skills
     calls = []
     for branch in plan.get("branches") or []:
         if not isinstance(branch, dict) or branch.get("depends_on"):
             continue
-        delegate = branch.get("delegate") or "none"
-        if delegate == "none":
-            continue
-        brief = delegation_brief(branch)
-        calls.append(f'  Agent(subagent_type="{delegate}", prompt="{brief}")')
+        brief = delegation_brief(branch, skills)
+        calls.append(f'  Agent(subagent_type="{branch_delegate(branch, skills)}", prompt="{brief}")')
     return calls
 
 
 def render(
     plan: dict[str, Any], delegation: bool = False, force_parallel: bool = False, intake: bool = False,
 ) -> str:
+    skills = skill_names()
     lines = [INJECT_HEAD, f"유형 : {_TYPE_LABEL.get(str(plan.get('type')), plan.get('type'))}"]
     done_when = [str(c) for c in plan.get("done_when") or [] if str(c).strip()]
     if done_when:
@@ -369,15 +409,16 @@ def render(
         if not isinstance(branch, dict):
             continue
         depends = ", ".join(str(d) for d in branch.get("depends_on") or []) or "없음"
-        delegate = branch.get("delegate") or "none"
         line = (
             f"{i}. 목표 : {branch.get('goal', '')} / 원천 : {branch.get('source', '')} / "
             f"의존 : {depends} / 반환 : {branch.get('returns', '')}"
         )
         if delegation:
-            line += f" / 위임 : {delegate if delegate != 'none' else HANDOFF_NAME}"
+            line += f" / 위임 : {branch_delegate(branch, skills)}"
         lines.append(line)
-    if done_when:
+    if done_when and delegation:
+        lines.append(INJECT_RETRY_DELEGATION)
+    elif done_when:
         lines.append(
             "- 답하기 전에 완료 조건을 하나씩 대조한다. 충족을 확인하지 못한 조건은 답하기 전에 다른 도구, 명령, "
             "출처로 조회해 확정한다. 모든 경로가 막힌 조건만 시도한 경로와 오류를 적는다"
@@ -387,7 +428,7 @@ def render(
     if intake:
         lines += _intake_lines(plan)
     tail = INJECT_TAIL_HEAD + (INJECT_TAIL_DELEGATION if delegation else "")
-    calls = _parallel_calls(plan) if delegation and force_parallel else []
+    calls = _parallel_calls(plan, skills) if delegation and force_parallel else []
     if len(calls) >= FORCE_PARALLEL_MIN:
         tail += FORCE_PARALLEL_HEAD + "\n".join(calls) + "\n"
     return "\n".join(lines) + "\n" + tail + INJECT_TAIL_END

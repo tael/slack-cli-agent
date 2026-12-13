@@ -126,7 +126,16 @@ class TestStart:
 
 
 class TestGate:
-    def test_worker_before_the_planner_is_denied_with_the_exact_call(self, transcript: str) -> None:
+    def test_worker_before_the_planner_skips_the_plan_on_a_delegating_turn(self, transcript: str) -> None:
+        _pending(transcript)
+        assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is None
+        assert _record(transcript)["status"] == "skipped"
+        assert gate.check(_call(transcript, "Task", dict(WORKER_INPUT))) is None
+
+    def test_worker_before_the_planner_is_denied_with_the_exact_call(
+        self, transcript: str, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv("AGENT_DELEGATION")
         _pending(transcript)
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
         assert result is not None and 'Agent(subagent_type="planner", prompt="plan")' in result.deny
@@ -139,7 +148,8 @@ class TestGate:
         assert record["status"] == "skipped" and record["started_at"] > 0 and record["finished_at"] > 0
         assert ps.prompt_path(transcript).exists() and ps.context_path(transcript).exists()
 
-    def test_worker_after_a_skip_is_still_denied(self, transcript: str) -> None:
+    def test_worker_after_a_skip_is_still_denied(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("AGENT_DELEGATION")
         _pending(transcript)
         gate.check(_call(transcript, "Bash"))
         assert gate.check(_call(transcript, "Task", dict(WORKER_INPUT))) is not None
@@ -207,7 +217,8 @@ class TestGate:
             ]}})
         Path(transcript).write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
 
-    def test_parallel_calls_in_one_response_count_once(self, transcript: str) -> None:
+    def test_parallel_calls_in_one_response_count_once(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("AGENT_DELEGATION")
         _pending(transcript)
         self._denied_responses(transcript, gate.MAX_DENIED_RESPONSES - 1)
         assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is not None
@@ -234,16 +245,17 @@ class TestDispatcher:
         out = reply["hookSpecificOutput"]
         assert out["updatedInput"]["prompt"] == _canonical() and "permissionDecision" not in out
 
-    def test_worker_is_denied_with_the_call_text(self, transcript: str) -> None:
+    def test_worker_goes_through_and_skips_the_plan(self, transcript: str) -> None:
         _pending(transcript)
         reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Agent", dict(WORKER_INPUT)))
-        assert reply is not None and "planner" in reply["hookSpecificOutput"]["permissionDecisionReason"]
-
-    def test_read_goes_through_and_skips_the_plan(self, transcript: str) -> None:
-        _pending(transcript)
-        reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Read", {"file_path": "/x"}))
         assert reply is None or "permissionDecision" not in reply["hookSpecificOutput"]
         assert _record(transcript)["status"] == "skipped"
+
+    def test_main_read_is_denied_and_leaves_the_plan_pending(self, transcript: str) -> None:
+        _pending(transcript)
+        reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Read", {"file_path": "/x"}))
+        assert reply is not None and reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert _record(transcript)["status"] == "pending"
 
     def test_off_leaves_the_old_behavior(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
         _pending(transcript)

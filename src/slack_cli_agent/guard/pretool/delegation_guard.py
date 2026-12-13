@@ -156,7 +156,9 @@ def first_calls(plan: dict[str, Any]) -> list[str]:
     if calls:
         return calls
     branch = delegated_branches(plan)[0]
-    call = f'  Agent(subagent_type="{branch.get("delegate")}", prompt="{plan_gate.delegation_brief(branch)}")'
+    skills = plan_gate.skill_names()
+    brief = plan_gate.delegation_brief(branch, skills)
+    call = f'  Agent(subagent_type="{plan_gate.branch_delegate(branch, skills)}", prompt="{brief}")'
     return [call]
 
 

@@ -154,7 +154,7 @@ def delegate_line(workers: tuple[str, ...]) -> str:
     if tuple(workers) == WORKERS:
         return _DELEGATE_WITH_WORKERS
     roles = ", ".join(WORKER_ROLES[name] for name in WORKER_ROLES if name in workers)
-    return "- delegate : 갈래마다 맞는 작업자를 적는다. " + roles + "\n"
+    return "- delegate : 갈래마다 맞는 작업자를 적는다. 스킬 명령 실행은 handoff. " + roles + "\n"
 
 
 def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
@@ -361,7 +361,7 @@ _PLANNER_HEAD = (
     "- depends_on : 먼저 끝나야 하는 갈래 번호(1부터). 없으면 빈 배열\n"
 )
 _DELEGATE_WITH_WORKERS = (
-    "- delegate : 갈래마다 맞는 작업자를 적는다. lookup 파일·웹 조회, analyst git·gh·집계 실행, "
+    "- delegate : 갈래마다 맞는 작업자를 적는다. 스킬 명령 실행은 handoff. lookup 파일·웹 조회, analyst git·gh·집계, "
     "probe 봇 로그·세션·트레이스·state, slack 슬랙 읽기, coder 저장소 코드 수정, vault 볼트 노트, "
     "writer 긴 문서 초안, verifier 낸 결론 재대조, handoff 그 밖의 명령·웹·MCP 호출\n"
 )

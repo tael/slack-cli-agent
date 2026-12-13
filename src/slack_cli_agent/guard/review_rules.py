@@ -355,7 +355,8 @@ CC_SECONDARY_TOOLS = ("mcp__slack__", "ToolSearch", "Skill", "mcp__notion__notio
 
 GAVE_UP_GUIDANCE = (
     '"{hit}" 로 조회 실패를 답에 썼는데 같은 대상을 다시 조회하지 않았다. 필드나 도구를 바꿔 같은 턴에 다시 '
-    "조회하고, 확인된 값으로 답을 다시 쓴다."
+    "조회하고, 확인된 값으로 답을 다시 쓴다. 작업자에게 맡기는 턴이면 직접 조회하지 않고 실패 사유와 바꿀 필드나 "
+    "도구를 적어 맞는 작업자에게 다시 맡긴다. 맞는 작업자가 없으면 handoff 에 맡긴다."
 )
 
 NOT_OPENED_GUIDANCE = (
