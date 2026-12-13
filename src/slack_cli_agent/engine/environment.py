@@ -408,6 +408,10 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # written by EngineRunner for the Stop hook's verify. A path, not a
         # credential.
         "SCA_FINISH_KNOWLEDGE_FILE",
+        # engine/turn_files: the session's prompt manifest and this call's prompt
+        # sha, for the Langfuse hook. A path and a hash.
+        "SCA_PROMPT_MANIFEST",
+        "SCA_PROMPT_SENT_SHA256",
         # guard/figurative.Precompute: where the Stop hook leaves its
         # figurative verdict, the channel mode, length floor, model and time
         # limit. A path, a word and numbers, not credentials.

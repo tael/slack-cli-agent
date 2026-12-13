@@ -18,7 +18,6 @@ import logging
 import os
 import signal
 import subprocess
-import tempfile
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
@@ -54,6 +53,7 @@ from .environment import EngineEnvironmentPolicy, turn_budget_env
 from .stream import StreamedProcess, run_streaming
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
+from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
 
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition
@@ -214,8 +214,9 @@ class EngineRunner:
                subprocess_runner: SubprocessRunner | None = None,
                environment_policy: EngineEnvironmentPolicy | None = None,
                source_env: Mapping[str, str] | None = None,
-               audit: CapabilityAuditPort | None = None) -> None:
+               audit: CapabilityAuditPort | None = None, manifest_dir: Path | None = None) -> None:
         self._settings = settings
+        self._manifest_dir = manifest_dir
         self._run = subprocess_runner or self._default_runner
         # Overrides the policy for every engine this runner runs. Normally left
         # unset: each Engine supplies its own, so a fallback turn runs under the
@@ -267,15 +268,16 @@ class EngineRunner:
         # code-first channel sets) go on the same way; the policy still decides
         # which names pass.
         source = {
-            **base_source,
+            **{name: value for name, value in base_source.items() if name not in PROMPT_ENV_NAMES},
             **request.engine_env,
             **turn_budget_env(timeout, now_wall=time.time(), now_monotonic=time.monotonic()),
+            **prompt_manifest_env(request, self._manifest_dir),
         }
 
         # The knowledge text this turn's system prompt carried, for the Stop
         # hook's verify (guard/finish_review.KNOWLEDGE_FILE_ENV). A file, not
         # an env value: it runs to tens of KB. Lives for this one engine call.
-        knowledge_file = _write_review_knowledge(request.review_knowledge)
+        knowledge_file = write_review_knowledge(request.review_knowledge)
         if knowledge_file is not None:
             source[KNOWLEDGE_FILE_ENV] = str(knowledge_file)
         else:
@@ -1066,19 +1068,3 @@ class FallbackEngine(Engine):
         if required.downgraded(unmet):
             return f" 다만 {axes} 은 이 엔진이 보장하지 못해 완화 기록을 남기고 실행한다."
         return f" 다만 {axes} 을 요구한 요청은 이 엔진에서 실행되지 않는다."
-
-
-def _write_review_knowledge(text: str) -> Path | None:
-    """Writes `text` to a private temp file and returns its path, or None
-    when there is nothing to write or the write fails. A failure only means
-    the Stop hook's verify runs without knowledge, as it did before."""
-    if not text:
-        return None
-    try:
-        fd, name = tempfile.mkstemp(prefix="sca-knowledge-", suffix=".md")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-    except OSError:
-        log.warning("검수용 지식 파일을 쓰지 못했다", exc_info=True)
-        return None
-    return Path(name)

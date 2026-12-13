@@ -553,7 +553,7 @@ class Application:
         """No policy is pinned here: the runner asks each Engine for its own, so a
         fallback turn runs under the secondary's home rather than the primary's.
         """
-        return EngineRunner(self._settings, audit=self.audit())
+        return EngineRunner(self._settings, audit=self.audit(), manifest_dir=self._profile.state_dir / "system-prompts")
 
     @property
     def execution_policy(self) -> ExecutionPolicy:

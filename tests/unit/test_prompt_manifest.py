@@ -49,3 +49,69 @@ class TestReportNamesSections:
         audit = report.as_audit_dict()
         assert audit["system_prompt_sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
         assert audit["system_prompt_sections"] == list(report.sections)
+
+
+def _run(tmp_path: Path, manifest_dir: Path | None, source_env: dict | None = None, **overrides) -> dict:
+    from test_engine import SETTINGS, FakeCompleted, RecordingEngine, claude_profile, request
+
+    from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+    from slack_cli_agent.engine.runner import EngineRunner
+
+    captured: list[dict] = []
+
+    def fake_subprocess(cmd, cwd, timeout, env=None):
+        captured.append(env)
+        return FakeCompleted(stdout="answer", returncode=0)
+
+    runner = EngineRunner(
+        SETTINGS, subprocess_runner=fake_subprocess,
+        environment_policy=ClaudeEnvironmentPolicy("test"),
+        source_env={"PATH": "/bin", **(source_env or {})},
+        manifest_dir=manifest_dir,
+    )
+    engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+    runner.run(engine, request(
+        budget_report={"system_prompt_sections": ["PersonaSection", "MainAckSection"]}, **overrides,
+    ))
+    return captured[0]
+
+
+class TestRunnerManifest:
+    def test_opening_turn_writes_the_manifest_and_keeps_it(self, tmp_path: Path) -> None:
+        import json
+
+        from slack_cli_agent.engine.turn_files import PROMPT_MANIFEST_ENV, PROMPT_SENT_SHA_ENV
+
+        env = _run(tmp_path, tmp_path / "manifests", system_prompt="rules A", resume=False)
+        manifest = json.loads(Path(env[PROMPT_MANIFEST_ENV]).read_text(encoding="utf-8"))
+        sha = hashlib.sha256(b"rules A").hexdigest()
+        assert manifest["system_prompt"] == "rules A"
+        assert manifest["sha256"] == sha
+        assert manifest["sections"] == ["PersonaSection", "MainAckSection"]
+        assert env[PROMPT_SENT_SHA_ENV] == sha
+
+    def test_resumed_turn_keeps_the_opening_prompt(self, tmp_path: Path) -> None:
+        import json
+
+        from slack_cli_agent.engine.turn_files import PROMPT_MANIFEST_ENV, PROMPT_SENT_SHA_ENV
+
+        directory = tmp_path / "manifests"
+        _run(tmp_path, directory, system_prompt="rules A", resume=False)
+        env = _run(tmp_path, directory, system_prompt="rules B", resume=True)
+        manifest = json.loads(Path(env[PROMPT_MANIFEST_ENV]).read_text(encoding="utf-8"))
+        assert manifest["system_prompt"] == "rules A"
+        assert env[PROMPT_SENT_SHA_ENV] == hashlib.sha256(b"rules B").hexdigest()
+
+    def test_resume_without_manifest_drops_the_inherited_path(self, tmp_path: Path) -> None:
+        from slack_cli_agent.engine.turn_files import PROMPT_MANIFEST_ENV
+
+        env = _run(
+            tmp_path, tmp_path / "manifests", source_env={PROMPT_MANIFEST_ENV: "/tmp/other.json"}, resume=True,
+        )
+        assert PROMPT_MANIFEST_ENV not in env
+
+    def test_no_directory_means_no_manifest(self, tmp_path: Path) -> None:
+        from slack_cli_agent.engine.turn_files import PROMPT_MANIFEST_ENV
+
+        env = _run(tmp_path, None, resume=False)
+        assert PROMPT_MANIFEST_ENV not in env
