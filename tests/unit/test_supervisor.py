@@ -8,6 +8,7 @@ if nothing runs, and reports the result to the owner by DM.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -562,6 +563,41 @@ def test_admin_gets_post_even_if_thread_notification_fails(tmp_path: Path) -> No
 
     assert env.thread_supervisor(notify_thread=raised).tick() == "restarted"
     assert len(env.dm) == 1
+
+
+class _SlackError(Exception):
+    """Stands in for slack_sdk's SlackApiError: the error code lives in response["error"]."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.response = {"ok": False, "error": code}
+
+
+def test_a_thread_this_bot_cannot_see_is_skipped_without_a_traceback(tmp_path: Path, caplog) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
+
+    def foreign(channel: str, ts: str, text: str) -> None:
+        raise _SlackError("channel_not_found")
+
+    with caplog.at_level(logging.WARNING, logger="slack_cli_agent.reliability.supervisor"):
+        assert env.thread_supervisor(notify_thread=foreign).tick() == "restarted"
+    assert len(env.dm) == 1
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any("channel_not_found" in r.getMessage() for r in caplog.records)
+
+
+def test_other_thread_failures_still_log_the_traceback(tmp_path: Path, caplog) -> None:
+    env = thread_env(tmp_path)
+    env.marker(age=20)
+
+    def limited(channel: str, ts: str, text: str) -> None:
+        raise _SlackError("ratelimited")
+
+    with caplog.at_level(logging.WARNING, logger="slack_cli_agent.reliability.supervisor"):
+        env.thread_supervisor(notify_thread=limited).tick()
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors and errors[0].exc_info
 
 
 def test_deferring_because_of_a_review_notifies_the_request_thread_only_once(tmp_path: Path) -> None:

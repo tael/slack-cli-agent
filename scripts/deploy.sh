@@ -246,8 +246,14 @@ for ((i = 0; i < ${#r_prefix[@]}; i++)); do
   remote "$i" mark "$target" "${rb[@]}" \
     || die "원격 재기동 마커를 쓰지 못했다 : ${r_prefix[$i]}"
 done
+# TURN_ID is the requesting turn's channel:ts. Only the bot that ran that turn
+# can post into it; another bot's token gets channel_not_found there, so every
+# other marker carries no requester and its supervisor reports to admin only.
+requester_dir="${SCA_STATE_DIR:-$STATE_DIR}"; requester_dir="${requester_dir%/}"
 for dir in "${bot_dirs[@]}"; do
-  printf '%s\n%s\n%s\n' "$(date +%s)" "${TURN_ID:-unknown}" \
+  turn="unknown"
+  [ "${dir%/}" != "$requester_dir" ] || turn="${TURN_ID:-unknown}"
+  printf '%s\n%s\n%s\n' "$(date +%s)" "$turn" \
     "scripts/deploy.sh : ${target:0:7} 배포" \
     > "$dir/apply-request" || die "재기동 마커를 쓰지 못했다 : $dir"
 done

@@ -50,6 +50,23 @@ INSTALL_CHECK_SEC = 60.0
 #: How long an install update waits for the worker to have no running job
 #: before it asks for the restart anyway.
 RESTART_IDLE_MAX_WAIT_SEC = 1800.0
+#: Slack errors meaning the bot's token cannot post in the marker's thread at
+#: all. Retrying or a traceback adds nothing: the thread belongs elsewhere.
+UNREACHABLE_THREAD_ERRORS = frozenset(
+    {"channel_not_found", "not_in_channel", "is_archived", "thread_not_found", "message_not_found"}
+)
+
+
+def _slack_error_code(exc: BaseException) -> str:
+    """The `error` field of a Slack API error response, or "" for anything else."""
+    getter = getattr(getattr(exc, "response", None), "get", None)
+    if not callable(getter):
+        return ""
+    return str(getter("error") or "")
+
+
+def _unreachable_thread(exc: BaseException) -> bool:
+    return _slack_error_code(exc) in UNREACHABLE_THREAD_ERRORS
 
 @dataclass(frozen=True)
 class Service:
@@ -399,7 +416,10 @@ class ApplySupervisor:
         )
         try:
             self._notify_thread(target[0], target[1], text)
-        except Exception:
+        except Exception as exc:
+            if _unreachable_thread(exc):
+                log.warning("재기동 지연 스레드 알림 건너뜀 : %s", _slack_error_code(exc))
+                return
             log.exception("재기동 지연 스레드 알림 실패")
 
     def _commit_line(self, expected: str, dirty: bool) -> str:
@@ -612,5 +632,13 @@ class ApplySupervisor:
         lines.extend(f"- {warning}" for warning in self._warnings)
         try:
             self._notify_thread(target[0], target[1], "\n".join(lines))
-        except Exception:
+        except Exception as exc:
+            if _unreachable_thread(exc):
+                # The marker named a thread this bot's token cannot see (another
+                # bot's turn, a channel it left). The admin report already went out.
+                log.warning(
+                    "재기동 결과 스레드 알림 건너뜀 : %s (%s, %s:%s)",
+                    outcome, _slack_error_code(exc), target[0], target[1],
+                )
+                return
             log.exception("재기동 결과 스레드 알림 실패 : %s", outcome)

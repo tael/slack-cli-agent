@@ -79,7 +79,9 @@ def _checkouts(tmp_path: Path) -> tuple[Path, Path, str]:
     return dev, ops, trunk
 
 
-def _deploy(tmp_path: Path, dev: Path, ops: Path, target: str) -> subprocess.CompletedProcess[str]:
+def _deploy(
+    tmp_path: Path, dev: Path, ops: Path, target: str, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     state = tmp_path / "state"
     state.mkdir(exist_ok=True)
     env = {
@@ -92,6 +94,7 @@ def _deploy(tmp_path: Path, dev: Path, ops: Path, target: str) -> subprocess.Com
         "LAUNCHCTL": "true",
         "DEPLOY_SUPERVISOR_SETTLE_SEC": "0",
         "DEPLOY_CONFIRM_TIMEOUT_SEC": "0",
+        **(extra_env or {}),
     }
     return subprocess.run(
         ["bash", str(dev / "scripts" / "deploy.sh"), "--to", target],
@@ -177,6 +180,24 @@ def test_every_bot_installed_from_ops_gets_the_record_and_marker(tmp_path: Path,
     assert (sharing / "apply-request").is_file()
     assert not (elsewhere / "deploy-target.json").exists()
     assert not (elsewhere / "apply-request").exists()
+
+
+def test_only_the_requesting_bot_marker_names_the_request_thread(tmp_path: Path, monkeypatch) -> None:
+    """Another bot's token cannot post into the requesting turn's thread, so a
+    peer's marker must not name it (channel_not_found in its supervisor)."""
+    _identity(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    dev, ops, trunk = _checkouts(tmp_path)
+    _git(ops, "tag", "kept", "HEAD")
+    peer = _fake_bot(tmp_path, "peer", ops)
+
+    done = _deploy(tmp_path, dev, ops, trunk, extra_env={"TURN_ID": "C0ADMIN:111.2"})
+
+    own = (tmp_path / "state" / "apply-request").read_text(encoding="utf-8").splitlines()
+    theirs = (peer / "apply-request").read_text(encoding="utf-8").splitlines()
+    assert own[1] == "C0ADMIN:111.2", done.stdout
+    assert theirs[1] == "unknown"
 
 
 def _remote(tmp_path: Path, dev: Path) -> tuple[Path, Path, str]:
