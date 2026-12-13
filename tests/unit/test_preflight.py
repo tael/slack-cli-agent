@@ -49,8 +49,6 @@ def make_executable(path: Path) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-
-
 class TestCheckResult:
     def test_default_is_fatal(self) -> None:
         result = CheckResult(ok=False, detail="문제")
@@ -734,6 +732,7 @@ class TestPreflightSuite:
             "plugin_compile",
             "plugin_ast_names",
             "skill_symlinks",
+            "skill_ids",
             "codex_config_load",
             "mcp_script_ownership",
             "full_disk_access",
@@ -829,6 +828,7 @@ class TestPreflightSuite:
             "[통과] plugin_compile : 좋음\n"
             "[통과] plugin_ast_names : 좋음\n"
             "[통과] skill_symlinks : 좋음\n"
+            "[통과] skill_ids : 좋음\n"
             "[통과] codex_config_load : 좋음\n"
             "[통과] mcp_script_ownership : 좋음\n"
             "[통과] full_disk_access : 좋음\n"

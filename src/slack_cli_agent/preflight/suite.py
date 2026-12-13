@@ -46,6 +46,7 @@ from .checks import (
     WorkdirCheck,
 )
 from .runner import PreflightReport, PreflightRunner
+from .skill_ids import SkillIdCheck
 
 
 class PreflightSuite:
@@ -108,6 +109,7 @@ class PreflightSuite:
             CompileCheck(),
             PluginAstCheck(),
             SkillSymlinkCheck(),
+            SkillIdCheck(),
             CodexConfigLoadCheck(),
             McpScriptOwnershipCheck(),
             # fatal=False: full disk access only saves one permission prompt.
