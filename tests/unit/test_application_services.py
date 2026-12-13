@@ -671,9 +671,9 @@ class Test_owner_session_link_read_assembly:
         app = Application(profile, _private_blocked(), owner_client=owner)
         hook = app.pipeline()._linked_threads
         assert hook is not None
-        assert "비공개 할증 요청" not in hook(self.LINK, "C099", (), False)
+        assert "비공개 할증 요청" not in hook(self.LINK, "C099", (), False, "")
         assert owner.calls == []
-        assert "비공개 할증 요청" in hook(self.LINK, "C099", (), True)
+        assert "비공개 할증 요청" in hook(self.LINK, "C099", (), True, "")
 
     def test_owner_turn_uses_only_bot_token_if_no_user_session(self, profile: Profile) -> None:
         app = Application(profile, _private_blocked())
@@ -871,6 +871,6 @@ class TestOwnerSessionSettingMissing:
         app._owner_client = _owner_session()
         hook = app.pipeline()._linked_threads
         assert hook is not None
-        assert "비공개 할증 요청" not in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), False)
+        assert "비공개 할증 요청" not in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), False, "")
         assert app._owner_client.calls == []
-        assert "비공개 할증 요청" in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), True)
+        assert "비공개 할증 요청" in hook(Test_owner_session_link_read_assembly.LINK, "C099", (), True, "")

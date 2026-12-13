@@ -1774,13 +1774,13 @@ class TestLinkedThread:
     def test_the_linked_thread_is_attached_to_the_request_prompt(self) -> None:
         pipeline, parts = build_pipeline(
             responses=[ok_response()],
-            linked_threads=lambda text, self_channel, attachments, as_owner: "----- 링크된 스레드 : 테스트 -----",
+            linked_threads=lambda *_: "----- 링크된 스레드 : 테스트 -----",
         )
         pipeline.handle(make_ctx())
         assert "----- 링크된 스레드 : 테스트 -----" in parts["runner"].calls[0].prompt
 
     def test_a_lookup_exception_does_not_block_the_request(self) -> None:
-        def raises(text: str, self_channel: str, attachments: Any, as_owner: bool) -> str:
+        def raises(text: str, self_channel: str, attachments: Any, as_owner: bool, self_thread: str) -> str:
             raise RuntimeError("조회 실패")
 
         pipeline, parts = build_pipeline(responses=[ok_response()], linked_threads=raises)
@@ -1793,7 +1793,7 @@ class TestLinkedThread:
         """
         received: dict[str, Any] = {}
 
-        def record(text: str, self_channel: str, attachments: Any, as_owner: bool) -> str:
+        def record(text: str, self_channel: str, attachments: Any, as_owner: bool, self_thread: str) -> str:
             received["attachments"] = attachments
             return ""
 
@@ -1817,7 +1817,7 @@ class TestLinkedThread:
         """
         received: list[bool] = []
 
-        def record(text: str, self_channel: str, attachments: Any, as_owner: bool) -> str:
+        def record(text: str, self_channel: str, attachments: Any, as_owner: bool, self_thread: str) -> str:
             received.append(as_owner)
             return ""
 

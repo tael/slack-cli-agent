@@ -92,6 +92,41 @@ class TestLinkedThreadReading:
         assert reader.of(MSG, self_channel="C0EXAMPLE01") == ()
         assert transcript.calls == []
 
+    def test_a_link_into_this_thread_is_skipped(self):
+        reader, transcript = make_reader({"C0EXAMPLE01": "본문"})
+        assert reader.of(MSG, self_channel="C0EXAMPLE01", self_thread="1788253544.408049") == ()
+        assert transcript.calls == []
+
+    def test_a_top_level_message_of_the_same_channel_is_read(self):
+        """A link to a top-level message of the asker's own channel, posted from
+        another thread, must not be skipped as "this conversation": skipping it
+        left the bot answering that it could not open the link."""
+        reader, transcript = make_reader({"C0EXAMPLE01": "요점 정리해 줘"})
+        assert reader.of(MSG, self_channel="C0EXAMPLE01", self_thread="1788250000.000001") == (
+            LinkedThread(name="테스트", body="요점 정리해 줘", read_ok=True),
+        )
+        assert transcript.calls == [("C0EXAMPLE01", "1788253544.408049")]
+
+    def test_a_reply_link_inside_this_thread_is_skipped(self):
+        reader, transcript = make_reader({"C0EXAMPLE01": "본문"})
+        reply = MSG.replace("p1788253544408049", "p1788253599000001") + "?thread_ts=1788253544.408049"
+        assert reader.of(reply, self_channel="C0EXAMPLE01", self_thread="1788253544.408049") == ()
+        assert transcript.calls == []
+
+    def test_a_link_to_another_channel_is_read_regardless_of_this_thread(self):
+        reader, transcript = make_reader({"C0EXAMPLE01": "본문"})
+        assert reader.of(MSG, self_channel="C099", self_thread="1788253544.408049") == (
+            LinkedThread(name="테스트", body="본문", read_ok=True),
+        )
+        assert transcript.calls == [("C0EXAMPLE01", "1788253544.408049")]
+
+    def test_a_same_channel_link_falls_back_to_its_attachment_when_the_read_fails(self):
+        reader, _ = make_reader({})
+        att = [{"is_msg_unfurl": True, "from_url": MSG, "text": "요점 정리해 줘"}]
+        assert reader.of(
+            MSG, self_channel="C0EXAMPLE01", attachments=att, self_thread="1788250000.000001"
+        ) == (LinkedThread(name="테스트", body="요점 정리해 줘", read_ok=True),)
+
     def test_reads_only_up_to_upper_bound_count(self):
         bodies = {f"C{i:010d}": "본문" for i in range(5)}
         text = " ".join(

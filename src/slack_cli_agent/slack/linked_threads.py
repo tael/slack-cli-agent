@@ -74,6 +74,7 @@ class LinkedThreadReader:
         attachments: Sequence[Mapping[str, Any]] = (),
         *,
         as_owner: bool = False,
+        self_thread: str = "",
     ) -> tuple[LinkedThread, ...]:
         """`attachments` is the triggering event's own unfurl attachments (not
         the linked thread's), used only when the live read fails — e.g. a
@@ -83,8 +84,13 @@ class LinkedThreadReader:
         # The cap applies to the links found, not to the ones kept, so a
         # self-link doesn't pull a further link into the window.
         for link in parse_slack_links(text)[: self._max_links]:
-            # A link back into this very conversation is already attached as past history.
-            if self_channel and link.channel == self_channel:
+            # A link back into this very thread is already attached as past history.
+            # Another thread or a top-level message of the same channel is not, so
+            # it is read like any other link. Without self_thread the whole channel
+            # counts as this conversation (the old behaviour).
+            if self_channel and link.channel == self_channel and (
+                not self_thread or link.thread_ts == self_thread
+            ):
                 continue
             read = self._read_of(self._transcript, link.channel, link.thread_ts)
             name = self._name_of(self._channel_name, link.channel)

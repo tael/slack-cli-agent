@@ -51,10 +51,13 @@ class LinkedThreadNote:
         attachments: Sequence[Mapping[str, Any]] = (),
         *,
         as_owner: bool = False,
+        self_thread: str = "",
     ) -> str:
         blocks = [
             self._block(linked)
-            for linked in self._reader.of(text, self_channel, attachments, as_owner=as_owner)
+            for linked in self._reader.of(
+                text, self_channel, attachments, as_owner=as_owner, self_thread=self_thread
+            )
         ]
         if not blocks:
             return ""

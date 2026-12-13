@@ -350,7 +350,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         watch_eta_sec: float | None = None,
         # Optional to avoid an extra Slack lookup where it's not needed.
         participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None,
-        linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool], str] | None = None,
+        linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool, str], str] | None = None,
         # Optional to avoid an extra Slack lookup where it's not needed.
         late_addendum: LateAddendumChecker | None = None,
         # Confirms the question message is still in its thread right before the
@@ -1391,7 +1391,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             # conversation only the owner can see into its answer.
             as_owner = ctx.user in self._owner_ids
             return self._linked_threads(
-                ctx.text, ctx.channel, ctx.unfurl_attachments, as_owner
+                ctx.text, ctx.channel, ctx.unfurl_attachments, as_owner, ctx.thread_ts
             )
         except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
             log.warning("링크된 스레드를 읽지 못했다 : %s", exc)

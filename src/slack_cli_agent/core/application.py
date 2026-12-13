@@ -1064,8 +1064,8 @@ class Application:
                 # built lazily rather than as a field — eagerly building it here would
                 # look up the bot user ID, making assembly alone call out to Slack
                 participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
-                linked_threads=lambda text, channel, attachments, as_owner: (
-                    self._linked_threads().of(text, channel, attachments, as_owner=as_owner)
+                linked_threads=lambda text, channel, attachments, as_owner, thread_ts: (
+                    self._linked_threads().of(text, channel, attachments, as_owner=as_owner, self_thread=thread_ts)
                 ),
                 late_addendum=self._late_addendum(),
                 origin_alive=SlackOriginAliveChecker(self._client),
