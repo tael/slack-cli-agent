@@ -50,9 +50,7 @@ from ..auth.policy import OPERATOR_TOOLS
 from ..auth.principal import TrustLevel
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
-from ..guard import finish_hook, plan_start
-from ..guard.posttool import parallel_nudge
-from ..guard.pretool import dispatch
+from ..guard import plan_agent
 from ..observability.progress_hook import HOOK_SCRIPT
 from ..prompt.sections import is_silent
 from .base import (
@@ -74,6 +72,7 @@ from .capability import (
 )
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
+from .guard_hooks import guard_hook_settings
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
 from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
 
@@ -337,77 +336,6 @@ def progress_hook_settings(log_path: Path) -> dict[str, Any]:
     }
 
 
-def _hook_command(script: Path) -> str:
-    """``<sys.executable> <script>`` as one shell-quoted command string, the
-    same shape progress_hook_settings() builds for its own hook."""
-    return " ".join(shlex.quote(part) for part in (sys.executable, str(script)))
-
-
-#: Seconds Claude Code gives the guard dispatcher. The guards run one after
-#: another in it; the longest path is plan_gate's wait for a pending plan
-#: (plan_gate.PLAN_WAIT_SEC) plus scan_guard's installed-check lookups.
-GUARD_DISPATCH_TIMEOUT_SEC = 60
-
-#: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
-#: process (guard/pretool/dispatch, the order is dispatch.ORDER). Unlike
-#: progress_hook_settings() this fragment does not vary per request, so it is
-#: built once at import time rather than inside _settings_value().
-_GUARD_HOOK_SETTINGS: dict[str, Any] = {
-    "hooks": {
-        "PreToolUse": [
-            {
-                "matcher": "*",
-                "hooks": [{
-                    "type": "command",
-                    "command": _hook_command(dispatch.HOOK_SCRIPT),
-                    "timeout": GUARD_DISPATCH_TIMEOUT_SEC,
-                }],
-            },
-        ],
-        # Never blocks; only reminds the model to batch independent lookups
-        # after a run of single read-only calls (guard/posttool/parallel_nudge).
-        "PostToolUse": [
-            {
-                "matcher": "*",
-                "hooks": [
-                    {"type": "command", "command": _hook_command(parallel_nudge.HOOK_SCRIPT)},
-                ],
-            },
-        ],
-        "Stop": [
-            {
-                "matcher": "*",
-                "hooks": [{"type": "command", "command": _hook_command(finish_hook.HOOK_SCRIPT)}],
-            },
-        ],
-        # Starts the tool-less planner call beside the turn and returns at
-        # once; plan_gate in the dispatcher injects its result (guard/plan_start).
-        "UserPromptSubmit": [
-            # timeout covers SCA_PLAN_SYNC, where the hook waits for up to two planner calls.
-            {"hooks": [{"type": "command", "command": _hook_command(plan_start.HOOK_SCRIPT), "timeout": 45}]},
-        ],
-    }
-}
-
-
-def guard_hook_settings() -> dict[str, Any]:
-    """The settings fragment registering the engine built-in hooks: the
-    PreToolUse guard dispatcher (guard/pretool/dispatch.py), the planner start
-    hook (guard/plan_start.py, UserPromptSubmit), the parallel-nudge
-    PostToolUse hook (guard/posttool/parallel_nudge.py) and the finish-review
-    Stop hook (guard/finish_hook.py).
-
-    Unlike progress_hook_settings(), nothing here is per-request: every
-    turn on this engine gets the same guards and the same Stop hook
-    with zero profile configuration, which is the point of landing them as
-    engine defaults rather than per-bot hook setup
-    (ownership.md). Returns the same (new) dict each call so a caller
-    merging it in can't accidentally mutate the shared fragment.
-    """
-    fragment: dict[str, Any] = json.loads(json.dumps(_GUARD_HOOK_SETTINGS))
-    return fragment
-
-
 def _claude_mcp_servers(
     mcp_servers: Mapping[str, McpServerSpec],
     *,
@@ -520,6 +448,8 @@ class ClaudeEngine(Engine):
         if not AGENT_TOOLS.intersection(_builtin_names(request.tools.names)):
             return []
         payload = {name: definition.cli_entry() for name, definition in agents.items()}
+        if planner := plan_agent.planner_entry(request.engine_env):
+            payload[plan_agent.PLANNER_NAME] = planner
         return ["--agents", json.dumps(payload, ensure_ascii=False)]
 
     @classmethod

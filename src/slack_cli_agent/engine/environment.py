@@ -388,6 +388,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PLAN_INTAKE_INJECT",
         # guard/plan_start: "2" asks for inputs/output instead of the v1 intake fields.
         "SCA_PLAN_INTAKE_SCHEMA",
+        # guard/plan_agent: "1" runs the planner as the "planner" subagent.
+        "SCA_PLAN_AGENT",
         # Stop hook plan-check switch and its own block cap (finish_review).
         "SCA_PLAN_INTAKE_CHECK",
         # Stop hook v2 output check: "record" or "block" (finish_review).

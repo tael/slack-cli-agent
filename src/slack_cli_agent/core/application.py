@@ -1023,8 +1023,7 @@ class Application:
                 asker_is_bot=self._bot_users.is_bot,
                 require_recipient=self._settings.require_recipient,
                 owner_elapsed_footer=self._profile.owner_elapsed_footer,
-                # Picks the MCP servers to attach from the kind of request; empty
-                # attaches all of them.
+                # Picks the MCP servers to attach from the request kind; empty attaches all.
                 mcp_routing=self._settings.mcp_routing,
                 turn_token_warn=self._settings.turn_token_warn,
                 retrieval_config=self._retrieval_config,
@@ -1039,6 +1038,7 @@ class Application:
                 plan_intake_schema=self._settings.plan_intake_schema,
                 plan_output_check=self._settings.plan_output_check,
                 plan_steps=self._settings.plan_steps,
+                plan_agent=self._settings.plan_agent,
                 plan_skills_dir=self._profile.paths.skills,
                 mention_table=self._names.name_table,
                 slow_reporter=self._slow_reporter(),

@@ -333,6 +333,9 @@ class RuntimeSettings:
     # approval stays blocked until the next owner turn approves. Passed as
     # SCA_PLAN_STEPS and SCA_PLAN_SKILLS.
     plan_steps: bool = False
+    # On a turn that can delegate, the plan comes from a "planner" subagent the main calls
+    # instead of the nested claude call. Passed as SCA_PLAN_AGENT.
+    plan_agent: bool = False
     # When on, the plan's ack is posted once to the thread while the engine runs. The
     # trigger is elapsed time since the request began, not the plan's type guess.
     # Needs plan_intake. 0 seconds posts as soon as the plan arrives.

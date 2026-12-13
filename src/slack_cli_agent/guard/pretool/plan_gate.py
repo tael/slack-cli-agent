@@ -61,7 +61,7 @@ FORCE_PARALLEL_ENV = "SCA_PLAN_FORCE_PARALLEL"
 #: plan. The main otherwise starts its own lookups before the plan arrives
 #: (planner p50 12.4s, p90 18.7s over 143 turns) and never hands
 #: those branches to workers. Below the guard dispatcher timeout
-#: (engine/claude.py GUARD_DISPATCH_TIMEOUT_SEC).
+#: (engine/guard_hooks.py GUARD_DISPATCH_TIMEOUT_SEC).
 PLAN_WAIT_SEC = 25.0
 PLAN_WAIT_STEP_SEC = 0.5
 #: Call.shared key: guards of one hook process share one wait, so the

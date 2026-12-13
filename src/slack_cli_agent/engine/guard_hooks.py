@@ -1,0 +1,84 @@
+"""Engine-default hook registration: the settings fragment every claude turn gets."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import sys
+from pathlib import Path
+from typing import Any
+
+from ..guard import finish_hook, plan_start
+from ..guard.posttool import parallel_nudge
+from ..guard.pretool import dispatch
+
+
+def _hook_command(script: Path) -> str:
+    """``<sys.executable> <script>`` as one shell-quoted command string, the
+    same shape progress_hook_settings() builds for its own hook."""
+    return " ".join(shlex.quote(part) for part in (sys.executable, str(script)))
+
+
+#: Seconds Claude Code gives the guard dispatcher. The guards run one after
+#: another in it; the longest path is plan_gate's wait for a pending plan
+#: (plan_gate.PLAN_WAIT_SEC) plus scan_guard's installed-check lookups.
+GUARD_DISPATCH_TIMEOUT_SEC = 60
+
+#: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
+#: process (guard/pretool/dispatch, the order is dispatch.ORDER). Unlike
+#: progress_hook_settings() this fragment does not vary per request, so it is
+#: built once at import time rather than inside _settings_value().
+_GUARD_HOOK_SETTINGS: dict[str, Any] = {
+    "hooks": {
+        "PreToolUse": [
+            {
+                "matcher": "*",
+                "hooks": [{
+                    "type": "command",
+                    "command": _hook_command(dispatch.HOOK_SCRIPT),
+                    "timeout": GUARD_DISPATCH_TIMEOUT_SEC,
+                }],
+            },
+        ],
+        # Never blocks; only reminds the model to batch independent lookups
+        # after a run of single read-only calls (guard/posttool/parallel_nudge).
+        "PostToolUse": [
+            {
+                "matcher": "*",
+                "hooks": [
+                    {"type": "command", "command": _hook_command(parallel_nudge.HOOK_SCRIPT)},
+                ],
+            },
+        ],
+        "Stop": [
+            {
+                "matcher": "*",
+                "hooks": [{"type": "command", "command": _hook_command(finish_hook.HOOK_SCRIPT)}],
+            },
+        ],
+        # Starts the tool-less planner call beside the turn and returns at
+        # once; plan_gate in the dispatcher injects its result (guard/plan_start).
+        "UserPromptSubmit": [
+            # timeout covers SCA_PLAN_SYNC, where the hook waits for up to two planner calls.
+            {"hooks": [{"type": "command", "command": _hook_command(plan_start.HOOK_SCRIPT), "timeout": 45}]},
+        ],
+    }
+}
+
+
+def guard_hook_settings() -> dict[str, Any]:
+    """The settings fragment registering the engine built-in hooks: the
+    PreToolUse guard dispatcher (guard/pretool/dispatch.py), the planner start
+    hook (guard/plan_start.py, UserPromptSubmit), the parallel-nudge
+    PostToolUse hook (guard/posttool/parallel_nudge.py) and the finish-review
+    Stop hook (guard/finish_hook.py).
+
+    Unlike progress_hook_settings(), nothing here is per-request: every
+    turn on this engine gets the same guards and the same Stop hook
+    with zero profile configuration, which is the point of landing them as
+    engine defaults rather than per-bot hook setup
+    (ownership.md). Returns the same (new) dict each call so a caller
+    merging it in can't accidentally mutate the shared fragment.
+    """
+    fragment: dict[str, Any] = json.loads(json.dumps(_GUARD_HOOK_SETTINGS))
+    return fragment

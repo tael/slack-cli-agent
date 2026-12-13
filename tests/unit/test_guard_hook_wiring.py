@@ -10,7 +10,7 @@ from pathlib import Path
 
 class TestClaudeEngineWiring:
     def test_guard_hook_settings_has_one_pretooluse_dispatcher_and_a_stop_hook(self) -> None:
-        from slack_cli_agent.engine.claude import GUARD_DISPATCH_TIMEOUT_SEC, guard_hook_settings
+        from slack_cli_agent.engine.guard_hooks import GUARD_DISPATCH_TIMEOUT_SEC, guard_hook_settings
         from slack_cli_agent.guard.pretool import dispatch
 
         settings = guard_hook_settings()

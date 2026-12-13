@@ -8,11 +8,19 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 PLAN_START_SCRIPT = Path(__file__).resolve().parent / "plan_start.py"
+
+#: Set by the pipeline on a turn whose planner runs as the "planner" subagent.
+PLAN_AGENT_ENV = "SCA_PLAN_AGENT"
+PLANNER_NAME = "planner"
+PLANNER_MODEL = "haiku"
+PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
 OUTPUT_FORMAT_LINE = (
     "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 type, branches, done_when, "
@@ -68,12 +76,16 @@ def _drop_lines(text: str, *, required: tuple[str, ...]) -> str:
 def agent_prompt(
     delegation: bool = False, workflows: dict[str, str] | None = None, intake: bool = False,
     sources: list[str] | None = None, refine: str = "", intake_version: int = 1,
-    steps: str = "",
+    steps: str = "", env: Mapping[str, str] | None = None,
 ) -> str:
     ps = _plan_start()
     text = ps.planner_prompt(
         delegation, workflows, intake, sources, refine, intake_version, steps,
     )
+    if delegation and env is not None:
+        text = text.replace(
+            ps.delegate_line(ps.registered_workers()), ps.delegate_line(ps.registered_workers(env)),
+        )
     text = _replace_once(text, "아래 [요청]을 읽고", "받은 요청을 읽고")
     text = _replace_once(text, _REQUEST_MARKER, "")
     required: list[str] = []
@@ -88,3 +100,25 @@ def agent_prompt(
         text = _replace_once(text, " ack 에 밝힌 뒤 진행한다", " 진행한다")
     text = _drop_lines(text, required=tuple(required))
     return text.rstrip("\n") + "\n" + OUTPUT_FORMAT_LINE
+
+
+def agent_mode(env: Mapping[str, str] | None = None) -> bool:
+    raw = (env if env is not None else os.environ).get(PLAN_AGENT_ENV, "")
+    return str(raw).strip() not in ("", "0")
+
+
+def planner_entry(env: Mapping[str, str]) -> dict[str, Any]:
+    """The --agents value of the planner for one turn; {} when agent mode is off.
+    Parameters come from the turn's engine env the way plan_start reads its own."""
+    if not agent_mode(env):
+        return {}
+    ps = _plan_start()
+    sources = ps.sources_list(env)
+    steps = ps.steps_section(ps.skills_from_env(env), sources) if ps.steps_enabled(env) else ""
+    prompt = agent_prompt(
+        ps.delegation_enabled(env), ps.workflow_candidates(env), ps.intake_enabled(env), sources,
+        ps.refine_mode(env), ps.intake_schema(env), steps, env,
+    )
+    return {
+        "description": PLANNER_DESCRIPTION, "prompt": prompt, "model": PLANNER_MODEL, "tools": [],
+    }

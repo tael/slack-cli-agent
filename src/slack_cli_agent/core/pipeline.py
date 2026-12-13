@@ -55,6 +55,7 @@ from ..guard.mentions import (
     RecipientResolver,
 )
 from ..guard.pipeline import GuardPipeline
+from ..guard.plan_agent import PLAN_AGENT_ENV
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -302,6 +303,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         plan_intake_check: bool = False,
         # True asks the planner for ordered steps and writes the step ledger (SCA_PLAN_STEPS).
         plan_steps: bool = False,
+        plan_agent: bool = False,
         # Where the bot's skills live; scanned per turn for SCA_PLAN_SKILLS.
         plan_skills_dir: Path | None = None,
         plan_intake_schema: int = 1,
@@ -468,6 +470,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._plan_refine = plan_refine
         self._plan_intake_inject = plan_intake_inject
         self._plan_steps = plan_steps
+        self._plan_agent = plan_agent
         self._plan_skills_dir = plan_skills_dir
         self._plan_intake_check = plan_intake_check
         self._plan_intake_schema = plan_intake_schema
@@ -1674,6 +1677,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         if self._plan_gate_responses <= 0 or not flow_applies(tier, chat=chat):
             return {}
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
+        if self._plan_agent and tools is not None and self._can_delegate(tools):
+            env[PLAN_AGENT_ENV] = "1"
         skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
         # Installed skills are sources too; without them the planner names systems it cannot reach.
         sources = self._plan_sources(tools, skills)
@@ -1712,11 +1717,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         return self._plan_sources(tools, skills)
 
     def _delegation_env(self, tools: ToolSelection) -> dict[str, str]:
-        """AGENT_DELEGATION for the guard hooks and the planner: set when this
-        turn can delegate (_can_delegate), the same judgment FlowSection gets
-        as ctx.delegation. Independent of
-        PLAN_GATE: the serial-read denial applies on every turn. Absent means
-        the hooks leave delegation wording out."""
+        """AGENT_DELEGATION for the guard hooks and the planner, set when
+        _can_delegate. Independent of PLAN_GATE."""
         if not self._can_delegate(tools):
             return {}
         # The names let the planner offer only workers this profile registers
@@ -1735,12 +1737,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         return tuple(agents) if isinstance(agents, Mapping) else ()
 
     def _can_delegate(self, tools: ToolSelection) -> bool:
-        """Whether this turn is told it can delegate: the tool list has Agent
-        or Task (ToolSelection.can_delegate) and the engine has subagents to
-        call (Engine.has_subagents). The same two conditions decide whether
-        engine/claude._agent_args sends --agents, so the instructions and the
-        CLI do not disagree. FlowSection (ctx.delegation) and the guard hooks
-        (AGENT_DELEGATION) both read this one judgment."""
+        """Tool list has Agent or Task and the engine has subagents: the two
+        conditions engine/claude._agent_args uses to send --agents."""
         return tools.can_delegate and self._engine.has_subagents()
 
     def _owner_name(self) -> str:
