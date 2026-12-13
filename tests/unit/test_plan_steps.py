@@ -532,3 +532,44 @@ def test_node_script_writing_note_stays_blocked() -> None:
         "EOF\nnode wc.cjs"
     )
     assert plan_steps._direct_browser_match("Bash", {}, command) is not None
+
+
+def _browser_skill(root: Path) -> Path:
+    skill_md = root / "skills" / "installed" / "browser" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text("---\nname: browser\n---\n", encoding="utf-8")
+    return skill_md
+
+
+def test_browser_deny_names_own_skill_before_other_bots(tmp_path: Path) -> None:
+    own = _browser_skill(tmp_path / "home" / ".me")
+    _browser_skill(tmp_path / "home" / ".other")
+    env = {"HOME": str(tmp_path / "home"), "SCA_STATE_DIR": str(tmp_path / "home" / ".me")}
+    assert plan_steps.find_browser_skill(env) == own
+
+
+def test_browser_deny_falls_back_to_newest_other_bot_and_skips_sim(tmp_path: Path) -> None:
+    import os as _os
+    home = tmp_path / "home"
+    old = _browser_skill(home / ".asuka")
+    new = _browser_skill(home / ".shinji")
+    sim = _browser_skill(home / ".shinji-sim")
+    _os.utime(old, (1, 1))
+    _os.utime(new, (2, 2))
+    _os.utime(sim, (3, 3))
+    env = {"HOME": str(home), "SCA_STATE_DIR": str(home / ".me")}
+    assert plan_steps.find_browser_skill(env) == new
+    transcript = str(tmp_path / "s.jsonl")
+    data = {"transcript_path": transcript, "tool_name": "Bash",
+            "tool_input": {"command": "node -e \"require('playwright')\""}}
+    reason = plan_steps.gate(data, {**env, "TURN_ID": "C1:1.0"})
+    assert str(new) in reason and str(new.parent / "scripts" / "browser.mjs") in reason
+
+
+def test_browser_deny_fallback_when_no_skill_anywhere(tmp_path: Path) -> None:
+    env = {"HOME": str(tmp_path / "home"), "SCA_STATE_DIR": str(tmp_path / "home" / ".me"), "TURN_ID": "C1:1.0"}
+    assert plan_steps.find_browser_skill(env) is None
+    data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": "Bash",
+            "tool_input": {"command": "node -e \"require('playwright')\""}}
+    reason = plan_steps.gate(data, env)
+    assert "설치가 필요" in reason and "browser.mjs" in reason and "명령표를 읽는다" not in reason

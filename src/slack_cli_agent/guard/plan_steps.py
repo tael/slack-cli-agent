@@ -650,6 +650,31 @@ def _direct_browser_match(tool: str, tool_input: dict[str, Any], command: str) -
     return _window(lowered, found.start(), found.end()) if found else None
 
 
+#: Other bots' installed browser skill, one dot-directory under HOME.
+BROWSER_SKILL_GLOB = ".*/skills/installed/browser/SKILL.md"
+
+
+def find_browser_skill(env: Mapping[str, str]) -> Path | None:
+    """The browser skill's SKILL.md to name in the deny reason: this bot's own
+    copy first, then the most recently edited copy another bot keeps (sim
+    homes left out). Looked up each time rather than written into the
+    reason, so a moved skill is never named at a stale path."""
+    candidates: list[Path] = []
+    own = (env.get("SCA_STATE_DIR") or "").strip()
+    if own:
+        candidates.append(Path(own) / "skills" / "installed" / "browser" / "SKILL.md")
+    home = Path(env.get("HOME") or os.path.expanduser("~"))
+    others: list[tuple[float, Path]] = []
+    with contextlib.suppress(OSError):
+        for skill_md in home.glob(BROWSER_SKILL_GLOB):
+            if skill_md.parts[-5].endswith("-sim"):
+                continue
+            with contextlib.suppress(OSError):
+                others.append((skill_md.stat().st_mtime, skill_md))
+    candidates += [p for _, p in sorted(others, key=lambda t: t[0], reverse=True)]
+    return next((p for p in candidates if p.is_file()), None)
+
+
 def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     if tool == "Bash":
         return _step_bash_ok(command)
@@ -674,9 +699,17 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
         return "", "", ""
     browser_match = _direct_browser_match(tool, tool_input, command)
     if browser_match is not None:
+        skill_md = find_browser_skill(env)
+        if skill_md is None:
+            return (
+                "브라우저를 직접 다루는 스크립트는 쓰거나 실행하지 않는다. browser 스킬 명령(browser.mjs)으로 "
+                "해야 하는데 그 스킬이 이 봇과 다른 봇의 스킬 폴더(<상태 폴더>/skills/installed/browser)에 없다. "
+                "스크립트로 대신하지 말고 멈춰 browser 스킬 설치가 필요하다고 보고한다"
+            ), "direct_browser_script", browser_match
         return (
             "브라우저를 직접 다루는 스크립트는 쓰거나 실행하지 않는다. browser 스킬 명령(browser.mjs)으로 "
-            "한 동작씩 한다. 먼저 browser 스킬의 SKILL.md 명령표를 읽는다. 필요한 동작이 명령표에 없으면 "
+            f"한 동작씩 한다. 먼저 {skill_md} 명령표를 읽는다. 실행은 "
+            f"node {skill_md.parent / 'scripts' / 'browser.mjs'} <명령> 이다. 필요한 동작이 명령표에 없으면 "
             "browser.mjs 에 그 명령을 추가하고 SKILL.md 명령표와 frontmatter description 에 적은 뒤 그 경로로 "
             "한다. 스킬로 안 되면 멈추고 막힌 동작과 화면을 보고한다"
         ), "direct_browser_script", browser_match

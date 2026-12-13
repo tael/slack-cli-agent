@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..auth.principal import Principal, TrustLevel, TurnTier
 from .code_terms import CODE_TERM_NOTE
+from .self_lookup import VENV_LOOKUP_NOTE
 
 if TYPE_CHECKING:
     from ..config.profile import Profile
@@ -493,11 +494,10 @@ class SelfConfigSection(PromptSection):
                 " 떠 있는 프로세스가 적재한 코드와 다를 수 있다"
             ),
         ]
-        code_dir = _package_dir()
-        if code_dir is not None:
+        if (code_dir := _package_dir()) is not None:
             lines.append(
                 f"- 이 봇의 코드 : {code_dir}. 설정을 언제 읽는지, 재기동이 필요한지는"
-                " 이 경로의 코드에서 찾는다. 가상환경(venv) 안을 훑지 않는다"
+                f" 이 경로의 코드에서 찾는다. 가상환경(venv) 안을 훑지 않는다{VENV_LOOKUP_NOTE}"
             )
         if self._model_id_note:
             lines.append(f"- {self._model_id_note}")

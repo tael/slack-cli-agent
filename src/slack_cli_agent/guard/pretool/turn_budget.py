@@ -85,8 +85,9 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     return hookkit.GuardResult(
         deny=(
             f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남았다. 이 Bash 는 timeout 이 "
-            f"{int(wanted_ms / 1000)}초라 넘는다. timeout 을 {left}초 이하로 주거나, 오래 걸릴 일은 "
-            "run_in_background 로 돌리고 WATCH 로 넘긴다. 입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
+            f"{int(wanted_ms / 1000)}초라 넘는다. {MIN_CLAMP_SEC}초 미만에는 줄여 돌리지 않는다. 지금까지 얻은 "
+            "결과로 답을 쓰고, 남은 조회는 run_in_background 로 돌린 뒤 WATCH 로 넘긴다. "
+            "입력을 기다릴 수 있는 명령은 < /dev/null 을 붙인다."
         ),
         rule_id="timeout_over_budget",
         match=f"left={left}s need={int(wanted_ms / 1000)}s",
