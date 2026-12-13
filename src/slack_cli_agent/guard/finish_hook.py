@@ -47,6 +47,7 @@ from typing import Any
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
 from slack_cli_agent.guard import hookkit, pending_ledger
 from slack_cli_agent.guard.figurative import Precompute
+from slack_cli_agent.guard.finish_checks import plan_retried
 from slack_cli_agent.guard.finish_review import (
     FORM_BLOCK_FORMS,
     Finding,
@@ -518,6 +519,8 @@ def main(argv: list[str]) -> int:
         turn = replace(
             turn,
             is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
+            plan_retried=bool(transcript_path) and plan_gate_injected_path(transcript_path).exists()
+            and plan_retried(_read_plan(transcript_path), turn.tool_calls),
             pending_ledger=(
                 pending_ledger.read(state_dir, session_id)
                 if turn.is_owner_turn and pending_ledger.enabled() else ()
