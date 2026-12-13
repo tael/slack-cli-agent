@@ -21,7 +21,8 @@ FLOW_MAIN_ONLY_LINES = (
 
 
 #: The step 2 line that tells the main not to wait for plan guidance; agent
-#: mode swaps it for PLANNER_FIRST_LINE.
+#: mode swaps it for PLANNER_FIRST_LINE, or appends that line to a state-dir
+#: note without it.
 NO_WAIT_LINE = (
     "- 시스템이 `[작업 순서]` 안내로 계획을 줄 때가 있다. 안내가 오면 그 갈래대로 진행하고, "
     "안내가 없거나 요청과 맞지 않으면 요청을 따른다. 안내를 기다리지 않는다\n"
@@ -80,7 +81,10 @@ class FlowSection(PromptSection):
         if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
         if ctx.plan_agent:
-            note = note.replace(NO_WAIT_LINE, PLANNER_FIRST_LINE)
+            if NO_WAIT_LINE in note:
+                note = note.replace(NO_WAIT_LINE, PLANNER_FIRST_LINE)
+            else:
+                note = note.rstrip("\n") + "\n" + PLANNER_FIRST_LINE
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
 

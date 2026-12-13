@@ -77,6 +77,21 @@ class TestFlowSection:
         assert PLANNER_FIRST_LINE in on and NO_WAIT_LINE not in on
         assert on.replace(PLANNER_FIRST_LINE, NO_WAIT_LINE) == off
 
+    def test_agent_mode_appends_the_planner_first_line_to_a_note_without_the_no_wait_line(
+        self, tmp_path: Path,
+    ) -> None:
+        source = Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/prompts"
+        for item in source.iterdir():
+            if item.is_file():
+                (tmp_path / item.name).write_text(item.read_text(encoding="utf-8"), encoding="utf-8")
+        note = tmp_path / "flow_note.md"
+        note.write_text(note.read_text(encoding="utf-8").replace(NO_WAIT_LINE, ""), encoding="utf-8")
+        library = PromptLibrary(tmp_path)
+        off = FlowSection().render(_ctx(delegation=True, library=library))
+        on = FlowSection().render(_ctx(delegation=True, plan_agent=True, library=library))
+        assert PLANNER_FIRST_LINE not in off
+        assert on.count(PLANNER_FIRST_LINE) == 1
+
     def test_contains_five_steps_plan_form_and_delegation(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
         for word in (
