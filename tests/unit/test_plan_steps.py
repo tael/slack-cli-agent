@@ -164,10 +164,10 @@ def test_approval_standby_ledger_remains_for_new_plan_without_skill(
 
 def test_executor_passes_up_to_before_approval_step_at_once() -> None:
     assert "한 번에 모두 넘긴다" in plan_gate.STEPS_EXECUTOR
-    assert "한 번에 모두 넘긴다" in plan_gate.STEPS_EXECUTOR_RESUME
+    assert "executor\") 하나에" in plan_gate.STEPS_EXECUTOR_APPROVE
 
 
-def test_blocks_executor_call_before_approve_in_approval_turn(tmp_path: Path) -> None:
+def test_executor_is_called_before_approve_to_record_it(tmp_path: Path) -> None:
     path = _ledger(tmp_path, turn="C1:1.0")
     for n in ("1", "2"):
         plan_steps.run_command(path, ["start", n])
@@ -175,11 +175,16 @@ def test_blocks_executor_call_before_approve_in_approval_turn(tmp_path: Path) ->
     transcript = str(path).removesuffix(".plan.steps.json")
     call = {"transcript_path": transcript, "tool_name": "Agent", "tool_input": {"subagent_type": "executor"}}
     later = {"TURN_ID": "C1:2.0", "TURN_TIER": "owner"}
-    assert "approve" in plan_steps.gate(call, later)
+    assert plan_steps.gate(call, later) == ""
+    approve = {"transcript_path": transcript, "tool_name": "Bash", "agent_id": "a1",
+               "tool_input": {"command": f"{plan_steps.command_prefix(path)} approve"}}
+    assert plan_steps.gate(approve, later) == ""
     lookup = {**call, "tool_input": {"subagent_type": "lookup"}}
     assert plan_steps.gate(lookup, later) == ""
-    assert plan_steps.run_command(path, ["approve"], later)[0] == 0
-    assert plan_steps.gate(call, later) == ""
+
+
+def test_waiting_step_text_has_executor_record_the_approval() -> None:
+    assert "executor" in plan_gate.STEPS_EXECUTOR_APPROVE and "approve" in plan_gate.STEPS_EXECUTOR_APPROVE
 
 
 def test_approval_standby_step_announced_before_first_response(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

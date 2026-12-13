@@ -88,7 +88,7 @@ class TestCheckFirstOrder:
         text = _asset("watch_note")
 
         assert "재문의를 요청한다" not in text
-        assert "이 턴에 직접 조회해 끝낸다" in text
+        assert "이 턴에 조회해 끝낸다" in text
 
     def test_ask_note_limits_the_wait_to_approval_work(self):
         text = _asset("ask_note")

@@ -21,8 +21,8 @@ Escape hatch: after ``MAX_DENIALS`` responses with a denial in one request
 every call goes through, so a turn the plan does not fit cannot be stuck.
 Hook feedback lines (Stop hook feedback) do not start a new request.
 
-Local reads (Read, Grep, Glob, Bash) are never judged: the main reads its own
-knowledge files and converts timestamps without a worker. A worker's own
+Local reads (Read, Grep, Glob, Bash) are never judged here; main_direct_guard
+runs first and denies every non-Agent call of the main on a delegating turn. A worker's own
 calls (hook input carries agent_id) are skipped.
 
 Never fails the tool call -- every path ends in exit 0. A denial is

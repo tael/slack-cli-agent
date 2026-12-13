@@ -434,15 +434,14 @@ class ClaudeEngine(Engine):
         return args
 
     def _agent_args(self, request: EngineRequest) -> list[str]:
-        """--agents on closed turns with Agent (w3_inheritance.md); definitions assume the owner's
-        closed set. Workers get Skill only when the turn has it; the session allowlist still scopes it."""
+        """--agents on closed turns with Agent (w3_inheritance.md); definitions assume the owner's closed set.
+        Skill and the turn's MCP tools reach workers only when the turn has them; the allowlist still scopes them."""
         agents = self.agent_table()
-        if not agents or request.tools.access is not ToolAccess.ALLOWLIST:
-            return []
         builtins = _builtin_names(request.tools.names)
-        if not AGENT_TOOLS.intersection(builtins):
+        if not agents or request.tools.access is not ToolAccess.ALLOWLIST or not AGENT_TOOLS.intersection(builtins):
             return []
-        payload = {name: definition.cli_entry(with_skill=SKILL_TOOL in builtins) for name, definition in agents.items()}
+        mcp = tuple(name for name in request.tools.names if name.startswith("mcp__"))
+        payload = {name: entry.cli_entry(with_skill=SKILL_TOOL in builtins, mcp=mcp) for name, entry in agents.items()}
         if planner := plan_agent.planner_entry(request.engine_env):
             payload[plan_agent.PLANNER_NAME] = planner
         return ["--agents", json.dumps(payload, ensure_ascii=False)]

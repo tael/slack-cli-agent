@@ -123,7 +123,7 @@ CONTEXT_READ_BYTES = 400_000
 
 #: Agent worker names the planner may pick. Runs as a script with no profile
 #: access, so it must equal the agents in profiles/shinji.json (a test checks it).
-WORKERS = ("lookup", "analyst", "coder", "vault", "probe", "verifier", "writer", "slack")
+WORKERS = ("lookup", "analyst", "coder", "vault", "probe", "verifier", "writer", "slack", "handoff")
 
 def registered_workers(env: dict[str, str] | os._Environ[str] | None = None) -> tuple[str, ...]:
     """WORKERS this turn's profile registers: AGENT_DELEGATION is a comma list of
@@ -146,6 +146,7 @@ WORKER_ROLES = {
     "vault": "vault 볼트 노트",
     "writer": "writer 긴 문서 초안",
     "verifier": "verifier 낸 결론 재대조",
+    "handoff": "handoff 그 밖의 명령·웹·MCP 호출",
 }
 
 
@@ -153,7 +154,7 @@ def delegate_line(workers: tuple[str, ...]) -> str:
     if tuple(workers) == WORKERS:
         return _DELEGATE_WITH_WORKERS
     roles = ", ".join(WORKER_ROLES[name] for name in WORKER_ROLES if name in workers)
-    return "- delegate : 도구 호출이 3회 이상 들 갈래만 작업자에게 맡긴다. 그보다 작으면 none. " + roles + "\n"
+    return "- delegate : 갈래마다 맞는 작업자를 적는다. " + roles + "\n"
 
 
 def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
@@ -360,10 +361,9 @@ _PLANNER_HEAD = (
     "- depends_on : 먼저 끝나야 하는 갈래 번호(1부터). 없으면 빈 배열\n"
 )
 _DELEGATE_WITH_WORKERS = (
-    "- delegate : 요청 전체가 조회 1회로 끝날 때만 none 으로 적는다. 그 밖의 갈래는 모두 작업자에게 맡긴다. "
-    "lookup 파일·웹 조회, analyst git·gh·집계 실행, probe 봇 로그·세션·트레이스·state, "
-    "slack 슬랙 읽기, coder 저장소 코드 수정, vault 볼트 노트, writer 긴 문서 초안, "
-    "verifier 낸 결론 재대조\n"
+    "- delegate : 갈래마다 맞는 작업자를 적는다. lookup 파일·웹 조회, analyst git·gh·집계 실행, "
+    "probe 봇 로그·세션·트레이스·state, slack 슬랙 읽기, coder 저장소 코드 수정, vault 볼트 노트, "
+    "writer 긴 문서 초안, verifier 낸 결론 재대조, handoff 그 밖의 명령·웹·MCP 호출\n"
 )
 _DELEGATE_NONE = "- delegate : 항상 none 으로 적는다. 이 턴에는 작업자가 없다\n"
 _PLANNER_TAIL = (
@@ -1309,11 +1309,10 @@ def _waiting_context(data: dict[str, Any]) -> str:
         ledger = module.read(path)
         step = module.waiting_approval(ledger) if ledger else None
         if step and ledger.get("turn") != os.environ.get("TURN_ID"):
-            cmd = module.command_prefix(path)
+            who = "호출로 executor 에게 승인 기록부터 맡긴다. executor 는" if delegation_enabled() else "도구 호출로"
             return (
                 f"[승인 대기 단계] 이 스레드에 소유자 승인을 기다리는 단계가 있다 : {step['n']}. {step['do']}\n"
-                f"- 이번 말이 승인이면 첫 도구 호출로 `{cmd} approve` 를 부른다. "
-                "'승인 기록' 출력을 본 뒤에 executor 를 부른다\n"
+                f"- 이번 말이 승인이면 첫 {who} `{module.command_prefix(path)} approve` 를 부른다\n"
                 "- 이 안내는 내부 작업 순서다. 답변에 이 안내, 장부, 훅을 언급하지 않는다"
             )
     return ""

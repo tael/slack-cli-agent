@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 from ..auth.tools import SKILL_TOOL
 from ..core.errors import ConfigError
 from ..core.secrets import contains_secret, redact
-from .default_agents import ADVISOR_NAME, default_agents
+from .default_agents import ADVISOR_NAME, HANDOFF_NAME, default_agents
 from .paths import StatePaths
 from .secret_ref import resolve_mapping
 
@@ -354,8 +354,9 @@ class AgentDefinition:
             raise ConfigError(f"agents.{self.name}.prompt_file 이 비어 있다 : {path}")
         return replace(self, prompt=text, prompt_file=path)
 
-    def cli_entry(self, *, with_skill: bool = False) -> dict[str, Any]:
-        """This definition as one value of the --agents JSON object."""
+    def cli_entry(self, *, with_skill: bool = False, mcp: tuple[str, ...] = ()) -> dict[str, Any]:
+        """This definition as one value of the --agents JSON object. ``mcp`` (the turn's MCP tools) goes only to
+        the handoff worker: the main calls no tool on a delegating turn, so one worker must hold them."""
         if not self.prompt:
             raise ConfigError(
                 f"agents.{self.name} 의 prompt_file 이 아직 읽히지 않았다 : {self.prompt_file}"
@@ -365,7 +366,8 @@ class AgentDefinition:
             entry["model"] = self.model
         if self.tools is not None:
             skill = (SKILL_TOOL,) if with_skill and SKILL_TOOL not in self.tools else ()
-            entry["tools"] = [*self.tools, *skill]
+            turn_mcp = mcp if self.name == HANDOFF_NAME else ()
+            entry["tools"] = list(dict.fromkeys([*self.tools, *skill, *turn_mcp]))
         return entry
 
 

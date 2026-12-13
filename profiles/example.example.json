@@ -167,6 +167,21 @@
         "Bash"
       ],
       "prompt_file": "agents/slack.md"
+    },
+    "handoff": {
+      "description": "넘겨받기. 다른 작업자에 맞지 않는 명령, 웹 조회, MCP 도구 호출을 메인 대신 실행하고 결과를 돌려준다. 장부 단계는 executor 몫",
+      "model": "sonnet",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Write",
+        "Edit",
+        "WebSearch",
+        "WebFetch"
+      ],
+      "prompt_file": "agents/handoff.md"
     }
   },
   "_comment_agent_models": "작업자 이름 -> 모델. 병합이 끝난 표(기본 작업자와 agents 의 작업자, advisor 포함)에 적용된다. 표에 없는 이름은 검증 문제로 보고된다",

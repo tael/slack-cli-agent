@@ -140,7 +140,7 @@ class TestProfileParsing:
 
 
 DEFAULT_WORKERS = (
-    "lookup", "analyst", "executor", "coder", "vault", "probe", "verifier", "writer", "slack", "advisor",
+    "lookup", "analyst", "executor", "handoff", "coder", "vault", "probe", "verifier", "writer", "slack", "advisor",
 )
 
 
@@ -204,7 +204,7 @@ LOOKUP_AGENTS = frozenset({"lookup", "analyst", "verifier"})
 class TestDeploymentDefinition:
     def test_sample_definition_is_read_from_file(self) -> None:
         profile = Profile._read(EXAMPLE)
-        assert set(profile.agents) == LOOKUP_AGENTS | {"probe", "coder", "vault", "writer", "slack"}
+        assert set(profile.agents) == LOOKUP_AGENTS | {"probe", "coder", "vault", "writer", "slack", "handoff"}
         for d in profile.agents.values():
             assert d.prompt and d.tools
             # Korean runs about one token per character, so the cap is in characters.
@@ -277,3 +277,21 @@ class TestWorkerSkillFollowsTurn:
         sent = _agents_arg(engine.build_command(_request(tmp_path, tools)))
         assert sent is not None
         assert "tools" not in sent["open"]
+
+
+class TestHandoffCoversWhatTheMainLost:
+    """The main calls no tool itself on a delegating turn, so handoff carries
+    the web tools and the turn's MCP tools for work no other worker fits."""
+
+    def test_handoff_has_web_tools(self, tmp_path: Path) -> None:
+        sent = _agents_arg(ClaudeEngine(_profile(), RuntimeSettings()).build_command(_request(tmp_path, OWNER_TOOLS)))
+        assert sent is not None
+        assert {"WebSearch", "WebFetch"} <= set(sent["handoff"]["tools"])
+
+    def test_handoff_gets_the_turns_mcp_tools_and_others_do_not(self, tmp_path: Path) -> None:
+        tools = ToolSelection.allow(["Read", "Bash", "Agent", "mcp__jira__jira_search", "mcp__snowflake"])
+        sent = _agents_arg(ClaudeEngine(_profile(), RuntimeSettings()).build_command(_request(tmp_path, tools)))
+        assert sent is not None
+        assert {"mcp__jira__jira_search", "mcp__snowflake"} <= set(sent["handoff"]["tools"])
+        for name in ("lookup", "executor"):
+            assert not any(tool.startswith("mcp__") for tool in sent[name]["tools"]), name

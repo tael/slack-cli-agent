@@ -23,11 +23,12 @@ SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 SYSTEM_PYTHON = Path("/usr/bin/python3")
 
 EXPECTED_ORDER = [
+    "main_direct_guard",
     "turn_budget", "restart_guard", "install_guard", "scan_guard", "sleep_poll_guard", "wrapper_bypass_guard",
     "commit_bypass_guard", "serial_read_guard", "plan_agent_gate", "plan_gate", "delegation_guard", "plan_steps",
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
 ]
-BASH_ONLY = set(EXPECTED_ORDER[:6])
+BASH_ONLY = set(EXPECTED_ORDER[1:7])
 
 RESTART = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "launchctl kickstart -k gui/501/x"}}
 

@@ -21,7 +21,7 @@ from slack_cli_agent.engine.runner import FallbackEngine
 from slack_cli_agent.prompt.library import PromptLibrary
 
 NAMES = {
-    "lookup", "analyst", "executor", "coder", "vault", "probe", "verifier", "writer", "slack", "advisor",
+    "lookup", "analyst", "executor", "handoff", "coder", "vault", "probe", "verifier", "writer", "slack", "advisor",
 }
 
 

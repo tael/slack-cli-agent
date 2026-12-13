@@ -29,9 +29,11 @@ HOOK_SCRIPT = Path(__file__).resolve()
 _PRETOOL = "slack_cli_agent.guard.pretool."
 
 #: (guard name, module, Bash only), in the order the guards run. Cheap
-#: in-memory checks come first; turn_budget and restart_guard deny before any
-#: guard touches the disk.
+#: in-memory checks come first; main_direct_guard, turn_budget and
+#: restart_guard deny before any guard touches the disk.
 ORDER: tuple[tuple[str, str, bool], ...] = (
+    # First, so a main call gets one reason whichever guard would also deny it.
+    ("main_direct_guard", _PRETOOL + "main_direct_guard", False),
     ("turn_budget", _PRETOOL + "turn_budget", True),
     ("restart_guard", _PRETOOL + "restart_guard", True),
     ("install_guard", _PRETOOL + "install_guard", True),

@@ -1,0 +1,61 @@
+"""PreToolUse guard: on a delegating turn the main calls only workers.
+
+When the engine set AGENT_DELEGATION, every tool call the main makes other
+than Agent or Task is denied, whatever PLAN_GATE says. A worker's own calls
+(hook input carries agent_id) and the nested planner and verifier sessions
+are skipped. The main cannot simply be given ``--tools Agent``: Claude Code
+then refuses to start workers with zero tools.
+
+Never fails the tool call -- every path ends in exit 0.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+try:
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool import plan_gate
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard.pretool import plan_gate
+
+HOOK_SCRIPT = Path(__file__).resolve()
+NAME = "main_direct_guard"
+
+#: Start of every denial reason; a denied call's tool_result carries it.
+MARKER = "[메인 직접 호출]"
+
+AGENT_TOOLS = frozenset({"Agent", "Task"})
+NESTED_ENVS = ("SCA_PLAN_NESTED", "SCA_VERIFY_NESTED")
+
+REASON = (
+    MARKER + " 메인은 도구를 직접 부르지 않는다. 이 일을 맞는 작업자에게 Agent 로 맡긴다. "
+    "작업자 : {workers}. 맞는 작업자가 없으면 handoff 에게 실행할 명령이나 도구와 기대 결과를 넘긴다. "
+    "의존이 없는 일은 한 응답에 Agent 호출을 함께 낸다"
+)
+
+
+def _workers(raw: str) -> str:
+    names = [name.strip() for name in raw.split(",") if name.strip() and name.strip() != "1"]
+    return ", ".join(names) or "handoff"
+
+
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    env = call.env
+    if not plan_gate.delegation_from_env(dict(env)) or any(env.get(name) for name in NESTED_ENVS):
+        return None
+    if call.data.get("agent_id") or call.tool_name in AGENT_TOOLS:
+        return None
+    workers = _workers(str(env.get(plan_gate.AGENT_DELEGATION_ENV, "")))
+    return hookkit.GuardResult(deny=REASON.format(workers=workers), rule_id="main_direct", match=call.tool_name)
+
+
+def main(argv: list[str]) -> int:
+    return hookkit.serve([hookkit.Guard(NAME, check)])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -82,7 +82,7 @@ def test_audit_row_leaves_agent_only_for_a_turn_where_agent_is_opened(tmp_path: 
 def test_worker_called_by_flow_note_is_in_sample_definition() -> None:
     note = PromptLibrary(Path("/does/not/exist")).text("FLOW_DELEGATION_NOTE")
     named = set(re.findall(r'subagent_type="(\w+)"', note))
-    assert named == {"lookup", "analyst", "probe", "coder", "vault", "writer", "verifier", "slack"}
+    assert named == {"lookup", "analyst", "probe", "coder", "vault", "writer", "verifier", "slack", "handoff"}
     assert named <= set(Profile._read(EXAMPLE).agents)
     for name in named:
         assert (REPO / "profiles" / "agents" / f"{name}.md").is_file()

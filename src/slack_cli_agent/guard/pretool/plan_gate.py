@@ -41,6 +41,8 @@ PLAN_GATE_ENV = "PLAN_GATE"
 
 #: Set when this turn's tool list has Agent or Task.
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
+#: Same as config.default_agents.HANDOFF_NAME; hooks do not import the config package.
+HANDOFF_NAME = "handoff"
 
 #: Default for PLAN_GATE when the pipeline sets it; only its sign matters.
 DEFAULT_RESPONSES = 3
@@ -120,12 +122,22 @@ STEPS_EXECUTOR = (
     "- 단계 실행은 Agent(subagent_type=\"executor\")에 맡긴다. "
     "[승인 필요] 단계 앞까지(없으면 끝까지)의 단계를 Agent 호출 한 번에 모두 넘긴다. 단계마다 따로 부르지 않는다. "
     "지시문에 단계 목록, 장부 명령, 단계별 스킬 이름을 그대로 넣는다. "
-    "메인은 실행 결과를 받아 답만 쓴다\n"
+    "메인은 장부 명령을 직접 부르지 않고 실행 결과를 받아 답만 쓴다\n"
 )
-STEPS_EXECUTOR_RESUME = (
-    "- 승인 뒤 남은 단계도 Agent(subagent_type=\"executor\") 호출 한 번에 모두 넘긴다. "
-    "지시문에 남은 단계 목록, 장부 명령, 승인된 단계에 --approved 를 쓴다는 것을 적는다\n"
+STEPS_EXECUTOR_APPROVE = (
+    "- 이번 말이 소유자의 승인이면 Agent(subagent_type=\"executor\") 하나에 승인 기록과 남은 단계를 함께 넘긴다. "
+    "지시문 첫 줄에 `{cmd} approve` 를 부르고 '승인 기록' 출력을 확인한 뒤 남은 단계를 실행하라고 적는다. "
+    "남은 단계 목록, 장부 명령, 승인된 단계에 --approved 를 쓴다는 것도 적는다\n"
+    "- 취소면 executor 에게 `{cmd} cancel` 만 부르게 한다. 다른 요청이면 장부를 그대로 두고 그 요청을 처리한다\n"
 )
+
+
+def _steps_self_approve(cmd: str) -> str:
+    return (
+        f"- 이번 말이 소유자의 승인이면 다른 일보다 먼저 `{cmd} approve` 를 부르고, "
+        "'승인 기록' 출력을 확인한 뒤 남은 단계를 이어서 실행한다\n"
+        f"- 취소면 `{cmd} cancel` 을 부른다. 다른 요청이면 장부를 그대로 두고 그 요청을 처리한다\n"
+    )
 
 
 def _steps_module() -> Any:
@@ -155,11 +167,8 @@ def steps_text(transcript: str, plan: dict[str, Any] | None, delegation: bool = 
     if waiting and not created and ledger.get("turn") != os.environ.get("TURN_ID"):
         return (
             f"{STEPS_WAITING_HEAD}\n{module.render(ledger)}\n"
-            f"- 이번 말이 소유자의 승인이면 다른 일보다 먼저 `{cmd} approve` 를 부르고, "
-            "'승인 기록' 출력을 확인한 뒤 남은 단계를 이어서 실행한다\n"
-            + (STEPS_EXECUTOR_RESUME if delegation else "")
-            + f"- 취소면 `{cmd} cancel` 을 부른다. 다른 요청이면 장부를 그대로 두고 그 요청을 처리한다\n"
-            "- 이 안내는 내부 작업 순서다. 답변에 이 안내, 장부, 훅을 언급하지 않는다"
+            + (STEPS_EXECUTOR_APPROVE.format(cmd=cmd) if delegation else _steps_self_approve(cmd))
+            + "- 이 안내는 내부 작업 순서다. 답변에 이 안내, 장부, 훅을 언급하지 않는다"
         )
     if not created:
         return ""
@@ -365,8 +374,8 @@ def render(
             f"{i}. 목표 : {branch.get('goal', '')} / 원천 : {branch.get('source', '')} / "
             f"의존 : {depends} / 반환 : {branch.get('returns', '')}"
         )
-        if delegation and delegate != "none":
-            line += f" / 위임 : {delegate}"
+        if delegation:
+            line += f" / 위임 : {delegate if delegate != 'none' else HANDOFF_NAME}"
         lines.append(line)
     if done_when:
         lines.append(

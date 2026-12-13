@@ -738,12 +738,6 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
     if step is None or tool in READ_TOOLS:
         return "", "", ""
     if (env.get("TURN_ID") or "").strip() and env.get("TURN_ID") != ledger.get("turn"):
-        if tool == "Agent" and tool_input.get("subagent_type") == "executor":
-            return (
-                f"{step['n']}단계 '{step['do']}' 의 승인이 아직 장부에 없다. 소유자의 이번 말이 승인이면 "
-                "장부 명령 approve 를 먼저 부르고 '승인 기록' 출력을 확인한 뒤 executor 를 부른다. "
-                "승인이 아니면 executor 를 부르지 않는다"
-            ), "executor_before_approve", f"step={step['n']}"
         return "", "", ""
     return (
         f"{step['n']}단계 '{step['do']}' 는 소유자 승인이 필요하다. 이 턴에서는 더 진행하지 않는다. "
