@@ -251,3 +251,29 @@ class TestDeploymentDefinition:
     def test_worker_call_is_not_counted_as_advisor_call(self) -> None:
         call = ToolCall(name="Agent", input={"subagent_type": "lookup", "prompt": "p"})
         assert _is_advisor_call(call, "fable") is False
+
+
+class TestWorkerSkillFollowsTurn:
+    """A worker gets Skill only when the turn itself has it, so a channel with
+    skills off keeps its workers without skills too."""
+
+    @pytest.mark.parametrize("grant", ["Skill", "Skill(slack-read)"], ids=["all_skills", "scoped_skill"])
+    def test_worker_gets_skill_when_turn_has_it(self, tmp_path: Path, grant: str) -> None:
+        tools = ToolSelection.allow(["Read", "Grep", "Glob", "Bash", "Agent", grant])
+        sent = _agents_arg(ClaudeEngine(_profile(), RuntimeSettings()).build_command(_request(tmp_path, tools)))
+        assert sent is not None
+        for name in ("lookup", "analyst", "executor", "probe", "slack"):
+            assert "Skill" in sent[name]["tools"], name
+
+    def test_worker_has_no_skill_when_turn_lacks_it(self, tmp_path: Path) -> None:
+        sent = _agents_arg(ClaudeEngine(_profile(), RuntimeSettings()).build_command(_request(tmp_path, OWNER_TOOLS)))
+        assert sent is not None
+        assert all("Skill" not in entry.get("tools", ()) for entry in sent.values())
+
+    def test_worker_without_tool_list_is_left_unrestricted(self, tmp_path: Path) -> None:
+        open_worker = {"description": "d", "prompt": "p"}
+        tools = ToolSelection.allow(["Read", "Agent", "Skill"])
+        engine = ClaudeEngine(_profile(agents={"open": open_worker}), RuntimeSettings())
+        sent = _agents_arg(engine.build_command(_request(tmp_path, tools)))
+        assert sent is not None
+        assert "tools" not in sent["open"]

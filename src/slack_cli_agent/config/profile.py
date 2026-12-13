@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar
 
+from ..auth.tools import SKILL_TOOL
 from ..core.errors import ConfigError
 from ..core.secrets import contains_secret, redact
 from .default_agents import ADVISOR_NAME, default_agents
@@ -353,7 +354,7 @@ class AgentDefinition:
             raise ConfigError(f"agents.{self.name}.prompt_file 이 비어 있다 : {path}")
         return replace(self, prompt=text, prompt_file=path)
 
-    def cli_entry(self) -> dict[str, Any]:
+    def cli_entry(self, *, with_skill: bool = False) -> dict[str, Any]:
         """This definition as one value of the --agents JSON object."""
         if not self.prompt:
             raise ConfigError(
@@ -363,7 +364,8 @@ class AgentDefinition:
         if self.model:
             entry["model"] = self.model
         if self.tools is not None:
-            entry["tools"] = list(self.tools)
+            skill = (SKILL_TOOL,) if with_skill and SKILL_TOOL not in self.tools else ()
+            entry["tools"] = [*self.tools, *skill]
         return entry
 
 

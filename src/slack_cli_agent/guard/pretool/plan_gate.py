@@ -167,7 +167,7 @@ def steps_text(transcript: str, plan: dict[str, Any] | None, delegation: bool = 
         f"{STEPS_HEAD}\n{module.render(ledger)}\n"
         f"- 장부 명령 : `{cmd}` 뒤에 start N, done N 메모, fail N 사유, show 중 하나를 붙여 Bash 로 부른다\n"
         "- 단계마다 start 로 시작하고 끝나면 done 을 부른다. 한 단계에 행동 하나만 한다. "
-        "스킬이 적힌 단계는 그 스킬의 SKILL.md 를 먼저 읽는다\n"
+        "스킬이 적힌 단계는 Skill 도구로 그 스킬을 먼저 연다. Skill 도구가 없으면 SKILL.md 를 읽는다\n"
         "- 실패하면 fail 을 부르고 출력된 새 단계를 따른다. "
         "상한에 닿았다는 출력이면 멈추고 실패 단계와 사유를 보고한다\n"
         + (STEPS_EXECUTOR if delegation else "")

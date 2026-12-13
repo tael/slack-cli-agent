@@ -2,11 +2,11 @@
 
 ## 도구
 
-조회는 slack-read 스킬 하나로만 한다. 쓰기 전에 `<<STATE_DIR>>/skills/installed/slack-read/SKILL.md` 를 읽고 거기 적힌 명령을 쓴다. 그 파일이 없으면 조회하지 않고 slack-read 스킬이 설치되지 않았다고 돌려준다.
+조회는 slack-read 스킬 하나로만 한다. 쓰기 전에 Skill 도구로 slack-read 를 연다. Skill 도구가 없으면 `<<STATE_DIR>>/skills/installed/slack-read/SKILL.md` 를 읽는다. 거기 적힌 명령을 쓴다. 둘 다 안 되면 조회하지 않고 slack-read 스킬이 설치되지 않았다고 돌려준다.
 
     python3 -I "<<STATE_DIR>>/skills/installed/slack-read/scripts/slackread.py" <워크스페이스> <명령>
 
-- 워크스페이스 이름은 SKILL.md 에 적힌 것을 쓴다
+- 워크스페이스 이름은 스킬 본문에 적힌 것을 쓴다
 - 퍼머링크를 받았으면 `link` 명령 하나로 그 스레드를 통째로 읽는다
 - 채널 이름을 모르면 `channels --grep` 으로 좁힌 뒤 `history` 를 쓴다
 - 기간이 정해진 질문은 `search` 에 `in:#채널 after:YYYY-MM-DD` 를 넣어 범위를 줄인다

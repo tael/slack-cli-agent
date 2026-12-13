@@ -48,6 +48,7 @@ from typing import Any, ClassVar
 
 from ..auth.policy import OPERATOR_TOOLS
 from ..auth.principal import TrustLevel
+from ..auth.tools import SKILL_TOOL
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.markers import RECIPIENT_TAG_ANY
 from ..guard import plan_agent
@@ -433,16 +434,15 @@ class ClaudeEngine(Engine):
         return args
 
     def _agent_args(self, request: EngineRequest) -> list[str]:
-        """--agents with the profile's subagent definitions (and the planner in
-        agent mode), on closed turns whose tool set has the Agent tool. An
-        unrestricted turn gets nothing: the definitions are written against the
-        owner's closed set. Neither does a turn without Agent (w3_inheritance.md)."""
+        """--agents on closed turns with Agent (w3_inheritance.md); definitions assume the owner's
+        closed set. Workers get Skill only when the turn has it; the session allowlist still scopes it."""
         agents = self.agent_table()
         if not agents or request.tools.access is not ToolAccess.ALLOWLIST:
             return []
-        if not AGENT_TOOLS.intersection(_builtin_names(request.tools.names)):
+        builtins = _builtin_names(request.tools.names)
+        if not AGENT_TOOLS.intersection(builtins):
             return []
-        payload = {name: definition.cli_entry() for name, definition in agents.items()}
+        payload = {name: definition.cli_entry(with_skill=SKILL_TOOL in builtins) for name, definition in agents.items()}
         if planner := plan_agent.planner_entry(request.engine_env):
             payload[plan_agent.PLANNER_NAME] = planner
         return ["--agents", json.dumps(payload, ensure_ascii=False)]
