@@ -22,8 +22,8 @@ workflow that fits the request's meaning and records it in the plan file;
 plan_gate never reads these fields. On a resumed turn the earlier
 conversation's tail follows the request: short follow-ups need it.
 
-Standard library only. Never fails the prompt: every path ends in exit 0
-with nothing on stdout (UserPromptSubmit stdout would be added to context).
+Standard library only. Never fails the prompt: every path ends in exit 0.
+Anything on stdout is the prompt's additionalContext.
 """
 
 from __future__ import annotations
@@ -1282,8 +1282,13 @@ def main(argv: list[str]) -> int:
         data = json.load(sys.stdin)
         parts = [_ledger_context(data), _waiting_context(data)]
         with contextlib.suppress(Exception):
-            if start(data) == "sync":
+            started = start(data)
+            if started == "sync":
                 parts.append(_gate_context(data["transcript_path"]) or "")
+            elif started == "agent":
+                from slack_cli_agent.guard.plan_agent import PLANNER_FIRST_LINE
+
+                parts.append(PLANNER_FIRST_LINE.strip())
         context = "\n\n".join(p for p in parts if p)
         if context:
             print(json.dumps({
@@ -1315,19 +1320,10 @@ def _waiting_context(data: dict[str, Any]) -> str:
 
 
 def _ledger_context(data: dict[str, Any]) -> str:
-    """The previous answer's open items on an owner turn (guard/pending_ledger)."""
-    if (os.environ.get("TURN_TIER") or "").strip() not in {"owner", "owner_trusted"}:
-        return ""
-    if os.environ.get(PLAN_NESTED_ENV) or os.environ.get(VERIFY_NESTED_ENV):
-        return ""
     with contextlib.suppress(Exception):
         from slack_cli_agent.guard import pending_ledger
 
-        if not pending_ledger.enabled():
-            return ""
-        return pending_ledger.context_text(
-            pending_ledger.read(pending_ledger.state_dir(data), data.get("session_id"))
-        )
+        return pending_ledger.prompt_context(data)
     return ""
 
 

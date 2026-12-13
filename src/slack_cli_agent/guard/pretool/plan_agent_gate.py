@@ -1,12 +1,15 @@
-"""PreToolUse guard: make the main call the planner subagent first.
+"""PreToolUse guard: the planner subagent comes before any worker.
 
 Only where the pipeline set SCA_PLAN_AGENT (the plan comes from the "planner"
-subagent, not from the nested claude call) and the request's plan is still
-pending. The main session's Agent(subagent_type="planner") call is allowed and
-its prompt is replaced by the request the nested planner would have read; any
-other call is denied with the call to make. After MAX_DENIED_RESPONSES
-responses with a denial the calls go through, so a turn that never calls the
-planner is not stuck. A worker's calls (agent_id) are skipped.
+subagent, not from the nested claude call). While the request's plan is
+pending, the main session's first call decides: Agent(subagent_type="planner")
+gets its prompt replaced by the request the nested planner would have read;
+any other non-Agent call marks the plan "skipped" (the main judged the request
+short) and goes through. A worker Agent/Task call before the planner, pending
+or skipped, is denied with the call to make: delegating means several steps.
+After MAX_DENIED_RESPONSES responses with a denial the calls go through, so a
+turn that never calls the planner is not stuck. A late planner call after a
+skip is still rewritten. A worker's own calls (agent_id) are skipped.
 
 Never fails the tool call -- every path ends in exit 0.
 """
@@ -37,20 +40,30 @@ MARKER = "[계획 선호출]"
 MAX_DENIED_RESPONSES = 2
 PLANNER_CALL = f'Agent(subagent_type="{plan_agent.PLANNER_NAME}", prompt="plan")'
 REASON = (
-    MARKER + " 이 요청의 계획을 먼저 받는다. 다른 도구를 부르기 전에, 다음 응답에 아래 호출 하나만 낸다.\n"
+    MARKER + " 작업자에게 맡기기 전에 이 요청의 계획을 먼저 받는다. 다음 응답에 아래 호출 하나만 낸다.\n"
     f"  {PLANNER_CALL}\n계획이 돌아온 뒤 그 작업 순서에 따라 진행한다."
 )
 ESCAPE_NOTE = "계획 선호출 거부가 상한에 닿아 호출을 통과시킨다"
 
 
-def _pending(data: dict[str, Any], env: Any) -> bool:
+#: Plan statuses the planner call can still settle.
+OPEN_STATUSES = ("pending", "skipped")
+SKIPPED = "skipped"
+
+
+def _plan(data: dict[str, Any], env: Any) -> dict[str, Any] | None:
     if plan_gate.threshold_from_env(env) <= 0 or not plan_agent.agent_mode(env) or data.get("agent_id"):
-        return False
+        return None
     transcript = data.get("transcript_path")
     if not transcript:
-        return False
-    plan = plan_gate._read_plan(plan_gate.plan_path(transcript), time.time())
-    return plan is not None and plan.get("status") == "pending"
+        return None
+    return plan_gate._read_plan(plan_gate.plan_path(transcript), time.time())
+
+
+def _skip(transcript: str, plan: dict[str, Any]) -> None:
+    """Settle the plan as skipped; the request files stay for a late planner call."""
+    record = {"status": SKIPPED, "started_at": plan.get("started_at"), "finished_at": time.time()}
+    plan_agent._plan_start()._write_json(plan_gate.plan_path(transcript), record)
 
 
 def _rewrite(call: hookkit.Call) -> hookkit.GuardResult | None:
@@ -67,10 +80,16 @@ def _denied_responses(call: hookkit.Call) -> int:
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    if not _pending(call.data, call.env):
+    plan = _plan(call.data, call.env)
+    status = plan.get("status") if plan is not None else None
+    if plan is None or status not in OPEN_STATUSES:
         return None
     if plan_agent.is_planner_call(call.tool_name, call.tool_input):
         return _rewrite(call)
+    if call.tool_name not in plan_agent.AGENT_TOOLS:
+        if status == "pending":
+            _skip(call.data["transcript_path"], plan)
+        return None
     if _denied_responses(call) >= MAX_DENIED_RESPONSES:
         hookkit._log(call, NAME, "escape", ESCAPE_NOTE)
         return None

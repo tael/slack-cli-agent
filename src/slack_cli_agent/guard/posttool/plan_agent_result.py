@@ -55,7 +55,7 @@ def _replaced_output(response: Any, text: str) -> dict[str, Any] | None:
 
 def _pending_transcript(data: dict[str, Any]) -> str | None:
     """The transcript path when this is the main session's planner call and
-    its request's plan is pending."""
+    its request's plan is pending, or skipped by an earlier lookup."""
     if not plan_agent.agent_mode() or plan_gate.threshold_from_env() <= 0 or data.get("agent_id"):
         return None
     if not plan_agent.is_planner_call(str(data.get("tool_name") or ""), data.get("tool_input") or {}):
@@ -64,7 +64,7 @@ def _pending_transcript(data: dict[str, Any]) -> str | None:
     if not transcript:
         return None
     plan = plan_gate._read_plan(plan_gate.plan_path(transcript), time.time())
-    return str(transcript) if plan is not None and plan.get("status") == "pending" else None
+    return str(transcript) if plan is not None and plan.get("status") in ("pending", "skipped") else None
 
 
 def _write(transcript: str, record: dict[str, Any]) -> None:

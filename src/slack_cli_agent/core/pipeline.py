@@ -1850,7 +1850,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
 
         - ok: classified; plan_workflow_id, plan_workflow_confidence, plan_workflow_reason
         - ok_no_workflow: plan succeeded but the value was outside the candidates and dropped
-        - pending/timeout/error:*/bad_output: the plan file's status as is
+        - pending/skipped/timeout/error:*/bad_output: the plan file's status as is
         - no_plan_file: no plan file (hook did not run for this request or session path not found)
         - stale: plan file predates this request
         - read_error: read raised

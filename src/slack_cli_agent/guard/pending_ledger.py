@@ -28,6 +28,10 @@ from pathlib import Path
 #: profile says nothing is unaffected.
 OFF_ENV = "SCA_PENDING_LEDGER"
 
+#: plan_start.PLAN_NESTED_ENV and VERIFY_NESTED_ENV: a nested claude call's prompt gets no ledger.
+NESTED_ENVS = ("SCA_PLAN_NESTED", "SCA_VERIFY_NESTED")
+OWNER_TIERS = frozenset({"owner", "owner_trusted"})
+
 TTL_SEC = 24 * 3600
 MAX_ITEMS = 8
 MAX_ITEM_CHARS = 160
@@ -160,3 +164,13 @@ def context_text(items: tuple[str, ...]) -> str:
         "삭제, 외부 발송, 비용, 운영 반영처럼 승인이 필요한 것만 이유와 함께 "
         "남기고 [[ASK]] 를 붙인다. 소유자가 중단이나 보류를 지시했으면 그 사실을 한 줄로 적는다.\n" + body
     )
+
+
+def prompt_context(payload: Mapping[str, object], env: Mapping[str, str] | None = None) -> str:
+    """The previous answer's open items for an owner turn's UserPromptSubmit."""
+    environ = env if env is not None else os.environ
+    if (environ.get("TURN_TIER") or "").strip() not in OWNER_TIERS or any(environ.get(k) for k in NESTED_ENVS):
+        return ""
+    if not enabled(environ):
+        return ""
+    return context_text(read(state_dir(payload, environ), payload.get("session_id")))

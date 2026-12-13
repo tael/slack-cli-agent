@@ -18,6 +18,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.markers import strip_control_tags, strip_plan_blocks
 from slack_cli_agent.engine.claude import guard_hook_settings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_start as ps
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
@@ -76,6 +77,10 @@ class TestFlowSection:
         assert NO_WAIT_LINE in off and PLANNER_FIRST_LINE not in off
         assert PLANNER_FIRST_LINE in on and NO_WAIT_LINE not in on
         assert on.replace(PLANNER_FIRST_LINE, NO_WAIT_LINE) == off
+
+    def test_planner_first_line_has_one_source_and_lets_short_requests_skip(self) -> None:
+        assert PLANNER_FIRST_LINE is pa.PLANNER_FIRST_LINE
+        assert "short" in PLANNER_FIRST_LINE and 'subagent_type="planner"' in PLANNER_FIRST_LINE
 
     def test_agent_mode_appends_the_planner_first_line_to_a_note_without_the_no_wait_line(
         self, tmp_path: Path,

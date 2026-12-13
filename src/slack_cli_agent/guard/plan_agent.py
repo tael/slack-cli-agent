@@ -22,6 +22,13 @@ PLANNER_NAME = "planner"
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
 PLANNER_MODEL = "haiku"
+#: Agent mode: in the flow note and next to each request (plan_start).
+PLANNER_FIRST_LINE = (
+    "- 작업 단위가 둘 이상이거나 사내 기록(시스템·데이터·업무의 사실, 현황, 일정, 경위, 결정)을 찾아야 하는 "
+    f'요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}", prompt="plan") 를 한 번 부르고 돌아온 작업 순서대로 '
+    "진행한다. 그 밖의 short 요청(인사·잡담, 외부 조회 하나, 지정한 대상 하나를 고치거나 실행하는 지시)은 "
+    "planner 없이 바로 처리한다\n"
+)
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
 OUTPUT_FORMAT_LINE = (

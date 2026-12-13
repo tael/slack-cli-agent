@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ..guard.plan_agent import PLANNER_NAME
+from ..guard import plan_agent
 from .sections import CompositionContext, PromptSection, flow_applies
 
 #: Slot in flow_note.md where the delegation lines go (flow_delegation_note.md).
@@ -27,10 +27,7 @@ NO_WAIT_LINE = (
     "- 시스템이 `[작업 순서]` 안내로 계획을 줄 때가 있다. 안내가 오면 그 갈래대로 진행하고, "
     "안내가 없거나 요청과 맞지 않으면 요청을 따른다. 안내를 기다리지 않는다\n"
 )
-PLANNER_FIRST_LINE = (
-    f'- 첫 응답에서 다른 도구보다 먼저 Agent(subagent_type="{PLANNER_NAME}", prompt="plan") 를 한 번 부르고, '
-    "돌아온 작업 순서대로 진행한다\n"
-)
+PLANNER_FIRST_LINE = plan_agent.PLANNER_FIRST_LINE
 
 _SUBAGENT_NAME = re.compile(r'subagent_type="(\w+)"')
 
