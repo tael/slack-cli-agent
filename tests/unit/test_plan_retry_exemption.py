@@ -9,6 +9,7 @@ from hook_support import run_hook
 
 from slack_cli_agent.guard import finish_hook
 from slack_cli_agent.guard.finish_checks import ToolCall, Turn, gave_up, plan_retried, stopped_unfinished
+from slack_cli_agent.guard.pretool import plan_gate
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
 
 PLAN = {
@@ -96,3 +97,13 @@ def test_hook_passes_blocked_report_after_plan_retry(tmp_path: Path) -> None:
 def test_hook_blocks_same_report_when_no_plan_was_injected(tmp_path: Path) -> None:
     result = _run(tmp_path, _retried_transcript(tmp_path))
     assert result is not None and result["decision"] == "block"
+
+
+def test_retry_brief_keeps_the_first_brief_prohibitions() -> None:
+    text = plan_gate.render(PLAN, delegation=True)
+    assert "금지 조건은 처음 지시문 것을 그대로 쓴다" in text
+
+
+def test_expected_output_line_names_what_not_to_add() -> None:
+    assert "후속 제안" in plan_gate.INJECT_OUTPUT
+    assert "막힌 항목은 시도한 경로와 오류만" in plan_gate.INJECT_OUTPUT

@@ -396,7 +396,7 @@ class TestRegistryCandidates:
 #: Change it deliberately when a change edits the instructions.
 GOLDEN = {
     "owner-chat": "54ae9e9429b1a418563cfdba100c76c8fb827668798676d050a8ef25a96070f0",
-    "owner-work": "6f2fe4dfa38ced9bc7bd97054b6bbdef23f0a7d0fffd29f17c4182bd706efcea",
+    "owner-work": "e9ad39e6dd8819e7a330721a1bc04e0af3209d799d62c776fdde6fc3b6f7dac5",
     "read-work": "b7eb8cc26a5a03251cf083568b85d0aa163e255c0637e38e063862fc0ef191b0",
 }
 
