@@ -172,5 +172,20 @@ def test_owner_turn_carries_self_resolve_rule() -> None:
 
     assert "터미널 명령" in OWNER_SELF_RESOLVE
     assert "승인을 묻지 않고" in OWNER_SELF_RESOLVE
-    assert "git push와 원격 반영은 맡은 작업의 실행 범위" in OWNER_SELF_RESOLVE
+    assert "브랜치 푸시, PR, squash 머지는 실행 범위" in OWNER_SELF_RESOLVE
+    assert "머지가 배포" in OWNER_SELF_RESOLVE
+    assert "main 직접 푸시" in OWNER_SELF_RESOLVE
+    assert "git push와 원격 반영" not in OWNER_SELF_RESOLVE
     assert "삭제, 원격 반영" not in OWNER_SELF_RESOLVE
+
+
+def test_bundled_role_notes_follow_the_pr_merge_deploy_policy() -> None:
+    """The old "git push and remote apply" line read as pushing main directly."""
+    from importlib import resources
+
+    prompts = resources.files("slack_cli_agent.assets") / "prompts"
+    for name in ("owner_note.md", "operator_note.md", "operator_full_note.md"):
+        text = (prompts / name).read_text(encoding="utf-8")
+        assert "git push와 원격 반영" not in text, name
+        assert "main" in text and "직접 푸시" in text, name
+        assert "PR" in text, name
