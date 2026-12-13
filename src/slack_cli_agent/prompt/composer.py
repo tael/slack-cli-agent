@@ -25,7 +25,7 @@ from .sections import (
 class PromptBudgetReport:
     """What the budget did to this one composition, in UTF-8 bytes.
 
-    Sizes and counts only, never the text. The audit that carries this is
+    Sizes, counts, section names and a hash, never the text. The audit that carries this is
     readable by people who are not allowed to read the prompts.
     """
 
@@ -38,8 +38,12 @@ class PromptBudgetReport:
     omitted_document_bytes: int
     #: The knowledge sections' rendered text, for the Stop hook's verify
     #: (EngineRequest.review_knowledge). Not part of as_audit_dict: the audit
-    #: stays sizes and counts only.
+    #: never carries prompt text.
     knowledge_text: str = field(default="", repr=False, compare=False)
+    #: Class names of the sections whose text is in the prompt, in prompt
+    #: order except SlackFormatSection: it fills a placeholder and is listed last.
+    sections: tuple[str, ...] = ()
+    sha256: str = ""
 
     @property
     def budget_limited(self) -> bool:
@@ -53,6 +57,8 @@ class PromptBudgetReport:
             "budget_limited": self.budget_limited,
             "omitted_document_count": self.omitted_document_count,
             "omitted_document_bytes": self.omitted_document_bytes,
+            "system_prompt_sha256": self.sha256,
+            "system_prompt_sections": list(self.sections),
         }
 
 log = logging.getLogger(__name__)
@@ -96,6 +102,7 @@ class SystemPromptComposer:
         # cleared last for the same reason, once AuthoritySection could fill them.
         full_ctx = replace(ctx, library=self._library, knowledge=self._knowledge)
         parts: list[str] = []
+        names: list[str] = []
         format_value = ""
         # Rendered after everything else so the budget-aware sections are told
         # what the sections that can't shrink already took. Their slot in parts
@@ -107,12 +114,14 @@ class SystemPromptComposer:
             if isinstance(section, BudgetAwareSection):
                 deferred.append((len(parts), section))
                 parts.append("")
+                names.append("")
                 continue
             rendered = section.render(full_ctx)
             if isinstance(section, SlackFormatSection):
                 format_value = rendered
                 continue
             parts.append(rendered)
+            names.append(type(section).__name__ if rendered.strip() else "")
         # Measured after substitution rather than by summing each section: the
         # format body replaces a placeholder that is itself already in parts,
         # so adding both would count that text twice.
@@ -127,6 +136,11 @@ class SystemPromptComposer:
         knowledge_text = "".join(
             parts[index] for index, section in deferred if isinstance(section, KnowledgeSection)
         )
+        for index, section in deferred:
+            if parts[index].strip():
+                names[index] = type(section).__name__
+        if format_value.strip():
+            names.append(SlackFormatSection.__name__)
         return text, PromptBudgetReport(
             budget_bytes=self._budget_bytes,
             bytes_before=after + omitted_bytes,
@@ -134,6 +148,8 @@ class SystemPromptComposer:
             omitted_document_count=omitted_count,
             omitted_document_bytes=omitted_bytes,
             knowledge_text=knowledge_text.strip(),
+            sections=tuple(name for name in names if name),
+            sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         )
 
     def instruction_fingerprint(self, ctx: CompositionContext) -> str:
