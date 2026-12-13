@@ -41,6 +41,7 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     # Not Bash only: the apply-request marker can be written with Write too.
     ("commit_bypass_guard", _PRETOOL + "commit_bypass_guard", False),
     ("serial_read_guard", _PRETOOL + "serial_read_guard", False),
+    ("plan_agent_gate", _PRETOOL + "plan_agent_gate", False),
     ("plan_gate", _PRETOOL + "plan_gate", False),
     ("delegation_guard", _PRETOOL + "delegation_guard", False),
     ("plan_steps", "slack_cli_agent.guard.plan_steps", False),

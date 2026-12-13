@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..guard import finish_hook, plan_start
-from ..guard.posttool import parallel_nudge
+from ..guard import finish_hook, plan_agent, plan_start
+from ..guard.posttool import parallel_nudge, plan_agent_result
 from ..guard.pretool import dispatch
 
 
@@ -82,3 +83,14 @@ def guard_hook_settings() -> dict[str, Any]:
     """
     fragment: dict[str, Any] = json.loads(json.dumps(_GUARD_HOOK_SETTINGS))
     return fragment
+
+
+def plan_agent_hook_settings(env: Mapping[str, str]) -> dict[str, Any]:
+    """The planner subagent's result hooks, only on a turn in agent mode."""
+    if not plan_agent.agent_mode(env):
+        return {}
+    entry = [{
+        "matcher": "Agent",
+        "hooks": [{"type": "command", "command": _hook_command(plan_agent_result.HOOK_SCRIPT)}],
+    }]
+    return {"hooks": {"PostToolUse": entry, "PostToolUseFailure": entry}}

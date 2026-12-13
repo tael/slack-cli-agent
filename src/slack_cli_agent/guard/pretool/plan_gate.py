@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, plan_agent
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, plan_agent
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_gate"
@@ -435,7 +435,8 @@ def decide(
     if plan is None:
         return "no_plan", ""
     delegation = delegation_from_env()
-    if plan.get("status") == "pending" and delegation and not injected_path(transcript).exists():
+    waits = delegation and not plan_agent.agent_mode() and not injected_path(transcript).exists()
+    if plan.get("status") == "pending" and waits:
         plan = _wait_plan(path, plan, sleep, clock, call)
     status = plan.get("status")
     if status == "pending":

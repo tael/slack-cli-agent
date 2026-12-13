@@ -12,13 +12,15 @@ import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 PLAN_START_SCRIPT = Path(__file__).resolve().parent / "plan_start.py"
 
 #: Set by the pipeline on a turn whose planner runs as the "planner" subagent.
 PLAN_AGENT_ENV = "SCA_PLAN_AGENT"
 PLANNER_NAME = "planner"
+AGENT_TOOLS = frozenset({"Agent", "Task"})
+CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
 PLANNER_MODEL = "haiku"
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
@@ -122,3 +124,29 @@ def planner_entry(env: Mapping[str, str]) -> dict[str, Any]:
     return {
         "description": PLANNER_DESCRIPTION, "prompt": prompt, "model": PLANNER_MODEL, "tools": [],
     }
+
+
+class PlannerInput(NamedTuple):
+    request: str
+    context: str
+    prompt: str
+
+
+def planner_input(transcript: str) -> PlannerInput | None:
+    """What plan_start.run would send the nested planner, read from the files
+    start() wrote. None when the request file is gone."""
+    ps = _plan_start()
+    try:
+        request = ps.prompt_path(transcript).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    context = ""
+    wants_context = ps.workflow_candidates() or ps.intake_enabled() or ps.refine_mode() == "combined"
+    if wants_context and ps.context_path(transcript).exists():
+        context = ps.context_path(transcript).read_text(encoding="utf-8")
+    prompt = f"{request}\n\n{CONTEXT_HEAD}\n{context}\n" if context else request
+    return PlannerInput(request, context, prompt)
+
+
+def is_planner_call(tool_name: str, tool_input: Mapping[str, Any]) -> bool:
+    return tool_name in AGENT_TOOLS and tool_input.get("subagent_type") == PLANNER_NAME

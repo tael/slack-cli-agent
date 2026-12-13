@@ -1,0 +1,309 @@
+"""Planner subagent hooks: start() without a spawn, the PreToolUse gate, and the
+PostToolUse / PostToolUseFailure result handlers."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_plan_agent import PLAN
+
+from slack_cli_agent.engine.claude import guard_hook_settings
+from slack_cli_agent.engine.guard_hooks import plan_agent_hook_settings
+from slack_cli_agent.guard import hookkit
+from slack_cli_agent.guard import plan_agent as pa
+from slack_cli_agent.guard import plan_start as ps
+from slack_cli_agent.guard.posttool import plan_agent_result as par
+from slack_cli_agent.guard.pretool import dispatch
+from slack_cli_agent.guard.pretool import plan_agent_gate as gate
+from slack_cli_agent.guard.pretool import plan_gate as pg
+
+REQUEST = "세 가지를 알려줘"
+CONTEXT = "[10:00 사용자] 앞 대화"
+PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": "plan"}
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (ps.WORKFLOWS_ENV, ps.REFINE_ENV, ps.STEPS_ENV, ps.INTAKE_SCHEMA_ENV, "SCA_STATE_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PLAN_GATE", "3")
+    monkeypatch.setenv("AGENT_DELEGATION", "lookup,analyst")
+    monkeypatch.setenv(pa.PLAN_AGENT_ENV, "1")
+    monkeypatch.setenv(ps.INTAKE_ENV, "1")
+    monkeypatch.setenv(ps.INTAKE_SCHEMA_ENV, "2")
+
+
+@pytest.fixture
+def transcript(tmp_path: Path) -> str:
+    return str(tmp_path / "s.jsonl")
+
+
+def _pending(transcript: str, context: str = CONTEXT) -> None:
+    Path(transcript).parent.mkdir(parents=True, exist_ok=True)
+    ps.prompt_path(transcript).write_text(REQUEST, encoding="utf-8")
+    if context:
+        ps.context_path(transcript).write_text(context, encoding="utf-8")
+    ps.plan_path(transcript).write_text(json.dumps({"status": "pending", "started_at": time.time()}))
+
+
+def _canonical(context: str = CONTEXT) -> str:
+    return f"{REQUEST}\n\n[직전 대화 : 참고용이며 요청이 아니다]\n{context}\n"
+
+
+def _record(transcript: str) -> dict[str, Any]:
+    return json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
+
+
+def _call(transcript: str, tool: str = "Read", tool_input: dict[str, Any] | None = None, **extra: Any) -> hookkit.Call:
+    data = {"transcript_path": transcript, "tool_name": tool, "tool_input": tool_input or {}, **extra}
+    return hookkit.Call(data)
+
+
+def _response(text: str) -> dict[str, Any]:
+    return {
+        "status": "completed", "prompt": "plan", "agentId": "a1", "totalDurationMs": 2700,
+        "content": [{"type": "text", "text": text}], "totalTokens": 10,
+    }
+
+
+def _post(transcript: str, text: str, prompt: str | None = None, **extra: Any) -> dict[str, Any]:
+    return {
+        "hook_event_name": "PostToolUse", "transcript_path": transcript, "tool_name": "Agent",
+        "tool_input": {**PLANNER_INPUT, "prompt": _canonical() if prompt is None else prompt},
+        "tool_response": _response(text), **extra,
+    }
+
+
+class TestStart:
+    def test_agent_mode_writes_inputs_and_does_not_spawn(self, transcript: str) -> None:
+        def spawn(*args: Any, **kwargs: Any) -> None:
+            raise AssertionError("nested planner must not start")
+
+        data = {"transcript_path": transcript, "prompt": REQUEST}
+        assert ps.start(data, spawn=spawn) == "agent"
+        assert _record(transcript)["status"] == "pending"
+        assert ps.prompt_path(transcript).read_text(encoding="utf-8") == REQUEST
+
+    def test_background_notification_does_not_restart_a_settled_plan(self, transcript: str) -> None:
+        _pending(transcript)
+        ps.plan_path(transcript).write_text(json.dumps({"status": "ok", "finished_at": time.time()}))
+        data = {"transcript_path": transcript, "prompt": "<task-notification>\n<task-id>a</task-id>"}
+        assert ps.start(data) == "notification"
+        assert _record(transcript)["status"] == "ok" and ps.prompt_path(transcript).read_text() == REQUEST
+
+    def test_off_still_spawns(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
+        spawned: list[Any] = []
+        data = {"transcript_path": transcript, "prompt": REQUEST}
+        assert ps.start(data, spawn=lambda *a, **k: spawned.append(a)) == "started"
+        assert spawned
+
+    def test_env_name_matches_plan_start_copy(self) -> None:
+        assert ps.PLAN_AGENT_ENV == pa.PLAN_AGENT_ENV
+
+
+class TestGate:
+    def test_other_tool_is_denied_with_the_exact_call(self, transcript: str) -> None:
+        _pending(transcript)
+        result = gate.check(_call(transcript, "Read"))
+        assert result is not None and 'Agent(subagent_type="planner", prompt="plan")' in result.deny
+        assert result.deny.startswith(gate.MARKER)
+
+    def test_other_agent_is_denied_too(self, transcript: str) -> None:
+        _pending(transcript)
+        assert gate.check(_call(transcript, "Agent", {"subagent_type": "lookup", "prompt": "x"})) is not None
+
+    def test_planner_call_gets_the_canonical_prompt(self, transcript: str) -> None:
+        _pending(transcript)
+        tool_input = {**PLANNER_INPUT, "run_in_background": True, "extra": 1}
+        result = gate.check(_call(transcript, "Agent", tool_input))
+        assert result is not None and not result.deny and result.updated_input is not None
+        assert result.updated_input["prompt"] == _canonical()
+        assert result.updated_input["extra"] == 1 and result.updated_input["run_in_background"] is False
+
+    def test_foreground_is_forced_even_when_the_key_is_absent(self, transcript: str) -> None:
+        _pending(transcript)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.updated_input is not None
+        assert result.updated_input["run_in_background"] is False
+
+    def test_no_context_file_means_request_only_prompt(self, transcript: str) -> None:
+        _pending(transcript, context="")
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.updated_input is not None
+        assert result.updated_input["prompt"] == REQUEST
+
+    def test_subagent_calls_are_skipped(self, transcript: str) -> None:
+        _pending(transcript)
+        assert gate.check(_call(transcript, "Read", agent_id="a1")) is None
+
+    def test_off_without_the_env(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        _pending(transcript)
+        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
+        assert gate.check(_call(transcript, "Read")) is None
+
+    def test_settled_plan_is_not_gated(self, transcript: str) -> None:
+        _pending(transcript)
+        ps.plan_path(transcript).write_text(json.dumps({"status": "ok", "finished_at": time.time()}))
+        assert gate.check(_call(transcript, "Read")) is None
+
+    def test_missing_prompt_file_lets_the_planner_call_through(self, transcript: str) -> None:
+        _pending(transcript)
+        ps.prompt_path(transcript).unlink()
+        assert gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT))) is None
+
+    def _denied_responses(self, transcript: str, count: int) -> None:
+        records: list[dict[str, Any]] = [{"type": "user", "message": {"role": "user", "content": "요청"}}]
+        for i in range(count):
+            ids = [f"t{i}a", f"t{i}b"]
+            records.append({"type": "assistant", "message": {"id": f"m{i}", "content": [
+                {"type": "tool_use", "id": tid, "name": "Read", "input": {}} for tid in ids
+            ]}})
+            records.append({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": tid, "content": gate.MARKER + " 거부"} for tid in ids
+            ]}})
+        Path(transcript).write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
+
+    def test_parallel_calls_in_one_response_count_once(self, transcript: str) -> None:
+        _pending(transcript)
+        self._denied_responses(transcript, gate.MAX_DENIED_RESPONSES - 1)
+        assert gate.check(_call(transcript, "Read")) is not None
+
+    def test_escape_after_the_denied_response_cap(self, transcript: str, tmp_path: Path) -> None:
+        _pending(transcript)
+        self._denied_responses(transcript, gate.MAX_DENIED_RESPONSES)
+        call = hookkit.Call({"transcript_path": transcript, "tool_name": "Read", "tool_input": {}},
+                            env={"SCA_STATE_DIR": str(tmp_path), "PLAN_GATE": "3", pa.PLAN_AGENT_ENV: "1"})
+        assert gate.check(call) is None
+        log = (tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8")
+        assert "escape" in log and gate.NAME in log
+
+
+class TestDispatcher:
+    def test_order_puts_the_gate_before_plan_gate(self) -> None:
+        names = [name for name, _, _ in dispatch.ORDER]
+        assert names.index("plan_agent_gate") == names.index("plan_gate") - 1
+
+    def test_planner_call_passes_every_guard_and_is_rewritten(self, transcript: str) -> None:
+        _pending(transcript)
+        reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert reply is not None
+        out = reply["hookSpecificOutput"]
+        assert out["updatedInput"]["prompt"] == _canonical() and "permissionDecision" not in out
+
+    def test_read_is_denied_with_the_call_text(self, transcript: str) -> None:
+        _pending(transcript)
+        reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Read", {"file_path": "/x"}))
+        assert reply is not None and "planner" in reply["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_off_leaves_the_old_behavior(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        _pending(transcript)
+        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
+        monkeypatch.delenv("AGENT_DELEGATION")
+        call = _call(transcript, "Read", {"file_path": "/x"})
+        reply = hookkit.run_guards(dispatch.guards(), call)
+        assert reply is None
+
+    def test_agent_mode_does_not_wait_for_a_pending_plan(self, transcript: str) -> None:
+        _pending(transcript)
+
+        def sleep(_: float) -> None:
+            raise AssertionError("must not wait")
+
+        assert pg.decide({"transcript_path": transcript}, sleep=sleep) == ("pending", "")
+
+
+class TestResult:
+    def test_ok_plan_is_settled_recorded_and_injected(self, transcript: str) -> None:
+        _pending(transcript)
+        out = par.handle(_post(transcript, json.dumps(PLAN)))
+        record = _record(transcript)
+        expected: dict[str, Any] = {}
+        ps.settle_plan(
+            json.loads(json.dumps(PLAN)), expected, transcript="/nonexistent/x", request=REQUEST, context=CONTEXT,
+            candidates={}, mode="", intake=True,
+        )
+        assert record["status"] == "ok" and record["model"] == "haiku" and record["source"] == "agent"
+        assert record["elapsed_sec"] == 2.7 and record["finished_at"] > 0
+        assert {k: v for k, v in record.items() if k in expected} == expected
+        assert not ps.prompt_path(transcript).exists() and not ps.context_path(transcript).exists()
+        assert pg.injected_path(transcript).exists()
+        assert out is not None
+        specific = out["hookSpecificOutput"]
+        assert specific["hookEventName"] == "PostToolUse"
+        assert specific["additionalContext"].startswith(pg.INJECT_HEAD)
+        updated = specific["updatedToolOutput"]
+        assert updated["content"][0]["text"] == par.DONE_TEXT
+        assert updated["agentId"] == "a1" and updated["totalDurationMs"] == 2700
+
+    def test_injection_is_not_repeated_by_the_next_pretool_call(self, transcript: str) -> None:
+        _pending(transcript)
+        par.handle(_post(transcript, json.dumps(PLAN)))
+        assert pg.decide({"transcript_path": transcript})[0] == "already"
+
+    def test_mismatched_prompt_is_bad_input(self, transcript: str) -> None:
+        _pending(transcript)
+        out = par.handle(_post(transcript, json.dumps(PLAN), prompt="plan"))
+        assert _record(transcript)["status"] == "bad_input"
+        assert out is None or "additionalContext" not in out["hookSpecificOutput"]
+        assert not ps.prompt_path(transcript).exists()
+
+    def test_unparseable_output_ends_pending_and_the_gate_stops_denying(self, transcript: str) -> None:
+        _pending(transcript)
+        out = par.handle(_post(transcript, "계획을 못 만들겠다"))
+        assert _record(transcript)["status"] == "bad_output"
+        assert out is not None
+        assert out["hookSpecificOutput"]["updatedToolOutput"]["content"][0]["text"] == par.FAILED_TEXT
+        assert gate.check(_call(transcript, "Read")) is None
+
+    def test_failure_event_records_error_agent(self, transcript: str) -> None:
+        _pending(transcript)
+        payload = {
+            "hook_event_name": "PostToolUseFailure", "transcript_path": transcript, "tool_name": "Agent",
+            "tool_input": PLANNER_INPUT, "error": "boom",
+        }
+        assert par.handle(payload) is None
+        assert _record(transcript)["status"] == "error:agent"
+        assert gate.check(_call(transcript, "Read")) is None
+        assert not ps.prompt_path(transcript).exists()
+
+    @pytest.mark.parametrize("change", [
+        {"agent_id": "a1"}, {"tool_name": "Read"},
+        {"tool_input": {"subagent_type": "lookup", "prompt": "x"}},
+    ])
+    def test_other_calls_leave_the_plan_alone(self, transcript: str, change: dict[str, Any]) -> None:
+        _pending(transcript)
+        assert par.handle({**_post(transcript, json.dumps(PLAN)), **change}) is None
+        assert _record(transcript)["status"] == "pending"
+
+    def test_off_without_the_env(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        _pending(transcript)
+        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
+        assert par.handle(_post(transcript, json.dumps(PLAN))) is None
+        assert _record(transcript)["status"] == "pending"
+
+    def test_a_settled_plan_is_not_overwritten(self, transcript: str) -> None:
+        _pending(transcript)
+        par.handle(_post(transcript, json.dumps(PLAN)))
+        before = _record(transcript)
+        assert par.handle(_post(transcript, "다른 결과")) is None
+        assert _record(transcript) == before
+
+    def test_never_raises_on_garbage(self) -> None:
+        assert par.handle({"hook_event_name": "PostToolUse", "tool_response": 3}) is None
+        assert par.handle({}) is None
+
+
+class TestRegistration:
+    def test_hooks_registered_only_in_agent_mode(self) -> None:
+        assert plan_agent_hook_settings({}) == {}
+        hooks = plan_agent_hook_settings({pa.PLAN_AGENT_ENV: "1"})["hooks"]
+        assert set(hooks) == {"PostToolUse", "PostToolUseFailure"}
+        for entries in hooks.values():
+            assert entries[0]["matcher"] == "Agent"
+            assert "plan_agent_result.py" in entries[0]["hooks"][0]["command"]
+        assert "plan_agent_result" not in json.dumps(guard_hook_settings())

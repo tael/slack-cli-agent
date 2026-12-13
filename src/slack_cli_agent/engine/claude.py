@@ -72,7 +72,7 @@ from .capability import (
 )
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
-from .guard_hooks import guard_hook_settings
+from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
 from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
 
@@ -433,15 +433,10 @@ class ClaudeEngine(Engine):
         return args
 
     def _agent_args(self, request: EngineRequest) -> list[str]:
-        """--agents with the profile's subagent definitions, on closed turns
-        whose tool set has the Agent tool.
-
-        An unrestricted turn gets nothing: the profile's definitions are
-        written against the owner's closed set, not against a turn with every
-        tool open. A turn without Agent gets nothing either -- the CLI lists
-        the agents there but the model has no tool to call them with
-        (w3_inheritance.md).
-        """
+        """--agents with the profile's subagent definitions (and the planner in
+        agent mode), on closed turns whose tool set has the Agent tool. An
+        unrestricted turn gets nothing: the definitions are written against the
+        owner's closed set. Neither does a turn without Agent (w3_inheritance.md)."""
         agents = self.agent_table()
         if not agents or request.tools.access is not ToolAccess.ALLOWLIST:
             return []
@@ -726,7 +721,8 @@ class ClaudeEngine(Engine):
         # Always on, regardless of progress_log: these are engine built-ins,
         # not a per-request feature toggle.
         return merge_settings(
-            merged, guard_hook_settings(), NO_ATTRIBUTION_SETTINGS, self._langfuse_hook_settings(merged),
+            merged, guard_hook_settings(), plan_agent_hook_settings(request.engine_env),
+            NO_ATTRIBUTION_SETTINGS, self._langfuse_hook_settings(merged),
         )
 
     def _langfuse_hook_settings(self, merged: Mapping[str, Any]) -> dict[str, Any]:

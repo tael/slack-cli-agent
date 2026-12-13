@@ -126,13 +126,9 @@ CONTEXT_READ_BYTES = 400_000
 WORKERS = ("lookup", "analyst", "coder", "vault", "probe", "verifier", "writer", "slack")
 
 def registered_workers(env: dict[str, str] | os._Environ[str] | None = None) -> tuple[str, ...]:
-    """WORKERS the profile of this turn really registers.
-
-    The pipeline puts the profile's agent names in AGENT_DELEGATION as a
-    comma list (core/pipeline._delegation_env). A plain "1" carries no names
-    and keeps all of WORKERS. Offering a worker the profile lacks makes the
-    main call an agent that does not exist and fall back to a general one.
-    """
+    """WORKERS this turn's profile registers: AGENT_DELEGATION is a comma list of
+    names, a plain "1" keeps all. A worker the profile lacks would make the main
+    call a general agent instead."""
     raw = str((env if env is not None else os.environ).get(AGENT_DELEGATION_ENV, "")).strip()
     names = {part.strip() for part in raw.split(",") if part.strip()}
     if not names or names <= {"1"}:
@@ -697,10 +693,11 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
-#: Env var that makes start() plan inside the hook and return the plan as the
-#: prompt's additionalContext, before the first model response. Absent, empty
-#: or "0" keeps the detached planner.
+#: Makes start() plan inside the hook and return the plan as the prompt's
+#: additionalContext. Absent, empty or "0" keeps the detached planner.
 PLAN_SYNC_ENV = "SCA_PLAN_SYNC"
+#: guard/plan_agent keeps its own copy (a test pins them equal).
+PLAN_AGENT_ENV = "SCA_PLAN_AGENT"
 #: Per planner call in sync mode. The prompt waits for it.
 SYNC_TIMEOUT_SEC = 15.0
 #: guard/pretool/plan_gate.py, loaded by path: both files run as scripts.
@@ -713,9 +710,7 @@ def sync_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
 
 
 def _gate_context(transcript: str) -> str:
-    """plan_gate.decide on the finished plan: the injected text, or "" when it
-    does not inject. decide also writes the injected flag, so the PreToolUse
-    gate does not inject a second time."""
+    """plan_gate.decide on the finished plan; it also writes the injected flag."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("_plan_gate_sync", PLAN_GATE_SCRIPT)
@@ -735,6 +730,9 @@ def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = 
     prompt = data.get("prompt")
     if not transcript or not isinstance(prompt, str) or not prompt.strip():
         return "no_input"
+    agent = os.environ.get(PLAN_AGENT_ENV, "").strip() not in ("", "0")
+    if agent and prompt.lstrip().startswith("<task-notification>"):
+        return "notification"
     for stale in (plan_path(transcript), injected_path(transcript), context_path(transcript)):
         stale.unlink(missing_ok=True)
     Path(transcript).parent.mkdir(parents=True, exist_ok=True)
@@ -747,6 +745,8 @@ def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = 
     if steps_enabled():
         _drop_finished_ledger(transcript)
     _write_json(plan_path(transcript), {"status": "pending", "started_at": time.time()})
+    if agent:
+        return "agent"
     if sync_enabled():
         (runner or run)(transcript, timeout=SYNC_TIMEOUT_SEC)
         return "sync"

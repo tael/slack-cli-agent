@@ -38,14 +38,14 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, plan_agent
     from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, plan_agent
     from slack_cli_agent.guard.hookkit import Response, Use
     from slack_cli_agent.guard.posttool.parallel_nudge import is_read
     from slack_cli_agent.guard.pretool import plan_gate
@@ -190,7 +190,8 @@ def decide(
         return "no_transcript", None
     path = plan_gate.plan_path(transcript)
     plan = plan_gate._read_plan(path, clock())
-    if plan is not None and plan.get("status") == "pending" and not plan_gate.injected_path(transcript).exists():
+    waits = not plan_agent.agent_mode() and not plan_gate.injected_path(transcript).exists()
+    if plan is not None and plan.get("status") == "pending" and waits:
         plan = plan_gate._wait_plan(path, plan, sleep, clock, call)
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
     responses = responses_since_prompt(request_records(call.records()), MARKER)
