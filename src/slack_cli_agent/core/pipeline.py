@@ -1545,9 +1545,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             principal.is_controller or ctx.from_bot or self._asker_is_bot(ctx.user)
         )
         config = self._channels.get(ctx.channel)
-        # The ledger, not the operators list, is what lets a bot act here.
-        # A delegated turn holds the operator tools (ToolPolicy.operator_level),
-        # so it takes the operator note too.
+        # The ledger, not the operators list, is what lets a bot act here. A delegated turn
+        # holds the operator tools (ToolPolicy.operator_level), so it takes the operator note too.
         operator = principal.delegated or is_channel_operator(
             config, ctx.user, is_bot=asker_is_bot and not principal.is_controller,
         )
@@ -1587,6 +1586,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             turn_acting_tools=reach[1],
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
+            plan_agent=self._plan_agent and self._plan_gate_responses > 0 and delegation,
             main_ack=self._main_ack_applies(tier, config),
             request_header=request_header,
             request_excerpts=excerpts,

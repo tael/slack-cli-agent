@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from slack_cli_agent.guard import plan_start, plan_steps
+from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.guard.pretool import plan_gate
 from slack_cli_agent.observability import progress_hook
 from slack_cli_agent.observability.progress import ProgressLogReader
@@ -444,6 +445,10 @@ def test_lookup_worker_agent_allowed_while_ledger_runs(tmp_path: Path) -> None:
     for kind in ("advisor", "lookup", "probe", "verifier", "executor"):
         assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=kind) == "", kind
     assert _gate_bash(tmp_path, "", tool="Agent", subagent_type="coder")
+
+
+def test_planner_agent_allowed_while_ledger_runs(tmp_path: Path) -> None:
+    assert _gate_bash(tmp_path, "", tool="Agent", subagent_type=PLANNER_NAME) == ""
 
 
 _direct_manipulation_table = (

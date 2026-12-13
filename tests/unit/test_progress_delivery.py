@@ -13,6 +13,7 @@ import pytest
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.observability.progress import (
     IDLE_TEXT,
     START_TEXT,
@@ -67,6 +68,13 @@ class TestProgressHook:
         assert [json.loads(line)["tool"] for line in log_path.read_text().splitlines()] == [
             "Read", "Bash",
         ]
+
+    def test_planner_call_writes_no_progress_line(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "s.log"
+        record(log_path, json.dumps({"tool_name": "Agent", "tool_input": {"subagent_type": PLANNER_NAME}}))
+        assert not log_path.exists()
+        record(log_path, json.dumps({"tool_name": "Agent", "tool_input": {"subagent_type": "lookup"}}))
+        assert [json.loads(line)["tool"] for line in log_path.read_text().splitlines()] == ["Agent"]
 
     def test_writes_nothing_if_there_are_no_tool_names(self, tmp_path: Path) -> None:
         log_path = tmp_path / "s.log"

@@ -135,7 +135,11 @@ def judge(
         return "exhausted"
     before = [u for r in earlier for u in r.uses] + siblings
     first_agent = next(
-        (i for i, u in enumerate(before) if u.name in AGENT_TOOLS and not u.denied), None,
+        (
+            i for i, u in enumerate(before)
+            if u.name in AGENT_TOOLS and not u.denied and not plan_agent.is_planner_call(u.name, u.tool_input)
+        ),
+        None,
     )
     if first_agent is None:
         return "deny_first"

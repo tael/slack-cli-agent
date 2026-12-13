@@ -21,6 +21,7 @@ from slack_cli_agent.engine.transcript import (
     TimingEvent,
     TranscriptEvent,
 )
+from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.observability.request_timing import (
     PART_KEYS,
     RequestTimingCalculator,
@@ -37,6 +38,7 @@ class Test_ToolClassification:
     def test_separates_subagent_mcp_and_general_tools(self) -> None:
         assert tool_category("Task") == "subagent_sec"
         assert tool_category("Agent") == "subagent_sec"
+        assert tool_category(PLANNER_NAME) == "plan_sec"
         assert tool_category("mcp__slack__read") == "mcp_sec"
         assert tool_category("Bash") == "tool_sec"
 
@@ -280,6 +282,42 @@ def _tool_line(ts: float, msg_id: str, *tool_ids: str, sidechain: bool = False) 
             {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {}} for tool_id in tool_ids
         ]},
     }
+
+
+class Test_PlannerTime:
+    T0 = 1_800_000_000.0
+
+    def _agent_line(self, ts: float, tool_id: str, subagent: str) -> dict[str, Any]:
+        return {
+            "type": "assistant", "timestamp": _iso(ts),
+            "message": {"id": f"m{tool_id}", "content": [
+                {"type": "tool_use", "id": tool_id, "name": "Agent", "input": {"subagent_type": subagent}},
+            ]},
+        }
+
+    def _result(self, ts: float, tool_id: str) -> dict[str, Any]:
+        return {
+            "type": "user", "timestamp": _iso(ts),
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "content": "ok"}]},
+        }
+
+    def test_planner_time_goes_to_plan_sec_and_a_worker_call_to_subagent_sec(self, tmp_path: Path) -> None:
+        t0 = self.T0
+        workdir = tmp_path / "work"
+        _write_claude_transcript(tmp_path, workdir, "sess", [
+            {"type": "api-request", "timestamp": _iso(t0 + 1)},
+            self._agent_line(t0 + 2, "p1", PLANNER_NAME),
+            self._result(t0 + 7, "p1"),
+            self._agent_line(t0 + 8, "w1", "lookup"),
+            self._result(t0 + 20, "w1"),
+        ])
+        reader = ClaudeTranscriptReader(workdir, home=tmp_path)
+        timing = RequestTimingCalculator(lambda engine: reader).compute(
+            engine="claude", session_id="sess", start=t0 - 1, engine_start=t0, engine_end=t0 + 30,
+        )
+        assert timing.plan_sec == pytest.approx(5)
+        assert timing.subagent_sec == pytest.approx(12)
+        assert timing.parts_sum == pytest.approx(timing.elapsed_sec)
 
 
 class Test_ToolCallRoundTripCount:

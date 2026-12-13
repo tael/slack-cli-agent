@@ -137,10 +137,9 @@ class CompositionContext:
     #: tier note out -- a caller that never worked one out must not get a
     #: guessed one. Drives TurnTierSection.
     turn_tier: str = ""
-    #: What this turn can actually reach, worked out from the tools it got and
-    #: the engine's sandbox (pipeline.turn_reach), not from the tier: codex
-    #: runs every non-owner turn read-only whatever the tier says, and a READ
-    #: turn can still hold a scoped grant from user_tools.
+    #: What this turn can actually reach, worked out from the tools it got and the engine's
+    #: sandbox (pipeline.turn_reach), not from the tier: codex runs every non-owner turn
+    #: read-only whatever the tier says, and a READ turn can still hold a scoped grant from user_tools.
     #: reads_only: nothing beyond lookups runs. acting_tools: the granted
     #: tools that act, empty when the selection is unrestricted.
     turn_reads_only: bool = False
@@ -152,6 +151,7 @@ class CompositionContext:
     #: Subagent names the profile registers. FlowSection drops delegation
     #: lines naming any other; () keeps them all.
     workers: tuple[str, ...] = ()
+    plan_agent: bool = False
     #: This turn posts the main model's `ACK:` line as its intake ack (pipeline._main_ack_applies).
     main_ack: bool = False
     chat_level: str = "normal"

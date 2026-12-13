@@ -148,5 +148,11 @@ def planner_input(transcript: str) -> PlannerInput | None:
     return PlannerInput(request, context, prompt)
 
 
-def is_planner_call(tool_name: str, tool_input: Mapping[str, Any]) -> bool:
-    return tool_name in AGENT_TOOLS and tool_input.get("subagent_type") == PLANNER_NAME
+def is_planner_call(tool_name: str, tool_input: object) -> bool:
+    if tool_name not in AGENT_TOOLS or not isinstance(tool_input, Mapping):
+        return False
+    return tool_input.get("subagent_type") == PLANNER_NAME
+
+
+def timing_tool_name(tool_name: str, tool_input: object) -> str:
+    return PLANNER_NAME if is_planner_call(tool_name, tool_input) else tool_name

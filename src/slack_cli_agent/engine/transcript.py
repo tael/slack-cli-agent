@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from ..guard.plan_agent import is_planner_call, timing_tool_name
 from .codex import CODEX_USAGE_KEY_MAP
 
 log = logging.getLogger(__name__)
@@ -73,11 +74,10 @@ class TranscriptEvent:
 class TimingEvent:
     """One transcript line as the per-request time attribution reads it.
 
-    Wider than TranscriptEvent on purpose: the attribution needs the lines
-    TranscriptEvent drops (model request starts, hook runs, the finish
-    review's Stop block) and the tool call ids, so parallel calls and a
-    subagent or MCP wait can be told apart. Kept as its own type so the
-    slow-report breakdown, which reads TranscriptEvent, keeps its numbers.
+    Wider than TranscriptEvent on purpose: the attribution needs the lines it drops (model
+    request starts, hook runs, the finish review's Stop block) and the tool call ids, so
+    parallel calls and a subagent or MCP wait can be told apart. A separate type keeps the
+    slow-report breakdown, which reads TranscriptEvent, unchanged.
     """
 
     ts: float
@@ -371,7 +371,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
             for block in content if isinstance(content, list) else []:
                 if (
                     isinstance(block, dict) and block.get("type") == "tool_use"
-                    and block.get("name") in ("Agent", "Task")
+                    and block.get("name") in ("Agent", "Task") and not is_planner_call("Agent", block.get("input"))
                 ):
                     tool_input = block.get("input")
                     kind = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
@@ -617,7 +617,7 @@ class ClaudeTranscriptReader(SessionTranscriptReader):
         blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
         if line_type == "assistant":
             uses = tuple(
-                (str(block.get("id") or ""), str(block.get("name") or "?"))
+                (str(block.get("id") or ""), timing_tool_name(str(block.get("name") or "?"), block.get("input")))
                 for block in blocks if block.get("type") == "tool_use"
             )
             message_id = message.get("id") if isinstance(message, dict) else None

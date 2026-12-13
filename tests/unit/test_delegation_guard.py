@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.guard.pretool import delegation_guard as dg
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool.serial_read_guard import responses_since_prompt
@@ -34,12 +35,13 @@ class _Log:
         ]
         self._n = 0
 
-    def call(self, *names: str, denied: str = "") -> list[str]:
+    def call(self, *names: str, denied: str = "", subagent: str = "") -> list[str]:
         self._n += 1
         ids = [f"t{self._n}_{i}" for i in range(len(names))]
         pairs = list(zip(ids, names, strict=True))
         self.records.append({"type": "assistant", "message": {"id": f"m{self._n}", "content": [
-            {"type": "tool_use", "id": tid, "name": name, "input": {"q": tid}} for tid, name in pairs
+            {"type": "tool_use", "id": tid, "name": name,
+             "input": {"subagent_type": subagent} if subagent else {"q": tid}} for tid, name in pairs
         ]}})
         self.records.append({"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": tid,
@@ -76,6 +78,13 @@ class TestVerdict:
         assert log.judge(JIRA, _plan()) == "verify"
         log.call(SNOW)
         assert log.judge(JIRA, _plan()) == "deny_budget"
+
+    def test_planner_call_is_not_the_first_worker_call(self) -> None:
+        log = _Log()
+        log.call("Agent", subagent=PLANNER_NAME)
+        assert log.judge(SNOW, _plan()) == "deny_first"
+        log.call("Agent", subagent="lookup")
+        assert log.judge(SNOW, _plan()) == "verify"
 
     def test_direct_lookup_before_worker_call_is_not_put_in_budget(self) -> None:
         log = _Log()

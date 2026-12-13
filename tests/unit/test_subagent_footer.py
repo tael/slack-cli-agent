@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from slack_cli_agent.core.markers import ELAPSED_MODEL_LINE
 from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
+from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.slack.publisher import MessagePublisher
 
 USAGE = SimpleNamespace(input_tokens=14, output_tokens=5000,
@@ -67,6 +68,7 @@ def test_reader_lists_subagents_since_turn_start(tmp_path: Path) -> None:
             {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "lookup"}},
             {"type": "tool_use", "name": "Bash", "input": {}},
             {"type": "tool_use", "name": "Task", "input": {}},
+            {"type": "tool_use", "name": "Agent", "input": {"subagent_type": PLANNER_NAME}},
         ]),
     ]
     (folder / "s1.jsonl").write_text("\n".join(rows))

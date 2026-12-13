@@ -45,10 +45,10 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, plan_agent
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, plan_agent
 
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
@@ -679,7 +679,7 @@ def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
     if tool == "Bash":
         return _step_bash_ok(command)
     if tool == "Agent":
-        return tool_input.get("subagent_type") in STEP_AGENTS
+        return plan_agent.is_planner_call(tool, tool_input) or tool_input.get("subagent_type") in STEP_AGENTS
     return False
 
 

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..engine.transcript import SessionTranscriptReader, TimingEvent
+from ..guard.plan_agent import PLANNER_NAME
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ PART_KEYS = (
     "model_api_sec",
     "tool_sec",
     "subagent_sec",
+    "plan_sec",
     "mcp_sec",
     "hook_sec",
     "finish_review_sec",
@@ -48,6 +50,8 @@ PART_KEYS = (
 
 
 def tool_category(name: str) -> str:
+    if name == PLANNER_NAME:
+        return "plan_sec"
     if name in SUBAGENT_TOOLS:
         return "subagent_sec"
     if name.startswith(MCP_TOOL_PREFIX):
@@ -64,7 +68,8 @@ class RequestTiming:
     - startup_sec: engine launch to its first model request. Process spawn,
       MCP server start, session load.
     - model_api_sec: waiting on the model with no tool call open.
-    - tool_sec / subagent_sec / mcp_sec: a tool call open. Parallel calls are
+    - tool_sec / subagent_sec / plan_sec / mcp_sec: a tool call open. plan_sec is
+      the planner subagent call, kept out of subagent_sec. Parallel calls are
       booked once, to the slowest kind open (subagent, then MCP, then tool).
     - hook_sec: hook run time as the engine reported it.
     - finish_review_sec: everything after the finish review's Stop hook sent
@@ -81,6 +86,7 @@ class RequestTiming:
     model_api_sec: float = 0.0
     tool_sec: float = 0.0
     subagent_sec: float = 0.0
+    plan_sec: float = 0.0
     mcp_sec: float = 0.0
     hook_sec: float = 0.0
     finish_review_sec: float = 0.0
@@ -252,7 +258,7 @@ def _bucket_for(open_calls: dict[str, str], in_review: bool) -> str:
     if not open_calls:
         return "model_api_sec"
     kinds = set(open_calls.values())
-    for key in ("subagent_sec", "mcp_sec"):
+    for key in ("subagent_sec", "mcp_sec", "plan_sec"):
         if key in kinds:
             return key
     return "tool_sec"

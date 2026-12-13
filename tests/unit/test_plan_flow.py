@@ -21,7 +21,7 @@ from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import plan_start as ps
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
-from slack_cli_agent.prompt.flow_sections import FlowSection
+from slack_cli_agent.prompt.flow_sections import NO_WAIT_LINE, PLANNER_FIRST_LINE, FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import (
     FLOW_TIERS,
@@ -68,6 +68,14 @@ class TestFlowSection:
         assert settings.plan_flow is True
         assert settings.plan_gate_responses == 3
         assert RuntimeSettings().override({"plan_flow": False}).plan_flow is False
+
+    def test_agent_mode_replaces_the_no_wait_line_with_the_planner_first_line(self) -> None:
+        library = PromptLibrary(Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/prompts")
+        off = FlowSection().render(_ctx(delegation=True, library=library))
+        on = FlowSection().render(_ctx(delegation=True, plan_agent=True, library=library))
+        assert NO_WAIT_LINE in off and PLANNER_FIRST_LINE not in off
+        assert PLANNER_FIRST_LINE in on and NO_WAIT_LINE not in on
+        assert on.replace(PLANNER_FIRST_LINE, NO_WAIT_LINE) == off
 
     def test_contains_five_steps_plan_form_and_delegation(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
