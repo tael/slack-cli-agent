@@ -28,6 +28,7 @@ from ..config.channel import (
     airflow_admins,
     channel_is_rich,
     is_channel_operator,
+    reply_is_flat,
 )
 from ..config.channel import channel_slug as slug_for
 from ..engine.base import (
@@ -826,7 +827,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             excerpts=excerpts, excerpt_paths=excerpt_paths, retrieval_audit=retrieval_audit,
             ctx=ctx, start=start, mono_start=mono_start, principal=principal,
             model=model, effort=effort, config=config, workdir=workdir, rich=rich,
-            flat=bool(config and config.flat_reply),
+            flat=reply_is_flat(config, ctx.ts, ctx.thread_ts),
             broadcast=bool(config and config.broadcast_reply),
             channel_mode=channel_mode, channel_slug=channel_slug, chat_level=chat_level,
             scope=scope, tier=tier, tools=tools, delegation=delegation, key=key,
@@ -2031,8 +2032,7 @@ class _Turn:
     config: ChannelConfig | None
     workdir: Path
     rich: bool
-    # A flat_reply channel posts straight to the channel, not a thread off
-    # the triggering message.
+    # flat_reply: a top-level message is answered at top level, a thread reply in its thread.
     flat: bool
     # Thread reply that is also sent to the channel (broadcast_reply).
     broadcast: bool

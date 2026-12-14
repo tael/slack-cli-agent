@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from ..auth.principal import TrustLevel
-from ..config.channel import channel_is_rich
+from ..config.channel import channel_is_rich, reply_is_flat
 from ..config.settings import RuntimeSettings
 from ..core.context import WATCH_FOLLOWUP_KEY, RequestContext
 from ..core.markers import is_closing_reply
@@ -371,12 +371,15 @@ class WatchJobChecker:
             if self._post_report(held.job_id, held.channel, held.thread_ts, held.body):
                 self._queue.release_report(held.job_id)
 
-    def _post_report(self, job_id: int, channel: str, thread_ts: str, body: str) -> bool:
+    def _post_report(
+        self, job_id: int, channel: str, thread_ts: str, body: str, msg_ts: str = "",
+    ) -> bool:
         config = self._channels.get(channel)
-        # A flat_reply channel posts its answers at top level, so the report
-        # goes there too; left in the thread it hides under the triggering
-        # message.
-        flat = bool(getattr(config, "flat_reply", False))
+        # A flat_reply channel posts answers to top-level messages at top
+        # level, so the report goes there too; left in the thread it hides
+        # under the triggering message. A watch registered from a thread
+        # reply reports back into that thread, where its answer went.
+        flat = reply_is_flat(config, msg_ts, thread_ts)
         try:
             self._publisher.post(channel, thread_ts, body, channel_is_rich(config), flat=flat,
                                  **({"broadcast": True} if getattr(config, "broadcast_reply", False) else {}))
@@ -502,7 +505,7 @@ class WatchJobChecker:
         next_at = now + gap
         last = job.reports_sent + 1 >= self._settings.watch_progress_max_reports
         body = _progress_report(_unmet_line(still_body), format_watch_time(next_at, now), last=last)
-        if not self._post_report(job.id, job.channel, job.thread_ts, body):
+        if not self._post_report(job.id, job.channel, job.thread_ts, body, job.msg_ts):
             return
         self._queue.mark_progress_reported(job.id, next_at)
 
@@ -567,7 +570,7 @@ class WatchJobChecker:
 
         body = self._with_stats_footer(job, body, response)
 
-        if not self._post_report(job.id, job.channel, job.thread_ts, body):
+        if not self._post_report(job.id, job.channel, job.thread_ts, body, job.msg_ts):
             # Marking done still happens -- rerunning the check would spend
             # another engine call on work already finished. The report is kept
             # so the next round retries only the send.

@@ -1623,6 +1623,7 @@ class Application:
                 router=self._admin_router(),
                 context_builder=self._admin_context,
                 reply=self._reply,
+                thread_reply=lambda c, t, m: self.publisher().post(c, t, m, rich=False, flat=False),
                 markers=self.reactions(),
                 claims=self.admin_claims(),
                 owner=self._claim_owner,
@@ -1641,9 +1642,7 @@ class Application:
         )
 
     def _reply(self, channel: str, thread_ts: str, message: str) -> None:
-        # admin command replies are always plain text, regardless of channel rich-mode config.
-        # A flat_reply channel still gets them at top level, where its answers
-        # land.
+        # Plain text always; top level on a flat_reply channel (thread replies use thread_reply).
         config = self._channels.get(channel)
         flat = bool(config and config.flat_reply)
         self.publisher().post(channel, thread_ts, message, rich=False, flat=flat)

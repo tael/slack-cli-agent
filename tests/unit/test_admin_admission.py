@@ -352,3 +352,29 @@ class TestWhenMatchedButNoResult:
         )
         assert verdict.handled(request()) is False
         assert claims.state("C1", "1.1") is ClaimState.DONE
+
+
+def test_thread_reply_command_answers_through_thread_reply(tmp_path: Path) -> None:
+    flat: list[Any] = []
+    threaded: list[Any] = []
+    admission = AdminAdmission(
+        router=stub_router(AdminResult(message="완료")),
+        context_builder=admin_context(tmp_path),
+        reply=lambda channel, thread_ts, message: flat.append(message),
+        thread_reply=lambda channel, thread_ts, message: threaded.append((thread_ts, message)),
+    )
+    admission.handled(request())
+    assert threaded == [("1.0", "완료")] and flat == []
+
+
+def test_top_level_command_answers_through_reply(tmp_path: Path) -> None:
+    flat: list[Any] = []
+    threaded: list[Any] = []
+    admission = AdminAdmission(
+        router=stub_router(AdminResult(message="완료")),
+        context_builder=admin_context(tmp_path),
+        reply=lambda channel, thread_ts, message: flat.append(message),
+        thread_reply=lambda channel, thread_ts, message: threaded.append(message),
+    )
+    admission.handled(RequestContext(channel="C1", user="U1", ts="1.0", thread_ts="1.0", text="!ping"))
+    assert flat == ["완료"] and threaded == []

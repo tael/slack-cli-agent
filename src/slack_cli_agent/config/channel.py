@@ -127,10 +127,13 @@ class ChannelConfig:
     """Replies in the thread and also sends the answer to the channel
     (reply_broadcast). Ignored when flat_reply is on, since that posts no
     thread reply at all."""
-    flat_reply: bool = False
-    """Posts the reply straight to the channel instead of opening a thread off
-    the triggering message. DMs already post flat; this extends that to a
-    channel that reads as a feed rather than a conversation."""
+    flat_reply: bool = True
+    """Posts the answer to a top-level message straight to the channel instead
+    of opening a thread off it. On by default: a thread opened for every
+    top-level question hides the answer one click away. A message that is
+    itself a thread reply is still answered in that thread (see
+    `reply_is_flat`), so conversations already in a thread stay there. A
+    channel that wants every answer threaded sets this to false."""
     session_scope: str = "thread"
     disclose_mechanism: bool = False
     full_authority: bool = False
@@ -230,7 +233,7 @@ class ChannelConfig:
             stats_footer=bool(data.get("stats_footer", False)),
             model_footer=bool(data.get("model_footer", True)),
             intake_ack=bool(data.get("intake_ack", True)),
-            flat_reply=bool(data.get("flat_reply", False)),
+            flat_reply=bool(data.get("flat_reply", True)),
             broadcast_reply=bool(data.get("broadcast_reply", False)),
             session_scope=str(data.get("session_scope") or "thread"),
             disclose_mechanism=bool(data.get("disclose_mechanism", False)),
@@ -272,6 +275,20 @@ class HasRich(Protocol):
 
     @property
     def rich(self) -> bool: ...
+
+
+def reply_is_flat(config: object | None, ts: str, thread_ts: str) -> bool:
+    """Whether an answer posts at channel top level instead of in a thread.
+
+    flat_reply applies only to a top-level trigger (no thread, or the thread
+    root itself). A reply inside a thread is answered in that thread even on a
+    flat channel; posting it at top level would cut it off from the
+    conversation it belongs to. An empty `ts` is a caller that cannot tell
+    (a held report, a follow-up), which keeps the channel setting as is.
+    """
+    if not getattr(config, "flat_reply", False):
+        return False
+    return not ts or not thread_ts or ts == thread_ts
 
 
 def channel_is_rich(config: HasRich | None) -> bool:

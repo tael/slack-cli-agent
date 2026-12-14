@@ -2607,7 +2607,7 @@ def test_flat_reply_channel_passes_flat_true_to_poster():
 def test_general_channel_passes_flat_false_to_poster():
     pipeline, deps = build_pipeline(
         responses=[ok_response("답변")],
-        channels={"C1": ChannelConfig(channel_id="C1", name="잡담")},
+        channels={"C1": ChannelConfig(channel_id="C1", name="잡담", flat_reply=False)},
     )
     pipeline.handle(make_ctx(channel="C1"))
     assert deps["publisher"].posted[-1]["flat"] is False

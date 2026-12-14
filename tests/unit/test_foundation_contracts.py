@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from slack_cli_agent.config.channel import KNOWN_KEYS, ChannelConfig
+from slack_cli_agent.config.channel import KNOWN_KEYS, ChannelConfig, reply_is_flat
 from slack_cli_agent.session.ports import SessionKey, SessionRecord
 from slack_cli_agent.session.store import SqliteSessionStore
 from slack_cli_agent.storage.schema import MIGRATIONS, SCHEMA_VERSION
@@ -197,3 +197,19 @@ class TestChannelSettingsKeysAreCanonicalFields:
         assert explicit.extra == {"mention_only": True}
         disabled_channel = ChannelConfig.from_dict("C1", {"answer_unaddressed": False})
         assert disabled_channel.answer_unaddressed is False
+
+
+class TestFlatReplyDefault:
+    def test_flat_reply_defaults_on(self) -> None:
+        assert ChannelConfig.from_dict("C1", {}).flat_reply is True
+        assert ChannelConfig(channel_id="C1").flat_reply is True
+        assert ChannelConfig.from_dict("C1", {"flat_reply": False}).flat_reply is False
+
+    def test_flat_only_for_top_level_trigger(self) -> None:
+        on = ChannelConfig.from_dict("C1", {})
+        assert reply_is_flat(on, "1.0", "1.0") is True
+        assert reply_is_flat(on, "1.1", "1.0") is False
+        assert reply_is_flat(on, "", "1.0") is True
+        off = ChannelConfig.from_dict("C1", {"flat_reply": False})
+        assert reply_is_flat(off, "1.0", "1.0") is False
+        assert reply_is_flat(None, "1.0", "1.0") is False

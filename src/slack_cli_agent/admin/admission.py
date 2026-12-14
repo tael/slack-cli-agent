@@ -48,10 +48,14 @@ class AdminAdmission:
         # run twice.
         claims: AdminClaims | None = None,
         owner: str = "",
+        # Used for a command sent as a thread reply, so its answer stays in
+        # that thread on a flat_reply channel. None falls back to `reply`.
+        thread_reply: Callable[[str, str, str], object] | None = None,
     ) -> None:
         self._router = router
         self._context_builder = context_builder
         self._reply = reply
+        self._thread_reply = thread_reply
         self._markers = markers
         self._claims = claims
         self._owner = owner
@@ -87,7 +91,9 @@ class AdminAdmission:
             self._close(ctx, ok=True)
             return False
         try:
-            self._reply(ctx.channel, ctx.thread_ts, result.message)
+            in_thread = bool(ctx.thread_ts) and ctx.ts != ctx.thread_ts
+            send = self._thread_reply if in_thread and self._thread_reply else self._reply
+            send(ctx.channel, ctx.thread_ts, result.message)
         except Exception as exc:  # noqa: BLE001 - a failed post must not send the command to the model
             log.warning("관리 명령 답을 보내지 못했다 : %s:%s : %s", ctx.channel, ctx.ts, exc)
         # Nothing else marks a command -- it never enters the queue. Catch-up

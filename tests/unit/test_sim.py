@@ -179,7 +179,10 @@ class TestSimRunner:
         profile = write_profile(tmp_path)
         profile.paths.ensure()
         profile.paths.channels.write_text(
-            json.dumps({"C_TEST": {"name": "테스트", "mode": "default"}}, ensure_ascii=False), encoding="utf-8",
+            json.dumps(
+                {"C_TEST": {"name": "테스트", "mode": "default", "flat_reply": False}}, ensure_ascii=False,
+            ),
+            encoding="utf-8",
         )
 
         def factory(sim: Any, client: Any) -> Application:
