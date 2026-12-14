@@ -31,6 +31,7 @@ _NOW = datetime(2026, 12, 14, 10, 0, 0, tzinfo=KST)
 def _outside_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("TURN_ID", "BOT_PROFILE", OWNER_TURN_ENV):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("slack_cli_agent.core.owner_turn.engine_ancestor", lambda: False)
 
 
 @pytest.fixture
@@ -354,6 +355,12 @@ class TestOwnerGate:
     ) -> None:
         monkeypatch.setenv("TURN_ID", "C1:1.2")
         monkeypatch.setenv(OWNER_TURN_ENV, "1")
+        assert _run(profile_dir, "get")[0] == 2
+
+    def test_erased_markers_under_an_engine_ancestor_are_refused(
+        self, profile_dir: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("slack_cli_agent.core.owner_turn.engine_ancestor", lambda: True)
         assert _run(profile_dir, "get")[0] == 2
 
     def test_unset_turn_id_inside_an_engine_child_is_still_a_turn(

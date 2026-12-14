@@ -4,8 +4,10 @@ The hook reads the engine process env, which the worker filled. An inline
 assignment inside the command never reaches it, so a turn cannot claim to be
 the owner's by writing the marker into the command.
 
-Known miss: a script file written first and run later hides the command text
-from this guard; the command itself still refuses a turn without the marker.
+Also denied on a non-owner turn: clearing or overwriting the turn markers,
+`sh -c`/`python -c`/`python -m`/`eval` bodies naming the program, and Write or
+Edit content that pairs the program with a profile subcommand. A script built
+to dodge these patterns still hits the command-side ancestry check.
 
 Never fails the tool call -- every path here ends in exit 0.
 """
@@ -41,13 +43,58 @@ _PROFILE_COMMAND = re.compile(
 )
 
 
-def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+_PROGRAM = re.compile(r"slack[-_]cli[-_]agent|profile_cli")
+
+_MARKERS = r"(?:TURN_ID|BOT_PROFILE|SCA_OWNER_TURN)"
+
+#: Clears or overwrites the markers the command-side check reads.
+_MARKER_TAMPER = re.compile(
+    r"(?<![\w-])env\s+(?:\S+\s+)*?(?:-[A-Za-z]*i[A-Za-z]*\b|--ignore-environment\b|-u\s*" + _MARKERS + r"\b)"
+    r"|\bunset\s+(?:-\w+\s+)*(?:\w+\s+)*" + _MARKERS + r"\b"
+    r"|(?<![\w])" + _MARKERS + r"="
+)
+
+#: Interpreters that take the program name inside a string or module argument.
+_INDIRECT = re.compile(
+    r"(?<![\w-])(?:(?:ba|z|da|k)?sh|python[\d.]*)\s+(?:-\S*\s+)*?-[A-Za-z]*c\b"
+    r"|(?<![\w-])python[\d.]*\s+(?:-\S+\s+)*-m\s+(?:slack_cli_agent|profile_cli)"
+    r"|(?<![\w-])eval\b"
+)
+
+_SCRIPT_PROFILE = re.compile(r"""profile['"]?\s+['"]?(?:get|set|restore)\b""")
+
+
+def _written_text(tool_input: dict[str, object]) -> str:
+    parts = [tool_input.get("content"), tool_input.get("new_string")]
+    edits = tool_input.get("edits")
+    if isinstance(edits, list):
+        parts.extend(e.get("new_string") for e in edits if isinstance(e, dict))
+    return "\n".join(p for p in parts if isinstance(p, str))
+
+
+def _bypass(call: hookkit.Call) -> str | None:
+    if call.tool_name in ("Write", "Edit", "MultiEdit"):
+        text = _written_text(call.tool_input)
+        if _PROGRAM.search(text) and _SCRIPT_PROFILE.search(text):
+            return "script_write"
+        return None
     if call.tool_name != "Bash":
         return None
     command = str(call.tool_input.get("command") or "")
-    if not _PROFILE_COMMAND.search(command) or is_owner_turn(call.env):
+    if _PROFILE_COMMAND.search(command):
+        return "profile_command"
+    if _MARKER_TAMPER.search(command):
+        return "marker_tamper"
+    if _PROGRAM.search(command) and _INDIRECT.search(command):
+        return "indirect_run"
+    return None
+
+
+def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    rule = _bypass(call)
+    if rule is None or is_owner_turn(call.env):
         return None
-    return hookkit.GuardResult(deny=REASON, rule_id="not_owner_turn")
+    return hookkit.GuardResult(deny=REASON, rule_id=rule)
 
 
 def main(argv: list[str]) -> int:

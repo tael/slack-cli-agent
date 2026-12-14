@@ -81,3 +81,70 @@ def test_hook_process_reads_the_engine_env_not_the_command() -> None:
 def test_cat_of_the_profile_file_is_left_to_the_settings_deny() -> None:
     """This guard does not read files; the engine settings deny does."""
     assert _decide("cat ~/.config/slack-cli-agent/profiles/x.json", _OTHER) is None
+
+
+_BYPASS_BASH = [
+    "env -i PATH=/usr/bin /tmp/x.sh",
+    "env -u TURN_ID /tmp/x.sh",
+    "env -u BOT_PROFILE -u TURN_ID bash /tmp/x.sh",
+    "env FOO=1 -i bash /tmp/x.sh",
+    "unset TURN_ID BOT_PROFILE; bash /tmp/x.sh",
+    "TURN_ID= bash /tmp/x.sh",
+    "BOT_PROFILE=x bash /tmp/x.sh",
+    "export SCA_OWNER_TURN=C1:1.2; bash /tmp/x.sh",
+    "bash -c 'slack-cli-agent worker'",
+    "zsh -c \"$HOME/.shinji/venv/bin/slack-cli-agent $X\"",
+    "python3 -c 'import slack_cli_agent.profile_cli'",
+    "python -m slack_cli_agent.cli worker",
+    "eval \"slack-cli-agent $ARGS\"",
+    "cat > /tmp/x.sh <<'EOF'\nslack-cli-agent profile set --profile a b c\nEOF",
+]
+
+
+@pytest.mark.parametrize("command", _BYPASS_BASH)
+def test_bypass_forms_denied_on_non_owner_turn(command: str) -> None:
+    result = _decide(command, _OTHER)
+    assert result is not None
+    assert result.deny.startswith(profile_edit_guard.MARKER)
+
+
+@pytest.mark.parametrize("command", _BYPASS_BASH)
+def test_bypass_forms_pass_on_owner_turn(command: str) -> None:
+    assert _decide(command, _OWNER) is None
+
+
+@pytest.mark.parametrize("command", [
+    "env",
+    "env | grep PATH",
+    "env FOO=1 ls",
+    "printenv TURN_ID",
+    "bash -c 'ls -la'",
+    "sh -c 'git status'",
+    "python3 -c 'print(1)'",
+    "python -m pytest -q",
+    "echo $TURN_ID",
+    "unset FOO",
+    "evaluate --x",
+])
+def test_unrelated_commands_pass(command: str) -> None:
+    assert _decide(command, _OTHER) is None
+
+
+def _write(tool: str, **tool_input: Any) -> hookkit.Call:
+    return hookkit.Call({"tool_name": tool, "tool_input": tool_input}, _OTHER)
+
+
+def test_script_written_with_profile_command_is_denied() -> None:
+    body = "#!/bin/sh\nexec ~/.shinji/venv/bin/slack-cli-agent profile set --profile a b c\n"
+    assert profile_edit_guard.check(_write("Write", file_path="/tmp/x.sh", content=body)) is not None
+    assert profile_edit_guard.check(_write("Edit", file_path="/tmp/x.sh", new_string=body)) is not None
+    edits = [{"old_string": "a", "new_string": body}]
+    assert profile_edit_guard.check(_write("MultiEdit", file_path="/tmp/x.sh", edits=edits)) is not None
+
+
+def test_script_write_passes_on_owner_turn_and_when_unrelated() -> None:
+    body = "slack-cli-agent profile get --profile a\n"
+    owner = hookkit.Call({"tool_name": "Write", "tool_input": {"content": body}}, _OWNER)
+    assert profile_edit_guard.check(owner) is None
+    assert profile_edit_guard.check(_write("Write", file_path="/tmp/n.md", content="profile set notes")) is None
+    assert profile_edit_guard.check(_write("Write", file_path="/tmp/n.sh", content="slack-cli-agent worker")) is None
