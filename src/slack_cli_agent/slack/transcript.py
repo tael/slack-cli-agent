@@ -19,6 +19,7 @@ from typing import Any
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.reliability.channel_join import mark_self_join
+from slack_cli_agent.slack.channel_context import ChannelRecentContext
 from slack_cli_agent.slack.identity import BotIdentity
 from slack_cli_agent.slack.mentions import CalledNames
 from slack_cli_agent.slack.message_kind import MessageKind
@@ -190,6 +191,7 @@ class TranscriptBuilder:
             owner_display_name=owner_display_name,
         )
         self._kind = MessageKind()
+        self._recent = ChannelRecentContext(client, settings, notices, self._speaker, message_text)
         # The body stays as Slack sent it and the direction goes in the line
         # head. Rewriting the body makes the model copy that form into its own
         # reply, where a bare name does not link.
@@ -326,6 +328,12 @@ class TranscriptBuilder:
         msgs.sort(key=lambda m: float(m.get("ts") or 0))
         return msgs
 
+    def recent_roots(
+        self, channel: str, current_ts: str, exclude_ts: frozenset[str] = frozenset(), light: bool = False
+    ) -> str:
+        """Recent top-level posts of the channel as a reference block, or ""."""
+        return self._recent.block(channel, current_ts, exclude_ts, light)
+
     def tag_current(self, current: CurrentMessage) -> str:
         """Puts the speaker head on the message being answered.
 
@@ -340,18 +348,20 @@ class TranscriptBuilder:
         )
         return f"{head}\n{current.body}"
 
-    def with_history(self, transcript: str, current: CurrentMessage) -> str:
+    def with_history(self, transcript: str, current: CurrentMessage, recent: str = "") -> str:
         """Prepends past conversation ahead of the current message,
-        with an explicit instruction not to re-answer it."""
+        with an explicit instruction not to re-answer it. recent is the channel
+        block and sits ahead of the past conversation."""
         if not isinstance(current, CurrentMessage):
             # A plain string would reach the model with no speaker head.
             raise TypeError("with_history 는 CurrentMessage 를 받는다")
         tagged = self.tag_current(current)
+        lead = f"{recent}\n\n" if recent else ""
         if not transcript:
-            return tagged
+            return f"{lead}{tagged}"
         # The hint sits right before the current message and stays conditional so
         # topic-switching questions are not dragged back.
-        return (
+        return lead + (
             "아래는 이 대화에서 지금까지 오간 말이다. 지난 말에는 다시 답하지 않고 지금 질문에만 답한다.\n"
             "대괄호 안이 시각과 그 말을 한 사람이다.\n\n"
             "===== 지난 대화 =====\n\n"
@@ -361,3 +371,18 @@ class TranscriptBuilder:
             "해석이 둘로 갈리면 둘 다에 짧게 답한다.\n\n"
             f"{tagged}"
         )
+
+
+def recent_for_turn(transcript: Any, ctx: Any, config: Any, owner_ids: frozenset[str], skip: bool) -> str:
+    """The block for one turn; skip or any failure gives "" so the turn goes on.
+
+    A light_context channel gives non-owner turns the smaller budget.
+    """
+    if skip:
+        return ""
+    light = bool(config and config.light_context and ctx.user not in owner_ids)
+    try:
+        return str(transcript.recent_roots(ctx.channel, ctx.ts, frozenset({ctx.thread_ts}), light=light))
+    except Exception:
+        log.warning("channel_recent_context 구성 실패", exc_info=True)
+        return ""

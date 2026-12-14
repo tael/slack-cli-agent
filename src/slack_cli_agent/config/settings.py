@@ -67,6 +67,14 @@ class RuntimeSettings:
     #: Cap on the assembled system prompt, in UTF-8 bytes. 0 or less turns the
     #: cap off.
     system_prompt_budget_bytes: int = DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES
+    #: Recent top-level posts shown on a new session's first turn; light_context
+    #: turns use the smaller pair. Apart from history_max_chars.
+    channel_recent_msgs: int = 10
+    channel_recent_chars: int = 4000
+    channel_recent_light_msgs: int = 5
+    channel_recent_light_chars: int = 2000
+    channel_recent_msg_chars: int = 400
+    channel_recent_cache_sec: float = 60.0
     linked_thread_max: int = 3
     #: Cap on total characters of linked-thread notes. Each linked body is cut by
     #: history_max_chars but the sum has no other cap. 0 or less turns it off.

@@ -107,7 +107,7 @@ from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
-from ..slack.transcript import CurrentMessage
+from ..slack.transcript import CurrentMessage, recent_for_turn
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext
 from .errors import ConfigError, PartialPostError
@@ -1356,15 +1356,15 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         note = self._linked_thread_note(ctx)
         if note:
             body = f"{body}\n\n{note}"
+        current = CurrentMessage(
+            ts=ctx.ts, user=ctx.user,
+            raw_text=str((ctx.extra or {}).get("raw_text") or ctx.text), body=body,
+        )
+        skip = decision.resume or scope == SessionScope.CHANNEL
+        recent = recent_for_turn(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
         # The head goes on inside with_history, from ts and user -- a caller
         # cannot hand over a bare body and leave the speaker unstated.
-        return self._transcript.with_history(
-            transcript,
-            CurrentMessage(
-                ts=ctx.ts, user=ctx.user,
-                raw_text=str((ctx.extra or {}).get("raw_text") or ctx.text), body=body,
-            ),
-        )
+        return self._transcript.with_history(transcript, current, **({"recent": recent} if recent else {}))
 
     def _light_workdir_for(
         self, config: ChannelConfig | None, principal: Principal

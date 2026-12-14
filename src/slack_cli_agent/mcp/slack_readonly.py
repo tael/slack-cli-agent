@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ..slack.attachments import attachment_body_texts, file_metadata, unfurled_messages
+from ..slack.channel_context import cut, is_thread_reply
 from ..slack.credentials import CredentialResolver
 from ..slack.transcript import blocks_to_text
 
@@ -187,6 +188,24 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["channel", "ts"],
         },
     },
+    {
+        "name": "slack_channel_history",
+        "description": (
+            "같은 채널의 앞선 맥락이 필요할 때 쓴다. 채널의 최상위 글을 최신부터 limit 건(기본 20, 최대 40) "
+            "읽어 시간 순으로 돌려준다. 줄마다 ts, 화자, 본문(600자까지), 답글 수가 있고 스레드 답글 "
+            "본문은 없다. 더 앞선 글은 결과의 next_before_ts 를 before_ts 로 넣어 읽는다. 봇이 초대되지 "
+            "않은 공개 채널은 사용자 토큰으로 재조회하고 비공개 채널은 소유자 턴에서만, 개인 대화는 읽지 않는다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "channel": {"type": "string", "description": "채널 ID"},
+                "before_ts": {"type": "string", "description": "이 ts 보다 앞선 글만 읽는다"},
+                "limit": {"type": "integer", "description": "읽을 글 수, 기본 20, 최대 40"},
+            },
+            "required": ["channel"],
+        },
+    },
 ]
 
 
@@ -213,8 +232,69 @@ def handle_lookup(
     return out
 
 
+HISTORY_DEFAULT_LIMIT = 20
+HISTORY_MAX_LIMIT = 40
+HISTORY_MSG_CHARS = 600
+HISTORY_GUIDE = "깊이 읽기는 slack_message_lookup 또는 slack_read_link.py"
+
+
+def _history_speaker(msg: Mapping[str, Any]) -> str:
+    profile = msg.get("bot_profile") or {}
+    return str(profile.get("name") or msg.get("username") or msg.get("user") or "알 수 없음")
+
+
+def handle_channel_history(
+    arguments: Mapping[str, Any],
+    *,
+    call: Caller,
+    bot_token: str,
+    user_token: str,
+    owner_turn: bool = False,
+) -> dict[str, Any]:
+    channel = str(arguments["channel"])
+    try:
+        limit = int(arguments.get("limit") or HISTORY_DEFAULT_LIMIT)
+    except (TypeError, ValueError):
+        limit = HISTORY_DEFAULT_LIMIT
+    limit = max(1, min(limit, HISTORY_MAX_LIMIT))
+    params: dict[str, str] = {"channel": channel, "limit": str(limit)}
+    before_ts = arguments.get("before_ts")
+    if before_ts:
+        params["latest"] = str(before_ts)
+
+    resp: Mapping[str, Any] = {"ok": False, "error": "봇 토큰이 설정되지 않았다."}
+    if bot_token:
+        resp = call("conversations.history", params, bot_token)
+    if not resp.get("ok"):
+        bot_err = str(resp.get("error") or "알 수 없는 오류")
+        if bot_token and bot_err not in _NOT_VISIBLE_ERRORS:
+            return {"error": bot_err}
+        if not user_token:
+            return {"error": f"{bot_err} 사용자 토큰 폴백이 설정되지 않았다."}
+        refusal = _user_token_refusal(call, channel, user_token, owner_turn)
+        if refusal:
+            return {"error": f"봇 토큰 조회 실패({bot_err}). {refusal}"}
+        resp = call("conversations.history", params, user_token)
+        if not resp.get("ok"):
+            return {"error": f"봇 토큰 조회 실패({bot_err}) 후 사용자 토큰으로도 실패했다 : {resp.get('error')}"}
+
+    roots = [m for m in resp.get("messages") or () if not is_thread_reply(m)]
+    roots.sort(key=lambda m: float(m.get("ts") or 0))
+    lines = []
+    for m in roots:
+        text = str(m.get("text") or "") or blocks_to_text(m.get("blocks"))
+        body = cut(text, HISTORY_MSG_CHARS)
+        lines.append(f"ts={m.get('ts')} {_history_speaker(m)} 답글 {int(m.get('reply_count') or 0)} | {body}")
+    out: dict[str, Any] = {"channel": channel, "count": len(lines), "lines": lines}
+    if roots:
+        out["next_before_ts"] = roots[0].get("ts")
+    out["guide"] = HISTORY_GUIDE
+    return out
+
+
 HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "slack_message_lookup": handle_lookup,
+    "slack_channel_history": handle_channel_history,
 }
 
 
