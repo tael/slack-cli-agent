@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "notify-owner.py"
+
+
+@pytest.fixture
+def tool(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("notify_owner_tool", TOOL)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(mod, "default_profile_write_dir", lambda: tmp_path)
+    monkeypatch.setattr(mod, "read_bot_token", lambda _p: "xoxb-test")
+    return mod
+
+
+def _profile(tmp_path, **extra):
+    (tmp_path / "bot.json").write_text(json.dumps({"owner_user_id": "U1", **extra}), encoding="utf-8")
+
+
+def _fake(tool, monkeypatch, replies):
+    calls = []
+
+    def call(method, data, token):
+        calls.append((method, dict(data)))
+        reply = replies[len(calls) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(tool, "call", call)
+    return calls
+
+
+def test_posts_to_admin_channel_when_set(tool, tmp_path, monkeypatch):
+    _profile(tmp_path, troubleshoot_channel="C9")
+    calls = _fake(tool, monkeypatch, [{"ok": True}])
+    tool.main(["x", "bot", "hi"])
+    assert calls == [("chat.postMessage", {"channel": "C9", "text": "hi"})]
+
+
+def test_falls_back_to_dm_when_unset(tool, tmp_path, monkeypatch):
+    _profile(tmp_path)
+    calls = _fake(tool, monkeypatch, [{"ok": True, "channel": {"id": "D1"}}, {"ok": True}])
+    tool.main(["x", "bot", "hi"])
+    assert calls == [
+        ("conversations.open", {"users": "U1"}),
+        ("chat.postMessage", {"channel": "D1", "text": "hi"}),
+    ]
+
+
+@pytest.mark.parametrize("failure", [{"ok": False, "error": "not_in_channel"}, OSError("down")])
+def test_falls_back_to_dm_when_admin_post_fails(tool, tmp_path, monkeypatch, failure):
+    _profile(tmp_path, troubleshoot_channel="C9")
+    calls = _fake(
+        tool, monkeypatch, [failure, {"ok": True, "channel": {"id": "D1"}}, {"ok": True}]
+    )
+    tool.main(["x", "bot", "hi"])
+    assert [c[0] for c in calls] == ["chat.postMessage", "conversations.open", "chat.postMessage"]
+    assert calls[-1][1]["channel"] == "D1"

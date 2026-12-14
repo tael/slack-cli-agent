@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Send one line to the owner DM with that bot's token. Used outside the bot process.
+"""Send one line to the admin channel (troubleshoot_channel), else the owner DM, with that bot's token.
+
+Used outside the bot process. Same rule as the worker and supervisor: the admin channel first, the owner
+DM when it is unset or the post fails.
 
     tools/notify-owner.py <bot-name> <text>
 
@@ -37,11 +40,24 @@ def main(argv: list[str]) -> None:
     name, text = argv[1], argv[2]
     profile = json.loads((default_profile_write_dir() / f"{name}.json").read_text(encoding="utf-8"))
     owner = profile.get("owner_user_id")
-    if not owner:
-        raise SystemExit(f"{name} 프로필에 owner_user_id 가 없다")
+    admin = str(profile.get("troubleshoot_channel") or "")
+    if not owner and not admin:
+        raise SystemExit(f"{name} 프로필에 troubleshoot_channel 도 owner_user_id 도 없다")
     token = read_bot_token(Path.home() / f".{name}")
     if not token:
         raise SystemExit(f"{name} 의 봇 토큰을 찾지 못했다")
+    if admin:
+        try:
+            posted = bool(call("chat.postMessage", {"channel": admin, "text": text}, token).get("ok"))
+        except Exception as exc:  # noqa: BLE001 — any network failure falls back to the owner DM
+            print(f"admin 채널 발송 예외 : {exc}", file=sys.stderr)
+            posted = False
+        if posted:
+            print("보냈다")
+            return
+        print("admin 채널 발송 실패, 소유자 DM 으로 보낸다", file=sys.stderr)
+    if not owner:
+        raise SystemExit(f"{name} 프로필에 owner_user_id 가 없다")
     opened = call("conversations.open", {"users": owner}, token)
     if not opened.get("ok"):
         raise SystemExit(f"DM 방 열기 실패: {opened.get('error')}")
