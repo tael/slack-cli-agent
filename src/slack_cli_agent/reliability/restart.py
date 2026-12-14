@@ -35,6 +35,10 @@ from ..storage.atomic_file import write_text_atomic
 #: the marker's second line.
 TURN_ID_ENV = "TURN_ID"
 
+#: Equals TURN_ID in the engine child env of an owner turn that is not
+#: delegated, and is absent on every other turn.
+OWNER_TURN_ENV = "SCA_OWNER_TURN"
+
 #: How long a worker holds new claims for a marker nobody picks up. The
 #: supervisor restarts the worker and ingress itself; the worker never exits
 #: on the marker, or one request restarts it twice. Past this, no supervisor

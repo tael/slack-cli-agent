@@ -1,0 +1,99 @@
+"""`profile` subcommand: read and change one profile's non-secret engine options."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+from typing import TextIO
+
+from .cli_base import CliCommand
+from .config.paths import default_profile_dirs
+from .config.profile_edit import (
+    KeyRejected,
+    backup_file,
+    get_value,
+    locate_profile,
+    parse_value,
+    render,
+    restore,
+    set_value,
+    summary,
+)
+from .core.errors import ConfigError
+from .core.owner_turn import owner_turn_refusal
+
+
+class ProfileCommand(CliCommand):
+    """Read and change the non-secret engine options of one profile.
+
+    Owner gate: inside an engine turn the command runs only when the worker
+    marked the turn as the owner's (core/owner_turn.py), and the pretool guard
+    refuses the command text on any other turn. A person at a terminal has no
+    turn markers and is allowed.
+    """
+
+    name = "profile"
+    help = "프로필의 비밀 아닌 엔진 옵션을 읽고 바꾼다"
+
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
+        sub = parser.add_subparsers(dest="action", required=True)
+        for action, text in (("get", "값을 읽는다"), ("set", "값을 바꾼다"), ("restore", "백업으로 되돌린다")):
+            one = sub.add_parser(action, help=text)
+            one.add_argument("--profile", "--bot", dest="profile", required=True, help="프로필 이름")
+            one.add_argument(
+                "--profile-dir", action="append", default=None,
+                help="프로필 파일(<이름>.json)을 찾을 디렉터리. 기본은 run.sh 와 같은 탐색 순서",
+            )
+            if action == "get":
+                one.add_argument("key", nargs="?", default=None, help="점 경로. 생략하면 허용 키 요약")
+            elif action == "set":
+                one.add_argument("key", help="점 경로. 예: primary_engine.options.accounts")
+                one.add_argument("value", help="JSON 값")
+                one.add_argument("--dry-run", action="store_true", help="검증과 변경 전후만 보이고 쓰지 않는다")
+            else:
+                one.add_argument("--backup", required=True, help="백업 파일명(같은 디렉터리의 이름만)")
+
+    def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
+        refusal = owner_turn_refusal(os.environ)
+        if refusal:
+            print(f"거부 : {refusal}", file=stdout)
+            return 2
+        try:
+            path = locate_profile(args.profile, self._search_dirs(args.profile_dir))
+            return self._run(args, path, stdout)
+        except KeyRejected as exc:
+            print(f"거부된 키 : {exc.key}", file=stdout)
+            return 2
+        except ConfigError as exc:
+            print(f"오류 : {exc}", file=stdout)
+            return 1
+
+    @staticmethod
+    def _search_dirs(given: list[str] | None) -> list[Path]:
+        return [Path(p).expanduser() for p in given] if given else list(default_profile_dirs())
+
+    def _run(self, args: argparse.Namespace, path: Path, stdout: TextIO) -> int:
+        if args.action == "get":
+            if args.key is None:
+                print(json.dumps(summary(path), ensure_ascii=False, indent=2), file=stdout)
+            else:
+                print(render(get_value(path, args.key)), file=stdout)
+            return 0
+        if args.action == "restore":
+            backup_file(path, args.backup)
+            done = restore(path, args.backup)
+            print(f"복원 : {args.backup}", file=stdout)
+            print(f"복원 직전 백업 : {done.backup}", file=stdout)
+            return 0
+        parse_value(args.value)
+        result = set_value(path, args.key, args.value, dry_run=args.dry_run)
+        print(f"키 : {result.key}", file=stdout)
+        print(f"변경 전 : {render(result.before)}", file=stdout)
+        print(f"변경 후 : {render(result.after)}", file=stdout)
+        if result.wrote:
+            print(f"백업 : {result.backup}", file=stdout)
+        else:
+            print("--dry-run : 검증만 했고 파일은 그대로다", file=stdout)
+        return 0

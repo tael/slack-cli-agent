@@ -36,6 +36,7 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("main_direct_guard", _PRETOOL + "main_direct_guard", False),
     ("turn_budget", _PRETOOL + "turn_budget", True),
     ("restart_guard", _PRETOOL + "restart_guard", True),
+    ("profile_edit_guard", _PRETOOL + "profile_edit_guard", True),
     ("install_guard", _PRETOOL + "install_guard", True),
     ("scan_guard", _PRETOOL + "scan_guard", True),
     ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),

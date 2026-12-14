@@ -319,3 +319,37 @@ class TestOpsArtifactMatch:
         common_copy.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
         install_settings.sync(state, home=tmp_path)
         assert "Read(//srv/company/**)" in load_settings_file(common_copy)["permissions"]["deny"]
+
+
+class TestConfigDirectoryDenyRemains:
+    """The profile self-edit command reads ~/.config on the bot's behalf, so the engine must keep refusing
+    the agent's own reads there (cat, python open and the Read tool all hit these rules)."""
+
+    _NARROW = ("Read(~/.config/gcloud/**)", "Read(~/.config/gh/**)", "Read(~/.config/op/**)")
+
+    def test_template_keeps_the_config_directory_denies(self) -> None:
+        deny = load_settings_file(_ASSET_DIR / common)["permissions"]["deny"]
+        assert set(self._NARROW) <= set(deny)
+
+    @pytest.mark.parametrize("name", [common, general, owner, trust, operator_full_access])
+    def test_no_template_allows_the_profile_directory(self, name: str) -> None:
+        permission = load_settings_file(_ASSET_DIR / name).get("permissions") or {}
+        assert not [item for item in permission.get("allow") or [] if ".config" in item]
+
+    def test_sync_keeps_a_broad_config_deny_the_operator_added(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        common_copy = state / "engine" / common
+        document = json.loads(common_copy.read_text(encoding="utf-8"))
+        document["permissions"]["deny"].append("Read(~/.config/**)")
+        common_copy.write_text(json.dumps(document), encoding="utf-8")
+        install_settings.sync(state, home=tmp_path)
+        assert "Read(~/.config/**)" in load_settings_file(common_copy)["permissions"]["deny"]
+
+    def test_owner_turn_merge_still_denies_the_config_directory(self, tmp_path: Path) -> None:
+        state = tmp_path / ".shinji"
+        install_settings.install(state, home=tmp_path)
+        merged_item = merge_settings(
+            load_settings_file(state / "engine" / common), load_settings_file(state / "engine" / owner),
+        )
+        assert set(self._NARROW) <= set(merged_item["permissions"]["deny"])

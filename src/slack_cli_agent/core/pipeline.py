@@ -87,7 +87,7 @@ from ..prompt.sections import (
     is_silent,
     silent_reason,
 )
-from ..reliability.restart import TURN_ID_ENV
+from ..reliability.restart import OWNER_TURN_ENV, TURN_ID_ENV
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
 from ..routing.workflow_router import ThreadContext, route
@@ -798,7 +798,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
                 # turn ask for a restart, so another grade or a delegated turn
                 # never gets it.
                 **(
-                    self._restart_env
+                    {**self._restart_env, OWNER_TURN_ENV: f"{ctx.channel}:{ctx.ts}"}
                     if principal.trust is TrustLevel.OWNER and not principal.delegated
                     else {}
                 ),

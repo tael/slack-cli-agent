@@ -16,11 +16,12 @@ import os
 import signal
 import sys
 import webbrowser
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Protocol, TextIO, runtime_checkable
 
+from .cli_base import CliCommand
 from .config.channel import ChannelRegistry
 from .config.operator_mcp import inherit_operator_mcp
 from .config.paths import StatePaths, default_profile_dirs, default_profile_write_dir
@@ -30,6 +31,7 @@ from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
 from .core.source_state import installed_commit, record_boot_commit
 from .preflight.suite import PreflightSuite
+from .profile_cli import ProfileCommand
 from .release_install import (
     DEFAULT_REPO,
     Installer,
@@ -49,19 +51,6 @@ from .slack.credentials import (
 )
 from .slack.web_client import web_client
 from .storage.database import Database
-
-
-class CliCommand(ABC):
-    name: ClassVar[str]
-    help: ClassVar[str] = ""
-
-    @abstractmethod
-    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
-        pass
-
-    @abstractmethod
-    def execute(self, args: argparse.Namespace, stdout: TextIO) -> int:
-        pass
 
 
 def _search_dirs(given: list[str] | None) -> list[Path]:
@@ -1200,6 +1189,7 @@ DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     SuperviseCommand(),
     SimCommand(),
     ReleaseCommand(),
+    ProfileCommand(),
 )
 
 

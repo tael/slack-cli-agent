@@ -541,3 +541,10 @@ class TestPruneBotTmp:
         policy = ClaudeEnvironmentPolicy(profile_name="봇A")
         policy.tmp_dir = blocker / "tmp"
         assert policy.build({"PATH": "/bin"})["TMPDIR"] == str(blocker / "tmp")
+
+
+def test_claude_policy_passes_the_owner_turn_marker_through() -> None:
+    policy = ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None)
+    env = policy.build({**_rich_source_env(), "TURN_ID": "C1:1.2", "SCA_OWNER_TURN": "C1:1.2"})
+    assert env["SCA_OWNER_TURN"] == "C1:1.2"
+    assert "SCA_OWNER_TURN" not in policy.build(_rich_source_env())

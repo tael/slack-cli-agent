@@ -189,3 +189,16 @@ def test_bundled_role_notes_follow_the_pr_merge_deploy_policy() -> None:
         assert "git push와 원격 반영" not in text, name
         assert "main" in text and "직접 푸시" in text, name
         assert "PR" in text, name
+
+
+def test_owner_turn_marker_equals_turn_id_on_owner_turn_only(tmp_path: Path) -> None:
+    from test_pipeline import build_pipeline, make_ctx, ok_response
+
+    pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+    pipeline.handle(make_ctx(channel="C1", user="UOWNER"))
+    owner_env = deps["runner"].calls[0].engine_env
+    assert owner_env["SCA_OWNER_TURN"] == owner_env["TURN_ID"]
+
+    pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+    pipeline.handle(make_ctx(channel="C1", user="U1"))
+    assert "SCA_OWNER_TURN" not in deps["runner"].calls[0].engine_env

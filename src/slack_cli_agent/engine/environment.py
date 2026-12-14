@@ -440,6 +440,9 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "RESTART_GUARD_MARKER",
         "RESTART_GUARD_LABELS",
         "RESTART_GUARD_SERVICES",
+        # core/owner_turn: equals TURN_ID on an owner turn, absent otherwise.
+        # Not a credential.
+        "SCA_OWNER_TURN",
         # TURN_ID ("channel:ts") and its aliases go through _with_turn_id().
     })
 
