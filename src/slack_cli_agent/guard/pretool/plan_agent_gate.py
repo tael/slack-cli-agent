@@ -3,7 +3,7 @@
 Only where the pipeline set SCA_PLAN_AGENT (the plan comes from the "planner"
 subagent, not from the nested claude call). While the request's plan is
 pending, the main session's first call decides: Agent(subagent_type="planner")
-gets its prompt replaced by the request the nested planner would have read;
+keeps the request the main wrote and is forced to the foreground;
 any other non-Agent call marks the plan "skipped" (the main judged the request
 short) and goes through. On a delegating turn (AGENT_DELEGATION) the main calls
 no tool itself, so a worker Agent/Task call is that short signal instead: it
@@ -11,7 +11,7 @@ skips the plan and goes through. Elsewhere a worker call before the planner,
 pending or skipped, is denied with the call to make.
 After MAX_DENIED_RESPONSES responses with a denial the calls go through, so a
 turn that never calls the planner is not stuck. A late planner call after a
-skip is still rewritten. A worker's own calls (agent_id) are skipped.
+skip is still forced to the foreground. A worker's own calls (agent_id) are skipped.
 
 Never fails the tool call -- every path ends in exit 0.
 """
@@ -40,7 +40,7 @@ NAME = "plan_agent_gate"
 MARKER = "[계획 선호출]"
 #: Responses with a denial in one request after which every call goes through.
 MAX_DENIED_RESPONSES = 2
-PLANNER_CALL = f'Agent(subagent_type="{plan_agent.PLANNER_NAME}", prompt="plan")'
+PLANNER_CALL = f'Agent(subagent_type="{plan_agent.PLANNER_NAME}", prompt="<사용자 요청 원문>")'
 REASON = (
     MARKER + " 작업자에게 맡기기 전에 이 요청의 계획을 먼저 받는다. 다음 응답에 아래 호출 하나만 낸다.\n"
     f"  {PLANNER_CALL}\n계획이 돌아온 뒤 그 작업 순서에 따라 진행한다."
@@ -68,12 +68,8 @@ def _skip(transcript: str, plan: dict[str, Any]) -> None:
     plan_agent._plan_start()._write_json(plan_gate.plan_path(transcript), record)
 
 
-def _rewrite(call: hookkit.Call) -> hookkit.GuardResult | None:
-    found = plan_agent.planner_input(call.data["transcript_path"])
-    if found is None:
-        return None
-    updated = {**call.tool_input, "prompt": found.prompt, "run_in_background": False}
-    return hookkit.GuardResult(updated_input=updated)
+def _foreground(call: hookkit.Call) -> hookkit.GuardResult:
+    return hookkit.GuardResult(updated_input={**call.tool_input, "run_in_background": False})
 
 
 def _denied_responses(call: hookkit.Call) -> int:
@@ -87,7 +83,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if plan is None or status not in OPEN_STATUSES:
         return None
     if plan_agent.is_planner_call(call.tool_name, call.tool_input):
-        return _rewrite(call)
+        return _foreground(call)
     if call.tool_name not in plan_agent.AGENT_TOOLS or plan_gate.delegation_from_env(dict(call.env)):
         if status == "pending":
             _skip(call.data["transcript_path"], plan)

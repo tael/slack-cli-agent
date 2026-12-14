@@ -87,14 +87,15 @@ def _settle(transcript: str, data: dict[str, Any]) -> tuple[str, dict[str, Any]]
     """(status, record) from the planner's reply."""
     ps = plan_agent._plan_start()
     record: dict[str, Any] = {"model": plan_agent.PLANNER_MODEL, "source": SOURCE}
-    found = plan_agent.planner_input(transcript)
     given = (data.get("tool_input") or {}).get("prompt")
-    if found is None or given != found.prompt:
+    if not isinstance(given, str) or given.strip() in ("", plan_agent.PLACEHOLDER_PROMPT):
         return "bad_input", record
+    found = plan_agent.planner_input(transcript)
+    request, context = (found.request, found.context) if found else (given, "")
     status, plan = plan_agent.parse_text(_response_text(data.get("tool_response")))
     if plan is not None:
         ps.settle_plan(
-            plan, record, transcript=transcript, request=found.request, context=found.context,
+            plan, record, transcript=transcript, request=request, context=context,
             candidates=ps.workflow_candidates(), mode=ps.refine_mode(), intake=ps.intake_enabled(),
         )
     return status, record

@@ -24,7 +24,7 @@ from slack_cli_agent.guard.pretool import plan_gate as pg
 
 REQUEST = "세 가지를 알려줘"
 CONTEXT = "[10:00 사용자] 앞 대화"
-PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": "plan"}
+PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": REQUEST}
 WORKER_INPUT = {"subagent_type": "lookup", "prompt": "x"}
 
 
@@ -138,7 +138,8 @@ class TestGate:
         monkeypatch.delenv("AGENT_DELEGATION")
         _pending(transcript)
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
-        assert result is not None and 'Agent(subagent_type="planner", prompt="plan")' in result.deny
+        assert result is not None and 'Agent(subagent_type="planner"' in result.deny
+        assert 'prompt="plan"' not in result.deny
         assert result.deny.startswith(gate.MARKER)
 
     def test_first_lookup_skips_the_plan_and_goes_through(self, transcript: str) -> None:
@@ -154,24 +155,24 @@ class TestGate:
         gate.check(_call(transcript, "Bash"))
         assert gate.check(_call(transcript, "Task", dict(WORKER_INPUT))) is not None
 
-    def test_planner_after_a_skip_gets_the_canonical_prompt(self, transcript: str) -> None:
+    def test_planner_after_a_skip_keeps_the_main_prompt(self, transcript: str) -> None:
         _pending(transcript)
         gate.check(_call(transcript, "Bash"))
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and result.updated_input is not None
-        assert result.updated_input["prompt"] == _canonical()
+        assert result.updated_input["prompt"] == REQUEST
 
     def test_skipped_plan_reads_as_settled_for_plan_gate(self, transcript: str) -> None:
         _pending(transcript)
         gate.check(_call(transcript, "Read"))
         assert pg.decide({"transcript_path": transcript})[0] == "plan_failed"
 
-    def test_planner_call_gets_the_canonical_prompt(self, transcript: str) -> None:
+    def test_planner_call_keeps_the_main_prompt(self, transcript: str) -> None:
         _pending(transcript)
-        tool_input = {**PLANNER_INPUT, "run_in_background": True, "extra": 1}
+        tool_input = {**PLANNER_INPUT, "prompt": "메인이 쓴 요청", "run_in_background": True, "extra": 1}
         result = gate.check(_call(transcript, "Agent", tool_input))
         assert result is not None and not result.deny and result.updated_input is not None
-        assert result.updated_input["prompt"] == _canonical()
+        assert result.updated_input["prompt"] == "메인이 쓴 요청"
         assert result.updated_input["extra"] == 1 and result.updated_input["run_in_background"] is False
 
     def test_foreground_is_forced_even_when_the_key_is_absent(self, transcript: str) -> None:
@@ -180,11 +181,12 @@ class TestGate:
         assert result is not None and result.updated_input is not None
         assert result.updated_input["run_in_background"] is False
 
-    def test_no_context_file_means_request_only_prompt(self, transcript: str) -> None:
-        _pending(transcript, context="")
-        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+    def test_foreground_is_forced_without_the_request_file(self, transcript: str) -> None:
+        _pending(transcript)
+        ps.prompt_path(transcript).unlink()
+        result = gate.check(_call(transcript, "Agent", {**PLANNER_INPUT, "run_in_background": True}))
         assert result is not None and result.updated_input is not None
-        assert result.updated_input["prompt"] == REQUEST
+        assert result.updated_input["run_in_background"] is False
 
     def test_subagent_calls_are_skipped(self, transcript: str) -> None:
         _pending(transcript)
@@ -199,11 +201,6 @@ class TestGate:
         _pending(transcript)
         ps.plan_path(transcript).write_text(json.dumps({"status": "ok", "finished_at": time.time()}))
         assert gate.check(_call(transcript, "Read")) is None
-
-    def test_missing_prompt_file_lets_the_planner_call_through(self, transcript: str) -> None:
-        _pending(transcript)
-        ps.prompt_path(transcript).unlink()
-        assert gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT))) is None
 
     def _denied_responses(self, transcript: str, count: int) -> None:
         records: list[dict[str, Any]] = [{"type": "user", "message": {"role": "user", "content": "요청"}}]
@@ -243,7 +240,7 @@ class TestDispatcher:
         reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert reply is not None
         out = reply["hookSpecificOutput"]
-        assert out["updatedInput"]["prompt"] == _canonical() and "permissionDecision" not in out
+        assert out["updatedInput"]["prompt"] == REQUEST and "permissionDecision" not in out
 
     def test_worker_goes_through_and_skips_the_plan(self, transcript: str) -> None:
         _pending(transcript)
@@ -308,7 +305,29 @@ class TestResult:
         par.handle(_post(transcript, json.dumps(PLAN)))
         assert pg.decide({"transcript_path": transcript})[0] == "already"
 
-    def test_mismatched_prompt_is_bad_input(self, transcript: str) -> None:
+    def test_main_wording_settles_against_the_saved_request(
+        self, transcript: str, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _pending(transcript)
+        seen: dict[str, Any] = {}
+        real = ps.settle_plan
+
+        def spy(plan: dict[str, Any], record: dict[str, Any], **kw: Any) -> Any:
+            seen.update(kw)
+            return real(plan, record, **kw)
+
+        monkeypatch.setattr(ps, "settle_plan", spy)
+        par.handle(_post(transcript, json.dumps(PLAN), prompt="메인이 고쳐 쓴 요청"))
+        assert _record(transcript)["status"] == "ok"
+        assert seen["request"] == REQUEST and seen["context"] == CONTEXT
+
+    def test_given_prompt_stands_in_when_the_request_file_is_gone(self, transcript: str) -> None:
+        _pending(transcript)
+        ps.prompt_path(transcript).unlink()
+        par.handle(_post(transcript, json.dumps(PLAN), prompt=REQUEST))
+        assert _record(transcript)["status"] == "ok"
+
+    def test_placeholder_prompt_is_bad_input(self, transcript: str) -> None:
         _pending(transcript)
         out = par.handle(_post(transcript, json.dumps(PLAN), prompt="plan"))
         assert _record(transcript)["status"] == "bad_input"

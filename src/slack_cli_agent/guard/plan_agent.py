@@ -23,11 +23,14 @@ AGENT_TOOLS = frozenset({"Agent", "Task"})
 CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
 PLANNER_MODEL = "haiku"
 #: Agent mode: in the flow note and next to each request (plan_start).
+#: The planner prompt the main sends before plans came from its own text; a call still carrying it got no request.
+PLACEHOLDER_PROMPT = "plan"
 PLANNER_FIRST_LINE = (
     "- 작업 단위가 둘 이상이거나 사내 기록(시스템·데이터·업무의 사실, 현황, 일정, 경위, 결정)을 찾아야 하는 "
-    f'요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}", prompt="plan") 를 한 번 부르고 돌아온 작업 순서대로 '
-    "진행한다. 그 밖의 short 요청(인사·잡담, 외부 조회 하나, 지정한 대상 하나를 고치거나 실행하는 지시)은 "
-    "planner 없이 바로 맞는 작업자에게 맡긴다\n"
+    f'요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}") 를 한 번 부르고 돌아온 작업 순서대로 진행한다. '
+    "prompt 에는 사용자 요청 문장을 고치지 않고 그대로 넣고, 요청이 앞 대화를 가리키면 그 대화 줄을 "
+    f'"{CONTEXT_HEAD}" 아래에 붙인다. 그 밖의 short 요청(인사·잡담, 외부 조회 하나, 지정한 대상 하나를 고치거나 '
+    "실행하는 지시)은 planner 없이 바로 맞는 작업자에게 맡긴다\n"
 )
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
@@ -140,8 +143,8 @@ class PlannerInput(NamedTuple):
 
 
 def planner_input(transcript: str) -> PlannerInput | None:
-    """What plan_start.run would send the nested planner, read from the files
-    start() wrote. None when the request file is gone."""
+    """The saved request and context that start() wrote, which the result
+    handler judges the plan against. None when the request file is gone."""
     ps = _plan_start()
     try:
         request = ps.prompt_path(transcript).read_text(encoding="utf-8")
