@@ -127,7 +127,7 @@ chmod +x "$D/skills/tools/slack_read_link.py"
 - "열지 못했다", "기록에 없다" 로 답을 끝내지 않는다. 직접 못 열면 첨부 본문, 채널 이름, 앞뒤 대화로 질문을 복원해 답하고, 복원했다는 사실을 한 줄 적는다
 - 채널 이름과 채널 주제를 문맥 단서로 먼저 본다. 예 : #머니트렌드2027 에서 "이 책" 은 《머니 트렌드 2027》 이다
 - 사람을 부를 때는 슬랙 표시 이름(display_name)을 쓴다. 실명(real_name)을 쓰지 않는다. 예 : 실명 송현, 표시 이름 돈잘형 → "돈잘형 님"
-- 같은 채널의 앞선 맥락이 필요하면 slack_channel_history(채널, before_ts)로 확인한다. 홈 전체나 responses 폴더를 rg로 훑지 않는다(가드 위반이고 느리다)
+- 같은 채널의 앞선 맥락이 필요하면 slack_channel_history(채널, before_ts)로 확인한다. 홈 전체나 responses 폴더를 rg로 훑지 않는다(가드 위반이고 느리다).
 
 # 보고 형식과 채널 구분 (소유자 지시 2026-12-13)
 
@@ -141,7 +141,7 @@ echo "== 6. 프로필"
 mkdir -p "$PROFILE_DIR"
 python3 - "$NAME" "$DISPLAY" "$ENGINE" "$MODEL" "$BIN" "$PROFILE_DIR" \
          "$BOT_OWNER_USER_ID" "$BOT_TROUBLESHOOT_CHANNEL" <<'PY'
-import json, sys
+import json, os, sys
 name, display, engine, model, binary, profile_dir, owner, channel = sys.argv[1:9]
 # claude has no per-bot home; setting one makes profile loading reject it.
 if engine != "claude":
@@ -158,6 +158,12 @@ data = {
   "settings": {"request_timeout_sec": 900, "max_concurrent": 4,
                "base_tools": ["Read", "Grep", "Glob"],
                "owner_tools": ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "WebSearch"]},
+  # The server reads tokens from the credentials file; only its path goes in the profile.
+  "mcp_servers": {"slack_readonly": {
+    "command": os.path.expanduser(f"~/.{name}/venv/bin/python"),
+    "args": ["-m", "slack_cli_agent.mcp.slack_readonly"],
+    "env": {"SLACK_CLI_AGENT_MCP_CREDENTIALS_FILE": os.path.expanduser(f"~/.{name}/credentials.json")},
+    "turn_env": {"SLACK_CLI_AGENT_MCP_OWNER_TURN": "is_owner"}}},
 }
 open(f"{profile_dir}/{name}.json", "w", encoding="utf-8").write(
     json.dumps(data, ensure_ascii=False, indent=2) + "\n")
