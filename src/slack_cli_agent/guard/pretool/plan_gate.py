@@ -118,10 +118,11 @@ INJECT_GUESS = (
     "guess 가 제품·모델·서비스·회사·앱 이름의 정체이면 답하기 전에 볼트 지식 색인과 메모리 색인을 보고, 없으면 "
     "웹검색으로 확인한다"
 )
-INJECT_OUTPUT = (
-    "- 답은 기대 결과의 형태와 항목대로 쓰고 그 밖의 내용은 덧붙이지 않는다. 항목마다 값과 출처만 쓰고, 변경 흔적, "
-    "부가 통계, 후속 제안을 따로 적지 않는다. 막힌 항목은 시도한 경로와 오류만 적는다"
-)
+#: What a planned answer keeps beside the expected items, and what it leaves out. The output judge
+#: (finish_review) reads the same lines.
+OUTPUT_KEEP = "항목 안의 세부와 출처, 막힌 항목의 시도한 경로·오류·풀리는 조건, 기한·경고"
+OUTPUT_DROP = "요청 제약을 지켰다는 확인, 작업 과정 보고, 묻지 않은 부가 집계와 교차 확인"
+INJECT_OUTPUT = f"- 답은 기대 결과의 형태와 항목대로 쓴다. {OUTPUT_KEEP}는 남기고, {OUTPUT_DROP}은 쓰지 않는다"
 #: Written to the once-only flag file when the intake text is on.
 KIND_FULL = "full"
 KIND_COMPACT = "compact"
@@ -555,3 +556,10 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
+
+
+def output_reminder(spec: dict[str, Any]) -> str:
+    """The expected output, restated on a planned turn's block: the rewrite reads the block reason, not the
+    plan injected many tool results earlier."""
+    shape = " / ".join([str(spec["form"]), ", ".join(spec.get("items") or [])]) if spec.get("items") else spec["form"]
+    return f"다시 쓸 때도 기대 결과({shape})대로 쓴다. {OUTPUT_KEEP}는 남기고, {OUTPUT_DROP}은 쓰지 않는다."

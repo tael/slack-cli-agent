@@ -104,6 +104,3 @@ def test_retry_brief_keeps_the_first_brief_prohibitions() -> None:
     assert "금지 조건은 처음 지시문 것을 그대로 쓴다" in text
 
 
-def test_expected_output_line_names_what_not_to_add() -> None:
-    assert "후속 제안" in plan_gate.INJECT_OUTPUT
-    assert "막힌 항목은 시도한 경로와 오류만" in plan_gate.INJECT_OUTPUT

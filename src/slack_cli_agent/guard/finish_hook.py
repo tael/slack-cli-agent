@@ -84,6 +84,7 @@ from slack_cli_agent.guard.finish_review import (
     verify_claim_keys,
 )
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
+from slack_cli_agent.guard.pretool.plan_gate import output_reminder
 
 #: For the engine adapter that builds the hook command.
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -277,6 +278,13 @@ def _output_spec(transcript_path: str, turn: Turn) -> dict[str, Any] | None:
     if not plan_output_mode(os.environ) or not transcript_path or not turn.has_transcript:
         return None
     return plan_output_spec(_read_plan(transcript_path))
+
+
+def _planned_output_reminder(transcript_path: str) -> str:
+    if not transcript_path or not plan_gate_injected_path(transcript_path).exists():
+        return ""
+    spec = plan_output_spec(_read_plan(transcript_path))
+    return output_reminder(spec) if spec else ""
 
 
 def _run_plan_output_check(
@@ -594,6 +602,9 @@ def main(argv: list[str]) -> int:
             if (verifier is None or verifier.status != "ok") and not pending_ledger.has_ask(shipped):
                 _spawn_left_judge(state_dir, session_id, shipped, verify_model)
         result = final.to_hook_json()
+        reminder = _planned_output_reminder(transcript_path) if result else ""
+        if reminder:
+            result["reason"] += " " + reminder
         if result:
             print(json.dumps(result, ensure_ascii=False))
     except Exception:  # noqa: BLE001 - never block the turn through failure

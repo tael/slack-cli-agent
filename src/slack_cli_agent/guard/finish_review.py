@@ -107,7 +107,7 @@ from slack_cli_agent.guard.finish_checks import (
     unable_unlooked,
 )
 from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
-from slack_cli_agent.guard.pretool.plan_gate import intake_view
+from slack_cli_agent.guard.pretool.plan_gate import OUTPUT_DROP, OUTPUT_KEEP, intake_view
 
 __all__ = [
     "CODE_MARKERS_FILE",
@@ -1239,8 +1239,8 @@ _OUTPUT_CHECK_PROMPT = (
     "- unconfirmed_items: [답] 이 \"확인 못 함\"·\"미확인\"·\"모름\" 으로 남긴 값 중 조회하지 않았다고 적은 것"
     "(조회 안 함·열지 않음·이번 턴에 확인 안 함). [기대 결과] 항목이 아니어도 넣는다. 검색했지만 안 나왔다거나 "
     "외부 심사·가입·다음 턴 결과처럼 닿을 수 없는 이유를 적은 것은 넣지 않는다\n"
-    "- extra: [기대 결과] 에 없는데 [답] 에 덧붙은 내용 한 줄 요약(최대 3개). 항목을 밝히는 데 쓴 근거 표시와 "
-    "추정값 공개 문장은 덧붙임이 아니다\n"
+    "- extra: [기대 결과] 에 없는데 [답] 에 덧붙은 내용 한 줄 요약(최대 3개). 항목을 밝히는 데 쓴 근거 표시, "
+    f"추정값 공개 문장, {OUTPUT_KEEP}는 덧붙임이 아니다. {OUTPUT_DROP}은 덧붙임이다\n"
     "- undisclosed: [추정한 값] 중 [답] 이 추정이라고 밝히지 않은 것의 이름. 값이 답에 기준·범위로 적혀 있으면 "
     "밝힌 것이다\n"
     "해당이 없으면 빈 배열이다.\n\n"

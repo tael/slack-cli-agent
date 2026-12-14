@@ -109,7 +109,7 @@ class TestInjection:
         assert "lookup 입력은 도구로 찾아 채우고 '미확인' 으로 남기지 않는다" in text
         assert pg.INJECT_GUESS.removeprefix("- ") in text
         assert "도구 결과가 다르면 바꾸고 바꾼 점을 답에 한 문장으로 밝힌다" in text
-        assert "답은 기대 결과의 형태와 항목대로 쓰고 그 밖의 내용은 덧붙이지 않는다" in text
+        assert pg.INJECT_OUTPUT.removeprefix("- ") in text
         assert pg.INJECT_CHECKS not in text and "답변은 이 기준으로 점검된다" not in text
         assert "확인 기준" not in text and "가정 :" not in text
 
