@@ -621,6 +621,13 @@ class ReplyStageMixin:
                     self._reactions.mark_done(ctx.channel, msg_ts)
                 except Exception as exc:  # noqa: BLE001 — cosmetic
                     log.error("감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
+            # The root may carry a mark from an earlier watch that was already
+            # closed (replaced or merged), so no open row points at it.
+            if ctx.thread_ts and ctx.thread_ts not in closed:
+                try:
+                    self._reactions.clear_watch(ctx.channel, ctx.thread_ts)
+                except Exception as exc:  # noqa: BLE001 — cosmetic
+                    log.error("루트 감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
         self._audit.record(
             IncidentKind.THREAD_CLOSED.value, channel=ctx.channel,
             thread_ts=ctx.thread_ts, watches=len(closed),
@@ -875,6 +882,7 @@ class ReplyStageMixin:
         if self._watch_queue is None:
             return False
         followup = bool((getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY))
+        before = self._open_watch_msg_ts(ctx)
         try:
             self._watch_queue.enqueue(
                 ctx.channel, ctx.thread_ts, description,
@@ -898,5 +906,29 @@ class ReplyStageMixin:
             log.warning("감시 등록 실패 : %s", exc)
             return False
         log.info("감시 등록 : %s", description[:80])
+        self._settle_replaced_watches(ctx, before)
         return True
+
+    def _open_watch_msg_ts(self, ctx: RequestContext) -> list[str]:
+        lister = getattr(self._watch_queue, "open_msg_ts", None)
+        if lister is None:
+            return []
+        try:
+            return list(lister(ctx.channel, ctx.thread_ts))
+        except Exception as exc:  # noqa: BLE001 — cosmetic lookup
+            log.warning("기존 감시 표식 조회 실패 : 채널 %s, %s", ctx.channel, exc)
+            return []
+
+    def _settle_replaced_watches(self, ctx: RequestContext, before: list[str]) -> None:
+        """Enqueue closes earlier watches of the thread (replace or merge) without
+        touching Slack, so their watch marks are replaced by the final mark here."""
+        if self._reactions is None or self._watch_queue is None:
+            return
+        for msg_ts in before:
+            try:
+                if msg_ts == ctx.ts or self._watch_queue.active_watch(ctx.channel, msg_ts):
+                    continue
+                self._reactions.mark_done(ctx.channel, msg_ts)
+            except Exception as exc:  # noqa: BLE001 — cosmetic
+                log.error("대체된 감시 표식 정리 실패 : 채널 %s, %s", ctx.channel, exc)
 

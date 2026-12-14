@@ -183,6 +183,7 @@ class TestRegisteredValue:
         p = RequestPipeline.__new__(RequestPipeline)
         p._watch_eta_sec = 600
         p._watch_queue = _Queue()
+        p._reactions = None
         p._now = lambda: T0
         from slack_cli_agent.guard.watch import format_watch_time, watch_next_check_at
 

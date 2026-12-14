@@ -311,6 +311,14 @@ class WatchJobQueue(SqliteRepository):
         )
         return [str(row["msg_ts"]) for row in rows if row["msg_ts"]]
 
+    def open_msg_ts(self, channel: str, thread_ts: str) -> list[str]:
+        """Message ts values carrying an open watch in this thread."""
+        rows = self._fetch_all(
+            "SELECT msg_ts FROM watch_jobs WHERE done = 0 AND channel = ? AND thread_ts = ?",
+            (channel, thread_ts),
+        )
+        return [str(row["msg_ts"]) for row in rows if row["msg_ts"]]
+
     def active_watch(self, channel: str, msg_ts: str) -> bool:
         if not msg_ts:
             return False

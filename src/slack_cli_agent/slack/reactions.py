@@ -12,8 +12,9 @@ eyes/hourglass/x survive a process crash, since none of them mean
 adding white_check_mark counts the same way, as a manual override.
 
 Reaction API failures don't propagate: one failed reaction shouldn't halt
-the rest of processing. They are logged at debug level so a failed call can
-still be told from one that was never made.
+the rest of processing. A failed add is logged at debug level, a failed remove
+(other than no_reaction) at warning level: a mark that stays on reads as
+unfinished work.
 """
 
 from __future__ import annotations
@@ -64,18 +65,23 @@ class ReactionMarker:
         except Exception as exc:  # noqa: BLE001 - reactions are cosmetic; don't propagate per the module docstring
             log.debug("이모지 추가 실패 : %s %s:%s, %s", name, channel, ts, exc)
 
-    def remove(self, channel: str, ts: str, name: str) -> bool:
+    def remove(self, channel: str, ts: str, name: str, *, quiet: bool = False) -> bool:
         """True when the emoji is known to be off the message.
 
         Slack answers no_reaction when it was never there, which is the state
         the caller wanted; anything else leaves it on and the caller has to be
-        able to tell.
+        able to tell. `quiet` logs a failure at debug level, for a first try
+        that the caller repeats.
         """
         try:
             self._client.reactions_remove(channel=channel, timestamp=ts, name=name)
         except Exception as exc:  # noqa: BLE001 - reactions are cosmetic; don't propagate per the module docstring
-            log.debug("이모지 제거 실패 : %s %s:%s, %s", name, channel, ts, exc)
-            return "no_reaction" in str(exc)
+            if "no_reaction" in str(exc):
+                log.debug("이모지 제거 실패 : %s %s:%s, %s", name, channel, ts, exc)
+                return True
+            level = logging.DEBUG if quiet else logging.WARNING
+            log.log(level, "이모지 제거 실패 : %s %s:%s, %s", name, channel, ts, exc)
+            return False
         return True
 
     def mark_processing(self, channel: str, ts: str) -> None:
@@ -107,7 +113,7 @@ class ReactionMarker:
         for stale in sorted(STALE_ON_SETTLE):
             if stale == mark:
                 continue
-            if not self.remove(channel, ts, stale) and not self.remove(channel, ts, stale):
+            if not self.remove(channel, ts, stale, quiet=True) and not self.remove(channel, ts, stale):
                 remaining.append(stale)
         self.add(channel, ts, mark)
         if remaining:
@@ -141,6 +147,10 @@ class ReactionMarker:
         """Handed off to a watch queue isn't done — white_check_mark
         would exclude it from recovery's unfinished scan."""
         self._settle(channel, ts, WATCH_MARK_EMOJI)
+
+    def clear_watch(self, channel: str, ts: str) -> bool:
+        """Removes only the watch mark, leaving every other mark as it is."""
+        return self.remove(channel, ts, WATCH_MARK_EMOJI)
 
     def mark_resolved_like(self, channel: str, ts: str, mark: str) -> None:
         """Applies the same resolution mark as another related
