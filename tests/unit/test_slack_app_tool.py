@@ -127,3 +127,59 @@ class TestMissingManifest:
         assert f"nakchal: 정본 파일 없음: {missing}" in out
         assert "조회 실패" not in out
         assert "이상 1건" in out
+
+
+class TestSaveManifest:
+    GOOD = (
+        '{"display_information": {"name": "n"}, "features": {}, '
+        '"oauth_config": {}, "settings": {}}'
+    )
+
+    def test_export_is_saved_as_canonical(self, tmp_path: Path) -> None:
+        dest = tmp_path / "slack-apps" / "bot.json"
+
+        note = slack_app.save_manifest("ws", "A1", dest, fetch=lambda ws, app: self.GOOD)
+
+        assert dest.read_text(encoding="utf-8") == self.GOOD
+        assert "경고" not in note
+
+    def test_failed_export_falls_back_with_a_warning(self, tmp_path: Path) -> None:
+        fallback = tmp_path / "fb.json"
+        fallback.write_text(self.GOOD, encoding="utf-8")
+        dest = tmp_path / "bot.json"
+
+        def boom(ws: str, app: str) -> str:
+            raise RuntimeError("ratelimited")
+
+        note = slack_app.save_manifest("ws", "A1", dest, fallback, fetch=boom)
+
+        assert dest.read_text(encoding="utf-8") == self.GOOD
+        assert "경고" in note and "폴백" in note
+
+    def test_secret_pattern_is_refused_and_nothing_is_written(self, tmp_path: Path) -> None:
+        dest = tmp_path / "bot.json"
+        leaked = self.GOOD.replace('"n"', '"xoxb-123"')
+
+        with pytest.raises(SystemExit) as exc:
+            slack_app.save_manifest("ws", "A1", dest, fetch=lambda ws, app: leaked)
+
+        assert "비밀값" in str(exc.value)
+        assert not dest.exists()
+
+    def test_missing_top_level_key_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(SystemExit):
+            slack_app.save_manifest("ws", "A1", tmp_path / "b.json", fetch=lambda w, a: '{"features": {}}')
+
+    def test_existing_file_is_not_overwritten(self, tmp_path: Path) -> None:
+        dest = tmp_path / "bot.json"
+        dest.write_text("keep", encoding="utf-8")
+
+        note = slack_app.save_manifest("ws", "A1", dest, fetch=lambda ws, app: self.GOOD)
+
+        assert dest.read_text(encoding="utf-8") == "keep"
+        assert "경고" in note
+
+    def test_new_bot_script_saves_before_register(self) -> None:
+        script = (Path(__file__).resolve().parents[2] / "tools" / "new-bot.sh").read_text(encoding="utf-8")
+
+        assert script.index("save-manifest") < script.index(' register "$BOT_WORKSPACE"')

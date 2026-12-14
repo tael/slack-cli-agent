@@ -63,7 +63,14 @@ echo "== 3. 앱 생성"
 APP_ID=$("$REPO/tools/slack-app.py" create "$BOT_WORKSPACE" /tmp/$NAME-manifest.json)
 echo "  app_id=$APP_ID"
 
-echo "== 3-1. 레지스트리"
+echo "== 3-1. 정본 저장"
+# register refuses an absent canonical file. Without this step the script stops here
+# with a Slack app that has no file in the repo. Export is the source; the local
+# manifest is only a fallback, and an existing file is never overwritten.
+"$REPO/tools/slack-app.py" save-manifest "$BOT_WORKSPACE" "$APP_ID" "$REPO/slack-apps/$NAME.json" \
+  --fallback /tmp/$NAME-manifest.json
+
+echo "== 3-2. 레지스트리"
 # If app_id is not recorded here it is stored nowhere, and the daily manifest audit
 # needs it to cover every bot.
 "$REPO/tools/slack-app.py" register "$BOT_WORKSPACE" "$APP_ID" "$NAME" "$REPO/slack-apps/$NAME.json"

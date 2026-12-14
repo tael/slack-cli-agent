@@ -33,12 +33,18 @@ Right after apps.icon.set the real name turns English and mention autocomplete f
 restore is display_information.name, and the user token is read from
 ~/.slack-app-config/<ws>.user.json, or from the slack entry (xoxc+xoxd) in ~/.mcp.json.
 restore-name runs only that step.
+
+save-manifest <ws> <app_id> <path> [--fallback <file>] stores the exported manifest as the canonical file right after
+create. The export is checked (JSON, the four top-level keys, no token or verification pattern) before it is moved into
+place. If the export fails, the fallback file is checked the same way and copied with a warning. An existing canonical
+file is never overwritten.
 """
 
 from __future__ import annotations
 
 import json
 import mimetypes
+import re
 import secrets
 import sys
 import urllib.parse
@@ -50,6 +56,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from slack_cli_agent.slack.app_registry import AppEntry, AppRegistry, audit, read_bot_token
 from slack_cli_agent.slack.manifest import AppManifest, ManifestDiff
+from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 BASE = Path.home() / ".slack-app-config"
 API = "https://slack.com/api/"
@@ -124,6 +131,49 @@ def _require_manifest(ws: str, app_id: str, manifest: Path) -> Path:
             f"{MISSING_MANIFEST}: {path} — `get {ws} {app_id} > {path}` 로 먼저 저장"
         )
     return path
+
+
+MANIFEST_KEYS = ("display_information", "features", "oauth_config", "settings")
+SECRET_PATTERN = re.compile(r"xox[baprs]-|xapp-|verification")
+
+
+def _checked_manifest_text(text: str) -> str:
+    """Return the text if it is a manifest object with the four top-level keys and no secret pattern."""
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise SystemExit(f"정본 저장 거부: JSON 이 아니다 ({exc})") from exc
+    missing = [k for k in MANIFEST_KEYS if not isinstance(data, dict) or k not in data]
+    if missing:
+        raise SystemExit(f"정본 저장 거부: 최상위 키 없음 {missing}")
+    if SECRET_PATTERN.search(text):
+        raise SystemExit("정본 저장 거부: 비밀값 패턴이 들어 있다")
+    return text
+
+
+def _export_text(ws: str, app_id: str) -> str:
+    out = _post("apps.manifest.export", {"app_id": app_id}, rotate(ws))
+    if not out.get("ok"):
+        raise RuntimeError(str(out.get("error")))
+    return json.dumps(out["manifest"], ensure_ascii=False, indent=2) + "\n"
+
+
+def save_manifest(ws: str, app_id: str, dest: Path, fallback: Path | None = None, fetch=_export_text) -> str:
+    """Store the canonical manifest at dest. Never overwrites; falls back to a local file when export fails."""
+    dest = dest.resolve()
+    if dest.exists():
+        return f"경고: 정본이 이미 있어 덮어쓰지 않았다: {dest}"
+    note = f"정본 저장: {dest}"
+    try:
+        text = fetch(ws, app_id)
+    except (Exception, SystemExit) as exc:  # any export or token failure leads to the fallback
+        if fallback is None or not fallback.is_file():
+            raise SystemExit(f"get 실패({exc})이고 폴백 파일도 없다") from exc
+        text = fallback.read_text(encoding="utf-8")
+        note = f"경고: get 실패({exc}). 폴백 {fallback} 를 정본으로 저장했다: {dest}"
+    _checked_manifest_text(text)
+    write_text_atomic(dest, text, mode=0o644)
+    return note
 
 
 def _differences(ws: str, app_id: str, manifest: Path) -> list[str]:
@@ -252,6 +302,24 @@ def restore_bot_name(app_id: str, token: str, ws: str = "") -> str:
     return f"봇 이름을 {name} 로 되살림 ({member['id']})"
 
 
+REGISTRY_COMMANDS = ("discover", "register", "save-manifest")
+
+
+def _registry_command(cmd: str, ws: str, rest: list[str]) -> str:
+    """Commands that touch only the local canonical files and the registry, never a Slack write."""
+    if cmd == "save-manifest":
+        fallback = Path(rest[rest.index("--fallback") + 1]) if "--fallback" in rest else None
+        return save_manifest(ws, rest[0], Path(rest[1]), fallback)
+    if cmd == "discover":
+        app_id = _app_id_of(rest[0])
+        manifest = _require_manifest(ws, app_id, Path(rest[1]))
+        AppRegistry().register(AppEntry(rest[0], ws, app_id, manifest))
+        return f"{rest[0]} app_id={app_id} 를 레지스트리에 적었다"
+    manifest = _require_manifest(ws, rest[0], Path(rest[2]))
+    AppRegistry().register(AppEntry(rest[1], ws, rest[0], manifest))
+    return f"{rest[1]} 를 레지스트리에 적었다"
+
+
 def main(argv: list[str]) -> None:
     if len(argv) >= 2 and argv[1] == "audit":
         _audit(argv[2] if len(argv) > 2 else "")
@@ -261,16 +329,8 @@ def main(argv: list[str]) -> None:
         raise SystemExit(2)
     cmd, ws = argv[1], argv[2]
 
-    if cmd == "discover":
-        app_id = _app_id_of(argv[3])
-        manifest = _require_manifest(ws, app_id, Path(argv[4]))
-        AppRegistry().register(AppEntry(argv[3], ws, app_id, manifest))
-        print(f"{argv[3]} app_id={app_id} 를 레지스트리에 적었다")
-        return
-    if cmd == "register":
-        manifest = _require_manifest(ws, argv[3], Path(argv[5]))
-        AppRegistry().register(AppEntry(argv[4], ws, argv[3], manifest))
-        print(f"{argv[4]} 를 레지스트리에 적었다")
+    if cmd in REGISTRY_COMMANDS:
+        print(_registry_command(cmd, ws, argv[3:]))
         return
     if cmd == "rotate":
         print(rotate(ws)[:12] + "…  갱신했다")

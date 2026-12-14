@@ -10,5 +10,5 @@
   "tests/unit/test_pipeline.py::build_pipeline": 28,
   "tools/check_identifiers.py::_names": 16,
   "tools/orchestration_replay.py::parse_session": 17,
-  "tools/slack-app.py::main": 23
+  "tools/slack-app.py::main": 22
 }
