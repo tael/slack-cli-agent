@@ -3,6 +3,10 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
+from slack_cli_agent.slack.app_registry import AppEntry, AppRegistry
+
 _SPEC = importlib.util.spec_from_file_location(
     "slack_app_tool", Path(__file__).resolve().parents[2] / "tools" / "slack-app.py"
 )
@@ -61,3 +65,65 @@ class TestBotNameRecovery:
         normal = {"profile": {"real_name": "구치파치", "display_name": "구치파치"}}
         assert slack_app.needs_name_restore(covered, "구치파치")
         assert not slack_app.needs_name_restore(normal, "구치파치")
+
+
+class TestMissingManifest:
+    def _registry(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AppRegistry:
+        registry = AppRegistry(tmp_path / "registry.json")
+        monkeypatch.setattr(slack_app, "AppRegistry", lambda: registry)
+        return registry
+
+    def test_register_refuses_a_missing_manifest(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        registry = self._registry(monkeypatch, tmp_path)
+        missing = tmp_path / "nakchal.json"
+
+        with pytest.raises(SystemExit) as exc:
+            slack_app.main(["slack-app.py", "register", "ws", "A1", "nakchal", str(missing)])
+
+        assert "정본 파일 없음" in str(exc.value)
+        assert str(missing.resolve()) in str(exc.value)
+        assert registry.get("nakchal") is None
+
+    def test_register_writes_when_the_manifest_exists(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        registry = self._registry(monkeypatch, tmp_path)
+        manifest = tmp_path / "nakchal.json"
+        manifest.write_text("{}", encoding="utf-8")
+
+        slack_app.main(["slack-app.py", "register", "ws", "A1", "nakchal", str(manifest)])
+
+        assert registry.get("nakchal") is not None
+
+    def test_discover_refuses_a_missing_manifest(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        registry = self._registry(monkeypatch, tmp_path)
+        monkeypatch.setattr(slack_app, "_app_id_of", lambda name: "A1")
+
+        with pytest.raises(SystemExit) as exc:
+            slack_app.main(["slack-app.py", "discover", "ws", "nakchal", str(tmp_path / "x.json")])
+
+        assert "정본 파일 없음" in str(exc.value)
+        assert registry.get("nakchal") is None
+
+    def test_audit_names_the_missing_file_and_counts_one(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        registry = self._registry(monkeypatch, tmp_path)
+        missing = tmp_path / "nakchal.json"
+        registry.register(AppEntry("nakchal", "ws", "A1", missing))
+
+        with pytest.raises(SystemExit) as exc:
+            slack_app.main(["slack-app.py", "audit"])
+
+        out = capsys.readouterr().out
+        assert exc.value.code == 1
+        assert f"nakchal: 정본 파일 없음: {missing}" in out
+        assert "조회 실패" not in out
+        assert "이상 1건" in out

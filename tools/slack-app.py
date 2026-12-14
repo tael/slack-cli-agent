@@ -113,7 +113,22 @@ def _fail(out: dict) -> None:
     raise SystemExit(f"실패: {detail}")
 
 
+MISSING_MANIFEST = "정본 파일 없음"
+
+
+def _require_manifest(ws: str, app_id: str, manifest: Path) -> Path:
+    """Refuse a registry entry whose canonical file is absent; audit would fail on it the next day."""
+    path = manifest.resolve()
+    if not path.is_file():
+        raise SystemExit(
+            f"{MISSING_MANIFEST}: {path} — `get {ws} {app_id} > {path}` 로 먼저 저장"
+        )
+    return path
+
+
 def _differences(ws: str, app_id: str, manifest: Path) -> list[str]:
+    if not manifest.is_file():
+        raise FileNotFoundError(f"{MISSING_MANIFEST}: {manifest}")
     out = _post("apps.manifest.export", {"app_id": app_id}, rotate(ws))
     if not out.get("ok"):
         raise RuntimeError(str(out.get("error")))
@@ -136,6 +151,9 @@ def _audit(only_workspace: str = "") -> None:
         raise SystemExit(0)
     findings = audit(entries, lambda e: _differences(e.workspace, e.app_id, e.manifest))
     for finding in findings:
+        if finding.error.startswith(MISSING_MANIFEST):
+            print(f"{finding.name}: {finding.error}")
+            continue
         if finding.error:
             print(f"{finding.name}: 조회 실패 - {finding.error}")
             continue
@@ -245,11 +263,13 @@ def main(argv: list[str]) -> None:
 
     if cmd == "discover":
         app_id = _app_id_of(argv[3])
-        AppRegistry().register(AppEntry(argv[3], ws, app_id, Path(argv[4]).resolve()))
+        manifest = _require_manifest(ws, app_id, Path(argv[4]))
+        AppRegistry().register(AppEntry(argv[3], ws, app_id, manifest))
         print(f"{argv[3]} app_id={app_id} 를 레지스트리에 적었다")
         return
     if cmd == "register":
-        AppRegistry().register(AppEntry(argv[4], ws, argv[3], Path(argv[5]).resolve()))
+        manifest = _require_manifest(ws, argv[3], Path(argv[5]))
+        AppRegistry().register(AppEntry(argv[4], ws, argv[3], manifest))
         print(f"{argv[4]} 를 레지스트리에 적었다")
         return
     if cmd == "rotate":
