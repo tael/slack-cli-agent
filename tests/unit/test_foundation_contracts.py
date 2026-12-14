@@ -200,16 +200,16 @@ class TestChannelSettingsKeysAreCanonicalFields:
 
 
 class TestFlatReplyDefault:
-    def test_flat_reply_defaults_on(self) -> None:
-        assert ChannelConfig.from_dict("C1", {}).flat_reply is True
-        assert ChannelConfig(channel_id="C1").flat_reply is True
-        assert ChannelConfig.from_dict("C1", {"flat_reply": False}).flat_reply is False
+    def test_flat_reply_defaults_off(self) -> None:
+        assert ChannelConfig.from_dict("C1", {}).flat_reply is False
+        assert ChannelConfig(channel_id="C1").flat_reply is False
+        assert ChannelConfig.from_dict("C1", {"flat_reply": True}).flat_reply is True
 
     def test_flat_only_for_top_level_trigger(self) -> None:
-        on = ChannelConfig.from_dict("C1", {})
+        on = ChannelConfig.from_dict("C1", {"flat_reply": True})
         assert reply_is_flat(on, "1.0", "1.0") is True
         assert reply_is_flat(on, "1.1", "1.0") is False
         assert reply_is_flat(on, "", "1.0") is True
-        off = ChannelConfig.from_dict("C1", {"flat_reply": False})
+        off = ChannelConfig.from_dict("C1", {})
         assert reply_is_flat(off, "1.0", "1.0") is False
         assert reply_is_flat(None, "1.0", "1.0") is False

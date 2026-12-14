@@ -127,13 +127,12 @@ class ChannelConfig:
     """Replies in the thread and also sends the answer to the channel
     (reply_broadcast). Ignored when flat_reply is on, since that posts no
     thread reply at all."""
-    flat_reply: bool = True
+    flat_reply: bool = False
     """Posts the answer to a top-level message straight to the channel instead
-    of opening a thread off it. On by default: a thread opened for every
-    top-level question hides the answer one click away. A message that is
+    of opening a thread off it. Off by default (answers are threaded); a
+    channel opts in by setting it to true. A message that is
     itself a thread reply is still answered in that thread (see
-    `reply_is_flat`), so conversations already in a thread stay there. A
-    channel that wants every answer threaded sets this to false."""
+    `reply_is_flat`), so conversations already in a thread stay there."""
     session_scope: str = "thread"
     disclose_mechanism: bool = False
     full_authority: bool = False
@@ -233,7 +232,7 @@ class ChannelConfig:
             stats_footer=bool(data.get("stats_footer", False)),
             model_footer=bool(data.get("model_footer", True)),
             intake_ack=bool(data.get("intake_ack", True)),
-            flat_reply=bool(data.get("flat_reply", True)),
+            flat_reply=bool(data.get("flat_reply", False)),
             broadcast_reply=bool(data.get("broadcast_reply", False)),
             session_scope=str(data.get("session_scope") or "thread"),
             disclose_mechanism=bool(data.get("disclose_mechanism", False)),

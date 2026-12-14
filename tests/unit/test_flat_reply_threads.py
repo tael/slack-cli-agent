@@ -1,4 +1,4 @@
-"""flat_reply: on by default, and only for top-level triggers.
+"""flat_reply: opt-in, and only for top-level triggers.
 
 A thread reply is answered in its thread even on a flat channel, so a
 conversation already in a thread is not cut off from its answers.
@@ -21,10 +21,19 @@ from test_watchrunner import (
 from slack_cli_agent.config.channel import ChannelConfig
 
 
-def test_default_channel_answers_top_level_message_flat():
+def test_default_channel_answers_top_level_message_in_thread():
     pipeline, deps = build_pipeline(
         responses=[ok_response("답변")],
         channels={"C1": ChannelConfig(channel_id="C1", name="잡담")},
+    )
+    pipeline.handle(make_ctx(channel="C1"))
+    assert deps["publisher"].posted[-1]["flat"] is False
+
+
+def test_opted_in_channel_answers_top_level_message_flat():
+    pipeline, deps = build_pipeline(
+        responses=[ok_response("답변")],
+        channels={"C1": ChannelConfig(channel_id="C1", name="피드", flat_reply=True)},
     )
     pipeline.handle(make_ctx(channel="C1"))
     assert deps["publisher"].posted[-1]["flat"] is True
