@@ -14,6 +14,11 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 [ -f "$D/.slack_bot_token" ] && export SLACK_BOT_TOKEN=$(cat "$D/.slack_bot_token")
 [ -f "$D/.slack_app_token" ] && export SLACK_APP_TOKEN=$(cat "$D/.slack_app_token")
 
+# Claude account switching. The worker re-reads the token this file points to on every
+# turn. With no account file the engine behaves as before.
+export CLAUDE_ACCOUNT_FILE="$D/claude_account"
+export CLAUDE_TOKEN_DIRS="$D/claude-tokens"
+
 # Exit code for a config error that stops startup: EX_CONFIG from sysexits.h.
 # Limit: if this marker cannot be written (disk full, permissions) no block applies and
 # restarts continue; in that case only log the reason to stderr so logs can tell.
