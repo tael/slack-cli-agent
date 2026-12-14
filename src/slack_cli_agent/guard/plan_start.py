@@ -512,10 +512,7 @@ def steps_section(skills: list[dict[str, str]], tools: list[str], waiting: str =
     if not skills and not tools:
         lines.append("- 확인 필요\n")
     if waiting:
-        lines.append(
-            f"[승인 대기 중인 단계] {waiting}\n"
-            "- 이번 요청이 이 단계의 승인·진행·취소에 대한 답이면 steps 는 빈 배열이다\n"
-        )
+        lines.append(_steps_module().waiting_section(waiting))
     return "".join(lines)
 
 

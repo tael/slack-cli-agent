@@ -150,7 +150,7 @@ class TestAgentPrompt:
     def test_output_format_line_last(self) -> None:
         for text in self._prompts():
             last = text.rstrip("\n").splitlines()[-1]
-            assert last == pa.OUTPUT_FORMAT_LINE.rstrip("\n")
+            assert last.startswith("[출력] 첫 줄부터 JSON 객체 하나만 출력한다.")
             assert "JSON" in last and "코드펜스" in last
 
     def test_drift_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,3 +168,44 @@ class TestAgentPrompt:
     def test_combined_refine_has_no_ack(self) -> None:
         text = pa.agent_prompt(intake=True, intake_version=2, refine="combined")
         assert not re.search(r"\back\b", text) and "[입력 정제]" in text
+
+
+class TestOutputFormatLine:
+    """Agent mode has no --json-schema: the closing line must name every key the
+    schema would have required, so features reading those keys get them."""
+
+    LEGACY_V2 = (
+        "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 type, branches, done_when, "
+        "inputs, ask, output, work 다. branches 원소는 goal, source, depends_on, delegate, returns 다. "
+        "inputs 는 최대 6개다\n"
+    )
+
+    def test_v2_intake_line_is_unchanged(self) -> None:
+        assert pa.output_format_line(intake=True, intake_version=2) == self.LEGACY_V2
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {},
+            {"intake": True},
+            {"intake": True, "intake_version": 2},
+            {"steps": True},
+            {"workflows": {"deep": "깊은 조사"}},
+            {"refine": "combined"},
+            {"intake": True, "intake_version": 2, "steps": True, "workflows": {"deep": "x"}, "refine": "combined"},
+        ],
+    )
+    def test_every_required_schema_key_is_named(self, kwargs: dict[str, Any]) -> None:
+        line = pa.output_format_line(**kwargs)
+        keys_part = line.split("키는 ", 1)[1].split(" 다.", 1)[0]
+        named = {key.strip() for key in keys_part.split(",")}
+        required = set(ps.schema(**kwargs)["required"]) - {"intent", "ack"}
+        assert required <= named
+
+    def test_steps_line_names_step_fields(self) -> None:
+        line = pa.output_format_line(steps=True)
+        assert "steps 원소는 do, tool, approval 다" in line
+
+    def test_prompt_ends_with_the_line_for_its_features(self) -> None:
+        text = pa.agent_prompt(steps="[단계]\n", workflows={"deep": "x"})
+        assert text.endswith(pa.output_format_line(workflows={"deep": "x"}, steps=True))

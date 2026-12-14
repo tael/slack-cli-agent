@@ -389,3 +389,43 @@ class TestRegistration:
             assert entries[0]["matcher"] == "Agent"
             assert "plan_agent_result.py" in entries[0]["hooks"][0]["command"]
         assert "plan_agent_result" not in json.dumps(guard_hook_settings())
+
+
+class TestPlannerWaitingStep:
+    WAITING = "2. 메일을 보낸다"
+
+    def test_waiting_step_goes_after_the_request(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(ps.STEPS_ENV, "1")
+        monkeypatch.setattr(ps, "waiting_text", lambda _transcript: self.WAITING)
+        _pending(transcript)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.updated_input is not None
+        prompt = result.updated_input["prompt"]
+        assert prompt.startswith(REQUEST) and prompt.endswith(ps._steps_module().waiting_section(self.WAITING))
+        assert result.updated_input["run_in_background"] is False
+
+    def test_not_added_twice(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(ps.STEPS_ENV, "1")
+        monkeypatch.setattr(ps, "waiting_text", lambda _transcript: self.WAITING)
+        _pending(transcript)
+        already = {**PLANNER_INPUT, "prompt": REQUEST + "\n\n" + ps._steps_module().waiting_section(self.WAITING)}
+        result = gate.check(_call(transcript, "Agent", already))
+        assert result is not None and result.updated_input is not None
+        assert result.updated_input["prompt"].count("[승인 대기 중인 단계]") == 1
+
+    @pytest.mark.parametrize("steps", ["", "0"])
+    def test_steps_off_leaves_the_prompt(self, transcript: str, monkeypatch: pytest.MonkeyPatch, steps: str) -> None:
+        monkeypatch.setenv(ps.STEPS_ENV, steps)
+        monkeypatch.setattr(ps, "waiting_text", lambda _transcript: self.WAITING)
+        _pending(transcript)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.updated_input is not None
+        assert result.updated_input["prompt"] == REQUEST
+
+    def test_nothing_waiting_leaves_the_prompt(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(ps.STEPS_ENV, "1")
+        monkeypatch.setattr(ps, "waiting_text", lambda _transcript: "")
+        _pending(transcript)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.updated_input is not None
+        assert result.updated_input["prompt"] == REQUEST

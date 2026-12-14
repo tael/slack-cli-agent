@@ -69,7 +69,22 @@ def _skip(transcript: str, plan: dict[str, Any]) -> None:
 
 
 def _foreground(call: hookkit.Call) -> hookkit.GuardResult:
-    return hookkit.GuardResult(updated_input={**call.tool_input, "run_in_background": False})
+    """Forces the planner call to the foreground. With steps on, a step still
+    waiting for approval goes after the request, as the nested call's prompt had it."""
+    updated: dict[str, Any] = {**call.tool_input, "run_in_background": False}
+    waiting = _waiting(call)
+    prompt = updated.get("prompt")
+    if waiting and isinstance(prompt, str) and waiting not in prompt:
+        updated["prompt"] = prompt.rstrip("\n") + "\n\n" + waiting
+    return hookkit.GuardResult(updated_input=updated)
+
+
+def _waiting(call: hookkit.Call) -> str:
+    ps = plan_agent._plan_start()
+    transcript = call.data.get("transcript_path")
+    if not transcript or not ps.steps_enabled(dict(call.env)):
+        return ""
+    return str(ps._steps_module().waiting_section(ps.waiting_text(transcript)))
 
 
 def _denied_responses(call: hookkit.Call) -> int:

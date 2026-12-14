@@ -7,7 +7,7 @@
   "src/slack_cli_agent/engine/runner.py": 1070,
   "src/slack_cli_agent/engine/transcript.py": 1224,
   "src/slack_cli_agent/guard/finish_review.py": 1388,
-  "src/slack_cli_agent/guard/plan_start.py": 1330,
+  "src/slack_cli_agent/guard/plan_start.py": 1327,
   "src/slack_cli_agent/preflight/checks.py": 1361,
   "src/slack_cli_agent/prompt/sections.py": 1154,
   "src/slack_cli_agent/web/metrics.py": 1029,

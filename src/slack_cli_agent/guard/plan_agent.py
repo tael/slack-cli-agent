@@ -34,11 +34,41 @@ PLANNER_FIRST_LINE = (
 )
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
-OUTPUT_FORMAT_LINE = (
-    "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 type, branches, done_when, "
-    "inputs, ask, output, work 다. branches 원소는 goal, source, depends_on, delegate, returns 다. "
-    "inputs 는 최대 6개다\n"
-)
+#: Intake keys the agent prompt drops (see _DROPPED_LINE_PREFIXES); never listed as output keys.
+_DROPPED_KEYS = frozenset({"intent", "ack"})
+#: Optional schema keys the planner should still write when the feature that reads them is on.
+_LEAD_KEYS = ("type", "branches", "done_when")
+
+
+def _item_keys(properties: Mapping[str, Any], key: str) -> list[str]:
+    items = properties.get(key, {}).get("items", {})
+    return list(items.get("required", [])) if isinstance(items, Mapping) else []
+
+
+def output_format_line(
+    delegation: bool = False, workflows: dict[str, str] | None = None, intake: bool = False,
+    refine: str = "", intake_version: int = 1, steps: bool = False,
+) -> str:
+    """The closing output-format line. Agent mode has no --json-schema, so the keys come from
+    the same schema the nested call enforced, for the features this turn has on."""
+    ps = _plan_start()
+    schema = ps.schema(delegation, workflows, intake, refine, intake_version, steps)
+    keys = [*_LEAD_KEYS]
+    for key in [*schema["required"], *(["work"] if intake else [])]:
+        if key not in keys and key not in _DROPPED_KEYS:
+            keys.append(key)
+    properties = schema["properties"]
+    parts = [
+        "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 " + ", ".join(keys) + " 다.",
+        "branches 원소는 " + ", ".join(_item_keys(properties, "branches")) + " 다.",
+    ]
+    for key in ("steps", "checks"):
+        if key in keys:
+            parts.append(f"{key} 원소는 " + ", ".join(_item_keys(properties, key)) + " 다.")
+    if "inputs" in keys:
+        parts.append(f"inputs 는 최대 {ps.INPUTS_MAX}개다")
+    return " ".join(parts).rstrip(".") + "\n"
+
 
 _DROPPED_LINE_PREFIXES = ("- intent :", "- ack :", "ack 는 이 단계", "- 목록에 없는 시스템 이름은 ack")
 _REQUEST_MARKER = "\n[요청]\n"
@@ -111,7 +141,9 @@ def agent_prompt(
     if refine == "combined":
         text = _replace_once(text, " ack 에 밝힌 뒤 진행한다", " 진행한다")
     text = _drop_lines(text, required=tuple(required))
-    return text.rstrip("\n") + "\n" + OUTPUT_FORMAT_LINE
+    return text.rstrip("\n") + "\n" + output_format_line(
+        delegation, workflows, intake, refine, intake_version, bool(steps),
+    )
 
 
 def agent_mode(env: Mapping[str, str] | None = None) -> bool:

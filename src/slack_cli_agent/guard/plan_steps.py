@@ -135,6 +135,17 @@ def scan_skills(root: Path) -> list[dict[str, str]]:
     return [found[k] for k in sorted(found)][:SKILLS_MAX]
 
 
+def waiting_section(waiting: str) -> str:
+    """The step waiting for approval, told to the planner so an approval reply
+    does not plan new steps over it. "" when nothing waits."""
+    if not waiting:
+        return ""
+    return (
+        f"[승인 대기 중인 단계] {waiting}\n"
+        "- 이번 요청이 이 단계의 승인·진행·취소에 대한 답이면 steps 는 빈 배열이다\n"
+    )
+
+
 def ledger_path(transcript_path: str) -> Path:
     return Path(transcript_path + ".plan.steps.json")
 
