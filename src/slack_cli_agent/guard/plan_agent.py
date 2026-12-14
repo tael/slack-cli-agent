@@ -22,9 +22,9 @@ PLANNER_NAME = "planner"
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
 PLANNER_MODEL = "haiku"
-#: Agent mode: in the flow note and next to each request (plan_start).
-#: The planner prompt the main sends before plans came from its own text; a call still carrying it got no request.
+#: A planner prompt carrying only this word holds no request to plan.
 PLACEHOLDER_PROMPT = "plan"
+#: Agent mode: in the flow note and next to each request (plan_start).
 PLANNER_FIRST_LINE = (
     "- 작업 단위가 둘 이상이거나 사내 기록(시스템·데이터·업무의 사실, 현황, 일정, 경위, 결정)을 찾아야 하는 "
     f'요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}") 를 한 번 부르고 돌아온 작업 순서대로 진행한다. '
