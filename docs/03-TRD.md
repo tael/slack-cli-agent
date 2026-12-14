@@ -348,7 +348,8 @@ class Profile:
     "type": "claude",
     "binary": "~/.local/bin/claude",
     "model": "claude-sonnet-5",
-    "model_owner": "claude-opus-5"
+    "model_owner": "claude-opus-5",
+    "options": {"accounts": ["company", "personal"]}
   },
   "fallback_engine": {
     "type": "codex",
@@ -358,6 +359,13 @@ class Profile:
   }
 }
 ```
+
+`primary_engine.options.accounts` 는 선택이다. 두 개 이상이면 claude 가 사용 한도에 걸릴 때
+`fallback_engine` 으로 넘어가기 전에 목록 순서대로 다음 계정에서 같은 요청을 한 번씩 다시 시도한다.
+계정은 `CLAUDE_ACCOUNT_FILE` 에 이름을 써서 고르고, 토큰은 `CLAUDE_TOKEN_DIRS` 아래 같은 이름의 파일이다.
+토큰 파일이 없는 계정은 런처 토큰을 쓰지 않고 키체인 기본 로그인으로 돈다. 첫 계정이 아닌 상태는
+`state_dir/claude_account_state.json` 에 남고, 600초가 지나면 다음 턴이 첫 계정부터 다시 시도한다.
+모든 계정이 한도면 기존 엔진 폴백이 이어진다. `fallback_engine` 이 없으면 계정 전환은 꺼진다.
 
 ### 3.2 RequestContext — 요청 하나의 불변 맥락
 

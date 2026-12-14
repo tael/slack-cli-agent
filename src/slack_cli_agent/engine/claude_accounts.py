@@ -1,0 +1,164 @@
+"""Ordered Claude account rotation for usage limits.
+
+The account file named by CLAUDE_ACCOUNT_FILE holds one account name. The
+environment policy re-reads it every turn, so rewriting that one file moves
+the next turn to another account. Only account names are logged, never tokens.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import logging
+import os
+import time
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from ..config.profile import Profile
+from ..storage.atomic_file import write_text_atomic
+from .base import Engine, EngineRequest, EngineResponse
+from .environment import STRICT_ACCOUNT_ENV
+from .runner import EngineRunner
+
+log = logging.getLogger(__name__)
+
+
+def parse_accounts(options: Mapping[str, Any]) -> tuple[str, ...]:
+    """Account names from engine options; fewer than two means rotation is off."""
+    raw = options.get("accounts")
+    if not isinstance(raw, Sequence) or isinstance(raw, str):
+        return ()
+    names: list[str] = []
+    for item in raw:
+        name = str(item).strip()
+        if not name or "/" in name or name.startswith(".") or name in names:
+            log.warning("claude 계정 목록에서 쓸 수 없는 이름을 건너뛴다: %r", name)
+            continue
+        names.append(name)
+    return tuple(names) if len(names) > 1 else ()
+
+
+class ClaudeAccountRotation:
+    def __init__(self, accounts: Sequence[str], account_file: Path, state_path: Path,
+                 return_interval_sec: float = 600.0,
+                 clock: Callable[[], float] = time.time) -> None:
+        self.accounts = tuple(accounts)
+        self._account_file = account_file
+        self._state_path = state_path
+        self._interval = return_interval_sec
+        self._clock = clock
+
+    def current(self) -> str:
+        """The configured account the file names; anything else counts as the first."""
+        try:
+            name = self._account_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return self.accounts[0]
+        return name if name in self.accounts else self.accounts[0]
+
+    def candidates(self) -> tuple[str, ...]:
+        """Accounts to try this turn, in order.
+
+        Away from the first account, the first is tried again once the
+        interval has passed since the last attempt on it.
+        """
+        index = self.accounts.index(self.current())
+        if index > 0 and self._return_due():
+            index = 0
+        return self.accounts[index:]
+
+    def use(self, name: str) -> None:
+        """Points the next turn at `name` and records whether we left the first account."""
+        before = self.current()
+        if name != before:
+            self._write_account(name)
+            log.info("claude 계정을 %s 에서 %s 로 바꾼다", before, name)
+        if name == self.accounts[0]:
+            if self._state_path.exists():
+                with contextlib.suppress(OSError):
+                    self._state_path.unlink()
+        else:
+            state = self._read_state()
+            if not state:
+                now = self._clock()
+                state = {"away_since": now, "last_attempt_at": now}
+            state["account"] = name
+            self._write_state(state)
+
+    def mark_first_failed(self) -> None:
+        """The first account was tried again and was still limited."""
+        state = self._read_state()
+        if state:
+            state["last_attempt_at"] = self._clock()
+            self._write_state(state)
+
+    def _return_due(self) -> bool:
+        state = self._read_state()
+        if not state:
+            return False
+        return (self._clock() - float(state.get("last_attempt_at", 0))) > self._interval
+
+    def _read_state(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self._state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _write_state(self, state: Mapping[str, Any]) -> None:
+        write_text_atomic(self._state_path, json.dumps(dict(state), ensure_ascii=False) + "\n")
+
+    def _write_account(self, name: str) -> None:
+        write_text_atomic(self._account_file, name + "\n")
+
+
+class _RotatingRunner(EngineRunner):
+    """Runs the primary engine through the account list; other engines pass through."""
+
+    def __init__(self, inner: EngineRunner, primary: Engine, rotation: ClaudeAccountRotation) -> None:
+        # Not calling super().__init__: every other attribute is the inner runner's.
+        self._inner = inner
+        self._primary = primary
+        self._rotation = rotation
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def run(self, engine: Engine, request: EngineRequest,
+            timeout_sec: float | None = None) -> EngineResponse:
+        if engine is not self._primary:
+            return self._inner.run(engine, request, timeout_sec)
+        strict = dataclasses.replace(
+            request, engine_env={**request.engine_env, STRICT_ACCOUNT_ENV: "1"},
+        )
+        rotation = self._rotation
+        names = rotation.candidates()
+        for index, name in enumerate(names):
+            rotation.use(name)
+            response = self._inner.run(engine, strict, timeout_sec)
+            if engine.detect_usage_limit(response) is None:
+                return response
+            if name == rotation.accounts[0]:
+                rotation.mark_first_failed()
+            if index + 1 < len(names):
+                log.warning("claude 계정 %s 가 사용 한도에 걸려 다음 계정으로 넘어간다", name)
+        # Every account reported the limit; the last response lets the engine fallback follow.
+        return response
+
+
+def rotating_runner(runner: EngineRunner, primary: Engine, profile: Profile) -> EngineRunner:
+    """`runner` itself unless the profile lists two or more accounts and the launcher gave an account file."""
+    accounts = parse_accounts(profile.primary_engine.options)
+    if not accounts:
+        return runner
+    account_file = os.environ.get("CLAUDE_ACCOUNT_FILE")
+    if not account_file:
+        log.warning("accounts 가 있지만 CLAUDE_ACCOUNT_FILE 이 없어 계정 전환을 끈다")
+        return runner
+    rotation = ClaudeAccountRotation(
+        accounts, Path(account_file), profile.paths.claude_account_state,
+    )
+    return _RotatingRunner(runner, primary, rotation)

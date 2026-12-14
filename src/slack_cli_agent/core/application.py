@@ -44,6 +44,7 @@ from ..config.settings import RuntimeSettings, retrieval_config_from
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
 from ..dm.service import DmReplyService
 from ..engine.base import CallOrigin, Engine, EngineRequest, EngineResponse
+from ..engine.claude_accounts import rotating_runner
 from ..engine.registry import EngineRegistry, default_registry
 from ..engine.runner import (
     DirectInvoker,
@@ -530,9 +531,8 @@ class Application:
             primary,
             secondary,
             EngineSwitcher(self._profile.paths.engine_state),
-            runner,
-            # With no owner configured only the notice is skipped; the switch
-            # itself still happens.
+            rotating_runner(runner, primary, self._profile),
+            # With no owner configured only the notice is skipped; the switch still happens.
             notify=notify,
         )
         # Passing the runner directly would bypass this class's fallback-switch logic.

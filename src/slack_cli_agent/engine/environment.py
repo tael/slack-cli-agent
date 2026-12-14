@@ -290,14 +290,24 @@ class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
         }, source_env, _GUARD_VAR_NAMES)
 
 
-def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str] | None:
+#: Set on a turn's engine_env when account rotation is on, so a missing token
+#: file means "use the keychain login" instead of the launcher token.
+STRICT_ACCOUNT_ENV = "SCA_CLAUDE_ACCOUNT_STRICT"
+
+
+def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str | None] | None:
     """Re-read the Claude subscription token named by CLAUDE_ACCOUNT_FILE, per turn.
 
     The token is looked up as <dir>/<name> in each directory of
     CLAUDE_TOKEN_DIRS (colon-separated) on every turn, so an external switcher
     only rewrites that one file. Any miss keeps the launcher's token. The token
     value is never logged. Returns (account name, token).
+
+    With STRICT_ACCOUNT_ENV set (account rotation on), a name with no token
+    file returns (name, None): that account runs on the keychain login, and the
+    launcher token must not leak into it.
     """
+    strict = bool(source_env.get(STRICT_ACCOUNT_ENV))
     account_file = source_env.get("CLAUDE_ACCOUNT_FILE")
     token_dirs = source_env.get("CLAUDE_TOKEN_DIRS")
     if not account_file or not token_dirs:
@@ -317,7 +327,7 @@ def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str] | None
             continue
         if token:
             return name, token
-    return None
+    return (name, None) if strict else None
 
 
 class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
@@ -451,7 +461,11 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         if account:
             # Claude Code drops CLAUDE_CODE_OAUTH_TOKEN from its Bash children;
             # a shell-side claude wrapper picks the same token by this name.
-            env["CLAUDE_ACCOUNT"], env["CLAUDE_CODE_OAUTH_TOKEN"] = account
+            env["CLAUDE_ACCOUNT"] = account[0]
+            if account[1] is None:
+                env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+            else:
+                env["CLAUDE_CODE_OAUTH_TOKEN"] = account[1]
         env.setdefault("MCP_TOOL_TIMEOUT", DEFAULT_MCP_TOOL_TIMEOUT_MS)
         env.update(self._tmp_env(claude=True))
         env.update(NON_INTERACTIVE_ENV)

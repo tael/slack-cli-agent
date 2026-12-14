@@ -209,6 +209,10 @@ class StatePaths:
         return self.root / "engine_state.json"
 
     @property
+    def claude_account_state(self) -> Path:
+        return self.root / "claude_account_state.json"
+
+    @property
     def database(self) -> Path:
         """All machine state: queue, sessions, audit trail, postmortems, watch queue."""
         return self.root / "state.db"
