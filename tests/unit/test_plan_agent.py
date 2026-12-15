@@ -77,13 +77,6 @@ class TestParseText:
         _, plan = pa.parse_text(json.dumps(odd))
         assert plan is not None and plan["count_note"] == "short:2"
 
-    def test_same_validity_as_cli_parse(self) -> None:
-        event = json.dumps({"type": "result", "structured_output": PLAN, "total_cost_usd": 0.1})
-        _, cli = ps.parse(event)
-        _, text = pa.parse_text(json.dumps(PLAN))
-        assert cli is not None and text is not None
-        assert {k: v for k, v in cli.items() if k != "cost_usd"} == text
-
 
 class TestSettlePlan:
     def test_caps_inputs_at_six(self) -> None:
@@ -106,21 +99,6 @@ class TestSettlePlan:
     def test_steps_popped_when_off(self) -> None:
         record = _settle({**PLAN, "steps": [{"do": "x"}]})
         assert "steps" not in record
-
-    def test_run_record_equals_settle(self, tmp_path: Any) -> None:
-        transcript = str(tmp_path / "t.jsonl")
-        ps.prompt_path(transcript).write_text("요청", encoding="utf-8")
-        event = json.dumps({"type": "result", "structured_output": PLAN, "total_cost_usd": 0.1})
-
-        class Proc:
-            stdout = event
-
-        record = ps.run(transcript, caller=lambda *_a: Proc())
-        expected = _settle(
-            {**PLAN, "cost_usd": 0.1}, transcript=transcript, request="요청",
-        )
-        for key, value in expected.items():
-            assert record[key] == value
 
 
 class TestAgentPrompt:

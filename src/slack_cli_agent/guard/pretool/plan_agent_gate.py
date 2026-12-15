@@ -1,13 +1,10 @@
 """PreToolUse guard: the planner subagent comes before any worker.
 
-Only where the pipeline set SCA_PLAN_AGENT (the plan comes from the "planner"
-subagent, not from the nested claude call). While the request's plan is
+Only on a turn with the plan flow on that can delegate (plan_agent.agent_mode). While the request's plan is
 pending, the main session's first call decides: Agent(subagent_type="planner")
 keeps the request the main wrote and is forced to the foreground;
 any other non-Agent call marks the plan "skipped" (the main went on without
-the planner) and goes through. On a delegating turn (AGENT_DELEGATION) the main
-calls no tool itself, so a worker Agent/Task call is that signal instead: it
-skips the plan and goes through. Elsewhere a worker call before the planner,
+the planner) and goes through. A worker Agent/Task call before the planner,
 pending or skipped, is denied with the call to make.
 After MAX_DENIED_RESPONSES responses with a denial the calls go through, so a
 turn that never calls the planner is not stuck. A late planner call after a
@@ -54,7 +51,7 @@ SKIPPED = "skipped"
 
 
 def _plan(data: dict[str, Any], env: Any) -> dict[str, Any] | None:
-    if plan_gate.threshold_from_env(env) <= 0 or not plan_agent.agent_mode(env) or data.get("agent_id"):
+    if not plan_agent.agent_mode(env) or data.get("agent_id"):
         return None
     transcript = data.get("transcript_path")
     if not transcript:

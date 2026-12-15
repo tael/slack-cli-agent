@@ -36,6 +36,7 @@ def _requests(tmp_path: Path) -> tuple[EngineRequest, EngineRequest]:
         responses=[ok_response(), ok_response()], tmp_path=tmp_path, tool_policy=policy,
     )
     pipeline._plan_gate_responses = RuntimeSettings().plan_gate_responses
+    pipeline._engine.subagents = True
     pipeline.handle(make_ctx(channel="C1", user="UOWNER", ts="1700000001.000100",
                              thread_ts="1700000001.000100"))
     pipeline.handle(make_ctx(channel="C1", user="U2", ts="1700000002.000100",

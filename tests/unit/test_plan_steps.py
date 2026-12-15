@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from planner_reply import settle
 
 from slack_cli_agent.guard import plan_start, plan_steps
 from slack_cli_agent.guard.plan_agent import PLANNER_NAME
@@ -113,13 +114,11 @@ def test_steps_in_plan_file_become_ledger_and_are_injected(tmp_path: Path, monke
     monkeypatch.setenv("PLAN_GATE", "3")
     monkeypatch.setenv("TURN_ID", "C1:1.0")
     monkeypatch.setenv("SCA_PLAN_SKILLS", json.dumps([{"name": "browser", "description": "브라우저"}]))
-    plan_start.prompt_path(transcript).write_text("상품권 2장 구매", encoding="utf-8")
-
-    class Proc:
-        stdout = json.dumps({"type": "result", "structured_output": {"type": "short", "branches": [], "steps": RAW}})
-
-    record = plan_start.run(transcript, caller=lambda *a: Proc())
+    monkeypatch.setenv("AGENT_DELEGATION", "1")
+    reply = {"type": "short", "branches": [], "steps": RAW}
+    record = settle(monkeypatch, transcript, reply, "상품권 2장 구매")
     assert record["status"] == "ok" and record["steps_ledger"] == "created:3"
+    plan_start.injected_path(transcript).unlink()  # the result hook already injected once
     verdict, context = plan_gate.decide({"transcript_path": transcript})
     assert verdict == "inject"
     assert plan_gate.STEPS_HEAD in context and "[승인 필요]" in context

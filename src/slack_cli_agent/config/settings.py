@@ -310,16 +310,16 @@ class RuntimeSettings:
     # When on, work turns of tiers that can use Agent (owner, operator, delegate) get
     # FLOW_NOTE and the plan_gate hook. Off removes the guidance and the hook together.
     plan_flow: bool = True
-    # Above 0 turns on the engine plan call (guard/plan_start) and plan injection
-    # (plan_gate). 0 or less turns off only those two hooks. Passed as PLAN_GATE.
+    # Above 0 turns on the planner subagent flow (guard/plan_start, plan_gate) on turns
+    # that can delegate; other turns run without a plan. 0 or less turns off only
+    # those hooks. Passed as PLAN_GATE.
     plan_gate_responses: int = 3
     # When on, the plan call also writes the request reading, assumed inputs, ack and
     # checks to the plan file and the request row. Record only; model input is
     # unchanged. Passed as SCA_PLAN_INTAKE.
     plan_intake: bool = False
-    # Input refinement before planning. "" is off, "separate" runs one tool-less call
-    # before the plan, "combined" has the plan call refine first. Passed as
-    # SCA_PLAN_REFINE.
+    # Input refinement before planning. "" is off (so is any value but "combined");
+    # "combined" has the planner refine first. Passed as SCA_PLAN_REFINE.
     plan_refine: str = ""
     # With plan_intake, plan injection also carries expected result, assumptions and
     # checks (short plans included). This changes model input. Passed as
@@ -341,9 +341,6 @@ class RuntimeSettings:
     # approval stays blocked until the next owner turn approves. Passed as
     # SCA_PLAN_STEPS and SCA_PLAN_SKILLS.
     plan_steps: bool = False
-    # On a turn that can delegate, the plan comes from a "planner" subagent the main calls
-    # instead of the nested claude call. Passed as SCA_PLAN_AGENT.
-    plan_agent: bool = False
     # When on, the plan's ack is posted once to the thread while the engine runs. The
     # trigger is elapsed time since the request began, not the plan's type guess.
     # Needs plan_intake. 0 seconds posts as soon as the plan arrives.

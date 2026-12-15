@@ -176,7 +176,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 def decide(
-    data: dict[str, Any], sleep: Any = time.sleep, clock: Any = time.time, call: hookkit.Call | None = None,
+    data: dict[str, Any], clock: Any = time.time, call: hookkit.Call | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     call = call if call is not None else hookkit.Call(data)
     # SCA_DELEGATION_GUARD=0 turns this guard off for one bot without touching
@@ -196,9 +196,6 @@ def decide(
         return "no_transcript", None
     path = plan_gate.plan_path(transcript)
     plan = plan_gate._read_plan(path, clock())
-    waits = not plan_agent.agent_mode() and not plan_gate.injected_path(transcript).exists()
-    if plan is not None and plan.get("status") == "pending" and waits:
-        plan = plan_gate._wait_plan(path, plan, sleep, clock, call)
     budget = _env_int("DELEGATION_GUARD_BUDGET", VERIFY_BUDGET)
     responses = responses_since_prompt(request_records(call.records()), MARKER)
     verdict = judge(responses, data.get("tool_use_id"), name, tool_input, plan, budget)

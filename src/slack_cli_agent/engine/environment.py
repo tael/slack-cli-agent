@@ -387,7 +387,7 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # guard/plan_start: "1" asks the planner for intent, assumptions, ack
         # and checks too.
         "SCA_PLAN_INTAKE",
-        # guard/plan_start: "separate" or "combined" refines the request before
+        # guard/plan_start: "combined" has the planner refine the request before
         # planning; SCA_PLAN_SOURCES is the JSON list of tool names this turn has.
         "SCA_PLAN_REFINE",
         "SCA_PLAN_SOURCES",
@@ -400,8 +400,6 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PLAN_INTAKE_INJECT",
         # guard/plan_start: "2" asks for inputs/output instead of the v1 intake fields.
         "SCA_PLAN_INTAKE_SCHEMA",
-        # guard/plan_agent: "1" runs the planner as the "planner" subagent.
-        "SCA_PLAN_AGENT",
         # Stop hook plan-check switch and its own block cap (finish_review).
         "SCA_PLAN_INTAKE_CHECK",
         # Stop hook v2 output check: "record" or "block" (finish_review).

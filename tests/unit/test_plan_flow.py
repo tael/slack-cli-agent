@@ -18,11 +18,12 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.markers import strip_control_tags, strip_plan_blocks
 from slack_cli_agent.engine.claude import guard_hook_settings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_start as ps
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
-from slack_cli_agent.prompt.flow_sections import NO_WAIT_LINE, PLANNER_FIRST_LINE, FlowSection
+from slack_cli_agent.prompt.flow_sections import PLANNER_FIRST_LINE, PLANNER_SLOT, FlowSection
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import (
     FLOW_TIERS,
@@ -70,32 +71,32 @@ class TestFlowSection:
         assert settings.plan_gate_responses == 3
         assert RuntimeSettings().override({"plan_flow": False}).plan_flow is False
 
-    def test_agent_mode_replaces_the_no_wait_line_with_the_planner_first_line(self) -> None:
+    def test_planner_first_line_only_on_a_planner_turn(self) -> None:
         library = PromptLibrary(Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/prompts")
         off = FlowSection().render(_ctx(delegation=True, library=library))
         on = FlowSection().render(_ctx(delegation=True, plan_agent=True, library=library))
-        assert NO_WAIT_LINE in off and PLANNER_FIRST_LINE not in off
-        assert PLANNER_FIRST_LINE in on and NO_WAIT_LINE not in on
-        assert on.replace(PLANNER_FIRST_LINE, NO_WAIT_LINE) == off
+        assert PLANNER_FIRST_LINE not in off and f"<<{PLANNER_SLOT}>>" not in off
+        assert on.count(PLANNER_FIRST_LINE) == 1
+        assert on.replace(PLANNER_FIRST_LINE, "") == off
 
-    def test_planner_first_line_has_one_source_and_lets_short_requests_skip(self) -> None:
-        assert PLANNER_FIRST_LINE is pa.PLANNER_FIRST_LINE
-        assert "short" in PLANNER_FIRST_LINE and 'subagent_type="planner"' in PLANNER_FIRST_LINE
-
-    def test_agent_mode_appends_the_planner_first_line_to_a_note_without_the_no_wait_line(
-        self, tmp_path: Path,
-    ) -> None:
+    def test_planner_first_line_is_appended_to_a_note_without_the_slot(self, tmp_path: Path) -> None:
         source = Path(__file__).resolve().parents[2] / "src/slack_cli_agent/assets/prompts"
         for item in source.iterdir():
             if item.is_file():
                 (tmp_path / item.name).write_text(item.read_text(encoding="utf-8"), encoding="utf-8")
         note = tmp_path / "flow_note.md"
-        note.write_text(note.read_text(encoding="utf-8").replace(NO_WAIT_LINE, ""), encoding="utf-8")
+        note.write_text(
+            note.read_text(encoding="utf-8").replace(f"<<{PLANNER_SLOT}>>\n", ""), encoding="utf-8",
+        )
         library = PromptLibrary(tmp_path)
         off = FlowSection().render(_ctx(delegation=True, library=library))
         on = FlowSection().render(_ctx(delegation=True, plan_agent=True, library=library))
         assert PLANNER_FIRST_LINE not in off
         assert on.count(PLANNER_FIRST_LINE) == 1
+
+    def test_planner_first_line_has_one_source_and_lets_short_requests_skip(self) -> None:
+        assert PLANNER_FIRST_LINE is pa.PLANNER_FIRST_LINE
+        assert "short" in PLANNER_FIRST_LINE and 'subagent_type="planner"' in PLANNER_FIRST_LINE
 
     def test_contains_five_steps_plan_form_and_delegation(self) -> None:
         text = FlowSection().render(_ctx(delegation=True))
@@ -139,121 +140,46 @@ def _cli_result(plan: dict[str, Any] | None, **extra: Any) -> str:
     return json.dumps({"is_error": False, "structured_output": plan, "total_cost_usd": 0.001, **extra})
 
 
-class TestPlannerParse:
-    def test_the_plan_is_extracted_from_normal_output(self) -> None:
-        status, plan = ps.parse(_cli_result(_PLAN))
-        assert status == "ok" and plan is not None
-        assert [b["goal"] for b in plan["branches"]] == ["어제 주문 수", "상점 목록"]
-
-    def test_broken_output_is_bad_output(self) -> None:
-        assert ps.parse("not json") == ("bad_output", None)
-        assert ps.parse(_cli_result({"type": "모름", "branches": []})) == ("bad_output", None)
-        assert ps.parse(_cli_result(None)) == ("bad_output", None)
-
-    def test_cli_error_is_error_cli(self) -> None:
-        assert ps.parse(json.dumps({"is_error": True}))[0] == "error:cli"
-
-    def test_extracts_plan_also_from_event_array_output(self) -> None:
-        # Operator settings with verbose: true survive even --setting-sources "", so the CLI emits an event array.
-        result = json.loads(_cli_result(_PLAN))
-        events = [{"type": "system", "subtype": "init"}, {"type": "assistant"}, {"type": "result", **result}]
-        status, plan = ps.parse(json.dumps(events))
-        assert status == "ok" and plan is not None
-        assert plan["type"] == "branch"
-
-    def test_array_without_result_event_is_bad_output(self) -> None:
-        assert ps.parse(json.dumps([{"type": "system"}])) == ("bad_output", None)
-
-    def test_a_cli_error_inside_an_array_is_error_cli(self) -> None:
-        assert ps.parse(json.dumps([{"type": "result", "is_error": True}]))[0] == "error:cli"
-
-
-class TestPlannerRun:
-    def _prepare(self, tmp_path: Path) -> str:
-        transcript = str(tmp_path / "s.jsonl")
-        ps.prompt_path(transcript).write_text("요청", encoding="utf-8")
-        return transcript
-
-    def test_success_writes_ok_in_plan_file(self, tmp_path: Path) -> None:
-        transcript = self._prepare(tmp_path)
-        ok = subprocess.CompletedProcess([], 0, _cli_result(_PLAN), "")
-        record = ps.run(transcript, caller=lambda *_: ok)
-        saved = json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
-        assert record["status"] == saved["status"] == "ok"
-        assert saved["type"] == "branch" and len(saved["branches"]) == 2
-        assert not ps.prompt_path(transcript).exists()
-
-    def test_timeout_is_left_as_timeout_and_no_plan_is_made(self, tmp_path: Path) -> None:
-        transcript = self._prepare(tmp_path)
-
-        def slow(*_: Any) -> Any:
-            raise subprocess.TimeoutExpired("claude", 20)
-
-        record = ps.run(transcript, caller=slow)
-        assert record["status"] == "timeout"
-        assert "branches" not in json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
-
-    def test_broken_json_is_left_as_bad_output(self, tmp_path: Path) -> None:
-        transcript = self._prepare(tmp_path)
-        bad = subprocess.CompletedProcess([], 0, "{oops", "")
-        assert ps.run(transcript, caller=lambda *_: bad)["status"] == "bad_output"
-
-    @pytest.mark.parametrize("text", ["서버 부하 관점으로 5why", "5 Why 로 봐줘", "장애 부검해줘",
-                                      "근본 원인 찾아", "재발방지 대책", "RCA 정리"])
-    def test_cause_analysis_request_that_is_short_asks_once_more(self, tmp_path: Path, text: str) -> None:
-        transcript = str(tmp_path / "s.jsonl")
-        ps.prompt_path(transcript).write_text(text, encoding="utf-8")
-        short = subprocess.CompletedProcess([], 0, _cli_result({"type": "short", "branches": []}), "")
-        ok = subprocess.CompletedProcess([], 0, _cli_result(_PLAN), "")
-        prompts: list[str] = []
-
-        def caller(prompt: str, *_: Any) -> Any:
-            prompts.append(prompt)
-            return short if len(prompts) == 1 else ok
-
-        record = ps.run(transcript, caller=caller)
-        assert len(prompts) == 2 and ps.RCA_RETRY_NOTE in prompts[1]
-        assert record["type"] == "branch" and record["rca_retry"] is True
-
-    def test_non_cause_analysis_short_is_not_asked_again(self, tmp_path: Path) -> None:
-        transcript = self._prepare(tmp_path)
-        short = subprocess.CompletedProcess([], 0, _cli_result({"type": "short", "branches": []}), "")
-        calls: list[str] = []
-        record = ps.run(transcript, caller=lambda p, *_: calls.append(p) or short)
-        assert len(calls) == 1 and record["type"] == "short" and "rca_retry" not in record
-
+class TestPlannerPrompt:
     def test_planner_instruction_removes_cause_analysis_from_short(self) -> None:
         assert "5why" in ps.PLANNER_PROMPT and "항상 explore" in ps.PLANNER_PROMPT
 
 
 class TestPlannerStart:
+    @pytest.fixture(autouse=True)
+    def _clean_env(self, monkeypatch: Any) -> None:
+        for key in ("PLAN_GATE", "SCA_VERIFY_NESTED"):
+            monkeypatch.delenv(key, raising=False)
+
     def _data(self, tmp_path: Path, **extra: Any) -> dict[str, Any]:
         return {"transcript_path": str(tmp_path / "s.jsonl"), "prompt": "조회해 줘", **extra}
 
-    def test_enabled_turn_deletes_old_request_files_and_runs_separated(self, tmp_path: Path, monkeypatch: Any) -> None:
+    def test_enabled_turn_deletes_old_request_files_and_leaves_a_pending_plan(
+        self, tmp_path: Path, monkeypatch: Any,
+    ) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
-        monkeypatch.delenv("SCA_PLAN_NESTED", raising=False)
-        monkeypatch.delenv("SCA_VERIFY_NESTED", raising=False)
         data = self._data(tmp_path)
         ps.injected_path(data["transcript_path"]).write_text("1")
-        calls: list[tuple[list[str], dict[str, Any]]] = []
-        assert ps.start(data, spawn=lambda cmd, **kw: calls.append((cmd, kw))) == "started"
+        assert ps.start(data) == "agent"
         assert not ps.injected_path(data["transcript_path"]).exists()
-        assert json.loads(ps.plan_path(data["transcript_path"]).read_text())["status"] == "pending"
+        saved = json.loads(ps.plan_path(data["transcript_path"]).read_text())
+        assert saved["status"] == "pending" and "agent" not in saved
         assert ps.prompt_path(data["transcript_path"]).read_text() == "조회해 줘"
-        cmd, kw = calls[0]
-        assert cmd[-2:] == ["--run", data["transcript_path"]]
-        assert kw["start_new_session"] is True and kw["env"]["SCA_PLAN_NESTED"] == "1"
 
-    @pytest.mark.parametrize("env", [{}, {"PLAN_GATE": "0"}, {"PLAN_GATE": "3", "SCA_PLAN_NESTED": "1"},
-                                     {"PLAN_GATE": "3", "SCA_VERIFY_NESTED": "1"}])
-    def test_does_not_run_when_off_or_on_a_nested_call(self, tmp_path: Path, monkeypatch: Any,
-                                       env: dict[str, str]) -> None:
-        for key in ("PLAN_GATE", "SCA_PLAN_NESTED", "SCA_VERIFY_NESTED"):
-            monkeypatch.delenv(key, raising=False)
+    def test_task_notification_prompt_starts_no_plan(self, tmp_path: Path, monkeypatch: Any) -> None:
+        monkeypatch.setenv("PLAN_GATE", "3")
+        data = {**self._data(tmp_path), "prompt": "<task-notification>done</task-notification>"}
+        assert ps.start(data) == "notification"
+        assert not ps.plan_path(data["transcript_path"]).exists()
+
+    @pytest.mark.parametrize("env", [{}, {"PLAN_GATE": "0"}, {"PLAN_GATE": "3", "SCA_VERIFY_NESTED": "1"}])
+    def test_does_not_start_when_off_or_on_a_nested_call(
+        self, tmp_path: Path, monkeypatch: Any, env: dict[str, str],
+    ) -> None:
         for key, value in env.items():
             monkeypatch.setenv(key, value)
-        assert ps.start(self._data(tmp_path), spawn=lambda *a, **k: pytest.fail("spawned")) != "started"
+        assert ps.start(self._data(tmp_path)) == "off"
+        assert not ps.plan_path(self._data(tmp_path)["transcript_path"]).exists()
 
     def test_hook_ends_right_away_without_output(self, tmp_path: Path) -> None:
         env = {**os.environ, "PYTHONPATH": str(SRC_ROOT), "PLAN_GATE": "0"}
@@ -261,52 +187,14 @@ class TestPlannerStart:
                               capture_output=True, text=True, env=env, timeout=15)
         assert proc.returncode == 0 and proc.stdout == ""
 
-
-class TestPlannerSync:
-    @pytest.fixture(autouse=True)
-    def _on(self, monkeypatch: Any) -> None:
-        for key in ("SCA_PLAN_NESTED", "SCA_VERIFY_NESTED"):
-            monkeypatch.delenv(key, raising=False)
-        monkeypatch.setenv("PLAN_GATE", "3")
-        monkeypatch.setenv("AGENT_DELEGATION", "1")
-        monkeypatch.setenv(ps.PLAN_SYNC_ENV, "1")
-
-    def _data(self, tmp_path: Path) -> dict[str, Any]:
-        return {"transcript_path": str(tmp_path / "s.jsonl"), "prompt": "조회해 줘"}
-
-    def test_sync_mode_plans_with_a_short_restriction_without_detached_execution(self, tmp_path: Path) -> None:
-        seen: list[float] = []
-        verdict = ps.start(self._data(tmp_path), spawn=lambda *a, **k: pytest.fail("spawned"),
-                           runner=lambda transcript, timeout: seen.append(timeout))
-        assert verdict == "sync" and seen == [ps.SYNC_TIMEOUT_SEC]
-
-    def test_hook_emits_the_plan_as_prompt_context_and_blocks_tool_time_injection(
-            self, tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
-        data = self._data(tmp_path)
-
-        def fake_run(transcript: str, timeout: float) -> None:
-            _write_plan(transcript, status="ok", **_PLAN)
-
-        monkeypatch.setattr(ps, "run", fake_run)
-        monkeypatch.setattr(sys, "stdin", __import__("io").StringIO(json.dumps(data)))
-        assert ps.main(["plan_start.py"]) == 0
-        out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    def test_hook_tells_the_main_to_call_the_planner_first(self, tmp_path: Path) -> None:
+        env = {**os.environ, "PYTHONPATH": str(SRC_ROOT), "PLAN_GATE": "3", "AGENT_DELEGATION": "1"}
+        env.pop("SCA_VERIFY_NESTED", None)
+        proc = subprocess.run([sys.executable, str(ps.HOOK_SCRIPT)], input=json.dumps(self._data(tmp_path)),
+                              capture_output=True, text=True, env=env, timeout=15)
+        out = json.loads(proc.stdout)["hookSpecificOutput"]
         assert out["hookEventName"] == "UserPromptSubmit"
-        assert out["additionalContext"].startswith(pg.INJECT_HEAD)
-        assert pg.decide({"transcript_path": data["transcript_path"], "tool_name": "Read"}) == ("already", "")
-
-    def test_a_one_line_answer_plan_outputs_nothing(self, tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
-        data = self._data(tmp_path)
-        monkeypatch.setattr(ps, "run", lambda transcript, timeout: _write_plan(
-            transcript, status="ok", type="short", branches=[]))
-        monkeypatch.setattr(sys, "stdin", __import__("io").StringIO(json.dumps(data)))
-        assert ps.main(["plan_start.py"]) == 0
-        assert capsys.readouterr().out == ""
-
-    def test_switch_resolution(self) -> None:
-        assert ps.sync_enabled({}) is False
-        assert ps.sync_enabled({ps.PLAN_SYNC_ENV: "0"}) is False
-        assert ps.sync_enabled({ps.PLAN_SYNC_ENV: "1"}) is True
+        assert PLANNER_FIRST_LINE.strip() in out["additionalContext"]
 
 
 def _write_plan(transcript: str, **plan: Any) -> None:
@@ -506,27 +394,36 @@ class TestPlanBlockStrip:
 
 
 class TestPipelinePlanGateEnv:
-    def _pipeline(self, tmp_path: Path, responses: int) -> Any:
+    _TOOLS = ToolSelection.allow(["Agent", "Read"])
+
+    def _pipeline(self, tmp_path: Path, responses: int, delegates: bool = True) -> Any:
         from test_pipeline import build_pipeline, ok_response
 
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline._plan_gate_responses = responses
+        pipeline._can_delegate = lambda _tools: delegates
         return pipeline, deps
 
     def test_carries_only_in_the_tier_where_the_flow_applies(self, tmp_path: Path) -> None:
         from slack_cli_agent.config.channel import ChannelConfig
 
         pipeline, _ = self._pipeline(tmp_path, 3)
+        env = pipeline._plan_gate_env
         work = ChannelConfig("C1")
-        assert pipeline._plan_gate_env("owner", work) == {"PLAN_GATE": "3"}
-        assert pipeline._plan_gate_env("operator", None) == {"PLAN_GATE": "3"}
-        assert pipeline._plan_gate_env("read", work) == {}
-        assert pipeline._plan_gate_env("bot", work) == {}
-        assert pipeline._plan_gate_env("owner", ChannelConfig("C1", chat="active")) == {}
-        assert pipeline._plan_gate_env("owner", ChannelConfig("C1", mode="chat")) == {}
+        assert env("owner", work, self._TOOLS)["PLAN_GATE"] == "3"
+        assert env("operator", None, self._TOOLS)["PLAN_GATE"] == "3"
+        assert env("read", work, self._TOOLS) == {}
+        assert env("bot", work, self._TOOLS) == {}
+        assert env("owner", ChannelConfig("C1", chat="active"), self._TOOLS) == {}
+        assert env("owner", ChannelConfig("C1", mode="chat"), self._TOOLS) == {}
 
     def test_0_means_not_loaded(self, tmp_path: Path) -> None:
         pipeline, _ = self._pipeline(tmp_path, 0)
+        assert pipeline._plan_gate_env("owner", None, self._TOOLS) == {}
+
+    def test_a_turn_that_cannot_delegate_runs_without_a_plan(self, tmp_path: Path) -> None:
+        pipeline, _ = self._pipeline(tmp_path, 3, delegates=False)
+        assert pipeline._plan_gate_env("owner", None, self._TOOLS) == {}
         assert pipeline._plan_gate_env("owner", None) == {}
 
     @pytest.mark.parametrize(("user", "expected"), [("UOWNER", True), ("U2", False)])

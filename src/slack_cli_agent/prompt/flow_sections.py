@@ -21,13 +21,8 @@ FLOW_MAIN_ONLY_LINES = (
 )
 
 
-#: The step 2 line that tells the main not to wait for plan guidance; agent
-#: mode swaps it for PLANNER_FIRST_LINE, or appends that line to a state-dir
-#: note without it.
-NO_WAIT_LINE = (
-    "- 시스템이 `[작업 순서]` 안내로 계획을 줄 때가 있다. 안내가 오면 그 갈래대로 진행하고, "
-    "안내가 없거나 요청과 맞지 않으면 요청을 따른다. 안내를 기다리지 않는다\n"
-)
+#: Slot in flow_note.md for PLANNER_FIRST_LINE; a state-dir copy without it gets the line appended.
+PLANNER_SLOT = "PLANNER_FIRST"
 PLANNER_FIRST_LINE = plan_agent.PLANNER_FIRST_LINE
 
 #: Type lines of the flow note (package or state-dir copy) rewritten from the
@@ -63,8 +58,8 @@ def registered_lines(text: str, workers: tuple[str, ...]) -> str:
 class FlowSection(PromptSection):
     """FLOW_NOTE: analyse, plan, run branches in parallel, refine.
 
-    The note tells the model to follow the plan-steps
-    plan the engine makes (guard/plan_start) and plan_gate injects, and hands
+    The note tells the model to follow the plan the planner subagent makes
+    (guard/plan_agent) and plan_gate injects, and hands
     every branch of a request that needs more than one call to Agent(subagent_type="lookup"|"analyst") -- the
     delegation lines (flow_delegation_note.md) only on a turn whose tool list
     has Agent or Task (ctx.delegation). The pipeline turns both hooks on with
@@ -91,11 +86,13 @@ class FlowSection(PromptSection):
         )
         if ctx.delegation and ctx.workers:
             lines = registered_lines(lines, ctx.workers)
-        if ctx.plan_agent:
-            if NO_WAIT_LINE in note:
-                note = note.replace(NO_WAIT_LINE, PLANNER_FIRST_LINE)
-            else:
-                note = note.rstrip("\n") + "\n" + PLANNER_FIRST_LINE
+        slot = f"<<{PLANNER_SLOT}>>\n"
+        if not ctx.plan_agent:
+            note = note.replace(slot, "")
+        elif slot in note:
+            note = note.replace(slot, PLANNER_FIRST_LINE)
+        else:
+            note = note.rstrip("\n") + "\n" + PLANNER_FIRST_LINE
         return note.replace(f"<<{FLOW_DELEGATION_SLOT}>>\n", lines)
 
 

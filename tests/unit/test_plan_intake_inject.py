@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from planner_reply import plan_env
 from test_pipeline import build_pipeline, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -143,7 +144,7 @@ class TestWiring:
     def test_loads_into_the_environment_only_when_both_are_on(
         self, tmp_path: Path, intake: bool, inject: bool, expected: bool
     ) -> None:
-        env = self._pipeline(tmp_path, intake, inject)._plan_gate_env("owner", None)
+        env = plan_env(self._pipeline(tmp_path, intake, inject))
         assert (pg.INTAKE_INJECT_ENV in env) is expected
 
     def test_config_default_is_turned_off(self) -> None:

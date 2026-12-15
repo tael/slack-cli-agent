@@ -21,8 +21,7 @@ def _hook_command(script: Path) -> str:
 
 
 #: Seconds Claude Code gives the guard dispatcher. The guards run one after
-#: another in it; the longest path is plan_gate's wait for a pending plan
-#: (plan_gate.PLAN_WAIT_SEC) plus scan_guard's installed-check lookups.
+#: another in it.
 GUARD_DISPATCH_TIMEOUT_SEC = 60
 
 #: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
@@ -57,10 +56,9 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                 "hooks": [{"type": "command", "command": _hook_command(finish_hook.HOOK_SCRIPT)}],
             },
         ],
-        # Starts the tool-less planner call beside the turn and returns at
-        # once; plan_gate in the dispatcher injects its result (guard/plan_start).
+        # Writes the pending plan record the planner subagent settles
+        # (guard/plan_start); plan_gate in the dispatcher injects the plan.
         "UserPromptSubmit": [
-            # timeout covers SCA_PLAN_SYNC, where the hook waits for up to two planner calls.
             {"hooks": [{"type": "command", "command": _hook_command(plan_start.HOOK_SCRIPT), "timeout": 45}]},
         ],
     }
@@ -86,7 +84,7 @@ def guard_hook_settings() -> dict[str, Any]:
 
 
 def plan_agent_hook_settings(env: Mapping[str, str]) -> dict[str, Any]:
-    """The planner subagent's result hooks, only on a turn in agent mode."""
+    """The planner subagent's result hooks, only on a turn where agent mode applies."""
     if not plan_agent.agent_mode(env):
         return {}
     entry = [{

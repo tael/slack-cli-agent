@@ -1,20 +1,14 @@
-"""UserPromptSubmit hook: start the engine's plan call alongside the turn.
-
-Claude Code writes a response's text and tool_use lines to the transcript
-after its PreToolUse hook starts, so a plan written in the same response as
-the call is invisible to the hook. The plan is made by code instead of being
-asked of the model.
+"""UserPromptSubmit hook: prepare the plan record for the planner subagent.
 
 On each request of a turn the pipeline set PLAN_GATE for, this hook removes
-the previous request's plan files and starts a detached planner process,
-then returns at once. The planner runs a tool-less nested ``claude -p``
-(default haiku) with a JSON schema and writes ``<transcript>.plan.json``.
-guard/pretool/plan_gate injects the finished plan once as PreToolUse
-additionalContext. It never denies, so a plan that arrives late, fails or
-says "short" only means nothing is injected.
+the previous request's plan files, saves the request (and, for the features
+that read it, the recent conversation) and writes a ``pending`` plan file.
+The main session then calls the "planner" subagent (guard/plan_agent) and
+guard/posttool/plan_agent_result settles the file. This hook never starts a
+model call and never fails the prompt.
 
-The plan file is also the record: status is ``ok``, ``timeout``,
-``error:<kind>`` or ``bad_output``, never a substitute plan.
+The plan file is also the record: status is ``ok``, ``error:<kind>``
+or ``bad_output``, never a substitute plan.
 
 Workflow classification (record only). Where the pipeline sets
 SCA_PLAN_WORKFLOWS (JSON ``{id: description}``), the same call also picks the
@@ -37,7 +31,6 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -45,8 +38,6 @@ HOOK_SCRIPT = Path(__file__).resolve()
 
 #: Same switch as plan_gate: set by the pipeline on turns the flow applies to.
 PLAN_GATE_ENV = "PLAN_GATE"
-#: Set in the planner's own environment so nothing it starts plans again.
-PLAN_NESTED_ENV = "SCA_PLAN_NESTED"
 #: Set inside the finish-review verify claude (finish_review.VERIFY_NESTED_ENV).
 VERIFY_NESTED_ENV = "SCA_VERIFY_NESTED"
 #: For a one-shot `claude -p` judge. Each runs once per session, so the CLI's
@@ -57,8 +48,6 @@ ONE_SHOT_JUDGE_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_M
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 PLAN_MODEL_ENV = "SCA_PLAN_MODEL"
 DEFAULT_MODEL = "haiku"
-#: Past this the turn is usually well under way.
-TIMEOUT_SEC = 20.0
 #: The pipeline's prompt carries thread history before the request itself, so
 #: the end matters most.
 PROMPT_TAIL_CHARS = 12_000
@@ -88,13 +77,11 @@ OUTPUT_FORMS = ("한두줄", "문단", "목록", "표", "긴글")
 INPUTS_MAX = 6
 OUTPUT_ITEMS_MAX = 6
 OUTPUT_ITEMS_SHORT_MAX = 2
-#: Set by the pipeline from the profile's plan_refine: "separate" runs one
-#: extra tool-less call that rewrites the request before the planner,
-#: "combined" asks the planner itself to refine first.
+#: Set by the pipeline from the profile's plan_refine: "combined" asks the
+#: planner itself to refine the request first.
 REFINE_ENV = "SCA_PLAN_REFINE"
-REFINE_MODES = ("separate", "combined")
+REFINE_MODES = ("combined",)
 REFINE_FIELDS = ("refined", "resolved", "unresolved")
-REFINE_TIMEOUT_SEC = 15.0
 #: Set by the pipeline (with intake on): JSON list of the tool names this turn
 #: can use. The planner then picks `source` only from it.
 SOURCES_ENV = "SCA_PLAN_SOURCES"
@@ -108,8 +95,6 @@ SKILLS_ENV = "SCA_PLAN_SKILLS"
 STEPS_MAX = 12
 #: guard/plan_steps.py, loaded by path: both files run as scripts.
 PLAN_STEPS_SCRIPT = Path(__file__).resolve().parent / "plan_steps.py"
-KST = timezone(timedelta(hours=9), "KST")
-WEEKDAYS = "월화수목금토일"
 FALLBACK_WORKFLOW = "deep"
 CONFIDENCES = ("low", "medium", "high")
 CONTEXT_MESSAGES = 8
@@ -191,7 +176,7 @@ def intake_schema(env: dict[str, str] | os._Environ[str] | None = None) -> int:
 
 
 def refine_mode(env: dict[str, str] | os._Environ[str] | None = None) -> str:
-    """"separate", "combined" or "" (off, also for any other value)."""
+    """"combined" or "" (off, also for any other value)."""
     raw = str((env if env is not None else os.environ).get(REFINE_ENV, "")).strip()
     return raw if raw in REFINE_MODES else ""
 
@@ -226,10 +211,6 @@ def _refine_properties() -> dict[str, Any]:
         },
         "unresolved": {"type": "array", "items": text},
     }
-
-
-def refine_schema() -> dict[str, Any]:
-    return {"type": "object", "properties": _refine_properties(), "required": list(REFINE_FIELDS)}
 
 
 def _intake_properties_v2() -> dict[str, Any]:
@@ -553,21 +534,6 @@ SCHEMA: dict[str, Any] = schema(False)
 PLANNER_PROMPT = planner_prompt(False)
 
 
-#: Root-cause requests are never "short".
-RCA_PATTERN = re.compile(
-    r"5\s*-?\s*why|부검|rca\b|근본\s*원인|재발\s*방지|원인\s*(분석|규명|조사)",
-    re.IGNORECASE,
-)
-RCA_RETRY_NOTE = (
-    "\n\n[계획 재요청] 이 요청은 원인 분석이다. short 로 답하지 말고 "
-    "원천별 첫 갈래 2-3개를 explore 로 적는다.\n"
-)
-
-
-def is_rca(prompt: str) -> bool:
-    return bool(RCA_PATTERN.search(prompt))
-
-
 #: prompt/sections.REQUEST_HEADER_TITLE. Copied, not imported: this file also
 #: runs as a script by path.
 REQUEST_HEADER_TITLE = "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]"
@@ -683,7 +649,7 @@ def recent_context(transcript_path: str, prompt: str) -> str:
 
 def enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
     source = env if env is not None else os.environ
-    if source.get(PLAN_NESTED_ENV) or source.get(VERIFY_NESTED_ENV):
+    if source.get(VERIFY_NESTED_ENV):
         return False
     try:
         return int(str(source.get(PLAN_GATE_ENV, "")).strip() or 0) > 0
@@ -697,35 +663,7 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
-#: Makes start() plan inside the hook and return the plan as the prompt's
-#: additionalContext. Absent, empty or "0" keeps the detached planner.
-PLAN_SYNC_ENV = "SCA_PLAN_SYNC"
-#: guard/plan_agent keeps its own copy (a test pins them equal).
-PLAN_AGENT_ENV = "SCA_PLAN_AGENT"
-#: Per planner call in sync mode. The prompt waits for it.
-SYNC_TIMEOUT_SEC = 15.0
-#: guard/pretool/plan_gate.py, loaded by path: both files run as scripts.
-PLAN_GATE_SCRIPT = Path(__file__).resolve().parent / "pretool" / "plan_gate.py"
-
-
-def sync_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
-    raw = (env if env is not None else os.environ).get(PLAN_SYNC_ENV, "")
-    return str(raw).strip() not in ("", "0")
-
-
-def _gate_context(transcript: str) -> str:
-    """plan_gate.decide on the finished plan; it also writes the injected flag."""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("_plan_gate_sync", PLAN_GATE_SCRIPT)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    verdict, context = module.decide({"transcript_path": transcript})
-    return context if verdict == "inject" else ""
-
-
-def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = None) -> str:
+def start(data: dict[str, Any]) -> str:
     if not enabled():
         return "off"
     if data.get("agent_id"):
@@ -734,8 +672,7 @@ def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = 
     prompt = data.get("prompt")
     if not transcript or not isinstance(prompt, str) or not prompt.strip():
         return "no_input"
-    agent = os.environ.get(PLAN_AGENT_ENV, "").strip() not in ("", "0")
-    if agent and prompt.lstrip().startswith("<task-notification>"):
+    if prompt.lstrip().startswith("<task-notification>"):
         return "notification"
     for stale in (plan_path(transcript), injected_path(transcript), context_path(transcript)):
         stale.unlink(missing_ok=True)
@@ -748,18 +685,8 @@ def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = 
             context_path(transcript).write_text(context, encoding="utf-8")
     if steps_enabled():
         _drop_finished_ledger(transcript)
-    _write_json(plan_path(transcript), {"status": "pending", "started_at": time.time(), "agent": agent})
-    if agent:
-        return "agent"
-    if sync_enabled():
-        (runner or run)(transcript, timeout=SYNC_TIMEOUT_SEC)
-        return "sync"
-    spawn(
-        [sys.executable, str(HOOK_SCRIPT), "--run", transcript],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, env={**os.environ, PLAN_NESTED_ENV: "1"},
-    )
-    return "started"
+    _write_json(plan_path(transcript), {"status": "pending", "started_at": time.time()})
+    return "agent"
 
 
 def _call_claude(
@@ -782,47 +709,6 @@ def _call_claude(
         proc.communicate()
         raise
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
-
-
-def _call_planner(prompt: str, model: str, timeout: float) -> subprocess.CompletedProcess[str]:
-    delegation = delegation_enabled()
-    workflows = workflow_candidates()
-    intake = intake_enabled()
-    refine = refine_mode()
-    version = intake_schema()
-    steps = steps_enabled()
-    waiting = os.environ.get("_SCA_STEPS_WAITING", "")
-    section = steps_section(skills_from_env(), sources_list(), waiting) if steps else ""
-    text = planner_prompt(delegation, workflows, intake, sources_list(), refine, version, section) + prompt
-    return _call_claude(text, model, timeout, schema(delegation, workflows, intake, refine, version, steps))
-
-
-def _call_refiner(prompt: str, model: str, timeout: float) -> subprocess.CompletedProcess[str]:
-    return _call_claude(prompt, model, timeout, refine_schema())
-
-
-_REFINE_HEAD = (
-    "너는 슬랙 업무 봇의 입력 정제 단계다. 도구는 없다. JSON 으로만 답한다.\n"
-    "[현재 시각]과 [직전 대화]로 [요청]을 그 자체로 읽히게 다시 쓴다\n"
-    "- 지시어(그거), 상대 날짜(어제, 담주 화욜), 줄임말·오타를 구체 값으로 바꾼다\n"
-    "- 바꾼 것은 resolved 에 from, to, basis 로 적는다. basis 는 직전 대화 몇 번째 줄이나 현재 시각처럼 "
-    "명시된 근거만 쓴다\n"
-    "- 근거 없이 짐작해야 하는 해석(예: 3시를 오후로)은 바꾸지 않고 unresolved 에 적는다. 추측해 채우지 않는다\n"
-    "- 요청의 의도·범위를 넓히거나 줄이지 않는다\n"
-    "- 대상어를 다른 뜻으로 바꾸지 않는다. \"치과 캘린더에 넣어줘\" 는 치과 일정을 캘린더에 넣는 뜻이지 "
-    "\"치과 캘린더\" 라는 캘린더가 아니다\n\n"
-)
-
-
-def kst_now_text(now: datetime | None = None) -> str:
-    moment = (now or datetime.now(UTC)).astimezone(KST)
-    return f"{moment:%Y-%m-%d} ({WEEKDAYS[moment.weekday()]}) {moment:%H:%M} KST"
-
-
-def refine_prompt(request: str = "", context: str = "", now: datetime | None = None) -> str:
-    return (
-        _REFINE_HEAD + f"[현재 시각] {kst_now_text(now)}\n[직전 대화]\n{context or '(없음)'}\n[요청]\n{request}\n"
-    )
 
 
 def _clean_refine(value: Any) -> dict[str, Any] | None:
@@ -849,54 +735,6 @@ def _clean_refine(value: Any) -> dict[str, Any] | None:
     return {"refined": refined.strip(), "resolved": kept, "unresolved": [*unresolved, *moved]}
 
 
-def refine_request(
-    request: str, context: str, model: str, *, refiner: Any, now: datetime | None,
-) -> dict[str, Any]:
-    """One tool-less refine call. Returns the record for the plan file: status
-    ok with the fields, or the failure status alone, so the caller can go on
-    with the raw request."""
-    started = time.monotonic()
-    record: dict[str, Any] = {"mode": "separate"}
-    try:
-        proc = refiner(refine_prompt(request, context, now), model, REFINE_TIMEOUT_SEC)
-        try:
-            result = json.loads(proc.stdout or "")
-        except ValueError:
-            result = None
-        if isinstance(result, list):
-            result = next((e for e in reversed(result) if isinstance(e, dict) and e.get("type") == "result"), None)
-        if not isinstance(result, dict):
-            record["status"] = "bad_output"
-        elif result.get("is_error"):
-            record["status"] = "error:cli"
-        else:
-            cleaned = _clean_refine(result.get("structured_output"))
-            if cleaned is None:
-                record["status"] = "bad_output"
-            else:
-                record.update(cleaned)
-                record["status"] = "ok"
-    except subprocess.TimeoutExpired:
-        record["status"] = "timeout"
-    except Exception as exc:  # noqa: BLE001 - the plan file records the failure
-        record["status"] = "error:" + type(exc).__name__
-    record["elapsed_sec"] = round(time.monotonic() - started, 1)
-    return record
-
-
-def refined_planner_input(request: str, refine: dict[str, Any]) -> str:
-    lines = [f"[정제된 요청]\n{refine['refined']}"]
-    if refine["resolved"]:
-        resolved = "\n".join(f"- {r['from']} → {r['to']} ({r['basis']})" for r in refine["resolved"])
-        lines.append("[확정한 해석]\n" + resolved)
-    if refine["unresolved"]:
-        lines.append(
-            "[미확정 : 추정으로 채우면 assumed 에, 쓰기 요청에 꼭 필요하면 missing 과 ask 에 적는다]\n"
-            + "\n".join(f"- {item}" for item in refine["unresolved"])
-        )
-    return "\n\n".join(lines) + f"\n\n[원문 요청]\n{request}"
-
-
 def result_event(stdout: str) -> dict[str, Any] | None:
     """The result object of a CLI ``--output-format json`` run.
 
@@ -914,19 +752,6 @@ def result_event(stdout: str) -> dict[str, Any] | None:
             None,
         )
     return result if isinstance(result, dict) else None
-
-
-def parse(stdout: str) -> tuple[str, dict[str, Any] | None]:
-    result = result_event(stdout)
-    if result is None:
-        return "bad_output", None
-    if result.get("is_error"):
-        return "error:cli", None
-    plan = valid_plan(result.get("structured_output"))
-    if plan is None:
-        return "bad_output", None
-    plan["cost_usd"] = result.get("total_cost_usd")
-    return "ok", plan
 
 
 def valid_plan(plan: Any) -> dict[str, Any] | None:
@@ -1207,69 +1032,12 @@ def settle_plan(
     record.update(plan)
 
 
-def run(
-    transcript: str, *, caller: Any = _call_planner, timeout: float = TIMEOUT_SEC,
-    refiner: Any = _call_refiner, now: datetime | None = None,
-) -> dict[str, Any]:
-    model = os.environ.get(PLAN_MODEL_ENV) or DEFAULT_MODEL
-    started = time.monotonic()
-    record: dict[str, Any] = {"model": model}
-    mode = refine_mode()
-    try:
-        request = prompt_path(transcript).read_text(encoding="utf-8")
-        candidates = workflow_candidates()
-        prompt = request
-        context = ""
-        intake = intake_enabled()
-        if (candidates or mode or intake) and context_path(transcript).exists():
-            context = context_path(transcript).read_text(encoding="utf-8")
-        if (candidates or intake or mode == "combined") and context:
-            prompt = f"{request}\n\n[직전 대화 : 참고용이며 요청이 아니다]\n{context}\n"
-        if mode == "separate":
-            record["refine"] = refine_request(request, context, model, refiner=refiner, now=now)
-            if record["refine"]["status"] == "ok":
-                prompt = refined_planner_input(prompt, record["refine"])
-        if steps_enabled():
-            os.environ["_SCA_STEPS_WAITING"] = waiting_text(transcript)
-        proc = caller(prompt, model, timeout)
-        status, plan = parse(proc.stdout or "")
-        if plan is not None and plan.get("type") == "short" and is_rca(request):
-            record["rca_retry"] = True
-            proc = caller(prompt + RCA_RETRY_NOTE, model, timeout)
-            status, plan = parse(proc.stdout or "")
-        if plan is not None:
-            settle_plan(
-                plan, record, transcript=transcript, request=request, context=context,
-                candidates=candidates, mode=mode, intake=intake,
-            )
-    except subprocess.TimeoutExpired:
-        status = "timeout"
-    except Exception as exc:  # noqa: BLE001 - the plan file records the failure
-        status = "error:" + type(exc).__name__
-    record["status"] = status
-    record["elapsed_sec"] = round(time.monotonic() - started, 1)
-    record["finished_at"] = time.time()
-    try:
-        _write_json(plan_path(transcript), record)
-    finally:
-        prompt_path(transcript).unlink(missing_ok=True)
-        context_path(transcript).unlink(missing_ok=True)
-    return record
-
-
 def main(argv: list[str]) -> int:
-    if len(argv) >= 3 and argv[1] == "--run":
-        with contextlib.suppress(Exception):  # detached; nothing to report to
-            run(argv[2])
-        return 0
     with contextlib.suppress(Exception):  # never fail the prompt
         data = json.load(sys.stdin)
         parts = [_ledger_context(data), _waiting_context(data)]
         with contextlib.suppress(Exception):
-            started = start(data)
-            if started == "sync":
-                parts.append(_gate_context(data["transcript_path"]) or "")
-            elif started == "agent":
+            if start(data) == "agent":
                 from slack_cli_agent.guard.plan_agent import PLANNER_FIRST_LINE
 
                 parts.append(PLANNER_FIRST_LINE.strip())

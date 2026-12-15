@@ -1038,7 +1038,6 @@ class Application:
                 plan_intake_schema=self._settings.plan_intake_schema,
                 plan_output_check=self._settings.plan_output_check,
                 plan_steps=self._settings.plan_steps,
-                plan_agent=self._settings.plan_agent,
                 plan_skills_dir=self._profile.paths.skills,
                 mention_table=self._names.name_table,
                 slow_reporter=self._slow_reporter(),

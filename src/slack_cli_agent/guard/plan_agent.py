@@ -16,8 +16,6 @@ from typing import Any, NamedTuple
 
 PLAN_START_SCRIPT = Path(__file__).resolve().parent / "plan_start.py"
 
-#: Set by the pipeline on a turn whose planner runs as the "planner" subagent.
-PLAN_AGENT_ENV = "SCA_PLAN_AGENT"
 PLANNER_NAME = "planner"
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
@@ -125,19 +123,21 @@ def agent_prompt(
 
 
 def recorded_status(plan: Mapping[str, Any]) -> str:
-    """The plan file's status for the audit row. The planner call settles an agent-mode plan,
-    so one still pending when the turn ends means the main answered without it: "short"."""
+    """The plan file's status for the audit row. The planner call settles the plan, so one
+    still pending when the turn ends means the main answered without it: "short"."""
     status = str(plan.get("status") or "unknown")
-    return "short" if status == "pending" and plan.get("agent") else status
+    return "short" if status == "pending" else status
 
 
 def agent_mode(env: Mapping[str, str] | None = None) -> bool:
-    raw = (env if env is not None else os.environ).get(PLAN_AGENT_ENV, "")
-    return str(raw).strip() not in ("", "0")
+    """The plan flow is on (PLAN_GATE > 0) and the turn can delegate (AGENT_DELEGATION set)."""
+    ps = _plan_start()
+    source = env if env is not None else os.environ
+    return bool(ps.enabled(source) and ps.delegation_enabled(source))
 
 
 def planner_entry(env: Mapping[str, str]) -> dict[str, Any]:
-    """The --agents value of the planner for one turn; {} when agent mode is off.
+    """The --agents value of the planner for one turn; {} when agent mode does not apply.
     Parameters come from the turn's engine env the way plan_start reads its own."""
     if not agent_mode(env):
         return {}

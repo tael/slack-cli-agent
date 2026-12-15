@@ -29,7 +29,7 @@ NAME = "main_direct_guard"
 MARKER = "[메인 직접 호출]"
 
 AGENT_TOOLS = frozenset({"Agent", "Task"})
-NESTED_ENVS = ("SCA_PLAN_NESTED", "SCA_VERIFY_NESTED")
+NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 
 REASON = (
     MARKER + " 메인은 도구를 직접 부르지 않는다. 이 일을 맞는 작업자에게 Agent 로 맡긴다. "

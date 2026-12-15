@@ -266,23 +266,6 @@ class TestDispatchGuards:
         assert "additionalContext" not in out["hookSpecificOutput"]
         assert not pg.injected_path(transcript).exists()
 
-    def test_plan_standby_counts_once_per_process(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        transcript = _plan_turn(tmp_path, monkeypatch)
-        path = pg.plan_path(transcript)
-        path.write_text(json.dumps({"status": "pending", "started_at": time.time()}))
-        clock = [time.time()]
-
-        def sleep(sec: float) -> None:
-            clock[0] += sec
-
-        call = hookkit.Call({"transcript_path": transcript})
-        plan = {"status": "pending"}
-        pg._wait_plan(path, plan, sleep, lambda: clock[0], call)
-        waited = clock[0]
-        pg._wait_plan(path, plan, sleep, lambda: clock[0], call)
-        assert clock[0] == waited
-
-
 def _run(python: str, payload: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["/usr/bin/env", "-i", python, str(dispatch.HOOK_SCRIPT)],

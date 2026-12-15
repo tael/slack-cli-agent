@@ -1,8 +1,8 @@
 """PostToolUse and PostToolUseFailure hook for the planner subagent.
 
-Where the pipeline set SCA_PLAN_AGENT, the main session's
+On a turn with the plan flow on that can delegate, the main session's
 Agent(subagent_type="planner") result settles the request's plan: the reply
-text is parsed and post-processed the way plan_start.run does, written to
+text is parsed and post-processed with plan_start.settle_plan, written to
 ``<transcript>.plan.json`` (source "agent"), and the plan block goes to the
 main as additionalContext while the raw JSON in the tool output is replaced by
 a short line. A failed or unusable call still ends the pending state, so the
@@ -56,7 +56,7 @@ def _replaced_output(response: Any, text: str) -> dict[str, Any] | None:
 def _pending_transcript(data: dict[str, Any]) -> str | None:
     """The transcript path when this is the main session's planner call and
     its request's plan is pending, or skipped by an earlier lookup."""
-    if not plan_agent.agent_mode() or plan_gate.threshold_from_env() <= 0 or data.get("agent_id"):
+    if not plan_agent.agent_mode() or data.get("agent_id"):
         return None
     if not plan_agent.is_planner_call(str(data.get("tool_name") or ""), data.get("tool_input") or {}):
         return None

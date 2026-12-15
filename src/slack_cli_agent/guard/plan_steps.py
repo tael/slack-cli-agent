@@ -757,7 +757,7 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    if call.env.get("SCA_PLAN_NESTED") or call.env.get("SCA_VERIFY_NESTED"):
+    if call.env.get("SCA_VERIFY_NESTED"):
         return None
     reason, rule_id, match = gate_detail(call.data, call.env)
     return hookkit.GuardResult(deny=reason, rule_id=rule_id, match=match) if reason else None

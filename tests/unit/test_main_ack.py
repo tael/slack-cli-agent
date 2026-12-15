@@ -254,4 +254,5 @@ class TestPipelineWiring:
 
         pipeline, _, _ = self._pipeline(tmp_path, main_ack=main_ack, engine=engine)
         config = ChannelConfig(channel_id="C1", intake_ack=channel_on)
-        assert pipeline._main_ack_applies(TurnTier.OWNER, config) is expected
+        assert pipeline._main_ack_applies(TurnTier.OWNER, config, True) is expected
+        assert pipeline._main_ack_applies(TurnTier.OWNER, config, False) is False

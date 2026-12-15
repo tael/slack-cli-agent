@@ -38,9 +38,8 @@ class TestMainCallsOnlyAgents:
         assert _verdict("Bash", env={}) is None
         assert _verdict("Bash", env={"AGENT_DELEGATION": "0"}) is None
 
-    @pytest.mark.parametrize("nested", ["SCA_PLAN_NESTED", "SCA_VERIFY_NESTED"])
-    def test_off_in_nested_planner_and_verifier_sessions(self, nested: str) -> None:
-        assert _verdict("Bash", env={**DELEGATING, nested: "1"}) is None
+    def test_off_in_the_verifier_session(self) -> None:
+        assert _verdict("Bash", env={**DELEGATING, "SCA_VERIFY_NESTED": "1"}) is None
 
     def test_does_not_depend_on_plan_gate(self) -> None:
         assert _verdict("Bash", env={**DELEGATING, "PLAN_GATE": "0"}) is not None

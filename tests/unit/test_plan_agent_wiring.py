@@ -1,4 +1,4 @@
-"""Planner subagent wiring: switch, env, and the per-turn --agents entry."""
+"""Planner subagent wiring: env, and the per-turn --agents entry."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from slack_cli_agent.guard import plan_start as ps
 
 
 def _env(**extra: str) -> dict[str, str]:
-    return {"PLAN_GATE": "3", "AGENT_DELEGATION": "lookup,analyst", pa.PLAN_AGENT_ENV: "1", **extra}
+    return {"PLAN_GATE": "3", "AGENT_DELEGATION": "lookup,analyst", **extra}
 
 
 def _cmd(tmp_path: Path, tools: ToolSelection, env: dict[str, str]) -> list[str]:
@@ -28,48 +28,40 @@ def _cmd(tmp_path: Path, tools: ToolSelection, env: dict[str, str]) -> list[str]
     return engine.build_command(request)
 
 
-class TestSettingAndAllowlist:
-    def test_default_off_and_allowlisted(self) -> None:
-        assert RuntimeSettings().plan_agent is False
-        assert pa.PLAN_AGENT_ENV in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
+class TestRemovedSwitch:
+    def test_no_setting_and_no_allowlisted_variable(self) -> None:
+        assert not hasattr(RuntimeSettings(), "plan_agent")
+        assert "SCA_PLAN_AGENT" not in ClaudeEnvironmentPolicy.ADDITIONAL_ALLOWED_VARS
 
 
 class TestPipelineEnv:
-    def _pipeline(self, tmp_path: Path, agent: bool, delegates: bool) -> Any:
+    def _pipeline(self, tmp_path: Path, delegates: bool) -> Any:
         from test_pipeline import build_pipeline, ok_response
 
         pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline._plan_gate_responses = 3
-        pipeline._plan_agent = agent
         pipeline._can_delegate = lambda tools: delegates
         return pipeline
 
-    @pytest.mark.parametrize(
-        ("agent", "delegates", "expected"),
-        [(True, True, True), (False, True, False), (True, False, False)],
-    )
-    def test_set_only_when_switch_on_and_turn_delegates(
-        self, tmp_path: Path, agent: bool, delegates: bool, expected: bool,
-    ) -> None:
-        pipeline = self._pipeline(tmp_path, agent, delegates)
-        env = pipeline._plan_gate_env("owner", None, OWNER_TOOLS)
-        assert (env.get(pa.PLAN_AGENT_ENV) == "1") is expected
-        assert env["PLAN_GATE"] == "3"
+    @pytest.mark.parametrize("delegates", [True, False])
+    def test_the_plan_flow_is_set_only_when_the_turn_delegates(self, tmp_path: Path, delegates: bool) -> None:
+        env = self._pipeline(tmp_path, delegates)._plan_gate_env("owner", None, OWNER_TOOLS)
+        assert (env.get("PLAN_GATE") == "3") is delegates
+        assert (not env) is (not delegates)
 
     def test_not_set_when_plan_gate_is_off(self, tmp_path: Path) -> None:
-        pipeline = self._pipeline(tmp_path, True, True)
+        pipeline = self._pipeline(tmp_path, True)
         pipeline._plan_gate_responses = 0
         assert pipeline._plan_gate_env("owner", None, OWNER_TOOLS) == {}
 
     def test_not_set_without_a_tool_list(self, tmp_path: Path) -> None:
-        pipeline = self._pipeline(tmp_path, True, True)
-        assert pa.PLAN_AGENT_ENV not in pipeline._plan_gate_env("owner", None)
+        assert self._pipeline(tmp_path, True)._plan_gate_env("owner", None) == {}
 
 
 class TestAgentsArgument:
-    def test_planner_entry_only_with_env_on(self, tmp_path: Path) -> None:
+    def test_planner_entry_only_when_the_plan_flow_is_on(self, tmp_path: Path) -> None:
         on = _agents_arg(_cmd(tmp_path, OWNER_TOOLS, _env()))
-        off = _agents_arg(_cmd(tmp_path, OWNER_TOOLS, {"PLAN_GATE": "3"}))
+        off = _agents_arg(_cmd(tmp_path, OWNER_TOOLS, {"AGENT_DELEGATION": "lookup,analyst"}))
         assert on is not None and off is not None
         planner = on["planner"]
         assert planner["model"] == "haiku" and planner["tools"] == []

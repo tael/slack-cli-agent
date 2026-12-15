@@ -417,10 +417,11 @@ class TestWiring:
         (True, "bogus", None), (False, "block", None),
     ])
     def test_environment_loads_only_record_block_when_with_intake(self, tmp_path, intake, value, expected):
+        from planner_reply import plan_env
         from test_pipeline import build_pipeline, ok_response
 
         pipeline, _ = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline._plan_gate_responses = 3
         pipeline._plan_intake = intake
         pipeline._plan_output_check = value
-        assert pipeline._plan_gate_env("owner", None).get(fr.PLAN_OUTPUT_CHECK_ENV) == expected
+        assert plan_env(pipeline).get(fr.PLAN_OUTPUT_CHECK_ENV) == expected

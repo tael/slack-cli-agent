@@ -1,9 +1,8 @@
 """PreToolUse hook: inject the engine's plan once, never deny.
 
-guard/plan_start (UserPromptSubmit) starts a tool-less planner call when a
-request arrives and writes ``<transcript>.plan.json``. On the first tool call
-after that plan is ready this hook adds it as ``additionalContext``, once per
-request. Short plans and failed plans inject nothing, except with
+The planner subagent's result (guard/posttool/plan_agent_result) settles
+``<transcript>.plan.json``. On the first tool call after that plan is ready
+this hook adds it as ``additionalContext``, once per request. Short plans and failed plans inject nothing, except with
 SCA_PLAN_INTAKE_INJECT a short plan carrying checks or expected_output.
 
 On only where the engine set PLAN_GATE (core/pipeline._plan_gate_env, the
@@ -28,10 +27,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_gate"
@@ -65,16 +64,6 @@ INJECT_TAIL_DELEGATION = (
     "다섯 항목으로 맡긴다\n"
 )
 FORCE_PARALLEL_ENV = "SCA_PLAN_FORCE_PARALLEL"
-#: How long the first tool call of a delegating turn waits for a pending
-#: plan. The main otherwise starts its own lookups before the plan arrives
-#: (planner p50 12.4s, p90 18.7s over 143 turns) and never hands
-#: those branches to workers. Below the guard dispatcher timeout
-#: (engine/guard_hooks.py GUARD_DISPATCH_TIMEOUT_SEC).
-PLAN_WAIT_SEC = 25.0
-PLAN_WAIT_STEP_SEC = 0.5
-#: Call.shared key: guards of one hook process share one wait, so the
-#: dispatcher does not wait PLAN_WAIT_SEC once per guard.
-PLAN_WAIT_UNTIL = "plan_wait_until"
 #: One branch has nothing to run beside it.
 FORCE_PARALLEL_MIN = 2
 #: Written as the calls to make, not as advice.
@@ -454,29 +443,7 @@ def _read_plan(path: Path, now: float) -> dict[str, Any] | None:
     return plan
 
 
-def _wait_plan(
-    path: Path, plan: dict[str, Any], sleep: Any, clock: Any, call: hookkit.Call | None = None,
-) -> dict[str, Any]:
-    """Polls a pending plan until it settles or PLAN_WAIT_SEC passes, counted
-    from the first wait of this hook process when ``call`` is given."""
-    if call is None:
-        deadline = clock() + PLAN_WAIT_SEC
-    else:
-        deadline = call.shared.setdefault(PLAN_WAIT_UNTIL, clock() + PLAN_WAIT_SEC)
-        call.forget_records()
-    while plan.get("status") == "pending" and clock() < deadline:
-        sleep(PLAN_WAIT_STEP_SEC)
-        fresh = _read_plan(path, clock())
-        if fresh is None:
-            break
-        plan = fresh
-    return plan
-
-
-def decide(
-    data: dict[str, Any], now: float | None = None,
-    sleep: Any = time.sleep, clock: Any = time.time, call: hookkit.Call | None = None,
-) -> tuple[str, str]:
+def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
     """(verdict, context). Only verdict ``inject`` carries context."""
     if threshold_from_env() <= 0:
         return "off", ""
@@ -492,9 +459,6 @@ def decide(
     if plan is None:
         return "no_plan", ""
     delegation = delegation_from_env()
-    waits = delegation and not plan_agent.agent_mode() and not injected_path(transcript).exists()
-    if plan.get("status") == "pending" and waits:
-        plan = _wait_plan(path, plan, sleep, clock, call)
     status = plan.get("status")
     if status == "pending":
         return "pending", ""
@@ -546,7 +510,7 @@ def _claim_flag(transcript: str, kind: str) -> bool:
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
-    verdict, context = decide(call.data, call=call)
+    verdict, context = decide(call.data)
     return hookkit.GuardResult(context=context) if verdict == "inject" else None
 
 

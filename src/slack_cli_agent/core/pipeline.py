@@ -56,7 +56,7 @@ from ..guard.mentions import (
     RecipientResolver,
 )
 from ..guard.pipeline import GuardPipeline
-from ..guard.plan_agent import PLAN_AGENT_ENV, recorded_status
+from ..guard.plan_agent import recorded_status
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -299,13 +299,12 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         plan_workflows: Mapping[str, str] | None = None,
         # True asks the planner for intake fields too (SCA_PLAN_INTAKE, record only).
         plan_intake: bool = False,
-        # "separate" or "combined" refines the request before planning (SCA_PLAN_REFINE).
+        # "combined" has the planner refine the request first (SCA_PLAN_REFINE).
         plan_refine: str = "",
         plan_intake_inject: bool = False,
         plan_intake_check: bool = False,
         # True asks the planner for ordered steps and writes the step ledger (SCA_PLAN_STEPS).
         plan_steps: bool = False,
-        plan_agent: bool = False,
         # Where the bot's skills live; scanned per turn for SCA_PLAN_SKILLS.
         plan_skills_dir: Path | None = None,
         plan_intake_schema: int = 1,
@@ -472,7 +471,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._plan_refine = plan_refine
         self._plan_intake_inject = plan_intake_inject
         self._plan_steps = plan_steps
-        self._plan_agent = plan_agent
         self._plan_skills_dir = plan_skills_dir
         self._plan_intake_check = plan_intake_check
         self._plan_intake_schema = plan_intake_schema
@@ -854,6 +852,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # would read as the request having finished.
         turn.ack = self._intake_ack_watcher(
             ctx, turn.config, turn.tier, start=turn.start, sources=self._turn_plan_sources(turn.tools),
+            delegation=turn.delegation,
             post=lambda text: self._publisher.post_receipt(
                 ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat,
             ),
@@ -1588,8 +1587,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             turn_acting_tools=reach[1],
             delegation=delegation,
             workers=self._worker_names() if delegation else (),
-            plan_agent=self._plan_agent and self._plan_gate_responses > 0 and delegation,
-            main_ack=self._main_ack_applies(tier, config),
+            plan_agent=delegation and self._plan_flow_on(tier, config),
+            main_ack=self._main_ack_applies(tier, config, delegation),
             request_header=request_header,
             request_excerpts=excerpts,
         )
@@ -1669,17 +1668,18 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             return {VERIFY_MAX_BLOCKS_ENV: "1"}
         return {}
 
+    def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
+        """PLAN_GATE is positive and FlowSection applies (same flow_applies)."""
+        chat = config is not None and (config.chat == "active" or config.mode == "chat")
+        return self._plan_gate_responses > 0 and flow_applies(tier, chat=chat)
+
     def _plan_gate_env(
         self, tier: str, config: ChannelConfig | None, tools: ToolSelection | None = None,
     ) -> dict[str, str]:
-        """PLAN_GATE for guard/plan_start and guard/pretool/plan_gate, only on a turn FlowSection applies to
-        (same flow_applies), so no plan is injected where the prompt never mentions one. Absent means off."""
-        chat = config is not None and (config.chat == "active" or config.mode == "chat")
-        if self._plan_gate_responses <= 0 or not flow_applies(tier, chat=chat):
+        """PLAN_GATE and the planner's parameters; {} (no plan) on a turn that cannot delegate."""
+        if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
             return {}
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
-        if self._plan_agent and tools is not None and self._can_delegate(tools):
-            env[PLAN_AGENT_ENV] = "1"
         skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
         # Installed skills are sources too; without them the planner names systems it cannot reach.
         sources = self._plan_sources(tools, skills)
@@ -1704,7 +1704,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             )
         if sources and (self._plan_intake or self._plan_steps):
             env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
-        if skills and tools is not None and self._can_delegate(tools):
+        if skills:
             env[PLAN_SKILL_NAMES_ENV] = json.dumps([s["name"] for s in skills], ensure_ascii=False)
         return env
 

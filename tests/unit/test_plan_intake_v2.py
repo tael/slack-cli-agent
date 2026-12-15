@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from planner_reply import plan_env, settle
 from test_pipeline import build_pipeline, make_ctx, ok_response
 from test_plan_intake import BRANCH_PLAN, INTAKE, SHORT_PLAN
 
@@ -220,14 +220,11 @@ class TestPlanStartV2:
         ps.check_intake(plan, True, 2)
         assert not [k for k in ("assumed", "missing", "expected_output", "checks") if k in plan]
 
-    def test_run_records_the_correction(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_settle_records_the_correction(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
         monkeypatch.setenv(ps.INTAKE_SCHEMA_ENV, "2")
-        transcript = str(tmp_path / "s.jsonl")
-        ps.prompt_path(transcript).write_text("요청", encoding="utf-8")
         plan = {**BRANCH_PLAN, **V2, "ask": "되묻기"}
-        out = json.dumps({"is_error": False, "structured_output": plan, "total_cost_usd": 0.001})
-        record = ps.run(transcript, caller=lambda *_: subprocess.CompletedProcess([], 0, out, ""))
+        record = settle(monkeypatch, str(tmp_path / "s.jsonl"), plan)
         assert record["status"] == "ok" and record["ask"] == "" and record["intake_fixed"] == ["ask"]
         assert record["inputs"] == V2["inputs"]
 
@@ -245,10 +242,10 @@ class TestPipelineV2:
     def test_environment_loads_only_when_schema_is_2(self, tmp_path: Path) -> None:
         for schema, expected in [(2, "2"), (1, None)]:
             pipeline, _ = self._pipeline(tmp_path, None, schema)
-            assert pipeline._plan_gate_env("owner", None).get(ps.INTAKE_SCHEMA_ENV) == expected
+            assert plan_env(pipeline).get(ps.INTAKE_SCHEMA_ENV) == expected
         pipeline, _ = self._pipeline(tmp_path, None, 2)
         pipeline._plan_intake = False
-        assert ps.INTAKE_SCHEMA_ENV not in pipeline._plan_gate_env("owner", None)
+        assert ps.INTAKE_SCHEMA_ENV not in plan_env(pipeline)
 
     def test_audit_key_remains_in_v2_too(self, tmp_path: Path) -> None:
         inputs = [*V2["inputs"], {"name": "수신자", "value": "", "kind": "ask", "reason": "x"}]

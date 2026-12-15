@@ -28,8 +28,8 @@ from pathlib import Path
 #: profile says nothing is unaffected.
 OFF_ENV = "SCA_PENDING_LEDGER"
 
-#: plan_start.PLAN_NESTED_ENV and VERIFY_NESTED_ENV: a nested claude call's prompt gets no ledger.
-NESTED_ENVS = ("SCA_PLAN_NESTED", "SCA_VERIFY_NESTED")
+#: finish_review.VERIFY_NESTED_ENV: the nested verify claude call's prompt gets no ledger.
+NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 
 TTL_SEC = 24 * 3600

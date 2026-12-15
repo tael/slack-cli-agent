@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from planner_reply import plan_env, settle
 from test_application import FakeSlackClient, write_profile
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
@@ -39,20 +39,9 @@ CLASSIFIED = {**BRANCH_PLAN, "workflow": "web-lookup", "workflow_confidence": "h
               "workflow_reason": "날씨 조회"}
 
 
-def _cli(plan: dict[str, Any]) -> subprocess.CompletedProcess[str]:
-    out = json.dumps({"is_error": False, "structured_output": plan, "total_cost_usd": 0.001})
-    return subprocess.CompletedProcess([], 0, out, "")
-
-
 @pytest.fixture
 def with_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(ps.WORKFLOWS_ENV, json.dumps(CANDIDATES, ensure_ascii=False))
-
-
-def _prepare(tmp_path: Path, request: str = "요청") -> str:
-    transcript = str(tmp_path / "s.jsonl")
-    ps.prompt_path(transcript).write_text(request, encoding="utf-8")
-    return transcript
 
 
 class TestSchemaAndPrompt:
@@ -86,77 +75,45 @@ class TestSchemaAndPrompt:
         assert ps.workflow_candidates({ps.WORKFLOWS_ENV: json.dumps({"a": " 한  줄 ", "b": 3})}) == {"a": "한 줄"}
 
 
-class TestRun:
-    def test_classification_is_left_in_plan_file(self, tmp_path: Path, with_candidates: None) -> None:
-        transcript = _prepare(tmp_path)
-        record = ps.run(transcript, caller=lambda *_: _cli(CLASSIFIED))
-        saved = json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
-        assert record["status"] == saved["status"] == "ok"
+class TestSettle:
+    def test_classification_is_left_in_plan_file(
+        self, tmp_path: Path, with_candidates: None, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        saved = settle(monkeypatch, str(tmp_path / "s.jsonl"), CLASSIFIED)
+        assert saved["status"] == "ok"
         assert saved["workflow"] == "web-lookup"
         assert saved["workflow_confidence"] == "high"
         assert saved["workflow_reason"] == "날씨 조회"
         assert "workflow_error" not in saved
 
-    def test_discards_values_outside_candidates_and_records_reason(self, tmp_path: Path, with_candidates: None) -> None:
-        transcript = _prepare(tmp_path)
-        bad = {**CLASSIFIED, "workflow": "없는-것"}
-        saved = ps.run(transcript, caller=lambda *_: _cli(bad))
+    def test_discards_values_outside_candidates_and_records_reason(
+        self, tmp_path: Path, with_candidates: None, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        saved = settle(monkeypatch, str(tmp_path / "s.jsonl"), {**CLASSIFIED, "workflow": "없는-것"})
         assert saved["status"] == "ok" and saved["workflow_error"] == "invalid"
         assert "workflow" not in saved and "workflow_confidence" not in saved
 
-    def test_discards_confidence_value_out_of_range(self, tmp_path: Path, with_candidates: None) -> None:
-        saved = ps.run(_prepare(tmp_path), caller=lambda *_: _cli({**CLASSIFIED, "workflow_confidence": "확실"}))
+    def test_discards_confidence_value_out_of_range(
+        self, tmp_path: Path, with_candidates: None, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        saved = settle(
+            monkeypatch, str(tmp_path / "s.jsonl"), {**CLASSIFIED, "workflow_confidence": "확실"},
+        )
         assert saved["workflow_error"] == "invalid" and "workflow" not in saved
 
-    def test_does_not_record_model_classification_when_there_are_no_candidates(self, tmp_path: Path) -> None:
-        saved = ps.run(_prepare(tmp_path), caller=lambda *_: _cli(CLASSIFIED))
+    def test_does_not_record_model_classification_when_there_are_no_candidates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv(ps.WORKFLOWS_ENV, raising=False)
+        saved = settle(monkeypatch, str(tmp_path / "s.jsonl"), CLASSIFIED)
         assert saved["status"] == "ok"
         assert not {"workflow", "workflow_confidence", "workflow_reason", "workflow_error"} & set(saved)
 
     def test_missing_classification_stays_not_classified_with_candidates(
-        self, tmp_path: Path, with_candidates: None
+        self, tmp_path: Path, with_candidates: None, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        saved = ps.run(_prepare(tmp_path), caller=lambda *_: _cli(BRANCH_PLAN))
+        saved = settle(monkeypatch, str(tmp_path / "s.jsonl"), BRANCH_PLAN)
         assert saved["workflow_error"] == "invalid" and "workflow" not in saved
-
-    def test_cause_analysis_rerequest_judged_by_request_body_alone_and_reattaches_context(
-        self, tmp_path: Path, with_candidates: None,
-    ) -> None:
-        transcript = _prepare(tmp_path, "5why 해줘")
-        ps.context_path(transcript).write_text("사용자: 앞 질문", encoding="utf-8")
-        seen: list[str] = []
-
-        def caller(prompt: str, *_: Any) -> Any:
-            seen.append(prompt)
-            return _cli({"type": "short", "branches": [], **{k: CLASSIFIED[k] for k in ps.WORKFLOW_FIELDS}}
-                        if len(seen) == 1 else CLASSIFIED)
-
-        saved = ps.run(transcript, caller=caller)
-        assert saved["rca_retry"] is True and len(seen) == 2
-        assert all("[직전 대화" in p and "사용자: 앞 질문" in p for p in seen)
-        assert seen[1].endswith(ps.RCA_RETRY_NOTE)
-
-    def test_the_context_file_enters_the_plan_input_only_when_there_are_candidates_and_is_erased_when_done(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        transcript = _prepare(tmp_path, "그래서?")
-        ps.context_path(transcript).write_text("봇: 앞 답", encoding="utf-8")
-        seen: list[str] = []
-
-        def caller(prompt: str, *_: Any) -> Any:
-            seen.append(prompt)
-            return _cli(BRANCH_PLAN)
-
-        ps.run(transcript, caller=caller)
-        assert seen == ["그래서?"]
-        assert not ps.context_path(transcript).exists()
-
-        transcript = _prepare(tmp_path, "그래서?")
-        ps.context_path(transcript).write_text("봇: 앞 답", encoding="utf-8")
-        monkeypatch.setenv(ps.WORKFLOWS_ENV, json.dumps(CANDIDATES))
-        ps.run(transcript, caller=caller)
-        assert seen[1] == "그래서?\n\n[직전 대화 : 참고용이며 요청이 아니다]\n봇: 앞 답\n"
-        assert not ps.context_path(transcript).exists()
 
 
 def _line(role: str, content: Any, **extra: Any) -> str:
@@ -228,12 +185,11 @@ class TestStart:
 
     def _run(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, candidates: bool) -> str:
         monkeypatch.setenv("PLAN_GATE", "3")
-        monkeypatch.delenv(ps.PLAN_NESTED_ENV, raising=False)
         if candidates:
             monkeypatch.setenv(ps.WORKFLOWS_ENV, json.dumps(CANDIDATES))
         (tmp_path / "s.jsonl").write_text(
             _line("assistant", [{"type": "text", "text": "앞 답"}]) + "\n", encoding="utf-8")
-        assert ps.start(self._data(tmp_path), spawn=lambda *a, **k: None) == "started"
+        assert ps.start(self._data(tmp_path)) == "agent"
         return str(tmp_path / "s.jsonl")
 
     def test_writes_context_file_when_there_are_candidates(
@@ -302,7 +258,7 @@ class TestAuditFields:
         assert rec["plan_status"] == "ok"
         assert asked and asked[0][1]
 
-    @pytest.mark.parametrize("status", ["pending", "timeout", "error:cli", "bad_output"])
+    @pytest.mark.parametrize("status", ["timeout", "error:cli", "bad_output"])
     def test_unfinished_or_failed_plan_leaves_only_status(self, tmp_path: Path, status: str) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, {"status": status, "started_at": 9e9})
         pipeline.handle(make_ctx())
@@ -310,8 +266,8 @@ class TestAuditFields:
         assert rec["plan_status"] == status
         assert "plan_workflow_id" not in rec
 
-    def test_agent_mode_plan_still_pending_is_recorded_as_short(self, tmp_path: Path) -> None:
-        pipeline, deps, _ = _pipeline(tmp_path, {"status": "pending", "started_at": 9e9, "agent": True})
+    def test_plan_still_pending_is_recorded_as_short(self, tmp_path: Path) -> None:
+        pipeline, deps, _ = _pipeline(tmp_path, {"status": "pending", "started_at": 9e9})
         pipeline.handle(make_ctx())
         assert deps["audit"].records[0]["plan_status"] == "short"
 
@@ -369,19 +325,19 @@ class TestPipelineEnv:
     def test_carries_them_in_the_environment_as_json_when_there_are_candidates(self, tmp_path: Path) -> None:
         pipeline, _, _ = _pipeline(tmp_path, None)
         pipeline._plan_gate_responses = 3
-        env = pipeline._plan_gate_env("owner", None)
+        env = plan_env(pipeline)
         assert json.loads(env[ps.WORKFLOWS_ENV]) == CANDIDATES
         assert env["PLAN_GATE"] == "3"
 
     def test_does_not_load_on_turn_with_plan_flow_off(self, tmp_path: Path) -> None:
         pipeline, _, _ = _pipeline(tmp_path, None)
         pipeline._plan_gate_responses = 0
-        assert pipeline._plan_gate_env("owner", None) == {}
+        assert plan_env(pipeline) == {}
 
     def test_carries_only_plan_gate_when_there_are_no_candidates(self, tmp_path: Path) -> None:
         pipeline, _, _ = _pipeline(tmp_path, None, candidates={})
         pipeline._plan_gate_responses = 3
-        assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3"}
+        assert ps.WORKFLOWS_ENV not in plan_env(pipeline) and plan_env(pipeline)["PLAN_GATE"] == "3"
 
     def test_is_in_engine_environment_allowlist(self) -> None:
         from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
@@ -401,7 +357,7 @@ class TestRegistryCandidates:
 #: Change it deliberately when a change edits the instructions.
 GOLDEN = {
     "owner-chat": "2ba29fb65c8fde667498b1f61e47cb3c9a3b2d8f71222f8ab1059ca124840c29",
-    "owner-work": "bc60e19dd0b81320fa97bb76223e891f9ff57e73f493152f12d5b40ad99ce112",
+    "owner-work": "209d0192dbaa3f8c94e2f8962beb63c505e10aa0c9803cb448af91f80b4c66f2",
     "read-work": "63c3bb5fd034af38f3c517d26ed77a2a09a5979c91b03e40421dde83fa98e57d",
 }
 

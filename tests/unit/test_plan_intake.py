@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from planner_reply import plan_env, settle
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -40,15 +40,8 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _cli(plan: dict[str, Any]) -> subprocess.CompletedProcess[str]:
-    out = json.dumps({"is_error": False, "structured_output": plan, "total_cost_usd": 0.001})
-    return subprocess.CompletedProcess([], 0, out, "")
-
-
-def _run(tmp_path: Path, plan: dict[str, Any]) -> dict[str, Any]:
-    transcript = str(tmp_path / "s.jsonl")
-    ps.prompt_path(transcript).write_text("요청", encoding="utf-8")
-    return ps.run(transcript, caller=lambda *_: _cli(plan))
+def _run(tmp_path: Path, plan: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    return settle(monkeypatch, str(tmp_path / "s.jsonl"), plan)
 
 
 class TestNoExternalSystemNames:
@@ -78,33 +71,29 @@ class TestPlanSourcesEnv:
         pipeline._plan_intake = True
         pipeline._plan_gate_responses = 3
         pipeline._plan_skills_dir = skills_dir
-        return pipeline, ToolSelection.allow(["Read", "vault"])
+        return pipeline, ToolSelection.allow(["Agent", "Read", "vault"])
 
     def test_skill_name_is_loaded_after_tool_name_without_duplicates(self, tmp_path: Path) -> None:
         for name in ("vault", "browser"):
             (tmp_path / "skills" / name).mkdir(parents=True)
             (tmp_path / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
         pipeline, tools = self._pipeline(tmp_path, tmp_path / "skills")
-        env = pipeline._plan_gate_env("owner", None, tools)
-        assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault", "browser"]
+        env = plan_env(pipeline, tools=tools)
+        assert json.loads(env[ps.SOURCES_ENV]) == ["Agent", "Read", "vault", "browser"]
 
-    @pytest.mark.parametrize("delegates", [True, False])
-    def test_skill_names_reach_the_hooks_on_a_delegating_turn_without_steps(
-        self, tmp_path: Path, delegates: bool,
-    ) -> None:
+    def test_skill_names_reach_the_hooks_without_steps(self, tmp_path: Path) -> None:
         from slack_cli_agent.guard.pretool import plan_gate
 
         (tmp_path / "skills" / "google-calendar").mkdir(parents=True)
         (tmp_path / "skills" / "google-calendar" / "SKILL.md").write_text("---\nname: google-calendar\n---\n")
         pipeline, tools = self._pipeline(tmp_path, tmp_path / "skills")
-        pipeline._can_delegate = lambda _tools: delegates
-        env = pipeline._plan_gate_env("owner", None, tools)
-        assert (plan_gate.skill_names(env) == {"google-calendar"}) is delegates
+        env = plan_env(pipeline, tools=tools)
+        assert plan_gate.skill_names(env) == {"google-calendar"}
 
     def test_only_tool_names_are_loaded_when_skill_directory_missing(self, tmp_path: Path) -> None:
         pipeline, tools = self._pipeline(tmp_path, None)
-        env = pipeline._plan_gate_env("owner", None, tools)
-        assert json.loads(env[ps.SOURCES_ENV]) == ["Read", "vault"]
+        env = plan_env(pipeline, tools=tools)
+        assert json.loads(env[ps.SOURCES_ENV]) == ["Agent", "Read", "vault"]
 
 
 class TestSwitchOffIsUnchanged:
@@ -148,7 +137,7 @@ class TestSwitchOn:
 class TestRun:
     def test_normal_fields_remain_in_the_plan_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
-        record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE})
+        record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE}, monkeypatch)
         assert record["status"] == "ok"
         assert {key: record[key] for key in ps.INTAKE_FIELDS} == INTAKE
         assert "intake_dropped" not in record
@@ -161,14 +150,17 @@ class TestRun:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad: dict[str, Any],
     ) -> None:
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
-        record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE, **bad})
+        record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE, **bad}, monkeypatch)
         key = next(iter(bad))
         assert record["status"] == "ok" and record["type"] == "branch" and len(record["branches"]) == 2
         assert key not in record and record["intake_dropped"] == [key]
         assert all(other in record for other in ps.INTAKE_FIELDS if other != key)
 
-    def test_when_off_fields_emitted_by_the_model_are_not_recorded_either(self, tmp_path: Path) -> None:
-        record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE})
+    def test_when_off_fields_emitted_by_the_model_are_not_recorded_either(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv(ps.INTAKE_ENV, raising=False)
+        record = _run(tmp_path, {**BRANCH_PLAN, **INTAKE}, monkeypatch)
         assert record["status"] == "ok"
         assert not [key for key in ps.INTAKE_FIELDS if key in record]
         assert "intake_dropped" not in record
@@ -193,12 +185,14 @@ class TestPipeline:
     def test_loads_1_into_the_environment(self, tmp_path: Path) -> None:
         pipeline, _ = self._pipeline(tmp_path, None)
         pipeline._plan_gate_responses = 3
-        assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3", ps.INTAKE_ENV: "1"}
+        env = plan_env(pipeline)
+        assert (env["PLAN_GATE"], env[ps.INTAKE_ENV]) == ("3", "1")
 
     def test_when_off_it_is_not_loaded_into_the_environment(self, tmp_path: Path) -> None:
         pipeline, _ = self._pipeline(tmp_path, None, intake=False)
         pipeline._plan_gate_responses = 3
-        assert pipeline._plan_gate_env("owner", None) == {"PLAN_GATE": "3"}
+        env = plan_env(pipeline)
+        assert env["PLAN_GATE"] == "3" and ps.INTAKE_ENV not in env
 
     def test_remains_in_the_row_even_without_a_workflow_candidate(self, tmp_path: Path) -> None:
         pipeline, deps = self._pipeline(tmp_path, {**SHORT_PLAN, **INTAKE})

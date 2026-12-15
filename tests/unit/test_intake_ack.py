@@ -200,7 +200,7 @@ class TestIntakeAck:
 class TestPipeline:
     def _pipeline(self, tmp_path: Path, *, on: bool, channel: ChannelConfig | None = None,
                   engine_delay: float = 0.3, plan: dict[str, Any] | None = None,
-                  after: float = 0.05) -> Any:
+                  after: float = 0.05, delegates: bool = True) -> Any:
         pipeline, deps = build_pipeline(
             responses=[ok_response()], tmp_path=tmp_path,
             channels={"C1": channel} if channel else None,
@@ -215,6 +215,7 @@ class TestPipeline:
             return plan_file
 
         pipeline._plan_gate_responses = 3
+        pipeline._can_delegate = lambda _tools: delegates
         pipeline._plan_intake = True
         pipeline._intake_ack = on
         pipeline._intake_ack_after_sec = after
@@ -226,7 +227,7 @@ class TestPipeline:
 
         # A fixed sleep is not enough: on a slow CI runner the ack thread misses it and the
         # answer goes out first, so the engine waits for the ack instead.
-        wait_ack = on and plan is not None and after < engine_delay
+        wait_ack = on and delegates and plan is not None and after < engine_delay
 
         def slow(engine: Any, request: Any) -> Any:
             if wait_ack:
@@ -261,6 +262,12 @@ class TestPipeline:
         rec = deps["audit"].records[0]
         assert rec["ack_posted"] is True and rec["ack_latency_sec"] >= 0.05 and "ack_skip_reason" not in rec
         assert calls[0][2] == tmp_path.resolve()
+
+    def test_a_turn_that_cannot_delegate_has_no_plan_and_so_no_ack(self, tmp_path: Path) -> None:
+        pipeline, deps, calls, _ = self._pipeline(tmp_path, on=True, plan=_plan(), delegates=False)
+        pipeline.handle(make_ctx(user="UOWNER"))
+        assert len(deps["publisher"].posted) == 1 and calls == []
+        assert not [key for key in deps["audit"].records[0] if key.startswith("ack_")]
 
     def test_fallback_engine_finds_the_plan_by_the_engine_name_to_run_this_turn(self, tmp_path: Path) -> None:
         pipeline, _, calls, _ = self._pipeline(tmp_path, on=True, plan=_plan())

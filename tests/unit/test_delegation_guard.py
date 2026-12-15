@@ -189,20 +189,6 @@ class TestHook:
         monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
         assert _run(monkeypatch, capsys, self._data(transcript, agent_id="w1")) == ""
 
-    def test_a_plan_on_standby_waits_until_it_is_decided(self, monkeypatch: Any, transcript: Path) -> None:
-        monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
-        monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
-        path = pg.plan_path(str(transcript))
-        path.write_text(json.dumps({**_plan(), "status": "pending", "started_at": time.time()}))
-        clock = [time.time()]
-
-        def sleep(sec: float) -> None:
-            clock[0] += sec
-            path.write_text(json.dumps(_plan()))
-
-        verdict, _ = dg.decide(self._data(transcript), sleep=sleep, clock=lambda: clock[0])
-        assert verdict == "deny_first"
-
     def test_engine_guard_is_in_dispatcher(self) -> None:
         from slack_cli_agent.guard.pretool import dispatch
 

@@ -35,7 +35,6 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PLAN_GATE", "3")
     monkeypatch.setenv("AGENT_DELEGATION", "lookup,analyst")
-    monkeypatch.setenv(pa.PLAN_AGENT_ENV, "1")
     monkeypatch.setenv(ps.INTAKE_ENV, "1")
     monkeypatch.setenv(ps.INTAKE_SCHEMA_ENV, "2")
 
@@ -82,13 +81,10 @@ def _post(transcript: str, text: str, prompt: str | None = None, **extra: Any) -
 
 
 class TestStart:
-    def test_agent_mode_writes_inputs_and_does_not_spawn(self, transcript: str) -> None:
-        def spawn(*args: Any, **kwargs: Any) -> None:
-            raise AssertionError("nested planner must not start")
-
+    def test_start_writes_inputs_and_a_pending_plan(self, transcript: str) -> None:
         data = {"transcript_path": transcript, "prompt": REQUEST}
-        assert ps.start(data, spawn=spawn) == "agent"
-        assert _record(transcript)["status"] == "pending" and _record(transcript)["agent"] is True
+        assert ps.start(data) == "agent"
+        assert _record(transcript)["status"] == "pending" and "agent" not in _record(transcript)
         assert pa.recorded_status(_record(transcript)) == "short"
         assert ps.prompt_path(transcript).read_text(encoding="utf-8") == REQUEST
 
@@ -99,14 +95,7 @@ class TestStart:
         assert ps.start(data) == "notification"
         assert _record(transcript)["status"] == "ok" and ps.prompt_path(transcript).read_text() == REQUEST
 
-    def test_off_still_spawns(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
-        spawned: list[Any] = []
-        data = {"transcript_path": transcript, "prompt": REQUEST}
-        assert ps.start(data, spawn=lambda *a, **k: spawned.append(a)) == "started"
-        assert spawned
-
-    def test_agent_mode_puts_the_planner_line_next_to_the_request(
+    def test_the_planner_line_goes_next_to_the_request(
         self, transcript: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
     ) -> None:
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"transcript_path": transcript, "prompt": REQUEST})))
@@ -114,17 +103,25 @@ class TestStart:
         out = json.loads(capsys.readouterr().out)
         assert pa.PLANNER_FIRST_LINE.strip() in out["hookSpecificOutput"]["additionalContext"]
 
-    def test_off_does_not_add_the_planner_line(
-        self, transcript: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
-        monkeypatch.setattr(ps.subprocess, "Popen", lambda *a, **k: None)
-        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"transcript_path": transcript, "prompt": REQUEST})))
-        ps.main(["plan_start.py"])
-        assert pa.PLANNER_FIRST_LINE.strip() not in capsys.readouterr().out
+    def test_a_still_pending_plan_reads_as_short_whatever_the_file_holds(self) -> None:
+        assert pa.recorded_status({"status": "pending"}) == "short"
+        assert pa.recorded_status({"status": "ok"}) == "ok"
+        assert pa.recorded_status({}) == "unknown"
 
-    def test_env_name_matches_plan_start_copy(self) -> None:
-        assert ps.PLAN_AGENT_ENV == pa.PLAN_AGENT_ENV
+
+class TestAgentMode:
+    @pytest.mark.parametrize(("env", "expected"), [
+        ({"PLAN_GATE": "3", "AGENT_DELEGATION": "lookup"}, True),
+        ({"PLAN_GATE": "3", "AGENT_DELEGATION": "1"}, True),
+        ({"PLAN_GATE": "3"}, False),
+        ({"PLAN_GATE": "3", "AGENT_DELEGATION": "0"}, False),
+        ({"PLAN_GATE": "0", "AGENT_DELEGATION": "1"}, False),
+        ({"AGENT_DELEGATION": "1"}, False),
+        ({}, False),
+        ({"PLAN_GATE": "3", "AGENT_DELEGATION": "1", "SCA_VERIFY_NESTED": "1"}, False),
+    ])
+    def test_flow_on_and_turn_can_delegate(self, env: dict[str, str], expected: bool) -> None:
+        assert pa.agent_mode(env) is expected
 
 
 class TestGate:
@@ -135,10 +132,7 @@ class TestGate:
             assert result is not None and result.deny.startswith(gate.MARKER)
         assert _record(transcript)["status"] == "pending"
 
-    def test_worker_before_the_planner_is_denied_with_the_exact_call(
-        self, transcript: str, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.delenv("AGENT_DELEGATION")
+    def test_worker_before_the_planner_is_denied_with_the_exact_call(self, transcript: str) -> None:
         _pending(transcript)
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
         assert result is not None and 'Agent(subagent_type="planner"' in result.deny
@@ -152,8 +146,7 @@ class TestGate:
         assert record["status"] == "skipped" and record["started_at"] > 0 and record["finished_at"] > 0
         assert ps.prompt_path(transcript).exists() and ps.context_path(transcript).exists()
 
-    def test_worker_after_a_skip_is_still_denied(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("AGENT_DELEGATION")
+    def test_worker_after_a_skip_is_still_denied(self, transcript: str) -> None:
         _pending(transcript)
         gate.check(_call(transcript, "Bash"))
         assert gate.check(_call(transcript, "Task", dict(WORKER_INPUT))) is not None
@@ -197,7 +190,7 @@ class TestGate:
 
     def test_off_without_the_env(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
         _pending(transcript)
-        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
+        monkeypatch.delenv("AGENT_DELEGATION")
         assert gate.check(_call(transcript, "Read")) is None
 
     def test_settled_plan_is_not_gated(self, transcript: str) -> None:
@@ -218,7 +211,6 @@ class TestGate:
         Path(transcript).write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
 
     def test_parallel_calls_in_one_response_count_once(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("AGENT_DELEGATION")
         _pending(transcript)
         self._denied_responses(transcript, gate.MAX_DENIED_RESPONSES - 1)
         assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is not None
@@ -227,7 +219,7 @@ class TestGate:
         _pending(transcript)
         self._denied_responses(transcript, gate.MAX_DENIED_RESPONSES)
         call = hookkit.Call({"transcript_path": transcript, "tool_name": "Agent", "tool_input": dict(WORKER_INPUT)},
-                            env={"SCA_STATE_DIR": str(tmp_path), "PLAN_GATE": "3", pa.PLAN_AGENT_ENV: "1"})
+                            env={"SCA_STATE_DIR": str(tmp_path), "PLAN_GATE": "3", "AGENT_DELEGATION": "lookup"})
         assert gate.check(call) is None
         log = (tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8")
         assert "escape" in log and gate.NAME in log
@@ -261,19 +253,14 @@ class TestDispatcher:
 
     def test_off_leaves_the_old_behavior(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
         _pending(transcript)
-        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
         monkeypatch.delenv("AGENT_DELEGATION")
         call = _call(transcript, "Read", {"file_path": "/x"})
         reply = hookkit.run_guards(dispatch.guards(), call)
         assert reply is None
 
-    def test_agent_mode_does_not_wait_for_a_pending_plan(self, transcript: str) -> None:
+    def test_a_pending_plan_is_not_waited_for(self, transcript: str) -> None:
         _pending(transcript)
-
-        def sleep(_: float) -> None:
-            raise AssertionError("must not wait")
-
-        assert pg.decide({"transcript_path": transcript}, sleep=sleep) == ("pending", "")
+        assert pg.decide({"transcript_path": transcript}) == ("pending", "")
 
 
 class TestResult:
@@ -369,7 +356,7 @@ class TestResult:
 
     def test_off_without_the_env(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
         _pending(transcript)
-        monkeypatch.delenv(pa.PLAN_AGENT_ENV)
+        monkeypatch.delenv("AGENT_DELEGATION")
         assert par.handle(_post(transcript, json.dumps(PLAN))) is None
         assert _record(transcript)["status"] == "pending"
 
@@ -388,7 +375,9 @@ class TestResult:
 class TestRegistration:
     def test_hooks_registered_only_in_agent_mode(self) -> None:
         assert plan_agent_hook_settings({}) == {}
-        hooks = plan_agent_hook_settings({pa.PLAN_AGENT_ENV: "1"})["hooks"]
+        assert plan_agent_hook_settings({"AGENT_DELEGATION": "1"}) == {}
+        assert plan_agent_hook_settings({"PLAN_GATE": "3"}) == {}
+        hooks = plan_agent_hook_settings({"PLAN_GATE": "3", "AGENT_DELEGATION": "1"})["hooks"]
         assert set(hooks) == {"PostToolUse", "PostToolUseFailure"}
         for entries in hooks.values():
             matcher = re.compile(f"^(?:{entries[0]['matcher']})$")

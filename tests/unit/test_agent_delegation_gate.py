@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -147,30 +146,12 @@ class TestPlanStartPlanner:
     def test_the_module_constant_is_no_delegation(self) -> None:
         assert ps.schema(False) == ps.SCHEMA and ps.planner_prompt(False) == ps.PLANNER_PROMPT
 
-    def test_planner_call_uses_schema_per_env_variable(self, monkeypatch: Any) -> None:
-        seen: list[tuple[list[str], str]] = []
+    def test_planner_prompt_names_workers_only_with_delegation(self) -> None:
+        from slack_cli_agent.guard import plan_agent as pa
 
-        class FakeProc:
-            pid = 1
-            returncode = 0
-
-            def communicate(self, input: str = "", timeout: float = 0) -> tuple[str, str]:  # noqa: A002 - Popen keyword
-                seen.append((self.cmd, input))
-                return "{}", ""
-
-        def popen(cmd: list[str], **_: Any) -> Any:
-            proc = FakeProc()
-            proc.cmd = cmd  # type: ignore[attr-defined]
-            return proc
-
-        monkeypatch.setattr(subprocess, "Popen", popen)
-        ps._call_planner("요청", "haiku", 1.0)
-        monkeypatch.setenv(DELEGATION_ENV, "1")
-        ps._call_planner("요청", "haiku", 1.0)
-        off_cmd, off_in = seen[0]
-        on_cmd, on_in = seen[1]
-        assert "lookup" not in off_cmd[off_cmd.index("--json-schema") + 1] and "lookup" not in off_in
-        assert "lookup" in on_cmd[on_cmd.index("--json-schema") + 1] and "lookup" in on_in
+        off = pa.agent_prompt(False)
+        on = pa.agent_prompt(True)
+        assert "lookup" not in off and "lookup" in on
 
 
 class TestSerialReadGuardReason:
@@ -241,7 +222,7 @@ class TestPipelineDelegation:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITHOUT_AGENT)
         assert DELEGATION_ENV not in request.engine_env
         assert composer.contexts[-1].delegation is False
-        assert request.engine_env.get("PLAN_GATE") == "3"
+        assert "PLAN_GATE" not in request.engine_env
 
     def test_not_loaded_when_agent_present_but_profile_worker_missing(self, tmp_path: Path) -> None:
         request, composer = _run_owner_turn(tmp_path, OWNER_TOOLS_WITH_AGENT, subagents=False)
@@ -317,48 +298,3 @@ class TestSyncTasksEnv:
         env = ClaudeEnvironmentPolicy("shinji").build(
             {"PATH": "/bin", "HOME": "/tmp", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "0"})
         assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
-
-
-class TestPlanWaitOnDelegation:
-    """A delegating turn's first tool call waits for a pending plan."""
-
-    def _setup(self, tmp_path, monkeypatch, delegation: bool):
-        import json as _json
-
-        from slack_cli_agent.guard.pretool import plan_gate as pg
-
-        transcript = tmp_path / "t.jsonl"
-        transcript.write_text("")
-        monkeypatch.setenv(pg.PLAN_GATE_ENV, "3")
-        if delegation:
-            monkeypatch.setenv(pg.AGENT_DELEGATION_ENV, "1")
-        else:
-            monkeypatch.delenv(pg.AGENT_DELEGATION_ENV, raising=False)
-        path = pg.plan_path(str(transcript))
-        clock = {"t": 1000.0}
-        path.write_text(_json.dumps({"status": "pending", "started_at": clock["t"]}))
-        ready = {
-            "status": "ok", "type": "branch", "finished_at": clock["t"],
-            "branches": [
-                {"goal": "a", "source": "x", "depends_on": [], "delegate": "lookup", "returns": "n"},
-                {"goal": "b", "source": "y", "depends_on": [], "delegate": "lookup", "returns": "n"},
-            ],
-        }
-
-        def sleep(sec: float) -> None:
-            clock["t"] += sec
-            if clock["t"] >= 1003.0:
-                path.write_text(_json.dumps(ready))
-
-        return pg, str(transcript), sleep, (lambda: clock["t"])
-
-    def test_delegation_turn_waits_for_plan_and_loads_agent_call(self, tmp_path, monkeypatch) -> None:
-        pg, transcript, sleep, clock = self._setup(tmp_path, monkeypatch, delegation=True)
-        verdict, context = pg.decide({"transcript_path": transcript}, now=clock(), sleep=sleep, clock=clock)
-        assert verdict == "inject"
-        assert 'Agent(subagent_type="lookup"' in context
-
-    def test_turn_without_delegation_does_not_wait(self, tmp_path, monkeypatch) -> None:
-        pg, transcript, sleep, clock = self._setup(tmp_path, monkeypatch, delegation=False)
-        verdict, _ = pg.decide({"transcript_path": transcript}, now=clock(), sleep=sleep, clock=clock)
-        assert verdict == "pending"

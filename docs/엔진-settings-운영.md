@@ -70,10 +70,9 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
   가드 예외(`error`)마다 `time, session, guard, tool, decision, reason` 한 줄을 쓴다. turn_budget, scan_guard,
   sleep_poll_guard 가 따로 쓰던 선택 기록(`TURN_BUDGET_LOG`, `SCAN_GUARD_LOG`, `SLEEP_POLL_GUARD_LOG`)은 읽는 코드가 시험뿐이라
   이 기록으로 옮겼다
-- 트랜스크립트는 한 번 읽어 가드끼리 나눠 쓴다. 기다린 가드(serial_read_guard 의 형제 호출 대기, plan_gate 와
-  delegation_guard 의 계획 대기)는 다시 읽어 뒤 가드에 넘긴다
-- 계획 대기는 한 프로세스에서 한 번만 센다(`plan_gate.PLAN_WAIT_UNTIL`). plan_gate 와 delegation_guard 가 차례로
-  `PLAN_WAIT_SEC` 씩 기다리면 훅 제한 시간을 넘는다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다
+- 트랜스크립트는 한 번 읽어 가드끼리 나눠 쓴다. 기다린 가드(serial_read_guard 의 형제 호출 대기)는 다시 읽어 뒤 가드에
+  넘긴다. 디스패처 제한 시간은 `GUARD_DISPATCH_TIMEOUT_SEC`(60초)로 적어 둔다. 계획 대기는 없앴다 — 계획은 planner 서브에이전트의
+  호출 결과로 들어온다
 - scan_guard 는 혼자 돌리면 Grep, Glob, 파일 도구도 보지만 디스패처에서는 예전 등록대로 Bash 에만 건다
 
 가드마다 `check(call)` 이 있고, 각 모듈의 `HOOK_SCRIPT` 는 그 가드 하나만 같은 응답 모양과 기록으로 돌린다.

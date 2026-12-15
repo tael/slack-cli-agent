@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from planner_reply import plan_env
 from test_pipeline import build_pipeline, ok_response
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -275,4 +276,4 @@ class TestWiring:
             pipeline._plan_gate_responses = 3
             pipeline._plan_intake = intake
             pipeline._plan_intake_check = check
-            assert pipeline._plan_gate_env("owner", None).get(fr.PLAN_CHECK_ENV) == expected
+            assert plan_env(pipeline).get(fr.PLAN_CHECK_ENV) == expected
