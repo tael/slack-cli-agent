@@ -106,7 +106,7 @@ class TestFlowSection:
             assert word in text
         assert "[작업 순서]" in text and "[계획 갱신]" in text
         assert "계획 확인 훅이 호출을 거부한다" not in text
-        assert "갈래는 2-5개" in text
+        assert "갈래는 1-5개" in text
         assert 'Agent(subagent_type="lookup")' in text
         assert 'Agent(subagent_type="analyst")' in text
         for item in ("범위", "목표", "금지 조건", "반환 형식"):

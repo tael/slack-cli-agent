@@ -341,16 +341,23 @@ def _base_schema(delegation: bool) -> dict[str, Any]:
     }
 
 
+#: The one definition of the request types, shared by the planner prompt and the main's flow note.
+BRANCH_RULE = "답에 필요한 조회나 작업 단위가 하나 이상이다"
+SHORT_RULE = (
+    "도구 없이 답할 수 있는 요청이다. "
+    "답의 재료가 요청 문장, 지금 보이는 대화, 시스템 프롬프트의 고정 지식에 모두 있어야 한다. "
+    "그 밖의 사실이 필요하거나, 값이 시간에 따라 바뀌거나(현재 상태·일정·날씨), 바꾸거나 보내거나 실행해야 하거나, "
+    "봇 자신의 내부 용어·설정·파일을 묻는데 그 정의가 컨텍스트에 없으면 short 가 아니다. "
+    "지시어(그게, 그거, 번호)는 직전 봇 메시지에서 대상을 먼저 찾는다. 확신이 없으면 short 가 아니다"
+)
 _PLANNER_HEAD = (
     "너는 슬랙 업무 봇의 작업 계획만 세운다. 도구는 없다. 아래 [요청]을 읽고 JSON 으로만 답한다.\n"
     "1. type 을 위에서 아래 순서로 정한다\n"
     "- explore : 원인이나 대상을 모르고 앞 결과가 다음 조회를 정한다. 5why, 부검, RCA, 근본원인, "
     "장애·오류 원인 분석, 재발방지 요청은 항상 explore 이고 첫 갈래를 원천별(로그, 메트릭, k8s 이벤트, "
     "DB, 코드, 슬랙)로 2-3개 적는다\n"
-    "- branch : 답에 필요한 조회나 작업 단위가 둘 이상이다. 순서 의존은 depends_on 으로 적는다. branches 는 2-5개다\n"
-    "- short : 인사·잡담, 지정한 대상 하나를 바로 고치거나 실행하는 지시처럼 "
-    "사내 기록을 찾지 않아도 되는 요청이다. 사내 시스템·데이터·업무의 사실, 현황, 일정, 경위, 결정을 "
-    "묻는 질문은 짧아도 short 가 아니라 branch 다. short 이면 branches 는 빈 배열이다\n"
+    f"- branch : {BRANCH_RULE}. 순서 의존은 depends_on 으로 적는다. branches 는 1-5개다\n"
+    f"- short : {SHORT_RULE}. short 이면 branches 는 빈 배열이다\n"
     "2. done_when 에 이 요청이 끝났다고 볼 조건을 1-3개 적는다. 요청에 나온 것만 쓴다. short 이면 빈 배열이다\n"
     "3. 갈래마다 적는다\n"
     "- goal : 알아낼 것 한 문장\n"
@@ -929,9 +936,8 @@ def valid_plan(plan: Any) -> dict[str, Any] | None:
     if not isinstance(branches, list):
         return None
     kind, count = plan["type"], len(branches)
-    if (kind == "short" and count) or (kind == "branch" and not 2 <= count <= 5) or (
-        kind == "explore" and not 1 <= count <= 3
-    ):
+    bounds = {"short": (0, 0), "branch": (1, 5), "explore": (1, 3)}[kind]
+    if not bounds[0] <= count <= bounds[1]:
         plan["count_note"] = f"{kind}:{count}"  # recorded, plan kept as given
     return plan
 
@@ -1043,29 +1049,10 @@ _PATH_RE = re.compile(r"\S*[/\\]\S*")
 #: A file name is a location too (CLAUDE.md, settings.py, channels.json).
 _FILE_NAME_RE = re.compile(r"\.(md|py|json|jsonl|txt|ya?ml|sh|csv|sql|log)$", re.IGNORECASE)
 #: The tool and worker names the planner writes when it picks a source.
-_TOOL_NAMES = frozenset(
-    {
-        "websearch",
-        "webfetch",
-        "read",
-        "grep",
-        "glob",
-        "bash",
-        "edit",
-        "write",
-        "notebookedit",
-        "agent",
-        "task",
-        "lookup",
-        "analyst",
-        "mcp",
-        "sql",
-        "api",
-        "cli",
-        "git",
-        "jsonl",
-    }
-)
+_TOOL_NAMES = frozenset({
+    "websearch", "webfetch", "read", "grep", "glob", "bash", "edit", "write", "notebookedit", "agent",
+    "task", "lookup", "analyst", "mcp", "sql", "api", "cli", "git", "jsonl",
+})
 
 
 def _product_name_tokens(value: str, reason: str) -> list[str]:

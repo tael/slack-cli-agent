@@ -4,9 +4,9 @@ Only where the pipeline set SCA_PLAN_AGENT (the plan comes from the "planner"
 subagent, not from the nested claude call). While the request's plan is
 pending, the main session's first call decides: Agent(subagent_type="planner")
 keeps the request the main wrote and is forced to the foreground;
-any other non-Agent call marks the plan "skipped" (the main judged the request
-short) and goes through. On a delegating turn (AGENT_DELEGATION) the main calls
-no tool itself, so a worker Agent/Task call is that short signal instead: it
+any other non-Agent call marks the plan "skipped" (the main went on without
+the planner) and goes through. On a delegating turn (AGENT_DELEGATION) the main
+calls no tool itself, so a worker Agent/Task call is that signal instead: it
 skips the plan and goes through. Elsewhere a worker call before the planner,
 pending or skipped, is denied with the call to make.
 After MAX_DENIED_RESPONSES responses with a denial the calls go through, so a

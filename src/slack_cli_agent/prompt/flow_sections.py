@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ..guard import plan_agent
+from ..guard.plan_start import BRANCH_RULE, SHORT_RULE
 from .sections import CompositionContext, PromptSection, flow_applies
 
 #: Slot in flow_note.md where the delegation lines go (flow_delegation_note.md).
@@ -28,6 +29,19 @@ NO_WAIT_LINE = (
     "안내가 없거나 요청과 맞지 않으면 요청을 따른다. 안내를 기다리지 않는다\n"
 )
 PLANNER_FIRST_LINE = plan_agent.PLANNER_FIRST_LINE
+
+#: Type lines of the flow note (package or state-dir copy) rewritten from the
+#: planner's own definitions, so a copy cannot keep an older meaning of short.
+TYPE_LINES = {
+    "branch": f"{BRANCH_RULE}. 서로 독립이면 병렬로 실행하고 순서 의존이면 depends_on 으로 잇는다",
+    "short": f"{SHORT_RULE}. 바로 답한다",
+}
+_TYPE_LINE = re.compile(r"^(\s*- (branch|short) :).*$", re.MULTILINE)
+
+
+def with_type_rules(note: str) -> str:
+    return _TYPE_LINE.sub(lambda match: f"{match.group(1)} {TYPE_LINES[match.group(2)]}", note)
+
 
 _SUBAGENT_NAME = re.compile(r'subagent_type="(\w+)"')
 
@@ -68,7 +82,7 @@ class FlowSection(PromptSection):
 
     def render(self, ctx: CompositionContext) -> str:
         library = ctx._library_or_raise()
-        note = library.text("FLOW_NOTE")
+        note = with_type_rules(library.text("FLOW_NOTE"))
         # The slot takes its whole line. A state-dir flow_note.md without the
         # slot keeps its own text.
         lines = (
