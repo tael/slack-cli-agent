@@ -81,6 +81,11 @@ def _post(transcript: str, text: str, prompt: str | None = None, **extra: Any) -
 
 
 class TestStart:
+    def test_non_delegating_turn_writes_no_plan(self, transcript: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("AGENT_DELEGATION")
+        assert ps.start({"transcript_path": transcript, "prompt": REQUEST}) == "off"
+        assert not ps.plan_path(transcript).exists()
+
     def test_start_writes_inputs_and_a_pending_plan(self, transcript: str) -> None:
         data = {"transcript_path": transcript, "prompt": REQUEST}
         assert ps.start(data) == "agent"

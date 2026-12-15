@@ -69,6 +69,10 @@ class TestParseText:
     def test_branches_not_list(self) -> None:
         assert pa.parse_text(json.dumps({**PLAN, "branches": "x"})) == ("bad_output", None)
 
+    @pytest.mark.parametrize("branch", [{}, "x", {"goal": ""}, {"goal": 1}])
+    def test_malformed_branch_item(self, branch: object) -> None:
+        assert pa.parse_text(json.dumps({**PLAN, "branches": [branch]})) == ("bad_output", None)
+
     def test_non_object(self) -> None:
         assert pa.parse_text("[1, 2]") == ("bad_output", None)
 

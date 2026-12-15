@@ -185,6 +185,7 @@ class TestStart:
 
     def _run(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, candidates: bool) -> str:
         monkeypatch.setenv("PLAN_GATE", "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         if candidates:
             monkeypatch.setenv(ps.WORKFLOWS_ENV, json.dumps(CANDIDATES))
         (tmp_path / "s.jsonl").write_text(
@@ -218,6 +219,7 @@ class TestInjectionUnchanged:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         transcript = str(tmp_path / "s.jsonl")
         short = {"status": "ok", "type": "short", "branches": [], "finished_at": 9e9,
                  "workflow": "deep", "workflow_confidence": "low", "workflow_reason": "r"}

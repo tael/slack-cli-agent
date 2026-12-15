@@ -52,6 +52,7 @@ class TestSwitchOffIsUnchanged:
             json.dumps({"type": "user", "message": {"content": "앞 질문"}}) + "\n", encoding="utf-8"
         )
         monkeypatch.setenv(ps.PLAN_GATE_ENV, "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         ps.start({"transcript_path": transcript, "prompt": "후속"})
         assert not ps.context_path(transcript).exists()
         monkeypatch.setenv(ps.REFINE_ENV, "combined")
@@ -178,6 +179,7 @@ class TestPlannerContext:
             json.dumps({"type": "user", "message": {"content": "앞 질문"}}) + "\n", encoding="utf-8"
         )
         monkeypatch.setenv(ps.PLAN_GATE_ENV, "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         monkeypatch.setenv(ps.INTAKE_ENV, "1")
         ps.start({"transcript_path": transcript, "prompt": "후속"})
         assert "앞 질문" in ps.context_path(transcript).read_text(encoding="utf-8")

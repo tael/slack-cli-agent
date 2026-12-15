@@ -158,6 +158,7 @@ class TestPlannerStart:
         self, tmp_path: Path, monkeypatch: Any,
     ) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         data = self._data(tmp_path)
         ps.injected_path(data["transcript_path"]).write_text("1")
         assert ps.start(data) == "agent"
@@ -168,6 +169,7 @@ class TestPlannerStart:
 
     def test_task_notification_prompt_starts_no_plan(self, tmp_path: Path, monkeypatch: Any) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         data = {**self._data(tmp_path), "prompt": "<task-notification>done</task-notification>"}
         assert ps.start(data) == "notification"
         assert not ps.plan_path(data["transcript_path"]).exists()
@@ -205,6 +207,7 @@ class TestPlanGateInject:
     @pytest.fixture(autouse=True)
     def _on(self, monkeypatch: Any) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         monkeypatch.setenv("AGENT_DELEGATION", "1")
 
     def _call(self, tmp_path: Path, **extra: Any) -> dict[str, Any]:
@@ -291,6 +294,7 @@ class TestPlanGateForceParallel:
 
     def test_decide_reads_switch_from_env_value(self, tmp_path: Path, monkeypatch: Any) -> None:
         monkeypatch.setenv("PLAN_GATE", "3")
+        monkeypatch.setenv("AGENT_DELEGATION", "1")
         monkeypatch.setenv("AGENT_DELEGATION", "1")
         monkeypatch.setenv(pg.FORCE_PARALLEL_ENV, "1")
         call = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_use_id": "t1", "tool_name": "Read"}

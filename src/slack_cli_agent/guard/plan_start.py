@@ -664,7 +664,7 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def start(data: dict[str, Any]) -> str:
-    if not enabled():
+    if not enabled() or not delegation_enabled():
         return "off"
     if data.get("agent_id"):
         return "subagent"
@@ -758,7 +758,9 @@ def valid_plan(plan: Any) -> dict[str, Any] | None:
     if not isinstance(plan, dict) or plan.get("type") not in ("short", "branch", "explore"):
         return None
     branches = plan.get("branches")
-    if not isinstance(branches, list):
+    if not isinstance(branches, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("goal"), str) and item["goal"].strip() for item in branches
+    ):
         return None
     kind, count = plan["type"], len(branches)
     bounds = {"short": (0, 0), "branch": (1, 5), "explore": (1, 3)}[kind]
@@ -1002,9 +1004,7 @@ def _write_ledger(transcript: str, raw_steps: Any, request: str) -> str:
             return "kept_waiting"
         path.unlink(missing_ok=True)
         return "none" if not steps else "none:no_skill"
-    module.create(
-        path, steps, request=request, turn=os.environ.get("TURN_ID", ""), skills=skills,
-    )
+    module.create(path, steps, request=request, turn=os.environ.get("TURN_ID", ""), skills=skills)
     return f"created:{len(steps)}"
 
 

@@ -35,6 +35,7 @@ def test_unchanged_when_there_is_no_header_or_no_conversation_line(prompt: str) 
 
 def test_start_does_not_put_a_header_in_the_plan_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(ps.PLAN_GATE_ENV, "1")
+    monkeypatch.setenv("AGENT_DELEGATION", "1")
     transcript = str(tmp_path / "s.jsonl")
     ps.start({"transcript_path": transcript, "prompt": HEADER + "\n\n" + BODY})
     written = ps.prompt_path(transcript).read_text(encoding="utf-8")
