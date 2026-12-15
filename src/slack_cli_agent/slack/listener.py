@@ -34,7 +34,7 @@ from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.identity import BotIdentity
 from slack_cli_agent.slack.message_kind import HUMAN_SUBTYPES, MessageKind
 from slack_cli_agent.slack.names import DEFAULT_BOT_RETRY_INTERVAL_SEC
-from slack_cli_agent.slack.policy import ResponsePolicy, ThreadState
+from slack_cli_agent.slack.policy import ResponsePolicy, ThreadState, addresses_someone_else
 
 log = logging.getLogger(__name__)
 
@@ -275,12 +275,15 @@ class EventListener:
         text = event.get("text") or ""
         if not thread_ts:
             # A self-mention is app_mention's to handle; a message naming
-            # another bot is that bot's.
+            # another bot is that bot's. A post opening with a person's
+            # mention is addressed to that person, owner's post included,
+            # so only the named person answers it.
             config = self._channels.get(channel)
             if (
                 self._policy.answers_top_level(config)
                 and not self._identity.is_mentioned(text)
                 and not calls_other_bot(self._is_bot, self._identity.user_id, text)
+                and not addresses_someone_else(text)
             ):
                 return self._context_from_event(event, unaddressed=True, is_dm=False)
             return None
