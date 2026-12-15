@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -390,7 +391,8 @@ class TestRegistration:
         hooks = plan_agent_hook_settings({pa.PLAN_AGENT_ENV: "1"})["hooks"]
         assert set(hooks) == {"PostToolUse", "PostToolUseFailure"}
         for entries in hooks.values():
-            assert entries[0]["matcher"] == "Agent"
+            matcher = re.compile(f"^(?:{entries[0]['matcher']})$")
+            assert all(matcher.match(tool) for tool in pa.AGENT_TOOLS)
             assert "plan_agent_result.py" in entries[0]["hooks"][0]["command"]
         assert "plan_agent_result" not in json.dumps(guard_hook_settings())
 

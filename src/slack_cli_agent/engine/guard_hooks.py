@@ -90,7 +90,7 @@ def plan_agent_hook_settings(env: Mapping[str, str]) -> dict[str, Any]:
     if not plan_agent.agent_mode(env):
         return {}
     entry = [{
-        "matcher": "Agent",
+        "matcher": "Agent|Task",
         "hooks": [{"type": "command", "command": _hook_command(plan_agent_result.HOOK_SCRIPT)}],
     }]
     return {"hooks": {"PostToolUse": entry, "PostToolUseFailure": entry}}
