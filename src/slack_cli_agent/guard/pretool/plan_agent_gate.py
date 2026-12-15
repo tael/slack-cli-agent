@@ -99,12 +99,14 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if plan_agent.is_planner_call(call.tool_name, call.tool_input):
         return _foreground(call)
-    if call.tool_name not in plan_agent.AGENT_TOOLS or plan_gate.delegation_from_env(dict(call.env)):
+    if call.tool_name not in plan_agent.AGENT_TOOLS:
         if status == "pending":
             _skip(call.data["transcript_path"], plan)
         return None
     if _denied_responses(call) >= MAX_DENIED_RESPONSES:
         hookkit._log(call, NAME, "escape", ESCAPE_NOTE)
+        if status == "pending":
+            _skip(call.data["transcript_path"], plan)
         return None
     return hookkit.GuardResult(deny=REASON, rule_id="plan_first", match=f"tool={call.tool_name}")
 

@@ -137,10 +137,10 @@ class TestAgentPrompt:
             for combo in combos
         ]
 
-    def test_no_ack_intent_or_request_marker(self) -> None:
+    def test_keeps_intent_and_ack_without_the_request_marker(self) -> None:
+        for text in self._prompts()[:2]:
+            assert "- intent :" in text and "- ack :" in text
         for text in self._prompts():
-            assert not re.search(r"\back\b", text)
-            assert "- intent :" not in text
             assert "[요청]" not in text
 
     def test_keeps_other_intake_fields(self) -> None:
@@ -153,21 +153,14 @@ class TestAgentPrompt:
             assert last.startswith("[출력] 첫 줄부터 JSON 객체 하나만 출력한다.")
             assert "JSON" in last and "코드펜스" in last
 
-    def test_drift_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        drifted = ps._INTAKE_SECTION_V2.replace("- intent :", "- purpose :")
-        monkeypatch.setattr(ps, "_INTAKE_SECTION_V2", drifted)
+    def test_request_marker_drift_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(pa, "_REQUEST_MARKER", "\n[없는 표지]\n")
         with pytest.raises(ValueError):
             pa.agent_prompt(intake=True, intake_version=2)
 
-    def test_work_clause_drift_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        drifted = ps._INTAKE_SECTION_V2.replace(ps._WORK_FIELD_LINE, "- work : x\n")
-        monkeypatch.setattr(ps, "_INTAKE_SECTION_V2", drifted)
-        with pytest.raises(ValueError):
-            pa.agent_prompt(intake=True, intake_version=2)
-
-    def test_combined_refine_has_no_ack(self) -> None:
+    def test_combined_refine_keeps_ack(self) -> None:
         text = pa.agent_prompt(intake=True, intake_version=2, refine="combined")
-        assert not re.search(r"\back\b", text) and "[입력 정제]" in text
+        assert re.search(r"\back\b", text) and "[입력 정제]" in text
 
 
 class TestOutputFormatLine:
@@ -176,11 +169,11 @@ class TestOutputFormatLine:
 
     LEGACY_V2 = (
         "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 type, branches, done_when, "
-        "inputs, ask, output, work 다. branches 원소는 goal, source, depends_on, delegate, returns 다. "
+        "intent, inputs, ask, output, ack, work 다. branches 원소는 goal, source, depends_on, delegate, returns 다. "
         "inputs 는 최대 6개다\n"
     )
 
-    def test_v2_intake_line_is_unchanged(self) -> None:
+    def test_v2_intake_line(self) -> None:
         assert pa.output_format_line(intake=True, intake_version=2) == self.LEGACY_V2
 
     @pytest.mark.parametrize(
@@ -199,7 +192,7 @@ class TestOutputFormatLine:
         line = pa.output_format_line(**kwargs)
         keys_part = line.split("키는 ", 1)[1].split(" 다.", 1)[0]
         named = {key.strip() for key in keys_part.split(",")}
-        required = set(ps.schema(**kwargs)["required"]) - {"intent", "ack"}
+        required = set(ps.schema(**kwargs)["required"])
         assert required <= named
 
     def test_steps_line_names_step_fields(self) -> None:

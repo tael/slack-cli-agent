@@ -748,7 +748,7 @@ def start(data: dict[str, Any], *, spawn: Any = subprocess.Popen, runner: Any = 
             context_path(transcript).write_text(context, encoding="utf-8")
     if steps_enabled():
         _drop_finished_ledger(transcript)
-    _write_json(plan_path(transcript), {"status": "pending", "started_at": time.time()})
+    _write_json(plan_path(transcript), {"status": "pending", "started_at": time.time(), "agent": agent})
     if agent:
         return "agent"
     if sync_enabled():

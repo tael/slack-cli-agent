@@ -56,7 +56,7 @@ from ..guard.mentions import (
     RecipientResolver,
 )
 from ..guard.pipeline import GuardPipeline
-from ..guard.plan_agent import PLAN_AGENT_ENV
+from ..guard.plan_agent import PLAN_AGENT_ENV, recorded_status
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -1851,7 +1851,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
 
         - ok: classified; plan_workflow_id, plan_workflow_confidence, plan_workflow_reason
         - ok_no_workflow: plan succeeded but the value was outside the candidates and dropped
-        - pending/skipped/timeout/error:*/bad_output: the plan file's status as is
+        - pending/skipped/timeout/error:*/bad_output: the plan file's status as is; short: see recorded_status
         - no_plan_file: no plan file (hook did not run for this request or session path not found)
         - stale: plan file predates this request
         - read_error: read raised
@@ -1871,7 +1871,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         stamp = plan.get("finished_at") or plan.get("started_at")
         if isinstance(stamp, (int, float)) and stamp < start - 1.0:
             return {"plan_status": "stale"}
-        status = str(plan.get("status") or "unknown")
+        status = recorded_status(plan)
         fields: dict[str, Any] = {"plan_status": status}
         if status != "ok":
             return fields

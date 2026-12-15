@@ -310,6 +310,11 @@ class TestAuditFields:
         assert rec["plan_status"] == status
         assert "plan_workflow_id" not in rec
 
+    def test_agent_mode_plan_still_pending_is_recorded_as_short(self, tmp_path: Path) -> None:
+        pipeline, deps, _ = _pipeline(tmp_path, {"status": "pending", "started_at": 9e9, "agent": True})
+        pipeline.handle(make_ctx())
+        assert deps["audit"].records[0]["plan_status"] == "short"
+
     def test_plan_succeeded_but_no_classification_gives_ok_no_workflow(self, tmp_path: Path) -> None:
         pipeline, deps, _ = _pipeline(tmp_path, _plan(workflow_error="invalid"))
         pipeline.handle(make_ctx())

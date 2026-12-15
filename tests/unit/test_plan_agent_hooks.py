@@ -87,7 +87,8 @@ class TestStart:
 
         data = {"transcript_path": transcript, "prompt": REQUEST}
         assert ps.start(data, spawn=spawn) == "agent"
-        assert _record(transcript)["status"] == "pending"
+        assert _record(transcript)["status"] == "pending" and _record(transcript)["agent"] is True
+        assert pa.recorded_status(_record(transcript)) == "short"
         assert ps.prompt_path(transcript).read_text(encoding="utf-8") == REQUEST
 
     def test_background_notification_does_not_restart_a_settled_plan(self, transcript: str) -> None:
@@ -126,11 +127,12 @@ class TestStart:
 
 
 class TestGate:
-    def test_worker_before_the_planner_skips_the_plan_on_a_delegating_turn(self, transcript: str) -> None:
+    def test_worker_before_the_planner_is_denied_on_a_delegating_turn(self, transcript: str) -> None:
         _pending(transcript)
-        assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is None
-        assert _record(transcript)["status"] == "skipped"
-        assert gate.check(_call(transcript, "Task", dict(WORKER_INPUT))) is None
+        for tool in ("Agent", "Task"):
+            result = gate.check(_call(transcript, tool, dict(WORKER_INPUT)))
+            assert result is not None and result.deny.startswith(gate.MARKER)
+        assert _record(transcript)["status"] == "pending"
 
     def test_worker_before_the_planner_is_denied_with_the_exact_call(
         self, transcript: str, monkeypatch: pytest.MonkeyPatch,
@@ -228,6 +230,7 @@ class TestGate:
         assert gate.check(call) is None
         log = (tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8")
         assert "escape" in log and gate.NAME in log
+        assert _record(transcript)["status"] == "skipped"
 
 
 class TestDispatcher:
@@ -242,11 +245,12 @@ class TestDispatcher:
         out = reply["hookSpecificOutput"]
         assert out["updatedInput"]["prompt"] == REQUEST and "permissionDecision" not in out
 
-    def test_worker_goes_through_and_skips_the_plan(self, transcript: str) -> None:
+    def test_worker_before_the_planner_is_denied(self, transcript: str) -> None:
         _pending(transcript)
         reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Agent", dict(WORKER_INPUT)))
-        assert reply is None or "permissionDecision" not in reply["hookSpecificOutput"]
-        assert _record(transcript)["status"] == "skipped"
+        assert reply is not None and reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert gate.MARKER in reply["hookSpecificOutput"]["permissionDecisionReason"]
+        assert _record(transcript)["status"] == "pending"
 
     def test_main_read_is_denied_and_leaves_the_plan_pending(self, transcript: str) -> None:
         _pending(transcript)

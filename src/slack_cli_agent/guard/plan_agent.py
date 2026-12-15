@@ -33,8 +33,6 @@ PLANNER_FIRST_LINE = (
 )
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
-#: Intake keys the agent prompt drops (see _DROPPED_LINE_PREFIXES); never listed as output keys.
-_DROPPED_KEYS = frozenset({"intent", "ack"})
 #: Optional schema keys the planner should still write when the feature that reads them is on.
 _LEAD_KEYS = ("type", "branches", "done_when")
 
@@ -54,7 +52,7 @@ def output_format_line(
     schema = ps.schema(delegation, workflows, intake, refine, intake_version, steps)
     keys = [*_LEAD_KEYS]
     for key in [*schema["required"], *(["work"] if intake else [])]:
-        if key not in keys and key not in _DROPPED_KEYS:
+        if key not in keys:
             keys.append(key)
     properties = schema["properties"]
     parts = [
@@ -69,7 +67,6 @@ def output_format_line(
     return " ".join(parts).rstrip(".") + "\n"
 
 
-_DROPPED_LINE_PREFIXES = ("- intent :", "- ack :", "ack 는 이 단계", "- 목록에 없는 시스템 이름은 ack")
 _REQUEST_MARKER = "\n[요청]\n"
 
 
@@ -106,14 +103,6 @@ def _replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-def _drop_lines(text: str, *, required: tuple[str, ...]) -> str:
-    lines = text.splitlines(keepends=True)
-    for prefix in required:
-        if not any(line.startswith(prefix) for line in lines):
-            raise ValueError(f"플래너 프롬프트에서 지울 줄을 찾지 못했다: {prefix}")
-    return "".join(line for line in lines if not line.startswith(_DROPPED_LINE_PREFIXES))
-
-
 def agent_prompt(
     delegation: bool = False, workflows: dict[str, str] | None = None, intake: bool = False,
     sources: list[str] | None = None, refine: str = "", intake_version: int = 1,
@@ -129,20 +118,16 @@ def agent_prompt(
         )
     text = _replace_once(text, "아래 [요청]을 읽고", "받은 요청을 읽고")
     text = _replace_once(text, _REQUEST_MARKER, "")
-    required: list[str] = []
-    if intake:
-        required += ["- intent :", "- ack :"]
-        if intake_version != 2:
-            required.append("ack 는 이 단계")
-        if sources:
-            required.append("- 목록에 없는 시스템 이름은 ack")
-        text = _replace_once(text, " 이고 그때는 ack 를 빈 문자열로 둔다", "")
-    if refine == "combined":
-        text = _replace_once(text, " ack 에 밝힌 뒤 진행한다", " 진행한다")
-    text = _drop_lines(text, required=tuple(required))
     return text.rstrip("\n") + "\n" + output_format_line(
         delegation, workflows, intake, refine, intake_version, bool(steps),
     )
+
+
+def recorded_status(plan: Mapping[str, Any]) -> str:
+    """The plan file's status for the audit row. The planner call settles an agent-mode plan,
+    so one still pending when the turn ends means the main answered without it: "short"."""
+    status = str(plan.get("status") or "unknown")
+    return "short" if status == "pending" and plan.get("agent") else status
 
 
 def agent_mode(env: Mapping[str, str] | None = None) -> bool:
