@@ -169,7 +169,8 @@ class TestOutputFormatLine:
 
     LEGACY_V2 = (
         "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 type, branches, done_when, "
-        "intent, inputs, ask, output, ack, work 다. branches 원소는 goal, source, depends_on, delegate, returns 다. "
+        "intent, inputs, ask, output, ack, work 다. type 값은 short, branch, explore 중 하나다. "
+        "branches 원소는 goal, source, depends_on, delegate, returns 다. "
         "inputs 는 최대 6개다\n"
     )
 
@@ -194,6 +195,10 @@ class TestOutputFormatLine:
         named = {key.strip() for key in keys_part.split(",")}
         required = set(ps.schema(**kwargs)["required"])
         assert required <= named
+
+    def test_type_values_come_from_the_schema_enum(self) -> None:
+        enum = ps.schema(intake=True, intake_version=2)["properties"]["type"]["enum"]
+        assert "type 값은 " + ", ".join(enum) + " 중 하나다." in pa.output_format_line(intake=True, intake_version=2)
 
     def test_steps_line_names_step_fields(self) -> None:
         line = pa.output_format_line(steps=True)

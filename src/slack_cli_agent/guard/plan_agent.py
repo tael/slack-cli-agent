@@ -57,6 +57,7 @@ def output_format_line(
     properties = schema["properties"]
     parts = [
         "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 " + ", ".join(keys) + " 다.",
+        "type 값은 " + ", ".join(properties["type"]["enum"]) + " 중 하나다.",
         "branches 원소는 " + ", ".join(_item_keys(properties, "branches")) + " 다.",
     ]
     for key in ("steps", "checks"):
