@@ -15,6 +15,7 @@ from slack_cli_agent.guard import pending_ledger as _ledger
 from slack_cli_agent.guard import review_rules as rules
 from slack_cli_agent.guard import vocab
 from slack_cli_agent.guard.hookkit import STOP_HOOK_FEEDBACK_PREFIX, is_human_input, rows_since_human_input
+from slack_cli_agent.guard.watch import WATCH_RE
 
 _TAG_LINE = re.compile(r"^\s*\[\[[^\]]*\]\]\s*$")
 #: Quoted spans are usually a reply *naming* a forbidden phrase ("the banned
@@ -513,8 +514,10 @@ def handoff(turn: Turn) -> str | None:
 
 def left_pending(turn: Turn) -> str | None:
     """The phrase, if an owner turn's answer leaves work open or hands a
-    reversible decision back without an `[[ASK]]` approval wait."""
-    if not turn.is_owner_turn or not turn.answer or _ledger.has_ask(turn.answer):
+    reversible decision back without an `[[ASK]]` approval wait or a
+    `[[WATCH: ...]]` follow-up check. A WATCH hands the open item to the
+    watch queue, which re-checks it after the turn ends."""
+    if not turn.is_owner_turn or not turn.answer or _ledger.has_ask(turn.answer) or WATCH_RE.search(turn.answer):
         return None
     return _ledger.left_hit(turn.answer)
 
