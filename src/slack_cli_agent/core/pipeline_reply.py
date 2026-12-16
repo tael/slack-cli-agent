@@ -233,6 +233,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
             resume=True,
             session_id=decision.session_id,
             mcp_selection=widened,
+            interactive_session=False,
         ))
         if turn_calls is not None:
             turn_calls.append(rerun)
@@ -275,7 +276,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
         try:
             rerun = self._invoker.invoke(replace(
                 request, prompt=MENTIONED_SILENCE_NOTE, resume=True,
-                session_id=decision.session_id,
+                session_id=decision.session_id, interactive_session=False,
             ))
         except Exception:  # a failed rerun leaves the original silence as is
             log.warning("멘션 침묵 재실행 실패", exc_info=True)
@@ -310,7 +311,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
             return response
         rerun = self._invoker.invoke(replace(
             request, prompt=OWNER_TOP_LEVEL_SILENCE_NOTE, resume=True,
-            session_id=decision.session_id,
+            session_id=decision.session_id, interactive_session=False,
         ))
         new_body = (rerun.body or "").strip()
         kept = rerun.ok and bool(new_body) and not is_silent(new_body)
@@ -350,6 +351,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
                 prompt=unposted_render_prompt(ctx.channel, ctx.thread_ts),
                 resume=True,
                 session_id=decision.session_id,
+                interactive_session=False,
             ))
             # Later steps read what the turn posted; the rerun is part of it.
             # The rerun also spends tokens in the same session, so the audit
@@ -552,6 +554,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
             )
         rerun_request = replace(
             request, prompt=result.rerun.rewrite_prompt, resume=True, session_id=decision.session_id,
+            interactive_session=False,
         )
         rerun_response = self._invoker.invoke(rerun_request)
         if turn_calls is not None:
@@ -799,6 +802,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
             resume=True,
             session_id=decision.session_id,
             tools=ToolSelection.forbid_all(),
+            interactive_session=False,
         ))
         turn_calls.append(rerun)
         tag = pick_recipient_tag(rerun.body) if rerun.ok else None

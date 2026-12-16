@@ -62,7 +62,9 @@ class FinishReviewStageMixin:
         reruns: list[EngineResponse] = []
 
         def rework(prompt: str) -> str | None:
-            rerun = self._invoker.invoke(replace(turn.request, prompt=prompt, resume=True, session_id=session))
+            rerun = self._invoker.invoke(replace(
+                turn.request, prompt=prompt, resume=True, session_id=session, interactive_session=False,
+            ))
             reruns.append(rerun)
             body = (rerun.body or "").strip()
             return rerun.body if rerun.ok and body and not is_silent(body) else None
