@@ -1,0 +1,112 @@
+"""A tool-less one-shot `claude -p` the bot launches beside a turn.
+
+Shared by every bot-side side call that needs one short model answer (the
+plan prestart, a separate ack call): the caller gives the env, the time limit
+and gets the process group cleaned up whichever way the call ends.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: A one-shot run reads its own cache write back never, and the auto-memory
+#: index of the work directory is not its input.
+ONE_SHOT_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+DEFAULT_BINARY = "~/.local/bin/claude"
+
+
+@dataclass(frozen=True)
+class OneShotResult:
+    stdout: str = ""
+    returncode: int | None = None
+    timed_out: bool = False
+    cancelled: bool = False
+    elapsed_sec: float = 0.0
+    #: Exception type name when the process could not be started or read.
+    error: str = ""
+
+
+def claude_executable(binary: str | Path | None, env: Mapping[str, str] | None = None) -> str:
+    """The configured binary, else `claude` on the env's PATH, else the default install path."""
+    if binary:
+        return str(binary)
+    found = shutil.which("claude", path=(env or {}).get("PATH") or None)
+    return found or os.path.expanduser(DEFAULT_BINARY)
+
+
+class OneShotClaude:
+    """One run; `run()` blocks and may be called from a worker thread, `kill()` from any thread."""
+
+    def __init__(
+        self, prompt: str, *, model: str, env: Mapping[str, str], timeout_sec: float,
+        json_schema: Mapping[str, Any] | None = None, executable: str = "claude",
+        cwd: Path | None = None,
+        popen: Callable[..., subprocess.Popen[str]] = subprocess.Popen,
+    ) -> None:
+        self._prompt = prompt
+        self._env = {**env, **ONE_SHOT_ENV}
+        self._timeout = timeout_sec
+        self._cwd = cwd
+        self._popen = popen
+        self._command = [
+            executable, "-p", "--model", model, "--tools", "", "--strict-mcp-config",
+            "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--output-format", "json",
+            *(["--json-schema", json.dumps(json_schema)] if json_schema is not None else []),
+        ]
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen[str] | None = None
+        self._cancelled = False
+
+    @property
+    def command(self) -> list[str]:
+        return list(self._command)
+
+    def run(self) -> OneShotResult:
+        started = time.monotonic()
+        with self._lock:
+            if self._cancelled:
+                return OneShotResult(cancelled=True)
+            try:
+                self._proc = self._popen(
+                    self._command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, start_new_session=True, env=self._env, cwd=self._cwd,
+                )
+            except OSError as exc:
+                return OneShotResult(error=type(exc).__name__, elapsed_sec=time.monotonic() - started)
+            proc = self._proc
+        try:
+            out, _ = proc.communicate(input=self._prompt, timeout=self._timeout)
+        except subprocess.TimeoutExpired:
+            self._kill_group(proc)
+            proc.communicate()
+            return OneShotResult(timed_out=True, elapsed_sec=time.monotonic() - started)
+        except OSError as exc:
+            self._kill_group(proc)
+            return OneShotResult(error=type(exc).__name__, elapsed_sec=time.monotonic() - started)
+        return OneShotResult(
+            stdout=out or "", returncode=proc.returncode, cancelled=self._cancelled,
+            elapsed_sec=time.monotonic() - started,
+        )
+
+    def kill(self) -> None:
+        with self._lock:
+            self._cancelled = True
+            proc = self._proc
+        if proc is not None:
+            self._kill_group(proc)
+
+    @staticmethod
+    def _kill_group(proc: subprocess.Popen[str]) -> None:
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
