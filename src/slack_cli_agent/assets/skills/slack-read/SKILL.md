@@ -30,20 +30,20 @@ CLI : `python3 -I "$SCA_STATE_DIR/skills/installed/slack-read/scripts/slackread.
 
     # 채널 최근 메시지. 채널은 이름 또는 id
     slackread.py <ws> history rnd --limit 30
-    slackread.py <ws> history C600CF7B5 --oldest 2026-11-10 --latest 2026-11-17
+    slackread.py <ws> history <채널 ID> --oldest 2026-11-10 --latest 2026-11-17
 
     # 스레드 전체
     slackread.py <ws> thread rnd 1794803400.910489
 
     # 퍼머링크 하나로 그 스레드 전체 (권장 경로)
-    slackread.py <ws> link 'https://<워크스페이스>.slack.com/archives/C7WR7R3DW/p1794886134309319'
+    slackread.py <ws> link 'https://<워크스페이스>.slack.com/archives/<채널 ID>/p1794886134309319'
 
     # 전체 검색. 슬랙 검색 문법 그대로 (in:#채널 from:@사람 after:2026-11-01)
     slackread.py <ws> search 'in:#배포 after:2026-11-15 실패' --count 20
 
     # 멤버 조회. 이름 일부 또는 user id
-    slackread.py <ws> users 김태일
-    slackread.py <ws> users U0ACANBHY3U
+    slackread.py <ws> users <이름 일부>
+    slackread.py <ws> users <user id>
 
 ## 설정된 봇에게 묻기 (ask)
 
