@@ -49,6 +49,7 @@ VALUE_OPTIONS = frozenset({
     "--before-context", "--directories", "--devices", "--threads", "--max-columns",
 })
 PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file"})
+SHELL_VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 REASON = (
     "[전체 기록 grep 차단] 상태 디렉터리나 세션 기록 디렉터리 전체를 grep -r·rg 로 훑지 않는다. "
@@ -81,6 +82,29 @@ def _is_wide(path: str | None, roots: set[str], projects: str) -> bool:
     if real in roots:
         return True
     return os.path.dirname(real) == projects and os.path.isdir(real)
+
+
+def expand_vars(word: str, known: Mapping[str, str]) -> str:
+    """``$NAME`` and ``${NAME}`` replaced by values assigned earlier in the
+    command, or HOME; unknown names stay as written."""
+    def value(match: re.Match[str]) -> str:
+        name = match.group(1) or match.group(2)
+        if name in known:
+            return known[name]
+        return _home() if name == "HOME" else match.group(0)
+
+    return SHELL_VAR.sub(value, word)
+
+
+def _remember_assignments(words: Sequence[str], known: dict[str, str]) -> None:
+    """A segment of only assignments (``D=/x``, ``export D=/x``) sets shell
+    variables the later segments read."""
+    body = list(words[1:]) if words and words[0] in ("export", "local", "declare", "readonly") else list(words)
+    if not body or not all(ASSIGNMENT.match(word) for word in body):
+        return
+    for word in body:
+        name, _, raw = word.partition("=")
+        known[name] = expand_vars(raw, known)
 
 
 def _command_words(words: Sequence[str]) -> list[str]:
@@ -157,8 +181,10 @@ def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -
     for inner in hookkit.inner_shell_cmds(command):
         segments.extend(hookkit.command_segments(inner, cwd))
     found_wide = False
+    known: dict[str, str] = {}
     for segment in segments:
-        words = _command_words(segment.words)
+        _remember_assignments(segment.words, known)
+        words = [expand_vars(word, known) for word in _command_words(segment.words)]
         if not words:
             continue
         head = os.path.basename(words[0])

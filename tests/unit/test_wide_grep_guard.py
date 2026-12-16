@@ -31,6 +31,9 @@ def state_dir(tmp_path: Path) -> Path:
     "rg -l x {state}",
     "cd /tmp && grep -rIl x ~/.claude/projects/-Users-Shared-bot-work | head",
     "grep -R x ~/.claude/projects",
+    "D={state}; T=$(mktemp -d); rg -il --glob '*.jsonl' x \"$D\" > \"$T/m.txt\"",
+    'export D="$HOME/.claude/projects"; grep -rl x "${{D}}"',
+    "grep -rl x $HOME/.claude/projects/-Users-Shared-bot-work",
 ])
 def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path) -> None:
     payload, env = _bash(template.format(state=state_dir), state_dir)
@@ -48,6 +51,8 @@ def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path
     "grep -r x src tests",
     "echo 'grep -r x {state}'",
     "cat > note.md <<'EOF'\ngrep -r x {state}\nEOF",
+    'D={state}/logs; grep -rl x "$D"',
+    'grep -rl x "$UNSET_DIR"',
 ])
 def test_narrow_or_inert_commands_pass(template: str, state_dir: Path) -> None:
     payload, env = _bash(template.format(state=state_dir), state_dir)
