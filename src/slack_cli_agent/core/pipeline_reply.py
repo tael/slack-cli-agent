@@ -186,6 +186,7 @@ class ReplyStageMixin:
     _require_recipient: bool
     _sessions: SessionManager
     _turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None
+    _turn_model: Callable[[str, str, Path | None, float], str | None] | None
     _turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None
     _turn_tool_usage: Callable[
         [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
@@ -418,6 +419,22 @@ class ReplyStageMixin:
         if at is None:
             at = watch_next_check_at(watch_due_at(due_raw), now, self._watch_eta_sec)
         return body.rstrip() + f"\n\n> 다음 확인 : {format_watch_time(at, now)} 까지"
+
+    def _with_actual_model(self, turn: _Turn) -> EngineResponse:
+        """The response with model_actual read from the transcript when the
+        engine's own output did not name the model that ran."""
+        response = turn.response
+        if response.model_actual or self._turn_model is None:
+            return response
+        session = response.session_id or turn.decision.session_id or ""
+        if not session:
+            return response
+        try:
+            actual = self._turn_model(response.engine or self._engine.name, session, turn.workdir, turn.start)
+        except Exception as exc:  # noqa: BLE001 - a missing model name must never drop the answer
+            log.warning("실행 모델 조회 실패 : %s", exc)
+            return response
+        return replace(response, model_actual=actual) if actual else response
 
     def _footer_subagents(
         self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,

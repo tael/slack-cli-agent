@@ -1050,6 +1050,7 @@ class Application:
                 turn_subagents=self._turn_subagent_names,
                 turn_tool_usage=self._turn_tool_usage,
                 turn_failed_tools=self._turn_failed_tools,
+                turn_model=self._turn_model_name,
                 blocked_selfheal=self._selfheal_blocked_tools,
                 command_fail_notify=self._notify_command_failures,
                 watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
@@ -1828,6 +1829,13 @@ class Application:
     ) -> tuple[str, ...] | None:
         """Failed tool names of the turn. None from non-Claude readers."""
         find = getattr(self._footer_reader(engine, workdir), "turn_failed_tool_names", None)
+        return find(session_id, since_ts) if find else None
+
+    def _turn_model_name(
+        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
+    ) -> str | None:
+        """Model the turn ran on, for engines whose own output omits it."""
+        find = getattr(self._footer_reader(engine, workdir), "turn_model", None)
         return find(session_id, since_ts) if find else None
 
     def _turn_blocked_calls(

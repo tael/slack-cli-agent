@@ -340,6 +340,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
         ] | None = None,
         turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
+        turn_model: Callable[[str, str, Path | None, float], str | None] | None = None,
         # (engine, session id, workdir, turn start epoch, origin channel, origin
         # ts) -> posts a troubleshoot-channel alert and runs the heal turn for
         # any tool the turn had blocked. None leaves the feature off. Runs in a
@@ -495,6 +496,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._turn_subagents = turn_subagents
         self._turn_tool_usage = turn_tool_usage
         self._turn_failed_tools = turn_failed_tools
+        self._turn_model = turn_model
         self._blocked_selfheal = blocked_selfheal
         self._command_fail_notify = command_fail_notify
         self._watch_eta_sec = watch_eta_sec
@@ -875,6 +877,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # it in each branch would report the same request multiple times.
         self._report_if_slow(turn)
         turn.timing = self._time_breakdown(turn)
+        turn.response = self._with_actual_model(turn)
         turn.calls = [turn.response]
 
     def _invoke(self, turn: _Turn) -> None:

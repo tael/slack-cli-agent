@@ -799,6 +799,85 @@ class CodexTranscriptReader(SessionTranscriptReader):
                 events.append(event)
         return events
 
+    def read_timing(self, session_id: str, since_ts: float | None = None) -> list[TimingEvent]:
+        """Timing events with the call ids rollout lines carry.
+
+        One model response writes its tool calls back to back before any
+        output, so the calls between two outputs share a message id.
+        """
+        path = self.find_transcript_path(session_id)
+        if path is None:
+            return []
+        events: list[TimingEvent] = []
+        response_seq = 0
+        in_call_batch = False
+        for ts, data in sorted(_read_timestamped_lines(path), key=lambda item: item[0]):
+            payload = data.get("payload")
+            if data.get("type") != "response_item" or not isinstance(payload, dict):
+                continue
+            if since_ts is not None and ts < since_ts:
+                continue
+            parsed = self._event_from_response_item(ts, payload)
+            if parsed is None:
+                continue
+            if parsed.kind == "tool_use":
+                if not in_call_batch:
+                    response_seq += 1
+                in_call_batch = True
+                call_id = str(payload.get("call_id") or f"#{len(events)}")
+                name = parsed.brief.split(" ", 1)[0] if parsed.brief else "?"
+                events.append(TimingEvent(
+                    ts=ts, kind="tool_use", tool_uses=((call_id, name),), message_id=f"r{response_seq}",
+                ))
+                continue
+            in_call_batch = False
+            if parsed.kind == "tool_result":
+                result_id = payload.get("call_id")
+                events.append(TimingEvent(
+                    ts=ts, kind="tool_result", tool_results=(str(result_id),) if result_id else (),
+                ))
+            else:
+                events.append(TimingEvent(ts=ts, kind="assistant" if parsed.role == "assistant" else "other"))
+        return events
+
+    def turn_tool_usage(
+        self, session_id: str, since_ts: float,
+    ) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+        """(called, blocked) tool names at or after since_ts, one per call.
+
+        Codex exposes a single `exec` tool, so the names are all exec. The
+        rollout records no hook refusals, so blocked is always empty.
+        """
+        path = self.find_transcript_path(session_id)
+        if path is None:
+            return None
+        called: list[str] = []
+        for ts, data in sorted(_read_timestamped_lines(path), key=lambda item: item[0]):
+            payload = data.get("payload")
+            if ts < since_ts or data.get("type") != "response_item" or not isinstance(payload, dict):
+                continue
+            if payload.get("type") in ("custom_tool_call", "function_call"):
+                namespace = payload.get("namespace")
+                name = str(payload.get("name") or "?")
+                called.append(f"{namespace}.{name}" if namespace else name)
+        return tuple(called), ()
+
+    def turn_model(self, session_id: str, since_ts: float) -> str | None:
+        """Model of the last turn_context at or after since_ts; `codex exec
+        --json` events carry no model name, the rollout does."""
+        path = self.find_transcript_path(session_id)
+        if path is None:
+            return None
+        model: str | None = None
+        for ts, data in sorted(_read_timestamped_lines(path), key=lambda item: item[0]):
+            payload = data.get("payload")
+            if ts < since_ts or data.get("type") != "turn_context" or not isinstance(payload, dict):
+                continue
+            value = payload.get("model")
+            if isinstance(value, str) and value:
+                model = value
+        return model
+
     @staticmethod
     def _event_from_response_item(ts: float, payload: Mapping[str, Any]) -> TranscriptEvent | None:
         item_type = payload.get("type")
