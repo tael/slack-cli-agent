@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"id": "msg_011Ci5B5qydLxhpc3eWF5yuY", "model": "claude-haiku-5-5", "usage": {"input_tokens": 2, "output_tokens": 1225, "cache_creation_input_tokens": 4062, "cache_read_input_tokens": 3565}}}
+{"type": "assistant", "message": {"id": "msg_011Ci5B5qydLxhpc3eWF5yuY", "model": "claude-haiku-5-5", "usage": {"input_tokens": 2, "output_tokens": 1225, "cache_creation_input_tokens": 4062, "cache_read_input_tokens": 3565}}}

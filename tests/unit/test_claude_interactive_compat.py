@@ -176,3 +176,37 @@ class TestWantsInteractive:
         )
         engine = ClaudeEngine(profile, SETTINGS)
         assert engine.wants_interactive(request(interactive_session=True)) is False
+
+
+class TestRollbackByRemovingOption:
+    """Removing dm_session from the profile hands the same session id back to `claude -p`."""
+
+    SESSION_ID = "11111111-1111-1111-1111-111111111111"
+
+    def _owner_dm_turn(self) -> EngineRequest:
+        return request(session_id=self.SESSION_ID, resume=True, interactive_session=True)
+
+    def test_option_on_goes_interactive_then_option_removed_resumes_same_id_with_p(self, tmp_path: Path) -> None:
+        turn = self._owner_dm_turn()
+        on = ClaudeEngine(claude_profile(tmp_path, options={"dm_session": "interactive"}), SETTINGS)
+        assert on.wants_interactive(turn) is True
+        assert on.transport_for(turn) is not None
+
+        off = ClaudeEngine(claude_profile(tmp_path, options={}), SETTINGS)
+        assert off.wants_interactive(turn) is False
+        assert off.transport_for(turn) is None
+        argv = off.build_command(turn)
+        assert argv[:2] == ["claude", "-p"]
+        assert argv[argv.index("--resume") + 1] == self.SESSION_ID
+        assert "--session-id" not in argv
+
+    def test_removed_option_argv_is_byte_identical_to_the_profile_that_never_had_it(self, tmp_path: Path) -> None:
+        turn = self._owner_dm_turn()
+        never = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
+        removed = ClaudeEngine(claude_profile(tmp_path, options={"accounts": ["a"]}), SETTINGS)
+        assert never.transport_for(turn) is None
+        assert removed.transport_for(turn) is None
+        assert removed.build_command(turn) == never.build_command(turn)
+        # Same record, option still on: only the transport differs, the argv builder is shared.
+        on = ClaudeEngine(claude_profile(tmp_path, options={"dm_session": "interactive"}), SETTINGS)
+        assert on.build_command(turn) == never.build_command(turn)
