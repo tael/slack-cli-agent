@@ -420,6 +420,11 @@ class ReplyStageMixin:
             at = watch_next_check_at(watch_due_at(due_raw), now, self._watch_eta_sec)
         return body.rstrip() + f"\n\n> 다음 확인 : {format_watch_time(at, now)} 까지"
 
+    def _can_delegate(self, tools: ToolSelection) -> bool:
+        """Tool list has Agent or Task and the engine has subagents: the two
+        conditions engine/claude._agent_args uses to send --agents."""
+        return tools.can_delegate and self._engine.has_subagents()
+
     def _with_actual_model(self, turn: _Turn) -> EngineResponse:
         """The response with model_actual read from the transcript when the
         engine's own output did not name the model that ran."""

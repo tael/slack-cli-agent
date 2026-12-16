@@ -241,6 +241,7 @@ from .spawn import ThreadTaskSpawner
 from .sweeplog import SweepLog
 from .thread_ledger import ThreadLedger
 from .timezones import KST
+from .turn_transcript_queries import TurnTranscriptQueries
 from .unregistered import UnregisteredNoticeLog
 from .usage_check import UsageCheck, run_command
 from .wiring.catchup import CatchupWiring
@@ -267,7 +268,7 @@ SOCKET_LOGGERS: tuple[str, ...] = ("slack_sdk.socket_mode", "slack_bolt")
 USAGE_CHECK_FIRST_DELAY_SEC = 60.0
 
 
-class Application:
+class Application(TurnTranscriptQueries):
     """Builds and wires every component that makes up one bot."""
 
     def __init__(
@@ -1802,48 +1803,6 @@ class Application:
         """Tools the turn called; only the Claude reader can tell, others give None."""
         find = getattr(self.transcript_reader(engine), "turn_tool_names", None)
         return find(session_id) if find else None
-
-    def _footer_reader(self, engine: str, workdir: Path | None) -> Any:
-        """The transcript dir follows the cwd the engine ran in, as in _plan_file_path."""
-        if workdir is None or workdir.resolve() == Path(self._profile.work_root).resolve():
-            return self.transcript_reader(engine)
-        spec = self._engine_spec_for(engine)
-        return self._transcript_readers.create(spec.type if spec is not None else engine, workdir, spec=spec)
-
-    def _turn_subagent_names(
-        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
-    ) -> tuple[str, ...] | None:
-        """Subagents the turn delegated to. None from non-Claude readers."""
-        find = getattr(self._footer_reader(engine, workdir), "turn_subagent_names", None)
-        return find(session_id, since_ts) if find else None
-
-    def _turn_tool_usage(
-        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
-    ) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
-        """(called, blocked) tool names of the turn. None from non-Claude readers."""
-        find = getattr(self._footer_reader(engine, workdir), "turn_tool_usage", None)
-        return find(session_id, since_ts) if find else None
-
-    def _turn_failed_tools(
-        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
-    ) -> tuple[str, ...] | None:
-        """Failed tool names of the turn. None from non-Claude readers."""
-        find = getattr(self._footer_reader(engine, workdir), "turn_failed_tool_names", None)
-        return find(session_id, since_ts) if find else None
-
-    def _turn_model_name(
-        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
-    ) -> str | None:
-        """Model the turn ran on, for engines whose own output omits it."""
-        find = getattr(self._footer_reader(engine, workdir), "turn_model", None)
-        return find(session_id, since_ts) if find else None
-
-    def _turn_blocked_calls(
-        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
-    ) -> tuple[BlockedToolCall, ...] | None:
-        """Blocked tool calls of the turn with input and reason. None from non-Claude readers."""
-        find = getattr(self._footer_reader(engine, workdir), "turn_blocked_calls", None)
-        return find(session_id, since_ts) if find else None
 
     def _blocked_selfheal_service(self) -> BlockedToolSelfHeal | None:
         """The self-heal service, or None when off. Rebuilt per turn so a

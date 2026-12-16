@@ -1740,11 +1740,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             return ()
         return tuple(agents) if isinstance(agents, Mapping) else ()
 
-    def _can_delegate(self, tools: ToolSelection) -> bool:
-        """Tool list has Agent or Task and the engine has subagents: the two
-        conditions engine/claude._agent_args uses to send --agents."""
-        return tools.can_delegate and self._engine.has_subagents()
-
     def _owner_name(self) -> str:
         if not self._owner_user_id:
             return ""
