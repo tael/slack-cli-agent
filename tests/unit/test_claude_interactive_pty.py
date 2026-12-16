@@ -198,3 +198,18 @@ def test_posix_backend_killpg_leaves_no_group_member(tmp_path):
     ps = subprocess.run(["ps", "-A", "-o", "pgid="], capture_output=True, text=True, check=True).stdout
     assert str(pgid) not in ps.split()
     assert sys.platform != "win32"
+
+
+def test_screen_buffer_joins_escape_split_across_reads() -> None:
+    buffer = ScreenBuffer()
+    buffer.feed(b"No, exit Yes, add\x1b")
+    buffer.feed(b"[13Git enter to confirm")
+    assert "Yes,addit" in buffer.text
+
+
+def test_screen_buffer_joins_utf8_split_across_reads() -> None:
+    encoded = "\u276f No".encode()
+    buffer = ScreenBuffer()
+    buffer.feed(encoded[:2])
+    buffer.feed(encoded[2:])
+    assert buffer.text == "\u276fNo"

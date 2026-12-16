@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -52,23 +53,31 @@ CHROME_EXTENSION_DIALOG = DialogSpec("chrome_extension", "ClaudeinChromeextensio
 DEFAULT_DIALOGS: tuple[DialogSpec, ...] = (ADD_DIR_DIALOG, FOLDER_TRUST_DIALOG, CHROME_EXTENSION_DIALOG)
 
 
+#: Raw output kept per stripped character of the limit; escapes inflate raw text.
+RAW_LIMIT_FACTOR = 4
+
+
 class ScreenBuffer:
     """Rolling whitespace-free view of recent terminal output."""
 
     def __init__(self, limit: int = BUFFER_LIMIT) -> None:
         self._limit = limit
-        self._text = ""
+        self._raw = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
     @property
     def text(self) -> str:
-        return self._text
+        # Stripped over the joined raw tail: an escape sequence or a UTF-8
+        # character split across two reads must not leave "[13G" behind
+        # (measured: it broke the "Yes, add it" match on every turn).
+        return strip_screen(self._raw)[-self._limit :]
 
     def feed(self, chunk: bytes | str) -> None:
-        raw = chunk.decode("utf-8", "replace") if isinstance(chunk, bytes) else chunk
-        self._text = (self._text + strip_screen(raw))[-self._limit :]
+        raw = self._decoder.decode(chunk) if isinstance(chunk, bytes) else chunk
+        self._raw = (self._raw + raw)[-RAW_LIMIT_FACTOR * self._limit :]
 
     def clear(self) -> None:
-        self._text = ""
+        self._raw = ""
 
 
 class DialogKind(Enum):
