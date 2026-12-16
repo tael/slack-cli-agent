@@ -23,6 +23,7 @@ from ..guard.plan_start import (
 )
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, PLAN_GATE_ENV, intake_view
 from ..reliability.restart import TURN_ID_ENV
+from .errors import ConfigError
 from .oneshot_claude import OneShotClaude, claude_executable
 from .pipeline_ack import _transcript_of_plan
 from .plan_prestart import TIMEOUT_SEC, PlanPrestart, planner_call
@@ -60,7 +61,7 @@ class PlanStageMixin:
         prompt, schema = planner_call(env, request, self._plan_prestart_context(turn, request))
         engine_env = {**os.environ, **env}
         claude_env = self._engine.environment_policy().build(engine_env)
-        binary = getattr(getattr(self._engine, "spec", None), "binary", None)
+        binary = self._engine_binary()
         model = env.get(PLAN_MODEL_ENV) or DEFAULT_MODEL
         runner = self._oneshot_claude(
             prompt, model=model, env=claude_env, json_schema=schema, executable=claude_executable(binary, claude_env),
@@ -69,6 +70,12 @@ class PlanStageMixin:
         prestart = PlanPrestart(runner, turn_id=env.get(TURN_ID_ENV, ""), model=model)
         turn.request = replace(turn.request, engine_env={**env, PRESTART_ENV: str(prestart.path)})
         return prestart
+
+    def _engine_binary(self) -> Path | None:
+        try:
+            return getattr(getattr(self._engine, "spec", None), "binary", None)
+        except ConfigError:
+            return None
 
     def _plan_prestart_context(self, turn: _Turn, request: str) -> str:
         """The conversation before this request, read from the session transcript the way the hook does."""

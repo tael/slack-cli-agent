@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from test_engine_agents import _request
 
+from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.core.oneshot_claude import OneShotClaude, OneShotResult, claude_executable
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.core.plan_prestart import PlanPrestart, parse_outcome, planner_call
@@ -210,9 +211,15 @@ class TestPlannerCall:
 
 
 class _Engine:
-    def __init__(self, name: str = "claude") -> None:
+    def __init__(self, name: str = "claude", *, spec_missing: bool = False) -> None:
         self._name = name
-        self.spec = SimpleNamespace(binary=Path("/opt/bin/claude"))
+        self._spec_missing = spec_missing
+
+    @property
+    def spec(self) -> Any:
+        if self._spec_missing:
+            raise ConfigError("engine block missing")
+        return SimpleNamespace(binary=Path("/opt/bin/claude"))
 
     def serving_name(self) -> str:
         return self._name
@@ -222,8 +229,8 @@ class _Engine:
 
 
 class _Host(PlanStageMixin):
-    def __init__(self, *, on: bool = True, engine: str = "claude") -> None:
-        self._engine = _Engine(engine)  # type: ignore[assignment]
+    def __init__(self, *, on: bool = True, engine: str = "claude", spec_missing: bool = False) -> None:
+        self._engine = _Engine(engine, spec_missing=spec_missing)  # type: ignore[assignment]
         self._plan_prestart = on
         self._plan_file = None
         self._plan_workflows: Any = {}
@@ -280,6 +287,13 @@ class TestStage:
         assert call["prompt"].endswith("[10:00 사용자] 요청") and "이 요청의 값" not in call["prompt"]
         assert call["model"] == "haiku" and call["executable"] == "/opt/bin/claude"
         assert call["env"]["BOT_PROFILE"] == "bot" and "PLAN_GATE" in call["env"]
+
+    def test_an_engine_without_a_profile_block_still_starts_the_planner(self, tmp_path: Path) -> None:
+        host = _Host(spec_missing=True)
+        turn = _turn(tmp_path, dict(FLOW_ENV))
+        with host._plan_prestart_stage(turn):
+            pass
+        assert len(host.launched) == 1
 
     @pytest.mark.parametrize("interactive", [False, True])
     def test_the_start_does_not_depend_on_the_transport(self, tmp_path: Path, interactive: bool) -> None:
