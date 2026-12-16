@@ -239,6 +239,16 @@ class TestDispatchGuards:
         assert out["hookSpecificOutput"]["additionalContext"].startswith(pg.INJECT_HEAD)
         assert [(x["guard"], x["decision"]) for x in _log_lines(tmp_path)] == [("plan_gate", "context")]
 
+    def test_a_teammate_call_gets_the_same_guards_as_the_main(self, tmp_path: Path) -> None:
+        """A teammate call carries agent_id; the all-tools guards still deny it."""
+        path = str(tmp_path / "node_modules" / "x" / "perm-test.txt")
+        data = {"tool_name": "Write", "tool_input": {"file_path": path, "content": "PERM"}, "agent_id": "awriter-1"}
+        call = hookkit.Call(data, {hookkit.STATE_DIR_ENV: str(tmp_path)})
+        out = hookkit.run_guards(dispatch.guards(), call)
+        assert out is not None
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert [(x["guard"], x["decision"]) for x in _log_lines(tmp_path)] == [("vendor_path_guard", "deny")]
+
     def test_plan_is_loaded_when_later_guard_rejects(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         transcript = _plan_turn(tmp_path, monkeypatch)
         data = {
