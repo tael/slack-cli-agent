@@ -109,7 +109,6 @@ from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn
 from .audit_execution_path import execution_path_fields
-from .channel_kind import is_direct_message_channel
 from .context import RequestContext
 from .errors import ConfigError, PartialPostError
 from .failure_notice import failure_notice
@@ -149,6 +148,7 @@ from .pipeline_reply import (
     should_rerun_owner_silence,
 )
 from .ports import HandleOutcome
+from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 
@@ -435,6 +435,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._retrieval_index = IndexCache()
         self._retrieval_sent: dict[tuple[str, str], set[str]] = {}
         self._retrieval_lock = threading.Lock()
+        self._session_turns = SessionTurnLocks()
         self._post_corrector = post_corrector
         self._figurative_env = figurative_env
         self._pending_ledger = pending_ledger
@@ -526,7 +527,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
 
     def handle(self, ctx: RequestContext) -> HandleOutcome:
         try:
-            return self._handle(ctx)
+            with self._session_turns.turn(ctx.channel, ctx.thread_ts, self._channels.get(ctx.channel)):
+                return self._handle(ctx)
         except Exception as exc:
             failure = str(exc) or exc.__class__.__name__
             # With the reason string alone there is no way to tell where it
@@ -701,10 +703,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # the conversation would never carry. The config default (THREAD) only
         # makes sense in a real channel; a DM with no config would otherwise
         # invert to thread.
-        if is_direct_message_channel(ctx.channel):
-            scope = SessionScope.CHANNEL.value
-        else:
-            scope = config.session_scope if config else SessionScope.THREAD.value
+        scope = scope_for(ctx.channel, config)
 
         # Worked out once: the note tells the model which tier it runs as and
         # the audit row keeps the same value, so the dashboard reads what the
