@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -11,18 +10,17 @@ from hook_support import run_hook
 
 from slack_cli_agent.guard.pretool import wide_grep_guard
 
-HOME = os.path.expanduser("~")
-
 
 def _bash(command: str, state_dir: Path, **extra: Any) -> tuple[dict[str, Any], dict[str, str]]:
     payload = {"tool_name": "Bash", "session_id": "wg", "tool_input": {"command": command, **extra}}
-    return payload, {"SCA_STATE_DIR": str(state_dir)}
+    return payload, {"SCA_STATE_DIR": str(state_dir), "HOME": str(state_dir.parent)}
 
 
 @pytest.fixture
 def state_dir(tmp_path: Path) -> Path:
     path = tmp_path / ".bot"
     path.mkdir()
+    (tmp_path / ".claude" / "projects" / "-Users-Shared-bot-work").mkdir(parents=True)
     return path
 
 
@@ -60,4 +58,27 @@ def test_narrow_or_inert_commands_pass(template: str, state_dir: Path) -> None:
 def test_non_bash_tool_passes(state_dir: Path) -> None:
     payload = {"tool_name": "Grep", "session_id": "wg", "tool_input": {"pattern": "x", "path": str(state_dir)}}
     result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env={"SCA_STATE_DIR": str(state_dir)})
+    assert result is None
+
+
+@pytest.mark.parametrize("template", [
+    "cd {state} && grep -r x .",
+    "find {state} -name '*.log' | xargs grep -l x",
+])
+def test_review_bypasses_are_denied(template: str, state_dir: Path) -> None:
+    payload, env = _bash(template.format(state=state_dir), state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
+    assert result is not None
+
+
+@pytest.mark.parametrize("template", [
+    "grep -r -e {state} /tmp",
+    "rg {state} /tmp",
+    "grep -r --include {state} x /tmp",
+    "grep -r x ~/.claude/projects/no-such-file.jsonl",
+    "find {state}/logs -name '*.log' | xargs grep -l x",
+])
+def test_option_values_and_files_are_not_roots(template: str, state_dir: Path) -> None:
+    payload, env = _bash(template.format(state=state_dir), state_dir)
+    result, _ = run_hook(wide_grep_guard.HOOK_SCRIPT, payload, env=env)
     assert result is None
