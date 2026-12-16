@@ -25,7 +25,9 @@ config reference documents config.toml's mcp_servers.<id> keys —
 command/args/env/cwd for stdio, url plus http_headers for remote,
 disabled_tools, and enabled (our disabled, inverted). Each field
 becomes its own -c
-override, so no config.toml file needs writing for this. Skills have no
+override, so no config.toml file needs writing for this. Secrets are the
+exception: they go through env_http_headers and env_vars so the command line
+carries only env var names. Skills have no
 equivalent injection point: codex only scans .agents/skills
 relative to CWD/repo root, or $HOME/.agents/skills — there's no flag to
 point it at an arbitrary bot-owned directory.
@@ -34,6 +36,7 @@ point it at an arbitrary bot-owned directory.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import uuid
 from collections.abc import Mapping
@@ -41,6 +44,7 @@ from typing import Any, ClassVar
 
 from ..auth.tools import SKILL_TOOL
 from ..config.profile import EngineSpec, McpServerSpec
+from ..core.errors import ConfigError
 from .base import (
     Engine,
     EngineRequest,
@@ -123,14 +127,31 @@ def _non_owner_reads_only(request: EngineRequest) -> bool:
     return request.tools.access is ToolAccess.ALLOWLIST
 
 
-def _codex_mcp_config_args(
+MCP_SECRET_ENV_PREFIX = "SCA_MCP_"
+
+
+def _mcp_secret_env_name(server: str, key: str) -> str:
+    digest = hashlib.sha1(f"{server}\0{key}".encode()).hexdigest()[:12].upper()
+    return f"{MCP_SECRET_ENV_PREFIX}{digest}"
+
+
+def _codex_mcp_config(
     mcp_servers: Mapping[str, McpServerSpec],
     *,
     can_act: bool = False,
     is_owner: bool = False,
     turn_context: Mapping[str, str] | None = None,
-) -> list[str]:
+) -> tuple[list[str], dict[str, str]]:
+    """The -c overrides for this turn's MCP servers, and the env that holds their secrets.
+
+    A secret in a -c override is visible to every process on the host through
+    the command line. Remote headers go through env_http_headers and
+    reference-resolved stdio env through env_vars: the config names an env
+    var and the value rides only in the codex process env.
+    """
     args: list[str] = []
+    secret_env: dict[str, str] = {}
+    forwarded: dict[str, str] = {}
     for name, server in mcp_servers.items():
         if server.owner_only and not is_owner:
             continue
@@ -141,7 +162,9 @@ def _codex_mcp_config_args(
         if server.is_remote:
             args += ["-c", f"{prefix}.url={CodexEngine._toml_string(server.url)}"]
             for key, value in server.resolved_headers().items():
-                args += ["-c", f"{prefix}.http_headers.{key}={CodexEngine._toml_string(value)}"]
+                var = _mcp_secret_env_name(name, key)
+                secret_env[var] = value
+                args += ["-c", f"{prefix}.env_http_headers.{key}={CodexEngine._toml_string(var)}"]
         else:
             args += ["-c", f"{prefix}.command={CodexEngine._toml_string(server.command)}"]
             if server.args:
@@ -150,8 +173,20 @@ def _codex_mcp_config_args(
                 args += ["-c", f"{prefix}.cwd={CodexEngine._toml_string(str(server.cwd))}"]
             # env belongs to the process this engine spawns. A remote server
             # has none, so it goes in the stdio branch only.
+            names: list[str] = []
             for key, value in server.resolved_env().items():
-                args += ["-c", f"{prefix}.env.{key}={CodexEngine._toml_string(value)}"]
+                if server.env[key] == value:
+                    args += ["-c", f"{prefix}.env.{key}={CodexEngine._toml_string(value)}"]
+                    continue
+                if forwarded.setdefault(key, value) != value:
+                    raise ConfigError(
+                        f"MCP 서버 {name}: env {key} 가 다른 서버와 다른 값을 가리킨다. "
+                        "codex 는 같은 이름의 환경변수를 서버별로 나눠 전달하지 못한다"
+                    )
+                secret_env[key] = value
+                names.append(key)
+            if names:
+                args += ["-c", f"{prefix}.env_vars={json.dumps(names)}"]
             # Same stdio-only placement as env: a read-only turn omits the gate
             # var so the spawned server sees no write clearance.
             for key, value in server.turn_env_for(
@@ -160,7 +195,7 @@ def _codex_mcp_config_args(
                 args += ["-c", f"{prefix}.env.{key}={CodexEngine._toml_string(value)}"]
         if server.disabled_tools:
             args += ["-c", f"{prefix}.disabled_tools={json.dumps(list(server.disabled_tools))}"]
-    return args
+    return args, secret_env
 
 
 @dataclasses.dataclass(frozen=True)
@@ -281,6 +316,17 @@ class CodexEngine(Engine):
             return not self.spec.options.get("network")
         return True
 
+    def _mcp_config(self, request: EngineRequest, sandbox: str) -> tuple[list[str], dict[str, str]]:
+        return _codex_mcp_config(
+            self.profile.mcp_servers,
+            can_act=_codex_can_act(request.tools) and sandbox != "read-only",
+            is_owner=acts_for_owner(request),
+            turn_context=request.turn_context,
+        )
+
+    def process_env(self, request: EngineRequest) -> dict[str, str]:
+        return self._mcp_config(request, self._sandbox_for(request))[1]
+
     def build_command(self, request: EngineRequest) -> list[str]:
         binary = str(self.spec.binary)
         sandbox = self._sandbox_for(request)
@@ -307,12 +353,7 @@ class CodexEngine(Engine):
         # Always sent, never omitted: leaving it out lets the CLI pick its own
         # default while the audit records the requested value.
         cmd += ["-c", f"model_reasoning_effort={self._toml_string(self.resolve_effort(request))}"]
-        cmd += _codex_mcp_config_args(
-            self.profile.mcp_servers,
-            can_act=_codex_can_act(request.tools) and sandbox != "read-only",
-            is_owner=acts_for_owner(request),
-            turn_context=request.turn_context,
-        )
+        cmd += self._mcp_config(request, sandbox)[0]
         if not request.resume:
             instructions = request.system_prompt + self._session_path_note(request)
             if instructions:

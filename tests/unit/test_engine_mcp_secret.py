@@ -47,6 +47,7 @@ def _injected_settings(engine_type: str, profile: Profile, workdir: Path) -> str
     request = _request(workdir)
     engine.prepare(request)
     cmd = " ".join(engine.build_command(request))
+    cmd += " " + " ".join(engine.process_env(request).values())
     config = workdir / ".agents" / "mcp_config.json"
     if config.is_file():
         cmd += " " + config.read_text(encoding="utf-8")
@@ -127,3 +128,52 @@ class TestMcpRemoteHeaders:
         body = _injected_settings(engine_type, _remote_profile(engine_type, "${env:GH}"), tmp_path)
         assert "진짜토큰" in body
         assert "${env:GH}" not in body
+
+
+def _argv_and_env(profile: Profile, workdir: Path) -> tuple[list[str], dict[str, str]]:
+    engine = CodexEngine(profile, RuntimeSettings())
+    request = _request(workdir)
+    return engine.build_command(request), engine.process_env(request)
+
+
+class TestCodexKeepsMcpSecretsOffTheCommandLine:
+    def test_remote_header_value_is_in_env_not_argv(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GH", "Bearer gho_secretvalue")
+        argv, env = _argv_and_env(_remote_profile("codex", "${env:GH}"), tmp_path)
+        assert not any("gho_secretvalue" in arg for arg in argv)
+        var = next(arg.split("=", 1)[1].strip('"') for arg in argv if "env_http_headers.Authorization=" in arg)
+        assert env[var] == "Bearer gho_secretvalue"
+
+    def test_literal_header_value_is_also_kept_off_argv(self, tmp_path: Path) -> None:
+        argv, env = _argv_and_env(_remote_profile("codex", "Bearer literalsecret"), tmp_path)
+        assert not any("literalsecret" in arg for arg in argv)
+        assert "Bearer literalsecret" in env.values()
+
+    def test_stdio_env_resolved_from_a_reference_is_forwarded_by_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GH", "gho_stdiosecret")
+        argv, env = _argv_and_env(_profile("codex", "${env:GH}"), tmp_path)
+        assert not any("gho_stdiosecret" in arg for arg in argv)
+        assert env["GITHUB_TOKEN"] == "gho_stdiosecret"
+        assert any(arg.endswith('.env_vars=["GITHUB_TOKEN"]') for arg in argv)
+
+    def test_same_env_name_with_different_values_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("A", "one")
+        monkeypatch.setenv("B", "two")
+        profile = Profile.from_dict({
+            "name": "봇",
+            "primary_engine": {"type": "codex", "binary": "/usr/bin/codex", "model": "m"},
+            "owner_user_id": "U1",
+            "troubleshoot_channel": "C1",
+            "mcp_servers": {
+                "a": {"command": "x", "env": {"TOKEN": "${env:A}"}},
+                "b": {"command": "y", "env": {"TOKEN": "${env:B}"}},
+            },
+        })
+        with pytest.raises(ConfigError):
+            _argv_and_env(profile, tmp_path)

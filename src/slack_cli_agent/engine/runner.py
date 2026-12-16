@@ -294,7 +294,7 @@ class EngineRunner:
                 cmd = engine.build_command(attempt)
             except ConfigError as e:
                 return self._config_error_response(engine, attempt, e)
-            extra: dict[str, Any] = {"env": policy.build(source)}
+            extra: dict[str, Any] = {"env": {**policy.build(source), **engine.process_env(attempt)}}
             sink = self._progress_sink(engine, attempt)
             if sink is not None:
                 extra["on_stdout_line"] = sink

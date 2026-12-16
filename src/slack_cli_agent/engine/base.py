@@ -29,6 +29,7 @@ from .footprint import (
     utf8_bytes,
 )
 from .instruction_replay import InstructionLedger
+from .process_env import ProcessEnvMixin
 from .tool_selection import ToolAccess, ToolSelection
 from .usage import USAGE_FIELDS as USAGE_FIELDS
 from .usage import Usage as Usage
@@ -510,7 +511,7 @@ def normalize_effort(value: str, supported: Sequence[str]) -> str:
     return below[-1] if below else ranked[0]
 
 
-class Engine(ABC):
+class Engine(ProcessEnvMixin, ABC):
     """Contract for one engine. Has shared default implementations below, hence ABC rather than Protocol."""
 
     name: ClassVar[str] = ""
@@ -817,7 +818,7 @@ class Engine(ABC):
         """Whether a turn flagged `interactive_session` runs on the interactive transport."""
         return False
 
-    def prepare(self, request: EngineRequest) -> None:  # noqa: B027 - the default is a no-op; making it abstract would force empty definitions on engines that do not need it
+    def prepare(self, request: EngineRequest) -> None:
         """Side effects the engine needs before running, e.g. writing its
         own config file. Separate from build_command() so building a
         command stays free of filesystem writes. Default: nothing."""
