@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -200,10 +201,18 @@ class TestGate:
     def test_a_result_that_never_finishes_is_given_up_on(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(pp, "WAIT_GRACE_SEC", 0.0)
-        monkeypatch.setattr(pp, "POLL_SEC", 0.05)
+        class Clock:
+            now = 1000.0
+
+            def time(self) -> float:
+                return self.now
+
+            def sleep(self, seconds: float) -> None:
+                self.now += seconds
+
+        monkeypatch.setattr(pp, "time", Clock())
         _pending(transcript)
-        _result(result_path, pp.RUNNING, timeout_sec=0.3, started_at=time.time())
+        _result(result_path, pp.RUNNING, timeout_sec=20.0, started_at=1000.0)
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and not result.deny
         assert _record(transcript)["prestart_status"] == "timeout"
@@ -214,33 +223,27 @@ class TestGate:
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
         assert result is not None and result.deny.startswith(gate.MARKER)
 
-    def test_parallel_calls_settle_once_and_both_are_refused(self, transcript: str, result_path: Path) -> None:
+    def test_the_claim_is_taken_once(self, result_path: Path) -> None:
+        assert pp.claim(dict(os.environ), pp.DELIVERY_GATE) is True
+        assert pp.claim(dict(os.environ), pp.DELIVERY_GATE) is False
+        assert pp.claimed_by(dict(os.environ)) == pp.DELIVERY_GATE
+
+    def test_a_call_that_lost_the_claim_is_refused_once_the_winner_settles(
+        self, transcript: str, result_path: Path,
+    ) -> None:
         _pending(transcript)
         _result(result_path)
-        settles: list[str] = []
-        real = pp.settle
+        assert pp.claim(dict(os.environ), pp.DELIVERY_GATE)
+        results: list[Any] = []
 
-        def counted(*args: Any, **kwargs: Any) -> str:
-            settles.append("x")
-            time.sleep(0.2)
-            return real(*args, **kwargs)
+        def loser() -> None:
+            results.append(gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))))
 
-        pp.settle = counted  # type: ignore[assignment]
-        try:
-            results: list[Any] = []
-            def worker() -> None:
-                results.append(gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))))
-
-            threads = [threading.Thread(target=worker) for _ in range(2)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(10)
-        finally:
-            pp.settle = real  # type: ignore[assignment]
-        assert len(settles) == 1 and len(results) == 2
-        denials = sorted(r.deny.split("\n")[0][:40] for r in results if r is not None)
-        assert len(denials) == 2 and all(d.startswith(pp.DELIVERED_MARKER) for d in denials)
+        thread = threading.Thread(target=loser)
+        thread.start()
+        pp.settle(transcript, json.loads(result_path.read_text()), delivery=pp.DELIVERY_GATE, wait_sec=0.0)
+        thread.join(10)
+        assert results and results[0] is not None and results[0].deny == pp.DELIVERED_ELSEWHERE_REASON
 
     def test_the_ledger_is_written_once(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,

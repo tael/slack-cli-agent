@@ -106,12 +106,13 @@ class TestOneShotClaude:
         _wait_for(lambda: not _alive(child))
 
     def test_kill_from_another_thread_ends_a_running_call(self, tmp_path: Path) -> None:
-        exe = _script(tmp_path, "cat >/dev/null; sleep 30\n")
-        run = OneShotClaude("p", model="m", env={"PATH": os.environ["PATH"]}, timeout_sec=30, executable=exe)
+        exe = _script(tmp_path, 'touch "$OUT_DIR/ready"; cat >/dev/null; sleep 30\n')
+        env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
+        run = OneShotClaude("p", model="m", env=env, timeout_sec=30, executable=exe)
         box: list[OneShotResult] = []
         thread = threading.Thread(target=lambda: box.append(run.run()))
         thread.start()
-        time.sleep(0.3)
+        _wait_for(lambda: (tmp_path / "ready").exists(), 10)
         run.kill()
         thread.join(5)
         assert box and box[0].cancelled and not box[0].timed_out
