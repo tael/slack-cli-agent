@@ -4,10 +4,11 @@
 #
 #   tools/register-launchd.sh <name> [role...]
 #
-# With no role, ingress and worker are registered. supervisor watches for restart-request
-# markers and restarts (its command is slack-cli-agent supervise). To add only a supervisor
-# to a running bot, pass supervisor as the only role; ingress and worker are not booted
-# out. If the state directory is not ~/.<name>, pass it as STATE_DIR.
+# With no role, ingress, worker and supervisor are registered. supervisor watches for
+# restart-request markers and restarts (its command is slack-cli-agent supervise); without
+# it a merge never restarts the bot and scripts/autosync.sh skips it. To add only a
+# supervisor to a running bot, pass supervisor as the only role; ingress and worker are not
+# booted out. If the state directory is not ~/.<name>, pass it as STATE_DIR.
 #
 # The web console is not started here: it shows all bots, so tying it to a bot would
 # take it down with that bot. Use tools/register-console.sh.
@@ -15,7 +16,7 @@ set -e
 NAME=$1
 [ -z "$NAME" ] && { sed -n '2,13p' "$0"; exit 2; }
 shift
-ROLES=${*:-ingress worker}
+ROLES=${*:-ingress worker supervisor}
 for role in $ROLES; do
   case "$role" in
     ingress|worker|supervisor) ;;

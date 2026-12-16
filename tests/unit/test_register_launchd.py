@@ -185,13 +185,17 @@ class TestReregistration:
             line_text for line_text in record.read_text(encoding="utf-8").splitlines()
             if line_text.startswith("bootstrap")
         ]
-        assert lines == ["bootstrap ingress 표식없음", "bootstrap worker 표식없음"]
+        assert lines == [
+            "bootstrap ingress 표식없음", "bootstrap worker 표식없음", "bootstrap supervisor 표식없음",
+        ]
 
-    def test_both_roles_go_all_the_way_to_bootstrap(self, tmp_path: Path) -> None:
+    def test_every_role_goes_all_the_way_to_bootstrap(self, tmp_path: Path) -> None:
+        """Without a supervisor nothing restarts the bot after a merge, and autosync skips it."""
         _, record = self._runs(tmp_path)
         body = record.read_text(encoding="utf-8")
         assert "bootstrap worker" in body
         assert "bootstrap ingress" in body
+        assert "bootstrap supervisor" in body
 
 
 class TestWaitsUntilExistingServiceDisappears:

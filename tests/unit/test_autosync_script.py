@@ -146,3 +146,22 @@ def test_a_bot_without_a_registered_supervisor_is_left_out(tmp_path: Path) -> No
 
     assert not (bot / "deploy-target.json").exists()
     assert not (bot / "apply-request").exists()
+
+
+def test_a_running_bot_without_a_supervisor_is_reported_once(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    _boot(bot, old)
+
+    first = _run(tmp_path, ops, launchctl="false")
+    second = _run(tmp_path, ops, launchctl="false")
+
+    assert "bot 감독이 등록되지 않아" in first.stdout
+    assert "bot 감독이 등록되지 않아" not in second.stdout
+
+
+def test_a_venv_that_never_booted_a_bot_is_not_reported(tmp_path: Path) -> None:
+    ops, _, _, _ = _setup(tmp_path)
+
+    done = _run(tmp_path, ops, launchctl="false")
+
+    assert "감독이 등록되지 않아" not in done.stdout

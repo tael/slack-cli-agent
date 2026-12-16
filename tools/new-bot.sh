@@ -184,4 +184,4 @@ echo "     {\"bot_token\": \"xoxb-...\", \"app_token\": \"xapp-...\"}"
 echo
 echo "그 뒤:"
 echo "  $D/run.sh preflight        # '기동 가능' 이 나와야 한다"
-echo "  $REPO/tools/register-launchd.sh $NAME"
+echo "  $REPO/tools/register-launchd.sh $NAME   # ingress, worker, supervisor"
