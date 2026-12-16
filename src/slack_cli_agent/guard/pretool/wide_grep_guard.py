@@ -104,7 +104,10 @@ def _remember_assignments(words: Sequence[str], known: dict[str, str]) -> None:
         return
     for word in body:
         name, _, raw = word.partition("=")
-        known[name] = expand_vars(raw, known)
+        value = expand_vars(raw, known)
+        # A command substitution or an unknown variable is not a path this guard can resolve.
+        if value and "$" not in value and "`" not in value:
+            known[name] = value
 
 
 def _command_words(words: Sequence[str]) -> list[str]:
@@ -175,8 +178,18 @@ def _find_roots(words: Sequence[str]) -> list[str]:
     return roots
 
 
+def expand_command(command: str) -> str:
+    """``command`` with the variables it assigns itself, and HOME, expanded
+    everywhere, so ``cd "$D"`` moves to the assigned directory."""
+    known: dict[str, str] = {}
+    for segment in hookkit.command_segments(command, None):
+        _remember_assignments(segment.words, known)
+    return expand_vars(command, known)
+
+
 def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -> bool:
     roots, projects = wide_roots(env)
+    command = expand_command(command)
     segments = hookkit.command_segments(command, cwd)
     for inner in hookkit.inner_shell_cmds(command):
         segments.extend(hookkit.command_segments(inner, cwd))
