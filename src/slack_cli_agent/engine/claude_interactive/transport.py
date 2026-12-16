@@ -29,6 +29,7 @@ from slack_cli_agent.engine.claude_interactive.completion import (
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
 from slack_cli_agent.engine.claude_interactive.pty_driver import (
+    TERMINATE_GRACE,
     Clock,
     PosixPtyBackend,
     PtyBackend,
@@ -47,7 +48,12 @@ from slack_cli_agent.engine.stream import StreamedProcess, run_streaming
 log = logging.getLogger(__name__)
 
 PATH_SLUG = re.compile(r"[^A-Za-z0-9]")
-PERMISSION_MARKERS = ("doyouwantto", "esctocancel")
+# Measured prompt, whitespace stripped: "Doyouwanttocreatem5-probe.txt?1.Yes2.Yes,and...3.Notabtoamend...esctocancel".
+PERMISSION_OPTIONS = re.compile(r"\d\.no")
+PERMISSION_YES = "1.yes"
+PERMISSION_QUESTION = "doyouwantto"
+PERMISSION_FOOTER = "esctocancel"
+MIN_TERMINATE_GRACE_S = 0.5
 PERMISSION_TAIL = 800
 PERMISSION_EXCERPT = 200
 STARTUP_TIMEOUT_S = 120.0
@@ -158,10 +164,12 @@ class InteractiveTransport:
             )
             if startup.status is not StartupStatus.READY:
                 log.warning("대화형 기동 화면 끝(%s) : %s", startup.handled, startup.screen_tail[-400:])
-                backend.terminate()
+                backend.terminate(grace=self._grace(deadline))
+                remaining = deadline - self.clock.now()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout, output="", stderr="interactive_timeout\n")
                 return self._fallback(
-                    f"startup:{startup.status.value}", cmd, cwd, max(deadline - self.clock.now(), 1.0),
-                    env, on_stdout_line,
+                    f"startup:{startup.status.value}", cmd, cwd, remaining, env, on_stdout_line,
                 )
             return self._finish(backend, turn_dir, transcript, offset, session_id, started, deadline, cmd, timeout)
         finally:
@@ -176,18 +184,20 @@ class InteractiveTransport:
         completion: Completion | None = None
         while completion is None:
             if self.clock.now() >= deadline:
-                backend.terminate()
+                backend.terminate(grace=MIN_TERMINATE_GRACE_S)
                 raise subprocess.TimeoutExpired(cmd, timeout, output="", stderr="interactive_timeout\n")
             chunk = backend.read(POLL_S)
+            events = load_events(turn_dir)
             if chunk:
                 screen.feed(chunk)
-                self._deny_permission_prompt(backend, screen, denials)
+                if not any(event.name == "Stop" for event in events):
+                    self._deny_permission_prompt(backend, screen, denials)
             completion = decide_completion(
-                load_events(turn_dir), now_ns=int(self.clock.now() * NS_PER_S), cap_s=deadline - started,
+                events, now_ns=int(self.clock.now() * NS_PER_S), cap_s=deadline - started,
             )
             if completion is None and backend.poll() is not None:
                 break
-        self._leave(backend, completion)
+        self._leave(backend, completion, deadline)
         if completion is None:
             return StreamedProcess(
                 list(cmd), backend.returncode or 1, "", "interactive_exited_without_result\n",
@@ -195,18 +205,31 @@ class InteractiveTransport:
             )
         return self._render(completion, transcript, offset, session_id, started, denials)
 
-    def _leave(self, backend: PtyBackend, completion: Completion | None) -> None:
+    def _grace(self, deadline: float) -> float:
+        return min(TERMINATE_GRACE, max(deadline - self.clock.now(), MIN_TERMINATE_GRACE_S))
+
+    def _leave(self, backend: PtyBackend, completion: Completion | None, deadline: float) -> None:
+        """The answer is decided; every wait here stays inside the request deadline."""
         if completion is not None and backend.poll() is None:
             backend.send_exit()
-            until = self.clock.now() + EXIT_WAIT_S
+            until = min(self.clock.now() + EXIT_WAIT_S, deadline)
             while backend.poll() is None and self.clock.now() < until:
-                backend.read(POLL_S)
-        backend.terminate()
+                backend.read(min(POLL_S, max(until - self.clock.now(), 0.0)))
+        backend.terminate(grace=self._grace(deadline))
+
+    @staticmethod
+    def is_permission_prompt(tail: str) -> bool:
+        """Question, a Yes/No option list and the cancel footer, all in the latest screen tail."""
+        text = tail.casefold()
+        return (
+            PERMISSION_QUESTION in text and PERMISSION_YES in text and PERMISSION_FOOTER in text
+            and PERMISSION_OPTIONS.search(text) is not None
+        )
 
     @staticmethod
     def _deny_permission_prompt(backend: PtyBackend, screen: ScreenBuffer, denials: PermissionDenials) -> None:
         tail = screen.text[-PERMISSION_TAIL:]
-        if not any(marker in tail.casefold() for marker in PERMISSION_MARKERS):
+        if not InteractiveTransport.is_permission_prompt(tail):
             return
         backend.write(KEY_ESC)
         denials.count += 1
@@ -228,4 +251,3 @@ class InteractiveTransport:
         return StreamedProcess(
             [], 1 if completion.is_error else 0, stdout, "", output_truncated=False,
         )
-

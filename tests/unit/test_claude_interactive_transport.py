@@ -21,6 +21,7 @@ from slack_cli_agent.engine.claude_interactive.transport import (
     project_slug,
     transcript_path_for,
 )
+from slack_cli_agent.engine.claude_interactive.tui_dialogs import strip_screen
 from slack_cli_agent.engine.stream import StreamedProcess
 
 SID = "11111111-1111-1111-1111-111111111111"
@@ -29,6 +30,10 @@ ADD_DIR_SCREEN = "Adding a new directory\r\n 1. No\r\n 2. Yes, add it\r\n"
 UNKNOWN_SCREEN = "Something new\r\n Enter to confirm \xb7 Esc to cancel"
 PERMISSION_SCREEN = "Do you want to create x.txt?\r\n 1. Yes 3. No \r\n esc to cancel"
 BOT_STOP_HOOK = {"hooks": [{"type": "command", "command": "bot-stop"}]}
+
+
+def ScreenTail(raw: str) -> str:
+    return strip_screen(raw)
 
 
 def make_cmd() -> list[str]:
@@ -66,6 +71,7 @@ class Harness:
         self.argvs: list[list[str]] = []
         self.backends: list[ScriptedBackend] = []
         self.fallback_calls: list[list[str]] = []
+        self.fallback_timeouts: list[float] = []
         self.on_read: Callable[[Path, float, FakePtyBackend], None] = lambda *_: None
         self.script: list[str] = []
 
@@ -80,6 +86,7 @@ class Harness:
 
     def fallback(self, cmd: list[str], cwd: str, timeout: float, env: Any, on_line: Any) -> StreamedProcess:
         self.fallback_calls.append(cmd)
+        self.fallback_timeouts.append(timeout)
         return StreamedProcess(cmd, 0, '{"type":"result","result":"from -p"}', "warn\n", output_truncated=False)
 
     def transport(self) -> InteractiveTransport:
@@ -230,6 +237,84 @@ def test_permission_prompt_after_delivery_is_denied(harness: Harness) -> None:
     assert result["interactive"]["permission_prompts_denied"] == 1
     assert "Doyouwantto" in result["interactive"]["permission_prompt_first"]
     assert "\r" not in harness.backends[0].written[:1]
+
+
+def test_startup_failure_fallback_gets_true_remaining_time(harness: Harness) -> None:
+    harness.script = [UNKNOWN_SCREEN]
+    harness.run(timeout=7.5)
+    assert harness.fallback_timeouts == [7.5 - harness.clock.now()]
+    assert 0 < harness.fallback_timeouts[0] <= 7.5
+
+
+def test_startup_failure_past_deadline_raises_timeout(harness: Harness) -> None:
+    with pytest.raises(subprocess.TimeoutExpired):
+        harness.run(timeout=5.0)
+    assert harness.fallback_calls == []
+    assert harness.backends[0].terminated
+
+
+def _deliver_and_stop(turn_dir: Path, now: float) -> None:
+    if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+        hook(turn_dir, "UserPromptSubmit", 1)
+    if now >= 2 and not list(turn_dir.glob("Stop-*")):
+        hook(turn_dir, "Stop", 2, last_assistant_message="끝")
+
+
+def test_unresponsive_exit_is_bounded_by_deadline(harness: Harness) -> None:
+    class Stubborn(ScriptedBackend):
+        def send_exit(self) -> None:
+            self.exit_sent = True
+
+    def factory(argv: list[str], env: Any, cwd: str) -> ScriptedBackend:
+        base = harness.factory(argv, env, cwd)
+        backend = Stubborn(harness.clock, base._on_read)
+        harness.backends[-1] = backend
+        return backend
+
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    transport = harness.transport()
+    transport.backend_factory = factory
+    env = {"HOME": str(harness.tmp), "CLAUDE_CODE_TMPDIR": str(harness.tmp)}
+    done = transport.run(make_cmd(), str(harness.tmp / "cwd"), 4.0, env)
+    assert json.loads(done.stdout)["result"] == "끝"
+    assert harness.clock.now() <= 4.0 + 0.5
+    assert harness.backends[0].terminate_graces[0] == 0.5
+
+
+def test_permission_lookalike_text_gets_no_escape(harness: Harness) -> None:
+    quote = "Do you want to know? The docs say press esc to cancel a prompt.\r\n"
+
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        _deliver_and_stop(turn_dir, now)
+        if now >= 1 and not (turn_dir / "shown").exists():
+            (turn_dir / "shown").write_text("")
+            backend._script.append(ScriptedChunk(quote))
+
+    harness.on_read = on_read
+    result = json.loads(harness.run().stdout)
+    assert "permission_prompts_denied" not in result["interactive"]
+    assert "\x1b" not in harness.backends[0].written
+
+
+def test_measured_permission_prompt_text_is_denied(harness: Harness) -> None:
+    measured = (
+        "Do you want to create m5-probe.txt?\r\n 1. Yes\r\n 2. Yes, and allow Claude to edit files in this "
+        "project's .claude folder for this session\r\n 3. No\r\n tab to amend \xb7 ctrl+x r to report "
+        "unwanted prompt \xb7 esc to cancel"
+    )
+    assert InteractiveTransport.is_permission_prompt(ScreenTail(measured))
+
+
+def test_prompt_after_stop_is_not_answered(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        _deliver_and_stop(turn_dir, now)
+        if now >= 2 and not (turn_dir / "shown").exists():
+            (turn_dir / "shown").write_text("")
+            backend._script.append(ScriptedChunk(PERMISSION_SCREEN))
+
+    harness.on_read = on_read
+    harness.run()
+    assert "\x1b" not in harness.backends[0].written
 
 
 def test_stop_failure_shaped_like_p_api_error(harness: Harness) -> None:

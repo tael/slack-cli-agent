@@ -147,7 +147,7 @@ class PosixPtyBackend:
         return True
 
     def terminate(self, grace: float = TERMINATE_GRACE) -> None:
-        """SIGTERM the whole group, SIGKILL whatever is left after grace."""
+        """SIGTERM the whole group, SIGKILL whatever is left after grace; always reaps the group."""
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self._pgid, signal.SIGTERM)
         deadline = time.monotonic() + grace
@@ -205,6 +205,7 @@ class FakePtyBackend:
         self.written: list[str] = []
         self.exit_sent = False
         self.terminated = False
+        self.terminate_graces: list[float] = []
         self._returncode: int | None = None
 
     def read(self, timeout: float) -> bytes:
@@ -226,6 +227,7 @@ class FakePtyBackend:
 
     def terminate(self, grace: float = TERMINATE_GRACE) -> None:
         self.terminated = True
+        self.terminate_graces.append(grace)
         self._returncode = -signal.SIGTERM
 
     def poll(self) -> int | None:

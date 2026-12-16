@@ -65,6 +65,17 @@ class TestStopShim:
         assert first != second
         assert len(list(tmp_path.glob("Stop-*.json"))) == 2
 
+    def test_concurrent_hooks_never_share_a_file(self, tmp_path: Path) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(8) as pool:
+            paths = list(pool.map(lambda n: stop_shim.record(tmp_path, self.payload(n=n), stamp_ns=7), range(24)))
+        assert len(set(paths)) == 24
+        assert len(list(tmp_path.glob("Stop-*.json"))) == 24
+        assert not list(tmp_path.glob(".*"))
+        contents = sorted(json.loads(p.read_text(encoding="utf-8"))["n"] for p in tmp_path.glob("Stop-*.json"))
+        assert contents == list(range(24))
+
     @pytest.mark.parametrize("raw", ["", "not json", "[1]", "null"])
     def test_bad_input_exits_zero_and_writes_nothing(self, tmp_path: Path, raw: str) -> None:
         assert stop_shim.main(["shim", str(tmp_path)], io.StringIO(raw)) == 0
@@ -270,3 +281,68 @@ class TestResultJsonThroughRealParse:
         assert obj["result"] == "server_error"
         assert obj["session_id"] == "s"
         assert obj["is_error"] is True
+
+
+TEAM2 = FIXTURES / "transcripts" / "84f463cd-team2-intermediate-stop.jsonl"
+
+
+class TestLeadMustAnswerTeammatesBeforeCompletion:
+    """final-on-dm-team2 (12-16): the lead's Stop at 09:33:53.97 came before it read the
+    idle notifications delivered at 53.976; its real answer was written at about 57.1.
+    Hook events are reconstructed from the transcript row times (the run's hook dir is gone)."""
+
+    def events(self, tmp_path: Path, *, with_final_stop: bool) -> list[completion.HookEvent]:
+        transcript = TEAM2
+        if not with_final_stop:  # what was on disk when the intermediate Stop was judged
+            transcript = tmp_path / "before.jsonl"
+            rows = TEAM2.read_text(encoding="utf-8").splitlines()
+            transcript.write_text("\n".join(rows[:-1]) + "\n", encoding="utf-8")
+        def at(second: float) -> int:
+            return int(second * NS_PER_S)
+
+        stop = {"transcript_path": str(transcript), "prompt_id": "p", "stop_hook_active": False}
+        def spawn(name: str) -> dict[str, object]:
+            return {"tool_name": "Agent", "tool_input": {"name": name, "subagent_type": "handoff"}, "prompt_id": "p"}
+        events = [
+            completion.HookEvent("UserPromptSubmit", at(0), {"prompt_id": "p"}),
+            completion.HookEvent("PreToolUse", at(48.8), spawn("alpha")),
+            completion.HookEvent("PreToolUse", at(50.1), spawn("beta")),
+            completion.HookEvent("TeammateIdle", at(52.8), {"teammate_name": "alpha", "prompt_id": "p"}),
+            completion.HookEvent("TeammateIdle", at(53.8), {"teammate_name": "beta", "prompt_id": "p"}),
+            completion.HookEvent("Stop", at(53.97), {**stop, "last_assistant_message": "중간 안내"}),
+        ]
+        if with_final_stop:
+            events.append(completion.HookEvent("Stop", at(57.1), {**stop, "last_assistant_message": "DONE ALPHA BETA"}))
+        return events
+
+    def test_intermediate_stop_is_not_final_even_after_settle(self, tmp_path: Path) -> None:
+        events = self.events(tmp_path, with_final_stop=False)
+        assert decide_completion(events, now_ns=int(57.0 * NS_PER_S)) is None
+
+    def test_intermediate_stop_falls_back_to_quiet_period(self, tmp_path: Path) -> None:
+        events = self.events(tmp_path, with_final_stop=False)
+        done = decide_completion(events, now_ns=int(75.0 * NS_PER_S))
+        assert done is not None and done.reason == completion.REASON_QUIET
+
+    def test_final_stop_after_teammate_messages_completes(self, tmp_path: Path) -> None:
+        events = self.events(tmp_path, with_final_stop=True)
+        done = decide_completion(events, now_ns=int(60.5 * NS_PER_S))
+        assert done is not None
+        assert done.reason == completion.REASON_TEAMMATES_IDLE
+        assert done.last_assistant_message == "DONE ALPHA BETA"
+
+    def test_unreadable_transcript_leaves_hooks_alone(self) -> None:
+        assert completion.lead_answered_teammates("/nonexistent/x.jsonl", {"alpha"}) is None
+
+
+class TestTeamHintInArgv:
+    def test_hint_appended_to_system_prompt_only_on_interactive(self, tmp_path: Path) -> None:
+        from slack_cli_agent.engine.claude_interactive import argv
+
+        cmd = ["claude", "-p", "--output-format", "stream-json", "--settings", "{}",
+               "--append-system-prompt", "지침", "--", "안녕"]
+        out = argv.to_interactive_argv(cmd, tmp_path, "python3")
+        value = out[out.index("--append-system-prompt") + 1]
+        assert value == f"지침\n{argv.TEAM_HINT}" and "name" in argv.TEAM_HINT
+        assert cmd[cmd.index("--append-system-prompt") + 1] == "지침"
+        assert out[-2:] == ["--", "안녕"]
