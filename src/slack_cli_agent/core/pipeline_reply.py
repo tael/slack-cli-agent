@@ -44,6 +44,7 @@ from ..slack.generated_images import (
     ImageUpload,
 )
 from ..slack.late_addendum import late_addendum_prompt
+from .auto_resume import is_synthetic_request
 from .context import WATCH_FOLLOWUP_KEY, RequestContext
 from .markers import (
     missing_recipient_prompt,
@@ -897,7 +898,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
     def _origin_gone(self, ctx: RequestContext) -> bool:
         """Whether the question is definitely deleted. A watch follow-up has no
         Slack message behind its ts, so the lookup would always read as gone."""
-        if (getattr(ctx, "extra", None) or {}).get(WATCH_FOLLOWUP_KEY):
+        if is_synthetic_request(ctx):
             return False
         return self._origin_alive is not None and self._origin_alive.alive(ctx.channel, ctx.ts) is False
 
@@ -914,7 +915,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
             self._watch_queue.enqueue(
                 ctx.channel, ctx.thread_ts, description,
                 # A follow-up's ts is no message: no marks, no deletion check.
-                msg_ts="" if followup else ctx.ts, trust=principal.trust,
+                msg_ts="" if is_synthetic_request(ctx) else ctx.ts, trust=principal.trust,
                 # Kept so the check turn runs as the person who registered it.
                 # The follow-up flag carries the one-per-chain cap forward.
                 extra={

@@ -41,7 +41,6 @@ from ..engine.base import (
     EngineRequest,
     EngineResponse,
     FailureDetail,
-    ModelUsage,
     model_usage_audit,
 )
 from ..engine.capability import EngineCapabilities, ExecutionIsolation
@@ -109,6 +108,8 @@ from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn
 from .audit_execution_path import execution_path_fields
+from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
+from .auto_resume import audit_fields as auto_resume_audit_fields
 from .context import RequestContext
 from .errors import ConfigError, PartialPostError
 from .failure_notice import failure_notice
@@ -151,6 +152,7 @@ from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
+from .turn_model_usage import turn_model_usage as _turn_model_usage
 
 log = logging.getLogger(__name__)
 
@@ -427,6 +429,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # settings.pending_ledger. False drops the cross-turn ledger chain from
         # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
         pending_ledger: bool = True,
+        auto_resume: AutoResume | None = None,
         # Read every turn, so the retrieval block can be switched off without a
         # restart. None never retrieves.
         retrieval_config: Callable[[], RetrievalConfig] | None = None,
@@ -439,6 +442,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._post_corrector = post_corrector
         self._figurative_env = figurative_env
         self._pending_ledger = pending_ledger
+        self._auto_resume = auto_resume or AutoResume.disabled()
         self._spawn = spawn or _spawn_daemon
         self._mcp_routing = mcp_routing
         self._turn_token_warn = turn_token_warn
@@ -936,6 +940,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
                 )
             except Exception:  # the engine failure is what this turn records
                 log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
+        self._auto_resume.on_timeout(
+            turn, lambda text: self._publisher.post(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat))
         # A failed turn spends tokens too: gemini and codex both fill usage on
         # their failure responses.
         self._record(turn, failure=failure, failure_detail=response.failure_detail)
@@ -988,6 +994,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         closing = is_closing_reply(body)
         if closing:
             body, watch_desc = self._drop_closing_conflicts(body, watch_desc, ctx)
+        body, resume = take_resume_signal(body)
         body = self._apply_ask_tag(body, ctx, closing=closing)
         # The model ends a reply that needs no watch with `[[NOWATCH]]`; it is a
         # signal, not content. Strip it here, after guards and the ask tag, so
@@ -1019,7 +1026,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             return None
         return _Draft(
             body=body, watch_desc=watch_desc, watch_due_raw=watch_due_raw,
-            closing=closing, had_nowatch=had_nowatch, recipient=recipient,
+            closing=closing, had_nowatch=had_nowatch, recipient=recipient, resume=resume,
         )
 
     def _publish(self, turn: _Turn, draft: _Draft) -> HandleOutcome:
@@ -1041,6 +1048,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             body, draft.closing, draft.watch_desc, turn.run_id, turn.earlier_run_id,
             draft.watch_due_raw, next_check_at,
         )
+        resume = self._auto_resume.plan(turn, draft.resume, draft.closing)
+        body = resume.with_notice(body)
         unfootered_body = body
 
         def with_footer(text: str) -> str:
@@ -1085,6 +1094,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             posted=delivery.posted,
         )
         watching = self._follow_up(turn, draft, next_check_at)
+        resume.commit(delivery.posted, watching)
         self._report_blocked_tools(turn.response, turn.decision, turn.workdir, turn.start, ctx)
         # The final mark belongs to the worker: it owns queue completion and the
         # buried-message groups, and marking here too duplicates the Slack call
@@ -1817,6 +1827,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             extra["failure_detail"] = str(failure_detail)
         extra.update(self._route_shadow_fields(ctx, decision.resume))
         extra.update(execution_path_fields(turn.request.interactive_session, response.raw))
+        extra.update(auto_resume_audit_fields(ctx))
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
         extra.update(self._plan_workflow_fields(
@@ -2089,6 +2100,7 @@ class _Draft:
     closing: bool
     had_nowatch: bool
     recipient: Recipient | None
+    resume: ResumeSignal
 
 
 @dataclass(frozen=True)
@@ -2110,28 +2122,6 @@ class _AnswerFields:
     body: str
     question: str
     parts: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class _TurnModelUsage:
-    table: Mapping[str, ModelUsage]
-    #: The session of the call that reported the table, when it said.
-    session_id: str
-
-
-def _turn_model_usage(turn_calls: Sequence[EngineResponse]) -> _TurnModelUsage | None:
-    """The per-model table that covers every engine call of this turn.
-
-    Reruns (late addendum, guard rewrite, render recovery) resume the same
-    session, and the table is session-cumulative, so the last call that
-    carries one already holds the earlier calls' tokens. Recording the first
-    call's table would leave the reruns -- often an advisor call among them --
-    out of the request row.
-    """
-    for response in reversed(turn_calls):
-        if response.model_usage:
-            return _TurnModelUsage(response.model_usage, response.session_id or "")
-    return None
 
 
 _THRESHOLD_RESET_NOTE = (

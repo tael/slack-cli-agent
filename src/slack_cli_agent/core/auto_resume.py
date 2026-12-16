@@ -1,0 +1,307 @@
+"""Auto-resume: a turn that leaves work behind queues a synthetic owner turn in the same thread.
+
+The synthetic turn's text is fixed. Nothing the model wrote reaches it, because it runs at
+the owner's trust.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from ..auth.principal import TrustLevel
+from ..config.settings import RuntimeSettings
+from ..observability.audit import IncidentKind
+from .audit_execution_path import execution_path_fields
+from .context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
+from .markers import take_ask_tag, take_continue_tag
+
+log = logging.getLogger(__name__)
+
+MODE_OFF = "off"
+MODE_SHADOW = "shadow"
+MODE_ON = "on"
+
+TRIGGER_CONTINUE_TAG = "continue_tag"
+TRIGGER_TIMEOUT = "timeout"
+TRIGGER_BUDGET_LEDGER = "budget_ledger"
+TRIGGER_INTERACTIVE_INCOMPLETE = "interactive_incomplete"
+
+CONTINUE_TEXT = "직전 턴이 남긴 일을 이어서 끝낸다. 새 지시가 스레드에 있으면 그것을 따른다."
+TIMEOUT_TEXT = (
+    "직전 턴이 시간 상한으로 끊겼다. 어디까지 됐는지 먼저 확인하고 남은 것만 한다. "
+    "이미 한 일은 다시 하지 않는다."
+)
+
+DAY_SEC = 86400
+BUDGET_PRESSURE_RULES = frozenset({"timeout_clamp", "timeout_over_budget"})
+GUARD_LOG_TAIL_BYTES = 262144
+
+
+@dataclass(frozen=True)
+class ResumeSignal:
+    continue_tag: bool = False
+    asked: bool = False
+
+
+def take_resume_signal(body: str) -> tuple[str, ResumeSignal]:
+    """Strips `[[CONTINUE]]` and reports it with whether the same answer asks the owner."""
+    clean, had_tag = take_continue_tag(body)
+    return clean, ResumeSignal(continue_tag=had_tag, asked=take_ask_tag(clean)[1])
+
+
+@dataclass(frozen=True)
+class ResumeLimits:
+    max_continuations: int = 2
+    budget_sec: float = 5400
+    daily_cap: int = 10
+
+
+class ResumeTurn(Protocol):
+    ctx: RequestContext
+    start: float
+    delegation: bool
+    response: Any
+    decision: Any
+    request: Any
+    principal: Any
+
+
+def is_synthetic_request(ctx: RequestContext) -> bool:
+    """A request whose ts is no Slack message."""
+    extra = getattr(ctx, "extra", None) or {}
+    return bool(extra.get(WATCH_FOLLOWUP_KEY) or extra.get(AUTO_RESUME_KEY))
+
+
+def audit_fields(ctx: RequestContext) -> dict[str, Any]:
+    """Request-row fields of a resumed turn; empty for every other turn."""
+    step = (ctx.extra or {}).get(AUTO_RESUME_KEY)
+    if not step:
+        return {}
+    return {"auto_resume_n": step.get("n"), "auto_resume_origin_ts": step.get("origin_ts")}
+
+
+def synthetic_ts(origin_ts: str, n: int) -> str:
+    """Slack-ts shaped and unique per (origin, step); the jobs key must not hit a real message."""
+    seconds, _, micros = origin_ts.partition(".")
+    return f"{seconds}.{micros[:4].ljust(4, '0')}7{n}"
+
+
+def budget_pressure(log_path: Path | None, session_id: str, since: float) -> bool:
+    """Whether a turn-budget guard clamped or refused a call of this session since `since`."""
+    if log_path is None or not session_id:
+        return False
+    try:
+        with log_path.open("rb") as handle:
+            handle.seek(0, 2)
+            handle.seek(max(handle.tell() - GUARD_LOG_TAIL_BYTES, 0))
+            lines = handle.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        try:
+            row = json.loads(line)
+            at = datetime.strptime(row["time"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if row.get("session") == session_id and row.get("rule_id") in BUDGET_PRESSURE_RULES and at >= since:
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class _Verdict:
+    trigger: str
+    skip_reason: str
+    n: int
+    origin_ts: str
+    since_origin_sec: float
+    text: str
+
+
+class ResumePlan:
+    """What a turn decided before posting; `commit` acts on it once the answer is up."""
+
+    def __init__(self, notice: str = "", commit: Callable[[bool, bool], None] | None = None) -> None:
+        self.notice = notice
+        self._commit = commit
+
+    def with_notice(self, body: str) -> str:
+        return f"{body.rstrip()}\n\n> {self.notice}" if self.notice else body
+
+    def commit(self, posted: bool, watching: bool) -> None:
+        if self._commit is not None:
+            self._commit(posted, watching)
+
+
+class AutoResume:
+    def __init__(
+        self, *, mode: str, audit: Any, queue: Any, limits: ResumeLimits, now: Callable[[], float],
+        max_attempts: int = 0, guard_log: Path | None = None,
+    ) -> None:
+        self._mode = mode if mode in (MODE_SHADOW, MODE_ON) else MODE_OFF
+        self._audit = audit
+        self._queue = queue
+        self._limits = limits
+        self._now = now
+        self._max_attempts = max_attempts
+        self._guard_log = guard_log
+
+    @classmethod
+    def disabled(cls) -> AutoResume:
+        return cls(mode=MODE_OFF, audit=None, queue=None, limits=ResumeLimits(), now=lambda: 0.0)
+
+    def plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool) -> ResumePlan:
+        if self._mode == MODE_OFF:
+            return ResumePlan()
+        verdict = (
+            self._judge(turn, TRIGGER_CONTINUE_TAG, asked=signal.asked, closing=closing)
+            if signal.continue_tag else None
+        )
+        notice = self._notice(verdict) if self._mode == MODE_ON and verdict else ""
+
+        def commit(posted: bool, watching: bool) -> None:
+            if verdict is None:
+                verdict_now = self._shadow_verdict(turn, signal, closing, watching)
+            else:
+                verdict_now = verdict
+            if verdict_now is not None and posted:
+                self._act(turn, verdict_now)
+
+        return ResumePlan(notice, commit)
+
+    def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
+        """A turn that ended on its time limit after the retry; `post` puts a line in the thread."""
+        if self._mode == MODE_OFF or turn.response.failure_reason != "timeout":
+            return
+        verdict = self._judge(turn, TRIGGER_TIMEOUT, asked=False, closing=False)
+        if self._mode == MODE_ON and not verdict.skip_reason:
+            limit = getattr(turn.response.failure_detail, "timeout_sec", None)
+            head = f"{limit}초 상한에 걸려 끊김. " if limit else "시간 상한에 걸려 끊김. "
+            try:
+                post(f"{head}자동으로 이어서 진행함 ({verdict.n}/{self._limits.max_continuations})")
+            except Exception:
+                log.warning("자동 이어받기 안내 게시 실패", exc_info=True)
+        self._act(turn, verdict)
+
+    def _notice(self, verdict: _Verdict) -> str:
+        cap = self._limits.max_continuations
+        if not verdict.skip_reason:
+            return f"남은 일은 자동으로 이어서 진행함 ({verdict.n}/{cap})"
+        if verdict.skip_reason == "chain_limit" and verdict.trigger == TRIGGER_CONTINUE_TAG and verdict.n > cap:
+            return f"자동 이어받기 {cap}회를 다 씀. '계속' 이라고 보내면 이어감"
+        return ""
+
+    def _shadow_verdict(
+        self, turn: ResumeTurn, signal: ResumeSignal, closing: bool, watching: bool,
+    ) -> _Verdict | None:
+        if self._mode != MODE_SHADOW:
+            return None
+        incomplete = execution_path_fields(turn.request.interactive_session, turn.response.raw or {})
+        if incomplete.get("interactive_incomplete"):
+            return self._judge(turn, TRIGGER_INTERACTIVE_INCOMPLETE, asked=signal.asked, closing=closing)
+        pressured = budget_pressure(self._guard_log, turn.decision.session_id, turn.start)
+        if pressured and not watching:
+            return self._judge(turn, TRIGGER_BUDGET_LEDGER, asked=signal.asked, closing=closing)
+        return None
+
+    def _judge(self, turn: ResumeTurn, trigger: str, *, asked: bool, closing: bool) -> _Verdict:
+        ctx = turn.ctx
+        step = (ctx.extra or {}).get(AUTO_RESUME_KEY) or {}
+        done = int(step.get("n") or 0)
+        origin_ts = str(step.get("origin_ts") or ctx.ts)
+        origin_start = float(step.get("origin_start") or turn.start)
+        since = max(self._now() - origin_start, 0.0)
+        reason = self._skip_reason(turn, done, since, asked=asked, closing=closing)
+        text = TIMEOUT_TEXT if trigger == TRIGGER_TIMEOUT else CONTINUE_TEXT
+        return _Verdict(trigger, reason, done + 1, origin_ts, since, text)
+
+    def _skip_reason(self, turn: ResumeTurn, done: int, since: float, *, asked: bool, closing: bool) -> str:
+        ctx = turn.ctx
+        if turn.principal.trust is not TrustLevel.OWNER or ctx.from_bot:
+            return "not_owner"
+        if turn.delegation:
+            return "delegated"
+        if (ctx.extra or {}).get(WATCH_FOLLOWUP_KEY) or done >= self._limits.max_continuations:
+            return "chain_limit"
+        if asked:
+            return "ask"
+        if closing:
+            return "closing"
+        if since > self._limits.budget_sec:
+            return "budget_exhausted"
+        if self._queued_today() >= self._limits.daily_cap:
+            return "daily_cap"
+        return "thread_busy" if self._thread_busy(ctx) else ""
+
+    def _queued_today(self) -> int:
+        now = self._now()
+        try:
+            found = self._audit.rows_between(now - DAY_SEC, now + 1, IncidentKind.AUTO_RESUME.value)
+        except Exception:
+            log.warning("자동 이어받기 일일 횟수 조회 실패", exc_info=True)
+            return 0
+        return sum(1 for row in found if row.get("decision") == "queued")
+
+    def _thread_busy(self, ctx: RequestContext) -> bool:
+        try:
+            return bool(self._queue.blocked_on_thread(ctx.thread_ts, ctx.ts))
+        except Exception:
+            log.warning("자동 이어받기 스레드 조회 실패", exc_info=True)
+            return True
+
+    def _act(self, turn: ResumeTurn, verdict: _Verdict) -> None:
+        ctx = turn.ctx
+        fields: dict[str, Any] = {
+            "trigger": verdict.trigger, "n": verdict.n, "origin_ts": verdict.origin_ts,
+            "since_origin_sec": round(verdict.since_origin_sec, 1),
+        }
+        if verdict.skip_reason:
+            decision, fields["skip_reason"] = "skipped", verdict.skip_reason
+        elif self._mode == MODE_SHADOW:
+            decision = "shadow"
+        else:
+            decision, reason, ts = self._enqueue(turn, verdict)
+            fields["followup_ts"] = ts
+            if reason:
+                fields["skip_reason"] = reason
+        self._audit.record(
+            IncidentKind.AUTO_RESUME.value, channel=ctx.channel, thread_ts=ctx.thread_ts, decision=decision, **fields,
+        )
+
+    def _enqueue(self, turn: ResumeTurn, verdict: _Verdict) -> tuple[str, str, str]:
+        ctx = turn.ctx
+        step = (ctx.extra or {}).get(AUTO_RESUME_KEY) or {}
+        origin_start = float(step.get("origin_start") or turn.start)
+        ts = synthetic_ts(verdict.origin_ts, verdict.n)
+        resumed = RequestContext(
+            channel=ctx.channel, user=ctx.user, ts=ts, thread_ts=ctx.thread_ts, text=verdict.text,
+            is_direct_message=ctx.is_direct_message,
+            extra={AUTO_RESUME_KEY: {"n": verdict.n, "origin_ts": verdict.origin_ts, "origin_start": origin_start}},
+        )
+        try:
+            queued = self._queue.enqueue(resumed, max_attempts=self._max_attempts)
+        except Exception:
+            log.exception("자동 이어받기 등록 실패 : %s %s", ctx.channel, ctx.ts)
+            return "skipped", "enqueue_error", ts
+        return ("queued", "", ts) if queued else ("skipped", "duplicate", ts)
+
+
+def build_auto_resume(settings: RuntimeSettings, audit: Any, queue: Any, state_dir: Path | None) -> AutoResume:
+    from ..guard.hookkit import STATE_DIR_ENV, guard_log_path
+
+    limits = ResumeLimits(
+        max_continuations=settings.auto_resume_max_continuations,
+        budget_sec=settings.auto_resume_budget_sec, daily_cap=settings.auto_resume_daily_cap,
+    )
+    return AutoResume(
+        mode=settings.auto_resume, audit=audit, queue=queue, limits=limits, now=time.time,
+        max_attempts=settings.job_max_attempts,
+        guard_log=guard_log_path({STATE_DIR_ENV: str(state_dir)}) if state_dir else None,
+    )

@@ -229,6 +229,7 @@ from ..welcome.plugin import WelcomePlugin
 from ..welcome.service import WelcomeService
 from ..welcome.store import WelcomeStore
 from .access import RequestAccess
+from .auto_resume import build_auto_resume
 from .context import RequestContext
 from .errors import AgentError
 from .ingress import IngressService
@@ -1010,6 +1011,7 @@ class Application(TurnTranscriptQueries):
                     else None
                 ),
                 pending_ledger=self._settings.pending_ledger,
+                auto_resume=build_auto_resume(self._settings, self.audit(), self.queue(), self._profile.state_dir),
                 publisher=self.publisher(),
                 audit=self.audit(),
                 channels=self._channels,
@@ -1211,9 +1213,7 @@ class Application(TurnTranscriptQueries):
         )
 
     def _reclaim_stale_admin_claims(self) -> None:
-        stale = self.admin_claims().reclaim_stale(
-            time.time() - self._settings.admin_claim_stale_sec
-        )
+        stale = self.admin_claims().reclaim_stale(time.time() - self._settings.admin_claim_stale_sec)
         for claim in stale:
             log.warning("관리 명령이 처리 도중 끊겼다 : %s:%s : %s", claim.channel, claim.ts, claim.owner)
             self.reactions().mark_failed(claim.channel, claim.ts)
@@ -1229,9 +1229,7 @@ class Application(TurnTranscriptQueries):
         )
 
     def _purge_done_epochs(self) -> None:
-        removed = self.connection_epochs().purge_done(
-            time.time() - self._settings.epoch_retention_sec
-        )
+        removed = self.connection_epochs().purge_done(time.time() - self._settings.epoch_retention_sec)
         self._epoch_purge_log.record(removed)
 
     def watch_jobs(self) -> WatchJobQueue:
