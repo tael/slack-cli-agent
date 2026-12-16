@@ -15,6 +15,7 @@ persona/
 *.db-shm
 *.jsonl
 !tests/corpus/**/*.jsonl
+!tests/fixtures/**/*.jsonl
 *.pid
 *.log
 
