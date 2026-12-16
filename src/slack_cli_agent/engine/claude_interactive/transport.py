@@ -157,6 +157,7 @@ class InteractiveTransport:
                 lambda: any(turn_dir.glob("UserPromptSubmit-*.json")),
             )
             if startup.status is not StartupStatus.READY:
+                log.warning("대화형 기동 화면 끝(%s) : %s", startup.handled, startup.screen_tail[-400:])
                 backend.terminate()
                 return self._fallback(
                     f"startup:{startup.status.value}", cmd, cwd, max(deadline - self.clock.now(), 1.0),
