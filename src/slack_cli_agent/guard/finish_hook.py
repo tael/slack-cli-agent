@@ -475,7 +475,7 @@ def _is_recipient_retry_turn(rows: Sequence[Mapping[str, Any]]) -> bool:
     evidence to read and blocks the whole body."""
     head = missing_recipient_prompt().split("\n", 1)[0][:40]
     for entry in reversed(rows):
-        if entry.get("type") != "user" or entry.get("isMeta"):
+        if entry.get("type") != "user" or entry.get("isMeta") or hookkit.is_teammate_message(entry):
             continue
         message = entry.get("message")
         content = message.get("content") if isinstance(message, Mapping) else None
@@ -508,6 +508,8 @@ def main(argv: list[str]) -> int:
         if rows and _is_recipient_retry_turn(rows):
             return 0
         this_turn_rows = hookkit.rows_since_human_input(rows) if rows else []
+        if hookkit.teammates_pending(this_turn_rows, payload.get("background_tasks")):
+            return 0
         turn = turn_from_transcript_rows(
             rows,
             last_assistant_message=payload.get("last_assistant_message"),

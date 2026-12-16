@@ -108,7 +108,10 @@ def request_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drops the user lines Claude Code writes for hook feedback (isMeta,
     such as "Stop hook feedback:"). They are not a new request, and taking
     them for one would forget the Agent calls the main already made."""
-    return [r for r in records if not (r.get("type") == "user" and r.get("isMeta"))]
+    return [
+        r for r in records
+        if not (r.get("type") == "user" and (r.get("isMeta") or hookkit.is_teammate_message(r)))
+    ]
 
 
 def judge(

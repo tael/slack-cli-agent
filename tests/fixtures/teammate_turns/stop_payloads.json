@@ -1,0 +1,65 @@
+[
+ {
+  "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+  "prompt_id": "f936019d-f0f0-46e7-ab92-6d523d0b3e87",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "alpha 와 beta 를 팀원으로 띄웠고 지금 실행 중임. 두 결과가 모두 들어오면 최종 답을 낼 예정.\n\n[[RECIPIENT:ASKER]]",
+  "background_tasks": [
+   {
+    "id": "tn4qyyl8q",
+    "type": "teammate",
+    "status": "running",
+    "description": "alpha runs echo ALPHA"
+   },
+   {
+    "id": "trjfzt8dz",
+    "type": "teammate",
+    "status": "running",
+    "description": "beta runs echo BETA"
+   }
+  ]
+ },
+ {
+  "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+  "prompt_id": "f936019d-f0f0-46e7-ab92-6d523d0b3e87",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "alpha 결과(ALPHA) 수신함. beta 결과 대기 중.\n\n[[RECIPIENT:ASKER]]",
+  "background_tasks": [
+   {
+    "id": "tn4qyyl8q",
+    "type": "teammate",
+    "status": "running",
+    "description": "alpha runs echo ALPHA"
+   },
+   {
+    "id": "trjfzt8dz",
+    "type": "teammate",
+    "status": "running",
+    "description": "beta runs echo BETA"
+   }
+  ]
+ },
+ {
+  "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+  "prompt_id": "f936019d-f0f0-46e7-ab92-6d523d0b3e87",
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "DONE ALPHA BETA\n\n[[RECIPIENT:ASKER]]",
+  "background_tasks": [
+   {
+    "id": "tn4qyyl8q",
+    "type": "teammate",
+    "status": "running",
+    "description": "alpha runs echo ALPHA"
+   },
+   {
+    "id": "trjfzt8dz",
+    "type": "teammate",
+    "status": "running",
+    "description": "beta runs echo BETA"
+   }
+  ]
+ }
+]
