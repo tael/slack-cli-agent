@@ -1129,7 +1129,7 @@ class TurnTierSection(PromptSection):
     _RULE = "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다"
     #: Work turns only: in a chat channel this line sends small talk to a lookup.
     _LOOKUP_FIRST = "조회로 답할 수 있는 질문은 붙은 조회 도구로 먼저 찾아 답한다"
-    _LOOKUP_DELEGATED = "조회로 답할 수 있는 질문은 작업자에게 조회를 맡겨 답한다"
+    _LOOKUP_DELEGATED = "조회로 답할 수 있는 질문은 Agent 로 작업자에게 조회를 맡겨 답한다"
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return ctx.turn_tier in TIER_NOTES
