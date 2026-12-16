@@ -35,6 +35,8 @@ DONE_TEXT = "계획을 받았다. 작업 순서는 따로 안내된다."
 FAILED_TEXT = "계획을 받지 못했다. 요청을 그대로 보고 진행한다."
 FAILURE_STATUS = "error:agent"
 EVENT_FAILURE = "PostToolUseFailure"
+#: Plan-file keys the prestart hook leaves on the pending record; the planner call's record keeps them.
+NOTE_KEYS = ("prestart_status", "prestart_elapsed_sec")
 
 
 def _response_text(response: Any) -> str:
@@ -67,7 +69,7 @@ def _pending_transcript(data: dict[str, Any]) -> str | None:
     return str(transcript) if plan is not None and plan.get("status") in ("pending", "skipped") else None
 
 
-def _write(transcript: str, record: dict[str, Any]) -> None:
+def write(transcript: str, record: dict[str, Any]) -> None:
     ps = plan_agent._plan_start()
     try:
         ps._write_json(ps.plan_path(transcript), record)
@@ -83,25 +85,37 @@ def _elapsed(response: Any, started: float) -> float:
     return round(max(time.time() - started, 0.0), 1)
 
 
-def _settle(transcript: str, data: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """(status, record) from the planner's reply."""
+def build_record(
+    transcript: str, status: str, plan: dict[str, Any] | None, source: str, fallback_request: str = "",
+) -> dict[str, Any]:
+    """The plan file record for a parsed plan, settled against the saved request."""
     ps = plan_agent._plan_start()
-    record: dict[str, Any] = {"model": plan_agent.PLANNER_MODEL, "source": SOURCE}
-    given = (data.get("tool_input") or {}).get("prompt")
-    if not isinstance(given, str) or given.strip() in ("", plan_agent.PLACEHOLDER_PROMPT):
-        return "bad_input", record
-    found = plan_agent.planner_input(transcript)
-    request, context = (found.request, found.context) if found else (given, "")
-    status, plan = plan_agent.parse_text(_response_text(data.get("tool_response")))
+    record: dict[str, Any] = {"model": plan_agent.PLANNER_MODEL, "source": source}
     if plan is not None:
+        found = plan_agent.planner_input(transcript)
+        request, context = (found.request, found.context) if found else (fallback_request, "")
         ps.settle_plan(
             plan, record, transcript=transcript, request=request, context=context,
             candidates=ps.workflow_candidates(), mode=ps.refine_mode(), intake=ps.intake_enabled(),
         )
-    return status, record
+    return record
 
 
-def _context(transcript: str) -> str:
+def _settle(transcript: str, data: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(status, record) from the planner's reply."""
+    given = (data.get("tool_input") or {}).get("prompt")
+    found = plan_agent.planner_input(transcript)
+    # With the prestart on, the call may carry only the placeholder while the saved request stands in.
+    placeholder_ok = plan_agent.prestart_enabled() and found is not None
+    if not isinstance(given, str) or given.strip() == "" or (
+        plan_agent.is_placeholder(given) and not placeholder_ok
+    ):
+        return "bad_input", {"model": plan_agent.PLANNER_MODEL, "source": SOURCE}
+    status, plan = plan_agent.parse_text(_response_text(data.get("tool_response")))
+    return status, build_record(transcript, status, plan, SOURCE, given)
+
+
+def plan_context(transcript: str) -> str:
     verdict, context = plan_gate.decide({"transcript_path": transcript})
     return context if verdict == "inject" else ""
 
@@ -113,10 +127,11 @@ def _on_result(transcript: str, data: dict[str, Any]) -> dict[str, Any] | None:
     except Exception as exc:  # noqa: BLE001 - the plan file records the failure
         status, record = "error:" + type(exc).__name__, {"model": plan_agent.PLANNER_MODEL, "source": SOURCE}
     record["status"] = status
+    record.update({key: started[key] for key in NOTE_KEYS if key in started})
     record["elapsed_sec"] = _elapsed(data.get("tool_response"), float(started.get("started_at") or time.time()))
     record["finished_at"] = time.time()
-    _write(transcript, record)
-    context = _context(transcript) if status == "ok" else ""
+    write(transcript, record)
+    context = plan_context(transcript) if status == "ok" else ""
     text = DONE_TEXT if status == "ok" else FAILED_TEXT
     out: dict[str, Any] = {"hookEventName": "PostToolUse"}
     if context:
@@ -133,9 +148,10 @@ def handle(data: dict[str, Any]) -> dict[str, Any] | None:
         if transcript is None:
             return None
         if data.get("hook_event_name") == EVENT_FAILURE:
-            _write(transcript, {
+            started = plan_gate._read_plan(plan_gate.plan_path(transcript), time.time()) or {}
+            write(transcript, {
                 "status": FAILURE_STATUS, "model": plan_agent.PLANNER_MODEL, "source": SOURCE,
-                "finished_at": time.time(),
+                "finished_at": time.time(), **{key: started[key] for key in NOTE_KEYS if key in started},
             })
             return None
         return _on_result(transcript, data)

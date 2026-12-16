@@ -1034,8 +1034,7 @@ class Application(TurnTranscriptQueries):
                 plan_gate_responses=(
                     self._settings.plan_gate_responses if self._settings.plan_flow else 0
                 ),
-                plan_intake=self._settings.plan_intake,
-                plan_refine=self._settings.plan_refine,
+                plan_intake=self._settings.plan_intake, plan_refine=self._settings.plan_refine,
                 plan_intake_inject=self._settings.plan_intake_inject,
                 plan_intake_check=self._settings.plan_intake_check,
                 plan_intake_schema=self._settings.plan_intake_schema,
@@ -1063,7 +1062,7 @@ class Application(TurnTranscriptQueries):
                 plan_file=self._plan_file_path,
                 intake_ack=self._settings.intake_ack,
                 intake_ack_after_sec=self._settings.intake_ack_after_sec,
-                main_ack=self._settings.main_ack,
+                main_ack=self._settings.main_ack, plan_prestart=self._settings.plan_prestart,
                 # built lazily rather than as a field — eagerly building it here would
                 # look up the bot user ID, making assembly alone call out to Slack
                 participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),

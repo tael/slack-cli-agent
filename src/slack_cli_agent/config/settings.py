@@ -356,6 +356,10 @@ class RuntimeSettings:
     # When on, a turn that posts an intake ack asks the claude main model for an `ACK:` line
     # before its first tool call and posts that line, ahead of the plan's ack. Needs intake_ack.
     main_ack: bool = False
+    # When on, the bot starts the planner (a one-shot haiku call) as soon as a delegating claude turn
+    # begins, and the hooks hand the finished plan to the main instead of a serial planner call.
+    # Needs plan_flow. Passed as SCA_PLAN_PRESTART.
+    plan_prestart: bool = False
 
     #: The restart supervisor writes an apply-request itself when the install
     #: checkout's HEAD moves on main with a clean tree.

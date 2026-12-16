@@ -1,0 +1,311 @@
+"""Plan prestart, hook side: prompt-time delivery, the gate wait and the serial fallback."""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_plan_agent import PLAN
+
+from slack_cli_agent.guard import hookkit
+from slack_cli_agent.guard import plan_agent as pa
+from slack_cli_agent.guard import plan_prestart as pp
+from slack_cli_agent.guard import plan_start as ps
+from slack_cli_agent.guard.posttool import plan_agent_result as par
+from slack_cli_agent.guard.pretool import plan_agent_gate as gate
+from slack_cli_agent.guard.pretool import plan_gate as pg
+from slack_cli_agent.observability import guard_deny_notify as notify
+
+REQUEST = "세 가지를 알려줘"
+TURN = "C1:1.5"
+PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": "plan"}
+WORKER_INPUT = {"subagent_type": "lookup", "prompt": "x"}
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (ps.WORKFLOWS_ENV, ps.REFINE_ENV, ps.STEPS_ENV, pa.PRESTART_ENV, "SCA_STATE_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PLAN_GATE", "3")
+    monkeypatch.setenv("AGENT_DELEGATION", "lookup,analyst")
+    monkeypatch.setenv(ps.INTAKE_ENV, "1")
+    monkeypatch.setenv(ps.INTAKE_SCHEMA_ENV, "2")
+    monkeypatch.setenv("TURN_ID", TURN)
+
+
+@pytest.fixture
+def transcript(tmp_path: Path) -> str:
+    return str(tmp_path / "s.jsonl")
+
+
+@pytest.fixture
+def result_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "prestart.json"
+    monkeypatch.setenv(pa.PRESTART_ENV, str(path))
+    return path
+
+
+def _result(path: Path, status: str = "ok", **extra: Any) -> None:
+    record: dict[str, Any] = {
+        "turn_id": TURN, "status": status, "plan": json.loads(json.dumps(PLAN)) if status == "ok" else None,
+        "model": "haiku", "started_at": time.time(), "timeout_sec": 20.0, "elapsed_sec": 9.9,
+        "finished_at": time.time(), **extra,
+    }
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
+def _submit(transcript: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"transcript_path": transcript, "prompt": REQUEST})))
+    ps.main(["plan_start.py"])
+    out = capsys.readouterr().out
+    return str(json.loads(out)["hookSpecificOutput"]["additionalContext"]) if out else ""
+
+
+def _record(transcript: str) -> dict[str, Any]:
+    return json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
+
+
+def _pending(transcript: str) -> None:
+    Path(transcript).parent.mkdir(parents=True, exist_ok=True)
+    ps.prompt_path(transcript).write_text(REQUEST, encoding="utf-8")
+    ps.plan_path(transcript).write_text(json.dumps({"status": "pending", "started_at": time.time()}))
+
+
+def _call(transcript: str, tool: str, tool_input: dict[str, Any]) -> hookkit.Call:
+    return hookkit.Call({"transcript_path": transcript, "tool_name": tool, "tool_input": tool_input})
+
+
+class TestPromptSubmit:
+    def test_without_the_env_the_output_is_todays(
+        self, transcript: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        assert _submit(transcript, capsys, monkeypatch) == pa.PLANNER_FIRST_LINE.strip()
+        assert _record(transcript)["status"] == "pending"
+
+    def test_a_ready_plan_is_injected_and_settled_without_the_planner_line(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _result(result_path)
+        out = _submit(transcript, capsys, monkeypatch)
+        assert out.startswith(pg.INJECT_HEAD) and pa.PLANNER_FIRST_LINE.strip() not in out
+        record = _record(transcript)
+        assert record["status"] == "ok" and record["delivery"] == "prompt" and record["wait_sec"] == 0
+        assert record["source"] == "prestart" and record["prestart_status"] == "ok"
+        assert record["prestart_elapsed_sec"] == 9.9 and record["finished_at"] > 0
+        assert not ps.prompt_path(transcript).exists()
+
+    def test_a_running_plan_gets_the_placeholder_line(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _result(result_path, pp.RUNNING)
+        out = _submit(transcript, capsys, monkeypatch)
+        assert pp.PRESTART_FIRST_LINE in out and 'prompt="plan"' in out
+        assert _record(transcript)["status"] == "pending"
+
+    def test_a_failed_plan_falls_back_to_the_serial_line_and_is_noted(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _result(result_path, "timeout", elapsed_sec=20.0)
+        assert _submit(transcript, capsys, monkeypatch) == pa.PLANNER_FIRST_LINE.strip()
+        record = _record(transcript)
+        assert record["status"] == "pending" and record["prestart_status"] == "timeout"
+
+    def test_another_turns_result_is_ignored(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _result(result_path, turn_id="C9:9.9")
+        assert _submit(transcript, capsys, monkeypatch) == pa.PLANNER_FIRST_LINE.strip()
+
+    def test_a_used_result_is_not_used_by_the_next_submit_of_the_turn(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _result(result_path)
+        _submit(transcript, capsys, monkeypatch)
+        assert _submit(transcript, capsys, monkeypatch) == pa.PLANNER_FIRST_LINE.strip()
+        assert _record(transcript)["status"] == "pending"
+
+    def test_a_short_plan_injects_nothing(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _result(result_path)
+        record = json.loads(result_path.read_text())
+        record["plan"] = {"type": "short", "branches": []}
+        result_path.write_text(json.dumps(record))
+        assert _submit(transcript, capsys, monkeypatch) == ""
+        assert _record(transcript)["status"] == "ok"
+
+
+class TestGate:
+    def test_planner_call_waits_for_a_running_plan_then_refuses_with_it(
+        self, transcript: str, result_path: Path,
+    ) -> None:
+        _pending(transcript)
+        _result(result_path, pp.RUNNING)
+        threading.Timer(0.5, _result, args=(result_path,)).start()
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.deny.startswith(pp.DELIVERED_MARKER) and pg.INJECT_HEAD in result.deny
+        assert result.rule_id == pp.RULE_ID and not result.deny.startswith(gate.MARKER)
+        record = _record(transcript)
+        assert record["status"] == "ok" and record["delivery"] == "gate" and 0.3 <= record["wait_sec"] < 5
+
+    def test_a_worker_call_first_gets_the_same_delivery(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path)
+        result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
+        assert result is not None and result.deny.startswith(pp.DELIVERED_MARKER)
+        assert _record(transcript)["wait_sec"] == 0
+
+    def test_after_delivery_calls_go_through(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path)
+        gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is None
+
+    def test_a_short_plan_refuses_with_the_answer_directly_note(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path)
+        record = json.loads(result_path.read_text())
+        record["plan"] = {"type": "short", "branches": []}
+        result_path.write_text(json.dumps(record))
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.deny == pp.DELIVERED_SHORT_REASON
+
+    @pytest.mark.parametrize("status", ["timeout", "error:cli", "bad_output"])
+    def test_a_failed_result_lets_the_planner_call_run_with_the_saved_request(
+        self, transcript: str, result_path: Path, status: str,
+    ) -> None:
+        _pending(transcript)
+        _result(result_path, status)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and not result.deny and result.updated_input is not None
+        assert result.updated_input["prompt"] == REQUEST and result.updated_input["run_in_background"] is False
+        assert _record(transcript)["status"] == "pending" and _record(transcript)["prestart_status"] == status
+
+    def test_a_failed_result_leaves_todays_denial_for_a_worker_call(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path, "error:cli")
+        result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
+        assert result is not None and result.deny.startswith(gate.MARKER)
+
+    def test_a_missing_file_is_the_serial_path(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and not result.deny and result.updated_input["prompt"] == REQUEST
+
+    def test_a_result_that_never_finishes_is_given_up_on(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(pp, "WAIT_GRACE_SEC", 0.0)
+        monkeypatch.setattr(pp, "POLL_SEC", 0.05)
+        _pending(transcript)
+        _result(result_path, pp.RUNNING, timeout_sec=0.3, started_at=time.time())
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and not result.deny
+        assert _record(transcript)["prestart_status"] == "timeout"
+
+    def test_another_turns_result_is_ignored(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path, turn_id="C9:9.9")
+        result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
+        assert result is not None and result.deny.startswith(gate.MARKER)
+
+    def test_parallel_calls_settle_once_and_both_are_refused(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path)
+        settles: list[str] = []
+        real = pp.settle
+
+        def counted(*args: Any, **kwargs: Any) -> str:
+            settles.append("x")
+            time.sleep(0.2)
+            return real(*args, **kwargs)
+
+        pp.settle = counted  # type: ignore[assignment]
+        try:
+            results: list[Any] = []
+            def worker() -> None:
+                results.append(gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))))
+
+            threads = [threading.Thread(target=worker) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        finally:
+            pp.settle = real  # type: ignore[assignment]
+        assert len(settles) == 1 and len(results) == 2
+        denials = sorted(r.deny.split("\n")[0][:40] for r in results if r is not None)
+        assert len(denials) == 2 and all(d.startswith(pp.DELIVERED_MARKER) for d in denials)
+
+    def test_the_ledger_is_written_once(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        calls: list[str] = []
+        monkeypatch.setattr(ps, "_write_ledger", lambda *a, **k: calls.append("w") or "none")
+        monkeypatch.setenv(ps.STEPS_ENV, "1")
+        _pending(transcript)
+        _result(result_path)
+        gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
+        gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
+        assert calls == ["w"]
+
+    def test_delivery_is_not_counted_by_the_escape_cap(self) -> None:
+        assert not pp.DELIVERED_MARKER.startswith(gate.MARKER) and pp.DELIVERED_MARKER != gate.MARKER
+        assert pp.DELIVERED_MARKER not in gate.MARKER
+
+
+class TestDispatcher:
+    def test_delivery_is_a_deny_reply_and_plan_gate_is_silent(self, transcript: str, result_path: Path) -> None:
+        from slack_cli_agent.guard.pretool import dispatch
+
+        _pending(transcript)
+        _result(result_path)
+        reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Agent", dict(WORKER_INPUT)))
+        assert reply is not None
+        out = reply["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny" and pp.DELIVERED_MARKER in out["permissionDecisionReason"]
+        assert pg.decide({"transcript_path": transcript})[0] == "already"
+
+
+class TestNotify:
+    def test_a_delivery_deny_is_not_notified(self) -> None:
+        line = json.dumps({"decision": "deny", "rule_id": pp.RULE_ID, "reason": "x", "guard": gate.NAME}).encode()
+        assert notify._parse(line) is None
+        other = json.dumps({"decision": "deny", "rule_id": "plan_first", "reason": "x", "guard": gate.NAME}).encode()
+        assert notify._parse(other) is not None
+
+
+class TestResult:
+    def test_a_placeholder_prompt_is_accepted_only_with_the_prestart_and_a_saved_request(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _pending(transcript)
+        data = {
+            "hook_event_name": "PostToolUse", "transcript_path": transcript, "tool_name": "Agent",
+            "tool_input": dict(PLANNER_INPUT),
+            "tool_response": {"status": "completed", "content": [{"type": "text", "text": json.dumps(PLAN)}]},
+        }
+        monkeypatch.delenv(pa.PRESTART_ENV)
+        par.handle(json.loads(json.dumps(data)))
+        assert _record(transcript)["status"] == "bad_input"
+        _pending(transcript)
+        monkeypatch.setenv(pa.PRESTART_ENV, str(result_path))
+        par.handle(json.loads(json.dumps(data)))
+        assert _record(transcript)["status"] == "ok"
+
+    def test_the_serial_record_keeps_the_prestart_note(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path, "error:cli")
+        gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        par.handle({
+            "hook_event_name": "PostToolUse", "transcript_path": transcript, "tool_name": "Agent",
+            "tool_input": {**PLANNER_INPUT, "prompt": REQUEST},
+            "tool_response": {"status": "completed", "content": [{"type": "text", "text": json.dumps(PLAN)}]},
+        })
+        record = _record(transcript)
+        assert record["status"] == "ok" and record["source"] == "agent" and record["prestart_status"] == "error:cli"

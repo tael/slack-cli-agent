@@ -55,7 +55,6 @@ from ..guard.mentions import (
     RecipientResolver,
 )
 from ..guard.pipeline import GuardPipeline
-from ..guard.plan_agent import recorded_status
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -65,7 +64,7 @@ from ..guard.plan_start import WORKFLOWS_ENV as PLAN_WORKFLOWS_ENV
 from ..guard.plan_steps import SKILLS_ENV as PLAN_SKILLS_ENV
 from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
-from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV, intake_view
+from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV
 from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
 from ..guard.watch import (
     watch_due_at,
@@ -122,6 +121,7 @@ from .markers import (
 )
 from .mcp_routing import encode_servers, select_mcp_servers
 from .pipeline_ack import IntakeAckStageMixin
+from .pipeline_plan_prestart import PlanStageMixin
 from .pipeline_ports import (
     AccessPolicyPort,
     AdvisorEngine,
@@ -259,7 +259,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
 
 
-class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
+class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
     def __init__(
         self,
         *,
@@ -325,6 +325,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         intake_ack_after_sec: float = 12.0,
         # The claude main model's `ACK:` line becomes the ack (RuntimeSettings.main_ack).
         main_ack: bool = False,
+        plan_prestart: bool = False,
         mention_table: Callable[[], Mapping[str, str]] = dict,
         slow_reporter: SlowRequestReporter | None = None,
         # Splits each request's wall time into items for its audit row (time_breakdown); None omits it.
@@ -487,6 +488,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._intake_ack = intake_ack
         self._intake_ack_after_sec = intake_ack_after_sec
         self._main_ack = main_ack
+        self._plan_prestart = plan_prestart
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
         # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
@@ -869,7 +871,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
                 if self._plan_file is not None and turn.request.session_id else None
             ),
         )
-        with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext():
+        with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext(), self._plan_prestart_stage(turn):
             self._invoke(turn)
             if not turn.response.ok and self._sessions.should_retry_with_new_session(
                 turn.response.failure_reason or ""
@@ -1850,73 +1852,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             turns=response.turns,
             **extra,
         )
-
-    def _plan_workflow_fields(
-        self, session_id: str | None, *, workdir: Path | None, start: float,
-    ) -> dict[str, Any]:
-        """Fields recording the plan call's workflow classification on the request row. Record-only.
-
-        Planning is async, so the plan may be missing or unfinished when the row is written.
-        The reason a classification could not be read goes to `plan_status`.
-
-        - ok: classified; plan_workflow_id, plan_workflow_confidence, plan_workflow_reason
-        - ok_no_workflow: plan succeeded but the value was outside the candidates and dropped
-        - pending/skipped/timeout/error:*/bad_output: the plan file's status as is; short: see recorded_status
-        - no_plan_file: no plan file (hook did not run for this request or session path not found)
-        - stale: plan file predates this request
-        - read_error: read raised
-        """
-        if not (self._plan_workflows or self._plan_intake) or self._plan_result is None:
-            return {}
-        try:
-            plan = (
-                self._plan_result(self._engine.serving_name(), session_id, workdir)
-                if session_id else None
-            )
-        except Exception as exc:  # recording must not block the request
-            log.warning("계획 파일 읽기 실패", exc_info=True)
-            return {"plan_status": "read_error", "plan_error": f"{type(exc).__name__}"[:80]}
-        if not plan:
-            return {"plan_status": "no_plan_file"}
-        stamp = plan.get("finished_at") or plan.get("started_at")
-        if isinstance(stamp, (int, float)) and stamp < start - 1.0:
-            return {"plan_status": "stale"}
-        status = recorded_status(plan)
-        fields: dict[str, Any] = {"plan_status": status}
-        if status != "ok":
-            return fields
-        if self._plan_intake:
-            fields.update(self._plan_intake_fields(plan))
-        if not self._plan_workflows:
-            return fields
-        if plan.get("workflow") and plan.get("workflow_confidence"):
-            fields["plan_workflow_id"] = plan["workflow"]
-            fields["plan_workflow_confidence"] = plan["workflow_confidence"]
-            if plan.get("workflow_reason"):
-                fields["plan_workflow_reason"] = str(plan["workflow_reason"])[:200]
-        else:
-            fields["plan_status"] = "ok_no_workflow"
-        return fields
-
-    @staticmethod
-    def _plan_intake_fields(plan: Mapping[str, Any]) -> dict[str, Any]:
-        fields: dict[str, Any] = {}
-        for key, limit in (("intent", 200), ("ack", 300), ("ask", 200)):
-            value = plan.get(key)
-            if isinstance(value, str) and value:
-                fields[f"plan_{key}"] = value[:limit]
-        view = intake_view(dict(plan))
-        for key, items in (("assumed", view.assumed), ("missing", view.missing)):
-            if items:
-                fields[f"plan_{key}"] = [str(item)[:100] for item in items[:5]]
-        checks = view.checks
-        if checks is not None:
-            fields["plan_checks_count"] = len(checks)
-            fields["plan_checks"] = [
-                {"what": str(item.get("what", ""))[:100], "how": str(item.get("how", ""))[:100]}
-                for item in checks[:5] if isinstance(item, dict)
-            ]
-        return fields
 
     def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]:
         """Rule router result fields for the request row. Record-only (shadow).

@@ -395,6 +395,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # JSON list of skill names and descriptions the steps may name.
         "SCA_PLAN_STEPS",
         "SCA_PLAN_SKILLS",
+        # guard/plan_prestart: path of the bot-written planner result for this turn.
+        "SCA_PLAN_PRESTART",
         # guard/pretool/plan_gate: "1" adds expected output, assumptions and
         # checks to the one-time plan injection.
         "SCA_PLAN_INTAKE_INJECT",

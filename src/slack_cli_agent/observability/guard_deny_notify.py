@@ -37,6 +37,8 @@ CONTEXT_CHARS = 200
 #: without it. hookkit.summarize_input already cut it to 300 chars.
 INPUT_CHARS = 300
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
+#: A deny that only carries a plan to the main session; not a refusal anyone should read.
+SILENT_RULE_IDS = frozenset({"plan_delivered"})
 #: Marks a line the cap cut, so a sentence that stops mid-thought is not read
 #: as the whole reason.
 CUT_MARK = " …(생략)"
@@ -248,6 +250,8 @@ def _parse(line: bytes) -> GuardDeny | None:
     except ValueError:
         return None
     if not isinstance(rec, dict) or rec.get("decision") not in NOTIFY_DECISIONS:
+        return None
+    if rec.get("rule_id") in SILENT_RULE_IDS:
         return None
     return GuardDeny(
         session=str(rec.get("session") or ""),

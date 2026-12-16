@@ -1038,9 +1038,9 @@ def main(argv: list[str]) -> int:
         parts = [_ledger_context(data), _waiting_context(data)]
         with contextlib.suppress(Exception):
             if start(data) == "agent":
-                from slack_cli_agent.guard.plan_agent import PLANNER_FIRST_LINE
+                from slack_cli_agent.guard import plan_prestart
 
-                parts.append(PLANNER_FIRST_LINE.strip())
+                parts.append(plan_prestart.prompt_context(data))
         context = "\n\n".join(p for p in parts if p)
         if context:
             print(json.dumps({

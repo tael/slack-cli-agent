@@ -29,6 +29,8 @@ PLANNER_FIRST_LINE = (
     f'요청이 앞 대화를 가리키면 그 대화 줄을 "{CONTEXT_HEAD}" 아래에 붙인다. '
     "short 요청은 planner 와 작업자 없이 바로 답한다\n"
 )
+#: Path of the bot-written prestart result file (guard/plan_prestart); absent means off.
+PRESTART_ENV = "SCA_PLAN_PRESTART"
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
 #: Optional schema keys the planner should still write when the feature that reads them is on.
@@ -179,6 +181,14 @@ def is_planner_call(tool_name: str, tool_input: object) -> bool:
     if tool_name not in AGENT_TOOLS or not isinstance(tool_input, Mapping):
         return False
     return tool_input.get("subagent_type") == PLANNER_NAME
+
+
+def prestart_enabled(env: Mapping[str, str] | None = None) -> bool:
+    return bool(str((env if env is not None else os.environ).get(PRESTART_ENV, "")).strip())
+
+
+def is_placeholder(prompt: object) -> bool:
+    return isinstance(prompt, str) and prompt.strip() == PLACEHOLDER_PROMPT
 
 
 def timing_tool_name(tool_name: str, tool_input: object) -> str:

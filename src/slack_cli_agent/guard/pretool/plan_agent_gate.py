@@ -21,12 +21,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit, plan_agent, plan_prestart
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit, plan_agent, plan_prestart
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
@@ -71,6 +71,10 @@ def _foreground(call: hookkit.Call) -> hookkit.GuardResult:
     updated: dict[str, Any] = {**call.tool_input, "run_in_background": False}
     waiting = _waiting(call)
     prompt = updated.get("prompt")
+    if plan_agent.prestart_enabled(call.env) and plan_agent.is_placeholder(prompt):
+        stored = plan_agent.planner_input(str(call.data.get("transcript_path") or ""))
+        if stored is not None:
+            updated["prompt"] = prompt = stored.prompt
     if waiting and isinstance(prompt, str) and waiting not in prompt:
         updated["prompt"] = prompt.rstrip("\n") + "\n\n" + waiting
     return hookkit.GuardResult(updated_input=updated)
@@ -94,7 +98,12 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     status = plan.get("status") if plan is not None else None
     if plan is None or status not in OPEN_STATUSES:
         return None
-    if plan_agent.is_planner_call(call.tool_name, call.tool_input):
+    is_planner = plan_agent.is_planner_call(call.tool_name, call.tool_input)
+    if (is_planner or call.tool_name in plan_agent.AGENT_TOOLS) and plan_agent.prestart_enabled(call.env):
+        delivered = plan_prestart.deliver_at_gate(call, call.data["transcript_path"])
+        if delivered is not None:
+            return delivered
+    if is_planner:
         return _foreground(call)
     if call.tool_name not in plan_agent.AGENT_TOOLS:
         if status == "pending":
