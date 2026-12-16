@@ -48,8 +48,14 @@ POLL_MIN_ITER = 20
 #: not run by this command.
 FILE_WRITERS = frozenset({"cat", "tee"})
 DETACHED = re.compile(r"\bnohup\b")
-QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
-CI_WATCH = re.compile(r"\bgh\s+pr\s+checks\b[^;&|\n]*\s--watch\b|\bgh\s+run\s+watch\b")
+#: Quoted text that is only printed or stored, never run.
+INERT_QUOTED = re.compile(r"""(?:-m|--message|echo|printf)\s+(?:'[^']*'|"[^"]*")""")
+_GH = r"\bgh(?:\s+(?:-R|--repo)\s+\S+)?\s+"
+CI_WATCH = re.compile(
+    _GH + r"pr\s+checks\b[^;&|\n]*\s--watch(?!=false)\b(?![^;&|\n]*\s--help\b)"
+    r"|" + _GH + r"run\s+watch\b(?![^;&|\n]*\s--help\b)"
+)
+SHELL_BACKGROUND = re.compile(r"&\s*$")
 
 REASON = (
     "[대기 루프 차단] 턴 안에서 sleep 루프로 다른 작업이 끝나기를 기다리는 명령은 막는다. "
@@ -60,13 +66,18 @@ REASON = (
 CI_WATCH_REASON = (
     "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch 로 CI 가 끝나기를 기다리지 않는다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
-    "gh pr merge <번호> --auto --squash --delete-branch 로 자동 머지를 걸고 바로 돌아온다. "
+    "gh pr merge <번호> --auto 에 지시된 머지 방식 옵션을 붙여 자동 머지를 걸고 바로 돌아온다. "
     "체크 상태는 gh pr checks <번호> 로 한 번만 조회하고, 머지 확인은 답 끝의 WATCH 로 넘긴다."
 )
 
 
 def is_ci_watch(command: str) -> bool:
-    return bool(CI_WATCH.search(QUOTED.sub("", command)))
+    command = INERT_QUOTED.sub("", hookkit.strip_heredocs(command, _runs_heredoc))
+    for match in CI_WATCH.finditer(command):
+        rest = command[match.end():].split("\n", 1)[0]
+        if not SHELL_BACKGROUND.search(rest.split(";", 1)[0].split("&&", 1)[0]):
+            return True
+    return False
 
 
 def _runs_heredoc(head: Sequence[str]) -> bool:
@@ -96,8 +107,6 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if tool_input.get("run_in_background"):
         return None
     command = str(tool_input.get("command", ""))
-    if DETACHED.search(command):
-        return None
     if is_ci_watch(command):
         return hookkit.GuardResult(deny=CI_WATCH_REASON)
     if not is_sleep_poll(command):

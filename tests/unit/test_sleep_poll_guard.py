@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard import hookkit
@@ -93,4 +94,27 @@ class TestSleepPollGuard:
     def test_watch_word_in_a_commit_message_passes(self) -> None:
         cmd = "git commit -m 'deny gh pr checks --watch in turn'"
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(cmd))
+        assert result is None
+
+    @pytest.mark.parametrize("command", [
+        "nohup gh run watch 123",
+        "bash -c 'gh run watch 123'",
+        "echo $(gh pr checks 395 --watch)",
+        "gh -R tael/x pr checks 3 --watch",
+        "gh --repo tael/x run watch 9",
+    ])
+    def test_ci_watch_variants_are_denied(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+
+    @pytest.mark.parametrize("command", [
+        "gh run watch 123 &",
+        "nohup gh pr checks 3 --watch > o 2>&1 &",
+        "cat > note.md <<'EOF'\ngh pr checks 3 --watch\nEOF",
+        "gh pr checks 3 --watch=false",
+        "gh run watch --help",
+        "echo 'gh run watch 1'",
+    ])
+    def test_ci_watch_non_waits_pass(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
         assert result is None
