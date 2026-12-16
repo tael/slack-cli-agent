@@ -232,6 +232,7 @@ from .access import RequestAccess
 from .auto_resume import build_auto_resume
 from .context import RequestContext
 from .errors import AgentError
+from .fast_ack_wiring import ack_claims_for, fast_ack_for
 from .ingress import IngressService
 from .lifecycle import InflightCounter, InflightRegistry
 from .periodic import PeriodicRunner
@@ -1060,9 +1061,9 @@ class Application(TurnTranscriptQueries):
                 # The plan file's workflow classification goes to the request row (record only).
                 plan_result=self._read_plan_result,
                 plan_file=self._plan_file_path,
-                intake_ack=self._settings.intake_ack,
-                intake_ack_after_sec=self._settings.intake_ack_after_sec,
+                intake_ack=self._settings.intake_ack, intake_ack_after_sec=self._settings.intake_ack_after_sec,
                 main_ack=self._settings.main_ack, plan_prestart=self._settings.plan_prestart,
+                ack_claims=ack_claims_for(self._settings, self._profile.paths),
                 # built lazily rather than as a field — eagerly building it here would
                 # look up the bot user ID, making assembly alone call out to Slack
                 participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
@@ -1162,11 +1163,7 @@ class Application(TurnTranscriptQueries):
         retention must outlast the catch-up window — otherwise an
         already-answered message could get reclaimed as unanswered.
         """
-        return PeriodicRunner(
-            self._purge_finished_jobs,
-            self._settings.job_purge_interval_sec,
-            name="job_purge",
-        )
+        return PeriodicRunner(self._purge_finished_jobs, self._settings.job_purge_interval_sec, name="job_purge")
 
     def _purge_finished_jobs(self) -> None:
         removed = self.queue().purge_finished(time.time() - self._settings.job_retention_sec)
@@ -1743,6 +1740,7 @@ class Application(TurnTranscriptQueries):
                 ),
                 dm_reply=self._dm_reply_callback(),
                 dm_attempt=self._dm_attempt_callback(),
+                fast_ack=fast_ack_for(self, spawner),
                 # The handler runs on one of slack-sdk's ten pool threads, so a
                 # long lock wait here delays every event behind it.
                 lock_budget=lambda: self.database.latency_budget(

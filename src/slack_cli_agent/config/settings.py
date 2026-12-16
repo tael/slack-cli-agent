@@ -360,6 +360,12 @@ class RuntimeSettings:
     # begins, and the hooks hand the finished plan to the main instead of a serial planner call.
     # Needs plan_flow. Passed as SCA_PLAN_PRESTART.
     plan_prestart: bool = False
+    # The ingress process posts the first reply from its own haiku call right after the request
+    # is stored (core/fast_ack); the planner and main acks stay as the fallback. Needs
+    # intake_ack and plan_intake, which decide the requests it applies to.
+    fast_ack: bool = False
+    # Seconds before that call is killed and the request is left to the other ack sources.
+    fast_ack_timeout_sec: float = 6.0
 
     #: The restart supervisor writes an apply-request itself when the install
     #: checkout's HEAD moves on main with a clean tree.

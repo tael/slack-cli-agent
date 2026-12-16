@@ -322,7 +322,7 @@ class EngineRunner:
                     response, raw={**response.raw, OUTPUT_TRUNCATED_RAW_KEY: True},
                 )
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
-            if self._settings.main_ack and response.body:
+            if (self._settings.main_ack or self._settings.fast_ack) and response.body:
                 # Every caller posts from here, and a resumed session keeps the rule its first turn got.
                 response = dataclasses.replace(response, body=strip_leading_ack(response.body))
             # Some engines (Codex) never report their own elapsed time.

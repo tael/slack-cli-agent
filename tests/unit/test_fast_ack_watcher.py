@@ -150,3 +150,39 @@ def test_outcome_fields_of_a_non_haiku_source_keep_both_latencies() -> None:
     assert outcome.audit_fields() == {
         "ack_posted": True, "ack_latency_sec": 1.5, "ack_user_latency_sec": 4.0, "ack_source": "plan",
     }
+
+
+class TestWorkerPipeline:
+    def _run(self, tmp_path: Path, *, haiku_posted: bool) -> Any:
+        from test_pipeline import build_pipeline, make_ctx, ok_response
+
+        pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+        plan = _plan(tmp_path)
+        claims = AckClaims(tmp_path / "claims")
+        ctx = make_ctx(user="UOWNER", ts="1700000001.000100", thread_ts="1700000001.000100")
+        if haiku_posted:
+            _haiku_posted(claims.for_request(ctx.channel, ctx.ts), ts="150.2")
+        pipeline._plan_gate_responses = 3
+        pipeline._can_delegate = lambda _tools: True
+        pipeline._plan_intake = True
+        pipeline._intake_ack = True
+        pipeline._intake_ack_after_sec = 0.0
+        pipeline._intake_ack_poll_sec = 0.01
+        pipeline._plan_file = lambda *_a: plan
+        pipeline._ack_claims = claims
+        pipeline.handle(ctx)
+        return deps
+
+    def test_a_haiku_ack_means_no_second_post_and_the_row_names_it(self, tmp_path: Path) -> None:
+        deps = self._run(tmp_path, haiku_posted=True)
+        assert [p["text"] for p in deps["publisher"].posted] == ["답변입니다"]
+        row = deps["audit"].records[0]
+        assert row["ack_posted"] is True and row["ack_source"] == "haiku"
+        assert "ack_latency_sec" not in row and row["ack_user_latency_sec"] > 0
+
+    def test_an_answer_that_beats_every_ack_closes_the_claim_against_a_late_haiku(self, tmp_path: Path) -> None:
+        deps = self._run(tmp_path, haiku_posted=False)
+        assert [p["text"] for p in deps["publisher"].posted] == ["답변입니다"]
+        assert deps["audit"].records[0]["ack_posted"] is False
+        late = AckClaims(tmp_path / "claims").for_request("C1", "1700000001.000100")
+        assert late.read()["state"] == "closed" and late.claim(HAIKU_OWNER) is False

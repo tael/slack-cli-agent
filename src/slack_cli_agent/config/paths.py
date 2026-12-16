@@ -266,6 +266,11 @@ class StatePaths:
         return self.root / "deploy-target.json"
 
     @property
+    def ack_claims(self) -> Path:
+        """One claim file per request that picks the poster of its first ack (core/ack_claims)."""
+        return self.root / "ack-claims"
+
+    @property
     def progress(self) -> Path:
         """One log per in-flight request, written by the engine's own tool hook.
 

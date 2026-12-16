@@ -24,6 +24,7 @@ from ..slack.reactions import ReactionMarker
 from .access import RequestAccess
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext
+from .fast_ack import FastAck
 from .spawn import TaskSpawner
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,8 @@ class IngressService:
         # (channel, user, text) for a refused DM when dm_reply is off: the
         # attempt is only recorded, for the daily DM report. None drops it.
         dm_attempt: Callable[[str, str, str], None] | None = None,
+        # None leaves the first ack to the worker.
+        fast_ack: FastAck | None = None,
     ) -> None:
         self._listener = listener
         self._access = access
@@ -137,6 +140,7 @@ class IngressService:
         self._extra_handlers = tuple(extra_handlers)
         self._dm_reply = dm_reply
         self._dm_attempt = dm_attempt
+        self._fast_ack = fast_ack
 
     def register(self, gateway: SlackGateway) -> None:
         gateway.on("app_mention", self.handle_app_mention)
@@ -282,6 +286,7 @@ class IngressService:
                 # Already queued — don't mark it twice.
                 return
             self._clear_not_accepted(request)
+            self._start_fast_ack(request)
             try:
                 with self._budget():
                     self._mark_accepted(request)
@@ -364,6 +369,11 @@ class IngressService:
         """
         if self._not_accepted.discard_key(ctx.channel, ctx.ts):
             self._reactions.remove(ctx.channel, ctx.ts, "x")
+
+    def _start_fast_ack(self, ctx: RequestContext) -> None:
+        """Only for a request this process just stored, so a duplicate, command or refusal never gets one."""
+        if self._fast_ack is not None:
+            self._fast_ack.start(ctx)
 
     def _mark_accepted(self, ctx: RequestContext) -> None:
         """One mark, not both: hourglass if it has to wait, eyes if not.
