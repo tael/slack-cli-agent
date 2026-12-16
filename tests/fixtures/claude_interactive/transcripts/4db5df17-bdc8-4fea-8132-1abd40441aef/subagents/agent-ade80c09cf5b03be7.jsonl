@@ -1,0 +1,6 @@
+{"type": "assistant", "message": {"id": "msg_011Ci5B8JYM9BiJB56QvNF33", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 492, "cache_creation_input_tokens": 24747, "cache_read_input_tokens": 0}}}
+{"type": "assistant", "message": {"id": "msg_011Ci5B8JYM9BiJB56QvNF33", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 492, "cache_creation_input_tokens": 24747, "cache_read_input_tokens": 0}}}
+{"type": "assistant", "message": {"id": "msg_011Ci5BAKVhRFLSKZb3FZjv5", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 556, "cache_creation_input_tokens": 1105, "cache_read_input_tokens": 24747}}}
+{"type": "assistant", "message": {"id": "msg_011Ci5BAKVhRFLSKZb3FZjv5", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 556, "cache_creation_input_tokens": 1105, "cache_read_input_tokens": 24747}}}
+{"type": "assistant", "message": {"id": "msg_011Ci5BAKVhRFLSKZb3FZjv5", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 556, "cache_creation_input_tokens": 1105, "cache_read_input_tokens": 24747}}}
+{"type": "assistant", "message": {"id": "msg_011Ci5BCfsMht9W7VE64EaJf", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 892, "cache_creation_input_tokens": 1643, "cache_read_input_tokens": 25852}}}
