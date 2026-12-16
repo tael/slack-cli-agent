@@ -545,9 +545,24 @@ def _first_text(row: Mapping[str, object]) -> str | None:
     return None
 
 
-def is_teammate_message(row: Mapping[str, object]) -> bool:
+AGENT_TEAMS_ENV = "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
+
+
+def agent_teams_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """True when the hook runs in an interactive agent-team turn. Only that
+    path sets the flag on the claude process; hooks inherit it. Off it, a
+    user message starting with the teammate sentence is plain human input."""
+    env = os.environ if environ is None else environ
+    return env.get(AGENT_TEAMS_ENV) == "1"
+
+
+def is_teammate_message(
+    row: Mapping[str, object], environ: Mapping[str, str] | None = None,
+) -> bool:
     """A user row Claude Code writes when a teammate sends the lead a message.
-    It is not a new request."""
+    It is not a new request. Never true outside an agent-team turn."""
+    if not agent_teams_enabled(environ):
+        return False
     if row.get("type") != "user":
         return False
     text = _first_text(row)
@@ -585,11 +600,15 @@ def idle_teammates(rows: Sequence[Mapping[str, object]]) -> set[str]:
 
 def teammates_pending(
     rows: Sequence[Mapping[str, object]], background_tasks: object = None,
+    environ: Mapping[str, str] | None = None,
 ) -> bool:
     """True while this request's teammates have not all reported idle, so a
     Stop now is an intermediate one. ``rows`` are the request's rows. Without
     a spawn record, running teammate background tasks count only until the
-    first teammate message arrives (the final Stop still lists them)."""
+    first teammate message arrives (the final Stop still lists them). Always
+    False outside an agent-team turn."""
+    if not agent_teams_enabled(environ):
+        return False
     spawned = spawned_teammates(rows)
     if spawned:
         return bool(set(spawned) - idle_teammates(rows))
@@ -597,7 +616,7 @@ def teammates_pending(
         isinstance(t, Mapping) and t.get("type") == "teammate" and t.get("status") == "running"
         for t in background_tasks
     )
-    return running and not any(is_teammate_message(r) for r in rows)
+    return running and not any(is_teammate_message(r, environ) for r in rows)
 
 
 def is_human_input(row: Mapping[str, object]) -> bool:

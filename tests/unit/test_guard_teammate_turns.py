@@ -20,6 +20,11 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "teammate_turns
 BLOCKABLE = "지금까지 로그 두 건을 봤다.\n원하시면 나머지도 이어서 확인해 볼게요"
 
 
+@pytest.fixture(autouse=True)
+def _teams_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(hookkit.AGENT_TEAMS_ENV, "1")
+
+
 def _rows() -> list[dict[str, Any]]:
     lines = (FIXTURES / "team_turn.jsonl").read_text(encoding="utf-8").splitlines()
     return [json.loads(line) for line in lines]
@@ -45,9 +50,12 @@ def _write(path: Path, rows: Sequence[dict[str, Any]]) -> Path:
     return path
 
 
-def _run(tmp_path: Path, rows: Sequence[dict[str, Any]], **payload: Any) -> tuple[Any, list[str]]:
+def _run(
+    tmp_path: Path, rows: Sequence[dict[str, Any]], extra_env: dict[str, str] | None = None, **payload: Any,
+) -> tuple[Any, list[str]]:
     state = tmp_path / "state"
     env = {"FINISH_HOOK_STATE_DIR": str(state), "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000)}
+    env.update(extra_env or {})
     body = {"session_id": "tm-1", "transcript_path": str(_write(tmp_path / "t.jsonl", rows)), **payload}
     result, proc = run_hook(finish_hook.HOOK_SCRIPT, body, env)
     assert proc.returncode == 0
@@ -161,3 +169,34 @@ class TestDelegationRequestRecords:
     def test_rows_without_teammates_are_untouched(self) -> None:
         rows = [_user("a"), {"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback:"}}]
         assert delegation_guard.request_records(rows) == rows[:1]
+
+
+class TestAgentTeamsFlagOff:
+    """Without the interactive opt-in flag the teammate rules stay inert."""
+
+    def test_helper_reads_injected_environ(self) -> None:
+        assert hookkit.agent_teams_enabled({hookkit.AGENT_TEAMS_ENV: "1"})
+        assert not hookkit.agent_teams_enabled({})
+        assert not hookkit.agent_teams_enabled({hookkit.AGENT_TEAMS_ENV: "0"})
+
+    def test_prefixed_user_text_is_human_input_when_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv(hookkit.AGENT_TEAMS_ENV)
+        row = _user(PREFIX + "\n<teammate-message teammate_id=\"a\">x</teammate-message>")
+        assert not hookkit.is_teammate_message(row)
+        assert hookkit.is_human_input(row)
+        assert hookkit.is_teammate_message(row, {hookkit.AGENT_TEAMS_ENV: "1"})
+
+    def test_never_pending_when_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv(hookkit.AGENT_TEAMS_ENV)
+        bg = _stops()[0]["background_tasks"]
+        assert not hookkit.teammates_pending(_upto_stop(0), bg)
+        assert not hookkit.teammates_pending([_user("x")], [{"type": "teammate", "status": "running"}])
+
+    def test_intermediate_stop_is_reviewed_like_main_when_off(self, tmp_path: Path) -> None:
+        on, _ = _run(tmp_path, _upto_stop(0), last_assistant_message=BLOCKABLE,
+                     background_tasks=_stops()[0]["background_tasks"])
+        (tmp_path / "off").mkdir()
+        off, _ = _run(tmp_path / "off", _upto_stop(0), {hookkit.AGENT_TEAMS_ENV: ""},
+                      last_assistant_message=BLOCKABLE, background_tasks=_stops()[0]["background_tasks"])
+        assert on is None
+        assert off != on
