@@ -108,6 +108,7 @@ from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn
+from .audit_execution_path import execution_path_fields
 from .channel_kind import is_direct_message_channel
 from .context import RequestContext
 from .errors import ConfigError, PartialPostError
@@ -1789,8 +1790,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         if turn.tier:
             extra["tier"] = turn.tier
         if answer is not None:
-            extra["answer"] = answer.body
-            extra["question"] = answer.question
+            extra.update(answer=answer.body, question=answer.question)
             # The answer's own message ts, not the thread parent post()
             # returns: matching on the parent picked a later reply's record
             # when the parent itself was flagged. Every chunk is
@@ -1803,21 +1803,21 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # "same as asked" in the troubleshooting table.
         if response.model_actual:
             extra["model_actual"] = response.model_actual
+        plan_session = (model_usage.session_id if model_usage else None) or decision.session_id
         model_usage_record = model_usage_audit(model_usage.table) if model_usage else None
         if model_usage_record:
             extra[MODEL_USAGE_KEY] = model_usage_record
             # The session the table counts. After a context reset or a
             # failed run it can differ from the row's session_id, and the
             # rollup subtracts within one session.
-            session = (model_usage.session_id if model_usage else None) or decision.session_id
-            if session:
-                extra[MODEL_USAGE_SESSION_KEY] = session
+            if plan_session:
+                extra[MODEL_USAGE_SESSION_KEY] = plan_session
         if failure:
             extra["failure"] = failure
         if failure_detail:
             extra["failure_detail"] = str(failure_detail)
         extra.update(self._route_shadow_fields(ctx, decision.resume))
-        plan_session = (model_usage.session_id if model_usage else None) or decision.session_id
+        extra.update(execution_path_fields(turn.request.interactive_session, response.raw))
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
         extra.update(self._plan_workflow_fields(
