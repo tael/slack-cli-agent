@@ -10,6 +10,8 @@ Behaviour
   ``time.sleep``/``sleep`` inside a ``for``/``while`` loop.
 - Exempt ``run_in_background`` calls and commands detached with ``nohup`` --
   they do not hold the turn open.
+- Deny a foreground ``gh pr checks --watch`` or ``gh run watch``: they block
+  until CI finishes, so the reason points to ``gh pr merge --auto`` instead.
 - A single ``sleep N`` with no loop is left alone, and so is a short counted
   loop (fewer than POLL_MIN_ITER iterations), which is a retry with backoff.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
@@ -46,12 +48,25 @@ POLL_MIN_ITER = 20
 #: not run by this command.
 FILE_WRITERS = frozenset({"cat", "tee"})
 DETACHED = re.compile(r"\bnohup\b")
+QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+CI_WATCH = re.compile(r"\bgh\s+pr\s+checks\b[^;&|\n]*\s--watch\b|\bgh\s+run\s+watch\b")
 
 REASON = (
     "[대기 루프 차단] 턴 안에서 sleep 루프로 다른 작업이 끝나기를 기다리는 명령은 막는다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 지금 상태를 한 번만 조회해 답에 쓰고, "
     "끝난 뒤 확인할 일은 답 끝에 WATCH 로 넘긴다. 정말 오래 돌릴 작업이면 run_in_background 로 띄운다."
 )
+
+CI_WATCH_REASON = (
+    "[CI 대기 차단] 턴 안에서 gh pr checks --watch, gh run watch 로 CI 가 끝나기를 기다리지 않는다. "
+    "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 머지할 PR 이면 "
+    "gh pr merge <번호> --auto --squash --delete-branch 로 자동 머지를 걸고 바로 돌아온다. "
+    "체크 상태는 gh pr checks <번호> 로 한 번만 조회하고, 머지 확인은 답 끝의 WATCH 로 넘긴다."
+)
+
+
+def is_ci_watch(command: str) -> bool:
+    return bool(CI_WATCH.search(QUOTED.sub("", command)))
 
 
 def _runs_heredoc(head: Sequence[str]) -> bool:
@@ -80,7 +95,12 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     tool_input = call.tool_input
     if tool_input.get("run_in_background"):
         return None
-    if not is_sleep_poll(str(tool_input.get("command", ""))):
+    command = str(tool_input.get("command", ""))
+    if DETACHED.search(command):
+        return None
+    if is_ci_watch(command):
+        return hookkit.GuardResult(deny=CI_WATCH_REASON)
+    if not is_sleep_poll(command):
         return None
     return hookkit.GuardResult(deny=REASON)
 

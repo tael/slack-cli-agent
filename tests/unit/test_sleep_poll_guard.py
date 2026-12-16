@@ -69,3 +69,28 @@ class TestSleepPollGuard:
         line = json.loads((tmp_path / hookkit.GUARD_LOG_FILE).read_text(encoding="utf-8").strip())
         assert line["guard"] == "sleep_poll_guard" and line["decision"] == "deny"
         assert line["reason"] == sleep_poll_guard.REASON
+
+    def test_foreground_pr_checks_watch_is_denied_with_auto_merge_hint(self) -> None:
+        cmd = "cd /tmp/wt && timeout 330 gh pr checks 395 --watch 2>&1 | tail -8"
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(cmd))
+        assert result is not None
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "--auto" in reason
+
+    def test_foreground_run_watch_is_denied(self) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash("gh run watch 123 --exit-status"))
+        assert result is not None
+
+    def test_one_shot_pr_checks_passes(self) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash("gh pr checks 395 --required"))
+        assert result is None
+
+    def test_pr_checks_watch_in_background_passes(self) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT,
+                             self._bash("gh pr checks 395 --watch", run_in_background=True))
+        assert result is None
+
+    def test_watch_word_in_a_commit_message_passes(self) -> None:
+        cmd = "git commit -m 'deny gh pr checks --watch in turn'"
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(cmd))
+        assert result is None
