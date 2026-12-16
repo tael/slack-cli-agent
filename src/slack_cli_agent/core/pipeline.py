@@ -149,6 +149,7 @@ from .pipeline_reply import (
 )
 from .ports import HandleOutcome
 from .source_state import changed_since_boot
+from .turn_decisions import is_owner_dm_turn, turn_token_warning
 
 log = logging.getLogger(__name__)
 
@@ -789,6 +790,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             request_id=request_id,
             turn_tier=tier,
             mcp_selection=mcp_selection,
+            interactive_session=is_owner_dm_turn(principal, ctx.channel),
             # Opaque to the engine layer: forwarded only so an MCP server whose
             # turn_env names a `channel` key gets this turn's channel as env,
             # and one naming `turn_id` gets this turn's key for its audit row.
@@ -2142,25 +2144,6 @@ _SYSTEM_PROMPT_RESET_NOTE = (
     "대화이고, 앞선 답도 그 안에 있습니다. 앞선 답은 바뀌기 전 지침으로 쓴 것이니 "
     "이번 답은 지금 지침을 따릅니다.]"
 )
-
-
-def turn_token_warning(response: EngineResponse, warn_at: int) -> str:
-    """Logged rather than blocking the answer: cutting the turn at a limit
-    would lose its answer.
-    """
-    usage = response.usage
-    if warn_at <= 0 or usage is None:
-        return ""
-    total = (
-        int(usage.input_tokens or 0)
-        + int(usage.cache_read_tokens or 0)
-        + int(usage.cache_creation_tokens or 0)
-        + int(usage.output_tokens or 0)
-    )
-    if total < warn_at:
-        return ""
-    calls = response.turns if isinstance(response.turns, int) and response.turns > 0 else 1
-    return f"턴 토큰 {total} 이 임계 {warn_at} 을 넘었다 (엔진 호출 {calls}회)"
 
 
 

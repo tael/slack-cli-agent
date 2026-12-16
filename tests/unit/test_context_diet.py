@@ -10,7 +10,7 @@ from slack_cli_agent.core.mcp_routing import (
     encode_servers,
     select_mcp_servers,
 )
-from slack_cli_agent.core.pipeline import turn_token_warning
+from slack_cli_agent.core.turn_decisions import turn_token_warning
 from slack_cli_agent.engine.base import Usage
 from slack_cli_agent.session.manager import THRESHOLD_RESET_REASON, SessionManager
 from slack_cli_agent.session.ports import SessionKey
