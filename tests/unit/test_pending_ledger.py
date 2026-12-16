@@ -61,8 +61,6 @@ class TestLeftPendingJudgment:
         assert finish_review.left_pending(_owner(SHINJI_BLOCKER + "\n[[ASK]]")) is None
 
     def test_watch_tag_exempts(self):
-        # 12-14 21:35 shinji fallback turn: the open item already had a WATCH
-        # and the block only led to sleep-polling inside the turn.
         answer = (
             "- 운영 체크아웃 반영 : 21:29:37 에 autosync 가 올렸음. f76b78d 반영은 아직 확인하지 않음\n\n"
             "[[WATCH: 21:45 KST 이후 운영 HEAD 가 f76b78d 인지 확인]]\n[[RECIPIENT:OWNER]]"
