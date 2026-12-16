@@ -1,0 +1,20 @@
+{
+ "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157/scratchpad",
+ "prompt_id": "e3602e55-5a36-4b30-9134-6f3f5f5ef4d9",
+ "permission_mode": "dontAsk",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-opus-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "Stop",
+ "stop_hook_active": false,
+ "last_assistant_message": "- 대화형 턴 최종 답 : DONE ALPHA BETA (뒤에 \"alpha·beta 는 팀원이 아니라 `Agent` 서브에이전트로 기동했음\" 정정 한 줄을 붙임)\n- 그 뒤 -p 턴 답 : DONE ALPHA BETA\n\n가정 : 마지막 두 답 중 앞 답을 대화형 턴, 뒤 답을 -p 턴으로 봄.\n\n[[RECIPIENT:ASKER]]",
+ "background_tasks": [],
+ "session_crons": []
+}
