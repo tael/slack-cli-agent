@@ -71,7 +71,9 @@ from .capability import (
     InstructionBoundary,
     ToolRestriction,
 )
+from .claude_result import result_event
 from .claude_settings import load_merged_settings, merge_settings
+from .dm_session import dm_session_enabled
 from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
@@ -793,7 +795,7 @@ class ClaudeEngine(Engine):
             return found
         raw = response.raw if isinstance(response.raw, Mapping) else {}
         stdout = raw.get("stdout")
-        payload = _result_event(stdout) if isinstance(stdout, str) and stdout else None
+        payload = result_event(stdout) if isinstance(stdout, str) and stdout else None
         if payload is None:
             return None
         value = payload.get("api_error_status")
@@ -813,6 +815,15 @@ class ClaudeEngine(Engine):
         found = cls.REFUSAL_CATEGORY_RE.search(stdout)
         return found.group(1) if found else "unknown"
 
+    def wants_interactive(self, request: EngineRequest) -> bool:
+        primary = self.profile.primary_engine
+        return (
+            request.interactive_session
+            and self.name == "claude"
+            and primary.type == self.name
+            and dm_session_enabled(primary.options, self.profile.name)
+        )
+
     def new_session_id(self) -> str:
         return str(uuid.uuid4())
 
@@ -829,7 +840,7 @@ class ClaudeEngine(Engine):
             # A run that exited nonzero after spending tokens still prints its
             # result event. Its session and spend are kept so they reach the
             # audit row and the slow-request report.
-            failed_event = _result_event(stdout) if stdout else None
+            failed_event = result_event(stdout) if stdout else None
             salvaged = _FailedRunFields.from_event(failed_event)
             refusal = self._refusal_category(stdout)
             if refusal is not None:
@@ -849,7 +860,7 @@ class ClaudeEngine(Engine):
                 turns=salvaged.turns, model_usage=salvaged.model_usage,
             )
 
-        payload = _result_event(stdout)
+        payload = result_event(stdout)
         if payload is None:
             return EngineResponse.failure(
                 "처리에 실패했습니다.", "bad_json",
@@ -990,7 +1001,7 @@ class ClaudeEngine(Engine):
         api_error_status is 429 and the actual reason only shows up in
         the result text — exit code alone misses it.
         """
-        payload = _result_event(stdout)
+        payload = result_event(stdout)
         if payload is None:
             return None
         return ClaudeEngine._limit_from_payload(payload)
@@ -1010,44 +1021,6 @@ class ClaudeEngine(Engine):
         else:
             return None
         return UsageLimit(detail=result.strip(), source=source)
-
-
-def _result_event(stdout: str) -> Mapping[str, Any] | None:
-    """The result object out of a claude -p run's stdout.
-
-    `--output-format json` prints either a single result object or an array
-    of events ending in one; stream-json prints one event per line. All three
-    carry the same keys on the result itself.
-    """
-    try:
-        payload = json.loads(stdout or "")
-    except (json.JSONDecodeError, TypeError):
-        return _last_result_line(stdout)
-    if isinstance(payload, Mapping):
-        return payload
-    if isinstance(payload, list):
-        return _last_result(payload)
-    return None
-
-
-def _last_result(events: Iterable[Any]) -> Mapping[str, Any] | None:
-    for event in reversed(list(events)):
-        if isinstance(event, Mapping) and event.get("type") == "result":
-            return event
-    return None
-
-
-def _last_result_line(stdout: str) -> Mapping[str, Any] | None:
-    events: list[Any] = []
-    for line in (stdout or "").splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            events.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    return _last_result(events)
 
 
 #: modelUsage row keys (camelCase) to the common Usage vocabulary.

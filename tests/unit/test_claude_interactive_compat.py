@@ -8,9 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from test_engine import SETTINGS, claude_profile, request
+from engine_support import named
+from test_engine import SETTINGS, claude_profile, profile_with, request
 
 import slack_cli_agent
+from slack_cli_agent.engine import dm_session as dm_session_module
 from slack_cli_agent.engine.base import ElapsedSource, EngineRequest, Usage
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
@@ -134,3 +136,43 @@ class TestParseGolden:
         assert response.session_id == "s-1"
         assert response.usage is not None
         assert response.failure_reason == "nonzero_exit"
+
+
+class TestWantsInteractive:
+    def _engine(self, tmp_path: Path, **options: Any) -> ClaudeEngine:
+        return ClaudeEngine(claude_profile(tmp_path, options=options), SETTINGS)
+
+    def test_on_only_with_exact_option_and_request_flag(self, tmp_path: Path) -> None:
+        engine = self._engine(tmp_path, dm_session="interactive")
+        assert engine.wants_interactive(request(interactive_session=True)) is True
+        assert engine.wants_interactive(request()) is False
+
+    def test_missing_option_is_off_without_warning(self, tmp_path: Path, caplog: Any) -> None:
+        engine = self._engine(tmp_path)
+        with caplog.at_level("WARNING"):
+            assert engine.wants_interactive(request(interactive_session=True)) is False
+        assert "dm_session" not in caplog.text
+
+    def test_other_values_are_off_and_warned_once(self, tmp_path: Path, caplog: Any) -> None:
+        dm_session_module._warned.clear()
+        for value in (True, "channel", "Interactive", 1, None):
+            engine = self._engine(tmp_path, dm_session=value)
+            with caplog.at_level("WARNING"):
+                caplog.clear()
+                assert engine.wants_interactive(request(interactive_session=True)) is False
+                assert engine.wants_interactive(request(interactive_session=True)) is False
+            assert len(caplog.records) == 1, value
+
+    def test_non_claude_engine_name_is_off(self, tmp_path: Path) -> None:
+        engine_class = named(ClaudeEngine, "other")
+        engine = engine_class(claude_profile(tmp_path, options={"dm_session": "interactive"}), SETTINGS)
+        assert engine.wants_interactive(request(interactive_session=True)) is False
+
+    def test_claude_as_fallback_is_off(self, tmp_path: Path) -> None:
+        profile = profile_with(
+            {"type": "codex", "binary": "codex", "model": "m", "options": {"dm_session": "interactive"}},
+            fallback={"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
+            tmp_path=tmp_path,
+        )
+        engine = ClaudeEngine(profile, SETTINGS)
+        assert engine.wants_interactive(request(interactive_session=True)) is False
