@@ -12,6 +12,8 @@ from slack_cli_agent.engine.claude_interactive.stop_shim import RECORDED_EVENTS
 
 SHIM_MODULE = "slack_cli_agent.engine.claude_interactive.stop_shim"
 SHIM_TIMEOUT_S = 10
+SPAWN_EVENT = "PreToolUse"
+SPAWN_TOOL = "Agent"
 PROMPT_SEPARATOR = "--"
 
 
@@ -57,6 +59,11 @@ def _merged_settings(raw: str, shim: str) -> str:
         if not isinstance(existing, list):
             raise InteractiveArgvError(f"--settings 의 hooks.{event} 가 목록이 아니다")
         existing.append(entry)
+    # Agent calls only: completion reads teammate spawns (tool_input.name) from them.
+    pre_tool = hooks.setdefault(SPAWN_EVENT, [])
+    if not isinstance(pre_tool, list):
+        raise InteractiveArgvError(f"--settings 의 hooks.{SPAWN_EVENT} 가 목록이 아니다")
+    pre_tool.append({"matcher": SPAWN_TOOL, **entry})
     return json.dumps(settings, ensure_ascii=False)
 
 

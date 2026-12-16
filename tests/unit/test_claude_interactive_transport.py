@@ -113,7 +113,10 @@ def test_argv_merges_hooks_and_drops_flags() -> None:
     hooks = json.loads(argv[argv.index("--settings") + 1])["hooks"]
     assert hooks["Stop"][0] == BOT_STOP_HOOK
     assert len(hooks["Stop"]) == 2
-    assert set(hooks) == {"Stop", "SubagentStop", "TeammateIdle", "UserPromptSubmit", "StopFailure", "SessionEnd"}
+    assert set(hooks) == {
+        "Stop", "SubagentStop", "TeammateIdle", "UserPromptSubmit", "StopFailure", "SessionEnd", "PreToolUse",
+    }
+    assert hooks["PreToolUse"] == [{"matcher": "Agent", **hooks["Stop"][1]}]
     assert hooks["Stop"][1]["hooks"][0]["command"].endswith("stop_shim '/t d'")
 
 
