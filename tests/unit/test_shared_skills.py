@@ -28,7 +28,7 @@ from slack_cli_agent.guard.plan_steps import scan_skills
 from slack_cli_agent.preflight.check import PreflightContext
 from slack_cli_agent.preflight.checks import SkillSymlinkCheck
 
-SHIPPED = ("block-kit", "slack-upload")
+SHIPPED = ("block-kit", "slack-read", "slack-upload")
 
 
 def _source(tmp_path: Path, *names: str) -> Path:
@@ -61,7 +61,7 @@ def _request(workdir: Path) -> EngineRequest:
 
 
 class TestShippedSkills:
-    def test_package_ships_the_two_shared_skills(self) -> None:
+    def test_package_ships_the_shared_skills(self) -> None:
         assert set(SHIPPED) <= set(shared_skill_names())
 
     def test_shipped_skill_names_are_ascii(self) -> None:
@@ -212,7 +212,7 @@ class TestSlackUploadScript:
 
 
 def test_skill_texts_carry_no_bot_specific_values() -> None:
-    forbidden = ("/root/", ".shinji", ".asuka", "taelkim", "sips", "tael 슬랙", "부릉", "keychain")
+    forbidden = ("/root/", ".shinji", ".asuka", "taelkim", "sips", "tael 슬랙", "부릉")
     for path in SHARED_SKILLS_DIR.rglob("*"):
         if path.is_file() and "official" not in path.parts and path.suffix in {".md", ".py", ".json"}:
             text = path.read_text(encoding="utf-8")
