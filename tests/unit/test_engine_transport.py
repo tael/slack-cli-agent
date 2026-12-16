@@ -131,4 +131,3 @@ class TestTransportPath:
         response = fallback.run(request())
         assert response.body == "OK"
         assert switcher.is_switched() is True
-
