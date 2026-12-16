@@ -5,9 +5,9 @@ timeout (60 s) and fail; agents then try other pages on the same host and
 wait again. An agent also fetches a URL it already holds the result of.
 
 Behaviour
-- Read the calling agent's own transcript: the subagent record next to the
-  session transcript when the hook input carries ``agent_id``, otherwise the
-  session transcript.
+- Read the calling agent's own transcript: the whole subagent record next to
+  the session transcript when the hook input carries ``agent_id``, otherwise
+  the session transcript after the last human input.
 - Deny a WebFetch whose host already returned a timeout error there, and a
   WebFetch of a URL that already returned a result there.
 - Everything else passes, including other tools and a host that failed for a
@@ -21,7 +21,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 try:
     from slack_cli_agent.guard import hookkit
@@ -46,20 +46,38 @@ REPEAT_REASON = (
 )
 
 
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
 def _host(url: str) -> str:
-    return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    return (urlsplit(url).hostname or "").rstrip(".").removeprefix("www.")
 
 
-def agent_transcript(data: dict[str, Any]) -> Path | None:
+def normalize_url(url: str) -> str:
+    """Scheme and host lowercased, trailing dot, default port and fragment dropped."""
+    parts = urlsplit(url.strip())
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").rstrip(".")
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    netloc = host if port in (None, DEFAULT_PORTS.get(scheme)) else f"{host}:{port}"
+    return urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
+
+
+def agent_records(data: dict[str, Any]) -> list[dict[str, Any]]:
     path = data.get("transcript_path")
     if not path:
-        return None
+        return []
     session = Path(str(path))
     agent = data.get("agent_id")
     if agent:
         own = session.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
-        return own if own.exists() else None
-    return session
+        return hookkit.read_records(own, tail_bytes=None) if own.exists() else []
+    records = hookkit.read_records(session)
+    starts = [i for i, row in enumerate(records) if hookkit.is_human_input(row)]
+    return records[starts[-1] + 1:] if starts else records
 
 
 def _content_text(content: Any) -> str:
@@ -86,7 +104,7 @@ def past_fetches(records: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
             if block.get("type") == "tool_use" and block.get("name") == FETCH_TOOL:
                 url = (block.get("input") or {}).get("url")
                 if isinstance(url, str):
-                    urls[str(block.get("id"))] = url
+                    urls[str(block.get("id"))] = normalize_url(url)
             elif block.get("type") == "tool_result" and block.get("tool_use_id") in urls:
                 url = urls[str(block.get("tool_use_id"))]
                 if not block.get("is_error"):
@@ -102,14 +120,14 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     url = call.tool_input.get("url")
     if not isinstance(url, str):
         return None
-    path = agent_transcript(call.data)
-    if path is None:
+    records = agent_records(call.data)
+    if not records:
         return None
-    timed_out, fetched = past_fetches(hookkit.read_records(path))
+    timed_out, fetched = past_fetches(records)
     host = _host(url)
     if host and host in timed_out:
         return hookkit.GuardResult(deny=TIMEOUT_REASON.format(host=host), rule_id="timed_out_host")
-    if url in fetched:
+    if normalize_url(url) in fetched:
         return hookkit.GuardResult(deny=REPEAT_REASON.format(url=url), rule_id="repeat_url")
     return None
 

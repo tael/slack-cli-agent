@@ -77,7 +77,49 @@ def test_host_that_failed_without_timeout_passes(tmp_path: Path) -> None:
 def test_other_agents_history_does_not_count(tmp_path: Path) -> None:
     session = _session(tmp_path, [_use("t1", "https://slow.example/a"),
                                   _result("t1", "timeout of 60000ms exceeded", True)])
+    other = tmp_path / "s1" / "subagents" / "agent-other.jsonl"
+    other.write_text(json.dumps(_use("t9", "https://ok.example/x")) + "\n")
+    session.write_text("".join(json.dumps(r) + "\n" for r in [
+        _use("t1", "https://slow.example/a"), _result("t1", "timeout of 60000ms exceeded", True)]))
     assert _denied(_call(session, "https://slow.example/b", agent="other")) is None
+
+
+def test_equivalent_url_counts_as_fetched(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://OK.example:443/a#top"), _result("t1", "page", False)])
+    assert _denied(_call(session, "https://ok.example./a")) is not None
+
+
+def test_long_subagent_record_is_read_whole(tmp_path: Path) -> None:
+    filler = [_use(f"f{i}", f"https://ok.example/p{i}") for i in range(4000)]
+    session = _session(tmp_path, [_use("t1", "https://slow.example/a"),
+                                  _result("t1", "timeout of 60000ms exceeded", True), *filler])
+    own = tmp_path / "s1" / "subagents" / f"agent-{AGENT}.jsonl"
+    assert own.stat().st_size > 600_000
+    assert _denied(_call(session, "https://slow.example/b")) is not None
+
+
+def _human(text: str) -> dict[str, Any]:
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def test_main_session_counts_only_the_current_request(tmp_path: Path) -> None:
+    session = tmp_path / "s1.jsonl"
+    old = [_human("first"), _use("t1", "https://slow.example/a"), _result("t1", "timeout of 60000ms exceeded", True)]
+    session.write_text("".join(json.dumps(r) + "\n" for r in old))
+    assert _denied(_call(session, "https://slow.example/b", agent=None)) is not None
+    session.write_text("".join(json.dumps(r) + "\n" for r in [*old, _human("second")]))
+    assert _denied(_call(session, "https://slow.example/b", agent=None)) is None
+
+
+def test_dispatcher_runs_the_guard(tmp_path: Path) -> None:
+    from slack_cli_agent.guard.pretool import dispatch
+
+    session = _session(tmp_path, [_use("t1", "https://slow.example/a"),
+                                  _result("t1", "timeout of 60000ms exceeded", True)])
+    result, proc = run_hook(dispatch.HOOK_SCRIPT, _call(session, "https://slow.example/b"))
+    assert proc.returncode == 0
+    assert result is not None
+    assert "slow.example" in result["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def test_non_fetch_tool_passes(tmp_path: Path) -> None:
