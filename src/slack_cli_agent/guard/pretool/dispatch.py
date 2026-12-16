@@ -41,6 +41,7 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("install_guard", _PRETOOL + "install_guard", True),
     ("scan_guard", _PRETOOL + "scan_guard", True),
     ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),
+    ("wide_grep_guard", _PRETOOL + "wide_grep_guard", True),
     ("wrapper_bypass_guard", _PRETOOL + "wrapper_bypass_guard", True),
     # Not Bash only: the apply-request marker can be written with Write too.
     ("commit_bypass_guard", _PRETOOL + "commit_bypass_guard", False),
