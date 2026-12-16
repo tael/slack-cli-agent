@@ -524,9 +524,88 @@ def message_content(row: Mapping[str, object]) -> object:
     return message.get("content") if isinstance(message, Mapping) else None
 
 
-def is_human_input(row: Mapping[str, object]) -> bool:
-    """A user row a person sent: not tool results, not Stop hook feedback."""
+TEAMMATE_MESSAGE_PREFIX = "Another Claude session sent a message:"
+
+_TEAMMATE_ID = re.compile(r'<teammate-message\s[^>]*?teammate_id="([^"]+)"')
+
+
+def _first_text(row: Mapping[str, object]) -> str | None:
+    """A user row's text: the string content, or the first text block;
+    None for tool results and other shapes."""
+    content = message_content(row)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        if any(isinstance(b, Mapping) and b.get("type") == "tool_result" for b in content):
+            return None
+        return next(
+            (str(b.get("text") or "") for b in content if isinstance(b, Mapping) and b.get("type") == "text"),
+            "",
+        )
+    return None
+
+
+def is_teammate_message(row: Mapping[str, object]) -> bool:
+    """A user row Claude Code writes when a teammate sends the lead a message.
+    It is not a new request."""
     if row.get("type") != "user":
+        return False
+    text = _first_text(row)
+    return text is not None and text.lstrip().startswith(TEAMMATE_MESSAGE_PREFIX)
+
+
+def _teammate_message_body(row: Mapping[str, object]) -> str:
+    return _first_text(row) or ""
+
+
+def spawned_teammates(rows: Sequence[Mapping[str, object]]) -> list[str]:
+    """Names of the teammates the lead spawned in these rows, in order."""
+    names: list[str] = []
+    for row in rows:
+        result = row.get("toolUseResult")
+        if isinstance(result, Mapping) and result.get("status") == "teammate_spawned" and result.get("name"):
+            name = str(result["name"])
+            if name not in names:
+                names.append(name)
+    return names
+
+
+def idle_teammates(rows: Sequence[Mapping[str, object]]) -> set[str]:
+    """Names of the teammates that told the lead they went idle."""
+    idle: set[str] = set()
+    for row in rows:
+        if not is_teammate_message(row):
+            continue
+        body = _teammate_message_body(row)
+        found = _TEAMMATE_ID.search(body)
+        if found and '"type":"idle_notification"' in body.replace(" ", ""):
+            idle.add(found.group(1))
+    return idle
+
+
+def teammates_pending(
+    rows: Sequence[Mapping[str, object]], background_tasks: object = None,
+) -> bool:
+    """True while this request's teammates have not all reported idle, so a
+    Stop now is an intermediate one. ``rows`` are the request's rows. Without
+    a spawn record, running teammate background tasks count only until the
+    first teammate message arrives (the final Stop still lists them)."""
+    spawned = spawned_teammates(rows)
+    if spawned:
+        return bool(set(spawned) - idle_teammates(rows))
+    running = isinstance(background_tasks, list) and any(
+        isinstance(t, Mapping) and t.get("type") == "teammate" and t.get("status") == "running"
+        for t in background_tasks
+    )
+    return running and not any(is_teammate_message(r) for r in rows)
+
+
+def is_human_input(row: Mapping[str, object]) -> bool:
+    """A user row a person sent: not tool results, not Stop hook feedback,
+    not a teammate's message."""
+    if row.get("type") != "user":
+        return False
+    if is_teammate_message(row):
         return False
     content = message_content(row)
     if isinstance(content, str):
