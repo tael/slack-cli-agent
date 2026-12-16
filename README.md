@@ -137,6 +137,7 @@
 | [03-TRD.md](docs/03-TRD.md) | 기술 설계 |
 | [엔진-보장-축.md](docs/엔진-보장-축.md) | 엔진별로 무엇이 보장되고 무엇이 안 되는지 |
 | [packaging-boundary.md](docs/packaging-boundary.md) | 패키지 기본값과 상태 디렉터리 override 경계 |
+| [interactive-dm-session.md](docs/interactive-dm-session.md) | 오너 DM 턴을 대화형 claude 로 돌리는 옵션, 감사 필드, 되돌리기 |
 
 ## 라이선스
 
