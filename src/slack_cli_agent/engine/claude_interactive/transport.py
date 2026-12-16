@@ -1,0 +1,230 @@
+"""Runs one owner-DM turn as an interactive claude under a pty.
+
+Plugs in as the engine Transport: same call shape as the subprocess runner and a
+CompletedProcess-like result whose stdout is shaped like `claude -p --output-format json`.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from slack_cli_agent.engine.claude_interactive.argv import (
+    InteractiveArgvError,
+    session_id_of,
+    to_interactive_argv,
+)
+from slack_cli_agent.engine.claude_interactive.completion import (
+    NS_PER_S,
+    Completion,
+    decide_completion,
+    load_events,
+)
+from slack_cli_agent.engine.claude_interactive.env import interactive_env
+from slack_cli_agent.engine.claude_interactive.pty_driver import (
+    Clock,
+    PosixPtyBackend,
+    PtyBackend,
+    StartupStatus,
+    SystemClock,
+    drive_startup,
+)
+from slack_cli_agent.engine.claude_interactive.result_json import render_result
+from slack_cli_agent.engine.claude_interactive.transcript_delta import (
+    compute_delta,
+    transcript_size,
+)
+from slack_cli_agent.engine.claude_interactive.tui_dialogs import KEY_ESC, ScreenBuffer
+from slack_cli_agent.engine.stream import StreamedProcess, run_streaming
+
+log = logging.getLogger(__name__)
+
+PATH_SLUG = re.compile(r"[^A-Za-z0-9]")
+PERMISSION_MARKERS = ("doyouwantto", "esctocancel")
+PERMISSION_TAIL = 800
+PERMISSION_EXCERPT = 200
+STARTUP_TIMEOUT_S = 120.0
+EXIT_WAIT_S = 10.0
+POLL_S = 0.5
+FALLBACK_MARKER = "interactive_fallback="
+PATH_INTERACTIVE = "interactive"
+PATH_FALLBACK = "interactive_fallback"
+
+BackendFactory = Callable[[list[str], Mapping[str, str], str], PtyBackend]
+FallbackRunner = Callable[..., StreamedProcess]
+
+
+def project_slug(cwd: str) -> str:
+    """Directory name Claude Code uses under ~/.claude/projects (every non-alphanumeric becomes -)."""
+    return PATH_SLUG.sub("-", cwd)
+
+
+def transcript_path_for(env: Mapping[str, str], cwd: str, session_id: str) -> Path:
+    config = env.get("CLAUDE_CONFIG_DIR") or str(Path(env.get("HOME", str(Path.home()))) / ".claude")
+    return Path(config) / "projects" / project_slug(cwd) / f"{session_id}.jsonl"
+
+
+def tag_fallback(stdout: str) -> str:
+    """Adds interactive.execution_path to the result object of a -p run; other output is left alone."""
+    try:
+        payload = json.loads(stdout or "")
+    except json.JSONDecodeError:
+        return stdout
+    events = payload if isinstance(payload, list) else [payload]
+    result = next(
+        (e for e in reversed(events) if isinstance(e, dict) and e.get("type") == "result"), None,
+    )
+    if result is None:
+        return stdout
+    result["interactive"] = {"execution_path": PATH_FALLBACK}
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _spawn(argv: list[str], env: Mapping[str, str], cwd: str) -> PtyBackend:
+    return PosixPtyBackend.spawn(argv, env, cwd)
+
+
+@dataclass
+class PermissionDenials:
+    """Prompts that appeared after the prompt was delivered and were answered with Esc."""
+
+    count: int = 0
+    first: str = ""
+
+    def as_block(self) -> dict[str, object]:
+        if not self.count:
+            return {}
+        return {"permission_prompts_denied": self.count, "permission_prompt_first": self.first}
+
+
+@dataclass
+class InteractiveTransport:
+    shim_python: str
+    clock: Clock = field(default_factory=SystemClock)
+    backend_factory: BackendFactory = _spawn
+    fallback_runner: FallbackRunner = run_streaming
+    startup_timeout: float = STARTUP_TIMEOUT_S
+    keep_turn_dir: bool = False
+
+    def run(
+        self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
+        on_stdout_line: Callable[[str], None] | None = None,
+    ) -> StreamedProcess:
+        base_env = dict(env) if env is not None else {}
+        turn_dir = Path(tempfile.mkdtemp(prefix="dmi-turn-", dir=base_env.get("CLAUDE_CODE_TMPDIR") or None))
+        try:
+            return self._run_in(turn_dir, cmd, cwd, timeout, base_env, on_stdout_line)
+        finally:
+            if not self.keep_turn_dir:
+                shutil.rmtree(turn_dir, ignore_errors=True)
+
+    def _fallback(
+        self, reason: str, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str],
+        on_stdout_line: Callable[[str], None] | None,
+    ) -> StreamedProcess:
+        log.warning("대화형 실행을 쓰지 못해 -p 로 돌린다 : %s", reason)
+        done = self.fallback_runner(cmd, cwd, timeout, env, on_stdout_line)
+        marker = f"{FALLBACK_MARKER}{reason}\n"
+        return StreamedProcess(
+            list(cmd), done.returncode, tag_fallback(done.stdout), marker + (done.stderr or ""),
+            output_truncated=getattr(done, "output_truncated", False),
+        )
+
+    def _run_in(
+        self, turn_dir: Path, cmd: list[str], cwd: str, timeout: float, env: dict[str, str],
+        on_stdout_line: Callable[[str], None] | None,
+    ) -> StreamedProcess:
+        try:
+            session_id = session_id_of(cmd)
+            argv = to_interactive_argv(cmd, turn_dir, self.shim_python)
+        except InteractiveArgvError as error:
+            return self._fallback(f"argv:{error}", cmd, cwd, timeout, env, on_stdout_line)
+        transcript = transcript_path_for(env, cwd, session_id)
+        offset = transcript_size(transcript)
+        started = self.clock.now()
+        deadline = started + timeout
+        backend = self.backend_factory(argv, interactive_env(env), cwd)
+        try:
+            startup = drive_startup(
+                backend, self.clock, min(deadline, started + self.startup_timeout),
+                lambda: any(turn_dir.glob("UserPromptSubmit-*.json")),
+            )
+            if startup.status is not StartupStatus.READY:
+                backend.terminate()
+                return self._fallback(
+                    f"startup:{startup.status.value}", cmd, cwd, max(deadline - self.clock.now(), 1.0),
+                    env, on_stdout_line,
+                )
+            return self._finish(backend, turn_dir, transcript, offset, session_id, started, deadline, cmd, timeout)
+        finally:
+            backend.terminate()
+
+    def _finish(
+        self, backend: PtyBackend, turn_dir: Path, transcript: Path, offset: int, session_id: str,
+        started: float, deadline: float, cmd: list[str], timeout: float,
+    ) -> StreamedProcess:
+        screen = ScreenBuffer()
+        denials = PermissionDenials()
+        completion: Completion | None = None
+        while completion is None:
+            if self.clock.now() >= deadline:
+                backend.terminate()
+                raise subprocess.TimeoutExpired(cmd, timeout, output="", stderr="interactive_timeout\n")
+            chunk = backend.read(POLL_S)
+            if chunk:
+                screen.feed(chunk)
+                self._deny_permission_prompt(backend, screen, denials)
+            completion = decide_completion(
+                load_events(turn_dir), now_ns=int(self.clock.now() * NS_PER_S), cap_s=deadline - started,
+            )
+            if completion is None and backend.poll() is not None:
+                break
+        self._leave(backend, completion)
+        if completion is None:
+            return StreamedProcess(
+                list(cmd), backend.returncode or 1, "", "interactive_exited_without_result\n",
+                output_truncated=False,
+            )
+        return self._render(completion, transcript, offset, session_id, started, denials)
+
+    def _leave(self, backend: PtyBackend, completion: Completion | None) -> None:
+        if completion is not None and backend.poll() is None:
+            backend.send_exit()
+            until = self.clock.now() + EXIT_WAIT_S
+            while backend.poll() is None and self.clock.now() < until:
+                backend.read(POLL_S)
+        backend.terminate()
+
+    @staticmethod
+    def _deny_permission_prompt(backend: PtyBackend, screen: ScreenBuffer, denials: PermissionDenials) -> None:
+        tail = screen.text[-PERMISSION_TAIL:]
+        if not any(marker in tail.casefold() for marker in PERMISSION_MARKERS):
+            return
+        backend.write(KEY_ESC)
+        denials.count += 1
+        if not denials.first:
+            denials.first = tail[-PERMISSION_EXCERPT:]
+        screen.clear()
+
+    def _render(
+        self, completion: Completion, transcript: Path, offset: int, session_id: str, started: float,
+        denials: PermissionDenials,
+    ) -> StreamedProcess:
+        path = Path(completion.transcript_path) if completion.transcript_path else transcript
+        delta = compute_delta(path, offset)
+        extra = {"execution_path": PATH_INTERACTIVE, **denials.as_block()}
+        stdout = render_result(
+            completion, delta, session_id=session_id,
+            duration_ms=int((self.clock.now() - started) * 1000), interactive_extra=extra,
+        )
+        return StreamedProcess(
+            [], 1 if completion.is_error else 0, stdout, "", output_truncated=False,
+        )
+

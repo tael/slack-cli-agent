@@ -71,9 +71,9 @@ from .capability import (
     InstructionBoundary,
     ToolRestriction,
 )
+from .claude_interactive.engine_mixin import InteractiveTurnMixin
 from .claude_result import result_event
 from .claude_settings import load_merged_settings, merge_settings
-from .dm_session import dm_session_enabled
 from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
@@ -376,7 +376,7 @@ def _claude_mcp_servers(
     return servers
 
 
-class ClaudeEngine(Engine):
+class ClaudeEngine(InteractiveTurnMixin, Engine):
     name = "claude"
     takes_subagents = True
     reads_settings_documents = True
@@ -814,15 +814,6 @@ class ClaudeEngine(Engine):
             return None
         found = cls.REFUSAL_CATEGORY_RE.search(stdout)
         return found.group(1) if found else "unknown"
-
-    def wants_interactive(self, request: EngineRequest) -> bool:
-        primary = self.profile.primary_engine
-        return (
-            request.interactive_session
-            and self.name == "claude"
-            and primary.type == self.name
-            and dm_session_enabled(primary.options, self.profile.name)
-        )
 
     def new_session_id(self) -> str:
         return str(uuid.uuid4())

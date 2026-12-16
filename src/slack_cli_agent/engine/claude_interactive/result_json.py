@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from slack_cli_agent.engine.claude_interactive.completion import Completion
@@ -10,10 +11,12 @@ from slack_cli_agent.engine.claude_interactive.transcript_delta import Transcrip
 
 SUBTYPE_SUCCESS = "success"
 SUBTYPE_ERROR = "error_during_execution"
+TERMINAL_API_ERROR = "api_error"
 
 
 def build_result(
     completion: Completion, delta: TranscriptDelta, *, session_id: str | None, duration_ms: int,
+    interactive_extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The result object the existing ClaudeEngine.parse reads.
 
@@ -24,9 +27,9 @@ def build_result(
     is_error = completion.is_error or not text
     if completion.is_error:
         text = completion.error_text or text
-    return {
+    payload: dict[str, Any] = {
         "type": "result",
-        "subtype": SUBTYPE_ERROR if is_error else SUBTYPE_SUCCESS,
+        "subtype": SUBTYPE_ERROR if is_error and not completion.is_error else SUBTYPE_SUCCESS,
         "is_error": is_error,
         "result": text,
         "session_id": session_id or completion.session_id,
@@ -40,14 +43,26 @@ def build_result(
             "stop_hook_active": completion.stop_hook_active,
             "teammate_count": completion.teammate_count,
             "model": delta.model,
+            **(interactive_extra or {}),
         },
     }
+    if delta.total_cost_usd is not None:
+        payload["total_cost_usd"] = delta.total_cost_usd
+    if completion.is_error:
+        # What `claude -p` prints for an API failure: subtype stays success.
+        payload["terminal_reason"] = TERMINAL_API_ERROR
+        payload["api_error_status"] = delta.api_error_status
+    return payload
 
 
 def render_result(
     completion: Completion, delta: TranscriptDelta, *, session_id: str | None, duration_ms: int,
+    interactive_extra: Mapping[str, Any] | None = None,
 ) -> str:
     return json.dumps(
-        build_result(completion, delta, session_id=session_id, duration_ms=duration_ms),
+        build_result(
+            completion, delta, session_id=session_id, duration_ms=duration_ms,
+            interactive_extra=interactive_extra,
+        ),
         ensure_ascii=False,
     )

@@ -1,0 +1,276 @@
+"""InteractiveTransport on a fake pty, a fake clock and hook files written by the test."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from slack_cli_agent.engine.claude_interactive.argv import (
+    InteractiveArgvError,
+    to_interactive_argv,
+)
+from slack_cli_agent.engine.claude_interactive.env import interactive_env
+from slack_cli_agent.engine.claude_interactive.pty_driver import FakeClock, FakePtyBackend, ScriptedChunk
+from slack_cli_agent.engine.claude_interactive.transport import (
+    InteractiveTransport,
+    project_slug,
+    transcript_path_for,
+)
+from slack_cli_agent.engine.stream import StreamedProcess
+
+SID = "11111111-1111-1111-1111-111111111111"
+SHIM = "/py/python"
+ADD_DIR_SCREEN = "Adding a new directory\r\n 1. No\r\n 2. Yes, add it\r\n"
+UNKNOWN_SCREEN = "Something new\r\n Enter to confirm \xb7 Esc to cancel"
+PERMISSION_SCREEN = "Do you want to create x.txt?\r\n 1. Yes 3. No \r\n esc to cancel"
+BOT_STOP_HOOK = {"hooks": [{"type": "command", "command": "bot-stop"}]}
+
+
+def make_cmd() -> list[str]:
+    settings = {"hooks": {"Stop": [BOT_STOP_HOOK]}, "permissions": {}}
+    return [
+        "claude", "-p", "--output-format", "json", "--model", "m", "--settings", json.dumps(settings),
+        "--session-id", SID, "--", "안녕 -p",
+    ]
+
+
+class ScriptedBackend(FakePtyBackend):
+    """Runs a callback on each read with the clock time, so hook files appear on schedule."""
+
+    def __init__(self, clock: FakeClock, on_read: Callable[[float, FakePtyBackend], None], script: Any = ()) -> None:
+        super().__init__(list(script), clock=clock)
+        self._on_read = on_read
+
+    def read(self, timeout: float) -> bytes:
+        self._on_read(self._clock.now(), self)  # type: ignore[union-attr]
+        return super().read(timeout)
+
+
+def hook(turn_dir: Path, name: str, at: float, **payload: Any) -> None:
+    stamp = int(at * 1e9)
+    (turn_dir / f"{name}-{stamp}.json").write_text(
+        json.dumps({"hook_event_name": name, "prompt_id": "p1", "session_id": SID, **payload}), encoding="utf-8",
+    )
+
+
+class Harness:
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp = tmp_path
+        self.clock = FakeClock()
+        self.turn_dirs: list[Path] = []
+        self.argvs: list[list[str]] = []
+        self.backends: list[ScriptedBackend] = []
+        self.fallback_calls: list[list[str]] = []
+        self.on_read: Callable[[Path, float, FakePtyBackend], None] = lambda *_: None
+        self.script: list[str] = []
+
+    def factory(self, argv: list[str], env: Any, cwd: str) -> ScriptedBackend:
+        self.argvs.append(argv)
+        settings = json.loads(argv[argv.index("--settings") + 1])
+        turn_dir = Path(settings["hooks"]["Stop"][1]["hooks"][0]["command"].split()[-1])
+        self.turn_dirs.append(turn_dir)
+        backend = ScriptedBackend(self.clock, lambda t, b: self.on_read(turn_dir, t, b), self.script)
+        self.backends.append(backend)
+        return backend
+
+    def fallback(self, cmd: list[str], cwd: str, timeout: float, env: Any, on_line: Any) -> StreamedProcess:
+        self.fallback_calls.append(cmd)
+        return StreamedProcess(cmd, 0, '{"type":"result","result":"from -p"}', "warn\n", output_truncated=False)
+
+    def transport(self) -> InteractiveTransport:
+        return InteractiveTransport(
+            SHIM, clock=self.clock, backend_factory=self.factory, fallback_runner=self.fallback,
+            startup_timeout=30.0,
+        )
+
+    def run(self, timeout: float = 100.0) -> StreamedProcess:
+        env = {"HOME": str(self.tmp), "CLAUDE_CODE_TMPDIR": str(self.tmp), "CI": "1"}
+        return self.transport().run(make_cmd(), str(self.tmp / "cwd"), timeout, env)
+
+
+@pytest.fixture
+def harness(tmp_path: Path) -> Harness:
+    (tmp_path / "cwd").mkdir()
+    return Harness(tmp_path)
+
+
+def test_slug_and_transcript_path(tmp_path: Path) -> None:
+    assert project_slug("/Users/Shared/shinji-work") == "-Users-Shared-shinji-work"
+    assert project_slug("/a/ba_bot.x") == "-a-ba-bot-x"
+    path = transcript_path_for({"HOME": "/h"}, "/Users/Shared/w", SID)
+    assert path == Path(f"/h/.claude/projects/-Users-Shared-w/{SID}.jsonl")
+
+
+def test_argv_merges_hooks_and_drops_flags() -> None:
+    argv = to_interactive_argv(make_cmd(), Path("/t d"), SHIM)
+    assert "-p" not in argv[:argv.index("--")] and "--output-format" not in argv and "json" not in argv
+    assert argv[-2:] == ["--", "안녕 -p"]
+    hooks = json.loads(argv[argv.index("--settings") + 1])["hooks"]
+    assert hooks["Stop"][0] == BOT_STOP_HOOK
+    assert len(hooks["Stop"]) == 2
+    assert set(hooks) == {"Stop", "SubagentStop", "TeammateIdle", "UserPromptSubmit", "StopFailure", "SessionEnd"}
+    assert hooks["Stop"][1]["hooks"][0]["command"].endswith("stop_shim '/t d'")
+
+
+@pytest.mark.parametrize("drop", ["-p", "--output-format", "--settings"])
+def test_argv_missing_flag_raises(drop: str) -> None:
+    cmd = make_cmd()
+    index = cmd.index(drop)
+    del cmd[index:index + (1 if drop == "-p" else 2)]
+    with pytest.raises(InteractiveArgvError):
+        to_interactive_argv(cmd, Path("/t"), SHIM)
+
+
+def test_env_drops_ci_and_sets_teams() -> None:
+    env = interactive_env({"CI": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "A": "b"})
+    assert "CI" not in env and env["A"] == "b"
+    assert env["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"] == "1" and env["TERM"] == "xterm-256color"
+    assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+
+
+def write_transcript(home: Path, cwd: str, session_id: str, rows: list[dict[str, Any]]) -> None:
+    path = transcript_path_for({"HOME": str(home)}, cwd, session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def test_normal_turn(harness: Harness) -> None:
+    harness.script = [ADD_DIR_SCREEN]
+
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        if now >= 6 and not list(turn_dir.glob("UserPromptSubmit-*")):
+            hook(turn_dir, "UserPromptSubmit", 6)
+        if now >= 8 and not list(turn_dir.glob("Stop-*")):
+            hook(turn_dir, "Stop", 8, last_assistant_message="답변", stop_hook_active=False)
+
+    harness.on_read = on_read
+    done = harness.run()
+    assert done.returncode == 0 and done.stderr == ""
+    result = json.loads(done.stdout)
+    assert result["result"] == "답변" and result["session_id"] == SID and not result["is_error"]
+    assert result["interactive"]["execution_path"] == "interactive"
+    assert harness.backends[0].exit_sent and harness.backends[0].terminated
+    assert not harness.turn_dirs[0].exists()
+    assert harness.fallback_calls == []
+
+
+def test_team_turn_waits_for_teammates(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        marks = {
+            1: lambda: hook(turn_dir, "UserPromptSubmit", 1),
+            3: lambda: hook(turn_dir, "Stop", 3, last_assistant_message="[[침묵]]", background_tasks=[
+                {"id": "a", "type": "teammate"}, {"id": "b", "type": "teammate"}]),
+            4: lambda: hook(turn_dir, "TeammateIdle", 4, teammate_name="alpha"),
+            5: lambda: (hook(turn_dir, "TeammateIdle", 5, teammate_name="beta"),
+                        hook(turn_dir, "Stop", 5, last_assistant_message="DONE ALPHA BETA")),
+        }
+        for at, action in marks.items():
+            if now >= at and not (turn_dir / f"mark{at}").exists():
+                (turn_dir / f"mark{at}").write_text("")
+                action()
+
+    harness.on_read = on_read
+    done = harness.run()
+    result = json.loads(done.stdout)
+    assert result["result"] == "DONE ALPHA BETA"
+    assert result["interactive"]["teammate_count"] == 2
+    assert result["interactive"]["completion_reason"] == "teammates_idle"
+
+
+def test_unknown_dialog_falls_back_to_p(harness: Harness) -> None:
+    harness.script = [UNKNOWN_SCREEN]
+    done = harness.run()
+    assert harness.fallback_calls == [make_cmd()]
+    assert done.stderr.startswith("interactive_fallback=startup:unknown_dialog\n")
+    fallback = json.loads(done.stdout)
+    assert fallback["result"] == "from -p"
+    assert fallback["interactive"] == {"execution_path": "interactive_fallback"}
+    assert harness.backends[0].terminated and harness.backends[0].written == []
+
+
+def test_bad_argv_falls_back(harness: Harness) -> None:
+    cmd = make_cmd()
+    cmd.remove("-p")
+    done = harness.transport().run(cmd, str(harness.tmp), 10, {"HOME": str(harness.tmp)})
+    assert done.stderr.startswith("interactive_fallback=argv:")
+    assert harness.backends == []
+
+
+def test_timeout_raises_and_terminates(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+            hook(turn_dir, "UserPromptSubmit", 1)
+
+    harness.on_read = on_read
+    with pytest.raises(subprocess.TimeoutExpired):
+        harness.run(timeout=30.0)
+    assert harness.backends[0].terminated
+
+
+def test_permission_prompt_after_delivery_is_denied(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+            hook(turn_dir, "UserPromptSubmit", 1)
+        if now >= 3 and not (turn_dir / "shown").exists():
+            (turn_dir / "shown").write_text("")
+            backend._script.append(ScriptedChunk(PERMISSION_SCREEN))
+        if "\x1b" in backend.written and not list(turn_dir.glob("Stop-*")):
+            hook(turn_dir, "Stop", now, last_assistant_message="거부됨", stop_hook_active=True)
+
+    harness.on_read = on_read
+    result = json.loads(harness.run().stdout)
+    assert result["interactive"]["permission_prompts_denied"] == 1
+    assert "Doyouwantto" in result["interactive"]["permission_prompt_first"]
+    assert "\r" not in harness.backends[0].written[:1]
+
+
+def test_stop_failure_shaped_like_p_api_error(harness: Harness) -> None:
+    write_transcript(harness.tmp, str(harness.tmp / "cwd"), SID, [])
+
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+            hook(turn_dir, "UserPromptSubmit", 1)
+        if now >= 2 and not list(turn_dir.glob("StopFailure-*")):
+            hook(turn_dir, "StopFailure", 2, error="authentication_failed",
+                 last_assistant_message="Please run /login · API Error: 401")
+            write_transcript(harness.tmp, str(harness.tmp / "cwd"), SID, [
+                {"type": "assistant", "isApiErrorMessage": True, "apiErrorStatus": 401,
+                 "message": {"id": "x", "model": "<synthetic>", "usage": {}}},
+                {"type": "cost-state", "totalCostUSD": 1.5, "modelUsage": {"m": {"inputTokens": 3, "costUSD": 1.5}}},
+            ])
+
+    harness.on_read = on_read
+    done = harness.run()
+    result = json.loads(done.stdout)
+    assert done.returncode == 1 and result["is_error"] and result["subtype"] == "success"
+    assert result["api_error_status"] == 401 and result["terminal_reason"] == "api_error"
+    assert result["result"].startswith("Please run /login")
+    assert result["total_cost_usd"] == 1.5 and result["modelUsage"]["m"]["costUSD"] == 1.5
+
+
+class TestTransportWiring:
+    def _engine(self, tmp_path: Path, **options: Any) -> Any:
+        from test_engine import SETTINGS, claude_profile
+
+        from slack_cli_agent.engine.claude import ClaudeEngine
+
+        return ClaudeEngine(claude_profile(tmp_path, options=options), SETTINGS)
+
+    def test_option_absent_has_no_transport(self, tmp_path: Path) -> None:
+        from test_engine import request
+
+        engine = self._engine(tmp_path)
+        assert engine.transport_for(request()) is None
+        assert engine.transport_for(request(interactive_session=True)) is None
+
+    def test_interactive_option_and_dm_flag_give_transport(self, tmp_path: Path) -> None:
+        from test_engine import request
+
+        engine = self._engine(tmp_path, dm_session="interactive")
+        assert engine.transport_for(request()) is None
+        assert isinstance(engine.transport_for(request(interactive_session=True)), InteractiveTransport)

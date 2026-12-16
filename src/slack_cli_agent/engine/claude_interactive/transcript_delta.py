@@ -35,7 +35,11 @@ class TranscriptDelta:
     usage: dict[str, int]
     num_turns: int
     model: str | None
-    model_usage: dict[str, dict[str, int]] = field(default_factory=dict)
+    model_usage: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Session-cumulative cost of the newest cost-state row written after the offset.
+    total_cost_usd: float | None = None
+    #: apiErrorStatus of the synthetic error row written after the offset.
+    api_error_status: int | None = None
 
 
 def transcript_size(path: Path) -> int:
@@ -104,10 +108,33 @@ def compute_delta(
             for key in USAGE_KEYS:
                 usage[key] += _count(row_usage, key)
         model = _real_model(message) or model
+    cost_state, error_status = _scan_rows(transcript, offset)
+    cost_usage = cost_state.get("modelUsage") if cost_state else None
+    if isinstance(cost_usage, Mapping) and cost_usage:
+        model_usage: dict[str, dict[str, Any]] = {
+            str(name): dict(row) for name, row in cost_usage.items() if isinstance(row, Mapping)
+        }
+    else:
+        model_usage = _model_usage(session_files(transcript, session_dir))
+    cost = cost_state.get("totalCostUSD") if cost_state else None
     return TranscriptDelta(
-        usage=usage, num_turns=turns, model=model,
-        model_usage=_model_usage(session_files(transcript, session_dir)),
+        usage=usage, num_turns=turns, model=model, model_usage=model_usage,
+        total_cost_usd=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
+        api_error_status=error_status,
     )
+
+
+def _scan_rows(path: Path, offset: int) -> tuple[Mapping[str, Any] | None, int | None]:
+    """The newest cost-state row and the API error status after offset."""
+    cost_state: Mapping[str, Any] | None = None
+    status: int | None = None
+    for row in _rows(path, offset):
+        if row.get("type") == "cost-state":
+            cost_state = row
+        elif row.get("isApiErrorMessage"):
+            value = row.get("apiErrorStatus")
+            status = value if isinstance(value, int) and not isinstance(value, bool) else status
+    return cost_state, status
 
 
 def _model_usage(files: list[Path]) -> dict[str, dict[str, int]]:
