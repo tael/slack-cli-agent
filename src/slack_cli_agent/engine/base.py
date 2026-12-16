@@ -37,6 +37,7 @@ from .usage import equivalent_values as equivalent_values
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition, EngineSpec, McpServerSpec, Profile
     from ..config.settings import RuntimeSettings
+    from .transport import Transport
 
 
 class ElapsedSource(StrEnum):
@@ -803,6 +804,9 @@ class Engine(ABC):
     def capabilities_for(self, request: EngineRequest) -> EngineCapabilities:
         """This request's actual guarantee. Default: the class declaration."""
         return self.capabilities
+
+    def transport_for(self, request: EngineRequest) -> Transport | None:
+        return None
 
     def prepare(self, request: EngineRequest) -> None:  # noqa: B027 - the default is a no-op; making it abstract would force empty definitions on engines that do not need it
         """Side effects the engine needs before running, e.g. writing its

@@ -54,6 +54,7 @@ from .stream import StreamedProcess, run_streaming
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
 from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
+from .turn_id import with_default_turn_id
 
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition
@@ -146,32 +147,6 @@ OUTCOME_DOWNGRADED = "downgraded"
 OUTCOME_BLOCKED = "blocked"
 
 
-#: TURN_ID for a call made outside a Slack turn, which
-#: restart.ApplyRequest reads as no turn.
-UNKNOWN_TURN_ID = "unknown"
-
-
-def _with_default_turn_id(request: EngineRequest) -> EngineRequest:
-    """Give a request without a turn key one, so helper wrappers and MCP
-    servers still record which call ran them.
-
-    Watch, review and learning calls build their EngineRequest without the
-    pipeline's TURN_ID; their audit rows then read the same empty turn as a
-    person's terminal call. The request_id (watch-<id>-<run_id> and the like)
-    names the call; "unknown" is left for a request with none. A caller's own
-    TURN_ID or turn_context turn_id is never replaced."""
-    turn = request.engine_env.get("TURN_ID") or request.turn_context.get("turn_id")
-    if not turn:
-        turn = request.request_id or UNKNOWN_TURN_ID
-    engine_env = request.engine_env
-    turn_context = request.turn_context
-    if not engine_env.get("TURN_ID"):
-        engine_env = {**engine_env, "TURN_ID": turn}
-    if not turn_context.get("turn_id"):
-        turn_context = {**turn_context, "turn_id": turn}
-    return dataclasses.replace(request, engine_env=engine_env, turn_context=turn_context)
-
-
 def _outcome(unmet: Sequence[str], downgraded: Sequence[str]) -> str:
     if not unmet:
         return OUTCOME_COMPATIBLE
@@ -257,7 +232,7 @@ class EngineRunner:
         # Set before build_command: an engine that passes its own limit to the
         # CLI has to name the one enforced here.
         request = dataclasses.replace(request, timeout_sec=timeout)
-        request = _with_default_turn_id(request)
+        request = with_default_turn_id(request)
         self._record_payload(engine, request)
         base_source = self._source_env if self._source_env is not None else os.environ
         # Stamp the turn deadline so the child engine's Stop hook and Bash
@@ -324,8 +299,10 @@ class EngineRunner:
             if sink is not None:
                 extra["on_stdout_line"] = sink
             started = time.monotonic()
+            transport = engine.transport_for(attempt)
+            execute = self._run if transport is None else transport.run
             try:
-                completed = self._run(
+                completed = execute(
                     cmd, cwd=str(attempt.workdir), timeout=attempt_timeout, **extra,
                 )
             except subprocess.TimeoutExpired as expired:
