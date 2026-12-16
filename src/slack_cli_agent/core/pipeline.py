@@ -19,7 +19,6 @@ from typing import Any, TypeVar
 
 from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
-from ..auth.policy import turn_tier
 from ..auth.principal import Principal, TrustLevel, TurnTier
 from ..auth.tools import SKILL_TOOL, ToolPolicy
 from ..config.channel import (
@@ -106,6 +105,7 @@ from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn
+from .ack_claims import AckClaims
 from .audit_execution_path import execution_path_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
@@ -326,6 +326,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # The claude main model's `ACK:` line becomes the ack (RuntimeSettings.main_ack).
         main_ack: bool = False,
         plan_prestart: bool = False,
+        # First-ack claim files shared with the ingress process; None leaves this pipeline the only poster.
+        ack_claims: AckClaims | None = None,
         mention_table: Callable[[], Mapping[str, str]] = dict,
         slow_reporter: SlowRequestReporter | None = None,
         # Splits each request's wall time into items for its audit row (time_breakdown); None omits it.
@@ -489,6 +491,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         self._intake_ack_after_sec = intake_ack_after_sec
         self._main_ack = main_ack
         self._plan_prestart = plan_prestart
+        self._ack_claims = ack_claims
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
         # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
@@ -688,11 +691,10 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
-        principal = self._access.principal_for(ctx.channel, ctx.user, ctx.ts)
+        principal, config, tier, tools, delegation = self._turn_basis(ctx)
         model = self._access.model_for(principal)
         effort = self._access.effort_for(principal, ctx.text)
 
-        config = self._channels.get(ctx.channel)
         light_turn = self._light_workdir_for(config, principal)
         # Resolved so the recorded path means the same thing in the check
         # process, which has its own current directory.
@@ -710,22 +712,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # makes sense in a real channel; a DM with no config would otherwise
         # invert to thread.
         scope = scope_for(ctx.channel, config)
-
-        # Worked out once: the note tells the model which tier it runs as and
-        # the audit row keeps the same value, so the dashboard reads what the
-        # turn ran as rather than re-deriving it from a config that may have
-        # changed since.
-        tier = turn_tier(
-            principal, config,
-            full_authority=self._access.is_full_authority(principal),
-            delegated=principal.delegated,
-            is_bot=self._restricted_bot(principal, ctx.from_bot),
-        ).value
-
-        # Worked out before the instruction fingerprint: whether this turn can
-        # delegate to Agent is part of the instructions it is told.
-        tools = self._tools(principal, ctx.text, config, from_bot=ctx.from_bot)
-        delegation = self._can_delegate(tools)
 
         key = self._session_key(ctx, scope)
         # The tier decides resumption too: a resumed session keeps the

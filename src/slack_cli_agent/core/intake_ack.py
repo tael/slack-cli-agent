@@ -20,6 +20,7 @@ from types import TracebackType
 from typing import Any
 
 from ..storage.atomic_file import write_text_atomic
+from .ack_claims import CLOSED_OWNER, STATE_POSTED, WORKER_OWNER, RequestClaim
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +30,10 @@ STALE_SLACK_SEC = 1.0
 #: no lookup, write or send in it (an acknowledgement, an agreement, a
 #: greeting), so the ack is skipped and the turn posts one answer only.
 NO_WORK = "none"
+#: ``AckOutcome.source`` of an ack the ingress process posted from its own haiku call.
+HAIKU_SOURCE = "haiku"
+#: How long the worker waits for a claimant that has the claim but has not written its record yet.
+CLAIM_WAIT_SEC = 2.0
 
 
 def ack_record_path(plan_file: Path) -> Path:
@@ -43,11 +48,18 @@ class AckOutcome:
     latency_sec: float | None = None
     reason: str = ""
     source: str = ""
+    #: Seconds from the user's message to the post; unlike ``latency_sec`` it does not
+    #: depend on when processing began.
+    user_latency_sec: float | None = None
 
     def audit_fields(self) -> dict[str, Any]:
         fields: dict[str, Any] = {"ack_posted": self.posted}
         if self.posted:
-            fields["ack_latency_sec"] = self.latency_sec
+            # A haiku ack can land before processing starts, so this measure would go negative.
+            if self.source != HAIKU_SOURCE:
+                fields["ack_latency_sec"] = self.latency_sec
+            if self.user_latency_sec is not None:
+                fields["ack_user_latency_sec"] = self.user_latency_sec
             fields["ack_source"] = self.source
         else:
             fields["ack_skip_reason"] = self.reason
@@ -251,8 +263,13 @@ class IntakeAck:
         alive: Callable[[], bool | None] | None = None,
         sources: Sequence[str] = (),
         resolve_transcript: Callable[[], Path | None] | None = None,
+        claims: RequestClaim | None = None,
+        origin_at: float | None = None,
     ) -> None:
         self._sources = tuple(sources)
+        # None keeps this watcher the only poster; set, the first to claim the request posts.
+        self._claims = claims
+        self._origin_at = origin_at
         self._resolve_plan = resolve_plan
         # The main model's `ACK:` line; None leaves the plan as the only source.
         self._resolve_transcript = resolve_transcript
@@ -277,6 +294,8 @@ class IntakeAck:
         self.outcome = AckOutcome(posted=False, reason="not_finished")
 
     def __enter__(self) -> IntakeAck:
+        if self._claims is not None and self._adopt(self._claims.read()):
+            return self
         transcript = self._safe_call(self._resolve_transcript)
         if transcript is not None:
             try:
@@ -294,6 +313,8 @@ class IntakeAck:
             self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=5.0)
+        with self._lock:
+            self._close_claim()
         try:
             self._finish()
         except Exception:  # the ack record must not fail the request
@@ -345,19 +366,58 @@ class IntakeAck:
             if self._origin_gone():
                 self._posted = AckOutcome(posted=False, reason="origin_deleted")
                 return True
+            if self._claims is not None and not self._claims.claim(WORKER_OWNER):
+                self._adopt_claimed()
+                return True
             posted_at = self._now()
             try:
                 result = self._post(text)
             except Exception as exc:  # a failed ack must not fail the request
                 log.warning("ack 게시 실패", exc_info=True)
-                self._posted = AckOutcome(posted=False, reason=f"post_failed:{type(exc).__name__}")
+                reason = f"post_failed:{type(exc).__name__}"
+                self._posted = AckOutcome(posted=False, reason=reason)
+                if self._claims is not None:
+                    self._claims.record_failed(owner=WORKER_OWNER, reason=reason)
                 return True
             self.posted_ts = _ts_of(result)
-            self._posted = AckOutcome(
-                posted=True, posted_at=posted_at, latency_sec=round(posted_at - self._start, 3),
-                source=source,
-            )
+            self._posted = self._outcome(posted_at, source)
+            if self._claims is not None:
+                self._claims.record_posted(
+                    owner=WORKER_OWNER, source=source, posted_at=posted_at, message_ts=self.posted_ts,
+                )
             return True
+
+    def _outcome(self, posted_at: float, source: str) -> AckOutcome:
+        return AckOutcome(
+            posted=True, posted_at=posted_at, latency_sec=round(posted_at - self._start, 3), source=source,
+            user_latency_sec=None if self._origin_at is None else round(posted_at - self._origin_at, 3),
+        )
+
+    def _adopt(self, record: dict[str, Any]) -> bool:
+        """Takes over an ack another claimant already posted; False when the record has none."""
+        if record.get("state") != STATE_POSTED:
+            return False
+        posted_at = record.get("posted_at")
+        self.posted_ts = tuple(str(t) for t in record.get("message_ts") or () if t)
+        self._posted = self._outcome(
+            float(posted_at) if isinstance(posted_at, (int, float)) else self._now(),
+            str(record.get("source") or ""),
+        )
+        self._stop.set()
+        return True
+
+    def _adopt_claimed(self) -> None:
+        """The claim is taken: adopt the claimant's ack, or post none when it ended without one."""
+        assert self._claims is not None
+        if not self._adopt(self._claims.wait_posted(CLAIM_WAIT_SEC) or {}) and self._posted is None:
+            self._posted = AckOutcome(posted=False, reason="claimed_without_post")
+
+    def _close_claim(self) -> None:
+        """Takes the claim of a request that ends with no ack, so none lands after the answer."""
+        if self._claims is None or (self._posted is not None and self._posted.reason != "origin_deleted"):
+            return
+        if not self._claims.claim(CLOSED_OWNER):
+            self._adopt_claimed()
 
     def _origin_gone(self) -> bool:
         if self._alive is None:
