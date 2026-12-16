@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import sys
@@ -96,3 +97,30 @@ class TestRunnerTimeoutPreservesTail:
 
         assert resp.failure_reason == "timeout"
         assert resp.failure_detail.stdout_chars is None
+
+
+class TestRunnerTimeoutKeepsInteractiveBlock:
+    def test_block_in_timeout_output_reaches_raw(self, tmp_path: Path) -> None:
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        output = json.dumps({"type": "result", "interactive": {
+            "execution_path": "interactive", "completion_reason": "timeout", "incomplete": True,
+        }})
+
+        def fake(cmd, cwd, timeout, env=None):
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=output)
+
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
+        resp = runner.run(engine, request())
+        assert resp.failure_reason == "timeout"
+        assert resp.raw == {"interactive": {
+            "execution_path": "interactive", "completion_reason": "timeout", "incomplete": True,
+        }}
+
+    def test_other_timeouts_keep_empty_raw(self, tmp_path: Path) -> None:
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+
+        def fake(cmd, cwd, timeout, env=None):
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output='{"type":"result"}')
+
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
+        assert runner.run(engine, request()).raw == {}

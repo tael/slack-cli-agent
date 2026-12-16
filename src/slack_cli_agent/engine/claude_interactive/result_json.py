@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from slack_cli_agent.engine.claude_interactive.completion import Completion
+from slack_cli_agent.engine.claude_interactive.completion import INCOMPLETE_REASONS, Completion
 from slack_cli_agent.engine.claude_interactive.transcript_delta import TranscriptDelta
 
 SUBTYPE_SUCCESS = "success"
@@ -43,6 +43,7 @@ def build_result(
             "stop_hook_active": completion.stop_hook_active,
             "teammate_count": completion.teammate_count,
             "model": delta.model,
+            **({"incomplete": True} if completion.reason in INCOMPLETE_REASONS else {}),
             **(interactive_extra or {}),
         },
     }
@@ -66,3 +67,20 @@ def render_result(
         ),
         ensure_ascii=False,
     )
+
+
+def incomplete_result(reason: str, *, teammate_count: int, duration_ms: int) -> str:
+    """Result object for a turn that ended without a completion (timeout, process exit).
+
+    It carries only the interactive block, so the audit row can say how the
+    turn was cut off; the caller still reports the failure from its own
+    exit code or timeout.
+    """
+    return json.dumps({
+        "type": "result", "subtype": SUBTYPE_ERROR, "is_error": True, "result": "",
+        "duration_ms": duration_ms,
+        "interactive": {
+            "execution_path": "interactive", "completion_reason": reason, "incomplete": True,
+            "teammate_count": teammate_count,
+        },
+    }, ensure_ascii=False)

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import errno
 import os
 import select
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -45,6 +47,53 @@ class PtyBackend(Protocol):
 
     @property
     def returncode(self) -> int | None: ...
+
+
+class Terminable(Protocol):
+    def terminate(self, grace: float = TERMINATE_GRACE) -> None: ...
+
+
+class LiveBackends:
+    """Interactive children that have been spawned and not yet reaped.
+
+    A worker that exits (SIGTERM restart, atexit) while a turn is mid-flight
+    would leave the claude process group, teammates and tool children
+    running, because each child is in its own session.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[int, Terminable] = {}
+        self._lock = threading.Lock()
+
+    def add(self, backend: Terminable) -> None:
+        with self._lock:
+            self._items[id(backend)] = backend
+
+    def discard(self, backend: Terminable) -> None:
+        with self._lock:
+            self._items.pop(id(backend), None)
+
+    def snapshot(self) -> list[Terminable]:
+        with self._lock:
+            return list(self._items.values())
+
+    def terminate_all(self, grace: float = 1.0) -> None:
+        """Kills every live group; one failing backend does not stop the rest."""
+        with self._lock:
+            items = list(self._items.values())
+            self._items.clear()
+        for backend in items:
+            with contextlib.suppress(Exception):
+                backend.terminate(grace=grace)
+
+
+LIVE_BACKENDS = LiveBackends()
+atexit.register(LIVE_BACKENDS.terminate_all)
+
+
+def terminate_live_interactive() -> None:
+    """For worker shutdown: ends every interactive claude group still running."""
+    LIVE_BACKENDS.terminate_all()
 
 
 class Clock(Protocol):
@@ -89,7 +138,9 @@ class PosixPtyBackend:
             raise
         finally:
             os.close(slave)
-        return cls(process, master)
+        backend = cls(process, master)
+        LIVE_BACKENDS.add(backend)
+        return backend
 
     @property
     def pid(self) -> int:
@@ -161,6 +212,7 @@ class PosixPtyBackend:
         with contextlib.suppress(subprocess.TimeoutExpired):
             self._process.wait(timeout=5)
         self.close()
+        LIVE_BACKENDS.discard(self)
 
     def close(self) -> None:
         if self._closed:

@@ -50,7 +50,7 @@ from .capability import (
     ToolRestriction,
 )
 from .environment import EngineEnvironmentPolicy, turn_budget_env
-from .stream import StreamedProcess, run_streaming
+from .stream import StreamedProcess, run_streaming, timeout_raw
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
 from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
@@ -409,7 +409,7 @@ class EngineRunner:
             turns=partial.turns if partial else None,
             usage=partial.usage if partial else None,
             model_usage=partial.model_usage if partial else None,
-            raw={}, failure_reason="timeout",
+            raw=timeout_raw(out_text), failure_reason="timeout",
             failure_detail=FailureDetail(
                 timeout_sec=timeout_int, stdout_chars=stdout_chars
             ),

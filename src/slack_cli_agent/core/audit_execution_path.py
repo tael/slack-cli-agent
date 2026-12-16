@@ -7,6 +7,7 @@ of every bot that has not opted in stay byte-identical.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -17,8 +18,29 @@ PRINT_PATH = "print"
 _DENIAL_KEYS = ("permission_prompts_denied", "permission_denials", "permission_denied_count")
 
 
+def _block_in_stdout(raw: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The block of a run that failed: raw then holds the stdout, not the parsed result."""
+    stdout = raw.get("stdout")
+    if not isinstance(stdout, str) or INTERACTIVE_RAW_KEY not in stdout:
+        return None
+    for line in reversed(stdout.splitlines()):
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        block = event.get(INTERACTIVE_RAW_KEY) if isinstance(event, Mapping) else None
+        if isinstance(block, Mapping):
+            return block
+    return None
+
+
+def interactive_block_of_output(stdout: str) -> Mapping[str, Any] | None:
+    """The interactive block of a killed run's stdout, for the timeout response."""
+    return _block_in_stdout({"stdout": stdout})
+
+
 def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> dict[str, Any]:
-    """`execution_path` (+ teammates and permission denials when reported).
+    """`execution_path` (+ teammates, permission denials, completion reason and incomplete flag when reported).
 
     Empty unless the engine answered with the interactive block. The
     request flag alone is set on every owner DM turn, opted in or not, so it
@@ -26,7 +48,7 @@ def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> 
     """
     del interactive_session
     block = raw.get(INTERACTIVE_RAW_KEY)
-    block = block if isinstance(block, Mapping) else None
+    block = block if isinstance(block, Mapping) else _block_in_stdout(raw)
     if block is None:
         return {}
     path = block.get("execution_path")
@@ -39,4 +61,9 @@ def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> 
         if isinstance(denied, int) and not isinstance(denied, bool):
             fields["interactive_permission_denials"] = denied
             break
+    reason = block.get("completion_reason")
+    if isinstance(reason, str) and reason:
+        fields["interactive_completion_reason"] = reason
+    if block.get("incomplete") is True:
+        fields["interactive_incomplete"] = True
     return fields

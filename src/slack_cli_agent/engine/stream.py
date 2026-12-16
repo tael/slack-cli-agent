@@ -21,7 +21,9 @@ import signal
 import subprocess
 import threading
 from collections.abc import Callable, Mapping
-from typing import IO
+from typing import IO, Any
+
+from ..core.audit_execution_path import INTERACTIVE_RAW_KEY, interactive_block_of_output
 
 log = logging.getLogger(__name__)
 
@@ -166,3 +168,9 @@ def _join_readers(readers: list[threading.Thread], process: subprocess.Popen[str
     for reader in readers:
         reader.join(_DRAIN_TIMEOUT_SEC)
     return False
+
+
+def timeout_raw(stdout: str) -> dict[str, Any]:
+    """What a killed run's output adds to the timeout response: the interactive block, if it printed one."""
+    block = interactive_block_of_output(stdout) if stdout else None
+    return {INTERACTIVE_RAW_KEY: dict(block)} if block else {}

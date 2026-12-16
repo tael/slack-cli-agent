@@ -9,8 +9,10 @@ import pytest
 
 from slack_cli_agent.engine.claude_interactive.pty_driver import (
     EXIT_COMMAND,
+    LIVE_BACKENDS,
     FakeClock,
     FakePtyBackend,
+    LiveBackends,
     PosixPtyBackend,
     ScriptedChunk,
     StartupStatus,
@@ -213,3 +215,56 @@ def test_screen_buffer_joins_utf8_split_across_reads() -> None:
     buffer.feed(encoded[:2])
     buffer.feed(encoded[2:])
     assert buffer.text == "\u276fNo"
+
+
+class _Stub:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.terminated = 0
+
+    def terminate(self, grace: float = 0.0) -> None:
+        self.terminated += 1
+        if self.fail:
+            raise OSError("gone")
+
+
+def test_live_registry_terminates_all_even_when_one_fails() -> None:
+    registry = LiveBackends()
+    first, broken, last = _Stub(), _Stub(fail=True), _Stub()
+    for item in (first, broken, last):
+        registry.add(item)
+    registry.discard(first)
+    registry.terminate_all()
+    assert (first.terminated, broken.terminated, last.terminated) == (0, 1, 1)
+    registry.terminate_all()
+    assert broken.terminated == 1 and registry.snapshot() == []
+
+
+def _group_members(pgid: int) -> list[str]:
+    ps = subprocess.run(["ps", "-A", "-o", "pgid=,pid="], capture_output=True, text=True, check=True).stdout
+    return [line for line in ps.splitlines() if line.split()[:1] == [str(pgid)]]
+
+
+@pytest.mark.skipif(os.environ.get("SCA_PTY_INTEGRATION") != "1", reason="set SCA_PTY_INTEGRATION=1")
+def test_terminate_all_live_reaps_grandchildren(tmp_path):
+    backend = PosixPtyBackend.spawn(
+        ["/bin/sh", "-c", "sleep 100 & sleep 100"], {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, str(tmp_path),
+    )
+    pgid = backend.process_group
+    assert backend in LIVE_BACKENDS.snapshot()
+    time.sleep(0.3)
+    assert len(_group_members(pgid)) >= 3
+    LIVE_BACKENDS.terminate_all()
+    assert _group_members(pgid) == []
+    assert backend not in LIVE_BACKENDS.snapshot()
+
+
+@pytest.mark.skipif(os.environ.get("SCA_PTY_INTEGRATION") != "1", reason="set SCA_PTY_INTEGRATION=1")
+def test_terminate_removes_backend_from_registry(tmp_path):
+    backend = PosixPtyBackend.spawn(
+        ["/bin/sh", "-c", "sleep 100 & sleep 100"], {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, str(tmp_path),
+    )
+    pgid = backend.process_group
+    backend.terminate(grace=1.0)
+    assert _group_members(pgid) == []
+    assert backend not in LIVE_BACKENDS.snapshot()

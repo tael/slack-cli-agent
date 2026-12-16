@@ -23,12 +23,16 @@ from slack_cli_agent.engine.claude_interactive.argv import (
 )
 from slack_cli_agent.engine.claude_interactive.completion import (
     NS_PER_S,
+    REASON_PROCESS_EXIT,
+    REASON_TIMEOUT,
     Completion,
     decide_completion,
     load_events,
+    turn_teammate_count,
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
 from slack_cli_agent.engine.claude_interactive.pty_driver import (
+    LIVE_BACKENDS,
     TERMINATE_GRACE,
     Clock,
     PosixPtyBackend,
@@ -37,7 +41,7 @@ from slack_cli_agent.engine.claude_interactive.pty_driver import (
     SystemClock,
     drive_startup,
 )
-from slack_cli_agent.engine.claude_interactive.result_json import render_result
+from slack_cli_agent.engine.claude_interactive.result_json import incomplete_result, render_result
 from slack_cli_agent.engine.claude_interactive.transcript_delta import (
     compute_delta,
     transcript_size,
@@ -157,6 +161,8 @@ class InteractiveTransport:
         started = self.clock.now()
         deadline = started + timeout
         backend = self.backend_factory(argv, interactive_env(env), cwd)
+        # Registered so a worker exit mid-turn still kills the group.
+        LIVE_BACKENDS.add(backend)
         try:
             startup = drive_startup(
                 backend, self.clock, min(deadline, started + self.startup_timeout),
@@ -167,13 +173,30 @@ class InteractiveTransport:
                 backend.terminate(grace=self._grace(deadline))
                 remaining = deadline - self.clock.now()
                 if remaining <= 0:
-                    raise subprocess.TimeoutExpired(cmd, timeout, output="", stderr="interactive_timeout\n")
+                    raise self._timeout(cmd, timeout, turn_dir, started)
                 return self._fallback(
                     f"startup:{startup.status.value}", cmd, cwd, remaining, env, on_stdout_line,
                 )
             return self._finish(backend, turn_dir, transcript, offset, session_id, started, deadline, cmd, timeout)
         finally:
-            backend.terminate()
+            try:
+                backend.terminate()
+            finally:
+                LIVE_BACKENDS.discard(backend)
+
+    def _timeout(
+        self, cmd: list[str], timeout: float, turn_dir: Path, started: float,
+    ) -> subprocess.TimeoutExpired:
+        return subprocess.TimeoutExpired(
+            cmd, timeout, output=self._incomplete(REASON_TIMEOUT, turn_dir, started),
+            stderr="interactive_timeout\n",
+        )
+
+    def _incomplete(self, reason: str, turn_dir: Path, started: float) -> str:
+        return incomplete_result(
+            reason, teammate_count=turn_teammate_count(load_events(turn_dir)),
+            duration_ms=int((self.clock.now() - started) * 1000),
+        )
 
     def _finish(
         self, backend: PtyBackend, turn_dir: Path, transcript: Path, offset: int, session_id: str,
@@ -185,7 +208,7 @@ class InteractiveTransport:
         while completion is None:
             if self.clock.now() >= deadline:
                 backend.terminate(grace=MIN_TERMINATE_GRACE_S)
-                raise subprocess.TimeoutExpired(cmd, timeout, output="", stderr="interactive_timeout\n")
+                raise self._timeout(cmd, timeout, turn_dir, started)
             chunk = backend.read(POLL_S)
             events = load_events(turn_dir)
             if chunk:
@@ -200,7 +223,9 @@ class InteractiveTransport:
         self._leave(backend, completion, deadline)
         if completion is None:
             return StreamedProcess(
-                list(cmd), backend.returncode or 1, "", "interactive_exited_without_result\n",
+                list(cmd), backend.returncode or 1,
+                self._incomplete(REASON_PROCESS_EXIT, turn_dir, started),
+                "interactive_exited_without_result\n",
                 output_truncated=False,
             )
         return self._render(completion, transcript, offset, session_id, started, denials)

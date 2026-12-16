@@ -10,7 +10,10 @@ from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.audit_execution_path import execution_path_fields
 
-_NEW_KEYS = {"execution_path", "interactive_teammates", "interactive_permission_denials"}
+_NEW_KEYS = {
+    "execution_path", "interactive_teammates", "interactive_permission_denials",
+    "interactive_completion_reason", "interactive_incomplete",
+}
 
 
 def _row(*, channel: str, user: str, raw: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -45,6 +48,33 @@ class TestFields:
 
     def test_non_mapping_block_is_ignored(self) -> None:
         assert execution_path_fields(False, {"interactive": "x"}) == {}
+
+    def test_incomplete_turn_is_recorded(self) -> None:
+        block = {"execution_path": "interactive", "completion_reason": "timeout", "incomplete": True}
+        assert execution_path_fields(True, {"interactive": block}) == {
+            "execution_path": "interactive", "interactive_completion_reason": "timeout",
+            "interactive_incomplete": True,
+        }
+
+    def test_complete_turn_records_reason_without_incomplete_key(self) -> None:
+        block = {"execution_path": "interactive", "completion_reason": "stop"}
+        assert execution_path_fields(True, {"interactive": block}) == {
+            "execution_path": "interactive", "interactive_completion_reason": "stop",
+        }
+
+    def test_block_inside_failed_run_stdout_is_read(self) -> None:
+        stdout = (
+            '{"type":"result","is_error":true,"interactive":{"execution_path":"interactive",'
+            '"completion_reason":"process_exit","incomplete":true}}'
+        )
+        assert execution_path_fields(True, {"stdout": stdout, "returncode": 1}) == {
+            "execution_path": "interactive", "interactive_completion_reason": "process_exit",
+            "interactive_incomplete": True,
+        }
+
+    @pytest.mark.parametrize("stdout", ["", "garbage", '{"type":"result"}', '{"interactive":3}'])
+    def test_stdout_without_block_adds_nothing(self, stdout: str) -> None:
+        assert execution_path_fields(True, {"stdout": stdout}) == {}
 
 
 class TestAuditRow:

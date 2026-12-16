@@ -29,6 +29,13 @@ REASON_QUIET = "quiet"
 REASON_CAP = "cap"
 REASON_SESSION_END = "session_end"
 REASON_STOP_FAILURE = "stop_failure"
+# Set by the transport when no completion was decided.
+REASON_TIMEOUT = "timeout"
+REASON_PROCESS_EXIT = "process_exit"
+# Endings that cut the turn off; teammates are in-process and vanish with the lead.
+INCOMPLETE_REASONS = frozenset({
+    REASON_STOP_FAILURE, REASON_CAP, REASON_QUIET, REASON_TIMEOUT, REASON_PROCESS_EXIT,
+})
 
 TEAMMATE_TASK_TYPE = "teammate"
 AGENT_TOOL = "Agent"
@@ -126,6 +133,10 @@ def _done_names(turn: list[HookEvent], spawned: set[str]) -> set[str]:
         elif event.name == "SubagentStop" and event.payload.get("agent_type") in spawned:
             done.add(str(event.payload["agent_type"]))
     return done & spawned
+
+
+def turn_teammate_count(events: Iterable[HookEvent]) -> int:
+    return teammate_count(_turn_events(events)[0])
 
 
 def teammate_count(turn: list[HookEvent]) -> int:

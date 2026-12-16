@@ -15,7 +15,12 @@ from slack_cli_agent.engine.claude_interactive.argv import (
     to_interactive_argv,
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
-from slack_cli_agent.engine.claude_interactive.pty_driver import FakeClock, FakePtyBackend, ScriptedChunk
+from slack_cli_agent.engine.claude_interactive.pty_driver import (
+    LIVE_BACKENDS,
+    FakeClock,
+    FakePtyBackend,
+    ScriptedChunk,
+)
 from slack_cli_agent.engine.claude_interactive.transport import (
     InteractiveTransport,
     project_slug,
@@ -339,6 +344,122 @@ def test_stop_failure_shaped_like_p_api_error(harness: Harness) -> None:
     assert result["api_error_status"] == 401 and result["terminal_reason"] == "api_error"
     assert result["result"].startswith("Please run /login")
     assert result["total_cost_usd"] == 1.5 and result["modelUsage"]["m"]["costUSD"] == 1.5
+
+
+def _team_hooks(turn_dir: Path, now: float) -> None:
+    if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+        hook(turn_dir, "UserPromptSubmit", 1)
+    if now >= 2 and not list(turn_dir.glob("PreToolUse-*")):
+        hook(turn_dir, "PreToolUse", 2, tool_name="Agent", tool_input={"name": "t1", "team_name": "tm"})
+
+
+def test_timeout_carries_incomplete_block_and_teammates(harness: Harness) -> None:
+    harness.on_read = lambda turn_dir, now, backend: _team_hooks(turn_dir, now)
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        harness.run(timeout=30.0)
+    block = json.loads(raised.value.output)["interactive"]
+    assert block["execution_path"] == "interactive"
+    assert block["completion_reason"] == "timeout" and block["incomplete"] is True
+    assert block["teammate_count"] == 1
+    assert raised.value.stderr == "interactive_timeout\n"
+    assert harness.backends[0].terminated
+
+
+def test_startup_timeout_carries_incomplete_block(harness: Harness) -> None:
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        harness.run(timeout=5.0)
+    block = json.loads(raised.value.output)["interactive"]
+    assert block["completion_reason"] == "timeout" and block["incomplete"] is True
+    assert harness.backends[0].terminated
+
+
+def test_process_exit_without_result_is_recorded(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        _team_hooks(turn_dir, now)
+        if now >= 3:
+            backend._returncode = 7
+
+    harness.on_read = on_read
+    done = harness.run()
+    assert done.returncode != 0 and done.stderr == "interactive_exited_without_result\n"
+    block = json.loads(done.stdout)["interactive"]
+    assert block["completion_reason"] == "process_exit" and block["incomplete"] is True
+    assert block["teammate_count"] == 1
+
+
+def test_stop_failure_is_marked_incomplete(harness: Harness) -> None:
+    write_transcript(harness.tmp, str(harness.tmp / "cwd"), SID, [])
+
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+            hook(turn_dir, "UserPromptSubmit", 1)
+        if now >= 2 and not list(turn_dir.glob("StopFailure-*")):
+            hook(turn_dir, "StopFailure", 2, error="rate_limit", last_assistant_message="limit")
+
+    harness.on_read = on_read
+    block = json.loads(harness.run().stdout)["interactive"]
+    assert block["completion_reason"] == "stop_failure" and block["incomplete"] is True
+
+
+def test_normal_stop_has_no_incomplete_key(harness: Harness) -> None:
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    block = json.loads(harness.run().stdout)["interactive"]
+    assert block["completion_reason"] == "stop" and "incomplete" not in block
+
+
+def test_exception_while_driving_still_kills_group(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        _deliver_and_stop(turn_dir, now)
+        if now >= 3:
+            raise RuntimeError("boom")
+
+    harness.on_read = on_read
+    harness.script = []
+    with pytest.raises(RuntimeError):
+        harness.run(timeout=1000.0)
+    assert harness.backends[0].terminated
+
+
+def test_exception_during_startup_still_kills_group(harness: Harness) -> None:
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        raise RuntimeError("boom")
+
+    harness.on_read = on_read
+    with pytest.raises(RuntimeError):
+        harness.run()
+    assert harness.backends[0].terminated
+
+
+def test_exception_while_rendering_still_kills_group(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("render")
+
+    monkeypatch.setattr("slack_cli_agent.engine.claude_interactive.transport.compute_delta", broken)
+    with pytest.raises(RuntimeError):
+        harness.run()
+    assert harness.backends[0].terminated
+
+
+def test_backend_is_registered_while_live_and_dropped_after(harness: Harness) -> None:
+    seen: list[bool] = []
+
+    def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+        seen.append(backend in LIVE_BACKENDS.snapshot())
+        _deliver_and_stop(turn_dir, now)
+
+    harness.on_read = on_read
+    harness.run()
+    assert seen and all(seen)
+    assert harness.backends[0] not in LIVE_BACKENDS.snapshot()
+
+
+def test_registry_is_cleared_when_the_turn_raises(harness: Harness) -> None:
+    harness.on_read = lambda turn_dir, now, backend: _team_hooks(turn_dir, now)
+    with pytest.raises(subprocess.TimeoutExpired):
+        harness.run(timeout=30.0)
+    assert harness.backends[0] not in LIVE_BACKENDS.snapshot()
 
 
 class TestTransportWiring:
