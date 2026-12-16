@@ -70,11 +70,14 @@ report_unsupervised() {
   name="$(name_of "$dir")"
   [ -f "$dir/worker.boot.json" ] || return 0
   [ -e "$STATE/unsupervised-$name" ] && return 0
-  : > "$STATE/unsupervised-$name"
   local reason="$name 감독이 등록되지 않아 자동 반영에서 빠진다. 등록은 tools/register-launchd.sh $name supervisor"
   say "$reason"
-  "$dir/venv/bin/python" "$CO/tools/notify-owner.py" "$name" \
-    "자동 반영($(hostname -s)) : $reason" >/dev/null 2>&1 || say "소유자 알림 실패"
+  if "$dir/venv/bin/python" "$CO/tools/notify-owner.py" "$name" \
+    "자동 반영($(hostname -s)) : $reason" >/dev/null 2>&1; then
+    : > "$STATE/unsupervised-$name"
+  else
+    say "소유자 알림 실패. 다음 회차에 다시 보낸다"
+  fi
 }
 
 bots=()
