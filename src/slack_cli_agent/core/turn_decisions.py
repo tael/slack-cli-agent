@@ -4,11 +4,32 @@ from __future__ import annotations
 
 from ..auth.principal import Principal, TrustLevel
 from ..engine.base import EngineResponse
+from ..engine.claude_interactive.engine_mixin import InteractiveTurnMixin
 from .channel_kind import is_direct_message_channel
 
 
 def is_owner_dm_turn(principal: Principal, channel: str) -> bool:
     return principal.trust is TrustLevel.OWNER and is_direct_message_channel(channel)
+
+
+def turn_runs_interactive(engine: object, principal: Principal, channel: str) -> bool:
+    """Whether this turn will run on the interactive transport, before its request exists."""
+    return isinstance(engine, InteractiveTurnMixin) and engine.runs_interactive(is_owner_dm_turn(principal, channel))
+
+
+INTERACTIVE_FINGERPRINT_SUFFIX = "|interactive"
+
+
+def session_fingerprint(fingerprint: str, interactive: bool) -> str:
+    """The session fingerprint with the execution mode folded in.
+
+    A claude session keeps the tool schema of the turn that opened it, so a
+    session opened on `-p` has an Agent tool without the teammate `name`
+    parameter even when a later interactive turn resumes it with agent teams
+    on. Marking interactive turns makes the first one open a new session. An
+    empty fingerprint stays empty: it means "do not compare".
+    """
+    return fingerprint + INTERACTIVE_FINGERPRINT_SUFFIX if fingerprint and interactive else fingerprint
 
 
 def turn_token_warning(response: EngineResponse, warn_at: int) -> str:

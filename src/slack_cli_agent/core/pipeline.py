@@ -150,7 +150,7 @@ from .pipeline_reply import (
 )
 from .ports import HandleOutcome
 from .source_state import changed_since_boot
-from .turn_decisions import is_owner_dm_turn, turn_token_warning
+from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 
 log = logging.getLogger(__name__)
 
@@ -726,11 +726,10 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # The tier decides resumption too: a resumed session keeps the
         # instructions of the turn that opened it, so a delegated, bot or
         # non-owner turn must not pick up an owner's session (session/manager.py).
-        # The instruction text decides it too, for the same reason: a prompt
-        # file edited after the session opened never reaches a resumed turn.
-        # Only on an engine that keeps the opening instructions (claude);
-        # codex and gemini re-send this turn's on resume, and comparing there
-        # would only cost the prompt cache.
+        # The instruction text and execution mode (-p or interactive) decide it
+        # too: a resumed session keeps its opening prompt file and tool schema.
+        # Only on an engine that keeps the opening instructions (claude); codex
+        # and gemini re-send this turn's on resume, so comparing costs cache.
         engine = self._engine
         fingerprint = (
             self._instruction_fingerprint(
@@ -740,6 +739,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             if not isinstance(engine, OpeningInstructionsEngine) or engine.resumes_with_opening_instructions()
             else ""
         )
+        fingerprint = session_fingerprint(fingerprint, turn_runs_interactive(self._engine, principal, ctx.channel))
         decision = self._sessions.resolve(
             key, engine=self._engine.name, tier=tier, fingerprint=fingerprint,
         )
