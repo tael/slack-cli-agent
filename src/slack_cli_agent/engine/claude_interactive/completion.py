@@ -10,6 +10,7 @@ used to count teammates, never to decide completion.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,6 +138,56 @@ def _all_teammates_done(turn: list[HookEvent]) -> bool:
     return total > 0 and len(_done_names(turn, spawned)) >= total
 
 
+TEAMMATE_MESSAGE_RE = re.compile(r'<teammate-message teammate_id="([^"]+)"')
+LEAD_ID = "team-lead"
+
+
+def _row_text(row: Mapping[str, Any]) -> str:
+    content = row.get("message", {}).get("content") if isinstance(row.get("message"), Mapping) else None
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            str(block.get("text") or "") for block in content
+            if isinstance(block, Mapping) and block.get("type") == "text"
+        )
+    return ""
+
+
+def lead_answered_teammates(transcript_path: str | None, names: set[str]) -> bool | None:
+    """Whether the lead wrote text after the last message of every named teammate.
+
+    Teammates go idle before the lead has read their messages: the lead's Stop
+    that precedes the delivery (idle notification rows) is an intermediate
+    answer. None when the transcript cannot be read, so hooks alone decide.
+    """
+    if not transcript_path or not names:
+        return None
+    try:
+        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    last_message: dict[str, int] = {}
+    last_text = -1
+    for index, line in enumerate(lines):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, Mapping):
+            continue
+        text = _row_text(row)
+        if row.get("type") == "user":
+            for sender in TEAMMATE_MESSAGE_RE.findall(text):
+                if sender != LEAD_ID:
+                    last_message[sender] = index
+        elif row.get("type") == "assistant" and text.strip():
+            last_text = index
+    if not names <= last_message.keys():
+        return False
+    return last_text > max(last_message[name] for name in names)
+
+
 def _build(
     reason: str, turn: list[HookEvent], prompt_id: str | None, stops: list[HookEvent],
     failure: HookEvent | None = None,
@@ -209,5 +260,12 @@ def _stop_reason(
             return REASON_STOP
         return None
     if _all_teammates_done(turn):
-        return REASON_TEAMMATES_IDLE if silent_s >= team_settle_s else None
+        if silent_s < team_settle_s:
+            return None
+        answered = lead_answered_teammates(
+            last.payload.get("transcript_path"), _spawned_names(turn),
+        )
+        if answered is False:
+            return REASON_QUIET if silent_s >= quiet_s else None
+        return REASON_TEAMMATES_IDLE
     return REASON_QUIET if silent_s >= quiet_s else None

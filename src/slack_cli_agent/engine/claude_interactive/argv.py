@@ -67,6 +67,21 @@ def _merged_settings(raw: str, shim: str) -> str:
     return json.dumps(settings, ensure_ascii=False)
 
 
+TEAM_HINT = (
+    "에이전트 팀을 쓸 수 있다. 팀원은 Agent 도구에 name 파라미터를 주어 띄우고"
+    "(subagent_type 은 선택), 결과는 팀원 메시지로 돌아온다."
+)
+APPEND_PROMPT_FLAG = "--append-system-prompt"
+
+
+def _with_team_hint(argv: list[str], head_len: int) -> None:
+    """Appends TEAM_HINT to the --append-system-prompt value, when the -p argv has one."""
+    for index in range(head_len - 1):
+        if argv[index] == APPEND_PROMPT_FLAG:
+            argv[index + 1] = f"{argv[index + 1]}\n{TEAM_HINT}"
+            return
+
+
 def to_interactive_argv(cmd: list[str], turn_dir: Path, shim_python: str) -> list[str]:
     """argv without -p and --output-format, with the shim hooks appended to --settings."""
     argv = list(cmd)
@@ -79,5 +94,6 @@ def to_interactive_argv(cmd: list[str], turn_dir: Path, shim_python: str) -> lis
     if settings_index >= len(argv):
         raise InteractiveArgvError("--settings 에 값이 없다")
     argv[settings_index] = _merged_settings(argv[settings_index], shim_command(shim_python, turn_dir))
+    _with_team_hint(argv, limit)
     drop = {head.index("-p"), format_index, format_index + 1}
     return [item for index, item in enumerate(argv) if index not in drop]
