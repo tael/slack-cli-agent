@@ -24,8 +24,8 @@ class TestFields:
     def test_empty_without_flag_or_block(self) -> None:
         assert execution_path_fields(False, {}) == {}
 
-    def test_flag_without_block_is_print(self) -> None:
-        assert execution_path_fields(True, {}) == {"execution_path": "print"}
+    def test_flag_without_block_adds_nothing(self) -> None:
+        assert execution_path_fields(True, {}) == {}
 
     @pytest.mark.parametrize("path", ["interactive", "interactive_fallback"])
     def test_block_path_is_recorded(self, path: str) -> None:
@@ -54,8 +54,8 @@ class TestAuditRow:
         assert row["execution_path"] == "interactive"
         assert row["interactive_teammates"] == 0
 
-    def test_owner_dm_without_block_records_print(self) -> None:
-        assert _row(channel="D1", user="UOWNER")["execution_path"] == "print"
+    def test_owner_dm_without_block_is_unchanged(self) -> None:
+        assert "execution_path" not in _row(channel="D1", user="UOWNER")
 
     @pytest.mark.parametrize(("channel", "user"), [("C1", "UOWNER"), ("D1", "U1"), ("C1", "U1")])
     def test_rows_without_the_flag_are_unchanged(self, channel: str, user: str) -> None:

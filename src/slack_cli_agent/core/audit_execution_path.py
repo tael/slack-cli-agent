@@ -1,7 +1,8 @@
 """The request audit row's record of which execution path an engine turn took.
 
-Only turns that could have run interactively carry these keys, so the rows of
-every other bot and turn stay as they were.
+Only turns the interactive transport answered (its result carries the
+`interactive` block, including a fallback to -p) get these keys, so the rows
+of every bot that has not opted in stay byte-identical.
 """
 
 from __future__ import annotations
@@ -19,14 +20,15 @@ _DENIAL_KEYS = ("permission_prompts_denied", "permission_denials", "permission_d
 def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> dict[str, Any]:
     """`execution_path` (+ teammates and permission denials when reported).
 
-    Empty unless the request was an interactive-eligible turn or the engine
-    answered with the interactive block.
+    Empty unless the engine answered with the interactive block. The
+    request flag alone is set on every owner DM turn, opted in or not, so it
+    must not add keys.
     """
+    del interactive_session
     block = raw.get(INTERACTIVE_RAW_KEY)
     block = block if isinstance(block, Mapping) else None
-    if block is None and not interactive_session:
+    if block is None:
         return {}
-    block = block or {}
     path = block.get("execution_path")
     fields: dict[str, Any] = {"execution_path": path if isinstance(path, str) and path else PRINT_PATH}
     teammates = block.get("teammate_count")
