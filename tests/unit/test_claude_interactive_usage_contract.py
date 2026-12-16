@@ -1,9 +1,8 @@
 """The rebuilt interactive result reports usage the way `claude -p` does.
 
-Measured on session 4db5df17 (a `-p` run whose audit recorded the result):
-`usage` was the main thread only (opus 12 / 4910 / 52982 / 270090, the deduped
-main-transcript sum) while three subagent files held sonnet and haiku tokens
-that showed up only in the session-cumulative `modelUsage` and cost.
+`usage` counts the main thread only, deduped by message id; subagent tokens
+appear only in the session-cumulative `modelUsage` and cost. The fixture is a
+trimmed `-p` transcript whose recorded usage these tests compare against.
 """
 
 from __future__ import annotations

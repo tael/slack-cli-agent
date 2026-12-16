@@ -1,9 +1,7 @@
 """The interactive owner-DM turn must not resume a session opened on `-p`.
 
-A claude session keeps the tool schema of the turn that opened it. Live, the
-owner DM session had been opened on `-p`, so after
-`dm_session=interactive` was switched on every interactive turn resumed it with
-an Agent tool lacking the teammate `name` parameter and spawned no teammates.
+A claude session keeps the tool schema of the turn that opened it, and a
+session opened on `-p` has no teammate `name` parameter on the Agent tool.
 """
 from __future__ import annotations
 
