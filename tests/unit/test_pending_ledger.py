@@ -68,6 +68,14 @@ class TestLeftPendingJudgment:
         assert finish_review.left_pending(_owner(answer.split("\n\n")[0])) is not None
         assert finish_review.left_pending(_owner(answer)) is None
 
+    def test_watch_with_blank_line_before_recipient_exempts(self):
+        open_line = "f76b78d 반영은 아직 확인하지 않음"
+        answer = open_line + "\n\n[[WATCH: 운영 HEAD 가 f76b78d 인지 확인]]\n\n[[RECIPIENT:ASKER]]"
+        assert finish_review.left_pending(_owner(answer)) is None
+
+    def test_watch_done_tag_does_not_exempt(self):
+        assert finish_review.left_pending(_owner(SHINJI_BLOCKER + "\n\n[[WATCH_DONE]]\n[[RECIPIENT:OWNER]]"))
+
     def test_other_tiers_untouched(self):
         assert finish_review.left_pending(Turn(answer=SHINJI_BLOCKER)) is None
 
