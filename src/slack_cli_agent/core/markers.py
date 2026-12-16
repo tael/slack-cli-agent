@@ -61,6 +61,20 @@ def take_nowatch_tag(text: str) -> tuple[str, bool]:
     return stripped.rstrip(), stripped != text
 
 
+# The model's own mark that this turn left work behind. Like NOWATCH it is a signal for the
+# pipeline and never part of the visible body, so it is stripped whatever the auto-resume mode.
+CONTINUE_TAG = "[[CONTINUE]]"
+CONTINUE_RE = re.compile(r"^[ \t]*\[\[CONTINUE\]\][ \t]*(?:\n|$)", re.MULTILINE)
+
+
+def take_continue_tag(text: str) -> tuple[str, bool]:
+    """Strips the `[[CONTINUE]]` line(s) and reports whether any was there."""
+    if not text:
+        return text, False
+    stripped = CONTINUE_RE.sub("", text)
+    return stripped.rstrip(), stripped != text
+
+
 # # The negated form does not match: the verdict word must open the line, so only a reply that
 # states closure itself closes the thread.
 _CLOSING_LINE_RE = re.compile(r"[ \t>*_]*종결")
@@ -200,7 +214,7 @@ def missing_recipient_prompt() -> str:
 # of these shapes is left untouched by strip_unknown_tags() -- stripping it
 # twice would be harmless, but logging it as "unknown" would not be.
 _KNOWN_TAG_LINE_RE = re.compile(
-    r"\A[ \t]*\[\[(?:ASK|NOWATCH|침묵"
+    r"\A[ \t]*\[\[(?:ASK|NOWATCH|CONTINUE|침묵"
     r"|WATCH(?:@\d{4}-\d{2}-\d{2})?(?::.*)?"
     r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\][ \t]*\Z",
     re.DOTALL,
@@ -248,7 +262,7 @@ def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
 # Every marker the engine-to-bot protocol defines, as a whole line. Unlike
 # _KNOWN_TAG_LINE_RE, which exists to *skip* these lines, this one exists to drop them.
 _CONTROL_TAG_LINE_RE = re.compile(
-    r"\A[ \t]*\[\[(?:ASK|NOWATCH|침묵|WATCH_DONE|WATCH_STILL|WATCH_SUPERSEDED"
+    r"\A[ \t]*\[\[(?:ASK|NOWATCH|CONTINUE|침묵|WATCH_DONE|WATCH_STILL|WATCH_SUPERSEDED"
     r"|WATCH(?:@\d{4}-\d{2}-\d{2})?(?::.*)?"
     r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\][ \t]*\Z",
     re.DOTALL,
@@ -362,6 +376,8 @@ def split_leaked_tags(dropped: list[str]) -> tuple[list[str], list[str]]:
 __all__ = [
     "ASK_RE",
     "ASK_TAG",
+    "CONTINUE_RE",
+    "CONTINUE_TAG",
     "ELAPSED_LINE",
     "ELAPSED_MODEL_LINE",
     "NOWATCH_RE",
@@ -378,6 +394,7 @@ __all__ = [
     "strip_plan_blocks",
     "strip_unknown_tags",
     "take_ask_tag",
+    "take_continue_tag",
     "take_nowatch_tag",
     "take_recipient_tag",
 ]

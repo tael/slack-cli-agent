@@ -127,6 +127,13 @@ class RuntimeSettings:
     #: it. Off drops only that chain; same-turn deferral blocking stays.
     pending_ledger: bool = True
 
+    #: off, shadow (records the decision only) or on. A turn that leaves work
+    #: behind queues a synthetic owner turn in the same thread.
+    auto_resume: str = "off"
+    auto_resume_max_continuations: int = 2
+    auto_resume_budget_sec: float = 5400
+    auto_resume_daily_cap: int = 10
+
     #: A separate model rewrites figurative wording before posting.
     #: Work-channel replies shorter than figurative_min_chars are skipped,
     #: chat-channel replies never are.

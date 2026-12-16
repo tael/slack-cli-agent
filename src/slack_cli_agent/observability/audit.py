@@ -183,6 +183,9 @@ class IncidentKind(StrEnum):
     REVIEW_FORMAT = "review_format"
     WELCOME_POSTED = "welcome_posted"
     WELCOME_FAILED = "welcome_failed"
+    #: A decision about re-queuing a turn's leftover work: `decision` is
+    #: queued, skipped or shadow, `trigger` what asked for it.
+    AUTO_RESUME = "auto_resume"
     SHADOW_ANSWERED = "shadow_answered"
     SHADOW_JUDGED = "shadow_judged"
 
@@ -227,6 +230,7 @@ BASELINE_KINDS: tuple[IncidentKind, ...] = (
     IncidentKind.WELCOME_POSTED,
     IncidentKind.SHADOW_ANSWERED,
     IncidentKind.SHADOW_JUDGED,
+    IncidentKind.AUTO_RESUME,
 )
 #: A kind that is baseline here must not be tallied as an incident in
 #: metrics.py.

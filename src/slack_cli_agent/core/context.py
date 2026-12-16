@@ -14,6 +14,10 @@ from .jsonsafe import dump_json
 #: caps the follow-up at one per chain.
 WATCH_FOLLOWUP_KEY = "watch_followup"
 
+#: `extra` key of a request the auto-resume made. Holds the step number, the
+#: original request ts and the original turn's start time.
+AUTO_RESUME_KEY = "auto_resume"
+
 
 @dataclass(frozen=True)
 class RequestContext:
