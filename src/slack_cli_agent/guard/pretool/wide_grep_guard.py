@@ -49,6 +49,8 @@ VALUE_OPTIONS = frozenset({
     "--before-context", "--directories", "--devices", "--threads", "--max-columns",
 })
 PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file"})
+#: A value that stays one plain word when expanded back into the command.
+PATH_VALUE = re.compile(r"^[A-Za-z0-9_./~+@%:,=-]+$")
 SHELL_VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 REASON = (
@@ -105,8 +107,8 @@ def _remember_assignments(words: Sequence[str], known: dict[str, str]) -> None:
     for word in body:
         name, _, raw = word.partition("=")
         value = expand_vars(raw, known)
-        # A command substitution or an unknown variable is not a path this guard can resolve.
-        if value and "$" not in value and "`" not in value:
+        # Command substitutions, unknown variables and shell syntax are not paths this guard can resolve.
+        if PATH_VALUE.match(value):
             known[name] = value
 
 
@@ -180,11 +182,22 @@ def _find_roots(words: Sequence[str]) -> list[str]:
 
 def expand_command(command: str) -> str:
     """``command`` with the variables it assigns itself, and HOME, expanded
-    everywhere, so ``cd "$D"`` moves to the assigned directory."""
+    after each assignment, so ``cd "$D"`` moves to the assigned directory."""
     known: dict[str, str] = {}
+    parts: list[str] = []
+    pos = 0
     for segment in hookkit.command_segments(command, None):
+        start = command.find(segment.text, pos)
+        if start < 0:
+            continue
+        before = dict(known)
         _remember_assignments(segment.words, known)
-    return expand_vars(command, known)
+        if known != before:
+            end = start + len(segment.text)
+            parts.append(expand_vars(command[pos:end], before))
+            pos = end
+    parts.append(expand_vars(command[pos:], known))
+    return "".join(parts)
 
 
 def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -> bool:
