@@ -1,0 +1,10 @@
+{
+ "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/s/138553052091/scratchpad",
+ "prompt_id": "f936019d-f0f0-46e7-ab92-6d523d0b3e87",
+ "permission_mode": "dontAsk",
+ "hook_event_name": "UserPromptSubmit",
+ "prompt": "에이전트 팀으로 처리해 줘(서브에이전트 말고 teammate). 팀원 2명을 띄워서 alpha 는 Bash 로 `echo ALPHA` 를, beta 는 Bash 로 `echo BETA` 를 실행해 결과를 너에게 보내게 해. 둘 다 받으면 최종 답을 정확히 `DONE ALPHA BETA` 한 줄로 해."
+}

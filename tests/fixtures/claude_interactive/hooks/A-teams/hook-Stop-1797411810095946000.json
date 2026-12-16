@@ -1,0 +1,33 @@
+{
+ "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/s/138553052091/scratchpad",
+ "prompt_id": "f936019d-f0f0-46e7-ab92-6d523d0b3e87",
+ "permission_mode": "dontAsk",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-opus-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "Stop",
+ "stop_hook_active": false,
+ "last_assistant_message": "alpha 결과(ALPHA) 수신함. beta 결과 대기 중.\n\n[[RECIPIENT:ASKER]]",
+ "background_tasks": [
+  {
+   "id": "tn4qyyl8q",
+   "type": "teammate",
+   "status": "running",
+   "description": "alpha runs echo ALPHA"
+  },
+  {
+   "id": "trjfzt8dz",
+   "type": "teammate",
+   "status": "running",
+   "description": "beta runs echo BETA"
+  }
+ ],
+ "session_crons": []
+}

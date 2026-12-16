@@ -1,0 +1,13 @@
+{
+ "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/s/138553052091/scratchpad",
+ "prompt_id": "f936019d-f0f0-46e7-ab92-6d523d0b3e87",
+ "permission_mode": "default",
+ "agent_id": "abeta-b509b767ff0692e5",
+ "agent_type": "beta",
+ "hook_event_name": "TeammateIdle",
+ "teammate_name": "beta",
+ "team_name": "session-87e7c00a"
+}

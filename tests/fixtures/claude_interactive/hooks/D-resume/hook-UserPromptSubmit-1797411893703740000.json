@@ -1,0 +1,10 @@
+{
+ "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157/scratchpad",
+ "prompt_id": "e3602e55-5a36-4b30-9134-6f3f5f5ef4d9",
+ "permission_mode": "dontAsk",
+ "hook_event_name": "UserPromptSubmit",
+ "prompt": "앞 대화에서 마지막으로 한 두 답(대화형 턴의 최종 답과 그 뒤 -p 턴의 답)을 각각 한 줄로 적어"
+}

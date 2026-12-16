@@ -1,0 +1,9 @@
+{
+ "session_id": "87e7c00a-5784-4c49-a90d-39f878ad8157",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/87e7c00a-5784-4c49-a90d-39f878ad8157.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/s/138553052091/scratchpad",
+ "prompt_id": "a3f66f8f-1081-48cc-aac2-3ab13aa51b46",
+ "hook_event_name": "SessionEnd",
+ "reason": "prompt_input_exit"
+}

@@ -1,0 +1,23 @@
+{
+ "session_id": "25ed55f9-9c11-4ff1-9ac9-15bad65c4313",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/25ed55f9-9c11-4ff1-9ac9-15bad65c4313.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/s/779088248607/scratchpad",
+ "prompt_id": "04d4ccf6-7dbf-4326-8d0a-938cc505f841",
+ "permission_mode": "dontAsk",
+ "agent_id": "ab4717cb7b7dca25d",
+ "agent_type": "",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-opus-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "SubagentStop",
+ "stop_hook_active": false,
+ "agent_transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/25ed55f9-9c11-4ff1-9ac9-15bad65c4313/subagents/agent-ab4717cb7b7dca25d.jsonl",
+ "last_assistant_message": "팀 도구 허용 목록에 추가하고 다시 해",
+ "background_tasks": [],
+ "session_crons": []
+}

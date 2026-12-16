@@ -1,0 +1,20 @@
+{
+ "session_id": "25ed55f9-9c11-4ff1-9ac9-15bad65c4313",
+ "transcript_path": "/home/user/.claude/projects/-Users-Shared-shinji-work/25ed55f9-9c11-4ff1-9ac9-15bad65c4313.jsonl",
+ "cwd": "/Users/Shared/shinji-work",
+ "scratchpad_dir": "/home/user/.shinji-sim/tmp/claude-501/s/779088248607/scratchpad",
+ "prompt_id": "04d4ccf6-7dbf-4326-8d0a-938cc505f841",
+ "permission_mode": "dontAsk",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-opus-5-5",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "Stop",
+ "stop_hook_active": true,
+ "last_assistant_message": "teammate 를 띄울 도구가 지금 프로세스에 없어서 alpha·beta 팀원을 만들지 못했고, `DONE ALPHA BETA` 는 내지 않음.\n- 이 턴을 실행 중인 claude 프로세스의 `--tools` : `Read,Grep,Glob,Write,Edit,Bash,NotebookEdit,WebFetch,Agent,ToolSearch`. TeamCreate·SendMessage 는 여기에 없음. 환경변수 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` 은 켜져 있음\n- 위 목록은 `slack_cli_agent/engine/claude.py` 의 `_tool_args` 가 `--tools` 로 내장 도구를 닫아서 생김. 이 목록에 팀 도구가 들어가야 같은 요청을 실행할 수 있음\n\n[[RECIPIENT:ASKER]]",
+ "background_tasks": [],
+ "session_crons": []
+}
