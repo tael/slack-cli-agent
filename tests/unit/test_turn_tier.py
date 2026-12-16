@@ -340,3 +340,46 @@ class TestFallbackEngine:
         sent = primary.built[0].system_prompt
         assert "이 턴에 붙은 실행 도구는 Bash 이다" in sent
         assert "이 턴은 조회만 한다" not in sent
+
+
+class TestDelegationTurnNotice:
+    def test_delegation_turn_says_only_agent_is_direct_and_workers_use_tools(self) -> None:
+        text = _render(
+            turn_tier="owner", delegation=True, turn_acting_tools=("Write", "Edit", "Bash"),
+        )
+        assert text.startswith("[이 턴 권한 : 소유자 턴. 위임 턴이라 메인이 직접 부를 수 있는 도구는 Agent 뿐이다.")
+        assert "Write, Edit, Bash" in text
+        assert "작업자가 쓰고, 메인은 맞는 작업자에게 Agent 로 맡긴다" in text
+        assert "그 밖의 실행은 이 턴 권한 밖이다" in text
+        assert "작업자에게 조회를 맡겨 답한다" in text
+        assert "붙은 조회 도구로 먼저 찾아" not in text
+        assert "'수단이 없다'고 쓰지 않는다" in text
+
+    def test_delegation_turn_without_named_tools_still_hands_off(self) -> None:
+        text = _render(turn_tier="owner_trusted", delegation=True)
+        assert "Agent 뿐이다" in text
+        assert "이 턴에 붙은 실행 도구는 작업자가 쓰고" in text
+
+    def test_delegation_read_only_turn_keeps_write_outside_permission(self) -> None:
+        text = _render(turn_tier="read", delegation=True, turn_reads_only=True)
+        assert "Agent 뿐이다" in text
+        assert "파일 쓰기, 쓰기 명령, 외부 쓰기는 이 턴 권한 밖이다" in text
+
+    def test_non_delegation_turn_keeps_original_wording(self) -> None:
+        text = _render(turn_tier="owner", turn_acting_tools=("Write", "Edit"))
+        assert text == (
+            "[이 턴 권한 : 소유자 턴. 이 턴에 붙은 실행 도구는 Write, Edit 이다. "
+            "그 밖의 실행은 이 턴 권한 밖이다. "
+            "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다. "
+            "조회로 답할 수 있는 질문은 붙은 조회 도구로 먼저 찾아 답한다]"
+        )
+        assert "Agent 뿐" not in text
+
+    def test_chat_delegation_turn_drops_lookup_line(self) -> None:
+        text = _render(turn_tier="owner", delegation=True, channel_mode="chat")
+        assert "조회를 맡겨 답한다" not in text
+
+    def test_retarget_keeps_delegation_wording(self) -> None:
+        from slack_cli_agent.core.pipeline import tier_note_retarget
+
+        assert tier_note_retarget(_principal(), "owner", True) is not None

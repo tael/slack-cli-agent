@@ -204,7 +204,7 @@ def _reach_under(
 
 
 def tier_note_retarget(
-    principal: Principal, tier: str,
+    principal: Principal, tier: str, delegation: bool = False,
 ) -> Callable[[EngineRequest, EngineCapabilities], EngineRequest]:
     """Rewrites the tier note for the engine that actually runs the request.
 
@@ -219,7 +219,7 @@ def tier_note_retarget(
     def note(reach: tuple[bool, tuple[str, ...]]) -> str:
         return section.render(CompositionContext(
             principal=principal, turn_tier=tier,
-            turn_reads_only=reach[0], turn_acting_tools=reach[1],
+            turn_reads_only=reach[0], turn_acting_tools=reach[1], delegation=delegation,
         ))
 
     def retarget(request: EngineRequest, capabilities: EngineCapabilities) -> EngineRequest:
@@ -844,7 +844,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
             request, prompt=_with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge,
-            retarget=tier_note_retarget(principal, tier),
+            retarget=tier_note_retarget(principal, tier, delegation),
         )
         return turn
 

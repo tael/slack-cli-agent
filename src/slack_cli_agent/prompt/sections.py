@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ..auth.principal import Principal, TrustLevel, TurnTier
 from .code_terms import CODE_TERM_NOTE
 from .self_lookup import VENV_LOOKUP_NOTE
+from .turn_reach import reach_note
 
 if TYPE_CHECKING:
     from ..config.profile import Profile
@@ -1097,7 +1098,7 @@ class SilenceRuleSection(PromptSection):
 
 
 #: Who this turn runs as, one line per tier. What it can reach is a separate
-#: sentence built from the actual tools (TurnTierSection._reach): a tier line
+#: sentence built from the actual tools (turn_reach.reach_note): a tier line
 #: that promised tools would tell a codex operator turn it could run what its
 #: read-only sandbox refuses.
 TIER_NOTES: Mapping[str, str] = {
@@ -1115,11 +1116,6 @@ TIER_NOTES: Mapping[str, str] = {
     TurnTier.READONLY: "조회 전용 점검 턴",
 }
 
-#: Acting tools named in the note. The rest is cut with a count: an owner turn
-#: holds dozens and the note is resent every turn.
-_ACTING_TOOLS_SHOWN = 8
-
-
 class TurnTierSection(PromptSection):
     """States this turn's permission tier on every turn.
 
@@ -1133,22 +1129,13 @@ class TurnTierSection(PromptSection):
     _RULE = "권한 밖 수단은 '이 턴 권한 밖'이라고 적는다. '수단이 없다'고 쓰지 않는다"
     #: Work turns only: in a chat channel this line sends small talk to a lookup.
     _LOOKUP_FIRST = "조회로 답할 수 있는 질문은 붙은 조회 도구로 먼저 찾아 답한다"
+    _LOOKUP_DELEGATED = "조회로 답할 수 있는 질문은 작업자에게 조회를 맡겨 답한다"
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return ctx.turn_tier in TIER_NOTES
 
-    @staticmethod
-    def _reach(ctx: CompositionContext) -> str:
-        if ctx.turn_reads_only:
-            return "이 턴은 조회만 한다. 파일 쓰기, 쓰기 명령, 외부 쓰기는 이 턴 권한 밖이다"
-        names = ctx.turn_acting_tools
-        if not names:
-            return "이 턴에 붙은 실행 도구를 쓴다"
-        shown = ", ".join(names[:_ACTING_TOOLS_SHOWN])
-        rest = len(names) - _ACTING_TOOLS_SHOWN
-        more = f" 외 {rest}개" if rest > 0 else ""
-        return f"이 턴에 붙은 실행 도구는 {shown}{more} 이다. 그 밖의 실행은 이 턴 권한 밖이다"
-
     def render(self, ctx: CompositionContext) -> str:
-        rule = self._RULE if ctx.is_chat else f"{self._RULE}. {self._LOOKUP_FIRST}"
-        return f"[이 턴 권한 : {TIER_NOTES[ctx.turn_tier]}. {self._reach(ctx)}. {rule}]"
+        reach = reach_note(ctx.turn_reads_only, ctx.turn_acting_tools, ctx.delegation)
+        lookup = self._LOOKUP_DELEGATED if ctx.delegation else self._LOOKUP_FIRST
+        rule = self._RULE if ctx.is_chat else f"{self._RULE}. {lookup}"
+        return f"[이 턴 권한 : {TIER_NOTES[ctx.turn_tier]}. {reach}. {rule}]"
