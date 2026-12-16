@@ -130,6 +130,14 @@ LaunchAgent 가 다시 띄운다 (sca-9q8).
 `self_restart_caution` 으로 옮겼다. 비우면 서비스 관리자 이름이 없는 기본 문구다.
 launchd 로 도는 봇은 launchctl 을 든 문구를 프로필에 적는다.
 
+## 공통 스킬은 패키지 자산이고 봇 스킬 자리에 링크로 닿는다 (2026-12-17)
+
+- 원본은 `src/slack_cli_agent/assets/skills/<이름>/`. 지금은 `slack-upload`, `block-kit`
+- 엔진 `prepare` 가 `<state>/skills/installed/<이름>` 심링크를 만든다(`engine/shared_skills.py`). 같은 이름의 실제 디렉터리가 있으면 봇 사본이라 만들지 않는다. 다른 곳을 가리키는 심링크는 교체한다
+- codex·gemini 는 `<workdir>/.agents/skills` 를 `skill_files` 로 잇는다. 실제 디렉터리가 있으면 건드리지 않는다
+- 스크립트는 `$SCA_STATE_DIR/credentials.json` 의 `bot_token` 을 읽는다. 토큰을 env 로 넘기지 않는다. `SCA_STATE_DIR` 은 세 엔진 모두 환경에 넣고, claude 의 Bash 자식까지 닿는 것을 실측했다
+- 봇 고유 스킬과 소유자 세션 토큰이 필요한 `slack-read` 는 대상이 아니다
+
 ## 갈라 놓은 것
 
 - **지식 파일의 두 출처** (2026-09-17, sca-jl4.5). 사람이 쓰는 것은

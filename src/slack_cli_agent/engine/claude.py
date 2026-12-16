@@ -76,6 +76,7 @@ from .claude_result import result_event
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
+from .shared_skills import ensure_skill_discovery_link
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
 from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
 
@@ -507,7 +508,7 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
         )
 
     def prepare(self, request: EngineRequest) -> None:
-        self._ensure_skill_discovery_link()
+        ensure_skill_discovery_link(self.profile.paths)
         self._ensure_skill_plugin()
         self._ensure_memory_link(request.workdir)
 
@@ -586,27 +587,6 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
                 link.symlink_to(paths.skill_files, target_is_directory=True)
         except OSError as exc:
             log.warning("스킬 플러그인 경로를 만들지 못했다 : %s", exc)
-
-    def _ensure_skill_discovery_link(self) -> None:
-        paths = self.profile.paths
-        paths.skill_files.mkdir(parents=True, exist_ok=True)
-        link = paths.skills / ".claude" / "skills"
-        if link.is_symlink():
-            if link.resolve() != paths.skill_files.resolve():
-                link.unlink()
-            else:
-                return
-        elif link.exists():
-            # A real directory here holds someone's skill files. Replacing it
-            # would delete them, so it is left alone and only logged.
-            log.warning(
-                "스킬 탐색 경로가 symlink 가 아니라 실제 디렉터리다 : %s - "
-                "봇이 이 자리에 스킬을 쓸 수 없다. 내용을 %s 로 옮기고 이 디렉터리를 지운다",
-                link, paths.skill_files,
-            )
-            return
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(paths.skill_files, target_is_directory=True)
 
     def build_command(self, request: EngineRequest) -> list[str]:
         # Don't pass --max-budget-usd. A subscription OAuth token

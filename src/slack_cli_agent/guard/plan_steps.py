@@ -64,6 +64,7 @@ SKILLS_MAX = 30
 #: A skill whose description is cut here loses the trigger words at its end,
 #: and the turn then plans as if that skill could not do the work.
 SKILL_DESC_CHARS = 800
+SKILL_SCAN_MAX_DEPTH = 3
 MAX_REPLANS = 2
 #: A ledger waiting for approval may wait for hours; past a day it is dropped.
 STALE_SEC = 24 * 3600.0
@@ -115,14 +116,25 @@ def _frontmatter(text: str) -> dict[str, str]:
     return fields
 
 
+def _skill_files(root: Path) -> list[Path]:
+    # Path.glob("**") does not descend into a symlinked directory, which is how
+    # a package-shipped skill reaches the skill directory.
+    found: list[Path] = []
+    for current, dirs, files in os.walk(root, followlinks=True):
+        depth = len(Path(current).relative_to(root).parts)
+        if "SKILL.md" in files:
+            found.append(Path(current) / "SKILL.md")
+        if depth >= SKILL_SCAN_MAX_DEPTH:
+            dirs.clear()
+    return sorted(found)
+
+
 def scan_skills(root: Path) -> list[dict[str, str]]:
     """Skills under ``root`` (``<name>/SKILL.md``, one level, symlinks followed),
     as name and description from the frontmatter. Sorted by name."""
     found: dict[str, dict[str, str]] = {}
     with contextlib.suppress(OSError):
-        for skill_md in sorted(root.glob("**/SKILL.md")):
-            if len(skill_md.relative_to(root).parts) > 4:
-                continue
+        for skill_md in _skill_files(root):
             with contextlib.suppress(OSError, UnicodeDecodeError):
                 meta = _frontmatter(skill_md.read_text(encoding="utf-8"))
                 name = meta.get("name") or skill_md.parent.name

@@ -63,6 +63,7 @@ from .footprint import (
     PayloadFootprint,
     utf8_bytes,
 )
+from .shared_skills import ensure_agents_skills_link, link_shared_skills
 
 _MODEL_EFFORT_SUFFIXES = ("high", "medium", "low")
 
@@ -181,6 +182,8 @@ class GeminiEngine(Engine):
     )
 
     def prepare(self, request: EngineRequest) -> None:
+        link_shared_skills(self.profile.paths)
+        ensure_agents_skills_link(request.workdir, self.profile.paths.skill_files)
         self._ensure_settings_file(self.spec.home_dir)
         self._ensure_keychain_link(self.spec.home_dir)
         self._ensure_mcp_config_file(

@@ -1,0 +1,655 @@
+{
+  "01-header-section-context": {
+    "surface": "message",
+    "title": "기본형 - 헤더 + 본문 + 메타",
+    "note": "가장 많이 쓰는 3단 구성. header 는 plain_text 만, section 은 mrkdwn.",
+    "payload": {
+      "blocks": [
+        { "type": "header", "text": { "type": "plain_text", "text": "배포 완료 v2.4.0", "emoji": true } },
+        {
+          "type": "section",
+          "text": { "type": "mrkdwn", "text": "*대상*: api-gateway\n*커밋*: `98154c1`\n*소요*: 3분 12초" }
+        },
+        {
+          "type": "context",
+          "elements": [
+            { "type": "mrkdwn", "text": ":rocket: prod" },
+            { "type": "mrkdwn", "text": "<!date^1789000000^{date_short} {time}|시각 없음>" },
+            { "type": "mrkdwn", "text": "요청 <@U0123456789>" }
+          ]
+        }
+      ]
+    }
+  },
+
+  "02-fields-two-column": {
+    "surface": "message",
+    "title": "2열 필드 - 키-값 요약",
+    "note": "fields 는 최대 10개, 2열로 자동 배치. 값이 길면 줄바꿈되어 정렬이 깨지므로 짧은 값에만 쓴다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "section",
+          "text": { "type": "mrkdwn", "text": "*일일 운영 요약*" },
+          "fields": [
+            { "type": "mrkdwn", "text": "*처리 건수*\n1,284" },
+            { "type": "mrkdwn", "text": "*실패*\n17" },
+            { "type": "mrkdwn", "text": "*평균 지연*\n412ms" },
+            { "type": "mrkdwn", "text": "*p99 지연*\n2.1s" }
+          ]
+        }
+      ]
+    }
+  },
+
+  "03-section-accessory": {
+    "surface": "message",
+    "title": "액세서리 - 본문 우측 버튼/이미지/셀렉트",
+    "note": "section 하나에 accessory 1개. 버튼 여러 개는 actions 블록을 쓴다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "section",
+          "text": { "type": "mrkdwn", "text": "*ITSMCHG-1042* 결제 실패 재처리\n담당 미지정, 2일 경과" },
+          "accessory": {
+            "type": "button",
+            "text": { "type": "plain_text", "text": "담당 지정" },
+            "style": "primary",
+            "action_id": "assign_ticket",
+            "value": "ITSMCHG-1042"
+          }
+        },
+        {
+          "type": "section",
+          "text": { "type": "mrkdwn", "text": "우선순위를 선택하십시오." },
+          "accessory": {
+            "type": "static_select",
+            "placeholder": { "type": "plain_text", "text": "우선순위" },
+            "action_id": "priority_select",
+            "options": [
+              { "text": { "type": "plain_text", "text": "P1 긴급" }, "value": "p1" },
+              { "text": { "type": "plain_text", "text": "P2 높음" }, "value": "p2" },
+              { "text": { "type": "plain_text", "text": "P3 보통" }, "value": "p3" }
+            ]
+          }
+        }
+      ]
+    }
+  },
+
+  "04-actions-approval": {
+    "surface": "message",
+    "title": "승인 요청 - 버튼 3종과 확인 대화상자",
+    "note": "style 은 primary/danger 만. 되돌릴 수 없는 동작에는 confirm 을 붙인다.",
+    "payload": {
+      "blocks": [
+        { "type": "header", "text": { "type": "plain_text", "text": "배포 승인 요청" } },
+        {
+          "type": "section",
+          "text": { "type": "mrkdwn", "text": "*요청자* <@U0123456789>\n*브랜치* `release/2.5.0`\n*변경* 파일 23개, +812 / -190" }
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "text": { "type": "plain_text", "text": "승인" },
+              "style": "primary",
+              "action_id": "approve",
+              "value": "rel-2.5.0"
+            },
+            {
+              "type": "button",
+              "text": { "type": "plain_text", "text": "반려" },
+              "style": "danger",
+              "action_id": "reject",
+              "value": "rel-2.5.0",
+              "confirm": {
+                "title": { "type": "plain_text", "text": "반려하시겠습니까" },
+                "text": { "type": "mrkdwn", "text": "요청자에게 알림이 갑니다. 되돌릴 수 없습니다." },
+                "confirm": { "type": "plain_text", "text": "반려" },
+                "deny": { "type": "plain_text", "text": "취소" },
+                "style": "danger"
+              }
+            },
+            {
+              "type": "button",
+              "text": { "type": "plain_text", "text": "변경 내역" },
+              "url": "https://github.com/org/repo/compare/main...release/2.5.0",
+              "action_id": "open_diff"
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "05-markdown-block": {
+    "surface": "message",
+    "title": "markdown 블록 - 표준 마크다운 그대로",
+    "note": "2026-03 부터 표·태스크리스트·구분선·언어별 코드 하이라이트를 지원한다. 페이로드 전체 12,000자 제한. LLM 출력을 그대로 실을 때 1순위.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "markdown",
+          "text": "## 인시던트 요약\n\n**영향**: 결제 승인 지연 (2026-09-18 10:02 ~ 10:41 KST)\n\n| 시각 | 상태 | 조치 |\n| --- | --- | --- |\n| 10:02 | 탐지 | 알림 발생 |\n| 10:15 | 원인 확정 | 커넥션 풀 고갈 |\n| 10:41 | 복구 | 풀 크기 상향 |\n\n### 후속\n- [x] 원인 규명\n- [x] 핫픽스 반영\n- [ ] 재발 방지 항목 등록\n\n```python\nPOOL_SIZE = 64  # 기존 16\n```\n\n---\n\n자세한 내용은 [부검 문서](https://example.com/postmortem/1042)를 보십시오."
+        }
+      ]
+    }
+  },
+
+  "06-table-block": {
+    "surface": "message, home",
+    "title": "table 블록 - 네이티브 표",
+    "note": "행 100개, 행당 셀 20개, 표 전체 10,000자. 셀은 raw_text / rich_text / cell_text. 문서에 있는 raw_number 는 blocks.validate 가 거부한다(2026-09-19 실측) - 숫자 열도 raw_text 로 넣는다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "table",
+          "column_settings": [{ "is_wrapped": true }, { "align": "right" }, { "align": "right" }],
+          "rows": [
+            [
+              { "type": "raw_text", "text": "서비스" },
+              { "type": "raw_text", "text": "요청" },
+              { "type": "raw_text", "text": "오류율" }
+            ],
+            [
+              { "type": "raw_text", "text": "api-gateway" },
+              { "type": "raw_text", "text": "128400" },
+              { "type": "raw_text", "text": "0.13%" }
+            ],
+            [
+              {
+                "type": "rich_text",
+                "elements": [
+                  {
+                    "type": "rich_text_section",
+                    "elements": [{ "type": "link", "text": "payment-worker", "url": "https://example.com/svc/payment" }]
+                  }
+                ]
+              },
+              { "type": "raw_text", "text": "41200" },
+              { "type": "raw_text", "text": "1.42%" }
+            ]
+          ]
+        }
+      ]
+    }
+  },
+
+  "07-data-table-block": {
+    "surface": "message, home",
+    "title": "data_table 블록 - 정렬·필터·페이지네이션",
+    "note": "행 2~201개, 열 1~20개, 20,000자. 헤더 행은 raw_text 만 허용. page_size 기본 5.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "data_table",
+          "caption": "채널별 응답 지연",
+          "page_size": 5,
+          "row_header_column_index": 0,
+          "rows": [
+            [
+              { "type": "raw_text", "text": "채널" },
+              { "type": "raw_text", "text": "건수" },
+              { "type": "raw_text", "text": "평균 초" }
+            ],
+            [
+              { "type": "raw_text", "text": "#ops-alert" },
+              { "type": "raw_text", "text": "312" },
+              { "type": "raw_text", "text": "4.2" }
+            ],
+            [
+              { "type": "raw_text", "text": "#dev-review" },
+              { "type": "raw_text", "text": "128" },
+              { "type": "raw_text", "text": "11.7" }
+            ],
+            [
+              { "type": "raw_text", "text": "#general" },
+              { "type": "raw_text", "text": "57" },
+              { "type": "raw_text", "text": "2.9" }
+            ]
+          ]
+        }
+      ]
+    }
+  },
+
+  "08-data-visualization": {
+    "surface": "message, home",
+    "title": "data_visualization 블록 - 네이티브 차트",
+    "note": "pie / bar / area / line. 메시지당 2개까지, 계열 12개, 계열당 데이터 20개. 제목 50자, 라벨 20자.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "data_visualization",
+          "title": "일자별 광고 보상 성공 건수",
+          "chart": {
+            "type": "line",
+            "series": [
+              {
+                "name": "VERIFIED",
+                "data": [
+                  { "label": "09-14", "value": 88 },
+                  { "label": "09-15", "value": 102 },
+                  { "label": "09-16", "value": 96 },
+                  { "label": "09-17", "value": 116 }
+                ]
+              },
+              {
+                "name": "FAILED",
+                "data": [
+                  { "label": "09-14", "value": 12 },
+                  { "label": "09-15", "value": 9 },
+                  { "label": "09-16", "value": 21 },
+                  { "label": "09-17", "value": 7 }
+                ]
+              }
+            ],
+            "axis_config": {
+              "categories": ["09-14", "09-15", "09-16", "09-17"],
+              "x_label": "날짜",
+              "y_label": "건수"
+            }
+          }
+        },
+        {
+          "type": "data_visualization",
+          "title": "실패 사유 분포",
+          "chart": {
+            "type": "pie",
+            "segments": [
+              { "label": "타임아웃", "value": 41 },
+              { "label": "OCR 실패", "value": 28 },
+              { "label": "앱 응답 없음", "value": 19 },
+              { "label": "기타", "value": 12 }
+            ]
+          }
+        }
+      ]
+    }
+  },
+
+  "09-card-block": {
+    "surface": "message, modal, home",
+    "title": "card 블록 - 아이콘·제목·본문·버튼 한 덩어리",
+    "note": "제목 150자, 본문 200자, 버튼 3개까지. hero_image / title / actions / body 중 하나는 필수. danger 버튼은 좌측 정렬된다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "card",
+          "title": { "type": "mrkdwn", "text": "*v2.4.0 릴리스*" },
+          "subtitle": { "type": "mrkdwn", "text": "2026-09-18 14:20 KST" },
+          "body": { "type": "mrkdwn", "text": "검색 응답 개선, 결제 재시도 로직 수정" },
+          "subtext": { "type": "mrkdwn", "text": "변경 23건" },
+          "actions": [
+            {
+              "type": "button",
+              "text": { "type": "plain_text", "text": "릴리스 노트" },
+              "url": "https://example.com/releases/2.4.0",
+              "action_id": "open_release"
+            },
+            {
+              "type": "button",
+              "text": { "type": "plain_text", "text": "롤백" },
+              "style": "danger",
+              "action_id": "rollback",
+              "value": "2.4.0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "10-carousel-cards": {
+    "surface": "message",
+    "title": "carousel 블록 - 카드 가로 스크롤",
+    "note": "card 요소만 1~10개. 같은 구조의 항목을 여러 개 보일 때 쓴다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "carousel",
+          "elements": [
+            {
+              "type": "card",
+              "title": { "type": "mrkdwn", "text": "*api-gateway*" },
+              "body": { "type": "mrkdwn", "text": "정상 · 오류율 0.13%" }
+            },
+            {
+              "type": "card",
+              "title": { "type": "mrkdwn", "text": "*payment-worker*" },
+              "body": { "type": "mrkdwn", "text": "경고 · 오류율 1.42%" }
+            },
+            {
+              "type": "card",
+              "title": { "type": "mrkdwn", "text": "*ocr-service*" },
+              "body": { "type": "mrkdwn", "text": "정상 · 오류율 0.04%" }
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "11-container-collapsible": {
+    "surface": "message, home",
+    "title": "container 블록 - 접히는 묶음",
+    "note": "자식 블록 10개까지. card / markdown / data_table 은 넣을 수 없다. width 는 narrow/standard/wide/full. 긴 로그를 접어 둘 때 쓴다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "container",
+          "title": { "type": "plain_text", "text": "주간 리포트 상세" },
+          "is_collapsible": true,
+          "default_collapsed": true,
+          "has_header_divider": true,
+          "width": "standard",
+          "child_blocks": [
+            { "type": "section", "text": { "type": "mrkdwn", "text": "*문의 건수*: 99" } },
+            { "type": "divider" },
+            { "type": "section", "text": { "type": "mrkdwn", "text": "*해결*: 87\n*이월*: 12" } },
+            {
+              "type": "context",
+              "elements": [{ "type": "mrkdwn", "text": "집계 기준 2026-09-11 ~ 09-17 KST" }]
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "12-alert-block-modal": {
+    "surface": "modal",
+    "title": "alert 블록 - 심각도 배너",
+    "note": "level 은 default / info / warning / error / success. 현재 모달에서만 쓸 수 있고 메시지에는 못 쓴다.",
+    "payload": {
+      "type": "modal",
+      "title": { "type": "plain_text", "text": "배포 확인" },
+      "submit": { "type": "plain_text", "text": "배포" },
+      "close": { "type": "plain_text", "text": "취소" },
+      "blocks": [
+        {
+          "type": "alert",
+          "level": "warning",
+          "text": { "type": "mrkdwn", "text": "*운영 환경 배포입니다.* 스테이징에서 먼저 확인하십시오." }
+        },
+        {
+          "type": "input",
+          "label": { "type": "plain_text", "text": "배포 사유" },
+          "element": { "type": "plain_text_input", "multiline": true, "action_id": "reason" }
+        }
+      ]
+    }
+  },
+
+  "13-plan-task-card": {
+    "surface": "message",
+    "title": "plan + task_card - 에이전트 진행 상황",
+    "note": "status 는 pending / in_progress / complete / error. 작업 50개까지. task_id 는 플랜 안에서 유일해야 한다. title 은 plain_text 객체가 아니라 문자열이다. 진행 표시를 chat.update 로 갱신할 때 쓴다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "plan",
+          "title": "리뷰 실행 계획",
+          "tasks": [
+            {
+              "type": "task_card",
+              "task_id": "collect",
+              "title": "변경 파일 수집",
+              "status": "complete",
+              "output": {
+                "type": "rich_text",
+                "elements": [
+                  { "type": "rich_text_section", "elements": [{ "type": "text", "text": "파일 23개" }] }
+                ]
+              }
+            },
+            {
+              "type": "task_card",
+              "task_id": "review",
+              "title": "정합성 검토",
+              "status": "in_progress"
+            },
+            {
+              "type": "task_card",
+              "task_id": "verify",
+              "title": "지적 사항 검증",
+              "status": "pending"
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "14-context-actions-feedback": {
+    "surface": "message",
+    "title": "context_actions - 피드백·아이콘 버튼",
+    "note": "요소 5개까지. 답변 품질 평가나 삭제 같은 보조 동작을 본문과 분리해 붙인다.",
+    "payload": {
+      "blocks": [
+        { "type": "markdown", "text": "요청하신 집계는 **VERIFIED 116건 / 전체 578건** 입니다." },
+        {
+          "type": "context_actions",
+          "elements": [
+            { "type": "feedback_buttons", "action_id": "answer_feedback", "positive_button": { "text": { "type": "plain_text", "text": "도움됨" }, "value": "up" }, "negative_button": { "text": { "type": "plain_text", "text": "아쉬움" }, "value": "down" } }
+          ]
+        }
+      ]
+    }
+  },
+
+  "15-rich-text-block": {
+    "surface": "message, modal, home",
+    "title": "rich_text 블록 - 인용·목록·코드를 구조로",
+    "note": "mrkdwn 문자열 대신 구조체로 서식을 지정한다. 중첩 목록과 인용을 정확히 제어할 때 쓴다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "rich_text",
+          "elements": [
+            {
+              "type": "rich_text_section",
+              "elements": [
+                { "type": "text", "text": "확인된 사실", "style": { "bold": true } },
+                { "type": "text", "text": "\n" }
+              ]
+            },
+            {
+              "type": "rich_text_list",
+              "style": "bullet",
+              "indent": 0,
+              "elements": [
+                {
+                  "type": "rich_text_section",
+                  "elements": [
+                    { "type": "text", "text": "원장 경로 " },
+                    { "type": "text", "text": "data/farmer.db", "style": { "code": true } },
+                    { "type": "text", "text": " 만 기록한다" }
+                  ]
+                },
+                {
+                  "type": "rich_text_section",
+                  "elements": [{ "type": "text", "text": "지표 도구는 rewards.jsonl 을 읽는다" }]
+                }
+              ]
+            },
+            {
+              "type": "rich_text_quote",
+              "elements": [{ "type": "text", "text": "두 경로가 어긋나 2026-09-13 이후 값이 거짓이다" }]
+            },
+            {
+              "type": "rich_text_preformatted",
+              "elements": [{ "type": "text", "text": "sqlite3 data/farmer.db 'select count(*) from reward_judgement'" }]
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "16-image-video-file": {
+    "surface": "message",
+    "title": "이미지·비디오 - 캡처 첨부형",
+    "note": "image 는 alt_text 필수. image_url 은 공개 접근 가능해야 한다. 슬랙에 업로드한 파일은 slack_file 로 참조한다.",
+    "payload": {
+      "blocks": [
+        { "type": "header", "text": { "type": "plain_text", "text": "OCR 실패 캡처" } },
+        {
+          "type": "image",
+          "title": { "type": "plain_text", "text": "device-03 10:14:22" },
+          "image_url": "https://placehold.co/600x400/png",
+          "alt_text": "보상 버튼이 표시되지 않은 화면"
+        },
+        {
+          "type": "context",
+          "elements": [{ "type": "mrkdwn", "text": "동일 패턴 <https://example.com/runs/882|이전 실행 3건>" }]
+        }
+      ]
+    }
+  },
+
+  "17-modal-form": {
+    "surface": "modal",
+    "title": "모달 폼 - 입력 요소 모음",
+    "note": "input 블록은 모달·홈에서만. 필수 해제는 optional true. private_metadata 로 컨텍스트를 실어 보낸다.",
+    "payload": {
+      "type": "modal",
+      "callback_id": "ticket_create",
+      "private_metadata": "channel=C0123456789",
+      "title": { "type": "plain_text", "text": "티켓 생성" },
+      "submit": { "type": "plain_text", "text": "생성" },
+      "close": { "type": "plain_text", "text": "취소" },
+      "blocks": [
+        {
+          "type": "input",
+          "block_id": "summary",
+          "label": { "type": "plain_text", "text": "제목" },
+          "element": { "type": "plain_text_input", "action_id": "v", "max_length": 120 }
+        },
+        {
+          "type": "input",
+          "block_id": "detail",
+          "label": { "type": "plain_text", "text": "내용" },
+          "element": { "type": "rich_text_input", "action_id": "v" }
+        },
+        {
+          "type": "input",
+          "block_id": "assignee",
+          "label": { "type": "plain_text", "text": "담당자" },
+          "element": { "type": "users_select", "action_id": "v" }
+        },
+        {
+          "type": "input",
+          "block_id": "due",
+          "optional": true,
+          "label": { "type": "plain_text", "text": "기한" },
+          "element": { "type": "datepicker", "action_id": "v", "initial_date": "2026-09-25" }
+        },
+        {
+          "type": "input",
+          "block_id": "labels",
+          "optional": true,
+          "label": { "type": "plain_text", "text": "라벨" },
+          "element": {
+            "type": "multi_static_select",
+            "action_id": "v",
+            "options": [
+              { "text": { "type": "plain_text", "text": "장애" }, "value": "incident" },
+              { "text": { "type": "plain_text", "text": "개선" }, "value": "improve" },
+              { "text": { "type": "plain_text", "text": "문의" }, "value": "question" }
+            ]
+          }
+        }
+      ]
+    }
+  },
+
+  "18-app-home": {
+    "surface": "home",
+    "title": "App Home - 대시보드 탭",
+    "note": "views.publish 로 갱신한다. 블록 100개까지.",
+    "payload": {
+      "type": "home",
+      "blocks": [
+        { "type": "header", "text": { "type": "plain_text", "text": "운영 대시보드" } },
+        {
+          "type": "context",
+          "elements": [{ "type": "mrkdwn", "text": "갱신 <!date^1789000000^{date_short} {time}|-->" }]
+        },
+        { "type": "divider" },
+        {
+          "type": "data_visualization",
+          "title": "최근 7일 처리량",
+          "chart": {
+            "type": "bar",
+            "series": [
+              {
+                "name": "처리",
+                "data": [
+                  { "label": "월", "value": 820 },
+                  { "label": "화", "value": 910 },
+                  { "label": "수", "value": 780 },
+                  { "label": "목", "value": 1020 },
+                  { "label": "금", "value": 1180 }
+                ]
+              }
+            ],
+            "axis_config": { "categories": ["월", "화", "수", "목", "금"], "y_label": "건" }
+          }
+        },
+        {
+          "type": "actions",
+          "elements": [
+            { "type": "button", "text": { "type": "plain_text", "text": "새로고침" }, "action_id": "home_refresh" },
+            { "type": "button", "text": { "type": "plain_text", "text": "리포트 받기" }, "style": "primary", "action_id": "home_report" }
+          ]
+        }
+      ]
+    }
+  },
+
+  "19-attachment-color-bar": {
+    "surface": "message",
+    "title": "색 막대 - attachments 로 좌측 컬러바",
+    "note": "블록에는 색 지정 수단이 없다. 좌측 색 막대가 필요하면 attachments 안에 blocks 를 넣는 방법뿐이다. 레거시지만 이 용도로는 유효하다.",
+    "payload": {
+      "attachments": [
+        {
+          "color": "#e01e5a",
+          "blocks": [
+            { "type": "header", "text": { "type": "plain_text", "text": "P1 장애 발생" } },
+            {
+              "type": "section",
+              "text": { "type": "mrkdwn", "text": "*대상* payment-worker\n*증상* 승인 응답 지연 12초 초과\n*탐지* 10:02 KST" }
+            },
+            {
+              "type": "actions",
+              "elements": [
+                { "type": "button", "text": { "type": "plain_text", "text": "인시던트 채널" }, "style": "danger", "action_id": "open_war_room" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  "20-mrkdwn-syntax-demo": {
+    "surface": "message",
+    "title": "mrkdwn 문법 전시",
+    "note": "section 의 mrkdwn 은 표준 마크다운이 아니다. 굵게는 별표 1개, 기울임은 밑줄, 취소선은 물결 1개. 표와 제목은 지원하지 않는다.",
+    "payload": {
+      "blocks": [
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "*굵게* _기울임_ ~취소선~ `인라인코드`\n>인용문\n```\n코드블록\n```\n- 목록은 하이픈으로 흉내낸다\n<https://example.com|링크 텍스트>\n<@U0123456789> <#C0123456789> <!subteam^S0123456789>\n<!here> <!channel>\n<!date^1789000000^{date_long} {time} ({ago})|폴백>\n:tada: :white_check_mark:"
+          }
+        }
+      ]
+    }
+  }
+}

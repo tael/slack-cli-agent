@@ -63,6 +63,7 @@ from .footprint import (
     PayloadFootprint,
     utf8_bytes,
 )
+from .shared_skills import ensure_agents_skills_link, link_shared_skills
 from .tool_selection import ToolAccess, ToolSelection
 
 # Codex doesn't use Claude's cache_read_input_tokens/
@@ -201,6 +202,10 @@ class CodexEngine(Engine):
         execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
         instruction_boundary=InstructionBoundary.NATIVE,
     )
+
+    def prepare(self, request: EngineRequest) -> None:
+        link_shared_skills(self.profile.paths)
+        ensure_agents_skills_link(request.workdir, self.profile.paths.skill_files)
 
     @classmethod
     def configured_capabilities(
