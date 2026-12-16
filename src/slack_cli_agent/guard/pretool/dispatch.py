@@ -54,6 +54,7 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("browser_route_guard", _PRETOOL + "browser_route_guard", False),
     ("vendor_path_guard", _PRETOOL + "vendor_path_guard", False),
     ("fetch_blocked_domain_guard", _PRETOOL + "fetch_blocked_domain_guard", False),
+    ("fetch_repeat_guard", _PRETOOL + "fetch_repeat_guard", False),
 )
 
 

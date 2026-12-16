@@ -54,7 +54,7 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 
     Bash 만     turn_budget, restart_guard, install_guard, scan_guard, sleep_poll_guard, wide_grep_guard, wrapper_bypass_guard
     모든 도구   commit_bypass_guard, serial_read_guard, plan_gate, delegation_guard, plan_steps(승인 관문),
-                repeat_guard, browser_route_guard, vendor_path_guard, fetch_blocked_domain_guard
+                repeat_guard, browser_route_guard, vendor_path_guard, fetch_blocked_domain_guard, fetch_repeat_guard
 
 규칙은 `guard/hookkit.run_guards` 에 있다.
 

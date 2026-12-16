@@ -28,6 +28,7 @@ EXPECTED_ORDER = [
     "wide_grep_guard", "wrapper_bypass_guard",
     "commit_bypass_guard", "serial_read_guard", "plan_agent_gate", "plan_gate", "delegation_guard", "plan_steps",
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
+    "fetch_repeat_guard",
 ]
 BASH_ONLY = set(EXPECTED_ORDER[1:3] + EXPECTED_ORDER[4:9])
 
