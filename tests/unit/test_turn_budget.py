@@ -114,3 +114,22 @@ class TestTurnBudget:
         )
         assert proc.returncode == 0
         assert result is None
+
+
+class TestContinueTagHint:
+    @staticmethod
+    def _reply(remaining: float) -> dict:
+        payload = {
+            "tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "sleep 100", "timeout": 600_000},
+        }
+        result, _ = run_hook(
+            turn_budget.HOOK_SCRIPT, payload, {"TURN_DEADLINE_MONO": str(time.monotonic() + remaining)}
+        )
+        assert result is not None
+        return result["hookSpecificOutput"]
+
+    def test_the_deny_text_names_the_continue_tag(self) -> None:
+        assert "[[CONTINUE]]" in self._reply(30)["permissionDecisionReason"]
+
+    def test_the_clamp_text_names_the_continue_tag(self) -> None:
+        assert "[[CONTINUE]]" in self._reply(160)["additionalContext"]
