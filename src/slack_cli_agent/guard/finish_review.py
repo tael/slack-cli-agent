@@ -43,7 +43,6 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import strip_control_tags
-from slack_cli_agent.guard import pending_ledger as _ledger
 from slack_cli_agent.guard import review_rules as rules
 from slack_cli_agent.guard import vocab
 from slack_cli_agent.guard.finish_checks import (
@@ -92,6 +91,7 @@ from slack_cli_agent.guard.finish_checks import (
     denied_unretried,
     fix_unverified,
     gave_up,
+    handed_off,
     handoff,
     ledger_unworked,
     left_pending,
@@ -961,7 +961,7 @@ def review(
             findings.append(Finding(name="verify", detail=hit, guidance=guidance_for("verify", hit),
                                     mode=RULE_SPECS["verify"].mode))
     left = list(getattr(claim_verifier, "left", None) or [])
-    if left and budget.rule_open("left_model") and turn.is_owner_turn and not _ledger.has_ask(turn.answer):
+    if left and budget.rule_open("left_model") and turn.is_owner_turn and not handed_off(turn.answer):
         hit = " | ".join(left)
         findings.append(Finding(name="left_model", detail=hit, guidance=guidance_for("left_model", hit),
                                 mode=RULE_SPECS["left_model"].mode))

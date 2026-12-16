@@ -512,12 +512,17 @@ def handoff(turn: Turn) -> str | None:
     return None
 
 
+def handed_off(answer: str) -> bool:
+    """True when the answer parks its open items: an `[[ASK]]` approval wait
+    or a `[[WATCH: ...]]` follow-up check, which the watch queue re-checks
+    after the turn ends."""
+    return _ledger.has_ask(answer) or bool(WATCH_RE.search(answer or ""))
+
+
 def left_pending(turn: Turn) -> str | None:
     """The phrase, if an owner turn's answer leaves work open or hands a
-    reversible decision back without an `[[ASK]]` approval wait or a
-    `[[WATCH: ...]]` follow-up check. A WATCH hands the open item to the
-    watch queue, which re-checks it after the turn ends."""
-    if not turn.is_owner_turn or not turn.answer or _ledger.has_ask(turn.answer) or WATCH_RE.search(turn.answer):
+    reversible decision back without parking it (see `handed_off`)."""
+    if not turn.is_owner_turn or not turn.answer or handed_off(turn.answer):
         return None
     return _ledger.left_hit(turn.answer)
 

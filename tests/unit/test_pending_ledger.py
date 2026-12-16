@@ -230,6 +230,17 @@ class TestOnlineLeftJudge:
         rewrite = finish_review.RewriteBudget().after(first)
         assert finish_review.decide(turn, claim_verifier=make(), budget=rewrite).action == "allow"
 
+    def test_watch_tag_exempts_model_left(self):
+        left = [{"sentence": "f76b78d 반영은 아직 확인하지 않음.", "why": "남김"}]
+        run, _ = _runner({"unsupported": [], "left": left})
+        answer = "PR 두 건을 머지했고 필수 체크가 모두 통과함. " * 12 + "f76b78d 반영은 아직 확인하지 않음."
+        calls = (ToolCall(name="Bash", input={"command": "gh pr merge 380"}, result="merged"),)
+        make = lambda: finish_review.ModelClaimVerifier(runner=run, executable="claude", env={}, ask_left=True)  # noqa: E731
+        assert finish_review.decide(_owner(answer, tool_calls=calls), claim_verifier=make()).action == "block"
+        watched = _owner(answer + "\n\n[[WATCH: 운영 HEAD 가 f76b78d 인지 확인]]", tool_calls=calls)
+        decision = finish_review.decide(watched, claim_verifier=make())
+        assert not any(f.name in ("left_model", "left_pending") for f in decision.findings)
+
     def test_detached_job_merges_into_ledger(self, tmp_path):
         from slack_cli_agent.guard import finish_hook
 
