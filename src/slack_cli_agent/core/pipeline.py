@@ -323,8 +323,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         main_ack: bool = False,
         mention_table: Callable[[], Mapping[str, str]] = dict,
         slow_reporter: SlowRequestReporter | None = None,
-        # Splits each request's wall time into named items for its audit row
-        # (time_breakdown). None leaves the row without one.
+        # Splits each request's wall time into items for its audit row (time_breakdown); None omits it.
         request_timing: RequestTimingCalculator | None = None,
         # (engine name, session id) -> names of the tools the turn called, None
         # when unreadable. Feeds the audit-only handoff claim check.
@@ -333,14 +332,14 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # profile; the shadow router and the handoff claim check read them.
         call_names: Sequence[str] = (),
         other_bot_names: Sequence[str] = (),
-        # (engine name, session id, workdir, turn start epoch) -> subagent names
-        # the turn delegated to, None when unreadable. Feeds the stats footer.
+        # (engine, session id, workdir, turn start) -> subagent names, None when unreadable. For the footer.
         turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
         turn_tool_usage: Callable[
             [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
         ] | None = None,
         turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
         turn_model: Callable[[str, str, Path | None, float], str | None] | None = None,
+        codex_review: Any = None,
         # (engine, session id, workdir, turn start epoch, origin channel, origin
         # ts) -> posts a troubleshoot-channel alert and runs the heal turn for
         # any tool the turn had blocked. None leaves the feature off. Runs in a
@@ -497,6 +496,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         self._turn_tool_usage = turn_tool_usage
         self._turn_failed_tools = turn_failed_tools
         self._turn_model = turn_model
+        self._codex_review = codex_review
         self._blocked_selfheal = blocked_selfheal
         self._command_fail_notify = command_fail_notify
         self._watch_eta_sec = watch_eta_sec
@@ -877,7 +877,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin):
         # it in each branch would report the same request multiple times.
         self._report_if_slow(turn)
         turn.timing = self._time_breakdown(turn)
-        turn.response = self._with_actual_model(turn)
+        turn.response = self._finish_reviewed(turn, self._with_actual_model(turn))
         turn.calls = [turn.response]
 
     def _invoke(self, turn: _Turn) -> None:

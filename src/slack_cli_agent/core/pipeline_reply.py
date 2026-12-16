@@ -54,6 +54,7 @@ from .markers import (
     take_recipient_tag,
 )
 from .mcp_routing import encode_servers, select_mcp_servers
+from .pipeline_finish_review import FinishReviewStageMixin
 from .pipeline_ports import (
     FallbackPair,
 )
@@ -163,7 +164,7 @@ def _watch_due_of(result: Any) -> str:
 
 
 
-class ReplyStageMixin:
+class ReplyStageMixin(FinishReviewStageMixin):
     _audit: AuditPort
     _awaiting: AwaitingPort | None
     _channels: ChannelLookupPort

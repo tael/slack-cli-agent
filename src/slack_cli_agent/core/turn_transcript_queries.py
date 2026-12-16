@@ -5,10 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..engine.transcript import BlockedToolCall
+from ..engine.codex_rollout import rollout_items
+from ..engine.transcript import BlockedToolCall, CodexTranscriptReader
+from .pipeline_finish_review import CodexReviewSource
 
 if TYPE_CHECKING:
     from ..config.profile import EngineSpec, Profile
+    from ..config.settings import RuntimeSettings
     from ..engine.transcript import SessionTranscriptReader, TranscriptReaderRegistry
 
 
@@ -18,6 +21,7 @@ class TurnTranscriptQueries:
 
     if TYPE_CHECKING:
         _profile: Profile
+        _settings: RuntimeSettings
         _transcript_readers: TranscriptReaderRegistry
 
         def transcript_reader(self, engine: str) -> SessionTranscriptReader: ...
@@ -58,6 +62,16 @@ class TurnTranscriptQueries:
         """Model the turn ran on, for engines whose own output omits it."""
         find = getattr(self._footer_reader(engine, workdir), "turn_model", None)
         return find(session_id, since_ts) if find else None
+
+    def _turn_codex_items(
+        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
+    ) -> list[dict[str, Any]] | None:
+        """Rollout items of the turn, None unless the engine's reader is codex's."""
+        reader = self._footer_reader(engine, workdir)
+        return rollout_items(reader, session_id, since_ts) if isinstance(reader, CodexTranscriptReader) else None
+
+    def _codex_review_source(self) -> CodexReviewSource:
+        return CodexReviewSource(items=self._turn_codex_items, timeout_sec=self._settings.request_timeout_sec)
 
     def _turn_blocked_calls(
         self, engine: str, session_id: str, workdir: Path | None, since_ts: float,

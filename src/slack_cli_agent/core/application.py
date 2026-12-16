@@ -1052,11 +1052,11 @@ class Application(TurnTranscriptQueries):
                 turn_tool_usage=self._turn_tool_usage,
                 turn_failed_tools=self._turn_failed_tools,
                 turn_model=self._turn_model_name,
+                codex_review=self._codex_review_source(),
                 blocked_selfheal=self._selfheal_blocked_tools,
                 command_fail_notify=self._notify_command_failures,
                 watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
-                # Workflow classification in the plan file lands in the request
-                # row (record only).
+                # The plan file's workflow classification goes to the request row (record only).
                 plan_result=self._read_plan_result,
                 plan_file=self._plan_file_path,
                 intake_ack=self._settings.intake_ack,
