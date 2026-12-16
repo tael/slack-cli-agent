@@ -808,6 +808,10 @@ class Engine(ABC):
     def transport_for(self, request: EngineRequest) -> Transport | None:
         return None
 
+    def runs_interactive(self, interactive_session: bool) -> bool:
+        """Whether a turn flagged `interactive_session` runs on the interactive transport."""
+        return False
+
     def prepare(self, request: EngineRequest) -> None:  # noqa: B027 - the default is a no-op; making it abstract would force empty definitions on engines that do not need it
         """Side effects the engine needs before running, e.g. writing its
         own config file. Separate from build_command() so building a

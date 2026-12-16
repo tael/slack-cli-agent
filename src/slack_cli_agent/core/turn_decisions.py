@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from ..auth.principal import Principal, TrustLevel
-from ..engine.base import EngineResponse
-from ..engine.claude_interactive.engine_mixin import InteractiveTurnMixin
+from ..engine.base import Engine, EngineResponse
 from .channel_kind import is_direct_message_channel
 
 
@@ -14,7 +13,7 @@ def is_owner_dm_turn(principal: Principal, channel: str) -> bool:
 
 def turn_runs_interactive(engine: object, principal: Principal, channel: str) -> bool:
     """Whether this turn will run on the interactive transport, before its request exists."""
-    return isinstance(engine, InteractiveTurnMixin) and engine.runs_interactive(is_owner_dm_turn(principal, channel))
+    return isinstance(engine, Engine) and engine.runs_interactive(is_owner_dm_turn(principal, channel))
 
 
 INTERACTIVE_FINGERPRINT_SUFFIX = "|interactive"

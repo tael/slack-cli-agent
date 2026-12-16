@@ -20,6 +20,8 @@ from slack_cli_agent.core.turn_decisions import (
     turn_runs_interactive,
 )
 from slack_cli_agent.engine.claude import ClaudeEngine
+from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
+from slack_cli_agent.engine.switcher import EngineSwitcher
 
 DM = "D0OWNER"
 
@@ -80,3 +82,26 @@ class TestPipelineSwitchesSession:
         _first, second = self._turns([False, False], monkeypatch)
         assert second.resume is True
         assert second.session_id == "sess-1"
+
+
+class TestFallbackWrapper:
+    """The pipeline holds a FallbackEngine when the profile names a fallback engine."""
+
+    def _fallback(self, tmp_path: Path) -> FallbackEngine:
+        primary = ClaudeEngine(claude_profile(tmp_path, options={"dm_session": "interactive"}), SETTINGS)
+        secondary = ClaudeEngine(claude_profile(tmp_path, options={}), SETTINGS)
+        switcher = EngineSwitcher(tmp_path / "engine_state.json")
+        return FallbackEngine(primary, secondary, switcher, EngineRunner(SETTINGS))
+
+    def test_answers_for_the_primary_it_will_run(self, tmp_path: Path) -> None:
+        fallback = self._fallback(tmp_path)
+        owner = Principal(user_id="UOWNER", channel=DM, trust=TrustLevel.OWNER, is_direct_message=True)
+        assert turn_runs_interactive(fallback, owner, DM) is True
+        assert turn_runs_interactive(fallback, owner, "C1") is False
+
+    def test_answers_for_the_secondary_once_the_switch_is_approved(self, tmp_path: Path) -> None:
+        fallback = self._fallback(tmp_path)
+        fallback.switcher.begin_switch("limit")
+        fallback.switcher.approve()
+        owner = Principal(user_id="UOWNER", channel=DM, trust=TrustLevel.OWNER, is_direct_message=True)
+        assert turn_runs_interactive(fallback, owner, DM) is False

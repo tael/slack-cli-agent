@@ -745,9 +745,8 @@ class FallbackEngine(Engine):
 
     # Short request confirming the fallback engine is actually usable.
     PROBE_PROMPT = "준비됐으면 OK 두 글자만 답해라."
-    # Timeout for the probe only. Using the full request_timeout_sec here
-    # would make a human wait just as long when the fallback engine is
-    # unresponsive.
+    # Probe-only timeout: the full request_timeout_sec would make a human
+    # wait as long when the fallback engine is unresponsive.
     PROBE_TIMEOUT_SEC = 120.0
 
     def __init__(self, primary: Engine, secondary: Engine, switcher: EngineSwitcher,
@@ -763,9 +762,8 @@ class FallbackEngine(Engine):
         # happens, and a failed notice must not end the request.
         self._notify = notify
         self._clock = clock
-        # Delegate target for callers that invoke build_command/parse
-        # directly on this class. run() decides which engine is
-        # actually active and updates this.
+        # Delegate target for callers that invoke build_command/parse directly
+        # on this class. run() decides which engine is active and updates this.
         self._active: Engine = primary
 
     # Delegates for callers that use build_command/parse directly on this class
@@ -802,12 +800,14 @@ class FallbackEngine(Engine):
         return self._planned().capabilities_for(request)
 
     def resumes_with_opening_instructions(self) -> bool:
-        # The engine this turn will run on, for the same reason as
-        # capabilities_for above.
+        # The engine this turn will run on, as in capabilities_for above.
         return self._planned().resumes_with_opening_instructions()
 
     def serving_name(self) -> str:
         return self._planned().name
+
+    def runs_interactive(self, interactive_session: bool) -> bool:
+        return self._planned().runs_interactive(interactive_session)
 
     def agent_table(self) -> Mapping[str, AgentDefinition]:
         # The subagents of the engine this turn will run on: the primary and
