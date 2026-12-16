@@ -125,6 +125,16 @@ def claimed_by(env: Mapping[str, str]) -> str:
         return ""
 
 
+def _claim_kind(env: Mapping[str, str]) -> str:
+    """claimed_by, once the winner has written its kind: the file exists a moment before it has content."""
+    deadline = time.time() + POLL_SEC
+    kind = claimed_by(env)
+    while not kind and time.time() < deadline:
+        time.sleep(0.01)
+        kind = claimed_by(env)
+    return kind
+
+
 def _note(transcript: str, result: Mapping[str, Any]) -> None:
     """Record the prestart outcome on the still-pending plan file for the serial path's record."""
     ps = plan_agent._plan_start()
@@ -220,7 +230,7 @@ def deliver_at_gate(call: hookkit.Call, transcript: str) -> hookkit.GuardResult 
         _note(transcript, finished)
         return None
     if not claim(env, DELIVERY_GATE):
-        return _delivered_elsewhere(call, transcript) if claimed_by(env) == DELIVERY_GATE else None
+        return _delivered_elsewhere(call, transcript) if _claim_kind(env) == DELIVERY_GATE else None
     try:
         context = settle(transcript, finished, delivery=DELIVERY_GATE, wait_sec=waited)
     except Exception:  # noqa: BLE001 - the serial planner call takes over
