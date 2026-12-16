@@ -687,6 +687,10 @@ class Engine(ProcessEnvMixin, ABC):
             return profile.fallback_engine
         raise ConfigError(f"프로필 {profile.name} 에 {self.name} 엔진 설정이 없다")
 
+    def configured_binary(self) -> Path:
+        """The CLI binary configured for the engine that will serve this turn."""
+        return self.spec.binary
+
     def progress_tool_name(self, line: str) -> str:
         """Tool name from one line of this engine's structured stdout.
 

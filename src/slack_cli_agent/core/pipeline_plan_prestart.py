@@ -60,7 +60,7 @@ class PlanStageMixin:
         prompt, schema = planner_call(env, request, self._plan_prestart_context(turn, request))
         engine_env = {**os.environ, **env}
         claude_env = self._engine.environment_policy().build(engine_env)
-        binary = getattr(getattr(self._engine, "spec", None), "binary", None)
+        binary = self._engine.configured_binary()
         model = env.get(PLAN_MODEL_ENV) or DEFAULT_MODEL
         runner = self._oneshot_claude(
             prompt, model=model, env=claude_env, json_schema=schema, executable=claude_executable(binary, claude_env),

@@ -806,6 +806,11 @@ class FallbackEngine(Engine):
     def serving_name(self) -> str:
         return self._planned().name
 
+    def configured_binary(self) -> Path:
+        # The wrapper has no ``fallback`` profile block of its own.  Read the
+        # same planned engine that serving_name() reports for this turn.
+        return self._planned().configured_binary()
+
     def runs_interactive(self, interactive_session: bool) -> bool:
         return self._planned().runs_interactive(interactive_session)
 

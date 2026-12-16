@@ -1989,6 +1989,14 @@ class TestFallbackEngine:
         runner = EngineRunner(SETTINGS, subprocess_runner=fake_subprocess, environment_policy=pass_policy())
         return FallbackEngine(primary, secondary, switcher, runner), primary, secondary, switcher
 
+    def test_configured_binary_belongs_to_the_engine_planned_for_this_turn(self, tmp_path: Path) -> None:
+        fallback, primary, secondary, switcher = self._fallback(tmp_path)
+
+        assert fallback.configured_binary() == primary.spec.binary
+        switcher.begin_switch("weekly limit", engine_name="codex")
+        switcher.approve()
+        assert fallback.configured_binary() == secondary.spec.binary
+
     def test_request_running_on_secondary_after_switch_gets_secondary_form_session_id(self, tmp_path: Path) -> None:
         """The session ID format must belong to the CLI that actually receives the request."""
         fallback, primary, secondary, switcher = self._fallback(tmp_path)

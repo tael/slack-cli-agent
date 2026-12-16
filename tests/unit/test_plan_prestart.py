@@ -220,6 +220,9 @@ class _Engine:
     def environment_policy(self) -> ClaudeEnvironmentPolicy:
         return ClaudeEnvironmentPolicy("bot", None)
 
+    def configured_binary(self) -> Path:
+        return self.spec.binary
+
 
 class _Host(PlanStageMixin):
     def __init__(self, *, on: bool = True, engine: str = "claude") -> None:
@@ -235,6 +238,23 @@ class _Host(PlanStageMixin):
     def _oneshot_claude(self, prompt: str, **kwargs: Any) -> Any:  # type: ignore[override]
         self.launched.append({"prompt": prompt, **kwargs})
         return self.runner
+
+
+class _FallbackLikeEngine:
+    """A fallback wrapper has no profile spec under its own engine name."""
+
+    @property
+    def spec(self) -> Any:
+        raise AssertionError("the wrapper spec must not be read")
+
+    def serving_name(self) -> str:
+        return "claude"
+
+    def environment_policy(self) -> ClaudeEnvironmentPolicy:
+        return ClaudeEnvironmentPolicy("bot", None)
+
+    def configured_binary(self) -> Path:
+        return Path("/opt/bin/claude")
 
 
 HEADER = "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]\n[10:00 사용자] 요청"
@@ -280,6 +300,18 @@ class TestStage:
         assert call["prompt"].endswith("[10:00 사용자] 요청") and "이 요청의 값" not in call["prompt"]
         assert call["model"] == "haiku" and call["executable"] == "/opt/bin/claude"
         assert call["env"]["BOT_PROFILE"] == "bot" and "PLAN_GATE" in call["env"]
+
+    def test_fallback_wrapper_uses_the_planned_engine_binary_without_reading_its_own_spec(
+        self, tmp_path: Path,
+    ) -> None:
+        host = _Host()
+        host._engine = _FallbackLikeEngine()  # type: ignore[assignment]
+        turn = _turn(tmp_path, dict(FLOW_ENV))
+
+        with host._plan_prestart_stage(turn):
+            pass
+
+        assert host.launched[0]["executable"] == "/opt/bin/claude"
 
     @pytest.mark.parametrize("interactive", [False, True])
     def test_the_start_does_not_depend_on_the_transport(self, tmp_path: Path, interactive: bool) -> None:
