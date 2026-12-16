@@ -51,6 +51,7 @@ from .base import (
     acts_for_owner,
     input_mark_for,
     json_object_line,
+    usage_limit_notice,
 )
 from .capability import (
     EngineCapabilities,
@@ -151,6 +152,10 @@ def _split_model_suffix(model: str) -> tuple[str, str | None]:
 #: The result event is indistinguishable from a finished one -- status=SUCCESS,
 #: exit 0.
 _TRUNCATION_MARK = "print timeout after"
+
+#: Line the CLI prints on stderr with a JSON error object after it.
+AGY_ERROR_PREFIX = "AGY_ERROR: "
+QUOTA_HINT = "quota reached"
 
 TRUNCATION_NOTICE = "\n\n(제한 시간에 걸려 답이 여기서 끊겼습니다. 이어서 들으시려면 다시 물어봐 주십시오.)"
 
@@ -287,11 +292,7 @@ class GeminiEngine(Engine):
     def parse(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
         payload = self._payload_from(stdout)
         if payload is None:
-            return EngineResponse.failure(
-                "Gemini 응답 형식을 읽지 못했습니다.", "bad_json",
-                detail=FailureDetail(exit_code=returncode, stdout_chars=len(stdout)),
-                raw={"stdout": stdout, "stderr": stderr, "returncode": returncode},
-            )
+            return self._unreadable_response(stdout, stderr, returncode)
 
         session_id = payload.get("conversation_id") or None
         elapsed, elapsed_source = self._elapsed_from_payload(payload)
@@ -301,6 +302,11 @@ class GeminiEngine(Engine):
         status = str(payload.get("status") or "")
 
         if status != "SUCCESS":
+            limit = self._usage_limit_in(payload, stderr)
+            if limit is not None:
+                return self._usage_limit_response(
+                    limit, session_id, elapsed, elapsed_source, turns, usage, raw, status,
+                )
             body = str(payload.get("error") or "").strip() or "Gemini 실행에 실패했습니다."
             return EngineResponse(
                 ok=False, body=body, session_id=session_id, model_actual=None,
@@ -375,7 +381,66 @@ class GeminiEngine(Engine):
         return 0.0, ElapsedSource.UNKNOWN
 
     def detect_usage_limit(self, response: EngineResponse) -> UsageLimit | None:
-        # No observed weekly/subscription limit concept for agy.
+        info = response.raw.get("usage_limit") if isinstance(response.raw, Mapping) else None
+        if not info:
+            return None
+        return UsageLimit(detail=info.get("detail", ""), source=info.get("source", "hint"))
+
+    def _unreadable_response(self, stdout: str, stderr: str, returncode: int) -> EngineResponse:
+        raw: dict[str, Any] = {"stdout": stdout, "stderr": stderr, "returncode": returncode}
+        limit = self._usage_limit_in({}, stderr)
+        if limit is not None:
+            raw["usage_limit"] = {"detail": limit.detail, "source": limit.source}
+            return EngineResponse(
+                ok=False, body=usage_limit_notice(limit.detail), session_id=None,
+                model_actual=None, elapsed=0.0, turns=None, usage=None, raw=raw,
+                failure_reason="usage_limit",
+                failure_detail=FailureDetail(exit_code=returncode, stdout_chars=len(stdout)),
+                user_facing=True,
+            )
+        return EngineResponse.failure(
+            "Gemini 응답 형식을 읽지 못했습니다.", "bad_json",
+            detail=FailureDetail(exit_code=returncode, stdout_chars=len(stdout)), raw=raw,
+        )
+
+    @staticmethod
+    def _usage_limit_response(
+        limit: UsageLimit, session_id: str | None, elapsed: float, elapsed_source: ElapsedSource,
+        turns: Any, usage: Usage | None, raw: dict[str, Any], status: str,
+    ) -> EngineResponse:
+        raw["usage_limit"] = {"detail": limit.detail, "source": limit.source}
+        return EngineResponse(
+            ok=False, body=usage_limit_notice(limit.detail), session_id=session_id,
+            model_actual=None, elapsed=elapsed, turns=turns, usage=usage, raw=raw,
+            failure_reason="usage_limit", failure_detail=FailureDetail(code=status),
+            elapsed_source=elapsed_source, user_facing=True,
+        )
+
+    @staticmethod
+    def _agy_error(stderr: str) -> Mapping[str, Any] | None:
+        for line in stderr.splitlines():
+            if line.startswith(AGY_ERROR_PREFIX):
+                found = json_object_line(line[len(AGY_ERROR_PREFIX):])
+                if found is not None:
+                    return found
+        return None
+
+    @classmethod
+    def _usage_limit_in(cls, payload: Mapping[str, Any], stderr: str) -> UsageLimit | None:
+        """The quota wall a failed run reports, from the structured line first.
+
+        The AGY_ERROR line carries the HTTP status; the result event's error
+        sentence is only a hint, read when that line is absent. A line that is
+        present and says anything but 429 settles it as not a limit.
+        """
+        error = str(payload.get("error") or "").strip()
+        agy = cls._agy_error(stderr)
+        if agy is not None:
+            if agy.get("error_code") == 429 or agy.get("status") == "RESOURCE_EXHAUSTED":
+                return UsageLimit(error or str(agy.get("short_error") or ""), "status_code")
+            return None
+        if QUOTA_HINT in error.lower():
+            return UsageLimit(error, "hint")
         return None
 
     @staticmethod

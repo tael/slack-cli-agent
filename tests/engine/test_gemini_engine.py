@@ -236,16 +236,111 @@ class TestParse:
         assert resp.usage.cache_read_tokens == 9
 
 
+QUOTA_FIXTURE = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "gemini_quota_exhausted.json").read_text(
+        encoding="utf-8"
+    )
+)
+QUOTA_SENTENCE = "Individual quota reached."
+
+
+def _result_stdout(**payload: Any) -> str:
+    base: dict[str, Any] = {
+        "conversation_id": "c", "status": "ERROR", "response": "", "error": "",
+        "duration_seconds": 0, "num_turns": 1,
+        "usage": {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0,
+                  "cache_read_tokens": 0, "total_tokens": 0},
+    }
+    base.update(payload)
+    return json.dumps({"event": "result", "result": base}, ensure_ascii=False)
+
+
+def _agy_error(**fields: Any) -> str:
+    body = {"short_error": "x", "status": "RESOURCE_EXHAUSTED", "error_code": 429}
+    body.update(fields)
+    return "AGY_ERROR: " + json.dumps(body) + "\n"
+
+
 class TestDetectUsageLimit:
-    def test_always_none(self, tmp_path: Path) -> None:
+    def test_recorded_quota_failure_is_a_usage_limit_by_status_code(self, tmp_path: Path) -> None:
         engine = _engine(tmp_path)
-        payload = {
-            "conversation_id": "c", "status": "SUCCESS", "response": "답",
-            "error": "", "duration_seconds": 0.1, "num_turns": 1,
-            "usage": {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0,
-                      "cache_read_tokens": 0, "total_tokens": 0},
-        }
-        resp = engine.parse(json.dumps(payload, ensure_ascii=False), "", 0)
+        resp = engine.parse(QUOTA_FIXTURE["stdout"], QUOTA_FIXTURE["stderr"], QUOTA_FIXTURE["returncode"])
+        limit = engine.detect_usage_limit(resp)
+        assert limit is not None
+        assert limit.source == "status_code"
+        assert limit.detail.startswith(QUOTA_SENTENCE)
+        assert not resp.ok
+        assert resp.failure_reason == "usage_limit"
+        assert resp.user_facing
+        assert limit.detail in resp.body
+
+    def test_phrase_without_agy_error_line_is_a_hint(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        stdout = _result_stdout(error="Individual quota reached. Resets in 1h.")
+        resp = engine.parse(stdout, "error: something\n", 1)
+        limit = engine.detect_usage_limit(resp)
+        assert limit is not None
+        assert limit.source == "hint"
+        assert resp.failure_reason == "usage_limit"
+
+    def test_hint_matches_case_insensitively(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        resp = engine.parse(_result_stdout(error="INDIVIDUAL QUOTA REACHED"), "", 1)
+        assert engine.detect_usage_limit(resp) is not None
+
+    def test_general_error_is_not_a_limit(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        resp = engine.parse(_result_stdout(error="model overloaded"), "error: model overloaded\n", 1)
+        assert engine.detect_usage_limit(resp) is None
+        assert resp.failure_reason == "is_error"
+        assert not resp.user_facing
+
+    def test_phrase_in_a_successful_answer_is_not_a_limit(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        stdout = _result_stdout(
+            status="SUCCESS", response="Individual quota reached 는 한도 문구입니다.",
+        )
+        resp = engine.parse(stdout, "", 0)
+        assert resp.ok
+        assert engine.detect_usage_limit(resp) is None
+
+    def test_other_http_status_is_not_a_limit_even_with_the_phrase(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        stderr = _agy_error(status="INTERNAL", error_code=500)
+        resp = engine.parse(_result_stdout(error=QUOTA_SENTENCE), stderr, 1)
+        assert engine.detect_usage_limit(resp) is None
+
+    def test_resource_exhausted_without_the_prefix_is_not_read(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        stderr = 'note: {"status":"RESOURCE_EXHAUSTED","error_code":429}\n'
+        resp = engine.parse(_result_stdout(error="model overloaded"), stderr, 1)
+        assert engine.detect_usage_limit(resp) is None
+
+    def test_status_alone_is_enough_without_the_code(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        stderr = 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}\n'
+        resp = engine.parse(_result_stdout(error="x"), stderr, 1)
+        assert engine.detect_usage_limit(resp) is not None
+
+    def test_detail_falls_back_to_short_error_when_the_event_has_no_error(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        stderr = _agy_error(short_error="RESOURCE_EXHAUSTED (code 429)")
+        resp = engine.parse(_result_stdout(error=""), stderr, 1)
+        limit = engine.detect_usage_limit(resp)
+        assert limit is not None
+        assert limit.detail == "RESOURCE_EXHAUSTED (code 429)"
+
+    def test_quota_line_on_stderr_alone_is_a_usage_limit(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        resp = engine.parse("", _agy_error(short_error="RESOURCE_EXHAUSTED (code 429)"), 3)
+        assert resp.failure_reason == "usage_limit"
+        assert resp.user_facing
+        assert engine.detect_usage_limit(resp) is not None
+
+    def test_unreadable_output_without_the_line_stays_bad_json(self, tmp_path: Path) -> None:
+        engine = _engine(tmp_path)
+        resp = engine.parse("", "boom\n", 1)
+        assert resp.failure_reason == "bad_json"
         assert engine.detect_usage_limit(resp) is None
 
 

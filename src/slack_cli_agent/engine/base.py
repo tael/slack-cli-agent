@@ -480,6 +480,11 @@ def json_object_line(line: str) -> Mapping[str, Any] | None:
     return event if isinstance(event, Mapping) else None
 
 
+def usage_limit_notice(detail: str) -> str:
+    notice = "구독 사용 한도에 걸려 지금은 답할 수 없어요."
+    return f"{notice}\n\n> {detail}" if detail else notice
+
+
 def normalize_effort(value: str, supported: Sequence[str]) -> str:
     """The effort this engine's CLI takes, from the one the caller asked for.
 

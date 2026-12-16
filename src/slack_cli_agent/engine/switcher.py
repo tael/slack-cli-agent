@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
+from .base import usage_limit_notice
 
 
 class EngineSwitcher:
@@ -125,10 +126,9 @@ class EngineSwitcher:
         """
         state = self.load()
         detail = (state.get("detail") or "").strip()
-        if state.get("reason") == self.AUTH_FAILURE:
-            body = "실행기 로그인이 풀려 지금은 답할 수 없어요."
-        else:
-            body = "구독 사용 한도에 걸려 지금은 답할 수 없어요."
+        if state.get("reason") != self.AUTH_FAILURE:
+            return usage_limit_notice(detail)
+        body = "실행기 로그인이 풀려 지금은 답할 수 없어요."
         if detail:
             body += f"\n\n> {detail}"
         return body

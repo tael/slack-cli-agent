@@ -64,6 +64,7 @@ from .base import (
     Usage,
     UsageLimit,
     acts_for_owner,
+    usage_limit_notice,
 )
 from .capability import (
     EngineCapabilities,
@@ -960,9 +961,7 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
 
     @staticmethod
     def _limit_body(limit: UsageLimit) -> str:
-        if limit.detail:
-            return f"구독 사용 한도에 걸려 지금은 답할 수 없어요.\n\n> {limit.detail}"
-        return "구독 사용 한도에 걸려 지금은 답할 수 없어요."
+        return usage_limit_notice(limit.detail)
 
     @staticmethod
     def _limit_from_text(stdout: str) -> UsageLimit | None:
