@@ -153,7 +153,7 @@ def test_outcome_fields_of_a_non_haiku_source_keep_both_latencies() -> None:
 
 
 class TestWorkerPipeline:
-    def _run(self, tmp_path: Path, *, haiku_posted: bool) -> Any:
+    def _run(self, tmp_path: Path, *, haiku_posted: bool, after_sec: float = 0.0) -> Any:
         from test_pipeline import build_pipeline, make_ctx, ok_response
 
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
@@ -166,7 +166,7 @@ class TestWorkerPipeline:
         pipeline._can_delegate = lambda _tools: True
         pipeline._plan_intake = True
         pipeline._intake_ack = True
-        pipeline._intake_ack_after_sec = 0.0
+        pipeline._intake_ack_after_sec = after_sec
         pipeline._intake_ack_poll_sec = 0.01
         pipeline._plan_file = lambda *_a: plan
         pipeline._ack_claims = claims
@@ -181,7 +181,7 @@ class TestWorkerPipeline:
         assert "ack_latency_sec" not in row and row["ack_user_latency_sec"] > 0
 
     def test_an_answer_that_beats_every_ack_closes_the_claim_against_a_late_haiku(self, tmp_path: Path) -> None:
-        deps = self._run(tmp_path, haiku_posted=False)
+        deps = self._run(tmp_path, haiku_posted=False, after_sec=60.0)
         assert [p["text"] for p in deps["publisher"].posted] == ["답변입니다"]
         assert deps["audit"].records[0]["ack_posted"] is False
         late = AckClaims(tmp_path / "claims").for_request("C1", "1700000001.000100")
