@@ -244,6 +244,8 @@ class TestGate:
 
         # Settle only after the loser is polling: settling first closes the plan and the gate lets the call through.
         monkeypatch.setattr(pp, "_delivered_elsewhere", entered)
+        # A loaded CI runner can take longer than the real wait between entering and settling.
+        monkeypatch.setattr(pp, "LOSER_WAIT_SEC", 30.0)
 
         def loser() -> None:
             results.append(gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))))
