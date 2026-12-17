@@ -185,3 +185,27 @@ def test_child_spans_never_outlast_the_turn_span_after_rounding() -> None:
     turn = build_turn_span(TRACE, START, stages)
     children = build_stage_spans(TRACE, START, stages)
     assert max(int(c["endTimeUnixNano"]) for c in children) <= int(turn["endTimeUnixNano"])
+
+
+def test_turn_end_matches_last_child_end_for_awkward_floats() -> None:
+    stages = {"a": 0.1, "b": 0.2, "c": 0.7000000001, "total_sec": 0.5}
+    turn = build_turn_span(TRACE, START, stages)
+    children = build_stage_spans(TRACE, START, stages)
+    assert int(turn["endTimeUnixNano"]) >= int(children[-1]["endTimeUnixNano"])
+
+
+def test_thread_start_failure_is_counted_as_dropped(monkeypatch) -> None:
+    import pytest
+
+    from slack_cli_agent.observability.langfuse_stage_spans import BoundedSpawner
+
+    def no_start(self) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", no_start)
+    spawner = BoundedSpawner(limit=1)
+    with pytest.raises(RuntimeError):
+        spawner(lambda: None)
+    assert spawner.dropped == 1
+    with pytest.raises(RuntimeError):
+        spawner(lambda: None)

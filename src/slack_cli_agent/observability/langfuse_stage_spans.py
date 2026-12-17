@@ -76,8 +76,10 @@ def build_turn_span(trace_id: str, start_epoch: float, stage_sec: Mapping[str, A
     Stages and the total are rounded separately upstream, so the stages can sum
     to more than the total; the turn span never ends before its last child.
     """
-    stages_total = sum(seconds for _, seconds in _stage_seconds(stage_sec))
-    end_epoch = start_epoch + max(float(stage_sec.get(TOTAL_KEY) or 0.0), stages_total)
+    last_child_end = start_epoch
+    for _, seconds in _stage_seconds(stage_sec):
+        last_child_end += seconds
+    end_epoch = max(start_epoch + float(stage_sec.get(TOTAL_KEY) or 0.0), last_child_end)
     return {
         "traceId": trace_id,
         "spanId": _span_id(trace_id, "turn"),
@@ -153,13 +155,16 @@ class BoundedSpawner:
         self._lock = threading.Lock()
         self.dropped = 0
 
+    def _count_drop(self) -> None:
+        with self._lock:
+            self.dropped += 1
+            dropped = self.dropped
+        if dropped & (dropped - 1) == 0:
+            log.warning("랭퓨즈 전송이 밀려 단계 span %d건을 버렸다", dropped)
+
     def __call__(self, fn: Callable[[], None]) -> None:
         if not self._slots.acquire(blocking=False):
-            with self._lock:
-                self.dropped += 1
-                dropped = self.dropped
-            if dropped & (dropped - 1) == 0:
-                log.warning("랭퓨즈 전송이 밀려 단계 span %d건을 버렸다", dropped)
+            self._count_drop()
             return
 
         def run() -> None:
@@ -172,6 +177,7 @@ class BoundedSpawner:
             threading.Thread(target=run, name="langfuse-stage-spans", daemon=True).start()
         except BaseException:
             self._slots.release()
+            self._count_drop()
             raise
 
 
