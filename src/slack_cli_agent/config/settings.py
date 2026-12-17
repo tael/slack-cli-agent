@@ -34,6 +34,9 @@ def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
     )
 
 
+DEFAULT_MAX_CONCURRENT = 10
+
+
 @dataclass(frozen=True)
 class RuntimeSettings:
     request_timeout_sec: float = 900
@@ -41,7 +44,7 @@ class RuntimeSettings:
     review_slow_report_sec: float = 800
     # Catches wall-clock vs. monotonic clock drift.
     sleep_gap_suspect_sec: float = 30
-    max_concurrent: int = 10
+    max_concurrent: int = DEFAULT_MAX_CONCURRENT
 
     slack_chunk: int = 3500
     markdown_block_limit: int = 12000

@@ -80,7 +80,8 @@ echo "== 4. 아이콘"
 
 echo "== 5. 상태 디렉터리"
 D="$HOME/.$NAME"
-mkdir -p "$D/persona/knowledge" "$D/prompts" "$D/logs" "/Users/Shared/$NAME-work"
+WORK_ROOT=$(PYTHONPATH="$REPO/src" python3 -c 'import sys; from slack_cli_agent.config.profile import default_work_root; print(default_work_root(sys.argv[1]))' "$NAME")
+mkdir -p "$D/persona/knowledge" "$D/prompts" "$D/logs" "$WORK_ROOT"
 case "$ENGINE" in
   gemini) mkdir -p "$D/engine/gemini-home/.gemini/antigravity-cli"
           cp ~/.gemini/antigravity-cli/antigravity-oauth-token "$D/engine/gemini-home/.gemini/antigravity-cli/" 2>/dev/null || true
@@ -152,10 +153,10 @@ data = {
   "name": name, "display_name": display,
   "primary_engine": {"type": engine, "binary": binary, "model": model,
                      "model_owner": model, **engine_home},
-  "state_dir": f"~/.{name}", "work_root": f"/Users/Shared/{name}-work",
+  "state_dir": f"~/.{name}",
   "launch_label": f"local.{name}", "owner_user_id": owner,
   "troubleshoot_channel": channel, "plugins": [],
-  "settings": {"request_timeout_sec": 900, "max_concurrent": 4,
+  "settings": {"request_timeout_sec": 900,
                "base_tools": ["Read", "Grep", "Glob"],
                "owner_tools": ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "WebSearch"]},
   # The server reads tokens from the credentials file; only its path goes in the profile.

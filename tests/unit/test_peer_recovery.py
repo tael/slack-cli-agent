@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
-from slack_cli_agent.config.profile import PeerProfile, Profile
+from slack_cli_agent.config.profile import PeerProfile, Profile, default_work_root
 from slack_cli_agent.plugin.peer import PeerRecoverySection
 from slack_cli_agent.prompt.sections import CompositionContext
 
@@ -21,7 +21,7 @@ def _peer() -> PeerProfile:
         name="mametchi",
         display_name="마메치",
         state_dir=Path("/home/op/.mametchi"),
-        work_root=Path("/home/op/.mametchi/work"),
+        work_root=default_work_root("mametchi"),
         launch_label="local.mametchi",
     )
 
@@ -63,7 +63,7 @@ def test_no_peer_block_means_none() -> None:
     assert Profile.from_dict(data).peer is None
 
 
-def test_peer_defaults_work_root_under_state_dir() -> None:
+def test_peer_defaults_work_root_to_the_shared_default() -> None:
     data = {
         "name": "guchipachi",
         "primary_engine": {"type": "codex", "binary": "codex", "model": "gpt-5"},
@@ -73,9 +73,9 @@ def test_peer_defaults_work_root_under_state_dir() -> None:
     }
     peer = Profile.from_dict(data).peer
     assert peer is not None
-    # display_name falls back to name; work_root falls back to <state_dir>/work
+    # display_name falls back to name; work_root falls back to the shared default
     assert peer.display_name == "mametchi"
-    assert peer.work_root == Path("/home/op/.mametchi/work")
+    assert peer.work_root == default_work_root("mametchi")
     assert peer.launch_label == "local.mametchi"
 
 

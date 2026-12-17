@@ -49,6 +49,16 @@ key turns its feature off while boot still succeeds."""
 _PROFILE_NAME_RE = re.compile(r"[\w.-]+", re.UNICODE)
 
 
+def default_work_root(name: str) -> Path:
+    """Where the engine runs, outside $HOME.
+
+    A work directory under $HOME pulls the user's global instructions into
+    every turn, so the boot gate refuses it. The default has to satisfy that
+    or a fresh install is blocked before its first request.
+    """
+    return Path("/Users/Shared") / f"{name}-work"
+
+
 def validate_profile_name(name: str) -> str:
     """Every entry point that turns a name into `<name>.json` goes through
     here — the CLI, and the web console which takes it straight from a URL."""
@@ -452,7 +462,7 @@ class PeerProfile:
             raise ConfigError("peer 블록에 state_dir 이 없다")
         state_dir = Path(str(raw_state)).expanduser()
         work_raw = data.get("work_root")
-        work_root = Path(str(work_raw)).expanduser() if work_raw else state_dir / "work"
+        work_root = Path(str(work_raw)).expanduser() if work_raw else default_work_root(name)
         return cls(
             name=name,
             display_name=str(data.get("display_name") or name),
@@ -710,7 +720,9 @@ class Profile:
             primary_engine=EngineSpec.from_dict(engine_block),
             fallback_engine=EngineSpec.from_dict(fallback) if fallback else None,
             state_dir=state_dir,
-            work_root=cls._under(data, "work_root", state_dir, "work"),
+            work_root=Path(str(data["work_root"])).expanduser()
+            if data.get("work_root")
+            else default_work_root(str(name)),
             data_dir=cls._under(data, "data_dir", state_dir, "data"),
             attach_dir=cls._under(data, "attach_dir", state_dir, "attachments"),
             launch_label=str(data.get("launch_label") or f"local.{name}"),

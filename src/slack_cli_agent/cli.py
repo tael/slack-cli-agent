@@ -25,7 +25,7 @@ from .canary_cli import CanaryCommand
 from .cli_base import CliCommand, ProfileAwareCommand, _search_dirs
 from .config.channel import ChannelRegistry
 from .config.paths import StatePaths, default_profile_write_dir
-from .config.profile import Profile, validate_profile_name
+from .config.profile import Profile, default_work_root, validate_profile_name
 from .core.errors import AgentError, ConfigError
 from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
@@ -315,16 +315,6 @@ class LinkButtonCommand(ProfileAwareCommand):
         ts = post_link_button(client, channel, args.thread, args.url, args.label)
         print(f"버튼 게시 : channel={channel} ts={ts}", file=stdout)
         return 0
-
-
-def default_work_root(name: str) -> Path:
-    """Where the engine runs, outside $HOME.
-
-    A work directory under $HOME pulls the user's global instructions into
-    every turn, so the boot gate refuses it. The default has to satisfy that
-    or a fresh install is blocked before its first request.
-    """
-    return Path("/Users/Shared") / f"{name}-work"
 
 
 def _profile_skeleton(name: str, state_dir: Path, work_root: Path) -> dict[str, Any]:

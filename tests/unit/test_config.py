@@ -15,7 +15,7 @@ from slack_cli_agent.config.channel import (
     ChannelRegistry,
 )
 from slack_cli_agent.config.paths import StatePaths
-from slack_cli_agent.config.profile import EngineSpec, McpServerSpec, Profile
+from slack_cli_agent.config.profile import EngineSpec, McpServerSpec, Profile, default_work_root
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.errors import ConfigError
 
@@ -80,7 +80,7 @@ class TestProfile:
 
     def test_derived_path_follows_state_directory(self, tmp_path: Path) -> None:
         profile = Profile.from_dict({**MINIMAL, "state_dir": str(tmp_path / "st")})
-        assert profile.work_root == tmp_path / "st" / "work"
+        assert profile.work_root == default_work_root("example")
         assert profile.data_dir == tmp_path / "st" / "data"
         assert profile.attach_dir == tmp_path / "st" / "attachments"
 
