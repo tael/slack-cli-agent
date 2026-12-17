@@ -231,15 +231,14 @@ class Worker:
         with self._lock:
             self._running[job.id] = job
             self._started_at[job.id] = time.time()
-        # The wait is over, so the queued mark gives way to the processing one.
-        # Leaving it on would put both marks on every request at once.
-        self._markers.clear_waiting(context.channel, context.ts)
-        self._markers.mark_processing(context.channel, context.ts)
-        # The eyes mark is the first reaction a request gets; stamp it so the handler
-        # can record the first-reaction latency. An already-set stamp from an earlier
-        # run is kept so requeue/recovery doesn't push it later.
-        if context.first_reaction_at is None:
-            context = context.with_first_reaction(self._now())
+        # A first-claim job that carries the ingress stamp already has eyes. Every other
+        # route (waiting, requeued, catch-up, auto-resume, watch) marks here, and an
+        # earlier stamp is kept so a requeue does not push the first reaction later.
+        if context.first_reaction_at is None or job.attempts > 1:
+            self._markers.clear_waiting(context.channel, context.ts)
+            self._markers.mark_processing(context.channel, context.ts)
+            if context.first_reaction_at is None:
+                context = context.with_first_reaction(self._now())
 
         stop_event = threading.Event()
         beat = threading.Thread(

@@ -135,6 +135,7 @@ class IngressService:
         self._sleep = sleep
         self._lock_budget = lock_budget
         self._clock = time.monotonic
+        self._wall_clock = time.time
         self._assistant = assistant
         self._is_shutting_down = is_shutting_down
         self._extra_handlers = tuple(extra_handlers)
@@ -271,8 +272,10 @@ class IngressService:
             self._access.register_owner_channel(ctx.channel, ctx.user, ctx.thread_ts)
 
             request = ctx
+            standby: bool | None = None
             try:
                 request = self._merge_attachments(ctx, event)
+                request, standby = self._decide_standby(request)
                 with self._budget():
                     queued = self._store(request)
             except Exception:
@@ -289,7 +292,7 @@ class IngressService:
             self._start_fast_ack(request)
             try:
                 with self._budget():
-                    self._mark_accepted(request)
+                    self._mark_accepted(request, standby)
             except Exception as exc:  # noqa: BLE001 - the request is already queued
                 # Reporting this as a failed intake would be wrong: the job is in the
                 # queue and the worker will run it. Only the reaction is missing.
@@ -375,15 +378,33 @@ class IngressService:
         if self._fast_ack is not None:
             self._fast_ack.start(ctx)
 
-    def _mark_accepted(self, ctx: RequestContext) -> None:
-        """One mark, not both: hourglass if it has to wait, eyes if not.
+    def _decide_standby(self, ctx: RequestContext) -> tuple[RequestContext, bool | None]:
+        """Whether the request has to wait, asked before it is stored.
 
         The queue serializes per thread_ts, so a request waits exactly when
-        another unfinished job already holds its thread. Asked after enqueue so
-        this request's own row is in the table and can be excluded by ts.
+        another unfinished job already holds its thread; its own row is not in
+        the table yet. A request that does not wait is stamped as already marked,
+        so the worker leaves its eyes alone. None means the lookup failed: no
+        stamp, and the worker marks it when it starts.
+        """
+        try:
+            with self._budget():
+                blocked = bool(self._queue.blocked_on_thread(ctx.thread_ts, ctx.ts))
+        except Exception as exc:  # noqa: BLE001 - the request is not stored yet, but a failed lookup is only a missing mark
+            log.warning("접수 표식을 달지 못했다 : %s:%s : %s", ctx.channel, ctx.ts, exc)
+            return ctx, None
+        if blocked:
+            return ctx, True
+        return ctx.with_first_reaction(self._wall_clock()), False
+
+    def _mark_accepted(self, ctx: RequestContext, standby: bool | None) -> None:
+        """One mark, not both: hourglass if it has to wait, eyes if not.
+
         Marking both made hourglass meaningless — every request carried it.
         """
-        if self._queue.blocked_on_thread(ctx.thread_ts, ctx.ts):
+        if standby is None:
+            return
+        if standby:
             self._reactions.mark_waiting(ctx.channel, ctx.ts)
         else:
             self._reactions.mark_processing(ctx.channel, ctx.ts)
