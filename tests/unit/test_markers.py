@@ -5,6 +5,7 @@ re-export the very same regex objects.
 from __future__ import annotations
 
 import ast
+import time
 from pathlib import Path
 
 import pytest
@@ -191,3 +192,40 @@ def test_search_tail_tag_fence_state_matches_prefix_rescan(text):
             break
         pos = tag_start + 1
     assert (m.span() if m else None) == (expected.span() if expected else None)
+
+
+def _spaced(shape: str, n: int) -> str:
+    return " " * n if shape == "blank" else " " * (n // 2) + "x" + " " * (n // 2)
+
+
+@pytest.mark.parametrize("shape", ["blank", "split"])
+def test_watch_re_whitespace_run_is_linear(shape):
+    from slack_cli_agent.guard.watch import WATCH_RE
+
+    for tail in ("]]\n끝]]", "]]"):
+        text = "본문\n[[WATCH:" + _spaced(shape, 4000) + tail
+        start = time.perf_counter()
+        WATCH_RE.search(text)
+        search_tail_tag(WATCH_RE, text)
+        assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize("shape", ["blank", "split"])
+def test_trailing_tag_patterns_whitespace_run_is_linear(shape):
+    from slack_cli_agent.core.markers import RECIPIENT_TAG, strip_control_tags
+
+    gap = _spaced(shape, 4000)
+    start = time.perf_counter()
+    RECIPIENT_TAG.search("본문\n[[RECIPIENT:OWNER]]" + gap)
+    search_tail_tag(RECIPIENT_TAG, "본문\n[[RECIPIENT:OWNER]]" + gap + "\n[[WATCH:" + gap + "]]")
+    strip_control_tags("본문\n[[WATCH:" + gap + "]]\n끝]]")
+    strip_control_tags("본문\n[[WATCH:" + gap + "]]" + gap)
+    assert time.perf_counter() - start < 2.0
+
+
+def test_watch_re_desc_is_captured_without_surrounding_whitespace():
+    from slack_cli_agent.guard.watch import WATCH_RE
+
+    m = search_tail_tag(WATCH_RE, "본문\n[[WATCH:  배포 확인  ]]")
+    assert m is not None
+    assert m.group("desc") == "배포 확인"

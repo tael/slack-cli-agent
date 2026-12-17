@@ -47,10 +47,13 @@ WATCH_MARK_EMOJI = "mag"
 # date and the watch isn't checked before it arrives. Without it a week-long
 # promise gets polled for nothing.
 # Marker lines after the description are captured in `trailing` and kept on
-# strip. Blank lines and `*` bold wrappers may sit between them.
+# strip. Blank lines and `*` bold wrappers may sit between them. The description
+# starts and ends on a non-space char and the leading run is possessive, so no two
+# whitespace quantifiers can split one run between them.
 WATCH_RE = re.compile(
     rf"\n{{0,2}}(?P<lead>{BLOCK_LEAD})?"
-    r"\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\]"
+    r"\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*+"
+    r"(?P<desc>(?!\]\])\S(?:(?:(?!\]\]).)*?(?<=\S))?)\s*\]\]"
     r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
     rf"(?P<trailing>{TAIL_TAGS})\s*\Z",
     re.DOTALL,
