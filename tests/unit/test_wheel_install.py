@@ -78,7 +78,7 @@ def test_a_copy_of_the_package_without_git_reports_its_stamp_and_code_root(tmp_p
     script = (
         "from slack_cli_agent.core.wiring.review import CODE_ROOT\n"
         "from slack_cli_agent.core.source_state import installed_commit\n"
-        "from slack_cli_agent.cli import _installed_head\n"
+        "from slack_cli_agent.supervise_cli import _installed_head\n"
         "print(installed_commit()); print(CODE_ROOT); print(_installed_head())\n"
     )
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(site), "HOME": str(tmp_path)}

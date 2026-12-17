@@ -1,5 +1,4 @@
 {
-  "src/slack_cli_agent/cli.py": 1261,
   "src/slack_cli_agent/core/application.py": 2273,
   "src/slack_cli_agent/core/pipeline.py": 2085,
   "src/slack_cli_agent/engine/claude.py": 1060,

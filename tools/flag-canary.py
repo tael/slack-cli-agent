@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[dry-run] 실패하면 백업으로 원복하고 재기동한다")
         return EXIT_OK
 
-    from slack_cli_agent.cli import _kickstart, _pid_alive
+    from slack_cli_agent.supervise_cli import _kickstart, _pid_alive
 
     def restart() -> StepResult:
         return restart_services(Profile.load(a.bot, profile_dirs()), kickstart=_kickstart, alive=_pid_alive)

@@ -417,5 +417,38 @@ class TestPipeline:
         assert [c.interactive_session for c in deps["runner"].calls] == [True]
 
 
+class TestCallSiteFailures:
+    """An optional feature failing at any call site leaves the turn ok and names the error."""
+
+    @staticmethod
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("boom")
+
+    def test_a_failing_plan_means_no_resume_and_the_turn_stays_ok(self, tmp_path, database, monkeypatch) -> None:
+        pipeline, deps, _ = pipeline_with("on", [ok_response("절반 끝\n[[CONTINUE]]")], tmp_path, database)
+        monkeypatch.setattr(pipeline._auto_resume, "_judge", self._boom)
+        outcome = pipeline.handle(owner_ctx())
+        assert outcome.ok
+        assert len(deps["publisher"].posted) == 1 and queued_contexts(database) == []
+        assert deps["audit"].records[0]["auto_resume_error"] == "RuntimeError"
+
+    def test_a_failing_commit_after_the_post_keeps_the_turn_ok(self, tmp_path, database, monkeypatch) -> None:
+        pipeline, deps, audit = pipeline_with("on", [ok_response("절반 끝\n[[CONTINUE]]")], tmp_path, database)
+        monkeypatch.setattr(pipeline._auto_resume, "_act", self._boom)
+        outcome = pipeline.handle(owner_ctx())
+        assert outcome.ok and len(deps["publisher"].posted) == 1
+        assert [(r["decision"], r["error"]) for r in rows(audit)] == [("error", "RuntimeError")]
+
+    def test_a_failing_timeout_hook_keeps_the_failure_outcome_unchanged(
+        self, tmp_path, database, monkeypatch
+    ) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        pipeline, deps, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
+        monkeypatch.setattr(pipeline._auto_resume, "_judge", self._boom)
+        outcome = pipeline.handle(owner_ctx())
+        assert not outcome.ok and outcome.failure
+        assert deps["audit"].records[0]["auto_resume_error"] == "RuntimeError"
+
+
 def test_audit_log_double_is_unused_import_guard() -> None:
     assert FakeAuditLog is not None

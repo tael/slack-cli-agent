@@ -71,6 +71,7 @@ class ResumeTurn(Protocol):
     decision: Any
     request: Any
     principal: Any
+    auto_resume_audit: dict[str, Any]
 
 
 def is_synthetic_request(ctx: RequestContext) -> bool:
@@ -158,6 +159,15 @@ class AutoResume:
         return cls(mode=MODE_OFF, audit=None, queue=None, limits=ResumeLimits(), now=lambda: 0.0)
 
     def plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool) -> ResumePlan:
+        """The turn's resume plan; a failure leaves the turn with no resume."""
+        try:
+            return self._plan(turn, signal, closing)
+        except Exception as exc:  # an optional feature must not fail the turn
+            log.warning("자동 이어받기 실패", exc_info=True)
+            self._record_failure(turn, exc)
+            return ResumePlan()
+
+    def _plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool) -> ResumePlan:
         if self._mode == MODE_OFF:
             return ResumePlan()
         verdict = (
@@ -167,17 +177,41 @@ class AutoResume:
         notice = self._notice(verdict) if self._mode == MODE_ON and verdict else ""
 
         def commit(posted: bool, watching: bool) -> None:
-            if verdict is None:
-                verdict_now = self._shadow_verdict(turn, signal, closing, watching)
-            else:
-                verdict_now = verdict
-            if verdict_now is not None and posted:
-                self._act(turn, verdict_now)
+            # The answer is already up here, so a failure must not reach the turn.
+            try:
+                if verdict is None:
+                    verdict_now = self._shadow_verdict(turn, signal, closing, watching)
+                else:
+                    verdict_now = verdict
+                if verdict_now is not None and posted:
+                    self._act(turn, verdict_now)
+            except Exception as exc:
+                log.warning("자동 이어받기 실패", exc_info=True)
+                self._record_failure(turn, exc)
 
         return ResumePlan(notice, commit)
 
     def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
         """A turn that ended on its time limit after the retry; `post` puts a line in the thread."""
+        try:
+            self._on_timeout(turn, post)
+        except Exception as exc:  # an optional feature must not change how the turn ends
+            log.warning("자동 이어받기 실패", exc_info=True)
+            self._record_failure(turn, exc)
+
+    def _record_failure(self, turn: ResumeTurn, exc: Exception) -> None:
+        name = type(exc).__name__[:80]
+        # Commit runs after the request row is written, so the incident row carries the error too.
+        turn.auto_resume_audit = {"auto_resume_error": name}
+        try:
+            self._audit.record(
+                IncidentKind.AUTO_RESUME.value, channel=turn.ctx.channel, thread_ts=turn.ctx.thread_ts,
+                decision="error", error=name,
+            )
+        except Exception:
+            log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
+
+    def _on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
         if self._mode == MODE_OFF or turn.response.failure_reason != "timeout":
             return
         verdict = self._judge(turn, TRIGGER_TIMEOUT, asked=False, closing=False)

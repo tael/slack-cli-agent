@@ -281,7 +281,7 @@ def test_kickstart_exception_cleans_up_marker_and_reports_failure(tmp_path: Path
 def test_launchctl_kickstart_timeout_or_unexecutable_returns_false(monkeypatch) -> None:
     import subprocess
 
-    from slack_cli_agent import cli
+    from slack_cli_agent import supervise_cli
 
     def timeout(*args: object, **kwargs: object) -> object:
         raise subprocess.TimeoutExpired(cmd="launchctl", timeout=420)
@@ -290,15 +290,15 @@ def test_launchctl_kickstart_timeout_or_unexecutable_returns_false(monkeypatch) 
         raise FileNotFoundError("launchctl")
 
     monkeypatch.setattr(subprocess, "run", timeout)
-    assert cli._kickstart("local.t.worker") is False
+    assert supervise_cli._kickstart("local.t.worker") is False
     monkeypatch.setattr(subprocess, "run", absence)
-    assert cli._kickstart("local.t.worker") is False
+    assert supervise_cli._kickstart("local.t.worker") is False
 
 
 def test_kickstart_uses_launchctl_on_macos(monkeypatch) -> None:
     import subprocess
 
-    from slack_cli_agent import cli
+    from slack_cli_agent import supervise_cli
 
     seen: list[list[str]] = []
 
@@ -306,9 +306,9 @@ def test_kickstart_uses_launchctl_on_macos(monkeypatch) -> None:
         seen.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    monkeypatch.setattr(supervise_cli.sys, "platform", "darwin")
     monkeypatch.setattr(subprocess, "run", record)
-    assert cli._kickstart("local.t.worker") is True
+    assert supervise_cli._kickstart("local.t.worker") is True
     assert seen[0][:2] == ["launchctl", "kickstart"]
     assert seen[0][-1].endswith("/local.t.worker")
 
@@ -316,7 +316,7 @@ def test_kickstart_uses_launchctl_on_macos(monkeypatch) -> None:
 def test_kickstart_uses_systemctl_off_macos(monkeypatch) -> None:
     import subprocess
 
-    from slack_cli_agent import cli
+    from slack_cli_agent import supervise_cli
 
     seen: list[list[str]] = []
 
@@ -324,23 +324,23 @@ def test_kickstart_uses_systemctl_off_macos(monkeypatch) -> None:
         seen.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(supervise_cli.sys, "platform", "linux")
     monkeypatch.setattr(subprocess, "run", record)
-    assert cli._kickstart("local.t.worker") is True
+    assert supervise_cli._kickstart("local.t.worker") is True
     assert seen[0] == ["systemctl", "restart", "local.t.worker.service"]
 
 
 def test_kickstart_reports_failure_when_the_service_manager_is_absent(monkeypatch) -> None:
     import subprocess
 
-    from slack_cli_agent import cli
+    from slack_cli_agent import supervise_cli
 
     def absence(*args: object, **kwargs: object) -> object:
         raise FileNotFoundError("systemctl")
 
-    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(supervise_cli.sys, "platform", "linux")
     monkeypatch.setattr(subprocess, "run", absence)
-    assert cli._kickstart("local.t.worker") is False
+    assert supervise_cli._kickstart("local.t.worker") is False
 
 
 def test_even_if_the_revert_raises_an_exception_the_marker_is_cleaned_up_and_failure_reported(tmp_path: Path) -> None:
@@ -359,7 +359,7 @@ def test_even_if_the_revert_raises_an_exception_the_marker_is_cleaned_up_and_fai
 def test_returns_false_if_the_revert_command_hits_a_timeout_or_is_unrunnable(monkeypatch) -> None:
     import subprocess
 
-    from slack_cli_agent import cli
+    from slack_cli_agent import supervise_cli
 
     received: dict[str, object] = {}
 
@@ -371,10 +371,10 @@ def test_returns_false_if_the_revert_command_hits_a_timeout_or_is_unrunnable(mon
         raise FileNotFoundError("rollback.sh")
 
     monkeypatch.setattr(subprocess, "run", timeout)
-    assert cli._run_rollback(["rollback.sh"]) is False
+    assert supervise_cli._run_rollback(["rollback.sh"]) is False
     assert isinstance(received.get("timeout"), (int, float))
     monkeypatch.setattr(subprocess, "run", absence)
-    assert cli._run_rollback(["rollback.sh"]) is False
+    assert supervise_cli._run_rollback(["rollback.sh"]) is False
 
 
 HEAD_A = "a" * 40
