@@ -12,6 +12,10 @@ Behaviour
   or one directory directly under it. Relative operands are resolved after
   any ``cd`` on the line, and ``find <root> | xargs grep`` counts as a grep
   over that root.
+- A non-recursive grep whose path operand is a glob over the session-record
+  tree
+  (``grep -l x "$D"/*.jsonl``, ``cd "$D" && grep -l x *.jsonl``) and
+  ``find <root> -exec grep`` read the same files and are denied too.
 - A subdirectory (``<state>/logs``), a single file, quoted text and heredoc
   bodies written to a file pass.
 
@@ -20,6 +24,7 @@ Never fails the tool call on its own error.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import sys
@@ -51,6 +56,9 @@ VALUE_OPTIONS = frozenset({
 PATTERN_OPTIONS = frozenset({"-e", "-f", "--regexp", "--file"})
 #: A value that stays one plain word when expanded back into the command.
 PATH_VALUE = re.compile(r"^[A-Za-z0-9_./~+@%:,=-]+$")
+GLOB_CHARS = frozenset("*?[")
+#: Names a session-record glob has to match to reach the transcripts.
+TRANSCRIPT_NAMES = ("0716c6e8-6a8d-4d43-a78f-a0b881413405.jsonl", "agent-a5c849d7bc8270711.jsonl")
 SHELL_VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 REASON = (
@@ -84,6 +92,38 @@ def _is_wide(path: str | None, roots: set[str], projects: str) -> bool:
     if real in roots:
         return True
     return os.path.dirname(real) == projects and os.path.isdir(real)
+
+
+def glob_base(path: str) -> str | None:
+    """The directory above the first glob component of ``path``, or None
+    when ``path`` has no glob."""
+    parts = path.split("/")
+    for index, part in enumerate(parts):
+        if GLOB_CHARS & set(part):
+            return "/".join(parts[:index]) or "/"
+    return None
+
+
+def _wide_glob(path: str | None, projects: str) -> bool:
+    """A glob over the session-record tree; the state directory's top level
+    holds a few small files, so a glob there passes."""
+    base = glob_base(path) if path else None
+    if base is None or path is None:
+        return False
+    name = os.path.basename(path)
+    if not any(fnmatch.fnmatchcase(sample, name) for sample in TRANSCRIPT_NAMES):
+        return False
+    real = os.path.realpath(base)
+    return real == projects or os.path.dirname(real) == projects
+
+
+def _find_execs_grep(words: Sequence[str]) -> bool:
+    for index, word in enumerate(words[:-1]):
+        if word in ("-exec", "-execdir"):
+            target = os.path.basename(words[index + 1])
+            if target in GREPS or target in ALWAYS_RECURSIVE:
+                return True
+    return False
 
 
 def expand_vars(word: str, known: Mapping[str, str]) -> str:
@@ -215,17 +255,21 @@ def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -
             continue
         head = os.path.basename(words[0])
         if head in ("find", "gfind"):
-            found_wide = found_wide or any(
+            wide_find = any(
                 _is_wide(hookkit.resolve(r, segment.cwd), roots, projects) for r in _find_roots(words))
+            if wide_find and _find_execs_grep(words):
+                return True
+            found_wide = found_wide or wide_find
             continue
         if head not in GREPS and head not in ALWAYS_RECURSIVE:
             continue
         prefix = segment.words[: len(segment.words) - len(words)]
         if found_wide and any(os.path.basename(w) == "xargs" for w in prefix):
             return True
-        if not _recursive(words):
-            continue
-        if any(_is_wide(hookkit.resolve(p, segment.cwd), roots, projects) for p in search_paths(words)):
+        paths = [hookkit.resolve(p, segment.cwd) for p in search_paths(words)]
+        if any(_wide_glob(p, projects) for p in paths):
+            return True
+        if _recursive(words) and any(_is_wide(p, roots, projects) for p in paths):
             return True
     return False
 
