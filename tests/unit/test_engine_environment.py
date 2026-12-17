@@ -441,9 +441,18 @@ class TestNonInteractiveEnv:
         env = policy_cls(profile_name="봇A").build(source)
         assert {k: env[k] for k in _NON_INTERACTIVE} == _NON_INTERACTIVE
 
-    def test_claude_mcp_tool_upper_bound_default_is_300_seconds(self) -> None:
+    def test_claude_web_waits_default_to_10_seconds(self) -> None:
         env = ClaudeEnvironmentPolicy(profile_name="봇A").build({"PATH": "/bin"})
-        assert env["MCP_TOOL_TIMEOUT"] == "300000"
+        assert env["MCP_TOOL_TIMEOUT"] == "10000"
+        assert env["CLAUDE_CODE_WEBFETCH_DEADLINE_MS"] == "10000"
+        assert env["CLAUDE_CODE_WEBFETCH_SILENCE_MS"] == "10000"
+
+    def test_claude_webfetch_limits_use_parent_value_if_present(self) -> None:
+        env = ClaudeEnvironmentPolicy(profile_name="봇A").build(
+            {"PATH": "/bin", "CLAUDE_CODE_WEBFETCH_DEADLINE_MS": "20000",
+             "CLAUDE_CODE_WEBFETCH_SILENCE_MS": "5000"})
+        assert env["CLAUDE_CODE_WEBFETCH_DEADLINE_MS"] == "20000"
+        assert env["CLAUDE_CODE_WEBFETCH_SILENCE_MS"] == "5000"
 
     def test_claude_mcp_tool_upper_bound_uses_parent_value_if_present(self) -> None:
         env = ClaudeEnvironmentPolicy(profile_name="봇A").build(
