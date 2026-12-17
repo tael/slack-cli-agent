@@ -4,6 +4,8 @@
     tools/install-settings.py <bot-name> [--state-dir PATH] [--engine claude]
     tools/install-settings.py <bot-name> --check   # deny differences between template and installed file
     tools/install-settings.py <bot-name> --sync    # bring installed deny entries in line with the template
+    tools/install-settings.py <bot-name> --install-hook  # lay the Langfuse hook if the bot has none
+    tools/install-settings.py <bot-name> --sync-hook     # overwrite a differing installed hook (backup kept)
 
 settings files are operational artifacts and not in the repository. Without them the engine runs
 with an empty fragment and no permissions.deny applies. So the templates live with the installed
@@ -15,6 +17,7 @@ Existing files are never touched: updating the installed code must not overwrite
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 from pathlib import Path
@@ -23,6 +26,11 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[1]
 ASSET_DIR = REPO / "src" / "slack_cli_agent" / "assets" / "engine"
 PLACEHOLDER = "__STATE__"
+#: The Langfuse hook the bot code depends on (turn start time, trace id handoff). It is a copy of
+#: the langfuse-observability plugin hook plus operational edits, so it ships as a non-.py asset
+#: that lint and type checks skip, and lands in <state>/engine/hooks/ under its real name.
+HOOK_ASSET_NAME = "langfuse_hook.py.asset"
+HOOK_NAME = "langfuse_hook.py"
 
 sys.path.insert(0, str(REPO / "src"))
 
@@ -106,6 +114,55 @@ def install(
     return created, skipped
 
 
+def hook_paths(state_dir: Path, asset_dir: Path | None = None) -> tuple[Path, Path]:
+    """Bundled hook asset and where it lives in the state directory."""
+    asset = (asset_dir or ASSET_DIR) / "hooks" / HOOK_ASSET_NAME
+    return asset, state_dir / "engine" / "hooks" / HOOK_NAME
+
+
+def install_hook(state_dir: Path, asset_dir: Path | None = None) -> list[Path]:
+    """Lay the hook only where none exists; an installed file is left as it is."""
+    asset, target = hook_paths(state_dir, asset_dir)
+    if target.exists():
+        return []
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(asset.read_bytes())
+    return [target]
+
+
+def _line_difference(asset: Path, target: Path) -> str:
+    """Added and removed line counts of the installed file against the bundled one."""
+    old = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    new = asset.read_text(encoding="utf-8").splitlines()
+    added = removed = 0
+    for line in difflib.unified_diff(old, new, lineterm="", n=0):
+        if line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+    return f"설치본에 없는 줄 {added}, 설치본에만 있는 줄 {removed}"
+
+
+def check_hook(state_dir: Path, asset_dir: Path | None = None) -> list[str]:
+    """A bot without the hook is not reported; an installed hook that differs from the asset is."""
+    asset, target = hook_paths(state_dir, asset_dir)
+    if not target.exists() or target.read_bytes() == asset.read_bytes():
+        return []
+    return [f"{target} : 훅이 본보기와 다름 ({_line_difference(asset, target)})"]
+
+
+def sync_hook(state_dir: Path, asset_dir: Path | None = None) -> list[str]:
+    """Overwrite a differing installed hook with the asset after keeping a backup; sync() never does this."""
+    problems = check_hook(state_dir, asset_dir)
+    if not problems:
+        return []
+    asset, target = hook_paths(state_dir, asset_dir)
+    backup = target.with_name(target.name + ".bak-sync")
+    backup.write_bytes(target.read_bytes())
+    target.write_bytes(asset.read_bytes())
+    return [f"{target} : 훅을 본보기로 덮었다. 이전 파일은 {backup}"]
+
+
 #: deny entries removed from the template. install() skips installed files, so editing the
 #: template never reaches running bots, and an entry only in the installed file cannot be told
 #: apart from one the organization added. So removed entries are listed here and check() reports
@@ -173,6 +230,7 @@ def check(
         for entry, reason in retired_for(name, state_dir, home, retired).items():
             if entry in installed:
                 problems.append(f"{target} : 본보기에서 뺀 항목이 남음 {entry} ({reason})")
+    problems.extend(check_hook(state_dir, asset_dir))
     return problems
 
 
@@ -237,10 +295,26 @@ def main(argv: list[str] | None = None) -> int:
         "--sync", action="store_true",
         help="운영물의 deny 를 지금 본보기에 맞춘다. 뺀 항목을 지우고 빠진 항목을 더한다",
     )
+    parser.add_argument(
+        "--install-hook", action="store_true",
+        help="Langfuse 훅이 없는 봇에 훅을 깐다. 이미 있으면 건드리지 않는다",
+    )
+    parser.add_argument(
+        "--sync-hook", action="store_true",
+        help="운영 훅이 본보기와 다르면 백업을 남기고 본보기로 덮는다. --sync 는 훅을 건드리지 않는다",
+    )
     args = parser.parse_args(argv)
     state_dir = (
         Path(args.state_dir).expanduser() if args.state_dir else Path.home() / f".{args.name}"
     )
+    if args.install_hook or args.sync_hook:
+        lines = [f"깔았다 : {path}" for path in install_hook(state_dir)] if args.install_hook else []
+        lines += sync_hook(state_dir) if args.sync_hook else []
+        for line in lines:
+            print(line)
+        if not lines:
+            print(f"고칠 것 없음 : {state_dir / 'engine' / 'hooks'}")
+        return 0
     if args.sync:
         changes = sync(state_dir)
         for line in changes:

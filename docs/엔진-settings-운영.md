@@ -121,6 +121,20 @@ owner 와 trusted 파일이 같은 항목을 들고 있어 손으로 맞춰야 �
 `load_settings_file` 의 모양 검증을 통과하는지, 깐 뒤 합친 결과에 deny 가
 남는지, 훅이 둘로 늘지 않는지를 본다.
 
+## Langfuse 훅 본보기
+
+봇 코드가 기대하는 훅 동작(턴 시작을 `SCA_REQUEST_RECEIVED_AT` 로, trace id 를
+`SCA_LANGFUSE_TRACE_ID` 와 `bot_trace_claims` 로 받는 것)은 저장소의
+`src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset` 에 둔다.
+langfuse-observability 플러그인 1.2.2 복사본에 운영 추가분을 더한 파일이고,
+출처와 MIT 라이선스는 같은 폴더의 `langfuse_hook.NOTICE` 에 있다.
+`.py` 가 아닌 이유는 린트·타입 검사가 3800줄 복사본을 훑지 않게 하려는 것이다.
+
+- `install-settings.py <봇> --check` : 운영 `engine/hooks/langfuse_hook.py` 가 본보기와 바이트가 다르면 줄 차이를 보고한다. 훅이 없는 봇은 보고하지 않는다
+- `--install-hook` : 훅이 없을 때만 깐다
+- `--sync-hook` : 다르면 `.bak-sync` 백업을 남기고 덮는다. `--sync` 는 훅을 건드리지 않는다
+- `langfuse-hook.sh` 래퍼는 봇마다 경로가 달라 본보기에 넣지 않았다
+
 ## 본보기가 막는 것
 
 공통 파일은 읽기만 막는다 — `~/.ssh`, `~/.aws`, `~/.config` 의 gcloud·gh·op,
