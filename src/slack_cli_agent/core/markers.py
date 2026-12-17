@@ -106,7 +106,7 @@ class Recipient:
 # a plain end-of-string anchor then misses the tag entirely. The trailing group swallows
 # those later control-tag lines so they're handed back untouched for the other regexes.
 RECIPIENT_TAG = re.compile(
-    r"[\s*]*\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\][ \t*]*"
+    r"\s*(?P<lead>(?<![^\n])\*+)?\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\](?(lead)[ \t*]*|[ \t]*)"
     r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)*)\s*\Z"
 )
 
@@ -124,7 +124,7 @@ def take_recipient_tag(text: str) -> tuple[str, Recipient | None]:
     m = RECIPIENT_TAG.search(text)
     if not m:
         return text, None
-    kind_raw, bot_id = m.group(1), m.group(2)
+    kind_raw, bot_id = m.group(2), m.group(3)
     trailing = (m.group("trailing") or "").strip("\n")
     head = text[: m.start()].rstrip()
     clean = f"{head}\n{trailing}" if trailing else head

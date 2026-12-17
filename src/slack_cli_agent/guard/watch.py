@@ -39,7 +39,8 @@ WATCH_MARK_EMOJI = "mag"
 # Marker lines after the description are captured in `trailing` and kept on
 # strip. Blank lines and `*` bold wrappers may sit between them.
 WATCH_RE = re.compile(
-    r"\n{0,2}[ \t*]*\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\][ \t*]*"
+    r"\n{0,2}(?P<lead>(?<![^\n])[ \t*]+)?\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\]"
+    r"(?(lead)[ \t*]*|[ \t]*)"
     r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)*)\s*\Z",
     re.DOTALL,
 )

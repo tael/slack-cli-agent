@@ -449,7 +449,7 @@ class Recipient:
 
 
 RECIPIENT_TAG = re.compile(
-    r"[\s*]*\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\][ \t*]*"
+    r"\s*(?P<lead>(?<![^\n])\*+)?\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\](?(lead)[ \t*]*|[ \t]*)"
     r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)*)\s*\Z"
 )
 
@@ -465,7 +465,7 @@ def leading_recipient_bot(
     m = RECIPIENT_TAG.search(body or "")
     if not m:
         return ""
-    kind, bot_id = m.group(1), m.group(2)
+    kind, bot_id = m.group(2), m.group(3)
     if kind == "ASKER" and asker_id and is_bot(asker_id):
         return asker_id
     if kind.startswith("BOT:") and bot_id and is_bot(bot_id):
@@ -503,7 +503,7 @@ class RecipientResolver:
             if asker_id and self._is_bot(asker_id):
                 return body, Recipient("bot", asker_id)
             return body, None
-        kind, bot_id = m.group(1), m.group(2)
+        kind, bot_id = m.group(2), m.group(3)
         # Whatever followed the tag (another trailer, like [[NOWATCH]]) is
         # kept; only the RECIPIENT tag itself is removed.
         clean = (body or "")[: m.start()].rstrip() + (m.group("trailing") or "").rstrip()

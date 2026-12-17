@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from slack_cli_agent.core.markers import RECIPIENT_TAG as CORE_RECIPIENT_TAG
@@ -100,3 +102,27 @@ def test_unregistered_watch_is_not_published_as_text() -> None:
     cleaned, dropped = strip_control_tags(f"{BODY}\n\n[[WATCH: x 확인]]\n\n[[RECIPIENT:ASKER]]")
     assert "[[" not in cleaned
     assert dropped
+
+
+@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+def test_long_star_runs_do_not_blow_up(pattern) -> None:
+    started = time.perf_counter()
+    pattern.search("*" * 40000 + "[[RECIPIENT:ASKER" + "*" * 40000)
+    assert time.perf_counter() - started < 0.5
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["본문 설명 **[[WATCH: x]]**", "본문 설명 **[[RECIPIENT:ASKER]]**"],
+)
+def test_midline_bold_wrapper_is_not_swallowed_as_a_wrapped_tag(text: str) -> None:
+    for pattern in (WATCH_RE, CORE_RECIPIENT_TAG):
+        m = pattern.search(text)
+        assert m is None or m.group("lead") is None
+
+
+def test_long_blank_runs_do_not_blow_up_watch() -> None:
+    started = time.perf_counter()
+    WATCH_RE.search("\n \n" * 20000 + "[[WATCH: x")
+    figurative._TAIL_TAG_RE.search("\n \n" * 20000 + "x")
+    assert time.perf_counter() - started < 0.5
