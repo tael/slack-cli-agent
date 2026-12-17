@@ -52,11 +52,12 @@ RIPGREP_CONFIG_FILE = Path(__file__).resolve().parent.parent / "guard" / "ripgre
 #: guard/pretool/turn_budget.DEFAULT_WRAPUP_SEC; a test pins the two together.
 TURN_WRAPUP_SEC = 60
 
-#: Network waits in ms when the parent sets none. Every MCP server the
-#: profiles configure (arxiv, asta, github, slack_readonly) calls a web API,
-#: and a web call that has sent nothing for 10 seconds is not going to
-#: answer. WEBFETCH_DEADLINE caps a WebFetch end to end and WEBFETCH_SILENCE
-#: caps the wait for data.
+#: Network waits in ms when the parent sets none. The MCP servers the
+#: installed profiles configure (arxiv, asta, github, slack_readonly) are web
+#: API calls. A bot with a long-running MCP tool, such as snowflake queries,
+#: sets MCP_TOOL_TIMEOUT in its own environment; the parent value wins.
+#: WEBFETCH_DEADLINE caps a WebFetch end to end and WEBFETCH_SILENCE caps the
+#: wait for data.
 DEFAULT_MCP_TOOL_TIMEOUT_MS = "10000"
 DEFAULT_WEBFETCH_DEADLINE_MS = "10000"
 DEFAULT_WEBFETCH_SILENCE_MS = "10000"
