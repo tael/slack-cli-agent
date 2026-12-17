@@ -31,6 +31,7 @@ from ..reliability.watchjobs import ActiveWatchPort
 from ..slack.reactions import ReactionMarker
 from .auto_resume import reaction_ts
 from .slots import ConcurrencySlots, SlotToken, ThreadSlots
+from .wake import IdleWake
 
 _REAL_SLEEP = time.sleep
 
@@ -95,6 +96,7 @@ class Worker:
         # a signal landing inside that section would wait on its own thread's
         # lock until SIGKILL with a plain Lock.
         self._lock = threading.RLock()
+        self._wake: IdleWake | None = None
         self._running: dict[int, Job] = {}
         # Catch-up-representative key -> the requests it absorbed, so the same
         # reaction mark gets applied to them once the representative finishes.
@@ -113,6 +115,17 @@ class Worker:
         # Wall-clock start per running job: only a turn already running when
         # the marker was written can be the one that wrote it.
         self._started_at: dict[int, float] = {}
+
+    def listen_for_wake(self, wake: IdleWake) -> None:
+        """Idle waits end early when ingress notifies; the poll interval stays the fallback."""
+        self._wake = wake
+
+    def _idle(self) -> None:
+        interval = self._settings.queue_idle_sleep_sec
+        if self._wake is None:
+            self._sleep(interval)
+        else:
+            self._wake.wait(interval)
 
     def watch_restart_requests(
         self,
@@ -279,7 +292,7 @@ class Worker:
         if size == 1 and self._slots is None:
             while not should_stop():
                 if self.holding_claims() or not self.run_once():
-                    self._sleep(self._settings.queue_idle_sleep_sec)
+                    self._idle()
             return
 
         free = self._slots if self._slots is not None else ThreadSlots(size)
@@ -289,7 +302,7 @@ class Worker:
             # caller's flag is also what the tests step through. The wait is
             # bounded so a pool held by reviews still lets shutdown through.
             if self.holding_claims():
-                self._sleep(self._settings.queue_idle_sleep_sec)
+                self._idle()
                 continue
             token = free.acquire(timeout=self._settings.queue_idle_sleep_sec)
             if token is None:
@@ -298,12 +311,12 @@ class Worker:
             # just freed must not take new work past it.
             if self.holding_claims():
                 free.release(token)
-                self._sleep(self._settings.queue_idle_sleep_sec)
+                self._idle()
                 continue
             job, buried = self._queue.claim_next_representative(self._worker_id)
             if job is None:
                 free.release(token)
-                self._sleep(self._settings.queue_idle_sleep_sec)
+                self._idle()
                 continue
             self._bury_behind(job, buried)
             thread = threading.Thread(

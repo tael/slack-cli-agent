@@ -241,6 +241,11 @@ class StatePaths:
         renames it to once it has picked it up (reliability/restart.py)."""
         return (self.root / "apply-request", self.root / "apply-running")
 
+    @property
+    def worker_wake(self) -> Path:
+        """Unix socket ingress notifies and the worker waits on (core/wake.py)."""
+        return self.root / "worker.wake"
+
     def pid_file(self, role: str) -> Path:
         """PID of a running service process, one file per role.
 
