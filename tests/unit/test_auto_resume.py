@@ -65,8 +65,8 @@ def audit(database: Database, tmp_path: Path, clock: Clock) -> AuditLog:
 
 
 @pytest.fixture
-def jobs(database: Database) -> SqliteJobQueue:
-    return SqliteJobQueue(database)
+def jobs(database: Database, clock: Clock) -> SqliteJobQueue:
+    return SqliteJobQueue(database, now=clock)
 
 
 def make(audit: AuditLog, jobs: SqliteJobQueue, clock: Clock, mode: str = "on", **limits: Any) -> AutoResume:
@@ -352,6 +352,28 @@ class TestTimeout:
         assert len(queued_contexts(database)) == 1
         assert [r["decision"] for r in rows(audit)] == ["queued"]
         assert posted[0].endswith("남은 일은 자동으로 이어서 진행함 (1/2)")
+
+    def test_a_rerun_of_the_origin_recognizes_its_own_queued_resume_and_skips_the_retry(
+        self, audit, jobs, clock, database
+    ) -> None:
+        auto = make(audit, jobs, clock)
+        assert auto.reserve_timeout_resume(turn(response=self.timed_out(), started=NOW - 200)) is True
+        assert auto.reserve_timeout_resume(turn(response=self.timed_out(), started=NOW - 50)) is True
+        assert len(queued_contexts(database)) == 1
+        assert [r["decision"] for r in rows(audit)] == ["queued"]
+
+    def test_the_daily_cap_holds_inside_the_enqueue_even_when_the_audit_count_is_stale(
+        self, audit, jobs, clock, database
+    ) -> None:
+        other = RequestContext(
+            channel="C9", user="UOWN", ts="1700000009.000101", thread_ts="1700000009.000100", text="이어서",
+            extra={AUTO_RESUME_KEY: {"n": 1, "origin_ts": "1700000009.000100", "origin_start": 1.0}},
+        )
+        jobs.enqueue(other)
+        outcome = make(audit, jobs, clock, daily_cap=1).on_timeout(turn(response=self.timed_out()), lambda text: "1.1")
+        assert outcome.resumed is False
+        assert rows(audit)[-1]["skip_reason"] == "daily_cap"
+        assert len(queued_contexts(database)) == 1
 
     def test_a_reservation_of_an_earlier_attempt_is_not_taken_by_a_rerun(self, audit, jobs, clock, database) -> None:
         auto = make(audit, jobs, clock)

@@ -11,9 +11,11 @@ from uuid import uuid4
 from ..core.context import AUTO_RESUME_KEY, RequestContext
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
-from .ports import ChainTail, Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
+from .ports import ChainTail, DailyCapReachedError, Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
 
 log = logging.getLogger(__name__)
+
+DAY_SEC = 86400.0
 
 
 class SqliteJobQueue(SqliteRepository):
@@ -21,7 +23,10 @@ class SqliteJobQueue(SqliteRepository):
         super().__init__(db)
         self._now = now
 
-    def enqueue(self, ctx: RequestContext, max_attempts: int = 0, *, fence: JobFence | None = None) -> bool:
+    def enqueue(
+        self, ctx: RequestContext, max_attempts: int = 0, *,
+        fence: JobFence | None = None, daily_cap: int | None = None,
+    ) -> bool:
         """Enqueue a job, returning True if it was newly inserted.
 
         The (channel, message_ts) uniqueness is fine for queued/running/completed
@@ -33,6 +38,8 @@ class SqliteJobQueue(SqliteRepository):
         with self._transaction() as conn:
             if fence is not None and not self._holds(conn, fence):
                 raise LeaseLostError(f"점유를 잃은 작업 {fence.job_id}")
+            if daily_cap is not None and self._resumes_since(conn, self._now() - DAY_SEC) >= daily_cap:
+                raise DailyCapReachedError(f"하루 이어받기 상한 {daily_cap}")
             cursor = conn.execute(
                 """
                 INSERT OR IGNORE INTO jobs
@@ -46,6 +53,20 @@ class SqliteJobQueue(SqliteRepository):
             if cursor.rowcount > 0:
                 return True
             return self._reopen_failed(conn, ctx, max_attempts)
+
+    @staticmethod
+    def _resumes_since(conn: sqlite3.Connection, since: float) -> int:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM jobs WHERE created_at >= ? AND payload LIKE ?",
+            (since, f'%"{AUTO_RESUME_KEY}"%'),
+        ).fetchone()
+        return int(row[0])
+
+    def has_unfinished(self, channel: str, message_ts: str) -> bool:
+        return self._fetch_one(
+            "SELECT 1 FROM jobs WHERE channel = ? AND message_ts = ? AND status IN (?, ?)",
+            (channel, message_ts, JobStatus.QUEUED.value, JobStatus.RUNNING.value),
+        ) is not None
 
     @staticmethod
     def _holds(conn: sqlite3.Connection, fence: JobFence) -> bool:

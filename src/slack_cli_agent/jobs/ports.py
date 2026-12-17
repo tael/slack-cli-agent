@@ -41,6 +41,10 @@ class LeaseLostError(Exception):
     """The fenced claim no longer holds, so nothing was enqueued."""
 
 
+class DailyCapReachedError(Exception):
+    """The resume jobs created within a day already reach the cap, so nothing was enqueued."""
+
+
 @dataclass(frozen=True)
 class ChainTail:
     """The finished last step of an auto-resume chain, and whether it ended well."""
@@ -79,15 +83,23 @@ class StaleJobReclaimer(Protocol):
 
 @runtime_checkable
 class JobQueue(Protocol):
-    def enqueue(self, ctx: RequestContext, max_attempts: int = 0, *, fence: JobFence | None = None) -> bool:
+    def enqueue(
+        self, ctx: RequestContext, max_attempts: int = 0, *,
+        fence: JobFence | None = None, daily_cap: int | None = None,
+    ) -> bool:
         """True if newly inserted, False if this channel/message already has a job.
 
         A previously failed job for the same key is the exception: it gets
         reopened to queued and returns True, so a retried mention isn't
         silently dropped. `max_attempts`, when positive, caps how many failed
         attempts get reopened this way. With `fence`, raises LeaseLostError
-        instead of enqueuing when that claim no longer holds.
+        instead of enqueuing when that claim no longer holds. With `daily_cap`,
+        raises DailyCapReachedError when that many auto-resume jobs were already
+        created in the last day; the count and the insert share one transaction.
         """
+
+    def has_unfinished(self, channel: str, message_ts: str) -> bool:
+        """True if a queued or running job exists for this message."""
 
     def claim_next(self, worker_id: str) -> Job | None:
         """Claim the oldest queued job on a thread with no job running.
