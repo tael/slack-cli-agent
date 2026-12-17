@@ -55,6 +55,7 @@ from .markers import (
     take_recipient_tag,
 )
 from .mcp_routing import encode_servers, select_mcp_servers
+from .origin_probe import OriginProbeMixin
 from .pipeline_finish_review import FinishReviewStageMixin
 from .pipeline_ports import (
     FallbackPair,
@@ -165,7 +166,7 @@ def _watch_due_of(result: Any) -> str:
 
 
 
-class ReplyStageMixin(FinishReviewStageMixin):
+class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
     _audit: AuditPort
     _awaiting: AwaitingPort | None
     _channels: ChannelLookupPort
@@ -228,6 +229,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
         # re-run itself fails, the original body is posted and nothing is marked
         # consumed, since that message still hasn't been answered.
         body = response.body
+        self._start_origin_probe(ctx)
         if self._late_addendum is None:
             return body, None
         try:

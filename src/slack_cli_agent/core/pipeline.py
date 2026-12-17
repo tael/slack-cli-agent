@@ -1014,7 +1014,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # so a lookup hiccup never discards a good answer. The check sits here,
         # last, so no later rewrite step can re-widen the gap it closes.
         turn.stages.mark("post_prep")
-        origin_gone = self._origin_gone(ctx)
+        origin_gone = self._origin_gone_before_post(ctx)
         turn.stages.mark("origin_check")
         if origin_gone:
             self._audit.record(
