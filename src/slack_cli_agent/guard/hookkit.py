@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.core.markers import REWRITE_PROMPT_LEADS
+
 
 @dataclass(frozen=True)
 class GuardResult:
@@ -647,6 +649,29 @@ def rows_since_human_input(rows: Sequence[Mapping[str, object]]) -> list[Mapping
     start = 0
     for index, row in enumerate(rows):
         if is_human_input(row):
+            start = index
+    return list(rows[start:])
+
+
+def is_rewrite_prompt(row: Mapping[str, object]) -> bool:
+    """A human-input row that is the bot's own prompt to rewrite a reply of the
+    same request (late addendum, watch action), not a new request."""
+    if not is_human_input(row):
+        return False
+    content = message_content(row)
+    if isinstance(content, list):
+        content = next(
+            (b.get("text") for b in content if isinstance(b, Mapping) and b.get("type") == "text"), ""
+        )
+    return isinstance(content, str) and content.lstrip().startswith(REWRITE_PROMPT_LEADS)
+
+
+def rows_since_request(rows: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
+    """Rows from the last new request onward. Rewrite prompts of the same
+    request do not start a new one, so tool results before them stay."""
+    start = 0
+    for index, row in enumerate(rows):
+        if is_human_input(row) and not is_rewrite_prompt(row):
             start = index
     return list(rows[start:])
 
