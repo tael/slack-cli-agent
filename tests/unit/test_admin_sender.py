@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from slack_cli_agent import cli
+from slack_cli_agent import supervise_cli
 from slack_cli_agent.config.profile import Profile
 
 
@@ -48,22 +48,22 @@ def posted(monkeypatch: pytest.MonkeyPatch) -> _Sent:
                 raise RuntimeError("not_in_channel")
             sent.append(channel)
 
-    monkeypatch.setattr(cli, "web_client", _Client)
-    monkeypatch.setattr(cli, "resolver_for", lambda profile: _Resolver())
+    monkeypatch.setattr(supervise_cli, "web_client", _Client)
+    monkeypatch.setattr(supervise_cli, "resolver_for", lambda profile: _Resolver())
     return sent
 
 
 def test_sends_to_admin_channel(tmp_path: Path, posted: _Sent) -> None:
-    cli._admin_sender(_profile(tmp_path))("재기동 완료")
+    supervise_cli._admin_sender(_profile(tmp_path))("재기동 완료")
     assert posted == ["C_ADMIN"]
 
 
 def test_empty_admin_channel_falls_back_to_owner_dm(tmp_path: Path, posted: _Sent) -> None:
-    cli._admin_sender(_profile(tmp_path, troubleshoot_channel=""))("재기동 완료")
+    supervise_cli._admin_sender(_profile(tmp_path, troubleshoot_channel=""))("재기동 완료")
     assert posted == ["D_OWNER"]
 
 
 def test_admin_send_failure_falls_back_to_owner_dm(tmp_path: Path, posted: _Sent) -> None:
     posted.fail.add("C_ADMIN")
-    cli._admin_sender(_profile(tmp_path))("재기동 완료")
+    supervise_cli._admin_sender(_profile(tmp_path))("재기동 완료")
     assert posted == ["D_OWNER"]

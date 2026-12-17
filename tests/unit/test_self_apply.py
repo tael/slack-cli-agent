@@ -130,7 +130,7 @@ def test_marker_path_is_not_carried_in_non_owner_turn(tmp_path: Path) -> None:
 def test_the_check_command_splits_pass_by_exit_code_and_returns_output() -> None:
     import sys
 
-    from slack_cli_agent.cli import _run_check
+    from slack_cli_agent.supervise_cli import _run_check
 
     ok, out = _run_check([sys.executable, "-c", "print('1 failed'); raise SystemExit(1)"])
     assert ok is False and "1 failed" in out
