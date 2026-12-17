@@ -22,6 +22,7 @@ from ..storage.atomic_file import write_text_atomic
 from .base import Engine, EngineRequest, EngineResponse
 from .environment import STRICT_ACCOUNT_ENV
 from .runner import EngineRunner
+from .transcript import ClaudeTranscriptReader
 
 log = logging.getLogger(__name__)
 
@@ -127,16 +128,47 @@ class _RotatingRunner(EngineRunner):
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
+    def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:
+        """Starts the early process only when `run` would start on the account it starts on, with the same env."""
+        if engine is not self._primary:
+            self._inner.warm_up(engine, request, timeout_sec)
+            return
+        rotation = self._rotation
+        if rotation.candidates()[0] != rotation.current():
+            return
+        self._inner.warm_up(engine, self._strict(request), timeout_sec)
+
+    @staticmethod
+    def _strict(request: EngineRequest) -> EngineRequest:
+        return dataclasses.replace(
+            request, engine_env={**request.engine_env, STRICT_ACCOUNT_ENV: "1"},
+        )
+
+    def _retry_request(self, engine: Engine, request: EngineRequest) -> EngineRequest:
+        """The request for the next account: a session the limited attempt already opened is resumed.
+
+        The CLI opens the session transcript before the API call, so a limited
+        attempt leaves it behind and --session-id on the same id fails with
+        "already in use". Accounts share the bot's home, so the next account
+        reads that transcript.
+        """
+        if request.resume or not request.session_id:
+            return request
+        reader = ClaudeTranscriptReader(request.workdir, home=engine.spec.home_dir)
+        if not reader.transcript_path(request.session_id).exists():
+            return request
+        return dataclasses.replace(request, resume=True)
+
     def run(self, engine: Engine, request: EngineRequest,
             timeout_sec: float | None = None) -> EngineResponse:
         if engine is not self._primary:
             return self._inner.run(engine, request, timeout_sec)
-        strict = dataclasses.replace(
-            request, engine_env={**request.engine_env, STRICT_ACCOUNT_ENV: "1"},
-        )
+        strict = self._strict(request)
         rotation = self._rotation
         names = rotation.candidates()
         for index, name in enumerate(names):
+            if index:
+                strict = self._retry_request(engine, strict)
             rotation.use(name)
             response = self._inner.run(engine, strict, timeout_sec)
             if engine.detect_usage_limit(response) is None:

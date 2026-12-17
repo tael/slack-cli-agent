@@ -6,7 +6,15 @@ import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
-from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, pass_policy
+from test_engine import (
+    SETTINGS,
+    FakeCompleted,
+    RecordingEngine,
+    codex_profile,
+    named,
+    pass_policy,
+    profile_with,
+)
 
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude_accounts import (
@@ -17,6 +25,7 @@ from slack_cli_agent.engine.claude_accounts import (
 from slack_cli_agent.engine.environment import STRICT_ACCOUNT_ENV, ClaudeEnvironmentPolicy
 from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
 from slack_cli_agent.engine.switcher import EngineSwitcher
+from slack_cli_agent.engine.transcript import claude_project_slug
 
 
 class _LimitEngine(RecordingEngine):
@@ -203,3 +212,96 @@ def test_rotating_runner_is_off_without_accounts(tmp_path) -> None:
     runner = EngineRunner(SETTINGS, environment_policy=pass_policy())
     primary = named(RecordingEngine, "claude")(profile, SETTINGS)
     assert rotating_runner(runner, primary, profile) is runner
+
+
+class _SessionFlagEngine(_LimitEngine):
+    """Builds the session flag the real CLI gets, so a retry's flag can be checked."""
+
+    def build_command(self, request):
+        self.built.append(request)
+        flag = "--resume" if request.resume else "--session-id"
+        return ["fake-bin", flag, request.session_id, request.prompt]
+
+
+def _session_setup(tmp_path: Path, codes: list[int], *, creates_session: bool = True):
+    home = tmp_path / "home"
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    profile = profile_with(
+        {"type": "claude", "binary": "claude", "model": "m", "home_dir": str(home)},
+        tmp_path=tmp_path,
+    )
+    primary = named(_SessionFlagEngine, "claude")(profile, SETTINGS)
+    account_file = tmp_path / "account"
+    account_file.write_text("company\n")
+    flags: list[tuple[str, str]] = []
+    codes_iter = iter(codes)
+    projects = home / ".claude" / "projects" / claude_project_slug(workdir)
+
+    def run(cmd, cwd, timeout, env=None):
+        flag, session = cmd[1], cmd[2]
+        flags.append((flag, session))
+        transcript = projects / f"{session}.jsonl"
+        if flag == "--session-id" and transcript.exists():
+            return FakeCompleted(stdout="", stderr=f"Error: Session ID {session} is already in use.", returncode=1)
+        if creates_session:
+            projects.mkdir(parents=True, exist_ok=True)
+            transcript.write_text("{}\n")
+        return FakeCompleted(stdout="답", returncode=next(codes_iter))
+
+    runner = EngineRunner(SETTINGS, subprocess_runner=run, environment_policy=pass_policy())
+    rotation = ClaudeAccountRotation(
+        ("company", "personal"), account_file, tmp_path / "acct_state.json", clock=lambda: 1000.0,
+    )
+    return SimpleNamespace(
+        rotating=_RotatingRunner(runner, primary, rotation), primary=primary,
+        flags=flags, workdir=workdir,
+    )
+
+
+def _session_request(workdir: Path, *, resume: bool = False) -> EngineRequest:
+    return EngineRequest(
+        prompt="p", system_prompt="", session_id="22222222-2222-2222-2222-222222222222",
+        resume=resume, model="m", effort="", workdir=workdir,
+    )
+
+
+def test_retry_resumes_the_session_the_limited_attempt_created(tmp_path) -> None:
+    t = _session_setup(tmp_path, [9, 0])
+    response = t.rotating.run(t.primary, _session_request(t.workdir))
+    assert response.ok
+    assert t.flags == [
+        ("--session-id", "22222222-2222-2222-2222-222222222222"),
+        ("--resume", "22222222-2222-2222-2222-222222222222"),
+    ]
+
+
+def test_retry_reuses_the_session_id_when_the_limited_attempt_left_no_session(tmp_path) -> None:
+    t = _session_setup(tmp_path, [9, 0], creates_session=False)
+    response = t.rotating.run(t.primary, _session_request(t.workdir))
+    assert response.ok
+    assert [flag for flag, _ in t.flags] == ["--session-id", "--session-id"]
+
+
+def test_retry_of_a_resumed_turn_keeps_resuming(tmp_path) -> None:
+    t = _session_setup(tmp_path, [9, 0])
+    t.rotating.run(t.primary, _session_request(t.workdir, resume=True))
+    assert [flag for flag, _ in t.flags] == ["--resume", "--resume"]
+
+
+def test_warm_up_carries_the_strict_account_env_the_run_uses(tmp_path) -> None:
+    t = _session_setup(tmp_path, [0])
+    seen: list[EngineRequest] = []
+    t.rotating._inner.warm_up = lambda engine, request, timeout_sec=None: seen.append(request)  # type: ignore[method-assign]
+    t.rotating.warm_up(t.primary, _session_request(t.workdir))
+    assert seen[0].engine_env[STRICT_ACCOUNT_ENV] == "1"
+
+
+def test_warm_up_is_skipped_when_the_run_would_start_on_another_account(tmp_path) -> None:
+    t = _session_setup(tmp_path, [0])
+    t.rotating._rotation.use("personal")
+    t.rotating._rotation._clock = lambda: 5000.0
+    seen: list[EngineRequest] = []
+    t.rotating._inner.warm_up = lambda engine, request, timeout_sec=None: seen.append(request)  # type: ignore[method-assign]
+    t.rotating.warm_up(t.primary, _session_request(t.workdir))
+    assert seen == []
