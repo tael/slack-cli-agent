@@ -443,13 +443,12 @@ class SecureInput:
             log.info("값 보기 버튼 만료 : value=%s", action.get("value"))
             self._ephemeral(channel, user, "값 보기 요청이 만료됐음. 새로 요청 필요")
             return
-        value = read_from_keychain(target, self._prefix, account)
-        # The mark is written before views_open, so a second click cannot race past it.
+        # Claim before reading: a delete-after item is gone on the second click.
         if reveal_id and not self._reveals.claim(reveal_id):
-            value = ""
             log.info("값 보기 버튼 : 이미 열람됨 user=%s", user)
             self._ephemeral(channel, user, "이미 열람됨")
             return
+        value = read_from_keychain(target, self._prefix, account)
         try:
             self._client.views_open(
                 trigger_id=payload.get("trigger_id"),

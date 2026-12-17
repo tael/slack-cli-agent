@@ -311,6 +311,25 @@ def test_a_second_click_on_the_same_reveal_is_refused_without_the_value(monkeypa
     assert not client2.named("views_open")
 
 
+def test_a_second_click_after_delete_after_is_refused_without_reading_the_keychain(
+    monkeypatch, tmp_path
+) -> None:
+    store = {"login": SECRET}
+
+    def read(t, p, a):
+        if t not in store:
+            raise RuntimeError("키체인 항목에 값이 없다")
+        return store[t]
+
+    monkeypatch.setattr(si, "read_from_keychain", read)
+    service, client, _ = make_reveal(tmp_path)
+    service._delete = lambda t, p, a: store.pop(t)
+    service.handle(reveal_click(user=VIEWER, value=viewer_value(delete=1)))
+    service.handle(reveal_click(user=VIEWER, value=viewer_value(delete=1)))
+    assert len(client.named("views_open")) == 1
+    assert "이미 열람됨" in client.named("chat_postEphemeral")[-1]["text"]
+
+
 def test_the_used_mark_is_written_before_the_modal_opens(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
     service, client, _ = make_reveal(tmp_path)
