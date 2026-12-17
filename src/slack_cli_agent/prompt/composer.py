@@ -223,7 +223,7 @@ class SystemPromptComposer:
         session. Where they are deferred, the count in the note is fixed.
         """
         stable = replace(
-            ctx, prompt="", thread_ts="", asker_name="", asker_id="", unaddressed=False,
+            ctx, prompt="", thread_ts="", asker_name="", asker_id="", unaddressed=False, owner_top_level=False,
             watch_run_id="", turn_reads_only=False, turn_acting_tools=(),
             people=(), files=(), missed_files=0, request_excerpts="",
         )

@@ -13,6 +13,14 @@ from .sections import (
     WatchBackgroundSection,
 )
 
+OWNER_TOP_LEVEL_DUTY_NOTE = (
+    "이 채널에서 멘션 없는 최상위 글은 이 봇이 맡는다. "
+    "소유자의 최상위 글은 이 봇에게 한 말이다. 다른 봇이나 다른 세션의 일처럼 보여도 넘기지 않는다. "
+    "지시, 규칙, 불만이면 원인을 찾아 고치고 이 턴에 결과를 보고한다. "
+    "감사, 동의, 확인, 마무리, 짧은 인사도 [[침묵]] 사유가 아니다. 한 줄로 답한다. "
+    "정말로 답할 내용이 없을 때만 [[침묵]] 을 쓴다."
+)
+
 
 def channel_knowledge_text(ctx: CompositionContext) -> str:
     """The documents only this channel has (channel knowledge, its learned
@@ -52,6 +60,8 @@ def render_request_header(ctx: CompositionContext, moved: Sequence[str] = ()) ->
         if channel_text:
             parts.append(channel_text)
     parts.extend(moved)
+    if ctx.owner_top_level:
+        parts.append(OWNER_TOP_LEVEL_DUTY_NOTE)
     if not parts:
         return ""
     return "\n\n".join([REQUEST_HEADER_TITLE, *parts])

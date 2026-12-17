@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 from ..config.channel import ChannelConfig
 from ..observability.slow_report import SlowRequestMeta
 
 if TYPE_CHECKING:
+    from .context import RequestContext
     from .pipeline import _Turn
 
 
@@ -36,3 +38,21 @@ def slow_request_meta(turn: _Turn, config: ChannelConfig | None) -> SlowRequestM
         text=ctx.text,
         usage=response.usage,
     )
+
+
+def first_reaction_sec(ctx: RequestContext) -> float | None:
+    if ctx.first_reaction_at is None:
+        return None
+    try:
+        return ctx.first_reaction_at - float(ctx.ts)
+    except (TypeError, ValueError):
+        return None
+
+
+def queue_wait_sec(ctx: RequestContext) -> float | None:
+    if not ctx.requeued or ctx.queued_at is None:
+        return None
+    try:
+        return time.time() - ctx.queued_at
+    except TypeError:
+        return None

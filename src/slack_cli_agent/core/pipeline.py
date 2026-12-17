@@ -135,7 +135,7 @@ from .pipeline_reply import (
     should_rerun_mentioned_silence,
     should_rerun_owner_silence,
 )
-from .pipeline_slow import slow_request_meta
+from .pipeline_slow import first_reaction_sec, queue_wait_sec, slow_request_meta
 from .pipeline_warm import WarmStageMixin
 from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
@@ -1550,6 +1550,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             workers=self._worker_names() if delegation else (),
             plan_agent=delegation and self._plan_flow_on(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),
+            owner_top_level=self._owner_top_level(ctx, principal),
             request_header=request_header,
             session_header=session_header,
             request_excerpts=excerpts,
@@ -1657,8 +1658,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             effort=turn.effort,
             elapsed=turn.elapsed,
             ok=not failure,
-            first_reaction_sec=self._first_reaction_sec(ctx),
-            queue_wait_sec=self._queue_wait_sec(ctx),
+            first_reaction_sec=first_reaction_sec(ctx),
+            queue_wait_sec=queue_wait_sec(ctx),
             usage=response.usage.as_audit_dict() if response.usage is not None else None,
             user=ctx.user,
             turns=response.turns,
@@ -1747,24 +1748,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             )
         except Exception as exc:  # noqa: BLE001 — an audit-log failure must not mask the original processing failure
             log.warning("최소 감사 기록 실패 : %s", exc)
-
-    @staticmethod
-    def _first_reaction_sec(ctx: RequestContext) -> float | None:
-        if ctx.first_reaction_at is None:
-            return None
-        try:
-            return ctx.first_reaction_at - float(ctx.ts)
-        except (TypeError, ValueError):
-            return None
-
-    @staticmethod
-    def _queue_wait_sec(ctx: RequestContext) -> float | None:
-        if not ctx.requeued or ctx.queued_at is None:
-            return None
-        try:
-            return time.time() - ctx.queued_at
-        except TypeError:
-            return None
 
 
 @dataclass

@@ -124,13 +124,12 @@ def should_rerun_mentioned_silence(
     return is_silent(body or "") and not from_bot and not unaddressed and not direct_message
 
 
-def should_rerun_owner_silence(
-    body: str, *, owner: bool, from_bot: bool, ts: str, thread_ts: str, answer_top_level: bool,
-) -> bool:
-    return (
-        is_silent(body or "") and owner and not from_bot
-        and bool(ts) and ts == thread_ts and answer_top_level
-    )
+def owns_top_level(*, owner: bool, from_bot: bool, ts: str, thread_ts: str, answer_top_level: bool) -> bool:
+    return owner and not from_bot and bool(ts) and ts == thread_ts and answer_top_level
+
+
+def should_rerun_owner_silence(body: str, **duty: Any) -> bool:
+    return is_silent(body or "") and owns_top_level(**duty)
 
 
 def _per_call_context_tokens(response: EngineResponse) -> int:
@@ -311,6 +310,14 @@ class ReplyStageMixin(FinishReviewStageMixin):
         )
         return rerun if kept else response
 
+    def _owner_top_level(self, ctx: RequestContext, principal: Principal) -> bool:
+        config = self._channels.get(ctx.channel)
+        return owns_top_level(
+            owner=principal.trust is TrustLevel.OWNER and not principal.delegated,
+            from_bot=bool(ctx.from_bot), ts=ctx.ts, thread_ts=ctx.thread_ts,
+            answer_top_level=bool(config and config.answer_top_level),
+        )
+
     def _rerun_owner_top_level_silence(
         self,
         ctx: RequestContext,
@@ -319,13 +326,7 @@ class ReplyStageMixin(FinishReviewStageMixin):
         decision: SessionDecision,
         response: EngineResponse,
     ) -> EngineResponse:
-        config = self._channels.get(ctx.channel)
-        if not should_rerun_owner_silence(
-            response.body,
-            owner=principal.trust is TrustLevel.OWNER and not principal.delegated,
-            from_bot=bool(ctx.from_bot), ts=ctx.ts, thread_ts=ctx.thread_ts,
-            answer_top_level=bool(config and config.answer_top_level),
-        ):
+        if not is_silent(response.body or "") or not self._owner_top_level(ctx, principal):
             return response
         rerun = self._invoker.invoke(replace(
             request, prompt=OWNER_TOP_LEVEL_SILENCE_NOTE, resume=True,
