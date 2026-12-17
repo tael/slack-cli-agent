@@ -1,4 +1,4 @@
-"""How much of each file is comment. Advisory: the convention is in CLAUDE.md.
+"""How much of each file is comment. Advisory: the convention is in docs/coding-rules.md.
 
 No threshold and always leaves with 0. A count cannot tell a comment that carries an
 external constraint from one that restates the code, so a gate here would block the

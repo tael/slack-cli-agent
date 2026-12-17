@@ -1,4 +1,4 @@
-"""Guards against non-ASCII identifiers. The rule itself is in CLAUDE.md."""
+"""Guards against non-ASCII identifiers. The rule itself is in docs/coding-rules.md."""
 
 from __future__ import annotations
 

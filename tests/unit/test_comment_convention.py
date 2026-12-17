@@ -1,4 +1,4 @@
-"""Checks that the comment-convention checker catches violations. The convention itself is in CLAUDE.md."""
+"""Checks that the comment-convention checker catches violations. The convention itself is in docs/coding-rules.md."""
 
 from __future__ import annotations
 

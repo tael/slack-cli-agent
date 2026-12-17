@@ -1,7 +1,7 @@
 # 코드 리뷰 규칙
 
 `.github/workflows/claude-review.yml` 의 AI 리뷰가 이 문서를 기준으로 PR 을 본다.
-원본 규약은 저장소 `CLAUDE.md` 이고 이 문서는 리뷰가 볼 항목만 고정한다. 둘이 어긋나면 `CLAUDE.md` 가 맞다.
+원본 규약은 저장소 `docs/coding-rules.md` 이고 이 문서는 리뷰가 볼 항목만 고정한다. 둘이 어긋나면 `docs/coding-rules.md` 가 맞다.
 
 리뷰는 코멘트 전용이다. 필수 체크가 아니며 머지 조건이 아니다.
 
