@@ -22,6 +22,7 @@ from slack_cli_agent.core.markers import (
     TAG_LINE_LEAD,
     TAIL_TAGS,
     WATCH_ACTION_LEAD,
+    has_signal_line,
     search_tail_tag,
 )
 from slack_cli_agent.core.timezones import KST
@@ -282,7 +283,7 @@ class WatchPromiseGuard(OutputGuard):
 
         cut = promise_search(body or "")
         offer_continue = self._offer_continue and ctx.can_continue
-        if not cut or (offer_continue and CONTINUE_RE.search(body or "")):
+        if not cut or (offer_continue and has_signal_line(CONTINUE_RE, body or "")):
             return GuardResult(body=body, changed=False)
 
         if ctx.is_rewrite_retry:

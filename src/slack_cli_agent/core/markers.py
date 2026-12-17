@@ -41,11 +41,32 @@ ASK_TAG = "[[ASK]]"
 ASK_RE = re.compile(rf"^{TAG_LINE_LEAD}\[\[ASK\]\]{TAG_LINE_END}(?:\n|$)", re.MULTILINE)
 
 
+def _real_signal_matches(pattern: re.Pattern[str], text: str) -> list[re.Match[str]]:
+    """Whole-line signal matches that are not shown as examples (quote, code fence)."""
+    return [m for m in pattern.finditer(text) if not is_example_tag(text, text.index("[[", m.start()))]
+
+
+def has_signal_line(pattern: re.Pattern[str], text: str) -> bool:
+    """True when a whole-line signal tag is present outside quotes and code fences."""
+    return bool(text) and bool(_real_signal_matches(pattern, text))
+
+
+def _sub_signal_lines(pattern: re.Pattern[str], text: str) -> str:
+    """Removes only the real signal lines, leaving an example shown in a quote or fence intact."""
+    out: list[str] = []
+    last = 0
+    for m in _real_signal_matches(pattern, text):
+        out.append(text[last : m.start()])
+        last = m.end()
+    out.append(text[last:])
+    return "".join(out)
+
+
 def take_ask_tag(text: str) -> tuple[str, bool]:
     """Strips the `[[ASK]]` line and reports whether it was there."""
     if not text:
         return text, False
-    stripped = ASK_RE.sub("", text)
+    stripped = _sub_signal_lines(ASK_RE, text)
     return stripped.rstrip(), stripped != text
 
 
@@ -68,7 +89,7 @@ def take_nowatch_tag(text: str) -> tuple[str, bool]:
     """
     if not text:
         return text, False
-    stripped = NOWATCH_RE.sub("", text)
+    stripped = _sub_signal_lines(NOWATCH_RE, text)
     return stripped.rstrip(), stripped != text
 
 
@@ -82,7 +103,7 @@ def take_continue_tag(text: str) -> tuple[str, bool]:
     """Strips the `[[CONTINUE]]` line(s) and reports whether any was there."""
     if not text:
         return text, False
-    stripped = CONTINUE_RE.sub("", text)
+    stripped = _sub_signal_lines(CONTINUE_RE, text)
     return stripped.rstrip(), stripped != text
 
 
@@ -451,6 +472,7 @@ __all__ = [
     "RECIPIENT_TAG_ANY",
     "Recipient",
     "RecipientResolution",
+    "has_signal_line",
     "is_closing_reply",
     "missing_recipient_prompt",
     "pick_recipient_tag",
