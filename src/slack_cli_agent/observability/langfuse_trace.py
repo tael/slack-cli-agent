@@ -24,6 +24,10 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config.settings import RuntimeSettings
 
 log = logging.getLogger(__name__)
 
@@ -232,6 +236,14 @@ class LangfuseTraceReader:
         if trace is None:
             log.info("랭퓨즈에 이 세션 구간의 기록이 없다 %s", session_id[:8])
         return trace
+
+    @classmethod
+    def from_settings(cls, settings: RuntimeSettings) -> LangfuseTraceReader:
+        return cls(
+            enabled=settings.langfuse_trace_enabled,
+            command=settings.langfuse_query_command or DEFAULT_QUERY_COMMAND,
+            timeout_sec=settings.langfuse_query_timeout_sec,
+        )
 
     @staticmethod
     def _parse(stdout: str) -> LangfuseTrace | None:

@@ -470,3 +470,28 @@ class Test_pipeline_stage_sec:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
         assert "stage_sec" not in deps["audit"].records[-1]
+
+
+class Test_pipeline_stage_spans:
+    def test_posted_turn_hands_start_and_stages_to_the_publisher(self, tmp_path: Path) -> None:
+        calls: list[tuple[float, dict]] = []
+
+        class _Publisher:
+            def publish(self, start: float, stages: dict) -> None:
+                calls.append((start, dict(stages)))
+
+        reader = _FixedReader()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(session_id="sess-1")], tmp_path=tmp_path,
+            request_timing=RequestTimingCalculator(lambda engine: reader),
+        )
+        pipeline._stage_spans = _Publisher()
+        pipeline.handle(make_ctx())
+        assert len(calls) == 1
+        assert calls[0][1] == deps["audit"].records[-1]["stage_sec"]
+        assert calls[0][0] > 0
+
+    def test_no_publisher_is_the_default(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+        pipeline.handle(make_ctx())
+        assert deps["audit"].records

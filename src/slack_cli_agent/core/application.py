@@ -95,7 +95,8 @@ from ..observability.blocked_selfheal import (
 from ..observability.blocked_selfheal import BlockedToolSelfHeal, HealOutcome
 from ..observability.command_fail_notify import CommandFailNotifier
 from ..observability.guard_deny_notify import GuardDenyNotifier
-from ..observability.langfuse_trace import DEFAULT_QUERY_COMMAND, LangfuseTraceReader
+from ..observability.langfuse_stage_spans import StageSpanPublisher
+from ..observability.langfuse_trace import LangfuseTraceReader
 from ..observability.model_cost import record_engine_spend
 from ..observability.notices import NoticeCatalog
 from ..observability.progress import ProgressCoordinator
@@ -1046,6 +1047,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 # Resolved per request like the slow report: the engine that
                 # answered decides the transcript format.
                 request_timing=RequestTimingCalculator(self.transcript_reader),
+                stage_spans=StageSpanPublisher.from_settings(self._settings),
                 turn_tools=self._turn_tool_names,
                 call_names=self._profile.call_names,
                 other_bot_names=self._profile.other_bot_names,
@@ -1812,15 +1814,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             settings=settings or self._settings,
             troubleshoot_channel=self._profile.troubleshoot_channel,
             measured_calculator=StreamBreakdownCalculator(),
-            trace_reader=self._langfuse_trace_reader(),
-        )
-
-    def _langfuse_trace_reader(self) -> LangfuseTraceReader:
-        command = self._settings.langfuse_query_command or DEFAULT_QUERY_COMMAND
-        return LangfuseTraceReader(
-            enabled=self._settings.langfuse_trace_enabled,
-            command=command,
-            timeout_sec=self._settings.langfuse_query_timeout_sec,
+            trace_reader=LangfuseTraceReader.from_settings(self._settings),
         )
 
     def roster_builder(self) -> RosterBuilder:

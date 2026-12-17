@@ -56,6 +56,7 @@ from ..guard.watch import (
     watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
+from ..observability.langfuse_stage_spans import StageSpanPublisher
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTiming, RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
@@ -244,7 +245,6 @@ def _domain_applies(workdir: Path | None, home: Path) -> bool:
     return False
 
 
-
 def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
 
@@ -383,6 +383,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # Shows which step is running while the engine works. None means no
         # display at all; with one, each channel's `progress` setting decides.
         progress: ProgressCoordinator | None = None,
+        stage_spans: StageSpanPublisher | None = None,
         now: Callable[[], float] = time.time,
         monotonic: Callable[[], float] = time.monotonic,
         # Injected so a test can state the name instead of matching a uuid.
@@ -518,6 +519,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._response_archive = response_archive
         self._thread_ledger = thread_ledger
         self._progress = progress
+        self._stage_spans = stage_spans
         self._now = now
         self._monotonic = monotonic
         self._awaiting = awaiting
@@ -1603,6 +1605,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             extra["time_breakdown"] = turn.timing.as_audit_dict()
             extra.update(turn.timing.tool_audit_fields())
             extra["stage_sec"] = turn.stages.as_audit_dict()
+            if self._stage_spans is not None and posted:
+                self._stage_spans.publish(turn.start, extra["stage_sec"])
         if turn.context_reset and turn.context_reset_reason:
             extra["context_reset_reason"] = turn.context_reset_reason
         # Left out when unknown, the same way model_actual is, so a missing key
@@ -1761,10 +1765,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             return time.time() - ctx.queued_at
         except TypeError:
             return None
-
-
-
-
 
 
 @dataclass
