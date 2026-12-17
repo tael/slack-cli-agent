@@ -56,6 +56,13 @@ def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
     return None
 
 
+def _default_bash_ms(env: Mapping[str, str]) -> float:
+    try:
+        return float(env["BASH_DEFAULT_TIMEOUT_MS"])
+    except (KeyError, ValueError):
+        return DEFAULT_BASH_MS
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if call.tool_name != "Bash":
         return None
@@ -68,7 +75,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if remaining is None:
         return None
     wanted = tool_input.get("timeout")
-    wanted_ms = wanted if isinstance(wanted, (int, float)) else DEFAULT_BASH_MS
+    wanted_ms = wanted if isinstance(wanted, (int, float)) else _default_bash_ms(env)
     if wanted_ms / 1000 <= remaining:
         return None
     left = max(int(remaining), 0)

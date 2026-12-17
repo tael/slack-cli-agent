@@ -385,6 +385,7 @@ class TestTurnBudgetEnv:
         env = turn_budget_env(60.0, now_wall=0.0, now_monotonic=0.0)
         assert set(env) == {
             "TURN_DEADLINE", "TURN_DEADLINE_MONO", "TURN_WRAPUP_SEC", "BASH_MAX_TIMEOUT_MS",
+            "BASH_DEFAULT_TIMEOUT_MS",
         }
 
     def test_bash_upper_bound_is_restriction_minus_cleanup_margin_in_milliseconds(self) -> None:
@@ -396,6 +397,14 @@ class TestTurnBudgetEnv:
     def test_bash_upper_bound_does_not_drop_below_60_seconds_even_on_a_short_turn(self) -> None:
         env = turn_budget_env(30.0, now_wall=0.0, now_monotonic=0.0)
         assert env["BASH_MAX_TIMEOUT_MS"] == "60000"
+
+    def test_bash_default_timeout_is_ten_minutes_on_a_long_turn(self) -> None:
+        env = turn_budget_env(900.0, now_wall=0.0, now_monotonic=0.0)
+        assert env["BASH_DEFAULT_TIMEOUT_MS"] == "600000"
+
+    def test_bash_default_timeout_never_exceeds_the_bash_ceiling(self) -> None:
+        env = turn_budget_env(300.0, now_wall=0.0, now_monotonic=0.0)
+        assert env["BASH_DEFAULT_TIMEOUT_MS"] == env["BASH_MAX_TIMEOUT_MS"] == "240000"
 
     def test_the_cleanup_margin_equals_the_pretooluse_guard_default(self) -> None:
         from slack_cli_agent.guard.pretool.turn_budget import DEFAULT_WRAPUP_SEC
