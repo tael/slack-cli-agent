@@ -84,11 +84,20 @@ def test_a_repeated_instruction_is_skipped(sentence: str) -> None:
     assert parse_ack(sentence) == ("skip", "")
 
 
-def test_the_leaked_sentence_is_covered_by_both_rules() -> None:
-    assert echoes_instructions("요청을 이해한 내용을 해요체 한 문장으로 씁니다")
-    assert echoes_instructions("규칙에 따라 일정을 확인할게요")
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "해요체로 작성해 달라는 요청으로 이해했어요.",
+        "사용자 요청을 확인할게요.",
+        "회사 규칙에 따라 휴가 신청서를 정리해 달라는 요청으로 이해했어요.",
+        "시스템 프롬프트가 어떻게 구성됐는지 알려 달라는 요청으로 이해했어요.",
+        "한 문장으로 요약해 달라는 요청으로 이해했어요.",
+    ],
+)
+def test_a_single_shared_word_or_phrase_is_not_enough(sentence: str) -> None:
+    assert not echoes_instructions(sentence)
+
+
+def test_a_verbatim_prompt_line_is_flagged() -> None:
+    assert echoes_instructions("조회·작성·발송할 일이 없는 인사")
     assert SYSTEM_PROMPT
-
-
-def test_a_single_shared_phrase_is_not_enough() -> None:
-    assert not echoes_instructions("요청에 없는 일정을 확인할게요.")
