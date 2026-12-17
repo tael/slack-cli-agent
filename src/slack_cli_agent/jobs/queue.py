@@ -57,8 +57,8 @@ class SqliteJobQueue(SqliteRepository):
     @staticmethod
     def _resumes_since(conn: sqlite3.Connection, since: float) -> int:
         row = conn.execute(
-            "SELECT COUNT(*) FROM jobs WHERE created_at >= ? AND payload LIKE ?",
-            (since, f'%"{AUTO_RESUME_KEY}"%'),
+            "SELECT COUNT(*) FROM jobs WHERE created_at >= ? AND json_extract(payload, ?) IS NOT NULL",
+            (since, f"$.extra.{AUTO_RESUME_KEY}"),
         ).fetchone()
         return int(row[0])
 

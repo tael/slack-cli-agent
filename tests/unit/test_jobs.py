@@ -93,6 +93,10 @@ class TestEnqueueDailyCap:
             queue.enqueue(step(2), daily_cap=1)
         assert queue.enqueue(step(2), daily_cap=2) is True
 
+    def test_a_plain_request_that_mentions_the_key_does_not_use_the_cap(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(RequestContext(channel="C1", user="U1", ts="5.5", thread_ts="5.5", text='"auto_resume"'))
+        assert queue.enqueue(TestResumeChainTails.step(1), daily_cap=1) is True
+
     def test_has_unfinished_sees_only_queued_or_running(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1"))
         assert queue.has_unfinished("C1", "1.1") is True
