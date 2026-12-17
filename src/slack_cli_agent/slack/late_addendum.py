@@ -54,6 +54,13 @@ class ThreadConsumption:
         with self._lock:
             return self._consumed.get(thread_ts, 0.0)
 
+    def covers(self, thread_ts: str, ts: str | float | None) -> bool:
+        """Whether a reply in this thread already folded in the message at ts."""
+        try:
+            return bool(ts) and float(ts or 0) <= self.consumed_ts(thread_ts)
+        except (TypeError, ValueError):
+            return False
+
     def forget(self, thread_ts: str) -> None:
         """Clears the watermark for this thread, e.g. once no more requests will run against it."""
         with self._lock:

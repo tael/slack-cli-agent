@@ -663,6 +663,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
         _answer_posted.set(False)
+        if (skipped := self._skip_absorbed(ctx)) is not None:
+            return skipped
         turn = self._prepare(ctx)
         self._run_engine(turn)
         if not turn.response.ok:
@@ -674,10 +676,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             return self._finish_silent(turn, silent_reason(turn.response.body))
         draft = self._postprocess(turn)
         if draft is None:
-            # Neither the body nor a notice goes out: the body has no settled
-            # recipient, and a notice on a turn the model meant to keep quiet
-            # is noise of its own. The silent outcome still
-            # marks the request done, so catch-up doesn't re-run it.
+            # No settled recipient, and a notice on a turn meant to stay quiet is
+            # noise. The silent outcome still marks it done for catch-up.
             return self._finish_silent(turn)
         return self._publish(turn, draft)
 

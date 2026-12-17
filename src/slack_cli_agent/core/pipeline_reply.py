@@ -59,6 +59,7 @@ from .pipeline_finish_review import FinishReviewStageMixin
 from .pipeline_ports import (
     FallbackPair,
 )
+from .ports import HandleOutcome
 from .unposted_render import (
     NOTICE_UNPOSTED_RENDER,
     rendered_and_posted,
@@ -196,6 +197,22 @@ class ReplyStageMixin(FinishReviewStageMixin):
     _watch_eta_sec: float | None
     _watch_queue: WatchJobPort | None
     _watch_results: WatchResultReader
+
+    def _skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None:
+        """Done outcome for a queued message an earlier reply already folded in.
+
+        The pre-send recheck folds a message that landed mid-turn into the
+        reply it posts, yet that message is still queued as its own request.
+        Running it posts the same answer a second time.
+        """
+        if self._consumption is None or not self._consumption.covers(ctx.thread_ts, ctx.ts):
+            return None
+        log.info("앞 답에 이미 반영된 말이라 건너뛴다 : %s %s", ctx.channel, ctx.ts)
+        self._audit.record(
+            "late_addendum_absorbed_skip", channel=ctx.channel, thread_ts=ctx.thread_ts, message_ts=ctx.ts,
+        )
+        # Done, not silent: the message was answered, in the earlier reply.
+        return HandleOutcome(ok=True)
 
     def _absorb_late_addendum(
         self,
