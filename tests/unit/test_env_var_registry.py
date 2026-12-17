@@ -14,9 +14,17 @@ ROW = re.compile(r"^\| `(SCA_[A-Z0-9_]+)` \| (.+?) \| (.+) \|$")
 
 
 def _tracked_files() -> list[Path]:
-    out = subprocess.run(
-        ["git", "ls-files", *SCANNED_ROOTS], cwd=REPO, capture_output=True, text=True, check=True
-    ).stdout
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", *SCANNED_ROOTS], cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return [
+            path
+            for root in SCANNED_ROOTS
+            for path in sorted((REPO / root).rglob("*"))
+            if path.is_file() and "__pycache__" not in path.parts
+        ]
     return [REPO / line for line in out.splitlines() if line]
 
 
