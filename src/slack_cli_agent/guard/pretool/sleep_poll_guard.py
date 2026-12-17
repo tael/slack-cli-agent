@@ -80,7 +80,7 @@ LONG_SLEEP_REASON = (
     "기다리는 동안 요청 처리 시간이 그대로 늘고, Bash 2분 제한을 넘으면 그 시간만 버려진다. "
     "지금 상태를 한 번만 조회해 답에 쓰고, 턴을 끝내면서 답 마지막 줄에 "
     "[[WATCH: 무엇이 어떻게 되면 확인할지]] 를 써서 감시로 넘긴다. 날짜를 지정하려면 "
-    "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 이 턴에서 꼭 돌려야 하는 작업이면 run_in_background 로 띄운다."
+    "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
 
 CI_WATCH_REASON = (
