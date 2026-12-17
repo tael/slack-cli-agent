@@ -731,9 +731,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             else ""
         )
         fingerprint = session_fingerprint(fingerprint, turn_runs_interactive(self._engine, principal, ctx.channel))
-        decision = self._sessions.resolve(
-            key, engine=self._engine.name, tier=tier, fingerprint=fingerprint,
-        )
+        # Keyed by the answering engine, so a switch opens a session with the whole thread.
+        decision = self._sessions.resolve(key, self._engine.serving_name(), tier=tier, fingerprint=fingerprint)
 
         # Minted before the turn so the prompt can name the exact result file.
         # Leaving the name to the engine lets two watches share one file, and
@@ -885,7 +884,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
     def _retry_on_new_session(self, turn: _Turn) -> None:
         ctx = turn.ctx
         turn.decision = self._sessions.reset(
-            turn.key, engine=self._engine.name, tier=turn.tier, fingerprint=turn.fingerprint,
+            turn.key, engine=self._engine.serving_name(), tier=turn.tier, fingerprint=turn.fingerprint,
         )
         turn.context_reset = True
         turn.context_reset_reason = "retry"
@@ -947,7 +946,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # Only adopt the engine's session ID after success — resuming from a
         # failed run's session ID would break the next request too.
         if response.session_id and self._sessions.adopt_engine_session(
-            key, turn.decision.session_id, self._engine.name, response.session_id
+            key, turn.decision.session_id, response.engine or self._engine.serving_name(), response.session_id
         ):
             turn.decision = replace(turn.decision, session_id=response.session_id)
 
