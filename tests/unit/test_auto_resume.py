@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -136,7 +137,7 @@ class TestDecision:
     def test_owner_tag_queues_one_turn_after_the_post(self, audit, jobs, clock, database) -> None:
         plan = make(audit, jobs, clock).plan(turn(), TAG, closing=False)
         assert queued_contexts(database) == []
-        assert plan.with_notice("본문").endswith("남은 일은 자동으로 이어서 진행함 (1/2)")
+        assert plan.with_notice("본문").endswith("남은 작업을 자동으로 이어서 진행함 (1/2).")
         plan.commit(posted=True, watching=False)
 
         (queued,) = queued_contexts(database)
@@ -253,7 +254,8 @@ class TestDecision:
     def test_hitting_the_cap_tells_the_owner_how_to_go_on(self, audit, jobs, clock) -> None:
         last = turn(extra={AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}})
         plan = make(audit, jobs, clock).plan(last, TAG, closing=False)
-        assert "자동 이어받기 2회를 다 씀. 필요 시 봇을 멘션해 '계속'이라고 보내면 이어감." in plan.with_notice("본문")
+        notice = "자동 이어받기 2회를 모두 사용함. 봇을 멘션해 '계속'이라고 보내면 이어서 진행함."
+        assert notice in plan.with_notice("본문")
 
     def test_other_skips_add_no_notice(self, audit, jobs, clock) -> None:
         plan = make(audit, jobs, clock).plan(turn(trust=TrustLevel.GENERAL), TAG, closing=False)
@@ -311,7 +313,7 @@ class TestTimeout:
         t = turn(response=self.timed_out())
         make(audit, jobs, clock).on_timeout(t, posted.append)
         assert posted == [
-            "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 일은 자동으로 이어서 진행함 (1/2)"
+            "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 작업을 자동으로 이어서 진행함 (1/2)."
         ]
         (queued,) = queued_contexts(database)
         assert queued.text == TIMEOUT_TEXT
@@ -337,7 +339,7 @@ class TestTimeout:
         assert auto.on_timeout(t, posted.append).resumed is True
         assert len(queued_contexts(database)) == 1
         assert [r["decision"] for r in rows(audit)] == ["queued"]
-        assert posted[0].endswith("남은 일은 자동으로 이어서 진행함 (1/2)")
+        assert posted[0].endswith("남은 작업을 자동으로 이어서 진행함 (1/2).")
 
     def test_a_reservation_of_an_earlier_attempt_is_not_taken_by_a_rerun(self, audit, jobs, clock, database) -> None:
         auto = make(audit, jobs, clock)
@@ -374,7 +376,7 @@ class TestTimeout:
         step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}}
         posted: list[str] = []
         make(audit, jobs, clock).on_timeout(turn(response=self.timed_out(), extra=step), posted.append)
-        assert "자동 이어받기 2회를 다 씀" in posted[0]
+        assert "자동 이어받기 2회를 모두 사용함" in posted[0]
 
     def test_a_failing_audit_row_does_not_undo_a_queued_resume(self, audit, jobs, clock, database) -> None:
         def boom(*_args: Any, **_kwargs: Any) -> None:
@@ -448,7 +450,15 @@ class TestTimeout:
         posted: list[str] = []
         step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1700000001.000100", "origin_start": NOW - 100}}
         make(audit, jobs, clock).on_timeout(turn(response=self.timed_out(), extra=step), posted.append)
-        assert posted[0].endswith("봇을 멘션해 '계속'이라고 보내면 이어감.")
+        assert posted[0].endswith("봇을 멘션해 '계속'이라고 보내면 이어서 진행함.")
+
+    def test_the_chain_limit_notice_in_a_dm_does_not_ask_for_a_mention(self, audit, jobs, clock) -> None:
+        posted: list[str] = []
+        step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1700000001.000100", "origin_start": NOW - 100}}
+        t = turn(response=self.timed_out(), extra=step)
+        t.ctx = dataclasses.replace(t.ctx, is_direct_message=True)
+        make(audit, jobs, clock).on_timeout(t, posted.append)
+        assert posted[0].endswith("'계속'이라고 보내면 이어서 진행함.") and "멘션" not in posted[0]
 
     def test_other_failures_are_left_alone(self, audit, jobs, clock) -> None:
         posted: list[str] = []
@@ -500,7 +510,7 @@ class TestPipeline:
         assert (outcome.ok, outcome.resumed) == (True, True)
         (post,) = deps["publisher"].posted
         assert CONTINUE_TAG not in post["text"]
-        assert post["text"].count("자동으로 이어서 진행함 (1/2)") == 1
+        assert post["text"].count("자동으로 이어서 진행함 (1/2).") == 1
         assert len(queued_contexts(database)) == 1
         assert [r["decision"] for r in rows(audit)] == ["queued"]
 
@@ -544,7 +554,7 @@ class TestPipeline:
         pipeline, deps, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
         pipeline.handle(owner_ctx())
         assert [p["text"] for p in deps["publisher"].posted] == [
-            "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 일은 자동으로 이어서 진행함 (1/2)"
+            "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 작업을 자동으로 이어서 진행함 (1/2)."
         ]
         assert queued_contexts(database)[0].text == TIMEOUT_TEXT
 
@@ -563,6 +573,36 @@ class TestPipeline:
         pipeline._auto_resume._queue = FailingQueue()
         outcome = pipeline.handle(owner_ctx())
         assert outcome.ok and [p["text"] for p in deps["publisher"].posted] == ["재시도 답"]
+
+    def test_a_retry_that_times_out_again_answers_with_the_whole_wait(self, tmp_path, database) -> None:
+        first = fail_response("timeout", FailureDetail(timeout_sec=900))
+        second = fail_response("timeout", FailureDetail(timeout_sec=225))
+        pipeline, deps, _ = pipeline_with("off", [first, second], tmp_path, database)
+        pipeline.handle(owner_ctx())
+        (post,) = deps["publisher"].posted
+        assert post["text"].startswith("새 세션 재시도도 상한에 걸려 끊김 (합계 1125초: 첫 시도 900초, 재시도 225초).")
+
+    def test_a_failure_after_the_reservation_settles_the_origin_as_resumed(self, tmp_path, database) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        pipeline, _, audit = pipeline_with("on", [timeout], tmp_path, database)
+
+        def boom(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("review")
+
+        pipeline._finish_reviewed = boom  # type: ignore[method-assign]
+        outcome = pipeline.handle(owner_ctx())
+        assert (outcome.ok, outcome.resumed) == (False, True)
+        assert len(queued_contexts(database)) == 1 and [r["decision"] for r in rows(audit)] == ["queued"]
+        assert pipeline._auto_resume._reserved == {}
+
+    def test_a_failure_without_a_reservation_stays_a_plain_failure(self, tmp_path, database) -> None:
+        pipeline, _, _ = pipeline_with("on", [ok_response("끝")], tmp_path, database)
+
+        def boom(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("review")
+
+        pipeline._finish_reviewed = boom  # type: ignore[method-assign]
+        assert pipeline.handle(owner_ctx()).resumed is False
 
     def test_a_queued_reservation_skips_the_retry(self, tmp_path, database) -> None:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
@@ -600,7 +640,10 @@ class TestPipeline:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
         pipeline, deps, _ = pipeline_with("off", [timeout, timeout], tmp_path, database)
         pipeline.handle(owner_ctx())
-        assert [p["text"] for p in deps["publisher"].posted] == ["900초 상한에 걸려 끊김.\n" + PROGRESS_NONE]
+        assert [p["text"] for p in deps["publisher"].posted] == [
+            "새 세션 재시도도 상한에 걸려 끊김 (합계 1800초: 첫 시도 900초, 재시도 900초).\n"
+            "첫 시도 진행 내역은 확인되지 않음.\n" + PROGRESS_NONE
+        ]
         assert queued_contexts(database) == []
         assert [i["kind"] for i in deps["audit"].incidents] == []
 

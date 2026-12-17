@@ -22,7 +22,7 @@ from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from .markers import take_ask_tag, take_continue_tag
-from .timeout_answer import timeout_answer
+from .timeout_answer import FirstAttempt, timeout_answer
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +71,33 @@ class ResumeLimits:
     max_continuations: int = 2
     budget_sec: float = 5400
     daily_cap: int = 10
+
+
+NOTICE_QUEUED = "남은 작업을 자동으로 이어서 진행함 ({n}/{cap})."
+NOTICE_CHAIN_SPENT = "자동 이어받기 {cap}회를 모두 사용함. 봇을 멘션해 '계속'이라고 보내면 이어서 진행함."
+# A direct message needs no mention to reach the bot.
+NOTICE_CHAIN_SPENT_DM = "자동 이어받기 {cap}회를 모두 사용함. '계속'이라고 보내면 이어서 진행함."
+
+
+@dataclass(frozen=True)
+class EarlierAttempt:
+    """The attempt a new-session retry replaced: where its progress is written and how long it ran."""
+
+    engine: str
+    session_id: str
+    workdir: Any
+    seconds: int
+
+    @classmethod
+    def of(cls, turn: ResumeTurn) -> EarlierAttempt:
+        """The failed first attempt of `turn`, before a retry replaces its response."""
+        response = turn.response
+        limit = getattr(response.failure_detail, "timeout_sec", None)
+        seconds = limit if response.failure_reason == "timeout" and limit else round(response.elapsed or 0.0)
+        return cls(
+            engine=response.engine, session_id=response.session_id or turn.decision.session_id or "",
+            workdir=getattr(turn.request, "workdir", None), seconds=int(seconds),
+        )
 
 
 class ResumeTurn(Protocol):
@@ -176,6 +203,7 @@ class AutoResume:
         self._guard_log = guard_log
         self._progress = progress
         self._reserved: dict[tuple[str, str, float], _Verdict] = {}
+        self._first_attempts: dict[tuple[str, str, float], EarlierAttempt] = {}
 
     @classmethod
     def disabled(cls) -> AutoResume:
@@ -238,11 +266,35 @@ class AutoResume:
         try:
             answered = post(timeout_answer(
                 getattr(turn.response.failure_detail, "timeout_sec", None), self._turn_progress(turn),
-                self._notice(verdict) if announce and verdict is not None else "",
+                self._notice(verdict, direct=turn.ctx.is_direct_message) if announce and verdict is not None else "",
+                self._first_attempt(turn),
             )) is not None
         except Exception:
             log.warning("시간 상한 안내 게시 실패", exc_info=True)
         return TimeoutOutcome(queued, answered)
+
+    def note_first_attempt(self, turn: ResumeTurn) -> None:
+        """Keeps what the failed first attempt ran for, since the retry replaces the turn's response."""
+        # A retry that succeeds never reaches `on_timeout`, so old entries are dropped here.
+        stale = self._now() - DAY_SEC
+        self._first_attempts = {k: v for k, v in self._first_attempts.items() if k[2] >= stale}
+        try:
+            self._first_attempts[self._reservation_key(turn)] = EarlierAttempt.of(turn)
+        except Exception:
+            log.warning("첫 시도 기록 실패", exc_info=True)
+
+    def take_reservation(self, ctx: RequestContext) -> bool:
+        """Drops the reservations a turn made and says whether any was queued.
+
+        For a turn that failed after reserving but before `on_timeout` took the verdict: the
+        queued resume goes on, so the caller must settle the origin as resumed, not as failed.
+        """
+        for first in [k for k in self._first_attempts if k[:2] == (ctx.channel, ctx.ts)]:
+            del self._first_attempts[first]
+        keys = [key for key in self._reserved if key[:2] == (ctx.channel, ctx.ts)]
+        for key in keys:
+            del self._reserved[key]
+        return bool(keys)
 
     def reserve_timeout_resume(self, turn: ResumeTurn) -> bool:
         """Queues the resume of a timed-out turn at the moment its retry is decided.
@@ -283,6 +335,18 @@ class AutoResume:
             self._record_failure(turn, exc)
             return None
 
+    def _first_attempt(self, turn: ResumeTurn) -> FirstAttempt | None:
+        earlier = self._first_attempts.pop(self._reservation_key(turn), None)
+        if earlier is None:
+            return None
+        progress = None
+        if self._progress is not None and earlier.session_id:
+            try:
+                progress = self._progress(earlier.engine, earlier.session_id, earlier.workdir, turn.start)
+            except Exception:
+                log.warning("첫 시도의 진행 조회 실패", exc_info=True)
+        return FirstAttempt(earlier.seconds, progress)
+
     def _turn_progress(self, turn: ResumeTurn) -> TurnProgress | None:
         session = turn.response.session_id or turn.decision.session_id or ""
         if self._progress is None or not session:
@@ -307,12 +371,12 @@ class AutoResume:
         except Exception:
             log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
 
-    def _notice(self, verdict: _Verdict) -> str:
+    def _notice(self, verdict: _Verdict, *, direct: bool = False) -> str:
         cap = self._limits.max_continuations
         if not verdict.skip_reason:
-            return f"남은 일은 자동으로 이어서 진행함 ({verdict.n}/{cap})"
+            return NOTICE_QUEUED.format(n=verdict.n, cap=cap)
         if verdict.skip_reason == "chain_limit" and verdict.n > cap:
-            return f"자동 이어받기 {cap}회를 다 씀. 필요 시 봇을 멘션해 '계속'이라고 보내면 이어감."
+            return (NOTICE_CHAIN_SPENT_DM if direct else NOTICE_CHAIN_SPENT).format(cap=cap)
         return ""
 
     def _shadow_verdict(

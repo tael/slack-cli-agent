@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from slack_cli_agent.engine.transcript import ClaudeTranscriptReader
-from slack_cli_agent.engine.turn_progress import LAST_TEXT_MAX_CHARS, read_turn_progress
+from slack_cli_agent.engine.turn_progress import read_turn_progress
 
 START = 1_700_000_000.0
 
@@ -66,17 +66,10 @@ def test_a_subagent_line_is_not_the_turns_own_progress(tmp_path: Path) -> None:
     assert progress is not None and progress.last_text == "본 스레드"
 
 
-def test_a_long_last_text_is_cut(tmp_path: Path) -> None:
+def test_a_long_last_text_is_kept_whole_for_the_answer_to_clean_and_cut(tmp_path: Path) -> None:
     reader = reader_with(tmp_path, [line(1, "assistant", [text("가" * 2000)])])
     progress = read_turn_progress(reader, "s1", START)
-    assert progress is not None and len(progress.last_text) == LAST_TEXT_MAX_CHARS
-    assert progress.last_text.endswith("가…")
-
-
-def test_a_last_text_within_the_limit_has_no_mark(tmp_path: Path) -> None:
-    reader = reader_with(tmp_path, [line(1, "assistant", [text("가" * LAST_TEXT_MAX_CHARS)])])
-    progress = read_turn_progress(reader, "s1", START)
-    assert progress is not None and progress.last_text == "가" * LAST_TEXT_MAX_CHARS
+    assert progress is not None and progress.last_text == "가" * 2000
 
 
 def test_nothing_readable_gives_none(tmp_path: Path) -> None:

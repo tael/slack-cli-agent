@@ -538,7 +538,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             log.exception("요청 처리 실패 : %s %s", ctx.channel, ctx.ts)
             self._record_best_effort(ctx, failure)
             self._post_failure_notice(ctx, exc)
-            return HandleOutcome(ok=False, failure=failure)
+            return HandleOutcome(ok=False, failure=failure, resumed=self._auto_resume.take_reservation(ctx))
 
     def _post_failure_notice(self, ctx: RequestContext, exc: BaseException) -> None:
         """Tells the asker the request failed, so a silent x mark is not all they get.

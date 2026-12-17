@@ -29,4 +29,7 @@ class RetryPolicy:
             return None
         if auto_resume.reserve_timeout_resume(turn):
             return None
-        return retry_budget(self._limit_sec, max(elapsed_sec, response.elapsed or 0.0))
+        budget = retry_budget(self._limit_sec, max(elapsed_sec, response.elapsed or 0.0))
+        if budget is not None:
+            auto_resume.note_first_attempt(turn)
+        return budget
