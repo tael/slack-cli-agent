@@ -12,3 +12,7 @@
 {"expect": "block", "command": "echo {venv}/lib/*", "origin": "synthetic", "note": "glob 으로 폴더 목록"}
 {"expect": "block", "command": "cp {site}/x.py /tmp/x", "origin": "synthetic", "note": "폴더 안 파일 복사"}
 {"expect": "block", "command": "UV_PROJECT_ENVIRONMENT={venv} grep -rn x {venv}", "origin": "synthetic", "note": "환경변수와 함께 폴더를 뒤짐"}
+{"expect": "block", "command": "echo {site} | xargs grep -rn x", "origin": "synthetic", "note": "echo 출력을 xargs 로 넘겨 폴더를 뒤짐"}
+{"expect": "block", "command": "V={site}; grep -rn x \"$V\"", "origin": "synthetic", "note": "변수에 담은 경로로 폴더를 뒤짐"}
+{"expect": "pass", "command": "echo {root}/src | xargs grep -rn x", "origin": "synthetic", "note": "xargs 로 넘긴 경로가 의존성 폴더가 아님"}
+{"expect": "pass", "command": "V={root}/src; grep -rn x \"$V\"", "origin": "synthetic", "note": "변수 경로가 의존성 폴더가 아님"}

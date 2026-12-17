@@ -51,9 +51,13 @@ directory, not on one file, and denying `grep <file>` while `cat <file>`
 passes only moves the call.
 
 A `sh -c '...'` body is scanned as its own command, so quoting the walk does
-not hide it. Known misses, kept as xfail tests: a path reached through
-`xargs` or through a shell variable, where the segment that walks the tree
-holds no path of its own.
+not hide it. Two values are carried between the segments of one command
+line, so the segment that walks the tree sees its path: the words an `echo`
+or `printf` pipes into `xargs` become arguments of the command `xargs` runs,
+and a plain assignment (`V=<site-packages>`, `export V=...`) is substituted
+for `$V`, `${V}` and `"$V"` in later segments. A value that needs the shell
+to compute it (`$(...)`, another unresolved variable) stays unknown, and the
+verdict is the one the segment would get without it.
 
 Rewritten, not denied: a recursive `grep` over a tree with a vendored
 directory and no exclusion. The guard inserts `--exclude-dir=<name>` for
@@ -81,6 +85,7 @@ import os
 import pwd
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -310,6 +315,82 @@ def _tool_words(words: tuple[str, ...]) -> list[str]:
     return list(words[index:])
 
 
+_VAR_REF = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+
+#: xargs options that take the next word as their value.
+XARGS_VALUE_OPTS = frozenset({"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "-J", "-R", "-S"})
+
+
+def _expand_vars(word: str, known: dict[str, str]) -> str:
+    return _VAR_REF.sub(lambda m: known.get(m.group(1) or m.group(2), m.group(0)), word)
+
+
+def _assigned_values(words: tuple[str, ...]) -> dict[str, str | None] | None:
+    """NAME -> value for an assignment-only segment (``export`` allowed), None
+    as a value when it needs the shell to compute it, None when the segment is
+    anything else."""
+    body = list(words[1:]) if words and words[0] == "export" else list(words)
+    if not body or not all(_ASSIGNMENT.match(word) for word in body):
+        return None
+    pairs = [word.split("=", 1) for word in body]
+    return {name: (None if "$" in value or "`" in value else value) for name, value in pairs}
+
+
+def _xargs_command(words: tuple[str, ...], piped: list[str] | None) -> tuple[str, ...] | None:
+    """The command `xargs` runs, with the piped words as its arguments, or
+    None when this segment is not xargs. Without piped words the command is
+    returned as typed."""
+    if not words or os.path.basename(words[0]) != "xargs":
+        return None
+    index, replstr = 1, ""
+    while index < len(words) and words[index].startswith("-") and words[index] != "--":
+        word = words[index]
+        if word == "-I" and index + 1 < len(words):
+            replstr = words[index + 1]
+        elif word.startswith("-I") and len(word) > 2:
+            replstr = word[2:]
+        index += 2 if word in XARGS_VALUE_OPTS else 1
+    command = list(words[index + 1:] if index < len(words) and words[index] == "--" else words[index:])
+    if not command or piped is None:
+        return tuple(command) if command else None
+    if replstr and any(replstr in word for word in command):
+        return tuple(
+            part for word in command
+            for part in ([word.replace(replstr, item) for item in piped] if replstr in word else [word])
+        )
+    return tuple(command + piped)
+
+
+def _is_pipe(between: str) -> bool:
+    return "|" in between.replace("||", "")
+
+
+def _flow_segments(command: str, cwd: str | None) -> list[hookkit.Segment]:
+    """The command's segments with assigned variables substituted and every
+    `xargs` replaced by the command it runs, fed by the `echo`/`printf` piped
+    into it."""
+    flowed: list[hookkit.Segment] = []
+    known: dict[str, str] = {}
+    previous: tuple[str, ...] = ()
+    position = 0
+    for segment in _segments_of(command, cwd):
+        start = command.find(segment.text, position)
+        piped = start >= 0 and _is_pipe(command[position:start])
+        position = start + len(segment.text) if start >= 0 else position
+        words = tuple(_expand_vars(word, known) for word in segment.words)
+        for name, value in (_assigned_values(words) or {}).items():
+            if value is None:
+                known.pop(name, None)
+            else:
+                known[name] = value
+        text_tool = bool(previous) and os.path.basename(previous[0]) in TEXT_TOOLS
+        fed = [w for w in previous[1:] if not w.startswith("-")] if piped and text_tool else None
+        carried = _xargs_command(words, fed)
+        flowed.append(replace(segment, words=carried if carried is not None else words))
+        previous = words
+    return flowed
+
+
 def _reads_inside(tool: str, args: list[str], token: str) -> bool:
     """Whether this command reads what is inside the vendored path it names."""
     if any(char in token for char in GLOB_CHARS):
@@ -332,7 +413,7 @@ def bash_hit(command: str, cwd: str | None = None) -> str | None:
         quoted = bash_hit(inner, cwd)
         if quoted:
             return quoted
-    for segment in _segments_of(command, cwd):
+    for segment in _flow_segments(command, cwd):
         words = _tool_words(segment.words)
         if not words:
             continue
