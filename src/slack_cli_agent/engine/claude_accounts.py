@@ -135,13 +135,13 @@ class _RotatingRunner(EngineRunner):
     def _start_names(self, request: EngineRequest) -> tuple[str, ...]:
         """Accounts to try for `request`: from the one the turn pinned, else from today's first candidate.
 
-        A pin the shared account has moved past was found limited since the turn
+        A pin that today's first candidate has moved past was found limited since the turn
         read it, so a later call of the same turn starts after it.
         """
         accounts = self._rotation.accounts
         pinned = (request.engine_env.get(ACCOUNT_PIN_ENV) or "").strip()
         if pinned in accounts:
-            return accounts[max(accounts.index(pinned), accounts.index(self._rotation.current())):]
+            return accounts[max(accounts.index(pinned), accounts.index(self._rotation.candidates()[0])):]
         return self._rotation.candidates()
 
     def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:

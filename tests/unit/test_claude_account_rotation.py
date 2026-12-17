@@ -374,3 +374,13 @@ def test_retry_of_a_pinned_request_skips_the_account_found_limited(tmp_path) -> 
     assert t.seen == ["company", "personal"]
     assert t.fb.runner.run(t.primary, pinned).ok
     assert t.seen == ["company", "personal", "personal"]
+
+
+def test_pinned_return_attempt_to_the_first_account_is_kept_once_the_interval_passed(tmp_path) -> None:
+    now = [1000.0]
+    t = _setup(tmp_path, [9, 0, 0], clock=lambda: now[0])
+    t.fb.runner.run(t.primary, _request())
+    now[0] += 700
+    pinned = dataclasses.replace(_request(), engine_env={ACCOUNT_PIN_ENV: "company"})
+    assert t.fb.runner.run(t.primary, pinned).ok
+    assert t.seen[-1] == "company"
