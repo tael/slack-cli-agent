@@ -15,11 +15,15 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any
+
+from ..storage.atomic_file import write_text_atomic
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +43,10 @@ DEFAULT_TTL_SEC = 600
 _SECURITY = "/usr/bin/security"
 _TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+-]{0,127}$")
+_VIEWER_RE = re.compile(r"^[UW][A-Z0-9]{2,31}$")
+_REVEAL_ID_RE = re.compile(r"^[0-9a-f]{16,64}$")
+# Used ids older than this cannot be clicked anyway, so the file stays small.
+_STATE_KEEP_SEC = 24 * 3600
 
 
 def valid_target(target: str) -> bool:
@@ -47,6 +55,10 @@ def valid_target(target: str) -> bool:
 
 def valid_account(account: str) -> bool:
     return bool(_ACCOUNT_RE.match(account))
+
+
+def valid_viewer(viewer: str) -> bool:
+    return bool(_VIEWER_RE.match(viewer))
 
 
 def keychain_service(target: str, prefix: str = DEFAULT_PREFIX) -> str:
@@ -105,6 +117,58 @@ def read_from_keychain(
     raise RuntimeError("키체인 항목에 값이 없다")
 
 
+def delete_from_keychain(
+    target: str, prefix: str = DEFAULT_PREFIX, account: str = KEYCHAIN_ACCOUNT
+) -> None:
+    if not valid_target(target) or not valid_account(account):
+        raise ValueError("대상 이름 형식이 맞지 않는다")
+    done = subprocess.run(
+        [_SECURITY, "delete-generic-password", "-s", keychain_service(target, prefix),
+         "-a", account],
+        capture_output=True, text=True, timeout=15,
+    )
+    if done.returncode != 0:
+        raise RuntimeError("키체인 항목을 삭제하지 못했다")
+
+
+class RevealStore:
+    """Records which reveal ids were already opened, so each opens once.
+
+    With no path the record lives in memory only and is lost on restart.
+    """
+
+    def __init__(self, path: Path | None = None, now: Callable[[], float] = time.time) -> None:
+        self._path = path
+        self._now = now
+        self._lock = threading.Lock()
+        self._memory: dict[str, float] = {}
+
+    def _load(self) -> dict[str, float]:
+        if self._path is None:
+            return self._memory
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        # An unreadable file must not reopen used ids, so the caller fails closed.
+        return {str(k): float(v) for k, v in dict(raw.get("used") or {}).items()}
+
+    def claim(self, reveal_id: str) -> bool:
+        """Marks the id used before the modal opens. False when it was used already."""
+        with self._lock:
+            used = self._load()
+            if reveal_id in used:
+                return False
+            now = self._now()
+            used = {k: v for k, v in used.items() if now - v < _STATE_KEEP_SEC}
+            used[reveal_id] = now
+            if self._path is None:
+                self._memory = used
+            else:
+                write_text_atomic(self._path, json.dumps({"used": used}))
+            return True
+
+
 def request_blocks(target: str, expires_at: float, prompt: str = "") -> list[dict[str, Any]]:
     body = prompt or "버튼을 누르면 입력창이 열림. 입력 값은 채팅에 남지 않음"
     return [
@@ -131,7 +195,14 @@ def request_blocks(target: str, expires_at: float, prompt: str = "") -> list[dic
 
 
 def reveal_blocks(
-    target: str, account: str, expires_at: float, prompt: str = ""
+    target: str,
+    account: str,
+    expires_at: float,
+    prompt: str = "",
+    *,
+    viewer: str = "",
+    reveal_id: str = "",
+    delete_after: bool = False,
 ) -> list[dict[str, Any]]:
     body = prompt or "버튼을 누르면 창이 열려 값을 복사할 수 있음. 값은 채팅에 남지 않음"
     return [
@@ -150,7 +221,10 @@ def reveal_blocks(
                     "action_id": ACTION_REVEAL,
                     "text": {"type": "plain_text", "text": "값 보기"},
                     "style": "primary",
-                    "value": f"{target}|{account}|{int(expires_at)}",
+                    "value": (
+                        f"{target}|{account}|{int(expires_at)}|{viewer}|{reveal_id}|"
+                        f"{int(delete_after)}"
+                    ),
                 }
             ],
         },
@@ -167,15 +241,25 @@ def post_reveal(
     now: Callable[[], float] = time.time,
     ttl_sec: int = DEFAULT_TTL_SEC,
     prompt: str = "",
+    viewer: str = "",
+    delete_after: bool = False,
 ) -> str:
     """Posts the reveal button for keychain item <profile>/<target> and returns its ts."""
     if not valid_target(target) or not valid_account(account):
         raise ValueError("대상 이름 또는 계정 이름 형식이 맞지 않는다")
+    if viewer and not valid_viewer(viewer):
+        raise ValueError("열람자 사용자 ID 형식이 맞지 않는다")
+    # A channel post would show the button to everyone in it; only a DM keeps it private.
+    if not channel.startswith("D"):
+        raise ValueError("값 보기 요청은 DM 에만 게시할 수 있다")
     expires_at = now() + ttl_sec
     kwargs: dict[str, Any] = {
         "channel": channel,
         "text": f"값 보기 요청 : {target}",
-        "blocks": reveal_blocks(target, account, expires_at, prompt),
+        "blocks": reveal_blocks(
+            target, account, expires_at, prompt,
+            viewer=viewer, reveal_id=secrets.token_hex(16), delete_after=delete_after,
+        ),
     }
     if thread_ts:
         kwargs["thread_ts"] = thread_ts
@@ -219,8 +303,12 @@ class SecureInput:
         on_saved: Callable[[dict[str, Any]], None] | None = None,
         bot_user_id: Callable[[], str] = lambda: "",
         keychain_prefix: str = DEFAULT_PREFIX,
+        reveal_state_path: Path | None = None,
+        delete: Callable[[str, str, str], None] = delete_from_keychain,
     ) -> None:
         self._client = client
+        self._reveals = RevealStore(reveal_state_path, now)
+        self._delete = delete
         self._owner = owner_user_id
         self._prefix = keychain_prefix or DEFAULT_PREFIX
         self._save = save or (lambda t, v: save_to_keychain(t, v, self._prefix))
@@ -256,6 +344,10 @@ class SecureInput:
     def _is_owner(self, payload: Mapping[str, Any]) -> bool:
         user = str((payload.get("user") or {}).get("id") or "")
         return bool(self._owner) and user == self._owner
+
+    def _ephemeral(self, channel: str, user: str, text: str) -> None:
+        if channel and user:
+            self._client.chat_postEphemeral(channel=channel, user=user, text=text)
 
     @staticmethod
     def _error(message: str) -> dict[str, Any]:
@@ -334,23 +426,30 @@ class SecureInput:
         if action is None:
             return
         log.info("값 보기 버튼 클릭 : value=%s", action.get("value"))
-        if not self._is_owner(payload):
-            log.info("값 보기 버튼 : 소유자 아님 user=%s", (payload.get("user") or {}).get("id"))
-            return
-        target, _, rest = str(action.get("value") or "").partition("|")
-        account, _, expires = rest.partition("|")
+        parts = str(action.get("value") or "").split("|")
+        parts += [""] * (6 - len(parts))
+        target, account, expires, viewer, reveal_id, delete_flag = parts[:6]
         channel = str((payload.get("channel") or {}).get("id") or "")
         message = payload.get("message") or {}
         user = str((payload.get("user") or {}).get("id") or "")
+        # A button without a viewer is owner-only; with one, only that user may open it.
+        allowed = (user == viewer) if viewer else self._is_owner(payload)
+        if not allowed:
+            log.info("값 보기 버튼 : 열람 권한 없음 user=%s", user)
+            self._ephemeral(channel, user, "이 값을 볼 권한이 없음")
+            return
         if (not valid_target(target) or not valid_account(account)
                 or not expires.isdigit() or self._now() > int(expires)):
             log.info("값 보기 버튼 만료 : value=%s", action.get("value"))
-            if channel and user:
-                self._client.chat_postEphemeral(
-                    channel=channel, user=user, text="값 보기 요청이 만료됐음. 새로 요청 필요",
-                )
+            self._ephemeral(channel, user, "값 보기 요청이 만료됐음. 새로 요청 필요")
             return
         value = read_from_keychain(target, self._prefix, account)
+        # The mark is written before views_open, so a second click cannot race past it.
+        if reveal_id and not self._reveals.claim(reveal_id):
+            value = ""
+            log.info("값 보기 버튼 : 이미 열람됨 user=%s", user)
+            self._ephemeral(channel, user, "이미 열람됨")
+            return
         try:
             self._client.views_open(
                 trigger_id=payload.get("trigger_id"),
@@ -385,6 +484,12 @@ class SecureInput:
         finally:
             value = ""
         log.info("값 보기 모달 열림 : target=%s", target)
+        if delete_flag == "1":
+            try:
+                self._delete(target, self._prefix, account)
+                log.info("값 보기 뒤 키체인 항목 삭제 : target=%s", target)
+            except Exception:
+                log.exception("값 보기 뒤 키체인 삭제 실패 : target=%s", target)
         ts = str(message.get("ts") or "")
         if channel and ts:
             text = f"값 표시함 : `{target}` (채팅에는 남지 않음)"

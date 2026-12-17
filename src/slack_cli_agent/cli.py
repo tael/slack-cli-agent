@@ -249,29 +249,40 @@ class SecureRevealCommand(ProfileAwareCommand):
     def add_command_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("target", help="키체인 항목 이름(<프로필 이름>/<대상>)")
         parser.add_argument("--account", default="value", help="키체인 계정 이름. 기본 value")
-        parser.add_argument("--channel", default="", help="버튼을 올릴 채널. 비우면 소유자 DM")
+        parser.add_argument("--channel", default="", help="올릴 DM 채널(D 로 시작). 비우면 열람자 또는 소유자 DM")
         parser.add_argument("--thread", default="", help="스레드 ts")
         parser.add_argument("--prompt", default="", help="버튼 위에 보일 안내 문구")
+        parser.add_argument("--viewer", default="", help="값을 볼 사용자 ID. 비우면 소유자만")
+        parser.add_argument(
+            "--delete-after", action="store_true", help="모달을 연 뒤 키체인 항목을 삭제한다. 기본 꺼짐"
+        )
 
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
         from .config.settings import RuntimeSettings
-        from .slack.secure_input import post_reveal, valid_account, valid_target
+        from .slack.secure_input import post_reveal, valid_account, valid_target, valid_viewer
 
         if not RuntimeSettings().override(profile.settings_override).secure_input:
             raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
         if not valid_target(args.target) or not valid_account(args.account):
             raise ConfigError("대상 또는 계정 이름 형식이 맞지 않는다")
+        if args.viewer and not valid_viewer(args.viewer):
+            raise ConfigError("열람자 사용자 ID 형식이 맞지 않는다")
+        if args.channel and not args.channel.startswith("D"):
+            raise ConfigError("값 보기 요청은 DM 채널(D 로 시작)에만 게시할 수 있다")
         client = web_client(resolver_for(profile).bot_token())
-        channel = args.channel
-        if not channel:
-            opened = client.conversations_open(users=profile.owner_user_id)
-            channel = str((opened.get("channel") or {}).get("id") or "")
-        if not channel:
-            raise AgentError("소유자 DM 방을 찾지 못했다")
+        opened = client.conversations_open(users=args.viewer or profile.owner_user_id)
+        dm = str((opened.get("channel") or {}).get("id") or "")
+        if not dm:
+            raise AgentError("열람자 DM 방을 찾지 못했다")
+        # A given DM that is not the viewer's would show the button to someone else.
+        if args.channel and args.channel != dm:
+            raise ConfigError("지정한 채널이 열람자 DM 과 다르다")
+        channel = dm
         ts = post_reveal(
-            client, channel, args.thread, args.target, account=args.account, prompt=args.prompt
+            client, channel, args.thread, args.target, account=args.account, prompt=args.prompt,
+            viewer=args.viewer, delete_after=args.delete_after,
         )
         print(f"요청 게시 : channel={channel} ts={ts} target={args.target}", file=stdout)
         return 0

@@ -795,8 +795,8 @@ class Application(TurnTranscriptQueries):
                         self._client,
                         self._profile.owner_user_id,
                         on_saved=lambda event: gateway.dispatch("app_mention", event),
-                        bot_user_id=lambda: self.identity.user_id,
-                        keychain_prefix=self._profile.name,
+                        bot_user_id=lambda: self.identity.user_id, keychain_prefix=self._profile.name,
+                        reveal_state_path=self._profile.state_dir / "reveal_state.json",
                     ).handle
                 )
             return gateway

@@ -269,3 +269,109 @@ def test_closing_value_viewing_does_not_save() -> None:
         "view": {"callback_id": si.REVEAL_CALLBACK_ID},
     })
     assert ack is None and saved == []
+
+
+VIEWER = "UVIEWER1"
+RID = "a1b2c3d4e5f6a7b8c9d0"
+
+
+def viewer_value(delete: int = 0, exp: int = 1600) -> str:
+    return f"login|a@b.c|{exp}|{VIEWER}|{RID}|{delete}"
+
+
+def make_reveal(tmp_path, now: float = 1000.0):
+    client, deleted = FakeClient(), []
+    service = si.SecureInput(
+        client, OWNER, now=lambda: now, reveal_state_path=tmp_path / "reveal_state.json",
+        delete=lambda t, p, a: deleted.append((t, p, a)),
+    )
+    return service, client, deleted
+
+
+def test_the_designated_viewer_opens_the_modal_and_the_owner_does_not(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
+    service, client, _ = make_reveal(tmp_path)
+    service.handle(reveal_click(user=OWNER, value=viewer_value()))
+    assert not client.named("views_open")
+    ephemeral = client.named("chat_postEphemeral")
+    assert ephemeral and SECRET not in json.dumps(ephemeral, ensure_ascii=False)
+    service.handle(reveal_click(user=VIEWER, value=viewer_value()))
+    assert len(client.named("views_open")) == 1
+
+
+def test_a_second_click_on_the_same_reveal_is_refused_without_the_value(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
+    service, client, _ = make_reveal(tmp_path)
+    service.handle(reveal_click(user=VIEWER, value=viewer_value()))
+    service.handle(reveal_click(user=VIEWER, value=viewer_value()))
+    assert len(client.named("views_open")) == 1
+    assert "이미 열람됨" in client.named("chat_postEphemeral")[-1]["text"]
+    restarted, client2, _ = make_reveal(tmp_path)
+    restarted.handle(reveal_click(user=VIEWER, value=viewer_value()))
+    assert not client2.named("views_open")
+
+
+def test_the_used_mark_is_written_before_the_modal_opens(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
+    service, client, _ = make_reveal(tmp_path)
+    seen = []
+    client.views_open = lambda **kw: seen.append((tmp_path / "reveal_state.json").exists())
+    service.handle(reveal_click(user=VIEWER, value=viewer_value()))
+    assert seen == [True]
+
+
+def test_an_expired_viewer_click_opens_nothing(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
+    service, client, _ = make_reveal(tmp_path, now=2000.0)
+    service.handle(reveal_click(user=VIEWER, value=viewer_value()))
+    assert not client.named("views_open") and client.named("chat_postEphemeral")
+
+
+def test_delete_after_removes_the_item_only_when_switched_on(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
+    service, client, deleted = make_reveal(tmp_path)
+    service.handle(reveal_click(user=VIEWER, value=viewer_value(delete=0)))
+    assert deleted == [] and len(client.named("views_open")) == 1
+    service, client, deleted = make_reveal(tmp_path / "b")
+    service.handle(reveal_click(user=VIEWER, value=viewer_value(delete=1)))
+    assert deleted == [("login", si.DEFAULT_PREFIX, "a@b.c")]
+
+
+def test_a_refused_click_does_not_delete(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(si, "read_from_keychain", lambda t, p, a: SECRET)
+    service, _, deleted = make_reveal(tmp_path)
+    service.handle(reveal_click(user=OWNER, value=viewer_value(delete=1)))
+    assert deleted == []
+
+
+def test_delete_from_keychain_calls_security_without_touching_the_real_keychain(monkeypatch) -> None:
+    calls = []
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(si.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done())
+    si.delete_from_keychain("login", "bot", "a@b.c")
+    assert calls == [[
+        "/usr/bin/security", "delete-generic-password", "-s", "bot/login", "-a", "a@b.c",
+    ]]
+
+
+def test_the_reveal_button_carries_viewer_and_a_random_id() -> None:
+    client = FakeClient()
+    si.post_reveal(client, "D9", "", "login", viewer=VIEWER, delete_after=True)
+    si.post_reveal(client, "D9", "", "login")
+    values = [
+        kw["blocks"][1]["elements"][0]["value"].split("|") for kw in client.named("chat_postMessage")
+    ]
+    assert values[0][3] == VIEWER and values[0][5] == "1" and values[1][3] == ""
+    assert values[0][4] != values[1][4] and len(values[0][4]) >= 16
+
+
+def test_posting_a_reveal_to_a_non_dm_channel_is_refused() -> None:
+    import pytest
+
+    client = FakeClient()
+    with pytest.raises(ValueError):
+        si.post_reveal(client, "C123", "", "login")
+    assert not client.named("chat_postMessage")
