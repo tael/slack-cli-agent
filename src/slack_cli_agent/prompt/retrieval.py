@@ -165,6 +165,8 @@ class IndexCache:
     def warm(self, config: RetrievalConfig, owner_turn: bool = True) -> None:
         """Builds the index ahead of the first turn. A turn arriving meanwhile waits on the lock as it would cold."""
         with self._lock:
+            if self._refreshed_at is not None and config != self._refreshed_config:
+                return  # a turn built the index with the config read after this one; do not swap it back
             self.ensure_fresh(config, owner_turn)
 
     def join_refresh(self, timeout: float = 10.0) -> None:

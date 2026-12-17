@@ -356,3 +356,19 @@ def test_a_background_rebuild_does_not_undo_a_synchronous_owner_refresh(
     cache.join_refresh()
     assert cache._refreshed_owner is True
     assert len(retrieve("비공개낱말", config, owner_turn=True, index_cache=cache)) == 1
+
+
+def test_a_late_warm_with_an_older_config_does_not_overwrite_the_turns_index(
+    ttl_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_b, vault, _ = ttl_world
+    config_a = replace(config_b, max_bytes=config_b.max_bytes + 1)
+    _write(vault / "Topics/지식/a.md", "# a\n\n본문단어\n")
+    cache = IndexCache()
+    assert retrieve("본문단어", config_b, owner_turn=True, index_cache=cache)
+    walks: list[int] = []
+    real = retrieval._refresh
+    monkeypatch.setattr(retrieval, "_refresh", lambda *a, **k: walks.append(1) or real(*a, **k))
+    cache.warm(config_a, owner_turn=True)
+    assert walks == []
+    assert cache._refreshed_config == config_b
