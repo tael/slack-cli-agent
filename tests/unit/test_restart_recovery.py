@@ -695,6 +695,10 @@ class TestRestartRequestWiring:
         env = ClaudeEnvironmentPolicy("test").build({"PATH": "/bin", "SCA_REQUEST_RECEIVED_AT": "1000.000"})
         assert env["SCA_REQUEST_RECEIVED_AT"] == "1000.000"
         assert "SCA_REQUEST_RECEIVED_AT" not in ClaudeEnvironmentPolicy("test").build({"PATH": "/bin"})
+        trace = "ab" * 16
+        assert ClaudeEnvironmentPolicy("test").build({"PATH": "/bin", "SCA_LANGFUSE_TRACE_ID": trace})[
+            "SCA_LANGFUSE_TRACE_ID"
+        ] == trace
 
     def test_all_three_engines_pass_turn_id_to_child(self) -> None:
         from slack_cli_agent.engine.environment import (

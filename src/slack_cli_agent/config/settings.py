@@ -280,9 +280,10 @@ class RuntimeSettings:
     # Empty keeps observability.langfuse_trace's own default.
     langfuse_query_command: tuple[str, ...] = ()
     langfuse_query_timeout_sec: float = 10.0
-    # Adds the bot's own stages (stage_sec) to the turn's Langfuse trace as spans
-    # and moves the turn span's end to the post time. Needs langfuse_env_file and
-    # the Langfuse hook attached to the engine.
+    # Names each turn's Langfuse trace and adds a "Slack Turn" span (request
+    # receipt to post) with the bot's own stages (stage_sec) as child spans, sent
+    # over OTLP. Needs langfuse_env_file and the Langfuse hook attached to the
+    # engine, which adopts the trace id the bot passes.
     langfuse_stage_spans: bool = False
     # KEY=VALUE file holding LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and
     # LANGFUSE_BASE_URL, the file the hook's launcher sources.
