@@ -158,6 +158,14 @@ class RuntimeSettings:
     #: Claude Code's default instructions.
     system_prompt_split: bool = False
 
+    #: With the request header, keep the rule sections that follow the channel's
+    #: configuration (mode prompt, goal, ask, work style, flow, watch, advisor) in the system
+    #: prompt instead of the header of the turn that opens a session. They are the same
+    #: every turn, so the prompt cache reads them; channels with the same configuration share
+    #: one system prompt. Changing it starts new sessions, because the instruction
+    #: fingerprint moves.
+    system_prompt_hoist_rules: bool = False
+
     #: Answer a non-owner's DM with an isolated read-only turn instead of
     #: ignoring it.
     dm_reply: bool = False

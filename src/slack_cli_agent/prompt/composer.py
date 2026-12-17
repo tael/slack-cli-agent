@@ -102,8 +102,20 @@ _SESSION_SECTIONS = (
 _TURN_SECTIONS = (TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection)
 
 
-def placement(section: PromptSection) -> str:
-    """Where a section's text goes when the request carries a header."""
+#: What hoisting keeps out of the header's reach: ReviewFormatSection follows one message
+#: (a postmortem or format-review request), so it keeps riding the opening header.
+_HOISTABLE_SECTIONS = tuple(kind for kind in _SESSION_SECTIONS if kind is not ReviewFormatSection)
+
+
+def placement(section: PromptSection, *, hoist: bool = False) -> str:
+    """Where a section's text goes when the request carries a header.
+
+    With `hoist`, the config-following sections stay in the system prompt. The text is
+    the same as in the header, so a channel whose configuration differs gets its own system
+    prompt rather than a rule it does not follow.
+    """
+    if hoist and isinstance(section, _HOISTABLE_SECTIONS):
+        return STATIC
     if isinstance(section, KnowledgeSection):
         return SESSION if section.part == KNOWLEDGE_SELECTED else STATIC
     if isinstance(section, _SESSION_SECTIONS):
@@ -131,13 +143,30 @@ class SystemPromptComposer:
         knowledge: KnowledgeLoader,
         sections: Sequence[PromptSection],
         budget_bytes: int | None = None,
+        hoist_session_rules: bool = False,
     ) -> None:
+        self._hoist = hoist_session_rules
         self._library = library
         self._knowledge = knowledge
         self._sections = tuple(sections)
         # None means no cap. 0 or less means off, so an operator can undo the
         # cap without a code change if it ever cuts something it should not have.
         self._budget_bytes = budget_bytes if budget_bytes and budget_bytes > 0 else None
+
+    def _placement(self, section: PromptSection) -> str:
+        return placement(section, hoist=self._hoist)
+
+    def _hoisted(self, section: PromptSection, ctx: CompositionContext) -> bool:
+        return ctx.request_header and self._hoist and placement(section) != STATIC and (
+            self._placement(section) == STATIC
+        )
+
+    @staticmethod
+    def _set_apart(text: str, before: str) -> str:
+        """A hoisted section's text with a blank line on both sides. The neighbours it now
+        sits between do not end or start with one, and run into each other without it."""
+        lead = "" if not before or before.endswith("\n\n") else ("\n" if before.endswith("\n") else "\n\n")
+        return lead + text.rstrip("\n") + "\n\n"
 
     def compose(self, ctx: CompositionContext) -> str:
         return self.compose_with_report(ctx)[0]
@@ -156,7 +185,7 @@ class SystemPromptComposer:
         # is reserved here to keep the composed order unchanged.
         deferred: list[tuple[int, BudgetAwareSection]] = []
         for section in self._sections:
-            if ctx.request_header and placement(section) != STATIC:
+            if ctx.request_header and self._placement(section) != STATIC:
                 continue
             if not section.applies_to(full_ctx):
                 continue
@@ -169,6 +198,8 @@ class SystemPromptComposer:
             if isinstance(section, SlackFormatSection):
                 format_value = rendered
                 continue
+            if self._hoisted(section, ctx) and rendered.strip():
+                rendered = self._set_apart(rendered, "".join(parts))
             parts.append(rendered)
             names.append(type(section).__name__ if rendered.strip() else "")
         # Measured after substitution rather than by summing each section: the
@@ -260,7 +291,7 @@ class SystemPromptComposer:
         picked = "".join(
             section.render_within(full, -1).text
             for section in self._sections
-            if isinstance(section, KnowledgeSection) and placement(section) == SESSION
+            if isinstance(section, KnowledgeSection) and self._placement(section) == SESSION
         )
         return "\n\n".join(
             text for text in (self.moved_channel_knowledge(ctx), picked.strip()) if text
@@ -278,7 +309,7 @@ class SystemPromptComposer:
         ctx = replace(ctx, library=self._library, knowledge=self._knowledge)
         parts = []
         for section in self._sections:
-            if placement(section) != where or not section.applies_to(ctx):
+            if self._placement(section) != where or not section.applies_to(ctx):
                 continue
             parts.append(
                 section.render_within(ctx, -1).text if isinstance(section, BudgetAwareSection)

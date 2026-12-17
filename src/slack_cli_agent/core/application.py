@@ -693,8 +693,8 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             wiki_dir=paths.wiki,
         )
         return SystemPromptComposer(
-            library, knowledge, self._prompt_sections(),
-            budget_bytes=self._settings.system_prompt_budget_bytes,
+            library, knowledge, self._prompt_sections(), self._settings.system_prompt_budget_bytes,
+            hoist_session_rules=self._settings.system_prompt_hoist_rules,
         )
 
     def _retrieval_config(self) -> RetrievalConfig:
