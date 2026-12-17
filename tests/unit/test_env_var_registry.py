@@ -8,7 +8,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 REGISTRY = REPO / "docs" / "env-vars.md"
-SCANNED_ROOTS = ("src", "tools", ".github")
+SCANNED_ROOTS = ("src", "tools", "scripts", ".github", ".beads/hooks")
 TOKEN = re.compile(r"(?<![A-Z0-9])SCA_[A-Z0-9_]+")
 ROW = re.compile(r"^\| `(SCA_[A-Z0-9_]+)` \| (.+?) \| (.+) \|$")
 
