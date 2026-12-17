@@ -105,7 +105,7 @@ from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
-from ..slack.transcript import CurrentMessage, recent_for_turn
+from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .ack_claims import AckClaims
 from .audit_execution_path import execution_path_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
@@ -154,6 +154,7 @@ from .pipeline_slow import slow_request_meta
 from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
+from .timeout_retry import RetryPolicy
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 from .turn_decisions import legacy_session_names as legacy_session_names
 from .turn_model_usage import turn_model_usage as _turn_model_usage
@@ -436,7 +437,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # settings.pending_ledger. False drops the cross-turn ledger chain from
         # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
         pending_ledger: bool = True,
-        auto_resume: AutoResume | None = None,
+        auto_resume: AutoResume | None = None, request_timeout_sec: float = 900,
         # Read every turn, so the retrieval block can be switched off without a
         # restart. None never retrieves.
         retrieval_config: Callable[[], RetrievalConfig] | None = None,
@@ -450,6 +451,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         self._figurative_env = figurative_env
         self._pending_ledger = pending_ledger
         self._auto_resume = auto_resume or AutoResume.disabled()
+        self._retry = RetryPolicy(request_timeout_sec, session_manager)
         self._spawn = spawn or _spawn_daemon
         self._mcp_routing = mcp_routing
         self._turn_token_warn = turn_token_warn
@@ -847,10 +849,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         )
         with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext(), self._prestart_or_serial(turn):
             self._invoke(turn)
-            if not turn.response.ok and self._sessions.should_retry_with_new_session(
-                turn.response.failure_reason or ""
-            ):
-                self._retry_on_new_session(turn)
+            if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
+                self._retry_on_new_session(turn, budget)
                 self._invoke(turn)
 
         turn.stages.mark("engine")
@@ -873,7 +873,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         turn.response = self._invoker.invoke(turn.request)
         turn.engine_end = self._timing_stamp()
 
-    def _retry_on_new_session(self, turn: _Turn) -> None:
+    def _retry_on_new_session(self, turn: _Turn, timeout_sec: float) -> None:
         ctx = turn.ctx
         turn.decision = self._sessions.reset(
             turn.key, engine=self._engine.serving_name(), tier=turn.tier, fingerprint=turn.fingerprint,
@@ -902,7 +902,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             turn, resumed=False,
         )
         turn.request = replace(
-            turn.request, session_id=turn.decision.session_id, resume=False,
+            turn.request, session_id=turn.decision.session_id, resume=False, timeout_sec=timeout_sec,
             prompt=_with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge,
@@ -1332,6 +1332,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         return SessionKey(scope=scope, key=key_value)
 
     def _build_prompt(self, ctx: RequestContext, scope: str, decision: SessionDecision) -> str:
+        skip = decision.resume or scope == SessionScope.CHANNEL
+        later = recent_for_turn_later(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
         if decision.resume:
             transcript = self._transcript.thread_transcript(
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope, after_ts=decision.after_ts,
@@ -1343,10 +1345,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope,
             )
             # The history above is length-capped; the ledger keeps the early steps.
-            if scope == SessionScope.THREAD:
-                ledger = self._ledger_prefix(ctx)
-                if ledger:
-                    transcript = f"{ledger}\n\n{transcript}"
+            if scope == SessionScope.THREAD and (ledger := self._ledger_prefix(ctx)):
+                transcript = f"{ledger}\n\n{transcript}"
         # The body keeps Slack's <@ID> markup, as past transcript lines do;
         # who was called goes in the bracketed head (CalledNames). A body with
         # names put in makes the model copy the bare name into its reply,
@@ -1359,8 +1359,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             ts=ctx.ts, user=ctx.user,
             raw_text=str((ctx.extra or {}).get("raw_text") or ctx.text), body=body,
         )
-        skip = decision.resume or scope == SessionScope.CHANNEL
-        recent = recent_for_turn(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
+        recent = later()
         # The head goes on inside with_history, from ts and user -- a caller
         # cannot hand over a bare body and leave the speaker unstated.
         return self._transcript.with_history(transcript, current, **({"recent": recent} if recent else {}))

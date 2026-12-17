@@ -111,8 +111,8 @@ class EngineRequest:
     #: with no equivalent ignores this and the display shows its opening
     #: line only, rather than failing the request.
     progress_log: Path | None = None
-    #: The limit the runner will actually enforce on this call, filled in by
-    #: EngineRunner before build_command. None means it has not run yet -- an
+    #: The limit the runner will actually enforce on this call. A caller-set value
+    #: wins over the setting; else EngineRunner fills it before build_command. None means it has not run yet -- an
     #: engine that tells its CLI a limit must read this, not the setting, or
     #: it names one figure while the runner kills it at another.
     timeout_sec: float | None = None

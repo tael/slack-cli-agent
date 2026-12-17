@@ -228,7 +228,7 @@ class EngineRunner:
             return blocked
         # After the block check: a refused request never reaches the process,
         # so a payload record for it would count bytes nobody sent.
-        timeout = timeout_sec if timeout_sec is not None else self._settings.request_timeout_sec
+        timeout = timeout_sec or request.timeout_sec or self._settings.request_timeout_sec
         # Set before build_command: an engine that passes its own limit to the
         # CLI has to name the one enforced here.
         request = dataclasses.replace(request, timeout_sec=timeout)
