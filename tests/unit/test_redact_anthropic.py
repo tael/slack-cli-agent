@@ -24,3 +24,7 @@ def test_plain_text_and_slack_behaviour_unchanged() -> None:
     assert redact("xoxb-123456") == REDACTED
     assert contains_secret("xoxb-123456")
     assert not contains_secret("sk-ant-oat01-" + "Qw3rTy9u" * 5)
+
+
+def test_oauth_env_name_needs_an_identifier_boundary() -> None:
+    assert redact("NOT_CLAUDE_CODE_OAUTH_TOKEN=public") == "NOT_CLAUDE_CODE_OAUTH_TOKEN=public"

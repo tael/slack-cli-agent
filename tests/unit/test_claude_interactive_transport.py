@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -206,6 +207,15 @@ def test_unknown_dialog_falls_back_to_p(harness: Harness) -> None:
     assert fallback["result"] == "from -p"
     assert fallback["interactive"] == {"execution_path": "interactive_fallback"}
     assert harness.backends[0].terminated and harness.backends[0].written == []
+
+
+def test_startup_screen_log_masks_credentials(harness: Harness, caplog: pytest.LogCaptureFixture) -> None:
+    harness.script = ["CLAUDE_CODE_OAUTH_TOKEN=leakvalue123\r\n" + UNKNOWN_SCREEN]
+    with caplog.at_level(logging.WARNING):
+        harness.run()
+    joined = " ".join(r.getMessage() for r in caplog.records)
+    assert "대화형 기동 화면 끝" in joined
+    assert "leakvalue123" not in joined
 
 
 def test_bad_argv_falls_back(harness: Harness) -> None:

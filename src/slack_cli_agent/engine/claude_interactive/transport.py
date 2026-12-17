@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from slack_cli_agent.core.secrets import redact
 from slack_cli_agent.engine.claude_interactive.argv import (
     InteractiveArgvError,
     session_id_of,
@@ -169,7 +170,7 @@ class InteractiveTransport:
                 lambda: any(turn_dir.glob("UserPromptSubmit-*.json")),
             )
             if startup.status is not StartupStatus.READY:
-                log.warning("대화형 기동 화면 끝(%s) : %s", startup.handled, startup.screen_tail[-400:])
+                log.warning("대화형 기동 화면 끝(%s) : %s", startup.handled, redact(startup.screen_tail)[-400:])
                 backend.terminate(grace=self._grace(deadline))
                 remaining = deadline - self.clock.now()
                 if remaining <= 0:

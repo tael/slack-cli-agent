@@ -23,7 +23,7 @@ SLACK_TOKEN_RE = re.compile(r"(?:xox[abcdeprs]|xapp|xwfp)-[A-Za-z0-9가-힣-]{2,
 ANTHROPIC_TOKEN_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")
 
 # The value form has no recognisable prefix, so the variable name is the anchor.
-OAUTH_ENV_RE = re.compile(r"(CLAUDE_CODE_OAUTH_TOKEN\s*=\s*)(?:\"[^\"]*\"|'[^']*'|\S+)")
+OAUTH_ENV_RE = re.compile(r"(?<![A-Za-z0-9_])(CLAUDE_CODE_OAUTH_TOKEN\s*=\s*)(?:\"[^\"]*\"|'[^']*'|\S+)")
 
 REDACTED = "***"
 
