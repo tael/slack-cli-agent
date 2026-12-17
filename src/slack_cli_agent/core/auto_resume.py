@@ -89,14 +89,14 @@ class EarlierAttempt:
     seconds: int
 
     @classmethod
-    def of(cls, turn: ResumeTurn) -> EarlierAttempt:
+    def of(cls, turn: ResumeTurn, elapsed_sec: float = 0.0) -> EarlierAttempt:
         """The failed first attempt of `turn`, before a retry replaces its response."""
         response = turn.response
         limit = getattr(response.failure_detail, "timeout_sec", None)
         seconds = limit if response.failure_reason == "timeout" and limit else round(response.elapsed or 0.0)
         return cls(
             engine=response.engine, session_id=response.session_id or turn.decision.session_id or "",
-            workdir=getattr(turn.request, "workdir", None), seconds=int(seconds),
+            workdir=getattr(turn.request, "workdir", None), seconds=int(max(seconds, elapsed_sec)),
         )
 
 
@@ -273,13 +273,13 @@ class AutoResume:
             log.warning("시간 상한 안내 게시 실패", exc_info=True)
         return TimeoutOutcome(queued, answered)
 
-    def note_first_attempt(self, turn: ResumeTurn) -> None:
+    def note_first_attempt(self, turn: ResumeTurn, elapsed_sec: float = 0.0) -> None:
         """Keeps what the failed first attempt ran for, since the retry replaces the turn's response."""
         # A retry that succeeds never reaches `on_timeout`, so old entries are dropped here.
         stale = self._now() - DAY_SEC
         self._first_attempts = {k: v for k, v in self._first_attempts.items() if k[2] >= stale}
         try:
-            self._first_attempts[self._reservation_key(turn)] = EarlierAttempt.of(turn)
+            self._first_attempts[self._reservation_key(turn)] = EarlierAttempt.of(turn, elapsed_sec)
         except Exception:
             log.warning("첫 시도 기록 실패", exc_info=True)
 

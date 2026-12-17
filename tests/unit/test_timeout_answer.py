@@ -70,3 +70,9 @@ def test_a_cut_inside_a_code_fence_closes_the_fence() -> None:
 def test_last_words_made_only_of_tags_and_no_tools_say_no_progress() -> None:
     progress = TurnProgress(last_text="<@U01234567>", tool_counts=(), tool_errors=0)
     assert timeout_answer(30, progress, "") == "30초 상한에 걸려 끊김.\n" + PROGRESS_NONE
+
+
+def test_a_triple_backtick_inside_a_line_is_not_a_fence() -> None:
+    text = "가" * 300 + " ``` " + "나" * 400
+    answer = timeout_answer(30, TurnProgress(last_text=text, tool_counts=(), tool_errors=0), "")
+    assert not answer.rstrip().endswith("```")

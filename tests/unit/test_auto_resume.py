@@ -446,6 +446,14 @@ class TestTimeout:
         auto.on_timeout(turn(response=self.timed_out()), posted.append)
         assert posted == ["900초 상한에 걸려 끊김.\n" + PROGRESS_NONE]
 
+    def test_the_total_counts_the_time_spent_before_the_first_attempt_ran(self, audit, jobs, clock) -> None:
+        auto, posted = make(audit, jobs, clock), []
+        t = turn(response=fail_response("timeout", FailureDetail(timeout_sec=900)))
+        auto.note_first_attempt(t, 1000.0)
+        t.response = fail_response("timeout", FailureDetail(timeout_sec=225))
+        auto.on_timeout(t, posted.append)
+        assert "합계 1225초: 첫 시도 1000초" in posted[0]
+
     def test_the_chain_limit_is_told_in_the_same_answer(self, audit, jobs, clock) -> None:
         posted: list[str] = []
         step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1700000001.000100", "origin_start": NOW - 100}}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ..engine.turn_progress import LAST_TEXT_MAX_CHARS, TurnProgress
@@ -31,6 +32,7 @@ class FirstAttempt:
 
 
 FENCE = "```"
+_FENCE_LINE_RE = re.compile(r"^\s*```", re.MULTILINE)
 
 
 def _quotable(text: str) -> str:
@@ -45,7 +47,7 @@ def _quotable(text: str) -> str:
     if len(cleaned) <= LAST_TEXT_MAX_CHARS:
         return cleaned
     cut = cleaned[: LAST_TEXT_MAX_CHARS - 1] + "…"
-    return cut + "\n" + FENCE if cut.count(FENCE) % 2 else cut
+    return cut + "\n" + FENCE if len(_FENCE_LINE_RE.findall(cut)) % 2 else cut
 
 
 def _progress_lines(progress: TurnProgress, last_label: str, tools_label: str) -> list[str]:
