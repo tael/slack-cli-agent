@@ -1,0 +1,209 @@
+"""Engine env, plan-gate env and participant lookups of RequestPipeline, split out of pipeline.py."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from ..config.channel import (
+    ChannelConfig,
+    advisor_enabled,
+)
+from ..engine.base import (
+    Engine,
+)
+from ..engine.tool_selection import ToolSelection
+from ..guard import pending_ledger as _ledger
+from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
+from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
+from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
+from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
+from ..guard.plan_start import REFINE_MODES as PLAN_REFINE_MODES
+from ..guard.plan_start import SOURCES_ENV as PLAN_SOURCES_ENV
+from ..guard.plan_start import WORKFLOWS_ENV as PLAN_WORKFLOWS_ENV
+from ..guard.plan_steps import SKILLS_ENV as PLAN_SKILLS_ENV
+from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
+from ..guard.plan_steps import scan_skills
+from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV
+from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
+from ..prompt.sections import (
+    flow_applies,
+)
+from .context import RequestContext
+from .errors import ConfigError
+from .pipeline_ports import (
+    AgentTableEngine,
+    ChannelListing,
+    ChannelLookupPort,
+)
+from .turn_decisions import legacy_session_names as legacy_session_names
+
+log = logging.getLogger("slack_cli_agent.core.pipeline")
+
+
+class EngineEnvMixin:
+    """Mixin for RequestPipeline: the per-turn env the engine hooks read, and who is present."""
+
+    if TYPE_CHECKING:
+        _engine: Engine
+        _channels: ChannelLookupPort
+        _pending_ledger: bool
+        _owner_user_id: str
+        _name_resolver: Callable[[str], str]
+        _participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None
+        _plan_gate_responses: int
+        _plan_workflows: Mapping[str, str]
+        _plan_intake: bool
+        _plan_refine: str
+        _plan_intake_inject: bool
+        _plan_steps: bool
+        _plan_skills_dir: Path | None
+        _plan_intake_check: bool
+        _plan_intake_schema: int
+        _plan_output_check: str
+
+        def _can_delegate(self, tools: ToolSelection) -> bool: ...
+
+        def _advisor_model(self) -> str: ...
+
+    def _engine_env(
+        self,
+        channel: str,
+        config: ChannelConfig | None,
+        tier: str,
+        *,
+        advisor_active: bool = False,
+    ) -> dict[str, str]:
+        """Per-turn env the engine's built-in Stop hook reads (finish_review):
+        POST_CHANNEL is this turn's channel, ADVISOR_ACTIVE whether this turn
+        runs the advisor structure, ADVISOR_MODEL its model hint, and
+        ADVISOR_CHANNELS and CODE_FIRST_CHANNELS the comma-separated channel
+        IDs whose channels.json entry allows the advisor or sets code_first.
+
+        Read per turn so an edit to channels.json applies without a restart.
+        A lookup that can only answer `get` (a test double, a plugin store)
+        still gets the current channel judged correctly -- the hook only asks
+        whether POST_CHANNEL is in the set.
+        """
+        channels = self._channels
+        configs: Mapping[str, ChannelConfig] = (
+            channels.all() if isinstance(channels, ChannelListing) else ({channel: config} if config else {})
+        )
+        return {
+            "TURN_TIER": tier,
+            "POST_CHANNEL": channel,
+            "ADVISOR_ACTIVE": "1" if advisor_active else "0",
+            "ADVISOR_MODEL": self._advisor_model() if advisor_active else "",
+            "ADVISOR_CHANNELS": ",".join(sorted(cid for cid, c in configs.items() if advisor_enabled(c))),
+            "CODE_FIRST_CHANNELS": ",".join(sorted(cid for cid, c in configs.items() if c.code_first)),
+            # # finish_review.named_turn also blocks an owner-name turn reference written without the honorific.
+            "OWNER_NAME": self._owner_name(),
+            # guard/pending_ledger: "0" drops the cross-turn ledger chain.
+            _ledger.OFF_ENV: "1" if self._pending_ledger else "0",
+        }
+
+    #: Tiers whose turn the Stop hook's model verify blocks at most once.
+    VERIFY_ONE_BLOCK_TIERS: frozenset[str] = frozenset({"owner_trusted", "owner"})
+
+    def _verify_cap_env(self, tier: str) -> dict[str, str]:
+        """SCA_FINISH_VERIFY_MAX_BLOCKS for guard/finish_review
+        (resolve_rule_caps): 1 on an owner turn, unset otherwise."""
+        if tier in self.VERIFY_ONE_BLOCK_TIERS:
+            return {VERIFY_MAX_BLOCKS_ENV: "1"}
+        return {}
+
+    def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
+        """PLAN_GATE is positive and FlowSection applies (same flow_applies)."""
+        chat = config is not None and (config.chat == "active" or config.mode == "chat")
+        return self._plan_gate_responses > 0 and flow_applies(tier, chat=chat)
+
+    def _plan_gate_env(
+        self,
+        tier: str,
+        config: ChannelConfig | None,
+        tools: ToolSelection | None = None,
+    ) -> dict[str, str]:
+        """PLAN_GATE and the planner's parameters; {} (no plan) on a turn that cannot delegate."""
+        if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
+            return {}
+        env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
+        skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
+        # Installed skills are sources too; without them the planner names systems it cannot reach.
+        sources = self._plan_sources(tools, skills)
+        if self._plan_workflows:
+            env[PLAN_WORKFLOWS_ENV] = json.dumps(self._plan_workflows, ensure_ascii=False)
+        if self._plan_intake:
+            env[PLAN_INTAKE_ENV] = "1"
+            if self._plan_intake_schema == 2:
+                env[PLAN_INTAKE_SCHEMA_ENV] = "2"
+            if self._plan_intake_inject:
+                env[INTAKE_INJECT_ENV] = "1"
+            if self._plan_intake_check:
+                env[PLAN_CHECK_ENV] = "1"
+            if self._plan_output_check in PLAN_OUTPUT_MODES:
+                env[PLAN_OUTPUT_CHECK_ENV] = self._plan_output_check
+        if self._plan_refine in PLAN_REFINE_MODES:
+            env[PLAN_REFINE_ENV] = self._plan_refine
+        if self._plan_steps:
+            env[PLAN_STEPS_ENV] = "1"
+            env[PLAN_SKILLS_ENV] = json.dumps(
+                [{"name": s["name"], "description": s["description"]} for s in skills],
+                ensure_ascii=False,
+            )
+        if sources and (self._plan_intake or self._plan_steps):
+            env[PLAN_SOURCES_ENV] = json.dumps(sources, ensure_ascii=False)
+        if skills:
+            env[PLAN_SKILL_NAMES_ENV] = json.dumps([s["name"] for s in skills], ensure_ascii=False)
+        return env
+
+    def _plan_sources(self, tools: ToolSelection | None, skills: list[dict[str, str]]) -> list[str]:
+        """Tool names then skill names, without repeats."""
+        names = list(tools.names) if tools is not None else []
+        return list(dict.fromkeys([*names, *(s["name"] for s in skills)]))
+
+    def _turn_plan_sources(self, tools: ToolSelection) -> list[str]:
+        skills = scan_skills(self._plan_skills_dir) if self._plan_skills_dir is not None else []
+        return self._plan_sources(tools, skills)
+
+    def _delegation_env(self, tools: ToolSelection) -> dict[str, str]:
+        """AGENT_DELEGATION for the guard hooks and the planner, set when
+        _can_delegate. Independent of PLAN_GATE."""
+        if not self._can_delegate(tools):
+            return {}
+        # The names let the planner offer only workers this profile registers
+        # (plan_start.registered_workers).
+        return {AGENT_DELEGATION_ENV: ",".join(self._worker_names()) or "1"}
+
+    def _worker_names(self) -> tuple[str, ...]:
+        """The subagent names of the engine's profile; () on a test double."""
+        engine = self._engine
+        if not isinstance(engine, AgentTableEngine):
+            return ()
+        try:
+            agents = engine.agent_table()
+        except (AttributeError, ConfigError):
+            return ()
+        return tuple(agents) if isinstance(agents, Mapping) else ()
+
+    def _owner_name(self) -> str:
+        if not self._owner_user_id:
+            return ""
+        try:
+            name = self._name_resolver(self._owner_user_id) or ""
+        except Exception as exc:  # noqa: BLE001 — a lookup failure only weakens one hook rule
+            log.warning("오너 이름을 찾지 못했다 : %s", exc)
+            return ""
+        return "" if name == self._owner_user_id else name
+
+    def _present_people(self, ctx: RequestContext) -> tuple[tuple[str, str], ...]:
+        # A lookup failure just omits this from the prompt; it must not block the reply.
+        if self._participants is None:
+            return ()
+        try:
+            return self._participants(ctx.channel, ctx.thread_ts)
+        except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
+            log.warning("함께 있는 사람을 세지 못했다 : %s", exc)
+            return ()
