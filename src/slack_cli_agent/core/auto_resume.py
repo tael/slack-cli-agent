@@ -232,6 +232,13 @@ class AutoResume:
             self._record_failure(turn, exc)
             return False
 
+    def will_resume_timeout(self, turn: ResumeTurn) -> bool:
+        """Whether `on_timeout` would queue a resume for this timed-out turn, so a retry is redundant."""
+        if self._mode != MODE_ON or turn.response.failure_reason != "timeout":
+            return False
+        verdict = self._timeout_verdict(turn)
+        return verdict is not None and not verdict.skip_reason
+
     def _timeout_verdict(self, turn: ResumeTurn) -> _Verdict | None:
         if self._mode == MODE_OFF:
             return None

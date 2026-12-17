@@ -152,6 +152,7 @@ from .pipeline_reply import (
 from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
+from .timeout_retry import RetryPolicy
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 from .turn_decisions import legacy_session_names as legacy_session_names
 from .turn_model_usage import turn_model_usage as _turn_model_usage
@@ -434,7 +435,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # settings.pending_ledger. False drops the cross-turn ledger chain from
         # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
         pending_ledger: bool = True,
-        auto_resume: AutoResume | None = None,
+        auto_resume: AutoResume | None = None, request_timeout_sec: float = 900,
         # Read every turn, so the retrieval block can be switched off without a
         # restart. None never retrieves.
         retrieval_config: Callable[[], RetrievalConfig] | None = None,
@@ -448,6 +449,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         self._figurative_env = figurative_env
         self._pending_ledger = pending_ledger
         self._auto_resume = auto_resume or AutoResume.disabled()
+        self._retry = RetryPolicy(request_timeout_sec, session_manager)
         self._spawn = spawn or _spawn_daemon
         self._mcp_routing = mcp_routing
         self._turn_token_warn = turn_token_warn
@@ -861,10 +863,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         )
         with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext(), self._prestart_or_serial(turn):
             self._invoke(turn)
-            if not turn.response.ok and self._sessions.should_retry_with_new_session(
-                turn.response.failure_reason or ""
-            ):
-                self._retry_on_new_session(turn)
+            if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
+                self._retry_on_new_session(turn, budget)
                 self._invoke(turn)
 
         turn.elapsed = self._now() - turn.start
@@ -884,7 +884,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         turn.response = self._invoker.invoke(turn.request)
         turn.engine_end = self._timing_stamp()
 
-    def _retry_on_new_session(self, turn: _Turn) -> None:
+    def _retry_on_new_session(self, turn: _Turn, timeout_sec: float) -> None:
         ctx = turn.ctx
         turn.decision = self._sessions.reset(
             turn.key, engine=self._engine.serving_name(), tier=turn.tier, fingerprint=turn.fingerprint,
@@ -913,7 +913,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             turn, resumed=False,
         )
         turn.request = replace(
-            turn.request, session_id=turn.decision.session_id, resume=False,
+            turn.request, session_id=turn.decision.session_id, resume=False, timeout_sec=timeout_sec,
             prompt=_with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge,
