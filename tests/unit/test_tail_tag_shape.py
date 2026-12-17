@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from slack_cli_agent.core.markers import (
@@ -95,3 +97,41 @@ def test_real_watch_still_registers(text: str) -> None:
 @pytest.mark.parametrize("text", ["코드:\n```\n[[RECIPIENT:OWNER]]", "* [[RECIPIENT:OWNER]]"])
 def test_recipient_after_an_unclosed_fence_is_still_read(text: str) -> None:
     assert take_recipient_tag(text)[1] is not None
+
+
+def test_a_code_span_closed_on_its_own_line_does_not_open_a_fence() -> None:
+    text = "본문\n```ok```\n[[WATCH: x]]\n[[RECIPIENT:OWNER]]"
+    assert search_tail_tag(WATCH_RE, text) is not None
+    assert take_recipient_tag(text)[1] is not None
+
+
+def test_an_unclosed_tag_does_not_swallow_the_body_after_it() -> None:
+    text = "본문\n[[WATCH: x]]\n[[미완성\n실제 본문\n[[CONTINUE]]"
+    assert search_tail_tag(WATCH_RE, text) is None
+    main, _, _ = figurative.prepare(text)
+    assert "실제 본문" in main
+
+
+def test_strip_control_tags_reads_a_bold_multiline_watch_and_keeps_a_quoted_example() -> None:
+    cleaned, dropped = strip_control_tags("본문\n**[[WATCH: a\nb]]**")
+    assert cleaned == "본문" and len(dropped) == 1
+    quoted = "> 예시: [[WATCH: 배포 확인]]"
+    assert strip_control_tags(quoted) == (quoted, [])
+
+
+def test_a_long_run_of_example_tags_stays_fast() -> None:
+    text = "```\n" + "[[WATCH: x]]\n" * 3000 + "끝"
+    started = time.perf_counter()
+    search_tail_tag(WATCH_RE, text)
+    search_tail_tag(RECIPIENT_TAG, text)
+    figurative.prepare(text)
+    strip_control_tags(text)
+    assert time.perf_counter() - started < 0.2
+
+
+@pytest.mark.parametrize("junk", ["\nend", "\nend]]"])
+def test_a_long_run_of_real_tags_before_junk_stays_fast(junk: str) -> None:
+    text = "본문" + ("\n\n[[WATCH: x]]") * 3000 + junk
+    started = time.perf_counter()
+    search_tail_tag(WATCH_RE, text)
+    assert time.perf_counter() - started < 0.1

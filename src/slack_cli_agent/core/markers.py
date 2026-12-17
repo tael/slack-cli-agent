@@ -15,7 +15,7 @@ from typing import Literal
 # the lookahead pins it to the whole run so spaces belong to one quantifier only.
 TAG_LINE_LEAD = r"[ \t]*\**"
 TAG_LINE_END = r"[ \t*]*"
-TAIL_TAG = r"\[\[[^\]]*\]\]"
+TAIL_TAG = r"\[\[(?:(?!\[\[)[^\]])*\]\]"
 TAIL_TAG_LINE = rf"(?:[ \t]*\n)+{TAG_LINE_LEAD}(?=\[\[){TAIL_TAG}[ \t*]*(?![ \t*])"
 TAIL_TAGS = rf"(?:{TAIL_TAG_LINE})*"
 BLOCK_LEAD = r"(?<![^\n])(?=[ \t*])[ \t]*\**(?=\[\[)"
@@ -256,7 +256,7 @@ def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
     in_fence = False
     for line in text.split("\n"):
         stripped = line.strip()
-        if stripped.startswith("```"):
+        if _toggles_fence(stripped):
             in_fence = not in_fence
             out.append(line)
             continue
@@ -289,14 +289,20 @@ _CONTROL_TAG_LINE_RE = re.compile(
 # line. Matched only after the line pass, so a trailing [[NOWATCH]] line is already gone
 # and can't stretch the match.
 _TRAILING_WATCH_RE = re.compile(
-    r"(\[\[WATCH(?:@\d{4}-\d{2}-\d{2})?:(?:(?!\[\[|\]\]).)+?\]\])\s*\Z",
+    r"(?:(?<![^\n])[ \t]*\*+(?=\[\[))?"
+    r"(\[\[WATCH(?:@\d{4}-\d{2}-\d{2})?:(?:(?!\[\[|\]\]).)+?\]\])[ \t*]*(?![ \t*])\s*\Z",
     re.DOTALL,
 )
 
 
+def _toggles_fence(stripped_line: str) -> bool:
+    """A fence line opens or closes a block; a span closed on its own line does neither."""
+    return stripped_line.startswith("```") and not (len(stripped_line) > 6 and stripped_line.endswith("```"))
+
+
 def _inside_open_fence(prefix: str) -> bool:
     """True when `prefix` leaves a ``` fence open, i.e. what follows is code."""
-    return sum(1 for ln in prefix.split("\n") if ln.strip().startswith("```")) % 2 == 1
+    return sum(1 for ln in prefix.split("\n") if _toggles_fence(ln.strip())) % 2 == 1
 
 
 _BULLET_ONLY_PREFIX_RE = re.compile(r"[ \t]*[*+\-][ \t]+\Z")
@@ -313,6 +319,15 @@ def is_example_tag(text: str, tag_start: int, *, code_examples: bool = True) -> 
     return bool(_BULLET_ONLY_PREFIX_RE.match(prefix)) or _inside_open_fence(text[:tag_start])
 
 
+TAIL_SEARCH_WINDOW = 2000
+
+
+def tail_search_start(text: str) -> int:
+    """Where to start looking for tail tags: a tag chain longer than the window is no marker block,
+    and scanning from every early `[[` of a long run of tags is quadratic."""
+    return max(0, len(text) - TAIL_SEARCH_WINDOW)
+
+
 def search_tail_tag(
     pattern: re.Pattern[str], text: str, *, code_examples: bool = True,
 ) -> re.Match[str] | None:
@@ -322,7 +337,9 @@ def search_tail_tag(
     A recipient tag passes `code_examples=False`: skipping a real one that follows an
     unclosed fence would block the whole reply, while a shown example is rare.
     """
-    pos = 0
+    if not text.rstrip().rstrip("*").rstrip().endswith("]]"):
+        return None
+    pos = tail_search_start(text)
     while pos <= len(text):
         m = pattern.search(text, pos)
         if m is None:
@@ -356,7 +373,7 @@ def strip_plan_blocks(text: str) -> tuple[str, list[str]]:
     in_block = False
     for line in text.split("\n"):
         stripped = line.strip()
-        if stripped.startswith("```"):
+        if _toggles_fence(stripped):
             in_fence = not in_fence
             in_block = False
             out.append(line)
@@ -392,7 +409,7 @@ def strip_control_tags(text: str) -> tuple[str, list[str]]:
     in_fence = False
     for line in text.split("\n"):
         stripped = line.strip()
-        if stripped.startswith("```"):
+        if _toggles_fence(stripped):
             in_fence = not in_fence
             out.append(line)
             continue
@@ -404,8 +421,8 @@ def strip_control_tags(text: str) -> tuple[str, list[str]]:
             continue
         out.append(line)
     rest = "\n".join(out)
-    m = _TRAILING_WATCH_RE.search(rest)
-    if m and not _inside_open_fence(rest[: m.start()]):
+    m = _TRAILING_WATCH_RE.search(rest, tail_search_start(rest))
+    if m and not is_example_tag(rest, m.start(1)):
         dropped.append(m.group(1))
         rest = rest[: m.start()]
     if not dropped:

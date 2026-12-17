@@ -34,7 +34,7 @@ from typing import Any, ClassVar, Protocol
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.markers import TAIL_TAG_LINE
+from slack_cli_agent.core.markers import TAIL_TAG_LINE, tail_search_start
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard
 from slack_cli_agent.prompt.code_terms import replace_code_terms
 from slack_cli_agent.prompt.sections import is_silent
@@ -181,7 +181,7 @@ def same_body(a: str, b: str) -> bool:
 def prepare(body: str) -> tuple[str, str, list[dict[str, str]]]:
     """(main with code terms replaced, trailing marker tail, code-term fixes).
     Shared by the guard and the Stop hook so both correct the same text."""
-    m = _TAIL_TAG_RE.search(body)
+    m = _TAIL_TAG_RE.search(body, tail_search_start(body))
     main, tail = (body[: m.start()], body[m.start():]) if m else (body, "")
     main, term_fixes = replace_code_terms(main)
     return main, tail, term_fixes
