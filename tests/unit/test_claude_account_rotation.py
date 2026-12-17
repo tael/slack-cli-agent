@@ -305,3 +305,15 @@ def test_warm_up_is_skipped_when_the_run_would_start_on_another_account(tmp_path
     t.rotating._inner.warm_up = lambda engine, request, timeout_sec=None: seen.append(request)  # type: ignore[method-assign]
     t.rotating.warm_up(t.primary, _session_request(t.workdir))
     assert seen == []
+
+
+def test_retry_without_a_session_id_starts_a_new_session_each_attempt(tmp_path) -> None:
+    t = _session_setup(tmp_path, [9, 0])
+    request = dataclasses.replace(_session_request(t.workdir), session_id=None)
+    t.primary.new_session_id = iter(  # type: ignore[method-assign]
+        ["33333333-3333-3333-3333-333333333333", "44444444-4444-4444-4444-444444444444"]
+    ).__next__
+    response = t.rotating.run(t.primary, request)
+    assert response.ok
+    assert [flag for flag, _ in t.flags] == ["--session-id", "--session-id"]
+    assert t.flags[0][1] != t.flags[1][1]
