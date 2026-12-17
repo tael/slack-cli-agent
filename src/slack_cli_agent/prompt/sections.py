@@ -278,7 +278,7 @@ class KnowledgeSection(BudgetAwareSection):
     sections keeps the shared prefix identical for the prompt cache."""
 
     def __init__(self, part: str = "all") -> None:
-        self._part = part
+        self.part = part
 
     def applies_to(self, ctx: CompositionContext) -> bool:
         return True
@@ -290,7 +290,7 @@ class KnowledgeSection(BudgetAwareSection):
 
     def render_within(self, ctx: CompositionContext, budget: int) -> BudgetedRender:
         for_loader = None if budget < 0 else max(0, budget - len(self._SEPARATOR.encode("utf-8")))
-        part = KNOWLEDGE_FIXED_COMMON if ctx.request_header and self._part == KNOWLEDGE_FIXED else self._part
+        part = KNOWLEDGE_FIXED_COMMON if ctx.request_header and self.part == KNOWLEDGE_FIXED else self.part
         text, omitted = ctx._knowledge_or_raise().knowledge_selection(
             ctx.channel_slug, ctx.prompt, budget=for_loader, part=part,
             chat=ctx.is_chat,

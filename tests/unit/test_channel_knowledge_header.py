@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,7 @@ def test_two_channels_share_a_longer_system_prompt_prefix(tmp_path: Path) -> Non
     app.close()
 
 
-def test_first_turn_header_carries_the_channel_knowledge(tmp_path: Path) -> None:
+def test_first_turn_header_carries_the_moved_knowledge(tmp_path: Path) -> None:
     composer, app = _app(tmp_path)
     header = composer.request_header(_ctx("alpha", session_header=True))
     assert header.startswith(REQUEST_HEADER_TITLE)
@@ -100,10 +101,10 @@ def test_first_turn_header_carries_the_channel_knowledge(tmp_path: Path) -> None
     app.close()
 
 
-def test_channel_knowledge_text_is_available_without_the_header(tmp_path: Path) -> None:
+def test_moved_knowledge_text_is_available_without_the_header(tmp_path: Path) -> None:
     composer, app = _app(tmp_path)
-    assert "알파 채널 지식" in composer.channel_knowledge(_ctx("alpha"))
-    assert composer.channel_knowledge(_ctx("nothing")) == ""
+    assert "알파 채널 지식" in composer.moved_knowledge(_ctx("alpha"))
+    assert composer.moved_knowledge(_ctx("nothing")) == ""
     app.close()
 
 
@@ -128,7 +129,7 @@ class _ChannelHeaderComposer(FakeComposer):
     def request_header(self, ctx: Any) -> str:
         return "CHANNEL-NOTE" if ctx.session_header else ""
 
-    def channel_knowledge(self, ctx: Any) -> str:
+    def moved_knowledge(self, ctx: Any) -> str:
         return "CHANNEL-NOTE"
 
 
@@ -148,3 +149,51 @@ class TestPipelineSessionHeader:
         failed, retry = parts["runner"].calls[2:]
         assert failed.resume is True and "CHANNEL-NOTE" not in failed.prompt
         assert retry.resume is False and "CHANNEL-NOTE" in retry.prompt
+
+
+def _variants() -> dict[str, dict[str, Any]]:
+    return {
+        "channel": {"channel_slug": "beta", "channel": "C2", "thread_ts": "9.9"},
+        "other_mode": {"channel_mode": "private"},
+        "when_words": {"prompt": "airflow 봐줘"},
+        "unaddressed": {"unaddressed": True},
+        "reach": {"turn_reads_only": True, "turn_acting_tools": ("Bash",)},
+        "no_delegation": {"delegation": False},
+        "plan_agent": {"plan_agent": True},
+        "advisor": {"advisor_enabled": True},
+        "rich": {"is_rich": True},
+        "main_ack": {"main_ack": True},
+        "authority": {"authority_granted": True, "mechanism_open": True},
+        "watch_check": {"watch_check": True},
+    }
+
+
+def test_same_tier_system_prompt_is_identical_across_channels_and_messages(tmp_path: Path) -> None:
+    composer, app = _app(tmp_path)
+    (app.profile.paths.knowledge / "_airflow.md").write_text(
+        "<!-- when: airflow -->\n에어플로우 지식\n", encoding="utf-8",
+    )
+    for tier, trust in (("owner", TrustLevel.OWNER), ("read", TrustLevel.GENERAL)):
+        principal = Principal(user_id="U", channel="C1", trust=trust, is_direct_message=False)
+        base = _ctx("alpha", principal=principal, turn_tier=tier, delegation=True)
+        expected = composer.compose(base)
+        for name, change in _variants().items():
+            assert composer.compose(replace(base, **change)) == expected, f"{tier}: {name}"
+    app.close()
+
+
+def test_moved_text_reaches_the_model_through_the_header(tmp_path: Path) -> None:
+    composer, app = _app(tmp_path)
+    (app.profile.paths.knowledge / "_airflow.md").write_text(
+        "<!-- when: airflow -->\n에어플로우 지식\n", encoding="utf-8",
+    )
+    base = _ctx("alpha", delegation=True)
+    legacy = composer.compose(replace(base, request_header=False, channel_slug="alpha"))
+    first = composer.request_header(replace(base, session_header=True, prompt="airflow 봐줘", unaddressed=True))
+    later = composer.request_header(replace(base, session_header=False, prompt="airflow 봐줘", unaddressed=True))
+    assert "에어플로우 지식" in first and "에어플로우 지식" not in later
+    assert "[이 턴 권한" in first and "[이 턴 권한" in later
+    assert "이 말은 너를 지목해 부른 것이 아니다" in first and "이 말은 너를 지목해 부른 것이 아니다" in later
+    assert "[이 턴 권한" in legacy
+    assert composer.compose(base) != legacy
+    app.close()

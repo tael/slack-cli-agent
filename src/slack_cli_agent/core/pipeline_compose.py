@@ -7,7 +7,7 @@ from typing import Any
 
 from ..prompt.composer import PromptComposer
 from ..prompt.sections import CompositionContext
-from .pipeline_ports import ChannelKnowledgeComposer, RequestHeaderComposer
+from .pipeline_ports import MovedKnowledgeComposer, RequestHeaderComposer
 
 
 def compose_turn_prompt(
@@ -38,6 +38,6 @@ def compose_turn_prompt(
     knowledge = report.knowledge_text
     if isinstance(composer, RequestHeaderComposer):
         header = composer.request_header(ctx)
-    if isinstance(composer, RequestHeaderComposer) and isinstance(composer, ChannelKnowledgeComposer):
-        knowledge = "\n\n".join(part for part in (knowledge, composer.channel_knowledge(ctx)) if part)
+    if isinstance(composer, RequestHeaderComposer) and isinstance(composer, MovedKnowledgeComposer):
+        knowledge = "\n\n".join(part for part in (knowledge, composer.moved_knowledge(ctx)) if part)
     return text, {**report.as_audit_dict(), **retrieval_audit}, header, knowledge

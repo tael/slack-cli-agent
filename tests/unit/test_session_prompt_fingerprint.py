@@ -133,7 +133,7 @@ class Test_fingerprint_stability:
         )
         for principal in (self.OWNER, self.STRANGER):
             first, second = self._two_turns(principal)
-            assert composer.compose(first) != composer.compose(second)
+            assert composer.request_header(first) != composer.request_header(second)
             assert composer.instruction_fingerprint(first) == composer.instruction_fingerprint(second)
         app.close()
 

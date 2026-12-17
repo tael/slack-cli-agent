@@ -3155,23 +3155,22 @@ class TestPromptCachePlacement:
             "U9", prompt="메타베이스 카드 봐줘", thread_ts="1762599999.000900",
             asker_name="다", asker_id="U9", watch_run_id="run-bbbb",
         )
-        a = composer.compose(ctx_a)
-        b = composer.compose(ctx_b)
-        assert a != b
-        assert "에어플로우 지식 원문" in a and "메타베이스 지식 원문" in b
+        a, b = composer.compose(ctx_a), composer.compose(ctx_b)
+        assert a == b
+        header_a = composer.request_header(replace(ctx_a, session_header=True))
+        header_b = composer.request_header(replace(ctx_b, session_header=True))
+        assert "에어플로우 지식 원문" in header_a and "메타베이스 지식 원문" in header_b
 
         sections = app._prompt_sections()
         fixed_end = next(
             i for i, s in enumerate(sections) if isinstance(s, TurnTierSection)
         ) + 1
-        fixed_only = SystemPromptComposer(
-            composer._library, composer._knowledge, sections[:fixed_end],
-        )
+        fixed_only = SystemPromptComposer(composer._library, composer._knowledge, sections[:fixed_end])
         fixed_a = fixed_only.compose(ctx_a)
         assert fixed_a == fixed_only.compose(ctx_b)
         assert a.startswith(fixed_a) and b.startswith(fixed_a)
         assert "공통 지식 원문" in fixed_a
-        assert "[이 턴 권한" in fixed_a
+        assert "[이 턴 권한" in header_a and "[이 턴 권한" not in a
         for value in (
             "1762500000", "run-aaaa", "a.png", "<@U1>", "에어플로우 지식 원문",
             "메타베이스 지식 원문", "채널 지식 원문",

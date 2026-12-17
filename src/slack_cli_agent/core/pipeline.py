@@ -231,12 +231,12 @@ def tier_note_retarget(
             return request
         wanted = _reach_under(request.tools, capabilities.execution_isolation)
         others = {_reach_under(request.tools, None), (True, ())} - {wanted}
-        prompt = request.system_prompt
+        # The note rides the user prompt's header on a request composed with one.
+        texts = [request.system_prompt, request.prompt]
         for other in others:
-            prompt = prompt.replace(note(other), note(wanted))
-        if prompt == request.system_prompt:
-            return request
-        return replace(request, system_prompt=prompt)
+            texts = [text.replace(note(other), note(wanted)) for text in texts]
+        return request if texts == [request.system_prompt, request.prompt] else replace(
+            request, system_prompt=texts[0], prompt=texts[1])
 
     return retarget
 

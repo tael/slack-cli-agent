@@ -358,9 +358,9 @@ class TestRegistryCandidates:
 #: sha256 of the production assembled instructions.
 #: Change it deliberately when a change edits the instructions.
 GOLDEN = {
-    "owner-chat": "8770520294092a7387313bb3a7a73d11601bd8feb50deafc3c16729de7a387dd",
-    "owner-work": "eff94bc4b6086ec05721bcef206e69b59033130e3ab476accd2f2dc51934547c",
-    "read-work": "30e7c8e61f00dfb8983d8c1481b51f576452f81326a991a7b14ee117449b95ea",
+    "owner-chat": "d5024ed081fed8588ec3753fe6c54b884c7a08871ff3d28acd43b7b886a0ddf6",
+    "owner-work": "d5024ed081fed8588ec3753fe6c54b884c7a08871ff3d28acd43b7b886a0ddf6",
+    "read-work": "2ce88b2b9c68cd1cbf90f37c34a664cafb141b5c92b0d233a52901ac7efde428",
 }
 
 

@@ -328,6 +328,18 @@ class TestFallbackEngine:
         assert "실행 도구는 Bash" not in sent
         assert sent.startswith("앞 지침\n") and sent.endswith("\n뒤 지침")
 
+    def test_a_note_in_the_user_prompt_header_is_retargeted_too(self, tmp_path) -> None:
+        from dataclasses import replace
+
+        fallback, _primary, secondary, _switcher = self._fallback(tmp_path)
+        request = self._request(fallback)
+        request = replace(request, prompt=request.system_prompt, system_prompt="")
+
+        fallback._run_secondary(request)
+
+        sent = secondary.built[0].prompt
+        assert "이 턴은 조회만 한다" in sent and "실행 도구는 Bash" not in sent
+
     def test_recovery_probe_receives_first_attempt_baseline_sentence(self, tmp_path) -> None:
         fallback, primary, _secondary, switcher = self._fallback(tmp_path)
         switcher.begin_switch("weekly limit", engine_name="codex")
