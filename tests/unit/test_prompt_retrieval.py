@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -328,3 +329,30 @@ def test_warm_builds_the_index_before_the_first_retrieve(world, monkeypatch: pyt
     monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: calls.append(self) or real(self, *a, **k))
     assert len(retrieve("예열단어", config, owner_turn=True, index_cache=cache)) == 1
     assert calls == []
+
+
+def test_a_background_rebuild_does_not_undo_a_synchronous_owner_refresh(
+    ttl_world, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, vault, clock = ttl_world
+    _write(vault / "Daily/d.md", "# d\n\n비공개낱말\n")
+    cache = IndexCache()
+    assert retrieve("비공개낱말", config, owner_turn=False, index_cache=cache) == []
+    started, release = threading.Event(), threading.Event()
+    real = retrieval._refresh
+
+    def gated(target, *args, **kwargs):
+        if target is not cache:  # the background copy waits while an owner turn refreshes synchronously
+            started.set()
+            assert release.wait(10)
+        return real(target, *args, **kwargs)
+
+    monkeypatch.setattr(retrieval, "_refresh", gated)
+    clock.now += 31
+    retrieve("비공개낱말", config, owner_turn=False, index_cache=cache)
+    assert started.wait(10)
+    assert len(retrieve("비공개낱말", config, owner_turn=True, index_cache=cache)) == 1
+    release.set()
+    cache.join_refresh()
+    assert cache._refreshed_owner is True
+    assert len(retrieve("비공개낱말", config, owner_turn=True, index_cache=cache)) == 1
