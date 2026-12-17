@@ -170,7 +170,7 @@ class TestTimeoutLogRedactsCredentials:
     ) -> None:
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
         ant = "sk-ant-api03-" + "Z9y8X7w6" * 8
-        payload = "p" * (TAIL_CHARS - 20) + ant
+        payload = "p" * (TAIL_CHARS - 20) + " " + ant
 
         def fake(cmd, cwd, timeout, env=None):
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=payload)
