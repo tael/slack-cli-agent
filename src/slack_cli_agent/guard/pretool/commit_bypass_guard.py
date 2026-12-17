@@ -7,7 +7,7 @@ authority -- main is protected and a pull request cannot merge without it. The
 hook is what keeps a violation from reaching the bot that runs this checkout,
 which CI cannot do because the bot boots from a local tree, so each way of
 getting code into the running bot without the hook is a hole, not a shortcut.
-This guard closes the five that exist:
+This guard closes the ones that exist:
 
 - ``--no-verify`` (and ``git commit -n``) tells git to skip the hook.
 - ``core.hooksPath`` pointed elsewhere (via ``git -c``, ``git config`` or the
@@ -19,7 +19,7 @@ This guard closes the five that exist:
   off as a whole, so a push that was never tested reaches CI. A person at a
   terminal still has the variable; a bot turn does not.
 
-The fourth hole is the one that does not involve git at all: a turn edits the
+One more hole does not involve git at all: a turn edits the
 checkout, writes the apply-request marker, and the supervisor restarts the bot
 on a working tree that was never committed. The restart report then flags the
 applied commit as carrying working-tree changes (supervisor._commit_line) --
@@ -33,7 +33,7 @@ up in a diff. Only the destructive shell forms deny.
 
 There is no escape hatch. Every deny here has a correct path that takes one
 more command (fix the violation, commit, stash), and an env var that waves the
-guard through would be the fifth hole.
+guard through would be another hole.
 
 Never fails the tool call -- every path ends in exit 0.
 """
