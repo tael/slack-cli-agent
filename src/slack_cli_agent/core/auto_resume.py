@@ -22,7 +22,7 @@ from ..jobs.claim import current_fence
 from ..jobs.ports import DailyCapReachedError, LeaseLostError
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
-from .context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
+from .context import ABSORBED_FIELD, AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from .markers import take_ask_tag, take_continue_tag
 from .timeout_answer import FirstAttempt, timeout_answer
 
@@ -122,6 +122,18 @@ def reaction_ts(ctx: RequestContext) -> str:
     """The message a turn's reaction belongs on: a resumed turn marks the origin, not its own ts."""
     step = (getattr(ctx, "extra", None) or {}).get(AUTO_RESUME_KEY)
     return str(step.get("origin_ts") or ctx.ts) if step else ctx.ts
+
+
+def absorbed_targets(ctx: RequestContext) -> list[str]:
+    """Reaction targets of the messages a resumed chain took over from collapsed requests."""
+    step = (getattr(ctx, "extra", None) or {}).get(AUTO_RESUME_KEY) or {}
+    return [str(ts) for ts in step.get(ABSORBED_FIELD) or []]
+
+
+def next_step_ts(ctx: RequestContext) -> str:
+    """The ts the resume step queued after this turn gets, the same formula the verdict uses."""
+    step = (getattr(ctx, "extra", None) or {}).get(AUTO_RESUME_KEY) or {}
+    return synthetic_ts(str(step.get("origin_ts") or ctx.ts), int(step.get("n") or 0) + 1)
 
 
 def audit_fields(ctx: RequestContext) -> dict[str, Any]:

@@ -4,7 +4,7 @@ particular implementation. Verified by tests/unit/test_jobs.py.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
@@ -131,6 +131,15 @@ class JobQueue(Protocol):
 
     def requeue(self, job_id: int, *, lease: str) -> bool:
         """Cancel a running job back to queued, e.g. on shutdown."""
+
+    def attach_absorbed(
+        self, channel: str, message_ts: str, targets: Sequence[str], *, fence: JobFence | None = None,
+    ) -> bool:
+        """Adds reaction targets to the absorbed list of a queued resume step.
+
+        False when no queued row has that key. With a fence, raises LeaseLostError if
+        the caller no longer holds the job, in the same transaction as the write.
+        """
 
     def resume_chain_tails(self, since: float) -> list[ChainTail]:
         """Finished last steps of auto-resume chains created after `since`.

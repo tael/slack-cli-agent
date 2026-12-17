@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from uuid import uuid4
 
-from ..core.context import AUTO_RESUME_KEY, RequestContext
+from ..core.context import ABSORBED_FIELD, AUTO_RESUME_KEY, RequestContext
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
 from .ports import ChainTail, DailyCapReachedError, Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
@@ -278,6 +279,29 @@ class SqliteJobQueue(SqliteRepository):
                     requeued.append(context)
 
         return ReclaimResult(requeued=requeued, failed=failed)
+
+    def attach_absorbed(
+        self, channel: str, message_ts: str, targets: Sequence[str], *, fence: JobFence | None = None,
+    ) -> bool:
+        """Adds reaction targets to the absorbed list of a queued resume step."""
+        with self._transaction() as conn:
+            if fence is not None and not self._holds(conn, fence):
+                raise LeaseLostError(f"점유를 잃은 작업 {fence.job_id}")
+            row = conn.execute(
+                "SELECT id, payload FROM jobs WHERE channel = ? AND message_ts = ? AND status = ?",
+                (channel, message_ts, JobStatus.QUEUED.value),
+            ).fetchone()
+            if row is None:
+                return False
+            context = RequestContext.from_json(row["payload"])
+            step = dict((context.extra or {}).get(AUTO_RESUME_KEY) or {})
+            if not step:
+                return False
+            merged = list(dict.fromkeys([*(step.get(ABSORBED_FIELD) or []), *targets]))
+            step[ABSORBED_FIELD] = merged
+            updated = replace(context, extra={**context.extra, AUTO_RESUME_KEY: step})
+            conn.execute("UPDATE jobs SET payload = ? WHERE id = ?", (updated.to_json(), row["id"]))
+        return True
 
     def resume_chain_tails(self, since: float) -> list[ChainTail]:
         rows = self._fetch_all(

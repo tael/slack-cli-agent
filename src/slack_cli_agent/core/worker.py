@@ -24,13 +24,13 @@ from ..engine.claude_interactive.pty_driver import terminate_live_interactive
 from ..engine.stream_json import terminate_live_stream_json
 from ..jobs.claim import holding_claim
 from ..jobs.heartbeat import WorkerHeartbeat
-from ..jobs.ports import Job, JobQueue, ReclaimResult
+from ..jobs.ports import Job, JobFence, JobQueue, LeaseLostError, ReclaimResult
 from ..reliability.catchup import CatchupReport, RetryStatus
 from ..reliability.ports import CatchupPort
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, APPLY_REQUESTER_GRACE_SEC, ApplyRequest
 from ..reliability.watchjobs import ActiveWatchPort
 from ..slack.reactions import ReactionMarker
-from .auto_resume import reaction_ts
+from .auto_resume import absorbed_targets, next_step_ts, reaction_ts
 from .slots import ConcurrencySlots, SlotToken, ThreadSlots
 from .wake import IdleWake
 
@@ -367,9 +367,41 @@ class Worker:
                 break
             self._queue.heartbeat(job_id, lease)
 
+    def _absorbed_by(self, context: RequestContext, buried: Sequence[RequestContext]) -> list[str]:
+        """Reaction targets that settle with this turn: the messages buried behind it and
+        the ones an earlier step of its chain, or a step buried here, already carried."""
+        found = [*absorbed_targets(context)]
+        for message in buried:
+            found.append(reaction_ts(message))
+            found.extend(absorbed_targets(message))
+        return list(dict.fromkeys(found))
+
+    def _hand_off_absorbed(self, job: Job, context: RequestContext) -> set[str]:
+        """Moves the absorbed messages onto the resume step this turn queued, so they take the
+        chain's final mark. Empty when nothing moved: the caller then settles them itself."""
+        with self._lock:
+            buried = list(self._skip_groups.get(context.key, []))
+        targets = self._absorbed_by(context, buried)
+        if not targets:
+            return set()
+        try:
+            attached = self._queue.attach_absorbed(
+                context.channel, next_step_ts(context), targets, fence=JobFence(job.id, job.lease),
+            )
+        except LeaseLostError:
+            return set()
+        except Exception:
+            log.warning("흡수 메시지를 이어받기 단계에 싣지 못했다 : %s:%s", context.channel, context.ts, exc_info=True)
+            return set()
+        return set(targets) if attached else set()
+
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
         mark: _Mark | None
         buried_mark: _Mark
+        keeps_chain_open = outcome.resumed and (
+            not outcome.ok or not (outcome.post_failed or outcome.answered or outcome.watching or outcome.silent)
+        )
+        handed = self._hand_off_absorbed(job, context) if keeps_chain_open else set()
         if outcome.resumed and not outcome.ok:
             # Handed to the queued resume: a failed row would be reopened by catch-up and run
             # the same request twice.
@@ -405,8 +437,9 @@ class Worker:
         # the claim loop, so the read-and-clear is taken under the lock.
         with self._lock:
             buried_all = self._skip_groups.pop(context.key, [])
-        for buried in buried_all:
-            buried_mark(buried.channel, reaction_ts(buried))
+        for target in self._absorbed_by(context, buried_all):
+            if target not in handed:
+                buried_mark(context.channel, target)
 
     def _pick_done_marks(self, outcome: HandleOutcome) -> tuple[_Mark, _Mark]:
         """The mark for the request itself and the one for messages buried
@@ -447,6 +480,8 @@ class Worker:
             self._markers.mark_waiting(context.channel, target)
         for context in result.failed:
             self._markers.mark_failed(context.channel, reaction_ts(context))
+            for target in absorbed_targets(context):
+                self._markers.mark_failed(context.channel, target)
         if not self._orphans_checked:
             self._orphans_checked = True
             try:
@@ -465,14 +500,15 @@ class Worker:
         settled = 0
         tails = self._queue.resume_chain_tails(self._now() - ORPHAN_MARK_WINDOW_SEC)
         for tail in tails[-ORPHAN_MARK_MAX_LOOKUPS:]:
-            channel, target = tail.context.channel, reaction_ts(tail.context)
-            marks = self._markers.current_marks(channel, target)
-            if not marks or not marks & IN_PROGRESS_MARKS:
-                continue
-            if self._watch_jobs is not None and self._watch_jobs.active_watch(channel, target):
-                continue
-            (self._markers.mark_done if tail.ok else self._markers.mark_failed)(channel, target)
-            settled += 1
+            channel = tail.context.channel
+            for target in (reaction_ts(tail.context), *absorbed_targets(tail.context)):
+                marks = self._markers.current_marks(channel, target)
+                if not marks or not marks & IN_PROGRESS_MARKS:
+                    continue
+                if self._watch_jobs is not None and self._watch_jobs.active_watch(channel, target):
+                    continue
+                (self._markers.mark_done if tail.ok else self._markers.mark_failed)(channel, target)
+                settled += 1
         if settled:
             log.warning("체인이 끝났는데 진행 표식이 남은 원 메시지 %d건을 정리했다", settled)
         return settled

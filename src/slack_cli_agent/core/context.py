@@ -17,6 +17,7 @@ WATCH_FOLLOWUP_KEY = "watch_followup"
 #: `extra` key of a request the auto-resume made. Holds the step number, the
 #: original request ts and the original turn's start time.
 AUTO_RESUME_KEY = "auto_resume"
+ABSORBED_FIELD = "absorbed"
 
 
 @dataclass(frozen=True)
