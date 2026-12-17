@@ -39,6 +39,7 @@ _REAL_SLEEP = time.sleep
 _Mark = Callable[[str, str], None]
 
 ORPHAN_MARK_WINDOW_SEC = 6 * 3600.0
+ORPHAN_MARK_MAX_LOOKUPS = 50
 IN_PROGRESS_MARKS = frozenset({"eyes", "hourglass"})
 
 log = logging.getLogger(__name__)
@@ -445,7 +446,10 @@ class Worker:
             self._markers.mark_waiting(context.channel, target)
         for context in result.failed:
             self._markers.mark_failed(context.channel, reaction_ts(context))
-        self.settle_orphaned_resume_marks()
+        try:
+            self.settle_orphaned_resume_marks()
+        except Exception:
+            log.warning("끝난 체인의 원 메시지 표식 정리 실패", exc_info=True)
         return result
 
     def settle_orphaned_resume_marks(self) -> int:
@@ -456,7 +460,8 @@ class Worker:
         progress, and nothing else ever revisits it.
         """
         settled = 0
-        for tail in self._queue.resume_chain_tails(self._now() - ORPHAN_MARK_WINDOW_SEC):
+        tails = self._queue.resume_chain_tails(self._now() - ORPHAN_MARK_WINDOW_SEC)
+        for tail in tails[-ORPHAN_MARK_MAX_LOOKUPS:]:
             channel, target = tail.context.channel, reaction_ts(tail.context)
             marks = self._markers.current_marks(channel, target)
             if not marks or not marks & IN_PROGRESS_MARKS:

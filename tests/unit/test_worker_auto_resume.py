@@ -307,3 +307,12 @@ class TestSettleOrphanedResumeMarks:
         worker.settle_orphaned_resume_marks()
 
         assert client.calls == []
+
+    def test_a_failure_to_read_the_chains_does_not_break_reclaim(self, database) -> None:
+        worker, queue, _ = make_worker(database=database)
+
+        def broken(since: float) -> list:
+            raise RuntimeError("db")
+
+        queue.resume_chain_tails = broken
+        worker.reclaim()

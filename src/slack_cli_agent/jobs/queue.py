@@ -260,7 +260,7 @@ class SqliteJobQueue(SqliteRepository):
 
     def resume_chain_tails(self, since: float) -> list[ChainTail]:
         rows = self._fetch_all(
-            "SELECT payload, status, failure FROM jobs WHERE created_at >= ? AND payload LIKE ?",
+            "SELECT payload, status, failure FROM jobs WHERE created_at >= ? AND payload LIKE ? ORDER BY id",
             (since, f'%"{AUTO_RESUME_KEY}"%'),
         )
         steps: dict[tuple[str, str], list[tuple[int, RequestContext, str, str]]] = {}
