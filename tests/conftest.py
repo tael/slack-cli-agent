@@ -132,7 +132,7 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     # The standard check of the production tree fetches the repository remote. Tests avoid the network
     # by pretending there is no git tree; that check itself is tested by passing root directly.
-    monkeypatch.setattr("slack_cli_agent.preflight.checks._package_source_root", lambda: None)
+    monkeypatch.setattr("slack_cli_agent.preflight.code_checks._package_source_root", lambda: None)
     reset_engine_state()
     yield tmp_path
     _ALLOWED_PREFIXES.clear()

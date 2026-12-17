@@ -39,7 +39,7 @@ def make_profile(tmp_path: Path) -> Profile:
 
 
 def _import_check(suite: PreflightSuite):
-    from slack_cli_agent.preflight.checks import CoreImportCheck
+    from slack_cli_agent.preflight.code_checks import CoreImportCheck
 
     found = [c for c in suite.checks if isinstance(c, CoreImportCheck)]
     assert found, "표준 점검 목록에 코어 import 점검이 없다"
@@ -65,7 +65,7 @@ def test_normal_core_passes(tmp_path: Path) -> None:
 
 
 def test_exception_during_import_is_also_recorded_as_failure(tmp_path: Path) -> None:
-    from slack_cli_agent.preflight.checks import CoreImportCheck
+    from slack_cli_agent.preflight.code_checks import CoreImportCheck
 
     pkg = tmp_path / "broken_core_pkg_w5"
     pkg.mkdir()
@@ -83,7 +83,7 @@ def test_exception_during_import_is_also_recorded_as_failure(tmp_path: Path) -> 
 
 
 def test_worker_gate_ends_with_78_on_core_import_failure(tmp_path: Path) -> None:
-    from slack_cli_agent.preflight.checks import CoreImportCheck
+    from slack_cli_agent.preflight.code_checks import CoreImportCheck
 
     def raising_app(*_args, **_kwargs):
         raise AssertionError("게이트가 막았어야 앱 조립까지 오지 않는다")

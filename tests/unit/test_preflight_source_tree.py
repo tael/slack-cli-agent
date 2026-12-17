@@ -7,7 +7,7 @@ import pytest
 
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.preflight.check import PreflightContext
-from slack_cli_agent.preflight.checks import SourceTreeCheck
+from slack_cli_agent.preflight.code_checks import SourceTreeCheck
 from slack_cli_agent.preflight.suite import PreflightSuite
 
 

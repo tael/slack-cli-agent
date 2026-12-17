@@ -19,13 +19,12 @@ import pytest
 
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.preflight.check import PreflightContext
-from slack_cli_agent.preflight.checks import (
+from slack_cli_agent.preflight.code_checks import CompileCheck, PluginAstCheck
+from slack_cli_agent.preflight.integration_checks import (
     CodexConfigLoadCheck,
-    CompileCheck,
     DuplicateMcpSystemCheck,
     FullDiskAccessCheck,
     McpScriptOwnershipCheck,
-    PluginAstCheck,
     PromptToolConsistencyCheck,
     ScriptCapabilityGradeCheck,
     SkillSymlinkCheck,

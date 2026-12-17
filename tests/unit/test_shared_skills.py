@@ -26,7 +26,7 @@ from slack_cli_agent.engine.shared_skills import (
 )
 from slack_cli_agent.guard.plan_steps import scan_skills
 from slack_cli_agent.preflight.check import PreflightContext
-from slack_cli_agent.preflight.checks import SkillSymlinkCheck
+from slack_cli_agent.preflight.integration_checks import SkillSymlinkCheck
 
 SHIPPED = ("block-kit", "slack-read", "slack-upload")
 
