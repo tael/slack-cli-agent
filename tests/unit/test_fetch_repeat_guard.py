@@ -23,6 +23,10 @@ def _result(tid: str, text: str, error: bool) -> dict[str, Any]:
         {"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": error}]}}
 
 
+def _human(text: str) -> dict[str, Any]:
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
 def _session(tmp_path: Path, records: list[dict[str, Any]]) -> Path:
     session = tmp_path / "s1.jsonl"
     session.write_text("")
@@ -74,14 +78,55 @@ def test_host_that_failed_without_timeout_passes(tmp_path: Path) -> None:
     assert _denied(_call(session, "https://x.example/a")) is None
 
 
-def test_other_agents_history_does_not_count(tmp_path: Path) -> None:
+def test_other_agents_fetched_url_does_not_count(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://ok.example/a"), _result("t1", "page", False)])
+    other = tmp_path / "s1" / "subagents" / "agent-other.jsonl"
+    other.write_text("")
+    assert _denied(_call(session, "https://ok.example/a", agent="other")) is None
+
+
+def test_timeout_in_another_worker_of_the_request_is_denied(tmp_path: Path) -> None:
     session = _session(tmp_path, [_use("t1", "https://slow.example/a"),
                                   _result("t1", "timeout of 60000ms exceeded", True)])
-    other = tmp_path / "s1" / "subagents" / "agent-other.jsonl"
-    other.write_text(json.dumps(_use("t9", "https://ok.example/x")) + "\n")
-    session.write_text("".join(json.dumps(r) + "\n" for r in [
-        _use("t1", "https://slow.example/a"), _result("t1", "timeout of 60000ms exceeded", True)]))
+    (tmp_path / "s1" / "subagents" / "agent-other.jsonl").write_text("")
+    reason = _denied(_call(session, "https://slow.example/b", agent="other"))
+    assert reason is not None and "slow.example" in reason
+    assert _denied(_call(session, "https://slow.example/b", agent=None)) is not None
+
+
+def _stamped(record: dict[str, Any], stamp: str) -> dict[str, Any]:
+    return {**record, "timestamp": stamp}
+
+
+def test_timeout_from_an_earlier_request_does_not_count(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_stamped(_use("t1", "https://slow.example/a"), "2026-12-17T01:00:00Z"),
+                                  _stamped(_result("t1", "timeout of 60000ms exceeded", True), "2026-12-17T01:01:00Z")])
+    session.write_text(json.dumps(_stamped(_human("next"), "2026-12-17T02:00:00Z")) + "\n")
+    (tmp_path / "s1" / "subagents" / "agent-other.jsonl").write_text("")
     assert _denied(_call(session, "https://slow.example/b", agent="other")) is None
+
+
+def _bash(session: Path, command: str, agent: str = AGENT) -> dict[str, Any]:
+    return {"tool_name": "Bash", "session_id": "s1", "transcript_path": str(session),
+            "agent_id": agent, "tool_input": {"command": command}}
+
+
+def test_curl_and_browser_to_a_timed_out_host_are_denied(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://www.slow.example/a"),
+                                  _result("t1", "No data for 30s.", True)])
+    for command in ("curl -sL --max-time 40 -A 'UA' https://www.slow.example/b -o x.html",
+                    "U=https://slow.example/c; wget -q https://slow.example/c",
+                    "node ~/skills/browser/scripts/browser.mjs open https://slow.example/d"):
+        assert _denied(_bash(session, command)) is not None, command
+
+
+def test_other_hosts_and_non_network_commands_pass(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://slow.example/a"),
+                                  _result("t1", "timeout of 60000ms exceeded", True)])
+    for command in ("curl -s https://web.archive.org/web/2026/https://slow.example/a",
+                    "echo https://slow.example/a",
+                    "grep -c slow.example notes.md"):
+        assert _denied(_bash(session, command)) is None, command
 
 
 def test_equivalent_url_counts_as_fetched(tmp_path: Path) -> None:
@@ -96,10 +141,6 @@ def test_long_subagent_record_is_read_whole(tmp_path: Path) -> None:
     own = tmp_path / "s1" / "subagents" / f"agent-{AGENT}.jsonl"
     assert own.stat().st_size > 600_000
     assert _denied(_call(session, "https://slow.example/b")) is not None
-
-
-def _human(text: str) -> dict[str, Any]:
-    return {"type": "user", "message": {"role": "user", "content": text}}
 
 
 def test_main_session_counts_only_the_current_request(tmp_path: Path) -> None:
@@ -124,4 +165,4 @@ def test_dispatcher_runs_the_guard(tmp_path: Path) -> None:
 
 def test_non_fetch_tool_passes(tmp_path: Path) -> None:
     session = _session(tmp_path, [_use("t1", "https://ok.example/a"), _result("t1", "page", False)])
-    assert _denied(_call(session, "https://ok.example/a", tool="Bash")) is None
+    assert _denied(_call(session, "https://ok.example/a", tool="Read")) is None
