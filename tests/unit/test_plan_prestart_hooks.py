@@ -21,6 +21,7 @@ from slack_cli_agent.guard.posttool import plan_agent_result as par
 from slack_cli_agent.guard.pretool import plan_agent_gate as gate
 from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.observability import guard_deny_notify as notify
+from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 REQUEST = "세 가지를 알려줘"
 TURN = "C1:1.5"
@@ -57,7 +58,8 @@ def _result(path: Path, status: str = "ok", **extra: Any) -> None:
         "model": "haiku", "started_at": time.time(), "timeout_sec": 20.0, "elapsed_sec": 9.9,
         "finished_at": time.time(), **extra,
     }
-    path.write_text(json.dumps(record), encoding="utf-8")
+    # The bot writes this file atomically; a plain write_text lets the gate's poll read it half written.
+    write_text_atomic(path, json.dumps(record))
 
 
 def _submit(transcript: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> str:
