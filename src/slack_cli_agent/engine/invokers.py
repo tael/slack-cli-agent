@@ -38,6 +38,10 @@ class EngineInvoker(ABC):
     def cancel_warm(self, request_id: str) -> None:  # noqa: B027
         """Ends an early start the request never claimed; default: nothing."""
 
+    def turn_account(self) -> str | None:
+        """The Claude account a call starting now runs on, when account rotation is on; default: none."""
+        return None
+
 
 class EngineRunPort(Protocol):
     """What DirectInvoker needs. EngineRunner satisfies it."""
@@ -103,6 +107,10 @@ class DirectInvoker(EngineInvoker):
         if cancel is not None:
             cancel(request_id)
 
+    def turn_account(self) -> str | None:
+        turn_account = getattr(self._runner, "turn_account", None)
+        return turn_account() if turn_account is not None else None
+
     def _notify_auth_failure(self, note: str) -> None:
         if self._notify is None:
             return
@@ -131,3 +139,7 @@ class FallbackInvoker(EngineInvoker):
 
     def cancel_warm(self, request_id: str) -> None:
         self._engine.runner.cancel_warm(request_id)
+
+    def turn_account(self) -> str | None:
+        turn_account = getattr(self._engine.runner, "turn_account", None)
+        return turn_account() if turn_account is not None else None

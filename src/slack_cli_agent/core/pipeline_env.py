@@ -17,6 +17,8 @@ from ..config.channel import (
 from ..engine.base import (
     Engine,
 )
+from ..engine.environment import ACCOUNT_PIN_ENV
+from ..engine.invokers import EngineInvoker
 from ..engine.tool_selection import ToolSelection
 from ..guard import pending_ledger as _ledger
 from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
@@ -89,6 +91,7 @@ class EngineEnvMixin:
 
     if TYPE_CHECKING:
         _engine: Engine
+        _invoker: EngineInvoker
         _stage_spans: StageSpanPublisher | None
         _channels: ChannelLookupPort
         _pending_ledger: bool
@@ -113,9 +116,17 @@ class EngineEnvMixin:
 
         def _skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None: ...
 
+    def _account_pin_env(self) -> dict[str, str]:
+        """The Claude account this turn runs on, read once here so the main run and every helper process share it."""
+        turn_account = getattr(self._invoker, "turn_account", None)
+        account = turn_account() if turn_account is not None else None
+        return {ACCOUNT_PIN_ENV: account} if account else {}
+
     def _request_env(self, ctx: RequestContext, start: float) -> dict[str, str]:
-        """Which request this is, for the engine's trace hook and the restart marker."""
-        env = {TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}", REQUEST_RECEIVED_AT_ENV: f"{start:.3f}"}
+        """Which request this is, for the engine's trace hook and the restart marker, and the account it runs on."""
+        env = {
+            TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}", REQUEST_RECEIVED_AT_ENV: f"{start:.3f}", **self._account_pin_env(),
+        }
         if self._stage_spans is not None:
             env[TRACE_ID_ENV] = turn_trace_id(ctx.channel, ctx.ts, start)
         return env

@@ -128,16 +128,27 @@ class _RotatingRunner(EngineRunner):
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
+    def turn_account(self) -> str:
+        """The account a call starting now runs on; the turn pins it for the main run and its helper processes."""
+        return self._rotation.candidates()[0]
+
+    def _start_names(self, request: EngineRequest) -> tuple[str, ...]:
+        """Accounts to try for `request`: from the one the turn pinned, else from today's first candidate."""
+        accounts = self._rotation.accounts
+        pinned = (request.engine_env.get(ACCOUNT_PIN_ENV) or "").strip()
+        if pinned in accounts:
+            return accounts[accounts.index(pinned):]
+        return self._rotation.candidates()
+
     def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:
         """Starts the early process only when `run` would start on the account it starts on, with the same env."""
         if engine is not self._primary:
             self._inner.warm_up(engine, request, timeout_sec)
             return
-        rotation = self._rotation
-        current = rotation.current()
-        if rotation.candidates()[0] != current:
+        start = self._start_names(request)[0]
+        if start != self._rotation.current():
             return
-        self._inner.warm_up(engine, self._strict(request, current), timeout_sec)
+        self._inner.warm_up(engine, self._strict(request, start), timeout_sec)
 
     @staticmethod
     def _strict(request: EngineRequest, account: str | None = None) -> EngineRequest:
@@ -167,7 +178,7 @@ class _RotatingRunner(EngineRunner):
         if engine is not self._primary:
             return self._inner.run(engine, request, timeout_sec)
         rotation = self._rotation
-        names = rotation.candidates()
+        names = self._start_names(request)
         strict = self._strict(request)
         for index, name in enumerate(names):
             if index:

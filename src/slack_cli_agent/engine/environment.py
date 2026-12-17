@@ -327,12 +327,13 @@ def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str | None]
 
     With STRICT_ACCOUNT_ENV set (account rotation on), a name with no token
     file returns (name, None): that account runs on the keychain login, and the
-    launcher token must not leak into it.
+    launcher token must not leak into it. A pinned name implies the same, so a
+    helper process that only carries the pin behaves like the main run.
     """
-    strict = bool(source_env.get(STRICT_ACCOUNT_ENV))
     account_file = source_env.get("CLAUDE_ACCOUNT_FILE")
     token_dirs = source_env.get("CLAUDE_TOKEN_DIRS")
     pinned = (source_env.get(ACCOUNT_PIN_ENV) or "").strip()
+    strict = bool(source_env.get(STRICT_ACCOUNT_ENV)) or bool(pinned)
     if not token_dirs or not (pinned or account_file):
         return None
     if pinned:
