@@ -112,6 +112,22 @@ class ResumeTurn(Protocol):
     auto_resume_audit: dict[str, Any]
 
 
+def resume_done(ctx: RequestContext) -> int:
+    """How many resumes the chain this turn belongs to has already queued."""
+    return int(((ctx.extra or {}).get(AUTO_RESUME_KEY) or {}).get("n") or 0)
+
+
+def continuation_block(principal: Any, ctx: RequestContext, max_continuations: int) -> str:
+    """Why this turn can never queue a follow-up; empty when it can."""
+    if principal.delegated:
+        return "delegated"
+    if principal.trust is not TrustLevel.OWNER or ctx.from_bot:
+        return "not_owner"
+    if (ctx.extra or {}).get(WATCH_FOLLOWUP_KEY) or resume_done(ctx) >= max_continuations:
+        return "chain_limit"
+    return ""
+
+
 def is_synthetic_request(ctx: RequestContext) -> bool:
     """A request whose ts is no Slack message."""
     extra = getattr(ctx, "extra", None) or {}
@@ -373,6 +389,9 @@ class AutoResume:
         except Exception:
             log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
 
+    def can_continue(self, principal: Any, ctx: RequestContext) -> bool:
+        return not continuation_block(principal, ctx, self._limits.max_continuations)
+
     def _notice(self, verdict: _Verdict, *, direct: bool = False) -> str:
         cap = self._limits.max_continuations
         if not verdict.skip_reason:
@@ -397,22 +416,18 @@ class AutoResume:
     def _judge(self, turn: ResumeTurn, trigger: str, *, asked: bool, closing: bool) -> _Verdict:
         ctx = turn.ctx
         step = (ctx.extra or {}).get(AUTO_RESUME_KEY) or {}
-        done = int(step.get("n") or 0)
+        done = resume_done(ctx)
         origin_ts = str(step.get("origin_ts") or ctx.ts)
         origin_start = float(step.get("origin_start") or turn.start)
         since = max(self._now() - origin_start, 0.0)
-        reason = self._skip_reason(turn, done, since, asked=asked, closing=closing)
+        reason = self._skip_reason(turn, since, asked=asked, closing=closing)
         text = TIMEOUT_TEXT if trigger == TRIGGER_TIMEOUT else CONTINUE_TEXT
         return _Verdict(trigger, reason, done + 1, origin_ts, since, text)
 
-    def _skip_reason(self, turn: ResumeTurn, done: int, since: float, *, asked: bool, closing: bool) -> str:
+    def _skip_reason(self, turn: ResumeTurn, since: float, *, asked: bool, closing: bool) -> str:
         ctx = turn.ctx
-        if turn.principal.delegated:
-            return "delegated"
-        if turn.principal.trust is not TrustLevel.OWNER or ctx.from_bot:
-            return "not_owner"
-        if (ctx.extra or {}).get(WATCH_FOLLOWUP_KEY) or done >= self._limits.max_continuations:
-            return "chain_limit"
+        if blocked := continuation_block(turn.principal, ctx, self._limits.max_continuations):
+            return blocked
         if asked:
             return "ask"
         if closing:

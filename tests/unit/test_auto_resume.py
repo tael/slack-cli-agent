@@ -559,6 +559,26 @@ class TestPipeline:
         assert len(queued_contexts(database)) == 1
         assert [r["decision"] for r in rows(audit)] == ["queued"]
 
+    @pytest.mark.parametrize(
+        ("extra", "offered"),
+        [
+            ({}, True),
+            ({WATCH_FOLLOWUP_KEY: {"job_id": 1}}, False),
+            ({AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.0"}}, False),
+        ],
+    )
+    def test_the_rewrite_prompt_offers_continue_only_to_a_turn_that_can_queue_one(
+        self, tmp_path, database, extra: dict[str, Any], offered: bool,
+    ) -> None:
+        promise = "남은 작업은 이어서 진행하겠습니다."
+        pipeline, deps, _ = pipeline_with(
+            "on", [ok_response(promise), ok_response("끝")], tmp_path, database,
+            guards=[WatchPromiseGuard(offer_continue=True)],
+        )
+        pipeline.handle(owner_ctx(extra=extra))
+        rewrite = deps["runner"].calls[1].prompt
+        assert ("3. 지켜볼" in rewrite) is offered
+
     def test_off_strips_the_tag_and_changes_nothing_else(self, tmp_path, database) -> None:
         plain, plain_deps, _ = pipeline_with("none", [ok_response("절반 끝")], tmp_path, database)
         plain.handle(owner_ctx())
@@ -736,3 +756,27 @@ class TestCallSiteFailures:
 
 def test_audit_log_double_is_unused_import_guard() -> None:
     assert FakeAuditLog is not None
+
+
+class TestCanContinueSharesTheSkipJudgement:
+    @pytest.mark.parametrize(
+        ("kwargs", "reason"),
+        [
+            ({"extra": {WATCH_FOLLOWUP_KEY: {"job_id": 1}}}, "chain_limit"),
+            ({"extra": {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.0"}}}, "chain_limit"),
+            ({"from_bot": True}, "not_owner"),
+            ({"delegated": True}, "delegated"),
+            ({"trust": TrustLevel.TRUSTED}, "not_owner"),
+        ],
+    )
+    def test_a_turn_the_resume_would_skip_is_not_offered_continue(
+        self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock, kwargs: dict[str, Any], reason: str,
+    ) -> None:
+        resume = make(audit, jobs, clock, max_continuations=2)
+        t = turn(**kwargs)
+        assert not resume.can_continue(t.principal, t.ctx)
+        assert resume._skip_reason(t, 0.0, asked=False, closing=False) == reason
+
+    def test_a_fresh_owner_turn_is_offered_continue(self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock) -> None:
+        t = turn()
+        assert make(audit, jobs, clock).can_continue(t.principal, t.ctx)

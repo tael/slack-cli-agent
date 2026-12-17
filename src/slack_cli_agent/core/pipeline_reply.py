@@ -44,7 +44,7 @@ from ..slack.generated_images import (
     ImageUpload,
 )
 from ..slack.late_addendum import late_addendum_prompt
-from .auto_resume import is_synthetic_request
+from .auto_resume import AutoResume, is_synthetic_request
 from .context import WATCH_FOLLOWUP_KEY, RequestContext
 from .markers import (
     missing_recipient_prompt,
@@ -168,6 +168,7 @@ def _watch_due_of(result: Any) -> str:
 
 class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
     _audit: AuditPort
+    _auto_resume: AutoResume
     _awaiting: AwaitingPort | None
     _channels: ChannelLookupPort
     _consumption: ThreadConsumption | None
@@ -562,6 +563,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
             thread_ts=ctx.thread_ts,
             asker_id=ctx.user,
             is_owner=is_owner,
+            can_continue=self._auto_resume.can_continue(principal, ctx),
             owner_user_id=self._owner_user_id,
             mention_names=self._mention_table(),
             request_text=ctx.text,

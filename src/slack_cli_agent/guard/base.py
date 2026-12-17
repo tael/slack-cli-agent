@@ -44,6 +44,8 @@ class GuardContext:
     thread_ts: str = ""
     asker_id: str = ""
     is_owner: bool = False
+    # Whether a [[CONTINUE]] tag on this turn would queue a follow-up (auto_resume.continuation_block).
+    can_continue: bool = False
     owner_user_id: str = ""
     # Plain-text name -> Slack user ID, used by PlainMentionGuard.
     mention_names: Mapping[str, str] = field(default_factory=dict)

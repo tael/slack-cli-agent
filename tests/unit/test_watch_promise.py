@@ -161,7 +161,7 @@ def test_does_not_register_a_watch_when_watch_and_nowatch_end_together() -> None
 def test_continue_option_is_offered_only_when_auto_resume_is_on() -> None:
     body = "남은 커밋과 푸시는 이어서 진행하겠습니다."
     off = WatchPromiseGuard().apply(body, GuardContext())
-    on = WatchPromiseGuard(offer_continue=True).apply(body, GuardContext(is_owner=True))
+    on = WatchPromiseGuard(offer_continue=True).apply(body, GuardContext(is_owner=True, can_continue=True))
     assert off.rerun is not None and "[[CONTINUE]]" not in off.rerun.rewrite_prompt
     assert on.rerun is not None and "[[CONTINUE]]" in on.rerun.rewrite_prompt
 
@@ -177,7 +177,22 @@ def test_a_non_owner_turn_is_not_offered_continue_and_its_tag_does_not_settle_th
 
 def test_a_continue_tag_settles_the_promise_when_auto_resume_is_on() -> None:
     body = "남은 커밋과 푸시는 이어서 진행하겠습니다.\n[[CONTINUE]]"
-    kept = WatchPromiseGuard(offer_continue=True).apply(body, GuardContext(is_rewrite_retry=True, is_owner=True))
+    ctx = GuardContext(is_rewrite_retry=True, is_owner=True, can_continue=True)
+    kept = WatchPromiseGuard(offer_continue=True).apply(body, ctx)
     assert kept.rerun is None and kept.changed is False
     cut = WatchPromiseGuard().apply(body, GuardContext(is_rewrite_retry=True))
     assert cut.changed is True
+
+
+def test_prompt_counts_its_choices() -> None:
+    from slack_cli_agent.guard.watch import promise_without_watch_prompt
+
+    body = "남은 작업은 이어서 진행하겠습니다."
+    assert "아래 둘 중 하나로" in promise_without_watch_prompt(body, offer_continue=False)
+    assert "아래 셋 중 하나로" in promise_without_watch_prompt(body, offer_continue=True)
+
+
+def test_an_owner_turn_that_cannot_queue_a_follow_up_is_not_offered_continue() -> None:
+    body = "남은 작업은 이어서 진행하겠습니다."
+    result = WatchPromiseGuard(offer_continue=True).apply(body, GuardContext(is_owner=True, can_continue=False))
+    assert result.rerun is not None and "[[CONTINUE]]" not in result.rerun.rewrite_prompt

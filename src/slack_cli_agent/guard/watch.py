@@ -174,6 +174,7 @@ def promise_without_watch_prompt(body: str, offer_continue: bool = False) -> str
     or drop the follow-up promise entirely; with `offer_continue` a third way
     is to keep work left undone by tagging it `[[CONTINUE]]`.
     """
+    choices = "셋" if offer_continue else "둘"
     third = (
         "3. 지켜볼 대상이 아니라 이 턴에서 끝내지 못한 일이 남아 있고 그것을 이어서 하겠다는 말이면, "
         "같은 내용에 맨 끝 줄로 [[CONTINUE]] 만 붙인다. 이 줄이 있으면 같은 스레드에서 이어서 진행하는 "
@@ -184,7 +185,7 @@ def promise_without_watch_prompt(body: str, offer_continue: bool = False) -> str
         "맨 끝에 [[WATCH: ...]] 태그가 없다.\n"
         "이 태그가 없으면 감시 큐에 등록되지 않아 실제로는 아무도 다시 보지 않는다.\n\n"
         f"방금 쓴 답 :\n{body}\n\n"
-        "아래 둘 중 하나로 다시 쓴다.\n"
+        f"아래 {choices} 중 하나로 다시 쓴다.\n"
         "1. 지금 실행이 끝난 뒤에도 확인할 대상이 실제로 있으면, 같은 내용에 "
         "맨 끝 줄로 [[WATCH: 확인할 대상을 구체적으로. dag_id, run_id, task_id 등 "
         "나중에 이 문장 하나만 보고 다시 조회할 수 있을 만큼 값을 담은 한국어 문장]] "
@@ -230,8 +231,8 @@ class WatchPromiseGuard(OutputGuard):
     caller's job; this only returns the target via `detail["watch_desc"]`
     or a `rerun` request. With `offer_continue` (auto_resume on) a promise
     backed by a `[[CONTINUE]]` line is left alone: that tag queues the follow-up.
-    Only for an owner turn: any other turn never queues one, so the tag would
-    leave the promise with nothing behind it.
+    Only for a turn that can queue one (`GuardContext.can_continue`): on any other the tag
+    would leave the promise with nothing behind it.
     """
 
     name: ClassVar[str] = "watch_promise"
@@ -269,7 +270,7 @@ class WatchPromiseGuard(OutputGuard):
             )
 
         cut = promise_search(body or "")
-        offer_continue = self._offer_continue and ctx.is_owner
+        offer_continue = self._offer_continue and ctx.can_continue
         if not cut or (offer_continue and CONTINUE_RE.search(body or "")):
             return GuardResult(body=body, changed=False)
 
