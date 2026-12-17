@@ -39,6 +39,7 @@ def world(tmp_path: Path) -> tuple[RetrievalConfig, Path, Path]:
         deny_globs=(*RetrievalConfig().deny_globs, str(tmp_path / "private") + "/**"),
         max_bytes=4000,
         min_score=0.1,
+        index_ttl_sec=0,
     )
     return config, vault, memory
 
@@ -241,3 +242,77 @@ def test_module_defaults_name_both_roots() -> None:
     kinds = [r.kind for r in RetrievalConfig().roots]
     assert kinds == ["vault", "memory"]
     assert retrieval.DEFAULT_PRIVATE_ROOT + "/**" in RetrievalConfig().deny_globs
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def ttl_world(world, monkeypatch: pytest.MonkeyPatch):
+    config, vault, _ = world
+    clock = _Clock()
+    monkeypatch.setattr(retrieval, "_monotonic", clock)
+    return replace(config, index_ttl_sec=30), vault, clock
+
+
+def test_within_ttl_the_vault_is_not_walked_again(ttl_world, monkeypatch: pytest.MonkeyPatch) -> None:
+    config, vault, clock = ttl_world
+    _write(vault / "Topics/지식/a.md", "# a\n\n본문단어\n")
+    cache = IndexCache()
+    assert retrieve("본문단어", config, index_cache=cache)
+
+    def no_walk(*args, **kwargs):
+        raise AssertionError("TTL 안에서는 디렉터리를 훑지 않는다")
+
+    monkeypatch.setattr(retrieval.os, "walk", no_walk)
+    clock.now += 29
+    assert retrieve("본문단어", config, index_cache=cache)
+
+
+def test_after_ttl_the_old_index_answers_and_a_background_refresh_picks_up_changes(ttl_world) -> None:
+    config, vault, clock = ttl_world
+    _write(vault / "Topics/지식/a.md", "# a\n\n본문단어\n")
+    cache = IndexCache()
+    retrieve("본문단어", config, index_cache=cache)
+    _write(vault / "Topics/지식/b.md", "# b\n\n새로운낱말\n")
+    clock.now += 31
+    assert retrieve("새로운낱말", config, index_cache=cache) == []
+    cache.join_refresh()
+    assert [Path(r.path).name for r in retrieve("새로운낱말", config, index_cache=cache)] == ["b.md"]
+
+
+def test_a_refresh_is_not_started_twice_while_one_runs(ttl_world, monkeypatch: pytest.MonkeyPatch) -> None:
+    config, vault, clock = ttl_world
+    _write(vault / "Topics/지식/a.md", "# a\n\n본문단어\n")
+    cache = IndexCache()
+    retrieve("본문단어", config, index_cache=cache)
+    runs: list[int] = []
+    real = retrieval._refresh
+    monkeypatch.setattr(retrieval, "_refresh", lambda *a, **k: runs.append(1) or real(*a, **k))
+    clock.now += 31
+    retrieve("본문단어", config, index_cache=cache)
+    retrieve("본문단어", config, index_cache=cache)
+    cache.join_refresh()
+    assert runs == [1]
+
+
+def test_owner_notes_need_a_synchronous_refresh_after_a_public_only_index(ttl_world) -> None:
+    config, vault, _ = ttl_world
+    _write(vault / "Daily/d.md", "# d\n\n비공개낱말\n")
+    cache = IndexCache()
+    assert retrieve("비공개낱말", config, owner_turn=False, index_cache=cache) == []
+    assert len(retrieve("비공개낱말", config, owner_turn=True, index_cache=cache)) == 1
+
+
+def test_a_changed_config_refreshes_synchronously(ttl_world) -> None:
+    config, vault, _ = ttl_world
+    _write(vault / "Topics/지식/a.md", "# a\n\n본문단어\n")
+    cache = IndexCache()
+    retrieve("본문단어", config, index_cache=cache)
+    _write(vault / "Topics/지식/b.md", "# b\n\n새로운낱말\n")
+    assert retrieve("새로운낱말", replace(config, top_k=4), index_cache=cache)
