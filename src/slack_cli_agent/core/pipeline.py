@@ -687,9 +687,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         """Works out who asks, where the turn runs and the finished engine request."""
         start = self._now()
         mono_start = self._monotonic()
-        self._mark_processing(ctx)
-        # Transcribed after the processing mark is on, so progress stays visible
-        # while it runs.
+        # Transcribed after the processing mark is on (ingress or the worker put it
+        # there), so progress stays visible while it runs.
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
@@ -933,11 +932,11 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 )
             except Exception:  # the engine failure is what this turn records
                 log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
-        self._auto_resume.on_timeout(
+        resumed = self._auto_resume.on_timeout(
             turn, lambda text: self._publisher.post(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat))
         # A failed turn spends tokens too: gemini and codex fill usage on failure responses.
         self._record(turn, failure=failure, failure_detail=response.failure_detail)
-        return HandleOutcome(ok=False, failure=failure)
+        return HandleOutcome(ok=False, failure=failure, resumed=resumed)
 
     def _finish_silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:
         self._record(turn)
@@ -1933,10 +1932,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             return time.time() - ctx.queued_at
         except TypeError:
             return None
-
-    def _mark_processing(self, ctx: RequestContext) -> None:
-        if self._reactions is not None:
-            self._reactions.mark_processing(ctx.channel, ctx.ts)
 
 
 

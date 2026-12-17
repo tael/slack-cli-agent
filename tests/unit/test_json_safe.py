@@ -72,7 +72,7 @@ class TestTopLevelExceptionRecord:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture,
     ) -> None:
         pipeline, _ = build_pipeline(responses=[], tmp_path=tmp_path)
-        pipeline._mark_processing = _make_raise()  # type: ignore[method-assign]
+        pipeline._turn_basis = _make_raise()  # type: ignore[method-assign]
         with caplog.at_level("ERROR"):
             result = pipeline.handle(make_ctx())
         assert not result.ok

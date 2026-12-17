@@ -30,6 +30,9 @@ class HandleOutcome:
     # a Slack failure. failure holds the post error and the asker gets the
     # failed mark, since the answer never reached them.
     post_failed: bool = False
+    # A failed turn whose auto-resume is queued. The job completes and the origin message
+    # keeps its in-progress mark; the last turn of the resume chain settles it.
+    resumed: bool = False
 
 
 @runtime_checkable

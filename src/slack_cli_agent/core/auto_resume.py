@@ -39,6 +39,8 @@ TIMEOUT_TEXT = (
     "이미 한 일은 다시 하지 않는다."
 )
 
+DECISION_QUEUED = "queued"
+
 DAY_SEC = 86400
 MICROS = 1_000_000
 BUDGET_PRESSURE_RULES = frozenset({"timeout_clamp", "timeout_over_budget"})
@@ -78,6 +80,12 @@ def is_synthetic_request(ctx: RequestContext) -> bool:
     """A request whose ts is no Slack message."""
     extra = getattr(ctx, "extra", None) or {}
     return bool(extra.get(WATCH_FOLLOWUP_KEY) or extra.get(AUTO_RESUME_KEY))
+
+
+def reaction_ts(ctx: RequestContext) -> str:
+    """The message a turn's reaction belongs on: a resumed turn marks the origin, not its own ts."""
+    step = (getattr(ctx, "extra", None) or {}).get(AUTO_RESUME_KEY)
+    return str(step.get("origin_ts") or ctx.ts) if step else ctx.ts
 
 
 def audit_fields(ctx: RequestContext) -> dict[str, Any]:
@@ -196,13 +204,17 @@ class AutoResume:
 
         return ResumePlan(notice, commit)
 
-    def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
-        """A turn that ended on its time limit after the retry; `post` puts a line in the thread."""
+    def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> bool:
+        """A turn that ended on its time limit after the retry; `post` puts a line in the thread.
+
+        True when a resume was queued, so the caller must not mark the origin message failed.
+        """
         try:
-            self._on_timeout(turn, post)
+            return self._on_timeout(turn, post)
         except Exception as exc:  # an optional feature must not change how the turn ends
             log.warning("자동 이어받기 실패", exc_info=True)
             self._record_failure(turn, exc)
+            return False
 
     def _record_failure(self, turn: ResumeTurn, exc: Exception) -> None:
         name = type(exc).__name__[:80]
@@ -216,9 +228,9 @@ class AutoResume:
         except Exception:
             log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
 
-    def _on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
+    def _on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> bool:
         if self._mode == MODE_OFF or turn.response.failure_reason != "timeout":
-            return
+            return False
         verdict = self._judge(turn, TRIGGER_TIMEOUT, asked=False, closing=False)
         if self._mode == MODE_ON and not verdict.skip_reason:
             limit = getattr(turn.response.failure_detail, "timeout_sec", None)
@@ -227,7 +239,7 @@ class AutoResume:
                 post(f"{head}자동으로 이어서 진행함 ({verdict.n}/{self._limits.max_continuations})")
             except Exception:
                 log.warning("자동 이어받기 안내 게시 실패", exc_info=True)
-        self._act(turn, verdict)
+        return self._act(turn, verdict) == DECISION_QUEUED
 
     def _notice(self, verdict: _Verdict) -> str:
         cap = self._limits.max_continuations
@@ -286,7 +298,7 @@ class AutoResume:
         except Exception:
             log.warning("자동 이어받기 일일 횟수 조회 실패", exc_info=True)
             return 0
-        return sum(1 for row in found if row.get("decision") == "queued")
+        return sum(1 for row in found if row.get("decision") == DECISION_QUEUED)
 
     def _thread_busy(self, ctx: RequestContext) -> bool:
         try:
@@ -295,7 +307,7 @@ class AutoResume:
             log.warning("자동 이어받기 스레드 조회 실패", exc_info=True)
             return True
 
-    def _act(self, turn: ResumeTurn, verdict: _Verdict) -> None:
+    def _act(self, turn: ResumeTurn, verdict: _Verdict) -> str:
         ctx = turn.ctx
         fields: dict[str, Any] = {
             "trigger": verdict.trigger, "n": verdict.n, "origin_ts": verdict.origin_ts,
@@ -313,6 +325,7 @@ class AutoResume:
         self._audit.record(
             IncidentKind.AUTO_RESUME.value, channel=ctx.channel, thread_ts=ctx.thread_ts, decision=decision, **fields,
         )
+        return decision
 
     def _enqueue(self, turn: ResumeTurn, verdict: _Verdict) -> tuple[str, str, str]:
         ctx = turn.ctx
@@ -329,7 +342,7 @@ class AutoResume:
         except Exception:
             log.exception("자동 이어받기 등록 실패 : %s %s", ctx.channel, ctx.ts)
             return "skipped", "enqueue_error", ts
-        return ("queued", "", ts) if queued else ("skipped", "duplicate", ts)
+        return (DECISION_QUEUED, "", ts) if queued else ("skipped", "duplicate", ts)
 
 
 def build_auto_resume(settings: RuntimeSettings, audit: Any, queue: Any, state_dir: Path | None) -> AutoResume:

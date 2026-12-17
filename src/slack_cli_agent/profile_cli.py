@@ -24,6 +24,11 @@ from .config.profile_edit import (
 from .core.errors import ConfigError
 from .core.owner_turn import owner_turn_refusal
 
+RESTART_NOTICE = (
+    "반영 시점 : 프로필은 봇이 기동할 때 한 번 읽는다. 이 명령은 봇을 재기동하지 않으므로"
+    " 봇을 재기동하기 전까지 다음 턴도 이전 값으로 동작한다"
+)
+
 
 class ProfileCommand(CliCommand):
     """Read and change the non-secret engine options of one profile.
@@ -86,6 +91,7 @@ class ProfileCommand(CliCommand):
             done = restore(path, args.backup)
             print(f"복원 : {args.backup}", file=stdout)
             print(f"복원 직전 백업 : {done.backup}", file=stdout)
+            print(RESTART_NOTICE, file=stdout)
             return 0
         parse_value(args.value)
         result = set_value(path, args.key, args.value, dry_run=args.dry_run)
@@ -94,6 +100,7 @@ class ProfileCommand(CliCommand):
         print(f"변경 후 : {render(result.after)}", file=stdout)
         if result.wrote:
             print(f"백업 : {result.backup}", file=stdout)
+            print(RESTART_NOTICE, file=stdout)
         else:
             print("--dry-run : 검증만 했고 파일은 그대로다", file=stdout)
         return 0

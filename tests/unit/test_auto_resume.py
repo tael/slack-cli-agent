@@ -311,6 +311,13 @@ class TestTimeout:
         (row,) = rows(audit)
         assert (row["decision"], row["trigger"]) == ("queued", "timeout")
 
+    def test_on_timeout_reports_whether_a_resume_was_queued(self, audit, jobs, clock) -> None:
+        assert make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: None) is True
+        assert make(audit, jobs, clock, "shadow").on_timeout(
+            turn(response=self.timed_out()), lambda text: None) is False
+        assert make(audit, jobs, clock).on_timeout(
+            turn(response=self.timed_out(), trust=TrustLevel.GENERAL), lambda text: None) is False
+
     def test_a_failed_notice_still_queues(self, audit, jobs, clock, database) -> None:
         def boom(text: str) -> None:
             raise RuntimeError("slack")
@@ -400,6 +407,21 @@ class TestPipeline:
         pipeline.handle(owner_ctx())
         assert [p["text"] for p in deps["publisher"].posted] == ["900초 상한에 걸려 끊김. 자동으로 이어서 진행함 (1/2)"]
         assert queued_contexts(database)[0].text == TIMEOUT_TEXT
+
+    def test_final_timeout_outcome_marks_the_queued_resume(self, tmp_path, database) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        pipeline, _, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
+        outcome = pipeline.handle(owner_ctx())
+        assert (outcome.ok, outcome.resumed) == (False, True)
+
+    def test_final_timeout_outcome_is_plain_failure_when_off_or_chain_spent(self, tmp_path, database) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        off, _, _ = pipeline_with("off", [timeout, timeout], tmp_path, database)
+        assert off.handle(owner_ctx()).resumed is False
+        on, _, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
+        step = {"n": 2, "origin_ts": "1700000001.000100", "origin_start": 1.0}
+        last = on.handle(owner_ctx(ts="1700000002.800100", extra={AUTO_RESUME_KEY: step}))
+        assert (last.ok, last.resumed) == (False, False)
 
     def test_final_timeout_stays_silent_when_off(self, tmp_path, database) -> None:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))

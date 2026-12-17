@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import stat
 import threading
 import time
@@ -107,7 +109,10 @@ class TestOneShotClaude:
         _wait_for(lambda: not _alive(child))
 
     def test_kill_from_another_thread_ends_a_running_call(self, tmp_path: Path) -> None:
-        exe = _script(tmp_path, 'touch "$OUT_DIR/ready"; cat >/dev/null; sleep 30\n')
+        # exec keeps the script one process: a shell that forks `sleep` while the
+        # kill lands can leave the child outside the killed group holding the
+        # stdout pipe, so the call never returns.
+        exe = _script(tmp_path, 'touch "$OUT_DIR/ready"; exec sleep 30\n')
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
         run = OneShotClaude("p", model="m", env=env, timeout_sec=30, executable=exe)
         box: list[OneShotResult] = []
@@ -117,6 +122,37 @@ class TestOneShotClaude:
         run.kill()
         thread.join(5)
         assert box and box[0].cancelled and not box[0].timed_out
+
+    def test_kill_reaches_a_child_the_first_group_signal_missed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        real_killpg = os.killpg
+        calls: list[int] = []
+
+        def first_signal_reaches_only_the_leader(pgid: int, sig: int) -> None:
+            calls.append(pgid)
+            if len(calls) == 1:
+                os.kill(pgid, sig)
+                return
+            real_killpg(pgid, sig)
+
+        exe = _script(tmp_path, 'sleep 3000.17 & echo $! > "$OUT_DIR/child"; touch "$OUT_DIR/ready"; wait\n')
+        env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
+        run = OneShotClaude("p", model="m", env=env, timeout_sec=8, executable=exe)
+        box: list[OneShotResult] = []
+        thread = threading.Thread(target=lambda: box.append(run.run()))
+        thread.start()
+        try:
+            _wait_for(lambda: (tmp_path / "ready").exists(), 10)
+            monkeypatch.setattr(os, "killpg", first_signal_reaches_only_the_leader)
+            run.kill()
+            thread.join(4)
+            assert box and box[0].cancelled and box[0].elapsed_sec < 4
+        finally:
+            if (tmp_path / "child").exists():
+                with contextlib.suppress(OSError):
+                    os.kill(int((tmp_path / "child").read_text()), signal.SIGKILL)
+            thread.join(10)
 
     def test_kill_before_run_never_starts_the_process(self, tmp_path: Path) -> None:
         run = OneShotClaude("p", model="m", env={}, timeout_sec=5, executable=str(tmp_path / "missing"))

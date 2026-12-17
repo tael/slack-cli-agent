@@ -193,6 +193,19 @@ class TestSetAndGet:
         code, out = _run(profile_dir, "get", "primary_engine.options.accounts")
         assert (code, out.strip()) == (0, '["personal"]')
 
+    def test_set_and_restore_say_the_change_applies_after_a_restart(self, profile_dir: Path) -> None:
+        from slack_cli_agent.profile_cli import RESTART_NOTICE
+
+        code, out = _run(profile_dir, "set", "primary_engine.options.accounts", '["personal"]')
+        assert code == 0
+        assert RESTART_NOTICE in out
+        code, out = _run(profile_dir, "set", "primary_engine.options.accounts", '["personal"]', "--dry-run")
+        assert RESTART_NOTICE not in out
+        backup = next(profile_dir.glob("demo.json.bak-*")).name
+        code, out = _run(profile_dir, "restore", "--backup", backup)
+        assert code == 0
+        assert RESTART_NOTICE in out
+
     def test_model_can_be_changed(self, profile_dir: Path) -> None:
         code, _ = _run(profile_dir, "set", "fallback_engine.model", '"gpt-x"')
         assert code == 0
