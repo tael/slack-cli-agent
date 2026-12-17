@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -184,7 +184,7 @@ class CompositionContext:
     #: Only the request header reads it, so the system prompt and its
     #: fingerprint stay the same with or without it.
     request_excerpts: str = ""
-    extra: dict[str, Any] = field(default_factory=dict)
+    owner_top_level: bool = False
 
     @property
     def is_chat(self) -> bool:
@@ -1066,7 +1066,7 @@ class SilenceRuleSection(PromptSection):
     )
 
     def applies_to(self, ctx: CompositionContext) -> bool:
-        return ctx.unaddressed
+        return ctx.unaddressed and not ctx.owner_top_level
 
     def render(self, ctx: CompositionContext) -> str:
         library = ctx._library_or_raise()

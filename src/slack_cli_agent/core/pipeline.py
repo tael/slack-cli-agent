@@ -1548,6 +1548,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             workers=self._worker_names() if delegation else (),
             plan_agent=delegation and self._plan_flow_on(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),
+            owner_top_level=self._owner_top_level(ctx, principal),
             request_header=request_header,
             session_header=session_header,
             request_excerpts=excerpts,
@@ -1761,10 +1762,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             return time.time() - ctx.queued_at
         except TypeError:
             return None
-
-
-
-
 
 
 @dataclass
