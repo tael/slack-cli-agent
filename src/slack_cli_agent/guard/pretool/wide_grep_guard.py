@@ -9,13 +9,17 @@ that the audit log or the session id already names.
 Behaviour
 - Deny ``grep``/``egrep``/``fgrep`` with a recursive flag, or ``rg``/``ag``,
   when a path operand is the state directory itself, ``~/.claude/projects``,
-  or one directory directly under it. Relative operands are resolved after
+  one directory directly under it, ``/``, home, ``/tmp``, the macOS
+  per-user temp tree or ``$TMPDIR``. Relative operands are resolved after
   any ``cd`` on the line, and ``find <root> | xargs grep`` counts as a grep
   over that root.
 - A non-recursive grep whose path operand is a glob over the session-record
   tree
   (``grep -l x "$D"/*.jsonl``, ``cd "$D" && grep -l x *.jsonl``) and
   ``find <root> -exec grep`` read the same files and are denied too.
+- ``find`` rooted at ``/`` or home is denied unless ``-maxdepth`` is 2 or
+  less.
+- Commands passed to ``ssh`` run on another host and are not judged.
 - A subdirectory (``<state>/logs``), a single file, quoted text and heredoc
   bodies written to a file pass.
 
@@ -59,7 +63,8 @@ GLOB_CHARS = frozenset("*?[")
 SHELL_VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 REASON = (
-    "[전체 기록 grep 차단] 상태 디렉터리나 세션 기록 디렉터리 전체를 grep -r·rg 로 훑지 않는다. "
+    "[전체 기록 grep 차단] 상태 디렉터리, 세션 기록 디렉터리, /, 홈, /tmp, TMPDIR 전체를 "
+    "grep -r·rg 로 훑지 않는다. /·홈·임시 디렉터리 전체 find 도 같다. "
     "용량이 크고 줄이 길어 한 번에 수십 초 이상 걸린다. audit.jsonl 의 session_id·시각으로 "
     "대상 파일을 먼저 정하고 그 파일만 연다. 여러 파일이면 logs 처럼 하위 디렉터리로 좁히거나 "
     "Grep 도구에 path 와 glob 을 준다."
@@ -70,8 +75,33 @@ def _home() -> str:
     return os.environ.get("HOME") or os.path.expanduser("~")
 
 
+#: Tree tops a recursive grep or a find never finishes on within the Bash
+#: time limit: the filesystem root, the system temp tree and the macOS
+#: per-user temp tree.
+SYSTEM_ROOTS = ("/", "/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
+#: Env vars naming a temp directory the bot writes into.
+TMP_ENVS = ("TMPDIR", "CLAUDE_CODE_TMPDIR")
+#: A find over / or home passes only at this depth or less. A find over a
+#: temp tree lists names without reading files, so it is left alone.
+FIND_MAX_DEPTH = 2
+#: Commands whose quoted arguments run on another host.
+REMOTE_RUNNERS = frozenset({"ssh", "mosh"})
+
+
+def system_roots(env: Mapping[str, str]) -> set[str]:
+    """Filesystem root, temp trees and home: tops whose whole tree is too big
+    to walk in one Bash call, for grep -r and plain find alike."""
+    roots = {os.path.realpath(path) for path in SYSTEM_ROOTS}
+    roots.add(os.path.realpath(_home()))
+    for name in TMP_ENVS:
+        value = env.get(name)
+        if value:
+            roots.add(os.path.realpath(value))
+    return roots
+
+
 def wide_roots(env: Mapping[str, str]) -> tuple[set[str], str]:
-    roots: set[str] = set()
+    roots: set[str] = system_roots(env)
     state = env.get(hookkit.STATE_DIR_ENV)
     if state:
         resolved = hookkit.resolve(state, None)
@@ -155,6 +185,14 @@ def _find_execs_grep(words: Sequence[str]) -> bool:
             inside = False
         elif inside and GREP_WORD.search(word):
             return True
+    return False
+
+
+def _find_depth_capped(words: Sequence[str]) -> bool:
+    """``-maxdepth N`` with N at most FIND_MAX_DEPTH."""
+    for index, word in enumerate(words[:-1]):
+        if word == "-maxdepth" and words[index + 1].isdigit():
+            return int(words[index + 1]) <= FIND_MAX_DEPTH
     return False
 
 
@@ -284,10 +322,10 @@ def _find_roots(words: Sequence[str]) -> list[str]:
     return roots
 
 
-def expand_command(command: str) -> str:
+def expand_command(command: str, seed: Mapping[str, str] | None = None) -> str:
     """``command`` with the variables it assigns itself, and HOME, expanded
     after each assignment, so ``cd "$D"`` moves to the assigned directory."""
-    known: dict[str, str] = {}
+    known: dict[str, str] = dict(seed or {})
     parts: list[str] = []
     pos = 0
     for segment in hookkit.command_segments(command, None):
@@ -306,9 +344,15 @@ def expand_command(command: str) -> str:
 
 def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -> bool:
     roots, projects = wide_roots(env)
-    command = expand_command(command)
+    find_tops = {os.path.realpath("/"), os.path.realpath(_home())}
+    tmp_vars = {name: env[name] for name in TMP_ENVS if env.get(name)}
+    command = expand_command(command, tmp_vars)
     segments = hookkit.command_segments(command, cwd)
+    remote = [" ".join(seg.words[1:]) for seg in segments
+              if seg.words and os.path.basename(seg.words[0]) in REMOTE_RUNNERS]
     for inner in hookkit.inner_shell_cmds(command):
+        if any(inner in text for text in remote):
+            continue
         segments.extend(hookkit.command_segments(inner, cwd))
     found_wide = False
     known: dict[str, str] = {}
@@ -323,6 +367,9 @@ def is_wide_grep(command: str, env: Mapping[str, str], cwd: str | None = None) -
             wide_find = any(
                 _is_wide(r, roots, projects) or _wide_glob_dir(r, projects) for r in find_roots)
             if wide_find and _find_execs_grep(words) and not _find_is_narrow(words):
+                return True
+            if any(r is not None and os.path.realpath(r) in find_tops for r in find_roots) \
+                    and not _find_depth_capped(words):
                 return True
             found_wide = found_wide or wide_find
             continue

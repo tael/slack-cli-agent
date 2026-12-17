@@ -50,6 +50,12 @@ def state_dir(tmp_path: Path) -> Path:
     "find ~/.claude/projects -exec sh -c 'grep -l x \"$@\"' sh {{}} +",
     "grep -efoo ~/.claude/projects/*/*.jsonl",
     "grep -ilfpatterns ~/.claude/projects/*/*.jsonl",
+    "grep -rl x /tmp /private/tmp 2>/dev/null",
+    "grep -rl --include='*' x \"$TMPDIR\" 2>/dev/null",
+    "cd ~ && grep -rIl x . | head",
+    "find / -name rrn_scan.py -not -path '*/node_modules/*' 2>/dev/null | head",
+    "find ~ -name '*.md' | head",
+    "find / -maxdepth 5 -name x",
 ])
 def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path) -> None:
     payload, env = _bash(template.format(state=state_dir), state_dir)
@@ -81,6 +87,11 @@ def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path
     'D={state}; cd "$D" && F=$(ls -t *.jsonl | head -1); rg -m1 -o x "$F"',
     'rg -l x "$D"; D={state}',
     "X='foo; rg -l x {state}'; echo $X",
+    "find / -maxdepth 1 -name x",
+    "find ~/Jobs -name '*.md'",
+    "grep -rl x /tmp/scratch",
+    "find /tmp -maxdepth 5 -name subs.txt",
+    "ssh -o BatchMode=yes host 'bash -c \"find / -type d -name profiles | head\"'",
 ])
 def test_narrow_or_inert_commands_pass(template: str, state_dir: Path) -> None:
     payload, env = _bash(template.format(state=state_dir), state_dir)
@@ -105,9 +116,9 @@ def test_review_bypasses_are_denied(template: str, state_dir: Path) -> None:
 
 
 @pytest.mark.parametrize("template", [
-    "grep -r -e {state} /tmp",
-    "rg {state} /tmp",
-    "grep -r --include {state} x /tmp",
+    "grep -r -e {state} /tmp/scratch",
+    "rg {state} /tmp/scratch",
+    "grep -r --include {state} x /tmp/scratch",
     "grep -r x ~/.claude/projects/no-such-file.jsonl",
     "find {state}/logs -name '*.log' | xargs grep -l x",
 ])
