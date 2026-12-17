@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 from test_worker import FakeHandler, ctx, make_worker
 
-from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.ingress import IngressService
 from slack_cli_agent.core.wake import WakeListener, WakeSender
 
@@ -87,6 +86,36 @@ class _FakeWake:
         return False
 
 
+GATE_TIMEOUT_SEC = 5.0
+
+
+class _GatedWake:
+    """The worker blocks in wait() until the test releases it, so no interval has to elapse."""
+
+    def __init__(self) -> None:
+        self.idle = threading.Event()
+        self.second_idle = threading.Event()
+        self._gate = threading.Event()
+        self._waits = 0
+        self._open = False
+
+    def wait(self, timeout: float) -> bool:
+        self._waits += 1
+        (self.idle if self._waits == 1 else self.second_idle).set()
+        if self._open:
+            return True
+        self._gate.wait(GATE_TIMEOUT_SEC)
+        self._gate.clear()
+        return True
+
+    def release_next_wait(self) -> None:
+        self._gate.set()
+
+    def release_all(self) -> None:
+        self._open = True
+        self._gate.set()
+
+
 class TestWorkerIdleWait:
     def test_an_empty_queue_waits_on_the_wake_listener_instead_of_sleeping(self, database: Any) -> None:
         slept: list[float] = []
@@ -99,28 +128,22 @@ class TestWorkerIdleWait:
         assert wake.waits[0] == worker._settings.queue_idle_sleep_sec
         assert worker._settings.queue_idle_sleep_sec not in slept
 
-    def test_a_notice_lets_a_queued_job_be_taken_early(self, database: Any, short_dir: Path) -> None:
-        settings = RuntimeSettings(heartbeat_interval_sec=0.01, queue_idle_sleep_sec=2.0)
+    def test_a_notice_lets_a_queued_job_be_taken_without_waiting_out_the_interval(self, database: Any) -> None:
         handler = FakeHandler()
-        worker, queue, _client = make_worker(
-            database=database, sleep=time.sleep, settings=settings, handler=handler,
-        )
-        listener = WakeListener(_sock_path(short_dir))
-        worker.listen_for_wake(listener)
+        worker, queue, _client = make_worker(database=database, handler=handler)
+        wake = _GatedWake()
+        worker.listen_for_wake(wake)
         stop = threading.Event()
         thread = threading.Thread(target=worker.run_forever, args=(stop.is_set,), daemon=True)
         thread.start()
-        time.sleep(0.3)
-        queued = time.monotonic()
+        assert wake.idle.wait(GATE_TIMEOUT_SEC)
         queue.enqueue(ctx("1.0"))
-        WakeSender(_sock_path(short_dir)).notify()
-        while not handler.received and time.monotonic() - queued < 3.0:
-            time.sleep(0.01)
-        took = time.monotonic() - queued
+        wake.release_next_wait()
+        assert wake.second_idle.wait(GATE_TIMEOUT_SEC)
         stop.set()
-        thread.join(5.0)
-        listener.close()
-        assert handler.received and took < 1.0
+        wake.release_all()
+        thread.join(GATE_TIMEOUT_SEC)
+        assert [c.ts for c in handler.received] == ["1.0"]
 
 
 class TestIngressNotifiesAfterStoring:
