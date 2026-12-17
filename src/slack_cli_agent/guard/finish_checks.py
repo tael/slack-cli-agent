@@ -512,19 +512,13 @@ def handoff(turn: Turn) -> str | None:
     return None
 
 
-# Whole-line markers after a trailing WATCH, blank lines allowed between them
-# (`[[WATCH: ...]]\n\n[[RECIPIENT:OWNER]]`). WATCH_RE's own trailing group takes
-# only single-newline marker lines, so it misses this shape.
-_TRAILING_NON_WATCH_TAGS = re.compile(r"(?:\s*\n[ \t]*\[\[(?!WATCH[:@])[^\]\n]*\]\][ \t]*)+\s*\Z")
-
-
 def handed_off(answer: str) -> bool:
     """True when the answer parks its open items: an `[[ASK]]` approval wait
     or a `[[WATCH: ...]]` follow-up check, which the watch queue re-checks
     after the turn ends."""
     if _ledger.has_ask(answer):
         return True
-    return bool(WATCH_RE.search(_TRAILING_NON_WATCH_TAGS.sub("", answer or "")))
+    return bool(WATCH_RE.search(answer or ""))
 
 
 def left_pending(turn: Turn) -> str | None:

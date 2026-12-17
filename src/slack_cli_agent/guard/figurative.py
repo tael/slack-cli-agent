@@ -78,7 +78,7 @@ FIGURATIVE_CHECK_SYSTEM_WORK = (
 
 #: Trailing `[[...]]` markers are cut off before correction and put back
 #: after, so the corrector never sees or mangles them.
-_TAIL_TAG_RE = re.compile(r"(?:\n[ \t]*\[\[[^\]\n]*\]\][ \t]*)+\s*$")
+_TAIL_TAG_RE = re.compile(r"(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)+\s*$")
 #: Tokens a correction must keep exactly; an unclosed fence falls back to the
 #: bare ```.
 _KEEP_TOKEN_RE = re.compile(

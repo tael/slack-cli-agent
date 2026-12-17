@@ -106,8 +106,8 @@ class Recipient:
 # a plain end-of-string anchor then misses the tag entirely. The trailing group swallows
 # those later control-tag lines so they're handed back untouched for the other regexes.
 RECIPIENT_TAG = re.compile(
-    r"\s*\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\][ \t]*"
-    r"(?P<trailing>(?:\n[ \t]*\[\[[^\]\n]*\]\][ \t]*)*)\s*\Z"
+    r"[\s*]*\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\][ \t*]*"
+    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)*)\s*\Z"
 )
 
 
