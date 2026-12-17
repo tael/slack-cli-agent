@@ -609,3 +609,51 @@ def test_every_tracked_file_is_either_checked_or_listed_as_unchecked() -> None:
         and path.name not in UNCHECKED_NAMES
     )
     assert unknown == [], f"검사기가 모르는 형식이 추적되고 있다: {unknown}"
+
+
+def test_a_hash_inside_a_multiline_shell_quote_is_not_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "multiline.sh"
+    target.write_text('#!/bin/bash\necho "first\n# 한글 data\nlast"\n', encoding="utf-8")
+    assert check_hash_comment_file(target) == []
+
+
+def test_a_comment_after_a_multiline_shell_quote_closes_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "after_multiline.sh"
+    target.write_text('echo "first\n# data"  # 한글\n', encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [2]
+
+
+def test_an_apostrophe_in_a_shell_comment_hides_nothing(tmp_path: Path) -> None:
+    target = tmp_path / "apostrophe.sh"
+    target.write_text("# don't do this\n# 한글 one\necho ok\n# it's fine\n# 한글 two\n", encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [2, 5]
+
+
+def test_an_unpaired_apostrophe_in_shell_code_does_not_hide_the_rest(tmp_path: Path) -> None:
+    target = tmp_path / "unpaired.sh"
+    target.write_text("echo don't\n# 한글 one\n# 한글 two\n", encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [2, 3]
+
+
+def test_a_single_quoted_shell_span_has_no_escapes(tmp_path: Path) -> None:
+    target = tmp_path / "single.sh"
+    target.write_text("echo 'a\\'\n# 한글\n", encoding="utf-8")
+    assert [v.lineno for v in check_hash_comment_file(target)] == [2]
+
+
+def test_a_slashes_inside_a_multiline_js_string_are_not_a_comment(tmp_path: Path) -> None:
+    target = tmp_path / "multiline.js"
+    target.write_text("const text = 'first \\\n// 한글 data';\n", encoding="utf-8")
+    assert check_block_comment_file(target) == []
+
+
+def test_a_js_comment_after_a_continued_string_is_flagged(tmp_path: Path) -> None:
+    target = tmp_path / "after.js"
+    target.write_text("const text = 'first \\\nlast'; // 한글\n", encoding="utf-8")
+    assert [v.lineno for v in check_block_comment_file(target)] == [2]
+
+
+def test_an_unterminated_js_string_does_not_carry_to_the_next_line(tmp_path: Path) -> None:
+    target = tmp_path / "unterminated.js"
+    target.write_text("const text = 'oops;\n// 한글\n", encoding="utf-8")
+    assert [v.lineno for v in check_block_comment_file(target)] == [2]

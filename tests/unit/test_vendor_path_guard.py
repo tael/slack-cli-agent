@@ -675,13 +675,45 @@ class TestCallsScannedEvenWhenWrapped:
 
     @pytest.mark.parametrize(
         "command",
-        ["echo {S} | xargs grep -rn x", 'V={S}; grep -rn x "$V"'],
+        [
+            "echo {S} | xargs grep -rn x",
+            "printf '%s\\n' {S} | xargs -n1 grep -rn x",
+            "echo {S} | xargs -I{} grep -rn x {}",
+            "echo {S} | xargs ls -R",
+            'V={S}; grep -rn x "$V"',
+            "V={S} && grep -rn x $V",
+            'export V={S}; grep -rn x "${V}"',
+            'V={S}; echo $V | xargs grep -rn x',
+        ],
     )
-    @pytest.mark.xfail(strict=True, reason="알려진 미탐. 우회 경로를 기록만 해 둔다")
-    def test_bypass_path_is_not_yet_caught(self, tmp_path: Path, command: str) -> None:
+    def test_path_carried_between_segments_is_caught(self, tmp_path: Path, command: str) -> None:
         site = _dependency_tree(tmp_path)
         filled = command.replace("{S}", str(site))
-        assert bash_hit(filled, str(tmp_path)) is not None
+        assert bash_hit(filled, str(tmp_path)) == "venv", filled
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "echo {P} | xargs grep -rn x",
+            "echo hello | xargs grep -rn x",
+            "echo {S} | xargs cat",
+            "echo {S} | xargs grep x",
+            "find . -name '*.py' | xargs grep -rn x",
+            'V={P}; grep -rn x "$V"',
+            'V=$(pwd); grep -rn x "$V"',
+            'V={S}; V=$(pwd); grep -rn x "$V"',
+            'V={S}; grep -rn x "$W"',
+            'V={S}; grep -rn "$V" {P}',
+            'V={S} grep -rn x "$V"',
+            "echo {S}; xargs grep -rn x",
+        ],
+    )
+    def test_carried_value_that_is_not_a_vendored_walk_passes(self, tmp_path: Path, command: str) -> None:
+        site = _dependency_tree(tmp_path)
+        project = tmp_path / "project"
+        project.mkdir()
+        filled = command.replace("{S}", str(site)).replace("{P}", str(project))
+        assert bash_hit(filled, str(tmp_path)) is None, filled
 
 
 class TestShellInsideQuotes:

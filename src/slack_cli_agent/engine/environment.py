@@ -48,6 +48,16 @@ CLAUDE_SYNC_TASKS_ENV: Mapping[str, str] = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASK
 #: credential; build() exports it on every engine unless already set.
 RIPGREP_CONFIG_FILE = Path(__file__).resolve().parent.parent / "guard" / "ripgreprc"
 
+#: curl reads $CURL_HOME/.curlrc. The bundled one caps connect and stalled
+#: transfers at 10 seconds; an explicit --max-time on the command line still wins.
+CURL_HOME_DIR = Path(__file__).resolve().parent / "curl"
+
+#: Longest default Bash timeout in seconds. Bot turns cannot use
+#: run_in_background (CLAUDE_SYNC_TASKS_ENV removes it from the tool schema), so a test
+#: run, a commit with hooks or a download that takes over Claude Code's own 120 s default
+#: is killed and redone.
+BASH_DEFAULT_TIMEOUT_CAP_SEC = 600
+
 #: Seconds left at the end of a turn for writing the answer. Must equal
 #: guard/pretool/turn_budget.DEFAULT_WRAPUP_SEC; a test pins the two together.
 TURN_WRAPUP_SEC = 60
@@ -235,6 +245,8 @@ class EngineEnvironmentPolicy(ABC):
             env[self.HOME_ENV_VAR] = str(self.home_dir)
         if RIPGREP_CONFIG_FILE.is_file():
             env.setdefault("RIPGREP_CONFIG_PATH", str(RIPGREP_CONFIG_FILE))
+        if (CURL_HOME_DIR / ".curlrc").is_file():
+            env.setdefault("CURL_HOME", str(CURL_HOME_DIR))
         return env
 
     @abstractmethod
@@ -361,6 +373,7 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # own Bash timeout ceiling for this turn.
         "TURN_WRAPUP_SEC",
         "BASH_MAX_TIMEOUT_MS",
+        "BASH_DEFAULT_TIMEOUT_MS",
         # MCP tool-call and WebFetch limits; defaulted below when the parent
         # sets none.
         "MCP_TOOL_TIMEOUT",
@@ -580,7 +593,9 @@ def turn_budget_env(
     rather than being killed mid-write at timeout.
 
     A single Bash call may not use the wrap-up margin, so Claude Code's Bash
-    ceiling is the budget minus that margin, floored at 60 s.
+    ceiling is the budget minus that margin, floored at 60 s. The default
+    for a call that names no timeout is the lower of that ceiling and
+    BASH_DEFAULT_TIMEOUT_CAP_SEC.
     """
     usable = max(int(timeout_sec) - TURN_WRAPUP_SEC, 60)
     return {
@@ -588,4 +603,5 @@ def turn_budget_env(
         "TURN_DEADLINE_MONO": str(now_monotonic + timeout_sec),
         "TURN_WRAPUP_SEC": str(TURN_WRAPUP_SEC),
         "BASH_MAX_TIMEOUT_MS": str(usable * 1000),
+        "BASH_DEFAULT_TIMEOUT_MS": str(min(usable, BASH_DEFAULT_TIMEOUT_CAP_SEC) * 1000),
     }

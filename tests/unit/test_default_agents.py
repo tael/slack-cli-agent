@@ -326,3 +326,18 @@ class TestAgentModels:
     def test_a_bad_name_is_rejected(self) -> None:
         with pytest.raises(ConfigError):
             _profile(agent_models={"Look Up": "haiku"})
+
+
+class TestDeniedPathNotes:
+    """Repeated denials seen in the transcripts are met by naming the right path in the prompts."""
+
+    ASSETS = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent" / "assets"
+
+    @pytest.mark.parametrize("name", ["handoff", "probe", "analyst", "coder"])
+    def test_workers_are_told_the_config_dir_is_unreadable_and_what_to_use(self, name: str) -> None:
+        text = (self.ASSETS / "agents" / f"{name}.md").read_text(encoding="utf-8")
+        assert "~/.config" in text and "gws auth status" in text and "profile get" in text
+
+    def test_the_delegation_note_sends_date_to_handoff_and_names_the_denied_tools(self) -> None:
+        text = (self.ASSETS / "prompts" / "flow_delegation_note.md").read_text(encoding="utf-8")
+        assert "ToolSearch" in text and "`date`" in text

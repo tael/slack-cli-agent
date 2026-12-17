@@ -11,6 +11,7 @@
 
 ## 금지
 
+- `~/.config` 아래(봇 프로필 `~/.config/slack-cli-agent/profiles`, `~/.config/gws`, `~/.config/gwscli` 포함)는 어떤 도구로도 읽기가 거부된다. ls, Glob, Grep, Read 로 다시 시도하지 않는다. 도구 설정이 있는지는 그 도구의 상태 명령(`gws auth status`)으로 확인하고, 봇 프로필 값은 `slack-cli-agent profile get --profile <이름> [키]` (소유자 턴만)로 읽는다. 그래도 안 되면 읽지 못했다는 사실을 반환에 적는다
 - 결제·주문 확정·발송·삭제는 하지 않는다. 그런 일이 지시되면 실행하지 않고 그 사실을 반환한다
 - 승인 장부(approve, cancel, start, done, fail)는 부르지 않는다. 장부 단계는 executor 몫이다
 - 비밀값을 출력하거나 반환에 적지 않는다

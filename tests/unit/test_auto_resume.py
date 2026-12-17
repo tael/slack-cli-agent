@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from test_late_addendum import make_checker
 from test_pipeline import (
     FakeAuditLog,
     FakeWatchQueue,
@@ -26,6 +27,7 @@ from slack_cli_agent.core.auto_resume import (
     ResumeSignal,
     audit_fields,
     is_synthetic_request,
+    synthetic_ts,
     take_resume_signal,
 )
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
@@ -67,7 +69,7 @@ def make(audit: AuditLog, jobs: SqliteJobQueue, clock: Clock, mode: str = "on", 
 
 
 def turn(
-    *, user: str = "UOWN", trust: TrustLevel = TrustLevel.OWNER, delegation: bool = False,
+    *, user: str = "UOWN", trust: TrustLevel = TrustLevel.OWNER, delegation: bool = False, delegated: bool = False,
     from_bot: bool = False, extra: dict[str, Any] | None = None, started: float = NOW - 100,
     response: EngineResponse | None = None, ts: str = "1700000001.000100",
 ) -> Any:
@@ -77,7 +79,9 @@ def turn(
     )
     return SimpleNamespace(
         ctx=ctx, delegation=delegation,
-        principal=Principal(user_id=user, channel="C1", trust=trust, is_direct_message=False),
+        principal=Principal(
+            user_id=user, channel="C1", trust=trust, is_direct_message=False, delegated=delegated,
+        ),
         start=started, response=response or ok_response("끝나지 않음"),
         decision=SimpleNamespace(session_id="s1"), request=SimpleNamespace(interactive_session=False),
     )
@@ -160,12 +164,31 @@ class TestDecision:
         assert len(set(stamps)) == 2 and stamps[0] != "1700000001.000100"
         assert stamps[0].split(".")[0] == "1700000001" and stamps[1].split(".")[0] == "1700000001"
 
+    def test_an_owner_turn_that_can_use_agent_is_still_resumed(self, audit, jobs, clock, database) -> None:
+        make(audit, jobs, clock).plan(turn(delegation=True), TAG, closing=False).commit(posted=True, watching=False)
+        assert len(queued_contexts(database)) == 1 and rows(audit)[0]["decision"] == "queued"
+
+    @pytest.mark.parametrize(
+        "origin", ["1700000001.999999", "1700000001.000099", "1797504282.650495", "1700000001.000100"],
+    )
+    def test_the_synthetic_ts_sorts_after_the_origin_for_every_step(self, origin) -> None:
+        stamps = [synthetic_ts(origin, n) for n in (1, 2)]
+        assert all(float(s) > float(origin) for s in stamps)
+        assert stamps[0] != stamps[1] and len(set(stamps) | {origin}) == 3
+        assert all(len(s.partition(".")[2]) == 6 for s in stamps)
+
+    def test_a_late_addendum_check_from_the_synthetic_ts_does_not_see_the_origin(self) -> None:
+        origin = "1797504282.650495"
+        history = SimpleNamespace(read_thread=lambda *_: [{"ts": origin, "text": "원 요청", "user": "UOWN"}])
+        checker = make_checker(history)
+        assert checker.check("C1", origin, synthetic_ts(origin, 1)) == ("", None)
+
     @pytest.mark.parametrize(
         ("kwargs", "reason"),
         [
             ({"trust": TrustLevel.GENERAL}, "not_owner"),
             ({"from_bot": True}, "not_owner"),
-            ({"delegation": True}, "delegated"),
+            ({"delegated": True}, "delegated"),
             ({"extra": {WATCH_FOLLOWUP_KEY: True}}, "chain_limit"),
             ({"extra": {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}}}, "chain_limit"),
             ({"extra": {AUTO_RESUME_KEY: {"n": 1, "origin_ts": "1.1", "origin_start": NOW - 5401}}},

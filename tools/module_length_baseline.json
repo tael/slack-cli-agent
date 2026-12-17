@@ -10,7 +10,7 @@
   "src/slack_cli_agent/web/metrics.py": 1029,
   "tests/unit/test_application.py": 3295,
   "tests/unit/test_cli.py": 1541,
-  "tests/unit/test_engine.py": 3499,
+  "tests/unit/test_engine.py": 3498,
   "tests/unit/test_finish_review.py": 1182,
   "tests/unit/test_ingress.py": 1386,
   "tests/unit/test_pipeline.py": 3492,
