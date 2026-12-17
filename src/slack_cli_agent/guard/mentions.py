@@ -459,7 +459,7 @@ def leading_recipient_bot(
     body: str, asker_id: str, is_bot: Callable[[str], bool]
 ) -> str:
     """Bot a trailing RECIPIENT tag resolves to, read before guards run."""
-    m = search_tail_tag(RECIPIENT_TAG, body or "")
+    m = search_tail_tag(RECIPIENT_TAG, body or "", code_examples=False)
     if not m:
         return ""
     kind, bot_id = m.group(2), m.group(3)
@@ -487,7 +487,7 @@ class RecipientResolver:
         self._is_bot = is_bot
 
     def resolve(self, body: str, asker_id: str = "") -> tuple[str, Recipient | None]:
-        m = search_tail_tag(RECIPIENT_TAG, body or "")
+        m = search_tail_tag(RECIPIENT_TAG, body or "", code_examples=False)
         if not m:
             # A bot asker still has to be woken up when the model forgot the
             # tag. Enforced here, at publish time, where the session cannot

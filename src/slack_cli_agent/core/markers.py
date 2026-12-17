@@ -134,7 +134,7 @@ def take_recipient_tag(text: str) -> tuple[str, Recipient | None]:
     """
     if not text:
         return text, None
-    m = search_tail_tag(RECIPIENT_TAG, text)
+    m = search_tail_tag(RECIPIENT_TAG, text, code_examples=False)
     if not m:
         return text, None
     kind_raw, bot_id = m.group(2), m.group(3)
@@ -302,19 +302,25 @@ def _inside_open_fence(prefix: str) -> bool:
 _BULLET_ONLY_PREFIX_RE = re.compile(r"[ \t]*[*+\-][ \t]+\Z")
 
 
-def is_example_tag(text: str, tag_start: int) -> bool:
-    """True when the tag at `tag_start` is shown as content: in a quoted line, alone in
-    a list bullet, or inside a code fence the reply never closed."""
+def is_example_tag(text: str, tag_start: int, *, code_examples: bool = True) -> bool:
+    """True when the tag at `tag_start` is shown as content: in a quoted line, and with
+    `code_examples` also alone in a list bullet or inside a code fence the reply never closed."""
     prefix = text[text.rfind("\n", 0, tag_start) + 1 : tag_start]
-    if prefix.lstrip().startswith(">") or _BULLET_ONLY_PREFIX_RE.match(prefix):
+    if prefix.lstrip().startswith(">"):
         return True
-    return _inside_open_fence(text[:tag_start])
+    if not code_examples:
+        return False
+    return bool(_BULLET_ONLY_PREFIX_RE.match(prefix)) or _inside_open_fence(text[:tag_start])
 
 
-def search_tail_tag(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
+def search_tail_tag(
+    pattern: re.Pattern[str], text: str, *, code_examples: bool = True,
+) -> re.Match[str] | None:
     """First match of an end-anchored tag pattern whose tag is not an example.
 
     A match may begin with blank lines or an indent, so the tag is the first `[[` in it.
+    A recipient tag passes `code_examples=False`: skipping a real one that follows an
+    unclosed fence would block the whole reply, while a shown example is rare.
     """
     pos = 0
     while pos <= len(text):
@@ -322,7 +328,7 @@ def search_tail_tag(pattern: re.Pattern[str], text: str) -> re.Match[str] | None
         if m is None:
             return None
         tag_start = text.index("[[", m.start())
-        if not is_example_tag(text, tag_start):
+        if not is_example_tag(text, tag_start, code_examples=code_examples):
             return m
         pos = tag_start + 1
     return None

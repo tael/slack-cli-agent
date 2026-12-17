@@ -76,7 +76,7 @@ def test_example_watch_is_not_registered(text: str) -> None:
     assert "watch_desc" not in WatchPromiseGuard().apply(text, CTX).detail
 
 
-EXAMPLE_RECIPIENTS = ["> 예시: [[RECIPIENT:OWNER]]", "예시:\n```\n[[RECIPIENT:OWNER]]", "* [[RECIPIENT:OWNER]]"]
+EXAMPLE_RECIPIENTS = ["> 예시: [[RECIPIENT:OWNER]]"]
 
 
 @pytest.mark.parametrize("text", EXAMPLE_RECIPIENTS)
@@ -90,3 +90,8 @@ def test_example_recipient_is_not_taken(text: str) -> None:
 )
 def test_real_watch_still_registers(text: str) -> None:
     assert search_tail_tag(WATCH_RE, text) is not None
+
+
+@pytest.mark.parametrize("text", ["코드:\n```\n[[RECIPIENT:OWNER]]", "* [[RECIPIENT:OWNER]]"])
+def test_recipient_after_an_unclosed_fence_is_still_read(text: str) -> None:
+    assert take_recipient_tag(text)[1] is not None
