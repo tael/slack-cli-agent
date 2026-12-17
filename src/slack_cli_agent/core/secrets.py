@@ -17,13 +17,23 @@ import re
 # (docs.slack.dev/authentication/tokens).
 SLACK_TOKEN_RE = re.compile(r"(?:xox[abcdeprs]|xapp|xwfp)-[A-Za-z0-9가-힣-]{2,}")
 
-# Anthropic API keys and Claude Code OAuth tokens (sk-ant-oat01-...). Only
-# redact() masks these: contains_secret() guards profile values against Slack
-# tokens, and widening that check would reject profiles that never held one.
-ANTHROPIC_TOKEN_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")
+# Anthropic and OpenAI API keys and Claude Code OAuth tokens (sk-ant-oat01-...).
+# Only redact() masks these: contains_secret() guards profile values against
+# Slack tokens, and widening that check would reject profiles that never held one.
+# Real keys run past 30 characters, so a shorter tail is a word like task-ant-x.
+API_KEY_RE = re.compile(r"(?<![A-Za-z0-9])sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}")
 
 # The value form has no recognisable prefix, so the variable name is the anchor.
-OAUTH_ENV_RE = re.compile(r"(?<![A-Za-z0-9_])(CLAUDE_CODE_OAUTH_TOKEN\s*=\s*)(?:\"[^\"]*\"|'[^']*'|\S+)")
+# The name may be a quoted JSON or dict key, and the separator "=" or ":".
+# A quoted value may hold an escaped quote. A placeholder (<...>, $VAR, ...) is
+# not a secret.
+_CREDENTIAL_NAMES = "CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY"
+CREDENTIAL_ASSIGNMENT_RE = re.compile(
+    rf"(?<![A-Za-z0-9_])([\"']?(?:{_CREDENTIAL_NAMES})[\"']?\s*[=:]\s*)"
+    r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|(?![<$.])[^\s,;}\]]+)"
+)
+
+AUTHORIZATION_BEARER_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])(authorization\s*:\s*bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 
 REDACTED = "***"
 
@@ -35,8 +45,13 @@ def contains_secret(text: str) -> bool:
 def redact(text: str) -> str:
     """For text that must still be printed — a path, a search list."""
     text = SLACK_TOKEN_RE.sub(REDACTED, text)
-    text = ANTHROPIC_TOKEN_RE.sub(REDACTED, text)
-    return OAUTH_ENV_RE.sub(lambda m: m.group(1) + REDACTED, text)
+    text = API_KEY_RE.sub(REDACTED, text)
+    return _mask_assignments(text, REDACTED)
+
+
+def _mask_assignments(text: str, mask: str) -> str:
+    text = CREDENTIAL_ASSIGNMENT_RE.sub(lambda m: m.group(1) + mask, text)
+    return AUTHORIZATION_BEARER_RE.sub(lambda m: m.group(1) + mask, text)
 
 
 # What a posted reply is scrubbed of before it reaches Slack. An answer
@@ -70,13 +85,24 @@ _OUTBOUND_PATTERNS: tuple[re.Pattern[str], ...] = (
 OUTBOUND_REDACTED = "[비밀값 가림]"
 
 
+def _mask_outbound(text: str) -> tuple[str, int]:
+    """Assignments go first so a named key is masked once, with its name kept."""
+    total = 0
+    text, n = CREDENTIAL_ASSIGNMENT_RE.subn(lambda m: m.group(1) + OUTBOUND_REDACTED, text)
+    total += n
+    text, n = AUTHORIZATION_BEARER_RE.subn(lambda m: m.group(1) + OUTBOUND_REDACTED, text)
+    total += n
+    for pattern in _OUTBOUND_PATTERNS:
+        text, n = pattern.subn(OUTBOUND_REDACTED, text)
+        total += n
+    return text, total
+
+
 def redact_outbound(text: str) -> str:
     """Masks credential-shaped strings in text about to be posted."""
-    for pattern in _OUTBOUND_PATTERNS:
-        text = pattern.sub(OUTBOUND_REDACTED, text)
-    return text
+    return _mask_outbound(text)[0]
 
 
 def count_outbound_secrets(text: str) -> int:
     """How many credential-shaped strings redact_outbound would mask."""
-    return sum(len(pattern.findall(text)) for pattern in _OUTBOUND_PATTERNS)
+    return _mask_outbound(text)[1]
