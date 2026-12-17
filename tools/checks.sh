@@ -66,9 +66,19 @@ case "$cmd" in
     if [ $# -eq 0 ]; then
       set -- tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py
       # Python 3.11 lets a thread die at start when coverage installs its trace
-      # hook while another install is in progress (CPython gh-98257), so a job
-      # on that version can run without coverage.
-      if [ "${SCA_PYTEST_COVERAGE:-1}" != "0" ]; then
+      # hook while another install is in progress (CPython gh-98257), so a run
+      # on that version goes without coverage. CI states the choice in the job
+      # env; a local run reads the version from the project environment.
+      coverage=${SCA_PYTEST_COVERAGE:-}
+      if [ -z "$coverage" ]; then
+        coverage=1
+        env_python="${UV_PROJECT_ENVIRONMENT:-.venv}/bin/python"
+        if [ -x "$env_python" ] &&
+          [ "$("$env_python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" = "3.11" ]; then
+          coverage=0
+        fi
+      fi
+      if [ "$coverage" != "0" ]; then
         set -- "$@" --cov=slack_cli_agent --cov-report=term:skip-covered --cov-report=markdown:coverage.md
       fi
     fi
