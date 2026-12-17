@@ -1,0 +1,15 @@
+# claude 엔진 stream-json 출력 (stream_json)
+
+- 프로필 `primary_engine.options.stream_json` 이 JSON `true` 이면 `claude -p` 를 `--output-format stream-json --verbose` 로 돌리고, result 이벤트가 오면 프로세스 종료를 기다리지 않고 응답을 돌려준다
+    - 기본은 꺼짐. 문자열 `"true"` 등은 꺼짐으로 읽는다
+    - 오너 DM 대화형 턴(`dm_session`)은 영향 없이 json 그대로
+- 조기 반환 조건(`ClaudeEngine.result_is_final`)
+    - 그 result 를 종료코드 0 으로 파싱해 성공이고 침묵 본문이 아님
+    - 마지막 `background_tasks_changed` 의 tasks 가 비어 있음(미완료 백그라운드 태스크가 있으면 둘째 result 까지 기다림)
+    - 아니면 지금처럼 프로세스 종료까지 기다린다(is_error, 한도, 빈 응답, 비0 종료)
+- 회수(`engine/stream_json.py`)
+    - 요청 기한 타이머를 그대로 두고, 만료 시 그룹 SIGTERM, 5초 뒤 SIGKILL(조기 반환 뒤에는 예외 없이)
+    - 자연 종료는 신호 없이 `wait()` 로 회수하고 리더 스레드를 정리
+    - 워커 종료 시 `terminate_live_stream_json()` 이 남은 그룹을 종료
+- 확인: audit request 행의 `time_breakdown.other_sec` 이 줄어든다(sim 에서 약 2.0초 -> 0.02초)
+- 끄기: 프로필에서 옵션을 지우고 재기동

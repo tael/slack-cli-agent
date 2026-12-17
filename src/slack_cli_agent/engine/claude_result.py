@@ -25,6 +25,24 @@ def result_event(stdout: str) -> Mapping[str, Any] | None:
     return None
 
 
+def event_list(stdout: str) -> list[Any]:
+    """Every event of a claude run's stdout, whether it is an array, one object or one event per line."""
+    try:
+        payload = json.loads(stdout or "")
+    except (json.JSONDecodeError, TypeError):
+        return _event_lines(stdout)
+    if isinstance(payload, list):
+        return payload
+    return [payload]
+
+
+def background_tasks_pending(event: Mapping[str, Any]) -> bool | None:
+    """Whether a background_tasks_changed event lists unfinished tasks; None for any other event."""
+    if event.get("type") != "system" or event.get("subtype") != "background_tasks_changed":
+        return None
+    return bool(event.get("tasks"))
+
+
 def _last_result(events: Iterable[Any]) -> Mapping[str, Any] | None:
     for event in reversed(list(events)):
         if isinstance(event, Mapping) and event.get("type") == "result":
@@ -32,7 +50,7 @@ def _last_result(events: Iterable[Any]) -> Mapping[str, Any] | None:
     return None
 
 
-def _last_result_line(stdout: str) -> Mapping[str, Any] | None:
+def _event_lines(stdout: str) -> list[Any]:
     events: list[Any] = []
     for line in (stdout or "").splitlines():
         line = line.strip()
@@ -42,4 +60,8 @@ def _last_result_line(stdout: str) -> Mapping[str, Any] | None:
             events.append(json.loads(line))
         except json.JSONDecodeError:
             continue
-    return _last_result(events)
+    return events
+
+
+def _last_result_line(stdout: str) -> Mapping[str, Any] | None:
+    return _last_result(_event_lines(stdout))

@@ -21,6 +21,7 @@ from ..core.context import RequestContext
 from ..core.lifecycle import InflightCounter, InflightRegistry
 from ..core.ports import HandleOutcome, RequestHandler
 from ..engine.claude_interactive.pty_driver import terminate_live_interactive
+from ..engine.stream_json import terminate_live_stream_json
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.ports import Job, JobQueue, ReclaimResult
 from ..reliability.catchup import CatchupReport, RetryStatus
@@ -522,6 +523,7 @@ class Worker:
     def shutdown(self) -> None:
         # Interactive claude groups (teammates, tool children) must not outlive the process.
         terminate_live_interactive()
+        terminate_live_stream_json()
         # Looked up before _running is cleared: it reads the running set.
         requester = self._requester_job()
         with self._lock:

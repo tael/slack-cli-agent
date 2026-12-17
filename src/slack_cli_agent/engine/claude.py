@@ -75,8 +75,9 @@ from .capability import (
 from .claude_interactive.engine_mixin import InteractiveTurnMixin
 from .claude_mcp_env import claude_mcp_servers as _claude_mcp_servers
 from .claude_mcp_env import split_mcp_secrets
-from .claude_result import result_event
+from .claude_result import event_list, result_event
 from .claude_settings import load_merged_settings, merge_settings
+from .claude_stream_mixin import StreamJsonTurnMixin
 from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
 from .shared_skills import ensure_skill_discovery_link
@@ -343,7 +344,7 @@ def progress_hook_settings(log_path: Path) -> dict[str, Any]:
     }
 
 
-class ClaudeEngine(InteractiveTurnMixin, Engine):
+class ClaudeEngine(StreamJsonTurnMixin, InteractiveTurnMixin, Engine):
     name = "claude"
     takes_subagents = True
     reads_settings_documents = True
@@ -562,7 +563,7 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
         cmd: list[str] = [
             str(self.spec.binary),
             "-p",
-            "--output-format", "json",
+            *self.output_format_args(request),
             # Without this the operator's own ~/.claude/settings.json rides
             # along: its permissions.allow, its env block and its hooks all
             # apply to the bot's turn. The bot's own file goes in through
@@ -871,13 +872,7 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
         """
         if not is_silent(body):
             return body
-        try:
-            events = json.loads(stdout)
-        except (json.JSONDecodeError, TypeError):
-            return body
-        if not isinstance(events, list):
-            return body
-        for event in reversed(events):
+        for event in reversed(event_list(stdout)):
             if not (isinstance(event, Mapping) and event.get("type") == "assistant"):
                 continue
             message = event.get("message")
