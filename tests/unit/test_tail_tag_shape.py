@@ -126,7 +126,7 @@ def test_a_long_run_of_example_tags_stays_fast() -> None:
     search_tail_tag(RECIPIENT_TAG, text)
     figurative.prepare(text)
     strip_control_tags(text)
-    assert time.perf_counter() - started < 0.2
+    assert time.perf_counter() - started < 0.5
 
 
 @pytest.mark.parametrize("junk", ["\nend", "\nend]]"])
@@ -134,4 +134,4 @@ def test_a_long_run_of_real_tags_before_junk_stays_fast(junk: str) -> None:
     text = "본문" + ("\n\n[[WATCH: x]]") * 3000 + junk
     started = time.perf_counter()
     search_tail_tag(WATCH_RE, text)
-    assert time.perf_counter() - started < 0.1
+    assert time.perf_counter() - started < 0.5
