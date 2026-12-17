@@ -679,6 +679,23 @@ class TestRestartRequestWiring:
         env = deps["runner"].calls[0].engine_env
         assert env["TURN_ID"] == f"C1:{context.ts}"
 
+    def test_pipeline_carries_request_received_time_in_engine_environment(self, tmp_path: Path) -> None:
+        from test_pipeline import build_pipeline, make_ctx, ok_response
+
+        pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+        before = time.time()
+        pipeline.handle(make_ctx(channel="C1"))
+
+        env = deps["runner"].calls[0].engine_env
+        assert before - 0.001 <= float(env["SCA_REQUEST_RECEIVED_AT"]) <= time.time()
+
+    def test_claude_policy_passes_request_received_time_to_child(self) -> None:
+        from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+
+        env = ClaudeEnvironmentPolicy("test").build({"PATH": "/bin", "SCA_REQUEST_RECEIVED_AT": "1000.000"})
+        assert env["SCA_REQUEST_RECEIVED_AT"] == "1000.000"
+        assert "SCA_REQUEST_RECEIVED_AT" not in ClaudeEnvironmentPolicy("test").build({"PATH": "/bin"})
+
     def test_all_three_engines_pass_turn_id_to_child(self) -> None:
         from slack_cli_agent.engine.environment import (
             ClaudeEnvironmentPolicy,
