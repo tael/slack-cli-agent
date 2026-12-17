@@ -177,3 +177,57 @@ class TestCodexKeepsMcpSecretsOffTheCommandLine:
         })
         with pytest.raises(ConfigError):
             _argv_and_env(profile, tmp_path)
+
+
+def _claude_argv_and_env(profile: Profile, workdir: Path) -> tuple[list[str], dict[str, str]]:
+    engine = ClaudeEngine(profile, RuntimeSettings())
+    request = _request(workdir)
+    return engine.build_command(request), engine.process_env(request)
+
+
+def _mcp_config(argv: list[str]) -> dict:
+    return json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]
+
+
+class TestClaudeKeepsMcpSecretsOffTheCommandLine:
+    def test_remote_header_is_a_reference_and_the_value_is_in_env(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GH", "Bearer gho_secretvalue")
+        argv, env = _claude_argv_and_env(_remote_profile("claude", "${env:GH}"), tmp_path)
+        assert not any("gho_secretvalue" in arg for arg in argv)
+        ref = _mcp_config(argv)["원격"]["headers"]["Authorization"]
+        assert ref.startswith("${SCA_MCP_") and ref.endswith("}")
+        assert env[ref[2:-1]] == "Bearer gho_secretvalue"
+
+    def test_literal_header_value_is_also_kept_off_argv(self, tmp_path: Path) -> None:
+        argv, env = _claude_argv_and_env(_remote_profile("claude", "Bearer literalsecret"), tmp_path)
+        assert not any("literalsecret" in arg for arg in argv)
+        assert "Bearer literalsecret" in env.values()
+
+    def test_stdio_env_is_a_reference_and_the_value_is_in_env(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GH", "gho_stdiosecret")
+        argv, env = _claude_argv_and_env(_profile("claude", "${env:GH}"), tmp_path)
+        assert not any("gho_stdiosecret" in arg for arg in argv)
+        ref = _mcp_config(argv)["깃허브"]["env"]["GITHUB_TOKEN"]
+        assert env[ref[2:-1]] == "gho_stdiosecret"
+
+    def test_servers_with_the_same_env_name_keep_separate_values(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("A", "one")
+        monkeypatch.setenv("B", "two")
+        profile = Profile.from_dict({
+            "name": "봇",
+            "primary_engine": {"type": "claude", "binary": "/usr/bin/claude", "model": "m"},
+            "owner_user_id": "U1",
+            "troubleshoot_channel": "C1",
+            "mcp_servers": {
+                "a": {"command": "x", "env": {"TOKEN": "${env:A}"}},
+                "b": {"command": "y", "env": {"TOKEN": "${env:B}"}},
+            },
+        })
+        _, env = _claude_argv_and_env(profile, tmp_path)
+        assert sorted(env.values()) == ["one", "two"]

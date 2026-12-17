@@ -11,8 +11,8 @@ session for it.
 MCP servers: claude --help documents "--mcp-config <configs...>
 Load MCP servers from JSON files or strings (space-separated)", so the
 converted Profile.mcp_servers go straight in as one inline JSON string —
-no file write needed. --strict-mcp-config keeps this bot from picking up
-any other bot's project/user-level MCP config. The remote-server shape
+no file write needed; its secrets are ${VAR} refs (claude_mcp_env). --strict-mcp-config
+keeps this bot from picking up any other bot's project/user-level MCP config. The remote-server shape
 (type/url/headers) and stdio shape (command/args/env/cwd) both come from
 code.claude.com/docs/en/mcp; there's no disabledTools-equivalent key
 documented for claude's .mcp.json, so McpServerSpec.disabled_tools is
@@ -73,6 +73,8 @@ from .capability import (
     ToolRestriction,
 )
 from .claude_interactive.engine_mixin import InteractiveTurnMixin
+from .claude_mcp_env import claude_mcp_servers as _claude_mcp_servers
+from .claude_mcp_env import split_mcp_secrets
 from .claude_result import result_event
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
@@ -341,43 +343,6 @@ def progress_hook_settings(log_path: Path) -> dict[str, Any]:
     }
 
 
-def _claude_mcp_servers(
-    mcp_servers: Mapping[str, McpServerSpec],
-    *,
-    can_act: bool = False,
-    is_owner: bool = False,
-    turn_context: Mapping[str, str] | None = None,
-) -> dict[str, Any]:
-    servers: dict[str, Any] = {}
-    for name, server in mcp_servers.items():
-        if server.disabled or (server.owner_only and not is_owner):
-            continue
-        entry: dict[str, Any]
-        if server.is_remote:
-            entry = {"type": "http", "url": server.url}
-            if server.headers:
-                entry["headers"] = server.resolved_headers()
-        else:
-            entry = {"command": server.command}
-            if server.args:
-                entry["args"] = list(server.args)
-            # turn_env rides on the static env: a read-only turn drops the gate
-            # var entirely, which is how the server reads "no write this turn",
-            # and the channel var drops when no channel token is in context.
-            env = server.resolved_env()
-            env.update(
-                server.turn_env_for(
-                    can_act=can_act, is_owner=is_owner, turn_context=turn_context
-                )
-            )
-            if env:
-                entry["env"] = env
-            if server.cwd:
-                entry["cwd"] = str(server.cwd)
-        servers[name] = entry
-    return servers
-
-
 class ClaudeEngine(InteractiveTurnMixin, Engine):
     name = "claude"
     takes_subagents = True
@@ -613,19 +578,12 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
             "--model", request.require_model(),
             "--effort", self.resolve_effort(request),
         ]
-        mcp_servers = _claude_mcp_servers(
-            self.profile.mcp_servers,
-            can_act=request.tools.can_act,
-            is_owner=acts_for_owner(request),
-            turn_context=request.turn_context,
-        )
-        attached = set(_attached_mcp_servers(request, mcp_servers))
+        mcp_servers, mcp_entries, _ = self._turn_mcp(request)
         # The denial list is computed from the full server list, before
         # attaching: a wildcard in the server position has to expand over every
         # name. A denial pattern for a server never attached does no harm.
         cmd += self._tool_args(request, mcp_servers)
         cmd += self._agent_args(request)
-        mcp_servers = {name: entry for name, entry in mcp_servers.items() if name in attached}
         for path in request.readable_dirs:
             cmd += ["--add-dir", str(path)]
         skills_dir = self.profile.paths.skills
@@ -634,8 +592,8 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
         plugin = self._skill_plugin()
         if (plugin / ".claude-plugin" / "plugin.json").exists():
             cmd += ["--plugin-dir", str(plugin)]
-        if mcp_servers:
-            cmd += ["--mcp-config", json.dumps({"mcpServers": mcp_servers}, ensure_ascii=False)]
+        if mcp_entries:
+            cmd += ["--mcp-config", json.dumps({"mcpServers": mcp_entries}, ensure_ascii=False)]
         # Unconditional: it used to ride along with --mcp-config, so a profile
         # with no servers took the user's global ones instead. With the built-in
         # tools closed the model reached for one of those anyway.
@@ -656,6 +614,17 @@ class ClaudeEngine(InteractiveTurnMixin, Engine):
         # with a hyphen would be parsed as a flag.
         cmd += ["--", request.prompt]
         return cmd
+
+    def _turn_mcp(self, request: EngineRequest) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
+        servers = _claude_mcp_servers(
+            self.profile.mcp_servers, can_act=request.tools.can_act,
+            is_owner=acts_for_owner(request), turn_context=request.turn_context,
+        )
+        attached = set(_attached_mcp_servers(request, servers))
+        return servers, *split_mcp_secrets(servers, self.profile.mcp_servers, attached)
+
+    def process_env(self, request: EngineRequest) -> dict[str, str]:
+        return self._turn_mcp(request)[2]
 
     #: The overlay a non-owner request gets instead of `general`'s once a
     #: write-capable tool is already in its allowlist. Named after the channel

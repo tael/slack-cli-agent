@@ -46,7 +46,7 @@ def _injected_settings(engine_type: str, profile: Profile, workdir: Path) -> str
         model="m", effort="medium", workdir=workdir,
     )
     engine.prepare(request)
-    body = " ".join(engine.build_command(request))
+    body = " ".join(engine.build_command(request) + list(engine.process_env(request).values()))
     config = workdir / ".agents" / "mcp_config.json"
     if config.is_file():
         body += " " + config.read_text(encoding="utf-8")
