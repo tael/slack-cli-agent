@@ -42,6 +42,14 @@ class LeaseLostError(Exception):
 
 
 @dataclass(frozen=True)
+class ChainTail:
+    """The finished last step of an auto-resume chain, and whether it ended well."""
+
+    context: RequestContext
+    ok: bool
+
+
+@dataclass(frozen=True)
 class ReclaimResult:
     """Outcome of reclaiming stale jobs; callers use it to undo reaction marks."""
 
@@ -111,6 +119,12 @@ class JobQueue(Protocol):
 
     def requeue(self, job_id: int, *, lease: str) -> bool:
         """Cancel a running job back to queued, e.g. on shutdown."""
+
+    def resume_chain_tails(self, since: float) -> list[ChainTail]:
+        """Finished last steps of auto-resume chains created after `since`.
+
+        A chain with any step still queued or running has no tail.
+        """
 
     def reclaim_stale(
         self,

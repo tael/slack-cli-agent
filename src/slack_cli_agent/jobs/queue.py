@@ -8,10 +8,10 @@ import time
 from collections.abc import Callable, Collection
 from uuid import uuid4
 
-from ..core.context import RequestContext
+from ..core.context import AUTO_RESUME_KEY, RequestContext
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
-from .ports import Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
+from .ports import ChainTail, Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
 
 log = logging.getLogger(__name__)
 
@@ -257,6 +257,25 @@ class SqliteJobQueue(SqliteRepository):
                     requeued.append(context)
 
         return ReclaimResult(requeued=requeued, failed=failed)
+
+    def resume_chain_tails(self, since: float) -> list[ChainTail]:
+        rows = self._fetch_all(
+            "SELECT payload, status, failure FROM jobs WHERE created_at >= ? AND payload LIKE ?",
+            (since, f'%"{AUTO_RESUME_KEY}"%'),
+        )
+        steps: dict[tuple[str, str], list[tuple[int, RequestContext, str, str]]] = {}
+        for row in rows:
+            context = RequestContext.from_json(row["payload"])
+            step = (context.extra or {}).get(AUTO_RESUME_KEY) or {}
+            origin = (context.channel, str(step.get("origin_ts") or ""))
+            steps.setdefault(origin, []).append((int(step.get("n") or 0), context, row["status"], row["failure"] or ""))
+        tails: list[ChainTail] = []
+        finished = (JobStatus.COMPLETED.value, JobStatus.FAILED.value)
+        for chain in steps.values():
+            _, context, status, failure = max(chain, key=lambda item: item[0])
+            if all(item[2] in finished for item in chain):
+                tails.append(ChainTail(context, status == JobStatus.COMPLETED.value and not failure))
+        return tails
 
     def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool:
         """True if another unfinished job on this thread_ts would be claimed first.
