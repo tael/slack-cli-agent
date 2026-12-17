@@ -3170,11 +3170,11 @@ class TestPromptCachePlacement:
         fixed_a = fixed_only.compose(ctx_a)
         assert fixed_a == fixed_only.compose(ctx_b)
         assert a.startswith(fixed_a) and b.startswith(fixed_a)
-        assert "공통 지식 원문" in fixed_a and "채널 지식 원문" in fixed_a
+        assert "공통 지식 원문" in fixed_a
         assert "[이 턴 권한" in fixed_a
         for value in (
             "1762500000", "run-aaaa", "a.png", "<@U1>", "에어플로우 지식 원문",
-            "메타베이스 지식 원문",
+            "메타베이스 지식 원문", "채널 지식 원문",
         ):
             assert value not in fixed_a
 

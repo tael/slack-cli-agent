@@ -121,6 +121,7 @@ from .markers import (
 )
 from .mcp_routing import encode_servers, select_mcp_servers
 from .pipeline_ack import IntakeAckStageMixin
+from .pipeline_compose import compose_turn_prompt
 from .pipeline_plan_prestart import PlanStageMixin
 from .pipeline_ports import (
     AccessPolicyPort,
@@ -831,7 +832,9 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             context_reset=context_reset,
             context_reset_reason=decision.reset_reason if context_reset else "",
         )
-        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(turn)
+        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
+            turn, resumed=decision.resume,
+        )
         turn.request = replace(
             request, prompt=_with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
@@ -907,7 +910,9 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             prompt = f"{prompt}\n\n{earlier_note}"
         # The tier and delegation go again: without them the retry loses
         # the note and the delegation section the first attempt had.
-        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(turn)
+        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
+            turn, resumed=False,
+        )
         turn.request = replace(
             turn.request, session_id=turn.decision.session_id, resume=False,
             prompt=_with_request_header(header, prompt),
@@ -1464,31 +1469,20 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         }
         return text, paths, audit
 
-    def _compose_system_prompt(self, turn: _Turn) -> tuple[str, dict[str, Any], str, str]:
-        """System prompt, its budget report, the user-prompt header, and the
-        knowledge text the prompt carried (for the Stop hook's verify,
-        EngineRequest.review_knowledge; "" from a composer whose report has
-        none).
-
-        The header carries the per-request values (thread coordinates, watch
-        run id, attachments) when the composer can build one. It goes on the
-        user prompt of every turn, resumed or not: claude --resume ignores
-        --append-system-prompt, so these values in the system prompt stay
-        the first turn's, and they make every new thread's prompt prefix
-        differ for the prompt cache. A composer without
-        request_header (a test double, a plugin) keeps them in the system
-        prompt as before and the header is "".
-        """
-        composer = self._composer
-        with_header = isinstance(composer, RequestHeaderComposer)
+    def _compose_system_prompt(
+        self, turn: _Turn, *, resumed: bool,
+    ) -> tuple[str, dict[str, Any], str, str]:
+        """See pipeline_compose.compose_turn_prompt."""
+        with_header = isinstance(self._composer, RequestHeaderComposer)
+        engine = self._engine
+        keeps_opening = isinstance(engine, OpeningInstructionsEngine) and engine.resumes_with_opening_instructions()
         composition_ctx = self._composition_context(
             turn.ctx, turn.principal, turn.channel_mode, turn.channel_slug, turn.rich, turn.chat_level,
             turn.run_id, tier=turn.tier, reach=turn.reach, delegation=turn.delegation,
             request_header=with_header, excerpts=turn.excerpts if with_header else "",
+            session_header=with_header and (not resumed or not keeps_opening),
         )
-        text, report = composer.compose_with_report(composition_ctx)
-        header = composer.request_header(composition_ctx) if isinstance(composer, RequestHeaderComposer) else ""
-        return text, {**report.as_audit_dict(), **turn.retrieval_audit}, header, report.knowledge_text
+        return compose_turn_prompt(self._composer, composition_ctx, turn.retrieval_audit)
 
     def _instruction_fingerprint(
         self,
@@ -1537,6 +1531,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         request_header: bool = False,
         stable: bool = False,
         excerpts: str = "",
+        session_header: bool = False,
     ) -> CompositionContext:
         """`stable` skips the lookups whose values the fingerprint drops
         anyway (who is present, the asker's display name), so working out
@@ -1592,6 +1587,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             plan_agent=delegation and self._plan_flow_on(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),
             request_header=request_header,
+            session_header=session_header,
             request_excerpts=excerpts,
         )
 

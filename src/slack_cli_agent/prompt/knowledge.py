@@ -85,6 +85,10 @@ class KnowledgeDocument:
 KNOWLEDGE_ALL = "all"
 KNOWLEDGE_FIXED = "fixed"
 KNOWLEDGE_SELECTED = "selected"
+#: The fixed documents every channel shares, and the pinned ones only one
+#: channel has. The two together are KNOWLEDGE_FIXED.
+KNOWLEDGE_FIXED_COMMON = "fixed_common"
+KNOWLEDGE_CHANNEL = "channel"
 
 
 class KnowledgeLoader:
@@ -164,6 +168,10 @@ class KnowledgeLoader:
         documents, skipped = self.documents(channel_slug, prompt, chat=chat)
         if part == KNOWLEDGE_FIXED:
             documents, skipped = tuple(d for d in documents if not d.selected), ()
+        elif part == KNOWLEDGE_FIXED_COMMON:
+            documents, skipped = tuple(d for d in documents if not d.selected and not d.pinned), ()
+        elif part == KNOWLEDGE_CHANNEL:
+            documents, skipped = tuple(d for d in documents if d.pinned), ()
         elif part == KNOWLEDGE_SELECTED:
             documents = tuple(d for d in documents if d.selected)
         if budget is not None and budget <= 0:

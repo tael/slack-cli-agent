@@ -10,6 +10,7 @@ from typing import Any, Protocol
 
 from .knowledge import LEARN_MARK, LEARN_NOTE_COUNT, LEARN_NOTE_COUNT_FIXED, KnowledgeLoader
 from .library import PromptLibrary
+from .request_header import channel_knowledge_text, render_request_header
 from .sections import (
     AuthoritySection,
     BudgetAwareSection,
@@ -17,7 +18,6 @@ from .sections import (
     KnowledgeSection,
     PromptSection,
     SlackFormatSection,
-    render_request_header,
 )
 
 
@@ -167,7 +167,8 @@ class SystemPromptComposer:
         attachments, the unaddressed flag, the thread ts and the watch run id.
         What stays is what a conversation keeps from turn to turn: the
         persona, mode, format, authority and tier text, the fixed knowledge
-        documents, the channel and the speaker's grants. Learned lines are
+        documents (the channel's own ones included, though they travel in the
+        request header), the channel and the speaker's grants. Learned lines are
         left out too: the learner adds one at night, and a channel that
         carries them in its prompt (chat) would otherwise reset every open
         session. Where they are deferred, the count in the note is fixed.
@@ -178,14 +179,23 @@ class SystemPromptComposer:
             people=(), files=(), missed_files=0, request_excerpts="",
         )
         text, _ = self.compose_with_report(stable)
+        if stable.request_header:
+            text += "\n\n" + self.channel_knowledge(stable)
         text = "\n".join(line for line in text.split("\n") if LEARN_MARK not in line)
         text = LEARN_NOTE_COUNT.sub(LEARN_NOTE_COUNT_FIXED, text)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     def request_header(self, ctx: CompositionContext) -> str:
         """The user-prompt header for a ctx composed with request_header=True
-        (sections.render_request_header)."""
+        (request_header.render_request_header)."""
         return render_request_header(
+            replace(ctx, library=self._library, knowledge=self._knowledge),
+        )
+
+    def channel_knowledge(self, ctx: CompositionContext) -> str:
+        """The documents only this channel has, which a ctx composed with
+        request_header=True leaves out of the system prompt."""
+        return channel_knowledge_text(
             replace(ctx, library=self._library, knowledge=self._knowledge),
         )
 

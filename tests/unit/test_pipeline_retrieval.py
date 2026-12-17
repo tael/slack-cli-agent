@@ -16,8 +16,9 @@ from slack_cli_agent.config.settings import RuntimeSettings, retrieval_config_fr
 from slack_cli_agent.core import pipeline as pipeline_module
 from slack_cli_agent.core.application import Application
 from slack_cli_agent.guard.plan_start import strip_request_header
+from slack_cli_agent.prompt.request_header import render_request_header
 from slack_cli_agent.prompt.retrieval import HEADER_TEXT, RetrievalConfig, RetrievalRoot
-from slack_cli_agent.prompt.sections import CompositionContext, render_request_header
+from slack_cli_agent.prompt.sections import CompositionContext
 
 NOTE = "Topics/지식/정산.md"
 BODY = "정산 배치는 매일 새벽에 돌고 실패하면 재처리 큐로 간다."

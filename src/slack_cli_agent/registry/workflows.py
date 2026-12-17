@@ -145,7 +145,7 @@ def classification_candidates(registry: WorkflowRegistry) -> dict[str, str]:
 
 
 def render_workflow_block(workflow: Workflow) -> str:
-    """Block attached whole to the request header (prompt/sections.render_request_header).
+    """Block attached whole to the request header (prompt/request_header.render_request_header).
 
     Holds only id, one-line summary, capabilities and body path; the model opens the body with Read.
     It goes in the request header, not the system instruction, because claude --resume drops

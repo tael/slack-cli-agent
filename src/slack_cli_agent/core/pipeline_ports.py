@@ -105,6 +105,14 @@ class RequestHeaderComposer(Protocol):
 
 
 @runtime_checkable
+class ChannelKnowledgeComposer(Protocol):
+    """Names the channel-only knowledge that a request_header composition
+    leaves out of the system prompt."""
+
+    def channel_knowledge(self, ctx: CompositionContext) -> str: ...
+
+
+@runtime_checkable
 class KnowledgePathComposer(Protocol):
     """Names the knowledge documents a request's system prompt already carries."""
 

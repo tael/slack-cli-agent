@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..auth.principal import Principal, TrustLevel, TurnTier
 from .code_terms import CODE_TERM_NOTE
+from .knowledge import KNOWLEDGE_FIXED, KNOWLEDGE_FIXED_COMMON
 from .self_lookup import VENV_LOOKUP_NOTE
 from .turn_reach import reach_note
 
@@ -175,6 +176,10 @@ class CompositionContext:
     #: new thread. Callers that do not build the header leave it False and
     #: keep the values in the system prompt.
     request_header: bool = False
+    #: The turn that opens a session: its header also carries the knowledge
+    #: documents only this channel has, which request_header keeps out of the
+    #: system prompt so every channel shares one.
+    session_header: bool = False
     #: Rendered retrieval excerpts for this request (retrieval.render_excerpts).
     #: Only the request header reads it, so the system prompt and its
     #: fingerprint stay the same with or without it.
@@ -285,8 +290,9 @@ class KnowledgeSection(BudgetAwareSection):
 
     def render_within(self, ctx: CompositionContext, budget: int) -> BudgetedRender:
         for_loader = None if budget < 0 else max(0, budget - len(self._SEPARATOR.encode("utf-8")))
+        part = KNOWLEDGE_FIXED_COMMON if ctx.request_header and self._part == KNOWLEDGE_FIXED else self._part
         text, omitted = ctx._knowledge_or_raise().knowledge_selection(
-            ctx.channel_slug, ctx.prompt, budget=for_loader, part=self._part,
+            ctx.channel_slug, ctx.prompt, budget=for_loader, part=part,
             chat=ctx.is_chat,
         )
         return BudgetedRender(
@@ -996,30 +1002,6 @@ class ThreadCoordsSection(PromptSection):
 #: First line of the user-prompt header, so the model reads the block as this
 #: request's values and not as something the person wrote.
 REQUEST_HEADER_TITLE = "[이 요청의 값. 사람이 쓴 말이 아니라 봇이 붙인 것이다]"
-
-
-def render_request_header(ctx: CompositionContext) -> str:
-    """The per-request values that used to sit in the system prompt, as a
-    block for the front of the user prompt. Same sentences as the sections
-    they come from (ThreadCoords, the watch background note, Attachment), so
-    the model gets the same information. "" when there is nothing to say.
-
-    Needs the composer's library on ctx for the watch note
-    (SystemPromptComposer.request_header fills it).
-    """
-    parts: list[str] = []
-    if ctx.channel:
-        parts.append(ThreadCoordsSection().render(ctx).strip())
-    background = WatchBackgroundSection().background_note(ctx)
-    if background:
-        parts.append(background.strip())
-    if AttachmentSection.has_content(ctx):
-        parts.append(AttachmentSection().render(ctx).strip())
-    if ctx.request_excerpts.strip():
-        parts.append(ctx.request_excerpts.strip())
-    if not parts:
-        return ""
-    return "\n\n".join([REQUEST_HEADER_TITLE, *parts])
 
 
 class PresentPeopleSection(PromptSection):
