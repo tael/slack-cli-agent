@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from ..auth.principal import TrustLevel
 from ..config.settings import RuntimeSettings
@@ -59,6 +59,11 @@ def take_resume_signal(body: str) -> tuple[str, ResumeSignal]:
     """Strips `[[CONTINUE]]` and reports it with whether the same answer asks the owner."""
     clean, had_tag = take_continue_tag(body)
     return clean, ResumeSignal(continue_tag=had_tag, asked=take_ask_tag(clean)[1])
+
+
+class TimeoutOutcome(NamedTuple):
+    resumed: bool
+    answered: bool
 
 
 @dataclass(frozen=True)
@@ -208,29 +213,31 @@ class AutoResume:
 
         return ResumePlan(notice, commit)
 
-    def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> bool:
+    def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> TimeoutOutcome:
         """A turn that ended on its time limit after the retry; `post` puts the answer in the thread.
 
-        True when a resume was queued, so the caller must not mark the origin message failed.
+        `resumed` is True when a resume was queued, so the caller must not mark the origin message
+        failed. `answered` is True when `post` returned a receipt.
         """
         if turn.response.failure_reason != "timeout":
-            return False
+            return TimeoutOutcome(False, False)
         verdict = self._timeout_verdict(turn)
         notice = self._notice(verdict) if verdict is not None and self._mode == MODE_ON else ""
+        answered = False
         try:
-            post(timeout_answer(
+            answered = post(timeout_answer(
                 getattr(turn.response.failure_detail, "timeout_sec", None), self._turn_progress(turn), notice,
-            ))
+            )) is not None
         except Exception:
             log.warning("시간 상한 안내 게시 실패", exc_info=True)
         if verdict is None:
-            return False
+            return TimeoutOutcome(False, answered)
         try:
-            return self._act(turn, verdict) == DECISION_QUEUED
+            return TimeoutOutcome(self._act(turn, verdict) == DECISION_QUEUED, answered)
         except Exception as exc:  # an optional feature must not change how the turn ends
             log.warning("자동 이어받기 실패", exc_info=True)
             self._record_failure(turn, exc)
-            return False
+            return TimeoutOutcome(False, answered)
 
     def will_resume_timeout(self, turn: ResumeTurn) -> bool:
         """Whether `on_timeout` would queue a resume for this timed-out turn, so a retry is redundant."""

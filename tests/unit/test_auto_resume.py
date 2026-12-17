@@ -317,11 +317,15 @@ class TestTimeout:
         assert (row["decision"], row["trigger"]) == ("queued", "timeout")
 
     def test_on_timeout_reports_whether_a_resume_was_queued(self, audit, jobs, clock) -> None:
-        assert make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: None) is True
+        assert make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: "1.1").resumed is True
         assert make(audit, jobs, clock, "shadow").on_timeout(
-            turn(response=self.timed_out()), lambda text: None) is False
+            turn(response=self.timed_out()), lambda text: "1.1").resumed is False
         assert make(audit, jobs, clock).on_timeout(
-            turn(response=self.timed_out(), trust=TrustLevel.GENERAL), lambda text: None) is False
+            turn(response=self.timed_out(), trust=TrustLevel.GENERAL), lambda text: "1.1").resumed is False
+
+    def test_on_timeout_reports_whether_the_answer_went_up(self, audit, jobs, clock) -> None:
+        assert make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: "1.1").answered
+        assert not make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: None).answered
 
     def test_a_failed_notice_still_queues(self, audit, jobs, clock, database) -> None:
         def boom(text: str) -> None:

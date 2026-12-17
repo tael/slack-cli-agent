@@ -891,16 +891,11 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                 )
             except Exception:  # the engine failure is what this turn records
                 log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
-        answered: list[bool] = []
-
-        def post_timeout_answer(text: str) -> None:
-            receipt = self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat)
-            answered.append(receipt is not None)
-
-        resumed = self._auto_resume.on_timeout(turn, post_timeout_answer)
+        timeout = self._auto_resume.on_timeout(
+            turn, lambda t: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, t, turn.rich, flat=turn.flat))
         # A failed turn spends tokens too: gemini and codex fill usage on failure responses.
         self._record(turn, failure=failure, failure_detail=response.failure_detail)
-        return HandleOutcome(ok=False, failure=failure, resumed=resumed, answered=any(answered))
+        return HandleOutcome(ok=False, failure=failure, resumed=timeout.resumed, answered=timeout.answered)
 
     def _finish_silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:
         self._record(turn)
