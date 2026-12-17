@@ -391,6 +391,7 @@ class TestStateDirectoryFollowsProfile:
         for name, data in profiles.items():
             (tmp_path / "profiles" / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
         monkeypatch.setattr(probe, "REPO", tmp_path)
+        monkeypatch.setenv("SLACK_CLI_AGENT_PROFILE_DIR", str(tmp_path / "installed-profiles"))
 
     def _token_dir(self, path, token):
         path.mkdir(parents=True)

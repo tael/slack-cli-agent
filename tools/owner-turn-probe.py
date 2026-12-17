@@ -18,6 +18,8 @@ engine as the running bot. The channel is the profile's troubleshoot_channel and
 speaker is owner_user_id. Slack write calls (chat.*, reactions.*, files.* uploads)
 are only recorded and printed, not sent. Read calls go to the real Slack.
 
+Exit code: 0 when the turn succeeded, 1 when it failed (HandleOutcome.ok is false).
+
 Caution
 - The engine turn really runs. Files the turn edits and apply-request markers it
   leaves are real. A marker makes the supervisor restart the running bot
@@ -35,19 +37,19 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from probe_profiles import NAME_PATTERN, profile_dirs  # noqa: E402
 
 from slack_cli_agent.config.profile import Profile  # noqa: E402
 from slack_cli_agent.core.application import Application  # noqa: E402
 from slack_cli_agent.core.context import RequestContext  # noqa: E402
 from slack_cli_agent.slack.app_registry import read_bot_token  # noqa: E402
 from slack_cli_agent.slack.credentials import resolver_for  # noqa: E402
-
-PROFILE_DIR = REPO / "profiles"
-NAME_PATTERN = re.compile(r"\A[a-z0-9_-]+\Z")
 
 #: #: Methods starting with these prefixes leave state in Slack. They are not sent.
 WRITE_PREFIXES = ("chat_", "reactions_", "files_upload", "files_complete", "files_delete", "pins_", "bookmarks_")
@@ -137,19 +139,17 @@ def apply_setting_overrides(profile: Profile, overrides: dict[str, Any]) -> Prof
     return dataclasses.replace(profile, settings_override={**profile.settings_override, **overrides})
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("bot")
-    ap.add_argument("text")
-    ap.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE",
-                    help="프로필 settings 키를 이번 실행에만 덮어쓴다. 값은 JSON, 아니면 문자열. 반복 가능")
-    ap.add_argument("--thread", type=Path, default=None,
-                    help="스레드 기록 파일. 있으면 그 스레드의 다음 턴으로 돌리고, 끝나면 갱신한다")
-    a = ap.parse_args()
-    if not NAME_PATTERN.match(a.bot):
-        raise SystemExit(f"봇 이름이 아니다 : {a.bot!r}")
+class TurnResult(NamedTuple):
+    outcome: Any
+    ts: str
+    thread_ts: str
+    elapsed: float
+    writes: list[tuple[str, dict[str, Any]]]
+    write_times: list[float]
 
-    profile = apply_setting_overrides(Profile.load(a.bot, [PROFILE_DIR]), parse_set_options(a.overrides))
+
+def run_owner_turn(profile: Profile, text: str, thread: Path | None = None) -> TurnResult:
+    """Runs one owner turn with Slack writes recorded instead of sent."""
     if not profile.owner_user_id or not profile.troubleshoot_channel:
         raise SystemExit("프로필에 owner_user_id 와 troubleshoot_channel 이 있어야 한다")
     resolver = resolver_for(profile)
@@ -162,14 +162,14 @@ def main() -> int:
     # Must parse as a float: the pipeline compares thread timestamps numerically.
     ts = f"{time.time():.6f}"
     saved: dict[str, Any] = {}
-    if a.thread is not None and a.thread.exists():
-        saved = json.loads(a.thread.read_text(encoding="utf-8"))
+    if thread is not None and thread.exists():
+        saved = json.loads(thread.read_text(encoding="utf-8"))
     client.thread_ts = str(saved.get("thread_ts") or ts)
     client.messages = list(saved.get("messages") or [])
     with contextlib.suppress(Exception):
         auth = client.auth_test()
         client.bot = {"user": auth.get("user_id", ""), "bot_id": auth.get("bot_id", "")}
-    question = {"ts": ts, "user": profile.owner_user_id, "text": a.text}
+    question = {"ts": ts, "user": profile.owner_user_id, "text": text}
     if client.thread_ts != ts:
         question["thread_ts"] = client.thread_ts
     client.messages.append(question)
@@ -178,26 +178,48 @@ def main() -> int:
         user=profile.owner_user_id,
         ts=ts,
         thread_ts=client.thread_ts,
-        text=a.text,
+        text=text,
     )
     started = time.time()
     try:
         outcome = app.pipeline().handle(ctx)
     finally:
         app.close()
-    print(f"결과 : {outcome!r}  ({time.time() - started:.0f}초)")
-    print(f"질문 ts : {ts}  스레드 : {client.thread_ts}")
-    if a.thread is not None:
-        a.thread.write_text(
+    if thread is not None:
+        thread.write_text(
             json.dumps({"thread_ts": client.thread_ts, "messages": client.messages}, ensure_ascii=False, indent=1),
             encoding="utf-8",
         )
-    for (method, params), at in zip(client.writes, client.write_times, strict=True):
+    return TurnResult(outcome, ts, client.thread_ts, time.time() - started, client.writes, client.write_times)
+
+
+def exit_code_for(outcome: Any) -> int:
+    """0 when the turn succeeded, 1 otherwise, so a caller can branch on the exit code."""
+    return 0 if getattr(outcome, "ok", False) else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("bot")
+    ap.add_argument("text")
+    ap.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE",
+                    help="프로필 settings 키를 이번 실행에만 덮어쓴다. 값은 JSON, 아니면 문자열. 반복 가능")
+    ap.add_argument("--thread", type=Path, default=None,
+                    help="스레드 기록 파일. 있으면 그 스레드의 다음 턴으로 돌리고, 끝나면 갱신한다")
+    a = ap.parse_args()
+    if not NAME_PATTERN.match(a.bot):
+        raise SystemExit(f"봇 이름이 아니다 : {a.bot!r}")
+
+    profile = apply_setting_overrides(Profile.load(a.bot, profile_dirs()), parse_set_options(a.overrides))
+    result = run_owner_turn(profile, a.text, a.thread)
+    print(f"결과 : {result.outcome!r}  ({result.elapsed:.0f}초)")
+    print(f"질문 ts : {result.ts}  스레드 : {result.thread_ts}")
+    for (method, params), at in zip(result.writes, result.write_times, strict=True):
         body = params.get("text") or params.get("name") or ""
         if not body and params.get("blocks"):
             body = json.dumps(params["blocks"], ensure_ascii=False)[:400]
-        print(f"--- {method} (+{at - float(ts):.1f}초)\n{body}")
-    return 0
+        print(f"--- {method} (+{at - float(result.ts):.1f}초)\n{body}")
+    return exit_code_for(result.outcome)
 
 
 if __name__ == "__main__":

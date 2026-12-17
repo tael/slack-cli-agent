@@ -26,6 +26,9 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from probe_profiles import profile_dict, profile_dirs, profile_names  # noqa: E402
 
 from slack_cli_agent.guard.watch import WATCH_MARK_EMOJI  # noqa: E402
 from slack_cli_agent.slack.app_registry import read_bot_token  # noqa: E402
@@ -235,12 +238,7 @@ def _clear_one(channel: str, ts: str, token: str) -> None:
 
 
 def _profile(name: str) -> dict[str, Any]:
-    path = REPO / "profiles" / f"{name}.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return profile_dict(name, profile_dirs(REPO))
 
 
 def _state_dir_of(name: str) -> Path:
@@ -266,9 +264,8 @@ def _poster_dirs(target: str) -> list[Path]:
     dirs: list[Path] = []
     for raw in _profile(target).get("probe_poster_state_dirs") or ():
         dirs.append(Path(str(raw)).expanduser())
-    for path in sorted((REPO / "profiles").glob("*.json")):
-        other = path.stem
-        if other == target or other.startswith("example") or not NAME_PATTERN.match(other):
+    for other in profile_names(profile_dirs(REPO)):
+        if other == target or not NAME_PATTERN.match(other):
             continue
         dirs.append(_state_dir_of(other))
     seen: set[Path] = set()

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from slack_cli_agent.config.profile import Profile
+from slack_cli_agent.core.ports import HandleOutcome
 
 _SPEC = importlib.util.spec_from_file_location(
     "owner_turn_probe", Path(__file__).resolve().parents[2] / "tools" / "owner-turn-probe.py"
@@ -59,3 +60,14 @@ class Test_OverrideApplication:
     def test_empty_override_returns_same_profile(self) -> None:
         base = _profile()
         assert probe.apply_setting_overrides(base, {}) is base
+
+
+class Test_ExitCode:
+    def test_successful_turn_exits_zero(self) -> None:
+        assert probe.exit_code_for(HandleOutcome(ok=True)) == 0
+
+    def test_failed_turn_exits_nonzero(self) -> None:
+        assert probe.exit_code_for(HandleOutcome(ok=False, failure="engine")) != 0
+
+    def test_silent_turn_is_not_a_failure(self) -> None:
+        assert probe.exit_code_for(HandleOutcome(ok=True, silent=True)) == 0

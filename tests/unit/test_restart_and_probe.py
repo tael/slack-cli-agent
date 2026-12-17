@@ -163,3 +163,27 @@ class TestUnreachableCodeComesFromOnePlace:
         )
         assert shell_match and python_exe
         assert shell_match.group(1) == python_exe.group(1)
+
+
+class TestDefaultBotList:
+    """With no names, bots come from the repo profiles and the installed profile directory."""
+
+    def test_installed_profile_with_an_existing_state_dir_is_restarted(self, tmp_path: Path) -> None:
+        profiles = tmp_path / "installed"
+        profiles.mkdir()
+        state = tmp_path / "state"
+        state.mkdir()
+        (profiles / "zzbot.json").write_text(f'{{"state_dir": "{state}"}}', encoding="utf-8")
+        (profiles / "nostate.json").write_text(f'{{"state_dir": "{tmp_path / "absent"}"}}', encoding="utf-8")
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "SLACK_CLI_AGENT_PROFILE_DIR": str(profiles),
+            "LAUNCHCTL": str(_stub(tmp_path, "launchctl")),
+            "PROBE": str(_stub(tmp_path, "probe")),
+            "RESTART_PROBE_WARMUP_SEC": "0",
+        }
+        subprocess.run(["/bin/bash", str(SCRIPT)], capture_output=True, text=True, env=env, timeout=30, check=False)
+        invoked = _record(tmp_path, "launchctl")
+        assert any("zzbot.worker" in line for line in invoked)
+        assert not any("nostate" in line for line in invoked)

@@ -19,23 +19,31 @@ QUESTION="${RESTART_PROBE_TEXT:-지금 UTC 시각만 한 줄로 답해라}"
 WARMUP="${RESTART_PROBE_WARMUP_SEC:-5}"
 
 bots=("$@")
-# No names hardcoded: default is the repo profiles whose state directory exists on this machine.
+# No names hardcoded: default is the profiles (repo profiles/ and the installed profile
+# directory) whose state directory exists on this machine.
 if [ ${#bots[@]} -eq 0 ]; then
-  REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  REPO_DIR="$(cd "$TOOLS_DIR/.." && pwd)"
+  INSTALLED_DIR="$("$TOOLS_DIR/profile-dir.sh" 2>/dev/null)"
   while IFS= read -r name; do
     [ -n "$name" ] && bots+=("$name")
-  done < <(python3 - "$REPO_DIR/profiles" <<'PY'
+  done < <(python3 - "$REPO_DIR/profiles" "$INSTALLED_DIR" <<'PY'
 import json, sys
 from pathlib import Path
-for p in sorted(Path(sys.argv[1]).glob("*.json")):
-    if p.stem.startswith("example"):
+seen = set()
+for base in sys.argv[1:]:
+    if not base:
         continue
-    try:
-        raw = json.loads(p.read_text(encoding="utf-8")).get("state_dir") or f"~/.{p.stem}"
-    except Exception:
-        continue
-    if Path(raw).expanduser().is_dir():
-        print(p.stem)
+    for p in sorted(Path(base).glob("*.json")):
+        if p.stem.startswith("example") or p.stem in seen:
+            continue
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8")).get("state_dir") or f"~/.{p.stem}"
+        except Exception:
+            continue
+        if Path(raw).expanduser().is_dir():
+            seen.add(p.stem)
+            print(p.stem)
 PY
 )
 fi

@@ -11,6 +11,9 @@ failure.
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_profiles import profile_dirs
+
 from slack_cli_agent.cli import resolver_for
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -18,10 +21,8 @@ from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.registry import default_registry
 from slack_cli_agent.engine.runner import EngineRunner
 
-PROFILE_DIR = Path(__file__).resolve().parent.parent / "profiles"
-
 profile_name = sys.argv[1]
-profile = Profile.load(profile_name, [PROFILE_DIR])
+profile = Profile.load(profile_name, profile_dirs())
 resolver_for(profile)
 spec = profile.fallback_engine
 assert spec is not None
