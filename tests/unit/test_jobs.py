@@ -11,7 +11,7 @@ import pytest
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.jobs.heartbeat import WorkerHeartbeat
-from slack_cli_agent.jobs.ports import Job, JobQueue, JobStatus, ReclaimResult
+from slack_cli_agent.jobs.ports import Job, JobFence, JobQueue, JobStatus, LeaseLostError, ReclaimResult
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.storage.database import Database
 
@@ -55,6 +55,26 @@ class TestEnqueue:
         original = ctx("1.1")
         queue.enqueue(original)
         assert queue.pending()[0].context == original
+
+
+class TestEnqueueFence:
+    def test_a_worker_that_lost_its_lease_cannot_enqueue(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        old = claim(queue, "w1")
+        queue.reclaim_stale(deadline=time.time() + 1, max_attempts=3)
+        new = claim(queue, "w2")
+        assert new.lease != old.lease
+        with pytest.raises(LeaseLostError):
+            queue.enqueue(ctx("2.1", thread="1.1"), fence=JobFence(old.id, old.lease))
+        assert [j.context.ts for j in queue.pending()] == []
+        assert queue.enqueue(ctx("2.1", thread="1.1"), fence=JobFence(new.id, new.lease)) is True
+
+    def test_a_finished_source_job_cannot_enqueue(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        job = claim(queue, "w1")
+        _done(queue, job)
+        with pytest.raises(LeaseLostError):
+            queue.enqueue(ctx("2.1", thread="1.1"), fence=JobFence(job.id, job.lease))
 
 
 class TestClaim:

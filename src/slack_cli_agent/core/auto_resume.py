@@ -18,6 +18,8 @@ from typing import Any, NamedTuple, Protocol
 from ..auth.principal import TrustLevel
 from ..config.settings import RuntimeSettings
 from ..engine.turn_progress import TurnProgress
+from ..jobs.claim import current_fence
+from ..jobs.ports import LeaseLostError
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
@@ -408,8 +410,15 @@ class AutoResume:
             is_direct_message=ctx.is_direct_message,
             extra={AUTO_RESUME_KEY: {"n": verdict.n, "origin_ts": verdict.origin_ts, "origin_start": origin_start}},
         )
+        fence = current_fence()
         try:
-            queued = self._queue.enqueue(resumed, max_attempts=self._max_attempts)
+            if fence is None:
+                queued = self._queue.enqueue(resumed, max_attempts=self._max_attempts)
+            else:
+                queued = self._queue.enqueue(resumed, max_attempts=self._max_attempts, fence=fence)
+        except LeaseLostError:
+            log.warning("점유를 잃은 작업이라 자동 이어받기를 등록하지 않았다 : %s %s", ctx.channel, ctx.ts)
+            return "skipped", "lease_lost", ts
         except Exception:
             log.exception("자동 이어받기 등록 실패 : %s %s", ctx.channel, ctx.ts)
             return "skipped", "enqueue_error", ts

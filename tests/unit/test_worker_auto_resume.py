@@ -11,8 +11,9 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext
 from slack_cli_agent.core.ports import HandleOutcome
 from slack_cli_agent.core.worker import Worker
+from slack_cli_agent.jobs.claim import current_fence
 from slack_cli_agent.jobs.heartbeat import WorkerHeartbeat
-from slack_cli_agent.jobs.ports import ReclaimResult
+from slack_cli_agent.jobs.ports import JobFence, ReclaimResult
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.reliability.catchup import CatchupReport
 from slack_cli_agent.slack.reactions import ReactionMarker
@@ -228,3 +229,21 @@ class TestSyntheticJobMarksLandOnOrigin:
         assert self.on_synthetic(client, self.SYNTHETIC_TS) == []
         release.set()
         thread.join(timeout=2)
+
+
+class TestHandlerRunsUnderItsClaim:
+    def test_the_handler_sees_the_claim_it_was_given(self, database) -> None:
+        seen: list[JobFence | None] = []
+
+        class Spy:
+            def handle(self, ctx: RequestContext) -> HandleOutcome:
+                seen.append(current_fence())
+                return HandleOutcome(ok=True)
+
+        worker, queue, _ = make_worker(database=database, handler=Spy())
+        queue.enqueue(ctx("1700000001.000100"))
+
+        worker.run_once()
+
+        assert len(seen) == 1 and seen[0] is not None and seen[0].lease
+        assert current_fence() is None

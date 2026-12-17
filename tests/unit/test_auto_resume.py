@@ -37,6 +37,7 @@ from slack_cli_agent.core.timeout_answer import PROGRESS_NONE
 from slack_cli_agent.engine.base import EngineResponse, FailureDetail
 from slack_cli_agent.engine.turn_progress import TurnProgress
 from slack_cli_agent.guard.watch import WatchPromiseGuard
+from slack_cli_agent.jobs.claim import holding_claim
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.observability.audit import AuditLog, IncidentKind
 from slack_cli_agent.storage.database import Database
@@ -237,6 +238,19 @@ class TestDecision:
         finish_jobs(database)
         auto.plan(turn(), TAG, closing=False).commit(True, False)
         assert [r.get("skip_reason") for r in rows(audit)] == [None, "duplicate"]
+        assert len(queued_contexts(database)) == 1
+
+    def test_a_worker_that_lost_its_lease_queues_nothing(self, audit, jobs, clock, database) -> None:
+        source_ts = "1700000001.000100"
+        jobs.enqueue(RequestContext(channel="C1", user="UOWN", ts=source_ts, thread_ts=source_ts, text="x"))
+        old = jobs.claim_next("w1")
+        assert old is not None
+        jobs.reclaim_stale(deadline=1e12, max_attempts=3)
+        assert jobs.claim_next("w2") is not None
+        auto = make(audit, jobs, clock)
+        with holding_claim(old):
+            auto.plan(turn(), TAG, closing=False).commit(True, False)
+        assert [r.get("skip_reason") for r in rows(audit)] == ["lease_lost"]
         assert len(queued_contexts(database)) == 1
 
     def test_an_enqueue_error_is_recorded_and_swallowed(self, audit, clock) -> None:

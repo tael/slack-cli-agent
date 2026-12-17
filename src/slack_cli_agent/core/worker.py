@@ -22,6 +22,7 @@ from ..core.lifecycle import InflightCounter, InflightRegistry
 from ..core.ports import HandleOutcome, RequestHandler
 from ..engine.claude_interactive.pty_driver import terminate_live_interactive
 from ..engine.stream_json import terminate_live_stream_json
+from ..jobs.claim import holding_claim
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.ports import Job, JobQueue, ReclaimResult
 from ..reliability.catchup import CatchupReport, RetryStatus
@@ -265,7 +266,7 @@ class Worker:
             # needs to wait for.
             with self._inflight.work(), self._active.track(
                 context.channel, context.ts, self._now()
-            ):
+            ), holding_claim(job):
                 outcome = self._safe_handle(context)
         finally:
             stop_event.set()

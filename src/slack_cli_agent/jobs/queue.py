@@ -11,7 +11,7 @@ from uuid import uuid4
 from ..core.context import RequestContext
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
-from .ports import Job, JobStatus, ReclaimResult
+from .ports import Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ class SqliteJobQueue(SqliteRepository):
         super().__init__(db)
         self._now = now
 
-    def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
+    def enqueue(self, ctx: RequestContext, max_attempts: int = 0, *, fence: JobFence | None = None) -> bool:
         """Enqueue a job, returning True if it was newly inserted.
 
         The (channel, message_ts) uniqueness is fine for queued/running/completed
@@ -31,6 +31,8 @@ class SqliteJobQueue(SqliteRepository):
         unless they've already hit max_attempts.
         """
         with self._transaction() as conn:
+            if fence is not None and not self._holds(conn, fence):
+                raise LeaseLostError(f"점유를 잃은 작업 {fence.job_id}")
             cursor = conn.execute(
                 """
                 INSERT OR IGNORE INTO jobs
@@ -44,6 +46,14 @@ class SqliteJobQueue(SqliteRepository):
             if cursor.rowcount > 0:
                 return True
             return self._reopen_failed(conn, ctx, max_attempts)
+
+    @staticmethod
+    def _holds(conn: sqlite3.Connection, fence: JobFence) -> bool:
+        row = conn.execute(
+            "SELECT 1 FROM jobs WHERE id = ? AND status = ? AND lease = ?",
+            (fence.job_id, JobStatus.RUNNING.value, fence.lease),
+        ).fetchone()
+        return row is not None
 
     def _reopen_failed(self, conn: sqlite3.Connection, ctx: RequestContext, max_attempts: int) -> bool:
         """Reopen a failed row matching this key back to queued. True if reopened.

@@ -30,6 +30,18 @@ class Job:
 
 
 @dataclass(frozen=True)
+class JobFence:
+    """The claim an enqueue must still hold: the source job is RUNNING under this lease."""
+
+    job_id: int
+    lease: str
+
+
+class LeaseLostError(Exception):
+    """The fenced claim no longer holds, so nothing was enqueued."""
+
+
+@dataclass(frozen=True)
 class ReclaimResult:
     """Outcome of reclaiming stale jobs; callers use it to undo reaction marks."""
 
@@ -59,13 +71,14 @@ class StaleJobReclaimer(Protocol):
 
 @runtime_checkable
 class JobQueue(Protocol):
-    def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
+    def enqueue(self, ctx: RequestContext, max_attempts: int = 0, *, fence: JobFence | None = None) -> bool:
         """True if newly inserted, False if this channel/message already has a job.
 
         A previously failed job for the same key is the exception: it gets
         reopened to queued and returns True, so a retried mention isn't
         silently dropped. `max_attempts`, when positive, caps how many failed
-        attempts get reopened this way.
+        attempts get reopened this way. With `fence`, raises LeaseLostError
+        instead of enqueuing when that claim no longer holds.
         """
 
     def claim_next(self, worker_id: str) -> Job | None:
