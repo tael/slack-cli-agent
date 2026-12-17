@@ -20,6 +20,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.core.markers import LATE_ADDENDUM_LEAD
 from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.reliability.ports import HistoryReader
 from slack_cli_agent.slack.identity import BotIdentity
@@ -149,7 +150,7 @@ def late_addendum_prompt(addendum: str) -> str:
     content that isn't on Slack yet.
     """
     return (
-        "방금 답을 만들었고 아직 슬랙에 올리지 않았다.\n"
+        f"{LATE_ADDENDUM_LEAD}\n"
         "그 답은 사람이 본 적이 없다. 이 대화 어디에도 없다.\n"
         "올리기 직전에 이 스레드 아래로 말이 새로 달린 것을 발견했다.\n"
         "대괄호 안이 시각과 그 말을 한 사람이다.\n\n"

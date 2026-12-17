@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..auth.principal import Principal, TrustLevel
 from ..engine.base import Engine, EngineResponse
+from ..engine.runner import FallbackEngine
 from .channel_kind import is_direct_message_channel
 
 
@@ -14,6 +15,18 @@ def is_owner_dm_turn(principal: Principal, channel: str) -> bool:
 def turn_runs_interactive(engine: object, principal: Principal, channel: str) -> bool:
     """Whether this turn will run on the interactive transport, before its request exists."""
     return isinstance(engine, Engine) and engine.runs_interactive(is_owner_dm_turn(principal, channel))
+
+
+def legacy_session_names(engine: object) -> tuple[str, ...]:
+    """Engine names older session rows hold for the engine serving this turn.
+
+    Rows were once keyed on the delegating engine's own name. Before an
+    approved switch those rows are the primary's sessions; after it the
+    serving engine is the secondary, and none of them may be handed to it.
+    """
+    if isinstance(engine, FallbackEngine) and engine.serving_name() == engine.primary.name:
+        return (engine.name,)
+    return ()
 
 
 INTERACTIVE_FINGERPRINT_SUFFIX = "|interactive"

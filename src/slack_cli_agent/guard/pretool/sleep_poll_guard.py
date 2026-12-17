@@ -12,8 +12,10 @@ Behaviour
   they do not hold the turn open.
 - Deny a foreground ``gh pr checks --watch`` or ``gh run watch``: they block
   until CI finishes, so the reason points to ``gh pr merge --auto`` instead.
-- A single ``sleep N`` with no loop is left alone, and so is a short counted
-  loop (fewer than POLL_MIN_ITER iterations), which is a retry with backoff.
+- Deny a foreground single ``sleep N`` (or Python ``time.sleep(N)``) of
+  LONG_SLEEP_SECONDS or more, loop or not: it holds the turn open for the
+  whole wait. A shorter sleep is left alone, and so is a short counted loop
+  (fewer than POLL_MIN_ITER iterations), which is a retry with backoff.
 - A loop inside a heredoc that ``cat``/``tee`` only writes to a file is not
   run by the command, so it is ignored.
 
@@ -56,11 +58,29 @@ CI_WATCH = re.compile(
     r"|" + _GH + r"run\s+watch\b(?![^;&|\n]*\s--help\b)"
 )
 SHELL_BACKGROUND = re.compile(r"&\s*$")
+#: A single sleep at or above this many seconds is a wait for something
+#: else, not a pause between two steps.
+LONG_SLEEP_SECONDS = 30
+SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+SHELL_SLEEP = re.compile(
+    r"(?:^|[;&|(){}\n]|\bdo\b|\bthen\b)\s*"
+    r"(?:\w+=\S*\s+|(?:timeout|nice|time|command)\s+(?:-\S+\s+|\d\S*\s+)*)*"
+    r"sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?![\w.])"
+)
+PY_LONG_SLEEP = re.compile(r"\b(?:time\.)?sleep\s*\(\s*(\d+(?:\.\d+)?)\s*\)")
 
 REASON = (
     "[대기 루프 차단] 턴 안에서 sleep 루프로 다른 작업이 끝나기를 기다리는 명령은 막는다. "
     "기다리는 동안 요청 처리 시간이 그대로 늘어난다. 지금 상태를 한 번만 조회해 답에 쓰고, "
     "끝난 뒤 확인할 일은 답 끝에 WATCH 로 넘긴다. 정말 오래 돌릴 작업이면 run_in_background 로 띄운다."
+)
+
+LONG_SLEEP_REASON = (
+    "[긴 대기 차단] 턴 안에서 sleep 30 이상으로 다른 작업이 끝나기를 기다리지 않는다. "
+    "기다리는 동안 요청 처리 시간이 그대로 늘고, Bash 2분 제한을 넘으면 그 시간만 버려진다. "
+    "지금 상태를 한 번만 조회해 답에 쓰고, 턴을 끝내면서 답 마지막 줄에 "
+    "[[WATCH: 무엇이 어떻게 되면 확인할지]] 를 써서 감시로 넘긴다. 날짜를 지정하려면 "
+    "[[WATCH@YYYY-MM-DD: ...]] 로 쓴다. 도구에 run_in_background 가 있으면 꼭 돌려야 하는 작업은 그것으로 띄운다."
 )
 
 CI_WATCH_REASON = (
@@ -82,6 +102,16 @@ def is_ci_watch(command: str) -> bool:
 
 def _runs_heredoc(head: Sequence[str]) -> bool:
     return not any(os.path.basename(word) in FILE_WRITERS for word in head)
+
+
+def is_long_sleep(command: str) -> bool:
+    if DETACHED.search(command):
+        return False
+    command = INERT_QUOTED.sub("", hookkit.strip_heredocs(command, _runs_heredoc))
+    for match in SHELL_SLEEP.finditer(command):
+        if float(match.group(1)) * SLEEP_UNITS[match.group(2)] >= LONG_SLEEP_SECONDS:
+            return True
+    return any(float(n) >= LONG_SLEEP_SECONDS for n in PY_LONG_SLEEP.findall(command))
 
 
 def is_sleep_poll(command: str) -> bool:
@@ -109,9 +139,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     command = str(tool_input.get("command", ""))
     if is_ci_watch(command):
         return hookkit.GuardResult(deny=CI_WATCH_REASON)
-    if not is_sleep_poll(command):
-        return None
-    return hookkit.GuardResult(deny=REASON)
+    if is_sleep_poll(command):
+        return hookkit.GuardResult(deny=REASON)
+    if is_long_sleep(command):
+        return hookkit.GuardResult(deny=LONG_SLEEP_REASON)
+    return None
 
 
 def main(argv: list[str]) -> int:
