@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +44,26 @@ from .turn_decisions import legacy_session_names as legacy_session_names
 
 log = logging.getLogger("slack_cli_agent.core.pipeline")
 
+# One turn composes its prompt twice a second or two apart (the early engine start, then the user prompt); the
+# same turn's thread read is shared between them. A later turn on the same message (auto resume) reads again.
+_PEOPLE_MEMO_SEC = 10.0
+
+
+class _PeopleMemo:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[tuple[str, str, str], tuple[float, tuple[tuple[str, str], ...]]] = {}
+
+    def get(self, key: tuple[str, str, str], now: float) -> tuple[tuple[str, str], ...] | None:
+        with self._lock:
+            hit = self._items.get(key)
+        return hit[1] if hit is not None and now - hit[0] < _PEOPLE_MEMO_SEC else None
+
+    def put(self, key: tuple[str, str, str], now: float, people: tuple[tuple[str, str], ...]) -> None:
+        with self._lock:
+            self._items = {k: v for k, v in self._items.items() if now - v[0] < _PEOPLE_MEMO_SEC}
+            self._items[key] = (now, people)
+
 
 class EngineEnvMixin:
     """Mixin for RequestPipeline: the per-turn env the engine hooks read, and who is present."""
@@ -54,6 +75,7 @@ class EngineEnvMixin:
         _owner_user_id: str
         _name_resolver: Callable[[str], str]
         _participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None
+        _monotonic: Callable[[], float]
         _plan_gate_responses: int
         _plan_workflows: Mapping[str, str]
         _plan_intake: bool
@@ -202,8 +224,15 @@ class EngineEnvMixin:
         # A lookup failure just omits this from the prompt; it must not block the reply.
         if self._participants is None:
             return ()
+        memo: _PeopleMemo = self.__dict__.setdefault("_people_memo", _PeopleMemo())
+        key = (ctx.channel, ctx.thread_ts, ctx.ts)
+        now = self._monotonic()
+        if (cached := memo.get(key, now)) is not None:
+            return cached
         try:
-            return self._participants(ctx.channel, ctx.thread_ts)
+            people = self._participants(ctx.channel, ctx.thread_ts)
+            memo.put(key, now, people)
+            return people
         except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
             log.warning("함께 있는 사람을 세지 못했다 : %s", exc)
             return ()
