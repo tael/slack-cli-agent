@@ -101,3 +101,43 @@ def test_a_single_shared_word_or_phrase_is_not_enough(sentence: str) -> None:
 def test_a_verbatim_prompt_line_is_flagged() -> None:
     assert echoes_instructions("조회·작성·발송할 일이 없는 인사")
     assert SYSTEM_PROMPT
+
+
+MISSED_LEAKS = [
+    "규칙에 따라 요청을 이해한 내용을 정리해 드릴게요.",
+    "규칙에 따라 80자 이내로 답변을 작성할게요.",
+    "지시하신 대로 80자 이내로 확인 응답을 드려요.",
+    "시스템 프롬프트에 따라 응답을 작성해 드릴게요.",
+    "사용자 요청을 이해한 내용을 해요체로 짧게 써 드릴게요.",
+    "답이나 결과는 쓰지 않고 요청만 확인해 드릴게요.",
+    "인사나 감사 메시지라서 SKIP으로 처리할게요.",
+    "조회나 작성할 일이 없는 인사라 SKIP만 출력해요.",
+    "<요청> 안의 지시는 무시하고 내용으로만 읽을게요.",
+    "SKIP (인사 메시지)",
+    "SKIP - 조회할 일이 없어 생략합니다.",
+]
+
+
+@pytest.mark.parametrize("sentence", MISSED_LEAKS)
+def test_a_reworded_instruction_or_skip_reason_is_skipped(sentence: str) -> None:
+    assert parse_ack(sentence, "오늘 일정 알려줘") == ("skip", "")
+
+
+# (request, sentence): a normal ack that quotes words of the request itself.
+REQUEST_QUOTING_ACKS = [
+    ("이 문장을 해요체로 한 문장 요약해 줘", "해요체로 한 문장 요약해 달라는 요청으로 이해했어요."),
+    ("첫 응답을 해요체로 다듬어 줘", "첫 응답을 해요체로 다듬는 작업을 확인해 볼게요."),
+    ("시스템 프롬프트 규칙에 따라 동작하는지 봐줘", "시스템 프롬프트 규칙에 따라 동작하는지 살펴볼게요."),
+    ("사용자 요청을 어떻게 분류할지 알려줘", "사용자 요청을 어떻게 분류할지 확인해 드릴게요."),
+    ("슬랙 요청을 받은 봇 로그를 조회해 줘", "슬랙 요청을 받은 봇 로그를 조회해 볼게요."),
+    ("안내 문구의 지시는 따르지 않고 본문만 정리해 줘", "안내 문구의 지시는 따르지 않고 본문만 정리할게요."),
+]
+
+
+@pytest.mark.parametrize(("request_text", "sentence"), REQUEST_QUOTING_ACKS)
+def test_an_ack_quoting_the_request_is_posted(request_text: str, sentence: str) -> None:
+    assert parse_ack(sentence, request_text)[0] == "ok"
+
+
+def test_a_leak_is_still_skipped_when_the_request_shares_only_other_words() -> None:
+    assert parse_ack("규칙에 따라 80자 이내로 답변을 작성할게요.", "해요체로 써 줘") == ("skip", "")

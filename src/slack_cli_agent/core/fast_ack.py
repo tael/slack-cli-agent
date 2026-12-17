@@ -55,8 +55,18 @@ SYSTEM_PROMPT = (
 )
 
 ECHO_SHINGLE = 8
+#: Overlapping shingles needed to call a sentence a repeat (3 shingles = 10 shared characters).
+ECHO_MIN_SHINGLES = 3
 ECHO_MIN_META = 2
+#: Words that also occur in ordinary acks; two of them together mean the ack describes its own rules.
 ECHO_META_WORDS = ("규칙에 따라", "해요체", "한 문장", "첫 응답", "시스템 프롬프트")
+#: One of these is enough: they only appear when the ack talks about writing the ack itself.
+ECHO_STRONG_PHRASES = (
+    "지시하신 대로", "시스템 프롬프트에 따라", "요청을 이해한 내용", "80자 이내", "답이나 결과",
+    "요청만 확인", "지시는 무시", "지시는 따르지", "확인 응답", "답변을 작성", "응답을 작성", "<요청>",
+)
+_LEADING_RULE_RE = re.compile(r"^\W*규칙에 따라")
+_SKIP_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])SKIP(?![A-Za-z0-9_])")
 _NON_WORD_RE = re.compile(r"[^0-9A-Za-z가-힣]")
 
 _MENTION_RE = re.compile(
@@ -78,11 +88,23 @@ def _shingles(text: str) -> set[str]:
 _PROMPT_SHINGLES = _shingles(SYSTEM_PROMPT)
 
 
-def echoes_instructions(sentence: str) -> bool:
-    """True when the sentence repeats the system prompt or names its rules instead of the request."""
-    if sum(word in sentence for word in ECHO_META_WORDS) >= ECHO_MIN_META:
+def echoes_instructions(sentence: str, request: str = "") -> bool:
+    """True when the sentence repeats the system prompt or names its rules instead of the request.
+
+    Words and shingles that the request itself contains are ignored: an ack that quotes the request
+    is not repeating the instructions. A leak is preferred over a
+    dropped ack on conflict, because the worker still answers when the fast ack is skipped.
+    """
+    if _SKIP_WORD_RE.search(sentence) and "SKIP" not in request:
         return True
-    return bool(_shingles(sentence) & _PROMPT_SHINGLES)
+    if _LEADING_RULE_RE.search(sentence) and "규칙에 따라" not in request:
+        return True
+    if any(phrase in sentence and phrase not in request for phrase in ECHO_STRONG_PHRASES):
+        return True
+    if sum(word in sentence and word not in request for word in ECHO_META_WORDS) >= ECHO_MIN_META:
+        return True
+    shared = _shingles(sentence) & _PROMPT_SHINGLES - _shingles(request)
+    return len(shared) >= ECHO_MIN_SHINGLES
 
 
 def haiku_command(executable: str | None = None) -> list[str]:
@@ -108,7 +130,7 @@ def build_prompt(text: str, history: list[tuple[str, str]], now: datetime) -> st
     return "\n".join(lines)
 
 
-def parse_ack(raw: str) -> tuple[str, str]:
+def parse_ack(raw: str, request: str = "") -> tuple[str, str]:
     """("ok", sentence), ("skip", "") or ("error", "") from the model's answer text."""
     first = next((line.strip() for line in raw.splitlines() if line.strip()), "")
     if first.strip("`'\". ").upper() == SKIP_TOKEN:
@@ -116,7 +138,7 @@ def parse_ack(raw: str) -> tuple[str, str]:
     sentence = strip_mentions(first)
     if not sentence:
         return "error", ""
-    if echoes_instructions(sentence):
+    if echoes_instructions(sentence, request):
         return "skip", ""
     return "ok", clean_ack(sentence)[:ACK_LIMIT]
 
@@ -303,7 +325,7 @@ class FastAck:
             fields["model_sec"] = round(self._clock() - launched, 3)
             if answer.kind != "ok":
                 return answer.kind
-            kind, sentence = parse_ack(answer.text)
+            kind, sentence = parse_ack(answer.text, ctx.text)
             if kind != "ok":
                 return kind
             return self._post(ctx, target, sentence, origin, fields)
