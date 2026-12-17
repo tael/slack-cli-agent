@@ -36,34 +36,50 @@ def _wait_reaped(timeout: float = 15.0) -> None:
     assert LIVE_PROCESSES.count() == 0
 
 
-def test_returns_at_the_result_event_before_the_process_exits(tmp_path) -> None:
-    start = time.monotonic()
-    done = run_until_result(_script("time.sleep(3)"), str(tmp_path), 60, None, lambda _: True)
+def _wait_for(path, timeout: float = 15.0) -> None:
+    end = time.monotonic() + timeout
+    while not path.exists() and time.monotonic() < end:
+        time.sleep(0.02)
+    assert path.exists()
 
-    assert time.monotonic() - start < 2.5
+
+def test_returns_at_the_result_event_while_the_process_is_still_running(tmp_path) -> None:
+    release = tmp_path / "release"
+    pid_file = tmp_path / "pid"
+    body = "\n".join([
+        "import os, time, pathlib",
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid()))",
+        f"print({RESULT!r}, flush=True)",
+        "end = time.monotonic() + 30",
+        f"while not pathlib.Path({str(release)!r}).exists() and time.monotonic() < end: time.sleep(0.02)",
+    ])
+    done = run_until_result([sys.executable, "-c", body], str(tmp_path), 60, None, lambda _: True)
+
     assert done.returncode == 0
     assert '"result": "ok"' in done.stdout
+    _wait_for(pid_file)
+    assert _alive(int(pid_file.read_text()))
+    release.write_text("go")
     _wait_reaped()
 
 
 def test_waits_for_the_exit_when_the_result_is_not_final(tmp_path) -> None:
-    start = time.monotonic()
-    done = run_until_result(_script("time.sleep(1); sys.exit(3)"), str(tmp_path), 60, None, lambda _: False)
+    marker = tmp_path / "exiting"
+    tail = f"import pathlib; pathlib.Path({str(marker)!r}).write_text('x'); sys.exit(3)"
+    done = run_until_result(_script(tail), str(tmp_path), 60, None, lambda _: False)
 
-    assert time.monotonic() - start >= 1.0
+    assert marker.exists()
     assert done.returncode == 3
 
 
 def test_a_pending_background_task_keeps_the_first_result_from_being_final(tmp_path) -> None:
     tasks = json.dumps({"type": "system", "subtype": "background_tasks_changed", "tasks": [{"id": "a"}]})
     body = (
-        f"import time; print({tasks!r}, flush=True); print({RESULT!r}, flush=True); time.sleep(1);"
+        f"import time; print({tasks!r}, flush=True); print({RESULT!r}, flush=True); time.sleep(0.3);"
         f"print({RESULT!r}, flush=True)"
     )
-    start = time.monotonic()
     done = run_until_result([sys.executable, "-c", body], str(tmp_path), 60, None, lambda _: True)
 
-    assert time.monotonic() - start >= 1.0
     assert done.stdout.count('"type": "result"') == 2
 
 
