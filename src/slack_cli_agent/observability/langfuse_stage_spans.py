@@ -58,9 +58,26 @@ def _attributes(source: str) -> list[dict[str, Any]]:
     ]
 
 
+def _stage_seconds(stage_sec: Mapping[str, Any]) -> list[tuple[str, float]]:
+    rows: list[tuple[str, float]] = []
+    for name, raw in stage_sec.items():
+        if name == TOTAL_KEY:
+            continue
+        try:
+            rows.append((name, max(0.0, float(raw))))
+        except (TypeError, ValueError):
+            continue
+    return rows
+
+
 def build_turn_span(trace_id: str, start_epoch: float, stage_sec: Mapping[str, Any]) -> dict[str, Any]:
-    """The span that covers the whole turn, request receipt to post."""
-    end_epoch = start_epoch + float(stage_sec.get(TOTAL_KEY) or 0.0)
+    """The span that covers the whole turn, request receipt to post.
+
+    Stages and the total are rounded separately upstream, so the stages can sum
+    to more than the total; the turn span never ends before its last child.
+    """
+    stages_total = sum(seconds for _, seconds in _stage_seconds(stage_sec))
+    end_epoch = start_epoch + max(float(stage_sec.get(TOTAL_KEY) or 0.0), stages_total)
     return {
         "traceId": trace_id,
         "spanId": _span_id(trace_id, "turn"),
@@ -84,13 +101,7 @@ def build_stage_spans(
     """
     spans: list[dict[str, Any]] = []
     cursor = start_epoch
-    for name, raw in stage_sec.items():
-        if name == TOTAL_KEY:
-            continue
-        try:
-            seconds = max(0.0, float(raw))
-        except (TypeError, ValueError):
-            continue
+    for name, seconds in _stage_seconds(stage_sec):
         begin, cursor = cursor, cursor + seconds
         spans.append(
             {
@@ -127,8 +138,41 @@ def _http_post(url: str, headers: Mapping[str, str], body: dict[str, Any]) -> No
         pass
 
 
-def _spawn_daemon(fn: Callable[[], None]) -> None:
-    threading.Thread(target=fn, name="langfuse-stage-spans", daemon=True).start()
+MAX_INFLIGHT_SENDS = 4
+
+
+class BoundedSpawner:
+    """Runs jobs on daemon threads, at most `limit` at once; the rest are dropped.
+
+    A stalled OTLP endpoint holds each sender for the HTTP timeout, so an
+    unbounded spawn grows threads and sockets with every posted turn.
+    """
+
+    def __init__(self, limit: int = MAX_INFLIGHT_SENDS) -> None:
+        self._slots = threading.BoundedSemaphore(limit)
+        self._lock = threading.Lock()
+        self.dropped = 0
+
+    def __call__(self, fn: Callable[[], None]) -> None:
+        if not self._slots.acquire(blocking=False):
+            with self._lock:
+                self.dropped += 1
+                dropped = self.dropped
+            if dropped & (dropped - 1) == 0:
+                log.warning("랭퓨즈 전송이 밀려 단계 span %d건을 버렸다", dropped)
+            return
+
+        def run() -> None:
+            try:
+                fn()
+            finally:
+                self._slots.release()
+
+        try:
+            threading.Thread(target=run, name="langfuse-stage-spans", daemon=True).start()
+        except BaseException:
+            self._slots.release()
+            raise
 
 
 class StageSpanPublisher:
@@ -138,12 +182,16 @@ class StageSpanPublisher:
         enabled: bool,
         env_file: str,
         http_post: HttpPost = _http_post,
-        spawn: Callable[[Callable[[], None]], None] = _spawn_daemon,
+        spawn: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         self._enabled = enabled
         self._env_file = env_file
         self._http_post = http_post
-        self._spawn = spawn
+        self._spawn = spawn if spawn is not None else BoundedSpawner()
+
+    @property
+    def dropped(self) -> int:
+        return getattr(self._spawn, "dropped", 0)
 
     @classmethod
     def from_settings(cls, settings: RuntimeSettings) -> StageSpanPublisher | None:
@@ -203,6 +251,7 @@ class StageSpanPublisher:
 __all__ = [
     "TRACE_ID_ENV",
     "TURN_SPAN_NAME",
+    "BoundedSpawner",
     "StageSpanPublisher",
     "build_stage_spans",
     "build_turn_span",
