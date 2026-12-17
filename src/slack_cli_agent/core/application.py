@@ -767,7 +767,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             # rewritten body on the second pass instead of being stripped
             # from a draft that never goes out.
             BareLineRefGuard(),
-            WatchPromiseGuard(),
+            WatchPromiseGuard(offer_continue=self._settings.auto_resume == "on"),
             RewriteLossGuard(self._settings),
             # safe to always include — a no-op when the drop-line list is empty
             ConfiguredLineDropGuard(self._settings),

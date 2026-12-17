@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import ClassVar
 
 # Re-exported so a duplicate regex doesn't drift out of sync.
-from slack_cli_agent.core.markers import ELAPSED_LINE, ELAPSED_MODEL_LINE, WATCH_ACTION_LEAD
+from slack_cli_agent.core.markers import CONTINUE_RE, ELAPSED_LINE, ELAPSED_MODEL_LINE, WATCH_ACTION_LEAD
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard, RerunRequest
 
@@ -168,10 +168,16 @@ def cut_untagged_promise(body: str) -> str:
     return f"{trimmed}\n\n{PROMISE_FALLBACK_LINE}" if trimmed else PROMISE_FALLBACK_LINE
 
 
-def promise_without_watch_prompt(body: str) -> str:
+def promise_without_watch_prompt(body: str, offer_continue: bool = False) -> str:
     """Rewrite prompt asking the model to either add the [[WATCH: ...]] tag
-    or drop the follow-up promise entirely.
+    or drop the follow-up promise entirely; with `offer_continue` a third way
+    is to keep work left undone by tagging it `[[CONTINUE]]`.
     """
+    third = (
+        "3. 지켜볼 대상이 아니라 이 턴에서 끝내지 못한 일이 남아 있고 그것을 이어서 하겠다는 말이면, "
+        "같은 내용에 맨 끝 줄로 [[CONTINUE]] 만 붙인다. 이 줄이 있으면 같은 스레드에서 이어서 진행하는 "
+        "턴이 자동으로 등록된다.\n"
+    ) if offer_continue else ""
     return (
         "방금 낸 답에 지켜보다가 결과가 나오면 보고하겠다는 취지의 말이 있는데, "
         "맨 끝에 [[WATCH: ...]] 태그가 없다.\n"
@@ -185,6 +191,7 @@ def promise_without_watch_prompt(body: str) -> str:
         "2. 지켜볼 대상이 없으면 지켜보겠다, 끝나면 보고하겠다는 말 자체를 빼고, "
         "지금까지 한 조치와 지금 상태만 남기고 끝낸다. 다시 물어봐 달라는 권유 문장을 "
         "붙이지 않는다. 문장 종결 형식은 방금 쓴 답의 것을 그대로 따른다.\n"
+        f"{third}"
         "내용을 새로 지어내지 않는다. 방금 쓴 것을 이 규칙에 맞춰 다시 담는다."
     )
 
@@ -220,10 +227,14 @@ class WatchPromiseGuard(OutputGuard):
 
     Actually registering the watch job and calling the engine again are the
     caller's job; this only returns the target via `detail["watch_desc"]`
-    or a `rerun` request.
+    or a `rerun` request. With `offer_continue` (auto_resume on) a promise
+    backed by a `[[CONTINUE]]` line is left alone: that tag queues the follow-up.
     """
 
     name: ClassVar[str] = "watch_promise"
+
+    def __init__(self, offer_continue: bool = False) -> None:
+        self._offer_continue = offer_continue
 
     def apply(self, body: str, ctx: GuardContext) -> GuardResult:
         m = WATCH_RE.search(body or "")
@@ -255,7 +266,7 @@ class WatchPromiseGuard(OutputGuard):
             )
 
         cut = promise_search(body or "")
-        if not cut:
+        if not cut or (self._offer_continue and CONTINUE_RE.search(body or "")):
             return GuardResult(body=body, changed=False)
 
         if ctx.is_rewrite_retry:
@@ -271,7 +282,7 @@ class WatchPromiseGuard(OutputGuard):
             detail={"promise_without_watch": True},
             rerun=RerunRequest(
                 reason="promise_without_watch",
-                rewrite_prompt=promise_without_watch_prompt(body),
+                rewrite_prompt=promise_without_watch_prompt(body, self._offer_continue),
                 guard_name=self.name,
             ),
         )

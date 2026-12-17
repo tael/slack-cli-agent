@@ -6,6 +6,7 @@ from test_worker import FakeHandler, ctx, make_worker
 
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext
 from slack_cli_agent.core.ports import HandleOutcome
+from slack_cli_agent.jobs.queue import SqliteJobQueue
 
 
 class TestRunOnceAutoResume:
@@ -66,3 +67,35 @@ class TestRunOnceAutoResume:
         worker.run_once()
 
         assert [c for c in client.calls if c[2] == self.ORIGIN and c[0] == "add"] == []
+
+
+class TestResumeSurvivesRestart:
+    ORIGIN = "1700000001.000100"
+
+    def synthetic(self) -> RequestContext:
+        return RequestContext(
+            channel="C1", user="U1", ts="1700000001.000101", thread_ts=self.ORIGIN, text="이어서",
+            extra={AUTO_RESUME_KEY: {"n": 1, "origin_ts": self.ORIGIN, "origin_start": 1.0}},
+        )
+
+    def test_a_queued_resume_is_claimed_by_a_new_process_with_its_step(self, database) -> None:
+        SqliteJobQueue(database).enqueue(self.synthetic())
+
+        job = SqliteJobQueue(database).claim_next("worker-after-restart")
+
+        assert job is not None
+        assert job.context.extra[AUTO_RESUME_KEY]["n"] == 1
+        assert job.context.extra[AUTO_RESUME_KEY]["origin_ts"] == self.ORIGIN
+
+    def test_a_resume_running_at_the_restart_is_requeued_with_its_step(self, database) -> None:
+        now = [1000.0]
+        before = SqliteJobQueue(database, now=lambda: now[0])
+        before.enqueue(self.synthetic())
+        assert before.claim_next("worker-before-restart") is not None
+        now[0] += 5000
+
+        result = SqliteJobQueue(database, now=lambda: now[0]).reclaim_stale(now[0] - 600, max_attempts=3)
+
+        assert [c.extra[AUTO_RESUME_KEY]["n"] for c in result.requeued] == [1]
+        again = SqliteJobQueue(database, now=lambda: now[0]).claim_next("worker-after-restart")
+        assert again is not None and again.attempts == 2

@@ -156,3 +156,19 @@ def test_does_not_register_a_watch_when_watch_and_nowatch_end_together() -> None
     assert "watch_desc" not in result.detail
     assert result.detail["watch_conflict"] == "dag x run y 상태"
     assert result.body == "확인했습니다.\n[[NOWATCH]]\n[[RECIPIENT:ASKER]]"
+
+
+def test_continue_option_is_offered_only_when_auto_resume_is_on() -> None:
+    body = "남은 커밋과 푸시는 이어서 진행하겠습니다."
+    off = WatchPromiseGuard().apply(body, GuardContext())
+    on = WatchPromiseGuard(offer_continue=True).apply(body, GuardContext())
+    assert off.rerun is not None and "[[CONTINUE]]" not in off.rerun.rewrite_prompt
+    assert on.rerun is not None and "[[CONTINUE]]" in on.rerun.rewrite_prompt
+
+
+def test_a_continue_tag_settles_the_promise_when_auto_resume_is_on() -> None:
+    body = "남은 커밋과 푸시는 이어서 진행하겠습니다.\n[[CONTINUE]]"
+    kept = WatchPromiseGuard(offer_continue=True).apply(body, GuardContext(is_rewrite_retry=True))
+    assert kept.rerun is None and kept.changed is False
+    cut = WatchPromiseGuard().apply(body, GuardContext(is_rewrite_retry=True))
+    assert cut.changed is True
