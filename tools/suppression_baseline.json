@@ -1,0 +1,1046 @@
+{
+  "src/slack_cli_agent/admin/admission.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/auth/policy.py::noqa:B024": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/core/access.py::noqa:BLE001": {
+    "total": 5,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/application.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/core/fast_ack.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/ingress.py::noqa:BLE001": {
+    "total": 5,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/intake_ack.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/markers.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/core/origin_probe.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/owner_notifications.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline_env.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/pipeline_reply.py::noqa:BLE001": {
+    "total": 11,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/result.py::type-ignore:return-value": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "src/slack_cli_agent/core/usage_check.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/worker.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/dm/daily_report.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/dm/history.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/dm/service.py::noqa:BLE001": {
+    "total": 5,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/engine/claude_interactive/engine_mixin.py::type-ignore:attr-defined": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "src/slack_cli_agent/engine/claude_interactive/stop_shim.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/engine/claude_stream_mixin.py::type-ignore:attr-defined": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "src/slack_cli_agent/engine/claude_stream_mixin.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/engine/environment.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/engine/invokers.py::noqa:B027": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "src/slack_cli_agent/engine/registry.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/engine/stream.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/engine/transcript.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/engine/transcript.py::noqa:F401": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/engine/transcript.py::type-ignore:union-attr": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/guard/codex_finish_review.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/figurative.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/finish_hook.py::noqa:BLE001": {
+    "total": 4,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/finish_review.py::noqa:A002": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/finish_review.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/hookkit.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/mentions.py::noqa:BLE001": {
+    "total": 6,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/plan_prestart.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/posttool/parallel_nudge.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/posttool/plan_agent_result.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/pretool/plan_gate.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/guard/pretool/scan_guard.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/learning/batch.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/learning/proposal.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/learning/reactions.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/mcp/slack_readonly.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/observability/app_snapshot.py::noqa:BLE001": {
+    "total": 4,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/observability/langfuse_stage_spans.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "src/slack_cli_agent/observability/progress.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/observability/progress_hook.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/observability/request_timing.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/observability/slow_report.py::noqa:BLE001": {
+    "total": 5,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/plugin/loader.py::type-ignore:call-arg": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/preflight/code_checks.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/reliability/catchup.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/reliability/channel_join.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/reliability/health.py::noqa:BLE001": {
+    "total": 4,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/reliability/pending_report.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/reliability/pidfile.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/reliability/watchrunner.py::noqa:BLE001": {
+    "total": 11,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/render/verifier.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/review/base.py::noqa:BLE001": {
+    "total": 6,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/review/format.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/review/stale_reporter.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/session/manager.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/shadow/offline.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/shadow/service.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/shadow/service.py::type-ignore:misc": {
+    "total": 5,
+    "unreasoned": 5
+  },
+  "src/slack_cli_agent/sim/workspace.py::type-ignore:no-any-return": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/slack/app_registry.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/slack/assistant.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/slack/attachments.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/channel_context.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/channel_names.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/credentials.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/slack/generated_images.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/history.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/history_port.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/identity.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/linked_threads.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/listener.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/mentions.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/message_lookup.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/names.py::noqa:BLE001": {
+    "total": 5,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/origin_alive.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/owner_only_audit.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "src/slack_cli_agent/slack/participants.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/progress.py::noqa:BLE001": {
+    "total": 5,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/publisher.py::noqa:BLE001": {
+    "total": 6,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/reactions.py::noqa:BLE001": {
+    "total": 3,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/review_ports.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/roster.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/thread_activity.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/tool_post.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/slack/transcribe.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "src/slack_cli_agent/slack/transcript.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/web/api.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/web/roster.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "src/slack_cli_agent/web/server.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/welcome/service.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tests/conftest.py::noqa:F401": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/integration/_worker_script.py::noqa:E402": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_admin.py::type-ignore:abstract": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_agent_delegation_gate.py::type-ignore:arg-type": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_application.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_application.py::type-ignore:assignment": {
+    "total": 11,
+    "unreasoned": 9
+  },
+  "tests/unit/test_application.py::type-ignore:attr-defined": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "tests/unit/test_application.py::type-ignore:method-assign": {
+    "total": 31,
+    "unreasoned": 31
+  },
+  "tests/unit/test_application.py::type-ignore:misc": {
+    "total": 8,
+    "unreasoned": 8
+  },
+  "tests/unit/test_application_lazy_build.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tests/unit/test_application_lazy_build.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_application_lazy_build.py::type-ignore:valid-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_application_services.py::type-ignore:attr-defined": {
+    "total": 6,
+    "unreasoned": 6
+  },
+  "tests/unit/test_application_services.py::type-ignore:method-assign": {
+    "total": 22,
+    "unreasoned": 22
+  },
+  "tests/unit/test_ascii_identifiers.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_atomic_write_single_source.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_auto_resume.py::noqa:E731": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_auto_resume.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_auto_resume.py::type-ignore:method-assign": {
+    "total": 6,
+    "unreasoned": 6
+  },
+  "tests/unit/test_aux_account_pin.py::type-ignore:arg-type": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_blocked_selfheal.py::type-ignore:attr-defined": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_bot_interaction.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_chat_parity.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_claude_account_rotation.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_claude_account_rotation.py::type-ignore:method-assign": {
+    "total": 9,
+    "unreasoned": 9
+  },
+  "tests/unit/test_claude_interactive_transport.py::type-ignore:union-attr": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_cli.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tests/unit/test_cli.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_cli_boot_gate.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_cli_boot_gate.py::type-ignore:return-value": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_command_fail_notify.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_comment_convention.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_comment_volume.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_complexity_ratchet.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_control_tag_strip.py::noqa:F401": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tests/unit/test_core_ports.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_default_agents.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_dm_reply.py::type-ignore:assignment": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_engine.py::type-ignore:abstract": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_engine.py::type-ignore:arg-type": {
+    "total": 10,
+    "unreasoned": 10
+  },
+  "tests/unit/test_engine.py::type-ignore:call-arg": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_engine.py::type-ignore:method-assign": {
+    "total": 6,
+    "unreasoned": 6
+  },
+  "tests/unit/test_engine.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_engine_capability.py::type-ignore:assignment": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_engine_capability.py::type-ignore:method-assign": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_engine_prewarm.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_engine_transcript.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_execution_policy.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_fallback_recovery_footer.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_fallback_switch_context.py::type-ignore:attr-defined": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_fallback_switch_context.py::type-ignore:misc": {
+    "total": 5,
+    "unreasoned": 5
+  },
+  "tests/unit/test_finish_review.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_flat_reply_threads.py::type-ignore:no-untyped-def": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_foundation_contracts.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_gate.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_goal_section.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_guard_deny_notify.py::type-ignore:arg-type": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "tests/unit/test_guard_deny_notify.py::type-ignore:return-value": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_hangul_ban_wiring.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_history_port.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_ingress.py::type-ignore:assignment": {
+    "total": 5,
+    "unreasoned": 5
+  },
+  "tests/unit/test_intake_ack.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_json_safe.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_kst_single_source.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_learning_analyzer.py::type-ignore:assignment": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_learning_analyzer.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_learning_batch.py::type-ignore:arg-type": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "tests/unit/test_main_ack.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_mametchi_kinds_wiring.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_memory_path.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_module_length_ratchet.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_one_shot_judge_env.py::noqa:A002": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_owner_only_audit.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_pending_ledger.py::noqa:A002": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_pending_ledger.py::noqa:E731": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_pipeline.py::type-ignore:no-untyped-def": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_pipeline_plan_prestart_fail_open.py::type-ignore:method-assign": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_pipeline_retrieval.py::type-ignore:attr-defined": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "tests/unit/test_pipeline_tool_post_skip.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_check.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_flow.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_output_check.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_prestart.py::type-ignore:assignment": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_prestart.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_prestart.py::type-ignore:override": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_steps.py::noqa:E731": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_plan_workflow_classify.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_post_deploy_canary.py::noqa:E731": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_post_deploy_canary.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_post_deploy_canary.py::type-ignore:assignment": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_post_deploy_canary.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_preflight.py::type-ignore:abstract": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_preflight.py::type-ignore:no-untyped-def": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_preflight_core_import.py::noqa:F401": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tests/unit/test_prepush_checks.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_probe_tools.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_profile_edit.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_reaction_marks.py::noqa:F401": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_reaction_marks.py::noqa:F811": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_recipient_helpers.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_register_launchd.py::type-ignore:assignment": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_reliability.py::type-ignore:attr-defined": {
+    "total": 11,
+    "unreasoned": 11
+  },
+  "tests/unit/test_repeat_guard.py::type-ignore:index": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_rerun_unassigned.py::type-ignore:arg-type": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_response_archive.py::type-ignore:call-arg": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_restart_guard.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_restart_recovery.py::type-ignore:union-attr": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_review_base.py::type-ignore:method-assign": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_review_engine_adapter.py::type-ignore:method-assign": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_review_stale_reporter.py::type-ignore:no-untyped-def": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_sections.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_self_config_section.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_session_mode_fingerprint.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_session_prompt_fingerprint.py::type-ignore:assignment": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "tests/unit/test_session_prompt_fingerprint.py::type-ignore:misc": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_shadow.py::type-ignore:assignment": {
+    "total": 5,
+    "unreasoned": 5
+  },
+  "tests/unit/test_sim.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_sim.py::type-ignore:assignment": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_slack.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_slack_credentials.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_slack_credentials.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_slow_report.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_storage.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_storage.py::type-ignore:arg-type": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_storage.py::type-ignore:assignment": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_storage.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_storage.py::type-ignore:no-untyped-def": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_storage.py::type-ignore:return-value": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_supervisor.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_supervisor_auto_apply.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_suppression_ratchet.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_system_rules_hoist.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_test_channel_probe.py::type-ignore:arg-type": {
+    "total": 7,
+    "unreasoned": 7
+  },
+  "tests/unit/test_thread_activity.py::type-ignore:arg-type": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_tool_readonly_bundle_can_act.py::type-ignore:method-assign": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_turn_tier.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_turn_tier.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_turn_tier.py::type-ignore:method-assign": {
+    "total": 3,
+    "unreasoned": 3
+  },
+  "tests/unit/test_unposted_render.py::type-ignore:attr-defined": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_usage_check.py::type-ignore:no-untyped-def": {
+    "total": 4,
+    "unreasoned": 4
+  },
+  "tests/unit/test_watchrunner.py::noqa:F401": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_watchrunner_report_gate.py::type-ignore:assignment": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_watchrunner_report_gate.py::type-ignore:method-assign": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_watchrunner_report_gate.py::type-ignore:return-value": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_web_api.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_web_api.py::type-ignore:dict-item": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_web_metrics.py::type-ignore:arg-type": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tests/unit/test_web_server.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_web_server.py::type-ignore:no-untyped-def": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tests/unit/test_welcome.py::type-ignore:arg-type": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tools/backfill_thread_ledger.py::type-ignore:attr-defined": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tools/criteria-eval.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tools/flag-canary.py::noqa:BLE001": {
+    "total": 2,
+    "unreasoned": 0
+  },
+  "tools/flag-canary.py::noqa:DTZ005": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tools/install-settings.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tools/interactive_turn_smoke.py::noqa:E402": {
+    "total": 2,
+    "unreasoned": 2
+  },
+  "tools/notify-owner.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tools/owner-turn-probe.py::noqa:E402": {
+    "total": 6,
+    "unreasoned": 6
+  },
+  "tools/probe_profiles.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 1
+  },
+  "tools/test-channel-probe.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "tools/test-channel-probe.py::noqa:E402": {
+    "total": 4,
+    "unreasoned": 4
+  }
+}

@@ -10,6 +10,7 @@
 #   policy       KST and atomic-write single source, complexity and module length ratchets,
 #                and the generic private-string scan of the tracked tree
 #   literals     staged lines against the private-string list outside the repo
+#   suppressions noqa and type: ignore counts against the baseline
 #   test         pytest; extra arguments replace the CI default scope
 set -euo pipefail
 
@@ -39,7 +40,7 @@ checked() {
 }
 
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|test [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|suppressions|test [pytest args...]}"
   exit 2
 }
 
@@ -79,6 +80,9 @@ case "$cmd" in
       checked "$probe" python "tools/$checker.py" || policy_status=$?
     done
     exit "$policy_status"
+    ;;
+  suppressions)
+    checked python python tools/check_suppressions.py
     ;;
   test)
     if [ $# -eq 0 ]; then
