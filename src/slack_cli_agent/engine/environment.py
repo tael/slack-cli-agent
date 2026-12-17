@@ -55,10 +55,8 @@ TURN_WRAPUP_SEC = 60
 #: Network waits in ms when the parent sets none. Every MCP server the
 #: profiles configure (arxiv, asta, github, slack_readonly) calls a web API,
 #: and a web call that has sent nothing for 10 seconds is not going to
-#: answer. At 300 s an asta backend refusing connections held a turn about
-#: 280 s per call. WEBFETCH_DEADLINE caps a WebFetch end to end and
-#: WEBFETCH_SILENCE caps the wait for the first byte (Claude Code defaults
-#: 60 s and 30 s).
+#: answer. WEBFETCH_DEADLINE caps a WebFetch end to end and WEBFETCH_SILENCE
+#: caps the wait for data.
 DEFAULT_MCP_TOOL_TIMEOUT_MS = "10000"
 DEFAULT_WEBFETCH_DEADLINE_MS = "10000"
 DEFAULT_WEBFETCH_SILENCE_MS = "10000"
