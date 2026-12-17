@@ -99,9 +99,19 @@ def scan_line(line: str, rules: Iterable[Rule]) -> list[str]:
     return labels
 
 
+SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules"})
+
+
 def tracked_files(root: Path) -> list[str]:
-    done = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
-    return [name.decode() for name in done.stdout.split(b"\0") if name]
+    """Tracked files; a tree without git, such as the push gate's export, is walked instead."""
+    done = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=False)
+    if done.returncode == 0:
+        return [name.decode() for name in done.stdout.split(b"\0") if name]
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*")
+        if path.is_file() and not SKIP_DIRS.intersection(path.relative_to(root).parts)
+    )
 
 
 def measure_tree(root: Path) -> dict[str, int]:

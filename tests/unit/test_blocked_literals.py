@@ -174,3 +174,11 @@ def test_a_configured_but_missing_list_fails_the_check(tmp_path: Path) -> None:
     (repo / "a.txt").write_text("fine\n", encoding="utf-8")
     _git(repo, "add", "a.txt")
     assert _staged_run(repo, tmp_path / "missing.txt").returncode == 2
+
+
+def test_a_tree_that_is_not_a_repository_is_scanned_by_walking_it(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "a.txt").write_text(f"x = {HOME_PREFIX}someone/p\n", encoding="utf-8")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "b.txt").write_text(f"x = {HOME_PREFIX}someone/p\n", encoding="utf-8")
+    assert measure_tree(tmp_path) == {"pkg/a.txt|home_path": 1}
