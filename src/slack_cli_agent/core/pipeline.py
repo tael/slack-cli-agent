@@ -930,8 +930,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 log.exception("엔진 실패 안내 게시 실패 : %s %s", ctx.channel, ctx.ts)
         self._auto_resume.on_timeout(
             turn, lambda text: self._publisher.post(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat))
-        # A failed turn spends tokens too: gemini and codex both fill usage on
-        # their failure responses.
+        # A failed turn spends tokens too: gemini and codex fill usage on failure responses.
         self._record(turn, failure=failure, failure_detail=response.failure_detail)
         return HandleOutcome(ok=False, failure=failure)
 
@@ -1815,7 +1814,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             extra["failure_detail"] = str(failure_detail)
         extra.update(self._route_shadow_fields(ctx, decision.resume))
         extra.update(execution_path_fields(turn.request.interactive_session, response.raw))
-        extra.update(auto_resume_audit_fields(ctx))
+        extra.update(auto_resume_audit_fields(ctx), **turn.auto_resume_audit)
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
         extra.update(self._plan_audit_fields(
@@ -1989,6 +1988,7 @@ class _Turn:
     excerpt_paths: tuple[str, ...] = ()
     retrieval_audit: dict[str, Any] = field(default_factory=dict)
     plan_prestart_audit: dict[str, Any] = field(default_factory=dict)
+    auto_resume_audit: dict[str, Any] = field(default_factory=dict)
     # The run_id of the attempt before a session reset, kept so its
     # background work stays watched after the retry mints a new name.
     earlier_run_id: str = ""
