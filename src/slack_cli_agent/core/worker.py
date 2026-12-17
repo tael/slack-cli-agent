@@ -28,6 +28,7 @@ from ..reliability.ports import CatchupPort
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, APPLY_REQUESTER_GRACE_SEC, ApplyRequest
 from ..reliability.watchjobs import ActiveWatchPort
 from ..slack.reactions import ReactionMarker
+from .auto_resume import reaction_ts
 from .slots import ConcurrencySlots, SlotToken, ThreadSlots
 
 _REAL_SLEEP = time.sleep
@@ -348,9 +349,14 @@ class Worker:
             self._queue.heartbeat(job_id, lease)
 
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
-        mark: _Mark
+        mark: _Mark | None
         buried_mark: _Mark
-        if outcome.post_failed:
+        if outcome.resumed and not outcome.ok:
+            # Handed to the queued resume: a failed row would be reopened by catch-up and run
+            # the same request twice.
+            recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
+            mark, buried_mark = None, self._markers.mark_failed
+        elif outcome.post_failed:
             # Completed rather than failed: a failed row is reopened on the
             # next catch-up and the engine would run the same turn again.
             recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
@@ -370,7 +376,8 @@ class Worker:
             )
             return
 
-        mark(context.channel, context.ts)
+        if mark is not None:
+            mark(context.channel, reaction_ts(context))
         # Handling now runs on several threads while catch-up fills this from
         # the claim loop, so the read-and-clear is taken under the lock.
         with self._lock:
