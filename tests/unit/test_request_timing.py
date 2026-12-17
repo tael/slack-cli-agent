@@ -425,3 +425,48 @@ class Test_ToolCallRoundTripCount:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
         assert "tool_round_trips" not in deps["audit"].records[-1]
+
+
+class Test_StageMarks:
+    def test_stages_are_the_gaps_between_marks_and_add_up(self) -> None:
+        from slack_cli_agent.observability.stage_marks import StageMarks
+
+        times = iter([1.0, 3.5, 4.0])
+        marks = StageMarks(lambda: next(times), origin=0.0)
+        marks.mark("a")
+        marks.mark("b")
+        marks.mark("a")
+        marks.mark("c")
+        out = marks.as_audit_dict()
+        assert out == {"a": 1.0, "b": 2.5, "c": 0.5, "total_sec": 4.0}
+
+    def test_unwired_marks_record_nothing(self) -> None:
+        from slack_cli_agent.observability.stage_marks import StageMarks
+
+        marks = StageMarks()
+        marks.mark("a")
+        assert marks.as_audit_dict() == {"total_sec": 0}
+
+
+class Test_pipeline_stage_sec:
+    def test_request_row_names_the_stages_of_the_handler(self, tmp_path: Path) -> None:
+        reader = _FixedReader()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(session_id="sess-1")], tmp_path=tmp_path,
+            request_timing=RequestTimingCalculator(lambda engine: reader),
+        )
+        pipeline.handle(make_ctx())
+        stages = deps["audit"].records[-1]["stage_sec"]
+        names = [name for name in stages if name != "total_sec"]
+        assert names == [
+            "mark_processing", "turn_basis", "session_resolve", "build_prompt", "mcp_select",
+            "request_build", "retrieval", "compose", "launch_prep",
+            "engine", "finish_review", "settle_session", "postprocess", "post_prep", "origin_check",
+            "post",
+        ]
+        assert stages["total_sec"] == pytest.approx(sum(stages[n] for n in names), abs=0.01)
+
+    def test_no_calculator_means_no_stage_field(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
+        pipeline.handle(make_ctx())
+        assert "stage_sec" not in deps["audit"].records[-1]
