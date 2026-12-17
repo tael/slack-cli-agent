@@ -53,3 +53,9 @@ def test_has_signal_line_ignores_examples() -> None:
     assert not has_signal_line(CONTINUE_RE, "```\n[[CONTINUE]]\n```")
     assert has_signal_line(CONTINUE_RE, "본문\n[[CONTINUE]]")
     assert not has_signal_line(ASK_RE, "")
+
+
+@pytest.mark.parametrize(("tag", "take"), CASES)
+def test_gemini_review3_r3_fenced_example_is_kept(tag: str, take) -> None:
+    text = f"예시:\n```\n{tag}\n```"
+    assert take(text) == (text, False)
