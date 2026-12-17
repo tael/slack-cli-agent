@@ -107,7 +107,10 @@ class TestOneShotClaude:
         _wait_for(lambda: not _alive(child))
 
     def test_kill_from_another_thread_ends_a_running_call(self, tmp_path: Path) -> None:
-        exe = _script(tmp_path, 'touch "$OUT_DIR/ready"; cat >/dev/null; sleep 30\n')
+        # exec keeps the script one process: a shell that forks `sleep` while the
+        # kill lands can leave the child outside the killed group holding the
+        # stdout pipe, so the call never returns (5 of 200 runs under load).
+        exe = _script(tmp_path, 'touch "$OUT_DIR/ready"; exec sleep 30\n')
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
         run = OneShotClaude("p", model="m", env=env, timeout_sec=30, executable=exe)
         box: list[OneShotResult] = []
