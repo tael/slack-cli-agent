@@ -40,6 +40,7 @@ TIMEOUT_TEXT = (
 )
 
 DAY_SEC = 86400
+MICROS = 1_000_000
 BUDGET_PRESSURE_RULES = frozenset({"timeout_clamp", "timeout_over_budget"})
 GUARD_LOG_TAIL_BYTES = 262144
 
@@ -66,7 +67,6 @@ class ResumeLimits:
 class ResumeTurn(Protocol):
     ctx: RequestContext
     start: float
-    delegation: bool
     response: Any
     decision: Any
     request: Any
@@ -89,9 +89,14 @@ def audit_fields(ctx: RequestContext) -> dict[str, Any]:
 
 
 def synthetic_ts(origin_ts: str, n: int) -> str:
-    """Slack-ts shaped and unique per (origin, step); the jobs key must not hit a real message."""
+    """Slack-ts shaped, unique per (origin, step) and later than the origin by n microseconds.
+
+    Later than the origin so the pre-send recheck, which reads messages newer than the turn's
+    ts, never takes the origin message for a late addendum.
+    """
     seconds, _, micros = origin_ts.partition(".")
-    return f"{seconds}.{micros[:4].ljust(4, '0')}7{n}"
+    total = int(seconds) * MICROS + int(micros[:6].ljust(6, "0")) + n
+    return f"{total // MICROS}.{total % MICROS:06d}"
 
 
 def budget_pressure(log_path: Path | None, session_id: str, since: float) -> bool:
@@ -260,7 +265,7 @@ class AutoResume:
         ctx = turn.ctx
         if turn.principal.trust is not TrustLevel.OWNER or ctx.from_bot:
             return "not_owner"
-        if turn.delegation:
+        if turn.principal.delegated:
             return "delegated"
         if (ctx.extra or {}).get(WATCH_FOLLOWUP_KEY) or done >= self._limits.max_continuations:
             return "chain_limit"
