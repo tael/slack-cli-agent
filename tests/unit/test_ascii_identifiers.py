@@ -149,3 +149,9 @@ def test_a_file_that_cannot_be_parsed_is_reported_not_raised(tmp_path: Path) -> 
     target = tmp_path / "broken.py"
     target.write_text("def f(:\n", encoding="utf-8")
     assert count_paths([target]) == {str(target): 1}
+
+
+def test_a_vendored_hook_copy_is_checked_for_non_ascii_identifiers(tmp_path: Path) -> None:
+    target = tmp_path / "hook.py.asset"
+    target.write_text("변수 = 1\n", encoding="utf-8")
+    assert count_paths([target]) != {}

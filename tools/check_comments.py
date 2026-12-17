@@ -470,9 +470,19 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
 # A stub carries comments and docstrings like any module, and ast parses it.
 PYTHON_SUFFIXES = (".py", ".pyi")
 
+#: A vendored Python copy kept byte-identical to the installed file (the Langfuse hook). It is
+#: read as Python, but only for Korean text: dates, dividers and ids come from upstream or from
+#: operational edits that must match the installed file exactly.
+VENDORED_PYTHON_SUFFIX = ".py.asset"
+VENDORED_KINDS = ("hangul",)
+
+
+def is_vendored_python(path: Path) -> bool:
+    return path.name.endswith(VENDORED_PYTHON_SUFFIX)
+
 
 def is_python_file(path: Path) -> bool:
-    return path.suffix in PYTHON_SUFFIXES
+    return path.suffix in PYTHON_SUFFIXES or is_vendored_python(path)
 
 
 def iter_checked_files(targets: Iterable[Path]) -> Iterator[Path]:
@@ -528,9 +538,10 @@ def read_source(path: Path) -> str:
 
 def check_file(path: Path) -> list[Violation]:
     source = read_source(path)
+    only = VENDORED_KINDS if is_vendored_python(path) else None
     found: list[Violation] = []
     for lineno, line in _docstring_lines(source):
-        kinds = _match_kinds(line, comment=False)
+        kinds = _match_kinds(line, comment=False, only=only)
         if kinds:
             found.append(Violation(path, lineno, f"doc/{','.join(kinds)}", line.strip()[:120]))
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
@@ -538,7 +549,7 @@ def check_file(path: Path) -> list[Violation]:
             continue
         text = token.string.strip()
         exempt = EXEMPT_COMMENT.match(text) is not None
-        kinds = _match_kinds(text, comment=True, only=UNSKIPPABLE_KINDS if exempt else None)
+        kinds = _match_kinds(text, comment=True, only=only or (UNSKIPPABLE_KINDS if exempt else None))
         if kinds:
             found.append(
                 Violation(path, token.start[0], f"cmt/{','.join(kinds)}", text[:120])

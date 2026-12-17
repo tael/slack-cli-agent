@@ -586,9 +586,8 @@ def test_a_korean_comment_in_a_make_include_is_flagged(tmp_path: Path) -> None:
 #: Tracked types with no comment syntax the checker reads. A new type that is
 #: neither recognised nor listed here fails the test below, so a file kind
 #: cannot join the repo and be skipped in silence.
-#: .asset and .NOTICE hold the vendored Langfuse hook copy, which must stay byte-identical to
-#: the installed file, so the comment convention cannot apply to it.
-UNCHECKED_SUFFIXES = frozenset({".asset", ".NOTICE", ".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
+#: .NOTICE is the plain-text origin and license note of the vendored Langfuse hook.
+UNCHECKED_SUFFIXES = frozenset({".NOTICE", ".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
 UNCHECKED_NAMES = frozenset({".python-version", "LICENSE"})
 
 
@@ -659,3 +658,15 @@ def test_an_unterminated_js_string_does_not_carry_to_the_next_line(tmp_path: Pat
     target = tmp_path / "unterminated.js"
     target.write_text("const text = 'oops;\n// 한글\n", encoding="utf-8")
     assert [v.lineno for v in check_block_comment_file(target)] == [2]
+
+
+def test_a_vendored_hook_copy_is_read_as_python_for_korean_only(tmp_path: Path) -> None:
+    clean = tmp_path / "hook.py.asset"
+    clean.write_text('"""Hook."""\n# ---- upstream divider (added 2026-12-13) ----\nx = 1\n', encoding="utf-8")
+    assert check_paths([clean]) == []
+    comment = tmp_path / "comment.py.asset"
+    comment.write_text("# 한글 주석\nx = 1\n", encoding="utf-8")
+    assert [v.kind for v in check_paths([comment])] == ["cmt/hangul"]
+    docstring = tmp_path / "doc.py.asset"
+    docstring.write_text('"""한글 설명."""\n', encoding="utf-8")
+    assert [v.kind for v in check_paths([docstring])] == ["doc/hangul"]

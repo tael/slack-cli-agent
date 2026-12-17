@@ -73,7 +73,7 @@ def iter_files(targets: Iterable[Path]) -> Iterator[Path]:
 
 
 def is_python_file(path: Path) -> bool:
-    return path.suffix in PYTHON_SUFFIXES
+    return path.suffix in PYTHON_SUFFIXES or path.name.endswith(".py.asset")
 
 
 def is_code_file(path: Path) -> bool:
