@@ -19,7 +19,7 @@ from ..auth.principal import TrustLevel
 from ..config.settings import RuntimeSettings
 from ..engine.turn_progress import TurnProgress
 from ..jobs.claim import current_fence
-from ..jobs.ports import LeaseLostError
+from ..jobs.ports import DailyCapReachedError, LeaseLostError
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
@@ -254,11 +254,11 @@ class AutoResume:
         """
         if self._mode != MODE_ON or turn.response.failure_reason != "timeout":
             return False
-        verdict = self._timeout_verdict(turn)
-        if verdict is None or verdict.skip_reason:
-            return False
-        if self._act_safely(turn, verdict) != DECISION_QUEUED:
-            return False
+        verdict = self._queued_next_step(turn)
+        if verdict is None:
+            verdict = self._timeout_verdict(turn)
+            if verdict is None or verdict.skip_reason or self._act_safely(turn, verdict) != DECISION_QUEUED:
+                return False
         self._reserved[self._reservation_key(turn)] = verdict
         return True
 
@@ -274,6 +274,17 @@ class AutoResume:
             log.warning("자동 이어받기 실패", exc_info=True)
             self._record_failure(turn, exc)
             return ""
+
+    def _queued_next_step(self, turn: ResumeTurn) -> _Verdict | None:
+        """The verdict of a next step this chain already has in the queue, as when the origin turn was rerun."""
+        try:
+            verdict = self._judge(turn, TRIGGER_TIMEOUT, asked=False, closing=False)
+            ts = synthetic_ts(verdict.origin_ts, verdict.n)
+            if self._queue.has_unfinished(turn.ctx.channel, ts):
+                return replace(verdict, skip_reason="")
+        except Exception:
+            log.warning("자동 이어받기 선적재 조회 실패", exc_info=True)
+        return None
 
     def _timeout_verdict(self, turn: ResumeTurn) -> _Verdict | None:
         if self._mode == MODE_OFF:
@@ -411,11 +422,13 @@ class AutoResume:
             extra={AUTO_RESUME_KEY: {"n": verdict.n, "origin_ts": verdict.origin_ts, "origin_start": origin_start}},
         )
         fence = current_fence()
+        fenced = {} if fence is None else {"fence": fence}
         try:
-            if fence is None:
-                queued = self._queue.enqueue(resumed, max_attempts=self._max_attempts)
-            else:
-                queued = self._queue.enqueue(resumed, max_attempts=self._max_attempts, fence=fence)
+            queued = self._queue.enqueue(
+                resumed, max_attempts=self._max_attempts, daily_cap=self._limits.daily_cap, **fenced,
+            )
+        except DailyCapReachedError:
+            return "skipped", "daily_cap", ts
         except LeaseLostError:
             log.warning("점유를 잃은 작업이라 자동 이어받기를 등록하지 않았다 : %s %s", ctx.channel, ctx.ts)
             return "skipped", "lease_lost", ts

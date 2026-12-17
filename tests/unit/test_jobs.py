@@ -11,7 +11,15 @@ import pytest
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.jobs.heartbeat import WorkerHeartbeat
-from slack_cli_agent.jobs.ports import Job, JobFence, JobQueue, JobStatus, LeaseLostError, ReclaimResult
+from slack_cli_agent.jobs.ports import (
+    DailyCapReachedError,
+    Job,
+    JobFence,
+    JobQueue,
+    JobStatus,
+    LeaseLostError,
+    ReclaimResult,
+)
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.storage.database import Database
 
@@ -75,6 +83,22 @@ class TestEnqueueFence:
         _done(queue, job)
         with pytest.raises(LeaseLostError):
             queue.enqueue(ctx("2.1", thread="1.1"), fence=JobFence(job.id, job.lease))
+
+
+class TestEnqueueDailyCap:
+    def test_the_cap_counts_resume_jobs_inside_the_enqueue_transaction(self, queue: SqliteJobQueue) -> None:
+        step = TestResumeChainTails.step
+        assert queue.enqueue(step(1), daily_cap=1) is True
+        with pytest.raises(DailyCapReachedError):
+            queue.enqueue(step(2), daily_cap=1)
+        assert queue.enqueue(step(2), daily_cap=2) is True
+
+    def test_has_unfinished_sees_only_queued_or_running(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        assert queue.has_unfinished("C1", "1.1") is True
+        _done(queue, claim(queue, "w"))
+        assert queue.has_unfinished("C1", "1.1") is False
+        assert queue.has_unfinished("C1", "9.9") is False
 
 
 class TestResumeChainTails:
