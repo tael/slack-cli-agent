@@ -266,8 +266,10 @@ class SqliteJobQueue(SqliteRepository):
         steps: dict[tuple[str, str], list[tuple[int, RequestContext, str, str]]] = {}
         for row in rows:
             context = RequestContext.from_json(row["payload"])
-            step = (context.extra or {}).get(AUTO_RESUME_KEY) or {}
-            origin = (context.channel, str(step.get("origin_ts") or ""))
+            step = (context.extra or {}).get(AUTO_RESUME_KEY)
+            if not step or not step.get("origin_ts"):
+                continue
+            origin = (context.channel, str(step["origin_ts"]))
             steps.setdefault(origin, []).append((int(step.get("n") or 0), context, row["status"], row["failure"] or ""))
         tails: list[ChainTail] = []
         finished = (JobStatus.COMPLETED.value, JobStatus.FAILED.value)

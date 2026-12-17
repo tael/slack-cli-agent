@@ -80,6 +80,7 @@ class Worker:
         self._catchup = catchup
         self._markers = markers
         self._watch_jobs = watch_jobs
+        self._orphans_checked = False
         self._admin = admin
         self._settings = settings
         self._worker_id = worker_id
@@ -446,10 +447,12 @@ class Worker:
             self._markers.mark_waiting(context.channel, target)
         for context in result.failed:
             self._markers.mark_failed(context.channel, reaction_ts(context))
-        try:
-            self.settle_orphaned_resume_marks()
-        except Exception:
-            log.warning("끝난 체인의 원 메시지 표식 정리 실패", exc_info=True)
+        if not self._orphans_checked:
+            self._orphans_checked = True
+            try:
+                self.settle_orphaned_resume_marks()
+            except Exception:
+                log.warning("끝난 체인의 원 메시지 표식 정리 실패", exc_info=True)
         return result
 
     def settle_orphaned_resume_marks(self) -> int:

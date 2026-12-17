@@ -316,3 +316,21 @@ class TestSettleOrphanedResumeMarks:
 
         queue.resume_chain_tails = broken
         worker.reclaim()
+
+    def test_only_the_first_reclaim_looks_for_orphans(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        self.finish_tail(queue)
+        self.reactions(client, ["eyes"])
+        worker.reclaim()
+        calls = len(client.calls)
+        worker.reclaim()
+        assert len(client.calls) == calls
+
+    def test_a_plain_message_that_mentions_the_key_is_not_a_chain(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        queue.enqueue(RequestContext(channel="C1", user="U1", ts="1.1", thread_ts="1.1", text='"auto_resume"'))
+        job = queue.claim_next("w")
+        queue.complete(job.id, True, "", lease=job.lease)
+        self.reactions(client, ["eyes"])
+        worker.reclaim()
+        assert client.calls == []
