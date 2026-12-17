@@ -13,7 +13,8 @@ from slack_cli_agent.guard.pretool import wide_grep_guard
 
 def _bash(command: str, state_dir: Path, **extra: Any) -> tuple[dict[str, Any], dict[str, str]]:
     payload = {"tool_name": "Bash", "session_id": "wg", "tool_input": {"command": command, **extra}}
-    return payload, {"SCA_STATE_DIR": str(state_dir), "HOME": str(state_dir.parent)}
+    return payload, {"SCA_STATE_DIR": str(state_dir), "HOME": str(state_dir.parent),
+                     "TMPDIR": str(state_dir / "tmp")}
 
 
 @pytest.fixture
