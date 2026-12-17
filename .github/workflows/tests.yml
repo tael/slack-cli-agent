@@ -39,6 +39,9 @@ jobs:
       - name: 타입 검사
         run: tools/checks.sh type
 
+      - name: 정책 검사
+        run: tools/checks.sh policy
+
   unit:
 # Production is macOS (launchd) (docs/02-PRD.md). The tests use plutil and the
 # /Users/Shared default work path as is, so they do not run on Linux runners.

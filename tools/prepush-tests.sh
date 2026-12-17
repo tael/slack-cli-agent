@@ -95,6 +95,13 @@ floor_status=0
   UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" "$tmp/tools/checks.sh" test tests/unit
 ) || floor_status=$?
 
+# The same policy checks CI runs, on the exported commit rather than the work tree.
+policy_status=0
+(
+  cd "$tmp"
+  UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" policy
+) || policy_status=$?
+
 latest_status=0
 if [ -n "$latest_pid" ]; then
   wait "$latest_pid" || latest_status=$?
@@ -110,4 +117,5 @@ if [ -n "$latest_pid" ]; then
   fi
 fi
 [ "$floor_status" -eq 0 ] || exit "$floor_status"
+[ "$policy_status" -eq 0 ] || exit "$policy_status"
 exit "$latest_status"

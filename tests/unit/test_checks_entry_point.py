@@ -23,7 +23,18 @@ PRE_COMMIT = REPO_ROOT / ".beads" / "hooks" / "pre-commit"
 PREPUSH = REPO_ROOT / "tools" / "prepush-tests.sh"
 
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
-TOOL_NAMES = ("ruff", "mypy", "pytest", "check_comments", "check_identifiers")
+TOOL_NAMES = (
+    "ruff",
+    "mypy",
+    "pytest",
+    "check_comments",
+    "check_identifiers",
+    "check_kst",
+    "check_atomic_write",
+    "check_complexity",
+    "check_module_length",
+)
+POLICY_CHECKERS = ("check_kst", "check_atomic_write", "check_complexity", "check_module_length")
 
 
 def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
@@ -95,6 +106,25 @@ def test_lint_runs_the_full_rule_set_over_src_tests_and_tools(tmp_path: Path) ->
 def test_every_subcommand_issues_a_command(tmp_path: Path) -> None:
     for name in ("lint", "type", "comments", "identifiers"):
         assert len(_direct(tmp_path, name)) == 1, name
+
+
+def test_policy_runs_every_policy_checker_directly(tmp_path: Path) -> None:
+    calls = _direct(tmp_path, "policy")
+    assert len(calls) == len(POLICY_CHECKERS)
+    for checker, call in zip(POLICY_CHECKERS, calls, strict=True):
+        assert f"tools/{checker}.py" in call
+
+
+def test_policy_runs_the_remaining_checkers_after_one_fails(tmp_path: Path) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text(
+        '#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\ncase "$*" in *check_kst.py*) exit 1;; esac\nexit 0\n',
+        encoding="utf-8",
+    )
+    done = _run([str(CHECKS), "policy"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 1
+    ran = [call for call in _calls(log) if "--version" not in call]
+    assert [c for c in POLICY_CHECKERS if any(f"tools/{c}.py" in call for call in ran)] == list(POLICY_CHECKERS)
 
 
 def test_the_test_subcommand_defaults_to_the_ci_scope_and_accepts_a_narrower_one(tmp_path: Path) -> None:
@@ -216,7 +246,9 @@ def test_the_pre_commit_hook_issues_what_checks_sh_issues_for_every_gate(tmp_pat
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
     assert done.returncode == 0, done.stdout + done.stderr
-    expected = [call for name in ("type", "comments", "lint", "identifiers") for call in _direct(tmp_path, name)]
+    expected = [
+        call for name in ("type", "comments", "lint", "identifiers", "policy") for call in _direct(tmp_path, name)
+    ]
     assert sorted(_calls(log)) == sorted(expected)
 
 
@@ -226,7 +258,7 @@ def test_the_pre_commit_hook_skips_only_the_type_gate_when_no_python_is_staged(t
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
     assert done.returncode == 0, done.stdout + done.stderr
-    expected = [call for name in ("comments", "lint", "identifiers") for call in _direct(tmp_path, name)]
+    expected = [call for name in ("comments", "lint", "identifiers", "policy") for call in _direct(tmp_path, name)]
     assert sorted(_calls(log)) == sorted(expected)
 
 
@@ -254,7 +286,7 @@ def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> Non
 def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
     commands = _checks_commands()
     names = {command.split()[1] for command in commands}
-    assert {"lint", "type", "test"} <= names, commands
+    assert {"lint", "type", "policy", "test"} <= names, commands
     bindir, log = _recording_uv(tmp_path)
     for command in commands:
         done = _run(["bash", "-c", command], cwd=REPO_ROOT, env=_env(bindir, log))
@@ -299,7 +331,9 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "Python 3.14 이 없어" in done.stderr
-    assert sorted(_calls(log)) == sorted(["python find 3.14", *_direct(tmp_path, "test", "tests/unit")])
+    assert sorted(_calls(log)) == sorted(
+        ["python find 3.14", *_direct(tmp_path, "test", "tests/unit"), *_direct(tmp_path, "policy")]
+    )
 
 
 def _gate_repo(tmp_path: Path) -> Path:
@@ -336,6 +370,7 @@ def test_the_push_gate_runs_the_newest_ci_interpreter_in_its_own_venv_when_insta
             "sync --locked --extra dev --python 3.14 -q",
             *test_call,
             *test_call,
+            *_direct(tmp_path, "policy"),
         ]
     )
     envs = Path(f"{log}.env").read_text(encoding="utf-8").splitlines()
@@ -425,7 +460,6 @@ def test_only_pull_request_runs_are_cancelled_and_main_pushes_get_their_own_grou
     assert group and "github.sha" in group.group(1)
 
 
-
 def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: int) -> tuple[Path, Path]:
     """A uv that matches argv one argument at a time, so a probe passed as one word does not match.
 
@@ -454,6 +488,7 @@ def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: i
         ("type", "mypy"),
         ("comments", "python"),
         ("identifiers", "python"),
+        ("policy", "python"),
         ("test", "python -m pytest"),
     ],
 )

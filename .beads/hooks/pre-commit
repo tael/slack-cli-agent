@@ -89,3 +89,4 @@ fi
 gate comments "주석·docstring 에 한글이나 규약 위반이 있어 커밋을 막았다. 'tools/checks.sh comments' 로 확인 후 고친다"
 gate lint "ruff 위반이 있어 커밋을 막았다. 'tools/checks.sh lint' 로 확인 후 고친다"
 gate identifiers "비ASCII 식별자가 있어 커밋을 막았다. 'tools/checks.sh identifiers' 로 확인 후 영어 이름으로 고친다"
+gate policy "정책 검사(KST·원자적 쓰기 단일 출처, 복잡도·모듈 길이 래칫)에 위반이 있어 커밋을 막았다. 'tools/checks.sh policy' 로 확인 후 고친다"
