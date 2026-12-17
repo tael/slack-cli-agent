@@ -96,7 +96,7 @@ def display_name(path: Path) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="주석 비중 보고 (CLAUDE.md 주석 규약 참조)")
+    parser = argparse.ArgumentParser(description="주석 비중 보고 (docs/coding-rules.md 주석 규약 참조)")
     parser.add_argument("paths", nargs="*", type=Path, help="볼 파일이나 디렉터리")
     parser.add_argument("--top", type=int, default=20, help="비중 높은 파일 몇 개를 보일지")
     parser.add_argument("--min-lines", type=int, default=40, help="이 줄 수 아래 파일은 목록에서 뺀다")

@@ -610,7 +610,7 @@ def default_targets() -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="주석 규약 검사기 (CLAUDE.md 참조)")
+    parser = argparse.ArgumentParser(description="주석 규약 검사기 (docs/coding-rules.md 참조)")
     parser.add_argument("paths", nargs="*", type=Path, help="검사할 파일이나 디렉터리")
     args = parser.parse_args(argv)
 

@@ -33,7 +33,7 @@ fi
 # --- END BEADS INTEGRATION v1.2.2 ---
 
 # Hand over to the hook of the worktree being pushed, so a core.hooksPath shared
-# with another tree still runs the checks of the tree that pushes. CLAUDE.md
+# with another tree still runs the checks of the tree that pushes. The rules doc
 # states this rule; without the handover a worktree runs another branch's hook.
 if [ -z "${SCA_HOOK_DELEGATED:-}" ]; then
   _sca_top=$(git rev-parse --show-toplevel 2>/dev/null)

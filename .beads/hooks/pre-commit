@@ -34,7 +34,7 @@ fi
 
 # Hand over to the hook of the worktree being committed, so a core.hooksPath
 # shared with another tree still runs the checks of the tree that commits.
-# CLAUDE.md states this rule; without the handover a worktree runs another
+# docs/coding-rules.md states this rule; without the handover a worktree runs another
 # branch's hook and can miss a check that its own branch added.
 if [ -z "${SCA_HOOK_DELEGATED:-}" ]; then
   _sca_top=$(git rev-parse --show-toplevel 2>/dev/null)
