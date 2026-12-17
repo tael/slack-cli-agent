@@ -182,3 +182,54 @@ def test_a_tree_that_is_not_a_repository_is_scanned_by_walking_it(tmp_path: Path
     (tmp_path / ".venv").mkdir()
     (tmp_path / ".venv" / "b.txt").write_text(f"x = {HOME_PREFIX}someone/p\n", encoding="utf-8")
     assert measure_tree(tmp_path) == {"pkg/a.txt|home_path": 1}
+
+
+def test_an_added_line_that_starts_with_two_pluses_is_still_scanned() -> None:
+    diff = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -0,0 +1,2 @@\n+++ shaped like a header\n+second\n"
+    assert added_lines(diff) == [("x.py", 1, "++ shaped like a header"), ("x.py", 2, "second")]
+
+
+def test_an_invalid_regex_in_the_list_fails_without_echoing_it(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    listing = tmp_path / "blocked.txt"
+    listing.write_text("re:secret-(unclosed\n", encoding="utf-8")
+    (repo / "a.txt").write_text("fine\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    done = _staged_run(repo, listing)
+    assert done.returncode == 2
+    assert "secret" not in done.stdout + done.stderr
+    assert "1" in done.stderr
+
+
+def test_the_staged_check_sees_a_renamed_file_with_new_content(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    listing = tmp_path / "blocked.txt"
+    listing.write_text("Acme-Internal\n", encoding="utf-8")
+    (repo / "a.txt").write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-q", "-m", "x")
+    _git(repo, "mv", "a.txt", "dir with space.txt")
+    (repo / "dir with space.txt").write_text("one\ntwo\nthree\nfour\nAcme-Internal\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    done = _staged_run(repo, listing)
+    assert done.returncode == 1
+    assert "dir with space.txt:5" in done.stdout
+
+
+def test_the_staged_check_sees_a_file_replaced_by_a_symlink_target_change(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    listing = tmp_path / "blocked.txt"
+    listing.write_text("Acme-Internal\n", encoding="utf-8")
+    (repo / "a.txt").write_text("plain\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-q", "-m", "x")
+    (repo / "a.txt").unlink()
+    (repo / "a.txt").symlink_to("Acme-Internal")
+    _git(repo, "add", "a.txt")
+    assert _staged_run(repo, listing).returncode == 1

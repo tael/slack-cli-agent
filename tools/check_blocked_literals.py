@@ -86,7 +86,11 @@ def load_local_rules(path: Path) -> list[Rule]:
         if not entry or entry.startswith("#"):
             continue
         source = entry[3:] if entry.startswith("re:") else re.escape(entry)
-        rules.append(Rule(f"private_list_{len(rules) + 1}", re.compile(source, re.IGNORECASE)))
+        label = f"private_list_{len(rules) + 1}"
+        try:
+            rules.append(Rule(label, re.compile(source, re.IGNORECASE)))
+        except re.error as error:
+            raise ValueError(f"{label} 의 정규식이 올바르지 않다 (위치 {error.pos})") from None
     return rules
 
 
@@ -166,12 +170,16 @@ def added_lines(diff: str) -> list[tuple[str, int, str]]:
     found = []
     path = ""
     number = 0
+    in_hunk = False
     for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = line[4:].removeprefix("b/")
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif not in_hunk and line.startswith("+++ "):
+            path = line[4:].split("\t")[0].removeprefix("b/")
         elif (hunk := HUNK.match(line)) is not None:
             number = int(hunk.group(1))
-        elif line.startswith("+") and not line.startswith("+++"):
+            in_hunk = True
+        elif in_hunk and line.startswith("+"):
             found.append((path, number, line[1:]))
             number += 1
     return found
@@ -194,11 +202,22 @@ def check_staged(root: Path) -> int:
     else:
         try:
             rules.extend(load_local_rules(listing))
-        except (OSError, UnicodeDecodeError) as error:
-            print(f"비공개 문자열 목록을 읽지 못했다: {error.__class__.__name__}", file=sys.stderr)
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            reason = error if isinstance(error, ValueError) else error.__class__.__name__
+            print(f"비공개 문자열 목록을 읽지 못했다: {reason}", file=sys.stderr)
             return LIST_UNREADABLE
     diff = subprocess.run(
-        ["git", "diff", "--cached", "--no-color", "--no-ext-diff", "-U0", "--diff-filter=ACMR"],
+        [
+            "git",
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--cached",
+            "--no-color",
+            "--no-ext-diff",
+            "-U0",
+            "--diff-filter=d",
+        ],
         cwd=root,
         capture_output=True,
         text=True,
