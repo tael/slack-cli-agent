@@ -464,6 +464,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # core/owner_turn: equals TURN_ID on an owner turn, absent otherwise.
         # Not a credential.
         "SCA_OWNER_TURN",
+        # Epoch seconds the bot began the request, for the engine's trace hook.
+        "SCA_REQUEST_RECEIVED_AT",
         # TURN_ID ("channel:ts") and its aliases go through _with_turn_id().
     })
 

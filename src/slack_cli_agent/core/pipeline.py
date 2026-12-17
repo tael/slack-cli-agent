@@ -85,7 +85,7 @@ from ..prompt.sections import (
     is_silent,
     silent_reason,
 )
-from ..reliability.restart import OWNER_TURN_ENV, TURN_ID_ENV
+from ..reliability.restart import OWNER_TURN_ENV, REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
 from ..routing.workflow_router import ThreadContext, route
@@ -791,7 +791,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 **(self._figurative_env(config) if self._figurative_env is not None else {}),
                 # The marker's second line, so the worker can tell the turn
                 # that asked for a restart (reliability/restart.py).
-                TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}",
+                TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}", REQUEST_RECEIVED_AT_ENV: f"{start:.3f}",
             },
         )
         # Counted rather than derived: the reset is the only trace a broken

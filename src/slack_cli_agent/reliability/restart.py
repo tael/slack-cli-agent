@@ -39,6 +39,11 @@ TURN_ID_ENV = "TURN_ID"
 #: delegated, and is absent on every other turn.
 OWNER_TURN_ENV = "SCA_OWNER_TURN"
 
+#: Epoch seconds at which the bot started handling the request, the instant the
+#: audit row measures elapsed from. Observability hooks use it as the turn span
+#: start.
+REQUEST_RECEIVED_AT_ENV = "SCA_REQUEST_RECEIVED_AT"
+
 #: How long a worker holds new claims for a marker nobody picks up. The
 #: supervisor restarts the worker and ingress itself; the worker never exits
 #: on the marker, or one request restarts it twice. Past this, no supervisor
