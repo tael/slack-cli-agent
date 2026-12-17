@@ -373,6 +373,15 @@ class RuntimeSettings:
     #: How long that request waits for the worker to have no running job.
     #: Past it the request is written anyway, so a busy bot still updates.
     restart_idle_max_wait_sec: float = 600
+    #: After a restart onto a commit not checked before, the supervisor runs one short
+    #: request through the sim path and adds a warning line to the restart report when it
+    #: fails. One engine call per deploy. Read when the supervisor starts.
+    post_deploy_canary: bool = False
+    #: Seconds before that request is killed. The supervisor waits this long before it reports.
+    post_deploy_canary_timeout_sec: float = 120.0
+    #: Model of that request; a name the primary engine accepts (the default is a claude alias).
+    #: Empty keeps the profile's model.
+    post_deploy_canary_model: str = "haiku"
     #: Development checkout the deploy script pushes from. The supervisor reads
     #: its branch HEAD to tell a restart report that the install checkout is
     #: behind what has been committed. Empty leaves the comparison out.

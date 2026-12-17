@@ -27,6 +27,16 @@ from pathlib import Path
 
 from ..storage.atomic_file import write_text_atomic
 from .bootrecord import read_boot_record
+from .canary import (
+    STARTED,
+    UNKNOWN,
+    CanaryRecord,
+    CanaryResult,
+    canary_due,
+    canary_warning,
+    read_canary_record,
+    write_canary_record,
+)
 from .deploytarget import read_deploy_target
 from .gitcheckout import GitRunner, git_in, head_and_dirty
 from .gitcheckout import install_root as install_root
@@ -169,6 +179,8 @@ class ApplySupervisor:
         deploy_target_path: Path | None = None,
         dev_dir: Path | None = None,
         dev_git: GitRunner | None = None,
+        canary: Callable[[str], CanaryResult] | None = None,
+        canary_record_path: Path | None = None,
     ) -> None:
         self._request = request_path
         self._running = running_path
@@ -198,6 +210,8 @@ class ApplySupervisor:
         self._dev_dir = dev_dir
         self._dev_git: GitRunner | None = dev_git or (git_in(dev_dir) if dev_dir else None)
         self._warnings: list[str] = []
+        self._canary = canary
+        self._canary_record_path = canary_record_path
         self._deferred_told: float | None = None
         self._git = None
         if auto_apply and install_dir is not None:
@@ -534,6 +548,48 @@ class ApplySupervisor:
                 return False
             self._sleep(self._poll)
 
+    def _booted_expected(self, head: str) -> bool:
+        """Whether every service that records its boot is running `head`."""
+        records = [
+            read_boot_record(s.boot_path) for s in self._services if s.boot_path is not None
+        ]
+        return bool(records) and all(r is not None and r.head == head for r in records)
+
+    def _post_restart_canary(self) -> None:
+        """Runs the post-deploy request once for a commit not checked before, and
+        adds a warning line when it fails. Never raises and never changes the
+        restart outcome: the restart already succeeded."""
+        head, path = self._expected_head, self._canary_record_path
+        if self._canary is None or path is None or not head:
+            return
+        if not self._booted_expected(head):
+            log.info("기동 커밋이 기대와 달라 배포 뒤 시험 요청을 건너뛴다 : %s", head[:7])
+            return
+        if not canary_due(read_canary_record(path), head):
+            return
+        try:
+            write_canary_record(path, CanaryRecord(head, STARTED, self._now()))
+        except OSError:
+            log.warning("배포 뒤 시험 요청 기록을 쓰지 못해 건너뛴다 : %s", path, exc_info=True)
+            return
+        try:
+            result = self._canary(head)
+        except Exception as exc:
+            log.exception("배포 뒤 시험 요청 예외")
+            result = CanaryResult(UNKNOWN, detail=f"{type(exc).__name__}")
+        try:
+            write_canary_record(path, CanaryRecord(head, result.status, self._now()))
+        except OSError:
+            log.warning("배포 뒤 시험 요청 결과 기록 실패 : %s", path, exc_info=True)
+        log.info(
+            "배포 뒤 시험 요청 : head=%s status=%s kind=%s elapsed=%.1f model=%s detail=%s",
+            head[:7], result.status, result.kind, result.elapsed, result.model, result.detail,
+        )
+        warning = canary_warning(result, head)
+        if warning:
+            self._warnings.append(warning)
+            log.warning("%s", warning)
+
     def _running_any(self) -> bool:
         return any(
             (pid := read_pid(s.pid_path)) is not None and self._alive(pid) for s in self._services
@@ -562,6 +618,7 @@ class ApplySupervisor:
                 # would make the install watch ask for a second restart.
                 self._baseline = self._expected_head
                 self._update = None
+            self._post_restart_canary()
             return "restarted"
         if not should_rollback(restarted=False, process_running=self._running_any()):
             return "failed_running"

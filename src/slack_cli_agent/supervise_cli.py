@@ -22,6 +22,11 @@ from .slack.credentials import (
 )
 from .slack.web_client import web_client
 
+#: The supervisor holds apply-running while this runs; a marker older than APPLY_RUN_TTL_SEC
+#: is claimed by another pass, so the run stays well under it.
+CANARY_MAX_SEC = 240.0
+CANARY_START_SLACK_SEC = 30.0
+
 
 def _service_restart_argv(label: str) -> list[str]:
     # systemd has no label namespace, so the launchd label doubles as the unit
@@ -79,6 +84,25 @@ def _run_check(argv: list[str]) -> tuple[bool, str]:
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, f"점검 명령 실행 실패 : {exc}"
     return done.returncode == 0, (done.stdout or "") + (done.stderr or "")
+
+
+def _canary_runner(profile: Profile, args: argparse.Namespace, settings: Any) -> Callable[[str], Any] | None:
+    """The post-deploy request as a child process, or None when the option is off."""
+    if not settings.post_deploy_canary:
+        return None
+    from .reliability.canary import run_canary_process
+
+    timeout = min(max(settings.post_deploy_canary_timeout_sec, 10.0), CANARY_MAX_SEC)
+    argv = [sys.executable, "-m", "slack_cli_agent.cli", "canary", "--profile", profile.name,
+            "--timeout", str(timeout), "--model", settings.post_deploy_canary_model]
+    for directory in args.profile_dir or []:
+        argv += ["--profile-dir", directory]
+
+    def run(head: str) -> Any:
+        # The sim refreshes its state copy before the request, so the child gets slack beyond its own timeout.
+        return run_canary_process(argv, timeout_sec=timeout + CANARY_START_SLACK_SEC)
+
+    return run
 
 
 def _pid_alive(pid: str) -> bool:
@@ -206,6 +230,8 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
         ),
         idle_max_wait_sec=settings.restart_idle_max_wait_sec,
         deploy_target_path=paths.deploy_target,
+        canary=_canary_runner(profile, args, settings),
+        canary_record_path=paths.post_deploy_canary,
         dev_dir=Path(settings.dev_checkout_dir).expanduser() if settings.dev_checkout_dir else None,
     )
 

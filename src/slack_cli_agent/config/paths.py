@@ -266,6 +266,11 @@ class StatePaths:
         return self.root / "deploy-target.json"
 
     @property
+    def post_deploy_canary(self) -> Path:
+        """Last commit the supervisor ran its post-deploy request for (reliability/canary.py)."""
+        return self.root / "post-deploy-canary.json"
+
+    @property
     def ack_claims(self) -> Path:
         """One claim file per request that picks the poster of its first ack (core/ack_claims)."""
         return self.root / "ack-claims"

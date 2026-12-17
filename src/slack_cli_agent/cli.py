@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, Protocol, TextIO, runtime_checkable
 
+from .canary_cli import CanaryCommand
 from .cli_base import CliCommand, ProfileAwareCommand, _search_dirs
 from .config.channel import ChannelRegistry
 from .config.paths import StatePaths, default_profile_write_dir
@@ -905,6 +906,7 @@ DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     RewriteCommand(),
     WebCommand(),
     SuperviseCommand(),
+    CanaryCommand(),
     SimCommand(),
     ReleaseCommand(),
     ProfileCommand(),
