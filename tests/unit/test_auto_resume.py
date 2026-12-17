@@ -328,6 +328,61 @@ class TestTimeout:
         assert make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: "1.1").answered
         assert not make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), lambda text: None).answered
 
+    def test_a_reservation_is_reused_by_the_answer_without_judging_or_queueing_again(
+        self, audit, jobs, clock, database
+    ) -> None:
+        auto, posted, t = make(audit, jobs, clock), [], turn(response=self.timed_out())
+        assert auto.reserve_timeout_resume(t) is True
+        assert auto.on_timeout(t, posted.append).resumed is True
+        assert len(queued_contexts(database)) == 1
+        assert [r["decision"] for r in rows(audit)] == ["queued"]
+        assert posted[0].endswith("남은 일은 자동으로 이어서 진행함 (1/2)")
+
+    def test_a_reservation_that_cannot_queue_leaves_the_retry_to_run(self, audit, jobs, clock) -> None:
+        def boom(*_args: Any, **_kwargs: Any) -> bool:
+            raise RuntimeError("db")
+
+        jobs.enqueue = boom  # type: ignore[method-assign]
+        assert make(audit, jobs, clock).reserve_timeout_resume(turn(response=self.timed_out())) is False
+
+    def test_a_reservation_is_not_made_when_the_verdict_skips_or_the_mode_is_not_on(self, audit, jobs, clock) -> None:
+        assert make(audit, jobs, clock).reserve_timeout_resume(
+            turn(response=self.timed_out(), trust=TrustLevel.GENERAL)) is False
+        assert make(audit, jobs, clock, "shadow").reserve_timeout_resume(turn(response=self.timed_out())) is False
+        assert rows(audit) == []
+
+    def test_the_notice_is_not_posted_when_the_queue_refuses_the_resume(self, audit, jobs, clock) -> None:
+        def boom(*_args: Any, **_kwargs: Any) -> bool:
+            raise RuntimeError("db")
+
+        jobs.enqueue = boom  # type: ignore[method-assign]
+        posted: list[str] = []
+        assert make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), posted.append).resumed is False
+        assert "자동으로 이어서" not in posted[0]
+
+    def test_the_chain_limit_notice_is_kept(self, audit, jobs, clock) -> None:
+        step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}}
+        posted: list[str] = []
+        make(audit, jobs, clock).on_timeout(turn(response=self.timed_out(), extra=step), posted.append)
+        assert "자동 이어받기 2회를 다 씀" in posted[0]
+
+    def test_a_failing_audit_row_does_not_undo_a_queued_resume(self, audit, jobs, clock, database) -> None:
+        def boom(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("audit")
+
+        audit.record = boom  # type: ignore[method-assign]
+        assert make(audit, jobs, clock).reserve_timeout_resume(turn(response=self.timed_out())) is True
+        assert len(queued_contexts(database)) == 1
+
+    def test_a_failed_daily_count_lookup_counts_as_the_cap_reached(self, audit, jobs, clock, database) -> None:
+        def boom(*_args: Any, **_kwargs: Any) -> list[Any]:
+            raise RuntimeError("audit")
+
+        audit.rows_between = boom  # type: ignore[method-assign]
+        plan = make(audit, jobs, clock).plan(turn(), TAG, closing=False)
+        plan.commit(posted=True, watching=False)
+        assert queued_contexts(database) == []
+
     def test_a_failed_notice_still_queues(self, audit, jobs, clock, database) -> None:
         def boom(text: str) -> None:
             raise RuntimeError("slack")
@@ -458,6 +513,30 @@ class TestPipeline:
             "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 일은 자동으로 이어서 진행함 (1/2)"
         ]
         assert queued_contexts(database)[0].text == TIMEOUT_TEXT
+
+    def test_a_failed_reservation_runs_the_retry_instead(self, tmp_path, database) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        pipeline, deps, _ = pipeline_with("on", [timeout, ok_response("재시도 답")], tmp_path, database)
+        real = pipeline._auto_resume._queue
+
+        class FailingQueue:
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+            def enqueue(self, *_args: Any, **_kwargs: Any) -> bool:
+                raise RuntimeError("db")
+
+        pipeline._auto_resume._queue = FailingQueue()
+        outcome = pipeline.handle(owner_ctx())
+        assert outcome.ok and [p["text"] for p in deps["publisher"].posted] == ["재시도 답"]
+
+    def test_a_queued_reservation_skips_the_retry(self, tmp_path, database) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        pipeline, deps, audit = pipeline_with("on", [timeout], tmp_path, database)
+        outcome = pipeline.handle(owner_ctx())
+        assert (outcome.ok, outcome.resumed) == (False, True)
+        assert len(deps["publisher"].posted) == 1 and len(queued_contexts(database)) == 1
+        assert [r["decision"] for r in rows(audit)] == ["queued"]
 
     def test_final_timeout_outcome_marks_the_queued_resume(self, tmp_path, database) -> None:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))

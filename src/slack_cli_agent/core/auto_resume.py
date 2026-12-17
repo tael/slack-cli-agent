@@ -175,6 +175,7 @@ class AutoResume:
         self._max_attempts = max_attempts
         self._guard_log = guard_log
         self._progress = progress
+        self._reserved: dict[tuple[str, str], _Verdict] = {}
 
     @classmethod
     def disabled(cls) -> AutoResume:
@@ -217,34 +218,54 @@ class AutoResume:
         """A turn that ended on its time limit after the retry; `post` puts the answer in the thread.
 
         `resumed` is True when a resume was queued, so the caller must not mark the origin message
-        failed. `answered` is True when `post` returned a receipt.
+        failed. `answered` is True when `post` returned a receipt. The resume is queued before the
+        answer goes up, so the notice only promises what exists.
         """
         if turn.response.failure_reason != "timeout":
             return TimeoutOutcome(False, False)
-        verdict = self._timeout_verdict(turn)
-        notice = self._notice(verdict) if verdict is not None and self._mode == MODE_ON else ""
+        verdict = self._reserved.pop(self._reservation_key(turn), None)
+        queued = verdict is not None
+        if verdict is None:
+            verdict = self._timeout_verdict(turn)
+            queued = verdict is not None and self._act_safely(turn, verdict) == DECISION_QUEUED
+        announce = verdict is not None and self._mode == MODE_ON and (queued or bool(verdict.skip_reason))
         answered = False
         try:
             answered = post(timeout_answer(
-                getattr(turn.response.failure_detail, "timeout_sec", None), self._turn_progress(turn), notice,
+                getattr(turn.response.failure_detail, "timeout_sec", None), self._turn_progress(turn),
+                self._notice(verdict) if announce and verdict is not None else "",
             )) is not None
         except Exception:
             log.warning("시간 상한 안내 게시 실패", exc_info=True)
-        if verdict is None:
-            return TimeoutOutcome(False, answered)
-        try:
-            return TimeoutOutcome(self._act(turn, verdict) == DECISION_QUEUED, answered)
-        except Exception as exc:  # an optional feature must not change how the turn ends
-            log.warning("자동 이어받기 실패", exc_info=True)
-            self._record_failure(turn, exc)
-            return TimeoutOutcome(False, answered)
+        return TimeoutOutcome(queued, answered)
 
-    def will_resume_timeout(self, turn: ResumeTurn) -> bool:
-        """Whether `on_timeout` would queue a resume for this timed-out turn, so a retry is redundant."""
+    def reserve_timeout_resume(self, turn: ResumeTurn) -> bool:
+        """Queues the resume of a timed-out turn at the moment its retry is decided.
+
+        True when queued, so the retry is redundant; `on_timeout` then reuses this verdict instead of
+        judging again, which would see the thread this resume itself made busy. False leaves the retry to run.
+        """
         if self._mode != MODE_ON or turn.response.failure_reason != "timeout":
             return False
         verdict = self._timeout_verdict(turn)
-        return verdict is not None and not verdict.skip_reason
+        if verdict is None or verdict.skip_reason:
+            return False
+        if self._act_safely(turn, verdict) != DECISION_QUEUED:
+            return False
+        self._reserved[self._reservation_key(turn)] = verdict
+        return True
+
+    @staticmethod
+    def _reservation_key(turn: ResumeTurn) -> tuple[str, str]:
+        return turn.ctx.channel, turn.ctx.ts
+
+    def _act_safely(self, turn: ResumeTurn, verdict: _Verdict) -> str:
+        try:
+            return self._act(turn, verdict)
+        except Exception as exc:  # an optional feature must not change how the turn ends
+            log.warning("자동 이어받기 실패", exc_info=True)
+            self._record_failure(turn, exc)
+            return ""
 
     def _timeout_verdict(self, turn: ResumeTurn) -> _Verdict | None:
         if self._mode == MODE_OFF:
@@ -336,7 +357,7 @@ class AutoResume:
             found = self._audit.rows_between(now - DAY_SEC, now + 1, IncidentKind.AUTO_RESUME.value)
         except Exception:
             log.warning("자동 이어받기 일일 횟수 조회 실패", exc_info=True)
-            return 0
+            return self._limits.daily_cap
         return sum(1 for row in found if row.get("decision") == DECISION_QUEUED)
 
     def _thread_busy(self, ctx: RequestContext) -> bool:
@@ -361,9 +382,14 @@ class AutoResume:
             fields["followup_ts"] = ts
             if reason:
                 fields["skip_reason"] = reason
-        self._audit.record(
-            IncidentKind.AUTO_RESUME.value, channel=ctx.channel, thread_ts=ctx.thread_ts, decision=decision, **fields,
-        )
+        try:
+            self._audit.record(
+                IncidentKind.AUTO_RESUME.value, channel=ctx.channel, thread_ts=ctx.thread_ts,
+                decision=decision, **fields,
+            )
+        except Exception as exc:  # the resume is already queued; losing its row must not undo it
+            log.warning("자동 이어받기 감사 기록 실패", exc_info=True)
+            turn.auto_resume_audit = {"auto_resume_error": type(exc).__name__[:80]}
         return decision
 
     def _enqueue(self, turn: ResumeTurn, verdict: _Verdict) -> tuple[str, str, str]:
