@@ -13,7 +13,17 @@ from datetime import datetime
 from typing import ClassVar
 
 # Re-exported so a duplicate regex doesn't drift out of sync.
-from slack_cli_agent.core.markers import CONTINUE_RE, ELAPSED_LINE, ELAPSED_MODEL_LINE, WATCH_ACTION_LEAD
+from slack_cli_agent.core.markers import (
+    BLOCK_LEAD,
+    CONTINUE_RE,
+    ELAPSED_LINE,
+    ELAPSED_MODEL_LINE,
+    TAG_LINE_END,
+    TAG_LINE_LEAD,
+    TAIL_TAGS,
+    WATCH_ACTION_LEAD,
+    search_tail_tag,
+)
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard, RerunRequest
 
@@ -39,14 +49,15 @@ WATCH_MARK_EMOJI = "mag"
 # Marker lines after the description are captured in `trailing` and kept on
 # strip. Blank lines and `*` bold wrappers may sit between them.
 WATCH_RE = re.compile(
-    r"\n{0,2}(?P<lead>(?<![^\n])[ \t*]+)?\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\]"
+    rf"\n{{0,2}}(?P<lead>{BLOCK_LEAD})?"
+    r"\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\]"
     r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
-    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*(?![ \t*]))*)\s*\Z",
+    rf"(?P<trailing>{TAIL_TAGS})\s*\Z",
     re.DOTALL,
 )
 
 
-_NOWATCH_LINE_RE = re.compile(r"^[ \t]*\[\[NOWATCH\]\][ \t]*$", re.MULTILINE)
+_NOWATCH_LINE_RE = re.compile(rf"^{TAG_LINE_LEAD}\[\[NOWATCH\]\]{TAG_LINE_END}$", re.MULTILINE)
 
 
 def watch_due_at(due: str | None) -> float | None:
@@ -240,12 +251,12 @@ class WatchPromiseGuard(OutputGuard):
         self._offer_continue = offer_continue
 
     def apply(self, body: str, ctx: GuardContext) -> GuardResult:
-        m = WATCH_RE.search(body or "")
+        m = search_tail_tag(WATCH_RE, body or "")
         if m and _NOWATCH_LINE_RE.search(m.group("trailing") or ""):
             # An explicit NOWATCH in the same closing marker block wins: drop
             # the WATCH line, register nothing.
             log.warning("감시 표식과 NOWATCH 가 함께 있어 감시를 등록하지 않는다 : %s", m.group("desc")[:120])
-            stripped = WATCH_RE.sub(lambda w: w.group("trailing") or "", body).rstrip()
+            stripped = (body[: m.start()] + (m.group("trailing") or "")).rstrip()
             return GuardResult(body=stripped, changed=True, detail={"watch_conflict": m.group("desc").strip()})
         if m:
             desc = m.group("desc").strip()
@@ -263,7 +274,7 @@ class WatchPromiseGuard(OutputGuard):
                         ),
                     )
                 log.warning("실행이 필요한 감시가 재작성 뒤에도 남아 그대로 등록한다 : %s", desc)
-            stripped = WATCH_RE.sub(lambda w: w.group("trailing") or "", body).rstrip()
+            stripped = (body[: m.start()] + (m.group("trailing") or "")).rstrip()
             return GuardResult(
                 body=stripped, changed=True, detail={"watch_desc": desc, "watch_due": due},
             )

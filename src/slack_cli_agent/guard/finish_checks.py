@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from slack_cli_agent.core.markers import ASK_TAG
+from slack_cli_agent.core.markers import ASK_TAG, search_tail_tag
 from slack_cli_agent.guard import pending_ledger as _ledger
 from slack_cli_agent.guard import review_rules as rules
 from slack_cli_agent.guard import vocab
@@ -518,7 +518,7 @@ def handed_off(answer: str) -> bool:
     after the turn ends."""
     if _ledger.has_ask(answer):
         return True
-    return bool(WATCH_RE.search(answer or ""))
+    return search_tail_tag(WATCH_RE, answer or "") is not None
 
 
 def left_pending(turn: Turn) -> str | None:

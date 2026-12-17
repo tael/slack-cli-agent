@@ -9,6 +9,17 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+# Shapes shared by every pattern that reads or hands back marker lines, so a bold wrapper or an
+# indent is judged the same way everywhere. A lead is indent plus an optional bold wrapper stuck
+# to the tag: `* [[X]]` is a list bullet, not a wrapped tag. A tail is closing bold plus spaces;
+# the lookahead pins it to the whole run so spaces belong to one quantifier only.
+TAG_LINE_LEAD = r"[ \t]*\**"
+TAG_LINE_END = r"[ \t*]*"
+TAIL_TAG = r"\[\[[^\]]*\]\]"
+TAIL_TAG_LINE = rf"(?:[ \t]*\n)+{TAG_LINE_LEAD}(?=\[\[){TAIL_TAG}[ \t*]*(?![ \t*])"
+TAIL_TAGS = rf"(?:{TAIL_TAG_LINE})*"
+BLOCK_LEAD = r"(?<![^\n])(?=[ \t*])[ \t]*\**(?=\[\[)"
+
 # Trailing marker, not part of the reply body — strip it before follow-up-question detection.
 ELAPSED_LINE = re.compile(r"(?:\n\s*>\s*걸린 시간 : \s*\d+초\s*)+$")
 # Models sometimes echo this line back from earlier turns; strip it too.
@@ -27,7 +38,7 @@ ELAPSED_MODEL_LINE = re.compile(
 ASK_TAG = "[[ASK]]"
 # Only a line that is nothing but the tag counts: matching the tag anywhere, including
 # mid-sentence, ate real words next to it when a reply merely mentioned the convention.
-ASK_RE = re.compile(r"^[ \t]*\[\[ASK\]\][ \t]*(?:\n|$)", re.MULTILINE)
+ASK_RE = re.compile(rf"^{TAG_LINE_LEAD}\[\[ASK\]\]{TAG_LINE_END}(?:\n|$)", re.MULTILINE)
 
 
 def take_ask_tag(text: str) -> tuple[str, bool]:
@@ -46,7 +57,7 @@ NOWATCH_TAG = "[[NOWATCH]]"
 # Only a line that is nothing but the tag counts, same reasoning as ASK_RE:
 # matching mid-sentence would eat real words when a reply merely names the
 # convention.
-NOWATCH_RE = re.compile(r"^[ \t]*\[\[NOWATCH\]\][ \t]*(?:\n|$)", re.MULTILINE)
+NOWATCH_RE = re.compile(rf"^{TAG_LINE_LEAD}\[\[NOWATCH\]\]{TAG_LINE_END}(?:\n|$)", re.MULTILINE)
 
 
 def take_nowatch_tag(text: str) -> tuple[str, bool]:
@@ -64,7 +75,7 @@ def take_nowatch_tag(text: str) -> tuple[str, bool]:
 # The model's own mark that this turn left work behind. Like NOWATCH it is a signal for the
 # pipeline and never part of the visible body, so it is stripped whatever the auto-resume mode.
 CONTINUE_TAG = "[[CONTINUE]]"
-CONTINUE_RE = re.compile(r"^[ \t]*\[\[CONTINUE\]\][ \t]*(?:\n|$)", re.MULTILINE)
+CONTINUE_RE = re.compile(rf"^{TAG_LINE_LEAD}\[\[CONTINUE\]\]{TAG_LINE_END}(?:\n|$)", re.MULTILINE)
 
 
 def take_continue_tag(text: str) -> tuple[str, bool]:
@@ -106,9 +117,10 @@ class Recipient:
 # a plain end-of-string anchor then misses the tag entirely. The trailing group swallows
 # those later control-tag lines so they're handed back untouched for the other regexes.
 RECIPIENT_TAG = re.compile(
-    r"(?<!\s)\s*(?P<lead>(?<![^\n])\*+)?\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\]"
+    r"(?<!\s)(?:\s*\n)?(?:(?P<lead>(?<![^\n])[ \t]*\*+(?=\[\[))|[^\S\n]*)"
+    r"\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\]"
     r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
-    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*(?![ \t*]))*)\s*\Z"
+    rf"(?P<trailing>{TAIL_TAGS})\s*\Z"
 )
 
 
@@ -122,7 +134,7 @@ def take_recipient_tag(text: str) -> tuple[str, Recipient | None]:
     """
     if not text:
         return text, None
-    m = RECIPIENT_TAG.search(text)
+    m = search_tail_tag(RECIPIENT_TAG, text)
     if not m:
         return text, None
     kind_raw, bot_id = m.group(2), m.group(3)
@@ -215,16 +227,16 @@ def missing_recipient_prompt() -> str:
 # of these shapes is left untouched by strip_unknown_tags() -- stripping it
 # twice would be harmless, but logging it as "unknown" would not be.
 _KNOWN_TAG_LINE_RE = re.compile(
-    r"\A[ \t]*\[\[(?:ASK|NOWATCH|CONTINUE|침묵"
+    r"\A" + TAG_LINE_LEAD + r"\[\[(?:ASK|NOWATCH|CONTINUE|침묵"
     r"|WATCH(?:@\d{4}-\d{2}-\d{2})?(?::.*)?"
-    r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\][ \t]*\Z",
+    r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\]" + TAG_LINE_END + r"\Z",
     re.DOTALL,
 )
 
 # Any other double-bracket token alone on its own line: a marker the model invented outside
 # the agreed set must not reach the channel, but silently eating it would hide the mistake
 # just as badly, so it is logged instead.
-_UNKNOWN_TAG_LINE_RE = re.compile(r"\A[ \t]*\[\[[^\[\]\n]{1,80}\]\][ \t]*\Z")
+_UNKNOWN_TAG_LINE_RE = re.compile(r"\A" + TAG_LINE_LEAD + r"\[\[[^\[\]\n]{1,80}\]\]" + TAG_LINE_END + r"\Z")
 
 
 def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
@@ -263,9 +275,9 @@ def strip_unknown_tags(text: str) -> tuple[str, list[str]]:
 # Every marker the engine-to-bot protocol defines, as a whole line. Unlike
 # _KNOWN_TAG_LINE_RE, which exists to *skip* these lines, this one exists to drop them.
 _CONTROL_TAG_LINE_RE = re.compile(
-    r"\A[ \t]*\[\[(?:ASK|NOWATCH|CONTINUE|침묵|WATCH_DONE|WATCH_STILL|WATCH_SUPERSEDED"
+    r"\A" + TAG_LINE_LEAD + r"\[\[(?:ASK|NOWATCH|CONTINUE|침묵|WATCH_DONE|WATCH_STILL|WATCH_SUPERSEDED"
     r"|WATCH(?:@\d{4}-\d{2}-\d{2})?(?::.*)?"
-    r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\][ \t]*\Z",
+    r"|RECIPIENT:(?:OWNER|ASKER|BOT:[A-Z0-9]+))\]\]" + TAG_LINE_END + r"\Z",
     re.DOTALL,
 )
 
@@ -285,6 +297,35 @@ _TRAILING_WATCH_RE = re.compile(
 def _inside_open_fence(prefix: str) -> bool:
     """True when `prefix` leaves a ``` fence open, i.e. what follows is code."""
     return sum(1 for ln in prefix.split("\n") if ln.strip().startswith("```")) % 2 == 1
+
+
+_BULLET_ONLY_PREFIX_RE = re.compile(r"[ \t]*[*+\-][ \t]+\Z")
+
+
+def is_example_tag(text: str, tag_start: int) -> bool:
+    """True when the tag at `tag_start` is shown as content: in a quoted line, alone in
+    a list bullet, or inside a code fence the reply never closed."""
+    prefix = text[text.rfind("\n", 0, tag_start) + 1 : tag_start]
+    if prefix.lstrip().startswith(">") or _BULLET_ONLY_PREFIX_RE.match(prefix):
+        return True
+    return _inside_open_fence(text[:tag_start])
+
+
+def search_tail_tag(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
+    """First match of an end-anchored tag pattern whose tag is not an example.
+
+    A match may begin with blank lines or an indent, so the tag is the first `[[` in it.
+    """
+    pos = 0
+    while pos <= len(text):
+        m = pattern.search(text, pos)
+        if m is None:
+            return None
+        tag_start = text.index("[[", m.start())
+        if not is_example_tag(text, tag_start):
+            return m
+        pos = tag_start + 1
+    return None
 
 
 # The default flow's plan block (prompt FLOW_NOTE, guard/pretool/plan_gate):
@@ -383,6 +424,7 @@ __all__ = [
     "ELAPSED_MODEL_LINE",
     "NOWATCH_RE",
     "NOWATCH_TAG",
+    "RECIPIENT_TAG",
     "RECIPIENT_TAG_ANY",
     "Recipient",
     "RecipientResolution",
@@ -390,6 +432,7 @@ __all__ = [
     "missing_recipient_prompt",
     "pick_recipient_tag",
     "resolve_recipient",
+    "search_tail_tag",
     "split_leaked_tags",
     "strip_control_tags",
     "strip_plan_blocks",

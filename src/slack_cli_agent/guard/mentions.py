@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from slack_cli_agent.core.markers import RECIPIENT_TAG, search_tail_tag
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard
 from slack_cli_agent.slack.message_kind import HUMAN_SUBTYPES
 
@@ -448,11 +449,6 @@ class Recipient:
     bot_id: str = ""
 
 
-RECIPIENT_TAG = re.compile(
-    r"(?<!\s)\s*(?P<lead>(?<![^\n])\*+)?\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\]"
-    r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
-    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*(?![ \t*]))*)\s*\Z"
-)
 
 
 def _mentions(body: str | None, user_id: str) -> bool:
@@ -463,7 +459,7 @@ def leading_recipient_bot(
     body: str, asker_id: str, is_bot: Callable[[str], bool]
 ) -> str:
     """Bot a trailing RECIPIENT tag resolves to, read before guards run."""
-    m = RECIPIENT_TAG.search(body or "")
+    m = search_tail_tag(RECIPIENT_TAG, body or "")
     if not m:
         return ""
     kind, bot_id = m.group(2), m.group(3)
@@ -491,7 +487,7 @@ class RecipientResolver:
         self._is_bot = is_bot
 
     def resolve(self, body: str, asker_id: str = "") -> tuple[str, Recipient | None]:
-        m = RECIPIENT_TAG.search(body or "")
+        m = search_tail_tag(RECIPIENT_TAG, body or "")
         if not m:
             # A bot asker still has to be woken up when the model forgot the
             # tag. Enforced here, at publish time, where the session cannot

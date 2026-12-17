@@ -34,6 +34,7 @@ from typing import Any, ClassVar, Protocol
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.core.markers import TAIL_TAG_LINE
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard
 from slack_cli_agent.prompt.code_terms import replace_code_terms
 from slack_cli_agent.prompt.sections import is_silent
@@ -78,7 +79,7 @@ FIGURATIVE_CHECK_SYSTEM_WORK = (
 
 #: Trailing `[[...]]` markers are cut off before correction and put back
 #: after, so the corrector never sees or mangles them.
-_TAIL_TAG_RE = re.compile(r"(?:(?<![ \t\n])(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)+\s*$")
+_TAIL_TAG_RE = re.compile(rf"(?<![ \t\n])(?:{TAIL_TAG_LINE})+\s*$")
 #: Tokens a correction must keep exactly; an unclosed fence falls back to the
 #: bare ```.
 _KEEP_TOKEN_RE = re.compile(
