@@ -1,4 +1,4 @@
-"""Non-ASCII identifier checker. Rules live in the comment convention section of CLAUDE.md.
+"""Non-ASCII identifier checker. Rules live in the comment convention section of docs/coding-rules.md.
 
 ruff's PLC2401 covers definitions. This also counts uses, and reaches module
 names and file names, which ruff does not read at all.
