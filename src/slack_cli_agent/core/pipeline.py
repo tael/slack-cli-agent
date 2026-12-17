@@ -630,7 +630,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
         _answer_posted.set(False)
-        if (skipped := self._skip_absorbed(ctx)) is not None:
+        if (skipped := self._begin_turn(ctx)) is not None:
             return skipped
         turn = self._prepare(ctx)
         try:

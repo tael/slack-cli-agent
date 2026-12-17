@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -40,29 +41,45 @@ from .pipeline_ports import (
     ChannelListing,
     ChannelLookupPort,
 )
+from .ports import HandleOutcome
 from .turn_decisions import legacy_session_names as legacy_session_names
 
 log = logging.getLogger("slack_cli_agent.core.pipeline")
 
-# One turn composes its prompt twice a second or two apart (the early engine start, then the user prompt); the
-# same turn's thread read is shared between them. A later turn on the same message (auto resume) reads again.
+# The thread read for who is present starts with the turn and is shared by the two composes of its prompt (the early
+# engine start, then the user prompt). A later turn on the same message (auto resume) reads again.
 _PEOPLE_MEMO_SEC = 10.0
+
+_People = tuple[tuple[str, str], ...]
+_PeopleKey = tuple[str, str, str]
 
 
 class _PeopleMemo:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items: dict[tuple[str, str, str], tuple[float, tuple[tuple[str, str], ...]]] = {}
+        self._items: dict[_PeopleKey, tuple[float, Future[_People]]] = {}
 
-    def get(self, key: tuple[str, str, str], now: float) -> tuple[tuple[str, str], ...] | None:
-        with self._lock:
-            hit = self._items.get(key)
-        return hit[1] if hit is not None and now - hit[0] < _PEOPLE_MEMO_SEC else None
-
-    def put(self, key: tuple[str, str, str], now: float, people: tuple[tuple[str, str], ...]) -> None:
+    def future(self, key: _PeopleKey, now: float, read: Callable[[], _People]) -> Future[_People]:
         with self._lock:
             self._items = {k: v for k, v in self._items.items() if now - v[0] < _PEOPLE_MEMO_SEC}
-            self._items[key] = (now, people)
+            if (hit := self._items.get(key)) is not None:
+                return hit[1]
+            future: Future[_People] = Future()
+            self._items[key] = (now, future)
+        threading.Thread(target=self._read, args=(future, read), name="people-read", daemon=True).start()
+        return future
+
+    @staticmethod
+    def _read(future: Future[_People], read: Callable[[], _People]) -> None:
+        try:
+            future.set_result(read())
+        except BaseException as exc:  # noqa: BLE001 - handed to the waiting caller
+            future.set_exception(exc)
+
+    def forget(self, key: _PeopleKey, future: Future[_People]) -> None:
+        with self._lock:
+            if (hit := self._items.get(key)) is not None and hit[1] is future:
+                del self._items[key]
 
 
 class EngineEnvMixin:
@@ -90,6 +107,8 @@ class EngineEnvMixin:
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
 
         def _advisor_model(self) -> str: ...
+
+        def _skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None: ...
 
     def _engine_env(
         self,
@@ -220,19 +239,32 @@ class EngineEnvMixin:
             return ""
         return "" if name == self._owner_user_id else name
 
-    def _present_people(self, ctx: RequestContext) -> tuple[tuple[str, str], ...]:
+    def _begin_turn(self, ctx: RequestContext) -> HandleOutcome | None:
+        """The done outcome of a request an earlier reply absorbed; otherwise starts the lookups the turn will need."""
+        if (skipped := self._skip_absorbed(ctx)) is None:
+            self._prefetch_people(ctx)
+        return skipped
+
+    def _prefetch_people(self, ctx: RequestContext) -> None:
+        """Starts the thread read the prompt will ask for, so its Slack call runs beside the turn's own setup."""
+        if self._participants is not None:
+            self._people_future(ctx)
+
+    def _people_future(self, ctx: RequestContext) -> tuple[_PeopleMemo, _PeopleKey, Future[_People]]:
+        participants = self._participants
+        assert participants is not None
+        memo: _PeopleMemo = self.__dict__.setdefault("_people_memo", _PeopleMemo())
+        key = (ctx.channel, ctx.thread_ts, ctx.ts)
+        return memo, key, memo.future(key, self._monotonic(), lambda: participants(ctx.channel, ctx.thread_ts))
+
+    def _present_people(self, ctx: RequestContext) -> _People:
         # A lookup failure just omits this from the prompt; it must not block the reply.
         if self._participants is None:
             return ()
-        memo: _PeopleMemo = self.__dict__.setdefault("_people_memo", _PeopleMemo())
-        key = (ctx.channel, ctx.thread_ts, ctx.ts)
-        now = self._monotonic()
-        if (cached := memo.get(key, now)) is not None:
-            return cached
+        memo, key, future = self._people_future(ctx)
         try:
-            people = self._participants(ctx.channel, ctx.thread_ts)
-            memo.put(key, now, people)
-            return people
+            return future.result()
         except Exception as exc:  # noqa: BLE001 — a lookup failure must not block the reply, just omit this from the prompt
+            memo.forget(key, future)
             log.warning("함께 있는 사람을 세지 못했다 : %s", exc)
             return ()

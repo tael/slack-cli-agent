@@ -58,3 +58,50 @@ def test_a_failed_lookup_is_not_remembered(tmp_path: Any) -> None:
     ctx = make_ctx()
     assert pipeline._present_people(ctx) == ()
     assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+
+
+class TestPrefetchAtTurnStart:
+    def test_the_prefetch_returns_before_the_slack_read_ends_and_the_compose_joins_it(self, tmp_path: Any) -> None:
+        import threading
+
+        gate = threading.Event()
+        calls: list[str] = []
+
+        def participants(channel: str, thread_ts: str) -> tuple[tuple[str, str], ...]:
+            calls.append(threading.current_thread().name)
+            gate.wait(5.0)
+            return (("갑", "<@U1>"),)
+
+        pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
+        ctx = make_ctx()
+        pipeline._prefetch_people(ctx)
+        threading.Timer(0.2, gate.set).start()
+        assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+        assert len(calls) == 1
+        assert calls[0] != threading.main_thread().name
+
+    def test_a_failed_prefetch_is_read_again_by_the_compose(self, tmp_path: Any) -> None:
+        attempts: list[int] = []
+
+        def participants(channel: str, thread_ts: str) -> tuple[tuple[str, str], ...]:
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise RuntimeError("slack down")
+            return (("갑", "<@U1>"),)
+
+        pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
+        ctx = make_ctx()
+        pipeline._prefetch_people(ctx)
+        assert pipeline._present_people(ctx) == ()
+        assert pipeline._present_people(ctx) == (("갑", "<@U1>"),)
+
+    def test_a_turn_reads_the_thread_once_from_start_to_prompt(self, tmp_path: Any) -> None:
+        calls: list[str] = []
+
+        def participants(channel: str, thread_ts: str) -> tuple[tuple[str, str], ...]:
+            calls.append(thread_ts)
+            return (("갑", "<@U1>"),)
+
+        pipeline, _ = build_pipeline(responses=[ok_response()], participants=participants, tmp_path=tmp_path)
+        pipeline.handle(make_ctx())
+        assert len(calls) == 1
