@@ -438,6 +438,21 @@ class TestPipeline:
         assert len(queued_contexts(database)) == 1
         assert [r["decision"] for r in rows(audit)] == ["queued"]
 
+    def test_a_watch_registered_by_the_same_turn_wins_over_the_continue_tag(self, tmp_path, database) -> None:
+        pipeline, _, audit = pipeline_with("on", [ok_response("절반 끝\n[[CONTINUE]]")], tmp_path, database)
+        plan = pipeline._auto_resume.plan(
+            SimpleNamespace(
+                ctx=owner_ctx(), start=pipeline._now() - 5, response=ok_response("x"),
+                decision=SimpleNamespace(session_id="s"),
+                request=SimpleNamespace(interactive_session=False), auto_resume_audit={},
+                principal=Principal(user_id="UOWNER", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False),
+            ),
+            TAG, closing=False,
+        )
+        plan.commit(posted=True, watching=True)
+        assert queued_contexts(database) == []
+        assert [(r["decision"], r["skip_reason"]) for r in rows(audit)] == [("skipped", "watching")]
+
     def test_off_strips_the_tag_and_changes_nothing_else(self, tmp_path, database) -> None:
         plain, plain_deps, _ = pipeline_with("none", [ok_response("절반 끝")], tmp_path, database)
         plain.handle(owner_ctx())

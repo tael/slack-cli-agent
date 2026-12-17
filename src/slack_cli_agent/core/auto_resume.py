@@ -10,7 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -203,6 +203,9 @@ class AutoResume:
             try:
                 if verdict is None:
                     verdict_now = self._shadow_verdict(turn, signal, closing, watching)
+                elif watching and not verdict.skip_reason:
+                    # The watch follows the work up; a resume turn would end on the done mark and hide it.
+                    verdict_now = replace(verdict, skip_reason="watching")
                 else:
                     verdict_now = verdict
                 if verdict_now is not None and posted:
