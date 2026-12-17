@@ -317,3 +317,46 @@ def test_retry_without_a_session_id_starts_a_new_session_each_attempt(tmp_path) 
     assert response.ok
     assert [flag for flag, _ in t.flags] == ["--session-id", "--session-id"]
     assert t.flags[0][1] != t.flags[1][1]
+
+
+def _concurrent_env_setup(tmp_path: Path):
+    """Real policy and runner; the shared file is rewritten between `use` and the spawn."""
+    tokens = tmp_path / "tokens"
+    tokens.mkdir()
+    for name in ("company", "personal"):
+        (tokens / name).write_text(f"tok-{name}\n")
+    profile = codex_profile(tmp_path)
+    primary = named(_LimitEngine, "claude")(profile, SETTINGS)
+    account_file = tmp_path / "account"
+    account_file.write_text("company\n")
+    spawned: list[str] = []
+
+    def run(cmd, cwd, timeout, env=None):
+        spawned.append((env or {}).get("CLAUDE_CODE_OAUTH_TOKEN", ""))
+        return FakeCompleted(stdout="답", returncode=0)
+
+    source = {
+        "PATH": "/usr/bin", "HOME": str(tmp_path), "CLAUDE_ACCOUNT_FILE": str(account_file),
+        "CLAUDE_TOKEN_DIRS": str(tokens),
+    }
+    runner = EngineRunner(
+        SETTINGS, subprocess_runner=run,
+        environment_policy=ClaudeEnvironmentPolicy(profile_name="examplebot", home_dir=None),
+        source_env=source,
+    )
+    rotation = ClaudeAccountRotation(
+        ("company", "personal"), account_file, tmp_path / "acct_state.json")
+    return primary, _RotatingRunner(runner, primary, rotation), rotation, account_file, spawned
+
+
+def test_turn_runs_on_its_own_account_when_another_turn_rewrites_the_shared_file(tmp_path) -> None:
+    primary, rotating, rotation, account_file, spawned = _concurrent_env_setup(tmp_path)
+    real_use = rotation.use
+
+    def use_then_other_turn_switches(name: str) -> None:
+        real_use(name)
+        account_file.write_text("personal\n")
+
+    rotation.use = use_then_other_turn_switches  # type: ignore[method-assign]
+    rotating.run(primary, _request())
+    assert spawned == ["tok-company"]

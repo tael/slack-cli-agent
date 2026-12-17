@@ -311,6 +311,11 @@ class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
 #: file means "use the keychain login" instead of the launcher token.
 STRICT_ACCOUNT_ENV = "SCA_CLAUDE_ACCOUNT_STRICT"
 
+#: Set on a turn's engine_env by account rotation to the account this very
+#: call runs on. It wins over CLAUDE_ACCOUNT_FILE, which is shared by every
+#: concurrent turn and may name another account by the time the process starts.
+ACCOUNT_PIN_ENV = "SCA_CLAUDE_ACCOUNT_PIN"
+
 
 def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str | None] | None:
     """Re-read the Claude subscription token named by CLAUDE_ACCOUNT_FILE, per turn.
@@ -327,12 +332,16 @@ def _account_file_token(source_env: Mapping[str, str]) -> tuple[str, str | None]
     strict = bool(source_env.get(STRICT_ACCOUNT_ENV))
     account_file = source_env.get("CLAUDE_ACCOUNT_FILE")
     token_dirs = source_env.get("CLAUDE_TOKEN_DIRS")
-    if not account_file or not token_dirs:
+    pinned = (source_env.get(ACCOUNT_PIN_ENV) or "").strip()
+    if not token_dirs or not (pinned or account_file):
         return None
-    try:
-        name = Path(account_file).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
+    if pinned:
+        name = pinned
+    else:
+        try:
+            name = Path(str(account_file)).read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
     if not name or "/" in name or name.startswith("."):
         return None
     for d in token_dirs.split(":"):

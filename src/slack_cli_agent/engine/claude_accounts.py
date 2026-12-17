@@ -20,7 +20,7 @@ from typing import Any
 from ..config.profile import Profile
 from ..storage.atomic_file import write_text_atomic
 from .base import Engine, EngineRequest, EngineResponse
-from .environment import STRICT_ACCOUNT_ENV
+from .environment import ACCOUNT_PIN_ENV, STRICT_ACCOUNT_ENV
 from .runner import EngineRunner
 from .transcript import ClaudeTranscriptReader
 
@@ -134,15 +134,18 @@ class _RotatingRunner(EngineRunner):
             self._inner.warm_up(engine, request, timeout_sec)
             return
         rotation = self._rotation
-        if rotation.candidates()[0] != rotation.current():
+        current = rotation.current()
+        if rotation.candidates()[0] != current:
             return
-        self._inner.warm_up(engine, self._strict(request), timeout_sec)
+        self._inner.warm_up(engine, self._strict(request, current), timeout_sec)
 
     @staticmethod
-    def _strict(request: EngineRequest) -> EngineRequest:
-        return dataclasses.replace(
-            request, engine_env={**request.engine_env, STRICT_ACCOUNT_ENV: "1"},
-        )
+    def _strict(request: EngineRequest, account: str | None = None) -> EngineRequest:
+        """`request` with strict account env; `account` pins this call, whatever the shared file says."""
+        env = {**request.engine_env, STRICT_ACCOUNT_ENV: "1"}
+        if account:
+            env[ACCOUNT_PIN_ENV] = account
+        return dataclasses.replace(request, engine_env=env)
 
     def _retry_request(self, engine: Engine, request: EngineRequest) -> EngineRequest:
         """The request for the next account: a session the limited attempt already opened is resumed.
@@ -163,13 +166,14 @@ class _RotatingRunner(EngineRunner):
             timeout_sec: float | None = None) -> EngineResponse:
         if engine is not self._primary:
             return self._inner.run(engine, request, timeout_sec)
-        strict = self._strict(request)
         rotation = self._rotation
         names = rotation.candidates()
+        strict = self._strict(request)
         for index, name in enumerate(names):
             if index:
                 strict = self._retry_request(engine, strict)
             rotation.use(name)
+            strict = self._strict(strict, name)
             response = self._inner.run(engine, strict, timeout_sec)
             if engine.detect_usage_limit(response) is None:
                 return response
