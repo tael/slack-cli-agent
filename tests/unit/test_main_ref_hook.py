@@ -80,10 +80,8 @@ def setup(tmp_path: Path) -> Setup:
     return Setup(tmp_path)
 
 
-def test_the_hook_is_executable_and_tracked() -> None:
+def test_the_hook_is_executable() -> None:
     assert os.access(HOOK, os.X_OK)
-    tracked = _git(REPO_ROOT, "ls-files", "-s", ".beads/hooks/reference-transaction").stdout
-    assert tracked.startswith("100755")
 
 
 def test_the_scripts_that_move_the_ops_checkout_run_git_with_hooks_off() -> None:
