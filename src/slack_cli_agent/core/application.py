@@ -231,10 +231,11 @@ from ..welcome.store import WelcomeStore
 from .access import RequestAccess
 from .auto_resume import build_auto_resume
 from .context import RequestContext
-from .errors import AgentError
 from .fast_ack_wiring import ack_claims_for, fast_ack_for
 from .ingress import IngressService
 from .lifecycle import InflightCounter, InflightRegistry
+from .maintenance_runners import MaintenanceRunners
+from .owner_notifications import OwnerNotifications
 from .periodic import PeriodicRunner
 from .pipeline import RequestPipeline
 from .services import ServiceGroup
@@ -270,7 +271,7 @@ SOCKET_LOGGERS: tuple[str, ...] = ("slack_sdk.socket_mode", "slack_bolt")
 USAGE_CHECK_FIRST_DELAY_SEC = 60.0
 
 
-class Application(TurnTranscriptQueries):
+class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications):
     """Builds and wires every component that makes up one bot."""
 
     def __init__(
@@ -1141,32 +1142,6 @@ class Application(TurnTranscriptQueries):
     def learning_batch_runner(self) -> PeriodicRunner:
         return self._learning.runner()
 
-    def stale_reclaim_runner(self, worker: Worker) -> PeriodicRunner:
-        """Requeues jobs whose worker stopped sending heartbeats.
-
-        The startup reclaim only covers the process that just restarted. With
-        more than one worker, a crashed worker's RUNNING jobs would sit there
-        until the next restart of that same worker, which may never come.
-        Marker updates go through Worker.reclaim so a periodic
-        sweep leaves the same reaction state a startup sweep does.
-        """
-        return PeriodicRunner(
-            worker.reclaim,
-            self._settings.stale_reclaim_interval_sec,
-            name="stale_reclaim",
-        )
-
-    def job_purge_runner(self) -> PeriodicRunner:
-        """Completed/failed job rows also serve as a dedup record, so
-        retention must outlast the catch-up window — otherwise an
-        already-answered message could get reclaimed as unanswered.
-        """
-        return PeriodicRunner(self._purge_finished_jobs, self._settings.job_purge_interval_sec, name="job_purge")
-
-    def _purge_finished_jobs(self) -> None:
-        removed = self.queue().purge_finished(time.time() - self._settings.job_retention_sec)
-        self._job_purge_log.record(removed)
-
     @property
     def _claim_owner(self) -> str:
         """Only for diagnosis -- the claim itself is decided by the row, not
@@ -1178,54 +1153,6 @@ class Application(TurnTranscriptQueries):
             return AdminClaims(self._database)
 
         return self._once("_admin_claims", build)
-
-    def admin_claim_purge_runner(self) -> PeriodicRunner:
-        """Closed claims are a dedup record, so they outlive the catch-up
-        window the same way job rows do."""
-        return PeriodicRunner(
-            self._purge_admin_claims,
-            self._settings.admin_claim_purge_interval_sec,
-            name="admin_claim_purge",
-        )
-
-    def _purge_admin_claims(self) -> None:
-        now = time.time()
-        removed = self.admin_claims().purge(
-            now - self._settings.admin_claim_retention_sec,
-            failures_before=now - self._settings.admin_claim_failure_retention_sec,
-        )
-        self._admin_claim_purge_log.record(removed)
-
-    def admin_claim_reclaim_runner(self) -> PeriodicRunner:
-        """A claim left RUNNING by a process that died blocks its message
-        forever: no mark was posted, so catch-up keeps finding it, and the
-        claim stops anyone from running it."""
-        return PeriodicRunner(
-            self._reclaim_stale_admin_claims,
-            self._settings.admin_claim_purge_interval_sec,
-            name="admin_claim_reclaim",
-        )
-
-    def _reclaim_stale_admin_claims(self) -> None:
-        stale = self.admin_claims().reclaim_stale(time.time() - self._settings.admin_claim_stale_sec)
-        for claim in stale:
-            log.warning("관리 명령이 처리 도중 끊겼다 : %s:%s : %s", claim.channel, claim.ts, claim.owner)
-            self.reactions().mark_failed(claim.channel, claim.ts)
-
-    def epoch_purge_runner(self) -> PeriodicRunner:
-        """Closed connection epochs are only a record of a gap already caught
-        up, but without a purge_done caller the table only grows.
-        """
-        return PeriodicRunner(
-            self._purge_done_epochs,
-            self._settings.epoch_purge_interval_sec,
-            name="epoch_purge",
-        )
-
-    def _purge_done_epochs(self) -> None:
-        removed = self.connection_epochs().purge_done(time.time() - self._settings.epoch_retention_sec)
-        self._epoch_purge_log.record(removed)
-
     def watch_jobs(self) -> WatchJobQueue:
         return self._watch.jobs()
 
@@ -1272,78 +1199,6 @@ class Application(TurnTranscriptQueries):
             self._settings.guard_deny_notify_interval_sec,
             name="guard_deny_notify",
         )
-
-    def _post_admin_threaded(self, thread_ts: str, text: str) -> str | None:
-        """Admin channel first (threaded when thread_ts is set), then the
-        owner DM, which has no thread to return."""
-        channel = self._profile.troubleshoot_channel
-        if channel:
-            try:
-                # The publisher reports a failed post as None rather than raising.
-                ts = self.publisher().post(channel, thread_ts, text, False)
-                if ts:
-                    return ts
-            except Exception as exc:  # noqa: BLE001 — any Slack/network failure falls back to the owner DM
-                log.warning("관리채널 스레드 알림 발송 실패, 소유자 DM 으로 보낸다 : %s", exc)
-        self._post_owner_dm(text)
-        return None
-
-    def owner_dm_channel(self) -> str:
-        """Resolves the owner's DM channel, opening it if the profile doesn't
-        name one. Posting to an empty channel id fails with channel_not_found,
-        and the pending-report retry then repeats that failure on every tick."""
-        if self._profile.owner_dm:
-            return self._profile.owner_dm
-        if self._owner_dm_channel:
-            return self._owner_dm_channel
-        if not self._profile.owner_user_id:
-            return ""
-        with self._build_lock:
-            if not self._owner_dm_channel:
-                response = self._client.conversations_open(users=self._profile.owner_user_id)
-                channel = ((response or {}).get("channel") or {}).get("id") or ""
-                self._owner_dm_channel = str(channel)
-            return self._owner_dm_channel
-
-    def _post_owner_dm(self, text: str) -> None:
-        channel = self.owner_dm_channel()
-        if not channel:
-            raise AgentError("소유자 DM 방을 찾지 못했다")
-        self.publisher().post(channel, "", text, False)
-
-    def _post_admin_or_owner(self, text: str) -> None:
-        """Posts to the admin channel (troubleshoot_channel), falling back to
-        the owner DM when it is unset or the post fails. Raises only when
-        both fail.
-        """
-        channel = self._profile.troubleshoot_channel
-        if channel:
-            try:
-                self.publisher().post(channel, "", text, False)
-                return
-            except Exception as exc:  # noqa: BLE001 — any Slack/network failure falls back to the owner DM
-                log.warning("admin 채널 알림 발송 실패, 소유자 DM 으로 보낸다 : %s", exc)
-        self._post_owner_dm(text)
-
-    def _notify_owner(self, text: str) -> bool:
-        """Notifies the owner — via the admin channel first, then the owner
-        DM; returns whether it actually landed.
-
-        On failure, saves the report to disk instead of just logging —
-        this matters most exactly when reporting a restart, since the
-        socket tends to be unstable at that moment. Returns False on the
-        fallback so callers can't mistake a queued report for a delivered one.
-        """
-        try:
-            self._post_admin_or_owner(text)
-        except Exception as exc:  # noqa: BLE001 — failures range from Slack SDK errors to network errors; any of them should fall through to saving the report
-            log.warning("소유자 알림 발송 실패, 보고를 남긴다 : %s", exc)
-            self.pending_report().save(text)
-            return False
-        return True
-
-    def _notify_admin(self, text: str) -> bool:
-        return self._notify_owner(text)
 
     def _watch_run_check(self, job: WatchJob, outcome: WatchOutcome) -> EngineResponse:
         return self._watch.run_check(job, outcome)
