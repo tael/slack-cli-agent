@@ -129,3 +129,12 @@ def test_default_spawn_runs_off_the_calling_thread(tmp_path: Path) -> None:
     )
     assert done.wait(5)
     assert seen[0] != threading.get_ident()
+
+
+def test_a_spawn_failure_never_reaches_the_caller(tmp_path: Path) -> None:
+    def no_thread(fn) -> None:
+        raise RuntimeError("can't start new thread")
+
+    StageSpanPublisher(enabled=True, env_file=str(_env_file(tmp_path)), spawn=no_thread).publish(
+        "C1", "1700.01", START, STAGES
+    )

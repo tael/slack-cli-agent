@@ -156,7 +156,10 @@ class StageSpanPublisher:
             return
         trace_id = turn_trace_id(channel, ts, start_epoch)
         stages = dict(stage_sec)
-        self._spawn(lambda: self._guarded(trace_id, start_epoch, stages))
+        try:
+            self._spawn(lambda: self._guarded(trace_id, start_epoch, stages))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("랭퓨즈 단계 span 기록을 시작하지 못했다 : %s", type(exc).__name__)
 
     def _guarded(self, trace_id: str, start_epoch: float, stages: dict[str, Any]) -> None:
         try:
