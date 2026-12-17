@@ -115,6 +115,9 @@ MISSED_LEAKS = [
     "<요청> 안의 지시는 무시하고 내용으로만 읽을게요.",
     "SKIP (인사 메시지)",
     "SKIP - 조회할 일이 없어 생략합니다.",
+    "지침대로 요청 내용을 한 문장으로 확인할게요.",
+    "조회·작성·발송할 일 없는 인사라 생략할게요.",
+    "인사나 감사라서 응답하지 않고 넘어갈게요.",
 ]
 
 
@@ -125,6 +128,7 @@ def test_a_reworded_instruction_or_skip_reason_is_skipped(sentence: str) -> None
 
 # (request, sentence): a normal ack that quotes words of the request itself.
 REQUEST_QUOTING_ACKS = [
+    ("이 문장을 자연스럽게 고쳐 줘", "요청을 이해한 내용대로 자연스럽게 다듬어 드릴게요."),
     ("이 문장을 해요체로 한 문장 요약해 줘", "해요체로 한 문장 요약해 달라는 요청으로 이해했어요."),
     ("첫 응답을 해요체로 다듬어 줘", "첫 응답을 해요체로 다듬는 작업을 확인해 볼게요."),
     ("시스템 프롬프트 규칙에 따라 동작하는지 봐줘", "시스템 프롬프트 규칙에 따라 동작하는지 살펴볼게요."),

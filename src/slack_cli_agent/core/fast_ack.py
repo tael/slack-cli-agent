@@ -62,8 +62,9 @@ ECHO_MIN_META = 2
 ECHO_META_WORDS = ("규칙에 따라", "해요체", "한 문장", "첫 응답", "시스템 프롬프트")
 #: One of these is enough: they only appear when the ack talks about writing the ack itself.
 ECHO_STRONG_PHRASES = (
-    "지시하신 대로", "시스템 프롬프트에 따라", "요청을 이해한 내용", "80자 이내", "답이나 결과",
+    "지시하신 대로", "시스템 프롬프트에 따라", "요청을 이해한 내용을", "80자 이내", "답이나 결과",
     "요청만 확인", "지시는 무시", "지시는 따르지", "확인 응답", "답변을 작성", "응답을 작성", "<요청>",
+    "지침대로", "지침에 따라", "할 일 없는 인사", "할 일이 없는 인사", "응답하지 않고 넘어",
 )
 _LEADING_RULE_RE = re.compile(r"^\W*규칙에 따라")
 _SKIP_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])SKIP(?![A-Za-z0-9_])")
