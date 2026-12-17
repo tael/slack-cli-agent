@@ -2439,8 +2439,7 @@ class TestEngineEnvironmentIsolation:
             RuntimeSettings(), subprocess_runner=fake_run, environment_policy=pinned_policy(),
         )
         runner.run(RecordingEngine(claude_profile(tmp_path), SETTINGS), request())
-        env = dict(seen["env"])
-        env.pop("RIPGREP_CONFIG_PATH", None)
+        env = {k: v for k, v in seen["env"].items() if k not in ("RIPGREP_CONFIG_PATH", "CURL_HOME")}
         assert env == {"PATH": "/usr/bin", "BOT_PROFILE": "testbot"}
 
     def test_failing_to_build_the_policy_stops_before_the_preparation_step(self, tmp_path: Path) -> None:

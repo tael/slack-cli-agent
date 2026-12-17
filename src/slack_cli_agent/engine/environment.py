@@ -48,6 +48,10 @@ CLAUDE_SYNC_TASKS_ENV: Mapping[str, str] = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASK
 #: credential; build() exports it on every engine unless already set.
 RIPGREP_CONFIG_FILE = Path(__file__).resolve().parent.parent / "guard" / "ripgreprc"
 
+#: curl reads $CURL_HOME/.curlrc. The bundled one caps connect and stalled
+#: transfers at 10 seconds; an explicit --max-time on the command line still wins.
+CURL_HOME_DIR = Path(__file__).resolve().parent / "curl"
+
 #: Seconds left at the end of a turn for writing the answer. Must equal
 #: guard/pretool/turn_budget.DEFAULT_WRAPUP_SEC; a test pins the two together.
 TURN_WRAPUP_SEC = 60
@@ -235,6 +239,8 @@ class EngineEnvironmentPolicy(ABC):
             env[self.HOME_ENV_VAR] = str(self.home_dir)
         if RIPGREP_CONFIG_FILE.is_file():
             env.setdefault("RIPGREP_CONFIG_PATH", str(RIPGREP_CONFIG_FILE))
+        if (CURL_HOME_DIR / ".curlrc").is_file():
+            env.setdefault("CURL_HOME", str(CURL_HOME_DIR))
         return env
 
     @abstractmethod
