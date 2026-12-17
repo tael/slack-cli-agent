@@ -777,6 +777,16 @@ class TestCanContinueSharesTheSkipJudgement:
         assert not resume.can_continue(t.principal, t.ctx)
         assert resume._skip_reason(t, 0.0, asked=False, closing=False) == reason
 
+    def test_a_full_daily_cap_or_a_busy_thread_withdraws_the_offer(
+        self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock,
+    ) -> None:
+        t = turn()
+        assert make(audit, jobs, clock, daily_cap=0).can_continue(t.principal, t.ctx) is False
+        assert make(audit, jobs, clock, budget_sec=-1).can_continue(t.principal, t.ctx) is False
+        other_ts = "1700000000.000001"
+        jobs.enqueue(RequestContext(channel="C1", user="UOWN", ts=other_ts, thread_ts=t.ctx.thread_ts, text="x"))
+        assert make(audit, jobs, clock).can_continue(t.principal, t.ctx) is False
+
     def test_a_fresh_owner_turn_is_offered_continue(self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock) -> None:
         t = turn()
         assert make(audit, jobs, clock).can_continue(t.principal, t.ctx)

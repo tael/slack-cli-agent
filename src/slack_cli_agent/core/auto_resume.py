@@ -390,7 +390,12 @@ class AutoResume:
             log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
 
     def can_continue(self, principal: Any, ctx: RequestContext) -> bool:
-        return not continuation_block(principal, ctx, self._limits.max_continuations)
+        """Whether a [[CONTINUE]] on this turn would be queued, judged before its answer is known."""
+        if self._mode == MODE_OFF or continuation_block(principal, ctx, self._limits.max_continuations):
+            return False
+        origin_start = ((ctx.extra or {}).get(AUTO_RESUME_KEY) or {}).get("origin_start")
+        since = max(self._now() - float(origin_start), 0.0) if origin_start else 0.0
+        return not self._capacity_block(ctx, since)
 
     def _notice(self, verdict: _Verdict, *, direct: bool = False) -> str:
         cap = self._limits.max_continuations
@@ -432,6 +437,9 @@ class AutoResume:
             return "ask"
         if closing:
             return "closing"
+        return self._capacity_block(ctx, since)
+
+    def _capacity_block(self, ctx: RequestContext, since: float) -> str:
         if since > self._limits.budget_sec:
             return "budget_exhausted"
         if self._queued_today() >= self._limits.daily_cap:
