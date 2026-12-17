@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import ClassVar
 
 # Re-exported so a duplicate regex doesn't drift out of sync.
-from slack_cli_agent.core.markers import ELAPSED_LINE, ELAPSED_MODEL_LINE
+from slack_cli_agent.core.markers import ELAPSED_LINE, ELAPSED_MODEL_LINE, WATCH_ACTION_LEAD
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.base import GuardContext, GuardResult, OutputGuard, RerunRequest
 
@@ -201,7 +201,7 @@ WATCH_NEEDS_ACTION_RE = re.compile(
 
 def watch_needs_action_prompt(body: str, desc: str) -> str:
     return (
-        "방금 낸 답의 [[WATCH: ...]] 에 실행해야 확인되는 항목이 있다.\n"
+        f"{WATCH_ACTION_LEAD}\n"
         f"감시 문장 : {desc}\n\n"
         "감시 확인 턴은 읽기 전용이라 ps, 테스트 요청 보내기, 명령 실행을 하지 못한다. "
         "그대로 등록하면 확인 턴은 그 항목을 미완료로 남기고 사람에게 넘긴다.\n\n"

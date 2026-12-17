@@ -60,6 +60,43 @@ class TestSleepPollGuard:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash("sleep 2 && ls"))
         assert result is None
 
+    @pytest.mark.parametrize("command", [
+        "sleep 300; cat out.txt",
+        "cd ~/x && sleep 60; gh pr checks 402 | tail",
+        "sleep 30",
+        "sleep 2m && ls",
+        "git push && sleep 45 && gh pr view",
+        "timeout 330 sleep 120",
+        "python3 -c 'import time; time.sleep(60)'",
+    ])
+    def test_long_single_sleep_is_denied_with_watch_syntax(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is not None
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "[[WATCH:" in reason and "run_in_background" in reason
+
+    @pytest.mark.parametrize("command", [
+        "sleep 1 && ls",
+        "sleep 29; ls",
+        "sleep 0.5",
+        "sleep 10; sleep 10",
+        "git commit -m 'drop sleep 300 waits'",
+        "echo 'sleep 300'",
+        "grep -rn 'sleep 120' src",
+        "cat > w.sh <<'EOF'\nsleep 300\nEOF",
+        "nohup sh -c 'sleep 300; make' > o 2>&1 &",
+        "python3 -c 'import time; time.sleep(5)'",
+        "ls sleep300.txt",
+    ])
+    def test_short_or_inert_sleep_passes(self, command: str) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))
+        assert result is None
+
+    def test_long_sleep_in_background_passes(self) -> None:
+        result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT,
+                             self._bash("sleep 300; make", run_in_background=True))
+        assert result is None
+
     def test_non_bash_passes(self) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT,
                              {"tool_name": "Read", "tool_input": {"file_path": "/x"}})

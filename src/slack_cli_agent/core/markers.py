@@ -398,3 +398,10 @@ __all__ = [
     "take_nowatch_tag",
     "take_recipient_tag",
 ]
+
+
+# First lines of the prompts the bot itself sends to rewrite a reply of the same request.
+# The transcript records them as user rows, so readers tell them from a new request by lead.
+LATE_ADDENDUM_LEAD = "방금 답을 만들었고 아직 슬랙에 올리지 않았다."
+WATCH_ACTION_LEAD = "방금 낸 답의 [[WATCH: ...]] 에 실행해야 확인되는 항목이 있다."
+REWRITE_PROMPT_LEADS = (LATE_ADDENDUM_LEAD, WATCH_ACTION_LEAD)
