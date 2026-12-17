@@ -54,7 +54,7 @@ else
   echo >&2 "prepush-tests: $base 가 없어 충돌 검사를 건너뛴다"
 fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prepush-tests.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp" "$tmp.latest.log"' EXIT
 git -C "$repo" archive "$rev" | tar -x -C "$tmp"
 
 echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-parse --short "$rev")"
@@ -75,7 +75,9 @@ else
   # timing-dependent tests under the load the CI runner comment warns about.
   cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
   workers=${SCA_PYTEST_WORKERS:-$(( cpus / 2 > 2 ? cpus / 2 : 2 ))}
-  latest_log="$tmp/latest.log"
+  # Outside the export: the policy scan reads every file of that tree, and a log
+  # of this run holds local paths.
+  latest_log="$tmp.latest.log"
   (
     # pytest's pythonpath puts the export's src ahead of the editable install.
     export UV_PROJECT_ENVIRONMENT="$latest_venv"
