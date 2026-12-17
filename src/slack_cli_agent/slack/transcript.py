@@ -374,7 +374,8 @@ class TranscriptBuilder:
         )
 
 
-_RECENT_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recent-roots")
+RECENT_POOL_THREAD_PREFIX = "recent-roots"
+_RECENT_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix=RECENT_POOL_THREAD_PREFIX)
 
 
 def recent_for_turn_later(

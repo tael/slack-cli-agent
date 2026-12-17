@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import select
 import socket
 import time
 from pathlib import Path
@@ -76,17 +75,17 @@ class WakeListener:
             time.sleep(timeout)
             return False
         try:
-            ready, _, _ = select.select([sock], [], [], timeout)
+            sock.settimeout(timeout)
+            sock.recv(64)
+        except (TimeoutError, BlockingIOError):
+            return False
         except (OSError, ValueError):
             time.sleep(timeout)
             return False
-        if not ready:
-            return False
+        sock.setblocking(False)
         while True:
             try:
                 sock.recv(64)
-            except BlockingIOError:
-                return True
             except OSError:
                 return True
 

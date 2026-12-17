@@ -22,6 +22,7 @@ from typing import Any, ClassVar, TextIO
 from ..config.channel import ChannelRegistry
 from ..config.profile import Profile
 from ..core.timezones import KST
+from ..slack.transcript import RECENT_POOL_THREAD_PREFIX
 from .workspace import SIM_TEAM_ID, SimEvent, SimWorkspace, visible_text
 
 log = logging.getLogger(__name__)
@@ -154,6 +155,10 @@ def resolve_channel(registry: ChannelRegistry, workspace: SimWorkspace, given: s
     return found
 
 
+# Pool workers stay alive between jobs, so waiting for them to finish never ends.
+IDLE_POOL_THREAD_PREFIXES = (RECENT_POOL_THREAD_PREFIX,)
+
+
 class SimRunner:
     def __init__(
         self,
@@ -238,7 +243,10 @@ class SimRunner:
         deadline = time.monotonic() + self._wait_timeout_sec
         while time.monotonic() < deadline:
             ran = worker.run_once()
-            pending = [t for t in threading.enumerate() if t not in baseline and t.is_alive()]
+            pending = [
+                t for t in threading.enumerate()
+                if t not in baseline and t.is_alive() and not t.name.startswith(IDLE_POOL_THREAD_PREFIXES)
+            ]
             if not ran and not pending:
                 return False
             for thread in pending:
