@@ -23,7 +23,7 @@ from ..jobs.ports import DailyCapReachedError, LeaseLostError
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import ABSORBED_FIELD, AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
-from .markers import take_ask_tag, take_continue_tag
+from .markers import is_closing_reply, take_ask_tag, take_continue_tag
 from .timeout_answer import FirstAttempt, timeout_answer
 
 log = logging.getLogger(__name__)
@@ -438,13 +438,13 @@ class AutoResume:
         except Exception:
             log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
 
-    def can_continue(self, principal: Any, ctx: RequestContext) -> bool:
-        """Whether a [[CONTINUE]] on this turn would be queued, judged before its answer is known."""
-        if self._mode == MODE_OFF or continuation_block(principal, ctx, self._limits.max_continuations):
+    def can_continue(self, principal: Any, ctx: RequestContext, start: float | None = None, body: str = "") -> bool:
+        """Whether a [[CONTINUE]] on this turn would be queued: the same verdict `_judge` reaches."""
+        if self._mode != MODE_ON:
             return False
-        origin_start = ((ctx.extra or {}).get(AUTO_RESUME_KEY) or {}).get("origin_start")
-        since = max(self._now() - float(origin_start), 0.0) if origin_start else 0.0
-        return not self._capacity_block(ctx, since)
+        asked = take_ask_tag(body)[1]
+        since = self._since_origin(ctx, start)
+        return not self._block_reason(principal, ctx, since, asked=asked, closing=is_closing_reply(body))
 
     def _notice(self, verdict: _Verdict, *, direct: bool = False) -> str:
         cap = self._limits.max_continuations
@@ -472,15 +472,21 @@ class AutoResume:
         step = (ctx.extra or {}).get(AUTO_RESUME_KEY) or {}
         done = resume_done(ctx)
         origin_ts = str(step.get("origin_ts") or ctx.ts)
-        origin_start = float(step.get("origin_start") or turn.start)
-        since = max(self._now() - origin_start, 0.0)
+        since = self._since_origin(ctx, turn.start)
         reason = self._skip_reason(turn, since, asked=asked, closing=closing)
         text = TIMEOUT_TEXT if trigger == TRIGGER_TIMEOUT else CONTINUE_TEXT
         return _Verdict(trigger, reason, done + 1, origin_ts, since, text)
 
     def _skip_reason(self, turn: ResumeTurn, since: float, *, asked: bool, closing: bool) -> str:
-        ctx = turn.ctx
-        if blocked := continuation_block(turn.principal, ctx, self._limits.max_continuations):
+        return self._block_reason(turn.principal, turn.ctx, since, asked=asked, closing=closing)
+
+    def _since_origin(self, ctx: RequestContext, start: float | None) -> float:
+        step = (ctx.extra or {}).get(AUTO_RESUME_KEY) or {}
+        origin_start = float(step.get("origin_start") or start or self._now())
+        return max(self._now() - origin_start, 0.0)
+
+    def _block_reason(self, principal: Any, ctx: RequestContext, since: float, *, asked: bool, closing: bool) -> str:
+        if blocked := continuation_block(principal, ctx, self._limits.max_continuations):
             return blocked
         if asked:
             return "ask"

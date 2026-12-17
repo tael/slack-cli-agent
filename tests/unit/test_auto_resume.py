@@ -891,3 +891,33 @@ class TestCanContinueSharesTheSkipJudgement:
     def test_a_fresh_owner_turn_is_offered_continue(self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock) -> None:
         t = turn()
         assert make(audit, jobs, clock).can_continue(t.principal, t.ctx)
+
+
+class TestCanContinueMatchesTheVerdict:
+    @pytest.mark.parametrize(
+        ("body", "asked", "closing"),
+        [
+            ("확인되면 보고하겠습니다.\n[[CONTINUE]]", False, False),
+            ("배포 후 확인되면 보고하겠습니다.\n진행할까요?\n[[ASK]]\n[[CONTINUE]]", True, False),
+            ("종결. 다만 배포 후 확인되면 보고하겠습니다.\n[[CONTINUE]]", False, True),
+        ],
+    )
+    def test_the_offer_agrees_with_the_judged_verdict(
+        self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock, body: str, asked: bool, closing: bool,
+    ) -> None:
+        resume = make(audit, jobs, clock)
+        t = turn()
+        verdict = resume._judge(t, "continue_tag", asked=asked, closing=closing)
+        assert resume.can_continue(t.principal, t.ctx, t.start, body) is (not verdict.skip_reason)
+
+    def test_a_first_turn_past_the_budget_is_not_offered(
+        self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock,
+    ) -> None:
+        resume = make(audit, jobs, clock, budget_sec=60)
+        t = turn(started=NOW - 100)
+        assert resume._judge(t, "continue_tag", asked=False, closing=False).skip_reason == "budget_exhausted"
+        assert resume.can_continue(t.principal, t.ctx, t.start) is False
+
+    def test_shadow_mode_never_offers_the_tag(self, audit: AuditLog, jobs: SqliteJobQueue, clock: Clock) -> None:
+        t = turn()
+        assert make(audit, jobs, clock, mode="shadow").can_continue(t.principal, t.ctx, t.start) is False

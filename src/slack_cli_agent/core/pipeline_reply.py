@@ -553,6 +553,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
         decision: SessionDecision,
         previous_body: str | None = None,
         turn_calls: list[EngineResponse] | None = None,
+        start: float | None = None,
     ) -> tuple[str, str, str]:
         # A rewrite rerun is chained at most once — the second guard run
         # (is_rewrite_retry=True) has its own `rerun` ignored, which is what caps
@@ -563,7 +564,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
             thread_ts=ctx.thread_ts,
             asker_id=ctx.user,
             is_owner=is_owner,
-            can_continue=self._auto_resume.can_continue(principal, ctx),
+            can_continue=self._auto_resume.can_continue(principal, ctx, start, body),
             owner_user_id=self._owner_user_id,
             mention_names=self._mention_table(),
             request_text=ctx.text,

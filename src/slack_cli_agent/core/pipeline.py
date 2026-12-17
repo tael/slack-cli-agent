@@ -939,7 +939,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             turn,
         )
         body, watch_desc, watch_due_raw = self._apply_guards(
-            body, ctx, turn.principal, turn.request, turn.decision, previous_body, turn.calls,
+            body, ctx, turn.principal, turn.request, turn.decision, previous_body, turn.calls, turn.start,
         )
         closing = is_closing_reply(body)
         if closing:
