@@ -107,6 +107,7 @@ class TestEnvGolden:
                   "SECRET": "x", "LANG": "C"}
         env = ClaudeEnvironmentPolicy("shinji").build(source)
         env.pop("RIPGREP_CONFIG_PATH", None)
+        env.pop("CURL_HOME", None)
         assert env == GOLDEN_ENV
 
 

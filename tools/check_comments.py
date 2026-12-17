@@ -59,7 +59,7 @@ HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg
 
 # Files whose name is the whole file name. A suffix-only dispatch skips these and
 # prints nothing, so a comment in one of them is checked by nobody.
-HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc", "Makefile", "makefile", "GNUmakefile")
+HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc", ".curlrc", "Makefile", "makefile", "GNUmakefile")
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
 
@@ -157,26 +157,34 @@ MARKER_PRECEDERS = " \t;{}()&|"
 QUOTE_PRECEDERS = " \t[{(,:=>|-"
 
 
-def comment_after_marker(
+def scan_line(
     line: str,
     markers: tuple[str, ...],
     quotes: str,
     *,
+    opener: str = "",
     needs_preceder: bool = True,
     quote_starts_token: bool = False,
-) -> str | None:
-    """The comment on this line, or None. Skips a marker inside a quoted span.
+    shell_quotes: bool = False,
+    continue_on_backslash: bool = False,
+) -> tuple[str | None, str]:
+    """The comment on this line (or None) and the quote still open at its end.
 
-    `needs_preceder` is off for the formats that take a marker straight after a
-    value, where "retries = 3# note" carries a comment.
+    A quote only enters the state while code is being read: once a marker starts
+    a comment the rest of the line is returned as is, so an apostrophe in "# don't"
+    opens nothing. `opener` carries a quote from the previous line. With
+    `shell_quotes` a single-quoted span has no escapes, as in a shell. With
+    `continue_on_backslash` a quote stays open past the line end only when the line
+    ends in a backslash, which is how a JS string spans lines.
     """
-    opener = ""
     index = 0
     while index < len(line):
         char = line[index]
-        if char == "\\":
+        if char == "\\" and not (shell_quotes and opener == "'"):
             # Outside a quoted span too: an escaped quote opens nothing, and
             # reading it as an opener hides every marker after it on the line.
+            if continue_on_backslash and opener and index == len(line) - 1:
+                return None, opener
             index += 2
             continue
         if opener:
@@ -192,9 +200,56 @@ def comment_after_marker(
             if line.startswith(marker, index) and (
                 index == 0 or not needs_preceder or line[index - 1] in MARKER_PRECEDERS
             ):
-                return line[index:]
+                return line[index:], ""
         index += 1
-    return None
+    return None, "" if continue_on_backslash else opener
+
+
+def comment_after_marker(
+    line: str,
+    markers: tuple[str, ...],
+    quotes: str,
+    *,
+    needs_preceder: bool = True,
+    quote_starts_token: bool = False,
+) -> str | None:
+    """The comment on this line, or None. Skips a marker inside a quoted span.
+
+    `needs_preceder` is off for the formats that take a marker straight after a
+    value, where "retries = 3# note" carries a comment.
+    """
+    return scan_line(
+        line, markers, quotes, needs_preceder=needs_preceder, quote_starts_token=quote_starts_token
+    )[0]
+
+
+def comments_by_line(
+    lines: Iterable[tuple[int, str, bool]],
+    markers: tuple[str, ...],
+    quotes: str,
+    *,
+    carry: bool,
+    **options: bool,
+) -> list[tuple[int, str]]:
+    """Each (lineno, comment text) in the lines, with quotes carried across lines.
+
+    A whole-line comment (the third item) is taken as is. If a quote is still open
+    at the end, the carry was wrong -- an unpaired apostrophe in code -- and the
+    lines are read again one by one: more lines checked beats a silent tail.
+    """
+    found: list[tuple[int, str]] = []
+    opener = ""
+    materialized = list(lines)
+    for lineno, line, whole_line_is_comment in materialized:
+        if whole_line_is_comment:
+            found.append((lineno, line))
+            continue
+        text, opener = scan_line(line, markers, quotes, opener=opener if carry else "", **options)
+        if text is not None:
+            found.append((lineno, text))
+    if carry and opener:
+        return comments_by_line(materialized, markers, quotes, carry=False, **options)
+    return found
 
 COMMENT_ONLY_KINDS = ("divider", "empty")
 
@@ -248,10 +303,10 @@ def check_block_comment_file(path: Path) -> list[Violation]:
     blanked = JS_REGEX.sub(_blank, blanked)
     if path.suffix in MARKUP_SUFFIXES:
         blanked = _only_script_elements(blanked)
-    for lineno, line in enumerate(blanked.splitlines(), start=1):
-        text = comment_after_marker(line, LINE_COMMENT_MARKERS, JS_QUOTES)
-        if text is None:
-            continue
+    js_lines = ((lineno, line, False) for lineno, line in enumerate(blanked.splitlines(), start=1))
+    for lineno, text in comments_by_line(
+        js_lines, LINE_COMMENT_MARKERS, JS_QUOTES, carry=True, continue_on_backslash=True
+    ):
         kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
         if kinds:
             found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))
@@ -392,24 +447,20 @@ def check_hash_comment_file(path: Path) -> list[Violation]:
     if path.suffix in PLAIN_SCALAR_SUFFIXES:
         source = _blank_block_scalars(source)
     lines = source.splitlines()
-    if is_shell_file(path):
-        numbered = _outside_heredoc(lines)
+    shell = is_shell_file(path)
+    if shell:
+        numbered: Iterable[tuple[int, str, bool]] = _outside_heredoc(lines)
     else:
         numbered = ((lineno, line, False) for lineno, line in enumerate(lines, start=1))
-    needs_preceder = path.suffix not in MARKER_ANYWHERE_SUFFIXES
-    for lineno, line, whole_line_is_comment in numbered:
-        if whole_line_is_comment:
-            text: str | None = line
-        else:
-            text = comment_after_marker(
-                line,
-                markers,
-                HASH_QUOTES,
-                needs_preceder=needs_preceder,
-                quote_starts_token=path.suffix in PLAIN_SCALAR_SUFFIXES,
-            )
-        if text is None:
-            continue
+    for lineno, text in comments_by_line(
+        numbered,
+        markers,
+        HASH_QUOTES,
+        carry=shell,
+        needs_preceder=path.suffix not in MARKER_ANYWHERE_SUFFIXES,
+        quote_starts_token=path.suffix in PLAIN_SCALAR_SUFFIXES,
+        shell_quotes=shell,
+    ):
         kinds = _match_kinds(text.strip(), comment=True, only=UNSKIPPABLE_KINDS)
         if kinds:
             found.append(Violation(path, lineno, f"cmt/{','.join(kinds)}", text.strip()[:120]))

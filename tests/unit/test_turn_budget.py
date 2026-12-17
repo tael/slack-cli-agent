@@ -54,6 +54,21 @@ class TestTurnBudget:
         assert result is not None
         assert 30_000 <= result["hookSpecificOutput"]["updatedInput"]["timeout"] <= 40_000
 
+    def test_unspecified_timeout_uses_the_default_the_engine_exported(self) -> None:
+        mono_deadline = time.monotonic() + 400
+        payload = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "ls"}}
+        env = {"TURN_DEADLINE_MONO": str(mono_deadline), "BASH_DEFAULT_TIMEOUT_MS": "600000"}
+        result, _ = run_hook(turn_budget.HOOK_SCRIPT, payload, env)
+        assert result is not None
+        assert 330_000 <= result["hookSpecificOutput"]["updatedInput"]["timeout"] <= 340_000
+
+    def test_default_that_fits_the_remaining_time_passes_through(self) -> None:
+        mono_deadline = time.monotonic() + 800
+        payload = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "ls"}}
+        env = {"TURN_DEADLINE_MONO": str(mono_deadline), "BASH_DEFAULT_TIMEOUT_MS": "600000"}
+        result, _ = run_hook(turn_budget.HOOK_SCRIPT, payload, env)
+        assert result is None
+
     def test_rejects_if_the_remaining_time_is_below_the_floor(self) -> None:
         mono_deadline = time.monotonic() + 80
         payload = {

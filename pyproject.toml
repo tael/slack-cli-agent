@@ -37,6 +37,8 @@ where = ["src"]
 # (engine/environment.py). A non-editable install without it leaves the
 # variable unset, so vendored trees come back in search results again.
 "slack_cli_agent.guard" = ["ripgreprc"]
+# curl config exported as CURL_HOME (engine/environment.py).
+"slack_cli_agent.engine" = ["curl/.curlrc"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
