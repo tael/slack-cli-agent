@@ -40,8 +40,8 @@ WATCH_MARK_EMOJI = "mag"
 # strip. Blank lines and `*` bold wrappers may sit between them.
 WATCH_RE = re.compile(
     r"\n{0,2}(?P<lead>(?<![^\n])[ \t*]+)?\[\[WATCH(?:@(?P<due>\d{4}-\d{2}-\d{2}))?:\s*(?P<desc>(?:(?!\]\]).)+?)\s*\]\]"
-    r"(?(lead)[ \t*]*|[ \t]*)"
-    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)*)\s*\Z",
+    r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
+    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*(?![ \t*]))*)\s*\Z",
     re.DOTALL,
 )
 

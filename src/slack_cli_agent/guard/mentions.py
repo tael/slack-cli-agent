@@ -449,8 +449,9 @@ class Recipient:
 
 
 RECIPIENT_TAG = re.compile(
-    r"\s*(?P<lead>(?<![^\n])\*+)?\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\](?(lead)[ \t*]*|[ \t]*)"
-    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*)*)\s*\Z"
+    r"(?<!\s)\s*(?P<lead>(?<![^\n])\*+)?\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\]"
+    r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
+    r"(?P<trailing>(?:(?:[ \t]*\n)+[ \t*]*\[\[[^\]\n]*\]\][ \t*]*(?![ \t*]))*)\s*\Z"
 )
 
 

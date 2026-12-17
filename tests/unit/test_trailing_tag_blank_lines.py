@@ -126,3 +126,28 @@ def test_long_blank_runs_do_not_blow_up_watch() -> None:
     WATCH_RE.search("\n \n" * 20000 + "[[WATCH: x")
     figurative._TAIL_TAG_RE.search("\n \n" * 20000 + "x")
     assert time.perf_counter() - started < 0.5
+
+
+STALLING_INPUTS = [
+    "본문\n[[WATCH: x]]\n" + "[[A]]   \n" * 20 + "끝",
+    "본문\n[[RECIPIENT:OWNER]]\n" + "[[A]]   \n" * 20 + "끝",
+    "본문\n[[WATCH: x]]" + " " * 5000 + "\n끝",
+    "본문\n[[RECIPIENT:OWNER]]" + " " * 5000 + "\n끝",
+    "본문" + " " * 5000 + "끝",
+]
+
+
+@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+@pytest.mark.parametrize("text", STALLING_INPUTS)
+def test_padded_tag_lines_finish_within_budget(pattern, text: str) -> None:
+    started = time.perf_counter()
+    pattern.search(text)
+    assert time.perf_counter() - started < 0.05
+
+
+@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+def test_padded_trailing_tags_still_match(pattern) -> None:
+    tag = "[[WATCH: x]]" if pattern is WATCH_RE else "[[RECIPIENT:OWNER]]"
+    m = pattern.search(f"본문\n{tag}  \n  [[NOWATCH]]  \n\n  [[A]]  \n")
+    assert m is not None
+    assert m.group("trailing").count("[[") == 2
