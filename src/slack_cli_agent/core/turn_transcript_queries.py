@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..engine.codex_rollout import rollout_items
-from ..engine.transcript import BlockedToolCall, CodexTranscriptReader
+from ..engine.transcript import BlockedToolCall, ClaudeTranscriptReader, CodexTranscriptReader
+from ..engine.turn_progress import TurnProgress, read_turn_progress
 from .pipeline_finish_review import CodexReviewSource
 
 if TYPE_CHECKING:
@@ -79,3 +80,10 @@ class TurnTranscriptQueries:
         """Blocked tool calls of the turn with input and reason. None when the engine's reader cannot tell."""
         find = getattr(self._footer_reader(engine, workdir), "turn_blocked_calls", None)
         return find(session_id, since_ts) if find else None
+
+    def _turn_progress(
+        self, engine: str, session_id: str, workdir: Path | None, since_ts: float,
+    ) -> TurnProgress | None:
+        """What a cut-off turn had done. None unless the engine's reader is Claude's."""
+        reader = self._footer_reader(engine, workdir)
+        return read_turn_progress(reader, session_id, since_ts) if isinstance(reader, ClaudeTranscriptReader) else None

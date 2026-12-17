@@ -7,7 +7,6 @@ and gets the process group cleaned up whichever way the call ends.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
@@ -24,6 +23,12 @@ from typing import Any
 #: index of the work directory is not its input.
 ONE_SHOT_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 DEFAULT_BINARY = "~/.local/bin/claude"
+
+#: A process forked while killpg runs can miss the signal yet stay in the group
+#: and keep the stdout pipe open, so run() would wait for it until the timeout.
+#: Repeating the signal after the fork has landed reaches it.
+KILL_GROUP_ROUNDS = 3
+KILL_GROUP_GAP_SEC = 0.05
 
 
 @dataclass(frozen=True)
@@ -108,5 +113,10 @@ class OneShotClaude:
 
     @staticmethod
     def _kill_group(proc: subprocess.Popen[str]) -> None:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        for attempt in range(KILL_GROUP_ROUNDS):
+            if attempt:
+                time.sleep(KILL_GROUP_GAP_SEC)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                return
