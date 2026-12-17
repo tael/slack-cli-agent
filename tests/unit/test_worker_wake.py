@@ -109,6 +109,39 @@ class TestWakeSocket:
         finally:
             listener.close()
 
+    def test_a_listener_with_a_full_queue_is_not_taken_for_a_stale_socket(self, short_dir: Path) -> None:
+        path = _sock_path(short_dir)
+        owner = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        owner.bind(str(path))
+        sender = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        sender.setblocking(False)
+        try:
+            with pytest.raises(OSError):
+                while True:
+                    sender.sendto(b"1", str(path))
+            before = os.stat(path).st_ino
+            second = WakeListener(path)
+            try:
+                assert os.stat(path).st_ino == before
+                assert second.wait(0.05) is False
+            finally:
+                second.close()
+            assert path.exists()
+        finally:
+            sender.close()
+            owner.close()
+
+    def test_a_regular_file_at_the_socket_path_is_left_alone(self, short_dir: Path) -> None:
+        path = _sock_path(short_dir)
+        path.write_text("not a socket", encoding="utf-8")
+        listener = WakeListener(path)
+        try:
+            assert path.read_text(encoding="utf-8") == "not a socket"
+            assert listener.wait(0.05) is False
+        finally:
+            listener.close()
+        assert path.read_text(encoding="utf-8") == "not a socket"
+
     def test_a_listener_that_cannot_bind_degrades_to_a_plain_wait(self, short_dir: Path) -> None:
         listener = WakeListener(short_dir / "no" / "such" / "dir" / "w.sock")
         started = time.monotonic()
@@ -119,6 +152,10 @@ class TestWakeSocket:
 class _FakeWake:
     def __init__(self) -> None:
         self.waits: list[float] = []
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     def wait(self, timeout: float) -> bool:
         self.waits.append(timeout)
@@ -156,6 +193,15 @@ class _GatedWake:
 
 
 class TestWorkerIdleWait:
+    def test_shutdown_closes_the_wake_listener(self, database: Any) -> None:
+        worker, _queue, _client = make_worker(database=database)
+        wake = _FakeWake()
+        worker.listen_for_wake(wake)
+
+        worker.shutdown()
+
+        assert wake.closed
+
     def test_an_empty_queue_waits_on_the_wake_listener_instead_of_sleeping(self, database: Any) -> None:
         slept: list[float] = []
         worker, _queue, _client = make_worker(database=database, sleep=slept.append)

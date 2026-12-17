@@ -7,6 +7,7 @@ and gets the process group cleaned up whichever way the call ends.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -29,6 +30,7 @@ DEFAULT_BINARY = "~/.local/bin/claude"
 #: Repeating the signal after the fork has landed reaches it.
 KILL_GROUP_ROUNDS = 3
 KILL_GROUP_GAP_SEC = 0.05
+KILL_REAP_SEC = 5.0
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,8 @@ class OneShotClaude:
             return OneShotResult(timed_out=True, elapsed_sec=time.monotonic() - started)
         except OSError as exc:
             self._kill_group(proc)
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                proc.wait(timeout=KILL_REAP_SEC)
             return OneShotResult(error=type(exc).__name__, elapsed_sec=time.monotonic() - started)
         return OneShotResult(
             stdout=out or "", returncode=proc.returncode, cancelled=self._cancelled,

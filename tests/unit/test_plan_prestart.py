@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import stat
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -99,6 +100,26 @@ class TestOneShotClaude:
         exe = _script(tmp_path, 'echo "$DISABLE_PROMPT_CACHING"\n')
         result = OneShotClaude("p", model="m", env={"PATH": os.environ["PATH"]}, timeout_sec=10, executable=exe).run()
         assert result.stdout.strip() == "1"
+
+    def test_a_read_failure_still_reaps_the_child(self, tmp_path: Path) -> None:
+        children: list[subprocess.Popen[str]] = []
+
+        def failing_popen(*args: Any, **kwargs: Any) -> subprocess.Popen[str]:
+            child = subprocess.Popen(["sleep", "30"], **kwargs)
+            children.append(child)
+
+            def broken(*_a: Any, **_k: Any) -> tuple[str, str]:
+                raise BrokenPipeError
+
+            child.communicate = broken  # type: ignore[method-assign]
+            return child
+
+        result = OneShotClaude(
+            "p", model="m", env={"PATH": os.environ["PATH"]}, timeout_sec=10, popen=failing_popen,
+        ).run()
+
+        assert result.error == "BrokenPipeError"
+        assert children[0].returncode is not None
 
     def test_timeout_kills_the_process_group(self, tmp_path: Path) -> None:
         exe = _script(tmp_path, 'sleep 30 & echo $! > "$OUT_DIR/child"; wait\n')

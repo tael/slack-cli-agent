@@ -10,9 +10,11 @@ lock even on an empty queue.
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
 import os
 import socket
+import stat
 import time
 from pathlib import Path
 from typing import Protocol
@@ -24,14 +26,22 @@ class IdleWake(Protocol):
     def wait(self, timeout: float) -> bool: ...
 
 
-def _has_listener(path: str) -> bool:
+#: A send that fails with one of these reached no bound socket; any other
+#: failure (a full queue, no buffer space) says nothing about whether one exists.
+_NO_LISTENER_ERRNOS = frozenset({errno.ECONNREFUSED, errno.ENOENT})
+
+
+def _is_stale_socket(path: str) -> bool:
+    """True only for a socket file nothing is bound to; a regular file or an unsure probe is not stale."""
+    if not stat.S_ISSOCK(os.stat(path).st_mode):
+        return False
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
             probe.setblocking(False)
             probe.sendto(b"1", path)
-    except OSError:
-        return False
-    return True
+    except OSError as exc:
+        return exc.errno in _NO_LISTENER_ERRNOS
+    return False
 
 
 class WakeSender:
@@ -55,9 +65,9 @@ class WakeListener:
         self._path = str(path)
         self._sock: socket.socket | None = None
         try:
-            if os.path.exists(self._path):
-                if _has_listener(self._path):
-                    log.warning("작업자 깨우기 소켓을 다른 프로세스가 쓰고 있어 주기 확인만 쓴다")
+            if os.path.lexists(self._path):
+                if not _is_stale_socket(self._path):
+                    log.warning("작업자 깨우기 소켓 경로를 다른 프로세스나 파일이 쓰고 있어 주기 확인만 쓴다")
                     return
                 os.unlink(self._path)
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)

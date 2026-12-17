@@ -540,6 +540,9 @@ class Worker:
         return CatchupReport(missed=accepted, skipped=report.skipped, unchecked_channels=report.unchecked_channels)
 
     def shutdown(self) -> None:
+        close_wake = getattr(self._wake, "close", None)
+        if close_wake is not None:
+            close_wake()
         # Interactive claude groups (teammates, tool children) must not outlive the process.
         terminate_live_interactive()
         terminate_live_stream_json()
