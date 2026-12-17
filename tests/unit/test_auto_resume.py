@@ -338,6 +338,15 @@ class TestTimeout:
         assert [r["decision"] for r in rows(audit)] == ["queued"]
         assert posted[0].endswith("남은 일은 자동으로 이어서 진행함 (1/2)")
 
+    def test_a_reservation_of_an_earlier_attempt_is_not_taken_by_a_rerun(self, audit, jobs, clock, database) -> None:
+        auto = make(audit, jobs, clock)
+        assert auto.reserve_timeout_resume(turn(response=self.timed_out(), started=NOW - 200)) is True
+        finish_jobs(database)
+        posted: list[str] = []
+        outcome = auto.on_timeout(turn(response=self.timed_out(), started=NOW - 50), posted.append)
+        assert outcome.resumed is False
+        assert [r["decision"] for r in rows(audit)] == ["queued", "skipped"]
+
     def test_a_reservation_that_cannot_queue_leaves_the_retry_to_run(self, audit, jobs, clock) -> None:
         def boom(*_args: Any, **_kwargs: Any) -> bool:
             raise RuntimeError("db")

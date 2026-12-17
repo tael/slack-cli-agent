@@ -175,7 +175,7 @@ class AutoResume:
         self._max_attempts = max_attempts
         self._guard_log = guard_log
         self._progress = progress
-        self._reserved: dict[tuple[str, str], _Verdict] = {}
+        self._reserved: dict[tuple[str, str, float], _Verdict] = {}
 
     @classmethod
     def disabled(cls) -> AutoResume:
@@ -256,8 +256,9 @@ class AutoResume:
         return True
 
     @staticmethod
-    def _reservation_key(turn: ResumeTurn) -> tuple[str, str]:
-        return turn.ctx.channel, turn.ctx.ts
+    def _reservation_key(turn: ResumeTurn) -> tuple[str, str, float]:
+        """The start time keeps a rerun of the same message from taking an earlier attempt's reservation."""
+        return turn.ctx.channel, turn.ctx.ts, turn.start
 
     def _act_safely(self, turn: ResumeTurn, verdict: _Verdict) -> str:
         try:
