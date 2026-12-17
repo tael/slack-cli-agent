@@ -16,7 +16,7 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.runner import EngineRunner
-from slack_cli_agent.engine.stream_json import LIVE_PROCESSES
+from slack_cli_agent.engine.stream_json import LIVE_PROCESSES, StreamJsonRun
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.engine.warm import WARM_TURNS
 from tests.fake_exec import write_fake
@@ -182,4 +182,52 @@ def test_the_early_start_is_taken_once(rig) -> None:
 
     started = [c for c in _calls(log) if "streamed" in c]
     assert [c["streamed"] for c in started] == [True, False]
+    _wait_idle()
+
+
+@pytest.mark.parametrize("failure", [BrokenPipeError("closed"), ValueError("write to closed file")])
+def test_a_prompt_that_cannot_be_delivered_runs_the_usual_way(rig, monkeypatch, failure) -> None:
+    engine, runner, workdir, log = rig
+    runner.warm_up(engine, _request(workdir))
+    _wait_started(log)
+    early_pid = next(c["pid"] for c in _calls(log) if "pid" in c)
+
+    def refuse(self, text: str) -> None:
+        raise failure
+
+    monkeypatch.setattr(StreamJsonRun, "send", refuse)
+
+    response = runner.run(engine, _request(workdir, prompt="질문"))
+
+    assert response.ok
+    assert response.body == "답: 질문"
+    started = [c for c in _calls(log) if "streamed" in c]
+    assert [c["streamed"] for c in started] == [True, False]
+    _wait_gone(early_pid)
+    _wait_idle()
+
+
+def test_an_early_start_for_another_workdir_is_discarded(rig, tmp_path: Path) -> None:
+    engine, runner, workdir, log = rig
+    other = tmp_path / "other"
+    other.mkdir()
+    runner.warm_up(engine, _request(workdir))
+    _wait_started(log)
+
+    response = runner.run(engine, _request(other, prompt="질문"))
+
+    assert response.ok
+    assert [c["streamed"] for c in _calls(log) if "streamed" in c] == [True, False]
+    _wait_idle()
+
+
+def test_an_early_start_with_another_time_limit_is_discarded(rig) -> None:
+    engine, runner, workdir, log = rig
+    runner.warm_up(engine, _request(workdir), timeout_sec=1234.0)
+    _wait_started(log)
+
+    response = runner.run(engine, _request(workdir, prompt="질문"))
+
+    assert response.ok
+    assert [c["streamed"] for c in _calls(log) if "streamed" in c] == [True, False]
     _wait_idle()
