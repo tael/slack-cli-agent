@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -371,6 +372,22 @@ class TranscriptBuilder:
             "해석이 둘로 갈리면 둘 다에 짧게 답한다.\n\n"
             f"{tagged}"
         )
+
+
+_RECENT_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recent-roots")
+
+
+def recent_for_turn_later(
+    transcript: Any, ctx: Any, config: Any, owner_ids: frozenset[str], skip: bool,
+) -> Callable[[], str]:
+    """Starts recent_for_turn beside the caller's own Slack reads; call the result for the block.
+
+    A skipped turn reads nothing, so no thread is used for it.
+    """
+    if skip:
+        return lambda: ""
+    future = _RECENT_POOL.submit(recent_for_turn, transcript, ctx, config, owner_ids, skip)
+    return future.result
 
 
 def recent_for_turn(transcript: Any, ctx: Any, config: Any, owner_ids: frozenset[str], skip: bool) -> str:

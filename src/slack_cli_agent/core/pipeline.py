@@ -105,7 +105,7 @@ from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
-from ..slack.transcript import CurrentMessage, recent_for_turn
+from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .ack_claims import AckClaims
 from .audit_execution_path import execution_path_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
@@ -1141,7 +1141,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # reply. Writing the answer over it keeps one reply holding both the
         # file and the answer. flat replies go to the channel, not the thread
         # the tool posted into, so they post as usual.
-        if self._tool_post_merger is not None and not turn.flat:
+        if self._tool_post_merger is not None and not turn.flat and self._tool_post_may_exist(turn, image_ts):
             if image_ts:
                 # The upload just ran; the thread may not list its message yet.
                 posted_ts = self._tool_post_merger.merge(
@@ -1332,6 +1332,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         return SessionKey(scope=scope, key=key_value)
 
     def _build_prompt(self, ctx: RequestContext, scope: str, decision: SessionDecision) -> str:
+        skip = decision.resume or scope == SessionScope.CHANNEL
+        later = recent_for_turn_later(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
         if decision.resume:
             transcript = self._transcript.thread_transcript(
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope, after_ts=decision.after_ts,
@@ -1343,10 +1345,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 ctx.channel, ctx.thread_ts, ctx.ts, scope=scope,
             )
             # The history above is length-capped; the ledger keeps the early steps.
-            if scope == SessionScope.THREAD:
-                ledger = self._ledger_prefix(ctx)
-                if ledger:
-                    transcript = f"{ledger}\n\n{transcript}"
+            if scope == SessionScope.THREAD and (ledger := self._ledger_prefix(ctx)):
+                transcript = f"{ledger}\n\n{transcript}"
         # The body keeps Slack's <@ID> markup, as past transcript lines do;
         # who was called goes in the bracketed head (CalledNames). A body with
         # names put in makes the model copy the bare name into its reply,
@@ -1359,8 +1359,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             ts=ctx.ts, user=ctx.user,
             raw_text=str((ctx.extra or {}).get("raw_text") or ctx.text), body=body,
         )
-        skip = decision.resume or scope == SessionScope.CHANNEL
-        recent = recent_for_turn(self._transcript, ctx, self._channels.get(ctx.channel), self._owner_ids, skip)
+        recent = later()
         # The head goes on inside with_history, from ts and user -- a caller
         # cannot hand over a bare body and leave the speaker unstated.
         return self._transcript.with_history(transcript, current, **({"recent": recent} if recent else {}))
