@@ -12,11 +12,13 @@ from typing import Any
 from test_engine import SETTINGS, claude_profile, codex_profile
 from test_pipeline import FakeTranscriptBuilder, build_pipeline, make_ctx, ok_response
 
+from slack_cli_agent.core.turn_decisions import legacy_session_names
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine, FallbackInvoker
 from slack_cli_agent.engine.switcher import EngineSwitcher
+from slack_cli_agent.session.ports import SessionKey, SessionRecord, SessionScope
 
 CHANNEL = "C1"
 THREAD = "1700000001.000100"
@@ -95,3 +97,46 @@ class TestFirstTurnAfterSwitch:
         _first, (_engine, second) = inner.calls
         assert "second question" in second.prompt
         assert FIRST_MESSAGE in second.prompt
+
+
+class TestLegacyFallbackNamedRows:
+    def test_unswitched_engine_lists_the_legacy_name(self, tmp_path: Path) -> None:
+        primary = ClaudeEngine(claude_profile(tmp_path, options={}), SETTINGS)
+        secondary = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        fresh = FallbackEngine(
+            primary, secondary, EngineSwitcher(tmp_path / "fresh_state.json"), _RecordingRunner([]),
+        )
+        assert legacy_session_names(fresh) == ("fallback",)
+
+    def test_an_approved_switch_does_not_list_the_legacy_name(self, tmp_path: Path) -> None:
+        _inner, fallback = _two_turns(tmp_path)
+        assert fallback.serving_name() == "codex"
+        assert legacy_session_names(fallback) == ()
+
+    def test_plain_engine_lists_none(self, tmp_path: Path) -> None:
+        assert legacy_session_names(ClaudeEngine(claude_profile(tmp_path, options={}), SETTINGS)) == ()
+
+    def test_legacy_row_resumes_before_a_switch_and_not_after(self, tmp_path: Path) -> None:
+        primary = ClaudeEngine(claude_profile(tmp_path, options={}), SETTINGS)
+        secondary = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        inner = _RecordingRunner([ok_response(body="a", session_id="claude-sess")])
+        fallback = FallbackEngine(primary, secondary, EngineSwitcher(tmp_path / "engine_state.json"), inner)
+        pipeline, _parts = build_pipeline(responses=[], tmp_path=tmp_path)
+        pipeline._engine = fallback  # type: ignore[misc]
+        pipeline._invoker = FallbackInvoker(fallback)  # type: ignore[misc]
+        sessions = pipeline._sessions
+        key = SessionKey(scope=SessionScope.THREAD, key=f"{CHANNEL}:{THREAD}")
+        sessions._store.put(SessionRecord(  # type: ignore[attr-defined]
+            scope=key.scope, key=key.key, session_id="legacy-sid", engine="fallback",
+            created_at=1.0, last_seen_ts="", updated_at=sessions._now(),  # type: ignore[attr-defined]
+        ))
+        before = sessions.resolve(
+            key, fallback.serving_name(), legacy_engines=legacy_session_names(fallback),
+        )
+        assert before.resume is True
+        fallback.switcher.begin_switch("limit")
+        fallback.switcher.approve()
+        after = sessions.resolve(
+            key, fallback.serving_name(), legacy_engines=legacy_session_names(fallback),
+        )
+        assert after.resume is False

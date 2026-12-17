@@ -82,6 +82,7 @@ class SessionManager:
 
     def resolve(
         self, key: SessionKey, engine: str, tier: str = "", fingerprint: str = "",
+        legacy_engines: tuple[str, ...] = (),
     ) -> SessionDecision:
         """Decide whether this conversation has a session to resume.
 
@@ -90,6 +91,9 @@ class SessionManager:
         tier other than the one that opened the session all start a new
         session with a full rebuild. Otherwise resume: TTL is renewed and
         last-seen becomes `after_ts`.
+
+        `legacy_engines` are names an older row may carry for `engine`. Such a
+        row counts as a match and is rewritten under `engine` when resumed.
 
         The tier check exists because a resumed session keeps the opening
         turn's instructions. claude drops --append-system-prompt on --resume,
@@ -108,6 +112,8 @@ class SessionManager:
         """
         now = self._now()
         record = self._store.get(key)
+        if record is not None and record.engine in legacy_engines:
+            record = replace(record, engine=engine)
         if record is not None and self._is_valid(record, key.scope, now, engine, tier):
             if fingerprint and record.prompt_fingerprint != fingerprint:
                 return replace(

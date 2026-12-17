@@ -189,6 +189,31 @@ class TestSessionManagerResolveExisting:
         assert decision.resume is False
         assert decision.rebuild_full is True
 
+    def test_a_legacy_named_row_resumes_when_the_caller_lists_that_name(
+        self, manager, store: SqliteSessionStore,
+    ) -> None:
+        mgr, clock = manager
+        store.put(SessionRecord(
+            scope=SessionScope.THREAD, key="T1", session_id="old-sid", engine="fallback",
+            created_at=clock["now"], last_seen_ts="", updated_at=clock["now"],
+        ))
+        decision = mgr.resolve(key(), engine="claude", legacy_engines=("fallback",))
+        assert decision.resume is True
+        assert decision.session_id == "old-sid"
+        assert stored(store, key()).engine == "claude"
+
+    def test_a_legacy_named_row_is_a_mismatch_without_the_alias(
+        self, manager, store: SqliteSessionStore,
+    ) -> None:
+        mgr, clock = manager
+        store.put(SessionRecord(
+            scope=SessionScope.THREAD, key="T1", session_id="old-sid", engine="fallback",
+            created_at=clock["now"], last_seen_ts="", updated_at=clock["now"],
+        ))
+        decision = mgr.resolve(key(), engine="codex")
+        assert decision.resume is False
+        assert decision.rebuild_full is True
+
     def test_continuing_pushes_ttl_to_now(self, manager, store: SqliteSessionStore) -> None:
         mgr, clock = manager
         store.put(SessionRecord(
