@@ -10,8 +10,8 @@ Behaviour
 - The request is the main session transcript after its last human input plus
   every subagent record of that session written since then.
 - Deny a WebFetch, and a Bash ``curl``/``wget``/``browser.mjs`` command
-  naming a URL, whose host returned a WebFetch timeout error anywhere in the
-  request.
+  whose target URL (not a referer, header, data or proxy value) is on a host
+  that returned a WebFetch timeout error anywhere in the request.
 - Deny a WebFetch of a URL that already returned a result in the calling
   agent's own transcript (the subagent record for ``agent_id``, otherwise the
   main session's request part).
@@ -23,6 +23,7 @@ Never fails the tool call on its own error.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from datetime import datetime
@@ -40,8 +41,14 @@ HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "fetch_repeat_guard"
 
 FETCH_TOOL = "WebFetch"
-NETWORK_COMMAND = re.compile(r"(?:^|[\s;&|(/])(?:curl|wget|browser\.mjs)(?=\s)")
-URL_IN_COMMAND = re.compile(r"https?://[^\s'\"<>()]+")
+NETWORK_HEADS = frozenset({"curl", "wget"})
+BROWSER_SCRIPT = "browser.mjs"
+URL_WORD = re.compile(r"^https?://\S+$")
+#: Options whose value is a URL the command sends, not the one it fetches.
+NON_TARGET_OPTIONS = frozenset({
+    "-e", "--referer", "-H", "--header", "-d", "--data", "--data-raw", "--data-binary",
+    "--data-urlencode", "-F", "--form", "-x", "--proxy",
+})
 #: WebFetch's error texts when the page did not answer in time.
 TIMEOUT_MARKS = ("timeout of", "No data for")
 
@@ -82,7 +89,31 @@ def normalize_url(url: str) -> str:
 def _main_request(session: Path) -> list[dict[str, Any]]:
     records = hookkit.read_records(session)
     starts = [i for i, row in enumerate(records) if hookkit.is_human_input(row)]
+    if not starts:
+        records = hookkit.read_records(session, tail_bytes=None)
+        starts = [i for i, row in enumerate(records) if hookkit.is_human_input(row)]
     return records[starts[-1]:] if starts else records
+
+
+def _fetch_lines(path: Path) -> list[dict[str, Any]]:
+    """Only the records that can name a WebFetch call or its timeout; a
+    request can hold many large subagent records."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return []
+    keys = [FETCH_TOOL.encode(), *(mark.encode() for mark in TIMEOUT_MARKS)]
+    records: list[dict[str, Any]] = []
+    for line in raw.splitlines():
+        if not any(key in line for key in keys):
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
 
 
 def _timestamp(record: dict[str, Any]) -> float | None:
@@ -109,23 +140,26 @@ def agent_records(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 def request_records(data: dict[str, Any]) -> list[dict[str, Any]]:
     """The main session's request part and every subagent record of the
-    session written since the request started."""
+    session written since the request started. Without a start time only
+    the calling agent's own records count."""
     path = data.get("transcript_path")
     if not path:
         return []
     session = Path(str(path))
     main = _main_request(session)
     start = next((t for t in map(_timestamp, main) if t is not None), None)
+    if start is None:
+        return main + (agent_records(data) if data.get("agent_id") else [])
     records = list(main)
     for sub in sorted((session.with_suffix("") / "subagents").glob("agent-*.jsonl")):
         try:
-            if start is not None and sub.stat().st_mtime < start:
+            if sub.stat().st_mtime < start:
                 continue
         except OSError:
             continue
-        for record in hookkit.read_records(sub, tail_bytes=None):
+        for record in _fetch_lines(sub):
             stamp = _timestamp(record)
-            if start is None or (stamp is not None and stamp >= start):
+            if stamp is None or stamp >= start:
                 records.append(record)
     return records
 
@@ -164,15 +198,61 @@ def past_fetches(records: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
     return timed_out, fetched
 
 
+WRAPPERS = frozenset({"command", "env", "nice", "sudo", "exec", "time"})
+TIMEOUTS = frozenset({"timeout", "gtimeout"})
+
+
+def _strip_wrappers(words: list[str]) -> list[str]:
+    """``words`` without leading assignments, ``timeout 40`` and wrappers."""
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if ("=" in word.split("/", 1)[0] and not word.startswith("-")) or word in WRAPPERS:
+            i += 1
+        elif word in TIMEOUTS:
+            i += 1
+            while i < len(words) and (words[i].startswith("-") or words[i][:1].isdigit()):
+                i += 1
+        else:
+            break
+    return words[i:]
+
+
+def _command_targets(command: str, cwd: str | None) -> list[str]:
+    """URLs a ``curl``/``wget``/``browser.mjs`` command in ``command`` fetches."""
+    segments = hookkit.command_segments(command, cwd)
+    for inner in hookkit.inner_shell_cmds(command):
+        segments.extend(hookkit.command_segments(inner, cwd))
+    urls: list[str] = []
+    for segment in segments:
+        words = _strip_wrappers(list(segment.words))
+        if not words:
+            continue
+        head = Path(words[0]).name
+        if head not in NETWORK_HEADS and not any(Path(w).name == BROWSER_SCRIPT for w in words[:2]):
+            continue
+        skip = False
+        for word in words[1:]:
+            if skip:
+                skip = False
+                continue
+            if word in NON_TARGET_OPTIONS:
+                skip = True
+                continue
+            if URL_WORD.match(word):
+                urls.append(word)
+    return urls
+
+
 def _hosts_called(call: hookkit.Call) -> tuple[list[str], str | None]:
     """Hosts the call reaches and, for a WebFetch, its URL."""
     if call.tool_name == FETCH_TOOL:
         url = call.tool_input.get("url")
         return ([_host(url)], url) if isinstance(url, str) else ([], None)
     if call.tool_name == "Bash":
+        cwd = call.data.get("cwd")
         command = str(call.tool_input.get("command", ""))
-        if NETWORK_COMMAND.search(command):
-            return [_host(url) for url in URL_IN_COMMAND.findall(command)], None
+        return [_host(u) for u in _command_targets(command, cwd if isinstance(cwd, str) else None)], None
     return [], None
 
 
