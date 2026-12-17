@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import functools
 import logging
 import os
 import signal
@@ -74,7 +73,7 @@ from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
 from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
 from .turn_id import with_default_turn_id
-from .warm import WARM_TURNS, WarmCapable, WarmTurn, engine_can_warm, warm_form_of
+from .warm import WARM_TURNS, WarmCapable, WarmTurn, engine_can_warm, warm_executor
 
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition, EngineSpec
@@ -374,15 +373,7 @@ class EngineRunner:
             execute = self._run if transport is None else transport.run
             warm = WARM_TURNS.take(attempt.request_id) if index == 0 and attempt.request_id else None
             if warm is not None:
-                same = warm.matches(
-                    warm_form_of(engine, cmd, attempt), extra["env"], attempt.review_knowledge,
-                    str(attempt.workdir), attempt_timeout,
-                )
-                if sink is None and same:
-                    execute = functools.partial(warm.run, fallback=execute)
-                else:
-                    log.info("미리 띄운 엔진이 이번 호출과 달라 버리고 새로 띄운다 : request=%s", attempt.request_id)
-                    warm.cancel()
+                execute = warm_executor(warm, engine, cmd, attempt, extra, attempt_timeout, execute)
             try:
                 completed = execute(
                     cmd, cwd=str(attempt.workdir), timeout=attempt_timeout, **extra,

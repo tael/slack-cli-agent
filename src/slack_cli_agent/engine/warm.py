@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import subprocess
@@ -52,6 +53,21 @@ def engine_can_warm(engine: Engine, request: EngineRequest) -> bool:
 
 def warm_form_of(engine: Engine, cmd: list[str], request: EngineRequest) -> list[str] | None:
     return engine.warm_form(cmd, request) if isinstance(engine, WarmCapable) else None
+
+def warm_executor(
+    warm: WarmTurn, engine: Engine, cmd: list[str], request: EngineRequest, extra: Mapping[str, Any],
+    timeout: float, usual: Callable[..., Any],
+) -> Callable[..., Any]:
+    """The early process's hand-over when it is the one this call would have started, else the usual executor."""
+    same = warm.matches(
+        warm_form_of(engine, cmd, request), extra["env"], request.review_knowledge, str(request.workdir), timeout,
+    )
+    if "on_stdout_line" not in extra and same:
+        return functools.partial(warm.run, fallback=usual)
+    log.info("미리 띄운 엔진이 이번 호출과 달라 버리고 새로 띄운다 : request=%s", request.request_id)
+    warm.cancel()
+    return usual
+
 
 #: Env values stamped per start: the deadline the hooks read and the review
 #: knowledge file this start wrote.
