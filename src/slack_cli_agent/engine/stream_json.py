@@ -181,21 +181,39 @@ class StreamJsonRun:
             env=dict(env) if env is not None else None,
             start_new_session=True,
         )
+        LIVE_PROCESSES.add(self._process)
+        self._state = _Deadline(self._process, timeout)
         self._out: list[str] = []
         self._err: list[str] = []
         self._result_ready = threading.Event()
+        self._exited = threading.Event()
+        self._readers: list[threading.Thread] = []
+        try:
+            self._start_watchers(settled, on_stdout_line)
+        except BaseException:
+            self._abort_start()
+            raise
+
+    def _start_watchers(self, settled: SettledCheck, on_stdout_line: Callable[[str], None] | None) -> None:
+        process = self._process
         watch = _ResultWatch(settled, self._result_ready, on_stdout_line, self.close_input)
         self._readers = [
-            threading.Thread(target=_drain, args=(self._process.stdout, self._out, watch), daemon=True),
-            threading.Thread(target=_drain, args=(self._process.stderr, self._err, None), daemon=True),
+            threading.Thread(target=_drain, args=(process.stdout, self._out, watch), daemon=True),
+            threading.Thread(target=_drain, args=(process.stderr, self._err, None), daemon=True),
         ]
         for reader in self._readers:
             reader.start()
-        self._exited = threading.Event()
-        threading.Thread(target=_wait_exit, args=(self._process, self._exited), daemon=True).start()
-        self._state = _Deadline(self._process, timeout)
+        threading.Thread(target=_wait_exit, args=(process, self._exited), daemon=True).start()
         self._state.start()
-        LIVE_PROCESSES.add(self._process)
+
+    def _abort_start(self) -> None:
+        """A start that failed after the spawn: the engine group must not outlive the half-built run."""
+        process = self._process
+        self._state.abandon()
+        _signal_group(process, signal.SIGKILL)
+        process.wait()
+        self.close_input()
+        LIVE_PROCESSES.discard(process)
 
     @property
     def pid(self) -> int:
@@ -227,7 +245,7 @@ class StreamJsonRun:
 
     def cancel(self) -> None:
         """Ends the process group now and reaps it; for a run nobody will collect."""
-        self._state.cancel()
+        self._state.abandon()
         _signal_group(self._process, signal.SIGTERM)
         with contextlib.suppress(subprocess.TimeoutExpired):
             self._process.wait(timeout=TERM_GRACE_SEC)
@@ -240,6 +258,7 @@ class StreamJsonRun:
     def _finish_exited(self) -> StreamedProcess:
         process = self._process
         returncode = process.wait()
+        self.close_input()
         self._state.cancel()
         self._state.join_if_expired()
         truncated = not _join_readers(self._readers, process)
@@ -258,6 +277,7 @@ class StreamJsonRun:
         try:
             self._exited.wait()
             returncode = process.returncode
+            self.close_input()
             self._state.cancel()
             _join_readers(self._readers, process)
             if returncode not in (0, None):
@@ -279,6 +299,7 @@ class _Deadline:
         self._timeout = timeout
         self._lock = threading.Lock()
         self._detached = False
+        self._abandoned = False
         self.expired = threading.Event()
         self.exited = threading.Event()
         self._timer = threading.Timer(timeout, self._on_deadline)
@@ -299,6 +320,17 @@ class _Deadline:
         self.exited.set()
         self._timer.cancel()
 
+    def abandon(self) -> None:
+        """For a run the caller ends itself: the timer must not signal a group that is already gone."""
+        with self._lock:
+            self._abandoned = True
+        self.cancel()
+
+    def _signal_unless_abandoned(self, sig: int) -> None:
+        with self._lock:
+            if not self._abandoned:
+                _signal_group(self._process, sig)
+
     def join_if_expired(self) -> None:
         if self.expired.is_set():
             self._timer.join()
@@ -310,7 +342,7 @@ class _Deadline:
                 self.expired.set()
         pid = self._process.pid
         log.warning("제한 %.0f초를 넘겨 엔진 프로세스 그룹에 종료를 요청한다 : pid=%d", self._timeout, pid)
-        _signal_group(self._process, signal.SIGTERM)
+        self._signal_unless_abandoned(signal.SIGTERM)
         if not self.exited.wait(TERM_GRACE_SEC):
             log.warning("종료 요청 뒤 %.0f초 안에 안 끝나 강제 종료한다 : pid=%d", TERM_GRACE_SEC, pid)
-        _signal_group(self._process, signal.SIGKILL)
+        self._signal_unless_abandoned(signal.SIGKILL)

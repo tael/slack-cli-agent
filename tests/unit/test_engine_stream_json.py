@@ -11,7 +11,12 @@ import time
 import pytest
 
 from slack_cli_agent.engine import stream_json
-from slack_cli_agent.engine.stream_json import LIVE_PROCESSES, run_until_result, terminate_live_stream_json
+from slack_cli_agent.engine.stream_json import (
+    LIVE_PROCESSES,
+    StreamJsonRun,
+    run_until_result,
+    terminate_live_stream_json,
+)
 
 RESULT = json.dumps({"type": "result", "is_error": False, "result": "ok"})
 
@@ -138,3 +143,57 @@ def test_worker_shutdown_ends_a_process_that_was_handed_back(tmp_path, monkeypat
     terminate_live_stream_json()
 
     _wait_reaped()
+
+
+def _gone(pid: int, timeout: float = 15.0) -> bool:
+    end = time.monotonic() + timeout
+    while _alive(pid) and time.monotonic() < end:
+        time.sleep(0.02)
+    return not _alive(pid)
+
+
+def test_a_start_that_fails_after_the_spawn_leaves_no_process_behind(tmp_path, monkeypatch) -> None:
+    seen: list[tuple[int, int]] = []
+
+    def failing_start(self) -> None:
+        seen.append((self._process.pid, LIVE_PROCESSES.count()))
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(stream_json._Deadline, "start", failing_start)
+
+    with pytest.raises(RuntimeError):
+        StreamJsonRun(
+            [sys.executable, "-c", "import time; time.sleep(60)"], str(tmp_path), 60, None, lambda _: True,
+        )
+
+    pid, registered = seen[0]
+    assert registered == 1
+    assert _gone(pid)
+    assert LIVE_PROCESSES.count() == 0
+
+
+def test_a_deadline_that_was_abandoned_sends_no_signal(monkeypatch) -> None:
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    sent: list[int] = []
+    monkeypatch.setattr(stream_json, "_signal_group", lambda _proc, sig: sent.append(sig))
+    try:
+        deadline = stream_json._Deadline(process, 60)
+        deadline.abandon()
+        deadline._on_deadline()
+    finally:
+        process.kill()
+        process.wait()
+
+    assert sent == []
+
+
+def test_the_input_pipe_is_closed_when_the_process_exits_without_a_result(tmp_path) -> None:
+    run = StreamJsonRun(
+        [sys.executable, "-c", "import sys; sys.exit(1)"], str(tmp_path), 60, None, lambda _: True,
+        stdin_input=True,
+    )
+    done = run.result()
+
+    assert done.returncode == 1
+    assert run._process.stdin is not None
+    assert run._process.stdin.closed
