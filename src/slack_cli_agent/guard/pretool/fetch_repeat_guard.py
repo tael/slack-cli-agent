@@ -39,7 +39,6 @@ HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "fetch_repeat_guard"
 
 FETCH_TOOL = "WebFetch"
-#: WebFetch's error texts when the page did not answer in time.
 #: WebFetch's error texts when the page did not answer in time or could not be fetched.
 TIMEOUT_MARKS = ("timeout of", "No data for", "unable to fetch from")
 #: curl exit codes: resolve, connect, timeout, TLS handshake, recv failure, partial transfer.
