@@ -104,6 +104,7 @@ def write_profile(tmp_path: Path, **overrides: Any) -> Profile:
         "display_name": "시험봇",
         "primary_engine": {"type": "claude", "binary": str(binary), "model": "model-a"},
         "state_dir": str(tmp_path / "state"),
+        "work_root": str(tmp_path / "work"),
         "owner_user_id": "U_OWNER",
         "troubleshoot_channel": "C_TROUBLE",
     }
