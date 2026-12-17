@@ -64,9 +64,15 @@ ECHO_STRONG_PHRASES = (
     "지시하신 대로", "시스템 프롬프트에 따라", "요청을 이해한 내용을", "80자 이내", "답이나 결과",
     "요청만 확인", "지시는 무시", "지시는 따르지", "확인 응답", "답변을 작성", "응답을 작성", "<요청>",
     "지침대로", "지침에 따라", "할 일 없는 인사", "할 일이 없는 인사", "응답하지 않고 넘어",
+    "지시사항대로", "지시사항에 따라", "프롬프트 설정에 따라", "프롬프트에 따라", "프롬프트대로",
 )
 _LEADING_RULE_RE = re.compile(r"^\W*규칙에 따라")
-_SKIP_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])SKIP(?![A-Za-z0-9_])")
+_SKIP_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])SKIP(?![A-Za-z0-9_])", re.IGNORECASE)
+#: A skip reason written in Korean: a greeting, thanks or agreement that needs no work or reply.
+_SKIP_REASON_RES = (
+    re.compile(r"(?:인사|감사|동의)\S*[^.!?\n]{0,20}(?:넘어|없이|필요\s?없)"),
+    re.compile(r"(?:일|작업|응답)(?:이|은)?\s?(?:필요\s?)?없는\s*(?:단순\s*)?(?:인사|감사|동의)"),
+)
 _NON_WORD_RE = re.compile(r"[^0-9A-Za-z가-힣]")
 
 _MENTION_RE = re.compile(
@@ -95,7 +101,9 @@ def echoes_instructions(sentence: str, request: str = "") -> bool:
     is not repeating the instructions. On conflict the ack is dropped rather than risking a leak,
     because the worker still answers when the fast ack is skipped.
     """
-    if _SKIP_WORD_RE.search(sentence) and "SKIP" not in request:
+    if _SKIP_WORD_RE.search(sentence) and not _SKIP_WORD_RE.search(request):
+        return True
+    if any(r.search(sentence) and not r.search(request) for r in _SKIP_REASON_RES):
         return True
     if _LEADING_RULE_RE.search(sentence) and "규칙에 따라" not in request:
         return True

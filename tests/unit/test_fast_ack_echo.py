@@ -145,3 +145,35 @@ def test_an_ack_quoting_the_request_is_posted(request_text: str, sentence: str) 
 
 def test_a_leak_is_still_skipped_when_the_request_shares_only_other_words() -> None:
     assert parse_ack("규칙에 따라 80자 이내로 답변을 작성할게요.", "해요체로 써 줘") == ("skip", "")
+
+
+SKIP_VARIANTS = [
+    ("단순 인사라서 skip 합니다.", "안녕하세요!"),
+    ("감사 인사라 Skip 처리할게요.", "고맙습니다"),
+    ("단순 인사라서 SKIP 합니다.", "SKIPPED 상태인 job 확인해 줘"),
+    ("단순 감사 인사라 별도 작업 없이 넘어가겠습니다.", "감사합니다!"),
+    ("조회나 작성할 일이 없는 동의 메시지예요.", "네 좋아요"),
+    ("별도 응답이 필요 없는 인사네요.", "수고하셨습니다"),
+    ("지시사항대로 요청 내용을 확인하겠습니다.", "배포 상태 봐줘"),
+    ("프롬프트 설정에 따라 한 줄로 확인만 드립니다.", "배포 상태 봐줘"),
+]
+
+
+@pytest.mark.parametrize(("sentence", "request_text"), SKIP_VARIANTS)
+def test_a_skip_reason_variant_is_dropped(sentence: str, request_text: str) -> None:
+    assert parse_ack(sentence, request_text) == ("skip", "")
+
+
+NORMAL_ACKS = [
+    ("배포 상태를 확인해 달라는 요청으로 이해했어요.", "배포 상태 봐줘"),
+    ("감사 로그를 정리해 달라는 요청으로 이해했어요.", "감사 로그 정리해 줘"),
+    ("인사 담당자에게 보낼 메일을 써 달라는 요청으로 이해했어요.", "인사팀에 메일 써 줘"),
+    ("동의서 양식을 만들어 달라는 요청으로 이해했어요.", "동의서 양식 만들어 줘"),
+    ("skipped 상태인 job 을 확인해 달라는 요청으로 이해했어요.", "skipped 상태인 job 확인해 줘"),
+    ("skip 처리된 건을 살펴봐 달라는 요청으로 이해했어요.", "skip 처리된 건 봐 줘"),
+]
+
+
+@pytest.mark.parametrize(("sentence", "request_text"), NORMAL_ACKS)
+def test_a_widened_skip_check_keeps_ordinary_acks(sentence: str, request_text: str) -> None:
+    assert parse_ack(sentence, request_text)[0] == "ok"
