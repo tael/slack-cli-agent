@@ -52,7 +52,11 @@ markers = [
 # --timeout caps every test: a wait with no bound of its own (thread.join(),
 # Event.wait(), queue.get(), a poll loop) fails under its own name instead of
 # sitting until the CI job limit (docs/test-time-cap.md).
-addopts = "-n 12 -m 'not real_cli' --timeout=120 --timeout-method=signal"
+addopts = "-n 12 -m 'not real_cli' --timeout=120 --timeout-method=signal --strict-markers --strict-config"
+# A warning is a failure, so a leaked file or a deprecated call surfaces in the
+# test that causes it. Add an ignore here, with its reason, only for a library
+# warning that cannot be fixed in this repository.
+filterwarnings = ["error"]
 
 [tool.ruff]
 # 120 is this environment's shared cap, and unlike the older 100 it is enforced.

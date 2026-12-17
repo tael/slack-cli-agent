@@ -205,6 +205,10 @@ class CliHaikuProcess:
         self._kill()
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             self._proc.wait(timeout=2.0)
+        for pipe in (self._proc.stdin, self._proc.stdout):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
 
 
 def _json_object(line: str) -> dict[str, Any]:

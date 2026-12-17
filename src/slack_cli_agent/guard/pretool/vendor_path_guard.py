@@ -496,7 +496,8 @@ def _vendor_below(root: str) -> str | None:
     if _not_listable(root):
         return None
     try:
-        top = sorted(os.scandir(root), key=lambda e: e.name)
+        with os.scandir(root) as listing:
+            top = sorted(listing, key=lambda e: e.name)
     except OSError:
         return None
     subdirs: list[str] = []
@@ -512,9 +513,10 @@ def _vendor_below(root: str) -> str | None:
             subdirs.append(entry.path)
     for sub in subdirs:
         try:
-            for entry in os.scandir(sub):
-                if entry.name in VENDOR_SEGMENTS and entry.is_dir():
-                    return entry.path
+            with os.scandir(sub) as listing:
+                for entry in listing:
+                    if entry.name in VENDOR_SEGMENTS and entry.is_dir():
+                        return entry.path
         except OSError:
             continue
     return None

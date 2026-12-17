@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import os
+import sqlite3
 import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -136,6 +139,30 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     reset_engine_state()
     yield tmp_path
     _ALLOWED_PREFIXES.clear()
+
+
+@pytest.fixture(autouse=True)
+def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Python 3.13 and later warn about a connection collected unclosed.
+
+    Database keeps one connection per thread and tests rarely close the database they build, so
+    every connection opened during a test is closed when it ends. The thread check is off so a
+    connection made in a worker thread can be closed from here.
+    """
+    opened: list[sqlite3.Connection] = []
+    real_connect = sqlite3.connect
+
+    def recording_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        kwargs.setdefault("check_same_thread", False)
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", recording_connect)
+    yield
+    for conn in opened:
+        with contextlib.suppress(sqlite3.Error):
+            conn.close()
 
 
 @pytest.fixture

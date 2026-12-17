@@ -40,6 +40,12 @@ def _bot_slot(tmp_path: Path, *, exit_code: int, delay_sec: float = 0, term_igno
     return d
 
 
+def _close_pipes(proc: subprocess.Popen[bytes]) -> None:
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if pipe is not None:
+            pipe.close()
+
+
 def _until_created(path: Path, upper_bound_sec: float = 10) -> None:
     closing = time.monotonic() + upper_bound_sec
     while not path.exists():
@@ -136,6 +142,7 @@ class TestSignalDelivery:
         time.sleep(0.2)
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=10)
+        _close_pipes(proc)
 
         # If the stand-in slept the full 30 seconds, the signal never arrived.
         remaining = subprocess.run(
@@ -171,6 +178,7 @@ class TestSignalDelivery:
         proc.send_signal(signal.SIGTERM)
         # Grace 0.5s plus margin; if it does not end, this fails with TimeoutExpired.
         proc.wait(timeout=15)
+        _close_pipes(proc)
 
         remaining = subprocess.run(
             ["pgrep", "-f", str(bot / "venv" / "bin" / "slack-cli-agent")],
@@ -489,8 +497,7 @@ class TestMainBodyStdin:
             proc.wait(timeout=10)
         finally:
             proc.kill()
-            if proc.stdin:
-                proc.stdin.close()
+            _close_pipes(proc)
         assert proc.returncode == 0
         assert (bot / "stdin.txt").read_text(encoding="utf-8") == ""
 

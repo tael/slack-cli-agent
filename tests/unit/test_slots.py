@@ -61,6 +61,8 @@ class TestFileSlots:
             assert holder.stdin is not None
             holder.stdin.close()
             holder.wait(timeout=10)
+            assert holder.stdout is not None
+            holder.stdout.close()
         assert FileSlots(tmp_path, 1).acquire(timeout=0) is not None
 
     def test_none_if_no_slot_opens_within_the_standby_time(self, tmp_path: Path) -> None:

@@ -71,9 +71,13 @@ class WakeListener:
                     return
                 os.unlink(self._path)
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-            sock.setblocking(False)
-            sock.bind(self._path)
-            os.chmod(self._path, 0o600)
+            try:
+                sock.setblocking(False)
+                sock.bind(self._path)
+                os.chmod(self._path, 0o600)
+            except OSError:
+                sock.close()
+                raise
             self._sock = sock
         except OSError as exc:
             log.warning("작업자 깨우기 소켓을 열지 못해 주기 확인만 쓴다 : %s", exc)

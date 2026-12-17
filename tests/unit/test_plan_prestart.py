@@ -120,6 +120,9 @@ class TestOneShotClaude:
 
         assert result.error == "BrokenPipeError"
         assert children[0].returncode is not None
+        for pipe in (children[0].stdin, children[0].stdout, children[0].stderr):
+            if pipe is not None:
+                pipe.close()
 
     def test_timeout_kills_the_process_group(self, tmp_path: Path) -> None:
         exe = _script(tmp_path, 'sleep 30 & echo $! > "$OUT_DIR/child"; wait\n')

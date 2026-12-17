@@ -12,7 +12,10 @@ an argument could send it to a production channel.
 from __future__ import annotations
 
 import importlib.util
+import urllib.error
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,6 +25,22 @@ _SPEC = importlib.util.spec_from_file_location(
 assert _SPEC and _SPEC.loader
 probe = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(probe)
+
+
+@pytest.fixture(autouse=True)
+def close_http_errors(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """An HTTPError built without a body wraps a temporary file that warns when collected unclosed."""
+    made: list[urllib.error.HTTPError] = []
+    original_init = urllib.error.HTTPError.__init__
+
+    def tracking_init(self: urllib.error.HTTPError, *args: Any, **kwargs: Any) -> None:
+        original_init(self, *args, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(urllib.error.HTTPError, "__init__", tracking_init)
+    yield
+    for error in made:
+        error.close()
 
 
 class TestTargetChannel:
