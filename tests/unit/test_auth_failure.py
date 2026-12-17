@@ -7,6 +7,7 @@ emits 'Please run /login' and 'Failed to authenticate'; agy emits
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import ClassVar
 
@@ -219,3 +220,41 @@ class TestMissingTokenIsAlsoSwitchTrigger:
         claude = engines["claude"]
         response = claude.parse("Not logged in · Please run /login\n", "", 1)
         assert claude.detect_auth_failure(response) is not None
+
+
+class TestCodexReadsOnlyItsOwnErrors:
+    """A killed codex turn carries tool output in stdout; only CLI errors count."""
+
+    marker = '{"code": "refresh_token_invalidated"}'
+
+    def _tool_output_stdout(self) -> str:
+        item = {
+            "type": "item.completed",
+            "item": {
+                "type": "command_execution",
+                "command": "sed -n 2490,2500p tests/unit/test_engine.py",
+                "aggregated_output": (
+                    "2497 |  stderr=\"ERROR codex_login::auth::manager: Failed to refresh token: \"\n"
+                    f"2498 |  '401 Unauthorized: {self.marker}',\n"
+                ),
+                "exit_code": 0,
+                "status": "completed",
+            },
+        }
+        return json.dumps({"type": "thread.started", "thread_id": "t1"}) + "\n" + json.dumps(item) + "\n"
+
+    def test_marker_in_tool_output_is_not_auth_failure(self, engines) -> None:
+        response = failure(raw={"stdout": self._tool_output_stdout(),
+                                "stderr": "terminated", "returncode": 1})
+        assert engines["codex"].detect_auth_failure(response) is None
+
+    def test_marker_in_error_event_is_detected(self, engines) -> None:
+        stdout = json.dumps({"type": "error", "message": f"401 Unauthorized: {self.marker}"})
+        response = failure(raw={"stdout": stdout, "stderr": "", "returncode": 1})
+        assert engines["codex"].detect_auth_failure(response) is not None
+
+    def test_marker_in_turn_failed_message_is_detected(self, engines) -> None:
+        stdout = json.dumps({"type": "turn.failed",
+                             "error": {"message": f"401 Unauthorized: {self.marker}"}})
+        response = failure(raw={"stdout": stdout, "stderr": "", "returncode": 1})
+        assert engines["codex"].detect_auth_failure(response) is not None

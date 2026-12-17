@@ -775,8 +775,7 @@ class Engine(ProcessEnvMixin, ABC):
         value = raw.get("api_error_status")
         return value if isinstance(value, int) and not isinstance(value, bool) else None
 
-    @staticmethod
-    def _failure_text(response: EngineResponse) -> str:
+    def _failure_text(self, response: EngineResponse) -> str:
         """Looks only at the text the CLI itself emitted.
 
         Where it lands differs per engine: codex stderr, claude result when is_error,

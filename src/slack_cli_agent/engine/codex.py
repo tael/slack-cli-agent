@@ -628,6 +628,16 @@ class CodexEngine(Engine):
         "Please log out and sign in again",
         "Your session has ended. Please log in again",
     )
+    def _failure_text(self, response: EngineResponse) -> str:
+        """Reads stderr plus the CLI's own error events, never tool output in stdout.
+
+        A turn killed mid-run carries command results in stdout; one that printed the
+        marker text would otherwise read as an expired login.
+        """
+        raw = response.raw if isinstance(response.raw, Mapping) else {}
+        return "\n".join([*str(raw.get("stderr") or "").splitlines(),
+                          *self._cli_error_messages(str(raw.get("stdout") or ""))])
+
     AUTH_FAILURE_NOTE = "codex 로그인이 풀렸다. codex login 으로 다시 로그인해야 한다."
 
     @classmethod
