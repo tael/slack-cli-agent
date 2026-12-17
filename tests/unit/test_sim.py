@@ -3,6 +3,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,7 @@ from slack_cli_agent.sim.runner import (
     sim_profile,
 )
 from slack_cli_agent.sim.workspace import SimEvent, SimWorkspace, visible_text
+from slack_cli_agent.slack import transcript
 
 
 def workspace(tmp_path: Path, events: list[SimEvent] | None = None) -> SimWorkspace:
@@ -218,6 +222,23 @@ class TestSimRunner:
         runner.run(SimRequest(text="질문"))
         assert not (tmp_path / "state" / "state.db").exists()
         assert (runner.sim_dir / "state.db").exists()
+
+
+class _IdleWorker:
+    def run_once(self) -> bool:
+        return False
+
+
+class TestSimDrain:
+    def test_an_idle_thread_pool_worker_does_not_hold_the_drain_open(self, tmp_path: Path) -> None:
+        runner = SimRunner(None, sim_dir=tmp_path, out=io.StringIO(), wait_timeout_sec=3.0)  # type: ignore[arg-type]
+        baseline = set(threading.enumerate())
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=transcript.RECENT_POOL_THREAD_PREFIX)
+        pool.submit(lambda: None).result()
+        started = time.monotonic()
+        assert runner._drain(_IdleWorker(), baseline) is False
+        pool.shutdown()
+        assert time.monotonic() - started < 2.0
 
 
 def test_sim_command_is_registered() -> None:
