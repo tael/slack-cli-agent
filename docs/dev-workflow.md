@@ -34,4 +34,16 @@ CLAUDE.md 에 있던 절을 그대로 옮긴 문서다. 색인은 [AGENTS.md](/A
 ## 이슈 추적 (이어서)
 
 - main 의 ref 갱신은 `.beads/hooks/reference-transaction` 이 본다. pre-commit 이 안 도는 cherry-pick·revert·비ff merge·rebase 도 새 커밋이 origin 쪽 ref 에서 닿지 않으면 거부한다. 운영 체크아웃을 옮기는 autosync·deploy 의 `merge --ff-only`·`checkout -B main <sha>`·`reset` 은 origin 커밋이라 통과한다(두 스크립트는 `core.hooksPath=/dev/null` 로 훅 없이도 돈다)
-- 푸시 전 게이트는 최하한 판(3.11)과 함께 `uv python find 3.14` 가 있으면 CI 최신 판(3.14)을 `.venv-3.14` 에서 병렬로 돌린다. 없으면 경고만 내고 하한 판만 돈다
+
+## Beads 동기화 개념 (옛 AGENTS.md 에서 옮김)
+
+> **Architecture in one line:** Issues live in a local Dolt database
+> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
+> git-compatible protocol), stored under `refs/dolt/data` on your git
+> remote — separate from `refs/heads/*` where your code lives.
+> `.beads/issues.jsonl` is a passive export, not the wire protocol.
+>
+> See [SYNC_CONCEPTS.md](https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md)
+> for the one-screen overview and anti-patterns (don't treat JSONL as the
+> source of truth; don't `bd import` during normal operation; don't
+> reach for third-party Dolt hosting before trying the default).

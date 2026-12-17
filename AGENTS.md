@@ -29,7 +29,7 @@
 
 - 규칙 표(ID·장치·상태)와 주석·코드 규약 상세: [docs/coding-rules.md](docs/coding-rules.md)
 - 시험 규칙(시험 선행, 시험 실행 명령, 시험 안에서 pytest 재실행 금지): [tests/AGENTS.md](tests/AGENTS.md)
-- 브랜치·머지·배포·롤백·커밋 전 검사 우회 금지: [docs/dev-workflow.md](docs/dev-workflow.md), 운영 절차 [docs/OPERATIONS.md](docs/OPERATIONS.md)
+- 브랜치·머지·배포·롤백·커밋 전 검사 우회 금지, Beads 동기화 개념: [docs/dev-workflow.md](docs/dev-workflow.md), 운영 절차 [docs/OPERATIONS.md](docs/OPERATIONS.md)
 - 설치물·운영물 경계: [docs/packaging-boundary.md](docs/packaging-boundary.md)
 - 이 파일의 줄 수 상한은 150줄이다. 상세 규칙은 위 문서에 쓰고 여기에는 색인만 둔다
 
@@ -51,6 +51,7 @@
 
 - 작업 추적은 bd(beads). 상세는 `bd prime`
 - 커밋과 푸시는 지시가 있을 때만 한다
+- 푸시 전 게이트는 최하한 판(3.11)과 함께 `uv python find 3.14` 가 있으면 CI 최신 판(3.14)을 `.venv-3.14` 에서 병렬로 돌린다. 없으면 경고만 내고 하한 판만 돈다
 
 ## Non-Interactive Shell Commands
 
