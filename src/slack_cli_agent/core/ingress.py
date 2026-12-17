@@ -131,6 +131,7 @@ class IngressService:
         self._notices = notices
         self._job_max_attempts = job_max_attempts
         self._enqueue_attempts = max(1, enqueue_attempts)
+        self._on_stored: Callable[[], None] | None = None
         self._not_accepted = RejectedRequests()
         self._sleep = sleep
         self._lock_budget = lock_budget
@@ -325,7 +326,9 @@ class IngressService:
         for attempt in range(self._enqueue_attempts):
             started = self._clock()
             try:
-                return self._queue.enqueue(ctx, max_attempts=self._job_max_attempts)
+                stored = self._queue.enqueue(ctx, max_attempts=self._job_max_attempts)
+                self._wake_worker(stored)
+                return stored
             except Exception as exc:  # noqa: BLE001 - any storage error is worth one more try
                 last = exc
                 log.warning("요청 적재 실패, 다시 시도한다 (%d회차) : %s", attempt + 1, exc)
@@ -334,6 +337,18 @@ class IngressService:
             finally:
                 self._warn_if_slow(self._clock() - started, attempt + 1)
         raise last if last is not None else RuntimeError("요청을 적재하지 못했다")
+
+    def set_on_stored(self, notify: Callable[[], None]) -> None:
+        """Called after each stored job to wake the worker's idle wait; failures are logged, not raised."""
+        self._on_stored = notify
+
+    def _wake_worker(self, stored: bool) -> None:
+        if not stored or self._on_stored is None:
+            return
+        try:
+            self._on_stored()
+        except Exception:
+            log.warning("작업자 깨우기에 실패했다", exc_info=True)
 
     def _warn_if_slow(self, elapsed: float, attempt: int) -> None:
         """Logs a store that succeeded only after a long wait.

@@ -30,6 +30,7 @@ from .core.errors import AgentError, ConfigError
 from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
 from .core.source_state import record_boot_commit
+from .core.wake import WakeListener, WakeSender
 from .preflight.suite import PreflightSuite
 from .profile_cli import ProfileCommand
 from .release_install import (
@@ -507,7 +508,10 @@ class IngressCommand(PreflightGatedServiceCommand):
                     logging.getLogger(__name__).warning(
                         "봇 신원을 기동 때 확정하지 못했다. 첫 이벤트에서 다시 조회한다"
                     )
-                app.ingress().register(gateway)
+                ingress = app.ingress()
+                ingress.register(gateway)
+                if hasattr(ingress, "set_on_stored"):
+                    ingress.set_on_stored(WakeSender(profile.paths.worker_wake).notify)
                 # Must be enabled before start: the socket connection only exists in
                 # this process, so a drop would otherwise go unnoticed.
                 app.connection_watch()
@@ -549,6 +553,8 @@ class WorkerCommand(PreflightGatedServiceCommand):
     def run_service(self, profile: Profile, args: argparse.Namespace, stdout: TextIO) -> int:
         app = self._factory(profile, self.resolver(profile))
         worker = app.worker(worker_id=args.worker_id)
+        if hasattr(worker, "listen_for_wake"):
+            worker.listen_for_wake(WakeListener(profile.paths.worker_wake))
         # Waits for in-flight work on shutdown; without this, SIGTERM kills the
         # process mid-request and the job stays stuck in the queue until the
         # next worker's stall timeout.
