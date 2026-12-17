@@ -55,7 +55,6 @@ SYSTEM_PROMPT = (
 )
 
 ECHO_SHINGLE = 8
-#: Overlapping shingles needed to call a sentence a repeat (3 shingles = 10 shared characters).
 ECHO_MIN_SHINGLES = 3
 ECHO_MIN_META = 2
 #: Words that also occur in ordinary acks; two of them together mean the ack describes its own rules.
@@ -93,8 +92,8 @@ def echoes_instructions(sentence: str, request: str = "") -> bool:
     """True when the sentence repeats the system prompt or names its rules instead of the request.
 
     Words and shingles that the request itself contains are ignored: an ack that quotes the request
-    is not repeating the instructions. A leak is preferred over a
-    dropped ack on conflict, because the worker still answers when the fast ack is skipped.
+    is not repeating the instructions. On conflict the ack is dropped rather than risking a leak,
+    because the worker still answers when the fast ack is skipped.
     """
     if _SKIP_WORD_RE.search(sentence) and "SKIP" not in request:
         return True
