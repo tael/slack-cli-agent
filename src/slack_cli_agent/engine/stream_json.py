@@ -75,11 +75,17 @@ def terminate_live_stream_json() -> None:
 
 @dataclass
 class _ResultWatch:
-    """Reads stdout lines as they arrive and says when the turn's result is final."""
+    """Reads stdout lines as they arrive and says when the turn's result is final.
+
+    `on_result` runs at every result event with no background task pending:
+    a process fed through stdin waits for more input after its result, so the
+    pipe has to be closed for it to exit.
+    """
 
     settled: SettledCheck
     ready: threading.Event
     progress: Callable[[str], None] | None = None
+    on_result: Callable[[], None] | None = None
 
     def __post_init__(self) -> None:
         self._lines: list[str] = []
@@ -97,7 +103,12 @@ class _ResultWatch:
         if pending is not None:
             self._tasks_pending = pending
             return
-        if event.get("type") == "result" and not self._tasks_pending and self.settled("".join(self._lines)):
+        if event.get("type") != "result" or self._tasks_pending:
+            return
+        if self.on_result is not None:
+            with contextlib.suppress(Exception):
+                self.on_result()
+        if self.settled("".join(self._lines)):
             self.ready.set()
 
 
@@ -137,46 +148,122 @@ def run_until_result(
     deadline. After an early return the deadline timer stays armed and ends the
     process group at expiry instead of raising.
     """
-    process = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=dict(env) if env is not None else None,
-        start_new_session=True,
-    )
-    out_chunks: list[str] = []
-    err_chunks: list[str] = []
-    result_ready = threading.Event()
-    watch = _ResultWatch(settled, result_ready, on_stdout_line)
-    readers = [
-        threading.Thread(target=_drain, args=(process.stdout, out_chunks, watch), daemon=True),
-        threading.Thread(target=_drain, args=(process.stderr, err_chunks, None), daemon=True),
-    ]
-    for reader in readers:
-        reader.start()
-    state = _Deadline(process, timeout)
-    state.start()
-    exited = threading.Event()
-    waiter = threading.Thread(target=_wait_exit, args=(process, exited), daemon=True)
-    waiter.start()
-    while not (exited.is_set() or result_ready.is_set()):
-        exited.wait(0.02)
-        if result_ready.is_set():
-            break
-    if exited.is_set():
-        return _finish_exited(cmd, process, readers, state, out_chunks, err_chunks, timeout)
-    if not state.detach():
-        return _finish_exited(cmd, process, readers, state, out_chunks, err_chunks, timeout)
-    LIVE_PROCESSES.add(process)
-    threading.Thread(
-        target=_reap, args=(process, readers, state, exited), daemon=True, name="stream-json-reaper",
-    ).start()
-    return StreamedProcess(
-        cmd, 0, "".join(list(out_chunks)), "".join(list(err_chunks)), output_truncated=False,
-    )
+    return StreamJsonRun(cmd, cwd, timeout, env, settled, on_stdout_line).result()
+
+
+class StreamJsonRun:
+    """One engine process, started now; `result()` collects it.
+
+    With `stdin_input` the process is started without its prompt and waits
+    for `send()`; the deadline counts from the start either way.
+    """
+
+    def __init__(
+        self,
+        cmd: list[str],
+        cwd: str,
+        timeout: float,
+        env: Mapping[str, str] | None,
+        settled: SettledCheck,
+        on_stdout_line: Callable[[str], None] | None = None,
+        *,
+        stdin_input: bool = False,
+    ) -> None:
+        self._cmd = cmd
+        self._timeout = timeout
+        self._process = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdin=subprocess.PIPE if stdin_input else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(env) if env is not None else None,
+            start_new_session=True,
+        )
+        self._out: list[str] = []
+        self._err: list[str] = []
+        self._result_ready = threading.Event()
+        watch = _ResultWatch(settled, self._result_ready, on_stdout_line, self.close_input)
+        self._readers = [
+            threading.Thread(target=_drain, args=(self._process.stdout, self._out, watch), daemon=True),
+            threading.Thread(target=_drain, args=(self._process.stderr, self._err, None), daemon=True),
+        ]
+        for reader in self._readers:
+            reader.start()
+        self._exited = threading.Event()
+        threading.Thread(target=_wait_exit, args=(self._process, self._exited), daemon=True).start()
+        self._state = _Deadline(self._process, timeout)
+        self._state.start()
+        LIVE_PROCESSES.add(self._process)
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def send(self, text: str) -> None:
+        """Writes one stdin line; OSError when the process is already gone."""
+        stdin = self._process.stdin
+        if stdin is None:
+            raise OSError("엔진 입력 파이프가 없다")
+        stdin.write(text if text.endswith("\n") else text + "\n")
+        stdin.flush()
+
+    def close_input(self) -> None:
+        stdin = self._process.stdin
+        if stdin is not None:
+            with contextlib.suppress(OSError, ValueError):
+                stdin.close()
+
+    def result(self) -> StreamedProcess:
+        while not (self._exited.is_set() or self._result_ready.is_set()):
+            self._exited.wait(0.02)
+        if self._exited.is_set() or not self._state.detach():
+            return self._finish_exited()
+        threading.Thread(target=self._reap, daemon=True, name="stream-json-reaper").start()
+        return StreamedProcess(
+            self._cmd, 0, "".join(list(self._out)), "".join(list(self._err)), output_truncated=False,
+        )
+
+    def cancel(self) -> None:
+        """Ends the process group now and reaps it; for a run nobody will collect."""
+        self._state.cancel()
+        _signal_group(self._process, signal.SIGTERM)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self._process.wait(timeout=TERM_GRACE_SEC)
+        _signal_group(self._process, signal.SIGKILL)
+        self._process.wait()
+        self.close_input()
+        _join_readers(self._readers, self._process)
+        LIVE_PROCESSES.discard(self._process)
+
+    def _finish_exited(self) -> StreamedProcess:
+        process = self._process
+        returncode = process.wait()
+        self._state.cancel()
+        self._state.join_if_expired()
+        truncated = not _join_readers(self._readers, process)
+        LIVE_PROCESSES.discard(process)
+        if self._state.expired.is_set():
+            raise subprocess.TimeoutExpired(
+                self._cmd, self._timeout, output="".join(self._out), stderr="".join(self._err),
+            )
+        return StreamedProcess(
+            self._cmd, returncode, "".join(self._out), "".join(self._err), output_truncated=truncated,
+        )
+
+    def _reap(self) -> None:
+        """Waits the process out so it leaves no zombie; the deadline timer is what ends a stuck one."""
+        process = self._process
+        try:
+            self._exited.wait()
+            returncode = process.returncode
+            self._state.cancel()
+            _join_readers(self._readers, process)
+            if returncode not in (0, None):
+                log.warning("결과를 돌려준 뒤 엔진이 종료코드 %s 로 끝났다 : pid=%d", returncode, process.pid)
+        finally:
+            LIVE_PROCESSES.discard(process)
 
 
 def _wait_exit(process: subprocess.Popen[str], exited: threading.Event) -> None:
@@ -227,36 +314,3 @@ class _Deadline:
         if not self.exited.wait(TERM_GRACE_SEC):
             log.warning("종료 요청 뒤 %.0f초 안에 안 끝나 강제 종료한다 : pid=%d", TERM_GRACE_SEC, pid)
         _signal_group(self._process, signal.SIGKILL)
-
-
-def _finish_exited(
-    cmd: list[str], process: subprocess.Popen[str], readers: list[threading.Thread],
-    state: _Deadline, out_chunks: list[str], err_chunks: list[str], timeout: float,
-) -> StreamedProcess:
-    returncode = process.wait()
-    state.cancel()
-    state.join_if_expired()
-    truncated = not _join_readers(readers, process)
-    if state.expired.is_set():
-        raise subprocess.TimeoutExpired(
-            cmd, timeout, output="".join(out_chunks), stderr="".join(err_chunks),
-        )
-    return StreamedProcess(
-        cmd, returncode, "".join(out_chunks), "".join(err_chunks), output_truncated=truncated,
-    )
-
-
-def _reap(
-    process: subprocess.Popen[str], readers: list[threading.Thread], state: _Deadline,
-    exited: threading.Event,
-) -> None:
-    """Waits the process out so it leaves no zombie; the deadline timer is what ends a stuck one."""
-    try:
-        exited.wait()
-        returncode = process.returncode
-        state.cancel()
-        _join_readers(readers, process)
-        if returncode not in (0, None):
-            log.warning("결과를 돌려준 뒤 엔진이 종료코드 %s 로 끝났다 : pid=%d", returncode, process.pid)
-    finally:
-        LIVE_PROCESSES.discard(process)

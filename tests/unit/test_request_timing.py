@@ -459,8 +459,8 @@ class Test_pipeline_stage_sec:
         stages = deps["audit"].records[-1]["stage_sec"]
         names = [name for name in stages if name != "total_sec"]
         assert names == [
-            "turn_basis", "session_resolve", "build_prompt", "mcp_select",
-            "request_build", "retrieval", "compose", "launch_prep",
+            "turn_basis", "session_resolve", "mcp_select",
+            "request_build", "retrieval", "build_prompt", "compose", "launch_prep",
             "engine", "finish_review", "settle_session", "postprocess", "post_prep", "origin_check",
             "post",
         ]

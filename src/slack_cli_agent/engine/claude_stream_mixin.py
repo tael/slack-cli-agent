@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from slack_cli_agent.engine.transport import Transport
 
 STREAM_JSON_OPTION = "stream_json"
+PREWARM_OPTION = "prewarm"
 
 
 class StreamJsonTurnMixin:
@@ -25,11 +26,13 @@ class StreamJsonTurnMixin:
 
     def stream_json_enabled(self, request: EngineRequest) -> bool:
         """The profile option is exactly true and the turn runs as -p, which is the only mode that reads it."""
+        return self._option_on(STREAM_JSON_OPTION) and not self.wants_interactive(request)  # type: ignore[attr-defined]
+
+    def _option_on(self, name: str) -> bool:
         try:
-            options = self.spec.options  # type: ignore[attr-defined]
+            return self.spec.options.get(name) is True  # type: ignore[attr-defined]
         except ConfigError:
             return False
-        return options.get(STREAM_JSON_OPTION) is True and not self.wants_interactive(request)  # type: ignore[attr-defined]
 
     def transport_for(self, request: EngineRequest) -> Transport | None:
         interactive: Transport | None = super().transport_for(request)  # type: ignore[misc]
@@ -45,3 +48,11 @@ class StreamJsonTurnMixin:
         """
         response = self.parse(stdout, "", 0)  # type: ignore[attr-defined]
         return response.ok and not is_silent(response.body)
+
+    def warm_form(self, cmd: list[str], request: EngineRequest) -> list[str] | None:
+        if not self.stream_json_enabled(request) or len(cmd) < 3 or cmd[-2] != "--":
+            return None
+        return [*cmd[:-2], "--input-format", "stream-json"]
+
+    def can_warm(self, request: EngineRequest) -> bool:
+        return self.stream_json_enabled(request) and self._option_on(PREWARM_OPTION)

@@ -79,19 +79,23 @@ def planner_call(
     return text + prompt, schema
 
 
+def new_result_path(directory: Path | None = None) -> Path:
+    return (directory or Path(tempfile.gettempdir())) / f"sca-plan-prestart-{uuid.uuid4().hex}.json"
+
+
 class PlanPrestart:
     """Context manager around one planner call. `path` is what the hooks read."""
 
     def __init__(
         self, runner: OneShotRunner, *, turn_id: str, model: str, timeout_sec: float = TIMEOUT_SEC,
-        directory: Path | None = None, now: Callable[[], float] = time.time,
+        directory: Path | None = None, now: Callable[[], float] = time.time, path: Path | None = None,
     ) -> None:
         self._runner = runner
         self._turn_id = turn_id
         self._model = model
         self._timeout = timeout_sec
         self._now = now
-        self.path = (directory or Path(tempfile.gettempdir())) / f"sca-plan-prestart-{uuid.uuid4().hex}.json"
+        self.path = path or new_result_path(directory)
         self._started = 0.0
         self._lock = threading.Lock()
         self._closed = False

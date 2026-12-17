@@ -13,3 +13,14 @@
     - 워커 종료 시 `terminate_live_stream_json()` 이 남은 그룹을 종료
 - 확인: audit request 행의 `time_breakdown.other_sec` 이 줄어든다(sim 에서 약 2.0초 -> 0.02초)
 - 끄기: 프로필에서 옵션을 지우고 재기동
+
+## 미리 띄우기 (prewarm)
+
+- 프로필 `primary_engine.options.prewarm` 이 JSON `true` 이고 `stream_json` 도 `true` 일 때만 동작한다(기본 꺼짐)
+- 핸들러가 세션·도구·시스템 프롬프트를 정한 직후 claude 를 `--input-format stream-json` 으로 띄우고, 슬랙 조회·검색 발췌로 사용자 프롬프트를 만드는 동안 기동(MCP 연결 포함)을 병행한다. 프롬프트가 완성되면 stdin 으로 user 메시지를 보낸다
+- 엔진 호출 시점에 지금 만들었을 명령줄(프롬프트 제외)·환경(기한·지식 파일 제외)·지식 텍스트가 미리 띄운 것과 같을 때만 쓴다. 다르면 종료하고 기존 방식으로 새로 띄운다(로그 `미리 띄운 엔진이 이번 호출과 달라`)
+- 새 세션 재시도, 보조 엔진, 모델 후보 재시도, 후속 재실행은 미리 띄운 프로세스를 쓰지 않는다(요청당 한 번만 소비)
+- 흡수·예외·엔진 호출 전 종료에서는 `_handle` 의 finally 가 프로세스를 종료한다. 워커 종료 시 남은 것도 `terminate_live_stream_json()` 이 종료한다
+- 요청 기한은 프로세스 시작부터 센다
+- 계획 선기동(plan_prestart) 턴은 결과 파일 경로를 미리 정해 미리 띄운 프로세스 환경에 싣는다
+- 확인: 로그 `미리 띄운 엔진에 프롬프트를 전달한다 : ... 기동 후 N초`(N 이 pre_engine 과 겹친 시간), audit `time_breakdown.startup_sec` 이 줄어든다

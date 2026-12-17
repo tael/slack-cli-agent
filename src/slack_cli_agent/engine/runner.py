@@ -19,7 +19,6 @@ import os
 import signal
 import subprocess
 import time
-from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -30,7 +29,7 @@ from ..core.intake_ack import strip_leading_ack
 from ..core.secrets import redact
 from ..guard.finish_review import KNOWLEDGE_FILE_ENV
 from ..observability.progress_hook import append_tool
-from ..session.manager import AUTH_FAILURE_REASON, CAPABILITY_UNMET_REASON
+from ..session.manager import CAPABILITY_UNMET_REASON
 from .base import (
     CallOrigin,
     ElapsedSource,
@@ -50,11 +49,31 @@ from .capability import (
     ToolRestriction,
 )
 from .environment import EngineEnvironmentPolicy, turn_budget_env
+from .invokers import (
+    DIRECT_AUTH_FAILURE_REPLY as DIRECT_AUTH_FAILURE_REPLY,
+)
+from .invokers import (
+    DIRECT_AUTH_NOTIFY_INTERVAL_SEC as DIRECT_AUTH_NOTIFY_INTERVAL_SEC,
+)
+from .invokers import (
+    DirectInvoker as DirectInvoker,
+)
+from .invokers import (
+    EngineInvoker as EngineInvoker,
+)
+from .invokers import (
+    EngineRunPort as EngineRunPort,
+)
+from .invokers import (
+    FallbackInvoker as FallbackInvoker,
+)
 from .stream import StreamedProcess, run_streaming, timeout_raw
+from .stream_json import StreamJsonRun
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
 from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
 from .turn_id import with_default_turn_id
+from .warm import WARM_TURNS, WarmCapable, WarmTurn, engine_can_warm, warm_form_of
 
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition, EngineSpec
@@ -205,21 +224,7 @@ class EngineRunner:
     def run(self, engine: Engine, request: EngineRequest,
            timeout_sec: float | None = None) -> EngineResponse:
         try:
-            # Resolved before prepare() so an engine with no policy fails before
-            # writing its config file. engine.spec (for the model name below)
-            # and capabilities_for() can raise the same way, so they share this
-            # try -- none of the three may reach the block below uncaught.
-            policy = self._environment_policy or engine.environment_policy()
-            if request.session_id is None:
-                # Only here is the concrete engine known: FallbackEngine picks
-                # primary or secondary in its own run(), and the recovery probe
-                # sends a switched-state request back to the primary.
-                request = dataclasses.replace(request, session_id=engine.new_session_id())
-            if not request.model:
-                # Same reason as session_id: model naming is per-engine and the
-                # concrete engine is only known here.
-                request = dataclasses.replace(request, model=engine.spec.model)
-            actual = engine.capabilities_for(request)
+            request, policy, actual = self._resolve(engine, request)
         except ConfigError as e:
             return self._config_error_response(engine, request, e)
         recorded = self._record_capabilities(engine, request, actual)
@@ -234,6 +239,75 @@ class EngineRunner:
         request = dataclasses.replace(request, timeout_sec=timeout)
         request = with_default_turn_id(request)
         self._record_payload(engine, request)
+        source, knowledge_file = self._turn_source(request, timeout)
+        try:
+            return self._run_attempts(engine, request, policy, source, timeout)
+        finally:
+            if knowledge_file is not None:
+                with contextlib.suppress(OSError):
+                    knowledge_file.unlink()
+
+    def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:
+        """Starts the engine ahead of its prompt when the call allows it; records and raises nothing.
+
+        `run` decides whether the early process is the one it would have started."""
+        if not request.request_id or not isinstance(engine, WarmCapable) or not engine.can_warm(request):
+            return
+        knowledge_file: Path | None = None
+        try:
+            request, policy, _ = self._resolve(engine, request)
+            timeout = timeout_sec if timeout_sec is not None else self._settings.request_timeout_sec
+            request = with_default_turn_id(dataclasses.replace(request, timeout_sec=timeout))
+            source, knowledge_file = self._turn_source(request, timeout)
+            engine.prepare(request)
+            argv = engine.warm_form(engine.build_command(request), request)
+            if argv is None:
+                self._drop_knowledge_file(knowledge_file)
+                return
+            env = {**policy.build(source), **engine.process_env(request)}
+            process = StreamJsonRun(
+                argv, str(request.workdir), timeout, env, engine.result_is_final, stdin_input=True,
+            )
+        except Exception:
+            self._drop_knowledge_file(knowledge_file)
+            log.warning("엔진 미리 띄우기에 실패해 기존 방식으로 실행한다", exc_info=True)
+            return
+        WARM_TURNS.put(
+            request.request_id, WarmTurn(process, argv, env, request.review_knowledge, knowledge_file),
+        )
+
+    def cancel_warm(self, request_id: str) -> None:
+        if request_id:
+            WARM_TURNS.cancel(request_id)
+
+    @staticmethod
+    def _drop_knowledge_file(path: Path | None) -> None:
+        if path is not None:
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+    def _resolve(
+        self, engine: Engine, request: EngineRequest,
+    ) -> tuple[EngineRequest, EngineEnvironmentPolicy, EngineCapabilities]:
+        """The request with its session and model filled in, the env policy, and the guarantee this engine gives it."""
+        # Resolved before prepare() so an engine with no policy fails before
+        # writing its config file. engine.spec (for the model name below)
+        # and capabilities_for() can raise the same way, so they share one
+        # ConfigError path for the caller.
+        policy = self._environment_policy or engine.environment_policy()
+        if request.session_id is None:
+            # Only here is the concrete engine known: FallbackEngine picks
+            # primary or secondary in its own run(), and the recovery probe
+            # sends a switched-state request back to the primary.
+            request = dataclasses.replace(request, session_id=engine.new_session_id())
+        if not request.model:
+            # Same reason as session_id: model naming is per-engine and the
+            # concrete engine is only known here.
+            request = dataclasses.replace(request, model=engine.spec.model)
+        return request, policy, engine.capabilities_for(request)
+
+    def _turn_source(self, request: EngineRequest, timeout: float) -> tuple[dict[str, str], Path | None]:
+        """The env the engine policy filters for this turn, and the review knowledge file it names."""
         base_source = self._source_env if self._source_env is not None else os.environ
         # Stamp the turn deadline so the child engine's Stop hook and Bash
         # PreToolUse guard can see how much turn budget is left. Computed
@@ -258,12 +332,7 @@ class EngineRunner:
         else:
             # An inherited value would point the hook at another call's file.
             source.pop(KNOWLEDGE_FILE_ENV, None)
-        try:
-            return self._run_attempts(engine, request, policy, source, timeout)
-        finally:
-            if knowledge_file is not None:
-                with contextlib.suppress(OSError):
-                    knowledge_file.unlink()
+        return source, knowledge_file
 
     def _run_attempts(
         self, engine: Engine, request: EngineRequest, policy: EngineEnvironmentPolicy,
@@ -301,6 +370,14 @@ class EngineRunner:
             started = time.monotonic()
             transport = engine.transport_for(attempt)
             execute = self._run if transport is None else transport.run
+            warm = WARM_TURNS.take(attempt.request_id) if index == 0 and attempt.request_id else None
+            if warm is not None:
+                same = warm.matches(warm_form_of(engine, cmd, attempt), extra["env"], attempt.review_knowledge)
+                if sink is None and same:
+                    execute = warm.run
+                else:
+                    log.info("미리 띄운 엔진이 이번 호출과 달라 버리고 새로 띄운다 : request=%s", attempt.request_id)
+                    warm.cancel()
             try:
                 completed = execute(
                     cmd, cwd=str(attempt.workdir), timeout=attempt_timeout, **extra,
@@ -642,95 +719,6 @@ class EngineRunner:
         return run_streaming(cmd, cwd, timeout, env, on_stdout_line)
 
 
-class EngineInvoker(ABC):
-    """Runs one engine call. Callers don't know whether fallback is configured.
-
-    Calling EngineRunner.run(engine, request) directly, bypassing this,
-    skips FallbackEngine.run() even when fallback is configured — its
-    switch decision and state recording never run, so hitting a usage
-    limit never triggers a switch. Assembly decides which invoker to
-    use; callers only see this contract.
-    """
-
-    @abstractmethod
-    def invoke(self, request: EngineRequest,
-               origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse: ...
-
-
-class EngineRunPort(Protocol):
-    """What DirectInvoker needs. EngineRunner satisfies it."""
-
-    def run(self, engine: Engine, request: EngineRequest) -> EngineResponse: ...
-
-
-#: The line left in the thread when a single engine's login has expired.
-DIRECT_AUTH_FAILURE_REPLY = "엔진 로그인이 풀려 이 요청을 처리하지 못했습니다. 관리자에게 알렸습니다."
-
-#: Interval that keeps a DM from going out for every request that arrives
-#: while the login is expired.
-DIRECT_AUTH_NOTIFY_INTERVAL_SEC = 3600.0
-
-
-class DirectInvoker(EngineInvoker):
-    """No fallback configured — runs that one engine via the runner.
-
-    A lapsed-login failure is made visible to people here. Without a fallback,
-    FallbackEngine's auth-failure detection never runs, so codex exit code 1 stays a
-    private failure and the thread gets no reply.
-    """
-
-    def __init__(self, runner: EngineRunPort, engine: Engine,
-                 notify: Callable[[str], object] | None = None,
-                 clock: Callable[[], float] = time.time) -> None:
-        self._runner = runner
-        self._engine = engine
-        self._notify = notify
-        self._clock = clock
-        self._last_auth_notice = float("-inf")
-
-    def invoke(self, request: EngineRequest,
-               origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
-        # No fallback means no recovery probe, so origin has nothing to gate.
-        response = self._runner.run(self._engine, request)
-        # A success has nothing to judge, and a runner double returning
-        # something that is not a response passes through unchanged.
-        if not isinstance(response, EngineResponse) or response.ok:
-            return response
-        note = self._engine.detect_auth_failure(response)
-        if note is None:
-            return response
-        self._notify_auth_failure(note)
-        # auth_failure is in NO_RETRY_REASONS, so the new-session retry does
-        # not burn the same credential once more.
-        return dataclasses.replace(
-            response, body=DIRECT_AUTH_FAILURE_REPLY, user_facing=True,
-            failure_reason=AUTH_FAILURE_REASON,
-        )
-
-    def _notify_auth_failure(self, note: str) -> None:
-        if self._notify is None:
-            return
-        now = self._clock()
-        if now - self._last_auth_notice < DIRECT_AUTH_NOTIFY_INTERVAL_SEC:
-            return
-        self._last_auth_notice = now
-        try:
-            self._notify(f"*{self._engine.name} 로그인이 풀렸습니다*\n\n- {note}")
-        except Exception:  # a failed notice must not end the request
-            log.exception("로그인 풀림 알림에 실패했다")
-
-
-class FallbackInvoker(EngineInvoker):
-    """Fallback configured — delegates to FallbackEngine.run(), which includes the switch decision."""
-
-    def __init__(self, engine: FallbackEngine) -> None:
-        self._engine = engine
-
-    def invoke(self, request: EngineRequest,
-               origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
-        return self._engine.run(request, origin)
-
-
 class FallbackEngine(Engine):
     """Delegates to the secondary engine when the primary reports a usage limit.
 
@@ -871,6 +859,14 @@ class FallbackEngine(Engine):
             return self._run_secondary(request)
 
         return self._run_primary(request)
+
+    def can_warm(self, request: EngineRequest) -> bool:
+        return not self.switcher.load() and engine_can_warm(self.primary, self._fit(self.primary, request))
+
+    def warm_up(self, request: EngineRequest) -> None:
+        """Starts the primary early; only while no engine switch is in force, as `run` then picks the primary."""
+        if not self.switcher.load():
+            self.runner.warm_up(self.primary, self._fit(self.primary, request))
 
     def _run_primary(self, request: EngineRequest) -> EngineResponse:
         """Runs the primary; starts a switch when the next request would fail the same way.

@@ -1,0 +1,94 @@
+"""Prepare stage of RequestPipeline that starts the engine before the user prompt is written."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from ..engine.base import Engine, EngineRequest
+from ..engine.invokers import EngineInvoker
+from ..engine.warm import engine_can_warm
+from ..guard.plan_agent import PRESTART_ENV
+from .plan_prestart import new_result_path
+
+if TYPE_CHECKING:
+    from .pipeline import _Turn
+
+log = logging.getLogger(__name__)
+
+
+class WarmStageMixin:
+    _engine: Engine
+    _invoker: EngineInvoker
+
+    if TYPE_CHECKING:
+        def _compose_system_prompt(self, turn: _Turn, *, resumed: bool) -> tuple[str, dict[str, Any], str, str]: ...
+
+        def _plan_prestart_applies(self, engine_env: Mapping[str, str]) -> bool: ...
+
+        def _excerpts_for(self, *args: Any) -> tuple[str, tuple[str, ...], dict[str, Any]]: ...
+
+        def _build_prompt(self, ctx: Any, scope: str, decision: Any) -> str: ...
+
+    def _cancel_warm(self, request_id: str) -> None:
+        cancel = getattr(self._invoker, "cancel_warm", None)
+        if cancel is not None:
+            cancel(request_id)
+
+    def _warm_start(self, turn: _Turn) -> None:
+        """Starts the engine process while the slow lookups of the user prompt are still to run.
+
+        The system prompt, session, tools and servers are settled by now; only
+        the user prompt (thread transcript, retrieval excerpts) is not. A failure
+        here leaves the turn on the usual serial path.
+        """
+        try:
+            if not engine_can_warm(self._engine, turn.request):
+                return
+            turn.request = self._compose_request(turn)
+            env = turn.request.engine_env
+            if self._plan_prestart_applies(env):
+                # The planner starts after the prompt exists; its result file path is fixed now so the early
+                # process carries the same env as the one the prestart stage would have started.
+                turn.request = replace(turn.request, engine_env={**env, PRESTART_ENV: str(new_result_path())})
+            self._invoker.warm_up(turn.request)
+        except Exception:
+            log.warning("엔진 미리 띄우기를 시작하지 못해 순서대로 진행한다", exc_info=True)
+
+    def _compose_request(self, turn: _Turn, prompt: str | None = None) -> EngineRequest:
+        from .pipeline import _with_request_header, tier_note_retarget
+
+        request, tier, delegation = turn.request, turn.tier, turn.delegation
+        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
+            turn, resumed=turn.decision.resume,
+        )
+        return replace(
+            request, prompt="" if prompt is None else _with_request_header(header, prompt),
+            system_prompt=system_prompt, budget_report=budget_report,
+            review_knowledge=knowledge,
+            retarget=tier_note_retarget(turn.principal, tier, delegation),
+        )
+
+    def _finish_prepare(self, turn: _Turn) -> _Turn:
+        from ..session.manager import SYSTEM_PROMPT_RESET_REASON, THRESHOLD_RESET_REASON
+        from .pipeline import _SYSTEM_PROMPT_RESET_NOTE, _THRESHOLD_RESET_NOTE
+
+        ctx, decision = turn.ctx, turn.decision
+        turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts_for(
+            ctx, turn.principal, turn.tier, turn.key, decision, turn.channel_mode, turn.channel_slug, turn.rich,
+            turn.chat_level, turn.delegation,
+        )
+        turn.stages.mark("retrieval")
+        prompt = self._build_prompt(ctx, turn.scope, decision)
+        turn.stages.mark("build_prompt")
+        if decision.reset_reason == THRESHOLD_RESET_REASON:
+            # The new session re-read the thread from the start (_build_prompt rebuilt
+            # the whole transcript).
+            prompt = f"{_THRESHOLD_RESET_NOTE}\n\n{prompt}"
+        elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
+            prompt = f"{_SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
+        turn.request = self._compose_request(turn, prompt)
+        turn.stages.mark("compose")
+        return turn

@@ -67,7 +67,10 @@ class PlanStageMixin:
             prompt, model=model, env=claude_env, json_schema=schema, executable=claude_executable(binary, claude_env),
             cwd=turn.workdir,
         )
-        prestart = PlanPrestart(runner, turn_id=env.get(TURN_ID_ENV, ""), model=model)
+        early = env.get(PRESTART_ENV)
+        prestart = PlanPrestart(
+            runner, turn_id=env.get(TURN_ID_ENV, ""), model=model, path=Path(early) if early else None,
+        )
         turn.request = replace(turn.request, engine_env={**env, PRESTART_ENV: str(prestart.path)})
         return prestart
 

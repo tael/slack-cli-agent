@@ -151,6 +151,7 @@ from .pipeline_reply import (
     should_rerun_owner_silence,
 )
 from .pipeline_slow import slow_request_meta
+from .pipeline_warm import WarmStageMixin
 from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
@@ -264,7 +265,7 @@ def _spawn_daemon(fn: Callable[[], None]) -> None:
     threading.Thread(target=fn, name="post-correct", daemon=True).start()
 
 
-class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
+class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin, WarmStageMixin):
     def __init__(
         self,
         *,
@@ -646,7 +647,10 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         if (skipped := self._skip_absorbed(ctx)) is not None:
             return skipped
         turn = self._prepare(ctx)
-        self._run_engine(turn)
+        try:
+            self._run_engine(turn)
+        finally:
+            self._cancel_warm(turn.request.request_id)
         if not turn.response.ok:
             return self._finish_failed(turn)
         self._settle_session(turn)
@@ -727,14 +731,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # audit can group one request's attempts.
         request_id = self._new_request_id()
 
-        prompt = self._build_prompt(ctx, scope, decision)
-        stages.mark("build_prompt")
-        if decision.reset_reason == THRESHOLD_RESET_REASON:
-            # The new session re-read the thread from the start (_build_prompt rebuilt
-            # the whole transcript).
-            prompt = f"{_THRESHOLD_RESET_NOTE}\n\n{prompt}"
-        elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
-            prompt = f"{_SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
         # A resumed turn keeps the servers its session attached earlier
         # (core/mcp_routing.py).
         mcp_selection = select_mcp_servers(
@@ -747,7 +743,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             if self._progress is not None else None
         )
         request = EngineRequest(
-            prompt=prompt,
+            prompt="",
             # Composed below: the tier note reads what this request can reach,
             # which the engine decides from the finished request.
             system_prompt="",
@@ -799,13 +795,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # lost.
         context_reset = decision.reset_reason in (THRESHOLD_RESET_REASON, SYSTEM_PROMPT_RESET_REASON)
         stages.mark("request_build")
-        excerpts, excerpt_paths, retrieval_audit = self._excerpts_for(
-            ctx, principal, tier, key, decision, channel_mode, channel_slug, rich, chat_level,
-            delegation,
-        )
-        stages.mark("retrieval")
         turn = _Turn(
-            excerpts=excerpts, excerpt_paths=excerpt_paths, retrieval_audit=retrieval_audit,
+            excerpts="", excerpt_paths=(), retrieval_audit={},
             ctx=ctx, start=start, mono_start=mono_start, stages=stages, principal=principal,
             model=model, effort=effort, config=config, workdir=workdir, rich=rich,
             flat=reply_is_flat(config, ctx.ts, ctx.thread_ts),
@@ -818,17 +809,12 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             context_reset=context_reset,
             context_reset_reason=decision.reset_reason if context_reset else "",
         )
-        system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
-            turn, resumed=decision.resume,
-        )
-        stages.mark("compose")
-        turn.request = replace(
-            request, prompt=_with_request_header(header, prompt),
-            system_prompt=system_prompt, budget_report=budget_report,
-            review_knowledge=knowledge,
-            retarget=tier_note_retarget(principal, tier, delegation),
-        )
-        return turn
+        self._warm_start(turn)
+        try:
+            return self._finish_prepare(turn)
+        except BaseException:
+            self._cancel_warm(request.request_id)
+            raise
 
     def _run_engine(self, turn: _Turn) -> None:
         """Runs the engine, once more on a fresh session when the resumed one broke."""
