@@ -643,14 +643,14 @@ class TestEngineSuccess:
         assert rec["answer_ts"] == "1300.000100"
         assert rec["answer_parts"] == ["1300.000100", "1300.000200"]
 
-    def test_attaches_only_in_progress_marker_and_leaves_final_marker_to_worker(self, tmp_path: Path) -> None:
-        """The worker sets the final reaction. Setting both duplicates the Slack call and
-        overwrites the watch reaction with the done one.
+    def test_attaches_no_marker_itself_and_leaves_both_marks_to_the_caller(self, tmp_path: Path) -> None:
+        """Ingress or the worker already put the in-progress mark on, and the worker sets the
+        final one. A third in-progress call here costs a Slack round trip on every turn.
         """
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         outcome = pipeline.handle(make_ctx())
 
-        assert deps["reactions"].events == [("processing", "C1", "1700000001.000100")]
+        assert deps["reactions"].events == []
         assert outcome.ok is True
         assert outcome.watching is False
         assert outcome.silent is False
@@ -1711,7 +1711,7 @@ class TestVoiceAttachmentTranscribedInWorker:
     events for the whole clip, so transcription happens after the queue.
     """
 
-    def test_loads_transcribed_speech_after_processing_marker_into_prompt_context(self) -> None:
+    def test_loads_transcribed_speech_without_adding_a_marker_of_its_own(self) -> None:
         reactions = FakeReactions()
         order: list[list[tuple[str, str, str]]] = []
 
@@ -1731,7 +1731,7 @@ class TestVoiceAttachmentTranscribedInWorker:
         voice, photo = parts["composer"].contexts[0].files
         assert voice["transcript"] == "회의 잡아 줘"
         assert "transcript" not in photo
-        assert len(order) == 1 and order[0][0][0] == "processing"
+        assert order == [[]]
 
     def test_without_a_dictation_engine_it_carries_the_failure_reason(self) -> None:
         files = ({"name": "voice.m4a", "mimetype": "audio/mp4", "local_path": "/a/voice.m4a"},)

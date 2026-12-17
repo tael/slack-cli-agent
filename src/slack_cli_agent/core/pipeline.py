@@ -687,9 +687,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         """Works out who asks, where the turn runs and the finished engine request."""
         start = self._now()
         mono_start = self._monotonic()
-        self._mark_processing(ctx)
-        # Transcribed after the processing mark is on, so progress stays visible
-        # while it runs.
+        # Transcribed after the processing mark is on (ingress or the worker put it
+        # there), so progress stays visible while it runs.
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
@@ -1933,10 +1932,6 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             return time.time() - ctx.queued_at
         except TypeError:
             return None
-
-    def _mark_processing(self, ctx: RequestContext) -> None:
-        if self._reactions is not None:
-            self._reactions.mark_processing(ctx.channel, ctx.ts)
 
 
 

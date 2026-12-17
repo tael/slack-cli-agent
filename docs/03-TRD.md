@@ -382,7 +382,7 @@ class RequestContext:
     late: bool                 # 캐치업으로 다시 집은 것
     requeued: bool             # 대기줄에서 다시 꺼낸 것
     queued_at: float | None
-    first_reaction_at: float | None
+    first_reaction_at: float | None   # 접수가 eyes 를 달기로 정한 시각(대기·재적재·캐치업 등은 워커가 eyes 를 단 시각)
 ```
 
 원본은 슬랙 이벤트 dict 에 `_unaddressed`, `_late`, `_requeued`, `_queued_at`
