@@ -997,9 +997,7 @@ class Application(TurnTranscriptQueries):
                     # all three happen to agree on UUID.
                     new_session_id=self.engine.new_session_id,
                 ),
-                engine=self.engine,
-                invoker=self.engine_invoker,
-                guard_pipeline=self._guards(),
+                engine=self.engine, invoker=self.engine_invoker, guard_pipeline=self._guards(),
                 post_corrector=(
                     FigurativeGuard(self._settings, is_chat=self._is_chat_channel)
                     if self._settings.figurative_check and self._settings.figurative_after_post
@@ -1012,10 +1010,10 @@ class Application(TurnTranscriptQueries):
                     else None
                 ),
                 pending_ledger=self._settings.pending_ledger,
-                auto_resume=build_auto_resume(self._settings, self.audit(), self.queue(), self._profile.state_dir),
-                publisher=self.publisher(),
-                audit=self.audit(),
-                channels=self._channels,
+                auto_resume=build_auto_resume(
+                    self._settings, self.audit(), self.queue(), self._profile.state_dir, self._turn_progress,
+                ),
+                publisher=self.publisher(), audit=self.audit(), channels=self._channels,
                 default_workdir=self._profile.work_root,
                 light_workdir=self._profile.light_workdir,
                 owner_user_id=self._profile.owner_user_id,

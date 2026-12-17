@@ -17,10 +17,12 @@ from typing import Any, Protocol
 
 from ..auth.principal import TrustLevel
 from ..config.settings import RuntimeSettings
+from ..engine.turn_progress import TurnProgress
 from ..observability.audit import IncidentKind
 from .audit_execution_path import execution_path_fields
 from .context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from .markers import take_ask_tag, take_continue_tag
+from .timeout_answer import timeout_answer
 
 log = logging.getLogger(__name__)
 
@@ -150,6 +152,7 @@ class AutoResume:
     def __init__(
         self, *, mode: str, audit: Any, queue: Any, limits: ResumeLimits, now: Callable[[], float],
         max_attempts: int = 0, guard_log: Path | None = None,
+        progress: Callable[[str, str, Path | None, float], TurnProgress | None] | None = None,
     ) -> None:
         self._mode = mode if mode in (MODE_SHADOW, MODE_ON) else MODE_OFF
         self._audit = audit
@@ -158,6 +161,7 @@ class AutoResume:
         self._now = now
         self._max_attempts = max_attempts
         self._guard_log = guard_log
+        self._progress = progress
 
     @classmethod
     def disabled(cls) -> AutoResume:
@@ -197,12 +201,46 @@ class AutoResume:
         return ResumePlan(notice, commit)
 
     def on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
-        """A turn that ended on its time limit after the retry; `post` puts a line in the thread."""
+        """A turn that ended on its time limit after the retry; `post` puts the answer in the thread."""
+        if turn.response.failure_reason != "timeout":
+            return
+        verdict = self._timeout_verdict(turn)
+        notice = self._notice(verdict) if verdict is not None and self._mode == MODE_ON else ""
         try:
-            self._on_timeout(turn, post)
+            post(timeout_answer(
+                getattr(turn.response.failure_detail, "timeout_sec", None), self._turn_progress(turn), notice,
+            ))
+        except Exception:
+            log.warning("시간 상한 안내 게시 실패", exc_info=True)
+        if verdict is None:
+            return
+        try:
+            self._act(turn, verdict)
         except Exception as exc:  # an optional feature must not change how the turn ends
             log.warning("자동 이어받기 실패", exc_info=True)
             self._record_failure(turn, exc)
+
+    def _timeout_verdict(self, turn: ResumeTurn) -> _Verdict | None:
+        if self._mode == MODE_OFF:
+            return None
+        try:
+            return self._judge(turn, TRIGGER_TIMEOUT, asked=False, closing=False)
+        except Exception as exc:
+            log.warning("자동 이어받기 실패", exc_info=True)
+            self._record_failure(turn, exc)
+            return None
+
+    def _turn_progress(self, turn: ResumeTurn) -> TurnProgress | None:
+        session = turn.response.session_id or turn.decision.session_id or ""
+        if self._progress is None or not session:
+            return None
+        try:
+            return self._progress(
+                turn.response.engine, session, getattr(turn.request, "workdir", None), turn.start,
+            )
+        except Exception:
+            log.warning("끊긴 턴의 진행 조회 실패", exc_info=True)
+            return None
 
     def _record_failure(self, turn: ResumeTurn, exc: Exception) -> None:
         name = type(exc).__name__[:80]
@@ -216,24 +254,11 @@ class AutoResume:
         except Exception:
             log.warning("자동 이어받기 실패 기록 실패", exc_info=True)
 
-    def _on_timeout(self, turn: ResumeTurn, post: Callable[[str], Any]) -> None:
-        if self._mode == MODE_OFF or turn.response.failure_reason != "timeout":
-            return
-        verdict = self._judge(turn, TRIGGER_TIMEOUT, asked=False, closing=False)
-        if self._mode == MODE_ON and not verdict.skip_reason:
-            limit = getattr(turn.response.failure_detail, "timeout_sec", None)
-            head = f"{limit}초 상한에 걸려 끊김. " if limit else "시간 상한에 걸려 끊김. "
-            try:
-                post(f"{head}자동으로 이어서 진행함 ({verdict.n}/{self._limits.max_continuations})")
-            except Exception:
-                log.warning("자동 이어받기 안내 게시 실패", exc_info=True)
-        self._act(turn, verdict)
-
     def _notice(self, verdict: _Verdict) -> str:
         cap = self._limits.max_continuations
         if not verdict.skip_reason:
             return f"남은 일은 자동으로 이어서 진행함 ({verdict.n}/{cap})"
-        if verdict.skip_reason == "chain_limit" and verdict.trigger == TRIGGER_CONTINUE_TAG and verdict.n > cap:
+        if verdict.skip_reason == "chain_limit" and verdict.n > cap:
             return f"자동 이어받기 {cap}회를 다 씀. '계속' 이라고 보내면 이어감"
         return ""
 
@@ -332,7 +357,10 @@ class AutoResume:
         return ("queued", "", ts) if queued else ("skipped", "duplicate", ts)
 
 
-def build_auto_resume(settings: RuntimeSettings, audit: Any, queue: Any, state_dir: Path | None) -> AutoResume:
+def build_auto_resume(
+    settings: RuntimeSettings, audit: Any, queue: Any, state_dir: Path | None,
+    progress: Callable[[str, str, Path | None, float], TurnProgress | None] | None = None,
+) -> AutoResume:
     from ..guard.hookkit import STATE_DIR_ENV, guard_log_path
 
     limits = ResumeLimits(
@@ -342,5 +370,5 @@ def build_auto_resume(settings: RuntimeSettings, audit: Any, queue: Any, state_d
     return AutoResume(
         mode=settings.auto_resume, audit=audit, queue=queue, limits=limits, now=time.time,
         max_attempts=settings.job_max_attempts,
-        guard_log=guard_log_path({STATE_DIR_ENV: str(state_dir)}) if state_dir else None,
+        guard_log=guard_log_path({STATE_DIR_ENV: str(state_dir)}) if state_dir else None, progress=progress,
     )
