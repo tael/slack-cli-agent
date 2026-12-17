@@ -44,3 +44,6 @@ profiles/*.pre-*
 .venv-*
 
 build/
+.DS_Store
+._*
+.!*!*
