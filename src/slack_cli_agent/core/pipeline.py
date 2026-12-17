@@ -1141,7 +1141,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # reply. Writing the answer over it keeps one reply holding both the
         # file and the answer. flat replies go to the channel, not the thread
         # the tool posted into, so they post as usual.
-        if self._tool_post_merger is not None and not turn.flat:
+        if self._tool_post_merger is not None and not turn.flat and self._tool_post_may_exist(turn, image_ts):
             if image_ts:
                 # The upload just ran; the thread may not list its message yet.
                 posted_ts = self._tool_post_merger.merge(

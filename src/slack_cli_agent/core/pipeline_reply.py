@@ -493,6 +493,18 @@ class ReplyStageMixin(FinishReviewStageMixin):
             log.warning("도구 사용 푸터 조회 실패 : %s", exc)
             return None
 
+    def _tool_post_may_exist(self, turn: _Turn, image_ts: str | None) -> bool:
+        """False only when the Claude transcript shows the turn called no tool, so no tool posted a file.
+
+        An engine that reports no tool names, an unreadable transcript, or a
+        picture this turn posted itself keeps the lookup.
+        """
+        response = turn.response
+        if image_ts or (response.engine or self._engine.name) != "claude":
+            return True
+        usage = self._footer_tool_usage(response, turn.decision, turn.workdir, turn.start)
+        return usage is None or bool(usage[0] or usage[1])
+
     def _footer_failed_tools(
         self, response: EngineResponse, decision: SessionDecision, workdir: Path | None, start: float,
     ) -> Sequence[str] | None:
