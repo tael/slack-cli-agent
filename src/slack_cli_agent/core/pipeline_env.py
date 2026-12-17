@@ -31,9 +31,11 @@ from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV
 from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
+from ..observability.langfuse_stage_spans import TRACE_ID_ENV, StageSpanPublisher, turn_trace_id
 from ..prompt.sections import (
     flow_applies,
 )
+from ..reliability.restart import REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
 from .context import RequestContext
 from .errors import ConfigError
 from .pipeline_ports import (
@@ -87,6 +89,7 @@ class EngineEnvMixin:
 
     if TYPE_CHECKING:
         _engine: Engine
+        _stage_spans: StageSpanPublisher | None
         _channels: ChannelLookupPort
         _pending_ledger: bool
         _owner_user_id: str
@@ -109,6 +112,13 @@ class EngineEnvMixin:
         def _advisor_model(self) -> str: ...
 
         def _skip_absorbed(self, ctx: RequestContext) -> HandleOutcome | None: ...
+
+    def _request_env(self, ctx: RequestContext, start: float) -> dict[str, str]:
+        """Which request this is, for the engine's trace hook and the restart marker."""
+        env = {TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}", REQUEST_RECEIVED_AT_ENV: f"{start:.3f}"}
+        if self._stage_spans is not None:
+            env[TRACE_ID_ENV] = turn_trace_id(ctx.channel, ctx.ts, start)
+        return env
 
     def _engine_env(
         self,

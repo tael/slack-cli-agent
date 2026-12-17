@@ -151,9 +151,10 @@ class StageSpanPublisher:
             return None
         return cls(enabled=True, env_file=settings.langfuse_env_file)
 
-    def publish(self, trace_id: str, start_epoch: float, stage_sec: Mapping[str, Any]) -> None:
+    def publish(self, channel: str, ts: str, start_epoch: float, stage_sec: Mapping[str, Any]) -> None:
         if not self._enabled:
             return
+        trace_id = turn_trace_id(channel, ts, start_epoch)
         stages = dict(stage_sec)
         self._spawn(lambda: self._guarded(trace_id, start_epoch, stages))
 

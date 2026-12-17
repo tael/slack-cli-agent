@@ -22,6 +22,7 @@ from slack_cli_agent.engine.transcript import (
     TranscriptEvent,
 )
 from slack_cli_agent.guard.plan_agent import PLANNER_NAME
+from slack_cli_agent.observability.langfuse_stage_spans import turn_trace_id
 from slack_cli_agent.observability.request_timing import (
     PART_KEYS,
     RequestTimingCalculator,
@@ -477,8 +478,8 @@ class Test_pipeline_stage_spans:
         calls: list[tuple[str, float, dict]] = []
 
         class _Publisher:
-            def publish(self, trace_id: str, start: float, stages: dict) -> None:
-                calls.append((trace_id, start, dict(stages)))
+            def publish(self, channel: str, ts: str, start: float, stages: dict) -> None:
+                calls.append((turn_trace_id(channel, ts, start), start, dict(stages)))
 
         reader = _FixedReader()
         pipeline, deps = build_pipeline(

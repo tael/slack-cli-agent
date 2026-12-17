@@ -75,13 +75,14 @@ def test_span_ids_are_stable_so_a_resend_replaces() -> None:
 
 def test_publish_sends_turn_and_stage_spans_in_one_post(tmp_path: Path) -> None:
     posts: list = []
-    _publisher(tmp_path, posts).publish(TRACE, START, STAGES)
+    _publisher(tmp_path, posts).publish("C1", "1700.01", START, STAGES)
     assert len(posts) == 1
     url, headers, body = posts[0]
     assert url == "http://lf.test:3100/api/public/otel/v1/traces"
     assert headers["Authorization"].startswith("Basic ")
     spans = body["resourceSpans"][0]["scopeSpans"][0]["spans"]
     assert spans[0]["name"] == TURN_SPAN_NAME
+    assert {x["traceId"] for x in spans} == {turn_trace_id("C1", "1700.01", START)}
     assert len(spans) == 5
     json.dumps(body)
 
@@ -90,7 +91,7 @@ def test_disabled_publisher_does_nothing(tmp_path: Path) -> None:
     posts: list = []
     publisher = _publisher(tmp_path, posts)
     publisher._enabled = False
-    publisher.publish(TRACE, START, STAGES)
+    publisher.publish("C1", "1700.01", START, STAGES)
     assert not posts
 
 
@@ -100,10 +101,10 @@ def test_every_failure_is_swallowed(tmp_path: Path) -> None:
 
     StageSpanPublisher(
         enabled=True, env_file=str(_env_file(tmp_path)), http_post=boom, spawn=lambda fn: fn()
-    ).publish(TRACE, START, STAGES)
+    ).publish("C1", "1700.01", START, STAGES)
     StageSpanPublisher(
         enabled=True, env_file=str(tmp_path / "absent.env"), http_post=boom, spawn=lambda fn: fn()
-    ).publish(TRACE, START, STAGES)
+    ).publish("C1", "1700.01", START, STAGES)
 
 
 def test_missing_credentials_send_nothing(tmp_path: Path) -> None:
@@ -111,7 +112,7 @@ def test_missing_credentials_send_nothing(tmp_path: Path) -> None:
     publisher = _publisher(tmp_path, posts)
     publisher._env_file = str(tmp_path / "keyless.env")
     Path(publisher._env_file).write_text("LANGFUSE_BASE_URL=http://x\n")
-    publisher.publish(TRACE, START, STAGES)
+    publisher.publish("C1", "1700.01", START, STAGES)
     assert not posts
 
 
@@ -124,7 +125,7 @@ def test_default_spawn_runs_off_the_calling_thread(tmp_path: Path) -> None:
         done.set()
 
     StageSpanPublisher(enabled=True, env_file=str(_env_file(tmp_path)), http_post=post).publish(
-        TRACE, START, STAGES
+        "C1", "1700.01", START, STAGES
     )
     assert done.wait(5)
     assert seen[0] != threading.get_ident()

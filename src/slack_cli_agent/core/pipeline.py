@@ -56,7 +56,7 @@ from ..guard.watch import (
     watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
-from ..observability.langfuse_stage_spans import TRACE_ID_ENV, StageSpanPublisher, turn_trace_id
+from ..observability.langfuse_stage_spans import StageSpanPublisher
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTiming, RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
@@ -71,7 +71,7 @@ from ..prompt.sections import (
     is_silent,
     silent_reason,
 )
-from ..reliability.restart import OWNER_TURN_ENV, REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
+from ..reliability.restart import OWNER_TURN_ENV
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
 from ..routing.workflow_router import ThreadContext, route
@@ -773,8 +773,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                 **(self._figurative_env(config) if self._figurative_env is not None else {}),
                 # The marker's second line, so the worker can tell the turn
                 # that asked for a restart (reliability/restart.py).
-                TURN_ID_ENV: f"{ctx.channel}:{ctx.ts}", REQUEST_RECEIVED_AT_ENV: f"{start:.3f}",
-                **({TRACE_ID_ENV: turn_trace_id(ctx.channel, ctx.ts, start)} if self._stage_spans is not None else {}),
+                **self._request_env(ctx, start),
             },
         )
         # Counted rather than derived: the reset is the only trace a broken
@@ -1608,9 +1607,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             extra.update(turn.timing.tool_audit_fields())
             extra["stage_sec"] = turn.stages.as_audit_dict()
             if self._stage_spans is not None and posted:
-                self._stage_spans.publish(
-                    turn_trace_id(ctx.channel, ctx.ts, turn.start), turn.start, extra["stage_sec"]
-                )
+                self._stage_spans.publish(ctx.channel, ctx.ts, turn.start, extra["stage_sec"])
         if turn.context_reset and turn.context_reset_reason:
             extra["context_reset_reason"] = turn.context_reset_reason
         # Left out when unknown, the same way model_actual is, so a missing key
