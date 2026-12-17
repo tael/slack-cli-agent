@@ -141,3 +141,41 @@ class TestRunnerTimeoutCap:
         runner.run(engine, dataclasses.replace(request(), timeout_sec=7.5))
         runner.run(engine, request())
         assert seen == [7.5, SETTINGS.request_timeout_sec]
+
+
+class TestTimeoutLogRedactsCredentials:
+    def test_anthropic_and_oauth_values_never_reach_the_log(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        ant = "sk-ant-oat01-" + "A1b2C3d4" * 6
+        oauth = "CLAUDE_CODE_OAUTH_TOKEN=plainvalue123"
+
+        def fake(cmd, cwd, timeout, env=None):
+            raise subprocess.TimeoutExpired(
+                cmd=cmd, timeout=timeout, output=f"x {ant}", stderr=f"env {oauth}"
+            )
+
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
+        with caplog.at_level(logging.WARNING):
+            runner.run(engine, request())
+
+        joined = " ".join(r.getMessage() for r in caplog.records)
+        assert "A1b2C3d4" not in joined
+        assert "plainvalue123" not in joined
+        assert "CLAUDE_CODE_OAUTH_TOKEN" in joined
+
+    def test_a_token_cut_by_the_tail_window_is_still_masked(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        ant = "sk-ant-api03-" + "Z9y8X7w6" * 8
+        payload = "p" * (TAIL_CHARS - 20) + ant
+
+        def fake(cmd, cwd, timeout, env=None):
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=payload)
+
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
+        with caplog.at_level(logging.WARNING):
+            runner.run(engine, request())
+        assert "Z9y8X7w6" not in " ".join(r.getMessage() for r in caplog.records)

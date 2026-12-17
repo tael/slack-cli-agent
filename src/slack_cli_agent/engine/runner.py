@@ -416,8 +416,8 @@ class EngineRunner:
                     " stdout=%r stderr=%r",
                     engine.name, completed.returncode,
                     response.failure_reason or "실패 사유 없음", HEAD_CHARS,
-                    redact(head_chars(_as_text(completed.stdout))),
-                    redact(head_chars(_as_text(completed.stderr))),
+                    head_chars(redact(_as_text(completed.stdout))),
+                    head_chars(redact(_as_text(completed.stderr))),
                 )
             # Records what a successful turn put in the session, so the next
             # resumed turn can leave the unchanged blocks out.
@@ -469,7 +469,7 @@ class EngineRunner:
                 "엔진 %s 가 %d초 안에 안 끝나 중단했습니다. 마지막 출력(꼬리 %d자)"
                 " stdout=%r stderr=%r",
                 engine.name, timeout_int, TAIL_CHARS,
-                tail_chars(out_text), tail_chars(err_text),
+                tail_chars(redact(out_text)), tail_chars(redact(err_text)),
             )
         stdout_chars = len(out_text) if out_text else None
         partial = EngineRunner._parse_partial(engine, out_text, err_text)

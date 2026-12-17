@@ -13,6 +13,8 @@ import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from .secrets import redact
+
 log = logging.getLogger(__name__)
 
 _STDOUT_LIMIT = 200
@@ -57,7 +59,7 @@ class UsageCheck:
             log.warning("사용량 확인 중 오류 : %s", exc)
             return True
         if result.returncode == 0:
-            log.info("사용량 확인 : %s", result.stdout.strip()[:_STDOUT_LIMIT])
+            log.info("사용량 확인 : %s", redact(result.stdout.strip())[:_STDOUT_LIMIT])
         else:
-            log.warning("사용량 확인 실패 : %s", result.stderr.strip()[:_STDERR_LIMIT])
+            log.warning("사용량 확인 실패 : %s", redact(result.stderr.strip())[:_STDERR_LIMIT])
         return True

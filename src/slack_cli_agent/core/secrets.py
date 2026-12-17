@@ -17,6 +17,14 @@ import re
 # (docs.slack.dev/authentication/tokens).
 SLACK_TOKEN_RE = re.compile(r"(?:xox[abcdeprs]|xapp|xwfp)-[A-Za-z0-9가-힣-]{2,}")
 
+# Anthropic API keys and Claude Code OAuth tokens (sk-ant-oat01-...). Only
+# redact() masks these: contains_secret() guards profile values against Slack
+# tokens, and widening that check would reject profiles that never held one.
+ANTHROPIC_TOKEN_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")
+
+# The value form has no recognisable prefix, so the variable name is the anchor.
+OAUTH_ENV_RE = re.compile(r"(CLAUDE_CODE_OAUTH_TOKEN\s*=\s*)(?:\"[^\"]*\"|'[^']*'|\S+)")
+
 REDACTED = "***"
 
 
@@ -26,7 +34,9 @@ def contains_secret(text: str) -> bool:
 
 def redact(text: str) -> str:
     """For text that must still be printed — a path, a search list."""
-    return SLACK_TOKEN_RE.sub(REDACTED, text)
+    text = SLACK_TOKEN_RE.sub(REDACTED, text)
+    text = ANTHROPIC_TOKEN_RE.sub(REDACTED, text)
+    return OAUTH_ENV_RE.sub(lambda m: m.group(1) + REDACTED, text)
 
 
 # What a posted reply is scrubbed of before it reaches Slack. An answer
