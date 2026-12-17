@@ -33,8 +33,15 @@ TOOL_NAMES = (
     "check_atomic_write",
     "check_complexity",
     "check_module_length",
+    "check_blocked_literals",
 )
-POLICY_CHECKERS = ("check_kst", "check_atomic_write", "check_complexity", "check_module_length")
+POLICY_CHECKERS = (
+    "check_kst",
+    "check_atomic_write",
+    "check_complexity",
+    "check_module_length",
+    "check_blocked_literals",
+)
 
 
 def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
@@ -104,7 +111,7 @@ def test_lint_runs_the_full_rule_set_over_src_tests_and_tools(tmp_path: Path) ->
 
 
 def test_every_subcommand_issues_a_command(tmp_path: Path) -> None:
-    for name in ("lint", "type", "comments", "identifiers"):
+    for name in ("lint", "type", "comments", "identifiers", "literals"):
         assert len(_direct(tmp_path, name)) == 1, name
 
 
@@ -113,6 +120,11 @@ def test_policy_runs_every_policy_checker_directly(tmp_path: Path) -> None:
     assert len(calls) == len(POLICY_CHECKERS)
     for checker, call in zip(POLICY_CHECKERS, calls, strict=True):
         assert f"tools/{checker}.py" in call
+
+
+def test_literals_checks_the_staged_diff(tmp_path: Path) -> None:
+    (call,) = _direct(tmp_path, "literals")
+    assert "tools/check_blocked_literals.py" in call and "--staged" in call
 
 
 def test_policy_runs_the_remaining_checkers_after_one_fails(tmp_path: Path) -> None:
@@ -247,7 +259,9 @@ def test_the_pre_commit_hook_issues_what_checks_sh_issues_for_every_gate(tmp_pat
     done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
     assert done.returncode == 0, done.stdout + done.stderr
     expected = [
-        call for name in ("type", "comments", "lint", "identifiers", "policy") for call in _direct(tmp_path, name)
+        call
+        for name in ("type", "comments", "lint", "identifiers", "policy", "literals")
+        for call in _direct(tmp_path, name)
     ]
     assert sorted(_calls(log)) == sorted(expected)
 
@@ -258,7 +272,9 @@ def test_the_pre_commit_hook_skips_only_the_type_gate_when_no_python_is_staged(t
     bindir, log = _recording_uv(tmp_path)
     done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
     assert done.returncode == 0, done.stdout + done.stderr
-    expected = [call for name in ("comments", "lint", "identifiers", "policy") for call in _direct(tmp_path, name)]
+    expected = [
+        call for name in ("comments", "lint", "identifiers", "policy", "literals") for call in _direct(tmp_path, name)
+    ]
     assert sorted(_calls(log)) == sorted(expected)
 
 
@@ -489,6 +505,7 @@ def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: i
         ("comments", "python"),
         ("identifiers", "python"),
         ("policy", "python"),
+        ("literals", "python"),
         ("test", "python -m pytest"),
     ],
 )

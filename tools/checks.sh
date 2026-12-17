@@ -7,7 +7,9 @@
 #   type         mypy over src, evaluated for darwin (production)
 #   comments     comment and docstring convention
 #   identifiers  non-ASCII identifiers
-#   policy       KST and atomic-write single source, complexity and module length ratchets
+#   policy       KST and atomic-write single source, complexity and module length ratchets,
+#                and the generic private-string scan of the tracked tree
+#   literals     staged lines against the private-string list outside the repo
 #   test         pytest; extra arguments replace the CI default scope
 set -euo pipefail
 
@@ -37,7 +39,7 @@ checked() {
 }
 
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|test [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|test [pytest args...]}"
   exit 2
 }
 
@@ -63,11 +65,14 @@ case "$cmd" in
   identifiers)
     checked python python tools/check_identifiers.py
     ;;
+  literals)
+    checked python python tools/check_blocked_literals.py --staged
+    ;;
   policy)
     # Every checker runs even when an earlier one fails, so one run lists all
     # violations. A missing tool still exits 69 at once.
     policy_status=0
-    for checker in check_kst check_atomic_write check_complexity check_module_length; do
+    for checker in check_kst check_atomic_write check_complexity check_module_length check_blocked_literals; do
       checked python python "tools/$checker.py" || policy_status=$?
     done
     exit "$policy_status"

@@ -90,3 +90,4 @@ gate comments "주석·docstring 에 한글이나 규약 위반이 있어 커밋
 gate lint "ruff 위반이 있어 커밋을 막았다. 'tools/checks.sh lint' 로 확인 후 고친다"
 gate identifiers "비ASCII 식별자가 있어 커밋을 막았다. 'tools/checks.sh identifiers' 로 확인 후 영어 이름으로 고친다"
 gate policy "정책 검사(KST·원자적 쓰기 단일 출처, 복잡도·모듈 길이 래칫)에 위반이 있어 커밋을 막았다. 'tools/checks.sh policy' 로 확인 후 고친다"
+gate literals "공개 저장소에 둘 수 없는 문자열이 스테이지돼 커밋을 막았다. 'tools/checks.sh literals' 로 위치를 확인하고 값을 지우거나 자리표시자로 바꾼다(위치만 나오고 값은 출력하지 않는다)"
