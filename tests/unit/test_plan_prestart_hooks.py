@@ -229,18 +229,28 @@ class TestGate:
         assert pp.claimed_by(dict(os.environ)) == pp.DELIVERY_GATE
 
     def test_a_call_that_lost_the_claim_is_refused_once_the_winner_settles(
-        self, transcript: str, result_path: Path,
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _pending(transcript)
         _result(result_path)
         assert pp.claim(dict(os.environ), pp.DELIVERY_GATE)
         results: list[Any] = []
+        waiting = threading.Event()
+        delivered_elsewhere = pp._delivered_elsewhere
+
+        def entered(call: hookkit.Call, transcript: str) -> hookkit.GuardResult | None:
+            waiting.set()
+            return delivered_elsewhere(call, transcript)
+
+        # Settle only after the loser is polling: settling first closes the plan and the gate lets the call through.
+        monkeypatch.setattr(pp, "_delivered_elsewhere", entered)
 
         def loser() -> None:
             results.append(gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))))
 
         thread = threading.Thread(target=loser)
         thread.start()
+        assert waiting.wait(10)
         pp.settle(transcript, json.loads(result_path.read_text()), delivery=pp.DELIVERY_GATE, wait_sec=0.0)
         thread.join(10)
         assert results and results[0] is not None and results[0].deny == pp.DELIVERED_ELSEWHERE_REASON
