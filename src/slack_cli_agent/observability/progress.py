@@ -289,13 +289,16 @@ class ProgressSession:
         self._tick_sec = tick_sec
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._state_lock = threading.Lock()
+        self._opened = False
+        self._closed = False
 
     def start(self) -> None:
         # Truncate rather than delete: the hook appends, and a resumed
         # session's file still holds the previous request's lines.
         self._write_empty()
-        self._emit(lambda: self._sink.open(self._tracker.start()))
-        self._thread = threading.Thread(target=self._loop, name="progress", daemon=True)
+        text = self._tracker.start()
+        self._thread = threading.Thread(target=self._run, args=(text,), name="progress", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -306,11 +309,26 @@ class ProgressSession:
             # straggler dies with the process rather than blocking shutdown.
             self._thread.join(timeout=self._tick_sec * 2)
             self._thread = None
-        self._emit(self._sink.close)
+        with self._state_lock:
+            self._closed = True
+            close_now = self._opened
+        if close_now:
+            self._emit(self._sink.close)
         try:
             self._log_path.unlink(missing_ok=True)
         except OSError as exc:
             log.debug("진행 로그 삭제 실패 : %s, %s", self._log_path, exc)
+
+    def _run(self, text: str) -> None:
+        # The open is a Slack call; made here it stays off the caller's path to the engine.
+        self._emit(lambda: self._sink.open(text))
+        with self._state_lock:
+            self._opened = True
+            closed_early = self._closed
+        if closed_early:
+            self._emit(self._sink.close)
+            return
+        self._loop()
 
     def _loop(self) -> None:
         while not self._stop.wait(self._tick_sec):

@@ -178,6 +178,9 @@ class TestProgressCoordinator:
         sink = FakeSink()
         coordinator = self._coordinator(tmp_path, sink)
         with coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
+            deadline = time.time() + 2.0
+            while not sink.opened and time.time() < deadline:
+                time.sleep(0.01)
             assert sink.opened == [START_TEXT]
             assert sink.closed == 0
         assert sink.closed == 1
@@ -603,3 +606,48 @@ def test_agent_status_logs_success_and_failure(caplog: pytest.LogCaptureFixture)
     with pytest.raises(RuntimeError):
         failing.open("확인하는 중")
     assert "에이전트 상태 설정 실패 : status=processing C1:111.1 invalid_arguments" in caplog.text
+
+
+class SlowOpenSink(FakeSink):
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = threading.Event()
+        self.events: list[str] = []
+
+    def open(self, text: str) -> None:
+        self.release.wait(5.0)
+        self.events.append("open")
+        super().open(text)
+
+    def close(self) -> None:
+        self.events.append("close")
+        super().close()
+
+
+class TestProgressOpenOffTheCallerThread:
+    def _session(self, sink: Any, log_path: Path) -> ProgressSession:
+        settings = RuntimeSettings(progress_tick_sec=0.01, progress_idle_sec=1000)
+        return ProgressSession(ProgressTracker(settings), sink, log_path, 0.01)
+
+    def test_start_returns_while_the_sink_open_is_still_pending(self, tmp_path: Path) -> None:
+        sink = SlowOpenSink()
+        session = self._session(sink, tmp_path / "s.log")
+        started = time.monotonic()
+        session.start()
+        assert time.monotonic() - started < 1.0
+        assert sink.opened == []
+        sink.release.set()
+        session.stop()
+        assert sink.events == ["open", "close"]
+
+    def test_a_stop_before_the_open_finishes_still_closes_once_after_it(self, tmp_path: Path) -> None:
+        sink = SlowOpenSink()
+        session = self._session(sink, tmp_path / "s.log")
+        session.start()
+        threading.Timer(0.1, sink.release.set).start()
+        session.stop()
+        deadline = time.time() + 2.0
+        while sink.closed < 1 and time.time() < deadline:
+            time.sleep(0.01)
+        assert sink.events == ["open", "close"]
+        assert sink.closed == 1
