@@ -30,6 +30,7 @@ def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
         max_bytes=number("max_bytes", base.max_bytes, int),
         top_k=number("top_k", base.top_k, int),
         min_score=number("min_score", base.min_score, float),
+        index_ttl_sec=max(0.0, number("index_ttl_sec", base.index_ttl_sec, float)),
     )
 
 
