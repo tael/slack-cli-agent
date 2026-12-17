@@ -452,6 +452,16 @@ class TestPipeline:
         assert queued_contexts(database) == []
         assert [(r["decision"], r["skip_reason"]) for r in rows(audit)] == [("skipped", "watching")]
 
+    def test_a_tagged_watch_that_fails_to_register_still_queues_the_resume(self, tmp_path, database) -> None:
+        body = "절반 끝\n[[WATCH: dag x run y 상태]]\n[[CONTINUE]]"
+        pipeline, deps, audit = pipeline_with(
+            "on", [ok_response(body)], tmp_path, database, guards=[WatchPromiseGuard(offer_continue=True)],
+        )
+        pipeline.handle(owner_ctx())
+        assert all("자동으로 이어서" not in p["text"] for p in deps["publisher"].posted)
+        assert len(queued_contexts(database)) == 1
+        assert [r["decision"] for r in rows(audit)] == ["queued"]
+
     def test_off_strips_the_tag_and_changes_nothing_else(self, tmp_path, database) -> None:
         plain, plain_deps, _ = pipeline_with("none", [ok_response("절반 끝")], tmp_path, database)
         plain.handle(owner_ctx())

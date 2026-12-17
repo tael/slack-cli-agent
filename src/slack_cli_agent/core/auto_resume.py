@@ -196,16 +196,18 @@ class AutoResume:
             self._judge(turn, TRIGGER_CONTINUE_TAG, asked=signal.asked, closing=closing)
             if signal.continue_tag else None
         )
-        if verdict is not None and watch_tagged and not verdict.skip_reason:
-            # The watch follows the work up; a resume turn would end on the done mark and hide it.
-            verdict = replace(verdict, skip_reason="watching")
-        notice = self._notice(verdict) if self._mode == MODE_ON and verdict else ""
+        # A tagged watch may still fail to register, so the resume is decided at commit; the notice
+        # promises nothing until then.
+        notice = self._notice(verdict) if self._mode == MODE_ON and verdict and not watch_tagged else ""
 
         def commit(posted: bool, watching: bool) -> None:
             # The answer is already up here, so a failure must not reach the turn.
             try:
                 if verdict is None:
                     verdict_now = self._shadow_verdict(turn, signal, closing, watching)
+                elif watching and not verdict.skip_reason:
+                    # The watch follows the work up; a resume turn would end on the done mark and hide it.
+                    verdict_now = replace(verdict, skip_reason="watching")
                 else:
                     verdict_now = verdict
                 if verdict_now is not None and posted:
