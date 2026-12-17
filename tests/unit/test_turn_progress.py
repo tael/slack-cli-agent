@@ -70,6 +70,13 @@ def test_a_long_last_text_is_cut(tmp_path: Path) -> None:
     reader = reader_with(tmp_path, [line(1, "assistant", [text("가" * 2000)])])
     progress = read_turn_progress(reader, "s1", START)
     assert progress is not None and len(progress.last_text) == LAST_TEXT_MAX_CHARS
+    assert progress.last_text.endswith("가…")
+
+
+def test_a_last_text_within_the_limit_has_no_mark(tmp_path: Path) -> None:
+    reader = reader_with(tmp_path, [line(1, "assistant", [text("가" * LAST_TEXT_MAX_CHARS)])])
+    progress = read_turn_progress(reader, "s1", START)
+    assert progress is not None and progress.last_text == "가" * LAST_TEXT_MAX_CHARS
 
 
 def test_nothing_readable_gives_none(tmp_path: Path) -> None:

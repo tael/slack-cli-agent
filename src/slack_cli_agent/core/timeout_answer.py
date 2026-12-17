@@ -6,7 +6,7 @@ from ..engine.turn_progress import TurnProgress
 
 TIMEOUT_HEAD = "{limit}초 상한에 걸려 끊김."
 TIMEOUT_HEAD_NO_LIMIT = "시간 상한에 걸려 끊김."
-PROGRESS_NONE = "끊기기 전 진행은 기록에서 읽지 못함."
+PROGRESS_NONE = "끊기기 전 진행 내역은 확인되지 않음."
 LAST_TEXT_LABEL = "끊기기 전 마지막 말 :"
 TOOLS_LABEL = "끝낸 도구 호출 : {counts}"
 TOOLS_ERRORS = " (오류 {errors}건)"

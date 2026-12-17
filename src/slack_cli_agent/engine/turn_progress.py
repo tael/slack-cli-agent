@@ -44,10 +44,14 @@ def read_turn_progress(
     if not last_text and not counts:
         return None
     return TurnProgress(
-        last_text=last_text[:LAST_TEXT_MAX_CHARS],
+        last_text=_clipped(last_text),
         tool_counts=tuple(counts.most_common()),
         tool_errors=errors,
     )
+
+
+def _clipped(text: str) -> str:
+    return text if len(text) <= LAST_TEXT_MAX_CHARS else text[: LAST_TEXT_MAX_CHARS - 1] + "…"
 
 
 def _absorb(

@@ -285,7 +285,7 @@ class AutoResume:
         if not verdict.skip_reason:
             return f"남은 일은 자동으로 이어서 진행함 ({verdict.n}/{cap})"
         if verdict.skip_reason == "chain_limit" and verdict.n > cap:
-            return f"자동 이어받기 {cap}회를 다 씀. '계속' 이라고 보내면 이어감"
+            return f"자동 이어받기 {cap}회를 다 씀. 필요 시 봇을 멘션해 '계속'이라고 보내면 이어감."
         return ""
 
     def _shadow_verdict(

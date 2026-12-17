@@ -252,7 +252,7 @@ class TestDecision:
     def test_hitting_the_cap_tells_the_owner_how_to_go_on(self, audit, jobs, clock) -> None:
         last = turn(extra={AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}})
         plan = make(audit, jobs, clock).plan(last, TAG, closing=False)
-        assert "자동 이어받기 2회를 다 씀. '계속' 이라고 보내면 이어감" in plan.with_notice("본문")
+        assert "자동 이어받기 2회를 다 씀. 필요 시 봇을 멘션해 '계속'이라고 보내면 이어감." in plan.with_notice("본문")
 
     def test_other_skips_add_no_notice(self, audit, jobs, clock) -> None:
         plan = make(audit, jobs, clock).plan(turn(trust=TrustLevel.GENERAL), TAG, closing=False)
@@ -383,7 +383,7 @@ class TestTimeout:
         posted: list[str] = []
         step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1700000001.000100", "origin_start": NOW - 100}}
         make(audit, jobs, clock).on_timeout(turn(response=self.timed_out(), extra=step), posted.append)
-        assert posted[0].endswith("자동 이어받기 2회를 다 씀. '계속' 이라고 보내면 이어감")
+        assert posted[0].endswith("봇을 멘션해 '계속'이라고 보내면 이어감.")
 
     def test_other_failures_are_left_alone(self, audit, jobs, clock) -> None:
         posted: list[str] = []
