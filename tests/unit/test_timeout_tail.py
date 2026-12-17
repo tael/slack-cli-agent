@@ -124,3 +124,20 @@ class TestRunnerTimeoutKeepsInteractiveBlock:
 
         runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
         assert runner.run(engine, request()).raw == {}
+
+
+class TestRunnerTimeoutCap:
+    def test_a_cap_on_the_request_lowers_the_enforced_limit(self, tmp_path: Path) -> None:
+        import dataclasses
+
+        seen: list[float] = []
+
+        def fake(cmd, cwd, timeout, env=None):
+            seen.append(timeout)
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+
+        engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
+        runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
+        runner.run(engine, dataclasses.replace(request(), timeout_sec=7.5))
+        runner.run(engine, request())
+        assert seen == [7.5, SETTINGS.request_timeout_sec]

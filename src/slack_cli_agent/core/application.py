@@ -1009,7 +1009,7 @@ class Application(TurnTranscriptQueries):
                     and not self._settings.figurative_after_post
                     else None
                 ),
-                pending_ledger=self._settings.pending_ledger,
+                pending_ledger=self._settings.pending_ledger, request_timeout_sec=self._settings.request_timeout_sec,
                 auto_resume=build_auto_resume(
                     self._settings, self.audit(), self.queue(), self._profile.state_dir, self._turn_progress,
                 ),
