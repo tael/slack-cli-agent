@@ -42,6 +42,14 @@ def state_dir(tmp_path: Path) -> Path:
     "grep -c x ~/.claude/projects/-Users-Shared-bot-work/*/subagents/*.jsonl",
     "grep -l x ~/.claude/projects/*/*.jsonl",
     "find ~/.claude/projects/-Users-Shared-bot-work -name '*.jsonl' -exec grep -l x {{}} +",
+    "grep -l x ~/.claude/projects/-Users-Shared-bot-work/4*.jsonl",
+    "grep -l x ~/.claude/projects/-Users-Shared-bot-work/agent-ab*.jsonl",
+    "find ~/.claude/projects/* -name '*.jsonl' -exec grep -l x {{}} +",
+    "find -L ~/.claude/projects -name '*.jsonl' -exec grep -l x {{}} +",
+    "find ~/.claude/projects -exec env grep -l x {{}} +",
+    "find ~/.claude/projects -exec sh -c 'grep -l x \"$@\"' sh {{}} +",
+    "grep -efoo ~/.claude/projects/*/*.jsonl",
+    "grep -ilfpatterns ~/.claude/projects/*/*.jsonl",
 ])
 def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path) -> None:
     payload, env = _bash(template.format(state=state_dir), state_dir)
@@ -59,6 +67,11 @@ def test_recursive_grep_over_a_log_root_is_denied(template: str, state_dir: Path
     "find ~/.claude/projects/-Users-Shared-bot-work -name '*.jsonl' -mmin -5",
     "grep -l x ~/.claude/projects/-Users-Shared-bot-work/abc.jsonl",
     "grep -l x ~/.claude/projects/-Users-Shared-bot-work/*.plan.json",
+    "grep -l x ~/.claude/projects/-Users-Shared-bot-work/*.plan.*",
+    "cd ~/.claude/projects/-Users-Shared-bot-work; grep -l x b7930e68*.jsonl e3d5333b*.jsonl",
+    "find ~/.claude/projects/-Users-Shared-bot-work -maxdepth 1 -type f -name 'audit.jsonl' -exec grep -l x {{}} +",
+    "find ~/.claude/projects -maxdepth 0 -exec grep -l x {{}} +",
+    "grep -e x -A 2 {state}/audit.jsonl",
     "rg x ~/.claude/projects/-Users-Shared-bot-work/abc.jsonl",
     "grep -r x src tests",
     "echo 'grep -r x {state}'",
