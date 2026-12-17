@@ -586,7 +586,9 @@ def test_a_korean_comment_in_a_make_include_is_flagged(tmp_path: Path) -> None:
 #: Tracked types with no comment syntax the checker reads. A new type that is
 #: neither recognised nor listed here fails the test below, so a file kind
 #: cannot join the repo and be skipped in silence.
-UNCHECKED_SUFFIXES = frozenset({".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
+#: .asset and .NOTICE hold the vendored Langfuse hook copy, which must stay byte-identical to
+#: the installed file, so the comment convention cannot apply to it.
+UNCHECKED_SUFFIXES = frozenset({".asset", ".NOTICE", ".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
 UNCHECKED_NAMES = frozenset({".python-version", "LICENSE"})
 
 
