@@ -36,6 +36,7 @@ from slack_cli_agent.core.markers import CONTINUE_TAG, strip_control_tags, take_
 from slack_cli_agent.core.timeout_answer import PROGRESS_NONE
 from slack_cli_agent.engine.base import EngineResponse, FailureDetail
 from slack_cli_agent.engine.turn_progress import TurnProgress
+from slack_cli_agent.guard.watch import WatchPromiseGuard
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.observability.audit import AuditLog, IncidentKind
 from slack_cli_agent.storage.database import Database
@@ -438,18 +439,16 @@ class TestPipeline:
         assert len(queued_contexts(database)) == 1
         assert [r["decision"] for r in rows(audit)] == ["queued"]
 
-    def test_a_watch_registered_by_the_same_turn_wins_over_the_continue_tag(self, tmp_path, database) -> None:
-        pipeline, _, audit = pipeline_with("on", [ok_response("절반 끝\n[[CONTINUE]]")], tmp_path, database)
-        plan = pipeline._auto_resume.plan(
-            SimpleNamespace(
-                ctx=owner_ctx(), start=pipeline._now() - 5, response=ok_response("x"),
-                decision=SimpleNamespace(session_id="s"),
-                request=SimpleNamespace(interactive_session=False), auto_resume_audit={},
-                principal=Principal(user_id="UOWNER", channel="C1", trust=TrustLevel.OWNER, is_direct_message=False),
-            ),
-            TAG, closing=False,
+    def test_a_watch_tagged_in_the_same_answer_wins_over_the_continue_tag_and_no_notice_is_posted(
+        self, tmp_path, database
+    ) -> None:
+        body = "절반 끝\n[[WATCH: dag x run y 상태]]\n[[CONTINUE]]"
+        pipeline, deps, audit = pipeline_with(
+            "on", [ok_response(body)], tmp_path, database, guards=[WatchPromiseGuard(offer_continue=True)],
+            watch_queue=FakeWatchQueue(),
         )
-        plan.commit(posted=True, watching=True)
+        pipeline.handle(owner_ctx())
+        assert all("자동으로 이어서" not in p["text"] for p in deps["publisher"].posted)
         assert queued_contexts(database) == []
         assert [(r["decision"], r["skip_reason"]) for r in rows(audit)] == [("skipped", "watching")]
 

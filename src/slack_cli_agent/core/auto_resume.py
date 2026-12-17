@@ -180,22 +180,25 @@ class AutoResume:
     def disabled(cls) -> AutoResume:
         return cls(mode=MODE_OFF, audit=None, queue=None, limits=ResumeLimits(), now=lambda: 0.0)
 
-    def plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool) -> ResumePlan:
+    def plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool, watch_tagged: bool = False) -> ResumePlan:
         """The turn's resume plan; a failure leaves the turn with no resume."""
         try:
-            return self._plan(turn, signal, closing)
+            return self._plan(turn, signal, closing, watch_tagged)
         except Exception as exc:  # an optional feature must not fail the turn
             log.warning("자동 이어받기 실패", exc_info=True)
             self._record_failure(turn, exc)
             return ResumePlan()
 
-    def _plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool) -> ResumePlan:
+    def _plan(self, turn: ResumeTurn, signal: ResumeSignal, closing: bool, watch_tagged: bool) -> ResumePlan:
         if self._mode == MODE_OFF:
             return ResumePlan()
         verdict = (
             self._judge(turn, TRIGGER_CONTINUE_TAG, asked=signal.asked, closing=closing)
             if signal.continue_tag else None
         )
+        if verdict is not None and watch_tagged and not verdict.skip_reason:
+            # The watch follows the work up; a resume turn would end on the done mark and hide it.
+            verdict = replace(verdict, skip_reason="watching")
         notice = self._notice(verdict) if self._mode == MODE_ON and verdict else ""
 
         def commit(posted: bool, watching: bool) -> None:
@@ -203,9 +206,6 @@ class AutoResume:
             try:
                 if verdict is None:
                     verdict_now = self._shadow_verdict(turn, signal, closing, watching)
-                elif watching and not verdict.skip_reason:
-                    # The watch follows the work up; a resume turn would end on the done mark and hide it.
-                    verdict_now = replace(verdict, skip_reason="watching")
                 else:
                     verdict_now = verdict
                 if verdict_now is not None and posted:

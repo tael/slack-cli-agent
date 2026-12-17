@@ -1000,7 +1000,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             body, draft.closing, draft.watch_desc, turn.run_id, turn.earlier_run_id,
             draft.watch_due_raw, next_check_at,
         )
-        resume = self._auto_resume.plan(turn, draft.resume, draft.closing)
+        resume = self._auto_resume.plan(turn, draft.resume, draft.closing, bool(draft.watch_desc))
         body = resume.with_notice(body)
         unfootered_body = body
 
