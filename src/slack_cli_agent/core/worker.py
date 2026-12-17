@@ -480,7 +480,9 @@ class Worker:
             self._markers.mark_waiting(context.channel, target)
         for context in result.failed:
             self._markers.mark_failed(context.channel, reaction_ts(context))
-            for target in absorbed_targets(context):
+            with self._lock:
+                buried = self._skip_groups.pop(context.key, [])
+            for target in self._absorbed_by(context, buried):
                 self._markers.mark_failed(context.channel, target)
         if not self._orphans_checked:
             self._orphans_checked = True

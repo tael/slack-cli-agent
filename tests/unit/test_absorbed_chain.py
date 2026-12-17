@@ -126,3 +126,15 @@ class TestAbsorbedMessagesFollowTheChain:
         worker.reclaim()
 
         assert ("add", "C1", BURIED, "x") in client.calls
+
+    def test_reclaim_failing_a_representative_marks_the_messages_buried_behind_it(self, database) -> None:
+        from slack_cli_agent.jobs.ports import ReclaimResult
+
+        worker, _, client = make_worker(database=database)
+        representative = ctx(ORIGIN)
+        worker._skip_groups[representative.key] = [ctx(BURIED, ORIGIN)]
+        worker._heartbeat.reclaim_stale = lambda live: ReclaimResult(requeued=[], failed=[representative])
+
+        worker.reclaim()
+
+        assert ("add", "C1", BURIED, "x") in client.calls
