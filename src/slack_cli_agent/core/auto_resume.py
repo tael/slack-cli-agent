@@ -307,10 +307,10 @@ class AutoResume:
 
     def _skip_reason(self, turn: ResumeTurn, done: int, since: float, *, asked: bool, closing: bool) -> str:
         ctx = turn.ctx
-        if turn.principal.trust is not TrustLevel.OWNER or ctx.from_bot:
-            return "not_owner"
         if turn.principal.delegated:
             return "delegated"
+        if turn.principal.trust is not TrustLevel.OWNER or ctx.from_bot:
+            return "not_owner"
         if (ctx.extra or {}).get(WATCH_FOLLOWUP_KEY) or done >= self._limits.max_continuations:
             return "chain_limit"
         if asked:

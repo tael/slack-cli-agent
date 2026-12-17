@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-from test_worker import FakeHandler, ctx, make_worker
+import threading
+from dataclasses import dataclass
 
+from test_worker import FakeCatchup, FakeHandler, FakeReclaimQueue, FakeSlackClient, ctx, make_worker
+
+from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext
 from slack_cli_agent.core.ports import HandleOutcome
+from slack_cli_agent.core.worker import Worker
+from slack_cli_agent.jobs.heartbeat import WorkerHeartbeat
+from slack_cli_agent.jobs.ports import ReclaimResult
 from slack_cli_agent.jobs.queue import SqliteJobQueue
+from slack_cli_agent.reliability.catchup import CatchupReport
+from slack_cli_agent.slack.reactions import ReactionMarker
 
 
 class TestRunOnceAutoResume:
@@ -66,7 +75,7 @@ class TestRunOnceAutoResume:
 
         worker.run_once()
 
-        assert [c for c in client.calls if c[2] == self.ORIGIN and c[0] == "add"] == []
+        assert [c for c in client.calls if c[2] == self.ORIGIN and c[0] == "add" and c[3] != "eyes"] == []
 
 
 class TestResumeSurvivesRestart:
@@ -99,3 +108,81 @@ class TestResumeSurvivesRestart:
         assert [c.extra[AUTO_RESUME_KEY]["n"] for c in result.requeued] == [1]
         again = SqliteJobQueue(database, now=lambda: now[0]).claim_next("worker-after-restart")
         assert again is not None and again.attempts == 2
+
+
+class TestSyntheticJobMarksLandOnOrigin:
+    ORIGIN = "1700000001.000100"
+    SYNTHETIC_TS = "1700000001.000101"
+
+    def synthetic(self) -> RequestContext:
+        return RequestContext(
+            channel="C1", user="U1", ts=self.SYNTHETIC_TS, thread_ts=self.ORIGIN, text="이어서",
+            extra={AUTO_RESUME_KEY: {"n": 1, "origin_ts": self.ORIGIN, "origin_start": 1.0}},
+        )
+
+    @staticmethod
+    def on_synthetic(client, ts: str) -> list[tuple[str, str, str, str]]:
+        return [c for c in client.calls if c[2] == ts]
+
+    def test_starting_the_resumed_turn_marks_the_origin_in_progress(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        queue.enqueue(self.synthetic())
+
+        worker.run_once()
+
+        assert ("add", "C1", self.ORIGIN, "eyes") in client.calls
+        assert self.on_synthetic(client, self.SYNTHETIC_TS) == []
+
+    def test_a_resume_buried_behind_a_person_s_message_settles_the_origin(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        later = ctx("1700000009.000100", self.ORIGIN)
+        worker._skip_groups[later.key] = [self.synthetic()]
+        queue.enqueue(later)
+
+        worker.run_once()
+
+        assert ("add", "C1", self.ORIGIN, "white_check_mark") in client.calls
+        assert self.on_synthetic(client, self.SYNTHETIC_TS) == []
+
+    def test_reclaim_failing_a_resume_marks_the_origin_failed(self, database) -> None:
+        fake_queue = FakeReclaimQueue(result=ReclaimResult(requeued=[self.synthetic()], failed=[self.synthetic()]))
+        client = FakeSlackClient()
+        settings = RuntimeSettings()
+        worker = Worker(
+            queue=SqliteJobQueue(database), handler=FakeHandler(),
+            heartbeat=WorkerHeartbeat(fake_queue, settings),
+            catchup=FakeCatchup(CatchupReport(missed=[], skipped=[], unchecked_channels=[])),
+            markers=ReactionMarker(client), settings=settings,
+        )
+
+        worker.reclaim()
+
+        assert ("add", "C1", self.ORIGIN, "hourglass") in client.calls
+        assert ("add", "C1", self.ORIGIN, "x") in client.calls
+        assert self.on_synthetic(client, self.SYNTHETIC_TS) == []
+
+    def test_shutdown_requeueing_a_resume_returns_the_origin_to_waiting(self, database) -> None:
+        release = threading.Event()
+        entered = threading.Event()
+
+        @dataclass
+        class SlowHandler:
+            def handle(self, ctx: RequestContext) -> HandleOutcome:
+                entered.set()
+                release.wait(timeout=5)
+                return HandleOutcome(ok=True)
+
+        worker, queue, client = make_worker(database=database, handler=SlowHandler())
+        queue.enqueue(self.synthetic())
+        thread = threading.Thread(target=worker.run_once)
+        thread.start()
+        assert entered.wait(timeout=2)
+
+        worker.shutdown()
+
+        assert queue.counts() == {"QUEUED": 1}
+        assert ("remove", "C1", self.ORIGIN, "eyes") in client.calls
+        assert ("add", "C1", self.ORIGIN, "hourglass") in client.calls
+        assert self.on_synthetic(client, self.SYNTHETIC_TS) == []
+        release.set()
+        thread.join(timeout=2)

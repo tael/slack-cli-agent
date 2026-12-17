@@ -191,6 +191,7 @@ class TestDecision:
             ({"trust": TrustLevel.GENERAL}, "not_owner"),
             ({"from_bot": True}, "not_owner"),
             ({"delegated": True}, "delegated"),
+            ({"trust": TrustLevel.GENERAL, "delegated": True}, "delegated"),
             ({"extra": {WATCH_FOLLOWUP_KEY: True}}, "chain_limit"),
             ({"extra": {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1.1", "origin_start": NOW - 10}}}, "chain_limit"),
             ({"extra": {AUTO_RESUME_KEY: {"n": 1, "origin_ts": "1.1", "origin_start": NOW - 5401}}},

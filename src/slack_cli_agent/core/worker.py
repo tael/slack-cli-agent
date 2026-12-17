@@ -249,8 +249,8 @@ class Worker:
         # route (waiting, requeued, catch-up, auto-resume, watch) marks here, and an
         # earlier stamp is kept so a requeue does not push the first reaction later.
         if context.first_reaction_at is None or job.attempts > 1:
-            self._markers.clear_waiting(context.channel, context.ts)
-            self._markers.mark_processing(context.channel, context.ts)
+            self._markers.clear_waiting(context.channel, reaction_ts(context))
+            self._markers.mark_processing(context.channel, reaction_ts(context))
             if context.first_reaction_at is None:
                 context = context.with_first_reaction(self._now())
 
@@ -396,7 +396,7 @@ class Worker:
         with self._lock:
             buried_all = self._skip_groups.pop(context.key, [])
         for buried in buried_all:
-            buried_mark(buried.channel, buried.ts)
+            buried_mark(buried.channel, reaction_ts(buried))
 
     def _pick_done_marks(self, outcome: HandleOutcome) -> tuple[_Mark, _Mark]:
         """The mark for the request itself and the one for messages buried
@@ -429,15 +429,14 @@ class Worker:
         for context in result.requeued:
             # Back to queued, so the mark goes back to queued too -- unless a
             # watch is already running on that message.
-            self._markers.clear_processing(context.channel, context.ts)
-            if self._watch_jobs is not None and self._watch_jobs.active_watch(
-                context.channel, context.ts
-            ):
-                self._markers.mark_watch(context.channel, context.ts)
+            target = reaction_ts(context)
+            self._markers.clear_processing(context.channel, target)
+            if self._watch_jobs is not None and self._watch_jobs.active_watch(context.channel, target):
+                self._markers.mark_watch(context.channel, target)
                 continue
-            self._markers.mark_waiting(context.channel, context.ts)
+            self._markers.mark_waiting(context.channel, target)
         for context in result.failed:
-            self._markers.mark_failed(context.channel, context.ts)
+            self._markers.mark_failed(context.channel, reaction_ts(context))
         return result
 
     def _admit(
@@ -563,10 +562,10 @@ class Worker:
                     self._requester_grace_sec,
                 )
                 if self._queue.complete(job.id, True, "", lease=job.lease):
-                    self._markers.clear_processing(job.context.channel, job.context.ts)
-                    self._markers.mark_done(job.context.channel, job.context.ts)
+                    self._markers.clear_processing(job.context.channel, reaction_ts(job.context))
+                    self._markers.mark_done(job.context.channel, reaction_ts(job.context))
                 continue
             if not self._queue.requeue(job.id, lease=job.lease):
                 continue
-            self._markers.clear_processing(job.context.channel, job.context.ts)
-            self._markers.mark_waiting(job.context.channel, job.context.ts)
+            self._markers.clear_processing(job.context.channel, reaction_ts(job.context))
+            self._markers.mark_waiting(job.context.channel, reaction_ts(job.context))
