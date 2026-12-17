@@ -60,6 +60,37 @@ class TestRunOnceAutoResume:
         assert ("add", "C1", self.ORIGIN, "x") in client.calls
         assert queue.enqueue(ctx(self.ORIGIN), max_attempts=3) is False
 
+    def test_an_answered_turn_with_a_queued_resume_keeps_the_origin_open(self, database) -> None:
+        handler = FakeHandler(outcome=HandleOutcome(ok=True, resumed=True))
+        worker, queue, client = make_worker(database=database, handler=handler)
+        queue.enqueue(ctx(self.ORIGIN))
+
+        worker.run_once()
+
+        assert queue.counts() == {"COMPLETED": 1}
+        added = [c[3] for c in client.calls if c[2] == self.ORIGIN and c[0] == "add"]
+        assert added == ["eyes"]
+
+    def test_a_message_buried_behind_an_answered_resuming_turn_is_done(self, database) -> None:
+        handler = FakeHandler(outcome=HandleOutcome(ok=True, resumed=True))
+        worker, queue, client = make_worker(database=database, handler=handler)
+        representative = ctx(self.ORIGIN)
+        worker._skip_groups[representative.key] = [ctx("1700000000.000050", self.ORIGIN)]
+        queue.enqueue(representative)
+
+        worker.run_once()
+
+        assert ("add", "C1", "1700000000.000050", "white_check_mark") in client.calls
+
+    def test_a_watching_turn_keeps_its_watch_mark_even_with_a_resume(self, database) -> None:
+        handler = FakeHandler(outcome=HandleOutcome(ok=True, resumed=True, watching=True))
+        worker, queue, client = make_worker(database=database, handler=handler)
+        queue.enqueue(ctx(self.ORIGIN))
+
+        worker.run_once()
+
+        assert ("add", "C1", self.ORIGIN, "mag") in client.calls
+
     def test_the_resumed_turn_that_succeeds_marks_the_origin_done(self, database) -> None:
         worker, queue, client = make_worker(database=database)
         queue.enqueue(self.synthetic())

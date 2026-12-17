@@ -1050,7 +1050,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             posted=delivery.posted,
         )
         watching = self._follow_up(turn, draft, next_check_at)
-        resume.commit(delivery.posted, watching)
+        resumed = resume.commit(delivery.posted, watching)
         self._report_blocked_tools(turn.response, turn.decision, turn.workdir, turn.start, ctx)
         # The final mark belongs to the worker: it owns queue completion and the
         # buried-message groups, and marking here too duplicates the Slack call
@@ -1062,7 +1062,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                 ok=True, posted_ts=delivery.ts, watching=watching,
                 post_failed=True, failure=f"게시 실패 : {delivery.error}",
             )
-        return HandleOutcome(ok=True, posted_ts=delivery.ts, watching=watching)
+        return HandleOutcome(ok=True, posted_ts=delivery.ts, watching=watching, resumed=resumed)
 
     def _with_footer(self, turn: _Turn, footer_config: ChannelConfig | None, text: str) -> str:
         # # Waiting time runs from the request message to the post; timing only the

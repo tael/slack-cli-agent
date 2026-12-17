@@ -374,6 +374,10 @@ class Worker:
             # next catch-up and the engine would run the same turn again.
             recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
             mark = buried_mark = self._markers.mark_failed
+        elif outcome.ok and outcome.resumed and not outcome.watching and not outcome.silent:
+            # Answered, with the rest queued: a done mark here would be wrong if the resume fails.
+            recorded = self._queue.complete(job.id, True, "", lease=job.lease)
+            mark, buried_mark = None, self._markers.mark_done
         elif outcome.ok:
             recorded = self._queue.complete(job.id, True, "", lease=job.lease)
             mark, buried_mark = self._pick_done_marks(outcome)

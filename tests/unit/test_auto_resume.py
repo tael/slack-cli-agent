@@ -431,7 +431,8 @@ class TestPipeline:
     ) -> None:
         pipeline, deps, audit = pipeline_with(
             "on", [ok_response("절반 끝\n[[CONTINUE]]")], tmp_path, database)
-        pipeline.handle(owner_ctx())
+        outcome = pipeline.handle(owner_ctx())
+        assert (outcome.ok, outcome.resumed) == (True, True)
         (post,) = deps["publisher"].posted
         assert CONTINUE_TAG not in post["text"]
         assert post["text"].count("자동으로 이어서 진행함 (1/2)") == 1

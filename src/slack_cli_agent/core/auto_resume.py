@@ -149,16 +149,16 @@ class _Verdict:
 class ResumePlan:
     """What a turn decided before posting; `commit` acts on it once the answer is up."""
 
-    def __init__(self, notice: str = "", commit: Callable[[bool, bool], None] | None = None) -> None:
+    def __init__(self, notice: str = "", commit: Callable[[bool, bool], bool] | None = None) -> None:
         self.notice = notice
         self._commit = commit
 
     def with_notice(self, body: str) -> str:
         return f"{body.rstrip()}\n\n> {self.notice}" if self.notice else body
 
-    def commit(self, posted: bool, watching: bool) -> None:
-        if self._commit is not None:
-            self._commit(posted, watching)
+    def commit(self, posted: bool, watching: bool) -> bool:
+        """True when a resume turn was queued."""
+        return self._commit(posted, watching) if self._commit is not None else False
 
 
 class AutoResume:
@@ -198,18 +198,18 @@ class AutoResume:
         )
         notice = self._notice(verdict) if self._mode == MODE_ON and verdict else ""
 
-        def commit(posted: bool, watching: bool) -> None:
+        def commit(posted: bool, watching: bool) -> bool:
             # The answer is already up here, so a failure must not reach the turn.
             try:
                 if verdict is None:
                     verdict_now = self._shadow_verdict(turn, signal, closing, watching)
                 else:
                     verdict_now = verdict
-                if verdict_now is not None and posted:
-                    self._act(turn, verdict_now)
+                return verdict_now is not None and posted and self._act(turn, verdict_now) == DECISION_QUEUED
             except Exception as exc:
                 log.warning("자동 이어받기 실패", exc_info=True)
                 self._record_failure(turn, exc)
+                return False
 
         return ResumePlan(notice, commit)
 
