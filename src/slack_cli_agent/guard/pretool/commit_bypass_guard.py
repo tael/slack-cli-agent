@@ -7,7 +7,7 @@ authority -- main is protected and a pull request cannot merge without it. The
 hook is what keeps a violation from reaching the bot that runs this checkout,
 which CI cannot do because the bot boots from a local tree, so each way of
 getting code into the running bot without the hook is a hole, not a shortcut.
-This guard closes the four that exist:
+This guard closes the five that exist:
 
 - ``--no-verify`` (and ``git commit -n``) tells git to skip the hook.
 - ``core.hooksPath`` pointed elsewhere (via ``git -c``, ``git config`` or the
@@ -15,6 +15,9 @@ This guard closes the four that exist:
 - ``git commit-tree`` writes a commit object with no hook in the path at all.
 - deleting, moving, truncating or un-executing the hook file disarms it while
   leaving the commit command innocent.
+- ``SKIP_PREPUSH_TESTS`` switches the pre-push gate (tools/prepush-tests.sh)
+  off as a whole, so a push that was never tested reaches CI. A person at a
+  terminal still has the variable; a bot turn does not.
 
 The fourth hole is the one that does not involve git at all: a turn edits the
 checkout, writes the apply-request marker, and the supervisor restarts the bot
@@ -81,6 +84,9 @@ _HOOKS_PATH_SET = re.compile(
 )
 _HOOKS_PATH_ENV = re.compile(r"GIT_CONFIG_(?:KEY|VALUE)_\d+\s*=", re.IGNORECASE)
 
+#: An assignment of the push gate's off switch, bare, exported or through env.
+_SKIP_PREPUSH = re.compile(r"(?:^|[\s;&|(])SKIP_PREPUSH_TESTS=")
+
 _COMMIT_TREE = re.compile(_GIT + r"[^;&|]*?\bcommit-tree\b")
 
 #: A hook path under either hook directory, in a command that would remove,
@@ -111,6 +117,13 @@ _DENY_HOOKS_PATH = (
     "검사 자체를 끄지 않는다."
 )
 
+_DENY_SKIP_PREPUSH = (
+    "`SKIP_PREPUSH_TESTS` 로 푸시 전 단위 시험 게이트를 통째로 끄려 했다. 게이트는 CI 가 볼 "
+    "깨끗한 내보내기 트리에서 시험을 돌려 푸시 뒤에 드러날 실패를 미리 막는다. 끄면 그 실패가 "
+    "PR 체크에서야 보인다. 게이트가 실패하면 실패한 시험을 고쳐 다시 푸시하고, 내 변경과 무관한 "
+    "실패면 실패 출력을 그대로 소유자에게 보고한다."
+)
+
 _DENY_COMMIT_TREE = (
     "`git commit-tree` 는 훅을 거치지 않고 커밋 객체를 만든다. `git commit` 으로 커밋한다."
 )
@@ -134,6 +147,8 @@ def hooks_bypass(command: str) -> tuple[str, str] | None:
         return ("no_verify", _DENY_NO_VERIFY)
     if _HOOKS_PATH_SET.search(command) or _HOOKS_PATH_ENV.search(command):
         return ("hooks_path", _DENY_HOOKS_PATH)
+    if _SKIP_PREPUSH.search(command):
+        return ("skip_prepush", _DENY_SKIP_PREPUSH)
     if _COMMIT_TREE.search(command):
         return ("commit_tree", _DENY_COMMIT_TREE)
     hook_path = _HOOK_PATH.search(command)

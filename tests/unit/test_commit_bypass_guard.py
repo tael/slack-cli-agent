@@ -54,6 +54,22 @@ class TestHooksBypass:
         assert guard.hooks_bypass("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath git st") is not None
         assert guard.hooks_bypass("git config core.hooksPath") is None
 
+    def test_the_push_gate_off_switch_denies_in_every_assignment_form(self) -> None:
+        for command in (
+            "SKIP_PREPUSH_TESTS=1 git push origin fix/x",
+            "export SKIP_PREPUSH_TESTS=1; git push",
+            "cd /r && env SKIP_PREPUSH_TESTS=1 git push",
+            "FOO=1 SKIP_PREPUSH_TESTS=1 git push",
+        ):
+            hit = guard.hooks_bypass(command)
+            assert hit is not None and hit[0] == "skip_prepush", command
+
+    def test_reading_or_naming_the_push_gate_switch_passes(self) -> None:
+        assert guard.hooks_bypass("git push -u origin fix/x") is None
+        assert guard.hooks_bypass("grep -n SKIP_PREPUSH_TESTS tools/prepush-tests.sh") is None
+        assert guard.hooks_bypass("echo $SKIP_PREPUSH_TESTS") is None
+        assert guard.hooks_bypass("unset SKIP_PREPUSH_TESTS") is None
+
     def test_commit_tree_denies(self) -> None:
         assert guard.hooks_bypass("git commit-tree $tree -p HEAD -m x") is not None
 

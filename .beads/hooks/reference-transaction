@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# main only moves through merged PRs. pre-commit cannot see cherry-pick, revert,
+# a non-fast-forward merge or a rebase finishing on main, because git does not
+# run it for them; every one of them ends by updating refs/heads/main, which
+# this hook sees.
+#
+# A new main tip is allowed when it is already reachable from a remote-tracking
+# ref (fast-forward or reset to origin/main, which autosync and deploy do), or
+# when it is an ancestor of the old tip (a rollback). Anything else is a commit
+# that exists only locally.
+[ "$1" = "prepared" ] || exit 0
+
+zero=0000000000000000000000000000000000000000
+while read -r old new ref; do
+  [ "$ref" = "refs/heads/main" ] || continue
+  case "$new" in
+    "$zero"* | "") continue ;;
+  esac
+  case "$old" in
+    "$zero"*) ;;
+    *) git merge-base --is-ancestor "$new" "$old" 2>/dev/null && continue ;;
+  esac
+  if [ -n "$(git for-each-ref --count=1 --contains "$new" --format=x refs/remotes 2>/dev/null)" ]; then
+    continue
+  fi
+  echo >&2 "main 은 PR 로 머지된 커밋으로만 움직인다. 로컬에서 만든 커밋(cherry-pick, revert, merge, rebase 포함)이 main 에 들어오려 해서 막았다."
+  echo >&2 "작업은 새 워크트리에서 한다 :"
+  echo >&2 "  git worktree add --no-track $(dirname "$(git rev-parse --show-toplevel)")/<디렉터리> -b fix/<이름> origin/main"
+  echo >&2 "그 워크트리에서 커밋하고 git push -u origin fix/<이름> 뒤 PR 로 main 에 넣는다."
+  exit 1
+done
+exit 0

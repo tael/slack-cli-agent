@@ -33,7 +33,12 @@ def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
     bindir.mkdir()
     log = workdir / "uv-calls.log"
     script = bindir / "uv"
-    script.write_text('#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\nexit 0\n', encoding="utf-8")
+    script.write_text(
+        '#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\n'
+        'echo "$1|$UV_PROJECT_ENVIRONMENT" >> "$UV_CALL_LOG.env"\n'
+        '[ "$1 $2" = "python find" ] && exit "${UV_PYTHON_FIND_STATUS:-1}"\nexit 0\n',
+        encoding="utf-8",
+    )
     script.chmod(0o755)
     return bindir, log
 
@@ -48,6 +53,7 @@ def _env(bindir: Path, log: Path) -> dict[str, str]:
     }
     env["PATH"] = f"{bindir}:{SYSTEM_PATH}"
     env["UV_CALL_LOG"] = str(log)
+    env.pop("UV_PROJECT_ENVIRONMENT", None)
     return env
 
 
@@ -271,7 +277,108 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     env["PREPUSH_BASE_REF"] = "origin/absent"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert sorted(_calls(log)) == sorted(_direct(tmp_path, "test", "tests/unit"))
+    assert "Python 3.14 이 없어" in done.stderr
+    assert sorted(_calls(log)) == sorted(["python find 3.14", *_direct(tmp_path, "test", "tests/unit")])
+
+
+def _gate_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    python.chmod(0o755)
+    shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
+    shutil.copy2(PREPUSH, repo / "tools" / "prepush-tests.sh")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True, timeout=60)
+    subprocess.run([*git, "add", "tools"], cwd=repo, check=True, timeout=60)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=repo, check=True, timeout=60)
+    return repo
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_the_push_gate_runs_the_newest_ci_interpreter_in_its_own_venv_when_installed(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["UV_PYTHON_FIND_STATUS"] = "0"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    cpus = int(subprocess.run(["getconf", "_NPROCESSORS_ONLN"], capture_output=True, text=True, check=True).stdout)
+    workers = str(max(cpus // 2, 2))
+    test_call = _direct(tmp_path, "test", "-n", workers, "tests/unit")
+    assert sorted(_calls(log)) == sorted(
+        [
+            "python find 3.14",
+            "sync --locked --extra dev --python 3.14 -q",
+            *test_call,
+            *test_call,
+        ]
+    )
+    envs = Path(f"{log}.env").read_text(encoding="utf-8").splitlines()
+    assert f"run|{repo}/.venv" in envs
+    assert f"run|{repo}/.venv-3.14" in envs
+    assert f"sync|{repo}/.venv-3.14" in envs
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_a_failure_on_the_newest_interpreter_blocks_the_push(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    uv = bindir / "uv"
+    uv.write_text(
+        uv.read_text(encoding="utf-8").replace(
+            "exit 0\n", '[ "$UV_PROJECT_ENVIRONMENT" = "$REPO_314" ] && [ "$1" = run ] && exit 1\nexit 0\n'
+        ),
+        encoding="utf-8",
+    )
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["UV_PYTHON_FIND_STATUS"] = "0"
+    env["REPO_314"] = f"{repo}/.venv-3.14"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode != 0
+    assert "Python 3.14 시험이 실패했다" in done.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_a_failure_on_the_floor_interpreter_blocks_the_push_even_when_the_newest_passes(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    uv = bindir / "uv"
+    uv.write_text(
+        uv.read_text(encoding="utf-8").replace(
+            "exit 0\n", '[ "$UV_PROJECT_ENVIRONMENT" = "$REPO_FLOOR" ] && [ "$1" = run ] && exit 1\nexit 0\n'
+        ),
+        encoding="utf-8",
+    )
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["UV_PYTHON_FIND_STATUS"] = "0"
+    env["REPO_FLOOR"] = f"{repo}/.venv"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode != 0
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_a_venv_that_cannot_be_built_for_the_newest_interpreter_warns_and_keeps_the_floor_result(
+    tmp_path: Path,
+) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    uv = bindir / "uv"
+    uv.write_text(
+        uv.read_text(encoding="utf-8").replace("exit 0\n", '[ "$1" = sync ] && exit 1\nexit 0\n'),
+        encoding="utf-8",
+    )
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["UV_PYTHON_FIND_STATUS"] = "0"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "가상환경을 만들지 못해" in done.stderr
 
 
 def _job_block(name: str) -> str:

@@ -5,12 +5,17 @@
 # file (profiles/*.json) or a golden hash left stale by a prompt edit passes
 # on this machine and fails on the runner. Exporting HEAD with git archive
 # drops untracked and ignored files, so the same failures show up here,
-# before the push. Skip once with SKIP_PREPUSH_TESTS=1.
+# before the push. A person can skip once with SKIP_PREPUSH_TESTS=1; a bot turn
+# cannot, because commit_bypass_guard denies any command that assigns it.
+#
+# CI runs two interpreters. The local venv is pinned to the oldest supported
+# one by .python-version; when the newest CI interpreter is installed too, the
+# same export is tested on it in parallel, in a second venv kept at
+# .venv-<version>. Without it the gate warns and runs the floor only.
 #
 # One more axis CI judges on that a local run never reaches: the tree merged
 # with the base branch. A conflicting pull request gets no workflow run at all,
-# so it reports no checks rather than a failure. The local venv is pinned to the
-# oldest supported interpreter by .python-version, so no second run is needed.
+# so it reports no checks rather than a failure.
 set -euo pipefail
 
 if [ "${SKIP_PREPUSH_TESTS:-}" = "1" ]; then
@@ -53,13 +58,56 @@ trap 'rm -rf "$tmp"' EXIT
 git -C "$repo" archive "$rev" | tar -x -C "$tmp"
 
 echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-parse --short "$rev")"
-# pytest's pythonpath = ["src", "."] puts the export's src ahead of the
-# editable install, so the exported code is what gets tested.
 # Git exports GIT_DIR and friends to hooks, and in a linked worktree they
 # point at this repository. Tests that build scratch repositories with plain
 # `git` would then commit into the wrong place and fail only under the hook.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
-cd "$tmp"
-# The export has no venv of its own; point uv at the one that has the dependencies.
-UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" test tests/unit
+
+latest=${PREPUSH_LATEST_PYTHON:-3.14}
+latest_venv="$repo/.venv-$latest"
+latest_pid=""
+workers=${SCA_PYTEST_WORKERS:-}
+if ! command -v uv >/dev/null 2>&1 || ! uv python find "$latest" >/dev/null 2>&1; then
+  echo >&2 "prepush-tests: Python $latest 이 없어 CI 최신 판 시험은 건너뛴다. 3.14 전용 실패는 푸시 뒤에 드러날 수 있다 (uv python install $latest)"
+else
+  # Two suites at once on the default 12 workers each would put the
+  # timing-dependent tests under the load the CI runner comment warns about.
+  cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+  workers=${SCA_PYTEST_WORKERS:-$(( cpus / 2 > 2 ? cpus / 2 : 2 ))}
+  latest_log="$tmp/latest.log"
+  (
+    # pytest's pythonpath puts the export's src ahead of the editable install.
+    export UV_PROJECT_ENVIRONMENT="$latest_venv"
+    (cd "$repo" && uv sync --locked --extra dev --python "$latest" -q) || exit 70
+    cd "$tmp"
+    SCA_PYTEST_WORKERS="$workers" "$tmp/tools/checks.sh" test tests/unit
+  ) >"$latest_log" 2>&1 &
+  latest_pid=$!
+fi
+
+# pytest's pythonpath = ["src", "."] puts the export's src ahead of the
+# editable install, so the exported code is what gets tested.
+floor_status=0
+(
+  cd "$tmp"
+  # The export has no venv of its own; point uv at the one that has the dependencies.
+  UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" "$tmp/tools/checks.sh" test tests/unit
+) || floor_status=$?
+
+latest_status=0
+if [ -n "$latest_pid" ]; then
+  wait "$latest_pid" || latest_status=$?
+  if [ "$latest_status" -eq 70 ]; then
+    echo >&2 "prepush-tests: Python $latest 가상환경을 만들지 못해 최신 판 시험은 건너뛴다. 'uv sync --locked --extra dev --python $latest' 출력 :"
+    sed 's/^/  /' "$latest_log" >&2
+    latest_status=0
+  elif [ "$latest_status" -ne 0 ]; then
+    echo >&2 "prepush-tests: Python $latest 시험이 실패했다 :"
+    tail -n 60 "$latest_log" | sed 's/^/  /' >&2
+  else
+    echo >&2 "prepush-tests: Python $latest 시험 통과"
+  fi
+fi
+[ "$floor_status" -eq 0 ] || exit "$floor_status"
+exit "$latest_status"
