@@ -40,6 +40,17 @@ class TestRunOnceAutoResume:
         assert queue.counts() == {"FAILED": 1}
         assert ("add", "C1", self.ORIGIN, "x") in client.calls
 
+    def test_a_failed_turn_whose_answer_is_up_completes_instead_of_failing(self, database) -> None:
+        handler = FakeHandler(outcome=HandleOutcome(ok=False, failure="timeout", answered=True))
+        worker, queue, client = make_worker(database=database, handler=handler)
+        queue.enqueue(ctx(self.ORIGIN))
+
+        worker.run_once()
+
+        assert queue.counts() == {"COMPLETED": 1}
+        assert ("add", "C1", self.ORIGIN, "x") in client.calls
+        assert queue.enqueue(ctx(self.ORIGIN), max_attempts=3) is False
+
     def test_the_resumed_turn_that_succeeds_marks_the_origin_done(self, database) -> None:
         worker, queue, client = make_worker(database=database)
         queue.enqueue(self.synthetic())

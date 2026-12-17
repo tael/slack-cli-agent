@@ -11,6 +11,7 @@ import pytest
 from test_late_addendum import make_checker
 from test_pipeline import (
     FakeAuditLog,
+    FakePublisher,
     FakeWatchQueue,
     build_pipeline,
     fail_response,
@@ -458,6 +459,15 @@ class TestPipeline:
         pipeline, _, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
         outcome = pipeline.handle(owner_ctx())
         assert (outcome.ok, outcome.resumed) == (False, True)
+
+    def test_final_timeout_outcome_says_whether_the_answer_went_up(self, tmp_path, database) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        off, _, _ = pipeline_with("off", [timeout, timeout], tmp_path, database)
+        assert off.handle(owner_ctx()).answered is True
+        mute, _, _ = pipeline_with(
+            "off", [timeout, timeout], tmp_path, database, publisher=FakePublisher(posted_ts=""),
+        )
+        assert mute.handle(owner_ctx()).answered is False
 
     def test_final_timeout_outcome_is_plain_failure_when_off_or_chain_spent(self, tmp_path, database) -> None:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))

@@ -33,6 +33,10 @@ class HandleOutcome:
     # A failed turn whose auto-resume is queued. The job completes and the origin message
     # keeps its in-progress mark; the last turn of the resume chain settles it.
     resumed: bool = False
+    # A failed turn whose own answer reached the thread (the time-limit answer). The job
+    # completes with the failure mark: a failed row is reopened by catch-up, which reads a
+    # request answered at top level (a DM) as unanswered and runs it again.
+    answered: bool = False
 
 
 @runtime_checkable

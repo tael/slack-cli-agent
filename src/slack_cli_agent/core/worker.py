@@ -369,7 +369,7 @@ class Worker:
             # the same request twice.
             recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
             mark, buried_mark = None, self._markers.mark_failed
-        elif outcome.post_failed:
+        elif outcome.post_failed or outcome.answered:
             # Completed rather than failed: a failed row is reopened on the
             # next catch-up and the engine would run the same turn again.
             recorded = self._queue.complete(job.id, True, outcome.failure, lease=job.lease)
