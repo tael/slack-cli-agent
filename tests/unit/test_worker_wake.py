@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import resource
 import socket
 import tempfile
 import threading
@@ -26,8 +28,45 @@ def _sock_path(tmp_path: Path) -> Path:
     return tmp_path / "w.sock"
 
 
+SELECT_FD_LIMIT = 1024
+
+
+@pytest.fixture
+def high_fd_numbers() -> Any:
+    """Fills low descriptor numbers, as a leaking process does, so new sockets land past select()'s limit."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = SELECT_FD_LIMIT + 64
+    if hard != resource.RLIM_INFINITY and hard < wanted:
+        pytest.skip("the descriptor limit cannot be raised past select()'s range")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, wanted), hard))
+    held: list[int] = []
+    try:
+        while True:
+            fd = os.dup(0)
+            held.append(fd)
+            if fd > SELECT_FD_LIMIT:
+                break
+        yield
+    finally:
+        for fd in held:
+            os.close(fd)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
 class TestWakeSocket:
     def test_a_notice_ends_the_wait_at_once(self, short_dir: Path) -> None:
+        listener = WakeListener(_sock_path(short_dir))
+        try:
+            WakeSender(_sock_path(short_dir)).notify()
+            started = time.monotonic()
+            assert listener.wait(5.0) is True
+            assert time.monotonic() - started < 1.0
+        finally:
+            listener.close()
+
+    def test_a_notice_is_heard_by_a_listener_whose_descriptor_is_past_the_select_range(
+        self, short_dir: Path, high_fd_numbers: None
+    ) -> None:
         listener = WakeListener(_sock_path(short_dir))
         try:
             WakeSender(_sock_path(short_dir)).notify()
