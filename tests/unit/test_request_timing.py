@@ -467,6 +467,17 @@ class Test_pipeline_stage_sec:
         ]
         assert stages["total_sec"] == pytest.approx(sum(stages[n] for n in names), abs=0.01)
 
+    def test_silence_rerun_is_its_own_stage_not_settle_session(self, tmp_path: Path) -> None:
+        reader = _FixedReader()
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(body="[[침묵]]", session_id="sess-1"), ok_response(body="네", session_id="sess-1")],
+            tmp_path=tmp_path, request_timing=RequestTimingCalculator(lambda engine: reader),
+        )
+        pipeline.handle(make_ctx())
+        stages = deps["audit"].records[-1]["stage_sec"]
+        names = [name for name in stages if name != "total_sec"]
+        assert names.index("settle_session") + 1 == names.index("silence_rerun")
+
     def test_no_calculator_means_no_stage_field(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())

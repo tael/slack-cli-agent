@@ -316,3 +316,15 @@ def test_a_changed_config_refreshes_synchronously(ttl_world) -> None:
     retrieve("본문단어", config, index_cache=cache)
     _write(vault / "Topics/지식/b.md", "# b\n\n새로운낱말\n")
     assert retrieve("새로운낱말", replace(config, top_k=4), index_cache=cache)
+
+
+def test_warm_builds_the_index_before_the_first_retrieve(world, monkeypatch: pytest.MonkeyPatch) -> None:
+    config, vault, _ = world
+    _write(vault / "Topics/지식/a.md", "# a\n\n예열단어\n")
+    cache = IndexCache()
+    cache.warm(config)
+    calls: list[Path] = []
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: calls.append(self) or real(self, *a, **k))
+    assert len(retrieve("예열단어", config, owner_turn=True, index_cache=cache)) == 1
+    assert calls == []

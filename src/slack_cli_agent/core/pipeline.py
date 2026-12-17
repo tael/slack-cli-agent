@@ -929,9 +929,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         if warning:
             log.warning("%s (채널 %s)", warning, ctx.channel)
 
-        response = self._rerun_owner_top_level_silence(ctx, turn.principal, turn.request, turn.decision, response)
-        turn.response = self._rerun_mentioned_silence(ctx, turn.request, turn.decision, response)
-        turn.calls = [turn.response]
+        self._rerun_silences(turn)
 
     def _postprocess(self, turn: _Turn) -> _Draft | None:
         """Guards and control tags over the answer. None when it has no settled recipient."""

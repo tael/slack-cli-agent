@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,8 @@ from ..engine.base import Engine, EngineRequest
 from ..engine.invokers import EngineInvoker
 from ..engine.warm import engine_can_warm
 from ..guard.plan_agent import PRESTART_ENV
+from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
+from ..prompt.sections import is_silent
 from .plan_prestart import new_result_path
 
 if TYPE_CHECKING:
@@ -22,6 +25,8 @@ log = logging.getLogger(__name__)
 class WarmStageMixin:
     _engine: Engine
     _invoker: EngineInvoker
+    _retrieval_config: Callable[[], RetrievalConfig] | None
+    _retrieval_index: IndexCache
 
     if TYPE_CHECKING:
         def _compose_system_prompt(self, turn: _Turn, *, resumed: bool) -> tuple[str, dict[str, Any], str, str]: ...
@@ -31,6 +36,25 @@ class WarmStageMixin:
         def _excerpts_for(self, *args: Any) -> tuple[str, tuple[str, ...], dict[str, Any]]: ...
 
         def _build_prompt(self, ctx: Any, scope: str, decision: Any) -> str: ...
+
+        def _rerun_owner_top_level_silence(self, *args: Any) -> Any: ...
+
+        def _rerun_mentioned_silence(self, *args: Any) -> Any: ...
+
+    def _rerun_silences(self, turn: _Turn) -> None:
+        """Reruns a silence the turn owes an answer. Those are engine calls of seconds, so they
+        get their own stage and settle_session stays the bookkeeping before them."""
+        turn.stages.mark("settle_session")
+        owed = is_silent(turn.response.body or "")
+        response = self._rerun_owner_top_level_silence(
+            turn.ctx, turn.principal, turn.request, turn.decision, turn.response)
+        turn.response = self._rerun_mentioned_silence(turn.ctx, turn.request, turn.decision, response)
+        turn.calls = [turn.response]
+        if owed:
+            turn.stages.mark("silence_rerun")
+
+    def warm_retrieval(self) -> threading.Thread | None:
+        return start_warm(self._retrieval_index, self._retrieval_config)
 
     def _cancel_warm(self, request_id: str) -> None:
         cancel = getattr(self._invoker, "cancel_warm", None)

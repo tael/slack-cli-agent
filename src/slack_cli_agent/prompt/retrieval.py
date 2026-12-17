@@ -10,7 +10,7 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -159,6 +159,11 @@ class IndexCache:
             self.mark_refreshed(config, owner_turn)
         elif self.is_stale(config):
             self.refresh_in_background(config, owner_turn)
+
+    def warm(self, config: RetrievalConfig, owner_turn: bool = True) -> None:
+        """Builds the index ahead of the first turn. A turn arriving meanwhile waits on the lock as it would cold."""
+        with self._lock:
+            self.ensure_fresh(config, owner_turn)
 
     def join_refresh(self, timeout: float = 10.0) -> None:
         worker = self._worker
@@ -393,6 +398,24 @@ def _best_paragraph(text: str, query_terms: set[str], limit: int) -> str:
         if hits > best_hits:
             best, best_hits = para, hits
     return _truncate_bytes(best, limit)
+
+
+def start_warm(cache: IndexCache, config_source: Callable[[], RetrievalConfig] | None) -> threading.Thread | None:
+    """Loads the index in the background so the first owner turn does not pay the cold walk."""
+    if config_source is None:
+        return None
+
+    def run() -> None:
+        try:
+            config = config_source()
+            if config.enabled and config.max_bytes > 0:
+                cache.warm(config, owner_turn=True)
+        except Exception:  # warming is an optimisation; the first turn builds the index as before
+            log.warning("검색 색인 사전 로드에 실패했다", exc_info=True)
+
+    thread = threading.Thread(target=run, name="retrieval-warm", daemon=True)
+    thread.start()
+    return thread
 
 
 def retrieve(

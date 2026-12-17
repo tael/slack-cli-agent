@@ -295,6 +295,8 @@ class Worker:
         # are free to run at once -- what serialized them was this process handling
         # one at a time. max_concurrent is that cap.
         size = max(1, int(self._settings.max_concurrent))
+        # The first owner turn after a restart would otherwise pay the cold index walk.
+        getattr(self._handler, "warm_retrieval", lambda: None)()
         if size == 1 and self._slots is None:
             while not should_stop():
                 if self.holding_claims() or not self.run_once():
