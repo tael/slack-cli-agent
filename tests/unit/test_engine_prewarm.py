@@ -79,6 +79,20 @@ def _calls(log: Path) -> list[dict]:
     return [json.loads(line) for line in log.read_text().splitlines()]
 
 
+def _wait_started(log: Path, count: int = 1) -> None:
+    end = time.monotonic() + 15
+    while len([c for c in _calls(log) if "pid" in c]) < count and time.monotonic() < end:
+        time.sleep(0.02)
+    assert len([c for c in _calls(log) if "pid" in c]) >= count
+
+
+def _wait_gone(pid: int) -> None:
+    end = time.monotonic() + 15
+    while _alive(pid) and time.monotonic() < end:
+        time.sleep(0.02)
+    assert not _alive(pid)
+
+
 def _wait_idle() -> None:
     end = time.monotonic() + 15
     while LIVE_PROCESSES.count() and time.monotonic() < end:
@@ -97,7 +111,7 @@ def _alive(pid: int) -> bool:
 def test_a_matching_early_start_receives_the_prompt_on_stdin(rig) -> None:
     engine, runner, workdir, log = rig
     runner.warm_up(engine, _request(workdir))
-    time.sleep(0.3)
+    _wait_started(log)
     assert [c["streamed"] for c in _calls(log) if "streamed" in c] == [True]
 
     response = runner.run(engine, _request(workdir, prompt="질문입니다"))
@@ -114,7 +128,7 @@ def test_a_matching_early_start_receives_the_prompt_on_stdin(rig) -> None:
 def test_a_different_system_prompt_discards_the_early_start_and_runs_the_usual_way(rig) -> None:
     engine, runner, workdir, log = rig
     runner.warm_up(engine, _request(workdir))
-    time.sleep(0.3)
+    _wait_started(log)
     early_pid = next(c["pid"] for c in _calls(log) if "pid" in c)
 
     response = runner.run(engine, _request(workdir, prompt="질문", system_prompt="다른 지침"))
@@ -123,22 +137,20 @@ def test_a_different_system_prompt_discards_the_early_start_and_runs_the_usual_w
     started = [c for c in _calls(log) if "streamed" in c]
     assert [c["streamed"] for c in started] == [True, False]
     assert started[1]["args"][-1] == "질문"
-    time.sleep(0.2)
-    assert not _alive(early_pid)
+    _wait_gone(early_pid)
     _wait_idle()
 
 
 def test_cancelling_ends_the_early_process(rig) -> None:
     engine, runner, workdir, log = rig
     runner.warm_up(engine, _request(workdir))
-    time.sleep(0.3)
+    _wait_started(log)
     pid = next(c["pid"] for c in _calls(log) if "pid" in c)
     assert _alive(pid)
 
     runner.cancel_warm("req-1")
 
-    time.sleep(0.2)
-    assert not _alive(pid)
+    _wait_gone(pid)
     assert WARM_TURNS.take("req-1") is None
     _wait_idle()
 
@@ -164,7 +176,7 @@ def test_a_request_the_engine_cannot_warm_starts_nothing(rig, tmp_path: Path) ->
 def test_the_early_start_is_taken_once(rig) -> None:
     engine, runner, workdir, log = rig
     runner.warm_up(engine, _request(workdir))
-    time.sleep(0.3)
+    _wait_started(log)
     runner.run(engine, _request(workdir, prompt="하나"))
     runner.run(engine, _request(workdir, prompt="둘"))
 
