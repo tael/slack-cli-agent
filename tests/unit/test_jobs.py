@@ -77,6 +77,29 @@ class TestEnqueueFence:
             queue.enqueue(ctx("2.1", thread="1.1"), fence=JobFence(job.id, job.lease))
 
 
+class TestResumeChainTails:
+    @staticmethod
+    def step(n: int) -> RequestContext:
+        return RequestContext(
+            channel="C1", user="U1", ts=f"1.{n:06d}", thread_ts="1.000000", text="이어서",
+            extra={"auto_resume": {"n": n, "origin_ts": "1.000000", "origin_start": 1.0}},
+        )
+
+    def test_only_a_finished_last_step_is_a_tail(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.000000"))
+        _done(queue, claim(queue, "w"))
+        queue.enqueue(self.step(1))
+        _done(queue, claim(queue, "w"))
+        assert [(t.context.ts, t.ok) for t in queue.resume_chain_tails(0.0)] == [("1.000001", True)]
+        queue.enqueue(self.step(2))
+        assert queue.resume_chain_tails(0.0) == []
+
+    def test_a_failed_tail_is_not_ok(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(self.step(1))
+        _done(queue, claim(queue, "w"), ok=False)
+        assert [t.ok for t in queue.resume_chain_tails(0.0)] == [False]
+
+
 class TestClaim:
     def test_same_thread_does_not_run_concurrently(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))

@@ -84,6 +84,15 @@ class ReactionMarker:
             return False
         return True
 
+    def current_marks(self, channel: str, ts: str) -> set[str] | None:
+        """Reaction names on the message now, or None when they could not be read."""
+        try:
+            found = self._client.reactions_get(channel=channel, timestamp=ts)
+        except Exception as exc:  # noqa: BLE001 - reactions are cosmetic; don't propagate per the module docstring
+            log.debug("이모지 조회 실패 : %s:%s, %s", channel, ts, exc)
+            return None
+        return self.reactions_on(found.get("message") or {})
+
     def mark_processing(self, channel: str, ts: str) -> None:
         self.add(channel, ts, "eyes")
 
