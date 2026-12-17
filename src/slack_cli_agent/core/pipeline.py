@@ -73,7 +73,8 @@ from ..observability.audit import IncidentKind
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTiming, RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
-from ..observability.slow_report import SlowRequestMeta, SlowRequestReporter
+from ..observability.slow_report import SlowRequestReporter
+from ..observability.stage_marks import StageMarks
 from ..prompt.composer import PromptComposer
 from ..prompt.retrieval import IndexCache, RetrievalConfig, render_excerpts, retrieve
 from ..prompt.sections import (
@@ -149,6 +150,7 @@ from .pipeline_reply import (
     should_rerun_mentioned_silence,
     should_rerun_owner_silence,
 )
+from .pipeline_slow import slow_request_meta
 from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
@@ -567,34 +569,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # A reporting failure must not flip an already-successful response to a failure.
         if self._slow_reporter is None:
             return
-        ctx, decision, response = turn.ctx, turn.decision, turn.response
-        config = self._channels.get(ctx.channel)
         try:
-            self._slow_reporter.maybe_report(
-                SlowRequestMeta(
-                    elapsed_wall=turn.elapsed,
-                    mono_elapsed=turn.mono_elapsed,
-                    # Session records accumulate events across requests; without this,
-                    # the breakdown covers the whole session, not just this request.
-                    started=turn.start,
-                    model=turn.model,
-                    model_actual=response.model_actual,
-                    effort=turn.effort,
-                    num_turns=response.turns,
-                    reason=response.failure_reason,
-                    # The engine's own session ID when it returned one: Codex
-                    # rollout files are named by the thread ID the CLI picked,
-                    # so the provisional ID would find no transcript at all on
-                    # the first request of a thread.
-                    session_id=response.session_id or decision.session_id or "",
-                    resume=decision.resume,
-                    engine=response.engine,
-                    channel=ctx.channel,
-                    channel_name=config.name if config else ctx.channel,
-                    text=ctx.text,
-                    usage=response.usage,
-                )
-            )
+            self._slow_reporter.maybe_report(slow_request_meta(turn, self._channels.get(turn.ctx.channel)))
         except Exception:
             log.exception("느린 요청 보고에 실패했다")
 
@@ -672,11 +648,13 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         if not turn.response.ok:
             return self._finish_failed(turn)
         self._settle_session(turn)
+        turn.stages.mark("settle_session")
         if is_silent(turn.response.body):
             # A silent answer still owes the picture the turn made.
             self._upload_generated_images(turn.ctx, turn.start, [turn.response], turn.flat)
             return self._finish_silent(turn, silent_reason(turn.response.body))
         draft = self._postprocess(turn)
+        turn.stages.mark("postprocess")
         if draft is None:
             # No settled recipient, and a notice on a turn meant to stay quiet is
             # noise. The silent outcome still marks it done for catch-up.
@@ -687,6 +665,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         """Works out who asks, where the turn runs and the finished engine request."""
         start = self._now()
         mono_start = self._monotonic()
+        stages = StageMarks(self._monotonic if self._request_timing is not None else None, mono_start)
         # Transcribed after the processing mark is on (ingress or the worker put it
         # there), so progress stays visible while it runs.
         if ctx.files:
@@ -695,6 +674,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         principal, config, tier, tools, delegation = self._turn_basis(ctx)
         model = self._access.model_for(principal)
         effort = self._access.effort_for(principal, ctx.text)
+        stages.mark("turn_basis")
 
         light_turn = self._light_workdir_for(config, principal)
         # Resolved so the recorded path means the same thing in the check
@@ -735,6 +715,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # Keyed by the answering engine, so a switch opens a session with the whole thread.
         engine_name = self._engine.serving_name()
         decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
+        stages.mark("session_resolve")
         # Minted before the turn so the prompt can name the exact result file.
         # Leaving the name to the engine lets two watches share one file, and
         # then the check turn has no file to look at.
@@ -745,6 +726,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         request_id = self._new_request_id()
 
         prompt = self._build_prompt(ctx, scope, decision)
+        stages.mark("build_prompt")
         if decision.reset_reason == THRESHOLD_RESET_REASON:
             # The new session re-read the thread from the start (_build_prompt rebuilt
             # the whole transcript).
@@ -756,6 +738,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         mcp_selection = select_mcp_servers(
             self._mcp_routing, ctx.text, decision.mcp_servers if decision.resume else "",
         )
+        stages.mark("mcp_select")
 
         progress_log = (
             self._progress.log_path_for(config, ctx.channel, ctx.ts)
@@ -813,13 +796,15 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # resume leaves, and without it nothing can say how often context is
         # lost.
         context_reset = decision.reset_reason in (THRESHOLD_RESET_REASON, SYSTEM_PROMPT_RESET_REASON)
+        stages.mark("request_build")
         excerpts, excerpt_paths, retrieval_audit = self._excerpts_for(
             ctx, principal, tier, key, decision, channel_mode, channel_slug, rich, chat_level,
             delegation,
         )
+        stages.mark("retrieval")
         turn = _Turn(
             excerpts=excerpts, excerpt_paths=excerpt_paths, retrieval_audit=retrieval_audit,
-            ctx=ctx, start=start, mono_start=mono_start, principal=principal,
+            ctx=ctx, start=start, mono_start=mono_start, stages=stages, principal=principal,
             model=model, effort=effort, config=config, workdir=workdir, rich=rich,
             flat=reply_is_flat(config, ctx.ts, ctx.thread_ts),
             broadcast=bool(config and config.broadcast_reply),
@@ -834,6 +819,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
             turn, resumed=decision.resume,
         )
+        stages.mark("compose")
         turn.request = replace(
             request, prompt=_with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
@@ -867,6 +853,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 self._retry_on_new_session(turn)
                 self._invoke(turn)
 
+        turn.stages.mark("engine")
         turn.elapsed = self._now() - turn.start
         turn.mono_elapsed = self._monotonic() - turn.mono_start
         # Called once here, before branching into success/failure/silent — calling
@@ -875,11 +862,13 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         turn.timing = self._time_breakdown(turn)
         turn.response = self._finish_reviewed(turn, self._with_actual_model(turn))
         turn.calls = [turn.response]
+        turn.stages.mark("finish_review")
 
     def _invoke(self, turn: _Turn) -> None:
         # Bracketing each engine call lets the audit row tell bot-side
         # preparation from engine startup. The retry overwrites both, so a
         # failed first attempt is booked as pre-engine time.
+        turn.stages.mark("launch_prep")
         turn.engine_start = self._timing_stamp()
         turn.response = self._invoker.invoke(turn.request)
         turn.engine_end = self._timing_stamp()
@@ -1054,7 +1043,10 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # deletion (``alive`` is False) withholds; an unknown (None) publishes,
         # so a lookup hiccup never discards a good answer. The check sits here,
         # last, so no later rewrite step can re-widen the gap it closes.
-        if self._origin_gone(ctx):
+        turn.stages.mark("post_prep")
+        origin_gone = self._origin_gone(ctx)
+        turn.stages.mark("origin_check")
+        if origin_gone:
             self._audit.record(
                 IncidentKind.ORIGIN_DELETED.value, channel=ctx.channel,
                 thread_ts=ctx.thread_ts, snippet=body[:300],
@@ -1064,6 +1056,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             return HandleOutcome(ok=True)
 
         delivery = self._deliver(turn, body, image_ts)
+        turn.stages.mark("post")
         # An answer Slack never took would read as said in the next turn's
         # ledger and as training material in the archive.
         if delivery.posted:
@@ -1158,6 +1151,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 posted_ts = self._tool_post_merger.merge(
                     ctx.channel, ctx.thread_ts, turn.start, body, turn.rich,
                 ) or ""
+            turn.stages.mark("tool_post_merge")
             # The merged answer is the tool's reply itself, one message.
             parts = (posted_ts,) if posted_ts else ()
         if posted_ts:
@@ -1774,6 +1768,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         if turn.timing is not None:
             extra["time_breakdown"] = turn.timing.as_audit_dict()
             extra.update(turn.timing.tool_audit_fields())
+            extra["stage_sec"] = turn.stages.as_audit_dict()
         if turn.context_reset and turn.context_reset_reason:
             extra["context_reset_reason"] = turn.context_reset_reason
         # Left out when unknown, the same way model_actual is, so a missing key
@@ -1946,6 +1941,7 @@ class _Turn:
     start: float
     # Wall clock alone can't distinguish "actually slow" from "device slept".
     mono_start: float
+    stages: StageMarks
     principal: Principal
     model: str
     effort: str

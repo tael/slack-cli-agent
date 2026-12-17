@@ -32,7 +32,9 @@ from slack_cli_agent.core.auto_resume import (
 )
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from slack_cli_agent.core.markers import CONTINUE_TAG, strip_control_tags, take_continue_tag
+from slack_cli_agent.core.timeout_answer import PROGRESS_NONE
 from slack_cli_agent.engine.base import EngineResponse, FailureDetail
+from slack_cli_agent.engine.turn_progress import TurnProgress
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.observability.audit import AuditLog, IncidentKind
 from slack_cli_agent.storage.database import Database
@@ -305,7 +307,9 @@ class TestTimeout:
         posted: list[str] = []
         t = turn(response=self.timed_out())
         make(audit, jobs, clock).on_timeout(t, posted.append)
-        assert posted == ["900초 상한에 걸려 끊김. 자동으로 이어서 진행함 (1/2)"]
+        assert posted == [
+            "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 일은 자동으로 이어서 진행함 (1/2)"
+        ]
         (queued,) = queued_contexts(database)
         assert queued.text == TIMEOUT_TEXT
         (row,) = rows(audit)
@@ -325,28 +329,67 @@ class TestTimeout:
         make(audit, jobs, clock).on_timeout(turn(response=self.timed_out()), boom)
         assert len(queued_contexts(database)) == 1
 
-    @pytest.mark.parametrize("mode", ["off"])
-    def test_off_is_silent(self, audit, jobs, clock, database, mode) -> None:
+    @pytest.mark.parametrize("mode", ["off", "shadow"])
+    def test_without_a_resume_the_answer_still_says_why_and_how_far(
+        self, audit, jobs, clock, database, mode,
+    ) -> None:
         posted: list[str] = []
-        make(audit, jobs, clock, mode).on_timeout(turn(response=self.timed_out()), posted.append)
-        assert posted == [] and rows(audit) == [] and queued_contexts(database) == []
+        progress = TurnProgress(
+            last_text="파일 3개를 읽었다.\n다음은 수정.", tool_counts=(("Read", 3), ("Bash", 1)), tool_errors=1,
+        )
+        auto = AutoResume(
+            mode=mode, audit=audit, queue=jobs, limits=ResumeLimits(), now=clock,
+            progress=lambda engine, session, workdir, since: progress,
+        )
+        auto.on_timeout(turn(response=self.timed_out()), posted.append)
+        assert posted == [(
+            "900초 상한에 걸려 끊김.\n끊기기 전 마지막 말 :\n> 파일 3개를 읽었다.\n> 다음은 수정.\n"
+            "끝낸 도구 호출 : Read 3, Bash 1 (오류 1건)"
+        )]
+        assert queued_contexts(database) == []
+        assert [r["decision"] for r in rows(audit)] == (["shadow"] if mode == "shadow" else [])
 
-    def test_shadow_records_without_posting(self, audit, jobs, clock, database) -> None:
+    def test_the_progress_lookup_gets_the_turns_session_and_start(self, audit, jobs, clock) -> None:
+        seen: list[tuple[Any, ...]] = []
+
+        def progress(*args: Any) -> None:
+            seen.append(args)
+
+        auto = AutoResume(
+            mode="off", audit=audit, queue=jobs, limits=ResumeLimits(), now=clock, progress=progress,
+        )
+        auto.on_timeout(turn(response=self.timed_out(), started=5.0), lambda text: None)
+        assert seen == [("", "s1", None, 5.0)]
+
+    def test_a_failing_progress_lookup_still_posts_the_reason(self, audit, jobs, clock) -> None:
         posted: list[str] = []
-        make(audit, jobs, clock, "shadow").on_timeout(turn(response=self.timed_out()), posted.append)
-        assert posted == [] and queued_contexts(database) == []
-        assert rows(audit)[0]["decision"] == "shadow"
+
+        def boom(*args: Any) -> None:
+            raise RuntimeError("transcript")
+
+        auto = AutoResume(
+            mode="off", audit=audit, queue=jobs, limits=ResumeLimits(), now=clock, progress=boom,
+        )
+        auto.on_timeout(turn(response=self.timed_out()), posted.append)
+        assert posted == ["900초 상한에 걸려 끊김.\n" + PROGRESS_NONE]
+
+    def test_the_chain_limit_is_told_in_the_same_answer(self, audit, jobs, clock) -> None:
+        posted: list[str] = []
+        step = {AUTO_RESUME_KEY: {"n": 2, "origin_ts": "1700000001.000100", "origin_start": NOW - 100}}
+        make(audit, jobs, clock).on_timeout(turn(response=self.timed_out(), extra=step), posted.append)
+        assert posted[0].endswith("자동 이어받기 2회를 다 씀. '계속' 이라고 보내면 이어감")
 
     def test_other_failures_are_left_alone(self, audit, jobs, clock) -> None:
         posted: list[str] = []
         make(audit, jobs, clock).on_timeout(turn(response=fail_response("nonzero_exit")), posted.append)
         assert posted == [] and rows(audit) == []
 
-    def test_a_skip_posts_nothing(self, audit, jobs, clock) -> None:
+    def test_a_skip_posts_the_reason_without_a_resume_line(self, audit, jobs, clock) -> None:
         posted: list[str] = []
         make(audit, jobs, clock).on_timeout(
             turn(response=self.timed_out(), trust=TrustLevel.GENERAL), posted.append)
-        assert posted == [] and rows(audit)[0]["skip_reason"] == "not_owner"
+        assert posted == ["900초 상한에 걸려 끊김.\n" + PROGRESS_NONE]
+        assert rows(audit)[0]["skip_reason"] == "not_owner"
 
 
 class TestSyntheticRequest:
@@ -405,7 +448,9 @@ class TestPipeline:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
         pipeline, deps, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
         pipeline.handle(owner_ctx())
-        assert [p["text"] for p in deps["publisher"].posted] == ["900초 상한에 걸려 끊김. 자동으로 이어서 진행함 (1/2)"]
+        assert [p["text"] for p in deps["publisher"].posted] == [
+            "900초 상한에 걸려 끊김.\n" + PROGRESS_NONE + "\n남은 일은 자동으로 이어서 진행함 (1/2)"
+        ]
         assert queued_contexts(database)[0].text == TIMEOUT_TEXT
 
     def test_final_timeout_outcome_marks_the_queued_resume(self, tmp_path, database) -> None:
@@ -423,11 +468,12 @@ class TestPipeline:
         last = on.handle(owner_ctx(ts="1700000002.800100", extra={AUTO_RESUME_KEY: step}))
         assert (last.ok, last.resumed) == (False, False)
 
-    def test_final_timeout_stays_silent_when_off(self, tmp_path, database) -> None:
+    def test_final_timeout_answers_without_a_resume_when_off(self, tmp_path, database) -> None:
         timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
         pipeline, deps, _ = pipeline_with("off", [timeout, timeout], tmp_path, database)
         pipeline.handle(owner_ctx())
-        assert deps["publisher"].posted == [] and queued_contexts(database) == []
+        assert [p["text"] for p in deps["publisher"].posted] == ["900초 상한에 걸려 끊김.\n" + PROGRESS_NONE]
+        assert queued_contexts(database) == []
         assert [i["kind"] for i in deps["audit"].incidents] == []
 
     def test_the_resumed_turn_row_names_its_origin(self, tmp_path, database) -> None:

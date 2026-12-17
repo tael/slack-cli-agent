@@ -25,9 +25,10 @@ def _result(tid: str, text: str, error: bool) -> dict[str, Any]:
 
 def _session(tmp_path: Path, records: list[dict[str, Any]]) -> Path:
     session = tmp_path / "s1.jsonl"
+    tmp_path.mkdir(parents=True, exist_ok=True)
     session.write_text("")
     own = tmp_path / "s1" / "subagents" / f"agent-{AGENT}.jsonl"
-    own.parent.mkdir(parents=True)
+    own.parent.mkdir(parents=True, exist_ok=True)
     own.write_text("".join(json.dumps(r) + "\n" for r in records))
     return session
 
@@ -125,3 +126,126 @@ def test_dispatcher_runs_the_guard(tmp_path: Path) -> None:
 def test_non_fetch_tool_passes(tmp_path: Path) -> None:
     session = _session(tmp_path, [_use("t1", "https://ok.example/a"), _result("t1", "page", False)])
     assert _denied(_call(session, "https://ok.example/a", tool="Bash")) is None
+
+
+def _bash(tid: str, command: str) -> dict[str, Any]:
+    return {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": command}}]}}
+
+
+def _bash_call(session: Path, command: str) -> dict[str, Any]:
+    return {"tool_name": "Bash", "session_id": "s1", "transcript_path": str(session),
+            "tool_input": {"command": command}, "agent_id": AGENT}
+
+
+MCK = "https://www.mckinsey.com/capabilities/the-state-of-ai"
+BROWSER = "node /x/skills/browser/scripts/browser.mjs"
+
+
+def _failed_fetch_session(tmp_path: Path) -> Path:
+    return _session(tmp_path, [_use("t1", MCK), _result("t1", "timeout of 60000ms exceeded", True)])
+
+
+def test_curl_of_a_host_webfetch_could_not_reach_is_denied(tmp_path: Path) -> None:
+    reason = _denied(_bash_call(_failed_fetch_session(tmp_path), f"curl -sL --max-time 10 '{MCK}' | head"))
+    assert reason is not None and "mckinsey.com" in reason and "접근 불가" in reason
+
+
+def test_browser_open_of_such_a_host_is_denied(tmp_path: Path) -> None:
+    session = _failed_fetch_session(tmp_path)
+    assert _denied(_bash_call(session, f"{BROWSER} open {MCK}")) is not None
+    assert _denied(_bash_call(session, f"{BROWSER} goto \"{MCK}\"")) is not None
+
+
+def test_archive_url_counts_as_the_original_host(tmp_path: Path) -> None:
+    session = _failed_fetch_session(tmp_path)
+    assert _denied(_bash_call(session, f"curl -s https://web.archive.org/web/2026/{MCK}")) is not None
+    assert _denied(_call(session, f"https://web.archive.org/web/2026/{MCK}")) is not None
+
+
+def test_unable_to_fetch_marks_the_host(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://www.reuters.com/a"),
+                                  _result("t1", "Claude Code is unable to fetch from www.reuters.com", True)])
+    assert _denied(_call(session, "https://www.reuters.com/b")) is not None
+    assert _denied(_bash_call(session, "curl -s https://www.reuters.com/c")) is not None
+
+
+def test_curl_exit_codes_mark_the_host_for_every_tool(tmp_path: Path) -> None:
+    for code in (28, 7, 6):
+        session = _session(tmp_path / str(code), [_bash("c1", "curl -sL --max-time 10 https://slow.example/a"),
+                                                   _result("c1", f"Exit code {code}\n000", True)])
+        assert _denied(_call(session, "https://slow.example/b")) is not None
+        assert _denied(_bash_call(session, "wget -q https://slow.example/b")) is not None
+        assert _denied(_bash_call(session, f"{BROWSER} open https://slow.example/b")) is not None
+
+
+def test_browser_navigation_timeout_marks_the_host(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_bash("b1", f"{BROWSER} open https://slow.example/a"),
+                                  _result("b1", "Exit code 1\n오류: page.goto: Timeout 10000ms exceeded.", True)])
+    assert _denied(_call(session, "https://slow.example/b")) is not None
+    assert _denied(_bash_call(session, "curl -s https://slow.example/b")) is not None
+
+
+def test_other_host_passes_for_every_tool(tmp_path: Path) -> None:
+    session = _failed_fetch_session(tmp_path)
+    assert _denied(_call(session, "https://other.example/a")) is None
+    assert _denied(_bash_call(session, "curl -s https://other.example/a")) is None
+    assert _denied(_bash_call(session, f"{BROWSER} open https://other.example/a")) is None
+    assert _denied(_bash_call(session, "curl -s https://web.archive.org/web/2026/https://other.example/a")) is None
+
+
+def test_curl_that_answered_does_not_mark_the_host(tmp_path: Path) -> None:
+    for text, error in (("Exit code 22\ncurl: (22) The requested URL returned error: 404", True), ("<html>", False)):
+        session = _session(tmp_path / str(error),
+                           [_bash("c1", "curl -sf https://ok.example/a"), _result("c1", text, error)])
+        assert _denied(_call(session, "https://ok.example/b")) is None
+        assert _denied(_bash_call(session, "curl -s https://ok.example/b")) is None
+
+
+def test_other_commands_failing_do_not_mark_hosts(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_bash("g1", "git ls-remote https://slow.example/r.git"),
+                                  _result("g1", "Exit code 28\nfatal", True),
+                                  _bash("b1", f"{BROWSER} click e22"),
+                                  _result("b1", "Exit code 1\nTimeout 15000ms exceeded", True)])
+    assert _denied(_bash_call(session, "curl -s https://slow.example/a")) is None
+
+
+def test_non_fetch_bash_with_the_failed_host_passes(tmp_path: Path) -> None:
+    session = _failed_fetch_session(tmp_path)
+    assert _denied(_bash_call(session, "echo https://www.mckinsey.com/x >> notes.txt")) is None
+    assert _denied(_bash_call(session, "git clone https://www.mckinsey.com/x.git")) is None
+
+
+def test_local_addresses_are_never_marked(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_bash("c1", "curl -s http://localhost:8080/x"), _result("c1", "Exit code 7", True),
+                                  _bash("c2", "curl -s http://192.168.1.1/x"), _result("c2", "Exit code 28", True)])
+    assert _denied(_bash_call(session, "curl -s http://localhost:8080/y")) is None
+    assert _denied(_bash_call(session, "curl -s http://192.168.1.1/y")) is None
+
+
+def test_failure_in_an_earlier_turn_does_not_count(tmp_path: Path) -> None:
+    session = tmp_path / "s1.jsonl"
+    old = [_human("first"), _bash("c1", "curl -s https://slow.example/a"), _result("c1", "Exit code 28", True)]
+    data = _bash_call(session, "curl -s https://slow.example/b")
+    del data["agent_id"]
+    session.write_text("".join(json.dumps(r) + "\n" for r in [*old, _human("second")]))
+    assert _denied(data) is None
+    session.write_text("".join(json.dumps(r) + "\n" for r in old))
+    assert _denied(data) is not None
+
+
+def test_malformed_url_in_a_command_passes(tmp_path: Path) -> None:
+    session = _failed_fetch_session(tmp_path)
+    assert _denied(_bash_call(session, "curl -s 'http://[bad/x' https://other.example/a")) is None
+
+
+def test_failed_command_with_several_hosts_marks_none(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_bash("c1", "for u in https://a.example/x https://b.example/y; do curl -s $u; done"),
+                                  _result("c1", "Exit code 28", True)])
+    assert _denied(_bash_call(session, "curl -s https://a.example/x")) is None
+    assert _denied(_bash_call(session, "curl -s https://b.example/y")) is None
+
+
+def test_shell_variable_host_is_not_a_host(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_bash("c1", "curl -s https://$HOST/x"), _result("c1", "Exit code 28", True)])
+    assert _denied(_bash_call(session, "curl -s https://$HOST/y")) is None
