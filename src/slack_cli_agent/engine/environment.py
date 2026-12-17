@@ -51,7 +51,7 @@ RIPGREP_CONFIG_FILE = Path(__file__).resolve().parent.parent / "guard" / "ripgre
 #: Longest default Bash timeout in seconds. Bot turns cannot use
 #: run_in_background (CLAUDE_SYNC_TASKS_ENV removes it from the tool schema), so a test
 #: run, a commit with hooks or a download that takes over Claude Code's own 120 s default
-#: is killed and redone. The longest timed-out call measured was 225 s.
+#: is killed and redone.
 BASH_DEFAULT_TIMEOUT_CAP_SEC = 600
 
 #: Seconds left at the end of a turn for writing the answer. Must equal
