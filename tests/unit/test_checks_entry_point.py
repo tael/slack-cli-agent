@@ -126,7 +126,7 @@ def _flag_at(argv: list[str], value: str) -> int:
 
 def test_the_worker_count_from_env_goes_before_the_callers_arguments(tmp_path: Path) -> None:
     argv = _test_argv(tmp_path, "auto")
-    assert "--cov=slack_cli_agent" in argv
+    assert "--cov=slack_cli_agent" in _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "1"})
     assert _flag_at(argv, "auto") < argv.index("tests/unit")
     explicit = _test_argv(tmp_path, "auto", "tests/unit", "-n", "0")
     assert _flag_at(explicit, "auto") < _flag_at(explicit, "0")
@@ -155,12 +155,33 @@ def _test_argv_with(tmp_path: Path, env_extra: dict[str, str], *args: str) -> li
 
 
 def test_coverage_off_keeps_the_default_scope_and_drops_only_the_cov_flags(tmp_path: Path) -> None:
-    on = _test_argv_with(tmp_path, {})
-    assert _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "1"}) == on
+    on = _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "1"})
     off = _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "0"})
     assert any(arg.startswith("--cov") for arg in on)
     assert not any(arg.startswith("--cov") for arg in off)
     assert [a for a in on if not a.startswith("--cov")] == off
+
+
+def _fake_env_python(tmp_path: Path, version: str) -> str:
+    """A project environment directory whose python reports the given major.minor."""
+    env_dir = Path(tempfile.mkdtemp(dir=tmp_path)) / "venv"
+    (env_dir / "bin").mkdir(parents=True)
+    python = env_dir / "bin" / "python"
+    python.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
+    python.chmod(0o755)
+    return str(env_dir)
+
+
+def test_coverage_defaults_off_on_the_python_311_environment_and_on_elsewhere(tmp_path: Path) -> None:
+    # A local run on 3.11 with coverage kills threads at start (gh-98257), so its
+    # default must match what CI does for that version.
+    def has_cov(env_extra: dict[str, str]) -> bool:
+        return any(arg.startswith("--cov") for arg in _test_argv_with(tmp_path, env_extra))
+
+    assert not has_cov({"UV_PROJECT_ENVIRONMENT": _fake_env_python(tmp_path, "3.11")})
+    assert has_cov({"UV_PROJECT_ENVIRONMENT": _fake_env_python(tmp_path, "3.14")})
+    assert has_cov({"UV_PROJECT_ENVIRONMENT": str(tmp_path / "no-such-env")})
+    assert has_cov({"UV_PROJECT_ENVIRONMENT": _fake_env_python(tmp_path, "3.11"), "SCA_PYTEST_COVERAGE": "1"})
 
 
 def test_ci_turns_coverage_off_only_for_python_311() -> None:
