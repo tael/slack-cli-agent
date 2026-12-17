@@ -71,6 +71,27 @@ class PlanStageMixin:
         turn.request = replace(turn.request, engine_env={**env, PRESTART_ENV: str(prestart.path)})
         return prestart
 
+    def _prestart_or_serial(self, turn: _Turn) -> AbstractContextManager[Any]:
+        """The prestart stage, or a no-op when building it fails: the turn then runs the serial path.
+
+        Only the construction is guarded; the engine call inside the `with` keeps its own errors.
+        """
+        try:
+            return self._plan_prestart_stage(turn)
+        except Exception as exc:  # an optional stage must not end the request
+            log.warning("계획 선기동 단계 구성 실패", exc_info=True)
+            turn.plan_prestart_audit = {
+                "plan_prestart_status": "error", "plan_prestart_error": type(exc).__name__[:80],
+            }
+            return nullcontext()
+
+    def _plan_audit_fields(self, turn: _Turn, session_id: str | None, *, start: float) -> dict[str, Any]:
+        """Plan fields of the request row, with a stage build failure taking precedence."""
+        return {
+            **self._plan_workflow_fields(session_id, workdir=turn.workdir, start=start),
+            **turn.plan_prestart_audit,
+        }
+
     def _engine_binary(self) -> Path | None:
         try:
             return getattr(getattr(self._engine, "spec", None), "binary", None)

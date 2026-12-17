@@ -57,7 +57,7 @@ from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_know
 from .turn_id import with_default_turn_id
 
 if TYPE_CHECKING:
-    from ..config.profile import AgentDefinition
+    from ..config.profile import AgentDefinition, EngineSpec
 
 SubprocessRunner = Callable[..., Any]
 
@@ -784,19 +784,15 @@ class FallbackEngine(Engine):
         return self._active.session_id_from(response)
 
     def environment_policy(self) -> EngineEnvironmentPolicy:
-        # This class has no profile block of its own; the policy belongs to
-        # whichever engine is actually running this turn.
+        # No profile block of its own: the policy is the running engine's.
         return self._active.environment_policy()
 
     def readable_paths_note(self, paths: Sequence[Path]) -> str:
         return self._active.readable_paths_note(paths)
 
     def capabilities_for(self, request: EngineRequest) -> EngineCapabilities:
-        # Asked before run() (pipeline.turn_reach), so it answers for the
-        # engine run() will pick from the switch state, not the one the last
-        # turn left in _active: that was stale at boot and after another
-        # process switched. Reporting this class's own default would make
-        # every capability record on a fallback turn false.
+        # Asked before run(), so it answers for the engine run() will pick
+        # from the switch state, not for the one the last turn left in _active.
         return self._planned().capabilities_for(request)
 
     def resumes_with_opening_instructions(self) -> bool:
@@ -816,6 +812,10 @@ class FallbackEngine(Engine):
 
     def advisor_model(self) -> str:
         return self._planned().advisor_model()
+
+    @property
+    def spec(self) -> EngineSpec:
+        return self._planned().spec
 
     def _planned(self) -> Engine:
         if self.switcher.load() and self.switcher.is_approved():

@@ -857,7 +857,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
                 if self._plan_file is not None and turn.request.session_id else None
             ),
         )
-        with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext(), self._plan_prestart_stage(turn):
+        with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext(), self._prestart_or_serial(turn):
             self._invoke(turn)
             if not turn.response.ok and self._sessions.should_retry_with_new_session(
                 turn.response.failure_reason or ""
@@ -1818,9 +1818,8 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         extra.update(auto_resume_audit_fields(ctx))
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
-        extra.update(self._plan_workflow_fields(
-            plan_session, workdir=turn.workdir, start=self._now() - turn.elapsed,
-        ))
+        extra.update(self._plan_audit_fields(
+            turn, plan_session, start=self._now() - turn.elapsed))
         self._audit.record_request(
             channel=ctx.channel,
             thread_ts=ctx.thread_ts,
@@ -1989,6 +1988,7 @@ class _Turn:
     excerpts: str = ""
     excerpt_paths: tuple[str, ...] = ()
     retrieval_audit: dict[str, Any] = field(default_factory=dict)
+    plan_prestart_audit: dict[str, Any] = field(default_factory=dict)
     # The run_id of the attempt before a session reset, kept so its
     # background work stays watched after the retry mints a new name.
     earlier_run_id: str = ""
