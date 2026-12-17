@@ -229,6 +229,8 @@ class WatchPromiseGuard(OutputGuard):
     caller's job; this only returns the target via `detail["watch_desc"]`
     or a `rerun` request. With `offer_continue` (auto_resume on) a promise
     backed by a `[[CONTINUE]]` line is left alone: that tag queues the follow-up.
+    Only for an owner turn: any other turn never queues one, so the tag would
+    leave the promise with nothing behind it.
     """
 
     name: ClassVar[str] = "watch_promise"
@@ -266,7 +268,8 @@ class WatchPromiseGuard(OutputGuard):
             )
 
         cut = promise_search(body or "")
-        if not cut or (self._offer_continue and CONTINUE_RE.search(body or "")):
+        offer_continue = self._offer_continue and ctx.is_owner
+        if not cut or (offer_continue and CONTINUE_RE.search(body or "")):
             return GuardResult(body=body, changed=False)
 
         if ctx.is_rewrite_retry:
@@ -282,7 +285,7 @@ class WatchPromiseGuard(OutputGuard):
             detail={"promise_without_watch": True},
             rerun=RerunRequest(
                 reason="promise_without_watch",
-                rewrite_prompt=promise_without_watch_prompt(body, self._offer_continue),
+                rewrite_prompt=promise_without_watch_prompt(body, offer_continue),
                 guard_name=self.name,
             ),
         )
