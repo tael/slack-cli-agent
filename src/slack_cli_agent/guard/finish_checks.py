@@ -14,7 +14,7 @@ from slack_cli_agent.core.markers import ASK_TAG
 from slack_cli_agent.guard import pending_ledger as _ledger
 from slack_cli_agent.guard import review_rules as rules
 from slack_cli_agent.guard import vocab
-from slack_cli_agent.guard.hookkit import STOP_HOOK_FEEDBACK_PREFIX, is_human_input, rows_since_human_input
+from slack_cli_agent.guard.hookkit import STOP_HOOK_FEEDBACK_PREFIX, is_human_input, rows_since_request
 from slack_cli_agent.guard.watch import WATCH_RE
 
 _TAG_LINE = re.compile(r"^\s*\[\[[^\]]*\]\]\s*$")
@@ -154,7 +154,7 @@ def turn_from_transcript_rows(
     carries one (Claude Code's Stop event provides it); otherwise this
     falls back to scanning the transcript itself.
     """
-    this_turn = rows_since_human_input(rows)
+    this_turn = rows_since_request(rows)
     answer = last_assistant_message if last_assistant_message is not None else _last_assistant_text(this_turn)
     if not user_prompt:
         user_prompt = next((_message_text(entry) for entry in this_turn if is_human_input(entry)), "")

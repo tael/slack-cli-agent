@@ -152,6 +152,7 @@ from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
+from .turn_decisions import legacy_session_names as legacy_session_names
 from .turn_model_usage import turn_model_usage as _turn_model_usage
 
 log = logging.getLogger(__name__)
@@ -731,10 +732,9 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
             else ""
         )
         fingerprint = session_fingerprint(fingerprint, turn_runs_interactive(self._engine, principal, ctx.channel))
-        decision = self._sessions.resolve(
-            key, engine=self._engine.name, tier=tier, fingerprint=fingerprint,
-        )
-
+        # Keyed by the answering engine, so a switch opens a session with the whole thread.
+        engine_name = self._engine.serving_name()
+        decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
         # Minted before the turn so the prompt can name the exact result file.
         # Leaving the name to the engine lets two watches share one file, and
         # then the check turn has no file to look at.
@@ -885,7 +885,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
     def _retry_on_new_session(self, turn: _Turn) -> None:
         ctx = turn.ctx
         turn.decision = self._sessions.reset(
-            turn.key, engine=self._engine.name, tier=turn.tier, fingerprint=turn.fingerprint,
+            turn.key, engine=self._engine.serving_name(), tier=turn.tier, fingerprint=turn.fingerprint,
         )
         turn.context_reset = True
         turn.context_reset_reason = "retry"
@@ -946,7 +946,7 @@ class RequestPipeline(ReplyStageMixin, IntakeAckStageMixin, PlanStageMixin):
         # Only adopt the engine's session ID after success — resuming from a
         # failed run's session ID would break the next request too.
         if response.session_id and self._sessions.adopt_engine_session(
-            key, turn.decision.session_id, self._engine.name, response.session_id
+            key, turn.decision.session_id, response.engine or self._engine.serving_name(), response.session_id
         ):
             turn.decision = replace(turn.decision, session_id=response.session_id)
 
@@ -2056,7 +2056,6 @@ _SYSTEM_PROMPT_RESET_NOTE = (
 )
 
 
-
 _Posted = TypeVar("_Posted")
 
 
@@ -2077,7 +2076,6 @@ def _post_once_more(post: Callable[[], _Posted]) -> _Posted:
 
 def _truncated(response: EngineResponse) -> bool:
     return response.raw.get(TRUNCATED_RAW_KEY) is True
-
 
 
 def _with_request_header(header: str, prompt: str) -> str:
