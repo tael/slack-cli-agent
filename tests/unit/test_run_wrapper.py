@@ -435,7 +435,13 @@ class TestSleepPrevention:
 
     def _fake_caffeinate(self, tmp_path: Path) -> Path:
         fake = tmp_path / "caffeinate"
-        write_fake(fake, f'#!/bin/bash\necho "$@" > "{tmp_path}/caffeinate인자.txt"\n')
+        # Publish by rename: a plain redirect creates the file empty before the arguments are
+        # written, so a reader that waits only for existence can see it empty.
+        write_fake(
+            fake,
+            f'#!/bin/bash\necho "$@" > "{tmp_path}/caffeinate인자.tmp"\n'
+            f'mv "{tmp_path}/caffeinate인자.tmp" "{tmp_path}/caffeinate인자.txt"\n',
+        )
         return fake
 
     def test_attaches_caffeinate_s_to_main_pid(self, tmp_path: Path) -> None:
