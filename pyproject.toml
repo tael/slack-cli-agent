@@ -58,6 +58,10 @@ addopts = "-n 12 -m 'not real_cli' --timeout=120 --timeout-method=signal --stric
 # warning that cannot be fixed in this repository.
 filterwarnings = ["error"]
 
+[tool.coverage.report]
+# Read by pytest-cov only when --cov is passed, so the 3.11 job without coverage skips it.
+fail_under = 91
+
 [tool.ruff]
 # 120 is this environment's shared cap, and unlike the older 100 it is enforced.
 line-length = 120

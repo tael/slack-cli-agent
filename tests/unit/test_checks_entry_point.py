@@ -258,6 +258,8 @@ def _hook_repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "add", "a.py"], cwd=repo, check=True, timeout=60)
     shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
     shutil.copy2(PRE_COMMIT, repo / ".beads" / "hooks" / "pre-commit")
+    # The hook checks an export of the index, so the entry point has to be staged.
+    subprocess.run(["git", "add", "tools/checks.sh"], cwd=repo, check=True, timeout=60)
     return repo
 
 

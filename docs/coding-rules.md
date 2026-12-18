@@ -53,8 +53,8 @@
 | --- | --- | --- | --- | --- |
 | TEST-1 | 테스트 경고는 실패로 처리하고 미등록 마커 사용을 금지한다. | 테스트 경고를 해소하고 새 마커는 `pyproject.toml`에 등록한 뒤 사용한다. | `pyproject.toml` (`filterwarnings=error`), `--strict-markers` | 신규 |
 | TEST-2 | 테스트 내 실시계 `sleep`, 폴링, `timeout` 없는 `subprocess` 호출은 래칫 기준을 초과하지 않는다. | 테스트에 실시계 대기와 `timeout` 없는 `subprocess` 호출을 추가하지 않는다. | `tools/check_test_waits.py`, `tools/test_waits_baseline.json`, `tests/unit/test_test_waits_ratchet.py` (policy 검사, 파일별 래칫) | 기존 |
-| TEST-3 | 테스트 커버리지는 현재값 기준 하한 이상을 유지한다. | 코드 변경 시 커버리지가 하한 미만으로 내려가지 않도록 테스트를 보완한다. | `--cov-fail-under` (3.14 잡) | 신규 |
-| TEST-4 | 테스트 코드도 CI에서 `mypy` 타입 검사를 통과한다. | `tests/` 코드의 타입 오류를 해소하고 `checks.sh type`을 통과시킨다. | `tools/check_mypy_tests.py`(`checks.sh type`), `tools/mypy_tests_baseline.json` (파일별 오류 수 래칫, src 는 0 건) | 신규 |
+| TEST-3 | 테스트 커버리지는 현재값 기준 하한 이상을 유지한다. | 코드 변경 시 커버리지가 하한 미만으로 내려가지 않도록 테스트를 보완한다. | `pyproject.toml` `[tool.coverage.report] fail_under = 91` (3.14 잡, pytest-cov 가 읽음) | 적용 |
+| TEST-4 | 테스트 코드도 CI에서 `mypy` 타입 검사를 통과한다. | `tests/` 코드의 타입 오류를 해소하고 `checks.sh type`을 통과시킨다. | `tools/check_mypy_tests.py`(`checks.sh type`), `tools/mypy_tests_baseline.json` (파일별 오류 수 래칫, src 는 0 건) | 적용 |
 | TEST-5 | 실패 테스트를 먼저 작성하고 운영 경로 동작을 확인한다. | 구현 전 실패 테스트를 확인하고, 운영 경로 확인 결과를 PR 템플릿 `Evidence` 칸에 기재한다. | PR 템플릿 `Evidence` 칸 | 문서만 |
 
 ### CI
@@ -62,9 +62,9 @@
 | ID | 규칙 | 지키는 방법 | 장치 | 상태 |
 | --- | --- | --- | --- | --- |
 | CI-1 | 정책 검사는 `checks.sh policy`로 직접 실행한다. | 변경 후 `checks.sh policy`를 실행해 `kst`, `atomic`, `complexity`, `module`, 신규 래칫 검사를 통과시킨다. | `checks.sh policy` (`kst`, `atomic`, `complexity`, `module`, 신규 래칫) | 신규 |
-| CI-2 | `pre-commit`은 stage된 내용만 검사한다. | `.beads/hooks/pre-commit`이 stage된 변경분 기준으로 동작하도록 유지한다. | `.beads/hooks/pre-commit` export | 신규 |
+| CI-2 | `pre-commit`은 stage된 내용만 검사한다. | `.beads/hooks/pre-commit`이 `git checkout-index` 로 index 를 임시 디렉터리에 내보내 `tools/checks.sh` 검사를 돌리는 구조를 유지한다. stage 된 파일이 없으면 내보내지 않는다. | `.beads/hooks/pre-commit` export, `tests/unit/test_precommit_staged_export.py` | 적용 |
 | CI-3 | 필수 체크는 집계 잡 1개로 통합해 관리한다. | 필수 CI 검사를 추가·변경할 때 `tests.yml`의 `required` 잡에 반영한다. | `tests.yml` `required` 잡, branch protection 변경 | 신규 |
-| CI-4 | 커밋 메시지에 attribution 줄을 넣지 않는다. | 커밋 메시지 작성 시 attribution 줄을 제외한다. | `commit-msg` 훅 | 신규 |
+| CI-4 | 커밋 메시지에 attribution 줄을 넣지 않는다. | 커밋 메시지 작성 시 attribution 줄을 제외한다. | `.beads/hooks/commit-msg`, `tools/check_commit_msg.py`, `tools/checks.sh`, `tests/unit/test_commit_msg_hook.py` | 기존 |
 | CI-5 | 공개 저장소에 비공개 문자열을 포함하지 않는다. | 커밋 전 비공개 문자열이 포함되지 않았는지 `pre-commit`으로 확인한다. | `pre-commit` `blockedLiteralsFile` | 신규 |
 | CI-6 | 워크플로와 셸 스크립트는 정적 검사를 통과한다. | 워크플로와 셸 스크립트 수정 시 `zizmor`, `actionlint`, `shellcheck` 검출 항목을 해소한다. | `zizmor`, `actionlint`, `shellcheck` | 신규 |
 | CI-7 | 의존성은 `dependabot`으로 갱신하며 7일 cooldown을 적용한다. | `uv`와 GitHub Actions의 `dependabot` 설정에 7일 cooldown을 유지한다. | `dependabot` (`uv`, `actions`, cooldown 7일) | 신규 |
@@ -148,7 +148,7 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - `date`·`time`·`ticket`·`srcline`·`measure` kind 는 한국어 기록을 잡으려고 만든 것이라, 영어 주석에서 `measurement`, `127.0.0.1:80`, `(S3)`, `bot.py` 가 걸리지 않게 좁혔다. `bot.py:1234` 꼴 줄 번호 인용은 그대로 잡는다
 - 식별자는 ruff `PLC2401`, `PLC2403` 이 잡는다. `ruff check src tests tools` 에서 돈다. `tests/` 면제는 개명이 끝나 없앴다
 - `tools/check_identifiers.py` 와 `tests/unit/test_ascii_identifiers.py` 가 `src/`, `tests/`, `tools/` 전체에서 비ASCII 식별자 0 건인지 본다. 파이썬이 아닌 파일도 이름은 본다 — `.sh`, 자료 파일의 한글 이름은 다른 검사가 없다. 기준선 파일과 그것을 쓰는 인자는 없앴다 — 있으면 한글 이름을 허용하는 경로가 된다. ruff 가 못 보는 import 모듈 이름과 파일·디렉터리 이름까지 이쪽이 본다
-- pre-commit 훅(`.beads/hooks/pre-commit`)이 커밋마다 위 세 검사를 돌려 막는다. beads 관리 구간 아래에 있다. 계층마다 보는 트리가 다르다 — 훅은 작업 트리를, 푸시 전 게이트는 `git archive HEAD` 로 커밋된 트리를, CI 는 main 과 머지한 트리를 본다. 그래서 스테이지한 뒤 작업 트리에서만 고친 위반은 훅을 통과하고 푸시 전 게이트에서 걸린다. 훅 통과를 커밋 내용이 깨끗하다는 뜻으로 읽지 않는다
+- pre-commit 훅(`.beads/hooks/pre-commit`)이 커밋마다 위 세 검사를 돌려 막는다. beads 관리 구간 아래에 있다. 계층마다 보는 트리가 다르다 — 훅은 index 를 내보낸 사본(`git checkout-index`)을, 푸시 전 게이트는 `git archive HEAD` 로 커밋된 트리를, CI 는 main 과 머지한 트리를 본다. 그래서 스테이지한 뒤 작업 트리에서만 고친 위반도 훅이 막는다. 훅은 내보낸 사본에서 돌므로 가상환경은 커밋하는 작업 트리의 `.venv` 를 쓴다
 - `tests/unit/test_comment_convention.py` 가 같은 검사를 시험으로 돌린다. 검사기의 기본 대상 전부에서 위반 0 이어야 통과한다. 위반이 생기면 이 시험이 실패하니 주석을 고쳐서 통과시킨다. 검사기를 느슨하게 바꿔 통과시키지 않는다
 - 커밋 전 검사를 우회하지 않는다. `--no-verify`(`git commit -n`), `core.hooksPath` 조작, `commit-tree`, 훅 파일 삭제·이동·실행권한 제거·덮어쓰기, 푸시 전 게이트를 끄는 `SKIP_PREPUSH_TESTS=` 지정은 `commit_bypass_guard` 가 거부한다(사람은 터미널에서 이 변수를 쓸 수 있다). 검사가 내 변경과 무관한 기존 위반으로 실패하면 그 위반을 고쳐 커밋하거나 실패 출력을 그대로 소유자에게 보고한다
 - 커밋하지 않은 변경이 있는 상태로 재기동 마커(`apply-request`)를 쓰지 않는다. 같은 가드가 거부한다. 마커를 쓰면 감독이 작업 트리 그대로 기동해서 어떤 커밋에도 없고 훅이 검사하지 않은 코드가 돌고, 재기동 보고에 작업 트리 변경 표시가 남는다. 순서는 커밋 → 푸시 → 마커다. 이번 기동에 넣지 않을 변경은 `git stash` 로 뺀다

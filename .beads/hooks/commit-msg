@@ -1,0 +1,19 @@
+#!/usr/bin/env sh
+# Refuses a commit message that carries a tool attribution line. The rule lives
+# in tools/check_commit_msg.py, reached through tools/checks.sh like every other
+# gate. A worktree runs its own copy of this hook, so a shared core.hooksPath
+# cannot make it run another branch's rule set.
+if [ -z "${SCA_HOOK_DELEGATED:-}" ]; then
+  _sca_top=$(git rev-parse --show-toplevel 2>/dev/null)
+  if [ -n "$_sca_top" ] && [ -x "$_sca_top/.beads/hooks/commit-msg" ]; then
+    _sca_target=$(cd "$_sca_top/.beads/hooks" 2>/dev/null && pwd -P)
+    _sca_self=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+    if [ -n "$_sca_target" ] && [ -n "$_sca_self" ] && [ "$_sca_target" != "$_sca_self" ]; then
+      SCA_HOOK_DELEGATED=1
+      export SCA_HOOK_DELEGATED
+      exec "$_sca_target/commit-msg" "$@"
+    fi
+  fi
+fi
+
+"$(git rev-parse --show-toplevel)/tools/checks.sh" commit-msg "$1" || exit 1
