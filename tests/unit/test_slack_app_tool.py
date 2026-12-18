@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -183,3 +184,70 @@ class TestSaveManifest:
         script = (Path(__file__).resolve().parents[2] / "tools" / "new-bot.sh").read_text(encoding="utf-8")
 
         assert script.index("save-manifest") < script.index(' register "$BOT_WORKSPACE"')
+
+
+class TestAccessToken:
+    NOW = 1_000_000.0
+
+    def _setup(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age_hours: float | None) -> list[dict]:
+        monkeypatch.setattr(slack_app, "BASE", tmp_path)
+        (tmp_path / "t.refresh").write_text("xoxe-1-old")
+        if age_hours is not None:
+            access = tmp_path / "t.access"
+            access.write_text("xoxe.xoxp-cached")
+            stamp = self.NOW - age_hours * 3600
+            os.utime(access, (stamp, stamp))
+        calls: list[dict] = []
+
+        def fake_post(method: str, data: dict[str, str], token: str | None = None) -> dict:
+            calls.append({"method": method, **data})
+            return {"ok": True, "token": "xoxe.xoxp-new", "refresh_token": "xoxe-1-new"}
+
+        monkeypatch.setattr(slack_app, "_post", fake_post)
+        return calls
+
+    def test_fresh_access_is_reused_without_rotating(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        calls = self._setup(monkeypatch, tmp_path, age_hours=10.9)
+
+        assert slack_app.access_token("t", now=lambda: self.NOW) == "xoxe.xoxp-cached"
+        assert calls == []
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-old"
+        assert capsys.readouterr().err == ""
+
+    def test_stale_access_rotates_and_warns_about_orca(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        calls = self._setup(monkeypatch, tmp_path, age_hours=11.1)
+
+        assert slack_app.access_token("t", now=lambda: self.NOW) == "xoxe.xoxp-new"
+        assert [c["method"] for c in calls] == ["tooling.tokens.rotate"]
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-new"
+        assert (tmp_path / "t.access").read_text() == "xoxe.xoxp-new"
+        assert "Orca Slack 재연결 필요" in capsys.readouterr().err
+
+    def test_missing_access_rotates(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        calls = self._setup(monkeypatch, tmp_path, age_hours=None)
+
+        assert slack_app.access_token("t", now=lambda: self.NOW) == "xoxe.xoxp-new"
+        assert len(calls) == 1
+
+    def test_future_mtime_is_not_trusted(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        calls = self._setup(monkeypatch, tmp_path, age_hours=-1)
+
+        assert slack_app.access_token("t", now=lambda: self.NOW) == "xoxe.xoxp-new"
+        assert len(calls) == 1
+
+    def test_invalid_refresh_token_explains_orca_conflict(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._setup(monkeypatch, tmp_path, age_hours=None)
+        monkeypatch.setattr(slack_app, "_post", lambda *a, **k: {"ok": False, "error": "invalid_refresh_token"})
+
+        with pytest.raises(SystemExit) as raised:
+            slack_app.rotate("t")
+
+        assert "Orca 가 토큰을 갱신해 로컬 refresh 가 무효" in str(raised.value)
+        assert "t.refresh" in str(raised.value)
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-old"

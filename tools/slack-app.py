@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Manage Slack apps with a configuration token. Only what works without a browser is done here.
 
-Tokens live in ~/.slack-app-config/<workspace>.{access,refresh}. The access token expires in 12 hours, so it is
-refreshed automatically before every call.
+Tokens live in ~/.slack-app-config/<workspace>.{access,refresh}. The access token expires in 12 hours; a stored one
+younger than 11 hours is reused, otherwise it is rotated (the explicit rotate command always rotates).
 
     tools/slack-app.py rotate   <ws>     tools/slack-app.py validate <ws> <manifest-file>     tools/slack-app.py
 create   <ws> <manifest-file>     tools/slack-app.py get     <ws> <app_id>     tools/slack-app.py icon    <ws>
@@ -47,8 +47,10 @@ import mimetypes
 import re
 import secrets
 import sys
+import time
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 # The comparison rules live in the package, so the unit tests and this command run the same code and one side cannot
@@ -100,18 +102,43 @@ def _post_file(method: str, fields: dict[str, str], path: Path, token: str) -> d
         return json.loads(res.read().decode())
 
 
+# Slack config tokens expire 12 hours after generation
+# (https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests); reuse for 11 hours to keep a margin.
+ACCESS_REUSE_SECONDS = 11 * 3600
+INVALID_REFRESH_MESSAGE = (
+    "Orca 가 토큰을 갱신해 로컬 refresh 가 무효 — api.slack.com/apps 에서 새 토큰 발급 후 "
+    "~/.slack-app-config/{ws}.refresh 갱신 필요"
+)
+ROTATED_NOTICE = "토큰을 갱신했다. Orca 쪽 설정 토큰이 무효가 됐을 수 있음(Orca Slack 재연결 필요)"
+
+
 def rotate(ws: str) -> str:
     """Rotates and stores both tokens. Slack invalidates the old refresh
-    token on each rotation, so the new one must be written back."""
+    token on each rotation, so the new one must be written back. The same
+    tael config token is shared with Orca, so a rotation here can invalidate
+    Orca's copy; say so on stderr."""
     refresh = (BASE / f"{ws}.refresh").read_text().strip()
     out = _post("tooling.tokens.rotate", {"refresh_token": refresh})
     if not out.get("ok"):
+        if out.get("error") in ("invalid_refresh_token", "invalid_refresh"):
+            raise SystemExit(f"토큰 갱신 실패: {INVALID_REFRESH_MESSAGE.format(ws=ws)}")
         raise SystemExit(f"토큰 갱신 실패: {out.get('error')}")
-    (BASE / f"{ws}.access").write_text(out["token"])
-    (BASE / f"{ws}.refresh").write_text(out["refresh_token"])
-    (BASE / f"{ws}.access").chmod(0o600)
-    (BASE / f"{ws}.refresh").chmod(0o600)
+    write_text_atomic(BASE / f"{ws}.access", out["token"])
+    write_text_atomic(BASE / f"{ws}.refresh", out["refresh_token"])
+    print(ROTATED_NOTICE, file=sys.stderr)
     return out["token"]
+
+
+def access_token(ws: str, now: Callable[[], float] = time.time) -> str:
+    """The stored access token while it is younger than ACCESS_REUSE_SECONDS (issue time is the file mtime that
+    rotate writes); otherwise rotate. Avoids invalidating a refresh token another app shares."""
+    path = BASE / f"{ws}.access"
+    if path.is_file():
+        age = now() - path.stat().st_mtime
+        token = path.read_text().strip()
+        if token and 0 <= age < ACCESS_REUSE_SECONDS:
+            return token
+    return rotate(ws)
 
 
 def _fail(out: dict) -> None:
@@ -152,7 +179,7 @@ def _checked_manifest_text(text: str) -> str:
 
 
 def _export_text(ws: str, app_id: str) -> str:
-    out = _post("apps.manifest.export", {"app_id": app_id}, rotate(ws))
+    out = _post("apps.manifest.export", {"app_id": app_id}, access_token(ws))
     if not out.get("ok"):
         raise RuntimeError(str(out.get("error")))
     return json.dumps(out["manifest"], ensure_ascii=False, indent=2) + "\n"
@@ -179,7 +206,7 @@ def save_manifest(ws: str, app_id: str, dest: Path, fallback: Path | None = None
 def _differences(ws: str, app_id: str, manifest: Path) -> list[str]:
     if not manifest.is_file():
         raise FileNotFoundError(f"{MISSING_MANIFEST}: {manifest}")
-    out = _post("apps.manifest.export", {"app_id": app_id}, rotate(ws))
+    out = _post("apps.manifest.export", {"app_id": app_id}, access_token(ws))
     if not out.get("ok"):
         raise RuntimeError(str(out.get("error")))
     return list(ManifestDiff().differences(AppManifest.from_path(manifest), AppManifest(out["manifest"])))
@@ -336,7 +363,7 @@ def main(argv: list[str]) -> None:
         print(rotate(ws)[:12] + "…  갱신했다")
         return
 
-    token = rotate(ws)
+    token = access_token(ws)
     if cmd == "list":
         out = _post("apps.manifest.export", {"app_id": argv[3]}, token) if len(argv) > 3 else None
         print(json.dumps(out, ensure_ascii=False, indent=2))
