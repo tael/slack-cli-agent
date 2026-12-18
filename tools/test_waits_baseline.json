@@ -40,7 +40,6 @@
   },
   "subprocess-no-timeout": {
     "tests/unit/test_build_stamp.py": 2,
-    "tests/unit/test_checks_entry_point.py": 1,
     "tests/unit/test_claude_interactive_pty.py": 2,
     "tests/unit/test_claude_interactive_shim.py": 1,
     "tests/unit/test_commit_bypass_guard.py": 5,

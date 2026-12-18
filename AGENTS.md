@@ -44,14 +44,14 @@
 - 검사는 `tools/checks.sh` 하나로 정의한다. 하위 명령은 `lint`, `type`, `comments`, `identifiers`, `test` 다. pre-commit 훅, 푸시 전 게이트, CI 가 모두 이 스크립트만 부른다 — 훅과 CI 가 다른 룰을 보는 일을 구조로 막는다. 새 검사도 워크플로에 직접 쓰지 않고 이 스크립트에 넣는다
 - 린트 `tools/checks.sh lint`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests tools`)으로 막는다. `tools` 는 검사기가 있는 곳이라 같은 규칙으로 본다
 - 타입 `tools/checks.sh type`. `mypy src tests` 를 한 번 돌려 src 는 오류 0 건을 유지하고, tests 는 파일별 오류 수 기준선(`tools/mypy_tests_baseline.json`)보다 늘면 막는다. 새 파일은 0 건이어야 하고, 줄이면 `uv run --no-sync python tools/check_mypy_tests.py --update` 로만 기준선을 낮춘다. pytest 는 dev 의존에 있어야 한다(없으면 fixture 표기가 풀려 오류가 수백 건 난다). pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 막는다
-- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 추적 파일만 담은 export 로 unit 을 돌리고, 그 위에 CI 의 판정 조건 두 축을 본다 — `origin/main` 과 머지했을 때 충돌하는지를 본다. 하한 판 재실행은 없앴다 — `.python-version` 이 `requires-python` 하한과 같아 로컬 `.venv` 자체가 하한 판이다. CI 최신 판(3.14)은 로컬에 있을 때만 함께 돈다(아래 이슈 추적 절). 없는 머신에서는 전체 시험 통과가 CI 통과를 뜻하지 않는다
+- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 추적 파일만 담은 export 로 unit 을 돌리고, 그 위에 CI 의 판정 조건 두 축을 본다 — `origin/main` 과 머지했을 때 충돌하는지를 본다. unit 은 저장소 `.venv`(`.python-version` 이 정하는 판) 하나로 한 번만 돈다. CI 매트릭스의 다른 판 전용 실패는 CI unit 필수 체크가 잡으므로, 로컬 통과가 CI 전 판 통과를 뜻하지 않는다
 - 충돌이 있으면 푸시를 막는다. GitHub 이 `refs/pull/N/merge` 를 만들지 못해 run 이 생성되지 않고, PR 에는 실패가 아니라 체크 0건으로 뜬다. 체크가 없는 것을 통과나 설정 오류로 읽지 않는다 — `gh pr view N --json mergeable` 을 본다
 
 ## 이슈 추적
 
 - 작업 추적은 bd(beads). 상세는 `bd prime`
 - 커밋과 푸시는 지시가 있을 때만 한다
-- 푸시 전 게이트는 최하한 판(3.11)과 함께 `uv python find 3.14` 가 있으면 CI 최신 판(3.14)을 `.venv-3.14` 에서 병렬로 돌린다. 없으면 경고만 내고 하한 판만 돈다
+- 푸시 전 게이트는 `.venv` 하나로만 unit 을 돌린다. 다른 판은 돌리지 않는다
 
 ## Non-Interactive Shell Commands
 

@@ -356,10 +356,7 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     env["PREPUSH_BASE_REF"] = "origin/absent"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "Python 3.14 이 없어" in done.stderr
-    assert sorted(_calls(log)) == sorted(
-        ["python find 3.14", *_direct(tmp_path, "test", "tests/unit"), *_static_gates(tmp_path)]
-    )
+    assert sorted(_calls(log)) == sorted([*_direct(tmp_path, "test", "tests/unit"), *_static_gates(tmp_path)])
 
 
 def _gate_repo(tmp_path: Path) -> Path:
@@ -379,30 +376,20 @@ def _gate_repo(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-def test_the_push_gate_runs_the_newest_ci_interpreter_in_its_own_venv_when_installed(tmp_path: Path) -> None:
+@pytest.mark.parametrize("find_status", ["0", "1"])
+def test_one_push_runs_the_unit_suite_once_on_the_repo_venv(tmp_path: Path, find_status: str) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
-    env["UV_PYTHON_FIND_STATUS"] = "0"
+    env["UV_PYTHON_FIND_STATUS"] = find_status
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
-    cpus = int(subprocess.run(["getconf", "_NPROCESSORS_ONLN"], capture_output=True, text=True, check=True).stdout)
-    workers = str(max(cpus // 2, 2))
-    test_call = _direct(tmp_path, "test", "-n", workers, "tests/unit")
-    assert sorted(_calls(log)) == sorted(
-        [
-            "python find 3.14",
-            "sync --locked --extra dev --python 3.14 -q",
-            *test_call,
-            *test_call,
-            *_static_gates(tmp_path),
-        ]
-    )
+    calls = _calls(log)
+    assert sum("tests/unit" in call for call in calls) == 1, calls
+    assert not any(call.startswith(("sync", "python find")) for call in calls), calls
     envs = Path(f"{log}.env").read_text(encoding="utf-8").splitlines()
-    assert f"run|{repo}/.venv" in envs
-    assert f"run|{repo}/.venv-3.14" in envs
-    assert f"sync|{repo}/.venv-3.14" in envs
+    assert {line.split("|", 1)[1] for line in envs} == {f"{repo}/.venv"}
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
@@ -424,27 +411,7 @@ def test_a_static_check_failure_on_the_export_blocks_the_push(tmp_path: Path, to
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-def test_a_failure_on_the_newest_interpreter_blocks_the_push(tmp_path: Path) -> None:
-    repo = _gate_repo(tmp_path)
-    bindir, log = _recording_uv(tmp_path)
-    uv = bindir / "uv"
-    uv.write_text(
-        uv.read_text(encoding="utf-8").replace(
-            "exit 0\n", '[ "$UV_PROJECT_ENVIRONMENT" = "$REPO_314" ] && [ "$1" = run ] && exit 1\nexit 0\n'
-        ),
-        encoding="utf-8",
-    )
-    env = _env(bindir, log)
-    env["PREPUSH_BASE_REF"] = "origin/absent"
-    env["UV_PYTHON_FIND_STATUS"] = "0"
-    env["REPO_314"] = f"{repo}/.venv-3.14"
-    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert done.returncode != 0
-    assert "Python 3.14 시험이 실패했다" in done.stderr
-
-
-@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-def test_a_failure_on_the_floor_interpreter_blocks_the_push_even_when_the_newest_passes(tmp_path: Path) -> None:
+def test_a_failure_on_the_unit_suite_blocks_the_push(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
     uv = bindir / "uv"
@@ -456,29 +423,9 @@ def test_a_failure_on_the_floor_interpreter_blocks_the_push_even_when_the_newest
     )
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
-    env["UV_PYTHON_FIND_STATUS"] = "0"
     env["REPO_FLOOR"] = f"{repo}/.venv"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode != 0
-
-
-@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-def test_a_venv_that_cannot_be_built_for_the_newest_interpreter_warns_and_keeps_the_floor_result(
-    tmp_path: Path,
-) -> None:
-    repo = _gate_repo(tmp_path)
-    bindir, log = _recording_uv(tmp_path)
-    uv = bindir / "uv"
-    uv.write_text(
-        uv.read_text(encoding="utf-8").replace("exit 0\n", '[ "$1" = sync ] && exit 1\nexit 0\n'),
-        encoding="utf-8",
-    )
-    env = _env(bindir, log)
-    env["PREPUSH_BASE_REF"] = "origin/absent"
-    env["UV_PYTHON_FIND_STATUS"] = "0"
-    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert "가상환경을 만들지 못해" in done.stderr
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
@@ -492,50 +439,8 @@ def test_a_tree_that_already_passed_is_not_tested_again(tmp_path: Path) -> None:
     ran_first = _calls(log)
     second = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert second.returncode == 0, second.stdout + second.stderr
-    assert [call for call in _calls(log) if not call.startswith("python find")] == [
-        call for call in ran_first if not call.startswith("python find")
-    ]
+    assert _calls(log) == ran_first
     assert "이미 통과" in second.stderr
-
-
-@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-def test_a_tree_that_passed_without_the_newest_interpreter_is_tested_again_once_it_is_installed(
-    tmp_path: Path,
-) -> None:
-    repo = _gate_repo(tmp_path)
-    bindir, log = _recording_uv(tmp_path)
-    env = _env(bindir, log)
-    env["PREPUSH_BASE_REF"] = "origin/absent"
-    first = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert first.returncode == 0, first.stdout + first.stderr
-    ran_first = len(_calls(log))
-    env["UV_PYTHON_FIND_STATUS"] = "0"
-    second = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert second.returncode == 0, second.stdout + second.stderr
-    assert len(_calls(log)) > ran_first
-    assert "이미 통과" not in second.stderr
-    ran_second = len(_calls(log))
-    third = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert third.returncode == 0, third.stdout + third.stderr
-    assert len(_calls(log)) == ran_second + 1
-    assert "이미 통과" in third.stderr
-
-
-@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
-def test_a_tree_that_passed_on_both_interpreters_is_not_tested_again_without_the_newest(tmp_path: Path) -> None:
-    repo = _gate_repo(tmp_path)
-    bindir, log = _recording_uv(tmp_path)
-    env = _env(bindir, log)
-    env["PREPUSH_BASE_REF"] = "origin/absent"
-    env["UV_PYTHON_FIND_STATUS"] = "0"
-    first = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert first.returncode == 0, first.stdout + first.stderr
-    ran_first = len(_calls(log))
-    env["UV_PYTHON_FIND_STATUS"] = "1"
-    second = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
-    assert second.returncode == 0, second.stdout + second.stderr
-    assert "이미 통과" in second.stderr
-    assert len(_calls(log)) == ran_first + 1
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")

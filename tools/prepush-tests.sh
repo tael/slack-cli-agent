@@ -8,10 +8,9 @@
 # before the push. A person can skip once with SKIP_PREPUSH_TESTS=1; a bot turn
 # cannot, because commit_bypass_guard denies any command that assigns it.
 #
-# CI runs two interpreters. The local venv is pinned to the oldest supported
-# one by .python-version; when the newest CI interpreter is installed too, the
-# same export is tested on it in parallel, in a second venv kept at
-# .venv-<version>. Without it the gate warns and runs the floor only.
+# The suite runs once, on the repository .venv, whose interpreter
+# .python-version names. Interpreter-specific failures on the other CI version
+# are caught by the CI matrix, so a push never starts a second suite.
 #
 # One more axis CI judges on that a local run never reaches: the tree merged
 # with the base branch. A conflicting pull request gets no workflow run at all,
@@ -54,24 +53,10 @@ else
   echo >&2 "prepush-tests: $base 가 없어 충돌 검사를 건너뛴다"
 fi
 # Tests and policy read only the exported tree, so a tree that passed once
-# passes again on the same interpreters; the conflict check above depends on
-# the base and always runs. A record names the interpreters it ran on: a tree
-# that passed on the floor alone has not passed on the newest one, which CI
-# also runs. A record that covers both satisfies a run that can reach only the
-# floor, never the other way round.
-latest=${PREPUSH_LATEST_PYTHON:-3.14}
-latest_venv="$repo/.venv-$latest"
-if command -v uv >/dev/null 2>&1 && uv python find "$latest" >/dev/null 2>&1; then
-  latest_available=1
-  interpreters="floor+$latest"
-else
-  latest_available=0
-  interpreters="floor"
-fi
+# passes again; the conflict check above depends on the base and always runs.
 tree=$(git -C "$repo" rev-parse "$rev^{tree}")
 passed_log="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/prepush-passed"
-if grep -qxF "$tree floor+$latest" "$passed_log" 2>/dev/null \
-  || { [ "$latest_available" -eq 0 ] && grep -qxF "$tree floor" "$passed_log" 2>/dev/null; }; then
+if grep -qxF "$tree" "$passed_log" 2>/dev/null; then
   echo >&2 "prepush-tests: 이 트리($tree)는 이미 통과했다. 시험을 건너뛴다"
   exit 0
 fi
@@ -109,7 +94,7 @@ run_limited() {
 }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prepush-tests.XXXXXX")
-trap 'rm -rf "$tmp" "$tmp.latest.log"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 git -C "$repo" archive "$rev" | tar -x -C "$tmp"
 
 echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-parse --short "$rev")"
@@ -119,36 +104,15 @@ echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-pars
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 
-latest_pid=""
 workers=${SCA_PYTEST_WORKERS:-}
-if [ "$latest_available" -eq 0 ]; then
-  echo >&2 "prepush-tests: Python $latest 이 없어 CI 최신 판 시험은 건너뛴다. 3.14 전용 실패는 푸시 뒤에 드러날 수 있다 (uv python install $latest)"
-else
-  # Two suites at once on the default 12 workers each would put the
-  # timing-dependent tests under the load the CI runner comment warns about.
-  cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-  workers=${SCA_PYTEST_WORKERS:-$(( cpus / 2 > 2 ? cpus / 2 : 2 ))}
-  # Outside the export: the policy scan reads every file of that tree, and a log
-  # of this run holds local paths.
-  latest_log="$tmp.latest.log"
-  (
-    # pytest's pythonpath puts the export's src ahead of the editable install.
-    export UV_PROJECT_ENVIRONMENT="$latest_venv"
-    (cd "$repo" && uv sync --locked --extra dev --python "$latest" -q) || exit 70
-    cd "$tmp"
-    SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
-  ) >"$latest_log" 2>&1 &
-  latest_pid=$!
-fi
-
 # pytest's pythonpath = ["src", "."] puts the export's src ahead of the
 # editable install, so the exported code is what gets tested.
-floor_status=0
+test_status=0
 (
   cd "$tmp"
   # The export has no venv of its own; point uv at the one that has the dependencies.
   UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
-) || floor_status=$?
+) || test_status=$?
 
 # The static checks the hook runs on the work tree, run here on the exported
 # commit: a staged-but-unfixed or hook-bypassed commit fails them only here.
@@ -164,22 +128,6 @@ static_status=0
   exit "$failed"
 ) || static_status=$?
 
-latest_status=0
-if [ -n "$latest_pid" ]; then
-  wait "$latest_pid" || latest_status=$?
-  if [ "$latest_status" -eq 70 ]; then
-    echo >&2 "prepush-tests: Python $latest 가상환경을 만들지 못해 최신 판 시험은 건너뛴다. 'uv sync --locked --extra dev --python $latest' 출력 :"
-    sed 's/^/  /' "$latest_log" >&2
-    latest_status=0
-    interpreters="floor"
-  elif [ "$latest_status" -ne 0 ]; then
-    echo >&2 "prepush-tests: Python $latest 시험이 실패했다 :"
-    tail -n 60 "$latest_log" | sed 's/^/  /' >&2
-  else
-    echo >&2 "prepush-tests: Python $latest 시험 통과"
-  fi
-fi
-[ "$floor_status" -eq 0 ] || exit "$floor_status"
+[ "$test_status" -eq 0 ] || exit "$test_status"
 [ "$static_status" -eq 0 ] || exit "$static_status"
-[ "$latest_status" -eq 0 ] || exit "$latest_status"
-echo "$tree $interpreters" >>"$passed_log"
+echo "$tree" >>"$passed_log"
