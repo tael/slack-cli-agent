@@ -34,6 +34,8 @@
     "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._with_watch_eta": 7,
     "src/slack_cli_agent/core/plan_prestart.py::PlanPrestart.__init__": 7,
     "src/slack_cli_agent/core/thread_ledger.py::ThreadLedger.append": 6,
+    "src/slack_cli_agent/core/wiring/pipeline.py::PipelineWiring.notify_command_failures": 6,
+    "src/slack_cli_agent/core/wiring/pipeline.py::PipelineWiring.selfheal_blocked_tools": 6,
     "src/slack_cli_agent/core/worker.py::Worker.__init__": 14,
     "src/slack_cli_agent/dm/daily_report.py::DmDailyReport.__init__": 9,
     "src/slack_cli_agent/dm/service.py::DmReplyService.__init__": 11,

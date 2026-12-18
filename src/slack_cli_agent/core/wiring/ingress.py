@@ -43,7 +43,7 @@ from ..unregistered import UnregisteredNoticeLog
 if TYPE_CHECKING:
     from ..application import Application
 
-log = logging.getLogger("slack_cli_agent.core.application")
+log = logging.getLogger(__name__)
 
 
 class IngressWiring:

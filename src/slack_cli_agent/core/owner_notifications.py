@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from ..reliability.pending_report import PendingReportStore
     from ..slack.publisher import MessagePublisher
 
-log = logging.getLogger("slack_cli_agent.core.application")
+log = logging.getLogger(__name__)
 
 
 class OwnerNotifications:

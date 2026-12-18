@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .sweeplog import SweepLog
     from .worker import Worker
 
-log = logging.getLogger("slack_cli_agent.core.application")
+log = logging.getLogger(__name__)
 
 
 class MaintenanceRunners:

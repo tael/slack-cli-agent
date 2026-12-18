@@ -11,7 +11,6 @@ connection, so events would arrive but nothing would handle them.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import threading
@@ -24,7 +23,6 @@ from typing import Any, TypeVar, cast
 from ..admin.admission import AdminAdmission
 from ..admin.command import AdminContext
 from ..admin.router import AdminRouter
-from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.policy import AccessPolicy
 from ..auth.principal import TrustLevel
@@ -45,12 +43,10 @@ from ..engine.runner import (
 )
 from ..engine.tool_selection import ToolSelection
 from ..engine.transcript import (
-    BlockedToolCall,
     SessionTranscriptReader,
     TranscriptReaderRegistry,
 )
 from ..guard import plan_start
-from ..guard.figurative import FigurativeGuard
 from ..guard.mentions import (
     PeerExchangeLimiter,
 )
@@ -64,28 +60,14 @@ from ..learning.proposal import ProposalStore
 from ..learning.schedule import DailyBatchSchedule
 from ..observability.app_snapshot import ApplicationSnapshotSource
 from ..observability.audit import AuditLog
-from ..observability.blocked_selfheal import (
-    OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
-)
-from ..observability.blocked_selfheal import BlockedToolSelfHeal, HealOutcome
-from ..observability.command_fail_notify import CommandFailNotifier
 from ..observability.guard_deny_notify import GuardDenyNotifier
-from ..observability.langfuse_stage_spans import StageSpanPublisher
-from ..observability.langfuse_trace import LangfuseTraceReader
 from ..observability.notices import NoticeCatalog
 from ..observability.progress import ProgressCoordinator
-from ..observability.request_timing import RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
 from ..observability.slow_report import (
-    ElapsedDiagnostician,
-    SessionContextCalculator,
-    SlowReportFormatter,
     SlowRequestReporter,
-    TimeBreakdownCalculator,
-    UsageRowBuilder,
 )
 from ..observability.state_snapshot import StateSnapshotWriter
-from ..observability.stream_breakdown import StreamBreakdownCalculator
 from ..plugin.airflow import AirflowPlugin
 from ..plugin.base import BotPlugin
 from ..plugin.hooks import (
@@ -115,32 +97,22 @@ from ..review.base import ReviewTask
 from ..review.engine_adapter import ReviewEngineCaller
 from ..review.ledger import ReviewLedger
 from ..review.stale_reporter import StaleReviewReporter
-from ..session.awaiting import SqliteAwaitingStore
-from ..session.manager import SessionManager
-from ..session.store import SqliteSessionStore
 from ..shadow.service import TurnResult
 from ..slack.attachments import AttachmentStore, DownloadResult
 from ..slack.channel_names import ChannelNameResolver
 from ..slack.credentials import CredentialResolver, owner_session_client, resolver_for
 from ..slack.gateway import SlackGateway
-from ..slack.generated_images import SlackGeneratedImagePoster
 from ..slack.history_port import SlackHistoryPort
 from ..slack.identity import BotIdentity, SlackBotIdentity
 from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.names import BotUserResolver, DisplayNameResolver, UserGroupNameResolver, UserNamer
-from ..slack.origin_alive import SlackOriginAliveChecker
 from ..slack.participants import ThreadParticipants
 from ..slack.publisher import MessagePublisher
 from ..slack.reactions import (
     ReactionMarker,
 )
-from ..slack.review_ports import (
-    SlackPermalinks,
-)
 from ..slack.roster import RosterBuilder
 from ..slack.thread_activity import SlackThreadActivity
-from ..slack.tool_post import SlackToolPostMerger
-from ..slack.transcribe import Transcriber
 from ..slack.transcript import TranscriptBuilder
 from ..slack.web_client import web_client
 from ..storage.admin_claims import AdminClaims
@@ -148,10 +120,7 @@ from ..storage.connection_epochs import SqliteConnectionEpochs
 from ..storage.database import Database
 from ..welcome.plugin import WelcomePlugin
 from ..welcome.service import WelcomeService
-from . import pipeline_deps as deps
-from .auto_resume import build_auto_resume
 from .context import RequestContext
-from .fast_ack_wiring import ack_claims_for
 from .ingress import IngressService
 from .lifecycle import InflightCounter, InflightRegistry
 from .maintenance_runners import MaintenanceRunners
@@ -161,7 +130,6 @@ from .pipeline import RequestPipeline
 from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
 from .sweeplog import SweepLog
-from .thread_ledger import ThreadLedger
 from .timezones import KST
 from .turn_transcript_queries import TurnTranscriptQueries
 from .usage_check import run_command
@@ -171,6 +139,7 @@ from .wiring.engine_policy import EnginePolicyWiring
 from .wiring.health import SOCKET_LOGGERS, HealthWiring
 from .wiring.ingress import IngressWiring
 from .wiring.learning import LearningWiring
+from .wiring.pipeline import PipelineWiring
 from .wiring.prompt import PromptWiring
 from .wiring.review import ReviewWiring
 from .wiring.shadow import ShadowWiring
@@ -320,6 +289,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         self._shadow = ShadowWiring(self)
         self._engine_policy = EnginePolicyWiring(self)
         self._prompt = PromptWiring(self)
+        self._pipeline_wiring = PipelineWiring(self)
         self._slack_ports = SlackPortsWiring(self)
         self._health = HealthWiring(self)
         self._ingress_wiring = IngressWiring(self)
@@ -562,128 +532,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         return self._slack_ports.is_bot_user(user_id)
 
     def pipeline(self) -> RequestPipeline:
-        def build() -> RequestPipeline:
-            return RequestPipeline(
-                plan=deps.PlanOptions(
-                    # 0 when the profile turned the flow off.
-                    plan_gate_responses=self._settings.plan_gate_responses if self._settings.plan_flow else 0,
-                    plan_intake=self._settings.plan_intake, plan_refine=self._settings.plan_refine,
-                    plan_intake_inject=self._settings.plan_intake_inject, plan_steps=self._settings.plan_steps,
-                    plan_intake_check=self._settings.plan_intake_check,
-                    plan_skills_dir=self._profile.paths.skills, plan_intake_schema=self._settings.plan_intake_schema,
-                    plan_output_check=self._settings.plan_output_check,
-                    # The plan file's workflow classification goes to the request row (record only).
-                    plan_result=self._read_plan_result, plan_file=self._plan_file_path,
-                    plan_prestart=self._settings.plan_prestart,
-                ),
-                ack=deps.AckOptions(
-                    intake_ack=self._settings.intake_ack, intake_ack_after_sec=self._settings.intake_ack_after_sec,
-                    main_ack=self._settings.main_ack, ack_claims=ack_claims_for(self._settings, self._profile.paths),
-                ),
-                inspect=deps.TurnInspection(
-                    turn_tools=self._turn_tool_names, turn_subagents=self._turn_subagent_names,
-                    turn_tool_usage=self._turn_tool_usage, turn_failed_tools=self._turn_failed_tools,
-                    turn_model=self._turn_model_name, codex_review=self._codex_review_source(),
-                    # Resolved per request like the slow report: the engine that
-                    # answered decides the transcript format.
-                    request_timing=RequestTimingCalculator(self.transcript_reader),
-                    slow_reporter=self._slow_reporter(), blocked_selfheal=self._selfheal_blocked_tools,
-                    command_fail_notify=self._notify_command_failures,
-                ),
-                watch=deps.WatchPorts(
-                    watch_queue=self.watch_jobs(), watch_results=self.watch_results(),
-                    watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
-                ),
-                records=deps.Records(
-                    response_archive=self.response_archive(),
-                    thread_ledger=ThreadLedger(self._profile.paths.root / "ledgers"), progress=self.progress(),
-                    stage_spans=StageSpanPublisher.from_settings(self._settings),
-                ),
-                people=deps.PeopleLookups(
-                    name_resolver=self.user_namer(),
-                    # AskerSection's bot-only branch. Shares the resolver the
-                    # output BotMentionGuard uses, so one lookup serves both.
-                    asker_is_bot=self._bot_users.is_bot, mention_table=self._names.name_table,
-                    # built lazily rather than as a field — eagerly building it here would
-                    # look up the bot user ID, making assembly alone call out to Slack
-                    participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
-                    linked_threads=lambda text, channel, attachments, as_owner, thread_ts: (
-                        self._linked_threads().of(text, channel, attachments, as_owner=as_owner, self_thread=thread_ts)
-                    ),
-                ),
-                delivery=deps.ReplyDelivery(
-                    late_addendum=self._late_addendum(), origin_alive=SlackOriginAliveChecker(self._client),
-                    tool_post_merger=SlackToolPostMerger(
-                        self._client,
-                        is_self=lambda msg: self.identity.is_self(msg),
-                        update=lambda channel, ts, text, rich: self.publisher().update(channel, ts, text, rich),
-                        audit=self.audit().record,
-                    ),
-                    generated_images=SlackGeneratedImagePoster(
-                        self._client, image_home_for=self._image_home_for, audit=self.audit().record,
-                    ),
-                    consumption=self.consumption,
-                    # This bot hands work to another bot through the ledger
-                    # that bot reads. Off unless the profile names the file.
-                    delegation_recorder=(
-                        DelegationRecorder(self._profile.delegation_record, delegator=self._profile.name)
-                        if self._profile.delegation_record is not None else None
-                    ),
-                    require_recipient=self._settings.require_recipient,
-                    # Persists the per-thread "waiting on a decision" flag so a
-                    # short approval arriving hours later still reads as an
-                    # answer and not a stray reaction — see session/awaiting.py.
-                    awaiting=SqliteAwaitingStore(self._database),
-                    # Transcribed in the worker: on the intake path it would hold up the
-                    # socket handler.
-                    transcriber=Transcriber(),
-                ),
-                policy=deps.TurnPolicy(
-                    tool_policy=self.tool_policy(),
-                    # Picks the MCP servers to attach from the request kind; empty attaches all.
-                    mcp_routing=self._settings.mcp_routing, turn_token_warn=self._settings.turn_token_warn,
-                    pending_ledger=self._settings.pending_ledger,
-                    auto_resume=build_auto_resume(
-                        self._settings, self.audit(), self.queue(), self._profile.state_dir, self._turn_progress,
-                    ),
-                    request_timeout_sec=self._settings.request_timeout_sec, retrieval_config=self._retrieval_config,
-                    post_corrector=(
-                        FigurativeGuard(self._settings, is_chat=self._is_chat_channel)
-                        if self._settings.figurative_check and self._settings.figurative_after_post
-                        else None
-                    ),
-                    figurative_env=(
-                        self._figurative_env
-                        if self._settings.figurative_check and self._settings.figurative_in_stop_hook
-                        and not self._settings.figurative_after_post
-                        else None
-                    ),
-                ),
-                core=deps.PipelineCore(
-                    access_policy=self.access_policy, transcript_builder=self._transcript_builder(),
-                    prompt_composer=self._composer(),
-                    session_manager=SessionManager(
-                        SqliteSessionStore(self._database),
-                        self._settings,
-                        # Session ID format is per engine. Minting it out here makes
-                        # all three happen to agree on UUID.
-                        new_session_id=self.engine.new_session_id,
-                    ),
-                    engine=self.engine, invoker=self.engine_invoker, guard_pipeline=self._guards(),
-                    publisher=self.publisher(), audit=self.audit(), channels=self._channels,
-                    reactions=self.reactions(),
-                ),
-                facts=deps.ProfileFacts(
-                    default_workdir=self._profile.work_root, light_workdir=self._profile.light_workdir,
-                    readable_dirs=self.readable_dirs, owner_user_id=self._profile.owner_user_id,
-                    co_owner_user_ids=self._profile.co_owner_user_ids, call_names=self._profile.call_names,
-                    other_bot_names=self._profile.other_bot_names,
-                    owner_elapsed_footer=self._profile.owner_elapsed_footer, restart_env=self.restart_guard_env(),
-                ),
-                seams=deps.Seams(),
-            )
-
-        return self._once("_pipeline", build)
+        return self._pipeline_wiring.pipeline()
 
     def response_archive(self) -> ResponseArchive:
         """Uses KST for both the date and clock — in UTC, anything posted after
@@ -948,73 +797,17 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         find = getattr(self.transcript_reader(engine), "turn_tool_names", None)
         return find(session_id) if find else None
 
-    def _blocked_selfheal_service(self) -> BlockedToolSelfHeal | None:
-        """The self-heal service, or None when off. Rebuilt per turn so a
-        channels.json edit (owner_only) takes effect without a restart; the
-        dedup state lives in a file, so a fresh instance still sees prior
-        alerts. Gated on the troubleshoot channel being owner-only, as the
-        alert can quote request-derived tool input (same rule as slow_report)."""
-        if os.environ.get(BLOCKED_SELFHEAL_OFF_ENV, "").strip() == "0":
-            return None
-        channel = self._profile.troubleshoot_channel
-        if not channel or channel not in self._settings.owner_only_channels:
-            return None
-        return BlockedToolSelfHeal(
-            troubleshoot_channel=channel,
-            post=lambda ch, thread, text, rich: self.publisher().post(ch, thread, text, rich),
-            permalink=SlackPermalinks(self._client).permalink,
-            channel_name=self._channel_names(),
-            heal=self._blocked_heal,
-            state_path=self._profile.paths.root / "blocked_selfheal.json",
-        )
-
-    def _blocked_heal(self, prompt: str) -> HealOutcome | None:
-        """Runs one owner-trust turn to resolve a blocked call, then reads that
-        turn's own blocked calls so they can be left in the alert thread."""
-        start = time.time()
-        try:
-            response = self._review_engine(postmortem=True).run(
-                prompt, None, False, None, "blocked-heal", requester=None,
-            )
-        except Exception:
-            log.warning("차단 해소 턴 실행 실패", exc_info=True)
-            return None
-        blocked: tuple[BlockedToolCall, ...] = ()
-        if response.ok and response.session_id:
-            blocked = self._turn_blocked_calls(
-                response.engine or self.engine.name, response.session_id, None, start,
-            ) or ()
-        return HealOutcome(text=(response.body or "").strip(), blocked=blocked)
-
     def _selfheal_blocked_tools(
         self, engine: str, session_id: str, workdir: Path | None, start: float,
         origin_channel: str, origin_ts: str,
     ) -> None:
-        """Pipeline hook: alert and heal the tools this turn had blocked."""
-        service = self._blocked_selfheal_service()
-        if service is None:
-            return
-        blocked = self._turn_blocked_calls(engine, session_id, workdir, start)
-        if not blocked:
-            return
-        service.handle(blocked, origin_channel=origin_channel, origin_ts=origin_ts)
+        self._pipeline_wiring.selfheal_blocked_tools(engine, session_id, workdir, start, origin_channel, origin_ts)
 
     def _notify_command_failures(
         self, engine: str, session_id: str, workdir: Path | None, start: float,
         origin_channel: str, origin_ts: str,
     ) -> None:
-        """Pipeline hook: tell the admin channel about commands that failed
-        repeatedly for the same reason in this turn."""
-        notifier = CommandFailNotifier(state_dir=self._profile.state_dir, post=self._post_admin_threaded)
-        if not notifier.enabled:
-            return
-        find = getattr(self._footer_reader(engine, workdir), "turn_failed_calls", None)
-        failures = find(session_id, start) if find else None
-        if not failures:
-            return
-        notifier.handle(
-            failures, channel=origin_channel, thread_ts=origin_ts, turn_id=f"{session_id}@{int(start)}",
-        )
+        self._pipeline_wiring.notify_command_failures(engine, session_id, workdir, start, origin_channel, origin_ts)
 
     def _plan_file_path(self, engine: str, session_id: str, workdir: Path | None = None) -> Path | None:
         """The plan file of a session. The transcript dir follows the cwd the
@@ -1031,15 +824,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
     def _read_plan_result(
         self, engine: str, session_id: str, workdir: Path | None = None,
     ) -> dict[str, Any] | None:
-        """The planner's plan file (guard/plan_start) for a session, or None."""
-        path = self._plan_file_path(engine, session_id, workdir)
-        if path is None:
-            return None
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
+        return self._pipeline_wiring.read_plan_result(engine, session_id, workdir)
 
     def transcript_reader(self, engine: str = "") -> SessionTranscriptReader:
         """Transcript format and home dir differ per engine, so the reader is
@@ -1061,16 +846,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             return reader
 
     def _image_home_for(self, engine: str) -> Path | None:
-        """Home of the slot that answered when its engine writes generated
-        images there, else None. A spec without home_dir runs the engine under
-        its default home."""
-        spec = self._engine_spec_for(engine)
-        cls = self._registry.engine_class(spec.type) if spec is not None else None
-        if spec is None or cls is None or not cls.writes_generated_images:
-            return None
-        if spec.home_dir is not None:
-            return spec.home_dir
-        return Path.home() / cls.default_home if cls.default_home else None
+        return self._pipeline_wiring.image_home_for(engine)
 
     def _primary_engine_class(self) -> type[Engine]:
         """Engine's own declarations for the primary slot; the base class's
@@ -1090,26 +866,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         return None
 
     def _slow_reporter(self, settings: RuntimeSettings | None = None) -> SlowRequestReporter:
-        # an empty troubleshoot_channel is valid config — the reporter just
-        # skips past the threshold check in that case
-        return SlowRequestReporter(
-            publisher=self.publisher(),
-            # Resolved per report, not bound here — see transcript_reader().
-            readers=self.transcript_reader,
-            calculator=TimeBreakdownCalculator(self._settings.assumed_tokens_per_sec),
-            # built explicitly — the default has no session-context calculator,
-            # so the usage row's "session" line would never appear
-            usage_row_builder=UsageRowBuilder(
-                self._settings.owner_only_channels,
-                SessionContextCalculator(self._settings.context_limit),
-            ),
-            diagnostician=ElapsedDiagnostician(self._settings.sleep_gap_suspect_sec),
-            formatter=SlowReportFormatter(self._settings.assumed_tokens_per_sec),
-            settings=settings or self._settings,
-            troubleshoot_channel=self._profile.troubleshoot_channel,
-            measured_calculator=StreamBreakdownCalculator(),
-            trace_reader=LangfuseTraceReader.from_settings(self._settings),
-        )
+        return self._pipeline_wiring.slow_reporter(settings)
 
     def roster_builder(self) -> RosterBuilder:
         return self._health.roster_builder()

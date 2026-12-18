@@ -22,7 +22,7 @@ from ..usage_check import UsageCheck
 if TYPE_CHECKING:
     from ..application import Application
 
-log = logging.getLogger("slack_cli_agent.core.application")
+log = logging.getLogger(__name__)
 
 
 # Loggers whose socket-connection warnings the connection watch attaches to.

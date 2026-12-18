@@ -15,6 +15,7 @@ from slack_cli_agent.core.application import Application
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.wiring import engine_policy as engine_policy_wiring
 from slack_cli_agent.core.wiring import health as health_wiring
+from slack_cli_agent.core.wiring import pipeline as pipeline_wiring
 from slack_cli_agent.core.wiring import review as review_wiring
 from slack_cli_agent.core.wiring import slack_ports as slack_ports_wiring
 from slack_cli_agent.core.wiring import watch as watch_wiring
@@ -99,7 +100,7 @@ def test_engine_and_caller_are_made_as_a_pair(app: Application, monkeypatch: pyt
 def test_pipeline_is_assembled_only_once(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[Any] = []
     monkeypatch.setattr(
-        application_module, "RequestPipeline", _slow_counting(RequestPipeline, built),
+        pipeline_wiring, "RequestPipeline", _slow_counting(RequestPipeline, built),
     )
     results = _call_together(app.pipeline)
     assert len(built) == 1
