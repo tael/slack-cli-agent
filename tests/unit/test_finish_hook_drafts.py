@@ -77,3 +77,10 @@ def test_state_counts_each_blocking_rule_and_keeps_its_repeat_filters():
     assert first["spent"] == 1 and first["by_rule"] == {"gave_up": 1} and first["plan_keys"] == []
     assert second["spent"] == 2 and second["by_rule"] == {"gave_up": 1, "verify": 1}
     assert second["flagged"] == ["근거 없는 문장"] and len(second["drafts"]) == 2
+
+
+def test_a_deeply_nested_state_file_reads_as_empty(tmp_path):
+    path = finish_hook._budget_path(tmp_path, "s-3")
+    path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+
+    assert finish_hook._read_state(path) == {}

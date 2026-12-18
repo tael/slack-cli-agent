@@ -123,7 +123,7 @@ def _read_state(path: Path | None) -> dict[str, Any]:
         return {}
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # missing or bad file means nothing spent yet
+    except (OSError, ValueError, RecursionError):  # missing or bad file means nothing spent yet
         return {}
     return value if isinstance(value, dict) else {}
 
