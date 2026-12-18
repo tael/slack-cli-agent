@@ -22,7 +22,7 @@ from ..render.table import as_table
 from ..slack.text import clean_excerpt
 from .langfuse_trace import LangfuseTrace, LangfuseTraceReader
 from .stream_breakdown import StreamBreakdown, StreamBreakdownCalculator
-from .worker_report import format_trace_note, format_workers
+from .worker_report import format_trace_note, format_workers, model_cell, worker_models_cell
 from .worker_usage import ToolCapLookup, WorkerRun, read_worker_runs_of
 
 #: Maps the name of the engine that answered to the reader for its transcript
@@ -445,13 +445,15 @@ class SlowReportFormatter:
         trace: LangfuseTrace | None = None,
         signals: TurnSignals | None = None,
     ) -> tuple[str, str]:
+        workers = signals.workers if signals is not None else ()
         rows: list[tuple[str, str]] = [
             ("발생", self._occurred_at(meta)),
             ("대화", meta.channel_name),
             ("진단", diagnosis.diagnosis),
             ("소요", diagnosis.elapsed_desc + (" (상한에 걸려 중단)" if meta.reason == "timeout" else "")),
             *usage_rows,
-            ("모델 / effort", self._model_effort_cell(meta)),
+            ("모델 / effort", model_cell(meta.model, meta.model_actual, meta.effort, workers)),
+            *([("작업자 모델", worker_models_cell(workers))] if workers else []),
             ("세션 이어감", "예" if meta.resume else "아니오 (새 대화)"),
         ]
         if meta.num_turns:
@@ -464,9 +466,8 @@ class SlowReportFormatter:
 
         detail = self._format_detail(meta, breakdown, show_assumed=measured is None, signals=signals)
         # The per-worker table stands in for the trace's subagent table when the trace is absent.
-        workers = signals.workers if signals is not None else ()
         trace_note = signals.trace_note if signals is not None else ""
-        hand_back = format_workers(workers) if trace is None or not trace.subagents else ""
+        hand_back = format_workers(workers, with_table=trace is None or not trace.subagents)
         extra = "\n\n".join(
             part for part in (
                 self._format_measured(measured), self._format_trace(trace), hand_back, format_trace_note(trace_note),
@@ -579,8 +580,7 @@ class SlowReportFormatter:
                 ),
                 "",
                 (
-                    f"겹쳐 돌아 벽시계로는 {trace.subagent_wall_sec:.1f}초에 끝났습니다. "
-                    f"직렬이면 {trace.subagent_llm_sec:.1f}초였을 작업이고, "
+                    f"작업자 LLM 시간을 모두 더하면 {trace.subagent_llm_sec:.1f}초이고, "
                     f"출력 토큰 {trace.subagent_output_tokens:,}개는 위 분해에 들어가지 않습니다."
                 ),
             ]
@@ -845,13 +845,6 @@ class SlowReportFormatter:
                 *verdict,
             ))
         return rows
-
-    @staticmethod
-    def _model_effort_cell(meta: SlowRequestMeta) -> str:
-        shown = meta.model if not meta.model_actual or meta.model_actual == meta.model else (
-            f"{meta.model} (실제 {meta.model_actual})"
-        )
-        return f"{shown} / {meta.effort or '?'}"
 
 
 class SlowReportPublisher(Protocol):

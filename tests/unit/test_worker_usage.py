@@ -139,3 +139,65 @@ class TestRunsOfReader:
         reader = self._Reader(_session(tmp_path))
         assert read_worker_runs_of(reader, "s", None, 200.0, None) == ()
         assert len(read_worker_runs_of(reader, "s", SINCE, 200.0, None)) == 2
+
+
+def _run(agent_type: str, start: float, duration: float, model: str = "m-w"):
+    from slack_cli_agent.observability.worker_usage import WorkerRun
+
+    return WorkerRun(
+        agent_id=agent_type + str(start), agent_type=agent_type, model=model, duration_sec=duration,
+        end_ts=SINCE + start + duration, tool_uses=1, output_tokens=1,
+    )
+
+
+class TestCriticalPath:
+    def test_overlapping_workers_form_one_group_with_the_longest_as_its_length(self):
+        from slack_cli_agent.observability.worker_report import critical_path_sec, overlap_groups
+
+        runs = [_run("coder", 0, 100), _run("analyst", 10, 30), _run("handoff", 150, 20)]
+        groups = overlap_groups(runs)
+        assert [len(group.workers) for group in groups] == [2, 1]
+        assert groups[0].longest.agent_type == "coder"
+        assert critical_path_sec(runs) == 120.0
+
+    def test_report_lists_groups_and_warns_the_sum_is_not_elapsed(self):
+        runs = [_run("coder", 0, 100), _run("analyst", 10, 30), _run("handoff", 150, 20)]
+        text = format_workers(runs, with_table=False)
+        assert "더하면 150.0초" in text
+        assert "묶음 1: 2건 동시, 최장 coder 100.0초, 구간 100.0초" in text
+        assert "묶음 2: 1건 단독, 최장 handoff 20.0초" in text
+        assert "임계 경로(묶음별 최장 작업자의 합) 120.0초" in text
+        assert "| 작업자 |" not in text
+
+
+class TestModelCells:
+    def test_worker_model_is_not_the_main_actual(self):
+        from slack_cli_agent.observability.worker_report import model_cell, worker_models_cell
+
+        runs = [_run("coder", 0, 1, "sonnet"), _run("probe", 0, 1, "haiku"), _run("vault", 0, 1, "sonnet")]
+        assert model_cell("opus", "sonnet", "high", runs) == "opus / high"
+        assert model_cell("opus", "opus-x", "high", runs) == "opus (실제 opus-x) / high"
+        assert model_cell("opus", None, "", []) == "opus / ?"
+        assert worker_models_cell(runs) == "sonnet 2건, haiku 1건"
+
+
+class TestFormatterWithWorkers:
+    def test_detail_shows_critical_path_and_summary_splits_models(self):
+        from slack_cli_agent.observability.slow_report import (
+            ElapsedDiagnostician,
+            SlowReportFormatter,
+            SlowRequestMeta,
+            TurnSignals,
+        )
+
+        meta = SlowRequestMeta(
+            elapsed_wall=300.0, mono_elapsed=300.0, started=SINCE, model="opus", model_actual="sonnet",
+            effort="high", num_turns=3, reason=None, session_id="abcdefghij", resume=False, channel="C",
+            channel_name="ch", text="t",
+        )
+        signals = TurnSignals(workers=(_run("coder", 0, 100, "sonnet"),))
+        summary, detail = SlowReportFormatter(60.0).format(
+            meta, ElapsedDiagnostician(600.0).diagnose(300.0, 300.0), None, signals=signals,
+        )
+        assert "opus / high" in summary and "작업자 모델" in summary and "sonnet 1건" in summary
+        assert "임계 경로" in detail
