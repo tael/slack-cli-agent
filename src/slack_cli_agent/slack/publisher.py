@@ -349,6 +349,38 @@ class MessagePublisher:
         receipt = self.post_receipt(channel, thread_ts, text, rich, flat=flat, broadcast=broadcast)
         return (receipt.parent_ts or None) if receipt is not None else None
 
+    def post_blocks(
+        self, channel: str, thread_ts: str, text: str, blocks: list[dict[str, Any]],
+    ) -> str | None:
+        """Posts a caller-built Block Kit payload; `text` is the notification
+        and search fallback. Returns the thread parent ts like `post`.
+
+        The caller owns redaction and length limits. If Slack rejects the
+        blocks, the same message goes out as plain `text` rather than being lost.
+        """
+        kwargs: dict[str, Any] = {"channel": channel, "text": text, "blocks": blocks}
+        parent_ts = None if is_direct_message_channel(channel) else (thread_ts or None)
+        if parent_ts:
+            kwargs["thread_ts"] = parent_ts
+        try:
+            try:
+                res = self._client.chat_postMessage(**kwargs)
+            except SLACK_CALL_ERRORS as exc:
+                if not self._verifier.blocks_rejected(exc):
+                    raise
+                self._audit(
+                    kind=IncidentKind.BLOCKS_REJECTED.value, channel=channel,
+                    thread_ts=thread_ts, error=str(exc), body=text[:2000],
+                )
+                res = self._client.chat_postMessage(**{k: v for k, v in kwargs.items() if k != "blocks"})
+        except SLACK_CALL_ERRORS as exc:
+            self._audit(
+                kind=IncidentKind.POST_FAILED.value, channel=channel, thread_ts=thread_ts,
+                sent=0, total=1, error=str(exc),
+            )
+            raise SlackError(str(exc)) from exc
+        return parent_ts or str(res["ts"])
+
     def post_receipt(
         self, channel: str, thread_ts: str, text: str, rich: bool, *, flat: bool = False,
         broadcast: bool = False,

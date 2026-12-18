@@ -29,19 +29,26 @@ class OwnerNotifications:
 
         def pending_report(self) -> PendingReportStore: ...
 
-    def _post_admin_threaded(self, thread_ts: str, text: str) -> str | None:
+    def _post_admin_threaded(
+        self, thread_ts: str, text: str, blocks: list[dict[str, Any]] | None = None,
+    ) -> str | None:
         """Admin channel first (threaded when thread_ts is set), then the
-        owner DM, which has no thread to return."""
+        owner DM, which has no thread to return. `blocks` (Block Kit, with
+        `text` as the fallback line) goes to both."""
         channel = self._profile.troubleshoot_channel
         if channel:
             try:
                 # The publisher reports a failed post as None rather than raising.
-                ts = self.publisher().post(channel, thread_ts, text, False)
+                publisher = self.publisher()
+                if blocks:
+                    ts = publisher.post_blocks(channel, thread_ts, text, blocks)
+                else:
+                    ts = publisher.post(channel, thread_ts, text, False)
                 if ts:
                     return ts
             except Exception as exc:  # noqa: BLE001 — any Slack/network failure falls back to the owner DM
                 log.warning("관리채널 스레드 알림 발송 실패, 소유자 DM 으로 보낸다 : %s", exc)
-        self._post_owner_dm(text)
+        self._post_owner_dm(text, blocks)
         return None
 
     def owner_dm_channel(self) -> str:
@@ -61,11 +68,14 @@ class OwnerNotifications:
                 self._owner_dm_channel = str(channel)
             return self._owner_dm_channel
 
-    def _post_owner_dm(self, text: str) -> None:
+    def _post_owner_dm(self, text: str, blocks: list[dict[str, Any]] | None = None) -> None:
         channel = self.owner_dm_channel()
         if not channel:
             raise AgentError("소유자 DM 방을 찾지 못했다")
-        self.publisher().post(channel, "", text, False)
+        if blocks:
+            self.publisher().post_blocks(channel, "", text, blocks)
+        else:
+            self.publisher().post(channel, "", text, False)
 
     def _post_admin_or_owner(self, text: str) -> None:
         """Posts to the admin channel (troubleshoot_channel), falling back to

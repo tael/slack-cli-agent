@@ -22,7 +22,7 @@ from ..engine.transcript import FailedToolCall
 from ..guard.hookkit import GUARD_TAG
 from ..storage.atomic_file import file_lock, write_text_atomic
 from ..storage.json_file import read_json_mapping
-from .thread_dedup import WINDOW_SEC, Poster, post_grouped, prune_groups
+from .thread_dedup import WINDOW_SEC, GroupedMessage, Poster, post_grouped, prune_groups
 
 log = logging.getLogger(__name__)
 
@@ -119,8 +119,11 @@ class CommandFailNotifier:
 
                     post_grouped(
                         groups, key, now=now, window=self._window, post=self._post,
-                        text=self._text(last, count, channel, thread_ts, turn_id),
-                        recurrence_text=recurrence, add=count,
+                        message=GroupedMessage(
+                            text=self._text(last, count, channel, thread_ts, turn_id),
+                            recurrence_text=recurrence,
+                        ),
+                        add=count,
                     )
             finally:
                 write_text_atomic(self._state_path, json.dumps(state, ensure_ascii=False))

@@ -109,7 +109,7 @@ def test_admin_send_failure_falls_over_to_owner_dm(tmp_path: Path) -> None:
     fake = SimpleNamespace(
         _profile=SimpleNamespace(troubleshoot_channel="C-ADMIN", state_dir=tmp_path),
         publisher=lambda: FailingPublisher(),
-        _post_owner_dm=dm.append,
+        _post_owner_dm=lambda text, blocks=None: dm.append(text),
     )
     fake._post_admin_threaded = lambda t, x: Application._post_admin_threaded(fake, t, x)  # type: ignore[arg-type]
     notifier = CommandFailNotifier(state_dir=tmp_path, post=fake._post_admin_threaded, env={})

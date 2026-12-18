@@ -8,9 +8,11 @@ bot, tails that file and posts each new deny. Repeats of the same
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -23,7 +25,7 @@ from ..core.timezones import KST
 from ..guard.hookkit import STATE_DIR_ENV, guard_log_path
 from ..storage.atomic_file import file_lock, write_text_atomic
 from ..storage.json_file import read_json_mapping
-from .thread_dedup import WINDOW_SEC, Poster, post_grouped, prune_groups
+from .thread_dedup import WINDOW_SEC, BlocksPoster, GroupedMessage, post_grouped, prune_groups
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +39,13 @@ CONTEXT_CHARS = 200
 #: call was refused, so whether the deny was warranted cannot be judged
 #: without it. hookkit.summarize_input already cut it to 300 chars.
 INPUT_CHARS = 300
+#: Slack Block Kit limits: header text 150 chars, section text and context
+#: elements 3000, each section field 2000.
+HEADER_CHARS = 150
+BLOCK_TEXT_CHARS = 3000
+FIELD_CHARS = 2000
+#: Room kept in a field for its label line and the code-span quotes.
+FIELD_LABEL_ROOM = 50
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
 #: A deny that only carries a plan to the main session; not a refusal anyone should read.
 SILENT_RULE_IDS = frozenset({"plan_delivered"})
@@ -91,7 +100,7 @@ class GuardDenyNotifier:
         self,
         *,
         state_dir: Path,
-        post: Poster,
+        post: BlocksPoster,
         now: Callable[[], float] = time.time,
         window_sec: float = WINDOW_SEC,
         env: Mapping[str, str] | None = None,
@@ -151,43 +160,72 @@ class GuardDenyNotifier:
                 self._save_state(state)
 
     def _notify(self, deny: GuardDeny, groups: dict[str, dict[str, Any]], now: float) -> None:
+        key = f"{deny.session}\n{deny.guard}"
+        reason_key = _reason_key(deny.reason)
+        entry = groups.get(key)
+        same_reason = entry is not None and entry.get("reason") == reason_key
         post_grouped(
-            groups, f"{deny.session}\n{deny.guard}", now=now, window=self._window, post=self._post,
-            text=self._text(deny), recurrence_text=lambda count: self._recurrence_text(deny, count),
+            groups, key, now=now, window=self._window, post=self._post,
+            message=GroupedMessage(
+                text=self._text(deny),
+                recurrence_text=lambda count: self._recurrence_text(deny, count),
+                blocks=self._blocks(deny),
+                recurrence_blocks=lambda count: self._recurrence_blocks(deny, count, same_reason),
+            ),
         )
+        if key in groups:
+            groups[key]["reason"] = reason_key
 
     def _text(self, deny: GuardDeny) -> str:
-        label = "가드 오류(통과됨)" if deny.decision == "error" else "가드 거부"
-        return "\n".join([
-            f"{label} : {deny.guard}",
-            f"도구 : {deny.tool}",
-            *self._input_lines(deny),
-            f"사유 : {clip(redact_outbound(deny.reason), REASON_CHARS)}",
-            *self._context_lines(deny.session),
-            f"시각 : {deny.time or self._stamp()}",
-            f"세션 : {deny.session or '(없음)'}",
-        ])
+        """One-line fallback for notifications and search; the blocks carry the detail."""
+        return f"{_label(deny)} : {clip(redact_outbound(deny.guard), HEADER_CHARS)} · {deny.tool}"
 
-    def _input_lines(self, deny: GuardDeny) -> list[str]:
+    def _blocks(self, deny: GuardDeny) -> list[dict[str, Any]]:
+        blocks: list[dict[str, Any]] = [
+            _header(f"{'⚠️' if deny.decision == 'error' else '🚫'} {_label(deny)} · {deny.guard}"),
+            {"type": "section", "fields": [
+                _field("도구", deny.tool),
+                _field("시각", deny.time or self._stamp()),
+                _field("세션", deny.session or "(없음)", code=bool(deny.session)),
+            ]},
+            *self._input_blocks(deny),
+            _reason_block(deny.reason),
+        ]
+        context = self._context_elements(deny.session)
+        if context:
+            blocks.append({"type": "context", "elements": context})
+        return blocks
+
+    def _recurrence_blocks(self, deny: GuardDeny, count: int, same_reason: bool) -> list[dict[str, Any]]:
+        line = f"🔁 재발 {count}회 · {deny.tool} · {deny.time or self._stamp()}"
+        blocks: list[dict[str, Any]] = [
+            {"type": "context", "elements": [_mrkdwn(_escape(line))]},
+            *self._input_blocks(deny),
+        ]
+        if not same_reason:
+            blocks.append(_reason_block(deny.reason))
+        return blocks
+
+    def _input_blocks(self, deny: GuardDeny) -> list[dict[str, Any]]:
         """The refused call itself. Without it the notice says a guard fired
         but not on what, so the reader cannot tell a needed deny from a
         false one."""
         if not deny.input_summary:
             return []
-        return [f"입력 : {clip(redact_outbound(deny.input_summary), INPUT_CHARS)}"]
+        return [_code_block(clip(redact_outbound(deny.input_summary), INPUT_CHARS))]
 
-    def _context_lines(self, session: str) -> list[str]:
+    def _context_elements(self, session: str) -> list[dict[str, str]]:
         """The deny reason alone doesn't say what the turn was doing, so the
         plan file of the same session supplies the request it came from and
         what the turn was to produce."""
         plan = self._plan(session)
         if plan is None:
             return []
-        lines = []
+        elements = []
         for label, value in (("배경", _intent(plan)), ("목표", _goal(plan))):
             if value:
-                lines.append(f"{label} : {clip(redact_outbound(value), CONTEXT_CHARS)}")
-        return lines
+                elements.append(_mrkdwn(f"*{label}* {_escape(clip(redact_outbound(value), CONTEXT_CHARS))}"))
+        return elements
 
     def _plan(self, session: str) -> Mapping[str, Any] | None:
         if not session or self._plan_lookup is None:
@@ -200,12 +238,7 @@ class GuardDenyNotifier:
         return plan if isinstance(plan, Mapping) else None
 
     def _recurrence_text(self, deny: GuardDeny, count: int) -> str:
-        return (
-            f"같은 가드 재발 : {deny.guard} · {deny.tool} · 누적 {count}회 · "
-            f"{deny.time or self._stamp()}\n"
-            + "\n".join([*self._input_lines(deny),
-                         f"사유 : {clip(redact_outbound(deny.reason), REASON_CHARS)}"])
-        )
+        return f"같은 가드 재발 : {clip(redact_outbound(deny.guard), HEADER_CHARS)} · {deny.tool} · 누적 {count}회"
 
     def _stamp(self) -> str:
         return datetime.fromtimestamp(self._now(), tz=KST).strftime("%Y-%m-%d %H:%M KST")
@@ -215,6 +248,58 @@ class GuardDenyNotifier:
 
     def _save_state(self, state: Mapping[str, Any]) -> None:
         write_text_atomic(self._state_path, json.dumps(state, ensure_ascii=False))
+
+
+def _label(deny: GuardDeny) -> str:
+    return "가드 오류(통과됨)" if deny.decision == "error" else "가드 거부"
+
+
+def _reason_key(reason: str) -> str:
+    return hashlib.sha256(reason.encode("utf-8")).hexdigest()[:16]
+
+
+def _escape(text: str) -> str:
+    """Slack mrkdwn control characters; everything else is shown as written."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _mrkdwn(text: str) -> dict[str, str]:
+    return {"type": "mrkdwn", "text": clip(text, BLOCK_TEXT_CHARS)}
+
+
+def _header(text: str) -> dict[str, Any]:
+    return {
+        "type": "header",
+        "text": {"type": "plain_text", "text": clip(redact_outbound(text), HEADER_CHARS), "emoji": True},
+    }
+
+
+def _field(label: str, value: str, *, code: bool = False) -> dict[str, str]:
+    shown = clip(redact_outbound(value), FIELD_CHARS - FIELD_LABEL_ROOM)
+    body = f"`{shown.replace(chr(96), '')}`" if code else _escape(shown)
+    return _mrkdwn(f"*{label}*\n{body}")
+
+
+def _code_block(text: str) -> dict[str, Any]:
+    return {
+        "type": "rich_text",
+        "elements": [{"type": "rich_text_preformatted", "elements": [{"type": "text", "text": text}]}],
+    }
+
+
+_FIRST_SENTENCE = re.compile(r"^(?:(.+?[.!?。])(?=\s|$)|([^\n]+)(?=\n))", re.DOTALL)
+
+
+def _reason_block(reason: str) -> dict[str, Any]:
+    """Reason as mrkdwn with the first sentence bold, so the point reads first."""
+    text = clip(redact_outbound(reason), REASON_CHARS)
+    match = _FIRST_SENTENCE.match(text)
+    head = (match.group(1) or match.group(2)) if match else ""
+    if head and "*" not in head and "`" not in head:
+        body = f"*{_escape(head)}*{_escape(text[len(head):])}"
+    else:
+        body = _escape(text)
+    return {"type": "section", "text": _mrkdwn(f"*사유*\n{body}")}
 
 
 def _intent(plan: Mapping[str, Any]) -> str:

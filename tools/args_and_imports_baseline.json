@@ -89,7 +89,7 @@
     "src/slack_cli_agent/observability/response_archive.py::ResponseArchive.record": 8,
     "src/slack_cli_agent/observability/slow_report.py::SlowReportFormatter.format": 7,
     "src/slack_cli_agent/observability/slow_report.py::SlowRequestReporter.__init__": 10,
-    "src/slack_cli_agent/observability/thread_dedup.py::post_grouped": 8,
+    "src/slack_cli_agent/observability/thread_dedup.py::post_grouped": 7,
     "src/slack_cli_agent/plugin/hooks.py::_spawning": 6,
     "src/slack_cli_agent/plugin/hooks.py::event_callbacks": 7,
     "src/slack_cli_agent/preflight/suite.py::PreflightSuite.__init__": 10,
