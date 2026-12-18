@@ -89,7 +89,6 @@ from ..slack.origin_alive import OriginAliveChecker
 from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn, transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn_later
-from .ack_claims import AckClaims
 from .audit_execution_path import execution_path_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
@@ -106,6 +105,7 @@ from .markers import (
 from .mcp_routing import encode_servers, select_mcp_servers
 from .pipeline_ack import IntakeAckStageMixin
 from .pipeline_compose import compose_turn_prompt
+from .pipeline_deps import AckOptions, PlanOptions
 from .pipeline_env import EngineEnvMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_plan_prestart import PlanStageMixin
@@ -217,40 +217,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         require_recipient: bool = False,
         # True makes every owner turn end with the elapsed-time line.
         owner_elapsed_footer: bool = False,
-        # > 0 turns on the engine planner (guard/plan_start) and its one-time
-        # injection (guard/pretool/plan_gate). Set as PLAN_GATE on turns
-        # FlowSection applies to; 0 leaves it off.
-        plan_gate_responses: int = 0,
-        # {workflow id: description} the planner classifies each request into
-        # (guard/plan_start, record only). Empty leaves classification off.
-        plan_workflows: Mapping[str, str] | None = None,
-        # True asks the planner for intake fields too (SCA_PLAN_INTAKE, record only).
-        plan_intake: bool = False,
-        # "combined" has the planner refine the request first (SCA_PLAN_REFINE).
-        plan_refine: str = "",
-        plan_intake_inject: bool = False,
-        plan_intake_check: bool = False,
-        # True asks the planner for ordered steps and writes the step ledger (SCA_PLAN_STEPS).
-        plan_steps: bool = False,
-        # Where the bot's skills live; scanned per turn for SCA_PLAN_SKILLS.
-        plan_skills_dir: Path | None = None,
-        plan_intake_schema: int = 1,
-        plan_output_check: str = "",
-        # (engine name, session id) -> the planner's plan file content or None.
-        # Lets the request row carry the classification; None leaves the row
-        # without plan_* fields.
-        plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None = None,
-        # (engine, session id, cwd the engine ran in) -> plan file path.
-        plan_file: Callable[[str, str, Path], Path | None] | None = None,
-        # Posts the planner's ack once when the answer is still unfinished
-        # intake_ack_after_sec after the request started.
-        intake_ack: bool = False,
-        intake_ack_after_sec: float = 12.0,
-        # The claude main model's `ACK:` line becomes the ack (RuntimeSettings.main_ack).
-        main_ack: bool = False,
-        plan_prestart: bool = False,
-        # First-ack claim files shared with the ingress process; None leaves this pipeline the only poster.
-        ack_claims: AckClaims | None = None,
+        plan: PlanOptions,
+        ack: AckOptions,
         mention_table: Callable[[], Mapping[str, str]] = dict,
         slow_reporter: SlowRequestReporter | None = None,
         # Splits each request's wall time into items for its audit row (time_breakdown); None omits it.
@@ -400,23 +368,23 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._asker_is_bot = asker_is_bot
         self._require_recipient = require_recipient
         self._owner_elapsed_footer = owner_elapsed_footer
-        self._plan_gate_responses = plan_gate_responses
-        self._plan_workflows = dict(plan_workflows or {})
-        self._plan_intake = plan_intake
-        self._plan_refine = plan_refine
-        self._plan_intake_inject = plan_intake_inject
-        self._plan_steps = plan_steps
-        self._plan_skills_dir = plan_skills_dir
-        self._plan_intake_check = plan_intake_check
-        self._plan_intake_schema = plan_intake_schema
-        self._plan_output_check = plan_output_check
-        self._plan_result = plan_result
-        self._plan_file = plan_file
-        self._intake_ack = intake_ack
-        self._intake_ack_after_sec = intake_ack_after_sec
-        self._main_ack = main_ack
-        self._plan_prestart = plan_prestart
-        self._ack_claims = ack_claims
+        self._plan_gate_responses = plan.plan_gate_responses
+        self._plan_workflows = dict(plan.plan_workflows or {})
+        self._plan_intake = plan.plan_intake
+        self._plan_refine = plan.plan_refine
+        self._plan_intake_inject = plan.plan_intake_inject
+        self._plan_steps = plan.plan_steps
+        self._plan_skills_dir = plan.plan_skills_dir
+        self._plan_intake_check = plan.plan_intake_check
+        self._plan_intake_schema = plan.plan_intake_schema
+        self._plan_output_check = plan.plan_output_check
+        self._plan_result = plan.plan_result
+        self._plan_file = plan.plan_file
+        self._intake_ack = ack.intake_ack
+        self._intake_ack_after_sec = ack.intake_ack_after_sec
+        self._main_ack = ack.main_ack
+        self._plan_prestart = plan.plan_prestart
+        self._ack_claims = ack.ack_claims
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
         # needs the same "is this user a bot" lookup for the ASKER→BOT fold and

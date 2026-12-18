@@ -228,6 +228,7 @@ from .maintenance_runners import MaintenanceRunners
 from .owner_notifications import OwnerNotifications
 from .periodic import PeriodicRunner
 from .pipeline import RequestPipeline
+from .pipeline_deps import AckOptions, PlanOptions
 from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
 from .spawn import ThreadTaskSpawner
@@ -933,17 +934,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 mcp_routing=self._settings.mcp_routing,
                 turn_token_warn=self._settings.turn_token_warn,
                 retrieval_config=self._retrieval_config,
-                # 0 when the profile turned the flow off.
-                plan_gate_responses=(
-                    self._settings.plan_gate_responses if self._settings.plan_flow else 0
-                ),
-                plan_intake=self._settings.plan_intake, plan_refine=self._settings.plan_refine,
-                plan_intake_inject=self._settings.plan_intake_inject,
-                plan_intake_check=self._settings.plan_intake_check,
-                plan_intake_schema=self._settings.plan_intake_schema,
-                plan_output_check=self._settings.plan_output_check,
-                plan_steps=self._settings.plan_steps,
-                plan_skills_dir=self._profile.paths.skills,
                 mention_table=self._names.name_table,
                 slow_reporter=self._slow_reporter(),
                 # Resolved per request like the slow report: the engine that
@@ -961,12 +951,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 blocked_selfheal=self._selfheal_blocked_tools,
                 command_fail_notify=self._notify_command_failures,
                 watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
-                # The plan file's workflow classification goes to the request row (record only).
-                plan_result=self._read_plan_result,
-                plan_file=self._plan_file_path,
-                intake_ack=self._settings.intake_ack, intake_ack_after_sec=self._settings.intake_ack_after_sec,
-                main_ack=self._settings.main_ack, plan_prestart=self._settings.plan_prestart,
-                ack_claims=ack_claims_for(self._settings, self._profile.paths),
                 # built lazily rather than as a field — eagerly building it here would
                 # look up the bot user ID, making assembly alone call out to Slack
                 participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
@@ -1008,6 +992,22 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 delegation_recorder=(
                     DelegationRecorder(self._profile.delegation_record, delegator=self._profile.name)
                     if self._profile.delegation_record is not None else None
+                ),
+                plan=PlanOptions(
+                    # 0 when the profile turned the flow off.
+                    plan_gate_responses=self._settings.plan_gate_responses if self._settings.plan_flow else 0,
+                    plan_intake=self._settings.plan_intake, plan_refine=self._settings.plan_refine,
+                    plan_intake_inject=self._settings.plan_intake_inject, plan_steps=self._settings.plan_steps,
+                    plan_intake_check=self._settings.plan_intake_check,
+                    plan_skills_dir=self._profile.paths.skills, plan_intake_schema=self._settings.plan_intake_schema,
+                    plan_output_check=self._settings.plan_output_check,
+                    # The plan file's workflow classification goes to the request row (record only).
+                    plan_result=self._read_plan_result, plan_file=self._plan_file_path,
+                    plan_prestart=self._settings.plan_prestart,
+                ),
+                ack=AckOptions(
+                    intake_ack=self._settings.intake_ack, intake_ack_after_sec=self._settings.intake_ack_after_sec,
+                    main_ack=self._settings.main_ack, ack_claims=ack_claims_for(self._settings, self._profile.paths),
                 ),
             )
 

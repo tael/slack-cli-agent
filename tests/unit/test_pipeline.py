@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_kwargs import route_pipeline_kwargs
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.channel import ChannelConfig
@@ -495,10 +496,7 @@ def build_pipeline(
     if blocked_selfheal is not None:
         extra_kwargs["blocked_selfheal"] = blocked_selfheal
         extra_kwargs["spawn"] = lambda fn: fn()
-    extra_kwargs.setdefault(
-        "watch_results",
-        WatchResultReader((tmp_path or Path("/tmp")) / ".watch-out"),
-    )
+    extra_kwargs.setdefault("watch_results", WatchResultReader((tmp_path or Path("/tmp")) / ".watch-out"))
 
     pipeline = RequestPipeline(
         access_policy=access,
@@ -514,7 +512,7 @@ def build_pipeline(
         default_workdir=(default_workdir or tmp_path or Path("/tmp")),
         owner_user_id="UOWNER",
         reactions=reacts,
-        **extra_kwargs,
+        **route_pipeline_kwargs(extra_kwargs),
     )
     return pipeline, {
         "access": access, "transcript": transcript, "composer": comp,
