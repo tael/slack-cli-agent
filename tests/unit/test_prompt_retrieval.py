@@ -319,6 +319,37 @@ def test_a_changed_config_refreshes_synchronously(ttl_world) -> None:
     assert retrieve("새로운낱말", replace(config, top_k=4), index_cache=cache)
 
 
+def test_a_vault_note_moved_from_public_to_owner_only_leaves_public_turns(ttl_world) -> None:
+    config, vault, _ = ttl_world
+    _write(vault / "Topics/지식/a.md", "# a\n\n권한낱말\n")
+    cache = IndexCache()
+    assert retrieve("권한낱말", config, owner_turn=False, index_cache=cache)
+    stricter = replace(config, allow_globs=(), owner_only_globs=("Topics/지식/**",))
+    assert retrieve("권한낱말", stricter, owner_turn=True, index_cache=cache)
+    assert retrieve("권한낱말", stricter, owner_turn=False, index_cache=cache) == []
+
+
+def test_a_memory_type_moved_to_owner_only_leaves_public_turns(world) -> None:
+    config, _, memory = world
+    config = replace(config, index_ttl_sec=30)
+    _write(memory / "m.md", _memory("reference", "기억낱말"))
+    cache = IndexCache()
+    assert retrieve("기억낱말", config, owner_turn=False, index_cache=cache)
+    stricter = replace(config, memory_types=("feedback",), memory_owner_types=("reference", "project"))
+    assert retrieve("기억낱말", stricter, owner_turn=False, index_cache=cache) == []
+
+
+def test_a_background_rebuild_keeps_the_level_policy_of_the_cache(ttl_world) -> None:
+    config, vault, _ = ttl_world
+    _write(vault / "Topics/지식/a.md", "# a\n\n권한낱말\n")
+    cache = IndexCache()
+    retrieve("권한낱말", config, index_cache=cache)
+    cache._refreshed_at = -1e9
+    retrieve("권한낱말", config, index_cache=cache)
+    cache.join_refresh()
+    assert cache.level_policy == retrieval._level_policy(config)
+
+
 def test_warm_builds_the_index_before_the_first_retrieve(world, monkeypatch: pytest.MonkeyPatch) -> None:
     config, vault, _ = world
     _write(vault / "Topics/지식/a.md", "# a\n\n예열단어\n")

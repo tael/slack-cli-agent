@@ -116,6 +116,20 @@ class _Doc:
     length: int
 
 
+_LevelPolicy = tuple[tuple[RetrievalRoot, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]
+
+
+def _level_policy(config: RetrievalConfig) -> _LevelPolicy:
+    """Every setting that decides a note's level; cached levels are valid only under the same policy."""
+    return (
+        config.roots,
+        config.allow_globs,
+        config.owner_only_globs,
+        config.memory_types,
+        config.memory_owner_types,
+    )
+
+
 class IndexCache:
     """Per-file incremental index keyed by mtime and size."""
 
@@ -126,6 +140,7 @@ class IndexCache:
         self._refreshed_at: float | None = None
         self._refreshed_config: RetrievalConfig | None = None
         self._refreshed_owner = False
+        self.level_policy: _LevelPolicy | None = None
         self._sync_generation = 0
         self._worker: threading.Thread | None = None
 
@@ -178,6 +193,7 @@ class IndexCache:
         try:
             shadow = IndexCache()
             shadow.docs = dict(self.docs)
+            shadow.level_policy = self.level_policy
             _refresh(shadow, config, owner_turn)
         except Exception:  # the old index keeps serving; the next stale turn retries
             log.warning("검색 색인 백그라운드 갱신에 실패했다", exc_info=True)
@@ -186,6 +202,7 @@ class IndexCache:
             if generation != self._sync_generation:
                 return  # a synchronous refresh finished meanwhile; this copy is older and may lack its notes
             self.docs = shadow.docs
+            self.level_policy = shadow.level_policy
             self.read_failures = shadow.read_failures
             self.mark_refreshed(config, owner_turn)
 
@@ -339,6 +356,10 @@ def _load(
 
 
 def _refresh(cache: IndexCache, config: RetrievalConfig, owner_turn: bool) -> None:
+    policy = _level_policy(config)
+    if cache.level_policy != policy:
+        cache.docs.clear()
+        cache.level_policy = policy
     matcher = _Matcher(config)
     seen: set[str] = set()
     failures = 0
