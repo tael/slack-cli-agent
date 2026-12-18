@@ -111,14 +111,16 @@ def test_long_star_runs_do_not_blow_up(pattern) -> None:
     assert time.perf_counter() - started < 0.5
 
 
-@pytest.mark.parametrize(
-    "text",
-    ["본문 설명 **[[WATCH: x]]**", "본문 설명 **[[RECIPIENT:ASKER]]**"],
-)
-def test_midline_bold_wrapper_is_not_swallowed_as_a_wrapped_tag(text: str) -> None:
-    for pattern in (WATCH_RE, CORE_RECIPIENT_TAG):
-        m = pattern.search(text)
-        assert m is None or m.group("lead") is None
+def test_midline_bold_recipient_is_not_swallowed_as_a_wrapped_tag() -> None:
+    m = CORE_RECIPIENT_TAG.search("본문 설명 **[[RECIPIENT:ASKER]]**")
+    assert m is None or m.group("lead") is None
+
+
+def test_midline_bold_watch_is_taken_with_its_wrapper() -> None:
+    text = "본문 설명 **[[WATCH: x]]**"
+    m = WATCH_RE.search(text)
+    assert m is not None and m.group("lead") == "**"
+    assert text[: m.start()].rstrip() == "본문 설명"
 
 
 def test_long_blank_runs_do_not_blow_up_watch() -> None:
