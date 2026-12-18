@@ -20,6 +20,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,11 @@ _VIEWER_RE = re.compile(r"^[UW][A-Z0-9]{2,31}$")
 _REVEAL_ID_RE = re.compile(r"^[0-9a-f]{16,64}$")
 # Used ids older than this cannot be clicked anyway, so the file stays small.
 _STATE_KEEP_SEC = 24 * 3600
+# Slack caps: button value 2000, input label 2000, placeholder 150.
+_WHAT_MAX = 300
+_WHY_MAX = 300
+_PLACEHOLDER_MAX = 150
+_LABEL_MAX = 100
 
 
 def valid_target(target: str) -> bool:
@@ -171,15 +177,48 @@ class RevealStore:
             return True
 
 
-def request_blocks(target: str, expires_at: float, prompt: str = "") -> list[dict[str, Any]]:
-    body = prompt or "버튼을 누르면 입력창이 열림. 입력 값은 채팅에 남지 않음"
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+@dataclass(frozen=True)
+class InputContext:
+    """What the requested value is and why it is needed."""
+
+    what: str = ""
+    why: str = ""
+    placeholder: str = ""
+    prompt: str = ""
+
+
+def request_blocks(
+    target: str,
+    expires_at: float,
+    prompt: str = "",
+    context: InputContext | None = None,
+) -> list[dict[str, Any]]:
+    context = context or InputContext()
+    what = _clip(context.what, _WHAT_MAX)
+    why = _clip(context.why, _WHY_MAX)
+    placeholder = _clip(context.placeholder, _PLACEHOLDER_MAX)
+    lines = [f"*보안 입력 요청* : `{target}`"]
+    if what:
+        lines.append(f"입력할 값 : {what}")
+    if why:
+        lines.append(f"용도 : {why}")
+    if prompt:
+        lines.append(prompt)
+    lines.append("버튼을 누르면 입력창이 열림. 입력 값은 채팅에 남지 않음")
+    # The button value stays `target|expires`; context rides after a third `|` as JSON.
+    value = f"{target}|{int(expires_at)}"
+    if what or why or placeholder:
+        extra = {"w": what, "y": why, "p": placeholder}
+        value += "|" + json.dumps(extra, ensure_ascii=False, separators=(",", ":"))
     return [
         {
             "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": f"*보안 입력 요청* : `{target}`\n{body}",
-            },
+            "text": {"type": "mrkdwn", "text": "\n".join(lines)},
         },
         {
             "type": "actions",
@@ -189,7 +228,7 @@ def request_blocks(target: str, expires_at: float, prompt: str = "") -> list[dic
                     "action_id": ACTION_OPEN,
                     "text": {"type": "plain_text", "text": "입력창 열기"},
                     "style": "primary",
-                    "value": f"{target}|{int(expires_at)}",
+                    "value": value,
                 }
             ],
         },
@@ -277,16 +316,19 @@ def post_request(
     *,
     now: Callable[[], float] = time.time,
     ttl_sec: int = DEFAULT_TTL_SEC,
-    prompt: str = "",
+    context: InputContext | None = None,
 ) -> str:
     """Posts the button message and returns its ts."""
     if not valid_target(target):
         raise ValueError("대상 이름은 영문·숫자·점·밑줄·하이픈 64자 이하")
+    context = context or InputContext()
+    if not context.what.strip() or not context.why.strip():
+        raise ValueError("입력할 값(what)과 용도(why)를 모두 적어야 한다")
     expires_at = now() + ttl_sec
     kwargs: dict[str, Any] = {
         "channel": channel,
-        "text": f"보안 입력 요청 : {target}",
-        "blocks": request_blocks(target, expires_at, prompt),
+        "text": f"보안 입력 요청 : {target} (입력할 값 : {_clip(context.what, _WHAT_MAX)})",
+        "blocks": request_blocks(target, expires_at, context.prompt, context),
     }
     if thread_ts:
         kwargs["thread_ts"] = thread_ts
@@ -367,7 +409,17 @@ class SecureInput:
         if not self._is_owner(payload):
             log.info("보안 입력 버튼 : 소유자 아님 user=%s", (payload.get("user") or {}).get("id"))
             return
-        target, _, expires = str(action.get("value") or "").partition("|")
+        target, _, rest = str(action.get("value") or "").partition("|")
+        expires, _, extra_raw = rest.partition("|")
+        try:
+            extra = json.loads(extra_raw) if extra_raw else {}
+        except ValueError:
+            extra = {}
+        if not isinstance(extra, dict):
+            extra = {}
+        what = _clip(str(extra.get("w") or ""), _WHAT_MAX)
+        why = _clip(str(extra.get("y") or ""), _WHY_MAX)
+        placeholder = _clip(str(extra.get("p") or ""), _PLACEHOLDER_MAX)
         channel = str((payload.get("channel") or {}).get("id") or "")
         message = payload.get("message") or {}
         user = str((payload.get("user") or {}).get("id") or "")
@@ -386,6 +438,20 @@ class SecureInput:
             "ts": str(message.get("ts") or ""),
             "thread_ts": str(message.get("thread_ts") or message.get("ts") or ""),
         }
+        info = [f"대상 : `{target}`"]
+        if what:
+            info.append(f"입력할 값 : {what}")
+        if why:
+            info.append(f"용도 : {why}")
+        info.append("저장 위치 : 키체인. 입력 중 글자는 화면에 그대로 보임")
+        element: dict[str, Any] = {
+            "type": "plain_text_input",
+            "action_id": INPUT_ACTION_ID,
+            "focus_on_load": True,
+            "max_length": 3000,
+        }
+        if placeholder:
+            element["placeholder"] = {"type": "plain_text", "text": placeholder}
         self._client.views_open(
             trigger_id=payload.get("trigger_id"),
             view={
@@ -400,19 +466,14 @@ class SecureInput:
                         "type": "section",
                         "text": {
                             "type": "mrkdwn",
-                            "text": f"대상 : `{target}`\n저장 위치 : 키체인. 입력 중 글자는 화면에 그대로 보임",
+                            "text": "\n".join(info),
                         },
                     },
                     {
                         "type": "input",
                         "block_id": BLOCK_ID,
-                        "label": {"type": "plain_text", "text": "값"},
-                        "element": {
-                            "type": "plain_text_input",
-                            "action_id": INPUT_ACTION_ID,
-                            "focus_on_load": True,
-                            "max_length": 3000,
-                        },
+                        "label": {"type": "plain_text", "text": _clip(what, _LABEL_MAX) or "값"},
+                        "element": element,
                     },
                 ],
             },

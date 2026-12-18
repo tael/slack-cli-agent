@@ -402,3 +402,79 @@ def test_posting_a_reveal_to_a_non_dm_channel_is_refused() -> None:
     with pytest.raises(ValueError):
         si.post_reveal(client, "C123", "", "login")
     assert not client.named("chat_postMessage")
+
+
+WHAT = "부릉 AD 로그인 비밀번호"
+WHY = "AD 에서 전 구성원 부서 조회"
+
+
+def test_request_message_shows_what_why_and_keeps_the_not_in_chat_notice() -> None:
+    blocks = si.request_blocks("vroong-ad", 1600.0, context=si.InputContext(WHAT, WHY))
+    text = blocks[0]["text"]["text"]
+    assert f"입력할 값 : {WHAT}" in text and f"용도 : {WHY}" in text
+    assert "입력 값은 채팅에 남지 않음" in text
+    assert blocks[1]["elements"][0]["value"].startswith("vroong-ad|1600|")
+
+
+def test_post_request_puts_what_in_the_fallback_text_and_refuses_missing_context() -> None:
+    import pytest
+
+    client = FakeClient()
+    si.post_request(client, "D1", "", "vroong-ad", context=si.InputContext(WHAT, WHY))
+    assert WHAT in client.named("chat_postMessage")[0]["text"]
+    for what, why in (("", WHY), (WHAT, ""), ("  ", WHY)):
+        with pytest.raises(ValueError):
+            si.post_request(client, "D1", "", "vroong-ad", context=si.InputContext(what, why))
+    assert len(client.named("chat_postMessage")) == 1
+
+
+def test_modal_shows_what_why_label_and_placeholder() -> None:
+    value = si.request_blocks(
+        "otp", 1600.0, context=si.InputContext(WHAT, WHY, "영문+숫자 12자")
+    )[1]["elements"][0]["value"]
+    assert len(value) <= 2000
+    service, client, _ = make()
+    service.handle(click(value=value))
+    view = client.named("views_open")[0]["view"]
+    section = view["blocks"][0]["text"]["text"]
+    assert WHAT in section and WHY in section
+    field = view["blocks"][1]
+    assert field["label"] == {"type": "plain_text", "text": WHAT}
+    assert field["element"]["placeholder"] == {"type": "plain_text", "text": "영문+숫자 12자"}
+
+
+def test_modal_without_context_keeps_the_old_value_format_working() -> None:
+    service, client, _ = make()
+    service.handle(click())
+    view = client.named("views_open")[0]["view"]
+    assert view["blocks"][1]["label"]["text"] == "값"
+    assert "placeholder" not in view["blocks"][1]["element"]
+
+
+def test_long_context_is_clipped_to_slack_limits() -> None:
+    long = "가" * 5000
+    value = si.request_blocks("otp", 1600.0, context=si.InputContext(long, long, long))[1][
+        "elements"
+    ][0]["value"]
+    assert len(value) <= 2000
+    service, client, _ = make()
+    service.handle(click(value=value))
+    field = client.named("views_open")[0]["view"]["blocks"][1]
+    assert len(field["label"]["text"]) <= 100
+    assert len(field["element"]["placeholder"]["text"]) <= 150
+
+
+def test_cli_requires_what_and_why() -> None:
+    import argparse
+
+    import pytest
+
+    from slack_cli_agent.cli import SecureInputCommand
+
+    parser = argparse.ArgumentParser()
+    SecureInputCommand().add_command_arguments(parser)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["otp"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["otp", "--what", WHAT])
+    assert parser.parse_args(["otp", "--what", WHAT, "--why", WHY]).why == WHY

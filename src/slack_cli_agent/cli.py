@@ -218,18 +218,25 @@ class SecureInputCommand(ProfileAwareCommand):
         parser.add_argument("target", help="키체인 항목 이름(<프로필 이름>/<대상>). 영문·숫자·점·밑줄·하이픈")
         parser.add_argument("--channel", default="", help="버튼을 올릴 채널. 비우면 소유자 DM")
         parser.add_argument("--thread", default="", help="스레드 ts")
-        parser.add_argument("--prompt", default="", help="버튼 위에 보일 안내 문구")
+        parser.add_argument("--prompt", default="", help="추가 안내 문구(선택)")
+        parser.add_argument(
+            "--what", required=True, help="입력할 값의 정체와 형식. 예: 사내 포털 로그인 비밀번호 (아이디 user01)"
+        )
+        parser.add_argument("--why", required=True, help="값의 용도. 예: 포털에서 구성원 부서 조회")
+        parser.add_argument("--placeholder", default="", help="입력칸 예시 형식(선택)")
 
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
         from .config.settings import RuntimeSettings
-        from .slack.secure_input import post_request, valid_target
+        from .slack.secure_input import InputContext, post_request, valid_target
 
         if not RuntimeSettings().override(profile.settings_override).secure_input:
             raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
         if not valid_target(args.target):
             raise ConfigError("대상 이름은 영문·숫자·점·밑줄·하이픈 64자 이하")
+        if not args.what.strip() or not args.why.strip():
+            raise ConfigError("--what(입력할 값)과 --why(용도)는 비워 둘 수 없다")
         client = web_client(resolver_for(profile).bot_token())
         channel = args.channel
         if not channel:
@@ -237,7 +244,10 @@ class SecureInputCommand(ProfileAwareCommand):
             channel = str((opened.get("channel") or {}).get("id") or "")
         if not channel:
             raise AgentError("소유자 DM 방을 찾지 못했다")
-        ts = post_request(client, channel, args.thread, args.target, prompt=args.prompt)
+        ts = post_request(
+            client, channel, args.thread, args.target,
+            context=InputContext(args.what, args.why, args.placeholder, args.prompt),
+        )
         print(f"요청 게시 : channel={channel} ts={ts} target={args.target}", file=stdout)
         return 0
 
