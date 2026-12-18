@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
 
 from slack_cli_agent.guard.base import GuardContext
 from slack_cli_agent.guard.watch import (
@@ -14,7 +15,6 @@ from slack_cli_agent.guard.watch import (
     promise_without_watch_prompt,
 )
 from slack_cli_agent.prompt.sections import SILENT_MARK
-from tests.unit.test_pipeline import build_pipeline, fail_response, make_ctx, ok_response
 
 CASES = [
     ("배포 반영 대기 중입니다. 완료되면 이어서 재실행하고 보고할게요.", True),

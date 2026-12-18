@@ -7,8 +7,9 @@ it posts the same answer to the thread a second time.
 
 from __future__ import annotations
 
+from test_pipeline import FakeLateAddendum, build_pipeline, make_ctx, ok_response
+
 from slack_cli_agent.slack.late_addendum import ThreadConsumption
-from tests.unit.test_pipeline import FakeLateAddendum, build_pipeline, make_ctx, ok_response
 
 
 def test_queued_message_already_folded_into_earlier_reply_is_not_answered_again() -> None:

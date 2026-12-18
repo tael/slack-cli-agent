@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from git_support import git_admin_prefixes
 
 _REAL_HOME = Path.home()
 _ALLOWED_PREFIXES: list[str] = []
@@ -70,28 +71,6 @@ def pytest_configure(config: pytest.Config) -> None:
             f"엔진 의존성이 없는 인터프리터다 ({sys.executable}): {exc.name} 를 찾지 못했다. "
             "`uv run --no-sync python -m pytest` 로 돌린다"
         ) from exc
-
-
-def git_admin_prefixes(repo: Path) -> tuple[str, ...]:
-    """Paths holding the git administrative files of `repo`, when they sit outside it.
-
-    In a linked worktree `.git` is a file pointing at `<main>/.git/worktrees/<name>`, so a read of
-    HEAD lands outside the checkout and the audit hook below rejects it.
-    """
-    entry = repo / ".git"
-    if not entry.is_file():
-        return ()
-    try:
-        text = entry.read_text(encoding="utf-8")
-    except OSError:
-        return ()
-    pointer = next((line for line in text.splitlines() if line.startswith("gitdir:")), None)
-    if pointer is None:
-        return ()
-    admin = Path(pointer.removeprefix("gitdir:").strip())
-    if not admin.is_absolute():
-        admin = (repo / admin).resolve()
-    return (str(admin), str(admin.parents[1]))
 
 
 def _guard(event: str, args: tuple) -> None:

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from fake_exec import write_fake
 
 from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.config.profile import Profile
@@ -19,7 +20,6 @@ from slack_cli_agent.engine.runner import EngineRunner
 from slack_cli_agent.engine.stream_json import LIVE_PROCESSES, StreamJsonRun
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.engine.warm import WARM_TURNS
-from tests.fake_exec import write_fake
 
 FAKE_BODY = r'''
 import json, os, sys, time

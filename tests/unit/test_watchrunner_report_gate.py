@@ -14,6 +14,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import pytest
+from test_watchrunner import (
+    clocked_queue,
+    config,
+    fake_audit,
+    fake_channel_list,
+    fake_publish,
+    fake_reaction,
+    response,
+)
 
 from slack_cli_agent.guard.watch import WATCH_DONE_TAG, WATCH_SUPERSEDED_TAG
 from slack_cli_agent.observability.audit import WATCH_FINISHED_KIND, IncidentKind
@@ -24,15 +33,6 @@ from slack_cli_agent.reliability.watchrunner import (
     watch_check_prompt,
 )
 from slack_cli_agent.storage.database import Database
-from tests.unit.test_watchrunner import (
-    clocked_queue,
-    config,
-    fake_audit,
-    fake_channel_list,
-    fake_publish,
-    fake_reaction,
-    response,
-)
 
 
 @pytest.fixture
@@ -273,11 +273,12 @@ class Test_assembly:
         Mixing in the transcript would let third-party text change tool choice and the
         effort decision input too.
         """
+        from test_application import FakeSlackClient, _prompt_assembly_stub, write_profile
+
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.engine.runner import EngineRunner
         from slack_cli_agent.reliability.watchjobs import WatchJob
-        from tests.unit.test_application import FakeSlackClient, _prompt_assembly_stub, write_profile
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         app._composer = lambda: _prompt_assembly_stub()  # type: ignore[method-assign]
@@ -307,12 +308,13 @@ class Test_assembly:
         assert all("재무" not in p for p in received_prompt)
 
     def test_reported_verdict_turn_blocks_tools_and_sets_effort_by_condition(self, tmp_path, monkeypatch) -> None:
+        from test_application import FakeSlackClient, write_profile
+
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.engine.runner import EngineRunner
         from slack_cli_agent.engine.tool_selection import ToolAccess
         from slack_cli_agent.reliability.watchjobs import WatchJob
-        from tests.unit.test_application import FakeSlackClient, write_profile
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         effort_input: list[str] = []
@@ -334,8 +336,9 @@ class Test_assembly:
         assert effort_input == ["배포 확인"]
 
     def test_already_reported_verdict_is_connected_to_the_watch_checker(self, tmp_path) -> None:
+        from test_application import FakeSlackClient, write_profile
+
         from slack_cli_agent.core.application import Application
-        from tests.unit.test_application import FakeSlackClient, write_profile
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         checker = app.watch_checker()
@@ -343,9 +346,10 @@ class Test_assembly:
         assert checker._thread_activity is not None
 
     def test_survival_check_is_connected_to_the_watch_checker(self, tmp_path) -> None:
+        from test_application import FakeSlackClient, write_profile
+
         from slack_cli_agent.core.application import Application
         from slack_cli_agent.slack.origin_alive import SlackOriginAliveChecker
-        from tests.unit.test_application import FakeSlackClient, write_profile
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         assert isinstance(app.watch_checker()._origin_alive, SlackOriginAliveChecker)

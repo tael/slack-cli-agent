@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.conftest import git_admin_prefixes
+from git_support import git_admin_prefixes
 
 
 class TestGitAdminPrefixes:

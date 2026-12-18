@@ -5,6 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from test_watchrunner import (
+    clocked_queue,
+    config,
+    fake_audit,
+    fake_channel_list,
+    fake_publish,
+    pinned_judge,
+    response,
+)
 
 from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.core.context import WATCH_FOLLOWUP_KEY, RequestContext
@@ -18,15 +27,6 @@ from slack_cli_agent.reliability.watchrunner import (
     watch_check_prompt,
 )
 from slack_cli_agent.storage.database import Database
-from tests.unit.test_watchrunner import (
-    clocked_queue,
-    config,
-    fake_audit,
-    fake_channel_list,
-    fake_publish,
-    pinned_judge,
-    response,
-)
 
 
 class judge_with_path(pinned_judge):

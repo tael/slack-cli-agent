@@ -196,7 +196,7 @@ def test_result_is_final_only_for_a_successful_non_silent_answer() -> None:
 
 
 def test_stream_json_flags_follow_the_profile_option() -> None:
-    from tests.engine.test_engine_contract import _request
+    from engine_support import build_request as _request
 
     on = stream_engine(stream_json=True).output_format_args(_request())
     assert on == ["--output-format", "stream-json", "--verbose"]
@@ -207,7 +207,7 @@ def test_stream_json_flags_follow_the_profile_option() -> None:
 def test_an_interactive_turn_keeps_json_output_and_its_transport() -> None:
     import dataclasses
 
-    from tests.engine.test_engine_contract import _request
+    from engine_support import build_request as _request
 
     target = stream_engine(stream_json=True, dm_session="interactive")
     request = dataclasses.replace(_request(), interactive_session=True)

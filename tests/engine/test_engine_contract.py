@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from engine_support import build_request as _request
 
 from slack_cli_agent.auth.policy import DEFAULT_EFFORT, EFFORT_LEVELS
-from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.errors import ConfigError
-from slack_cli_agent.engine.base import Engine, EngineRequest, Usage
+from slack_cli_agent.engine.base import Engine, Usage
 from slack_cli_agent.engine.capability import ToolRestriction
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
@@ -171,23 +171,6 @@ ENGINE_FIXTURES: list[EngineFixture] = [
 
 def _fixture_params() -> list[Any]:
     return [pytest.param(fx, id=fx.id) for fx in ENGINE_FIXTURES]
-
-
-def _request(**overrides: Any) -> EngineRequest:
-    base: dict[str, Any] = {
-        "prompt": "안녕",
-        "system_prompt": "시스템 지침",
-        "session_id": "11111111-1111-1111-1111-111111111111",
-        "resume": False,
-        "model": "engine-model-x",
-        "effort": "medium",
-        "workdir": Path("/tmp/contract-work"),
-        "readable_dirs": (Path("/tmp/read-a"), Path("/tmp/read-b")),
-        "tools": ToolSelection.allow(["Read", "Grep"]),
-        "trust_level": TrustLevel.GENERAL,
-    }
-    base.update(overrides)
-    return EngineRequest(**base)
 
 
 def _joined(cmd: list[str]) -> str:

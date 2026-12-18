@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from test_application import FakeSlackClient
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.profile import Profile
@@ -17,7 +18,6 @@ from slack_cli_agent.plugin.base import BotPlugin
 from slack_cli_agent.plugin.loader import PluginLoader, PluginLoadError
 from slack_cli_agent.plugin.peer import PeerRecoverySection
 from slack_cli_agent.prompt.sections import CompositionContext
-from tests.unit.test_application import FakeSlackClient
 
 _PEER = {
     "name": "mametchi", "display_name": "마메치",
