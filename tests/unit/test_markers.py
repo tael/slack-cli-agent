@@ -7,11 +7,14 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 from slack_cli_agent.core.markers import (
     ASK_TAG,
     ELAPSED_LINE,
     ELAPSED_MODEL_LINE,
     NOWATCH_TAG,
+    search_tail_tag,
     take_ask_tag,
     take_nowatch_tag,
 )
@@ -138,3 +141,53 @@ class TestNowatchTag:
         text, had = take_nowatch_tag("")
         assert had is False
         assert text == ""
+
+
+def test_search_tail_tag_scans_fence_state_once(monkeypatch):
+    from slack_cli_agent.core import markers
+    from slack_cli_agent.guard.watch import WATCH_RE
+
+    text = "```\n" + "line\n" * 5000 + "[[WATCH: x]]\n" * 150 + "[[A]]"
+    calls = 0
+    real = markers._toggles_fence
+
+    def counting(line):
+        nonlocal calls
+        calls += 1
+        return real(line)
+
+    monkeypatch.setattr(markers, "_toggles_fence", counting)
+    assert search_tail_tag(WATCH_RE, text) is None
+    assert calls <= 2 * text.count("\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a\n```\n[[WATCH: x]]\n```\nb\n[[WATCH: y]]",
+        "a\n```\n[[WATCH: x]]\n[[WATCH: y]]",
+        "```x```\n[[WATCH: y]]",
+        "a\n> [[WATCH: x]]\n[[WATCH: y]]",
+        "``` [[WATCH: y]]",
+    ],
+)
+def test_search_tail_tag_fence_state_matches_prefix_rescan(text):
+    from slack_cli_agent.core import markers
+    from slack_cli_agent.guard.watch import WATCH_RE
+
+    m = search_tail_tag(WATCH_RE, text)
+    expected = None
+    pos = 0
+    while pos <= len(text):
+        cand = WATCH_RE.search(text, pos)
+        if cand is None:
+            break
+        tag_start = text.index("[[", cand.start())
+        prefix = text[:tag_start]
+        in_fence = sum(markers._toggles_fence(ln.strip()) for ln in prefix.split("\n")) % 2 == 1
+        line_prefix = prefix[prefix.rfind("\n") + 1 :]
+        if not (line_prefix.lstrip().startswith(">") or in_fence):
+            expected = cand
+            break
+        pos = tag_start + 1
+    assert (m.span() if m else None) == (expected.span() if expected else None)

@@ -300,23 +300,45 @@ def _toggles_fence(stripped_line: str) -> bool:
     return stripped_line.startswith("```") and not (len(stripped_line) > 6 and stripped_line.endswith("```"))
 
 
-def _inside_open_fence(prefix: str) -> bool:
-    """True when `prefix` leaves a ``` fence open, i.e. what follows is code."""
-    return sum(1 for ln in prefix.split("\n") if _toggles_fence(ln.strip())) % 2 == 1
-
-
 _BULLET_ONLY_PREFIX_RE = re.compile(r"[ \t]*[*+\-][ \t]+\Z")
 
 
-def is_example_tag(text: str, tag_start: int, *, code_examples: bool = True) -> bool:
+class _FenceScan:
+    """Fence state at ever-later offsets of one text, counting each line once."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._line_start = 0
+        self._open = False
+
+    def open_at(self, offset: int) -> bool:
+        """Same answer as a rescan of `text[:offset]` for non-decreasing `offset`."""
+        text = self._text
+        while True:
+            end = text.find("\n", self._line_start, offset)
+            if end < 0:
+                break
+            if _toggles_fence(text[self._line_start : end].strip()):
+                self._open = not self._open
+            self._line_start = end + 1
+        partial = _toggles_fence(text[self._line_start : offset].strip())
+        return self._open != partial
+
+
+def is_example_tag(
+    text: str, tag_start: int, *, code_examples: bool = True, fence: _FenceScan | None = None
+) -> bool:
     """True when the tag at `tag_start` is shown as content: in a quoted line, and with
-    `code_examples` also alone in a list bullet or inside a code fence the reply never closed."""
+    `code_examples` also alone in a list bullet or inside a code fence the reply never closed.
+    A caller testing many tags of one text passes a shared `fence` to avoid rescanning."""
     prefix = text[text.rfind("\n", 0, tag_start) + 1 : tag_start]
     if prefix.lstrip().startswith(">"):
         return True
     if not code_examples:
         return False
-    return bool(_BULLET_ONLY_PREFIX_RE.match(prefix)) or _inside_open_fence(text[:tag_start])
+    if _BULLET_ONLY_PREFIX_RE.match(prefix):
+        return True
+    return (fence or _FenceScan(text)).open_at(tag_start)
 
 
 TAIL_SEARCH_WINDOW = 2000
@@ -340,12 +362,13 @@ def search_tail_tag(
     if not text.rstrip().rstrip("*").rstrip().endswith("]]"):
         return None
     pos = tail_search_start(text)
+    fence = _FenceScan(text)
     while pos <= len(text):
         m = pattern.search(text, pos)
         if m is None:
             return None
         tag_start = text.index("[[", m.start())
-        if not is_example_tag(text, tag_start, code_examples=code_examples):
+        if not is_example_tag(text, tag_start, code_examples=code_examples, fence=fence):
             return m
         pos = tag_start + 1
     return None
