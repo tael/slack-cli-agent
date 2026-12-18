@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import cast
 
 import pytest
 from identity_support import UserIdIdentity
@@ -27,7 +28,7 @@ def _listener(configs):
     obj = EventListener.__new__(EventListener)
     obj._owner_user_id = OWNER
     obj._identity = UserIdIdentity("UBOT")
-    obj._channels = _Channels(configs)  # type: ignore[assignment]
+    obj._channels = cast(ChannelRegistry, _Channels(configs))
     obj._observe_log = ObserveLog()
     return obj
 
