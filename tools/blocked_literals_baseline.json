@@ -8,7 +8,6 @@
   "tests/unit/test_blocked_selfheal.py|token": 2,
   "tests/unit/test_bot_interaction.py|slack_id": 4,
   "tests/unit/test_bundled_plugins.py|home_path": 1,
-  "tests/unit/test_commit_bypass_guard.py|home_path": 3,
   "tests/unit/test_engine.py|token": 1,
   "tests/unit/test_engine_environment.py|home_path": 1,
   "tests/unit/test_failure_notice.py|home_path": 1,

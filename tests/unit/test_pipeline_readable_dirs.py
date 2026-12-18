@@ -64,7 +64,7 @@ def test_additional_read_path_rejects_relative_path(tmp_path) -> None:
     import pytest
     from test_application import write_profile
 
-    from slack_cli_agent.config.profile import ConfigError
+    from slack_cli_agent.core.errors import ConfigError
 
     with pytest.raises(ConfigError):
         write_profile(tmp_path, extra_readable_dirs=["relative/dir"])

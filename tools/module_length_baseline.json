@@ -13,7 +13,7 @@
   "tests/unit/test_engine.py": 3498,
   "tests/unit/test_finish_review.py": 1182,
   "tests/unit/test_ingress.py": 1329,
-  "tests/unit/test_pipeline.py": 3490,
+  "tests/unit/test_pipeline.py": 3443,
   "tests/unit/test_preflight.py": 1354,
   "tests/unit/test_reliability.py": 1237,
   "tests/unit/test_slack.py": 1887,

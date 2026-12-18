@@ -4,7 +4,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from test_pipeline import FakeTranscriptBuilder, build_pipeline, make_ctx, ok_response
+from pipeline_fakes import FakeTranscriptBuilder
+from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.session.manager import SessionDecision
 

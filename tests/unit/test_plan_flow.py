@@ -16,8 +16,8 @@ import pytest
 from slack_cli_agent.auth.principal import Principal, TrustLevel, TurnTier
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.markers import strip_control_tags, strip_plan_blocks
-from slack_cli_agent.engine.claude import guard_hook_settings
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_start as ps

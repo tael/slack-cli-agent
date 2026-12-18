@@ -6,6 +6,7 @@ No network is used; call and transcript are both faked.
 
 from __future__ import annotations
 
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -259,7 +260,7 @@ class TestPrivateChannelUserSessionBoundary:
             sent.append(dict(req.header_items()))
             return io.BytesIO(_json.dumps({"ok": True}).encode())
 
-        monkeypatch.setattr(slack_readonly.urllib.request, "urlopen", _urlopen)
+        monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
         call = slack_readonly._default_caller(user_token="xoxc-1", user_cookie="xoxd-2")
         call("conversations.info", {"channel": "G1"}, "xoxc-1")
         call("conversations.info", {"channel": "G1"}, "xoxb-1")

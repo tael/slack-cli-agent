@@ -13,9 +13,9 @@ from slack_cli_agent.engine import claude as claude_module
 from slack_cli_agent.engine.claude import (
     NO_ATTRIBUTION_SETTINGS,
     ClaudeEngine,
-    guard_hook_settings,
 )
 from slack_cli_agent.engine.claude_settings import merge_settings
+from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 
 
 @pytest.fixture(autouse=True)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 
 from slack_cli_agent.reliability.bootrecord import (
@@ -232,7 +233,8 @@ def test_supervise_command_is_registered_and_runs_once_with_once(tmp_path: Path)
     import io
     import json
 
-    from slack_cli_agent.cli import SlackCliAgent, SuperviseCommand
+    from slack_cli_agent.cli import SlackCliAgent
+    from slack_cli_agent.supervise_cli import SuperviseCommand
 
     (tmp_path / "t.json").write_text(
         json.dumps(
@@ -306,7 +308,7 @@ def test_kickstart_uses_launchctl_on_macos(monkeypatch) -> None:
         seen.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(supervise_cli.sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(subprocess, "run", record)
     assert supervise_cli._kickstart("local.t.worker") is True
     assert seen[0][:2] == ["launchctl", "kickstart"]
@@ -324,7 +326,7 @@ def test_kickstart_uses_systemctl_off_macos(monkeypatch) -> None:
         seen.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    monkeypatch.setattr(supervise_cli.sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(subprocess, "run", record)
     assert supervise_cli._kickstart("local.t.worker") is True
     assert seen[0] == ["systemctl", "restart", "local.t.worker.service"]
@@ -338,7 +340,7 @@ def test_kickstart_reports_failure_when_the_service_manager_is_absent(monkeypatc
     def absence(*args: object, **kwargs: object) -> object:
         raise FileNotFoundError("systemctl")
 
-    monkeypatch.setattr(supervise_cli.sys, "platform", "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(subprocess, "run", absence)
     assert supervise_cli._kickstart("local.t.worker") is False
 

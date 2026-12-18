@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pipeline_fakes import FakeEngineRunner, FakeReactions, FakeTranscriptBuilder
 from pipeline_kwargs import route_pipeline_kwargs
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -69,29 +70,6 @@ class FakeAccessPolicy:
 
     def may_disclose_mechanism(self, principal: Principal) -> bool:
         return self.is_full_authority(principal) or principal.channel in self.disclose_channels
-
-
-class FakeTranscriptBuilder:
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def thread_transcript(
-        self, channel, thread_ts, before_ts, scope="thread", after_ts=None, exclude_self=False
-    ) -> str:
-        self.calls.append(
-            {"channel": channel, "thread_ts": thread_ts, "before_ts": before_ts,
-             "scope": scope, "after_ts": after_ts, "exclude_self": exclude_self}
-        )
-        return ""
-
-    def with_history(self, transcript: str, current: Any) -> str:
-        self.current = current
-        # Mirrors the real builder: the head is put on here, so a pipeline that
-        # hands over a bare body fails instead of passing silently.
-        tagged = f"[00:00:00 {current.user}]\n{current.body}"
-        if not transcript:
-            return tagged
-        return f"{transcript}\n\n{tagged}"
 
 
 class FakeComposer:
@@ -189,19 +167,6 @@ class FakeEngine(Engine):
         return None
 
 
-class FakeEngineRunner:
-
-    def __init__(self, responses: list[EngineResponse]) -> None:
-        self._responses = list(responses)
-        self.calls: list[EngineRequest] = []
-
-    def run(self, engine: Engine, request: EngineRequest) -> EngineResponse:
-        self.calls.append(request)
-        if not self._responses:
-            raise AssertionError("FakeEngineRunner 에 남은 캔 응답이 없다")
-        return self._responses.pop(0)
-
-
 class FakePublisher:
     def __init__(
         self,
@@ -267,26 +232,6 @@ class FakeAuditLog:
     def record(self, kind: str, **fields: Any) -> None:
         json.dumps(fields, ensure_ascii=False)
         self.incidents.append({"kind": str(kind), **fields})
-
-
-class FakeReactions:
-    def __init__(self) -> None:
-        self.events: list[tuple[str, str, str]] = []
-
-    def mark_processing(self, channel: str, ts: str) -> None:
-        self.events.append(("processing", channel, ts))
-
-    def mark_done(self, channel: str, ts: str) -> None:
-        self.events.append(("done", channel, ts))
-
-    def mark_failed(self, channel: str, ts: str) -> None:
-        self.events.append(("failed", channel, ts))
-
-    def mark_silent(self, channel: str, ts: str) -> None:
-        self.events.append(("silent", channel, ts))
-
-    def mark_watch(self, channel: str, ts: str) -> None:
-        self.events.append(("watch", channel, ts))
 
 
 class FakeAwaiting:
@@ -1241,8 +1186,12 @@ class TestGuardIncidentRecord:
             "changed": True, "fixes": [{"before": "맞닿은", "after": "연결된"}]}}), encoding="utf-8")
         calls: list[str] = []
         settings = RuntimeSettings().override({"figurative_check": True})
-        guard = FigurativeGuard(settings, is_chat=lambda _c: False,
-                                corrector=lambda text, *, work: calls.append(text) or {"changed": False})
+
+        def corrector(text: str, *, work: Any) -> dict[str, Any]:
+            calls.append(text)
+            return {"changed": False}
+
+        guard = FigurativeGuard(settings, is_chat=lambda _c: False, corrector=corrector)
         pipeline, deps = build_pipeline(
             responses=[ok_response(body)], guards=[guard], tmp_path=tmp_path,
             figurative_env=lambda config: {OUT_ENV: str(out)},
@@ -1261,8 +1210,12 @@ class TestGuardIncidentRecord:
         body = "이번 배치는 정산 파이프라인과 맞닿은 지점에서 실패했습니다. " * 3
         settings = RuntimeSettings().override({"figurative_check": True})
         calls: list[str] = []
-        guard = FigurativeGuard(settings, is_chat=lambda _c: False,
-                                corrector=lambda text, *, work: calls.append(text) or {"changed": False})
+
+        def corrector(text: str, *, work: Any) -> dict[str, Any]:
+            calls.append(text)
+            return {"changed": False}
+
+        guard = FigurativeGuard(settings, is_chat=lambda _c: False, corrector=corrector)
         pipeline, deps = build_pipeline(
             responses=[ok_response(body)], post_corrector=guard, tmp_path=tmp_path,
             publisher=FakePublisher(message_ts=("1.1", "1.2")),

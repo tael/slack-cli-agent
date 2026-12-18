@@ -144,7 +144,8 @@ def test_supervise_passes_check_command_to_the_supervisor(tmp_path: Path) -> Non
     import io
     import json
 
-    from slack_cli_agent.cli import SlackCliAgent, SuperviseCommand
+    from slack_cli_agent.cli import SlackCliAgent
+    from slack_cli_agent.supervise_cli import SuperviseCommand
 
     (tmp_path / "t.json").write_text(json.dumps({
         "name": "t", "state_dir": str(tmp_path / "s"), "owner_user_id": "U1",

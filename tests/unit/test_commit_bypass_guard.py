@@ -8,6 +8,7 @@ from typing import Any
 
 from hook_support import run_hook
 
+from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import commit_bypass_guard as guard
 
 
@@ -84,18 +85,18 @@ class TestHooksBypass:
 
 class TestMarkerWrite:
     def test_detects_shell_and_tool_writes(self) -> None:
-        call = guard.hookkit.Call(_bash("printf '%s\\n' 1 > /home/.shinji/apply-request"))
+        call = hookkit.Call(_bash("printf '%s\\n' 1 > /home/user/.shinji/apply-request"))
         assert guard.marker_write(call) is True
-        tee = guard.hookkit.Call(_bash("echo x | tee /home/.shinji/apply-request"))
+        tee = hookkit.Call(_bash("echo x | tee /home/user/.shinji/apply-request"))
         assert guard.marker_write(tee) is True
-        write = guard.hookkit.Call(
-            {"tool_name": "Write", "tool_input": {"file_path": "/home/.shinji/apply-request"}}
+        write = hookkit.Call(
+            {"tool_name": "Write", "tool_input": {"file_path": "/home/user/.shinji/apply-request"}}
         )
         assert guard.marker_write(write) is True
 
     def test_reading_the_marker_is_not_a_write(self) -> None:
-        assert guard.marker_write(guard.hookkit.Call(_bash("cat ~/.shinji/apply-request"))) is False
-        assert guard.marker_write(guard.hookkit.Call(_bash("ls -l ~/.shinji/"))) is False
+        assert guard.marker_write(hookkit.Call(_bash("cat ~/.shinji/apply-request"))) is False
+        assert guard.marker_write(hookkit.Call(_bash("ls -l ~/.shinji/"))) is False
 
 
 class TestDirtyApply:

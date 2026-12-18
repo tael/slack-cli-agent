@@ -8,7 +8,7 @@ import pytest
 
 from slack_cli_agent.core.markers import RECIPIENT_TAG as CORE_RECIPIENT_TAG
 from slack_cli_agent.core.markers import strip_control_tags, take_recipient_tag
-from slack_cli_agent.guard import figurative, mentions
+from slack_cli_agent.guard import figurative
 from slack_cli_agent.guard.finish_checks import handed_off
 from slack_cli_agent.guard.watch import WATCH_RE
 
@@ -77,7 +77,7 @@ def test_watch_mid_text_still_does_not_match() -> None:
     assert WATCH_RE.search("[[WATCH: x]]\n\n뒤에 본문이 더 있다") is None
 
 
-@pytest.mark.parametrize("pattern", [CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+@pytest.mark.parametrize("pattern", [CORE_RECIPIENT_TAG])
 @pytest.mark.parametrize("gap", GAPS)
 def test_recipient_then_other_tag_after_blank_lines(pattern, gap: str) -> None:
     m = pattern.search(f"{BODY}\n[[RECIPIENT:ASKER]]{gap}[[NOWATCH]]")
@@ -104,7 +104,7 @@ def test_unregistered_watch_is_not_published_as_text() -> None:
     assert dropped
 
 
-@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG])
 def test_long_star_runs_do_not_blow_up(pattern) -> None:
     started = time.perf_counter()
     pattern.search("*" * 40000 + "[[RECIPIENT:ASKER" + "*" * 40000)
@@ -139,7 +139,7 @@ STALLING_INPUTS = [
 ]
 
 
-@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG])
 @pytest.mark.parametrize("text", STALLING_INPUTS)
 def test_padded_tag_lines_finish_within_budget(pattern, text: str) -> None:
     started = time.perf_counter()
@@ -147,7 +147,7 @@ def test_padded_tag_lines_finish_within_budget(pattern, text: str) -> None:
     assert time.perf_counter() - started < 0.05
 
 
-@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG, mentions.RECIPIENT_TAG])
+@pytest.mark.parametrize("pattern", [WATCH_RE, CORE_RECIPIENT_TAG])
 def test_padded_trailing_tags_still_match(pattern) -> None:
     tag = "[[WATCH: x]]" if pattern is WATCH_RE else "[[RECIPIENT:OWNER]]"
     m = pattern.search(f"본문\n{tag}  \n  [[NOWATCH]]  \n\n  [[A]]  \n")

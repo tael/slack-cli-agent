@@ -160,7 +160,7 @@ class TestProfileKey:
     def test_rejects_when_ledger_only_and_no_delegator(self) -> None:
         import pytest
 
-        from slack_cli_agent.config.profile import ConfigError
+        from slack_cli_agent.core.errors import ConfigError
 
         data = {k: v for k, v in PROFILE.items() if k != "delegation_by"}
         with pytest.raises(ConfigError):

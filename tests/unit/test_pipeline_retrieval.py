@@ -17,7 +17,7 @@ from slack_cli_agent.core import pipeline as pipeline_module
 from slack_cli_agent.core.application import Application
 from slack_cli_agent.guard.plan_start import strip_request_header
 from slack_cli_agent.prompt.request_header import render_request_header
-from slack_cli_agent.prompt.retrieval import HEADER_TEXT, RetrievalConfig, RetrievalRoot
+from slack_cli_agent.prompt.retrieval import HEADER_TEXT, RetrievalConfig, RetrievalRoot, retrieve
 from slack_cli_agent.prompt.sections import CompositionContext
 
 NOTE = "Topics/지식/정산.md"
@@ -63,7 +63,7 @@ class _Spy:
         self.queries.append(query)
         return self.real(query, *args, **kwargs)
 
-    real = staticmethod(pipeline_module.retrieve)
+    real = staticmethod(retrieve)
 
 
 @pytest.fixture

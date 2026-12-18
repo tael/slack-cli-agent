@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 from test_pipeline import build_pipeline, make_ctx, ok_response
 from test_watchrunner import (
-    WATCH_DONE_TAG,
     checker,
     clocked_queue,
     fake_channel_config,
@@ -19,6 +18,7 @@ from test_watchrunner import (
 )
 
 from slack_cli_agent.config.channel import ChannelConfig
+from slack_cli_agent.guard.watch import WATCH_DONE_TAG
 
 
 def test_default_channel_answers_top_level_message_in_thread():

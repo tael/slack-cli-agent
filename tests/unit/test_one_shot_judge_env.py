@@ -59,6 +59,6 @@ def test_plan_start_call(monkeypatch: pytest.MonkeyPatch) -> None:
         def communicate(self, input: str | None = None, timeout: float | None = None) -> tuple[str, str]:  # noqa: A002
             return "{}", ""
 
-    monkeypatch.setattr(plan_start.subprocess, "Popen", _Popen)
+    monkeypatch.setattr(subprocess, "Popen", _Popen)
     plan_start._call_claude("p", "haiku", 5, {})
     _assert_env(seen.get("env"))

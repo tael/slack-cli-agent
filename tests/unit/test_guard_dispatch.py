@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from slack_cli_agent.engine.claude import guard_hook_settings
+from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import dispatch
 from slack_cli_agent.guard.pretool import plan_gate as pg

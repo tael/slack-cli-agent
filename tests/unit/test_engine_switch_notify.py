@@ -5,23 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from engine_support import named
 from test_engine import (
     SETTINGS,
-    EngineRunner,
     FakeCompleted,
     RecordingEngine,
     codex_profile,
-    named,
     pass_policy,
     request,
 )
 
 from slack_cli_agent.engine.base import EngineResponse
-from slack_cli_agent.engine.runner import (
-    FallbackEngine,
-    recovery_dm_body,
-    switch_dm_body,
-)
+from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
+from slack_cli_agent.engine.switch_notice import recovery_dm_body, switch_dm_body
 from slack_cli_agent.engine.switcher import EngineSwitcher
 from slack_cli_agent.session.manager import AUTH_FAILURE_REASON, USAGE_LIMIT_REASON
 

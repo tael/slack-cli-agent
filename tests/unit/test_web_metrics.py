@@ -13,12 +13,12 @@ import pytest
 
 from slack_cli_agent.config.channel import ChannelRegistry
 from slack_cli_agent.config.profile import Profile
-from slack_cli_agent.engine.base import TRUNCATED_RAW_KEY, USAGE_FIELDS
+from slack_cli_agent.engine.base import CONTEXT_RESET_RAW_KEY, TRUNCATED_RAW_KEY, USAGE_FIELDS
 from slack_cli_agent.jobs.ports import JobStatus
 from slack_cli_agent.observability.audit import REQUEST_KIND, IncidentKind
 from slack_cli_agent.storage.database import Database
 from slack_cli_agent.web import metrics as metrics_module
-from slack_cli_agent.web.metrics import CONTEXT_RESET_RAW_KEY, MetricsCollector
+from slack_cli_agent.web.metrics import MetricsCollector
 
 # bots is not here: /api/bots serves the roster, and metrics cover one bot only.
 TOP_LEVEL_KEYS = {

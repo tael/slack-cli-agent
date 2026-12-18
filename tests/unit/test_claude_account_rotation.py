@@ -6,12 +6,12 @@ import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
+from engine_support import named
 from test_engine import (
     SETTINGS,
     FakeCompleted,
     RecordingEngine,
     codex_profile,
-    named,
     pass_policy,
     profile_with,
 )

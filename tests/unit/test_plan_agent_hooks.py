@@ -13,8 +13,7 @@ from typing import Any
 import pytest
 from test_plan_agent import PLAN
 
-from slack_cli_agent.engine.claude import guard_hook_settings
-from slack_cli_agent.engine.guard_hooks import plan_agent_hook_settings
+from slack_cli_agent.engine.guard_hooks import guard_hook_settings, plan_agent_hook_settings
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_start as ps

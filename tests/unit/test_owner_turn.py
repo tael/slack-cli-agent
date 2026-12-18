@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from slack_cli_agent.core import owner_turn
@@ -20,14 +22,14 @@ def _chain(*commands: str):
 
 
 def test_engine_ancestor_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(owner_turn.os, "getppid", lambda: 100)
+    monkeypatch.setattr(os, "getppid", lambda: 100)
     chain = _chain("bash /tmp/x.sh", "zsh -c run", "claude --print", "launchd")
     assert owner_turn.engine_ancestor(chain)
     assert owner_turn.engine_ancestor(_chain("sh", "node /opt/bin/claude --x", "login"))
 
 
 def test_no_engine_ancestor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(owner_turn.os, "getppid", lambda: 100)
+    monkeypatch.setattr(os, "getppid", lambda: 100)
     assert not owner_turn.engine_ancestor(_chain("zsh", "Terminal", "launchd"))
     assert not owner_turn.engine_ancestor(_chain("zsh", "vim claude-notes.md"))
     assert not owner_turn.engine_ancestor(lambda pid: None)

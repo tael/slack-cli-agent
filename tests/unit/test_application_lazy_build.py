@@ -12,9 +12,11 @@ from test_application import FakeSlackClient, write_profile
 
 from slack_cli_agent.core import application as application_module
 from slack_cli_agent.core.application import Application
+from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.wiring import engine_policy as engine_policy_wiring
 from slack_cli_agent.core.wiring import review as review_wiring
 from slack_cli_agent.core.wiring import watch as watch_wiring
+from slack_cli_agent.engine.invokers import DirectInvoker
 
 THREADS = 8
 BARRIER_TIMEOUT_SEC = 10.0
@@ -85,7 +87,7 @@ def test_concurrent_first_calls_create_only_one(
 def test_engine_and_caller_are_made_as_a_pair(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[Any] = []
     monkeypatch.setattr(
-        engine_policy_wiring, "DirectInvoker", _slow_counting(engine_policy_wiring.DirectInvoker, built),
+        engine_policy_wiring, "DirectInvoker", _slow_counting(DirectInvoker, built),
     )
     results = _call_together(lambda: (app.engine, app.engine_invoker))
     assert len(built) == 1
@@ -95,7 +97,7 @@ def test_engine_and_caller_are_made_as_a_pair(app: Application, monkeypatch: pyt
 def test_pipeline_is_assembled_only_once(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[Any] = []
     monkeypatch.setattr(
-        application_module, "RequestPipeline", _slow_counting(application_module.RequestPipeline, built),
+        application_module, "RequestPipeline", _slow_counting(RequestPipeline, built),
     )
     results = _call_together(app.pipeline)
     assert len(built) == 1

@@ -24,7 +24,7 @@ FRESH_TS = f"{NOW - 3600:.6f}"
 class FakeApi:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.history = [
+        self.history: list[dict[str, Any]] = [
             {"ts": OLD_TS, "user": "U1", "text": "계정 신청 어디서 해요?", "reply_count": 2},
             {"ts": FRESH_TS, "user": "U1", "text": "방금 질문", "reply_count": 1},
             {"ts": f"{NOW - 2 * 86400:.6f}", "user": "U2", "text": "답 없는 질문"},

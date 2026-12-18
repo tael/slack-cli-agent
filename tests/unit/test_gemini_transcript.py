@@ -76,12 +76,12 @@ class TestReadsGeminiTranscript:
 
     def test_reads_down_to_sub_second_digits(self) -> None:
         """Truncating to seconds makes the span sum exceed the total span, pushing a share past 100 percent."""
-        from slack_cli_agent.engine.transcript import _gemini_step_ts
+        from slack_cli_agent.engine.gemini_proto import _gemini_step_ts
 
         assert _gemini_step_ts(metadata_with_precise_ts(1789754523, 140929000)) == 1789754523.140929
 
     def test_writes_only_seconds_if_there_are_no_nanoseconds(self) -> None:
-        from slack_cli_agent.engine.transcript import _gemini_step_ts
+        from slack_cli_agent.engine.gemini_proto import _gemini_step_ts
 
         assert _gemini_step_ts(metadata_with_ts(1789754523)) == 1789754523.0
 

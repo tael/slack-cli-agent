@@ -1221,8 +1221,8 @@ class TestChannelSettingsReadableCheck:
 class TestStartupCapturesDenyBaseline:
     def test_clearing_deny_after_the_review_blocks_that_level(self, tmp_path: Path) -> None:
         from slack_cli_agent.auth.principal import TrustLevel
+        from slack_cli_agent.core.errors import ConfigError
         from slack_cli_agent.engine.claude_settings import (
-            ConfigError,
             load_merged_settings,
             reset_settings_ledger,
         )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
 from typing import Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -159,6 +160,7 @@ def test_a_save_failure_returns_an_error_and_does_not_log_the_value(caplog) -> N
     service = si.SecureInput(client, OWNER, save=boom, now=lambda: 1000.0)
     with caplog.at_level(logging.DEBUG):
         answer = service.handle(submit())
+    assert answer is not None
     assert answer["response_action"] == "errors"
     assert SECRET not in caplog.text
 
@@ -364,12 +366,16 @@ def test_a_refused_click_does_not_delete(monkeypatch, tmp_path) -> None:
 
 
 def test_delete_from_keychain_calls_security_without_touching_the_real_keychain(monkeypatch) -> None:
-    calls = []
+    calls: list[Any] = []
 
     class Done:
         returncode = 0
 
-    monkeypatch.setattr(si.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done())
+    def fake_run(cmd: Any, **kw: Any) -> Done:
+        calls.append(cmd)
+        return Done()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
     si.delete_from_keychain("login", "bot", "a@b.c")
     assert calls == [[
         "/usr/bin/security", "delete-generic-password", "-s", "bot/login", "-a", "a@b.c",

@@ -72,7 +72,8 @@ def make_publisher(client: FakeClient, audits: list[dict]) -> MessagePublisher:
 
 @pytest.mark.parametrize("rich", [True, False], ids=["rich", "plain"])
 def test_post_strips_file_permalink(rich: bool) -> None:
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     make_publisher(client, audits).post("C1", "1.0", f"[report.pdf]({FILE_URL}) 를 올렸다", rich)
     sent = client.sent_text()
     assert "/files/" not in sent
@@ -82,14 +83,16 @@ def test_post_strips_file_permalink(rich: bool) -> None:
 
 @pytest.mark.parametrize("rich", [True, False], ids=["rich", "plain"])
 def test_update_strips_file_permalink(rich: bool) -> None:
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     make_publisher(client, audits).update("C1", "1.0", f"교정본 <{FILE_URL}|report.pdf>", rich)
     assert "/files/" not in client.sent_text()
     assert [a["kind"] for a in audits] == [IncidentKind.FILE_PERMALINK_STRIPPED.value]
 
 
 def test_post_without_file_link_records_nothing() -> None:
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     make_publisher(client, audits).post("C1", "1.0", f"원문 {MSG_URL}", True)
     assert MSG_URL in client.sent_text()
     assert audits == []
@@ -99,7 +102,8 @@ def test_post_without_file_link_records_nothing() -> None:
 def test_redaction_runs_before_file_link_strip(method: str) -> None:
     """Secret masking runs first, then file-link removal; the two audits stay in that order."""
     token = "-".join(["xoxb", "1234567890", "0987654321", "AbCdEfGhIjKlMnOpQrStUvWx"])
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     getattr(make_publisher(client, audits), method)("C1", "1.0", f"값 {token} 파일 <{FILE_URL}|a.pdf>", False)
     sent = client.sent_text()
     assert token not in sent
@@ -113,7 +117,8 @@ def test_redaction_runs_before_file_link_strip(method: str) -> None:
 @pytest.mark.parametrize("rich", [True, False], ids=["rich", "plain"])
 def test_link_only_body_keeps_link_instead_of_posting_nothing(rich: bool) -> None:
     """Stripping a link-only answer would leave an empty body and post nothing; the link is kept then."""
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     ts = make_publisher(client, audits).post("C1", "1.0", f"<{FILE_URL}>", rich)
     assert ts
     assert "/files/" in client.sent_text()
@@ -121,7 +126,8 @@ def test_link_only_body_keeps_link_instead_of_posting_nothing(rich: bool) -> Non
 
 
 def test_link_only_correction_keeps_link() -> None:
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     make_publisher(client, audits).update("C1", "1.0", FILE_URL, False)
     assert "/files/" in client.sent_text()
     assert audits == []
@@ -132,7 +138,8 @@ def test_link_only_body_with_model_footer_keeps_link() -> None:
 
     A body left with only the footer counts as empty too.
     """
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     publisher = make_publisher(client, audits)
     body = publisher.apply_elapsed_model_line(f"<{FILE_URL}>", "gpt-5", True)
     assert publisher.post("C1", "1.0", body, True)
@@ -141,7 +148,8 @@ def test_link_only_body_with_model_footer_keeps_link() -> None:
 
 
 def test_link_with_text_and_model_footer_still_strips() -> None:
-    client, audits = FakeClient(), []
+    client = FakeClient()
+    audits: list[dict] = []
     publisher = make_publisher(client, audits)
     body = publisher.apply_elapsed_model_line(f"보고서 : <{FILE_URL}|report.pdf>", "gpt-5", True)
     publisher.post("C1", "1.0", body, True)

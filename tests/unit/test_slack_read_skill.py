@@ -28,6 +28,7 @@ def _run(state_dir: Path | None, *args: str) -> subprocess.CompletedProcess[str]
 
 def _load():
     spec = importlib.util.spec_from_file_location("slackread_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

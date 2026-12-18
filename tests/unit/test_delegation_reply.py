@@ -13,7 +13,8 @@ import pytest
 from slack_cli_agent.auth.delegation import TTL_SEC, DelegationLedger, DelegationRecorder
 from slack_cli_agent.auth.policy import AccessPolicy
 from slack_cli_agent.config.channel import ChannelRegistry
-from slack_cli_agent.config.profile import ConfigError, Profile
+from slack_cli_agent.config.profile import Profile
+from slack_cli_agent.core.errors import ConfigError
 
 ME = "U_MAME"
 PEER = "U_GUCHI"

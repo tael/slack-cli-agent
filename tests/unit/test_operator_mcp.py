@@ -18,10 +18,10 @@ from slack_cli_agent.config.operator_mcp import (
     operator_mcp_servers,
     owner_mcp_tool_patterns,
 )
-from slack_cli_agent.engine.base import ToolSelection
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.gemini import GeminiEngine
+from slack_cli_agent.engine.tool_selection import ToolSelection
 
 CLAUDE = {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"}
 CODEX = {"type": "codex", "binary": "codex", "model": "gpt-5.6-sol"}

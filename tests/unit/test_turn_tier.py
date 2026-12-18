@@ -257,7 +257,8 @@ class TestFallbackEngine:
     _ACTING = ToolSelection.allow(["Read", "Bash"])
 
     def _fallback(self, tmp_path):
-        from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, pass_policy
+        from engine_support import named
+        from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, pass_policy
 
         from slack_cli_agent.engine.runner import EngineRunner, FallbackEngine
         from slack_cli_agent.engine.switcher import EngineSwitcher

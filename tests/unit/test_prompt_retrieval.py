@@ -4,6 +4,7 @@ import os
 import threading
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -168,7 +169,11 @@ def test_unchanged_file_is_not_reread(world, monkeypatch: pytest.MonkeyPatch) ->
     retrieve("본문단어", config, index_cache=cache)
     calls: list[Path] = []
     real = Path.read_text
-    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: calls.append(self) or real(self, *a, **k))
+    def counting_read_text(self: Path, *a: Any, **k: Any) -> str:
+        calls.append(self)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
     retrieve("본문단어", config, index_cache=cache)
     assert calls == []
 
@@ -270,7 +275,7 @@ def test_within_ttl_the_vault_is_not_walked_again(ttl_world, monkeypatch: pytest
     def no_walk(*args, **kwargs):
         raise AssertionError("TTL 안에서는 디렉터리를 훑지 않는다")
 
-    monkeypatch.setattr(retrieval.os, "walk", no_walk)
+    monkeypatch.setattr(os, "walk", no_walk)
     clock.now += 29
     assert retrieve("본문단어", config, index_cache=cache)
 
@@ -294,7 +299,11 @@ def test_a_refresh_is_not_started_twice_while_one_runs(ttl_world, monkeypatch: p
     retrieve("본문단어", config, index_cache=cache)
     runs: list[int] = []
     real = retrieval._refresh
-    monkeypatch.setattr(retrieval, "_refresh", lambda *a, **k: runs.append(1) or real(*a, **k))
+    def counting_refresh(*a: Any, **k: Any) -> Any:
+        runs.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(retrieval, "_refresh", counting_refresh)
     clock.now += 31
     retrieve("본문단어", config, index_cache=cache)
     retrieve("본문단어", config, index_cache=cache)
@@ -357,7 +366,11 @@ def test_warm_builds_the_index_before_the_first_retrieve(world, monkeypatch: pyt
     cache.warm(config)
     calls: list[Path] = []
     real = Path.read_text
-    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: calls.append(self) or real(self, *a, **k))
+    def counting_read_text(self: Path, *a: Any, **k: Any) -> str:
+        calls.append(self)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
     assert len(retrieve("예열단어", config, owner_turn=True, index_cache=cache)) == 1
     assert calls == []
 
@@ -399,7 +412,11 @@ def test_a_late_warm_with_an_older_config_does_not_overwrite_the_turns_index(
     assert retrieve("본문단어", config_b, owner_turn=True, index_cache=cache)
     walks: list[int] = []
     real = retrieval._refresh
-    monkeypatch.setattr(retrieval, "_refresh", lambda *a, **k: walks.append(1) or real(*a, **k))
+    def counting_refresh(*a: Any, **k: Any) -> Any:
+        walks.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(retrieval, "_refresh", counting_refresh)
     cache.warm(config_a, owner_turn=True)
     assert walks == []
     assert cache._refreshed_config == config_b
@@ -408,7 +425,11 @@ def test_a_late_warm_with_an_older_config_does_not_overwrite_the_turns_index(
 def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     calls: list[Path] = []
     real = Path.read_text
-    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: calls.append(self) or real(self, *a, **k))
+    def counting_read_text(self: Path, *a: Any, **k: Any) -> str:
+        calls.append(self)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
     return calls
 
 

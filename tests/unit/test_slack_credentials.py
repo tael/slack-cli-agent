@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 from preflight_support import passing_suite
+from slack_sdk import WebClient
 
 from slack_cli_agent.cli import IngressCommand, InitCommand, SlackCliAgent
 from slack_cli_agent.config.profile import Profile, validate_profile_name
@@ -85,12 +86,17 @@ class TestKeychainFallback:
         assert resolver.user_token() == "파일값"
 
     def test_does_not_look_at_keychain_if_no_service_name(self, tmp_path: Path) -> None:
-        invocation = []
+        invocation: list[tuple[str, str]] = []
+
+        def keychain_reader(service: str, account: str) -> str:
+            invocation.append((service, account))
+            return "키체인값"
+
         resolver = CredentialResolver(
             default_path=tmp_path / "credentials.json",
             configured_path=None,
             env={},
-            keychain_reader=lambda s, a: invocation.append((s, a)) or "키체인값",
+            keychain_reader=keychain_reader,
         )
         assert resolver.user_token() == ""
         assert invocation == []
@@ -898,6 +904,7 @@ class TestOwnerSessionClient:
         client = owner_session_client(
             self._resolver(tmp_path, {"SLACK_USER_TOKEN": "xoxc-1", "SLACK_USER_COOKIE": "xoxd-2"})
         )
+        assert isinstance(client, WebClient)
         assert client.token == "xoxc-1"
         assert client.headers["Cookie"] == "d=xoxd-2"
 

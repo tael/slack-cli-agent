@@ -9,8 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline_fakes import FakeTranscriptBuilder
 from test_engine import SETTINGS, claude_profile, codex_profile
-from test_pipeline import FakeTranscriptBuilder, build_pipeline, make_ctx, ok_response
+from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.core.turn_decisions import legacy_session_names
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse
@@ -44,7 +45,7 @@ class _ThreadTranscript(FakeTranscriptBuilder):
         ]
         return "\n".join(kept)
 
-    def with_history(self, transcript: str, current: Any, **_kwargs: Any) -> str:
+    def with_history(self, transcript: str, current: Any, recent: str = "") -> str:
         return super().with_history(transcript, current)
 
 

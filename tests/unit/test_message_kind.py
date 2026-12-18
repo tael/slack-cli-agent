@@ -65,7 +65,7 @@ class TestAcceptedSubtypeListIsSingleSet:
         from slack_cli_agent.guard import mentions
         from slack_cli_agent.slack import message_kind
 
-        assert mentions.HUMAN_SUBTYPES is message_kind.HUMAN_SUBTYPES
+        assert vars(mentions)["HUMAN_SUBTYPES"] is message_kind.HUMAN_SUBTYPES
 
     def test_it_is_the_same_list_as_mamechi(self) -> None:
         from slack_cli_agent.slack.message_kind import HUMAN_SUBTYPES

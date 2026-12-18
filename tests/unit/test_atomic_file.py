@@ -18,7 +18,6 @@ from slack_cli_agent.reliability.bootrecord import BootRecord, write_boot_record
 from slack_cli_agent.reliability.pending_report import PendingReportStore, PendingWorkMarker
 from slack_cli_agent.reliability.pidfile import PidFile
 from slack_cli_agent.reliability.restart import ApplyRequestWriter
-from slack_cli_agent.storage import atomic_file
 from slack_cli_agent.storage.atomic_file import file_lock, write_text_atomic
 
 
@@ -27,7 +26,7 @@ def replace_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(src: object, dst: object) -> None:
         raise OSError("디스크 가득 참")
 
-    monkeypatch.setattr(atomic_file.os, "replace", boom)
+    monkeypatch.setattr(os, "replace", boom)
 
 
 def _leftovers(directory: Path, keep: Path) -> list[str]:

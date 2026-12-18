@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from context_support import required_context
 from identity_support import fake_identity
 
 from slack_cli_agent.config.channel import ChannelRegistry
@@ -1081,18 +1082,17 @@ class TestEventListener:
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         att = [{"from_url": "https://x.slack.com/archives/C9/p1", "text": "저쪽 본문"}]
-        event = {"channel": "C1", "user": "U1", "ts": "1.0", "text": "<@U_BOT> 봐",
-                 "attachments": att}
-        assert listener.from_app_mention(event).unfurl_attachments == tuple(att)
+        event = {"channel": "C1", "user": "U1", "ts": "1.0", "text": "<@U_BOT> 봐", "attachments": att}
+        assert required_context(listener.from_app_mention(event)).unfurl_attachments == tuple(att)
         msg = {"channel": "C1", "user": "U1", "ts": "2.0", "text": "<@U_BOT> 봐",
                "attachments": att, "channel_type": "im"}
-        assert listener.from_message(msg).unfurl_attachments == tuple(att)
+        assert required_context(listener.from_message(msg)).unfurl_attachments == tuple(att)
 
     def test_no_attachment_gives_empty_tuple(self, gate: ResponseGate) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))
         listener = EventListener(FakeWebClient(), registry, gate, identity=fake_identity())
         event = {"channel": "C1", "user": "U1", "ts": "1.0", "text": "<@U_BOT> 안녕"}
-        assert listener.from_app_mention(event).unfurl_attachments == ()
+        assert required_context(listener.from_app_mention(event)).unfurl_attachments == ()
 
     def test_mention_with_only_bot_id_and_no_user_finds_the_user_by_bots_info(
         self, gate: ResponseGate
@@ -1108,8 +1108,8 @@ class TestEventListener:
         listener = EventListener(client, ChannelRegistry(Path("/nonexistent.json")), gate,
                                  identity=fake_identity())
         event = {"channel": "C1", "bot_id": "B_CTRL", "ts": "1.0", "text": "<@U_BOT> 봐줘"}
-        assert listener.from_app_mention(event).user == "U_CTRL"
-        assert listener.from_app_mention(event).user == "U_CTRL"
+        assert required_context(listener.from_app_mention(event)).user == "U_CTRL"
+        assert required_context(listener.from_app_mention(event)).user == "U_CTRL"
         assert [name for name, _ in client.calls] == ["bots_info"]
 
     def test_user_empty_when_bots_info_fails(self, gate: ResponseGate) -> None:
@@ -1120,7 +1120,7 @@ class TestEventListener:
         listener = EventListener(FailingClient(), ChannelRegistry(Path("/nonexistent.json")), gate,
                                  identity=fake_identity())
         event = {"channel": "C1", "bot_id": "B_CTRL", "ts": "1.0", "text": "<@U_BOT> 봐줘"}
-        assert listener.from_app_mention(event).user == ""
+        assert required_context(listener.from_app_mention(event)).user == ""
 
     def test_bots_info_transient_failure_asks_once_more_on_the_spot_and_recovers(
         self, gate: ResponseGate
@@ -1138,8 +1138,8 @@ class TestEventListener:
         listener = EventListener(client, ChannelRegistry(Path("/nonexistent.json")), gate,
                                  identity=fake_identity())
         event = {"channel": "C1", "bot_id": "B_CTRL", "ts": "1.0", "text": "<@U_BOT> 봐줘"}
-        assert listener.from_app_mention(event).user == "U_CTRL"
-        assert listener.from_app_mention(event).user == "U_CTRL"
+        assert required_context(listener.from_app_mention(event)).user == "U_CTRL"
+        assert required_context(listener.from_app_mention(event)).user == "U_CTRL"
         assert [name for name, _ in client.calls] == ["bots_info", "bots_info"]
 
     def test_bots_info_consecutive_failures_ask_again_with_interval_and_success_cached(
@@ -1162,16 +1162,16 @@ class TestEventListener:
                                  identity=fake_identity(), clock=lambda: now[0],
                                  bot_user_retry_interval_sec=60.0)
         event = {"channel": "C1", "bot_id": "B_CTRL", "ts": "1.0", "text": "<@U_BOT> 봐줘"}
-        assert listener.from_app_mention(event).user == ""
+        assert required_context(listener.from_app_mention(event)).user == ""
         assert len(client.calls) == 2
         now[0] += 30
-        assert listener.from_app_mention(event).user == ""
+        assert required_context(listener.from_app_mention(event)).user == ""
         assert len(client.calls) == 2
         client.down = False
         now[0] += 31
-        assert listener.from_app_mention(event).user == "U_CTRL"
+        assert required_context(listener.from_app_mention(event)).user == "U_CTRL"
         assert len(client.calls) == 3
-        assert listener.from_app_mention(event).user == "U_CTRL"
+        assert required_context(listener.from_app_mention(event)).user == "U_CTRL"
         assert len(client.calls) == 3
 
     def test_bots_info_failure_left_as_warning_log(

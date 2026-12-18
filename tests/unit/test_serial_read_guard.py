@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from slack_cli_agent.engine.claude import guard_hook_settings
+from slack_cli_agent.engine.guard_hooks import guard_hook_settings
 from slack_cli_agent.guard.hookkit import Response, Use
 from slack_cli_agent.guard.pretool import serial_read_guard as srg
 
