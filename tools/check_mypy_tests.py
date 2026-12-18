@@ -22,6 +22,8 @@ BASELINE = REPO_ROOT / "tools" / "mypy_tests_baseline.json"
 
 SRC_PREFIX = "src/"
 
+MISSING_TOOL = 69
+
 MYPY_ARGS = ("mypy", "--platform", "darwin", "--no-pretty", "--no-color-output", "src", "tests")
 
 _ERROR_LINE = re.compile(r"^(?P<path>[^\s:]+\.pyi?):(?:\d+:)*\s*error: ")
@@ -89,6 +91,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--update", action="store_true", help="기준선을 실측값으로 낮춘다. 추가·상향은 하지 않는다")
     parser.add_argument("--init", action="store_true", help="기준선 파일을 실측값으로 처음 만든다")
     args = parser.parse_args(argv)
+    probe = subprocess.run(
+        ["uv", "run", "--no-sync", "mypy", "--version"], cwd=REPO_ROOT, capture_output=True, check=False, timeout=60
+    )
+    if probe.returncode != 0:
+        print("mypy 를 실행하지 못했다. uv sync --extra dev 를 먼저 실행한다")
+        return MISSING_TOOL
     counts, fatal = parse(run_mypy())
     if fatal:
         print("\n".join(fatal))

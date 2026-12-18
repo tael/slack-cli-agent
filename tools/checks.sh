@@ -59,7 +59,7 @@ case "$cmd" in
     checked ruff ruff check src tests tools
     ;;
   type)
-    checked mypy python tools/check_mypy_tests.py
+    checked python python tools/check_mypy_tests.py
     ;;
   comments)
     checked python python tools/check_comments.py
