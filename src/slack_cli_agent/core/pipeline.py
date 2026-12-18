@@ -896,7 +896,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         timeout = self._auto_resume.on_timeout(
             turn, lambda t: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, t, turn.rich, flat=turn.flat))
         self._record(turn, failure=failure, failure_detail=response.failure_detail)  # failures spend tokens too
-        self._auto_resume.take_reservation(ctx)
+        self._auto_resume.take_reservation(ctx, turn.start)
         return HandleOutcome(ok=False, failure=failure, resumed=timeout.resumed, answered=timeout.answered)
 
     def _finish_silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:

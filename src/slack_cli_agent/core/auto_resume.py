@@ -286,12 +286,12 @@ class AutoResume:
         """
         if turn.response.failure_reason != "timeout":
             return TimeoutOutcome(False, False)
+        key = self._reservation_key(turn)
         if self.lease_lost():
             # Another worker owns the job now: its own timeout handling speaks for it.
-            return TimeoutOutcome(False, False)
+            return TimeoutOutcome(key in self._reserved, False)
         # The reservation stays until the caller has recorded the turn: if recording fails, the
         # queued resume goes on and the origin must be settled as resumed (see `take_reservation`).
-        key = self._reservation_key(turn)
         verdict = self._reserved.get(key)
         queued = verdict is not None
         if verdict is None:
@@ -301,6 +301,8 @@ class AutoResume:
                 self._reserved[key] = verdict
         announce = verdict is not None and self._mode == MODE_ON and (queued or bool(verdict.skip_reason))
         answered = False
+        if self.lease_lost():  # the claim can go while the resume is queued
+            return TimeoutOutcome(queued, False)
         try:
             answered = post(timeout_answer(
                 getattr(turn.response.failure_detail, "timeout_sec", None), self._turn_progress(turn),
@@ -332,15 +334,20 @@ class AutoResume:
             log.warning("점유 확인 실패", exc_info=True)
             return False
 
-    def take_reservation(self, ctx: RequestContext) -> bool:
+    def take_reservation(self, ctx: RequestContext, start: float | None = None) -> bool:
         """Drops the reservations a turn made and says whether any was queued.
+
+        With `start`, only that attempt's entries go, so a stale worker cannot clear a newer one's.
 
         For a turn that failed after reserving but before `on_timeout` took the verdict: the
         queued resume goes on, so the caller must settle the origin as resumed, not as failed.
         """
-        for first in [k for k in self._first_attempts if k[:2] == (ctx.channel, ctx.ts)]:
+        def mine(key: tuple[str, str, float]) -> bool:
+            return key[:2] == (ctx.channel, ctx.ts) and (start is None or key[2] == start)
+
+        for first in [k for k in self._first_attempts if mine(k)]:
             del self._first_attempts[first]
-        keys = [key for key in self._reserved if key[:2] == (ctx.channel, ctx.ts)]
+        keys = [key for key in self._reserved if mine(key)]
         for key in keys:
             del self._reserved[key]
         return bool(keys)

@@ -29,6 +29,8 @@ class RetryPolicy:
             return None
         if auto_resume.lease_lost() or auto_resume.reserve_timeout_resume(turn):
             return None
+        if auto_resume.lease_lost():  # the claim may have gone while the resume was being queued
+            return None
         budget = retry_budget(self._limit_sec, max(elapsed_sec, response.elapsed or 0.0))
         if budget is not None:
             auto_resume.note_first_attempt(turn, elapsed_sec)
