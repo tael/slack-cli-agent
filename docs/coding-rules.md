@@ -39,13 +39,14 @@
 | CODE-3 | 함수 복잡도는 15 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 함수의 복잡도를 15 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | `tools/check_complexity.py` | 기존 |
 | CODE-4 | 모듈 길이는 1000줄 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 모듈을 1000줄 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | `tools/check_module_length.py` | 기존 |
 | CODE-5 | KST 시간 처리와 원자적 쓰기는 단일 출처 구현만 사용한다. | KST 처리와 원자적 파일 쓰기를 별도로 구현하지 않고 지정된 공통 구현을 호출한다. | `tools/check_kst.py`, `tools/check_atomic_write.py` | 기존 |
-| CODE-6 | `noqa`(`noqa: BLE001` 포함)와 `type: ignore`는 사유를 기재해 총량 래칫 이하로 유지하고 불필요한 억제(`RUF100`)를 남기지 않는다. | 억제 주석 추가를 피하고, 불가피한 경우 사유를 기재하며 미사용 억제 주석을 제거한다. | 기존: `pyproject.toml` ruff `select`의 `RUF`(`RUF100`) / 신규: `tools/check_suppressions.py`, baseline (총량 래칫·사유 필수, `noqa: BLE001` 현재 189건 포함) | 신규 |
+| CODE-6 | `noqa`(`noqa: BLE001` 포함)와 `type: ignore`는 사유를 기재해 총량 래칫 이하로 유지하고 불필요한 억제(`RUF100`)를 남기지 않는다. | 억제 주석 추가를 피하고, 불가피한 경우 사유를 기재하며 미사용 억제 주석을 제거한다. | 기존: `pyproject.toml` ruff `select`의 `RUF`(`RUF100`) / 신규: `tools/check_suppressions.py`, baseline (총량 래칫·사유 필수, `noqa: BLE001` 포함) | 신규 |
 | CODE-7 | 함수 인자 수는 `PLR0913` 기준 5 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 함수의 인자 수를 5 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | `tools/check_args_and_imports.py`, `tools/args_and_imports_baseline.json` (policy 검사, src 대상 함수별 래칫) | 기존 |
 | CODE-8 | import 순환을 0건으로 유지하고 함수 내 import(`PLC0415`)는 래칫 기준을 초과하지 않는다. | 모듈 최상단에서 import하고 순환 참조를 만들지 않는다. | `tools/check_import_cycles.py`, `tests/unit/test_import_cycles.py` (policy 검사, 함수 안 import 포함·`TYPE_CHECKING` 제외), `tools/check_args_and_imports.py` (`PLC0415` 파일별 래칫) | 기존 |
 | CODE-9 | 모든 `SCA_*` 환경변수는 `docs/env-vars.md` 표에 등록한다. | `SCA_*` 환경변수를 추가하거나 변경할 때 `docs/env-vars.md` 표를 함께 갱신한다. | `test_env_registry.py` | 신규 |
 | CODE-10 | 프로필·`settings`·`channels.json`의 모르는 키를 기동 점검에서 검출한다. | 프로필·`settings`·`channels.json`에 미정의 키를 넣지 않는다. 프로필 모르는 키는 경고(`fatal=False`)로, `channels.json` 모르는 키는 경고로 검출한다. 플러그인 키는 `extra` 로 보존되므로 차단하지 않는다. | `ProfileUnknownKeysCheck` (프로필·`settings` 경고, `fatal=False`), `ChannelUnknownKeysCheck` (`channels.json` 경고, `fatal=False`) | 경고 |
 | CODE-11 | 같은 기능은 단일 구현으로 유지한다. | `block_text`, `killpg`, JSON 로더 등 동일 기능을 중복 구현하지 않고 공통 구현을 사용한다. | 리팩토링 (`block_text`, `killpg`, JSON 로더) | 신규 |
 | CODE-12 | 설치물·운영물 경계를 지켜 조직 고유 채널 ID와 사람 이름을 설치물에 넣지 않는다. | 설치물에 조직 고유 채널 ID나 사람 이름을 넣지 않고 운영 설정으로 분리한다. | `tests/unit/test_bot_names.py` (일부 검사) | 기존(일부) |
+| CODE-13 | `except Exception`·`except BaseException`·맨 `except:` 는 허용 경계에서만 쓰고 그 밖은 try 블록이 던지는 구체 예외로 좁힌다. | 새 광범위 예외를 추가하지 않는다. 좁힐 때는 try 블록이 실제로 던지는 예외를 코드로 확인하고, 확신이 없으면 남긴다. | `tools/check_broad_except.py`, `tools/broad_except_baseline.json` (policy 검사, 파일별 래칫), `tests/unit/test_broad_except_ratchet.py` | 기존 |
 
 ### TEST
 
@@ -168,3 +169,14 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 
 배포·브랜치·이슈 추적 규약은 [docs/dev-workflow.md](/docs/dev-workflow.md), 시험 규칙은 [tests/AGENTS.md](/tests/AGENTS.md) 에 있다.
 
+### 광범위 예외 허용 경계  (CODE-13)
+
+`except Exception` 은 아래 경계에서만 허용한다. 경계는 한 단위의 실패가 다음 단위로 번지지 않게 막는 자리이고, 잡은 뒤 로그·감사 기록·사용자 안내 중 하나를 남긴다.
+
+- 턴 처리 최상위: 한 턴의 실패를 그 턴의 오류 응답으로 바꾸는 자리
+- 워커 루프: 상시 도는 루프의 한 회전이 죽어 루프 전체가 멈추지 않게 하는 자리
+- 훅 진입점: 외부 프로세스가 부르는 훅이 어떤 실패에도 정해진 종료 코드를 내는 자리
+- 슬랙 수신 핸들러: 이벤트 하나의 실패가 소켓 수신을 끊지 않게 하는 자리
+- 부가 동작(반응 부착, 진행 표시, 로그 기록): 실패해도 본 동작이 이어지는 것이 의도인 자리. 사유를 코드 옆에 적는다
+
+그 밖의 내부 코드는 `OSError`, `json.JSONDecodeError`, `slack_sdk.errors.SlackApiError`, `subprocess.TimeoutExpired` 처럼 try 블록이 실제로 던지는 예외로 좁힌다. 현재 있는 건수는 `tools/broad_except_baseline.json` 에 파일별로 묶여 있고 줄어들 수만 있다. 좁힌 뒤에는 `uv run --no-sync python tools/check_broad_except.py --update` 로 기준선을 낮춘다. 경계를 새로 늘릴 때는 기준선을 손으로 올려 검토에 보이게 한다.
