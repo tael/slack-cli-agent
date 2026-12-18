@@ -30,7 +30,7 @@ LAUNCHCTL="${LAUNCHCTL:-/bin/launchctl}"
 SYSTEMCTL="${SYSTEMCTL:-systemctl}"
 CHECKS_API="${AUTOSYNC_CHECKS_API:-https://api.github.com/repos/tael/slack-cli-agent}"
 # Without gh the protection settings are unreadable, so the list is fixed here.
-FIXED_CHECKS="lint|unit (3.11)|unit (3.14)"
+FIXED_CHECKS="all-green"
 ROLES="worker ingress"
 # How many commits below origin/main one pass inspects for a passed one.
 GREEN_SCAN_MAX="${AUTOSYNC_SCAN_MAX:-30}"
