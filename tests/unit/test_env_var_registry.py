@@ -16,7 +16,8 @@ ROW = re.compile(r"^\| `(SCA_[A-Z0-9_]+)` \| (.+?) \| (.+) \|$")
 def _tracked_files() -> list[Path]:
     try:
         out = subprocess.run(
-            ["git", "ls-files", *SCANNED_ROOTS], cwd=REPO,
+            ["git", "ls-files", *SCANNED_ROOTS],
+            cwd=REPO,
             capture_output=True,
             text=True,
             check=True,
