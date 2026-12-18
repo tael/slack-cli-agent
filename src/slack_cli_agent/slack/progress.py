@@ -38,7 +38,7 @@ from typing import Any
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 from ..core.channel_kind import is_direct_message_channel
-from ..observability.progress import ProgressSink, WorkerLine
+from ..observability.progress import ProgressSink, WorkerLine, fail_sink
 
 log = logging.getLogger(__name__)
 
@@ -90,8 +90,10 @@ class SlackProgressSink:
             log.debug("진행 표시 삭제 실패 : %s:%s, %s", self._channel, ts, exc)
 
 
-#: Title the card ends on.
-DONE_TITLE = "작업 완료"
+#: Titles the card ends on. They name the card as the record of the steps,
+#: so a card left above the answer does not read as a second answer.
+DONE_TITLE = "진행 내역 · 완료"
+FAILED_TITLE = "진행 내역 · 오류로 끝남"
 
 
 #: Workers shown on one card; the oldest are dropped first, like main lines.
@@ -127,7 +129,8 @@ class SlackTaskCardProgressSink:
     Slack takes status only as in_progress / complete / error; completed,
     failed and cancelled come back as invalid_blocks.
 
-    keep_on_close leaves the finished card in the thread above the answer.
+    keep_on_close leaves the finished card in the thread above the answer,
+    with its steps still expanded: status complete, or error after fail().
     Set it False to get SlackProgressSink's behaviour, where the display is
     deleted and the thread holds the answer alone.
     """
@@ -156,6 +159,11 @@ class SlackTaskCardProgressSink:
         self._workers: dict[str, tuple[str, str]] = {}
         self._title = ""
         self._shown: tuple[str, str, str] | None = None
+        self._failed = False
+
+    def fail(self) -> None:
+        """Marks the request as ended by an error; close() then leaves status error."""
+        self._failed = True
 
     def open(self, text: str) -> None:
         # FallbackProgressSink replays what was shown so far as one string,
@@ -199,7 +207,10 @@ class SlackTaskCardProgressSink:
         ts, self._ts = self._ts, None
         try:
             if self._keep_on_close:
-                self._update(DONE_TITLE, "complete", ts=ts)
+                if self._failed:
+                    self._update(FAILED_TITLE, "error", ts=ts)
+                else:
+                    self._update(DONE_TITLE, "complete", ts=ts)
             else:
                 self._client.chat_delete(channel=self._channel, ts=ts)
         except SLACK_CALL_ERRORS as exc:  # a leftover card is worse reported than raised
@@ -399,6 +410,9 @@ class FallbackProgressSink:
         self._lines.extend(lines)
         self._attempt(lambda sink: sink.append(list(lines)))
 
+    def fail(self) -> None:
+        fail_sink(self._sink)
+
     def close(self) -> None:
         # No fallback at close: there is nothing left to show, and a failed
         # teardown is already tolerated by ProgressSession.
@@ -460,6 +474,9 @@ class StatusWithCardProgressSink:
 
     def append(self, lines: Sequence[str]) -> None:
         self._card.append(lines)
+
+    def fail(self) -> None:
+        fail_sink(self._card)
 
     def close(self) -> None:
         # Both are closed even if the first raises: a status left on or a card

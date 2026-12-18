@@ -376,11 +376,11 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             lookups=self._tool_policy.lookups_for(principal, asker_is_bot=is_bot),
         )
 
-    def _progress_session(self, ctx: RequestContext, log_path: Path | None) -> AbstractContextManager[None]:
+    def _progress_session(self, turn: _Turn) -> AbstractContextManager[None]:
         """The progress display for this request, or a pass-through when it has none."""
-        if self._progress is None or log_path is None:
+        if self._progress is None or turn.progress_log is None:
             return nullcontext()
-        return self._progress.session(ctx.channel, ctx.thread_ts, ctx.user, log_path)
+        return self._progress.turn_session(turn.ctx, turn.progress_log, lambda: bool(turn.response.failure_reason))
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
         _answer_posted.set(False)
@@ -573,7 +573,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                 if self._plan_file is not None and turn.request.session_id else None
             ),
         )
-        with self._progress_session(ctx, turn.progress_log), turn.ack or nullcontext(), self._prestart_or_serial(turn):
+        with self._progress_session(turn), turn.ack or nullcontext(), self._prestart_or_serial(turn):
             self._invoke(turn)
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:
                 self._retry_on_new_session(turn, budget)

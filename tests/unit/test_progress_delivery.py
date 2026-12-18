@@ -26,6 +26,7 @@ from slack_cli_agent.observability.progress import (
 from slack_cli_agent.observability.progress_hook import record
 from slack_cli_agent.slack.progress import (
     DONE_TITLE,
+    FAILED_TITLE,
     MAX_LINES,
     FallbackProgressSink,
     ProgressStreamUnavailable,
@@ -42,6 +43,10 @@ class FakeSink:
         self.opened: list[str] = []
         self.lines: list[str] = []
         self.closed = 0
+        self.failed = 0
+
+    def fail(self) -> None:
+        self.failed += 1
 
     def open(self, text: str) -> None:
         self.opened.append(text)
@@ -268,6 +273,23 @@ class TestProgressCoordinator:
         with pytest.raises(RuntimeError), coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
             raise RuntimeError("엔진 실패")
         assert sink.closed == 1
+        assert sink.failed == 1
+
+    def test_failed_callback_reaches_the_sink_before_close(self, tmp_path: Path) -> None:
+        sink = FakeSink()
+        coordinator = self._coordinator(tmp_path, sink)
+        with coordinator.session("C1", "1.0", "U1", tmp_path / "s.log", failed=lambda: True):
+            pass
+        assert sink.failed == 1
+        assert sink.closed == 1
+
+    def test_normal_exit_does_not_mark_failed(self, tmp_path: Path) -> None:
+        sink = FakeSink()
+        coordinator = self._coordinator(tmp_path, sink)
+        with coordinator.session("C1", "1.0", "U1", tmp_path / "s.log"):
+            pass
+        assert sink.failed == 0
+        assert sink.closed == 1
 
 
 class FakeClient:
@@ -425,6 +447,23 @@ class TestSlackTaskCardProgressSink:
         assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
         assert client.deleted == []
 
+    def test_failed_request_is_left_as_an_error_card(self) -> None:
+        client = FakeClient()
+        sink = SlackTaskCardProgressSink(client, "C1", "1.0")
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중"])
+        sink.fail()
+        sink.close()
+        card = _card_of(client.updated[-1])
+        assert card["status"] == "error"
+        assert card["title"] == FAILED_TITLE
+        assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
+        assert client.deleted == []
+
+    def test_done_title_is_distinct_from_an_answer(self) -> None:
+        assert "진행 내역" in DONE_TITLE
+        assert "진행 내역" in FAILED_TITLE
+
     def test_deletes_if_decided_not_to_keep(self) -> None:
         client = FakeClient()
         sink = SlackTaskCardProgressSink(client, "C1", "1.0", keep_on_close=False)
@@ -536,7 +575,7 @@ def _pill_and_card(client: StatusClient) -> StatusWithCardProgressSink:
     return StatusWithCardProgressSink(
         lambda: SlackAgentStatusProgressSink(client, "C1", "1.0"),
         lambda: FallbackProgressSink(
-            lambda: SlackTaskCardProgressSink(client, "C1", "1.0", keep_on_close=False),
+            lambda: SlackTaskCardProgressSink(client, "C1", "1.0"),
             lambda: SlackProgressSink(client, "C1", "1.0"),
         ),
     )
@@ -553,7 +592,11 @@ class TestStatusWithCardProgressSink:
         assert _card_of(client.updated[-1])["title"] == "파일 읽는 중"
         sink.close()
         assert client.status_calls == ["processing", "active"]
-        assert client.deleted == [{"channel": "C1", "ts": "111.222"}]
+        assert client.deleted == []
+        card = _card_of(client.updated[-1])
+        assert card["status"] == "complete"
+        assert card["title"] == DONE_TITLE
+        assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
 
     def test_failed_pill_leaves_the_card_running(self) -> None:
         client = StatusClient(fail_status=True)
@@ -562,7 +605,30 @@ class TestStatusWithCardProgressSink:
         sink.append(["파일 읽는 중"])
         assert _card_of(client.updated[-1])["title"] == "파일 읽는 중"
         sink.close()
-        assert len(client.deleted) == 1
+        assert client.deleted == []
+        assert _card_of(client.updated[-1])["status"] == "complete"
+
+    def test_failed_request_leaves_the_card_as_error_with_its_steps(self) -> None:
+        client = StatusClient()
+        sink = _pill_and_card(client)
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중"])
+        sink.fail()
+        sink.close()
+        card = _card_of(client.updated[-1])
+        assert card["status"] == "error"
+        assert card["title"] == FAILED_TITLE
+        assert _bullets(card) == [START_TEXT, "파일 읽는 중"]
+        assert client.deleted == []
+
+    def test_plain_fallback_lines_are_still_deleted_on_close(self) -> None:
+        client = StatusClient(fail_blocks=True)
+        sink = _pill_and_card(client)
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중"])
+        sink.fail()
+        sink.close()
+        assert client.deleted == [{"channel": "C1", "ts": "111.222"}]
 
     def test_pill_without_a_thread_is_skipped_and_card_still_opens(self) -> None:
         client = StatusClient()

@@ -115,14 +115,13 @@ class SlackPortsWiring:
                 sink_factory=lambda channel, thread_ts, _user: StatusWithCardProgressSink(
                     lambda: SlackAgentStatusProgressSink(app._client, channel, thread_ts),
                     lambda: FallbackProgressSink(
-                        # A finished card left above the answer reads as a second
-                        # answer, so it is removed and only the reply stays.
+                        # The finished card stays with its steps expanded; its
+                        # title names it the step record, not a second answer.
                         lambda: SlackTaskCardProgressSink(
                             app._client,
                             channel,
                             thread_ts,
                             app._profile.display_name,
-                            keep_on_close=False,
                         ),
                         lambda: SlackProgressSink(
                             app._client,

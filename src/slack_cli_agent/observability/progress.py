@@ -16,7 +16,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -298,6 +298,17 @@ class ProgressSink(Protocol):
         """Takes the display down. Called exactly once, including on failure."""
 
 
+def fail_sink(sink: object) -> None:
+    """Tells a sink the request ended in error, if the sink can show that.
+
+    fail() is optional on a ProgressSink: one that only takes its display
+    down has nothing to show it with, and is left alone.
+    """
+    fail = getattr(sink, "fail", None)
+    if callable(fail):
+        fail()
+
+
 class ProgressSession:
     """Polls the log on a timer and pushes new step lines to a sink.
 
@@ -323,6 +334,7 @@ class ProgressSession:
         self._state_lock = threading.Lock()
         self._opened = False
         self._closed = False
+        self._failed = False
 
     def start(self) -> None:
         # Truncate rather than delete: the hook appends, and a resumed
@@ -332,7 +344,7 @@ class ProgressSession:
         self._thread = threading.Thread(target=self._run, args=(text,), name="progress", daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, *, failed: bool = False) -> None:
         self._stop.set()
         if self._thread is not None:
             # Bounded so a sink call wedged on a network timeout can't hold
@@ -342,9 +354,10 @@ class ProgressSession:
             self._thread = None
         with self._state_lock:
             self._closed = True
+            self._failed = failed
             close_now = self._opened
         if close_now:
-            self._emit(self._sink.close)
+            self._close_sink()
         try:
             self._log_path.unlink(missing_ok=True)
         except OSError as exc:
@@ -357,9 +370,14 @@ class ProgressSession:
             self._opened = True
             closed_early = self._closed
         if closed_early:
-            self._emit(self._sink.close)
+            self._close_sink()
             return
         self._loop()
+
+    def _close_sink(self) -> None:
+        if self._failed:
+            self._emit(lambda: fail_sink(self._sink))
+        self._emit(self._sink.close)
 
     def _loop(self) -> None:
         while not self._stop.wait(self._tick_sec):
@@ -397,6 +415,17 @@ class ProgressSession:
 SinkFactory = Callable[[str, str, str], ProgressSink]
 
 
+class _Addressed(Protocol):
+    """Where a request came from: what a request context offers the session."""
+
+    @property
+    def channel(self) -> str: ...
+    @property
+    def thread_ts(self) -> str: ...
+    @property
+    def user(self) -> str: ...
+
+
 class ProgressCoordinator:
     """Entry point for callers: decides whether a request gets progress
     display, where its log goes, and runs the session around the engine call.
@@ -427,11 +456,22 @@ class ProgressCoordinator:
         # can contain a path separator.
         return self._log_dir / f"{channel}-{ts}.log"
 
+    def turn_session(
+        self, ctx: _Addressed, log_path: Path, failed: Callable[[], bool],
+    ) -> AbstractContextManager[None]:
+        """session() for a request context, ended as failed when failed() says so."""
+        return self.session(ctx.channel, ctx.thread_ts, ctx.user, log_path, failed)
+
     @contextmanager
     def session(
         self, channel: str, thread_ts: str, user: str, log_path: Path | None,
+        failed: Callable[[], bool] | None = None,
     ) -> Generator[None]:
         """Runs progress display for the duration of the block.
+
+        The display ends as failed when the block raises or when failed()
+        says so at exit: an engine failure comes back as a response, not an
+        exception, so the caller reads it from there.
 
         A None log_path means the caller decided this request has no
         progress display, so this is a plain pass-through — callers don't
@@ -451,7 +491,9 @@ class ProgressCoordinator:
             self._settings.progress_tick_sec,
         )
         session.start()
+        returned = False
         try:
             yield
+            returned = True
         finally:
-            session.stop()
+            session.stop(failed=not returned or (failed is not None and failed()))
