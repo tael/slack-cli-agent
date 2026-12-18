@@ -60,7 +60,6 @@ class Worker:
         worker_id: str = "worker",
         now: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
-        heartbeat_wait: Callable[[threading.Event, float], object] | None = None,
         inflight: InflightCounter | None = None,
         # Records each handling request's identity and start time so the state snapshot
         # can list what is in flight. None keeps a standalone Worker working — it just
@@ -93,7 +92,7 @@ class Worker:
         self._sleep = sleep
         # Real time waits on the stop event so the join after a job returns at
         # once instead of after a full interval; an injected sleep stays in control.
-        self._heartbeat_wait: Callable[[threading.Event, float], object] = heartbeat_wait or (
+        self._heartbeat_wait: Callable[[threading.Event, float], object] = (
             threading.Event.wait if sleep is _REAL_SLEEP
             else lambda _stop, interval: sleep(interval)
         )

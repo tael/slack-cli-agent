@@ -108,9 +108,6 @@ class FakeReclaimQueue:
         return self.result
 
 
-def _no_sleep(_seconds: float) -> None: ...
-
-
 def make_worker(
     *,
     database,
@@ -127,8 +124,8 @@ def make_worker(
     from slack_cli_agent.core.worker import Worker
 
     # Idle waits are skipped, but the heartbeat thread must not become a hot write loop.
-    heartbeat_wait = threading.Event.wait if sleep is None else None
-    sleep = sleep or _no_sleep
+    paced_beat = sleep is None
+    sleep = sleep or (lambda _seconds: None)
     settings = settings or RuntimeSettings(heartbeat_interval_sec=0.01)
     queue = SqliteJobQueue(database, now=now)
     client = FakeSlackClient()
@@ -143,11 +140,12 @@ def make_worker(
         settings=settings,
         now=now,
         sleep=sleep,
-        heartbeat_wait=heartbeat_wait,
         admin=admin,
         active=active,
         slots=slots,
     )
+    if paced_beat:
+        worker._heartbeat_wait = threading.Event.wait
     return worker, queue, client
 
 
