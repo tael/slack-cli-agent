@@ -643,6 +643,10 @@
     "total": 1,
     "unreasoned": 1
   },
+  "tests/unit/test_import_cycles.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 0
+  },
   "tests/unit/test_ingress.py::type-ignore:assignment": {
     "total": 5,
     "unreasoned": 5
@@ -866,6 +870,10 @@
   "tests/unit/test_shadow.py::type-ignore:assignment": {
     "total": 5,
     "unreasoned": 5
+  },
+  "tests/unit/test_signature_import_ratchet.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 0
   },
   "tests/unit/test_sim.py::type-ignore:arg-type": {
     "total": 1,

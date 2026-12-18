@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_import_cycles import PACKAGE_ROOT, find_cycles  # noqa: E402
+from check_import_cycles import PACKAGE_ROOT, find_cycles  # noqa: E402 - tools dir is put on sys.path above
 
 
 def _package(root: Path, files: dict[str, str]) -> None:

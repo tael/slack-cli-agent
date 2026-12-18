@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_args_and_imports import (  # noqa: E402
+from check_args_and_imports import (  # noqa: E402 - tools dir is put on sys.path above
     BASELINE,
     DEFAULT_ROOTS,
     RULE_ARGS,

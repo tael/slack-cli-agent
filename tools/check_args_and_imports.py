@@ -17,6 +17,7 @@ import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,15 +35,16 @@ _ARGS_MESSAGE = re.compile(r"\((?P<count>\d+) > \d+\)")
 Measured = dict[str, dict[str, int]]
 
 
-def _ruff(rule: str, roots: Iterable[Path], limit: int) -> list[dict[str, object]]:
+def _ruff(rule: str, roots: Iterable[Path], limit: int) -> list[dict[str, Any]]:
     command = [
         sys.executable, "-m", "ruff", "check", "--isolated", "--select", rule,
         "--config", f"lint.pylint.max-args={limit}",
         "--output-format", "json", "--exit-zero", "--quiet",
         *(str(r) for r in roots),
     ]
-    proc = subprocess.run(command, capture_output=True, text=True, check=True)
-    return json.loads(proc.stdout or "[]")  # type: ignore[no-any-return]
+    proc = subprocess.run(command, capture_output=True, text=True, check=True, timeout=300)
+    findings: list[dict[str, Any]] = json.loads(proc.stdout or "[]")
+    return findings
 
 
 def _qualified_names(path: Path) -> dict[int, str]:
@@ -70,14 +72,14 @@ def measure(roots: Iterable[Path], base: Path, limit: int = LIMIT) -> Measured:
     roots = list(roots)
     wide: dict[str, int] = {}
     cache: dict[str, dict[int, str]] = {}
-    items = sorted(_ruff(RULE_ARGS, roots, limit), key=lambda i: (str(i["filename"]), i["location"]["row"]))  # type: ignore[index]
+    items = sorted(_ruff(RULE_ARGS, roots, limit), key=lambda i: (str(i["filename"]), i["location"]["row"]))
     for item in items:
         matched = _ARGS_MESSAGE.search(str(item["message"]))
         if not matched:
             continue
         rel = _relative(item, base)
         names = cache.setdefault(rel, _qualified_names(Path(str(item["filename"]))))
-        name = names.get(item["location"]["row"], f"line{item['location']['row']}")  # type: ignore[index]
+        name = names.get(item["location"]["row"], f"line{item['location']['row']}")
         key = f"{rel}::{name}"
         n = 2
         while key in wide:
@@ -122,7 +124,10 @@ def tightened(measured: Mapping[str, Mapping[str, int]], baseline: Mapping[str, 
 
 
 def load(path: Path) -> Measured:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}  # type: ignore[no-any-return]
+    if not path.exists():
+        return {}
+    measured: Measured = json.loads(path.read_text(encoding="utf-8"))
+    return measured
 
 
 def save(path: Path, baseline: Mapping[str, Mapping[str, int]]) -> None:
