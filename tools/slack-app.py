@@ -4,12 +4,19 @@
 Tokens live in ~/.slack-app-config/<workspace>.{access,refresh}. The access token expires in 12 hours; a stored one
 younger than 11 hours is reused, otherwise it is rotated (the explicit rotate command always rotates).
 
-    tools/slack-app.py rotate   <ws>     tools/slack-app.py validate <ws> <manifest-file>     tools/slack-app.py
+    tools/slack-app.py rotate   <ws>     tools/slack-app.py from-session <ws> [--dry-run]
+    tools/slack-app.py validate <ws> <manifest-file>     tools/slack-app.py
 create   <ws> <manifest-file>     tools/slack-app.py get     <ws> <app_id>     tools/slack-app.py icon    <ws>
 <app_id> <png-file>     tools/slack-app.py update  <ws> <app_id> <manifest-file>     tools/slack-app.py list    <ws>
 tools/slack-app.py diff    <ws> <app_id> <manifest-file>     tools/slack-app.py register <ws> <app_id> <bot-name>
 <manifest-file>     tools/slack-app.py audit   [<ws>]     tools/slack-app.py discover <ws> <bot-name> <manifest-file>
 tools/slack-app.py restore-name <ws> <app_id>
+
+If rotate reports invalid_refresh_token (another app such as Orca rotated the shared config token), the current tokens
+are read from the user session instead: the d cookie in the keychain item slack-xoxd-<ws> opens
+https://api.slack.com/apps, whose server-rendered HTML carries the tokens (no browser needed). A token with more than
+an hour left is stored as is; an expired one is rotated with the refresh token read from the page. from-session runs
+that read by hand; with --dry-run it only prints a masked summary and writes nothing.
 
 diff compares the repository source of truth (slack-apps/<name>.json) with the settings actually uploaded to Slack. If
 the source is edited and the upload is forgotten, every test passes while the bot runs on the old settings. It is not
@@ -42,16 +49,20 @@ file is never overwritten.
 
 from __future__ import annotations
 
+import html
 import json
 import mimetypes
+import os
 import re
 import secrets
+import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 # The comparison rules live in the package, so the unit tests and this command run the same code and one side cannot
 # be fixed alone.
@@ -112,21 +123,173 @@ INVALID_REFRESH_MESSAGE = (
 ROTATED_NOTICE = "토큰을 갱신했다. Orca 쪽 설정 토큰이 무효가 됐을 수 있음(Orca Slack 재연결 필요)"
 
 
-def rotate(ws: str) -> str:
-    """Rotates and stores both tokens. Slack invalidates the old refresh
-    token on each rotation, so the new one must be written back. The same
-    tael config token is shared with Orca, so a rotation here can invalidate
-    Orca's copy; say so on stderr."""
-    refresh = (BASE / f"{ws}.refresh").read_text().strip()
+SESSION_APPS_URL = "https://api.slack.com/apps"
+SESSION_KEYCHAIN_SERVICE = "slack-xoxd-{ws}"
+# Workspace names used by this repository mapped to the team names the apps page shows. The page lists every
+# workspace the user belongs to, and a workspace can appear more than once.
+SESSION_TEAMS = {"tael": "tael", "paradise": "파라다이스"}
+SESSION_MIN_REMAINING_SECONDS = 3600
+SESSION_NOTICE = "사용자 세션(api.slack.com/apps)에서 현재 설정 토큰을 읽어 저장했다. rotate 는 하지 않았다"
+_PROPS_ATTRIBUTE = re.compile(r'data-automount-props="([^"]*appConfigTokens[^"]*)"')
+
+
+class SessionReadError(Exception):
+    """The user session could not provide the config token. The message is shown to the user."""
+
+
+class ConfigToken(NamedTuple):
+    team_name: str
+    access: str
+    refresh: str
+    issued_at: float
+    expires_at: float
+
+
+def _session_cookie(ws: str) -> str:
+    """The d cookie value from the keychain item slack-xoxd-<ws>."""
+    service = SESSION_KEYCHAIN_SERVICE.format(ws=ws)
+    try:
+        done = subprocess.run(
+            ["security", "find-generic-password", "-s", service, "-w"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SessionReadError(f"키체인 조회 실패({service}): {exc}") from exc
+    value = done.stdout.strip()
+    if done.returncode != 0 or not value:
+        raise SessionReadError(f"키체인에 {service} 항목이 없다")
+    return value.removeprefix("d=")
+
+
+def _fetch_apps_page(cookie: str) -> str:
+    req = urllib.request.Request(SESSION_APPS_URL)
+    req.add_header("Cookie", f"d={cookie}")
+    req.add_header("User-Agent", "Mozilla/5.0")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as res:
+            return res.read().decode("utf-8", "replace")
+    except OSError as exc:
+        raise SessionReadError(f"api.slack.com/apps 요청 실패: {exc}") from exc
+
+
+def _find_config_tokens(node: object) -> list[dict]:
+    """The list under the innermost appConfigTokens key; the page nests it inside a same-named object."""
+    if isinstance(node, dict):
+        inner = node.get("appConfigTokens")
+        if isinstance(inner, list):
+            return inner
+        for value in node.values():
+            found = _find_config_tokens(value)
+            if found:
+                return found
+    return []
+
+
+def parse_config_tokens(page: str) -> list[ConfigToken]:
+    """Config tokens embedded in the data-automount-props attribute of the apps page."""
+    match = _PROPS_ATTRIBUTE.search(page)
+    if match is None:
+        raise SessionReadError("페이지에서 설정 토큰 영역을 찾지 못했다(세션 쿠키 만료·로그인 필요 가능성)")
+    try:
+        rows = _find_config_tokens(json.loads(html.unescape(match.group(1))))
+        return [
+            ConfigToken(
+                str(row["team_name"]), str(row["access_token"]), str(row["refresh_token"]),
+                float(row["iat"]), float(row["exp"]),
+            )
+            for row in rows
+        ]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise SessionReadError(f"설정 토큰 영역을 해석하지 못했다: {type(exc).__name__}") from exc
+
+
+def read_session_token(ws: str) -> ConfigToken:
+    """The newest config token the user session shows for the workspace."""
+    team_name = SESSION_TEAMS.get(ws)
+    if team_name is None:
+        raise SessionReadError(f"워크스페이스 {ws} 의 팀 이름을 모른다(SESSION_TEAMS 에 추가 필요)")
+    rows = [row for row in parse_config_tokens(_fetch_apps_page(_session_cookie(ws))) if row.team_name == team_name]
+    if not rows:
+        raise SessionReadError(f"페이지에 {ws}({team_name}) 설정 토큰이 없다")
+    return max(rows, key=lambda row: row.issued_at)
+
+
+def _store_tokens(ws: str, access: str, refresh: str, issued_at: float | None = None) -> None:
+    """Write both tokens. The access file mtime is the issue time that access_token() ages, so a token issued
+    earlier than now keeps its real age."""
+    write_text_atomic(BASE / f"{ws}.access", access)
+    write_text_atomic(BASE / f"{ws}.refresh", refresh)
+    if issued_at is not None:
+        os.utime(BASE / f"{ws}.access", (issued_at, issued_at))
+
+
+def _rotate_with(ws: str, refresh: str) -> str:
     out = _post("tooling.tokens.rotate", {"refresh_token": refresh})
     if not out.get("ok"):
         if out.get("error") in ("invalid_refresh_token", "invalid_refresh"):
             raise SystemExit(f"토큰 갱신 실패: {INVALID_REFRESH_MESSAGE.format(ws=ws)}")
         raise SystemExit(f"토큰 갱신 실패: {out.get('error')}")
-    write_text_atomic(BASE / f"{ws}.access", out["token"])
-    write_text_atomic(BASE / f"{ws}.refresh", out["refresh_token"])
+    _store_tokens(ws, out["token"], out["refresh_token"])
     print(ROTATED_NOTICE, file=sys.stderr)
     return out["token"]
+
+
+def _recover_from_session(ws: str) -> str:
+    """The local refresh token is dead because another app rotated the shared token. Read the live one from the
+    user session; rotate only when the page's access token is about to expire."""
+    try:
+        current = read_session_token(ws)
+    except SessionReadError as exc:
+        raise SystemExit(
+            f"토큰 갱신 실패: {INVALID_REFRESH_MESSAGE.format(ws=ws)}\n사용자 세션으로 읽기도 실패: {exc}"
+        ) from exc
+    if current.expires_at - time.time() >= SESSION_MIN_REMAINING_SECONDS:
+        _store_tokens(ws, current.access, current.refresh, current.issued_at)
+        print(SESSION_NOTICE, file=sys.stderr)
+        return current.access
+    return _rotate_with(ws, current.refresh)
+
+
+def rotate(ws: str) -> str:
+    """Rotates and stores both tokens. Slack invalidates the old refresh
+    token on each rotation, so the new one must be written back. The same
+    tael config token is shared with Orca, so a rotation here can invalidate
+    Orca's copy; say so on stderr. When the local refresh token was already
+    invalidated, the user session supplies the current tokens."""
+    refresh = (BASE / f"{ws}.refresh").read_text().strip()
+    out = _post("tooling.tokens.rotate", {"refresh_token": refresh})
+    if out.get("ok"):
+        _store_tokens(ws, out["token"], out["refresh_token"])
+        print(ROTATED_NOTICE, file=sys.stderr)
+        return out["token"]
+    if out.get("error") in ("invalid_refresh_token", "invalid_refresh"):
+        return _recover_from_session(ws)
+    raise SystemExit(f"토큰 갱신 실패: {out.get('error')}")
+
+
+def session_summary(ws: str) -> str:
+    """Masked one-line description of the session token (first 6 characters and lengths); never the value."""
+    current = read_session_token(ws)
+    path = BASE / f"{ws}.access"
+    local = path.read_text().strip() if path.is_file() else ""
+    same = "같다" if local == current.access else "다르다"
+    hours = (current.expires_at - time.time()) / 3600
+    return (
+        f"{ws}: access {current.access[:6]}… (길이 {len(current.access)}), refresh 길이 {len(current.refresh)}, "
+        f"만료까지 {hours:.1f}시간, 로컬 access 와 {same}"
+    )
+
+
+def from_session(ws: str, dry_run: bool) -> str:
+    """Read the config token from the user session. Without dry_run it is stored in ~/.slack-app-config."""
+    try:
+        if dry_run:
+            return session_summary(ws)
+        current = read_session_token(ws)
+    except SessionReadError as exc:
+        raise SystemExit(f"사용자 세션 읽기 실패: {exc}") from exc
+    _store_tokens(ws, current.access, current.refresh, current.issued_at)
+    return SESSION_NOTICE
 
 
 def access_token(ws: str, now: Callable[[], float] = time.time) -> str:
@@ -347,6 +510,16 @@ def _registry_command(cmd: str, ws: str, rest: list[str]) -> str:
     return f"{rest[1]} 를 레지스트리에 적었다"
 
 
+TOKEN_COMMANDS = ("rotate", "from-session")
+
+
+def _token_command(cmd: str, ws: str, rest: list[str]) -> str:
+    """Commands that only manage the local config token files."""
+    if cmd == "from-session":
+        return from_session(ws, "--dry-run" in rest)
+    return rotate(ws)[:12] + "…  갱신했다"
+
+
 def main(argv: list[str]) -> None:
     if len(argv) >= 2 and argv[1] == "audit":
         _audit(argv[2] if len(argv) > 2 else "")
@@ -359,8 +532,8 @@ def main(argv: list[str]) -> None:
     if cmd in REGISTRY_COMMANDS:
         print(_registry_command(cmd, ws, argv[3:]))
         return
-    if cmd == "rotate":
-        print(rotate(ws)[:12] + "…  갱신했다")
+    if cmd in TOKEN_COMMANDS:
+        print(_token_command(cmd, ws, argv[3:]))
         return
 
     token = access_token(ws)

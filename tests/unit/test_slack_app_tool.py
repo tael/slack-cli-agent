@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import html
 import importlib.util
+import json
 import os
 from pathlib import Path
 
@@ -245,9 +247,153 @@ class TestAccessToken:
         self._setup(monkeypatch, tmp_path, age_hours=None)
         monkeypatch.setattr(slack_app, "_post", lambda *a, **k: {"ok": False, "error": "invalid_refresh_token"})
 
+        def no_session(ws: str) -> None:
+            raise slack_app.SessionReadError("시험용 세션 없음")
+
+        monkeypatch.setattr(slack_app, "read_session_token", no_session)
+
         with pytest.raises(SystemExit) as raised:
             slack_app.rotate("t")
 
         assert "Orca 가 토큰을 갱신해 로컬 refresh 가 무효" in str(raised.value)
         assert "t.refresh" in str(raised.value)
         assert (tmp_path / "t.refresh").read_text() == "xoxe-1-old"
+
+
+def _page(rows: list[dict]) -> str:
+    """An apps page whose props attribute carries the config tokens the way Slack nests them."""
+    props = {"x": {"teams": [], "appConfigTokens": rows}}
+    return f'<div data-automount-props="{html.escape(json.dumps({"state": props["x"]}), quote=True)}"></div>'
+
+
+def _row(team: str, access: str, refresh: str, iat: float, exp: float) -> dict:
+    return {
+        "team_name": team, "team_id": team, "user_id": "U1",
+        "access_token": access, "refresh_token": refresh, "iat": iat, "exp": exp,
+    }
+
+
+class TestSessionToken:
+    NOW = 1_000_000.0
+
+    def _setup(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rows: list[dict] | None, rotate_ok: bool = True
+    ) -> list[dict]:
+        monkeypatch.setattr(slack_app, "BASE", tmp_path)
+        monkeypatch.setattr(slack_app, "SESSION_TEAMS", {"t": "TEAM_T"})
+        (tmp_path / "t.refresh").write_text("xoxe-1-dead")
+        monkeypatch.setattr(slack_app, "_session_cookie", lambda ws: "cookie")
+        if rows is None:
+
+            def broken(cookie: str) -> str:
+                raise slack_app.SessionReadError("세션 만료")
+
+            monkeypatch.setattr(slack_app, "_fetch_apps_page", broken)
+        else:
+            monkeypatch.setattr(slack_app, "_fetch_apps_page", lambda cookie: _page(rows))
+        calls: list[dict] = []
+
+        def fake_post(method: str, data: dict[str, str], token: str | None = None) -> dict:
+            calls.append({"method": method, **data})
+            if data["refresh_token"] == "xoxe-1-dead":
+                return {"ok": False, "error": "invalid_refresh_token"}
+            if not rotate_ok:
+                return {"ok": False, "error": "invalid_refresh_token"}
+            return {"ok": True, "token": "xoxe.xoxp-new", "refresh_token": "xoxe-1-new"}
+
+        monkeypatch.setattr(slack_app, "_post", fake_post)
+        monkeypatch.setattr(slack_app.time, "time", lambda: self.NOW)
+        return calls
+
+    def test_live_session_token_is_stored_without_rotating(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rows = [_row("TEAM_T", "xoxe.xoxp-page", "xoxe-1-page", self.NOW - 3600, self.NOW + 39600)]
+        calls = self._setup(monkeypatch, tmp_path, rows)
+
+        assert slack_app.rotate("t") == "xoxe.xoxp-page"
+        assert [c["refresh_token"] for c in calls] == ["xoxe-1-dead"]
+        assert (tmp_path / "t.access").read_text() == "xoxe.xoxp-page"
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-page"
+        assert (tmp_path / "t.access").stat().st_mtime == self.NOW - 3600
+        assert "사용자 세션" in capsys.readouterr().err
+
+    def test_newest_row_of_the_workspace_wins_and_other_teams_are_ignored(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        rows = [
+            _row("TEAM_T", "xoxe.xoxp-old", "xoxe-1-old", self.NOW - 7200, self.NOW + 30000),
+            _row("TEAM_T", "xoxe.xoxp-newest", "xoxe-1-newest", self.NOW - 60, self.NOW + 43000),
+            _row("OTHER", "xoxe.xoxp-other", "xoxe-1-other", self.NOW, self.NOW + 43200),
+        ]
+        self._setup(monkeypatch, tmp_path, rows)
+
+        assert slack_app.rotate("t") == "xoxe.xoxp-newest"
+
+    def test_nearly_expired_session_token_is_rotated_with_the_page_refresh(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rows = [_row("TEAM_T", "xoxe.xoxp-page", "xoxe-1-page", self.NOW - 43000, self.NOW + 200)]
+        calls = self._setup(monkeypatch, tmp_path, rows)
+
+        assert slack_app.rotate("t") == "xoxe.xoxp-new"
+        assert [c["refresh_token"] for c in calls] == ["xoxe-1-dead", "xoxe-1-page"]
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-new"
+        assert "Orca Slack 재연결 필요" in capsys.readouterr().err
+
+    def test_session_failure_keeps_the_original_message_and_files(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._setup(monkeypatch, tmp_path, None)
+
+        with pytest.raises(SystemExit) as raised:
+            slack_app.rotate("t")
+
+        assert "Orca 가 토큰을 갱신해 로컬 refresh 가 무효" in str(raised.value)
+        assert "세션 만료" in str(raised.value)
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-dead"
+        assert not (tmp_path / "t.access").exists()
+
+    def test_page_refresh_rejected_after_expiry_fails_in_korean(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        rows = [_row("TEAM_T", "xoxe.xoxp-page", "xoxe-1-page", self.NOW - 43000, self.NOW + 200)]
+        self._setup(monkeypatch, tmp_path, rows, rotate_ok=False)
+
+        with pytest.raises(SystemExit) as raised:
+            slack_app.rotate("t")
+
+        assert "토큰 갱신 실패" in str(raised.value)
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-dead"
+
+    def test_page_without_token_area_is_a_read_error(self) -> None:
+        with pytest.raises(slack_app.SessionReadError, match="설정 토큰 영역"):
+            slack_app.parse_config_tokens("<html>로그인</html>")
+
+    def test_unknown_workspace_is_a_read_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(slack_app, "SESSION_TEAMS", {})
+
+        with pytest.raises(slack_app.SessionReadError, match="팀 이름"):
+            slack_app.read_session_token("zz")
+
+    def test_dry_run_masks_the_token_and_writes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        rows = [_row("TEAM_T", "xoxe.xoxp-hidden", "xoxe-1-hidden2", self.NOW, self.NOW + 43200)]
+        self._setup(monkeypatch, tmp_path, rows)
+
+        text = slack_app.from_session("t", dry_run=True)
+
+        assert "xoxe.x…" in text and "길이 16" in text
+        assert "hidden" not in text
+        assert not (tmp_path / "t.access").exists()
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-dead"
+
+    def test_from_session_stores_the_tokens(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        rows = [_row("TEAM_T", "xoxe.xoxp-page", "xoxe-1-page", self.NOW, self.NOW + 43200)]
+        self._setup(monkeypatch, tmp_path, rows)
+
+        slack_app.from_session("t", dry_run=False)
+
+        assert (tmp_path / "t.access").read_text() == "xoxe.xoxp-page"
+        assert (tmp_path / "t.refresh").read_text() == "xoxe-1-page"
