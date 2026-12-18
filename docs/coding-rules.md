@@ -54,7 +54,7 @@
 | TEST-1 | 테스트 경고는 실패로 처리하고 미등록 마커 사용을 금지한다. | 테스트 경고를 해소하고 새 마커는 `pyproject.toml`에 등록한 뒤 사용한다. | `pyproject.toml` (`filterwarnings=error`), `--strict-markers` | 신규 |
 | TEST-2 | 테스트 내 실시계 `sleep`, 폴링, `timeout` 없는 `subprocess` 호출은 래칫 기준을 초과하지 않는다. | 테스트에 실시계 대기와 `timeout` 없는 `subprocess` 호출을 추가하지 않는다. | `tools/check_test_waits.py`, `tools/test_waits_baseline.json`, `tests/unit/test_test_waits_ratchet.py` (policy 검사, 파일별 래칫) | 기존 |
 | TEST-3 | 테스트 커버리지는 현재값 기준 하한 이상을 유지한다. | 코드 변경 시 커버리지가 하한 미만으로 내려가지 않도록 테스트를 보완한다. | `--cov-fail-under` (3.14 잡) | 신규 |
-| TEST-4 | 테스트 코드도 CI에서 `mypy` 타입 검사를 통과한다. | `tests/` 코드의 타입 오류를 해소하고 `checks.sh type`을 통과시킨다. | `checks.sh type` 범위 확장 | 신규 |
+| TEST-4 | 테스트 코드도 CI에서 `mypy` 타입 검사를 통과한다. | `tests/` 코드의 타입 오류를 해소하고 `checks.sh type`을 통과시킨다. | `tools/check_mypy_tests.py`(`checks.sh type`), `tools/mypy_tests_baseline.json` (파일별 오류 수 래칫, src 는 0 건) | 신규 |
 | TEST-5 | 실패 테스트를 먼저 작성하고 운영 경로 동작을 확인한다. | 구현 전 실패 테스트를 확인하고, 운영 경로 확인 결과를 PR 템플릿 `Evidence` 칸에 기재한다. | PR 템플릿 `Evidence` 칸 | 문서만 |
 
 ### CI

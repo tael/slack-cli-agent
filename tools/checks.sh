@@ -4,7 +4,7 @@
 # the other.
 #
 #   lint         ruff over src, tests and tools with the full rule set
-#   type         mypy over src, evaluated for darwin (production)
+#   type         mypy over src (no errors) and tests (per-file ratchet), evaluated for darwin (production)
 #   comments     comment and docstring convention
 #   identifiers  non-ASCII identifiers
 #   policy       KST and atomic-write single source, complexity, module length, test wait,
@@ -59,7 +59,7 @@ case "$cmd" in
     checked ruff ruff check src tests tools
     ;;
   type)
-    checked mypy mypy --platform darwin src
+    checked mypy python tools/check_mypy_tests.py
     ;;
   comments)
     checked python python tools/check_comments.py
