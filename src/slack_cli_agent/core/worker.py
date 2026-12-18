@@ -403,8 +403,9 @@ class Worker:
                 )
                 continue
             return set(targets) if attached else set()
-        # Left unmarked: a failed mark now would contradict a chain that is still running.
-        return set(targets)
+        # Nothing was stored on the resume step, so no later step can settle these: the
+        # caller marks them now rather than leaving them open forever.
+        return set()
 
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
         mark: _Mark | None

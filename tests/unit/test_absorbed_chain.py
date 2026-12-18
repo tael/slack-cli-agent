@@ -191,7 +191,7 @@ class TestAbsorbedListSurvivesTheProcess:
         assert newer is not None and len(buried) == 1
         assert set(queue_absorbed_targets(newer.context)) == {BURIED, ORIGIN}
 
-    def test_a_failing_attach_does_not_mark_the_absorbed_message_failed(self, database) -> None:
+    def test_a_failing_attach_settles_the_absorbed_message_instead_of_leaving_it_open(self, database) -> None:
         handler = ResumingHandler(queue=None, outcomes=[HandleOutcome(ok=False, failure="timeout", resumed=True)])
         worker, queue, client = make_worker(database=database, handler=handler)
         handler.queue = queue
@@ -204,4 +204,4 @@ class TestAbsorbedListSurvivesTheProcess:
         queue.enqueue(ctx(ORIGIN))
         worker.run_once()
 
-        assert ("add", "C1", BURIED, "x") not in client.calls
+        assert ("add", "C1", BURIED, "x") in client.calls
