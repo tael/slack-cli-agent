@@ -29,16 +29,30 @@ SKIP_DIRS = frozenset({"__pycache__", ".venv", "node_modules"})
 BROAD_NAMES = frozenset({"Exception", "BaseException"})
 
 
-def _is_broad(handler: ast.ExceptHandler) -> bool:
+def _aliases(tree: ast.AST) -> frozenset[str]:
+    """Names bound to a broad exception by a plain assignment, such as `Broad = Exception`."""
+    found = set(BROAD_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id in found:
+            found.update(target.id for target in node.targets if isinstance(target, ast.Name))
+    return frozenset(found)
+
+
+def _is_broad(handler: ast.ExceptHandler, names: frozenset[str]) -> bool:
     if handler.type is None:
         return True
     caught = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
-    return any(isinstance(node, ast.Name) and node.id in BROAD_NAMES for node in caught)
+    return any(
+        (isinstance(node, ast.Name) and node.id in names)
+        or (isinstance(node, ast.Attribute) and node.attr in BROAD_NAMES)
+        for node in caught
+    )
 
 
 def count_file(path: Path) -> int:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    return sum(1 for node in ast.walk(tree) if isinstance(node, ast.ExceptHandler) and _is_broad(node))
+    names = _aliases(tree)
+    return sum(1 for node in ast.walk(tree) if isinstance(node, ast.ExceptHandler) and _is_broad(node, names))
 
 
 def measure(roots: Iterable[Path], base: Path) -> dict[str, int]:

@@ -57,3 +57,12 @@ def test_update_only_lowers() -> None:
         "a.py": 1,
         "b.py": 3,
     }
+
+
+def test_an_alias_or_a_builtins_attribute_is_counted(tmp_path: Path) -> None:
+    source = (
+        "import builtins\nBroad = Exception\n"
+        "try:\n    pass\nexcept Broad:\n    pass\n"
+        "try:\n    pass\nexcept builtins.Exception:\n    pass\n"
+    )
+    assert count_file(_module(tmp_path, source)) == 2
