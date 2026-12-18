@@ -32,11 +32,13 @@ SKIP_DIRS = frozenset({"__pycache__", ".venv", "node_modules"})
 
 MIN_REASON_CHARS = 4
 
+UNREADABLE = "unreadable"
+
 NOQA = re.compile(
-    r"^(?:ruff:\s*)?noqa(?::\s*(?P<codes>[A-Z]+[0-9]+(?:\s*,?\s*[A-Z]+[0-9]+)*))?(?P<tail>.*)$",
+    r"^(?:ruff:\s*)?noqa(?![\w-])(?::\s*(?P<codes>[A-Z]+[0-9]+(?:\s*,?\s*[A-Z]+[0-9]+)*))?(?P<tail>.*)$",
     re.DOTALL,
 )
-TYPE_IGNORE = re.compile(r"^type:\s*ignore(?:\[(?P<codes>[^\]]*)\])?(?P<tail>.*)$", re.DOTALL)
+TYPE_IGNORE = re.compile(r"^type:\s*ignore(?![\w-])(?:\[(?P<codes>[^\]]*)\])?(?P<tail>.*)$", re.DOTALL)
 REASON_LEAD = re.compile(r"^[\s\-–—:,;]+")
 
 
@@ -82,7 +84,7 @@ def count_file(path: Path) -> dict[str, Counts]:
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     except (tokenize.TokenError, SyntaxError):
-        return counts
+        return {UNREADABLE: Counts(1, 1)}
     for token in tokens:
         if token.type != tokenize.COMMENT:
             continue
@@ -108,6 +110,9 @@ def measure(roots: Iterable[Path], base: Path) -> dict[str, Counts]:
 def compare(measured: Mapping[str, Counts], baseline: Mapping[str, Counts]) -> list[str]:
     problems = []
     for key, now in measured.items():
+        if key.endswith(f"::{UNREADABLE}"):
+            problems.append(f"{key}: 파일을 토큰으로 읽지 못해 억제를 셀 수 없다. 문법 오류를 고친다")
+            continue
         allowed = baseline.get(key, Counts(0, 0))
         if now.unreasoned > allowed.unreasoned:
             problems.append(

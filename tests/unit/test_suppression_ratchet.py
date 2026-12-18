@@ -101,3 +101,14 @@ def test_update_lowers_but_never_adds_or_raises() -> None:
         "new.py::noqa:E501": Counts(9, 9),
     }
     assert tightened(measured, baseline) == {"a.py::noqa:E731": Counts(3, 4), "b.py::noqa:F401": Counts(2, 0)}
+
+
+def test_a_word_that_only_starts_like_a_directive_is_not_one() -> None:
+    assert parse_comment("# noqaable") == []
+    assert parse_comment("# type: ignoreable") == []
+
+
+def test_a_file_that_cannot_be_tokenized_is_flagged_not_skipped(tmp_path: Path) -> None:
+    _write(tmp_path, "m.py", "x = 1  # noqa: E731 - kept as a lambda\ny = (\n")
+    problems = compare(measure([tmp_path], tmp_path), {})
+    assert len(problems) == 1 and "m.py" in problems[0]
