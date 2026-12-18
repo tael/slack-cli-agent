@@ -479,6 +479,10 @@
     "total": 3,
     "unreasoned": 3
   },
+  "tests/unit/test_blocked_literals.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 0
+  },
   "tests/unit/test_blocked_selfheal.py::type-ignore:attr-defined": {
     "total": 3,
     "unreasoned": 3
