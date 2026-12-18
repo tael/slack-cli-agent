@@ -719,7 +719,7 @@ class TestPipeline:
         record = deps["audit"].records[0]
         assert record["auto_resume_n"] == 1 and record["auto_resume_origin_ts"] == "1700000001.000100"
 
-    def test_a_watch_registered_by_a_resumed_turn_has_no_message_to_mark(self, tmp_path, database) -> None:
+    def test_a_watch_registered_by_a_resumed_turn_marks_the_origin_message(self, tmp_path, database) -> None:
         watch = FakeWatchQueue()
         class Alive:
             def alive(self, channel: str, ts: str) -> bool:
@@ -734,7 +734,7 @@ class TestPipeline:
         pipeline.handle(owner_ctx(ts="1700000002.800100", extra={AUTO_RESUME_KEY: step}))
         assert deps["publisher"].posted, "origin_gone must not withhold the answer"
         (enqueued,) = watch.enqueued
-        assert enqueued["msg_ts"] == ""
+        assert enqueued["msg_ts"] == "1700000001.000100"
         assert WATCH_FOLLOWUP_KEY not in (enqueued["extra"] or {})
 
     def test_an_owner_dm_resume_runs_interactive(self, tmp_path, database) -> None:
