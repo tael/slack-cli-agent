@@ -598,8 +598,11 @@ def test_lint_and_unit_run_on_linux() -> None:
     assert re.search(r"runs-on: ubuntu-latest", _job_block("unit"))
 
 
-def test_no_job_waits_on_another_because_a_skipped_job_satisfies_a_required_check() -> None:
-    assert not re.search(r"^\s+needs:", WORKFLOW.read_text(encoding="utf-8"), re.MULTILINE)
+def test_only_the_aggregate_job_waits_on_others_because_a_skipped_job_satisfies_a_required_check() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    without_aggregate = text.replace(_job_block("all-green"), "")
+    assert not re.search(r"^\s+needs:", without_aggregate, re.MULTILINE)
+    assert re.search(r"^\s+needs:", _job_block("all-green"), re.MULTILINE)
 
 
 def test_only_pull_request_runs_are_cancelled_and_main_pushes_get_their_own_group() -> None:
