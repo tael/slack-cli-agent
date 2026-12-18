@@ -7,9 +7,12 @@ from typing import Any
 
 from slack_cli_agent.core.pipeline_deps import (
     AckOptions,
+    PeopleLookups,
     PlanOptions,
     Records,
+    ReplyDelivery,
     TurnInspection,
+    TurnPolicy,
     WatchPorts,
 )
 
@@ -20,6 +23,9 @@ BUNDLES: dict[str, type] = {
     "inspect": TurnInspection,
     "watch": WatchPorts,
     "records": Records,
+    "people": PeopleLookups,
+    "delivery": ReplyDelivery,
+    "policy": TurnPolicy,
 }
 
 

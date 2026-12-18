@@ -11,14 +11,27 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..auth.delegation import DelegationRecorder
+from ..auth.execution_policy import ExecutionPolicy
+from ..auth.tools import ToolPolicy
+from ..config.channel import ChannelConfig
+from ..guard.figurative import FigurativeGuard
 from ..observability.langfuse_stage_spans import StageSpanPublisher
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
 from ..observability.slow_report import SlowRequestReporter
+from ..prompt.retrieval import RetrievalConfig
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
+from ..session.awaiting import AwaitingPort
+from ..slack.generated_images import GeneratedImagePoster
+from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
+from ..slack.origin_alive import OriginAliveChecker
+from ..slack.tool_post import ToolPostMerger
+from ..slack.transcribe import TranscribeFn
 from .ack_claims import AckClaims
+from .auto_resume import AutoResume
 from .pipeline_ports import ThreadLedgerPort
 
 
@@ -106,3 +119,84 @@ class Records:
     # display at all; with one, each channel's `progress` setting decides.
     progress: ProgressCoordinator | None = None
     stage_spans: StageSpanPublisher | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PeopleLookups:
+    name_resolver: Callable[[str], str] = lambda user_id: user_id
+    # For AskerSection's bot-only branch. Looked up only for non-owner
+    # askers, since the owner is a person by definition.
+    asker_is_bot: Callable[[str], bool] = lambda user_id: False
+    mention_table: Callable[[], Mapping[str, str]] = dict
+    # Optional to avoid an extra Slack lookup where it's not needed.
+    participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None
+    linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool, str], str] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReplyDelivery:
+    # Optional to avoid an extra Slack lookup where it's not needed.
+    late_addendum: LateAddendumChecker | None = None
+    # Confirms the question message is still in its thread right before the
+    # reply is posted. Optional: without it the reply publishes as before,
+    # so a profile with no wiring degrades to "publish anyway".
+    origin_alive: OriginAliveChecker | None = None
+    # Writes the final answer over a file message the engine already
+    # posted through a tool this turn, instead of a second reply. None
+    # posts as before.
+    tool_post_merger: ToolPostMerger | None = None
+    # Uploads pictures a codex turn made and never posted. The tool
+    # post merger then writes the answer over that file message. None
+    # leaves them on disk as before.
+    generated_images: GeneratedImagePoster | None = None
+    # Shared with the caller so both the late-addendum check and the queue see
+    # the same consumed-messages record.
+    consumption: ThreadConsumption | None = None
+    # Writes the ts of an owner-turn reply addressed to a bot into the
+    # delegation ledger that bot reads. None: this bot never delegates.
+    delegation_recorder: DelegationRecorder | None = None
+    # When True, a reply with no `[[RECIPIENT:...]]` tag gets one tool-less
+    # re-ask for the tag alone; still none, and the turn ends silent. The
+    # deployment default is on (RuntimeSettings); this component default
+    # stays off so a pipeline built without settings publishes rather than
+    # goes quiet.
+    require_recipient: bool = False
+    # None skips persisting the awaiting-reply state entirely -- the
+    # [[ASK]] tag still gets stripped either way, since leaving it in
+    # the posted body would expose an internal protocol marker.
+    awaiting: AwaitingPort | None = None
+    # Transcribes voice attachments. Called here rather than at intake: on the
+    # socket handler thread it would hold up the intake mark and later events.
+    # None carries a failure reason on the attachment instead.
+    transcriber: TranscribeFn | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TurnPolicy:
+    # Without this the engine gets an empty tool list, which for the Claude
+    # CLI means no tools at all.
+    tool_policy: ToolPolicy | None = None
+    # Sets the guarantee this request demands of the engine. Defaulted
+    # rather than injected so no assembly path can leave it unset and
+    # silently drop enforcement.
+    execution_policy: ExecutionPolicy | None = None
+    # settings.mcp_routing. None selects nothing, leaving every MCP server on.
+    mcp_routing: Mapping[str, Any] | None = None
+    # settings.turn_token_warn. Logs a warning once this turn's token total reaches
+    # it; 0 or less turns it off. The answer is never blocked.
+    turn_token_warn: int = 0
+    # settings.pending_ledger. False drops the cross-turn ledger chain from
+    # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
+    pending_ledger: bool = True
+    auto_resume: AutoResume | None = None
+    request_timeout_sec: float = 900
+    # Read every turn, so the retrieval block can be switched off without a
+    # restart. None never retrieves.
+    retrieval_config: Callable[[], RetrievalConfig] | None = None
+    # settings.figurative_after_post: the figurative check runs after the
+    # post and fixes the message in place. None keeps it in the guards.
+    post_corrector: FigurativeGuard | None = None
+    # settings.figurative_in_stop_hook: per-turn env that has the Stop hook
+    # run the figurative corrector beside verify (guard/figurative.
+    # Precompute). Returns {} for a turn the check does not apply to.
+    figurative_env: Callable[[ChannelConfig | None], Mapping[str, str]] | None = None

@@ -16,7 +16,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
-from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.principal import Principal, TrustLevel, TurnTier
 from ..auth.tools import ToolPolicy
@@ -44,7 +43,6 @@ from ..engine.base import (
 from ..engine.runner import EngineInvoker
 from ..engine.tool_selection import ToolSelection
 from ..guard.base import GuardContext
-from ..guard.figurative import FigurativeGuard
 from ..guard.mentions import (
     Recipient,
     RecipientResolver,
@@ -58,7 +56,7 @@ from ..observability.audit import IncidentKind
 from ..observability.request_timing import RequestTiming
 from ..observability.stage_marks import StageMarks
 from ..prompt.composer import PromptComposer
-from ..prompt.retrieval import IndexCache, RetrievalConfig, render_excerpts, retrieve
+from ..prompt.retrieval import IndexCache, render_excerpts, retrieve
 from ..prompt.sections import (
     CompositionContext,
     is_silent,
@@ -66,7 +64,6 @@ from ..prompt.sections import (
 )
 from ..reliability.restart import OWNER_TURN_ENV
 from ..routing.workflow_router import ThreadContext, route
-from ..session.awaiting import AwaitingPort
 from ..session.manager import (
     SYSTEM_PROMPT_RESET_REASON,
     THRESHOLD_RESET_REASON,
@@ -75,13 +72,7 @@ from ..session.manager import (
 )
 from ..session.ports import SessionKey, SessionScope
 from ..slack.gate import ResponseGate
-from ..slack.generated_images import (
-    GeneratedImagePoster,
-)
-from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
-from ..slack.origin_alive import OriginAliveChecker
-from ..slack.tool_post import ToolPostMerger
-from ..slack.transcribe import TranscribeFn, transcribe_files
+from ..slack.transcribe import transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .audit_execution_path import execution_path_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
@@ -99,7 +90,16 @@ from .markers import (
 from .mcp_routing import encode_servers, select_mcp_servers
 from .pipeline_ack import IntakeAckStageMixin
 from .pipeline_compose import compose_turn_prompt
-from .pipeline_deps import AckOptions, PlanOptions, Records, TurnInspection, WatchPorts
+from .pipeline_deps import (
+    AckOptions,
+    PeopleLookups,
+    PlanOptions,
+    Records,
+    ReplyDelivery,
+    TurnInspection,
+    TurnPolicy,
+    WatchPorts,
+)
 from .pipeline_env import EngineEnvMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_plan_prestart import PlanStageMixin
@@ -198,54 +198,19 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         owner_user_id: str = "",
         co_owner_user_ids: frozenset[str] = frozenset(),
         reactions: ReactionPort | None = None,
-        name_resolver: Callable[[str], str] = lambda user_id: user_id,
-        # For AskerSection's bot-only branch. Looked up only for non-owner
-        # askers, since the owner is a person by definition.
-        asker_is_bot: Callable[[str], bool] = lambda user_id: False,
-        # When True, a reply with no `[[RECIPIENT:...]]` tag gets one tool-less
-        # re-ask for the tag alone; still none, and the turn ends silent. The
-        # deployment default is on (RuntimeSettings); this component default
-        # stays off so a pipeline built without settings publishes rather than
-        # goes quiet.
-        require_recipient: bool = False,
+        people: PeopleLookups,
+        delivery: ReplyDelivery,
         # True makes every owner turn end with the elapsed-time line.
         owner_elapsed_footer: bool = False,
         plan: PlanOptions,
         ack: AckOptions,
-        mention_table: Callable[[], Mapping[str, str]] = dict,
         inspect: TurnInspection,
         # Names people call this bot, and names of other bots. Both come from the
         # profile; the shadow router and the handoff claim check read them.
         call_names: Sequence[str] = (),
         other_bot_names: Sequence[str] = (),
         watch: WatchPorts,
-        # Optional to avoid an extra Slack lookup where it's not needed.
-        participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None,
-        linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool, str], str] | None = None,
-        # Optional to avoid an extra Slack lookup where it's not needed.
-        late_addendum: LateAddendumChecker | None = None,
-        # Confirms the question message is still in its thread right before the
-        # reply is posted. Optional: without it the reply publishes as before,
-        # so a profile with no wiring degrades to "publish anyway".
-        origin_alive: OriginAliveChecker | None = None,
-        # Writes the final answer over a file message the engine already
-        # posted through a tool this turn, instead of a second reply. None
-        # posts as before.
-        tool_post_merger: ToolPostMerger | None = None,
-        # Uploads pictures a codex turn made and never posted. The tool
-        # post merger then writes the answer over that file message. None
-        # leaves them on disk as before.
-        generated_images: GeneratedImagePoster | None = None,
-        # Shared with the caller so both the late-addendum check and the queue see
-        # the same consumed-messages record.
-        consumption: ThreadConsumption | None = None,
-        # Without this the engine gets an empty tool list, which for the Claude
-        # CLI means no tools at all.
-        tool_policy: ToolPolicy | None = None,
-        # Sets the guarantee this request demands of the engine. Defaulted
-        # rather than injected so no assembly path can leave it unset and
-        # silently drop enforcement.
-        execution_policy: ExecutionPolicy | None = None,
+        policy: TurnPolicy,
         readable_dirs: tuple[Path, ...] = (),
         records: Records,
         now: Callable[[], float] = time.time,
@@ -255,55 +220,25 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # Its own generator: run_id names a result file and is re-minted for the
         # retry, so sharing one source would tie the two lifetimes together.
         new_request_id: Callable[[], str] = lambda: uuid.uuid4().hex[:12],
-        # None skips persisting the awaiting-reply state entirely -- the
-        # [[ASK]] tag still gets stripped either way, since leaving it in
-        # the posted body would expose an internal protocol marker.
-        awaiting: AwaitingPort | None = None,
         # Fixed per profile: the apply-request marker path and launchd labels
         # the self-restart guard reads. None leaves the guard pathless.
         restart_env: Mapping[str, str] | None = None,
-        # Transcribes voice attachments. Called here rather than at intake: on the
-        # socket handler thread it would hold up the intake mark and later events.
-        # None carries a failure reason on the attachment instead.
-        transcriber: TranscribeFn | None = None,
-        # Writes the ts of an owner-turn reply addressed to a bot into the
-        # delegation ledger that bot reads. None: this bot never delegates.
-        delegation_recorder: DelegationRecorder | None = None,
-        # settings.mcp_routing. None selects nothing, leaving every MCP server on.
-        mcp_routing: Mapping[str, Any] | None = None,
-        # settings.turn_token_warn. Logs a warning once this turn's token total reaches
-        # it; 0 or less turns it off. The answer is never blocked.
-        turn_token_warn: int = 0,
-        # settings.figurative_after_post: the figurative check runs after the
-        # post and fixes the message in place. None keeps it in the guards.
-        post_corrector: FigurativeGuard | None = None,
         # Runs the after-post correction. Injected so a test runs it inline.
         spawn: Callable[[Callable[[], None]], None] | None = None,
-        # settings.figurative_in_stop_hook: per-turn env that has the Stop hook
-        # run the figurative corrector beside verify (guard/figurative.
-        # Precompute). Returns {} for a turn the check does not apply to.
-        figurative_env: Callable[[ChannelConfig | None], Mapping[str, str]] | None = None,
-        # settings.pending_ledger. False drops the cross-turn ledger chain from
-        # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
-        pending_ledger: bool = True,
-        auto_resume: AutoResume | None = None, request_timeout_sec: float = 900,
-        # Read every turn, so the retrieval block can be switched off without a
-        # restart. None never retrieves.
-        retrieval_config: Callable[[], RetrievalConfig] | None = None,
     ) -> None:
-        self._retrieval_config = retrieval_config
+        self._retrieval_config = policy.retrieval_config
         self._retrieval_index = IndexCache()
         self._retrieval_sent: dict[tuple[str, str], set[str]] = {}
         self._retrieval_lock = threading.Lock()
         self._session_turns = SessionTurnLocks()
-        self._post_corrector = post_corrector
-        self._figurative_env = figurative_env
-        self._pending_ledger = pending_ledger
-        self._auto_resume = auto_resume or AutoResume.disabled()
-        self._retry = RetryPolicy(request_timeout_sec, session_manager)
+        self._post_corrector = policy.post_corrector
+        self._figurative_env = policy.figurative_env
+        self._pending_ledger = policy.pending_ledger
+        self._auto_resume = policy.auto_resume or AutoResume.disabled()
+        self._retry = RetryPolicy(policy.request_timeout_sec, session_manager)
         self._spawn = spawn or _spawn_daemon
-        self._mcp_routing = mcp_routing
-        self._turn_token_warn = turn_token_warn
+        self._mcp_routing = policy.mcp_routing
+        self._turn_token_warn = policy.turn_token_warn
         self._access = access_policy
         self._transcript = transcript_builder
         self._composer = prompt_composer
@@ -326,9 +261,9 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             u for u in (owner_user_id, *co_owner_user_ids) if u
         )
         self._reactions = reactions
-        self._name_resolver = name_resolver
-        self._asker_is_bot = asker_is_bot
-        self._require_recipient = require_recipient
+        self._name_resolver = people.name_resolver
+        self._asker_is_bot = people.asker_is_bot
+        self._require_recipient = delivery.require_recipient
         self._owner_elapsed_footer = owner_elapsed_footer
         self._plan_gate_responses = plan.plan_gate_responses
         self._plan_workflows = dict(plan.plan_workflows or {})
@@ -352,8 +287,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # needs the same "is this user a bot" lookup for the ASKER→BOT fold and
         # for validating a BOT:id. Forces the leading mention for bot recipients
         # and drops a wrong leading bot-mention from owner/asker replies.
-        self._recipient_resolver = RecipientResolver(asker_is_bot)
-        self._mention_table = mention_table
+        self._recipient_resolver = RecipientResolver(people.asker_is_bot)
+        self._mention_table = people.mention_table
         self._slow_reporter = inspect.slow_reporter
         self._request_timing = inspect.request_timing
         self._turn_tools = inspect.turn_tools
@@ -367,17 +302,17 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._blocked_selfheal = inspect.blocked_selfheal
         self._command_fail_notify = inspect.command_fail_notify
         self._watch_eta_sec = watch.watch_eta_sec
-        self._participants = participants
-        self._linked_threads = linked_threads
-        self._late_addendum = late_addendum
-        self._origin_alive = origin_alive
-        self._delegation_recorder = delegation_recorder
-        self._tool_post_merger = tool_post_merger
-        self._generated_images = generated_images
-        self._consumption = consumption
+        self._participants = people.participants
+        self._linked_threads = people.linked_threads
+        self._late_addendum = delivery.late_addendum
+        self._origin_alive = delivery.origin_alive
+        self._delegation_recorder = delivery.delegation_recorder
+        self._tool_post_merger = delivery.tool_post_merger
+        self._generated_images = delivery.generated_images
+        self._consumption = delivery.consumption
         self._watch_queue = watch.watch_queue
-        self._tool_policy = tool_policy
-        self._execution_policy = execution_policy or ExecutionPolicy()
+        self._tool_policy = policy.tool_policy
+        self._execution_policy = policy.execution_policy or ExecutionPolicy()
         self._readable_dirs = readable_dirs
         self._response_archive = records.response_archive
         self._thread_ledger = records.thread_ledger
@@ -385,9 +320,9 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._stage_spans = records.stage_spans
         self._now = now
         self._monotonic = monotonic
-        self._awaiting = awaiting
+        self._awaiting = delivery.awaiting
         self._restart_env = dict(restart_env or {})
-        self._transcriber = transcriber
+        self._transcriber = delivery.transcriber
         self._gate = ResponseGate()
 
     def handle(self, ctx: RequestContext) -> HandleOutcome:

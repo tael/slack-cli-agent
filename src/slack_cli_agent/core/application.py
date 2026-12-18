@@ -218,6 +218,7 @@ from ..storage.database import Database
 from ..welcome.plugin import WelcomePlugin
 from ..welcome.service import WelcomeService
 from ..welcome.store import WelcomeStore
+from . import pipeline_deps as deps
 from .access import RequestAccess
 from .auto_resume import build_auto_resume
 from .context import RequestContext
@@ -228,7 +229,6 @@ from .maintenance_runners import MaintenanceRunners
 from .owner_notifications import OwnerNotifications
 from .periodic import PeriodicRunner
 from .pipeline import RequestPipeline
-from .pipeline_deps import AckOptions, PlanOptions, Records, TurnInspection, WatchPorts
 from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
 from .spawn import ThreadTaskSpawner
@@ -903,78 +903,18 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                     new_session_id=self.engine.new_session_id,
                 ),
                 engine=self.engine, invoker=self.engine_invoker, guard_pipeline=self._guards(),
-                post_corrector=(
-                    FigurativeGuard(self._settings, is_chat=self._is_chat_channel)
-                    if self._settings.figurative_check and self._settings.figurative_after_post
-                    else None
-                ),
-                figurative_env=(
-                    self._figurative_env
-                    if self._settings.figurative_check and self._settings.figurative_in_stop_hook
-                    and not self._settings.figurative_after_post
-                    else None
-                ),
-                pending_ledger=self._settings.pending_ledger, request_timeout_sec=self._settings.request_timeout_sec,
-                auto_resume=build_auto_resume(
-                    self._settings, self.audit(), self.queue(), self._profile.state_dir, self._turn_progress,
-                ),
                 publisher=self.publisher(), audit=self.audit(), channels=self._channels,
                 default_workdir=self._profile.work_root,
                 light_workdir=self._profile.light_workdir,
                 owner_user_id=self._profile.owner_user_id,
                 co_owner_user_ids=self._profile.co_owner_user_ids,
                 reactions=self.reactions(),
-                name_resolver=self.user_namer(),
-                # AskerSection's bot-only branch. Shares the resolver the
-                # output BotMentionGuard uses, so one lookup serves both.
-                asker_is_bot=self._bot_users.is_bot,
-                require_recipient=self._settings.require_recipient,
                 owner_elapsed_footer=self._profile.owner_elapsed_footer,
-                # Picks the MCP servers to attach from the request kind; empty attaches all.
-                mcp_routing=self._settings.mcp_routing,
-                turn_token_warn=self._settings.turn_token_warn,
-                retrieval_config=self._retrieval_config,
-                mention_table=self._names.name_table,
                 call_names=self._profile.call_names,
                 other_bot_names=self._profile.other_bot_names,
-                # built lazily rather than as a field — eagerly building it here would
-                # look up the bot user ID, making assembly alone call out to Slack
-                participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
-                linked_threads=lambda text, channel, attachments, as_owner, thread_ts: (
-                    self._linked_threads().of(text, channel, attachments, as_owner=as_owner, self_thread=thread_ts)
-                ),
-                late_addendum=self._late_addendum(),
-                origin_alive=SlackOriginAliveChecker(self._client),
-                tool_post_merger=SlackToolPostMerger(
-                    self._client,
-                    is_self=lambda msg: self.identity.is_self(msg),
-                    update=lambda channel, ts, text, rich: self.publisher().update(
-                        channel, ts, text, rich
-                    ),
-                    audit=self.audit().record,
-                ),
-                generated_images=SlackGeneratedImagePoster(
-                    self._client, image_home_for=self._image_home_for,
-                    audit=self.audit().record,
-                ),
-                consumption=self.consumption,
-                tool_policy=self.tool_policy(),
                 readable_dirs=self.readable_dirs,
-                # Persists the per-thread "waiting on a decision" flag so a
-                # short approval arriving hours later still reads as an
-                # answer and not a stray reaction — see session/awaiting.py.
-                awaiting=SqliteAwaitingStore(self._database),
                 restart_env=self.restart_guard_env(),
-                # Transcribed in the worker: on the intake path it would hold up the
-                # socket handler.
-                transcriber=Transcriber(),
-                # This bot hands work to another bot through the ledger
-                # that bot reads. Off unless the profile names the file.
-                delegation_recorder=(
-                    DelegationRecorder(self._profile.delegation_record, delegator=self._profile.name)
-                    if self._profile.delegation_record is not None else None
-                ),
-                plan=PlanOptions(
+                plan=deps.PlanOptions(
                     # 0 when the profile turned the flow off.
                     plan_gate_responses=self._settings.plan_gate_responses if self._settings.plan_flow else 0,
                     plan_intake=self._settings.plan_intake, plan_refine=self._settings.plan_refine,
@@ -986,11 +926,11 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                     plan_result=self._read_plan_result, plan_file=self._plan_file_path,
                     plan_prestart=self._settings.plan_prestart,
                 ),
-                ack=AckOptions(
+                ack=deps.AckOptions(
                     intake_ack=self._settings.intake_ack, intake_ack_after_sec=self._settings.intake_ack_after_sec,
                     main_ack=self._settings.main_ack, ack_claims=ack_claims_for(self._settings, self._profile.paths),
                 ),
-                inspect=TurnInspection(
+                inspect=deps.TurnInspection(
                     turn_tools=self._turn_tool_names, turn_subagents=self._turn_subagent_names,
                     turn_tool_usage=self._turn_tool_usage, turn_failed_tools=self._turn_failed_tools,
                     turn_model=self._turn_model_name, codex_review=self._codex_review_source(),
@@ -1000,14 +940,74 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                     slow_reporter=self._slow_reporter(), blocked_selfheal=self._selfheal_blocked_tools,
                     command_fail_notify=self._notify_command_failures,
                 ),
-                watch=WatchPorts(
+                watch=deps.WatchPorts(
                     watch_queue=self.watch_jobs(), watch_results=self.watch_results(),
                     watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
                 ),
-                records=Records(
+                records=deps.Records(
                     response_archive=self.response_archive(),
                     thread_ledger=ThreadLedger(self._profile.paths.root / "ledgers"), progress=self.progress(),
                     stage_spans=StageSpanPublisher.from_settings(self._settings),
+                ),
+                people=deps.PeopleLookups(
+                    name_resolver=self.user_namer(),
+                    # AskerSection's bot-only branch. Shares the resolver the
+                    # output BotMentionGuard uses, so one lookup serves both.
+                    asker_is_bot=self._bot_users.is_bot, mention_table=self._names.name_table,
+                    # built lazily rather than as a field — eagerly building it here would
+                    # look up the bot user ID, making assembly alone call out to Slack
+                    participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
+                    linked_threads=lambda text, channel, attachments, as_owner, thread_ts: (
+                        self._linked_threads().of(text, channel, attachments, as_owner=as_owner, self_thread=thread_ts)
+                    ),
+                ),
+                delivery=deps.ReplyDelivery(
+                    late_addendum=self._late_addendum(), origin_alive=SlackOriginAliveChecker(self._client),
+                    tool_post_merger=SlackToolPostMerger(
+                        self._client,
+                        is_self=lambda msg: self.identity.is_self(msg),
+                        update=lambda channel, ts, text, rich: self.publisher().update(channel, ts, text, rich),
+                        audit=self.audit().record,
+                    ),
+                    generated_images=SlackGeneratedImagePoster(
+                        self._client, image_home_for=self._image_home_for, audit=self.audit().record,
+                    ),
+                    consumption=self.consumption,
+                    # This bot hands work to another bot through the ledger
+                    # that bot reads. Off unless the profile names the file.
+                    delegation_recorder=(
+                        DelegationRecorder(self._profile.delegation_record, delegator=self._profile.name)
+                        if self._profile.delegation_record is not None else None
+                    ),
+                    require_recipient=self._settings.require_recipient,
+                    # Persists the per-thread "waiting on a decision" flag so a
+                    # short approval arriving hours later still reads as an
+                    # answer and not a stray reaction — see session/awaiting.py.
+                    awaiting=SqliteAwaitingStore(self._database),
+                    # Transcribed in the worker: on the intake path it would hold up the
+                    # socket handler.
+                    transcriber=Transcriber(),
+                ),
+                policy=deps.TurnPolicy(
+                    tool_policy=self.tool_policy(),
+                    # Picks the MCP servers to attach from the request kind; empty attaches all.
+                    mcp_routing=self._settings.mcp_routing, turn_token_warn=self._settings.turn_token_warn,
+                    pending_ledger=self._settings.pending_ledger,
+                    auto_resume=build_auto_resume(
+                        self._settings, self.audit(), self.queue(), self._profile.state_dir, self._turn_progress,
+                    ),
+                    request_timeout_sec=self._settings.request_timeout_sec, retrieval_config=self._retrieval_config,
+                    post_corrector=(
+                        FigurativeGuard(self._settings, is_chat=self._is_chat_channel)
+                        if self._settings.figurative_check and self._settings.figurative_after_post
+                        else None
+                    ),
+                    figurative_env=(
+                        self._figurative_env
+                        if self._settings.figurative_check and self._settings.figurative_in_stop_hook
+                        and not self._settings.figurative_after_post
+                        else None
+                    ),
                 ),
             )
 
