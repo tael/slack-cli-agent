@@ -590,7 +590,7 @@ def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: i
     ("subcommand", "tool"),
     [
         ("lint", "ruff"),
-        ("type", "mypy"),
+        ("type", "python"),
         ("comments", "python"),
         ("identifiers", "python"),
         ("policy", "python"),
