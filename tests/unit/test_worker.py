@@ -108,13 +108,16 @@ class FakeReclaimQueue:
         return self.result
 
 
+def _no_sleep(_seconds: float) -> None: ...
+
+
 def make_worker(
     *,
     database,
     handler=None,
     catchup=None,
     settings: RuntimeSettings | None = None,
-    sleep=lambda s: None,
+    sleep=None,
     now=time.time,
     heartbeat_queue=None,
     admin=None,
@@ -123,6 +126,9 @@ def make_worker(
 ):
     from slack_cli_agent.core.worker import Worker
 
+    # Idle waits are skipped, but the heartbeat thread must not become a hot write loop.
+    heartbeat_wait = threading.Event.wait if sleep is None else None
+    sleep = sleep or _no_sleep
     settings = settings or RuntimeSettings(heartbeat_interval_sec=0.01)
     queue = SqliteJobQueue(database, now=now)
     client = FakeSlackClient()
@@ -137,6 +143,7 @@ def make_worker(
         settings=settings,
         now=now,
         sleep=sleep,
+        heartbeat_wait=heartbeat_wait,
         admin=admin,
         active=active,
         slots=slots,
@@ -332,9 +339,7 @@ class TestHeartbeat:
     def test_heartbeat_is_refreshed_while_processing(self, database) -> None:
         blocking = BlockingHandler()
         settings = RuntimeSettings(heartbeat_interval_sec=0.01)
-        worker, queue, _client = make_worker(
-            database=database, handler=blocking, settings=settings, sleep=time.sleep
-        )
+        worker, queue, _client = make_worker(database=database, handler=blocking, settings=settings)
         queue.enqueue(ctx("1.1"))
 
         thread = threading.Thread(target=worker.run_once)
@@ -949,12 +954,7 @@ class TestConcurrentProcessingLimit:
         # before the third arrives, so the wait cap tracks the test deadline.
         handler = concurrency_measuring_handler(expected=3, timeout=self._deadline_sec)
         settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=3)
-        # A no-op sleep turns each heartbeat loop into a tight write loop; under
-        # xdist load two of them kept the third claim's BEGIN IMMEDIATE waiting
-        # for 5-9 s (66k-92k heartbeats), past the deadline. Real sleep paces them.
-        worker, queue, _client = make_worker(
-            database=database, handler=handler, settings=settings, sleep=time.sleep
-        )
+        worker, queue, _client = make_worker(database=database, handler=handler, settings=settings)
         for i in range(3):
             queue.enqueue(ctx(f"{i}.0", thread=f"t{i}"))
         # Not bounded by poll count: one empty poll would end the loop before
