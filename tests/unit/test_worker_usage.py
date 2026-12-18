@@ -1,0 +1,125 @@
+"""Tests for per-worker usage read from a session transcript and the worker files beside it."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from slack_cli_agent.observability.langfuse_trace import LangfuseTraceReader
+from slack_cli_agent.observability.worker_report import format_trace_note, format_workers
+from slack_cli_agent.observability.worker_usage import (
+    ToolCapResolver,
+    read_worker_runs,
+    tool_cap_from_prompt,
+)
+
+SINCE = 1_700_000_000.0
+
+
+def _iso(offset: float) -> str:
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(SINCE + offset, UTC).isoformat().replace("+00:00", "Z")
+
+
+def _write_lines(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+
+def _result_line(offset: float, agent_id: str, agent_type: str, duration_ms: int, tool_uses: int) -> dict:
+    return {
+        "type": "user", "timestamp": _iso(offset),
+        "toolUseResult": {
+            "status": "completed", "agentId": agent_id, "agentType": agent_type,
+            "resolvedModel": "model-w", "totalDurationMs": duration_ms, "totalToolUseCount": tool_uses,
+            "usage": {"output_tokens": 123},
+        },
+    }
+
+
+def _tool_lines(base: float, duration: float, *, guard: bool = False) -> list[dict]:
+    result: dict = {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}
+    if guard:
+        result.update(is_error=True, content="이 턴은 남은 시간이 없다\n[가드: turn_budget]")
+    return [
+        {"timestamp": _iso(base), "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "git push origin branch"}},
+        ]}},
+        {"timestamp": _iso(base + duration), "message": {"content": [result]}},
+    ]
+
+
+def _session(tmp_path: Path) -> Path:
+    transcript = tmp_path / "sess.jsonl"
+    _write_lines(transcript, [
+        _result_line(100, "aaa", "coder", 90_000, 40),
+        _result_line(60, "bbb", "handoff", 30_000, 3),
+        _result_line(5000, "late", "coder", 1_000, 1),
+    ])
+    _write_lines(tmp_path / "sess" / "subagents" / "agent-aaa.jsonl", _tool_lines(20, 70, guard=True))
+    return transcript
+
+
+class TestReadWorkerRuns:
+    def test_reads_usage_and_orders_by_start(self, tmp_path):
+        runs = read_worker_runs(_session(tmp_path), SINCE, SINCE + 200)
+        assert [run.agent_id for run in runs] == ["aaa", "bbb"]
+        coder = runs[0]
+        assert (coder.duration_sec, coder.tool_uses, coder.output_tokens, coder.model) == (90.0, 40, 123, "model-w")
+        assert coder.start_ts == SINCE + 10
+
+    def test_longest_tool_and_guard_blocks_come_from_worker_file(self, tmp_path):
+        coder = read_worker_runs(_session(tmp_path), SINCE, SINCE + 200)[0]
+        assert coder.longest_tool is not None
+        assert (coder.longest_tool.name, coder.longest_tool.sec) == ("Bash", 70.0)
+        assert coder.longest_tool.brief == "Bash git push origin branch"
+        assert coder.budget_blocks == 1
+
+    def test_worker_without_file_has_no_detail(self, tmp_path):
+        handoff = read_worker_runs(_session(tmp_path), SINCE, SINCE + 200)[1]
+        assert handoff.longest_tool is None
+        assert handoff.budget_blocks == 0
+
+    def test_cap_reached_only_when_known(self, tmp_path):
+        transcript = _session(tmp_path)
+        runs = read_worker_runs(transcript, SINCE, SINCE + 200, lambda name: 40 if name == "coder" else None)
+        assert runs[0].hit_tool_cap is True
+        assert runs[1].tool_cap is None and runs[1].hit_tool_cap is False
+
+    def test_missing_transcript_is_empty(self, tmp_path):
+        assert read_worker_runs(tmp_path / "none.jsonl", SINCE, SINCE + 10) == ()
+
+
+class TestToolCap:
+    def test_parses_cap_line(self):
+        assert tool_cap_from_prompt("## 상한\n\n- 도구 호출은 40회 이내, 경과 시간은 10분 이내") == 40
+        assert tool_cap_from_prompt("no cap here") is None
+
+    def test_packaged_default_and_bot_copy(self, tmp_path):
+        assert ToolCapResolver()("coder") == 40
+        assert ToolCapResolver()("nonexistent") is None
+        (tmp_path / "coder.md").write_text("- 도구 호출은 20회 이내", encoding="utf-8")
+        assert ToolCapResolver(tmp_path)("coder") == 20
+        assert ToolCapResolver(tmp_path)("handoff") == 20
+        assert ToolCapResolver(tmp_path)("../coder") is None
+
+
+class TestReport:
+    def test_table_marks_cap_and_longest_tool(self, tmp_path):
+        runs = read_worker_runs(_session(tmp_path), SINCE, SINCE + 200, lambda name: 40 if name == "coder" else None)
+        text = format_workers(runs)
+        assert "40/40회 상한 도달" in text
+        assert "Bash git push origin branch (70.0초)" in text
+        assert format_workers(()) == ""
+
+    def test_disabled_langfuse_gives_reason(self):
+        lookup = LangfuseTraceReader(enabled=False).lookup("s", 0.0, 1.0)
+        assert lookup.trace is None and "꺼져" in lookup.unavailable
+        assert "꺼져" in format_trace_note(lookup.unavailable)
+        assert format_trace_note("") == ""
+
+    def test_failed_command_gives_reason(self):
+        reader = LangfuseTraceReader(enabled=True, command=("false", "-q"))
+        lookup = reader.lookup("s", 0.0, 1.0)
+        assert lookup.trace is None and "종료 코드" in lookup.unavailable

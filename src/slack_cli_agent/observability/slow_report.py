@@ -8,7 +8,7 @@ import logging
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -22,6 +22,8 @@ from ..render.table import as_table
 from ..slack.text import clean_excerpt
 from .langfuse_trace import LangfuseTrace, LangfuseTraceReader
 from .stream_breakdown import StreamBreakdown, StreamBreakdownCalculator
+from .worker_report import format_trace_note, format_workers
+from .worker_usage import ToolCapLookup, WorkerRun, read_worker_runs_of
 
 #: Maps the name of the engine that answered to the reader for its transcript
 #: format. Empty name means the profile's primary engine.
@@ -40,6 +42,9 @@ class TurnSignals:
 
     missing_agents: tuple[str, ...] = ()
     stop_blocks: int = 0
+    workers: tuple[WorkerRun, ...] = ()
+    trace_note: str = ""
+    """Why the Langfuse trace is absent, empty when it was read."""
 
 
 def read_turn_signals(
@@ -458,8 +463,14 @@ class SlowReportFormatter:
         summary = "*느린 요청 트러블슈팅*\n\n" + as_table(rows) + "\n\n시간 분해와 원인은 이 스레드에 이어 답니다."
 
         detail = self._format_detail(meta, breakdown, show_assumed=measured is None, signals=signals)
+        # The per-worker table stands in for the trace's subagent table when the trace is absent.
+        workers = signals.workers if signals is not None else ()
+        trace_note = signals.trace_note if signals is not None else ""
+        hand_back = format_workers(workers) if trace is None or not trace.subagents else ""
         extra = "\n\n".join(
-            part for part in (self._format_measured(measured), self._format_trace(trace)) if part
+            part for part in (
+                self._format_measured(measured), self._format_trace(trace), hand_back, format_trace_note(trace_note),
+            ) if part
         )
         return summary, (detail + "\n\n" + extra if extra else detail)
 
@@ -864,13 +875,14 @@ class SlowRequestReporter:
         troubleshoot_channel: str,
         readers: TranscriptReaderResolver,
         usage_row_builder: UsageRowBuilder | None = None,
-        measured_calculator: StreamBreakdownCalculator | None = None,
         trace_reader: LangfuseTraceReader | None = None,
+        tool_cap_of: ToolCapLookup | None = None,
     ) -> None:
+        self._tool_cap_of = tool_cap_of
         self._publisher = publisher
         self._calculator = calculator
         self._readers = readers
-        self._measured_calculator = measured_calculator or StreamBreakdownCalculator()
+        self._measured_calculator = StreamBreakdownCalculator()
         self._trace_reader = trace_reader or LangfuseTraceReader()
         self._diagnostician = diagnostician
         self._formatter = formatter
@@ -913,16 +925,17 @@ class SlowRequestReporter:
             meta.usage, self._troubleshoot_channel,
             reader=reader, session_id=meta.session_id, model=meta.model,
         )
-        measured, trace = self._measured_parts(reader, meta)
+        measured, trace, trace_note = self._measured_parts(reader, meta)
         signals: TurnSignals | None = None
         try:
             until = (meta.started + meta.elapsed_wall) if meta.started is not None else None
             signals = read_turn_signals(reader, meta.session_id, meta.started, until)
         except Exception as exc:  # noqa: BLE001 — a signal failure must not drop the report
             log.warning("턴 신호를 읽지 못했다 %s : %s", meta.session_id[:8], exc)
+        workers = read_worker_runs_of(reader, meta.session_id, meta.started, meta.elapsed_wall, self._tool_cap_of)
         summary, detail = self._formatter.format(
             meta, diagnosis, breakdown, usage_rows=usage_rows, measured=measured, trace=trace,
-            signals=signals,
+            signals=replace(signals or TurnSignals(), trace_note=trace_note, workers=workers),
         )
 
         parent_ts = self._publisher.post(self._troubleshoot_channel, None, summary, rich=True)
@@ -934,7 +947,7 @@ class SlowRequestReporter:
 
     def _measured_parts(
         self, reader: SessionTranscriptReader, meta: SlowRequestMeta,
-    ) -> tuple[StreamBreakdown | None, LangfuseTrace | None]:
+    ) -> tuple[StreamBreakdown | None, LangfuseTrace | None, str]:
         """The stream split and the Langfuse side, each dropped on its own failure.
 
         Neither may take the report down with it: the estimate-based breakdown
@@ -943,6 +956,7 @@ class SlowRequestReporter:
         started = meta.started
         measured: StreamBreakdown | None = None
         trace: LangfuseTrace | None = None
+        trace_note = "요청 시작 시각을 몰라 조회하지 않았습니다"
         try:
             measured = self._measured_calculator.compute(
                 reader.read(meta.session_id), since_ts=started,
@@ -952,10 +966,12 @@ class SlowRequestReporter:
             log.warning("실측 분해에 실패했다 %s : %s", meta.session_id[:8], exc)
         if started is not None:
             try:
-                trace = self._trace_reader.read(meta.session_id, started, started + meta.elapsed_wall)
+                found = self._trace_reader.lookup(meta.session_id, started, started + meta.elapsed_wall)
+                trace, trace_note = found.trace, found.unavailable
             except Exception as exc:  # noqa: BLE001 — a Langfuse failure must not drop the report
                 log.warning("랭퓨즈 조회에 실패했다 %s : %s", meta.session_id[:8], type(exc).__name__)
-        return measured, trace
+                trace_note = f"랭퓨즈 조회 중 오류가 났습니다({type(exc).__name__})"
+        return measured, trace, trace_note
 
 
 __all__ = [

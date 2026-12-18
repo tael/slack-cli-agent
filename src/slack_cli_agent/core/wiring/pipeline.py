@@ -31,7 +31,7 @@ from ...observability.slow_report import (
     TimeBreakdownCalculator,
     UsageRowBuilder,
 )
-from ...observability.stream_breakdown import StreamBreakdownCalculator
+from ...observability.worker_usage import ToolCapResolver
 from ...session.awaiting import SqliteAwaitingStore
 from ...session.manager import SessionManager
 from ...session.store import SqliteSessionStore
@@ -302,6 +302,6 @@ class PipelineWiring:
             formatter=SlowReportFormatter(app._settings.assumed_tokens_per_sec),
             settings=settings or app._settings,
             troubleshoot_channel=app._profile.troubleshoot_channel,
-            measured_calculator=StreamBreakdownCalculator(),
             trace_reader=LangfuseTraceReader.from_settings(app._settings),
+            tool_cap_of=ToolCapResolver(app._profile.paths.agents),
         )

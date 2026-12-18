@@ -69,6 +69,14 @@ class GenerationTotal:
 
 
 @dataclass(frozen=True)
+class TraceLookup:
+    """A trace read, or the one-line reason there is none."""
+
+    trace: LangfuseTrace | None
+    unavailable: str = ""
+
+
+@dataclass(frozen=True)
 class LangfuseTrace:
     subagents: tuple[SubagentSpan, ...]
     tools: tuple[ToolTotal, ...]
@@ -204,8 +212,13 @@ class LangfuseTraceReader:
     def read(
         self, session_id: str, since_ts: float, until_ts: float,
     ) -> LangfuseTrace | None:
-        if not self._enabled or not session_id:
-            return None
+        return self.lookup(session_id, since_ts, until_ts).trace
+
+    def lookup(self, session_id: str, since_ts: float, until_ts: float) -> TraceLookup:
+        if not self._enabled:
+            return TraceLookup(None, "랭퓨즈 조회가 꺼져 있습니다(langfuse_trace_enabled 가 거짓)")
+        if not session_id:
+            return TraceLookup(None, "세션 id 가 없어 랭퓨즈를 조회하지 못했습니다")
         query = _QUERY
         params = [
             f"--param_session={session_id}",
@@ -225,17 +238,18 @@ class LangfuseTraceReader:
                 "랭퓨즈 트레이스 조회에 실패했다 %s : %s (제한 %.1f초)",
                 session_id[:8], type(exc).__name__, self._timeout_sec,
             )
-            return None
+            return TraceLookup(None, f"랭퓨즈 조회 명령을 실행하지 못했습니다({type(exc).__name__})")
         if done.returncode != 0:
             log.warning(
                 "랭퓨즈 트레이스 조회가 %d 로 끝났다 %s : %s",
                 done.returncode, session_id[:8], _safe_stderr(done.stderr or ""),
             )
-            return None
+            return TraceLookup(None, f"랭퓨즈 조회 명령이 종료 코드 {done.returncode} 로 끝났습니다")
         trace = self._parse(done.stdout)
         if trace is None:
             log.info("랭퓨즈에 이 세션 구간의 기록이 없다 %s", session_id[:8])
-        return trace
+            return TraceLookup(None, "랭퓨즈에 이 요청 구간의 기록이 없습니다")
+        return TraceLookup(trace)
 
     @classmethod
     def from_settings(cls, settings: RuntimeSettings) -> LangfuseTraceReader:
@@ -308,4 +322,5 @@ __all__ = [
     "LangfuseTraceReader",
     "SubagentSpan",
     "ToolTotal",
+    "TraceLookup",
 ]

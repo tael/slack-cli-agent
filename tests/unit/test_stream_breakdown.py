@@ -306,5 +306,7 @@ def test_langfuse_reader_exception_does_not_drop_the_report() -> None:
     reporter._measured_calculator = StreamBreakdownCalculator()
     reporter._trace_reader = cast(LangfuseTraceReader, _Boom())
     meta = SimpleNamespace(session_id="abcdefghij", started=1.0, elapsed_wall=5.0)
-    measured, trace = reporter._measured_parts(cast(SessionTranscriptReader, _Reader()), cast(SlowRequestMeta, meta))
+    measured, trace, _note = reporter._measured_parts(
+        cast(SessionTranscriptReader, _Reader()), cast(SlowRequestMeta, meta),
+    )
     assert measured is None and trace is None
