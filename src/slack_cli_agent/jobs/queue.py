@@ -9,7 +9,14 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from uuid import uuid4
 
-from ..core.context import ABSORBED_FIELD, AUTO_RESUME_KEY, RequestContext
+from ..core.context import (
+    ABSORBED_FIELD,
+    AUTO_RESUME_KEY,
+    RequestContext,
+    queue_absorbed_targets,
+    reaction_target,
+    with_queue_absorbed,
+)
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
 from .ports import ChainTail, DailyCapReachedError, Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
@@ -194,7 +201,23 @@ class SqliteJobQueue(SqliteRepository):
                     (JobStatus.COMPLETED.value, now, "대표 요청에 흡수됨", row["id"]),
                 )
                 buried.append(RequestContext.from_json(row["payload"]))
-        return self._to_job(rep_row, attempts_delta=1, lease=lease), buried
+            rep = RequestContext.from_json(rep_row["payload"])
+            if buried:
+                rep = with_queue_absorbed(rep, self._absorbed_targets(rep, buried))
+                conn.execute("UPDATE jobs SET payload = ? WHERE id = ?", (rep.to_json(), rep_row["id"]))
+        job = self._to_job(rep_row, attempts_delta=1, lease=lease)
+        return replace(job, context=rep), buried
+
+    @staticmethod
+    def _absorbed_targets(rep: RequestContext, buried: Sequence[RequestContext]) -> list[str]:
+        found: list[str] = []
+        for message in buried:
+            found.append(reaction_target(message))
+            step = (message.extra or {}).get(AUTO_RESUME_KEY) or {}
+            found.extend(str(ts) for ts in step.get(ABSORBED_FIELD) or [])
+            found.extend(queue_absorbed_targets(message))
+        own = reaction_target(rep)
+        return [ts for ts in dict.fromkeys(found) if ts != own]
 
     def heartbeat(self, job_id: int, lease: str) -> None:
         self._execute(

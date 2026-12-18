@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 
 from ..admin.admission import AdminAdmission, ClaimUnavailable
 from ..config.settings import RuntimeSettings
-from ..core.context import RequestContext
+from ..core.context import RequestContext, queue_absorbed_targets
 from ..core.lifecycle import InflightCounter, InflightRegistry
 from ..core.ports import HandleOutcome, RequestHandler
 from ..engine.claude_interactive.pty_driver import terminate_live_interactive
@@ -40,6 +40,7 @@ _Mark = Callable[[str, str], None]
 
 ORPHAN_MARK_WINDOW_SEC = 6 * 3600.0
 ORPHAN_MARK_MAX_LOOKUPS = 50
+ATTACH_ABSORBED_ATTEMPTS = 2
 IN_PROGRESS_MARKS = frozenset({"eyes", "hourglass"})
 
 log = logging.getLogger(__name__)
@@ -372,11 +373,13 @@ class Worker:
     def _absorbed_by(self, context: RequestContext, buried: Sequence[RequestContext]) -> list[str]:
         """Reaction targets that settle with this turn: the messages buried behind it and
         the ones an earlier step of its chain, or a step buried here, already carried."""
-        found = [*absorbed_targets(context)]
+        found = [*absorbed_targets(context), *queue_absorbed_targets(context)]
         for message in buried:
             found.append(reaction_ts(message))
             found.extend(absorbed_targets(message))
-        return list(dict.fromkeys(found))
+            found.extend(queue_absorbed_targets(message))
+        own = reaction_ts(context)
+        return [ts for ts in dict.fromkeys(found) if ts != own]
 
     def _hand_off_absorbed(self, job: Job, context: RequestContext) -> set[str]:
         """Moves the absorbed messages onto the resume step this turn queued, so they take the
@@ -386,16 +389,22 @@ class Worker:
         targets = self._absorbed_by(context, buried)
         if not targets:
             return set()
-        try:
-            attached = self._queue.attach_absorbed(
-                context.channel, next_step_ts(context), targets, fence=JobFence(job.id, job.lease),
-            )
-        except LeaseLostError:
-            return set()
-        except Exception:
-            log.warning("흡수 메시지를 이어받기 단계에 싣지 못했다 : %s:%s", context.channel, context.ts, exc_info=True)
-            return set()
-        return set(targets) if attached else set()
+        for attempt in range(ATTACH_ABSORBED_ATTEMPTS):
+            try:
+                attached = self._queue.attach_absorbed(
+                    context.channel, next_step_ts(context), targets, fence=JobFence(job.id, job.lease),
+                )
+            except LeaseLostError:
+                return set()
+            except Exception:
+                log.warning(
+                    "흡수 메시지를 이어받기 단계에 싣지 못했다 (%d회째) : %s:%s",
+                    attempt + 1, context.channel, context.ts, exc_info=True,
+                )
+                continue
+            return set(targets) if attached else set()
+        # Left unmarked: a failed mark now would contradict a chain that is still running.
+        return set(targets)
 
     def _finish(self, job: Job, context: RequestContext, outcome: HandleOutcome) -> None:
         mark: _Mark | None

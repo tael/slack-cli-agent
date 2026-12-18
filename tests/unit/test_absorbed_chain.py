@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from test_worker import FakeHandler, ctx, make_worker
 
 from slack_cli_agent.core.auto_resume import synthetic_ts
-from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext
+from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext, queue_absorbed_targets
 from slack_cli_agent.core.ports import HandleOutcome
 
 ORIGIN = "1700000001.000100"
@@ -138,3 +138,70 @@ class TestAbsorbedMessagesFollowTheChain:
         worker.reclaim()
 
         assert ("add", "C1", BURIED, "x") in client.calls
+
+
+class TestAbsorbedListSurvivesTheProcess:
+    def test_the_claim_stores_the_buried_messages_on_the_representative_row(self, database) -> None:
+        _, queue, _ = make_worker(database=database)
+        queue.enqueue(ctx(BURIED, ORIGIN))
+        queue.enqueue(ctx(ORIGIN))
+
+        job, buried = queue.claim_next_representative("w")
+
+        assert job is not None and len(buried) == 1
+        assert queue_absorbed_targets(job.context) == [BURIED]
+
+    def test_a_requeued_representative_still_carries_the_list_for_a_new_worker(self, database) -> None:
+        _, queue, _ = make_worker(database=database)
+        queue.enqueue(ctx(BURIED, ORIGIN))
+        queue.enqueue(ctx(ORIGIN))
+        job, _ = queue.claim_next_representative("w")
+        queue.requeue(job.id, lease=job.lease)
+
+        handler = FakeHandler()
+        fresh, _, client = make_worker(database=database, handler=handler)
+        fresh.run_once()
+
+        assert ("add", "C1", BURIED, "white_check_mark") in client.calls
+
+    def test_a_shutdown_requeue_does_not_lose_the_list(self, database) -> None:
+        worker, queue, _ = make_worker(database=database)
+        queue.enqueue(ctx(BURIED, ORIGIN))
+        queue.enqueue(ctx(ORIGIN))
+        job, buried = queue.claim_next_representative("w")
+        worker._bury_behind(job, buried)
+        worker._running[job.id] = job
+        worker.shutdown()
+
+        fresh, _, client = make_worker(database=database)
+        fresh.run_once()
+
+        assert ("add", "C1", BURIED, "white_check_mark") in client.calls
+
+    def test_a_representative_that_absorbs_a_requeued_one_inherits_its_list(self, database) -> None:
+        _, queue, _ = make_worker(database=database)
+        queue.enqueue(ctx(BURIED, ORIGIN))
+        queue.enqueue(ctx(ORIGIN))
+        job, _ = queue.claim_next_representative("w")
+        queue.requeue(job.id, lease=job.lease)
+        queue.enqueue(ctx("1700000009.000001", ORIGIN))
+
+        newer, buried = queue.claim_next_representative("w")
+
+        assert newer is not None and len(buried) == 1
+        assert set(queue_absorbed_targets(newer.context)) == {BURIED, ORIGIN}
+
+    def test_a_failing_attach_does_not_mark_the_absorbed_message_failed(self, database) -> None:
+        handler = ResumingHandler(queue=None, outcomes=[HandleOutcome(ok=False, failure="timeout", resumed=True)])
+        worker, queue, client = make_worker(database=database, handler=handler)
+        handler.queue = queue
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("db")
+
+        queue.attach_absorbed = broken
+        queue.enqueue(ctx(BURIED, ORIGIN))
+        queue.enqueue(ctx(ORIGIN))
+        worker.run_once()
+
+        assert ("add", "C1", BURIED, "x") not in client.calls

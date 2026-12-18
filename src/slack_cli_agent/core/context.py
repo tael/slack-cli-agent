@@ -19,6 +19,11 @@ WATCH_FOLLOWUP_KEY = "watch_followup"
 AUTO_RESUME_KEY = "auto_resume"
 ABSORBED_FIELD = "absorbed"
 
+#: `extra` key the queue writes on a representative when it claims it: the reaction
+#: targets of the queued messages collapsed behind it. Kept on the row so a restart or
+#: a requeue does not lose them.
+QUEUE_ABSORBED_KEY = "queue_absorbed"
+
 
 @dataclass(frozen=True)
 class RequestContext:
@@ -74,3 +79,18 @@ class RequestContext:
         data["files"] = tuple(data.get("files") or ())
         data["unfurl_attachments"] = tuple(data.get("unfurl_attachments") or ())
         return cls(**data)
+
+
+def reaction_target(ctx: RequestContext) -> str:
+    """The message a request's reaction belongs on: a resume step marks its origin."""
+    step = (ctx.extra or {}).get(AUTO_RESUME_KEY)
+    return str(step.get("origin_ts") or ctx.ts) if step else ctx.ts
+
+
+def queue_absorbed_targets(ctx: RequestContext) -> list[str]:
+    return [str(ts) for ts in (ctx.extra or {}).get(QUEUE_ABSORBED_KEY) or []]
+
+
+def with_queue_absorbed(ctx: RequestContext, targets: list[str]) -> RequestContext:
+    merged = list(dict.fromkeys([*queue_absorbed_targets(ctx), *targets]))
+    return replace(ctx, extra={**(ctx.extra or {}), QUEUE_ABSORBED_KEY: merged})
