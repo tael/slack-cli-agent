@@ -61,10 +61,18 @@ fi
 
 # Every check below is defined once in tools/checks.sh, the same entry point
 # the push gate and CI call, so the hook cannot run a narrower rule set.
-checks="$(git rev-parse --show-toplevel)/tools/checks.sh"
+#
+# The checks read an export of the index, not the work tree: a violation that
+# is staged but already fixed in the work tree must still stop the commit. The
+# push gate exports the commit the same way. Nothing staged means the commit
+# changes no file, so there is nothing to export.
+top="$(git rev-parse --show-toplevel)"
+if git diff --cached --quiet; then
+  exit 0
+fi
 
 # A check that exits 69 already said which tool is missing; any other
-# failure is a violation in the tree and gets the gate's own message.
+# failure is a violation in the staged tree and gets the gate's own message.
 gate() {
   "$checks" "$1"
   _sca_rc=$?
@@ -77,9 +85,28 @@ gate() {
   fi
 }
 
-# Type gate: src must stay free of mypy errors. Checks the working tree, not
-# only the staged copy.
-if git diff --cached --name-only --diff-filter=ACMR | grep -q '\.py$'; then
+# The literals check reads the staged diff and the repository config itself, so
+# it runs here, before the export, in the tree being committed.
+checks="$top/tools/checks.sh"
+gate literals "공개 저장소에 둘 수 없는 문자열이 스테이지돼 커밋을 막았다. 'tools/checks.sh literals' 로 위치를 확인하고 값을 지우거나 자리표시자로 바꾼다(위치만 나오고 값은 출력하지 않는다)"
+_sca_export=$(mktemp -d "${TMPDIR:-/tmp}/precommit-index.XXXXXX") || exit 1
+trap 'rm -rf "$_sca_export"' EXIT
+# checkout-index honours GIT_INDEX_FILE, which git sets for a partial commit
+# (git commit <paths>); the variable has to survive until after the export.
+git checkout-index --all --force --prefix="$_sca_export/" || exit 1
+_sca_staged_py=$(git diff --cached --name-only --diff-filter=ACMR | grep '\.py$' || true)
+# Git exports GIT_DIR and friends to hooks, and they point at the repository
+# being committed; the checker's own git calls must see the export instead.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+# The export has no virtualenv of its own, so the tools come from the tree
+# being committed.
+UV_PROJECT_ENVIRONMENT="$top/.venv"
+export UV_PROJECT_ENVIRONMENT
+checks="$_sca_export/tools/checks.sh"
+
+# Type gate: src must stay free of mypy errors in the staged copy.
+if [ -n "$_sca_staged_py" ]; then
   gate type "mypy 오류가 있어 커밋을 막았다. 'tools/checks.sh type' 로 확인 후 고친다"
 fi
 
@@ -90,4 +117,3 @@ gate comments "주석·docstring 에 한글이나 규약 위반이 있어 커밋
 gate lint "ruff 위반이 있어 커밋을 막았다. 'tools/checks.sh lint' 로 확인 후 고친다"
 gate identifiers "비ASCII 식별자가 있어 커밋을 막았다. 'tools/checks.sh identifiers' 로 확인 후 영어 이름으로 고친다"
 gate policy "정책 검사(KST·원자적 쓰기 단일 출처, 복잡도·모듈 길이 래칫)에 위반이 있어 커밋을 막았다. 'tools/checks.sh policy' 로 확인 후 고친다"
-gate literals "공개 저장소에 둘 수 없는 문자열이 스테이지돼 커밋을 막았다. 'tools/checks.sh literals' 로 위치를 확인하고 값을 지우거나 자리표시자로 바꾼다(위치만 나오고 값은 출력하지 않는다)"

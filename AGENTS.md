@@ -23,7 +23,7 @@
 - Comments, docstrings and identifiers are English. Keep them short.
 - String literals are not covered: user-facing text, logs and exception messages stay Korean.
 - Check your edits with `python3 tools/check_comments.py` and `python3 tools/check_identifiers.py`. The same two checks run as `tests/unit/test_comment_convention.py` and `tests/unit/test_ascii_identifiers.py`, so CI blocks what you skip.
-- The pre-commit hook reads the work tree, so it passes a commit whose staged copy still has the violation. The push gate reads the commit, and CI reads the tree merged with main.
+- The pre-commit hook checks an export of the index, so what it passes is what the commit holds, and a violation fixed only in the work tree still blocks it. The push gate reads the commit, and CI reads the tree merged with main.
 
 ## 규칙 색인
 
