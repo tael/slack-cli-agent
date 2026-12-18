@@ -624,8 +624,8 @@ class TestDoesNotAssert(Test_record_that_leaves_no_output_token):
         assert "직전 도구를 처리한 뒤 다음 행동을 정하기까지의 대기입니다" not in detail
         assert "기록에 남은 단계 사이의 긴 구간입니다" in detail
 
-    def test_ends_as_cannot_subdivide_when_tokens_unrecorded_and_neither_side_exceeds(self) -> None:
-        """When neither share dominates, naming one of them as the cause would be false."""
+    def test_no_cause_or_remedy_when_tokens_unrecorded_and_neither_side_exceeds(self) -> None:
+        """When no signal dominates, no cause or remedy is written."""
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=100.0, tool_sec=25.0, think_sec=0.0, wait_sec=40.0,
@@ -634,7 +634,7 @@ class TestDoesNotAssert(Test_record_that_leaves_no_output_token):
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         _, detail = formatter.format(self._meta(), diagnosis, breakdown)
 
-        assert "세분화할 수 없습니다" in detail
+        assert "*원인*" not in detail and "*개선 방안*" not in detail
         assert "시간 대부분" not in detail
 
 

@@ -22,6 +22,7 @@ from ..render.table import as_table
 from ..slack.text import clean_excerpt
 from .langfuse_trace import LangfuseTrace, LangfuseTraceReader
 from .stream_breakdown import StreamBreakdown, StreamBreakdownCalculator
+from .worker_causes import worker_cause_lines, worker_remedy_lines
 from .worker_report import format_trace_note, format_workers, model_cell, worker_models_cell
 from .worker_usage import ToolCapLookup, WorkerRun, read_worker_runs_of
 
@@ -700,12 +701,31 @@ class SlowReportFormatter:
                 "캐시 사용량으로 역산한 판정입니다. 실패 이벤트 자체는 기록에 남지 않습니다.",
             ]
 
-        lines += ["", "*원인*", ""]
+        causes = self._share_causes(breakdown, tool_pct, think_pct, wait_pct, retry_pct)
+        workers = signals.workers if signals is not None else ()
+        causes += worker_cause_lines(workers, meta.elapsed_wall)
+        remedies = [
+            *self._signal_remedies(signals),
+            *worker_remedy_lines(workers),
+            *(self._retry_remedies() if retry_pct > 30 else []),
+        ]
+        if causes:
+            lines += ["", "*원인*", "", *causes]
+        if remedies:
+            lines += ["", "*개선 방안*", "", *remedies]
+        return "\n".join(lines)
+
+    @staticmethod
+    def _share_causes(
+        breakdown: TimeBreakdown, tool_pct: float, think_pct: float, wait_pct: float, retry_pct: float,
+    ) -> list[str]:
+        """The dominant measured share, if any; empty when no share dominates."""
+        causes: list[str] = []
         # Lead with retry time when present — attributing it to thinking/wait instead
         # would wrongly suggest lowering effort as the fix.
         if retry_pct > 30:
             head = "시간 대부분이 끊겼다 다시 부르느라 버린 시간입니다. " if retry_pct > 50 else ""
-            lines.append(
+            causes.append(
                 f"- {head}끊겼다 다시 부르느라 버린 시간이 {breakdown.retry_sec:.1f}초, "
                 f"전체의 {retry_pct:.0f}퍼센트입니다. 캐시 사용량으로 역산한 값입니다."
             )
@@ -713,40 +733,30 @@ class SlowReportFormatter:
             # Without the share check, "mostly" would go out even when tools
             # took the bulk of the time.
             model_pct = think_pct + wait_pct
-            lines.append(
+            causes.append(
                 f"- 시간 대부분이 엔진 처리 구간입니다. "
                 f"{breakdown.think_sec + breakdown.wait_sec:.1f}초, 전체의 {model_pct:.0f}퍼센트입니다. "
                 "토큰 기록이 없어 사고와 대기 중 무엇인지는 이 기록으로 알 수 없습니다."
             )
         elif not breakdown.reports_output_tokens and tool_pct > 30:
-            lines.append(
+            causes.append(
                 f"- 도구 실행 자체가 {breakdown.tool_sec:.1f}초, 전체의 {tool_pct:.0f}퍼센트를 차지합니다."
             )
-        elif not breakdown.reports_output_tokens:
-            lines.append("- 토큰 기록이 없어 어느 구간에 시간이 몰렸는지 세분화할 수 없습니다.")
         elif wait_pct > 50:
-            lines.append(
+            causes.append(
                 f"- 시간 대부분이 출력 토큰으로 설명되지 않는 구간입니다. {breakdown.wait_sec:.1f}초, "
                 f"전체의 {wait_pct:.0f}퍼센트입니다."
             )
         elif think_pct > 50:
-            lines.append(
+            causes.append(
                 f"- 시간 대부분이 출력 토큰 생성으로 설명되는 구간입니다. {breakdown.think_sec:.1f}초, "
                 f"전체의 {think_pct:.0f}퍼센트입니다."
             )
         elif tool_pct > 30:
-            lines.append(
+            causes.append(
                 f"- 도구 실행 자체가 {breakdown.tool_sec:.1f}초, 전체의 {tool_pct:.0f}퍼센트를 차지합니다."
             )
-        else:
-            lines.append("- 특정 구간에 시간이 몰리지 않고 고르게 분산돼 있습니다.")
-
-        remedies = [
-            *self._signal_remedies(signals),
-            *self._remedies(breakdown, tool_pct, think_pct, wait_pct, retry_pct),
-        ]
-        lines += ["", "*개선 방안*", "", *remedies]
-        return "\n".join(lines)
+        return causes
 
     @staticmethod
     def _signal_remedies(signals: TurnSignals | None) -> list[str]:
@@ -769,52 +779,10 @@ class SlowReportFormatter:
         return lines
 
     @staticmethod
-    def _remedies(
-        breakdown: TimeBreakdown, tool_pct: float, think_pct: float, wait_pct: float, retry_pct: float,
-    ) -> list[str]:
-        """Turns the dominant share into the change that would shorten it.
-
-        Follows the same priority as the cause lines, so the remedy never
-        argues with the cause printed right above it.
-        """
-        tool_gaps = [gap for gap in breakdown.top_gaps if gap.is_tool_wait]
-        longest_tool = max(tool_gaps, key=lambda gap: gap.duration_sec, default=None)
-        if retry_pct > 30:
-            return [
-                "- 끊겼다 다시 부른 시간이 원인이라 effort 나 프롬프트를 바꿔도 줄지 않습니다.",
-                "- 같은 시각 다른 요청에도 재시도가 있었는지 대조해 연결 쪽 문제인지 먼저 가릅니다.",
-            ]
-        if tool_pct > 30 and longest_tool is not None and longest_tool.last_tool_brief.startswith("Agent"):
-            return [
-                f"- 메인이 작업자 결과를 {longest_tool.duration_sec:.0f}초 기다렸습니다. 이 대기가 가장 큰 몫입니다.",
-                (
-                    "- 진단과 수정을 한 작업자에 함께 맡기지 않습니다. 진단만 전경으로 받아 답에 쓰고, "
-                    "수정과 시험은 백그라운드로 돌린 뒤 WATCH 로 마무리합니다."
-                ),
-                "- 위임 지시문에 종료 기한을 둡니다. 턴 마감에서 커밋, 푸시, 재기동 몫을 먼저 뺀 시간입니다.",
-            ]
-        if tool_pct > 30:
-            brief = longest_tool.last_tool_brief if longest_tool is not None else "-"
-            return [
-                f"- 도구 실행이 가장 큰 몫입니다. 가장 긴 대기는 {brief} 입니다.",
-                "- 오래 걸리는 명령은 범위를 좁히거나 백그라운드로 돌리고 WATCH 로 마무리합니다.",
-            ]
-        if breakdown.reports_output_tokens and wait_pct > 50:
-            return [
-                (
-                    "- 출력 토큰으로 설명되지 않는 대기가 큽니다. 같은 시각 다른 요청의 지연과 대조해 "
-                    "엔진 쪽 대기인지 먼저 가립니다."
-                ),
-            ]
-        if breakdown.reports_output_tokens and think_pct > 50:
-            return [
-                (
-                    "- 출력 생성 자체가 깁니다. 긴 위임 지시문과 스크립트 인자를 줄이고, "
-                    "긴 문서 작성은 작업자에게 넘깁니다."
-                ),
-            ]
+    def _retry_remedies() -> list[str]:
         return [
-            "- 한 곳에 몰린 시간이 없습니다. 독립 조회를 한 응답에 묶어 모델 턴 수를 줄이는 것이 남은 방법입니다.",
+            "- 끊겼다 다시 부른 시간이 원인이라 effort 나 프롬프트를 바꿔도 줄지 않습니다.",
+            "- 같은 시각 다른 요청에도 재시도가 있었는지 대조해 연결 쪽 문제인지 먼저 가릅니다.",
         ]
 
     @staticmethod

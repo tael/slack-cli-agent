@@ -201,3 +201,53 @@ class TestFormatterWithWorkers:
         )
         assert "opus / high" in summary and "작업자 모델" in summary and "sonnet 1건" in summary
         assert "임계 경로" in detail
+
+
+def _cause_run(agent_type: str, duration: float, **fields):
+    from dataclasses import replace
+
+    return replace(_run(agent_type, 0, duration), **fields)
+
+
+class TestCauseLines:
+    def test_no_signal_gives_no_lines(self):
+        from slack_cli_agent.observability.worker_causes import worker_cause_lines, worker_remedy_lines
+
+        runs = [_run("coder", 0, 10)]
+        assert worker_cause_lines(runs, 800.0) == []
+        assert worker_remedy_lines(runs) == []
+        assert worker_cause_lines([], 800.0) == []
+
+    def test_longest_worker_with_its_longest_tool(self):
+        from slack_cli_agent.observability.worker_causes import worker_cause_lines
+        from slack_cli_agent.observability.worker_usage import WorkerTool
+
+        run = _cause_run("coder", 300, longest_tool=WorkerTool("Bash", "Bash pytest", 72.3))
+        (line,) = worker_cause_lines([run, _run("probe", 0, 5)], 600.0)
+        assert "coder 300.0초" in line and "50퍼센트" in line and "Bash pytest 72.3초" in line
+
+    def test_cap_guard_and_check_wait_each_need_their_signal(self):
+        from slack_cli_agent.observability.worker_causes import worker_cause_lines, worker_remedy_lines
+
+        runs = [
+            _cause_run("coder", 5, tool_uses=40, tool_cap=40),
+            _cause_run("handoff", 5, budget_blocks=2, check_wait_sec=80.0),
+            _cause_run("probe", 5, tool_uses=3, tool_cap=20, check_wait_sec=5.0),
+        ]
+        text = "\n".join(worker_cause_lines(runs, 1000.0))
+        assert "coder 가 도구 상한 40회" in text
+        assert "handoff 가 턴 시간 예산 가드에 도구 호출 2회" in text
+        assert "handoff 가 PR 체크를 80.0초" in text
+        assert "probe" not in text
+        assert len(worker_remedy_lines(runs)) == 3
+
+
+class TestWorkerFileSignals:
+    def test_check_wait_is_read_from_the_command(self, tmp_path):
+        transcript = tmp_path / "sess.jsonl"
+        _write_lines(transcript, [_result_line(100, "ccc", "handoff", 90_000, 2)])
+        rows = _tool_lines(10, 80)
+        rows[0]["message"]["content"][0]["input"]["command"] = "cd /x && gh pr checks 12 --watch"
+        _write_lines(tmp_path / "sess" / "subagents" / "agent-ccc.jsonl", rows)
+        (run,) = read_worker_runs(transcript, SINCE, SINCE + 200)
+        assert run.check_wait_sec == 80.0

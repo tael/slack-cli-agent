@@ -28,6 +28,8 @@ _END_MARGIN_SEC = 5.0
 
 _BRIEF_CHARS = 60
 
+_CHECK_WAIT_RE = re.compile(r"\bgh\s+(?:pr\s+checks|run\s+watch)\b")
+
 _TURN_BUDGET_MARK = "[가드: turn_budget]"
 
 #: The cap line in a worker's instructions.
@@ -57,6 +59,8 @@ class WorkerRun:
     longest_tool: WorkerTool | None = None
     budget_blocks: int = 0
     """Tool calls the turn-budget guard refused inside this worker."""
+    check_wait_sec: float = 0.0
+    """Longest single wait on PR checks or a CI run inside this worker."""
 
     @property
     def start_ts(self) -> float:
@@ -118,14 +122,14 @@ def read_worker_runs(
         usage = result.get("usage")
         tokens = _number(usage.get("output_tokens")) if isinstance(usage, Mapping) else None
         uses = _number(result.get("totalToolUseCount"))
-        longest, blocks = _read_worker_file(transcript, agent_id)
+        facts = _read_worker_file(transcript, agent_id)
         runs.append(WorkerRun(
             agent_id=agent_id, agent_type=agent_type,
             model=str(result.get("resolvedModel") or _meta_model(transcript, agent_id)),
             duration_sec=duration_ms / 1000, end_ts=ts,
             tool_uses=int(uses or 0), output_tokens=int(tokens or 0),
             tool_cap=cap_of(agent_type) if cap_of is not None and agent_type else None,
-            longest_tool=longest, budget_blocks=blocks,
+            longest_tool=facts.longest, budget_blocks=facts.blocks, check_wait_sec=facts.check_wait_sec,
         ))
     return tuple(sorted(runs, key=lambda run: run.start_ts))
 
@@ -172,22 +176,41 @@ def _tool_brief(name: str, tool_input: Any) -> str:
     return f"{name} {str(piece)[:_BRIEF_CHARS]}".strip().replace("\n", " ")
 
 
-def _read_worker_file(transcript: Path, agent_id: str) -> tuple[WorkerTool | None, int]:
-    """Longest tool call and the count of guard refusals in one worker's own file."""
-    started: dict[str, tuple[float, str, str]] = {}
+@dataclass
+class _WorkerFileFacts:
     longest: WorkerTool | None = None
-    blocks = 0
+    blocks: int = 0
+    check_wait_sec: float = 0.0
+
+
+def _waits_on_checks(tool_input: Any) -> bool:
+    command = tool_input.get("command") if isinstance(tool_input, Mapping) else None
+    return isinstance(command, str) and _CHECK_WAIT_RE.search(command) is not None
+
+
+def _read_worker_file(transcript: Path, agent_id: str) -> _WorkerFileFacts:
+    """Longest tool call, guard refusals and CI waits in one worker's own file."""
+    started: dict[str, tuple[float, str, str, bool]] = {}
+    facts = _WorkerFileFacts()
     lines = _timestamped_lines(_worker_path(transcript, agent_id, ".jsonl"))
     for ts, data in sorted(lines, key=lambda item: item[0]):
         for block in _blocks(data):
             kind = block.get("type")
             if kind == "tool_use":
                 name = str(block.get("name") or "?")
-                started[str(block.get("id"))] = (ts, name, _tool_brief(name, block.get("input")))
+                tool_input = block.get("input")
+                started[str(block.get("id"))] = (
+                    ts, name, _tool_brief(name, tool_input), _waits_on_checks(tool_input),
+                )
             elif kind == "tool_result":
                 if block.get("is_error") and _TURN_BUDGET_MARK in str(block.get("content")):
-                    blocks += 1
+                    facts.blocks += 1
                 begun = started.get(str(block.get("tool_use_id")))
-                if begun is not None and (longest is None or ts - begun[0] > longest.sec):
-                    longest = WorkerTool(name=begun[1], brief=begun[2], sec=ts - begun[0])
-    return longest, blocks
+                if begun is None:
+                    continue
+                took = ts - begun[0]
+                if facts.longest is None or took > facts.longest.sec:
+                    facts.longest = WorkerTool(name=begun[1], brief=begun[2], sec=took)
+                if begun[3]:
+                    facts.check_wait_sec = max(facts.check_wait_sec, took)
+    return facts
