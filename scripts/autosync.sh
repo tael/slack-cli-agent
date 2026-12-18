@@ -7,7 +7,9 @@
 # Each pass compares state and acts on the difference, so a pass that missed
 # something is made up by the next one:
 #   1. origin/main moved and its required checks passed -> record the target in
-#      every bot's deploy-target.json, then fast-forward the checkout. The bots'
+#      every bot's deploy-target.json, then fast-forward the checkout. While
+#      origin/main's checks are pending or failed, the newest commit between
+#      the checkout and origin/main whose checks passed is the target. The bots'
 #      supervisors restart each bot once it is idle (supervisor_auto_apply).
 #   2. a bot still runs another commit long after the move and no restart is
 #      pending -> write its restart marker, the same one scripts/deploy.sh writes.
@@ -30,6 +32,8 @@ CHECKS_API="${AUTOSYNC_CHECKS_API:-https://api.github.com/repos/tael/slack-cli-a
 # Without gh the protection settings are unreadable, so the list is fixed here.
 FIXED_CHECKS="lint|unit (3.11)|unit (3.14)"
 ROLES="worker ingress"
+# How many commits below origin/main one pass inspects for a passed one.
+GREEN_SCAN_MAX="${AUTOSYNC_SCAN_MAX:-30}"
 mkdir -p "$STATE"
 
 say() { printf '%s [autosync] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
@@ -131,6 +135,16 @@ print("success" if all(v == "success" for v in verdicts)
       else "pending" if any(v is None for v in verdicts) else "failed")' "$FIXED_CHECKS"
 }
 
+# Newest commit after $1 up to and excluding $2 whose required checks passed;
+# empty when none did. Commits whose checks are pending or failed are skipped.
+latest_green_between() {
+  local commit
+  while IFS= read -r commit; do
+    [ "$(checks_of "$commit")" = "success" ] && { printf '%s' "$commit"; return 0; }
+  done < <(g rev-list --max-count="$GREEN_SCAN_MAX" "$1..$2" | tail -n +2)
+  return 0
+}
+
 move_checkout() {
   local head want
   g fetch --quiet origin main || { say "origin 조회 실패. 다음 회차에 다시 본다"; return 0; }
@@ -149,11 +163,20 @@ move_checkout() {
     || { notify "운영 체크아웃에 커밋하지 않은 변경이 있어 반영하지 않는다 : $CO"; return 1; }
   g merge-base --is-ancestor HEAD "$want" \
     || { notify "운영 체크아웃에 origin/main 에 없는 커밋이 있어 반영하지 않는다 : $(g log --format=%h HEAD --not "$want" | tr '\n' ' ')"; return 1; }
-  case "$(checks_of "$want")" in
-    success) ;;
-    pending) say "${want:0:7} 필수 체크 진행 중. 다음 회차에 다시 본다"; return 0 ;;
-    *) notify "${want:0:7} 필수 체크가 통과하지 않아 반영하지 않는다"; return 1 ;;
-  esac
+  local verdict target
+  verdict="$(checks_of "$want")"
+  target="$want"
+  if [ "$verdict" != "success" ]; then
+    target="$(latest_green_between "$head" "$want")"
+    if [ -z "$target" ]; then
+      case "$verdict" in
+        pending) say "${want:0:7} 필수 체크 진행 중. 다음 회차에 다시 본다"; return 0 ;;
+        *) notify "${want:0:7} 필수 체크가 통과하지 않아 반영하지 않는다"; return 1 ;;
+      esac
+    fi
+    say "${want:0:7} 필수 체크가 끝나지 않아 통과한 ${target:0:7} 까지만 반영한다"
+    want="$target"
+  fi
   # The record comes first: the supervisor compares the restart it makes with it.
   for dir in "${bots[@]}"; do
     printf '{"head": "%s", "source": "origin/main"}\n' "$want" > "$dir/deploy-target.json"

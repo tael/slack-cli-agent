@@ -47,14 +47,37 @@ def _setup(tmp_path: Path) -> tuple[Path, Path, str, str]:
     return ops, bot, old, new
 
 
+def _push_commit(tmp_path: Path, name: str) -> str:
+    dev = tmp_path / "dev"
+    (dev / f"{name}.txt").write_text(name, encoding="utf-8")
+    _git(dev, "add", ".")
+    _git(dev, "commit", "-q", "-m", name)
+    _git(dev, "push", "-q", "origin", "HEAD:main")
+    return _git(dev, "rev-parse", "HEAD")
+
+
+def _verdicts(tmp_path: Path, by_commit: dict[str, str]) -> str:
+    """A checks command that answers per commit, and pending for any other."""
+    script = tmp_path / "verdicts.sh"
+    arms = "".join(f"  {sha}) printf {verdict};;\n" for sha, verdict in by_commit.items())
+    script.write_text(f'#!/bin/sh\ncase "$1" in\n{arms}  *) printf pending;;\nesac\n', encoding="utf-8")
+    script.chmod(0o755)
+    return f"{script}"
+
+
 def _run(
-    tmp_path: Path, ops: Path, checks: str = "success", stale_sec: str = "3600", launchctl: str = "true"
+    tmp_path: Path,
+    ops: Path,
+    checks: str = "success",
+    stale_sec: str = "3600",
+    launchctl: str = "true",
+    checks_cmd: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {
         "HOME": str(tmp_path),
         "PATH": "/usr/bin:/bin",
         "GIT_CONFIG_NOSYSTEM": "1",
-        "AUTOSYNC_CHECKS_CMD": f"printf {checks}",
+        "AUTOSYNC_CHECKS_CMD": checks_cmd or f"printf {checks}",
         "AUTOSYNC_STALE_SEC": stale_sec,
         "LAUNCHCTL": launchctl,
         "SYSTEMCTL": launchctl,
@@ -165,3 +188,74 @@ def test_a_venv_that_never_booted_a_bot_is_not_reported(tmp_path: Path) -> None:
     done = _run(tmp_path, ops, launchctl="false")
 
     assert "감독이 등록되지 않아" not in done.stdout
+
+
+def test_a_pending_head_moves_to_the_newest_commit_that_passed(tmp_path: Path) -> None:
+    ops, bot, _, mid = _setup(tmp_path)
+    head = _push_commit(tmp_path, "c3")
+    cmd = _verdicts(tmp_path, {mid: "success", head: "pending"})
+
+    done = _run(tmp_path, ops, checks_cmd=cmd)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _git(ops, "rev-parse", "HEAD") == mid
+    assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8"))["head"] == mid
+
+
+def test_a_failed_parent_is_skipped_for_a_passed_grandparent(tmp_path: Path) -> None:
+    ops, bot, _, mid = _setup(tmp_path)
+    failed = _push_commit(tmp_path, "c3")
+    head = _push_commit(tmp_path, "c4")
+    cmd = _verdicts(tmp_path, {mid: "success", failed: "failed", head: "pending"})
+
+    _run(tmp_path, ops, checks_cmd=cmd)
+
+    assert _git(ops, "rev-parse", "HEAD") == mid
+    assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8"))["head"] == mid
+
+
+def test_a_passed_commit_above_a_failed_one_is_the_target(tmp_path: Path) -> None:
+    ops, bot, _, mid = _setup(tmp_path)
+    failed = _push_commit(tmp_path, "c3")
+    green = _push_commit(tmp_path, "c4")
+    head = _push_commit(tmp_path, "c5")
+    cmd = _verdicts(tmp_path, {mid: "failed", failed: "failed", green: "success", head: "pending"})
+
+    _run(tmp_path, ops, checks_cmd=cmd)
+
+    assert _git(ops, "rev-parse", "HEAD") == green
+    assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8"))["head"] == green
+
+
+def test_a_failed_head_falls_back_to_a_passed_ancestor(tmp_path: Path) -> None:
+    ops, _, _, mid = _setup(tmp_path)
+    head = _push_commit(tmp_path, "c3")
+    cmd = _verdicts(tmp_path, {mid: "success", head: "failed"})
+
+    _run(tmp_path, ops, checks_cmd=cmd)
+
+    assert _git(ops, "rev-parse", "HEAD") == mid
+
+
+def test_no_passed_commit_in_the_range_keeps_the_checkout(tmp_path: Path) -> None:
+    ops, bot, old, mid = _setup(tmp_path)
+    head = _push_commit(tmp_path, "c3")
+    cmd = _verdicts(tmp_path, {mid: "pending", head: "pending"})
+
+    done = _run(tmp_path, ops, checks_cmd=cmd)
+
+    assert _git(ops, "rev-parse", "HEAD") == old
+    assert "진행 중" in done.stdout
+    assert not (bot / "deploy-target.json").exists()
+
+
+def test_a_commit_already_deployed_is_never_a_target(tmp_path: Path) -> None:
+    ops, _, old, mid = _setup(tmp_path)
+    _git(ops, "pull", "-q", "--ff-only")
+    assert _git(ops, "rev-parse", "HEAD") == mid
+    head = _push_commit(tmp_path, "c3")
+    cmd = _verdicts(tmp_path, {old: "success", head: "pending"})
+
+    _run(tmp_path, ops, checks_cmd=cmd)
+
+    assert _git(ops, "rev-parse", "HEAD") == mid
