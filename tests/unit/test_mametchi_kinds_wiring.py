@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from identity_support import fake_identity
+from slack_sdk.errors import SlackClientError
 from test_bot_interaction import _is_bot, _registry, _ThreadClient
 from test_publisher_rewrite_backup import FakeClient, make_publisher
 from test_review_base import _ok_response, make_rig
@@ -186,7 +187,7 @@ def test_a_failing_silent_mark_does_not_lose_the_skip_row(tmp_path: Path) -> Non
     rows = _Rows()
 
     def boom(_c: str, _t: str) -> None:
-        raise RuntimeError("slack down")
+        raise SlackClientError("slack down")
 
     client = _ThreadClient([
         {"ts": "1.0", "user": "U1", "text": "<@U_BOT> 봐줘"},

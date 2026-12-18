@@ -39,6 +39,7 @@ from slack_cli_agent.render.splitter import (
     split_by_block_budget,
 )
 from slack_cli_agent.render.verifier import SplitVerifier
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 if TYPE_CHECKING:
     from slack_cli_agent.engine.base import Usage
@@ -258,7 +259,7 @@ class MessagePublisher:
         plain-text fallback takes over."""
         try:
             return self._client.chat_postMessage(**kwargs)
-        except Exception as exc:
+        except SLACK_CALL_ERRORS as exc:
             if payload is None or not payload.markdown_blocks or not self._verifier.blocks_rejected(exc):
                 raise
             self._audit_table_rejected(channel, thread_ts, exc)
@@ -453,7 +454,7 @@ class MessagePublisher:
             try:
                 res = self._post_with_table_fallback(kwargs, payload if rich else None,
                                                      channel, thread_ts)
-            except Exception as exc:
+            except SLACK_CALL_ERRORS as exc:
                 if rich and self._verifier.block_limit_exceeded(exc):
                     pieces = self._resplit(part)
                     if len(pieces) > 1:
@@ -480,7 +481,7 @@ class MessagePublisher:
                         if parent_ts is None:
                             parent_ts = res["ts"]
                         continue
-                    except Exception as retry_exc:  # noqa: BLE001 - fold the retry failure into the original for failure reporting
+                    except SLACK_CALL_ERRORS as retry_exc:  # fold the retry failure into the original
                         exc = retry_exc
 
                 self._audit(
@@ -501,7 +502,7 @@ class MessagePublisher:
                                 ),
                             }],
                         )
-                    except Exception as notify_exc:  # noqa: BLE001 - a failed failure-notice shouldn't block the original error report
+                    except SLACK_CALL_ERRORS as notify_exc:  # a failed notice must not block the original report
                         log.warning("부분 발송 실패 안내 전송 실패 : %s", notify_exc)
                 if sent:
                     raise PartialPostError(str(exc), sent=sent) from exc
@@ -542,7 +543,7 @@ class MessagePublisher:
                 kwargs["thread_ts"] = parent_ts
             try:
                 self._client.files_upload_v2(**kwargs)
-            except Exception as exc:  # noqa: BLE001 - a failed upload must fall back to inline, not lose the data
+            except SLACK_CALL_ERRORS as exc:  # a failed upload must fall back to inline, not lose the data
                 log.warning("CSV 파일을 올리지 못했다 : %s : %s", payload.filename, exc)
                 self._audit(
                     kind=IncidentKind.CSV_UPLOAD_FAILED.value, channel=channel,
@@ -556,7 +557,7 @@ class MessagePublisher:
                         text=fallback[:3900],
                         **({"thread_ts": parent_ts} if parent_ts else {}),
                     )
-                except Exception as repost_exc:  # noqa: BLE001 - nothing left to do but record it
+                except SLACK_CALL_ERRORS as repost_exc:  # nothing left to do but record it
                     log.warning("CSV 본문 대체 게시도 실패 : %s", repost_exc)
 
     @staticmethod
@@ -617,7 +618,7 @@ class MessagePublisher:
             if rich and payload.markdown_blocks:
                 try:
                     self._client.chat_update(**kwargs)
-                except Exception as table_exc:
+                except SLACK_CALL_ERRORS as table_exc:
                     if not self._verifier.blocks_rejected(table_exc):
                         raise
                     self._audit_table_rejected(channel, ts, table_exc)
@@ -625,7 +626,7 @@ class MessagePublisher:
                     self._client.chat_update(**kwargs)
             else:
                 self._client.chat_update(**kwargs)
-        except Exception as exc:
+        except SLACK_CALL_ERRORS as exc:
             # chat.update touches one ts, so a rejected block payload can't be
             # split the way post() does it. Dropping the blocks is the only
             # retry left.
@@ -640,7 +641,7 @@ class MessagePublisher:
                 try:
                     self._client.chat_update(**plain)
                     return []
-                except Exception as retry_exc:  # noqa: BLE001 - fold the retry failure into the original for failure reporting
+                except SLACK_CALL_ERRORS as retry_exc:  # fold the retry failure into the original
                     exc = retry_exc
             # Recorded under the same incident kind as a failed post, so a
             # correction that never landed is visible in the audit log.
@@ -665,7 +666,7 @@ class MessagePublisher:
                     channel=channel, latest=ts, oldest=ts, inclusive=True, limit=1
                 )
                 msgs = res.get("messages") or []
-        except Exception:  # noqa: BLE001 -- any read failure means we can't read it back
+        except SLACK_CALL_ERRORS:  # any read failure means we can't read it back
             return None
         return msgs[0] if msgs else None
 

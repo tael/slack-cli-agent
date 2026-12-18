@@ -6,6 +6,8 @@ zipper_mouth_face. New emojis must count as handled, or restart catchup re-picks
 
 from __future__ import annotations
 
+from slack_sdk.errors import SlackClientError
+
 from slack_cli_agent.prompt.sections import SILENT_REASONS, is_silent, silent_reason
 from slack_cli_agent.reliability import catchup
 from slack_cli_agent.slack import reactions
@@ -26,7 +28,7 @@ class FakeClient:
         self.added.append((channel, timestamp, name))
 
     def reactions_remove(self, *, channel: str, timestamp: str, name: str) -> None:
-        raise RuntimeError("no_reaction")
+        raise SlackClientError("no_reaction")
 
 
 def test_reads_reason() -> None:

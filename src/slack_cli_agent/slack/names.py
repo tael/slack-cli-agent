@@ -11,6 +11,13 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
+# users.info answers a dict whose "user" key a stub may leave out.
+_USER_READ_ERRORS = (*SLACK_CALL_ERRORS, KeyError, TypeError, AttributeError)
+# An ok=false answer from a client that does not raise is turned into a RuntimeError here.
+_GROUP_READ_ERRORS = (*SLACK_CALL_ERRORS, RuntimeError)
+
 log = logging.getLogger(__name__)
 
 #: How long a failed users.info lookup stays un-retried for that user.
@@ -72,7 +79,8 @@ class DisplayNameResolver:
                 or info["user"].get("name")
                 or ""
             )
-        except Exception as exc:  # noqa: BLE001 - a failed lookup is retried later, not raised
+        except _USER_READ_ERRORS as exc:
+            # a failed lookup is retried later, not raised
             log.warning("사용자 이름 조회 실패, 나중에 다시 묻는다 : %s : %s", user_id, exc)
             return None
 
@@ -136,7 +144,7 @@ class BotUserResolver:
         """None means the lookup itself failed, which is not a verdict."""
         try:
             user = self._client.users_info(user=user_id).get("user") or {}
-        except Exception as exc:  # noqa: BLE001 - a failed lookup is retried later, not cached
+        except SLACK_CALL_ERRORS as exc:  # a failed lookup is retried later, not cached
             log.warning("사용자 조회 실패, 사람으로 본다 : %s : %s", user_id, exc)
             return None
         return bool(user.get("is_bot") or user.get("id") == "USLACKBOT")
@@ -158,7 +166,7 @@ class BotUserResolver:
             return ""
         try:
             info = self._client.bots_info(bot=bot_id)
-        except Exception as exc:  # noqa: BLE001 - a failed lookup is retried later, not cached
+        except SLACK_CALL_ERRORS as exc:  # a failed lookup is retried later, not cached
             log.warning("봇 조회 실패, 요청자 없음으로 본다 : %s : %s", bot_id, exc)
             self._bot_failed_at[bot_id] = self._clock()
             return ""
@@ -230,7 +238,7 @@ class UserGroupNameResolver:
             if not answer.get("ok", True):
                 raise RuntimeError(str(answer.get("error") or "ok=False"))
             groups = answer.get("usergroups") or []
-        except Exception as exc:  # noqa: BLE001 - a missing scope must not fail the request
+        except _GROUP_READ_ERRORS as exc:  # a missing scope must not fail the request
             log.warning("사용자 그룹 조회 실패 : %s", exc)
             return
         for group in groups:

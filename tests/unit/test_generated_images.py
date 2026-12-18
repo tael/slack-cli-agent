@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from slack_sdk.errors import SlackClientError
 from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.engine.base import EngineResponse
@@ -52,7 +53,7 @@ class FakeClient:
 
     def files_upload_v2(self, **kwargs: Any) -> dict[str, Any]:
         if self.fail:
-            raise RuntimeError("upload down")
+            raise SlackClientError("upload down")
         self.uploads.append(kwargs)
         return {"ok": True, "files": [{"id": "F1", "title": "x"}]}
 

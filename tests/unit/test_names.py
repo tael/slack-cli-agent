@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from slack_sdk.errors import SlackClientError
+
 from slack_cli_agent.slack.names import DisplayNameResolver, UserNamer
 
 
@@ -14,7 +16,7 @@ class _FakeSlackClient:
     def users_info(self, user: str) -> dict[str, Any]:
         self.call_count += 1
         if user not in self._profiles:
-            raise RuntimeError("사용자 정보 조회 실패")
+            raise SlackClientError("사용자 정보 조회 실패")
         return {"user": self._profiles[user]}
 
 
@@ -371,7 +373,7 @@ class TestUserNamer:
         class raising_identity:
             @property
             def user_id(self) -> str:
-                raise RuntimeError("auth_test 실패")
+                raise SlackClientError("auth_test 실패")
 
         namer = UserNamer(
             lambda uid: "홍길동", identity=raising_identity(), bot_display_name="신지"

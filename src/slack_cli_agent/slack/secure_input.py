@@ -23,6 +23,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ..storage.atomic_file import write_text_atomic
 
 log = logging.getLogger(__name__)
@@ -497,7 +499,7 @@ class SecureInput:
                     channel=channel, ts=ts, text=text,
                     blocks=[{"type": "section", "text": {"type": "mrkdwn", "text": text}}],
                 )
-            except Exception:
+            except SLACK_CALL_ERRORS:
                 log.exception("값 보기 버튼 메시지 갱신 실패 : target=%s", target)
 
     def _submit(self, payload: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -545,14 +547,14 @@ class SecureInput:
                         blocks=[{"type": "section", "text": {"type": "mrkdwn", "text": text}}],
                     )
                     posted_ts = str(meta["ts"])
-                except Exception:
+                except SLACK_CALL_ERRORS:
                     log.exception("보안 입력 버튼 메시지 갱신 실패 : target=%s", target)
             if not posted_ts:
                 response = self._client.chat_postMessage(
                     channel=channel, thread_ts=thread_ts or None, text=text
                 )
                 posted_ts = str(response.get("ts") or "")
-        except Exception:
+        except SLACK_CALL_ERRORS:
             log.exception("보안 입력 완료 알림 실패 : target=%s", target)
         if self._on_saved is not None and posted_ts:
             event = {

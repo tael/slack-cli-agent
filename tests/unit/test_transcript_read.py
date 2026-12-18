@@ -22,7 +22,7 @@ class stub_client:
 
     def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
         if self._raises:
-            raise RuntimeError("슬랙 조회 실패")
+            raise OSError("슬랙 조회 실패")
         return {"messages": self._messages}
 
     def conversations_history(self, **kwargs: Any) -> dict[str, Any]:

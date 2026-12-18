@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ..core.unposted_render import succeeded_tool_names
 from ..engine.base import EngineResponse
 from ..observability.audit import IncidentKind
@@ -139,7 +141,7 @@ class SlackGeneratedImagePoster:
             kwargs["thread_ts"] = thread_ts
         try:
             res = self._client.files_upload_v2(**kwargs)
-        except Exception as exc:  # noqa: BLE001 - a failed upload is told in the body, not raised
+        except SLACK_CALL_ERRORS as exc:  # a failed upload is told in the body, not raised
             log.warning("만든 그림을 올리지 못했다 channel=%s ts=%s : %s", channel, thread_ts, exc)
             self._audit(
                 kind=IncidentKind.GENERATED_IMAGE_AUTOPOST_FAILED.value, channel=channel,
@@ -166,7 +168,7 @@ class SlackGeneratedImagePoster:
                 self._sleep(SHARE_WAIT_SEC)
             try:
                 info = self._client.files_info(file=file_id)
-            except Exception as exc:  # noqa: BLE001 - unknown ts means the merger reads the thread
+            except SLACK_CALL_ERRORS as exc:  # unknown ts means the merger reads the thread
                 log.warning("올린 그림의 게시 위치를 확인하지 못했다 file=%s : %s", file_id, exc)
                 return None
             ts = share_ts((info or {}).get("file") or {}, channel, thread_ts)

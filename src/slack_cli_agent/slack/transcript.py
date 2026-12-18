@@ -20,6 +20,7 @@ from typing import Any
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.observability.notices import NoticeCatalog
 from slack_cli_agent.reliability.channel_join import mark_self_join
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 from slack_cli_agent.slack.channel_context import ChannelRecentContext
 from slack_cli_agent.slack.identity import BotIdentity
 from slack_cli_agent.slack.mentions import CalledNames
@@ -240,7 +241,7 @@ class TranscriptBuilder:
                 msgs = list(reversed(msgs))
             else:
                 msgs = self._read_replies_joining(channel, thread_ts, limit)
-        except Exception as exc:  # noqa: BLE001 - a failed history read falls back to empty rather than raising
+        except SLACK_CALL_ERRORS as exc:  # a failed history read falls back to empty rather than raising
             log.warning("대화록 조회 실패 : channel=%s scope=%s error=%s", channel, scope, exc)
             return TranscriptRead(body="", read_ok=False)
 
@@ -291,7 +292,7 @@ class TranscriptBuilder:
         error propagates and the read counts as failed."""
         try:
             return self._read_all_replies(channel, thread_ts, limit)
-        except Exception as exc:
+        except SLACK_CALL_ERRORS as exc:
             if "not_in_channel" not in str(exc) or not channel.startswith("C"):
                 raise
             self._client.conversations_join(channel=channel)

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from slack_sdk.errors import SlackClientError
+
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.reliability.ports import HistoryReader as HistoryReaderPort
 from slack_cli_agent.slack.history import HistoryReader
@@ -145,7 +147,7 @@ def test_read_thread_returns_messages_from_conversations_replies() -> None:
 
 def test_read_thread_swallows_any_exception_and_returns_empty_list() -> None:
     client = FakeWebClient()
-    client.raise_on_replies(RuntimeError("네트워크 오류"))
+    client.raise_on_replies(SlackClientError("네트워크 오류"))
     port = _make_port(client)
 
     result = port.read_thread("C123", "1700000000.000000", 20)
@@ -252,7 +254,7 @@ def test_read_full_thread_returns_none_when_a_later_page_fails() -> None:
     class FailsOnSecondPage(PagedRepliesClient):
         def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
             if kwargs.get("cursor"):
-                raise RuntimeError("두 번째 페이지 실패")
+                raise SlackClientError("두 번째 페이지 실패")
             return super().conversations_replies(**kwargs)
 
     client = FailsOnSecondPage([[{"ts": "1.0"}], [{"ts": "2.0"}]])

@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol, runtime_checkable
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 logger = logging.getLogger(__name__)
 
 
@@ -54,7 +56,7 @@ class SlackOriginAliveChecker:
             resp = self._client.conversations_replies(
                 channel=channel, ts=ts, limit=ORIGIN_ALIVE_LIMIT
             )
-        except Exception as exc:  # noqa: BLE001 - an unknown failure stays unknown, not a deletion
+        except SLACK_CALL_ERRORS as exc:  # an unknown failure stays unknown, not a deletion
             err = _error_code(exc)
             if err in _DELETED_ERRORS:
                 return False

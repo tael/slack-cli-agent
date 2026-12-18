@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol, cast
 
 from slack_cli_agent.core.errors import HistoryUnavailable
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 
 class ChannelHistoryReader(Protocol):
@@ -65,7 +66,7 @@ class SlackHistoryPort:
                 channel=channel, ts=thread_ts, limit=limit
             )
             return res.get("messages") or []
-        except Exception:  # noqa: BLE001 - callers treat an unreadable thread as empty
+        except SLACK_CALL_ERRORS:  # callers treat an unreadable thread as empty
             return []
 
     def read_full_thread(

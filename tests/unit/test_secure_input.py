@@ -5,6 +5,8 @@ import logging
 import subprocess
 from typing import Any
 
+from slack_sdk.errors import SlackClientError
+
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.slack import secure_input as si
 from slack_cli_agent.slack.gateway import SlackGateway
@@ -144,7 +146,7 @@ def test_a_failed_submission_does_not_wake_the_bot() -> None:
     client = FakeClient()
 
     def boom(target: str, value: str) -> None:
-        raise RuntimeError("x")
+        raise SlackClientError("x")
 
     service = si.SecureInput(client, OWNER, save=boom, now=lambda: 1000.0, on_saved=got.append)
     service.handle(submit())
@@ -182,7 +184,7 @@ def test_gateway_swallows_handler_exception_and_pins_logger_to_info(caplog) -> N
     gateway = SlackGateway(FakeClient())
 
     def bad(payload: Any) -> None:
-        raise RuntimeError("x")
+        raise SlackClientError("x")
 
     logging.getLogger("slack_sdk").setLevel(logging.DEBUG)
     gateway.set_interactive_handler(bad)
@@ -222,7 +224,7 @@ def test_click_reception_and_modal_opening_are_left_in_log(caplog) -> None:
 def test_if_the_button_message_cannot_be_changed_it_notifies_with_a_new_post() -> None:
     class UpdateFails(FakeClient):
         def chat_update(self, **kwargs: Any) -> dict[str, Any]:
-            raise RuntimeError("x")
+            raise SlackClientError("x")
 
     client = UpdateFails()
     service = si.SecureInput(client, OWNER, save=lambda t, v: None, now=lambda: 1000.0)

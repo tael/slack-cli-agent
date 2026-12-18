@@ -88,7 +88,7 @@ class FakeSlackClient:
     def conversations_info(self, **kwargs: Any) -> dict[str, Any]:
         self._record("conversations_info", **kwargs)
         if self.channel_info_error:
-            raise RuntimeError(self.channel_info_error)
+            raise OSError(self.channel_info_error)
         return {"channel": {"name": self.channel_names.get(str(kwargs.get("channel", "")), "")}}
 
     def __getattr__(self, name: str) -> Any:
@@ -800,7 +800,7 @@ class TestHealth:
 
     def test_down_when_slack_unreachable(self, app: Application, client: FakeSlackClient) -> None:
         def boom(**kwargs: Any) -> dict:
-            raise RuntimeError("연결 실패")
+            raise OSError("연결 실패")
 
         client.auth_test = boom  # type: ignore[method-assign, assignment, misc]
         monitor = app.health_monitor(lambda reason: None)
@@ -1460,7 +1460,7 @@ class TestOwnMessageVerdict:
     def _lookup_fails(client: FakeSlackClient) -> None:
         def boom(**kwargs: Any) -> dict:
             client.calls.append(("auth_test", kwargs))
-            raise RuntimeError("조회 실패")
+            raise OSError("조회 실패")
 
         client.auth_test = boom  # type: ignore[method-assign, assignment, misc]
 
@@ -1489,7 +1489,7 @@ class TestOwnMessageVerdict:
         def auth_test(**kwargs: Any) -> dict:
             client.calls.append(("auth_test", kwargs))
             if failing[0]:
-                raise RuntimeError("조회 실패")
+                raise OSError("조회 실패")
             return {"ok": True, "user_id": "U_ME", "bot_id": "B_ME"}
 
         client.auth_test = auth_test  # type: ignore[method-assign, assignment, misc]
@@ -2140,7 +2140,7 @@ class TestLearningBatch:
         """Storing in the hold queue is not the same as reaching a person; one value for both
         would read an immediate send failure as a success."""
         def failure(*args: object, **kwargs: object) -> str:
-            raise RuntimeError("슬랙 발송 실패")
+            raise OSError("슬랙 발송 실패")
 
         app.publisher().post = failure  # type: ignore[method-assign]
         assert app._notify_owner("본문") is False
@@ -2221,7 +2221,7 @@ class TestPublisherAuditRecordWiring:
             def __getattr__(self, name: str) -> Any:
                 if name == "chat_postMessage":
                     def fail(**kwargs: Any) -> dict[str, Any]:
-                        raise RuntimeError("슬랙 게시 실패")
+                        raise OSError("슬랙 게시 실패")
                     return fail
                 return super().__getattr__(name)
 
@@ -2598,7 +2598,7 @@ class TestRecipientGuardExceptionAssembly:
         client = FakeSlackClient()
 
         def broken(**_kw: Any) -> dict[str, Any]:
-            raise RuntimeError("users_info 실패")
+            raise OSError("users_info 실패")
 
         client.users_info = broken  # type: ignore[method-assign]
         app = Application.from_profile(
@@ -2614,7 +2614,7 @@ class TestRecipientGuardExceptionAssembly:
         client = FakeSlackClient()
 
         def broken(**_kw: Any) -> dict[str, Any]:
-            raise RuntimeError("users_info 실패")
+            raise OSError("users_info 실패")
 
         client.users_info = broken  # type: ignore[method-assign]
         app = Application.from_profile(

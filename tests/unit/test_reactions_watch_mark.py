@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from slack_sdk.errors import SlackClientError
+
 from slack_cli_agent.slack.reactions import ReactionMarker
 
 
@@ -30,7 +32,7 @@ def test_clear_watch_removes_only_mag_from_the_given_ts() -> None:
 
 
 def test_remove_failure_is_logged_as_warning(caplog) -> None:
-    marker = ReactionMarker(RecordingClient(RuntimeError("ratelimited")))
+    marker = ReactionMarker(RecordingClient(SlackClientError("ratelimited")))
 
     with caplog.at_level(logging.DEBUG):
         assert marker.remove("C1", "1.5", "mag") is False
@@ -40,7 +42,7 @@ def test_remove_failure_is_logged_as_warning(caplog) -> None:
 
 
 def test_no_reaction_stays_at_debug_level(caplog) -> None:
-    marker = ReactionMarker(RecordingClient(RuntimeError("no_reaction")))
+    marker = ReactionMarker(RecordingClient(SlackClientError("no_reaction")))
 
     with caplog.at_level(logging.DEBUG):
         assert marker.remove("C1", "1.5", "mag") is True

@@ -295,16 +295,12 @@
     "total": 1,
     "unreasoned": 1
   },
-  "src/slack_cli_agent/slack/generated_images.py::noqa:BLE001": {
-    "total": 2,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/slack/history.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/history_port.py::noqa:BLE001": {
-    "total": 2,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/identity.py::noqa:BLE001": {
@@ -312,10 +308,6 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/linked_threads.py::noqa:BLE001": {
-    "total": 2,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/slack/listener.py::noqa:BLE001": {
     "total": 2,
     "unreasoned": 0
   },
@@ -328,11 +320,11 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/names.py::noqa:BLE001": {
-    "total": 5,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/origin_alive.py::noqa:BLE001": {
-    "total": 2,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/owner_only_audit.py::noqa:BLE001": {
@@ -343,20 +335,8 @@
     "total": 1,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/slack/progress.py::noqa:BLE001": {
-    "total": 5,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/slack/publisher.py::noqa:BLE001": {
-    "total": 6,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/slack/reactions.py::noqa:BLE001": {
-    "total": 3,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/slack/review_ports.py::noqa:BLE001": {
-    "total": 2,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/roster.py::noqa:BLE001": {
@@ -368,16 +348,12 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/tool_post.py::noqa:BLE001": {
-    "total": 2,
+    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/transcribe.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 1
-  },
-  "src/slack_cli_agent/slack/transcript.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
   },
   "src/slack_cli_agent/web/api.py::noqa:BLE001": {
     "total": 1,

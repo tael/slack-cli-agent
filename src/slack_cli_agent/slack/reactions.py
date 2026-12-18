@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from slack_cli_agent.guard.watch import WATCH_MARK_EMOJI
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class ReactionMarker:
     def add(self, channel: str, ts: str, name: str) -> None:
         try:
             self._client.reactions_add(channel=channel, timestamp=ts, name=name)
-        except Exception as exc:  # noqa: BLE001 - reactions are cosmetic; don't propagate per the module docstring
+        except SLACK_CALL_ERRORS as exc:  # reactions are cosmetic; don't propagate per the module docstring
             log.debug("이모지 추가 실패 : %s %s:%s, %s", name, channel, ts, exc)
 
     def remove(self, channel: str, ts: str, name: str, *, quiet: bool = False) -> bool:
@@ -75,7 +76,7 @@ class ReactionMarker:
         """
         try:
             self._client.reactions_remove(channel=channel, timestamp=ts, name=name)
-        except Exception as exc:  # noqa: BLE001 - reactions are cosmetic; don't propagate per the module docstring
+        except SLACK_CALL_ERRORS as exc:  # reactions are cosmetic; don't propagate per the module docstring
             if "no_reaction" in str(exc):
                 log.debug("이모지 제거 실패 : %s %s:%s, %s", name, channel, ts, exc)
                 return True
@@ -88,7 +89,7 @@ class ReactionMarker:
         """Reaction names on the message now, or None when they could not be read."""
         try:
             found = self._client.reactions_get(channel=channel, timestamp=ts)
-        except Exception as exc:  # noqa: BLE001 - reactions are cosmetic; don't propagate per the module docstring
+        except SLACK_CALL_ERRORS as exc:  # reactions are cosmetic; don't propagate per the module docstring
             log.debug("이모지 조회 실패 : %s:%s, %s", channel, ts, exc)
             return None
         return self.reactions_on(found.get("message") or {})

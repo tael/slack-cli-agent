@@ -16,7 +16,7 @@ class FakeClient:
 
     def conversations_replies(self, **_: Any) -> dict[str, Any]:
         if self.fail:
-            raise RuntimeError("boom")
+            raise OSError("boom")
         return {"messages": self.messages}
 
 
@@ -26,7 +26,7 @@ def _merger(messages, *, fail_read=False, fail_update=False):
 
     def update(channel, ts, text, rich):
         if fail_update:
-            raise RuntimeError("cant_update_message")
+            raise OSError("cant_update_message")
         updates.append((channel, ts, text, rich))
 
     m = SlackToolPostMerger(

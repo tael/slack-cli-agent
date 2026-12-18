@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from slack_sdk.errors import SlackClientError
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -148,7 +149,7 @@ def test_find_returns_none_when_messages_key_missing() -> None:
 
 def test_find_returns_none_and_logs_on_exception(caplog: pytest.LogCaptureFixture) -> None:
     client = FakeSlackClient()
-    client.replies_exc = RuntimeError("network fail")
+    client.replies_exc = SlackClientError("network fail")
     lookup = SlackMessageLookup(client)
 
     with caplog.at_level(logging.WARNING):
@@ -204,7 +205,7 @@ def test_permalink_returns_value_from_response() -> None:
 
 
 def test_permalink_returns_empty_string_on_exception() -> None:
-    client = FakeSlackClient(permalink_exc=RuntimeError("no perm"))
+    client = FakeSlackClient(permalink_exc=SlackClientError("no perm"))
     port = SlackPermalinks(client)
 
     assert port.permalink("C1", "333.444") == ""

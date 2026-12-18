@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.observability.progress import ProgressCoordinator
 from slack_cli_agent.review.base import ReviewTarget
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 from slack_cli_agent.slack.message_lookup import SlackMessageLookup
 
 logger = logging.getLogger(__name__)
@@ -93,7 +94,7 @@ class SlackPermalinks:
     def permalink(self, channel: str, ts: str) -> str:
         try:
             resp = self._client.chat_getPermalink(channel=channel, message_ts=ts)
-        except Exception as exc:  # noqa: BLE001 - the link is optional; the review still produces a result without it
+        except SLACK_CALL_ERRORS as exc:  # the link is optional; the review still produces a result without it
             logger.warning("영구 링크 조회 실패: channel=%s ts=%s error=%s", channel, ts, exc)
             return ""
 

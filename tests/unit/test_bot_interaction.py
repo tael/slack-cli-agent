@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from identity_support import fake_identity
+from slack_sdk.errors import SlackClientError
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.channel import ChannelRegistry
@@ -137,7 +138,7 @@ class _FakeSlackClient:
     def users_info(self, user: str) -> dict[str, Any]:
         self.call_count += 1
         if user not in self._profiles:
-            raise RuntimeError("조회 실패")
+            raise SlackClientError("조회 실패")
         return {"user": self._profiles[user]}
 
 
@@ -185,6 +186,9 @@ class _ThreadClient:
 
     def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
         return {"messages": self._messages}
+
+    def bots_info(self, **kwargs: Any) -> dict[str, Any]:
+        raise OSError("bots.info is not available in this fake")
 
 
 def _registry(tmp_path: Path, entries: dict[str, Any]) -> ChannelRegistry:
@@ -251,7 +255,7 @@ class TestE6FourTuple:
     def test_a_lookup_failure_makes_all_four_false(self) -> None:
         class _raising_client:
             def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
-                raise RuntimeError("레이트리밋")
+                raise SlackClientError("레이트리밋")
 
         listener = EventListener(
             _raising_client(), ChannelRegistry(Path("/nonexistent.json")),

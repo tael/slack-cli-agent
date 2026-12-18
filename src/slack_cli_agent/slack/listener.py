@@ -30,6 +30,7 @@ from slack_cli_agent.guard.mentions import (
 from slack_cli_agent.observability.audit import IncidentKind
 from slack_cli_agent.session.awaiting import AwaitingPort
 from slack_cli_agent.slack.blocks import event_body
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.identity import BotIdentity
 from slack_cli_agent.slack.message_kind import HUMAN_SUBTYPES, MessageKind
@@ -103,7 +104,7 @@ class EventListener:
         for _attempt in range(2):
             try:
                 info = self._client.bots_info(bot=bot_id)
-            except Exception as exc:  # noqa: BLE001 - a lookup failure (including rate limiting) is retried, not raised
+            except SLACK_CALL_ERRORS as exc:  # a lookup failure (including rate limiting) is retried, not raised
                 log.warning("봇 사용자 ID 조회 실패 : %s : %s", bot_id, exc)
                 continue
             user_id = str((info.get("bot") or {}).get("user_id") or "")
@@ -201,7 +202,7 @@ class EventListener:
             replies = self._client.conversations_replies(
                 channel=channel, ts=thread_ts, limit=30
             )
-        except Exception:  # noqa: BLE001 - treat a lookup failure (including rate limiting) as not joined
+        except SLACK_CALL_ERRORS:  # treat a lookup failure (including rate limiting) as not joined
             return False, False, False, False
         msgs = replies.get("messages", [])
         joined = any(self._identity.is_self(m) for m in msgs)

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from slack_sdk.errors import SlackClientError
+
 from slack_cli_agent.slack.origin_alive import SlackOriginAliveChecker
 
 
-class FakeSlackError(Exception):
+class FakeSlackError(SlackClientError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.response = {"error": code}

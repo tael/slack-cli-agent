@@ -34,6 +34,8 @@ import uuid
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ..core.channel_kind import is_direct_message_channel
 from ..observability.progress import ProgressSink
 
@@ -83,7 +85,7 @@ class SlackProgressSink:
         ts, self._ts = self._ts, None
         try:
             self._client.chat_delete(channel=self._channel, ts=ts)
-        except Exception as exc:  # noqa: BLE001 - a leftover progress line is worse reported than raised
+        except SLACK_CALL_ERRORS as exc:  # a leftover progress line is worse reported than raised
             log.debug("진행 표시 삭제 실패 : %s:%s, %s", self._channel, ts, exc)
 
 
@@ -175,7 +177,7 @@ class SlackTaskCardProgressSink:
                 self._update(DONE_TITLE, "complete", ts=ts)
             else:
                 self._client.chat_delete(channel=self._channel, ts=ts)
-        except Exception as exc:  # noqa: BLE001 - a leftover card is worse reported than raised
+        except SLACK_CALL_ERRORS as exc:  # a leftover card is worse reported than raised
             log.debug("진행 카드 정리 실패 : %s:%s, %s", self._channel, ts, exc)
 
     def _update(self, title: str, status: str, ts: str | None = None) -> None:
@@ -241,7 +243,7 @@ class SlackAgentStatusProgressSink:
                 "thread_ts": self._thread_ts,
                 "status": status,
             })
-        except Exception as exc:
+        except SLACK_CALL_ERRORS as exc:
             log.warning(
                 "에이전트 상태 설정 실패 : status=%s %s:%s %s",
                 status, self._channel, self._thread_ts, exc,
@@ -256,6 +258,9 @@ class ProgressStreamUnavailable(RuntimeError):
     Separate from an API failure: it is decided before any call goes out,
     so FallbackProgressSink switches without spending a request.
     """
+
+
+_SINK_ERRORS = (ProgressStreamUnavailable, *SLACK_CALL_ERRORS)
 
 
 class SlackStreamingProgressSink:
@@ -328,7 +333,7 @@ class SlackStreamingProgressSink:
                            (self._client.chat_delete, "삭제")):
             try:
                 call(channel=self._channel, ts=ts)
-            except Exception as exc:  # noqa: BLE001 - a leftover line is worse reported than raised
+            except SLACK_CALL_ERRORS as exc:  # a leftover line is worse reported than raised
                 log.debug("진행 스트림 %s 실패 : %s:%s, %s", what, self._channel, ts, exc)
 
 
@@ -352,7 +357,7 @@ class FallbackProgressSink:
         self._streaming = True
         try:
             self._sink: ProgressSink = primary_factory()
-        except Exception as exc:  # noqa: BLE001 - see ProgressSink
+        except _SINK_ERRORS as exc:  # see ProgressSink
             log.debug("진행 스트리밍을 쓸 수 없다, 고쳐 쓰기로 연다 : %s", exc)
             self._sink = fallback_factory()
             self._streaming = False
@@ -374,7 +379,7 @@ class FallbackProgressSink:
         try:
             action(self._sink)
             return
-        except Exception as exc:
+        except _SINK_ERRORS as exc:
             # A failure to rewrite is a Slack-side problem, not a display one. ProgressSession swallows it, so the
             # request still answers.
             if not self._streaming:
@@ -387,6 +392,6 @@ class FallbackProgressSink:
         failed, self._sink = self._sink, self._fallback_factory()
         try:
             failed.close()
-        except Exception as exc:  # noqa: BLE001 - see ProgressSink
+        except SLACK_CALL_ERRORS as exc:  # see ProgressSink
             log.debug("스트리밍 표시 정리 실패 : %s", exc)
         self._sink.open("\n".join(self._lines))

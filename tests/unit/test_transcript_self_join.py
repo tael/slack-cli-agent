@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import cast
 
 import pytest
+from slack_sdk.errors import SlackClientError
 
 from slack_cli_agent.reliability.channel_join import consume_self_join
 from slack_cli_agent.slack.transcript import TranscriptBuilder
 
 
-class _Err(Exception):
+class _Err(SlackClientError):
     pass
 
 

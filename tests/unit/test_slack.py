@@ -102,14 +102,14 @@ class FakeWebClient:
 
     def reactions_add(self, *, channel, timestamp, name):
         if name in self._raise_on_reaction_add:
-            raise RuntimeError("boom")
+            raise OSError("boom")
         self.reaction_add_calls.append((channel, timestamp, name))
 
     def reactions_remove(self, *, channel, timestamp, name):
         self.reaction_remove_calls.append((channel, timestamp, name))
 
 
-class SlackApiError(Exception):
+class SlackApiError(OSError):
     def __init__(self, error: str, errors: list[str] | None = None) -> None:
         super().__init__(error)
         # The real payload carries the reason in errors[]; that is how the block-count limit is told apart.
@@ -552,7 +552,7 @@ class TestMessagePublisher:
     ) -> None:
         client = FakeWebClient()
         client.queue_post({"ts": "111.000000"})
-        client.queue_upload(RuntimeError("upload down"))
+        client.queue_upload(OSError("upload down"))
         client.queue_post({"ts": "222.000000"})
         audit: list = []
         pub = make_publisher(
@@ -708,11 +708,11 @@ class TestEmojiFailureTrace:
         class failing_client:
             def reactions_add(self, **kwargs):
                 if failing == "add":
-                    raise RuntimeError("no_reaction")
+                    raise OSError("no_reaction")
 
             def reactions_remove(self, **kwargs):
                 if failing == "remove":
-                    raise RuntimeError("no_reaction")
+                    raise OSError("no_reaction")
 
         return ReactionMarker(failing_client())
 
@@ -831,7 +831,7 @@ class TestMessageUpdate:
     ) -> None:
         client = FakeWebClient()
         client.queue_update(SlackApiError("invalid_blocks"))
-        client.queue_update(RuntimeError("cant_update_message"))
+        client.queue_update(OSError("cant_update_message"))
         record: list = []
         pub = make_publisher(
             client, settings, markdown, splitter, verifier, block_builder, audit=record
@@ -846,7 +846,7 @@ class TestMessageUpdate:
     ) -> None:
         """A silently dropped update makes the review report claim a fix that never landed."""
         client = FakeWebClient()
-        client.queue_update(RuntimeError("cant_update_message"))
+        client.queue_update(OSError("cant_update_message"))
         record: list = []
         pub = make_publisher(
             client, settings, markdown, splitter, verifier, block_builder, audit=record
@@ -998,7 +998,7 @@ class TestSlackGatewayConnectionSuccessLog:
     ) -> None:
         class BrokenClient:
             def auth_test(self) -> dict:
-                raise RuntimeError("네트워크 장애")
+                raise OSError("네트워크 장애")
 
         gateway = SlackGateway(client=BrokenClient(), profile_name="example")
         with caplog.at_level(logging.INFO):
@@ -1115,7 +1115,7 @@ class TestEventListener:
     def test_user_empty_when_bots_info_fails(self, gate: ResponseGate) -> None:
         class FailingClient(FakeWebClient):
             def bots_info(self, **kwargs: Any) -> dict:
-                raise RuntimeError("ratelimited")
+                raise OSError("ratelimited")
 
         listener = EventListener(FailingClient(), ChannelRegistry(Path("/nonexistent.json")), gate,
                                  identity=fake_identity())
@@ -1131,7 +1131,7 @@ class TestEventListener:
             def bots_info(self, **kwargs: Any) -> dict:
                 self.calls.append(("bots_info", kwargs))
                 if len(self.calls) == 1:
-                    raise RuntimeError("connection reset")
+                    raise OSError("connection reset")
                 return {"bot": {"user_id": "U_CTRL"}}
 
         client = FlakyClient()
@@ -1154,7 +1154,7 @@ class TestEventListener:
             def bots_info(self, **kwargs: Any) -> dict:
                 self.calls.append(("bots_info", kwargs))
                 if self.down:
-                    raise RuntimeError("ratelimited")
+                    raise OSError("ratelimited")
                 return {"bot": {"user_id": "U_CTRL"}}
 
         client = OutageClient()
@@ -1179,7 +1179,7 @@ class TestEventListener:
     ) -> None:
         class FailingClient(FakeWebClient):
             def bots_info(self, **kwargs: Any) -> dict:
-                raise RuntimeError("ratelimited")
+                raise OSError("ratelimited")
 
         listener = EventListener(FailingClient(), ChannelRegistry(Path("/nonexistent.json")), gate,
                                  identity=fake_identity())
@@ -1814,7 +1814,7 @@ class TestWatchMarkerRemovalFailureLeftInOpsLog:
 
         def reactions_remove(self, *, channel: str, timestamp: str, name: str) -> None:
             if name == self.failure_name:
-                raise RuntimeError(self.reason)
+                raise OSError(self.reason)
             self.removed.append(name)
 
         def reactions_add(self, *, channel: str, timestamp: str, name: str) -> None:
@@ -1870,7 +1870,7 @@ class TestRetriesAfterSingleRemovalFailure:
         def reactions_remove(self, *, channel: str, timestamp: str, name: str) -> None:
             self.call_count[name] = self.call_count.get(name, 0) + 1
             if name == self.failure_name and self.call_count[name] == 1:
-                raise RuntimeError("ratelimited")
+                raise OSError("ratelimited")
             self.removed.append(name)
 
         def reactions_add(self, *, channel: str, timestamp: str, name: str) -> None:

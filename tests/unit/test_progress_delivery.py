@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from slack_sdk.errors import SlackClientError
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
@@ -51,13 +52,13 @@ class FakeSink:
 
 class RaisingSink(FakeSink):
     def open(self, text: str) -> None:
-        raise RuntimeError("열기 실패")
+        raise SlackClientError("열기 실패")
 
     def append(self, lines: Any) -> None:
-        raise RuntimeError("갱신 실패")
+        raise SlackClientError("갱신 실패")
 
     def close(self) -> None:
-        raise RuntimeError("닫기 실패")
+        raise SlackClientError("닫기 실패")
 
 
 class TestProgressHook:
@@ -230,18 +231,18 @@ class FakeClient:
 
     def chat_startStream(self, **kwargs: Any) -> dict[str, str]:
         if self._fail_stream == "start":
-            raise RuntimeError("스트리밍 권한 없음")
+            raise SlackClientError("스트리밍 권한 없음")
         # Slack rejects missing arguments with missing_recipient_team_id; a lenient fake would
         # hide that regression.
         for required in ("recipient_team_id", "recipient_user_id"):
             if not kwargs.get(required):
-                raise RuntimeError(f"missing_{required}")
+                raise SlackClientError(f"missing_{required}")
         self.started.append(kwargs)
         return {"ts": "333.444"}
 
     def chat_appendStream(self, **kwargs: Any) -> dict[str, str]:
         if self._fail_stream == "append":
-            raise RuntimeError("스트리밍 거부")
+            raise SlackClientError("스트리밍 거부")
         self.appended.append(kwargs)
         return {"ts": kwargs["ts"]}
 
@@ -251,15 +252,15 @@ class FakeClient:
 
     def chat_postMessage(self, **kwargs: Any) -> dict[str, str]:
         if self._fail_blocks and kwargs.get("blocks"):
-            raise RuntimeError("invalid_blocks")
+            raise SlackClientError("invalid_blocks")
         self.posted.append(kwargs)
         return {"ts": "111.222"}
 
     def chat_update(self, **kwargs: Any) -> dict[str, str]:
         if self._fail_update:
-            raise RuntimeError("갱신 거부")
+            raise SlackClientError("갱신 거부")
         if self._fail_blocks and kwargs.get("blocks"):
-            raise RuntimeError("invalid_blocks")
+            raise SlackClientError("invalid_blocks")
         self.updated.append(kwargs)
         return {"ts": kwargs["ts"]}
 
@@ -550,7 +551,7 @@ class _StatusClient:
     def api_call(self, method: str, json: dict) -> dict:
         self.calls.append((method, json))
         if self.fail:
-            raise RuntimeError("invalid_arguments")
+            raise SlackClientError("invalid_arguments")
         return {"ok": True}
 
 
@@ -603,7 +604,7 @@ def test_agent_status_logs_success_and_failure(caplog: pytest.LogCaptureFixture)
 
     caplog.clear()
     failing = SlackAgentStatusProgressSink(_StatusClient(fail=True), "C1", "111.1")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(SlackClientError):
         failing.open("확인하는 중")
     assert "에이전트 상태 설정 실패 : status=processing C1:111.1 invalid_arguments" in caplog.text
 

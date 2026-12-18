@@ -23,6 +23,8 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol, runtime_checkable
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ..observability.audit import IncidentKind
 
 log = logging.getLogger(__name__)
@@ -69,7 +71,7 @@ class SlackToolPostMerger:
             res = self._client.conversations_replies(
                 channel=channel, ts=thread_ts, limit=REPLIES_LIMIT
             )
-        except Exception as exc:  # noqa: BLE001 - unknown means post as usual
+        except SLACK_CALL_ERRORS as exc:  # unknown means post as usual
             log.warning("도구 게시 확인 실패 channel=%s ts=%s : %s", channel, thread_ts, exc)
             return None
         found: str | None = None
