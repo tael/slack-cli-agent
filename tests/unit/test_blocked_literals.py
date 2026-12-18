@@ -15,7 +15,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
-from check_blocked_literals import (  # noqa: E402
+from check_blocked_literals import (  # noqa: E402 - tools dir is put on sys.path above
     BASELINE,
     GENERIC_RULES,
     added_lines,
