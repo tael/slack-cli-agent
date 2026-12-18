@@ -16,8 +16,8 @@ BODY = "확인해 보겠습니다. 반영되면 알려 드릴게요."
 # Descriptions copied from the control_tag_leak audit rows of the failing turns.
 AUDIT_DESCS = [
     (
-        "슬랙 테스트 채널 C0C1LNABECV 의 다음 응답이 sonnet 모델로 처리되는지 확인한다. "
-        "~/.shinji/channels.json 의 C0C1LNABECV.model 값이 sonnet 으로 남아 있는지, "
+        "슬랙 테스트 채널 C0EXAMPLE04 의 다음 응답이 sonnet 모델로 처리되는지 확인한다. "
+        "~/.shinji/channels.json 의 C0EXAMPLE04.model 값이 sonnet 으로 남아 있는지, "
         "그리고 그 채널의 최근 턴 메타에 기록된 모델명이 opus 가 아니라 sonnet 인지 본다"
     ),
     (

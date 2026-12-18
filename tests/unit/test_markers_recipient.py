@@ -26,9 +26,9 @@ class TestTakeRecipientTag:
         assert recipient == Recipient(kind="asker")
 
     def test_bot_marker_carries_bot_id(self) -> None:
-        text, recipient = take_recipient_tag("검토 부탁한다.\n[[RECIPIENT:BOT:U0ACANBHY3U]]")
+        text, recipient = take_recipient_tag("검토 부탁한다.\n[[RECIPIENT:BOT:U0EXAMPLE02]]")
         assert text == "검토 부탁한다."
-        assert recipient == Recipient(kind="bot", bot_id="U0ACANBHY3U")
+        assert recipient == Recipient(kind="bot", bot_id="U0EXAMPLE02")
 
     def test_unchanged_when_there_is_no_marker(self) -> None:
         text, recipient = take_recipient_tag("그냥 답변입니다")

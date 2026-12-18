@@ -106,9 +106,9 @@ class TestAnswerTranscriptLookupOrdering:
         """
         clock = [1000.0]
         audit = self._audit(database, tmp_path, clock)
-        self._rec(audit, model="m1", answer="<@U0ACANBHY3U> **장애 보고** [대시보드](https://x.com) 링크를 확인했다")
+        self._rec(audit, model="m1", answer="<@U0EXAMPLE02> **장애 보고** [대시보드](https://x.com) 링크를 확인했다")
         self._rec(audit, model="m2", answer="전혀 다른 나중 답변 본문이다")
-        text = "<@U0ACANBHY3U> *장애 보고* <https://x.com|대시보드> 링크를 확인했다"
+        text = "<@U0EXAMPLE02> *장애 보고* <https://x.com|대시보드> 링크를 확인했다"
         rec = AnswerRecordFinder(database).find("C1", "T1", text)
         assert rec is not None and rec["model"] == "m1"
 

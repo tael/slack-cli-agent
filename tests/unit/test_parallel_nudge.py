@@ -132,7 +132,7 @@ class TestParallelNudge:
         state = tmp_path / "state"
         env = {"SCA_STATE_DIR": str(state)}
         first = [
-            human_row("[이 대화의 좌표 : channel=C0CJP5WM64Q thread_ts=1.1] 조사해 줘"),
+            human_row("[이 대화의 좌표 : channel=C0EXAMPLE03 thread_ts=1.1] 조사해 줘"),
             assistant_row("m0", ("Read", {"file_path": "/f0"})), tool_result_row(),
         ]
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, first), env)
@@ -149,7 +149,7 @@ class TestParallelNudge:
         lines = log.read_text(encoding="utf-8").splitlines()
         assert len(lines) == 1
         record = json.loads(lines[0])
-        assert record["channel"] == "C0CJP5WM64Q"
+        assert record["channel"] == "C0EXAMPLE03"
         assert record["trigger_tool"] == "Read"
         assert "/f0" in record["trigger_input"]
         assert record["next_uses"] == 2

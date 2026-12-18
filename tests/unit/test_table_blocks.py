@@ -23,9 +23,9 @@ def test_table_inside_fence_untouched():
 
 
 def test_mention_cell_and_ragged_row():
-    text = "| 담당 | 비고 |\n|---|---|\n| <@U0ACANBHY3U> |"
+    text = "| 담당 | 비고 |\n|---|---|\n| <@U0EXAMPLE02> |"
     rows = table_blocks.to_blocks(text)[0]["rows"]
-    assert rows[1][0]["elements"][0]["elements"][0] == {"type": "user", "user_id": "U0ACANBHY3U"}
+    assert rows[1][0]["elements"][0]["elements"][0] == {"type": "user", "user_id": "U0EXAMPLE02"}
     assert len(rows[1]) == 2
 
 

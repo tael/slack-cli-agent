@@ -77,7 +77,7 @@ def test_without_result_event_it_is_bad_json() -> None:
     assert response.failure_reason == "bad_json"
 
 
-HANDOFF = "마메치에게 맡겼습니다.\n[[RECIPIENT:BOT:U0BS6LBPHJ6]]"
+HANDOFF = "마메치에게 맡겼습니다.\n[[RECIPIENT:BOT:U0EXAMPLE01]]"
 
 
 def test_silence_after_recipient_marker_answer_uses_earlier_answer_as_final() -> None:

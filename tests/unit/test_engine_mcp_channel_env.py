@@ -29,7 +29,7 @@ _ENGINES: dict[str, Callable[[Profile, RuntimeSettings], Engine]] = {
 }
 
 _channel_var = "POST_CHANNEL"
-_channel = "C01EWFYL077"
+_channel = "C0EXAMPLE01"
 
 
 class TestChannelEnvSpec:

@@ -87,7 +87,7 @@ def test_an_explicit_prefix_takes_priority_over_the_rule(prefix, expected):
 
 
 def test_a_prefix_after_a_mention_is_also_recognized():
-    assert route("<@U0C1WV8DRU1> !웹 코스피").workflow_id == "web-lookup"
+    assert route("<@U0EXAMPLE03> !웹 코스피").workflow_id == "web-lookup"
 
 
 def test_a_prefix_in_the_middle_of_a_sentence_is_ignored():

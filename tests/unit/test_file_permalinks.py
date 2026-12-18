@@ -19,8 +19,8 @@ from slack_cli_agent.render.splitter import ContentSplitter
 from slack_cli_agent.render.verifier import SplitVerifier
 from slack_cli_agent.slack.publisher import MessagePublisher
 
-FILE_URL = "https://vroongcorp.slack.com/files/U0ACANBHY3U/F0ABCDEF123/report.pdf"
-MSG_URL = "https://vroongcorp.slack.com/archives/C0CBQA67AAH/p1785288263423719"
+FILE_URL = "https://vroongcorp.slack.com/files/U0EXAMPLE02/F0ABCDEF123/report.pdf"
+MSG_URL = "https://vroongcorp.slack.com/archives/C0EXAMPLE06/p1785288263423719"
 
 CASES = [
     ("markdown 링크", f"보고서 : [report.pdf]({FILE_URL}) 입니다", "보고서 : report.pdf 입니다"),

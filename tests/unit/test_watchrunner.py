@@ -1707,13 +1707,13 @@ class TestAdditionalReportTargets:
     """When a condition names another channel thread as a report target, the runner posts there, not the check turn."""
 
     condition = (
-        "재판정 결과를 C01EWFYL077 스레드와 test-weather-simul(C0CFYL69JDS) "
+        "재판정 결과를 C0EXAMPLE01 스레드와 test-weather-simul(C0EXAMPLE02) "
         "착수 글 스레드 1794105022.126019 에 보고"
     )
 
     def _execution(self, queue, trust) -> fake_publish:
         from slack_cli_agent.auth.principal import TrustLevel  # noqa: F401
-        queue.enqueue("C01EWFYL077", "1794052435.911239", self.condition, trust=trust)
+        queue.enqueue("C0EXAMPLE01", "1794052435.911239", self.condition, trust=trust)
         publish = fake_publish()
         c = checker(
             queue=queue, run_check=lambda job, outcome: response(ok=True, body=f"끝났습니다 {WATCH_DONE_TAG}"),
@@ -1727,22 +1727,22 @@ class TestAdditionalReportTargets:
         from slack_cli_agent.auth.principal import TrustLevel
         publish = self._execution(queue, TrustLevel.OWNER)
         assert [(c, t) for c, t, _, _ in publish.post_history] == [
-            ("C01EWFYL077", "1794052435.911239"),
-            ("C0CFYL69JDS", "1794105022.126019"),
+            ("C0EXAMPLE01", "1794052435.911239"),
+            ("C0EXAMPLE02", "1794105022.126019"),
         ]
         assert publish.post_history[0][2] == publish.post_history[1][2] == "끝났습니다"
 
     def test_posts_only_to_own_thread_if_not_owner(self, queue) -> None:
         from slack_cli_agent.auth.principal import TrustLevel
         publish = self._execution(queue, TrustLevel.GENERAL)
-        assert [(c, t) for c, t, _, _ in publish.post_history] == [("C01EWFYL077", "1794052435.911239")]
+        assert [(c, t) for c, t, _, _ in publish.post_history] == [("C0EXAMPLE01", "1794052435.911239")]
 
     def test_channel_mention_without_thread_ts_is_not_a_target(self) -> None:
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.reliability.watchrunner import extra_report_targets
         job = WatchJob(
             id=1, channel="C1", thread_ts="1.1", created_at=0.0, last_run=None,
-            condition="C0CFYL69JDS 채널 착수 글 확인 후 보고", trust=TrustLevel.OWNER,
+            condition="C0EXAMPLE02 채널 착수 글 확인 후 보고", trust=TrustLevel.OWNER,
         )
         assert extra_report_targets(job) == []
 
@@ -1751,10 +1751,10 @@ class TestAdditionalReportTargets:
         from slack_cli_agent.auth.principal import TrustLevel
         from slack_cli_agent.reliability.watchrunner import extra_report_targets
         job = WatchJob(
-            id=1, channel="C01EWFYL077", thread_ts="1794287360.612909", created_at=0.0, last_run=None,
+            id=1, channel="C0EXAMPLE01", thread_ts="1794287360.612909", created_at=0.0, last_run=None,
             condition=(
                 "erp.vroong.com(1.224.189.147)과 uc.vroong.com(1.224.189.146)에 curl https 접속이 "
-                "다시 응답하는지, 그리고 부릉groupware-support 채널 C0AP4R78JMU 의 스레드 ts "
+                "다시 응답하는지, 그리고 부릉groupware-support 채널 C0EXAMPLE07 의 스레드 ts "
                 "1794287282.909599 에 고성진님 원인 답글이 달렸는지 확인"
             ),
             trust=TrustLevel.OWNER,
@@ -1763,8 +1763,8 @@ class TestAdditionalReportTargets:
 
     def test_confirm_turn_guidance_text_says_the_executor_posts_it(self) -> None:
         from slack_cli_agent.reliability.watchrunner import extra_targets_note
-        guidance = extra_targets_note([("C0CFYL69JDS", "1794105022.126019")])
-        assert "C0CFYL69JDS" in guidance and "권한 밖" in guidance
+        guidance = extra_targets_note([("C0EXAMPLE02", "1794105022.126019")])
+        assert "C0EXAMPLE02" in guidance and "권한 밖" in guidance
         assert extra_targets_note([]) == ""
 
 

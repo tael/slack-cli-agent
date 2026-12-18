@@ -81,8 +81,8 @@ def test_incident_transcript_adopts_delegation_answer_from_single_dict_output(
         response = run(tmp_path)
 
     assert response.ok
-    assert "[[RECIPIENT:BOT:U0BS6LBPHJ6]]" in response.body
-    assert response.body.startswith("<@U0BS6LBPHJ6> 오너 휴가신청 상신 부탁드림.")
+    assert "[[RECIPIENT:BOT:U0EXAMPLE01]]" in response.body
+    assert response.body.startswith("<@U0EXAMPLE01> 오너 휴가신청 상신 부탁드림.")
     assert "[[침묵]]" not in response.body
     assert response.raw[SILENCE_RECOVERED_RAW_KEY] is True
     assert "silence_recovered" in caplog.text
@@ -110,7 +110,7 @@ def test_does_not_adopt_when_another_user_message_is_mixed_beside_task_notificat
 def test_silence_remains_without_recipient_marker(tmp_path: Path) -> None:
     rows = fixture_rows()
     draft = rows[3]["message"]["content"][0]
-    draft["text"] = draft["text"].replace("[[RECIPIENT:BOT:U0BS6LBPHJ6]]", "")
+    draft["text"] = draft["text"].replace("[[RECIPIENT:BOT:U0EXAMPLE01]]", "")
     put_transcript(tmp_path, rows)
 
     assert run(tmp_path).body == "[[침묵]]"
@@ -172,7 +172,7 @@ def test_runner_recovers_from_transcript_after_run(tmp_path: Path, monkeypatch: 
     response = EngineRunner(RuntimeSettings(), subprocess_runner=fake_run).run(engine(), request())
 
     assert response.ok
-    assert "[[RECIPIENT:BOT:U0BS6LBPHJ6]]" in response.body
+    assert "[[RECIPIENT:BOT:U0EXAMPLE01]]" in response.body
     assert response.raw[SILENCE_RECOVERED_RAW_KEY] is True
 
 

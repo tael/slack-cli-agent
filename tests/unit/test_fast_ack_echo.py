@@ -23,7 +23,7 @@ POSTED_ACKS = [
     "Sierra 블로그의 'Pickle joins Poppy' 글을 읽고 Poppy에 대해 학습하라는 요청으로 이해했어요.",
     "agy usage 출력 원문과 로그인 계정 플랜 확인 예정",
     "agy(제미나이 CLI) 기준으로 용어집 28행 재작성과 핵심 용어 추가 확인 예정",
-    "channels.json 의 C0CJP8MR2G0 항목 model 을 claude-opus-5-5 로 바꿀 예정",
+    "channels.json 의 C0EXAMPLE05 항목 model 을 claude-opus-5-5 로 바꿀 예정",
     "maindirectguard 코드와 그 세션의 도구 목록·프롬프트 기준으로 근본원인과 주어진/사용한 도구 확인 예정",
     "감독(supervisor) 자동 재기동 조건 코드와 최근 재기동 기록 기준으로 빈도 원인 확인 예정",
     "개인 Gmail 기준으로 윤서님(채윤서 님으로 추정) 메일 본문 확인 예정",

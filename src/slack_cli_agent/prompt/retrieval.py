@@ -14,9 +14,9 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_VAULT_ROOT = "/Users/taelkim/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael"
-DEFAULT_MEMORY_ROOT = "/Users/taelkim/.shinji/memory"
-DEFAULT_PRIVATE_ROOT = "/Users/taelkim/.shinji/private"
+DEFAULT_VAULT_ROOT = str(Path.home() / "Library/Mobile Documents/iCloud~md~obsidian/Documents/tael")
+DEFAULT_MEMORY_ROOT = str(Path.home() / ".shinji/memory")
+DEFAULT_PRIVATE_ROOT = str(Path.home() / ".shinji/private")
 
 BM25_K1 = 1.5
 BM25_B = 0.75
