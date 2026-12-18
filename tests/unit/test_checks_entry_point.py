@@ -49,6 +49,10 @@ POLICY_CHECKERS = (
 )
 
 
+# A value no other sleep in the gate uses, so the stand-in sleep can tell the watchdog's countdown apart.
+_LIMIT_SEC = 7
+
+
 def _recording_uv(tmp_path: Path) -> tuple[Path, Path]:
     """A fresh bin directory per call, so recorded calls never mix across runs."""
     workdir = Path(tempfile.mkdtemp(dir=tmp_path))
@@ -506,16 +510,27 @@ def test_a_suite_that_runs_past_the_limit_is_killed_and_blocks_the_push(tmp_path
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
     pid_file = tmp_path / "child-pid"
+    started = tmp_path / "suite-started"
+    os.mkfifo(started)
     uv = bindir / "uv"
     uv.write_text(
         uv.read_text(encoding="utf-8").replace(
-            "exit 0\n", f'case "$*" in *tests/unit*) sleep 300 & echo $! > {pid_file}; wait;; esac\nexit 0\n'
+            "exit 0\n",
+            f'case "$*" in *tests/unit*) sleep 300 & echo $! > {pid_file}; echo up > {started}; wait;; esac\nexit 0\n',
         ),
         encoding="utf-8",
     )
+    # The watchdog's countdown is the only wait of this length. Holding it until the suite has
+    # recorded its child makes the order "child recorded, then limit reached" independent of load.
+    fake_sleep = bindir / "sleep"
+    fake_sleep.write_text(
+        f'#!/bin/sh\n[ "$1" = {_LIMIT_SEC} ] && {{ read -r _ < {started}; exit 0; }}\nexec /bin/sleep "$@"\n',
+        encoding="utf-8",
+    )
+    fake_sleep.chmod(0o755)
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
-    env["PREPUSH_TIMEOUT_SEC"] = "2"
+    env["PREPUSH_TIMEOUT_SEC"] = str(_LIMIT_SEC)
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode != 0
     assert "시간 제한" in done.stderr
