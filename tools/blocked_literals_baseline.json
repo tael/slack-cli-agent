@@ -17,7 +17,7 @@
   "tests/unit/test_mametchi_kinds_wiring.py|slack_id": 6,
   "tests/unit/test_mcp_slack_readonly.py|slack_id": 2,
   "tests/unit/test_outbound_redaction.py|token": 1,
-  "tests/unit/test_peer_recovery.py|home_path": 18,
+  "tests/unit/test_peer_recovery.py|home_path": 16,
   "tests/unit/test_pipeline.py|home_path": 1,
   "tests/unit/test_registry_sources.py|token": 3,
   "tests/unit/test_repeat_guard.py|home_path": 1,
