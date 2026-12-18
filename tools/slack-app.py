@@ -517,7 +517,7 @@ def _token_command(cmd: str, ws: str, rest: list[str]) -> str:
     """Commands that only manage the local config token files."""
     if cmd == "from-session":
         return from_session(ws, "--dry-run" in rest)
-    return rotate(ws)[:12] + "…  갱신했다"
+    return rotate(ws)[:12] + "…  저장했다(rotate 또는 사용자 세션에서 읽음, 위 안내 참고)"
 
 
 def main(argv: list[str]) -> None:
