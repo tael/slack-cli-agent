@@ -29,6 +29,14 @@ def write_channels(profile: Profile, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
+def test_channels_file_with_invalid_utf8_is_not_judged(tmp_path: Path) -> None:
+    profile = make_profile(tmp_path)
+    profile.paths.channels.parent.mkdir(parents=True, exist_ok=True)
+    profile.paths.channels.write_bytes(b"\xff")
+    result = ChannelUnknownKeysCheck().run(PreflightContext(profile=profile))
+    assert result.ok is True
+
+
 def test_profile_unknown_keys_check_is_in_the_standard_check_list() -> None:
     names = [check.name for check in PreflightSuite().checks]
     assert ProfileUnknownKeysCheck.name in names

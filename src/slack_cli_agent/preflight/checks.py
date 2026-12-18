@@ -303,7 +303,7 @@ class ChannelUnknownKeysCheck(PreflightCheck):
             return CheckResult(ok=True, detail="채널 설정 파일이 없다")
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return CheckResult(ok=True, detail=f"채널 설정 원본을 다시 읽지 못했다 : {path}")
         if not isinstance(raw, dict):
             return CheckResult(ok=True, detail="채널 설정의 최상위가 객체가 아니다")
