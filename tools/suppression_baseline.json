@@ -935,6 +935,10 @@
     "total": 7,
     "unreasoned": 7
   },
+  "tests/unit/test_test_waits_ratchet.py::noqa:E402": {
+    "total": 1,
+    "unreasoned": 0
+  },
   "tests/unit/test_thread_activity.py::type-ignore:arg-type": {
     "total": 2,
     "unreasoned": 2

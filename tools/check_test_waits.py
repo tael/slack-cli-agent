@@ -154,7 +154,10 @@ def tightened(measured: Mapping[str, Mapping[str, int]], baseline: Mapping[str, 
 
 
 def load(path: Path) -> Measured:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}  # type: ignore[no-any-return]
+    if not path.exists():
+        return {}
+    measured: Measured = json.loads(path.read_text(encoding="utf-8"))
+    return measured
 
 
 def save(path: Path, baseline: Mapping[str, Mapping[str, int]]) -> None:
