@@ -41,6 +41,7 @@ _Mark = Callable[[str, str], None]
 ORPHAN_MARK_WINDOW_SEC = 6 * 3600.0
 ORPHAN_MARK_MAX_LOOKUPS = 50
 ATTACH_ABSORBED_ATTEMPTS = 2
+ORPHAN_MARK_MAX_ATTEMPTS = 3
 IN_PROGRESS_MARKS = frozenset({"eyes", "hourglass"})
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,8 @@ class Worker:
         self._markers = markers
         self._watch_jobs = watch_jobs
         self._orphans_checked = False
+        self._orphan_attempts = 0
+        self._orphans_running = False
         self._admin = admin
         self._settings = settings
         self._worker_id = worker_id
@@ -496,13 +499,29 @@ class Worker:
                 buried = self._skip_groups.pop(context.key, [])
             for target in self._absorbed_by(context, buried):
                 self._markers.mark_failed(context.channel, target)
-        if not self._orphans_checked:
-            self._orphans_checked = True
-            try:
-                self.settle_orphaned_resume_marks()
-            except Exception:
-                log.warning("끝난 체인의 원 메시지 표식 정리 실패", exc_info=True)
+        self._settle_orphans_once()
         return result
+
+    def _settle_orphans_once(self) -> None:
+        """Runs the orphan sweep until one pass reads every origin, at most
+        ORPHAN_MARK_MAX_ATTEMPTS passes. A pass where a lookup failed is retried, since the
+        mark it skipped would otherwise stay for good."""
+        with self._lock:
+            if self._orphans_checked or self._orphans_running:
+                return
+            self._orphans_running = True
+            self._orphan_attempts += 1
+        complete = False
+        try:
+            _, unreadable = self._settle_orphans()
+            complete = unreadable == 0
+        except Exception:
+            log.warning("끝난 체인의 원 메시지 표식 정리 실패", exc_info=True)
+        finally:
+            with self._lock:
+                self._orphans_running = False
+                if complete or self._orphan_attempts >= ORPHAN_MARK_MAX_ATTEMPTS:
+                    self._orphans_checked = True
 
     def settle_orphaned_resume_marks(self) -> int:
         """Settles an origin message a finished chain left on eyes or hourglass.
@@ -511,13 +530,25 @@ class Worker:
         died in between leaves a finished chain whose origin still reads as in
         progress, and nothing else ever revisits it.
         """
+        return self._settle_orphans()[0]
+
+    def _settle_orphans(self) -> tuple[int, int]:
+        """Returns how many origins were settled and how many could not be read."""
         settled = 0
+        unreadable = 0
         tails = self._queue.resume_chain_tails(self._now() - ORPHAN_MARK_WINDOW_SEC)
         for tail in tails[-ORPHAN_MARK_MAX_LOOKUPS:]:
             channel = tail.context.channel
+            # Another job on the thread (a representative that absorbed the chain's step, a
+            # reopened origin) marks these messages itself when it finishes.
+            if self._queue.blocked_on_thread(tail.context.thread_ts, ""):
+                continue
             for target in (reaction_ts(tail.context), *absorbed_targets(tail.context)):
                 marks = self._markers.current_marks(channel, target)
-                if not marks or not marks & IN_PROGRESS_MARKS:
+                if marks is None:
+                    unreadable += 1
+                    continue
+                if not marks & IN_PROGRESS_MARKS:
                     continue
                 if self._watch_jobs is not None and self._watch_jobs.active_watch(channel, target):
                     continue
@@ -525,7 +556,7 @@ class Worker:
                 settled += 1
         if settled:
             log.warning("체인이 끝났는데 진행 표식이 남은 원 메시지 %d건을 정리했다", settled)
-        return settled
+        return settled, unreadable
 
     def _admit(
         self, contexts: Sequence[RequestContext]

@@ -10,7 +10,7 @@ from test_worker import FakeCatchup, FakeHandler, FakeReclaimQueue, FakeSlackCli
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, RequestContext
 from slack_cli_agent.core.ports import HandleOutcome
-from slack_cli_agent.core.worker import Worker
+from slack_cli_agent.core.worker import ORPHAN_MARK_MAX_ATTEMPTS, Worker
 from slack_cli_agent.jobs.claim import current_fence
 from slack_cli_agent.jobs.heartbeat import WorkerHeartbeat
 from slack_cli_agent.jobs.ports import JobFence, ReclaimResult
@@ -307,6 +307,48 @@ class TestSettleOrphanedResumeMarks:
         worker.settle_orphaned_resume_marks()
 
         assert client.calls == []
+
+    def test_a_thread_with_another_unfinished_job_is_left_alone(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        self.finish_tail(queue)
+        queue.enqueue(RequestContext(channel="C1", user="U1", ts="9.9", thread_ts=self.ORIGIN, text="x"))
+        self.reactions(client, ["eyes"])
+
+        worker.settle_orphaned_resume_marks()
+
+        assert client.calls == []
+
+    def test_an_unreadable_origin_is_looked_up_again_on_the_next_reclaim(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        self.finish_tail(queue)
+        answers = iter([RuntimeError("slack"), {"message": {"reactions": [{"name": "eyes"}]}}])
+
+        def flaky(channel, timestamp):
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        client.reactions_get = flaky
+        worker.reclaim()
+        worker.reclaim()
+
+        assert ("add", "C1", self.ORIGIN, "white_check_mark") in client.calls
+
+    def test_an_origin_that_stays_unreadable_stops_being_looked_up(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        self.finish_tail(queue)
+        lookups: list[str] = []
+
+        def broken(channel, timestamp):
+            lookups.append(timestamp)
+            raise RuntimeError("message_not_found")
+
+        client.reactions_get = broken
+        for _ in range(10):
+            worker.reclaim()
+
+        assert len(lookups) == ORPHAN_MARK_MAX_ATTEMPTS
 
     def test_a_failure_to_read_the_chains_does_not_break_reclaim(self, database) -> None:
         worker, queue, _ = make_worker(database=database)

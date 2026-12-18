@@ -19,7 +19,16 @@ from ..core.context import (
 )
 from ..storage.database import Database
 from ..storage.repository import SqliteRepository
-from .ports import ChainTail, DailyCapReachedError, Job, JobFence, JobStatus, LeaseLostError, ReclaimResult
+from .ports import (
+    ABSORBED_FAILURE,
+    ChainTail,
+    DailyCapReachedError,
+    Job,
+    JobFence,
+    JobStatus,
+    LeaseLostError,
+    ReclaimResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -198,7 +207,7 @@ class SqliteJobQueue(SqliteRepository):
             for row in rows[:-1]:
                 conn.execute(
                     "UPDATE jobs SET status = ?, finished_at = ?, failure = ? WHERE id = ?",
-                    (JobStatus.COMPLETED.value, now, "대표 요청에 흡수됨", row["id"]),
+                    (JobStatus.COMPLETED.value, now, ABSORBED_FAILURE, row["id"]),
                 )
                 buried.append(RequestContext.from_json(row["payload"]))
             rep = RequestContext.from_json(rep_row["payload"])
@@ -347,6 +356,8 @@ class SqliteJobQueue(SqliteRepository):
         finished = (JobStatus.COMPLETED.value, JobStatus.FAILED.value)
         for chain in steps.values():
             _, context, status, failure = max(chain, key=lambda item: item[0])
+            if failure == ABSORBED_FAILURE:
+                continue
             if all(item[2] in finished for item in chain):
                 tails.append(ChainTail(context, status == JobStatus.COMPLETED.value and not failure))
         return tails

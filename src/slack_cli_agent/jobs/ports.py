@@ -45,6 +45,9 @@ class DailyCapReachedError(Exception):
     """The resume jobs created within a day already reach the cap, so nothing was enqueued."""
 
 
+ABSORBED_FAILURE = "대표 요청에 흡수됨"
+
+
 @dataclass(frozen=True)
 class ChainTail:
     """The finished last step of an auto-resume chain, and whether it ended well."""

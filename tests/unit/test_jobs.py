@@ -128,6 +128,29 @@ class TestResumeChainTails:
         assert [t.ok for t in queue.resume_chain_tails(0.0)] == [False]
 
 
+class TestResumeChainTailsWithAbsorbedSteps:
+    @staticmethod
+    def step(n: int) -> RequestContext:
+        return TestResumeChainTails.step(n)
+
+    def test_a_step_absorbed_by_a_running_representative_is_no_tail(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(self.step(1))
+        queue.enqueue(ctx("5.5", "1.000000"))
+        job, buried = queue.claim_next_representative("w")
+        assert job is not None and len(buried) == 1
+        assert queue.resume_chain_tails(0.0) == []
+
+    def test_an_earlier_step_is_no_tail_when_the_last_one_was_absorbed(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(self.step(1))
+        _done(queue, claim(queue, "w"))
+        queue.enqueue(self.step(2))
+        queue.enqueue(ctx("5.5", "1.000000"))
+        job, _ = queue.claim_next_representative("w")
+        assert job is not None
+        queue.complete(job.id, True, lease=job.lease)
+        assert queue.resume_chain_tails(0.0) == []
+
+
 class TestClaim:
     def test_same_thread_does_not_run_concurrently(self, queue: SqliteJobQueue) -> None:
         queue.enqueue(ctx("1.1", "T1"))
