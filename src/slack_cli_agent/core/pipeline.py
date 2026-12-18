@@ -55,11 +55,7 @@ from ..guard.watch import (
     watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
-from ..observability.langfuse_stage_spans import StageSpanPublisher
-from ..observability.progress import ProgressCoordinator
-from ..observability.request_timing import RequestTiming, RequestTimingCalculator
-from ..observability.response_archive import ResponseArchive
-from ..observability.slow_report import SlowRequestReporter
+from ..observability.request_timing import RequestTiming
 from ..observability.stage_marks import StageMarks
 from ..prompt.composer import PromptComposer
 from ..prompt.retrieval import IndexCache, RetrievalConfig, render_excerpts, retrieve
@@ -69,8 +65,6 @@ from ..prompt.sections import (
     silent_reason,
 )
 from ..reliability.restart import OWNER_TURN_ENV
-from ..reliability.watchjobs import WatchJobPort
-from ..reliability.watchresult import WatchResultReader
 from ..routing.workflow_router import ThreadContext, route
 from ..session.awaiting import AwaitingPort
 from ..session.manager import (
@@ -105,7 +99,7 @@ from .markers import (
 from .mcp_routing import encode_servers, select_mcp_servers
 from .pipeline_ack import IntakeAckStageMixin
 from .pipeline_compose import compose_turn_prompt
-from .pipeline_deps import AckOptions, PlanOptions
+from .pipeline_deps import AckOptions, PlanOptions, Records, TurnInspection, WatchPorts
 from .pipeline_env import EngineEnvMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_plan_prestart import PlanStageMixin
@@ -122,7 +116,6 @@ from .pipeline_ports import (
     ReactionPort,
     RequestHeaderComposer,
     StatsFooterPublisher,
-    ThreadLedgerPort,
     TranscriptPort,
 )
 from .pipeline_reply import (
@@ -220,33 +213,12 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         plan: PlanOptions,
         ack: AckOptions,
         mention_table: Callable[[], Mapping[str, str]] = dict,
-        slow_reporter: SlowRequestReporter | None = None,
-        # Splits each request's wall time into items for its audit row (time_breakdown); None omits it.
-        request_timing: RequestTimingCalculator | None = None,
-        # (engine name, session id) -> names of the tools the turn called, None
-        # when unreadable. Feeds the audit-only handoff claim check.
-        turn_tools: Callable[[str, str], Sequence[str] | None] | None = None,
+        inspect: TurnInspection,
         # Names people call this bot, and names of other bots. Both come from the
         # profile; the shadow router and the handoff claim check read them.
         call_names: Sequence[str] = (),
         other_bot_names: Sequence[str] = (),
-        # (engine, session id, workdir, turn start) -> subagent names, None when unreadable. For the footer.
-        turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
-        turn_tool_usage: Callable[
-            [str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None
-        ] | None = None,
-        turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None,
-        turn_model: Callable[[str, str, Path | None, float], str | None] | None = None,
-        codex_review: Any = None,
-        # (engine, session id, workdir, turn start epoch, origin channel, origin
-        # ts) -> posts a troubleshoot-channel alert and runs the heal turn for
-        # any tool the turn had blocked. None leaves the feature off. Runs in a
-        # spawned thread after the answer is up, so it never delays the reply.
-        blocked_selfheal: Callable[[str, str, Path | None, float, str, str], None] | None = None,
-        command_fail_notify: Callable[[str, str, Path | None, float, str, str], None] | None = None,
-        # Seconds from registration to the latest first watch check. None
-        # # leaves the next-check line off.
-        watch_eta_sec: float | None = None,
+        watch: WatchPorts,
         # Optional to avoid an extra Slack lookup where it's not needed.
         participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None = None,
         linked_threads: Callable[[str, str, Sequence[Mapping[str, Any]], bool, str], str] | None = None,
@@ -267,7 +239,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # Shared with the caller so both the late-addendum check and the queue see
         # the same consumed-messages record.
         consumption: ThreadConsumption | None = None,
-        watch_queue: WatchJobPort | None = None,
         # Without this the engine gets an empty tool list, which for the Claude
         # CLI means no tools at all.
         tool_policy: ToolPolicy | None = None,
@@ -276,15 +247,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # silently drop enforcement.
         execution_policy: ExecutionPolicy | None = None,
         readable_dirs: tuple[Path, ...] = (),
-        # Feeds the learning batch — without it, that batch has nothing to read.
-        response_archive: ResponseArchive | None = None,
-        # Per-thread question/answer ledger; a new session gets it ahead of the
-        # history, which is cut short.
-        thread_ledger: ThreadLedgerPort | None = None,
-        # Shows which step is running while the engine works. None means no
-        # display at all; with one, each channel's `progress` setting decides.
-        progress: ProgressCoordinator | None = None,
-        stage_spans: StageSpanPublisher | None = None,
+        records: Records,
         now: Callable[[], float] = time.time,
         monotonic: Callable[[], float] = time.monotonic,
         # Injected so a test can state the name instead of matching a uuid.
@@ -292,7 +255,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # Its own generator: run_id names a result file and is re-minted for the
         # retry, so sharing one source would tie the two lifetimes together.
         new_request_id: Callable[[], str] = lambda: uuid.uuid4().hex[:12],
-        watch_results: WatchResultReader,
         # None skips persisting the awaiting-reply state entirely -- the
         # [[ASK]] tag still gets stripped either way, since leaving it in
         # the posted body would expose an internal protocol marker.
@@ -356,7 +318,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._light_workdir = light_workdir
         self._new_run_id = new_run_id
         self._new_request_id = new_request_id
-        self._watch_results = watch_results
+        self._watch_results = watch.watch_results
         self._owner_user_id = owner_user_id
         # Anything that must reach the primary owner alone, such as the owner's Slack
         # session, keeps using _owner_user_id.
@@ -392,19 +354,19 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         # and drops a wrong leading bot-mention from owner/asker replies.
         self._recipient_resolver = RecipientResolver(asker_is_bot)
         self._mention_table = mention_table
-        self._slow_reporter = slow_reporter
-        self._request_timing = request_timing
-        self._turn_tools = turn_tools
+        self._slow_reporter = inspect.slow_reporter
+        self._request_timing = inspect.request_timing
+        self._turn_tools = inspect.turn_tools
         self._call_names = tuple(call_names)
         self._other_bot_names = tuple(other_bot_names)
-        self._turn_subagents = turn_subagents
-        self._turn_tool_usage = turn_tool_usage
-        self._turn_failed_tools = turn_failed_tools
-        self._turn_model = turn_model
-        self._codex_review = codex_review
-        self._blocked_selfheal = blocked_selfheal
-        self._command_fail_notify = command_fail_notify
-        self._watch_eta_sec = watch_eta_sec
+        self._turn_subagents = inspect.turn_subagents
+        self._turn_tool_usage = inspect.turn_tool_usage
+        self._turn_failed_tools = inspect.turn_failed_tools
+        self._turn_model = inspect.turn_model
+        self._codex_review = inspect.codex_review
+        self._blocked_selfheal = inspect.blocked_selfheal
+        self._command_fail_notify = inspect.command_fail_notify
+        self._watch_eta_sec = watch.watch_eta_sec
         self._participants = participants
         self._linked_threads = linked_threads
         self._late_addendum = late_addendum
@@ -413,14 +375,14 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._tool_post_merger = tool_post_merger
         self._generated_images = generated_images
         self._consumption = consumption
-        self._watch_queue = watch_queue
+        self._watch_queue = watch.watch_queue
         self._tool_policy = tool_policy
         self._execution_policy = execution_policy or ExecutionPolicy()
         self._readable_dirs = readable_dirs
-        self._response_archive = response_archive
-        self._thread_ledger = thread_ledger
-        self._progress = progress
-        self._stage_spans = stage_spans
+        self._response_archive = records.response_archive
+        self._thread_ledger = records.thread_ledger
+        self._progress = records.progress
+        self._stage_spans = records.stage_spans
         self._now = now
         self._monotonic = monotonic
         self._awaiting = awaiting

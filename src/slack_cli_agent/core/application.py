@@ -228,7 +228,7 @@ from .maintenance_runners import MaintenanceRunners
 from .owner_notifications import OwnerNotifications
 from .periodic import PeriodicRunner
 from .pipeline import RequestPipeline
-from .pipeline_deps import AckOptions, PlanOptions
+from .pipeline_deps import AckOptions, PlanOptions, Records, TurnInspection, WatchPorts
 from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
 from .spawn import ThreadTaskSpawner
@@ -935,22 +935,8 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 turn_token_warn=self._settings.turn_token_warn,
                 retrieval_config=self._retrieval_config,
                 mention_table=self._names.name_table,
-                slow_reporter=self._slow_reporter(),
-                # Resolved per request like the slow report: the engine that
-                # answered decides the transcript format.
-                request_timing=RequestTimingCalculator(self.transcript_reader),
-                stage_spans=StageSpanPublisher.from_settings(self._settings),
-                turn_tools=self._turn_tool_names,
                 call_names=self._profile.call_names,
                 other_bot_names=self._profile.other_bot_names,
-                turn_subagents=self._turn_subagent_names,
-                turn_tool_usage=self._turn_tool_usage,
-                turn_failed_tools=self._turn_failed_tools,
-                turn_model=self._turn_model_name,
-                codex_review=self._codex_review_source(),
-                blocked_selfheal=self._selfheal_blocked_tools,
-                command_fail_notify=self._notify_command_failures,
-                watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
                 # built lazily rather than as a field — eagerly building it here would
                 # look up the bot user ID, making assembly alone call out to Slack
                 participants=lambda channel, thread_ts: self._participants().of(channel, thread_ts),
@@ -972,13 +958,8 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                     audit=self.audit().record,
                 ),
                 consumption=self.consumption,
-                watch_queue=self.watch_jobs(),
-                watch_results=self.watch_results(),
-                response_archive=self.response_archive(),
-                thread_ledger=ThreadLedger(self._profile.paths.root / "ledgers"),
                 tool_policy=self.tool_policy(),
                 readable_dirs=self.readable_dirs,
-                progress=self.progress(),
                 # Persists the per-thread "waiting on a decision" flag so a
                 # short approval arriving hours later still reads as an
                 # answer and not a stray reaction — see session/awaiting.py.
@@ -1008,6 +989,25 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 ack=AckOptions(
                     intake_ack=self._settings.intake_ack, intake_ack_after_sec=self._settings.intake_ack_after_sec,
                     main_ack=self._settings.main_ack, ack_claims=ack_claims_for(self._settings, self._profile.paths),
+                ),
+                inspect=TurnInspection(
+                    turn_tools=self._turn_tool_names, turn_subagents=self._turn_subagent_names,
+                    turn_tool_usage=self._turn_tool_usage, turn_failed_tools=self._turn_failed_tools,
+                    turn_model=self._turn_model_name, codex_review=self._codex_review_source(),
+                    # Resolved per request like the slow report: the engine that
+                    # answered decides the transcript format.
+                    request_timing=RequestTimingCalculator(self.transcript_reader),
+                    slow_reporter=self._slow_reporter(), blocked_selfheal=self._selfheal_blocked_tools,
+                    command_fail_notify=self._notify_command_failures,
+                ),
+                watch=WatchPorts(
+                    watch_queue=self.watch_jobs(), watch_results=self.watch_results(),
+                    watch_eta_sec=self._settings.watch_job_min_gap_sec + self._settings.watch_check_interval_sec,
+                ),
+                records=Records(
+                    response_archive=self.response_archive(),
+                    thread_ledger=ThreadLedger(self._profile.paths.root / "ledgers"), progress=self.progress(),
+                    stage_spans=StageSpanPublisher.from_settings(self._settings),
                 ),
             )
 

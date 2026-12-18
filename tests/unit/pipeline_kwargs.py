@@ -5,12 +5,21 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from slack_cli_agent.core.pipeline_deps import AckOptions, PlanOptions
+from slack_cli_agent.core.pipeline_deps import (
+    AckOptions,
+    PlanOptions,
+    Records,
+    TurnInspection,
+    WatchPorts,
+)
 
 # Constructor argument that carries each bundle, and the bundle class.
 BUNDLES: dict[str, type] = {
     "plan": PlanOptions,
     "ack": AckOptions,
+    "inspect": TurnInspection,
+    "watch": WatchPorts,
+    "records": Records,
 }
 
 

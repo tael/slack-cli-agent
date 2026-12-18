@@ -6,12 +6,20 @@ equal the argument names they replace, so no two bundles share a field name.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..observability.langfuse_stage_spans import StageSpanPublisher
+from ..observability.progress import ProgressCoordinator
+from ..observability.request_timing import RequestTimingCalculator
+from ..observability.response_archive import ResponseArchive
+from ..observability.slow_report import SlowRequestReporter
+from ..reliability.watchjobs import WatchJobPort
+from ..reliability.watchresult import WatchResultReader
 from .ack_claims import AckClaims
+from .pipeline_ports import ThreadLedgerPort
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -54,3 +62,47 @@ class AckOptions:
     main_ack: bool = False
     # First-ack claim files shared with the ingress process; None leaves this pipeline the only poster.
     ack_claims: AckClaims | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TurnInspection:
+    # (engine name, session id) -> names of the tools the turn called, None
+    # when unreadable. Feeds the audit-only handoff claim check.
+    turn_tools: Callable[[str, str], Sequence[str] | None] | None = None
+    # (engine, session id, workdir, turn start) -> subagent names, None when unreadable. For the footer.
+    turn_subagents: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None
+    turn_tool_usage: Callable[[str, str, Path | None, float], tuple[Sequence[str], Sequence[str]] | None] | None = None
+    turn_failed_tools: Callable[[str, str, Path | None, float], Sequence[str] | None] | None = None
+    turn_model: Callable[[str, str, Path | None, float], str | None] | None = None
+    codex_review: Any = None
+    # Splits each request's wall time into items for its audit row (time_breakdown); None omits it.
+    request_timing: RequestTimingCalculator | None = None
+    slow_reporter: SlowRequestReporter | None = None
+    # (engine, session id, workdir, turn start epoch, origin channel, origin
+    # ts) -> posts a troubleshoot-channel alert and runs the heal turn for
+    # any tool the turn had blocked. None leaves the feature off. Runs in a
+    # spawned thread after the answer is up, so it never delays the reply.
+    blocked_selfheal: Callable[[str, str, Path | None, float, str, str], None] | None = None
+    command_fail_notify: Callable[[str, str, Path | None, float, str, str], None] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class WatchPorts:
+    watch_queue: WatchJobPort | None = None
+    watch_results: WatchResultReader
+    # Seconds from registration to the latest first watch check. None
+    # # leaves the next-check line off.
+    watch_eta_sec: float | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Records:
+    # Feeds the learning batch — without it, that batch has nothing to read.
+    response_archive: ResponseArchive | None = None
+    # Per-thread question/answer ledger; a new session gets it ahead of the
+    # history, which is cut short.
+    thread_ledger: ThreadLedgerPort | None = None
+    # Shows which step is running while the engine works. None means no
+    # display at all; with one, each channel's `progress` setting decides.
+    progress: ProgressCoordinator | None = None
+    stage_spans: StageSpanPublisher | None = None
