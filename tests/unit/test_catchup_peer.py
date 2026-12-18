@@ -111,7 +111,7 @@ def test_also_rehashes_human_rich_body_mention() -> None:
 
 def test_does_not_rehash_words_of_bot_not_called() -> None:
     """Opening peer requests as candidates must not also open peer messages that called nobody."""
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "98000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "98500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
         {"ts": "99000.0", "bot_id": "B_PEER", "user": "UPEERBOT", "text": "제 의견은 이렇습니다?"},
@@ -125,7 +125,7 @@ def test_does_not_rehash_words_of_bot_not_called() -> None:
 
 def test_does_not_repick_bot_request_already_answered() -> None:
     """A peer request already paired with this bot's reply must stay closed."""
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "98000.0", "bot_id": "B_PEER", "user": "UPEERBOT", "text": "<@U_BOT> 확인 부탁"},
         {"ts": "98500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "확인했습니다"},
     ]
@@ -138,7 +138,7 @@ def test_does_not_repick_bot_request_already_answered() -> None:
 
 def test_a_remark_calling_another_bot_in_the_middle_of_a_sentence_is_not_picked_up_again() -> None:
     """Same rule as the live path's calls_other_bot."""
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "98000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "98500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
         {"ts": "99000.0", "user": "U1", "text": "이건 <@UOTHERBOT> 가 확인해 줄래?"},
@@ -152,7 +152,7 @@ def test_a_remark_calling_another_bot_in_the_middle_of_a_sentence_is_not_picked_
 
 def test_does_not_butt_into_a_conversation_continuing_with_another_bot() -> None:
     """If the human last called another bot, the next nameless message belongs to that bot."""
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "97000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "97500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
         {"ts": "98000.0", "user": "U1", "text": "<@UOTHERBOT> 이 결과 어떻게 봐?"},
@@ -168,7 +168,7 @@ def test_does_not_butt_into_a_conversation_continuing_with_another_bot() -> None
 
 def test_a_nameless_continuation_is_picked_up_as_is_if_it_is_not_another_bot_conversation() -> None:
     """The other-bot rule must not widen so far that it drops a human's follow-up."""
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "97000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "97500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
         {"ts": "99000.0", "user": "U1", "text": "그럼 원인은 무엇인가요?"},
@@ -258,7 +258,7 @@ def test_limit_is_counted_afresh_if_human_calls_again() -> None:
     limiter = PeerExchangeLimiter(limit=1)
     limiter.allowed("97000.0")
     limiter.allowed("97000.0")
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "97000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "98000.0", "user": "U1", "text": "<@U_BOT> 다시 봐 줘"},
         _nameless_peer("99000.0", thread_ts="97000.0"),
@@ -309,7 +309,7 @@ def test_does_not_drop_request_without_human_name_even_in_thread_at_upper_bound(
     limiter = PeerExchangeLimiter(limit=1)
     limiter.allowed("97000.0")
     limiter.allowed("97000.0")
-    thread = [
+    thread: list[Mapping[str, Any]] = [
         {"ts": "97000.0", "user": "U1", "text": "<@U_BOT> 처음", "reactions": [{"name": "white_check_mark"}]},
         {"ts": "97500.0", "bot_id": "B_BOT", "user": "U_BOT", "text": "답했습니다"},
         {"ts": "98000.0", "user": "U1", "text": "그럼 원인은 무엇인가요?"},

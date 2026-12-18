@@ -7,10 +7,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
-from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, named, pass_policy
+from engine_support import named
+from test_engine import SETTINGS, FakeCompleted, RecordingEngine, codex_profile, pass_policy
 
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import EngineRequest, EngineResponse
@@ -70,15 +73,14 @@ class TestReturnCheckNotTiedToSecondSession:
         assert len(primary.built) == 1
 
 
-def _response(**kw) -> EngineResponse:
-    base = {"ok": True, "body": "b", "session_id": None, "model_actual": None,
-            "elapsed": 0.0, "turns": None, "usage": None}
-    base.update(kw)
-    return EngineResponse(**base)
+def _response(**kw: Any) -> EngineResponse:
+    base = EngineResponse(ok=True, body="b", session_id=None, model_actual=None,
+                          elapsed=0.0, turns=None, usage=None)
+    return replace(base, **kw)
 
 
-def _pipeline_with(engine) -> SimpleNamespace:
-    return SimpleNamespace(_engine=engine)
+def _pipeline_with(engine: object) -> RequestPipeline:
+    return cast(RequestPipeline, SimpleNamespace(_engine=engine))
 
 
 class TestFooterModelIsActuallyRunModel:

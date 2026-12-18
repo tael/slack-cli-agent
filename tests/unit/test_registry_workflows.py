@@ -167,39 +167,46 @@ def _reg(tmp_path):
 
 def test_first_turn_is_the_routing_result_as_is(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="", routed="web-lookup")
+    assert d is not None
     assert (d.workflow_id, d.capabilities, d.widened) == ("web-lookup", ("web.search", "web.fetch"), False)
 
 
 def test_widens_when_routed_to_wider_workflow_on_resumption_turn(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="web-lookup", routed="deep")
+    assert d is not None
     assert d.workflow_id == "deep" and d.widened
     assert set(d.capabilities) == {"web.search", "web.fetch", "local.files"}
 
 
 def test_does_not_narrow_when_routed_to_narrower_workflow_on_resumption_turn(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="deep", routed="web-lookup")
+    assert d is not None
     assert d.workflow_id == "deep" and not d.widened
     assert set(d.capabilities) == {"web.search", "web.fetch", "local.files"}
 
 
 def test_union_if_not_mutually_containing_and_id_is_routing_side(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="web-lookup", routed="files")
+    assert d is not None
     assert d.workflow_id == "files" and d.widened
     assert set(d.capabilities) == {"web.search", "web.fetch", "local.files"}
 
 
 def test_same_workflow_means_no_change(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="deep", routed="deep")
+    assert d is not None
     assert d.workflow_id == "deep" and not d.widened
 
 
 def test_opened_workflow_gone_uses_only_routing_result(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="삭제됨", routed="files")
+    assert d is not None
     assert d.workflow_id == "files" and d.capabilities == ("local.files",) and not d.widened
 
 
 def test_without_a_routing_result_the_open_workflow_is_kept(tmp_path):
     d = resume_decision(_reg(tmp_path), opened="deep", routed="")
+    assert d is not None
     assert d.workflow_id == "deep"
 
 

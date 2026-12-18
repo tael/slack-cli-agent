@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, ClassVar, cast
 
 import pytest
+from application_support import RecordingInvoker, review_engine, system_composer, transcript_builder
 
 from slack_cli_agent.auth.policy import AccessExtension
 from slack_cli_agent.auth.principal import Principal, TrustLevel
@@ -33,6 +34,7 @@ from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.spawn import ThreadTaskSpawner
 from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.core.worker import Worker
+from slack_cli_agent.engine.base import CallOrigin
 from slack_cli_agent.engine.runner import (
     DirectInvoker,
     EngineRunner,
@@ -53,6 +55,7 @@ from slack_cli_agent.prompt.sections import CompositionContext, PromptSection, R
 from slack_cli_agent.reliability.connection import ConnectionKind
 from slack_cli_agent.reliability.watchresult import WatchOutcome
 from slack_cli_agent.review.base import ReviewProgressPort, ReviewTarget
+from slack_cli_agent.review.format import FormatReviewTask
 from slack_cli_agent.slack.review_ports import ReviewProgressDisplay
 from slack_cli_agent.slack.transcript import CurrentMessage
 
@@ -577,7 +580,9 @@ class TestReviewReactions:
         )
         # The rewrite command is given only with an original-text record; without one it would
         # overwrite the message with the notification preview.
-        prompt = app.review_tasks()["pencil2"].build_prompt(
+        format_task = app.review_tasks()["pencil2"]
+        assert isinstance(format_task, FormatReviewTask)
+        prompt = format_task.build_prompt(
             target, transcript="", flagged="답변", question="", record={"answer": "답변"}
         )
         assert f"{command} --channel C_ONE --update 1.0" in prompt
@@ -1238,7 +1243,6 @@ class TestWatchCheckConnection:
         recovery probe, so a human request right after a failed probe gets no recovery benefit
         for the whole cycle.
         """
-        from slack_cli_agent.engine.base import CallOrigin
         from slack_cli_agent.reliability.watchjobs import WatchJob
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
@@ -1820,7 +1824,7 @@ class TestFallbackEngineConnection:
         """
         application = Application(self._profile_with_fallback(tmp_path), client)
         for task in application.review_tasks().values():
-            assert task._engine._invoker is application.engine_invoker
+            assert review_engine(task)._invoker is application.engine_invoker
         application.close()
 
     def test_the_review_path_receives_the_slot_to_read(
@@ -1831,7 +1835,7 @@ class TestFallbackEngineConnection:
         for task in application.review_tasks().values():
             # The source repo root is readable so a postmortem can open its own code.
             from slack_cli_agent.core.wiring.review import CODE_ROOT
-            assert task._engine._readable_dirs == (*application.readable_dirs, CODE_ROOT)
+            assert review_engine(task)._readable_dirs == (*application.readable_dirs, CODE_ROOT)
             assert (CODE_ROOT / "src" / "slack_cli_agent").is_dir()
         application.close()
 
@@ -1843,7 +1847,6 @@ class TestFallbackEngineConnection:
         With empty system instructions the engine gets no format to follow, no do-not-modify
         rules and no bot persona.
         """
-        from slack_cli_agent.engine.base import EngineRequest, EngineResponse
 
         profile.paths.persona.mkdir(parents=True, exist_ok=True)
         (profile.paths.persona / "PERSONA.md").write_text("시험봇 페르소나 원문", encoding="utf-8")
@@ -1853,21 +1856,11 @@ class TestFallbackEngineConnection:
             "brain": "현재 단계는 디버그 프로세스다",
             "pencil2": "현재 단계는 서식 점검이다",
         }
-        class recorder:
-            def __init__(self) -> None:
-                self.received: list[EngineRequest] = []
-
-            def invoke(self, request: EngineRequest, origin: Any = None) -> EngineResponse:
-                self.received.append(request)
-                return EngineResponse(
-                    ok=True, body="", session_id="s", model_actual=None,
-                    elapsed=0.0, turns=None, usage=None,
-                )
-
         for emoji, task in application.review_tasks().items():
-            record = recorder()
-            task._engine._invoker = record
-            task._engine.run("점검", None, False)
+            record = RecordingInvoker()
+            engine = review_engine(task)
+            engine._invoker = record
+            engine.run("점검", None, False)
             system = record.received[0].system_prompt
             assert "시험봇 페르소나 원문" in system, emoji
             assert guideline[emoji] in system, emoji
@@ -1878,24 +1871,12 @@ class TestFallbackEngineConnection:
 
     @staticmethod
     def _check_system_prompt(application: Application, prompt: str) -> dict[str, str]:
-        from slack_cli_agent.engine.base import EngineRequest, EngineResponse
-
-        class recorder:
-            def __init__(self) -> None:
-                self.received: list[EngineRequest] = []
-
-            def invoke(self, request: EngineRequest, origin: Any = None) -> EngineResponse:
-                self.received.append(request)
-                return EngineResponse(
-                    ok=True, body="", session_id="s", model_actual=None,
-                    elapsed=0.0, turns=None, usage=None,
-                )
-
         result: dict[str, str] = {}
         for emoji, task in application.review_tasks().items():
-            record = recorder()
-            task._engine._invoker = record
-            task._engine.run(prompt, None, False)
+            record = RecordingInvoker()
+            engine = review_engine(task)
+            engine._invoker = record
+            engine.run(prompt, None, False)
             result[emoji] = record.received[0].system_prompt
         return result
 
@@ -2017,7 +1998,7 @@ class TestLearningAccumulationSlotConnection:
         assert app.learning_batch()._applier._dir == app.profile.paths.learned
 
     def test_prompt_assembly_also_reads_the_learning_slot(self, app: Application) -> None:
-        composer = app._composer()
+        composer = system_composer(app)
         assert isinstance(composer, SystemPromptComposer)
         assert composer._knowledge._learned_dir == app.profile.paths.learned
 
@@ -2674,14 +2655,14 @@ class TestMentionNameWiredIntoAssembly:
 
     def test_the_head_receives_the_user_group_resolver(self, app: Application) -> None:
         app._group_names._cache["S1"] = "데이터팀"  # type: ignore[attr-defined]
-        head = app.pipeline()._transcript.tag_current(
+        head = transcript_builder(app).tag_current(
             CurrentMessage(ts="1.0", user="U1", raw_text="<!subteam^S1> 봐줘", body="<!subteam^S1> 봐줘"),
         )
         assert "-> @데이터팀 그룹]" in head.splitlines()[0]
 
     def test_the_head_receives_the_name_resolver_and_the_body_is_the_original_text(self, app: Application) -> None:
         app._names._cache["U9"] = "홍길동"  # type: ignore[attr-defined]
-        head = app.pipeline()._transcript.tag_current(
+        head = transcript_builder(app).tag_current(
             CurrentMessage(ts="1.0", user="U1", raw_text="<@U9> 봐줘", body="<@U9> 봐줘"),
         )
         assert "-> 홍길동]" in head.splitlines()[0]
@@ -2765,7 +2746,7 @@ class TestNoDisplayPlaceholderAssembly:
             CompositionContext(principal=self.STRANGER, channel_mode="chat"),
         )
         assert "<<NEVER_DISCLOSE>>" not in text
-        guard = app._composer()._library.text("NEVER_DISCLOSE")
+        guard = system_composer(app)._library.text("NEVER_DISCLOSE")
         assert guard.strip() and guard.strip() in text
 
     def test_prohibited_exposure_phrase_in_state_directory_takes_precedence(self, app: Application) -> None:
@@ -2782,7 +2763,7 @@ class TestNoDisplayPlaceholderAssembly:
         text = app._composer().compose(
             CompositionContext(principal=self.OWNER_DM, channel_mode="private"),
         )
-        guard = app._composer()._library.text("NEVER_DISCLOSE")
+        guard = system_composer(app)._library.text("NEVER_DISCLOSE")
         assert "<<NEVER_DISCLOSE>>" not in text
         assert guard.strip() not in text
 
@@ -2881,23 +2862,12 @@ class TestReviewRequesterScope:
     def _request(
         app: Application, monkeypatch: pytest.MonkeyPatch, emoji: str, by_user: str
     ) -> tuple[Any, list[CompositionContext]]:
-        from slack_cli_agent.engine.base import EngineRequest, EngineResponse
 
         task = app.review_tasks()[emoji]
         captured: list[ReviewTarget] = []
         monkeypatch.setattr(task, "run", captured.append)
         app.on_reaction(emoji, "C_ONE", "1.0", by_user)
         assert len(captured) == 1
-
-        received: list[EngineRequest] = []
-
-        class recorder:
-            def invoke(self, request: EngineRequest, origin: Any = None) -> EngineResponse:
-                received.append(request)
-                return EngineResponse(
-                    ok=True, body="", session_id="s", model_actual=None,
-                    elapsed=0.0, turns=None, usage=None,
-                )
 
         context_text: list[CompositionContext] = []
 
@@ -2907,9 +2877,11 @@ class TestReviewRequesterScope:
                 return "지침"
 
         monkeypatch.setattr(app, "_composer", lambda: assembler())
-        task._engine._invoker = recorder()
-        task._engine.run("점검", None, False, requester=captured[0].requester)
-        return received[0], context_text
+        engine = review_engine(task)
+        recorder = RecordingInvoker()
+        engine._invoker = recorder
+        engine.run("점검", None, False, requester=captured[0].requester)
+        return recorder.received[0], context_text
 
     def test_trusted_user_postmortem_is_lookup_only(
         self, profile: Profile, client: FakeSlackClient, monkeypatch: pytest.MonkeyPatch
@@ -2946,6 +2918,7 @@ class TestReviewRequesterScope:
     ) -> None:
         app = self._make_app(profile, client)
         task = app.review_tasks()["pencil2"]
+        assert isinstance(task, FormatReviewTask)
         assert task._rewriter is not None
 
     def test_owner_check_is_same_as_now(
@@ -3001,7 +2974,7 @@ class TestReviewRequesterScope:
         app = self._make_app(profile, client)
         monkeypatch.setattr(app.tool_policy(), "_owner_tools", ("Write", "Edit", "Bash"))
         request, _ = self._request(app, monkeypatch, "pencil2", "U_OWNER")
-        args = ClaudeEngine(profile.primary_engine, profile)._tool_args(request, {})
+        args = ClaudeEngine(profile, app.settings)._tool_args(request, {})
         assert "--allowedTools" in args
         allowed = args[args.index("--allowedTools") + 1]
         assert f"Bash({app.rewrite_command()}:*)" in allowed
@@ -3099,7 +3072,7 @@ class TestPromptCachePlacement:
             },),
             "missed_files": 1,
         }
-        composer = app._composer()
+        composer = system_composer(app)
         before = composer.compose(CompositionContext(**kw))
         ctx = CompositionContext(**kw, request_header=True)
         after = composer.compose(ctx)
@@ -3134,7 +3107,7 @@ class TestPromptCachePlacement:
         )
         (knowledge / "general.md").write_text("채널 지식 원문", encoding="utf-8")
         app = Application.from_profile(profile, client=FakeSlackClient())
-        composer = app._composer()
+        composer = system_composer(app)
 
         def ctx(user: str, **kw: Any) -> CompositionContext:
             return CompositionContext(
@@ -3187,7 +3160,7 @@ class TestPromptCachePlacement:
         from slack_cli_agent.prompt.sections import CacheBoundarySection
 
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
-        composer = app._composer()
+        composer = system_composer(app)
         sections = app._prompt_sections()
         boundary = next(
             i for i, s in enumerate(sections) if isinstance(s, CacheBoundarySection)
