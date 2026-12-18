@@ -94,6 +94,10 @@ def _direct(tmp_path: Path, name: str, *args: str) -> list[str]:
     return _calls(log)
 
 
+def _static_gates(tmp_path: Path) -> list[str]:
+    return [call for name in ("lint", "comments", "identifiers", "type") for call in _direct(tmp_path, name)]
+
+
 def _workflow_commands() -> list[str]:
     text = WORKFLOW.read_text(encoding="utf-8")
     return [match.group(1).strip() for match in re.finditer(r"^\s+run: (?!>-|\|)(.+)$", text, re.MULTILINE)]
@@ -302,7 +306,7 @@ def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> Non
 def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
     commands = _checks_commands()
     names = {command.split()[1] for command in commands}
-    assert {"lint", "type", "policy", "test"} <= names, commands
+    assert {"lint", "type", "comments", "identifiers", "policy", "test"} <= names, commands
     bindir, log = _recording_uv(tmp_path)
     for command in commands:
         done = _run(["bash", "-c", command], cwd=REPO_ROOT, env=_env(bindir, log))
@@ -348,7 +352,7 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     assert done.returncode == 0, done.stdout + done.stderr
     assert "Python 3.14 이 없어" in done.stderr
     assert sorted(_calls(log)) == sorted(
-        ["python find 3.14", *_direct(tmp_path, "test", "tests/unit"), *_direct(tmp_path, "policy")]
+        ["python find 3.14", *_direct(tmp_path, "test", "tests/unit"), *_static_gates(tmp_path)]
     )
 
 
@@ -386,13 +390,31 @@ def test_the_push_gate_runs_the_newest_ci_interpreter_in_its_own_venv_when_insta
             "sync --locked --extra dev --python 3.14 -q",
             *test_call,
             *test_call,
-            *_direct(tmp_path, "policy"),
+            *_static_gates(tmp_path),
         ]
     )
     envs = Path(f"{log}.env").read_text(encoding="utf-8").splitlines()
     assert f"run|{repo}/.venv" in envs
     assert f"run|{repo}/.venv-3.14" in envs
     assert f"sync|{repo}/.venv-3.14" in envs
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.parametrize("tool", ["ruff", "mypy", "check_comments", "check_identifiers"])
+def test_a_static_check_failure_on_the_export_blocks_the_push(tmp_path: Path, tool: str) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    uv = bindir / "uv"
+    uv.write_text(
+        uv.read_text(encoding="utf-8").replace(
+            "exit 0\n", f'case "$*" in *"{tool}"*) case "$*" in *--version*) exit 0;; esac; exit 1;; esac\nexit 0\n'
+        ),
+        encoding="utf-8",
+    )
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 1, done.stdout + done.stderr
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")

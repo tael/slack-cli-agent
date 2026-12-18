@@ -97,12 +97,19 @@ floor_status=0
   UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" "$tmp/tools/checks.sh" test tests/unit
 ) || floor_status=$?
 
-# The same policy checks CI runs, on the exported commit rather than the work tree.
-policy_status=0
+# The static checks the hook runs on the work tree, run here on the exported
+# commit: a staged-but-unfixed or hook-bypassed commit fails them only here.
+# policy is not repeated: its four checkers run as tests/unit wrappers above.
+static_status=0
 (
   cd "$tmp"
-  UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" policy
-) || policy_status=$?
+  export UV_PROJECT_ENVIRONMENT="$repo/.venv"
+  failed=0
+  for check in lint comments identifiers type; do
+    "$tmp/tools/checks.sh" "$check" || failed=$?
+  done
+  exit "$failed"
+) || static_status=$?
 
 latest_status=0
 if [ -n "$latest_pid" ]; then
@@ -119,5 +126,5 @@ if [ -n "$latest_pid" ]; then
   fi
 fi
 [ "$floor_status" -eq 0 ] || exit "$floor_status"
-[ "$policy_status" -eq 0 ] || exit "$policy_status"
+[ "$static_status" -eq 0 ] || exit "$static_status"
 exit "$latest_status"

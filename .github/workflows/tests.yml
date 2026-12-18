@@ -39,6 +39,12 @@ jobs:
       - name: 타입 검사
         run: tools/checks.sh type
 
+      - name: 주석 규약 검사
+        run: tools/checks.sh comments
+
+      - name: 식별자 검사
+        run: tools/checks.sh identifiers
+
       - name: 정책 검사
         run: tools/checks.sh policy
 
