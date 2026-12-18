@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "autosync.sh"
+GATE = Path(__file__).resolve().parents[2] / "tools" / "require_checks.sh"
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -114,6 +115,48 @@ def test_waits_while_the_checks_are_pending(tmp_path: Path) -> None:
 
     assert _git(ops, "rev-parse", "HEAD") == old
     assert not (bot / "deploy-target.json").exists()
+
+
+def _fake_gh_without_runs(tmp_path: Path) -> Path:
+    """A gh that names all-green as required and has no check run for any commit yet."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / "gh"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'case "$2" in\n'
+        "  *protection) echo all-green ;;\n"
+        "  *check-runs) ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    return bindir
+
+
+def test_a_commit_whose_checks_have_not_started_waits_instead_of_failing(tmp_path: Path) -> None:
+    ops, bot, old, _ = _setup(tmp_path)
+    _boot(bot, old)
+    (ops / "tools").mkdir()
+    (ops / "tools" / "require_checks.sh").write_text(GATE.read_text(encoding="utf-8"), encoding="utf-8")
+    bindir = _fake_gh_without_runs(tmp_path)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "LAUNCHCTL": "true",
+        "SYSTEMCTL": "true",
+    }
+
+    done = subprocess.run(
+        ["bash", str(ops / "scripts" / "autosync.sh")], capture_output=True, text=True, timeout=120, env=env
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "진행 중" in done.stdout
+    assert "통과하지 않아" not in done.stdout
+    assert _git(ops, "rev-parse", "HEAD") == old
 
 
 def test_a_bot_left_behind_gets_a_restart_marker(tmp_path: Path) -> None:

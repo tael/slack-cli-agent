@@ -116,7 +116,8 @@ checks_of() {
   if command -v gh >/dev/null 2>&1; then
     local out
     out="$(cd "$CO" && bash tools/require_checks.sh "$commit" 2>&1)" && { echo success; return; }
-    case "$out" in *pending*) echo pending ;; *) echo failed ;; esac
+    # A required check with no run yet (a just-merged commit) counts as pending, as in the curl path.
+    case "$out" in *pending* | *=없음*) echo pending ;; *) echo failed ;; esac
     return
   fi
   curl -fsS "$CHECKS_API/commits/$commit/check-runs?per_page=100" 2>/dev/null | python3 -c '
