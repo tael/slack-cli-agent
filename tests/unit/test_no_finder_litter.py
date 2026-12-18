@@ -14,7 +14,11 @@ LITTER = re.compile(r"^(\._.*|\.DS_Store|\.!\d+!.*|Icon\r)$")
 
 def test_no_tracked_file_is_a_finder_leftover() -> None:
     out = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-files", "-z"], cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
     ).stdout
     found = [name for name in out.split("\0") if name and LITTER.match(Path(name).name)]
     assert found == []
