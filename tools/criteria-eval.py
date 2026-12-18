@@ -311,6 +311,8 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--n-pass", type=int, default=30)
     args = ap.parse_args()
+    if "CRITERIA_EVAL_OWNER" not in os.environ:
+        print("CRITERIA_EVAL_OWNER 가 없어 자리표시자 소유자로 판정한다. 실제 소유자 ID 를 지정한다", file=sys.stderr)
     state = HOME / f".{args.bot}"
     out_dir = state / "criteria_eval"
     out_dir.mkdir(exist_ok=True)
