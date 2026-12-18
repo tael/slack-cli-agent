@@ -23,12 +23,11 @@ from typing import Any, TypeVar, cast
 
 from ..admin.admission import AdminAdmission
 from ..admin.command import AdminContext
-from ..admin.defaults import default_admin_commands
 from ..admin.router import AdminRouter
 from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
-from ..auth.policy import DEFAULT_EFFORT, AccessPolicy
-from ..auth.principal import Principal, TrustLevel
+from ..auth.policy import AccessPolicy
+from ..auth.principal import TrustLevel
 from ..auth.tools import ToolPolicy
 from ..config.channel import (
     ChannelConfig,
@@ -91,7 +90,6 @@ from ..plugin.airflow import AirflowPlugin
 from ..plugin.base import BotPlugin
 from ..plugin.hooks import (
     background_runners,
-    event_callbacks,
 )
 from ..plugin.loader import PluginLoader
 from ..plugin.peer import PeerRecoveryPlugin
@@ -105,7 +103,6 @@ from ..prompt.sections import (
 from ..reliability.catchup import CatchupService
 from ..reliability.channel_join import join_registered_channels
 from ..reliability.connection import ConnectionCatchupCoordinator
-from ..reliability.dedup import DeduplicationTracker
 from ..reliability.health import HealthMonitor, SelfRestarter, SocketErrorWatch
 from ..reliability.outage import NetworkOutageEscalation, OutageTracker
 from ..reliability.pending_report import PendingReportStore
@@ -128,12 +125,10 @@ from ..session.awaiting import SqliteAwaitingStore
 from ..session.manager import SessionManager
 from ..session.store import SqliteSessionStore
 from ..shadow.service import TurnResult
-from ..slack.assistant import DEFAULT_GREETING, AssistantPanel
 from ..slack.attachments import AttachmentStore, DownloadResult
 from ..slack.channel_names import ChannelNameResolver
 from ..slack.credentials import CredentialResolver, owner_session_client, resolver_for
 from ..slack.download import HttpDownloader
-from ..slack.gate import ResponseGate
 from ..slack.gateway import SlackGateway
 from ..slack.generated_images import SlackGeneratedImagePoster
 from ..slack.history import HistoryReader
@@ -141,8 +136,6 @@ from ..slack.history_port import SlackHistoryPort
 from ..slack.identity import BotIdentity, SlackBotIdentity
 from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.linked_threads import LinkedThreadReader
-from ..slack.listener import EventListener
-from ..slack.mentions import SelfMentionStripper
 from ..slack.names import BotUserResolver, DisplayNameResolver, UserGroupNameResolver, UserNamer
 from ..slack.origin_alive import SlackOriginAliveChecker
 from ..slack.owner_only_audit import OwnerOnlyChannelAudit
@@ -171,12 +164,10 @@ from ..storage.connection_epochs import SqliteConnectionEpochs
 from ..storage.database import Database
 from ..welcome.plugin import WelcomePlugin
 from ..welcome.service import WelcomeService
-from ..welcome.store import WelcomeStore
 from . import pipeline_deps as deps
-from .access import RequestAccess
 from .auto_resume import build_auto_resume
 from .context import RequestContext
-from .fast_ack_wiring import ack_claims_for, fast_ack_for
+from .fast_ack_wiring import ack_claims_for
 from .ingress import IngressService
 from .lifecycle import InflightCounter, InflightRegistry
 from .maintenance_runners import MaintenanceRunners
@@ -185,16 +176,15 @@ from .periodic import PeriodicRunner
 from .pipeline import RequestPipeline
 from .services import ServiceGroup
 from .slots import ConcurrencySlots, FileSlots
-from .spawn import ThreadTaskSpawner
 from .sweeplog import SweepLog
 from .thread_ledger import ThreadLedger
 from .timezones import KST
 from .turn_transcript_queries import TurnTranscriptQueries
-from .unregistered import UnregisteredNoticeLog
 from .usage_check import UsageCheck, run_command
 from .wiring.catchup import CatchupWiring
 from .wiring.dm import DmWiring
 from .wiring.engine_policy import EnginePolicyWiring
+from .wiring.ingress import IngressWiring
 from .wiring.learning import LearningWiring
 from .wiring.prompt import PromptWiring
 from .wiring.review import ReviewWiring
@@ -349,6 +339,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         self._shadow = ShadowWiring(self)
         self._engine_policy = EnginePolicyWiring(self)
         self._prompt = PromptWiring(self)
+        self._ingress_wiring = IngressWiring(self)
         self._learning = LearningWiring(self)
         self._dm = DmWiring(self)
         self._review = ReviewWiring(self)
@@ -1080,199 +1071,28 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         )
 
     def _admin_router(self) -> AdminRouter:
-        commands = default_admin_commands(self._notices)
-        commands.extend(c for p in self._hook_plugins() for c in p.admin_commands())
-        return AdminRouter(commands)
+        return self._ingress_wiring.admin_router()
 
     def _hook_plugins(self) -> tuple[BotPlugin, ...]:
-        """Profile plugins plus the core modules built on the same hooks:
-        the welcome. Kept out of `plugins`, which lists what the profile
-        loaded."""
-        welcome = self._once("_welcome", lambda: WelcomePlugin(self._channels, self.welcome_service))
-        return (*self._plugins, welcome)
+        return self._ingress_wiring.hook_plugins()
 
     def welcome_service(self) -> WelcomeService:
-        """A read-only turn: it looks the joiner up and writes one post; the
-        post itself goes through the publisher. Owner tools cut to the
-        read-only set, but the general model and effort: any joiner starts
-        one."""
-        def build() -> WelcomeService:
-            owner = Principal(
-                user_id=self._profile.owner_user_id, channel="",
-                trust=TrustLevel.OWNER, is_direct_message=False,
-            )
-            caller = ReviewEngineCaller(
-                invoker=self.engine_invoker,
-                profile=self._profile,
-                workdir=self._profile.work_root,
-                system_prompt="슬랙 채널에 올릴 환영 글을 쓴다. 사용자 메시지의 지시를 따른다.",
-                model=self._profile.primary_engine.model,
-                effort=DEFAULT_EFFORT,
-                tools=ToolSelection.allow(self.tool_policy().tool_list_for(owner, readonly=True)),
-            )
-            self._welcome_caller = caller
-            library = PromptLibrary(self._profile.paths.prompts)
-            return WelcomeService(
-                store=WelcomeStore(self._database),
-                client=self._client,
-                channels=self._channels,
-                publisher=self.publisher(),
-                run=lambda prompt: caller.run(prompt, None, False),
-                template=lambda: library.text("welcome"),
-                self_user_id=lambda: self.identity.user_id,
-                audit=self.audit().record,
-            )
-
-        return self._once("_welcome_service", build)
+        return self._ingress_wiring.welcome_service()
 
     def _admin_admission(self) -> AdminAdmission:
-        """Built once and shared: the socket path and catch-up have to reach
-        the same decision, and two instances would drift."""
-        def build() -> AdminAdmission:
-            return AdminAdmission(
-                router=self._admin_router(),
-                context_builder=self._admin_context,
-                reply=self._reply,
-                thread_reply=lambda c, t, m: self.publisher().post(c, t, m, rich=False, flat=False),
-                markers=self.reactions(),
-                claims=self.admin_claims(),
-                owner=self._claim_owner,
-            )
-
-        return self._once("_admin", build)
+        return self._ingress_wiring.admin_admission()
 
     def _admin_context(self, ctx: RequestContext) -> AdminContext:
-        return AdminContext(
-            principal=self.access_policy.principal_for(ctx.channel, ctx.user),
-            channel=ctx.channel,
-            thread_ts=ctx.thread_ts,
-            channels=self._channels,
-            profile=self._profile,
-            text=ctx.text,
-        )
+        return self._ingress_wiring.admin_context(ctx)
 
     def _reply(self, channel: str, thread_ts: str, message: str) -> None:
-        # Plain text always; top level on a flat_reply channel (thread replies use thread_reply).
-        config = self._channels.get(channel)
-        flat = bool(config and config.flat_reply)
-        self.publisher().post(channel, thread_ts, message, rich=False, flat=flat)
+        return self._ingress_wiring.reply(channel, thread_ts, message)
 
     def _notify_peer_limit(self, event: Mapping[str, Any], limit: int) -> None:
-        """Posts one line to the troubleshoot channel when a thread's
-        bot-to-bot exchange first goes past the cap and this bot stops answering.
-
-        Stopping at the cap is fine; being dropped silently is not.
-        """
-        target = self._profile.troubleshoot_channel
-        if not target:
-            return
-        channel = str(event.get("channel") or "")
-        ts = str(event.get("ts") or "")
-        thread = str(event.get("thread_ts") or ts)
-        link = ""
-        try:
-            link = str(self._client.chat_getPermalink(channel=channel, message_ts=ts).get("permalink") or "")
-        except Exception:
-            log.exception("한도 알림용 permalink 를 받지 못했다 : %s %s", channel, ts)
-        sender = str(event.get("user") or event.get("bot_id") or "")
-        who = f"<@{sender}>" if sender.startswith("U") else (sender or "다른 봇")
-        text = (
-            f"봇끼리 주고받기가 한도 {limit}턴을 넘어 {self._profile.display_name}가 <#{channel}> 스레드에서 "
-            f"더 답하지 않고 멈췄습니다. 마지막 요청은 {who} 가 보냈습니다. "
-            "사람이 스레드에 한 번 말하면 횟수가 다시 시작됩니다."
-            + (f"\n{link}" if link else f"\nthread_ts={thread}")
-        )
-        self._client.chat_postMessage(channel=target, text=text, unfurl_links=False)
+        return self._ingress_wiring.notify_peer_limit(event, limit)
 
     def ingress(self) -> IngressService:
-        def build() -> IngressService:
-            spawner = ThreadTaskSpawner()
-            reactions = self.reactions()
-            return IngressService(
-                listener=EventListener(
-                    client=self._client,
-                    channel_registry=self._channels,
-                    gate=ResponseGate(),
-                    identity=self.identity,
-                    # Lets an unaddressed short approval land as an
-                    # answer when the bot's prior turn marked the thread
-                    # awaiting — including across a restart, or when the turn
-                    # signalled only through the (now-stripped) [[ASK]] tag.
-                    awaiting=SqliteAwaitingStore(self._database),
-                    # Activates the bot-aware gates: a message naming only
-                    # other bots, or an unaddressed reply that follows a
-                    # human's address to a peer, is left to that bot.
-                    is_bot=self._bot_users.is_bot,
-                    owner_user_id=self._profile.owner_user_id or "",
-                    # Caps bot-to-bot roundtrips in a thread, reset when a
-                    # human speaks, so two bots can't wake each other
-                    # forever if the outgoing mention-strip ever misses.
-                    peer_limiter=self._peer_exchange,
-                    audit=self.audit().record,
-                    # One Slack call off the handler thread, after the skip row.
-                    mark_silent=lambda channel, ts: spawner.spawn(
-                        f"넘김표식:{channel}:{ts}",
-                        lambda: reactions.mark_skipped(channel, ts),
-                    ),
-                    peer_limit_notice=self._notify_peer_limit,
-                ),
-                # The one place the access check runs. Catch-up needs no second
-                # one: it only sweeps channels that are already registered
-                # (channel_ids()), which every user passes anyway.
-                access=RequestAccess(
-                    policy=self.access_policy,
-                    channels=self._channels,
-                    channel_name=self._channel_names(),
-                    notices=self._notices,
-                    reply=self._reply,
-                    owner_user_id=self._profile.owner_user_id,
-                    bot_name=self._profile.display_name,
-                    self_user_id=lambda: self.identity.user_id,
-                    notice_log=UnregisteredNoticeLog(self._profile.paths.unregistered_channels),
-                    notify_owner=self._notify_owner if self._profile.owner_user_id else None,
-                    permalink=SlackPermalinks(self._client).permalink,
-                    audit=self.audit().record,
-                ),
-                strip_self_mention=SelfMentionStripper(self.identity).remove_self,
-                dedup=DeduplicationTracker(),
-                queue=self.queue(),
-                reactions=reactions,
-                attachments=self.attachments(),
-                admin=self._admin_admission(),
-                reply=self._reply,
-                allowed_reactions=self.allowed_reactions(),
-                on_reaction=self.on_reaction,
-                spawn=spawner,
-                notices=self._notices,
-                is_shutting_down=lambda: self._shutting_down,
-                extra_handlers=event_callbacks(
-                    self._hook_plugins(),
-                    ThreadTaskSpawner(),
-                    self.concurrency_slots(),
-                    self._settings.request_timeout_sec,
-                    policy=self.access_policy,
-                    self_user_id=lambda: self.identity.user_id,
-                ),
-                dm_reply=self._dm_reply_callback(),
-                dm_attempt=self._dm_attempt_callback(),
-                fast_ack=fast_ack_for(self, spawner),
-                # The handler runs on one of slack-sdk's ten pool threads, so a
-                # long lock wait here delays every event behind it.
-                lock_budget=lambda: self.database.latency_budget(
-                    self._settings.ingress_lock_budget_sec
-                ),
-                # failed jobs get resurrected via re-registration; capping attempts
-                # keeps a permanently-failing request from reviving on every redelivery
-                job_max_attempts=self._settings.job_max_attempts,
-                assistant=AssistantPanel(
-                    client=self._client,
-                    reply=self._reply,
-                    greeting=self._profile.agent_greeting or DEFAULT_GREETING,
-                    prompts=self._profile.agent_prompts,
-                ),
-            )
-
-        return self._once("_ingress", build)
+        return self._ingress_wiring.ingress()
 
     def _download(self, url: str, token: str) -> DownloadResult:
         """Matches the signature AttachmentStore expects.

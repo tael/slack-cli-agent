@@ -130,18 +130,19 @@ class TestTwoEntrancesUseSameVerdict:
         import inspect
 
         from slack_cli_agent.core.application import Application
+        from slack_cli_agent.core.wiring.ingress import IngressWiring
 
-        body = inspect.getsource(Application)
-        assert body.count("self._admin_admission()") >= 2
+        body = inspect.getsource(Application) + inspect.getsource(IngressWiring)
+        assert body.count("_admin_admission()") >= 2
 
     def test_assembly_plugs_in_the_marker_applier(self) -> None:
         """A missing injection means no marker, so catchup re-runs the command."""
         import inspect
 
-        from slack_cli_agent.core.application import Application
+        from slack_cli_agent.core.wiring.ingress import IngressWiring
 
-        body = inspect.getsource(Application._admin_admission)
-        assert "markers=self.reactions()" in body
+        body = inspect.getsource(IngressWiring.admin_admission)
+        assert "markers=app.reactions()" in body
 
 
 class TestCompletionMarkerAttachedWhenCommandHandled:
