@@ -11,6 +11,7 @@
 #                argument count and function-level import ratchets, import cycles,
 #                and the generic private-string scan of the tracked tree
 #   literals     staged lines against the private-string list outside the repo
+#   commit-msg   commit message file given as the argument, no attribution lines
 #   suppressions noqa and type: ignore counts against the baseline
 #   test         pytest; extra arguments replace the CI default scope
 set -euo pipefail
@@ -41,7 +42,7 @@ checked() {
 }
 
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|suppressions|test [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|commit-msg|suppressions|test [pytest args...]}"
   exit 2
 }
 
@@ -81,6 +82,9 @@ case "$cmd" in
       checked "$probe" python "tools/$checker.py" || policy_status=$?
     done
     exit "$policy_status"
+    ;;
+  commit-msg)
+    checked python python tools/check_commit_msg.py "$@"
     ;;
   suppressions)
     checked python python tools/check_suppressions.py
