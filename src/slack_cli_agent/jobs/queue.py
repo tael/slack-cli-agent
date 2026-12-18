@@ -69,6 +69,10 @@ class SqliteJobQueue(SqliteRepository):
             (channel, message_ts, JobStatus.QUEUED.value, JobStatus.RUNNING.value),
         ) is not None
 
+    def holds_lease(self, fence: JobFence) -> bool:
+        with self._transaction() as conn:
+            return self._holds(conn, fence)
+
     @staticmethod
     def _holds(conn: sqlite3.Connection, fence: JobFence) -> bool:
         row = conn.execute(

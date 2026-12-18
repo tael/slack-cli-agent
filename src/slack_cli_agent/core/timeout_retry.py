@@ -27,7 +27,7 @@ class RetryPolicy:
         response = turn.response
         if response.ok or not self._sessions.should_retry_with_new_session(response.failure_reason or ""):
             return None
-        if auto_resume.reserve_timeout_resume(turn):
+        if auto_resume.lease_lost() or auto_resume.reserve_timeout_resume(turn):
             return None
         budget = retry_budget(self._limit_sec, max(elapsed_sec, response.elapsed or 0.0))
         if budget is not None:

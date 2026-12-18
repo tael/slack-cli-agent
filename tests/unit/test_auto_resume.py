@@ -35,6 +35,7 @@ from slack_cli_agent.core.auto_resume import (
 from slack_cli_agent.core.context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from slack_cli_agent.core.markers import CONTINUE_TAG, strip_control_tags, take_continue_tag
 from slack_cli_agent.core.timeout_answer import PROGRESS_NONE
+from slack_cli_agent.core.timeout_retry import RetryPolicy
 from slack_cli_agent.engine.base import EngineResponse, FailureDetail
 from slack_cli_agent.engine.turn_progress import TurnProgress
 from slack_cli_agent.guard.watch import WatchPromiseGuard
@@ -765,6 +766,16 @@ class TestCallSiteFailures:
         assert outcome.ok and len(deps["publisher"].posted) == 1
         assert [(r["decision"], r["error"]) for r in rows(audit)] == [("error", "RuntimeError")]
 
+    def test_a_record_failure_after_the_timeout_resume_was_queued_still_settles_resumed(
+        self, tmp_path, database, monkeypatch
+    ) -> None:
+        timeout = fail_response("timeout", FailureDetail(timeout_sec=900))
+        pipeline, _, _ = pipeline_with("on", [timeout, timeout], tmp_path, database)
+        monkeypatch.setattr(pipeline, "_record", self._boom)
+        outcome = pipeline.handle(owner_ctx())
+        assert not outcome.ok and outcome.resumed is True
+        assert len(queued_contexts(database)) == 1
+
     def test_a_failing_timeout_hook_keeps_the_failure_outcome_unchanged(
         self, tmp_path, database, monkeypatch
     ) -> None:
@@ -774,6 +785,45 @@ class TestCallSiteFailures:
         outcome = pipeline.handle(owner_ctx())
         assert not outcome.ok and outcome.failure
         assert deps["audit"].records[0]["auto_resume_error"] == "RuntimeError"
+
+
+class TestLeaseLostTimeout:
+    """A worker that lost its claim neither retries nor posts the timeout notice."""
+
+    @staticmethod
+    def lost_job(jobs: SqliteJobQueue) -> Any:
+        jobs.enqueue(RequestContext(
+            channel="C1", user="UOWN", ts="1700000001.000100", thread_ts="1700000001.000100", text="x",
+        ))
+        job = jobs.claim_next("w1")
+        assert job is not None
+        jobs.requeue(job.id, lease=job.lease)
+        return job
+
+    def test_no_reservation_and_no_retry_budget(self, audit, jobs, clock, database) -> None:
+        job = self.lost_job(jobs)
+        auto = make(audit, jobs, clock)
+        t = turn(response=TestTimeout.timed_out())
+        with holding_claim(job):
+            assert auto.reserve_timeout_resume(t) is False
+            assert RetryPolicy(900, SimpleNamespace(should_retry_with_new_session=lambda _r: True)).budget(
+                t, 100.0, auto) is None
+        assert len(queued_contexts(database)) == 1  # only the requeued origin job, no resume
+
+    def test_an_already_queued_next_step_does_not_count_as_reserved(self, audit, jobs, clock) -> None:
+        job = self.lost_job(jobs)
+        auto = make(audit, jobs, clock)
+        t = turn(response=TestTimeout.timed_out())
+        assert auto.reserve_timeout_resume(t) is True  # queues the next step while the claim is held
+        with holding_claim(job):
+            assert auto.reserve_timeout_resume(turn(response=TestTimeout.timed_out(), started=NOW - 50)) is False
+
+    def test_on_timeout_posts_nothing(self, audit, jobs, clock) -> None:
+        job = self.lost_job(jobs)
+        posted: list[str] = []
+        with holding_claim(job):
+            outcome = make(audit, jobs, clock).on_timeout(turn(response=TestTimeout.timed_out()), posted.append)
+        assert posted == [] and (outcome.resumed, outcome.answered) == (False, False)
 
 
 def test_audit_log_double_is_unused_import_guard() -> None:

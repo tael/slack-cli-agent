@@ -101,6 +101,9 @@ class JobQueue(Protocol):
     def has_unfinished(self, channel: str, message_ts: str) -> bool:
         """True if a queued or running job exists for this message."""
 
+    def holds_lease(self, fence: JobFence) -> bool:
+        """True while the running job still belongs to the claim in `fence`."""
+
     def claim_next(self, worker_id: str) -> Job | None:
         """Claim the oldest queued job on a thread with no job running.
 

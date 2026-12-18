@@ -286,11 +286,19 @@ class AutoResume:
         """
         if turn.response.failure_reason != "timeout":
             return TimeoutOutcome(False, False)
-        verdict = self._reserved.pop(self._reservation_key(turn), None)
+        if self.lease_lost():
+            # Another worker owns the job now: its own timeout handling speaks for it.
+            return TimeoutOutcome(False, False)
+        # The reservation stays until the caller has recorded the turn: if recording fails, the
+        # queued resume goes on and the origin must be settled as resumed (see `take_reservation`).
+        key = self._reservation_key(turn)
+        verdict = self._reserved.get(key)
         queued = verdict is not None
         if verdict is None:
             verdict = self._timeout_verdict(turn)
             queued = verdict is not None and self._act_safely(turn, verdict) == DECISION_QUEUED
+            if queued and verdict is not None:
+                self._reserved[key] = verdict
         announce = verdict is not None and self._mode == MODE_ON and (queued or bool(verdict.skip_reason))
         answered = False
         try:
@@ -313,6 +321,17 @@ class AutoResume:
         except Exception:
             log.warning("첫 시도 기록 실패", exc_info=True)
 
+    def lease_lost(self) -> bool:
+        """True when the job running this turn was taken over, so it must not retry, queue or post."""
+        fence = current_fence()
+        if fence is None:
+            return False
+        try:
+            return not self._queue.holds_lease(fence)
+        except Exception:
+            log.warning("점유 확인 실패", exc_info=True)
+            return False
+
     def take_reservation(self, ctx: RequestContext) -> bool:
         """Drops the reservations a turn made and says whether any was queued.
 
@@ -332,7 +351,7 @@ class AutoResume:
         True when queued, so the retry is redundant; `on_timeout` then reuses this verdict instead of
         judging again, which would see the thread this resume itself made busy. False leaves the retry to run.
         """
-        if self._mode != MODE_ON or turn.response.failure_reason != "timeout":
+        if self._mode != MODE_ON or turn.response.failure_reason != "timeout" or self.lease_lost():
             return False
         verdict = self._queued_next_step(turn)
         if verdict is None:
