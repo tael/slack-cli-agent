@@ -52,7 +52,7 @@
 | ID | 규칙 | 지키는 방법 | 장치 | 상태 |
 | --- | --- | --- | --- | --- |
 | TEST-1 | 테스트 경고는 실패로 처리하고 미등록 마커 사용을 금지한다. | 테스트 경고를 해소하고 새 마커는 `pyproject.toml`에 등록한 뒤 사용한다. | `pyproject.toml` (`filterwarnings=error`), `--strict-markers` | 신규 |
-| TEST-2 | 테스트 내 실시계 `sleep`, 폴링, `timeout` 없는 `subprocess` 호출은 래칫 기준을 초과하지 않는다. | 테스트에 실시계 대기와 `timeout` 없는 `subprocess` 호출을 추가하지 않는다. | `tools/check_test_waits.py` | 신규 |
+| TEST-2 | 테스트 내 실시계 `sleep`, 폴링, `timeout` 없는 `subprocess` 호출은 래칫 기준을 초과하지 않는다. | 테스트에 실시계 대기와 `timeout` 없는 `subprocess` 호출을 추가하지 않는다. | `tools/check_test_waits.py`, `tools/test_waits_baseline.json`, `tests/unit/test_test_waits_ratchet.py` (policy 검사, 파일별 래칫) | 기존 |
 | TEST-3 | 테스트 커버리지는 현재값 기준 하한 이상을 유지한다. | 코드 변경 시 커버리지가 하한 미만으로 내려가지 않도록 테스트를 보완한다. | `--cov-fail-under` (3.14 잡) | 신규 |
 | TEST-4 | 테스트 코드도 CI에서 `mypy` 타입 검사를 통과한다. | `tests/` 코드의 타입 오류를 해소하고 `checks.sh type`을 통과시킨다. | `checks.sh type` 범위 확장 | 신규 |
 | TEST-5 | 실패 테스트를 먼저 작성하고 운영 경로 동작을 확인한다. | 구현 전 실패 테스트를 확인하고, 운영 경로 확인 결과를 PR 템플릿 `Evidence` 칸에 기재한다. | PR 템플릿 `Evidence` 칸 | 문서만 |
@@ -155,11 +155,12 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 워크트리는 `core.hooksPath` 를 상대경로 `.beads/hooks` 로 둔다. 절대경로면 본 트리(다른 브랜치)의 훅이 모든 워크트리에 적용돼 그 브랜치에 없는 검사가 돈다. 훅 자체도 커밋되는 워크트리의 훅으로 위임한다
 
 
-### 코드 규약 (CODE-3·CODE-4·CODE-5)
+### 코드 규약 (CODE-3·CODE-4·CODE-5·TEST-2)
 
 - 긴 설계 근거는 `docs/` 에 둔다
 - 함수 복잡도(McCabe)는 15 이하. `tools/check_complexity.py` 와 `tests/unit/test_complexity_ratchet.py` 가 `src/`, `tests/`, `tools/` 전체를 잰다. 이미 넘는 함수는 `tools/complexity_baseline.json` 에 현재 값으로 있고 늘면 실패, 줄면 `python3 tools/check_complexity.py --update` 로 기준선을 낮춰야 통과한다. `--update` 는 항목을 더하거나 올리지 않는다
 - 모듈 길이는 1000줄 이하. `tools/check_module_length.py` 와 `tests/unit/test_module_length_ratchet.py` 가 같은 방식으로 잰다. 기준선은 `tools/module_length_baseline.json` 이고 줄이면 같은 PR 에서 `python3 tools/check_module_length.py --update` 로 낮춘다
+- 시험의 실시계 대기는 늘리지 않는다(TEST-2). `tools/check_test_waits.py` 가 `tests/` 를 파일별로 세어 `tools/test_waits_baseline.json` 보다 늘면 실패한다. 세는 것은 지연이 있는 `time.sleep`·`asyncio.sleep`(`sleep`), sleep 하는 반복(`poll`, 안의 sleep 은 따로 세지 않는다), `timeout` 없는 `subprocess.run`·`call`·`check_call`·`check_output`(`subprocess-no-timeout`)이다. `sleep(0)` 은 세지 않는다. 줄이면 `python3 tools/check_test_waits.py --update` 로 기준선을 낮춘다
 - 한국 시간대는 `slack_cli_agent.core.timezones.KST` 하나만 쓴다. `tools/check_kst.py` 와 `tests/unit/test_kst_single_source.py` 가 다른 곳의 고정 오프셋·`Asia/Seoul` 정의를 찾는다. 예외는 표준 라이브러리만 쓰는 훅과 패키지 없이 도는 도구이고 `ALLOWED` 에 이유와 함께 둔다
 - 파일 전체 교체 쓰기는 `slack_cli_agent.storage.atomic_file.write_text_atomic` 하나만 쓴다. `tools/check_atomic_write.py` 와 `tests/unit/test_atomic_write_single_source.py` 가 임시 파일에 쓴 뒤 `os.replace`·`rename`·`shutil.move` 로 바꾸는 손수 짠 코드를 찾는다. 예외는 구현 자체와 표준 라이브러리만 쓰는 훅(`guard/plan_start.py`)이고 `ALLOWED` 에 이유와 함께 둔다
 

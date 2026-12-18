@@ -114,7 +114,8 @@ def test_a_baseline_entry_above_the_measured_count_asks_to_tighten() -> None:
 
 
 def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=repo, check=True)
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", *identity, *args], cwd=repo, check=True, timeout=60)
 
 
 def _staged_run(repo: Path, listing: Path | None) -> subprocess.CompletedProcess[str]:
@@ -122,7 +123,7 @@ def _staged_run(repo: Path, listing: Path | None) -> subprocess.CompletedProcess
     env = {"PATH": "/usr/bin:/bin", "HOME": str(repo)}
     if listing is not None:
         env["SCA_BLOCKED_LITERALS_FILE"] = str(listing)
-    return subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False)
+    return subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False, timeout=60)
 
 
 def test_the_staged_check_blocks_a_local_literal_and_stays_silent_about_it(tmp_path: Path) -> None:

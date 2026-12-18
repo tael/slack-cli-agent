@@ -40,6 +40,7 @@ POLICY_CHECKERS = (
     "check_atomic_write",
     "check_complexity",
     "check_module_length",
+    "check_test_waits",
     "check_blocked_literals",
 )
 
