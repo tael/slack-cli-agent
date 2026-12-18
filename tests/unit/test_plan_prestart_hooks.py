@@ -145,11 +145,27 @@ class TestPromptSubmit:
 
 class TestGate:
     def test_planner_call_waits_for_a_running_plan_then_refuses_with_it(
-        self, transcript: str, result_path: Path,
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        class PollClock:
+            """Virtual time: the plan finishes during the third poll, so the wait never depends on the machine."""
+
+            def __init__(self) -> None:
+                self.offset = 0.0
+                self.polls = 0
+
+            def time(self) -> float:
+                return time.time() + self.offset
+
+            def sleep(self, seconds: float) -> None:
+                self.offset += seconds
+                self.polls += 1
+                if self.polls == 3:
+                    _result(result_path)
+
+        monkeypatch.setattr(pp, "time", PollClock())
         _pending(transcript)
         _result(result_path, pp.RUNNING)
-        threading.Timer(0.5, _result, args=(result_path,)).start()
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and result.deny.startswith(pp.DELIVERED_MARKER) and pg.INJECT_HEAD in result.deny
         assert result.rule_id == pp.RULE_ID and not result.deny.startswith(gate.MARKER)
