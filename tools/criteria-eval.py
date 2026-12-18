@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import shutil
@@ -30,7 +31,7 @@ from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.guard.finish_review import Turn, handoff, left_pending
 from slack_cli_agent.guard.plan_start import result_event
 
-OWNER = "U07CEJAV8"
+OWNER = os.environ.get("CRITERIA_EVAL_OWNER", "U0EXAMPLE1")
 HOME = Path.home()
 CORRECTION_RE = re.compile(
     r"왜|아니[야지]?\b|아니\s|다시|틀렸|잘못|못알아|말귀|안 ?했|안하|안쓰|포기|하라는거|미루는|"

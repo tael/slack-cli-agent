@@ -784,7 +784,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         def build() -> SlackGateway:
             gateway = SlackGateway(
                 self._client,
-                profile_name=self._profile.name,
+                profile_name=self._profile.name, owner_user_id=self._profile.owner_user_id,
                 # Without this the worker never learns about a reconnect,
                 # since only this process holds the socket.
                 epoch_recorder=self.connection_epochs(),

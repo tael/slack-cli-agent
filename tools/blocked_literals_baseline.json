@@ -3,7 +3,6 @@
   "profiles/example.example.json|slack_id": 2,
   "src/slack_cli_agent/sim/runner.py|slack_id": 3,
   "src/slack_cli_agent/sim/workspace.py|slack_id": 1,
-  "src/slack_cli_agent/slack/gateway.py|slack_id": 1,
   "tests/corpus/denied_unretried.jsonl|home_path": 1,
   "tests/corpus/fix_unverified.jsonl|home_path": 8,
   "tests/unit/test_blocked_selfheal.py|token": 2,
@@ -23,9 +22,7 @@
   "tests/unit/test_registry_sources.py|token": 3,
   "tests/unit/test_repeat_guard.py|home_path": 1,
   "tests/unit/test_settings_asset.py|home_path": 1,
-  "tests/unit/test_slack.py|slack_id": 1,
   "tests/unit/test_timeout_answer.py|slack_id": 2,
   "tests/unit/test_vendor_path_guard.py|home_path": 1,
-  "tools/criteria-eval.py|slack_id": 1,
   "tools/orchestration_replay.py|slack_id": 1
 }

@@ -925,9 +925,9 @@ class TestSlackGatewayConnection:
     def test_owner_message_logs_only_payload_structure_at_info_without_body(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        gateway = SlackGateway(client=FakeWebClient())
+        gateway = SlackGateway(client=FakeWebClient(), owner_user_id="U0EXAMPLE1")
         event = {
-            "type": "message", "channel": "C1", "ts": "3.0", "user": "U07CEJAV8",
+            "type": "message", "channel": "C1", "ts": "3.0", "user": "U0EXAMPLE1",
             "text": "비밀 본문", "client_msg_id": "abc-1", "team": "T1",
             "blocks": [{"type": "rich_text"}],
         }
@@ -942,7 +942,7 @@ class TestSlackGatewayConnection:
     def test_another_users_message_leaves_no_structure_log(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        gateway = SlackGateway(client=FakeWebClient())
+        gateway = SlackGateway(client=FakeWebClient(), owner_user_id="U0EXAMPLE1")
         with caplog.at_level(logging.INFO):
             gateway.handle_events_api({"event": {"type": "message", "channel": "C1", "user": "U1"}})
         assert not [r for r in caplog.records if "소유자 이벤트 구조" in r.getMessage()]

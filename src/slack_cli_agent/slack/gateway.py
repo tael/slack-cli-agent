@@ -17,8 +17,6 @@ from ..reliability.connection import ConnectionEpochRecorder, ConnectionKind
 
 log = logging.getLogger(__name__)
 
-OWNER_USER_ID = "U07CEJAV8"
-
 
 def describe_event_shape(payload: Mapping[str, Any], event: Mapping[str, Any]) -> str:
     """Summarises the payload structure of one event without any message text."""
@@ -73,8 +71,11 @@ class SlackGateway:
         connector: Connector | None = None,
         profile_name: str = "",
         epoch_recorder: ConnectionEpochRecorder | None = None,
+        owner_user_id: str = "",
     ) -> None:
         self._client = client
+        # Empty means no owner is configured: the owner event shape log is off.
+        self._owner_user_id = owner_user_id
         self._connector = connector or _socket_mode_connect
         self._profile_name = profile_name
         self._handlers: dict[str, list[Callable[[Mapping[str, Any]], None]]] = {}
@@ -149,7 +150,9 @@ class SlackGateway:
             )
         else:
             log.debug("이벤트 수신 : type=%s channel=%s ts=%s", event_type, event.get("channel"), event.get("ts"))
-        if event_type in ("message", "app_mention") and not bot_id and event.get("user") == OWNER_USER_ID:
+        if event_type in ("message", "app_mention") and not bot_id and (
+            self._owner_user_id and event.get("user") == self._owner_user_id
+        ):
             log.info("소유자 이벤트 구조 : %s", describe_event_shape(payload, event))
         try:
             self.dispatch(event_type, event)
