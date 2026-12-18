@@ -372,3 +372,41 @@ def test_a_late_warm_with_an_older_config_does_not_overwrite_the_turns_index(
     cache.warm(config_a, owner_turn=True)
     assert walks == []
     assert cache._refreshed_config == config_b
+
+
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    calls: list[Path] = []
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: calls.append(self) or real(self, *a, **k))
+    return calls
+
+
+def test_start_warm_survives_a_thread_that_cannot_start(world, monkeypatch: pytest.MonkeyPatch) -> None:
+    config, _, _ = world
+
+    def refuse(self, *args, **kwargs):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    assert retrieval.start_warm(IndexCache(), lambda: config) is None
+
+
+def test_start_warm_skips_the_walk_when_top_k_is_zero(world, monkeypatch: pytest.MonkeyPatch) -> None:
+    config, vault, _ = world
+    _write(vault / "Topics/지식/a.md", "# a\n\n예열단어\n")
+    calls = _count_reads(monkeypatch)
+    thread = retrieval.start_warm(IndexCache(), lambda: replace(config, top_k=0, index_ttl_sec=30))
+    if thread is not None:
+        thread.join(5)
+    assert calls == []
+
+
+def test_start_warm_skips_the_walk_when_every_turn_refreshes_anyway(world, monkeypatch: pytest.MonkeyPatch) -> None:
+    config, vault, _ = world
+    _write(vault / "Topics/지식/a.md", "# a\n\n예열단어\n")
+    cache = IndexCache()
+    calls = _count_reads(monkeypatch)
+    thread = retrieval.start_warm(cache, lambda: replace(config, index_ttl_sec=0))
+    if thread is not None:
+        thread.join(5)
+    assert calls == []

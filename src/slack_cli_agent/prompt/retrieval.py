@@ -406,6 +406,11 @@ def _best_paragraph(text: str, query_terms: set[str], limit: int) -> str:
     return _truncate_bytes(best, limit)
 
 
+def _worth_warming(config: RetrievalConfig) -> bool:
+    """False when retrieval is off or a zero TTL makes every turn rebuild the index anyway."""
+    return config.enabled and config.max_bytes > 0 and config.top_k > 0 and config.index_ttl_sec > 0
+
+
 def start_warm(cache: IndexCache, config_source: Callable[[], RetrievalConfig] | None) -> threading.Thread | None:
     """Loads the index in the background so the first owner turn does not pay the cold walk."""
     if config_source is None:
@@ -414,13 +419,17 @@ def start_warm(cache: IndexCache, config_source: Callable[[], RetrievalConfig] |
     def run() -> None:
         try:
             config = config_source()
-            if config.enabled and config.max_bytes > 0:
+            if _worth_warming(config):
                 cache.warm(config, owner_turn=True)
         except Exception:  # warming is an optimisation; the first turn builds the index as before
             log.warning("검색 색인 사전 로드에 실패했다", exc_info=True)
 
     thread = threading.Thread(target=run, name="retrieval-warm", daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:  # no thread available; the first turn builds the index as before
+        log.warning("검색 색인 사전 로드 스레드를 시작하지 못했다", exc_info=True)
+        return None
     return thread
 
 
