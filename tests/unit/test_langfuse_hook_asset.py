@@ -95,6 +95,16 @@ class TestHookSync:
         assert hook.with_name(hook.name + ".bak-sync").read_text(encoding="utf-8") == "old\n"
         assert install_settings.check(state, home=tmp_path) == []
 
+    def test_a_second_sync_hook_keeps_the_first_backup(self, tmp_path: Path) -> None:
+        state, hook = _installed(tmp_path)
+        hook.parent.mkdir(parents=True)
+        hook.write_text("first\n", encoding="utf-8")
+        install_settings.sync_hook(state)
+        hook.write_text("second\n", encoding="utf-8")
+        install_settings.sync_hook(state)
+        assert hook.with_name(hook.name + ".bak-sync").read_text(encoding="utf-8") == "first\n"
+        assert hook.with_name(hook.name + ".bak-sync.2").read_text(encoding="utf-8") == "second\n"
+
     def test_sync_hook_does_nothing_when_the_hook_is_absent_or_equal(self, tmp_path: Path) -> None:
         state, hook = _installed(tmp_path)
         assert install_settings.sync_hook(state) == []

@@ -151,13 +151,23 @@ def check_hook(state_dir: Path, asset_dir: Path | None = None) -> list[str]:
     return [f"{target} : 훅이 본보기와 다름 ({_line_difference(asset, target)})"]
 
 
+def _unused_backup(target: Path) -> Path:
+    """First `<name>.bak-sync[.N]` beside target that does not exist, so an earlier backup is never overwritten."""
+    backup = target.with_name(target.name + ".bak-sync")
+    number = 1
+    while backup.exists():
+        number += 1
+        backup = target.with_name(f"{target.name}.bak-sync.{number}")
+    return backup
+
+
 def sync_hook(state_dir: Path, asset_dir: Path | None = None) -> list[str]:
     """Overwrite a differing installed hook with the asset after keeping a backup; sync() never does this."""
     problems = check_hook(state_dir, asset_dir)
     if not problems:
         return []
     asset, target = hook_paths(state_dir, asset_dir)
-    backup = target.with_name(target.name + ".bak-sync")
+    backup = _unused_backup(target)
     backup.write_bytes(target.read_bytes())
     target.write_bytes(asset.read_bytes())
     return [f"{target} : 훅을 본보기로 덮었다. 이전 파일은 {backup}"]

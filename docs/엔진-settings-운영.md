@@ -132,7 +132,7 @@ langfuse-observability 플러그인 1.2.2 복사본에 운영 추가분을 더�
 
 - `install-settings.py <봇> --check` : 운영 `engine/hooks/langfuse_hook.py` 가 본보기와 바이트가 다르면 줄 차이를 보고한다. 훅이 없는 봇은 보고하지 않는다
 - `--install-hook` : 훅이 없을 때만 깐다
-- `--sync-hook` : 다르면 `.bak-sync` 백업을 남기고 덮는다. `--sync` 는 훅을 건드리지 않는다
+- `--sync-hook` : 다르면 `.bak-sync` 백업을 남기고 덮는다(백업이 이미 있으면 `.bak-sync.2` 식으로 번호를 붙여 덮어쓰지 않는다). `--sync` 는 훅을 건드리지 않는다
 - `langfuse-hook.sh` 래퍼는 봇마다 경로가 달라 본보기에 넣지 않았다
 
 ## 본보기가 막는 것
