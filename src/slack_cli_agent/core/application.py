@@ -14,10 +14,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-import tempfile
 import threading
 import time
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -31,13 +29,13 @@ from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.policy import DEFAULT_EFFORT, AccessPolicy
 from ..auth.principal import Principal, TrustLevel
-from ..auth.tools import ALWAYS_SKILLS, ToolPolicy
+from ..auth.tools import ToolPolicy
 from ..config.channel import (
     ChannelConfig,
     ChannelRegistry,
 )
 from ..config.profile import EngineSpec, Profile
-from ..config.settings import RuntimeSettings, retrieval_config_from
+from ..config.settings import RuntimeSettings
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
 from ..dm.service import DmReplyService
 from ..engine.base import Engine, EngineResponse
@@ -53,25 +51,11 @@ from ..engine.transcript import (
     TranscriptReaderRegistry,
 )
 from ..guard import plan_start
-from ..guard.base import OutputGuard
-from ..guard.dropline import ConfiguredLineDropGuard
-from ..guard.figurative import MIN_CHARS_ENV as FIGURATIVE_MIN_CHARS_ENV
-from ..guard.figurative import MODE_ENV as FIGURATIVE_MODE_ENV
-from ..guard.figurative import MODEL_ENV as FIGURATIVE_MODEL_ENV
-from ..guard.figurative import OUT_ENV as FIGURATIVE_OUT_ENV
-from ..guard.figurative import TIMEOUT_ENV as FIGURATIVE_TIMEOUT_ENV
-from ..guard.figurative import FigurativeGuard, is_chat_channel
-from ..guard.lineref import BareLineRefGuard
+from ..guard.figurative import FigurativeGuard
 from ..guard.mentions import (
-    AddresseeGuard,
-    BotMentionGuard,
-    HumanMentionGuard,
     PeerExchangeLimiter,
-    PlainMentionGuard,
 )
 from ..guard.pipeline import GuardPipeline
-from ..guard.rewrite import RewriteLossGuard
-from ..guard.watch import WatchPromiseGuard
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.queue import SqliteJobQueue
 from ..learning.batch import LearningBatch
@@ -111,42 +95,12 @@ from ..plugin.hooks import (
 )
 from ..plugin.loader import PluginLoader
 from ..plugin.peer import PeerRecoveryPlugin
-from ..prompt.composer import PromptComposer, SystemPromptComposer
-from ..prompt.flow_sections import FlowSection, MainAckSection
-from ..prompt.knowledge import KnowledgeLoader
+from ..prompt.composer import PromptComposer
 from ..prompt.library import PromptLibrary
 from ..prompt.linked_threads import LinkedThreadNote
 from ..prompt.retrieval import RetrievalConfig
 from ..prompt.sections import (
-    DEFAULT_PROMPT,
-    AdvisorSection,
-    AskerSection,
-    AskSection,
-    AttachmentSection,
-    AuthoritySection,
-    CacheBoundarySection,
-    ChannelModeSection,
-    GoalSection,
-    KnowledgeSection,
-    MemoryPathSection,
-    OwnerNoteSection,
-    ParallelToolCallsSection,
-    PersonaSection,
-    PresentPeopleSection,
     PromptSection,
-    ReviewFormatSection,
-    RosterSection,
-    SelfConfigSection,
-    SensitiveGuardSection,
-    SilenceRuleSection,
-    SlackFormatSection,
-    ThreadCoordsSection,
-    TrustedSection,
-    TurnTierSection,
-    WatchBackgroundSection,
-    WatchSection,
-    WorkStyleSection,
-    mode_prompt_names,
 )
 from ..reliability.catchup import CatchupService
 from ..reliability.channel_join import join_registered_channels
@@ -242,6 +196,7 @@ from .wiring.catchup import CatchupWiring
 from .wiring.dm import DmWiring
 from .wiring.engine_policy import EnginePolicyWiring
 from .wiring.learning import LearningWiring
+from .wiring.prompt import PromptWiring
 from .wiring.review import ReviewWiring
 from .wiring.shadow import ShadowWiring
 from .wiring.watch import WatchWiring
@@ -393,6 +348,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         self._watch = WatchWiring(self)
         self._shadow = ShadowWiring(self)
         self._engine_policy = EnginePolicyWiring(self)
+        self._prompt = PromptWiring(self)
         self._learning = LearningWiring(self)
         self._dm = DmWiring(self)
         self._review = ReviewWiring(self)
@@ -529,159 +485,31 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         return self._engine_policy.tool_policy()
 
     def _prompt_sections(self) -> list[PromptSection]:
-        # Sections whose text depends only on the channel and the speaker's
-        # tier go before CacheBoundarySection; the ones carrying per-turn
-        # values (tier reach, watch run id, speaker name, people, thread_ts,
-        # attachments) go after it. The prompt cache reuses the longest
-        # identical prefix. Knowledge is split the same way: documents every
-        # turn carries go early, the ones a request's `when:` words picked go
-        # last. Plugin sections follow all of these.
-        sections: list[PromptSection] = [
-            PersonaSection(),
-            KnowledgeSection(part="fixed"),
-            RosterSection(self._profile.roster_file),
-            ChannelModeSection(mode_prompt_names(), default_prompt=DEFAULT_PROMPT),
-            OwnerNoteSection(),
-            GoalSection(),
-            SelfConfigSection(self._profile, model_id_note=self._primary_engine_class().model_id_note),
-            MemoryPathSection(self._profile),
-            SlackFormatSection(),
-            ReviewFormatSection(),
-            TrustedSection(),
-            SensitiveGuardSection(),
-            AuthoritySection(),
-            AdvisorSection(),
-            AskSection(),
-            WorkStyleSection(),
-            ParallelToolCallsSection(),
-            FlowSection(enabled=self._settings.plan_flow),
-            MainAckSection(enabled=self._settings.main_ack),
-            WatchSection(),
-            CacheBoundarySection(enabled=self._settings.system_prompt_split),
-            # The tier note's reach follows the tools this message unlocked.
-            TurnTierSection(),
-            WatchBackgroundSection(),
-            AskerSection(peer_bot_ids=self._profile.controller_user_ids),
-            PresentPeopleSection(),
-            ThreadCoordsSection(),
-            AttachmentSection(),
-            SilenceRuleSection(),
-            # Documents picked by this request's `when:` words, last.
-            KnowledgeSection(part="selected"),
-        ]
-        sections.extend(s for p in self._plugins for s in p.prompt_sections())
-        return sections
+        return self._prompt.sections()
 
     def _prompt_library(self) -> PromptLibrary:
-        """The library every engine-facing guide reads, so a profile file's
-        slots are filled the same way on the channel and the DM path."""
-        placeholders = {"OWNER_MENTION": f"<@{self._profile.owner_user_id}>"}
-        # The Airflow control tool is an org-specific path, so it comes from
-        # the profile.
-        if self._profile.airflow_ctl is not None:
-            placeholders["AIRFLOW_CTL"] = str(self._profile.airflow_ctl)
-        return PromptLibrary(
-            self._profile.paths.prompts, placeholders=placeholders,
-            file_placeholders=("NEVER_DISCLOSE",),
-        )
+        return self._prompt.library()
 
     def _composer(self) -> PromptComposer:
-        paths = self._profile.paths
-        library = self._prompt_library()
-        knowledge = KnowledgeLoader(
-            paths.persona / "PERSONA.md", paths.knowledge,
-            domain_file=self._profile.domain_file, learned_dir=paths.learned,
-            local_dir=paths.local,
-            always_skills=self._settings.always_skills or ALWAYS_SKILLS,
-            wiki_dir=paths.wiki,
-        )
-        return SystemPromptComposer(
-            library, knowledge, self._prompt_sections(), self._settings.system_prompt_budget_bytes,
-            hoist_session_rules=self._settings.system_prompt_hoist_rules,
-        )
+        return self._prompt.composer()
 
     def _retrieval_config(self) -> RetrievalConfig:
-        """Re-read from the profile file when it changes, so the block can be
-        turned off without a restart. A block missing from a readable file
-        means off."""
-        source = self._profile.source_file
-        if source is None:
-            return self._settings.retrieval_config()
-        try:
-            mtime = source.stat().st_mtime_ns
-            if self._retrieval_block is None or self._retrieval_block[0] != mtime:
-                data = json.loads(source.read_text(encoding="utf-8"))
-                block = (data.get("settings") or {}).get("retrieval") or {}
-                self._retrieval_block = (mtime, block if isinstance(block, Mapping) else {})
-        except (OSError, ValueError, AttributeError):
-            log.warning("프로필의 retrieval 설정을 다시 읽지 못했다. 시작 때 값을 쓴다", exc_info=True)
-            return self._settings.retrieval_config()
-        return retrieval_config_from(self._retrieval_block[1])
+        return self._prompt.retrieval_config()
 
     def _bot_mentions_allowed(self, channel: str) -> bool:
-        """Read per request, not captured at build time, so turning the key on
-        in channels.json applies without a restart like every other key."""
-        config = self._channels.get(channel)
-        return bool(config and config.bot_mentions)
+        return self._prompt.bot_mentions_allowed(channel)
 
     def _figurative_env(self, config: ChannelConfig | None) -> dict[str, str]:
-        """Per-turn env for the Stop hook's figurative precompute
-        (guard/figurative.Precompute). A fresh file path each turn: the guard
-        reads and removes it, so no turn sees another turn's verdict."""
-        out = Path(tempfile.gettempdir()) / "sca-figurative" / f"{uuid.uuid4().hex}.json"
-        return {
-            FIGURATIVE_OUT_ENV: str(out),
-            FIGURATIVE_MODE_ENV: "chat" if is_chat_channel(config) else "work",
-            FIGURATIVE_MIN_CHARS_ENV: str(self._settings.figurative_min_chars),
-            FIGURATIVE_MODEL_ENV: self._settings.figurative_model,
-            FIGURATIVE_TIMEOUT_ENV: str(self._settings.figurative_timeout_sec),
-        }
+        return self._prompt.figurative_env(config)
 
     def _is_chat_channel(self, channel: str) -> bool:
-        """Read per request, like `_bot_mentions_allowed`."""
-        return is_chat_channel(self._channels.get(channel))
+        return self._prompt.is_chat_channel(channel)
 
     def _is_bot_or_peer(self, user_id: str) -> bool:
-        """A controller is a bot even when users_info fails. Both mention
-        guards read this one verdict, so a peer that AddresseeGuard keeps at
-        the head has already been through BotMentionGuard's channel check."""
-        return user_id in self._profile.controller_user_ids or self._bot_users.is_bot(user_id)
+        return self._prompt.is_bot_or_peer(user_id)
 
     def _guards(self) -> GuardPipeline:
-        guards: list[OutputGuard] = [
-            PlainMentionGuard(),
-            # Before AddresseeGuard: in a channel without `bot_mentions` a bot
-            # mention at the head becomes a name here, so AddresseeGuard's
-            # bot exception never lets one through that this guard would cut.
-            BotMentionGuard(
-                is_bot=self._is_bot_or_peer,
-                display_name=self._names.resolve,
-                allowed_in=self._bot_mentions_allowed,
-                # A chat channel keeps a bot mention the request asked for.
-                requested_only_in=self._is_chat_channel,
-            ),
-            AddresseeGuard(is_bot=self._is_bot_or_peer),
-            # After AddresseeGuard so a wrong head is deleted first; what is
-            # left of a person's mention becomes a plain name that notifies nobody.
-            HumanMentionGuard(
-                is_bot=self._is_bot_or_peer, display_name=self._names.resolve
-            ),
-            # Before WatchPromiseGuard: its rerun comes back with the draft's
-            # `[[WATCH]]` tag still attached, so the watch is read off the
-            # rewritten body on the second pass instead of being stripped
-            # from a draft that never goes out.
-            BareLineRefGuard(),
-            WatchPromiseGuard(offer_continue=self._settings.auto_resume == "on"),
-            RewriteLossGuard(self._settings),
-            # safe to always include — a no-op when the drop-line list is empty
-            ConfiguredLineDropGuard(self._settings),
-        ]
-        if not self._settings.figurative_after_post:
-            # Last of the built-ins so it sees the body the other guards
-            # settled on; a no-op unless `figurative_check` is on.
-            guards.append(FigurativeGuard(self._settings, is_chat=self._is_chat_channel))
-        guards.extend(g for p in self._plugins for g in p.output_guards())
-        return GuardPipeline(guards)
+        return self._prompt.guards()
 
     def gateway(self) -> SlackGateway:
         def build() -> SlackGateway:
