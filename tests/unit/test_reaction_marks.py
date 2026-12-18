@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from job_queue_support import FakeJobQueue
 from test_ingress import (  # noqa: F401
-    FakeJobQueue,
     FakeWebClient,
     admin_router,
     gate,

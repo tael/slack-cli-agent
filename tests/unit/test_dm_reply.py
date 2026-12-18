@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from job_queue_support import FakeJobQueue
 from test_application import FakeSlackClient, write_profile
 from test_ingress import (
-    FakeJobQueue,
     dm_event,
     make_ingress,
 )
@@ -238,7 +238,8 @@ class TestReceivePath:
 
 @pytest.fixture
 def listener():
-    from test_ingress import FakeWebClient, fake_identity
+    from identity_support import fake_identity
+    from test_ingress import FakeWebClient
 
     from slack_cli_agent.config.channel import ChannelRegistry
     from slack_cli_agent.slack.gate import ResponseGate

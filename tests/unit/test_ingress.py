@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 from identity_support import fake_identity
+from job_queue_support import FakeJobQueue
 
 from slack_cli_agent.admin.admission import AdminAdmission
 from slack_cli_agent.admin.command import AdminCommand, AdminContext, AdminResult
@@ -24,7 +25,7 @@ from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.core.ingress import IngressService
 from slack_cli_agent.core.spawn import InlineTaskSpawner, TaskSpawner
 from slack_cli_agent.core.unregistered import UnregisteredNoticeLog
-from slack_cli_agent.jobs.ports import Job, JobQueue, ReclaimResult
+from slack_cli_agent.jobs.ports import JobFence, JobQueue
 from slack_cli_agent.observability.notices import NoticeCatalog, NoticeKey
 from slack_cli_agent.reliability.dedup import DeduplicationTracker
 from slack_cli_agent.slack.attachments import AttachmentStore, DownloadResult, SavedAttachment
@@ -51,70 +52,6 @@ class FakeWebClient:
 
     def conversations_replies(self, **kwargs):
         return self._replies_response
-
-
-class FakeJobQueue:
-    """Of the JobQueue contract, only enqueue matters here."""
-
-    def __init__(
-        self,
-        *,
-        enqueue_result: bool = True,
-        raise_on_enqueue: bool = False,
-        fail_times: int = 0,
-        blocked: bool = False,
-    ) -> None:
-        self.enqueued: list[RequestContext] = []
-        self._enqueue_result = enqueue_result
-        self._raise_on_enqueue = raise_on_enqueue
-        self._fail_times = fail_times
-        self._blocked = blocked
-        # Without this cap passed through, a request that failed for good never gets retried.
-        self.enqueue_limits: list[int] = []
-
-    def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
-        if self._fail_times > 0:
-            self._fail_times -= 1
-            raise RuntimeError("큐 저장소 장애")
-        if self._raise_on_enqueue:
-            raise RuntimeError("큐 저장소 장애")
-        self.enqueued.append(ctx)
-        self.enqueue_limits.append(max_attempts)
-        return self._enqueue_result
-
-    def claim_next(self, worker_id: str) -> Job | None:
-        raise NotImplementedError
-
-    def claim_next_representative(
-        self, worker_id: str
-    ) -> tuple[Job | None, list[RequestContext]]:
-        raise NotImplementedError
-
-    def heartbeat(self, job_id: int, lease: str) -> None:
-        raise NotImplementedError
-
-    def complete(self, job_id: int, ok: bool, failure: str = "", *, lease: str) -> bool:
-        raise NotImplementedError
-
-    def requeue(self, job_id: int, *, lease: str) -> bool:
-        raise NotImplementedError
-
-    def reclaim_stale(
-        self, deadline: float, max_attempts: int, exclude_ids: Collection[int] = ()
-    ) -> ReclaimResult:
-        raise NotImplementedError
-
-    def blocked_on_thread(self, thread_ts: str, message_ts: str) -> bool:
-        return self._blocked
-
-    def pending(self, limit: int = 50) -> list[Job]:
-        raise NotImplementedError
-
-    def counts(self) -> dict[str, int]:
-        raise NotImplementedError
-
-    def purge_finished(self, before: float) -> int:
-        raise NotImplementedError
 
 
 class RecordingAdminCommand(AdminCommand):
@@ -1140,7 +1077,10 @@ class TestIntakePathLockBudget:
         budget = recording_budget()
 
         class budget_check_queue(FakeJobQueue):
-            def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
+            def enqueue(
+                self, ctx: RequestContext, max_attempts: int = 0, *,
+                fence: JobFence | None = None, daily_cap: int | None = None,
+            ) -> bool:
                 assert budget.depth == 1, "적재가 예산 밖에서 돌았다"
                 return super().enqueue(ctx, max_attempts=max_attempts)
 
@@ -1202,7 +1142,10 @@ class TestIntakePathLockBudget:
         clock_time = [100.0]
 
         class slow_queue(FakeJobQueue):
-            def enqueue(self, ctx: RequestContext, max_attempts: int = 0) -> bool:
+            def enqueue(
+                self, ctx: RequestContext, max_attempts: int = 0, *,
+                fence: JobFence | None = None, daily_cap: int | None = None,
+            ) -> bool:
                 clock_time[0] += 2.0
                 return super().enqueue(ctx, max_attempts=max_attempts)
 

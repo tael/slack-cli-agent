@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from identity_support import fake_identity
+from job_queue_support import FakeJobQueue
 from test_engine import FakeCompleted, RecordingEngine, claude_profile, pass_policy, request
 from test_ingress import (
-    FakeJobQueue,
     FakeWebClient,
     RecordingAdminCommand,
     dm_event,
-    fake_identity,
     make_channels,
     make_ingress,
     mention_event,
