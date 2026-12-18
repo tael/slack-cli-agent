@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
-import sys
+import importlib.util
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT / "tools"))
+_SPEC = importlib.util.spec_from_file_location("check_broad_except", REPO_ROOT / "tools" / "check_broad_except.py")
+assert _SPEC is not None and _SPEC.loader is not None
+checker = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(checker)
 
-from check_broad_except import (  # noqa: E402
-    BASELINE,
-    DEFAULT_ROOTS,
-    compare,
-    count_file,
-    load,
-    measure,
-    tightened,
-)
+BASELINE = checker.BASELINE
+DEFAULT_ROOTS = checker.DEFAULT_ROOTS
+compare = checker.compare
+count_file = checker.count_file
+load = checker.load
+measure = checker.measure
+tightened = checker.tightened
 
 
 def _module(tmp_path: Path, source: str) -> Path:
