@@ -308,10 +308,20 @@ class TestSettleOrphanedResumeMarks:
 
         assert client.calls == []
 
-    def test_a_thread_with_another_unfinished_job_is_left_alone(self, database) -> None:
+    def test_an_unrelated_queued_job_on_the_thread_does_not_keep_the_origin_on_eyes(self, database) -> None:
         worker, queue, client = make_worker(database=database)
         self.finish_tail(queue)
         queue.enqueue(RequestContext(channel="C1", user="U1", ts="9.9", thread_ts=self.ORIGIN, text="x"))
+        self.reactions(client, ["eyes"])
+
+        worker.settle_orphaned_resume_marks()
+
+        assert ("add", "C1", self.ORIGIN, "white_check_mark") in client.calls
+
+    def test_an_origin_with_its_own_unfinished_job_is_left_alone(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        self.finish_tail(queue)
+        queue.enqueue(RequestContext(channel="C1", user="U1", ts=self.ORIGIN, thread_ts=self.ORIGIN, text="x"))
         self.reactions(client, ["eyes"])
 
         worker.settle_orphaned_resume_marks()

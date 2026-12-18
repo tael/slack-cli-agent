@@ -539,11 +539,10 @@ class Worker:
         tails = self._queue.resume_chain_tails(self._now() - ORPHAN_MARK_WINDOW_SEC)
         for tail in tails[-ORPHAN_MARK_MAX_LOOKUPS:]:
             channel = tail.context.channel
-            # Another job on the thread (a representative that absorbed the chain's step, a
-            # reopened origin) marks these messages itself when it finishes.
-            if self._queue.blocked_on_thread(tail.context.thread_ts, ""):
-                continue
             for target in (reaction_ts(tail.context), *absorbed_targets(tail.context)):
+                # A job still open on this very message marks it itself when it finishes.
+                if self._queue.has_unfinished(channel, target):
+                    continue
                 marks = self._markers.current_marks(channel, target)
                 if marks is None:
                     unreadable += 1
