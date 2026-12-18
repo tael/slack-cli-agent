@@ -71,10 +71,6 @@
     "total": 3,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/dm/history.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/dm/service.py::noqa:BLE001": {
     "total": 5,
     "unreasoned": 0
@@ -219,10 +215,6 @@
     "total": 1,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/reliability/channel_join.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/reliability/health.py::noqa:BLE001": {
     "total": 4,
     "unreasoned": 0
@@ -279,10 +271,6 @@
     "total": 1,
     "unreasoned": 1
   },
-  "src/slack_cli_agent/slack/assistant.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 1
-  },
   "src/slack_cli_agent/slack/attachments.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
@@ -291,23 +279,11 @@
     "total": 1,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/slack/channel_names.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/slack/credentials.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 1
   },
-  "src/slack_cli_agent/slack/history.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
   "src/slack_cli_agent/slack/history_port.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/slack/identity.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },
@@ -317,10 +293,6 @@
   },
   "src/slack_cli_agent/slack/mentions.py::noqa:BLE001": {
     "total": 2,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/slack/message_lookup.py::noqa:BLE001": {
-    "total": 1,
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/names.py::noqa:BLE001": {
@@ -368,10 +340,6 @@
     "unreasoned": 1
   },
   "src/slack_cli_agent/web/server.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/welcome/service.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },

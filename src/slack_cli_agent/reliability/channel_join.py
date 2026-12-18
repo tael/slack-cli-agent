@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ..config.channel import ChannelConfig
 from ..core.channel_kind import is_direct_message_channel
 from ..observability.audit import IncidentKind
@@ -55,7 +57,7 @@ def join_registered_channels(
             continue
         try:
             client.conversations_join(channel=cid)
-        except Exception as error:  # noqa: BLE001 - one failed channel must not stop the rest
+        except SLACK_CALL_ERRORS as error:  # one failed channel must not stop the rest
             reason = str(error)[:200]
             report.failed[cid] = reason
             log.warning("채널에 참여하지 못했다 : %s %s", cid, reason)

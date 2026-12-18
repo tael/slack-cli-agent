@@ -145,7 +145,7 @@ class TestFailureNotice:
         h = Harness()
 
         def broken(channel: str, text: str) -> None:
-            raise RuntimeError("channel_not_found")
+            raise OSError("channel_not_found")
 
         h.service._post = broken
         h.service.handle("D1", "U1", "질문")
@@ -574,7 +574,7 @@ class TestDmPrecedingConversationContext:
         h = Harness()
 
         def boom(channel: str, user: str, text: str) -> str:
-            raise RuntimeError("slack down")
+            raise OSError("slack down")
 
         h.service._history = boom
         h.service.handle("D1", "U1", "안녕")
@@ -604,7 +604,7 @@ class TestDmPrecedingConversationContext:
 
         class Broken:
             def conversations_history(self, **kwargs: Any) -> dict[str, Any]:
-                raise RuntimeError("missing_scope")
+                raise OSError("missing_scope")
 
         assert DmHistory(Broken(), clock=lambda: NOW)("D1", "U1", "x") == ""
 

@@ -19,7 +19,7 @@ class FakeClient:
     def assistant_threads_setSuggestedPrompts(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(("prompts", kwargs))
         if self._raise:
-            raise RuntimeError("슬랙이 거부했다")
+            raise OSError("슬랙이 거부했다")
         return {"ok": True}
 
 

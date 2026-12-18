@@ -9,6 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ...auth.policy import DEFAULT_EFFORT
 from ...auth.principal import Principal, TrustLevel
 from ...config.channel import TOOL_ENFORCEMENT_STRICT
@@ -130,7 +132,7 @@ class DmWiring:
                 try:
                     client.chat_postMessage(channel=channel, text=notice, unfurl_links=False)
                     notified = True
-                except Exception:  # the attempt is still recorded
+                except SLACK_CALL_ERRORS:  # the attempt is still recorded
                     log.exception("DM 응대 꺼짐 안내를 보내지 못했다 : %s", user)
             if record is not None:
                 record(

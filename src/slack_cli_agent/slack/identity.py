@@ -18,6 +18,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 log = logging.getLogger(__name__)
 
 DEFAULT_RETRY_INTERVAL_SEC = 60.0
@@ -148,7 +150,7 @@ class SlackBotIdentity(BotIdentity):
             self._attempted_at = now
             try:
                 info = self._client.auth_test() or {}
-            except Exception:  # noqa: BLE001 - a failed lookup here shouldn't block everything downstream
+            except SLACK_CALL_ERRORS:  # a failed lookup here shouldn't block everything downstream
                 log.warning("봇 신원을 조회하지 못했다")
                 info = {}
             self._user_id = str(info.get("user_id") or "")

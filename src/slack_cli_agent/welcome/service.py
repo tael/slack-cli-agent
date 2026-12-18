@@ -12,6 +12,8 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
+from slack_cli_agent.slack.call_errors import SLACK_REPLY_ERRORS
+
 from ..config.channel import ChannelConfig, channel_is_rich
 from ..engine.base import EngineResponse
 from ..observability.audit import IncidentKind
@@ -144,7 +146,7 @@ class WelcomeService:
     def _profile(self, user: str) -> tuple[bool, str]:
         try:
             info = self._client.users_info(user=user)["user"]
-        except Exception:  # noqa: BLE001 - a welcome without the profile still goes out
+        except SLACK_REPLY_ERRORS:  # a welcome without the profile still goes out
             log.warning("환영 대상 프로필 조회 실패 : %s", user)
             return False, "조회 실패"
         p = info.get("profile") or {}

@@ -12,6 +12,8 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ..config.profile import AgentPrompt
 
 log = logging.getLogger(__name__)
@@ -60,5 +62,5 @@ class AssistantPanel:
                 thread_ts=thread_ts,
                 prompts=[{"title": p.title, "message": p.message} for p in self._prompts],
             )
-        except Exception as exc:  # noqa: BLE001
+        except SLACK_CALL_ERRORS as exc:
             log.warning("제안 프롬프트를 걸지 못했다 : %s", exc)

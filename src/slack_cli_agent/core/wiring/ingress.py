@@ -6,6 +6,8 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 from ...admin.admission import AdminAdmission
 from ...admin.command import AdminContext
 from ...admin.defaults import default_admin_commands
@@ -152,7 +154,7 @@ class IngressWiring:
         link = ""
         try:
             link = str(app._client.chat_getPermalink(channel=channel, message_ts=ts).get("permalink") or "")
-        except Exception:
+        except SLACK_CALL_ERRORS:
             log.exception("한도 알림용 permalink 를 받지 못했다 : %s %s", channel, ts)
         sender = str(event.get("user") or event.get("bot_id") or "")
         who = f"<@{sender}>" if sender.startswith("U") else (sender or "다른 봇")

@@ -16,6 +16,8 @@ import time
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from slack_cli_agent.slack.call_errors import SLACK_REPLY_ERRORS
+
 log = logging.getLogger(__name__)
 
 
@@ -66,7 +68,7 @@ class ChannelNameResolver:
         try:
             info = self._client.conversations_info(channel=channel)
             return str(info["channel"].get("name") or "")
-        except Exception as exc:  # noqa: BLE001 - a failed lookup falls back to the channel id
+        except SLACK_REPLY_ERRORS as exc:  # a failed lookup falls back to the channel id
             log.warning("채널명 조회 실패 %s : %s", channel, exc)
             return ""
 

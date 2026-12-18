@@ -72,7 +72,7 @@ class TestIdentityUnresolved:
         catch-up tries to re-register it; the opposite direction has nothing stopping it, so
         unanswered mentions are lost.
         """
-        identity = SlackBotIdentity(FakeAuthClient(exc=RuntimeError("조회 실패")))
+        identity = SlackBotIdentity(FakeAuthClient(exc=OSError("조회 실패")))
         assert identity.is_self({"bot_id": "B_ANY"}) is False
         assert identity.is_self({"user": "U_HUMAN"}) is False
         assert identity.known is False
@@ -83,7 +83,7 @@ class TestIdentityUnresolved:
         assert identity.is_self({"bot_id": "B_ANY"}) is False
 
     def test_no_requery_right_after_failure(self) -> None:
-        client = FakeAuthClient(exc=RuntimeError("조회 실패"))
+        client = FakeAuthClient(exc=OSError("조회 실패"))
         identity = SlackBotIdentity(client, clock=lambda: 0.0, retry_interval_sec=60.0)
         for _ in range(3):
             identity.is_self({"bot_id": "B_ANY"})
@@ -91,7 +91,7 @@ class TestIdentityUnresolved:
 
     def test_does_not_cache_failure_permanently(self) -> None:
         clock_time = [0.0]
-        client = FakeAuthClient(exc=RuntimeError("조회 실패"))
+        client = FakeAuthClient(exc=OSError("조회 실패"))
         identity = SlackBotIdentity(client, clock=lambda: clock_time[0], retry_interval_sec=60.0)
         assert identity.is_self({"bot_id": "B_ME"}) is False
 

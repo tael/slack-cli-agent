@@ -19,6 +19,7 @@ from typing import Any
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.errors import HistoryUnavailable
+from slack_cli_agent.slack.call_errors import SLACK_REPLY_ERRORS
 
 
 class HistoryReader:
@@ -62,7 +63,7 @@ class HistoryReader:
             res = self._client.conversations_history(channel=channel, limit=1)
             msgs = res.get("messages") or []
             return bool(msgs) and float(msgs[0].get("ts") or 0) < float(oldest)
-        except Exception:  # noqa: BLE001 - a failed probe keeps the old "can't tell"
+        except (*SLACK_REPLY_ERRORS, ValueError):  # a failed probe keeps the old "can't tell"
             return False
 
     def _read_window(self, channel: str, oldest: str, limit: int) -> list[dict[str, Any]]:

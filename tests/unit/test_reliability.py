@@ -333,7 +333,7 @@ class TestFindMissed:
 
         class lookup_failure:
             def auth_test(self, **kwargs):
-                raise RuntimeError("슬랙에 못 닿는다")
+                raise OSError("슬랙에 못 닿는다")
 
         history = FakeHistoryReader(
             history={
@@ -349,7 +349,7 @@ class TestFindMissed:
     def test_undeterminable_channel_remains_in_list_to_review_again(self) -> None:
         class lookup_failure:
             def auth_test(self, **kwargs):
-                raise RuntimeError("슬랙에 못 닿는다")
+                raise OSError("슬랙에 못 닿는다")
 
         history = FakeHistoryReader(history={"C1": []})
         service = make_service(history, identity=SlackBotIdentity(lookup_failure()))
@@ -711,7 +711,7 @@ class TestRetryPending:
     def test_leaves_unconfirmed_identity_as_reason_when_identity_unknown(self) -> None:
         class lookup_failure:
             def auth_test(self, **kwargs):
-                raise RuntimeError("슬랙에 못 닿는다")
+                raise OSError("슬랙에 못 닿는다")
 
         history = FakeHistoryReader(history={"C1": []})
         now = 1000.0

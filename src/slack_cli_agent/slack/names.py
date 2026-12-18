@@ -11,10 +11,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS, SLACK_REPLY_ERRORS
 
-# users.info answers a dict whose "user" key a stub may leave out.
-_USER_READ_ERRORS = (*SLACK_CALL_ERRORS, KeyError, TypeError, AttributeError)
 # An ok=false answer from a client that does not raise is turned into a RuntimeError here.
 _GROUP_READ_ERRORS = (*SLACK_CALL_ERRORS, RuntimeError)
 
@@ -79,7 +77,7 @@ class DisplayNameResolver:
                 or info["user"].get("name")
                 or ""
             )
-        except _USER_READ_ERRORS as exc:
+        except SLACK_REPLY_ERRORS as exc:
             # a failed lookup is retried later, not raised
             log.warning("사용자 이름 조회 실패, 나중에 다시 묻는다 : %s : %s", user_id, exc)
             return None

@@ -15,7 +15,7 @@ class _FakeSlackClient:
     def conversations_info(self, *, channel: str) -> dict[str, Any]:
         self.call_count += 1
         if channel not in self._names:
-            raise RuntimeError("채널 조회 실패")
+            raise OSError("채널 조회 실패")
         return {"channel": {"name": self._names[channel]}}
 
 

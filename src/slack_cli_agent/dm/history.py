@@ -17,6 +17,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 log = logging.getLogger(__name__)
 
 #: How far back to look. A DM conversation older than this is a new topic.
@@ -78,7 +80,7 @@ class DmHistory:
                 limit=FETCH_LIMIT,
             )
             messages = list(res.get("messages") or [])
-        except Exception as exc:  # noqa: BLE001 - the reply goes out without history
+        except SLACK_CALL_ERRORS as exc:  # the reply goes out without history
             log.warning("DM 기록을 읽지 못했다 : %s : %s", channel, exc)
             return ""
         return render(messages, user, text)

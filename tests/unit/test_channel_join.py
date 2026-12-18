@@ -17,7 +17,7 @@ class _Client:
     def conversations_join(self, *, channel: str) -> dict[str, Any]:
         self.joined.append(channel)
         if channel in self._fail:
-            raise RuntimeError("method_not_supported_for_channel_type")
+            raise OSError("method_not_supported_for_channel_type")
         return {"ok": True}
 
 

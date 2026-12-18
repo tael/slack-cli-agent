@@ -12,6 +12,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
+
 logger = logging.getLogger(__name__)
 
 
@@ -24,7 +26,7 @@ class SlackMessageLookup:
     def find(self, channel: str, ts: str) -> Mapping[str, Any] | None:
         try:
             resp = self._client.conversations_replies(channel=channel, ts=ts, limit=1)
-        except Exception as exc:  # noqa: BLE001 - log the failure instead of swallowing it silently
+        except SLACK_CALL_ERRORS as exc:  # log the failure instead of swallowing it silently
             logger.warning("메시지 조회 실패: channel=%s ts=%s error=%s", channel, ts, exc)
             return None
         messages = (resp or {}).get("messages") or []
