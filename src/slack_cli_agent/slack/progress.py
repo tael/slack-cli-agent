@@ -29,6 +29,7 @@ rather than as an answer.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import uuid
 from collections.abc import Callable, Sequence
@@ -37,7 +38,7 @@ from typing import Any
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 from ..core.channel_kind import is_direct_message_channel
-from ..observability.progress import ProgressSink
+from ..observability.progress import ProgressSink, WorkerLine
 
 log = logging.getLogger(__name__)
 
@@ -93,19 +94,25 @@ class SlackProgressSink:
 DONE_TITLE = "작업 완료"
 
 
-def _task_card_details(lines: Sequence[str]) -> dict[str, Any]:
+#: Workers shown on one card; the oldest are dropped first, like main lines.
+MAX_WORKERS = 10
+
+
+def _rich_item(text: str, *, bold: bool = False) -> dict[str, Any]:
+    element: dict[str, Any] = {"type": "text", "text": text}
+    if bold:
+        element["style"] = {"bold": True}
+    return {"type": "rich_text_section", "elements": [element]}
+
+
+def _task_card_details(lines: Sequence[str], workers: Sequence[tuple[str, str]] = ()) -> dict[str, Any]:
+    items = [_rich_item(line) for line in lines]
+    for header, label in workers:
+        items.append(_rich_item(header, bold=True))
+        items.append(_rich_item(f"└ {label}"))
     return {
         "type": "rich_text",
-        "elements": [
-            {
-                "type": "rich_text_list",
-                "style": "bullet",
-                "elements": [
-                    {"type": "rich_text_section", "elements": [{"type": "text", "text": line}]}
-                    for line in lines
-                ],
-            }
-        ],
+        "elements": [{"type": "rich_text_list", "style": "bullet", "elements": items}],
     }
 
 
@@ -145,28 +152,46 @@ class SlackTaskCardProgressSink:
         self._task_id = str(uuid.uuid4())
         self._ts: str | None = None
         self._lines: list[str] = []
+        # One entry per subagent, keyed by agent_id: header and its latest tool label.
+        self._workers: dict[str, tuple[str, str]] = {}
+        self._title = ""
+        self._shown: tuple[str, str, str] | None = None
 
     def open(self, text: str) -> None:
         # FallbackProgressSink replays what was shown so far as one string,
         # so the first text can already hold several lines.
         self._lines = [line for line in text.splitlines() if line.strip()] or [text]
-        kwargs: dict[str, Any] = {
-            "channel": self._channel,
-            "text": self._lines[-1],
-            "blocks": [self._card(self._lines[-1], "in_progress")],
-        }
+        title = self._title = self._lines[-1]
+        card = self._card(title, "in_progress")
+        kwargs: dict[str, Any] = {"channel": self._channel, "text": title, "blocks": [card]}
         if self._thread_ts:
             kwargs["thread_ts"] = self._thread_ts
         response = self._client.chat_postMessage(**kwargs)
         self._ts = response["ts"]
+        self._shown = self._fingerprint(title, "in_progress")
 
     def append(self, lines: Sequence[str]) -> None:
         # No message to update means open() failed; see SlackProgressSink.
         if self._ts is None:
             return
-        self._lines.extend(lines)
+        title = self._title
+        for line in lines:
+            if isinstance(line, WorkerLine):
+                # Re-insert so the most recently active worker sorts last.
+                self._workers.pop(line.agent_id, None)
+                self._workers[line.agent_id] = (line.header, line.label)
+                title = line.label
+            else:
+                self._lines.append(line)
+                title = line
+        self._title = title
         del self._lines[:-MAX_LINES]
-        self._update(self._lines[-1], "in_progress")
+        while len(self._workers) > MAX_WORKERS:
+            del self._workers[next(iter(self._workers))]
+        # Slack rate-limits chat.update, and a tick that changed nothing the card shows is not worth one.
+        if self._fingerprint(title, "in_progress") == self._shown:
+            return
+        self._update(title, "in_progress")
 
     def close(self) -> None:
         if self._ts is None:
@@ -187,6 +212,10 @@ class SlackTaskCardProgressSink:
             text=title,
             blocks=[self._card(title, status)],
         )
+        self._shown = self._fingerprint(title, status)
+
+    def _fingerprint(self, title: str, status: str) -> tuple[str, str, str]:
+        return (title, status, json.dumps(self._card(title, status)["details"], sort_keys=True))
 
     def _card(self, title: str, status: str) -> dict[str, Any]:
         return {
@@ -194,7 +223,7 @@ class SlackTaskCardProgressSink:
             "task_id": self._task_id,
             "title": title,
             "status": status,
-            "details": _task_card_details(self._lines),
+            "details": _task_card_details(self._lines, list(self._workers.values())),
         }
 
 
@@ -395,3 +424,48 @@ class FallbackProgressSink:
         except SLACK_CALL_ERRORS as exc:  # see ProgressSink
             log.debug("스트리밍 표시 정리 실패 : %s", exc)
         self._sink.open("\n".join(self._lines))
+
+
+class StatusWithCardProgressSink:
+    """Agent status and the step card shown together.
+
+    The status line says the bot is working; the card, built by card_factory,
+    carries the step lines. A status that cannot be set is dropped for the
+    rest of the request and the card carries on alone, so losing the agent
+    feature costs the status line and nothing else. card_factory's own
+    fallback (card to plain lines) is left to the sink it returns.
+    """
+
+    def __init__(
+        self,
+        status_factory: Callable[[], ProgressSink],
+        card_factory: Callable[[], ProgressSink],
+    ) -> None:
+        self._status: ProgressSink | None
+        try:
+            self._status = status_factory()
+        except _SINK_ERRORS as exc:  # see ProgressSink
+            log.debug("에이전트 상태를 쓸 수 없다, 카드만 연다 : %s", exc)
+            self._status = None
+        self._card = card_factory()
+
+    def open(self, text: str) -> None:
+        if self._status is not None:
+            try:
+                self._status.open(text)
+            except _SINK_ERRORS as exc:
+                log.info("에이전트 상태 실패, 카드만 쓴다 : %s", exc)
+                self._status = None
+        self._card.open(text)
+
+    def append(self, lines: Sequence[str]) -> None:
+        self._card.append(lines)
+
+    def close(self) -> None:
+        # Both are closed even if the first raises: a status left on or a card
+        # left standing is worse than a swallowed error.
+        try:
+            if self._status is not None:
+                self._status.close()
+        finally:
+            self._card.close()

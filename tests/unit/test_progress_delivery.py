@@ -21,6 +21,7 @@ from slack_cli_agent.observability.progress import (
     ProgressCoordinator,
     ProgressSession,
     ProgressTracker,
+    WorkerLine,
 )
 from slack_cli_agent.observability.progress_hook import record
 from slack_cli_agent.slack.progress import (
@@ -28,9 +29,11 @@ from slack_cli_agent.slack.progress import (
     MAX_LINES,
     FallbackProgressSink,
     ProgressStreamUnavailable,
+    SlackAgentStatusProgressSink,
     SlackProgressSink,
     SlackStreamingProgressSink,
     SlackTaskCardProgressSink,
+    StatusWithCardProgressSink,
 )
 
 
@@ -88,6 +91,61 @@ class TestProgressHook:
 
     def test_unwritable_path_raises_no_exception(self, tmp_path: Path) -> None:
         record(tmp_path / "없는디렉터리" / "s.log", json.dumps({"tool_name": "Read"}))
+
+
+class TestWorkerFieldsInHook:
+    def _meta(self, tmp_path: Path, agent_id: str, **fields: str) -> str:
+        transcript = tmp_path / "sess.jsonl"
+        meta_dir = tmp_path / "sess" / "subagents"
+        meta_dir.mkdir(parents=True)
+        (meta_dir / f"agent-{agent_id}.meta.json").write_text(json.dumps(fields), encoding="utf-8")
+        return str(transcript)
+
+    def test_main_session_call_has_no_worker_fields(self, tmp_path: Path) -> None:
+        log_path = tmp_path / "s.log"
+        record(log_path, json.dumps({"tool_name": "Read"}))
+        assert json.loads(log_path.read_text()) == {"tool": "Read"}
+
+    def test_subagent_call_records_id_type_and_meta_description(self, tmp_path: Path) -> None:
+        transcript = self._meta(tmp_path, "a1b2", agentType="web-fetch", description="권리 확인")
+        log_path = tmp_path / "s.log"
+        record(log_path, json.dumps({
+            "tool_name": "WebFetch", "agent_id": "a1b2", "agent_type": "web-fetch",
+            "transcript_path": transcript,
+        }))
+        assert json.loads(log_path.read_text()) == {
+            "tool": "WebFetch", "agent_id": "a1b2", "agent_type": "web-fetch", "description": "권리 확인",
+        }
+
+    def test_type_falls_back_to_meta_and_missing_meta_leaves_description_out(self, tmp_path: Path) -> None:
+        transcript = self._meta(tmp_path, "a1b2", agentType="Explore", description="")
+        log_path = tmp_path / "s.log"
+        record(log_path, json.dumps({"tool_name": "Grep", "agent_id": "a1b2", "transcript_path": transcript}))
+        record(log_path, json.dumps({"tool_name": "Grep", "agent_id": "zz", "transcript_path": transcript}))
+        first, second = (json.loads(line) for line in log_path.read_text().splitlines())
+        assert first == {"tool": "Grep", "agent_id": "a1b2", "agent_type": "Explore"}
+        assert second == {"tool": "Grep", "agent_id": "zz"}
+
+
+class TestWorkerGrouping:
+    def _read(self, tmp_path: Path, entries: list[dict[str, str]]) -> list[str]:
+        from slack_cli_agent.observability.progress import ProgressLogReader
+
+        log_path = tmp_path / "s.log"
+        log_path.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), encoding="utf-8")
+        return ProgressLogReader().read_new_labels(log_path)
+
+    def test_worker_lines_carry_header_and_label_and_main_lines_stay_plain(self, tmp_path: Path) -> None:
+        out = self._read(tmp_path, [
+            {"tool": "Read"},
+            {"tool": "Grep", "agent_id": "a1", "agent_type": "Explore", "description": "코드 조사"},
+            {"tool": "Grep", "agent_id": "a1", "agent_type": "Explore", "description": "코드 조사"},
+            {"tool": "Bash", "agent_id": "a2", "agent_type": "coder"},
+        ])
+        assert out == ["파일 읽는 중", "Explore · 코드 조사 └ 코드 찾는 중", "coder └ 명령 실행 중"]
+        assert not isinstance(out[0], WorkerLine)
+        assert isinstance(out[1], WorkerLine)
+        assert (out[1].agent_id, out[1].header, out[1].label) == ("a1", "Explore · 코드 조사", "코드 찾는 중")
 
 
 class TestProgressSession:
@@ -420,6 +478,108 @@ class TestSlackTaskCardProgressSink:
         )
         sink.open(START_TEXT)
         sink.append(["파일 읽는 중"])
+        assert "blocks" not in client.posted[-1]
+        assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중"
+
+
+def _worker(agent_id: str, header: str, label: str) -> WorkerLine:
+    return WorkerLine(agent_id, header, label)
+
+
+class TestTaskCardWorkers:
+    def test_each_worker_gets_a_header_and_its_latest_tool_line(self) -> None:
+        client = FakeClient()
+        sink = SlackTaskCardProgressSink(client, "C1", "1.0")
+        sink.open(START_TEXT)
+        sink.append([_worker("a1", "Explore · 코드 조사", "파일 읽는 중"), _worker("a2", "coder", "명령 실행 중")])
+        sink.append([_worker("a1", "Explore · 코드 조사", "코드 찾는 중")])
+        card = _card_of(client.updated[-1])
+        assert _bullets(card) == [
+            START_TEXT, "coder", "└ 명령 실행 중", "Explore · 코드 조사", "└ 코드 찾는 중",
+        ]
+        assert card["title"] == "코드 찾는 중"
+
+    def test_main_lines_stay_as_before_beside_workers(self) -> None:
+        client = FakeClient()
+        sink = SlackTaskCardProgressSink(client, "C1", "1.0")
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중", _worker("a1", "Explore", "코드 찾는 중")])
+        assert _bullets(_card_of(client.updated[-1])) == [
+            START_TEXT, "파일 읽는 중", "Explore", "└ 코드 찾는 중",
+        ]
+
+    def test_update_is_skipped_when_the_card_would_not_change(self) -> None:
+        client = FakeClient()
+        sink = SlackTaskCardProgressSink(client, "C1", "1.0")
+        sink.open(START_TEXT)
+        sink.append([_worker("a1", "Explore", "코드 찾는 중")])
+        sink.append([_worker("a1", "Explore", "코드 찾는 중")])
+        sink.append([])
+        assert len(client.updated) == 1
+
+
+class StatusClient(FakeClient):
+    def __init__(self, fail_status: bool = False, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.status_calls: list[str] = []
+        self._fail_status = fail_status
+
+    def api_call(self, method: str, json: dict[str, Any]) -> dict[str, Any]:
+        if self._fail_status:
+            raise SlackClientError("invalid_arguments")
+        assert method == "agents.sessions.setStatus"
+        self.status_calls.append(json["status"])
+        return {"ok": True}
+
+
+def _pill_and_card(client: StatusClient) -> StatusWithCardProgressSink:
+    return StatusWithCardProgressSink(
+        lambda: SlackAgentStatusProgressSink(client, "C1", "1.0"),
+        lambda: FallbackProgressSink(
+            lambda: SlackTaskCardProgressSink(client, "C1", "1.0", keep_on_close=False),
+            lambda: SlackProgressSink(client, "C1", "1.0"),
+        ),
+    )
+
+
+class TestStatusWithCardProgressSink:
+    def test_pill_and_card_are_open_together_and_both_come_down_on_close(self) -> None:
+        client = StatusClient()
+        sink = _pill_and_card(client)
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중"])
+        assert client.status_calls == ["processing"]
+        assert _card_of(client.posted[0])["type"] == "task_card"
+        assert _card_of(client.updated[-1])["title"] == "파일 읽는 중"
+        sink.close()
+        assert client.status_calls == ["processing", "active"]
+        assert client.deleted == [{"channel": "C1", "ts": "111.222"}]
+
+    def test_failed_pill_leaves_the_card_running(self) -> None:
+        client = StatusClient(fail_status=True)
+        sink = _pill_and_card(client)
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중"])
+        assert _card_of(client.updated[-1])["title"] == "파일 읽는 중"
+        sink.close()
+        assert len(client.deleted) == 1
+
+    def test_pill_without_a_thread_is_skipped_and_card_still_opens(self) -> None:
+        client = StatusClient()
+        sink = StatusWithCardProgressSink(
+            lambda: SlackAgentStatusProgressSink(client, "D1", ""),
+            lambda: SlackTaskCardProgressSink(client, "D1", ""),
+        )
+        sink.open(START_TEXT)
+        assert client.status_calls == []
+        assert len(client.posted) == 1
+
+    def test_rejected_card_falls_back_to_plain_lines_beside_the_pill(self) -> None:
+        client = StatusClient(fail_blocks=True)
+        sink = _pill_and_card(client)
+        sink.open(START_TEXT)
+        sink.append(["파일 읽는 중"])
+        assert client.status_calls == ["processing"]
         assert "blocks" not in client.posted[-1]
         assert client.updated[-1]["text"] == f"{START_TEXT}\n파일 읽는 중"
 

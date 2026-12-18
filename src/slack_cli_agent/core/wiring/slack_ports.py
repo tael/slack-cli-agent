@@ -28,6 +28,7 @@ from ...slack.progress import (
     SlackAgentStatusProgressSink,
     SlackProgressSink,
     SlackTaskCardProgressSink,
+    StatusWithCardProgressSink,
 )
 from ...slack.publisher import MessagePublisher
 from ...slack.reactions import (
@@ -103,14 +104,15 @@ class SlackPortsWiring:
         """Progress display, built for every bot. Which channels actually get
         one is the `progress` flag in channels.json, read per request.
 
-        The task card is primary and the rewrite sink is the fallback, so a
-        workspace that rejects task_card still gets the plain step lines."""
+        The agent status and the task card show together; the rewrite sink
+        replaces the card, so a workspace that rejects task_card still gets
+        the plain step lines."""
         app = self._app
 
         def build() -> ProgressCoordinator:
             return ProgressCoordinator(
                 settings=app._settings,
-                sink_factory=lambda channel, thread_ts, _user: FallbackProgressSink(
+                sink_factory=lambda channel, thread_ts, _user: StatusWithCardProgressSink(
                     lambda: SlackAgentStatusProgressSink(app._client, channel, thread_ts),
                     lambda: FallbackProgressSink(
                         # A finished card left above the answer reads as a second

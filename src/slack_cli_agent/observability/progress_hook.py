@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 #: Absolute path to this file, for the engine adapter that builds the
 #: hook command. Taken from __file__ rather than assembled from the
@@ -80,25 +81,57 @@ def _is_planner(tool_name: str, tool_input: object) -> bool:
     return is_planner_call(tool_name, tool_input if isinstance(tool_input, dict) else {})
 
 
+def worker_fields(data: dict[str, Any]) -> dict[str, str]:
+    """agent_id, agent_type and description of the subagent that made the call.
+
+    Empty for a main-session call, which carries no agent_id. The description
+    comes from the subagent's meta.json beside the session transcript.
+    """
+    agent_id = str(data.get("agent_id") or "")
+    if not agent_id:
+        return {}
+    fields = {"agent_id": agent_id}
+    agent_type = str(data.get("agent_type") or "")
+    description = ""
+    transcript = str(data.get("transcript_path") or "")
+    if transcript.endswith(".jsonl"):
+        name = f"agent-{agent_id.removeprefix('agent-')}.meta.json"
+        meta_path = Path(transcript[: -len(".jsonl")]) / "subagents" / name
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            agent_type = agent_type or str(meta.get("agentType") or "")
+            description = str(meta.get("description") or "")
+        except (OSError, ValueError, AttributeError):
+            pass
+    if agent_type:
+        fields["agent_type"] = agent_type
+    if description:
+        fields["description"] = description
+    return fields
+
+
 def record(log_path: Path, payload: str) -> None:
     """Appends one tool name from a hook payload, with the running step's
-    label when a step ledger has one. Silent on anything unreadable."""
+    label when a step ledger has one, and the worker fields when a subagent
+    made the call. Silent on anything unreadable."""
     try:
         data = json.loads(payload or "{}")
         tool_name = data.get("tool_name") or ""
         if _is_planner(tool_name, data.get("tool_input")):
             return
         step = step_label(str(data.get("transcript_path") or ""))
+        worker = worker_fields(data)
     except (json.JSONDecodeError, AttributeError, TypeError):
         return
     if not tool_name:
         return
-    if not step:
+    if not step and not worker:
         append_tool(log_path, tool_name)
         return
+    entry = {"tool": tool_name, **({"step": step} if step else {}), **worker}
     try:
         with open(log_path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"tool": tool_name, "step": step}, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except OSError:
         return
 

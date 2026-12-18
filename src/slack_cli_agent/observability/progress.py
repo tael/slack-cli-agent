@@ -141,6 +141,31 @@ class ToolLabelMapper:
             log.warning("표에 없는 도구 이름 기록 실패 : %s", tool_name)
 
 
+class WorkerLine(str):
+    """A step line made by a subagent, so a sink can group lines per worker.
+
+    As a plain str it reads "<header> └ <label>", which is what a sink that
+    knows nothing about workers shows.
+    """
+
+    agent_id: str
+    header: str
+    label: str
+
+    def __new__(cls, agent_id: str, header: str, label: str) -> WorkerLine:
+        line = super().__new__(cls, f"{header} └ {label}")
+        line.agent_id = agent_id
+        line.header = header
+        line.label = label
+        return line
+
+
+def _worker_header(entry: dict[str, Any]) -> str:
+    agent_type = str(entry.get("agent_type") or "") or "서브에이전트"
+    description = str(entry.get("description") or "")
+    return f"{agent_type} · {description}" if description else agent_type
+
+
 class ProgressLogReader:
     """Reads newly appended `{"tool": "..."}` lines from the hook log and maps them to labels."""
 
@@ -148,6 +173,7 @@ class ProgressLogReader:
         self._mapper = mapper or ToolLabelMapper()
         self._offset = 0
         self._last_label = ""
+        self._last_by_worker: dict[str, str] = {}
 
     def reset(self) -> None:
         # A resumed session's log file still has lines from prior requests;
@@ -155,6 +181,7 @@ class ProgressLogReader:
         # progress display.
         self._offset = 0
         self._last_label = ""
+        self._last_by_worker = {}
 
     def read_new_labels(self, log_path: Path) -> list[str]:
         # Only consume complete (newline-terminated) lines, since the writer
@@ -180,15 +207,19 @@ class ProgressLogReader:
                 entry = json.loads(line)
                 tool_name = entry.get("tool") or ""
                 step = entry.get("step") or ""
+                agent_id = str(entry.get("agent_id") or "")
             except (json.JSONDecodeError, AttributeError):
                 continue
             # A running ledger step (guard/plan_steps) names the work better than the tool.
             label = str(step) if step else self._mapper.label_for(tool_name)
-            previous = out[-1] if out else self._last_label
-            if label and label != previous:
+            if agent_id:
+                if label and label != self._last_by_worker.get(agent_id):
+                    self._last_by_worker[agent_id] = label
+                    out.append(WorkerLine(agent_id, _worker_header(entry), label))
+                continue
+            if label and label != self._last_label:
+                self._last_label = label
                 out.append(label)
-        if out:
-            self._last_label = out[-1]
         return out
 
 
