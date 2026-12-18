@@ -515,11 +515,11 @@ def test_a_failed_tree_is_tested_again_on_the_next_push(tmp_path: Path) -> None:
 def test_a_suite_that_runs_past_the_limit_is_killed_and_blocks_the_push(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
-    marker = tmp_path / "child-alive"
+    pid_file = tmp_path / "child-pid"
     uv = bindir / "uv"
     uv.write_text(
         uv.read_text(encoding="utf-8").replace(
-            "exit 0\n", f'case "$*" in *tests/unit*) (sleep 6; touch {marker}) & wait;; esac\nexit 0\n'
+            "exit 0\n", f'case "$*" in *tests/unit*) sleep 300 & echo $! > {pid_file}; wait;; esac\nexit 0\n'
         ),
         encoding="utf-8",
     )
@@ -529,8 +529,15 @@ def test_a_suite_that_runs_past_the_limit_is_killed_and_blocks_the_push(tmp_path
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode != 0
     assert "시간 제한" in done.stderr
-    time.sleep(6)
-    assert not marker.exists()
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0)
+    pytest.fail("the suite's child process outlived the limit")
 
 
 def _job_block(name: str) -> str:
