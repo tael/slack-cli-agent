@@ -8,9 +8,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import threading
-import time
-import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -34,20 +32,17 @@ from ..engine.base import (
     MODEL_USAGE_SESSION_KEY,
     NO_DETAIL,
     TRUNCATED_RAW_KEY,
-    Engine,
     EngineRequest,
     EngineResponse,
     FailureDetail,
     model_usage_audit,
 )
-from ..engine.runner import EngineInvoker
 from ..engine.tool_selection import ToolSelection
 from ..guard.base import GuardContext
 from ..guard.mentions import (
     Recipient,
     RecipientResolver,
 )
-from ..guard.pipeline import GuardPipeline
 from ..guard.watch import (
     watch_due_at,
     watch_next_check_at,
@@ -55,7 +50,6 @@ from ..guard.watch import (
 from ..observability.audit import IncidentKind
 from ..observability.request_timing import RequestTiming
 from ..observability.stage_marks import StageMarks
-from ..prompt.composer import PromptComposer
 from ..prompt.retrieval import IndexCache, render_excerpts, retrieve
 from ..prompt.sections import (
     CompositionContext,
@@ -68,7 +62,6 @@ from ..session.manager import (
     SYSTEM_PROMPT_RESET_REASON,
     THRESHOLD_RESET_REASON,
     SessionDecision,
-    SessionManager,
 )
 from ..session.ports import SessionKey, SessionScope
 from ..slack.gate import ResponseGate
@@ -93,9 +86,12 @@ from .pipeline_compose import compose_turn_prompt
 from .pipeline_deps import (
     AckOptions,
     PeopleLookups,
+    PipelineCore,
     PlanOptions,
+    ProfileFacts,
     Records,
     ReplyDelivery,
+    Seams,
     TurnInspection,
     TurnPolicy,
     WatchPorts,
@@ -104,19 +100,14 @@ from .pipeline_env import EngineEnvMixin
 from .pipeline_notes import tier_note_retarget, turn_reach, with_request_header
 from .pipeline_plan_prestart import PlanStageMixin
 from .pipeline_ports import (
-    AccessPolicyPort,
     AdvisorEngine,
     AuditPort,
-    ChannelLookupPort,
     ElapsedFooterPublisher,
     FingerprintComposer,
     KnowledgePathComposer,
     OpeningInstructionsEngine,
-    PublisherPort,
-    ReactionPort,
     RequestHeaderComposer,
     StatsFooterPublisher,
-    TranscriptPort,
 )
 from .pipeline_reply import (
     MENTIONED_SILENCE_NOTE,
@@ -179,52 +170,17 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
     def __init__(
         self,
         *,
-        access_policy: AccessPolicyPort,
-        transcript_builder: TranscriptPort,
-        prompt_composer: PromptComposer,
-        session_manager: SessionManager,
-        engine: Engine,
-        # Not the raw runner — calling EngineRunner.run() directly would skip
-        # FallbackEngine.run(), so a usage-limit hit wouldn't trigger the fallback switch.
-        invoker: EngineInvoker,
-        guard_pipeline: GuardPipeline,
-        publisher: PublisherPort,
-        audit: AuditPort,
-        channels: ChannelLookupPort,
-        default_workdir: Path,
-        # Lighter work directory for non-owner turns in a light_context channel.
-        # None leaves the feature off and every turn uses default_workdir.
-        light_workdir: Path | None = None,
-        owner_user_id: str = "",
-        co_owner_user_ids: frozenset[str] = frozenset(),
-        reactions: ReactionPort | None = None,
+        core: PipelineCore,
+        facts: ProfileFacts,
         people: PeopleLookups,
         delivery: ReplyDelivery,
-        # True makes every owner turn end with the elapsed-time line.
-        owner_elapsed_footer: bool = False,
         plan: PlanOptions,
         ack: AckOptions,
         inspect: TurnInspection,
-        # Names people call this bot, and names of other bots. Both come from the
-        # profile; the shadow router and the handoff claim check read them.
-        call_names: Sequence[str] = (),
-        other_bot_names: Sequence[str] = (),
         watch: WatchPorts,
         policy: TurnPolicy,
-        readable_dirs: tuple[Path, ...] = (),
         records: Records,
-        now: Callable[[], float] = time.time,
-        monotonic: Callable[[], float] = time.monotonic,
-        # Injected so a test can state the name instead of matching a uuid.
-        new_run_id: Callable[[], str] = lambda: uuid.uuid4().hex[:12],
-        # Its own generator: run_id names a result file and is re-minted for the
-        # retry, so sharing one source would tie the two lifetimes together.
-        new_request_id: Callable[[], str] = lambda: uuid.uuid4().hex[:12],
-        # Fixed per profile: the apply-request marker path and launchd labels
-        # the self-restart guard reads. None leaves the guard pathless.
-        restart_env: Mapping[str, str] | None = None,
-        # Runs the after-post correction. Injected so a test runs it inline.
-        spawn: Callable[[Callable[[], None]], None] | None = None,
+        seams: Seams,
     ) -> None:
         self._retrieval_config = policy.retrieval_config
         self._retrieval_index = IndexCache()
@@ -235,36 +191,36 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._figurative_env = policy.figurative_env
         self._pending_ledger = policy.pending_ledger
         self._auto_resume = policy.auto_resume or AutoResume.disabled()
-        self._retry = RetryPolicy(policy.request_timeout_sec, session_manager)
-        self._spawn = spawn or _spawn_daemon
+        self._retry = RetryPolicy(policy.request_timeout_sec, core.session_manager)
+        self._spawn = seams.spawn or _spawn_daemon
         self._mcp_routing = policy.mcp_routing
         self._turn_token_warn = policy.turn_token_warn
-        self._access = access_policy
-        self._transcript = transcript_builder
-        self._composer = prompt_composer
-        self._sessions = session_manager
-        self._engine = engine
-        self._invoker = invoker
-        self._guards = guard_pipeline
-        self._publisher = publisher
-        self._audit = audit
-        self._channels = channels
-        self._default_workdir = default_workdir
-        self._light_workdir = light_workdir
-        self._new_run_id = new_run_id
-        self._new_request_id = new_request_id
+        self._access = core.access_policy
+        self._transcript = core.transcript_builder
+        self._composer = core.prompt_composer
+        self._sessions = core.session_manager
+        self._engine = core.engine
+        self._invoker = core.invoker
+        self._guards = core.guard_pipeline
+        self._publisher = core.publisher
+        self._audit = core.audit
+        self._channels = core.channels
+        self._default_workdir = facts.default_workdir
+        self._light_workdir = facts.light_workdir
+        self._new_run_id = seams.new_run_id
+        self._new_request_id = seams.new_request_id
         self._watch_results = watch.watch_results
-        self._owner_user_id = owner_user_id
+        self._owner_user_id = facts.owner_user_id
         # Anything that must reach the primary owner alone, such as the owner's Slack
         # session, keeps using _owner_user_id.
         self._owner_ids = frozenset(
-            u for u in (owner_user_id, *co_owner_user_ids) if u
+            u for u in (facts.owner_user_id, *facts.co_owner_user_ids) if u
         )
-        self._reactions = reactions
+        self._reactions = core.reactions
         self._name_resolver = people.name_resolver
         self._asker_is_bot = people.asker_is_bot
         self._require_recipient = delivery.require_recipient
-        self._owner_elapsed_footer = owner_elapsed_footer
+        self._owner_elapsed_footer = facts.owner_elapsed_footer
         self._plan_gate_responses = plan.plan_gate_responses
         self._plan_workflows = dict(plan.plan_workflows or {})
         self._plan_intake = plan.plan_intake
@@ -292,8 +248,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._slow_reporter = inspect.slow_reporter
         self._request_timing = inspect.request_timing
         self._turn_tools = inspect.turn_tools
-        self._call_names = tuple(call_names)
-        self._other_bot_names = tuple(other_bot_names)
+        self._call_names = tuple(facts.call_names)
+        self._other_bot_names = tuple(facts.other_bot_names)
         self._turn_subagents = inspect.turn_subagents
         self._turn_tool_usage = inspect.turn_tool_usage
         self._turn_failed_tools = inspect.turn_failed_tools
@@ -313,15 +269,15 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._watch_queue = watch.watch_queue
         self._tool_policy = policy.tool_policy
         self._execution_policy = policy.execution_policy or ExecutionPolicy()
-        self._readable_dirs = readable_dirs
+        self._readable_dirs = facts.readable_dirs
         self._response_archive = records.response_archive
         self._thread_ledger = records.thread_ledger
         self._progress = records.progress
         self._stage_spans = records.stage_spans
-        self._now = now
-        self._monotonic = monotonic
+        self._now = seams.now
+        self._monotonic = seams.monotonic
         self._awaiting = delivery.awaiting
-        self._restart_env = dict(restart_env or {})
+        self._restart_env = dict(facts.restart_env or {})
         self._transcriber = delivery.transcriber
         self._gate = ResponseGate()
 

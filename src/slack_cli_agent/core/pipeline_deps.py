@@ -6,6 +6,8 @@ equal the argument names they replace, so no two bundles share a field name.
 
 from __future__ import annotations
 
+import time
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,16 +17,21 @@ from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.tools import ToolPolicy
 from ..config.channel import ChannelConfig
+from ..engine.base import Engine
+from ..engine.runner import EngineInvoker
 from ..guard.figurative import FigurativeGuard
+from ..guard.pipeline import GuardPipeline
 from ..observability.langfuse_stage_spans import StageSpanPublisher
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTimingCalculator
 from ..observability.response_archive import ResponseArchive
 from ..observability.slow_report import SlowRequestReporter
+from ..prompt.composer import PromptComposer
 from ..prompt.retrieval import RetrievalConfig
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
 from ..session.awaiting import AwaitingPort
+from ..session.manager import SessionManager
 from ..slack.generated_images import GeneratedImagePoster
 from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.origin_alive import OriginAliveChecker
@@ -32,7 +39,15 @@ from ..slack.tool_post import ToolPostMerger
 from ..slack.transcribe import TranscribeFn
 from .ack_claims import AckClaims
 from .auto_resume import AutoResume
-from .pipeline_ports import ThreadLedgerPort
+from .pipeline_ports import (
+    AccessPolicyPort,
+    AuditPort,
+    ChannelLookupPort,
+    PublisherPort,
+    ReactionPort,
+    ThreadLedgerPort,
+    TranscriptPort,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -200,3 +215,53 @@ class TurnPolicy:
     # run the figurative corrector beside verify (guard/figurative.
     # Precompute). Returns {} for a turn the check does not apply to.
     figurative_env: Callable[[ChannelConfig | None], Mapping[str, str]] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PipelineCore:
+    access_policy: AccessPolicyPort
+    transcript_builder: TranscriptPort
+    prompt_composer: PromptComposer
+    session_manager: SessionManager
+    engine: Engine
+    # Not the raw runner — calling EngineRunner.run() directly would skip
+    # FallbackEngine.run(), so a usage-limit hit wouldn't trigger the fallback switch.
+    invoker: EngineInvoker
+    guard_pipeline: GuardPipeline
+    publisher: PublisherPort
+    audit: AuditPort
+    channels: ChannelLookupPort
+    reactions: ReactionPort | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileFacts:
+    default_workdir: Path
+    # Lighter work directory for non-owner turns in a light_context channel.
+    # None leaves the feature off and every turn uses default_workdir.
+    light_workdir: Path | None = None
+    readable_dirs: tuple[Path, ...] = ()
+    owner_user_id: str = ""
+    co_owner_user_ids: frozenset[str] = frozenset()
+    # Names people call this bot, and names of other bots. Both come from the
+    # profile; the shadow router and the handoff claim check read them.
+    call_names: Sequence[str] = ()
+    other_bot_names: Sequence[str] = ()
+    # True makes every owner turn end with the elapsed-time line.
+    owner_elapsed_footer: bool = False
+    # Fixed per profile: the apply-request marker path and launchd labels
+    # the self-restart guard reads. None leaves the guard pathless.
+    restart_env: Mapping[str, str] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Seams:
+    now: Callable[[], float] = time.time
+    monotonic: Callable[[], float] = time.monotonic
+    # Injected so a test can state the name instead of matching a uuid.
+    new_run_id: Callable[[], str] = lambda: uuid.uuid4().hex[:12]
+    # Its own generator: run_id names a result file and is re-minted for the
+    # retry, so sharing one source would tie the two lifetimes together.
+    new_request_id: Callable[[], str] = lambda: uuid.uuid4().hex[:12]
+    # Runs the after-post correction. Injected so a test runs it inline.
+    spawn: Callable[[Callable[[], None]], None] | None = None

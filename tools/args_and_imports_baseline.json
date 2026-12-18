@@ -17,7 +17,7 @@
     "src/slack_cli_agent/core/intake_ack.py::IntakeAck.__init__": 11,
     "src/slack_cli_agent/core/lifecycle.py::GracefulShutdown.__init__": 10,
     "src/slack_cli_agent/core/oneshot_claude.py::OneShotClaude.__init__": 8,
-    "src/slack_cli_agent/core/pipeline.py::RequestPipeline.__init__": 33,
+    "src/slack_cli_agent/core/pipeline.py::RequestPipeline.__init__": 11,
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline._composition_context": 14,
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline._correct_after_post": 6,
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline._excerpts_for": 10,

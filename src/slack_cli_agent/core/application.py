@@ -892,28 +892,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
     def pipeline(self) -> RequestPipeline:
         def build() -> RequestPipeline:
             return RequestPipeline(
-                access_policy=self.access_policy,
-                transcript_builder=self._transcript_builder(),
-                prompt_composer=self._composer(),
-                session_manager=SessionManager(
-                    SqliteSessionStore(self._database),
-                    self._settings,
-                    # Session ID format is per engine. Minting it out here makes
-                    # all three happen to agree on UUID.
-                    new_session_id=self.engine.new_session_id,
-                ),
-                engine=self.engine, invoker=self.engine_invoker, guard_pipeline=self._guards(),
-                publisher=self.publisher(), audit=self.audit(), channels=self._channels,
-                default_workdir=self._profile.work_root,
-                light_workdir=self._profile.light_workdir,
-                owner_user_id=self._profile.owner_user_id,
-                co_owner_user_ids=self._profile.co_owner_user_ids,
-                reactions=self.reactions(),
-                owner_elapsed_footer=self._profile.owner_elapsed_footer,
-                call_names=self._profile.call_names,
-                other_bot_names=self._profile.other_bot_names,
-                readable_dirs=self.readable_dirs,
-                restart_env=self.restart_guard_env(),
                 plan=deps.PlanOptions(
                     # 0 when the profile turned the flow off.
                     plan_gate_responses=self._settings.plan_gate_responses if self._settings.plan_flow else 0,
@@ -1009,6 +987,28 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                         else None
                     ),
                 ),
+                core=deps.PipelineCore(
+                    access_policy=self.access_policy, transcript_builder=self._transcript_builder(),
+                    prompt_composer=self._composer(),
+                    session_manager=SessionManager(
+                        SqliteSessionStore(self._database),
+                        self._settings,
+                        # Session ID format is per engine. Minting it out here makes
+                        # all three happen to agree on UUID.
+                        new_session_id=self.engine.new_session_id,
+                    ),
+                    engine=self.engine, invoker=self.engine_invoker, guard_pipeline=self._guards(),
+                    publisher=self.publisher(), audit=self.audit(), channels=self._channels,
+                    reactions=self.reactions(),
+                ),
+                facts=deps.ProfileFacts(
+                    default_workdir=self._profile.work_root, light_workdir=self._profile.light_workdir,
+                    readable_dirs=self.readable_dirs, owner_user_id=self._profile.owner_user_id,
+                    co_owner_user_ids=self._profile.co_owner_user_ids, call_names=self._profile.call_names,
+                    other_bot_names=self._profile.other_bot_names,
+                    owner_elapsed_footer=self._profile.owner_elapsed_footer, restart_env=self.restart_guard_env(),
+                ),
+                seams=deps.Seams(),
             )
 
         return self._once("_pipeline", build)

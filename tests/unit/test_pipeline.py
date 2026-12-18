@@ -443,22 +443,13 @@ def build_pipeline(
         extra_kwargs["spawn"] = lambda fn: fn()
     extra_kwargs.setdefault("watch_results", WatchResultReader((tmp_path or Path("/tmp")) / ".watch-out"))
 
-    pipeline = RequestPipeline(
-        access_policy=access,
-        transcript_builder=transcript,
-        prompt_composer=comp,
-        session_manager=session_manager,
-        engine=engine,
-        invoker=DirectInvoker(runner, engine),
-        guard_pipeline=guard_pipeline,
-        publisher=pub,
-        audit=audit_log,
-        channels=ch,
-        default_workdir=(default_workdir or tmp_path or Path("/tmp")),
-        owner_user_id="UOWNER",
-        reactions=reacts,
-        **route_pipeline_kwargs(extra_kwargs),
-    )
+    pipeline = RequestPipeline(**route_pipeline_kwargs(dict(
+        access_policy=access, transcript_builder=transcript, prompt_composer=comp,
+        session_manager=session_manager, engine=engine, invoker=DirectInvoker(runner, engine),
+        guard_pipeline=guard_pipeline, publisher=pub, audit=audit_log, channels=ch,
+        default_workdir=(default_workdir or tmp_path or Path("/tmp")), owner_user_id="UOWNER",
+        reactions=reacts, **extra_kwargs,
+    )))
     return pipeline, {
         "access": access, "transcript": transcript, "composer": comp,
         "sessions": session_manager, "runner": runner, "publisher": pub,
