@@ -14,6 +14,7 @@ from ..engine.warm import engine_can_warm
 from ..guard.plan_agent import PRESTART_ENV
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
 from ..prompt.sections import is_silent
+from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
 from .plan_prestart import new_result_path
 
 if TYPE_CHECKING:
@@ -82,14 +83,12 @@ class WarmStageMixin:
             log.warning("엔진 미리 띄우기를 시작하지 못해 순서대로 진행한다", exc_info=True)
 
     def _compose_request(self, turn: _Turn, prompt: str | None = None) -> EngineRequest:
-        from .pipeline import _with_request_header, tier_note_retarget
-
         request, tier, delegation = turn.request, turn.tier, turn.delegation
         system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
             turn, resumed=turn.decision.resume,
         )
         return replace(
-            request, prompt="" if prompt is None else _with_request_header(header, prompt),
+            request, prompt="" if prompt is None else with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
             review_knowledge=knowledge,
             retarget=tier_note_retarget(turn.principal, tier, delegation),
@@ -97,7 +96,6 @@ class WarmStageMixin:
 
     def _finish_prepare(self, turn: _Turn) -> _Turn:
         from ..session.manager import SYSTEM_PROMPT_RESET_REASON, THRESHOLD_RESET_REASON
-        from .pipeline import _SYSTEM_PROMPT_RESET_NOTE, _THRESHOLD_RESET_NOTE
 
         ctx, decision = turn.ctx, turn.decision
         turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts_for(
@@ -110,9 +108,9 @@ class WarmStageMixin:
         if decision.reset_reason == THRESHOLD_RESET_REASON:
             # The new session re-read the thread from the start (_build_prompt rebuilt
             # the whole transcript).
-            prompt = f"{_THRESHOLD_RESET_NOTE}\n\n{prompt}"
+            prompt = f"{THRESHOLD_RESET_NOTE}\n\n{prompt}"
         elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
-            prompt = f"{_SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
+            prompt = f"{SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
         turn.request = self._compose_request(turn, prompt)
         turn.stages.mark("compose")
         return turn

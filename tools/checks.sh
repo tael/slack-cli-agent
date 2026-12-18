@@ -7,7 +7,8 @@
 #   type         mypy over src, evaluated for darwin (production)
 #   comments     comment and docstring convention
 #   identifiers  non-ASCII identifiers
-#   policy       KST and atomic-write single source, complexity, module length and test wait ratchets,
+#   policy       KST and atomic-write single source, complexity, module length, test wait,
+#                argument count and function-level import ratchets, import cycles,
 #                and the generic private-string scan of the tracked tree
 #   literals     staged lines against the private-string list outside the repo
 #   suppressions noqa and type: ignore counts against the baseline
@@ -73,7 +74,7 @@ case "$cmd" in
     # Every checker runs even when an earlier one fails, so one run lists all
     # violations. A missing tool still exits 69 at once.
     policy_status=0
-    for checker in check_kst check_atomic_write check_complexity check_module_length check_test_waits check_blocked_literals; do
+    for checker in check_kst check_atomic_write check_complexity check_module_length check_test_waits check_args_and_imports check_import_cycles check_blocked_literals; do
       # check_complexity shells out to ruff, so ruff is the tool whose absence it reports.
       probe=python
       [ "$checker" = check_complexity ] && probe=ruff

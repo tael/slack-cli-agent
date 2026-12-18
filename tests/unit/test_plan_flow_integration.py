@@ -114,7 +114,7 @@ def _effective_workers(path: Path) -> set[str]:
     Profiles may leave `agents` out and take the core defaults, so the raw
     `agents` field no longer lists what a turn gets.
     """
-    from slack_cli_agent.config.default_agents import ADVISOR_NAME
+    from slack_cli_agent.config.agent_definition import ADVISOR_NAME
 
     profile = Profile._read(path)
     return set(profile.agents_for(profile.primary_engine, engine_takes_subagents=True)) - {ADVISOR_NAME}

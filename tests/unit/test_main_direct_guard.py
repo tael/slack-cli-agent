@@ -46,7 +46,7 @@ class TestMainCallsOnlyAgents:
 
 
 def test_plan_gate_handoff_name_matches_the_default_worker() -> None:
-    from slack_cli_agent.config.default_agents import HANDOFF_NAME
+    from slack_cli_agent.config.agent_definition import HANDOFF_NAME
     from slack_cli_agent.guard.pretool import plan_gate
 
     assert plan_gate.HANDOFF_NAME == HANDOFF_NAME

@@ -41,6 +41,8 @@ POLICY_CHECKERS = (
     "check_complexity",
     "check_module_length",
     "check_test_waits",
+    "check_args_and_imports",
+    "check_import_cycles",
     "check_blocked_literals",
 )
 

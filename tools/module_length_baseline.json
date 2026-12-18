@@ -1,11 +1,11 @@
 {
   "src/slack_cli_agent/core/application.py": 2120,
-  "src/slack_cli_agent/core/pipeline.py": 1886,
+  "src/slack_cli_agent/core/pipeline.py": 1803,
   "src/slack_cli_agent/engine/claude.py": 1055,
   "src/slack_cli_agent/engine/runner.py": 1039,
   "src/slack_cli_agent/engine/transcript.py": 1157,
   "src/slack_cli_agent/guard/finish_review.py": 1388,
-  "src/slack_cli_agent/guard/plan_start.py": 1082,
+  "src/slack_cli_agent/guard/plan_start.py": 1081,
   "src/slack_cli_agent/prompt/sections.py": 1123,
   "src/slack_cli_agent/web/metrics.py": 1029,
   "tests/unit/test_application.py": 3295,

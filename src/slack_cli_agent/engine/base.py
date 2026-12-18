@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from ..auth.policy import DEFAULT_EFFORT, EFFORT_LEVELS
 from ..auth.principal import TrustLevel
 from ..auth.tools import is_read_only_tool
-from ..config.default_agents import ADVISOR_NAME
+from ..config.agent_definition import ADVISOR_NAME
 from ..config.paths import StatePaths
 from ..core.errors import ConfigError
 from .capability import EngineCapabilities, ExecutionIsolation, ExecutionRequirements, ToolRestriction

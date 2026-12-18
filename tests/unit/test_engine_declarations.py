@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
-from slack_cli_agent.config.default_agents import ADVISOR_NAME
+from slack_cli_agent.config.agent_definition import ADVISOR_NAME
 from slack_cli_agent.config.profile import DEFAULT_ADVISOR_MODEL, Profile
 from slack_cli_agent.engine.base import Engine
 from slack_cli_agent.engine.claude import ClaudeEngine

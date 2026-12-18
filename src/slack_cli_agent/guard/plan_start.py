@@ -23,6 +23,7 @@ Anything on stdout is the prompt's additionalContext.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -956,8 +957,6 @@ def check_refine(plan: dict[str, Any], mode: str) -> dict[str, Any] | None:
 
 
 def _steps_module() -> Any:
-    import importlib.util
-
     spec = importlib.util.spec_from_file_location("_plan_steps", PLAN_STEPS_SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1038,8 +1037,8 @@ def main(argv: list[str]) -> int:
         parts = [_ledger_context(data), _waiting_context(data)]
         with contextlib.suppress(Exception):
             if start(data) == "agent":
-                from slack_cli_agent.guard import plan_prestart
-
+                # By name: plan_prestart reaches this module back through plan_agent (import cycle otherwise).
+                plan_prestart = importlib.import_module("slack_cli_agent.guard.plan_prestart")
                 parts.append(plan_prestart.prompt_context(data))
         context = "\n\n".join(p for p in parts if p)
         if context:

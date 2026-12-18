@@ -9,16 +9,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from ..core.errors import ConfigError
-
-if TYPE_CHECKING:
-    from .profile import AgentDefinition
-
-ADVISOR_NAME = "advisor"
-#: The catch-all worker the main hands a call to when no other worker fits.
-HANDOFF_NAME = "handoff"
+from .agent_definition import ADVISOR_NAME, HANDOFF_NAME, AgentDefinition
 
 _PROMPT_DIR = Path(__file__).resolve().parent.parent / "assets" / "agents"
 
@@ -107,8 +100,6 @@ def default_agents() -> dict[str, AgentDefinition]:
     The advisor's model is left empty here; Profile.agents_for fills it from
     the engine's advisor setting. Callers must not mutate the result.
     """
-    from .profile import AgentDefinition
-
     table: dict[str, AgentDefinition] = {}
     for name, (model, tools, description) in _TABLE.items():
         path = _PROMPT_DIR / f"{name}.md"

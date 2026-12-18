@@ -40,8 +40,8 @@
 | CODE-4 | 모듈 길이는 1000줄 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 모듈을 1000줄 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | `tools/check_module_length.py` | 기존 |
 | CODE-5 | KST 시간 처리와 원자적 쓰기는 단일 출처 구현만 사용한다. | KST 처리와 원자적 파일 쓰기를 별도로 구현하지 않고 지정된 공통 구현을 호출한다. | `tools/check_kst.py`, `tools/check_atomic_write.py` | 기존 |
 | CODE-6 | `noqa`(`noqa: BLE001` 포함)와 `type: ignore`는 사유를 기재해 총량 래칫 이하로 유지하고 불필요한 억제(`RUF100`)를 남기지 않는다. | 억제 주석 추가를 피하고, 불가피한 경우 사유를 기재하며 미사용 억제 주석을 제거한다. | 기존: `pyproject.toml` ruff `select`의 `RUF`(`RUF100`) / 신규: `tools/check_suppressions.py`, baseline (총량 래칫·사유 필수, `noqa: BLE001` 현재 189건 포함) | 신규 |
-| CODE-7 | 함수 인자 수는 `PLR0913` 기준 5 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 함수의 인자 수를 5 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | baseline (`tools/check_complexity.py`와 같은 방식의 래칫) | 신규 |
-| CODE-8 | import 순환을 0건으로 유지하고 함수 내 import(`PLC0415`)는 래칫 기준을 초과하지 않는다. | 모듈 최상단에서 import하고 순환 참조를 만들지 않는다. | `test_import_cycles.py`, `PLC0415` baseline | 신규 (순환 3건 해소 선행) |
+| CODE-7 | 함수 인자 수는 `PLR0913` 기준 5 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 함수의 인자 수를 5 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | `tools/check_args_and_imports.py`, `tools/args_and_imports_baseline.json` (policy 검사, src 대상 함수별 래칫) | 기존 |
+| CODE-8 | import 순환을 0건으로 유지하고 함수 내 import(`PLC0415`)는 래칫 기준을 초과하지 않는다. | 모듈 최상단에서 import하고 순환 참조를 만들지 않는다. | `tools/check_import_cycles.py`, `tests/unit/test_import_cycles.py` (policy 검사, 함수 안 import 포함·`TYPE_CHECKING` 제외), `tools/check_args_and_imports.py` (`PLC0415` 파일별 래칫) | 기존 |
 | CODE-9 | 모든 `SCA_*` 환경변수는 `docs/env-vars.md` 표에 등록한다. | `SCA_*` 환경변수를 추가하거나 변경할 때 `docs/env-vars.md` 표를 함께 갱신한다. | `test_env_registry.py` | 신규 |
 | CODE-10 | 프로필·`settings`·`channels.json`의 모르는 키를 기동 점검에서 검출한다. | 프로필·`settings`·`channels.json`에 미정의 키를 넣지 않는다. 기존 경고(`fatal=False`)를 기동 차단으로 올릴지 정하고 `channels.json` 키도 같은 점검에 넣는다. | 기존: `ProfileUnknownKeysCheck` (프로필·`settings` 경고, `fatal=False`) / 신규 과제: 기동 차단 승격 여부 결정 및 `channels.json` 키 점검 추가 | 기존(경고) |
 | CODE-11 | 같은 기능은 단일 구현으로 유지한다. | `block_text`, `killpg`, JSON 로더 등 동일 기능을 중복 구현하지 않고 공통 구현을 사용한다. | 리팩토링 (`block_text`, `killpg`, JSON 로더) | 신규 |
@@ -155,12 +155,14 @@ docstring 도 위 세 조건으로 가린다. 이름과 타입이 이미 말하�
 - 워크트리는 `core.hooksPath` 를 상대경로 `.beads/hooks` 로 둔다. 절대경로면 본 트리(다른 브랜치)의 훅이 모든 워크트리에 적용돼 그 브랜치에 없는 검사가 돈다. 훅 자체도 커밋되는 워크트리의 훅으로 위임한다
 
 
-### 코드 규약 (CODE-3·CODE-4·CODE-5·TEST-2)
+### 코드 규약 (CODE-3·CODE-4·CODE-5·CODE-7·CODE-8·TEST-2)
 
 - 긴 설계 근거는 `docs/` 에 둔다
 - 함수 복잡도(McCabe)는 15 이하. `tools/check_complexity.py` 와 `tests/unit/test_complexity_ratchet.py` 가 `src/`, `tests/`, `tools/` 전체를 잰다. 이미 넘는 함수는 `tools/complexity_baseline.json` 에 현재 값으로 있고 늘면 실패, 줄면 `python3 tools/check_complexity.py --update` 로 기준선을 낮춰야 통과한다. `--update` 는 항목을 더하거나 올리지 않는다
 - 모듈 길이는 1000줄 이하. `tools/check_module_length.py` 와 `tests/unit/test_module_length_ratchet.py` 가 같은 방식으로 잰다. 기준선은 `tools/module_length_baseline.json` 이고 줄이면 같은 PR 에서 `python3 tools/check_module_length.py --update` 로 낮춘다
 - 시험의 실시계 대기는 늘리지 않는다(TEST-2). `tools/check_test_waits.py` 가 `tests/` 를 파일별로 세어 `tools/test_waits_baseline.json` 보다 늘면 실패한다. 세는 것은 지연이 있는 `time.sleep`·`asyncio.sleep`(`sleep`), sleep 하는 반복(`poll`, 안의 sleep 은 따로 세지 않는다), `timeout` 없는 `subprocess.run`·`call`·`check_call`·`check_output`(`subprocess-no-timeout`)이다. `sleep(0)` 은 세지 않는다. 줄이면 `python3 tools/check_test_waits.py --update` 로 기준선을 낮춘다
+- 함수 인자는 5개 이하(`PLR0913`), 함수 안 import(`PLC0415`)는 줄이는 방향이다. `tools/check_args_and_imports.py` 와 `tests/unit/test_signature_import_ratchet.py` 가 `src/` 를 재고, 기준선은 `tools/args_and_imports_baseline.json` (인자는 함수별, import 는 파일별)이다. 줄이면 `python3 tools/check_args_and_imports.py --update` 로 낮춘다
+- import 순환은 0 건. `tools/check_import_cycles.py` 와 `tests/unit/test_import_cycles.py` 가 함수 안 import 까지 포함한 모듈 그래프에서 두 모듈 이상 묶인 순환을 찾는다. `TYPE_CHECKING` 아래 import 와 `importlib.import_module` 호출은 간선이 아니다
 - 한국 시간대는 `slack_cli_agent.core.timezones.KST` 하나만 쓴다. `tools/check_kst.py` 와 `tests/unit/test_kst_single_source.py` 가 다른 곳의 고정 오프셋·`Asia/Seoul` 정의를 찾는다. 예외는 표준 라이브러리만 쓰는 훅과 패키지 없이 도는 도구이고 `ALLOWED` 에 이유와 함께 둔다
 - 파일 전체 교체 쓰기는 `slack_cli_agent.storage.atomic_file.write_text_atomic` 하나만 쓴다. `tools/check_atomic_write.py` 와 `tests/unit/test_atomic_write_single_source.py` 가 임시 파일에 쓴 뒤 `os.replace`·`rename`·`shutil.move` 로 바꾸는 손수 짠 코드를 찾는다. 예외는 구현 자체와 표준 라이브러리만 쓰는 훅(`guard/plan_start.py`)이고 `ALLOWED` 에 이유와 함께 둔다
 
