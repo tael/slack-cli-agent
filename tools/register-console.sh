@@ -85,7 +85,7 @@ EOF
 "$LAUNCHCTL" bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 holder=$("$LSOF" -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)
 if [ -n "$holder" ]; then
-  fail "포트 $PORT 을 다른 프로세스(PID $(echo $holder | tr '\n' ' '))가 쓰고 있어 등록하지 않았다. 마메치 대시보드라면 내리거나 다른 포트를 인자로 준다"
+  fail "포트 $PORT 을 다른 프로세스(PID $(echo "$holder" | tr '\n' ' '))가 쓰고 있어 등록하지 않았다. 마메치 대시보드라면 내리거나 다른 포트를 인자로 준다"
 fi
 
 "$LAUNCHCTL" bootstrap "gui/$(id -u)" "$PLIST"

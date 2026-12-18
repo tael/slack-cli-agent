@@ -130,6 +130,44 @@ def test_policy_runs_every_policy_checker_directly(tmp_path: Path) -> None:
         assert f"tools/{checker}.py" in call
 
 
+def test_workflows_runs_actionlint_and_zizmor_over_the_workflow_directory(tmp_path: Path) -> None:
+    actionlint, zizmor = _direct(tmp_path, "workflows")
+    assert actionlint.startswith("tool run --from actionlint-py==") and actionlint.endswith(" actionlint")
+    assert zizmor.startswith("tool run --from zizmor==") and zizmor.endswith(".github/workflows")
+
+
+def test_shell_runs_shellcheck_over_the_tracked_scripts_and_hooks(tmp_path: Path) -> None:
+    (call,) = _direct(tmp_path, "shell")
+    assert call.startswith("tool run --from shellcheck-py==")
+    assert {"tools/checks.sh", ".beads/hooks/pre-commit"} <= set(call.split())
+
+
+@pytest.mark.parametrize("name", ["workflows", "shell"])
+def test_a_finding_fails_the_subcommand_and_an_absent_tool_exits_69(tmp_path: Path, name: str) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    uv = bindir / "uv"
+    uv.write_text(
+        '#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\ncase "$*" in *version*) exit 0;; esac\nexit 1\n', encoding="utf-8"
+    )
+    finding = _run([str(CHECKS), name], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert finding.returncode == 1, finding.stdout + finding.stderr
+    uv.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    missing = _run([str(CHECKS), name], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert missing.returncode == 69, missing.stdout + missing.stderr
+
+
+def test_workflows_runs_zizmor_after_an_actionlint_failure(tmp_path: Path) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text(
+        '#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\n'
+        'case "$*" in *actionlint*version*) exit 0;; *actionlint*) exit 1;; esac\nexit 0\n',
+        encoding="utf-8",
+    )
+    done = _run([str(CHECKS), "workflows"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 1
+    assert any("zizmor" in call and "version" not in call for call in _calls(log))
+
+
 def test_literals_checks_the_staged_diff(tmp_path: Path) -> None:
     (call,) = _direct(tmp_path, "literals")
     assert "tools/check_blocked_literals.py" in call and "--staged" in call
@@ -312,7 +350,7 @@ def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> Non
 def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
     commands = _checks_commands()
     names = {command.split()[1] for command in commands}
-    assert {"lint", "type", "comments", "identifiers", "policy", "test"} <= names, commands
+    assert {"lint", "type", "comments", "identifiers", "policy", "workflows", "shell", "test"} <= names, commands
     bindir, log = _recording_uv(tmp_path)
     for command in commands:
         done = _run(["bash", "-c", command], cwd=REPO_ROOT, env=_env(bindir, log))
@@ -596,7 +634,7 @@ def test_policy_reports_a_missing_ruff_as_missing_not_as_a_violation(tmp_path: P
         'echo "$*" >> "$UV_CALL_LOG"\n'
         'case "$*" in\n'
         '  "run --no-sync ruff --version") exit 2 ;;\n'
-        '  *check_complexity.py*) exit 1 ;;\n'
+        "  *check_complexity.py*) exit 1 ;;\n"
         "esac\n"
         "exit 0\n",
         encoding="utf-8",

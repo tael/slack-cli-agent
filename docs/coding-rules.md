@@ -66,7 +66,7 @@
 | CI-3 | 필수 체크는 집계 잡 1개로 통합해 관리한다. | 필수 CI 검사를 추가·변경할 때 `tests.yml`의 `required` 잡에 반영한다. | `tests.yml` `required` 잡, branch protection 변경 | 신규 |
 | CI-4 | 커밋 메시지에 attribution 줄을 넣지 않는다. | 커밋 메시지 작성 시 attribution 줄을 제외한다. | `.beads/hooks/commit-msg`, `tools/check_commit_msg.py`, `tools/checks.sh`, `tests/unit/test_commit_msg_hook.py` | 기존 |
 | CI-5 | 공개 저장소에 비공개 문자열을 포함하지 않는다. | 커밋 전 비공개 문자열이 포함되지 않았는지 `pre-commit`으로 확인한다. | `pre-commit` `blockedLiteralsFile` | 신규 |
-| CI-6 | 워크플로와 셸 스크립트는 정적 검사를 통과한다. | 워크플로와 셸 스크립트 수정 시 `zizmor`, `actionlint`, `shellcheck` 검출 항목을 해소한다. | `zizmor`, `actionlint`, `shellcheck` | 신규 |
+| CI-6 | 워크플로와 셸 스크립트는 정적 검사를 통과한다. | 워크플로와 셸 스크립트 수정 후 `checks.sh workflows`, `checks.sh shell`을 실행해 검출 항목을 해소한다. 고칠 수 없는 `zizmor` 지적은 `.github/zizmor.yml`에 이유와 함께 허용한다. | `tools/checks.sh workflows` (`actionlint`, `zizmor`), `tools/checks.sh shell` (`shellcheck`), `.github/zizmor.yml` | 기존 |
 | CI-7 | 의존성은 `dependabot`으로 갱신하며 7일 cooldown을 적용한다. | `uv`와 GitHub Actions의 `dependabot` 설정에 7일 cooldown을 유지한다. | `.github/dependabot.yml`, `tests/unit/test_dependabot_config.py` (`uv`, `github-actions`, cooldown 7일) | 기존 |
 
 ### DRIFT

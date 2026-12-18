@@ -1,0 +1,16 @@
+# Findings that cannot be removed without losing the workflow's purpose. Each entry
+# says why it is safe; a new finding in any other place fails the check.
+rules:
+  dangerous-triggers:
+    ignore:
+      # workflow_run is the only way to act on a finished tests run. The job checks
+      # out a commit of this repository and never runs code from a fork.
+      - release.yml
+      - rerun-unassigned.yml
+      # issue_comment re-triggers a review. The gate job lets only commenters with
+      # write access through and the review job never checks out fork code.
+      - claude-review.yml
+  artipacked:
+    ignore:
+      # The review action runs git in this checkout, so credentials stay as they are.
+      - claude-review.yml

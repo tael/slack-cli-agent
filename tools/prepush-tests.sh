@@ -120,10 +120,9 @@ test_status=0
 static_status=0
 (
   cd "$tmp"
-  export UV_PROJECT_ENVIRONMENT="$repo/.venv"
   failed=0
   for check in lint comments identifiers type; do
-    "$tmp/tools/checks.sh" "$check" || failed=$?
+    UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" "$check" || failed=$?
   done
   exit "$failed"
 ) || static_status=$?
