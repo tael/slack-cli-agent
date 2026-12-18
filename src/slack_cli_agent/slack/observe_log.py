@@ -17,8 +17,8 @@ SEEN_LIMIT = 2048
 """Recent (channel, ts) pairs kept so the same post is not logged twice."""
 
 
-def default_log_path(channel_id: str) -> Path:
-    return Path.home() / ".shinji" / "agent-share" / "bus" / f"{channel_id}.jsonl"
+def default_log_path(bus_dir: Path, channel_id: str) -> Path:
+    return bus_dir / f"{channel_id}.jsonl"
 
 
 class ObserveLog:

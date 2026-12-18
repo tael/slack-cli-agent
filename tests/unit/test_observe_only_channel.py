@@ -24,12 +24,14 @@ class _Channels:
         return self._configs.get(channel_id)
 
 
-def _listener(configs):
+def _listener(configs, bus_dir=None):
     obj = EventListener.__new__(EventListener)
     obj._owner_user_id = OWNER
     obj._identity = UserIdIdentity("UBOT")
     obj._channels = cast(ChannelRegistry, _Channels(configs))
     obj._observe_log = ObserveLog()
+    obj._bus_dir = bus_dir
+    obj._bus_dir_warned = False
     return obj
 
 
@@ -112,11 +114,20 @@ def test_write_failure_does_not_raise(tmp_path):
     assert _listener({BUS: cfg}).from_message(_event()) is None
 
 
-def test_default_log_path(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+def test_default_log_path_under_bus_dir(tmp_path):
     cfg = ChannelConfig.from_dict(BUS, {"observe_only": True, "allowed_senders": ["UPEER"]})
-    _listener({BUS: cfg}).from_message(_event())
-    assert (tmp_path / ".shinji" / "agent-share" / "bus" / f"{BUS}.jsonl").exists()
+    _listener({BUS: cfg}, bus_dir=tmp_path / "bus").from_message(_event())
+    assert (tmp_path / "bus" / f"{BUS}.jsonl").exists()
+
+
+def test_no_event_log_and_no_bus_dir_skips_with_one_warning(tmp_path, caplog):
+    cfg = ChannelConfig.from_dict(BUS, {"observe_only": True, "allowed_senders": ["UPEER"]})
+    listener = _listener({BUS: cfg})
+    with caplog.at_level("WARNING"):
+        assert listener.from_message(_event()) is None
+        assert listener.from_message(_event(ts="2.2")) is None
+    assert len([r for r in caplog.records if "기록하지 않는다" in r.message]) == 1
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_normal_channel_is_untouched(tmp_path):

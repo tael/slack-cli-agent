@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
@@ -44,6 +45,11 @@ if TYPE_CHECKING:
     from ..application import Application
 
 log = logging.getLogger(__name__)
+
+
+def _with_bus_dir(listener: EventListener, bus_dir: Path) -> EventListener:
+    listener.set_bus_dir(bus_dir)
+    return listener
 
 
 class IngressWiring:
@@ -172,7 +178,7 @@ class IngressWiring:
             spawner = ThreadTaskSpawner()
             reactions = app.reactions()
             return IngressService(
-                listener=EventListener(
+                listener=_with_bus_dir(EventListener(
                     client=app._client,
                     channel_registry=app._channels,
                     gate=ResponseGate(),
@@ -198,7 +204,7 @@ class IngressWiring:
                         lambda: reactions.mark_skipped(channel, ts),
                     ),
                     peer_limit_notice=app._notify_peer_limit,
-                ),
+                ), app._profile.data_dir / "bus"),
                 # The one place the access check runs. Catch-up needs no second
                 # one: it only sweeps channels that are already registered
                 # (channel_ids()), which every user passes anyway.

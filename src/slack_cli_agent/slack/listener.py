@@ -69,6 +69,8 @@ class EventListener:
         owner_user_id: str = "",
     ) -> None:
         self._owner_user_id = owner_user_id
+        self._bus_dir: Path | None = None
+        self._bus_dir_warned = False
         self._observe_log = ObserveLog()
         self._client = client
         self._channels = channel_registry
@@ -86,6 +88,10 @@ class EventListener:
         self._clock = clock
         self._bot_user_retry_interval_sec = bot_user_retry_interval_sec
         self._is_bot = is_bot or (lambda _user_id: False)
+
+    def set_bus_dir(self, bus_dir: Path) -> None:
+        """Base directory for observe-only logs of channels without event_log."""
+        self._bus_dir = bus_dir
 
     def _bot_user_id(self, bot_id: str) -> str:
         """The bot user behind a bot_id-only message.
@@ -155,8 +161,13 @@ class EventListener:
             or (bool(bot_id) and bot_id in config.allowed_senders)
         )
         if allowed:
-            path = Path(config.event_log).expanduser() if config.event_log else default_log_path(channel)
-            self._observe_log.append(event, path)
+            if config.event_log:
+                self._observe_log.append(event, Path(config.event_log).expanduser())
+            elif self._bus_dir is not None:
+                self._observe_log.append(event, default_log_path(self._bus_dir, channel))
+            elif not self._bus_dir_warned:
+                self._bus_dir_warned = True
+                log.warning("observe_only 채널에 event_log 도 기본 로그 디렉터리도 없어 기록하지 않는다 : %s", channel)
         return True
 
     def from_app_mention(self, event: Mapping[str, Any]) -> RequestContext | None:

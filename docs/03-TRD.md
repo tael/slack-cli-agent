@@ -1026,7 +1026,7 @@ shadow 대조에도 쓴다.
                         (user_id U… 또는 bot_id B…). 소유자는 항상 허용.
                         잘못된 값은 빈 목록(소유자만)으로 읽는다
     event_log           observe_only 채널의 JSONL 경로. 없으면
-                        ~/.shinji/agent-share/bus/<채널ID>.jsonl
+                        프로필 data_dir 아래 bus/<채널ID>.jsonl
     chat                채널 대화량. 기본 normal. 프롬프트 문구와 응답 판정 양쪽에 쓴다
 
 #### 호명 없는 스레드 답글의 판정
