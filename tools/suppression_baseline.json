@@ -128,7 +128,7 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/guard/finish_hook.py::noqa:BLE001": {
-    "total": 4,
+    "total": 3,
     "unreasoned": 0
   },
   "src/slack_cli_agent/guard/finish_review.py::noqa:A002": {
@@ -160,10 +160,6 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/guard/pretool/plan_gate.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 0
-  },
-  "src/slack_cli_agent/guard/pretool/scan_guard.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },
@@ -376,8 +372,8 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/slack/transcribe.py::noqa:BLE001": {
-    "total": 2,
-    "unreasoned": 2
+    "total": 1,
+    "unreasoned": 1
   },
   "src/slack_cli_agent/slack/transcript.py::noqa:BLE001": {
     "total": 1,

@@ -213,3 +213,8 @@ def test_other_mobile_documents_subtree_is_still_denied() -> None:
     """Exemption covers the vault only; the rest of Mobile Documents stays protected."""
     other = f"{scan_guard.HOME}/Library/Mobile Documents/com~apple~CloudDocs"
     assert scan_guard.risk(other) == ("library", -1)
+
+
+def test_registered_hits_is_silent_when_the_tool_is_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("SCAN_GUARD_INSTALLED_CHECK_BIN", str(tmp_path / "absent"))
+    assert scan_guard.registered_hits("find / -name widget") == ""

@@ -325,7 +325,7 @@ def registered_hits(cmd: str) -> str:
             result = subprocess.run(
                 [bin_path, stem], capture_output=True, text=True, timeout=6, stdin=subprocess.DEVNULL,
             )
-        except Exception:  # noqa: BLE001 - a missing/failing tool is a no-op, not a guard failure
+        except (OSError, subprocess.SubprocessError, ValueError):  # a missing or failing tool is a no-op
             continue
         section = ""
         for line in result.stdout.splitlines():

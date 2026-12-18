@@ -74,7 +74,7 @@ class Transcriber:
             )
         except subprocess.TimeoutExpired:
             return None, f"받아쓰기가 {self._timeout_sec}초 안에 끝나지 않았다"
-        except Exception as exc:  # noqa: BLE001
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
             return None, f"받아쓰기를 실행하지 못했다 : {exc}"
         if proc.returncode != 0 or not txt.exists():
             tail = (proc.stderr or "").strip().splitlines()[-1:] or [""]
