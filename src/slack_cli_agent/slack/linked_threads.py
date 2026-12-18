@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .attachments import unfurl_matches
-from .blocks import block_text
+from .blocks import blocks_text
 from .permalinks import SlackLink, parse_slack_links
 from .transcript import TranscriptRead
 
@@ -31,8 +31,7 @@ def _unfurl_body(attachment: Mapping[str, Any]) -> str:
     for mb in attachment.get("message_blocks") or ():
         if isinstance(mb, Mapping):
             blocks.extend((mb.get("message") or {}).get("blocks") or [])
-    parts = [p for p in (block_text(b) for b in blocks) if p]
-    body = "\n".join(parts).strip()
+    body = blocks_text(blocks).strip()
     return body or str(attachment.get("text") or attachment.get("fallback") or "")
 
 

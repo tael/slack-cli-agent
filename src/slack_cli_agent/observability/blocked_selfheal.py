@@ -30,6 +30,7 @@ from ..core.timezones import KST
 from ..engine.transcript import BlockedToolCall
 from ..guard.hookkit import GUARD_TAG
 from ..storage.atomic_file import file_lock, write_text_atomic
+from ..storage.json_file import read_json_mapping
 
 log = logging.getLogger(__name__)
 
@@ -223,11 +224,7 @@ class BlockedToolSelfHeal:
         return datetime.fromtimestamp(now, tz=KST).strftime("%Y-%m-%d %H:%M KST")
 
     def _load_state(self) -> dict[str, dict[str, Any]]:
-        try:
-            data = json.loads(self._state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return read_json_mapping(self._state_path)
 
     def _save_state(self, state: Mapping[str, Any]) -> None:
         try:

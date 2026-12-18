@@ -19,6 +19,7 @@ from typing import Any
 
 from ..config.profile import Profile
 from ..storage.atomic_file import write_text_atomic
+from ..storage.json_file import read_json_mapping
 from .base import Engine, EngineRequest, EngineResponse
 from .environment import ACCOUNT_PIN_ENV, STRICT_ACCOUNT_ENV
 from .runner import EngineRunner
@@ -103,11 +104,7 @@ class ClaudeAccountRotation:
         return (self._clock() - float(state.get("last_attempt_at", 0))) > self._interval
 
     def _read_state(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self._state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return read_json_mapping(self._state_path)
 
     def _write_state(self, state: Mapping[str, Any]) -> None:
         write_text_atomic(self._state_path, json.dumps(dict(state), ensure_ascii=False) + "\n")

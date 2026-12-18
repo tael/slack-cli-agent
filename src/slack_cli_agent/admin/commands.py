@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any, ClassVar
 
+from ..storage.json_file import read_json_mapping
 from .command import AdminCommand, AdminContext, AdminResult
 
 
@@ -108,14 +109,7 @@ class EngineStatusCommand(AdminCommand):
 
     @staticmethod
     def _read_state(ctx: AdminContext) -> dict[str, Any]:
-        path = ctx.profile.paths.engine_state
-        if not path.exists():
-            return {}
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return read_json_mapping(ctx.profile.paths.engine_state)
 
 
 class InflightStatusCommand(AdminCommand):

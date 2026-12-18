@@ -34,7 +34,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -108,6 +107,7 @@ from slack_cli_agent.guard.finish_checks import (
 )
 from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 from slack_cli_agent.guard.pretool.plan_gate import OUTPUT_DROP, OUTPUT_KEEP, intake_view
+from slack_cli_agent.guard.process_group import run_in_group
 
 __all__ = [
     "CODE_MARKERS_FILE",
@@ -484,18 +484,7 @@ def _run_killable(
     children running, which keeps the hook waiting past the timeout.
     """
     del capture_output  # always captured
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=text, env=env, start_new_session=True)
-    try:
-        out, err = proc.communicate(input=input, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        # already timed out; just stop waiting
-        with contextlib.suppress(Exception):
-            proc.communicate(timeout=5)
-        raise
-    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+    return run_in_group(cmd, input_text=input, timeout=timeout, env=env, text=text)
 
 
 def resolve_verify_settings(env: Mapping[str, str]) -> tuple[bool, str]:

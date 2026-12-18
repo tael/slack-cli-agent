@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..slack.blocks import blocks_text
 from ..storage.atomic_file import write_text_atomic
 
 SIM_TEAM_ID = "T0SIM0000"
@@ -41,26 +42,9 @@ class SimEvent:
 Observer = Callable[[SimEvent], None]
 
 
-def block_text(blocks: Any) -> str:
-    """Visible text of the block kinds the publisher sends."""
-    parts: list[str] = []
-    for block in blocks or ():
-        if not isinstance(block, Mapping):
-            continue
-        text = block.get("text")
-        if isinstance(text, Mapping):
-            text = text.get("text")
-        if isinstance(text, str) and text:
-            parts.append(text)
-        for element in block.get("elements") or ():
-            if isinstance(element, Mapping) and isinstance(element.get("text"), str):
-                parts.append(element["text"])
-    return "\n".join(parts)
-
-
 def visible_text(message: Mapping[str, Any]) -> str:
     """What Slack shows: the blocks when there are any, `text` being only the notification fallback."""
-    shown = block_text(message.get("blocks"))
+    shown = blocks_text(message.get("blocks"))
     return shown or str(message.get("text") or "")
 
 
@@ -162,7 +146,7 @@ class SimWorkspace:
     def _bot_message(self, channel: str, text: str, blocks: Any, thread_ts: str | None) -> dict[str, Any]:
         message: dict[str, Any] = {
             "type": "message", "channel": channel, "user": self.bot_user_id, "bot_id": self.bot_id,
-            "text": text or block_text(blocks), "ts": self._next_ts(),
+            "text": text or blocks_text(blocks), "ts": self._next_ts(),
         }
         if blocks:
             message["blocks"] = blocks
@@ -189,7 +173,7 @@ class SimWorkspace:
             message = self._find(channel, ts)
             if message is None:
                 return SimResponse(ok=False, error="message_not_found")
-            message["text"] = text or block_text(blocks)
+            message["text"] = text or blocks_text(blocks)
             if blocks is not None:
                 message["blocks"] = blocks
         self._emit("update", message)

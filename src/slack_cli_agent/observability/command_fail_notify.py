@@ -21,6 +21,7 @@ from ..core.secrets import redact_outbound
 from ..engine.transcript import FailedToolCall
 from ..guard.hookkit import GUARD_TAG
 from ..storage.atomic_file import file_lock, write_text_atomic
+from ..storage.json_file import read_json_mapping
 from .thread_dedup import WINDOW_SEC, Poster, post_grouped, prune_groups
 
 log = logging.getLogger(__name__)
@@ -142,8 +143,4 @@ class CommandFailNotifier:
         )
 
     def _load_state(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self._state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return read_json_mapping(self._state_path)

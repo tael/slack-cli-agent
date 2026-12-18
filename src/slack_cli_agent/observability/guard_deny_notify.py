@@ -22,6 +22,7 @@ from ..core.secrets import redact_outbound
 from ..core.timezones import KST
 from ..guard.hookkit import STATE_DIR_ENV, guard_log_path
 from ..storage.atomic_file import file_lock, write_text_atomic
+from ..storage.json_file import read_json_mapping
 from .thread_dedup import WINDOW_SEC, Poster, post_grouped, prune_groups
 
 log = logging.getLogger(__name__)
@@ -210,11 +211,7 @@ class GuardDenyNotifier:
         return datetime.fromtimestamp(self._now(), tz=KST).strftime("%Y-%m-%d %H:%M KST")
 
     def _load_state(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self._state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        return read_json_mapping(self._state_path)
 
     def _save_state(self, state: Mapping[str, Any]) -> None:
         write_text_atomic(self._state_path, json.dumps(state, ensure_ascii=False))

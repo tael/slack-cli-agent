@@ -16,7 +16,7 @@ workflow that fits the request's meaning and records it in the plan file;
 plan_gate never reads these fields. On a resumed turn the earlier
 conversation's tail follows the request: short follow-ups need it.
 
-Standard library only. Never fails the prompt: every path ends in exit 0.
+Standard library only (guard/process_group too). Never fails the prompt: every path ends in exit 0.
 Anything on stdout is the prompt's additionalContext.
 """
 
@@ -28,12 +28,17 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+try:
+    from slack_cli_agent.guard.process_group import run_in_group
+except ImportError:  # pragma: no cover - run straight from a source checkout
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from slack_cli_agent.guard.process_group import run_in_group
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -699,17 +704,7 @@ def _call_claude(
         "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
         "--output-format", "json", "--json-schema", json.dumps(json_schema),
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True,
-                            env={**os.environ, **ONE_SHOT_JUDGE_ENV})
-    try:
-        out, err = proc.communicate(input=prompt, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
-        raise
-    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+    return run_in_group(cmd, input_text=prompt, timeout=timeout, env={**os.environ, **ONE_SHOT_JUDGE_ENV})
 
 
 def _clean_refine(value: Any) -> dict[str, Any] | None:

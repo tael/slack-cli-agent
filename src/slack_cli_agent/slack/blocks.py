@@ -48,8 +48,12 @@ def block_text(node: Any) -> str:
     return joined
 
 
+def blocks_text(blocks: Any) -> str:
+    """The text of a message's blocks, one line per non-empty block."""
+    return "\n".join(p for p in (block_text(b) for b in (blocks or ())) if p)
+
+
 def event_body(event: Mapping[str, Any]) -> str:
     """The whole body an event carries: its blocks flattened, else `text`."""
-    parts = [p for p in (block_text(b) for b in (event.get("blocks") or [])) if p]
-    body = "\n".join(parts).strip()
+    body = blocks_text(event.get("blocks")).strip()
     return body or str(event.get("text") or "")
