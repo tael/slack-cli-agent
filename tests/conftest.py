@@ -6,13 +6,13 @@ import sqlite3
 import sys
 import tempfile
 import threading
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from git_support import git_admin_prefixes
+from thread_support import join_threads_started_by_test
 
 _REAL_HOME = Path.home()
 _ALLOWED_PREFIXES: list[str] = []
@@ -122,26 +122,6 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     _ALLOWED_PREFIXES.clear()
 
 
-THREAD_DRAIN_SEC = 5.0
-
-
-def _join_threads_started_by_test(before: set[threading.Thread]) -> bool:
-    """Waits for threads the test left running, up to a shared bound.
-
-    Returns False when one is still alive at the bound.
-
-    A worker's job thread outlives run_forever when the requesting turn's grace expires,
-    and its heartbeat thread keeps querying. Closing that thread's connection from the
-    main thread mid-query crashes the interpreter (a segfault that takes the xdist worker
-    down), so the connections are closed only after those threads have finished.
-    """
-    deadline = time.monotonic() + THREAD_DRAIN_SEC
-    leftover = [t for t in set(threading.enumerate()) - before if t is not threading.current_thread()]
-    for thread in leftover:
-        thread.join(timeout=max(0.0, deadline - time.monotonic()))
-    return not any(thread.is_alive() for thread in leftover)
-
-
 @pytest.fixture(autouse=True)
 def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Python 3.13 and later warn about a connection collected unclosed.
@@ -162,7 +142,7 @@ def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(sqlite3, "connect", recording_connect)
     before = set(threading.enumerate())
     yield
-    if not _join_threads_started_by_test(before):
+    if not join_threads_started_by_test(before):
         # A thread still running may be mid-query on one of these connections; leaving
         # them open leaks a file handle, closing them under it crashes the interpreter.
         return
