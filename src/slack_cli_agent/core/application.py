@@ -111,10 +111,6 @@ from ..reliability.watchresult import WatchOutcome, WatchResultReader
 from ..reliability.watchrunner import (
     WatchJobChecker,
 )
-from ..render.blocks import BlockBuilder
-from ..render.markdown import MarkdownConverter
-from ..render.splitter import ContentSplitter
-from ..render.verifier import SplitVerifier
 from ..review.base import ReviewTask
 from ..review.engine_adapter import ReviewEngineCaller
 from ..review.ledger import ReviewLedger
@@ -126,23 +122,14 @@ from ..shadow.service import TurnResult
 from ..slack.attachments import AttachmentStore, DownloadResult
 from ..slack.channel_names import ChannelNameResolver
 from ..slack.credentials import CredentialResolver, owner_session_client, resolver_for
-from ..slack.download import HttpDownloader
 from ..slack.gateway import SlackGateway
 from ..slack.generated_images import SlackGeneratedImagePoster
-from ..slack.history import HistoryReader
 from ..slack.history_port import SlackHistoryPort
 from ..slack.identity import BotIdentity, SlackBotIdentity
 from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
-from ..slack.linked_threads import LinkedThreadReader
 from ..slack.names import BotUserResolver, DisplayNameResolver, UserGroupNameResolver, UserNamer
 from ..slack.origin_alive import SlackOriginAliveChecker
 from ..slack.participants import ThreadParticipants
-from ..slack.progress import (
-    FallbackProgressSink,
-    SlackAgentStatusProgressSink,
-    SlackProgressSink,
-    SlackTaskCardProgressSink,
-)
 from ..slack.publisher import MessagePublisher
 from ..slack.reactions import (
     ReactionMarker,
@@ -187,6 +174,7 @@ from .wiring.learning import LearningWiring
 from .wiring.prompt import PromptWiring
 from .wiring.review import ReviewWiring
 from .wiring.shadow import ShadowWiring
+from .wiring.slack_ports import SlackPortsWiring
 from .wiring.watch import WatchWiring
 from .worker import Worker
 
@@ -332,6 +320,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         self._shadow = ShadowWiring(self)
         self._engine_policy = EnginePolicyWiring(self)
         self._prompt = PromptWiring(self)
+        self._slack_ports = SlackPortsWiring(self)
         self._health = HealthWiring(self)
         self._ingress_wiring = IngressWiring(self)
         self._learning = LearningWiring(self)
@@ -522,185 +511,55 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         return self._once("_gateway", build)
 
     def restart_guard_env(self) -> dict[str, str]:
-        """What the self-restart guard needs to send a turn to the marker:
-        this profile's apply-request path and the launchd labels of its own
-        services. Without it the guard's hint carries no path to write to."""
-        request, _running = self._profile.paths.apply_requests
-        return {
-            "RESTART_GUARD_MARKER": str(request),
-            # The base label is a prefix of every service label, so a kill
-            # naming any of them (or the job family) is caught.
-            "RESTART_GUARD_LABELS": self._profile.launch_label,
-            # Exact service labels: launchctl is denied only against these, so
-            # a turn can still register or kick its own side jobs
-            # (local.deagent.autoupdate).
-            "RESTART_GUARD_SERVICES": ",".join(
-                f"{self._profile.launch_label}.{svc}" for svc in ("worker", "ingress")
-            ),
-        }
+        return self._slack_ports.restart_guard_env()
 
     def reactions(self) -> ReactionMarker:
-        def build() -> ReactionMarker:
-            return ReactionMarker(self._client)
-
-        return self._once("_reactions", build)
+        return self._slack_ports.reactions()
 
     def audit(self) -> AuditLog:
-        """One instance shared by the pipeline and the publisher. Separate
-        instances would split the same run across two jsonl handles."""
-        def build() -> AuditLog:
-            return AuditLog(self._database, self._profile.paths.audit_log)
-
-        return self._once("_audit", build)
+        return self._slack_ports.audit()
 
     def publisher(self) -> MessagePublisher:
-        def build() -> MessagePublisher:
-            blocks = BlockBuilder(self._profile.display_name)
-            return MessagePublisher(
-                client=self._client,
-                settings=self._settings,
-                markdown=MarkdownConverter(),
-                splitter=ContentSplitter(self._settings, blocks),
-                verifier=SplitVerifier(self._settings),
-                blocks=blocks,
-                bot_display_name=self._profile.display_name,
-                audit=self.audit().record,
-                backup_dir=self._profile.paths.format_originals,
-            )
-
-        return self._once("_publisher", build)
+        return self._slack_ports.publisher()
 
     def progress(self) -> ProgressCoordinator:
-        """Progress display, built for every bot. Which channels actually get
-        one is the `progress` flag in channels.json, read per request.
-
-        The task card is primary and the rewrite sink is the fallback, so a
-        workspace that rejects task_card still gets the plain step lines."""
-        def build() -> ProgressCoordinator:
-            return ProgressCoordinator(
-                settings=self._settings,
-                sink_factory=lambda channel, thread_ts, _user: FallbackProgressSink(
-                    lambda: SlackAgentStatusProgressSink(self._client, channel, thread_ts),
-                    lambda: FallbackProgressSink(
-                        # A finished card left above the answer reads as a second
-                        # answer, so it is removed and only the reply stays.
-                        lambda: SlackTaskCardProgressSink(
-                            self._client, channel, thread_ts, self._profile.display_name,
-                            keep_on_close=False,
-                        ),
-                        lambda: SlackProgressSink(
-                            self._client, channel, thread_ts, self._profile.display_name,
-                        ),
-                    ),
-                ),
-                log_dir=self._profile.paths.progress,
-                audit=self.audit().record,
-            )
-
-        return self._once("_progress", build)
+        return self._slack_ports.progress()
 
     def user_namer(self) -> UserNamer:
-        """What to call a user id. Every place that shows a name shares this
-        one object, so the same person cannot appear under two names in one
-        transcript.
-
-        The bot user ID it compares against is read per call, not here --
-        resolving it during assembly would make wiring alone call Slack.
-        """
-        def build() -> UserNamer:
-            return UserNamer(
-                self._names,
-                identity=self.identity,
-                bot_display_name=self._profile.display_name,
-                owner_user_id=self._profile.owner_user_id,
-            )
-
-        return self._once("_user_namer", build)
+        return self._slack_ports.user_namer()
 
     def _transcript_builder(self, client: Any = None) -> TranscriptBuilder:
-        return TranscriptBuilder(
-            client=self._client if client is None else client,
-            settings=self._settings,
-            notices=self._notices,
-            name_resolver=self.user_namer(),
-            group_resolver=self._group_names,
-            identity=self.identity,
-            bot_display_name=self._profile.display_name,
-            owner_user_id=self._profile.owner_user_id,
-        )
+        return self._slack_ports.transcript_builder(client)
 
     def _late_addendum(self) -> LateAddendumChecker:
-        # reuses the shared history adapter so history-fetch rate limiting stays centralized
-        return LateAddendumChecker(
-            self._history_port(),
-            self._notices,
-            self.user_namer(),
-            self._settings,
-            identity=self.identity,
-            bot_display_name=self._profile.display_name,
-            owner_user_id=self._profile.owner_user_id,
-            group_resolver=self._group_names,
-        )
+        return self._slack_ports.late_addendum()
 
     def _participants(self) -> ThreadParticipants:
-        """Shares the _history_port adapter so history-fetch rate limiting stays
-        centralized — otherwise Slack can start returning empty results.
-        """
-        return ThreadParticipants(
-            self._history_port(),
-            self.user_namer(),
-            self.identity.user_id,
-            limit=self._settings.history_max_msgs,
-            group_resolver=self._group_names.resolve,
-        )
+        return self._slack_ports.participants()
 
     def _linked_threads(self) -> LinkedThreadNote:
-        """Reuses _transcript_builder so a linked thread is formatted exactly
-        like the current one — a second formatter here would drift.
-        """
-        owner_transcript = owner_names = None
-        if self._owner_client is not None:
-            owner_client = self._owner_client
-            owner_transcript = self._transcript_builder(owner_client)
-            owner_names = self._once(
-                "_owner_channel_name_resolver",
-                lambda: ChannelNameResolver(owner_client, self._channel_display_name),
-            )
-        return LinkedThreadNote(
-            LinkedThreadReader(
-                self._transcript_builder(),
-                self._channel_names(),
-                max_links=self._settings.linked_thread_max,
-                owner_transcript=owner_transcript,
-                owner_channel_name=owner_names,
-            ),
-            max_chars=self._settings.linked_thread_note_max_chars,
-        )
+        return self._slack_ports.linked_threads()
 
     def _channel_display_name(self, channel: str) -> str:
-        config = self._channels.get(channel)
-        return getattr(config, "name", "") or ""
+        return self._slack_ports.channel_display_name(channel)
 
     def _channel_names(self) -> ChannelNameResolver:
-        def build() -> ChannelNameResolver:
-            return ChannelNameResolver(
-                self._client, self._channel_display_name
-            )
-
-        return self._once("_channel_name_resolver", build)
+        return self._slack_ports.channel_names()
 
     def _history_port(self) -> SlackHistoryPort:
-        return SlackHistoryPort(
-            HistoryReader(self._client, self._settings),
-            self._client,
-            max_pages=self._settings.history_max_pages,
-        )
+        return self._slack_ports.history_port()
 
     def queue(self) -> SqliteJobQueue:
-        def build() -> SqliteJobQueue:
-            return SqliteJobQueue(self._database)
+        return self._slack_ports.queue()
 
-        return self._once("_queue", build)
+    def _download(self, url: str, token: str) -> DownloadResult:
+        return self._slack_ports.download(url, token)
+
+    def _channel_members(self, channel: str) -> list[str]:
+        return self._slack_ports.channel_members(channel)
+
+    def _is_bot_user(self, user_id: str) -> bool:
+        return self._slack_ports.is_bot_user(user_id)
 
     def pipeline(self) -> RequestPipeline:
         def build() -> RequestPipeline:
@@ -1058,15 +917,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
     def ingress(self) -> IngressService:
         return self._ingress_wiring.ingress()
 
-    def _download(self, url: str, token: str) -> DownloadResult:
-        """Matches the signature AttachmentStore expects.
-
-        Ignores the passed-in token — HttpDownloader fetches the same value
-        itself from token_provider, and not threading it through as an
-        argument is one less place it could leak into a log or exception.
-        """
-        return HttpDownloader(self._token_provider)(url)
-
     def allowed_reactions(self) -> frozenset[str]:
         return frozenset(self.review_tasks())
 
@@ -1311,28 +1161,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
 
     def _slack_reachable(self) -> bool:
         return self._health.slack_reachable()
-
-    def _channel_members(self, channel: str) -> list[str]:
-        members: list[str] = []
-        cursor = ""
-        while True:
-            response = self.client.conversations_members(
-                channel=channel, limit=200, cursor=cursor or None
-            )
-            members.extend(response.get("members", []))
-            cursor = (response.get("response_metadata") or {}).get("next_cursor") or ""
-            if not cursor:
-                return members
-
-    def _is_bot_user(self, user_id: str) -> bool:
-        # A failed lookup counts as a bot: read as a person, every failure would raise a
-        # violation notice each cycle with nothing to fix.
-        try:
-            user = self.client.users_info(user=user_id).get("user") or {}
-        except Exception as exc:  # noqa: BLE001
-            log.warning("사용자 조회 실패, 봇으로 본다 : %s : %s", user_id, exc)
-            return True
-        return bool(user.get("is_bot") or user.get("id") == "USLACKBOT")
 
     def catchup_retry_runner(self, worker: Worker) -> PeriodicRunner:
         return self._catchup_wiring.retry_runner(worker)

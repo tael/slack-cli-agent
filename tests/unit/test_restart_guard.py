@@ -145,7 +145,7 @@ class TestRestartGuard:
 def test_restart_guard_env_has_the_service_label() -> None:
     from types import SimpleNamespace
 
-    from slack_cli_agent.core.application import Application
+    from slack_cli_agent.core.wiring.slack_ports import SlackPortsWiring
 
     fake = SimpleNamespace(
         _profile=SimpleNamespace(
@@ -153,7 +153,7 @@ def test_restart_guard_env_has_the_service_label() -> None:
             paths=SimpleNamespace(apply_requests=("/tmp/req", "/tmp/run")),
         )
     )
-    env = Application.restart_guard_env(fake)  # type: ignore[arg-type]
+    env = SlackPortsWiring(fake).restart_guard_env()  # type: ignore[arg-type]
     assert env["RESTART_GUARD_SERVICES"] == "local.deagent.worker,local.deagent.ingress"
 
     @pytest.mark.parametrize(

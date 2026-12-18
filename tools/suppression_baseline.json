@@ -11,10 +11,6 @@
     "total": 5,
     "unreasoned": 0
   },
-  "src/slack_cli_agent/core/application.py::noqa:BLE001": {
-    "total": 1,
-    "unreasoned": 1
-  },
   "src/slack_cli_agent/core/fast_ack.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
@@ -60,6 +56,10 @@
     "unreasoned": 0
   },
   "src/slack_cli_agent/core/wiring/health.py::noqa:BLE001": {
+    "total": 1,
+    "unreasoned": 0
+  },
+  "src/slack_cli_agent/core/wiring/slack_ports.py::noqa:BLE001": {
     "total": 1,
     "unreasoned": 0
   },

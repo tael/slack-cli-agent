@@ -16,6 +16,7 @@ from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.wiring import engine_policy as engine_policy_wiring
 from slack_cli_agent.core.wiring import health as health_wiring
 from slack_cli_agent.core.wiring import review as review_wiring
+from slack_cli_agent.core.wiring import slack_ports as slack_ports_wiring
 from slack_cli_agent.core.wiring import watch as watch_wiring
 from slack_cli_agent.engine.invokers import DirectInvoker
 
@@ -65,9 +66,9 @@ def app(tmp_path: Path) -> Application:
 @pytest.mark.parametrize(
     ("getter", "module", "class_name"),
     [
-        ("queue", application_module, "SqliteJobQueue"),
-        ("audit", application_module, "AuditLog"),
-        ("publisher", application_module, "MessagePublisher"),
+        ("queue", slack_ports_wiring, "SqliteJobQueue"),
+        ("audit", slack_ports_wiring, "AuditLog"),
+        ("publisher", slack_ports_wiring, "MessagePublisher"),
         ("watch_jobs", watch_wiring, "WatchJobQueue"),
         ("admin_claims", application_module, "AdminClaims"),
         ("connection_epochs", health_wiring, "SqliteConnectionEpochs"),
