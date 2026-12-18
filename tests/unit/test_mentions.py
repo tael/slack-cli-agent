@@ -192,6 +192,11 @@ class TestExtraMessageAlsoSameFormatAsTranscript:
             ) -> list[Mapping[str, Any]] | None:
                 return []
 
+            def read_full_thread(
+                self, channel: str, thread_ts: str, page_size: int
+            ) -> list[Mapping[str, Any]] | None:
+                return self.read_thread(channel, thread_ts, page_size)
+
         checker = LateAddendumChecker(
             stub_record(), NoticeCatalog(), name_tag({"U1": "김철수", "U2": "임꺽정"}),
             RuntimeSettings(), identity=fake_identity(), bot_display_name="테스트봇",
@@ -255,6 +260,11 @@ class TestSecondReviewFindings:
                 self, channel: str, oldest: float, limit: int
             ) -> list[Mapping[str, Any]] | None:
                 return []
+
+            def read_full_thread(
+                self, channel: str, thread_ts: str, page_size: int
+            ) -> list[Mapping[str, Any]] | None:
+                return self.read_thread(channel, thread_ts, page_size)
 
         checker = LateAddendumChecker(
             stub_record(), NoticeCatalog(), name_tag({"U2": "임꺽정"}),

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import cast
 
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.timezones import KST
+from slack_cli_agent.reliability.watchjobs import WatchJobPort
+from slack_cli_agent.reliability.watchresult import WatchResultReader
 
 NOW = datetime(2026, 11, 29, 16, 51, tzinfo=KST).timestamp()
 
@@ -21,8 +24,8 @@ class _Results:
 def _pipeline(*, eta: float | None = 600, launched: bool = False, queue: object | None = object()):
     p = RequestPipeline.__new__(RequestPipeline)
     p._watch_eta_sec = eta
-    p._watch_queue = queue
-    p._watch_results = _Results(launched)
+    p._watch_queue = cast(WatchJobPort | None, queue)
+    p._watch_results = cast(WatchResultReader, _Results(launched))
     p._now = lambda: NOW
     return p
 

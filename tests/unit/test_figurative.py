@@ -312,7 +312,8 @@ class TestStopHookCalculation:
         assert job is not None
         record = job.finish(5)
         assert record is not None and record["key"] == body_key(WORK_BODY)
-        assert read_precomputed(str(tmp_path / "f.json"))["verdict"]["changed"] is False
+        precomputed = read_precomputed(str(tmp_path / "f.json"))
+        assert precomputed is not None and precomputed["verdict"]["changed"] is False
         assert not (tmp_path / "f.json").exists() and not (tmp_path / "f.json.d").exists()
 
     def test_rewrite_passes_only_new_lines_to_corrector_and_reuses_earlier_draft_corrections(self, tmp_path) -> None:
@@ -323,24 +324,29 @@ class TestStopHookCalculation:
         final = first + "\n셋째 줄은 재작성에서 새로 생긴 문장입니다"
         spawn2, seen2 = self._inline(FakeCorrector({"changed": False}))
         job = Precompute.start(final, self._env(tmp_path), spawn=spawn2)
+        assert job is not None
         record = job.finish(5)
         assert seen2 == ["셋째 줄은 재작성에서 새로 생긴 문장입니다"]
-        assert record["verdict"]["fixes"] == [{"before": "맞닿은", "after": "연결된"}]
+        assert record is not None and record["verdict"]["fixes"] == [{"before": "맞닿은", "after": "연결된"}]
 
     def test_does_not_call_model_if_no_new_lines(self, tmp_path) -> None:
         spawn, _ = self._inline(FakeCorrector({"changed": False}))
         Precompute.start(WORK_BODY, self._env(tmp_path), spawn=spawn)
         spawn2, seen2 = self._inline(FakeCorrector({"changed": False}))
         job = Precompute.start(WORK_BODY + " ", self._env(tmp_path), spawn=spawn2)
+        assert job is not None
         assert seen2 == [] and not job.started
-        assert job.finish(5)["verdict"] == {"changed": False, "fixes": []}
+        record = job.finish(5)
+        assert record is not None and record["verdict"] == {"changed": False, "fixes": []}
 
     def test_drops_correction_of_vanished_phrase(self, tmp_path) -> None:
         spawn, _ = self._inline(FakeCorrector({"changed": True, "fixes": [{"before": "맞닿은", "after": "연결된"}]}))
         Precompute.start(WORK_BODY, self._env(tmp_path), spawn=spawn)
         spawn2, _ = self._inline(FakeCorrector({"changed": False}))
         job = Precompute.start(WORK_BODY.replace("맞닿은", "이어진"), self._env(tmp_path), spawn=spawn2)
-        assert job.finish(5)["verdict"]["fixes"] == []
+        assert job is not None
+        record = job.finish(5)
+        assert record is not None and record["verdict"]["fixes"] == []
 
     def test_a_short_work_answer_and_missing_config_do_not_start(self, tmp_path) -> None:
         spawn, _ = self._inline(FakeCorrector({}))

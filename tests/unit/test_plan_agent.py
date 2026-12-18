@@ -107,7 +107,7 @@ class TestSettlePlan:
 
 class TestAgentPrompt:
     def _prompts(self) -> list[str]:
-        combos = [
+        combos: list[dict[str, Any]] = [
             {"intake": True, "intake_version": 2},
             {"intake": True, "intake_version": 1},
             {"intake": False},

@@ -165,7 +165,7 @@ class TestDecision:
     def test_the_timestamp_is_deterministic_and_unique_per_step(self, audit, jobs, clock, database) -> None:
         make(audit, jobs, clock).plan(turn(), TAG, closing=False).commit(posted=True, watching=False)
         first = queued_contexts(database)[0]
-        second_turn = turn(ts=first.ts, extra=first.extra)
+        second_turn = turn(ts=first.ts, extra=dict(first.extra))
         make(audit, jobs, clock).plan(second_turn, TAG, closing=False).commit(posted=True, watching=False)
         stamps = [c.ts for c in queued_contexts(database)]
         assert len(set(stamps)) == 2 and stamps[0] != "1700000001.000100"
@@ -349,7 +349,8 @@ class TestTimeout:
     def test_a_reservation_is_reused_by_the_answer_without_judging_or_queueing_again(
         self, audit, jobs, clock, database
     ) -> None:
-        auto, posted, t = make(audit, jobs, clock), [], turn(response=self.timed_out())
+        auto, t = make(audit, jobs, clock), turn(response=self.timed_out())
+        posted: list[Any] = []
         assert auto.reserve_timeout_resume(t) is True
         assert auto.on_timeout(t, posted.append).resumed is True
         assert len(queued_contexts(database)) == 1
@@ -484,7 +485,8 @@ class TestTimeout:
         assert posted == ["900초 상한에 걸려 끊김.\n" + PROGRESS_NONE]
 
     def test_the_total_counts_the_time_spent_before_the_first_attempt_ran(self, audit, jobs, clock) -> None:
-        auto, posted = make(audit, jobs, clock), []
+        auto = make(audit, jobs, clock)
+        posted: list[Any] = []
         t = turn(response=fail_response("timeout", FailureDetail(timeout_sec=900)))
         auto.note_first_attempt(t, 1000.0)
         t.response = fail_response("timeout", FailureDetail(timeout_sec=225))

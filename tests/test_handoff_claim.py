@@ -86,13 +86,15 @@ def test_turn_tool_names_until_ts_and_missing(tmp_path):
 
 def _pipeline_stub(tools):
     from types import SimpleNamespace
+    from typing import cast
 
     from slack_cli_agent.core.pipeline import RequestPipeline
+    from slack_cli_agent.engine.base import Engine
 
     rows = []
     pipe = object.__new__(RequestPipeline)
     pipe._audit = SimpleNamespace(record=lambda kind, **kw: rows.append((kind, kw)))
-    pipe._engine = SimpleNamespace(name="claude")
+    pipe._engine = cast(Engine, SimpleNamespace(name="claude"))
     pipe._turn_tools = tools
     pipe._other_bot_names = BOTS
     return pipe, rows

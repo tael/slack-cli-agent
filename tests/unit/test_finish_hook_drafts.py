@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from slack_cli_agent.guard import finish_hook
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_review import Finding, RewriteBudget, StopDecision, carried_over
@@ -43,8 +45,11 @@ def _run_hook(monkeypatch, tmp_path, action, verdict):
             return verdict
 
     real_start = figurative.Precompute.start
-    monkeypatch.setattr(Precompute, "start", classmethod(
-        lambda cls, a, env: real_start(a, env, spawn=lambda job: figurative.run_worker(job, corrector=Fake()))))
+
+    def spawn(job: Path) -> None:
+        figurative.run_worker(job, corrector=Fake())
+
+    monkeypatch.setattr(Precompute, "start", classmethod(lambda cls, a, env: real_start(a, env, spawn=spawn)))
     monkeypatch.setattr(finish_hook, "settle", lambda *a, **k: StopDecision(action=action))
     payload = {"session_id": "s", "transcript_path": "", "last_assistant_message": answer}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))

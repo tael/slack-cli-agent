@@ -14,6 +14,7 @@ from pathlib import Path
 from slack_cli_agent.auth.principal import Principal, TrustLevel
 from slack_cli_agent.config.paths import StatePaths
 from slack_cli_agent.config.profile import Profile
+from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
@@ -47,7 +48,7 @@ def _request(workdir: Path) -> EngineRequest:
 
 def _engine(tmp_path: Path, home: Path) -> ClaudeEngine:
     profile = _profile(tmp_path, home)
-    return ClaudeEngine(profile, profile.primary_engine)
+    return ClaudeEngine(profile, RuntimeSettings())
 
 
 def _engine_memory(home: Path, workdir: Path) -> Path:

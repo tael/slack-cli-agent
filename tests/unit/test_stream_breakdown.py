@@ -280,7 +280,7 @@ def test_measured_report_lines_for_unsplit_scaled_and_unmeasured() -> None:
 def test_trace_tables_are_capped_with_a_remainder_row() -> None:
     from slack_cli_agent.observability.slow_report import SlowReportFormatter
 
-    rows = [(str(i), "x") for i in range(13)]
+    rows: list[tuple[str, ...]] = [(str(i), "x") for i in range(13)]
     capped = SlowReportFormatter._capped(rows, 2)
     assert len(capped) == 11
     assert capped[-1] == ("외 3건", "")
@@ -288,8 +288,11 @@ def test_trace_tables_are_capped_with_a_remainder_row() -> None:
 
 def test_langfuse_reader_exception_does_not_drop_the_report() -> None:
     from types import SimpleNamespace
+    from typing import cast
 
-    from slack_cli_agent.observability.slow_report import SlowRequestReporter
+    from slack_cli_agent.engine.transcript import SessionTranscriptReader
+    from slack_cli_agent.observability.langfuse_trace import LangfuseTraceReader
+    from slack_cli_agent.observability.slow_report import SlowRequestMeta, SlowRequestReporter
 
     class _Boom:
         def read(self, *args):
@@ -301,7 +304,7 @@ def test_langfuse_reader_exception_does_not_drop_the_report() -> None:
 
     reporter = object.__new__(SlowRequestReporter)
     reporter._measured_calculator = StreamBreakdownCalculator()
-    reporter._trace_reader = _Boom()
+    reporter._trace_reader = cast(LangfuseTraceReader, _Boom())
     meta = SimpleNamespace(session_id="abcdefghij", started=1.0, elapsed_wall=5.0)
-    measured, trace = reporter._measured_parts(_Reader(), meta)
+    measured, trace = reporter._measured_parts(cast(SessionTranscriptReader, _Reader()), cast(SlowRequestMeta, meta))
     assert measured is None and trace is None

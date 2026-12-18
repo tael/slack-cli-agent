@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from application_support import transcript_builder
 
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.core.application import Application
@@ -84,4 +85,4 @@ class TestNameVerdictInjection:
         assert app._transcript_builder()._speaker._name_resolver is verdict
         assert app._late_addendum()._called._name is verdict
         assert app._participants()._name_resolver is verdict
-        assert app.pipeline()._transcript._called._name is verdict
+        assert transcript_builder(app)._called._name is verdict

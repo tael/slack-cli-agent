@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_pipeline import build_pipeline, make_ctx, ok_response
@@ -337,7 +337,7 @@ class TestPlanFilePath:
             _transcript_reader_cache={}, _engine_spec_for=lambda engine: None,
             _build_lock=threading.RLock(),
         )
-        fake.transcript_reader = lambda engine="": Application.transcript_reader(fake, engine)
+        fake.transcript_reader = lambda engine="": Application.transcript_reader(cast(Application, fake), engine)
         return Application, fake
 
     def test_execution_cwd_differs_from_work_root_means_cwd_relative_path(self, tmp_path: Path) -> None:

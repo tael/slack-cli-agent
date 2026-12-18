@@ -31,6 +31,11 @@ class FakeThreads:
             raise RuntimeError("조회 실패")
         return list(self._by_key.get((channel, thread_ts), []))
 
+    def read_full_thread(
+        self, channel: str, thread_ts: str, page_size: int
+    ) -> list[Mapping[str, Any]] | None:
+        raise NotImplementedError("이 시험에서는 안 쓴다")
+
 
 def make_collector(
     day_map: Mapping[str, str],

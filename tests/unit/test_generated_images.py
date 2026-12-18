@@ -145,7 +145,8 @@ class TestSharedWait:
 
     def test_late_visible_share_waits_then_returns_ts(self, tmp_path: Path) -> None:
         f = _image(tmp_path, "th-1", "exec-1.png", 200.0)
-        client, sleeps = FakeClient(shared_after=3), []
+        client = FakeClient(shared_after=3)
+        sleeps: list[float] = []
         res = _poster(tmp_path, client, FakeAudit(), sleeps).upload("C1", "1.0", [f])
         assert res == ImageUpload(ok=True, ts="1700000002.000200")
         assert client.info_calls == 3 and len(sleeps) == 2

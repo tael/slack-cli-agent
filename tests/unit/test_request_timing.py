@@ -145,7 +145,7 @@ class Test_ClaudeTranscriptReading:
     def test_reads_all_lines_needed_for_timing(self, tmp_path: Path) -> None:
         workdir = tmp_path / "work"
         t0 = 1_800_000_000.0
-        lines = [
+        lines: list[dict[str, Any]] = [
             {"type": "assistant", "timestamp": _iso(t0 - 500), "message": {"content": [{"type": "text"}]}},
             {"type": "queue-operation", "operation": "enqueue", "timestamp": _iso(t0)},
             {"type": "api-request", "timestamp": _iso(t0 + 1)},

@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_worker import FakeHandler, ctx, make_worker
@@ -238,7 +238,7 @@ class TestIngressNotifiesAfterStoring:
             _job_max_attempts=0, _warn_if_slow=lambda *a: None, _sleep=lambda s: None,
             _enqueue_retry_wait_sec=0.0, _on_stored=notify,
         )
-        service._wake_worker = lambda stored: IngressService._wake_worker(service, stored)
+        service._wake_worker = lambda stored: IngressService._wake_worker(cast(IngressService, service), stored)
         return service
 
     def test_a_stored_job_notifies_once(self) -> None:

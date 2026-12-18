@@ -221,7 +221,7 @@ class TestPlanPrestart:
     def test_the_file_says_running_from_the_start(self, tmp_path: Path) -> None:
         with self._make(tmp_path, FakeRunner(hold=True)) as prestart:
             assert json.loads(prestart.path.read_text())["status"] == hook.RUNNING
-            assert hook.read({hook.ENV: str(prestart.path), "TURN_ID": TURN})["status"] == hook.RUNNING
+            assert (hook.read({hook.ENV: str(prestart.path), "TURN_ID": TURN}) or {})["status"] == hook.RUNNING
 
     def test_leaving_kills_a_running_call_and_removes_the_files(self, tmp_path: Path) -> None:
         runner = FakeRunner(hold=True)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
+from typing import Any
 
 from slack_cli_agent.observability.langfuse_stage_spans import (
     TURN_SPAN_NAME,
@@ -166,10 +167,14 @@ def test_publish_does_not_block_while_otlp_is_stalled(tmp_path: Path) -> None:
     import time
 
     release = threading.Event()
+
+    def stalled_post(*args: Any) -> None:
+        release.wait(10)
+
     publisher = StageSpanPublisher(
         enabled=True,
         env_file=str(_env_file(tmp_path)),
-        http_post=lambda *args: release.wait(10),
+        http_post=stalled_post,
     )
     begin = time.monotonic()
     try:

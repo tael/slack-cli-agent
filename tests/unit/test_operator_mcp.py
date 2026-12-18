@@ -170,7 +170,7 @@ class Test_assembly:
         import argparse
         import io
 
-        from slack_cli_agent import cli
+        from slack_cli_agent import cli_base
 
         write_operator_config(isolate_home, {"google-workspace": {"command": "uvx"}})
         profile_dir = tmp_path / "profiles"
@@ -181,7 +181,7 @@ class Test_assembly:
         }), encoding="utf-8")
         seen = {}
 
-        class Probe(cli.ProfileAwareCommand):
+        class Probe(cli_base.ProfileAwareCommand):
             name = "probe"
 
             def add_command_arguments(self, parser) -> None:

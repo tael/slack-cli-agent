@@ -4,20 +4,22 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Any, cast
 
 from slack_cli_agent.core.markers import ELAPSED_MODEL_LINE
 from slack_cli_agent.engine.transcript import ClaudeTranscriptReader, claude_project_slug
+from slack_cli_agent.engine.usage import Usage
 from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.slack.publisher import MessagePublisher
 
-USAGE = SimpleNamespace(input_tokens=14, output_tokens=5000,
-                        cache_creation_tokens=18000, cache_read_tokens=490000)
+# apply_stats_footer never reads self
+NO_PUBLISHER = cast(MessagePublisher, None)
+USAGE = Usage(input_tokens=14, output_tokens=5000, cache_creation_tokens=18000, cache_read_tokens=490000)
 
 
-def _footer(**kw) -> str:
+def _footer(**kw: Any) -> str:
     return MessagePublisher.apply_stats_footer(
-        None, "본문", "claude-opus-5", True, elapsed=89, effort="medium", usage=USAGE, **kw)
+        NO_PUBLISHER, "본문", "claude-opus-5", True, elapsed=89, effort="medium", usage=USAGE, **kw)
 
 
 def test_label_is_main_model() -> None:
@@ -39,7 +41,7 @@ def test_empty_list_says_none_and_none_omits_line() -> None:
 def test_echoed_footer_lines_are_stripped_before_append() -> None:
     echoed = _footer(subagents=["lookup"])
     again = MessagePublisher.apply_stats_footer(
-        None, echoed, "m2", True, elapsed=1, effort=None, usage=USAGE, subagents=["coder"])
+        NO_PUBLISHER, echoed, "m2", True, elapsed=1, effort=None, usage=USAGE, subagents=["coder"])
     assert again.count("주 실행모델") == 1
     assert again.count("사용한 서브에이전트") == 1
     assert again.count("> 토큰 :") == 1
@@ -89,7 +91,7 @@ def test_tool_lines_count_sorted_and_none_omits() -> None:
 def test_echoed_tool_lines_are_stripped() -> None:
     echoed = _footer(tools_used=["Bash"], tools_blocked=[])
     again = MessagePublisher.apply_stats_footer(
-        None, echoed, "m2", True, elapsed=1, effort=None, usage=USAGE)
+        NO_PUBLISHER, echoed, "m2", True, elapsed=1, effort=None, usage=USAGE)
     assert "사용한 도구" not in again and "블로킹된 도구" not in again
 
 
@@ -98,7 +100,7 @@ def test_failed_tools_line_only_when_nonempty_and_stripped() -> None:
     assert out.splitlines()[-1] == "> 실패한 도구 : Bash 2, Agent(web-fetch) 1"
     assert "실패한 도구" not in _footer(tools_used=["Bash"], tools_blocked=[], tools_failed=[])
     again = MessagePublisher.apply_stats_footer(
-        None, out, "m2", True, elapsed=1, effort=None, usage=USAGE)
+        NO_PUBLISHER, out, "m2", True, elapsed=1, effort=None, usage=USAGE)
     assert "실패한 도구" not in again
 
 

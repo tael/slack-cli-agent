@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 from test_pipeline import FakePublisher, build_pipeline, make_ctx, ok_response
@@ -17,14 +18,14 @@ ELAPSED = "> 걸린 시간 : "
 
 class ElapsedPublisher(FakePublisher):
     def apply_elapsed_footer(self, body: str, rich: bool, *, elapsed: float | None) -> str:
-        return MessagePublisher.apply_elapsed_footer(self, body, rich, elapsed=elapsed)
+        return MessagePublisher.apply_elapsed_footer(cast(MessagePublisher, self), body, rich, elapsed=elapsed)
 
     def apply_elapsed_model_line(self, body: str, model: str, rich: bool) -> str:
-        return MessagePublisher.apply_elapsed_model_line(self, body, model, rich)
+        return MessagePublisher.apply_elapsed_model_line(cast(MessagePublisher, self), body, model, rich)
 
     def apply_stats_footer(self, body, model, rich, *, elapsed, effort, usage) -> str:
         return MessagePublisher.apply_stats_footer(
-            self, body, model, rich, elapsed=elapsed, effort=effort, usage=usage)
+            cast(MessagePublisher, self), body, model, rich, elapsed=elapsed, effort=effort, usage=usage)
 
 
 def _run(tmp_path: Path, *, user: str, option: bool, channel: ChannelConfig) -> str:

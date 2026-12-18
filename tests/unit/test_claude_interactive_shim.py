@@ -164,7 +164,7 @@ class TestCompletionWithoutTeammates:
         assert done is not None
         assert done.stop_hook_active is True
         assert done.stop_count == 2
-        assert done.last_assistant_message.startswith("teammate 를 띄울 도구가")
+        assert (done.last_assistant_message or "").startswith("teammate 를 띄울 도구가")
 
     def test_plain_stop_completes_after_grace(self, tmp_path: Path) -> None:
         events = [e for e in load_events(turn_dir_from("D-resume", tmp_path)) if e.name != "SessionEnd"]

@@ -60,9 +60,9 @@ def compare(measured: Mapping[str, int], baseline: Mapping[str, int], limit: int
         elif score > allowed:
             problems.append(f"{key}: 복잡도가 기준선 {allowed} 에서 {score} 로 늘었다")
     for key, allowed in baseline.items():
-        score = measured.get(key)
-        if score is None or score < allowed:
-            now = score if score is not None else f"{limit} 이하"
+        current = measured.get(key)
+        if current is None or current < allowed:
+            now = current if current is not None else f"{limit} 이하"
             problems.append(f"{key}: 기준선 {allowed} 이 실제 {now} 보다 높다. --update 로 낮춘다")
     return problems
 

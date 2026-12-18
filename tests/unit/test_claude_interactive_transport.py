@@ -176,14 +176,17 @@ def test_normal_turn(harness: Harness) -> None:
 
 
 def test_team_turn_waits_for_teammates(harness: Harness) -> None:
+    def both_done(turn_dir: Path) -> None:
+        hook(turn_dir, "TeammateIdle", 5, teammate_name="beta")
+        hook(turn_dir, "Stop", 5, last_assistant_message="DONE ALPHA BETA")
+
     def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
         marks = {
             1: lambda: hook(turn_dir, "UserPromptSubmit", 1),
             3: lambda: hook(turn_dir, "Stop", 3, last_assistant_message="[[침묵]]", background_tasks=[
                 {"id": "a", "type": "teammate"}, {"id": "b", "type": "teammate"}]),
             4: lambda: hook(turn_dir, "TeammateIdle", 4, teammate_name="alpha"),
-            5: lambda: (hook(turn_dir, "TeammateIdle", 5, teammate_name="beta"),
-                        hook(turn_dir, "Stop", 5, last_assistant_message="DONE ALPHA BETA")),
+            5: lambda: both_done(turn_dir),
         }
         for at, action in marks.items():
             if now >= at and not (turn_dir / f"mark{at}").exists():
@@ -371,7 +374,7 @@ def test_timeout_carries_incomplete_block_and_teammates(harness: Harness) -> Non
     assert block["execution_path"] == "interactive"
     assert block["completion_reason"] == "timeout" and block["incomplete"] is True
     assert block["teammate_count"] == 1
-    assert raised.value.stderr == "interactive_timeout\n"
+    assert str(raised.value.stderr) == "interactive_timeout\n"
     assert harness.backends[0].terminated
 
 

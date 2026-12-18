@@ -30,8 +30,10 @@ def make_pub(request: pytest.FixtureRequest):
     test parameters don't shadow the imported fixture functions (ruff F811)."""
 
     def _make(client: FakeWebClient, audit: list):
-        parts = [request.getfixturevalue(n) for n in ("settings", "markdown", "splitter", "verifier", "block_builder")]
-        return make_publisher(client, *parts, audit=audit)
+        runtime, converter, content_splitter, split_verifier, blocks = (
+            request.getfixturevalue(n) for n in ("settings", "markdown", "splitter", "verifier", "block_builder")
+        )
+        return make_publisher(client, runtime, converter, content_splitter, split_verifier, blocks, audit=audit)
 
     return _make
 

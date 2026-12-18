@@ -12,6 +12,7 @@ TOOL = Path(__file__).resolve().parents[2] / "tools" / "notify-owner.py"
 @pytest.fixture
 def tool(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("notify_owner_tool", TOOL)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     monkeypatch.setattr(mod, "default_profile_write_dir", lambda: tmp_path)

@@ -30,5 +30,6 @@ def test_post_in_thread_with_text_fallback():
     client = FakeClient()
     ts = post_link_button(client, "C1", "9.9", "https://a.example/x", "열기")
     assert ts == "1.2"
+    assert client.kwargs is not None
     assert client.kwargs["thread_ts"] == "9.9"
     assert client.kwargs["text"] == "열기 : https://a.example/x"

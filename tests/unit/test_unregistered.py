@@ -58,6 +58,11 @@ def make_access(
     def reply(channel: str, thread_ts: str, body: str) -> None:
         replies.append((channel, thread_ts, body))
 
+    def notify(text: str) -> bool:
+        assert dms is not None
+        dms.append(text)
+        return True
+
     return RequestAccess(
         policy=AccessPolicy(profile, channels),
         channels=channels,
@@ -68,7 +73,7 @@ def make_access(
         bot_name="테스트봇",
         self_user_id=lambda: BOT,
         notice_log=UnregisteredNoticeLog(tmp_path / "unreg.json", clock=clock or Clock()),
-        notify_owner=(lambda text: dms.append(text) or True) if dms is not None else None,
+        notify_owner=notify if dms is not None else None,
         permalink=permalink,
         audit=(lambda kind, **f: audits.append({"kind": str(kind), **f})) if audits is not None else None,
     )
@@ -257,9 +262,11 @@ class TestOwnerDirectMessagePermalink:
     def test_does_not_ask_for_link_without_thread(self, tmp_path: Path) -> None:
         dms: list[str] = []
         asked: list[tuple[str, str]] = []
-        access = make_access(
-            tmp_path, [], dms=dms, permalink=lambda c, t: asked.append((c, t)) or "L"
-        )
+        def permalink(channel: str, thread_ts: str) -> str:
+            asked.append((channel, thread_ts))
+            return "L"
+
+        access = make_access(tmp_path, [], dms=dms, permalink=permalink)
         access.call_owner("CNEW", "U_X", "", "invite")
         assert asked == [] and "스레드 :" not in dms[0]
 

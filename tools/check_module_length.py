@@ -47,9 +47,9 @@ def compare(measured: Mapping[str, int], baseline: Mapping[str, int], limit: int
         elif lines > allowed:
             problems.append(f"{key}: 기준선 {allowed} 줄에서 {lines} 줄로 늘었다. 늘린 만큼 다른 모듈로 옮긴다")
     for key, allowed in baseline.items():
-        lines = measured.get(key)
-        if lines is None or lines < allowed:
-            now = lines if lines is not None else f"{limit} 이하"
+        current = measured.get(key)
+        if current is None or current < allowed:
+            now = current if current is not None else f"{limit} 이하"
             problems.append(f"{key}: 기준선 {allowed} 줄이 실제 {now} 보다 높다. --update 로 낮춘다")
     return problems
 

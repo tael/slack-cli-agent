@@ -223,7 +223,7 @@ class TestAdvisorSection:
 
     @pytest.mark.parametrize("aside", ["postmortem", "debug_trace", "format_review"])
     def test_not_loaded_in_aside(self, tmp_path: Path, aside: str) -> None:
-        ctx = _ctx(tmp_path, advisor_enabled=True, **{aside: True})
+        ctx = _ctx(tmp_path, TrustLevel.OWNER, advisor_enabled=True, **{aside: True})
         assert AdvisorSection().applies_to(ctx) is False
 
 
@@ -238,7 +238,7 @@ class TestAirflowSection:
 
     @pytest.mark.parametrize("aside", ["postmortem", "debug_trace", "format_review"])
     def test_not_loaded_in_aside(self, tmp_path: Path, aside: str) -> None:
-        ctx = _ctx(tmp_path, airflow_admin=True, **{aside: True})
+        ctx = _ctx(tmp_path, TrustLevel.OWNER, airflow_admin=True, **{aside: True})
         assert AirflowSection().applies_to(ctx) is False
 
 

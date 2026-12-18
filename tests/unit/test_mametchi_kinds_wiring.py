@@ -136,7 +136,7 @@ def test_no_peer_mark_when_the_bot_asked_last(tmp_path: Path) -> None:
         {"ts": "1.1", "bot_id": "B_BOT", "text": "어느 쪽으로 할까요?"},
     ]
     listener = _listener_with_marks(tmp_path, thread, marks, is_bot=_is_bot({"U0OTHERBOT"}))
-    listener._thread_state = lambda _c, _t: (True, True, True, False)  # type: ignore[method-assign]
+    listener._thread_state = lambda channel, thread_ts: (True, True, True, False)  # type: ignore[method-assign]
     event = {"channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0", "text": "ㅇㅇ"}
     assert listener.from_message(event) is not None
     assert marks == []

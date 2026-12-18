@@ -35,7 +35,7 @@ def _assistant(message_id: str, *uses: tuple[str, str, dict[str, Any]]) -> dict[
 
 
 def _result(tool_use_id: str, text: str = "ok", is_error: bool = False) -> dict[str, Any]:
-    block = {"type": "tool_result", "tool_use_id": tool_use_id, "content": text}
+    block: dict[str, Any] = {"type": "tool_result", "tool_use_id": tool_use_id, "content": text}
     if is_error:
         block["is_error"] = True
     return {"type": "user", "message": {"content": [block]}}

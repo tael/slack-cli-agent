@@ -28,5 +28,5 @@ def test_dm_silence_is_kept():
 
 def test_head_names_self_from_raw_text():
     names = {"USELF": "구치파치"}
-    called = CalledNames(names.get, None).called_in("원래 말투가 사라졌다. <@USELF>\n조사")
+    called = CalledNames(lambda user_id: names.get(user_id, ""), None).called_in("원래 말투가 사라졌다. <@USELF>\n조사")
     assert called == ("구치파치",)

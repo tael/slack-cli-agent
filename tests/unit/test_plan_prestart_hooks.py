@@ -214,7 +214,7 @@ class TestGate:
     def test_a_missing_file_is_the_serial_path(self, transcript: str, result_path: Path) -> None:
         _pending(transcript)
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
-        assert result is not None and not result.deny and result.updated_input["prompt"] == REQUEST
+        assert result is not None and not result.deny and (result.updated_input or {})["prompt"] == REQUEST
 
     def test_a_result_that_never_finishes_is_given_up_on(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -279,7 +279,12 @@ class TestGate:
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         calls: list[str] = []
-        monkeypatch.setattr(ps, "_write_ledger", lambda *a, **k: calls.append("w") or "none")
+
+        def write_ledger(*a: Any, **k: Any) -> str:
+            calls.append("w")
+            return "none"
+
+        monkeypatch.setattr(ps, "_write_ledger", write_ledger)
         monkeypatch.setenv(ps.STEPS_ENV, "1")
         _pending(transcript)
         _result(result_path)

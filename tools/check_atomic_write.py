@@ -109,7 +109,7 @@ def _scope_offences(scope: _Scope) -> list[int]:
 
 
 def offenders(roots: Iterable[Path], base: Path, allowed: frozenset[str] = ALLOWED) -> list[str]:
-    found = []
+    found: list[str] = []
     for root in roots:
         for path in sorted(root.rglob("*.py")):
             if SKIP_DIRS.intersection(path.relative_to(root).parts):

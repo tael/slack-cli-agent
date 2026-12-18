@@ -12,6 +12,7 @@ import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import Any, cast
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -122,7 +123,7 @@ def _names(tree: ast.AST) -> Iterator[str]:
             # A class pattern keeps its keyword names here, not in ast.keyword.
             yield from node.kwd_attrs
         elif TYPE_PARAM_NODES and isinstance(node, TYPE_PARAM_NODES):
-            yield node.name
+            yield cast(Any, node).name
 
 
 def path_names(path: Path) -> Iterator[str]:

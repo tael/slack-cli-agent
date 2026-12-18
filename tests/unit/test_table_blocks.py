@@ -8,6 +8,7 @@ def test_no_table_returns_none():
 def test_table_wrapped_and_br_newline():
     text = "앞 문단\n\n| 이슈 | 원인 |\n|---|---|\n| A | 첫 줄<br>둘째 **굵게** [링크](https://x.io/a) |\n\n뒤 문단"
     blocks = table_blocks.to_blocks(text)
+    assert blocks is not None
     assert [b["type"] for b in blocks] == ["markdown", "table", "markdown"]
     table = blocks[1]
     assert table["column_settings"] == [{"is_wrapped": True}, {"is_wrapped": True}]
@@ -24,7 +25,9 @@ def test_table_inside_fence_untouched():
 
 def test_mention_cell_and_ragged_row():
     text = "| 담당 | 비고 |\n|---|---|\n| <@U0EXAMPLE02> |"
-    rows = table_blocks.to_blocks(text)[0]["rows"]
+    blocks = table_blocks.to_blocks(text)
+    assert blocks is not None
+    rows = blocks[0]["rows"]
     assert rows[1][0]["elements"][0]["elements"][0] == {"type": "user", "user_id": "U0EXAMPLE02"}
     assert len(rows[1]) == 2
 

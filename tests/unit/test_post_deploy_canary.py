@@ -247,7 +247,12 @@ class TestSupervisorCanary:
 
     def test_started_record_is_written_before_the_run(self, env: SupEnv) -> None:
         seen: list[Any] = []
-        env.canary = lambda head: (seen.append(read_canary_record(env.record_path)), CanaryResult("passed"))[1]  # type: ignore[method-assign]
+
+        def canary(head: str) -> CanaryResult:
+            seen.append(read_canary_record(env.record_path))
+            return CanaryResult("passed")
+
+        env.canary = canary  # type: ignore[method-assign]
         env.marker(age=20)
         env.sup().tick()
         assert seen[0] is not None and seen[0].status == "started" and seen[0].head == HEAD

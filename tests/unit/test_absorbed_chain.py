@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from test_worker import FakeHandler, ctx, make_worker
 
@@ -28,7 +29,7 @@ def step_ctx(n: int, absorbed: list[str] | None = None) -> RequestContext:
 class ResumingHandler(FakeHandler):
     """Queues the next resume step while handling, as the auto-resume path does."""
 
-    queue: object = None
+    queue: Any = None
     outcomes: list[HandleOutcome] = field(default_factory=list)
 
     def handle(self, request: RequestContext) -> HandleOutcome:

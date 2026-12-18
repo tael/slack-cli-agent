@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -12,8 +12,8 @@ from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.engine.base import NO_DETAIL, EngineResponse
 from slack_cli_agent.guard.watch import WATCH_STILL_TAG
-from slack_cli_agent.reliability.watchjobs import WatchJobQueue
-from slack_cli_agent.reliability.watchresult import WatchOutcome
+from slack_cli_agent.reliability.watchjobs import WatchJobPort, WatchJobQueue
+from slack_cli_agent.reliability.watchresult import WatchOutcome, WatchResultReader
 from slack_cli_agent.reliability.watchrunner import WatchJobChecker
 from slack_cli_agent.storage.database import Database
 from slack_cli_agent.storage.schema import MIGRATIONS, SCHEMA_VERSION
@@ -69,7 +69,7 @@ def _checker(queue, clock, publisher, *, response=None, outcome=WatchOutcome.UNK
     return WatchJobChecker(
         queue=queue,
         run_check=lambda job, oc: response or _still(),
-        results=_Results(outcome),
+        results=cast(WatchResultReader, _Results(outcome)),
         publisher=publisher,
         channels=_Channels(),
         settings=RuntimeSettings().override({}),
@@ -153,7 +153,7 @@ class TestInterimReport:
             return _still()
 
         c = WatchJobChecker(
-            queue=queue, run_check=run_check, results=_Results(WatchOutcome.RUNNING),
+            queue=queue, run_check=run_check, results=cast(WatchResultReader, _Results(WatchOutcome.RUNNING)),
             publisher=pub, channels=_Channels(), settings=RuntimeSettings().override({}),
             now=lambda: clock.now,
         )
@@ -182,7 +182,7 @@ class TestRegisteredValue:
 
         p = RequestPipeline.__new__(RequestPipeline)
         p._watch_eta_sec = 600
-        p._watch_queue = _Queue()
+        p._watch_queue = cast(WatchJobPort, _Queue())
         p._reactions = None
         p._now = lambda: T0
         from slack_cli_agent.guard.watch import format_watch_time, watch_next_check_at

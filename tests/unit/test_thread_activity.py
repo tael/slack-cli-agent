@@ -4,17 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from identity_support import UserIdIdentity
+
 from slack_cli_agent.slack.thread_activity import SlackThreadActivity
-
-
-class FakeIdentity:
-    """is_self by user id, the only thing SlackThreadActivity asks of it."""
-
-    def __init__(self, user_id: str) -> None:
-        self._user_id = user_id
-
-    def is_self(self, msg: dict[str, Any]) -> bool:
-        return msg.get("user") == self._user_id
 
 
 class FakeTranscript:
@@ -54,7 +46,7 @@ class FakeSettings:
 def _activity(client: FakeClient, transcript: FakeTranscript | None = None) -> SlackThreadActivity:
     return SlackThreadActivity(
         client=client,
-        identity=FakeIdentity("U_BOT"),
+        identity=UserIdIdentity("U_BOT"),
         transcript=transcript or FakeTranscript(),  # type: ignore[arg-type]
         settings=FakeSettings(),  # type: ignore[arg-type]
     )

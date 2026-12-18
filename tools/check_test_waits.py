@@ -137,9 +137,9 @@ def compare(measured: Mapping[str, Mapping[str, int]], baseline: Mapping[str, Ma
             elif count > limit:
                 problems.append(f"[{rule}] {key}: 기준선 {limit} 건에서 {count} 건으로 늘었다. {_ADVICE[rule]}")
         for key, limit in allowed.items():
-            count = now.get(key)
-            if count is None or count < limit:
-                now_count = count or 0
+            current = now.get(key)
+            if current is None or current < limit:
+                now_count = current or 0
                 problems.append(f"[{rule}] {key}: 기준선 {limit} 건이 실제 {now_count} 건보다 높다. --update 로 낮춘다")
     return problems
 

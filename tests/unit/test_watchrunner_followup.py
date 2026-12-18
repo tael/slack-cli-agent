@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 from test_watchrunner import (
@@ -19,7 +20,7 @@ from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.core.context import WATCH_FOLLOWUP_KEY, RequestContext
 from slack_cli_agent.jobs.queue import SqliteJobQueue
 from slack_cli_agent.observability.audit import WATCH_FINISHED_KIND
-from slack_cli_agent.reliability.watchresult import WatchOutcome
+from slack_cli_agent.reliability.watchresult import WatchOutcome, WatchResultReader
 from slack_cli_agent.reliability.watchrunner import (
     REPORT_FORMAT,
     TERMINAL_REPORT_FORMAT,
@@ -51,7 +52,7 @@ def checker(queue, job_queue, result=WatchOutcome.FAILED, body=report_body, audi
     return WatchJobChecker(
         queue=queue,
         run_check=lambda job, outcome: response(ok=True, body=body),
-        results=judge_with_path(result),
+        results=cast(WatchResultReader, judge_with_path(result)),
         publisher=fake_publish(),
         channels=fake_channel_list(),
         settings=config(),
@@ -156,7 +157,7 @@ class TestFailureContinuation:
         queue.enqueue("C1", "111.1", "배포 확인", trust=TrustLevel.OWNER, run_id="r1")
         c = WatchJobChecker(
             queue=queue, run_check=lambda j, o: response(ok=True, body=report_body),
-            results=pinned_judge(WatchOutcome.FAILED), publisher=fake_publish(),
+            results=cast(WatchResultReader, pinned_judge(WatchOutcome.FAILED)), publisher=fake_publish(),
             channels=fake_channel_list(), settings=config(), now=lambda: queue.clock_time["값"],
         )
         running(c, queue)

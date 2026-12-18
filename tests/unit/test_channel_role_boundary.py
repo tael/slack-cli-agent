@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 
 import test_engine as engine_fixtures
 from test_pipeline import build_pipeline, make_ctx, ok_response
@@ -23,6 +24,7 @@ from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.codex import CodexEngine
 from slack_cli_agent.engine.tool_selection import ToolSelection
+from slack_cli_agent.slack.listener import EventListener
 
 OWNER = "U_OWNER"
 OP = "U_OP"
@@ -184,15 +186,14 @@ class TestBotVerdictMadeFromEvent:
         assert parts["runner"].calls[0].tools.names == ("Read",)
 
     def test_listener_carries_bot_id_in_the_request(self) -> None:
-        from slack_cli_agent.slack.listener import EventListener
-
         ctx = EventListener._context_from_event(
-            _Listener(), {"channel": "C1", "user": "UB", "bot_id": "B1", "ts": "1.0", "text": "x"},
+            cast(EventListener, _Listener()),
+            {"channel": "C1", "user": "UB", "bot_id": "B1", "ts": "1.0", "text": "x"},
             unaddressed=False, is_dm=False,
         )
         assert ctx.from_bot is True
         assert EventListener._context_from_event(
-            _Listener(), {"channel": "C1", "user": "U1", "ts": "1.0", "text": "x"},
+            cast(EventListener, _Listener()), {"channel": "C1", "user": "U1", "ts": "1.0", "text": "x"},
             unaddressed=False, is_dm=False,
         ).from_bot is False
 

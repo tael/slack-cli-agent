@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 from test_watchrunner import (
@@ -291,10 +292,12 @@ class Test_assembly:
 
         app.thread_activity = lambda: transcript_stub()  # type: ignore[method-assign,assignment,return-value]
         received_prompt: list[str] = []
-        monkeypatch.setattr(
-            app.tool_policy(), "tool_list_for",
-            lambda principal, prompt="", **kw: received_prompt.append(prompt) or [],
-        )
+
+        def tool_list_for(principal: Any, prompt: str = "", **kw: Any) -> list[str]:
+            received_prompt.append(prompt)
+            return []
+
+        monkeypatch.setattr(app.tool_policy(), "tool_list_for", tool_list_for)
         sent_request: list = []
         monkeypatch.setattr(EngineRunner, "run", lambda self, engine, request: sent_request.append(request))
 
@@ -319,10 +322,12 @@ class Test_assembly:
         app = Application.from_profile(write_profile(tmp_path), client=FakeSlackClient())
         effort_input: list[str] = []
         original = app.access_policy.effort_for
-        monkeypatch.setattr(
-            app.access_policy, "effort_for",
-            lambda principal, prompt: effort_input.append(prompt) or original(principal, prompt),
-        )
+
+        def effort_for(principal: Any, prompt: str) -> Any:
+            effort_input.append(prompt)
+            return original(principal, prompt)
+
+        monkeypatch.setattr(app.access_policy, "effort_for", effort_for)
         sent_request: list = []
         monkeypatch.setattr(EngineRunner, "run", lambda self, engine, request: sent_request.append(request))
 

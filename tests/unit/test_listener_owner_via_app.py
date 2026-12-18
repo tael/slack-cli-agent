@@ -2,23 +2,15 @@
 
 from __future__ import annotations
 
+from identity_support import UserIdIdentity
+
 from slack_cli_agent.slack.listener import EventListener
-
-
-class _Identity:
-    known = True
-
-    def is_self(self, msg):
-        return msg.get("user") == "UBOT"
-
-    def is_mentioned(self, text):
-        return False
 
 
 def _listener(owner):
     obj = EventListener.__new__(EventListener)
     obj._owner_user_id = owner
-    obj._identity = _Identity()
+    obj._identity = UserIdIdentity("UBOT")
     return obj
 
 

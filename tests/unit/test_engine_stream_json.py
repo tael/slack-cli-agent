@@ -173,7 +173,9 @@ def test_a_start_that_fails_after_the_spawn_leaves_no_process_behind(tmp_path, m
 
 
 def test_a_deadline_that_was_abandoned_sends_no_signal(monkeypatch) -> None:
-    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True, text=True,
+    )
     sent: list[int] = []
     monkeypatch.setattr(stream_json, "_signal_group", lambda _proc, sig: sent.append(sig))
     try:

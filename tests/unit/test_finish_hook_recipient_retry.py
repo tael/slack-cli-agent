@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from typing import Any
+
 from slack_cli_agent.core.markers import missing_recipient_prompt
 from slack_cli_agent.guard.finish_hook import _is_recipient_retry_turn
 
 
 def _user(text: str, meta: bool = False) -> dict:
-    row = {"type": "user", "message": {"role": "user", "content": text}}
+    row: dict[str, Any] = {"type": "user", "message": {"role": "user", "content": text}}
     if meta:
         row["isMeta"] = True
     return row

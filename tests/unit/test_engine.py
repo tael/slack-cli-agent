@@ -3476,7 +3476,7 @@ class TestPerModelUsageTablePreserved:
     def test_if_cost_absent_it_is_none_not_0(self, tmp_path: Path) -> None:
         engine = ClaudeEngine(claude_profile(tmp_path), SETTINGS)
         payload = self._payload(modelUsage={"m": {"outputTokens": "x", "costUSD": "?"}})
-        row = engine.parse(json.dumps(payload), "", 0).model_usage["m"]
+        row = (engine.parse(json.dumps(payload), "", 0).model_usage or {})["m"]
         assert row.output_tokens == 0
         assert row.cost_usd is None
 
@@ -3493,6 +3493,6 @@ class TestPerModelUsageTablePreserved:
                    "modelUsage": {"m": {"outputTokens": 7, "costUSD": 0.01}}}
         resp = engine.parse(json.dumps(payload), "", 1)
         assert resp.ok is False
-        assert resp.model_usage["m"].output_tokens == 7
+        assert resp.model_usage is not None and resp.model_usage["m"].output_tokens == 7
         empty = engine.parse(json.dumps(self._payload(result="", modelUsage={"m": {}})), "", 0)
-        assert empty.ok is False and "m" in empty.model_usage
+        assert empty.ok is False and empty.model_usage is not None and "m" in empty.model_usage

@@ -149,7 +149,12 @@ def test_does_not_retranscribe_already_transcribed_attachment() -> None:
     calls: list[str] = []
     done = ({"name": "v.m4a", "mimetype": "audio/mp4", "local_path": "/a/v.m4a",
              "transcript": "앞서 들은 말"},)
-    files = transcribe_files(done, lambda p: (calls.append(p), ("x", ""))[1])
+
+    def transcribe(path: str) -> tuple[str, str]:
+        calls.append(path)
+        return ("x", "")
+
+    files = transcribe_files(done, transcribe)
     assert calls == [] and files[0]["transcript"] == "앞서 들은 말"
 
 

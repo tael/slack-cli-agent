@@ -80,7 +80,7 @@ GENERIC_RULES = (
 
 def load_local_rules(path: Path) -> list[Rule]:
     """Rules from the private list. Labels are positions, so a report never carries the value."""
-    rules = []
+    rules: list[Rule] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         entry = line.strip()
         if not entry or entry.startswith("#"):

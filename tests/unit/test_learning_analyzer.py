@@ -11,7 +11,7 @@ from engine_support import named
 from test_engine import pass_policy
 
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.engine.base import Engine, EngineRequest, EngineResponse
+from slack_cli_agent.engine.base import CallOrigin, Engine, EngineRequest, EngineResponse
 from slack_cli_agent.engine.runner import DirectInvoker, EngineInvoker, EngineRunner
 from slack_cli_agent.learning.analyzer import ProposalAnalyzer, ProposalBuilder
 from slack_cli_agent.learning.progress import FailureKind
@@ -299,11 +299,11 @@ class TestLearningAlsoUsesSameCallComponents:
 class TestLearningAnalysisAlsoRecordsPerModelUsage:
     """Nightly learning batch engine calls must also land in the per-model totals."""
 
-    class _caller:
+    class _caller(EngineInvoker):
         def __init__(self, response: EngineResponse) -> None:
             self.response = response
 
-        def invoke(self, request: EngineRequest, origin: Any = None) -> EngineResponse:
+        def invoke(self, request: EngineRequest, origin: CallOrigin = CallOrigin.INTERACTIVE) -> EngineResponse:
             return self.response
 
     def _response(self, model_usage) -> EngineResponse:
@@ -345,4 +345,5 @@ class TestLearningAnalysisAlsoRecordsPerModelUsage:
 
         app = Application(write_profile(tmp_path), FakeSlackClient())
         analyzer = app.learning_batch()._builder._analyzer  # type: ignore[attr-defined]
+        assert isinstance(analyzer, ProposalAnalyzer)
         assert analyzer._audit is not None

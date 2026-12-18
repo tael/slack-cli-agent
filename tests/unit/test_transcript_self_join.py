@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from slack_cli_agent.reliability.channel_join import consume_self_join
@@ -38,7 +40,7 @@ class _Stub:
 
 
 def _read(client, channel):
-    return TranscriptBuilder._read_replies_joining(_Stub(client), channel, "1.0", 10)
+    return TranscriptBuilder._read_replies_joining(cast(TranscriptBuilder, _Stub(client)), channel, "1.0", 10)
 
 
 def test_public_channel_is_joined_then_read(monkeypatch, tmp_path):

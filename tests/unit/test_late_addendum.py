@@ -28,6 +28,9 @@ class FakeHistory:
         self.read_thread_calls.append((channel, thread_ts, limit))
         return self.thread_msgs
 
+    def read_full_thread(self, channel, thread_ts, page_size):
+        return self.read_thread(channel, thread_ts, page_size)
+
 
 def make_checker(history, owner_user_id="", owner_display_name=""):
     return LateAddendumChecker(

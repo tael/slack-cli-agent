@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -342,7 +344,12 @@ class TestBroadRootsNotRead:
 
     def test_dot_after_cd_root_also_not_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
         read_place: list[str] = []
-        monkeypatch.setattr("os.scandir", lambda path: read_place.append(str(path)) or iter(()))
+
+        def scandir(path: Any) -> Iterator[Any]:
+            read_place.append(str(path))
+            return iter(())
+
+        monkeypatch.setattr("os.scandir", scandir)
         assert recursive_hit("cd / && grep -rn x .") is None
         assert "/" not in read_place
 

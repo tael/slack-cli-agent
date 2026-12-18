@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -366,7 +367,7 @@ class TestConcurrentMigration:
             self._conn = conn
             self._stale = True
 
-        def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+        def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
             if self._stale and sql.strip() == "PRAGMA user_version":
                 self._stale = False
                 return self._conn.execute("SELECT 0")

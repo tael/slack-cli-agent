@@ -296,7 +296,8 @@ def test_demote_unsupported_guess_makes_lookup_and_neutral_ack():
         {"name": "기간", "value": "오늘", "kind": "guess", "reason": ""}]}
     assert demote_unsupported_guess(plan, "구글 NEON 에 대해 알려줘") == ["대상"]
     assert "먼저 확인" in plan["ack"]
-    plan2 = {"ack": "x", "inputs": [{"name": "대상", "value": "Postgres", "kind": "guess", "reason": ""}]}
+    plan2: dict[str, Any] = {
+        "ack": "x", "inputs": [{"name": "대상", "value": "Postgres", "kind": "guess", "reason": ""}]}
     assert demote_unsupported_guess(plan2, "구글 NEON 알려줘") == ["대상"]
     # The ack never stated the guessed name, so it already matches the request.
     assert plan2["inputs"][0]["kind"] == "lookup" and plan2["ack"] == "x"

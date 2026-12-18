@@ -110,7 +110,7 @@ def test_drive_answers_add_dir_five_times_with_measured_timing():
 
 
 def test_drive_trust_then_chrome_in_order():
-    script = [TRUST_SCREEN, ScriptedChunk(CHROME_SCREEN, after_writes=2)]
+    script: list[ScriptedChunk | str] = [TRUST_SCREEN, ScriptedChunk(CHROME_SCREEN, after_writes=2)]
     clock = FakeClock()
     backend = FakePtyBackend(script, clock=clock)
     result = drive_startup(backend, clock, 1000.0, lambda: backend.written == [KEY_DOWN, KEY_ENTER, KEY_ESC])
@@ -119,7 +119,9 @@ def test_drive_trust_then_chrome_in_order():
 
 
 def test_drive_trust_answered_once_even_if_screen_redraws():
-    script = [TRUST_SCREEN, ScriptedChunk(TRUST_SCREEN, after_writes=2), ScriptedChunk("x", after_writes=2)]
+    script: list[ScriptedChunk | str] = [
+        TRUST_SCREEN, ScriptedChunk(TRUST_SCREEN, after_writes=2), ScriptedChunk("x", after_writes=2),
+    ]
     clock = FakeClock()
     backend = FakePtyBackend(script, clock=clock)
     result = drive_startup(backend, clock, 50.0, lambda: False)

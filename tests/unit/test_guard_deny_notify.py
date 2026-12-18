@@ -231,9 +231,13 @@ def test_empty_admin_channel_goes_to_owner_dm() -> None:
 def test_blocked_selfheal_excludes_guard_tag_items(tmp_path: Path) -> None:
     posts: list[str] = []
     heals: list[str] = []
+    def post(ch: str, th: str, text: str, rich: bool) -> str:
+        posts.append(text)
+        return "1.0"
+
     svc = BlockedToolSelfHeal(
         troubleshoot_channel="C-T",
-        post=lambda ch, th, text, rich: posts.append(text) or "1.0",
+        post=post,
         permalink=lambda ch, ts: "",
         channel_name=lambda ch: "원채널",
         heal=lambda prompt: heals.append(prompt),  # type: ignore[arg-type, return-value]
