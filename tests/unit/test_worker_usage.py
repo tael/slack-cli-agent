@@ -123,3 +123,19 @@ class TestReport:
         reader = LangfuseTraceReader(enabled=True, command=("false", "-q"))
         lookup = reader.lookup("s", 0.0, 1.0)
         assert lookup.trace is None and "종료 코드" in lookup.unavailable
+
+
+class TestRunsOfReader:
+    class _Reader:
+        def __init__(self, path: Path) -> None:
+            self._path = path
+
+        def transcript_path(self, session_id: str) -> Path:
+            return self._path
+
+    def test_unknown_start_reads_nothing(self, tmp_path):
+        from slack_cli_agent.observability.worker_usage import read_worker_runs_of
+
+        reader = self._Reader(_session(tmp_path))
+        assert read_worker_runs_of(reader, "s", None, 200.0, None) == ()
+        assert len(read_worker_runs_of(reader, "s", SINCE, 200.0, None)) == 2

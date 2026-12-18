@@ -133,14 +133,16 @@ def read_worker_runs(
 def read_worker_runs_of(
     reader: object, session_id: str, started: float | None, elapsed_sec: float, cap_of: ToolCapLookup | None,
 ) -> tuple[WorkerRun, ...]:
-    """Workers of one request through a transcript reader; empty when the format has no such file."""
+    """Workers of one request through a transcript reader; empty when the request start is unknown
+    (the whole session would not be this request) or the format has no such file."""
+    if started is None:
+        return ()
     path_of = getattr(reader, "transcript_path", None) or getattr(reader, "find_transcript_path", None)
     path = path_of(session_id) if callable(path_of) else None
     if path is None or not Path(path).exists():
         return ()
-    until = (started + elapsed_sec) if started is not None else None
     try:
-        return read_worker_runs(Path(path), started, until, cap_of)
+        return read_worker_runs(Path(path), started, started + elapsed_sec, cap_of)
     except (OSError, ValueError, ConfigError) as exc:
         log.warning("작업자 사용량을 읽지 못했다 %s : %s", session_id[:8], type(exc).__name__)
         return ()
