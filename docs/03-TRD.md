@@ -1210,6 +1210,9 @@ mtime 이 바뀌지 않은 것을 본다.
 `RuntimeSettings` 에 모은다. 값을 정한 근거는 코드 주석으로 옮기지 않고 아래
 표에 둔다. 코드에는 이 문서 이름만 괄호로 적는다.
 
+설정 항목의 전체 목록과 기본값은 `src/slack_cli_agent/config/settings.py` 의 `RuntimeSettings` 가
+정본이다. 아래 코드와 표는 설계 시점에 옮긴 일부이며 현재 항목 수와 같지 않다.
+
 ```python
 @dataclass(frozen=True)
 class RuntimeSettings:

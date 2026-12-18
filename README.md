@@ -88,20 +88,30 @@
 | `preflight` | 기동 전 점검을 실행한다 |
 | `migrate` | DB 마이그레이션을 실행한다 |
 | `channels` | 등록된 채널 목록을 본다 |
+| `secure-input` | 소유자에게 보안 입력 버튼을 올린다. 입력 값은 키체인 <프로필 이름>/<대상> 에 저장된다 |
+| `secure-reveal` | 소유자에게 키체인 값 보기 버튼을 올린다. 값은 팝업에만 보이고 채팅에 남지 않는다 |
+| `link-button` | 스레드에 링크 열기 버튼을 올린다. 버튼을 누르면 주소가 브라우저로 열린다 |
 | `ingress` | 슬랙 이벤트 접수 프로세스를 띄운다 |
 | `worker` | 작업 큐를 소비하는 워커 프로세스를 띄운다 |
 | `learn` | 하루치 응답 기록을 분석해 학습 제안을 만들고 반영한다 |
 | `rewrite` | 이미 올린 메시지를 교정본 파일 내용으로 바꿔 쓴다 |
 | `web` | 설정과 지표를 보는 웹 콘솔을 띄운다 |
+| `supervise` | 재기동 요청 표식을 집어 봇을 재기동하고 결과를 소유자 DM 으로 알린다 |
+| `canary` | 배포 뒤 시험 요청 하나를 가짜 슬랙에서 운영과 같은 경로로 처리하고 판정을 출력한다 |
+| `sim` | 슬랙 없이 요청 하나를 운영과 같은 경로로 처리하고 답을 출력한다 |
+| `release` | 릴리스 wheel 을 봇별 불변 디렉터리에 설치하고 current 를 바꿔 재기동한다 |
+| `profile` | 프로필의 비밀 아닌 엔진 옵션을 읽고 바꾼다 |
 
 각 명령의 인자는 `slack-cli-agent <명령> --help` 로 본다.
 
 ## 개발
 
-    .venv/bin/pytest tests -q                     # 단위 시험
+    tools/checks.sh                               # 린트·타입·규약·시험 전체. 훅·push 게이트·CI 와 같은 정의
+    tools/checks.sh test tests/unit/<파일>.py     # 시험만, 범위를 바꿔서
     .venv/bin/pytest tests/real_cli -m real_cli   # 실제 CLI 를 부르는 시험. 따로 지정해야 돈다
-    .venv/bin/ruff check src tests
-    .venv/bin/mypy src
+
+검사의 정의는 `tools/checks.sh` 한 곳에 있다. `ruff`·`mypy`·`pytest` 를 직접 부르면
+훅과 CI 가 보는 검사와 어긋날 수 있다.
 
 `tests/conftest.py` 가 실제 홈 경로 접근을 차단하고 자격 환경변수를 비운다.
 시험이 운영 상태 파일을 건드리거나 실행한 셸의 토큰을 읽지 않는다.
