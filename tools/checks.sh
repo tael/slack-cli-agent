@@ -119,10 +119,17 @@ case "$cmd" in
     exit "$workflows_status"
     ;;
   shell)
+    # An exported tree (tools/prepush-tests.sh) has no .git, where git ls-files
+    # prints nothing and shellcheck would pass over an empty list.
     shell_files=()
+    if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      shell_listing=$(git ls-files '*.sh' '.beads/hooks/*')
+    else
+      shell_listing=$(find . \( -name .venv -o -name node_modules \) -prune -o -type f \( -name '*.sh' -o -path './.beads/hooks/*' \) -print | sed 's|^\./||' | sort)
+    fi
     while IFS= read -r shell_file; do
-      shell_files+=("$shell_file")
-    done < <(git ls-files '*.sh' '.beads/hooks/*')
+      [ -n "$shell_file" ] && shell_files+=("$shell_file")
+    done <<<"$shell_listing"
     packaged "$SHELLCHECK_PKG" shellcheck --version ${shell_files[@]+"${shell_files[@]}"}
     ;;
   test)
