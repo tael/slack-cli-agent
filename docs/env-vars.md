@@ -10,6 +10,7 @@
 
 | 이름 | 용도 | 읽는 위치 |
 |---|---|---|
+| `SCA_BLOCKED_LITERALS_FILE` | 커밋 차단할 비공개 문자열 목록 파일 경로. `git config hooks.blockedLiteralsFile` 대신 쓴다 | `tools/check_blocked_literals.py` |
 | `SCA_BLOCK_SELFHEAL` | 차단 호출 자가 해소 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/blocked_selfheal.py` |
 | `SCA_BUILD_COMMIT` | 빌드 커밋 SHA. 빌드 스탬프와 릴리스 스크립트·워크플로가 쓴다 | `.github/workflows/release.yml`, `src/slack_cli_agent/build_stamp.py`, `tools/build_release.sh` |
 | `SCA_CLAUDE_ACCOUNT_PIN` | 계정 순환이 이 호출의 계정을 지정. 동시 턴이 공유하는 CLAUDE_ACCOUNT_FILE 보다 우선한다 | `src/slack_cli_agent/engine/environment.py` |
