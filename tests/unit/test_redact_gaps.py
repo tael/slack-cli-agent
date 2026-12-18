@@ -45,7 +45,13 @@ def test_redact_keeps_names_and_structure() -> None:
 
 def test_placeholder_values_are_not_masked() -> None:
     assert redact("OPENAI_API_KEY=<your key>") == "OPENAI_API_KEY=<your key>"
+    assert redact('{"OPENAI_API_KEY": "<your key>"}') == '{"OPENAI_API_KEY": "<your key>"}'
+    assert redact("{'OPENAI_API_KEY': '$KEY'}") == "{'OPENAI_API_KEY': '$KEY'}"
     assert redact_outbound("export ANTHROPIC_AUTH_TOKEN=$TOKEN") == "export ANTHROPIC_AUTH_TOKEN=$TOKEN"
+
+
+def test_quoted_real_value_is_still_masked() -> None:
+    assert redact('{"OPENAI_API_KEY": "abcdef123456"}') == f'{{"OPENAI_API_KEY": {REDACTED}}}'
 
 
 def test_named_key_is_masked_once_and_counted_once() -> None:
