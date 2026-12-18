@@ -44,7 +44,7 @@ from ..slack.generated_images import (
     ImageUpload,
 )
 from ..slack.late_addendum import late_addendum_prompt
-from .auto_resume import AutoResume, is_synthetic_request
+from .auto_resume import AutoResume, is_synthetic_request, reaction_ts
 from .context import WATCH_FOLLOWUP_KEY, RequestContext
 from .markers import (
     missing_recipient_prompt,
@@ -948,8 +948,9 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
         try:
             self._watch_queue.enqueue(
                 ctx.channel, ctx.thread_ts, description,
-                # A follow-up's ts is no message: no marks, no deletion check.
-                msg_ts="" if is_synthetic_request(ctx) else ctx.ts, trust=principal.trust,
+                # A watch follow-up's ts is no message: no marks, no deletion check.
+                # A resume step marks the origin message, which the worker also marks.
+                msg_ts="" if followup else reaction_ts(ctx), trust=principal.trust,
                 # Kept so the check turn runs as the person who registered it.
                 # The follow-up flag carries the one-per-chain cap forward.
                 extra={
@@ -988,7 +989,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
             return
         for msg_ts in before:
             try:
-                if msg_ts == ctx.ts or self._watch_queue.active_watch(ctx.channel, msg_ts):
+                if msg_ts == reaction_ts(ctx) or self._watch_queue.active_watch(ctx.channel, msg_ts):
                     continue
                 self._reactions.mark_done(ctx.channel, msg_ts)
             except Exception as exc:  # noqa: BLE001 — cosmetic

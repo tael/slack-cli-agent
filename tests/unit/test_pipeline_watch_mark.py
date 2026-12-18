@@ -60,3 +60,25 @@ def test_closing_the_thread_clears_the_watch_mark_on_the_root(tmp_path: Path) ->
     events = _run(FakeWatchQueue(), "종결.\n\n모두 반영됐습니다.", tmp_path)
 
     assert ("clear_watch", "C1", "1700000001.000100") in events
+
+
+def _registered_msg_ts(tmp_path: Path, **ctx_overrides: object) -> str:
+    queue = FakeWatchQueue()
+    pipeline, _deps = build_pipeline(
+        responses=[ok_response(body="네\n\n[[WATCH: 작업 상태]]")], guards=[WatchPromiseGuard()],
+        watch_queue=queue, reactions=MarkReactions(), tmp_path=tmp_path,
+    )
+    pipeline.handle(make_ctx(**ctx_overrides))
+    return queue.enqueued[0]["msg_ts"]
+
+
+def test_a_watch_registered_by_a_resume_step_marks_the_origin_message(tmp_path: Path) -> None:
+    step = {"n": 1, "origin_ts": "1700000000.000010", "origin_start": 1.0}
+
+    msg_ts = _registered_msg_ts(tmp_path, ts="1700000000.000010.r1", extra={"auto_resume": step})
+
+    assert msg_ts == "1700000000.000010"
+
+
+def test_a_watch_registered_by_a_watch_followup_has_no_message_to_mark(tmp_path: Path) -> None:
+    assert _registered_msg_ts(tmp_path, extra={"watch_followup": True}) == ""
