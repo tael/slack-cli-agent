@@ -14,6 +14,7 @@ from ...render.markdown import MarkdownConverter
 from ...render.splitter import ContentSplitter
 from ...render.verifier import SplitVerifier
 from ...slack.attachments import DownloadResult
+from ...slack.call_errors import SLACK_CALL_ERRORS
 from ...slack.channel_names import ChannelNameResolver
 from ...slack.download import HttpDownloader
 from ...slack.history import HistoryReader
@@ -275,7 +276,7 @@ class SlackPortsWiring:
         # violation notice each cycle with nothing to fix.
         try:
             user = app.client.users_info(user=user_id).get("user") or {}
-        except Exception as exc:  # noqa: BLE001 - a failed lookup is read as a bot
+        except SLACK_CALL_ERRORS as exc:
             log.warning("사용자 조회 실패, 봇으로 본다 : %s : %s", user_id, exc)
             return True
         return bool(user.get("is_bot") or user.get("id") == "USLACKBOT")

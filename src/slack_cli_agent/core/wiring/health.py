@@ -12,6 +12,7 @@ from ...reliability.channel_join import join_registered_channels
 from ...reliability.health import HealthMonitor, SelfRestarter, SocketErrorWatch
 from ...reliability.startup import StartupCatchup
 from ...slack.attachments import AttachmentStore
+from ...slack.call_errors import SLACK_CALL_ERRORS
 from ...slack.owner_only_audit import OwnerOnlyChannelAudit
 from ...slack.roster import RosterBuilder
 from ...storage.connection_epochs import SqliteConnectionEpochs
@@ -265,5 +266,5 @@ class HealthWiring:
         try:
             app._client.auth_test()
             return True
-        except Exception:  # noqa: BLE001 — any exception here means unreachable, by design
+        except SLACK_CALL_ERRORS:
             return False
