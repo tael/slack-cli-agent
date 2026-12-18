@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+import threading
+
+import conftest
+
+
+def test_threads_a_test_left_running_are_joined_before_connections_close() -> None:
+    before = set(threading.enumerate())
+    release = threading.Event()
+    finished = threading.Event()
+
+    def work() -> None:
+        release.wait(timeout=5)
+        finished.set()
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    release.set()
+    conftest._join_threads_started_by_test(before)
+    assert not thread.is_alive()
+    assert finished.is_set()
+
+
+def test_threads_that_existed_before_the_test_are_left_alone() -> None:
+    release = threading.Event()
+    thread = threading.Thread(target=lambda: release.wait(timeout=5), daemon=True)
+    thread.start()
+    try:
+        conftest._join_threads_started_by_test(set(threading.enumerate()))
+        assert thread.is_alive()
+    finally:
+        release.set()
+        thread.join(timeout=5)

@@ -5,6 +5,8 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -120,6 +122,23 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     _ALLOWED_PREFIXES.clear()
 
 
+THREAD_DRAIN_SEC = 5.0
+
+
+def _join_threads_started_by_test(before: set[threading.Thread]) -> None:
+    """Waits for threads the test left running, up to a shared bound.
+
+    A worker's job thread outlives run_forever when the requesting turn's grace expires,
+    and its heartbeat thread keeps querying. Closing that thread's connection from the
+    main thread mid-query crashes the interpreter (a segfault that takes the xdist worker
+    down), so the connections are closed only after those threads have finished.
+    """
+    deadline = time.monotonic() + THREAD_DRAIN_SEC
+    for thread in set(threading.enumerate()) - before:
+        if thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+
+
 @pytest.fixture(autouse=True)
 def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Python 3.13 and later warn about a connection collected unclosed.
@@ -138,7 +157,9 @@ def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         return conn
 
     monkeypatch.setattr(sqlite3, "connect", recording_connect)
+    before = set(threading.enumerate())
     yield
+    _join_threads_started_by_test(before)
     for conn in opened:
         with contextlib.suppress(sqlite3.Error):
             conn.close()
