@@ -84,7 +84,7 @@ from ..observability.slow_report import (
     TimeBreakdownCalculator,
     UsageRowBuilder,
 )
-from ..observability.state_snapshot import StateSnapshotBuilder, StateSnapshotWriter
+from ..observability.state_snapshot import StateSnapshotWriter
 from ..observability.stream_breakdown import StreamBreakdownCalculator
 from ..plugin.airflow import AirflowPlugin
 from ..plugin.base import BotPlugin
@@ -101,13 +101,11 @@ from ..prompt.sections import (
     PromptSection,
 )
 from ..reliability.catchup import CatchupService
-from ..reliability.channel_join import join_registered_channels
 from ..reliability.connection import ConnectionCatchupCoordinator
 from ..reliability.health import HealthMonitor, SelfRestarter, SocketErrorWatch
 from ..reliability.outage import NetworkOutageEscalation, OutageTracker
 from ..reliability.pending_report import PendingReportStore
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, ApplyRequest, ApplyRequestWatch
-from ..reliability.startup import StartupCatchup
 from ..reliability.watchjobs import WatchJob, WatchJobQueue
 from ..reliability.watchresult import WatchOutcome, WatchResultReader
 from ..reliability.watchrunner import (
@@ -138,7 +136,6 @@ from ..slack.late_addendum import LateAddendumChecker, ThreadConsumption
 from ..slack.linked_threads import LinkedThreadReader
 from ..slack.names import BotUserResolver, DisplayNameResolver, UserGroupNameResolver, UserNamer
 from ..slack.origin_alive import SlackOriginAliveChecker
-from ..slack.owner_only_audit import OwnerOnlyChannelAudit
 from ..slack.participants import ThreadParticipants
 from ..slack.progress import (
     FallbackProgressSink,
@@ -180,10 +177,11 @@ from .sweeplog import SweepLog
 from .thread_ledger import ThreadLedger
 from .timezones import KST
 from .turn_transcript_queries import TurnTranscriptQueries
-from .usage_check import UsageCheck, run_command
+from .usage_check import run_command
 from .wiring.catchup import CatchupWiring
 from .wiring.dm import DmWiring
 from .wiring.engine_policy import EnginePolicyWiring
+from .wiring.health import SOCKET_LOGGERS, HealthWiring
 from .wiring.ingress import IngressWiring
 from .wiring.learning import LearningWiring
 from .wiring.prompt import PromptWiring
@@ -195,11 +193,6 @@ from .worker import Worker
 log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
-
-# Loggers whose socket-connection warnings the connection watch attaches to.
-SOCKET_LOGGERS: tuple[str, ...] = ("slack_sdk.socket_mode", "slack_bolt")
-# Delays the first usage check so one sample is stored before any judgement.
-USAGE_CHECK_FIRST_DELAY_SEC = 60.0
 
 
 class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications):
@@ -339,6 +332,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         self._shadow = ShadowWiring(self)
         self._engine_policy = EnginePolicyWiring(self)
         self._prompt = PromptWiring(self)
+        self._health = HealthWiring(self)
         self._ingress_wiring = IngressWiring(self)
         self._learning = LearningWiring(self)
         self._dm = DmWiring(self)
@@ -939,36 +933,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         # stopped process from one that's shutting down
         self._shutting_down = True
 
-    def _snapshot_source(self) -> ApplicationSnapshotSource:
-        return ApplicationSnapshotSource(
-            inflight=self.inflight,
-            active=self.active_inflight,
-            queue=self.queue(),
-            # The snapshot is written by the worker, which has no socket. Its
-            # own log watch would count zero forever and that reads as "no
-            # errors". Reconnects come from the ledger ingress writes.
-            socket_watch=None,
-            connection_epochs=self.connection_epochs(),
-            watch_jobs=self.watch_jobs(),
-            is_shutting_down=lambda: self._shutting_down,
-            started_at=self._started_at,
-        )
-
-    def state_snapshot_writer(self) -> StateSnapshotWriter:
-        return StateSnapshotWriter(
-            self._profile.paths.state_snapshot,
-            StateSnapshotBuilder(self._snapshot_source()),
-        )
-
-    def state_snapshot_runner(self) -> PeriodicRunner:
-        # shares the health-check interval; writing more often wouldn't help
-        # since nothing reads the snapshot that fast
-        return PeriodicRunner(
-            self.state_snapshot_writer().write,
-            self._settings.health_interval_sec,
-            name="state_snapshot",
-        )
-
     def _catchup(self) -> CatchupService:
         return self._catchup_wiring.service()
 
@@ -1298,77 +1262,55 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         )
 
     def roster_builder(self) -> RosterBuilder:
-        """Not built in __init__ — that would make assembly itself require a
-        Slack call, tying pre-startup checks to the network. Cached so the
-        periodic refresher and direct calls write through the same instance.
-        """
-        def build() -> RosterBuilder:
-            return RosterBuilder(
-                self._client,
-                self._profile.roster_file,
-                handle_pattern=self._settings.roster_handle_pattern,
-            )
-
-        return self._once("_roster_builder", build)
+        return self._health.roster_builder()
 
     def roster_refresher(self) -> PeriodicRunner:
-        """Doesn't start itself. Ingress and worker processes assemble the
-        same Application, and if both refreshed the roster they'd write the
-        same file concurrently — which process owns it is that process's
-        call, not assembly's. Cached so the instance that gets started is
-        the one that gets stopped, or stop() would leave an earlier thread running.
-        """
-        def build() -> PeriodicRunner:
-            return PeriodicRunner(
-                self.roster_builder().refresh,
-                self._settings.roster_refresh_sec,
-                name="roster",
-            )
-
-        return self._once("_roster_refresher", build)
+        return self._health.roster_refresher()
 
     def owner_only_audit_runner(self) -> PeriodicRunner:
-        """Checks that owner-only declarations still match real members. Ingress only:
-        several workers would send the same warning repeatedly.
-        """
-        audit = OwnerOnlyChannelAudit(
-            channels=sorted(self._settings.owner_only_channels),
-            owner_user_id=self._profile.owner_user_id,
-            # Controllers hold the same top-level rights as the owner, and co-owners
-            # are members of an owner-only channel in their own right, so both are
-            # passed in and not flagged as outsiders.
-            controller_user_ids=(
-                *self._profile.controller_user_ids, *self._profile.co_owner_user_ids,
-            ),
-            list_members=self._channel_members,
-            # Slack's member list gives bots as user IDs too; only users.info's is_bot
-            # tells a person from a bot.
-            is_bot=self._is_bot_user,
-            notify=self._notify_owner if self._profile.owner_user_id else None,
-            user_name=self._names.resolve,
-            channel_name=self._channel_names().resolve,
-        )
-        return PeriodicRunner(
-            audit.check,
-            self._settings.owner_only_audit_interval_sec,
-            name="owner_only_audit",
-        )
+        return self._health.owner_only_audit_runner()
 
     def usage_check_runner(self) -> PeriodicRunner:
-        """Runs the operator-registered usage check command periodically. Ingress only:
-        running it per worker would repeat the same notice.
-        """
-        check = UsageCheck(
-            self._profile.usage_check_command,
-            self._usage_check_run,
-            timeout_sec=self._settings.usage_check_timeout_sec,
-        )
-        return PeriodicRunner(
-            check.check_once,
-            self._settings.usage_check_interval_sec,
-            name="usage_check",
-            initial_delay_sec=USAGE_CHECK_FIRST_DELAY_SEC,
-        )
+        return self._health.usage_check_runner()
+
+    def connection_watch(self) -> SocketErrorWatch:
+        return self._health.connection_watch()
+
+    def health_monitor(self, restart: Callable[[str], None]) -> HealthMonitor:
+        return self._health.health_monitor(restart)
+
+    def health_runner(self, restart: Callable[[str], None]) -> PeriodicRunner:
+        return self._health.health_runner(restart)
+
+    def attachments(self) -> AttachmentStore:
+        return self._health.attachments()
+
+    def attachment_cleanup_runner(self) -> PeriodicRunner:
+        return self._health.attachment_cleanup_runner()
+
+    def _cleanup_attachments(self) -> None:
+        return self._health.cleanup_attachments()
+
+    def connection_epochs(self) -> SqliteConnectionEpochs:
+        return self._health.connection_epochs()
+
+    def channel_join_runner(self) -> PeriodicRunner:
+        return self._health.channel_join_runner()
+
+    def _snapshot_source(self) -> ApplicationSnapshotSource:
+        return self._health.snapshot_source()
+
+    def state_snapshot_writer(self) -> StateSnapshotWriter:
+        return self._health.state_snapshot_writer()
+
+    def state_snapshot_runner(self) -> PeriodicRunner:
+        return self._health.state_snapshot_runner()
+
+    def self_restarter(self, exit_process: Callable[[int], None] | None = None) -> SelfRestarter:
+        return self._health.self_restarter(exit_process)
+
+    def _slack_reachable(self) -> bool:
+        return self._health.slack_reachable()
 
     def _channel_members(self, channel: str) -> list[str]:
         members: list[str] = []
@@ -1392,84 +1334,8 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             return True
         return bool(user.get("is_bot") or user.get("id") == "USLACKBOT")
 
-    def connection_watch(self) -> SocketErrorWatch:
-        """SocketErrorWatch is a logging.Handler; attaching it to loggers is
-        assembly's job, not the watch's own — without this, socket drops go
-        uncounted, and a dormant watch looks identical to no watch at all.
-
-        Attaches to both slack_sdk and slack_bolt loggers since SlackGateway
-        takes an injected connector and could be wired to either.
-        """
-        def build() -> SocketErrorWatch:
-            watch = SocketErrorWatch()
-            for name in SOCKET_LOGGERS:
-                logging.getLogger(name).addHandler(watch)
-            return watch
-
-        return self._once("_connection_watch", build)
-
-    def health_monitor(self, restart: Callable[[str], None]) -> HealthMonitor:
-        # restart isn't performed here — killing the process is a real side
-        # effect, so only the reason is handed to the restart callback
-        return HealthMonitor(
-            watch=self.connection_watch(),
-            reachable=self._slack_reachable,
-            restart=restart,
-            settings=self._settings,
-        )
-
-    def health_runner(self, restart: Callable[[str], None]) -> PeriodicRunner:
-        """Without this runner, socket errors could pile up forever without
-        ever triggering a restart. The monitor is cached, not rebuilt per
-        tick, because it tracks its down-since timestamp internally —
-        recreating it would make a recovered connection look like it never went down.
-        """
-        def build() -> PeriodicRunner:
-            monitor = self.health_monitor(restart)
-            return PeriodicRunner(
-                monitor.check,
-                self._settings.health_interval_sec,
-                name="health",
-            )
-
-        return self._once("_health_runner", build)
-
-    def attachments(self) -> AttachmentStore:
-        # cached so ingress and the cleanup runner share the same store —
-        # otherwise they could point at different directories, and an
-        # anonymous instance would give cleanup nothing to reference
-        def build() -> AttachmentStore:
-            return AttachmentStore(
-                attach_dir=self._profile.attach_dir,
-                token_provider=self._token_provider,
-                downloader=self._download,
-            )
-
-        return self._once("_attachments", build)
-
-    def attachment_cleanup_runner(self) -> PeriodicRunner:
-        # without this, downloaded attachments accumulate forever
-        return PeriodicRunner(
-            self._cleanup_attachments,
-            self._settings.attachment_cleanup_interval_sec,
-            name="attachment_cleanup",
-        )
-
-    def _cleanup_attachments(self) -> None:
-        self._attachment_log.record(self.attachments().cleanup())
-
     def catchup_retry_runner(self, worker: Worker) -> PeriodicRunner:
         return self._catchup_wiring.retry_runner(worker)
-
-    def connection_epochs(self) -> SqliteConnectionEpochs:
-        """One ledger per process: the liveness-write interval is instance
-        state, so extra instances would multiply the writes."""
-        def build() -> SqliteConnectionEpochs:
-            # Wall clock on purpose: this ledger is read by another process,
-            # and self._clock is monotonic, whose origin differs per process.
-            return SqliteConnectionEpochs(self._database)
-
-        return self._once("_connection_epochs", build)
 
     def connection_catchup_coordinator(self, worker: Worker) -> ConnectionCatchupCoordinator:
         return self._catchup_wiring.connection_coordinator(worker)
@@ -1479,19 +1345,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
 
     def startup_catchup_runner(self, worker: Worker) -> PeriodicRunner:
         return self._catchup_wiring.startup_runner(worker)
-
-    def channel_join_runner(self) -> PeriodicRunner:
-        """Joins the `"join": true` channels once at start.
-
-        Pinned to the ingress, which runs once, so several workers don't each
-        call conversations.join. The interval only spaces the one pass from
-        the no-op ticks after it.
-        """
-        once = StartupCatchup(
-            lambda: join_registered_channels(self._client, self._channels, audit=self.audit().record),
-            passes=1,
-        )
-        return PeriodicRunner(once.tick, 3600.0, name="channel_join")
 
     def outage_tracker(self) -> OutageTracker:
         return self._catchup_wiring.outage_tracker()
@@ -1548,24 +1401,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
             watch_interval_sec=self._settings.service_watch_interval_sec,
             notify=self._notify_owner if self._profile.owner_user_id else None,
         )
-
-    def self_restarter(self, exit_process: Callable[[int], None] | None = None) -> SelfRestarter:
-        # only notifies when an owner is configured — otherwise there's
-        # nowhere to send it, so the reason just goes to the log
-        return SelfRestarter(
-            notify=self._notify_owner if self._profile.owner_user_id else None,
-            inflight_count=lambda: self.inflight.count,
-            grace_sec=self._settings.shutdown_grace_sec,
-            exit_process=exit_process,
-            on_shutdown_start=self.mark_shutting_down,
-        )
-
-    def _slack_reachable(self) -> bool:
-        try:
-            self._client.auth_test()
-            return True
-        except Exception:  # noqa: BLE001 — any exception here means unreachable, by design
-            return False
 
     @property
     def identity(self) -> BotIdentity:

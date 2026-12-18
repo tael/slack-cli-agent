@@ -14,6 +14,7 @@ from slack_cli_agent.core import application as application_module
 from slack_cli_agent.core.application import Application
 from slack_cli_agent.core.pipeline import RequestPipeline
 from slack_cli_agent.core.wiring import engine_policy as engine_policy_wiring
+from slack_cli_agent.core.wiring import health as health_wiring
 from slack_cli_agent.core.wiring import review as review_wiring
 from slack_cli_agent.core.wiring import watch as watch_wiring
 from slack_cli_agent.engine.invokers import DirectInvoker
@@ -69,9 +70,9 @@ def app(tmp_path: Path) -> Application:
         ("publisher", application_module, "MessagePublisher"),
         ("watch_jobs", watch_wiring, "WatchJobQueue"),
         ("admin_claims", application_module, "AdminClaims"),
-        ("connection_epochs", application_module, "SqliteConnectionEpochs"),
+        ("connection_epochs", health_wiring, "SqliteConnectionEpochs"),
         ("review_ledger", review_wiring, "ReviewLedger"),
-        ("attachments", application_module, "AttachmentStore"),
+        ("attachments", health_wiring, "AttachmentStore"),
     ],
 )
 def test_concurrent_first_calls_create_only_one(
