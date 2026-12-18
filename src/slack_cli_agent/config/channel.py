@@ -70,6 +70,9 @@ KNOWN_KEYS = frozenset(
 aren't here — plugins read those from `extra`.
 """
 
+EXTRA_READ_KEYS = frozenset({"advisor", "shadow_judge"})
+"""Keys the core reads from `extra` rather than from a field."""
+
 #: How hard an engine must enforce this channel's tool list. `audited` lets an
 #: engine that can't hold an exact allowlist run anyway with the downgrade
 #: recorded; `strict` refuses instead.

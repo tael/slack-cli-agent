@@ -18,6 +18,7 @@ from .check import CheckResult, PreflightCheck, PreflightContext
 from .checks import (
     AgentFileCheck,
     ChannelSettingsReadableCheck,
+    ChannelUnknownKeysCheck,
     ChannelUserToolsCheck,
     EngineBinaryCheck,
     EngineHomeCredentialCheck,
@@ -95,6 +96,8 @@ class PreflightSuite:
             UsageCheckCommandCheck(),
             # fatal=False: unset and a typo look the same.
             ProfileUnknownKeysCheck(),
+            # fatal=False: plugins keep their own keys in extra.
+            ChannelUnknownKeysCheck(),
             ChannelUserToolsCheck(),
             # An unresolved reference gives the MCP server empty credentials and only an auth failure; stop at boot.
             McpCredentialCheck(),

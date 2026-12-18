@@ -724,6 +724,7 @@ class TestPreflightSuite:
             "tool_allowlist_enforcement",
             "usage_check_command",
             "profile_unknown_keys",
+            "channel_unknown_keys",
             "channel_user_tools",
             "mcp_credentials",
             "core_import",
@@ -821,6 +822,7 @@ class TestPreflightSuite:
             "[통과] tool_allowlist_enforcement : 좋음\n"
             "[통과] usage_check_command : 좋음\n"
             "[통과] profile_unknown_keys : 좋음\n"
+            "[통과] channel_unknown_keys : 좋음\n"
             "[통과] channel_user_tools : 좋음\n"
             "[통과] mcp_credentials : 좋음\n"
             "[통과] core_import : 좋음\n"
@@ -1172,10 +1174,6 @@ class TestProfileUnknownKeysCheck:
         (tmp_path / "example.json").unlink()
         result = ProfileUnknownKeysCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
-
-    def test_is_in_the_standard_check_list(self) -> None:
-        names = [check.name for check in PreflightSuite().checks]
-        assert ProfileUnknownKeysCheck.name in names
 
 
 class TestProfileKnownKeys:

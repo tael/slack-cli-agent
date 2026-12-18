@@ -43,7 +43,7 @@
 | CODE-7 | 함수 인자 수는 `PLR0913` 기준 5 이하로 유지하고 기존 래칫 기준을 초과하지 않는다. | 새 함수의 인자 수를 5 이하로 작성하고 기존 래칫 수치를 늘리지 않는다. | `tools/check_args_and_imports.py`, `tools/args_and_imports_baseline.json` (policy 검사, src 대상 함수별 래칫) | 기존 |
 | CODE-8 | import 순환을 0건으로 유지하고 함수 내 import(`PLC0415`)는 래칫 기준을 초과하지 않는다. | 모듈 최상단에서 import하고 순환 참조를 만들지 않는다. | `tools/check_import_cycles.py`, `tests/unit/test_import_cycles.py` (policy 검사, 함수 안 import 포함·`TYPE_CHECKING` 제외), `tools/check_args_and_imports.py` (`PLC0415` 파일별 래칫) | 기존 |
 | CODE-9 | 모든 `SCA_*` 환경변수는 `docs/env-vars.md` 표에 등록한다. | `SCA_*` 환경변수를 추가하거나 변경할 때 `docs/env-vars.md` 표를 함께 갱신한다. | `test_env_registry.py` | 신규 |
-| CODE-10 | 프로필·`settings`·`channels.json`의 모르는 키를 기동 점검에서 검출한다. | 프로필·`settings`·`channels.json`에 미정의 키를 넣지 않는다. 기존 경고(`fatal=False`)를 기동 차단으로 올릴지 정하고 `channels.json` 키도 같은 점검에 넣는다. | 기존: `ProfileUnknownKeysCheck` (프로필·`settings` 경고, `fatal=False`) / 신규 과제: 기동 차단 승격 여부 결정 및 `channels.json` 키 점검 추가 | 기존(경고) |
+| CODE-10 | 프로필·`settings`·`channels.json`의 모르는 키를 기동 점검에서 검출한다. | 프로필·`settings`·`channels.json`에 미정의 키를 넣지 않는다. 프로필 모르는 키는 경고(`fatal=False`)로, `channels.json` 모르는 키는 경고로 검출한다. 플러그인 키는 `extra` 로 보존되므로 차단하지 않는다. | `ProfileUnknownKeysCheck` (프로필·`settings` 경고, `fatal=False`), `ChannelUnknownKeysCheck` (`channels.json` 경고, `fatal=False`) | 경고 |
 | CODE-11 | 같은 기능은 단일 구현으로 유지한다. | `block_text`, `killpg`, JSON 로더 등 동일 기능을 중복 구현하지 않고 공통 구현을 사용한다. | 리팩토링 (`block_text`, `killpg`, JSON 로더) | 신규 |
 | CODE-12 | 설치물·운영물 경계를 지켜 조직 고유 채널 ID와 사람 이름을 설치물에 넣지 않는다. | 설치물에 조직 고유 채널 ID나 사람 이름을 넣지 않고 운영 설정으로 분리한다. | `tests/unit/test_bot_names.py` (일부 검사) | 기존(일부) |
 

@@ -18,7 +18,8 @@ from typing import ClassVar
 
 from ..auth.policy import EFFORT_LEVELS, OWNER_EFFORT_MIN
 from ..auth.principal import TrustLevel
-from ..config.channel import ChannelConfig, ChannelRegistry
+from ..config.channel import EXTRA_READ_KEYS, ChannelConfig, ChannelRegistry
+from ..config.channel import KNOWN_KEYS as CHANNEL_KNOWN_KEYS
 from ..config.default_agents import default_agents
 from ..config.profile import KNOWN_KEYS as PROFILE_KNOWN_KEYS
 from ..config.profile import EngineSpec, Profile
@@ -285,6 +286,42 @@ class ProfileUnknownKeysCheck(PreflightCheck):
                 fatal=False,
             )
         return CheckResult(ok=True, detail="프로필 키 점검 통과")
+
+
+class ChannelUnknownKeysCheck(PreflightCheck):
+    """Warns about channels.json keys that neither a field nor the core reads.
+
+    Unknown keys survive in `ChannelConfig.extra` for plugins, so they are
+    never dropped; a plugin's own key shows up here too. `fatal=False`.
+    """
+
+    name: ClassVar[str] = "channel_unknown_keys"
+
+    def run(self, ctx: PreflightContext) -> CheckResult:
+        path = ctx.profile.paths.channels
+        if not path.exists():
+            return CheckResult(ok=True, detail="채널 설정 파일이 없다")
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return CheckResult(ok=True, detail=f"채널 설정 원본을 다시 읽지 못했다 : {path}")
+        if not isinstance(raw, dict):
+            return CheckResult(ok=True, detail="채널 설정의 최상위가 객체가 아니다")
+        known = CHANNEL_KNOWN_KEYS | EXTRA_READ_KEYS
+        unknown = [
+            f"{channel_id}.{key}"
+            for channel_id, data in raw.items()
+            if isinstance(data, Mapping)
+            for key in sorted(data)
+            if key not in known
+        ]
+        if unknown:
+            return CheckResult(
+                ok=False,
+                detail="채널 설정에서 코어가 안 읽는 키가 있다 : " + ", ".join(unknown),
+                fatal=False,
+            )
+        return CheckResult(ok=True, detail="채널 키 점검 통과")
 
 
 class OwnerSettingsInertCheck(PreflightCheck):
