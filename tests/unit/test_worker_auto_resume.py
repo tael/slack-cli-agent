@@ -328,6 +328,21 @@ class TestSettleOrphanedResumeMarks:
 
         assert client.calls == []
 
+    def test_an_origin_whose_open_job_finished_later_is_settled_on_the_next_reclaim(self, database) -> None:
+        worker, queue, client = make_worker(database=database)
+        self.finish_tail(queue)
+        queue.enqueue(RequestContext(channel="C1", user="U1", ts=self.ORIGIN, thread_ts=self.ORIGIN, text="x"))
+        self.reactions(client, ["eyes"])
+        worker.reclaim()
+        assert client.calls == []
+        job = queue.claim_next("w")
+        assert job is not None
+        queue.complete(job.id, True, lease=job.lease)
+
+        worker.reclaim()
+
+        assert ("add", "C1", self.ORIGIN, "white_check_mark") in client.calls
+
     def test_an_unreadable_origin_is_looked_up_again_on_the_next_reclaim(self, database) -> None:
         worker, queue, client = make_worker(database=database)
         self.finish_tail(queue)

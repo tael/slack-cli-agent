@@ -533,15 +533,18 @@ class Worker:
         return self._settle_orphans()[0]
 
     def _settle_orphans(self) -> tuple[int, int]:
-        """Returns how many origins were settled and how many could not be read."""
+        """Returns how many origins were settled and how many are not settled yet (unreadable or
+        still owned by an open job)."""
         settled = 0
         unreadable = 0
         tails = self._queue.resume_chain_tails(self._now() - ORPHAN_MARK_WINDOW_SEC)
         for tail in tails[-ORPHAN_MARK_MAX_LOOKUPS:]:
             channel = tail.context.channel
             for target in (reaction_ts(tail.context), *absorbed_targets(tail.context)):
-                # A job still open on this very message marks it itself when it finishes.
+                # A job still open on this very message marks it itself when it finishes; the
+                # sweep is retried in case that job dies first.
                 if self._queue.has_unfinished(channel, target):
+                    unreadable += 1
                     continue
                 marks = self._markers.current_marks(channel, target)
                 if marks is None:
