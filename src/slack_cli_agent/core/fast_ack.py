@@ -70,7 +70,7 @@ _LEADING_RULE_RE = re.compile(r"^\W*규칙에 따라")
 _SKIP_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])SKIP(?![A-Za-z0-9_])", re.IGNORECASE)
 #: A skip reason written in Korean: a greeting, thanks or agreement that needs no work or reply.
 _SKIP_REASON_RES = (
-    re.compile(r"(?:인사|감사|동의)\S*[^.!?\n]{0,20}(?:넘어|없이|필요\s?없)"),
+    re.compile(r"(?:인사|감사|동의)\S*[^.!?\n]{0,20}(?:넘어|(?:작업|응답|처리|답변)\s?없이|필요\s?없)"),
     re.compile(r"(?:일|작업|응답)(?:이|은)?\s?(?:필요\s?)?없는\s*(?:단순\s*)?(?:인사|감사|동의)"),
 )
 _NON_WORD_RE = re.compile(r"[^0-9A-Za-z가-힣]")
