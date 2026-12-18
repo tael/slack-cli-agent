@@ -7,8 +7,7 @@ import subprocess
 from typing import Any
 
 import pytest
-
-from tests.unit.test_release_workflow import TESTS, _parse
+from test_release_workflow import TESTS, _parse
 
 AGGREGATE = "all-green"
 JQ_FILTER = "all(.[]; .result == \"success\")"
