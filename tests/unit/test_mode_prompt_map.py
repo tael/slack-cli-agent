@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from slack_cli_agent.auth.principal import Principal, TrustLevel
-from slack_cli_agent.core.application import ALWAYS_SKILLS
+from slack_cli_agent.auth.tools import ALWAYS_SKILLS
 from slack_cli_agent.prompt.knowledge import KnowledgeLoader
 from slack_cli_agent.prompt.library import PromptLibrary
 from slack_cli_agent.prompt.sections import (

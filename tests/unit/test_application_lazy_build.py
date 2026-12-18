@@ -12,6 +12,7 @@ from test_application import FakeSlackClient, write_profile
 
 from slack_cli_agent.core import application as application_module
 from slack_cli_agent.core.application import Application
+from slack_cli_agent.core.wiring import engine_policy as engine_policy_wiring
 from slack_cli_agent.core.wiring import review as review_wiring
 from slack_cli_agent.core.wiring import watch as watch_wiring
 
@@ -84,7 +85,7 @@ def test_concurrent_first_calls_create_only_one(
 def test_engine_and_caller_are_made_as_a_pair(app: Application, monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[Any] = []
     monkeypatch.setattr(
-        application_module, "DirectInvoker", _slow_counting(application_module.DirectInvoker, built),
+        engine_policy_wiring, "DirectInvoker", _slow_counting(engine_policy_wiring.DirectInvoker, built),
     )
     results = _call_together(lambda: (app.engine, app.engine_invoker))
     assert len(built) == 1

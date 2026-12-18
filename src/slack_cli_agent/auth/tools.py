@@ -28,6 +28,13 @@ from .principal import Principal, TrustLevel
 
 SKILL_TOOL = "Skill"
 
+# Common knowledge files (prompt/knowledge.py's `_*.md` convention) named
+# after one of these load on every request, regardless of whether the
+# request's words match that file's own `when:` trigger. Empty by default —
+# this is the common skeleton only; which skills (if any) get standing
+# clearance is organisation configuration, not repo content.
+ALWAYS_SKILLS: tuple[str, ...] = ()
+
 log = logging.getLogger(__name__)
 
 #: Tools a read-only turn may use. An allowlist rather than a list of write

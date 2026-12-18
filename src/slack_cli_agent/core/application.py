@@ -27,31 +27,25 @@ from ..admin.admission import AdminAdmission
 from ..admin.command import AdminContext
 from ..admin.defaults import default_admin_commands
 from ..admin.router import AdminRouter
-from ..auth.delegation import DelegationLedger, DelegationRecorder
+from ..auth.delegation import DelegationRecorder
 from ..auth.execution_policy import ExecutionPolicy
 from ..auth.policy import DEFAULT_EFFORT, AccessPolicy
 from ..auth.principal import Principal, TrustLevel
-from ..auth.tools import ToolPolicy
+from ..auth.tools import ALWAYS_SKILLS, ToolPolicy
 from ..config.channel import (
     ChannelConfig,
     ChannelRegistry,
 )
-from ..config.operator_mcp import owner_mcp_tool_patterns
 from ..config.profile import EngineSpec, Profile
 from ..config.settings import RuntimeSettings, retrieval_config_from
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
 from ..dm.service import DmReplyService
 from ..engine.base import Engine, EngineResponse
-from ..engine.claude_accounts import rotating_runner
 from ..engine.registry import EngineRegistry, default_registry
 from ..engine.runner import (
-    DirectInvoker,
     EngineInvoker,
     EngineRunner,
-    FallbackEngine,
-    FallbackInvoker,
 )
-from ..engine.switcher import EngineSwitcher
 from ..engine.tool_selection import ToolSelection
 from ..engine.transcript import (
     BlockedToolCall,
@@ -245,6 +239,7 @@ from .unregistered import UnregisteredNoticeLog
 from .usage_check import UsageCheck, run_command
 from .wiring.catchup import CatchupWiring
 from .wiring.dm import DmWiring
+from .wiring.engine_policy import EnginePolicyWiring
 from .wiring.learning import LearningWiring
 from .wiring.review import ReviewWiring
 from .wiring.shadow import ShadowWiring
@@ -254,13 +249,6 @@ from .worker import Worker
 log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
-
-# Common knowledge files (prompt/knowledge.py's `_*.md` convention) named
-# after one of these load on every request, regardless of whether the
-# request's words match that file's own `when:` trigger. Empty by default —
-# this is the common skeleton only; which skills (if any) get standing
-# clearance is organisation configuration, not repo content.
-ALWAYS_SKILLS: tuple[str, ...] = ()
 
 # Loggers whose socket-connection warnings the connection watch attaches to.
 SOCKET_LOGGERS: tuple[str, ...] = ("slack_sdk.socket_mode", "slack_bolt")
@@ -403,6 +391,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         self._build_lock = threading.RLock()
         self._watch = WatchWiring(self)
         self._shadow = ShadowWiring(self)
+        self._engine_policy = EnginePolicyWiring(self)
         self._learning = LearningWiring(self)
         self._dm = DmWiring(self)
         self._review = ReviewWiring(self)
@@ -513,114 +502,30 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
 
     @property
     def engine(self) -> Engine:
-        """Wraps the primary engine in a FallbackEngine when a fallback is configured.
-
-        The invoker is built in the same step, so the two always pair up."""
-        return self._once("_engine", self._build_engine)
-
-    def _build_engine(self) -> Engine:
-        primary = self._registry.create(
-            self._profile.primary_engine.type, self._profile, self._settings
-        )
-        fallback_spec = self._profile.fallback_engine
-        runner = self.engine_runner
-        notify = self._notify_owner if self._profile.owner_user_id else None
-        if fallback_spec is None:
-            self._invoker = DirectInvoker(runner, primary, notify=notify)
-            return primary
-        secondary = self._registry.create(fallback_spec.type, self._profile, self._settings)
-        fallback = FallbackEngine(
-            primary,
-            secondary,
-            EngineSwitcher(self._profile.paths.engine_state),
-            rotating_runner(runner, primary, self._profile),
-            # With no owner configured only the notice is skipped; the switch still happens.
-            notify=notify,
-        )
-        # Passing the runner directly would bypass this class's fallback-switch logic.
-        self._invoker = FallbackInvoker(fallback)
-        return fallback
+        return self._engine_policy.engine()
 
     @property
     def engine_invoker(self) -> EngineInvoker:
-        """One step of engine execution; callers don't need to know whether a fallback is active."""
-        if self._invoker is None:
-            # building the engine builds its invoker
-            _ = self.engine
-        assert self._invoker is not None
-        return self._invoker
+        return self._engine_policy.invoker()
 
     @property
     def engine_runner(self) -> EngineRunner:
-        """No policy is pinned here: the runner asks each Engine for its own, so a
-        fallback turn runs under the secondary's home rather than the primary's.
-        """
-        return EngineRunner(self._settings, audit=self.audit(), manifest_dir=self._profile.state_dir / "system-prompts")
+        return self._engine_policy.runner()
 
     @property
     def execution_policy(self) -> ExecutionPolicy:
-        """One answer to 'what must the engine guarantee' for every caller
-        that builds an EngineRequest outside the pipeline."""
-        def build() -> ExecutionPolicy:
-            return ExecutionPolicy()
-
-        return self._once("_execution_policy", build)
+        return self._engine_policy.execution_policy()
 
     @property
     def access_policy(self) -> AccessPolicy:
-        def build() -> AccessPolicy:
-            extensions = [e for p in self._plugins for e in p.access_extensions()]
-            ledger_path = self._profile.delegation_ledger
-            delegation = (
-                DelegationLedger(
-                    ledger_path,
-                    self_user_id=lambda: self.identity.user_id,
-                    own_name=self._profile.name,
-                    delegator=self._profile.delegation_by,
-                    reply_origin=(
-                        self._profile.delegation_record
-                        if self._profile.delegation_reply_only else None
-                    ),
-                )
-                if ledger_path is not None else None
-            )
-            return AccessPolicy(
-                self._profile, self._channels, extensions, delegation=delegation,
-            )
-
-        return self._once("_access_policy", build)
+        return self._engine_policy.access_policy()
 
     @property
     def readable_dirs(self) -> tuple[Path, ...]:
-        """Directories every engine call may read. One place so the watch
-        check and the normal path cannot drift apart.
-
-        attach_dir is deliberately not here: it holds every conversation's
-        saved files under one root, so listing it would let one request's
-        engine browse every other conversation's attachments. The pipeline
-        adds only the specific subdirectory a request's own files live in."""
-        return (
-            self._profile.paths.persona,
-            self._profile.paths.prompts,
-            self._profile.paths.watch_out,
-            *self._profile.extra_readable_dirs,
-        )
+        return self._engine_policy.readable_dirs()
 
     def tool_policy(self) -> ToolPolicy:
-        def build() -> ToolPolicy:
-            extensions = [e for p in self._plugins for e in p.access_extensions()]
-            return ToolPolicy(
-                self._settings.base_tools,
-                self._settings.owner_tools + owner_mcp_tool_patterns(self._profile.mcp_servers),
-                extensions,
-                channel_tools=self.access_policy.channel_tools_for,
-                always_skills=self._settings.always_skills or ALWAYS_SKILLS,
-                operator_level=self.access_policy.operator_level,
-                operator_tools=self._settings.operator_tools,
-                readonly_tools=self._settings.readonly_tools,
-            )
-
-        return self._once("_tool_policy", build)
+        return self._engine_policy.tool_policy()
 
     def _prompt_sections(self) -> list[PromptSection]:
         # Sections whose text depends only on the channel and the speaker's
