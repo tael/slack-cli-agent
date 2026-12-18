@@ -399,7 +399,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         return self._plugins
 
     def channel_ids(self) -> list[str]:
-        return list(self._channels.all())
+        return self._channels.answerable_ids()
 
     @property
     def engine(self) -> Engine:

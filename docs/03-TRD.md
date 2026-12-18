@@ -1020,6 +1020,13 @@ shadow 대조에도 쓴다.
     skills              Skill 도구 개방
     light_context       맥락을 줄여 넘기는가
     rich                실행 모델 표기 등 상세 출력
+    observe_only        true 면 이 채널의 모든 메시지·멘션·봇 메시지에 답하지 않고
+                        슬랙에 아무것도 쓰지 않는다. 값은 truthy 로 읽는다. 기본 false
+    allowed_senders     observe_only 채널에서 이벤트 로그에 남길 발신자 목록
+                        (user_id U… 또는 bot_id B…). 소유자는 항상 허용.
+                        잘못된 값은 빈 목록(소유자만)으로 읽는다
+    event_log           observe_only 채널의 JSONL 경로. 없으면
+                        ~/.shinji/agent-share/bus/<채널ID>.jsonl
     chat                채널 대화량. 기본 normal. 프롬프트 문구와 응답 판정 양쪽에 쓴다
 
 #### 호명 없는 스레드 답글의 판정

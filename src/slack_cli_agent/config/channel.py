@@ -64,6 +64,7 @@ KNOWN_KEYS = frozenset(
         "progress", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer", "intake_ack",
         "user_tools", "tool_enforcement",
         "operators", "operator_bots", "airflow_admins", "extra_tools",
+        "observe_only", "allowed_senders", "event_log",
     }
 )
 """Channel-setting keys the core reads. Org-specific keys (like org_admins)
@@ -190,6 +191,16 @@ class ChannelConfig:
     about current behaviour (where a tracker can lag the code) wants it. The
     deployment turns the set of code-first channels into the
     CODE_FIRST_CHANNELS env the Stop hook reads."""
+    observe_only: bool = False
+    """The bot never answers here and takes no Slack action. Only posts from
+    `allowed_senders` (and the owner) are appended to the event log. Read as
+    truthy, so a mistyped value stays silent rather than answering."""
+    allowed_senders: frozenset[str] = frozenset()
+    """User IDs (U...) or bot IDs (B...) whose posts are logged in an
+    observe-only channel. A malformed value reads as nobody, leaving the owner."""
+    event_log: str = ""
+    """JSONL path for the observe-only log. Empty uses the default under the
+    agent-share bus directory."""
     extra: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -253,6 +264,9 @@ class ChannelConfig:
             progress=bool(data.get("progress", DEFAULT_PROGRESS)),
             bot_mentions=bool(data.get("bot_mentions", False)),
             code_first=bool(data.get("code_first", False)),
+            observe_only=bool(data.get("observe_only", False)),
+            allowed_senders=_id_set(data.get("allowed_senders")),
+            event_log=str(data.get("event_log") or ""),
             extra={k: v for k, v in data.items() if k not in KNOWN_KEYS},
         ), rejected
 
@@ -392,6 +406,11 @@ class ChannelRegistry:
 
     def channel_ids(self) -> list[str]:
         return list(self._current())
+
+    def answerable_ids(self) -> list[str]:
+        """Channels the bot may answer in. Observe-only ones are left out so
+        catch-up cannot turn a missed post there into a turn."""
+        return [cid for cid, cfg in self._current().items() if not cfg.observe_only]
 
     def update(self, channel_id: str, changes: Mapping[str, Any]) -> ChannelConfig:
         """Merges changes into one channel's config, creating it if missing.
