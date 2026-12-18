@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 from test_worker import FakeHandler, ctx, make_worker
@@ -41,7 +42,12 @@ class ResumingHandler(FakeHandler):
 
 def run_chain(database, outcomes: list[HandleOutcome]):
     handler = ResumingHandler(queue=None, outcomes=list(outcomes))
-    worker, queue, client = make_worker(database=database, handler=handler)
+    worker, queue, client = make_worker(
+        database=database, handler=handler,
+        # The default no-op sleep turns the heartbeat thread into a hot write loop that can starve
+        # the handler's BEGIN IMMEDIATE ("database is locked"); a real wait keeps the beat paced.
+        sleep=time.sleep,
+    )
     handler.queue = queue
     queue.enqueue(ctx(BURIED, ORIGIN))
     queue.enqueue(ctx(ORIGIN))
