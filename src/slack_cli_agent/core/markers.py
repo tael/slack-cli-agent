@@ -19,7 +19,7 @@ TAG_LINE_END = r"[ \t*]*"
 TAIL_TAG = r"\[\[(?:(?!\[\[|\]\])[\s\S])*\]\]"
 TAIL_TAG_LINE = rf"(?:[ \t]*\n)+{TAG_LINE_LEAD}(?=\[\[){TAIL_TAG}[ \t*]*(?![ \t*])"
 TAIL_TAGS = rf"(?:{TAIL_TAG_LINE})*"
-BLOCK_LEAD = r"(?<![^\n])(?=[ \t*])[ \t]*\**(?=\[\[)"
+BLOCK_LEAD = r"(?:(?<![^\n])(?=[ \t*])[ \t]*\**|\*\*)(?=\[\[)"
 
 # Trailing marker, not part of the reply body — strip it before follow-up-question detection.
 ELAPSED_LINE = re.compile(r"(?:\n\s*>\s*걸린 시간 : \s*\d+초\s*)+$")
@@ -118,7 +118,7 @@ class Recipient:
 # a plain end-of-string anchor then misses the tag entirely. The trailing group swallows
 # those later control-tag lines so they're handed back untouched for the other regexes.
 RECIPIENT_TAG = re.compile(
-    r"(?<!\s)(?:\s*\n)?(?:(?P<lead>(?<![^\n])[ \t]*\*+(?=\[\[))|[^\S\n]*)"
+    r"(?<!\s)(?:\s*\n)?(?:(?P<lead>(?<![^\n])[ \t]*\*+(?=\[\[))|(?<![^\n])[ \t]*[*+\-][ \t]+|[^\S\n]*)"
     r"\[\[RECIPIENT:(OWNER|ASKER|BOT:([A-Z0-9]+))\]\]"
     r"(?(lead)[ \t*]*(?![ \t*])|[ \t]*(?![ \t]))"
     rf"(?P<trailing>{TAIL_TAGS})\s*\Z"
@@ -290,7 +290,7 @@ _CONTROL_TAG_LINE_RE = re.compile(
 # line. Matched only after the line pass, so a trailing [[NOWATCH]] line is already gone
 # and can't stretch the match.
 _TRAILING_WATCH_RE = re.compile(
-    r"(?:(?<![^\n])[ \t]*\*+(?=\[\[))?"
+    r"(?:(?:(?<![^\n])[ \t]*\*+|\*\*)(?=\[\[))?"
     r"(\[\[WATCH(?:@\d{4}-\d{2}-\d{2})?:(?:(?!\[\[|\]\]).)+?\]\])[ \t*]*(?![ \t*])\s*\Z",
     re.DOTALL,
 )
@@ -301,7 +301,7 @@ def _toggles_fence(stripped_line: str) -> bool:
     return stripped_line.startswith("```") and not (len(stripped_line) > 6 and stripped_line.endswith("```"))
 
 
-_BULLET_ONLY_PREFIX_RE = re.compile(r"[ \t]*[*+\-][ \t]+\Z")
+_BULLET_ONLY_PREFIX_RE = re.compile(r"[ \t]*(?:[*+\-]|\d+[.)])[ \t]+\Z")
 
 
 class _FenceScan:
