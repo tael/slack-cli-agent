@@ -15,7 +15,9 @@ CEILING_SEC = 60
 
 # Stands in for tools/checks.sh: every gate fails when src/mod.py of the tree
 # it sits in holds the marker, so the test sees which tree the hook handed it.
+# The literals gate reads the index itself and is not what these tests probe.
 STUB_CHECKS = f"""#!/usr/bin/env bash
+[ "$1" = literals ] && exit 0
 cd "$(dirname "${{BASH_SOURCE[0]}}")/.."
 if grep -q {BAD} src/mod.py; then
   exit 1
