@@ -12,10 +12,11 @@ from typing import Literal
 # Shapes shared by every pattern that reads or hands back marker lines, so a bold wrapper or an
 # indent is judged the same way everywhere. A lead is indent plus an optional bold wrapper stuck
 # to the tag: `* [[X]]` is a list bullet, not a wrapped tag. A tail is closing bold plus spaces;
-# the lookahead pins it to the whole run so spaces belong to one quantifier only.
+# the lookahead pins it to the whole run so spaces belong to one quantifier only. A tag body may
+# hold a single `]` (as in a bracketed word inside a watch description) but never `[[` or `]]`.
 TAG_LINE_LEAD = r"[ \t]*\**"
 TAG_LINE_END = r"[ \t*]*"
-TAIL_TAG = r"\[\[(?:(?!\[\[)[^\]])*\]\]"
+TAIL_TAG = r"\[\[(?:(?!\[\[|\]\])[\s\S])*\]\]"
 TAIL_TAG_LINE = rf"(?:[ \t]*\n)+{TAG_LINE_LEAD}(?=\[\[){TAIL_TAG}[ \t*]*(?![ \t*])"
 TAIL_TAGS = rf"(?:{TAIL_TAG_LINE})*"
 BLOCK_LEAD = r"(?<![^\n])(?=[ \t*])[ \t]*\**(?=\[\[)"

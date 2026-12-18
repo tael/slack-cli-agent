@@ -136,3 +136,24 @@ class TestStripUnknownTags:
         text, dropped = strip_unknown_tags("[[하나]]\n본문\n[[둘]]")
         assert text == "본문"
         assert dropped == ["unknown:[[하나]]", "unknown:[[둘]]"]
+
+
+class TestSingleBracketInWatchDescription:
+    def test_recipient_before_watch_with_single_bracket(self):
+        text = "본문\n[[RECIPIENT:OWNER]]\n[[WATCH: [배포] PR 확인]]"
+        clean, recipient = take_recipient_tag(text)
+        assert recipient is not None and recipient.kind == "owner"
+        assert clean == "본문\n[[WATCH: [배포] PR 확인]]"
+
+    def test_recipient_after_watch_with_single_bracket(self):
+        text = "본문\n[[WATCH: [배포] PR 확인]]\n[[RECIPIENT:OWNER]]"
+        clean, recipient = take_recipient_tag(text)
+        assert recipient is not None and recipient.kind == "owner"
+        assert clean == "본문\n[[WATCH: [배포] PR 확인]]"
+
+    def test_figurative_splits_watch_with_single_bracket_from_main(self):
+        from slack_cli_agent.guard import figurative
+
+        main, tail = figurative.prepare("본문\n[[WATCH: [배포] PR 확인]]\n[[RECIPIENT:OWNER]]")[:2]
+        assert main == "본문"
+        assert "[[WATCH: [배포] PR 확인]]" in tail
