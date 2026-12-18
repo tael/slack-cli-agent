@@ -125,8 +125,10 @@ def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
 THREAD_DRAIN_SEC = 5.0
 
 
-def _join_threads_started_by_test(before: set[threading.Thread]) -> None:
+def _join_threads_started_by_test(before: set[threading.Thread]) -> bool:
     """Waits for threads the test left running, up to a shared bound.
+
+    Returns False when one is still alive at the bound.
 
     A worker's job thread outlives run_forever when the requesting turn's grace expires,
     and its heartbeat thread keeps querying. Closing that thread's connection from the
@@ -134,9 +136,10 @@ def _join_threads_started_by_test(before: set[threading.Thread]) -> None:
     down), so the connections are closed only after those threads have finished.
     """
     deadline = time.monotonic() + THREAD_DRAIN_SEC
-    for thread in set(threading.enumerate()) - before:
-        if thread is not threading.current_thread():
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    leftover = [t for t in set(threading.enumerate()) - before if t is not threading.current_thread()]
+    for thread in leftover:
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    return not any(thread.is_alive() for thread in leftover)
 
 
 @pytest.fixture(autouse=True)
@@ -159,7 +162,10 @@ def close_sqlite_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(sqlite3, "connect", recording_connect)
     before = set(threading.enumerate())
     yield
-    _join_threads_started_by_test(before)
+    if not _join_threads_started_by_test(before):
+        # A thread still running may be mid-query on one of these connections; leaving
+        # them open leaks a file handle, closing them under it crashes the interpreter.
+        return
     for conn in opened:
         with contextlib.suppress(sqlite3.Error):
             conn.close()
