@@ -549,3 +549,30 @@ def test_the_pre_commit_hook_still_reports_a_violation(tmp_path: Path) -> None:
     done = _run([str(repo / ".beads" / "hooks" / "pre-commit")], cwd=repo, env=_env(bindir, log))
     assert done.returncode != 0
     assert "ruff 위반" in done.stderr
+
+
+def test_policy_reports_a_missing_ruff_as_missing_not_as_a_violation(tmp_path: Path) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> "$UV_CALL_LOG"\n'
+        'case "$*" in\n'
+        '  "run --no-sync ruff --version") exit 2 ;;\n'
+        '  *check_complexity.py*) exit 1 ;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    done = _run([str(CHECKS), "policy"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 69, done.stderr
+    assert "uv sync --extra dev" in done.stderr
+
+
+def test_policy_keeps_the_exit_code_of_a_real_complexity_violation_when_ruff_is_present(tmp_path: Path) -> None:
+    bindir, log = _recording_uv(tmp_path)
+    (bindir / "uv").write_text(
+        '#!/bin/sh\necho "$*" >> "$UV_CALL_LOG"\ncase "$*" in *check_complexity.py*) exit 1;; esac\nexit 0\n',
+        encoding="utf-8",
+    )
+    done = _run([str(CHECKS), "policy"], cwd=REPO_ROOT, env=_env(bindir, log))
+    assert done.returncode == 1

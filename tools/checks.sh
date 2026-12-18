@@ -73,7 +73,10 @@ case "$cmd" in
     # violations. A missing tool still exits 69 at once.
     policy_status=0
     for checker in check_kst check_atomic_write check_complexity check_module_length check_blocked_literals; do
-      checked python python "tools/$checker.py" || policy_status=$?
+      # check_complexity shells out to ruff, so ruff is the tool whose absence it reports.
+      probe=python
+      [ "$checker" = check_complexity ] && probe=ruff
+      checked "$probe" python "tools/$checker.py" || policy_status=$?
     done
     exit "$policy_status"
     ;;
