@@ -18,12 +18,12 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
-  id-token: write
 
 jobs:
   gate:
+    permissions:
+      contents: read
+      pull-requests: read
     if: |
       github.event_name == 'pull_request' ||
       (github.event_name == 'issue_comment' &&
@@ -104,6 +104,11 @@ jobs:
 
   review:
     needs: gate
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
     if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30

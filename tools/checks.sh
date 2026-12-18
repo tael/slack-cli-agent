@@ -13,6 +13,8 @@
 #   literals     staged lines against the private-string list outside the repo
 #   commit-msg   commit message file given as the argument, no attribution lines
 #   suppressions noqa and type: ignore counts against the baseline
+#   workflows    actionlint and zizmor over .github/workflows
+#   shell        shellcheck over the tracked shell scripts and git hooks
 #   test         pytest; extra arguments replace the CI default scope
 set -euo pipefail
 
@@ -41,8 +43,28 @@ checked() {
   return "$status"
 }
 
+# Pinned, so the local run and CI judge the same text with the same rules.
+ACTIONLINT_PKG=actionlint-py==1.7.12.25
+ZIZMOR_PKG=zizmor==1.33.1
+SHELLCHECK_PKG=shellcheck-py==0.12.0.1
+
+# Runs a PyPI-packaged binary through uv. Like checked, a tool that cannot even
+# print its version is a missing tool, not a violation.
+#   packaged PACKAGE BINARY VERSION_FLAG [ARGS...]
+packaged() {
+  local package=$1 binary=$2 version_flag=$3
+  shift 3
+  local status=0
+  uv tool run --from "$package" "$binary" "$@" || status=$?
+  if [ "$status" -ne 0 ] && ! uv tool run --from "$package" "$binary" "$version_flag" >/dev/null 2>&1; then
+    echo >&2 "검사가 실패했고 '$binary $version_flag' 도 실패했다. uv 가 $package 를 받지 못했으면 네트워크와 uv 설치를 확인한다"
+    exit "$MISSING_TOOL"
+  fi
+  return "$status"
+}
+
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|commit-msg|suppressions|test [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|test [pytest args...]}"
   exit 2
 }
 
@@ -88,6 +110,20 @@ case "$cmd" in
     ;;
   suppressions)
     checked python python tools/check_suppressions.py
+    ;;
+  workflows)
+    # Both run even when the first fails, so one run lists every finding.
+    workflows_status=0
+    packaged "$ACTIONLINT_PKG" actionlint -version || workflows_status=$?
+    packaged "$ZIZMOR_PKG" zizmor --version --no-progress .github/workflows || workflows_status=$?
+    exit "$workflows_status"
+    ;;
+  shell)
+    shell_files=()
+    while IFS= read -r shell_file; do
+      shell_files+=("$shell_file")
+    done < <(git ls-files '*.sh' '.beads/hooks/*')
+    packaged "$SHELLCHECK_PKG" shellcheck --version ${shell_files[@]+"${shell_files[@]}"}
     ;;
   test)
     if [ $# -eq 0 ]; then

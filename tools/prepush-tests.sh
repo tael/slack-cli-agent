@@ -133,10 +133,9 @@ else
   latest_log="$tmp.latest.log"
   (
     # pytest's pythonpath puts the export's src ahead of the editable install.
-    export UV_PROJECT_ENVIRONMENT="$latest_venv"
-    (cd "$repo" && uv sync --locked --extra dev --python "$latest" -q) || exit 70
+    (cd "$repo" && UV_PROJECT_ENVIRONMENT="$latest_venv" uv sync --locked --extra dev --python "$latest" -q) || exit 70
     cd "$tmp"
-    SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
+    UV_PROJECT_ENVIRONMENT="$latest_venv" SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
   ) >"$latest_log" 2>&1 &
   latest_pid=$!
 fi
@@ -156,10 +155,9 @@ floor_status=0
 static_status=0
 (
   cd "$tmp"
-  export UV_PROJECT_ENVIRONMENT="$repo/.venv"
   failed=0
   for check in lint comments identifiers type; do
-    "$tmp/tools/checks.sh" "$check" || failed=$?
+    UV_PROJECT_ENVIRONMENT="$repo/.venv" "$tmp/tools/checks.sh" "$check" || failed=$?
   done
   exit "$failed"
 ) || static_status=$?

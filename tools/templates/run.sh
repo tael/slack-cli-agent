@@ -11,8 +11,8 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Token locations differ per bot: some use the old form (.slack_*_token), some use
 # credentials.json. Pass only those that exist; otherwise the main process reads the
 # credentials file.
-[ -f "$D/.slack_bot_token" ] && export SLACK_BOT_TOKEN=$(cat "$D/.slack_bot_token")
-[ -f "$D/.slack_app_token" ] && export SLACK_APP_TOKEN=$(cat "$D/.slack_app_token")
+if [ -f "$D/.slack_bot_token" ]; then SLACK_BOT_TOKEN=$(cat "$D/.slack_bot_token"); export SLACK_BOT_TOKEN; fi
+if [ -f "$D/.slack_app_token" ]; then SLACK_APP_TOKEN=$(cat "$D/.slack_app_token"); export SLACK_APP_TOKEN; fi
 
 # Claude account switching. The worker re-reads the token this file points to on every
 # turn. With no account file the engine behaves as before.
@@ -55,6 +55,7 @@ fi
 # it is finishing its turn, leaving that turn stuck in the queue. launchd's ExitTimeOut
 # must be longer still (tools/register-launchd.sh).
 SHUTDOWN_GRACE_SEC="${SHUTDOWN_GRACE_SEC:-345}"
+# shellcheck disable=SC2329  # runs through the trap below
 _shutdown() {
   kill -TERM "$CHILD" 2>/dev/null || return 0
   ( sleep "$SHUTDOWN_GRACE_SEC"; kill -KILL "$CHILD" 2>/dev/null ) &
@@ -101,7 +102,7 @@ if [ "$CODE" = "$BLOCKED_EXIT" ]; then
 # Write to a temp file and move it. If launchd sees a half-written marker, the block
 # applies but a person cannot read the reason.
   TMP="$D/preflight-blocked/.$ROLE.$$"
-  {
+  if ! {
     echo "시각      $(date '+%Y-%m-%d %H:%M:%S %z')"
     echo "역할      $ROLE"
     echo "종료코드  $CODE (EX_CONFIG - 설정 오류로 기동을 멈췄다)"
@@ -112,11 +113,11 @@ if [ "$CODE" = "$BLOCKED_EXIT" ]; then
     echo "고친 뒤 이 파일을 지우고 다시 띄운다:"
     echo "  $D/run.sh preflight"
     echo "  tools/unblock.sh __NAME__ $ROLE"
-  } > "$TMP" 2>/dev/null && mv "$TMP" "$D/preflight-blocked/$ROLE" || {
-# If the write succeeded but only mv failed, temp files pile up on every restart.
+  } > "$TMP" 2>/dev/null || ! mv "$TMP" "$D/preflight-blocked/$ROLE"; then
+    # If the write succeeded but only mv failed, temp files pile up on every restart.
     rm -f "$TMP"
     echo "차단 표식을 쓰지 못했다 : $D/preflight-blocked/$ROLE - 재기동이 계속된다" >&2
-  }
+  fi
 fi
 
 exit "$CODE"

@@ -31,7 +31,7 @@ gen() {
 # The role name is the label and log name; run.sh passes its last argument as-is to
 # the slack-cli-agent command. The supervisor's command name is supervise.
   [ "$role" = supervisor ] && cmd=supervise
-  cat > ~/Library/LaunchAgents/local.$NAME.$role.plist <<EOF
+  cat > ~/Library/LaunchAgents/"local.$NAME.$role.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -62,7 +62,7 @@ gen() {
 </dict>
 </plist>
 EOF
-  launchctl bootout gui/$(id -u)/local.$NAME.$role 2>/dev/null || true
+  launchctl bootout "gui/$(id -u)/local.$NAME.$role" 2>/dev/null || true
 # Re-registering over an old block marker keeps the bot down even with fixed config.
 # Remove it right before bootstrapping that role: clearing all markers up front would
 # revive other roles unintentionally if re-registration fails midway.
@@ -71,11 +71,11 @@ EOF
 # fails with "5: Input/output error", and since bootout already finished, the role is
 # left missing from the domain.
   local tries=${BOOTOUT_WAIT_TRIES:-100}
-  while [ "$tries" -gt 0 ] && launchctl print gui/$(id -u)/local.$NAME.$role >/dev/null 2>&1; do
+  while [ "$tries" -gt 0 ] && launchctl print "gui/$(id -u)/local.$NAME.$role" >/dev/null 2>&1; do
     sleep "${BOOTOUT_POLL_SEC:-0.2}"
     tries=$((tries - 1))
   done
-  if ! launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.$NAME.$role.plist; then
+  if ! launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/"local.$NAME.$role.plist"; then
     echo "$NAME.$role : bootstrap 이 실패했다. 이 역할은 등록되지 않았다" >&2
     return 1
   fi

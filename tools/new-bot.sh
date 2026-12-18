@@ -45,7 +45,7 @@ echo "== 1. 매니페스트"
 #
 # Called through PYTHONPATH, not the venv: this runs before the bot exists, so its
 # venv does not exist yet, and manifest.py uses only the standard library.
-PYTHONPATH="$REPO/src" python3 - "$NAME" "$DISPLAY" "$REPO/slack-apps/_template.json" > /tmp/$NAME-manifest.json <<'PY'
+PYTHONPATH="$REPO/src" python3 - "$NAME" "$DISPLAY" "$REPO/slack-apps/_template.json" > "/tmp/$NAME-manifest.json" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -57,10 +57,10 @@ print(json.dumps(manifest.raw, ensure_ascii=False))
 PY
 
 echo "== 2. 매니페스트 점검"
-"$REPO/tools/slack-app.py" validate "$BOT_WORKSPACE" /tmp/$NAME-manifest.json
+"$REPO/tools/slack-app.py" validate "$BOT_WORKSPACE" "/tmp/$NAME-manifest.json"
 
 echo "== 3. 앱 생성"
-APP_ID=$("$REPO/tools/slack-app.py" create "$BOT_WORKSPACE" /tmp/$NAME-manifest.json)
+APP_ID=$("$REPO/tools/slack-app.py" create "$BOT_WORKSPACE" "/tmp/$NAME-manifest.json")
 echo "  app_id=$APP_ID"
 
 echo "== 3-1. 정본 저장"
@@ -68,7 +68,7 @@ echo "== 3-1. 정본 저장"
 # with a Slack app that has no file in the repo. Export is the source; the local
 # manifest is only a fallback, and an existing file is never overwritten.
 "$REPO/tools/slack-app.py" save-manifest "$BOT_WORKSPACE" "$APP_ID" "$REPO/slack-apps/$NAME.json" \
-  --fallback /tmp/$NAME-manifest.json
+  --fallback "/tmp/$NAME-manifest.json"
 
 echo "== 3-2. 레지스트리"
 # If app_id is not recorded here it is stored nowhere, and the daily manifest audit
