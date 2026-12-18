@@ -35,15 +35,13 @@ from ..auth.tools import ToolPolicy
 from ..config.channel import (
     ChannelConfig,
     ChannelRegistry,
-    channel_is_rich,
 )
-from ..config.channel import channel_slug as slug_for
 from ..config.operator_mcp import owner_mcp_tool_patterns
 from ..config.profile import EngineSpec, Profile
 from ..config.settings import RuntimeSettings, retrieval_config_from
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
 from ..dm.service import DmReplyService
-from ..engine.base import CallOrigin, Engine, EngineRequest, EngineResponse
+from ..engine.base import Engine, EngineResponse
 from ..engine.claude_accounts import rotating_runner
 from ..engine.registry import EngineRegistry, default_registry
 from ..engine.runner import (
@@ -97,7 +95,6 @@ from ..observability.command_fail_notify import CommandFailNotifier
 from ..observability.guard_deny_notify import GuardDenyNotifier
 from ..observability.langfuse_stage_spans import StageSpanPublisher
 from ..observability.langfuse_trace import LangfuseTraceReader
-from ..observability.model_cost import record_engine_spend
 from ..observability.notices import NoticeCatalog
 from ..observability.progress import ProgressCoordinator
 from ..observability.request_timing import RequestTimingCalculator
@@ -135,7 +132,6 @@ from ..prompt.sections import (
     AuthoritySection,
     CacheBoundarySection,
     ChannelModeSection,
-    CompositionContext,
     GoalSection,
     KnowledgeSection,
     MemoryPathSection,
@@ -183,8 +179,7 @@ from ..review.stale_reporter import StaleReviewReporter
 from ..session.awaiting import SqliteAwaitingStore
 from ..session.manager import SessionManager
 from ..session.store import SqliteSessionStore
-from ..shadow.service import ShadowPlugin, ShadowService, TurnResult, shadow_pairs, tool_calls_in
-from ..shadow.store import ShadowStore
+from ..shadow.service import TurnResult
 from ..slack.assistant import DEFAULT_GREETING, AssistantPanel
 from ..slack.attachments import AttachmentStore, DownloadResult
 from ..slack.channel_names import ChannelNameResolver
@@ -252,6 +247,7 @@ from .wiring.catchup import CatchupWiring
 from .wiring.dm import DmWiring
 from .wiring.learning import LearningWiring
 from .wiring.review import ReviewWiring
+from .wiring.shadow import ShadowWiring
 from .wiring.watch import WatchWiring
 from .worker import Worker
 
@@ -406,6 +402,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         # and per-component locks taken in different orders would deadlock.
         self._build_lock = threading.RLock()
         self._watch = WatchWiring(self)
+        self._shadow = ShadowWiring(self)
         self._learning = LearningWiring(self)
         self._dm = DmWiring(self)
         self._review = ReviewWiring(self)
@@ -1269,80 +1266,10 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         )
 
     def shadow_runners(self) -> list[PeriodicRunner]:
-        """Shadow evaluation: mirrors questions from each channel's
-        `shadow_source` into it and answers them blind. Its engine turns wait
-        for the same slots as requests, like a plugin job."""
-        owner = self._owner_client
-
-        def source_api(method: str, **params: Any) -> Any:
-            return owner.api_call(method, params=params).data
-
-        def post(channel: str, thread_ts: str | None, text: str) -> str | None:
-            rich = channel_is_rich(self._channels.get(channel))
-            return self.publisher().post(channel, thread_ts or "", text, rich)
-
-        def judge_enabled(channel: str) -> bool:
-            config = self._channels.get(channel)
-            return bool(config and config.extra.get("shadow_judge"))
-
-        service = ShadowService(
-            store=ShadowStore(self._database),
-            source_api=source_api if owner is not None else None,
-            post=post,
-            run_turn=self._shadow_turn,
-            pairs=lambda: shadow_pairs(self._channels.all()),
-            judge_enabled=judge_enabled,
-            name_of=self.user_namer(),
-            audit=self.audit().record,
-            requests_path=self._profile.paths.root / "shadow_requests.json",
-            bot_name=self._profile.display_name,
-            is_self=lambda m: bool(m.get("user")) and m.get("user") == self.identity.user_id,
-            max_parallel=self._settings.max_concurrent,
-        )
-        return background_runners(
-            [ShadowPlugin(service)], "worker", self.concurrency_slots(), self._settings.request_timeout_sec,
-        )
+        return self._shadow.runners()
 
     def _shadow_turn(self, prompt: str, channel: str, request_id: str) -> TurnResult:
-        """A read-only turn for someone who is not the owner: the question's
-        author is a stranger in the source channel, and the answer must not
-        reach what only the owner may see."""
-        principal = Principal(user_id="", channel=channel, trust=TrustLevel.GENERAL, is_direct_message=False)
-        config = self._channels.get(channel)
-        system_prompt = self._composer().compose(CompositionContext(
-            principal=principal,
-            prompt=prompt,
-            channel_mode=config.mode if config else "default",
-            channel_slug=slug_for(channel, config),
-            is_rich=channel_is_rich(config),
-            chat_level=config.chat if config else "normal",
-        ))
-        tools = ToolSelection.from_names(self.tool_policy().tool_list_for(principal, prompt=prompt, readonly=True))
-        response = self.engine_invoker.invoke(EngineRequest(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            session_id=None,
-            resume=False,
-            model=self.access_policy.model_for(principal),
-            # Not the prompt: it carries the source question and thread replies,
-            # and a third party's "ultrathink" would raise the effort.
-            effort=self.access_policy.effort_for(principal, ""),
-            workdir=self._profile.work_root,
-            tools=tools,
-            requirements=self.execution_policy.requirements_for(config=config, tools=tools),
-            request_id=request_id,
-            readable_dirs=self.readable_dirs,
-            trust_level=TrustLevel.GENERAL,
-        ), CallOrigin.BACKGROUND)
-        # Shadow answers and judgements spend tokens with no request row of
-        # their own; the per-model rollup reads this one instead.
-        record_engine_spend(self.audit().record, response, purpose="shadow_turn", channel=channel)
-        calls = None
-        if response.ok and response.session_id:
-            reader: Any = self.transcript_reader(response.engine)
-            find = getattr(reader, "find_transcript_path", None) or getattr(reader, "transcript_path", None)
-            calls = tool_calls_in(find(response.session_id) if find else None)
-        return TurnResult(ok=response.ok, body=response.body, tool_calls=calls)
+        return self._shadow.turn(prompt, channel, request_id)
 
     def dm_reply_service(self) -> DmReplyService | None:
         return self._dm.reply_service()
