@@ -28,7 +28,7 @@
     "src/slack_cli_agent/core/pipeline_ports.py::ThreadLedgerPort.append": 6,
     "src/slack_cli_agent/core/pipeline_ports.py::TranscriptPort.thread_transcript": 6,
     "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._absorb_late_addendum": 7,
-    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._apply_guards": 7,
+    "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._apply_guards": 8,
     "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._register_watch": 7,
     "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._retry_recipient_tag": 6,
     "src/slack_cli_agent/core/pipeline_reply.py::ReplyStageMixin._with_watch_eta": 7,
