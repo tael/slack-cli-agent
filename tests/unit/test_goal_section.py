@@ -56,9 +56,9 @@ class TestGoalSection:
             assert word in text
 
     def test_is_part_of_every_bot_prompt(self):
-        from slack_cli_agent.core import application
+        from slack_cli_agent.core.wiring import prompt
 
-        source = Path(application.__file__).read_text(encoding="utf-8")
+        source = Path(prompt.__file__).read_text(encoding="utf-8")
 
         assert "GoalSection()," in source
 
