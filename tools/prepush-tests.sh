@@ -53,6 +53,47 @@ if git -C "$repo" rev-parse --verify --quiet "$base" >/dev/null; then
 else
   echo >&2 "prepush-tests: $base 가 없어 충돌 검사를 건너뛴다"
 fi
+# Tests and policy read only the exported tree, so a tree that passed once
+# passes again; the conflict check above depends on the base and always runs.
+tree=$(git -C "$repo" rev-parse "$rev^{tree}")
+passed_log="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/prepush-passed"
+if grep -qxF "$tree" "$passed_log" 2>/dev/null; then
+  echo >&2 "prepush-tests: 이 트리($tree)는 이미 통과했다. 시험을 건너뛴다"
+  exit 0
+fi
+
+limit=${PREPUSH_TIMEOUT_SEC:-900}
+
+# Each suite runs in its own process group so a hung run takes its xdist
+# workers down with it instead of piling up across pushes.
+run_limited() {
+  local marker pid watchdog status=0
+  marker=$(mktemp "${TMPDIR:-/tmp}/prepush-timeout.XXXXXX")
+  rm -f "$marker"
+  set -m
+  "$@" &
+  pid=$!
+  (
+    set +m
+    sleep "$limit"
+    : >"$marker"
+    kill -TERM -- "-$pid" 2>/dev/null
+    sleep 10
+    kill -KILL -- "-$pid" 2>/dev/null
+  ) &
+  watchdog=$!
+  set +m
+  wait "$pid" || status=$?
+  kill -TERM -- "-$watchdog" 2>/dev/null || true
+  wait "$watchdog" 2>/dev/null || true
+  if [ -e "$marker" ]; then
+    rm -f "$marker"
+    echo >&2 "prepush-tests: 시간 제한 ${limit}초를 넘겨 시험을 종료했다 (PREPUSH_TIMEOUT_SEC 로 조정)"
+    return 124
+  fi
+  return "$status"
+}
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prepush-tests.XXXXXX")
 trap 'rm -rf "$tmp" "$tmp.latest.log"' EXIT
 git -C "$repo" archive "$rev" | tar -x -C "$tmp"
@@ -83,7 +124,7 @@ else
     export UV_PROJECT_ENVIRONMENT="$latest_venv"
     (cd "$repo" && uv sync --locked --extra dev --python "$latest" -q) || exit 70
     cd "$tmp"
-    SCA_PYTEST_WORKERS="$workers" "$tmp/tools/checks.sh" test tests/unit
+    SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
   ) >"$latest_log" 2>&1 &
   latest_pid=$!
 fi
@@ -94,7 +135,7 @@ floor_status=0
 (
   cd "$tmp"
   # The export has no venv of its own; point uv at the one that has the dependencies.
-  UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" "$tmp/tools/checks.sh" test tests/unit
+  UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
 ) || floor_status=$?
 
 # The static checks the hook runs on the work tree, run here on the exported
@@ -127,4 +168,5 @@ if [ -n "$latest_pid" ]; then
 fi
 [ "$floor_status" -eq 0 ] || exit "$floor_status"
 [ "$static_status" -eq 0 ] || exit "$static_status"
-exit "$latest_status"
+[ "$latest_status" -eq 0 ] || exit "$latest_status"
+echo "$tree" >>"$passed_log"
