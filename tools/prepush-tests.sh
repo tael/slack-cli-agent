@@ -54,10 +54,24 @@ else
   echo >&2 "prepush-tests: $base 가 없어 충돌 검사를 건너뛴다"
 fi
 # Tests and policy read only the exported tree, so a tree that passed once
-# passes again; the conflict check above depends on the base and always runs.
+# passes again on the same interpreters; the conflict check above depends on
+# the base and always runs. A record names the interpreters it ran on: a tree
+# that passed on the floor alone has not passed on the newest one, which CI
+# also runs. A record that covers both satisfies a run that can reach only the
+# floor, never the other way round.
+latest=${PREPUSH_LATEST_PYTHON:-3.14}
+latest_venv="$repo/.venv-$latest"
+if command -v uv >/dev/null 2>&1 && uv python find "$latest" >/dev/null 2>&1; then
+  latest_available=1
+  interpreters="floor+$latest"
+else
+  latest_available=0
+  interpreters="floor"
+fi
 tree=$(git -C "$repo" rev-parse "$rev^{tree}")
 passed_log="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/prepush-passed"
-if grep -qxF "$tree" "$passed_log" 2>/dev/null; then
+if grep -qxF "$tree floor+$latest" "$passed_log" 2>/dev/null \
+  || { [ "$latest_available" -eq 0 ] && grep -qxF "$tree floor" "$passed_log" 2>/dev/null; }; then
   echo >&2 "prepush-tests: 이 트리($tree)는 이미 통과했다. 시험을 건너뛴다"
   exit 0
 fi
@@ -105,11 +119,9 @@ echo >&2 "prepush-tests: unit tests on clean export of $(git -C "$repo" rev-pars
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 
-latest=${PREPUSH_LATEST_PYTHON:-3.14}
-latest_venv="$repo/.venv-$latest"
 latest_pid=""
 workers=${SCA_PYTEST_WORKERS:-}
-if ! command -v uv >/dev/null 2>&1 || ! uv python find "$latest" >/dev/null 2>&1; then
+if [ "$latest_available" -eq 0 ]; then
   echo >&2 "prepush-tests: Python $latest 이 없어 CI 최신 판 시험은 건너뛴다. 3.14 전용 실패는 푸시 뒤에 드러날 수 있다 (uv python install $latest)"
 else
   # Two suites at once on the default 12 workers each would put the
@@ -159,6 +171,7 @@ if [ -n "$latest_pid" ]; then
     echo >&2 "prepush-tests: Python $latest 가상환경을 만들지 못해 최신 판 시험은 건너뛴다. 'uv sync --locked --extra dev --python $latest' 출력 :"
     sed 's/^/  /' "$latest_log" >&2
     latest_status=0
+    interpreters="floor"
   elif [ "$latest_status" -ne 0 ]; then
     echo >&2 "prepush-tests: Python $latest 시험이 실패했다 :"
     tail -n 60 "$latest_log" | sed 's/^/  /' >&2
@@ -169,4 +182,4 @@ fi
 [ "$floor_status" -eq 0 ] || exit "$floor_status"
 [ "$static_status" -eq 0 ] || exit "$static_status"
 [ "$latest_status" -eq 0 ] || exit "$latest_status"
-echo "$tree" >>"$passed_log"
+echo "$tree $interpreters" >>"$passed_log"

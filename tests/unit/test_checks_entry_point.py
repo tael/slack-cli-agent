@@ -492,8 +492,50 @@ def test_a_tree_that_already_passed_is_not_tested_again(tmp_path: Path) -> None:
     ran_first = _calls(log)
     second = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert second.returncode == 0, second.stdout + second.stderr
-    assert _calls(log) == ran_first
+    assert [call for call in _calls(log) if not call.startswith("python find")] == [
+        call for call in ran_first if not call.startswith("python find")
+    ]
     assert "이미 통과" in second.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_a_tree_that_passed_without_the_newest_interpreter_is_tested_again_once_it_is_installed(
+    tmp_path: Path,
+) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    first = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert first.returncode == 0, first.stdout + first.stderr
+    ran_first = len(_calls(log))
+    env["UV_PYTHON_FIND_STATUS"] = "0"
+    second = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert len(_calls(log)) > ran_first
+    assert "이미 통과" not in second.stderr
+    ran_second = len(_calls(log))
+    third = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert third.returncode == 0, third.stdout + third.stderr
+    assert len(_calls(log)) == ran_second + 1
+    assert "이미 통과" in third.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_a_tree_that_passed_on_both_interpreters_is_not_tested_again_without_the_newest(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["UV_PYTHON_FIND_STATUS"] = "0"
+    first = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert first.returncode == 0, first.stdout + first.stderr
+    ran_first = len(_calls(log))
+    env["UV_PYTHON_FIND_STATUS"] = "1"
+    second = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "이미 통과" in second.stderr
+    assert len(_calls(log)) == ran_first + 1
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
