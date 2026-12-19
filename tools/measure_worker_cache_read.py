@@ -1,15 +1,21 @@
 # Median cache_read_input_tokens per worker session; args: start end (KST dates).
+import argparse
 import collections
 import glob
 import json
 import os
 import statistics
-import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
-ROOT = os.path.join(os.path.expanduser("~"), ".claude", "projects", "-Users-Shared-shinji-work")
-START, END = sys.argv[1], sys.argv[2]  # KST dates, inclusive
-KST = timezone(timedelta(hours=9))
+from slack_cli_agent.core.timezones import KST
+
+_parser = argparse.ArgumentParser(description=__doc__)
+_parser.add_argument("--projects-dir", required=True, help="Claude project dir holding session logs")
+_parser.add_argument("start", help="KST date, inclusive")
+_parser.add_argument("end", help="KST date, inclusive")
+_args = _parser.parse_args()
+ROOT = os.path.expanduser(_args.projects_dir)
+START, END = _args.start, _args.end
 
 
 def kday(ts):

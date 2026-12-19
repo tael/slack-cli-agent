@@ -25,4 +25,4 @@
 
 배포 후 3일 구간으로 아래를 돌려 같은 표에 추가한다(현재 미측정).
 
-    python3 -I tools/measure_worker_cache_read.py <시작> <종료>
+    uv run python tools/measure_worker_cache_read.py --projects-dir <프로젝트 로그 디렉터리> <시작> <종료>

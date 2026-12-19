@@ -26,7 +26,6 @@ ALLOWED = frozenset(
         "tools/backfill_thread_ledger.py",
         "tools/orchestration_replay.py",
         "tools/check_kst.py",
-        "tools/measure_worker_cache_read.py",
         "tests/unit/test_kst_single_source.py",
     }
 )
