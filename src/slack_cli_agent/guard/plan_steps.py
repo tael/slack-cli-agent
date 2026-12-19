@@ -50,6 +50,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard import hookkit, plan_agent
 
+from slack_cli_agent.guard import order_match
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -72,6 +73,7 @@ REPLAN_TIMEOUT_SEC = 30.0
 OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch"})
 APPROVED_FLAG = "--approved"
+ORDER_FLAG = "--order"
 #: A library name alone is prose (a memo, a grep pattern, a keyword list);
 #: only its use as code counts: an import, a require, a CLI call, or an API call.
 DIRECT_BROWSER_USE = re.compile(
@@ -224,6 +226,28 @@ def waiting_approval(ledger: dict[str, Any]) -> dict[str, Any] | None:
     if step and step.get("approval") and not step.get("approved"):
         return step
     return None
+
+
+def order_mismatch(path: Path, ledger: dict[str, Any], aliases_path: Path | None = None) -> str:
+    """Why the observed order differs from an approved step's order spec; "" when it
+    matches or no approved step carries a spec (old behavior)."""
+    specs = [
+        s["order"] for s in ledger.get("steps") or []
+        if isinstance(s, dict) and s.get("approved") and s.get("status") not in FINISHED and s.get("order")
+    ]
+    if not specs:
+        return ""
+    try:
+        observed = json.loads((path.parent / order_match.OBSERVED_FILENAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        observed = None
+    if not isinstance(observed, dict):
+        return f"주문서 관측값 파일({order_match.OBSERVED_FILENAME})이 없거나 읽히지 않는다"
+    aliases = order_match.load_aliases(aliases_path or order_match.ADDRESS_ALIASES_PATH)
+    reasons: list[str] = []
+    for spec in specs:
+        reasons.extend(order_match.match_order(spec, observed, aliases)[1])
+    return ", ".join(reasons)
 
 
 def any_approved(ledger: dict[str, Any]) -> bool:
@@ -393,11 +417,14 @@ def cmd_fail(ledger: dict[str, Any], n: int, reason: str, *, replanner: Any = _c
     return f"{n}단계 실패. 남은 단계를 다시 계획했다 ({ledger['replans']}/{MAX_REPLANS})\n" + render(ledger)
 
 
-def cmd_hold(path: Path, what: str, env: dict[str, str] | os._Environ[str]) -> tuple[int, str]:
+def cmd_hold(
+    path: Path, what: str, env: dict[str, str] | os._Environ[str], order: dict[str, Any] | None = None,
+) -> tuple[int, str]:
     """A one-step approval ledger for a risky click the plan did not foresee.
 
     --approved only works with an approved ledger step; with no ledger, this command
     creates the approval step, ends the answer, and the next owner message approves it.
+    An ``order`` spec is kept on the step; the gate then matches it to the observed values.
     """
     current = read(path)
     if current is not None and current.get("status") == "active":
@@ -405,6 +432,8 @@ def cmd_hold(path: Path, what: str, env: dict[str, str] | os._Environ[str]) -> t
     if not what.strip():
         return 3, "거부 : 사용법 : hold <승인받을 동작. 무엇을 얼마에 어디로>"
     steps = clean_steps([{"do": what, "tool": "browser", "approval": True}])
+    if order:
+        steps[0]["order"] = order
     create(path, steps, request=what, turn=(env.get("TURN_ID") or "").strip(), skills=[])
     return 0, (
         f"승인 대기 단계를 만들었다 : 1. {steps[0]['do']}. "
@@ -415,7 +444,19 @@ def cmd_hold(path: Path, what: str, env: dict[str, str] | os._Environ[str]) -> t
 def run_command(path: Path, argv: list[str], env: dict[str, str] | os._Environ[str] | None = None) -> tuple[int, str]:
     env = env if env is not None else os.environ
     if argv and argv[0] == "hold":
-        return cmd_hold(path, " ".join(argv[1:]), env)
+        rest = argv[1:]
+        order: dict[str, Any] | None = None
+        if ORDER_FLAG in rest:
+            i = rest.index(ORDER_FLAG)
+            try:
+                order = order_match.clean_spec(json.loads(rest[i + 1]))
+            except (IndexError, ValueError):
+                order = None
+            if not order:
+                keys = ", ".join(order_match.SPEC_KEYS)
+                return 3, f"거부 : {ORDER_FLAG} 뒤에 주문서 기준 JSON(키 : {keys})이 필요하다"
+            rest = rest[:i] + rest[i + 2:]
+        return cmd_hold(path, " ".join(rest), env, order)
     ledger = read(path)
     if ledger is None:
         return 1, "단계 장부가 없다"
@@ -749,7 +790,14 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
             "승인된 단계가 없어 --approved 를 쓸 수 없다. 결제·발송·삭제는 소유자가 다음 말로 승인한 뒤 "
             "approve 를 기록하고 진행한다. 지금은 멈추고 승인을 구한다"
         ), "approved_without_approval", APPROVED_FLAG
-    turn = (env.get("TURN_ID") or "").strip()
+    if command and _approved_click(command):
+        mismatch = order_mismatch(path, ledger)
+        if mismatch:
+            return (
+                f"주문서 대조 실패 : {mismatch}. 승인된 내용과 화면 값이 다르다. 클릭하지 말고 "
+                "멈춰서 소유자에게 차이를 보고한다"
+            ), "order_mismatch", APPROVED_FLAG
+    turn =(env.get("TURN_ID") or "").strip()
     # # Other request turns that arrive while approval is pending are not blocked.
     running = not turn or turn in (ledger.get("turn"), ledger.get("approved_turn"))
     if running and tool not in READ_TOOLS and not _step_tool_ok(tool, tool_input, command):
