@@ -518,14 +518,38 @@ def _git_read_only(args: list[str]) -> bool:
     return bool(rest) and rest[0] in STEP_GIT_READS and not any(a.startswith("--output") for a in rest)
 
 
-def _step_bash_ok(command: str) -> bool:
+UPLOAD_SCRIPT_TAIL = "/skills/installed/slack-upload/scripts/slackupload.py"
+
+
+def _upload_script_call(words: list[str], segment: str, state_dir: str, assigned: bool) -> bool:
+    """``python3 [-I] <state dir>/skills/installed/slack-upload/scripts/slackupload.py ...`` and nothing else."""
+    if assigned or "`" in segment or "$(" in segment:
+        return False
+    if not words or words[0].rsplit("/", 1)[-1] != "python3":
+        return False
+    rest = words[1:]
+    if rest[:1] == ["-I"]:
+        rest = rest[1:]
+    if not rest:
+        return False
+    allowed = {"$SCA_STATE_DIR" + UPLOAD_SCRIPT_TAIL, "${SCA_STATE_DIR}" + UPLOAD_SCRIPT_TAIL}
+    if state_dir.startswith("/"):
+        allowed.add(state_dir.rstrip("/") + UPLOAD_SCRIPT_TAIL)
+    return rest[0] in allowed
+
+
+def _step_bash_ok(command: str, env: Mapping[str, str] | None = None) -> bool:
+    state_dir = ((env if env is not None else os.environ).get("SCA_STATE_DIR") or "").strip()
     for segment in hookkit.split_segments(hookkit.strip_heredocs(command)):
         if _writes_file(segment):
             return False
         words = hookkit.words(segment)
+        assigned = bool(words) and bool(_ASSIGNMENT.match(words[0]))
         while words and _ASSIGNMENT.match(words[0]):
             words = words[1:]
         if not words:
+            continue
+        if _upload_script_call(words, segment, state_dir, assigned):
             continue
         head = words[0].strip("\"'")
         base = head.rsplit("/", 1)[-1]
@@ -698,9 +722,9 @@ def find_browser_skill(env: Mapping[str, str]) -> Path | None:
     return next((p for p in candidates if p.is_file()), None)
 
 
-def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str) -> bool:
+def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str, env: Mapping[str, str]) -> bool:
     if tool == "Bash":
-        return _step_bash_ok(command)
+        return _step_bash_ok(command, env)
     if tool == "Agent":
         return plan_agent.is_planner_call(tool, tool_input) or tool_input.get("subagent_type") in STEP_AGENTS
     return False
@@ -752,7 +776,7 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
     turn = (env.get("TURN_ID") or "").strip()
     # # Other request turns that arrive while approval is pending are not blocked.
     running = not turn or turn in (ledger.get("turn"), ledger.get("approved_turn"))
-    if running and tool not in READ_TOOLS and not _step_tool_ok(tool, tool_input, command):
+    if running and tool not in READ_TOOLS and not _step_tool_ok(tool, tool_input, command, env):
         return (
             "단계 실행 중에는 장부 명령, browser·vault 스킬 명령, 읽기 도구, executor 만 쓴다. "
             "curl, 직접 스크립트, 다른 명령으로 단계를 대신하지 않는다. 스킬로 안 되면 fail 로 기록한다"

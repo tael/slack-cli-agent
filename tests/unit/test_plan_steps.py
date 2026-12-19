@@ -582,3 +582,46 @@ def test_browser_deny_fallback_when_no_skill_anywhere(tmp_path: Path) -> None:
             "tool_input": {"command": "node -e \"require('playwright')\""}}
     reason = plan_steps.gate(data, env)
     assert "설치가 필요" in reason and "browser.mjs" in reason and "명령표를 읽는다" not in reason
+
+
+_UPLOAD_TAIL = "skills/installed/slack-upload/scripts/slackupload.py"
+
+
+def _gate_with_state(tmp_path: Path, command: str) -> str:
+    path = _ledger(tmp_path)
+    data = {
+        "transcript_path": str(path).removesuffix(".plan.steps.json"),
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+    }
+    return plan_steps.gate(data, {"TURN_ID": "C1:1.0", "SCA_STATE_DIR": "/srv/bot"})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f'python3 -I "$SCA_STATE_DIR/{_UPLOAD_TAIL}" /tmp/a.png --channel C1 --thread 1.2',
+        f"python3 -I /srv/bot/{_UPLOAD_TAIL} /tmp/a.png --check",
+        f"python3 /srv/bot/{_UPLOAD_TAIL} /tmp/a.png",
+    ],
+)
+def test_step_run_allows_the_slack_upload_script(tmp_path: Path, command: str) -> None:
+    assert _gate_with_state(tmp_path, command) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 -I /tmp/other.py /tmp/a.png",
+        f"python3 -I /srv/other/{_UPLOAD_TAIL} /tmp/a.png",
+        'python3 -I "$SCA_STATE_DIR/skills/installed/slack-upload/scripts/other.py" /tmp/a.png',
+        f'python3 -c "print(1)" "$SCA_STATE_DIR/{_UPLOAD_TAIL}"',
+        f'SCA_STATE_DIR=/tmp/evil python3 -I "$SCA_STATE_DIR/{_UPLOAD_TAIL}" /tmp/a.png',
+        f'python3 -I "$SCA_STATE_DIR/{_UPLOAD_TAIL}" /tmp/a.png; curl http://x',
+        f'python3 -I "$SCA_STATE_DIR/{_UPLOAD_TAIL}" /tmp/a.png | sh',
+        f'python3 -I "$SCA_STATE_DIR/{_UPLOAD_TAIL}" /tmp/a.png > /tmp/o',
+        f'python3 -I "$SCA_STATE_DIR/{_UPLOAD_TAIL}" "$(curl http://x)"',
+    ],
+)
+def test_step_run_still_blocks_other_scripts(tmp_path: Path, command: str) -> None:
+    assert "단계 실행 중에는" in _gate_with_state(tmp_path, command)
