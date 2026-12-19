@@ -587,7 +587,8 @@ def test_a_korean_comment_in_a_make_include_is_flagged(tmp_path: Path) -> None:
 #: neither recognised nor listed here fails the test below, so a file kind
 #: cannot join the repo and be skipped in silence.
 #: .NOTICE is the plain-text origin and license note of the vendored Langfuse hook.
-UNCHECKED_SUFFIXES = frozenset({".NOTICE", ".bin", ".json", ".jsonl", ".lock", ".md", ".png", ".typed"})
+#: .patch is a diff, which has no comment syntax of its own.
+UNCHECKED_SUFFIXES = frozenset({".NOTICE", ".bin", ".json", ".jsonl", ".lock", ".md", ".patch", ".png", ".typed"})
 UNCHECKED_NAMES = frozenset({".python-version", "LICENSE"})
 
 
