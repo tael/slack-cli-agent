@@ -34,14 +34,14 @@ _TABLE: dict[str, tuple[str, tuple[str, ...], str]] = {
         ),
     ),
     "executor": (
-        "sonnet", (*_READ, "Bash", "Write", "Edit"),
+        "sonnet", (*_READ, "Bash", "Write"),
         (
             "단계 실행 작업자. 계획된 작은 단계를 장부에 기록하며 순서대로 실행하고 승인 기록·취소도 부른다. "
             "브라우저와 키체인 스킬을 쓴다. 승인 필요 단계 앞에서 멈춘다"
         ),
     ),
     HANDOFF_NAME: (
-        "sonnet", (*_READ, "Bash", "Write", "Edit", "WebSearch", "WebFetch"),
+        "sonnet", (*_READ, "Bash", "Write", "WebSearch", "WebFetch"),
         (
             "넘겨받기. 다른 작업자에 맞지 않는 명령, 웹 조회, MCP 도구 호출을 메인 대신 실행하고 결과를 "
             "돌려준다. 장부 단계는 executor 몫"
