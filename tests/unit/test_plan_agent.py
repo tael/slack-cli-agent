@@ -151,7 +151,7 @@ class TestOutputFormatLine:
 
     LEGACY_V2 = (
         "[출력] 첫 줄부터 JSON 객체 하나만 출력한다. 설명·코드펜스 없음. 키는 type, branches, done_when, "
-        "intent, inputs, ask, output, ack, work 다. type 값은 short, branch, explore 중 하나다. "
+        "intent, inputs, ask, output, ack, work 다. type 값은 short, branch, explore, lite 중 하나다. "
         "branches 원소는 goal, source, depends_on, delegate, returns 다. "
         "inputs 는 최대 6개다\n"
     )

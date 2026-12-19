@@ -306,7 +306,7 @@ def _base_schema(delegation: bool) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
-            "type": {"type": "string", "enum": ["short", "branch", "explore"]},
+            "type": {"type": "string", "enum": ["short", "branch", "explore", "lite"]},
             "done_when": {"type": "array", "maxItems": 3, "items": {"type": "string"}},
             "branches": {
                 "type": "array",
@@ -343,6 +343,9 @@ _PLANNER_HEAD = (
     "- explore : 원인이나 대상을 모르고 앞 결과가 다음 조회를 정한다. 5why, 부검, RCA, 근본원인, "
     "장애·오류 원인 분석, 재발방지 요청은 항상 explore 이고 첫 갈래를 원천별(로그, 메트릭, k8s 이벤트, "
     "DB, 코드, 슬랙)로 2-3개 적는다\n"
+    "- lite : 대상이 하나(URL, 파일, 스레드 ts, 명령 하나)이고 동사가 조회·확인이거나, 대상을 명시한 단건 변경이다. "
+    "원인, RCA, 설계, 구현, PR, 배포, 결제, 삭제, 발송이 들어 있거나 번호 붙은 요구가 2개 이상이면 lite 가 아니다. "
+    "이어 묻는 말인지 여부는 lite 판단에 쓰지 않는다. branches 는 0-1개다\n"
     f"- branch : {BRANCH_RULE}. 순서 의존은 depends_on 으로 적는다. branches 는 1-5개다\n"
     f"- short : {SHORT_RULE}. short 이면 branches 는 빈 배열이다\n"
     "2. done_when 에 이 요청이 끝났다고 볼 조건을 1-3개 적는다. 요청에 나온 것만 쓴다. short 이면 빈 배열이다\n"
@@ -751,7 +754,7 @@ def result_event(stdout: str) -> dict[str, Any] | None:
 
 
 def valid_plan(plan: Any) -> dict[str, Any] | None:
-    if not isinstance(plan, dict) or plan.get("type") not in ("short", "branch", "explore"):
+    if not isinstance(plan, dict) or plan.get("type") not in ("short", "branch", "explore", "lite"):
         return None
     branches = plan.get("branches")
     if not isinstance(branches, list) or not all(
@@ -759,7 +762,7 @@ def valid_plan(plan: Any) -> dict[str, Any] | None:
     ):
         return None
     kind, count = plan["type"], len(branches)
-    bounds = {"short": (0, 0), "branch": (1, 5), "explore": (1, 3)}[kind]
+    bounds = {"short": (0, 0), "branch": (1, 5), "explore": (1, 3), "lite": (0, 1)}[kind]
     if not bounds[0] <= count <= bounds[1]:
         plan["count_note"] = f"{kind}:{count}"  # recorded, plan kept as given
     return plan
@@ -971,8 +974,7 @@ def waiting_text(transcript: str) -> str:
 
 
 def _drop_finished_ledger(transcript: str) -> None:
-    """A new request starts without the previous request's steps unless one
-    of them waits for approval."""
+    """Drop the previous request's steps unless one waits for approval."""
     with contextlib.suppress(Exception):
         module = _steps_module()
         path = module.ledger_path(transcript)
@@ -1044,9 +1046,7 @@ def main(argv: list[str]) -> int:
 
 
 def _waiting_context(data: dict[str, Any]) -> str:
-    """A step from an earlier turn that waits for approval, told before the
-    first model response. The PreToolUse notice arrives with the first tool
-    call, too late."""
+    """An approval-waiting step from an earlier turn; PreToolUse would tell it too late."""
     if not steps_enabled() or (os.environ.get("TURN_TIER") or "").strip() not in {"owner", "owner_trusted"}:
         return ""
     with contextlib.suppress(Exception):

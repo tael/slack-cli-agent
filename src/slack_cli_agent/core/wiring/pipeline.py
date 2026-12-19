@@ -74,6 +74,7 @@ class PipelineWiring:
                     # The plan file's workflow classification goes to the request row (record only).
                     plan_result=app._read_plan_result, plan_file=app._plan_file_path,
                     plan_prestart=app._settings.plan_prestart,
+                    lite_open=app._settings.lite_open,
                 ),
                 ack=deps.AckOptions(
                     intake_ack=app._settings.intake_ack, intake_ack_after_sec=app._settings.intake_ack_after_sec,

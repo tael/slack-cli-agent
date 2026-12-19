@@ -15,12 +15,12 @@ import sys
 from pathlib import Path
 
 try:
-    from slack_cli_agent.guard import hookkit
-    from slack_cli_agent.guard.pretool import plan_gate
+    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard.pretool import lite_counter, plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit
-    from slack_cli_agent.guard.pretool import plan_gate
+    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard.pretool import lite_counter, plan_gate
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "main_direct_guard"
@@ -43,11 +43,28 @@ def _workers(raw: str) -> str:
     return ", ".join(names) or "handoff"
 
 
+def _lite_read(call: hookkit.Call) -> bool:
+    """A read call of an unpromoted lite turn, within the lite tool limit.
+
+    lite_counter runs first and has counted this call, so the call over the
+    limit already finds the plan promoted and takes the normal path.
+    """
+    if lite_counter.lite_plan(call) is None:
+        return False
+    if call.tool_name == "Bash":
+        read = lite_counter.bash_read_only(str(call.tool_input.get("command") or ""))
+    else:
+        read = call.tool_name in lite_counter.READ_TOOLS
+    return read and lite.read_count(lite_counter.turn_id(call))["tool"] <= lite.LITE_TOOL_LIMIT
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     env = call.env
     if not plan_gate.delegation_from_env(dict(env)) or any(env.get(name) for name in NESTED_ENVS):
         return None
     if call.data.get("agent_id") or call.tool_name in AGENT_TOOLS:
+        return None
+    if _lite_read(call):
         return None
     workers = _workers(str(env.get(plan_gate.AGENT_DELEGATION_ENV, "")))
     return hookkit.GuardResult(deny=REASON.format(workers=workers), rule_id="main_direct", match=call.tool_name)

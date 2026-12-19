@@ -426,6 +426,10 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         # JSON list of skill names and descriptions the steps may name.
         "SCA_PLAN_STEPS",
         "SCA_PLAN_SKILLS",
+        # guard/lite: "1" opens the lite plan type to the real path.
+        "SCA_LITE_OPEN",
+        # guard/lite: directory of the shadow log and the lite counters.
+        "SCA_LITE_STATE_DIR",
         # guard/plan_prestart: path of the bot-written planner result for this turn.
         "SCA_PLAN_PRESTART",
         # guard/pretool/plan_gate: "1" adds expected output, assumptions and

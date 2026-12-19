@@ -32,7 +32,9 @@ _PRETOOL = "slack_cli_agent.guard.pretool."
 #: in-memory checks come first; main_direct_guard, turn_budget and
 #: restart_guard deny before any guard touches the disk.
 ORDER: tuple[tuple[str, str, bool], ...] = (
-    # First, so a main call gets one reason whichever guard would also deny it.
+    # Counts and promotes a lite turn; never denies, and must run before main_direct_guard reads the plan.
+    ("lite_counter", _PRETOOL + "lite_counter", False),
+    # Next, so a main call gets one reason whichever guard would also deny it.
     ("main_direct_guard", _PRETOOL + "main_direct_guard", False),
     ("turn_budget", _PRETOOL + "turn_budget", True),
     ("restart_guard", _PRETOOL + "restart_guard", True),

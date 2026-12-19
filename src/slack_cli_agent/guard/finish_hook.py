@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import hookkit, pending_ledger
+from slack_cli_agent.guard import hookkit, lite, pending_ledger, plan_agent
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import plan_retried
 from slack_cli_agent.guard.finish_review import (
@@ -192,6 +192,30 @@ def _read_plan(transcript_path: str) -> object:
         return json.loads(Path(transcript_path + ".plan.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def _record_lite_shadow(transcript_path: str, turn: Turn) -> None:
+    """Append the turn's row when the plan was judged lite: run as branch (shadow) or still lite (opened)."""
+    plan = _read_plan(transcript_path) if transcript_path else None
+    if not isinstance(plan, dict):
+        return
+    opened = lite.lite_open() and plan.get("type") == "lite"
+    if not (plan.get("lite_shadow") or opened):
+        return
+    with contextlib.suppress(Exception):
+        started = plan.get("started_at")
+        elapsed = max(time.time() - float(started), 0.0) if isinstance(started, (int, float)) else 0.0
+        tools = sum(1 for call in turn.tool_calls if call.name not in plan_agent.AGENT_TOOLS)
+        key = os.environ.get("TURN_ID") or transcript_path
+        if opened:
+            lite.opened_record(key, tools, elapsed)
+        else:
+            lite.shadow_record(key, True, tools, elapsed)
+
+
+def _plan_or_none(transcript_path: str) -> dict[str, Any] | None:
+    plan = _read_plan(transcript_path) if transcript_path else None
+    return plan if isinstance(plan, dict) else None
 
 
 def _run_plan_check(
@@ -501,6 +525,26 @@ def _is_recipient_retry_turn(rows: Sequence[Mapping[str, Any]]) -> bool:
     return False
 
 
+def _record_shipped_ledger(
+    payload: Mapping[str, Any], turn: Turn, state_dir: Path | None,
+    verifier: ModelClaimVerifier | None, verify_model: str,
+) -> None:
+    """Ledger the shipped owner answer and spawn the left-item judge when the verifier did not settle it."""
+    if not (turn.is_owner_turn and turn.has_transcript and pending_ledger.enabled()):
+        return
+    session_id = payload.get("session_id")
+    shipped = payload.get("last_assistant_message") or turn.answer or ""
+    _record_ledger(state_dir, session_id, shipped)
+    if (verifier is None or verifier.status != "ok") and not pending_ledger.has_ask(shipped):
+        _spawn_left_judge(state_dir, session_id, shipped, verify_model)
+
+
+def _lite_skips_review(transcript_path: str, turn: Turn) -> bool:
+    """Record the lite row; true when an unpromoted lite turn skips the finish review."""
+    _record_lite_shadow(transcript_path, turn)
+    return lite.lite_open() and lite.is_lite(_plan_or_none(transcript_path))
+
+
 def main(argv: list[str]) -> int:
     if len(argv) >= 3 and argv[1] == "--judge-output":
         return _judge_output_job(Path(argv[2]))
@@ -545,6 +589,8 @@ def main(argv: list[str]) -> int:
                 if turn.is_owner_turn and pending_ledger.enabled() else ()
             ),
         )
+        if _lite_skips_review(transcript_path, turn):
+            return 0
         budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
         state = _read_state(budget_path)
         budget = _budget_from(state, os.environ)
@@ -604,14 +650,8 @@ def main(argv: list[str]) -> int:
             _write_state(budget_path, _next_state(state, budget, final, turn.answer, plan_keys))
         _log_decision(state_dir, session_id, turn, final, budget, verifier, verify_model, elapsed)
 
-        if (
-            final.action != "block" and turn.is_owner_turn and turn.has_transcript
-            and pending_ledger.enabled()
-        ):
-            shipped = payload.get("last_assistant_message") or turn.answer or ""
-            _record_ledger(state_dir, session_id, shipped)
-            if (verifier is None or verifier.status != "ok") and not pending_ledger.has_ask(shipped):
-                _spawn_left_judge(state_dir, session_id, shipped, verify_model)
+        if final.action != "block":
+            _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
         result = final.to_hook_json()
         reminder = _planned_output_reminder(transcript_path) if result else ""
         if reminder:

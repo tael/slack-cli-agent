@@ -21,11 +21,11 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import plan_agent
+    from slack_cli_agent.guard import lite, plan_agent
     from slack_cli_agent.guard.pretool import plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import plan_agent
+    from slack_cli_agent.guard import lite, plan_agent
     from slack_cli_agent.guard.pretool import plan_gate
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -98,6 +98,7 @@ def build_record(
             plan, record, transcript=transcript, request=request, context=context,
             candidates=ps.workflow_candidates(), mode=ps.refine_mode(), intake=ps.intake_enabled(),
         )
+        lite.settle_type(record, record, request)
     return record
 
 

@@ -64,7 +64,7 @@ class IntakeAckStageMixin:
     _main_ack: bool
     _now: Callable[[], float]
     _origin_alive: OriginAliveChecker | None
-    _plan_file: Callable[[str, str, Path], Path | None] | None
+    _plan_file: Callable[[str, str, Path | None], Path | None] | None
     _plan_intake: bool
     _publisher: PublisherPort
 

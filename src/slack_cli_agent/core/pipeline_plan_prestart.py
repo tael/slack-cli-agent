@@ -40,7 +40,7 @@ PRESTART_ENGINE = "claude"
 class PlanStageMixin:
     _engine: Engine
     _plan_prestart: bool
-    _plan_file: Callable[[str, str, Path], Path | None] | None
+    _plan_file: Callable[[str, str, Path | None], Path | None] | None
     _plan_workflows: Mapping[str, str]
     _plan_intake: bool
     _plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None

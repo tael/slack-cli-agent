@@ -76,8 +76,10 @@ class PlanOptions:
     # without plan_* fields.
     plan_result: Callable[[str, str, Path | None], Mapping[str, Any] | None] | None = None
     # (engine, session id, cwd the engine ran in) -> plan file path.
-    plan_file: Callable[[str, str, Path], Path | None] | None = None
+    plan_file: Callable[[str, str, Path | None], Path | None] | None = None
     plan_prestart: bool = False
+    # True opens the lite type to the real path (SCA_LITE_OPEN).
+    lite_open: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

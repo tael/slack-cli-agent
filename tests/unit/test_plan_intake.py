@@ -16,10 +16,10 @@ from slack_cli_agent.guard.pretool import plan_gate
 
 # sha256 of the prompt and sorted-key schema JSON before the intake switch existed.
 BASE_SHA = {
-    False: ("a2bf62e08e1299a57ecd1ccff956d82379da61283a56e91cc540502c94c8b1ed",
-            "2a439752d57724f624e47cdf6db9d88f58ba9a481f0ce79fed1d436aad10ba32"),
-    True: ("721790a33cbad4314950e268e2408f874a564d5ce78623c4a0554003aee66510",
-           "410bffff3883bed31dec7323989e8b0e5518a6fcf855db595c2727d9fbc4f5c1"),
+    False: ("390dba28e281e35bea9965b7efc8740a441208625d78f0dc559634e23eb8775e",
+            "010d82bfbbb09a17e2dfafbe3c86eb40fe4fd2d4e808559bb72d3509f5d5fd25"),
+    True: ("baaf71f8ef44c31de9d1bc82514c586cd6d1c95161a9940a78144ea37bea15bf",
+           "b6f3624208d01defa04ccd20419fc4c6592d7048c4f417fb07b16848ec9db59b"),
 }
 INTAKE: dict[str, Any] = {
     "intent": "서울 날씨 확인", "assumed": ["오늘 기준"], "missing": [], "ask": "",

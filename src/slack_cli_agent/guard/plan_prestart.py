@@ -24,12 +24,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, plan_agent
     from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from slack_cli_agent.guard import hookkit, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, plan_agent
     from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
 
@@ -60,6 +60,10 @@ PRESTART_FIRST_LINE = (
 DELIVERED_REASON = (
     DELIVERED_MARKER + " 이 요청의 계획은 이미 만들어져 있다. "
     "아래 계획대로 진행한다. planner 를 다시 부르지 않는다.\n\n"
+)
+LITE_LINE = (
+    DELIVERED_MARKER + " 이 요청은 lite 다. planner 를 부르지 않는다. "
+    "도구 2회까지 직접 조회할 수 있고 3회째부터 일반 경로로 승격된다."
 )
 DELIVERED_SHORT_REASON = (
     DELIVERED_MARKER + " 이 요청의 계획 유형은 short 다. "
@@ -151,6 +155,8 @@ def _note(transcript: str, result: Mapping[str, Any]) -> None:
 def settle(transcript: str, result: Mapping[str, Any], *, delivery: str, wait_sec: float) -> str:
     """Settle the ready plan into the plan file; returns the plan block for the main ("" for a short plan)."""
     plan = json.loads(json.dumps(result["plan"]))
+    ps = plan_agent._plan_start()
+    pending = plan_gate._read_plan(ps.plan_path(transcript), time.time()) or {}
     record = plan_agent_result.build_record(transcript, "ok", plan, SOURCE)
     record.update({
         "status": "ok", "model": result.get("model") or plan_agent.PLANNER_MODEL,
@@ -158,6 +164,10 @@ def settle(transcript: str, result: Mapping[str, Any], *, delivery: str, wait_se
         "delivery": delivery, "wait_sec": round(wait_sec, 1),
         "prestart_status": "ok", "prestart_elapsed_sec": result.get("elapsed_sec"),
     })
+    if lite.is_lite(record):
+        record["started_at"] = pending.get("started_at") or time.time()
+        plan_agent_result.write(transcript, record)
+        return LITE_LINE
     plan_agent_result.write(transcript, record)
     return plan_agent_result.plan_context(transcript)
 

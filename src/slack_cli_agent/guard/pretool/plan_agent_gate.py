@@ -21,12 +21,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, plan_agent, plan_prestart
+    from slack_cli_agent.guard import hookkit, lite, plan_agent, plan_prestart
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, plan_agent, plan_prestart
+    from slack_cli_agent.guard import hookkit, lite, plan_agent, plan_prestart
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
@@ -95,6 +95,8 @@ def _denied_responses(call: hookkit.Call) -> int:
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     plan = _plan(call.data, call.env)
+    if plan is not None and lite.lite_open(call.env) and lite.is_lite(plan):
+        return None
     status = plan.get("status") if plan is not None else None
     if plan is None or status not in OPEN_STATUSES:
         return None

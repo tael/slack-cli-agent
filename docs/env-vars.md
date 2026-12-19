@@ -59,7 +59,7 @@
 | `SCA_REQUEST_RECEIVED_AT` | 봇이 요청 처리를 시작한 epoch 초. 감사 경과 시간과 트레이스 스팬 시작에 쓴다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.NOTICE`, `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/reliability/restart.py` |
 | `SCA_STATE_DIR` | 봇 상태 디렉터리. 엔진 환경에 넣어 가드 훅과 스킬 스크립트가 로그·원장 위치를 찾는다 | `scripts/deploy.sh`, `src/slack_cli_agent/assets/skills/block-kit/SKILL.md`, `src/slack_cli_agent/assets/skills/block-kit/references/environment.md`, `src/slack_cli_agent/assets/skills/slack-read/SKILL.md`, `src/slack_cli_agent/assets/skills/slack-read/scripts/slackread.py`, `src/slack_cli_agent/assets/skills/slack-upload/SKILL.md`, `src/slack_cli_agent/assets/skills/slack-upload/scripts/slackupload.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_checks.py`, `src/slack_cli_agent/guard/hookkit.py`, `src/slack_cli_agent/guard/plan_steps.py`, `src/slack_cli_agent/guard/posttool/parallel_nudge.py`, `src/slack_cli_agent/guard/pretool/browser_route_guard.py`, `src/slack_cli_agent/guard/pretool/payment_secret_guard.py`, `src/slack_cli_agent/reliability/channel_join.py` |
 | `SCA_TURN_ID_ALIASES` | 턴 ID 를 추가로 내보낼 이름들(쉼표 구분). 봇 프로세스 환경에서만 읽고 자식에게는 넘기지 않는다 | `src/slack_cli_agent/engine/environment.py` |
-| `SCA_VERIFY_NESTED` | 중첩 검증 claude 안에서 세팅해 그 실행이 다시 검증하지 않게 한다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py`, `src/slack_cli_agent/guard/pending_ledger.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/plan_steps.py`, `src/slack_cli_agent/guard/pretool/main_direct_guard.py`, `tools/criteria-eval.py` |
+| `SCA_VERIFY_NESTED` | 중첩 검증 claude 안에서 세팅해 그 실행이 다시 검증하지 않게 한다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py`, `src/slack_cli_agent/guard/pending_ledger.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/plan_steps.py`, `src/slack_cli_agent/guard/pretool/lite_counter.py`, `src/slack_cli_agent/guard/pretool/main_direct_guard.py`, `tools/criteria-eval.py` |
 
 ## 환경변수가 아닌 SCA_ 토큰
 
@@ -67,3 +67,5 @@
 |---|---|---|
 | `SCA_CMD_EOF` | 환경변수 아님. 감시 스크립트 heredoc 종결 태그 | `src/slack_cli_agent/assets/prompts/watch_background_note.md`, `src/slack_cli_agent/reliability/watchresult.py` |
 | `SCA_WATCH_EXIT__` | 환경변수 아님. 감시 스크립트가 출력 끝에 찍는 종료 코드 마커(__SCA_WATCH_EXIT__=<코드>) | `src/slack_cli_agent/assets/prompts/watch_background_note.md`, `src/slack_cli_agent/reliability/watchresult.py` |
+| `SCA_LITE_OPEN` | 기본 미설정=꺼짐. `1` 이면 lite Fast Path 개방(planner 생략, 도구 2회까지 직접 조회) | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite.py` |
+| `SCA_LITE_STATE_DIR` | Shadow 기록과 도구 카운터 상태 디렉터리 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite.py` |

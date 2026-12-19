@@ -22,6 +22,7 @@ from ..engine.invokers import EngineInvoker
 from ..engine.tool_selection import ToolSelection
 from ..guard import pending_ledger as _ledger
 from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
+from ..guard.lite import LITE_OPEN_ENV
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -105,6 +106,7 @@ class EngineEnvMixin:
         _plan_refine: str
         _plan_intake_inject: bool
         _plan_steps: bool
+        _lite_open: bool
         _plan_skills_dir: Path | None
         _plan_intake_check: bool
         _plan_intake_schema: int
@@ -207,6 +209,8 @@ class EngineEnvMixin:
                 env[PLAN_CHECK_ENV] = "1"
             if self._plan_output_check in PLAN_OUTPUT_MODES:
                 env[PLAN_OUTPUT_CHECK_ENV] = self._plan_output_check
+        if self._lite_open:
+            env[LITE_OPEN_ENV] = "1"
         if self._plan_refine in PLAN_REFINE_MODES:
             env[PLAN_REFINE_ENV] = self._plan_refine
         if self._plan_steps:
