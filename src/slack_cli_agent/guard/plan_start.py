@@ -39,7 +39,7 @@ try:
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard.process_group import run_in_group
-from slack_cli_agent.config.planner_workers import WORKER_ROLES, selectable
+from slack_cli_agent.config.planner_workers import FANOUT_RULE, WORKER_ROLES, selectable
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -334,7 +334,7 @@ _PLANNER_HEAD = (
     "- lite : 대상이 하나(URL, 파일, 스레드 ts, 명령 하나)이고 동사가 조회·확인이거나, 대상을 명시한 단건 변경이다. "
     "원인, RCA, 설계, 구현, PR, 배포, 결제, 삭제, 발송이 들어 있거나 번호 붙은 요구가 2개 이상이면 lite 가 아니다. "
     "이어 묻는 말인지 여부는 lite 판단에 쓰지 않는다. branches 는 0-1개다\n"
-    f"- branch : {BRANCH_RULE}. 순서 의존은 depends_on 으로 적는다. branches 는 1-5개다\n"
+    f"- branch : {BRANCH_RULE}. 순서 의존은 depends_on 으로 적는다. branches 는 1-5개다. {FANOUT_RULE}\n"
     f"- short : {SHORT_RULE}. short 이면 branches 는 빈 배열이다\n"
     "2. done_when 에 이 요청이 끝났다고 볼 조건을 1-3개 적는다. 요청에 나온 것만 쓴다. short 이면 빈 배열이다\n"
     "3. 갈래마다 적는다\n"

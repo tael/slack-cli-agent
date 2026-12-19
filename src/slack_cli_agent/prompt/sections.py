@@ -886,8 +886,8 @@ class WorkStyleSection(PromptSection):
 class ParallelToolCallsSection(PromptSection):
     """PARALLEL_TOOL_CALLS_NOTE: batch independent tool calls in one response.
 
-    The work-style note asks for the same in Korean among its other steps.
-    This one stands alone in the engine's own wording because every extra
+    This is the only place the main prompt states the rule; the work-style
+    note no longer repeats it. It stands alone because every extra
     response costs a model round trip, which measured several seconds while
     a turn averaged barely more than one call per round trip. Its closing
     line keeps calls that need an earlier result out of the batch.

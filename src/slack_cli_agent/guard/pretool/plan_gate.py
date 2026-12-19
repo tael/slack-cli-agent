@@ -425,12 +425,23 @@ def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset(
     )
 
 
+def branch_deps(branch: dict[str, Any], index: int, count: int) -> list[int]:
+    """Real prerequisites of branch ``index`` (1-based). Dangling, self, non-integer and
+    non-list refs are dropped: the planner emits them, and one would make an independent branch wait forever."""
+    raw = branch.get("depends_on")
+    if not isinstance(raw, list):
+        return []
+    deps = {d for d in raw if isinstance(d, int) and not isinstance(d, bool) and 1 <= d <= count and d != index}
+    return sorted(deps)
+
+
 def _parallel_calls(plan: dict[str, Any], skills: frozenset[str] | None = None) -> list[str]:
     """Agent calls for the branches that depend on nothing."""
     skills = skill_names() if skills is None else skills
     calls = []
-    for branch in plan.get("branches") or []:
-        if not isinstance(branch, dict) or branch.get("depends_on"):
+    branches = plan.get("branches") or []
+    for i, branch in enumerate(branches, start=1):
+        if not isinstance(branch, dict) or branch_deps(branch, i, len(branches)):
             continue
         brief = delegation_brief(branch, skills)
         calls.append(f'  Agent(subagent_type="{branch_delegate(branch, skills)}", prompt="{brief}")')
@@ -445,10 +456,11 @@ def render(
     done_when = [str(c) for c in plan.get("done_when") or [] if str(c).strip()]
     if done_when:
         lines.append("완료 조건 : " + " / ".join(done_when))
-    for i, branch in enumerate(plan.get("branches") or [], start=1):
+    all_branches = plan.get("branches") or []
+    for i, branch in enumerate(all_branches, start=1):
         if not isinstance(branch, dict):
             continue
-        depends = ", ".join(str(d) for d in branch.get("depends_on") or []) or "없음"
+        depends = ", ".join(str(d) for d in branch_deps(branch, i, len(all_branches))) or "없음"
         line = (
             f"{i}. 목표 : {branch.get('goal', '')} / 원천 : {branch.get('source', '')} / "
             f"의존 : {depends} / 반환 : {branch.get('returns', '')}"

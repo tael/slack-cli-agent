@@ -18,6 +18,12 @@ WORKER_ROLES = {
     GEMINI: "gemini 공개 유튜브 요약·학습 노트 초안·넓은 웹 리서치 수집",
 }
 
+#: Planner prompt: split by source and leave depends_on empty so independent branches run in parallel.
+FANOUT_RULE = (
+    "한 갈래가 원천을 둘 이상 훑으면(로그와 DB, 채널 둘 등) 원천별 갈래로 나누고 서로 depends_on 을 비운다. "
+    "앞 결과가 필요 없는 갈래는 depends_on 을 비워 한꺼번에 병렬로 돌게 한다"
+)
+
 
 def selectable(workers: tuple[str, ...]) -> tuple[str, ...]:
     """Default workers plus gemini, which only an explicit name list selects."""

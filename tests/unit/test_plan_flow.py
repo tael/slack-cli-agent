@@ -457,3 +457,30 @@ class TestDoneWhen:
     def test_done_when_is_optional_in_the_schema(self) -> None:
         schema = ps.schema(False)
         assert "done_when" in schema["properties"] and "done_when" not in schema["required"]
+
+
+class TestPlanGateIndependentFanout:
+    @staticmethod
+    def _branch(goal: str, deps: Any) -> dict[str, Any]:
+        return {"goal": goal, "source": f"{goal}원천", "depends_on": deps, "delegate": "lookup", "returns": "목록"}
+
+    def test_two_independent_branches_make_parallel_block_and_dependent_is_excluded(self) -> None:
+        branches = [self._branch("가", []), self._branch("나", []), self._branch("다", [1, 2])]
+        plan = {"type": "branch", "branches": branches}
+        calls = pg._parallel_calls(plan, frozenset())
+        assert len(calls) == 2
+        assert "목표: 가" in calls[0] and "목표: 나" in calls[1]
+        assert all("목표: 다" not in c for c in calls)
+
+    def test_invalid_depends_on_does_not_drop_independent_branch(self) -> None:
+        branches = [self._branch("가", [9]), self._branch("나", [2]), self._branch("다", [0, True, "1"])]
+        plan = {"type": "branch", "branches": [*branches, self._branch("라", None)]}
+        text = pg.render(plan, delegation=True, force_parallel=True)
+        assert pg.FORCE_PARALLEL_HEAD in text
+        assert len(pg._parallel_calls(plan, frozenset())) == 4
+
+    def test_branch_deps_keeps_only_real_prerequisites(self) -> None:
+        assert pg.branch_deps({"depends_on": [3, 1, 1, 7, 2, 0]}, 2, 3) == [1, 3]
+
+    def test_planner_prompt_asks_to_split_by_source(self) -> None:
+        assert "원천별 갈래로 나누고" in ps._PLANNER_HEAD

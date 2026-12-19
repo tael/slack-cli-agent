@@ -16,6 +16,7 @@ from slack_cli_agent.prompt.sections import (
     SILENT_MARK_LEGACY,
     AskSection,
     CompositionContext,
+    ParallelToolCallsSection,
     WorkStyleSection,
     is_silent,
 )
@@ -143,7 +144,11 @@ class TestWorkStyleSection:
         text = WorkStyleSection().render(_ctx())
         assert "스크립트" in text
         assert "1회 실행" in text
-        assert "한 응답에 함께" in text
+        assert "한 Bash 에 모두 묶어" in text
+
+    def test_does_not_repeat_the_parallel_calls_rule(self) -> None:
+        # The rule lives in ParallelToolCallsSection only.
+        assert "한 응답에 함께" not in WorkStyleSection().render(_ctx())
 
     def test_the_number_lookup_uses_one_exact_match_column(self) -> None:
         text = WorkStyleSection().render(_ctx())
@@ -161,6 +166,20 @@ class TestWorkStyleSection:
         # This instruction is re-sent every turn, so keep it to a few lines.
         text = WorkStyleSection().render(_ctx())
         assert len(text.encode("utf-8")) < 1900
+
+
+class TestParallelToolCallsSection:
+    def test_bundled_note_carries_the_rule_and_the_dependency_limit(self) -> None:
+        text = ParallelToolCallsSection().render(_ctx())
+        assert "independent" in text
+        assert "simultaneously" in text
+        assert "Only batch tool calls that are independent" in text
+
+    def test_dropped_in_aside_and_chat_turns(self) -> None:
+        for flag in ("postmortem", "debug_trace", "format_review"):
+            assert ParallelToolCallsSection().applies_to(_ctx(**{flag: True})) is False
+        assert ParallelToolCallsSection().applies_to(_ctx(channel_mode="chat")) is False
+        assert ParallelToolCallsSection().applies_to(_ctx()) is True
 
 
 def test_code_term_notation_attached_to_work_method_guideline() -> None:
