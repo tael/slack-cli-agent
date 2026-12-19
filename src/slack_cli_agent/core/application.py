@@ -617,7 +617,6 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
     def guard_deny_notify_runner(self) -> PeriodicRunner:
         notifier = GuardDenyNotifier(
             state_dir=self._profile.state_dir, post=self._post_admin_threaded,
-            plan_lookup=lambda session: self._read_plan_result("", session),
         )
         return PeriodicRunner(
             notifier.tick,

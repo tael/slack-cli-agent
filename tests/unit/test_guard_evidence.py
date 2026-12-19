@@ -122,7 +122,7 @@ def test_serial_read_guard_returns_counter_and_threshold(tmp_path: Path) -> None
 def test_turn_budget_returns_remaining_time_and_required_time() -> None:
     call = hookkit.Call(
         {"tool_name": "Bash", "tool_input": {"command": "sleep 1", "timeout": 90_000}},
-        {"TURN_DEADLINE_MONO": str(time.monotonic() + 30)},
+        {"TURN_DEADLINE_MONO": str(time.monotonic() + 30), "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
     )
     denied = turn_budget.check(call)
     assert denied is not None

@@ -82,6 +82,18 @@ class TestHooksBypass:
         assert guard.hooks_bypass("cat .beads/hooks/pre-commit") is None
         assert guard.hooks_bypass("grep -n mypy .beads/hooks/pre-commit") is None
 
+    def test_hook_reads_piped_to_other_commands_pass(self) -> None:
+        assert guard.hooks_bypass("cat .beads/hooks/pre-push | head -80") is None
+        assert guard.hooks_bypass("sed -n 1,80p .beads/hooks/pre-push") is None
+        assert guard.hooks_bypass("cat .git/hooks/pre-commit | tee /tmp/x") is None
+
+    def test_hook_tampering_in_one_segment_denies(self) -> None:
+        assert guard.hooks_bypass("rm .beads/hooks/pre-push") is not None
+        assert guard.hooks_bypass("sed -i s/a/b/ .git/hooks/pre-commit") is not None
+        assert guard.hooks_bypass("chmod -x .beads/hooks/pre-push") is not None
+        assert guard.hooks_bypass("echo x | tee .git/hooks/pre-commit") is not None
+        assert guard.hooks_bypass("ls && rm .git/hooks/pre-commit") is not None
+
 
 class TestMarkerWrite:
     def test_detects_shell_and_tool_writes(self) -> None:

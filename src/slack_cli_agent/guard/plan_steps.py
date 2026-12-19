@@ -581,7 +581,7 @@ STEP_BASH_HEADS = frozenset({
 
 STEP_GIT_READS = frozenset({"status", "log", "diff"})
 #: Agent workers that only look things up.
-STEP_AGENTS = frozenset({"executor", "advisor", "lookup", "probe", "verifier"})
+STEP_AGENTS = frozenset({"executor", "advisor", "lookup", "probe", "verifier", "gemini"})
 
 
 def _writes_file(segment: str) -> bool:

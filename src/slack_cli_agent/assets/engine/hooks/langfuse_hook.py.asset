@@ -2153,6 +2153,14 @@ def collect_plan_sidecar(transcript_path: Path, turn: Turn) -> Tuple[List[str], 
         debug(f"plan sidecar skipped: {e}")
         return [], {}
 
+def collect_gemini_shadow() -> Tuple[List[str], Dict[str, Any]]:
+    """(tags, metadata) for the gemini shadow comparison, from the bot's env. Never raises."""
+    verdict = _short(os.environ.get("SCA_GEMINI_SHADOW", ""))
+    if verdict not in ("hit", "miss"):
+        return [], {}
+    kind = _short(os.environ.get("SCA_WORK_KIND", "")) or "other"
+    return [f"gemini_shadow:{verdict}", f"work:{kind}"], {"gemini_shadow": verdict, "work_kind": kind}
+
 def read_prompt_manifest(session_id: str) -> Optional[Dict[str, Any]]:
     """The session's opening system prompt manifest named by SCA_PROMPT_MANIFEST
     (slack-cli-agent engine/turn_files.py). None unless it belongs to this session."""
@@ -2181,6 +2189,7 @@ def collect_prompt_manifest(session_id: str) -> Tuple[List[str], Dict[str, Any]]
         "drift": bool(sent) and sent != effective,
         "bytes": manifest.get("bytes"),
         "sections": manifest.get("sections") or [],
+        "section_bytes": manifest.get("section_bytes") or {},
         "opened_at": manifest.get("written_at"),
     }
     tags = [f"prompt:{effective[:8]}"] if effective else []
@@ -2201,6 +2210,7 @@ def get_trace_tags(
     if transcript_path is not None:
         tags += [t for t in collect_plan_sidecar(transcript_path, turn)[0] if t not in tags]
         tags += [t for t in collect_prompt_manifest(transcript_path.stem)[0] if t not in tags]
+    tags += [t for t in collect_gemini_shadow()[0] if t not in tags]
     return tags
 
 # ---- Generation payloads ----
@@ -3242,6 +3252,7 @@ def build_trace_metadata(
     prompt_meta = collect_prompt_manifest(session_id)[1]
     if prompt_meta:
         trace_metadata["system_prompt"] = prompt_meta
+    trace_metadata.update(collect_gemini_shadow()[1])
     return trace_metadata
 
 def is_valid_span_id_hex(span_id: Any) -> bool:
@@ -3515,7 +3526,7 @@ def emit_system_prompt_span(langfuse: Langfuse, parent_otel_span: Any, session_i
             langfuse, name="System Prompt", as_type="span", start_time=start,
             parent_otel_span=parent_otel_span,
             input=manifest["system_prompt"],
-            metadata={k: manifest.get(k) for k in ("sha256", "bytes", "sections", "written_at")},
+            metadata={k: manifest.get(k) for k in ("sha256", "bytes", "sections", "section_bytes", "written_at")},
         )
         span.end(end_time=to_otel_nanoseconds(start))
     except Exception as e:

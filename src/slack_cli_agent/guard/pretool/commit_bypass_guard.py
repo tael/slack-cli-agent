@@ -92,9 +92,10 @@ _COMMIT_TREE = re.compile(_GIT + r"[^;&|]*?\bcommit-tree\b")
 #: A hook path under either hook directory, in a command that would remove,
 #: replace, truncate or un-execute it.
 _HOOK_PATH = re.compile(r"(?:\.beads|\.git)/hooks/[A-Za-z0-9._-]*")
+#: ``sed`` only counts with in-place editing; ``sed -n 1,80p`` just reads.
 _HOOK_DESTRUCTIVE = re.compile(
-    r"\b(?:rm|mv|chmod|truncate|install|ln|unlink|sed)\b|>\s*\S*(?:\.beads|\.git)/hooks/"
-    r"|\btee\b"
+    r"\b(?:rm|mv|chmod|truncate|install|ln|unlink)\b|>\s*\S*(?:\.beads|\.git)/hooks/"
+    r"|\btee\b|\bsed\b(?=[^;&|]*\s(?:-[A-Za-z]*i|--in-place))"
 )
 
 #: The marker file name a turn writes to ask the supervisor for a restart.
@@ -151,9 +152,11 @@ def hooks_bypass(command: str) -> tuple[str, str] | None:
         return ("skip_prepush", _DENY_SKIP_PREPUSH)
     if _COMMIT_TREE.search(command):
         return ("commit_tree", _DENY_COMMIT_TREE)
-    hook_path = _HOOK_PATH.search(command)
-    if hook_path and _HOOK_DESTRUCTIVE.search(command):
-        return ("hook_tamper", _DENY_HOOK_TAMPER.format(path=hook_path.group(0)))
+    # Per segment: `cat hook | tee /tmp/x` has the hook and tee in different commands.
+    for segment in hookkit.split_segments(command):
+        hook_path = _HOOK_PATH.search(segment)
+        if hook_path and _HOOK_DESTRUCTIVE.search(segment):
+            return ("hook_tamper", _DENY_HOOK_TAMPER.format(path=hook_path.group(0)))
     return None
 
 

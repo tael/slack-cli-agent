@@ -1,0 +1,254 @@
+{
+  "tests/unit/hook_support.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_application.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_application_lazy_build.py": {
+    "sleep": 1
+  },
+  "tests/unit/test_atomic_file.py": {
+    "sleep": 2
+  },
+  "tests/unit/test_autosync_script.py": {
+    "subprocess": 7
+  },
+  "tests/unit/test_blocked_literals.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_build_stamp.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_checks_entry_point.py": {
+    "sleep": 1,
+    "subprocess": 16
+  },
+  "tests/unit/test_claude_interactive_pty.py": {
+    "sleep": 1,
+    "subprocess": 3
+  },
+  "tests/unit/test_claude_interactive_shim.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_claude_interactive_transport.py": {
+    "subprocess": 1
+  },
+  "tests/unit/test_commit_bypass_guard.py": {
+    "subprocess": 6
+  },
+  "tests/unit/test_commit_msg_hook.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_dedup_helpers.py": {
+    "subprocess": 1
+  },
+  "tests/unit/test_deploy_script.py": {
+    "subprocess": 10
+  },
+  "tests/unit/test_engine.py": {
+    "sleep": 1,
+    "subprocess": 3
+  },
+  "tests/unit/test_engine_exit_salvage.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_engine_prewarm.py": {
+    "sleep": 3
+  },
+  "tests/unit/test_engine_stream.py": {
+    "sleep": 2,
+    "subprocess": 1
+  },
+  "tests/unit/test_engine_stream_json.py": {
+    "sleep": 5,
+    "subprocess": 2
+  },
+  "tests/unit/test_engine_transport.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_env_isolation.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_env_var_registry.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_fast_ack.py": {
+    "sleep": 1
+  },
+  "tests/unit/test_fast_ack_watcher.py": {
+    "sleep": 3
+  },
+  "tests/unit/test_figurative.py": {
+    "subprocess": 4
+  },
+  "tests/unit/test_finish_review.py": {
+    "subprocess": 5
+  },
+  "tests/unit/test_guard_dispatch.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_hangul_ban_wiring.py": {
+    "subprocess": 5
+  },
+  "tests/unit/test_identity.py": {
+    "sleep": 2
+  },
+  "tests/unit/test_intake_ack.py": {
+    "sleep": 3
+  },
+  "tests/unit/test_jobs.py": {
+    "sleep": 4
+  },
+  "tests/unit/test_langfuse_trace.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_main_ref_hook.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_mametchi_kinds_wiring.py": {
+    "sleep": 2
+  },
+  "tests/unit/test_no_finder_litter.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_nonzero_exit_head.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_one_shot_judge_env.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_patch_notes.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_pending_ledger.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_pipeline_session_serial.py": {
+    "sleep": 1
+  },
+  "tests/unit/test_plan_check.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_plan_flow.py": {
+    "subprocess": 5
+  },
+  "tests/unit/test_plan_guidance_precedence.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_plan_output_check.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_plan_prestart.py": {
+    "sleep": 2,
+    "subprocess": 2
+  },
+  "tests/unit/test_plugin_hooks.py": {
+    "sleep": 2
+  },
+  "tests/unit/test_post_deploy_canary.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_precommit_staged_export.py": {
+    "subprocess": 4
+  },
+  "tests/unit/test_preflight_source_tree.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_prepush_checks.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_profile_dir_tools.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_progress_delivery.py": {
+    "sleep": 3
+  },
+  "tests/unit/test_register_console.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_register_launchd.py": {
+    "subprocess": 9
+  },
+  "tests/unit/test_register_manifest_audit.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_release_workflow.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_repeat_guard.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_require_checks.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_rerun_unassigned.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_restart_and_probe.py": {
+    "subprocess": 4
+  },
+  "tests/unit/test_restart_guard.py": {
+    "subprocess": 1
+  },
+  "tests/unit/test_restart_recovery.py": {
+    "sleep": 2
+  },
+  "tests/unit/test_run_wrapper.py": {
+    "sleep": 3,
+    "subprocess": 11
+  },
+  "tests/unit/test_secure_input.py": {
+    "subprocess": 1
+  },
+  "tests/unit/test_serial_read_guard.py": {
+    "sleep": 1,
+    "subprocess": 2
+  },
+  "tests/unit/test_shared_skills.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_slack_read_skill.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_slots.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_source_state.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_stream_breakdown.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_supervisor.py": {
+    "subprocess": 11
+  },
+  "tests/unit/test_supervisor_auto_apply.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_tests_workflow_aggregate.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_timeout_tail.py": {
+    "subprocess": 8
+  },
+  "tests/unit/test_transcribe.py": {
+    "subprocess": 3
+  },
+  "tests/unit/test_vendor_path_guard.py": {
+    "subprocess": 4
+  },
+  "tests/unit/test_watchresult.py": {
+    "sleep": 1,
+    "subprocess": 10
+  },
+  "tests/unit/test_web_metrics.py": {
+    "subprocess": 1
+  },
+  "tests/unit/test_wheel_install.py": {
+    "subprocess": 2
+  },
+  "tests/unit/test_worker.py": {
+    "sleep": 4
+  }
+}

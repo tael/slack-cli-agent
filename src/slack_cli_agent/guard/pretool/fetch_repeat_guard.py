@@ -22,6 +22,7 @@ Never fails the tool call on its own error.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import re
 import sys
@@ -76,7 +77,10 @@ def _host(url: str) -> str:
 
 
 def normalize_url(url: str) -> str:
-    """Scheme and host lowercased, trailing dot, default port and fragment dropped."""
+    """Scheme and host lowercased, trailing dot and default port dropped.
+
+    Query and fragment are kept: offset/page style queries select other content.
+    """
     parts = urlsplit(url.strip())
     scheme = parts.scheme.lower()
     host = (parts.hostname or "").rstrip(".")
@@ -85,7 +89,13 @@ def normalize_url(url: str) -> str:
     except ValueError:
         port = None
     netloc = host if port in (None, DEFAULT_PORTS.get(scheme)) else f"{host}:{port}"
-    return urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
+    return urlunsplit((scheme, netloc, parts.path or "/", parts.query, parts.fragment))
+
+
+def fetch_key(url: str, prompt: object) -> str:
+    """Repeat key: the normalized URL plus a hash of the prompt (a different question is a new fetch)."""
+    digest = hashlib.sha1(str(prompt or "").strip().encode("utf-8")).hexdigest()[:12]
+    return f"{normalize_url(url)}\n{digest}"
 
 
 def agent_records(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -179,17 +189,17 @@ def past_fetches(records: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
             if block.get("type") == "tool_use":
                 tool_input = block.get("input") or {}
                 if block.get("name") == FETCH_TOOL and isinstance(tool_input.get("url"), str):
-                    fetch_urls[use_id] = normalize_url(tool_input["url"])
+                    fetch_urls[use_id] = fetch_key(tool_input["url"], tool_input.get("prompt"))
                 elif block.get("name") == BASH_TOOL and isinstance(tool_input.get("command"), str):
                     commands[use_id] = tool_input["command"]
             elif block.get("type") == "tool_result":
                 text = _content_text(block.get("content"))
                 if use_id in fetch_urls:
-                    url = fetch_urls[use_id]
+                    key = fetch_urls[use_id]
                     if not block.get("is_error"):
-                        fetched.add(url)
+                        fetched.add(key)
                     elif any(mark in text for mark in TIMEOUT_MARKS):
-                        unreachable.add(_host(url))
+                        unreachable.add(_host(key.split("\n", 1)[0]))
                 elif use_id in commands and block.get("is_error"):
                     unreachable |= _bash_failed_hosts(commands[use_id], text)
     return unreachable, fetched
@@ -206,7 +216,9 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     for host in sorted(hosts & unreachable):
         return hookkit.GuardResult(deny=TIMEOUT_REASON.format(host=host), rule_id="timed_out_host")
     url = call.tool_input.get("url")
-    if call.tool_name == FETCH_TOOL and isinstance(url, str) and normalize_url(url) in fetched:
+    if not (call.tool_name == FETCH_TOOL and isinstance(url, str)):
+        return None
+    if fetch_key(url, call.tool_input.get("prompt")) in fetched:
         return hookkit.GuardResult(deny=REPEAT_REASON.format(url=url), rule_id="repeat_url")
     return None
 

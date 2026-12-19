@@ -1,0 +1,24 @@
+"""Planner-side worker names and role lines (stdlib only, used by plan_start)."""
+
+from __future__ import annotations
+
+from slack_cli_agent.config.gemini_worker import WORKER_NAME as GEMINI
+
+#: One planner line per worker; delegate_line keeps the registered ones.
+WORKER_ROLES = {
+    "lookup": "lookup 파일·웹 조회",
+    "analyst": "analyst git·gh·집계 실행",
+    "probe": "probe 봇 로그·세션·트레이스·state",
+    "slack": "slack 슬랙 읽기",
+    "coder": "coder 저장소 코드 수정",
+    "vault": "vault 볼트 노트",
+    "writer": "writer 긴 문서 초안",
+    "verifier": "verifier 낸 결론 재대조",
+    "handoff": "handoff 그 밖의 명령·웹·MCP 호출",
+    GEMINI: "gemini 공개 유튜브 요약·학습 노트 초안·넓은 웹 리서치 수집",
+}
+
+
+def selectable(workers: tuple[str, ...]) -> tuple[str, ...]:
+    """Default workers plus gemini, which only an explicit name list selects."""
+    return (*workers, GEMINI)
