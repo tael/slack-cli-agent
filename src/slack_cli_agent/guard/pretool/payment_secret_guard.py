@@ -47,9 +47,10 @@ _KEYCHAIN_FIND = re.compile(
 
 
 def _is_find_lookup(match: re.Match[str]) -> bool:
-    # A regex literal (security\s+find-..., security[ \t]+find-...) is text, not a lookup.
+    # Only a regex literal (security\s+find-..., security[ \t]+find-...) is text, not a lookup.
+    # Quotes, parens and backticks around "security" still run the command.
     between = match.group(1)
-    return between[:1] in (" ", "\t") and "\\" not in between
+    return "\\" not in between and "[" not in between
 _SERVICE_FLAG = re.compile(r"(?:^|\s)(?:-s|--service)\b")
 _REVEAL = re.compile(r"(?:secret|secure)-reveal", re.IGNORECASE)
 _KEYPAD_CALL = re.compile(r"keypad-pin")

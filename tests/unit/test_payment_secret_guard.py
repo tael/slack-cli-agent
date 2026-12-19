@@ -147,6 +147,27 @@ def test_regex_literals_are_not_lookups(command: str) -> None:
     assert _bash(command) is None
 
 
+@pytest.mark.parametrize("command", [
+    '"/usr/bin/security" find-generic-password -w',
+    "'security' find-generic-password -w",
+    "$(which security) find-generic-password -w",
+    "`security` find-generic-password -w",
+    '"security" find-generic-password -w',
+    "(security) find-generic-password -w",
+    "'/usr/bin/security' find-generic-password -w",
+    '"$(which security)" find-generic-password -w',
+    '"security" "find-generic-password" -w',
+    '"/usr/bin/security"\tfind-generic-password -w',
+])
+def test_quoted_or_wrapped_unnamed_lookup_is_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "keychain_unnamed_lookup"
+
+
+def test_quoted_named_lookup_passes() -> None:
+    assert _bash('"/usr/bin/security" find-generic-password -s foo -w') is None
+
+
 def test_named_lookup_passes() -> None:
     assert _bash("security find-generic-password -s shinji/x -w") is None
     assert _bash("cd /tmp && security find-generic-password --service shinji/x -w") is None
