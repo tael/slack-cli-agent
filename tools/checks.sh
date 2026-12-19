@@ -6,6 +6,7 @@
 #   lint         ruff over src, tests and tools with the full rule set
 #   type         mypy over src (no errors) and tests (per-file ratchet), evaluated for darwin (production)
 #   comments     comment and docstring convention
+#   hygiene      time.sleep and subprocess counts under tests/unit against the baseline
 #   identifiers  non-ASCII identifiers
 #   policy       KST and atomic-write single source, complexity, module length, test wait,
 #                argument count and function-level import ratchets, import cycles,
@@ -64,7 +65,7 @@ packaged() {
 }
 
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|test [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|hygiene|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|test [pytest args...]}"
   exit 2
 }
 
@@ -86,6 +87,9 @@ case "$cmd" in
     ;;
   comments)
     checked python python tools/check_comments.py
+    ;;
+  hygiene)
+    checked python python tools/check_test_hygiene.py
     ;;
   identifiers)
     checked python python tools/check_identifiers.py
@@ -158,7 +162,7 @@ case "$cmd" in
     if [ -n "${SCA_PYTEST_WORKERS:-}" ]; then
       workers=(-n "$SCA_PYTEST_WORKERS")
     fi
-    checked "python -m pytest" python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 ${workers[@]+"${workers[@]}"} "$@"
+    checked "python -m pytest" python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 --durations=0 --durations-min=0.5 ${workers[@]+"${workers[@]}"} "$@"
     ;;
   *)
     usage
