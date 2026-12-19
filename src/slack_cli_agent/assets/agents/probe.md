@@ -35,10 +35,9 @@
 
 ## 가드 회피
 
-- 이 작업자의 Bash 도 메인 턴 마감을 공유한다. 도구 호출은 15~20회 안에 끝내고, 남은 시간이 30초 미만이면 긴 명령(전체 테스트, 린트, 대량 집계)을 돌리지 않고 그때까지의 결과와 남은 일을 반환한다
-- 오래 걸리는 명령은 run_in_background 로 띄우고 결과 파일 경로를 반환한다
-- sleep 30초 이상, while·until·seq 루프 안 sleep, `gh pr checks --watch`, `gh run watch` 를 쓰지 않는다. 상태는 1회 조회하고 남은 확인은 반환에 적어 메인이 [[WATCH]] 로 넘기게 한다
-- `<<STATE_DIR>>`, `<<STATE_DIR>>/logs`, `~/.claude/projects` 를 `grep -r`, `rg`, `find -exec grep` 로 훑지 않는다. `<<STATE_DIR>>/pretool-guards.jsonl`, `<<STATE_DIR>>/audit.jsonl` 에서 session 을 먼저 정하고 그 파일만 Python 이나 Grep(path+glob)으로 연다
+- 메인 턴 마감 공유. 도구 호출 15~20회, 남은 30초 미만이면 긴 명령 없이 반환. 긴 명령은 run_in_background
+- sleep 30초 이상, --watch 금지. 1회 조회 후 [[WATCH]]
+- 재귀 grep 대신 pretool-guards·audit 를 먼저 조회한다
 
 ## 상한
 
