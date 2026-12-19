@@ -39,14 +39,17 @@ _OWNER_PATH = re.compile(r"shinji-owner|payment-delegation", re.IGNORECASE)
 _PIN_ITEM = re.compile(r"coupay-pin", re.IGNORECASE)
 _REDIRECT_INTO = re.compile(r">>?\s*\S*(?:shinji-owner|payment-delegation)", re.IGNORECASE)
 _KEYCHAIN_DUMP = re.compile(r"\bsecurity\b[^\n;|&]*\b(?:dump-keychain|export)\b")
-# Command position only, and a real blank after "security": a regex literal such as
-# security\s+find-generic-password inside a script body is text, not a lookup.
+# Wide match on purpose: shell keywords and wrappers make command position open-ended.
+# Group 1 is the text between "security" and "find-"; group 2 is the arguments.
 _KEYCHAIN_FIND = re.compile(
-    r"""(?:^|[;&|`'"(])[ \t]*"""
-    r"(?:(?:sudo|env|command|exec|nohup|xargs|time|\w+=\S*)[ \t]+)*"
-    r"(?:\S*/)?security[ \t]+[^\n;|&\\]*?\bfind-(?:generic|internet)-password\b([^\n;|&]*)",
-    re.MULTILINE,
+    r"\bsecurity\b([^\n;|&]*?)\bfind-(?:generic|internet)-password\b([^\n;|&]*)"
 )
+
+
+def _is_find_lookup(match: re.Match[str]) -> bool:
+    # A regex literal (security\s+find-..., security[ \t]+find-...) is text, not a lookup.
+    between = match.group(1)
+    return between[:1] in (" ", "\t") and "\\" not in between
 _SERVICE_FLAG = re.compile(r"(?:^|\s)(?:-s|--service)\b")
 _REVEAL = re.compile(r"(?:secret|secure)-reveal", re.IGNORECASE)
 _KEYPAD_CALL = re.compile(r"keypad-pin")
@@ -131,7 +134,7 @@ def _pin_rule(command: str) -> str | None:
     if _KEYCHAIN_DUMP.search(command):
         return "keychain_dump"
     for match in _KEYCHAIN_FIND.finditer(command):
-        if not _SERVICE_FLAG.search(match.group(1)):
+        if _is_find_lookup(match) and not _SERVICE_FLAG.search(match.group(2)):
             return "keychain_unnamed_lookup"
     if _REVEAL.search(command) and re.search(r"\bpin\b", command, re.IGNORECASE):
         return "reveal_pin"

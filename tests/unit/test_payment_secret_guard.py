@@ -109,6 +109,44 @@ def test_real_unnamed_lookups_stay_denied(command: str) -> None:
     assert result is not None and result.rule_id == "keychain_unnamed_lookup"
 
 
+@pytest.mark.parametrize("command", [
+    "if security find-generic-password -w; then echo; fi",
+    "for i in 1; do security find-generic-password -w; done",
+    "{ security find-generic-password -w; }",
+    "! security find-generic-password -w",
+    "timeout 5 security find-generic-password -w",
+    "sudo -u root security find-generic-password -w",
+    "while true; do security find-generic-password -w; done",
+    "if true; then security find-generic-password -w; fi",
+    "arch -arm64 security find-generic-password -w",
+    "nice -n 5 security find-generic-password -w",
+    "env -i security find-generic-password -w",
+    "/usr/bin/security find-internet-password -w",
+    "echo $(security find-generic-password -w)",
+])
+def test_unnamed_lookup_in_any_command_position_is_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "keychain_unnamed_lookup"
+
+
+_REGEX_LITERAL_HEREDOC = (
+    "python3 - <<'PY'\n"
+    'A = r"security\\\\s+find-generic-password"\n'
+    'B = r"security[ \\t]+find-generic-password"\n'
+    "PY"
+)
+
+
+@pytest.mark.parametrize("command", [
+    "echo 'security\\s+find-generic-password'",
+    'grep -E "security\\\\s+find-generic-password" file.py',
+    "grep -E 'security[ \\t]+find-generic-password' file.py",
+    _REGEX_LITERAL_HEREDOC,
+])
+def test_regex_literals_are_not_lookups(command: str) -> None:
+    assert _bash(command) is None
+
+
 def test_named_lookup_passes() -> None:
     assert _bash("security find-generic-password -s shinji/x -w") is None
     assert _bash("cd /tmp && security find-generic-password --service shinji/x -w") is None
