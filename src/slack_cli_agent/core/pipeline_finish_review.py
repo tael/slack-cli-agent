@@ -53,6 +53,7 @@ class FinishReviewStageMixin:
     _plan_file: Callable[[str, str, Path | None], Path | None] | None
     _invoker: EngineInvoker
     _monotonic: Callable[[], float]
+    _lite_open: bool
 
     def _finish_reviewed(self, turn: _Turn, response: EngineResponse) -> EngineResponse:
         """The response after one finish review. Never raises: the answer as it was ships on any failure."""
@@ -103,7 +104,7 @@ class FinishReviewStageMixin:
 
     def _lite_unpromoted(self, turn: _Turn, response: EngineResponse) -> bool:
         """True when the lite gate is open and the session's plan is still lite."""
-        if not lite.lite_open():
+        if not self._lite_open:
             return False
         try:
             find = getattr(self, "_plan_file", None)

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from slack_cli_agent.core import pipeline_finish_review as finish_review_stage
 from slack_cli_agent.core.pipeline_finish_review import FinishReviewStageMixin
 from slack_cli_agent.guard import finish_hook, hookkit, lite
 from slack_cli_agent.guard.pretool import dispatch, install_guard, lite_counter, main_direct_guard, plan_agent_gate
@@ -228,11 +229,42 @@ class TestFinishReview:
         _plan(transcript)
         response = type("R", (), {"engine": "codex", "session_id": "s"})()
         turn: Any = type("T", (), {"workdir": None})()
+        monkeypatch.delenv(lite.LITE_OPEN_ENV, raising=False)
+        stage._lite_open = False
         assert stage._lite_unpromoted(turn, response) is False
-        monkeypatch.setenv(lite.LITE_OPEN_ENV, "1")
+        stage._lite_open = True
         assert stage._lite_unpromoted(turn, response) is True
         lite.promote_state(transcript, "x")
         assert stage._lite_unpromoted(turn, response) is False
+
+    def test_finish_reviewed_follows_setting_not_process_env(
+        self, transcript: str, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv(lite.LITE_OPEN_ENV, raising=False)
+        _plan(transcript)
+        reviewed: list[bool] = []
+
+        def fake_review(**_kw: Any) -> Any:
+            reviewed.append(True)
+            raise RuntimeError("stop")
+
+        monkeypatch.setattr(finish_review_stage, "review_codex_turn", fake_review)
+        stage: Any = FinishReviewStageMixin()
+        stage._codex_review = type("S", (), {"items": lambda *_a: [], "timeout_sec": 10.0})()
+        stage._plan_file = lambda _e, _s, _w: lite.plan_file(transcript)
+        stage._monotonic = lambda: 0.0
+        response = type("R", (), {
+            "engine": "codex", "session_id": "s", "ok": True, "body": "answer",
+        })()
+        turn: Any = type("T", (), {
+            "workdir": None, "start": 0.0, "mono_start": 0.0,
+            "ctx": type("C", (), {"text": "q"})(),
+            "request": type("Q", (), {"engine_env": {}, "review_knowledge": None})(),
+        })()
+        stage._lite_open = True
+        assert stage._finish_reviewed(turn, response) is response and reviewed == []
+        stage._lite_open = False
+        assert stage._finish_reviewed(turn, response) is response and reviewed == [True]
 
 
 def test_stats_split_by_opened(tmp_path: Path) -> None:
