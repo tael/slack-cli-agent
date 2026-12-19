@@ -68,15 +68,18 @@ _SCRIPT_SUFFIX = frozenset({".py", ".sh", ".zsh", ".bash", ".mjs", ".js", ".ts",
 
 REASON_FILE = (
     MARKER + " 결제 위임 기대값 파일(소유자 전용)은 이 봇이 읽거나 쓰거나 옮기지 않는다. "
-    "소유자가 자기 터미널에서만 고친다. 멈추고 소유자에게 필요한 변경을 알린다"
+    "소유자가 자기 터미널에서만 고친다. 결제는 `browser.mjs keypad-pin` 명령이 이 파일을 대조해 처리하니 "
+    "그 명령으로 진행하고, 파일 변경이 꼭 필요할 때만 소유자에게 필요한 변경을 알린다"
 )
 REASON_PIN = (
     MARKER + " 결제 비밀번호 키체인 항목은 조회·노출하지 않는다. keypad-pin 명령이 실행 안에서만 읽는다. "
-    "멈추고 소유자에게 보고한다"
+    "PIN 은 `browser.mjs keypad-pin` 으로 넣고, 다른 비밀번호는 `type --secret-keychain <프로필>/<서비스>` 로 "
+    "입력하며, 키체인에 없으면 `slack-cli-agent secure-input` 으로 소유자에게 받아 저장한다"
 )
 REASON_KEYPAD = (
     MARKER + " keypad-pin 은 환경값을 바꿔 부르지 않고, 실패 기록과 잠금 파일은 소유자만 건드린다. "
-    "멈추고 소유자에게 보고한다"
+    "환경값 없이 `browser.mjs keypad-pin` 을 그대로 다시 부르고, 실패 기록 때문에 거부되면 "
+    "소유자가 그 파일을 지워야 하니 그 사실만 알린다"
 )
 
 

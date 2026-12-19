@@ -225,3 +225,11 @@ def test_keypad_env_override_and_state_tamper_are_denied(command: str) -> None:
 
 def test_reading_the_failure_record_is_allowed() -> None:
     assert _bash("cat $SCA_STATE_DIR/keypad-pin/last-failure.json") is None
+
+
+def test_deny_reasons_name_an_alternative_path() -> None:
+    for reason in (payment_secret_guard.REASON_FILE, payment_secret_guard.REASON_PIN,
+                   payment_secret_guard.REASON_KEYPAD):
+        assert "keypad-pin" in reason
+    assert "--secret-keychain" in payment_secret_guard.REASON_PIN
+    assert "secure-input" in payment_secret_guard.REASON_PIN

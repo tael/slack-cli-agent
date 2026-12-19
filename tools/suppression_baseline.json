@@ -564,8 +564,8 @@
     "unreasoned": 1
   },
   "tests/unit/test_guard_deny_notify.py::type-ignore:arg-type": {
-    "total": 4,
-    "unreasoned": 4
+    "total": 3,
+    "unreasoned": 3
   },
   "tests/unit/test_guard_deny_notify.py::type-ignore:return-value": {
     "total": 1,
