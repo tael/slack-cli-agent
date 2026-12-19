@@ -49,6 +49,7 @@ from slack_cli_agent.engine.claude_interactive.transcript_delta import (
 )
 from slack_cli_agent.engine.claude_interactive.tui_dialogs import KEY_ESC, ScreenBuffer
 from slack_cli_agent.engine.stream import StreamedProcess, run_streaming
+from slack_cli_agent.engine.turn_cancel import register_kill
 
 log = logging.getLogger(__name__)
 
@@ -164,6 +165,7 @@ class InteractiveTransport:
         backend = self.backend_factory(argv, interactive_env(env), cwd)
         # Registered so a worker exit mid-turn still kills the group.
         LIVE_BACKENDS.add(backend)
+        withdraw_kill = register_kill(lambda: backend.terminate(grace=MIN_TERMINATE_GRACE_S))
         try:
             startup = drive_startup(
                 backend, self.clock, min(deadline, started + self.startup_timeout),
@@ -184,6 +186,7 @@ class InteractiveTransport:
                 backend.terminate()
             finally:
                 LIVE_BACKENDS.discard(backend)
+                withdraw_kill()
 
     def _timeout(
         self, cmd: list[str], timeout: float, turn_dir: Path, started: float,

@@ -26,7 +26,9 @@ from .stream import (
     _drain,
     _join_readers,
     _signal_group,
+    stop_group,
 )
+from .turn_cancel import register_kill
 
 log = logging.getLogger(__name__)
 
@@ -188,11 +190,13 @@ class StreamJsonRun:
         self._result_ready = threading.Event()
         self._exited = threading.Event()
         self._readers: list[threading.Thread] = []
+        self._withdraw_kill: Callable[[], None] = lambda: None
         try:
             self._start_watchers(settled, on_stdout_line)
         except BaseException:
             self._abort_start()
             raise
+        self._withdraw_kill = register_kill(lambda: stop_group(self._process, self._exited))
 
     def _start_watchers(self, settled: SettledCheck, on_stdout_line: Callable[[str], None] | None) -> None:
         process = self._process
@@ -213,7 +217,7 @@ class StreamJsonRun:
         _signal_group(process, signal.SIGKILL)
         process.wait()
         self.close_input()
-        LIVE_PROCESSES.discard(process)
+        self._release()
 
     @property
     def pid(self) -> int:
@@ -243,6 +247,10 @@ class StreamJsonRun:
             self._cmd, 0, "".join(list(self._out)), "".join(list(self._err)), output_truncated=False,
         )
 
+    def _release(self) -> None:
+        LIVE_PROCESSES.discard(self._process)
+        self._withdraw_kill()
+
     def cancel(self) -> None:
         """Ends the process group now and reaps it; for a run nobody will collect."""
         self._state.abandon()
@@ -253,7 +261,7 @@ class StreamJsonRun:
         self._process.wait()
         self.close_input()
         _join_readers(self._readers, self._process)
-        LIVE_PROCESSES.discard(self._process)
+        self._release()
 
     def _finish_exited(self) -> StreamedProcess:
         process = self._process
@@ -262,7 +270,7 @@ class StreamJsonRun:
         self._state.cancel()
         self._state.join_if_expired()
         truncated = not _join_readers(self._readers, process)
-        LIVE_PROCESSES.discard(process)
+        self._release()
         if self._state.expired.is_set():
             raise subprocess.TimeoutExpired(
                 self._cmd, self._timeout, output="".join(self._out), stderr="".join(self._err),
@@ -283,7 +291,7 @@ class StreamJsonRun:
             if returncode not in (0, None):
                 log.warning("결과를 돌려준 뒤 엔진이 종료코드 %s 로 끝났다 : pid=%d", returncode, process.pid)
         finally:
-            LIVE_PROCESSES.discard(process)
+            self._release()
 
 
 def _wait_exit(process: subprocess.Popen[str], exited: threading.Event) -> None:

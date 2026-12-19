@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from typing import IO, Any
 
 from ..core.audit_execution_path import INTERACTIVE_RAW_KEY, interactive_block_of_output
+from .turn_cancel import register_kill
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +66,24 @@ def _signal_group(process: subprocess.Popen[str], sig: int) -> None:
             process.send_signal(sig)
         except ProcessLookupError:
             return
+
+
+def stop_group(process: subprocess.Popen[str], exited: threading.Event) -> None:
+    """Ends the engine group for a user stop without blocking the caller.
+
+    SIGTERM now; SIGKILL once the grace has passed or the leader has exited,
+    which reaches a tool subprocess that ignored SIGTERM. A leader that is
+    already reaped means the run is over and its group id may be reused.
+    """
+    if process.returncode is not None:
+        return
+    _signal_group(process, signal.SIGTERM)
+
+    def escalate() -> None:
+        exited.wait(TERM_GRACE_SEC)
+        _signal_group(process, signal.SIGKILL)
+
+    threading.Thread(target=escalate, daemon=True, name="stop-escalate").start()
 
 
 def _drain(stream: IO[str], chunks: list[str], on_line: Callable[[str], None] | None) -> None:
@@ -115,6 +134,7 @@ def run_streaming(
         reader.start()
     expired = threading.Event()
     exited = threading.Event()
+    withdraw_kill = register_kill(lambda: stop_group(process, exited))
 
     def _on_deadline() -> None:
         expired.set()
@@ -135,6 +155,7 @@ def run_streaming(
     finally:
         exited.set()
         deadline.cancel()
+        withdraw_kill()
     if expired.is_set():
         deadline.join()
     truncated = not _join_readers(readers, process)

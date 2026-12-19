@@ -31,12 +31,14 @@ log = logging.getLogger(__name__)
 SILENT_MARK_EMOJI = "zipper_mouth_face"
 # A closed set so every silent mark can be listed in DONE_EMOJI; anything
 # else falls back to zipper.
+USER_STOPPED_REASON = "user_stopped"
 SILENT_REASON_EMOJI: Mapping[str, str] = {
     "감사": "bow",
     "동의": "+1",
     "확인": "ok_hand",
     "타인": "speak_no_evil",
     "마무리": "wave",
+    USER_STOPPED_REASON: "black_square_for_stop",
 }
 DONE_EMOJI = frozenset({"white_check_mark", SILENT_MARK_EMOJI, *SILENT_REASON_EMOJI.values()})
 

@@ -46,6 +46,15 @@ class FakeJobQueue:
     def holds_lease(self, fence: JobFence) -> bool:
         raise NotImplementedError
 
+    def running_requester(self, channel: str, thread_ts: str) -> str | None:
+        raise NotImplementedError
+
+    def request_stop(self, channel: str, thread_ts: str, requester: str) -> bool:
+        raise NotImplementedError
+
+    def stop_requested(self, job_id: int, lease: str) -> bool:
+        raise NotImplementedError
+
     def attach_absorbed(
         self, channel: str, message_ts: str, targets: Sequence[str], *, fence: JobFence | None = None,
     ) -> bool:

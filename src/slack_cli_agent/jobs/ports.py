@@ -107,6 +107,19 @@ class JobQueue(Protocol):
     def holds_lease(self, fence: JobFence) -> bool:
         """True while the running job still belongs to the claim in `fence`."""
 
+    def running_requester(self, channel: str, thread_ts: str) -> str | None:
+        """The requester of the job running on this thread, or None when none is running."""
+
+    def request_stop(self, channel: str, thread_ts: str, requester: str) -> bool:
+        """Marks the running job of this thread, started by `requester`, as stopped by the user.
+
+        True only when the mark is new; a repeat for the same claim, a queued
+        job and a finished one all return False.
+        """
+
+    def stop_requested(self, job_id: int, lease: str) -> bool:
+        """True while the claim `lease` of this running job carries a user stop."""
+
     def claim_next(self, worker_id: str) -> Job | None:
         """Claim the oldest queued job on a thread with no job running.
 

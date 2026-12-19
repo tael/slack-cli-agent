@@ -15,6 +15,7 @@ from slack_cli_agent.slack.reactions import (
     DONE_EMOJI,
     SILENT_MARK_EMOJI,
     SILENT_REASON_EMOJI,
+    USER_STOPPED_REASON,
     ReactionMarker,
     silent_emoji,
 )
@@ -74,7 +75,7 @@ def test_same_emoji_by_human_is_not_done() -> None:
 
 
 def test_reason_lists_are_same_on_both_sides() -> None:
-    assert set(SILENT_REASONS) == set(SILENT_REASON_EMOJI)
+    assert set(SILENT_REASONS) | {USER_STOPPED_REASON} == set(SILENT_REASON_EMOJI)
 
 
 def test_reason_attached_silence_mid_body_is_still_silence() -> None:

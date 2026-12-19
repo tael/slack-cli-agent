@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -22,6 +23,7 @@ from ..core.lifecycle import InflightCounter, InflightRegistry
 from ..core.ports import HandleOutcome, RequestHandler
 from ..engine.claude_interactive.pty_driver import terminate_live_interactive
 from ..engine.stream_json import terminate_live_stream_json
+from ..engine.turn_cancel import TurnCancel, holding_cancel
 from ..jobs.claim import holding_claim
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.ports import Job, JobFence, JobQueue, LeaseLostError, ReclaimResult
@@ -29,7 +31,7 @@ from ..reliability.catchup import CatchupReport, RetryStatus
 from ..reliability.ports import CatchupPort
 from ..reliability.restart import APPLY_HOLD_MAX_SEC, APPLY_REQUESTER_GRACE_SEC, ApplyRequest
 from ..reliability.watchjobs import ActiveWatchPort
-from ..slack.reactions import ReactionMarker
+from ..slack.reactions import USER_STOPPED_REASON, ReactionMarker
 from .auto_resume import absorbed_targets, next_step_ts, reaction_ts
 from .slots import ConcurrencySlots, SlotToken, ThreadSlots
 from .wake import IdleWake
@@ -39,6 +41,8 @@ _REAL_SLEEP = time.sleep
 _Mark = Callable[[str, str], None]
 
 ORPHAN_MARK_WINDOW_SEC = 6 * 3600.0
+#: How often a running turn looks for a user stop; the heartbeat keeps its own interval.
+STOP_POLL_SEC = 1.0
 ORPHAN_MARK_MAX_LOOKUPS = 50
 ATTACH_ABSORBED_ATTEMPTS = 2
 ORPHAN_MARK_MAX_ATTEMPTS = 3
@@ -265,8 +269,9 @@ class Worker:
                 context = context.with_first_reaction(self._now())
 
         stop_event = threading.Event()
+        cancel = TurnCancel()
         beat = threading.Thread(
-            target=self._heartbeat_loop, args=(job.id, job.lease, stop_event), daemon=True
+            target=self._heartbeat_loop, args=(job.id, job.lease, stop_event, cancel), daemon=True
         )
         beat.start()
         try:
@@ -275,7 +280,7 @@ class Worker:
             # needs to wait for.
             with self._inflight.work(), self._active.track(
                 context.channel, context.ts, self._now()
-            ), holding_claim(job):
+            ), holding_claim(job), holding_cancel(cancel):
                 outcome = self._safe_handle(context)
         finally:
             stop_event.set()
@@ -365,13 +370,31 @@ class Worker:
             log.exception("처리기 예외로 작업 실패: channel=%s ts=%s", context.channel, context.ts)
             return HandleOutcome(ok=False, failure=str(exc))
 
-    def _heartbeat_loop(self, job_id: int, lease: str, stop_event: threading.Event) -> None:
+    def _heartbeat_loop(
+        self, job_id: int, lease: str, stop_event: threading.Event, cancel: TurnCancel,
+    ) -> None:
+        """Beats at the heartbeat interval and, in shorter slices, looks for a user stop of this claim."""
         interval = self._settings.heartbeat_interval_sec
+        slice_sec = min(interval, STOP_POLL_SEC)
+        since_beat = 0.0
         while not stop_event.is_set():
-            self._heartbeat_wait(stop_event, interval)
+            self._heartbeat_wait(stop_event, slice_sec)
             if stop_event.is_set():
                 break
-            self._queue.heartbeat(job_id, lease)
+            since_beat += slice_sec
+            if since_beat >= interval:
+                since_beat = 0.0
+                self._queue.heartbeat(job_id, lease)
+            if not cancel.cancelled and self._stop_requested(job_id, lease):
+                log.info("사용자 중단 요청에 이 턴의 엔진을 종료한다 : 작업 %d", job_id)
+                cancel.cancel()
+
+    def _stop_requested(self, job_id: int, lease: str) -> bool:
+        try:
+            return self._queue.stop_requested(job_id, lease)
+        except sqlite3.Error:
+            log.warning("중단 요청 조회 실패 : 작업 %d", job_id, exc_info=True)
+            return False
 
     def _absorbed_by(self, context: RequestContext, buried: Sequence[RequestContext]) -> list[str]:
         """Reaction targets that settle with this turn: the messages buried behind it and
@@ -476,6 +499,16 @@ class Worker:
         if outcome.watching:
             return self._markers.mark_watch, self._markers.mark_done
         return self._markers.mark_done, self._markers.mark_done
+
+    def _complete_stopped(self, job: Job) -> bool:
+        """A turn the user stopped is finished, not requeued: a requeue would run the stopped turn again."""
+        if not self._queue.stop_requested(job.id, job.lease):
+            return False
+        if self._queue.complete(job.id, True, "", lease=job.lease):
+            channel, ts = job.context.channel, reaction_ts(job.context)
+            self._markers.clear_processing(channel, ts)
+            self._markers.mark_silent(channel, ts, USER_STOPPED_REASON)
+        return True
 
     def reclaim(self) -> ReclaimResult:
         # The jobs this process is handling are excluded: their heartbeat looks stale
@@ -673,6 +706,8 @@ class Worker:
             self._running.clear()
             self._started_at.clear()
         for job in running:
+            if self._complete_stopped(job):
+                continue
             if requester is not None and job.id == requester.id:
                 # Requeued, the same turn would run again on the new process and write
                 # the marker again (restart loop). Its reply is already out; it only

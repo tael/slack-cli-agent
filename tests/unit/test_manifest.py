@@ -138,6 +138,12 @@ class TestRepositoryCanonicalCopy:
         the template still carries the policy and must not disappear."""
         assert (SLACK_APPS / "_template.json").is_file()
 
+    def test_the_template_subscribes_to_the_agent_stop_event_without_requiring_it(self) -> None:
+        template = AppManifest.from_path(SLACK_APPS / "_template.json")
+
+        assert "agent_session_stopped" in template.bot_events
+        assert "agent_session_stopped" not in ManifestContract.REQUIRED_EVENTS
+
     def test_all_canonicals_honor_the_contract(self) -> None:
         bad = {
             p.name: ManifestContract().violations(AppManifest.from_path(p))

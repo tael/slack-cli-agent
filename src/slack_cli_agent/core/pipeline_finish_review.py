@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..engine.base import EngineResponse, Usage
+from ..engine.turn_cancel import turn_stopped
 from ..guard.codex_finish_review import FinishReviewOutcome, review_codex_turn
 from ..prompt.sections import is_silent
 
@@ -56,7 +57,7 @@ class FinishReviewStageMixin:
         session = response.session_id or ""
         if (
             source is None or not session or not response.ok or response.engine != CODEX_ENGINE
-            or is_silent(response.body)
+            or is_silent(response.body) or turn_stopped()
         ):
             return response
         reruns: list[EngineResponse] = []

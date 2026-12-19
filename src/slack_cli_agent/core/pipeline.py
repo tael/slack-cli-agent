@@ -38,6 +38,7 @@ from ..engine.base import (
     model_usage_audit,
 )
 from ..engine.tool_selection import ToolSelection
+from ..engine.turn_cancel import turn_stopped
 from ..guard.base import GuardContext
 from ..guard.mentions import (
     Recipient,
@@ -380,7 +381,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         """The progress display for this request, or a pass-through when it has none."""
         if self._progress is None or turn.progress_log is None:
             return nullcontext()
-        return self._progress.turn_session(turn.ctx, turn.progress_log, lambda: bool(turn.response.failure_reason))
+        return self._progress.turn_session(turn.ctx, turn.progress_log, lambda: self._shows_failure(turn))
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
         _answer_posted.set(False)
@@ -391,6 +392,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             self._run_engine(turn)
         finally:
             self._cancel_warm(turn.request.request_id)
+        if turn_stopped():
+            return self._finish_stopped(turn)
         if not turn.response.ok:
             return self._finish_failed(turn)
         self._settle_session(turn)
@@ -653,10 +656,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._auto_resume.take_reservation(ctx, turn.start)
         return HandleOutcome(ok=False, failure=failure, resumed=timeout.resumed, answered=timeout.answered)
 
-    def _finish_silent(self, turn: _Turn, reason: str = "") -> HandleOutcome:
-        self._record(turn)
-        self._audit.record(IncidentKind.SILENT.value, channel=turn.ctx.channel, thread_ts=turn.ctx.thread_ts)
-        return HandleOutcome(ok=True, silent=True, silent_reason=reason)
 
     def _settle_session(self, turn: _Turn) -> None:
         """Keeps the session the engine answered on and reruns a silence the turn owes an answer."""

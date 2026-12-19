@@ -148,6 +148,7 @@ class IngressService:
         gateway.on("app_mention", self.handle_app_mention)
         gateway.on("message", self.handle_message)
         gateway.on("reaction_added", self.handle_reaction)
+        gateway.on("agent_session_stopped", self.handle_agent_session_stopped)
         if self._assistant is not None:
             gateway.on("assistant_thread_started", self.handle_assistant_thread_started)
         for event_type, handler in self._extra_handlers:
@@ -181,6 +182,27 @@ class IngressService:
         ):
             return
         self._assistant.thread_started(event)
+
+    def handle_agent_session_stopped(self, event: Mapping[str, Any]) -> None:
+        """The stop button of the agent status: asks the worker to end the running turn of that thread.
+
+        No dedup key is used (the event has no message ts); a repeat is a no-op because the
+        mark is set only while the claim does not carry it. A queued job is left alone.
+        """
+        channel = str(event.get("channel") or "")
+        thread_ts = str(event.get("thread_ts") or "")
+        user = str(event.get("user") or "")
+        if not channel or not thread_ts:
+            return
+        requester = self._queue.running_requester(channel, thread_ts)
+        if requester is None:
+            log.info("중단 요청이 왔으나 실행 중인 턴이 없다 : %s %s", channel, thread_ts)
+            return
+        if not self._access.may_stop(channel, user, requester):
+            log.info("중단 권한이 없어 요청을 무시한다 : %s %s : %s", channel, thread_ts, user)
+            return
+        if self._queue.request_stop(channel, thread_ts, requester):
+            log.info("사용자 중단을 요청했다 : %s %s : %s", channel, thread_ts, user)
 
     def handle_reaction(self, event: Mapping[str, Any]) -> None:
         # Caught here so one bad event doesn't stop future reaction events from being handled.

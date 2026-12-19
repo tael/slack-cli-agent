@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..engine.turn_cancel import turn_stopped
+
 # A retry on a fresh session has to reload context, so it mostly rescues a hung or broken
 # resume, not a long task. The first attempt plus the retry stay within this multiple of the limit.
 RETRY_TOTAL_RATIO = 1.25
@@ -25,7 +27,9 @@ class RetryPolicy:
     def budget(self, turn: Any, elapsed_sec: float, auto_resume: Any) -> float | None:
         """Seconds a new-session retry of the failed `turn` may run; None when it is not retried."""
         response = turn.response
-        if response.ok or not self._sessions.should_retry_with_new_session(response.failure_reason or ""):
+        if turn_stopped() or response.ok:
+            return None
+        if not self._sessions.should_retry_with_new_session(response.failure_reason or ""):
             return None
         if auto_resume.lease_lost() or auto_resume.reserve_timeout_resume(turn):
             return None

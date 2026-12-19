@@ -15,6 +15,7 @@ from test_admin_admission import admin_context
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.context import RequestContext
 from slack_cli_agent.core.ports import HandleOutcome
+from slack_cli_agent.core.worker import STOP_POLL_SEC
 from slack_cli_agent.guard.watch import WATCH_MARK_EMOJI
 from slack_cli_agent.jobs.heartbeat import WorkerHeartbeat
 from slack_cli_agent.jobs.ports import ReclaimResult
@@ -376,14 +377,12 @@ class TestHeartbeat:
     def test_the_injected_sleep_is_also_used_for_the_heartbeat_standby(self, database) -> None:
         settings = RuntimeSettings(heartbeat_interval_sec=7.5)
         waited: list[float] = []
-        worker, queue, _client = make_worker(
-            database=database, settings=settings, sleep=waited.append
-        )
+        worker, queue, _client = make_worker(database=database, settings=settings, sleep=waited.append)
         queue.enqueue(ctx("1.1"))
 
         worker.run_once()
 
-        assert set(waited) <= {7.5}
+        assert set(waited) <= {STOP_POLL_SEC}
 
 
 class TestReclaim:

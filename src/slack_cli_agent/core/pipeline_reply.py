@@ -56,6 +56,7 @@ from .markers import (
 )
 from .mcp_routing import encode_servers, select_mcp_servers
 from .origin_probe import OriginProbeMixin
+from .pipeline_finish import FinishOutcomeMixin
 from .pipeline_finish_review import FinishReviewStageMixin
 from .pipeline_ports import (
     FallbackPair,
@@ -166,7 +167,7 @@ def _watch_due_of(result: Any) -> str:
 
 
 
-class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin):
+class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMixin):
     _audit: AuditPort
     _auto_resume: AutoResume
     _awaiting: AwaitingPort | None

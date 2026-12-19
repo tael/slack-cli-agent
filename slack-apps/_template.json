@@ -59,7 +59,8 @@
         "message.im",
         "message.mpim",
         "reaction_added",
-        "assistant_thread_started"
+        "assistant_thread_started",
+        "agent_session_stopped"
       ]
     },
     "interactivity": {

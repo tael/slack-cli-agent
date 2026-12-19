@@ -89,6 +89,33 @@ class SqliteJobQueue(SqliteRepository):
         with self._transaction() as conn:
             return self._holds(conn, fence)
 
+    def running_requester(self, channel: str, thread_ts: str) -> str | None:
+        row = self._fetch_one(
+            "SELECT user_id FROM jobs WHERE channel = ? AND thread_ts = ? AND status = ?",
+            (channel, thread_ts, JobStatus.RUNNING.value),
+        )
+        return None if row is None else str(row["user_id"] or "")
+
+    def request_stop(self, channel: str, thread_ts: str, requester: str) -> bool:
+        """The condition carries the dedupe: a second call for the same claim updates nothing."""
+        cursor = self._execute(
+            """
+            UPDATE jobs SET stop_lease = lease
+             WHERE channel = ? AND thread_ts = ? AND status = ? AND user_id = ?
+               AND lease != '' AND stop_lease != lease
+            """,
+            (channel, thread_ts, JobStatus.RUNNING.value, requester),
+        )
+        return cursor.rowcount > 0
+
+    def stop_requested(self, job_id: int, lease: str) -> bool:
+        if not lease:
+            return False
+        return self._fetch_one(
+            "SELECT 1 FROM jobs WHERE id = ? AND status = ? AND lease = ? AND stop_lease = lease",
+            (job_id, JobStatus.RUNNING.value, lease),
+        ) is not None
+
     @staticmethod
     def _holds(conn: sqlite3.Connection, fence: JobFence) -> bool:
         row = conn.execute(

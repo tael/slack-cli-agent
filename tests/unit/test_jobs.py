@@ -580,3 +580,69 @@ class TestFailedItemReregistration:
         queue.claim_next("w")
         assert queue.enqueue(ctx("1.0")) is False
         assert queue.pending() == []
+
+
+class TestUserStop:
+    def test_marks_only_the_running_job_of_the_thread(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        job = claim(queue, "w")
+
+        assert queue.running_requester("C1", "1.1") == "U1"
+        assert queue.request_stop("C1", "1.1", "U1") is True
+        assert queue.stop_requested(job.id, job.lease) is True
+
+    def test_a_repeat_for_the_same_claim_marks_nothing(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        claim(queue, "w")
+
+        assert queue.request_stop("C1", "1.1", "U1") is True
+        assert queue.request_stop("C1", "1.1", "U1") is False
+
+    def test_a_queued_job_is_not_marked(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+
+        assert queue.running_requester("C1", "1.1") is None
+        assert queue.request_stop("C1", "1.1", "U1") is False
+
+    def test_a_finished_job_is_not_marked(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        job = claim(queue, "w")
+        _done(queue, job)
+
+        assert queue.request_stop("C1", "1.1", "U1") is False
+        assert queue.stop_requested(job.id, job.lease) is False
+
+    def test_another_requester_does_not_match(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        job = claim(queue, "w")
+
+        assert queue.request_stop("C1", "1.1", "U2") is False
+        assert queue.stop_requested(job.id, job.lease) is False
+
+    def test_another_thread_is_untouched(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        queue.enqueue(ctx("2.1"))
+        first = claim(queue, "w")
+        second = claim(queue, "w")
+
+        assert queue.request_stop("C1", "1.1", "U1") is True
+        assert queue.stop_requested(first.id, first.lease) is True
+        assert queue.stop_requested(second.id, second.lease) is False
+
+    def test_the_mark_does_not_survive_a_requeue_and_reclaim(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        first = claim(queue, "w")
+        queue.request_stop("C1", "1.1", "U1")
+        queue.requeue(first.id, lease=first.lease)
+
+        second = claim(queue, "w")
+
+        assert second.lease != first.lease
+        assert queue.stop_requested(second.id, second.lease) is False
+        assert queue.stop_requested(first.id, first.lease) is False
+
+    def test_an_empty_lease_never_reads_as_stopped(self, queue: SqliteJobQueue) -> None:
+        queue.enqueue(ctx("1.1"))
+        job = claim(queue, "w")
+
+        assert queue.stop_requested(job.id, "") is False

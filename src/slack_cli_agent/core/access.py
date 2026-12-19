@@ -88,6 +88,15 @@ class RequestAccess:
         log.info("허용되지 않은 대화에서 온 요청이라 무시한다 : %s : %s", channel, user)
         return False
 
+    def may_stop(self, channel: str, user: str, requester: str) -> bool:
+        """Whether `user` may stop the turn `requester` started: the requester, the owner or a controller."""
+        if not user:
+            return False
+        if user == requester:
+            return True
+        principal = self._policy.principal_for(channel, user)
+        return principal.trust is TrustLevel.OWNER or principal.is_controller
+
     def register_owner_channel(self, channel: str, user: str, thread_ts: str) -> None:
         """Registers the channel the owner just called in, so other people can
         use the bot there too. DMs are left out: every DM would otherwise land

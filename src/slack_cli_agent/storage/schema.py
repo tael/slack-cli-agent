@@ -314,6 +314,17 @@ report. It is separate from due_at, which gates `due()` and `expired()`.
 reports_sent counts interim reports posted, to cap the noise per watch."""
 
 
+V17_JOB_STOP_LEASE_SQL = """
+ALTER TABLE jobs ADD COLUMN stop_lease TEXT NOT NULL DEFAULT '';
+"""
+"""The lease of the claim a user asked to stop; empty when nobody did.
+
+A stop counts only while it equals the row's current lease. A claim gets a
+fresh lease and a requeue clears it, so a stop aimed at one attempt never
+carries over to the next without any reset on the claim paths.
+"""
+
+
 # Never edit an applied step; add a new one instead.
 MIGRATIONS: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (1, "초기 스키마", _statements(V1_INITIAL_SQL)),
@@ -332,6 +343,7 @@ MIGRATIONS: tuple[tuple[int, str, tuple[str, ...]], ...] = (
     (14, "세션에 붙인 MCP 서버와 마지막 컨텍스트 토큰 추가", _statements(V14_SESSION_CONTEXT_SQL)),
     (15, "세션에 연 턴의 시스템 지침 지문 추가", _statements(V15_SESSION_PROMPT_FINGERPRINT_SQL)),
     (16, "감시 작업에 중간 보고 기한과 횟수 추가", _statements(V16_WATCH_JOB_PROGRESS_SQL)),
+    (17, "작업에 사용자 중단 요청 표시 추가", _statements(V17_JOB_STOP_LEASE_SQL)),
 )
 
 SCHEMA_VERSION = MIGRATIONS[-1][0]
