@@ -150,6 +150,15 @@ class _PendingUpdate:
     logged: bool = False
 
 
+@dataclass(frozen=True)
+class _UpdateNotes:
+    """Patch notes worked out when the update request was written."""
+
+    old: str
+    new: str
+    lines: tuple[str, ...]
+
+
 class ApplySupervisor:
     def __init__(
         self,
@@ -222,6 +231,12 @@ class ApplySupervisor:
         self._inflight = inflight
         self._idle_max_wait = idle_max_wait_sec
         self._update: _PendingUpdate | None = None
+        self._patch_notes: Callable[[GitRunner, str, str], list[str]] | None = None
+        self._notes: _UpdateNotes | None = None
+
+    def set_patch_notes(self, builder: Callable[[GitRunner, str, str], list[str]] | None) -> None:
+        """Sets the patch note builder; kept out of __init__ to hold its argument count."""
+        self._patch_notes = builder
 
     def tick(self) -> str | None:
         """One pass. Returns the outcome, or None when there was nothing to do."""
@@ -352,10 +367,44 @@ class ApplySupervisor:
         if running > 0:
             note += f" (진행 중 작업 {running}건, {waited:.0f}초 대기 상한 도달)"
         request = ApplyRequest(requested_at=self._now(), note=note)
+        # Worked out before the marker so the restart report never waits on it.
+        self._notes = self._make_notes(self._baseline, head)
         write_text_atomic(self._request, request.render())
         log.info("설치본 갱신 재기동 요청 : %s (%.0f초 대기)", note, waited)
         self._baseline = head
         self._update = None
+
+    def _make_notes(self, old: str, new: str) -> _UpdateNotes | None:
+        """Patch notes for old..new, or None; never raises."""
+        if self._patch_notes is None or self._git is None:
+            return None
+        try:
+            lines = self._patch_notes(self._git, old, new)
+        except Exception:  # notes are optional; the restart goes on without them
+            log.exception("패치노트 생성 실패, 기본 보고로 보낸다")
+            return None
+        return _UpdateNotes(old, new, tuple(lines)) if lines else None
+
+    def _update_report(self, request: ApplyRequest, stamp: str) -> list[str] | None:
+        """The patch-note report for a restarted install update, or None to use
+        the plain report. Never raises."""
+        notes = self._notes
+        if notes is None or not request.note:
+            return None
+        first, _, _ = request.note.partition("\n")
+        marker = f"설치본 갱신 {notes.old[:7]} -> {notes.new[:7]}"
+        if not first.startswith(marker):
+            return None
+        try:
+            lines = [f"*✨ 업데이트 완료 ({stamp[:11]})*", *(f"• {line}" for line in notes.lines)]
+            lines.append("")
+            if request.turn_id:
+                lines.append(f"- 요청 턴 : {request.turn_id}")
+            lines.append(f"- 변경 : {first.replace('->', '→')}")
+        except Exception:  # fall back to the plain report
+            log.exception("패치노트 보고 조립 실패")
+            return None
+        return lines
 
     def _age(self, path: Path) -> float | None:
         try:
@@ -652,14 +701,18 @@ class ApplySupervisor:
             "rolled_back": "되돌린 코드로 기동을 확인했습니다",
             "rollback_failed": "돌고 있는 프로세스가 없습니다. 직접 확인이 필요합니다",
         }[outcome]
-        lines = [f"*{head}*", f"- 시각 : {stamp}", f"- 상태 : {detail}"]
-        if request.turn_id:
-            lines.append(f"- 요청 턴 : {request.turn_id}")
-        if request.note:
-            first, _, rest = request.note.partition("\n")
-            lines.append(f"- 변경 : {first}")
-            if rest.strip():
-                lines.append(rest.strip())
+        notes_lines = self._update_report(request, stamp) if outcome == "restarted" else None
+        if notes_lines is not None:
+            lines = notes_lines
+        else:
+            lines = [f"*{head}*", f"- 시각 : {stamp}", f"- 상태 : {detail}"]
+            if request.turn_id:
+                lines.append(f"- 요청 턴 : {request.turn_id}")
+            if request.note:
+                first, _, rest = request.note.partition("\n")
+                lines.append(f"- 변경 : {first}")
+                if rest.strip():
+                    lines.append(rest.strip())
         if outcome == "check_failed" and self._check_tail:
             lines.append(f"```\n{self._check_tail}\n```")
         if self._applied:
