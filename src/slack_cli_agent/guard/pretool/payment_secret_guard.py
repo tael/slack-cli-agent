@@ -44,13 +44,14 @@ _KEYCHAIN_DUMP = re.compile(r"\bsecurity\b[^\n;|&]*\b(?:dump-keychain|export)\b"
 _KEYCHAIN_FIND = re.compile(
     r"\bsecurity\b([^\n;|&]*?)\bfind-(?:generic|internet)-password\b([^\n;|&]*)"
 )
+_REGEX_SPACE = re.compile(r"(?:\\{1,2}s|\[[^\]\n]*\])[+*?]?")
 
 
 def _is_find_lookup(match: re.Match[str]) -> bool:
     # Only a regex literal (security\s+find-..., security[ \t]+find-...) is text, not a lookup.
     # Quotes, parens and backticks around "security" still run the command.
-    between = match.group(1)
-    return "\\" not in between and "[" not in between
+    # Anything else between the words, including escapes or brackets in arguments, is a real call.
+    return _REGEX_SPACE.fullmatch(match.group(1)) is None
 _SERVICE_FLAG = re.compile(r"(?:^|\s)(?:-s|--service)\b")
 _REVEAL = re.compile(r"(?:secret|secure)-reveal", re.IGNORECASE)
 _KEYPAD_CALL = re.compile(r"keypad-pin")

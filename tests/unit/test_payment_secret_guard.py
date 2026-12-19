@@ -164,6 +164,19 @@ def test_quoted_or_wrapped_unnamed_lookup_is_denied(command: str) -> None:
     assert result is not None and result.rule_id == "keychain_unnamed_lookup"
 
 
+@pytest.mark.parametrize("command", [
+    "security \\find-generic-password -w",
+    "security -a a\\ b find-generic-password -w",
+    'security -a "a\\"b" find-generic-password -w',
+    "security -l [x] find-generic-password -w",
+    "security -a 'a[b]' find-generic-password -w",
+    "/usr/bin/security -q \\find-internet-password -w",
+])
+def test_escaped_unnamed_lookup_is_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "keychain_unnamed_lookup"
+
+
 def test_quoted_named_lookup_passes() -> None:
     assert _bash('"/usr/bin/security" find-generic-password -s foo -w') is None
 
