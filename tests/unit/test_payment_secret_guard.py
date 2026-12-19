@@ -78,6 +78,42 @@ def test_ordinary_commands_pass(command: str) -> None:
     assert _bash(command) is None
 
 
+_REGEX_HEREDOC = (
+    "python3 - <<'PY'\n"
+    "import re\n"
+    'KEYCHAIN = re.compile(r"security\\s+find-generic-password")\n'
+    "print(KEYCHAIN.pattern)\n"
+    "PY"
+)
+
+
+def test_regex_literal_in_heredoc_is_not_a_lookup() -> None:
+    assert _bash(_REGEX_HEREDOC) is None
+    assert _bash("echo 'security\\s+find-generic-password' | wc -c") is None
+
+
+@pytest.mark.parametrize("command", [
+    "security find-generic-password -w",
+    "cd /tmp && security find-generic-password -a value -w",
+    "true; security find-internet-password -g",
+    "ls | security find-generic-password -w",
+    "x=$(security find-generic-password -w)",
+    "x=`security find-generic-password -w`",
+    "/usr/bin/security find-generic-password -w",
+    "sudo security find-generic-password -w",
+    "bash -c 'security find-generic-password -w'",
+    "python3 - <<'PY'\nimport re\nPY\nsecurity find-generic-password -w",
+])
+def test_real_unnamed_lookups_stay_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "keychain_unnamed_lookup"
+
+
+def test_named_lookup_passes() -> None:
+    assert _bash("security find-generic-password -s shinji/x -w") is None
+    assert _bash("cd /tmp && security find-generic-password --service shinji/x -w") is None
+
+
 def test_ordinary_edits_pass() -> None:
     assert _edit("Write", file_path="/tmp/notes.md", content="shinji-owner 문서") is None
     assert _edit("Edit", file_path="/tmp/a.py", new_string="x = 1") is None

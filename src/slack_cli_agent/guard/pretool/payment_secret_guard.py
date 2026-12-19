@@ -39,8 +39,13 @@ _OWNER_PATH = re.compile(r"shinji-owner|payment-delegation", re.IGNORECASE)
 _PIN_ITEM = re.compile(r"coupay-pin", re.IGNORECASE)
 _REDIRECT_INTO = re.compile(r">>?\s*\S*(?:shinji-owner|payment-delegation)", re.IGNORECASE)
 _KEYCHAIN_DUMP = re.compile(r"\bsecurity\b[^\n;|&]*\b(?:dump-keychain|export)\b")
+# Command position only, and a real blank after "security": a regex literal such as
+# security\s+find-generic-password inside a script body is text, not a lookup.
 _KEYCHAIN_FIND = re.compile(
-    r"\bsecurity\b[^\n;|&]*\bfind-(?:generic|internet)-password\b([^\n;|&]*)"
+    r"""(?:^|[;&|`'"(])[ \t]*"""
+    r"(?:(?:sudo|env|command|exec|nohup|xargs|time|\w+=\S*)[ \t]+)*"
+    r"(?:\S*/)?security[ \t]+[^\n;|&\\]*?\bfind-(?:generic|internet)-password\b([^\n;|&]*)",
+    re.MULTILINE,
 )
 _SERVICE_FLAG = re.compile(r"(?:^|\s)(?:-s|--service)\b")
 _REVEAL = re.compile(r"(?:secret|secure)-reveal", re.IGNORECASE)
