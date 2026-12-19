@@ -39,6 +39,7 @@ try:
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard.process_group import run_in_group
+from slack_cli_agent.config.planner_workers import WORKER_ROLES, selectable
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -116,6 +117,7 @@ CONTEXT_READ_BYTES = 400_000
 #: access, so it must equal the agents in profiles/shinji.json (a test checks it).
 WORKERS = ("lookup", "analyst", "coder", "vault", "probe", "verifier", "writer", "slack", "handoff")
 
+
 def registered_workers(env: dict[str, str] | os._Environ[str] | None = None) -> tuple[str, ...]:
     """WORKERS this turn's profile registers: AGENT_DELEGATION is a comma list of
     names, a plain "1" keeps all. A worker the profile lacks would make the main
@@ -124,22 +126,7 @@ def registered_workers(env: dict[str, str] | os._Environ[str] | None = None) -> 
     names = {part.strip() for part in raw.split(",") if part.strip()}
     if not names or names <= {"1"}:
         return WORKERS
-    return tuple(name for name in (*WORKERS, "gemini") if name in names)
-
-
-#: One planner line per worker; delegate_line keeps the registered ones.
-WORKER_ROLES = {
-    "lookup": "lookup 파일·웹 조회",
-    "analyst": "analyst git·gh·집계 실행",
-    "probe": "probe 봇 로그·세션·트레이스·state",
-    "slack": "slack 슬랙 읽기",
-    "coder": "coder 저장소 코드 수정",
-    "vault": "vault 볼트 노트",
-    "writer": "writer 긴 문서 초안",
-    "verifier": "verifier 낸 결론 재대조",
-    "handoff": "handoff 그 밖의 명령·웹·MCP 호출",
-    "gemini": "gemini 공개 유튜브 요약·학습 노트 초안·넓은 웹 리서치 수집",
-}
+    return tuple(name for name in selectable(WORKERS) if name in names)
 
 
 def delegate_line(workers: tuple[str, ...]) -> str:
