@@ -83,7 +83,6 @@
     "src/slack_cli_agent/observability/audit.py::AuditLog.record_request": 14,
     "src/slack_cli_agent/observability/blocked_selfheal.py::BlockedToolSelfHeal.__init__": 8,
     "src/slack_cli_agent/observability/blocked_selfheal.py::BlockedToolSelfHeal._alert_text": 6,
-    "src/slack_cli_agent/observability/guard_deny_notify.py::GuardDenyNotifier.__init__": 6,
     "src/slack_cli_agent/observability/request_timing.py::RequestTimingCalculator.compute": 8,
     "src/slack_cli_agent/observability/request_timing.py::attribute": 7,
     "src/slack_cli_agent/observability/response_archive.py::ResponseArchive.record": 8,

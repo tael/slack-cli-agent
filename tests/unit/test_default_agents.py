@@ -341,3 +341,25 @@ class TestDeniedPathNotes:
     def test_the_delegation_note_sends_date_to_handoff_and_names_the_denied_tools(self) -> None:
         text = (self.ASSETS / "prompts" / "flow_delegation_note.md").read_text(encoding="utf-8")
         assert "ToolSearch" in text and "`date`" in text
+
+
+class TestToolAllowlist:
+    """Tools a worker's prompt gives no job for are not granted."""
+
+    @staticmethod
+    def _tools(name: str) -> set[str]:
+        return set(default_agents()[name].tools or ())
+
+    def test_executor_and_handoff_cannot_edit_files(self) -> None:
+        for name in ("executor", "handoff"):
+            assert "Edit" not in self._tools(name)
+        assert "Write" in self._tools("executor")
+        assert {"WebSearch", "WebFetch"} <= self._tools("handoff")
+
+    def test_workers_that_edit_files_for_a_living_keep_edit_and_write(self) -> None:
+        for name in ("coder", "vault", "writer"):
+            assert {"Edit", "Write"} <= self._tools(name)
+
+    def test_read_only_workers_have_no_write_tools(self) -> None:
+        for name in ("lookup", "analyst", "probe", "verifier", "slack", "advisor"):
+            assert not {"Edit", "Write"} & self._tools(name)

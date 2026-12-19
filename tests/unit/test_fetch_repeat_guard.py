@@ -13,9 +13,9 @@ from slack_cli_agent.guard.pretool import fetch_repeat_guard
 AGENT = "a1b2c3"
 
 
-def _use(tid: str, url: str) -> dict[str, Any]:
+def _use(tid: str, url: str, prompt: str = "p") -> dict[str, Any]:
     return {"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": tid, "name": "WebFetch", "input": {"url": url, "prompt": "p"}}]}}
+        {"type": "tool_use", "id": tid, "name": "WebFetch", "input": {"url": url, "prompt": prompt}}]}}
 
 
 def _result(tid: str, text: str, error: bool) -> dict[str, Any]:
@@ -33,9 +33,10 @@ def _session(tmp_path: Path, records: list[dict[str, Any]]) -> Path:
     return session
 
 
-def _call(session: Path, url: str, agent: str | None = AGENT, tool: str = "WebFetch") -> dict[str, Any]:
+def _call(session: Path, url: str, agent: str | None = AGENT, tool: str = "WebFetch",
+          prompt: str = "p") -> dict[str, Any]:
     data: dict[str, Any] = {"tool_name": tool, "session_id": "s1", "transcript_path": str(session),
-                            "tool_input": {"url": url, "prompt": "p"}}
+                            "tool_input": {"url": url, "prompt": prompt}}
     if agent:
         data["agent_id"] = agent
     return data
@@ -87,7 +88,7 @@ def test_other_agents_history_does_not_count(tmp_path: Path) -> None:
 
 def test_equivalent_url_counts_as_fetched(tmp_path: Path) -> None:
     session = _session(tmp_path, [_use("t1", "https://OK.example:443/a#top"), _result("t1", "page", False)])
-    assert _denied(_call(session, "https://ok.example./a")) is not None
+    assert _denied(_call(session, "https://ok.example./a#top")) is not None
 
 
 def test_long_subagent_record_is_read_whole(tmp_path: Path) -> None:
@@ -249,3 +250,31 @@ def test_failed_command_with_several_hosts_marks_none(tmp_path: Path) -> None:
 def test_shell_variable_host_is_not_a_host(tmp_path: Path) -> None:
     session = _session(tmp_path, [_bash("c1", "curl -s https://$HOST/x"), _result("c1", "Exit code 28", True)])
     assert _denied(_bash_call(session, "curl -s https://$HOST/y")) is None
+
+
+def test_range_query_change_passes(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://ok.example/list?offset=0"), _result("t1", "page", False)])
+    assert _denied(_call(session, "https://ok.example/list?offset=100")) is None
+    assert _denied(_call(session, "https://ok.example/list?page=2")) is None
+    assert _denied(_call(session, "https://ok.example/list?offset=0")) is not None
+
+
+def test_fragment_change_passes(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://ok.example/doc#a"), _result("t1", "page", False)])
+    assert _denied(_call(session, "https://ok.example/doc#b")) is None
+
+
+def test_other_prompt_on_same_url_passes(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://ok.example/a", "summary"), _result("t1", "page", False)])
+    assert _denied(_call(session, "https://ok.example/a", prompt="list the prices")) is None
+
+
+def test_same_url_and_prompt_is_still_denied(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://ok.example/a", "summary"), _result("t1", "page", False)])
+    assert _denied(_call(session, "https://ok.example/a", prompt="summary")) is not None
+
+
+def test_timed_out_host_still_denies_other_prompt_and_query(tmp_path: Path) -> None:
+    session = _session(tmp_path, [_use("t1", "https://slow.example/a?page=1", "x"),
+                                  _result("t1", "timeout of 60000ms exceeded", True)])
+    assert _denied(_call(session, "https://slow.example/a?page=2", prompt="y")) is not None

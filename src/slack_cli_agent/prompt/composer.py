@@ -65,6 +65,11 @@ class PromptBudgetReport:
     #: order except SlackFormatSection: it fills a placeholder and is listed last.
     sections: tuple[str, ...] = ()
     sha256: str = ""
+    #: Section name to UTF-8 bytes after placeholder substitution, in prompt order.
+    #: A repeated name gets "#2", "#3". Not compared: a dict cannot be hashed.
+    section_bytes: dict[str, int] = field(default_factory=dict, compare=False)
+    #: bytes_after minus the sum of section_bytes: text of sections that rendered blank.
+    section_bytes_unattributed: int = 0
 
     @property
     def budget_limited(self) -> bool:
@@ -80,6 +85,8 @@ class PromptBudgetReport:
             "omitted_document_bytes": self.omitted_document_bytes,
             "system_prompt_sha256": self.sha256,
             "system_prompt_sections": list(self.sections),
+            "system_prompt_section_bytes": dict(self.section_bytes),
+            "system_prompt_section_bytes_unattributed": self.section_bytes_unattributed,
         }
 
 log = logging.getLogger(__name__)
@@ -222,6 +229,7 @@ class SystemPromptComposer:
                 names[index] = type(section).__name__
         if format_value.strip():
             names.append(SlackFormatSection.__name__)
+        section_bytes = self._section_bytes(full_ctx, parts, names, format_value)
         return text, PromptBudgetReport(
             budget_bytes=self._budget_bytes,
             bytes_before=after + omitted_bytes,
@@ -231,7 +239,34 @@ class SystemPromptComposer:
             knowledge_text=knowledge_text.strip(),
             sections=tuple(name for name in names if name),
             sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            section_bytes=section_bytes,
+            section_bytes_unattributed=after - sum(section_bytes.values()),
         )
+
+    def _section_bytes(
+        self, ctx: CompositionContext, parts: Sequence[str], names: Sequence[str], format_value: str,
+    ) -> dict[str, int]:
+        """UTF-8 bytes per section name after substitution. The format body is charged
+        to SlackFormatSection, not to the section holding its placeholder."""
+        placeholder = SlackFormatSection.PLACEHOLDER
+        format_size = len(format_value.encode("utf-8"))
+        result: dict[str, int] = {}
+        seen: dict[str, int] = {}
+        format_total = 0
+        for index, part in enumerate(parts):
+            name = names[index]
+            substituted = len(self._substitute(part, ctx, format_value).encode("utf-8"))
+            if format_value:
+                inserted = part.count(placeholder) * format_size
+                substituted -= inserted
+                format_total += inserted
+            if not name:
+                continue
+            seen[name] = seen.get(name, 0) + 1
+            result[name if seen[name] == 1 else f"{name}#{seen[name]}"] = substituted
+        if format_value.strip():
+            result[SlackFormatSection.__name__] = format_total
+        return result
 
     def instruction_fingerprint(self, ctx: CompositionContext) -> str:
         """sha256 of the system prompt with its per-turn values cleared.

@@ -39,6 +39,7 @@ from ..prompt.sections import (
     flow_applies,
 )
 from ..reliability.restart import REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
+from ..routing.workflow_router import gemini_shadow
 from .context import RequestContext
 from .errors import ConfigError
 from .pipeline_ports import (
@@ -57,6 +58,12 @@ _PEOPLE_MEMO_SEC = 10.0
 
 _People = tuple[tuple[str, str], ...]
 _PeopleKey = tuple[str, str, str]
+
+
+def _gemini_shadow_env(text: str) -> dict[str, str]:
+    """Shadow verdict and work kind for the trace hook's tags. Record only."""
+    kind = gemini_shadow(text)
+    return {"SCA_GEMINI_SHADOW": "hit" if kind else "miss", "SCA_WORK_KIND": kind or "other"}
 
 
 class _PeopleMemo:
@@ -131,6 +138,7 @@ class EngineEnvMixin:
         }
         if self._stage_spans is not None:
             env[TRACE_ID_ENV] = turn_trace_id(ctx.channel, ctx.ts, start)
+        env.update(_gemini_shadow_env(ctx.text))
         return env
 
     def _engine_env(

@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..core.errors import ConfigError
+from . import gemini_worker
 from .agent_definition import ADVISOR_NAME, HANDOFF_NAME, AgentDefinition
 
 _PROMPT_DIR = Path(__file__).resolve().parent.parent / "assets" / "agents"
@@ -34,14 +35,14 @@ _TABLE: dict[str, tuple[str, tuple[str, ...], str]] = {
         ),
     ),
     "executor": (
-        "sonnet", (*_READ, "Bash", "Write", "Edit"),
+        "sonnet", (*_READ, "Bash", "Write"),
         (
             "단계 실행 작업자. 계획된 작은 단계를 장부에 기록하며 순서대로 실행하고 승인 기록·취소도 부른다. "
             "브라우저와 키체인 스킬을 쓴다. 승인 필요 단계 앞에서 멈춘다"
         ),
     ),
     HANDOFF_NAME: (
-        "sonnet", (*_READ, "Bash", "Write", "Edit", "WebSearch", "WebFetch"),
+        "sonnet", (*_READ, "Bash", "Write", "WebSearch", "WebFetch"),
         (
             "넘겨받기. 다른 작업자에 맞지 않는 명령, 웹 조회, MCP 도구 호출을 메인 대신 실행하고 결과를 "
             "돌려준다. 장부 단계는 executor 몫"
@@ -83,6 +84,13 @@ _TABLE: dict[str, tuple[str, tuple[str, ...], str]] = {
             "lookup·analyst·probe 몫. 전송·수정 없음"
         ),
     ),
+    gemini_worker.WORKER_NAME: (
+        "sonnet", ("Bash",),
+        (
+            "Gemini 위임. 공개 유튜브 요약, 일반 학습 노트 본문 초안, 넓은 웹 리서치 수집을 agy 래퍼로 맡긴다. "
+            "개인 자료·볼트 쓰기·봇 설정은 받지 않는다. 한도·타임아웃이면 폴백 표식만 돌려준다"
+        ),
+    ),
     ADVISOR_NAME: (
         "", (*_READ, "Bash"),
         (
@@ -93,13 +101,21 @@ _TABLE: dict[str, tuple[str, tuple[str, ...], str]] = {
 }
 
 
-@lru_cache(maxsize=1)
 def default_agents() -> dict[str, AgentDefinition]:
     """name -> AgentDefinition with the prompt read from the package assets.
 
     The advisor's model is left empty here; Profile.agents_for fills it from
-    the engine's advisor setting. Callers must not mutate the result.
+    the engine's advisor setting. The gemini worker is left out unless its
+    flag is on. Callers must not mutate the result.
     """
+    table = _all_agents()
+    if gemini_worker.enabled():
+        return table
+    return {name: agent for name, agent in table.items() if name != gemini_worker.WORKER_NAME}
+
+
+@lru_cache(maxsize=1)
+def _all_agents() -> dict[str, AgentDefinition]:
     table: dict[str, AgentDefinition] = {}
     for name, (model, tools, description) in _TABLE.items():
         path = _PROMPT_DIR / f"{name}.md"

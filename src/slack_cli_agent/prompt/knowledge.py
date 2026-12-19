@@ -8,6 +8,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .trigger_match import any_trigger_matches
+
 # A knowledge file whose first line starts with this is loaded only if the
 # request text contains one of the trigger words listed after it; files
 # without this marker are always loaded.
@@ -269,7 +271,7 @@ class KnowledgeLoader:
                     continue
                 triggers = self._triggers(text)
                 always = common.stem.lstrip("_") in always_skills
-                if triggers is not None and not always and not any(t in low for t in triggers):
+                if triggers is not None and not always and not any_trigger_matches(triggers, low):
                     skipped.append(common)
                     continue
                 parts.append(KnowledgeDocument(

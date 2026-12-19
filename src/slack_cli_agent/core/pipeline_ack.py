@@ -87,7 +87,9 @@ class IntakeAckStageMixin:
         audit row keeps the same value. Whether the turn can delegate to Agent is part of the
         instructions it is told, so it is settled before the instruction fingerprint.
         """
-        principal = self._access.principal_for(ctx.channel, ctx.user, ctx.ts)
+        # bot_id only when the event had one, so a person's turn calls the same way as before.
+        extra = {"bot_id": ctx.bot_id} if ctx.bot_id else {}
+        principal = self._access.principal_for(ctx.channel, ctx.user, ctx.ts, **extra)
         config = self._channels.get(ctx.channel)
         tier = turn_tier(
             principal, config,

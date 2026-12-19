@@ -2,18 +2,18 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from slack_cli_agent.core.application import Application
+from slack_cli_agent.core.timezones import KST
 from slack_cli_agent.engine.transcript import BlockedToolCall
 from slack_cli_agent.guard.hookkit import GUARD_LOG_FILE, GUARD_TAG
 from slack_cli_agent.observability.blocked_selfheal import BlockedToolSelfHeal
 from slack_cli_agent.observability.guard_deny_notify import (
-    CUT_MARK,
     OFF_ENV,
-    REASON_CHARS,
     GuardDenyNotifier,
     clip,
 )
@@ -51,14 +51,6 @@ def _all(blocks: list[dict]) -> str:
     return "\n".join(_texts(blocks))
 
 
-def _reason_of(blocks: list[dict]) -> str:
-    return next(t for t in _texts(blocks) if t.startswith("*사유*\n")).split("\n", 1)[1]
-
-
-def _code_of(blocks: list[dict]) -> list[str]:
-    return [t for b in blocks if b["type"] == "rich_text" for t in _texts([b])]
-
-
 def _line(
     decision: str = "deny", *, session: str = "s1", guard: str = "g1", reason: str = "막힘",
     input_summary: str | None = None,
@@ -79,7 +71,7 @@ def _append(path: Path, *lines: str) -> None:
 
 class Clock:
     def __init__(self) -> None:
-        self.t = 1000.0
+        self.t = datetime(2026, 12, 8, 10, 0, tzinfo=KST).timestamp()
 
     def __call__(self) -> float:
         return self.t
@@ -87,7 +79,6 @@ class Clock:
 
 def _make(
     tmp_path: Path, env: dict[str, str] | None = None, post: FakePost | None = None,
-    plan_lookup: object | None = None,
 ):
     log = tmp_path / GUARD_LOG_FILE
     log.write_text(_line(guard="old"), encoding="utf-8")
@@ -95,148 +86,133 @@ def _make(
     clock = Clock()
     notifier = GuardDenyNotifier(
         state_dir=tmp_path, post=post, now=clock, env=env or {},
-        plan_lookup=plan_lookup,  # type: ignore[arg-type]
     )
     notifier.tick()  # first run only records the end offset
     return notifier, post, clock, log
 
 
-def test_new_rejection_goes_up_by_one(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(reason="x" * 500))
+def _rejection_ts(day: int, hour: int = 10) -> float:
+    return datetime(2026, 12, day, hour, 0, tzinfo=KST).timestamp()
+
+
+def test_same_day_rejections_post_nothing(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path)
+    for _ in range(5):
+        _append(log, _line())
+        clock.t += 3600
+        notifier.tick()
+    assert post.calls == []
+
+
+def test_next_day_posts_exactly_one_summary(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path)
+    _append(log, _line(guard="a", session="s1"), _line(guard="a", session="s2"), _line("error", guard="b"))
+    notifier.tick()
+    clock.t = _rejection_ts(9, 8)
+    notifier.tick()
+    assert post.calls == []  # before the send time
+    clock.t = _rejection_ts(9, 9)
+    notifier.tick()
     notifier.tick()
     assert len(post.calls) == 1
     thread, text = post.calls[0]
-    assert thread == ""
-    assert text == "가드 거부 : g1 · Bash"
+    assert thread == "" and text == "가드 거부 일일 요약 2026-12-08 : 거부 3건 · 가드 2종 · 세션 2개"
     shown = _all(post.blocks[0])
-    assert "g1" in shown and "Bash" in shown and "s1" in shown
-    body = _reason_of(post.blocks[0])
-    assert body.endswith(CUT_MARK) and len(body) <= REASON_CHARS
+    assert "*a* · 2건 · 세션 2개" in shown and "오류(통과됨) 1건" in shown
 
 
-def test_denied_input_is_reported(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(input_summary="command=pip install pypdf " + "y" * 400))
-    notifier.tick()
-    code = _code_of(post.blocks[0])
-    assert len(code) == 1 and code[0].startswith("command=pip install pypdf")
-    assert "y" * 300 not in code[0]
-
-
-def test_input_absent_drops_the_line(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line())
-    notifier.tick()
-    assert _code_of(post.blocks[0]) == []
-
-
-def test_recurrence_reports_the_input(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(input_summary="command=brew install jq"))
-    notifier.tick()
-    _append(log, _line(input_summary="command=brew install fd"))
-    notifier.tick()
-    assert _code_of(post.blocks[1]) == ["command=brew install fd"]
-
-
-def test_plan_present_attaches_background_and_goal(tmp_path: Path) -> None:
-    plan = {"intent": "제안서를 PDF 로 만들어 올려 달라는 요청", "done_when": ["PDF 업로드"]}
-    notifier, post, _, log = _make(tmp_path, plan_lookup=lambda session: plan if session == "s1" else None)
-    _append(log, _line())
-    notifier.tick()
-    text = _all(post.blocks[0])
-    assert "*배경* 제안서를 PDF 로 만들어 올려 달라는 요청" in text
-    assert "*목표* PDF 업로드" in text
-    assert post.blocks[0][-1]["type"] == "context"
-
-
-def test_without_done_when_uses_output_item_as_goal(tmp_path: Path) -> None:
-    plan = {"output": {"items": ["제안서 PDF 파일"]}, "ack": "올릴게요"}
-    notifier, post, _, log = _make(tmp_path, plan_lookup=lambda _session: plan)
-    _append(log, _line())
-    notifier.tick()
-    assert "*목표* 제안서 PDF 파일" in _all(post.blocks[0])
-    assert "배경" not in _all(post.blocks[0])
-
-
-def test_rejection_propagates_even_if_plan_lookup_breaks(tmp_path: Path) -> None:
-    def boom(_session: str) -> None:
-        raise RuntimeError("no plan")
-
-    notifier, post, _, log = _make(tmp_path, plan_lookup=boom)
-    _append(log, _line())
-    notifier.tick()
-    assert len(post.calls) == 1
-    assert "배경" not in _all(post.blocks[0]) and "목표" not in _all(post.blocks[0])
-
-
-def test_recurrence_within_ten_minutes_is_appended_to_existing_thread(tmp_path: Path) -> None:
+def test_restart_same_day_does_not_resend(tmp_path: Path) -> None:
     notifier, post, clock, log = _make(tmp_path)
     _append(log, _line())
     notifier.tick()
-    clock.t += 599
-    _append(log, _line())
+    clock.t = _rejection_ts(9, 10)
     notifier.tick()
-    assert [c[0] for c in post.calls] == ["", "1.0"]
-    assert "누적 2회" in post.calls[1][1]
-    assert "재발 2회" in _all(post.blocks[1])
+    assert len(post.calls) == 1
+    again = GuardDenyNotifier(state_dir=tmp_path, post=post, now=clock, env={})
+    again.tick()
+    clock.t += 600
+    again.tick()
+    assert len(post.calls) == 1
+    assert json.loads((tmp_path / "guard_deny_notify.json").read_text())["last_sent"] == "2026-12-08"
 
 
-def test_opens_new_message_after_ten_minutes(tmp_path: Path) -> None:
+def test_restart_keeps_the_tally_until_the_boundary(tmp_path: Path) -> None:
     notifier, post, clock, log = _make(tmp_path)
     _append(log, _line())
     notifier.tick()
-    clock.t += 601
+    again = GuardDenyNotifier(state_dir=tmp_path, post=post, now=clock, env={})
+    _append(log, _line())
+    again.tick()
+    clock.t = _rejection_ts(9, 9)
+    again.tick()
+    assert "거부 2건" in post.calls[0][1]
+
+
+def test_off_switch_posts_no_summary(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path, env={OFF_ENV: "0"})
     _append(log, _line())
     notifier.tick()
-    assert [c[0] for c in post.calls] == ["", ""]
-
-
-def test_other_guards_are_grouped_separately(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(guard="a"), _line(guard="b"))
-    notifier.tick()
-    assert [c[0] for c in post.calls] == ["", ""]
-
-
-def test_context_not_reported(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line("context"), _line("rewrite"))
-    notifier.tick()
-    assert post.calls == []
-
-
-def test_error_is_reported(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line("error", reason="KeyError: x"))
-    notifier.tick()
-    assert len(post.calls) == 1
-    assert "KeyError" in _all(post.blocks[0])
-    assert post.calls[0][1].startswith("가드 오류(통과됨) : ")
-    assert post.blocks[0][0]["text"]["text"].startswith("⚠️ 가드 오류(통과됨)")
-
-
-def test_first_startup_does_not_post_past_records(tmp_path: Path) -> None:
-    notifier, post, _, _ = _make(tmp_path)
-    notifier.tick()
-    assert post.calls == []
-
-
-def test_truncated_file_rewinds_offset_so_next_item_is_not_missed(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    log.write_text(_line(guard="n"), encoding="utf-8")
-    assert log.stat().st_size < json.loads((tmp_path / "guard_deny_notify.json").read_text())["offset"]
-    notifier.tick()
-    assert len(post.calls) == 1
-
-
-def test_does_not_send_when_the_off_switch_is_0(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path, env={OFF_ENV: "0"})
-    _append(log, _line())
+    clock.t = _rejection_ts(10, 12)
     notifier.tick()
     assert post.calls == []
     assert not (tmp_path / "guard_deny_notify.json").exists()
+
+
+def test_day_without_rejections_posts_nothing(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path)
+    _append(log, _line("context"), _line("rewrite"), _line(reason="x"))
+    notifier.tick()
+    clock.t = _rejection_ts(9, 12)
+    notifier.tick()
+    assert len(post.calls) == 1
+    clock.t = _rejection_ts(10, 12)
+    notifier.tick()
+    clock.t = _rejection_ts(11, 12)
+    notifier.tick()
+    assert len(post.calls) == 1
+
+
+def test_first_startup_does_not_count_past_records(tmp_path: Path) -> None:
+    notifier, post, clock, _ = _make(tmp_path)
+    clock.t = _rejection_ts(9, 12)
+    notifier.tick()
+    assert post.calls == []
+
+
+def test_truncated_file_rewinds_offset_so_next_item_is_counted(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path)
+    log.write_text(_line(guard="n"), encoding="utf-8")
+    notifier.tick()
+    clock.t = _rejection_ts(9, 12)
+    notifier.tick()
+    assert "거부 1건" in post.calls[0][1]
+
+
+def test_send_time_is_configurable_by_env(tmp_path: Path) -> None:
+    notifier, post, clock, log = _make(tmp_path, env={"SCA_GUARD_DENY_SUMMARY_AT": "00:00"})
+    _append(log, _line())
+    notifier.tick()
+    clock.t = _rejection_ts(9, 0)
+    notifier.tick()
+    assert len(post.calls) == 1
+
+
+def test_summary_redacts_secrets_escapes_and_fits_block_limits(tmp_path: Path) -> None:
+    secret = "xoxb" + "-123456789012-abcdefghijklmnop"
+    notifier, post, clock, log = _make(tmp_path)
+    long = _line(reason=f"<!channel> {secret} " + "사 " * 3000, guard="가" * 400)
+    _append(log, long, long)  # most denies, so it is listed rather than folded
+    for i in range(15):
+        _append(log, _line(guard=f"g{i}"))
+    notifier.tick()
+    clock.t = _rejection_ts(9, 9)
+    notifier.tick()
+    shown = _all(post.blocks[0])
+    assert secret not in shown and "<!channel>" not in shown and "&lt;!channel&gt;" in shown
+    blocks = post.blocks[0]
+    assert len(blocks) <= 50 and len(blocks[0]["text"]["text"]) <= 150
+    assert all(len(b.get("text", {}).get("text", "")) <= 3000 for b in blocks if b["type"] == "section")
+    assert "외 6종 · 6건" in shown
 
 
 def test_admin_send_failure_falls_over_to_owner_dm() -> None:
@@ -289,34 +265,6 @@ def test_blocked_selfheal_excludes_guard_tag_items(tmp_path: Path) -> None:
     assert posts == [] and heals == []
 
 
-def test_a_cut_reason_does_not_end_inside_an_inline_code_span(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    # The span opens just under the cap and closes past it, so a plain slice
-    # leaves the opening backtick unmatched and Slack renders the rest as code.
-    reason = "낱" * (REASON_CHARS - 5) + "`readlink` 호출"
-    _append(log, _line(reason=reason))
-    notifier.tick()
-    body = _reason_of(post.blocks[0])
-    assert body.count("`") % 2 == 0, body[-60:]
-
-
-def test_a_cut_reason_ends_at_a_word_boundary_and_says_it_was_cut(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(reason="가 " * 400))
-    notifier.tick()
-    body = _reason_of(post.blocks[0])
-    assert body.endswith("…(생략)")
-    assert "가 가" in body
-
-
-def test_a_reason_short_enough_is_left_alone(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(reason="venv 는 설치된 라이브러리 폴더다"))
-    notifier.tick()
-    body = _reason_of(post.blocks[0])
-    assert body.replace("*", "") == "venv 는 설치된 라이브러리 폴더다"
-
-
 def test_a_closed_span_cut_at_a_space_inside_it_keeps_its_backticks_even() -> None:
     out = clip("가" * 380 + "`pip install foo`에서는금지됨", 400)
     assert out.count("`") % 2 == 0, out[-40:]
@@ -342,99 +290,6 @@ def test_an_uncut_line_with_an_unmatched_backtick_is_balanced() -> None:
     # short enough to skip the cut can still end inside a code span.
     out = clip("command=echo `" + "a" * 286, 300)
     assert out.count("`") % 2 == 0
-
-
-# --- Block Kit assembly ---------------------------------------------------
-
-
-def test_new_message_blocks_have_header_fields_reason_in_order(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(reason="첫 문장이다. 둘째 문장이다.", input_summary="command=ls"))
-    notifier.tick()
-    blocks = post.blocks[0]
-    assert [b["type"] for b in blocks] == ["header", "section", "rich_text", "section"]
-    assert blocks[0]["text"] == {"type": "plain_text", "text": "🚫 가드 거부 · g1", "emoji": True}
-    fields = [f["text"] for f in blocks[1]["fields"]]
-    assert fields == [
-        "*도구*\nBash", "*시각*\n2026-12-08T10:00:00+0900", "*세션*\n`s1`",
-    ]
-    pre = blocks[2]["elements"][0]
-    assert pre["type"] == "rich_text_preformatted"
-    assert pre["elements"] == [{"type": "text", "text": "command=ls"}]
-    assert blocks[3]["text"] == {"type": "mrkdwn", "text": "*사유*\n*첫 문장이다.* 둘째 문장이다."}
-
-
-def test_text_fallback_is_one_line(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(reason="a\nb", input_summary="x"))
-    notifier.tick()
-    assert post.calls[0][1] == "가드 거부 : g1 · Bash"
-
-
-def test_recurrence_is_a_context_line_plus_input_and_omits_a_repeated_reason(tmp_path: Path) -> None:
-    notifier, post, clock, log = _make(tmp_path)
-    _append(log, _line(reason="같은 사유", input_summary="command=a"))
-    notifier.tick()
-    clock.t += 10
-    _append(log, _line(reason="같은 사유", input_summary="command=b"))
-    notifier.tick()
-    again = post.blocks[1]
-    assert [b["type"] for b in again] == ["context", "rich_text"]
-    assert _texts(again)[0] == "🔁 재발 2회 · Bash · 2026-12-08T10:00:00+0900"
-    assert _code_of(again) == ["command=b"]
-
-
-def test_recurrence_with_a_different_reason_keeps_the_reason(tmp_path: Path) -> None:
-    notifier, post, clock, log = _make(tmp_path)
-    _append(log, _line(reason="사유 하나"))
-    notifier.tick()
-    clock.t += 10
-    _append(log, _line(reason="사유 둘"))
-    notifier.tick()
-    assert _reason_of(post.blocks[1]).replace("*", "") == "사유 둘"
-
-
-def test_blocks_redact_secrets_and_clip_every_field(tmp_path: Path) -> None:
-    secret = "xoxb" + "-123456789012-abcdefghijklmnop"
-    notifier, post, _, log = _make(tmp_path)
-    _append(
-        log,
-        _line(reason=f"토큰 {secret} 노출. " + "가 " * 500, input_summary=f"curl -H {secret} " + "y" * 400),
-    )
-    notifier.tick()
-    shown = _all(post.blocks[0])
-    assert secret not in shown and secret not in post.calls[0][1]
-    assert len(_code_of(post.blocks[0])[0]) <= 300
-    assert len(_reason_of(post.blocks[0])) <= REASON_CHARS + 20
-
-
-def test_reason_is_escaped_for_mrkdwn(tmp_path: Path) -> None:
-    notifier, post, _, log = _make(tmp_path)
-    _append(log, _line(reason="<!channel> a&b 는 막힌다"))
-    notifier.tick()
-    body = _reason_of(post.blocks[0])
-    assert "<!channel>" not in body and "&lt;!channel&gt;" in body and "a&amp;b" in body
-
-
-def test_payload_fits_slack_block_kit_limits(tmp_path: Path) -> None:
-    plan = {"intent": "의" * 900, "done_when": ["목" * 900]}
-    notifier, post, _, log = _make(tmp_path, plan_lookup=lambda _s: plan)
-    _append(
-        log,
-        _line(guard="가" * 400, reason="사" * 5000, input_summary="입" * 5000, session="세" * 3000),
-    )
-    notifier.tick()
-    blocks = post.blocks[0]
-    assert len(blocks) <= 50
-    assert len(blocks[0]["text"]["text"]) <= 150
-    for block in blocks:
-        if block["type"] == "section":
-            assert len(block.get("fields", [])) <= 10
-            assert all(len(f["text"]) <= 2000 for f in block.get("fields", []))
-            assert len(block.get("text", {}).get("text", "")) <= 3000
-        if block["type"] == "context":
-            assert len(block["elements"]) <= 10
-            assert all(len(e["text"]) <= 3000 for e in block["elements"])
 
 
 def test_admin_post_with_blocks_uses_post_blocks_and_dm_fallback_keeps_blocks() -> None:

@@ -1435,7 +1435,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             "route_workflow_id": decision.workflow_id,
             "router_version": decision.router_version,
             "route_reason": decision.reason,
-            "route_matched": decision.matched,
+            "route_matched": decision.matched, **decision.shadow_fields(),
         }
 
     def _time_breakdown(self, turn: _Turn) -> RequestTiming | None:

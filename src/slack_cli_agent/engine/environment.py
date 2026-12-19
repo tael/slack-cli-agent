@@ -484,6 +484,13 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_REQUEST_RECEIVED_AT",
         # Trace id the engine's trace hook gives the turn span (langfuse_stage_spans).
         "SCA_LANGFUSE_TRACE_ID",
+        # Record-only gemini shadow verdict and work kind, for the trace hook's tags.
+        "SCA_GEMINI_SHADOW",
+        "SCA_WORK_KIND",
+        # Wrapper settings the gemini worker's agy-run reads. Not credentials.
+        "SCA_AGY_TIMEOUT_SEC",
+        "SCA_AGY_MAX_CHARS",
+        "SCA_AGY_BINARY",
         # TURN_ID ("channel:ts") and its aliases go through _with_turn_id().
     })
 

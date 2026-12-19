@@ -50,7 +50,6 @@
   "src/slack_cli_agent/mcp/slack_readonly.py": 1,
   "src/slack_cli_agent/observability/app_snapshot.py": 4,
   "src/slack_cli_agent/observability/blocked_selfheal.py": 1,
-  "src/slack_cli_agent/observability/guard_deny_notify.py": 1,
   "src/slack_cli_agent/observability/langfuse_stage_spans.py": 3,
   "src/slack_cli_agent/observability/model_cost.py": 1,
   "src/slack_cli_agent/observability/progress.py": 3,

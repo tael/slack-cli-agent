@@ -8,6 +8,10 @@ from hook_support import run_hook
 
 from slack_cli_agent.guard.pretool import turn_budget
 
+#: The engine pins background tasks off; tests of the plain deny say so.
+BG_OFF = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+BG_ON = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": ""}
+
 
 class TestTurnBudget:
     def test_a_long_timeout_is_rejected_near_the_deadline(self) -> None:
@@ -18,7 +22,7 @@ class TestTurnBudget:
             "tool_input": {"command": "sleep 100", "timeout": 90_000},
         }
         result, proc = run_hook(
-            turn_budget.HOOK_SCRIPT, payload, {"TURN_DEADLINE_MONO": str(mono_deadline)}
+            turn_budget.HOOK_SCRIPT, payload, {**BG_OFF, "TURN_DEADLINE_MONO": str(mono_deadline)}
         )
         assert proc.returncode == 0
         assert result is not None
@@ -77,7 +81,7 @@ class TestTurnBudget:
             "tool_input": {"command": "sleep 100", "timeout": 90_000},
         }
         result, _ = run_hook(
-            turn_budget.HOOK_SCRIPT, payload, {"TURN_DEADLINE_MONO": str(mono_deadline)}
+            turn_budget.HOOK_SCRIPT, payload, {**BG_OFF, "TURN_DEADLINE_MONO": str(mono_deadline)}
         )
         assert result is not None
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -138,7 +142,8 @@ class TestContinueTagHint:
             "tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "sleep 100", "timeout": 600_000},
         }
         result, _ = run_hook(
-            turn_budget.HOOK_SCRIPT, payload, {"TURN_DEADLINE_MONO": str(time.monotonic() + remaining)}
+            turn_budget.HOOK_SCRIPT, payload,
+            {**BG_OFF, "TURN_DEADLINE_MONO": str(time.monotonic() + remaining)},
         )
         assert result is not None
         return result["hookSpecificOutput"]
@@ -148,3 +153,77 @@ class TestContinueTagHint:
 
     def test_the_clamp_text_names_the_continue_tag(self) -> None:
         assert "[[CONTINUE]]" in self._reply(160)["additionalContext"]
+
+
+def _run(tool: str, tool_input: dict, remaining: float, extra: dict | None = None, env: dict | None = None):
+    payload = {"tool_name": tool, "session_id": "s1", "tool_input": tool_input, **(extra or {})}
+    result, proc = run_hook(
+        turn_budget.HOOK_SCRIPT, payload,
+        {"TURN_DEADLINE_MONO": str(time.monotonic() + remaining), **(env or {})},
+    )
+    assert proc.returncode == 0
+    return result
+
+
+class TestAgentBlock:
+    # remaining = deadline - 60s wrap-up, so 179 / 181 straddle the 120s floor.
+    def test_agent_is_denied_below_120_seconds(self) -> None:
+        result = _run("Agent", {"prompt": "x"}, 179)
+        out = result["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny"
+        assert "[[CONTINUE]]" in out["permissionDecisionReason"]
+        assert "[[WATCH]]" in out["permissionDecisionReason"]
+
+    def test_agent_passes_at_120_seconds_or_more(self) -> None:
+        assert _run("Agent", {"prompt": "x"}, 185) is None
+
+    def test_background_agent_passes_when_background_works(self) -> None:
+        assert _run("Agent", {"prompt": "x", "run_in_background": True}, 100, env=BG_ON) is None
+
+    def test_background_agent_is_denied_when_background_is_disabled(self) -> None:
+        result = _run("Agent", {"prompt": "x", "run_in_background": True}, 100, env=BG_OFF)
+        assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_agent_without_deadline_passes(self) -> None:
+        payload = {"tool_name": "Agent", "session_id": "s1", "tool_input": {"prompt": "x"}}
+        result, _ = run_hook(turn_budget.HOOK_SCRIPT, payload)
+        assert result is None
+
+
+class TestBackgroundSwitch:
+    # A 600s timeout never fits; remaining is deadline - 60s.
+    def test_under_30_seconds_becomes_a_background_call(self) -> None:
+        result = _run("Bash", {"command": "sleep 100", "timeout": 600_000}, 89, env=BG_ON)
+        out = result["hookSpecificOutput"]
+        assert "permissionDecision" not in out
+        assert out["updatedInput"] == {"command": "sleep 100", "timeout": 600_000, "run_in_background": True}
+
+    def test_30_seconds_or_more_still_clamps(self) -> None:
+        out = _run("Bash", {"command": "sleep 100", "timeout": 600_000}, 91, env=BG_ON)["hookSpecificOutput"]
+        assert "run_in_background" not in out["updatedInput"]
+        assert out["updatedInput"]["timeout"] >= 29_000
+
+    def test_the_deny_stays_when_background_tasks_are_disabled(self) -> None:
+        out = _run("Bash", {"command": "sleep 100", "timeout": 600_000}, 89, env=BG_OFF)["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny"
+
+
+class TestWorkerMargin:
+    # Worker margin is 120s, main is 60s: 140s left clamps for main (80s) but denies a worker (20s).
+    def test_main_call_at_140_seconds_is_clamped_not_denied(self) -> None:
+        out = _run("Bash", {"command": "ls", "timeout": 300_000}, 140, env=BG_OFF)["hookSpecificOutput"]
+        assert "permissionDecision" not in out
+        assert 75_000 <= out["updatedInput"]["timeout"] <= 80_000
+
+    def test_worker_call_at_140_seconds_is_denied(self) -> None:
+        extra = {"agent_id": "a1", "agent_type": "coder"}
+        out = _run("Bash", {"command": "ls", "timeout": 300_000}, 140, extra, BG_OFF)["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny"
+
+    def test_worker_call_with_only_agent_type_counts_as_worker(self) -> None:
+        out = _run("Bash", {"command": "ls", "timeout": 300_000}, 140, {"agent_type": "coder"}, BG_OFF)
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_worker_call_that_fits_the_margin_passes(self) -> None:
+        extra = {"agent_id": "a1"}
+        assert _run("Bash", {"command": "ls", "timeout": 30_000}, 200, extra, BG_OFF) is None
