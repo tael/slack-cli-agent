@@ -489,6 +489,71 @@ FIX_UNVERIFIED_GUIDANCE = (
     "없으면 재발방지라고 쓰지 않고 지침을 추가했다고 쓴다. 재실행이 실패하면 해결로 쓰지 않는다."
 )
 
+#: A credential question or a secure-input call in the answer.
+CREDENTIAL_ASK_RE = re.compile(
+    r"secure[-_]input"
+    r"|(비밀번호|패스워드|password|계정|PIN|핀\s?번호)[^\n]{0,30}(알려|주세요|주실|보내|입력|말씀|무엇|뭐|\?)",
+    re.IGNORECASE,
+)
+
+#: Where a turn may have looked for a credential before asking, by source kind.
+#: Two different kinds are the floor; one source repeated is not a search.
+SEARCH_SOURCES: Mapping[str, re.Pattern[str]] = {
+    "keychain": re.compile(r"security\s+find-generic-password"),
+    "memory": re.compile(r"\.shinji/memory"),
+    "vault": re.compile(r"iCloud~md~obsidian|vault-index|obsidian", re.IGNORECASE),
+    "slack": re.compile(
+        r"slack-read|slack_read|slack-cli-agent\s+(?:read|search)|search\.messages|conversations\.(?:history|replies)"
+    ),
+    "browser": re.compile(
+        r"(?:browser|playwright)[^\n]{0,40}snapshot|snapshot[^\n]{0,40}(?:browser|playwright)", re.IGNORECASE
+    ),
+}
+SEARCH_SOURCES_MIN = 2
+
+ASK_BEFORE_SEARCH_GUIDANCE = (
+    "자격증명을 묻거나 secure-input 을 부르기 전에 탐색 원천을 충분히 보지 않았다 : {hit}. 키체인, 메모리"
+    "(~/.shinji/memory), 볼트, 슬랙 조회, 브라우저 자동완성 snapshot 중 서로 다른 2종 이상을 같은 턴에 조회하고, "
+    "찾은 값으로 작업을 이어 답을 다시 쓴다. 모든 원천에 없을 때만 무엇을 어디서 찾았는지 적고 묻는다."
+)
+
+#: A stop phrase that hands the decision back instead of working around a block.
+BARRIER_STOP_RE = re.compile(r"보류\s?권고|보류를\s?권|가드가\s?막아|정해\s?달라")
+
+#: Marks that the answer designs a way around the barrier or a PR that moves it.
+BYPASS_MARK_RE = re.compile(r"우회|\bPR\b|대안\s?경로|개선안")
+
+BARRIER_STOP_GUIDANCE = (
+    '"{hit}" 로 막힌 채 멈췄는데 우회 경로나 PR 설계가 답에 없다. 막은 장치를 지나지 않는 다른 경로를 찾아 같은 '
+    "턴에 시도하거나, 장치를 고치는 PR 설계(바꿀 파일, 바꿀 내용)를 적어 답을 다시 쓴다. 정지 문구만 남기지 않는다."
+)
+
+#: The turn claims the work is closed.
+DONE_CLAIM_RE = re.compile(r"종결|완료\s?(?:함|됨|했|됐|되었|하였)")
+
+EVIDENCE_LINE_RE = re.compile(r"^[\s>*•-]*\**증빙\**\s*:\s*(?P<body>\S.*)$", re.MULTILINE)
+CROSS_CHECK_LINE_RE = re.compile(r"^[\s>*•-]*\**교차\s?확인\**\s*:\s*\S", re.MULTILINE)
+
+#: What an evidence line may cite to count: screenshot path or Slack file id,
+#: log path or quoted command output, URL, PR link, re-query result with a value.
+ACCEPTED_EVIDENCE: Mapping[str, re.Pattern[str]] = {
+    "screenshot": re.compile(r"[\w./~-]+\.(?:png|jpe?g)\b|\bF[0-9A-Z]{8,}\b", re.IGNORECASE),
+    "log": re.compile(r"[\w./~-]+\.log\b|/tmp/\S+|/var/log/\S+|`[^`\n]*\s[^`\n]*`"),
+    "url": re.compile(r"https://\S+"),
+    "pr": re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/\d+"),
+    "requery": re.compile(
+        r"(?:재조회|gh pr checks|상세 조회)[^\n]*(?:\d|pass|success|통과|성공)"
+        r"|(?:\d|pass|success|통과|성공)[^\n]*(?:재조회|gh pr checks|상세 조회)",
+        re.IGNORECASE,
+    ),
+}
+
+DONE_WITHOUT_EVIDENCE_GUIDANCE = (
+    "완료·종결을 단정했는데 {hit}. 답에 '증빙 : ' 줄(스크린샷 경로나 슬랙 파일 id, 실행 로그 경로나 명령 출력 "
+    "인용, https URL, PR 링크, 재조회 결과와 값 중 하나 이상)과 '교차 확인 : ' 줄(다른 경로로 다시 본 결과)을 "
+    "채워 다시 쓴다. 증빙을 아직 못 구했으면 같은 턴에 조회해 구하고, 구하지 못하면 완료라고 쓰지 않는다."
+)
+
 
 #: The built-in rules, in evaluation order. The first finding's rule is the
 #: one a Stop record names as the blocker.
@@ -514,6 +579,9 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec("fix_unverified", "fix_unverified", FIX_UNVERIFIED_GUIDANCE, reasons=FIX_UNVERIFIED_REASONS),
     RuleSpec("verify", "unsupported_claims_check", VERIFY_GUIDANCE),
     RuleSpec("causal_chain", "causal_chain", CAUSAL_CHAIN_GUIDANCE),
+    RuleSpec("ask_before_search", "ask_before_search", ASK_BEFORE_SEARCH_GUIDANCE),
+    RuleSpec("barrier_stop", "barrier_stop", BARRIER_STOP_GUIDANCE),
+    RuleSpec("done_without_evidence", "done_without_evidence", DONE_WITHOUT_EVIDENCE_GUIDANCE),
     # The model's "work left open" verdict on an owner turn. It flags owner
     # answers often, so one block only; the pending ledger carries the rest.
     RuleSpec("left_model", None, LEFT_PENDING_GUIDANCE, max_blocks=1),

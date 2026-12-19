@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from slack_cli_agent.guard import finish_hook, review_rules
+from slack_cli_agent.guard import finish_checks, finish_hook, review_rules
 from slack_cli_agent.guard import finish_review as fr
 from slack_cli_agent.guard.finish_review import Finding, RewriteBudget, ToolCall, Turn
 
@@ -34,7 +34,7 @@ class TestRuleTable:
     def test_every_row_has_a_known_mode_and_a_resolvable_check(self):
         for spec in review_rules.RULES:
             assert spec.mode in review_rules.MODES
-            assert spec.check is None or callable(getattr(fr, spec.check))
+            assert spec.check is None or callable(getattr(fr, spec.check, getattr(finish_checks, spec.check, None)))
 
     def test_registry_is_the_table_in_order(self):
         assert list(fr.default_registry.rules()) == [s.name for s in review_rules.RULES if s.check]

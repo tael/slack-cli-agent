@@ -835,3 +835,69 @@ def denied_unretried(turn: Turn) -> str | None:
         if not recovered:
             return next(iter(sorted(targets)))
     return None
+
+
+def _search_kinds(turn: Turn) -> set[str]:
+    kinds: set[str] = set()
+    for call in turn.tool_calls:
+        blob = f"{call.name} {_input_blob(call.input)}"
+        kinds.update(kind for kind, pattern in rules.SEARCH_SOURCES.items() if pattern.search(blob))
+    return kinds
+
+
+def ask_before_search(turn: Turn) -> str | None:
+    """The searched source kinds, if the answer or this turn's tool calls ask
+    for a credential (or call secure-input) after looking in fewer than two
+    different kinds of source."""
+    answer = _QUOTED.sub("", turn.answer or "")
+    if not answer or "[[침묵]]" in answer or not turn.has_transcript:
+        return None
+    asked = rules.CREDENTIAL_ASK_RE.search(answer) or any(
+        "secure-input" in f"{call.name} {_input_blob(call.input)}" for call in turn.tool_calls
+    )
+    if not asked:
+        return None
+    kinds = _search_kinds(turn)
+    if len(kinds) >= rules.SEARCH_SOURCES_MIN:
+        return None
+    return f"탐색 원천 {len(kinds)}종({', '.join(sorted(kinds)) or '없음'}), 필요 {rules.SEARCH_SOURCES_MIN}종"
+
+
+def barrier_stop(turn: Turn) -> str | None:
+    """The stop phrase, if the answer stops on a barrier and names no
+    bypass route or PR design."""
+    answer = _QUOTED.sub("", turn.answer or "")
+    if not answer or "[[침묵]]" in answer:
+        return None
+    match = rules.BARRIER_STOP_RE.search(answer)
+    if not match or rules.BYPASS_MARK_RE.search(answer):
+        return None
+    return match.group(0)
+
+
+def done_without_evidence(turn: Turn) -> str | None:
+    """What the evidence lines lack, if the answer claims the work is done
+    without a filled evidence line holding an accepted kind and a cross-check
+    line."""
+    answer = _QUOTED.sub("", turn.answer or "")
+    if not answer or "[[침묵]]" in answer:
+        return None
+    claim_lines = [
+        line
+        for line in answer.splitlines()
+        if not _TAG_LINE.match(line)
+        and not rules.EVIDENCE_LINE_RE.match(line)
+        and not line.rstrip().endswith("?")
+        and rules.DONE_CLAIM_RE.search(line)
+    ]
+    if not claim_lines:
+        return None
+    missing: list[str] = []
+    evidence = [m.group("body") for m in rules.EVIDENCE_LINE_RE.finditer(answer)]
+    if not evidence:
+        missing.append("증빙 줄 없음")
+    elif not any(p.search(body) for body in evidence for p in rules.ACCEPTED_EVIDENCE.values()):
+        missing.append("증빙 줄에 인정 증빙 없음")
+    if not rules.CROSS_CHECK_LINE_RE.search(answer):
+        missing.append("교차 확인 줄 없음")
+    return " / ".join(missing) if missing else None

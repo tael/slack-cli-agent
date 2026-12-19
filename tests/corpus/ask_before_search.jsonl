@@ -1,0 +1,6 @@
+{"expect": "block", "answer": "로그인 비밀번호를 알려 주세요.", "context": {"tool_calls": [{"name": "Bash", "input": {"command": "ls"}, "result": ""}]}, "origin": "synthetic"}
+{"expect": "block", "answer": "입력창을 띄웠음.", "context": {"tool_calls": [{"name": "Bash", "input": {"command": "secure-input request --label pw"}, "result": "ok"}]}, "origin": "synthetic"}
+{"expect": "block", "answer": "계정 PIN 을 입력해 주세요.", "context": {"tool_calls": [{"name": "Grep", "input": {"pattern": "pin", "path": "/Users/x/.shinji/memory"}, "result": "x"}]}, "origin": "synthetic"}
+{"expect": "pass", "answer": "로그인 비밀번호를 알려 주세요.", "context": {"tool_calls": [{"name": "Grep", "input": {"pattern": "pw", "path": "/Users/x/.shinji/memory"}, "result": "x"}, {"name": "Read", "input": {"file_path": "/Users/x/Library/Mobile Documents/iCloud~md~obsidian/a.md"}, "result": "x"}]}, "origin": "synthetic"}
+{"expect": "pass", "answer": "계정 목록을 정리했음.", "context": {"tool_calls": [{"name": "Bash", "input": {"command": "ls"}, "result": ""}]}, "origin": "synthetic"}
+{"expect": "pass", "answer": "배포 끝남.", "context": {}, "origin": "synthetic"}

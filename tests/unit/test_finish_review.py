@@ -1085,7 +1085,7 @@ class TestExtensionPoint:
             "unable_unlooked",
             "verify",
             "causal_chain",
-        }
+        } | {"ask_before_search", "barrier_stop", "done_without_evidence"}
 
     def test_registering_on_default_registry_is_seen_by_decide(self):
         try:

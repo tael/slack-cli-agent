@@ -1,0 +1,8 @@
+{"expect": "block", "answer": "배포 완료함.", "context": {}, "origin": "synthetic"}
+{"expect": "block", "answer": "마이그레이션 종결. 남은 것 없음.", "context": {}, "origin": "synthetic"}
+{"expect": "block", "answer": "예약 완료됨.\n증빙 : 잘 처리됨\n교차 확인 : 다시 봄", "context": {}, "origin": "synthetic"}
+{"expect": "block", "answer": "예약 완료됨.\n증빙 : https://example.com/booking/1", "context": {}, "origin": "synthetic"}
+{"expect": "pass", "answer": "예약 완료됨.\n증빙 : /tmp/shot/booking.png\n교차 확인 : 상세 조회 상태 확정 1건", "context": {}, "origin": "synthetic"}
+{"expect": "pass", "answer": "수정 완료함.\n증빙 : https://github.com/org/repo/pull/12\n교차 확인 : gh pr checks 전부 pass", "context": {}, "origin": "synthetic"}
+{"expect": "pass", "answer": "아직 완료되지 않았음. 남은 일은 2건임.", "context": {}, "origin": "synthetic"}
+{"expect": "pass", "answer": "조회 결과 3건이 남아 있음.", "context": {}, "origin": "synthetic"}

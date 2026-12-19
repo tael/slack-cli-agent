@@ -42,8 +42,8 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import strip_control_tags
+from slack_cli_agent.guard import finish_checks, vocab
 from slack_cli_agent.guard import review_rules as rules
-from slack_cli_agent.guard import vocab
 from slack_cli_agent.guard.finish_checks import (
     _CURRENT_SLACK_LINE_RE,
     _DOC_PATH_RE,
@@ -762,8 +762,8 @@ def load_rules(specs: Sequence[rules.RuleSpec] = rules.RULES) -> JudgmentRegistr
         if spec.check is None:
             continue
         registry.register(
-            spec.name, globals()[spec.check], functools.partial(render_guidance, spec),
-            mode=spec.mode, max_blocks=spec.max_blocks,
+            spec.name, globals().get(spec.check) or getattr(finish_checks, spec.check),
+            functools.partial(render_guidance, spec), mode=spec.mode, max_blocks=spec.max_blocks,
         )
     return registry
 
