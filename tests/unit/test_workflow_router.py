@@ -173,7 +173,7 @@ def test_v2_career_file_inclusion_question_does_not_hit_the_own_record_rule():
 
 
 def test_the_router_version_is_raised_when_rules_change():
-    assert ROUTER_VERSION == "rule-v4"
+    assert ROUTER_VERSION == "rule-v5"
 
 
 

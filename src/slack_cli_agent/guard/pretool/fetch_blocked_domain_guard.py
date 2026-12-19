@@ -34,8 +34,9 @@ MARKER = "[조회 거부 도메인]"
 #: Hosts that answer an automated WebFetch with 403 but serve curl.
 BLOCKED_HOSTS = ("www.daangn.com", "daangn.com")
 
-#: Workers that only have WebFetch.
-FETCH_ONLY_AGENTS = frozenset({"web-fetch"})
+#: Workers that cannot change the user agent or fall back to curl. gemini
+#: fetches through agy, which sends the same automated request.
+FETCH_ONLY_AGENTS = frozenset({"web-fetch", "gemini"})
 
 AGENT_TOOLS = frozenset({"Agent", "Task"})
 

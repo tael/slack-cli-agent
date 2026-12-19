@@ -124,7 +124,7 @@ def registered_workers(env: dict[str, str] | os._Environ[str] | None = None) -> 
     names = {part.strip() for part in raw.split(",") if part.strip()}
     if not names or names <= {"1"}:
         return WORKERS
-    return tuple(name for name in WORKERS if name in names)
+    return tuple(name for name in (*WORKERS, "gemini") if name in names)
 
 
 #: One planner line per worker; delegate_line keeps the registered ones.
@@ -138,6 +138,7 @@ WORKER_ROLES = {
     "writer": "writer 긴 문서 초안",
     "verifier": "verifier 낸 결론 재대조",
     "handoff": "handoff 그 밖의 명령·웹·MCP 호출",
+    "gemini": "gemini 공개 유튜브 요약·학습 노트 초안·넓은 웹 리서치 수집",
 }
 
 

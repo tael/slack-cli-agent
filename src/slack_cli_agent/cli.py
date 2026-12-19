@@ -31,6 +31,7 @@ from .core.lifecycle import GracefulShutdown, SignalRegister
 from .core.secrets import contains_secret, redact
 from .core.source_state import record_boot_commit
 from .core.wake import WakeListener, WakeSender
+from .engine.agy_run import AgyRunCommand
 from .preflight.suite import PreflightSuite
 from .profile_cli import ProfileCommand
 from .release_install import (
@@ -917,6 +918,7 @@ DEFAULT_COMMANDS: tuple[CliCommand, ...] = (
     SecureInputCommand(),
     SecureRevealCommand(),
     LinkButtonCommand(),
+    AgyRunCommand(),
     IngressCommand(),
     WorkerCommand(),
     LearnCommand(),

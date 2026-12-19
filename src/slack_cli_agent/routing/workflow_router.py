@@ -36,13 +36,15 @@ from functools import lru_cache
 from slack_cli_agent.core.mcp_routing import _matches
 
 #: Bump on every rule change so shadow records show which rule version produced them.
-ROUTER_VERSION = "rule-v4"
+ROUTER_VERSION = "rule-v5"
 DEFAULT_WORKFLOW = "deep"
 
 WEB_LOOKUP = "web-lookup"
 BOT_MAINTENANCE = "bot-maintenance"
 PERSONAL_DEEP = "personal-deep"
 FOLLOWUP = "followup"
+#: Shadow-only: recorded beside the workflow, never returned as workflow_id.
+GEMINI_WORKER = "gemini-worker"
 
 #: Max characters to count as followup (after mention removal and whitespace
 #: cleanup). Basis: router-backfill/REPORT.md.
@@ -136,16 +138,50 @@ class ThreadContext:
     prior_workflow: str = ""
 
 
+#: Work kind -> patterns for the gemini-worker shadow. Earlier kinds win.
+GEMINI_KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("youtube", (
+        "re:(youtube\\.com/(watch|shorts|live)|youtu\\.be/)",
+        "re:유튜브.{0,20}(요약|정리)|(요약|정리).{0,20}유튜브",
+    )),
+    ("note", ("re:(학습|공부)?\\s*노트.{0,6}(초안|써|작성)|노트\\s*초안",)),
+    ("research", ("re:(리서치|조사)(해|하|좀|\\s*(해|부탁))|넓게\\s*(검색|조사)|자료\\s*(조사|수집)",)),
+)
+
+#: Personal-material signals. Any hit takes the request out of the shadow.
+GEMINI_EXCLUDE: tuple[str, ...] = (
+    "re:메일|이메일|캘린더|일정|이력서|레쥬메|resume|소송|재판|private|프라이빗",
+    "re:내\\s*(메모|노트|드라이브|기록)|옵시디언|obsidian|볼트|vault",
+)
+
+
+def gemini_shadow(text: str) -> str:
+    """The work kind the gemini worker would take, or "" (record only)."""
+    if not text.strip() or any(_matches(p, text) for p in GEMINI_EXCLUDE):
+        return ""
+    for kind, patterns in GEMINI_KINDS:
+        if any(_matches(p, text) for p in patterns):
+            return kind
+    return ""
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     workflow_id: str
     router_version: str
     reason: str
     matched: bool
+    #: GEMINI_WORKER on a shadow hit, else "". Never changes workflow_id.
+    shadow_workflow: str = ""
+    shadow_kind: str = ""
+
+    def shadow_fields(self) -> dict[str, str]:
+        return {"route_shadow_workflow": self.shadow_workflow, "route_shadow_kind": self.shadow_kind}
 
 
-def _decision(workflow: str, reason: str, matched: bool) -> RouteDecision:
-    return RouteDecision(workflow, ROUTER_VERSION, reason, matched)
+def _decision(workflow: str, reason: str, matched: bool, text: str = "") -> RouteDecision:
+    kind = gemini_shadow(text)
+    return RouteDecision(workflow, ROUTER_VERSION, reason, matched, GEMINI_WORKER if kind else "", kind)
 
 
 def strip_prefix(text: str, call_names: Sequence[str] = ()) -> str:
@@ -169,21 +205,21 @@ def route(
     m = prefix_re.match(text)
     if m:
         prefix = m.group("prefix")
-        return _decision(prefixes[prefix], f"prefix:{prefix}", True)
+        return _decision(prefixes[prefix], f"prefix:{prefix}", True, text)
     if text.strip():
         for workflow, patterns in _rules(tuple(call_names), tuple(other_bot_names)):
             for template, pattern in patterns:
                 if _matches(pattern, text):
-                    return _decision(workflow, f"rule:{workflow}:{template}", True)
+                    return _decision(workflow, f"rule:{workflow}:{template}", True, text)
     if (
         thread is not None
         and thread.has_prior_bot_reply
         and thread.prior_workflow
         and thread.prior_workflow != DEFAULT_WORKFLOW
     ):
-        return _decision(thread.prior_workflow, f"thread-inherit:{thread.prior_workflow}", True)
+        return _decision(thread.prior_workflow, f"thread-inherit:{thread.prior_workflow}", True, text)
     if thread is not None and thread.has_prior_bot_reply and _is_short_followup(text):
-        return _decision(FOLLOWUP, "followup:short-resumed", True)
+        return _decision(FOLLOWUP, "followup:short-resumed", True, text)
     if channel_defaults and channel_id in channel_defaults:
-        return _decision(channel_defaults[channel_id], f"channel-default:{channel_id}", True)
-    return _decision(DEFAULT_WORKFLOW, "no-rule", False)
+        return _decision(channel_defaults[channel_id], f"channel-default:{channel_id}", True, text)
+    return _decision(DEFAULT_WORKFLOW, "no-rule", False, text)
