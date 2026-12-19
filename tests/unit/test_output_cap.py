@@ -47,7 +47,9 @@ class TestCap:
         assert isinstance(plain, str)
         assert "전문 저장 경로" in plain
         mcp = _out(_handle(tmp_path, "mcp__x__list", {"content": [{"type": "text", "text": BIG}]}))
-        blocks = mcp["updatedToolOutput"]["content"]  # type: ignore[index]
+        replaced = mcp["updatedToolOutput"]
+        assert isinstance(replaced, dict)
+        blocks = replaced["content"]
         assert len(blocks) == 1
         assert "전문 저장 경로" in blocks[0]["text"]
 

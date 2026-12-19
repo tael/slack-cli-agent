@@ -35,6 +35,8 @@ GOLDEN_SETTINGS = {
         }]}],
         "PostToolUse": [{"matcher": "*", "hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/posttool/parallel_nudge.py",
+        }, {
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/output_cap.py",
         }]}],
         "Stop": [{"matcher": "*", "hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/finish_hook.py",
