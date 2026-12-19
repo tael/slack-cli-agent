@@ -44,6 +44,9 @@ jobs:
       - name: 주석 규약 검사
         run: tools/checks.sh comments
 
+      - name: 시험 위생 검사
+        run: tools/checks.sh hygiene
+
       - name: 식별자 검사
         run: tools/checks.sh identifiers
 

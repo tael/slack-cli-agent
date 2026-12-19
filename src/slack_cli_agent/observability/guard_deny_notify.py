@@ -1,22 +1,22 @@
-"""Tells the admin channel when a PreToolUse guard denied a tool call.
+"""Tells the admin channel once a day which PreToolUse guards denied tool calls.
 
 The hook only appends to the guard jsonl; it must stay fast and offline because
 a PreToolUse hook is synchronous. This notifier, run on a short timer inside the
-bot, tails that file and posts each new deny. Repeats of the same
-(session, guard) inside the window append to the first message's thread.
+bot, tails that file and only accumulates per-day counts. The first tick at or
+after the send time on a later KST date posts one summary per past day that had
+denies. The last sent date is persisted so a restart cannot repeat a summary.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
-import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import time as dtime
 from pathlib import Path
 from typing import Any
 
@@ -25,27 +25,26 @@ from ..core.timezones import KST
 from ..guard.hookkit import STATE_DIR_ENV, guard_log_path
 from ..storage.atomic_file import file_lock, write_text_atomic
 from ..storage.json_file import read_json_mapping
-from .thread_dedup import WINDOW_SEC, BlocksPoster, GroupedMessage, post_grouped, prune_groups
+from .thread_dedup import BlocksPoster
 
 log = logging.getLogger(__name__)
 
-#: "0" disables the notifier (other values or absent: on).
+#: "0" disables the notifier, summary included (other values or absent: on).
 OFF_ENV = "SCA_GUARD_DENY_NOTIFY"
+#: "HH:MM" KST time of day the previous day's summary goes out.
+SEND_AT_ENV = "SCA_GUARD_DENY_SUMMARY_AT"
+DEFAULT_SEND_AT = dtime(9, 0)
 STATE_FILE = "guard_deny_notify.json"
 REASON_CHARS = 400
-#: Length cap for the background/goal lines taken from the plan file.
-CONTEXT_CHARS = 200
-#: Length cap for the denied tool input. The reason alone does not say which
-#: call was refused, so whether the deny was warranted cannot be judged
-#: without it. hookkit.summarize_input already cut it to 300 chars.
-INPUT_CHARS = 300
-#: Slack Block Kit limits: header text 150 chars, section text and context
-#: elements 3000, each section field 2000.
+#: Slack Block Kit limits: header text 150 chars, section text 3000, 50 blocks.
 HEADER_CHARS = 150
 BLOCK_TEXT_CHARS = 3000
-FIELD_CHARS = 2000
-#: Room kept in a field for its label line and the code-span quotes.
-FIELD_LABEL_ROOM = 50
+#: Guards listed in one summary; the rest are folded into a count line.
+MAX_GUARDS_SHOWN = 10
+#: Bound on stored session ids per guard so the state file cannot grow without limit.
+MAX_SESSIONS_KEPT = 1000
+#: Days kept in the state file when sends keep failing to clear them.
+MAX_DAYS_KEPT = 14
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
 #: A deny that only carries a plan to the main session; not a refusal anyone should read.
 SILENT_RULE_IDS = frozenset({"plan_delivered"})
@@ -55,11 +54,7 @@ CUT_MARK = " …(생략)"
 
 
 def _balance_backticks(text: str) -> str:
-    """Drops an unmatched backtick so Slack does not render the rest as code.
-
-    The input summary is already cut upstream at the same cap, so a line too
-    short to need cutting here can still end inside a code span.
-    """
+    """Drops an unmatched backtick so Slack does not render the rest as code."""
     if text.count("`") % 2 == 0:
         return text
     balanced = text[: text.rfind("`")].rstrip("`")
@@ -102,17 +97,15 @@ class GuardDenyNotifier:
         state_dir: Path,
         post: BlocksPoster,
         now: Callable[[], float] = time.time,
-        window_sec: float = WINDOW_SEC,
         env: Mapping[str, str] | None = None,
-        plan_lookup: Callable[[str], Mapping[str, Any] | None] | None = None,
+        send_at: dtime | None = None,
     ) -> None:
         self._log_path = guard_log_path({STATE_DIR_ENV: str(state_dir)})
         self._state_path = state_dir / STATE_FILE
         self._post = post
         self._now = now
-        self._window = window_sec
         self._env = os.environ if env is None else env
-        self._plan_lookup = plan_lookup
+        self._send_at = send_at or _parse_send_at(self._env.get(SEND_AT_ENV, ""))
 
     def tick(self) -> None:
         if self._env.get(OFF_ENV, "").strip() == "0" or self._log_path is None:
@@ -123,125 +116,86 @@ class GuardDenyNotifier:
             log.warning("가드 거부 알림 처리 실패", exc_info=True)
 
     def _tick(self) -> None:
-        assert self._log_path is not None
         with file_lock(self._state_path):
             state = self._load_state()
-            try:
-                size = self._log_path.stat().st_size
-            except OSError:
-                return
-            if "offset" not in state:
-                # First run: skip history so old denies are not flooded out.
-                self._save_state({"offset": size, "groups": {}})
-                return
-            offset = int(state.get("offset", 0))
-            if size < offset:
-                offset = 0
-            if size == offset:
-                if offset != state.get("offset"):
-                    state["offset"] = offset
-                    self._save_state(state)
-                return
+            now = datetime.fromtimestamp(self._now(), tz=KST)
+            before = json.dumps(state, sort_keys=True)
+            self._collect(state, now.date().isoformat())
+            self._flush(state, now)
+            if state and json.dumps(state, sort_keys=True) != before:
+                self._save_state(state)
+
+    def _collect(self, state: dict[str, Any], today: str) -> None:
+        """Appends the new log lines to today's tally; nothing is posted here."""
+        assert self._log_path is not None
+        try:
+            size = self._log_path.stat().st_size
+        except OSError:
+            return
+        if "offset" not in state:
+            # First run: skip history so old denies are not counted into today.
+            state["offset"] = size
+            state.setdefault("days", {})
+            return
+        offset = int(state.get("offset", 0))
+        if size < offset:
+            offset = 0
+        if size > offset:
             with open(self._log_path, "rb") as handle:
                 handle.seek(offset)
                 chunk = handle.read(size - offset)
             # A partially written last line waits for the next tick.
             end = chunk.rfind(b"\n") + 1
             denies = [d for d in map(_parse, chunk[:end].splitlines()) if d]
-            now = self._now()
-            groups: dict[str, dict[str, Any]] = state.get("groups", {})
-            prune_groups(groups, now, self._window)
-            state["groups"] = groups
-            state["offset"] = offset + end
-            try:
-                for deny in denies:
-                    self._notify(deny, groups, now)
-            finally:
-                self._save_state(state)
+            offset += end
+            days: dict[str, Any] = state.setdefault("days", {})
+            for deny in denies:
+                _add(days.setdefault(today, {}), deny)
+        state["offset"] = offset
 
-    def _notify(self, deny: GuardDeny, groups: dict[str, dict[str, Any]], now: float) -> None:
-        key = f"{deny.session}\n{deny.guard}"
-        reason_key = _reason_key(deny.reason)
-        entry = groups.get(key)
-        same_reason = entry is not None and entry.get("reason") == reason_key
-        post_grouped(
-            groups, key, now=now, window=self._window, post=self._post,
-            message=GroupedMessage(
-                text=self._text(deny),
-                recurrence_text=lambda count: self._recurrence_text(deny, count),
-                blocks=self._blocks(deny),
-                recurrence_blocks=lambda count: self._recurrence_blocks(deny, count, same_reason),
-            ),
-        )
-        if key in groups:
-            groups[key]["reason"] = reason_key
+    def _flush(self, state: dict[str, Any], now: datetime) -> None:
+        days: dict[str, Any] = state.get("days", {})
+        today = now.date().isoformat()
+        for stale in sorted(days)[:-MAX_DAYS_KEPT]:
+            del days[stale]
+        if now.timetz().replace(tzinfo=None) < self._send_at:
+            return
+        last_sent = str(state.get("last_sent", ""))
+        for day in sorted(d for d in days if d < today):
+            tally = days.pop(day)
+            if day <= last_sent or not tally:
+                continue
+            # Recorded before posting: a crash then loses one summary instead
+            # of repeating it after restart.
+            state["last_sent"] = day
+            self._save_state(state)
+            self._post("", *self._summary(day, tally))
 
-    def _text(self, deny: GuardDeny) -> str:
-        """One-line fallback for notifications and search; the blocks carry the detail."""
-        return f"{_label(deny)} : {clip(redact_outbound(deny.guard), HEADER_CHARS)} · {deny.tool}"
-
-    def _blocks(self, deny: GuardDeny) -> list[dict[str, Any]]:
+    def _summary(self, day: str, tally: Mapping[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+        guards: dict[str, Any] = tally.get("guards", {})
+        total = sum(int(g.get("count", 0)) for g in guards.values())
+        sessions = {s for g in guards.values() for s in g.get("sessions", [])}
+        ranked = sorted(guards.items(), key=lambda item: (-int(item[1].get("count", 0)), item[0]))
+        overview = f"거부 {total}건 · 가드 {len(guards)}종 · 세션 {len(sessions)}개"
+        text = f"가드 거부 일일 요약 {day} : {overview}"
         blocks: list[dict[str, Any]] = [
-            _header(f"{'⚠️' if deny.decision == 'error' else '🚫'} {_label(deny)} · {deny.guard}"),
-            {"type": "section", "fields": [
-                _field("도구", deny.tool),
-                _field("시각", deny.time or self._stamp()),
-                _field("세션", deny.session or "(없음)", code=bool(deny.session)),
-            ]},
-            *self._input_blocks(deny),
-            _reason_block(deny.reason),
+            _header(f"📋 가드 거부 일일 요약 · {day}"),
+            {"type": "section", "text": _mrkdwn(f"*{day} (KST)*\n{overview}")},
         ]
-        context = self._context_elements(deny.session)
-        if context:
-            blocks.append({"type": "context", "elements": context})
-        return blocks
-
-    def _recurrence_blocks(self, deny: GuardDeny, count: int, same_reason: bool) -> list[dict[str, Any]]:
-        line = f"🔁 재발 {count}회 · {deny.tool} · {deny.time or self._stamp()}"
-        blocks: list[dict[str, Any]] = [
-            {"type": "context", "elements": [_mrkdwn(_escape(line))]},
-            *self._input_blocks(deny),
-        ]
-        if not same_reason:
-            blocks.append(_reason_block(deny.reason))
-        return blocks
-
-    def _input_blocks(self, deny: GuardDeny) -> list[dict[str, Any]]:
-        """The refused call itself. Without it the notice says a guard fired
-        but not on what, so the reader cannot tell a needed deny from a
-        false one."""
-        if not deny.input_summary:
-            return []
-        return [_code_block(clip(redact_outbound(deny.input_summary), INPUT_CHARS))]
-
-    def _context_elements(self, session: str) -> list[dict[str, str]]:
-        """The deny reason alone doesn't say what the turn was doing, so the
-        plan file of the same session supplies the request it came from and
-        what the turn was to produce."""
-        plan = self._plan(session)
-        if plan is None:
-            return []
-        elements = []
-        for label, value in (("배경", _intent(plan)), ("목표", _goal(plan))):
-            if value:
-                elements.append(_mrkdwn(f"*{label}* {_escape(clip(redact_outbound(value), CONTEXT_CHARS))}"))
-        return elements
-
-    def _plan(self, session: str) -> Mapping[str, Any] | None:
-        if not session or self._plan_lookup is None:
-            return None
-        try:
-            plan = self._plan_lookup(session)
-        except Exception:  # a missing plan must not drop the deny notice
-            log.warning("가드 거부 알림 계획 조회 실패", exc_info=True)
-            return None
-        return plan if isinstance(plan, Mapping) else None
-
-    def _recurrence_text(self, deny: GuardDeny, count: int) -> str:
-        return f"같은 가드 재발 : {clip(redact_outbound(deny.guard), HEADER_CHARS)} · {deny.tool} · 누적 {count}회"
-
-    def _stamp(self) -> str:
-        return datetime.fromtimestamp(self._now(), tz=KST).strftime("%Y-%m-%d %H:%M KST")
+        for name, guard in ranked[:MAX_GUARDS_SHOWN]:
+            errors = int(guard.get("errors", 0))
+            head = f"*{_escape(clip(redact_outbound(name or '(이름 없음)'), HEADER_CHARS))}*"
+            head += f" · {int(guard.get('count', 0))}건 · 세션 {len(guard.get('sessions', []))}개"
+            if errors:
+                head += f" · 오류(통과됨) {errors}건"
+            reason = clip(redact_outbound(str(guard.get("reason", ""))), REASON_CHARS)
+            blocks.append({"type": "section", "text": _mrkdwn(f"{head}\n{_escape(reason)}")})
+        if len(ranked) > MAX_GUARDS_SHOWN:
+            rest = sum(int(g.get("count", 0)) for _, g in ranked[MAX_GUARDS_SHOWN:])
+            blocks.append({"type": "context", "elements": [
+                _mrkdwn(f"외 {len(ranked) - MAX_GUARDS_SHOWN}종 · {rest}건"),
+            ]})
+        return text, blocks
 
     def _load_state(self) -> dict[str, Any]:
         return read_json_mapping(self._state_path)
@@ -250,12 +204,25 @@ class GuardDenyNotifier:
         write_text_atomic(self._state_path, json.dumps(state, ensure_ascii=False))
 
 
-def _label(deny: GuardDeny) -> str:
-    return "가드 오류(통과됨)" if deny.decision == "error" else "가드 거부"
+def _parse_send_at(raw: str) -> dtime:
+    try:
+        hour, minute = raw.strip().split(":")
+        return dtime(int(hour), int(minute))
+    except ValueError:
+        return DEFAULT_SEND_AT
 
 
-def _reason_key(reason: str) -> str:
-    return hashlib.sha256(reason.encode("utf-8")).hexdigest()[:16]
+def _add(tally: dict[str, Any], deny: GuardDeny) -> None:
+    guard = tally.setdefault("guards", {}).setdefault(
+        deny.guard, {"count": 0, "errors": 0, "reason": "", "sessions": []},
+    )
+    guard["count"] += 1
+    if deny.decision == "error":
+        guard["errors"] += 1
+    if not guard["reason"]:
+        guard["reason"] = deny.reason[:REASON_CHARS * 2]
+    if deny.session and deny.session not in guard["sessions"] and len(guard["sessions"]) < MAX_SESSIONS_KEPT:
+        guard["sessions"].append(deny.session)
 
 
 def _escape(text: str) -> str:
@@ -272,58 +239,6 @@ def _header(text: str) -> dict[str, Any]:
         "type": "header",
         "text": {"type": "plain_text", "text": clip(redact_outbound(text), HEADER_CHARS), "emoji": True},
     }
-
-
-def _field(label: str, value: str, *, code: bool = False) -> dict[str, str]:
-    shown = clip(redact_outbound(value), FIELD_CHARS - FIELD_LABEL_ROOM)
-    body = f"`{shown.replace(chr(96), '')}`" if code else _escape(shown)
-    return _mrkdwn(f"*{label}*\n{body}")
-
-
-def _code_block(text: str) -> dict[str, Any]:
-    return {
-        "type": "rich_text",
-        "elements": [{"type": "rich_text_preformatted", "elements": [{"type": "text", "text": text}]}],
-    }
-
-
-_FIRST_SENTENCE = re.compile(r"^(?:(.+?[.!?。])(?=\s|$)|([^\n]+)(?=\n))", re.DOTALL)
-
-
-def _reason_block(reason: str) -> dict[str, Any]:
-    """Reason as mrkdwn with the first sentence bold, so the point reads first."""
-    text = clip(redact_outbound(reason), REASON_CHARS)
-    match = _FIRST_SENTENCE.match(text)
-    head = (match.group(1) or match.group(2)) if match else ""
-    if head and "*" not in head and "`" not in head:
-        body = f"*{_escape(head)}*{_escape(text[len(head):])}"
-    else:
-        body = _escape(text)
-    return {"type": "section", "text": _mrkdwn(f"*사유*\n{body}")}
-
-
-def _intent(plan: Mapping[str, Any]) -> str:
-    return _text_of(plan.get("intent"))
-
-
-def _goal(plan: Mapping[str, Any]) -> str:
-    """done_when first: it states the finish condition. Falls back to the
-    output items, then to the ack line shown to the asker."""
-    output = plan.get("output")
-    items = output.get("items") if isinstance(output, Mapping) else None
-    for value in (plan.get("done_when"), items, plan.get("ack")):
-        text = _text_of(value)
-        if text:
-            return text
-    return ""
-
-
-def _text_of(value: Any) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    if isinstance(value, (list, tuple)):
-        return ", ".join(part for part in (_text_of(item) for item in value) if part)
-    return ""
 
 
 def _parse(line: bytes) -> GuardDeny | None:

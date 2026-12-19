@@ -127,7 +127,8 @@ class TestOneShotClaude:
     def test_timeout_kills_the_process_group(self, tmp_path: Path) -> None:
         exe = _script(tmp_path, 'sleep 30 & echo $! > "$OUT_DIR/child"; wait\n')
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
-        result = OneShotClaude("p", model="m", env=env, timeout_sec=0.5, executable=exe).run()
+        # Long enough that the script has written `child` before the timeout fires under load.
+        result = OneShotClaude("p", model="m", env=env, timeout_sec=5, executable=exe).run()
         assert result.timed_out and result.returncode is None
         child = int((tmp_path / "child").read_text())
         _wait_for(lambda: not _alive(child))
