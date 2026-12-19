@@ -2181,6 +2181,7 @@ def collect_prompt_manifest(session_id: str) -> Tuple[List[str], Dict[str, Any]]
         "drift": bool(sent) and sent != effective,
         "bytes": manifest.get("bytes"),
         "sections": manifest.get("sections") or [],
+        "section_bytes": manifest.get("section_bytes") or {},
         "opened_at": manifest.get("written_at"),
     }
     tags = [f"prompt:{effective[:8]}"] if effective else []
@@ -3515,7 +3516,7 @@ def emit_system_prompt_span(langfuse: Langfuse, parent_otel_span: Any, session_i
             langfuse, name="System Prompt", as_type="span", start_time=start,
             parent_otel_span=parent_otel_span,
             input=manifest["system_prompt"],
-            metadata={k: manifest.get(k) for k in ("sha256", "bytes", "sections", "written_at")},
+            metadata={k: manifest.get(k) for k in ("sha256", "bytes", "sections", "section_bytes", "written_at")},
         )
         span.end(end_time=to_otel_nanoseconds(start))
     except Exception as e:

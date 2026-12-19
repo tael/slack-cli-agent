@@ -59,6 +59,7 @@ def prompt_manifest_env(request: EngineRequest, directory: Path | None) -> dict[
             "sha256": sent,
             "bytes": len(request.system_prompt.encode("utf-8")),
             "sections": list(request.budget_report.get("system_prompt_sections") or []),
+            "section_bytes": dict(request.budget_report.get("system_prompt_section_bytes") or {}),
             "system_prompt": request.system_prompt,
         }
         try:
