@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from planner_reply import settle
 
-from slack_cli_agent.guard import plan_start, plan_steps
+from slack_cli_agent.guard import order_match, plan_start, plan_steps
 from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.guard.pretool import plan_gate
 from slack_cli_agent.observability import progress_hook
@@ -625,3 +625,50 @@ def test_step_run_allows_the_slack_upload_script(tmp_path: Path, command: str) -
 )
 def test_step_run_still_blocks_other_scripts(tmp_path: Path, command: str) -> None:
     assert "단계 실행 중에는" in _gate_with_state(tmp_path, command)
+
+_KEYPAD_ORDER = {
+    "item": "상품권 2장", "price": 100000, "address": "서울 가상구 가상로 12 101동 101호", "card": "NH농협 1234",
+}
+_KEYPAD_CMD = "node ~/.shinji/skills/installed/browser/scripts/browser.mjs keypad-pin --step 1 --approved"
+
+
+def _keypad_gate(tmp_path: Path, command: str, order: dict[str, object] | None, approve: bool = True) -> str:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    path = plan_steps.ledger_path(str(tmp_path / "s.jsonl"))
+    env1 = {"TURN_ID": "C1:1.0", "TURN_TIER": "owner"}
+    args = ["hold", "결제", "클릭"]
+    if order is not None:
+        args = ["hold", "--order", json.dumps(order, ensure_ascii=False), "결제"]
+    assert plan_steps.run_command(path, args, env1)[0] == 0
+    env2 = {"TURN_ID": "C1:2.0", "TURN_TIER": "owner"}
+    if approve:
+        assert plan_steps.run_command(path, ["approve"], env2)[0] == 0
+    data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": "Bash", "tool_input": {"command": command}}
+    return plan_steps.gate(data, env2)
+
+
+def test_keypad_pin_without_any_ledger_is_denied(tmp_path: Path) -> None:
+    data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": "Bash", "tool_input": {"command": _KEYPAD_CMD}}
+    assert "승인된 단계 안에서만" in plan_steps.gate(data, {"TURN_ID": "C1:1.0"})
+
+
+def test_keypad_pin_needs_approved_step_flag_and_full_order_spec(tmp_path: Path) -> None:
+    assert "주문 기준" in _keypad_gate(tmp_path, _KEYPAD_CMD, None)
+    partial = {k: v for k, v in _KEYPAD_ORDER.items() if k != "card"}
+    assert "주문 기준" in _keypad_gate(tmp_path / "a", _KEYPAD_CMD, partial)
+    assert "주문 기준" in _keypad_gate(tmp_path / "b", _KEYPAD_CMD, _KEYPAD_ORDER, approve=False)
+    no_flag = _KEYPAD_CMD.removesuffix(" --approved")
+    assert "--approved" in _keypad_gate(tmp_path / "c", no_flag, _KEYPAD_ORDER)
+
+
+def test_keypad_pin_passes_the_keypad_rules_with_full_approved_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(order_match, "ADDRESS_ALIASES_PATH", tmp_path / "none.json")
+    (tmp_path / "order-observed.json").write_text(json.dumps(_KEYPAD_ORDER, ensure_ascii=False), encoding="utf-8")
+    assert _keypad_gate(tmp_path, _KEYPAD_CMD, _KEYPAD_ORDER) == ""
+
+
+def test_keypad_word_in_text_commands_is_not_a_keypad_call() -> None:
+    assert plan_steps.keypad_denial(None, 'git commit -m "browser keypad-pin 설명"') == ("", "")
+    assert plan_steps.keypad_denial(None, "node browser.mjs click --text 확인") == ("", "")

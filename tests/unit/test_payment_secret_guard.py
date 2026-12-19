@@ -1,0 +1,103 @@
+"""PreToolUse payment_secret_guard: owner payment file and PIN keychain item."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from slack_cli_agent.guard import hookkit
+from slack_cli_agent.guard.pretool import payment_secret_guard
+
+_OWNER_ENV = {"TURN_ID": "C1:1.2", "SCA_OWNER_TURN": "C1:1.2"}
+_FILE = "/srv/owner-home/.config/shinji-owner/payment-delegation.json"
+
+
+def _bash(command: str) -> hookkit.GuardResult | None:
+    data = {"tool_name": "Bash", "tool_input": {"command": command}}
+    return payment_secret_guard.check(hookkit.Call(data, _OWNER_ENV))
+
+
+def _edit(tool: str, **tool_input: Any) -> hookkit.GuardResult | None:
+    return payment_secret_guard.check(hookkit.Call({"tool_name": tool, "tool_input": tool_input}, _OWNER_ENV))
+
+
+@pytest.mark.parametrize("command", [
+    f"echo '{{}}' > {_FILE}",
+    f"echo x >> {_FILE}",
+    f"tee {_FILE} < /tmp/a",
+    f"cp /tmp/a {_FILE}",
+    f"mv /tmp/a {_FILE}",
+    f"sed -i '' 's/a/b/' {_FILE}",
+    f"python3 -c \"open('{_FILE}','w').write('x')\"",
+    "cp /tmp/a ~/.config/shinji-owner/payment-delegation.json",
+    "chmod 644 ~/.config/shinji-owner/payment-delegation.json",
+    "cd ~/.config/shinji-owner && ls",
+    f"cat {_FILE}",
+])
+def test_owner_file_commands_are_denied_on_owner_turn(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.deny.startswith(payment_secret_guard.MARKER)
+
+
+@pytest.mark.parametrize("tool", ["Write", "Edit", "MultiEdit"])
+def test_owner_file_edit_tools_are_denied(tool: str) -> None:
+    result = _edit(tool, file_path=_FILE, content="{}", new_string="{}")
+    assert result is not None and result.rule_id == "owner_file_write"
+
+
+def test_script_that_names_owner_file_or_pin_item_is_denied() -> None:
+    body = "open('/x/.config/shinji-owner/payment-delegation.json', 'w')"
+    result = _edit("Write", file_path="/tmp/w.py", content=body)
+    assert result is not None and result.rule_id == "script_names_owner_file"
+    result = _edit("Write", file_path="/tmp/w.sh", content="security find-generic-password -s shinji/coupay-pin -w")
+    assert result is not None and result.rule_id == "script_names_pin_item"
+
+
+@pytest.mark.parametrize("command", [
+    "security find-generic-password -s shinji/coupay-pin -a value -w",
+    "security find-generic-password -a value -w",
+    "security dump-keychain -d",
+    "echo $(security find-generic-password -s 'shinji/coupay-pin' -g 2>&1)",
+    "node secret-reveal.mjs pin",
+])
+def test_pin_keychain_lookups_are_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.deny.startswith(payment_secret_guard.MARKER)
+
+
+@pytest.mark.parametrize("command", [
+    "git log --oneline -3",
+    "grep -rn payment-delegation docs",
+    "security find-generic-password -s shinji/other -a value -g",
+    "node ~/.shinji/skills/installed/browser/scripts/browser.mjs keypad-pin --approved --step 1",
+    "ls ~/.config/gws-tools",
+    "git commit -m 'docs: shinji-owner 경로 설명'",
+])
+def test_ordinary_commands_pass(command: str) -> None:
+    assert _bash(command) is None
+
+
+def test_ordinary_edits_pass() -> None:
+    assert _edit("Write", file_path="/tmp/notes.md", content="shinji-owner 문서") is None
+    assert _edit("Edit", file_path="/tmp/a.py", new_string="x = 1") is None
+    read = hookkit.Call({"tool_name": "Read", "tool_input": {"file_path": _FILE}}, _OWNER_ENV)
+    assert payment_secret_guard.check(read) is None
+
+
+@pytest.mark.parametrize("command", [
+    "SCA_STATE_DIR=/tmp/x node browser.mjs keypad-pin --approved --step 1",
+    "HOME=/tmp/h node browser.mjs keypad-pin --approved --step 1",
+    "env BROWSER_HOME=/tmp/b node browser.mjs keypad-pin --approved --step 1",
+    "export SCA_STATE_DIR=/tmp/x; node browser.mjs keypad-pin --step 1",
+    "rm -f $SCA_STATE_DIR/keypad-pin/last-failure.json",
+    "mv last-failure.json /tmp/x",
+    "echo '{}' > $SCA_STATE_DIR/keypad-pin/last-failure.json",
+])
+def test_keypad_env_override_and_state_tamper_are_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id in ("keypad_env_override", "keypad_state_tamper")
+
+
+def test_reading_the_failure_record_is_allowed() -> None:
+    assert _bash("cat $SCA_STATE_DIR/keypad-pin/last-failure.json") is None

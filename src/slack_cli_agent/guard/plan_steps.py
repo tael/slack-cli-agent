@@ -74,6 +74,9 @@ OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch"})
 APPROVED_FLAG = "--approved"
 ORDER_FLAG = "--order"
+KEYPAD_COMMAND = "keypad-pin"
+#: Order spec keys a step must carry before keypad-pin may run under it.
+KEYPAD_ORDER_KEYS = ("item", "price", "address", "card")
 #: A library name alone is prose (a memo, a grep pattern, a keyword list);
 #: only its use as code counts: an import, a require, a CLI call, or an API call.
 DIRECT_BROWSER_USE = re.compile(
@@ -505,6 +508,48 @@ def _approved_click(command: str) -> bool:
     return any(_approved_click(inner) for inner in hookkit.inner_shell_cmds(body))
 
 
+def _keypad_segments(command: str) -> list[list[str]]:
+    """Token lists of the shell segments that run the browser skill's keypad-pin command."""
+    if "browser" not in command and "$B" not in command and "${B}" not in command:
+        return []
+    body = hookkit.strip_heredocs(command)
+    found: list[list[str]] = []
+    for segment in hookkit.split_segments(body):
+        tokens = [t for t in hookkit.words(segment) if not _ASSIGNMENT.match(t)]
+        if not tokens or tokens[0].rsplit("/", 1)[-1] in TEXT_ONLY_HEADS:
+            continue
+        if KEYPAD_COMMAND in tokens:
+            found.append(tokens)
+    for inner in hookkit.inner_shell_cmds(body):
+        found.extend(_keypad_segments(inner))
+    return found
+
+
+def keypad_denial(ledger: dict[str, Any] | None, command: str) -> tuple[str, str]:
+    """(reason, rule) when a keypad-pin call lacks an approved running step that carries
+    an order spec with all four payment items; ("", "") otherwise."""
+    segments = _keypad_segments(command)
+    if not segments:
+        return "", ""
+    if ledger is None or ledger.get("status") != "active":
+        return (
+            "keypad-pin 은 승인된 단계 안에서만 쓴다. 지금 실행 중인 단계가 없다. "
+            "`hold --order <상품·금액·배송지·카드 JSON> <내용>` 으로 승인 단계를 만들고 소유자 승인을 기다린다"
+        ), "keypad_without_step"
+    if not all(APPROVED_FLAG in tokens for tokens in segments):
+        return "keypad-pin 은 --approved 와 함께만 실행한다", "keypad_without_approved_flag"
+    for step in ledger.get("steps") or []:
+        if not (isinstance(step, dict) and step.get("approved") and step.get("status") not in FINISHED):
+            continue
+        order = step.get("order")
+        if isinstance(order, dict) and all(order.get(k) not in (None, "") for k in KEYPAD_ORDER_KEYS):
+            return "", ""
+    keys = ", ".join(KEYPAD_ORDER_KEYS)
+    return (
+        f"keypad-pin 은 주문 기준({keys})이 모두 적힌 승인 단계에서만 쓴다. 그런 승인 단계가 없다"
+    ), "keypad_without_order_spec"
+
+
 def _is_ledger_command(command: str) -> bool:
     return str(HOOK_SCRIPT) in command or "plan_steps.py" in command
 
@@ -801,6 +846,10 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
             "browser.mjs 에 그 명령을 추가하고 SKILL.md 명령표와 frontmatter description 에 적은 뒤 그 경로로 "
             "한다. 스킬로 안 되면 멈추고 막힌 동작과 화면을 보고한다"
         ), "direct_browser_script", browser_match
+    if command:
+        keypad_reason, keypad_rule = keypad_denial(ledger, command)
+        if keypad_reason:
+            return keypad_reason, keypad_rule, KEYPAD_COMMAND
     if ledger is None or ledger.get("status") != "active":
         if command and _approved_click(command):
             return (

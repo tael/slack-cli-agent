@@ -38,6 +38,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("restart_guard", _PRETOOL + "restart_guard", True),
     # Not Bash only: a script that runs the profile command can be written with Write.
     ("profile_edit_guard", _PRETOOL + "profile_edit_guard", False),
+    # Not Bash only: Write and Edit can reach the owner's payment files too.
+    ("payment_secret_guard", _PRETOOL + "payment_secret_guard", False),
     ("install_guard", _PRETOOL + "install_guard", True),
     ("scan_guard", _PRETOOL + "scan_guard", True),
     ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),
