@@ -41,8 +41,10 @@ _REDIRECT_INTO = re.compile(r">>?\s*\S*(?:shinji-owner|payment-delegation)", re.
 _KEYCHAIN_DUMP = re.compile(r"\bsecurity\b[^\n;|&]*\b(?:dump-keychain|export)\b")
 # Wide match on purpose: shell keywords and wrappers make command position open-ended.
 # Group 1 is the text between "security" and "find-"; group 2 is the arguments.
+# The lookahead makes finditer test every "security", so a literal match cannot hide a later call.
+# Group 2 stops at substitutions so a nested -s does not excuse the outer lookup.
 _KEYCHAIN_FIND = re.compile(
-    r"\bsecurity\b([^\n;|&]*?)\bfind-(?:generic|internet)-password\b([^\n;|&]*)"
+    r"(?=\bsecurity\b([^\n;|&]*?)\bfind-(?:generic|internet)-password\b([^\n;|&$`()]*))"
 )
 _REGEX_SPACE = re.compile(r"(?:\\{1,2}s|\[[^\]\n]*\])[+*?]?")
 
