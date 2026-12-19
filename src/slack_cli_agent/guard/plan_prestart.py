@@ -6,7 +6,7 @@ the plan to the main session once:
 
 - at prompt submit, when the plan is ready: settled and injected as context;
 - at the first planner or worker call, when it is not: the call waits for the
-  file, settles the plan and refuses the call with the plan as the reason.
+  file, settles the plan and lets the call through with the plan as context.
 
 A failed, late or missing result leaves today's serial planner call in place.
 Standard library only (plus the sibling hook modules).
@@ -40,7 +40,7 @@ RUNNING = "running"
 SOURCE = "prestart"
 DELIVERY_PROMPT = "prompt"
 DELIVERY_GATE = "gate"
-#: Start of the refusal reason that carries the plan; the escape cap counts only plan_agent_gate.MARKER.
+#: Start of the context that carries the plan; the escape cap counts only plan_agent_gate.MARKER.
 DELIVERED_MARKER = "[계획 도착]"
 RULE_ID = "plan_delivered"
 CLAIM_SUFFIX = ".claimed"
@@ -58,17 +58,18 @@ PRESTART_FIRST_LINE = (
     "short 요청은 planner 와 작업자 없이 바로 답한다"
 )
 DELIVERED_REASON = (
-    DELIVERED_MARKER + " 이 요청의 계획은 이미 만들어져 있어 호출은 실행하지 않았다. "
-    "아래 계획대로 다음 응답부터 진행한다. planner 를 다시 부르지 않는다.\n\n"
+    DELIVERED_MARKER + " 이 요청의 계획은 이미 만들어져 있다. "
+    "아래 계획대로 진행한다. planner 를 다시 부르지 않는다.\n\n"
 )
 DELIVERED_SHORT_REASON = (
-    DELIVERED_MARKER + " 이 요청의 계획 유형은 short 다. 호출은 실행하지 않았다. "
+    DELIVERED_MARKER + " 이 요청의 계획 유형은 short 다. "
     "planner 와 작업자 없이 바로 답한다."
 )
 DELIVERED_ELSEWHERE_REASON = (
-    DELIVERED_MARKER + " 이 요청의 계획은 같은 응답의 다른 호출 거부 사유로 전달됐다. 호출은 실행하지 않았다. "
-    "그 계획대로 다음 응답에 이 호출을 다시 낸다."
+    DELIVERED_MARKER + " 이 요청의 계획은 같은 응답의 다른 호출로 전달됐다. 그 계획대로 진행한다."
 )
+#: Replaces a planner call's prompt once the plan is delivered, so the planner does no second run.
+PLANNER_NOOP_PROMPT = "이 요청의 계획은 이미 전달됐다. 도구를 쓰지 말고 '계획 전달됨' 한 줄만 답한다."
 
 
 def _path(env: Mapping[str, str]) -> Path | None:
@@ -201,19 +202,29 @@ def _wait_for_result(call: hookkit.Call, result: dict[str, Any]) -> tuple[dict[s
     return None, time.time() - started
 
 
+def delivered_result(call: hookkit.Call, context: str) -> hookkit.GuardResult:
+    """Pass the call with the delivered plan as additionalContext; never a deny.
+
+    A planner call gets a no-op prompt: its reply is ignored because the plan is already settled."""
+    updated = None
+    if plan_agent.is_planner_call(call.tool_name, call.tool_input):
+        updated = {**call.tool_input, "prompt": PLANNER_NOOP_PROMPT, "run_in_background": False}
+    return hookkit.GuardResult(context=context, updated_input=updated, rule_id=RULE_ID, match=f"tool={call.tool_name}")
+
+
 def _delivered_elsewhere(call: hookkit.Call, transcript: str) -> hookkit.GuardResult | None:
     """A call that lost the claim to a parallel call of the same response: it waits for the plan file to settle."""
     deadline = time.time() + LOSER_WAIT_SEC
     while time.time() < deadline:
         plan = plan_gate._read_plan(plan_gate.plan_path(transcript), time.time())
         if plan is not None and plan.get("status") == "ok":
-            return hookkit.GuardResult(deny=DELIVERED_ELSEWHERE_REASON, rule_id=RULE_ID, match=f"tool={call.tool_name}")
+            return delivered_result(call, DELIVERED_ELSEWHERE_REASON)
         time.sleep(POLL_SEC / 4)
     return None
 
 
 def deliver_at_gate(call: hookkit.Call, transcript: str) -> hookkit.GuardResult | None:
-    """Refuse this planner or worker call with the plan as the reason; None leaves today's serial path.
+    """Pass this planner or worker call with the plan as context; None leaves today's serial path.
 
     The caller has established that the call is the main session's and its plan is still open."""
     env = call.env
@@ -236,4 +247,4 @@ def deliver_at_gate(call: hookkit.Call, transcript: str) -> hookkit.GuardResult 
     except Exception:  # noqa: BLE001 - the serial planner call takes over
         return None
     reason = DELIVERED_REASON + context if context else DELIVERED_SHORT_REASON
-    return hookkit.GuardResult(deny=reason, rule_id=RULE_ID, match=f"tool={call.tool_name}")
+    return delivered_result(call, reason)

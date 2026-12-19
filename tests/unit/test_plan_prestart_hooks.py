@@ -144,7 +144,7 @@ class TestPromptSubmit:
 
 
 class TestGate:
-    def test_planner_call_waits_for_a_running_plan_then_refuses_with_it(
+    def test_planner_call_waits_for_a_running_plan_then_passes_with_it(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         class PollClock:
@@ -167,8 +167,11 @@ class TestGate:
         _pending(transcript)
         _result(result_path, pp.RUNNING)
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
-        assert result is not None and result.deny.startswith(pp.DELIVERED_MARKER) and pg.INJECT_HEAD in result.deny
-        assert result.rule_id == pp.RULE_ID and not result.deny.startswith(gate.MARKER)
+        assert result is not None and not result.deny
+        assert result.context.startswith(pp.DELIVERED_MARKER) and pg.INJECT_HEAD in result.context
+        assert result.rule_id == pp.RULE_ID and not result.context.startswith(gate.MARKER)
+        assert result.updated_input is not None and result.updated_input["prompt"] == pp.PLANNER_NOOP_PROMPT
+        assert result.updated_input["run_in_background"] is False
         record = _record(transcript)
         assert record["status"] == "ok" and record["delivery"] == "gate" and 0.3 <= record["wait_sec"] < 5
 
@@ -176,7 +179,8 @@ class TestGate:
         _pending(transcript)
         _result(result_path)
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
-        assert result is not None and result.deny.startswith(pp.DELIVERED_MARKER)
+        assert result is not None and not result.deny and result.context.startswith(pp.DELIVERED_MARKER)
+        assert pg.INJECT_HEAD in result.context and result.updated_input is None
         assert _record(transcript)["wait_sec"] == 0
 
     def test_after_delivery_calls_go_through(self, transcript: str, result_path: Path) -> None:
@@ -185,14 +189,14 @@ class TestGate:
         gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is None
 
-    def test_a_short_plan_refuses_with_the_answer_directly_note(self, transcript: str, result_path: Path) -> None:
+    def test_a_short_plan_passes_with_the_answer_directly_note(self, transcript: str, result_path: Path) -> None:
         _pending(transcript)
         _result(result_path)
         record = json.loads(result_path.read_text())
         record["plan"] = {"type": "short", "branches": []}
         result_path.write_text(json.dumps(record))
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
-        assert result is not None and result.deny == pp.DELIVERED_SHORT_REASON
+        assert result is not None and not result.deny and result.context == pp.DELIVERED_SHORT_REASON
 
     @pytest.mark.parametrize("status", ["timeout", "error:cli", "bad_output"])
     def test_a_failed_result_lets_the_planner_call_run_with_the_saved_request(
@@ -241,12 +245,26 @@ class TestGate:
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
         assert result is not None and result.deny.startswith(gate.MARKER)
 
+    def test_plan_delivered_never_denies_and_plan_first_still_does(self, transcript: str, result_path: Path) -> None:
+        _pending(transcript)
+        _result(result_path)
+        for payload in (PLANNER_INPUT, WORKER_INPUT):
+            _pending(transcript)
+            claim = pp._claim_path(Path(os.environ[pp.ENV]))
+            claim.unlink(missing_ok=True)
+            result = gate.check(_call(transcript, "Agent", dict(payload)))
+            assert result is not None and not result.deny and result.rule_id == pp.RULE_ID
+        _pending(transcript)
+        _result(result_path, "error:cli")
+        denied = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
+        assert denied is not None and denied.deny.startswith(gate.MARKER) and denied.rule_id == "plan_first"
+
     def test_the_claim_is_taken_once(self, result_path: Path) -> None:
         assert pp.claim(dict(os.environ), pp.DELIVERY_GATE) is True
         assert pp.claim(dict(os.environ), pp.DELIVERY_GATE) is False
         assert pp.claimed_by(dict(os.environ)) == pp.DELIVERY_GATE
 
-    def test_a_call_that_lost_the_claim_is_refused_once_the_winner_settles(
+    def test_a_call_that_lost_the_claim_passes_once_the_winner_settles(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         _pending(transcript)
@@ -273,7 +291,8 @@ class TestGate:
         assert waiting.wait(10)
         pp.settle(transcript, json.loads(result_path.read_text()), delivery=pp.DELIVERY_GATE, wait_sec=0.0)
         thread.join(10)
-        assert results and results[0] is not None and results[0].deny == pp.DELIVERED_ELSEWHERE_REASON
+        assert results and results[0] is not None and not results[0].deny
+        assert results[0].context == pp.DELIVERED_ELSEWHERE_REASON
 
     def test_the_ledger_is_written_once(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -298,7 +317,7 @@ class TestGate:
 
 
 class TestDispatcher:
-    def test_delivery_is_a_deny_reply_and_plan_gate_is_silent(self, transcript: str, result_path: Path) -> None:
+    def test_delivery_is_a_context_reply_without_deny(self, transcript: str, result_path: Path) -> None:
         from slack_cli_agent.guard.pretool import dispatch
 
         _pending(transcript)
@@ -306,7 +325,8 @@ class TestDispatcher:
         reply = hookkit.run_guards(dispatch.guards(), _call(transcript, "Agent", dict(WORKER_INPUT)))
         assert reply is not None
         out = reply["hookSpecificOutput"]
-        assert out["permissionDecision"] == "deny" and pp.DELIVERED_MARKER in out["permissionDecisionReason"]
+        assert "permissionDecision" not in out and pp.DELIVERED_MARKER in out["additionalContext"]
+        assert pg.INJECT_HEAD in out["additionalContext"]
         assert pg.decide({"transcript_path": transcript})[0] == "already"
 
 
