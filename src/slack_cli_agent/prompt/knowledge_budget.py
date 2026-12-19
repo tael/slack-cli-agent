@@ -18,7 +18,6 @@ from .knowledge import WHEN_MARK
 
 STANDING_TOTAL_LIMIT = 24 * 1024
 FILE_LIMIT = 4 * 1024
-DEFAULT_BOT = "shinji"
 
 
 @dataclass(frozen=True)
@@ -67,7 +66,7 @@ def check_budget(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="상시 지식 예산 검사")
-    parser.add_argument("--state-dir", type=Path, default=StatePaths.for_bot(DEFAULT_BOT).root)
+    parser.add_argument("--state-dir", type=Path, required=True, help="봇 상태 디렉터리 경로")
     args = parser.parse_args(argv)
     report = check_budget(StatePaths(args.state_dir).knowledge)
     print(f"상시 지식 {len(report.standing)}개, 합계 {report.total}B (상한 {STANDING_TOTAL_LIMIT}B)")

@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ..config.paths import StatePaths
-from .knowledge_budget import DEFAULT_BOT, common_files, has_when
+from .knowledge_budget import common_files, has_when
 
 UNUSED_DAYS = 30
 ARCHIVE_SUBDIR = Path("archive") / "knowledge"
@@ -44,7 +44,7 @@ def archive(paths: Sequence[Path], destination: Path) -> list[Path]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="30일 미사용 when: 지식 퇴역 후보")
-    parser.add_argument("--state-dir", type=Path, default=StatePaths.for_bot(DEFAULT_BOT).root)
+    parser.add_argument("--state-dir", type=Path, required=True, help="봇 상태 디렉터리 경로")
     parser.add_argument("--days", type=int, default=UNUSED_DAYS)
     parser.add_argument("--apply", action="store_true", help="후보를 archive 로 옮긴다. 없으면 보고만 한다")
     args = parser.parse_args(argv)

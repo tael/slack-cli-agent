@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -95,3 +96,14 @@ class TestRetireAudit:
         knowledge_retire.main(["--state-dir", str(tmp_path), "--apply"])
         assert not (directory / "_old.md").exists()
         assert (tmp_path / "persona" / "archive" / "knowledge" / "_old.md").exists()
+
+
+class TestStateDirRequired:
+    @pytest.mark.parametrize("module", [knowledge_budget, knowledge_retire])
+    def test_missing_state_dir_is_a_clear_usage_error(
+        self, module: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as exc:
+            module.main([])
+        assert exc.value.code == 2
+        assert "--state-dir" in capsys.readouterr().err
