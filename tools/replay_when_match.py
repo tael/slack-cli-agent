@@ -43,6 +43,10 @@ def main(argv: list[str]) -> int:
     total = len(asked)
     lost: Counter[tuple[str, str]] = Counter()
     lost_requests = 0
+
+    def rate(n: int) -> str:
+        return f"{n}/{total} = {100 * n / total:.1f}%" if total else "n/a"
+
     print(f"request rows with question (denominator): {total}")
     for path in sorted(Path(argv[2]).glob("_*.md")):
         triggers = KnowledgeLoader._triggers(path.read_text(encoding="utf-8"))
@@ -61,7 +65,6 @@ def main(argv: list[str]) -> int:
                     for token in tokens:
                         if trigger in token:
                             lost[(trigger, token)] += 1
-        rate = lambda n: f"{n}/{total} = {100 * n / total:.1f}%" if total else "n/a"  # noqa: E731
         print(f"{path.name}: old {rate(old)}, new {rate(new)}, dropped {old - new}")
     print(f"(file, request) pairs matched by old but by no trigger of the same file in new: {lost_requests}")
     print(f"top {TOP_LOST} lost (trigger, eojeol):")
