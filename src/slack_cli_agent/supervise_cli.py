@@ -17,6 +17,7 @@ from .core.errors import AgentError
 from .core.lifecycle import SignalRegister
 from .core.source_state import installed_commit
 from .reliability.gitcheckout import git_in, head_and_dirty, install_root
+from .reliability.patch_notes import build_patch_notes
 from .slack.credentials import (
     resolver_for,
 )
@@ -205,7 +206,7 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
         def check() -> tuple[bool, str]:
             return _run_check(check_argv)
 
-    return ApplySupervisor(
+    supervisor = ApplySupervisor(
         request_path=request,
         running_path=running,
         services=[
@@ -234,6 +235,8 @@ def _default_supervisor(profile: Profile, args: argparse.Namespace) -> Any:
         canary_record_path=paths.post_deploy_canary,
         dev_dir=Path(settings.dev_checkout_dir).expanduser() if settings.dev_checkout_dir else None,
     )
+    supervisor.set_patch_notes(build_patch_notes)
+    return supervisor
 
 
 class SuperviseCommand(ProfileAwareCommand):
