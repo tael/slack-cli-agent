@@ -67,12 +67,16 @@ def planner_call(
     sources = ps.sources_list(env)
     steps = ps.steps_enabled(env)
     section = ps.steps_section(ps.skills_from_env(env), sources) if steps else ""
-    text = ps.planner_prompt(delegation, workflows, intake, sources, refine, version, section)
+    text = plan_agent.with_guidance_rule(
+        ps.planner_prompt(delegation, workflows, intake, sources, refine, version, section),
+    )
     workers = ps.registered_workers(env)
     text = text.replace(ps.delegate_line(ps.registered_workers()), ps.delegate_line(workers)) if delegation else text
     prompt = request
     if (workflows or intake or refine == "combined") and context:
         prompt = f"{request}\n\n{plan_agent.CONTEXT_HEAD}\n{context}\n"
+    if block := plan_agent.guidance_block(env):
+        prompt = f"{prompt.rstrip(chr(10))}\n\n{block}"
     schema = ps.schema(delegation, workflows, intake, refine, version, steps)
     if delegation:
         schema["properties"]["branches"]["items"]["properties"]["delegate"]["enum"] = ["none", *workers]

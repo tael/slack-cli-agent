@@ -127,7 +127,7 @@ class TestInjection:
         plan = {**V2_BRANCH, "inputs": [V2["inputs"][0]]}
         text = pg.render(plan, intake=True)
         assert "lookup 입력은" not in text and "guess 값은" not in text
-        assert "답은 기대 결과의 형태와 항목대로" in text
+        assert "기대 결과의 형태와 항목대로" in text
 
     def test_decide_leaves_compact_mark_on_v2_short_plan(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

@@ -106,7 +106,7 @@ from slack_cli_agent.guard.finish_checks import (
     unable_unlooked,
 )
 from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
-from slack_cli_agent.guard.pretool.plan_gate import OUTPUT_DROP, OUTPUT_KEEP, intake_view
+from slack_cli_agent.guard.pretool.plan_gate import GUIDE_RULE, OUTPUT_DROP, OUTPUT_KEEP, guide_section, intake_view
 from slack_cli_agent.guard.process_group import run_in_group
 
 __all__ = [
@@ -1232,7 +1232,7 @@ _OUTPUT_CHECK_PROMPT = (
     f"추정값 공개 문장, {OUTPUT_KEEP}는 덧붙임이 아니다. {OUTPUT_DROP}은 덧붙임이다\n"
     "- undisclosed: [추정한 값] 중 [답] 이 추정이라고 밝히지 않은 것의 이름. 값이 답에 기준·범위로 적혀 있으면 "
     "밝힌 것이다\n"
-    "해당이 없으면 빈 배열이다.\n\n"
+    f"{GUIDE_RULE}해당이 없으면 빈 배열이다.\n\n"
 )
 _OUTPUT_CHECK_SCHEMA = {
     "type": "object",
@@ -1321,7 +1321,7 @@ class OutputCheckJudge:
         guesses = "\n".join(f"- {g['name']}: {g['value']}" for g in spec.get("guesses") or []) or "- (없음)"
         prompt = (
             f"{_OUTPUT_CHECK_PROMPT}[기대 결과]\n형태: {spec.get('form')}\n항목:\n{items}\n\n"
-            f"[추정한 값]\n{guesses}\n\n[답]\n{answer or ''}"
+            f"[추정한 값]\n{guesses}\n\n{guide_section(spec)}[답]\n{answer or ''}"
         )
         started = time.monotonic()
         try:

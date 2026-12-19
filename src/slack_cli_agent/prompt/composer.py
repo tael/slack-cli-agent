@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -321,6 +322,13 @@ class SystemPromptComposer:
         """Paths of the knowledge documents this request's system prompt carries."""
         documents, _ = self._knowledge.documents(ctx.channel_slug, ctx.prompt, chat=ctx.is_chat)
         return tuple(str(doc.path) for doc in documents)
+
+    def turn_guidance(self, ctx: CompositionContext) -> str:
+        """JSON list of {name, form} for the `when:` documents this request picked; "" when none."""
+        picked = self._knowledge.guidance(ctx.channel_slug, ctx.prompt, chat=ctx.is_chat)
+        if not picked:
+            return ""
+        return json.dumps([{"name": n, "form": f} for n, f in picked], ensure_ascii=False)
 
     def _substitute(self, text: str, ctx: CompositionContext, format_value: str) -> str:
         if format_value:

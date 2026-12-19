@@ -208,6 +208,15 @@ class KnowledgeLoader:
             documents = [_defer_learn_lines(doc) for doc in documents]
         return tuple(documents), tuple(skipped)
 
+    def guidance(
+        self, channel_slug: str, prompt: str = "", chat: bool = False,
+    ) -> tuple[tuple[str, str], ...]:
+        """(name, answer-form excerpt) of each `when:` document this request's words picked."""
+        documents, _ = self.documents(channel_slug, prompt, chat=chat)
+        return tuple(
+            (doc.path.stem.lstrip("_"), form_excerpt(doc.text)) for doc in documents if doc.selected
+        )
+
     def _local_overlay(self, channel_slug: str) -> list[KnowledgeDocument]:
         """The per-bot channel rule, headed and placed last. Empty when there is
         no local directory, no channel, or no file: a missing overlay is the
@@ -288,6 +297,46 @@ class KnowledgeLoader:
             if not (line.startswith("<!--") and line.endswith("-->")):
                 return None
         return None
+
+
+GUIDANCE_EXCERPT_CHARS = 800
+_FORM_HEADING = re.compile(r"^(#{1,6})\s+(.*(?:형식|단계).*)$")
+_HEADING = re.compile(r"^(#{1,6})\s")
+
+
+def _flat(lines: Sequence[str]) -> str:
+    return " / ".join(part.strip().lstrip("-* ").strip() for part in lines if part.strip())
+
+
+def form_excerpt(text: str) -> str:
+    """The answer-format and step-structure sections of a knowledge document,
+    each led by its heading, or its opening lines when it has neither. Leading
+    comment lines (`when:`) are not part of it."""
+    lines = [line.rstrip() for line in text.splitlines()]
+    while lines and (not lines[0].strip() or lines[0].lstrip().startswith("<!--")):
+        lines.pop(0)
+    sections: list[str] = []
+    i = 1 if lines and _HEADING.match(lines[0]) else 0
+    while i < len(lines):
+        match = _FORM_HEADING.match(lines[i])
+        i += 1
+        if not match:
+            continue
+        depth = len(match.group(1))
+        body: list[str] = []
+        while i < len(lines):
+            heading = _HEADING.match(lines[i])
+            if heading and len(heading.group(1)) <= depth:
+                break
+            body.append(lines[i])
+            i += 1
+        if flat := _flat(body):
+            title = match.group(2).strip()
+            sections.append(flat if "형식" in title else f"[{title}] {flat}")
+    if sections:
+        return " ".join(sections)[:GUIDANCE_EXCERPT_CHARS]
+    body = lines[1:] if lines and _HEADING.match(lines[0]) else lines
+    return _flat(body)[:GUIDANCE_EXCERPT_CHARS]
 
 
 #: The line count in the deferred-learning note. SystemPromptComposer's
