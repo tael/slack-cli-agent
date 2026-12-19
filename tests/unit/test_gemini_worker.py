@@ -3,7 +3,6 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +77,7 @@ class TestRun:
                 raise behavior
             return behavior
 
-        monkeypatch.setattr(subprocess, "run", fake)
+        monkeypatch.setattr("slack_cli_agent.engine.agy_run.subprocess.run", fake)
         out = io.StringIO()
         code = agy_run.run("질문", {agy_run.STATE_DIR_ENV: str(tmp_path), **env}, out)
         return code, out.getvalue(), seen
@@ -99,7 +98,7 @@ class TestRun:
         assert code == 0 and seen["timeout"] == 30 and agy_run.TRUNCATION_MARK in out
 
     def test_timeout_gives_marker_exit_code_and_a_record(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        code, out, _ = self._run(monkeypatch, tmp_path, subprocess.TimeoutExpired("agy", 1))
+        code, out, _ = self._run(monkeypatch, tmp_path, agy_run.TimeoutExpired("agy", 1))
         assert code == agy_run.FALLBACK_EXIT and out.strip() == "GEMINI_FALLBACK reason=timeout"
         row = json.loads((tmp_path / agy_run.FALLBACK_LOG).read_text(encoding="utf-8").splitlines()[0])
         assert row["kind"] == "gemini_fallback" and row["reason"] == "timeout"
@@ -112,7 +111,7 @@ class TestRun:
             calls.append(1)
             return done
 
-        monkeypatch.setattr(subprocess, "run", fake)
+        monkeypatch.setattr("slack_cli_agent.engine.agy_run.subprocess.run", fake)
         out = io.StringIO()
         assert agy_run.run("q", {}, out) == agy_run.FALLBACK_EXIT
         assert calls == [1] and "reason=rate_limit" in out.getvalue()

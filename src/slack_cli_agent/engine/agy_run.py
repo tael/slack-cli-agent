@@ -44,6 +44,9 @@ _QUOTA_RE = re.compile(r"quota (?:exceeded|reached)|exceeded your (?:current )?q
 _RATE_LIMIT_RE = re.compile(r"\b429\b|rate[ _-]?limit|too many requests|RESOURCE_EXHAUSTED", re.IGNORECASE)
 
 
+TimeoutExpired = subprocess.TimeoutExpired
+
+
 def classify_failure(stderr: str, stdout: str = "", *, timed_out: bool = False) -> str | None:
     """The fallback reason, or None when the failure is not a limit or timeout."""
     if timed_out:
@@ -122,7 +125,7 @@ def run(prompt: str, env: Mapping[str, str], stdout: TextIO) -> int:
             command, capture_output=True, text=True, timeout=timeout_sec, check=False,
         )
         out, err, code = done.stdout or "", done.stderr or "", done.returncode
-    except subprocess.TimeoutExpired:
+    except TimeoutExpired:
         timed_out = True
     except OSError as exc:
         print(f"agy 를 실행하지 못했다 : {exc}", file=stdout)
