@@ -140,6 +140,7 @@ class EventListener:
             unaddressed=unaddressed,
             is_direct_message=is_dm,
             from_bot=bool(event.get("bot_id")),
+            bot_id=str(event.get("bot_id") or ""),
         )
 
     def _observed(self, event: Mapping[str, Any]) -> bool:
@@ -186,7 +187,8 @@ class EventListener:
                 )
                 return None
             if self._peer_limiter is not None and not self._peer_limiter.allowed(
-                self._thread_key(event), event.get("channel") or ""
+                self._thread_key(event), event.get("channel") or "",
+                user=event.get("user") or "", bot_id=event.get("bot_id") or "",
             ):
                 self._audit(
                     IncidentKind.PEER_TURN_LIMIT.value, channel=event.get("channel") or "",

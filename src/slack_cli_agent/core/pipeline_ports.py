@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 
 
 class AccessPolicyPort(Protocol):
-    def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal: ...
+    def principal_for(
+        self, channel: str, user: str, message_ts: str = "", bot_id: str = "",
+    ) -> Principal: ...
 
     def model_for(self, principal: Principal) -> str: ...
 

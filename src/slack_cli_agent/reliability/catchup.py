@@ -367,6 +367,7 @@ class CatchupService:
                 # Marks a peer's request so the bot-to-bot cap can count it
                 # # in _pick_representatives. raw_text feeds the bot-addressed arrow at the
                 # # head of the current line.
+                bot_id=str(bot_id or ""),
                 extra={**({"bot_id": bot_id} if bot_id else {}), "raw_text": event_body(m)},
             )
             # The socket path asks back instead of queueing this; without the
@@ -459,7 +460,10 @@ class CatchupService:
             self._peer_limiter.reset(thread)
         if not items[-1].extra.get("bot_id"):
             return True
-        return self._peer_limiter.allowed(thread, getattr(items[-1], "channel", "") or "")
+        return self._peer_limiter.allowed(
+            thread, getattr(items[-1], "channel", "") or "",
+            user=items[-1].user, bot_id=str(items[-1].extra.get("bot_id") or ""),
+        )
 
     def _with_attachments(self, ctx: RequestContext) -> RequestContext:
         """Downloads attachments only for the representative a thread group

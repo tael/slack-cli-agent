@@ -46,6 +46,8 @@ class RequestContext:
     #: Taken from the event's bot_id, not a users_info lookup: a failed lookup would
     #: read as "a person".
     from_bot: bool = False
+    #: The event's own bot_id, kept so a trusted_delegate_bots entry by bot ID can match.
+    bot_id: str = ""
     extra: Mapping[str, Any] = field(default_factory=dict)
 
     @property

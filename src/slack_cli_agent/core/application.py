@@ -27,10 +27,7 @@ from ..auth.execution_policy import ExecutionPolicy
 from ..auth.policy import AccessPolicy
 from ..auth.principal import TrustLevel
 from ..auth.tools import ToolPolicy
-from ..config.channel import (
-    ChannelConfig,
-    ChannelRegistry,
-)
+from ..config.channel import ChannelConfig, ChannelRegistry, trusted_delegate_checker
 from ..config.profile import EngineSpec, Profile
 from ..config.settings import RuntimeSettings
 from ..config.slug_migration import SLUG_MIGRATION_LOCK, ChannelSlugMigrator
@@ -213,6 +210,7 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         # channels.json peer_turn_limit overrides the cap per channel, or 0 turns it off.
         self._peer_exchange = PeerExchangeLimiter(
             limit_for=lambda ch: getattr(self._channels.get(ch), "peer_turn_limit", None),
+            trusted=trusted_delegate_checker(self._profile.trusted_delegate_bots, lambda ch: self._channels.get(ch)),
         )
         self._channel_name_resolver: ChannelNameResolver | None = None
         self._usage_check_run = run_command

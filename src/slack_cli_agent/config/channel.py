@@ -64,7 +64,7 @@ KNOWN_KEYS = frozenset(
         "progress", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer", "intake_ack",
         "user_tools", "tool_enforcement",
         "operators", "operator_bots", "airflow_admins", "extra_tools",
-        "observe_only", "allowed_senders", "event_log",
+        "observe_only", "allowed_senders", "event_log", "trusted_delegate_bots",
     }
 )
 """Channel-setting keys the core reads. Org-specific keys (like org_admins)
@@ -108,6 +108,10 @@ class ChannelConfig:
     thread the bot already speaks in reads as a conversation. A channel that
     must answer only when named sets it to false explicitly.
     `answer_top_level` is the separate key for top-level messages."""
+    trusted_delegate_bots: frozenset[str] = frozenset()
+    """User IDs (U...) or bot IDs (B...) of bots whose mention here skips the
+    peer cap and runs as a delegated turn. Merged with the profile's list; a
+    malformed value reads as nobody."""
     peer_turn_limit: int | None = None
     """Bot-to-bot exchange cap for this channel's threads. None keeps the
     process default, 0 turns the cap off."""
@@ -266,6 +270,7 @@ class ChannelConfig:
             code_first=bool(data.get("code_first", False)),
             observe_only=bool(data.get("observe_only", False)),
             allowed_senders=_id_set(data.get("allowed_senders")),
+            trusted_delegate_bots=_id_set(data.get("trusted_delegate_bots")),
             event_log=str(data.get("event_log") or ""),
             extra={k: v for k, v in data.items() if k not in KNOWN_KEYS},
         ), rejected
@@ -333,6 +338,21 @@ def advisor_executor(config: ChannelConfig | None) -> str:
     if not isinstance(block, Mapping):
         return ""
     return str(block.get("executor") or "")
+
+
+def is_trusted_delegate(
+    profile_ids: frozenset[str], config: ChannelConfig | None, user: str, bot_id: str,
+) -> bool:
+    """Whether the sender is listed (profile or channel) by user ID or bot ID."""
+    listed = profile_ids | (config.trusted_delegate_bots if config else frozenset())
+    return bool(listed) and ((bool(user) and user in listed) or (bool(bot_id) and bot_id in listed))
+
+
+def trusted_delegate_checker(
+    profile_ids: frozenset[str], get: Callable[[str], ChannelConfig | None],
+) -> Callable[[str, str, str], bool]:
+    """(channel, user, bot_id) -> whether the sender is a trusted delegate there."""
+    return lambda channel, user, bot_id: is_trusted_delegate(profile_ids, get(channel), user, bot_id)
 
 
 def _id_set(raw: Any) -> frozenset[str]:

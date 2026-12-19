@@ -12,7 +12,7 @@ from abc import ABC
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from ..config.channel import advisor_executor, airflow_admins, is_channel_operator
+from ..config.channel import advisor_executor, airflow_admins, is_channel_operator, is_trusted_delegate
 from ..core.channel_kind import is_direct_message_channel
 from .principal import Principal, TrustLevel, TurnTier
 
@@ -94,7 +94,7 @@ class AccessPolicy:
         self._extensions = tuple(extensions)
         self._delegation = delegation
 
-    def principal_for(self, channel: str, user: str, message_ts: str = "") -> Principal:
+    def principal_for(self, channel: str, user: str, message_ts: str = "", bot_id: str = "") -> Principal:
         """The owner is OWNER regardless of channel. Everyone else is TRUSTED
         only if the channel's trusted_users lists them.
 
@@ -112,7 +112,13 @@ class AccessPolicy:
             trust = TrustLevel.TRUSTED
         else:
             trust = TrustLevel.GENERAL
-        delegated = is_controller and self._is_delegated(channel, message_ts, user)
+        # A trusted delegate bot (profile or channel list) stands in for the ledger row,
+        # so it is taken in and delegated like a vouched controller. Trust stays GENERAL.
+        trusted = is_trusted_delegate(
+            self._profile.trusted_delegate_bots, self._channels.get(channel), user, bot_id,
+        )
+        is_controller = is_controller or trusted
+        delegated = trusted or (is_controller and self._is_delegated(channel, message_ts, user))
         return Principal(
             user_id=user, channel=channel, trust=trust, is_direct_message=is_dm,
             is_controller=is_controller, delegated=delegated,
