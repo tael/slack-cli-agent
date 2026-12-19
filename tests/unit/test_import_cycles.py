@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -18,6 +20,7 @@ def _package(root: Path, files: dict[str, str]) -> None:
         path.write_text(text, encoding="utf-8")
 
 
+@pytest.mark.slow
 def test_the_package_has_no_import_cycle() -> None:
     assert find_cycles(PACKAGE_ROOT, "slack_cli_agent") == []
 

@@ -1003,14 +1003,13 @@ class TestCheckAndLimitUsedSeparately:
         from slack_cli_agent.core.slots import FileSlots
 
         handler = FakeHandler()
-        settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=2)
+        settings = RuntimeSettings(heartbeat_interval_sec=0.01, max_concurrent=2, queue_idle_sleep_sec=0.01)
         # Another process (ingress) holds every slot.
         review = FileSlots(tmp_path / "slots", 2)
         held = [review.acquire(timeout=0), review.acquire(timeout=0)]
-        worker, queue, _client = make_worker(
-            database=database, handler=handler, settings=settings,
-            slots=FileSlots(tmp_path / "slots", 2),
-        )
+        own = FileSlots(tmp_path / "slots", 2)
+        own.poll_sec = 0.01
+        worker, queue, _client = make_worker(database=database, handler=handler, settings=settings, slots=own)
         queue.enqueue(ctx("1.0"))
 
         turns = [False] * 3 + [True]

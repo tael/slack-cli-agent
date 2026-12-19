@@ -13,6 +13,7 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 from check_identifiers import count_file, count_paths, display_name  # noqa: E402
 
 
+@pytest.mark.slow
 def test_the_repo_has_no_non_ascii_identifiers() -> None:
     counts = count_paths([REPO_ROOT / name for name in ("src", "tests", "tools")])
     assert counts == {}, f"비ASCII 식별자가 남았다: {counts}"

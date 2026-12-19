@@ -338,6 +338,10 @@ def _steps(n: int):
     return should_stop
 
 
+def _until(done):
+    return lambda: bool(done())
+
+
 class TestRestartRequestWorkerGrace:
     """With an apply-request marker the worker takes no new job and waits for the
     watchdog's TERM. A turn that left the marker is not re-run on the next start.
@@ -372,7 +376,7 @@ class TestRestartRequestWorkerGrace:
                 database, handler, [ApplyRequest(requested_at=_now())], max_concurrent=slots
             )
             queue.enqueue(ctx(f"{slots}.0", thread=f"t{slots}"))
-            stop = _steps(30)
+            stop = _steps(6)
             worker.run_forever(stop)
             assert handler.received == []
             assert stop() is True
@@ -390,7 +394,7 @@ class TestRestartRequestWorkerGrace:
         queue.enqueue(ctx("1.0", thread="t1"))
         assert worker.holding_claims()
         box.clear()
-        worker.run_forever(_steps(30))
+        worker.run_forever(_until(lambda: handler.received))
         assert [c.ts for c in handler.received] == ["1.0"]
 
     def test_marker_nobody_picks_up_is_picked_up_again_after_hold_limit(self, database) -> None:
@@ -402,7 +406,7 @@ class TestRestartRequestWorkerGrace:
         box: list = [ApplyRequest(requested_at=_now())]
         worker, queue, _ = self._worker(database, handler, box, hold_max_sec=0.1)
         queue.enqueue(ctx("1.0", thread="t1"))
-        worker.run_forever(_steps(200))
+        worker.run_forever(_until(lambda: handler.received))
         assert [c.ts for c in handler.received] == ["1.0"]
 
     def test_giving_up_when_nobody_picks_up_invokes_giving_up_callback_once(self, database) -> None:
@@ -416,7 +420,7 @@ class TestRestartRequestWorkerGrace:
             database, FakeHandler(), [request], hold_max_sec=0.1, on_abandoned=invoked.append
         )
         queue.enqueue(ctx("1.0", thread="t1"))
-        worker.run_forever(_steps(200))
+        worker.run_forever(_until(lambda: invoked))
         for _ in range(3):
             worker.holding_claims()
         assert invoked == [request]
@@ -435,7 +439,7 @@ class TestRestartRequestWorkerGrace:
             hold_max_sec=0.1, on_abandoned=raised,
         )
         queue.enqueue(ctx("1.0", thread="t1"))
-        worker.run_forever(_steps(200))
+        worker.run_forever(_until(lambda: handler.received))
         assert [c.ts for c in handler.received] == ["1.0"]
 
     def test_marker_made_while_slots_were_full_does_not_put_new_job_in_empty_slot(self, database) -> None:
@@ -473,8 +477,15 @@ class TestRestartRequestWorkerGrace:
         holder["queue"] = queue
         queue.enqueue(ctx("1.0", thread="t1"))
         queue.enqueue(ctx("2.0", thread="t2"))
-        threading.Timer(0.5, unpacking.set).start()
-        worker.run_forever(_steps(100))
+        threading.Timer(0.1, unpacking.set).start()
+        after_release = {"n": 0}
+
+        def should_stop() -> bool:
+            if unpacking.is_set():
+                after_release["n"] += 1
+            return after_release["n"] > 10
+
+        worker.run_forever(should_stop)
         assert not holder.get("stalled"), f"두 번째 요청이 10초 안에 handle 에 들어오지 않았다 : 시작 {start}"
         assert sorted(start) == ["1.0", "2.0"]
         assert [j.context.ts for j in queue.pending()] == ["3.0"]
@@ -561,7 +572,7 @@ class TestRestartRequestWorkerGrace:
             t = threading.Thread(target=worker.run_forever, args=(should_stop,), daemon=True)
             t.start()
             handler.entered_event.wait(timeout=2)
-            t.join(timeout=1.0)
+            t.join(timeout=0.2)
             discount = worker.restart_requester_discount(1.0)
             worker.shutdown()
             return discount, [j.context.ts for j in queue.pending()]

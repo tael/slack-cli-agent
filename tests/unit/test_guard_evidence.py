@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from test_serial_read_guard import _assistant, _human, _singles, _write
 
 from slack_cli_agent.guard import hookkit, plan_steps
@@ -101,6 +102,7 @@ def test_vendor_path_returns_the_rule_and_the_hit_path() -> None:
     assert len(result.match) <= 80
 
 
+@pytest.mark.slow
 def test_serial_read_guard_returns_counter_and_threshold(tmp_path: Path) -> None:
     transcript = tmp_path / "t.jsonl"
     new_use = ("tNew", "Read", {"file_path": "/new"})

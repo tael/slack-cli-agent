@@ -35,6 +35,7 @@ def _rules(line: str) -> set[str]:
     return set(scan_line(line, GENERIC_RULES))
 
 
+@pytest.mark.slow
 def test_repo_matches_the_baseline() -> None:
     problems = compare(measure_tree(REPO_ROOT), load(BASELINE))
     assert problems == [], "\n".join(problems)
@@ -126,6 +127,7 @@ def _staged_run(repo: Path, listing: Path | None) -> subprocess.CompletedProcess
     return subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False, timeout=60)
 
 
+@pytest.mark.slow
 def test_the_staged_check_blocks_a_local_literal_and_stays_silent_about_it(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -221,6 +223,7 @@ def test_the_staged_check_sees_a_renamed_file_with_new_content(tmp_path: Path) -
     assert "dir with space.txt:5" in done.stdout
 
 
+@pytest.mark.slow
 def test_the_staged_check_sees_a_file_replaced_by_a_symlink_target_change(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

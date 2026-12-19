@@ -217,6 +217,7 @@ def _flag_at(argv: list[str], value: str) -> int:
     return pairs[0]
 
 
+@pytest.mark.slow
 def test_the_worker_count_from_env_goes_before_the_callers_arguments(tmp_path: Path) -> None:
     argv = _test_argv(tmp_path, "auto")
     assert "--cov=slack_cli_agent" in _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "1"})
@@ -225,6 +226,7 @@ def test_the_worker_count_from_env_goes_before_the_callers_arguments(tmp_path: P
     assert _flag_at(explicit, "auto") < _flag_at(explicit, "0")
 
 
+@pytest.mark.slow
 def test_an_unset_or_empty_worker_count_adds_no_flag(tmp_path: Path) -> None:
     for workers in (None, ""):
         assert "-n" not in _test_argv(tmp_path, workers), workers
@@ -247,6 +249,7 @@ def _test_argv_with(tmp_path: Path, env_extra: dict[str, str], *args: str) -> li
     return _calls(log)
 
 
+@pytest.mark.slow
 def test_coverage_off_keeps_the_default_scope_and_drops_only_the_cov_flags(tmp_path: Path) -> None:
     on = _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "1"})
     off = _test_argv_with(tmp_path, {"SCA_PYTEST_COVERAGE": "0"})
@@ -265,6 +268,7 @@ def _fake_env_python(tmp_path: Path, version: str) -> str:
     return str(env_dir)
 
 
+@pytest.mark.slow
 def test_coverage_defaults_off_on_the_python_311_environment_and_on_elsewhere(tmp_path: Path) -> None:
     # A local run on 3.11 with coverage kills threads at start (gh-98257), so its
     # default must match what CI does for that version.
@@ -306,6 +310,7 @@ def _hook_repo(tmp_path: Path) -> Path:
     return repo
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_issues_what_checks_sh_issues_for_every_gate(tmp_path: Path) -> None:
     repo = _hook_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -319,6 +324,7 @@ def test_the_pre_commit_hook_issues_what_checks_sh_issues_for_every_gate(tmp_pat
     assert sorted(_calls(log)) == sorted(expected)
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_skips_only_the_type_gate_when_no_python_is_staged(tmp_path: Path) -> None:
     repo = _hook_repo(tmp_path)
     subprocess.run(["git", "rm", "-q", "--cached", "a.py"], cwd=repo, check=True, timeout=60)
@@ -331,6 +337,7 @@ def test_the_pre_commit_hook_skips_only_the_type_gate_when_no_python_is_staged(t
     assert sorted(_calls(log)) == sorted(expected)
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_refuses_a_commit_on_main_before_any_check(tmp_path: Path) -> None:
     repo = _hook_repo(tmp_path)
     subprocess.run(["git", "checkout", "-q", "-b", "main"], cwd=repo, check=True, timeout=60)
@@ -352,6 +359,7 @@ def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+@pytest.mark.slow
 def test_ci_reaches_lint_type_and_test_only_through_checks_sh(tmp_path: Path) -> None:
     commands = _checks_commands()
     names = {command.split()[1] for command in commands}
@@ -381,6 +389,7 @@ def test_the_ci_scan_notices_a_direct_ruff_line() -> None:
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
 def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     (repo / "tools").mkdir(parents=True)
@@ -420,6 +429,7 @@ def _gate_repo(tmp_path: Path) -> Path:
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 @pytest.mark.parametrize("find_status", ["0", "1"])
+@pytest.mark.slow
 def test_one_push_runs_the_unit_suite_once_on_the_repo_venv(tmp_path: Path, find_status: str) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -437,6 +447,7 @@ def test_one_push_runs_the_unit_suite_once_on_the_repo_venv(tmp_path: Path, find
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 @pytest.mark.parametrize("tool", ["ruff", "mypy", "check_comments", "check_identifiers"])
+@pytest.mark.slow
 def test_a_static_check_failure_on_the_export_blocks_the_push(tmp_path: Path, tool: str) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -454,6 +465,7 @@ def test_a_static_check_failure_on_the_export_blocks_the_push(tmp_path: Path, to
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
 def test_a_failure_on_the_unit_suite_blocks_the_push(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -472,6 +484,7 @@ def test_a_failure_on_the_unit_suite_blocks_the_push(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
 def test_a_tree_that_already_passed_is_not_tested_again(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -487,6 +500,7 @@ def test_a_tree_that_already_passed_is_not_tested_again(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
 def test_a_failed_tree_is_tested_again_on_the_next_push(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -506,6 +520,7 @@ def test_a_failed_tree_is_tested_again_on_the_next_push(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
 def test_a_suite_that_runs_past_the_limit_is_killed_and_blocks_the_push(tmp_path: Path) -> None:
     repo = _gate_repo(tmp_path)
     bindir, log = _recording_uv(tmp_path)
@@ -592,6 +607,7 @@ def _uv_failing(tmp_path: Path, tool: str, *, run_status: int, version_status: i
     return bindir, log
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("subcommand", "tool"),
     [
@@ -629,6 +645,7 @@ def test_a_missing_uv_is_named_as_uv(tmp_path: Path) -> None:
     assert "uv 를 PATH 에서 찾지 못했다" in done.stderr
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_points_at_uv_sync_when_the_tool_is_missing(tmp_path: Path) -> None:
     repo = _hook_repo(tmp_path)
     bindir, log = _uv_failing(tmp_path, "ruff", run_status=2, version_status=2)
@@ -638,6 +655,7 @@ def test_the_pre_commit_hook_points_at_uv_sync_when_the_tool_is_missing(tmp_path
     assert "ruff 위반" not in done.stderr
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_still_reports_a_violation(tmp_path: Path) -> None:
     repo = _hook_repo(tmp_path)
     bindir, log = _uv_failing(tmp_path, "ruff", run_status=1, version_status=0)

@@ -290,7 +290,7 @@ class TestBudgetReducesActualLockWait:
         def in_new_thread() -> None:
             start = time.monotonic()
             try:
-                with db.latency_budget(0.2):
+                with db.latency_budget(0.05):
                     db.connect().execute("INSERT INTO t VALUES (1)")
             except sqlite3.OperationalError as exc:
                 error.append(str(exc))

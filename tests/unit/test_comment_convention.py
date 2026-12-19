@@ -24,6 +24,7 @@ def _kinds(path: Path) -> list[str]:
     return [v.kind for v in check_file(path)]
 
 
+@pytest.mark.slow
 def test_repo_has_no_comment_violations() -> None:
     violations = check_paths(default_targets())
     detail = "\n".join(v.format(REPO_ROOT) for v in violations)

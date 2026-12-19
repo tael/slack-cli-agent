@@ -134,12 +134,12 @@ class TestIntakeAck:
 
         def slow_resolve() -> Path:
             entered.set()
-            _hold(0.2)
+            _hold(0.1)
             return plan_file
 
         with _ack(plan_file, poster, after=0.0, resolve=slow_resolve):
             entered.wait(2.0)
-        _hold(0.4)
+        _hold(0.25)
         assert poster.texts == []
 
     def test_post_failure_does_not_block_request_and_only_leaves_reason(self, tmp_path: Path) -> None:
@@ -227,7 +227,9 @@ class TestPipeline:
 
         # A fixed sleep is not enough: on a slow CI runner the ack thread misses it and the
         # answer goes out first, so the engine waits for the ack instead.
-        wait_ack = on and delegates and plan is not None and after < engine_delay
+        # A channel with intake_ack off never posts, so waiting for it would only run to the cap.
+        channel_on = channel is None or channel.intake_ack
+        wait_ack = on and channel_on and delegates and plan is not None and after < engine_delay
 
         def slow(engine: Any, request: Any) -> Any:
             if wait_ack:

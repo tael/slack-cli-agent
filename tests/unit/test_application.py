@@ -1622,13 +1622,13 @@ class TestConnectionWatchConnection:
 
     def test_restart_waits_for_request_in_process_to_end(self, tmp_path: Path, client: FakeSlackClient) -> None:
         """Leaving with requests in flight makes those requests vanish unanswered."""
-        profile = write_profile(tmp_path, settings={"shutdown_grace_sec": 1})
+        profile = write_profile(tmp_path, settings={"shutdown_grace_sec": 0.3})
         application = Application(profile, client)
         application.inflight.enter()
         outgoing_code: list[int] = []
         started = time.monotonic()
         application.self_restarter(exit_process=outgoing_code.append)("소켓 오류 9건")
-        assert time.monotonic() - started >= 1.0
+        assert time.monotonic() - started >= 0.3
         assert outgoing_code == [1]
         application.close()
 

@@ -293,6 +293,7 @@ class TestSettingsFieldsStayAlive:
     def test_does_find_the_item(self) -> None:
         assert len(RuntimeSettings.__dataclass_fields__) > 30
 
+    @pytest.mark.slow
     def test_item_with_no_reading_slot_is_only_in_unresolved_list(self) -> None:
         assert self.unread_item() == self.pending
 

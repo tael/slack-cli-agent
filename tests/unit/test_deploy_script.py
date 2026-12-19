@@ -17,6 +17,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from slack_cli_agent.config.paths import StatePaths
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "deploy.sh"
@@ -112,6 +114,7 @@ def _identity(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.slow
 def test_refuses_to_drop_an_ops_commit_no_other_ref_reaches(tmp_path: Path, monkeypatch) -> None:
     _identity(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -127,6 +130,7 @@ def test_refuses_to_drop_an_ops_commit_no_other_ref_reaches(tmp_path: Path, monk
     assert _git(ops, "rev-parse", "HEAD") == stray
 
 
+@pytest.mark.slow
 def test_moves_ops_onto_local_main_with_the_hooks(tmp_path: Path, monkeypatch) -> None:
     _identity(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -164,6 +168,7 @@ def _fake_bot(home: Path, name: str, install_root: Path) -> Path:
     return bot
 
 
+@pytest.mark.slow
 def test_every_bot_installed_from_ops_gets_the_record_and_marker(tmp_path: Path, monkeypatch) -> None:
     _identity(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -182,6 +187,7 @@ def test_every_bot_installed_from_ops_gets_the_record_and_marker(tmp_path: Path,
     assert not (elsewhere / "apply-request").exists()
 
 
+@pytest.mark.slow
 def test_only_the_requesting_bot_marker_names_the_request_thread(tmp_path: Path, monkeypatch) -> None:
     """Another bot's token cannot post into the requesting turn's thread, so a
     peer's marker must not name it (channel_not_found in its supervisor)."""
@@ -219,6 +225,7 @@ def _remote(tmp_path: Path, dev: Path) -> tuple[Path, Path, str]:
     return remote, bot, _git(dev, "rev-parse", "HEAD")
 
 
+@pytest.mark.slow
 def test_a_remote_checkout_moves_and_its_bots_get_the_record_and_marker(tmp_path: Path, monkeypatch) -> None:
     _identity(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -235,6 +242,7 @@ def test_a_remote_checkout_moves_and_its_bots_get_the_record_and_marker(tmp_path
     assert (bot / "apply-request").is_file()
 
 
+@pytest.mark.slow
 def test_a_dirty_remote_stops_the_deploy_before_any_checkout_moves(tmp_path: Path, monkeypatch) -> None:
     _identity(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))

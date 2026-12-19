@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -24,6 +26,7 @@ def _write(root: Path, name: str, source: str) -> None:
     (root / name).write_text(source, encoding="utf-8")
 
 
+@pytest.mark.slow
 def test_repo_matches_the_baseline() -> None:
     problems = compare(measure([REPO_ROOT / r for r in DEFAULT_ROOTS], REPO_ROOT), load(BASELINE))
     assert problems == [], "\n".join(problems)

@@ -142,6 +142,7 @@ def test_revert_on_main_is_refused(setup: Setup) -> None:
     assert setup.main() == want
 
 
+@pytest.mark.slow
 def test_a_non_fast_forward_merge_into_main_is_refused(setup: Setup) -> None:
     _feature_commit(setup)
     _commit(setup.ops, "other") if False else None
@@ -154,6 +155,7 @@ def test_a_non_fast_forward_merge_into_main_is_refused(setup: Setup) -> None:
     assert setup.main() == want
 
 
+@pytest.mark.slow
 def test_a_fast_forward_merge_of_a_local_branch_is_refused(setup: Setup) -> None:
     _feature_commit(setup)
     done = _git(setup.ops, "merge", "--ff-only", "fix/x", check=False)

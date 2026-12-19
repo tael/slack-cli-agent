@@ -1126,7 +1126,7 @@ def test_run_killable_returns_on_timeout_even_with_lingering_child():
     with contextlib.suppress(sp.TimeoutExpired):
         finish_review._run_killable(
             ["sh", "-c", "sleep 30 & sleep 30"], input="", capture_output=True,
-            text=True, timeout=1, env=None)
+            text=True, timeout=0.3, env=None)
     assert time.monotonic() - started < 10
 
 

@@ -5,9 +5,12 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent"
 
 
+@pytest.mark.slow
 def test_no_audit_record_call_passes_kind_keyword() -> None:
     bad = []
     for path in SRC.rglob("*.py"):

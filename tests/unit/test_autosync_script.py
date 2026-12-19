@@ -9,6 +9,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "autosync.sh"
 GATE = Path(__file__).resolve().parents[2] / "tools" / "require_checks.sh"
 
@@ -93,6 +95,7 @@ def _boot(bot: Path, head: str) -> None:
         (bot / f"{role}.boot.json").write_text(json.dumps({"head": head}), encoding="utf-8")
 
 
+@pytest.mark.slow
 def test_moves_to_origin_main_and_records_the_target(tmp_path: Path) -> None:
     ops, bot, old, new = _setup(tmp_path)
     _boot(bot, old)
@@ -108,6 +111,7 @@ def test_moves_to_origin_main_and_records_the_target(tmp_path: Path) -> None:
     assert not (bot / "apply-request").exists()
 
 
+@pytest.mark.slow
 def test_waits_while_the_checks_are_pending(tmp_path: Path) -> None:
     ops, bot, old, _ = _setup(tmp_path)
 
@@ -135,6 +139,7 @@ def _fake_gh_without_runs(tmp_path: Path) -> Path:
     return bindir
 
 
+@pytest.mark.slow
 def test_a_commit_whose_checks_have_not_started_waits_instead_of_failing(tmp_path: Path) -> None:
     ops, bot, old, _ = _setup(tmp_path)
     _boot(bot, old)
@@ -159,6 +164,7 @@ def test_a_commit_whose_checks_have_not_started_waits_instead_of_failing(tmp_pat
     assert _git(ops, "rev-parse", "HEAD") == old
 
 
+@pytest.mark.slow
 def test_a_bot_left_behind_gets_a_restart_marker(tmp_path: Path) -> None:
     ops, bot, old, new = _setup(tmp_path)
     _boot(bot, old)
@@ -168,6 +174,7 @@ def test_a_bot_left_behind_gets_a_restart_marker(tmp_path: Path) -> None:
     assert new[:7] in (bot / "apply-request").read_text(encoding="utf-8")
 
 
+@pytest.mark.slow
 def test_restarts_the_supervisor_once_every_bot_runs_the_commit(tmp_path: Path) -> None:
     ops, bot, _, new = _setup(tmp_path)
     _boot(bot, new)
@@ -180,6 +187,7 @@ def test_restarts_the_supervisor_once_every_bot_runs_the_commit(tmp_path: Path) 
     assert (tmp_path / ".local" / "state" / "sca-autosync" / "supervisor-bot").read_text().strip() == new
 
 
+@pytest.mark.slow
 def test_a_pinned_rollback_keeps_the_checkout(tmp_path: Path) -> None:
     ops, bot, old, _ = _setup(tmp_path)
     (bot / "deploy-target.json").write_text(json.dumps({"head": old, "source": "rollback"}), encoding="utf-8")
@@ -190,6 +198,7 @@ def test_a_pinned_rollback_keeps_the_checkout(tmp_path: Path) -> None:
     assert "롤백 고정" in done.stdout
 
 
+@pytest.mark.slow
 def test_a_commit_origin_main_lacks_stops_the_sync(tmp_path: Path) -> None:
     ops, _, _, _ = _setup(tmp_path)
     (ops / "local.txt").write_text("x", encoding="utf-8")
@@ -204,6 +213,7 @@ def test_a_commit_origin_main_lacks_stops_the_sync(tmp_path: Path) -> None:
     assert stray[:7] in done.stdout
 
 
+@pytest.mark.slow
 def test_a_bot_without_a_registered_supervisor_is_left_out(tmp_path: Path) -> None:
     ops, bot, old, _ = _setup(tmp_path)
     _boot(bot, old)
@@ -214,6 +224,7 @@ def test_a_bot_without_a_registered_supervisor_is_left_out(tmp_path: Path) -> No
     assert not (bot / "apply-request").exists()
 
 
+@pytest.mark.slow
 def test_a_running_bot_without_a_supervisor_is_reported_once(tmp_path: Path) -> None:
     ops, bot, old, _ = _setup(tmp_path)
     _boot(bot, old)
@@ -225,6 +236,7 @@ def test_a_running_bot_without_a_supervisor_is_reported_once(tmp_path: Path) -> 
     assert "bot 감독이 등록되지 않아" not in second.stdout
 
 
+@pytest.mark.slow
 def test_a_venv_that_never_booted_a_bot_is_not_reported(tmp_path: Path) -> None:
     ops, _, _, _ = _setup(tmp_path)
 
@@ -233,6 +245,7 @@ def test_a_venv_that_never_booted_a_bot_is_not_reported(tmp_path: Path) -> None:
     assert "감독이 등록되지 않아" not in done.stdout
 
 
+@pytest.mark.slow
 def test_a_pending_head_moves_to_the_newest_commit_that_passed(tmp_path: Path) -> None:
     ops, bot, _, mid = _setup(tmp_path)
     head = _push_commit(tmp_path, "c3")
@@ -245,6 +258,7 @@ def test_a_pending_head_moves_to_the_newest_commit_that_passed(tmp_path: Path) -
     assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8"))["head"] == mid
 
 
+@pytest.mark.slow
 def test_a_failed_parent_is_skipped_for_a_passed_grandparent(tmp_path: Path) -> None:
     ops, bot, _, mid = _setup(tmp_path)
     failed = _push_commit(tmp_path, "c3")
@@ -257,6 +271,7 @@ def test_a_failed_parent_is_skipped_for_a_passed_grandparent(tmp_path: Path) -> 
     assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8"))["head"] == mid
 
 
+@pytest.mark.slow
 def test_a_passed_commit_above_a_failed_one_is_the_target(tmp_path: Path) -> None:
     ops, bot, _, mid = _setup(tmp_path)
     failed = _push_commit(tmp_path, "c3")
@@ -270,6 +285,7 @@ def test_a_passed_commit_above_a_failed_one_is_the_target(tmp_path: Path) -> Non
     assert json.loads((bot / "deploy-target.json").read_text(encoding="utf-8"))["head"] == green
 
 
+@pytest.mark.slow
 def test_a_failed_head_falls_back_to_a_passed_ancestor(tmp_path: Path) -> None:
     ops, _, _, mid = _setup(tmp_path)
     head = _push_commit(tmp_path, "c3")
@@ -280,6 +296,7 @@ def test_a_failed_head_falls_back_to_a_passed_ancestor(tmp_path: Path) -> None:
     assert _git(ops, "rev-parse", "HEAD") == mid
 
 
+@pytest.mark.slow
 def test_no_passed_commit_in_the_range_keeps_the_checkout(tmp_path: Path) -> None:
     ops, bot, old, mid = _setup(tmp_path)
     head = _push_commit(tmp_path, "c3")
@@ -292,6 +309,7 @@ def test_no_passed_commit_in_the_range_keeps_the_checkout(tmp_path: Path) -> Non
     assert not (bot / "deploy-target.json").exists()
 
 
+@pytest.mark.slow
 def test_a_commit_already_deployed_is_never_a_target(tmp_path: Path) -> None:
     ops, _, old, mid = _setup(tmp_path)
     _git(ops, "pull", "-q", "--ff-only")

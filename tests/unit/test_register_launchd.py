@@ -245,6 +245,7 @@ exit 0
             ),
         )
 
+    @pytest.mark.slow
     def test_still_remaining_does_not_call_bootstrap(self, tmp_path: Path) -> None:
         result = self._runs(tmp_path, remaining_times=3)
         record = (tmp_path / "launchctl.log").read_text(encoding="utf-8").split()

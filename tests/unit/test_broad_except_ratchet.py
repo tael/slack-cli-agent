@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location("check_broad_except", REPO_ROOT / "tools" / "check_broad_except.py")
 assert _SPEC is not None and _SPEC.loader is not None
@@ -26,6 +28,7 @@ def _module(tmp_path: Path, source: str) -> Path:
     return path
 
 
+@pytest.mark.slow
 def test_repo_matches_the_baseline() -> None:
     problems = compare(measure([REPO_ROOT / r for r in DEFAULT_ROOTS], REPO_ROOT), load(BASELINE))
     assert problems == [], "\n".join(problems)

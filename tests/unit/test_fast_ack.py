@@ -278,12 +278,15 @@ class TestPriorMessages:
         client = _Client()
         assert prior_messages(client, _ctx()) == [] and client.calls == []
 
-    def test_a_slow_read_is_dropped_after_the_cap(self, tmp_path: Path) -> None:
-        client = _Client(replies=[{"ts": "1.0", "text": "늦은 글"}], delay=1.5)
+    def test_a_slow_read_is_dropped_after_the_cap(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from slack_cli_agent.core import fast_ack
+
+        monkeypatch.setattr(fast_ack, "CONTEXT_FETCH_SEC", 0.1)
+        client = _Client(replies=[{"ts": "1.0", "text": "늦은 글"}], delay=0.6)
         rig = Rig(tmp_path, HaikuResult("ok", "확인할게요"), client=client)
         began = time.monotonic()
         rig.run(_ctx(thread_ts="1700000000.000100"))
-        assert time.monotonic() - began < 1.2
+        assert time.monotonic() - began < 0.5
         assert "늦은 글" not in rig.process.prompt and rig.result == "posted"
 
 

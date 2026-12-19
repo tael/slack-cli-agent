@@ -162,6 +162,7 @@ class TestSignalDelivery:
         )
         assert waiting_shell.returncode != 0, f"KILL 대기 셸이 남았다 : {waiting_shell.stdout}"
 
+    @pytest.mark.slow
     def test_main_body_ignoring_term_also_ends_after_grace(self, tmp_path: Path) -> None:
         """If the child ignores TERM, the wrapper never returns from wait, so launchd cannot
         tell whether the service is dead or alive."""

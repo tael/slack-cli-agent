@@ -18,6 +18,7 @@ def _check(tmp_path: Path, source: str, allowed: frozenset[str] = frozenset()) -
     return offenders([tmp_path], tmp_path, allowed)
 
 
+@pytest.mark.slow
 def test_repo_replaces_files_atomically_in_one_place() -> None:
     found = offenders([REPO_ROOT / r for r in DEFAULT_ROOTS], REPO_ROOT)
     assert found == [], "\n".join(found)

@@ -71,6 +71,7 @@ def test_boot_commit_of_a_stamped_install_is_the_stamp(tmp_path: Path, monkeypat
     source_state.forget_boot_commit()
 
 
+@pytest.mark.slow
 def test_a_copy_of_the_package_without_git_reports_its_stamp_and_code_root(tmp_path: Path) -> None:
     site = tmp_path / "site"
     shutil.copytree(SOURCE_PACKAGE, site / "slack_cli_agent", ignore=shutil.ignore_patterns("__pycache__"))

@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOOK = REPO_ROOT / ".beads" / "hooks" / "pre-commit"
 BAD = "VIOLATION"
@@ -71,6 +73,7 @@ def _write(repo: Path, text: str) -> None:
     (repo / "src" / "mod.py").write_text(text + "\n", encoding="utf-8")
 
 
+@pytest.mark.slow
 def test_a_violation_fixed_only_in_the_work_tree_still_blocks_the_commit(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _write(repo, BAD)
@@ -81,6 +84,7 @@ def test_a_violation_fixed_only_in_the_work_tree_still_blocks_the_commit(tmp_pat
     assert _git(repo, "rev-list", "--count", "HEAD").stdout.strip() == "1"
 
 
+@pytest.mark.slow
 def test_a_violation_only_in_the_work_tree_does_not_block_a_clean_staged_copy(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     (repo / "other.txt").write_text("x\n", encoding="utf-8")

@@ -45,6 +45,7 @@ def _trigger(workflow: dict[str, Any]) -> dict[str, Any]:
     return workflow.get("on") or workflow["true"]
 
 
+@pytest.mark.slow
 def test_it_starts_only_from_a_finished_run_of_the_tests_workflow_on_main(release: dict[str, Any]) -> None:
     trigger = _trigger(release)
     assert set(trigger) == {"workflow_run"}
@@ -89,6 +90,7 @@ def test_the_release_is_tagged_with_the_commit_it_was_built_from(release: dict[s
     assert '--target "$SCA_BUILD_COMMIT"' in runs
 
 
+@pytest.mark.slow
 def test_build_script_stamps_the_given_commit_and_builds_a_wheel_only(tmp_path: Path) -> None:
     workdir = Path(tempfile.mkdtemp(dir=tmp_path))
     bindir = workdir / "bin"

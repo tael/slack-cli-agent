@@ -90,21 +90,16 @@ def test_a_pending_background_task_keeps_the_first_result_from_being_final(tmp_p
 
 def test_no_result_until_the_deadline_raises_with_partial_output(tmp_path) -> None:
     with pytest.raises(subprocess.TimeoutExpired) as raised:
-        run_until_result(_script("time.sleep(30)", line="partial"), str(tmp_path), 1.0, None, lambda _: True)
+        run_until_result(["sh", "-c", "echo partial; sleep 25"], str(tmp_path), 0.4, None, lambda _: True)
 
     assert "partial" in (raised.value.output or "")
 
 
 def test_the_deadline_still_ends_the_group_after_an_early_return(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(stream_json, "TERM_GRACE_SEC", 0.5)
+    monkeypatch.setattr(stream_json, "TERM_GRACE_SEC", 0.3)
     pid_file = tmp_path / "pid"
-    body = (
-        "import subprocess, sys, time;"
-        f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
-        f"open({str(pid_file)!r}, 'w').write(str(child.pid));"
-        f"print({RESULT!r}, flush=True); time.sleep(60)"
-    )
-    done = run_until_result([sys.executable, "-c", body], str(tmp_path), 2.0, None, lambda _: True)
+    body = f"sleep 25 & echo $! > {pid_file}; echo '{RESULT}'; sleep 25"
+    done = run_until_result(["sh", "-c", body], str(tmp_path), 0.4, None, lambda _: True)
 
     assert done.returncode == 0
     deadline = time.monotonic() + 10
@@ -112,7 +107,7 @@ def test_the_deadline_still_ends_the_group_after_an_early_return(tmp_path, monke
         time.sleep(0.05)
     child_pid = int(pid_file.read_text())
     _wait_reaped()
-    time.sleep(0.2)
+    time.sleep(0.1)
     assert not _alive(child_pid)
 
 

@@ -80,12 +80,12 @@ class TestLimitExceeded:
         assert time.monotonic() - start < 10
 
     def test_output_received_up_to_the_limit_is_carried_in_the_exception(self, tmp_path) -> None:
-        body = "import time; print('받은줄', flush=True); time.sleep(30)"
+        body = "echo 받은줄; sleep 25"
         with pytest.raises(subprocess.TimeoutExpired) as exception_raised:
             run_streaming(
-                [sys.executable, "-c", body],
+                ["sh", "-c", body],
                 cwd=str(tmp_path),
-                timeout=1.0,
+                timeout=0.4,
                 env=None,
                 on_stdout_line=lambda line: None,
             )
@@ -93,18 +93,13 @@ class TestLimitExceeded:
         assert "받은줄" in (exception_raised.value.output or "")
 
     def test_children_started_by_engine_die_together(self, tmp_path) -> None:
-        body = (
-            "import subprocess, sys, time;"
-            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']);"
-            "print(child.pid, flush=True);"
-            "time.sleep(30)"
-        )
+        body = "sleep 25 & echo $!; sleep 25"
         grandchild: list[int] = []
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
-                [sys.executable, "-c", body],
+                ["sh", "-c", body],
                 cwd=str(tmp_path),
-                timeout=1.0,
+                timeout=0.4,
                 env=None,
                 on_stdout_line=lambda line: grandchild.append(int(line.strip())),
             )
@@ -134,49 +129,30 @@ def _wait_for_death(pid: int, seconds: float = 5.0) -> bool:
 
 class TestTwoStageShutdown:
     def test_sends_sigterm_first_at_the_deadline_to_leave_time_for_cleanup(self, tmp_path) -> None:
-        body = (
-            "import signal, sys, time\n"
-            "def 정리(*_):\n"
-            "    print('정리하고끝', flush=True)\n"
-            "    sys.exit(0)\n"
-            "signal.signal(signal.SIGTERM, 정리)\n"
-            "print('시작', flush=True)\n"
-            "time.sleep(30)\n"
-        )
+        # A shell starts in milliseconds, so the trap is set well before the deadline.
+        body = "trap 'echo 정리하고끝; exit 0' TERM; echo 시작; sleep 25 & wait"
         with pytest.raises(subprocess.TimeoutExpired) as exception_raised:
-            run_streaming([sys.executable, "-c", body], cwd=str(tmp_path), timeout=1.0, env=None)
+            run_streaming(["sh", "-c", body], cwd=str(tmp_path), timeout=0.4, env=None)
 
         assert "정리하고끝" in (exception_raised.value.output or "")
 
     def test_ignoring_sigterm_ends_with_sigkill_after_grace(self, tmp_path, monkeypatch) -> None:
-        monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.5)
-        body = (
-            "import signal, time\n"
-            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-            "print('시작', flush=True)\n"
-            "time.sleep(30)\n"
-        )
+        monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.3)
+        body = "trap '' TERM; echo 시작; sleep 25"
         start = time.monotonic()
         with pytest.raises(subprocess.TimeoutExpired):
-            run_streaming([sys.executable, "-c", body], cwd=str(tmp_path), timeout=1.0, env=None)
+            run_streaming(["sh", "-c", body], cwd=str(tmp_path), timeout=0.4, env=None)
 
         assert time.monotonic() - start < 8
 
     def test_child_ignoring_sigterm_gets_sigkill_when_reader_finishes_first(self, tmp_path, monkeypatch) -> None:
-        monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.5)
-        body = (
-            "import subprocess, sys, time\n"
-            "자식 = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'\n"
-            "child = subprocess.Popen([sys.executable, '-c', 자식], stdout=subprocess.DEVNULL)\n"
-            "print(child.pid, flush=True)\n"
-            "time.sleep(30)\n"
-        )
+        monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.3)
+        # The ignored TERM disposition survives exec, so the grandchild only dies to SIGKILL.
+        body = "sh -c 'trap \"\" TERM; exec sleep 25' >/dev/null & echo $!; sleep 25"
         grandchild: list[int] = []
         with pytest.raises(subprocess.TimeoutExpired):
             run_streaming(
-                # The timeout has to outlast two interpreter starts under load;
-                # at 1.5 s a CI job killed the parent before the pid line.
-                [sys.executable, "-c", body], cwd=str(tmp_path), timeout=6.0, env=None,
+                ["sh", "-c", body], cwd=str(tmp_path), timeout=0.5, env=None,
                 on_stdout_line=lambda line: grandchild.append(int(line.strip())),
             )
 

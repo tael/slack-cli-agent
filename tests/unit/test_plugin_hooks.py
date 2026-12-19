@@ -180,6 +180,7 @@ def test_skips_this_round_and_asks_again_next_round_when_no_slot() -> None:
         runner.join(1)
 
 
+@pytest.mark.slow
 def test_stop_during_slot_standby_halts_immediately() -> None:
     slots = ThreadSlots(1)
     assert slots.acquire(timeout=0) is not None

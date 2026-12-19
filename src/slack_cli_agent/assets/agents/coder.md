@@ -11,8 +11,9 @@
 
 고친 뒤 아래를 순서대로 돌리고 결과를 반환에 적는다. 명령은 저장소 루트에서 실행한다.
 
-- 변경한 파일을 포함하는 시험 : `uv run --no-sync python -m pytest <대상> -q`
-- 저장소 전체 시험 : `uv run --no-sync python -m pytest -q`
+- 대상 선정 : `python3 tools/pick_tests.py <변경 파일>`. 1순위 test_<모듈>.py, 2순위 변경 모듈을 import 문(함수 안 포함)으로 직접 import 하는 tests/unit 파일. 상한 8개, 30초 초과 위험이면 `--limit` 으로 줄여 뺀 파일을 적는다
+- 대상 실행 : `tools/checks.sh test <대상 파일들> -n 0 -m "not slow and not real_cli"`. `-m` 이 addopts 의 `not real_cli` 를 덮으므로 빼지 않는다. 고친 시험 파일은 `-m` 없이 따로 돌린다
+- 전체 시험은 pre-push 훅(tools/prepush-tests.sh)과 CI all-green 몫이다
 - 린트 : `uv run --no-sync ruff check <변경한 파일>`
 - 주석 규약 : `uv run --no-sync python tools/check_comments.py`
 - 맨 `python3` 로 시험을 돌리지 않는다. 엔진 의존성이 없어 수집 단계에서 끝난다

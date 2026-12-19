@@ -89,12 +89,14 @@ class TestRealCommit:
         env = dict(os.environ) if not hasattr(self, "env") else self.env
         return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True, timeout=60)
 
+    @pytest.mark.slow
     def test_commit_with_attribution_is_refused(self, repo: Path) -> None:
         done = self._git(repo, "commit", "-q", "-m", "fix\n\nCo-Authored-By: Claude <x@example.invalid>")
         assert done.returncode != 0
         assert "attribution" in done.stderr
         assert self._git(repo, "rev-parse", "--verify", "HEAD").returncode != 0
 
+    @pytest.mark.slow
     def test_clean_commit_goes_through(self, repo: Path) -> None:
         done = self._git(repo, "commit", "-q", "-m", "fix the parser")
         assert done.returncode == 0, done.stderr

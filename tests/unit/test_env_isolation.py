@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -12,6 +14,7 @@ def test_agent_delegation_does_not_leak_into_tests() -> None:
     assert "AGENT_DELEGATION" not in os.environ
 
 
+@pytest.mark.slow
 def test_golden_hash_tests_pass_under_a_foreign_agent_list() -> None:
     env = {**os.environ, "AGENT_DELEGATION": "lookup,analyst"}
     result = subprocess.run(
