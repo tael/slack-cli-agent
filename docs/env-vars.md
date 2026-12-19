@@ -33,6 +33,7 @@
 | `SCA_LANGFUSE_TRACE_ID` | 봇이 정한 턴 트레이스 ID(16진). Langfuse 훅과 단계 스팬이 턴 스팬에 쓴다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.NOTICE`, `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/observability/langfuse_stage_spans.py` |
 | `SCA_MCP_` | 접두사. 프로필 MCP 서버의 비밀 환경값을 엔진 자식에게 옮길 때 붙이는 이름 | `src/slack_cli_agent/engine/claude_mcp_env.py`, `src/slack_cli_agent/engine/codex.py` |
 | `SCA_OWNER_TURN` | 소유자 턴이면 TURN_ID 와 같은 값, 아니면 없음 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/profile_edit_guard.py`, `src/slack_cli_agent/reliability/restart.py` |
+| `SCA_PATCH_NOTES_MODEL` | 재기동 완료 알림 패치노트의 haiku 요약 사용 여부. 0/false/off/no 면 규칙 정제만 사용, 기본 켜짐 | `src/slack_cli_agent/reliability/patch_notes.py` |
 | `SCA_PENDING_LEDGER` | 턴 사이 미결 원장 연결. 0 이면 끈다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pending_ledger.py` |
 | `SCA_PLAN_CHECK_MAX_BLOCKS` | 플랜 확인으로 종료 훅이 막을 수 있는 최대 횟수 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/finish_review.py` |
 | `SCA_PLAN_FORCE_PARALLEL` | 비어 있지 않고 0 이 아니면 병렬 갈래를 강제한다 | `src/slack_cli_agent/guard/pretool/plan_gate.py` |
