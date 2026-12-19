@@ -38,7 +38,7 @@ from typing import Any
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
 from ..core.channel_kind import is_direct_message_channel
-from ..observability.progress import ProgressSink, WorkerLine, fail_sink
+from ..observability.progress import ProgressSink, WorkerLine, fail_sink, set_sink_eta
 
 log = logging.getLogger(__name__)
 
@@ -107,8 +107,11 @@ def _rich_item(text: str, *, bold: bool = False) -> dict[str, Any]:
     return {"type": "rich_text_section", "elements": [element]}
 
 
-def _task_card_details(lines: Sequence[str], workers: Sequence[tuple[str, str]] = ()) -> dict[str, Any]:
-    items = [_rich_item(line) for line in lines]
+def _task_card_details(
+    lines: Sequence[str], workers: Sequence[tuple[str, str]] = (), eta: str = "",
+) -> dict[str, Any]:
+    items = [_rich_item(eta, bold=True)] if eta else []
+    items.extend(_rich_item(line) for line in lines)
     for header, label in workers:
         items.append(_rich_item(header, bold=True))
         items.append(_rich_item(f"└ {label}"))
@@ -160,6 +163,15 @@ class SlackTaskCardProgressSink:
         self._title = ""
         self._shown: tuple[str, str, str] | None = None
         self._failed = False
+        # First line of the card's details: expected duration, then the elapsed time.
+        self._eta = ""
+
+    def set_eta(self, text: str, *, final: bool = False) -> None:
+        """Sets the ETA line. Redraws a posted card unless close() is about to."""
+        self._eta = text
+        if final or self._ts is None or self._fingerprint(self._title, "in_progress") == self._shown:
+            return
+        self._update(self._title, "in_progress")
 
     def fail(self) -> None:
         """Marks the request as ended by an error; close() then leaves status error."""
@@ -234,7 +246,7 @@ class SlackTaskCardProgressSink:
             "task_id": self._task_id,
             "title": title,
             "status": status,
-            "details": _task_card_details(self._lines, list(self._workers.values())),
+            "details": _task_card_details(self._lines, list(self._workers.values()), self._eta),
         }
 
 
@@ -394,6 +406,7 @@ class FallbackProgressSink:
     ) -> None:
         self._fallback_factory = fallback_factory
         self._lines: list[str] = []
+        self._eta = ""
         self._streaming = True
         try:
             self._sink: ProgressSink = primary_factory()
@@ -412,6 +425,10 @@ class FallbackProgressSink:
 
     def fail(self) -> None:
         fail_sink(self._sink)
+
+    def set_eta(self, text: str, *, final: bool = False) -> None:
+        self._eta = text
+        set_sink_eta(self._sink, text, final=final)
 
     def close(self) -> None:
         # No fallback at close: there is nothing left to show, and a failed
@@ -437,6 +454,8 @@ class FallbackProgressSink:
             failed.close()
         except SLACK_CALL_ERRORS as exc:  # see ProgressSink
             log.debug("스트리밍 표시 정리 실패 : %s", exc)
+        # Replayed before open() so the new card's first post carries it.
+        set_sink_eta(self._sink, self._eta)
         self._sink.open("\n".join(self._lines))
 
 
@@ -477,6 +496,9 @@ class StatusWithCardProgressSink:
 
     def fail(self) -> None:
         fail_sink(self._card)
+
+    def set_eta(self, text: str, *, final: bool = False) -> None:
+        set_sink_eta(self._card, text, final=final)
 
     def close(self) -> None:
         # Both are closed even if the first raises: a status left on or a card

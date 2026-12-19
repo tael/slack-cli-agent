@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
@@ -22,6 +23,7 @@ from typing import Any, Protocol
 
 from ..config.channel import ChannelConfig
 from ..config.settings import RuntimeSettings
+from .eta import EtaHistory, EtaProgress, eta_text, format_elapsed_line
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +32,9 @@ START_TEXT = "작업 중"
 # generation-only stretch doesn't look like it stalled.
 IDLE_TEXT = "아직 작업 중"
 DEFAULT_LABEL = "확인하는 중"
+
+# Step ledger label as written by progress_hook.step_label: "2/5 <title>".
+_STEP_LABEL = re.compile(r"^(\d+)/(\d+) ")
 
 #: Audit kind for a tool name the table has no entry for. Matches
 #: IncidentKind.PROGRESS_UNKNOWN_TOOL; kept as a literal so this module
@@ -174,6 +179,9 @@ class ProgressLogReader:
         self._offset = 0
         self._last_label = ""
         self._last_by_worker: dict[str, str] = {}
+        self.tool_calls = 0
+        self.step_index = 0
+        self.step_total = 0
 
     def reset(self) -> None:
         # A resumed session's log file still has lines from prior requests;
@@ -182,6 +190,9 @@ class ProgressLogReader:
         self._offset = 0
         self._last_label = ""
         self._last_by_worker = {}
+        self.tool_calls = 0
+        self.step_index = 0
+        self.step_total = 0
 
     def read_new_labels(self, log_path: Path) -> list[str]:
         # Only consume complete (newline-terminated) lines, since the writer
@@ -210,8 +221,12 @@ class ProgressLogReader:
                 agent_id = str(entry.get("agent_id") or "")
             except (json.JSONDecodeError, AttributeError):
                 continue
+            if tool_name:
+                self.tool_calls += 1
             # A running ledger step (guard/plan_steps) names the work better than the tool.
             label = str(step) if step else self._mapper.label_for(tool_name)
+            if step and not agent_id and (found := _STEP_LABEL.match(label)):
+                self.step_index, self.step_total = int(found[1]), int(found[2])
             if agent_id:
                 if label and label != self._last_by_worker.get(agent_id):
                     self._last_by_worker[agent_id] = label
@@ -231,16 +246,38 @@ class ProgressTracker:
         settings: RuntimeSettings,
         mapper: ToolLabelMapper | None = None,
         now: Callable[[], float] = time.time,
+        eta_history: EtaHistory | None = None,
+        workflow_id: str = "",
     ) -> None:
         self._settings = settings
         self._reader = ProgressLogReader(mapper)
         self._now = now
         self._last_post_at: float | None = None
+        self._started_at: float | None = None
+        self._eta_history = eta_history
+        self._workflow_id = workflow_id
 
     def start(self) -> str:
-        self._last_post_at = self._now()
+        self._last_post_at = self._started_at = self._now()
         self._reader.reset()
         return START_TEXT
+
+    def eta_line(self) -> str:
+        """The expected-duration line for now, "" before start()."""
+        if self._started_at is None:
+            return ""
+        reader = self._reader
+        return eta_text(
+            started_at=self._started_at, now=self._now(), workflow_id=self._workflow_id,
+            history=self._eta_history,
+            # The running step is not finished, so n-1 are done.
+            progress=EtaProgress(reader.step_total, max(reader.step_index - 1, 0), reader.tool_calls),
+        )
+
+    def elapsed_line(self) -> str:
+        if self._started_at is None:
+            return ""
+        return format_elapsed_line(self._now() - self._started_at)
 
     def poll(self, log_path: Path | None) -> list[str]:
         if self._last_post_at is None:
@@ -309,6 +346,18 @@ def fail_sink(sink: object) -> None:
         fail()
 
 
+def set_sink_eta(sink: object, text: str, *, final: bool = False) -> None:
+    """Gives a sink the card's ETA line, if the sink has a place for it.
+
+    set_eta(text, final=...) is optional on a ProgressSink, like fail().
+    final marks the closing elapsed line, which the sink's own close()
+    redraws, so it need not redraw first.
+    """
+    set_eta = getattr(sink, "set_eta", None)
+    if callable(set_eta) and text:
+        set_eta(text, final=final)
+
+
 class ProgressSession:
     """Polls the log on a timer and pushes new step lines to a sink.
 
@@ -335,12 +384,15 @@ class ProgressSession:
         self._opened = False
         self._closed = False
         self._failed = False
+        self._eta_shown = ""
 
     def start(self) -> None:
         # Truncate rather than delete: the hook appends, and a resumed
         # session's file still holds the previous request's lines.
         self._write_empty()
         text = self._tracker.start()
+        # Before the thread opens the sink, so the first post already carries it.
+        self._emit(lambda: self._publish_eta())
         self._thread = threading.Thread(target=self._run, args=(text,), name="progress", daemon=True)
         self._thread.start()
 
@@ -357,6 +409,7 @@ class ProgressSession:
             self._failed = failed
             close_now = self._opened
         if close_now:
+            self._emit(lambda: set_sink_eta(self._sink, self._tracker.elapsed_line(), final=True))
             self._close_sink()
         try:
             self._log_path.unlink(missing_ok=True)
@@ -384,6 +437,13 @@ class ProgressSession:
             labels = self._poll()
             if labels:
                 self._send(labels)
+            self._emit(self._publish_eta)
+
+    def _publish_eta(self) -> None:
+        line = self._tracker.eta_line()
+        if line and line != self._eta_shown:
+            self._eta_shown = line
+            set_sink_eta(self._sink, line)
 
     def _send(self, labels: Sequence[str]) -> None:
         self._emit(lambda: self._sink.append(labels))
@@ -442,10 +502,16 @@ class ProgressCoordinator:
         mapper: ToolLabelMapper | None = None,
         audit: AuditPort | None = None,
     ) -> None:
+        self._eta_history: EtaHistory | None = None
         self._settings = settings
         self._sink_factory = sink_factory
         self._log_dir = log_dir
         self._mapper = mapper or ToolLabelMapper(on_unknown=_unknown_tool_reporter(audit))
+
+    def with_eta_history(self, history: EtaHistory) -> ProgressCoordinator:
+        """Gives the cards past request durations to estimate from."""
+        self._eta_history = history
+        return self
 
     def log_path_for(self, config: ChannelConfig | None, channel: str, ts: str) -> Path | None:
         """The log this request's engine should write to, or None when the
@@ -457,15 +523,22 @@ class ProgressCoordinator:
         return self._log_dir / f"{channel}-{ts}.log"
 
     def turn_session(
-        self, ctx: _Addressed, log_path: Path, failed: Callable[[], bool],
+        self, ctx: _Addressed, log_path: Path, failed: Callable[[], bool], workflow_id: str = "",
     ) -> AbstractContextManager[None]:
         """session() for a request context, ended as failed when failed() says so."""
-        return self.session(ctx.channel, ctx.thread_ts, ctx.user, log_path, failed)
+        return self._session((ctx.channel, ctx.thread_ts, ctx.user), log_path, failed, workflow_id)
 
-    @contextmanager
     def session(
         self, channel: str, thread_ts: str, user: str, log_path: Path | None,
         failed: Callable[[], bool] | None = None,
+    ) -> AbstractContextManager[None]:
+        """Same as turn_session for a caller that has no request context."""
+        return self._session((channel, thread_ts, user), log_path, failed, "")
+
+    @contextmanager
+    def _session(
+        self, address: tuple[str, str, str], log_path: Path | None,
+        failed: Callable[[], bool] | None, workflow_id: str,
     ) -> Generator[None]:
         """Runs progress display for the duration of the block.
 
@@ -481,13 +554,16 @@ class ProgressCoordinator:
             yield
             return
         try:
-            sink = self._sink_factory(channel, thread_ts, user)
+            sink = self._sink_factory(*address)
         except Exception as exc:  # noqa: BLE001 - see ProgressSink
             log.debug("진행 표시를 열지 못했다 : %s", exc)
             yield
             return
         session = ProgressSession(
-            ProgressTracker(self._settings, self._mapper), sink, log_path,
+            ProgressTracker(
+                self._settings, self._mapper, eta_history=self._eta_history, workflow_id=workflow_id,
+            ),
+            sink, log_path,
             self._settings.progress_tick_sec,
         )
         session.start()

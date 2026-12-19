@@ -381,7 +381,10 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         """The progress display for this request, or a pass-through when it has none."""
         if self._progress is None or turn.progress_log is None:
             return nullcontext()
-        return self._progress.turn_session(turn.ctx, turn.progress_log, lambda: self._shows_failure(turn))
+        return self._progress.turn_session(
+            turn.ctx, turn.progress_log, lambda: self._shows_failure(turn),
+            self._route_shadow_fields(turn.ctx, turn.decision.resume).get("route_workflow_id") or "",
+        )
 
     def _handle(self, ctx: RequestContext) -> HandleOutcome:
         _answer_posted.set(False)
@@ -1418,11 +1421,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         )
 
     def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]:
-        """Rule router result fields for the request row. Record-only (shadow).
-
-        Router exceptions are swallowed and left only in `route_error`.
-        Misses (deep, matched False) write fields too.
-        """
+        """Rule router result fields for the request row. Record-only (shadow); also feeds the progress ETA.
+        Router exceptions are swallowed and left only in `route_error`."""
         try:
             decision = route(
                 ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed),

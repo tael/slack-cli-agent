@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...jobs.queue import SqliteJobQueue
 from ...observability.audit import AuditLog
+from ...observability.eta import EtaHistory
 from ...observability.progress import ProgressCoordinator
 from ...prompt.linked_threads import LinkedThreadNote
 from ...render.blocks import BlockBuilder
@@ -133,7 +134,7 @@ class SlackPortsWiring:
                 ),
                 log_dir=app._profile.paths.progress,
                 audit=app.audit().record,
-            )
+            ).with_eta_history(EtaHistory(app._profile.paths.audit_log))
 
         return app._once("_progress", build)
 
