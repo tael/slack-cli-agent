@@ -31,6 +31,14 @@ PLANNER_FIRST_LINE = (
 )
 #: Path of the bot-written prestart result file (guard/plan_prestart); absent means off.
 PRESTART_ENV = "SCA_PLAN_PRESTART"
+#: Same as plan_gate.GUIDANCE_ENV: JSON list of {name, form} of the `when:` documents this turn carries.
+GUIDANCE_ENV = "SCA_TURN_GUIDANCE"
+GUIDANCE_HEAD = "[이번 턴 적용 지침 : 답 형식은 이 지침을 따른다]"
+GUIDANCE_RULE = (
+    f'요청 뒤에 "{GUIDANCE_HEAD}" 블록이 있고 그 지침이 답 형식이나 단계를 정하면 output 의 form 과 items 는 '
+    "그 형식을 그대로 옮긴다. 작업 순서(steps 나 branches)는 지침의 단계 순서를 따른다. "
+    "이때는 items 개수 상한을 적용하지 않는다\n"
+)
 PLANNER_DESCRIPTION = "요청을 갈래로 나누는 계획 작성 전용. 도구 없이 JSON 계획만 돌려준다"
 
 #: Optional schema keys the planner should still write when the feature that reads them is on.
@@ -104,6 +112,28 @@ def _replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
+def guidance_block(env: Mapping[str, str] | None = None) -> str:
+    """The planner input block naming this turn's `when:` guidance; "" without any."""
+    raw = str((env if env is not None else os.environ).get(GUIDANCE_ENV, "")).strip()
+    try:
+        value = json.loads(raw or "[]")
+    except ValueError:
+        return ""
+    lines = [
+        f"- {i['name']} : {i.get('form') or ''}".rstrip(" :")
+        for i in (value if isinstance(value, list) else []) if isinstance(i, dict) and i.get("name")
+    ]
+    return GUIDANCE_HEAD + "\n" + "\n".join(lines) + "\n" if lines else ""
+
+
+def with_guidance_rule(text: str) -> str:
+    """The planner prompt with the guidance rule, before the request marker when it is still there."""
+    if "- output :" not in text:
+        return text
+    head, marker, rest = text.partition(_REQUEST_MARKER)
+    return head.rstrip("\n") + "\n" + GUIDANCE_RULE + (marker + rest if marker else "")
+
+
 def agent_prompt(
     delegation: bool = False, workflows: dict[str, str] | None = None, intake: bool = False,
     sources: list[str] | None = None, refine: str = "", intake_version: int = 1,
@@ -118,7 +148,7 @@ def agent_prompt(
             ps.delegate_line(ps.registered_workers()), ps.delegate_line(ps.registered_workers(env)),
         )
     text = _replace_once(text, "아래 [요청]을 읽고", "받은 요청을 읽고")
-    text = _replace_once(text, _REQUEST_MARKER, "")
+    text = _replace_once(with_guidance_rule(text), _REQUEST_MARKER, "")
     return text.rstrip("\n") + "\n" + output_format_line(
         delegation, workflows, intake, refine, intake_version, bool(steps),
     )
@@ -174,6 +204,8 @@ def planner_input(transcript: str) -> PlannerInput | None:
     if wants_context and ps.context_path(transcript).exists():
         context = ps.context_path(transcript).read_text(encoding="utf-8")
     prompt = f"{request}\n\n{CONTEXT_HEAD}\n{context}\n" if context else request
+    if block := guidance_block():
+        prompt = f"{prompt.rstrip(chr(10))}\n\n{block}"
     return PlannerInput(request, context, prompt)
 
 

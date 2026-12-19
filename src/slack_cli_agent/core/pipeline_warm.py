@@ -12,9 +12,11 @@ from ..engine.base import Engine, EngineRequest
 from ..engine.invokers import EngineInvoker
 from ..engine.warm import engine_can_warm
 from ..guard.plan_agent import PRESTART_ENV
+from ..guard.pretool.plan_gate import GUIDANCE_ENV
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
 from ..prompt.sections import is_silent
 from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
+from .pipeline_ports import GuidanceComposer
 from .plan_prestart import new_result_path
 
 if TYPE_CHECKING:
@@ -28,9 +30,12 @@ class WarmStageMixin:
     _invoker: EngineInvoker
     _retrieval_config: Callable[[], RetrievalConfig] | None
     _retrieval_index: IndexCache
+    _composer: Any
 
     if TYPE_CHECKING:
         def _compose_system_prompt(self, turn: _Turn, *, resumed: bool) -> tuple[str, dict[str, Any], str, str]: ...
+
+        def _composition_context(self, *args: Any, **kwargs: Any) -> Any: ...
 
         def _plan_prestart_applies(self, engine_env: Mapping[str, str]) -> bool: ...
 
@@ -82,6 +87,18 @@ class WarmStageMixin:
         except Exception:
             log.warning("엔진 미리 띄우기를 시작하지 못해 순서대로 진행한다", exc_info=True)
 
+    def _engine_env_with_guidance(self, turn: _Turn) -> dict[str, str]:
+        """The turn's engine env plus the `when:` guidance this request picked, for the plan hooks."""
+        env = {k: v for k, v in turn.request.engine_env.items() if k != GUIDANCE_ENV}
+        if not isinstance(self._composer, GuidanceComposer):
+            return env
+        ctx = self._composition_context(
+            turn.ctx, turn.principal, turn.channel_mode, turn.channel_slug, turn.rich, turn.chat_level,
+            turn.run_id, tier=turn.tier, reach=turn.reach, delegation=turn.delegation,
+        )
+        picked = self._composer.turn_guidance(ctx)
+        return {**env, GUIDANCE_ENV: picked} if picked else env
+
     def _compose_request(self, turn: _Turn, prompt: str | None = None) -> EngineRequest:
         request, tier, delegation = turn.request, turn.tier, turn.delegation
         system_prompt, budget_report, header, knowledge = self._compose_system_prompt(
@@ -90,7 +107,7 @@ class WarmStageMixin:
         return replace(
             request, prompt="" if prompt is None else with_request_header(header, prompt),
             system_prompt=system_prompt, budget_report=budget_report,
-            review_knowledge=knowledge,
+            review_knowledge=knowledge, engine_env=self._engine_env_with_guidance(turn),
             retarget=tier_note_retarget(turn.principal, tier, delegation),
         )
 

@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -44,6 +45,8 @@ AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 HANDOFF_NAME = "handoff"
 #: Same as plan_start.SKILLS_ENV: the skills the planner was offered as sources.
 SKILLS_ENV = "SCA_PLAN_SKILLS"
+#: Same as plan_start.GUIDANCE_ENV: the `when:` guidance documents this turn carries.
+GUIDANCE_ENV = "SCA_TURN_GUIDANCE"
 #: JSON list of the bot's skill names, set by the pipeline on every delegating turn.
 SKILL_NAMES_ENV = "SCA_PLAN_SKILL_NAMES"
 #: Skills with their own worker; every other skill branch goes to handoff, whatever the planner named.
@@ -110,8 +113,45 @@ INJECT_GUESS = (
 #: What a planned answer keeps beside the expected items, and what it leaves out. The output judge
 #: (finish_review) reads the same lines.
 OUTPUT_KEEP = "항목 안의 세부와 출처, 막힌 항목의 시도한 경로·오류·풀리는 조건, 기한·경고"
-OUTPUT_DROP = "요청 제약을 지켰다는 확인, 작업 과정 보고, 묻지 않은 부가 집계와 교차 확인"
-INJECT_OUTPUT = f"- 답은 기대 결과의 형태와 항목대로 쓴다. {OUTPUT_KEEP}는 남기고, {OUTPUT_DROP}은 쓰지 않는다"
+OUTPUT_DROP = "요청 제약을 지켰다는 확인, 작업 과정 보고(지침이 요구한 항목은 제외), 묻지 않은 부가 집계와 교차 확인"
+INJECT_OUTPUT = (
+    "- 스킬·지침이 정한 답 형식·단계가 있으면 그것이 우선이고 기대 결과는 기본값이다. 정한 것이 없으면 기대 결과의 "
+    f"형태와 항목대로 쓴다. {OUTPUT_KEEP}는 남기고, {OUTPUT_DROP}은 쓰지 않는다"
+)
+GUIDANCE_PRIORITY = "[지침 우선] {names} 의 답 형식·단계가 아래 기대 결과보다 우선한다"
+
+
+GUIDE_RULE = (
+    "[적용 지침] 이 있으면 그 지침이 요구한 항목·형식·단계는 [기대 결과] 와 달라도 위반이 아니다. "
+    "missing_items 는 [적용 지침] 의 항목도 기준으로 삼고, 지침이 요구한 내용은 extra 에 넣지 않는다.\n"
+)
+
+
+def turn_guidance(env: Any = None) -> list[dict[str, str]]:
+    """The {name, form} entries of GUIDANCE_ENV; [] when unset or malformed."""
+    raw = (env if env is not None else os.environ).get(GUIDANCE_ENV, "")
+    try:
+        value = json.loads(str(raw).strip() or "[]")
+    except ValueError:
+        return []
+    return [
+        {"name": str(i["name"]).strip(), "form": str(i.get("form") or "").strip()}
+        for i in (value if isinstance(value, list) else [])
+        if isinstance(i, dict) and str(i.get("name") or "").strip()
+    ]
+
+
+def guide_section(spec: Mapping[str, Any]) -> str:
+    """The output judge block naming the applied guidance; "" when the spec carries none."""
+    entries = [e for e in spec.get("guidance_detail") or [] if isinstance(e, Mapping)]
+    lines = "\n".join(f"- {e.get('name')}: {e.get('form') or ''}".rstrip(": ") for e in entries)
+    return f"[적용 지침]\n{lines}\n\n" if entries else ""
+
+
+def guidance_line() -> str:
+    """The priority line placed before the expected output; "" when no guidance applies."""
+    names = [e["name"] for e in turn_guidance()]
+    return GUIDANCE_PRIORITY.format(names=", ".join(names)) if names else ""
 #: Written to the once-only flag file when the intake text is on.
 KIND_FULL = "full"
 KIND_COMPACT = "compact"
@@ -300,6 +340,8 @@ def _intake_lines_v2(view: IntakeView) -> list[str]:
         lines += [f"- {i['name']}: {i['value'] or '미정'} ({i['kind']})" for i in view.inputs]
     if view.output_form:
         shape = " / ".join([view.output_form, ", ".join(view.output_items)]) if view.output_items else view.output_form
+        if priority := guidance_line():
+            lines.append(priority)
         lines.append(f"기대 결과 : {shape}")
     kinds = {i["kind"] for i in view.inputs}
     if KIND_LOOKUP in kinds:
@@ -318,6 +360,8 @@ def _intake_lines(plan: dict[str, Any]) -> list[str]:
     expected, assumed, checks = _intake_parts(plan)
     lines = []
     if expected:
+        if priority := guidance_line():
+            lines.append(priority)
         lines.append(f"기대 결과 : {expected}")
     if assumed:
         lines += [f"가정 : {' / '.join(assumed)}", INJECT_ASSUMED]
@@ -526,4 +570,11 @@ def output_reminder(spec: dict[str, Any]) -> str:
     """The expected output, restated on a planned turn's block: the rewrite reads the block reason, not the
     plan injected many tool results earlier."""
     shape = " / ".join([str(spec["form"]), ", ".join(spec.get("items") or [])]) if spec.get("items") else spec["form"]
+    names = [str(n) for n in spec.get("guidance") or [] if str(n).strip()]
+    if names:
+        priority = GUIDANCE_PRIORITY.format(names=", ".join(names)).replace("아래 ", "")
+        return (
+            f"다시 쓸 때도 {priority}. 지침이 정한 것이 없는 부분만 기대 결과({shape})를 따른다. "
+            f"{OUTPUT_KEEP}는 남기고, {OUTPUT_DROP}은 쓰지 않는다."
+        )
     return f"다시 쓸 때도 기대 결과({shape})대로 쓴다. {OUTPUT_KEEP}는 남기고, {OUTPUT_DROP}은 쓰지 않는다."

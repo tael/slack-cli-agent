@@ -437,6 +437,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PLAN_INTAKE_CHECK",
         # Stop hook v2 output check: "record" or "block" (finish_review).
         "SCA_PLAN_OUTPUT_CHECK",
+        # Conditional guidance documents the turn's request picked (guard/plan_start, plan_gate, finish_review).
+        "SCA_TURN_GUIDANCE",
         "SCA_PLAN_CHECK_MAX_BLOCKS",
         # Stop hook model verify toggle and model (finish_review.
         # resolve_verify_settings). On by default; these only override.

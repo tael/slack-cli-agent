@@ -84,7 +84,7 @@ from slack_cli_agent.guard.finish_review import (
     verify_claim_keys,
 )
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
-from slack_cli_agent.guard.pretool.plan_gate import output_reminder
+from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
 
 #: For the engine adapter that builds the hook command.
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -254,7 +254,8 @@ def _judge_and_record(
     it may not block again."""
     form = spec["form"]
     answer, _ = strip_control_tags(answer or "")
-    form_issue = form_violation(form, answer)
+    # A guidance document sets the answer form, so the plan's form limit does not apply.
+    form_issue = None if spec.get("guidance") else form_violation(form, answer)
     verdict = judge(spec, answer)
     outcome = plan_output_outcome(verdict, form_issue, form, block_count=0, cap=cap)
     would_block = (
@@ -277,13 +278,21 @@ def _judge_and_record(
 def _output_spec(transcript_path: str, turn: Turn) -> dict[str, Any] | None:
     if not plan_output_mode(os.environ) or not transcript_path or not turn.has_transcript:
         return None
-    return plan_output_spec(_read_plan(transcript_path))
+    return _with_guidance(plan_output_spec(_read_plan(transcript_path)))
+
+
+def _with_guidance(spec: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The spec with this turn's `when:` guidance, which outranks the plan's expected output."""
+    entries = turn_guidance(os.environ)
+    if spec is None or not entries:
+        return spec
+    return {**spec, "guidance": [e["name"] for e in entries], "guidance_detail": entries}
 
 
 def _planned_output_reminder(transcript_path: str) -> str:
     if not transcript_path or not plan_gate_injected_path(transcript_path).exists():
         return ""
-    spec = plan_output_spec(_read_plan(transcript_path))
+    spec = _with_guidance(plan_output_spec(_read_plan(transcript_path)))
     return output_reminder(spec) if spec else ""
 
 
@@ -354,7 +363,7 @@ def _form_block(
 ) -> Finding | None:
     """block_form: the code-only form check, within the cap. No judge on the Stop path."""
     form = spec["form"]
-    if form not in FORM_BLOCK_FORMS:
+    if form not in FORM_BLOCK_FORMS or spec.get("guidance"):
         return None
     body, _ = strip_control_tags(answer or "")
     outcome = plan_output_outcome(None, form_violation(form, body), form, block_count=0, cap=cap)
