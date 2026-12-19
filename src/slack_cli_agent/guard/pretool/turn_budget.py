@@ -43,6 +43,17 @@ DEFAULT_WRAPUP_SEC = 60
 #: Below this many seconds left, a clamped timeout is useless; deny instead.
 MIN_CLAMP_SEC = 30
 
+#: An Agent call needs at least this many seconds left to be worth starting.
+MIN_AGENT_SEC = 120
+
+#: A worker must be done this many seconds before the turn deadline so the
+#: parent still has time to read its result and answer.
+WORKER_WRAPUP_SEC = 120
+
+#: With this set the claude CLI does not offer run_in_background, so adding
+#: it to a call would not make it run in the background.
+BG_DISABLED_ENV = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+
 
 def _remaining_seconds(env: Mapping[str, str], wrapup: int) -> float | None:
     """Seconds left in the turn once wrap-up is set aside, or None when
@@ -63,14 +74,47 @@ def _default_bash_ms(env: Mapping[str, str]) -> float:
         return DEFAULT_BASH_MS
 
 
+def _background_enabled(env: Mapping[str, str]) -> bool:
+    return env.get(BG_DISABLED_ENV, "").strip().lower() not in {"1", "true", "yes", "on"}
+
+
+def _wrapup(call: hookkit.Call) -> int:
+    wrapup = int(call.env.get("TURN_WRAPUP_SEC", str(DEFAULT_WRAPUP_SEC)))
+    # Only subagent calls carry agent_id / agent_type in the hook input.
+    if call.data.get("agent_id") or call.data.get("agent_type"):
+        return max(wrapup, WORKER_WRAPUP_SEC)
+    return wrapup
+
+
+def _check_agent(call: hookkit.Call) -> hookkit.GuardResult | None:
+    env = call.env
+    if call.tool_input.get("run_in_background") and _background_enabled(env):
+        return None
+    remaining = _remaining_seconds(env, _wrapup(call))
+    if remaining is None or remaining >= MIN_AGENT_SEC:
+        return None
+    left = max(int(remaining), 0)
+    return hookkit.GuardResult(
+        deny=(
+            f"이 턴은 답을 마무리할 시간을 빼면 {left}초 남아서 작업자를 새로 시작하지 않는다. "
+            f"작업자는 {MIN_AGENT_SEC}초 미만에는 끝내지 못한다. 직접 짧은 조회로 마무리하고, "
+            "끝내지 못한 일은 답 끝에 [[CONTINUE]] 또는 [[WATCH]] 한 줄을 붙여 다음 턴으로 넘긴다."
+        ),
+        rule_id="agent_over_budget",
+        match=f"left={left}s",
+    )
+
+
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
+    if call.tool_name == "Agent":
+        return _check_agent(call)
     if call.tool_name != "Bash":
         return None
     env = call.env
     tool_input = call.tool_input
     if tool_input.get("run_in_background"):
         return None
-    wrapup = int(env.get("TURN_WRAPUP_SEC", str(DEFAULT_WRAPUP_SEC)))
+    wrapup = _wrapup(call)
     remaining = _remaining_seconds(env, wrapup)
     if remaining is None:
         return None
@@ -88,6 +132,16 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
             ),
             updated_input={**tool_input, "timeout": left * 1000},
             rule_id="timeout_clamp",
+            match=f"left={left}s need={int(wanted_ms / 1000)}s",
+        )
+    if _background_enabled(env):
+        return hookkit.GuardResult(
+            context=(
+                f"Bash 가 이 턴의 남은 {left}초보다 오래 걸릴 수 있어 run_in_background 로 바꿔 돌렸다. "
+                "결과는 WATCH 로 넘기고, 끝내지 못한 일은 답 끝에 [[CONTINUE]] 한 줄을 붙인다."
+            ),
+            updated_input={**tool_input, "run_in_background": True},
+            rule_id="timeout_to_background",
             match=f"left={left}s need={int(wanted_ms / 1000)}s",
         )
     return hookkit.GuardResult(
