@@ -145,6 +145,7 @@ def test_the_staged_check_blocks_a_local_literal_and_stays_silent_about_it(tmp_p
     assert "acme" not in (done.stdout + done.stderr).lower()
 
 
+@pytest.mark.slow
 def test_the_staged_check_ignores_removed_and_untouched_lines(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

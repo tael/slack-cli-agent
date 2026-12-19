@@ -9,6 +9,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 from fake_exec import write_fake
 
 REPO = Path(__file__).resolve().parents[2]
@@ -168,6 +169,7 @@ class TestUnreachableCodeComesFromOnePlace:
 class TestDefaultBotList:
     """With no names, bots come from the repo profiles and the installed profile directory."""
 
+    @pytest.mark.slow
     def test_installed_profile_with_an_existing_state_dir_is_restarted(self, tmp_path: Path) -> None:
         profiles = tmp_path / "installed"
         profiles.mkdir()
