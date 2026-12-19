@@ -65,6 +65,13 @@ def _fixed(name: str, category: Category, note: str = "") -> GuardLifecycle:
 
 
 LIFECYCLE: tuple[GuardLifecycle, ...] = (
+    GuardLifecycle(
+        "lite_counter",
+        "shadow",
+        "context",
+        _SINCE,
+        note="counts calls and promotes the lite plan; never denies",
+    ),
     _fixed("main_direct_guard", "policy", "delegating turn: main calls only workers"),
     _efficiency("turn_budget"),
     _fixed("restart_guard", "safety", "self-restart from inside a turn deadlocks"),
