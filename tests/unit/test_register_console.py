@@ -14,10 +14,13 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 from fake_exec import write_fake
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "tools" / "register-console.sh"
+
+pytestmark = pytest.mark.slow
 
 
 def _stub(path: Path, body: str) -> Path:

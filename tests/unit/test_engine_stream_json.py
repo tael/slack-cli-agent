@@ -95,6 +95,7 @@ def test_no_result_until_the_deadline_raises_with_partial_output(tmp_path) -> No
     assert "partial" in (raised.value.output or "")
 
 
+@pytest.mark.slow
 def test_the_deadline_still_ends_the_group_after_an_early_return(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(stream_json, "TERM_GRACE_SEC", 0.3)
     pid_file = tmp_path / "pid"

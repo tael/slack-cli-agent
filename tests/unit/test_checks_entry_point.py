@@ -348,6 +348,7 @@ def test_the_pre_commit_hook_refuses_a_commit_on_main_before_any_check(tmp_path:
     assert _calls(log) == []
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_lets_a_detached_head_through(tmp_path: Path) -> None:
     repo = _hook_repo(tmp_path)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -629,6 +630,7 @@ def test_a_missing_tool_is_reported_as_missing_not_as_a_violation(tmp_path: Path
     assert f"run --no-sync {tool} --version" in _calls(log)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("status", [1, 2, 3])
 def test_a_failure_with_the_tool_present_keeps_the_tools_exit_code(tmp_path: Path, status: int) -> None:
     bindir, log = _uv_failing(tmp_path, "python -m pytest", run_status=status, version_status=0)

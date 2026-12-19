@@ -23,7 +23,7 @@ SCRIPTS = [
     REPO_ROOT / "scripts" / "deploy-remote.sh",
 ]
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+pytestmark = [pytest.mark.skipif(shutil.which("git") is None, reason="git is required"), pytest.mark.slow]
 
 
 def _env() -> dict[str, str]:

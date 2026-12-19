@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -23,6 +25,7 @@ WIDE = "class C:\n    def m(self, a, b, c, d, e, f):\n        pass\n\n\ndef g(a,
 LAZY = "def f():\n    import os\n    from sys import path\n    return os, path\n"
 
 
+@pytest.mark.slow
 def test_repo_matches_the_baseline() -> None:
     problems = compare(measure([REPO_ROOT / r for r in DEFAULT_ROOTS], REPO_ROOT), load(BASELINE))
     assert problems == [], "\n".join(problems)

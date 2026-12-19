@@ -124,15 +124,24 @@ class TestOneShotClaude:
             if pipe is not None:
                 pipe.close()
 
-    def test_timeout_kills_the_process_group(self, tmp_path: Path) -> None:
+    def test_timeout_kills_the_process_group(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         exe = _script(tmp_path, 'sleep 30 & echo $! > "$OUT_DIR/child"; wait\n')
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}
-        # Long enough that the script has written `child` before the timeout fires under load.
-        result = OneShotClaude("p", model="m", env=env, timeout_sec=5, executable=exe).run()
+        real_communicate = subprocess.Popen.communicate
+
+        def communicate_after_child_is_recorded(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if kwargs.get("timeout") is not None:
+                _wait_for(lambda: (tmp_path / "child").exists() and (tmp_path / "child").stat().st_size > 0, 15)
+                kwargs["timeout"] = 0.05
+            return real_communicate(self, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess.Popen, "communicate", communicate_after_child_is_recorded)
+        result = OneShotClaude("p", model="m", env=env, timeout_sec=30, executable=exe).run()
         assert result.timed_out and result.returncode is None
         child = int((tmp_path / "child").read_text())
         _wait_for(lambda: not _alive(child))
 
+    @pytest.mark.slow
     def test_kill_from_another_thread_ends_a_running_call(self, tmp_path: Path) -> None:
         # exec keeps the script one process: a shell that forks `sleep` while the
         # kill lands can leave the child outside the killed group holding the
@@ -148,6 +157,7 @@ class TestOneShotClaude:
         thread.join(5)
         assert box and box[0].cancelled and not box[0].timed_out
 
+    @pytest.mark.slow
     def test_kill_reaches_a_child_the_first_group_signal_missed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:

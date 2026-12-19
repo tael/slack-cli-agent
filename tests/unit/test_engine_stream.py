@@ -136,6 +136,7 @@ class TestTwoStageShutdown:
 
         assert "정리하고끝" in (exception_raised.value.output or "")
 
+    @pytest.mark.slow
     def test_ignoring_sigterm_ends_with_sigkill_after_grace(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(stream, "TERM_GRACE_SEC", 0.3)
         body = "trap '' TERM; echo 시작; sleep 25"

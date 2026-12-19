@@ -19,7 +19,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "require_checks.sh"
 REQUIRED = ["lint", "unit (3.11)", "unit (3.14)"]
 
 # The fake gh runs the real jq filter the gate passes to gh -q.
-pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq 가 없다")
+pytestmark = [pytest.mark.skipif(shutil.which("jq") is None, reason="jq 가 없다"), pytest.mark.slow]
 
 
 def write_fake_gh(directory: Path, check_runs: list[dict[str, object]]) -> Path:

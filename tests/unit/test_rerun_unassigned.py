@@ -24,7 +24,7 @@ NO_RUNNER = "The job was not acquired by Runner of type hosted even after multip
 SUPERSEDED = "Canceling since a higher priority waiting request for tests-refs/pull/9/merge exists"
 CAPACITY = "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
 
-pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq 가 없다")
+pytestmark = [pytest.mark.skipif(shutil.which("jq") is None, reason="jq 가 없다"), pytest.mark.slow]
 
 
 def job(job_id: int, conclusion: str, name: str = "unit (3.11)") -> dict[str, object]:

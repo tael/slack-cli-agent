@@ -95,6 +95,7 @@ def test_a_violation_only_in_the_work_tree_does_not_block_a_clean_staged_copy(tm
     assert _git(repo, "rev-list", "--count", "HEAD").stdout.strip() == "2"
 
 
+@pytest.mark.slow
 def test_a_commit_that_stages_nothing_skips_the_export(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _write(repo, BAD)
