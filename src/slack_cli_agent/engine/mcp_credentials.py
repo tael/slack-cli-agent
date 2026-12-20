@@ -14,6 +14,7 @@ rotated token is picked up on the next turn.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -22,13 +23,12 @@ import stat
 from collections.abc import Mapping
 from pathlib import Path
 
-from ..config.profile import Profile
+from ..config.profile import McpServerSpec, Profile
 from ..core.errors import ConfigError
 from ..core.secrets import redact
 from ..mcp.slack_readonly import CREDENTIALS_FILE_ENV
 from ..slack.credentials import CredentialResolver
 from ..storage.atomic_file import write_text_atomic
-from .claude_mcp_env import secret_var
 
 #: Directory under the bot state root that holds the engine-readable copies.
 MINIMAL_DIR_NAME = "mcp-credentials"
@@ -86,22 +86,26 @@ def write_minimal_file(directory: Path, name: str, content: Mapping[str, str], u
     return target
 
 
-def engine_readable_credentials(profile: Profile, user: str, env: Mapping[str, str]) -> dict[str, str]:
-    """`env` with each server's credentials-file path swapped for a minimal copy `user` can read.
+def isolated_mcp_servers(profile: Profile, user: str) -> Mapping[str, McpServerSpec]:
+    """The profile's MCP servers as the engine's child will run them under `user`.
 
-    Only servers the turn attached are touched: their secret variable is in `env`.
-    An empty `user` leaves `env` as it is.
+    A server that names the Slack credentials file gets a path to a minimal
+    copy `user` can read; every other server is returned as is. An empty `user`
+    returns the profile's servers untouched. Each engine builds its MCP config
+    from this one result, so the swap is not repeated per engine.
     """
-    replaced = dict(env)
     run_as = user.strip()
     if not run_as:
-        return replaced
+        return profile.mcp_servers
+    servers: dict[str, McpServerSpec] = {}
     for name, spec in profile.mcp_servers.items():
-        var = secret_var(name, "env", CREDENTIALS_FILE_ENV)
-        if CREDENTIALS_FILE_ENV not in spec.env or not env.get(var):
+        if spec.disabled or CREDENTIALS_FILE_ENV not in spec.env:
+            servers[name] = spec
             continue
-        content = minimal_credentials(Path(env[var]).expanduser())
+        source = Path(spec.resolved_env()[CREDENTIALS_FILE_ENV]).expanduser()
         file_name = hashlib.sha1(name.encode()).hexdigest()[:12]
-        directory = profile.paths.root / MINIMAL_DIR_NAME
-        replaced[var] = str(write_minimal_file(directory, file_name, content, run_as))
-    return replaced
+        written = write_minimal_file(
+            profile.paths.root / MINIMAL_DIR_NAME, file_name, minimal_credentials(source), run_as,
+        )
+        servers[name] = dataclasses.replace(spec, env={**spec.env, CREDENTIALS_FILE_ENV: str(written)})
+    return servers

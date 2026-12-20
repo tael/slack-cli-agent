@@ -323,7 +323,7 @@ class CodexEngine(Engine):
 
     def _mcp_config(self, request: EngineRequest, sandbox: str) -> tuple[list[str], dict[str, str]]:
         return _codex_mcp_config(
-            self.profile.mcp_servers,
+            self.spawn_mcp_servers(),
             can_act=_codex_can_act(request.tools) and sandbox != "read-only",
             is_owner=acts_for_owner(request),
             turn_context=request.turn_context,

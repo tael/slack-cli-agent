@@ -13,11 +13,13 @@ from typing import Any
 import pytest
 from test_engine import profile_with, request
 
+from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.engine import mcp_credentials
 from slack_cli_agent.engine.claude import ClaudeEngine
-from slack_cli_agent.engine.claude_mcp_env import secret_var
+from slack_cli_agent.engine.codex import CodexEngine
+from slack_cli_agent.engine.gemini import GeminiEngine
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.mcp.slack_readonly import CREDENTIALS_FILE_ENV
 from slack_cli_agent.preflight.check import PreflightContext
@@ -132,46 +134,89 @@ def test_unknown_engine_user_is_a_config_error(monkeypatch: pytest.MonkeyPatch, 
         mcp_credentials.write_minimal_file(tmp_path / "d", "abc", {}, ENGINE_USER)
 
 
-def test_process_env_points_the_variable_at_the_minimal_copy(
-    tmp_path: Path, chowns: list[tuple[int, int]],
+def engine_of(kind: str, tmp_path: Path, source: Path, run_as: str = ENGINE_USER) -> Any:
+    primary = {
+        "claude": {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"},
+        "codex": {"type": "codex", "binary": "codex", "model": "gpt-5.6-sol"},
+        "gemini": {"type": "gemini", "binary": "agy", "model": "gemini-3.8-flash"},
+    }[kind]
+    profile = profile_with(
+        primary, tmp_path=tmp_path,
+        mcp_servers={SERVER: {
+            "command": "python", "args": ["-m", "slack_cli_agent.mcp.slack_readonly"],
+            "env": {CREDENTIALS_FILE_ENV: str(source)},
+        }},
+    )
+    profile.paths.root.mkdir(parents=True, exist_ok=True)
+    settings = RuntimeSettings().override({"engine_run_as": run_as} if run_as else {})
+    classes: dict[str, Any] = {"claude": ClaudeEngine, "codex": CodexEngine, "gemini": GeminiEngine}
+    return classes[kind](profile, settings)
+
+
+def spawned_credentials_path(kind: str, engine: Any, tmp_path: Path) -> str:
+    """The credentials path the engine finally hands to its MCP server."""
+    if kind == "claude":
+        env = engine.process_env(request(tools=ToolSelection.unrestricted()))
+        (value,) = (v for v in env.values())
+        return str(value)
+    if kind == "codex":
+        cmd = engine.build_command(request(trust_level=TrustLevel.OWNER, model="gpt-5.6-sol"))
+        (flag,) = (t for t in cmd if f"mcp_servers.{SERVER}.env.{CREDENTIALS_FILE_ENV}=" in t)
+        return json.loads(flag.split("=", 1)[1])
+    workdir = tmp_path / "work"
+    engine._ensure_mcp_config_file(workdir, engine.spawn_mcp_servers())
+    written = json.loads((workdir / ".agents" / "mcp_config.json").read_text(encoding="utf-8"))
+    return str(written["mcpServers"][SERVER]["env"][CREDENTIALS_FILE_ENV])
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex", "gemini"])
+def test_every_engine_hands_its_mcp_server_the_minimal_copy(
+    kind: str, tmp_path: Path, chowns: list[tuple[int, int]],
 ) -> None:
     source = write_source(tmp_path)
-    profile = servers_profile(tmp_path, source)
-    profile.paths.root.mkdir(parents=True)
-    settings = RuntimeSettings().override({"engine_run_as": ENGINE_USER})
-    env = ClaudeEngine(profile, settings).process_env(request(tools=ToolSelection.unrestricted()))
-    var = secret_var(SERVER, "env", CREDENTIALS_FILE_ENV)
-    copy = Path(env[var])
+    engine = engine_of(kind, tmp_path, source)
+    copy = Path(spawned_credentials_path(kind, engine, tmp_path))
     assert copy != source
-    assert copy.parent == profile.paths.root / mcp_credentials.MINIMAL_DIR_NAME
+    assert copy.parent == engine.profile.paths.root / mcp_credentials.MINIMAL_DIR_NAME
     assert json.loads(copy.read_text(encoding="utf-8")) == {
         "bot_token": BOT, "user_token": USER, "user_cookie": COOKIE,
     }
     assert APP not in copy.read_text(encoding="utf-8")
-    assert chowns == [(4242, 4343)]
+    assert (4242, 4343) in chowns
 
 
-def test_without_run_as_the_original_path_is_kept(tmp_path: Path, chowns: list[tuple[int, int]]) -> None:
+@pytest.mark.parametrize("kind", ["claude", "codex", "gemini"])
+def test_without_run_as_every_engine_keeps_the_original_path(
+    kind: str, tmp_path: Path, chowns: list[tuple[int, int]],
+) -> None:
     source = write_source(tmp_path)
-    profile = servers_profile(tmp_path, source)
-    env = ClaudeEngine(profile, RuntimeSettings()).process_env(request(tools=ToolSelection.unrestricted()))
-    assert env[secret_var(SERVER, "env", CREDENTIALS_FILE_ENV)] == str(source)
+    engine = engine_of(kind, tmp_path, source, run_as="")
+    assert spawned_credentials_path(kind, engine, tmp_path) == str(source)
     assert chowns == []
 
 
-def test_a_server_the_turn_did_not_attach_gets_no_copy(tmp_path: Path, chowns: list[tuple[int, int]]) -> None:
-    profile = servers_profile(tmp_path, write_source(tmp_path))
-    settings = RuntimeSettings().override({"engine_run_as": ENGINE_USER})
-    env = ClaudeEngine(profile, settings).process_env(request(tools=ToolSelection.forbid_all()))
-    assert env == {}
-    assert chowns == []
-
-
-def test_unreadable_source_fails_the_turn_not_the_bot(tmp_path: Path, chowns: list[tuple[int, int]]) -> None:
-    profile = servers_profile(tmp_path, write_source(tmp_path, mode=0o644))
-    settings = RuntimeSettings().override({"engine_run_as": ENGINE_USER})
+@pytest.mark.parametrize("kind", ["claude", "codex", "gemini"])
+def test_unreadable_source_fails_the_engine_step(
+    kind: str, tmp_path: Path, chowns: list[tuple[int, int]],
+) -> None:
+    engine = engine_of(kind, tmp_path, write_source(tmp_path, mode=0o644))
     with pytest.raises(ConfigError):
-        ClaudeEngine(profile, settings).process_env(request(tools=ToolSelection.unrestricted()))
+        engine.spawn_mcp_servers()
+
+
+def test_disabled_and_other_servers_are_left_alone(tmp_path: Path, chowns: list[tuple[int, int]]) -> None:
+    source = write_source(tmp_path)
+    profile = profile_with(
+        {"type": "claude", "binary": "claude", "model": "claude-sonnet-5"}, tmp_path=tmp_path,
+        mcp_servers={
+            "off": {"command": "x", "disabled": True, "env": {CREDENTIALS_FILE_ENV: str(source)}},
+            "plain": {"command": "y", "env": {"A": "1"}},
+        },
+    )
+    settings = RuntimeSettings().override({"engine_run_as": ENGINE_USER})
+    servers = ClaudeEngine(profile, settings).spawn_mcp_servers()
+    assert servers == profile.mcp_servers
+    assert chowns == []
 
 
 def check_context(profile: Any, settings: dict[str, Any]) -> PreflightContext:
@@ -203,7 +248,7 @@ def test_check_fails_boot_for_a_missing_source(tmp_path: Path, chowns: list[tupl
     assert (result.ok, result.fatal) == (False, True)
 
 
-def test_check_warns_for_another_env_path_the_engine_user_cannot_read(
+def test_check_fails_boot_for_another_env_path_the_engine_user_cannot_read(
     tmp_path: Path, chowns: list[tuple[int, int]],
 ) -> None:
     secret = tmp_path / "other-secret"
@@ -211,8 +256,7 @@ def test_check_warns_for_another_env_path_the_engine_user_cannot_read(
     secret.chmod(0o600)
     profile = servers_profile(tmp_path, write_source(tmp_path), OTHER_FILE=str(secret))
     result = McpEngineCredentialsCheck().run(check_context(profile, {"engine_run_as": ENGINE_USER}))
-    assert result.ok is False
-    assert result.fatal is False
+    assert (result.ok, result.fatal) == (False, True)
     assert "slack_readonly.OTHER_FILE" in result.detail
 
 

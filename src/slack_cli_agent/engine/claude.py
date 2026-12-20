@@ -16,7 +16,8 @@ keeps this bot from picking up any other bot's project/user-level MCP config. Th
 (type/url/headers) and stdio shape (command/args/env/cwd) both come from
 code.claude.com/docs/en/mcp; there's no disabledTools-equivalent key
 documented for claude's .mcp.json, so McpServerSpec.disabled_tools is
-silently dropped for this engine (agy has serverUrl/disabledTools instead, see gemini.py).
+silently dropped for this engine (agy has serverUrl/disabledTools instead,
+see gemini.py).
 
 Skills: code.claude.com/docs/en/skills states that skills are read from the
 .claude/skills/ of every --add-dir directory, so a bot's own
@@ -79,7 +80,6 @@ from .claude_sdk import SdkTurnMixin
 from .claude_settings import load_merged_settings, merge_settings
 from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
-from .mcp_credentials import engine_readable_credentials
 from .shared_skills import ensure_skill_discovery_link
 from .tool_selection import SUBAGENT_TOOLS, ToolAccess
 from .transcript import ClaudeTranscriptReader, claude_project_slug, recover_handoff_over_silence
@@ -618,14 +618,14 @@ class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
 
     def _turn_mcp(self, request: EngineRequest) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
         servers = _claude_mcp_servers(
-            self.profile.mcp_servers, can_act=request.tools.can_act,
+            self.spawn_mcp_servers(), can_act=request.tools.can_act,
             is_owner=acts_for_owner(request), turn_context=request.turn_context,
         )
         attached = set(_attached_mcp_servers(request, servers))
         return servers, *split_mcp_secrets(servers, self.profile.mcp_servers, attached)
 
     def process_env(self, request: EngineRequest) -> dict[str, str]:
-        return engine_readable_credentials(self.profile, self.settings.engine_run_as, self._turn_mcp(request)[2])
+        return self._turn_mcp(request)[2]
 
     #: The overlay a non-owner request gets instead of `general`'s once a
     #: write-capable tool is already in its allowlist. Named after the channel

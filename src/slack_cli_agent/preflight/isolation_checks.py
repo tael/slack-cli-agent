@@ -81,10 +81,11 @@ def _readable_by(info: os.stat_result, entry: pwd.struct_passwd) -> bool:
 class McpEngineCredentialsCheck(PreflightCheck):
     """With `engine_run_as` set, judges what the engine's MCP servers can read.
 
-    A server that names the Slack credentials file gets a minimal copy per turn,
-    so the bot must be able to read the source and find a bot token in it: fatal,
-    otherwise every Slack MCP call fails. Any other env value naming a file the
-    engine user cannot read is warned: the server would fail on it at run time.
+    A server that names the Slack credentials file gets a minimal copy for every
+    engine (engine/mcp_credentials.py), so the bot must be able to read the
+    source and find a bot token in it. Any other env value naming a file the
+    engine user cannot read has no such copy: the server would fail on it at run
+    time on every engine. Both stop boot.
     """
 
     name: ClassVar[str] = "mcp_engine_credentials"
@@ -103,21 +104,23 @@ class McpEngineCredentialsCheck(PreflightCheck):
                 continue
             for key, value in spec.resolved_env().items():
                 if key == CREDENTIALS_FILE_ENV:
-                    try:
-                        has_bot_token = bool(minimal_credentials(Path(value).expanduser()).get("bot_token"))
-                    except ConfigError as exc:
-                        return CheckResult(ok=False, detail=f"MCP 서버 {name} 의 자격 파일 : {exc}")
-                    if not has_bot_token:
-                        return CheckResult(ok=False, detail=f"MCP 서버 {name} 의 자격 파일에 bot_token 이 없다")
-                    continue
-                if not os.path.isabs(value) or not os.path.isfile(value):
-                    continue
-                if not _readable_by(os.stat(value), entry):
+                    problem = _source_problem(value)
+                    if problem:
+                        return CheckResult(ok=False, detail=f"MCP 서버 {name} 의 자격 파일 : {problem}")
+                elif os.path.isabs(value) and os.path.isfile(value) and not _readable_by(os.stat(value), entry):
                     unreadable.append(f"{name}.{key}")
         if unreadable:
             return CheckResult(
                 ok=False,
                 detail=f"엔진 사용자 {user} 가 읽지 못하는 MCP env 경로 : {', '.join(unreadable)}",
-                fatal=False,
             )
         return CheckResult(ok=True, detail="엔진 안 MCP 자격 점검 통과")
+
+
+def _source_problem(value: str) -> str:
+    """Why the credentials file at `value` cannot feed a minimal copy, or ''."""
+    try:
+        tokens = minimal_credentials(Path(value).expanduser())
+    except ConfigError as exc:
+        return str(exc)
+    return "" if tokens.get("bot_token") else "bot_token 이 없다"

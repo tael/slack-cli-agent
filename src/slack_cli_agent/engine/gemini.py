@@ -200,7 +200,7 @@ class GeminiEngine(Engine):
         self._ensure_keychain_link(self.spec.home_dir)
         self._ensure_mcp_config_file(
             request.workdir,
-            self.profile.mcp_servers,
+            self.spawn_mcp_servers(),
             can_act=request.tools.can_act,
             is_owner=acts_for_owner(request),
             turn_context=request.turn_context,

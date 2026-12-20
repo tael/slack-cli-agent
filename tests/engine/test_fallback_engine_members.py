@@ -70,6 +70,7 @@ INHERITED_OK: dict[str, str] = {
     "prompt_with_instructions": _STATE,
     "recover_silenced_answer": _PURE,
     "resolve_effort": _PURE,
+    "spawn_mcp_servers": _PURE,
     "tool_allow_note": _PURE,
     "tool_ban_note": _PURE,
     "tools_already_ran": _PURE,
