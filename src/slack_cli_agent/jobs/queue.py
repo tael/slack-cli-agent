@@ -112,6 +112,10 @@ class SqliteJobQueue(SqliteRepository):
         """Completes the still-queued jobs of these messages as absorbed and returns their contexts."""
         absorbed: list[RequestContext] = []
         with self._transaction() as conn:
+            if into_job_id is not None and not self._is_running(conn, into_job_id):
+                # A requeued representative cannot carry the marks, so the
+                # messages stay queued and run on their own.
+                return absorbed
             for message_ts in dict.fromkeys(message_tss):
                 row = conn.execute(
                     "SELECT id, payload FROM jobs WHERE channel = ? AND message_ts = ? AND status = ?",
@@ -128,12 +132,14 @@ class SqliteJobQueue(SqliteRepository):
                 self._record_absorbed_on(conn, into_job_id, absorbed)
         return absorbed
 
+    @staticmethod
+    def _is_running(conn: sqlite3.Connection, job_id: int) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM jobs WHERE id = ? AND status = ?", (job_id, JobStatus.RUNNING.value),
+        ).fetchone() is not None
+
     def _record_absorbed_on(self, conn: sqlite3.Connection, job_id: int, absorbed: Sequence[RequestContext]) -> None:
-        row = conn.execute(
-            "SELECT payload FROM jobs WHERE id = ? AND status = ?", (job_id, JobStatus.RUNNING.value),
-        ).fetchone()
-        if row is None:
-            return
+        row = conn.execute("SELECT payload FROM jobs WHERE id = ?", (job_id,)).fetchone()
         rep = RequestContext.from_json(row["payload"])
         rep = with_queue_absorbed(rep, self._absorbed_targets(rep, absorbed))
         conn.execute("UPDATE jobs SET payload = ? WHERE id = ?", (rep.to_json(), job_id))

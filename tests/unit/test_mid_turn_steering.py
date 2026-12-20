@@ -491,6 +491,19 @@ class TestQueue:
         assert running is not None
         assert queue_absorbed_targets(running.context) == ["2.0"]
 
+    def test_absorb_queued_leaves_messages_queued_after_requeue(self, database) -> None:
+        queue = SqliteJobQueue(database)
+        queue.enqueue(msg("1.0", thread="1.0"))
+        queue.enqueue(msg("2.0", thread="1.0"))
+        claimed = queue.claim_next("w")
+        assert claimed is not None
+        queue.requeue(claimed.id, lease=claimed.lease)
+
+        absorbed = queue.absorb_queued("C1", ["2.0"], into_job_id=claimed.id)
+
+        assert absorbed == []
+        assert queue.absorb_queued("C1", ["2.0"]) != []
+
     def test_absorb_queued_skips_claimed_and_missing(self, database) -> None:
         queue = SqliteJobQueue(database)
         queue.enqueue(msg("1.0", thread="1.0"))
