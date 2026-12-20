@@ -153,6 +153,9 @@ class PreflightCommand(ProfileAwareCommand):
             default=[],
             help="작업 자리 점검에 추가로 넣을 하위 디렉터리 이름. 여러 번 줄 수 있다",
         )
+        parser.add_argument(
+            "--no-spawn", action="store_true", help="MCP 서버 점검을 파일·환경만 읽는 정적 점검으로 바꾼다"
+        )
 
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
@@ -161,6 +164,7 @@ class PreflightCommand(ProfileAwareCommand):
             required_prompts=args.required_prompt,
             extra_workdirs=args.extra_workdir,
         )
+        suite = suite.without_spawning() if args.no_spawn else suite
         report = suite.run(profile)
         suite.report_to(report, stdout)
         return 0 if report.bootable else BLOCKED_EXIT

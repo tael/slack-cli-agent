@@ -10,12 +10,16 @@ the work directory. Reading a path nothing writes makes the check always pass.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shutil
+import sys
 from collections.abc import Mapping
+from pathlib import Path
 
 from ..config.profile import McpServerSpec
+from ..core.errors import ConfigError
 
 _SHEBANG_ENV_RE = re.compile(r"#!\s*/usr/bin/env\s+(\S+)")
 
@@ -44,6 +48,74 @@ def broken_mcp_servers(mcp_servers: Mapping[str, McpServerSpec]) -> list[str]:
         if m and not shutil.which(m.group(1)):
             broken.append(f"{name} : {m.group(1)} 를 PATH 에서 못 찾음")
     return broken
+
+
+def static_broken_mcp_servers(mcp_servers: Mapping[str, McpServerSpec]) -> list[str]:
+    """Like `broken_mcp_servers`, from static facts only, without starting anything.
+
+    Adds what a read-only run can still see: a `python -m X` server whose
+    module cannot be found, and an env placeholder that does not resolve.
+    Nothing is imported or executed, so this never calls subprocess.
+    """
+    broken = broken_mcp_servers(mcp_servers)
+    already = {entry.split(" : ", 1)[0] for entry in broken}
+    for name, spec in mcp_servers.items():
+        if name in already or spec.disabled or spec.is_remote or not spec.command:
+            continue
+        module = _python_module_of(spec)
+        if module and _module_found(spec.command, module) is False:
+            broken.append(f"{name} : 모듈 {module} 를 찾지 못함")
+            continue
+        try:
+            spec.resolved_env()
+        except ConfigError as exc:
+            broken.append(f"{name} : {exc}")
+    return broken
+
+
+def _python_module_of(spec: McpServerSpec) -> str:
+    """The X of `python -m X`, or empty when the server is not launched that way."""
+    if not os.path.basename(spec.command).startswith("python"):
+        return ""
+    if len(spec.args) >= 2 and spec.args[0] == "-m":
+        return spec.args[1]
+    return ""
+
+
+def _module_found(command: str, module: str) -> bool | None:
+    """Whether `module` exists for the interpreter at `command`; None when that cannot be told."""
+    real = os.path.realpath(shutil.which(command) or command)
+    if real == os.path.realpath(sys.executable):
+        return _found_by_spec(module)
+    venv = Path(real).parent.parent
+    roots = sorted(venv.glob("lib/python*/site-packages")) + sorted(venv.glob("Lib/site-packages"))
+    if not roots:
+        return None
+    return any(_found_under(root, module.split(".")) for root in roots)
+
+
+def _found_by_spec(module: str) -> bool:
+    """Looks the module up on this interpreter's path without importing it or its parents."""
+    parts = module.split(".")
+    try:
+        spec = importlib.util.find_spec(parts[0])
+    except (ImportError, ValueError):
+        return False
+    if spec is None:
+        return False
+    if len(parts) == 1:
+        return True
+    return any(_found_under(Path(where), parts[1:]) for where in spec.submodule_search_locations or ())
+
+
+def _found_under(root: Path, parts: list[str]) -> bool:
+    """Whether the dotted `parts` name a package directory or a module file under `root`."""
+    for part in parts[:-1]:
+        root = root / part
+        if not root.is_dir():
+            return False
+    leaf = parts[-1]
+    return (root / leaf).is_dir() or any(root.glob(f"{leaf}.py")) or any(root.glob(f"{leaf}.*.so"))
 
 
 def foreign_bot_mcp_paths(

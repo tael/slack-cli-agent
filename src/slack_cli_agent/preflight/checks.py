@@ -28,7 +28,12 @@ from ..core.errors import ConfigError
 from ..engine.capability import ToolRestriction
 from ..engine.claude_settings import load_merged_settings
 from ..engine.environment import registry
-from ..engine.mcp_health import broken_mcp_servers, foreign_bot_mcp_paths, foreign_bot_skill_links
+from ..engine.mcp_health import (
+    broken_mcp_servers,
+    foreign_bot_mcp_paths,
+    foreign_bot_skill_links,
+    static_broken_mcp_servers,
+)
 from ..engine.registry import default_registry, registry_for_profile, research_engine_types
 from ..prompt.library import PromptLibrary
 from .check import CheckResult, PreflightCheck, PreflightContext
@@ -502,14 +507,22 @@ class McpServerCheck(PreflightCheck):
     After sleep/wake, paths and binaries aren't guaranteed to still be
     valid, so this catches a tool going silently missing before it can
     answer with one quietly gone.
+
+    `static_only` also looks for a missing `python -m` module and an
+    unresolved env placeholder; it reads files and the environment, so a
+    read-only run can use it. The default keeps the original checks.
     """
 
     name: ClassVar[str] = "mcp_server"
 
+    def __init__(self, *, static_only: bool = False) -> None:
+        self._static_only = static_only
+
     def run(self, ctx: PreflightContext) -> CheckResult:
         if not ctx.profile.mcp_servers:
             return CheckResult(ok=True, detail="선언된 MCP 서버 없음", fatal=False)
-        broken = broken_mcp_servers(ctx.profile.mcp_servers)
+        find = static_broken_mcp_servers if self._static_only else broken_mcp_servers
+        broken = find(ctx.profile.mcp_servers)
         if broken:
             return CheckResult(ok=False, detail="; ".join(broken))
         return CheckResult(ok=True, detail="MCP 기동 점검 통과")
