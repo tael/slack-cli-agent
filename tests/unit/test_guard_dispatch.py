@@ -25,14 +25,15 @@ SYSTEM_PYTHON = Path("/usr/bin/python3")
 EXPECTED_ORDER = [
     "lite_counter",
     "main_direct_guard",
-    "turn_budget", "restart_guard", "profile_edit_guard", "payment_secret_guard", "install_guard", "scan_guard",
+    "turn_budget", "restart_guard", "profile_edit_guard", "payment_secret_guard", "credential_read_guard",
+    "install_guard", "scan_guard",
     "sleep_poll_guard",
     "wide_grep_guard", "wrapper_bypass_guard",
     "commit_bypass_guard", "serial_read_guard", "plan_agent_gate", "plan_gate", "delegation_guard", "plan_steps",
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
     "fetch_repeat_guard",
 ]
-BASH_ONLY = set(EXPECTED_ORDER[2:4] + EXPECTED_ORDER[6:11])
+BASH_ONLY = set(EXPECTED_ORDER[2:4] + EXPECTED_ORDER[7:12])
 
 RESTART = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "launchctl kickstart -k gui/501/x"}}
 

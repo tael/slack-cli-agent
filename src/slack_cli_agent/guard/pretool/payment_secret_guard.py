@@ -46,6 +46,11 @@ _KEYCHAIN_DUMP = re.compile(r"\bsecurity\b[^\n;|&]*\b(?:dump-keychain|export)\b"
 _KEYCHAIN_FIND = re.compile(
     r"(?=\bsecurity\b([^\n;|&]*?)\bfind-(?:generic|internet)-password\b([^\n;|&$`()]*))"
 )
+# Linux keyrings: every lookup is denied, there is no named-service form that is safe to allow.
+_LINUX_KEYRING = re.compile(
+    r"(?<![\w-])secret-tool\s+(?:\S+\s+)*?lookup\b|(?<![\w-])keyring(?:\.py)?\s+(?:\S+\s+)*?get\b"
+    r"|-m\s+keyring\s+(?:\S+\s+)*?get\b"
+)
 _REGEX_SPACE = re.compile(r"(?:\\{1,2}s|\[[^\]\n]*\])[+*?]?")
 
 
@@ -140,6 +145,8 @@ def _pin_rule(command: str) -> str | None:
         return "pin_item_named"
     if _KEYCHAIN_DUMP.search(command):
         return "keychain_dump"
+    if _LINUX_KEYRING.search(command):
+        return "linux_keyring_lookup"
     for match in _KEYCHAIN_FIND.finditer(command):
         if _is_find_lookup(match) and not _SERVICE_FLAG.search(match.group(2)):
             return "keychain_unnamed_lookup"

@@ -77,6 +77,7 @@ LIFECYCLE: tuple[GuardLifecycle, ...] = (
     _fixed("restart_guard", "safety", "self-restart from inside a turn deadlocks"),
     _fixed("profile_edit_guard", "safety"),
     _fixed("payment_secret_guard", "safety"),
+    _fixed("credential_read_guard", "safety"),
     _fixed("install_guard", "policy"),
     _efficiency("scan_guard"),
     _efficiency("sleep_poll_guard"),

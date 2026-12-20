@@ -42,6 +42,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("profile_edit_guard", _PRETOOL + "profile_edit_guard", False),
     # Not Bash only: Write and Edit can reach the owner's payment files too.
     ("payment_secret_guard", _PRETOOL + "payment_secret_guard", False),
+    # Not Bash only: Read and Grep can open the bot credential files too.
+    ("credential_read_guard", _PRETOOL + "credential_read_guard", False),
     ("install_guard", _PRETOOL + "install_guard", True),
     ("scan_guard", _PRETOOL + "scan_guard", True),
     ("sleep_poll_guard", _PRETOOL + "sleep_poll_guard", True),

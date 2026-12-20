@@ -233,3 +233,25 @@ def test_deny_reasons_name_an_alternative_path() -> None:
         assert "keypad-pin" in reason
     assert "--secret-keychain" in payment_secret_guard.REASON_PIN
     assert "secure-input" in payment_secret_guard.REASON_PIN
+
+
+@pytest.mark.parametrize("command", [
+    "secret-tool lookup service coupang user me",
+    "python3 -m keyring get svc user",
+    "keyring get svc user",
+    "echo $(keyring get svc user)",
+])
+def test_linux_keyring_lookups_are_denied(command: str) -> None:
+    result = _bash(command)
+    assert result is not None and result.rule_id == "linux_keyring_lookup"
+
+
+@pytest.mark.parametrize("command", [
+    "pip install keyring",
+    "git log --grep keyring",
+    "keyring --help",
+    "secret-tool store --label x service y",
+    "secret-tool search --all service x",
+])
+def test_linux_keyring_non_lookups_pass(command: str) -> None:
+    assert _bash(command) is None
