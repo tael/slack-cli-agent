@@ -102,14 +102,12 @@ case "$cmd" in
     # Every checker runs even when an earlier one fails, so one run lists all
     # violations. A missing tool still exits 69 at once.
     policy_status=0
-    for checker in check_kst check_atomic_write check_complexity check_module_length check_test_waits check_args_and_imports check_broad_except check_import_cycles check_blocked_literals; do
+    for checker in check_kst check_atomic_write check_complexity check_module_length check_test_waits check_args_and_imports check_broad_except check_import_cycles check_blocked_literals check_guard_tally_map; do
       # check_complexity shells out to ruff, so ruff is the tool whose absence it reports.
       probe=python
       [ "$checker" = check_complexity ] && probe=ruff
       checked "$probe" python "tools/$checker.py" || policy_status=$?
     done
-    # A guard module must be in the fire-tally map, so its fires can be counted.
-    checked python python tools/guard_fire_tally.py --check-map || policy_status=$?
     exit "$policy_status"
     ;;
   commit-msg)

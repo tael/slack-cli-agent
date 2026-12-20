@@ -35,6 +35,7 @@ TOOL_NAMES = (
     "check_complexity",
     "check_module_length",
     "check_blocked_literals",
+    "check_guard_tally_map",
 )
 POLICY_CHECKERS = (
     "check_kst",
@@ -46,6 +47,7 @@ POLICY_CHECKERS = (
     "check_broad_except",
     "check_import_cycles",
     "check_blocked_literals",
+    "check_guard_tally_map",
 )
 
 
