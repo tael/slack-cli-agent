@@ -8,6 +8,7 @@ from typing import Any
 from slack_sdk.errors import SlackClientError
 
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.slack import keychain_backend as kb
 from slack_cli_agent.slack import secure_input as si
 from slack_cli_agent.slack.gateway import SlackGateway
 
@@ -377,6 +378,7 @@ def test_delete_from_keychain_calls_security_without_touching_the_real_keychain(
         calls.append(cmd)
         return Done()
 
+    monkeypatch.setattr(kb, "require_backend", lambda: "security")
     monkeypatch.setattr(subprocess, "run", fake_run)
     si.delete_from_keychain("login", "bot", "a@b.c")
     assert calls == [[
