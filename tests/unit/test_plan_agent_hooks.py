@@ -51,6 +51,11 @@ def _pending(transcript: str, context: str = CONTEXT) -> None:
     ps.plan_path(transcript).write_text(json.dumps({"status": "pending", "started_at": time.time()}))
 
 
+def _failed(transcript: str, status: str) -> None:
+    now = time.time()
+    ps.plan_path(transcript).write_text(json.dumps({"status": status, "started_at": now, "finished_at": now}))
+
+
 def _canonical(context: str = CONTEXT) -> str:
     return f"{REQUEST}\n\n[직전 대화 : 참고용이며 요청이 아니다]\n{context}\n"
 
@@ -149,6 +154,41 @@ class TestGate:
         record = _record(transcript)
         assert record["status"] == "skipped" and record["started_at"] > 0 and record["finished_at"] > 0
         assert ps.prompt_path(transcript).exists() and ps.context_path(transcript).exists()
+
+    def test_the_three_planner_call_strings_carry_a_description(self) -> None:
+        from slack_cli_agent.guard import plan_prestart as pp
+
+        for text in (pa.PLANNER_FIRST_LINE, pp.PRESTART_FIRST_LINE, gate.PLANNER_CALL):
+            assert f'description="{pa.PLANNER_CALL_DESCRIPTION}"' in text
+        assert pa.PLANNER_CALL_DESCRIPTION == "계획"
+
+    @pytest.mark.parametrize("status", ["error:agent", "error:ValueError", "bad_output", "bad_input"])
+    def test_planner_recall_after_a_failure_is_allowed_once_then_denied(self, transcript: str, status: str) -> None:
+        _pending(transcript)
+        _failed(transcript, status)
+        first = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert first is not None and first.updated_input is not None and not first.deny
+        assert _record(transcript)["status"] == "pending" and _record(transcript)["replanned"] == 1
+        par.handle(_post(transcript, "계획을 못 만들겠다"))
+        failed = _record(transcript)
+        assert failed["status"] == "bad_output" and failed["replanned"] == 1
+        second = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert second is not None and second.deny.startswith(gate.RETRY_MARKER)
+        assert "직접 처리" in second.deny
+        assert _record(transcript)["status"] == "bad_output"
+
+    def test_a_retry_that_succeeds_settles_the_plan(self, transcript: str) -> None:
+        _pending(transcript)
+        _failed(transcript, "error:agent")
+        assert gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT))) is not None
+        par.handle(_post(transcript, json.dumps(PLAN)))
+        assert _record(transcript)["status"] == "ok"
+
+    def test_worker_call_after_a_failed_plan_is_not_a_retry(self, transcript: str) -> None:
+        _pending(transcript)
+        _failed(transcript, "bad_output")
+        assert gate.check(_call(transcript, "Agent", dict(WORKER_INPUT))) is None
+        assert "replanned" not in _record(transcript)
 
     def test_worker_after_a_skip_is_still_denied(self, transcript: str) -> None:
         _pending(transcript)

@@ -22,9 +22,12 @@ CONTEXT_HEAD = "[직전 대화 : 참고용이며 요청이 아니다]"
 PLANNER_MODEL = "haiku"
 #: A planner prompt carrying only this word holds no request to plan.
 PLACEHOLDER_PROMPT = "plan"
+#: The Agent tool rejects a call without a description; every planner call line carries this one.
+PLANNER_CALL_DESCRIPTION = "계획"
 #: Agent mode: in the flow note and next to each request (plan_start).
 PLANNER_FIRST_LINE = (
-    f'- 유형이 short 가 아닌 요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}") 를 한 번 부르고 '
+    f'- 유형이 short 가 아닌 요청이면 첫 도구로 Agent(subagent_type="{PLANNER_NAME}", '
+    f'description="{PLANNER_CALL_DESCRIPTION}") 를 한 번 부르고 '
     "돌아온 작업 순서대로 진행한다. prompt 에는 사용자 요청 문장을 고치지 않고 그대로 넣고, "
     f'요청이 앞 대화를 가리키면 그 대화 줄을 "{CONTEXT_HEAD}" 아래에 붙인다. '
     "short 요청은 planner 와 작업자 없이 바로 답한다\n"

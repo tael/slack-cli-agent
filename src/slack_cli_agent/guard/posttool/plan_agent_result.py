@@ -35,8 +35,9 @@ DONE_TEXT = "계획을 받았다. 작업 순서는 따로 안내된다."
 FAILED_TEXT = "계획을 받지 못했다. 요청을 그대로 보고 진행한다."
 FAILURE_STATUS = "error:agent"
 EVENT_FAILURE = "PostToolUseFailure"
-#: Plan-file keys the prestart hook leaves on the pending record; the planner call's record keeps them.
-NOTE_KEYS = ("prestart_status", "prestart_elapsed_sec")
+#: Plan-file keys the prestart hook and the gate's one planner retry leave on the pending record;
+#: the planner call's record keeps them.
+NOTE_KEYS = ("prestart_status", "prestart_elapsed_sec", "replanned")
 
 
 def _response_text(response: Any) -> str:

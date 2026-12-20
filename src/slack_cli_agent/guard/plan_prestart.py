@@ -53,6 +53,7 @@ LOSER_WAIT_SEC = 2.0
 
 PRESTART_FIRST_LINE = (
     f'- 유형이 short 가 아닌 요청이면 첫 도구로 Agent(subagent_type="{plan_agent.PLANNER_NAME}", '
+    f'description="{plan_agent.PLANNER_CALL_DESCRIPTION}", '
     f'prompt="{plan_agent.PLACEHOLDER_PROMPT}") 를 한 번 부르고 돌아온 작업 순서대로 진행한다. '
     f'prompt 에는 "{plan_agent.PLACEHOLDER_PROMPT}" 한 단어만 넣는다. 요청은 이미 전달돼 있어 다시 쓰지 않는다. '
     "short 요청은 planner 와 작업자 없이 바로 답한다"

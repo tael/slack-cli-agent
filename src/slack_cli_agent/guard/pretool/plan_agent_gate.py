@@ -22,11 +22,13 @@ from typing import Any
 
 try:
     from slack_cli_agent.guard import hookkit, lite, plan_agent, plan_prestart
+    from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, lite, plan_agent, plan_prestart
+    from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
@@ -37,17 +39,31 @@ NAME = "plan_agent_gate"
 MARKER = "[계획 선호출]"
 #: Responses with a denial in one request after which every call goes through.
 MAX_DENIED_RESPONSES = 2
-PLANNER_CALL = f'Agent(subagent_type="{plan_agent.PLANNER_NAME}", prompt="<사용자 요청 원문>")'
+PLANNER_CALL = (
+    f'Agent(subagent_type="{plan_agent.PLANNER_NAME}", description="{plan_agent.PLANNER_CALL_DESCRIPTION}", '
+    'prompt="<사용자 요청 원문>")'
+)
 REASON = (
     MARKER + " 작업자에게 맡기기 전에 이 요청의 계획을 먼저 받는다. 다음 응답에 아래 호출 하나만 낸다.\n"
     f"  {PLANNER_CALL}\n계획이 돌아온 뒤 그 작업 순서에 따라 진행한다."
 )
+#: Start of the reason for a planner re-call after the one allowed retry.
+RETRY_MARKER = "[계획 재호출 제한]"
+RETRY_REASON = (
+    RETRY_MARKER + " 계획을 두 번 받으려 했으나 받지 못했다. planner 를 다시 부르지 않는다. "
+    "요청을 그대로 직접 처리한다."
+)
+#: Plan-file key set on the pending record a planner retry restores; the result hook carries it forward.
+RETRY_KEY = "replanned"
+RETRY_NOTE = "계획 재호출 한 번을 허용한다"
 ESCAPE_NOTE = "계획 선호출 거부가 상한에 닿아 호출을 통과시킨다"
 
 
 #: Plan statuses the planner call can still settle.
 OPEN_STATUSES = ("pending", "skipped")
 SKIPPED = "skipped"
+#: Plan statuses that mean the planner call failed (plus every ``error:*``).
+FAILED_STATUSES = ("bad_output", "bad_input")
 
 
 def _plan(data: dict[str, Any], env: Any) -> dict[str, Any] | None:
@@ -57,6 +73,24 @@ def _plan(data: dict[str, Any], env: Any) -> dict[str, Any] | None:
     if not transcript:
         return None
     return plan_gate._read_plan(plan_gate.plan_path(transcript), time.time())
+
+
+def is_failed(status: Any) -> bool:
+    """True for a plan the planner call left unusable."""
+    return isinstance(status, str) and (status.startswith("error:") or status in FAILED_STATUSES)
+
+
+def _retry(call: hookkit.Call, plan: dict[str, Any]) -> hookkit.GuardResult | None:
+    """A planner re-call after a failed plan: the first goes back to pending, the next is denied."""
+    if plan.get(RETRY_KEY):
+        return hookkit.GuardResult(deny=RETRY_REASON, rule_id="plan_retry_cap", match=f"tool={call.tool_name}")
+    record = {
+        "status": "pending", "started_at": plan.get("started_at") or time.time(), RETRY_KEY: 1,
+        **{key: plan[key] for key in plan_agent_result.NOTE_KEYS if key in plan},
+    }
+    plan_agent._plan_start()._write_json(plan_gate.plan_path(call.data["transcript_path"]), record)
+    hookkit._log(call, NAME, "retry", RETRY_NOTE)
+    return None
 
 
 def _skip(transcript: str, plan: dict[str, Any]) -> None:
@@ -98,6 +132,11 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if plan is not None and lite.lite_open(call.env) and lite.is_lite(plan):
         return None
     status = plan.get("status") if plan is not None else None
+    if plan is not None and is_failed(status) and plan_agent.is_planner_call(call.tool_name, call.tool_input):
+        denied = _retry(call, plan)
+        if denied is not None:
+            return denied
+        plan, status = {**plan, "status": "pending"}, "pending"
     if plan is None or status not in OPEN_STATUSES:
         return None
     is_planner = plan_agent.is_planner_call(call.tool_name, call.tool_input)
