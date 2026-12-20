@@ -43,6 +43,7 @@ INHERITED_OK: dict[str, str] = {
     "ccusage_reports_consumption": _DATA,
     "dedups_resumed_instructions": _DATA,
     "default_home": _DATA,
+    "delegates_research": "data attribute: a class constant read from the registry classes, never from the wrapper",
     "enforces_tool_ban": _DATA,
     "home_config_probe": _DATA,
     "instruction_refresh_after": _DATA,

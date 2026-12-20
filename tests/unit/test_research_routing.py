@@ -93,3 +93,11 @@ def test_registry_research_types() -> None:
     from slack_cli_agent.engine.registry import default_registry, research_engine_types
 
     assert research_engine_types(default_registry()) == _TYPES
+
+
+def test_empty_model_keeps_original(which_ok: None) -> None:
+    profile = _profile(fallback="gemini")
+    assert profile.fallback_engine is not None
+    object.__setattr__(profile.fallback_engine, "model", "")
+    assert research_routing.gemini_research(profile, _TYPES) is None
+    assert _lookup_prompt(profile) == default_agents()["lookup"].prompt
