@@ -67,6 +67,7 @@ from .footprint import (
     PayloadFootprint,
     utf8_bytes,
 )
+from .guard_hooks import codex_hook_args
 from .shared_skills import ensure_agents_skills_link, link_shared_skills
 from .tool_selection import ToolAccess, ToolSelection
 
@@ -349,6 +350,8 @@ class CodexEngine(Engine):
         if request.resume:
             cmd.append("resume")
         cmd += ["--json", "--skip-git-repo-check"]
+        # PreToolUse guards: claude gets them through --settings, codex only here.
+        cmd += codex_hook_args()
         if self.spec.options.get("network") and sandbox == "workspace-write":
             # The key only lifts workspace-write; a read-only turn keeps it off
             # so the command shows the network closed, not just the sandbox.
