@@ -8,6 +8,7 @@ from itertools import count
 
 from slack_cli_agent.config.settings import RuntimeSettings
 
+from . import cards
 from .blocks import SPLIT_MARKER, BlockBuilder
 
 # Tables, code blocks, and quotes render broken if split mid-block, even by one line.
@@ -78,9 +79,13 @@ def extract_csv_blocks(text: str, *, start_index: int = 1) -> tuple[str, list[Cs
 def _block_kinds(text: str) -> list[str]:
     kinds = []
     in_fence = False
+    scanner = cards.CardScanner()
     for line in text.split("\n"):
         stripped = line.strip()
-        if in_fence:
+        depth_before = scanner.depth
+        if scanner.feed(line):
+            kinds.append("card_start" if depth_before == 0 else "card")
+        elif in_fence:
             kinds.append("other")
             if stripped.startswith("```"):
                 in_fence = False
@@ -108,7 +113,10 @@ def _block_deltas(text: str) -> list[int]:
         if kind == "blank":
             deltas.append(0)
             continue
-        deltas.append(1 if kind == "heading" or kind != prev else 0)
+        if kind == "card":
+            deltas.append(0)
+            continue
+        deltas.append(1 if kind in ("heading", "card_start") or kind != prev else 0)
         prev = kind
     return deltas
 
@@ -176,6 +184,7 @@ class ContentSplitter:
         chunks: list[str] = []
         buf: list[str] = []
         in_fence, mode = False, None
+        scanner = cards.CardScanner()
 
         def flush() -> None:
             if buf:
@@ -184,6 +193,16 @@ class ContentSplitter:
 
         for line in text.split("\n"):
             stripped = line.strip()
+
+            depth_before = scanner.depth
+            if scanner.feed(line):
+                if depth_before == 0:
+                    flush()
+                    mode = None
+                buf.append(line)
+                if scanner.depth == 0:
+                    flush()
+                continue
 
             if in_fence:
                 buf.append(line)
@@ -212,6 +231,11 @@ class ContentSplitter:
             buf.append(line)
         flush()
         return [c for c in chunks if c.strip() or c == ""]
+
+    def fit_piece(self, piece: str, limit: int) -> list[str]:
+        if cards.is_open(piece.lstrip().split("\n", 1)[0]):
+            return cards.split_card(piece, limit)
+        return self.fit_chunk(piece, limit)
 
     def fit_chunk(self, chunk: str, limit: int) -> list[str]:
         # Tables get their header + separator row repeated in each piece, or later
@@ -305,7 +329,7 @@ class ContentSplitter:
 
         room = int(limit * 0.92)  # leave headroom so adjoining text has room to attach
         for block in self.md_chunks(text):
-            if block.lstrip().startswith(("|", "```")):
+            if block.lstrip().startswith(("|", "```", ":::")):
                 segments = [block.replace(SPLIT_MARKER, "").rstrip()]
             else:
                 segments = block.split(SPLIT_MARKER)
@@ -315,7 +339,7 @@ class ContentSplitter:
                 seg = seg.strip("\n")
                 if not seg.strip():
                     continue
-                for piece in self.fit_chunk(seg, room):
+                for piece in self.fit_piece(seg, room):
                     if buf and len("\n".join([*buf, piece])) > limit:
                         flush()
                     buf.append(piece)

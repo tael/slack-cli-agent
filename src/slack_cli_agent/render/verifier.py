@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from slack_cli_agent.config.settings import RuntimeSettings
 
+from . import cards
 from .blocks import SPLIT_MARKER
 from .splitter import split_by_block_budget
 
@@ -76,6 +77,16 @@ def _header_less_rows(text: str) -> list[tuple[int, str]]:
     return found
 
 
+def _cards_balanced(text: str) -> bool:
+    """True when every card marker in the text is closed and none is stray."""
+    scanner = cards.CardScanner()
+    for line in text.split("\n"):
+        before = scanner.depth
+        if not scanner.feed(line) and before == 0 and not scanner.fenced and cards.CARD_CLOSE.match(line):
+            return False
+    return scanner.depth == 0
+
+
 def _excerpt(part: str, line_no: int) -> str:
     """The offending line with one line on each side. The neighbours are what
     show why it read that way -- a table row is only wrong given what follows."""
@@ -96,6 +107,7 @@ class SplitVerifier:
         # An answer that opens a fence and ends is the model's own output, not
         # damage the split caused, and safe_fallback cannot close it.
         source_fence_odd = len(_fence_lines(source)) % 2 == 1
+        source_cards_balanced = _cards_balanced(source)
         kept = sum(len(c) for c in chunks)
         missing = len(source.strip()) - kept
         # Stripping markers/newlines naturally shrinks the text a bit; a
@@ -125,6 +137,8 @@ class SplitVerifier:
                 break
             if SPLIT_MARKER in part:
                 problems.append(SplitProblem(f"{i}번 조각 마커 잔존"))
+            if source_cards_balanced and not _cards_balanced(part):
+                problems.append(SplitProblem(f"{i}번 조각 카드 구문 짝 안 맞음"))
         return problems
 
     def safe_fallback(self, text: str, limit: int | None = None) -> list[str]:

@@ -25,7 +25,7 @@ from slack_cli_agent.core.markers import (
 )
 from slack_cli_agent.core.secrets import count_outbound_secrets, redact_outbound
 from slack_cli_agent.observability.audit import IncidentKind
-from slack_cli_agent.render import table_blocks
+from slack_cli_agent.render import cards, table_blocks
 from slack_cli_agent.render.blocks import BlockBuilder
 from slack_cli_agent.render.bold import fix_bold_flanking
 from slack_cli_agent.render.file_links import strip_file_permalinks
@@ -197,6 +197,69 @@ class MessagePublisher:
             out += f"\n> 실패한 도구 : {_tool_counts(tools_failed)}"
         return out
 
+    def _markdown_blocks(
+        self, part: str
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+        """Blocks for plain markdown: markdown blocks, tables as table blocks.
+        Also returns the all-markdown form for a retry and whether any table
+        was converted."""
+        blocks: list[dict[str, Any]] = []
+        markdown_blocks: list[dict[str, Any]] = []
+        converted = False
+        # A paragraph after a list gets its own markdown block, or Slack
+        # glues it under the last bullet. Slack caps a message at 50
+        # blocks; past a safe count keep one.
+        pieces = self._blocks.split_after_lists(part)
+        if len(pieces) > 20:
+            pieces = [part]
+        for i, piece in enumerate(pieces):
+            # A split alone still renders flush under the bullet; the
+            # zero-width line gives one blank line.
+            if i:
+                piece = self._blocks.LIST_GAP + piece
+            markdown_blocks.append({"type": "markdown", "text": piece})
+            table = None
+            try:
+                table = table_blocks.to_blocks(piece)
+            except Exception:  # a conversion bug must not cost the answer
+                log.exception("표 블록 변환 실패, markdown 블록으로 보낸다")
+            if table:
+                blocks.extend(table)
+                converted = True
+            else:
+                blocks.append({"type": "markdown", "text": piece})
+        return blocks, markdown_blocks, converted
+
+    def _card_blocks(
+        self, part: str
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+        """Blocks for text with cards: a container per card, markdown around
+        them. A card that cannot be a container is sent as flattened markdown.
+        The all-markdown form is always returned for a retry."""
+        blocks: list[dict[str, Any]] = []
+        markdown_blocks: list[dict[str, Any]] = []
+        for seg in cards.segments(part):
+            text = "\n".join(seg.lines).strip("\n")
+            if not text.strip():
+                continue
+            built = None
+            if seg.kind == "card":
+                try:
+                    built = cards.container(seg)
+                except (ValueError, KeyError, IndexError, TypeError):  # a card bug must not cost the answer
+                    log.exception("카드 블록 변환 실패, markdown 블록으로 보낸다")
+                text = fix_bold_flanking(cards.flatten(text))
+            if built is not None:
+                blocks.append(built)
+                markdown_blocks.append({"type": "markdown", "text": text})
+                continue
+            plain, plain_md, _ = self._markdown_blocks(text)
+            blocks.extend(plain)
+            markdown_blocks.extend(plain_md)
+        if len(blocks) > 45:
+            return list(markdown_blocks), list(markdown_blocks), False
+        return blocks, markdown_blocks, True
+
     def _rich_payload(self, part: str, *, split_note: bool) -> RichPayload:
         """Renders one chunk into Slack arguments for a rich channel."""
         note = ""
@@ -206,29 +269,10 @@ class MessagePublisher:
         blocks: list[dict[str, Any]] = []
         markdown_blocks: list[dict[str, Any]] = []
         converted = False
-        if part.strip():
-            # A paragraph after a list gets its own markdown block, or Slack
-            # glues it under the last bullet. Slack caps a message at 50
-            # blocks; past a safe count keep one.
-            pieces = self._blocks.split_after_lists(part)
-            if len(pieces) > 20:
-                pieces = [part]
-            for i, piece in enumerate(pieces):
-                # A split alone still renders flush under the bullet; the
-                # zero-width line gives one blank line.
-                if i:
-                    piece = self._blocks.LIST_GAP + piece
-                markdown_blocks.append({"type": "markdown", "text": piece})
-                table = None
-                try:
-                    table = table_blocks.to_blocks(piece)
-                except Exception:  # a conversion bug must not cost the answer
-                    log.exception("표 블록 변환 실패, markdown 블록으로 보낸다")
-                if table:
-                    blocks.extend(table)
-                    converted = True
-                else:
-                    blocks.append({"type": "markdown", "text": piece})
+        if part.strip() and cards.has_card(part):
+            blocks, markdown_blocks, converted = self._card_blocks(part)
+        elif part.strip():
+            blocks, markdown_blocks, converted = self._markdown_blocks(part)
             if converted and len(blocks) > 45:
                 blocks, converted = list(markdown_blocks), False
         if note:
@@ -239,7 +283,7 @@ class MessagePublisher:
             blocks.append(ctx)
             markdown_blocks.append(ctx)
         return RichPayload(
-            body=part, note=note, text=self._blocks.preview(part or note), blocks=blocks,
+            body=part, note=note, text=self._blocks.preview(cards.flatten(part) or note), blocks=blocks,
             markdown_blocks=markdown_blocks if converted else None,
         )
 
@@ -442,7 +486,7 @@ class MessagePublisher:
             # verification is done.
             chunks = [self._verifier.separate_tables(c) for c in chunks]
         else:
-            chunks = self._splitter.chunk(self._markdown.to_mrkdwn(text))
+            chunks = self._splitter.chunk(self._markdown.to_mrkdwn(cards.flatten(text)))
 
         # An empty body makes split_for_blocks() return nothing, and the send
         # loop below then does nothing at all — indistinguishable from a
@@ -622,7 +666,7 @@ class MessagePublisher:
             body = self._verifier.separate_tables(text)
             chunks = self._splitter.split_for_blocks(body)
         else:
-            chunks = self._splitter.chunk(self._markdown.to_mrkdwn(text))
+            chunks = self._splitter.chunk(self._markdown.to_mrkdwn(cards.flatten(text)))
         if not any(chunk.strip() for chunk in chunks):
             raise SlackError("교정본이 비어 있어 갱신하지 않았다")
         if len(chunks) > 1:
