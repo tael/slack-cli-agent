@@ -237,6 +237,11 @@ class StreamJsonRun:
             with contextlib.suppress(OSError, ValueError):
                 stdin.close()
 
+    def wait_output_end(self) -> None:
+        """Blocks until the process has exited and its stdout was read to the end."""
+        self._exited.wait()
+        _join_readers(self._readers, self._process)
+
     def result(self) -> StreamedProcess:
         while not (self._exited.is_set() or self._result_ready.is_set()):
             self._exited.wait(0.02)

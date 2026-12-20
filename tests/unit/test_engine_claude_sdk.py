@@ -1,0 +1,259 @@
+"""The SDK-driven claude turn: option selection, argv and env, and the process lifecycle."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from slack_cli_agent.auth.principal import TrustLevel
+from slack_cli_agent.config.profile import Profile
+from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.engine.base import EngineRequest
+from slack_cli_agent.engine.claude import ClaudeEngine
+from slack_cli_agent.engine.claude_sdk import SdkTransport, sdk_argv, sdk_env
+from slack_cli_agent.engine.stream_json import StreamJsonRun, StreamJsonTransport
+from slack_cli_agent.engine.tool_selection import ToolSelection
+from slack_cli_agent.engine.turn_cancel import TurnCancel, holding_cancel
+
+FORMAT = ["--output-format", "stream-json", "--verbose"]
+
+SCRIPT_OK = """
+import json, os, sys
+def emit(event):
+    print(json.dumps(event), flush=True)
+emit({"type": "system", "subtype": "init", "session_id": "s", "apiKeySource": "none"})
+emit({"type": "assistant", "message": {"role": "assistant", "model": "m",
+                                       "content": [{"type": "text", "text": "draft"}]}})
+emit({"type": "result", "subtype": "success", "is_error": False, "session_id": "s", "num_turns": 1,
+      "duration_ms": 5, "duration_api_ms": 4, "usage": {"input_tokens": 1},
+      "result": "entry=" + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") + " home=" + os.environ.get("HOME", "-")})
+"""
+
+SCRIPT_UNTYPED_EVENT = """
+import json
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
+print(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": []}}), flush=True)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "s",
+                  "result": "still answered", "usage": {"input_tokens": 1}}), flush=True)
+"""
+
+SCRIPT_429 = """
+import json
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "session_id": "s",
+                  "result": "API Error: 429 rate limit", "usage": {"input_tokens": 0}}), flush=True)
+"""
+
+SCRIPT_NO_RESULT = """
+import json
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
+"""
+
+SCRIPT_HANGS = """
+import json, time
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
+time.sleep(60)
+"""
+
+
+def _cmd(script: str) -> list[str]:
+    return [sys.executable, "-c", script, *FORMAT]
+
+
+def _engine(tmp_path: Path, options: dict[str, object]) -> ClaudeEngine:
+    profile = Profile.from_dict({
+        "name": "sdktest",
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5", "options": options},
+        "state_dir": str(tmp_path / "state"),
+    })
+    return ClaudeEngine(profile, RuntimeSettings())
+
+
+def _request(workdir: Path, *, interactive_session: bool = False) -> EngineRequest:
+    return EngineRequest(
+        prompt="hello", system_prompt="system", session_id="11111111-1111-1111-1111-111111111111",
+        resume=False, model="claude-opus-5", effort="medium", workdir=workdir,
+        tools=ToolSelection.allow(["Read"]), trust_level=TrustLevel.GENERAL, request_id="req-1",
+        interactive_session=interactive_session,
+    )
+
+
+def _run(engine: ClaudeEngine, script: str, tmp_path: Path, timeout: float = 30.0, **kw):
+    transport = SdkTransport(engine.result_is_final)
+    done = transport.run(_cmd(script), str(tmp_path), timeout, kw.pop("env", {"PATH": "/usr/bin:/bin"}), **kw)
+    return engine.parse(done.stdout, done.stderr, done.returncode), done
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> ClaudeEngine:
+    return _engine(tmp_path, {"sdk": True})
+
+
+def test_a_turn_through_the_sdk_parses_like_a_plain_stream(
+    engine: ClaudeEngine, tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    response, done = _run(engine, SCRIPT_OK, tmp_path)
+
+    assert response.ok
+    assert "entry=sdk-py" in response.body
+    assert "claude-agent-sdk" not in caplog.text
+    assert "claude-agent-sdk" not in caplog.text
+    assert "home=-" in response.body
+    assert [json.loads(line)["type"] for line in done.stdout.splitlines()] == ["system", "assistant", "result"]
+
+
+def test_a_429_result_is_parsed_as_the_error_it_is(engine: ClaudeEngine, tmp_path: Path) -> None:
+    response, _ = _run(engine, SCRIPT_429, tmp_path)
+
+    assert not response.ok
+    assert "429" in "".join(str(v) for v in response.raw.values())
+
+
+def test_an_event_the_sdk_cannot_type_does_not_lose_the_answer(engine: ClaudeEngine, tmp_path: Path) -> None:
+    response, _ = _run(engine, SCRIPT_UNTYPED_EVENT, tmp_path)
+
+    assert response.ok
+    assert response.body == "still answered"
+
+
+def test_a_process_that_ends_without_a_result_returns(engine: ClaudeEngine, tmp_path: Path) -> None:
+    _, done = _run(engine, SCRIPT_NO_RESULT, tmp_path)
+
+    assert done.returncode == 0
+    assert "init" in done.stdout
+
+
+def test_progress_lines_still_reach_the_engine_callback(engine: ClaudeEngine, tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    _run(engine, SCRIPT_OK, tmp_path, on_stdout_line=seen.append)
+
+    assert len(seen) == 3
+
+
+def test_the_sdk_argv_is_the_engine_argv() -> None:
+    cmd = ["claude", "-p", *FORMAT, "--", "prompt"]
+
+    assert sdk_argv(cmd) == cmd
+    assert sdk_argv(cmd) is not cmd
+    with pytest.raises(ValueError, match="stream-json"):
+        sdk_argv(["claude", "-p", "--output-format", "json", "--", "prompt"])
+
+
+def test_the_env_is_exactly_the_engine_env_plus_the_marker() -> None:
+    assert sdk_env({"PATH": "/x", "HOME": "/h"}) == {"PATH": "/x", "HOME": "/h", "CLAUDE_CODE_ENTRYPOINT": "sdk-py"}
+    assert sdk_env(None) == {"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}
+
+
+def test_the_spawned_process_gets_that_env_and_no_inherited_one(
+    engine: ClaudeEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    class SpyRun(StreamJsonRun):
+        def __init__(self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None, *rest: Any) -> None:
+            seen["env"] = dict(env or {})
+            seen["argv"] = cmd
+            super().__init__(cmd, cwd, timeout, env, *rest)
+
+    monkeypatch.setattr("slack_cli_agent.engine.claude_sdk_bridge.StreamJsonRun", SpyRun)
+    monkeypatch.setenv("SDK_LEAK_PROBE", "leaked")
+    cmd = _cmd(SCRIPT_OK)
+
+    SdkTransport(engine.result_is_final).run(cmd, str(tmp_path), 30.0, {"PATH": "/usr/bin:/bin", "A": "1"})
+
+    assert seen["env"] == {"PATH": "/usr/bin:/bin", "A": "1", "CLAUDE_CODE_ENTRYPOINT": "sdk-py"}
+    assert seen["argv"] == cmd
+
+
+def test_a_turn_past_its_deadline_raises_timeout_expired(engine: ClaudeEngine, tmp_path: Path) -> None:
+    with pytest.raises(Exception, match="timed out") as raised:
+        _run(engine, SCRIPT_HANGS, tmp_path, timeout=1.0)
+
+    assert type(raised.value).__name__ == "TimeoutExpired"
+
+
+def _kill_on_init(cancel: TurnCancel) -> Callable[[str], None]:
+    def on_line(line: str) -> None:
+        if '"init"' in line:
+            threading.Thread(target=cancel.cancel).start()
+
+    return on_line
+
+
+def test_a_stop_during_the_turn_ends_the_process(engine: ClaudeEngine, tmp_path: Path) -> None:
+    cancel = TurnCancel()
+    with holding_cancel(cancel):
+        _, done = _run(engine, SCRIPT_HANGS, tmp_path, on_stdout_line=_kill_on_init(cancel))
+
+    assert done.returncode != 0
+
+
+def test_a_stop_that_landed_before_the_spawn_kills_it_at_once(engine: ClaudeEngine, tmp_path: Path) -> None:
+    cancel = TurnCancel()
+    cancel.cancel()
+    with holding_cancel(cancel):
+        _, done = _run(engine, SCRIPT_HANGS, tmp_path)
+
+    assert done.returncode != 0
+
+
+def test_a_missing_sdk_runs_the_turn_as_plain_stream_json(
+    engine: ClaudeEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(name: str) -> object:
+        raise ImportError(name)
+
+    monkeypatch.setattr("slack_cli_agent.engine.claude_sdk.importlib.import_module", refuse)
+
+    with caplog.at_level("WARNING"):
+        response, _ = _run(engine, SCRIPT_OK, tmp_path)
+
+    assert response.ok
+    assert "claude-agent-sdk" in caplog.text
+
+
+def _argv(engine: ClaudeEngine, tmp_path: Path) -> list[str]:
+    return engine.build_command(_request(tmp_path))
+
+
+def test_the_transport_priority_is_interactive_then_sdk_then_stream_json(tmp_path: Path) -> None:
+    both = _engine(tmp_path, {"sdk": True, "stream_json": True})
+    stream_only = _engine(tmp_path, {"stream_json": True})
+    interactive = _engine(tmp_path, {"sdk": True, "stream_json": True, "dm_session": "interactive"})
+
+    assert isinstance(both.transport_for(_request(tmp_path)), SdkTransport)
+    assert isinstance(stream_only.transport_for(_request(tmp_path)), StreamJsonTransport)
+    assert interactive.transport_for(_request(tmp_path, interactive_session=True)) is not None
+    assert not isinstance(interactive.transport_for(_request(tmp_path, interactive_session=True)), SdkTransport)
+
+
+def test_the_sdk_turn_never_prewarms(tmp_path: Path) -> None:
+    engine = _engine(tmp_path, {"sdk": True, "stream_json": True, "prewarm": True})
+
+    assert engine.can_warm(_request(tmp_path)) is False
+    assert engine.warm_block_reason(_request(tmp_path)) == "sdk_on"
+
+
+def test_the_sdk_option_asks_for_the_same_argv_as_stream_json(tmp_path: Path) -> None:
+    sdk = _argv(_engine(tmp_path, {"sdk": True}), tmp_path)
+
+    assert sdk == _argv(_engine(tmp_path, {"stream_json": True}), tmp_path)
+
+
+@pytest.mark.parametrize("options", [{}, {"sdk": False}, {"sdk": "true"}, {"sdk": 1}])
+def test_with_the_option_off_nothing_changes(tmp_path: Path, options: dict[str, object]) -> None:
+    engine = _engine(tmp_path, options)
+    argv = _argv(engine, tmp_path)
+
+    assert argv == _argv(_engine(tmp_path, {}), tmp_path)
+    at = argv.index("--output-format")
+    assert argv[at : at + 2] == ["--output-format", "json"]
+    assert engine.transport_for(_request(tmp_path)) is None
+    assert engine.warm_block_reason(_request(tmp_path)) == "stream_json_off"
