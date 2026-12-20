@@ -83,15 +83,22 @@ def _python_module_of(spec: McpServerSpec) -> str:
 
 
 def _module_found(command: str, module: str) -> bool | None:
-    """Whether `module` exists for the interpreter at `command`; None when that cannot be told."""
-    real = os.path.realpath(shutil.which(command) or command)
-    if real == os.path.realpath(sys.executable):
+    """Whether `module` exists for the interpreter at `command`; None when that cannot be told.
+
+    A venv's bin/python is a symlink to the base interpreter, so the layout is
+    read from the unresolved path and only the venv root is compared to ours.
+    """
+    launcher = Path(os.path.abspath(shutil.which(command) or command))
+    root = launcher.parent.parent
+    if (root / "pyvenv.cfg").is_file():
+        if os.path.realpath(root) == os.path.realpath(sys.prefix):
+            return _found_by_spec(module)
+    elif os.path.realpath(launcher) == os.path.realpath(sys.executable):
         return _found_by_spec(module)
-    venv = Path(real).parent.parent
-    roots = sorted(venv.glob("lib/python*/site-packages")) + sorted(venv.glob("Lib/site-packages"))
+    roots = sorted(root.glob("lib/python*/site-packages")) + sorted(root.glob("Lib/site-packages"))
     if not roots:
         return None
-    return any(_found_under(root, module.split(".")) for root in roots)
+    return any(_found_under(path, module.split(".")) for path in roots)
 
 
 def _found_by_spec(module: str) -> bool:

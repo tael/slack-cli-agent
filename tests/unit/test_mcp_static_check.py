@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import stat
 import sys
+import venv
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,16 @@ def fake_venv(tmp_path: Path, packages: tuple[str, ...]) -> Path:
     python.parent.mkdir(parents=True)
     make_executable(python)
     return python
+
+
+def real_venv(tmp_path: Path, packages: tuple[str, ...]) -> Path:
+    """A venv made by the venv module, whose bin/python is a symlink to the base interpreter."""
+    root = tmp_path / "realvenv"
+    venv.create(root, with_pip=False, symlinks=True)
+    site = next(root.glob("lib/python*/site-packages"))
+    for package in packages:
+        (site / package).mkdir(parents=True)
+    return root / "bin" / "python"
 
 
 def run_static(profile: Profile) -> CheckResult:
@@ -88,6 +99,25 @@ def test_reports_a_module_missing_from_the_venv(tmp_path: Path) -> None:
     assert result.ok is False
     assert "lost : 모듈 absent_mod" in result.detail
     assert "found" not in result.detail
+
+
+def test_finds_a_module_in_a_symlinked_venv(tmp_path: Path) -> None:
+    python = real_venv(tmp_path, ("present_mod",))
+    assert python.is_symlink()
+    profile = make_profile(
+        tmp_path, {"ok": {"command": str(python), "args": ["-m", "present_mod"]}}
+    )
+    assert run_static(profile).ok is True
+
+
+def test_reports_a_module_missing_from_a_symlinked_venv(tmp_path: Path) -> None:
+    python = real_venv(tmp_path, ("present_mod",))
+    profile = make_profile(
+        tmp_path, {"lost": {"command": str(python), "args": ["-m", "absent_mod"]}}
+    )
+    result = run_static(profile)
+    assert result.ok is False
+    assert "absent_mod" in result.detail
 
 
 def test_reports_a_module_missing_from_the_running_interpreter(tmp_path: Path) -> None:
