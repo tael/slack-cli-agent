@@ -10,6 +10,7 @@
 #   identifiers  non-ASCII identifiers
 #   policy       KST and atomic-write single source, complexity, module length, test wait,
 #                argument count and function-level import ratchets, import cycles,
+#                the guard fire-tally map,
 #                and the generic private-string scan of the tracked tree
 #   literals     staged lines against the private-string list outside the repo
 #   commit-msg   commit message file given as the argument, no attribution lines
@@ -107,6 +108,8 @@ case "$cmd" in
       [ "$checker" = check_complexity ] && probe=ruff
       checked "$probe" python "tools/$checker.py" || policy_status=$?
     done
+    # A guard module must be in the fire-tally map, so its fires can be counted.
+    checked python python tools/guard_fire_tally.py --check-map || policy_status=$?
     exit "$policy_status"
     ;;
   commit-msg)
