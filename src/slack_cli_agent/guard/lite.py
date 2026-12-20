@@ -30,7 +30,13 @@ COUNT_KINDS = ("tool", "worker", "write")
 
 #: Any of these in the request demotes a lite verdict to branch, whatever the model said.
 FORBIDDEN_WORDS = ("원인", "RCA", "설계", "구현", "PR", "배포", "결제", "삭제", "발송")
-_FORBIDDEN = re.compile("|".join(re.escape(w) for w in FORBIDDEN_WORDS), re.IGNORECASE)
+#: Latin words match on a word boundary so "prestart" and "pre-push" do not hit "PR".
+_FORBIDDEN = re.compile(
+    "|".join(
+        rf"(?<![A-Za-z0-9_]){re.escape(w)}(?![A-Za-z0-9_])" if w.isascii() else re.escape(w) for w in FORBIDDEN_WORDS
+    ),
+    re.IGNORECASE,
+)
 #: A numbered ask: "1." "2)" "(3)" at a line start or after a space.
 _NUMBERED = re.compile(r"(?:^|\s)\(?(\d{1,2})[.)]\s", re.MULTILINE)
 
@@ -89,6 +95,17 @@ def promote_state(transcript_path: str, reason: str) -> dict[str, Any] | None:
 
 def _write_json(path: Path, value: Mapping[str, Any]) -> None:
     write_text_atomic(path, json.dumps(value, ensure_ascii=False))
+
+
+#: The head line of a conversation message, "[time speaker -> called]" (slack/transcript.transcript_head).
+_MESSAGE_HEAD = re.compile(r"^\[[^\]\n]* -> [^\]\n]*\]\s*$", re.MULTILINE)
+
+
+def current_request(prompt: str) -> str:
+    """The text after the last message head, i.e. the current utterance without
+    the channel history before it. The whole prompt when there is no head."""
+    heads = list(_MESSAGE_HEAD.finditer(prompt))
+    return prompt[heads[-1].end() :].strip() if heads else prompt
 
 
 def forbidden_reason(request: str) -> str:

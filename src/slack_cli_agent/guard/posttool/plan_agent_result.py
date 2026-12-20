@@ -98,7 +98,7 @@ def build_record(
             plan, record, transcript=transcript, request=request, context=context,
             candidates=ps.workflow_candidates(), mode=ps.refine_mode(), intake=ps.intake_enabled(),
         )
-        lite.settle_type(record, record, request)
+        lite.settle_type(record, record, lite.current_request(request))
     return record
 
 

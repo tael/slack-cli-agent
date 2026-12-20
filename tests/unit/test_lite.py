@@ -89,6 +89,49 @@ def test_forbidden_demotes_even_when_open(request_text, monkeypatch):
     assert plan["type"] == "branch" and record["lite_demoted"]
 
 
+@pytest.mark.parametrize(
+    "request_text", ["prestart 훅 확인해줘", "pre-push 훅 확인해줘", "https://x.example/a 확인해줘"]
+)
+def test_latin_substring_does_not_demote(request_text, monkeypatch):
+    monkeypatch.setenv(lite.LITE_OPEN_ENV, "1")
+    plan = _plan()
+    record: dict[str, Any] = {}
+    lite.settle_type(plan, record, request_text)
+    assert plan["type"] == "lite" and record == {}
+
+
+HISTORY_PROMPT = (
+    "[04:23 Pickle ts=1.2 답글 22] prestart 훅 원인 설계 배포 PR 삭제\n"
+    "[18:28 태일 -> 이카리 신지]\n이전 말 구현해줘\n\n"
+    "[18:28:49 태일 <@U1> -> 이카리 신지]\n{ask}"
+)
+
+
+def test_current_request_drops_history():
+    prompt = HISTORY_PROMPT.format(ask="채널 설정 보여줘")
+    assert lite.current_request(prompt) == "채널 설정 보여줘"
+    assert lite.current_request("head 없는 문장") == "head 없는 문장"
+
+
+def test_history_words_do_not_demote_but_current_ones_do(monkeypatch):
+    monkeypatch.setenv(lite.LITE_OPEN_ENV, "1")
+    for ask, expected in (("채널 설정 보여줘", "lite"), ("PR 올려줘", "branch")):
+        plan = _plan()
+        lite.settle_type(plan, {}, lite.current_request(HISTORY_PROMPT.format(ask=ask)))
+        assert plan["type"] == expected
+
+
+def test_hook_judges_only_the_current_utterance(tmp_path, monkeypatch):
+    from planner_reply import settle
+
+    monkeypatch.setenv(lite.LITE_OPEN_ENV, "1")
+    reply = _plan() | {"intent": "조회", "inputs": "x", "ask": "x", "output": "x", "ack": "x", "work": "x"}
+    kept = settle(monkeypatch, str(tmp_path / "a.jsonl"), reply, HISTORY_PROMPT.format(ask="채널 설정 보여줘"))
+    demoted = settle(monkeypatch, str(tmp_path / "b.jsonl"), reply, HISTORY_PROMPT.format(ask="PR 올려줘"))
+    assert kept["type"] == "lite" and "lite_demoted" not in kept
+    assert demoted["type"] == "branch" and demoted["lite_demoted"]
+
+
 def test_shadow_mode_records_and_opens(monkeypatch):
     plan = _plan()
     record: dict[str, Any] = {}
