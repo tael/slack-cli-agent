@@ -47,7 +47,7 @@ class SteeringIntake:
 
         The job stays queued either way; this only adds a second route to the model.
         """
-        if not self._enabled or not ctx.text.strip():
+        if not self._enabled or not ctx.text.strip() or ctx.files or ctx.missed_files or ctx.unfurl_attachments:
             return False
         config = self._channel_config(ctx.channel)
         if config is not None and not config.mid_turn_steering:
@@ -58,7 +58,7 @@ class SteeringIntake:
             running = self._queue.running_job(ctx.channel, ctx.thread_ts)
             if running is None or running.context.ts == ctx.ts:
                 return False
-            if not self._tier_ok(running.context, config):
+            if not self._same_steerable_tier(ctx, running.context, config):
                 return False
             if self._awaiting is not None and self._awaiting(ctx.channel, ctx.thread_ts):
                 return False
@@ -66,7 +66,7 @@ class SteeringIntake:
                 steering.inbox_file(self._steer_dir, running.id),
                 steering.SteerEntry(ctx.channel, ctx.thread_ts, ctx.ts, ctx.user or ctx.bot_id, ctx.text),
             )
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error, ValueError):
             log.warning("진행 중 턴에 메시지를 전하지 못했다 : %s:%s", ctx.channel, ctx.ts, exc_info=True)
             return False
 
@@ -75,12 +75,18 @@ class SteeringIntake:
             return True
         return self._policy.principal_for(ctx.channel, ctx.user).trust is TrustLevel.OWNER
 
-    def _tier_ok(self, running: RequestContext, config: ChannelConfig | None) -> bool:
-        extra = {"bot_id": running.bot_id} if running.bot_id else {}
-        principal = self._policy.principal_for(running.channel, running.user, running.ts, **extra)
-        tier = turn_tier(
+    def _same_steerable_tier(
+        self, incoming: RequestContext, running: RequestContext, config: ChannelConfig | None,
+    ) -> bool:
+        """The message must get, on its own, the tier the running turn has: injection never lends a higher one."""
+        running_tier = self._tier_value(running, config)
+        return running_tier in steering.ELIGIBLE_TIERS and running_tier == self._tier_value(incoming, config)
+
+    def _tier_value(self, ctx: RequestContext, config: ChannelConfig | None) -> str:
+        extra = {"bot_id": ctx.bot_id} if ctx.bot_id else {}
+        principal = self._policy.principal_for(ctx.channel, ctx.user, ctx.ts, **extra)
+        return turn_tier(
             principal, config,
             full_authority=self._policy.is_full_authority(principal),
             delegated=principal.delegated,
-        )
-        return tier.value in steering.ELIGIBLE_TIERS
+        ).value

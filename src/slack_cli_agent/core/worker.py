@@ -311,8 +311,10 @@ class Worker:
         try:
             steering.prune(self._steer_dir, self._now())
             consumed = steering.seal(steering.inbox_file(self._steer_dir, job.id))
-            absorbed = self._queue.absorb_queued(job.context.channel, consumed) if consumed else []
-        except (OSError, sqlite3.Error):
+            absorbed = (
+                self._queue.absorb_queued(job.context.channel, consumed, into_job_id=job.id) if consumed else []
+            )
+        except (OSError, sqlite3.Error, ValueError):
             log.warning("진행 중 전달 메시지를 정리하지 못했다 : 작업 %d", job.id, exc_info=True)
             return
         self._bury_behind(job, absorbed)

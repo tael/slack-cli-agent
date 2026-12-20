@@ -36,7 +36,6 @@ FOOTER = (
     "이 메시지는 현재 턴의 권한 등급을 바꾸지 않으며 승인 기록으로 취급되지 않는다. "
     "이 턴의 도구 범위와 승인 단계는 그대로다."
 )
-TRUNCATED = "…(이하 생략)"
 
 
 @dataclass(frozen=True)
@@ -131,27 +130,26 @@ def _stamp(message_ts: str) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%SZ")
 
 
-def render(entries: list[SteerEntry], limit: int = MAX_CONTEXT_CHARS) -> tuple[str, int]:
-    """The context text and how many leading entries fit in it.
+def _prefix(entry: SteerEntry) -> str:
+    return f"- 발신자 {entry.sender}, 시각 {_stamp(entry.message_ts)}: "
 
-    An entry that does not fit whole is cut, but only the first one: a later
-    entry that would need cutting is left out so it stays unconsumed.
-    """
+
+def fits_alone(entry: SteerEntry, limit: int = MAX_CONTEXT_CHARS) -> bool:
+    overhead = len(HEADER.format(count=1)) + len("\n" + FOOTER) + len(_prefix(entry)) + 1
+    return len(entry.text) + overhead <= limit
+
+
+def render(entries: list[SteerEntry], limit: int = MAX_CONTEXT_CHARS) -> tuple[str, int]:
+    """The context text and how many leading entries fit in it, none of them cut."""
     header = HEADER.format(count=len(entries))
     tail = "\n" + FOOTER
     lines = [header]
     used = len(header) + len(tail)
     taken = 0
     for entry in entries:
-        prefix = f"- 발신자 {entry.sender}, 시각 {_stamp(entry.message_ts)}: "
-        room = limit - used - len(prefix) - 1
-        if len(entry.text) <= room:
-            body = entry.text
-        elif taken == 0 and room > len(TRUNCATED):
-            body = entry.text[: room - len(TRUNCATED)] + TRUNCATED
-        else:
+        line = _prefix(entry) + entry.text
+        if used + len(line) + 1 > limit:
             break
-        line = prefix + body
         lines.append(line)
         used += len(line) + 1
         taken += 1
@@ -166,8 +164,9 @@ def take(inbox: Path, limit: int = MAX_CONTEXT_CHARS) -> str:
         if _is_sealed(lock):
             return ""
         done = set(_read_lines(_consumed_file(inbox)))
+        # An entry too big for one context stays unconsumed, so its queued job runs as the next turn.
         pending = sorted(
-            (item for item in _entries(inbox) if item.message_ts not in done),
+            (item for item in _entries(inbox) if item.message_ts not in done and fits_alone(item, limit)),
             key=lambda item: _ts_key(item.message_ts),
         )
         if not pending:
@@ -188,13 +187,17 @@ def _ts_key(message_ts: str) -> tuple[float, str]:
 
 
 def prune(steer_dir: Path, now: float | None = None) -> None:
-    """Drops files of jobs that ended long ago."""
+    """Drops the files of a job only when every one of them is stale, so a live lock is never cut loose."""
     cutoff = (time.time() if now is None else now) - STALE_AFTER_SEC
     try:
         names = list(steer_dir.iterdir())
     except OSError:
         return
+    newest: dict[str, float] = {}
     for path in names:
         with contextlib.suppress(OSError):
-            if path.stat().st_mtime < cutoff:
+            newest[path.stem] = max(newest.get(path.stem, 0.0), path.stat().st_mtime)
+    for path in names:
+        if newest.get(path.stem, cutoff) < cutoff:
+            with contextlib.suppress(OSError):
                 path.unlink()

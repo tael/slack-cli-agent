@@ -427,7 +427,7 @@ class IngressService:
             with self._budget():
                 if self._steering.offer(ctx):
                     log.info("진행 중인 턴에 메시지를 전했다 : %s:%s", ctx.channel, ctx.ts)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, ValueError) as exc:
             log.warning("진행 중 턴 전달을 건너뛴다 : %s:%s : %s", ctx.channel, ctx.ts, exc)
 
     def _start_fast_ack(self, ctx: RequestContext) -> None:

@@ -15,8 +15,9 @@ from test_worker import FakeHandler, make_worker
 from slack_cli_agent.auth.policy import AccessPolicy
 from slack_cli_agent.config.channel import trusted_delegate_checker
 from slack_cli_agent.config.profile import Profile
-from slack_cli_agent.core.context import RequestContext
+from slack_cli_agent.core.context import RequestContext, queue_absorbed_targets
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
+from slack_cli_agent.core.ports import HandleOutcome
 from slack_cli_agent.core.steering import SteeringIntake, SteeringPorts
 from slack_cli_agent.guard import steering
 from slack_cli_agent.guard.posttool import steering as steering_hook
@@ -92,14 +93,38 @@ class TestIntakeDecision:
         assert env.entries() == ["101.0"]
 
     def test_trusted_delegate_bot_is_recorded(self, database, tmp_path: Path) -> None:
-        env = Env(database, tmp_path)
+        env = Env(database, tmp_path, running_user="", running_bot=BOT)
 
         assert env.intake.offer(msg("101.0", user="", bot_id=BOT)) is True
 
-    def test_delegated_running_turn_may_be_steered(self, database, tmp_path: Path) -> None:
+    def test_delegated_running_turn_is_steered_by_its_own_tier_only(self, database, tmp_path: Path) -> None:
         env = Env(database, tmp_path, running_user="", running_bot=BOT)
 
-        assert env.intake.offer(msg("101.0")) is True
+        assert env.intake.offer(msg("101.0", user="", bot_id=BOT)) is True
+        assert env.intake.offer(msg("102.0")) is False
+
+        assert env.entries() == ["101.0"]
+
+    def test_delegate_message_does_not_steer_an_owner_turn(self, database, tmp_path: Path) -> None:
+        env = Env(database, tmp_path)
+
+        assert env.intake.offer(msg("101.0", user="", bot_id=BOT)) is False
+
+        assert env.entries() == []
+
+    def test_message_with_attachments_runs_as_its_own_turn(self, database, tmp_path: Path) -> None:
+        env = Env(database, tmp_path)
+
+        assert env.intake.offer(replace(msg("101.0"), files=({"id": "F1"},))) is False
+        assert env.intake.offer(replace(msg("103.0"), unfurl_attachments=({"id": "A1"},))) is False
+        assert env.intake.offer(replace(msg("102.0"), missed_files=1)) is False
+
+        assert env.entries() == []
+
+    def test_lone_surrogate_is_not_offered_instead_of_raising(self, database, tmp_path: Path) -> None:
+        env = Env(database, tmp_path)
+
+        assert env.intake.offer(msg("101.0", text="\ud800 깨진 글자")) is False
 
     def test_untrusted_sender_is_not_recorded(self, database, tmp_path: Path) -> None:
         env = Env(database, tmp_path)
@@ -201,14 +226,37 @@ class TestInbox:
         assert "가" * 6000 in first
         assert "나" * 6000 in second
 
-    def test_one_oversized_entry_is_cut_to_the_cap(self, tmp_path: Path) -> None:
+    def test_one_oversized_entry_is_left_unconsumed_and_does_not_block_others(self, tmp_path: Path) -> None:
         inbox = steering.inbox_file(tmp_path, 1)
         steering.append(inbox, entry("101.0", "가" * 50_000))
+        steering.append(inbox, entry("102.0", "작은 지시"))
 
         text = steering.take(inbox)
 
         assert len(text) <= steering.MAX_CONTEXT_CHARS
-        assert steering.TRUNCATED in text
+        assert "작은 지시" in text
+        assert "가" * 100 not in text
+        assert steering.consumed(inbox) == ["102.0"]
+
+    def test_prune_drops_a_job_only_when_all_its_files_are_stale(self, tmp_path: Path) -> None:
+        import os
+
+        old = 1_000_000.0
+        now = old + steering.STALE_AFTER_SEC + 10
+        stale = steering.inbox_file(tmp_path, 1)
+        steering.append(stale, entry("101.0"))
+        steering.seal(stale)
+        for path in tmp_path.glob("1.*"):
+            os.utime(path, (old, old))
+        live = steering.inbox_file(tmp_path, 2)
+        steering.append(live, entry("102.0"))
+        steering.seal(live)
+        os.utime(live, (old, old))
+        os.utime(live.with_suffix(".lock"), (now, now))
+
+        steering.prune(tmp_path, now)
+
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["2.jsonl", "2.lock"]
 
 
 class TestHook:
@@ -363,7 +411,86 @@ class TestTurnBoundary:
         assert queue.counts() == {"COMPLETED": 1}
 
 
+class TestTurnBoundaryFailures:
+    def _worker(self, database, tmp_path: Path, during, outcome: HandleOutcome | None = None):
+        steer_dir = tmp_path / "steer"
+
+        class Handler(FakeHandler):
+            def handle(self, ctx: RequestContext):
+                fence = current_fence()
+                assert fence is not None
+                during(steering.inbox_file(steer_dir, fence.job_id), queue)
+                return super().handle(ctx)
+
+        handler = Handler(outcome=outcome) if outcome is not None else Handler()
+        worker, queue, client = make_worker(database=database, handler=handler)
+        worker.attach_steering(steer_dir)
+        queue.enqueue(msg(THREAD, text="시작"))
+        return worker, queue, client
+
+    def test_absorbed_targets_are_stored_on_the_running_job(
+        self, database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        seen: dict[str, Any] = {}
+
+        def during(inbox: Path, queue: SqliteJobQueue) -> None:
+            queue.enqueue(msg("101.0"))
+            steering.append(inbox, entry("101.0"))
+            steering.take(inbox)
+
+        worker, queue, _client = self._worker(database, tmp_path, during)
+        original = queue.complete
+
+        def spy(job_id: int, ok: bool, failure: str = "", *, lease: str) -> bool:
+            running = queue.running_job("C1", THREAD)
+            assert running is not None
+            seen["targets"] = queue_absorbed_targets(running.context)
+            return original(job_id, ok, failure, lease=lease)
+
+        monkeypatch.setattr(queue, "complete", spy)
+        worker.run_once()
+
+        assert seen["targets"] == ["101.0"]
+
+    def test_failed_representative_marks_the_absorbed_message_failed(self, database, tmp_path: Path) -> None:
+        def during(inbox: Path, queue: SqliteJobQueue) -> None:
+            queue.enqueue(msg("101.0"))
+            steering.append(inbox, entry("101.0"))
+            steering.take(inbox)
+
+        worker, _queue, client = self._worker(
+            database, tmp_path, during, HandleOutcome(ok=False, failure="엔진 실패"),
+        )
+        worker.run_once()
+
+        assert any(call[:3] == ("add", "C1", "101.0") and call[3] == "x" for call in client.calls)
+
+    def test_corrupt_consumed_file_still_finishes_the_job(self, database, tmp_path: Path) -> None:
+        def during(inbox: Path, queue: SqliteJobQueue) -> None:
+            steering.append(inbox, entry("101.0"))
+            inbox.with_suffix(".consumed").write_bytes(b"\xff\xfe\x00bad")
+
+        worker, queue, _client = self._worker(database, tmp_path, during)
+
+        assert worker.run_once() is True
+
+        assert queue.counts() == {"COMPLETED": 1}
+
+
 class TestQueue:
+    def test_absorb_queued_records_targets_on_the_running_job(self, database) -> None:
+        queue = SqliteJobQueue(database)
+        queue.enqueue(msg("1.0", thread="1.0"))
+        queue.enqueue(msg("2.0", thread="1.0"))
+        claimed = queue.claim_next("w")
+        assert claimed is not None
+
+        queue.absorb_queued("C1", ["2.0"], into_job_id=claimed.id)
+
+        running = queue.running_job("C1", "1.0")
+        assert running is not None
+        assert queue_absorbed_targets(running.context) == ["2.0"]
+
     def test_absorb_queued_skips_claimed_and_missing(self, database) -> None:
         queue = SqliteJobQueue(database)
         queue.enqueue(msg("1.0", thread="1.0"))

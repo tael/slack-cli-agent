@@ -52,7 +52,9 @@ class FakeJobQueue:
     def running_job(self, channel: str, thread_ts: str) -> Job | None:
         raise NotImplementedError
 
-    def absorb_queued(self, channel: str, message_tss: Sequence[str]) -> list[RequestContext]:
+    def absorb_queued(
+        self, channel: str, message_tss: Sequence[str], *, into_job_id: int | None = None,
+    ) -> list[RequestContext]:
         raise NotImplementedError
 
     def request_stop(self, channel: str, thread_ts: str, requester: str) -> bool:
