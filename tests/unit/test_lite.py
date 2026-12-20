@@ -149,3 +149,8 @@ def test_cli_stats(tmp_path, capsys):
     assert lite.main(["stats", "--path", str(path)]) == 0
     out = capsys.readouterr().out
     assert "n=1" in out and "matched=1" in out and "elapsed_p50=10.0" in out
+
+
+def test_change_turn_does_not_promote_on_worker_count():
+    assert lite.should_promote(1, 3, False, 1.0, change=True) is None
+    assert lite.should_promote(1, 2, False, 1.0) == "작업자 2번째 호출"

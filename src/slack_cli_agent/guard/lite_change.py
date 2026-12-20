@@ -35,7 +35,9 @@ EDIT_TOOLS = frozenset({"Edit", "MultiEdit"})
 FILE_TOOLS = frozenset({"Read", *EDIT_TOOLS})
 #: What the planner is told about each allowlisted id.
 TARGET_NOTES = {"channels.json": "채널 ID 를 키로 한 채널별 설정 파일"}
-MAIN_DIRECT = "메인 직접"
+#: The one worker a single-change turn may call, once: it reads, edits and re-reads the target.
+CHANGE_WORKERS = frozenset({"handoff", "coder"})
+CHANGE_WORKER_LIMIT = 1
 
 REQUEST_MARKER = "\n[요청]\n"
 PLANNER_SECTION = (
@@ -44,10 +46,28 @@ PLANNER_SECTION = (
     "파일이 둘 이상이면 change 를 쓰지 않는다. branches 는 비우거나 변경과 검증을 한 갈래로 적는다\n"
     "[허용 파일]\n{files}\n"
 )
-SCOPE_REASON = (
-    "[계획 밖 작업자] 이 요청은 단건 설정 변경이다. 작업자를 부르지 않고 메인이 대상 파일을 직접 읽고 고친 뒤 "
-    "다시 읽어 로더 파싱까지 확인한다. 원인은 사용자가 물었을 때만 조사한다. 그래도 작업자가 꼭 필요하면 "
-    "같은 호출을 다시 내면 일반 경로로 넘어간다"
+SCOPE_MARKER = "[계획 밖 작업자]"
+SCOPE_NEXT = (
+    "다음 응답에 Agent(subagent_type=\"handoff\") 하나만 낸다. 지시문에 대상 파일 {path}, 바꿀 키와 값, "
+    "수정 뒤 같은 파일을 다시 읽어 바꾼 키의 이전·이후 값을 반환하라는 말을 적는다. 작업자가 돌아오면 메인이 "
+    "아래 명령 한 줄만 실행해 {token} 를 확인하고 답한다. 작업자 없이 하려면 메인이 대상 파일을 Read, Edit 로 고친다.\n"
+    "명령 : {command}"
+)
+SCOPE_WRONG_TYPE = (
+    SCOPE_MARKER + " 이 요청은 단건 설정 변경이다. 작업자는 handoff 한 번만 부르고 analyst, verifier, probe, lookup 은 "
+    "부르지 않는다. " + SCOPE_NEXT
+)
+SCOPE_THIN_BRIEF = (
+    SCOPE_MARKER + " 작업자 지시문에 대상 파일 경로({path})가 없다. 대상과 바꿀 값을 적어 다시 낸다. " + SCOPE_NEXT
+)
+SCOPE_USED = (
+    SCOPE_MARKER + " 이 요청의 작업자 호출은 이미 한 번 썼다. 새 작업자를 부르지 않는다. 작업자 보고가 수정 완료이면 "
+    "메인이 아래 명령 한 줄을 실행해 {token} 를 확인하고 답한다. 수정이 안 됐으면 메인이 대상 파일을 Read, Edit 로 "
+    "직접 고친 뒤 같은 명령으로 확인한다.\n명령 : {command}"
+)
+DIRECT_REASON_TAIL = (
+    " 단건 설정 변경 턴이라 메인이 부르는 것은 대상 파일 {path} 의 Read, Edit 와 아래 로더 파싱 명령 한 줄뿐이다. "
+    "다른 명령과 이어 붙이거나 고쳐 쓰지 않는다. 그 밖의 일은 handoff 한 번에 맡긴다.\n명령 : {command}"
 )
 BLOCK_REASON = (
     "[단건 변경 검증] 대상 파일을 고친 뒤 같은 파일을 다시 읽고 계획에 적힌 로더 파싱 명령을 실행해 "
@@ -231,15 +251,40 @@ def guide_text(plan: Mapping[str, Any], env: Mapping[str, str] | None = None) ->
     if target is None:
         return ""
     return (
-        "[단건 설정 변경] 이 요청은 설정 파일 하나의 값을 바꾸는 일이다. 작업자를 부르지 않고 메인이 직접 한다.\n"
+        "[단건 설정 변경] 이 요청은 설정 파일 하나의 값을 바꾸는 일이다. 작업자는 handoff 한 번만 쓴다.\n"
         f"- 대상 : {resolve(target.path)}\n"
         "- 원인 조사는 하지 않는다. 사용자가 원인을 물었을 때만 조사한다\n"
-        "- 순서 : Read 로 대상을 읽고, Edit 로 필요한 키만 고치고, 같은 파일을 Read 로 다시 읽고, "
-        "아래 명령을 한 번 실행해 로더 파싱을 확인한다. 수정 전 조회는 도구 "
-        f"{CHANGE_TOOL_LIMIT}회까지이고, 수정 뒤 재읽기와 파싱은 횟수에 넣지 않는다\n"
+        "- 순서 : handoff 한 번에 대상 읽기, 필요한 키만 수정, 같은 파일 다시 읽기를 맡긴다. 지시문에 대상 경로, "
+        "바꿀 키와 값, 반환할 것(바꾼 키의 이전·이후 값)을 적는다. 작업자가 돌아오면 아래 명령을 한 번 실행해 "
+        "로더 파싱을 확인한다\n"
+        "- analyst, verifier, probe, lookup 은 부르지 않고 작업자를 두 번 부르지 않는다. 이미 handoff 를 불렀으면 "
+        "그 결과로 이어간다\n"
+        "- 작업자 없이 하려면 메인이 Read 로 대상을 읽고, Edit 로 필요한 키만 고치고, 같은 파일을 Read 로 다시 읽고, "
+        f"아래 명령을 실행한다. 수정 전 조회는 도구 {CHANGE_TOOL_LIMIT}회까지이고, 수정 뒤 재읽기와 파싱은 "
+        "횟수에 넣지 않는다\n"
         f"- 로더 파싱 명령 : {verify_command(target)}\n"
         f"- {VERIFY_OK_TOKEN} 가 출력되면 바꾼 키와 값을 답한다. 이 안내는 내부 작업 순서이니 답변에 언급하지 않는다"
     )
+
+
+def names_target(prompt: object, target: Target) -> bool:
+    """True when a worker brief names the target file by path or by file name."""
+    text = str(prompt or "")
+    return any(name and name in text for name in (target.path, resolve(target.path), os.path.basename(target.path)))
+
+
+def scope_reason(
+    subagent_type: object, prompt: object, target: Target, workers_so_far: int,
+) -> str:
+    """The deny text for a worker call on a change turn, or "" when the call may go on."""
+    fill = {"path": resolve(target.path), "token": VERIFY_OK_TOKEN, "command": verify_command(target)}
+    if workers_so_far >= CHANGE_WORKER_LIMIT:
+        return SCOPE_USED.format(**fill)
+    if subagent_type not in CHANGE_WORKERS:
+        return SCOPE_WRONG_TYPE.format(**fill)
+    if not names_target(prompt, target):
+        return SCOPE_THIN_BRIEF.format(**fill)
+    return ""
 
 
 class _Call(NamedTuple):

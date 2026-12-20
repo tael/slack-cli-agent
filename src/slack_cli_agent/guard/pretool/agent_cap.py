@@ -131,7 +131,7 @@ def sub_tokens(window: Sequence[Mapping[str, Any]]) -> int:
 
 def agent_calls_before(responses: Sequence[Response], tool_use_id: str | None) -> int:
     """Worker calls the main made earlier in the request, the planner and
-    the calls this guard denied excluded. Without a match for ``tool_use_id``
+    the calls any guard denied excluded. Without a match for ``tool_use_id``
     every response counts as earlier."""
     count = 0
     for response in responses:
@@ -140,6 +140,7 @@ def agent_calls_before(responses: Sequence[Response], tool_use_id: str | None) -
         count += sum(
             1 for use in uses
             if use.name in AGENT_TOOLS and not use.denied and not plan_agent.is_planner_call(use.name, use.tool_input)
+            and not (use.result and hookkit.is_hook_denied(use.result))
         )
         if uses is not response.uses:
             break

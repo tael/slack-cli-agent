@@ -248,13 +248,78 @@ class TestCounterAndGuard:
         _plan(transcript)
         assert _run(transcript, env, "Bash", command=_verify(target) + " > /tmp/x") is not None
 
-    def test_first_worker_call_is_denied_and_the_second_promotes(self, transcript: str, target: Path) -> None:
+    @staticmethod
+    def _history(transcript: str, *steps: tuple[str, str, str, str]) -> None:
+        """Writes earlier worker calls as (id, subagent_type, prompt, result) transcript lines."""
+        lines: list[dict[str, Any]] = [{"type": "user", "message": {"role": "user", "content": "요청"}}]
+        for n, (use_id, kind, prompt, result) in enumerate(steps):
+            lines.append({"type": "assistant", "message": {"id": f"m{n}", "role": "assistant", "content": [
+                {"type": "tool_use", "id": use_id, "name": "Agent", "input": {"subagent_type": kind, "prompt": prompt}},
+            ]}})
+            lines.append({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": use_id, "content": result},
+            ]}})
+        body = "\n".join(json.dumps(x, ensure_ascii=False) for x in lines)
+        Path(transcript).write_text(body + "\n", encoding="utf-8")
+
+    def test_handoff_naming_the_target_goes_through_and_never_promotes(
+        self, transcript: str, target: Path,
+    ) -> None:
         env = _env(target)
         _plan(transcript)
-        first = _run(transcript, env, "Agent", subagent_type="analyst", prompt="why")
-        assert first is not None and "[계획 밖 작업자]" in first.deny and lite.is_lite(_saved(transcript))
-        second = _run(transcript, env, "Agent", subagent_type="analyst", prompt="why")
-        assert second is None and "작업자 2번째" in _saved(transcript)["lite_promoted"]
+        for _ in range(3):
+            assert _run(transcript, env, "Agent", subagent_type="handoff", prompt=f"{target} 의 키를 고친다") is None
+        assert lite.is_lite(_saved(transcript))
+
+    def test_other_worker_types_are_denied_with_the_next_calls_and_do_not_promote(
+        self, transcript: str, target: Path,
+    ) -> None:
+        env = _env(target)
+        _plan(transcript)
+        for kind in ("analyst", "verifier", "probe", "lookup"):
+            denied = _run(transcript, env, "Agent", subagent_type=kind, prompt="why")
+            assert denied is not None and "[계획 밖 작업자]" in denied.deny
+            assert "handoff" in denied.deny and "LITE_CHANGE_OK" in denied.deny
+            assert os.path.realpath(target) in denied.deny
+        assert lite.is_lite(_saved(transcript))
+
+    def test_handoff_without_the_target_in_the_brief_is_turned_back(self, transcript: str, target: Path) -> None:
+        _plan(transcript)
+        denied = _run(transcript, _env(target), "Agent", subagent_type="coder", prompt="설정을 고친다")
+        assert denied is not None and "경로" in denied.deny
+
+    def test_second_worker_is_denied_with_the_verify_line_and_the_edit_fallback(
+        self, transcript: str, target: Path,
+    ) -> None:
+        env = _env(target)
+        _plan(transcript)
+        self._history(transcript, ("u1", "handoff", f"{target} 수정", "수정했다"))
+        denied = _run(transcript, env, "Agent", subagent_type="handoff", prompt=f"{target} 다시 조회")
+        assert denied is not None and "이미 한 번" in denied.deny and "Read, Edit" in denied.deny
+        assert lite.is_lite(_saved(transcript))
+
+    def test_sequence_of_the_live_outlier_turns_ends_without_a_fan_out(self, transcript: str, target: Path) -> None:
+        """Turns 3 and 9: a handoff before the plan existed, then verifier retried, planner, analysts."""
+        env = _env(target)
+        _plan(transcript)
+        self._history(
+            transcript,
+            ("u1", "handoff", f"{target} 수정", "수정했다"),
+            ("u2", "verifier", "재검증", "PreToolUse:Agent hook error: [계획 밖 작업자] x"),
+        )
+        for kind in ("verifier", "analyst", "analyst", "handoff"):
+            assert _run(transcript, env, "Agent", subagent_type=kind, prompt=f"{target}") is not None
+        grep_then_parse = f"grep -n C1 {target}; {_verify(target)}"
+        direct = _run(transcript, env, "Bash", command=grep_then_parse)
+        assert direct is not None and "LITE_CHANGE_OK" in direct.deny and "이어 붙이" in direct.deny
+        assert _run(transcript, env, "Bash", command=_verify(target)) is None
+        assert lite.is_lite(_saved(transcript))
+
+    def test_denied_calls_of_any_guard_are_not_counted_as_the_one_worker(self, transcript: str, target: Path) -> None:
+        env = _env(target)
+        _plan(transcript)
+        self._history(transcript, ("u1", "analyst", "why", "PreToolUse:Agent hook error: [계획 밖 작업자] x"))
+        assert _run(transcript, env, "Agent", subagent_type="handoff", prompt=f"{target} 수정") is None
 
     def test_planner_call_is_not_denied(self, transcript: str, target: Path) -> None:
         _plan(transcript)
@@ -288,12 +353,12 @@ class TestRender:
     def test_guide_names_target_steps_and_the_loader_line(self, target: Path) -> None:
         text = lite_change.guide_text({"type": "lite", "change": {"target": "channels.json"}}, _env(target))
         assert os.path.realpath(target) in text and "원인 조사는 하지 않는다" in text
-        assert "ChannelConfig" in text and "Read" in text and "Edit" in text
+        assert "ChannelConfig" in text and "Read" in text and "Edit" in text and "handoff" in text
 
     def test_guide_is_empty_without_the_switch(self) -> None:
         assert lite_change.guide_text({"type": "lite", "change": {"target": "channels.json"}}, BASE) == ""
 
-    def test_plan_block_is_main_direct_and_has_no_worker_calls(
+    def test_plan_block_names_one_handoff_and_has_no_fan_out_calls(
         self, target: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         for key, value in _env(target).items():
@@ -303,12 +368,12 @@ class TestRender:
             "branches": [{"goal": "값 변경과 검증", "source": "channels.json", "delegate": "none", "returns": "값"}],
         }
         text = plan_gate.render(plan, delegation=True, force_parallel=True)
-        assert "위임 : 메인 직접" in text and "Agent(" not in text and "[단건 설정 변경]" in text
+        assert "위임 : handoff" in text and "Agent(" not in text and "[단건 설정 변경]" in text
+        assert "handoff 한 번" in text and "analyst, verifier, probe, lookup 은 부르지 않고" in text
 
     def test_branch_delegate_default_stays_handoff(self) -> None:
         branch = {"delegate": "none", "source": "x"}
         assert plan_gate.branch_delegate(branch, frozenset()) == "handoff"
-        assert plan_gate.branch_delegate(branch, frozenset(), True) == lite_change.MAIN_DIRECT
 
     def test_change_plan_without_branches_is_still_injected(
         self, tmp_path: Path, target: Path, monkeypatch: pytest.MonkeyPatch,

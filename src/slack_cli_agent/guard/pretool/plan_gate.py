@@ -408,16 +408,16 @@ def _branch_skill(branch: dict[str, Any], skills: frozenset[str]) -> str:
     return bare if bare in skills else ""
 
 
-def branch_delegate(branch: dict[str, Any], skills: frozenset[str], main_direct: bool = False) -> str:
+def branch_delegate(branch: dict[str, Any], skills: frozenset[str]) -> str:
     """The worker that runs the branch on a delegating turn. The main calls no tool, so a branch
-    without one goes to handoff, except on a single-change turn where the main does it itself.
+    without one goes to handoff, which is also the one worker a single-change turn may use.
     The planner misnames skill branches (lookup, slack), so those are fixed here."""
     delegate = str(branch.get("delegate") or "none")
     skill = _branch_skill(branch, skills)
     if skill:
         return SKILL_WORKERS.get(skill, HANDOFF_NAME)
     if delegate == "none":
-        return lite_change.MAIN_DIRECT if main_direct else HANDOFF_NAME
+        return HANDOFF_NAME
     return delegate
 
 
@@ -477,7 +477,7 @@ def render(
             f"의존 : {depends} / 반환 : {branch.get('returns', '')}"
         )
         if delegation:
-            line += f" / 위임 : {branch_delegate(branch, skills, direct)}"
+            line += f" / 위임 : {branch_delegate(branch, skills)}"
         lines.append(line)
     if done_when and delegation:
         lines.append(INJECT_RETRY_DELEGATION)

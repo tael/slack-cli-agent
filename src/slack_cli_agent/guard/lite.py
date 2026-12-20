@@ -68,13 +68,14 @@ def should_promote(
 
     tool_count includes the call about to run (count before the call + 1), so the
     third tool call arrives as 3 and promotes. worker_count follows the same rule:
-    the second worker call promotes. A change turn has the wider limits of lite_change.
+    the second worker call promotes. A change turn has the wider limits of lite_change and
+    does not promote on worker calls: plan_scope_guard allows one worker and denies the rest.
     """
     limit = tool_limit(change)
     seconds = lite_change.CHANGE_ELAPSED_LIMIT_SEC if change else LITE_ELAPSED_LIMIT_SEC
     if tool_count > limit:
         return f"도구 {tool_count}회째 호출"
-    if worker_count >= 2:
+    if worker_count >= 2 and not change:
         return f"작업자 {worker_count}번째 호출"
     if repo_write:
         return "저장소 쓰기"

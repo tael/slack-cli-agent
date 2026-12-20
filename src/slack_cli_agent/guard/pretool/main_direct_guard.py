@@ -79,7 +79,13 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if _lite_read(call) or _change_call(call):
         return None
     workers = _workers(str(env.get(plan_gate.AGENT_DELEGATION_ENV, "")))
-    return hookkit.GuardResult(deny=REASON.format(workers=workers), rule_id="main_direct", match=call.tool_name)
+    reason = REASON.format(workers=workers)
+    target = lite_counter.change_target(call)
+    if target is not None:
+        reason += lite_change.DIRECT_REASON_TAIL.format(
+            path=lite_change.resolve(target.path), command=lite_change.verify_command(target),
+        )
+    return hookkit.GuardResult(deny=reason, rule_id="main_direct", match=call.tool_name)
 
 
 def main(argv: list[str]) -> int:

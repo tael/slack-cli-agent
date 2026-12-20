@@ -697,6 +697,11 @@ def is_denial(result: str, marker: str) -> bool:
     return _HOOK_ERROR_PREFIX.sub("", result.lstrip(), count=1).startswith(marker)
 
 
+def is_hook_denied(result: str) -> bool:
+    """A tool_result that any PreToolUse guard produced by denying the call."""
+    return bool(_HOOK_ERROR_PREFIX.match(result.lstrip()))
+
+
 @dataclass
 class Use:
     tool_use_id: str
