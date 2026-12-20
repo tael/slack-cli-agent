@@ -39,6 +39,7 @@ from .integration_checks import (
     CodexConfigLoadCheck,
     DuplicateMcpSystemCheck,
     FullDiskAccessCheck,
+    KeychainBackendCheck,
     McpScriptOwnershipCheck,
     PromptToolConsistencyCheck,
     ScriptCapabilityGradeCheck,
@@ -116,6 +117,7 @@ class PreflightSuite:
             McpScriptOwnershipCheck(),
             # fatal=False: full disk access only saves one permission prompt.
             FullDiskAccessCheck(),
+            KeychainBackendCheck(),
             # The four checks below see nothing without organization knowledge.
             PromptToolConsistencyCheck(
                 promises=prompt_tool_promises, base_tools=prompt_tool_base_tools

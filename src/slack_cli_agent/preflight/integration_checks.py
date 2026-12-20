@@ -9,13 +9,15 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import ClassVar
 
 from ..config.profile import EXAMPLE_SUFFIX, EngineSpec, Profile
+from ..config.settings import RuntimeSettings
 from ..engine.environment import registry
 from ..engine.registry import registry_for_profile
+from ..slack.keychain_backend import backend_kind
 from .check import CheckResult, PreflightCheck, PreflightContext
 from .checks import _engine_specs
 
@@ -483,3 +485,30 @@ class SlackApiRegistrationCheck(PreflightCheck):
         if bad:
             return CheckResult(ok=False, detail="; ".join(bad))
         return CheckResult(ok=True, detail="슬랙 API 등록 점검 통과")
+
+
+class KeychainBackendCheck(PreflightCheck):
+    """Warns when secure_input is on but this host has no secret store.
+
+    Without one, secure-input and secure-reveal refuse every request, so the
+    feature is dead while the setting says it is on. fatal=False: the rest of
+    the bot works without it.
+    """
+
+    name: ClassVar[str] = "keychain_backend"
+
+    def __init__(self, *, backend: Callable[[], str | None] | None = None) -> None:
+        self._backend = backend
+
+    def run(self, ctx: PreflightContext) -> CheckResult:
+        if not RuntimeSettings().override(ctx.profile.settings_override).secure_input:
+            return CheckResult(ok=True, detail="secure_input 이 꺼져 있어 해당 없음")
+        kind = (self._backend or backend_kind)()
+        if kind is None:
+            return CheckResult(
+                ok=False,
+                detail="secure_input 이 켜졌지만 키체인 백엔드가 없다. "
+                "리눅스는 secret-tool(libsecret-tools) 또는 secretstorage 설치 필요",
+                fatal=False,
+            )
+        return CheckResult(ok=True, detail=f"키체인 백엔드 : {kind}")

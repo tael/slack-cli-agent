@@ -26,7 +26,10 @@ from typing import Any
 
 from slack_cli_agent.slack.call_errors import SLACK_CALL_ERRORS
 
+from ..config.settings import RuntimeSettings
+from ..core.errors import ConfigError
 from ..storage.atomic_file import write_text_atomic
+from . import keychain_backend as kb
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +46,7 @@ KEYCHAIN_ACCOUNT = "value"
 DEFAULT_PREFIX = "slack-cli-agent"
 DEFAULT_TTL_SEC = 600
 
-_SECURITY = "/usr/bin/security"
+_SECURITY = kb.SECURITY_BIN
 _TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+-]{0,127}$")
 _VIEWER_RE = re.compile(r"^[UW][A-Z0-9]{2,31}$")
@@ -55,6 +58,13 @@ _WHAT_MAX = 300
 _WHY_MAX = 300
 _PLACEHOLDER_MAX = 150
 _LABEL_MAX = 100
+
+
+def require_ready(settings_override: Mapping[str, Any]) -> None:
+    """Refuses before any button is posted: feature off, or no keychain backend."""
+    if not RuntimeSettings().override(settings_override).secure_input:
+        raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
+    kb.require_backend()
 
 
 def valid_target(target: str) -> bool:
@@ -83,6 +93,9 @@ def save_to_keychain(target: str, value: str, prefix: str = DEFAULT_PREFIX) -> N
     """
     if not valid_target(target):
         raise ValueError("대상 이름 형식이 맞지 않는다")
+    if kb.require_backend() != "security":
+        kb.linux_store(keychain_service(target, prefix), KEYCHAIN_ACCOUNT, value)
+        return
     quoted = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     command = (
         f"add-generic-password -s {keychain_service(target, prefix)} -a {KEYCHAIN_ACCOUNT} "
@@ -109,6 +122,8 @@ def read_from_keychain(
     """
     if not valid_target(target) or not valid_account(account):
         raise ValueError("대상 이름 형식이 맞지 않는다")
+    if kb.require_backend() != "security":
+        return kb.linux_lookup(keychain_service(target, prefix), account)
     done = subprocess.run(
         [_SECURITY, "find-generic-password", "-s", keychain_service(target, prefix),
          "-a", account, "-g"],
@@ -130,6 +145,9 @@ def delete_from_keychain(
 ) -> None:
     if not valid_target(target) or not valid_account(account):
         raise ValueError("대상 이름 형식이 맞지 않는다")
+    if kb.require_backend() != "security":
+        kb.linux_delete(keychain_service(target, prefix), account)
+        return
     done = subprocess.run(
         [_SECURITY, "delete-generic-password", "-s", keychain_service(target, prefix),
          "-a", account],

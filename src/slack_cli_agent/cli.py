@@ -229,11 +229,9 @@ class SecureInputCommand(ProfileAwareCommand):
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
-        from .config.settings import RuntimeSettings
-        from .slack.secure_input import InputContext, post_request, valid_target
+        from .slack.secure_input import InputContext, post_request, require_ready, valid_target
 
-        if not RuntimeSettings().override(profile.settings_override).secure_input:
-            raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
+        require_ready(profile.settings_override)
         if not valid_target(args.target):
             raise ConfigError("대상 이름은 영문·숫자·점·밑줄·하이픈 64자 이하")
         if not args.what.strip() or not args.why.strip():
@@ -271,11 +269,9 @@ class SecureRevealCommand(ProfileAwareCommand):
     def execute_with_profile(
         self, profile: Profile, args: argparse.Namespace, stdout: TextIO
     ) -> int:
-        from .config.settings import RuntimeSettings
-        from .slack.secure_input import post_reveal, valid_account, valid_target, valid_viewer
+        from .slack.secure_input import post_reveal, require_ready, valid_account, valid_target, valid_viewer
 
-        if not RuntimeSettings().override(profile.settings_override).secure_input:
-            raise ConfigError("이 프로필은 secure_input 이 꺼져 있다")
+        require_ready(profile.settings_override)
         if not valid_target(args.target) or not valid_account(args.account):
             raise ConfigError("대상 또는 계정 이름 형식이 맞지 않는다")
         if args.viewer and not valid_viewer(args.viewer):

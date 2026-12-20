@@ -737,6 +737,7 @@ class TestPreflightSuite:
             "codex_config_load",
             "mcp_script_ownership",
             "full_disk_access",
+            "keychain_backend",
             "prompt_tool_consistency",
             "duplicate_mcp_systems",
             "script_capability_grade",
@@ -834,6 +835,7 @@ class TestPreflightSuite:
             "[통과] codex_config_load : 좋음\n"
             "[통과] mcp_script_ownership : 좋음\n"
             "[통과] full_disk_access : 좋음\n"
+            "[통과] keychain_backend : 좋음\n"
             "[통과] prompt_tool_consistency : 좋음\n"
             "[통과] duplicate_mcp_systems : 좋음\n"
             "[통과] script_capability_grade : 좋음\n"

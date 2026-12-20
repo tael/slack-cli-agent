@@ -139,7 +139,7 @@
     "src/slack_cli_agent/welcome/service.py::WelcomeService.__init__": 8
   },
   "PLC0415": {
-    "src/slack_cli_agent/cli.py": 9,
+    "src/slack_cli_agent/cli.py": 7,
     "src/slack_cli_agent/core/application.py": 1,
     "src/slack_cli_agent/core/auto_resume.py": 1,
     "src/slack_cli_agent/core/pipeline_warm.py": 1,

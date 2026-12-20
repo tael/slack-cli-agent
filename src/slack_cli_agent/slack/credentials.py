@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from ..core.errors import ConfigError
 from ..core.secrets import redact
+from . import keychain_backend as kb
 from .web_client import web_client
 
 if TYPE_CHECKING:
@@ -60,13 +61,21 @@ class SlackCredentials:
 
 
 def read_keychain_item(service: str, account: str) -> str:
-    """Value of one macOS keychain item, or empty if absent.
+    """Value of one keychain item, or empty if absent or no backend exists.
 
     The value is returned only, never logged. Failure is judged by exit code alone.
     """
+    kind = kb.backend_kind()
+    if kind is None:
+        return ""
+    if kind != "security":
+        try:
+            return kb.linux_lookup(service, account).strip()
+        except RuntimeError:
+            return ""
     try:
         done = subprocess.run(
-            ["/usr/bin/security", "find-generic-password", "-s", service, "-a", account, "-w"],
+            [kb.SECURITY_BIN, "find-generic-password", "-s", service, "-a", account, "-w"],
             capture_output=True, text=True, timeout=10, check=False,
         )
     except (OSError, subprocess.SubprocessError):
