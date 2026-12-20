@@ -57,9 +57,12 @@ LIB_SAFE = ("LaunchAgents", "Logs", "Caches", "Preferences", "Python", "pnpm", "
 TCC_HOME_DIRS = ("Desktop", "Documents", "Pictures", "Movies", "Music", ".Trash")
 
 # Paths macOS does not gate for this bot, so neither a direct open nor a
-# recursive scan rooted here can pop a dialog.
-TCC_EXEMPT_PATHS = (
-    f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael",
+# recursive scan rooted here can pop a dialog. Set per deployment as an
+# os.pathsep-separated list.
+TCC_EXEMPT_PATHS = tuple(
+    os.path.normpath(os.path.expanduser(p))
+    for p in os.environ.get("SCA_TCC_EXEMPT_PATHS", "").split(os.pathsep)
+    if p.strip()
 )
 
 
@@ -69,7 +72,7 @@ def norm(path: str) -> str:
     if path == "~" or path.startswith("~/"):
         path = ENV_HOME + path[1:]
     if path.startswith("/"):
-        # /Users/Shared/../taeil.kim and /System/Volumes/Data/Users/... are
+        # /Users/Shared/../<account> and /System/Volumes/Data/Users/... are
         # aliases for the same place.
         path = os.path.normpath(path)
         if path.startswith("/System/Volumes/Data/"):

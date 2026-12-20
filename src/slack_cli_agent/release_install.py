@@ -26,7 +26,7 @@ from .config.profile import Profile
 from .core.errors import AgentError
 from .reliability.bootrecord import read_boot_record
 
-DEFAULT_REPO = "tael/slack-cli-agent"
+DEFAULT_REPO = os.environ.get("SCA_RELEASE_REPO") or "tael/slack-cli-agent"
 TAG_PREFIX = "build-"
 CONSTRAINTS_ASSET = "constraints.txt"
 MIN_PREFIX = 12

@@ -38,7 +38,12 @@ def world(tmp_path: Path) -> tuple[RetrievalConfig, Path, Path]:
     memory.mkdir()
     config = RetrievalConfig(
         roots=(RetrievalRoot(str(vault), "vault"), RetrievalRoot(str(memory), "memory")),
-        deny_globs=(*RetrievalConfig().deny_globs, str(tmp_path / "private") + "/**"),
+        deny_globs=(
+            *RetrievalConfig().deny_globs,
+            str(tmp_path / "private") + "/**",
+            "vroong.md",
+            "secure-input-usage.md",
+        ),
         max_bytes=4000,
         min_score=0.1,
         index_ttl_sec=0,
@@ -85,7 +90,15 @@ def test_deny_wins_over_allow(world) -> None:
     _write(vault / "Topics/지식/.obsidian/cfg.md", "특별단어\n")
     _write(vault / "Topics/지식/.trash/old.md", "특별단어\n")
     _write(vault / "Topics/지식/.weaver/w.md", "특별단어\n")
-    wide = replace(config, allow_globs=("Topics/**",), deny_globs=(*config.deny_globs, "**/*.pdf.md"))
+    wide = replace(config, allow_globs=("Topics/**",), deny_globs=(
+            *config.deny_globs,
+            "**/*.pdf.md",
+            "Topics/꿈노트.md",
+            "Topics/소송건 정리.*",
+            "Topics/지출노트/**",
+            "Topics/운동 루틴.md",
+        ),
+    )
     _write(vault / "Topics/꿈노트.md", "특별단어\n")
     _write(vault / "Topics/소송건 정리.md", "특별단어\n")
     _write(vault / "Topics/지출노트/m.md", "특별단어\n")
@@ -244,9 +257,9 @@ def test_render_empty_is_empty_string() -> None:
     assert render_excerpts([]) == ""
 
 
-def test_module_defaults_name_both_roots() -> None:
+def test_module_defaults_name_only_the_memory_root() -> None:
     kinds = [r.kind for r in RetrievalConfig().roots]
-    assert kinds == ["vault", "memory"]
+    assert kinds == ["memory"]
     assert retrieval.DEFAULT_PRIVATE_ROOT + "/**" in RetrievalConfig().deny_globs
 
 
@@ -462,3 +475,19 @@ def test_start_warm_skips_the_walk_when_every_turn_refreshes_anyway(world, monke
     if thread is not None:
         thread.join(5)
     assert calls == []
+
+
+def test_settings_block_injects_roots_and_denies(tmp_path: Path) -> None:
+    from slack_cli_agent.config.settings import retrieval_config_from
+
+    cfg = retrieval_config_from({
+        "enabled": True,
+        "vault_root": str(tmp_path / "v"),
+        "memory_root": str(tmp_path / "m"),
+        "private_root": str(tmp_path / "p"),
+        "deny_globs": ["secret.md", 3, ""],
+    })
+    assert [(r.path, r.kind) for r in cfg.roots] == [(str(tmp_path / "v"), "vault"), (str(tmp_path / "m"), "memory")]
+    assert str(tmp_path / "p") + "/**" in cfg.deny_globs
+    assert "secret.md" in cfg.deny_globs
+    assert "vroong.md" not in retrieval_config_from({}).deny_globs
