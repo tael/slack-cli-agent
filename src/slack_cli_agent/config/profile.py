@@ -394,6 +394,17 @@ def _name_list(data: Mapping[str, Any], key: str) -> tuple[str, ...]:
     return tuple(v.strip() for v in value)
 
 
+def _delegator_names(data: Mapping[str, Any]) -> tuple[str, ...]:
+    """delegation_by as a tuple: a single string stays valid, a list adds more
+    delegators. Blank entries are refused like any other name list."""
+    value = data.get("delegation_by")
+    if value is None or value == "":
+        return ()
+    if isinstance(value, str):
+        return (value.strip(),) if value.strip() else ()
+    return _name_list(data, "delegation_by")
+
+
 def _peer_str_list(data: Mapping[str, Any], key: str) -> list[str]:
     raw = data.get(key)
     if raw is None:
@@ -435,8 +446,9 @@ class Profile:
     #: The delegating bot's ledger file, read only. None means no controller
     #: turn is ever delegated.
     delegation_ledger: Path | None = None
-    #: The `by` a ledger row must carry. Required with delegation_ledger.
-    delegation_by: str = ""
+    #: The `by` values a ledger row may carry (one delegating bot, or several
+    #: sharing one ledger). Required with delegation_ledger.
+    delegation_by: tuple[str, ...] = ()
     #: Ledger this bot writes when an owner turn hands work to another bot.
     #: Rows carry `by` = this profile's name. None means this bot never delegates.
     delegation_record: Path | None = None
@@ -660,7 +672,7 @@ class Profile:
                 Path(str(data["delegation_ledger"])).expanduser()
                 if data.get("delegation_ledger") else None
             ),
-            delegation_by=str(data.get("delegation_by") or ""),
+            delegation_by=_delegator_names(data),
             extra_readable_dirs=extra_readable_dirs,
             call_names=_name_list(data, "call_names"),
             other_bot_names=_name_list(data, "other_bot_names"),

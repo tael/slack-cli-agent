@@ -20,6 +20,7 @@ from __future__ import annotations
 import fcntl
 import json
 import logging
+import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -29,6 +30,10 @@ from ..storage.atomic_file import write_text_atomic
 
 log = logging.getLogger(__name__)
 
+#: Ledger and lock file mode. Every writer and reader runs as the same macOS
+#: user, so owner-only is enough; the old 0o666 let any local account append
+#: rows that open execution tools.
+LEDGER_MODE = 0o600
 #: How long one handed-over message stays valid. The writer stamps `expires`
 #: with the same figure; checking `created` too keeps a row with an inflated
 #: expiry from living past it.
@@ -51,7 +56,7 @@ class DelegationLedger:
         *,
         self_user_id: Callable[[], str],
         own_name: str,
-        delegator: str,
+        delegator: str | Sequence[str],
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         write_grace: float = WRITE_GRACE_SEC,
@@ -67,8 +72,9 @@ class DelegationLedger:
         self._write_grace = write_grace
         self._self_user_id = self_user_id
         self._own_name = own_name
-        #: The only `by` accepted. Another bot's row in the same file is not ours.
-        self._delegator = delegator
+        #: The only `by` values accepted. Another bot's row in the same file is
+        #: not ours.
+        self._delegators = (delegator,) if isinstance(delegator, str) else tuple(delegator)
         self._clock = clock
 
     def lookup(self, channel: str, message_ts: str, from_user: str = "") -> Mapping[str, Any] | None:
@@ -139,9 +145,8 @@ class DelegationLedger:
     ) -> bool:
         # A row this bot would have written itself is not a delegation to it:
         # a delegated turn must not be able to extend its own clearance.
-        if not self._delegator or self._delegator == self._own_name:
-            return False
-        if row.get("by") != self._delegator:
+        by = row.get("by")
+        if not by or by == self._own_name or by not in self._delegators:
             return False
         if row.get("channel") != channel or row.get("message_ts") != message_ts:
             return False
@@ -206,7 +211,9 @@ class DelegationRecorder:
             return 0
         now = self._clock()
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self._path.with_suffix(".lock"), "w", encoding="utf-8") as lock:
+        lock_fd = os.open(self._path.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT, LEDGER_MODE)
+        os.fchmod(lock_fd, LEDGER_MODE)  # a lock file created under the old mode
+        with os.fdopen(lock_fd, "w", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             rows = [r for r in self._load() if _expires(r) > now]
             for ts in message_ts:
@@ -222,7 +229,7 @@ class DelegationRecorder:
                     "created": now,
                     "expires": now + TTL_SEC,
                 })
-            write_text_atomic(self._path, json.dumps(rows, ensure_ascii=False, indent=1), mode=0o666)
+            write_text_atomic(self._path, json.dumps(rows, ensure_ascii=False, indent=1), mode=LEDGER_MODE)
         return len(message_ts)
 
     def _load(self) -> list[Mapping[str, Any]]:

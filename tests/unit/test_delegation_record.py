@@ -177,3 +177,18 @@ class TestProfile:
 
     def test_no_key_means_not_recorded(self) -> None:
         assert Profile.from_dict(PROFILE_BASE).delegation_record is None
+
+
+class TestLedgerMode:
+    def test_ledger_and_lock_are_owner_only(self, tmp_path: Path) -> None:
+        import stat
+
+        path = tmp_path / "delegations.json"
+        # A lock file left by the older 0o666 code is tightened on the next write.
+        path.with_suffix(".lock").write_text("", encoding="utf-8")
+        path.with_suffix(".lock").chmod(0o666)
+        DelegationRecorder(path, delegator="mametchi", clock=lambda: NOW).record(
+            "C1", "1.0", "1.1", ["2.0"], "UBOT",
+        )
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(path.with_suffix(".lock").stat().st_mode) == 0o600

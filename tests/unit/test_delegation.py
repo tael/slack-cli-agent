@@ -88,6 +88,22 @@ class TestLedger:
                                delegator="guchi", clock=lambda: NOW)
         assert led.lookup("C1", "2.0") is None
 
+    def test_any_listed_delegator_is_accepted_and_others_are_not(self, tmp_path: Path) -> None:
+        path = tmp_path / "d.json"
+        path.write_text(json.dumps([row(by="muno", message_ts="3.0"), row(by="stranger", message_ts="4.0")]),
+                        encoding="utf-8")
+        led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi",
+                               delegator=("mametchi", "muno"), clock=lambda: NOW)
+        assert led.lookup("C1", "3.0") is not None
+        assert led.lookup("C1", "4.0") is None
+
+    def test_own_name_in_delegator_list_is_still_not_delegation(self, tmp_path: Path) -> None:
+        path = tmp_path / "d.json"
+        path.write_text(json.dumps([row(by="guchi")]), encoding="utf-8")
+        led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi",
+                               delegator=("mametchi", "guchi"), clock=lambda: NOW)
+        assert led.lookup("C1", "2.0") is None
+
     def test_not_delegation_when_own_id_unknown(self, tmp_path: Path) -> None:
         assert ledger(tmp_path, [row()], me="").lookup("C1", "2.0") is None
 
@@ -155,7 +171,19 @@ class TestProfileKey:
         assert Profile.from_dict(PROFILE).delegation_ledger is None
 
     def test_reads_delegator_name(self) -> None:
-        assert Profile.from_dict(PROFILE).delegation_by == "mametchi"
+        assert Profile.from_dict(PROFILE).delegation_by == ("mametchi",)
+
+    def test_delegator_list_is_read_as_tuple(self) -> None:
+        profile = Profile.from_dict({**PROFILE, "delegation_by": ["mametchi", "muno"]})
+        assert profile.delegation_by == ("mametchi", "muno")
+
+    def test_rejects_blank_name_in_delegator_list(self) -> None:
+        import pytest
+
+        from slack_cli_agent.core.errors import ConfigError
+
+        with pytest.raises(ConfigError):
+            Profile.from_dict({**PROFILE, "delegation_by": ["mametchi", " "]})
 
     def test_rejects_when_ledger_only_and_no_delegator(self) -> None:
         import pytest
