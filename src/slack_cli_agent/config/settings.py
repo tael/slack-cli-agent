@@ -421,6 +421,10 @@ class RuntimeSettings:
     #: keychain without leaving it in chat.
     secure_input: bool = False
 
+    #: Button hooks (slack/action_hooks.py). When on, a click on a button whose
+    #: action_id starts with `hook:` runs the matching script in <state_dir>/actions.
+    action_hooks: bool = False
+
     #: Retrieval excerpts in the request header of OWNER_TRUSTED turns. Keys:
     #: enabled (default false), max_bytes, top_k, min_score. The running bot
     #: re-reads this block from the profile file every turn.

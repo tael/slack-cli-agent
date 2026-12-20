@@ -462,18 +462,15 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
                 # since only this process holds the socket.
                 epoch_recorder=self.connection_epochs(),
             )
-            if self._settings.secure_input and self._profile.owner_user_id:
-                from ..slack.secure_input import SecureInput
+            from ..slack.interactive import interactive_handler
 
-                gateway.set_interactive_handler(
-                    SecureInput(
-                        self._client,
-                        self._profile.owner_user_id,
-                        on_saved=lambda event: gateway.dispatch("app_mention", event),
-                        bot_user_id=lambda: self.identity.user_id, keychain_prefix=self._profile.name,
-                        reveal_state_path=self._profile.state_dir / "reveal_state.json",
-                    ).handle
-                )
+            handler = interactive_handler(
+                self._client, self._profile, self._settings,
+                on_saved=lambda event: gateway.dispatch("app_mention", event),
+                bot_user_id=lambda: self.identity.user_id,
+            )
+            if handler is not None:
+                gateway.set_interactive_handler(handler)
             return gateway
 
         return self._once("_gateway", build)
