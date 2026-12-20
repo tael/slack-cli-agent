@@ -1,0 +1,15 @@
+{
+  "session_id": "REDACTED",
+  "turn_id": "REDACTED",
+  "transcript_path": "/scratch/transcript.jsonl",
+  "cwd": "/scratch",
+  "hook_event_name": "PreToolUse",
+  "model": "model",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: x.txt\n+hello\n*** End Patch"
+  },
+  "tool_use_id": "REDACTED",
+  "tool_target_is_remote": false
+}

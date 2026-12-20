@@ -1,0 +1,13 @@
+{
+  "conversationId": "REDACTED",
+  "cwd": "/scratch",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "edit a.txt",
+  "stepIdx": 6,
+  "toolCall": {
+    "args": {"Path": "/scratch/a.txt", "Replacement": "new", "Target": "old"},
+    "id": "REDACTED",
+    "name": "edit_file"
+  },
+  "workspacePaths": ["/scratch"]
+}

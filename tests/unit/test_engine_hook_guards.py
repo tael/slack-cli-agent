@@ -22,6 +22,13 @@ from slack_cli_agent.engine.guard_hooks import AGY_HOOK_GROUP, CODEX_HOOK_TRUST_
 from slack_cli_agent.guard.pretool import engine_hook
 
 TOKEN_FILE = "/bot/state/.slack_bot_token"
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "engine_hook"
+
+
+def _fixture(name: str) -> dict[str, Any]:
+    """A PreToolUse payload captured from the real engine CLI, then sanitized."""
+    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    return data
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +66,7 @@ class TestTranslate:
         patch = "*** Begin Patch\n*** Add File: /a.sh\n+x\n*** Update File: /b.py\n@@\n+y\n*** End Patch"
         calls = engine_hook.translate(_codex("apply_patch", command=patch))
         assert [(name, call["file_path"]) for name, call in calls] == [("Edit", "/a.sh"), ("Edit", "/b.py")]
-        assert all(call["new_string"] == patch for _, call in calls)
+        assert [call["new_string"] for _, call in calls] == ["x", "y"]
 
     def test_codex_shell_call_passes_through(self) -> None:
         assert engine_hook.translate(_codex("Bash", command="ls")) == [("Bash", {"command": "ls"})]
@@ -102,6 +109,46 @@ class TestDecide:
 
     def test_plan_guards_are_not_among_the_guards_these_engines_run(self) -> None:
         assert [g.name for g in engine_hook.guards()] == list(engine_hook.GUARD_NAMES)
+
+
+class TestRealPayloads:
+    def test_codex_shell_payload_is_a_bash_call_with_a_string_command(self) -> None:
+        payload = _fixture("codex_shell.json")
+        assert payload["tool_name"] == "Bash"
+        assert engine_hook.translate(payload) == [("Bash", {"command": payload["tool_input"]["command"]})]
+
+    def test_move_target_of_a_real_patch_is_checked_against_protected_paths(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SCA_PAYMENT_GUARD", json.dumps({"protected_paths": ["moved/b.txt"]}))
+        assert engine_hook.decide(_fixture("codex_apply_patch_move.json"))
+        assert engine_hook.decide(_fixture("codex_apply_patch_add.json")) == ""
+
+    def test_array_shell_command_is_unwrapped_and_checked(self) -> None:
+        payload = _fixture("codex_shell.json")
+        script = f"cat {TOKEN_FILE}"
+        payload["tool_input"] = {"command": ["bash", "-lc", script]}
+        assert engine_hook.translate(payload) == [("Bash", {"command": script})]
+        assert engine_hook.decide(payload)
+        payload["tool_input"] = {"command": ["cat", TOKEN_FILE]}
+        assert engine_hook.translate(payload) == [("Bash", {"command": f"cat {TOKEN_FILE}"})]
+        assert engine_hook.decide(payload)
+
+    def test_other_codex_shell_tool_names_are_read_as_bash(self) -> None:
+        assert engine_hook.decide(_codex("shell", command=["cat", TOKEN_FILE]))
+        assert engine_hook.decide(_codex("exec_command", cmd=f"cat {TOKEN_FILE}"))
+
+    def test_profile_text_only_in_context_or_removed_lines_does_not_deny(self) -> None:
+        payload = _fixture("codex_apply_patch_move.json")
+        payload["tool_input"] = {"command": (
+            "*** Begin Patch\n*** Update File: /w/notes.md\n@@\n"
+            " slack-cli-agent profile set a b c\n-slack-cli-agent profile set d e f\n+plain text\n*** End Patch"
+        )}
+        assert engine_hook.decide(payload) == ""
+
+    def test_agy_edit_payload_path_key_is_read(self) -> None:
+        payload = _fixture("agy_edit_file.json")
+        assert engine_hook.translate(payload) == [("Edit", {"file_path": "/scratch/a.txt", "new_string": "new\nold"})]
 
 
 class TestReplyAndMain:

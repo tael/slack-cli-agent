@@ -1,0 +1,14 @@
+{
+  "session_id": "REDACTED",
+  "turn_id": "REDACTED",
+  "transcript_path": "/scratch/transcript.jsonl",
+  "cwd": "/scratch",
+  "hook_event_name": "PreToolUse",
+  "model": "model",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "cat a.txt | wc -c"
+  },
+  "tool_use_id": "REDACTED"
+}

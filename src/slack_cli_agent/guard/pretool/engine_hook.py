@@ -9,7 +9,8 @@ refusal back into the engine's own reply.
 
 * codex sends ``tool_name`` and ``tool_input`` like claude does. Shell calls
   arrive as ``Bash`` and need no translation; ``apply_patch`` carries the
-  whole patch in ``tool_input.command`` and is read as one edit per file.
+  whole patch in ``tool_input.command`` and is read as one edit per file
+  (and per ``Move to`` target) judged on the lines it adds.
 * agy sends ``toolCall.name`` and ``toolCall.args`` with its own tool names
   and argument keys, so each call is read as the claude tool that does the
   same thing. A tool agy has that claude has no twin for is read by its path
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -50,6 +52,10 @@ _AGY_EDIT = frozenset({
 })
 _AGY_PATH_KEYS = ("Path", "AbsolutePath", "TargetFile", "SearchPath", "File", "Directory")
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$", re.MULTILINE)
+_PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+?)\s*$", re.MULTILINE)
+_PATCH_SECTION = re.compile(r"^(?=\*\*\* (?:Add|Update|Delete) File: )", re.MULTILINE)
+_CODEX_SHELL_TOOLS = frozenset({"bash", "shell", "local_shell", "exec_command", "container.exec"})
+_SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
 
 ToolCallShape = tuple[str, dict[str, Any]]
 
@@ -86,9 +92,34 @@ def _agy_calls(call: Mapping[str, Any]) -> list[ToolCallShape]:
     return []
 
 
+def _added_lines(section: str) -> str:
+    """The lines a patch section adds, without their ``+`` marker: the text a
+    guard should judge, as the claude Edit path judges its new_string."""
+    return "\n".join(
+        line[1:] for line in section.splitlines() if line.startswith("+") and not line.startswith("+++")
+    )
+
+
 def _patch_calls(command: str) -> list[ToolCallShape]:
-    paths = _PATCH_FILE.findall(command)
-    return [("Edit", {"file_path": path, "new_string": command}) for path in paths]
+    calls: list[ToolCallShape] = []
+    for section in _PATCH_SECTION.split(command):
+        paths = _PATCH_FILE.findall(section) + _PATCH_MOVE.findall(section)
+        added = _added_lines(section)
+        calls.extend(("Edit", {"file_path": path, "new_string": added}) for path in paths)
+    return calls
+
+
+def _shell_command(raw: object) -> str:
+    """A shell command as one string: a list is joined with shell quoting and a
+    ``bash -lc <script>`` wrapper is replaced by its script."""
+    if isinstance(raw, str):
+        return raw
+    if not isinstance(raw, list):
+        return ""
+    argv = [str(part) for part in raw]
+    if len(argv) >= 3 and Path(argv[0]).name in _SHELL_WRAPPERS and argv[-2].startswith("-") and "c" in argv[-2]:
+        return argv[-1]
+    return shlex.join(argv)
 
 
 def translate(data: Mapping[str, Any]) -> list[ToolCallShape]:
@@ -101,6 +132,9 @@ def translate(data: Mapping[str, Any]) -> list[ToolCallShape]:
     tool_input = dict(raw) if isinstance(raw, Mapping) else {}
     if name == "apply_patch":
         return _patch_calls(str(tool_input.get("command") or ""))
+    if name.lower() in _CODEX_SHELL_TOOLS:
+        command = _shell_command(tool_input.get("command") or tool_input.get("cmd"))
+        return [("Bash", {**tool_input, "command": command})]
     return [(name, tool_input)]
 
 
