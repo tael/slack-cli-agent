@@ -42,8 +42,13 @@ def ScreenTail(raw: str) -> str:
     return strip_screen(raw)
 
 
-def make_cmd() -> list[str]:
-    settings = {"hooks": {"Stop": [BOT_STOP_HOOK]}, "permissions": {}}
+def make_cmd(finish_hook_timeout: float | None = None) -> list[str]:
+    stop_entry = json.loads(json.dumps(BOT_STOP_HOOK))
+    if finish_hook_timeout is not None:
+        stop_entry["hooks"].append(
+            {"type": "command", "command": "python /x/guard/finish_hook.py", "timeout": finish_hook_timeout},
+        )
+    settings = {"hooks": {"Stop": [stop_entry]}, "permissions": {}}
     return [
         "claude", "-p", "--output-format", "json", "--model", "m", "--settings", json.dumps(settings),
         "--session-id", SID, "--", "안녕 -p",
@@ -80,6 +85,7 @@ class Harness:
         self.fallback_timeouts: list[float] = []
         self.on_read: Callable[[Path, float, FakePtyBackend], None] = lambda *_: None
         self.script: list[str] = []
+        self.finish_hook_timeout: float | None = None
 
     def factory(self, argv: list[str], env: Any, cwd: str) -> ScriptedBackend:
         self.argvs.append(argv)
@@ -103,7 +109,9 @@ class Harness:
 
     def run(self, timeout: float = 100.0) -> StreamedProcess:
         env = {"HOME": str(self.tmp), "CLAUDE_CODE_TMPDIR": str(self.tmp), "CI": "1"}
-        return self.transport().run(make_cmd(), str(self.tmp / "cwd"), timeout, env)
+        return self.transport().run(
+            make_cmd(self.finish_hook_timeout), str(self.tmp / "cwd"), timeout, env,
+        )
 
 
 @pytest.fixture

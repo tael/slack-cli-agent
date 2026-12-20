@@ -25,6 +25,7 @@ from slack_cli_agent.core.audit_execution_path import (
 from slack_cli_agent.core.secrets import redact
 from slack_cli_agent.engine.claude_interactive.argv import (
     InteractiveArgvError,
+    finish_hook_timeout_s,
     session_id_of,
     to_interactive_argv,
 )
@@ -34,6 +35,7 @@ from slack_cli_agent.engine.claude_interactive.completion import (
     REASON_TIMEOUT,
     Completion,
     HookEvent,
+    StopWaits,
     decide_completion,
     grace_remaining_s,
     last_stop_ns,
@@ -77,6 +79,8 @@ EXIT_WAIT_S = 10.0
 POLL_S = 0.5
 #: Read tick while a Stop waits for the hook's verdict, so an allow ends the turn within this.
 VERDICT_POLL_S = 0.1
+#: Seconds added to the finish hook's own timeout before the driver stops waiting for its verdict.
+VERDICT_WAIT_MARGIN_S = 5.0
 #: Shortest read while waiting for a grace expiry, so a clock that is already
 #: past it cannot turn the wait into a busy loop.
 MIN_GRACE_READ_S = 0.02
@@ -221,6 +225,9 @@ class InteractiveTransport:
         self, backend: PtyBackend, turn_dir: Path, transcript: Path, offset: int, session_id: str,
         started: float, deadline: float, cmd: list[str], timeout: float,
     ) -> StreamedProcess:
+        hook_timeout = finish_hook_timeout_s(cmd)
+        verdict_wait_s = None if hook_timeout is None else hook_timeout + VERDICT_WAIT_MARGIN_S
+        waits = StopWaits(verdict_wait_s=verdict_wait_s)
         screen = ScreenBuffer()
         denials = PermissionDenials()
         completion: Completion | None = None
@@ -229,7 +236,7 @@ class InteractiveTransport:
             if self.clock.now() >= deadline:
                 backend.terminate(grace=MIN_TERMINATE_GRACE_S)
                 raise self._timeout(cmd, timeout, turn_dir, started)
-            chunk = backend.read(self._read_timeout(events))
+            chunk = backend.read(self._read_timeout(events, verdict_wait_s))
             events = load_events(turn_dir)
             if chunk:
                 screen.feed(chunk)
@@ -237,9 +244,15 @@ class InteractiveTransport:
                     self._deny_permission_prompt(backend, screen, denials)
             completion = decide_completion(
                 events, now_ns=int(self.clock.now() * NS_PER_S), cap_s=deadline - started,
+                waits=waits,
             )
             if completion is None and backend.poll() is not None:
                 break
+        if completion is not None and completion.verdict_timed_out:
+            log.warning(
+                "Stop 훅 판정이 %.0f초 안에 오지 않아 유예 기준으로 턴을 마친다(session=%s)",
+                verdict_wait_s or 0.0, session_id,
+            )
         decided = self.clock.now()
         exit_wait_sec, terminate_sec = self._leave(backend, completion, deadline)
         if completion is None:
@@ -253,9 +266,11 @@ class InteractiveTransport:
         extra = {"execution_path": PATH_INTERACTIVE, TAIL_KEY: tail, **denials.as_block()}
         return self._render(completion, transcript, offset, session_id, started, extra)
 
-    def _read_timeout(self, events: list[HookEvent]) -> float:
+    def _read_timeout(self, events: list[HookEvent], verdict_wait_s: float | None = None) -> float:
         """One poll tick, shortened to land on the Stop grace expiry when that comes sooner."""
-        remaining = grace_remaining_s(events, now_ns=int(self.clock.now() * NS_PER_S))
+        remaining = grace_remaining_s(
+            events, now_ns=int(self.clock.now() * NS_PER_S), verdict_wait_s=verdict_wait_s,
+        )
         if remaining is None:
             return POLL_S
         return min(VERDICT_POLL_S, max(remaining, MIN_GRACE_READ_S))

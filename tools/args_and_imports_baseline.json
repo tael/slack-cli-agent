@@ -39,8 +39,6 @@
     "src/slack_cli_agent/dm/daily_report.py::DmDailyReport.__init__": 9,
     "src/slack_cli_agent/dm/service.py::DmReplyService.__init__": 11,
     "src/slack_cli_agent/engine/base.py::EngineResponse.failure": 6,
-    "src/slack_cli_agent/engine/claude_interactive/completion.py::_stop_reason": 6,
-    "src/slack_cli_agent/engine/claude_interactive/completion.py::decide_completion": 6,
     "src/slack_cli_agent/engine/claude_interactive/pty_driver.py::drive_startup": 7,
     "src/slack_cli_agent/engine/claude_interactive/transport.py::InteractiveTransport._fallback": 6,
     "src/slack_cli_agent/engine/claude_interactive/transport.py::InteractiveTransport._finish": 9,

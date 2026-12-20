@@ -12,11 +12,11 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, STOP_OUTCOME_EVENT
+from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, STOP_OUTCOME_EVENT
 
 NS_PER_S = 1_000_000_000
 
@@ -44,6 +44,24 @@ AGENT_TOOL = "Agent"
 
 
 @dataclass(frozen=True)
+class StopWaits:
+    """How long the latest Stop waits before the turn counts as done on its own.
+
+    `verdict_wait_s` is set when the finish hook is registered for the turn: the
+    hook may run longer than `block_grace_s` and then block, so a Stop without a
+    verdict waits that long instead of the grace.
+    """
+
+    block_grace_s: float = DEFAULT_BLOCK_GRACE_S
+    team_settle_s: float = DEFAULT_TEAM_SETTLE_S
+    quiet_s: float = DEFAULT_QUIET_S
+    verdict_wait_s: float | None = None
+
+
+DEFAULT_WAITS = StopWaits()
+
+
+@dataclass(frozen=True)
 class HookEvent:
     name: str
     stamp_ns: int
@@ -62,6 +80,8 @@ class Completion:
     stop_count: int
     is_error: bool = False
     error_text: str = ""
+    # The Stop hook was registered but gave no verdict within its wait cap.
+    verdict_timed_out: bool = False
 
 
 def load_events(turn_dir: Path) -> list[HookEvent]:
@@ -96,24 +116,30 @@ def _turn_events(events: Iterable[HookEvent]) -> tuple[list[HookEvent], str | No
     return turn, prompt_id
 
 
-def stop_allowed(turn: list[HookEvent], stops: list[HookEvent]) -> bool:
-    """Whether the hook recorded "allow" for the turn's latest Stop.
+def stop_verdict(turn: list[HookEvent], stops: list[HookEvent]) -> str | None:
+    """The hook's recorded outcome for the turn's latest Stop, or None when there is none yet.
 
     Verdicts pair with Stops by order, so they must be as many as the Stops: a
     missing verdict (hook off, crashed or timed out, Stop not recorded) leaves
-    the grace in charge. A verdict whose answer text differs from the Stop's
+    the caller without one. A verdict whose answer text differs from the Stop's
     belongs to another Stop and does not count.
     """
     verdicts = [e for e in turn if e.name == STOP_OUTCOME_EVENT]
     if not stops or len(verdicts) != len(stops):
-        return False
+        return None
     last, verdict = stops[-1].payload, verdicts[-1].payload
-    if verdict.get("outcome") != OUTCOME_ALLOW:
-        return False
     if bool(last.get("stop_hook_active")) != bool(verdict.get("stop_hook_active")):
-        return False
+        return None
     said, seen = last.get("last_assistant_message"), verdict.get("last_assistant_message")
-    return said is None or seen is None or said == seen
+    if said is not None and seen is not None and said != seen:
+        return None
+    outcome = verdict.get("outcome")
+    return outcome if isinstance(outcome, str) else None
+
+
+def stop_allowed(turn: list[HookEvent], stops: list[HookEvent]) -> bool:
+    """Whether the hook recorded "allow" for the turn's latest Stop."""
+    return stop_verdict(turn, stops) == OUTCOME_ALLOW
 
 
 def _is_spawn(event: HookEvent) -> bool:
@@ -249,9 +275,7 @@ def _failure_text(event: HookEvent) -> str:
 
 def decide_completion(
     events: Iterable[HookEvent], *, now_ns: int,
-    block_grace_s: float = DEFAULT_BLOCK_GRACE_S,
-    team_settle_s: float = DEFAULT_TEAM_SETTLE_S,
-    quiet_s: float = DEFAULT_QUIET_S,
+    waits: StopWaits = DEFAULT_WAITS,
     cap_s: float = DEFAULT_CAP_S,
 ) -> Completion | None:
     """The turn's completion, or None while it is still running.
@@ -259,12 +283,17 @@ def decide_completion(
     `now_ns` is time.monotonic_ns() on the same clock as the recorded stamps.
     Without teammates the last Stop completes the turn at once when it is the
     continuation of a blocked Stop (stop_hook_active) or the Stop hook recorded
-    "allow" for it (`stop_allowed`), else once `block_grace_s` passes with no
+    "allow" for it (`stop_allowed`), else once `waits.block_grace_s` passes with no
     further Stop, since a hook may still block it. With
     teammates every one must have a TeammateIdle (or SubagentStop) record, and
-    then `team_settle_s` of silence after the last Stop is needed, because the
+    then `waits.team_settle_s` of silence after the last Stop is needed, because the
     lead stops again once per teammate message it consumes; without that
-    `quiet_s` applies. `cap_s` from the prompt ends any turn.
+    `waits.quiet_s` applies. `cap_s` from the prompt ends any turn.
+
+    `waits.verdict_wait_s` is set when the finish hook is registered for the turn.
+    The last Stop is then not decided by the grace: an "allow" verdict completes it, a "block" verdict
+    keeps the turn open for the continuation, and only `waits.verdict_wait_s` of
+    silence with no verdict falls back to completing (Completion.verdict_timed_out).
     """
     turn, prompt_id = _turn_events(events)
     if not turn:
@@ -276,12 +305,26 @@ def decide_completion(
     if any(e.name == "SessionEnd" for e in turn) and stops:
         return _build(REASON_SESSION_END, turn, prompt_id, stops)
     if stops:
-        reason = _stop_reason(turn, stops[-1], now_ns, block_grace_s, team_settle_s, quiet_s)
+        reason = _stop_reason(turn, stops[-1], now_ns, waits)
         if reason is not None:
-            return _build(reason, turn, prompt_id, stops)
+            done = _build(reason, turn, prompt_id, stops)
+            if _verdict_missing(turn, stops, waits.verdict_wait_s):
+                done = replace(done, verdict_timed_out=True)
+            return done
     if now_ns - turn[0].stamp_ns >= cap_s * NS_PER_S:
         return _build(REASON_CAP, turn, prompt_id, stops)
     return None
+
+
+def _verdict_missing(
+    turn: list[HookEvent], stops: list[HookEvent], verdict_wait_s: float | None,
+) -> bool:
+    """A no-teammate Stop ended by the wait cap although the registered hook never answered."""
+    return (
+        verdict_wait_s is not None and teammate_count(turn) == 0
+        and not stops[-1].payload.get("stop_hook_active")
+        and stop_verdict(turn, stops) is None
+    )
 
 
 def last_stop_ns(events: Iterable[HookEvent]) -> int | None:
@@ -293,6 +336,7 @@ def last_stop_ns(events: Iterable[HookEvent]) -> int | None:
 
 def grace_remaining_s(
     events: Iterable[HookEvent], *, now_ns: int, block_grace_s: float = DEFAULT_BLOCK_GRACE_S,
+    verdict_wait_s: float | None = None,
 ) -> float | None:
     """Seconds until decide_completion can end a no-teammate turn on its own grace.
 
@@ -305,30 +349,34 @@ def grace_remaining_s(
     stops = [e for e in turn if e.name == "Stop"]
     if not stops or teammate_count(turn) != 0 or stops[-1].payload.get("stop_hook_active"):
         return None
-    if stop_allowed(turn, stops):
+    verdict = stop_verdict(turn, stops)
+    if verdict == OUTCOME_ALLOW:
         return 0.0
-    return max(0.0, block_grace_s - (now_ns - stops[-1].stamp_ns) / NS_PER_S)
+    if verdict == OUTCOME_BLOCK:
+        return None
+    wait_s = block_grace_s if verdict_wait_s is None or verdict is not None else verdict_wait_s
+    return max(0.0, wait_s - (now_ns - stops[-1].stamp_ns) / NS_PER_S)
 
 
 def _stop_reason(
-    turn: list[HookEvent], last: HookEvent, now_ns: int,
-    block_grace_s: float, team_settle_s: float, quiet_s: float,
+    turn: list[HookEvent], last: HookEvent, now_ns: int, waits: StopWaits,
 ) -> str | None:
     silent_s = (now_ns - last.stamp_ns) / NS_PER_S
     if teammate_count(turn) == 0:
-        if (
-            last.payload.get("stop_hook_active") or silent_s >= block_grace_s
-            or stop_allowed(turn, [e for e in turn if e.name == "Stop"])
-        ):
+        verdict = stop_verdict(turn, [e for e in turn if e.name == "Stop"])
+        if last.payload.get("stop_hook_active") or verdict == OUTCOME_ALLOW:
             return REASON_STOP
-        return None
+        if verdict == OUTCOME_BLOCK:
+            return None
+        wait_s = waits.block_grace_s if waits.verdict_wait_s is None or verdict is not None else waits.verdict_wait_s
+        return REASON_STOP if silent_s >= wait_s else None
     if _all_teammates_done(turn):
-        if silent_s < team_settle_s:
+        if silent_s < waits.team_settle_s:
             return None
         answered = lead_answered_teammates(
             last.payload.get("transcript_path"), _spawned_names(turn),
         )
         if answered is False:
-            return REASON_QUIET if silent_s >= quiet_s else None
+            return REASON_QUIET if silent_s >= waits.quiet_s else None
         return REASON_TEAMMATES_IDLE
-    return REASON_QUIET if silent_s >= quiet_s else None
+    return REASON_QUIET if silent_s >= waits.quiet_s else None

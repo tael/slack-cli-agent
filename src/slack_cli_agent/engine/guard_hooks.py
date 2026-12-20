@@ -24,6 +24,11 @@ def _hook_command(script: Path) -> str:
 #: another in it.
 GUARD_DISPATCH_TIMEOUT_SEC = 60
 
+#: Seconds Claude Code gives the finish-review Stop hook (claim verifier and
+#: judges run in it). The interactive driver derives its wait for the hook's
+#: verdict from this value.
+FINISH_HOOK_TIMEOUT_SEC = 180
+
 #: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
 #: process (guard/pretool/dispatch, the order is dispatch.ORDER). Unlike
 #: progress_hook_settings() this fragment does not vary per request, so it is
@@ -56,7 +61,11 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
         "Stop": [
             {
                 "matcher": "*",
-                "hooks": [{"type": "command", "command": _hook_command(finish_hook.HOOK_SCRIPT)}],
+                "hooks": [{
+                    "type": "command",
+                    "command": _hook_command(finish_hook.HOOK_SCRIPT),
+                    "timeout": FINISH_HOOK_TIMEOUT_SEC,
+                }],
             },
         ],
         # Writes the pending plan record the planner subagent settles

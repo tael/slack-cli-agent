@@ -20,6 +20,7 @@ from slack_cli_agent.engine.claude_interactive import transport as transport_mod
 from slack_cli_agent.engine.claude_interactive.completion import (
     NS_PER_S,
     HookEvent,
+    StopWaits,
     decide_completion,
     grace_remaining_s,
     last_stop_ns,
@@ -285,3 +286,87 @@ class TestTransportVerdict:
         monkeypatch.setattr(harness, "factory", spy)
         self._run(harness, "allow")
         assert seen[0][STOP_OUTCOME_ENV] == str(harness.turn_dirs[0])
+
+
+HOOK_WAIT_S = 185.0
+WAITS = StopWaits(verdict_wait_s=HOOK_WAIT_S)
+
+
+class TestLateVerdictWait:
+    """With the finish hook registered the Stop is decided by its verdict, not by the 2 s grace."""
+
+    def test_slow_allow_completes_when_it_lands(self) -> None:
+        events = _events(10 * NS_PER_S, last_assistant_message="답")
+        assert decide_completion(events, now_ns=13 * NS_PER_S, waits=WAITS) is None
+        assert grace_remaining_s(events, now_ns=13 * NS_PER_S, verdict_wait_s=HOOK_WAIT_S) == pytest.approx(182.0)
+        events.append(_verdict(13 * NS_PER_S, "allow", last_assistant_message="답"))
+        done = decide_completion(events, now_ns=13 * NS_PER_S, waits=WAITS)
+        assert done is not None and not done.verdict_timed_out
+
+    def test_slow_block_keeps_the_turn_open_until_the_continuation(self) -> None:
+        events = [*_events(10 * NS_PER_S), _verdict(13 * NS_PER_S, "block")]
+        assert decide_completion(events, now_ns=60 * NS_PER_S, waits=WAITS) is None
+        assert grace_remaining_s(events, now_ns=60 * NS_PER_S, verdict_wait_s=HOOK_WAIT_S) is None
+        events.append(HookEvent("Stop", 70 * NS_PER_S, {"prompt_id": "p1", "stop_hook_active": True}))
+        assert decide_completion(events, now_ns=70 * NS_PER_S, waits=WAITS) is not None
+
+    def test_not_registered_keeps_the_grace(self) -> None:
+        events = _events(10 * NS_PER_S)
+        done = decide_completion(events, now_ns=12 * NS_PER_S)
+        assert done is not None and not done.verdict_timed_out
+
+    def test_no_verdict_falls_back_after_the_wait_cap(self) -> None:
+        events = _events(10 * NS_PER_S)
+        assert decide_completion(events, now_ns=194 * NS_PER_S, waits=WAITS) is None
+        done = decide_completion(events, now_ns=195 * NS_PER_S, waits=WAITS)
+        assert done is not None and done.reason == "stop" and done.verdict_timed_out
+
+    def test_deferred_hook_uses_the_grace(self) -> None:
+        events = [*_events(10 * NS_PER_S), _verdict(11, "defer")]
+        done = decide_completion(events, now_ns=12 * NS_PER_S, waits=WAITS)
+        assert done is not None and not done.verdict_timed_out
+
+
+class TestTransportLateVerdict:
+    def _run(
+        self, harness: Harness, *, registered: bool, verdict_at: float | None, outcome: str = "allow",
+        continuation_at: float | None = None,
+    ) -> dict[str, Any]:
+        harness.finish_hook_timeout = 180.0 if registered else None
+
+        def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+            if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+                hook(turn_dir, "UserPromptSubmit", 1)
+            if now >= 8 and not list(turn_dir.glob("Stop-8*")):
+                hook(turn_dir, "Stop", 8, last_assistant_message="답", stop_hook_active=False)
+            if verdict_at is not None and now >= verdict_at and not list(turn_dir.glob("StopOutcome-*")):
+                hook(turn_dir, "StopOutcome", verdict_at, outcome=outcome, stop_hook_active=False,
+                     last_assistant_message="답")
+            if continuation_at is not None and now >= continuation_at and not list(turn_dir.glob("Stop-9*")):
+                hook(turn_dir, "Stop", continuation_at, last_assistant_message="고친 답", stop_hook_active=True)
+
+        harness.on_read = on_read
+        return json.loads(harness.run(timeout=1000.0).stdout)
+
+    def test_slow_allow_completes_at_the_verdict_not_the_grace(self, harness: Harness) -> None:
+        result = self._run(harness, registered=True, verdict_at=11.0)
+        assert tail_of(result)["completion_wait_sec"] == pytest.approx(3.0, abs=0.3)
+
+    def test_slow_block_continues_to_the_second_stop(self, harness: Harness) -> None:
+        result = self._run(
+            harness, registered=True, verdict_at=11.0, outcome="block", continuation_at=95.0,
+        )
+        assert result["result"] == "고친 답"
+        assert result["interactive"]["stop_hook_active"] is True
+
+    def test_not_registered_completes_on_the_grace_before_a_late_verdict(self, harness: Harness) -> None:
+        result = self._run(harness, registered=False, verdict_at=11.0)
+        assert tail_of(result)["completion_wait_sec"] == pytest.approx(2.0, abs=0.2)
+
+    def test_verdict_never_arrives_falls_back_after_the_cap(
+        self, harness: Harness, caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        with caplog.at_level("WARNING"):
+            result = self._run(harness, registered=True, verdict_at=None)
+        assert tail_of(result)["completion_wait_sec"] == pytest.approx(185.0, abs=0.3)
+        assert any("판정이" in record.getMessage() for record in caplog.records)

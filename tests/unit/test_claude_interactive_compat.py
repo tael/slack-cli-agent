@@ -39,7 +39,7 @@ GOLDEN_SETTINGS = {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/output_cap.py",
         }]}],
         "Stop": [{"matcher": "*", "hooks": [{
-            "type": "command", "command": "<PY> <PKG>/guard/finish_hook.py",
+            "type": "command", "command": "<PY> <PKG>/guard/finish_hook.py", "timeout": 180,
         }]}],
         "UserPromptSubmit": [{"hooks": [{
             "type": "command", "command": "<PY> <PKG>/guard/plan_start.py", "timeout": 45,

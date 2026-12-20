@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.engine.claude_interactive.stop_shim import RECORDED_EVENTS
+from slack_cli_agent.engine.guard_hooks import FINISH_HOOK_TIMEOUT_SEC
+from slack_cli_agent.guard import finish_hook
 
 SHIM_MODULE = "slack_cli_agent.engine.claude_interactive.stop_shim"
 SHIM_TIMEOUT_S = 10
+FINISH_HOOK_SCRIPT_NAME = finish_hook.HOOK_SCRIPT.name
 SPAWN_EVENT = "PreToolUse"
 SPAWN_TOOL = "Agent"
 PROMPT_SEPARATOR = "--"
@@ -23,6 +26,20 @@ ADDITIONAL_DIRS_KEY = "additionalDirectories"
 
 class InteractiveArgvError(ValueError):
     """The -p argv lacks something the interactive form needs; run -p instead."""
+
+
+def finish_hook_timeout_s(cmd: Sequence[str]) -> float | None:
+    """The timeout of the finish-review Stop hook in the -p argv's --settings, None when it is not registered."""
+    try:
+        settings: Any = json.loads(cmd[_flag_value_index(cmd, "--settings") + 1])
+        entries = settings["hooks"]["Stop"]
+        for entry in entries:
+            for hook in entry["hooks"]:
+                if FINISH_HOOK_SCRIPT_NAME in str(hook.get("command")):
+                    return float(hook.get("timeout") or FINISH_HOOK_TIMEOUT_SEC)
+    except (InteractiveArgvError, IndexError, KeyError, TypeError, ValueError, AttributeError):
+        return None
+    return None
 
 
 def shim_command(shim_python: str, turn_dir: Path) -> str:
