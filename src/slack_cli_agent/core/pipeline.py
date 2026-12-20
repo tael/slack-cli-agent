@@ -564,21 +564,10 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
 
     def _run_engine(self, turn: _Turn) -> None:
         """Runs the engine, once more on a fresh session when the resumed one broke."""
-        ctx = turn.ctx
         # Covers the retry too: a new-session retry is the same wait for the
         # person watching, and closing the display between the two attempts
         # would read as the request having finished.
-        turn.ack = self._intake_ack_watcher(
-            ctx, turn.config, turn.tier, start=turn.start, sources=self._turn_plan_sources(turn.tools),
-            delegation=turn.delegation,
-            post=lambda text: self._publisher.post_receipt(
-                ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat,
-            ),
-            plan_path=lambda: (
-                self._plan_file(self._engine.serving_name(), turn.request.session_id or "", turn.workdir)
-                if self._plan_file is not None and turn.request.session_id else None
-            ),
-        )
+        turn.ack = self._intake_ack_watcher(turn)
         with self._progress_session(turn), turn.ack or nullcontext(), self._prestart_or_serial(turn):
             self._invoke(turn)
             if (budget := self._retry.budget(turn, self._monotonic() - turn.mono_start, self._auto_resume)) is not None:

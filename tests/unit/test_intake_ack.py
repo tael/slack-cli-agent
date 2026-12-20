@@ -15,7 +15,8 @@ from test_pipeline import build_pipeline, make_ctx, ok_response
 
 from slack_cli_agent.config.channel import ChannelConfig
 from slack_cli_agent.config.settings import RuntimeSettings
-from slack_cli_agent.core.intake_ack import IntakeAck, ack_record_path
+from slack_cli_agent.core.intake_ack import AckFiles, IntakeAck, ack_record_path, prestart_plan
+from slack_cli_agent.core.pipeline_ack import prestart_path_of
 
 ACK = "오늘 서울 기준으로 날씨를 확인해볼게요"
 
@@ -195,6 +196,112 @@ class TestIntakeAck:
             raise ValueError("engine")
         _hold(0.1)
         assert not [t for t in threading.enumerate() if t.name == "intake-ack"]
+
+
+def _prestart(path: Path, *, status: str = "ok", **plan: Any) -> None:
+    fields = {"turn_id": "t", "status": status, "finished_at": time.time()}
+    if status == "ok":
+        fields["plan"] = {"type": "short", "branches": [], "ack": ACK, **plan}
+    _write(path, fields)
+
+
+class TestPrestartAck:
+    """The bot's planner result lets the ack go before the hook has written the plan file."""
+
+    def _ack(self, plan_file: Path, prestart: Path, poster: Poster, **over: Any) -> IntakeAck:
+        return IntakeAck(
+            resolve_plan=lambda: plan_file, files=AckFiles(prestart=lambda: prestart), post=poster,
+            after_sec=0.0, start=time.time() - 1.0, poll_sec=0.01, **over,
+        )
+
+    def test_posts_from_the_prestart_result_while_the_plan_file_is_still_pending(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _write(plan_file, {"status": "pending", "started_at": time.time()})
+        _prestart(prestart, work="read")
+        with self._ack(plan_file, prestart, poster):
+            _wait_for(lambda: poster.texts)
+        assert poster.texts == [ACK]
+
+    def test_posts_when_the_plan_file_does_not_exist_yet(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _prestart(prestart)
+        with self._ack(plan_file, prestart, poster) as ack:
+            _wait_for(lambda: poster.texts)
+        assert poster.texts == [ACK] and ack.outcome.source == "plan"
+
+    def test_waits_while_the_planner_is_running(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _write(prestart, {"turn_id": "t", "status": "running"})
+        with self._ack(plan_file, prestart, poster):
+            _hold(0.2)
+            assert poster.texts == []
+            _prestart(prestart)
+            _wait_for(lambda: poster.texts)
+        assert poster.texts == [ACK]
+
+    @pytest.mark.parametrize("status", ["timeout", "error:cli", "bad_output"])
+    def test_a_failed_planner_posts_nothing(self, tmp_path: Path, status: str) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _prestart(prestart, status=status)
+        with self._ack(plan_file, prestart, poster):
+            _hold(0.2)
+        assert poster.texts == []
+
+    def test_work_none_posts_nothing_from_either_source(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _prestart(prestart, work="none")
+        with self._ack(plan_file, prestart, poster) as ack:
+            _hold(0.2)
+        assert poster.texts == [] and ack.outcome.reason == "no_work"
+
+    def test_a_settled_work_none_wins_over_a_prestart_that_has_an_ack(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _write(plan_file, _plan(work="none"))
+        _prestart(prestart, work="read")
+        with self._ack(plan_file, prestart, poster):
+            _hold(0.2)
+        assert poster.texts == []
+
+    def test_a_settled_plan_file_posts_once_even_with_a_prestart_result(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _write(plan_file, _plan())
+        _prestart(prestart, ack="다른 문장")
+        with self._ack(plan_file, prestart, poster):
+            _wait_for(lambda: poster.texts)
+            _hold(0.1)
+        assert poster.texts == [ACK]
+
+    def test_another_claimant_that_already_acked_blocks_the_post(self, tmp_path: Path) -> None:
+        from slack_cli_agent.core.ack_claims import AckClaims
+
+        claim = AckClaims(tmp_path / "claims").for_request("C1", "1.1")
+        assert claim.claim("haiku")
+        claim.record_posted(owner="haiku", source="haiku", posted_at=time.time(), message_ts=("9.9",))
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _prestart(prestart)
+        with self._ack(plan_file, prestart, poster, claims=claim) as ack:
+            _hold(0.2)
+        assert poster.texts == [] and ack.outcome.source == "haiku"
+
+    def test_a_stale_result_is_not_posted(self, tmp_path: Path) -> None:
+        plan_file, prestart, poster = tmp_path / "t.plan.json", tmp_path / "pre.json", Poster()
+        _write(prestart, {"turn_id": "t", "status": "ok", "finished_at": time.time() - 60, "plan": {"ack": ACK}})
+        with self._ack(plan_file, prestart, poster):
+            _hold(0.2)
+        assert poster.texts == []
+
+    def test_prestart_plan_needs_an_ok_result_with_a_plan(self) -> None:
+        assert prestart_plan(None) is None
+        assert prestart_plan({"status": "running"}) is None
+        assert prestart_plan({"status": "ok", "plan": "x"}) is None
+        assert prestart_plan({"status": "ok", "finished_at": 5.0, "plan": {"ack": "a", "work": "read"}}) == {
+            "status": "ok", "ack": "a", "work": "read", "finished_at": 5.0,
+        }
+
+    def test_the_path_comes_from_the_engine_env_when_it_is_set(self) -> None:
+        assert prestart_path_of({}) is None
+        assert prestart_path_of({"SCA_PLAN_PRESTART": " "}) is None
+        assert prestart_path_of({"SCA_PLAN_PRESTART": "/tmp/p.json"}) == Path("/tmp/p.json")
 
 
 class TestPipeline:

@@ -23,6 +23,7 @@ from slack_cli_agent.core.fast_ack import (
     HaikuResult,
     build_prompt,
     haiku_command,
+    judge_ack,
     parse_ack,
     prior_messages,
     strip_mentions,
@@ -197,6 +198,28 @@ class TestRun:
         assert rig.posts == [] and rig.result == expected
         assert rig.claims.for_request("C1", TS).read() == {}
         assert rig.process.closed
+
+    @pytest.mark.parametrize(("answer", "reason"), [
+        (HaikuResult("ok", "SKIP"), "token"),
+        (HaikuResult("ok", "조회·작성·발송할 일이 없는 인사"), "echo"),
+    ])
+    def test_a_skip_records_whether_the_token_or_the_echo_check_caused_it(
+        self, tmp_path: Path, answer: HaikuResult, reason: str,
+    ) -> None:
+        rig = Rig(tmp_path, answer)
+        rig.run()
+        assert rig.audits[-1]["result"] == "skip" and rig.audits[-1]["skip_reason"] == reason
+
+    @pytest.mark.parametrize("answer", [HaikuResult("error"), HaikuResult("timeout"), HaikuResult("ok", "<@U1>")])
+    def test_error_and_timeout_rows_have_no_skip_reason(self, tmp_path: Path, answer: HaikuResult) -> None:
+        rig = Rig(tmp_path, answer)
+        rig.run()
+        assert "skip_reason" not in rig.audits[-1]
+
+    def test_judge_ack_names_the_reason(self) -> None:
+        assert judge_ack("SKIP") == ("skip", "", "token")
+        assert judge_ack("조회·작성·발송할 일이 없는 인사")[::2] == ("skip", "echo")
+        assert judge_ack("날씨를 확인할게요")[0] == "ok"
 
     def test_a_request_the_worker_would_not_ack_launches_nothing(self, tmp_path: Path) -> None:
         rig = Rig(tmp_path, HaikuResult("ok", "x"), target=False)

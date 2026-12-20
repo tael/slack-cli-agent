@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from ..auth.policy import turn_tier
 from ..config.channel import channel_is_rich, reply_is_flat
-from .intake_ack import IntakeAck
+from ..guard.plan_agent import PRESTART_ENV
+from .intake_ack import AckFiles, IntakeAck
 from .pipeline_ports import MessageDeleter
 
 if TYPE_CHECKING:
@@ -21,6 +22,12 @@ if TYPE_CHECKING:
     from .context import RequestContext
     from .pipeline import _Turn
     from .pipeline_ports import AccessPolicyPort, ChannelLookupPort, PublisherPort
+
+
+def prestart_path_of(engine_env: Mapping[str, str]) -> Path | None:
+    """The planner prestart result file of a turn; None until its engine env has the path."""
+    value = str(engine_env.get(PRESTART_ENV, "")).strip()
+    return Path(value) if value else None
 
 
 class TurnBasis(NamedTuple):
@@ -80,6 +87,8 @@ class IntakeAckStageMixin:
 
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
 
+        def _turn_plan_sources(self, tools: ToolSelection) -> list[str]: ...
+
     def _turn_basis(self, ctx: RequestContext) -> TurnBasis:
         """Who asks, the tier, the tools and whether the turn can delegate.
 
@@ -113,26 +122,37 @@ class IntakeAckStageMixin:
         publisher = self._publisher
         return AckTarget(post=lambda text: publisher.post_receipt(ctx.channel, ctx.thread_ts, text, rich, flat=flat))
 
-    def _intake_ack_watcher(
-        self, ctx: RequestContext, config: ChannelConfig | None, tier: str, *, start: float,
-        post: Callable[[str], object], plan_path: Callable[[], Path | None],
-        sources: Sequence[str] = (), delegation: bool = False,
-    ) -> IntakeAck | None:
+    def _intake_ack_watcher(self, turn: _Turn) -> IntakeAck | None:
         """The ack watcher for this request, or None when it does not apply."""
+        ctx, config, tier, delegation = turn.ctx, turn.config, turn.tier, turn.delegation
         if not self._intake_ack_applies(tier, config, delegation):
             return None
         checker = self._origin_alive
-        transcript = (
-            (lambda: _transcript_of_plan(plan_path())) if self._main_ack_applies(tier, config, delegation) else None
+        engine, request = self._engine, turn.request
+
+        def plan_path() -> Path | None:
+            if self._plan_file is None or not request.session_id:
+                return None
+            return self._plan_file(engine.serving_name(), request.session_id, turn.workdir)
+
+        main_ack = self._main_ack_applies(tier, config, delegation)
+        files = AckFiles(
+            transcript=(lambda: _transcript_of_plan(plan_path())) if main_ack else None,
+            prestart=lambda: prestart_path_of(turn.request.engine_env),
         )
         return IntakeAck(
-            resolve_plan=plan_path, post=post, after_sec=self._intake_ack_after_sec, start=start,
-            now=self._now, poll_sec=self._intake_ack_poll_sec, sources=sources,
+            resolve_plan=plan_path, post=self._receipt_poster(turn), after_sec=self._intake_ack_after_sec,
+            start=turn.start, now=self._now, poll_sec=self._intake_ack_poll_sec,
+            sources=self._turn_plan_sources(turn.tools),
             alive=(lambda: checker.alive(ctx.channel, ctx.ts)) if checker is not None else None,
-            resolve_transcript=transcript,
+            files=files,
             claims=self._ack_claims.for_request(ctx.channel, ctx.ts) if self._ack_claims is not None else None,
             origin_at=_slack_ts(ctx.ts),
         )
+
+    def _receipt_poster(self, turn: _Turn) -> Callable[[str], object]:
+        ctx = turn.ctx
+        return lambda text: self._publisher.post_receipt(ctx.channel, ctx.thread_ts, text, turn.rich, flat=turn.flat)
 
     def _intake_ack_applies(self, tier: str, config: ChannelConfig | None, delegation: bool) -> bool:
         """The ack comes from the plan, which only a delegating turn on the plan flow has."""

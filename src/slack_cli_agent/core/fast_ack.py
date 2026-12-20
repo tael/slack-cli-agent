@@ -138,17 +138,28 @@ def build_prompt(text: str, history: list[tuple[str, str]], now: datetime) -> st
     return "\n".join(lines)
 
 
-def parse_ack(raw: str, request: str = "") -> tuple[str, str]:
-    """("ok", sentence), ("skip", "") or ("error", "") from the model's answer text."""
+#: Why the model's answer was dropped, recorded on the fast_ack audit row as `skip_reason`.
+SKIP_TOKEN_REASON = "token"
+SKIP_ECHO_REASON = "echo"
+
+
+def judge_ack(raw: str, request: str = "") -> tuple[str, str, str]:
+    """(kind, sentence, skip reason) from the model's answer text; the reason is set only for a skip."""
     first = next((line.strip() for line in raw.splitlines() if line.strip()), "")
     if first.strip("`'\". ").upper() == SKIP_TOKEN:
-        return "skip", ""
+        return "skip", "", SKIP_TOKEN_REASON
     sentence = strip_mentions(first)
     if not sentence:
-        return "error", ""
+        return "error", "", ""
     if echoes_instructions(sentence, request):
-        return "skip", ""
-    return "ok", clean_ack(sentence)[:ACK_LIMIT]
+        return "skip", "", SKIP_ECHO_REASON
+    return "ok", clean_ack(sentence)[:ACK_LIMIT], ""
+
+
+def parse_ack(raw: str, request: str = "") -> tuple[str, str]:
+    """("ok", sentence), ("skip", "") or ("error", "") from the model's answer text."""
+    kind, sentence, _ = judge_ack(raw, request)
+    return kind, sentence
 
 
 @dataclass(frozen=True)
@@ -337,8 +348,10 @@ class FastAck:
             fields["model_sec"] = round(self._clock() - launched, 3)
             if answer.kind != "ok":
                 return answer.kind
-            kind, sentence = parse_ack(answer.text, ctx.text)
+            kind, sentence, skip_reason = judge_ack(answer.text, ctx.text)
             if kind != "ok":
+                if skip_reason:
+                    fields["skip_reason"] = skip_reason
                 return kind
             return self._post(ctx, target, sentence, origin, fields)
         finally:

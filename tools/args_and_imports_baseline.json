@@ -22,7 +22,6 @@
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline._correct_after_post": 6,
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline._excerpts_for": 10,
     "src/slack_cli_agent/core/pipeline.py::RequestPipeline._instruction_fingerprint": 8,
-    "src/slack_cli_agent/core/pipeline_ack.py::IntakeAckStageMixin._intake_ack_watcher": 8,
     "src/slack_cli_agent/core/pipeline_ports.py::AuditPort.record_request": 14,
     "src/slack_cli_agent/core/pipeline_ports.py::StatsFooterPublisher.apply_stats_footer": 10,
     "src/slack_cli_agent/core/pipeline_ports.py::ThreadLedgerPort.append": 6,

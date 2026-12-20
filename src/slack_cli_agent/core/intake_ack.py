@@ -83,6 +83,18 @@ def read_plan(path: Path | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def prestart_plan(result: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The fields judge_plan reads, from a finished prestart result; None while it runs or failed."""
+    if result is None or result.get("status") != "ok":
+        return None
+    plan = result.get("plan")
+    if not isinstance(plan, dict):
+        return None
+    return {
+        "status": "ok", "ack": plan.get("ack"), "work": plan.get("work"), "finished_at": result.get("finished_at"),
+    }
+
+
 #: The planner has no tools, so an ack that denies a named product's existence or ownership
 #: is a guess stated as fact.
 _DENIAL_RE = re.compile(r"(제품|서비스|모델|회사|앱|이름)[은는이가]?\s*(아니|아닌|없|존재하지)")
@@ -248,6 +260,16 @@ def _ts_of(result: object) -> tuple[str, ...]:
     return ()
 
 
+@dataclass(frozen=True)
+class AckFiles:
+    """Lookups of the files besides the plan file that an ack can come from; None leaves a source out."""
+
+    #: The session transcript, where the main model's `ACK:` line is.
+    transcript: Callable[[], Path | None] | None = None
+    #: The planner prestart result the bot writes before the engine has started.
+    prestart: Callable[[], Path | None] | None = None
+
+
 class IntakeAck:
     """Context manager entered beside the engine call; one per request."""
 
@@ -262,19 +284,22 @@ class IntakeAck:
         poll_sec: float = 1.0,
         alive: Callable[[], bool | None] | None = None,
         sources: Sequence[str] = (),
-        resolve_transcript: Callable[[], Path | None] | None = None,
+        files: AckFiles | None = None,
         claims: RequestClaim | None = None,
         origin_at: float | None = None,
     ) -> None:
         self._sources = tuple(sources)
+        files = files or AckFiles()
+        # The bot's own planner result: ready before the engine starts, unlike the hook-written plan file.
+        self._resolve_prestart = files.prestart
         # None keeps this watcher the only poster; set, the first to claim the request posts.
         self._claims = claims
         self._origin_at = origin_at
         self._resolve_plan = resolve_plan
         # The main model's `ACK:` line; None leaves the plan as the only source.
-        self._resolve_transcript = resolve_transcript
+        self._resolve_transcript = files.transcript
         self._transcript_offsets: dict[Path, int] = {}
-        self._main_decided = resolve_transcript is None
+        self._main_decided = files.transcript is None
         # The asker can delete the question mid-turn, leaving the ack alone in the channel
         # with its parent gone. ``alive`` is checked right before the ack posts; only a
         # definite deletion (False) skips, an unknown (None) still posts.
@@ -329,12 +354,20 @@ class IntakeAck:
             main = self._main_ack()
             if main and self._try_post(main, source="main"):
                 return
-            text, _ = judge_plan(
-                read_plan(self._safe_resolve()), start=self._start, sources=self._sources,
-            )
+            text, _ = self._judge()
             if text and self._try_post(text, source="plan"):
                 return
             self._stop.wait(self._poll)
+
+    def _judge(self) -> tuple[str, str]:
+        """(ack, "") or ("", reason), from the settled plan file, else the prestart result once the planner is done."""
+        text, reason = judge_plan(read_plan(self._safe_resolve()), start=self._start, sources=self._sources)
+        if text or reason == "no_work":
+            return text, reason
+        plan = prestart_plan(read_plan(self._safe_call(self._resolve_prestart)))
+        if plan is None:
+            return text, reason
+        return judge_plan(plan, start=self._start, sources=self._sources)
 
     def _main_ack(self) -> str:
         if self._main_decided:
@@ -452,7 +485,7 @@ class IntakeAck:
         if self._posted is not None:
             self.outcome = self._posted
         else:
-            _, reason = judge_plan(read_plan(path), start=self._start)
+            _, reason = self._judge()
             if not reason:
                 reason = (
                     "answer_before_threshold" if self._now() - self._start < self._after

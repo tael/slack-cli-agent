@@ -14,6 +14,7 @@ from test_intake_ack import Poster, _hold, _plan, _wait_for, _write
 
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.intake_ack import (
+    AckFiles,
     IntakeAck,
     read_main_ack,
     strip_leading_ack,
@@ -110,7 +111,7 @@ class TestStripLeadingAck:
 
 def _watcher(plan_file: Path, transcript: Path, poster: Poster, **kw: Any) -> IntakeAck:
     return IntakeAck(
-        resolve_plan=lambda: plan_file, resolve_transcript=lambda: transcript, post=poster,
+        resolve_plan=lambda: plan_file, files=AckFiles(transcript=lambda: transcript), post=poster,
         after_sec=0, start=time.time(), poll_sec=0.01, **kw,
     )
 
@@ -156,7 +157,7 @@ class TestIntakeAckMainSource:
         _append(first, _line("text", at=time.time() + 5, text="ACK: 이전 턴"))
         current = [first]
         ack = IntakeAck(
-            resolve_plan=lambda: plan_file, resolve_transcript=lambda: current[0], post=poster,
+            resolve_plan=lambda: plan_file, files=AckFiles(transcript=lambda: current[0]), post=poster,
             after_sec=0, start=time.time(), poll_sec=0.01,
         )
         with ack:
