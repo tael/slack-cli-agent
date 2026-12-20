@@ -16,8 +16,8 @@ SPAWN_EVENT = "PreToolUse"
 SPAWN_TOOL = "Agent"
 PROMPT_SEPARATOR = "--"
 ADD_DIR_FLAG = "--add-dir"
-#: The settings counterpart of --add-dir. The flag makes the TUI ask "Yes, add it" once per directory, and
-#: each answer costs about 3 seconds of key timing (measured: 4 directories 16.8 s per turn, 5.4 s without).
+#: The settings counterpart of --add-dir. The flag makes the TUI ask "Yes, add it" once per directory,
+#: and every dialog delays startup.
 ADDITIONAL_DIRS_KEY = "additionalDirectories"
 
 
