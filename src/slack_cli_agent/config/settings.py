@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 from ..prompt.composer import DEFAULT_SYSTEM_PROMPT_BUDGET_BYTES
-from ..prompt.retrieval import RetrievalConfig
+from ..prompt.retrieval import RetrievalConfig, RetrievalRoot
 
 
 def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
@@ -24,8 +25,33 @@ def retrieval_config_from(block: Mapping[str, Any] | None) -> RetrievalConfig:
         except (TypeError, ValueError):
             return default
 
+    def strings(key: str) -> tuple[str, ...]:
+        value = block.get(key)
+        if not isinstance(value, list):
+            return ()
+        return tuple(v for v in value if isinstance(v, str) and v)
+
+    def root(key: str) -> str | None:
+        value = block.get(key)
+        return str(Path(value).expanduser()) if isinstance(value, str) and value else None
+
+    roots = list(base.roots)
+    memory_root = root("memory_root")
+    if memory_root:
+        roots = [RetrievalRoot(memory_root, "memory") if r.kind == "memory" else r for r in roots]
+    vault_root = root("vault_root")
+    if vault_root:
+        roots.insert(0, RetrievalRoot(vault_root, "vault"))
+    private_root = root("private_root")
+    deny = list(base.deny_globs)
+    if private_root:
+        deny.append(private_root + "/**")
+    deny.extend(strings("deny_globs"))
+
     return replace(
         base,
+        roots=tuple(roots),
+        deny_globs=tuple(deny),
         enabled=block.get("enabled") is True,
         max_bytes=number("max_bytes", base.max_bytes, int),
         top_k=number("top_k", base.top_k, int),

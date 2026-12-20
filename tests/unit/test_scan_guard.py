@@ -198,18 +198,37 @@ def test_denied_command_in_chain_with_echo_is_still_denied() -> None:
 VAULT = f"{scan_guard.HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael"
 
 
-def test_vault_recursive_scan_is_not_a_risky_root() -> None:
-    """The vault is exempt from TCC, so a scan rooted inside it needs no dialog."""
+@pytest.fixture
+def vault_exempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scan_guard, "TCC_EXEMPT_PATHS", (VAULT,))
+    monkeypatch.setenv("SCA_TCC_EXEMPT_PATHS", VAULT)
+
+
+def test_exempt_paths_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+
+    monkeypatch.setenv("SCA_TCC_EXEMPT_PATHS", "/a/b:/c/d/")
+    try:
+        assert importlib.reload(scan_guard).TCC_EXEMPT_PATHS == ("/a/b", "/c/d")
+        monkeypatch.delenv("SCA_TCC_EXEMPT_PATHS")
+        assert importlib.reload(scan_guard).TCC_EXEMPT_PATHS == ()
+    finally:
+        monkeypatch.delenv("SCA_TCC_EXEMPT_PATHS", raising=False)
+        importlib.reload(scan_guard)
+
+
+def test_vault_recursive_scan_is_not_a_risky_root(vault_exempt) -> None:
+    """An exempt path needs no dialog, so a scan rooted inside it passes."""
     assert scan_guard.risk(VAULT) is None
     assert scan_guard.risk(f"{VAULT}/Topics") is None
 
 
-def test_vault_recursive_find_passes_through() -> None:
+def test_vault_recursive_find_passes_through(vault_exempt) -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"find '{VAULT}' -name '*.md'"))
     assert result is None
 
 
-def test_other_mobile_documents_subtree_is_still_denied() -> None:
+def test_other_mobile_documents_subtree_is_still_denied(vault_exempt) -> None:
     """Exemption covers the vault only; the rest of Mobile Documents stays protected."""
     other = f"{scan_guard.HOME}/Library/Mobile Documents/com~apple~CloudDocs"
     assert scan_guard.risk(other) == ("library", -1)

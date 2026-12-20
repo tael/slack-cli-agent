@@ -14,7 +14,6 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_VAULT_ROOT = str(Path.home() / "Library/Mobile Documents/iCloud~md~obsidian/Documents/tael")
 DEFAULT_MEMORY_ROOT = str(Path.home() / ".shinji/memory")
 DEFAULT_PRIVATE_ROOT = str(Path.home() / ".shinji/private")
 
@@ -44,10 +43,8 @@ class RetrievalRoot:
 
 
 def _default_roots() -> tuple[RetrievalRoot, ...]:
-    return (
-        RetrievalRoot(DEFAULT_VAULT_ROOT, "vault"),
-        RetrievalRoot(DEFAULT_MEMORY_ROOT, "memory"),
-    )
+    # The vault root is deployment-specific, so a profile adds it.
+    return (RetrievalRoot(DEFAULT_MEMORY_ROOT, "memory"),)
 
 
 @dataclass(frozen=True)
@@ -74,16 +71,6 @@ class RetrievalConfig:
         "**/*.png",
         "**/*.xlsx",
         "**/MEMORY.md",
-        "Topics/꿈노트.md",
-        "Topics/소송건 정리.*",
-        "Topics/지출노트/**",
-        "Topics/운동 루틴.md",
-        "bene-program-shared-account.md",
-        "secure-input-usage.md",
-        "home-external-domains.md",
-        "hermes-server-access-and-profiles.md",
-        "feedback-read-family-before-travel-answers.md",
-        "vroong.md",
     )
     memory_types: tuple[str, ...] = ("reference", "feedback")
     memory_owner_types: tuple[str, ...] = ("project",)
