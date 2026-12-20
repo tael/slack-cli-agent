@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 import sys
 import threading
 from collections.abc import Callable, Mapping
@@ -10,13 +12,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fake_exec import write_fake
 
 from slack_cli_agent.auth.principal import TrustLevel
 from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.config.settings import RuntimeSettings
+from slack_cli_agent.core.audit_warm import WARM_RAW_KEY
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.claude_sdk import SdkTransport, sdk_argv, sdk_env
+from slack_cli_agent.engine.runner import EngineRunner
 from slack_cli_agent.engine.stream_json import StreamJsonRun, StreamJsonTransport
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.engine.turn_cancel import TurnCancel, holding_cancel
@@ -239,11 +244,99 @@ def test_the_transport_priority_is_interactive_then_sdk_then_stream_json(tmp_pat
     assert not isinstance(interactive.transport_for(_request(tmp_path, interactive_session=True)), SdkTransport)
 
 
-def test_the_sdk_turn_never_prewarms(tmp_path: Path) -> None:
-    engine = _engine(tmp_path, {"sdk": True, "stream_json": True, "prewarm": True})
+def test_the_sdk_turn_follows_the_prewarm_option(tmp_path: Path) -> None:
+    on = _engine(tmp_path, {"sdk": True, "stream_json": True, "prewarm": True})
+    off = _engine(tmp_path, {"sdk": True, "stream_json": True})
+    sdk_only_off = _engine(tmp_path, {"sdk": True})
 
-    assert engine.can_warm(_request(tmp_path)) is False
-    assert engine.warm_block_reason(_request(tmp_path)) == "sdk_on"
+    assert on.can_warm(_request(tmp_path)) is True
+    assert on.warm_block_reason(_request(tmp_path)) == ""
+    assert off.can_warm(_request(tmp_path)) is False
+    assert off.warm_block_reason(_request(tmp_path)) == "prewarm_off"
+    assert sdk_only_off.warm_block_reason(_request(tmp_path)) == "prewarm_off"
+
+
+WARM_FAKE = r'''
+import json, os, sys
+args = sys.argv[1:]
+streamed = "--input-format" in args
+prompt = json.loads(sys.stdin.readline())["message"]["content"] if streamed else args[-1]
+print(json.dumps({"type": "system", "subtype": "init", "session_id": "s"}), flush=True)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": "s", "num_turns": 1,
+                  "duration_ms": 5, "duration_api_ms": 4, "usage": {"input_tokens": 1},
+                  "result": "entry=" + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") + " prompt=" + prompt}), flush=True)
+if streamed:
+    sys.stdin.read()
+'''
+
+
+@pytest.fixture
+def warm_rig(tmp_path: Path):
+    script = tmp_path / "fake_claude.py"
+    script.write_text(WARM_FAKE, encoding="utf-8")
+    binary = write_fake(tmp_path / "claude", f'exec {sys.executable} {script} "$@"\n')
+    profile = Profile.from_dict({
+        "name": "sdkwarm",
+        "primary_engine": {
+            "type": "claude", "binary": str(binary), "model": "claude-opus-5",
+            "options": {"sdk": True, "stream_json": True, "prewarm": True},
+        },
+        "state_dir": str(tmp_path / "state"),
+    })
+    settings = RuntimeSettings()
+    engine = ClaudeEngine(profile, settings)
+    runner = EngineRunner(settings, source_env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)})
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    return engine, runner, workdir
+
+
+def _refuse_the_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(name: str) -> object:
+        raise AssertionError(f"imported {name}")
+
+    monkeypatch.setattr("slack_cli_agent.engine.claude_sdk.importlib.import_module", refuse)
+
+
+def test_a_warm_sdk_turn_is_a_hit_and_never_loads_the_bridge(
+    warm_rig, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, runner, workdir = warm_rig
+    _refuse_the_bridge(monkeypatch)
+
+    runner.warm_up(engine, _request(workdir))
+    response = runner.run(engine, dataclasses.replace(_request(workdir), prompt="question"))
+
+    assert response.ok
+    assert response.raw[WARM_RAW_KEY] == {"hit": True, "miss": ""}
+    assert "prompt=question" in response.body
+    # The early process was started without the SDK marker, and the match did not call that a mismatch.
+    assert "entry= " in response.body
+
+
+def test_a_warm_mismatch_runs_the_sdk_transport_with_the_marker(
+    warm_rig, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, runner, workdir = warm_rig
+    seen: dict[str, Mapping[str, str]] = {}
+
+    class SpyRun(StreamJsonRun):
+        def __init__(self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None, *rest: Any) -> None:
+            if "--input-format" not in cmd:
+                seen["env"] = dict(env or {})
+            super().__init__(cmd, cwd, timeout, env, *rest)
+
+    monkeypatch.setattr("slack_cli_agent.engine.claude_sdk_bridge.StreamJsonRun", SpyRun)
+
+    runner.warm_up(engine, _request(workdir))
+    other = dataclasses.replace(_request(workdir), prompt="question", system_prompt="another system")
+    response = runner.run(engine, other)
+
+    assert response.ok
+    assert response.raw[WARM_RAW_KEY]["hit"] is False
+    assert response.raw[WARM_RAW_KEY]["miss"].startswith("mismatch_")
+    assert "entry=sdk-py" in response.body
+    assert seen["env"]["CLAUDE_CODE_ENTRYPOINT"] == "sdk-py"
 
 
 def test_the_sdk_option_asks_for_the_same_argv_as_stream_json(tmp_path: Path) -> None:

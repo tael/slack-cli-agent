@@ -62,6 +62,6 @@ class StreamJsonTurnMixin:
         """Why `can_warm` is false (a MISS_* value), "" when it is true."""
         if cast("Any", self).wants_interactive(request):
             return MISS_INTERACTIVE
-        if not self._option_on(STREAM_JSON_OPTION):
+        if not self.stream_json_enabled(request):
             return MISS_STREAM_JSON_OFF
         return "" if self._option_on(PREWARM_OPTION) else MISS_PREWARM_OFF

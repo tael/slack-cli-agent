@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 from slack_cli_agent.engine.claude_stream_mixin import StreamJsonTurnMixin
 from slack_cli_agent.engine.stream import StreamedProcess
 from slack_cli_agent.engine.stream_json import SettledCheck, run_until_result
-from slack_cli_agent.engine.warm import MISS_SDK_ON
 
 if TYPE_CHECKING:
     from slack_cli_agent.engine.base import EngineRequest
@@ -90,11 +89,3 @@ class SdkTurnMixin(StreamJsonTurnMixin):
         if self.sdk_enabled(request):
             return SdkTransport(self.result_is_final)
         return super().transport_for(request)
-
-    def can_warm(self, request: EngineRequest) -> bool:
-        return not self.sdk_enabled(request) and super().can_warm(request)
-
-    def warm_block_reason(self, request: EngineRequest) -> str:
-        if self.sdk_enabled(request):
-            return MISS_SDK_ON
-        return super().warm_block_reason(request)
