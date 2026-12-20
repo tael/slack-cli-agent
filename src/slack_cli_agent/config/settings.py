@@ -476,6 +476,16 @@ class RuntimeSettings:
     #: scan rooted there through. Passed to the hooks as SCA_TCC_EXEMPT_PATHS.
     tcc_exempt_paths: tuple[str, ...] = ()
 
+    #: File holding the Claude subscription token (absolute path, mode 600, owner = the bot's
+    #: user). Its content becomes CLAUDE_CODE_OAUTH_TOKEN in the engine environment only.
+    #: Empty falls back to the CLAUDE_CODE_OAUTH_TOKEN_FILE environment variable.
+    claude_oauth_token_file: str = ""
+
+    #: Linux only, and only when the bot runs as root: the user the engine child and its
+    #: tools run as, so they cannot open the bot's credentials file. Empty keeps the
+    #: bot's own user. The user needs access to the engine home, the workdir and the state tmp.
+    engine_run_as: str = ""
+
     #: What the payment guards protect, by name; the repo names none (guard/payment_config).
     #: Keys: protected_paths, protected_keychain_services, gated_commands, env_override_names,
     #: command_state_markers, order_keys. Empty protects nothing by name. Passed to the hooks
