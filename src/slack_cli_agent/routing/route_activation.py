@@ -4,7 +4,7 @@ The router (workflow_router.route) only names a workflow. This module maps the
 workflows that have a matching existing path to that path and builds the env the
 path reads, so no new execution path exists:
 
-- LITE: the planner's lite verdict runs for the turn (guard/lite, `SCA_LITE_OPEN`).
+- LITE: the planner's lite verdict runs for the turn (guard/lite, its open switch for the turn).
   Its own promotion rules (tool count, elapsed time, repository write) hand the
   turn back to the normal branch path when the guess was wrong.
 - LITE_CHANGE: the single config-file change path (guard/lite_change), owner tiers only.
