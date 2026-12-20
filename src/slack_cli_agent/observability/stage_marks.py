@@ -36,6 +36,13 @@ class StageMarks:
         self._stages[name] = max(0.0, now - self._last)
         self._last = now
 
+    def after(self, name: str) -> float:
+        """Seconds of the stages marked after `name`; 0 when `name` was never marked."""
+        names = list(self._stages)
+        if name not in names:
+            return 0.0
+        return sum(self._stages[later] for later in names[names.index(name) + 1:])
+
     def as_audit_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {name: round(sec, 3) for name, sec in self._stages.items()}
         out["total_sec"] = round(sum(self._stages.values()), 3)

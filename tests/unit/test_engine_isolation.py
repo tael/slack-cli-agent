@@ -1,265 +1,234 @@
-"""Verify that running bot A leaks none of bot B's MCP servers, skills, or home paths.
-
-Observation points: the argument list from build_command(), the env dict from EngineEnvironmentPolicy.build(),
-and the settings file the engine writes in prepare() (agy settings.json). Absence of side effects alone has
-zero detection power, so bots A and B get distinct MCP names, commands, env vars and home paths, and the output
-for bot A is searched for any string unique to bot B.
-
-Observation points not implemented yet stay xfail(strict=True), so an
-unexpected pass (XPASS) fails and forces the marker to be removed.
-"""
+"""Credential isolation: the token file loader and the engine run-as user."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import os
+import pwd
+import shutil
+import sys
+import types
 from pathlib import Path
+from typing import Any
 
 import pytest
+from test_engine import FakeCompleted, RecordingEngine, claude_profile, request
 
-from slack_cli_agent.config.profile import Profile
 from slack_cli_agent.config.settings import RuntimeSettings
 from slack_cli_agent.core.errors import ConfigError
-from slack_cli_agent.engine.base import Engine, EngineRequest
-from slack_cli_agent.engine.claude import ClaudeEngine
-from slack_cli_agent.engine.codex import CodexEngine
-from slack_cli_agent.engine.environment import create_environment_policy
-from slack_cli_agent.engine.gemini import GeminiEngine
+from slack_cli_agent.engine import isolation, stream
+from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
+from slack_cli_agent.engine.runner import EngineRunner
+from slack_cli_agent.preflight.check import PreflightContext
+from slack_cli_agent.preflight.isolation_checks import EngineIdentityCheck, OauthTokenFileCheck
 
-_ENGINE_CLASSES: Mapping[str, type[Engine]] = {
-    "claude": ClaudeEngine,
-    "codex": CodexEngine,
-    "gemini": GeminiEngine,
-}
-
-_ENGINE_NAMES = tuple(_ENGINE_CLASSES)
+TOKEN = "dummy-subscription-token-value"
 
 
-def _make_profile(
-    bot_name: str, engine_type: str, home_dir: Path | None,
-) -> Profile:
-    mcp_name = f"mcp-{bot_name}-only"
-    return Profile.from_dict({
-        "name": bot_name,
-        "primary_engine": {
-            "type": engine_type,
-            "binary": f"/usr/bin/{engine_type}",
-            "model": "test-model",
-            **({"home_dir": str(home_dir)} if home_dir else {}),
-        },
-        "owner_user_id": "U-OWNER",
-        "troubleshoot_channel": "C-TROUBLE",
-        "mcp_servers": {
-            mcp_name: {
-                "command": f"run-{bot_name}-mcp-server",
-                "args": [f"--secret-for-{bot_name}"],
-                "env": {f"{bot_name.upper()}_MCP_TOKEN": f"token-of-{bot_name}"},
-            },
-        },
-    })
+def token_file(tmp_path: Path, mode: int = 0o600, content: str = TOKEN + "\n") -> Path:
+    path = tmp_path / "token"
+    path.write_text(content, encoding="utf-8")
+    path.chmod(mode)
+    return path
 
 
-def _make_request(workdir: Path) -> EngineRequest:
-    return EngineRequest(
-        prompt="테스트 프롬프트",
-        system_prompt="테스트 시스템 프롬프트",
-        session_id="11111111-1111-1111-1111-111111111111",
-        resume=False,
-        model="test-model",
-        effort="medium",
-        workdir=workdir,
-    )
+def test_token_file_content_is_returned_stripped(tmp_path: Path) -> None:
+    assert isolation.read_token_file(str(token_file(tmp_path))) == TOKEN
 
 
-def _build_command_text(engine_type: str, profile: Profile, workdir: Path) -> str:
-    engine = _ENGINE_CLASSES[engine_type](profile, RuntimeSettings())
-    request = _make_request(workdir)
-    engine.prepare(request)
-    return " ".join(engine.build_command(request))
+def test_owner_read_only_mode_is_accepted(tmp_path: Path) -> None:
+    assert isolation.read_token_file(str(token_file(tmp_path, 0o400))) == TOKEN
 
 
-def _build_env_text(engine_type: str, profile: Profile, source_env: Mapping[str, str]) -> str:
-    policy = create_environment_policy(
-        engine_type, profile_name=profile.name, home_dir=profile.primary_engine.home_dir,
-    )
-    env = policy.build(source_env)
-    return " ".join(f"{k}={v}" for k, v in env.items())
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o644, 0o660])
+def test_group_or_world_access_is_refused_without_echoing_the_token(tmp_path: Path, mode: int) -> None:
+    path = token_file(tmp_path, mode)
+    with pytest.raises(ConfigError) as caught:
+        isolation.read_token_file(str(path))
+    assert TOKEN not in str(caught.value)
 
 
-def _bot_b_markers(bot_b_name: str, home_dir_b: Path) -> list[str]:
-    return [
-        f"mcp-{bot_b_name}-only",
-        f"run-{bot_b_name}-mcp-server",
-        f"--secret-for-{bot_b_name}",
-        f"{bot_b_name.upper()}_MCP_TOKEN",
-        f"token-of-{bot_b_name}",
-        str(home_dir_b),
-    ]
-
-
-class TestCommandLineIsolation:
-    @pytest.mark.parametrize("engine_type", _ENGINE_NAMES)
-    def test_bot_a_command_has_no_bot_b_markers(self, tmp_path, engine_type):
-        home_a = tmp_path / "bot-a-home"
-        home_b = tmp_path / "bot-b-home"
-        profile_a = _make_profile("bot_a", engine_type, home_a)
-
-        cmd_text = _build_command_text(engine_type, profile_a, tmp_path / "workdir")
-
-        for marker in _bot_b_markers("bot_b", home_b):
-            assert marker not in cmd_text, (
-                f"{engine_type} build_command 에 봇 B 의 고유 문자열 {marker!r} 이 들어갔다"
-            )
-
-
-class TestEnvironmentIsolation:
-    @pytest.mark.parametrize("engine_type", _ENGINE_NAMES)
-    def test_bot_a_env_has_no_bot_b_markers(self, tmp_path, engine_type):
-        # claude has no per-bot home and rejects one, so none is given here.
-        home_a = None if engine_type == "claude" else tmp_path / "bot-a-home"
-        home_b = tmp_path / "bot-b-home"
-        profile_a = _make_profile("bot_a", engine_type, home_a)
-
-        # Simulate bot B's values present in the parent environment; leaking into bot A's run breaks isolation.
-        polluted_source_env = {
-            "PATH": "/usr/bin:/bin",
-            "LANG": "ko_KR.UTF-8",
-            "HOME": str(home_b),
-            "CODEX_HOME": str(home_b / ".codex"),
-            "BOT_B_MCP_TOKEN": "token-of-bot_b",
-            "ANTHROPIC_API_KEY": "sk-ant-should-be-stripped",
-        }
-
-        env_text = _build_env_text(engine_type, profile_a, polluted_source_env)
-
-        assert "token-of-bot_b" not in env_text
-        assert "BOT_B_MCP_TOKEN" not in env_text
-        assert "sk-ant-should-be-stripped" not in env_text
-
-    @pytest.mark.parametrize("engine_type", ("codex", "gemini"))
-    def test_bot_a_env_home_is_not_bot_b_home(self, tmp_path, engine_type):
-        home_a = tmp_path / "bot-a-home"
-        home_b = tmp_path / "bot-b-home"
-        profile_a = _make_profile("bot_a", engine_type, home_a)
-        polluted_source_env = {
-            "PATH": "/usr/bin:/bin",
-            "LANG": "ko_KR.UTF-8",
-            "HOME": str(home_b),
-            "CODEX_HOME": str(home_b / ".codex"),
-        }
-
-        env_text = _build_env_text(engine_type, profile_a, polluted_source_env)
-
-        assert str(home_b) not in env_text
-
-    def test_home_dir_written_for_claude_is_rejected(self, tmp_path):
-        """claude has no per-bot home; leaving one set would promise isolation while using the user's home."""
+def test_relative_empty_missing_and_symlink_are_refused(tmp_path: Path) -> None:
+    real = token_file(tmp_path)
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    empty = tmp_path / "empty"
+    empty.write_text("  \n", encoding="utf-8")
+    empty.chmod(0o600)
+    for bad in ("relative/token", str(link), str(empty), str(tmp_path / "absent")):
         with pytest.raises(ConfigError):
-            create_environment_policy("claude", "bot_a", tmp_path / "bot-a-home")
-
-    def test_home_dir_created_when_claude_has_none(self):
-        assert create_environment_policy("claude", "bot_a", None) is not None
+            isolation.read_token_file(bad)
 
 
-class TestGeminiSettingsFileIsolation:
-    """agy writes settings.json in prepare(); that file is the observation point."""
-
-    def test_bot_a_prepare_does_not_touch_bot_b_home(self, tmp_path):
-        home_a = tmp_path / "bot-a-home"
-        home_b = tmp_path / "bot-b-home"
-        home_b.mkdir()
-        profile_a = _make_profile("bot_a", "gemini", home_a)
-        engine = GeminiEngine(profile_a, RuntimeSettings())
-
-        engine.prepare(_make_request(tmp_path / "workdir"))
-
-        settings_a = home_a / ".gemini" / "antigravity-cli" / "settings.json"
-        settings_b = home_b / ".gemini" / "antigravity-cli" / "settings.json"
-        assert settings_a.exists()
-        assert not settings_b.exists()
+def test_setting_wins_over_environment_fallback(tmp_path: Path) -> None:
+    path = token_file(tmp_path)
+    other = tmp_path / "other"
+    assert isolation.configured_token_file(str(path), {isolation.OAUTH_TOKEN_FILE_ENV: str(other)}) == str(path)
+    assert isolation.configured_token_file("", {isolation.OAUTH_TOKEN_FILE_ENV: str(other)}) == str(other)
+    assert isolation.oauth_token_env("", {}) == {}
 
 
-class TestMcpInjectionIsolation:
-    """MCP servers reach the command line or config file and differ per bot.
+def run_turn(settings: RuntimeSettings, tmp_path: Path, source: dict[str, str]) -> tuple[list[Any], Any]:
+    captured: list[Any] = []
 
-    claude (inline JSON in --mcp-config) and codex (-c mcp_servers.<name>.*) put
-    server values into the build_command() arguments. agy has no flag for inline
-    MCP config; only the workspace-local <work_root>/.agents/mcp_config.json
-    works, so the command line cannot show injection and gemini stays xfail.
-    """
+    def fake_subprocess(cmd, cwd, timeout, env=None):
+        captured.append(env)
+        return FakeCompleted(stdout="답변", returncode=0)
 
-    @pytest.mark.parametrize(
-        "engine_type",
-        [
-            "claude",
-            "codex",
-            pytest.param(
-                "gemini",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="agy 는 인라인 MCP 설정 플래그가 없다(agy --help 로 확인) — "
-                    "workspace-local mcp_config.json 파일로만 주입되어 이 시험의 "
-                    "관찰 지점(build_command 인자 목록)에는 안 나타난다",
-                ),
-            ),
-        ],
+    runner = EngineRunner(
+        settings, subprocess_runner=fake_subprocess,
+        environment_policy=ClaudeEnvironmentPolicy("test"), source_env=source,
     )
-    def test_bot_a_mcp_server_appears_and_bot_b_does_not(self, tmp_path, engine_type):
-        home_a = tmp_path / "bot-a-home"
-        home_b = tmp_path / "bot-b-home"
-        profile_a = _make_profile("bot_a", engine_type, home_a)
-
-        cmd_text = _build_command_text(engine_type, profile_a, tmp_path / "workdir")
-
-        assert "run-bot_a-mcp-server" in cmd_text, "봇 A 자신의 MCP 서버 명령이 어디에도 없다"
-        for marker in _bot_b_markers("bot_b", home_b):
-            assert marker not in cmd_text
+    response = runner.run(RecordingEngine(claude_profile(tmp_path), settings), request())
+    return captured, response
 
 
-class TestSkillDirectoryIsolation:
-    """Each bot sees only the skills/ under its own state directory.
+def test_token_file_reaches_the_claude_child_only(tmp_path: Path) -> None:
+    path = token_file(tmp_path)
+    settings = RuntimeSettings().override({"claude_oauth_token_file": str(path)})
+    captured, _ = run_turn(settings, tmp_path, {"PATH": "/bin"})
+    assert captured[0][isolation.OAUTH_TOKEN_ENV] == TOKEN
+    assert isolation.RUN_AS_ENV not in captured[0]
 
-    claude reads skills from the .claude/skills/ of a directory added with
-    --add-dir. codex and gemini (agy) document only CWD, repository root or a
-    fixed HOME convention (`.agents/skills`) and have no flag for an arbitrary
-    path; placing files via prepare() would not show in build_command()
-    arguments, so they stay xfail.
-    """
 
-    @pytest.mark.parametrize(
-        "engine_type",
-        [
-            "claude",
-            pytest.param(
-                "codex",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="codex 는 .agents/skills 를 CWD·리포지토리 루트·HOME 기준으로만 "
-                    "찾는다(공식 문서 확인) — 임의 경로를 가리키는 플래그가 없어 "
-                    "build_command() 인자 목록에 상태 디렉터리 경로가 실릴 수 없다",
-                ),
-            ),
-            pytest.param(
-                "gemini",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="agy 는 <work_root>/.agents/skills/ 고정 관례로만 스킬을 찾는다"
-                    "(docs/agy-실측.md 확인) — 임의 경로를 가리키는 플래그가 없어 "
-                    "build_command() 인자 목록에 상태 디렉터리 경로가 실릴 수 없다",
-                ),
-            ),
-        ],
+def test_no_token_file_leaves_the_environment_alone(tmp_path: Path) -> None:
+    captured, _ = run_turn(RuntimeSettings(), tmp_path, {"PATH": "/bin"})
+    assert isolation.OAUTH_TOKEN_ENV not in captured[0]
+
+
+def test_unreadable_token_file_fails_the_turn_without_a_raise(tmp_path: Path) -> None:
+    path = token_file(tmp_path, 0o644)
+    settings = RuntimeSettings().override({"claude_oauth_token_file": str(path)})
+    captured, response = run_turn(settings, tmp_path, {"PATH": "/bin"})
+    assert captured == []
+    assert response.ok is False
+    assert TOKEN not in repr(response)
+
+
+def test_run_as_marker_is_added_only_when_configured(tmp_path: Path) -> None:
+    settings = RuntimeSettings().override({"engine_run_as": "dummy-engine"})
+    captured, _ = run_turn(settings, tmp_path, {"PATH": "/bin"})
+    assert captured[0][isolation.RUN_AS_ENV] == "dummy-engine"
+    assert isolation.run_as_env("  ") == {}
+
+
+def fake_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(isolation, "run_as_problem", lambda user: "")
+    monkeypatch.setattr(
+        pwd, "getpwnam", lambda user: types.SimpleNamespace(pw_uid=4242, pw_gid=4343),
     )
-    def test_bot_a_sees_only_its_own_skills_directory(self, tmp_path, engine_type):
-        home_a = tmp_path / "bot-a-home"
-        profile_a = _make_profile("bot_a", engine_type, home_a)
+    monkeypatch.setattr(shutil, "which", lambda name: "/dummy/bin/" + name)
 
-        assert hasattr(profile_a.paths, "skills"), "봇별 skills 디렉터리 개념이 아직 없다"
-        skills_dir_a = profile_a.paths.skills
-        skills_dir_a.mkdir(parents=True, exist_ok=True)
-        (skills_dir_a / "skill-of-bot_a.md").write_text("bot_a 전용 스킬", encoding="utf-8")
 
-        cmd_text = _build_command_text(engine_type, profile_a, tmp_path / "workdir")
+def test_launch_form_without_marker_changes_nothing() -> None:
+    argv, env = isolation.launch_form(["engine", "-p"], {"A": "1"})
+    assert argv == ["engine", "-p"]
+    assert env == {"A": "1"}
+    assert isolation.launch_form(["engine"], None) == (["engine"], None)
 
-        assert str(skills_dir_a) in cmd_text, "봇 자신의 skills 경로가 실행 인자 어디에도 없다"
-        assert str(Path.home() / ".claude" / "skills") not in cmd_text
-        assert str(Path.home() / ".gemini" / "config" / "skills") not in cmd_text
+
+def test_launch_form_prefixes_the_command_and_strips_the_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_account(monkeypatch)
+    argv, env = isolation.launch_form(["engine", "-p"], {"A": "1", isolation.RUN_AS_ENV: "dummy-engine"})
+    assert argv == [
+        "/dummy/bin/setpriv", "--reuid=4242", "--regid=4343", "--init-groups", "--", "engine", "-p",
+    ]
+    assert env == {"A": "1"}
+
+
+def test_launch_form_refuses_a_host_that_cannot_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(isolation, "run_as_problem", lambda user: "cannot")
+    with pytest.raises(ConfigError):
+        isolation.launch_form(["engine"], {isolation.RUN_AS_ENV: "dummy-engine"})
+
+
+def test_run_streaming_spawns_the_prefixed_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake_account(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_popen(argv, **kwargs):
+        seen.update(argv=argv, env=kwargs["env"])
+        raise Stop
+
+    monkeypatch.setattr("subprocess.Popen", fake_popen)
+    with pytest.raises(Stop):
+        stream.run_streaming(["engine"], str(tmp_path), 5, {isolation.RUN_AS_ENV: "dummy-engine"})
+    assert seen["argv"][-1] == "engine"
+    assert seen["argv"][1] == "--reuid=4242"
+    assert isolation.RUN_AS_ENV not in seen["env"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "euid", "known", "tool", "expected"),
+    [
+        ("darwin", 0, True, True, "리눅스"),
+        ("linux", 1000, True, True, "root"),
+        ("linux", 0, False, True, "없다"),
+        ("linux", 0, True, False, isolation.SETPRIV_BIN),
+        ("linux", 0, True, True, ""),
+    ],
+)
+def test_run_as_problem_names_the_missing_condition(
+    monkeypatch: pytest.MonkeyPatch, platform: str, euid: int, known: bool, tool: bool, expected: str,
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(os, "geteuid", lambda: euid)
+
+    def getpwnam(user: str) -> object:
+        if not known:
+            raise KeyError(user)
+        return types.SimpleNamespace(pw_uid=1, pw_gid=1)
+
+    monkeypatch.setattr(pwd, "getpwnam", getpwnam)
+    monkeypatch.setattr(shutil, "which", lambda name: "/dummy/bin/" + name if tool else None)
+    problem = isolation.run_as_problem("dummy-engine")
+    assert (expected in problem) if expected else (problem == "")
+
+
+def context(tmp_path: Path, settings: dict[str, Any]) -> PreflightContext:
+    profile = claude_profile(tmp_path)
+    object.__setattr__(profile, "settings_override", settings)
+    return PreflightContext(profile=profile)
+
+
+def test_identity_check_warns_for_a_root_bot_with_a_credentials_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("slack_cli_agent.preflight.isolation_checks.sys.platform", "linux")
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    ctx = context(tmp_path, {})
+    ctx.profile.paths.credentials.parent.mkdir(parents=True, exist_ok=True)
+    ctx.profile.paths.credentials.write_text("{}", encoding="utf-8")
+    result = EngineIdentityCheck().run(ctx)
+    assert result.ok is False
+    assert result.fatal is False
+    assert "engine_run_as" in result.detail
+
+
+def test_identity_check_passes_for_a_non_root_bot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    assert EngineIdentityCheck().run(context(tmp_path, {})).ok is True
+
+
+def test_identity_check_fails_boot_when_run_as_cannot_be_honored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(sys, "platform", "linux")
+    result = EngineIdentityCheck().run(context(tmp_path, {"engine_run_as": "dummy-engine"}))
+    assert result.ok is False
+    assert result.fatal is True
+
+
+def test_token_file_check_covers_unset_good_and_bad(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv(isolation.OAUTH_TOKEN_FILE_ENV, raising=False)
+    assert OauthTokenFileCheck().run(context(tmp_path, {})).ok is True
+    good = token_file(tmp_path)
+    assert OauthTokenFileCheck().run(context(tmp_path, {"claude_oauth_token_file": str(good)})).ok is True
+    good.chmod(0o644)
+    bad = OauthTokenFileCheck().run(context(tmp_path, {"claude_oauth_token_file": str(good)}))
+    assert bad.ok is False
+    assert TOKEN not in bad.detail

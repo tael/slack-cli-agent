@@ -25,6 +25,7 @@ from slack_cli_agent.engine.claude_interactive.tui_dialogs import (
     ScreenBuffer,
     detect_dialog,
 )
+from slack_cli_agent.engine.isolation import launch_form
 
 EXIT_COMMAND = "/exit\r"
 READ_CHUNK = 65536
@@ -125,12 +126,13 @@ class PosixPtyBackend:
         master, slave = os.openpty()
         try:
             os.set_blocking(master, False)
+            launch_argv, child_env = launch_form(list(argv), env)
             process = subprocess.Popen(
-                list(argv),
+                launch_argv,
                 stdin=slave,
                 stdout=slave,
                 stderr=slave,
-                env=dict(env),
+                env=child_env,
                 cwd=cwd,
                 start_new_session=True,
                 close_fds=True,

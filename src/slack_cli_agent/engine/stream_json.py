@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .claude_result import background_tasks_pending
+from .isolation import launch_form
 from .stream import (
     TERM_GRACE_SEC,
     StreamedProcess,
@@ -173,14 +174,15 @@ class StreamJsonRun:
     ) -> None:
         self._cmd = cmd
         self._timeout = timeout
+        argv, child_env = launch_form(cmd, env)
         self._process = subprocess.Popen(
-            cmd,
+            argv,
             cwd=cwd,
             stdin=subprocess.PIPE if stdin_input else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env=dict(env) if env is not None else None,
+            env=child_env,
             start_new_session=True,
         )
         LIVE_PROCESSES.add(self._process)
