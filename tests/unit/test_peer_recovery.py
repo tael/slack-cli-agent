@@ -18,11 +18,11 @@ from slack_cli_agent.prompt.sections import CompositionContext
 
 def _peer() -> PeerProfile:
     return PeerProfile(
-        name="mametchi",
+        name="examplebot",
         display_name="마메치",
-        state_dir=Path("/home/op/.mametchi"),
-        work_root=default_work_root("mametchi"),
-        launch_label="local.mametchi",
+        state_dir=Path("/home/example/.examplebot"),
+        work_root=default_work_root("examplebot"),
+        launch_label="local.examplebot",
     )
 
 
@@ -38,19 +38,19 @@ def test_peer_profile_parsed_from_dict() -> None:
         "owner_user_id": "U1",
         "troubleshoot_channel": "C1",
         "peer": {
-            "name": "mametchi",
+            "name": "examplebot",
             "display_name": "마메치",
-            "state_dir": "/home/op/.mametchi",
-            "work_root": "/home/op/.mametchi/work",
-            "launch_label": "local.mametchi",
+            "state_dir": "/home/example/.examplebot",
+            "work_root": "/home/example/.examplebot/work",
+            "launch_label": "local.examplebot",
         },
     }
     profile = Profile.from_dict(data)
     assert profile.peer is not None
-    assert profile.peer.name == "mametchi"
+    assert profile.peer.name == "examplebot"
     assert profile.peer.display_name == "마메치"
-    assert profile.peer.state_dir == Path("/home/op/.mametchi")
-    assert profile.peer.launch_label == "local.mametchi"
+    assert profile.peer.state_dir == Path("/home/example/.examplebot")
+    assert profile.peer.launch_label == "local.examplebot"
 
 
 def test_no_peer_block_means_none() -> None:
@@ -69,14 +69,14 @@ def test_peer_defaults_work_root_to_the_shared_default() -> None:
         "primary_engine": {"type": "codex", "binary": "codex", "model": "gpt-5"},
         "owner_user_id": "U1",
         "troubleshoot_channel": "C1",
-        "peer": {"name": "mametchi", "state_dir": "/home/op/.mametchi"},
+        "peer": {"name": "examplebot", "state_dir": "/home/example/.examplebot"},
     }
     peer = Profile.from_dict(data).peer
     assert peer is not None
     # display_name falls back to name; work_root falls back to the shared default
-    assert peer.display_name == "mametchi"
-    assert peer.work_root == default_work_root("mametchi")
-    assert peer.launch_label == "local.mametchi"
+    assert peer.display_name == "examplebot"
+    assert peer.work_root == default_work_root("examplebot")
+    assert peer.launch_label == "local.examplebot"
 
 
 def test_peer_requires_name_and_state_dir() -> None:
@@ -91,7 +91,7 @@ def test_peer_requires_name_and_state_dir() -> None:
         "troubleshoot_channel": "C1",
     }
     with pytest.raises(ConfigError):
-        Profile.from_dict({**base, "peer": {"name": "mametchi"}})  # no state_dir
+        Profile.from_dict({**base, "peer": {"name": "examplebot"}})  # no state_dir
     with pytest.raises(ConfigError):
         Profile.from_dict({**base, "peer": {"state_dir": "/x"}})  # no name
 
@@ -103,10 +103,10 @@ def test_section_renders_for_owner_in_dm() -> None:
     text = section.render(ctx)
     # Names the peer and every place the model must look.
     assert "마메치" in text
-    assert "/home/op/.mametchi" in text
-    assert "/home/op/.mametchi/work" in text
+    assert "/home/example/.examplebot" in text
+    assert "/home/example/.examplebot/work" in text
     # Launch label drives both status and restart, with the per-role split.
-    assert "local.mametchi" in text
+    assert "local.examplebot" in text
     assert "kickstart" in text
     # pid files are the two service roles, not a single bot.pid.
     assert "ingress.pid" in text
@@ -143,55 +143,55 @@ def test_section_shown_to_owner_with_granted_authority() -> None:
 # model at labels and files that do not exist.
 
 
-def _mametchi_layout_profile() -> Profile:
+def _examplebot_layout_profile() -> Profile:
     data = {
         "name": "guchipachi",
         "primary_engine": {"type": "codex", "binary": "codex", "model": "gpt-5"},
         "owner_user_id": "U1",
         "troubleshoot_channel": "C1",
         "peer": {
-            "name": "mametchi",
+            "name": "examplebot",
             "display_name": "마메치",
-            "state_dir": "/home/op/.mametchi",
-            "launch_label": "com.taeil.mametchi",
+            "state_dir": "/home/example/.examplebot",
+            "launch_label": "com.example.examplebot",
             "services": [],
             "pid_files": ["bot.pid"],
             "log_files": ["logs/stderr.log"],
-            "restart_command": "BOT_PROFILE=mametchi /home/op/mametchi-slack-bot/restart.sh",
+            "restart_command": "BOT_PROFILE=examplebot /home/example/examplebot-slack-bot/restart.sh",
         },
     }
     return Profile.from_dict(data)
 
 
 def test_peer_layout_fields_parsed() -> None:
-    peer = _mametchi_layout_profile().peer
+    peer = _examplebot_layout_profile().peer
     assert peer is not None
     assert peer.services == ()
-    assert peer.pid_files == (Path("/home/op/.mametchi/bot.pid"),)
-    assert peer.log_files == (Path("/home/op/.mametchi/logs/stderr.log"),)
-    assert peer.restart_command.startswith("BOT_PROFILE=mametchi")
+    assert peer.pid_files == (Path("/home/example/.examplebot/bot.pid"),)
+    assert peer.log_files == (Path("/home/example/.examplebot/logs/stderr.log"),)
+    assert peer.restart_command.startswith("BOT_PROFILE=examplebot")
 
 
 def test_single_label_peer_renders_its_own_layout() -> None:
-    peer = _mametchi_layout_profile().peer
+    peer = _examplebot_layout_profile().peer
     text = PeerRecoverySection(peer).render(_ctx(TrustLevel.OWNER, dm=True))
-    assert "gui/$(id -u)/com.taeil.mametchi " in text
-    assert "com.taeil.mametchi.worker" not in text
-    assert "com.taeil.mametchi.ingress" not in text
-    assert "/home/op/.mametchi/bot.pid" in text
+    assert "gui/$(id -u)/com.example.examplebot " in text
+    assert "com.example.examplebot.worker" not in text
+    assert "com.example.examplebot.ingress" not in text
+    assert "/home/example/.examplebot/bot.pid" in text
     assert "worker.pid" not in text
-    assert "/home/op/.mametchi/logs/stderr.log" in text
-    assert "BOT_PROFILE=mametchi /home/op/mametchi-slack-bot/restart.sh" in text
-    assert "kickstart -k gui/$(id -u)/com.taeil.mametchi" in text
+    assert "/home/example/.examplebot/logs/stderr.log" in text
+    assert "BOT_PROFILE=examplebot /home/example/examplebot-slack-bot/restart.sh" in text
+    assert "kickstart -k gui/$(id -u)/com.example.examplebot" in text
 
 
 def test_default_layout_unchanged_for_sca_peer() -> None:
     data = {
-        "name": "mametchi",
+        "name": "examplebot",
         "primary_engine": {"type": "claude", "binary": "claude", "model": "m"},
         "owner_user_id": "U1",
         "troubleshoot_channel": "C1",
-        "peer": {"name": "guchipachi", "state_dir": "/home/op/.guchipachi-sca",
+        "peer": {"name": "guchipachi", "state_dir": "/home/example/.guchipachi-sca",
                  "launch_label": "local.guchipachi"},
     }
     peer = Profile.from_dict(data).peer
@@ -200,7 +200,7 @@ def test_default_layout_unchanged_for_sca_peer() -> None:
     text = PeerRecoverySection(peer).render(_ctx(TrustLevel.OWNER, dm=True))
     assert "local.guchipachi.worker" in text
     assert "local.guchipachi.ingress" in text
-    assert "/home/op/.guchipachi-sca/worker.pid" in text
+    assert "/home/example/.guchipachi-sca/worker.pid" in text
 
 
 def test_peer_layout_rejects_wrong_types() -> None:

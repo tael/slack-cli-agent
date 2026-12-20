@@ -16,7 +16,7 @@ def _wrapper(d: Path, name: str, body: str) -> None:
 def test_with_a_wrapper_an_absolute_path_call_is_blocked(tmp_path: Path) -> None:
     _wrapper(tmp_path, "ssh", "#!/bin/bash\nexec /usr/bin/ssh -F cfg \"$@\"\n")
     path = f"{tmp_path}:/usr/bin:/bin"
-    hit = find_bypass("/usr/bin/ssh peagent@10.5.201.183 true", path)
+    hit = find_bypass("/usr/bin/ssh agentuser@192.0.2.183 true", path)
     assert hit and hit[0] == "/usr/bin/ssh"
     assert find_bypass("cd x && /usr/bin/ssh h", path)
 
@@ -24,7 +24,7 @@ def test_with_a_wrapper_an_absolute_path_call_is_blocked(tmp_path: Path) -> None
 def test_passes_when_called_by_name_or_using_escape_hatch(tmp_path: Path) -> None:
     _wrapper(tmp_path, "ssh", "#!/bin/bash\nexec /usr/bin/ssh \"$@\"\n")
     path = f"{tmp_path}:/usr/bin"
-    assert find_bypass("ssh peagent@10.5.201.183 true", path) is None
+    assert find_bypass("ssh agentuser@192.0.2.183 true", path) is None
     assert find_bypass("WRAPPER_BYPASS=재현 /usr/bin/ssh h", path) is None
 
 

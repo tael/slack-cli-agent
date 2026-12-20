@@ -22,7 +22,7 @@ OPERATOR_GRANT = ("Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "mcp__jir
 
 PROFILE = {
     "name": "guchi",
-    "delegation_by": "mametchi",
+    "delegation_by": "examplebot",
     "primary_engine": {"type": "claude", "binary": "claude", "model": "s", "model_owner": "o"},
     "owner_user_id": OWNER,
     "controller_user_ids": [CTRL],
@@ -33,7 +33,7 @@ PROFILE = {
 def row(**over: object) -> dict:
     base = {
         "channel": "C1", "thread_ts": "1.0", "origin_ts": "1.1", "message_ts": "2.0",
-        "to": ME, "by": "mametchi", "scope": "x", "created": NOW - 60, "expires": NOW - 60 + TTL_SEC,
+        "to": ME, "by": "examplebot", "scope": "x", "created": NOW - 60, "expires": NOW - 60 + TTL_SEC,
     }
     base.update(over)
     return base
@@ -43,7 +43,7 @@ def ledger(tmp_path: Path, rows: object, me: str = ME) -> DelegationLedger:
     path = tmp_path / "delegations.json"
     path.write_text(json.dumps(rows), encoding="utf-8")
     return DelegationLedger(path, self_user_id=lambda: me, own_name="guchi",
-                            delegator="mametchi", clock=lambda: NOW)
+                            delegator="examplebot", clock=lambda: NOW)
 
 
 def policy(tmp_path: Path, rows: object | None, channels: dict | None = None) -> AccessPolicy:
@@ -93,7 +93,7 @@ class TestLedger:
         path.write_text(json.dumps([row(by="muno", message_ts="3.0"), row(by="stranger", message_ts="4.0")]),
                         encoding="utf-8")
         led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi",
-                               delegator=("mametchi", "muno"), clock=lambda: NOW)
+                               delegator=("examplebot", "muno"), clock=lambda: NOW)
         assert led.lookup("C1", "3.0") is not None
         assert led.lookup("C1", "4.0") is None
 
@@ -101,7 +101,7 @@ class TestLedger:
         path = tmp_path / "d.json"
         path.write_text(json.dumps([row(by="guchi")]), encoding="utf-8")
         led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi",
-                               delegator=("mametchi", "guchi"), clock=lambda: NOW)
+                               delegator=("examplebot", "guchi"), clock=lambda: NOW)
         assert led.lookup("C1", "2.0") is None
 
     def test_not_delegation_when_own_id_unknown(self, tmp_path: Path) -> None:
@@ -109,11 +109,11 @@ class TestLedger:
 
     def test_missing_or_broken_file_is_not_delegation(self, tmp_path: Path) -> None:
         led = DelegationLedger(tmp_path / "none.json", self_user_id=lambda: ME, own_name="g",
-                               delegator="mametchi")
+                               delegator="examplebot")
         assert led.lookup("C1", "2.0") is None
         (tmp_path / "bad.json").write_text("{", encoding="utf-8")
         led = DelegationLedger(tmp_path / "bad.json", self_user_id=lambda: ME, own_name="g",
-                               delegator="mametchi")
+                               delegator="examplebot")
         assert led.lookup("C1", "2.0") is None
         assert ledger(tmp_path, {"not": "list"}).lookup("C1", "2.0") is None
 
@@ -171,11 +171,11 @@ class TestProfileKey:
         assert Profile.from_dict(PROFILE).delegation_ledger is None
 
     def test_reads_delegator_name(self) -> None:
-        assert Profile.from_dict(PROFILE).delegation_by == ("mametchi",)
+        assert Profile.from_dict(PROFILE).delegation_by == ("examplebot",)
 
     def test_delegator_list_is_read_as_tuple(self) -> None:
-        profile = Profile.from_dict({**PROFILE, "delegation_by": ["mametchi", "muno"]})
-        assert profile.delegation_by == ("mametchi", "muno")
+        profile = Profile.from_dict({**PROFILE, "delegation_by": ["examplebot", "muno"]})
+        assert profile.delegation_by == ("examplebot", "muno")
 
     def test_rejects_blank_name_in_delegator_list(self) -> None:
         import pytest
@@ -183,7 +183,7 @@ class TestProfileKey:
         from slack_cli_agent.core.errors import ConfigError
 
         with pytest.raises(ConfigError):
-            Profile.from_dict({**PROFILE, "delegation_by": ["mametchi", " "]})
+            Profile.from_dict({**PROFILE, "delegation_by": ["examplebot", " "]})
 
     def test_rejects_when_ledger_only_and_no_delegator(self) -> None:
         import pytest
@@ -220,7 +220,7 @@ class TestWriteLag:
                 path.write_text(json.dumps([row(message_ts=f"{posted:.6f}", created=write_at,
                                                 expires=write_at + TTL_SEC)]), encoding="utf-8")
 
-        led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi", delegator="mametchi",
+        led = DelegationLedger(path, self_user_id=lambda: ME, own_name="guchi", delegator="examplebot",
                                clock=lambda: clock["t"], sleep=sleep)
         return led, sleeps
 

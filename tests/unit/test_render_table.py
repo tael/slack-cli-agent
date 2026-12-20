@@ -21,8 +21,8 @@ class TestTableAssemblyHelper:
         assert as_table([("a", "b")], head=("왼", "오")) == "| 왼 | 오 |\n|---|---|\n| a | b |"
 
     def test_a_long_url_becomes_a_label_link(self) -> None:
-        url = "https://vroongcorp.slack.com/archives/C0EXAMPLE01/p1794540142293209?thread_ts=1794534205.728389"
+        url = "https://example.slack.com/archives/C0EXAMPLE01/p1794540142293209?thread_ts=1794534205.728389"
         assert cell(url) == f"[링크]({url})"
 
     def test_short_value_is_left_as_is(self) -> None:
-        assert cell("private-taeil") == "private-taeil"
+        assert cell("private-example") == "private-example"

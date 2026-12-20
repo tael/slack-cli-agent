@@ -1,4 +1,4 @@
-"""G7: listener, welcome, publisher and review write the mametchi kinds
+"""G7: listener, welcome, publisher and review write the examplebot kinds
 they used to log only to the process log."""
 
 from __future__ import annotations
@@ -50,12 +50,12 @@ def test_peer_cap_is_recorded() -> None:
 def test_message_left_to_the_peer_bot_is_recorded(tmp_path: Path) -> None:
     rows = _Rows()
     client = _ThreadClient([
-        {"ts": "1.0", "user": "U1", "text": "<@U0OTHERBOT> 검토해줘"},
+        {"ts": "1.0", "user": "U1", "text": "<@U0EXAMPLEBT> 검토해줘"},
         {"ts": "1.1", "bot_id": "B_BOT", "text": "확인할게요"},
     ])
     listener = EventListener(
         client, _registry(tmp_path, {"C1": {"answer_unaddressed": True}}), ResponseGate(),
-        identity=fake_identity(), is_bot=_is_bot({"U0OTHERBOT"}), audit=rows,
+        identity=fake_identity(), is_bot=_is_bot({"U0EXAMPLEBT"}), audit=rows,
     )
     event = {"channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0", "text": "그거 어떻게 됐어?"}
     assert listener.from_message(event) is None
@@ -91,7 +91,7 @@ _JOINED = [
     {"ts": "1.1", "bot_id": "B_BOT", "text": "확인했습니다."},
 ]
 _PEER_THREAD = [
-    {"ts": "1.0", "user": "U1", "text": "<@U0OTHERBOT> 검토해줘"},
+    {"ts": "1.0", "user": "U1", "text": "<@U0EXAMPLEBT> 검토해줘"},
     {"ts": "1.1", "bot_id": "B_BOT", "text": "확인할게요"},
 ]
 
@@ -103,7 +103,7 @@ def test_peer_skip_in_a_joined_thread_is_audited_then_marked(tmp_path: Path) -> 
         log.append(("audit", kind))
 
     listener = _listener_with_marks(
-        tmp_path, _PEER_THREAD, log, is_bot=_is_bot({"U0OTHERBOT"}), audit=audit)
+        tmp_path, _PEER_THREAD, log, is_bot=_is_bot({"U0EXAMPLEBT"}), audit=audit)
     event = {"channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0", "text": "그거 어떻게 됐어?"}
     assert listener.from_message(event) is None
     assert log == [("audit", "peer_skipped"), ("mark", "C1", "2.0")]
@@ -133,10 +133,10 @@ def test_no_mark_in_a_thread_the_bot_never_joined(tmp_path: Path) -> None:
 def test_no_peer_mark_when_the_bot_asked_last(tmp_path: Path) -> None:
     marks: list[Any] = []
     thread = [
-        {"ts": "1.0", "user": "U1", "text": "<@U0OTHERBOT> 검토해줘"},
+        {"ts": "1.0", "user": "U1", "text": "<@U0EXAMPLEBT> 검토해줘"},
         {"ts": "1.1", "bot_id": "B_BOT", "text": "어느 쪽으로 할까요?"},
     ]
-    listener = _listener_with_marks(tmp_path, thread, marks, is_bot=_is_bot({"U0OTHERBOT"}))
+    listener = _listener_with_marks(tmp_path, thread, marks, is_bot=_is_bot({"U0EXAMPLEBT"}))
     listener._thread_state = lambda channel, thread_ts: (True, True, True, False)  # type: ignore[method-assign]
     event = {"channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0", "text": "ㅇㅇ"}
     assert listener.from_message(event) is not None

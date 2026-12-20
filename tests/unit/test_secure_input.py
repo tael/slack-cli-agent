@@ -169,7 +169,7 @@ def test_a_save_failure_returns_an_error_and_does_not_log_the_value(caplog) -> N
 
 
 def test_target_name_validation() -> None:
-    assert si.valid_target("peagent-google.2fa")
+    assert si.valid_target("agentuser-google.2fa")
     assert not si.valid_target("a b")
     assert not si.valid_target("../x")
     assert not si.valid_target("")
@@ -411,22 +411,22 @@ WHY = "AD 에서 전 구성원 부서 조회"
 
 
 def test_request_message_shows_what_why_and_keeps_the_not_in_chat_notice() -> None:
-    blocks = si.request_blocks("vroong-ad", 1600.0, context=si.InputContext(WHAT, WHY))
+    blocks = si.request_blocks("example-ad", 1600.0, context=si.InputContext(WHAT, WHY))
     text = blocks[0]["text"]["text"]
     assert f"입력할 값 : {WHAT}" in text and f"용도 : {WHY}" in text
     assert "입력 값은 채팅에 남지 않음" in text
-    assert blocks[1]["elements"][0]["value"].startswith("vroong-ad|1600|")
+    assert blocks[1]["elements"][0]["value"].startswith("example-ad|1600|")
 
 
 def test_post_request_puts_what_in_the_fallback_text_and_refuses_missing_context() -> None:
     import pytest
 
     client = FakeClient()
-    si.post_request(client, "D1", "", "vroong-ad", context=si.InputContext(WHAT, WHY))
+    si.post_request(client, "D1", "", "example-ad", context=si.InputContext(WHAT, WHY))
     assert WHAT in client.named("chat_postMessage")[0]["text"]
     for what, why in (("", WHY), (WHAT, ""), ("  ", WHY)):
         with pytest.raises(ValueError):
-            si.post_request(client, "D1", "", "vroong-ad", context=si.InputContext(what, why))
+            si.post_request(client, "D1", "", "example-ad", context=si.InputContext(what, why))
     assert len(client.named("chat_postMessage")) == 1
 
 

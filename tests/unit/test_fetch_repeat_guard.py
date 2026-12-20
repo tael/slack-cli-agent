@@ -219,9 +219,9 @@ def test_non_fetch_bash_with_the_failed_host_passes(tmp_path: Path) -> None:
 
 def test_local_addresses_are_never_marked(tmp_path: Path) -> None:
     session = _session(tmp_path, [_bash("c1", "curl -s http://localhost:8080/x"), _result("c1", "Exit code 7", True),
-                                  _bash("c2", "curl -s http://192.168.1.1/x"), _result("c2", "Exit code 28", True)])
+                                  _bash("c2", "curl -s http://192.0.2.1/x"), _result("c2", "Exit code 28", True)])
     assert _denied(_bash_call(session, "curl -s http://localhost:8080/y")) is None
-    assert _denied(_bash_call(session, "curl -s http://192.168.1.1/y")) is None
+    assert _denied(_bash_call(session, "curl -s http://192.0.2.1/y")) is None
 
 
 def test_failure_in_an_earlier_turn_does_not_count(tmp_path: Path) -> None:

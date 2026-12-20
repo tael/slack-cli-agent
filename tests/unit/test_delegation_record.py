@@ -18,7 +18,7 @@ NOW = 1_800_000_000.0
 POSTED = ("1700000000.000900", "1700000000.000901")
 
 
-def recorder(tmp_path: Path, name: str = "mametchi") -> DelegationRecorder:
+def recorder(tmp_path: Path, name: str = "examplebot") -> DelegationRecorder:
     return DelegationRecorder(tmp_path / "delegations.json", delegator=name, clock=lambda: NOW)
 
 
@@ -35,14 +35,14 @@ class TestRecorder:
         assert [r["message_ts"] for r in got] == list(POSTED)
         assert got[0] == {
             "channel": "C1", "thread_ts": "1.0", "origin_ts": "1.1",
-            "message_ts": POSTED[0], "to": "UBOT", "by": "mametchi",
+            "message_ts": POSTED[0], "to": "UBOT", "by": "examplebot",
             "scope": "일", "created": NOW, "expires": NOW + TTL_SEC,
         }
         assert TTL_SEC == 1800
 
     def test_an_expired_line_is_erased_when_writing(self, tmp_path: Path) -> None:
-        old = {"message_ts": "0.1", "by": "mametchi", "expires": NOW - 1}
-        live = {"message_ts": "0.2", "by": "mametchi", "expires": NOW + 10}
+        old = {"message_ts": "0.1", "by": "examplebot", "expires": NOW - 1}
+        live = {"message_ts": "0.2", "by": "examplebot", "expires": NOW + 10}
         (tmp_path / "delegations.json").write_text(json.dumps([old, live]), encoding="utf-8")
         recorder(tmp_path).record("C1", "1.0", "1.1", ("2.0",), "UBOT")
         assert [r["message_ts"] for r in rows(tmp_path)] == ["0.2", "2.0"]
@@ -59,7 +59,7 @@ class TestRecorder:
     def test_the_ledger_judge_of_a_bot_receiving_fewer_lines_reads_it(self, tmp_path: Path) -> None:
         recorder(tmp_path).record("C1", "1.0", "1.1", ("2.0",), "UGUCHI")
         reader = DelegationLedger(tmp_path / "delegations.json", self_user_id=lambda: "UGUCHI",
-                                  own_name="guchi", delegator="mametchi", clock=lambda: NOW + 60)
+                                  own_name="guchi", delegator="examplebot", clock=lambda: NOW + 60)
         assert reader.lookup("C1", "2.0") is not None
         assert reader.lookup("C1", "2.1") is None
 
@@ -149,7 +149,7 @@ class TestPipelineWiring:
     def test_ledger_write_failure_does_not_turn_answer_into_failure(self, tmp_path: Path) -> None:
         blocker = tmp_path / "blocker"
         blocker.write_text("x", encoding="utf-8")
-        rec = DelegationRecorder(blocker / "delegations.json", delegator="mametchi", clock=lambda: NOW)
+        rec = DelegationRecorder(blocker / "delegations.json", delegator="examplebot", clock=lambda: NOW)
         pipeline, deps = build_pipeline(
             responses=[ok_response(body="해 주세요.\n[[RECIPIENT:BOT:UBOT]]")],
             asker_is_bot=lambda u: u == "UBOT",
@@ -162,7 +162,7 @@ class TestPipelineWiring:
 
 
 PROFILE_BASE = {
-    "name": "mametchi",
+    "name": "examplebot",
     "primary_engine": {"type": "claude", "binary": "claude", "model": "s"},
     "owner_user_id": "UOWNER",
     "troubleshoot_channel": "C_T",
@@ -172,8 +172,8 @@ PROFILE_BASE = {
 class TestProfile:
 
     def test_reads_delegation_record_key_as_path(self) -> None:
-        p = Profile.from_dict({**PROFILE_BASE, "delegation_record": "~/.mametchi/delegations.json"})
-        assert p.delegation_record == Path("~/.mametchi/delegations.json").expanduser()
+        p = Profile.from_dict({**PROFILE_BASE, "delegation_record": "~/.examplebot/delegations.json"})
+        assert p.delegation_record == Path("~/.examplebot/delegations.json").expanduser()
 
     def test_no_key_means_not_recorded(self) -> None:
         assert Profile.from_dict(PROFILE_BASE).delegation_record is None
@@ -187,7 +187,7 @@ class TestLedgerMode:
         # A lock file left by the older 0o666 code is tightened on the next write.
         path.with_suffix(".lock").write_text("", encoding="utf-8")
         path.with_suffix(".lock").chmod(0o666)
-        DelegationRecorder(path, delegator="mametchi", clock=lambda: NOW).record(
+        DelegationRecorder(path, delegator="examplebot", clock=lambda: NOW).record(
             "C1", "1.0", "1.1", ["2.0"], "UBOT",
         )
         assert stat.S_IMODE(path.stat().st_mode) == 0o600

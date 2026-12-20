@@ -1528,7 +1528,7 @@ class TestJustBeforeSendDuplicateVerdict:
 class TestSameThreadWatchCompletionContract:
     """An earlier watch covering only part of a thread's conditions finished alone and reported completion."""
 
-    condition_25 = "구치파치 재기동 확인 : bot.pid 값 변경, apply-request 소멸, claude_account taeil.kim"
+    condition_25 = "구치파치 재기동 확인 : bot.pid 값 변경, apply-request 소멸, claude_account example.user"
     condition_26 = "이전 worker 34667, 42173 종료를 ps 로 확인"
 
     def test_a_condition_watch_registered_later_inherits_the_earlier_condition(self, queue: clocked_queue) -> None:
@@ -1753,7 +1753,7 @@ class TestAdditionalReportTargets:
         job = WatchJob(
             id=1, channel="C0EXAMPLE01", thread_ts="1794287360.612909", created_at=0.0, last_run=None,
             condition=(
-                "erp.vroong.com(1.224.189.147)과 uc.vroong.com(1.224.189.146)에 curl https 접속이 "
+                "erp.example.com(192.0.2.147)과 uc.example.com(192.0.2.146)에 curl https 접속이 "
                 "다시 응답하는지, 그리고 부릉groupware-support 채널 C0EXAMPLE07 의 스레드 ts "
                 "1794287282.909599 에 고성진님 원인 답글이 달렸는지 확인"
             ),

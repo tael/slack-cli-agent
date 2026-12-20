@@ -137,8 +137,8 @@ class TestSleepPollGuard:
         "nohup gh run watch 123",
         "bash -c 'gh run watch 123'",
         "echo $(gh pr checks 395 --watch)",
-        "gh -R tael/x pr checks 3 --watch",
-        "gh --repo tael/x run watch 9",
+        "gh -R example/x pr checks 3 --watch",
+        "gh --repo example/x run watch 9",
     ])
     def test_ci_watch_variants_are_denied(self, command: str) -> None:
         result, _ = run_hook(sleep_poll_guard.HOOK_SCRIPT, self._bash(command))

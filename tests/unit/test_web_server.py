@@ -14,7 +14,7 @@ from slack_cli_agent.web.server import TOKEN_PLACEHOLDER, WebServer
 
 class FakeProfiles:
     def names(self) -> list[str]:
-        return ["mametchi"]
+        return ["examplebot"]
 
     def read(self, name: str) -> dict[str, object]:
         return {"name": name}
@@ -141,7 +141,7 @@ class TestApiDelegation:
     def test_api_path_passed_to_router(self, server: WebServer) -> None:
         status, body = get(server.port, "/api/profiles")
         assert status == 200
-        assert json.loads(body) == ["mametchi"]
+        assert json.loads(body) == ["examplebot"]
 
     def test_missing_api_path_is_404(self, server: WebServer) -> None:
         status, _ = get(server.port, "/api/" + quote("없는것"))
@@ -150,12 +150,12 @@ class TestApiDelegation:
     def test_reads_put_body_as_json_and_passes_it(self, server: WebServer) -> None:
         payload = json.dumps({"model": "opus-5"}).encode("utf-8")
         headers = {"Content-Type": "application/json", TOKEN_HEADER: server.token}
-        assert put(server.port, "/api/profile/mametchi", payload, headers) == 200
+        assert put(server.port, "/api/profile/examplebot", payload, headers) == 200
 
     def test_non_json_put_body_is_400(self, server: WebServer) -> None:
         payload = "이것은 JSON 이 아니다".encode()
         headers = {"Content-Type": "text/plain", TOKEN_HEADER: server.token}
-        assert put(server.port, "/api/profile/mametchi", payload, headers) == 400
+        assert put(server.port, "/api/profile/examplebot", payload, headers) == 400
 
 
 class TestEntryExitCheck:
@@ -170,12 +170,12 @@ class TestEntryExitCheck:
 
     def test_put_without_token_is_403(self, server: WebServer) -> None:
         payload = json.dumps({"model": "opus-5"}).encode("utf-8")
-        assert put(server.port, "/api/profile/mametchi", payload, {"Content-Type": "application/json"}) == 403
+        assert put(server.port, "/api/profile/examplebot", payload, {"Content-Type": "application/json"}) == 403
 
     def test_put_with_wrong_token_is_403(self, server: WebServer) -> None:
         payload = json.dumps({"model": "opus-5"}).encode("utf-8")
         headers = {"Content-Type": "application/json", TOKEN_HEADER: server.token + "x"}
-        assert put(server.port, "/api/profile/mametchi", payload, headers) == 403
+        assert put(server.port, "/api/profile/examplebot", payload, headers) == 403
 
     def test_token_differs_per_server(self) -> None:
         first = WebServer(host="127.0.0.1", port=0, router=make_router())
@@ -213,8 +213,8 @@ class TestMetricsCache:
         srv = WebServer(host="127.0.0.1", port=0, router=make_router(metrics), cache_ttl_sec=5.0)
         srv.start()
         try:
-            get(srv.port, "/api/state/mametchi?days=7")
-            get(srv.port, "/api/state/mametchi?days=7")
+            get(srv.port, "/api/state/examplebot?days=7")
+            get(srv.port, "/api/state/examplebot?days=7")
             assert metrics.calls == 1
         finally:
             srv.stop()
@@ -224,8 +224,8 @@ class TestMetricsCache:
         srv = WebServer(host="127.0.0.1", port=0, router=make_router(metrics), cache_ttl_sec=5.0)
         srv.start()
         try:
-            get(srv.port, "/api/state/mametchi?days=7")
-            get(srv.port, "/api/state/mametchi?days=30")
+            get(srv.port, "/api/state/examplebot?days=7")
+            get(srv.port, "/api/state/examplebot?days=30")
             assert metrics.calls == 2
         finally:
             srv.stop()

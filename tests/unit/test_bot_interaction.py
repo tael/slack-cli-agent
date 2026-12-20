@@ -269,13 +269,13 @@ class TestC17WiringOmittedNameFollowUp:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient(
             [
-                {"ts": "1.0", "user": "U1", "text": "<@U0OTHERBOT> 검토해줘"},
+                {"ts": "1.0", "user": "U1", "text": "<@U0EXAMPLEBT> 검토해줘"},
                 {"ts": "1.1", "bot_id": "B_BOT", "text": "확인할게요"},
             ]
         )
         listener = EventListener(
             client, registry, ResponseGate(), identity=fake_identity(),
-            is_bot=_is_bot({"U0OTHERBOT"}),
+            is_bot=_is_bot({"U0EXAMPLEBT"}),
         )
         event = {
             "channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0",
@@ -288,13 +288,13 @@ class TestC17WiringOmittedNameFollowUp:
         registry = _registry(tmp_path, {"C1": {"answer_unaddressed": True}})
         client = _ThreadClient(
             [
-                {"ts": "1.0", "user": "U1", "text": "<@U0OTHERBOT> 검토해줘"},
+                {"ts": "1.0", "user": "U1", "text": "<@U0EXAMPLEBT> 검토해줘"},
                 {"ts": "1.1", "bot_id": "B_BOT", "text": "지금 반영할까요?"},
             ]
         )
         listener = EventListener(
             client, registry, ResponseGate(), identity=fake_identity(),
-            is_bot=_is_bot({"U0OTHERBOT"}),
+            is_bot=_is_bot({"U0EXAMPLEBT"}),
         )
         event = {
             "channel": "C1", "user": "U1", "ts": "2.0", "thread_ts": "1.0",

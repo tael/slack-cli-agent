@@ -1,4 +1,4 @@
-"""G7: every mametchi audit kind maps onto a kind this core writes, or is
+"""G7: every examplebot audit kind maps onto a kind this core writes, or is
 listed as not ported with a reason."""
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ MAMETCHI_KINDS = frozenset({
 SRC = Path(__file__).resolve().parents[2] / "src" / "slack_cli_agent"
 
 
-def test_no_mametchi_kind_is_unaccounted_for() -> None:
+def test_no_examplebot_kind_is_unaccounted_for() -> None:
     covered = set(MAMETCHI_KIND_MAP) | set(MAMETCHI_KIND_UNPORTED)
     assert sorted(MAMETCHI_KINDS - covered) == []
 

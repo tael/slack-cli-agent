@@ -4,7 +4,7 @@ from __future__ import annotations
 from slack_cli_agent.guard.finish_review import ToolCall, Turn, default_registry, fix_unverified
 
 REQ = (
-    "[15:36:56 오너]\n- ssh 접속: example.local 과 10.5.201.183 에 peagent 계정으로 접속했지만 "
+    "[15:36:56 오너]\n- ssh 접속: example.local 과 192.0.2.183 에 agentuser 계정으로 접속했지만 "
     "Permission denied\n접속불가문제 해결."
 )
 
@@ -19,7 +19,7 @@ def _bash(cmd: str) -> ToolCall:
 
 def test_it_blocks_fixing_only_guideline_and_calling_it_recurrence_prevention() -> None:
     turn = Turn(answer="접속 문제 해결함.\n- 지식에 규칙 추가", user_prompt=REQ,
-                tool_calls=(_bash("ssh -F cfg peteam true"), _edit("/x/persona/knowledge/private-taeil.md")))
+                tool_calls=(_bash("ssh -F cfg peteam true"), _edit("/x/persona/knowledge/private-example.md")))
     assert (fix_unverified(turn) or "").startswith("doc_only")
 
 
@@ -33,13 +33,13 @@ def test_blocks_if_failed_target_is_not_reproduced() -> None:
     turn = Turn(answer="해결함. 별칭으로 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"), _bash("ssh -F /x/ssh/config peteam true")))
     hit = fix_unverified(turn) or ""
-    assert hit.startswith("target_miss") and "10.5.201.183" in hit and "example.local" in hit
+    assert hit.startswith("target_miss") and "192.0.2.183" in hit and "example.local" in hit
 
 
 def test_passes_if_reproduced_in_original_shape() -> None:
     turn = Turn(answer="해결함. 두 주소 모두 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
-                            _bash("ssh peagent@example.local true; ssh peagent@10.5.201.183 true")))
+                            _bash("ssh agentuser@example.local true; ssh agentuser@192.0.2.183 true")))
     assert fix_unverified(turn) is None
 
 
@@ -68,22 +68,22 @@ def test_is_registered_in_common_rules() -> None:
 def test_blocks_if_reproduced_only_with_bypass_option_attached() -> None:
     turn = Turn(answer="해결함. 두 주소 모두 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
-                            _bash("ssh -F /x/ssh/config peagent@example.local true && "
-                                  "ssh -i /x/k peagent@10.5.201.183 true")))
+                            _bash("ssh -F /x/ssh/config agentuser@example.local true && "
+                                  "ssh -i /x/k agentuser@192.0.2.183 true")))
     hit = fix_unverified(turn) or ""
-    assert hit.startswith("target_bypass") and "10.5.201.183" in hit
+    assert hit.startswith("target_bypass") and "192.0.2.183" in hit
 
 
 def test_passes_if_bypass_and_original_shape_were_run_together() -> None:
     turn = Turn(answer="해결함. 두 주소 모두 접속됨", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
-                            _bash("ssh -F /x/c peagent@example.local true; ssh peagent@example.local true; "
-                                  "ssh peagent@10.5.201.183 true")))
+                            _bash("ssh -F /x/c agentuser@example.local true; ssh agentuser@example.local true; "
+                                  "ssh agentuser@192.0.2.183 true")))
     assert fix_unverified(turn) is None
 
 
 def test_grep_i_is_not_a_bypass() -> None:
     turn = Turn(answer="해결함.", user_prompt=REQ,
                 tool_calls=(_edit("/x/ssh/config"),
-                            _bash("ssh peagent@example.local true; grep -i 10.5.201.183 /x/known_hosts")))
+                            _bash("ssh agentuser@example.local true; grep -i 192.0.2.183 /x/known_hosts")))
     assert fix_unverified(turn) is None

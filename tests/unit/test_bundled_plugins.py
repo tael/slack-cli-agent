@@ -20,9 +20,9 @@ from slack_cli_agent.plugin.peer import PeerRecoverySection
 from slack_cli_agent.prompt.sections import CompositionContext
 
 _PEER = {
-    "name": "mametchi", "display_name": "마메치",
-    "state_dir": "/home/op/.mametchi", "work_root": "/home/op/.mametchi/work",
-    "launch_label": "local.mametchi",
+    "name": "examplebot", "display_name": "마메치",
+    "state_dir": "/home/example/.examplebot", "work_root": "/home/example/.examplebot/work",
+    "launch_label": "local.examplebot",
 }
 _BUNDLED = ["slack_cli_agent.plugin.airflow", "slack_cli_agent.plugin.peer"]
 
@@ -68,7 +68,7 @@ class TestCoreSectionList:
         )
         text = app._composer().compose(CompositionContext(principal=owner))
         assert "짝 봇 마메치" in text
-        assert "local.mametchi.worker" in text
+        assert "local.examplebot.worker" in text
 
     @pytest.mark.parametrize(("field", "plugin"), [
         ("airflow_ctl", "slack_cli_agent.plugin.airflow"),

@@ -41,8 +41,8 @@ class TestRestartGuard:
         "command",
         [
             "./apply.sh",
-            "cd ~/Projects/mametchi-slack-bot && ./apply.sh",
-            "bash ~/Projects/mametchi-slack-bot/apply.sh",
+            "cd ~/Projects/examplebot-slack-bot && ./apply.sh",
+            "bash ~/Projects/examplebot-slack-bot/apply.sh",
             "nohup bash -x restart.sh &",
             "sh -c './apply-restart.sh'",
             "echo hi; restart.sh",
@@ -58,10 +58,10 @@ class TestRestartGuard:
     @pytest.mark.parametrize(
         "command",
         [
-            "test -e ~/Projects/mametchi-slack-bot/apply.sh && echo exists",
+            "test -e ~/Projects/examplebot-slack-bot/apply.sh && echo exists",
             "ls -la apply.sh",
             "grep -n restart apply-restart.sh",
-            "cat ~/Projects/mametchi-slack-bot/restart.sh | head",
+            "cat ~/Projects/examplebot-slack-bot/restart.sh | head",
             "git diff -- apply.sh",
         ],
     )

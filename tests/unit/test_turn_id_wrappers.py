@@ -27,15 +27,15 @@ class TestWrapperAlias:
     @pytest.mark.parametrize("policy", _policies, ids=lambda p: p.__name__)
     def test_the_turn_identifier_is_also_passed_under_the_alias_name(self, policy) -> None:
         env = policy("test").build({
-            "PATH": "/bin", "TURN_ID": "C1:5.0", TURN_ID_ALIASES_ENV: "MAMETCHI_TURN",
+            "PATH": "/bin", "TURN_ID": "C1:5.0", TURN_ID_ALIASES_ENV: "EXAMPLEBOT_TURN",
         })
         assert env["TURN_ID"] == "C1:5.0"
-        assert env["MAMETCHI_TURN"] == "C1:5.0"
+        assert env["EXAMPLEBOT_TURN"] == "C1:5.0"
 
     @pytest.mark.parametrize("policy", _policies, ids=lambda p: p.__name__)
     def test_no_turn_identifier_means_no_alias_either(self, policy) -> None:
-        env = policy("test").build({"PATH": "/bin", TURN_ID_ALIASES_ENV: "MAMETCHI_TURN"})
-        assert "MAMETCHI_TURN" not in env
+        env = policy("test").build({"PATH": "/bin", TURN_ID_ALIASES_ENV: "EXAMPLEBOT_TURN"})
+        assert "EXAMPLEBOT_TURN" not in env
 
     @pytest.mark.parametrize("policy", _policies, ids=lambda p: p.__name__)
     def test_ignores_alias_overriding_default_variable(self, policy) -> None:
@@ -82,13 +82,13 @@ class TestWrapperAlias:
 class TestMcpTurnKey:
     def _spec(self) -> McpServerSpec:
         return McpServerSpec.from_dict(
-            "metabase", {"command": "서버", "turn_env": {"MAMETCHI_TURN": "turn_id"}}
+            "metabase", {"command": "서버", "turn_env": {"EXAMPLEBOT_TURN": "turn_id"}}
         )
 
     def test_puts_turn_identifier_in_server_env(self) -> None:
         assert self._spec().turn_env_for(
             can_act=False, turn_context={"turn_id": "C1:5.0"}
-        ) == {"MAMETCHI_TURN": "C1:5.0"}
+        ) == {"EXAMPLEBOT_TURN": "C1:5.0"}
 
     def test_blank_turn_identifier_is_dropped(self) -> None:
         assert self._spec().turn_env_for(can_act=True, turn_context={}) == {}
@@ -129,7 +129,7 @@ def test_secondary_engine_switch_turn_keeps_turn_environment(tmp_path: Path) -> 
 
 class TestTurnKeyOfOutOfTurnCalls:
     """Watch, review and learning calls invoke the engine without the pipeline's TURN_ID. The original bot passed
-    MAMETCHI_TURN=unknown for such calls to tell them from a human terminal call.
+    EXAMPLEBOT_TURN=unknown for such calls to tell them from a human terminal call.
     """
 
     def _run(self, tmp_path: Path, req):
@@ -147,7 +147,7 @@ class TestTurnKeyOfOutOfTurnCalls:
         EngineRunner(
             SETTINGS, subprocess_runner=fake_subprocess,
             environment_policy=ClaudeEnvironmentPolicy("test"),
-            source_env={"PATH": "/bin", TURN_ID_ALIASES_ENV: "MAMETCHI_TURN"},
+            source_env={"PATH": "/bin", TURN_ID_ALIASES_ENV: "EXAMPLEBOT_TURN"},
         ).run(engine, req)
         return engine.built[-1], envs[0]
 
@@ -156,7 +156,7 @@ class TestTurnKeyOfOutOfTurnCalls:
 
         built, env = self._run(tmp_path, request(request_id="watch-7-3"))
         assert env["TURN_ID"] == "watch-7-3"
-        assert env["MAMETCHI_TURN"] == "watch-7-3"
+        assert env["EXAMPLEBOT_TURN"] == "watch-7-3"
         assert built.turn_context["turn_id"] == "watch-7-3"
 
     def test_unknown_without_identifier_too(self, tmp_path: Path) -> None:

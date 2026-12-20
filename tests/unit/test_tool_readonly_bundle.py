@@ -73,7 +73,7 @@ def test_owner_turn_is_unrelated_to_lookup_bundle_regression() -> None:
     ).can_act is True
 
 
-def test_read_only_turn_also_gets_lookup_bundle_like_mametchi() -> None:
+def test_read_only_turn_also_gets_lookup_bundle_like_examplebot() -> None:
     for who in (_GEN, _OWNER):
         tools = _policy().tool_list_for(who, readonly=True)
         for name in _BUNDLE:

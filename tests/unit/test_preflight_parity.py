@@ -1,5 +1,5 @@
 """Expanded startup checks. Nine checks ported to match the observed behavior
-(including failure wording) of Mametchi's check.py.
+(including failure wording) of Examplebot's check.py.
 
 Each check must be callable and testable on its own, and degrade to a warning or skip
 when the target resource is missing (never crash). Organization-specific values

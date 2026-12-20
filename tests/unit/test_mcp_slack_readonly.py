@@ -53,7 +53,7 @@ UNFURL_ATTACHMENTS = [
 
 class TestAttachmentBodyPureFunction:
     """Reconstruction helpers added to attachments.py. They must follow the same criteria
-    as mametchi fmt()/blocks_text (expanded previews vs alert-style attachments)."""
+    as examplebot fmt()/blocks_text (expanded previews vs alert-style attachments)."""
 
     def test_only_unfurl_attachment_is_taken_as_link_preview(self) -> None:
         assert is_unfurl_attachment(UNFURL_ATTACHMENTS[0]) is True
@@ -103,7 +103,7 @@ class TestAttachmentBodyPureFunction:
         assert unfurl_matches(UNFURL_ATTACHMENTS[0], link.channel, link.thread_ts) is True
 
     def test_unfurl_of_another_channel_drops_out_of_the_cross_check(self) -> None:
-        assert unfurl_matches(UNFURL_ATTACHMENTS[0], "C0OTHER000", "1788253544.408049") is False
+        assert unfurl_matches(UNFURL_ATTACHMENTS[0], "C0EXAMPLE90", "1788253544.408049") is False
 
     def test_alert_like_attachment_is_not_an_unfurl_comparison_target_to_begin_with(self) -> None:
         assert unfurl_matches(GRAFANA_ATTACHMENTS[0], "C0EXAMPLE01", "1788253544.408049") is False
@@ -430,7 +430,7 @@ class TestLinkedThreadAttachmentsFallback:
 
     def test_without_a_matching_attachment_it_is_still_a_read_failure(self) -> None:
         reader = self._reader()
-        other_channel_attachment = [{**UNFURL_ATTACHMENTS[0], "from_url": "https://example.slack.com/archives/C0OTHER000/p1788253544408049"}]
+        other_channel_attachment = [{**UNFURL_ATTACHMENTS[0], "from_url": "https://example.slack.com/archives/C0EXAMPLE90/p1788253544408049"}]
         out = reader.of(self.MSG_LINK, self_channel="C099", attachments=other_channel_attachment)
         assert out == (LinkedThread(name="테스트", body="", read_ok=False),)
 

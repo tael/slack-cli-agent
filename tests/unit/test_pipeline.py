@@ -293,7 +293,7 @@ class _AlwaysRerun(OutputGuard):
         )
 
 
-_SECRET_PATH = "/Users/someone/.state/prompts/watch_background_rules.md"
+_SECRET_PATH = "/Users/example/.state/prompts/watch_background_rules.md"
 
 
 class _ExplodesMissingPrompt:

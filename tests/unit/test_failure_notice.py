@@ -16,7 +16,7 @@ class TestReasonPhrasing:
 
     def test_exception_original_text_is_not_carried(self) -> None:
         """An arbitrary exception string can carry a path, a query or a credential."""
-        exc = MissingPromptError("프롬프트 파일을 읽지 못했다: /Users/someone/.state/prompts/x.md")
+        exc = MissingPromptError("프롬프트 파일을 읽지 못했다: /Users/example/.state/prompts/x.md")
 
         notice = failure_notice(exc, ts=TS, source_changed=False)
 

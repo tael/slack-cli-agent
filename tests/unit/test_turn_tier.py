@@ -29,7 +29,7 @@ def _channel(**fields: object) -> ChannelConfig:
 
 
 class TestGradeVerdict:
-    def test_grades_are_the_same_nine_as_mametchi(self) -> None:
+    def test_grades_are_the_same_nine_as_examplebot(self) -> None:
         assert {t.value for t in TurnTier} == {
             "readonly", "owner_trusted", "owner", "delegated", "bot",
             "operator_full", "operator", "airflow", "read",

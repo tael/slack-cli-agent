@@ -34,8 +34,8 @@ class TestLinkParsing:
         assert parse_slack_links(None) == ()
 
     def test_reads_dm_and_private_channel_links_too(self):
-        text = "https://example.slack.com/archives/D07ABC123/p1788253544408049"
-        assert parse_slack_links(text)[0].channel == "D07ABC123"
+        text = "https://example.slack.com/archives/D0EXAMPLE1/p1788253544408049"
+        assert parse_slack_links(text)[0].channel == "D0EXAMPLE1"
 
 
 class recording_stub:
@@ -83,9 +83,9 @@ class TestLinkedThreadReading:
         )
 
     def test_uses_channel_id_when_name_unknown(self):
-        reader, _ = make_reader({"D07ABC123": "본문"})
-        text = "https://example.slack.com/archives/D07ABC123/p1788253544408049"
-        assert reader.of(text, self_channel="C099")[0].name == "D07ABC123"
+        reader, _ = make_reader({"D0EXAMPLE1": "본문"})
+        text = "https://example.slack.com/archives/D0EXAMPLE1/p1788253544408049"
+        assert reader.of(text, self_channel="C099")[0].name == "D0EXAMPLE1"
 
     def test_a_link_pointing_to_the_current_conversation_itself_is_skipped(self):
         reader, transcript = make_reader({"C0EXAMPLE01": "본문"})
@@ -139,17 +139,17 @@ class TestLinkedThreadReading:
     def test_upper_bound_applies_to_found_links_not_left_links(self):
         """Order is preserved: a link to the own channel placed first does not pull later
         links in under the cap."""
-        bodies = {"C0000000001": "본문", "C0000000002": "본문"}
+        bodies = {"C0EXAMPLEA1": "본문", "C0EXAMPLEA2": "본문"}
         text = (
             "https://example.slack.com/archives/C0EXAMPLE01/p1788253544408049 "
-            "https://example.slack.com/archives/C0000000001/p1788253544408041 "
-            "https://example.slack.com/archives/C0000000002/p1788253544408042"
+            "https://example.slack.com/archives/C0EXAMPLEA1/p1788253544408041 "
+            "https://example.slack.com/archives/C0EXAMPLEA2/p1788253544408042"
         )
         reader, transcript = make_reader(bodies, max_links=2)
         assert reader.of(text, self_channel="C0EXAMPLE01") == (
-            LinkedThread(name="C0000000001", body="본문", read_ok=True),
+            LinkedThread(name="C0EXAMPLEA1", body="본문", read_ok=True),
         )
-        assert transcript.calls == [("C0000000001", "1788253544.408041")]
+        assert transcript.calls == [("C0EXAMPLEA1", "1788253544.408041")]
 
     def test_a_lookup_exception_does_not_block_the_request(self):
         class raising_stub:
@@ -356,7 +356,7 @@ def test_logs_that_fact_when_owner_turn_has_no_owner_session(caplog):
 
     reader = LinkedThreadReader(_failure_transcript(), channel_name=lambda c: c)
     with caplog.at_level(logging.WARNING):
-        out = reader.of("https://x.slack.com/archives/C0PRIV0001/p1788253544408049", as_owner=True)
+        out = reader.of("https://x.slack.com/archives/C0EXAMPLEPV/p1788253544408049", as_owner=True)
     assert out[0].read_ok is False
     assert any("소유자 세션" in r.getMessage() for r in caplog.records)
 
@@ -366,7 +366,7 @@ def test_non_owner_turn_does_not_log_owner_session_absence(caplog):
 
     reader = LinkedThreadReader(_failure_transcript(), channel_name=lambda c: c)
     with caplog.at_level(logging.WARNING):
-        reader.of("https://x.slack.com/archives/C0PRIV0001/p1788253544408049")
+        reader.of("https://x.slack.com/archives/C0EXAMPLEPV/p1788253544408049")
     assert not any("소유자 세션" in r.getMessage() for r in caplog.records)
 
 
@@ -390,6 +390,6 @@ def test_even_in_owner_turn_personal_conversation_link_is_not_read_with_owner_se
 def test_owner_turn_private_channel_link_is_read_with_owner_session():
     owner = _recording_transcript()
     reader = LinkedThreadReader(_failure_transcript(), channel_name=lambda c: c, owner_transcript=owner)
-    out = reader.of("https://x.slack.com/archives/C0PRIV0001/p1788253544408049", as_owner=True)
-    assert owner.calls == ["C0PRIV0001"]
+    out = reader.of("https://x.slack.com/archives/C0EXAMPLEPV/p1788253544408049", as_owner=True)
+    assert owner.calls == ["C0EXAMPLEPV"]
     assert out[0].read_ok is True

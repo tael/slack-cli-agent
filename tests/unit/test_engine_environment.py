@@ -29,7 +29,7 @@ def _rich_source_env() -> dict[str, str]:
         "ANTHROPIC_API_KEY": "sk-ant-api-secret",
         "ANTHROPIC_AUTH_TOKEN": "sk-ant-auth-secret",
         "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat-secret",
-        "CODEX_HOME": "/Users/someone/.codex",
+        "CODEX_HOME": "/Users/example/.codex",
     }
 
 

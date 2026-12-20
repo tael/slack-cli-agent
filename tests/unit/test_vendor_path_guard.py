@@ -42,7 +42,7 @@ def _dependency_tree(root: Path) -> Path:
 
 class TestPathJudgment:
     def test_package_source_inside_the_virtualenv_is_caught(self) -> None:
-        sample_path = "/Users/t/.rei/venv/lib/python3.14/site-packages/pip/_vendor/pygments/unistring.py"
+        sample_path = "/Users/example/.rei/venv/lib/python3.14/site-packages/pip/_vendor/pygments/unistring.py"
         assert vendored(sample_path) == "venv"
 
     def test_sees_dependency_directory_names(self) -> None:

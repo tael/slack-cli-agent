@@ -87,7 +87,7 @@ def make_router(
     metrics: dict[str, FakeMetrics] | None = None,
     roster: FakeRoster | None = None,
 ) -> ApiRouter:
-    profiles = profiles if profiles is not None else FakeProfiles({"mametchi": {"name": "mametchi"}})
+    profiles = profiles if profiles is not None else FakeProfiles({"examplebot": {"name": "examplebot"}})
     channels = channels if channels is not None else {}
     prompts = prompts if prompts is not None else {}
     knowledge = knowledge if knowledge is not None else {}
@@ -144,8 +144,8 @@ class TestProfile:
         assert res.body == ["a", "b"]
 
     def test_reads_existing_profile(self) -> None:
-        router = make_router(profiles=FakeProfiles({"mametchi": {"model": "sonnet-5"}}))
-        res = router.handle("GET", "/api/profile/mametchi", {}, None)
+        router = make_router(profiles=FakeProfiles({"examplebot": {"model": "sonnet-5"}}))
+        res = router.handle("GET", "/api/profile/examplebot", {}, None)
         assert res.status == 200
         assert res.body == {"model": "sonnet-5"}
 
@@ -155,49 +155,49 @@ class TestProfile:
         assert res.status == 404
 
     def test_passing_validation_gives_200(self) -> None:
-        profiles = FakeProfiles({"mametchi": {}}, save_errors=[])
+        profiles = FakeProfiles({"examplebot": {}}, save_errors=[])
         router = make_router(profiles=profiles)
-        res = router.handle("PUT", "/api/profile/mametchi", {}, {"model": "opus-5"})
+        res = router.handle("PUT", "/api/profile/examplebot", {}, {"model": "opus-5"})
         assert res.status == 200
-        assert profiles.saved == ("mametchi", {"model": "opus-5"})
+        assert profiles.saved == ("examplebot", {"model": "opus-5"})
 
     def test_validation_error_list_gives_400_and_the_list(self) -> None:
-        profiles = FakeProfiles({"mametchi": {}}, save_errors=["model 이 없다"])
+        profiles = FakeProfiles({"examplebot": {}}, save_errors=["model 이 없다"])
         router = make_router(profiles=profiles)
-        res = router.handle("PUT", "/api/profile/mametchi", {}, {})
+        res = router.handle("PUT", "/api/profile/examplebot", {}, {})
         assert res.status == 400
         assert res.body == {"errors": ["model 이 없다"]}
 
     @pytest.mark.parametrize("bad_body", [None, [1, 2], "문자열", 3])
     def test_returns_400_if_body_is_not_object(self, bad_body: Any) -> None:
         router = make_router()
-        res = router.handle("PUT", "/api/profile/mametchi", {}, bad_body)
+        res = router.handle("PUT", "/api/profile/examplebot", {}, bad_body)
         assert res.status == 400
 
 
 class TestChannel:
     def test_an_unknown_bot_is_404(self) -> None:
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}))
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}))
         res = router.handle("GET", "/api/channels/없는봇", {}, None)
         assert res.status == 404
 
     def test_emits_the_channel_list(self) -> None:
         editor = FakeChannelEditor([{"channel_id": "C1"}])
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {}}),
-            channels={"mametchi": editor},
+            profiles=FakeProfiles({"examplebot": {}}),
+            channels={"examplebot": editor},
         )
-        res = router.handle("GET", "/api/channels/mametchi", {}, None)
+        res = router.handle("GET", "/api/channels/examplebot", {}, None)
         assert res.status == 200
         assert res.body == [{"channel_id": "C1"}]
 
     def test_updates_the_channel(self) -> None:
         editor = FakeChannelEditor([])
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {}}),
-            channels={"mametchi": editor},
+            profiles=FakeProfiles({"examplebot": {}}),
+            channels={"examplebot": editor},
         )
-        res = router.handle("PUT", "/api/channels/mametchi/C1", {}, {"mode": "always"})
+        res = router.handle("PUT", "/api/channels/examplebot/C1", {}, {"mode": "always"})
         assert res.status == 200
         assert res.body == {"channel_id": "C1", "mode": "always"}
         assert editor.updated == ("C1", {"mode": "always"})
@@ -205,103 +205,103 @@ class TestChannel:
     def test_channel_update_body_that_is_not_an_object_is_400(self) -> None:
         editor = FakeChannelEditor([])
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {}}),
-            channels={"mametchi": editor},
+            profiles=FakeProfiles({"examplebot": {}}),
+            channels={"examplebot": editor},
         )
-        res = router.handle("PUT", "/api/channels/mametchi/C1", {}, "문자열")
+        res = router.handle("PUT", "/api/channels/examplebot/C1", {}, "문자열")
         assert res.status == 400
         assert editor.updated is None
 
 
 class TestPrompt:
     def test_an_unknown_bot_is_404(self) -> None:
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}))
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}))
         res = router.handle("GET", "/api/prompts/없는봇", {}, None)
         assert res.status == 404
 
     def test_emits_name_list(self) -> None:
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {}}),
-            prompts={"mametchi": FakeFileEditor({"greeting": "안녕"})},
+            profiles=FakeProfiles({"examplebot": {}}),
+            prompts={"examplebot": FakeFileEditor({"greeting": "안녕"})},
         )
-        res = router.handle("GET", "/api/prompts/mametchi", {}, None)
+        res = router.handle("GET", "/api/prompts/examplebot", {}, None)
         assert res.status == 200
         assert res.body == ["greeting"]
 
     def test_reads_existing_prompt(self) -> None:
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {}}),
-            prompts={"mametchi": FakeFileEditor({"greeting": "안녕"})},
+            profiles=FakeProfiles({"examplebot": {}}),
+            prompts={"examplebot": FakeFileEditor({"greeting": "안녕"})},
         )
-        res = router.handle("GET", "/api/prompt/mametchi/greeting", {}, None)
+        res = router.handle("GET", "/api/prompt/examplebot/greeting", {}, None)
         assert res.status == 200
         assert res.body == {"name": "greeting", "text": "안녕"}
 
     def test_missing_prompt_is_404(self) -> None:
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {}}),
-            prompts={"mametchi": FakeFileEditor({})},
+            profiles=FakeProfiles({"examplebot": {}}),
+            prompts={"examplebot": FakeFileEditor({})},
         )
-        res = router.handle("GET", "/api/prompt/mametchi/없음", {}, None)
+        res = router.handle("GET", "/api/prompt/examplebot/없음", {}, None)
         assert res.status == 404
 
     def test_writes_the_prompt(self) -> None:
         editor = FakeFileEditor({})
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), prompts={"mametchi": editor})
-        res = router.handle("PUT", "/api/prompt/mametchi/greeting", {}, {"text": "새 인사"})
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), prompts={"examplebot": editor})
+        res = router.handle("PUT", "/api/prompt/examplebot/greeting", {}, {"text": "새 인사"})
         assert res.status == 200
         assert editor.written == ("greeting", "새 인사")
 
     def test_missing_text_field_is_400(self) -> None:
         editor = FakeFileEditor({})
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), prompts={"mametchi": editor})
-        res = router.handle("PUT", "/api/prompt/mametchi/greeting", {}, {})
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), prompts={"examplebot": editor})
+        res = router.handle("PUT", "/api/prompt/examplebot/greeting", {}, {})
         assert res.status == 400
         assert editor.written is None
 
 
 class TestKnowledge:
     def test_an_unknown_bot_is_404(self) -> None:
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}))
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}))
         res = router.handle("GET", "/api/knowledge/없는봇", {}, None)
         assert res.status == 404
 
     def test_reads_and_writes_existing_knowledge(self) -> None:
         editor = FakeFileEditor({"faq": "질문과 답"})
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), knowledge={"mametchi": editor})
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), knowledge={"examplebot": editor})
 
-        res = router.handle("GET", "/api/knowledge/mametchi/faq", {}, None)
+        res = router.handle("GET", "/api/knowledge/examplebot/faq", {}, None)
         assert res.status == 200
         assert res.body == {"name": "faq", "text": "질문과 답"}
 
-        res = router.handle("PUT", "/api/knowledge/mametchi/faq", {}, {"text": "갱신"})
+        res = router.handle("PUT", "/api/knowledge/examplebot/faq", {}, {"text": "갱신"})
         assert res.status == 200
         assert editor.written == ("faq", "갱신")
 
 
 class TestMetrics:
     def test_an_unknown_bot_is_404(self) -> None:
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}))
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}))
         res = router.handle("GET", "/api/state/없는봇", {}, None)
         assert res.status == 404
 
     def test_days_query_passed_as_integer(self) -> None:
         metrics = FakeMetrics({"generated_at": "2026-09-15"})
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), metrics={"mametchi": metrics})
-        res = router.handle("GET", "/api/state/mametchi", {"days": "14"}, None)
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), metrics={"examplebot": metrics})
+        res = router.handle("GET", "/api/state/examplebot", {"days": "14"}, None)
         assert res.status == 200
         assert metrics.calls == [14]
 
     def test_missing_days_query_uses_default_value(self) -> None:
         metrics = FakeMetrics({})
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), metrics={"mametchi": metrics})
-        router.handle("GET", "/api/state/mametchi", {}, None)
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), metrics={"examplebot": metrics})
+        router.handle("GET", "/api/state/examplebot", {}, None)
         assert metrics.calls == [7]
 
     def test_non_numeric_days_query_uses_default_value(self) -> None:
         metrics = FakeMetrics({})
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), metrics={"mametchi": metrics})
-        router.handle("GET", "/api/state/mametchi", {"days": "며칠"}, None)
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), metrics={"examplebot": metrics})
+        router.handle("GET", "/api/state/examplebot", {"days": "며칠"}, None)
         assert metrics.calls == [7]
 
 
@@ -317,8 +317,8 @@ class TestExceptionHandling:
             def collect(self, days: int) -> dict[str, object]:
                 raise ValueError("깨짐")
 
-        router = make_router(profiles=FakeProfiles({"mametchi": {}}), metrics={"mametchi": BoomMetrics()})  # type: ignore[dict-item]
-        res = router.handle("GET", "/api/state/mametchi", {}, None)
+        router = make_router(profiles=FakeProfiles({"examplebot": {}}), metrics={"examplebot": BoomMetrics()})  # type: ignore[dict-item]
+        res = router.handle("GET", "/api/state/examplebot", {}, None)
         assert res.status == 500
 
 
@@ -335,10 +335,10 @@ class TestEmptyBodyStorage:
                 raise ValueError("빈 본문은 저장하지 않는다")
 
         router = make_router(
-            profiles=FakeProfiles({"mametchi": {"name": "mametchi"}}),
-            prompts={"mametchi": rejecting_editor()},  # type: ignore[dict-item]
+            profiles=FakeProfiles({"examplebot": {"name": "examplebot"}}),
+            prompts={"examplebot": rejecting_editor()},  # type: ignore[dict-item]
         )
-        res = router.handle("PUT", "/api/prompt/mametchi/persona", {}, {"text": "   "})
+        res = router.handle("PUT", "/api/prompt/examplebot/persona", {}, {"text": "   "})
 
         assert res.status == 400
         assert "빈 본문은 저장하지 않는다" in str(res.body)
@@ -346,31 +346,31 @@ class TestEmptyBodyStorage:
 
 class TestLearningKnowledgePath:
     def test_it_gives_a_list(self) -> None:
-        router = make_router(learned={"mametchi": FakeFileEditor({"잡담": "쌓인 것"})})
-        res = router.handle("GET", "/api/learned/mametchi", {}, None)
+        router = make_router(learned={"examplebot": FakeFileEditor({"잡담": "쌓인 것"})})
+        res = router.handle("GET", "/api/learned/examplebot", {}, None)
         assert res.status == 200
         assert res.body == ["잡담"]
 
     def test_gives_the_content(self) -> None:
-        router = make_router(learned={"mametchi": FakeFileEditor({"잡담": "쌓인 것"})})
-        res = router.handle("GET", "/api/learned/mametchi/잡담", {}, None)
+        router = make_router(learned={"examplebot": FakeFileEditor({"잡담": "쌓인 것"})})
+        res = router.handle("GET", "/api/learned/examplebot/잡담", {}, None)
         assert res.status == 200
         assert res.body == {"name": "잡담", "text": "쌓인 것"}
 
     def test_can_be_rewritten(self) -> None:
         editor = FakeFileEditor({"잡담": "쌓인 것"})
-        router = make_router(learned={"mametchi": editor})
-        res = router.handle("PUT", "/api/learned/mametchi/잡담", {}, {"text": "고친 것"})
+        router = make_router(learned={"examplebot": editor})
+        res = router.handle("PUT", "/api/learned/examplebot/잡담", {}, {"text": "고친 것"})
         assert res.status == 200
         assert editor.read("잡담") == "고친 것"
 
     def test_list_differs_from_human_slot(self) -> None:
         router = make_router(
-            knowledge={"mametchi": FakeFileEditor({"사람것": ""})},
-            learned={"mametchi": FakeFileEditor({"학습것": ""})},
+            knowledge={"examplebot": FakeFileEditor({"사람것": ""})},
+            learned={"examplebot": FakeFileEditor({"학습것": ""})},
         )
-        assert router.handle("GET", "/api/knowledge/mametchi", {}, None).body == ["사람것"]
-        assert router.handle("GET", "/api/learned/mametchi", {}, None).body == ["학습것"]
+        assert router.handle("GET", "/api/knowledge/examplebot", {}, None).body == ["사람것"]
+        assert router.handle("GET", "/api/learned/examplebot", {}, None).body == ["학습것"]
 
 
 class TestRequestEntryExitCheck:

@@ -13,10 +13,10 @@ class FakeClient:
 
 
 def test_blocks_have_url_button():
-    blocks = link_blocks("http://192.168.1.28:3100", "Langfuse 열기")
+    blocks = link_blocks("http://192.0.2.28:3100", "Langfuse 열기")
     button = blocks[0]["elements"][0]
     assert blocks[0]["type"] == "actions"
-    assert button["url"] == "http://192.168.1.28:3100"
+    assert button["url"] == "http://192.0.2.28:3100"
     assert button["text"]["text"] == "Langfuse 열기"
 
 

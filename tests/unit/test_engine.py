@@ -486,7 +486,7 @@ class TestDelegationLedgerWriteBlocked:
             "name": "example", "primary_engine": primary, "owner_user_id": "U1",
             "troubleshoot_channel": "C1", "state_dir": str(tmp_path / "state"),
             "delegation_ledger": str(tmp_path / "delegations.json"),
-            "delegation_by": "mametchi",
+            "delegation_by": "examplebot",
             "delegation_record": str(tmp_path / "record.json"),
         }
         profile = Profile.from_dict(data)

@@ -61,8 +61,8 @@ class TestKeychainFallback:
     credentials file lacks them, or the owner session stays off.
     """
 
-    def _keychain(self, tmp_path: Path, service: str = "shinji/tael-slack") -> CredentialResolver:
-        read_value = {("shinji/tael-slack", "xoxc"): "xoxc-키체인", ("shinji/tael-slack", "xoxd"): "xoxd-키체인"}
+    def _keychain(self, tmp_path: Path, service: str = "shinji/example-slack") -> CredentialResolver:
+        read_value = {("shinji/example-slack", "xoxc"): "xoxc-키체인", ("shinji/example-slack", "xoxd"): "xoxd-키체인"}
         return CredentialResolver(
             default_path=tmp_path / "credentials.json",
             configured_path=None,
@@ -80,7 +80,7 @@ class TestKeychainFallback:
         resolver = CredentialResolver(
             default_path=tmp_path / "credentials.json",
             configured_path=None,
-            env={USER_KEYCHAIN_ENV: "shinji/tael-slack"},
+            env={USER_KEYCHAIN_ENV: "shinji/example-slack"},
             keychain_reader=lambda s, a: "키체인값",
         )
         assert resolver.user_token() == "파일값"
@@ -105,7 +105,7 @@ class TestKeychainFallback:
         resolver = CredentialResolver(
             default_path=tmp_path / "credentials.json",
             configured_path=None,
-            env={USER_KEYCHAIN_ENV: "shinji/tael-slack"},
+            env={USER_KEYCHAIN_ENV: "shinji/example-slack"},
             keychain_reader=lambda s, a: "키체인값",
         )
         assert resolver.bot_token() == ""
@@ -118,7 +118,7 @@ class TestKeychainFallback:
         resolver = CredentialResolver(
             default_path=tmp_path / "credentials.json",
             configured_path=None,
-            env={USER_KEYCHAIN_ENV: "shinji/tael-slack"},
+            env={USER_KEYCHAIN_ENV: "shinji/example-slack"},
             keychain_reader=raises,
         )
         assert resolver.user_token() == ""

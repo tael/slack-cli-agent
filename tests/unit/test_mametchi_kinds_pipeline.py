@@ -1,4 +1,4 @@
-"""G7: the pipeline writes the mametchi guard kinds it used to drop."""
+"""G7: the pipeline writes the examplebot guard kinds it used to drop."""
 
 from __future__ import annotations
 

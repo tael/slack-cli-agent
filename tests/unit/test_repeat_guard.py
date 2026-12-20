@@ -217,7 +217,7 @@ class TestSimilar:
         assert not rg.similar("Bash", {"command": "ls"}, "Grep", {"command": "ls"})
 
     def test_another_file_is_different_even_if_the_paths_overlap_for_long(self) -> None:
-        base = "/Users/someone/Jobs/tasks/a-very-long-task-directory-name/"
+        base = "/Users/example/Jobs/tasks/a-very-long-task-directory-name/"
         assert not rg.similar("Read", {"file_path": base + "run1.out"}, "Read", {"file_path": base + "runner.log"})
 
     def test_page_turning_is_not_repetition(self) -> None:

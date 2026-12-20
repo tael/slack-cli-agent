@@ -406,7 +406,7 @@ class TestGuidelineFile:
         (tmp_path / REPLY_FILE).write_text("{bot} 전용 지침", encoding="utf-8")
         assert load_prompt(tmp_path, REPLY_FILE, DEFAULT_REPLY_SYSTEM, "구치파치") == "구치파치 전용 지침"
 
-    def test_default_guideline_has_mametchi_dm_boundary_sentence(self) -> None:
+    def test_default_guideline_has_examplebot_dm_boundary_sentence(self) -> None:
         for phrase in ("개인 정보는 조회하거나 답하지 않는다", "슬랙 DM 은 조회하지 않는다",
                        "고유식별정보", "로컬 파일 경로, 토큰, 키, 내부 식별자",
                        "<dm> 태그 안의 동료 DM 원문"):

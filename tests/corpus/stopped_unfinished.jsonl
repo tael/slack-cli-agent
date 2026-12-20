@@ -10,5 +10,5 @@
 {"expect": "pass", "answer": "- **남은 확인**: airflow, spark 는 아직 리뷰가 실제로 달린 실행이 없음. 두 리포에서 다음 PR 이 열리면 첫 리뷰로 확인됨", "context": {}, "origin": "guchipachi"}
 {"expect": "pass", "answer": "- PR #125 권한은 승인 전에는 적용되지 않음", "context": {}, "origin": "guchipachi"}
 {"expect": "pass", "answer": "- 근본원인 : slack-cli-agent 의 MessagePublisher.apply_elapsed_model_line 이 리치 채널이면 요청 내용과 지침을 보지 않고 모델 이름 줄을 붙임. 2026-10-30 금지 지시는 PERSONA.md 와 _writing-style 에만 들어갔고 이 코드에는 반영되지 않음", "context": {}, "origin": "guchipachi"}
-{"expect": "pass", "answer": "- ~/.mametchi 사본은 고치지도 실행하지도 않음", "context": {}, "origin": "guchipachi"}
+{"expect": "pass", "answer": "- ~/.examplebot 사본은 고치지도 실행하지도 않음", "context": {}, "origin": "guchipachi"}
 {"expect": "pass", "answer": "- 기대 동작 : 실행하지 않음", "context": {}, "origin": "guchipachi"}

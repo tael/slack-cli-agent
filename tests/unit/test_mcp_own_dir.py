@@ -13,10 +13,10 @@ def _spec(name: str, command: str, *args: str) -> McpServerSpec:
 
 
 def test_catches_a_server_in_another_bots_directory(tmp_path: Path) -> None:
-    (tmp_path / ".mametchi" / "persona").mkdir(parents=True)
+    (tmp_path / ".examplebot" / "persona").mkdir(parents=True)
     (tmp_path / ".guchi" / "persona").mkdir(parents=True)
     servers = {
-        "slack": _spec("slack", "/usr/bin/python3", str(tmp_path / ".mametchi/mcp/slack_readonly.py")),
+        "slack": _spec("slack", "/usr/bin/python3", str(tmp_path / ".examplebot/mcp/slack_readonly.py")),
         "own": _spec("own", "/usr/bin/python3", str(tmp_path / ".guchi/mcp/x.py")),
         "shared": _spec("shared", str(tmp_path / ".venv-global/bin/python"), "-V"),
     }
@@ -33,13 +33,13 @@ def test_common_directory_without_persona_passes_through(tmp_path: Path) -> None
 def test_catches_a_skill_link_pointing_to_another_bots_directory(tmp_path: Path) -> None:
     from slack_cli_agent.engine.mcp_health import foreign_bot_skill_links
 
-    (tmp_path / ".mametchi" / "persona").mkdir(parents=True)
-    (tmp_path / ".mametchi" / "skills" / "a").mkdir(parents=True)
+    (tmp_path / ".examplebot" / "persona").mkdir(parents=True)
+    (tmp_path / ".examplebot" / "skills" / "a").mkdir(parents=True)
     inst = tmp_path / ".guchi" / "skills" / "installed"
     inst.mkdir(parents=True)
-    (inst / "a").symlink_to(tmp_path / ".mametchi" / "skills" / "a")
+    (inst / "a").symlink_to(tmp_path / ".examplebot" / "skills" / "a")
     (inst / "b").mkdir()
     (tmp_path / ".claude" / "skills" / "c").mkdir(parents=True)
     (inst / "c").symlink_to(tmp_path / ".claude" / "skills" / "c")
     found = foreign_bot_skill_links(tmp_path / ".guchi", home=str(tmp_path))
-    assert found == [f"skill a : 다른 봇 디렉터리 {tmp_path.resolve() / '.mametchi'} 로 가는 링크"]
+    assert found == [f"skill a : 다른 봇 디렉터리 {tmp_path.resolve() / '.examplebot'} 로 가는 링크"]

@@ -47,7 +47,7 @@ def test_a_retried_turn_without_first_attempt_progress_says_so() -> None:
 
 
 def test_a_mention_or_tag_on_the_cut_line_is_cleaned_before_the_cut() -> None:
-    mention = TurnProgress(last_text="가" * 494 + "<@U01234567> 확인 중입니다", tool_counts=(), tool_errors=0)
+    mention = TurnProgress(last_text="가" * 494 + "<@U0EXAMPLE7> 확인 중입니다", tool_counts=(), tool_errors=0)
     tag = TurnProgress(last_text="가" * 488 + "\n[[WATCH: 배포 완료 확인]]", tool_counts=(), tool_errors=0)
     for progress in (mention, tag):
         answer = timeout_answer(30, progress, "")
@@ -68,7 +68,7 @@ def test_a_cut_inside_a_code_fence_closes_the_fence() -> None:
 
 
 def test_last_words_made_only_of_tags_and_no_tools_say_no_progress() -> None:
-    progress = TurnProgress(last_text="<@U01234567>", tool_counts=(), tool_errors=0)
+    progress = TurnProgress(last_text="<@U0EXAMPLE7>", tool_counts=(), tool_errors=0)
     assert timeout_answer(30, progress, "") == "30초 상한에 걸려 끊김.\n" + PROGRESS_NONE
 
 

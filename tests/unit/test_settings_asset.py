@@ -98,11 +98,11 @@ class TestSampleContents:
 
 class TestPermissionPathNotation:
     def test_under_home_is_written_with_a_tilde(self) -> None:
-        notation = install_settings.permission_path(Path("/home/u/.shinji"), Path("/home/u"))
+        notation = install_settings.permission_path(Path("/home/example/.shinji"), Path("/home/example"))
         assert notation == "~/.shinji"
 
     def test_outside_home_is_a_double_slash_absolute_path(self) -> None:
-        notation = install_settings.permission_path(Path("/srv/shinji"), Path("/home/u"))
+        notation = install_settings.permission_path(Path("/srv/shinji"), Path("/home/example"))
         assert notation == "//srv/shinji"
 
 
