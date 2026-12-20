@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..config.channel import (
     ChannelConfig,
@@ -45,6 +45,7 @@ from ..prompt.sections import (
     flow_applies,
 )
 from ..reliability.restart import REQUEST_RECEIVED_AT_ENV, TURN_ID_ENV
+from ..routing.route_activation import RouteActivation
 from ..routing.workflow_router import gemini_shadow
 from .context import RequestContext
 from .errors import ConfigError
@@ -122,6 +123,7 @@ class EngineEnvMixin:
         _plan_steps: bool
         _lite_open: bool
         _lite_env: Mapping[str, str]
+        _route_activation: RouteActivation
         _plan_skills_dir: Path | None
         _plan_intake_check: bool
         _plan_intake_schema: int
@@ -129,6 +131,8 @@ class EngineEnvMixin:
         _steering_dir: Path | None
 
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
+
+        def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]: ...
 
         def _advisor_model(self) -> str: ...
 
@@ -216,8 +220,12 @@ class EngineEnvMixin:
         tier: str,
         config: ChannelConfig | None,
         tools: ToolSelection | None = None,
+        routed: tuple[RequestContext, bool] | None = None,
     ) -> dict[str, str]:
-        """PLAN_GATE and the planner's parameters; {} (no plan) on a turn that cannot delegate."""
+        """PLAN_GATE and the planner's parameters; {} (no plan) on a turn that cannot delegate.
+
+        `routed` is the request and whether its session resumes; with it, a workflow the profile
+        activated adds the env of its existing path (routing/route_activation)."""
         if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
             return {}
         env = {PLAN_GATE_ENV: str(self._plan_gate_responses)}
@@ -240,6 +248,11 @@ class EngineEnvMixin:
             env[LITE_OPEN_ENV] = "1"
         if tier in OWNER_TIERS:
             env.update(self._lite_env)
+        if routed is not None and self._route_activation.workflows:
+            ctx, resumed = routed
+            env.update(self._route_activation.env(
+                self._route_shadow_fields(ctx, resumed), ctx.text, owner=tier in OWNER_TIERS,
+            ))
         if self._plan_refine in PLAN_REFINE_MODES:
             env[PLAN_REFINE_ENV] = self._plan_refine
         if self._plan_steps:

@@ -104,7 +104,7 @@ class FinishReviewStageMixin:
 
     def _lite_unpromoted(self, turn: _Turn, response: EngineResponse) -> bool:
         """True when the lite gate is open and the session's plan is still lite."""
-        if not self._lite_open:
+        if not (self._lite_open or lite.lite_open(turn.request.engine_env)):
             return False
         try:
             find = getattr(self, "_plan_file", None)

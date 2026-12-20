@@ -425,6 +425,9 @@ class RuntimeSettings:
     # runs the main directly, without workers or a model review (guard/lite_change). Off restores
     # the old path. Independent of lite_open.
     lite_change_open: bool = True
+    # Workflow ids of the rule router (routing/workflow_router) that branch the turn onto an existing
+    # path (routing/route_activation). Empty keeps the router record-only.
+    route_active: tuple[str, ...] = ()
     # The ingress process posts the first reply from its own haiku call right after the request
     # is stored (core/fast_ack); the planner and main acks stay as the fallback. Needs
     # intake_ack and plan_intake, which decide the requests it applies to.

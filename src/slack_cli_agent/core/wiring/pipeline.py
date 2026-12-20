@@ -35,6 +35,7 @@ from ...observability.slow_report import (
     UsageRowBuilder,
 )
 from ...observability.worker_usage import ToolCapResolver
+from ...routing.route_activation import RouteActivation
 from ...session.awaiting import SqliteAwaitingStore
 from ...session.manager import SessionManager
 from ...session.store import SqliteSessionStore
@@ -80,6 +81,10 @@ class PipelineWiring:
                     lite_open=app._settings.lite_open,
                     lite_change_env=lite_change.env_for(
                         app._settings.lite_change_open, {"channels.json": app._profile.paths.channels}, sys.executable,
+                    ),
+                    route=RouteActivation.from_names(
+                        app._settings.route_active,
+                        lite_change.env_for(True, {"channels.json": app._profile.paths.channels}, sys.executable),
                     ),
                 ),
                 ack=deps.AckOptions(

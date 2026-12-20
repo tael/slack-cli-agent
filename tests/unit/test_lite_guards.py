@@ -228,10 +228,14 @@ class TestFinishReview:
         stage._plan_file = lambda _e, _s, _w: lite.plan_file(transcript)
         _plan(transcript)
         response = type("R", (), {"engine": "codex", "session_id": "s"})()
-        turn: Any = type("T", (), {"workdir": None})()
+        request = type("Q", (), {"engine_env": {}})()
+        turn: Any = type("T", (), {"workdir": None, "request": request})()
         monkeypatch.delenv(lite.LITE_OPEN_ENV, raising=False)
         stage._lite_open = False
         assert stage._lite_unpromoted(turn, response) is False
+        request.engine_env = {lite.LITE_OPEN_ENV: "1"}
+        assert stage._lite_unpromoted(turn, response) is True
+        request.engine_env = {}
         stage._lite_open = True
         assert stage._lite_unpromoted(turn, response) is True
         lite.promote_state(transcript, "x")

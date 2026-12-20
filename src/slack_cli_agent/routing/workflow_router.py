@@ -1,7 +1,7 @@
 """Rule router that picks a workflow from the request text and context.
 
-Pure function. Not wired into the pipeline and does not change behavior; the
-next stage (shadow) only records the result as a trace tag.
+Pure function. The pipeline records the result on every request row; it changes
+a turn only for the workflows a profile lists (routing/route_activation).
 
 Decision order:
 
@@ -36,7 +36,7 @@ from functools import lru_cache
 from slack_cli_agent.core.mcp_routing import _matches
 
 #: Bump on every rule change so shadow records show which rule version produced them.
-ROUTER_VERSION = "rule-v5"
+ROUTER_VERSION = "rule-v6"
 DEFAULT_WORKFLOW = "deep"
 
 WEB_LOOKUP = "web-lookup"
