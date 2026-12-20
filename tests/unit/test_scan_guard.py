@@ -195,7 +195,7 @@ def test_denied_command_in_chain_with_echo_is_still_denied() -> None:
     assert result is not None
 
 
-VAULT = f"{scan_guard.HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/tael"
+VAULT = f"{scan_guard.HOME}/Library/Mobile Documents/com~example~notes/Documents/exempt"
 
 
 @pytest.fixture
@@ -237,3 +237,17 @@ def test_other_mobile_documents_subtree_is_still_denied(vault_exempt) -> None:
 def test_registered_hits_is_silent_when_the_tool_is_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("SCAN_GUARD_INSTALLED_CHECK_BIN", str(tmp_path / "absent"))
     assert scan_guard.registered_hits("find / -name widget") == ""
+
+
+def test_exempt_paths_set_in_the_hook_env_pass_a_scan_of_that_root(tmp_path) -> None:
+    """The profile setting reaches the hook as SCA_TCC_EXEMPT_PATHS; a rooted scan then passes, others stay denied."""
+    from slack_cli_agent.config.settings import RuntimeSettings
+    from slack_cli_agent.engine.environment import tcc_exempt_env
+
+    root = f"{scan_guard.HOME}/Library/Mobile Documents/com~example~notes/Documents/exempt"
+    env = tcc_exempt_env(RuntimeSettings().override({"tcc_exempt_paths": [root]}).tcc_exempt_paths)
+    allowed, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"find '{root}' -name '*.md'"), env=env)
+    assert allowed is None
+    other = f"{scan_guard.HOME}/Library/Mobile Documents/com~apple~CloudDocs"
+    denied, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"find '{other}' -name '*.md'"), env=env)
+    assert denied is not None

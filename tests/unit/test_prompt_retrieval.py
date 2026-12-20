@@ -41,8 +41,8 @@ def world(tmp_path: Path) -> tuple[RetrievalConfig, Path, Path]:
         deny_globs=(
             *RetrievalConfig().deny_globs,
             str(tmp_path / "private") + "/**",
-            "vroong.md",
-            "secure-input-usage.md",
+            "denied-a.md",
+            "denied-b.md",
         ),
         max_bytes=4000,
         min_score=0.1,
@@ -93,16 +93,16 @@ def test_deny_wins_over_allow(world) -> None:
     wide = replace(config, allow_globs=("Topics/**",), deny_globs=(
             *config.deny_globs,
             "**/*.pdf.md",
-            "Topics/꿈노트.md",
-            "Topics/소송건 정리.*",
-            "Topics/지출노트/**",
-            "Topics/운동 루틴.md",
+            "Topics/diary.md",
+            "Topics/legal.*",
+            "Topics/ledger/**",
+            "Topics/routine.md",
         ),
     )
-    _write(vault / "Topics/꿈노트.md", "특별단어\n")
-    _write(vault / "Topics/소송건 정리.md", "특별단어\n")
-    _write(vault / "Topics/지출노트/m.md", "특별단어\n")
-    _write(vault / "Topics/운동 루틴.md", "특별단어\n")
+    _write(vault / "Topics/diary.md", "특별단어\n")
+    _write(vault / "Topics/legal.md", "특별단어\n")
+    _write(vault / "Topics/ledger/m.md", "특별단어\n")
+    _write(vault / "Topics/routine.md", "특별단어\n")
     names = {Path(r.path).name for r in retrieve("특별단어", wide, owner_turn=True)}
     assert names == {"ok.md"}
 
@@ -124,8 +124,8 @@ def test_memory_selected_by_type(world) -> None:
     _write(memory / "proj.md", _memory("project", "메모리단어"))
     _write(memory / "none.md", "메모리단어\n")
     _write(memory / "MEMORY.md", _memory("reference", "메모리단어"))
-    _write(memory / "vroong.md", _memory("reference", "메모리단어"))
-    _write(memory / "secure-input-usage.md", _memory("reference", "메모리단어"))
+    _write(memory / "denied-a.md", _memory("reference", "메모리단어"))
+    _write(memory / "denied-b.md", _memory("reference", "메모리단어"))
     guest = {Path(r.path).name for r in retrieve("메모리단어", config)}
     assert guest == {"ref.md", "fb.md"}
     owner = {Path(r.path).name for r in retrieve("메모리단어", config, owner_turn=True)}
@@ -490,4 +490,4 @@ def test_settings_block_injects_roots_and_denies(tmp_path: Path) -> None:
     assert [(r.path, r.kind) for r in cfg.roots] == [(str(tmp_path / "v"), "vault"), (str(tmp_path / "m"), "memory")]
     assert str(tmp_path / "p") + "/**" in cfg.deny_globs
     assert "secret.md" in cfg.deny_globs
-    assert "vroong.md" not in retrieval_config_from({}).deny_globs
+    assert "denied-a.md" not in retrieval_config_from({}).deny_globs

@@ -456,6 +456,10 @@ class RuntimeSettings:
     #: re-reads this block from the profile file every turn.
     retrieval: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
 
+    #: Paths macOS does not gate, so the scan guard lets a direct open or a recursive
+    #: scan rooted there through. Passed to the hooks as SCA_TCC_EXEMPT_PATHS.
+    tcc_exempt_paths: tuple[str, ...] = ()
+
     def retrieval_config(self) -> RetrievalConfig:
         return retrieval_config_from(self.retrieval)
 

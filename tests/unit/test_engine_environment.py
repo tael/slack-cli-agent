@@ -15,6 +15,7 @@ from slack_cli_agent.engine.environment import (
     GeminiEnvironmentPolicy,
     create_environment_policy,
     registry,
+    tcc_exempt_env,
     turn_budget_env,
 )
 
@@ -439,6 +440,14 @@ class TestTurnBudgetEnv:
         assert env["TURN_DEADLINE_MONO"] == budget["TURN_DEADLINE_MONO"]
         assert env["TURN_WRAPUP_SEC"] == budget["TURN_WRAPUP_SEC"]
         assert env["BASH_MAX_TIMEOUT_MS"] == budget["BASH_MAX_TIMEOUT_MS"]
+
+
+def test_tcc_exempt_env_passes_the_claude_allowlist() -> None:
+    env = tcc_exempt_env(["/dummy/a", "/dummy/b"])
+    assert env == {"SCA_TCC_EXEMPT_PATHS": os.pathsep.join(["/dummy/a", "/dummy/b"])}
+    assert ClaudeEnvironmentPolicy(profile_name="botx").build({"PATH": "/bin", **env}).get(
+        "SCA_TCC_EXEMPT_PATHS") == env["SCA_TCC_EXEMPT_PATHS"]
+    assert tcc_exempt_env([]) == {}
 
 
 _NON_INTERACTIVE = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1", "CI": "1"}

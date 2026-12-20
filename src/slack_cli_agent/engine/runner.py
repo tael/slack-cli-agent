@@ -48,7 +48,7 @@ from .capability import (
     InstructionBoundary,
     ToolRestriction,
 )
-from .environment import EngineEnvironmentPolicy, turn_budget_env
+from .environment import EngineEnvironmentPolicy, tcc_exempt_env, turn_budget_env
 from .invokers import (
     DIRECT_AUTH_FAILURE_REPLY as DIRECT_AUTH_FAILURE_REPLY,
 )
@@ -279,7 +279,7 @@ class EngineRunner(WarmUpMixin):
         # which names pass.
         source = {
             **{name: value for name, value in base_source.items() if name not in PROMPT_ENV_NAMES},
-            **request.engine_env,
+            **request.engine_env, **tcc_exempt_env(self._settings.tcc_exempt_paths),
             **turn_budget_env(timeout, now_wall=time.time(), now_monotonic=time.monotonic()),
             **prompt_manifest_env(request, self._manifest_dir),
         }

@@ -82,4 +82,4 @@
 | `SCA_LITE_OPEN` | 기본 미설정=꺼짐. `1` 이면 lite Fast Path 개방(planner 생략, 도구 2회까지 직접 조회) | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite.py` |
 | `SCA_LITE_STATE_DIR` | Shadow 기록과 도구 카운터 상태 디렉터리 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite.py` |
 | `SCA_RELEASE_REPO` | 릴리스를 받을 GitHub 저장소(owner/name). 없으면 tael/slack-cli-agent | `src/slack_cli_agent/release_install.py` |
-| `SCA_TCC_EXEMPT_PATHS` | TCC 대화상자가 뜨지 않는 경로 목록(os.pathsep 구분). 스캔 가드가 이 아래는 통과시킨다 | `src/slack_cli_agent/guard/pretool/scan_guard.py` |
+| `SCA_TCC_EXEMPT_PATHS` | TCC 대화상자가 뜨지 않는 경로 목록(os.pathsep 구분). 스캔 가드가 이 아래는 통과시킨다. 프로필 settings.tcc_exempt_paths 에서 턴마다 채운다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/scan_guard.py` |

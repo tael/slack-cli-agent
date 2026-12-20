@@ -21,7 +21,7 @@ import os
 import re
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..core.errors import ConfigError
@@ -71,6 +71,11 @@ TURN_WRAPUP_SEC = 60
 DEFAULT_MCP_TOOL_TIMEOUT_MS = "10000"
 DEFAULT_WEBFETCH_DEADLINE_MS = "10000"
 DEFAULT_WEBFETCH_SILENCE_MS = "10000"
+
+
+def tcc_exempt_env(paths: Sequence[str]) -> dict[str, str]:
+    """SCA_TCC_EXEMPT_PATHS for the guard hooks; {} when the profile lists none."""
+    return {"SCA_TCC_EXEMPT_PATHS": os.pathsep.join(paths)} if paths else {}
 
 
 #: Comma-separated extra names the turn ID is also exported under, read from
@@ -433,6 +438,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_LITE_CHANGE_TARGETS",
         # guard/lite: directory of the shadow log and the lite counters.
         "SCA_LITE_STATE_DIR",
+        # guard/pretool/scan_guard: os.pathsep-separated paths macOS does not gate (settings.tcc_exempt_paths).
+        "SCA_TCC_EXEMPT_PATHS",
         # guard/plan_prestart: path of the bot-written planner result for this turn.
         "SCA_PLAN_PRESTART",
         # guard/pretool/plan_gate: "1" adds expected output, assumptions and
