@@ -152,6 +152,7 @@ def agent_prompt(
         )
     text = _replace_once(text, "아래 [요청]을 읽고", "받은 요청을 읽고")
     text = _replace_once(with_guidance_rule(text), _REQUEST_MARKER, "")
+    text = str(ps.lite_change.with_section(text, env if env is not None else {}))
     return text.rstrip("\n") + "\n" + output_format_line(
         delegation, workflows, intake, refine, intake_version, bool(steps),
     )

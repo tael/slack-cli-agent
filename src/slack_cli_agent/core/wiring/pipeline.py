@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,6 +15,7 @@ from ...config.settings import RuntimeSettings
 from ...engine.transcript import (
     BlockedToolCall,
 )
+from ...guard import lite_change
 from ...guard.figurative import FigurativeGuard
 from ...observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
@@ -75,6 +77,9 @@ class PipelineWiring:
                     plan_result=app._read_plan_result, plan_file=app._plan_file_path,
                     plan_prestart=app._settings.plan_prestart,
                     lite_open=app._settings.lite_open,
+                    lite_change_env=lite_change.env_for(
+                        app._settings.lite_change_open, {"channels.json": app._profile.paths.channels}, sys.executable,
+                    ),
                 ),
                 ack=deps.AckOptions(
                     intake_ack=app._settings.intake_ack, intake_ack_after_sec=app._settings.intake_ack_after_sec,

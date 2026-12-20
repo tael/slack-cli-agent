@@ -86,6 +86,7 @@ LIFECYCLE: tuple[GuardLifecycle, ...] = (
     _fixed("wrapper_bypass_guard", "policy"),
     _fixed("commit_bypass_guard", "safety"),
     _efficiency("serial_read_guard"),
+    _efficiency("plan_scope_guard", "denies the first worker call of a single-change turn"),
     _fixed("plan_agent_gate", "policy"),
     _fixed("plan_gate", "context", "injects the plan once and never denies"),
     _efficiency("delegation_guard"),

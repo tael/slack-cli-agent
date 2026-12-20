@@ -75,5 +75,7 @@
 |---|---|---|
 | `SCA_CMD_EOF` | 환경변수 아님. 감시 스크립트 heredoc 종결 태그 | `src/slack_cli_agent/assets/prompts/watch_background_note.md`, `src/slack_cli_agent/reliability/watchresult.py` |
 | `SCA_WATCH_EXIT__` | 환경변수 아님. 감시 스크립트가 출력 끝에 찍는 종료 코드 마커(__SCA_WATCH_EXIT__=<코드>) | `src/slack_cli_agent/assets/prompts/watch_background_note.md`, `src/slack_cli_agent/reliability/watchresult.py` |
+| `SCA_LITE_CHANGE_OPEN` | 기본 미설정=꺼짐. `1` 이면 단건 설정 변경 경량 경로 개방(소유자 턴만, 메인이 대상 파일 직접 수정) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite_change.py` |
+| `SCA_LITE_CHANGE_TARGETS` | 단건 설정 변경 허용 파일 JSON(id 별 경로와 로더 파싱용 python) | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite_change.py` |
 | `SCA_LITE_OPEN` | 기본 미설정=꺼짐. `1` 이면 lite Fast Path 개방(planner 생략, 도구 2회까지 직접 조회) | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite.py` |
 | `SCA_LITE_STATE_DIR` | Shadow 기록과 도구 카운터 상태 디렉터리 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/lite.py` |

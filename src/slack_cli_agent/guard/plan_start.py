@@ -40,6 +40,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard.process_group import run_in_group
 from slack_cli_agent.config.planner_workers import FANOUT_RULE, WORKER_ROLES, selectable
+from slack_cli_agent.guard import lite_change
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -55,12 +56,10 @@ ONE_SHOT_JUDGE_ENV = {"DISABLE_PROMPT_CACHING": "1", "CLAUDE_CODE_DISABLE_AUTO_M
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 PLAN_MODEL_ENV = "SCA_PLAN_MODEL"
 DEFAULT_MODEL = "haiku"
-#: The pipeline's prompt carries thread history before the request itself, so
-#: the end matters most.
+#: The prompt carries thread history before the request itself, so the end matters most.
 PROMPT_TAIL_CHARS = 12_000
 
-#: Set by the pipeline: JSON object ``{workflow id: description}`` of the
-#: candidates the planner may choose from.
+#: Set by the pipeline: JSON ``{workflow id: description}`` of the candidates the planner may choose from.
 WORKFLOWS_ENV = "SCA_PLAN_WORKFLOWS"
 #: Set by the pipeline to "1" when the profile's plan_intake is on: the plan
 #: also records the request's interpretation, assumed and missing inputs, an
@@ -753,6 +752,7 @@ def valid_plan(plan: Any) -> dict[str, Any] | None:
     bounds = {"short": (0, 0), "branch": (1, 5), "explore": (1, 3), "lite": (0, 1)}[kind]
     if not bounds[0] <= count <= bounds[1]:
         plan["count_note"] = f"{kind}:{count}"  # recorded, plan kept as given
+    lite_change.sanitize(plan)
     return plan
 
 

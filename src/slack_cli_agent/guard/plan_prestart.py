@@ -24,12 +24,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
     from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
     from slack_cli_agent.guard.posttool import plan_agent_result
     from slack_cli_agent.guard.pretool import plan_gate
 
@@ -168,7 +168,7 @@ def settle(transcript: str, result: Mapping[str, Any], *, delivery: str, wait_se
     if lite.is_lite(record):
         record["started_at"] = pending.get("started_at") or time.time()
         plan_agent_result.write(transcript, record)
-        return LITE_LINE
+        return lite_change.guide_text(record) or LITE_LINE
     plan_agent_result.write(transcript, record)
     return plan_agent_result.plan_context(transcript)
 

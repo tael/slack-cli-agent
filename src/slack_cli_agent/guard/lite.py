@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.guard import lite_change
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 LITE_OPEN_ENV = "SCA_LITE_OPEN"
@@ -47,25 +48,38 @@ def lite_open(env: Mapping[str, str] | None = None) -> bool:
     return str(source.get(LITE_OPEN_ENV, "")).strip() == "1"
 
 
+def path_open(plan: Mapping[str, Any] | None, env: Mapping[str, str] | None = None) -> bool:
+    """The lite path runs for this plan: the gate is open, or the plan is an allowlisted change."""
+    return lite_open(env) or lite_change.change_target(plan, env) is not None
+
+
+def tool_limit(change: bool = False) -> int:
+    return lite_change.CHANGE_TOOL_LIMIT if change else LITE_TOOL_LIMIT
+
+
 def is_lite(plan: Mapping[str, Any] | None) -> bool:
     return isinstance(plan, Mapping) and plan.get("type") == "lite" and not plan.get("lite_promoted")
 
 
-def should_promote(tool_count: int, worker_count: int, repo_write: bool, elapsed_sec: float) -> str | None:
+def should_promote(
+    tool_count: int, worker_count: int, repo_write: bool, elapsed_sec: float, change: bool = False,
+) -> str | None:
     """The promotion reason, or None.
 
     tool_count includes the call about to run (count before the call + 1), so the
     third tool call arrives as 3 and promotes. worker_count follows the same rule:
-    the second worker call promotes.
+    the second worker call promotes. A change turn has the wider limits of lite_change.
     """
-    if tool_count > LITE_TOOL_LIMIT:
+    limit = tool_limit(change)
+    seconds = lite_change.CHANGE_ELAPSED_LIMIT_SEC if change else LITE_ELAPSED_LIMIT_SEC
+    if tool_count > limit:
         return f"도구 {tool_count}회째 호출"
     if worker_count >= 2:
         return f"작업자 {worker_count}번째 호출"
     if repo_write:
         return "저장소 쓰기"
-    if elapsed_sec > LITE_ELAPSED_LIMIT_SEC:
-        return f"경과 {LITE_ELAPSED_LIMIT_SEC}초 초과"
+    if elapsed_sec > seconds:
+        return f"경과 {seconds}초 초과"
     return None
 
 
@@ -125,13 +139,15 @@ def settle_type(
     A forbidden word or numbered asks demote it to branch. While the gate is closed the
     verdict is only recorded (lite_shadow) and the real path runs as branch.
     """
+    lite_change.settle(plan, record, env)
     if plan.get("type") != "lite":
         return
     if reason := forbidden_reason(request):
         plan["type"] = "branch"
+        plan.pop("change", None)
         record["lite_demoted"] = reason
         return
-    if not lite_open(env):
+    if not path_open(plan, env):
         plan["type"] = "branch"
         record["lite_shadow"] = True
 

@@ -237,7 +237,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._intake_ack = ack.intake_ack
         self._intake_ack_after_sec = ack.intake_ack_after_sec
         self._main_ack = ack.main_ack
-        self._plan_prestart, self._lite_open = plan.plan_prestart, plan.lite_open
+        self._plan_prestart, self._lite_open, self._lite_env = plan.plan_prestart, plan.lite_open, plan.lite_change_env
         self._ack_claims = ack.ack_claims
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag

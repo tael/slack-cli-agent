@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import missing_recipient_prompt, strip_control_tags
-from slack_cli_agent.guard import hookkit, lite, pending_ledger, plan_agent
+from slack_cli_agent.guard import hookkit, lite, lite_change, pending_ledger, plan_agent
 from slack_cli_agent.guard.figurative import Precompute
 from slack_cli_agent.guard.finish_checks import plan_retried
 from slack_cli_agent.guard.finish_review import (
@@ -200,7 +200,7 @@ def _record_lite_shadow(transcript_path: str, turn: Turn) -> None:
     plan = _read_plan(transcript_path) if transcript_path else None
     if not isinstance(plan, dict):
         return
-    opened = lite.lite_open() and plan.get("type") == "lite"
+    opened = lite.path_open(plan) and plan.get("type") == "lite"
     if not (plan.get("lite_shadow") or opened):
         return
     with contextlib.suppress(Exception):
@@ -543,7 +543,22 @@ def _record_shipped_ledger(
 def _lite_skips_review(transcript_path: str, turn: Turn) -> bool:
     """Record the lite row; true when an unpromoted lite turn skips the finish review."""
     _record_lite_shadow(transcript_path, turn)
-    return lite.lite_open() and lite.is_lite(_plan_or_none(transcript_path))
+    plan = _plan_or_none(transcript_path)
+    return lite.path_open(plan) and lite.is_lite(plan)
+
+
+def _change_block(transcript_path: str, turn: Turn, cwd: str) -> dict[str, str]:
+    """The one fixed block of a single-change turn that edited its target without re-reading and parsing it."""
+    plan = _plan_or_none(transcript_path)
+    target = lite_change.change_target(plan)
+    if target is None or not lite_change.unverified(turn.tool_calls, target, cwd):
+        return {}
+    try:
+        flag = os.open(transcript_path + ".lite-change.blocked", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except OSError:
+        return {}
+    os.close(flag)
+    return {"decision": "block", "reason": lite_change.BLOCK_REASON}
 
 
 def main(argv: list[str]) -> int:
@@ -606,7 +621,8 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
         ),
     )
     if _lite_skips_review(transcript_path, turn):
-        return {}, OUTCOME_ALLOW
+        block = _change_block(transcript_path, turn, str(payload.get("cwd") or ""))
+        return block, OUTCOME_BLOCK if block else OUTCOME_ALLOW
     budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
     state = _read_state(budget_path)
     budget = _budget_from(state, os.environ)

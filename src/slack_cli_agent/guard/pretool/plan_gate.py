@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 try:
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, lite_change
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit
+    from slack_cli_agent.guard import hookkit, lite_change
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "plan_gate"
@@ -405,14 +405,17 @@ def _branch_skill(branch: dict[str, Any], skills: frozenset[str]) -> str:
     return bare if bare in skills else ""
 
 
-def branch_delegate(branch: dict[str, Any], skills: frozenset[str]) -> str:
+def branch_delegate(branch: dict[str, Any], skills: frozenset[str], main_direct: bool = False) -> str:
     """The worker that runs the branch on a delegating turn. The main calls no tool, so a branch
-    without one goes to handoff. The planner misnames skill branches (lookup, slack), so those are fixed here."""
+    without one goes to handoff, except on a single-change turn where the main does it itself.
+    The planner misnames skill branches (lookup, slack), so those are fixed here."""
     delegate = str(branch.get("delegate") or "none")
     skill = _branch_skill(branch, skills)
     if skill:
         return SKILL_WORKERS.get(skill, HANDOFF_NAME)
-    return HANDOFF_NAME if delegate == "none" else delegate
+    if delegate == "none":
+        return lite_change.MAIN_DIRECT if main_direct else HANDOFF_NAME
+    return delegate
 
 
 def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset()) -> str:
@@ -452,6 +455,7 @@ def render(
     plan: dict[str, Any], delegation: bool = False, force_parallel: bool = False, intake: bool = False,
 ) -> str:
     skills = skill_names()
+    direct = lite_change.is_change_plan(plan)
     lines = [INJECT_HEAD, f"유형 : {_TYPE_LABEL.get(str(plan.get('type')), plan.get('type'))}"]
     done_when = [str(c) for c in plan.get("done_when") or [] if str(c).strip()]
     if done_when:
@@ -466,7 +470,7 @@ def render(
             f"의존 : {depends} / 반환 : {branch.get('returns', '')}"
         )
         if delegation:
-            line += f" / 위임 : {branch_delegate(branch, skills)}"
+            line += f" / 위임 : {branch_delegate(branch, skills, direct)}"
         lines.append(line)
     if done_when and delegation:
         lines.append(INJECT_RETRY_DELEGATION)
@@ -479,8 +483,10 @@ def render(
         lines.append("- explore 유형이다. 첫 갈래 결과를 보고 다음 조회를 정한다")
     if intake:
         lines += _intake_lines(plan)
-    tail = INJECT_TAIL_HEAD + (INJECT_TAIL_DELEGATION if delegation else "")
-    calls = _parallel_calls(plan, skills) if delegation and force_parallel else []
+    if guide := lite_change.guide_text(plan):
+        lines.append(guide)
+    tail = INJECT_TAIL_HEAD + (INJECT_TAIL_DELEGATION if delegation and not direct else "")
+    calls = _parallel_calls(plan, skills) if delegation and force_parallel and not direct else []
     if len(calls) >= FORCE_PARALLEL_MIN:
         tail += FORCE_PARALLEL_HEAD + "\n".join(calls) + "\n"
     return "\n".join(lines) + "\n" + tail + INJECT_TAIL_END
@@ -524,7 +530,7 @@ def decide(data: dict[str, Any], now: float | None = None) -> tuple[str, str]:
             return "inject", steps
         return "plan_failed", ""
     intake = intake_inject_from_env()
-    compact = plan.get("type") == "short" or not plan.get("branches")
+    compact = (plan.get("type") == "short" or not plan.get("branches")) and not lite_change.is_change_plan(plan)
     show_compact = intake and has_compact_intake(plan)
     if compact and not show_compact:
         if steps and _claim_flag(transcript, ""):

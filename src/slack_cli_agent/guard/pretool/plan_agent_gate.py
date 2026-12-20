@@ -129,7 +129,7 @@ def _denied_responses(call: hookkit.Call) -> int:
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     plan = _plan(call.data, call.env)
-    if plan is not None and lite.lite_open(call.env) and lite.is_lite(plan):
+    if plan is not None and lite.path_open(plan, call.env) and lite.is_lite(plan):
         return None
     status = plan.get("status") if plan is not None else None
     if plan is not None and is_failed(status) and plan_agent.is_planner_call(call.tool_name, call.tool_input):

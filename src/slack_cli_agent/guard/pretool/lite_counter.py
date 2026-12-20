@@ -23,10 +23,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
+    from slack_cli_agent.guard.pretool.agent_cap import plan_started
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite, plan_agent
+    from slack_cli_agent.guard import hookkit, lite, lite_change, plan_agent
+    from slack_cli_agent.guard.pretool.agent_cap import plan_started
 
 HOOK_SCRIPT = Path(__file__).resolve()
 NAME = "lite_counter"
@@ -58,13 +60,21 @@ def lite_plan(call: hookkit.Call) -> dict[str, Any] | None:
     transcript = call.data.get("transcript_path")
     if not transcript or call.data.get("agent_id") or any(call.env.get(n) for n in NESTED_ENVS):
         return None
-    if not lite.lite_open(call.env):
-        return None
     try:
         plan = json.loads(lite.plan_file(str(transcript)).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return plan if lite.is_lite(plan) else None
+    return plan if lite.is_lite(plan) and lite.path_open(plan, call.env) else None
+
+
+def change_target(call: hookkit.Call, plan: dict[str, Any] | None = None) -> lite_change.Target | None:
+    """The single-change target when this main call belongs to such a turn."""
+    plan = plan if plan is not None else lite_plan(call)
+    return lite_change.change_target(plan, call.env)
+
+
+def cwd_of(call: hookkit.Call) -> str:
+    return str(call.data.get("cwd") or "")
 
 
 def _head_and_rest(segment: str) -> tuple[str, list[str]] | None:
@@ -154,12 +164,15 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     tools = lite.bump_count(tid, "tool")
     is_worker = call.tool_name in AGENT_TOOLS and not plan_agent.is_planner_call(call.tool_name, call.tool_input)
     workers = lite.bump_count(tid, "worker") if is_worker else lite.read_count(tid)["worker"]
+    target = change_target(call, plan)
     wrote = is_write_call(call.tool_name, call.tool_input)
+    if wrote and target and lite_change.is_target_edit(call.tool_name, call.tool_input, target, cwd_of(call)):
+        wrote = False
     if wrote:
         lite.bump_count(tid, "write")
-    started = plan.get("started_at")
-    elapsed = max(time.time() - float(started), 0.0) if isinstance(started, (int, float)) else 0.0
-    reason = lite.should_promote(tools, workers, wrote, elapsed)
+    started = plan_started(plan)
+    elapsed = max(time.time() - started, 0.0) if started is not None else 0.0
+    reason = lite.should_promote(tools, workers, wrote, elapsed, change=target is not None)
     if reason:
         lite.promote_state(str(call.data["transcript_path"]), reason)
         hookkit._log(call, NAME, "promote", reason)

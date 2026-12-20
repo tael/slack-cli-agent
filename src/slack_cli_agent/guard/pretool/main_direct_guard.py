@@ -15,11 +15,11 @@ import sys
 from pathlib import Path
 
 try:
-    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard import hookkit, lite, lite_change
     from slack_cli_agent.guard.pretool import lite_counter, plan_gate
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from slack_cli_agent.guard import hookkit, lite
+    from slack_cli_agent.guard import hookkit, lite, lite_change
     from slack_cli_agent.guard.pretool import lite_counter, plan_gate
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -55,7 +55,19 @@ def _lite_read(call: hookkit.Call) -> bool:
         read = lite_counter.bash_read_only(str(call.tool_input.get("command") or ""))
     else:
         read = call.tool_name in lite_counter.READ_TOOLS
-    return read and lite.read_count(lite_counter.turn_id(call))["tool"] <= lite.LITE_TOOL_LIMIT
+    change = lite_counter.change_target(call) is not None
+    return read and lite.read_count(lite_counter.turn_id(call))["tool"] <= lite.tool_limit(change)
+
+
+def _change_call(call: hookkit.Call) -> bool:
+    """On a single-change turn: Read or Edit of the target itself, or the one loader-parse Bash line."""
+    target = lite_counter.change_target(call)
+    if target is None or lite.read_count(lite_counter.turn_id(call))["tool"] > lite_change.CHANGE_TOOL_LIMIT:
+        return False
+    if call.tool_name == "Bash":
+        command = str(call.tool_input.get("command") or "")
+        return lite_change.is_verify_command(command, target) and not lite_counter.bash_writes(command)
+    return lite_change.touches_target(call.tool_name, call.tool_input, target, lite_counter.cwd_of(call))
 
 
 def check(call: hookkit.Call) -> hookkit.GuardResult | None:
@@ -64,7 +76,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     if call.data.get("agent_id") or call.tool_name in AGENT_TOOLS:
         return None
-    if _lite_read(call):
+    if _lite_read(call) or _change_call(call):
         return None
     workers = _workers(str(env.get(plan_gate.AGENT_DELEGATION_ENV, "")))
     return hookkit.GuardResult(deny=REASON.format(workers=workers), rule_id="main_direct", match=call.tool_name)

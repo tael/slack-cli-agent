@@ -428,6 +428,9 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "SCA_PLAN_SKILLS",
         # guard/lite: "1" opens the lite plan type to the real path.
         "SCA_LITE_OPEN",
+        # guard/lite_change: "1" opens the single-change path; JSON allowlist of its target files.
+        "SCA_LITE_CHANGE_OPEN",
+        "SCA_LITE_CHANGE_TARGETS",
         # guard/lite: directory of the shadow log and the lite counters.
         "SCA_LITE_STATE_DIR",
         # guard/plan_prestart: path of the bot-written planner result for this turn.

@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +80,8 @@ class PlanOptions:
     plan_prestart: bool = False
     # True opens the lite type to the real path (SCA_LITE_OPEN).
     lite_open: bool = False
+    # Env of the single-change lite path (guard/lite_change.env_for); empty keeps it closed.
+    lite_change_env: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -20,7 +20,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Protocol
 
-from ..guard import plan_agent
+from ..guard import lite_change, plan_agent
 from ..guard import plan_prestart as hook
 from ..guard import plan_start as ps
 from ..storage.atomic_file import write_text_atomic
@@ -70,6 +70,7 @@ def planner_call(
     text = plan_agent.with_guidance_rule(
         ps.planner_prompt(delegation, workflows, intake, sources, refine, version, section),
     )
+    text = lite_change.with_section(text, env)
     workers = ps.registered_workers(env)
     text = text.replace(ps.delegate_line(ps.registered_workers()), ps.delegate_line(workers)) if delegation else text
     prompt = request
@@ -80,7 +81,7 @@ def planner_call(
     schema = ps.schema(delegation, workflows, intake, refine, version, steps)
     if delegation:
         schema["properties"]["branches"]["items"]["properties"]["delegate"]["enum"] = ["none", *workers]
-    return text + prompt, schema
+    return text + prompt, lite_change.with_schema(schema, env)
 
 
 def new_result_path(directory: Path | None = None) -> Path:

@@ -383,6 +383,10 @@ class RuntimeSettings:
     # Opens the planner's lite type to the real path. Off keeps the judgment as a shadow record
     # only (guard/lite). Passed as SCA_LITE_OPEN.
     lite_open: bool = False
+    # On: an owner turn that asks for one value change in an allowlisted config file (channels.json)
+    # runs the main directly, without workers or a model review (guard/lite_change). Off restores
+    # the old path. Independent of lite_open.
+    lite_change_open: bool = True
     # The ingress process posts the first reply from its own haiku call right after the request
     # is stored (core/fast_ack); the planner and main acks stay as the fallback. Needs
     # intake_ack and plan_intake, which decide the requests it applies to.
