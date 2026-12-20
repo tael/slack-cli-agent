@@ -137,7 +137,10 @@ def flatten(text: str) -> str:
 
 
 def _mrkdwn(text: str) -> str:
-    return _BULLET.sub(r"\1• ", _MRKDWN.to_mrkdwn(text)).strip("\n")
+    parts = _MRKDWN.to_mrkdwn(text).split("```")
+    for i in range(0, len(parts), 2):  # even indices are outside code fences
+        parts[i] = _BULLET.sub(r"\1• ", parts[i])
+    return "```".join(parts).strip("\n")
 
 
 def _sections(text: str) -> list[dict[str, Any]]:

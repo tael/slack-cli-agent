@@ -150,3 +150,10 @@ def test_container_text_is_readable_when_read_back() -> None:
     blocks = _post(":::card 제목 | 부제\n- 항목\n:::")[0]["blocks"]
     assert blocks_text(blocks) == "제목\n부제\n• 항목"
     assert blocks_to_text(blocks) == "**제목**\n\n부제\n\n• 항목"
+
+
+def test_bullets_inside_a_code_fence_stay_untouched_in_a_card() -> None:
+    text = ":::card 코드\n- 밖\n```yaml\nitems:\n  - x\n- y\n```\n- 뒤\n:::"
+    box = _post(text)[0]["blocks"][0]
+    sections = [c["text"]["text"] for c in box["child_blocks"] if c["type"] == "section"]
+    assert sections == ["• 밖\n```yaml\nitems:\n  - x\n- y\n```\n• 뒤"]
