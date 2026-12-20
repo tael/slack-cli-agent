@@ -64,6 +64,7 @@ from .footprint import (
     PayloadFootprint,
     utf8_bytes,
 )
+from .guard_hooks import AGY_HOOK_GROUP, agy_hook_group
 from .shared_skills import ensure_agents_skills_link, link_shared_skills
 
 _MODEL_EFFORT_SUFFIXES = ("high", "medium", "low")
@@ -204,6 +205,7 @@ class GeminiEngine(Engine):
             is_owner=acts_for_owner(request),
             turn_context=request.turn_context,
         )
+        self._ensure_hooks_file(request.workdir)
 
     def footprint_for(self, request: EngineRequest) -> PayloadFootprint:
         """agy takes one prompt argument, so instructions always ride in it.
@@ -485,6 +487,24 @@ class GeminiEngine(Engine):
             existing = dict(loaded)
         existing.update(_SETTINGS_CONTENT)
         _write_if_changed(settings_path, existing)
+
+    @staticmethod
+    def _ensure_hooks_file(workdir: Path) -> None:
+        """Register the PreToolUse guards in <workdir>/.agents/hooks.json, the
+        workspace file agy reads hooks from (hooks in settings.json are not
+        loaded). Same defensive write as the MCP file: only this engine's
+        group is replaced."""
+        hooks_path = workdir / ".agents" / "hooks.json"
+        hooks_path.parent.mkdir(parents=True, exist_ok=True)
+        existing: dict[str, Any] = {}
+        try:
+            loaded = json.loads(hooks_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            loaded = None
+        if isinstance(loaded, Mapping):
+            existing = dict(loaded)
+        existing[AGY_HOOK_GROUP] = agy_hook_group()
+        _write_if_changed(hooks_path, existing)
 
     @staticmethod
     def _ensure_mcp_config_file(

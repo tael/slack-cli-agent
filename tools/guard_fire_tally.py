@@ -92,6 +92,7 @@ SUPPORT: tuple[str, ...] = (
     "steering.py",
     "pretool/__init__.py",
     "pretool/dispatch.py",
+    "pretool/engine_hook.py",
     "posttool/__init__.py",
 )
 

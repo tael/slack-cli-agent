@@ -282,6 +282,20 @@ class EngineEnvironmentPolicy(ABC):
     def _base_env(self, source_env: Mapping[str, str]) -> dict[str, str]: ...
 
 
+#: The guard facts the PreToolUse hook of codex and agy reads (guard/pretool/
+#: engine_hook): whether this is an owner turn and which names the payment
+#: guards protect. Neither is a credential. Every other guard variable stays
+#: claude-only.
+_ENGINE_HOOK_VARS = ("SCA_OWNER_TURN", "SCA_PAYMENT_GUARD")
+
+
+def _with_hook_guard_vars(env: dict[str, str], source_env: Mapping[str, str]) -> dict[str, str]:
+    for key in _ENGINE_HOOK_VARS:
+        if key in source_env:
+            env[key] = source_env[key]
+    return env
+
+
 class CodexEnvironmentPolicy(EngineEnvironmentPolicy):
     """Codex's process environment — allowlist."""
 
@@ -295,7 +309,7 @@ class CodexEnvironmentPolicy(EngineEnvironmentPolicy):
         # leaks that path into this bot's process even though CODEX_HOME
         # is correctly overridden below by build().
         home = str(self.home_dir) if self.home_dir is not None else source_env.get("HOME", "")
-        return _with_turn_id({
+        return _with_hook_guard_vars(_with_turn_id({
             "PATH": source_env.get("PATH", "/usr/bin:/bin"),
             "LANG": source_env.get("LANG", "ko_KR.UTF-8"),
             "HOME": home,
@@ -305,7 +319,7 @@ class CodexEnvironmentPolicy(EngineEnvironmentPolicy):
             "BOT_PROFILE": self.profile_name,
             **self._tmp_env(),
             **NON_INTERACTIVE_ENV,
-        }, source_env, _GUARD_VAR_NAMES)
+        }, source_env, _GUARD_VAR_NAMES), source_env)
 
 
 class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
@@ -326,14 +340,14 @@ class GeminiEnvironmentPolicy(EngineEnvironmentPolicy):
     OPTIONAL_CREDENTIAL_FILES = ((_AGY_TOKEN, _AGY_TOKEN),)
 
     def _base_env(self, source_env: Mapping[str, str]) -> dict[str, str]:
-        return _with_turn_id({
+        return _with_hook_guard_vars(_with_turn_id({
             "PATH": source_env.get("PATH", "/usr/bin:/bin"),
             "LANG": source_env.get("LANG", "ko_KR.UTF-8"),
             "HOME": source_env.get("HOME", ""),
             "BOT_PROFILE": self.profile_name,
             **self._tmp_env(),
             **NON_INTERACTIVE_ENV,
-        }, source_env, _GUARD_VAR_NAMES)
+        }, source_env, _GUARD_VAR_NAMES), source_env)
 
 
 #: Set on a turn's engine_env when account rotation is on, so a missing token

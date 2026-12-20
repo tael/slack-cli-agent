@@ -11,7 +11,7 @@ from typing import Any
 
 from ..guard import finish_hook, plan_agent, plan_start
 from ..guard.posttool import output_cap, parallel_nudge, plan_agent_result, steering
-from ..guard.pretool import dispatch
+from ..guard.pretool import dispatch, engine_hook
 
 
 def _hook_command(script: Path) -> str:
@@ -108,3 +108,43 @@ def plan_agent_hook_settings(env: Mapping[str, str]) -> dict[str, Any]:
         "hooks": [{"type": "command", "command": _hook_command(plan_agent_result.HOOK_SCRIPT)}],
     }]
     return {"hooks": {"PostToolUse": entry, "PostToolUseFailure": entry}}
+
+
+#: Name of the hook group this engine layer owns in agy's hooks.json. Only this
+#: key is replaced when the file is written, so hooks added another way stay.
+AGY_HOOK_GROUP = "sca-guards"
+
+#: codex flag that runs hooks without a persisted review. Without it codex
+#: skips a hook it has not been shown, silently, and the guards never run.
+CODEX_HOOK_TRUST_FLAG = "--dangerously-bypass-hook-trust"
+
+
+def _engine_hook_command() -> str:
+    return _hook_command(engine_hook.HOOK_SCRIPT)
+
+
+def codex_hook_args() -> list[str]:
+    """`codex exec` arguments registering the PreToolUse guards for one turn.
+
+    The hook rides on `-c` as an inline TOML value, so no file under the bot's
+    codex home changes. The trust flag is what lets codex run it unreviewed."""
+    command = json.dumps(_engine_hook_command())
+    inline = (
+        'hooks.PreToolUse=[{matcher="*",hooks=[{type="command",'
+        f"command={command},timeout={GUARD_DISPATCH_TIMEOUT_SEC}}}]}}]"
+    )
+    return [CODEX_HOOK_TRUST_FLAG, "-c", inline]
+
+
+def agy_hook_group() -> dict[str, Any]:
+    """The `.agents/hooks.json` entry registering the PreToolUse guards for agy."""
+    return {
+        "PreToolUse": [{
+            "matcher": "*",
+            "hooks": [{
+                "type": "command",
+                "command": _engine_hook_command(),
+                "timeout": GUARD_DISPATCH_TIMEOUT_SEC,
+            }],
+        }],
+    }
