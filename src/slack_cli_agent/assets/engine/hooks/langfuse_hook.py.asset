@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -1920,6 +1921,51 @@ def _build_forced_trace_context(trace_id_hex: str,
         debug(f"forced trace context for {trace_id_hex!r} failed: {e}")
         return None
 
+# ---- Outbound redaction ----
+# Standalone copy of core/secrets.py redact_outbound: this asset runs from the
+# engine directory where the slack_cli_agent package is not importable.
+# tests/unit/test_langfuse_hook_redact.py keeps the two in sync.
+_REDACTED = "[비밀값 가림]"
+_CREDENTIAL_NAMES = "CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY"
+_CREDENTIAL_ASSIGNMENT_RE = re.compile(
+    rf"(?<![A-Za-z0-9_])([\"']?(?:{_CREDENTIAL_NAMES})[\"']?\s*[=:]\s*)"
+    r"(?:\"(?![<$.])(?:\\.|[^\"\\])*\"|'(?![<$.])(?:\\.|[^'\\])*'|(?![<$.\"'])[^\s,;}\]]+)"
+)
+_AUTHORIZATION_BEARER_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])(authorization\s*:\s*bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
+_OUTBOUND_PATTERNS = (
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        re.DOTALL,
+    ),
+    re.compile(r"(?<![A-Za-z0-9])(?:xox[abcdeprs]|xapp|xwfp)-[A-Za-z0-9%-]{10,}"),
+    re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])"),
+    re.compile(r"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{30,}"),
+    re.compile(r"(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{30,}"),
+    re.compile(r"(?<![A-Za-z0-9])sk-(?:ant-|proj-)?[A-Za-z0-9_-]{30,}"),
+)
+
+
+def redact_text(text: str) -> str:
+    text = _CREDENTIAL_ASSIGNMENT_RE.sub(lambda m: m.group(1) + _REDACTED, text)
+    text = _AUTHORIZATION_BEARER_RE.sub(lambda m: m.group(1) + _REDACTED, text)
+    for pattern in _OUTBOUND_PATTERNS:
+        text = pattern.sub(_REDACTED, text)
+    return text
+
+
+def redact_payload(value: Any) -> Any:
+    """Masks every string inside dict/list/tuple values; other types pass through."""
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, dict):
+        return {k: redact_payload(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_payload(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(redact_payload(v) for v in value)
+    return value
+
+
 def _start_root_otel_span(langfuse: Langfuse, name: str, start_ns: Optional[int],
                           forced_trace_id: Optional[str],
                           forced_parent_span_id: Optional[str] = None) -> Any:
@@ -1960,6 +2006,7 @@ def _start_backdated(langfuse: Langfuse, *, name: str, as_type: str,
             f"_create_observation_from_otel_span. This hook targets SDK 4.x; "
             f"pin with `pip install \"langfuse>=4.7,<5\"` or update the hook script."
         )
+    obs_kwargs = redact_payload(obs_kwargs)
     start_ns = to_otel_nanoseconds(start_time)
     if parent_otel_span is not None:
         with otel_trace_api.use_span(parent_otel_span, end_on_exit=False):
@@ -2575,7 +2622,7 @@ def emit_single_tool_observation(
             metadata=tool_metadata,
             **get_status_kwargs(tool_result.status),
         )
-        tool_span.update(output=tool_output)
+        tool_span.update(output=redact_payload(tool_output))
         if _SKILL_LINKER is not None and tool_result_entry is not None and tool_result.status is None:
             try:
                 _skill_link.emit_skill_loads(
@@ -3152,7 +3199,7 @@ def emit_subagent_observations(langfuse: Langfuse, parent_otel_span: Any,
         if latest_turn_timestamp is not None:
             previous_start_timestamp = latest_turn_timestamp
 
-    subagent_span.update(output={"role": "assistant", "content": subagent_output_text})
+    subagent_span.update(output=redact_payload({"role": "assistant", "content": subagent_output_text}))
     subagent_span.end(
         end_time=to_otel_nanoseconds(
             _get_latest_timestamp(latest_end_timestamp, subagent_start_timestamp)
@@ -3506,7 +3553,7 @@ def emit_turn(langfuse: Langfuse, session_id: str, turn_num: int,
         if trace_span is not None:
             # The root exports exactly once: end time and output are the
             # values known now, and stay — exported fields are immutable.
-            trace_span.update(output=build_turn_output_payload(turn))
+            trace_span.update(output=redact_payload(build_turn_output_payload(turn)))
             trace_span.end(
                 end_time=to_otel_nanoseconds(get_root_span_end_time(turn, obs_end_ts))
             )
