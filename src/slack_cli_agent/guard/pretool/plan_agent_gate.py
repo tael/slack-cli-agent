@@ -96,6 +96,8 @@ def _retry(call: hookkit.Call, plan: dict[str, Any]) -> hookkit.GuardResult | No
 def _skip(transcript: str, plan: dict[str, Any]) -> None:
     """Settle the plan as skipped; the request files stay for a late planner call."""
     record = {"status": SKIPPED, "started_at": plan.get("started_at"), "finished_at": time.time()}
+    if "lite_promoted" in plan:
+        record["lite_promoted"] = plan["lite_promoted"]
     plan_agent._plan_start()._write_json(plan_gate.plan_path(transcript), record)
 
 

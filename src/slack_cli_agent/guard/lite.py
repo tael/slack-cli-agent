@@ -27,7 +27,7 @@ SHADOW_MATCH_TOOLS = 3
 SHADOW_THRESHOLD = 0.9
 SHADOW_MIN_N = 30
 STATE_DIR_ENV = "SCA_LITE_STATE_DIR"
-COUNT_KINDS = ("tool", "worker", "write")
+COUNT_KINDS = ("tool", "worker", "write", "edit")
 
 #: Any of these in the request demotes a lite verdict to branch, whatever the model said.
 FORBIDDEN_WORDS = ("원인", "RCA", "설계", "구현", "PR", "배포", "결제", "삭제", "발송")
@@ -86,6 +86,14 @@ def should_promote(
 def promote(plan: Mapping[str, Any], reason: str) -> dict[str, Any]:
     """A new plan with lite released: type branch, status pending so the planner runs again."""
     return {**plan, "type": "branch", "status": "pending", "lite_promoted": reason}
+
+
+def keep_promoted(record: dict[str, Any], reason: Any) -> None:
+    """A re-plan after promotion stays a branch plan: lite would be promoted again by the turn's old counts."""
+    record["lite_promoted"] = reason
+    if record.get("type") == "lite":
+        record["type"] = "branch"
+    record.pop("change", None)
 
 
 def plan_file(transcript_path: str) -> Path:

@@ -6,7 +6,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -168,12 +168,52 @@ class TestCounterAndGuard:
         assert lite.is_lite(saved) and "lite_promoted" not in saved
         assert lite.read_count("C1:1.1")["write"] == 0
 
-    def test_fifth_tool_promotes(self, transcript: str, target: Path) -> None:
+    def test_tool_past_the_limit_promotes(self, transcript: str, target: Path) -> None:
         env = _env(target)
         _plan(transcript)
-        for _ in range(5):
+        for _ in range(lite_change.CHANGE_TOOL_LIMIT + 1):
             _run(transcript, env, "Read", file_path=str(target))
-        assert "5회째" in _saved(transcript)["lite_promoted"]
+        assert f"{lite_change.CHANGE_TOOL_LIMIT + 1}회째" in _saved(transcript)["lite_promoted"]
+
+    def test_live_sequence_locate_edit_reread_and_parse_never_promotes(self, transcript: str, target: Path) -> None:
+        """Grep, Grep, Read, Edit, Read, loader Bash: the order that was denied in production."""
+        env, path = _env(target), str(target)
+        _plan(transcript)
+        steps: list[tuple[str, dict[str, Any]]] = [
+            ("Grep", {"pattern": "mention", "path": path}),
+            ("Grep", {"pattern": "mention", "path": str(target.parent / "channel.py")}),
+            ("Read", {"file_path": path, "limit": 18}),
+            ("Edit", {"file_path": path, "old_string": "a", "new_string": "b"}),
+            ("Read", {"file_path": path, "limit": 14}),
+            ("Bash", {"command": _verify(target)}),
+        ]
+        for tool, tool_input in steps:
+            assert _run(transcript, env, tool, **tool_input) is None, tool
+        saved = _saved(transcript)
+        assert lite.is_lite(saved) and "lite_promoted" not in saved
+        assert lite.read_count("C1:1.1")["tool"] == 4
+
+    def test_reread_before_the_edit_is_counted(self, transcript: str, target: Path) -> None:
+        env = _env(target)
+        _plan(transcript)
+        for _ in range(lite_change.CHANGE_TOOL_LIMIT):
+            _run(transcript, env, "Read", file_path=str(target))
+        assert lite.read_count("C1:1.1")["tool"] == lite_change.CHANGE_TOOL_LIMIT
+
+    def test_verification_after_the_edit_is_free_however_often_it_runs(self, transcript: str, target: Path) -> None:
+        env, path = _env(target), str(target)
+        _plan(transcript)
+        _run(transcript, env, "Edit", file_path=path, old_string="a", new_string="b")
+        for _ in range(lite_change.CHANGE_TOOL_LIMIT + 3):
+            assert _run(transcript, env, "Read", file_path=path) is None
+        assert lite.is_lite(_saved(transcript)) and lite.read_count("C1:1.1")["tool"] == 1
+
+    def test_loader_line_with_a_write_is_not_free_after_the_edit(self, transcript: str, target: Path) -> None:
+        env, path = _env(target), str(target)
+        _plan(transcript)
+        _run(transcript, env, "Edit", file_path=path, old_string="a", new_string="b")
+        assert _run(transcript, env, "Bash", command=_verify(target) + " > /tmp/x") is not None
+        assert "lite_promoted" in _saved(transcript)
 
     def test_symlink_and_relative_spellings_match(self, transcript: str, target: Path, tmp_path: Path) -> None:
         link = tmp_path / "link.json"
@@ -416,3 +456,41 @@ class TestElapsed:
         lite.plan_file(transcript).write_text(json.dumps(plan), encoding="utf-8")
         _run(transcript, env, "Read", file_path=str(target))
         assert "경과 90초 초과" in _saved(transcript)["lite_promoted"]
+
+
+class TestReplanAfterPromotion:
+    """A promoted change turn must not loop: the re-plan is a normal branch plan the gate accepts."""
+
+    LITE_PLAN: ClassVar[dict[str, Any]] = {
+        "type": "lite", "branches": [], "done_when": ["끝"], "inputs": [], "ask": "",
+        "output": {"form": "한 줄", "items": []}, "work": "some", "change": {"target": "channels.json"},
+    }
+
+    def test_replan_after_promotion_stays_branch_and_the_handoff_passes(
+        self, transcript: str, target: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from slack_cli_agent.guard.posttool import plan_agent_result
+
+        env = _env(target)
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        _plan(transcript)
+        for _ in range(lite_change.CHANGE_TOOL_LIMIT + 1):
+            _run(transcript, env, "Grep", pattern="x", path=str(target))
+        assert "lite_promoted" in _saved(transcript)
+        # the main's next call lands on the plan gate and settles the pending plan as skipped
+        plan_agent_gate.check(_call(transcript, env, "Read", file_path=str(target)))
+        assert _saved(transcript)["status"] == "skipped" and "lite_promoted" in _saved(transcript)
+        planner = {"subagent_type": "planner", "description": "계획", "prompt": "채널 설정 바꿔줘"}
+        plan_agent_gate.check(_call(transcript, env, "Agent", **planner))
+        reply = plan_agent_result.handle({
+            "hook_event_name": "PostToolUse", "transcript_path": transcript, "tool_name": "Agent",
+            "tool_input": planner, "tool_response": {"content": [{"type": "text", "text": json.dumps(self.LITE_PLAN)}]},
+        })
+        assert reply is not None
+        saved = _saved(transcript)
+        assert saved["status"] == "ok" and saved["type"] == "branch" and "change" not in saved
+        handoff = _call(transcript, env, "Agent", subagent_type="handoff", prompt="verify")
+        lite_counter.check(handoff)
+        assert _saved(transcript)["status"] == "ok"
+        assert plan_agent_gate.check(handoff) is None

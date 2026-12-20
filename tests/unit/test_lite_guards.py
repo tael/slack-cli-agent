@@ -56,7 +56,7 @@ class TestCounter:
         _plan(transcript)
         lite_counter.check(_call(transcript, "Read", file_path="a"))
         lite_counter.check(_call(transcript, "Grep", pattern="x"))
-        assert lite.read_count("C1:1.1") == {"tool": 2, "worker": 0, "write": 0}
+        assert lite.read_count("C1:1.1") == {"tool": 2, "worker": 0, "write": 0, "edit": 0}
         assert lite.is_lite(_saved(transcript))
 
     def test_third_tool_call_promotes_without_deny(self, transcript: str) -> None:

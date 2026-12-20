@@ -63,7 +63,7 @@ def test_counter_api(tmp_path, monkeypatch):
     monkeypatch.setenv(lite.STATE_DIR_ENV, str(tmp_path))
     assert lite.bump_count("t1", "tool") == 1
     assert lite.bump_count("t1", "tool") == 2
-    assert lite.read_count("t1") == {"tool": 2, "worker": 0, "write": 0}
+    assert lite.read_count("t1") == {"tool": 2, "worker": 0, "write": 0, "edit": 0}
 
 
 def _plan(kind="lite"):

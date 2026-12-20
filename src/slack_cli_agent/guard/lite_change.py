@@ -26,8 +26,9 @@ CHANGE_TARGETS_ENV = "SCA_LITE_CHANGE_TARGETS"
 #: Tiers that get the path; the pipeline sets the env only for these.
 OWNER_TIERS = frozenset({"owner_trusted", "owner"})
 
-#: Read target, Edit, Read again, loader parse.
-CHANGE_TOOL_LIMIT = 4
+#: Pre-edit locating reads plus the edit itself. The re-read of the target and the loader parse after
+#: the edit are the mandated verification and are not counted.
+CHANGE_TOOL_LIMIT = 8
 CHANGE_ELAPSED_LIMIT_SEC = 90
 VERIFY_OK_TOKEN = "LITE_CHANGE_OK"
 EDIT_TOOLS = frozenset({"Edit", "MultiEdit"})
@@ -189,6 +190,17 @@ def is_target_edit(tool_name: str, tool_input: Mapping[str, Any], target: Target
     return tool_name in EDIT_TOOLS and same_file(tool_input.get("file_path"), target, cwd)
 
 
+def is_verification(
+    tool_name: str, tool_input: Mapping[str, Any], target: Target, cwd: str = "", edited: bool = False,
+) -> bool:
+    """After the target edit: the re-read of the target or the loader-parse line, the mandated checks."""
+    if not edited:
+        return False
+    if tool_name == "Read":
+        return same_file(tool_input.get("file_path"), target, cwd)
+    return tool_name == "Bash" and is_verify_command(str(tool_input.get("command") or ""), target)
+
+
 def verify_command(target: Target) -> str:
     """The one-line loader parse the main runs: every channel entry through ChannelConfig.from_dict."""
     body = (
@@ -223,7 +235,8 @@ def guide_text(plan: Mapping[str, Any], env: Mapping[str, str] | None = None) ->
         f"- 대상 : {resolve(target.path)}\n"
         "- 원인 조사는 하지 않는다. 사용자가 원인을 물었을 때만 조사한다\n"
         "- 순서 : Read 로 대상을 읽고, Edit 로 필요한 키만 고치고, 같은 파일을 Read 로 다시 읽고, "
-        "아래 명령을 한 번 실행해 로더 파싱을 확인한다. 도구는 모두 4회까지다\n"
+        "아래 명령을 한 번 실행해 로더 파싱을 확인한다. 수정 전 조회는 도구 "
+        f"{CHANGE_TOOL_LIMIT}회까지이고, 수정 뒤 재읽기와 파싱은 횟수에 넣지 않는다\n"
         f"- 로더 파싱 명령 : {verify_command(target)}\n"
         f"- {VERIFY_OK_TOKEN} 가 출력되면 바꾼 키와 값을 답한다. 이 안내는 내부 작업 순서이니 답변에 언급하지 않는다"
     )

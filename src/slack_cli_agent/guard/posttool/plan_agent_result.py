@@ -37,7 +37,7 @@ FAILURE_STATUS = "error:agent"
 EVENT_FAILURE = "PostToolUseFailure"
 #: Plan-file keys the prestart hook and the gate's one planner retry leave on the pending record;
 #: the planner call's record keeps them.
-NOTE_KEYS = ("prestart_status", "prestart_elapsed_sec", "replanned")
+NOTE_KEYS = ("prestart_status", "prestart_elapsed_sec", "replanned", "lite_promoted")
 
 
 def _response_text(response: Any) -> str:
@@ -130,6 +130,8 @@ def _on_result(transcript: str, data: dict[str, Any]) -> dict[str, Any] | None:
         status, record = "error:" + type(exc).__name__, {"model": plan_agent.PLANNER_MODEL, "source": SOURCE}
     record["status"] = status
     record.update({key: started[key] for key in NOTE_KEYS if key in started})
+    if "lite_promoted" in started:
+        lite.keep_promoted(record, started["lite_promoted"])
     record["elapsed_sec"] = _elapsed(data.get("tool_response"), float(started.get("started_at") or time.time()))
     record["finished_at"] = time.time()
     write(transcript, record)

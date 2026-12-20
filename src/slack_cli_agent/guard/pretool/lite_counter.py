@@ -161,13 +161,18 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     if plan is None:
         return None
     tid = turn_id(call)
-    tools = lite.bump_count(tid, "tool")
+    target = change_target(call, plan)
+    edited = target is not None and lite.read_count(tid)["edit"] > 0
+    verifying = target is not None and lite_change.is_verification(
+        call.tool_name, call.tool_input, target, cwd_of(call), edited,
+    ) and not bash_writes(str(call.tool_input.get("command") or ""))
+    tools = lite.read_count(tid)["tool"] if verifying else lite.bump_count(tid, "tool")
     is_worker = call.tool_name in AGENT_TOOLS and not plan_agent.is_planner_call(call.tool_name, call.tool_input)
     workers = lite.bump_count(tid, "worker") if is_worker else lite.read_count(tid)["worker"]
-    target = change_target(call, plan)
     wrote = is_write_call(call.tool_name, call.tool_input)
     if wrote and target and lite_change.is_target_edit(call.tool_name, call.tool_input, target, cwd_of(call)):
         wrote = False
+        lite.bump_count(tid, "edit")
     if wrote:
         lite.bump_count(tid, "write")
     started = plan_started(plan)
