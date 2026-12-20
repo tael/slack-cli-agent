@@ -17,7 +17,9 @@
 #   suppressions noqa and type: ignore counts against the baseline
 #   workflows    actionlint and zizmor over .github/workflows
 #   shell        shellcheck over the tracked shell scripts and git hooks
-#   test         pytest; extra arguments replace the CI default scope
+#   test         pytest over everything but tests/real_cli; extra arguments replace the CI default scope
+#   test-fast    the same without tests marked slow and without coverage, for the local and agent loop;
+#                CI runs `test`, so every slow test still runs there
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -66,7 +68,7 @@ packaged() {
 }
 
 usage() {
-  echo >&2 "usage: tools/checks.sh {lint|type|comments|hygiene|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|test [pytest args...]}"
+  echo >&2 "usage: tools/checks.sh {lint|type|comments|hygiene|identifiers|policy|literals|commit-msg|suppressions|workflows|shell|test|test-fast [pytest args...]}"
   exit 2
 }
 
@@ -137,7 +139,12 @@ case "$cmd" in
     done <<<"$shell_listing"
     packaged "$SHELLCHECK_PKG" shellcheck --version ${shell_files[@]+"${shell_files[@]}"}
     ;;
-  test)
+  test | test-fast)
+    # The marker goes before the caller's arguments, so a -m among them wins.
+    marker=()
+    if [ "$cmd" = "test-fast" ]; then
+      marker=(-m "not slow and not real_cli")
+    fi
     if [ $# -eq 0 ]; then
       set -- tests/unit tests/engine tests/integration tests/shadow tests/test_handoff_claim.py
       # Python 3.11 lets a thread die at start when coverage installs its trace
@@ -145,7 +152,9 @@ case "$cmd" in
       # on that version goes without coverage. CI states the choice in the job
       # env; a local run reads the version from the project environment.
       coverage=${SCA_PYTEST_COVERAGE:-}
-      if [ -z "$coverage" ]; then
+      if [ "$cmd" = "test-fast" ]; then
+        coverage=0
+      elif [ -z "$coverage" ]; then
         coverage=1
         env_python="${UV_PROJECT_ENVIRONMENT:-.venv}/bin/python"
         if [ -x "$env_python" ] &&
@@ -163,7 +172,7 @@ case "$cmd" in
     if [ -n "${SCA_PYTEST_WORKERS:-}" ]; then
       workers=(-n "$SCA_PYTEST_WORKERS")
     fi
-    checked "python -m pytest" python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 --durations=0 --durations-min=0.5 ${workers[@]+"${workers[@]}"} "$@"
+    checked "python -m pytest" python -m pytest -q -p no:cacheprovider -o faulthandler_timeout=180 --durations=0 --durations-min=0.5 ${workers[@]+"${workers[@]}"} ${marker[@]+"${marker[@]}"} "$@"
     ;;
   *)
     usage

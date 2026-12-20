@@ -81,6 +81,7 @@ def _marker(bot_slot: Path, role: str) -> Path:
 
 
 class TestBlockMarker:
+    @pytest.mark.slow
     @pytest.mark.parametrize("role", ["worker", "ingress"])
     def test_78_leaves_per_role_marker(self, tmp_path: Path, role: str) -> None:
         bot = _bot_slot(tmp_path, exit_code=78)
@@ -482,6 +483,7 @@ class TestSleepPrevention:
 
 
 class TestMainBodyStdin:
+    @pytest.mark.slow
     def test_main_stdin_is_empty(self, tmp_path: Path) -> None:
         """Engine CLIs read stdin before the prompt arg; an inherited open stdin never gets EOF."""
         bot = _bot_slot(tmp_path, exit_code=0)

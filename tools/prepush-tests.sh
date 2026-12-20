@@ -8,6 +8,9 @@
 # before the push. A person can skip once with SKIP_PREPUSH_TESTS=1; a bot turn
 # cannot, because commit_bypass_guard denies any command that assigns it.
 #
+# Tests marked slow are left to CI, which runs the whole suite; this run stays short
+# enough to be a habit.
+#
 # The suite runs once, on the repository .venv, whose interpreter
 # .python-version names. Interpreter-specific failures on the other CI version
 # are caught by the CI matrix, so a push never starts a second suite.
@@ -111,7 +114,7 @@ test_status=0
 (
   cd "$tmp"
   # The export has no venv of its own; point uv at the one that has the dependencies.
-  UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test tests/unit
+  UV_PROJECT_ENVIRONMENT="$repo/.venv" SCA_PYTEST_WORKERS="$workers" run_limited "$tmp/tools/checks.sh" test-fast tests/unit
 ) || test_status=$?
 
 # The static checks the hook runs on the work tree, run here on the exported

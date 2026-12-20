@@ -124,6 +124,7 @@ class TestOneShotClaude:
             if pipe is not None:
                 pipe.close()
 
+    @pytest.mark.slow
     def test_timeout_kills_the_process_group(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         exe = _script(tmp_path, 'sleep 30 & echo $! > "$OUT_DIR/child"; wait\n')
         env = {"PATH": os.environ["PATH"], "OUT_DIR": str(tmp_path)}

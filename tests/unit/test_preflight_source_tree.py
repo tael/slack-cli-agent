@@ -60,6 +60,7 @@ def test_clean_and_equal_to_origin_main_passes(repos: tuple[Path, Path], tmp_pat
     assert result.ok is True, result.detail
 
 
+@pytest.mark.slow
 def test_passes_if_ancestor_even_when_remote_is_ahead(repos: tuple[Path, Path], tmp_path: Path) -> None:
     remote, tree = repos
     other = tmp_path / "other"
@@ -72,6 +73,7 @@ def test_passes_if_ancestor_even_when_remote_is_ahead(repos: tuple[Path, Path], 
     assert result.ok is True, result.detail
 
 
+@pytest.mark.slow
 def test_uncommitted_modification_warns(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     (tree / "a.py").write_text("x = 2\n", encoding="utf-8")
@@ -81,6 +83,7 @@ def test_uncommitted_modification_warns(repos: tuple[Path, Path], tmp_path: Path
     assert "a.py" in result.detail
 
 
+@pytest.mark.slow
 def test_untracked_file_also_warns(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     (tree / "new.py").write_text("z = 3\n", encoding="utf-8")
@@ -89,6 +92,7 @@ def test_untracked_file_also_warns(repos: tuple[Path, Path], tmp_path: Path) -> 
     assert result.fatal is False
 
 
+@pytest.mark.slow
 def test_commit_not_in_origin_main_is_a_warning(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     git(tree, "checkout", "-q", "-b", "local-work")
@@ -100,6 +104,7 @@ def test_commit_not_in_origin_main_is_a_warning(repos: tuple[Path, Path], tmp_pa
     assert "origin/main" in result.detail
 
 
+@pytest.mark.slow
 def test_remote_lookup_failure_is_warning_and_does_not_block_startup(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     git(tree, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
@@ -116,6 +121,7 @@ def test_not_a_git_work_tree_passes_through(tmp_path: Path) -> None:
     assert result.ok is True, result.detail
 
 
+@pytest.mark.slow
 def test_is_in_the_standard_check_list_and_can_start_even_if_it_fails(repos: tuple[Path, Path], tmp_path: Path) -> None:
     _, tree = repos
     (tree / "a.py").write_text("x = 2\n", encoding="utf-8")

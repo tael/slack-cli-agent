@@ -160,6 +160,7 @@ def test_the_staged_check_ignores_removed_and_untouched_lines(tmp_path: Path) ->
     assert _staged_run(repo, listing).returncode == 0
 
 
+@pytest.mark.slow
 def test_the_staged_check_applies_generic_rules_without_a_list(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -207,6 +208,7 @@ def test_an_invalid_regex_in_the_list_fails_without_echoing_it(tmp_path: Path) -
     assert "1" in done.stderr
 
 
+@pytest.mark.slow
 def test_the_staged_check_sees_a_renamed_file_with_new_content(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

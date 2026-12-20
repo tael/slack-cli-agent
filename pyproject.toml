@@ -47,7 +47,7 @@ testpaths = ["tests"]
 pythonpath = ["src", "."]  # plain pytest does not put cwd on sys.path, so tests.* imports need it
 markers = [
     "integration: 실제 프로세스를 SIGKILL 로 죽이는 등 느린 통합 시험",
-    "slow: git·셸·pytest 하위 프로세스를 다시 띄우거나 저장소 전체를 훑는 1초 이상 시험. 기본 실행과 CI 는 돌리고, 대상 지정 실행은 -m 'not slow and not real_cli' 로 뺀다",
+    "slow: git·셸·pytest 하위 프로세스를 다시 띄우거나 저장소 전체를 훑는 1초 이상 시험. CI 는 전부 돌리고, 로컬 기본 실행(tools/checks.sh test-fast)과 푸시 전 검사는 -m 'not slow and not real_cli' 로 뺀다. slow 가 아닌 시험이 1초를 넘으면 tests/time_gate.py 가 실패시킨다",
     "real_cli: 실제 엔진 CLI 를 부른다. 로그인 상태와 요금에 의존하므로 기본 실행에서 제외한다",
 ]
 # real_cli runs only when asked for: pytest tests/real_cli -m real_cli

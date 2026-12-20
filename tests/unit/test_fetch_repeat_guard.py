@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard.pretool import fetch_repeat_guard
@@ -171,6 +172,7 @@ def test_unable_to_fetch_marks_the_host(tmp_path: Path) -> None:
     assert _denied(_bash_call(session, "curl -s https://www.reuters.com/c")) is not None
 
 
+@pytest.mark.slow
 def test_curl_exit_codes_mark_the_host_for_every_tool(tmp_path: Path) -> None:
     for code in (28, 7, 6):
         session = _session(tmp_path / str(code), [_bash("c1", "curl -sL --max-time 10 https://slow.example/a"),

@@ -245,7 +245,22 @@ class TestGate:
         result = gate.check(_call(transcript, "Agent", dict(WORKER_INPUT)))
         assert result is not None and result.deny.startswith(gate.MARKER)
 
-    def test_plan_delivered_never_denies_and_plan_first_still_does(self, transcript: str, result_path: Path) -> None:
+    def test_plan_delivered_never_denies_and_plan_first_still_does(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        class VirtualClock:
+            """Sleeping moves time forward without waiting, so the loser's poll costs no real time."""
+
+            def __init__(self) -> None:
+                self.offset = 0.0
+
+            def time(self) -> float:
+                return time.time() + self.offset
+
+            def sleep(self, seconds: float) -> None:
+                self.offset += seconds
+
+        monkeypatch.setattr(pp, "time", VirtualClock())
         _pending(transcript)
         _result(result_path)
         for payload in (PLANNER_INPUT, WORKER_INPUT):

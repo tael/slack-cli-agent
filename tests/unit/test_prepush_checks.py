@@ -60,6 +60,7 @@ def test_floor_python_fails_loudly_when_the_floor_is_absent() -> None:
         floor_python("[project]\nname = 'x'\n")
 
 
+@pytest.mark.slow
 def test_conflicting_paths_lists_the_file_both_sides_changed(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _branch_from_base(repo, "feature", "mine\n")
@@ -70,6 +71,7 @@ def test_conflicting_paths_lists_the_file_both_sides_changed(tmp_path: Path) -> 
     assert conflicting_paths(repo, "main") == ["a.txt"]
 
 
+@pytest.mark.slow
 def test_conflicting_paths_is_empty_when_the_two_sides_touch_different_files(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _run(repo, "checkout", "-q", "-b", "feature", "main")
@@ -116,12 +118,14 @@ def test_the_cli_leaves_with_the_conflict_code_so_the_hook_can_tell_it_apart(tmp
     assert done.stdout.split() == ["a.txt"]
 
 
+@pytest.mark.slow
 def test_the_cli_leaves_with_zero_on_a_clean_merge(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _branch_from_base(repo, "feature", "mine\n")
     assert _cli(repo, "--conflicts", "main").returncode == 0
 
 
+@pytest.mark.slow
 def test_the_cli_does_not_use_the_conflict_code_for_a_ref_it_cannot_resolve(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     done = _cli(repo, "--conflicts", "origin/does-not-exist")

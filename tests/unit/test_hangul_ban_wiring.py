@@ -15,6 +15,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -117,6 +119,7 @@ def _run_hook(repo: Path, bindir: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.slow
 def test_the_pre_commit_hook_stops_the_commit_when_the_comment_checker_fails(tmp_path: Path) -> None:
     """Text saying the checker is called does not say its exit status is acted on."""
     repo = _scratch_repo(tmp_path)
@@ -142,6 +145,7 @@ def _ruff_scratch(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.slow
 def test_ruff_reports_a_korean_identifier_under_the_repo_config(tmp_path: Path) -> None:
     scratch = _ruff_scratch(tmp_path)
     done = subprocess.run(

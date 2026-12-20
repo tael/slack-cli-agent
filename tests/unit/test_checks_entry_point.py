@@ -125,6 +125,7 @@ def test_lint_runs_the_full_rule_set_over_src_tests_and_tools(tmp_path: Path) ->
     assert {"src", "tests", "tools"} <= set(call.split())
 
 
+@pytest.mark.slow
 def test_every_subcommand_issues_a_command(tmp_path: Path) -> None:
     for name in ("lint", "type", "comments", "identifiers", "literals"):
         assert len(_direct(tmp_path, name)) == 1, name
@@ -163,6 +164,7 @@ def test_a_finding_fails_the_subcommand_and_an_absent_tool_exits_69(tmp_path: Pa
     assert missing.returncode == 69, missing.stdout + missing.stderr
 
 
+@pytest.mark.slow
 def test_workflows_runs_zizmor_after_an_actionlint_failure(tmp_path: Path) -> None:
     bindir, log = _recording_uv(tmp_path)
     (bindir / "uv").write_text(
@@ -192,12 +194,23 @@ def test_policy_runs_the_remaining_checkers_after_one_fails(tmp_path: Path) -> N
     assert [c for c in POLICY_CHECKERS if any(f"tools/{c}.py" in call for call in ran)] == list(POLICY_CHECKERS)
 
 
+@pytest.mark.slow
 def test_the_test_subcommand_defaults_to_the_ci_scope_and_accepts_a_narrower_one(tmp_path: Path) -> None:
     (default,) = _direct(tmp_path, "test")
     (narrow,) = _direct(tmp_path, "test", "tests/unit")
     for scope in ("tests/unit", "tests/engine", "tests/integration", "tests/shadow"):
         assert scope in default
     assert "tests/engine" not in narrow and "tests/unit" in narrow
+
+
+@pytest.mark.slow
+def test_test_fast_skips_slow_tests_and_coverage_but_keeps_the_ci_scope(tmp_path: Path) -> None:
+    (fast,) = _direct(tmp_path, "test-fast")
+    (full,) = _direct(tmp_path, "test")
+    assert "-m not slow and not real_cli" in fast and "not slow" not in full
+    assert "--cov" not in fast
+    for scope in ("tests/unit", "tests/engine", "tests/integration", "tests/shadow"):
+        assert scope in fast
 
 
 def _test_argv(tmp_path: Path, workers: str | None, *args: str) -> list[str]:
@@ -411,7 +424,7 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     env["PREPUSH_BASE_REF"] = "origin/absent"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert sorted(_calls(log)) == sorted([*_direct(tmp_path, "test", "tests/unit"), *_static_gates(tmp_path)])
+    assert sorted(_calls(log)) == sorted([*_direct(tmp_path, "test-fast", "tests/unit"), *_static_gates(tmp_path)])
 
 
 def _gate_repo(tmp_path: Path) -> Path:

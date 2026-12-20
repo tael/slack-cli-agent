@@ -280,6 +280,7 @@ class TestCodexConfigLoadCheck:
         assert result.ok is False
         assert "실행 파일" in result.detail
 
+    @pytest.mark.slow
     def test_passes_when_execution_succeeds(self, tmp_path: Path) -> None:
         home = tmp_path / "codex-home"
         home.mkdir()
@@ -295,6 +296,7 @@ class TestCodexConfigLoadCheck:
         result = CodexConfigLoadCheck().run(PreflightContext(profile=profile))
         assert result.ok is True
 
+    @pytest.mark.slow
     def test_fails_with_tail_when_execution_fails(self, tmp_path: Path) -> None:
         home = tmp_path / "codex-home"
         home.mkdir()

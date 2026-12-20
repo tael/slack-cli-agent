@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hook_support import run_hook
 
 from slack_cli_agent.guard import hookkit
@@ -112,6 +113,7 @@ class TestMarkerWrite:
 
 
 class TestDirtyApply:
+    @pytest.mark.slow
     def test_marker_write_denies_while_the_checkout_has_tracked_changes(
         self, tmp_path: Path
     ) -> None:
@@ -129,6 +131,7 @@ class TestDirtyApply:
         assert hook_out["permissionDecision"] == "deny"
         assert "tracked.txt" in hook_out["permissionDecisionReason"]
 
+    @pytest.mark.slow
     def test_marker_write_passes_on_a_clean_checkout(self, tmp_path: Path) -> None:
         root = _repo(tmp_path / "repo")
         payload = _bash(f"printf '%s\\n' 1 > {tmp_path}/apply-request")
@@ -140,6 +143,7 @@ class TestDirtyApply:
         assert proc.returncode == 0
         assert result is None
 
+    @pytest.mark.slow
     def test_untracked_files_alone_do_not_block_a_marker(self, tmp_path: Path) -> None:
         """Build output and scratch files are not code the restart would ship."""
         root = _repo(tmp_path / "repo")

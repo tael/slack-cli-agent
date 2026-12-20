@@ -38,6 +38,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 class Testhead_commit:
+    @pytest.mark.slow
     def test_reads_the_checked_out_commit(self, repo: Path) -> None:
         head = source_state.head_commit(repo)
 
@@ -67,6 +68,7 @@ class TestChangeAfterStartup:
 
         assert source_state.changed_since_boot(repo) is False
 
+    @pytest.mark.slow
     def test_unchanged_is_not_a_change(self, repo: Path) -> None:
         source_state.record_boot_commit(repo)
 

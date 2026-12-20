@@ -6,6 +6,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -30,6 +32,7 @@ def test_follows_the_environment_override(tmp_path: Path) -> None:
     assert _profile_dir(_env(tmp_path, SLACK_CLI_AGENT_PROFILE_DIR=str(chosen))) == str(chosen)
 
 
+@pytest.mark.slow
 def test_synced_wrapper_points_at_the_user_profile_directory(tmp_path: Path) -> None:
     (tmp_path / ".testbot").mkdir()
     profiles = tmp_path / "profiles"

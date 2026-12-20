@@ -7,6 +7,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
@@ -87,6 +89,7 @@ def test_update_only_lowers(tmp_path: Path) -> None:
     assert compare(found, to_counts(found)) == ([], [])
 
 
+@pytest.mark.slow
 def test_repo_matches_its_baseline() -> None:
     found = scan_tree(REPO_ROOT / "tests" / "unit", REPO_ROOT)
     problems, _ = compare(found, json.loads(BASELINE.read_text(encoding="utf-8")))

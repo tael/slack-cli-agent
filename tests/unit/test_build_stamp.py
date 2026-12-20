@@ -21,6 +21,7 @@ def test_malformed_environment_commit_is_rejected(tmp_path: Path) -> None:
         build_stamp.build_commit(tmp_path, {build_stamp.COMMIT_ENV: "main"})
 
 
+@pytest.mark.slow
 def test_git_head_is_used_when_no_environment_commit(tmp_path: Path) -> None:
     env = {
         "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",

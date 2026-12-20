@@ -112,6 +112,7 @@ def test_the_deadline_still_ends_the_group_after_an_early_return(tmp_path, monke
     assert not _alive(child_pid)
 
 
+@pytest.mark.slow
 def test_a_process_that_exits_on_its_own_leaves_its_children_alone(tmp_path) -> None:
     pid_file = tmp_path / "pid"
     body = (
