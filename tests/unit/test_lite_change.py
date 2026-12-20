@@ -385,6 +385,21 @@ class TestRender:
         verdict, context = plan_gate.decide({"transcript_path": path})
         assert verdict == "inject" and "[단건 설정 변경]" in context
 
+    def test_render_leaves_out_the_guide_a_prestart_delivery_already_carried(
+        self, tmp_path: Path, target: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # settle() hands the lite guide to the main itself; the plan block the gate
+        # injects beside it must not repeat the same text.
+        for key, value in _env(target).items():
+            monkeypatch.setenv(key, value)
+        path = str(tmp_path / "s.jsonl")
+        _plan(path, finished_at=time.time(), branches=[], delivery="gate")
+        verdict, context = plan_gate.decide({"transcript_path": path})
+        assert verdict == "inject" and "[작업 순서]" in context
+        assert "[단건 설정 변경]" not in context
+        undelivered = {"type": "lite", "change": {"target": "channels.json"}}
+        assert "[단건 설정 변경]" in plan_gate.render(undelivered)
+
     def test_prestart_settle_returns_the_guide(
         self, transcript: str, target: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:

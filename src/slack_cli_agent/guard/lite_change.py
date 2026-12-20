@@ -267,6 +267,17 @@ def guide_text(plan: Mapping[str, Any], env: Mapping[str, str] | None = None) ->
     )
 
 
+def guide_delivered(plan: Mapping[str, Any]) -> bool:
+    """True when a prestart delivery already handed the main this plan's guide.
+
+    plan_prestart.settle returns the guide itself for a lite plan, and settle
+    stamps the plan file with how it delivered. The plan block the gate injects
+    next to it would carry the same text a second time. A promoted plan goes
+    back to the normal path, where the block is the only carrier.
+    """
+    return bool(plan.get("delivery")) and is_change_plan(plan)
+
+
 def names_target(prompt: object, target: Target) -> bool:
     """True when a worker brief names the target file by path or by file name."""
     text = str(prompt or "")

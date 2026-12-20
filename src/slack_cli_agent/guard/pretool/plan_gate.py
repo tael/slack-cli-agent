@@ -490,7 +490,7 @@ def render(
         lines.append("- explore 유형이다. 첫 갈래 결과를 보고 다음 조회를 정한다")
     if intake:
         lines += _intake_lines(plan)
-    if guide := lite_change.guide_text(plan):
+    if (guide := lite_change.guide_text(plan)) and not lite_change.guide_delivered(plan):
         lines.append(guide)
     tail = INJECT_TAIL_HEAD + (INJECT_TAIL_DELEGATION if delegation and not direct else "")
     calls = _parallel_calls(plan, skills) if delegation and force_parallel and not direct else []
