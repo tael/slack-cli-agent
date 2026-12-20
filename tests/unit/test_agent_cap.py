@@ -7,14 +7,23 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard.pretool import agent_cap, dispatch
 
 NOW = 1_000_000.0
+MONO = 5_000.0
+
+
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "time", lambda: NOW)
+    monkeypatch.setattr(time, "monotonic", lambda: MONO)
 
 
 def _plan(**extra: Any) -> dict[str, Any]:
-    return {"status": "ok", "type": "lite", "started_at": time.time(), "change": {"target": "channels.json"}, **extra}
+    return {"status": "ok", "type": "lite", "started_at": NOW, "change": {"target": "channels.json"}, **extra}
 
 
 class _Turn:
@@ -117,13 +126,27 @@ class TestCallCap:
 
 class TestOtherCaps:
     def test_elapsed_over_ninety_seconds_denies(self, tmp_path: Path) -> None:
-        turn = _Turn(tmp_path, _plan(started_at=time.time() - 120))
+        turn = _Turn(tmp_path, _plan(started_at=NOW - 120))
         result = turn.check()
         assert result is not None
         assert "경과 시간" in result.deny
 
     def test_elapsed_under_the_cap_passes(self, tmp_path: Path) -> None:
-        assert _Turn(tmp_path, _plan(started_at=time.time() - 30)).check() is None
+        assert _Turn(tmp_path, _plan(started_at=NOW - 30)).check() is None
+
+    def test_a_settled_plan_without_started_at_measures_from_the_finish_minus_planner_time(
+        self, tmp_path: Path,
+    ) -> None:
+        plan = _plan(finished_at=NOW - 80, elapsed_sec=15.0)
+        del plan["started_at"]
+        result = _Turn(tmp_path, plan).check()
+        assert result is not None
+        assert "경과 시간" in result.deny
+
+    def test_a_settled_plan_inside_the_cap_passes(self, tmp_path: Path) -> None:
+        plan = _plan(finished_at=NOW - 60, elapsed_sec=10.0)
+        del plan["started_at"]
+        assert _Turn(tmp_path, plan).check() is None
 
     def test_main_tokens_over_the_cap_deny(self, tmp_path: Path) -> None:
         turn = _Turn(tmp_path, _plan())
@@ -180,7 +203,7 @@ class TestScope:
         assert turn.check(agent_id="w1") is None
 
     def test_other_tools_are_untouched(self, tmp_path: Path) -> None:
-        turn = _Turn(tmp_path, _plan(started_at=time.time() - 500))
+        turn = _Turn(tmp_path, _plan(started_at=NOW - 500))
         assert turn.check(tool_name="Read") is None
 
 
@@ -194,7 +217,7 @@ class TestDispatch:
         assert by_name["turn_budget"] is False
 
     def test_a_late_agent_call_is_denied_through_the_dispatcher(self) -> None:
-        env = {"TURN_DEADLINE_MONO": str(time.monotonic() + 100), "TURN_WRAPUP_SEC": "60"}
+        env = {"TURN_DEADLINE_MONO": str(MONO + 100), "TURN_WRAPUP_SEC": "60"}
         call = hookkit.Call({"tool_name": "Agent", "session_id": "s1", "tool_input": {"subagent_type": "analyst"}}, env)
         reply = hookkit.run_guards(dispatch.guards(), call)
         assert reply is not None

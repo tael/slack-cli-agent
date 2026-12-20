@@ -72,6 +72,20 @@ def _read_plan(transcript: str) -> dict[str, Any] | None:
     return plan if isinstance(plan, dict) else None
 
 
+def plan_started(plan: Mapping[str, Any]) -> float | None:
+    """When the request's plan began. A settled plan record drops
+    ``started_at``, so it falls back to the finish time minus the planner's
+    elapsed seconds, then to the finish time."""
+    started = plan.get("started_at")
+    if isinstance(started, (int, float)):
+        return float(started)
+    finished = plan.get("finished_at")
+    if not isinstance(finished, (int, float)):
+        return None
+    elapsed = plan.get("elapsed_sec")
+    return float(finished) - (float(elapsed) if isinstance(elapsed, (int, float)) and elapsed > 0 else 0.0)
+
+
 def _number(value: object) -> int:
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
@@ -140,8 +154,8 @@ def exceeded(
     calls = agent_calls_before(hookkit.responses_since_prompt(records, MARKER), tool_use_id)
     if calls >= MAX_AGENT_CALLS:
         return "작업자 호출", f"{calls}회 호출, 상한 {MAX_AGENT_CALLS}회"
-    started = plan.get("started_at")
-    if isinstance(started, (int, float)) and now - started > MAX_ELAPSED_SEC:
+    started = plan_started(plan)
+    if started is not None and now - started > MAX_ELAPSED_SEC:
         return "경과 시간", f"{int(now - started)}초 경과, 상한 {MAX_ELAPSED_SEC}초"
     main = main_tokens(window)
     if main > MAX_MAIN_TOKENS:
