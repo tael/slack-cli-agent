@@ -57,6 +57,35 @@ class TestParallelNudge:
         result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
         assert result is not None
 
+    def test_a_lone_subagent_branch_counts_as_a_single_call(self, tmp_path: Path) -> None:
+        records = [
+            human_row(),
+            assistant_row("ma", ("Agent", {"subagent_type": "lookup", "prompt": "a"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+        assert result is not None
+
+    def test_the_planning_step_is_not_counted(self, tmp_path: Path) -> None:
+        records = [
+            human_row(),
+            assistant_row("ma", ("Agent", {"subagent_type": "planner", "prompt": "plan"})), tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+        assert result is None
+
+    def test_quiet_after_two_subagent_branches_in_one_response(self, tmp_path: Path) -> None:
+        records = [
+            human_row(),
+            assistant_row(
+                "ma",
+                ("Agent", {"subagent_type": "lookup", "prompt": "a"}),
+                ("Agent", {"subagent_type": "probe", "prompt": "b"}),
+            ),
+            tool_result_row(),
+        ]
+        result, _ = run_hook(parallel_nudge.HOOK_SCRIPT, self._payload(tmp_path, records))
+        assert result is None
+
     def test_discards_counted_ones_when_new_request_comes(self, tmp_path: Path) -> None:
         records = [
             *self._single_reads(2), human_row("다음 일"),
