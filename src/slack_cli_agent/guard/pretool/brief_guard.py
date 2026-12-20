@@ -1,12 +1,10 @@
 """PreToolUse guard: an investigating worker gets a brief with concrete targets and a stop condition.
 
-The main sends probe, analyst and lookup workers off with a scope such as "a
-directory and its logs". Each of those workers then reads wide, and the
-cache reads of one such call reached several hundred thousand tokens. A
-brief that names no file target (a path with an extension, ``path:line``, or
-a quoted search term) or no stop condition (stop on first hit, a call limit)
-is denied once per request with a fixed reason; the second attempt goes through,
-so the guard cannot loop. The plan's branch sources, when present, are listed as
+A thin brief makes probe, analyst and lookup workers read wide. A brief that
+names no file target (a path with an extension, ``path:line``, or a quoted
+search term) or no stop condition (stop on first hit, a call limit) is denied
+once per request with a fixed reason; the second attempt goes through, so the
+guard cannot loop. The plan's branch sources, when present, are listed as
 candidate targets. Other workers (handoff, coder, ...) and the planner are never touched.
 
 Runs inside guard/pretool/dispatch; ``<python> <this file>`` runs it alone.
