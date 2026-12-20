@@ -26,8 +26,9 @@ GUARD_DISPATCH_TIMEOUT_SEC = 60
 
 #: Seconds Claude Code gives the finish-review Stop hook (claim verifier and
 #: judges run in it). The interactive driver derives its wait for the hook's
-#: verdict from this value.
-FINISH_HOOK_TIMEOUT_SEC = 180
+#: verdict from this value. Kept at Claude Code's own command-hook default so
+#: naming it explicitly does not cut short a long review.
+FINISH_HOOK_TIMEOUT_SEC = 600
 
 #: Engine-default hooks. Every PreToolUse guard runs inside one dispatcher
 #: process (guard/pretool/dispatch, the order is dispatch.ORDER). Unlike
