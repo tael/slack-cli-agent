@@ -8,6 +8,7 @@ ran the command or a service refused to start.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TextIO
@@ -46,8 +47,11 @@ from .integration_checks import (
     SkillSymlinkCheck,
     SlackApiRegistrationCheck,
 )
+from .leftover_checks import AppleDoubleLeftoverCheck
 from .runner import PreflightReport, PreflightRunner
 from .skill_ids import SkillIdCheck
+
+log = logging.getLogger(__name__)
 
 
 class PreflightSuite:
@@ -92,6 +96,8 @@ class PreflightSuite:
             OwnerSettingsInertCheck(),
             # fatal=False: a chmod fixes it, taking the bot down does not.
             ProfilePermissionCheck(),
+            # fatal=False: reported only, never deleted.
+            AppleDoubleLeftoverCheck(),
             # fatal=False: using an engine the allowlist does not cover can be the operator's choice.
             ToolAllowlistEnforcementCheck(),
             UsageCheckCommandCheck(),
@@ -168,5 +174,9 @@ class PreflightSuite:
         yield None, "기동 가능" if report.bootable else "기동 불가"
 
     def report_to(self, report: PreflightReport, stdout: TextIO) -> None:
-        for _, line in self.messages(report):
+        for result, line in self.messages(report):
             print(line, file=stdout)
+            # Warnings and failures also go to the log: stdout alone is lost
+            # under launchd, so a warning that stays true for days was never seen.
+            if result is not None and not result.ok:
+                (log.error if result.fatal else log.warning)("기동 점검 %s", line)
