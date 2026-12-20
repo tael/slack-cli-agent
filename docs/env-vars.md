@@ -14,6 +14,7 @@
 | `SCA_AGY_MAX_CHARS` | agy-run 출력 문자 수 상한 | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_AGY_TIMEOUT_SEC` | agy-run 타임아웃 초 | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_GEMINI_SHADOW` | gemini shadow 판정(hit/miss). 트레이스 태그용 기록 전용 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/core/pipeline_env.py`, `src/slack_cli_agent/engine/environment.py` |
+| `SCA_STOP_OUTCOME_DIR` | 대화형 턴 디렉터리. Stop 훅(finish_hook)이 Stop 별 허용·차단 판정을 여기에 남긴다 | `src/slack_cli_agent/storage/stop_outcome.py` |
 | `SCA_WORK_KIND` | gemini shadow 작업 분류. 트레이스 태그용 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/core/pipeline_env.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_GEMINI_WORKER` | gemini 작업자 활성화 플래그. 기본 꺼짐 | `src/slack_cli_agent/config/gemini_worker.py` |
 | `SCA_BLOCKED_LITERALS_FILE` | 커밋 차단할 비공개 문자열 목록 파일 경로. `git config hooks.blockedLiteralsFile` 대신 쓴다 | `tools/check_blocked_literals.py` |
