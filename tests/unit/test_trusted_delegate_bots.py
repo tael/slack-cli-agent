@@ -102,6 +102,7 @@ def test_listener_passes_trusted_bot_over_the_cap() -> None:
     )
     obj = EventListener.__new__(EventListener)
     obj._identity = fake_identity("UBOT")
+    obj._owner_user_id = ""
     obj._peer_limiter = lim
     stub: Any = obj  # mypy rejects method assignment, so view it as Any
     stub._observed = lambda event: False

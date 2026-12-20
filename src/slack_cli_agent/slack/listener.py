@@ -174,6 +174,7 @@ class EventListener:
     def from_app_mention(self, event: Mapping[str, Any]) -> RequestContext | None:
         if self._observed(event):
             return None
+        event = self._owner_via_app(event)
         # Slack's app_mention trigger guarantees the mention for anything
         # arriving straight off the socket, but a replayed or reconstructed
         # event does not, so a bot-authored event still has to name this bot.
