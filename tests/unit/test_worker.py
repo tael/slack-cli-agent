@@ -192,7 +192,7 @@ class TestRunOnceSuccess:
 
         assert worker.run_once() is True
 
-        assert handler.received == [original.with_first_reaction(1000.0)]
+        assert handler.received == [original.with_first_reaction(1000.0).with_claim(1000.0, 1000.0)]
         assert queue.counts() == {"COMPLETED": 1}
 
     def test_starting_processing_stamps_first_reaction_clock_time_in_context(self, database) -> None:

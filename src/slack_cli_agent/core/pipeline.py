@@ -49,6 +49,7 @@ from ..guard.watch import (
     watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
+from ..observability.e2e_timing import e2e_audit, pickup_wait_sec
 from ..observability.request_timing import RequestTiming, with_engine_tail
 from ..observability.stage_marks import StageMarks
 from ..prompt.retrieval import IndexCache, render_excerpts, retrieve
@@ -1349,7 +1350,10 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         if turn.timing is not None:
             extra["time_breakdown"] = turn.timing.as_audit_dict()
             extra.update(turn.timing.tool_audit_fields())
+            turn.stages.mark("pre_record")
             extra["stage_sec"] = turn.stages.as_audit_dict()
+            extra["e2e_sec"] = e2e_audit(
+                ctx, turn.stages, start=turn.start, elapsed=turn.elapsed, record_at=self._now())
             if self._stage_spans is not None and posted:
                 self._stage_spans.publish(ctx.channel, ctx.ts, turn.start, extra["stage_sec"])
         if turn.context_reset and turn.context_reset_reason:
@@ -1439,7 +1443,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                 engine_start=turn.engine_start,
                 engine_end=turn.engine_end,
                 end=turn.start + turn.elapsed,
-                queue_wait_sec=self._pickup_wait_sec(turn.ctx, turn.start), mono_elapsed=turn.mono_elapsed,
+                queue_wait_sec=pickup_wait_sec(turn.ctx, turn.start), mono_elapsed=turn.mono_elapsed,
             )
             return with_engine_tail(timing, engine_tail_sec(response.raw or {}))
         except Exception:  # the audit row must still be written
@@ -1458,16 +1462,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         except (TypeError, ValueError):
             return fallback
         return max(fallback, total)
-
-    @staticmethod
-    def _pickup_wait_sec(ctx: RequestContext, start: float) -> float | None:
-        """Message posted to handler start. Unlike the top-level
-        queue_wait_sec, which only a requeued request carries, every request
-        has this wait, and leaving it out reads as 0."""
-        try:
-            return max(0.0, start - float(ctx.ts))
-        except (TypeError, ValueError):
-            return None
 
     def _record_best_effort(self, ctx: RequestContext, failure: str) -> None:
         # No EngineResponse survived the exception that got us here, so
