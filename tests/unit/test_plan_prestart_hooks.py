@@ -367,3 +367,15 @@ class TestResult:
         })
         record = _record(transcript)
         assert record["status"] == "ok" and record["source"] == "agent" and record["prestart_status"] == "error:cli"
+
+
+def test_prompt_context_without_prestart_file_skips_the_prestart_module(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The planner-first line is a plan_agent constant: plan_prestart is not reached."""
+    def unreachable(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("plan_prestart reached without a prestart result file")
+
+    monkeypatch.setattr(pp, "prompt_context", unreachable)
+    data = {"transcript_path": str(tmp_path / "s.jsonl")}
+    assert pa.prompt_context(data) == pa.PLANNER_FIRST_LINE.strip()

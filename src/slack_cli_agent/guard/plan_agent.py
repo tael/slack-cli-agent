@@ -223,6 +223,17 @@ def prestart_enabled(env: Mapping[str, str] | None = None) -> bool:
     return bool(str((env if env is not None else os.environ).get(PRESTART_ENV, "")).strip())
 
 
+def prompt_context(data: Mapping[str, Any]) -> str:
+    """The UserPromptSubmit context for a request whose plan file is pending.
+
+    Without a prestart result file it is the planner-first line alone, so the
+    guard modules plan_prestart pulls in (hookkit, lite, plan_gate) stay unloaded."""
+    if not prestart_enabled():
+        return PLANNER_FIRST_LINE.strip()
+    # By name and late: plan_prestart imports this module.
+    return str(importlib.import_module("slack_cli_agent.guard.plan_prestart").prompt_context(data))
+
+
 def is_placeholder(prompt: object) -> bool:
     return isinstance(prompt, str) and prompt.strip() == PLACEHOLDER_PROMPT
 

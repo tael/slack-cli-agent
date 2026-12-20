@@ -1022,9 +1022,8 @@ def main(argv: list[str]) -> int:
         parts = [_ledger_context(data), _waiting_context(data)]
         with contextlib.suppress(Exception):
             if start(data) == "agent":
-                # By name: plan_prestart reaches this module back through plan_agent (import cycle otherwise).
-                plan_prestart = importlib.import_module("slack_cli_agent.guard.plan_prestart")
-                parts.append(plan_prestart.prompt_context(data))
+                # By name: plan_agent and plan_prestart reach this module back (import cycle otherwise).
+                parts.append(importlib.import_module("slack_cli_agent.guard.plan_agent").prompt_context(data))
         context = "\n\n".join(p for p in parts if p)
         if context:
             print(json.dumps({
