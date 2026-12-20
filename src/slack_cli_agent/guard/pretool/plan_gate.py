@@ -43,6 +43,9 @@ PLAN_GATE_ENV = "PLAN_GATE"
 AGENT_DELEGATION_ENV = "AGENT_DELEGATION"
 #: Same as config.default_agents.HANDOFF_NAME; hooks do not import the config package.
 HANDOFF_NAME = "handoff"
+#: Workers that search wide unless the brief bounds them (see brief_guard).
+INVESTIGATING_WORKERS = frozenset({"probe", "analyst", "lookup"})
+INVESTIGATION_LIMIT = "조회: 범위의 파일 경로(알면 :줄 범위)나 검색어만 읽고, 반환 항목을 찾으면 멈춘다. 조회 5회 이내"
 #: Same as plan_start.SKILLS_ENV: the skills the planner was offered as sources.
 SKILLS_ENV = "SCA_PLAN_SKILLS"
 #: Same as plan_start.GUIDANCE_ENV: the `when:` guidance documents this turn carries.
@@ -418,10 +421,13 @@ def branch_delegate(branch: dict[str, Any], skills: frozenset[str], main_direct:
     return delegate
 
 
-def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset()) -> str:
-    """A finished brief the main sends unchanged."""
+def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset(), delegate: str = "") -> str:
+    """A finished brief the main sends unchanged. An investigating worker also gets the stop
+    condition and the target rule brief_guard asks for."""
     skill = _branch_skill(branch, skills)
     step = f" / 절차: Skill 도구로 {skill} 스킬을 먼저 연다" if skill else ""
+    if delegate in INVESTIGATING_WORKERS:
+        step += f" / {INVESTIGATION_LIMIT}"
     return (
         f"범위: {branch.get('source', '')} / 목표: {branch.get('goal', '')} / "
         f"금지: 외부 쓰기 금지 / 반환: {branch.get('returns', '')} (항목당 한 줄){step}"
@@ -446,8 +452,9 @@ def _parallel_calls(plan: dict[str, Any], skills: frozenset[str] | None = None) 
     for i, branch in enumerate(branches, start=1):
         if not isinstance(branch, dict) or branch_deps(branch, i, len(branches)):
             continue
-        brief = delegation_brief(branch, skills)
-        calls.append(f'  Agent(subagent_type="{branch_delegate(branch, skills)}", prompt="{brief}")')
+        worker = branch_delegate(branch, skills)
+        brief = delegation_brief(branch, skills, worker)
+        calls.append(f'  Agent(subagent_type="{worker}", prompt="{brief}")')
     return calls
 
 

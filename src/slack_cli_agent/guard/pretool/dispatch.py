@@ -59,6 +59,8 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("plan_agent_gate", _PRETOOL + "plan_agent_gate", False),
     ("plan_gate", _PRETOOL + "plan_gate", False),
     ("delegation_guard", _PRETOOL + "delegation_guard", False),
+    # After plan delivery, so the plan reaches the main before a thin brief is turned back.
+    ("brief_guard", _PRETOOL + "brief_guard", False),
     ("plan_steps", "slack_cli_agent.guard.plan_steps", False),
     ("repeat_guard", _PRETOOL + "repeat_guard", False),
     ("browser_route_guard", _PRETOOL + "browser_route_guard", False),

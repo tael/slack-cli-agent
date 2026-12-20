@@ -90,6 +90,7 @@ LIFECYCLE: tuple[GuardLifecycle, ...] = (
     _fixed("plan_agent_gate", "policy"),
     _fixed("plan_gate", "context", "injects the plan once and never denies"),
     _efficiency("delegation_guard"),
+    _efficiency("brief_guard", "denies a probe, analyst or lookup brief without a file target or stop condition once"),
     _fixed("plan_steps", "policy"),
     _efficiency("repeat_guard"),
     _fixed("browser_route_guard", "policy"),
