@@ -122,5 +122,5 @@ def run_turn(launch: Launch, on_stdout_line: Callable[[str], None] | None = None
         if not finished and transport.run is not None:
             transport.run.cancel()
     if transport.run is None:
-        raise RuntimeError("SDK turn ended without starting the engine process")
+        raise RuntimeError("SDK 턴이 엔진 프로세스를 띄우지 않고 끝났다")
     return transport.run.result()

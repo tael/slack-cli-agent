@@ -41,7 +41,7 @@ def sdk_argv(cmd: list[str]) -> list[str]:
     if "--output-format" not in cmd or cmd[cmd.index("--output-format") + 1 : cmd.index("--output-format") + 2] != [
         "stream-json"
     ]:
-        raise ValueError("SDK turn needs --output-format stream-json in the command")
+        raise ValueError("SDK 턴의 명령에는 --output-format stream-json 이 있어야 한다")
     return list(cmd)
 
 
