@@ -89,6 +89,7 @@ SUPPORT: tuple[str, ...] = (
     "finish_checks.py",
     "review_rules.py",
     "lite_change.py",
+    "steering.py",
     "pretool/__init__.py",
     "pretool/dispatch.py",
     "posttool/__init__.py",
@@ -116,6 +117,7 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     "posttool/parallel_nudge.py": (Entry("parallel_nudge", NUDGE),),
     "posttool/output_cap.py": (_blind("output_cap", "PostToolUse hook with no log"),),
     "posttool/plan_agent_result.py": (_blind("plan_agent_result", "PostToolUse hook with no log"),),
+    "posttool/steering.py": (_blind("steering", "PostToolUse hook with no log"),),
 }
 
 
