@@ -123,3 +123,14 @@ def test_shutdown_drain_waits_for_pending_exits_and_gives_up_at_the_budget() -> 
     assert clock.time >= 1.0
     pending.finish(SID, entry)
     assert pending.wait_all(clock) is True
+
+
+def test_cost_backfill_sink_failure_is_logged_not_raised() -> None:
+    def broken(**fields: Any) -> None:
+        raise OSError("disk")
+
+    exit_handoff.CostBackfill(sink=broken).record(session_id="s")
+
+
+def test_cost_backfill_without_a_sink_drops_the_record() -> None:
+    exit_handoff.CostBackfill().record(session_id="s")

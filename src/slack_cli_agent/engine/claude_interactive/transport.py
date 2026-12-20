@@ -15,6 +15,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from slack_cli_agent.core.audit_execution_path import (
     TAIL_COMPLETION_WAIT,
@@ -44,7 +45,9 @@ from slack_cli_agent.engine.claude_interactive.completion import (
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
 from slack_cli_agent.engine.claude_interactive.exit_handoff import (
+    COST_BACKFILL,
     PENDING_EXITS,
+    CostBackfill,
     ExitRunner,
     ExitScheduler,
     PendingExits,
@@ -63,6 +66,7 @@ from slack_cli_agent.engine.claude_interactive.pty_driver import (
 )
 from slack_cli_agent.engine.claude_interactive.result_json import incomplete_result, render_result
 from slack_cli_agent.engine.claude_interactive.transcript_delta import (
+    audit_table,
     compute_delta,
     has_cost_state,
     transcript_size,
@@ -86,8 +90,14 @@ PERMISSION_EXCERPT = 200
 STARTUP_TIMEOUT_S = 120.0
 POLL_S = 0.5
 #: Longest the result waits for the cost row after /exit, and the tick it checks on.
+#: The reply waits on this, so a row that comes later is backfilled once the exit ends.
 COST_ROW_WAIT_S = 1.0
 COST_ROW_POLL_S = 0.02
+#: Interactive-block keys: whether the cost row was in the transcript at render, and the seconds waited for it.
+COST_ROW_KEY = "cost_row"
+COST_WAIT_KEY = "cost_wait_sec"
+COST_ROW_AT_RENDER = "render"
+COST_ROW_PENDING = "pending"
 #: Read tick while a Stop waits for the hook's verdict, so an allow ends the turn within this.
 VERDICT_POLL_S = 0.1
 #: Seconds added to the finish hook's own timeout before the driver stops waiting for its verdict.
@@ -156,6 +166,7 @@ class InteractiveTransport:
     keep_turn_dir: bool = False
     pending_exits: PendingExits = PENDING_EXITS
     exit_runner: ExitRunner = run_in_daemon_thread
+    cost_backfill: CostBackfill = field(default_factory=lambda: COST_BACKFILL)
 
     def run(
         self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
@@ -290,22 +301,50 @@ class InteractiveTransport:
         # The exit wait runs off the request path, so the turn reports none of it.
         tail = self._tail_sec(events, decided, 0.0, terminate_sec)
         extra = {"execution_path": PATH_INTERACTIVE, TAIL_KEY: tail, **denials.as_block()}
+        found, exit_sent = False, decided
         if hand_off:
             # The exit starts before the render so the session writes its cost row meanwhile.
+            exit_sent = self.clock.now()
             backend.send_exit()
-            self._await_cost_row(completion, transcript, offset, deadline)
+            found = self._await_cost_row(completion, transcript, offset, deadline)
+            extra[COST_ROW_KEY] = COST_ROW_AT_RENDER if found else COST_ROW_PENDING
+            extra[COST_WAIT_KEY] = round(self.clock.now() - exit_sent, 3)
         result = self._render(completion, transcript, offset, session_id, started, extra)
         if hand_off:
             scheduler = ExitScheduler(self.clock, self.pending_exits, self.exit_runner)
-            ownership.handed_off = scheduler.start(backend, session_id, lambda: self._remove_turn_dir(turn_dir))
+            after_exit = None if found else self._cost_backfill(completion, transcript, offset, session_id, exit_sent)
+            ownership.handed_off = scheduler.start(
+                backend, session_id, lambda: self._remove_turn_dir(turn_dir), after_exit,
+            )
         return result
 
-    def _await_cost_row(self, completion: Completion, transcript: Path, offset: int, deadline: float) -> None:
-        """The session writes its cost row when it receives /exit, ahead of its SessionEnd hooks."""
+    def _await_cost_row(self, completion: Completion, transcript: Path, offset: int, deadline: float) -> bool:
+        """The session writes its cost row some time after it receives /exit; whether it came within the bound."""
         path = Path(completion.transcript_path) if completion.transcript_path else transcript
         until = min(self.clock.now() + COST_ROW_WAIT_S, deadline)
         while not has_cost_state(path, offset) and self.clock.now() < until:
             self.clock.sleep(COST_ROW_POLL_S)
+        return has_cost_state(path, offset)
+
+    def _cost_backfill(
+        self, completion: Completion, transcript: Path, offset: int, session_id: str, exit_sent: float,
+    ) -> Callable[[], None]:
+        """The background exit's step that records the cost table of a turn whose reply went out without it."""
+        path = Path(completion.transcript_path) if completion.transcript_path else transcript
+
+        def backfill() -> None:
+            found = has_cost_state(path, offset)
+            fields: dict[str, Any] = {
+                "session_id": session_id, "prompt_id": completion.prompt_id or "", "found": found,
+                "latency_sec": round(self.clock.now() - exit_sent, 3),
+            }
+            if found:
+                delta = compute_delta(path, offset)
+                fields["model_usage"] = audit_table(delta.model_usage)
+                fields["model_usage_session"] = session_id
+            self.cost_backfill.record(**fields)
+
+        return backfill
 
     def _read_timeout(self, events: list[HookEvent], verdict_wait_s: float | None = None) -> float:
         """One poll tick, shortened to land on the Stop grace expiry when that comes sooner."""

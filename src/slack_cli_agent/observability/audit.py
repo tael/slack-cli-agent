@@ -48,6 +48,11 @@ class IncidentKind(StrEnum):
     #: `purpose`, the engine, and the usage fields so the per-model rollup
     #: counts it.
     ENGINE_SPEND = "engine_spend"
+    #: The cost table of an interactive turn whose cost-state row was not in the
+    #: transcript when the request row was written. Written once the background
+    #: exit ends; `found` says whether the row came by then. The per-model rollup
+    #: merges it into the request row it names (session_id + prompt_id).
+    COST_BACKFILL = "model_cost_backfill"
     #: A watch dropped on the age limit without its work ever finishing.
     WATCH_ABANDONED = "watch_abandoned"
     #: A tool name the progress label table has no entry for, so the step
@@ -202,6 +207,7 @@ WATCH_CHECKED_KIND = IncidentKind.WATCH_CHECKED.value
 WATCH_FINISHED_KIND = IncidentKind.WATCH_FINISHED.value
 WATCH_ABANDONED_KIND = IncidentKind.WATCH_ABANDONED.value
 ENGINE_SPEND_KIND = IncidentKind.ENGINE_SPEND.value
+COST_BACKFILL_KIND = IncidentKind.COST_BACKFILL.value
 
 BASELINE_KINDS: tuple[IncidentKind, ...] = (
     IncidentKind.REQUEST,
@@ -211,6 +217,7 @@ BASELINE_KINDS: tuple[IncidentKind, ...] = (
     IncidentKind.WATCH_CHECKED,
     IncidentKind.WATCH_FINISHED,
     IncidentKind.ENGINE_SPEND,
+    IncidentKind.COST_BACKFILL,
     # One row per published reply, not a fault — counting it among incidents
     # would swamp the real ones.
     IncidentKind.WATCH_VERDICT,

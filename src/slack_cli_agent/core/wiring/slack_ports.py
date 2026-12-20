@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from ...engine.claude_interactive.exit_handoff import COST_BACKFILL
 from ...jobs.queue import SqliteJobQueue
-from ...observability.audit import AuditLog
+from ...observability.audit import COST_BACKFILL_KIND, AuditLog
 from ...observability.eta import EtaHistory
 from ...observability.progress import ProgressCoordinator
 from ...prompt.linked_threads import LinkedThreadNote
@@ -78,7 +80,10 @@ class SlackPortsWiring:
         app = self._app
 
         def build() -> AuditLog:
-            return AuditLog(app._database, app._profile.paths.audit_log)
+            log = AuditLog(app._database, app._profile.paths.audit_log)
+            # A cost table found after the reply went out is written from the background exit.
+            COST_BACKFILL.sink = partial(log.record, COST_BACKFILL_KIND)
+            return log
 
         return app._once("_audit", build)
 
