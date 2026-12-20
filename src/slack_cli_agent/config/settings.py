@@ -132,7 +132,19 @@ class RuntimeSettings:
     watch_job_max_age_sec: float = 24 * 3600
     #: How many engine calls one watch may spend. Reaching it hands the job to
     #: `expired`, which sends the owner a give-up report instead of going quiet.
-    watch_job_max_checks: int = 48
+    watch_job_max_checks: int = 20
+    #: Checks at the base gap before an undecided watch (no exit status to
+    #: read) starts spacing its engine calls out.
+    watch_backoff_free_checks: int = 6
+    #: Checks per step once spacing starts; each step doubles the gap.
+    watch_backoff_block_checks: int = 6
+    #: Ceiling of the spacing, as a multiple of watch_job_min_gap_sec.
+    watch_backoff_max_multiplier: float = 4.0
+    #: Model for the undecided check turn, which only looks and answers one
+    #: tag. Empty keeps the requester's model. The report turn after an exit
+    #: status and the verdict turns keep the requester's model. It applies only
+    #: when the primary model is itself a Claude model.
+    watch_check_model: str = "sonnet"
     #: Must stay above watch_job_max_age_sec: a job still in the queue needs
     #: its result file.
     watch_result_retain_sec: float = 48 * 3600

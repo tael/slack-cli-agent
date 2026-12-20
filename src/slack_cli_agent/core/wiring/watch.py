@@ -35,6 +35,11 @@ if TYPE_CHECKING:
     from ..application import Application
 
 
+#: A short name like sonnet is only valid for an engine that takes Claude model
+#: names, which the primary model's own name shows.
+CLAUDE_MODEL_PREFIX = "claude"
+
+
 class WatchWiring:
     def __init__(self, app: Application) -> None:
         self._app = app
@@ -171,7 +176,7 @@ class WatchWiring:
             # check mints one in its own format.
             session_id=None,
             resume=False,
-            model=app.access_policy.model_for(principal),
+            model=self._check_model(principal, outcome),
             effort=app.access_policy.effort_for(principal, prompt),
             workdir=workdir,
             # readonly: the check only looks. Owner extras and Skill would let
@@ -195,6 +200,17 @@ class WatchWiring:
             self.with_prompt(request, principal, config, prompt),
             CallOrigin.BACKGROUND,
         )
+
+    def _check_model(self, principal: Principal, outcome: WatchOutcome) -> str:
+        """The undecided check only looks and answers one tag, so it runs on
+        the configured check model. The report after an exit status is the
+        user-facing text and keeps the requester's model."""
+        app = self._app
+        override = app._settings.watch_check_model
+        decided = outcome in (WatchOutcome.SUCCEEDED, WatchOutcome.FAILED)
+        if override and not decided and app._profile.primary_engine.model.startswith(CLAUDE_MODEL_PREFIX):
+            return override
+        return app.access_policy.model_for(principal)
 
     def with_prompt(
         self, request: EngineRequest, principal: Principal,

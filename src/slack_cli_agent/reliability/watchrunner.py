@@ -37,6 +37,7 @@ from ..observability.audit import (
 )
 from ..slack.origin_alive import OriginAliveChecker
 from ..slack.reactions import ReactionMarker
+from .watchbackoff import check_gap_sec
 from .watchjobs import WatchJob, WatchJobPort
 from .watchresult import WatchOutcome, WatchResultReader
 
@@ -399,6 +400,12 @@ class WatchJobChecker:
             self._report_progress(job, now)
             return
 
+        if outcome not in _TERMINAL and not self._backoff_elapsed(job, now):
+            # Undecided and checked recently enough for its age: wait for the
+            # next tick instead of spending an engine call. A decided exit
+            # status never waits, so no report is delayed by this.
+            return
+
         if self._reported_already(job):
             # The thread already has this result -- a person asked and the main
             # answer told them. Applies to a decided exit status too: the
@@ -487,6 +494,10 @@ class WatchJobChecker:
         self._queue.mark_checked(job.id, now)
         if response.ok and WATCH_STILL_TAG in response.body:
             self._report_progress(job, now, response.body)
+
+    def _backoff_elapsed(self, job: WatchJob, now: float) -> bool:
+        last = job.last_run if job.last_run is not None else job.created_at
+        return now - last >= check_gap_sec(job.checks, self._settings)
 
     def _report_progress(self, job: WatchJob, now: float, still_body: str = "") -> None:
         """Posts one interim "still running" note once the promised next-check
