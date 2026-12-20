@@ -15,6 +15,7 @@ from .agent_definition import ADVISOR_NAME, AGENT_NAME_RE
 from .agent_definition import AgentDefinition as AgentDefinition
 from .default_agents import default_agents
 from .paths import StatePaths
+from .research_routing import gemini_research
 from .secret_ref import resolve_mapping
 
 EXAMPLE_SUFFIX = ".example.json"
@@ -96,6 +97,9 @@ def _parse_advisor(value: Any) -> str | None:
             raise ConfigError("엔진 설정의 advisor.model 은 문자열이어야 한다")
         return model.strip() or DEFAULT_ADVISOR_MODEL
     raise ConfigError("엔진 설정의 advisor 는 false 나 {\"model\": ...} 여야 한다")
+
+
+LOOKUP_NAME = "lookup"
 
 
 @dataclass(frozen=True)
@@ -790,7 +794,10 @@ class Profile:
                     definition = replace(definition, model=advisor_model)
                 if name in self.agents:
                     continue
-                merged[name] = self._for_this_bot(definition)
+                definition = self._for_this_bot(definition)
+                if name == LOOKUP_NAME and (research := gemini_research(self)) is not None:
+                    definition = replace(definition, prompt=definition.prompt + research.clause())
+                merged[name] = definition
         merged.update({name: self._with_slots_filled(definition) for name, definition in self.agents.items()})
         for name, model in self.agent_models.items():
             if name in merged:

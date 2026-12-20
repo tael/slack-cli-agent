@@ -17,6 +17,8 @@
 | `SCA_STOP_OUTCOME_DIR` | 대화형 턴 디렉터리. Stop 훅(finish_hook)이 Stop 별 허용·차단 판정을 여기에 남긴다 | `src/slack_cli_agent/storage/stop_outcome.py` |
 | `SCA_WORK_KIND` | gemini shadow 작업 분류. 트레이스 태그용 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/core/pipeline_env.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_GEMINI_WORKER` | gemini 작업자 활성화 플래그. 기본 꺼짐 | `src/slack_cli_agent/config/gemini_worker.py` |
+| `SCA_RESEARCH_GEMINI` | `0` 이면 lookup 의 Gemini 우선 조회 절을 끈다. 기본은 gemini 엔진 세팅이 있으면 켜짐 | `src/slack_cli_agent/config/research_routing.py` |
+| `SCA_RESEARCH_GEMINI_MODEL` | lookup 의 Gemini 조회 모델. 비면 gemini 엔진 설정의 model | `src/slack_cli_agent/config/research_routing.py` |
 | `SCA_BLOCKED_LITERALS_FILE` | 커밋 차단할 비공개 문자열 목록 파일 경로. `git config hooks.blockedLiteralsFile` 대신 쓴다 | `tools/check_blocked_literals.py` |
 | `SCA_BLOCK_SELFHEAL` | 차단 호출 자가 해소 알림. 0 이면 끈다 | `src/slack_cli_agent/observability/blocked_selfheal.py` |
 | `SCA_BUILD_COMMIT` | 빌드 커밋 SHA. 빌드 스탬프와 릴리스 스크립트·워크플로가 쓴다 | `.github/workflows/release.yml`, `src/slack_cli_agent/build_stamp.py`, `tools/build_release.sh` |
