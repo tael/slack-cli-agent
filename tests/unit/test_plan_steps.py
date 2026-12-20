@@ -672,3 +672,29 @@ def test_keypad_pin_passes_the_keypad_rules_with_full_approved_order(
 def test_keypad_word_in_text_commands_is_not_a_keypad_call() -> None:
     assert plan_steps.keypad_denial(None, 'git commit -m "browser keypad-pin 설명"') == ("", "")
     assert plan_steps.keypad_denial(None, "node browser.mjs click --text 확인") == ("", "")
+
+
+def _main_approved_ledger(tmp_path: Path) -> None:
+    path = plan_steps.ledger_path(str(tmp_path / "main.jsonl"))
+    plan_steps.create(path, plan_steps.clean_steps(RAW), request="상품권 2장 구매", turn="C1:1.0", skills=[])
+    for n in ("1", "2"):
+        plan_steps.run_command(path, ["start", n])
+        plan_steps.run_command(path, ["done", n])
+    assert plan_steps.run_command(path, ["approve"], {"TURN_ID": "C1:2.0", "TURN_TIER": "owner"})[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("env", "allowed"),
+    [({"TURN_ID": "C1:2.0"}, True), ({"TURN_ID": "C1:3.0"}, False), ({}, False)],
+)
+def test_worker_session_uses_turn_shared_approval(tmp_path: Path, env: dict[str, str], allowed: bool) -> None:
+    _main_approved_ledger(tmp_path)
+    click = {
+        "transcript_path": str(tmp_path / "worker.jsonl"),
+        "tool_name": "Bash",
+        "tool_input": {"command": "$B click e5 --approved"},
+    }
+    reason = plan_steps.gate(click, env)
+    assert (reason == "") is allowed
+    if not allowed:
+        assert "--approved" in reason

@@ -816,6 +816,39 @@ def _step_tool_ok(tool: str, tool_input: dict[str, Any], command: str, env: Mapp
     return False
 
 
+SIBLING_LEDGERS_MAX = 8
+
+
+def turn_shared_ledger(path: Path, turn: str) -> tuple[Path, dict[str, Any]] | None:
+    """Newest sibling ledger whose step was approved in ``turn`` (worker sessions have no ledger of their own)."""
+    if not turn:
+        return None
+    try:
+        siblings = sorted(
+            (p for p in path.parent.glob("*.plan.steps.json") if p != path),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
+    for sibling in siblings[:SIBLING_LEDGERS_MAX]:
+        other = read(sibling)
+        if other and other.get("status") == "active" and other.get("approved_turn") == turn and any_approved(other):
+            return sibling, other
+    return None
+
+
+def _resolve_ledger_for_approved_click(
+    path: Path, ledger: dict[str, Any] | None, command: str, env: Mapping[str, str]
+) -> tuple[Path, dict[str, Any] | None]:
+    """Fall back to the turn-shared ledger for an approved click when the own ledger has no approval."""
+    if _approved_click(command) and (ledger is None or not any_approved(ledger)):
+        shared = turn_shared_ledger(path, (env.get("TURN_ID") or "").strip())
+        if shared is not None:
+            return shared
+    return path, ledger
+
+
 def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> tuple[str, str, str]:
     """(deny reason, rule id, matched text); the reason is "" to let the call through."""
     env = env if env is not None else os.environ
@@ -846,6 +879,7 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
             "browser.mjs 에 그 명령을 추가하고 SKILL.md 명령표와 frontmatter description 에 적은 뒤 그 경로로 "
             "한다. 스킬로 안 되면 멈추고 막힌 동작과 화면을 보고한다"
         ), "direct_browser_script", browser_match
+    path, ledger = _resolve_ledger_for_approved_click(path, ledger, command, env)
     if command:
         keypad_reason, keypad_rule = keypad_denial(ledger, command)
         if keypad_reason:
