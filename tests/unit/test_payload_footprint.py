@@ -158,7 +158,7 @@ class TestDeclarationMatchesActualCommand:
         assert engine.footprint_for(turn_request).total_bytes == self._bytes_model_reads(cmd, flag_with_value=())
 
     def test_codex_new_turn_sends_nothing_when_nothing_to_report(self, tmp_path: Path) -> None:
-        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        engine = CodexEngine(codex_profile(tmp_path, {"sandbox": "danger-full-access"}), SETTINGS)
         turn_request = request(
             resume=False, system_prompt="", readable_dirs=(),
             tools=ToolSelection.unrestricted(),

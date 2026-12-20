@@ -180,6 +180,11 @@ class GeminiEngine(Engine):
     # --dangerously-skip-permissions is always passed (headless mode auto-denies
     # otherwise), so nothing is restricted. system_prompt and prompt go into one
     # -p string; UNTRUSTED_INPUT_MARK labels the split but nothing enforces it.
+    # The CLI has no sandbox flag, so the only fences are outside it: cwd is the
+    # turn workdir, the env is an allowlist (GeminiEnvironmentPolicy, no Slack or
+    # other engine credentials, HOME pinned to the bot home), and the pipeline
+    # keeps untrusted turns off this engine's tool surface. A shell the model
+    # opens can still read any file the OS user can; see the engine guarantee-axes doc.
     capabilities = EngineCapabilities(
         tool_restriction=ToolRestriction.NONE,
         execution_isolation=ExecutionIsolation.NONE,

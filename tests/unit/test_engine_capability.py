@@ -140,11 +140,30 @@ class TestPerEngineDeclaration:
         assert assurance.execution_isolation is ExecutionIsolation.NONE
         assert assurance.instruction_boundary is InstructionBoundary.PROMPT_ONLY
 
-    def test_codex_default_is_whole_access_so_no_isolation(self, tmp_path: Path) -> None:
+    def test_codex_default_is_workspace_write(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        assurance = engine.capabilities_for(request(model="gpt-5", tools=ToolSelection.unrestricted()))
+        assert assurance.execution_isolation is ExecutionIsolation.WORKSPACE_WRITE
+        assert assurance.tool_restriction is ToolRestriction.COARSE_SANDBOX
+
+    def test_codex_explicit_full_access_has_no_isolation(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path, sandbox="danger-full-access"), SETTINGS)
         assurance = engine.capabilities_for(request(model="gpt-5", tools=ToolSelection.unrestricted()))
         assert assurance.execution_isolation is ExecutionIsolation.NONE
         assert assurance.tool_restriction is ToolRestriction.NONE
+
+    def test_codex_explicit_full_access_builds_no_approve_flag(self, tmp_path: Path) -> None:
+        engine = CodexEngine(codex_profile(tmp_path, sandbox="danger-full-access"), SETTINGS)
+        cmd = engine.build_command(request(model="gpt-5", tools=ToolSelection.unrestricted()))
+        assert 'sandbox_mode="danger-full-access"' in cmd
+        assert "--approve-for-me" not in cmd
+
+    def test_gemini_skips_permissions_and_claims_no_isolation(self, tmp_path: Path) -> None:
+        engine = GeminiEngine(gemini_profile(tmp_path), SETTINGS)
+        cmd = engine.build_command(request(model="gemini-3.8-flash"))
+        assert "--dangerously-skip-permissions" in cmd
+        caps = engine.capabilities_for(request(model="gemini-3.8-flash"))
+        assert caps.execution_isolation is ExecutionIsolation.NONE
 
     def test_codex_read_only_profile_assures_isolation(self, tmp_path: Path) -> None:
         engine = CodexEngine(codex_profile(tmp_path, sandbox="read-only"), SETTINGS)

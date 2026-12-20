@@ -118,6 +118,20 @@ class TestGeminiEnvironmentPolicy:
         assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
         assert "CODEX_HOME" not in env
 
+    def test_generic_secret_variables_never_reach_the_agent(self):
+        """--dangerously-skip-permissions leaves the env as the only fence for secrets."""
+        source = {
+            **_rich_source_env(),
+            "AWS_SECRET_ACCESS_KEY": "aws-secret",
+            "GITHUB_TOKEN": "gh-secret",
+            "OPENAI_API_KEY": "sk-secret",
+            "DATABASE_PASSWORD": "db-secret",
+        }
+        policy = GeminiEnvironmentPolicy(profile_name="examplebot", home_dir=Path("/bot/gemini-home"))
+        env = policy.build(source)
+
+        assert not any("secret" in value for value in env.values())
+
     def test_pins_home_to_bot_specific_path_not_user_path(self):
         """agy has no dedicated relocation var, so isolation overwrites HOME itself."""
         policy = GeminiEnvironmentPolicy(profile_name="examplebot", home_dir=Path("/bot/gemini-home"))

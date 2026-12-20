@@ -926,7 +926,7 @@ class TestCodexEngineBuildCommand:
             resume=False, model="gpt-5.6-sol", trust_level=TrustLevel.OWNER,
             tools=ToolSelection.allow(["Read", "Write"]),
         ))
-        assert 'sandbox_mode="danger-full-access"' in cmd
+        assert 'sandbox_mode="workspace-write"' in cmd
 
     @pytest.mark.parametrize("trust_level", [TrustLevel.OWNER])
     def test_owner_and_controller_turn_of_a_workspace_write_profile_keep_writing(
@@ -1060,7 +1060,7 @@ class TestCodexEngineBuildCommand:
             resume=False, model="gpt-5.6-sol", trust_level=TrustLevel.OWNER,
             tools=ToolSelection.allow(["Read", "mcp__github__search_code"]),
         ))
-        assert 'sandbox_mode="danger-full-access"' in cmd
+        assert 'sandbox_mode="workspace-write"' in cmd
 
     def test_outside_writing_guidance_attached_even_to_turn_downgraded_by_request(self, tmp_path: Path) -> None:
         """The same note must go out when the request, not the profile, lowered the sandbox."""
@@ -1156,8 +1156,8 @@ class TestCodexEngineBuildCommand:
         assert newcomer.instruction_boundary is InstructionBoundary.NATIVE
         assert resumption.instruction_boundary is InstructionBoundary.PROMPT_ONLY
 
-    def test_default_sandbox_does_not_restrict(self, tmp_path: Path) -> None:
-        """A read-only default silently blocked writes whenever the profile omitted the option.
+    def test_default_sandbox_is_workspace_write_not_full_access(self, tmp_path: Path) -> None:
+        """Omitting the option must not hand the model an unconfined shell, nor block writes.
 
         Checked with an unrestricted request: a read-only allowlist lowers the sandbox regardless of
         the profile, so it would hide the profile default.
@@ -1167,7 +1167,7 @@ class TestCodexEngineBuildCommand:
         cmd = engine.build_command(request(
             resume=False, model="gpt-5.6-sol", tools=ToolSelection.unrestricted(),
         ))
-        assert 'sandbox_mode="danger-full-access"' in cmd
+        assert 'sandbox_mode="workspace-write"' in cmd
 
     def test_uses_sandbox_value_of_option(self, tmp_path: Path) -> None:
         profile = codex_profile(tmp_path, options={"sandbox": "workspace-write"})
@@ -1393,7 +1393,7 @@ class TestPathGuidanceLoadedEvenWhenGuidelinesEmpty:
 
     def test_nothing_to_notify_attaches_nothing(self, tmp_path: Path) -> None:
         """Passing an empty value would make the CLI open the session with empty instructions."""
-        engine = CodexEngine(codex_profile(tmp_path), SETTINGS)
+        engine = CodexEngine(codex_profile(tmp_path, {"sandbox": "danger-full-access"}), SETTINGS)
         cmd = engine.build_command(request(
             system_prompt="", readable_dirs=(), tools=ToolSelection.unrestricted(),
         ))

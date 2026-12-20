@@ -697,11 +697,11 @@ class TestToolEnforcementCheckReadsProfileValue:
 
     def test_guidance_differs_between_read_only_profile_and_full_access_profile(self, tmp_path: Path) -> None:
         read_only = self.result(tmp_path, "read-only")
-        full_access = self.result(tmp_path, None)
+        full_access = self.result(tmp_path, "danger-full-access")
         assert read_only.detail != full_access.detail
 
     def test_full_access_states_that_nothing_is_blocked(self, tmp_path: Path) -> None:
-        assert "none" in self.result(tmp_path, None).detail
+        assert "none" in self.result(tmp_path, "danger-full-access").detail
 
 
 class TestPreflightSuite:

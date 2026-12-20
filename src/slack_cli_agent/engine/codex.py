@@ -212,6 +212,10 @@ class _CodexStream:
     bypass: list[str]
 
 
+#: Full access is an explicit profile opt-in (options.sandbox), never the
+#: fallback: a profile that omits the key must not get an unconfined shell.
+DEFAULT_SANDBOX = "workspace-write"
+
 _SANDBOX_ISOLATION = {
     "read-only": ExecutionIsolation.READONLY_SANDBOX,
     "workspace-write": ExecutionIsolation.WORKSPACE_WRITE,
@@ -230,8 +234,8 @@ class CodexEngine(Engine):
     dedups_resumed_instructions = True
 
     # developer_instructions is a separate field from the prompt. Isolation is
-    # whatever options.sandbox says, which the default (danger-full-access)
-    # turns off entirely -- hence capabilities_for below.
+    # whatever options.sandbox says; an explicit danger-full-access turns it
+    # off entirely -- hence capabilities_for below.
     capabilities = EngineCapabilities(
         tool_restriction=ToolRestriction.COARSE_SANDBOX,
         execution_isolation=ExecutionIsolation.READONLY_SANDBOX,
@@ -249,7 +253,7 @@ class CodexEngine(Engine):
         # MCP servers do not move this engine's axis: codex takes no tool
         # argument at all, so its restriction comes from the sandbox alone.
         return cls._capabilities_for_sandbox(
-            str(spec.options.get("sandbox", "danger-full-access"))
+            str(spec.options.get("sandbox", DEFAULT_SANDBOX))
         )
 
     @classmethod
@@ -275,7 +279,7 @@ class CodexEngine(Engine):
         """
         if _codex_reads_only(request.tools) or _non_owner_reads_only(request):
             return "read-only"
-        return str(self.spec.options.get("sandbox", "danger-full-access"))
+        return str(self.spec.options.get("sandbox", DEFAULT_SANDBOX))
 
     def capabilities_for(self, request: EngineRequest) -> EngineCapabilities:
         return dataclasses.replace(

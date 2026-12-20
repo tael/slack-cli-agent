@@ -642,7 +642,7 @@ class TestAllowPhraseIncludedInActualCommand:
         from slack_cli_agent.engine.codex import CodexEngine
         from slack_cli_agent.engine.gemini import GeminiEngine
 
-        return (CodexEngine(codex_profile(tmp_path), SETTINGS),
+        return (CodexEngine(codex_profile(tmp_path, {"sandbox": "danger-full-access"}), SETTINGS),
                 GeminiEngine(gemini_profile(tmp_path), SETTINGS))
 
     def _prompt(self, engine, tmp_path, *, resume: bool) -> str:
