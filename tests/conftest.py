@@ -6,11 +6,12 @@ import sqlite3
 import sys
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+import time_gate
 from git_support import git_admin_prefixes
 from thread_support import join_threads_started_by_test
 
@@ -177,3 +178,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if item.path.name in MACOS_ONLY_FILES:
             item.add_marker(skip)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Generator[None, Any, None]:
+    outcome = yield
+    report = outcome.get_result()
+    if report.when != "call" or not report.passed:
+        return
+    names = {mark.name for mark in item.iter_markers()}
+    message = time_gate.over_budget(report.duration, names, time_gate.current_multiplier())
+    if message is not None:
+        report.outcome = "failed"
+        report.longrepr = message
