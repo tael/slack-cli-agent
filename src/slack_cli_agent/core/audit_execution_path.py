@@ -14,6 +14,12 @@ from typing import Any
 #: The block the interactive transport adds to its -p-shaped result JSON.
 INTERACTIVE_RAW_KEY = "interactive"
 PRINT_PATH = "print"
+#: Interactive-block key holding the seconds spent after the last Stop, and its items.
+TAIL_KEY = "tail_sec"
+TAIL_COMPLETION_WAIT = "completion_wait_sec"
+TAIL_EXIT_WAIT = "exit_wait_sec"
+TAIL_TERMINATE = "terminate_sec"
+TAIL_ITEMS = (TAIL_COMPLETION_WAIT, TAIL_EXIT_WAIT, TAIL_TERMINATE)
 #: Key names the interactive block may use for the denied-prompt count.
 _DENIAL_KEYS = ("permission_prompts_denied", "permission_denials", "permission_denied_count")
 
@@ -39,6 +45,23 @@ def interactive_block_of_output(stdout: str) -> Mapping[str, Any] | None:
     return _block_in_stdout({"stdout": stdout})
 
 
+def _interactive_block(raw: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    block = raw.get(INTERACTIVE_RAW_KEY)
+    return block if isinstance(block, Mapping) else _block_in_stdout(raw)
+
+
+def engine_tail_sec(raw: Mapping[str, Any]) -> dict[str, float]:
+    """The interactive transport's after-last-Stop seconds by item; empty when it reported none."""
+    block = _interactive_block(raw)
+    tail = block.get(TAIL_KEY) if block is not None else None
+    if not isinstance(tail, Mapping):
+        return {}
+    return {
+        key: float(value) for key in TAIL_ITEMS
+        if isinstance(value := tail.get(key), (int, float)) and not isinstance(value, bool) and value > 0
+    }
+
+
 def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> dict[str, Any]:
     """`execution_path` (+ teammates, permission denials, completion reason and incomplete flag when reported).
 
@@ -47,8 +70,7 @@ def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> 
     must not add keys.
     """
     del interactive_session
-    block = raw.get(INTERACTIVE_RAW_KEY)
-    block = block if isinstance(block, Mapping) else _block_in_stdout(raw)
+    block = _interactive_block(raw)
     if block is None:
         return {}
     path = block.get("execution_path")

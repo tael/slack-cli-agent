@@ -17,10 +17,11 @@ items add up to `elapsed` by construction and a gap shows up as a named item
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
+from ..core.audit_execution_path import TAIL_ITEMS
 from ..engine.transcript import SessionTranscriptReader, TimingEvent
 from ..guard.plan_agent import PLANNER_NAME
 
@@ -44,6 +45,9 @@ PART_KEYS = (
     "mcp_sec",
     "hook_sec",
     "finish_review_sec",
+    "completion_wait_sec",
+    "exit_wait_sec",
+    "terminate_sec",
     "other_sec",
     "unattributed_sec",
 )
@@ -74,8 +78,12 @@ class RequestTiming:
     - hook_sec: hook run time as the engine reported it.
     - finish_review_sec: everything after the finish review's Stop hook sent
       the model back, i.e. the rewrite rounds.
+    - completion_wait_sec / exit_wait_sec / terminate_sec: the interactive
+      transport's tail after the last Stop hook, as it measured it: waiting
+      out the block grace, waiting for /exit to end the process, and the
+      group terminate. They are carved out of other_sec.
     - other_sec: engine's last transcript line to its return, and handler work
-      after it that elapsed still covers.
+      after it that elapsed still covers, less the three items above.
     - unattributed_sec: engine time with no transcript to split it.
     """
 
@@ -90,6 +98,9 @@ class RequestTiming:
     mcp_sec: float = 0.0
     hook_sec: float = 0.0
     finish_review_sec: float = 0.0
+    completion_wait_sec: float = 0.0
+    exit_wait_sec: float = 0.0
+    terminate_sec: float = 0.0
     other_sec: float = 0.0
     unattributed_sec: float = 0.0
     finish_review_blocks: int = 0
@@ -233,6 +244,21 @@ def attribute(
     )
 
 
+def with_engine_tail(timing: RequestTiming, engine_tail: Mapping[str, float]) -> RequestTiming:
+    """Splits the transport's own account of the time after the last Stop hook out of other_sec.
+
+    Each item is capped by what other_sec still holds, so the items keep
+    adding up to elapsed and a wrong report cannot make another item negative.
+    """
+    left = timing.other_sec
+    moved: dict[str, Any] = {}
+    for key in TAIL_ITEMS:
+        sec = min(max(0.0, engine_tail.get(key, 0.0)), left)
+        moved[key] = getattr(timing, key) + sec
+        left -= sec
+    return replace(timing, other_sec=left, **moved)
+
+
 def count_tool_round_trips(window: Sequence[TimingEvent]) -> tuple[int | None, int | None]:
     """(round trips, tool calls) in an event window, or (None, None).
 
@@ -319,4 +345,5 @@ __all__ = [
     "attribute",
     "count_tool_round_trips",
     "tool_category",
+    "with_engine_tail",
 ]

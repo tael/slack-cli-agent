@@ -49,7 +49,7 @@ from ..guard.watch import (
     watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
-from ..observability.request_timing import RequestTiming
+from ..observability.request_timing import RequestTiming, with_engine_tail
 from ..observability.stage_marks import StageMarks
 from ..prompt.retrieval import IndexCache, render_excerpts, retrieve
 from ..prompt.sections import (
@@ -68,7 +68,7 @@ from ..session.ports import SessionKey, SessionScope
 from ..slack.gate import ResponseGate
 from ..slack.transcribe import transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn_later
-from .audit_execution_path import execution_path_fields
+from .audit_execution_path import engine_tail_sec, execution_path_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
 from .context import RequestContext
@@ -1443,16 +1443,16 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             return None
         response = turn.response
         try:
-            return self._request_timing.compute(
+            timing = self._request_timing.compute(
                 engine=response.engine,
                 session_id=response.session_id or turn.decision.session_id or "",
                 start=turn.start,
                 engine_start=turn.engine_start,
                 engine_end=turn.engine_end,
                 end=turn.start + turn.elapsed,
-                queue_wait_sec=self._pickup_wait_sec(turn.ctx, turn.start),
-                mono_elapsed=turn.mono_elapsed,
+                queue_wait_sec=self._pickup_wait_sec(turn.ctx, turn.start), mono_elapsed=turn.mono_elapsed,
             )
+            return with_engine_tail(timing, engine_tail_sec(response.raw or {}))
         except Exception:  # the audit row must still be written
             log.exception("요청 시간 분해에 실패했다")
             return None

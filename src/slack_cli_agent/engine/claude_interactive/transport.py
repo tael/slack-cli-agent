@@ -16,6 +16,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from slack_cli_agent.core.audit_execution_path import (
+    TAIL_COMPLETION_WAIT,
+    TAIL_EXIT_WAIT,
+    TAIL_KEY,
+    TAIL_TERMINATE,
+)
 from slack_cli_agent.core.secrets import redact
 from slack_cli_agent.engine.claude_interactive.argv import (
     InteractiveArgvError,
@@ -27,7 +33,10 @@ from slack_cli_agent.engine.claude_interactive.completion import (
     REASON_PROCESS_EXIT,
     REASON_TIMEOUT,
     Completion,
+    HookEvent,
     decide_completion,
+    grace_remaining_s,
+    last_stop_ns,
     load_events,
     turn_teammate_count,
 )
@@ -65,6 +74,9 @@ PERMISSION_EXCERPT = 200
 STARTUP_TIMEOUT_S = 120.0
 EXIT_WAIT_S = 10.0
 POLL_S = 0.5
+#: Shortest read while waiting for a grace expiry, so a clock that is already
+#: past it cannot turn the wait into a busy loop.
+MIN_GRACE_READ_S = 0.02
 FALLBACK_MARKER = "interactive_fallback="
 PATH_INTERACTIVE = "interactive"
 PATH_FALLBACK = "interactive_fallback"
@@ -209,11 +221,12 @@ class InteractiveTransport:
         screen = ScreenBuffer()
         denials = PermissionDenials()
         completion: Completion | None = None
+        events: list[HookEvent] = []
         while completion is None:
             if self.clock.now() >= deadline:
                 backend.terminate(grace=MIN_TERMINATE_GRACE_S)
                 raise self._timeout(cmd, timeout, turn_dir, started)
-            chunk = backend.read(POLL_S)
+            chunk = backend.read(self._read_timeout(events))
             events = load_events(turn_dir)
             if chunk:
                 screen.feed(chunk)
@@ -224,7 +237,8 @@ class InteractiveTransport:
             )
             if completion is None and backend.poll() is not None:
                 break
-        self._leave(backend, completion, deadline)
+        decided = self.clock.now()
+        exit_wait_sec, terminate_sec = self._leave(backend, completion, deadline)
         if completion is None:
             return StreamedProcess(
                 list(cmd), backend.returncode or 1,
@@ -232,19 +246,49 @@ class InteractiveTransport:
                 "interactive_exited_without_result\n",
                 output_truncated=False,
             )
-        return self._render(completion, transcript, offset, session_id, started, denials)
+        tail = self._tail_sec(events, decided, exit_wait_sec, terminate_sec)
+        extra = {"execution_path": PATH_INTERACTIVE, TAIL_KEY: tail, **denials.as_block()}
+        return self._render(completion, transcript, offset, session_id, started, extra)
+
+    def _read_timeout(self, events: list[HookEvent]) -> float:
+        """One poll tick, shortened to land on the Stop grace expiry when that comes sooner."""
+        remaining = grace_remaining_s(events, now_ns=int(self.clock.now() * NS_PER_S))
+        if remaining is None:
+            return POLL_S
+        return min(POLL_S, max(remaining, MIN_GRACE_READ_S))
+
+    @staticmethod
+    def _tail_sec(
+        events: list[HookEvent], decided: float, exit_wait_sec: float, terminate_sec: float,
+    ) -> dict[str, float]:
+        """Where the time after the last Stop went, for the audit time breakdown."""
+        stamp = last_stop_ns(events)
+        wait = max(0.0, decided - stamp / NS_PER_S) if stamp is not None else 0.0
+        return {
+            TAIL_COMPLETION_WAIT: round(wait, 3),
+            TAIL_EXIT_WAIT: round(exit_wait_sec, 3),
+            TAIL_TERMINATE: round(terminate_sec, 3),
+        }
 
     def _grace(self, deadline: float) -> float:
         return min(TERMINATE_GRACE, max(deadline - self.clock.now(), MIN_TERMINATE_GRACE_S))
 
-    def _leave(self, backend: PtyBackend, completion: Completion | None, deadline: float) -> None:
-        """The answer is decided; every wait here stays inside the request deadline."""
+    def _leave(
+        self, backend: PtyBackend, completion: Completion | None, deadline: float,
+    ) -> tuple[float, float]:
+        """The answer is decided; every wait here stays inside the request deadline.
+
+        Returns (seconds waiting for /exit, seconds in terminate).
+        """
+        begun = self.clock.now()
         if completion is not None and backend.poll() is None:
             backend.send_exit()
-            until = min(self.clock.now() + EXIT_WAIT_S, deadline)
+            until = min(begun + EXIT_WAIT_S, deadline)
             while backend.poll() is None and self.clock.now() < until:
                 backend.read(min(POLL_S, max(until - self.clock.now(), 0.0)))
+        exited = self.clock.now()
         backend.terminate(grace=self._grace(deadline))
+        return exited - begun, self.clock.now() - exited
 
     @staticmethod
     def is_permission_prompt(tail: str) -> bool:
@@ -268,11 +312,10 @@ class InteractiveTransport:
 
     def _render(
         self, completion: Completion, transcript: Path, offset: int, session_id: str, started: float,
-        denials: PermissionDenials,
+        extra: dict[str, object],
     ) -> StreamedProcess:
         path = Path(completion.transcript_path) if completion.transcript_path else transcript
         delta = compute_delta(path, offset)
-        extra = {"execution_path": PATH_INTERACTIVE, **denials.as_block()}
         stdout = render_result(
             completion, delta, session_id=session_id,
             duration_ms=int((self.clock.now() - started) * 1000), interactive_extra=extra,

@@ -261,6 +261,30 @@ def decide_completion(
     return None
 
 
+def last_stop_ns(events: Iterable[HookEvent]) -> int | None:
+    """Stamp of the turn's last Stop, or None before any Stop."""
+    turn, _ = _turn_events(events)
+    stops = [e.stamp_ns for e in turn if e.name == "Stop"]
+    return stops[-1] if stops else None
+
+
+def grace_remaining_s(
+    events: Iterable[HookEvent], *, now_ns: int, block_grace_s: float = DEFAULT_BLOCK_GRACE_S,
+) -> float | None:
+    """Seconds until decide_completion can end a no-teammate turn on its own grace.
+
+    None when no timer is running: no Stop yet, the Stop is a continuation
+    (it completes at once), or teammates are involved (their own settle rules
+    apply). The driver uses it to wake at the expiry instead of at the next
+    fixed poll tick.
+    """
+    turn, _ = _turn_events(events)
+    stops = [e for e in turn if e.name == "Stop"]
+    if not stops or teammate_count(turn) != 0 or stops[-1].payload.get("stop_hook_active"):
+        return None
+    return max(0.0, block_grace_s - (now_ns - stops[-1].stamp_ns) / NS_PER_S)
+
+
 def _stop_reason(
     turn: list[HookEvent], last: HookEvent, now_ns: int,
     block_grace_s: float, team_settle_s: float, quiet_s: float,
