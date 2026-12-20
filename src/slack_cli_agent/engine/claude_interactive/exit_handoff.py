@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -40,6 +41,25 @@ GATE_BUDGET_S = EXIT_WAIT_S + TERMINATE_GRACE
 FORCE_GRACE_S = 0.5
 
 ExitRunner = Callable[[Callable[[], None]], None]
+CostBackfillSink = Callable[..., None]
+
+
+@dataclass
+class CostBackfill:
+    """Where a cost table found after the reply went out is recorded; unset means it is dropped."""
+
+    sink: CostBackfillSink | None = None
+
+    def record(self, **fields: Any) -> None:
+        if self.sink is None:
+            return
+        try:
+            self.sink(**fields)
+        except (OSError, sqlite3.Error):
+            log.warning("비용 후속 기록 실패(session=%s)", fields.get("session_id"), exc_info=True)
+
+
+COST_BACKFILL = CostBackfill()
 
 
 def run_in_daemon_thread(job: Callable[[], None]) -> None:
@@ -174,10 +194,14 @@ class ExitScheduler:
     pending_exits: PendingExits
     runner: ExitRunner
 
-    def start(self, backend: PtyBackend, session_id: str, on_released: Callable[[], None]) -> bool:
+    def start(
+        self, backend: PtyBackend, session_id: str, on_released: Callable[[], None],
+        after_exit: Callable[[], None] | None = None,
+    ) -> bool:
         """Finishes a process whose /exit has been sent: waits for it, terminates leftovers, releases the session.
 
         The backend stays in LIVE_BACKENDS until it is gone, so worker shutdown still reaps it.
+        `after_exit` runs once the exit wait is over, before the leftovers are terminated.
         Returns False when the runner could not start, in which case the exit ran here instead.
         """
         clock = self.clock
@@ -190,6 +214,8 @@ class ExitScheduler:
                 while backend.poll() is None and clock.now() < until:
                     backend.read(min(POLL_S, max(until - clock.now(), 0.0)))
                 exited = clock.now()
+                if after_exit is not None:
+                    after_exit()
                 backend.terminate(grace=TERMINATE_GRACE)
                 log.info(
                     "백그라운드 종료 끝(session=%s, exit_wait=%.2fs, terminate=%.2fs)",

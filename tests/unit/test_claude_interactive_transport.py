@@ -18,7 +18,7 @@ from slack_cli_agent.engine.claude_interactive.argv import (
     to_interactive_argv,
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
-from slack_cli_agent.engine.claude_interactive.exit_handoff import PendingExits
+from slack_cli_agent.engine.claude_interactive.exit_handoff import CostBackfill, PendingExits
 from slack_cli_agent.engine.claude_interactive.pty_driver import (
     LIVE_BACKENDS,
     FakeClock,
@@ -94,6 +94,7 @@ class Harness:
         #: When True the background exit runs right where it is scheduled; otherwise the test runs it.
         self.inline_exit = True
         self.refuse_threads = False
+        self.backfills: list[dict[str, Any]] = []
 
     def run_exit(self, job: Callable[[], None]) -> None:
         if self.refuse_threads:
@@ -121,6 +122,7 @@ class Harness:
         return InteractiveTransport(
             SHIM, clock=self.clock, backend_factory=self.factory, fallback_runner=self.fallback,
             startup_timeout=30.0, pending_exits=self.pending_exits, exit_runner=self.run_exit,
+            cost_backfill=CostBackfill(sink=lambda **fields: self.backfills.append(fields)),
         )
 
     def run(self, timeout: float = 100.0) -> StreamedProcess:
@@ -624,6 +626,59 @@ def test_result_carries_cost_when_the_row_lands_after_exit_is_sent(harness: Harn
     env = {"HOME": str(harness.tmp), "CLAUDE_CODE_TMPDIR": str(harness.tmp)}
     done = transport.run(make_cmd(), str(harness.tmp / "cwd"), 100.0, env)
     assert json.loads(done.stdout)["total_cost_usd"] == 0.5
+
+
+def test_cost_row_after_render_is_backfilled_when_the_exit_ends(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    done = harness.run()
+    block = json.loads(done.stdout)["interactive"]
+    assert block["cost_row"] == "pending"
+    assert "total_cost_usd" not in json.loads(done.stdout)
+    # The reply did not wait past the bound.
+    assert harness.clock.now() < 4.0 + transport_mod.COST_ROW_WAIT_S + 0.5
+    assert harness.backfills == []
+
+    _write_cost_row(harness)
+    harness.exit_jobs[0]()
+    (record,) = harness.backfills
+    assert record["found"] is True
+    assert record["session_id"] == SID
+    assert record["prompt_id"] == "p1"
+    assert record["model_usage"]["m"]["cost_usd"] == 0.5
+    assert record["model_usage_session"] == SID
+    assert record["latency_sec"] >= transport_mod.COST_ROW_WAIT_S
+
+
+def test_cost_row_that_never_lands_is_recorded_as_not_found(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    harness.run()
+    harness.exit_jobs[0]()
+    (record,) = harness.backfills
+    assert record["found"] is False
+    assert "model_usage" not in record
+
+
+def test_cost_row_found_at_render_needs_no_backfill(harness: Harness) -> None:
+    class WritesCostOnExit(ScriptedBackend):
+        def send_exit(self) -> None:
+            super().send_exit()
+            _write_cost_row(harness)
+
+    def factory(argv: list[str], env: Any, cwd: str) -> ScriptedBackend:
+        base = harness.factory(argv, env, cwd)
+        backend = WritesCostOnExit(harness.clock, base._on_read)
+        harness.backends[-1] = backend
+        return backend
+
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    transport = harness.transport()
+    transport.backend_factory = factory
+    env = {"HOME": str(harness.tmp), "CLAUDE_CODE_TMPDIR": str(harness.tmp)}
+    done = transport.run(make_cmd(), str(harness.tmp / "cwd"), 100.0, env)
+    assert json.loads(done.stdout)["interactive"]["cost_row"] == "render"
+    assert harness.backfills == []
 
 
 def test_thread_start_failure_exits_synchronously(harness: Harness) -> None:

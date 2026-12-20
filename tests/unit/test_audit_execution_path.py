@@ -91,3 +91,11 @@ class TestAuditRow:
     def test_rows_without_the_flag_are_unchanged(self, channel: str, user: str) -> None:
         row = _row(channel=channel, user=user)
         assert not _NEW_KEYS & row.keys()
+
+
+def test_cost_row_state_prompt_and_wait_reach_the_audit_fields() -> None:
+    raw = {"interactive": {"cost_row": "pending", "cost_wait_sec": 1.02, "prompt_id": "p1"}}
+    fields = execution_path_fields(True, raw)
+    assert fields["interactive_cost_row"] == "pending"
+    assert fields["interactive_cost_wait_sec"] == 1.02
+    assert fields["interactive_prompt_id"] == "p1"

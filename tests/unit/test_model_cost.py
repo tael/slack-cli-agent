@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from slack_cli_agent.observability.model_cost import rollup, row_spends
+from slack_cli_agent.observability.model_cost import merge_backfills, rollup, row_spends
 
 
 def row(at: float, session: str, table: dict[str, tuple[int, float | None]], *,
@@ -99,3 +99,34 @@ def test_groups_by_the_session_key_in_the_table_when_present() -> None:
     a["model_usage_session"] = b["model_usage_session"] = "eng"
     spends = row_spends([a, b])
     assert spends[1].by_model["m"]["output_tokens"] == 50
+
+
+def _request(cost_row: str, **extra: Any) -> dict[str, Any]:
+    table = {"m": {"input_tokens": 1, "output_tokens": 1, "cache_creation_tokens": 0, "cache_read_tokens": 0}}
+    return {
+        "at": 1.0, "kind": "request", "channel": "C", "session_id": "s", "interactive_prompt_id": "p",
+        "interactive_cost_row": cost_row, "model_usage": table, **extra,
+    }
+
+
+def _backfill(**extra: Any) -> dict[str, Any]:
+    table = {"m": {"input_tokens": 5, "output_tokens": 5, "cache_creation_tokens": 0, "cache_read_tokens": 0,
+                   "cost_usd": 0.25}}
+    return {"session_id": "s", "prompt_id": "p", "found": True, "model_usage": table, **extra}
+
+
+def test_backfill_gives_a_pending_request_row_its_cost() -> None:
+    (merged,) = merge_backfills([_request("pending")], [_backfill()])
+    (spend,) = row_spends([merged])
+    assert spend.cost_usd == 0.25
+
+
+def test_backfill_leaves_rows_that_had_their_cost_or_name_another_turn() -> None:
+    rendered = _request("render")
+    other = _request("pending", interactive_prompt_id="q")
+    assert merge_backfills([rendered, other], [_backfill()]) == [rendered, other]
+
+
+def test_backfill_that_found_nothing_changes_nothing() -> None:
+    pending = _request("pending")
+    assert merge_backfills([pending], [{"session_id": "s", "prompt_id": "p", "found": False}]) == [pending]

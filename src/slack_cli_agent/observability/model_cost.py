@@ -14,6 +14,7 @@ reading.
 from __future__ import annotations
 
 import collections
+import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -26,7 +27,8 @@ from ..engine.base import (
     EngineResponse,
     engine_usage_audit_fields,
 )
-from .audit import ENGINE_SPEND_KIND, REQUEST_KIND
+from ..storage.database import Database
+from .audit import COST_BACKFILL_KIND, ENGINE_SPEND_KIND, REQUEST_KIND
 
 #: How far before the window the collector reads rows so a session that began
 #: earlier still has its previous row to subtract. A session resumed after
@@ -142,6 +144,51 @@ def _run_output(record: Mapping[str, Any]) -> int:
         return 0
     value = usage.get("output_tokens")
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def load_backfills(db: Database, since: float) -> list[dict[str, Any]]:
+    """Payloads of the cost-backfill rows since `since` that found a table."""
+    rows = db.connect().execute(
+        "SELECT payload FROM audit WHERE at >= ? AND kind = ? AND payload LIKE ? ORDER BY id",
+        (since, COST_BACKFILL_KIND, f'%"{MODEL_USAGE_KEY}"%'),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload"])
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(payload, dict):
+            out.append(payload)
+    return out
+
+
+def merge_backfills(
+    records: Iterable[Mapping[str, Any]], backfills: Iterable[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Request rows whose cost row was missing at render, with the table the background exit found.
+
+    A backfill names its request row by session and prompt id. Rows without a
+    matching backfill, and backfills that found nothing, leave the record as it is.
+    """
+    tables = {
+        (str(b.get("session_id") or ""), str(b.get("prompt_id") or "")): b[MODEL_USAGE_KEY]
+        for b in backfills if isinstance(b.get(MODEL_USAGE_KEY), Mapping) and b.get(MODEL_USAGE_KEY)
+    }
+    merged: list[dict[str, Any]] = []
+    for record in records:
+        item = dict(record)
+        key = (str(item.get("session_id") or ""), str(item.get("interactive_prompt_id") or ""))
+        if item.get("interactive_cost_row") == "pending" and key in tables:
+            item[MODEL_USAGE_KEY] = tables[key]
+            item[MODEL_USAGE_SESSION_KEY] = key[0]
+        merged.append(item)
+    return merged
+
+
+def backfilled(db: Database, records: Iterable[Mapping[str, Any]], cutoff: float) -> list[dict[str, Any]]:
+    """The records with the backfilled cost tables merged in; rows from the lookback before `cutoff` are read."""
+    return merge_backfills(records, load_backfills(db, cutoff - LOOKBACK_SEC))
 
 
 def row_spends(records: Iterable[Mapping[str, Any]]) -> list[RowSpend]:

@@ -94,6 +94,20 @@ def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> 
         fields["interactive_completion_reason"] = reason
     if block.get("incomplete") is True:
         fields["interactive_incomplete"] = True
+    fields.update(_cost_row_fields(block))
+    return fields
+
+
+def _cost_row_fields(block: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether the cost row was in the transcript at render, the wait for it, and the key a backfill row names."""
+    fields: dict[str, Any] = {}
+    for source, name in (("cost_row", "interactive_cost_row"), ("prompt_id", "interactive_prompt_id")):
+        value = block.get(source)
+        if isinstance(value, str) and value:
+            fields[name] = value
+    waited = block.get("cost_wait_sec")
+    if isinstance(waited, (int, float)) and not isinstance(waited, bool):
+        fields["interactive_cost_wait_sec"] = float(waited)
     return fields
 
 

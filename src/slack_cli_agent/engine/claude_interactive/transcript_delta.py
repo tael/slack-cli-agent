@@ -30,6 +30,30 @@ MODEL_USAGE_KEYS: Mapping[str, str] = {
 }
 
 
+#: Audit usage field for each modelUsage row key of a cost-state row.
+AUDIT_TABLE_KEYS: Mapping[str, str] = {
+    "input_tokens": "inputTokens",
+    "output_tokens": "outputTokens",
+    "cache_creation_tokens": "cacheCreationInputTokens",
+    "cache_read_tokens": "cacheReadInputTokens",
+}
+
+
+def audit_table(model_usage: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """A cost-state modelUsage table in the audit row's per-model shape; cost_usd only where the row has one."""
+    table: dict[str, dict[str, Any]] = {}
+    for model, row in model_usage.items():
+        entry: dict[str, Any] = {}
+        for field_name, native in AUDIT_TABLE_KEYS.items():
+            value = row.get(native)
+            entry[field_name] = value if isinstance(value, int) and not isinstance(value, bool) else 0
+        cost = row.get("costUSD")
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            entry["cost_usd"] = float(cost)
+        table[str(model)] = entry
+    return table
+
+
 @dataclass(frozen=True)
 class TranscriptDelta:
     usage: dict[str, int]

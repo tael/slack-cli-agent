@@ -328,7 +328,7 @@ class MetricsCollector:
             payload["kind"] = normalize_kind(row["kind"])
             payload.setdefault("channel", row["channel"])
             records.append(payload)
-        return model_cost.rollup(model_cost.row_spends(records), cutoff, _kst_day)
+        return model_cost.rollup(model_cost.row_spends(model_cost.backfilled(db, records, cutoff)), cutoff, _kst_day)
 
     def _watch_verdicts(self, db: Database, cutoff: float) -> dict[str, int]:
         """Counts how published replies landed on the watch question in the
