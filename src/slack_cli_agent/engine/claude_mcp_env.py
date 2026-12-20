@@ -54,7 +54,7 @@ def claude_mcp_servers(
     return servers
 
 
-def _secret_var(server: str, section: str, key: str) -> str:
+def secret_var(server: str, section: str, key: str) -> str:
     digest = hashlib.sha1(f"{server}\0{section}\0{key}".encode()).hexdigest()[:12].upper()
     return f"{SECRET_ENV_PREFIX}{digest}"
 
@@ -79,7 +79,7 @@ def split_mcp_secrets(
             masked = dict(entry[section])
             for key in declared:
                 if key in masked:
-                    var = _secret_var(name, section, key)
+                    var = secret_var(name, section, key)
                     env[var] = masked[key]
                     masked[key] = "${" + var + "}"
             entry[section] = masked

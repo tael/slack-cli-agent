@@ -678,7 +678,7 @@ class TestPreflightSuite:
             "channel_settings_readable",
             "owner_settings_inert",
             "profile_permissions",
-            "appledouble_leftovers", "engine_identity", "oauth_token_file",
+            "appledouble_leftovers", "engine_identity", "oauth_token_file", "mcp_engine_credentials",
             "tool_allowlist_enforcement",
             "usage_check_command",
             "profile_unknown_keys",
@@ -779,8 +779,8 @@ class TestPreflightSuite:
             "[통과] owner_settings_inert : 좋음\n"
             "[통과] profile_permissions : 좋음\n"
             "[통과] appledouble_leftovers : 좋음\n[통과] engine_identity : 좋음\n[통과] oauth_token_file : 좋음\n"
-            "[통과] tool_allowlist_enforcement : 좋음\n"
-            "[통과] usage_check_command : 좋음\n"
+            "[통과] mcp_engine_credentials : 좋음\n"
+            "[통과] tool_allowlist_enforcement : 좋음\n[통과] usage_check_command : 좋음\n"
             "[통과] profile_unknown_keys : 좋음\n"
             "[통과] channel_unknown_keys : 좋음\n"
             "[통과] channel_user_tools : 좋음\n"

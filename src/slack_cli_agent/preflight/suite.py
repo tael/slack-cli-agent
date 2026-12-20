@@ -47,7 +47,7 @@ from .integration_checks import (
     SkillSymlinkCheck,
     SlackApiRegistrationCheck,
 )
-from .isolation_checks import EngineIdentityCheck, OauthTokenFileCheck
+from .isolation_checks import EngineIdentityCheck, McpEngineCredentialsCheck, OauthTokenFileCheck
 from .leftover_checks import AppleDoubleLeftoverCheck
 from .runner import PreflightReport, PreflightRunner
 from .skill_ids import SkillIdCheck
@@ -102,6 +102,7 @@ class PreflightSuite:
             # A root bot without engine_run_as only warns; a run-as the host cannot honor stops boot.
             EngineIdentityCheck(),
             OauthTokenFileCheck(),
+            McpEngineCredentialsCheck(),
             # fatal=False: using an engine the allowlist does not cover can be the operator's choice.
             ToolAllowlistEnforcementCheck(),
             UsageCheckCommandCheck(),

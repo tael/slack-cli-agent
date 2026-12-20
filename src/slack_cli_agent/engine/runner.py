@@ -337,9 +337,10 @@ class EngineRunner(WarmUpMixin):
             try:
                 engine.prepare(attempt)
                 cmd = engine.build_command(attempt)
+                env = self._engine_env(policy, source, engine, attempt)
             except ConfigError as e:
                 return self._config_error_response(engine, attempt, e)
-            extra: dict[str, Any] = {"env": self._engine_env(policy, source, engine, attempt)}
+            extra: dict[str, Any] = {"env": env}
             sink = self._progress_sink(engine, attempt)
             if sink is not None:
                 extra["on_stdout_line"] = sink

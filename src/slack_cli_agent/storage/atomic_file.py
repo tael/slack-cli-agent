@@ -11,21 +11,26 @@ from pathlib import Path
 
 
 def write_text_atomic(
-    path: Path, text: str, *, encoding: str = "utf-8", mode: int = 0o600, parents: bool = True,
+    path: Path, text: str, *, mode: int = 0o600, parents: bool = True,
+    owner: tuple[int, int] | None = None,
 ) -> None:
     """Writes beside the target and renames over it, so a reader sees the old
     file or the new one and never a partial write.
 
     The staging file is created with `mode` and the umask applies, so 0o666
     gives what Path.write_text gives. With `parents=False` a missing directory
-    raises instead of being created."""
+    raises instead of being created. With `owner` (uid, gid) the staging file is
+    handed to that owner before it is moved into place, so the target never
+    appears under the writer's own identity."""
     if parents:
         path.parent.mkdir(parents=True, exist_ok=True)
     # A fixed staging name lets two writers interleave into one temp file.
     staging = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
     fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     try:
-        with os.fdopen(fd, "w", encoding=encoding) as handle:
+        if owner is not None:
+            os.fchown(fd, *owner)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
         os.replace(staging, path)
     except BaseException:
