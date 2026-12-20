@@ -49,6 +49,7 @@ from ..guard.watch import (
     watch_next_check_at,
 )
 from ..observability.audit import IncidentKind
+from ..observability.e2e_timing import e2e_audit, pickup_wait_sec
 from ..observability.request_timing import RequestTiming, with_engine_tail
 from ..observability.stage_marks import StageMarks
 from ..prompt.retrieval import IndexCache, render_excerpts, retrieve
@@ -238,6 +239,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._intake_ack_after_sec = ack.intake_ack_after_sec
         self._main_ack = ack.main_ack
         self._plan_prestart, self._lite_open, self._lite_env = plan.plan_prestart, plan.lite_open, plan.lite_change_env
+        self._route_activation = plan.route
         self._ack_claims = ack.ack_claims
         self._intake_ack_poll_sec = 1.0
         # Reuses asker_is_bot as the is-bot oracle: resolving a RECIPIENT tag
@@ -528,7 +530,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                     ctx.channel, config, tier,
                     advisor_active=self._advisor_active(ctx, principal, config, delegation),
                 ),
-                **self._plan_gate_env(tier, config, tools), **self._delegation_env(tools),
+                **self._plan_gate_env(tier, config, tools, (ctx, decision.resume)), **self._delegation_env(tools),
                 **self._verify_cap_env(tier), **self._steering_env(tier),
                 **(self._figurative_env(config) if self._figurative_env is not None else {}),
                 # The marker's second line, so the worker can tell the turn
@@ -1348,7 +1350,10 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         if turn.timing is not None:
             extra["time_breakdown"] = turn.timing.as_audit_dict()
             extra.update(turn.timing.tool_audit_fields())
+            turn.stages.mark("pre_record")
             extra["stage_sec"] = turn.stages.as_audit_dict()
+            extra["e2e_sec"] = e2e_audit(
+                ctx, turn.stages, start=turn.start, elapsed=turn.elapsed, record_at=self._now())
             if self._stage_spans is not None and posted:
                 self._stage_spans.publish(ctx.channel, ctx.ts, turn.start, extra["stage_sec"])
         if turn.context_reset and turn.context_reset_reason:
@@ -1410,22 +1415,21 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         )
 
     def _route_shadow_fields(self, ctx: RequestContext, resumed: bool) -> dict[str, Any]:
-        """Rule router result fields for the request row. Record-only (shadow); also feeds the progress ETA.
-        Router exceptions are swallowed and left only in `route_error`."""
+        """Router fields for the request row, the progress ETA and an activated branch; errors go to `route_error`."""
         try:
             decision = route(
                 ctx.text, ctx.channel, ThreadContext(has_prior_bot_reply=resumed),
                 call_names=self._call_names, other_bot_names=self._other_bot_names,
             )
-        except Exception as exc:  # shadow recording must not block the request
+        except Exception as exc:  # a router failure must not block the request
             log.warning("라우터 실행 실패", exc_info=True)
             return {"route_error": f"{type(exc).__name__}: {exc}"[:200]}
-        return {
-            "route_workflow_id": decision.workflow_id,
-            "router_version": decision.router_version,
-            "route_reason": decision.reason,
-            "route_matched": decision.matched, **decision.shadow_fields(),
+        fields = {
+            "route_workflow_id": decision.workflow_id, "router_version": decision.router_version,
+            "route_reason": decision.reason, "route_matched": decision.matched, **decision.shadow_fields(),
         }
+        branch = self._route_activation.path_for(fields, ctx.text)  # asked for; the planner may still decline
+        return {**fields, "route_branch": branch} if branch else fields
 
     def _time_breakdown(self, turn: _Turn) -> RequestTiming | None:
         if self._request_timing is None:
@@ -1439,7 +1443,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                 engine_start=turn.engine_start,
                 engine_end=turn.engine_end,
                 end=turn.start + turn.elapsed,
-                queue_wait_sec=self._pickup_wait_sec(turn.ctx, turn.start), mono_elapsed=turn.mono_elapsed,
+                queue_wait_sec=pickup_wait_sec(turn.ctx, turn.start), mono_elapsed=turn.mono_elapsed,
             )
             return with_engine_tail(timing, engine_tail_sec(response.raw or {}))
         except Exception:  # the audit row must still be written
@@ -1458,16 +1462,6 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         except (TypeError, ValueError):
             return fallback
         return max(fallback, total)
-
-    @staticmethod
-    def _pickup_wait_sec(ctx: RequestContext, start: float) -> float | None:
-        """Message posted to handler start. Unlike the top-level
-        queue_wait_sec, which only a requeued request carries, every request
-        has this wait, and leaving it out reads as 0."""
-        try:
-            return max(0.0, start - float(ctx.ts))
-        except (TypeError, ValueError):
-            return None
 
     def _record_best_effort(self, ctx: RequestContext, failure: str) -> None:
         # No EngineResponse survived the exception that got us here, so

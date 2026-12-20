@@ -269,6 +269,19 @@ class Test_pipeline_record:
         assert "queue_wait_sec" in record and record["queue_wait_sec"] is None
         assert reader.asked and reader.asked[0][0] == "sess-1"
 
+    def test_request_record_carries_e2e_intervals(self, tmp_path: Path) -> None:
+        pipeline, deps = build_pipeline(
+            responses=[ok_response(session_id="sess-1")], tmp_path=tmp_path,
+            now=self._clock(1_700_000_000.0),
+            request_timing=RequestTimingCalculator(lambda engine: _FixedReader()),
+        )
+        pipeline.handle(make_ctx())
+        e2e = deps["audit"].records[-1]["e2e_sec"]
+        assert set(e2e) >= {"handler_sec", "post_engine_sec", "total_sec", "residual_sec"}
+        assert e2e["handler_sec"] == pytest.approx(deps["audit"].records[-1]["elapsed"])
+        assert e2e["post_engine_sec"] is not None
+        assert "pre_record" in deps["audit"].records[-1]["stage_sec"]
+
     def test_no_calculator_means_no_field_inserted(self, tmp_path: Path) -> None:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         pipeline.handle(make_ctx())
@@ -463,7 +476,7 @@ class Test_pipeline_stage_sec:
             "turn_basis", "session_resolve", "mcp_select",
             "request_build", "retrieval", "build_prompt", "compose", "launch_prep",
             "engine", "finish_review", "settle_session", "postprocess", "post_prep", "origin_check",
-            "post",
+            "post", "pre_record",
         ]
         assert stages["total_sec"] == pytest.approx(sum(stages[n] for n in names), abs=0.01)
 

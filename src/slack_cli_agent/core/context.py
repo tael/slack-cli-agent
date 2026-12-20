@@ -42,6 +42,11 @@ class RequestContext:
     requeued: bool = False
     queued_at: float | None = None
     first_reaction_at: float | None = None
+    #: Wall-clock stamps of the intake path, for the audit row's e2e_sec: the socket
+    #: handler took the event, the queue stored the job, the worker started on it.
+    received_at: float | None = None
+    enqueued_at: float | None = None
+    claimed_at: float | None = None
     is_direct_message: bool = False
     #: Taken from the event's bot_id, not a users_info lookup: a failed lookup would
     #: read as "a person".
@@ -71,6 +76,12 @@ class RequestContext:
 
     def with_first_reaction(self, at: float) -> RequestContext:
         return replace(self, first_reaction_at=at)
+
+    def with_received(self, at: float) -> RequestContext:
+        return replace(self, received_at=at)
+
+    def with_claim(self, enqueued_at: float, claimed_at: float) -> RequestContext:
+        return replace(self, enqueued_at=enqueued_at, claimed_at=claimed_at)
 
     def to_json(self) -> str:
         return dump_json(asdict(self))

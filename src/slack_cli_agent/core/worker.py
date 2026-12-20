@@ -263,7 +263,7 @@ class Worker:
             self._skip_groups.setdefault(job.context.key, []).extend(buried)
 
     def _process(self, job: Job) -> None:
-        context = job.context
+        context = job.context.with_claim(job.created_at, self._now())
         with self._lock:
             self._running[job.id] = job
             self._started_at[job.id] = time.time()

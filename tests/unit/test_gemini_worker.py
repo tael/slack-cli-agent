@@ -165,7 +165,7 @@ class TestRouteShadow:
         assert workflow_router.route("날씨 리서치해 줘").workflow_id == workflow_router.WEB_LOOKUP
 
     def test_version_is_bumped(self) -> None:
-        assert ROUTER_VERSION == "rule-v5"
+        assert ROUTER_VERSION == "rule-v6"
 
 
 class TestRegistrationAndFlag:

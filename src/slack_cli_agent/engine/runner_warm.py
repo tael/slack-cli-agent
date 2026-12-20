@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -33,6 +34,10 @@ class WarmUpMixin:
 
         def _turn_source(self, request: EngineRequest, timeout: float) -> tuple[dict[str, str], Path | None]: ...
 
+        def _engine_env(
+            self, policy: EngineEnvironmentPolicy, source: Mapping[str, str], engine: Engine, request: EngineRequest,
+        ) -> dict[str, str]: ...
+
     def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:
         """Starts the engine ahead of its prompt when the call allows it; records and raises nothing.
 
@@ -54,7 +59,7 @@ class WarmUpMixin:
                 self._drop_knowledge_file(knowledge_file)
                 WARM_TURNS.note_miss(request.request_id, MISS_NO_WARM_FORM)
                 return
-            env = {**policy.build(source), **engine.process_env(request)}
+            env = self._engine_env(policy, source, engine, request)
             process = StreamJsonRun(
                 argv, str(request.workdir), timeout, env, engine.result_is_final, stdin_input=True,
             )
