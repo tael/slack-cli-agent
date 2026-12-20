@@ -95,6 +95,7 @@ def engine(tmp_path: Path) -> ClaudeEngine:
     return _engine(tmp_path, {"sdk": True})
 
 
+@pytest.mark.slow
 def test_a_turn_through_the_sdk_parses_like_a_plain_stream(
     engine: ClaudeEngine, tmp_path: Path, caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -172,6 +173,7 @@ def test_the_spawned_process_gets_that_env_and_no_inherited_one(
     assert seen["argv"] == cmd
 
 
+@pytest.mark.slow
 def test_a_turn_past_its_deadline_raises_timeout_expired(engine: ClaudeEngine, tmp_path: Path) -> None:
     with pytest.raises(Exception, match="timed out") as raised:
         _run(engine, SCRIPT_HANGS, tmp_path, timeout=1.0)

@@ -21,6 +21,9 @@ from collections.abc import Mapping
 
 BUDGET_SEC = 1.0
 FACTOR_ENV = "SCA_TEST_TIME_FACTOR"
+#: Read at import, which is before the autouse fixture in conftest.py clears every SCA_ variable
+#: for the test; the call phase is judged while that fixture is still active.
+ENV_FACTOR = os.environ.get(FACTOR_ENV, "1")
 EXEMPT_MARKERS = frozenset({"slow", "integration", "real_cli"})
 
 
@@ -38,7 +41,7 @@ def current_multiplier() -> float:
         load = os.getloadavg()[0]
     except OSError:
         load = 0.0
-    return multiplier(os.environ, load, os.cpu_count() or 1)
+    return multiplier({FACTOR_ENV: ENV_FACTOR}, load, os.cpu_count() or 1)
 
 
 def over_budget(call_sec: float, marker_names: set[str], factor: float) -> str | None:

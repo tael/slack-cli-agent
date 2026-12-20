@@ -38,28 +38,16 @@ def test_unmarked_within_budget():
 """
 
 
-@pytest.mark.slow
-def test_the_conftest_hook_fails_an_unmarked_slow_test_and_spares_a_marked_one(tmp_path: Path) -> None:
-    """Runs a real pytest on a scratch module under the repo conftest, with the budget shrunk in that process."""
+def _run_probe(tmp_path: Path, factor: str | None) -> str:
     repo = Path(__file__).resolve().parents[2]
     scratch = repo / "tests" / "integration" / f"_gate_probe_{tmp_path.name}.py"
     scratch.write_text(GATED_MODULE, encoding="utf-8")
     try:
         env = {key: value for key, value in os.environ.items() if not key.startswith("SCA_")}
+        if factor is not None:
+            env["SCA_TEST_TIME_FACTOR"] = factor
         done = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                str(scratch),
-                "-n",
-                "0",
-                "-q",
-                "-p",
-                "no:cacheprovider",
-                "-p",
-                "no:randomly",
-            ],
+            [sys.executable, "-m", "pytest", str(scratch), "-n", "0", "-q", "-p", "no:cacheprovider"],
             cwd=repo,
             env=env,
             capture_output=True,
@@ -69,5 +57,18 @@ def test_the_conftest_hook_fails_an_unmarked_slow_test_and_spares_a_marked_one(t
         )
     finally:
         scratch.unlink(missing_ok=True)
-    assert "1 failed, 2 passed" in done.stdout, done.stdout
-    assert "test_unmarked_over_budget" in done.stdout and "over the" in done.stdout
+    return done.stdout
+
+
+@pytest.mark.slow
+def test_the_conftest_hook_fails_an_unmarked_slow_test_and_spares_a_marked_one(tmp_path: Path) -> None:
+    """Runs a real pytest on a scratch module under the repo conftest, with the budget shrunk in that process."""
+    out = _run_probe(tmp_path, None)
+    assert "1 failed, 2 passed" in out, out
+    assert "test_unmarked_over_budget" in out and "over the" in out
+
+
+@pytest.mark.slow
+def test_the_env_factor_reaches_the_gate_despite_the_per_test_env_clearing(tmp_path: Path) -> None:
+    out = _run_probe(tmp_path, "1000")
+    assert "3 passed" in out, out
