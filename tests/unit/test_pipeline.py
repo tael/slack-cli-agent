@@ -3188,7 +3188,7 @@ class TestRouterShadowRecord:
         assert rec["route_workflow_id"] == "web-lookup"
         assert rec["route_matched"] is True
         assert rec["route_reason"].startswith("rule:web-lookup:")
-        assert rec["router_version"] == "rule-v5"
+        assert rec["router_version"] == "rule-v6"
         assert "route_error" not in rec
 
     def test_a_miss_is_also_left_on_the_row(self, tmp_path: Path) -> None:

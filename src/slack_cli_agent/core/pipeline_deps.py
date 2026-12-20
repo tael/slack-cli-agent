@@ -30,6 +30,7 @@ from ..prompt.composer import PromptComposer
 from ..prompt.retrieval import RetrievalConfig
 from ..reliability.watchjobs import WatchJobPort
 from ..reliability.watchresult import WatchResultReader
+from ..routing.route_activation import RouteActivation
 from ..session.awaiting import AwaitingPort
 from ..session.manager import SessionManager
 from ..slack.generated_images import GeneratedImagePoster
@@ -82,6 +83,8 @@ class PlanOptions:
     lite_open: bool = False
     # Env of the single-change lite path (guard/lite_change.env_for); empty keeps it closed.
     lite_change_env: Mapping[str, str] = field(default_factory=dict)
+    # Which router workflows branch onto an existing path (routing/route_activation); default none.
+    route: RouteActivation = field(default_factory=RouteActivation)
 
 
 @dataclass(frozen=True, kw_only=True)

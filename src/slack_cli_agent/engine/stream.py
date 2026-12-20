@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from typing import IO, Any
 
 from ..core.audit_execution_path import INTERACTIVE_RAW_KEY, interactive_block_of_output
+from .isolation import launch_form
 from .turn_cancel import register_kill
 
 log = logging.getLogger(__name__)
@@ -110,8 +111,9 @@ def run_streaming(
     Raises TimeoutExpired like subprocess.run() does, but on a timer of its
     own rather than on wait(timeout=).
     """
+    argv, child_env = launch_form(cmd, env)
     process = subprocess.Popen(
-        cmd,
+        argv,
         cwd=cwd,
         # Engine CLIs read stdin before the prompt argument; an inherited open
         # stdin never gives EOF and the call hangs until timeout.
@@ -119,7 +121,7 @@ def run_streaming(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        env=dict(env) if env is not None else None,
+        env=child_env,
         # Puts the engine and everything it spawns in their own group, so the
         # deadline below can reach the tool subprocesses too.
         start_new_session=True,

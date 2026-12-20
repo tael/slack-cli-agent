@@ -162,9 +162,11 @@ class IngressService:
             gateway.on(event_type, handler)
 
     def handle_app_mention(self, event: Mapping[str, Any]) -> None:
-        self._process(self._listener.from_app_mention(event), event, mentioned=True)
+        received_at = self._wall_clock()
+        self._process(self._received(self._listener.from_app_mention(event), received_at), event, mentioned=True)
 
     def handle_message(self, event: Mapping[str, Any]) -> None:
+        received_at = self._wall_clock()
         # Ahead of the listener: its human-message filter drops channel_join,
         # and the join event may carry this bot's bot_id.
         joined = self._access.self_join(event)
@@ -175,7 +177,7 @@ class IngressService:
                 lambda: self._access.call_owner(channel, inviter, "", "invite"),
             )
             return
-        self._process(self._listener.from_message(event), event)
+        self._process(self._received(self._listener.from_message(event), received_at), event)
 
     def handle_assistant_thread_started(self, event: Mapping[str, Any]) -> None:
         if self._assistant is None:
@@ -236,6 +238,10 @@ class IngressService:
             and not ctx.from_bot
             and bool((ctx.text or "").strip())
         )
+
+    @staticmethod
+    def _received(ctx: RequestContext | None, at: float) -> RequestContext | None:
+        return None if ctx is None else ctx.with_received(at)
 
     def _process(
         self, ctx: RequestContext | None, event: Mapping[str, Any], *, mentioned: bool = False

@@ -68,6 +68,8 @@ from .invokers import (
 from .invokers import (
     FallbackInvoker as FallbackInvoker,
 )
+from .isolation import oauth_token_env, run_as_env
+from .model_candidates import model_candidates
 from .runner_warm import WarmUpMixin
 from .stream import StreamedProcess, run_streaming, timeout_raw
 from .switch_notice import recovery_dm_body, switch_dm_body
@@ -240,13 +242,24 @@ class EngineRunner(WarmUpMixin):
         request = dataclasses.replace(request, timeout_sec=timeout)
         request = with_default_turn_id(request)
         self._record_payload(engine, request)
-        source, knowledge_file = self._turn_source(request, timeout)
+        try:
+            source, knowledge_file = self._turn_source(request, timeout)
+        except ConfigError as e:
+            return self._config_error_response(engine, request, e)
         try:
             return self._run_attempts(engine, request, policy, source, timeout)
         finally:
             if knowledge_file is not None:
                 with contextlib.suppress(OSError):
                     knowledge_file.unlink()
+
+    def _engine_env(
+        self, policy: EngineEnvironmentPolicy, source: Mapping[str, str], engine: Engine, request: EngineRequest,
+    ) -> dict[str, str]:
+        """What the engine child gets, plus the run-as marker the spawn site consumes."""
+        return {
+            **policy.build(source), **engine.process_env(request), **run_as_env(self._settings.engine_run_as),
+        }
 
     def _resolve(
         self, engine: Engine, request: EngineRequest,
@@ -281,6 +294,7 @@ class EngineRunner(WarmUpMixin):
         source = {
             **{name: value for name, value in base_source.items() if name not in PROMPT_ENV_NAMES},
             **request.engine_env, **tcc_exempt_env(self._settings.tcc_exempt_paths),
+            **oauth_token_env(self._settings.claude_oauth_token_file, base_source),
             **turn_budget_env(timeout, now_wall=time.time(), now_monotonic=time.monotonic()),
             **prompt_manifest_env(request, self._manifest_dir),
         }
@@ -305,7 +319,7 @@ class EngineRunner(WarmUpMixin):
         # A transient outage of one model is retried on the engine's fallback
         # models in order. Without a fallback list candidates holds only the
         # requested model, so the loop runs once.
-        candidates = self._model_candidates(engine, request)
+        candidates = model_candidates(engine, request)
         loop_started = time.monotonic()
         last: EngineResponse | None = None
         for index, model in enumerate(candidates):
@@ -325,7 +339,7 @@ class EngineRunner(WarmUpMixin):
                 cmd = engine.build_command(attempt)
             except ConfigError as e:
                 return self._config_error_response(engine, attempt, e)
-            extra: dict[str, Any] = {"env": {**policy.build(source), **engine.process_env(attempt)}}
+            extra: dict[str, Any] = {"env": self._engine_env(policy, source, engine, attempt)}
             sink = self._progress_sink(engine, attempt)
             if sink is not None:
                 extra["on_stdout_line"] = sink
@@ -400,22 +414,6 @@ class EngineRunner(WarmUpMixin):
         # The loop stopped for lack of time, so the last failure stands.
         assert last is not None  # candidates always holds the requested model
         return last
-
-    @staticmethod
-    def _model_candidates(engine: Engine, request: EngineRequest) -> list[str]:
-        primary = request.model or ""
-        try:
-            spec = engine.spec
-        except ConfigError:
-            return [primary]
-        # getattr with a default: an engine implementation or double without
-        # model_fallbacks runs the requested model alone.
-        fallbacks = getattr(spec, "model_fallbacks", ())
-        candidates = [primary]
-        for model in fallbacks:
-            if model and model != primary and model not in candidates:
-                candidates.append(model)
-        return candidates
 
     @staticmethod
     def _timeout_response(
