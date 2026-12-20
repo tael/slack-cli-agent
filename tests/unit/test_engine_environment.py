@@ -558,6 +558,29 @@ class TestPruneBotTmp:
         assert new.exists()
         assert (tmp_path / ".last-prune").exists()
 
+    def test_pytest_trees_expire_after_a_day_other_files_after_a_week(self, tmp_path):
+        import time
+
+        from slack_cli_agent.engine.environment import prune_bot_tmp
+        now = time.time()
+        stale_run = tmp_path / "pytest-of-someone" / "pytest-1" / "case" / "f.txt"
+        stale_run.parent.mkdir(parents=True)
+        stale_run.write_text("x")
+        fresh_run = tmp_path / "pytest-of-someone" / "pytest-2" / "f.txt"
+        fresh_run.parent.mkdir(parents=True)
+        fresh_run.write_text("y")
+        other = tmp_path / "other" / "f.txt"
+        other.parent.mkdir()
+        other.write_text("z")
+        for p in (stale_run, stale_run.parent, stale_run.parent.parent):
+            self._age(p, 2, now)
+        self._age(other, 2, now)
+        self._age(other.parent, 2, now)
+        assert prune_bot_tmp(tmp_path, now=now) is True
+        assert not stale_run.parent.parent.exists()
+        assert fresh_run.exists()
+        assert other.exists()
+
     def test_runs_once_a_day(self, tmp_path):
         import time
 

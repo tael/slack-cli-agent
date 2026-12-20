@@ -99,6 +99,10 @@ _log = logging.getLogger(__name__)
 
 #: Files older than this under the bot's own tmp are pruned. mtime based.
 TMP_MAX_AGE_SEC = 7 * 24 * 3600
+#: pytest basetemp trees (created under TMPDIR by test runs inside a turn) hold
+#: many small files per run, so they expire sooner than other tmp content.
+PYTEST_TMP_DIR_PREFIX = "pytest-of-"
+PYTEST_TMP_MAX_AGE_SEC = 24 * 3600
 #: Prune runs at most once a day; this file's mtime is the last run.
 TMP_PRUNE_MARKER = ".last-prune"
 TMP_PRUNE_INTERVAL_SEC = 24 * 3600
@@ -135,6 +139,25 @@ def _prune_dir(path: Path, cutoff: float, *, is_root: bool) -> bool:
     return empty and dir_mtime < cutoff
 
 
+def _prune_pytest_dirs(tmp_dir: Path, cutoff: float) -> None:
+    """Applies the shorter pytest cutoff to the pytest-of-* trees directly
+    under tmp_dir; the regular pass then removes whatever is still too young."""
+    try:
+        entries = list(os.scandir(tmp_dir))
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.startswith(PYTEST_TMP_DIR_PREFIX):
+            continue
+        try:
+            if entry.is_dir(follow_symlinks=False) and _prune_dir(
+                Path(entry.path), cutoff, is_root=False
+            ):
+                Path(entry.path).rmdir()
+        except OSError:
+            continue
+
+
 def prune_bot_tmp(tmp_dir: Path, *, now: float | None = None) -> bool:
     """Once a day, removes 7-day-old files and empty directories under the
     bot's tmp. Returns True when a prune ran. Never raises: a failure here
@@ -150,6 +173,7 @@ def prune_bot_tmp(tmp_dir: Path, *, now: float | None = None) -> bool:
         # Marker first: a prune that fails halfway is not retried every turn.
         marker.touch()
         os.utime(marker, (now, now))
+        _prune_pytest_dirs(tmp_dir, now - PYTEST_TMP_MAX_AGE_SEC)
         _prune_dir(tmp_dir, now - TMP_MAX_AGE_SEC, is_root=True)
         return True
     except Exception:  # noqa: BLE001 - housekeeping must never block a turn
