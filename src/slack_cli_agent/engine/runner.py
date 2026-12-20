@@ -48,6 +48,7 @@ from .capability import (
     InstructionBoundary,
     ToolRestriction,
 )
+from .claude_interactive.exit_handoff import gate_on_session_exit, with_session_gate
 from .environment import EngineEnvironmentPolicy, tcc_exempt_env, turn_budget_env
 from .invokers import (
     DIRECT_AUTH_FAILURE_REPLY as DIRECT_AUTH_FAILURE_REPLY,
@@ -330,7 +331,7 @@ class EngineRunner(WarmUpMixin):
                 extra["on_stdout_line"] = sink
             started = time.monotonic()
             transport = engine.transport_for(attempt)
-            execute = self._run if transport is None else transport.run
+            execute, gate = gate_on_session_exit(self._run if transport is None else transport.run)
             warm, miss = claim_warm(index, attempt.request_id)
             if warm is not None:
                 execute, miss = warm_executor(warm, engine, cmd, attempt, extra, attempt_timeout, execute)
@@ -356,7 +357,7 @@ class EngineRunner(WarmUpMixin):
                 response = dataclasses.replace(
                     response, raw={**response.raw, OUTPUT_TRUNCATED_RAW_KEY: True},
                 )
-            response = with_warm_outcome(response, warm, miss)
+            response = with_session_gate(with_warm_outcome(response, warm, miss), gate)
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
             if (self._settings.main_ack or self._settings.fast_ack) and response.body:
                 # Every caller posts from here, and a resumed session keeps the rule its first turn got.
@@ -664,17 +665,10 @@ class EngineRunner(WarmUpMixin):
         cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
         on_stdout_line: Callable[[str], None] | None = None,
     ) -> StreamedProcess:
-        # Both with and without the callback. subprocess.run() was the other
-        # branch here, and its limit is the Popen.wait(timeout=) that did not
-        # always return -- a channel with progress turned off supplies no
-        # callback, so that branch was the one run with no enforced limit at
-        # all. run_streaming also kills the
-        # process group, which reaches the tool subprocesses.
-
-        # engine.parse() interprets returncode directly — turning it into an
-        # exception here would break the path that carries a failed exit code
-        # as a failure response. run_streaming raises on the deadline only,
-        # same as subprocess.run(check=False).
+        # Always run_streaming, with or without the callback: its own timer
+        # enforces the limit and it kills the process group, which reaches the
+        # tool subprocesses. engine.parse() interprets returncode directly, so a
+        # failed exit code stays a failure response; only the deadline raises.
         return run_streaming(cmd, cwd, timeout, env, on_stdout_line)
 
 

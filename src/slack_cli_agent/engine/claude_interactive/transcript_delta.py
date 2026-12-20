@@ -124,6 +124,11 @@ def compute_delta(
     )
 
 
+def has_cost_state(transcript: Path, offset: int) -> bool:
+    """Whether a cost-state row exists after offset."""
+    return _scan_rows(transcript, offset)[0] is not None
+
+
 def _scan_rows(path: Path, offset: int) -> tuple[Mapping[str, Any] | None, int | None]:
     """The newest cost-state row and the API error status after offset."""
     cost_state: Mapping[str, Any] | None = None

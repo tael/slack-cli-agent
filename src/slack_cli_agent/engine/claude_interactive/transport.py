@@ -44,7 +44,6 @@ from slack_cli_agent.engine.claude_interactive.completion import (
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
 from slack_cli_agent.engine.claude_interactive.exit_handoff import (
-    GATE_BUDGET_S,
     PENDING_EXITS,
     ExitRunner,
     ExitScheduler,
@@ -65,6 +64,7 @@ from slack_cli_agent.engine.claude_interactive.pty_driver import (
 from slack_cli_agent.engine.claude_interactive.result_json import incomplete_result, render_result
 from slack_cli_agent.engine.claude_interactive.transcript_delta import (
     compute_delta,
+    has_cost_state,
     transcript_size,
 )
 from slack_cli_agent.engine.claude_interactive.tui_dialogs import KEY_ESC, ScreenBuffer
@@ -85,6 +85,9 @@ PERMISSION_TAIL = 800
 PERMISSION_EXCERPT = 200
 STARTUP_TIMEOUT_S = 120.0
 POLL_S = 0.5
+#: Longest the result waits for the cost row after /exit, and the tick it checks on.
+COST_ROW_WAIT_S = 1.0
+COST_ROW_POLL_S = 0.02
 #: Read tick while a Stop waits for the hook's verdict, so an allow ends the turn within this.
 VERDICT_POLL_S = 0.1
 #: Seconds added to the finish hook's own timeout before the driver stops waiting for its verdict.
@@ -197,8 +200,6 @@ class InteractiveTransport:
         offset = transcript_size(transcript)
         started = self.clock.now()
         deadline = started + timeout
-        # A resumed session must not start while its previous process is still shutting down.
-        self.pending_exits.wait(session_id, self.clock, min(GATE_BUDGET_S, max(timeout, 0.0)))
         backend = self.backend_factory(argv, {**interactive_env(env), STOP_OUTCOME_ENV: str(turn_dir)}, cwd)
         # Registered so a worker exit mid-turn still kills the group.
         LIVE_BACKENDS.add(backend)
@@ -289,13 +290,22 @@ class InteractiveTransport:
         # The exit wait runs off the request path, so the turn reports none of it.
         tail = self._tail_sec(events, decided, 0.0, terminate_sec)
         extra = {"execution_path": PATH_INTERACTIVE, TAIL_KEY: tail, **denials.as_block()}
+        if hand_off:
+            # The exit starts before the render so the session writes its cost row meanwhile.
+            backend.send_exit()
+            self._await_cost_row(completion, transcript, offset, deadline)
         result = self._render(completion, transcript, offset, session_id, started, extra)
         if hand_off:
-            ownership.handed_off = True
-            ExitScheduler(self.clock, self.pending_exits, self.exit_runner).start(
-                backend, session_id, lambda: self._remove_turn_dir(turn_dir),
-            )
+            scheduler = ExitScheduler(self.clock, self.pending_exits, self.exit_runner)
+            ownership.handed_off = scheduler.start(backend, session_id, lambda: self._remove_turn_dir(turn_dir))
         return result
+
+    def _await_cost_row(self, completion: Completion, transcript: Path, offset: int, deadline: float) -> None:
+        """The session writes its cost row when it receives /exit, ahead of its SessionEnd hooks."""
+        path = Path(completion.transcript_path) if completion.transcript_path else transcript
+        until = min(self.clock.now() + COST_ROW_WAIT_S, deadline)
+        while not has_cost_state(path, offset) and self.clock.now() < until:
+            self.clock.sleep(COST_ROW_POLL_S)
 
     def _read_timeout(self, events: list[HookEvent], verdict_wait_s: float | None = None) -> float:
         """One poll tick, shortened to land on the Stop grace expiry when that comes sooner."""

@@ -21,6 +21,7 @@ from ..config.settings import RuntimeSettings
 from ..core.context import RequestContext, queue_absorbed_targets
 from ..core.lifecycle import InflightCounter, InflightRegistry
 from ..core.ports import HandleOutcome, RequestHandler
+from ..engine.claude_interactive.exit_handoff import drain_pending_exits
 from ..engine.claude_interactive.pty_driver import terminate_live_interactive
 from ..engine.stream_json import terminate_live_stream_json
 from ..engine.turn_cancel import TurnCancel, holding_cancel
@@ -697,6 +698,8 @@ class Worker:
         if close_wake is not None:
             close_wake()
         # Interactive claude groups (teammates, tool children) must not outlive the process.
+        # Background exits run their SessionEnd hooks (trace upload) first; the kill follows.
+        drain_pending_exits()
         terminate_live_interactive()
         terminate_live_stream_json()
         # Looked up before _running is cleared: it reads the running set.

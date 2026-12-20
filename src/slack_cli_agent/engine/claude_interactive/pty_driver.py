@@ -117,6 +117,8 @@ class PosixPtyBackend:
         self._pgid = process.pid
         self._eof = False
         self._closed = False
+        # A gate kill from another thread must not close the fd under a read or write.
+        self._io_lock = threading.RLock()
 
     @classmethod
     def spawn(cls, argv: Sequence[str], env: Mapping[str, str], cwd: str) -> PosixPtyBackend:
@@ -151,6 +153,10 @@ class PosixPtyBackend:
         return self._pgid
 
     def read(self, timeout: float) -> bytes:
+        with self._io_lock:
+            return self._read_locked(timeout)
+
+    def _read_locked(self, timeout: float) -> bytes:
         if self._eof or self._closed:
             return b""
         ready, _, _ = select.select([self._master], [], [], max(timeout, 0.0))
@@ -170,13 +176,14 @@ class PosixPtyBackend:
         return data
 
     def write(self, data: str) -> None:
-        if self._closed:
-            return
-        try:
-            os.write(self._master, data.encode("utf-8"))
-        except OSError as error:
-            if error.errno not in (errno.EIO, errno.EBADF):
-                raise
+        with self._io_lock:
+            if self._closed:
+                return
+            try:
+                os.write(self._master, data.encode("utf-8"))
+            except OSError as error:
+                if error.errno not in (errno.EIO, errno.EBADF):
+                    raise
 
     def send_exit(self) -> None:
         self.write(EXIT_COMMAND)
@@ -215,11 +222,12 @@ class PosixPtyBackend:
         LIVE_BACKENDS.discard(self)
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        with contextlib.suppress(OSError):
-            os.close(self._master)
+        with self._io_lock:
+            if self._closed:
+                return
+            self._closed = True
+            with contextlib.suppress(OSError):
+                os.close(self._master)
 
 
 @dataclass

@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ..core.audit_execution_path import TAIL_ITEMS
+from ..core.audit_execution_path import SESSION_GATE_KEY, TAIL_ITEMS
 from ..engine.transcript import SessionTranscriptReader, TimingEvent
 from ..guard.plan_agent import PLANNER_NAME
 
@@ -38,6 +38,7 @@ MCP_TOOL_PREFIX = "mcp__"
 PART_KEYS = (
     "pre_engine_sec",
     "startup_sec",
+    "session_gate_sec",
     "model_api_sec",
     "tool_sec",
     "subagent_sec",
@@ -71,6 +72,7 @@ class RequestTiming:
       transcription, and a failed first attempt before a session reset.
     - startup_sec: engine launch to its first model request. Process spawn,
       MCP server start, session load.
+    - session_gate_sec: the wait, inside startup, for the session's previous process to finish exiting.
     - model_api_sec: waiting on the model with no tool call open.
     - tool_sec / subagent_sec / plan_sec / mcp_sec: a tool call open. plan_sec is
       the planner subagent call, kept out of subagent_sec. Parallel calls are
@@ -91,6 +93,7 @@ class RequestTiming:
     queue_wait_sec: float | None = None
     pre_engine_sec: float = 0.0
     startup_sec: float = 0.0
+    session_gate_sec: float = 0.0
     model_api_sec: float = 0.0
     tool_sec: float = 0.0
     subagent_sec: float = 0.0
@@ -250,6 +253,8 @@ def with_engine_tail(timing: RequestTiming, engine_tail: Mapping[str, float]) ->
     Each item is capped by what other_sec still holds, so the items keep
     adding up to elapsed and a wrong report cannot make another item negative.
     """
+    gate = min(max(0.0, engine_tail.get(SESSION_GATE_KEY, 0.0)), timing.startup_sec)
+    timing = replace(timing, startup_sec=timing.startup_sec - gate, session_gate_sec=timing.session_gate_sec + gate)
     left = timing.other_sec
     moved: dict[str, Any] = {}
     for key in TAIL_ITEMS:

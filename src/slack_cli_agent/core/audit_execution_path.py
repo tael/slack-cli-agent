@@ -21,6 +21,8 @@ TAIL_KEY = "tail_sec"
 TAIL_COMPLETION_WAIT = "completion_wait_sec"
 TAIL_EXIT_WAIT = "exit_wait_sec"
 TAIL_TERMINATE = "terminate_sec"
+#: Top-level key of the engine response's raw: seconds the spawn waited for the session's previous process to exit.
+SESSION_GATE_KEY = "session_gate_sec"
 TAIL_ITEMS = (TAIL_COMPLETION_WAIT, TAIL_EXIT_WAIT, TAIL_TERMINATE)
 #: Key names the interactive block may use for the denied-prompt count.
 _DENIAL_KEYS = ("permission_prompts_denied", "permission_denials", "permission_denied_count")
@@ -56,12 +58,14 @@ def engine_tail_sec(raw: Mapping[str, Any]) -> dict[str, float]:
     """The interactive transport's after-last-Stop seconds by item; empty when it reported none."""
     block = _interactive_block(raw)
     tail = block.get(TAIL_KEY) if block is not None else None
-    if not isinstance(tail, Mapping):
-        return {}
-    return {
-        key: float(value) for key in TAIL_ITEMS
-        if isinstance(value := tail.get(key), (int, float)) and not isinstance(value, bool) and value > 0
-    }
+    items: dict[str, float] = {}
+    for source, keys in ((tail, TAIL_ITEMS), (raw, (SESSION_GATE_KEY,))):
+        if isinstance(source, Mapping):
+            items.update({
+                key: float(value) for key in keys
+                if isinstance(value := source.get(key), (int, float)) and not isinstance(value, bool) and value > 0
+            })
+    return items
 
 
 def execution_path_fields(interactive_session: bool, raw: Mapping[str, Any]) -> dict[str, Any]:
