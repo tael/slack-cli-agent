@@ -19,7 +19,7 @@ from slack_cli_agent.engine.claude import ClaudeEngine
 from slack_cli_agent.engine.runner import EngineRunner
 from slack_cli_agent.engine.stream_json import LIVE_PROCESSES, StreamJsonRun
 from slack_cli_agent.engine.tool_selection import ToolSelection
-from slack_cli_agent.engine.warm import WARM_TURNS
+from slack_cli_agent.engine.warm import MISS_NOTES_LIMIT, WARM_TURNS, WarmRegistry, warm_block_reason
 
 FAKE_BODY = r'''
 import json, os, sys, time
@@ -231,3 +231,108 @@ def test_an_early_start_with_another_time_limit_is_discarded(rig) -> None:
     assert response.ok
     assert [c["streamed"] for c in _calls(log) if "streamed" in c] == [True, False]
     _wait_idle()
+
+
+def _outcome(response) -> dict:
+    return response.raw["warm"]
+
+
+def test_a_taken_early_start_is_recorded_as_a_hit(rig) -> None:
+    engine, runner, workdir, log = rig
+    runner.warm_up(engine, _request(workdir))
+    _wait_started(log)
+
+    response = runner.run(engine, _request(workdir, prompt="질문"))
+
+    assert _outcome(response) == {"hit": True, "miss": ""}
+    _wait_idle()
+
+
+def test_a_request_nothing_was_prepared_for_is_a_miss_with_that_reason(rig) -> None:
+    engine, runner, workdir, _log = rig
+
+    response = runner.run(engine, _request(workdir, prompt="질문", request_id="req-none"))
+
+    assert _outcome(response) == {"hit": False, "miss": "none_prepared"}
+
+
+def test_a_second_run_of_the_same_request_is_a_miss_because_the_first_consumed_it(rig) -> None:
+    engine, runner, workdir, log = rig
+    runner.warm_up(engine, _request(workdir, request_id="req-twice"))
+    _wait_started(log)
+
+    first = runner.run(engine, _request(workdir, prompt="하나", request_id="req-twice"))
+    second = runner.run(engine, _request(workdir, prompt="둘", request_id="req-twice"))
+
+    assert _outcome(first)["hit"] is True
+    assert _outcome(second) == {"hit": False, "miss": "consumed"}
+    _wait_idle()
+
+
+def test_a_different_system_prompt_is_a_miss_naming_the_argv(rig) -> None:
+    engine, runner, workdir, log = rig
+    runner.warm_up(engine, _request(workdir))
+    _wait_started(log)
+
+    response = runner.run(engine, _request(workdir, prompt="질문", system_prompt="다른 지침"))
+
+    assert _outcome(response) == {"hit": False, "miss": "mismatch_argv"}
+    _wait_idle()
+
+
+def test_an_undeliverable_prompt_is_a_miss_naming_the_write(rig, monkeypatch) -> None:
+    engine, runner, workdir, log = rig
+    runner.warm_up(engine, _request(workdir))
+    _wait_started(log)
+
+    def refuse(self, text: str) -> None:
+        raise BrokenPipeError("closed")
+
+    monkeypatch.setattr(StreamJsonRun, "send", refuse)
+
+    response = runner.run(engine, _request(workdir, prompt="질문"))
+
+    assert _outcome(response) == {"hit": False, "miss": "write_failed"}
+    _wait_idle()
+
+
+def test_an_engine_with_prewarm_off_leaves_that_reason_for_the_run(tmp_path: Path) -> None:
+    profile = Profile.from_dict({
+        "name": "warmtest",
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5",
+                           "options": {"stream_json": True}},
+        "state_dir": str(tmp_path / "state"),
+    })
+    engine = ClaudeEngine(profile, RuntimeSettings())
+    request = _request(tmp_path, request_id="req-off")
+
+    assert engine.warm_block_reason(request) == "prewarm_off"
+    WARM_TURNS.note_miss("req-off", warm_block_reason(engine, request))
+    assert WARM_TURNS.miss_reason("req-off") == "prewarm_off"
+    assert WARM_TURNS.miss_reason("req-off") == "none_prepared"
+
+
+@pytest.mark.parametrize(("options", "interactive", "reason"), [
+    ({"prewarm": True}, False, "stream_json_off"),
+    ({"stream_json": True, "prewarm": True, "dm_session": "interactive"}, True, "interactive"),
+    ({"stream_json": True, "prewarm": True}, True, ""),
+])
+def test_the_claude_engine_names_why_it_cannot_warm(tmp_path: Path, options, interactive, reason) -> None:
+    profile = Profile.from_dict({
+        "name": "warmtest",
+        "primary_engine": {"type": "claude", "binary": "claude", "model": "claude-opus-5", "options": options},
+        "state_dir": str(tmp_path / "state"),
+    })
+    engine = ClaudeEngine(profile, RuntimeSettings())
+
+    assert engine.warm_block_reason(_request(tmp_path, interactive_session=interactive)) == reason
+    assert engine.can_warm(_request(tmp_path, interactive_session=interactive)) is (reason == "")
+
+
+def test_the_miss_notes_stay_bounded() -> None:
+    registry = WarmRegistry()
+    for index in range(MISS_NOTES_LIMIT + 10):
+        registry.note_miss(f"r{index}", "x")
+
+    assert registry.miss_reason("r0") == "none_prepared"
+    assert registry.miss_reason(f"r{MISS_NOTES_LIMIT + 9}") == "x"

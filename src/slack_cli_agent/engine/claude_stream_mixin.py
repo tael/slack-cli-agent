@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.engine.stream_json import StreamJsonTransport
+from slack_cli_agent.engine.warm import MISS_INTERACTIVE, MISS_PREWARM_OFF, MISS_STREAM_JSON_OFF
 from slack_cli_agent.prompt.sections import is_silent
 
 if TYPE_CHECKING:
@@ -56,3 +57,11 @@ class StreamJsonTurnMixin:
 
     def can_warm(self, request: EngineRequest) -> bool:
         return self.stream_json_enabled(request) and self._option_on(PREWARM_OPTION)
+
+    def warm_block_reason(self, request: EngineRequest) -> str:
+        """Why `can_warm` is false (a MISS_* value), "" when it is true."""
+        if cast("Any", self).wants_interactive(request):
+            return MISS_INTERACTIVE
+        if not self._option_on(STREAM_JSON_OPTION):
+            return MISS_STREAM_JSON_OFF
+        return "" if self._option_on(PREWARM_OPTION) else MISS_PREWARM_OFF

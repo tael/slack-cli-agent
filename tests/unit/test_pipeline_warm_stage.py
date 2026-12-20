@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from slack_cli_agent.core.pipeline_warm import WarmStageMixin
+from slack_cli_agent.engine.warm import WARM_TURNS
 
 
 @dataclass
@@ -59,6 +62,11 @@ class _Stage(WarmStageMixin):
         return _Req(prompt="" if prompt is None else prompt)
 
 
+@pytest.fixture(autouse=True)
+def _clean_notes() -> None:
+    WARM_TURNS.cancel("r1")
+
+
 def _turn() -> Any:
     return SimpleNamespace(request=_Req(prompt="x"))
 
@@ -107,3 +115,25 @@ def test_a_plan_prestart_turn_gets_its_result_path_before_the_start() -> None:
 
     assert invoker.warmed[0].engine_env[PRESTART_ENV] == turn.request.engine_env[PRESTART_ENV]
     assert turn.request.engine_env[PRESTART_ENV].endswith(".json")
+
+
+def test_an_engine_that_cannot_warm_leaves_its_reason_for_the_runner() -> None:
+    class _Interactive(_Engine):
+        def warm_block_reason(self, request: Any) -> str:
+            return "interactive"
+
+    _Stage(_Interactive(False), _Invoker())._warm_start(_turn())
+
+    assert WARM_TURNS.miss_reason("r1") == "interactive"
+
+
+def test_an_engine_that_cannot_name_the_reason_is_unsupported() -> None:
+    _Stage(_Engine(False), _Invoker())._warm_start(_turn())
+
+    assert WARM_TURNS.miss_reason("r1") == "unsupported_engine"
+
+
+def test_a_failed_start_leaves_start_failed_for_the_runner() -> None:
+    _Stage(_Engine(True), _Invoker(fail=True))._warm_start(_turn())
+
+    assert WARM_TURNS.miss_reason("r1") == "start_failed"

@@ -24,6 +24,7 @@ from .base import Engine, EngineRequest, EngineResponse
 from .environment import ACCOUNT_PIN_ENV, STRICT_ACCOUNT_ENV
 from .runner import EngineRunner
 from .transcript import ClaudeTranscriptReader
+from .warm import MISS_ACCOUNT_ROTATION, WARM_TURNS
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +149,7 @@ class _RotatingRunner(EngineRunner):
             return
         start = self._start_names(request)[0]
         if start != self._rotation.current():
+            WARM_TURNS.note_miss(request.request_id, MISS_ACCOUNT_ROTATION)
             return
         self._inner.warm_up(engine, self._strict(request, start), timeout_sec)
 

@@ -112,9 +112,9 @@ class TestRunnerTimeoutKeepsInteractiveBlock:
         runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
         resp = runner.run(engine, request())
         assert resp.failure_reason == "timeout"
-        assert resp.raw == {"interactive": {
+        assert resp.raw["interactive"] == {
             "execution_path": "interactive", "completion_reason": "timeout", "incomplete": True,
-        }}
+        }
 
     def test_other_timeouts_keep_empty_raw(self, tmp_path: Path) -> None:
         engine = RecordingEngine(claude_profile(tmp_path), SETTINGS)
@@ -123,7 +123,7 @@ class TestRunnerTimeoutKeepsInteractiveBlock:
             raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output='{"type":"result"}')
 
         runner = EngineRunner(SETTINGS, subprocess_runner=fake, environment_policy=pass_policy())
-        assert runner.run(engine, request()).raw == {}
+        assert runner.run(engine, request()).raw == {"warm": {"hit": False, "miss": "none_prepared"}}
 
 
 class TestRunnerTimeoutCap:

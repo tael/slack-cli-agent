@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..engine.base import Engine, EngineRequest
 from ..engine.invokers import EngineInvoker
-from ..engine.warm import engine_can_warm
+from ..engine.warm import MISS_START_FAILED, WARM_TURNS, engine_can_warm, warm_block_reason
 from ..guard.plan_agent import PRESTART_ENV
 from ..guard.pretool.plan_gate import GUIDANCE_ENV
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
@@ -76,6 +76,7 @@ class WarmStageMixin:
         """
         try:
             if not engine_can_warm(self._engine, turn.request):
+                WARM_TURNS.note_miss(turn.request.request_id, warm_block_reason(self._engine, turn.request))
                 return
             turn.request = self._compose_request(turn)
             env = turn.request.engine_env
@@ -85,6 +86,7 @@ class WarmStageMixin:
                 turn.request = replace(turn.request, engine_env={**env, PRESTART_ENV: str(new_result_path())})
             self._invoker.warm_up(turn.request)
         except Exception:
+            WARM_TURNS.note_miss(turn.request.request_id, MISS_START_FAILED)
             log.warning("엔진 미리 띄우기를 시작하지 못해 순서대로 진행한다", exc_info=True)
 
     def _engine_env_with_guidance(self, turn: _Turn) -> dict[str, str]:

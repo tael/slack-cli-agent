@@ -14,7 +14,7 @@ from test_engine import claude_profile
 from test_engine_capability import SETTINGS
 
 from slack_cli_agent.engine.claude import ClaudeEngine
-from slack_cli_agent.engine.claude_interactive import completion, stop_shim
+from slack_cli_agent.engine.claude_interactive import argv, completion, stop_shim
 from slack_cli_agent.engine.claude_interactive.completion import (
     NS_PER_S,
     decide_completion,
@@ -346,3 +346,29 @@ class TestTeamHintInArgv:
         assert value == f"지침\n{argv.TEAM_HINT}" and "name" in argv.TEAM_HINT
         assert cmd[cmd.index("--append-system-prompt") + 1] == "지침"
         assert out[-2:] == ["--", "안녕"]
+
+
+def test_add_dir_pairs_move_into_settings_so_the_tui_asks_nothing(tmp_path) -> None:
+    cmd = ["claude", "-p", "--output-format", "json", "--add-dir", "/tmp/a", "--add-dir", "/tmp/b",
+           "--settings", json.dumps({"permissions": {"additionalDirectories": ["/tmp/a"]}}), "--", "--add-dir"]
+    out = argv.to_interactive_argv(cmd, tmp_path, "python3")
+
+    assert "--add-dir" not in out[:-2]
+    assert "/tmp/b" not in out
+    settings = json.loads(out[out.index("--settings") + 1])
+    assert settings["permissions"]["additionalDirectories"] == ["/tmp/a", "/tmp/b"]
+    assert out[-2:] == ["--", "--add-dir"]
+
+
+def test_without_add_dir_the_settings_gain_no_permissions(tmp_path) -> None:
+    cmd = ["claude", "-p", "--output-format", "json", "--settings", "{}", "--", "x"]
+    out = argv.to_interactive_argv(cmd, tmp_path, "python3")
+
+    assert "permissions" not in json.loads(out[out.index("--settings") + 1])
+
+
+def test_settings_with_a_non_list_directories_value_fall_back_to_print(tmp_path) -> None:
+    cmd = ["claude", "-p", "--output-format", "json", "--add-dir", "/tmp/a", "--settings",
+           json.dumps({"permissions": {"additionalDirectories": "x"}}), "--", "x"]
+    with pytest.raises(argv.InteractiveArgvError):
+        argv.to_interactive_argv(cmd, tmp_path, "python3")

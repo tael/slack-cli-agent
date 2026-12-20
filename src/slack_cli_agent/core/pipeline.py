@@ -68,7 +68,7 @@ from ..session.ports import SessionKey, SessionScope
 from ..slack.gate import ResponseGate
 from ..slack.transcribe import transcribe_files
 from ..slack.transcript import CurrentMessage, recent_for_turn_later
-from .audit_execution_path import engine_tail_sec, execution_path_fields
+from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
 from .context import RequestContext
@@ -1396,7 +1396,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         if failure_detail:
             extra["failure_detail"] = str(failure_detail)
         extra.update(self._route_shadow_fields(ctx, decision.resume))
-        extra.update(execution_path_fields(turn.request.interactive_session, response.raw))
+        extra.update(execution_audit_fields(turn.request.interactive_session, response.raw))
         extra.update(auto_resume_audit_fields(ctx), **turn.auto_resume_audit)
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())

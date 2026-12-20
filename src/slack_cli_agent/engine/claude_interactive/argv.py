@@ -15,6 +15,10 @@ SHIM_TIMEOUT_S = 10
 SPAWN_EVENT = "PreToolUse"
 SPAWN_TOOL = "Agent"
 PROMPT_SEPARATOR = "--"
+ADD_DIR_FLAG = "--add-dir"
+#: The settings counterpart of --add-dir. The flag makes the TUI ask "Yes, add it" once per directory, and
+#: each answer costs about 3 seconds of key timing (measured: 4 directories 16.8 s per turn, 5.4 s without).
+ADDITIONAL_DIRS_KEY = "additionalDirectories"
 
 
 class InteractiveArgvError(ValueError):
@@ -43,7 +47,7 @@ def session_id_of(cmd: Sequence[str]) -> str:
     raise InteractiveArgvError("인자에 --session-id 도 --resume 도 없다")
 
 
-def _merged_settings(raw: str, shim: str) -> str:
+def _merged_settings(raw: str, shim: str, extra_dirs: Sequence[str] = ()) -> str:
     try:
         settings: Any = json.loads(raw)
     except json.JSONDecodeError as error:
@@ -64,7 +68,30 @@ def _merged_settings(raw: str, shim: str) -> str:
     if not isinstance(pre_tool, list):
         raise InteractiveArgvError(f"--settings 의 hooks.{SPAWN_EVENT} 가 목록이 아니다")
     pre_tool.append({"matcher": SPAWN_TOOL, **entry})
+    if extra_dirs:
+        _add_directories(settings, extra_dirs)
     return json.dumps(settings, ensure_ascii=False)
+
+
+def _add_directories(settings: dict[str, Any], dirs: Sequence[str]) -> None:
+    permissions = settings.setdefault("permissions", {})
+    if not isinstance(permissions, dict):
+        raise InteractiveArgvError("--settings 의 permissions 가 객체가 아니다")
+    existing = permissions.setdefault(ADDITIONAL_DIRS_KEY, [])
+    if not isinstance(existing, list):
+        raise InteractiveArgvError(f"--settings 의 permissions.{ADDITIONAL_DIRS_KEY} 가 목록이 아니다")
+    existing.extend(path for path in dirs if path not in existing)
+
+
+def _split_add_dirs(argv: list[str], limit: int) -> tuple[list[str], set[int]]:
+    """The values of the `--add-dir X` pairs before the prompt separator, and the indexes of those pairs."""
+    dirs: list[str] = []
+    drop: set[int] = set()
+    for index in range(limit - 1):
+        if argv[index] == ADD_DIR_FLAG and index not in drop:
+            dirs.append(argv[index + 1])
+            drop.update((index, index + 1))
+    return dirs, drop
 
 
 TEAM_HINT = (
@@ -83,7 +110,11 @@ def _with_team_hint(argv: list[str], head_len: int) -> None:
 
 
 def to_interactive_argv(cmd: list[str], turn_dir: Path, shim_python: str) -> list[str]:
-    """argv without -p and --output-format, with the shim hooks appended to --settings."""
+    """argv without -p and --output-format, with the shim hooks appended to --settings.
+
+    `--add-dir X` pairs move into `permissions.additionalDirectories` of --settings so the TUI starts without
+    asking about each directory.
+    """
     argv = list(cmd)
     limit = argv.index(PROMPT_SEPARATOR) if PROMPT_SEPARATOR in argv else len(argv)
     head = argv[:limit]
@@ -93,7 +124,8 @@ def to_interactive_argv(cmd: list[str], turn_dir: Path, shim_python: str) -> lis
     settings_index = _flag_value_index(head, "--settings") + 1
     if settings_index >= len(argv):
         raise InteractiveArgvError("--settings 에 값이 없다")
-    argv[settings_index] = _merged_settings(argv[settings_index], shim_command(shim_python, turn_dir))
+    dirs, dir_pairs = _split_add_dirs(argv, limit)
+    argv[settings_index] = _merged_settings(argv[settings_index], shim_command(shim_python, turn_dir), dirs)
     _with_team_hint(argv, limit)
-    drop = {head.index("-p"), format_index, format_index + 1}
+    drop = {head.index("-p"), format_index, format_index + 1} | dir_pairs
     return [item for index, item in enumerate(argv) if index not in drop]

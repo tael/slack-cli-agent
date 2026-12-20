@@ -17,16 +17,18 @@ import logging
 import subprocess
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from ..core.audit_warm import WARM_RAW_KEY
 from ..guard.finish_review import KNOWLEDGE_FILE_ENV
 from .stream_json import StreamJsonRun
 
 if TYPE_CHECKING:
-    from .base import Engine, EngineRequest
+    from .base import Engine, EngineRequest, EngineResponse
 
 log = logging.getLogger(__name__)
 
@@ -47,8 +49,33 @@ class WarmCapable(WarmGate, Protocol):
     def result_is_final(self, stdout: str) -> bool: ...
 
 
+#: Why a request's engine start did not take over an early process. These are the values of the audit
+#: row's `warm_miss_reason`; the aggregation groups on them, so a rename needs the readers changed too.
+MISS_UNSUPPORTED_ENGINE = "unsupported_engine"
+MISS_INTERACTIVE = "interactive"
+MISS_STREAM_JSON_OFF = "stream_json_off"
+MISS_PREWARM_OFF = "prewarm_off"
+MISS_ENGINE_SWITCHED = "engine_switched"
+MISS_ACCOUNT_ROTATION = "account_rotation"
+MISS_NO_WARM_FORM = "no_warm_form"
+MISS_START_FAILED = "start_failed"
+MISS_NONE_PREPARED = "none_prepared"
+MISS_CONSUMED = "consumed"
+MISS_PROGRESS_SINK = "progress_sink"
+MISS_WRITE_FAILED = "write_failed"
+MISS_RETRY_ATTEMPT = "retry_attempt"
+MISS_MISMATCH_PREFIX = "mismatch_"
+
+
 def engine_can_warm(engine: Engine, request: EngineRequest) -> bool:
     return isinstance(engine, WarmGate) and engine.can_warm(request)
+
+
+def warm_block_reason(engine: Engine, request: EngineRequest) -> str:
+    """Why `engine_can_warm` is false, as a MISS_* value; the engine names it when it can."""
+    reason = getattr(engine, "warm_block_reason", None)
+    named = reason(request) if callable(reason) else ""
+    return named if isinstance(named, str) and named else MISS_UNSUPPORTED_ENGINE
 
 
 def warm_form_of(engine: Engine, cmd: list[str], request: EngineRequest) -> list[str] | None:
@@ -57,16 +84,21 @@ def warm_form_of(engine: Engine, cmd: list[str], request: EngineRequest) -> list
 def warm_executor(
     warm: WarmTurn, engine: Engine, cmd: list[str], request: EngineRequest, extra: Mapping[str, Any],
     timeout: float, usual: Callable[..., Any],
-) -> Callable[..., Any]:
-    """The early process's hand-over when it is the one this call would have started, else the usual executor."""
-    same = warm.matches(
+) -> tuple[Callable[..., Any], str]:
+    """The early process's hand-over when it is the one this call would have started, else the usual executor.
+
+    The second value is the MISS_* reason the usual executor was chosen, "" for the hand-over.
+    """
+    reason = warm.mismatch(
         warm_form_of(engine, cmd, request), extra["env"], request.review_knowledge, str(request.workdir), timeout,
     )
-    if "on_stdout_line" not in extra and same:
-        return functools.partial(warm.run, fallback=usual)
-    log.info("미리 띄운 엔진이 이번 호출과 달라 버리고 새로 띄운다 : request=%s", request.request_id)
+    if not reason and "on_stdout_line" in extra:
+        reason = MISS_PROGRESS_SINK
+    if not reason:
+        return functools.partial(warm.run, fallback=usual), ""
+    log.info("미리 띄운 엔진이 이번 호출과 달라 버리고 새로 띄운다 : request=%s 사유=%s", request.request_id, reason)
     warm.cancel()
-    return usual
+    return usual, reason
 
 
 #: Env values stamped per start: the deadline the hooks read and the review
@@ -93,13 +125,24 @@ class WarmTurn:
     timeout: float = 0.0
     started: float = dataclasses.field(default_factory=time.monotonic)
 
+    #: Set when the prompt could not be written and the usual executor ran instead.
+    fell_back: bool = False
+
+    def mismatch(
+        self, argv: list[str] | None, env: Mapping[str, str], knowledge: str, cwd: str, timeout: float,
+    ) -> str:
+        """The first thing that differs from what this call would have started, or "" when nothing does."""
+        checks = (
+            ("argv", argv == self.argv), ("env", _stable(env) == _stable(self.env)),
+            ("knowledge", knowledge == self.knowledge), ("cwd", cwd == self.cwd),
+            ("timeout", timeout == self.timeout),
+        )
+        return next((f"{MISS_MISMATCH_PREFIX}{name}" for name, same in checks if not same), "")
+
     def matches(
         self, argv: list[str] | None, env: Mapping[str, str], knowledge: str, cwd: str, timeout: float,
     ) -> bool:
-        return (
-            argv == self.argv and _stable(env) == _stable(self.env) and knowledge == self.knowledge
-            and cwd == self.cwd and timeout == self.timeout
-        )
+        return not self.mismatch(argv, env, knowledge, cwd, timeout)
 
     def run(
         self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
@@ -119,6 +162,7 @@ class WarmTurn:
             except (OSError, ValueError):
                 log.warning("미리 띄운 엔진에 프롬프트를 쓰지 못해 버리고 새로 띄운다 : pid=%d", self.process.pid)
                 self.process.cancel()
+                self.fell_back = True
                 remaining = timeout - (time.monotonic() - entered)
                 if remaining <= 0:
                     raise subprocess.TimeoutExpired(cmd, timeout) from None
@@ -137,12 +181,33 @@ class WarmTurn:
                 self.knowledge_file.unlink()
 
 
+#: Bound on the request ids kept for miss reasons, so a request that never reaches the runner leaks nothing.
+MISS_NOTES_LIMIT = 512
+
+
 class WarmRegistry:
-    """Started-but-unclaimed turns by request id."""
+    """Started-but-unclaimed turns by request id, and why a request has none."""
 
     def __init__(self) -> None:
         self._items: dict[str, WarmTurn] = {}
+        self._misses: dict[str, str] = {}
+        self._taken: deque[str] = deque(maxlen=MISS_NOTES_LIMIT)
         self._lock = threading.Lock()
+
+    def note_miss(self, key: str, reason: str) -> None:
+        """Remembers why no early process exists for the request; the first reason noted wins."""
+        if not key:
+            return
+        with self._lock:
+            if key not in self._misses and len(self._misses) >= MISS_NOTES_LIMIT:
+                self._misses.pop(next(iter(self._misses)))
+            self._misses.setdefault(key, reason)
+
+    def miss_reason(self, key: str) -> str:
+        """The reason noted for the request (consumed once), else why an absent entry is absent."""
+        with self._lock:
+            noted = self._misses.pop(key, "")
+            return noted or (MISS_CONSUMED if key in self._taken else MISS_NONE_PREPARED)
 
     def put(self, key: str, turn: WarmTurn) -> None:
         with self._lock:
@@ -153,12 +218,37 @@ class WarmRegistry:
 
     def take(self, key: str) -> WarmTurn | None:
         with self._lock:
-            return self._items.pop(key, None)
+            turn = self._items.pop(key, None)
+            if turn is not None:
+                self._taken.append(key)
+            return turn
 
     def cancel(self, key: str) -> None:
         turn = self.take(key)
+        with self._lock:
+            self._misses.pop(key, None)
         if turn is not None:
             turn.cancel()
 
 
 WARM_TURNS = WarmRegistry()
+
+
+def claim_warm(index: int, request_id: str) -> tuple[WarmTurn | None, str]:
+    """The early process for the first attempt of the request, else the reason there is none."""
+    if index > 0:
+        return None, MISS_RETRY_ATTEMPT
+    if not request_id:
+        return None, MISS_NONE_PREPARED
+    warm = WARM_TURNS.take(request_id)
+    return (warm, "") if warm is not None else (None, WARM_TURNS.miss_reason(request_id))
+
+
+def with_warm_outcome(response: EngineResponse, warm: WarmTurn | None, miss: str) -> EngineResponse:
+    """Stamps whether this call ran on the early process and, when not, why (read by the audit row)."""
+    if warm is not None and warm.fell_back:
+        miss = MISS_WRITE_FAILED
+    hit = warm is not None and not miss
+    return dataclasses.replace(
+        response, raw={**response.raw, WARM_RAW_KEY: {"hit": hit, "miss": "" if hit else miss}},
+    )

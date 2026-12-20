@@ -67,13 +67,13 @@ from .invokers import (
 from .invokers import (
     FallbackInvoker as FallbackInvoker,
 )
+from .runner_warm import WarmUpMixin
 from .stream import StreamedProcess, run_streaming, timeout_raw
-from .stream_json import StreamJsonRun
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
 from .turn_files import PROMPT_ENV_NAMES, prompt_manifest_env, write_review_knowledge
 from .turn_id import with_default_turn_id
-from .warm import WARM_TURNS, WarmCapable, WarmTurn, engine_can_warm, warm_executor
+from .warm import MISS_ENGINE_SWITCHED, claim_warm, engine_can_warm, warm_block_reason, warm_executor, with_warm_outcome
 
 if TYPE_CHECKING:
     from ..config.profile import AgentDefinition, EngineSpec
@@ -197,7 +197,7 @@ def _as_audit(capabilities: EngineCapabilities) -> dict[str, str]:
     }
 
 
-class EngineRunner:
+class EngineRunner(WarmUpMixin):
     """Runs an engine's command via subprocess and parses the result.
 
     The default request timeout is deliberately generous: a shorter one cut off
@@ -246,46 +246,6 @@ class EngineRunner:
             if knowledge_file is not None:
                 with contextlib.suppress(OSError):
                     knowledge_file.unlink()
-
-    def warm_up(self, engine: Engine, request: EngineRequest, timeout_sec: float | None = None) -> None:
-        """Starts the engine ahead of its prompt when the call allows it; records and raises nothing.
-
-        `run` decides whether the early process is the one it would have started."""
-        if not request.request_id or not isinstance(engine, WarmCapable) or not engine.can_warm(request):
-            return
-        knowledge_file: Path | None = None
-        try:
-            request, policy, _ = self._resolve(engine, request)
-            timeout = timeout_sec or request.timeout_sec or self._settings.request_timeout_sec
-            request = with_default_turn_id(dataclasses.replace(request, timeout_sec=timeout))
-            source, knowledge_file = self._turn_source(request, timeout)
-            engine.prepare(request)
-            argv = engine.warm_form(engine.build_command(request), request)
-            if argv is None:
-                self._drop_knowledge_file(knowledge_file)
-                return
-            env = {**policy.build(source), **engine.process_env(request)}
-            process = StreamJsonRun(
-                argv, str(request.workdir), timeout, env, engine.result_is_final, stdin_input=True,
-            )
-        except Exception:
-            self._drop_knowledge_file(knowledge_file)
-            log.warning("엔진 미리 띄우기에 실패해 기존 방식으로 실행한다", exc_info=True)
-            return
-        WARM_TURNS.put(
-            request.request_id,
-            WarmTurn(process, argv, env, request.review_knowledge, knowledge_file, str(request.workdir), timeout),
-        )
-
-    def cancel_warm(self, request_id: str) -> None:
-        if request_id:
-            WARM_TURNS.cancel(request_id)
-
-    @staticmethod
-    def _drop_knowledge_file(path: Path | None) -> None:
-        if path is not None:
-            with contextlib.suppress(OSError):
-                path.unlink()
 
     def _resolve(
         self, engine: Engine, request: EngineRequest,
@@ -371,9 +331,9 @@ class EngineRunner:
             started = time.monotonic()
             transport = engine.transport_for(attempt)
             execute = self._run if transport is None else transport.run
-            warm = WARM_TURNS.take(attempt.request_id) if index == 0 and attempt.request_id else None
+            warm, miss = claim_warm(index, attempt.request_id)
             if warm is not None:
-                execute = warm_executor(warm, engine, cmd, attempt, extra, attempt_timeout, execute)
+                execute, miss = warm_executor(warm, engine, cmd, attempt, extra, attempt_timeout, execute)
             try:
                 completed = execute(
                     cmd, cwd=str(attempt.workdir), timeout=attempt_timeout, **extra,
@@ -381,7 +341,9 @@ class EngineRunner:
             except subprocess.TimeoutExpired as expired:
                 # A timeout is not a model-outage trigger: another model can
                 # take just as long and has less time left.
-                return self._timeout_response(engine, attempt, expired, attempt_timeout)
+                return with_warm_outcome(
+                    self._timeout_response(engine, attempt, expired, attempt_timeout), warm, miss,
+                )
             wall_elapsed = time.monotonic() - started
             # Stamped here rather than in each Engine.parse() so every engine
             # reports it the same way, including ones added later.
@@ -394,6 +356,7 @@ class EngineRunner:
                 response = dataclasses.replace(
                     response, raw={**response.raw, OUTPUT_TRUNCATED_RAW_KEY: True},
                 )
+            response = with_warm_outcome(response, warm, miss)
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
             if (self._settings.main_ack or self._settings.fast_ack) and response.body:
                 # Every caller posts from here, and a resumed session keeps the rule its first turn got.
@@ -858,6 +821,11 @@ class FallbackEngine(Engine):
 
     def can_warm(self, request: EngineRequest) -> bool:
         return not self.switcher.load() and engine_can_warm(self.primary, self._fit(self.primary, request))
+
+    def warm_block_reason(self, request: EngineRequest) -> str:
+        if self.switcher.load():
+            return MISS_ENGINE_SWITCHED
+        return warm_block_reason(self.primary, self._fit(self.primary, request))
 
     def warm_up(self, request: EngineRequest) -> None:
         """Starts the primary early; only while no engine switch is in force, as `run` then picks the primary."""
