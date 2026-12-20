@@ -16,6 +16,7 @@ from ...engine.tool_selection import ToolSelection
 from ...prompt.sections import CompositionContext
 from ...reliability.watch_processes import process_snapshot_note
 from ...reliability.watchjobs import WatchJob, WatchJobQueue
+from ...reliability.watchprecheck import GhPrPrecheck
 from ...reliability.watchresult import WatchOutcome, WatchResultReader
 from ...reliability.watchrunner import (
     WatchJobChecker,
@@ -106,7 +107,7 @@ class WatchWiring:
             # A failed watch of the owner queues one follow-up work turn here.
             job_queue=app.queue(),
             owner_user_id=app._profile.owner_user_id,
-        )
+        ).with_precheck(GhPrPrecheck())  # a merge-only PR watch is judged by gh, not the engine
 
     def result_cleanup_runner(self) -> PeriodicRunner:
         # A run_id is issued per request, so work started without a watch tag --

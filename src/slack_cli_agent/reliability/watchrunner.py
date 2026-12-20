@@ -39,6 +39,7 @@ from ..slack.origin_alive import OriginAliveChecker
 from ..slack.reactions import ReactionMarker
 from .watchbackoff import check_gap_sec
 from .watchjobs import WatchJob, WatchJobPort
+from .watchprecheck import GhPrPrecheck, PrState, precheck_report
 from .watchresult import WatchOutcome, WatchResultReader
 
 log = logging.getLogger(__name__)
@@ -309,6 +310,7 @@ class WatchJobChecker:
         owner_user_id: str = "",
         now: Callable[[], float] = time.time,
     ) -> None:
+        self._precheck: GhPrPrecheck | None = None
         self._job_queue = job_queue
         self._owner_user_id = owner_user_id
         self._queue = queue
@@ -325,6 +327,14 @@ class WatchJobChecker:
         self._run_reported_check = run_reported_check
         self._origin_alive = origin_alive
         self._now = now
+
+    def with_precheck(self, precheck: GhPrPrecheck) -> WatchJobChecker:
+        """Turns on the engine-free judgement of merge-only PR watches. Without
+        it every undecided watch goes to the engine check, as before. A setter
+        rather than a constructor argument: the constructor is at its argument
+        ceiling."""
+        self._precheck = precheck
+        return self
 
     def check_once(self) -> None:
         now = self._now()
@@ -404,6 +414,9 @@ class WatchJobChecker:
             # Undecided and checked recently enough for its age: wait for the
             # next tick instead of spending an engine call. A decided exit
             # status never waits, so no report is delayed by this.
+            return
+
+        if outcome not in _TERMINAL and self._precheck_decides(job, now):
             return
 
         if self._reported_already(job):
@@ -494,6 +507,37 @@ class WatchJobChecker:
         self._queue.mark_checked(job.id, now)
         if response.ok and WATCH_STILL_TAG in response.body:
             self._report_progress(job, now, response.body)
+
+    def _precheck_decides(self, job: WatchJob, now: float) -> bool:
+        """Judges a merge-only PR watch by `gh` with no engine call. True when
+        the job was handled here; False sends it on to the engine check.
+
+        A decided result takes the same `_finish` path as an engine report, so
+        marks, follow-up, duplicate check and audit are unchanged. The
+        duplicate check looks back to registration because no engine turn
+        stands between the thread's own answer and this report.
+        """
+        if self._precheck is None:
+            return False
+        check = self._precheck.decide(job.condition)
+        if check is None:
+            return False
+        outcome = {
+            PrState.MERGED: WatchOutcome.SUCCEEDED,
+            PrState.CLOSED_UNMERGED: WatchOutcome.FAILED,
+        }.get(check.state)
+        self._record(
+            WATCH_CHECKED_KIND, job, ok=True, engine="precheck",
+            outcome=outcome.name if outcome else "STILL",
+        )
+        if outcome is None:
+            self._queue.mark_polled(job.id, now)
+            self._report_progress(job, now)
+            return True
+        self._finish(
+            job, precheck_report(check), outcome, checked_at=job.created_at,
+        )
+        return True
 
     def _backoff_elapsed(self, job: WatchJob, now: float) -> bool:
         last = job.last_run if job.last_run is not None else job.created_at
