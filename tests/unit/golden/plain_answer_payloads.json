@@ -1,0 +1,222 @@
+{
+ "expected": {
+  "plain:colon": [
+   {
+    "channel": "C1",
+    "text": "비율은 3:1 이고\n::: 로 시작하는 줄은 없다\n끝",
+    "thread_ts": "1.0"
+   }
+  ],
+  "plain:fence": [
+   {
+    "channel": "C1",
+    "text": "```\n:::card 예시 | 부제\n내용\n:::\n```\n\n끝",
+    "thread_ts": "1.0"
+   }
+  ],
+  "plain:heading_quote": [
+   {
+    "channel": "C1",
+    "text": "*제목*\n본문\n\n> 0.5초 경과",
+    "thread_ts": "1.0"
+   }
+  ],
+  "plain:plain": [
+   {
+    "channel": "C1",
+    "text": "결론부터 말씀드립니다.\n\n- 첫째 `code`\n- 둘째 *굵게*\n\n마무리 문단입니다.",
+    "thread_ts": "1.0"
+   }
+  ],
+  "plain:split": [
+   {
+    "channel": "C1",
+    "text": "첫 부분\n<<<SPLIT>>>\n둘째 부분",
+    "thread_ts": "1.0"
+   }
+  ],
+  "plain:table": [
+   {
+    "channel": "C1",
+    "text": "앞 문단\n\n- A 첫 줄<br>둘째\n\n뒤 문단",
+    "thread_ts": "1.0"
+   }
+  ],
+  "rich:colon": [
+   {
+    "blocks": [
+     {
+      "text": "비율은 3:1 이고\n::: 로 시작하는 줄은 없다\n끝",
+      "type": "markdown"
+     }
+    ],
+    "channel": "C1",
+    "text": "비율은 3:1 이고",
+    "thread_ts": "1.0"
+   }
+  ],
+  "rich:fence": [
+   {
+    "blocks": [
+     {
+      "text": "```\n:::card 예시 | 부제\n내용\n:::\n```\n끝",
+      "type": "markdown"
+     }
+    ],
+    "channel": "C1",
+    "text": ":::card 예시 | 부제",
+    "thread_ts": "1.0"
+   }
+  ],
+  "rich:heading_quote": [
+   {
+    "blocks": [
+     {
+      "text": "## 제목\n\n본문",
+      "type": "markdown"
+     },
+     {
+      "elements": [
+       {
+        "text": "0.5초 경과",
+        "type": "mrkdwn"
+       }
+      ],
+      "type": "context"
+     }
+    ],
+    "channel": "C1",
+    "text": "본문",
+    "thread_ts": "1.0"
+   }
+  ],
+  "rich:plain": [
+   {
+    "blocks": [
+     {
+      "text": "결론부터 말씀드립니다.\n\n- 첫째 `code`\n- 둘째 **굵게**",
+      "type": "markdown"
+     },
+     {
+      "text": "​\n마무리 문단입니다.",
+      "type": "markdown"
+     }
+    ],
+    "channel": "C1",
+    "text": "결론부터 말씀드립니다.",
+    "thread_ts": "1.0"
+   }
+  ],
+  "rich:split": [
+   {
+    "blocks": [
+     {
+      "text": "첫 부분\n둘째 부분",
+      "type": "markdown"
+     }
+    ],
+    "channel": "C1",
+    "text": "첫 부분",
+    "thread_ts": "1.0"
+   }
+  ],
+  "rich:table": [
+   {
+    "blocks": [
+     {
+      "text": "앞 문단",
+      "type": "markdown"
+     },
+     {
+      "column_settings": [
+       {
+        "is_wrapped": true
+       },
+       {
+        "is_wrapped": true
+       }
+      ],
+      "rows": [
+       [
+        {
+         "elements": [
+          {
+           "elements": [
+            {
+             "text": "이슈",
+             "type": "text"
+            }
+           ],
+           "type": "rich_text_section"
+          }
+         ],
+         "type": "rich_text"
+        },
+        {
+         "elements": [
+          {
+           "elements": [
+            {
+             "text": "원인",
+             "type": "text"
+            }
+           ],
+           "type": "rich_text_section"
+          }
+         ],
+         "type": "rich_text"
+        }
+       ],
+       [
+        {
+         "elements": [
+          {
+           "elements": [
+            {
+             "text": "A",
+             "type": "text"
+            }
+           ],
+           "type": "rich_text_section"
+          }
+         ],
+         "type": "rich_text"
+        },
+        {
+         "elements": [
+          {
+           "elements": [
+            {
+             "text": "첫 줄\n둘째",
+             "type": "text"
+            }
+           ],
+           "type": "rich_text_section"
+          }
+         ],
+         "type": "rich_text"
+        }
+       ]
+      ],
+      "type": "table"
+     },
+     {
+      "text": "뒤 문단",
+      "type": "markdown"
+     }
+    ],
+    "channel": "C1",
+    "text": "앞 문단",
+    "thread_ts": "1.0"
+   }
+  ]
+ },
+ "inputs": {
+  "colon": "비율은 3:1 이고\n::: 로 시작하는 줄은 없다\n끝",
+  "fence": "```\n:::card 예시 | 부제\n내용\n:::\n```\n\n끝",
+  "heading_quote": "## 제목\n\n본문\n\n> 0.5초 경과",
+  "plain": "결론부터 말씀드립니다.\n\n- 첫째 `code`\n- 둘째 **굵게**\n\n마무리 문단입니다.",
+  "split": "첫 부분\n<<<SPLIT>>>\n둘째 부분",
+  "table": "앞 문단\n\n| 이슈 | 원인 |\n|---|---|\n| A | 첫 줄<br>둘째 |\n\n뒤 문단"
+ }
+}

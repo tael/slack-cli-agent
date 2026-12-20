@@ -76,8 +76,8 @@ from .claude_interactive.engine_mixin import InteractiveTurnMixin
 from .claude_mcp_env import claude_mcp_servers as _claude_mcp_servers
 from .claude_mcp_env import split_mcp_secrets
 from .claude_result import event_list, result_event
+from .claude_sdk import SdkTurnMixin
 from .claude_settings import load_merged_settings, merge_settings
-from .claude_stream_mixin import StreamJsonTurnMixin
 from .footprint import PayloadFootprint
 from .guard_hooks import guard_hook_settings, plan_agent_hook_settings
 from .shared_skills import ensure_skill_discovery_link
@@ -344,7 +344,7 @@ def progress_hook_settings(log_path: Path) -> dict[str, Any]:
     }
 
 
-class ClaudeEngine(StreamJsonTurnMixin, InteractiveTurnMixin, Engine):
+class ClaudeEngine(SdkTurnMixin, InteractiveTurnMixin, Engine):
     name = "claude"
     takes_subagents = True
     reads_settings_documents = True

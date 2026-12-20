@@ -27,6 +27,9 @@ def block_text(node: Any) -> str:
     if not isinstance(node, Mapping):
         return ""
     kind = node.get("type")
+    if kind == "container":
+        title = block_text(node.get("title"))
+        return "\n".join(p for p in (title, blocks_text(node.get("child_blocks"))) if p)
     if kind == "user" and node.get("user_id"):
         return f"<@{node['user_id']}>"
     if kind == "usergroup" and node.get("usergroup_id"):

@@ -24,3 +24,14 @@
 - 요청 기한은 프로세스 시작부터 센다
 - 계획 선기동(plan_prestart) 턴은 결과 파일 경로를 미리 정해 미리 띄운 프로세스 환경에 싣는다
 - 확인: 로그 `미리 띄운 엔진에 프롬프트를 전달한다 : ... 기동 후 N초`(N 이 pre_engine 과 겹친 시간), audit `time_breakdown.startup_sec` 이 줄어든다
+
+## SDK 경유 (sdk)
+
+- 프로필 `primary_engine.options.sdk` 가 JSON `true` 인 type `claude` 프로필은 턴을 `claude-agent-sdk` 로 읽는다(기본 꺼짐, 문자열 `"true"` 는 꺼짐)
+- 새 엔진 type 이 아니라 옵션인 이유: claude 이름이 설정 파일·환경 정책·트랜스크립트 리더·파이프라인 여러 곳에 묶여 있다
+- 명령줄은 `stream_json` 과 같고(`--output-format stream-json --verbose`), 환경은 엔진 환경 그대로에 `CLAUDE_CODE_ENTRYPOINT=sdk-py` 만 더한다. `os.environ` 을 잇지 않고 SDK 번들 CLI 도 쓰지 않는다
+- 턴마다 프로세스 하나: `asyncio.run` 안에서 SDK 클라이언트가 연결해 result 까지 읽고 끊는다. 원시 이벤트 줄이 그대로 stdout 으로 돌아가 `ClaudeEngine.parse` 는 달라지지 않는다
+- 기한·취소·프로세스 그룹 종료는 `StreamJsonRun` 이 맡는다(다른 엔진 턴과 같음)
+- 우선순위: 대화형(`dm_session`) > sdk > stream_json. sdk 가 켜지면 prewarm 은 꺼지고 미스 사유는 `sdk_on`
+- 설치: `uv sync --extra sdk`. 패키지가 없거나 불러오지 못하면 경고 로그 `claude-agent-sdk 를 불러오지 못해` 를 남기고 stream_json 과 같은 경로로 턴을 돌린다
+- 확인: 해당 턴 raw 의 init 이벤트 `apiKeySource`
