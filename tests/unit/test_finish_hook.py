@@ -7,9 +7,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hook_support import run_hook
 
-from slack_cli_agent.guard import finish_hook
+from slack_cli_agent.guard import finish_hook, hookkit
 
 
 class TestFinishHook:
@@ -243,3 +244,50 @@ class TestFinishHook:
         assert proc.returncode == 0
         assert proc.stdout.strip() == ""
         assert result is None
+
+
+class TestStopOutcomeRecord:
+    """The hook leaves its verdict for the interactive driver in SCA_STOP_OUTCOME_DIR."""
+
+    def _outcomes(self, directory: Path) -> list[dict[str, Any]]:
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(directory.glob("StopOutcome-*.json"))]
+
+    def test_allowed_stop_records_allow(self, tmp_path: Path) -> None:
+        turn_dir = tmp_path / "turn"
+        payload = {"session_id": "fh-o1", "prompt_id": "p1", "last_assistant_message": "답", "stop_hook_active": False}
+        _, proc = run_hook(finish_hook.HOOK_SCRIPT, payload, {"SCA_STOP_OUTCOME_DIR": str(turn_dir)})
+        assert proc.returncode == 0
+        (record,) = self._outcomes(turn_dir)
+        assert record["outcome"] == "allow" and record["prompt_id"] == "p1"
+        assert record["last_assistant_message"] == "답" and record["stop_hook_active"] is False
+
+    def test_blocked_stop_records_block(self, tmp_path: Path) -> None:
+        transcript_path = tmp_path / "t.jsonl"
+        transcript_path.write_text(
+            json.dumps(
+                {"type": "user", "uuid": "u1", "message": {"role": "user", "content": "확인해줘"}}, ensure_ascii=False,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        env = {
+            "FINISH_HOOK_STATE_DIR": str(tmp_path / "state"), "SCA_STOP_OUTCOME_DIR": str(tmp_path / "turn"),
+            "TURN_DEADLINE_MONO": str(time.monotonic() + 10_000),
+        }
+        payload = {
+            "session_id": "fh-o2", "transcript_path": str(transcript_path),
+            "last_assistant_message": "지금까지 로그 두 건을 봤다.\n원하시면 나머지도 이어서 확인해 볼게요",
+        }
+        result, _ = run_hook(finish_hook.HOOK_SCRIPT, payload, env)
+        assert result is not None and result["decision"] == "block"
+        (record,) = self._outcomes(tmp_path / "turn")
+        assert record["outcome"] == "block"
+
+    def test_no_directory_records_nothing(self, tmp_path: Path) -> None:
+        _, proc = run_hook(finish_hook.HOOK_SCRIPT, {"session_id": "fh-o3"})
+        assert proc.returncode == 0
+        assert not list(tmp_path.glob("**/StopOutcome-*"))
+
+    def test_pending_teammates_record_defer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(hookkit.AGENT_TEAMS_ENV, "1")
+        payload = {"session_id": "fh-o4", "background_tasks": [{"id": "t1", "type": "teammate", "status": "running"}]}
+        assert finish_hook._review_stop(payload) == ({}, "defer")

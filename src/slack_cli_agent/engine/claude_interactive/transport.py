@@ -59,6 +59,7 @@ from slack_cli_agent.engine.claude_interactive.transcript_delta import (
 from slack_cli_agent.engine.claude_interactive.tui_dialogs import KEY_ESC, ScreenBuffer
 from slack_cli_agent.engine.stream import StreamedProcess, run_streaming
 from slack_cli_agent.engine.turn_cancel import register_kill
+from slack_cli_agent.storage.stop_outcome import STOP_OUTCOME_ENV
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,8 @@ PERMISSION_EXCERPT = 200
 STARTUP_TIMEOUT_S = 120.0
 EXIT_WAIT_S = 10.0
 POLL_S = 0.5
+#: Read tick while a Stop waits for the hook's verdict, so an allow ends the turn within this.
+VERDICT_POLL_S = 0.1
 #: Shortest read while waiting for a grace expiry, so a clock that is already
 #: past it cannot turn the wait into a busy loop.
 MIN_GRACE_READ_S = 0.02
@@ -174,7 +177,7 @@ class InteractiveTransport:
         offset = transcript_size(transcript)
         started = self.clock.now()
         deadline = started + timeout
-        backend = self.backend_factory(argv, interactive_env(env), cwd)
+        backend = self.backend_factory(argv, {**interactive_env(env), STOP_OUTCOME_ENV: str(turn_dir)}, cwd)
         # Registered so a worker exit mid-turn still kills the group.
         LIVE_BACKENDS.add(backend)
         withdraw_kill = register_kill(lambda: backend.terminate(grace=MIN_TERMINATE_GRACE_S))
@@ -255,7 +258,7 @@ class InteractiveTransport:
         remaining = grace_remaining_s(events, now_ns=int(self.clock.now() * NS_PER_S))
         if remaining is None:
             return POLL_S
-        return min(POLL_S, max(remaining, MIN_GRACE_READ_S))
+        return min(VERDICT_POLL_S, max(remaining, MIN_GRACE_READ_S))
 
     @staticmethod
     def _tail_sec(

@@ -85,6 +85,7 @@ from slack_cli_agent.guard.finish_review import (
 )
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
 from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
+from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
 
 #: For the engine adapter that builds the hook command.
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -554,113 +555,124 @@ def main(argv: list[str]) -> int:
         payload = json.load(sys.stdin)
     except Exception:  # noqa: BLE001 - never block the turn through failure
         return 0
+    outcome = OUTCOME_ALLOW
     try:
-        session_id = payload.get("session_id")
-        transcript_path = payload.get("transcript_path") or ""
-        rows = hookkit.read_records(transcript_path, tail_bytes=None) if transcript_path else []
-        if rows and _is_recipient_retry_turn(rows):
-            return 0
-        this_turn_rows = hookkit.rows_since_human_input(rows) if rows else []
-        if hookkit.teammates_pending(this_turn_rows, payload.get("background_tasks")):
-            return 0
-        turn = turn_from_transcript_rows(
-            rows,
-            last_assistant_message=payload.get("last_assistant_message"),
-            is_advisor_channel=resolve_advisor_channel(os.environ),
-            advisor_model_hint=resolve_advisor_model_hint(os.environ),
-            is_code_first_channel=resolve_code_first_channel(os.environ),
-            is_owner_turn=resolve_owner_turn(os.environ),
-        )
-        # The knowledge files this turn's system prompt carried, as the
-        # engine runner wrote them (KNOWLEDGE_FILE_ENV). verify reads them as
-        # evidence alongside the tool results.
-        knowledge = read_knowledge_file(os.environ)
-        if knowledge:
-            turn = replace(turn, knowledge=knowledge)
-
-        state_dir = _state_dir(payload)
-        turn = replace(
-            turn,
-            is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
-            plan_retried=bool(transcript_path) and plan_gate_injected_path(transcript_path).exists()
-            and plan_retried(_read_plan(transcript_path), turn.tool_calls),
-            pending_ledger=(
-                pending_ledger.read(state_dir, session_id)
-                if turn.is_owner_turn and pending_ledger.enabled() else ()
-            ),
-        )
-        if _lite_skips_review(transcript_path, turn):
-            return 0
-        budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
-        state = _read_state(budget_path)
-        budget = _budget_from(state, os.environ)
-        prior_flagged = frozenset(_strings(state.get("flagged")))
-        prior_drafts = _strings(state.get("drafts"))
-
-        verify_on, verify_model = resolve_verify_settings(os.environ)
-        verifier = ModelClaimVerifier(model=verify_model, ask_left=turn.is_owner_turn) if verify_on else None
-        # The figurative corrector runs on this same draft while the judges run.
-        figurative = None
+        result, outcome = _review_stop(payload)
+        # Before the print: the driver may read the verdict as soon as it lands.
         with contextlib.suppress(Exception):
-            figurative = Precompute.start(
-                payload.get("last_assistant_message") or turn.answer or "", os.environ,
-            )
-        judge_args: dict[str, Any] = {
-            "turn": turn, "transcript_path": transcript_path, "state_dir": state_dir, "budget": budget,
-            "model": verify_model, "session_id": session_id,
-        }
-        started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            plan_job = pool.submit(
-                _run_plan_check, **judge_args, prior_keys=frozenset(_strings(state.get("plan_keys"))),
-            )
-            output_job = pool.submit(_run_plan_output_check, **judge_args)
-            findings = review(
-                turn, budget=budget, claim_verifier=verifier, prior_flagged=prior_flagged, prior_drafts=prior_drafts,
-            ) if turn.has_transcript else []
-            elapsed = round(time.monotonic() - started, 1)
-            plan_finding, plan_keys = _settled(plan_job, (None, frozenset()))
-            output_finding = _settled(output_job, None)
-        extra = [f for f in (plan_finding, output_finding) if f is not None]
-        final = settle([*findings, *extra], budget=budget, modes=resolve_rule_modes(os.environ))
-        _spawn_output_record(
-            turn=turn, transcript_path=transcript_path, state_dir=state_dir, model=verify_model,
-            session_id=session_id, decision=final,
-        )
-        figurative_log: dict[str, Any] = {}
-        if figurative is not None:
-            # A blocked draft's check keeps running detached: the rewrite
-            # carries most of its lines, so the next Stop reuses it.
-            figurative_log = {"figurative": "left_running" if figurative.started else "no_new_lines"}
-            if final.action != "block":
-                waited = time.monotonic()
-                with contextlib.suppress(Exception):
-                    record = figurative.finish()
-                    figurative_log = {
-                        "figurative": "written" if record else "no_verdict",
-                        "new_lines": figurative.started,
-                        "figurative_sec": (record or {}).get("elapsed_sec"),
-                        "figurative_wait_sec": round(time.monotonic() - waited, 1),
-                    }
-            _log_verify(state_dir, {
-                "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
-                "decision": final.action, "decide_sec": elapsed, **figurative_log,
-            }, name="finish-hook-figurative.jsonl")
-        if final.action == "block" and budget_path is not None:
-            _write_state(budget_path, _next_state(state, budget, final, turn.answer, plan_keys))
-        _log_decision(state_dir, session_id, turn, final, budget, verifier, verify_model, elapsed)
-
-        if final.action != "block":
-            _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
-        result = final.to_hook_json()
-        reminder = _planned_output_reminder(transcript_path) if result else ""
-        if reminder:
-            result["reason"] += " " + reminder
+            record_outcome(payload, outcome)
         if result:
             print(json.dumps(result, ensure_ascii=False))
     except Exception:  # noqa: BLE001 - never block the turn through failure
-        return 0
+        with contextlib.suppress(Exception):
+            record_outcome(payload, OUTCOME_ALLOW)
     return 0
+
+
+def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """The hook JSON to print ({} to allow) and the outcome to record for this Stop."""
+    session_id = payload.get("session_id")
+    transcript_path = payload.get("transcript_path") or ""
+    rows = hookkit.read_records(transcript_path, tail_bytes=None) if transcript_path else []
+    if rows and _is_recipient_retry_turn(rows):
+        return {}, OUTCOME_ALLOW
+    this_turn_rows = hookkit.rows_since_human_input(rows) if rows else []
+    if hookkit.teammates_pending(this_turn_rows, payload.get("background_tasks")):
+        return {}, OUTCOME_DEFER
+    turn = turn_from_transcript_rows(
+        rows,
+        last_assistant_message=payload.get("last_assistant_message"),
+        is_advisor_channel=resolve_advisor_channel(os.environ),
+        advisor_model_hint=resolve_advisor_model_hint(os.environ),
+        is_code_first_channel=resolve_code_first_channel(os.environ),
+        is_owner_turn=resolve_owner_turn(os.environ),
+    )
+    # The knowledge files this turn's system prompt carried, as the
+    # engine runner wrote them (KNOWLEDGE_FILE_ENV). verify reads them as
+    # evidence alongside the tool results.
+    knowledge = read_knowledge_file(os.environ)
+    if knowledge:
+        turn = replace(turn, knowledge=knowledge)
+
+    state_dir = _state_dir(payload)
+    turn = replace(
+        turn,
+        is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
+        plan_retried=bool(transcript_path) and plan_gate_injected_path(transcript_path).exists()
+        and plan_retried(_read_plan(transcript_path), turn.tool_calls),
+        pending_ledger=(
+            pending_ledger.read(state_dir, session_id)
+            if turn.is_owner_turn and pending_ledger.enabled() else ()
+        ),
+    )
+    if _lite_skips_review(transcript_path, turn):
+        return {}, OUTCOME_ALLOW
+    budget_path = _budget_path(state_dir, _turn_key(session_id, this_turn_rows)) if state_dir else None
+    state = _read_state(budget_path)
+    budget = _budget_from(state, os.environ)
+    prior_flagged = frozenset(_strings(state.get("flagged")))
+    prior_drafts = _strings(state.get("drafts"))
+
+    verify_on, verify_model = resolve_verify_settings(os.environ)
+    verifier = ModelClaimVerifier(model=verify_model, ask_left=turn.is_owner_turn) if verify_on else None
+    # The figurative corrector runs on this same draft while the judges run.
+    figurative = None
+    with contextlib.suppress(Exception):
+        figurative = Precompute.start(
+            payload.get("last_assistant_message") or turn.answer or "", os.environ,
+        )
+    judge_args: dict[str, Any] = {
+        "turn": turn, "transcript_path": transcript_path, "state_dir": state_dir, "budget": budget,
+        "model": verify_model, "session_id": session_id,
+    }
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        plan_job = pool.submit(
+            _run_plan_check, **judge_args, prior_keys=frozenset(_strings(state.get("plan_keys"))),
+        )
+        output_job = pool.submit(_run_plan_output_check, **judge_args)
+        findings = review(
+            turn, budget=budget, claim_verifier=verifier, prior_flagged=prior_flagged, prior_drafts=prior_drafts,
+        ) if turn.has_transcript else []
+        elapsed = round(time.monotonic() - started, 1)
+        plan_finding, plan_keys = _settled(plan_job, (None, frozenset()))
+        output_finding = _settled(output_job, None)
+    extra = [f for f in (plan_finding, output_finding) if f is not None]
+    final = settle([*findings, *extra], budget=budget, modes=resolve_rule_modes(os.environ))
+    _spawn_output_record(
+        turn=turn, transcript_path=transcript_path, state_dir=state_dir, model=verify_model,
+        session_id=session_id, decision=final,
+    )
+    figurative_log: dict[str, Any] = {}
+    if figurative is not None:
+        # A blocked draft's check keeps running detached: the rewrite
+        # carries most of its lines, so the next Stop reuses it.
+        figurative_log = {"figurative": "left_running" if figurative.started else "no_new_lines"}
+        if final.action != "block":
+            waited = time.monotonic()
+            with contextlib.suppress(Exception):
+                record = figurative.finish()
+                figurative_log = {
+                    "figurative": "written" if record else "no_verdict",
+                    "new_lines": figurative.started,
+                    "figurative_sec": (record or {}).get("elapsed_sec"),
+                    "figurative_wait_sec": round(time.monotonic() - waited, 1),
+                }
+        _log_verify(state_dir, {
+            "t": time.strftime("%Y-%m-%d %H:%M:%S"), "session": str(session_id or ""),
+            "decision": final.action, "decide_sec": elapsed, **figurative_log,
+        }, name="finish-hook-figurative.jsonl")
+    if final.action == "block" and budget_path is not None:
+        _write_state(budget_path, _next_state(state, budget, final, turn.answer, plan_keys))
+    _log_decision(state_dir, session_id, turn, final, budget, verifier, verify_model, elapsed)
+
+    if final.action != "block":
+        _record_shipped_ledger(payload, turn, state_dir, verifier, verify_model)
+    result = final.to_hook_json()
+    reminder = _planned_output_reminder(transcript_path) if result else ""
+    if reminder:
+        result["reason"] += " " + reminder
+    return result, OUTCOME_BLOCK if final.action == "block" else OUTCOME_ALLOW
 
 
 if __name__ == "__main__":

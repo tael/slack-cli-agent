@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, STOP_OUTCOME_EVENT
+
 NS_PER_S = 1_000_000_000
 
 DEFAULT_BLOCK_GRACE_S = 2.0
@@ -92,6 +94,26 @@ def _turn_events(events: Iterable[HookEvent]) -> tuple[list[HookEvent], str | No
         or e.name == "SessionEnd"
     ]
     return turn, prompt_id
+
+
+def stop_allowed(turn: list[HookEvent], stops: list[HookEvent]) -> bool:
+    """Whether the hook recorded "allow" for the turn's latest Stop.
+
+    Verdicts pair with Stops by order, so they must be as many as the Stops: a
+    missing verdict (hook off, crashed or timed out, Stop not recorded) leaves
+    the grace in charge. A verdict whose answer text differs from the Stop's
+    belongs to another Stop and does not count.
+    """
+    verdicts = [e for e in turn if e.name == STOP_OUTCOME_EVENT]
+    if not stops or len(verdicts) != len(stops):
+        return False
+    last, verdict = stops[-1].payload, verdicts[-1].payload
+    if verdict.get("outcome") != OUTCOME_ALLOW:
+        return False
+    if bool(last.get("stop_hook_active")) != bool(verdict.get("stop_hook_active")):
+        return False
+    said, seen = last.get("last_assistant_message"), verdict.get("last_assistant_message")
+    return said is None or seen is None or said == seen
 
 
 def _is_spawn(event: HookEvent) -> bool:
@@ -236,8 +258,9 @@ def decide_completion(
 
     `now_ns` is time.monotonic_ns() on the same clock as the recorded stamps.
     Without teammates the last Stop completes the turn at once when it is the
-    continuation of a blocked Stop (stop_hook_active), else once `block_grace_s`
-    passes with no further Stop, since a hook may still block it. With
+    continuation of a blocked Stop (stop_hook_active) or the Stop hook recorded
+    "allow" for it (`stop_allowed`), else once `block_grace_s` passes with no
+    further Stop, since a hook may still block it. With
     teammates every one must have a TeammateIdle (or SubagentStop) record, and
     then `team_settle_s` of silence after the last Stop is needed, because the
     lead stops again once per teammate message it consumes; without that
@@ -282,6 +305,8 @@ def grace_remaining_s(
     stops = [e for e in turn if e.name == "Stop"]
     if not stops or teammate_count(turn) != 0 or stops[-1].payload.get("stop_hook_active"):
         return None
+    if stop_allowed(turn, stops):
+        return 0.0
     return max(0.0, block_grace_s - (now_ns - stops[-1].stamp_ns) / NS_PER_S)
 
 
@@ -291,7 +316,10 @@ def _stop_reason(
 ) -> str | None:
     silent_s = (now_ns - last.stamp_ns) / NS_PER_S
     if teammate_count(turn) == 0:
-        if last.payload.get("stop_hook_active") or silent_s >= block_grace_s:
+        if (
+            last.payload.get("stop_hook_active") or silent_s >= block_grace_s
+            or stop_allowed(turn, [e for e in turn if e.name == "Stop"])
+        ):
             return REASON_STOP
         return None
     if _all_teammates_done(turn):

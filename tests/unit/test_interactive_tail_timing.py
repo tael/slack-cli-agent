@@ -20,6 +20,7 @@ from slack_cli_agent.engine.claude_interactive import transport as transport_mod
 from slack_cli_agent.engine.claude_interactive.completion import (
     NS_PER_S,
     HookEvent,
+    decide_completion,
     grace_remaining_s,
     last_stop_ns,
 )
@@ -31,6 +32,7 @@ from slack_cli_agent.observability.request_timing import (
     attribute,
     with_engine_tail,
 )
+from slack_cli_agent.storage.stop_outcome import STOP_OUTCOME_ENV
 
 
 @pytest.fixture
@@ -97,7 +99,7 @@ class TestTransportTail:
         transport = harness.transport()
         assert transport._read_timeout([]) == transport_mod.POLL_S
         far = _events(int(harness.clock.now() * NS_PER_S))
-        assert transport._read_timeout(far) == transport_mod.POLL_S
+        assert transport._read_timeout(far) == transport_mod.VERDICT_POLL_S
         past = _events(int((harness.clock.now() - 100) * NS_PER_S))
         assert transport._read_timeout(past) == transport_mod.MIN_GRACE_READ_S
 
@@ -189,3 +191,97 @@ def test_pipeline_audit_row_splits_the_tail_out_of_other() -> None:
     assert breakdown["exit_wait_sec"] == 1.2
     assert breakdown["terminate_sec"] == 0.3
     assert breakdown["other_sec"] == pytest.approx(0.7)
+
+
+def _verdict(at: int, outcome: str, **payload: object) -> HookEvent:
+    body = {"prompt_id": "p1", "outcome": outcome, "stop_hook_active": False, **payload}
+    return HookEvent("StopOutcome", at, body)
+
+
+class TestStopVerdict:
+    def test_allow_completes_before_the_grace(self) -> None:
+        events = [
+            *_events(10 * NS_PER_S, last_assistant_message="답"),
+            _verdict(11, "allow", last_assistant_message="답"),
+        ]
+        done = decide_completion(events, now_ns=10 * NS_PER_S + 1)
+        assert done is not None and done.reason == "stop"
+        assert grace_remaining_s(events, now_ns=10 * NS_PER_S) == 0.0
+
+    def test_block_keeps_waiting_for_the_continuation(self) -> None:
+        events = [*_events(10 * NS_PER_S), _verdict(11, "block")]
+        assert decide_completion(events, now_ns=10 * NS_PER_S + 1) is None
+
+    def test_no_verdict_falls_back_to_the_grace(self) -> None:
+        events = _events(10 * NS_PER_S)
+        assert decide_completion(events, now_ns=11 * NS_PER_S) is None
+        assert decide_completion(events, now_ns=12 * NS_PER_S) is not None
+
+    def test_deferred_hook_is_not_an_allow(self) -> None:
+        events = [*_events(10 * NS_PER_S), _verdict(11, "defer")]
+        assert decide_completion(events, now_ns=10 * NS_PER_S + 1) is None
+
+    def test_verdicts_must_pair_with_stops(self) -> None:
+        # Two Stops (the first was blocked) but only the first verdict is recorded.
+        events = [
+            HookEvent("UserPromptSubmit", 1, {"prompt_id": "p1"}),
+            HookEvent("Stop", 5 * NS_PER_S, {"prompt_id": "p1"}),
+            _verdict(6, "block"),
+            HookEvent("Stop", 9 * NS_PER_S, {"prompt_id": "p1", "stop_hook_active": True}),
+        ]
+        done = decide_completion(events, now_ns=9 * NS_PER_S + 1)
+        assert done is not None  # a continuation completes at once on its own rule
+        stale = [events[0], events[1], _verdict(6, "allow"), HookEvent("Stop", 9 * NS_PER_S, {"prompt_id": "p1"})]
+        assert decide_completion(stale, now_ns=9 * NS_PER_S + 1) is None
+
+    def test_verdict_for_other_answer_does_not_count(self) -> None:
+        events = [
+            *_events(10 * NS_PER_S, last_assistant_message="새 답"),
+            _verdict(11, "allow", last_assistant_message="옛 답"),
+        ]
+        assert decide_completion(events, now_ns=10 * NS_PER_S + 1) is None
+
+    def test_teammate_turn_ignores_the_verdict(self) -> None:
+        events = [
+            HookEvent("UserPromptSubmit", 1, {"prompt_id": "p1"}),
+            HookEvent("PreToolUse", 2, {"prompt_id": "p1", "tool_name": "Agent", "tool_input": {"name": "a"}}),
+            HookEvent("Stop", 10 * NS_PER_S, {"prompt_id": "p1"}),
+            _verdict(11, "allow"),
+        ]
+        assert decide_completion(events, now_ns=10 * NS_PER_S + 1) is None
+
+
+class TestTransportVerdict:
+    def _run(self, harness: Harness, outcome: str | None) -> tuple[dict[str, Any], Path]:
+        def on_read(turn_dir: Path, now: float, backend: FakePtyBackend) -> None:
+            if now >= 1 and not list(turn_dir.glob("UserPromptSubmit-*")):
+                hook(turn_dir, "UserPromptSubmit", 1)
+            if now >= 8 and not list(turn_dir.glob("Stop-*")):
+                hook(turn_dir, "Stop", 8, last_assistant_message="답", stop_hook_active=False)
+            if outcome and now >= 8.3 and not list(turn_dir.glob("StopOutcome-*")):
+                hook(turn_dir, "StopOutcome", 8.3, outcome=outcome, stop_hook_active=False, last_assistant_message="답")
+
+        harness.on_read = on_read
+        return json.loads(harness.run().stdout), harness.turn_dirs[0]
+
+    def test_allow_ends_the_tail_wait_in_a_fraction_of_the_grace(self, harness: Harness) -> None:
+        result, _ = self._run(harness, "allow")
+        assert tail_of(result)["completion_wait_sec"] < 1.0
+
+    def test_no_verdict_still_waits_the_grace(self, harness: Harness) -> None:
+        result, _ = self._run(harness, None)
+        assert tail_of(result)["completion_wait_sec"] == pytest.approx(2.0, abs=0.05)
+
+    def test_turn_dir_reaches_the_hook_through_the_env(
+        self, harness: Harness, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        seen: list[dict[str, str]] = []
+        factory = harness.factory
+
+        def spy(argv: list[str], env: Any, cwd: str) -> Any:
+            seen.append(dict(env))
+            return factory(argv, env, cwd)
+
+        monkeypatch.setattr(harness, "factory", spy)
+        self._run(harness, "allow")
+        assert seen[0][STOP_OUTCOME_ENV] == str(harness.turn_dirs[0])
