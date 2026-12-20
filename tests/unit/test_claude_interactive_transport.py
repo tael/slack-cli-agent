@@ -11,11 +11,13 @@ from typing import Any
 
 import pytest
 
+from slack_cli_agent.engine.claude_interactive import exit_handoff
 from slack_cli_agent.engine.claude_interactive.argv import (
     InteractiveArgvError,
     to_interactive_argv,
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
+from slack_cli_agent.engine.claude_interactive.exit_handoff import PendingExits
 from slack_cli_agent.engine.claude_interactive.pty_driver import (
     LIVE_BACKENDS,
     FakeClock,
@@ -86,6 +88,16 @@ class Harness:
         self.on_read: Callable[[Path, float, FakePtyBackend], None] = lambda *_: None
         self.script: list[str] = []
         self.finish_hook_timeout: float | None = None
+        self.pending_exits = PendingExits()
+        self.exit_jobs: list[Callable[[], None]] = []
+        #: When True the background exit runs right where it is scheduled; otherwise the test runs it.
+        self.inline_exit = True
+
+    def run_exit(self, job: Callable[[], None]) -> None:
+        if self.inline_exit:
+            job()
+        else:
+            self.exit_jobs.append(job)
 
     def factory(self, argv: list[str], env: Any, cwd: str) -> ScriptedBackend:
         self.argvs.append(argv)
@@ -104,7 +116,7 @@ class Harness:
     def transport(self) -> InteractiveTransport:
         return InteractiveTransport(
             SHIM, clock=self.clock, backend_factory=self.factory, fallback_runner=self.fallback,
-            startup_timeout=30.0,
+            startup_timeout=30.0, pending_exits=self.pending_exits, exit_runner=self.run_exit,
         )
 
     def run(self, timeout: float = 100.0) -> StreamedProcess:
@@ -286,7 +298,7 @@ def _deliver_and_stop(turn_dir: Path, now: float) -> None:
         hook(turn_dir, "Stop", 2, last_assistant_message="끝")
 
 
-def test_unresponsive_exit_is_bounded_by_deadline(harness: Harness) -> None:
+def test_unresponsive_exit_does_not_hold_the_result(harness: Harness) -> None:
     class Stubborn(ScriptedBackend):
         def send_exit(self) -> None:
             self.exit_sent = True
@@ -297,14 +309,109 @@ def test_unresponsive_exit_is_bounded_by_deadline(harness: Harness) -> None:
         harness.backends[-1] = backend
         return backend
 
+    harness.inline_exit = False
     harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
     transport = harness.transport()
     transport.backend_factory = factory
     env = {"HOME": str(harness.tmp), "CLAUDE_CODE_TMPDIR": str(harness.tmp)}
     done = transport.run(make_cmd(), str(harness.tmp / "cwd"), 4.0, env)
     assert json.loads(done.stdout)["result"] == "끝"
-    assert harness.clock.now() <= 4.0 + 0.5
-    assert harness.backends[0].terminate_graces[0] == 0.5
+    returned_at = harness.clock.now()
+    assert returned_at <= 4.0 + 0.5
+    backend = harness.backends[0]
+    assert not backend.exit_sent and not backend.terminated
+    (job,) = harness.exit_jobs
+    job()
+    assert backend.exit_sent and backend.terminated
+    assert harness.clock.now() - returned_at <= exit_handoff.EXIT_WAIT_S + 0.5
+    assert backend.terminate_graces[0] == exit_handoff.TERMINATE_GRACE
+
+
+def test_result_returns_before_exit_and_registration_lasts_until_it_is_gone(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    done = harness.run()
+    assert json.loads(done.stdout)["result"] == "끝"
+    backend = harness.backends[0]
+    assert not backend.exit_sent and not backend.terminated
+    assert backend in LIVE_BACKENDS.snapshot()
+    assert harness.pending_exits.is_pending(SID)
+    assert harness.turn_dirs[0].exists()
+    tail = json.loads(done.stdout)["interactive"]["tail_sec"]
+    assert tail["exit_wait_sec"] == 0 and tail["terminate_sec"] == 0
+    harness.exit_jobs[0]()
+    assert backend.exit_sent and backend.terminated
+    assert backend not in LIVE_BACKENDS.snapshot()
+    assert not harness.pending_exits.is_pending(SID)
+    assert not harness.turn_dirs[0].exists()
+
+
+def test_worker_shutdown_reaps_a_pending_exit(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    harness.run()
+    backend = harness.backends[0]
+    LIVE_BACKENDS.terminate_all()
+    assert backend.terminated
+    harness.exit_jobs[0]()
+    assert not harness.pending_exits.is_pending(SID)
+
+
+def test_next_turn_of_the_session_waits_for_the_previous_exit(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    harness.run()
+    first = harness.backends[0]
+    before = harness.clock.now()
+    second_done = harness.run()
+    assert json.loads(second_done.stdout)["result"] == "끝"
+    # Nothing ran the first exit, so the gate used its whole budget and then killed it.
+    assert harness.clock.now() - before >= exit_handoff.GATE_BUDGET_S
+    assert first.terminated and not first.exit_sent
+    assert len(harness.backends) == 2
+    assert harness.argvs[1] is not harness.argvs[0]
+
+
+def test_next_turn_does_not_wait_once_the_previous_exit_finished(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    harness.run()
+    harness.exit_jobs[0]()
+    before = harness.clock.now()
+    harness.run()
+    assert harness.clock.now() - before < exit_handoff.GATE_BUDGET_S
+
+
+def test_gate_ignores_other_sessions(harness: Harness) -> None:
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    harness.run()
+    assert harness.pending_exits.wait("another-session", harness.clock) is True
+    assert harness.clock.now() < exit_handoff.GATE_BUDGET_S
+
+
+def test_failed_job_still_releases_the_session(harness: Harness) -> None:
+    class Broken(ScriptedBackend):
+        def send_exit(self) -> None:
+            raise OSError("pty gone")
+
+    def factory(argv: list[str], env: Any, cwd: str) -> ScriptedBackend:
+        base = harness.factory(argv, env, cwd)
+        backend = Broken(harness.clock, base._on_read)
+        harness.backends[-1] = backend
+        return backend
+
+    harness.inline_exit = False
+    harness.on_read = lambda turn_dir, now, backend: _deliver_and_stop(turn_dir, now)
+    transport = harness.transport()
+    transport.backend_factory = factory
+    env = {"HOME": str(harness.tmp), "CLAUDE_CODE_TMPDIR": str(harness.tmp)}
+    transport.run(make_cmd(), str(harness.tmp / "cwd"), 100.0, env)
+    with pytest.raises(OSError):
+        harness.exit_jobs[0]()
+    assert harness.backends[0].terminated
+    assert not harness.pending_exits.is_pending(SID)
+    assert harness.backends[0] not in LIVE_BACKENDS.snapshot()
 
 
 def test_permission_lookalike_text_gets_no_escape(harness: Harness) -> None:

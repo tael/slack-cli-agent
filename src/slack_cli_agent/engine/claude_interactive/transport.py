@@ -43,6 +43,15 @@ from slack_cli_agent.engine.claude_interactive.completion import (
     turn_teammate_count,
 )
 from slack_cli_agent.engine.claude_interactive.env import interactive_env
+from slack_cli_agent.engine.claude_interactive.exit_handoff import (
+    GATE_BUDGET_S,
+    PENDING_EXITS,
+    ExitRunner,
+    ExitScheduler,
+    PendingExits,
+    TurnOwnership,
+    run_in_daemon_thread,
+)
 from slack_cli_agent.engine.claude_interactive.pty_driver import (
     LIVE_BACKENDS,
     TERMINATE_GRACE,
@@ -75,7 +84,6 @@ MIN_TERMINATE_GRACE_S = 0.5
 PERMISSION_TAIL = 800
 PERMISSION_EXCERPT = 200
 STARTUP_TIMEOUT_S = 120.0
-EXIT_WAIT_S = 10.0
 POLL_S = 0.5
 #: Read tick while a Stop waits for the hook's verdict, so an allow ends the turn within this.
 VERDICT_POLL_S = 0.1
@@ -143,6 +151,8 @@ class InteractiveTransport:
     fallback_runner: FallbackRunner = run_streaming
     startup_timeout: float = STARTUP_TIMEOUT_S
     keep_turn_dir: bool = False
+    pending_exits: PendingExits = PENDING_EXITS
+    exit_runner: ExitRunner = run_in_daemon_thread
 
     def run(
         self, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str] | None = None,
@@ -150,11 +160,16 @@ class InteractiveTransport:
     ) -> StreamedProcess:
         base_env = dict(env) if env is not None else {}
         turn_dir = Path(tempfile.mkdtemp(prefix="dmi-turn-", dir=base_env.get("CLAUDE_CODE_TMPDIR") or None))
+        ownership = TurnOwnership(turn_dir)
         try:
-            return self._run_in(turn_dir, cmd, cwd, timeout, base_env, on_stdout_line)
+            return self._run_in(ownership, cmd, cwd, timeout, base_env, on_stdout_line)
         finally:
-            if not self.keep_turn_dir:
-                shutil.rmtree(turn_dir, ignore_errors=True)
+            if not ownership.handed_off:
+                self._remove_turn_dir(turn_dir)
+
+    def _remove_turn_dir(self, turn_dir: Path) -> None:
+        if not self.keep_turn_dir:
+            shutil.rmtree(turn_dir, ignore_errors=True)
 
     def _fallback(
         self, reason: str, cmd: list[str], cwd: str, timeout: float, env: Mapping[str, str],
@@ -169,9 +184,10 @@ class InteractiveTransport:
         )
 
     def _run_in(
-        self, turn_dir: Path, cmd: list[str], cwd: str, timeout: float, env: dict[str, str],
+        self, ownership: TurnOwnership, cmd: list[str], cwd: str, timeout: float, env: dict[str, str],
         on_stdout_line: Callable[[str], None] | None,
     ) -> StreamedProcess:
+        turn_dir = ownership.turn_dir
         try:
             session_id = session_id_of(cmd)
             argv = to_interactive_argv(cmd, turn_dir, self.shim_python)
@@ -181,6 +197,8 @@ class InteractiveTransport:
         offset = transcript_size(transcript)
         started = self.clock.now()
         deadline = started + timeout
+        # A resumed session must not start while its previous process is still shutting down.
+        self.pending_exits.wait(session_id, self.clock, min(GATE_BUDGET_S, max(timeout, 0.0)))
         backend = self.backend_factory(argv, {**interactive_env(env), STOP_OUTCOME_ENV: str(turn_dir)}, cwd)
         # Registered so a worker exit mid-turn still kills the group.
         LIVE_BACKENDS.add(backend)
@@ -199,12 +217,16 @@ class InteractiveTransport:
                 return self._fallback(
                     f"startup:{startup.status.value}", cmd, cwd, remaining, env, on_stdout_line,
                 )
-            return self._finish(backend, turn_dir, transcript, offset, session_id, started, deadline, cmd, timeout)
+            return self._finish(
+                backend, ownership, transcript, offset, session_id, started, deadline, cmd, timeout,
+            )
         finally:
             try:
-                backend.terminate()
+                if not ownership.handed_off:
+                    backend.terminate()
             finally:
-                LIVE_BACKENDS.discard(backend)
+                if not ownership.handed_off:
+                    LIVE_BACKENDS.discard(backend)
                 withdraw_kill()
 
     def _timeout(
@@ -222,9 +244,10 @@ class InteractiveTransport:
         )
 
     def _finish(
-        self, backend: PtyBackend, turn_dir: Path, transcript: Path, offset: int, session_id: str,
+        self, backend: PtyBackend, ownership: TurnOwnership, transcript: Path, offset: int, session_id: str,
         started: float, deadline: float, cmd: list[str], timeout: float,
     ) -> StreamedProcess:
+        turn_dir = ownership.turn_dir
         hook_timeout = finish_hook_timeout_s(cmd)
         verdict_wait_s = None if hook_timeout is None else hook_timeout + VERDICT_WAIT_MARGIN_S
         waits = StopWaits(verdict_wait_s=verdict_wait_s)
@@ -254,7 +277,8 @@ class InteractiveTransport:
                 verdict_wait_s or 0.0, session_id,
             )
         decided = self.clock.now()
-        exit_wait_sec, terminate_sec = self._leave(backend, completion, deadline)
+        hand_off = completion is not None and backend.poll() is None
+        terminate_sec = 0.0 if hand_off else self._reap(backend, deadline)
         if completion is None:
             return StreamedProcess(
                 list(cmd), backend.returncode or 1,
@@ -262,9 +286,16 @@ class InteractiveTransport:
                 "interactive_exited_without_result\n",
                 output_truncated=False,
             )
-        tail = self._tail_sec(events, decided, exit_wait_sec, terminate_sec)
+        # The exit wait runs off the request path, so the turn reports none of it.
+        tail = self._tail_sec(events, decided, 0.0, terminate_sec)
         extra = {"execution_path": PATH_INTERACTIVE, TAIL_KEY: tail, **denials.as_block()}
-        return self._render(completion, transcript, offset, session_id, started, extra)
+        result = self._render(completion, transcript, offset, session_id, started, extra)
+        if hand_off:
+            ownership.handed_off = True
+            ExitScheduler(self.clock, self.pending_exits, self.exit_runner).start(
+                backend, session_id, lambda: self._remove_turn_dir(turn_dir),
+            )
+        return result
 
     def _read_timeout(self, events: list[HookEvent], verdict_wait_s: float | None = None) -> float:
         """One poll tick, shortened to land on the Stop grace expiry when that comes sooner."""
@@ -291,22 +322,11 @@ class InteractiveTransport:
     def _grace(self, deadline: float) -> float:
         return min(TERMINATE_GRACE, max(deadline - self.clock.now(), MIN_TERMINATE_GRACE_S))
 
-    def _leave(
-        self, backend: PtyBackend, completion: Completion | None, deadline: float,
-    ) -> tuple[float, float]:
-        """The answer is decided; every wait here stays inside the request deadline.
-
-        Returns (seconds waiting for /exit, seconds in terminate).
-        """
+    def _reap(self, backend: PtyBackend, deadline: float) -> float:
+        """Terminates a process that needs no graceful exit; returns the seconds spent."""
         begun = self.clock.now()
-        if completion is not None and backend.poll() is None:
-            backend.send_exit()
-            until = min(begun + EXIT_WAIT_S, deadline)
-            while backend.poll() is None and self.clock.now() < until:
-                backend.read(min(POLL_S, max(until - self.clock.now(), 0.0)))
-        exited = self.clock.now()
         backend.terminate(grace=self._grace(deadline))
-        return exited - begun, self.clock.now() - exited
+        return self.clock.now() - begun
 
     @staticmethod
     def is_permission_prompt(tail: str) -> bool:
