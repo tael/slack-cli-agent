@@ -48,6 +48,12 @@ class EngineRegistry:
         return sorted(self._classes)
 
 
+def research_engine_types(registry: EngineRegistry) -> frozenset[str]:
+    """Types of the registered engines whose CLI takes delegated web research."""
+    classes = (registry.engine_class(name) for name in registry.available())
+    return frozenset(cls.name for cls in classes if cls is not None and cls.delegates_research)
+
+
 def default_registry() -> EngineRegistry:
     """The engines this package ships. Plugins add their own on top of this.
 

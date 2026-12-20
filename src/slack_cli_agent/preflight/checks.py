@@ -29,7 +29,7 @@ from ..engine.capability import ToolRestriction
 from ..engine.claude_settings import load_merged_settings
 from ..engine.environment import registry
 from ..engine.mcp_health import broken_mcp_servers, foreign_bot_mcp_paths, foreign_bot_skill_links
-from ..engine.registry import default_registry, registry_for_profile
+from ..engine.registry import default_registry, registry_for_profile, research_engine_types
 from ..prompt.library import PromptLibrary
 from .check import CheckResult, PreflightCheck, PreflightContext
 
@@ -78,6 +78,7 @@ class AgentFileCheck(PreflightCheck):
     def run(self, ctx: PreflightContext) -> CheckResult:
         profile = ctx.profile
         engines = registry_for_profile(profile)
+        research = research_engine_types(engines)
         problems: list[str] = []
         specs = [profile.primary_engine]
         if profile.fallback_engine:
@@ -88,7 +89,7 @@ class AgentFileCheck(PreflightCheck):
             takes = engine_class is not None and engine_class.takes_subagents
             reads_files = reads_files or (spec.takes_default_agents(takes) and not profile.agents_defaults_off)
             try:
-                profile.agents_for(spec, engine_takes_subagents=takes)
+                profile.agents_for(spec, engine_takes_subagents=takes, research_engine_types=research)
             except ConfigError as exc:
                 if str(exc) not in problems:
                     problems.append(str(exc))

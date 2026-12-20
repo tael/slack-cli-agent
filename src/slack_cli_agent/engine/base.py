@@ -591,6 +591,7 @@ class Engine(ProcessEnvMixin, ABC):
     #: moves along that ladder, so a CLI-only name would need a rename step.
     supported_efforts: ClassVar[tuple[str, ...]] = EFFORT_LEVELS
 
+    delegates_research: ClassVar[bool] = False
     #: Whether a resumed turn re-sends instructions the session already has.
     #: Only the engines that fold instructions into the resumed prompt
     #: turn this on; claude passes them on their own argument.
@@ -609,11 +610,11 @@ class Engine(ProcessEnvMixin, ABC):
         self._instruction_ledger = InstructionLedger(refresh_after=self.instruction_refresh_after)
 
     def agent_table(self) -> Mapping[str, AgentDefinition]:
-        """The subagents a turn on this engine can call: the core defaults the
-        engine's spec takes plus the profile's own (Profile.agents_for). The one
-        table has_subagents, engine/claude._agent_args and the pipeline's
-        worker list all read."""
-        return self.profile.agents_for(self.spec, engine_takes_subagents=self.takes_subagents)
+        """The subagents a turn on this engine can call (Profile.agents_for): the one
+        table has_subagents, _agent_args and the pipeline's worker list read."""
+        types = frozenset(cls.name for cls in Engine.__subclasses__() if cls.delegates_research)
+        return self.profile.agents_for(
+            self.spec, engine_takes_subagents=self.takes_subagents, research_engine_types=types)
 
     def has_subagents(self) -> bool:
         """Whether this engine has subagents for a delegating turn to call.

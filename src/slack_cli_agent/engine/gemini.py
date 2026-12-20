@@ -164,6 +164,7 @@ class GeminiEngine(Engine):
     name = "gemini"
     announces_readable_paths = True
     shell_always_attached = True
+    delegates_research = True
     #: agy carries instructions in the prompt on every turn, so a resumed
     #: turn's blocks are in the conversation as much as the first one's.
     dedups_resumed_instructions = True

@@ -12,6 +12,7 @@ from slack_cli_agent.config.default_agents import default_agents
 from slack_cli_agent.config.profile import Profile
 
 BINARY = "/opt/fake/gemini-cli"
+_TYPES = frozenset({"gemini"})
 
 
 def _profile(primary: str = "claude", fallback: str | None = None, **gemini_extra: Any) -> Profile:
@@ -34,14 +35,14 @@ def _profile(primary: str = "claude", fallback: str | None = None, **gemini_extr
 
 
 def _model(profile: Profile) -> str:
-    found = research_routing.gemini_research(profile)
+    found = research_routing.gemini_research(profile, _TYPES)
     assert found is not None
     return found.model
 
 
 def _lookup_prompt(profile: Profile) -> str:
     claude = profile.primary_engine
-    return profile.agents_for(claude, engine_takes_subagents=True)["lookup"].prompt
+    return profile.agents_for(claude, engine_takes_subagents=True, research_engine_types=_TYPES)["lookup"].prompt
 
 
 @pytest.fixture(autouse=True)
@@ -82,7 +83,13 @@ def test_model_priority(which_ok: None, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv(research_routing.MODEL_ENV, "env-model")
     assert _model(plain) == "env-model"
     configured = _profile(fallback="gemini", research_gemini_model="opt-model", research_gemini_effort="high")
-    found = research_routing.gemini_research(configured)
+    found = research_routing.gemini_research(configured, _TYPES)
     assert found is not None
     assert (found.model, found.effort) == ("opt-model", "high")
     assert "--model opt-model --effort high" in _lookup_prompt(configured)
+
+
+def test_registry_research_types() -> None:
+    from slack_cli_agent.engine.registry import default_registry, research_engine_types
+
+    assert research_engine_types(default_registry()) == _TYPES

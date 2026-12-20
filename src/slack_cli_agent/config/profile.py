@@ -771,7 +771,7 @@ class Profile:
         return problems
 
     def agents_for(
-        self, spec: EngineSpec, *, engine_takes_subagents: bool,
+        self, spec: EngineSpec, *, engine_takes_subagents: bool, research_engine_types: frozenset[str] = frozenset(),
     ) -> Mapping[str, AgentDefinition]:
         """The subagents a turn on `spec` can call.
 
@@ -780,7 +780,8 @@ class Profile:
         the profile drops that default, and `"agents": false` drops all of
         them. The advisor takes the engine's advisor model and is absent when
         the engine has none. `agent_models` then overrides the model of any
-        worker in the merged table, the advisor included.
+        worker in the merged table, the advisor included. An empty
+        `research_engine_types` leaves the lookup worker as it is.
         """
         merged: dict[str, AgentDefinition] = {}
         advisor_model = spec.advisor_model_for(engine_takes_subagents)
@@ -795,7 +796,7 @@ class Profile:
                 if name in self.agents:
                     continue
                 definition = self._for_this_bot(definition)
-                if name == LOOKUP_NAME and (research := gemini_research(self)) is not None:
+                if name == LOOKUP_NAME and (research := gemini_research(self, research_engine_types)) is not None:
                     definition = replace(definition, prompt=definition.prompt + research.clause())
                 merged[name] = definition
         merged.update({name: self._with_slots_filled(definition) for name, definition in self.agents.items()})

@@ -47,12 +47,14 @@ class ResearchGemini:
         return CLAUSE_TEMPLATE.format(binary=self.binary, model=self.model, effort=self.effort)
 
 
-def gemini_research(profile: Profile, env: Mapping[str, str] | None = None) -> ResearchGemini | None:
-    """The Gemini route for lookup, or None when this host has no usable gemini engine."""
+def gemini_research(
+    profile: Profile, research_engine_types: frozenset[str], env: Mapping[str, str] | None = None,
+) -> ResearchGemini | None:
+    """The research route for lookup, or None when no engine of `research_engine_types` is usable here."""
     source = os.environ if env is None else env
     if str(source.get(DISABLE_ENV, "")).strip().lower() in _OFF:
         return None
-    spec = _gemini_spec(profile)
+    spec = _research_spec(profile, research_engine_types)
     if spec is None:
         return None
     resolved = shutil.which(str(spec.binary))
@@ -69,9 +71,9 @@ def gemini_research(profile: Profile, env: Mapping[str, str] | None = None) -> R
     return ResearchGemini(binary=str(spec.binary), model=model, effort=effort)
 
 
-def _gemini_spec(profile: Profile) -> EngineSpec | None:
+def _research_spec(profile: Profile, research_engine_types: frozenset[str]) -> EngineSpec | None:
     for spec in (profile.primary_engine, profile.fallback_engine):
-        if spec is not None and spec.type == "gemini":
+        if spec is not None and spec.type in research_engine_types:
             return spec
     return None
 
