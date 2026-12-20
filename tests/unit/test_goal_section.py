@@ -78,6 +78,10 @@ class TestCheckFirstOrder:
         assert "먼저 직접 조회해 확정한다" in text
         assert "확인되지 않았다" in text
 
+    def test_card_syntax_is_taught_in_the_rich_prompt_only(self):
+        assert ":::card 제목 | 부제" in _asset("slack_format_rich")
+        assert ":::card" not in _asset("slack_format_plain")
+
     def test_never_disclose_tries_other_paths_first(self):
         text = _asset("never_disclose")
 

@@ -147,6 +147,14 @@ class PreflightSuite:
     def checks(self) -> tuple[PreflightCheck, ...]:
         return self._checks
 
+    def without_spawning(self) -> PreflightSuite:
+        """Switches the MCP server check to its static form, which starts nothing."""
+        self._checks = tuple(
+            McpServerCheck(static_only=True) if isinstance(check, McpServerCheck) else check
+            for check in self._checks
+        )
+        return self
+
     def run(self, profile: Profile) -> PreflightReport:
         checks = self._checks + self._plugin_checks(profile)
         return PreflightRunner(checks).run_all(PreflightContext(profile=profile))

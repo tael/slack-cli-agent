@@ -150,6 +150,12 @@ def blocks_to_text(blocks: Any) -> str:
                 out.append(body)
         elif kind == "divider":
             out.append("---")
+        elif kind == "container":
+            title = (block.get("title") or {}).get("text") or ""
+            body = blocks_to_text(block.get("child_blocks"))
+            card = "\n\n".join(p for p in (f"**{title}**" if title else "", body) if p)
+            if card:
+                out.append(card)
         elif kind == "table":
             for row in block.get("rows") or []:
                 cells = [
