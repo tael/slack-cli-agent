@@ -460,6 +460,12 @@ class RuntimeSettings:
     #: scan rooted there through. Passed to the hooks as SCA_TCC_EXEMPT_PATHS.
     tcc_exempt_paths: tuple[str, ...] = ()
 
+    #: What the payment guards protect, by name; the repo names none (guard/payment_config).
+    #: Keys: protected_paths, protected_keychain_services, gated_commands, env_override_names,
+    #: command_state_markers, order_keys. Empty protects nothing by name. Passed to the hooks
+    #: as JSON in the engine environment; read when the bot starts.
+    payment_guard: Mapping[str, Any] = field(default_factory=dict, hash=False, compare=False)
+
     def retrieval_config(self) -> RetrievalConfig:
         return retrieval_config_from(self.retrieval)
 

@@ -207,6 +207,8 @@ class TurnPolicy:
     # settings.pending_ledger. False drops the cross-turn ledger chain from
     # this bot's turns (guard/pending_ledger); the same-turn blocks stay.
     pending_ledger: bool = True
+    # settings.payment_guard as the JSON the hooks read; "" passes nothing.
+    payment_guard_env: str = ""
     auto_resume: AutoResume | None = None
     request_timeout_sec: float = 900
     # Read every turn, so the retrieval block can be switched off without a

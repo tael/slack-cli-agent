@@ -24,6 +24,7 @@ from ..guard import pending_ledger as _ledger
 from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OUTPUT_MODES, VERIFY_MAX_BLOCKS_ENV
 from ..guard.lite import LITE_OPEN_ENV
 from ..guard.lite_change import OWNER_TIERS
+from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -104,6 +105,7 @@ class EngineEnvMixin:
         _stage_spans: StageSpanPublisher | None
         _channels: ChannelLookupPort
         _pending_ledger: bool
+        _payment_guard_env: str
         _owner_user_id: str
         _name_resolver: Callable[[str], str]
         _participants: Callable[[str, str], tuple[tuple[str, str], ...]] | None
@@ -177,6 +179,8 @@ class EngineEnvMixin:
             "OWNER_NAME": self._owner_name(),
             # guard/pending_ledger: "0" drops the cross-turn ledger chain.
             _ledger.OFF_ENV: "1" if self._pending_ledger else "0",
+            # guard/payment_config: what the payment guards protect, from the profile.
+            PAYMENT_GUARD_ENV: self._payment_guard_env,
         }
 
     #: Tiers whose turn the Stop hook's model verify blocks at most once.

@@ -17,6 +17,7 @@ from ...engine.transcript import (
 )
 from ...guard import lite_change
 from ...guard.figurative import FigurativeGuard
+from ...guard.payment_config import PaymentGuardConfig
 from ...observability.blocked_selfheal import (
     OFF_ENV as BLOCKED_SELFHEAL_OFF_ENV,
 )
@@ -148,6 +149,7 @@ class PipelineWiring:
                     # Picks the MCP servers to attach from the request kind; empty attaches all.
                     mcp_routing=app._settings.mcp_routing, turn_token_warn=app._settings.turn_token_warn,
                     pending_ledger=app._settings.pending_ledger,
+                    payment_guard_env=PaymentGuardConfig.from_mapping(app._settings.payment_guard).to_env_value(),
                     auto_resume=build_auto_resume(
                         app._settings, app.audit(), app.queue(), app._profile.state_dir, app._turn_progress,
                     ),

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from planner_reply import settle
 
-from slack_cli_agent.guard import order_match, plan_start, plan_steps
+from slack_cli_agent.guard import payment_config, plan_start, plan_steps
 from slack_cli_agent.guard.plan_agent import PLANNER_NAME
 from slack_cli_agent.guard.pretool import plan_gate
 from slack_cli_agent.observability import progress_hook
@@ -629,7 +629,8 @@ def test_step_run_still_blocks_other_scripts(tmp_path: Path, command: str) -> No
 _KEYPAD_ORDER = {
     "item": "상품권 2장", "price": 100000, "address": "서울 가상구 가상로 12 101동 101호", "card": "NH농협 1234",
 }
-_KEYPAD_CMD = "node ~/.shinji/skills/installed/browser/scripts/browser.mjs keypad-pin --step 1 --approved"
+_PAY_CONFIG = payment_config.PaymentGuardConfig.from_mapping({"gated_commands": ["pay-pin"]})
+_KEYPAD_CMD = "node ~/.acme/skills/installed/browser/scripts/browser.mjs pay-pin --step 1 --approved"
 
 
 def _keypad_gate(tmp_path: Path, command: str, order: dict[str, object] | None, approve: bool = True) -> str:
@@ -640,7 +641,7 @@ def _keypad_gate(tmp_path: Path, command: str, order: dict[str, object] | None, 
     if order is not None:
         args = ["hold", "--order", json.dumps(order, ensure_ascii=False), "결제"]
     assert plan_steps.run_command(path, args, env1)[0] == 0
-    env2 = {"TURN_ID": "C1:2.0", "TURN_TIER": "owner"}
+    env2 = {"TURN_ID": "C1:2.0", "TURN_TIER": "owner", payment_config.ENV: _PAY_CONFIG.to_env_value()}
     if approve:
         assert plan_steps.run_command(path, ["approve"], env2)[0] == 0
     data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": "Bash", "tool_input": {"command": command}}
@@ -649,7 +650,8 @@ def _keypad_gate(tmp_path: Path, command: str, order: dict[str, object] | None, 
 
 def test_keypad_pin_without_any_ledger_is_denied(tmp_path: Path) -> None:
     data = {"transcript_path": str(tmp_path / "s.jsonl"), "tool_name": "Bash", "tool_input": {"command": _KEYPAD_CMD}}
-    assert "승인된 단계 안에서만" in plan_steps.gate(data, {"TURN_ID": "C1:1.0"})
+    env = {"TURN_ID": "C1:1.0", payment_config.ENV: _PAY_CONFIG.to_env_value()}
+    assert "승인된 단계 안에서만" in plan_steps.gate(data, env)
 
 
 def test_keypad_pin_needs_approved_step_flag_and_full_order_spec(tmp_path: Path) -> None:
@@ -661,17 +663,26 @@ def test_keypad_pin_needs_approved_step_flag_and_full_order_spec(tmp_path: Path)
     assert "--approved" in _keypad_gate(tmp_path / "c", no_flag, _KEYPAD_ORDER)
 
 
-def test_keypad_pin_passes_the_keypad_rules_with_full_approved_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(order_match, "ADDRESS_ALIASES_PATH", tmp_path / "none.json")
+def test_keypad_pin_passes_the_keypad_rules_with_full_approved_order(tmp_path: Path) -> None:
     (tmp_path / "order-observed.json").write_text(json.dumps(_KEYPAD_ORDER, ensure_ascii=False), encoding="utf-8")
     assert _keypad_gate(tmp_path, _KEYPAD_CMD, _KEYPAD_ORDER) == ""
 
 
 def test_keypad_word_in_text_commands_is_not_a_keypad_call() -> None:
-    assert plan_steps.keypad_denial(None, 'git commit -m "browser keypad-pin 설명"') == ("", "")
-    assert plan_steps.keypad_denial(None, "node browser.mjs click --text 확인") == ("", "")
+    assert plan_steps.keypad_denial(None, 'git commit -m "browser pay-pin 설명"', _PAY_CONFIG) == ("", "")
+    assert plan_steps.keypad_denial(None, "node browser.mjs click --text 확인", _PAY_CONFIG) == ("", "")
+
+
+def test_gated_command_without_settings_is_not_gated() -> None:
+    assert plan_steps.keypad_denial(None, _KEYPAD_CMD) == ("", "")
+
+
+def test_gated_command_names_come_from_settings(tmp_path: Path) -> None:
+    other = payment_config.PaymentGuardConfig.from_mapping({"gated_commands": ["other-pin"], "order_keys": ["item"]})
+    command = _KEYPAD_CMD.replace("pay-pin", "other-pin")
+    assert "other-pin" in plan_steps.keypad_denial(None, command, other)[0]
+    assert plan_steps.keypad_denial(None, _KEYPAD_CMD, other) == ("", "")
+    assert plan_steps.gated_command_name(command, other) == "other-pin"
 
 
 def _main_approved_ledger(tmp_path: Path) -> None:

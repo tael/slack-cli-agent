@@ -90,6 +90,13 @@ def test_missing_observed_field_is_rejected() -> None:
     assert match_order(SPEC, seen) == (False, ["card 관측값이 없다"])
 
 
+def test_aliases_path_is_under_the_state_directory(tmp_path: Path) -> None:
+    assert order_match.aliases_path(str(tmp_path)) == tmp_path / "order-address-aliases.json"
+    assert order_match.aliases_path("") is None
+    assert order_match.aliases_path(None) is None
+    assert order_match.load_aliases(None) == []
+
+
 def test_load_aliases_tolerates_missing_and_bad_files(tmp_path: Path) -> None:
     assert order_match.load_aliases(tmp_path / "none.json") == []
     bad = tmp_path / "bad.json"
@@ -104,7 +111,7 @@ def _approved_ledger(tmp_path: Path, hold_args: list[str]) -> tuple[Path, dict[s
     path = plan_steps.ledger_path(str(tmp_path / "s.jsonl"))
     env = {"TURN_ID": "C1:1.0", "TURN_TIER": "owner"}
     assert plan_steps.run_command(path, ["hold", *hold_args], env)[0] == 0
-    env2 = {"TURN_ID": "C1:2.0", "TURN_TIER": "owner"}
+    env2 = {"TURN_ID": "C1:2.0", "TURN_TIER": "owner", "SCA_STATE_DIR": str(tmp_path)}
     assert plan_steps.run_command(path, ["approve"], env2)[0] == 0
     data: dict[str, object] = {
         "transcript_path": str(tmp_path / "s.jsonl"), "tool_name": "Bash",
@@ -114,10 +121,9 @@ def _approved_ledger(tmp_path: Path, hold_args: list[str]) -> tuple[Path, dict[s
 
 
 @pytest.fixture
-def aliases_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    f = tmp_path / "aliases.json"
+def aliases_file(tmp_path: Path) -> None:
+    f = tmp_path / order_match.ADDRESS_ALIASES_FILENAME
     f.write_text(json.dumps(ALIASES, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(order_match, "ADDRESS_ALIASES_PATH", f)
 
 
 def test_hold_keeps_order_spec_on_step(tmp_path: Path) -> None:

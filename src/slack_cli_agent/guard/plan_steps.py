@@ -50,7 +50,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard import hookkit, plan_agent
 
-from slack_cli_agent.guard import order_match
+from slack_cli_agent.guard import order_match, payment_config
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -74,9 +74,6 @@ OWNER_TIERS = frozenset({"owner", "owner_trusted"})
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch"})
 APPROVED_FLAG = "--approved"
 ORDER_FLAG = "--order"
-KEYPAD_COMMAND = "keypad-pin"
-#: Order spec keys a step must carry before keypad-pin may run under it.
-KEYPAD_ORDER_KEYS = ("item", "price", "address", "card")
 #: A library name alone is prose (a memo, a grep pattern, a keyword list);
 #: only its use as code counts: an import, a require, a CLI call, or an API call.
 DIRECT_BROWSER_USE = re.compile(
@@ -246,7 +243,7 @@ def order_mismatch(path: Path, ledger: dict[str, Any], aliases_path: Path | None
         observed = None
     if not isinstance(observed, dict):
         return f"주문서 관측값 파일({order_match.OBSERVED_FILENAME})이 없거나 읽히지 않는다"
-    aliases = order_match.load_aliases(aliases_path or order_match.ADDRESS_ALIASES_PATH)
+    aliases = order_match.load_aliases(aliases_path)
     reasons: list[str] = []
     for spec in specs:
         reasons.extend(order_match.match_order(spec, observed, aliases)[1])
@@ -508,9 +505,9 @@ def _approved_click(command: str) -> bool:
     return any(_approved_click(inner) for inner in hookkit.inner_shell_cmds(body))
 
 
-def _keypad_segments(command: str) -> list[list[str]]:
-    """Token lists of the shell segments that run the browser skill's keypad-pin command."""
-    if "browser" not in command and "$B" not in command and "${B}" not in command:
+def _keypad_segments(command: str, gated: tuple[str, ...]) -> list[list[str]]:
+    """Token lists of the shell segments that run a gated payment command of the browser skill."""
+    if not gated or ("browser" not in command and "$B" not in command and "${B}" not in command):
         return []
     body = hookkit.strip_heredocs(command)
     found: list[list[str]] = []
@@ -518,35 +515,46 @@ def _keypad_segments(command: str) -> list[list[str]]:
         tokens = [t for t in hookkit.words(segment) if not _ASSIGNMENT.match(t)]
         if not tokens or tokens[0].rsplit("/", 1)[-1] in TEXT_ONLY_HEADS:
             continue
-        if KEYPAD_COMMAND in tokens:
+        if any(name in tokens for name in gated):
             found.append(tokens)
     for inner in hookkit.inner_shell_cmds(body):
-        found.extend(_keypad_segments(inner))
+        found.extend(_keypad_segments(inner, gated))
     return found
 
 
-def keypad_denial(ledger: dict[str, Any] | None, command: str) -> tuple[str, str]:
-    """(reason, rule) when a keypad-pin call lacks an approved running step that carries
-    an order spec with all four payment items; ("", "") otherwise."""
-    segments = _keypad_segments(command)
+def gated_command_name(command: str, config: payment_config.PaymentGuardConfig) -> str:
+    """The configured gated command a call runs; "" when it runs none."""
+    segments = _keypad_segments(command, config.gated_commands)
+    return next((n for tokens in segments for n in config.gated_commands if n in tokens), "")
+
+
+def keypad_denial(
+    ledger: dict[str, Any] | None, command: str, config: payment_config.PaymentGuardConfig | None = None,
+) -> tuple[str, str]:
+    """(reason, rule) when a gated payment command lacks an approved running step that carries
+    an order spec with every configured order key; ("", "") otherwise, and always when no
+    command is gated (settings.payment_guard.gated_commands)."""
+    config = config or payment_config.PaymentGuardConfig()
+    segments = _keypad_segments(command, config.gated_commands)
     if not segments:
         return "", ""
+    name = gated_command_name(command, config)
     if ledger is None or ledger.get("status") != "active":
         return (
-            "keypad-pin 은 승인된 단계 안에서만 쓴다. 지금 실행 중인 단계가 없다. "
+            f"{name} 은 승인된 단계 안에서만 쓴다. 지금 실행 중인 단계가 없다. "
             "`hold --order <상품·금액·배송지·카드 JSON> <내용>` 으로 승인 단계를 만들고 소유자 승인을 기다린다"
         ), "keypad_without_step"
     if not all(APPROVED_FLAG in tokens for tokens in segments):
-        return "keypad-pin 은 --approved 와 함께만 실행한다", "keypad_without_approved_flag"
+        return f"{name} 은 --approved 와 함께만 실행한다", "keypad_without_approved_flag"
     for step in ledger.get("steps") or []:
         if not (isinstance(step, dict) and step.get("approved") and step.get("status") not in FINISHED):
             continue
         order = step.get("order")
-        if isinstance(order, dict) and all(order.get(k) not in (None, "") for k in KEYPAD_ORDER_KEYS):
+        if isinstance(order, dict) and all(order.get(k) not in (None, "") for k in config.order_keys):
             return "", ""
-    keys = ", ".join(KEYPAD_ORDER_KEYS)
+    keys = ", ".join(config.order_keys)
     return (
-        f"keypad-pin 은 주문 기준({keys})이 모두 적힌 승인 단계에서만 쓴다. 그런 승인 단계가 없다"
+        f"{name} 은 주문 기준({keys})이 모두 적힌 승인 단계에서만 쓴다. 그런 승인 단계가 없다"
     ), "keypad_without_order_spec"
 
 
@@ -881,9 +889,10 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
         ), "direct_browser_script", browser_match
     path, ledger = _resolve_ledger_for_approved_click(path, ledger, command, env)
     if command:
-        keypad_reason, keypad_rule = keypad_denial(ledger, command)
+        config = payment_config.PaymentGuardConfig.from_env(env)
+        keypad_reason, keypad_rule = keypad_denial(ledger, command, config)
         if keypad_reason:
-            return keypad_reason, keypad_rule, KEYPAD_COMMAND
+            return keypad_reason, keypad_rule, gated_command_name(command, config)
     if ledger is None or ledger.get("status") != "active":
         if command and _approved_click(command):
             return (
@@ -898,7 +907,7 @@ def gate_detail(data: dict[str, Any], env: Mapping[str, str] | None = None) -> t
             "approve 를 기록하고 진행한다. 지금은 멈추고 승인을 구한다"
         ), "approved_without_approval", APPROVED_FLAG
     if command and _approved_click(command):
-        mismatch = order_mismatch(path, ledger)
+        mismatch = order_mismatch(path, ledger, order_match.aliases_path(env.get("SCA_STATE_DIR")))
         if mismatch:
             return (
                 f"주문서 대조 실패 : {mismatch}. 승인된 내용과 화면 값이 다르다. 클릭하지 말고 "

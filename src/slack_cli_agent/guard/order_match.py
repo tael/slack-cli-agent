@@ -15,9 +15,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-#: Groups of strings that name one place (road-name and lot-number forms).
-#: JSON: a list of lists of address strings. Real values live only here.
-ADDRESS_ALIASES_PATH = Path.home() / ".shinji" / "order-address-aliases.json"
+#: Groups of strings that name one place (road-name and lot-number forms), in the bot state
+#: directory. JSON: a list of lists of address strings. Real values live only there.
+ADDRESS_ALIASES_FILENAME = "order-address-aliases.json"
 #: Observed values file, written next to the step ledger.
 OBSERVED_FILENAME = "order-observed.json"
 
@@ -79,8 +79,16 @@ def address_match(expected: str, actual: str, aliases: Sequence[Sequence[str]] =
     return False
 
 
-def load_aliases(path: Path = ADDRESS_ALIASES_PATH) -> list[list[str]]:
-    """Alias groups from the settings file; a missing or malformed file is no aliases."""
+def aliases_path(state_dir: str | None) -> Path | None:
+    """The alias file of a bot state directory; None when the directory is unknown."""
+    text = (state_dir or "").strip()
+    return Path(text) / ADDRESS_ALIASES_FILENAME if text else None
+
+
+def load_aliases(path: Path | None) -> list[list[str]]:
+    """Alias groups from the settings file; no path, a missing or a malformed file is no aliases."""
+    if path is None:
+        return []
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):

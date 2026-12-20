@@ -404,6 +404,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "OWNER_NAME",
         # guard/pending_ledger: "0" turns the cross-turn ledger chain off.
         "SCA_PENDING_LEDGER",
+        # guard/payment_config: JSON of settings.payment_guard, the names the payment guards protect.
+        "SCA_PAYMENT_GUARD",
         # guard/pretool/plan_gate: the response number from which a call needs
         # a plan block first. Set per turn by the pipeline.
         "PLAN_GATE",

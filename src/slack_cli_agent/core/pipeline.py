@@ -190,7 +190,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._session_turns = SessionTurnLocks()
         self._post_corrector = policy.post_corrector
         self._figurative_env = policy.figurative_env
-        self._pending_ledger = policy.pending_ledger
+        self._pending_ledger, self._payment_guard_env = policy.pending_ledger, policy.payment_guard_env
         self._auto_resume = policy.auto_resume or AutoResume.disabled()
         self._retry = RetryPolicy(policy.request_timeout_sec, core.session_manager)
         self._spawn = seams.spawn or _spawn_daemon
