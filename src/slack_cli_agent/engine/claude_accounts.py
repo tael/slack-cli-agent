@@ -21,12 +21,19 @@ from ..config.profile import Profile
 from ..storage.atomic_file import write_text_atomic
 from ..storage.json_file import read_json_mapping
 from .base import Engine, EngineRequest, EngineResponse
+from .claude_limit_reset import MAX_COOLDOWN_SEC, reset_epoch
 from .environment import ACCOUNT_PIN_ENV, STRICT_ACCOUNT_ENV
 from .runner import EngineRunner
 from .transcript import ClaudeTranscriptReader
 from .warm import MISS_ACCOUNT_ROTATION, WARM_TURNS
 
 log = logging.getLogger(__name__)
+
+#: Cooldown when the limit message names no reset time.
+DEFAULT_COOLDOWN_SEC = 1800.0
+
+#: Longest slice of the raw limit message written to the log.
+_LOG_DETAIL_CHARS = 500
 
 
 def parse_accounts(options: Mapping[str, Any]) -> tuple[str, ...]:
@@ -53,6 +60,7 @@ class ClaudeAccountRotation:
         self._state_path = state_path
         self._interval = return_interval_sec
         self._clock = clock
+        self._cooldown_path = state_path.with_name("claude_account_cooldowns.json")
 
     def current(self) -> str:
         """The configured account the file names; anything else counts as the first."""
@@ -66,12 +74,45 @@ class ClaudeAccountRotation:
         """Accounts to try this turn, in order.
 
         Away from the first account, the first is tried again once the
-        interval has passed since the last attempt on it.
+        interval has passed since the last attempt on it. An account in
+        cooldown is skipped; when every one is, the full list is returned so
+        the engine fallback still gets its turn.
         """
         index = self.accounts.index(self.current())
         if index > 0 and self._return_due():
             index = 0
-        return self.accounts[index:]
+        names = self.accounts[index:]
+        cooling = self._cooling()
+        ready = tuple(name for name in names if name not in cooling)
+        return ready or names
+
+    def mark_limited(self, name: str, detail: str) -> float:
+        """Keeps `name` out of the start of later runs until its limit lifts; returns the cooldown end.
+
+        The end is the reset time the message names, else a default; either
+        way bounded, so a misread message cannot bench an account for long.
+        """
+        now = self._clock()
+        until = reset_epoch(detail, now)
+        if until is None:
+            until = now + DEFAULT_COOLDOWN_SEC
+        until = min(until, now + MAX_COOLDOWN_SEC)
+        cooldowns = {**self._read_cooldowns(), name: until}
+        write_text_atomic(self._cooldown_path, json.dumps(cooldowns, ensure_ascii=False) + "\n")
+        log.warning("claude 계정 %s 한도 원문: %s (쿨다운 %.0f초)", name,
+                    detail[:_LOG_DETAIL_CHARS], until - now)
+        return until
+
+    def _read_cooldowns(self) -> dict[str, float]:
+        now = self._clock()
+        found: dict[str, float] = {}
+        for name, until in read_json_mapping(self._cooldown_path).items():
+            if isinstance(until, (int, float)) and until > now:
+                found[str(name)] = float(until)
+        return found
+
+    def _cooling(self) -> frozenset[str]:
+        return frozenset(self._read_cooldowns())
 
     def use(self, name: str) -> None:
         """Points the next turn at `name` and records whether we left the first account."""
@@ -189,8 +230,10 @@ class _RotatingRunner(EngineRunner):
             rotation.use(name)
             strict = self._strict(strict, name)
             response = self._inner.run(engine, strict, timeout_sec)
-            if engine.detect_usage_limit(response) is None:
+            limit = engine.detect_usage_limit(response)
+            if limit is None:
                 return response
+            rotation.mark_limited(name, limit.detail)
             if name == rotation.accounts[0]:
                 rotation.mark_first_failed()
             if index + 1 < len(names):

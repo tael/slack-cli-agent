@@ -18,6 +18,7 @@ from test_engine import (
 
 from slack_cli_agent.engine.base import EngineRequest
 from slack_cli_agent.engine.claude_accounts import (
+    DEFAULT_COOLDOWN_SEC,
     ClaudeAccountRotation,
     _RotatingRunner,
     parse_accounts,
@@ -119,7 +120,7 @@ def test_returns_to_first_account_after_interval(tmp_path) -> None:
     assert account_file.read_text().strip() == "personal"
     now[0] += 100
     assert rotation.candidates() == ("personal",)
-    now[0] += 600
+    now[0] += DEFAULT_COOLDOWN_SEC
     assert rotation.candidates() == ("company", "personal")
     fb.run(_request())
     assert seen[-1] == "company"
@@ -137,7 +138,7 @@ def test_failed_return_attempt_restarts_interval(tmp_path) -> None:
     account_file = t.account_file
     fb._probe_secondary = lambda r: (True, "ok")  # type: ignore[method-assign]
     fb.run(_request())
-    now[0] += 700
+    now[0] += DEFAULT_COOLDOWN_SEC + 100
     fb.run(_request())
     assert seen[-2:] == ["company", "personal"]
     assert account_file.read_text().strip() == "personal"
@@ -380,7 +381,57 @@ def test_pinned_return_attempt_to_the_first_account_is_kept_once_the_interval_pa
     now = [1000.0]
     t = _setup(tmp_path, [9, 0, 0], clock=lambda: now[0])
     t.fb.runner.run(t.primary, _request())
-    now[0] += 700
+    now[0] += DEFAULT_COOLDOWN_SEC + 100
     pinned = dataclasses.replace(_request(), engine_env={ACCOUNT_PIN_ENV: "company"})
     assert t.fb.runner.run(t.primary, pinned).ok
     assert t.seen[-1] == "company"
+
+
+def test_limited_account_is_skipped_at_start_until_cooldown_ends(tmp_path) -> None:
+    now = [1000.0]
+    t = _setup(tmp_path, [9, 0, 0, 0], clock=lambda: now[0])
+    t.fb.runner.run(t.primary, _request())
+    # Past the return interval, but the first account is still cooling.
+    now[0] += 700
+    assert t.rotation.candidates() == ("personal",)
+    t.fb.runner.run(t.primary, _request())
+    assert t.seen == ["company", "personal", "personal"]
+    now[0] += 2000
+    assert t.rotation.candidates() == ("company", "personal")
+
+
+def test_cooldown_survives_a_new_rotation_object(tmp_path) -> None:
+    now = [1000.0]
+    t = _setup(tmp_path, [9, 0], clock=lambda: now[0])
+    t.fb.runner.run(t.primary, _request())
+    again = ClaudeAccountRotation(
+        ("company", "personal"), t.account_file, tmp_path / "acct_state.json",
+        clock=lambda: now[0],
+    )
+    now[0] += 700
+    assert again.candidates() == ("personal",)
+
+
+def test_all_accounts_cooling_still_lists_every_account(tmp_path) -> None:
+    now = [1000.0]
+    t = _setup(tmp_path, [0], clock=lambda: now[0])
+    t.rotation.mark_limited("company", "")
+    t.rotation.mark_limited("personal", "")
+    assert t.rotation.candidates() == ("company", "personal")
+
+
+def test_cooldown_follows_the_reset_time_in_the_message(tmp_path, caplog) -> None:
+    from datetime import datetime
+
+    from slack_cli_agent.core.timezones import KST
+    now = datetime(2030, 1, 1, 10, 0, tzinfo=KST).timestamp()
+    t = _setup(tmp_path, [0], clock=lambda: now)
+    with caplog.at_level("WARNING"):
+        until = t.rotation.mark_limited("company", "You've hit your limit · resets 3pm (Asia/Seoul)")
+    assert until == datetime(2030, 1, 1, 15, 0, tzinfo=KST).timestamp()
+    assert "resets 3pm" in caplog.text
+
+
+def test_message_without_reset_time_gets_the_default_cooldown(tmp_path) -> None:
+    t = _setup(tmp_path, [0], clock=lambda: 1000.0)
+    assert t.rotation.mark_limited("company", "limit reached") == 1000.0 + DEFAULT_COOLDOWN_SEC
