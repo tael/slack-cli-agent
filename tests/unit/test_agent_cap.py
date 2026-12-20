@@ -1,0 +1,203 @@
+"""PreToolUse agent_cap: the main's Agent calls on a single-change turn are capped."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from slack_cli_agent.guard import hookkit
+from slack_cli_agent.guard.pretool import agent_cap, dispatch
+
+NOW = 1_000_000.0
+
+
+def _plan(**extra: Any) -> dict[str, Any]:
+    return {"status": "ok", "type": "lite", "started_at": time.time(), "change": {"target": "channels.json"}, **extra}
+
+
+class _Turn:
+    """A transcript on disk plus the plan file next to it."""
+
+    def __init__(self, tmp_path: Path, plan: dict[str, Any] | None) -> None:
+        self.path = tmp_path / "s.jsonl"
+        self.records: list[dict[str, Any]] = [
+            {"type": "user", "message": {"role": "user", "content": "채널 설정 하나 바꿔줘"}},
+        ]
+        self._n = 0
+        if plan is not None:
+            Path(str(self.path) + ".plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    def agent(self, subagent: str = "analyst", denied: bool = False, sub_tokens: int = 0) -> None:
+        self._n += 1
+        tid = f"t{self._n}"
+        self.records.append({"type": "assistant", "message": {"id": f"m{self._n}", "content": [
+            {"type": "tool_use", "id": tid, "name": "Agent", "input": {"subagent_type": subagent}},
+        ]}})
+        text = "PreToolUse:Agent hook error: " + agent_cap.MARKER + " 거부" if denied else "결과"
+        row: dict[str, Any] = {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": text},
+        ]}}
+        if sub_tokens:
+            row["toolUseResult"] = {"agentId": f"a{self._n}", "totalTokens": sub_tokens}
+        self.records.append(row)
+
+    def main_usage(self, tokens: int) -> None:
+        self._n += 1
+        self.records.append({"type": "assistant", "message": {
+            "id": f"u{self._n}", "usage": {"input_tokens": tokens}, "content": [{"type": "text", "text": "x"}],
+        }})
+
+    def stop_feedback(self) -> None:
+        self.records.append({"type": "user", "isMeta": True, "message": {"content": "Stop hook feedback: 다시"}})
+
+    def check(self, subagent: str = "analyst", **data: Any) -> hookkit.GuardResult | None:
+        self.path.write_text("\n".join(json.dumps(r) for r in self.records), encoding="utf-8")
+        payload = {
+            "tool_name": "Agent", "transcript_path": str(self.path), "tool_use_id": "new",
+            "tool_input": {"subagent_type": subagent}, **data,
+        }
+        return agent_cap.check(hookkit.Call(payload, {}))
+
+
+class TestCallCap:
+    def test_the_fourth_agent_call_is_denied(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        for _ in range(3):
+            turn.agent()
+        result = turn.check()
+        assert result is not None
+        assert result.rule_id == "agent_cap"
+        assert result.deny.startswith(agent_cap.MARKER)
+        assert "직접 조회" in result.deny
+
+    def test_the_third_agent_call_passes(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent()
+        turn.agent()
+        assert turn.check() is None
+
+    def test_planner_calls_are_not_counted(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent("planner")
+        turn.agent()
+        turn.agent()
+        assert turn.check() is None
+
+    def test_a_planner_call_itself_is_never_denied(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        for _ in range(3):
+            turn.agent()
+        assert turn.check("planner") is None
+
+    def test_calls_of_this_guard_that_were_denied_do_not_count(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent()
+        turn.agent()
+        turn.agent(denied=True)
+        turn.agent(denied=True)
+        assert turn.check() is None
+
+    def test_totals_survive_stop_hook_feedback(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent()
+        turn.agent()
+        turn.stop_feedback()
+        turn.agent()
+        assert turn.check() is not None
+
+    def test_a_new_human_message_resets_the_count(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        for _ in range(3):
+            turn.agent()
+        turn.records.append({"type": "user", "message": {"role": "user", "content": "다음 요청"}})
+        assert turn.check() is None
+
+
+class TestOtherCaps:
+    def test_elapsed_over_ninety_seconds_denies(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan(started_at=time.time() - 120))
+        result = turn.check()
+        assert result is not None
+        assert "경과 시간" in result.deny
+
+    def test_elapsed_under_the_cap_passes(self, tmp_path: Path) -> None:
+        assert _Turn(tmp_path, _plan(started_at=time.time() - 30)).check() is None
+
+    def test_main_tokens_over_the_cap_deny(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.main_usage(agent_cap.MAX_MAIN_TOKENS + 1)
+        result = turn.check()
+        assert result is not None
+        assert "메인 토큰" in result.deny
+
+    def test_a_streamed_message_counts_once(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        for _ in range(3):
+            turn.records.append({"type": "assistant", "message": {"id": "same", "usage": {"input_tokens": 90_000}}})
+        assert turn.check() is None
+
+    def test_sub_tokens_over_the_cap_deny(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent(sub_tokens=agent_cap.MAX_SUB_TOKENS + 1)
+        result = turn.check()
+        assert result is not None
+        assert "작업자 토큰" in result.deny
+
+
+class TestScope:
+    def test_a_plan_without_change_is_untouched(self, tmp_path: Path) -> None:
+        plan = _plan()
+        del plan["change"]
+        turn = _Turn(tmp_path, plan)
+        for _ in range(5):
+            turn.agent()
+        assert turn.check() is None
+
+    def test_a_non_lite_plan_is_untouched(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan(type="branch"))
+        for _ in range(5):
+            turn.agent()
+        assert turn.check() is None
+
+    def test_a_promoted_lite_plan_is_untouched(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan(lite_promoted="도구"))
+        for _ in range(5):
+            turn.agent()
+        assert turn.check() is None
+
+    def test_no_plan_file_is_untouched(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, None)
+        for _ in range(5):
+            turn.agent()
+        assert turn.check() is None
+
+    def test_a_worker_call_is_untouched(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        for _ in range(5):
+            turn.agent()
+        assert turn.check(agent_id="w1") is None
+
+    def test_other_tools_are_untouched(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan(started_at=time.time() - 500))
+        assert turn.check(tool_name="Read") is None
+
+
+class TestDispatch:
+    def test_it_is_registered_for_every_tool(self) -> None:
+        by_name = {name: bash_only for name, _, bash_only in dispatch.ORDER}
+        assert by_name["agent_cap"] is False
+
+    def test_turn_budget_runs_for_agent_calls(self) -> None:
+        by_name = {name: bash_only for name, _, bash_only in dispatch.ORDER}
+        assert by_name["turn_budget"] is False
+
+    def test_a_late_agent_call_is_denied_through_the_dispatcher(self) -> None:
+        env = {"TURN_DEADLINE_MONO": str(time.monotonic() + 100), "TURN_WRAPUP_SEC": "60"}
+        call = hookkit.Call({"tool_name": "Agent", "session_id": "s1", "tool_input": {"subagent_type": "analyst"}}, env)
+        reply = hookkit.run_guards(dispatch.guards(), call)
+        assert reply is not None
+        out = reply["hookSpecificOutput"]
+        assert out["permissionDecision"] == "deny"
+        assert "[가드: turn_budget]" in out["permissionDecisionReason"]

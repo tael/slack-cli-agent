@@ -36,7 +36,9 @@ ORDER: tuple[tuple[str, str, bool], ...] = (
     ("lite_counter", _PRETOOL + "lite_counter", False),
     # Next, so a main call gets one reason whichever guard would also deny it.
     ("main_direct_guard", _PRETOOL + "main_direct_guard", False),
-    ("turn_budget", _PRETOOL + "turn_budget", True),
+    # Not Bash only: it also holds an Agent call back when the turn is nearly out of time.
+    ("turn_budget", _PRETOOL + "turn_budget", False),
+    ("agent_cap", _PRETOOL + "agent_cap", False),
     ("restart_guard", _PRETOOL + "restart_guard", True),
     # Not Bash only: a script that runs the profile command can be written with Write.
     ("profile_edit_guard", _PRETOOL + "profile_edit_guard", False),

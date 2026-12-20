@@ -74,6 +74,7 @@ LIFECYCLE: tuple[GuardLifecycle, ...] = (
     ),
     _fixed("main_direct_guard", "policy", "delegating turn: main calls only workers"),
     _efficiency("turn_budget"),
+    _efficiency("agent_cap", "inert until a plan carries a change field"),
     _fixed("restart_guard", "safety", "self-restart from inside a turn deadlocks"),
     _fixed("profile_edit_guard", "safety"),
     _fixed("payment_secret_guard", "safety"),
