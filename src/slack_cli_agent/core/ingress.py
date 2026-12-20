@@ -5,6 +5,7 @@ separate worker process consumes the queue for that.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -26,6 +27,7 @@ from .channel_kind import is_direct_message_channel
 from .context import RequestContext
 from .fast_ack import FastAck
 from .spawn import TaskSpawner
+from .steering import SteeringIntake
 
 log = logging.getLogger(__name__)
 
@@ -143,6 +145,11 @@ class IngressService:
         self._dm_reply = dm_reply
         self._dm_attempt = dm_attempt
         self._fast_ack = fast_ack
+        self._steering: SteeringIntake | None = None
+
+    def set_steering(self, steering: SteeringIntake) -> None:
+        """Gives a message that arrives while its thread's turn runs a second route into that turn."""
+        self._steering = steering
 
     def register(self, gateway: SlackGateway) -> None:
         gateway.on("app_mention", self.handle_app_mention)
@@ -312,6 +319,7 @@ class IngressService:
                 # Already queued — don't mark it twice.
                 return
             self._clear_not_accepted(request)
+            self._offer_steering(request, standby)
             self._start_fast_ack(request)
             try:
                 with self._budget():
@@ -409,6 +417,18 @@ class IngressService:
         """
         if self._not_accepted.discard_key(ctx.channel, ctx.ts):
             self._reactions.remove(ctx.channel, ctx.ts, "x")
+
+    def _offer_steering(self, ctx: RequestContext, standby: bool | None) -> None:
+        """Only after the job is stored, so a message handed to the running turn is never lost
+        when the store fails, and only when something may be running on the thread."""
+        if self._steering is None or standby is False:
+            return
+        try:
+            with self._budget():
+                if self._steering.offer(ctx):
+                    log.info("진행 중인 턴에 메시지를 전했다 : %s:%s", ctx.channel, ctx.ts)
+        except (OSError, sqlite3.Error) as exc:
+            log.warning("진행 중 턴 전달을 건너뛴다 : %s:%s : %s", ctx.channel, ctx.ts, exc)
 
     def _start_fast_ack(self, ctx: RequestContext) -> None:
         """Only for a request this process just stored, so a duplicate, command or refusal never gets one."""

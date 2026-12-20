@@ -60,6 +60,7 @@
 | `SCA_PLAN_SKILLS` | 단계가 지명할 수 있는 스킬 이름·설명 JSON | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/plan_steps.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_SKILL_NAMES` | 봇의 스킬 이름. 스킬 갈래를 실행하는 워커로 보내는 데 쓴다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_SOURCES` | 이 턴이 가진 도구 이름 JSON 목록. 플래너가 쓴다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
+| `SCA_STEERING_INBOX` | 실행 중 잡의 steering inbox 파일 경로. 있으면 PostToolUse 훅이 미소비 메시지를 additionalContext 로 내보낸다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/steering.py`, `src/slack_cli_agent/guard/posttool/steering.py` |
 | `SCA_PLAN_STEPS` | 1 이면 플래너가 순서가 있는 단계를 쓴다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/plan_steps.py` |
 | `SCA_PLAN_WORKFLOWS` | 플래너가 요청을 분류할 워크플로 ID 와 설명 JSON | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
 | `SCA_PROMPT_MANIFEST` | 세션의 프롬프트 매니페스트 경로. Langfuse 훅이 읽는다 | `src/slack_cli_agent/assets/engine/hooks/langfuse_hook.py.asset`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/engine/turn_files.py` |

@@ -279,6 +279,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._monotonic = seams.monotonic
         self._awaiting = delivery.awaiting
         self._restart_env = dict(facts.restart_env or {})
+        self._steering_dir = facts.steering_dir
         self._transcriber = delivery.transcriber
         self._gate = ResponseGate()
 
@@ -527,9 +528,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
                     ctx.channel, config, tier,
                     advisor_active=self._advisor_active(ctx, principal, config, delegation),
                 ),
-                **self._plan_gate_env(tier, config, tools),
-                **self._delegation_env(tools),
-                **self._verify_cap_env(tier),
+                **self._plan_gate_env(tier, config, tools), **self._delegation_env(tools),
+                **self._verify_cap_env(tier), **self._steering_env(tier),
                 **(self._figurative_env(config) if self._figurative_env is not None else {}),
                 # The marker's second line, so the worker can tell the turn
                 # that asked for a restart (reliability/restart.py).

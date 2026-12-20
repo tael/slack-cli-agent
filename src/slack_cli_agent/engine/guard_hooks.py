@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..guard import finish_hook, plan_agent, plan_start
-from ..guard.posttool import output_cap, parallel_nudge, plan_agent_result
+from ..guard.posttool import output_cap, parallel_nudge, plan_agent_result, steering
 from ..guard.pretool import dispatch
 
 
@@ -56,6 +56,9 @@ _GUARD_HOOK_SETTINGS: dict[str, Any] = {
                     # Saves a result over 20000 chars to a file and shows its head
                     # plus the path (guard/posttool/output_cap).
                     {"type": "command", "command": _hook_command(output_cap.HOOK_SCRIPT)},
+                    # Hands the model messages that reached its thread mid-turn
+                    # (guard/posttool/steering).
+                    {"type": "command", "command": _hook_command(steering.HOOK_SCRIPT)},
                 ],
             },
         ],

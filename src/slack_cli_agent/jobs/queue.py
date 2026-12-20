@@ -96,6 +96,34 @@ class SqliteJobQueue(SqliteRepository):
         )
         return None if row is None else str(row["user_id"] or "")
 
+    def running_job(self, channel: str, thread_ts: str) -> Job | None:
+        row = self._fetch_one(
+            """
+            SELECT id, payload, attempts, created_at, lease FROM jobs
+             WHERE channel = ? AND thread_ts = ? AND status = ?
+            """,
+            (channel, thread_ts, JobStatus.RUNNING.value),
+        )
+        return None if row is None else self._to_job(row, lease=str(row["lease"] or ""))
+
+    def absorb_queued(self, channel: str, message_tss: Sequence[str]) -> list[RequestContext]:
+        """Completes the still-queued jobs of these messages as absorbed and returns their contexts."""
+        absorbed: list[RequestContext] = []
+        with self._transaction() as conn:
+            for message_ts in dict.fromkeys(message_tss):
+                row = conn.execute(
+                    "SELECT id, payload FROM jobs WHERE channel = ? AND message_ts = ? AND status = ?",
+                    (channel, message_ts, JobStatus.QUEUED.value),
+                ).fetchone()
+                if row is None:
+                    continue
+                conn.execute(
+                    "UPDATE jobs SET status = ?, finished_at = ?, failure = ? WHERE id = ?",
+                    (JobStatus.COMPLETED.value, self._now(), ABSORBED_FAILURE, row["id"]),
+                )
+                absorbed.append(RequestContext.from_json(row["payload"]))
+        return absorbed
+
     def request_stop(self, channel: str, thread_ts: str, requester: str) -> bool:
         """The condition carries the dedupe: a second call for the same claim updates nothing."""
         cursor = self._execute(

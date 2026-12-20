@@ -64,7 +64,7 @@ KNOWN_KEYS = frozenset(
         "progress", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer", "intake_ack",
         "user_tools", "tool_enforcement",
         "operators", "operator_bots", "airflow_admins", "extra_tools",
-        "observe_only", "allowed_senders", "event_log", "trusted_delegate_bots",
+        "observe_only", "allowed_senders", "event_log", "trusted_delegate_bots", "mid_turn_steering",
     }
 )
 """Channel-setting keys the core reads. Org-specific keys (like org_admins)
@@ -142,6 +142,9 @@ class ChannelConfig:
     itself a thread reply is still answered in that thread (see
     `reply_is_flat`), so conversations already in a thread stay there."""
     session_scope: str = "thread"
+    mid_turn_steering: bool = True
+    """Lets the owner's and trusted delegate bots' messages that arrive while a turn
+    runs reach it at its next tool call. Off keeps them for the next turn."""
     disclose_mechanism: bool = False
     full_authority: bool = False
     """Grants the owner full authority in this channel as if it were their own
@@ -253,6 +256,7 @@ class ChannelConfig:
             flat_reply=bool(data.get("flat_reply", False)),
             broadcast_reply=bool(data.get("broadcast_reply", False)),
             session_scope=str(data.get("session_scope") or "thread"),
+            mid_turn_steering=bool(data.get("mid_turn_steering", True)),
             disclose_mechanism=bool(data.get("disclose_mechanism", False)),
             full_authority=bool(data.get("full_authority", False)),
             operator_full=bool(data.get("operator_full", False)),

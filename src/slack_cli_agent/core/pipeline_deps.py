@@ -258,6 +258,8 @@ class ProfileFacts:
     # Fixed per profile: the apply-request marker path and launchd labels
     # the self-restart guard reads. None leaves the guard pathless.
     restart_env: Mapping[str, str] | None = None
+    # Where running jobs' steering inboxes live. None keeps mid-turn steering off.
+    steering_dir: Path | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

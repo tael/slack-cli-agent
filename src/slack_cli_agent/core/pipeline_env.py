@@ -36,6 +36,10 @@ from ..guard.plan_steps import STEPS_ENV as PLAN_STEPS_ENV
 from ..guard.plan_steps import scan_skills
 from ..guard.pretool.plan_gate import AGENT_DELEGATION_ENV, INTAKE_INJECT_ENV, PLAN_GATE_ENV
 from ..guard.pretool.plan_gate import SKILL_NAMES_ENV as PLAN_SKILL_NAMES_ENV
+from ..guard.steering import ELIGIBLE_TIERS as STEERING_TIERS
+from ..guard.steering import INBOX_ENV as STEERING_INBOX_ENV
+from ..guard.steering import inbox_file
+from ..jobs.claim import current_fence
 from ..observability.langfuse_stage_spans import TRACE_ID_ENV, StageSpanPublisher, turn_trace_id
 from ..prompt.sections import (
     flow_applies,
@@ -122,6 +126,7 @@ class EngineEnvMixin:
         _plan_intake_check: bool
         _plan_intake_schema: int
         _plan_output_check: str
+        _steering_dir: Path | None
 
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
 
@@ -192,6 +197,14 @@ class EngineEnvMixin:
         if tier in self.VERIFY_ONE_BLOCK_TIERS:
             return {VERIFY_MAX_BLOCKS_ENV: "1"}
         return {}
+
+    def _steering_env(self, tier: str) -> dict[str, str]:
+        """The running job's inbox path, only on a tier that may be steered. The tier is the
+        one this turn already runs as; a message in the inbox never changes it."""
+        fence = current_fence()
+        if self._steering_dir is None or fence is None or tier not in STEERING_TIERS:
+            return {}
+        return {STEERING_INBOX_ENV: str(inbox_file(self._steering_dir, fence.job_id))}
 
     def _plan_flow_on(self, tier: str, config: ChannelConfig | None) -> bool:
         """PLAN_GATE is positive and FlowSection applies (same flow_applies)."""

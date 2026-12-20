@@ -186,6 +186,7 @@ class PipelineWiring:
                     co_owner_user_ids=app._profile.co_owner_user_ids, call_names=app._profile.call_names,
                     other_bot_names=app._profile.other_bot_names,
                     owner_elapsed_footer=app._profile.owner_elapsed_footer, restart_env=app.restart_guard_env(),
+                    steering_dir=app._profile.paths.steering if app._settings.mid_turn_steering else None,
                 ),
                 seams=deps.Seams(),
             )

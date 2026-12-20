@@ -432,6 +432,10 @@ class RuntimeSettings:
     # Seconds before that call is killed and the request is left to the other ack sources.
     fast_ack_timeout_sec: float = 6.0
 
+    # A message from the owner or a trusted delegate bot that arrives while a turn runs
+    # is handed to that turn at its next tool call (docs/mid-turn-steering.md).
+    mid_turn_steering: bool = True
+
     #: The restart supervisor writes an apply-request itself when the install
     #: checkout's HEAD moves on main with a clean tree.
     supervisor_auto_apply: bool = True

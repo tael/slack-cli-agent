@@ -712,13 +712,12 @@ class Application(TurnTranscriptQueries, MaintenanceRunners, OwnerNotifications)
         # owner's, so it is not a restart requester either.
         policy = self.access_policy
         worker.watch_restart_requests(
-            ApplyRequestWatch(
-                paths=self._profile.paths.apply_requests, started_at=time.time()
-            ).pending,
+            ApplyRequestWatch(paths=self._profile.paths.apply_requests, started_at=time.time()).pending,
             requester_ok=lambda context: policy.principal_for(context.channel, context.user).trust
             is TrustLevel.OWNER,
             on_abandoned=self._tell_restart_abandoned,
         )
+        worker.attach_steering(self._profile.paths.steering if self._settings.mid_turn_steering else None)
         return worker
 
     def _tell_restart_abandoned(self, request: ApplyRequest) -> None:

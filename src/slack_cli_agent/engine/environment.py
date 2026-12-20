@@ -396,6 +396,8 @@ class ClaudeEnvironmentPolicy(EngineEnvironmentPolicy):
         "CLAUDE_CODE_WEBFETCH_SILENCE_MS",
         "POST_CHANNEL",
         "TURN_TIER",
+        # guard/posttool/steering: the running job's inbox file.
+        "SCA_STEERING_INBOX",
         "ADVISOR_CHANNELS",
         "ADVISOR_ACTIVE",
         "ADVISOR_MODEL",

@@ -218,6 +218,11 @@ class StatePaths:
         return self.root / "state.db"
 
     @property
+    def steering(self) -> Path:
+        """Per-job inboxes of messages that reached a running turn (guard/steering)."""
+        return self.root / "steer"
+
+    @property
     def unregistered_channels(self) -> Path:
         """When the owner was last called in each unregistered channel."""
         return self.root / "unregistered_channels.json"

@@ -15,6 +15,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from ..admin.admission import AdminAdmission, ClaimUnavailable
 from ..config.settings import RuntimeSettings
@@ -24,6 +25,7 @@ from ..core.ports import HandleOutcome, RequestHandler
 from ..engine.claude_interactive.pty_driver import terminate_live_interactive
 from ..engine.stream_json import terminate_live_stream_json
 from ..engine.turn_cancel import TurnCancel, holding_cancel
+from ..guard import steering
 from ..jobs.claim import holding_claim
 from ..jobs.heartbeat import WorkerHeartbeat
 from ..jobs.ports import Job, JobFence, JobQueue, LeaseLostError, ReclaimResult
@@ -129,6 +131,11 @@ class Worker:
         # Wall-clock start per running job: only a turn already running when
         # the marker was written can be the one that wrote it.
         self._started_at: dict[int, float] = {}
+        self._steer_dir: Path | None = None
+
+    def attach_steering(self, steer_dir: Path | None) -> None:
+        """Seals each job's steering inbox when its engine ends and settles the messages it consumed."""
+        self._steer_dir = steer_dir
 
     def listen_for_wake(self, wake: IdleWake) -> None:
         """Idle waits end early when ingress notifies; the poll interval stays the fallback."""
@@ -285,6 +292,7 @@ class Worker:
         finally:
             stop_event.set()
             beat.join()
+            self._settle_steering(job)
 
         with self._lock:
             still_running = self._running.pop(job.id, None) is not None
@@ -294,6 +302,20 @@ class Worker:
             return
 
         self._finish(job, context, outcome)
+
+    def _settle_steering(self, job: Job) -> None:
+        """Closes the inbox so nothing is injected after the engine ended, then completes the
+        queued jobs whose messages the turn already read. The rest stay queued for the next turn."""
+        if self._steer_dir is None:
+            return
+        try:
+            steering.prune(self._steer_dir, self._now())
+            consumed = steering.seal(steering.inbox_file(self._steer_dir, job.id))
+            absorbed = self._queue.absorb_queued(job.context.channel, consumed) if consumed else []
+        except (OSError, sqlite3.Error):
+            log.warning("진행 중 전달 메시지를 정리하지 못했다 : 작업 %d", job.id, exc_info=True)
+            return
+        self._bury_behind(job, absorbed)
 
     def run_forever(self, should_stop: Callable[[], bool]) -> None:
         # Sleeps on an empty queue so this doesn't busy-poll SQLite; checks should_stop

@@ -15,6 +15,7 @@ from ...admin.defaults import default_admin_commands
 from ...admin.router import AdminRouter
 from ...auth.policy import DEFAULT_EFFORT
 from ...auth.principal import Principal, TrustLevel
+from ...config.channel import trusted_delegate_checker
 from ...engine.tool_selection import ToolSelection
 from ...plugin.base import BotPlugin
 from ...plugin.hooks import (
@@ -39,6 +40,7 @@ from ..context import RequestContext
 from ..fast_ack_wiring import fast_ack_for
 from ..ingress import IngressService
 from ..spawn import ThreadTaskSpawner
+from ..steering import SteeringIntake, SteeringPorts
 from ..unregistered import UnregisteredNoticeLog
 
 if TYPE_CHECKING:
@@ -177,7 +179,7 @@ class IngressWiring:
         def build() -> IngressService:
             spawner = ThreadTaskSpawner()
             reactions = app.reactions()
-            return IngressService(
+            service = IngressService(
                 listener=_with_bus_dir(EventListener(
                     client=app._client,
                     channel_registry=app._channels,
@@ -258,5 +260,18 @@ class IngressWiring:
                     prompts=app._profile.agent_prompts,
                 ),
             )
+            if app._settings.mid_turn_steering:
+                service.set_steering(SteeringIntake(
+                    SteeringPorts(
+                        queue=app.queue(),
+                        policy=app.access_policy,
+                        channel_config=app._channels.get,
+                        # The same judgment PeerExchangeLimiter uses for a trusted bot.
+                        trusted=trusted_delegate_checker(app._profile.trusted_delegate_bots, app._channels.get),
+                        awaiting=SqliteAwaitingStore(app._database).is_awaiting,
+                    ),
+                    app._profile.paths.steering,
+                ))
+            return service
 
         return app._once("_ingress", build)
