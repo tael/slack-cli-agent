@@ -179,18 +179,23 @@ def test_a_turn_past_its_deadline_raises_timeout_expired(engine: ClaudeEngine, t
     assert type(raised.value).__name__ == "TimeoutExpired"
 
 
-def _kill_on_init(cancel: TurnCancel) -> Callable[[str], None]:
+def _kill_on_init(cancel: TurnCancel, stoppers: list[threading.Thread]) -> Callable[[str], None]:
     def on_line(line: str) -> None:
         if '"init"' in line:
-            threading.Thread(target=cancel.cancel).start()
+            stopper = threading.Thread(target=cancel.cancel)
+            stoppers.append(stopper)
+            stopper.start()
 
     return on_line
 
 
 def test_a_stop_during_the_turn_ends_the_process(engine: ClaudeEngine, tmp_path: Path) -> None:
     cancel = TurnCancel()
+    stoppers: list[threading.Thread] = []
     with holding_cancel(cancel):
-        _, done = _run(engine, SCRIPT_HANGS, tmp_path, on_stdout_line=_kill_on_init(cancel))
+        _, done = _run(engine, SCRIPT_HANGS, tmp_path, on_stdout_line=_kill_on_init(cancel, stoppers))
+    for stopper in stoppers:
+        stopper.join()
 
     assert done.returncode != 0
 
