@@ -41,7 +41,7 @@ set_label "$mine"
         echo "핫 파일을 건드리지 않았습니다."
     else
         echo "이 PR 이 건드린 핫 파일:"
-        echo "$mine" | sed 's/^/- `/; s/$/`/'
+        echo "$mine" | while IFS= read -r path; do printf -- "- \`%s\`\n" "$path"; done
         echo
         echo "같은 파일을 건드리는 다른 열린 hot-file PR:"
         found=0

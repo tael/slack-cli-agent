@@ -59,7 +59,16 @@ HASH_COMMENT_SUFFIXES = (".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".cfg
 
 # Files whose name is the whole file name. A suffix-only dispatch skips these and
 # prints nothing, so a comment in one of them is checked by nobody.
-HASH_COMMENT_NAMES = (".gitignore", ".dockerignore", "ripgreprc", ".curlrc", "Makefile", "makefile", "GNUmakefile")
+HASH_COMMENT_NAMES = (
+    ".gitignore",
+    ".dockerignore",
+    "ripgreprc",
+    ".curlrc",
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "hot-files.txt",
+)
 
 HASH_COMMENT_DIRS = (".beads/hooks",)
 
