@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from ..config.channel import ChannelConfig
 from ..session.ports import SessionScope
 from .channel_kind import is_direct_message_channel
+from .turn_contention import SESSION_TURN_LOCK, InflightTurns, timed_acquire
 
 
 def scope_for(channel: str, config: ChannelConfig | None) -> str:
@@ -25,8 +26,11 @@ def scope_for(channel: str, config: ChannelConfig | None) -> str:
 
 
 class SessionTurnLocks:
+    """Also the turn's contention scope: it opens when the turn asks for its session and closes when the turn ends."""
+
     def __init__(self) -> None:
         self._guard = threading.Lock()
+        self._inflight = InflightTurns()
         # Dropped once nobody holds or waits for it, so the table does not grow
         # with every thread a bot ever served.
         self._locks: dict[tuple[str, str], tuple[threading.Lock, int]] = {}
@@ -39,7 +43,7 @@ class SessionTurnLocks:
             lock, users = self._locks.get(slot) or (threading.Lock(), 0)
             self._locks[slot] = (lock, users + 1)
         try:
-            with lock:
+            with self._inflight.scope(), timed_acquire(SESSION_TURN_LOCK, lock):
                 yield
         finally:
             with self._guard:

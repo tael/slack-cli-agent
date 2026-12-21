@@ -125,6 +125,7 @@ from .ports import HandleOutcome
 from .session_turns import SessionTurnLocks, scope_for
 from .source_state import changed_since_boot
 from .timeout_retry import RetryPolicy
+from .turn_contention import RETRIEVAL_LOCK, TimedLock, turn_contention_fields
 from .turn_decisions import is_owner_dm_turn, session_fingerprint, turn_runs_interactive, turn_token_warning
 from .turn_decisions import legacy_session_names as legacy_session_names
 from .turn_model_usage import turn_model_usage as _turn_model_usage
@@ -187,7 +188,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         self._retrieval_config = policy.retrieval_config
         self._retrieval_index = IndexCache()
         self._retrieval_sent: dict[tuple[str, str], set[str]] = {}
-        self._retrieval_lock = threading.Lock()
+        self._retrieval_lock = TimedLock(RETRIEVAL_LOCK)
         self._session_turns = SessionTurnLocks()
         self._post_corrector = policy.post_corrector
         self._figurative_env = policy.figurative_env
@@ -421,8 +422,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         start = self._now()
         mono_start = self._monotonic()
         stages = StageMarks(self._monotonic if self._request_timing is not None else None, mono_start)
-        # Transcribed after the processing mark is on (ingress or the worker put it
-        # there), so progress stays visible while it runs.
+        # Transcribed after the processing mark is on, so progress stays visible while it runs.
         if ctx.files:
             ctx = replace(ctx, files=transcribe_files(ctx.files, self._transcriber))
 
@@ -1391,7 +1391,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             extra["failure_detail"] = str(failure_detail)
         extra.update(self._route_shadow_fields(ctx, decision.resume))
         extra.update(execution_audit_fields(turn.request.interactive_session, response.raw))
-        extra.update(auto_resume_audit_fields(ctx), **turn.auto_resume_audit)
+        extra.update(auto_resume_audit_fields(ctx), **turn.auto_resume_audit, **turn_contention_fields())
         if turn.ack is not None:
             extra.update(turn.ack.outcome.audit_fields())
         extra.update(self._plan_audit_fields(
