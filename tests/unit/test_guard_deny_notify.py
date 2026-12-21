@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ from slack_cli_agent.engine.transcript import BlockedToolCall
 from slack_cli_agent.guard.hookkit import GUARD_LOG_FILE, GUARD_TAG
 from slack_cli_agent.observability.blocked_selfheal import BlockedToolSelfHeal
 from slack_cli_agent.observability.guard_deny_notify import (
+    CUT_MARK,
     OFF_ENV,
     GuardDenyNotifier,
     clip,
@@ -290,6 +292,48 @@ def test_an_uncut_line_with_an_unmatched_backtick_is_balanced() -> None:
     # short enough to skip the cut can still end inside a code span.
     out = clip("command=echo `" + "a" * 286, 300)
     assert out.count("`") % 2 == 0
+
+
+def _kept(text: str, limit: int) -> str:
+    out = clip(text, limit)
+    assert len(out) <= limit
+    assert out.endswith(CUT_MARK)
+    return out[: -len(CUT_MARK)]
+
+
+def test_nfd_hangul_is_not_cut_inside_a_syllable() -> None:
+    text = unicodedata.normalize("NFD", "한" * 200)
+    for limit in range(20, 60):
+        kept = _kept(text, limit)
+        assert text.startswith(kept)
+        assert unicodedata.normalize("NFC", kept) == "한" * (len(kept) // 3)
+        assert len(kept) % 3 == 0
+
+
+def test_zwj_emoji_sequence_is_not_split() -> None:
+    zwj = chr(0x200D)
+    family = zwj.join(chr(code) for code in (0x1F468, 0x1F469, 0x1F467))
+    text = family * 40
+    for limit in range(20, 60):
+        kept = _kept(text, limit)
+        assert kept.count(family) * len(family) == len(kept)
+
+
+def test_combining_accent_is_not_separated_from_its_base() -> None:
+    text = "e\u0301" * 200
+    for limit in range(20, 60):
+        assert len(_kept(text, limit)) % 2 == 0
+
+
+def test_variation_selector_and_skin_tone_stay_with_their_base() -> None:
+    for unit in (chr(0x2764) + chr(0xFE0F), chr(0x1F44D) + chr(0x1F3FD)):
+        text = unit * 100
+        for limit in range(20, 40):
+            assert len(_kept(text, limit)) % 2 == 0
+
+
+def test_plain_ascii_clip_is_unchanged() -> None:
+    assert clip("x" * 500, 400) == "x" * (400 - len(CUT_MARK)) + CUT_MARK
 
 
 def test_admin_post_with_blocks_uses_post_blocks_and_dm_fallback_keeps_blocks() -> None:

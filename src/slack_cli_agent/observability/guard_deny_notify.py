@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,12 +66,37 @@ def _balance_backticks(text: str) -> str:
     return balanced
 
 
+_ZWJ = "\u200d"
+
+
+def _continues_cluster(char: str) -> bool:
+    """True when `char` attaches to the character before it in one grapheme cluster."""
+    code = ord(char)
+    return (
+        unicodedata.combining(char) != 0
+        or char == _ZWJ
+        or 0x1160 <= code <= 0x11FF
+        or 0xD7B0 <= code <= 0xD7FF
+        or code in (0xFE0E, 0xFE0F)
+        or 0x1F3FB <= code <= 0x1F3FF
+    )
+
+
+def _safe_cut(text: str, cut: int) -> int:
+    """Moves `cut` left until the slice `text[:cut]` does not end inside a grapheme cluster."""
+    while 0 < cut < len(text) and (
+        _continues_cluster(text[cut]) or text[cut - 1] == _ZWJ
+    ):
+        cut -= 1
+    return cut
+
+
 def clip(text: str, limit: int) -> str:
     """Cuts `text` to at most `limit` chars without ending inside a word or a code span."""
     if len(text) <= limit:
         return _balance_backticks(text)
     room = limit - len(CUT_MARK)
-    head = text[:room]
+    head = text[: _safe_cut(text, room)]
     boundary = max(head.rfind(" "), head.rfind("\n"))
     # A cut far before the cap would throw away readable text, so a line with no
     # break near the end keeps the hard slice.
