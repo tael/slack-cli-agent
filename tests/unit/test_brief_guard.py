@@ -111,46 +111,37 @@ def test_rendered_brief_for_an_investigating_worker_passes_the_stop_check() -> N
     assert not brief_guard.has_stop(plan_gate.delegation_brief(branch, frozenset(), "handoff"))
 
 
-_WORKER_BRANCHES = [
-    {"source": "봇 운영 로그", "goal": "멘션 경로 확인", "returns": "사례 목록"},
-    {"source": "승인 장부", "goal": "승인 기록 확인", "returns": "기록"},
-    {"source": "channels.json", "goal": "키 값 확인", "returns": "값"},
-]
+def _branch(source: str) -> dict[str, str]:
+    return {"source": source, "goal": "멘션 경로 확인", "returns": "사례 목록"}
 
 
 @pytest.mark.parametrize("worker", ["probe", "analyst", "lookup"])
-@pytest.mark.parametrize("branch", _WORKER_BRANCHES)
-def test_rendered_brief_passes_brief_guard_on_the_first_try(
-    tmp_path: Path, worker: str, branch: dict[str, str],
-) -> None:
+def test_planner_template_source_examples_pass_brief_guard_on_the_first_try(tmp_path: Path, worker: str) -> None:
+    from slack_cli_agent.config import planner_workers
     from slack_cli_agent.guard.pretool import plan_gate
 
-    brief = plan_gate.delegation_brief(branch, frozenset(), worker)
-    assert brief_guard.missing_parts(brief) == []
-    assert _Turn(tmp_path).check(worker, brief) is None
+    for example in planner_workers.INVESTIGATOR_SOURCE_EXAMPLES:
+        brief = plan_gate.delegation_brief(_branch(example), frozenset(), worker)
+        assert brief_guard.missing_parts(brief) == []
+        assert _Turn(tmp_path).check(worker, brief) is None
 
 
-def test_forced_parallel_calls_all_pass_brief_guard(tmp_path: Path) -> None:
-    import re
+def test_planner_prompt_carries_the_source_rule_only_with_workers() -> None:
+    from slack_cli_agent.config.planner_workers import SOURCE_RULE
+    from slack_cli_agent.guard import plan_start
 
+    assert SOURCE_RULE in plan_start.planner_prompt(True)
+    assert SOURCE_RULE not in plan_start.planner_prompt(False)
+
+
+@pytest.mark.parametrize("worker", ["probe", "analyst", "lookup"])
+def test_prose_only_source_brief_is_left_as_is_and_denied(tmp_path: Path, worker: str) -> None:
     from slack_cli_agent.guard.pretool import plan_gate
 
-    workers = ["probe", "analyst", "lookup"]
-    pairs = zip(_WORKER_BRANCHES, workers, strict=True)
-    plan = {"branches": [{**b, "depends_on": [], "delegate": w} for b, w in pairs]}
-    calls = plan_gate._parallel_calls(plan, frozenset())
-    assert len(calls) == 3
-    for call in calls:
-        match = re.fullmatch(r'\s*Agent\(subagent_type="(\w+)", prompt="(.*)"\)', call)
-        assert match is not None
-        assert _Turn(tmp_path).check(match.group(1), match.group(2)) is None
-
-
-def test_prose_source_brief_without_the_template_was_denied(tmp_path: Path) -> None:
-    # The shape the main wrote before the template named a target and a stop condition.
-    legacy = "범위: 봇 운영 로그 / 목표: 멘션 경로 확인 / 금지: 외부 쓰기 금지 / 반환: 사례 목록\n종료 기한 : 8분 이내"
-    result = _Turn(tmp_path).check("probe", legacy)
-    assert result is not None and result.match == "조회 대상,종료 조건"
+    brief = plan_gate.delegation_brief(_branch("봇 운영 로그"), frozenset(), worker)
+    assert "범위: 봇 운영 로그 /" in brief
+    result = _Turn(tmp_path).check(worker, brief)
+    assert result is not None and result.deny and result.match == "조회 대상"
 
 
 def test_delegation_note_teaches_the_target_and_stop_condition_brief_guard_checks() -> None:

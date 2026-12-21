@@ -39,7 +39,7 @@ try:
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard.process_group import run_in_group
-from slack_cli_agent.config.planner_workers import FANOUT_RULE, WORKER_ROLES, selectable
+from slack_cli_agent.config.planner_workers import FANOUT_RULE, SOURCE_RULE, WORKER_ROLES, selectable
 from slack_cli_agent.guard import lite_change
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -132,7 +132,7 @@ def delegate_line(workers: tuple[str, ...]) -> str:
     if tuple(workers) == WORKERS:
         return _DELEGATE_WITH_WORKERS
     roles = ", ".join(WORKER_ROLES[name] for name in WORKER_ROLES if name in workers)
-    return "- delegate : 갈래마다 맞는 작업자를 적는다. 스킬 명령 실행은 handoff. " + roles + "\n"
+    return "- delegate : 갈래마다 맞는 작업자를 적는다. 스킬 명령 실행은 handoff. " + f"{roles}\n{SOURCE_RULE}"
 
 
 def delegation_enabled(env: dict[str, str] | os._Environ[str] | None = None) -> bool:
@@ -348,7 +348,7 @@ _DELEGATE_WITH_WORKERS = (
     "- delegate : 갈래마다 맞는 작업자를 적는다. 스킬 명령 실행은 handoff. lookup 파일·웹 조회, analyst git·gh·집계, "
     "probe 봇 로그·세션·트레이스·state, slack 슬랙 읽기, coder 저장소 코드 수정, vault 볼트 노트, "
     "writer 긴 문서 초안, verifier 낸 결론 재대조, handoff 그 밖의 명령·웹·MCP 호출\n"
-)
+) + SOURCE_RULE
 _DELEGATE_NONE = "- delegate : 항상 none 으로 적는다. 이 턴에는 작업자가 없다\n"
 _PLANNER_TAIL = (
     "- returns : 돌려받을 것. 수치, 목록, 판정 중 하나와 그 대상\n"

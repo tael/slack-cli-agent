@@ -18,7 +18,7 @@ from slack_cli_agent.guard.pretool import plan_gate
 BASE_SHA = {
     False: ("5debd68923ef400900b5d7a6f29230d75c68f2bbf2273f7463c1c02a722300ed",
             "010d82bfbbb09a17e2dfafbe3c86eb40fe4fd2d4e808559bb72d3509f5d5fd25"),
-    True: ("3aa80412bfa5cde1e6a2eecce28b14ae17b033e8e3da12b2dd57da28c804d991",
+    True: ("3369899171ddfc21954de0043427001d02b884fdc7ce4db147f562bfded9b1b6",
            "b6f3624208d01defa04ccd20419fc4c6592d7048c4f417fb07b16848ec9db59b"),
 }
 INTAKE: dict[str, Any] = {

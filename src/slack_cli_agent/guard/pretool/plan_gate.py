@@ -421,25 +421,15 @@ def branch_delegate(branch: dict[str, Any], skills: frozenset[str]) -> str:
     return delegate
 
 
-def _quoted_target(source: str) -> str:
-    """The branch source as a quoted object, so a prose source still names a target for brief_guard."""
-    text = source.strip()
-    if len(text) < 2 or "`" in text:
-        return source
-    return f"`{text}`"
-
-
 def delegation_brief(branch: dict[str, Any], skills: frozenset[str] = frozenset(), delegate: str = "") -> str:
     """A finished brief the main sends unchanged. An investigating worker also gets the stop
     condition and the target rule brief_guard asks for."""
     skill = _branch_skill(branch, skills)
     step = f" / 절차: Skill 도구로 {skill} 스킬을 먼저 연다" if skill else ""
-    source = str(branch.get("source", ""))
     if delegate in INVESTIGATING_WORKERS:
         step += f" / {INVESTIGATION_LIMIT}"
-        source = _quoted_target(source)
     return (
-        f"범위: {source} / 목표: {branch.get('goal', '')} / "
+        f"범위: {branch.get('source', '')} / 목표: {branch.get('goal', '')} / "
         f"금지: 외부 쓰기 금지 / 반환: {branch.get('returns', '')} (항목당 한 줄){step}"
     )
 

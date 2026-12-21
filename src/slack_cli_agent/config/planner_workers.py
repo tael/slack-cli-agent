@@ -28,3 +28,13 @@ FANOUT_RULE = (
 def selectable(workers: tuple[str, ...]) -> tuple[str, ...]:
     """Default workers plus gemini, which only an explicit name list selects."""
     return (*workers, GEMINI)
+
+
+#: Examples of a concrete source for lookup, analyst and probe branches; a test runs them through brief_guard.
+INVESTIGATOR_SOURCE_EXAMPLES = ("src/app/channel.py:40-80", "`answer_top_level`")
+SOURCE_RULE = (
+    "- source 규칙 : delegate 가 lookup, analyst, probe 인 갈래의 source 는 읽을 파일 경로(알면 :줄 범위)나 "
+    "백틱으로 감싼 grep 검색어로 적는다. 예 : " + ", ".join(INVESTIGATOR_SOURCE_EXAMPLES) + ". "
+    "'봇 로그', '승인 장부' 같은 말만 적으면 작업자 지시문이 거부된다. 경로나 검색어를 모르면 그 갈래의 delegate 를 "
+    "handoff 로 한다\n"
+)
