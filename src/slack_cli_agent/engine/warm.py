@@ -25,7 +25,8 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from ..core.audit_warm import WARM_RAW_KEY
 from ..guard.finish_review import KNOWLEDGE_FILE_ENV
-from .stream_json import StreamJsonRun
+from .signal_ledger import SOURCE_SILENCE_WATCHDOG
+from .stream_json import EngineSilent, StreamJsonRun
 
 if TYPE_CHECKING:
     from .base import Engine, EngineRequest, EngineResponse
@@ -63,6 +64,7 @@ MISS_NONE_PREPARED = "none_prepared"
 MISS_CONSUMED = "consumed"
 MISS_PROGRESS_SINK = "progress_sink"
 MISS_WRITE_FAILED = "write_failed"
+MISS_SILENT_ENGINE = "silent_engine"
 MISS_RETRY_ATTEMPT = "retry_attempt"
 MISS_MISMATCH_PREFIX = "mismatch_"
 
@@ -101,6 +103,10 @@ def warm_executor(
     return usual, reason
 
 
+#: Seconds an early process may stay without any output after its prompt before it is ended and the
+#: call runs the usual way.
+WARM_SILENCE_LIMIT_SEC = 60.0
+
 #: Env values stamped per start: the deadline the hooks read and the review
 #: knowledge file this start wrote.
 VOLATILE_ENV = frozenset({"TURN_DEADLINE", "TURN_DEADLINE_MONO", KNOWLEDGE_FILE_ENV})
@@ -125,8 +131,11 @@ class WarmTurn:
     timeout: float = 0.0
     started: float = dataclasses.field(default_factory=time.monotonic)
 
-    #: Set when the prompt could not be written and the usual executor ran instead.
+    silence_limit: float = WARM_SILENCE_LIMIT_SEC
+
+    #: Set when the usual executor ran instead of this process, with the MISS_* reason.
     fell_back: bool = False
+    fallback_reason: str = ""
 
     def mismatch(
         self, argv: list[str] | None, env: Mapping[str, str], knowledge: str, cwd: str, timeout: float,
@@ -156,18 +165,32 @@ class WarmTurn:
         entered = time.monotonic()
         lead = entered - self.started
         log.info("미리 띄운 엔진에 프롬프트를 전달한다 : pid=%d 기동 후 %.2f초", self.process.pid, lead)
+
+        def run_usual(reason: str) -> Any:
+            self.fell_back = True
+            self.fallback_reason = reason
+            remaining = timeout - (time.monotonic() - entered)
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return fallback(cmd, cwd=cwd, timeout=remaining, env=env, on_stdout_line=on_stdout_line)
+
         try:
             try:
                 self.process.send(user_message_line(cmd[-1]))
             except (OSError, ValueError):
                 log.warning("미리 띄운 엔진에 프롬프트를 쓰지 못해 버리고 새로 띄운다 : pid=%d", self.process.pid)
                 self.process.cancel()
-                self.fell_back = True
-                remaining = timeout - (time.monotonic() - entered)
-                if remaining <= 0:
-                    raise subprocess.TimeoutExpired(cmd, timeout) from None
-                return fallback(cmd, cwd=cwd, timeout=remaining, env=env, on_stdout_line=on_stdout_line)
-            return self.process.result()
+                return run_usual(MISS_WRITE_FAILED)
+            try:
+                return self.process.result(silence_limit=self.silence_limit)
+            except EngineSilent as silent:
+                log.warning(
+                    "미리 띄운 엔진이 프롬프트를 받고 %.0f초 동안 출력이 없어 종료하고 새로 띄운다"
+                    " : pid=%d 종료 주체=무응답 감시",
+                    silent.limit, silent.pid,
+                )
+                self.process.cancel(SOURCE_SILENCE_WATCHDOG)
+                return run_usual(MISS_SILENT_ENGINE)
         finally:
             self._drop_file()
 
@@ -247,7 +270,7 @@ def claim_warm(index: int, request_id: str) -> tuple[WarmTurn | None, str]:
 def with_warm_outcome(response: EngineResponse, warm: WarmTurn | None, miss: str) -> EngineResponse:
     """Stamps whether this call ran on the early process and, when not, why (read by the audit row)."""
     if warm is not None and warm.fell_back:
-        miss = MISS_WRITE_FAILED
+        miss = warm.fallback_reason or MISS_WRITE_FAILED
     hit = warm is not None and not miss
     return dataclasses.replace(
         response, raw={**response.raw, WARM_RAW_KEY: {"hit": hit, "miss": "" if hit else miss}},

@@ -70,7 +70,9 @@ from .invokers import (
 )
 from .isolation import oauth_token_env, run_as_env
 from .model_candidates import model_candidates
+from .run_timing import with_engine_timing
 from .runner_warm import WarmUpMixin
+from .signal_ledger import exit_cause
 from .stream import StreamedProcess, run_streaming, timeout_raw
 from .switch_notice import recovery_dm_body, switch_dm_body
 from .switcher import EngineSwitcher
@@ -372,7 +374,7 @@ class EngineRunner(WarmUpMixin):
                 response = dataclasses.replace(
                     response, raw={**response.raw, OUTPUT_TRUNCATED_RAW_KEY: True},
                 )
-            response = with_session_gate(with_warm_outcome(response, warm, miss), gate)
+            response = with_session_gate(with_engine_timing(with_warm_outcome(response, warm, miss), completed), gate)
             response = engine.recover_silenced_answer(attempt, response, extra["env"])
             if (self._settings.main_ack or self._settings.fast_ack) and response.body:
                 # Every caller posts from here, and a resumed session keeps the rule its first turn got.
@@ -382,19 +384,16 @@ class EngineRunner(WarmUpMixin):
             # unknown; an engine-reported value is more precise (it can exclude
             # time this process itself spent, e.g. queueing).
             if response.elapsed_source == ElapsedSource.UNKNOWN:
-                response = dataclasses.replace(
-                    response, elapsed=wall_elapsed, elapsed_source=ElapsedSource.RUNNER
-                )
+                response = dataclasses.replace(response, elapsed=wall_elapsed, elapsed_source=ElapsedSource.RUNNER)
             last = response
             if completed.returncode != 0:
                 # The exit code alone does not say why it failed. The raw text
                 # stays out of FailureDetail, which is log-safe, and only the
                 # head goes to the log.
                 log.warning(
-                    "엔진 %s 가 종료코드 %d 로 끝났습니다 (%s). 출력(앞 %d자)"
-                    " stdout=%r stderr=%r",
-                    engine.name, completed.returncode,
-                    response.failure_reason or "실패 사유 없음", HEAD_CHARS,
+                    "엔진 %s 가 종료코드 %d 로 끝났습니다 (%s). %s 출력(앞 %d자) stdout=%r stderr=%r",
+                    engine.name, completed.returncode, response.failure_reason or "실패 사유 없음",
+                    exit_cause(getattr(completed, "pid", None), completed.returncode), HEAD_CHARS,
                     head_chars(redact(_as_text(completed.stdout))),
                     head_chars(redact(_as_text(completed.stderr))),
                 )

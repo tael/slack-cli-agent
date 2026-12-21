@@ -174,7 +174,7 @@ def test_a_deadline_that_was_abandoned_sends_no_signal(monkeypatch) -> None:
         [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True, text=True,
     )
     sent: list[int] = []
-    monkeypatch.setattr(stream_json, "_signal_group", lambda _proc, sig: sent.append(sig))
+    monkeypatch.setattr(stream_json, "_signal_group", lambda _proc, sig, _source: sent.append(sig))
     try:
         deadline = stream_json._Deadline(process, 60)
         deadline.abandon()

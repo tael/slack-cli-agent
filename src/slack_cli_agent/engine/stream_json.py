@@ -21,6 +21,13 @@ from typing import Any
 
 from .claude_result import background_tasks_pending
 from .isolation import launch_form
+from .run_timing import RunTiming
+from .signal_ledger import (
+    SOURCE_CANCELLED,
+    SOURCE_DEADLINE,
+    SOURCE_SHUTDOWN,
+    SOURCE_START_ABORTED,
+)
 from .stream import (
     TERM_GRACE_SEC,
     StreamedProcess,
@@ -32,6 +39,15 @@ from .stream import (
 from .turn_cancel import register_kill
 
 log = logging.getLogger(__name__)
+
+
+class EngineSilent(Exception):
+    """A run that was handed its prompt gave no output within the limit the caller set."""
+
+    def __init__(self, pid: int, limit: float) -> None:
+        super().__init__(f"엔진이 프롬프트를 받은 뒤 {limit:.0f}초 동안 출력이 없다 : pid={pid}")
+        self.pid = pid
+        self.limit = limit
 
 #: Decides, from the stdout read so far, whether the result event just seen is
 #: the turn's final answer and the caller may have it before the process exits.
@@ -61,11 +77,11 @@ class _LiveProcesses:
         with self._lock:
             items = list(self._items.values())
         for process in items:
-            _signal_group(process, signal.SIGTERM)
+            _signal_group(process, signal.SIGTERM, SOURCE_SHUTDOWN)
         for process in items:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(timeout=TERM_GRACE_SEC)
-            _signal_group(process, signal.SIGKILL)
+            _signal_group(process, signal.SIGKILL, SOURCE_SHUTDOWN)
 
 
 LIVE_PROCESSES = _LiveProcesses()
@@ -89,6 +105,7 @@ class _ResultWatch:
     ready: threading.Event
     progress: Callable[[str], None] | None = None
     on_result: Callable[[], None] | None = None
+    timing: RunTiming | None = None
 
     def __post_init__(self) -> None:
         self._lines: list[str] = []
@@ -100,6 +117,8 @@ class _ResultWatch:
                 self.progress(line)
         self._lines.append(line)
         event = _event_of(line)
+        if self.timing is not None:
+            self.timing.on_event(event)
         if event is None:
             return
         pending = background_tasks_pending(event)
@@ -186,6 +205,9 @@ class StreamJsonRun:
             start_new_session=True,
         )
         LIVE_PROCESSES.add(self._process)
+        self._timing = RunTiming()
+        if not stdin_input:
+            self._timing.mark_sent()
         self._state = _Deadline(self._process, timeout)
         self._out: list[str] = []
         self._err: list[str] = []
@@ -202,7 +224,7 @@ class StreamJsonRun:
 
     def _start_watchers(self, settled: SettledCheck, on_stdout_line: Callable[[str], None] | None) -> None:
         process = self._process
-        watch = _ResultWatch(settled, self._result_ready, on_stdout_line, self.close_input)
+        watch = _ResultWatch(settled, self._result_ready, on_stdout_line, self.close_input, self._timing)
         self._readers = [
             threading.Thread(target=_drain, args=(process.stdout, self._out, watch), daemon=True),
             threading.Thread(target=_drain, args=(process.stderr, self._err, None), daemon=True),
@@ -216,7 +238,7 @@ class StreamJsonRun:
         """A start that failed after the spawn: the engine group must not outlive the half-built run."""
         process = self._process
         self._state.abandon()
-        _signal_group(process, signal.SIGKILL)
+        _signal_group(process, signal.SIGKILL, SOURCE_START_ABORTED)
         process.wait()
         self.close_input()
         self._release()
@@ -232,6 +254,7 @@ class StreamJsonRun:
             raise OSError("엔진 입력 파이프가 없다")
         stdin.write(text if text.endswith("\n") else text + "\n")
         stdin.flush()
+        self._timing.mark_sent()
 
     def close_input(self) -> None:
         stdin = self._process.stdin
@@ -244,27 +267,31 @@ class StreamJsonRun:
         self._exited.wait()
         _join_readers(self._readers, self._process)
 
-    def result(self) -> StreamedProcess:
+    def result(self, silence_limit: float | None = None) -> StreamedProcess:
+        """Waits for the result event or the exit; EngineSilent when `silence_limit` seconds pass after the
+        prompt with no output at all. The process is left running for the caller to end."""
         while not (self._exited.is_set() or self._result_ready.is_set()):
+            if silence_limit is not None and self._timing.silent_for(silence_limit):
+                raise EngineSilent(self._process.pid, silence_limit)
             self._exited.wait(0.02)
         if self._exited.is_set() or not self._state.detach():
             return self._finish_exited()
         threading.Thread(target=self._reap, daemon=True, name="stream-json-reaper").start()
         return StreamedProcess(
             self._cmd, 0, "".join(list(self._out)), "".join(list(self._err)), output_truncated=False,
-        )
+        ).with_run(self._process.pid, self._timing.as_dict())
 
     def _release(self) -> None:
         LIVE_PROCESSES.discard(self._process)
         self._withdraw_kill()
 
-    def cancel(self) -> None:
-        """Ends the process group now and reaps it; for a run nobody will collect."""
+    def cancel(self, source: str = SOURCE_CANCELLED) -> None:
+        """Ends the process group now and reaps it; for a run nobody will collect. `source` names why."""
         self._state.abandon()
-        _signal_group(self._process, signal.SIGTERM)
+        _signal_group(self._process, signal.SIGTERM, source)
         with contextlib.suppress(subprocess.TimeoutExpired):
             self._process.wait(timeout=TERM_GRACE_SEC)
-        _signal_group(self._process, signal.SIGKILL)
+        _signal_group(self._process, signal.SIGKILL, source)
         self._process.wait()
         self.close_input()
         _join_readers(self._readers, self._process)
@@ -284,7 +311,7 @@ class StreamJsonRun:
             )
         return StreamedProcess(
             self._cmd, returncode, "".join(self._out), "".join(self._err), output_truncated=truncated,
-        )
+        ).with_run(process.pid, self._timing.as_dict())
 
     def _reap(self) -> None:
         """Waits the process out so it leaves no zombie; the deadline timer is what ends a stuck one."""
@@ -344,7 +371,7 @@ class _Deadline:
     def _signal_unless_abandoned(self, sig: int) -> None:
         with self._lock:
             if not self._abandoned:
-                _signal_group(self._process, sig)
+                _signal_group(self._process, sig, SOURCE_DEADLINE)
 
     def join_if_expired(self) -> None:
         if self.expired.is_set():

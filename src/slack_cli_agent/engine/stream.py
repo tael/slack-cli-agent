@@ -25,6 +25,12 @@ from typing import IO, Any
 
 from ..core.audit_execution_path import INTERACTIVE_RAW_KEY, interactive_block_of_output
 from .isolation import launch_form
+from .signal_ledger import (
+    LEDGER,
+    SOURCE_DEADLINE,
+    SOURCE_DRAIN_CLEANUP,
+    SOURCE_TURN_STOP,
+)
 from .turn_cancel import register_kill
 
 log = logging.getLogger(__name__)
@@ -46,18 +52,28 @@ class StreamedProcess(subprocess.CompletedProcess[str]):
         self, args: list[str], returncode: int, stdout: str, stderr: str, *, output_truncated: bool,
     ) -> None:
         super().__init__(args, returncode, stdout, stderr)
+        #: The engine's process id, for naming who ended it.
+        self.pid: int | None = None
+        #: Wall-clock stamps of the run (engine_start_at, prompt_sent_at, first_output_at, first_assistant_at).
+        self.timing: Mapping[str, float] = {}
         #: A process left holding the pipes after the engine exited; what it
         #: had not written by then is lost.
         self.output_truncated = output_truncated
 
+    def with_run(self, pid: int, timing: Mapping[str, float] | None = None) -> StreamedProcess:
+        self.pid = pid
+        self.timing = timing or {}
+        return self
 
-def _signal_group(process: subprocess.Popen[str], sig: int) -> None:
-    """Signal the whole session the engine was started in.
+
+def _signal_group(process: subprocess.Popen[str], sig: int, source: str) -> None:
+    """Signal the whole session the engine was started in; `source` names the sender in the ledger.
 
     start_new_session makes the engine's pid its group id, so the group stays
     reachable after the leader itself has exited. Falls back to the child
     alone when the group cannot be reached.
     """
+    LEDGER.note(process.pid, sig, source)
     try:
         os.killpg(process.pid, sig)
     except ProcessLookupError:
@@ -78,11 +94,11 @@ def stop_group(process: subprocess.Popen[str], exited: threading.Event) -> None:
     """
     if process.returncode is not None:
         return
-    _signal_group(process, signal.SIGTERM)
+    _signal_group(process, signal.SIGTERM, SOURCE_TURN_STOP)
 
     def escalate() -> None:
         exited.wait(TERM_GRACE_SEC)
-        _signal_group(process, signal.SIGKILL)
+        _signal_group(process, signal.SIGKILL, SOURCE_TURN_STOP)
 
     threading.Thread(target=escalate, daemon=True, name="stop-escalate").start()
 
@@ -141,12 +157,12 @@ def run_streaming(
     def _on_deadline() -> None:
         expired.set()
         log.warning("제한 %.0f초를 넘겨 엔진 프로세스 그룹에 종료를 요청한다 : pid=%d", timeout, process.pid)
-        _signal_group(process, signal.SIGTERM)
+        _signal_group(process, signal.SIGTERM, SOURCE_DEADLINE)
         if not exited.wait(TERM_GRACE_SEC):
             log.warning("종료 요청 뒤 %.0f초 안에 안 끝나 강제 종료한다 : pid=%d", TERM_GRACE_SEC, process.pid)
         # Sent even when the leader went quietly: a tool subprocess that
         # ignored SIGTERM would otherwise outlive the turn.
-        _signal_group(process, signal.SIGKILL)
+        _signal_group(process, signal.SIGKILL, SOURCE_DEADLINE)
 
     # The enforcer, not a backstop: this timer is what actually ends the turn.
     deadline = threading.Timer(timeout, _on_deadline)
@@ -169,7 +185,7 @@ def run_streaming(
         )
     return StreamedProcess(
         cmd, returncode, "".join(out_chunks), "".join(err_chunks), output_truncated=truncated,
-    )
+    ).with_run(process.pid)
 
 
 def _join_readers(readers: list[threading.Thread], process: subprocess.Popen[str]) -> bool:
@@ -187,7 +203,7 @@ def _join_readers(readers: list[threading.Thread], process: subprocess.Popen[str
         "엔진이 끝난 뒤 %.0f초 안에 출력 수집이 안 끝나 남은 프로세스를 정리한다 : pid=%d",
         _DRAIN_TIMEOUT_SEC, process.pid,
     )
-    _signal_group(process, signal.SIGKILL)
+    _signal_group(process, signal.SIGKILL, SOURCE_DRAIN_CLEANUP)
     for reader in readers:
         reader.join(_DRAIN_TIMEOUT_SEC)
     return False

@@ -11,6 +11,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from .audit_engine_timing import engine_timing_audit_fields
 from .audit_warm import warm_audit_fields
 
 #: The block the interactive transport adds to its -p-shaped result JSON.
@@ -113,4 +114,6 @@ def _cost_row_fields(block: Mapping[str, Any]) -> dict[str, Any]:
 
 def execution_audit_fields(interactive_session: bool, raw: Mapping[str, Any]) -> dict[str, Any]:
     """The request row's engine-start keys: the execution path and the early-process outcome."""
-    return {**execution_path_fields(interactive_session, raw), **warm_audit_fields(raw)}
+    return {
+        **execution_path_fields(interactive_session, raw), **warm_audit_fields(raw), **engine_timing_audit_fields(raw),
+    }
