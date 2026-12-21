@@ -44,7 +44,9 @@
 - 검사는 `tools/checks.sh` 하나로 정의한다. 하위 명령은 `lint`, `type`, `comments`, `identifiers`, `test` 다. pre-commit 훅, 푸시 전 게이트, CI 가 모두 이 스크립트만 부른다 — 훅과 CI 가 다른 룰을 보는 일을 구조로 막는다. 새 검사도 워크플로에 직접 쓰지 않고 이 스크립트에 넣는다
 - 린트 `tools/checks.sh lint`. 켤 규칙은 pyproject `[tool.ruff.lint] select`. CI 는 uv.lock 에 고정한 판(`uv run --no-sync ruff check src tests tools`)으로 막는다. `tools` 는 검사기가 있는 곳이라 같은 규칙으로 본다
 - 타입 `tools/checks.sh type`. `mypy src tests` 를 한 번 돌려 src 는 오류 0 건을 유지하고, tests 는 파일별 오류 수 기준선(`tools/mypy_tests_baseline.json`)보다 늘면 막는다. 새 파일은 0 건이어야 하고, 줄이면 `uv run --no-sync python tools/check_mypy_tests.py --update` 로만 기준선을 낮춘다. pytest 는 dev 의존에 있어야 한다(없으면 fixture 표기가 풀려 오류가 수백 건 난다). pre-commit 훅(`.beads/hooks/pre-commit`)과 CI 가 막는다
-- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 추적 파일만 담은 export 로 unit 을 돌리고, 그 위에 CI 의 판정 조건 두 축을 본다 — `origin/main` 과 머지했을 때 충돌하는지를 본다. unit 은 저장소 `.venv`(`.python-version` 이 정하는 판) 하나로 한 번만 돈다. CI 매트릭스의 다른 판 전용 실패는 CI unit 필수 체크가 잡으므로, 로컬 통과가 CI 전 판 통과를 뜻하지 않는다
+- 푸시 전 검사 `tools/prepush-tests.sh`. pre-push 훅이 부른다. 기본은 10초 안팎의 빠른 게이트다 — 추적 파일만 담은 export 에서 lint·comments·identifiers·policy 를 병렬로 돌리고, 푸시가 바꾼 파일에 관련된 unit 만 돈다(`tools/prepush_select.py`: 변경된 tests/unit 파일, 변경 모듈 이름의 시험, 변경 모듈을 import 하는 시험. 150개를 넘으면 변경된 시험 파일만). `-m "not slow and not real_cli"`, 1초 시간 게이트는 CI 몫이라 배수 5로 푼다. 전체 스위트(slow 포함)와 type 은 CI 가 돌린다 — type 은 pre-commit 훅도 본다. 옛 전체 게이트는 `SCA_PUSH_FULL=1 git push` 로 필요할 때 돌린다
+- 푸시 게이트는 브랜치를 rebase·merge·reset 하지 않는다. 하는 일은 `origin/main` fetch 와 `git merge-tree` 읽기뿐이다. main 은 PR 이 최신일 것을 요구하지 않고(strict 꺼짐), 통합은 CI 가 PR 머지 ref 로 본다. 푸시 뒤 non-fast-forward 는 원격 브랜치가 앞서 있다는 뜻이지 훅이 한 일이 아니다
+- 푸시 게이트의 한계: 로컬 통과가 CI 통과를 뜻하지 않는다. 관련 시험 선택은 import 정적 스캔이라 문자열·데이터 파일로만 닿는 시험은 CI 가 잡는다. 다른 판 Python 전용 실패도 CI 매트릭스 몫이다
 - 충돌이 있으면 푸시를 막는다. GitHub 이 `refs/pull/N/merge` 를 만들지 못해 run 이 생성되지 않고, PR 에는 실패가 아니라 체크 0건으로 뜬다. 체크가 없는 것을 통과나 설정 오류로 읽지 않는다 — `gh pr view N --json mergeable` 을 본다
 
 ## 이슈 추적

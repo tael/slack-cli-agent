@@ -225,7 +225,6 @@ class TestGenerationScriptConnection:
         assert body.index("rm -f") < body.index("launchctl kickstart")
 
 
-@pytest.mark.slow
 class Test_existing_bot_sync:
     """Re-lay the wrapper of a running bot from the template.
 

@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -78,7 +79,7 @@ def _env(bindir: Path, log: Path) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if key != "SKIP_PREPUSH_TESTS" and not key.startswith("SCA_PYTEST_")
+        if key not in ("SKIP_PREPUSH_TESTS", "SCA_PUSH_FULL") and not key.startswith("SCA_PYTEST_")
     }
     env["PATH"] = f"{bindir}:{SYSTEM_PATH}"
     env["UV_CALL_LOG"] = str(log)
@@ -422,6 +423,8 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     python.chmod(0o755)
     shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
     shutil.copy2(PREPUSH, repo / "tools" / "prepush-tests.sh")
+    for helper in ("prepush_select.py", "pick_tests.py", "prepush_checks.py"):
+        shutil.copy2(REPO_ROOT / "tools" / helper, repo / "tools" / helper)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run([*git, "init", "-q"], cwd=repo, check=True, timeout=60)
     subprocess.run([*git, "add", "tools"], cwd=repo, check=True, timeout=60)
@@ -429,6 +432,7 @@ def test_the_push_gate_runs_the_unit_suite_through_checks_sh(tmp_path: Path) -> 
     bindir, log = _recording_uv(tmp_path)
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
     assert sorted(_calls(log)) == sorted([*_direct(tmp_path, "test-fast", "tests/unit"), *_static_gates(tmp_path)])
@@ -443,11 +447,68 @@ def _gate_repo(tmp_path: Path) -> Path:
     python.chmod(0o755)
     shutil.copy2(CHECKS, repo / "tools" / "checks.sh")
     shutil.copy2(PREPUSH, repo / "tools" / "prepush-tests.sh")
+    for helper in ("prepush_select.py", "pick_tests.py", "prepush_checks.py"):
+        shutil.copy2(REPO_ROOT / "tools" / helper, repo / "tools" / helper)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run([*git, "init", "-q"], cwd=repo, check=True, timeout=60)
     subprocess.run([*git, "add", "tools"], cwd=repo, check=True, timeout=60)
     subprocess.run([*git, "commit", "-q", "-m", "x"], cwd=repo, check=True, timeout=60)
     return repo
+
+
+def _git(repo: Path, *args: str) -> str:
+    argv = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args]
+    done = _run(argv, cwd=repo, env=dict(os.environ))
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def _commit_change(repo: Path, relative: str, text: str) -> None:
+    target = repo / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    _git(repo, "add", relative)
+    _git(repo, "commit", "-q", "-m", "change")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
+def test_the_default_push_gate_runs_static_checks_and_only_the_related_tests(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    _commit_change(repo, "src/pkg/mod.py", "X = 1\n")
+    _commit_change(repo, "tests/unit/test_mod.py", "from pkg import mod\n")
+    _commit_change(repo, "tests/unit/test_other.py", "import json\n")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _commit_change(repo, "src/pkg/mod.py", "X = 2\n")
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text('#!/bin/sh\nexec "$REAL_PYTHON" "$@"\n', encoding="utf-8")
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["REAL_PYTHON"] = sys.executable
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = _calls(log)
+    test_calls = [call for call in calls if "pytest" in call]
+    assert len(test_calls) == 1 and "tests/unit/test_mod.py" in test_calls[0], calls
+    assert "test_other.py" not in test_calls[0] and "tests/unit " not in test_calls[0], calls
+    assert not any(" type" in call or "mypy" in call or "check_mypy_tests" in call for call in calls), calls
+    for gate in ("lint", "comments", "identifiers", "policy"):
+        assert any(call in calls for call in _direct(tmp_path, gate)), gate
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
+def test_the_default_push_gate_never_rewrites_the_branch(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _commit_change(repo, "src/pkg/mod.py", "X = 1\n")
+    before = _git(repo, "rev-parse", "HEAD")
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    after = _git(repo, "rev-parse", "HEAD")
+    assert after == before
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
@@ -458,6 +519,7 @@ def test_one_push_runs_the_unit_suite_once_on_the_repo_venv(tmp_path: Path, find
     bindir, log = _recording_uv(tmp_path)
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     env["UV_PYTHON_FIND_STATUS"] = find_status
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -483,6 +545,7 @@ def test_a_static_check_failure_on_the_export_blocks_the_push(tmp_path: Path, to
     )
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode == 1, done.stdout + done.stderr
 
@@ -501,6 +564,7 @@ def test_a_failure_on_the_unit_suite_blocks_the_push(tmp_path: Path) -> None:
     )
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     env["REPO_FLOOR"] = f"{repo}/.venv"
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode != 0
@@ -513,6 +577,7 @@ def test_a_tree_that_already_passed_is_not_tested_again(tmp_path: Path) -> None:
     bindir, log = _recording_uv(tmp_path)
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     first = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert first.returncode == 0, first.stdout + first.stderr
     ran_first = _calls(log)
@@ -534,6 +599,7 @@ def test_a_failed_tree_is_tested_again_on_the_next_push(tmp_path: Path) -> None:
     )
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     first = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert first.returncode != 0
     ran_first = len(_calls(log))
@@ -568,6 +634,7 @@ def test_a_suite_that_runs_past_the_limit_is_killed_and_blocks_the_push(tmp_path
     fake_sleep.chmod(0o755)
     env = _env(bindir, log)
     env["PREPUSH_BASE_REF"] = "origin/absent"
+    env["SCA_PUSH_FULL"] = "1"
     env["PREPUSH_TIMEOUT_SEC"] = str(_LIMIT_SEC)
     done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
     assert done.returncode != 0
