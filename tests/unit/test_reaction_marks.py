@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from job_queue_support import FakeJobQueue
 from test_ingress import (  # noqa: F401
     FakeWebClient,
@@ -14,7 +16,19 @@ from test_ingress import (  # noqa: F401
 )
 from test_worker import ctx, make_worker
 
+from slack_cli_agent.core.context import RequestContext
+from slack_cli_agent.core.ports import HandleOutcome
 from slack_cli_agent.slack.reactions import ReactionMarker
+
+
+class CallsAtHandle:
+    def __init__(self) -> None:
+        self.client: Any = None
+        self.calls_seen: list[tuple[str, str, str, str]] | None = None
+
+    def handle(self, context: RequestContext) -> HandleOutcome:
+        self.calls_seen = list(self.client.calls)
+        return HandleOutcome(ok=True)
 
 
 class TestIngressStamp:
@@ -70,3 +84,15 @@ class TestWorkerMarks:
 
         assert ("remove", "C1", "1.1", "hourglass") in client.calls
         assert ("add", "C1", "1.1", "eyes") in client.calls
+
+    def test_eyes_is_requested_before_the_handler_starts(self, database) -> None:
+        """The pipeline never requests eyes, so the worker has to before handing the job over."""
+        handler = CallsAtHandle()
+        worker, queue, client = make_worker(database=database, handler=handler)
+        handler.client = client
+        queue.enqueue(ctx("1.1"))
+
+        worker.run_once()
+
+        assert handler.calls_seen is not None, "핸들러가 돌지 않았다"
+        assert ("add", "C1", "1.1", "eyes") in handler.calls_seen, "핸들러가 돌 때 처리 중 표식 요청이 없다"
