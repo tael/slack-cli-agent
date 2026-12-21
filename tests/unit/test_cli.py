@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from cli_boot_support import no_git_probe_at_boot  # noqa: F401
 from preflight_support import passing_suite
 
 from slack_cli_agent.cli import (
@@ -53,8 +54,7 @@ def write_profile(profiles_dir: Path, state_dir: Path, name: str = "example", **
     profiles_dir.mkdir(parents=True, exist_ok=True)
     data = {**MINIMAL_PROFILE, "state_dir": str(state_dir), **overrides}
     if "work_root" not in data:
-        # # conftest sets HOME to tmp_path, so places under it are blocked by WorkdirCheck.
-        # # Use a sibling of the per-test tmp_path: outside home and not overlapping.
+        # conftest sets HOME to tmp_path and WorkdirCheck blocks places under it; use a sibling.
         baseline = Path(state_dir).parent
         data["work_root"] = str(baseline.parent / f"{baseline.name}-work")
     Path(data["work_root"]).mkdir(parents=True, exist_ok=True)
