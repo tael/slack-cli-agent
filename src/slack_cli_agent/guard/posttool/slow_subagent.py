@@ -1,7 +1,7 @@
 """PostToolUse hook: leave a warning record when one subagent call runs long.
 
 Claude Code reports ``totalDurationMs`` on the Agent/Task result. A call over
-SLOW_SUBAGENT_SEC is appended to ``slow-subagent.jsonl`` under SCA_STATE_DIR so
+SLOW_SUBAGENT_SEC is appended to ``slow-subagent.jsonl`` under the hook state directory so
 long delegation chains can be counted afterwards. It adds nothing to the
 context and never blocks.
 
