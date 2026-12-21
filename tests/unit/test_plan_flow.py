@@ -276,7 +276,7 @@ class TestPlanGateForceParallel:
         text = pg.render(_PARALLEL_PLAN, delegation=True, force_parallel=True)
         assert pg.FORCE_PARALLEL_HEAD in text
         assert (
-            'Agent(subagent_type="lookup", prompt="범위: open.er-api.com / 목표: 환율 / '
+            'Agent(subagent_type="lookup", prompt="범위: `open.er-api.com` / 목표: 환율 / '
             '금지: 외부 쓰기 금지 / 반환: 수치 (항목당 한 줄) / ' + pg.INVESTIGATION_LIMIT + '")'
         ) in text
         assert 'Agent(subagent_type="analyst", prompt="범위: ' in text

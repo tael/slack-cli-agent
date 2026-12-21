@@ -32,7 +32,7 @@ class TestSkillBranchGoesToAWorkerThatCanRunIt:
         text = pg.render(plan, delegation=True, force_parallel=True)
         assert "/ 위임 : handoff" in text
         assert 'Agent(subagent_type="handoff", prompt="범위: google-calendar / 목표: 일정' in text
-        assert 'Agent(subagent_type="lookup", prompt="범위: WebFetch / 목표: 날씨' in text
+        assert 'Agent(subagent_type="lookup", prompt="범위: `WebFetch` / 목표: 날씨' in text
 
     @pytest.mark.parametrize("planned", ["slack", "analyst", "probe"])
     def test_skill_branch_goes_to_handoff_whatever_worker_was_planned(self, planned: str) -> None:
