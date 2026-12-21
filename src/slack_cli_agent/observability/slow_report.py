@@ -21,6 +21,7 @@ from ..engine.transcript import _read_timestamped_lines as _timestamped_lines
 from ..render.table import as_table
 from ..slack.text import clean_excerpt
 from .langfuse_trace import LangfuseTrace, LangfuseTraceReader
+from .slow_summary import summarize
 from .stream_breakdown import StreamBreakdown, StreamBreakdownCalculator
 from .worker_causes import worker_cause_lines, worker_remedy_lines
 from .worker_report import format_trace_note, format_workers, model_cell, worker_models_cell
@@ -242,6 +243,8 @@ class TimeBreakdownCalculator:
 class ElapsedDiagnosis:
     diagnosis: str
     elapsed_desc: str
+    idle_gap_sec: float = 0.0
+    """Seconds the clock ran without work (sleep or disconnect); 0 when none is suspected."""
 
 
 class ElapsedDiagnostician:
@@ -264,6 +267,7 @@ class ElapsedDiagnostician:
                     "섞여 있습니다. 처리 지연이 아닐 가능성이 높습니다"
                 ),
                 elapsed_desc=f"{elapsed:.0f}초, 실제 작업 {mono_elapsed:.0f}초 + 공백 {gap:.0f}초",
+                idle_gap_sec=gap,
             )
         return ElapsedDiagnosis(diagnosis="실제 처리에 시간이 걸렸습니다", elapsed_desc=f"{elapsed:.0f}초")
 
@@ -463,9 +467,13 @@ class SlowReportFormatter:
         # the excerpt comes out shorter than it should.
         rows.append(("요청", (clean_excerpt(meta.text) or "")[:200]))
 
-        summary = "*느린 요청 트러블슈팅*\n\n" + as_table(rows) + "\n\n시간 분해와 원인은 이 스레드에 이어 답니다."
+        headline = summarize(meta, diagnosis, breakdown, signals).render()
+        summary = (
+            headline + "\n\n*느린 요청 트러블슈팅*\n\n" + as_table(rows)
+            + "\n\n시간 분해와 원인은 이 스레드에 이어 답니다."
+        )
 
-        detail = self._format_detail(meta, breakdown, show_assumed=measured is None, signals=signals)
+        detail = self._format_detail(meta, breakdown, signals=signals)
         # The per-worker table stands in for the trace's subagent table when the trace is absent.
         trace_note = signals.trace_note if signals is not None else ""
         hand_back = format_workers(workers, with_table=trace is None or not trace.subagents)
@@ -502,31 +510,15 @@ class SlowReportFormatter:
             "*실측 분해*",
             "",
             f"- 대상 : 모델 호출 {len(measured.calls)}회, 합계 {total:.1f}초",
-            "- 사고와 도구 인자는 기록에 남은 스트리밍 실측입니다. 토큰 수로 나눈 근사치가 아닙니다",
         ]
         if measured.thinking_rate:
             lines.append(
-                f"- 사고 토큰 {measured.thinking_tokens:,}개를 초당 {measured.thinking_rate:.1f}개로 냈습니다 "
-                "(스트리밍 실측이 있는 호출만 센 값)"
+                f"- 사고 토큰 {measured.thinking_tokens:,}개, 초당 {measured.thinking_rate:.1f}개"
             )
-        correlation = measured.cache_read_correlation
-        if correlation is not None:
-            if measured.residual_split:
-                lines.append(f"- 캐시 읽기량과 잔여시간의 상관계수 {correlation:+.2f}")
-            else:
-                lines.append(
-                    f"- 캐시 읽기량과 잔여시간의 상관계수가 {correlation:+.2f}로 낮아 "
-                    "캐시 읽기 환산으로 본문과 프리필을 가르지 않았습니다"
-                )
         if measured.residual_split and measured.cache_read_rate:
             lines.append(
-                f"- 캐시 읽기 {measured.cache_read_tokens:,}개가 초당 {measured.cache_read_rate:,.0f}개로 "
-                "처리된 것으로 환산해 프리필 몫을 갈랐습니다"
+                f"- 캐시 읽기 {measured.cache_read_tokens:,}개, 초당 {measured.cache_read_rate:,.0f}개 처리"
             )
-        if measured.scaled_calls:
-            lines.append(f"- 벽시계 초과로 축소한 호출 {measured.scaled_calls}회")
-        if measured.unmeasured_calls:
-            lines.append(f"- 스트리밍 실측 없는 호출 {measured.unmeasured_calls}회")
         lines += ["", as_table(rows, head=("구분", "합계", "비중"))]
 
         kinds = measured.by_kind()
@@ -579,11 +571,6 @@ class SlowReportFormatter:
                     ], 6),
                     head=("작업", "벽시계", "LLM 호출", "LLM 시간", "출력 토큰", "도구"),
                 ),
-                "",
-                (
-                    f"작업자 LLM 시간을 모두 더하면 {trace.subagent_llm_sec:.1f}초이고, "
-                    f"출력 토큰 {trace.subagent_output_tokens:,}개는 위 분해에 들어가지 않습니다."
-                ),
             ]
         if trace.tools:
             if lines:
@@ -624,8 +611,7 @@ class SlowReportFormatter:
         return datetime.fromtimestamp(ts, KST).strftime("%H:%M:%S") + " KST"
 
     def _format_detail(
-        self, meta: SlowRequestMeta, breakdown: TimeBreakdown | None, *, show_assumed: bool = True,
-        signals: TurnSignals | None = None,
+        self, meta: SlowRequestMeta, breakdown: TimeBreakdown | None, *, signals: TurnSignals | None = None,
     ) -> str:
         if breakdown is None:
             return "*시간 분해*\n\n계산하지 못했습니다. 세션 기록이 없습니다."
@@ -640,14 +626,17 @@ class SlowReportFormatter:
         rows = []
         if breakdown.splits_tool_time:
             rows.append(("도구 실행", f"{breakdown.tool_sec:.1f}초", f"{tool_pct:.1f}퍼센트"))
+        # A part the record cannot split is folded into one total row, not dropped.
+        folded = "" if breakdown.splits_tool_time else "·도구 실행"
         if breakdown.reports_output_tokens:
             rows += [
                 ("출력 토큰으로 설명되는 시간", f"{breakdown.think_sec:.1f}초", f"{think_pct:.1f}퍼센트"),
-                ("출력 토큰으로 설명 안 되는 시간", f"{breakdown.wait_sec:.1f}초", f"{wait_pct:.1f}퍼센트"),
+                (f"출력 토큰으로 설명 안 되는 시간{folded}", f"{breakdown.wait_sec:.1f}초", f"{wait_pct:.1f}퍼센트"),
             ]
         else:
             model_sec = breakdown.think_sec + breakdown.wait_sec
-            rows.append(("엔진 처리(미분리)", f"{model_sec:.1f}초", f"{100 * model_sec / total_span:.1f}퍼센트"))
+            model_pct = 100 * model_sec / total_span
+            rows.append((f"엔진 처리{folded}(미분리)", f"{model_sec:.1f}초", f"{model_pct:.1f}퍼센트"))
         rows.append(("재시도로 버린 시간", f"{breakdown.retry_sec:.1f}초", f"{retry_pct:.1f}퍼센트"))
 
         lines = [
@@ -658,20 +647,6 @@ class SlowReportFormatter:
                 f"{total_span:.1f}초 ({breakdown.start_ts:.0f}부터 {breakdown.end_ts:.0f}까지)"
             ),
         ]
-        if breakdown.reports_output_tokens:
-            if show_assumed:
-                lines.append(
-                    f"- 위 두 줄은 출력 토큰 수를 초당 {self._assumed_tokens_per_sec:.0f}개로 나눠 "
-                    "가른 근사치입니다. 실측이 아닙니다"
-                )
-        else:
-            lines.append(
-                "- 이 엔진의 기록은 턴별 출력 토큰을 남기지 않아, 사고와 대기를 나누지 않았습니다"
-            )
-        if not breakdown.splits_tool_time:
-            lines.append(
-                "- 이 엔진의 기록은 도구 호출과 결과가 한 단계라, 도구 실행과 대기를 가를 수 없습니다"
-            )
         lines += ["", as_table(rows, head=("구분", "합계", "비중"))]
 
         if breakdown.top_gaps:
@@ -680,12 +655,6 @@ class SlowReportFormatter:
                 "*긴 구간*",
                 "",
                 as_table(self._gap_rows(breakdown), head=self._gap_head(breakdown)),
-                "",
-                (
-                    "기록에 남은 단계 사이의 긴 구간입니다. 토큰으로 설명되는 시간도 이 안에 들어 있습니다."
-                    if breakdown.reports_output_tokens
-                    else "기록에 남은 단계 사이의 긴 구간입니다. 무엇에 쓴 시간인지는 이 기록으로 알 수 없습니다."
-                ),
             ]
 
         if breakdown.retries:
@@ -697,8 +666,6 @@ class SlowReportFormatter:
                     [(f"{ts:.0f}", f"{orphan:,}") for ts, orphan in sorted(breakdown.retries.items())],
                     head=("다시 부른 시각(epoch)", "끊긴 시도가 남긴 토큰"),
                 ),
-                "",
-                "캐시 사용량으로 역산한 판정입니다. 실패 이벤트 자체는 기록에 남지 않습니다.",
             ]
 
         causes = self._share_causes(breakdown, tool_pct, think_pct, wait_pct, retry_pct)
@@ -727,7 +694,7 @@ class SlowReportFormatter:
             head = "시간 대부분이 끊겼다 다시 부르느라 버린 시간입니다. " if retry_pct > 50 else ""
             causes.append(
                 f"- {head}끊겼다 다시 부르느라 버린 시간이 {breakdown.retry_sec:.1f}초, "
-                f"전체의 {retry_pct:.0f}퍼센트입니다. 캐시 사용량으로 역산한 값입니다."
+                f"전체의 {retry_pct:.0f}퍼센트입니다."
             )
         elif not breakdown.reports_output_tokens and think_pct + wait_pct > 50:
             # Without the share check, "mostly" would go out even when tools
@@ -735,8 +702,7 @@ class SlowReportFormatter:
             model_pct = think_pct + wait_pct
             causes.append(
                 f"- 시간 대부분이 엔진 처리 구간입니다. "
-                f"{breakdown.think_sec + breakdown.wait_sec:.1f}초, 전체의 {model_pct:.0f}퍼센트입니다. "
-                "토큰 기록이 없어 사고와 대기 중 무엇인지는 이 기록으로 알 수 없습니다."
+                f"{breakdown.think_sec + breakdown.wait_sec:.1f}초, 전체의 {model_pct:.0f}퍼센트입니다."
             )
         elif not breakdown.reports_output_tokens and tool_pct > 30:
             causes.append(

@@ -273,7 +273,7 @@ def test_measured_report_lines_for_unsplit_scaled_and_unmeasured() -> None:
     assert breakdown is not None
     text = SlowReportFormatter(40.0)._format_measured(breakdown)
     assert "본문+프리필(미분리)" in text
-    assert "스트리밍 실측 없는 호출 1회" in text
+    assert "스트리밍 실측 없는 호출" not in text
     assert "초당 40개" not in text
 
 

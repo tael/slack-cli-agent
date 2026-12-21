@@ -16,7 +16,7 @@
   "tests/unit/test_preflight.py": 1315,
   "tests/unit/test_reliability.py": 1237,
   "tests/unit/test_slack.py": 1887,
-  "tests/unit/test_slow_report.py": 1016,
+  "tests/unit/test_slow_report.py": 1011,
   "tests/unit/test_watchrunner.py": 1849,
   "tests/unit/test_web_metrics.py": 1276,
   "tests/unit/test_worker.py": 1201

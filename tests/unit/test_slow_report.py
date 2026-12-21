@@ -153,7 +153,7 @@ class TestElapsedDiagnostician:
 
 
 class TestSlowReportFormatter:
-    def test_summary_includes_approximate_notation(self) -> None:
+    def test_detail_names_the_session_and_summary_the_elapsed_time(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=10.0, tool_sec=2.0, think_sec=3.0, wait_sec=5.0, top_gaps=(),
@@ -165,7 +165,6 @@ class TestSlowReportFormatter:
         )
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         summary, detail = formatter.format(meta, diagnosis, breakdown)
-        assert "근사" in detail
         assert "세션1" in detail or "세션1"[:8] in detail
         assert "800" in summary
 
@@ -427,7 +426,7 @@ class TestRecordsWhereToolTimeCannotBeSplit:
 
         assert "| 도구 실행 |" not in detail
 
-    def test_when_it_cannot_tell_it_states_that_fact(self) -> None:
+    def test_when_it_cannot_tell_it_folds_tool_time_into_the_wait_row(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
         breakdown = TimeBreakdown(
             start_ts=0.0, end_ts=20.0, tool_sec=0.0, think_sec=0.0, wait_sec=20.0,
@@ -436,7 +435,8 @@ class TestRecordsWhereToolTimeCannotBeSplit:
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         _, detail = formatter.format(self._meta(), diagnosis, breakdown)
 
-        assert "도구 실행과 대기를 가를 수 없습니다" in detail
+        assert "| 출력 토큰으로 설명 안 되는 시간·도구 실행 |" in detail
+        assert "가를 수 없습니다" not in detail
 
     def test_when_divisible_it_equals_before(self) -> None:
         formatter = SlowReportFormatter(assumed_tokens_per_sec=40)
@@ -472,12 +472,12 @@ class Test_record_that_leaves_no_output_token:
 
         assert "| 출력 토큰으로 설명되는 시간 |" not in detail
         assert "| 출력 토큰으로 설명 안 되는 시간 |" not in detail
-        assert "| 엔진 처리(미분리) |" in detail
+        assert "| 엔진 처리·도구 실행(미분리) |" in detail
 
-    def test_not_leaving_tokens_states_that_fact(self) -> None:
+    def test_not_leaving_tokens_adds_no_disclaimer_line(self) -> None:
         detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
 
-        assert "출력 토큰을 남기지 않아" in detail
+        assert "출력 토큰을 남기지 않아" not in detail
 
     def test_not_leaving_tokens_does_not_conclude_plain_waiting(self) -> None:
         """All-wait is a computed artifact here, not an observation."""
@@ -554,14 +554,9 @@ class TestCombinationsWithDifferentCapabilities(Test_record_that_leaves_no_outpu
         assert "시간 대부분이 엔진 처리" not in detail
         assert "도구 실행 자체가" in detail
 
-    def test_no_token_does_not_emit_approximation_guidance_text(self) -> None:
-        """Saying the split was skipped and then citing a split approximation contradicts itself."""
-        detail = self._detail(reports_output_tokens=False, splits_tool_time=False)
-
-        assert "나눠 가른 근사치" not in detail
-
-    def test_token_present_emits_approximation_guidance_text(self) -> None:
-        assert "나눠 가른 근사치" in self._detail()
+    def test_no_approximation_disclaimer_with_or_without_tokens(self) -> None:
+        assert "나눠 가른 근사치" not in self._detail(reports_output_tokens=False, splits_tool_time=False)
+        assert "나눠 가른 근사치" not in self._detail()
 
     def test_no_token_makes_long_span_explanation_neutral(self) -> None:
         """Without output tokens the gap cannot be asserted to be idle wait."""
@@ -580,7 +575,7 @@ class TestCombinationsWithDifferentCapabilities(Test_record_that_leaves_no_outpu
         _, detail = formatter.format(self._meta(), diagnosis, breakdown)
 
         assert "다음 행동을 정하기까지의 대기입니다" not in detail
-        assert "기록에 남은 단계 사이의 긴 구간입니다" in detail
+        assert "무엇에 쓴 시간인지는" not in detail
 
 
 class TestDoesNotAssert(Test_record_that_leaves_no_output_token):
@@ -622,7 +617,7 @@ class TestDoesNotAssert(Test_record_that_leaves_no_output_token):
         _, detail = formatter.format(self._meta(), diagnosis, breakdown)
 
         assert "직전 도구를 처리한 뒤 다음 행동을 정하기까지의 대기입니다" not in detail
-        assert "기록에 남은 단계 사이의 긴 구간입니다" in detail
+        assert "| 순위 | 소요 |" in detail
 
     def test_no_cause_or_remedy_when_tokens_unrecorded_and_neither_side_exceeds(self) -> None:
         """When no signal dominates, no cause or remedy is written."""
@@ -824,7 +819,7 @@ class TestSlowReportFormatterUsageRow:
         )
         diagnosis = ElapsedDiagnostician(sleep_gap_suspect_sec=30).diagnose(800.0, 790.0)
         summary, _ = formatter.format(meta, diagnosis, breakdown)
-        assert "토큰" not in summary
+        assert "| 토큰 |" not in summary
 
 
 class TestSessionContextCalculator:

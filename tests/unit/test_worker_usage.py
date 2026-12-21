@@ -160,10 +160,10 @@ class TestCriticalPath:
         assert groups[0].longest.agent_type == "coder"
         assert critical_path_sec(runs) == 120.0
 
-    def test_report_lists_groups_and_warns_the_sum_is_not_elapsed(self):
+    def test_report_lists_groups_and_critical_path_without_the_summed_total(self):
         runs = [_run("coder", 0, 100), _run("analyst", 10, 30), _run("handoff", 150, 20)]
         text = format_workers(runs, with_table=False)
-        assert "더하면 150.0초" in text
+        assert "더하면" not in text and "경과 시간이 아닙니다" not in text
         assert "묶음 1: 2건 동시, 최장 coder 100.0초, 구간 100.0초" in text
         assert "묶음 2: 1건 단독, 최장 handoff 20.0초" in text
         assert "임계 경로(묶음별 최장 작업자의 합) 120.0초" in text

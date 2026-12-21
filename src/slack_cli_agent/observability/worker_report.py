@@ -74,12 +74,7 @@ def format_workers(workers: Sequence[WorkerRun], *, with_table: bool = True) -> 
             for run in workers
         ]
         lines += [as_table(rows, head=("작업자", "모델", "소요", "도구", "가장 긴 도구")), ""]
-    total = sum(run.duration_sec for run in workers)
-    groups = overlap_groups(workers)
-    lines.append(
-        f"- 작업자 {len(workers)}건의 소요를 더하면 {total:.1f}초이지만, 겹쳐 돌린 몫이 있어 경과 시간이 아닙니다"
-    )
-    for number, group in enumerate(groups, 1):
+    for number, group in enumerate(overlap_groups(workers), 1):
         longest = group.longest
         tail = f", 구간 {group.span_sec:.1f}초" if len(group.workers) > 1 else ""
         lines.append(
