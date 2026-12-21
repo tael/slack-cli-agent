@@ -43,8 +43,9 @@ class FakeProcess:
     def send(self, line: str) -> None:
         self.sent.append(line)
 
-    def result(self, silence_limit: float | None = None) -> Any:
+    def result(self, silence_limit: float | None = None, on_silent: Any = None) -> Any:
         self.limit = silence_limit
+        self.on_silent = on_silent
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
@@ -53,8 +54,8 @@ class FakeProcess:
         self.cancelled_with.append(source)
 
 
-def _turn(process: FakeProcess) -> WarmTurn:
-    return WarmTurn(cast("Any", process), [], {}, "", None, "", 100.0)
+def _turn(process: FakeProcess, kill_sec: float = 60.0) -> WarmTurn:
+    return WarmTurn(cast("Any", process), [], {}, "", None, "", 100.0, silence_kill_sec=kill_sec)
 
 
 def test_a_silent_warm_engine_is_ended_and_the_call_runs_the_usual_way() -> None:
@@ -74,6 +75,36 @@ def test_a_silent_warm_engine_is_ended_and_the_call_runs_the_usual_way() -> None
     assert turn.fell_back
     assert turn.fallback_reason == MISS_SILENT_ENGINE
     assert 0 < usual_calls[0]["timeout"] <= 100.0
+
+
+def test_without_a_kill_limit_silence_is_reported_and_the_engine_is_left_running() -> None:
+    done = StreamedProcess(["c"], 0, "out", "", output_truncated=False)
+    process = FakeProcess(done)
+    turn = _turn(process, kill_sec=0.0)
+
+    assert turn.run(["claude", "p"], "/work", 100.0, None, fallback=lambda *_a, **_k: "usual") is done
+    assert process.limit == 60.0
+    assert process.on_silent is not None
+    assert process.cancelled_with == []
+    assert not turn.fell_back
+
+
+def test_a_run_reports_silence_once_and_keeps_waiting() -> None:
+    run = _idle_run()
+    seen: list[float] = []
+
+    def on_silent(limit: float) -> None:
+        seen.append(limit)
+        run.close_input()
+
+    try:
+        run.send("{}")
+        run.result(0.0, on_silent)
+    finally:
+        run.cancel()
+
+    assert seen == [0.0]
+    assert "silence_flagged_at" in run._timing.as_dict()
 
 
 def test_the_outcome_names_the_silent_engine_as_the_reason() -> None:

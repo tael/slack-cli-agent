@@ -267,12 +267,20 @@ class StreamJsonRun:
         self._exited.wait()
         _join_readers(self._readers, self._process)
 
-    def result(self, silence_limit: float | None = None) -> StreamedProcess:
-        """Waits for the result event or the exit; EngineSilent when `silence_limit` seconds pass after the
-        prompt with no output at all. The process is left running for the caller to end."""
+    def result(
+        self, silence_limit: float | None = None, on_silent: Callable[[float], None] | None = None,
+    ) -> StreamedProcess:
+        """Waits for the result event or the exit. After `silence_limit` seconds with no output since the
+        prompt, `on_silent` is called once and the wait goes on; without it EngineSilent is raised and the
+        process is left running for the caller to end."""
+        flagged = False
         while not (self._exited.is_set() or self._result_ready.is_set()):
-            if silence_limit is not None and self._timing.silent_for(silence_limit):
-                raise EngineSilent(self._process.pid, silence_limit)
+            if silence_limit is not None and not flagged and self._timing.silent_for(silence_limit):
+                if on_silent is None:
+                    raise EngineSilent(self._process.pid, silence_limit)
+                flagged = True
+                self._timing.flag_silence()
+                on_silent(silence_limit)
             self._exited.wait(0.02)
         if self._exited.is_set() or not self._state.detach():
             return self._finish_exited()

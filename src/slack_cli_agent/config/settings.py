@@ -66,6 +66,8 @@ DEFAULT_MAX_CONCURRENT = 10
 @dataclass(frozen=True)
 class RuntimeSettings:
     request_timeout_sec: float = 900
+    #: Seconds of no output after the prompt before an early engine is ended and rerun cold; 0 only logs.
+    silent_engine_kill_sec: float = 0
     slow_report_sec: float = 800
     review_slow_report_sec: float = 800
     # Catches wall-clock vs. monotonic clock drift.

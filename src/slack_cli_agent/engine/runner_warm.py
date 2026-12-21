@@ -70,7 +70,10 @@ class WarmUpMixin:
             return
         WARM_TURNS.put(
             request.request_id,
-            WarmTurn(process, argv, env, request.review_knowledge, knowledge_file, str(request.workdir), timeout),
+            WarmTurn(
+                process, argv, env, request.review_knowledge, knowledge_file, str(request.workdir), timeout,
+                silence_kill_sec=self._settings.silent_engine_kill_sec,
+            ),
         )
 
     def cancel_warm(self, request_id: str) -> None:

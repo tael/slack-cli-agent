@@ -20,6 +20,7 @@ class RunTiming:
         self.prompt_sent_at: float | None = None
         self.first_output_at: float | None = None
         self.first_assistant_at: float | None = None
+        self.silence_flagged_at: float | None = None
         self._sent_mono: float | None = None
 
     def mark_sent(self) -> None:
@@ -43,10 +44,15 @@ class RunTiming:
             return False
         return self._mono() - self._sent_mono > limit
 
+    def flag_silence(self) -> None:
+        if self.silence_flagged_at is None:
+            self.silence_flagged_at = self._wall()
+
     def as_dict(self) -> dict[str, float]:
         stamps = {
             "engine_start_at": self.engine_start_at, "prompt_sent_at": self.prompt_sent_at,
             "first_output_at": self.first_output_at, "first_assistant_at": self.first_assistant_at,
+            "silence_flagged_at": self.silence_flagged_at,
         }
         return {name: round(value, 3) for name, value in stamps.items() if value is not None}
 

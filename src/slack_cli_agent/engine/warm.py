@@ -103,9 +103,9 @@ def warm_executor(
     return usual, reason
 
 
-#: Seconds an early process may stay without any output after its prompt before it is ended and the
-#: call runs the usual way.
-WARM_SILENCE_LIMIT_SEC = 60.0
+#: Seconds without any output after the prompt at which an early process is reported as silent; it is
+#: ended only when the turn has a kill limit set.
+WARM_SILENCE_REPORT_SEC = 60.0
 
 #: Env values stamped per start: the deadline the hooks read and the review
 #: knowledge file this start wrote.
@@ -131,7 +131,8 @@ class WarmTurn:
     timeout: float = 0.0
     started: float = dataclasses.field(default_factory=time.monotonic)
 
-    silence_limit: float = WARM_SILENCE_LIMIT_SEC
+    #: Seconds of silence after which the process is ended and the call runs the usual way; 0 never ends it.
+    silence_kill_sec: float = 0.0
 
     #: Set when the usual executor ran instead of this process, with the MISS_* reason.
     fell_back: bool = False
@@ -182,7 +183,9 @@ class WarmTurn:
                 self.process.cancel()
                 return run_usual(MISS_WRITE_FAILED)
             try:
-                return self.process.result(silence_limit=self.silence_limit)
+                if self.silence_kill_sec > 0:
+                    return self.process.result(silence_limit=self.silence_kill_sec)
+                return self.process.result(WARM_SILENCE_REPORT_SEC, self._report_silence)
             except EngineSilent as silent:
                 log.warning(
                     "미리 띄운 엔진이 프롬프트를 받고 %.0f초 동안 출력이 없어 종료하고 새로 띄운다"
@@ -193,6 +196,12 @@ class WarmTurn:
                 return run_usual(MISS_SILENT_ENGINE)
         finally:
             self._drop_file()
+
+    def _report_silence(self, limit: float) -> None:
+        log.warning(
+            "미리 띄운 엔진이 프롬프트를 받고 %.0f초 동안 출력이 없다. 종료하지 않고 기다린다 : pid=%d",
+            limit, self.process.pid,
+        )
 
     def cancel(self) -> None:
         self.process.cancel()
