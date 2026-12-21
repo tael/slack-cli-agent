@@ -150,8 +150,7 @@ def test_script_write_passes_on_owner_turn_and_when_unrelated() -> None:
     assert profile_edit_guard.check(_write("Write", file_path="/tmp/n.sh", content="slack-cli-agent worker")) is None
 
 
-# Commands recorded from a denied turn whose cwd path contained the program
-# name; none of them runs the program. Home directory names are anonymized.
+# Program name appears only as a path segment; none of these runs it.
 _PATH_SEGMENT_COMMANDS = [
     (
         "cd /work/slack-cli-agent && bd list --json --all 2>&1 | python3 -c \"import json,sys; "
