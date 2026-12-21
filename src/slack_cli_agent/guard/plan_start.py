@@ -39,7 +39,7 @@ try:
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard.process_group import run_in_group
-from slack_cli_agent.config.planner_workers import FANOUT_RULE, SOURCE_RULE, WORKER_ROLES, selectable
+from slack_cli_agent.config.planner_workers import FANOUT_RULE, MEANS_RULE, SOURCE_RULE, WORKER_ROLES, selectable
 from slack_cli_agent.guard import lite_change
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -351,7 +351,7 @@ _DELEGATE_WITH_WORKERS = (
 ) + SOURCE_RULE
 _DELEGATE_NONE = "- delegate : 항상 none 으로 적는다. 이 턴에는 작업자가 없다\n"
 _PLANNER_TAIL = (
-    "- returns : 돌려받을 것. 수치, 목록, 판정 중 하나와 그 대상\n"
+    f"- returns : 돌려받을 것. 수치, 목록, 판정 중 하나와 그 대상. {MEANS_RULE}\n"
     "4. 요청에 없는 쓰기, 게시, 삭제 작업을 갈래에 넣지 않는다. 조회 갈래는 3번 source 규칙대로 더한다\n\n"
     "[요청]\n"
 )

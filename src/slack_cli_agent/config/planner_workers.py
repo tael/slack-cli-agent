@@ -38,3 +38,9 @@ SOURCE_RULE = (
     "'봇 로그', '승인 장부' 같은 말만 적으면 작업자 지시문이 거부된다. 경로나 검색어를 모르면 그 갈래의 delegate 를 "
     "handoff 로 한다\n"
 )
+
+#: Planner prompt: a verification means per branch and per done_when condition; short and lite carry none.
+MEANS_RULE = (
+    "branch, explore 이면 갈래의 returns 에 그 결과를 확인한 수단(명령, 파일 줄, 재조회할 대상)도 적게 하고, "
+    "done_when 조건마다 확인 수단을 괄호로 붙인다. lite, short 는 붙이지 않는다"
+)

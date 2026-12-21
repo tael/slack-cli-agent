@@ -16,9 +16,9 @@ from slack_cli_agent.guard.pretool import plan_gate
 
 # sha256 of the prompt and sorted-key schema JSON before the intake switch existed.
 BASE_SHA = {
-    False: ("5debd68923ef400900b5d7a6f29230d75c68f2bbf2273f7463c1c02a722300ed",
+    False: ("78cf18de134b71c3e362396ef5ee3795e7c41b2cd3689c1b617bf60b3bedfa5c",
             "010d82bfbbb09a17e2dfafbe3c86eb40fe4fd2d4e808559bb72d3509f5d5fd25"),
-    True: ("3369899171ddfc21954de0043427001d02b884fdc7ce4db147f562bfded9b1b6",
+    True: ("69dee073a4ef049f7fe45c7679ed02e59f95b8a6ca67c50af76acbea1b59691c",
            "b6f3624208d01defa04ccd20419fc4c6592d7048c4f417fb07b16848ec9db59b"),
 }
 INTAKE: dict[str, Any] = {

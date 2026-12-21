@@ -58,7 +58,7 @@ class TestOptionalKnowledgeDroppedFirstWhenOverBudget:
     def test_large_file_is_dropped_entirely(self, tmp_path: Path, knowledge_folder: Path, library) -> None:
         write(knowledge_folder / "_작다.md", "짧은 지식")
         write(knowledge_folder / "_크다.md", "긴 지식 " + "가" * 4000)
-        body = assembly(tmp_path, library, budget=4000)
+        body = assembly(tmp_path, library, budget=5400)
         assert "짧은 지식" in body
         assert "가" * 4000 not in body
 
@@ -67,12 +67,12 @@ class TestOptionalKnowledgeDroppedFirstWhenOverBudget:
         conditions from exceptions and changes the instruction's meaning.
         """
         write(knowledge_folder / "_크다.md", "머리말 " + "가" * 4000 + " 꼬리말")
-        body = assembly(tmp_path, library, budget=4000)
+        body = assembly(tmp_path, library, budget=5400)
         assert "머리말" not in body
 
     def test_announces_removed_file_in_budget_header(self, tmp_path: Path, knowledge_folder: Path, library) -> None:
         write(knowledge_folder / "_크다.md", "가" * 4000)
-        body = assembly(tmp_path, library, budget=4000)
+        body = assembly(tmp_path, library, budget=5400)
         assert BUDGET_OMITTED_HEADER in body
         assert "크다" in body
 
@@ -84,7 +84,7 @@ class TestOptionalKnowledgeDroppedFirstWhenOverBudget:
         """
         write(knowledge_folder / "_낱말.md", "<!-- when: 없는낱말 -->\n안 맞는 지식")
         write(knowledge_folder / "_크다.md", "가" * 4000)
-        body = assembly(tmp_path, library, budget=4000)
+        body = assembly(tmp_path, library, budget=5400)
         assert "지금 싣지 않은 주제별 지식" in body
         assert BUDGET_OMITTED_HEADER in body
 
@@ -142,20 +142,20 @@ class TestBudgetApplicationFactLeftInRecord:
         self, tmp_path: Path, knowledge_folder: Path, library
     ) -> None:
         write(knowledge_folder / "_크다.md", "가" * 4000)
-        report = self._report(tmp_path, library, budget=4000)[1]
+        report = self._report(tmp_path, library, budget=5400)[1]
         assert "가" * 4000 not in report.knowledge_text
 
     def test_counts_removed_count_and_bytes(self, tmp_path: Path, knowledge_folder: Path, library) -> None:
         write(knowledge_folder / "_크다.md", "가" * 4000)
         write(knowledge_folder / "_더크다.md", "나" * 4000)
-        report = self._report(tmp_path, library, budget=4000)[1]
+        report = self._report(tmp_path, library, budget=5400)[1]
         assert report.budget_limited is True
         assert report.omitted_document_count == 2
         assert report.omitted_document_bytes == 2 * len(("가" * 4000).encode("utf-8"))
 
     def test_emits_size_before_and_after_trimming(self, tmp_path: Path, knowledge_folder: Path, library) -> None:
         write(knowledge_folder / "_크다.md", "가" * 4000)
-        body, report = self._report(tmp_path, library, budget=4000)
+        body, report = self._report(tmp_path, library, budget=5400)
         assert report.bytes_after == len(body.encode("utf-8"))
         assert report.bytes_before > report.bytes_after
 
@@ -201,7 +201,7 @@ class TestBudgetBoundaryAndUnit:
         """
         write(knowledge_folder / "_1큰것.md", "가" * 4000)
         write(knowledge_folder / "_2작은것.md", "살아남는 지식")
-        body = self._body(tmp_path, library, budget=4000)
+        body = self._body(tmp_path, library, budget=5400)
         assert "살아남는 지식" in body
         assert "가" * 4000 not in body
 
@@ -211,7 +211,7 @@ class TestBudgetBoundaryAndUnit:
         learned.mkdir()
         write(learned / "_큰학습.md", "가" * 4000)
         write(learned / "_작은학습.md", "남는 학습")
-        body = self._body(tmp_path, library, budget=4000, learned=learned)
+        body = self._body(tmp_path, library, budget=5400, learned=learned)
         assert "남는 학습" in body
         assert "큰학습" in body
 
