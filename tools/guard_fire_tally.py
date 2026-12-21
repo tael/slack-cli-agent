@@ -38,6 +38,7 @@ AUDIT = "audit"
 STOP = "stop_log"
 NUDGE = "nudge_log"
 LITE = "lite_log"
+SLOW = "slow_subagent_log"
 NONE = "none"
 
 SOURCE_FILES = {
@@ -46,6 +47,7 @@ SOURCE_FILES = {
     STOP: "finish-hook-verify.jsonl",
     NUDGE: "parallel-nudge.jsonl",
     LITE: "lite-shadow.jsonl",
+    SLOW: "slow-subagent.jsonl",
 }
 TIME_FIELDS = ("at", "time", "t")
 
@@ -119,6 +121,7 @@ MODULES: dict[str, tuple[Entry, ...]] = {
     "posttool/parallel_nudge.py": (Entry("parallel_nudge", NUDGE),),
     "posttool/output_cap.py": (_blind("output_cap", "PostToolUse hook with no log"),),
     "posttool/plan_agent_result.py": (_blind("plan_agent_result", "PostToolUse hook with no log"),),
+    "posttool/slow_subagent.py": (Entry("slow_subagent", SLOW, note="one row per subagent call over the limit"),),
     "posttool/steering.py": (_blind("steering", "PostToolUse hook with no log"),),
 }
 
@@ -207,6 +210,8 @@ def attributions(source: str, row: Mapping[str, Any], by_key: Mapping[str, str])
         return [(owner, "fire")] if owner else []
     if source == NUDGE:
         return [("parallel_nudge", "fire")]
+    if source == SLOW:
+        return [("slow_subagent", "fire")]
     if source == LITE:
         return [("lite_shadow", "fire")]
     pairs: list[tuple[str, str]] = []

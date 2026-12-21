@@ -38,6 +38,8 @@ GOLDEN_SETTINGS = {
         }, {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/output_cap.py",
         }, {
+            "type": "command", "command": "<PY> <PKG>/guard/posttool/slow_subagent.py",
+        }, {
             "type": "command", "command": "<PY> <PKG>/guard/posttool/steering.py",
         }]}],
         "Stop": [{"matcher": "*", "hooks": [{
