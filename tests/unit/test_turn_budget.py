@@ -208,6 +208,21 @@ class TestBackgroundSwitch:
         assert out["permissionDecision"] == "deny"
 
 
+class TestOvershootGrace:
+    # _run(remaining) is the deadline distance; usable time is remaining - 60.
+    def test_an_overshoot_just_inside_the_grace_is_not_rewritten(self) -> None:
+        assert _run("Bash", {"command": "ls", "timeout": 129_000}, 160, env=BG_OFF) is None
+
+    def test_an_overshoot_just_past_the_grace_is_clamped(self) -> None:
+        out = _run("Bash", {"command": "ls", "timeout": 131_000}, 160, env=BG_OFF)["hookSpecificOutput"]
+        assert 99_000 <= out["updatedInput"]["timeout"] <= 100_000
+
+    def test_the_default_timeout_overshoot_is_judged_the_same_way(self) -> None:
+        env = {**BG_OFF, "BASH_DEFAULT_TIMEOUT_MS": "150000"}
+        assert _run("Bash", {"command": "ls"}, 185, env=env) is None
+        assert _run("Bash", {"command": "ls"}, 150, env=env) is not None
+
+
 class TestWorkerMargin:
     # Worker margin is 120s, main is 60s: 140s left clamps for main (80s) but denies a worker (20s).
     def test_main_call_at_140_seconds_is_clamped_not_denied(self) -> None:
