@@ -46,6 +46,17 @@ _PROFILE_COMMAND = re.compile(
 
 _PROGRAM = re.compile(r"slack[-_]cli[-_]agent|profile_cli")
 
+#: The program as something an interpreter body would run. A directory name
+#: (`cd /work/slack-cli-agent && ...`, `cwd='/x/slack-cli-agent'`) is only a
+#: path segment: behind a path prefix it counts only when an argument follows
+#: it (an installed binary) or `profile` follows as the next list item.
+_NAME = r"(?:slack[-_]cli[-_]agent|profile_cli)"
+_PROGRAM_INVOKED = re.compile(
+    r"(?<![/\w.-])" + _NAME + r"(?![\w/-])"
+    r"|" + _NAME + r"\s+[^\s&|;<>]"
+    r"|" + _NAME + r"[\s'\",\[\]]{0,6}profile\b"
+)
+
 _MARKERS = r"(?:TURN_ID|BOT_PROFILE|SCA_OWNER_TURN)"
 
 #: Clears or overwrites the markers the command-side check reads.
@@ -86,7 +97,7 @@ def _bypass(call: hookkit.Call) -> str | None:
         return "profile_command"
     if _MARKER_TAMPER.search(command):
         return "marker_tamper"
-    if _PROGRAM.search(command) and _INDIRECT.search(command):
+    if _PROGRAM_INVOKED.search(command) and _INDIRECT.search(command):
         return "indirect_run"
     return None
 

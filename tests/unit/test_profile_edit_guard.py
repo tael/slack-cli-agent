@@ -148,3 +148,49 @@ def test_script_write_passes_on_owner_turn_and_when_unrelated() -> None:
     assert profile_edit_guard.check(owner) is None
     assert profile_edit_guard.check(_write("Write", file_path="/tmp/n.md", content="profile set notes")) is None
     assert profile_edit_guard.check(_write("Write", file_path="/tmp/n.sh", content="slack-cli-agent worker")) is None
+
+
+# Commands recorded from a denied turn whose cwd path contained the program
+# name; none of them runs the program. Home directory names are anonymized.
+_PATH_SEGMENT_COMMANDS = [
+    (
+        "cd /work/slack-cli-agent && bd list --json --all 2>&1 | python3 -c \"import json,sys; "
+        "d=json.load(sys.stdin); [print(i.get('id'),i.get('status'),i.get('created_at'),i.get('title')) "
+        "for i in d if any(k in (i.get('title','')+i.get('description','')).lower() for k in ['레인','lane','"
+    ),
+    (
+        "cd /work/slack-cli-agent && bd list --all --json 2>&1 | python3 -c \"import json,sys; "
+        "d=json.load(sys.stdin); print(len(d)); [print(i.get('id'),i.get('status'),i.get('created_at'),"
+        "i.get('title')) for i in d if any(k in (i.get('title','')+i.get('description','')).lower() for k in"
+    ),
+    (
+        "cd /work/slack-cli-agent && bd list --all --json --limit 0 2>&1 | python3 -c \" import "
+        "json,sys d=json.load(sys.stdin);print(len(d));print(json.dumps(d[0],ensure_ascii=False)[:700]); "
+        "from collections import Counter;print(Counter(i['status'] for i in d))\"; cat /work/Jobs"
+    ),
+    (
+        "cd /work/tools/pipeline-dashboard && cat README.md; ls tests; python3 -c \" import "
+        "json,subprocess o=subprocess.run(['bd','list','--all','--json','--limit','0'],"
+        "cwd='/work/Jobs/slack-cli-agent',capture_output=True,text=True) print(o.stderr[:200]) "
+        "d=json.loads(o.stdout);"
+    ),
+]
+
+
+@pytest.mark.parametrize("command", _PATH_SEGMENT_COMMANDS)
+def test_program_name_only_as_path_segment_is_not_an_invocation(command: str) -> None:
+    assert _decide(command, _OTHER) is None
+
+
+@pytest.mark.parametrize("command", [
+    "slack-cli-agent profile set --profile a b c",
+    "python3 -m slack_cli_agent profile get --profile a",
+    "sh -c \"slack-cli-agent profile set --profile a b c\"",
+    "python3 -c \"import subprocess; subprocess.run(['slack-cli-agent','profile','set'])\"",
+    "cd /w/slack-cli-agent && python3 -c \"import subprocess; subprocess.run(['slack-cli-agent','profile','set'])\"",
+    "python3 -c \"import subprocess; subprocess.run(['/opt/bin/slack-cli-agent','profile','set'])\"",
+])
+def test_real_bypass_variants_stay_denied(command: str) -> None:
+    result = _decide(command, _OTHER)
+    assert result is not None
+    assert result.deny.startswith(profile_edit_guard.MARKER)
