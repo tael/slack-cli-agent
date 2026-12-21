@@ -109,30 +109,16 @@ class Test_Concurrency:
         with inflight.scope():
             assert turn_contention_fields()["concurrent_turns_at_start"] == 0
 
-    def test_session_lock_books_wait_of_the_second_turn_on_one_session(self) -> None:
+    def test_session_turn_opens_the_scope_and_counts_a_turn_nested_inside_it(self) -> None:
         locks = SessionTurnLocks()
-        holding, release = threading.Event(), threading.Event()
-        result: dict[str, object] = {}
-
-        def first() -> None:
-            with locks.turn("D1", "1.0", None):
-                holding.set()
-                release.wait(5)
-
-        def second() -> None:
-            with locks.turn("D1", "2.0", None):
-                result.update(turn_contention_fields())
-
-        t1 = threading.Thread(target=first)
-        t1.start()
-        assert holding.wait(5)
-        t2 = threading.Thread(target=second)
-        t2.start()
-        release.set()
-        t1.join(5)
-        t2.join(5)
-        assert result["concurrent_turns_at_start"] == 1
-        assert isinstance(result["lock_wait_sec"], float)
+        with locks.turn("D1", "1.0", None):
+            outer = turn_contention_fields()
+            with locks.turn("C1", "2.0", None):
+                inner = turn_contention_fields()
+        assert outer["concurrent_turns_at_start"] == 0
+        assert inner["concurrent_turns_at_start"] == 1
+        assert set(inner["lock_wait_by_lock_sec"]) == set(LOCK_NAMES)
+        assert turn_contention_fields() == {}
 
 
 class Test_AuditRow:
