@@ -54,6 +54,7 @@ class TestRunnerLogsNonzeroHead:
         assert resp.ok is False
         joined = " ".join(r.getMessage() for r in caplog.records)
         assert "종료코드 2" in joined
+        assert joined.count("(") == joined.count(")")
         assert "OUTHEAD" in joined
         assert "ERRHEAD boom" in joined
         assert "OUTEND" in joined

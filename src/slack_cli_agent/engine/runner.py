@@ -392,7 +392,7 @@ class EngineRunner(WarmUpMixin):
                 cause = exit_cause(getattr(completed, "pid", None), completed.returncode)
                 log_nonzero_exit(
                     engine.name, completed.returncode,
-                    f"{response.failure_reason or '실패 사유 없음'}). {cause}",
+                    f"({response.failure_reason or '실패 사유 없음'}). {cause}",
                     (redact(_as_text(completed.stdout)), redact(_as_text(completed.stderr))), HEAD_CHARS,
                 )
             # Records what a successful turn put in the session, so the next

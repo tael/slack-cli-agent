@@ -14,12 +14,11 @@ def log_nonzero_exit(
 
     A stream-json run opens with a long init event and ends with the result
     event, so the head alone never shows why it failed. `streams` is
-    (stdout, stderr), already redacted; `outcome` is the failure reason and
-    exit cause as one phrase.
+    (stdout, stderr), already redacted; `outcome` is the finished phrase naming the failure reason and exit cause.
     """
     stdout, stderr = streams
     log.warning(
-        "엔진 %s 가 종료코드 %d 로 끝났습니다 (%s) 출력(앞 %d자) stdout=%r stderr=%r",
+        "엔진 %s 가 종료코드 %d 로 끝났습니다 %s 출력(앞 %d자) stdout=%r stderr=%r",
         engine_name, returncode, outcome, width, stdout[:width], stderr[:width],
     )
     if len(stdout) > width:
