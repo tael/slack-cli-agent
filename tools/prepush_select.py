@@ -19,6 +19,8 @@ from pick_tests import pick
 #: Past this many files the mapping is too wide for a quick check (a change to a core
 #: module), and only the test files that are part of the push itself run.
 MAX_RELATED = 150
+#: Exit code when the changed files cannot be computed; the caller must not read it as an empty selection.
+SELECTION_FAILED = 2
 
 
 def select(root: Path, changed: list[str]) -> list[str]:
@@ -54,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         changed = changed_files(args.git_dir or args.repo, args.base)
     except subprocess.CalledProcessError:
         print(f"prepush-select: {args.base} 기준 변경 파일을 구하지 못했다", file=sys.stderr)
-        return 0
+        return SELECTION_FAILED
     for path in select(args.repo, changed):
         print(path)
     return 0

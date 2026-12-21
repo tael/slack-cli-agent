@@ -512,6 +512,21 @@ def test_the_default_push_gate_never_rewrites_the_branch(tmp_path: Path) -> None
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+@pytest.mark.slow
+def test_the_default_push_gate_without_a_base_ref_runs_the_whole_unit_suite(tmp_path: Path) -> None:
+    repo = _gate_repo(tmp_path)
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text('#!/bin/sh\nexec "$REAL_PYTHON" "$@"\n', encoding="utf-8")
+    bindir, log = _recording_uv(tmp_path)
+    env = _env(bindir, log)
+    env["REAL_PYTHON"] = sys.executable
+    env["PREPUSH_BASE_REF"] = "origin/absent"
+    done = _run([str(repo / "tools" / "prepush-tests.sh")], cwd=repo, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert sum("pytest" in call and "tests/unit" in call for call in _calls(log)) == 1
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 @pytest.mark.parametrize("find_status", ["0", "1"])
 @pytest.mark.slow
 def test_one_push_runs_the_unit_suite_once_on_the_repo_venv(tmp_path: Path, find_status: str) -> None:

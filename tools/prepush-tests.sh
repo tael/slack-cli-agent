@@ -158,10 +158,18 @@ fi
 # the pre-commit hook and CI because mypy alone would use most of the time budget.
 # bash 3.2 on macOS has no mapfile.
 selected=()
-selection=$("$python" "$tmp/tools/prepush_select.py" --repo "$tmp" --git-dir "$repo" --base "$base")
-while IFS= read -r selected_file; do
-  [ -n "$selected_file" ] && selected+=("$selected_file")
-done <<<"$selection"
+selection_status=0
+selection=$("$python" "$tmp/tools/prepush_select.py" --repo "$tmp" --git-dir "$repo" --base "$base") || selection_status=$?
+if [ "$selection_status" -ne 0 ]; then
+  # No usable base means no way to tell what changed, and an empty selection would pass
+  # without running a test; the whole unit suite is the safe reading.
+  echo >&2 "prepush-tests: 변경 파일을 구하지 못해 unit 전체를 돌린다"
+  selected=(tests/unit)
+else
+  while IFS= read -r selected_file; do
+    [ -n "$selected_file" ] && selected+=("$selected_file")
+  done <<<"$selection"
+fi
 echo >&2 "prepush-tests: fast gate on clean export of $(git -C "$repo" rev-parse --short "$rev"), ${#selected[@]} related unit test files (SCA_PUSH_FULL=1 for the whole suite)"
 
 static_dir=$(mktemp -d "${TMPDIR:-/tmp}/prepush-static.XXXXXX")
