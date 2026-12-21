@@ -50,6 +50,7 @@ from .capability import (
 )
 from .claude_interactive.exit_handoff import gate_on_session_exit, with_session_gate
 from .environment import EngineEnvironmentPolicy, tcc_exempt_env, turn_budget_env
+from .failure_log import log_nonzero_exit
 from .invokers import (
     DIRECT_AUTH_FAILURE_REPLY as DIRECT_AUTH_FAILURE_REPLY,
 )
@@ -387,15 +388,12 @@ class EngineRunner(WarmUpMixin):
                 response = dataclasses.replace(response, elapsed=wall_elapsed, elapsed_source=ElapsedSource.RUNNER)
             last = response
             if completed.returncode != 0:
-                # The exit code alone does not say why it failed. The raw text
-                # stays out of FailureDetail, which is log-safe, and only the
-                # head goes to the log.
-                log.warning(
-                    "엔진 %s 가 종료코드 %d 로 끝났습니다 (%s). %s 출력(앞 %d자) stdout=%r stderr=%r",
-                    engine.name, completed.returncode, response.failure_reason or "실패 사유 없음",
-                    exit_cause(getattr(completed, "pid", None), completed.returncode), HEAD_CHARS,
-                    head_chars(redact(_as_text(completed.stdout))),
-                    head_chars(redact(_as_text(completed.stderr))),
+                # The raw text stays out of FailureDetail, which is log-safe.
+                cause = exit_cause(getattr(completed, "pid", None), completed.returncode)
+                log_nonzero_exit(
+                    engine.name, completed.returncode,
+                    f"{response.failure_reason or '실패 사유 없음'}). {cause}",
+                    (redact(_as_text(completed.stdout)), redact(_as_text(completed.stderr))), HEAD_CHARS,
                 )
             # Records what a successful turn put in the session, so the next
             # resumed turn can leave the unchanged blocks out.
