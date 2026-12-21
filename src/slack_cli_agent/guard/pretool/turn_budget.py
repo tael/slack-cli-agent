@@ -7,7 +7,11 @@ would run past what is left once a wrap-up margin is set aside. When enough
 time is left (MIN_CLAMP_SEC) the timeout is clamped to it; otherwise the call
 is denied. Either way a Bash call cannot eat a turn that never gets to answer.
 
-A call with no `timeout` is read as Claude Code's own default of 120s.
+A call that overshoots the usable time by no more than OVERSHOOT_GRACE_SEC is
+left alone: it only eats into the wrap-up margin, not the answer.
+
+A call with no `timeout` is read as the engine's BASH_DEFAULT_TIMEOUT_MS, or
+Claude Code's own default of 120s when that is unset.
 `run_in_background` calls do not hold the turn open, so they are exempt.
 
 Runs inside guard/pretool/dispatch; ``<python> <this file>`` runs it alone.
@@ -42,6 +46,11 @@ DEFAULT_WRAPUP_SEC = 60
 
 #: Below this many seconds left, a clamped timeout is useless; deny instead.
 MIN_CLAMP_SEC = 30
+
+#: A Bash call may run this many seconds into the wrap-up margin without a
+#: rewrite: the answer still gets WRAPUP - GRACE seconds, which is at least
+#: MIN_CLAMP_SEC with the default margin.
+OVERSHOOT_GRACE_SEC = 30
 
 #: An Agent call needs at least this many seconds left to be worth starting.
 MIN_AGENT_SEC = 120
@@ -120,7 +129,7 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
         return None
     wanted = tool_input.get("timeout")
     wanted_ms = wanted if isinstance(wanted, (int, float)) else _default_bash_ms(env)
-    if wanted_ms / 1000 <= remaining:
+    if wanted_ms / 1000 <= remaining + OVERSHOOT_GRACE_SEC:
         return None
     left = max(int(remaining), 0)
     if left >= MIN_CLAMP_SEC:
