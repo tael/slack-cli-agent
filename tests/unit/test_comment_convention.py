@@ -7,6 +7,7 @@ import unicodedata
 from pathlib import Path
 
 import pytest
+from repo_scan_cache import share_repo_scan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -25,7 +26,8 @@ def _kinds(path: Path) -> list[str]:
 
 
 @pytest.mark.slow
-def test_repo_has_no_comment_violations() -> None:
+def test_repo_has_no_comment_violations(monkeypatch: pytest.MonkeyPatch) -> None:
+    share_repo_scan(monkeypatch)
     violations = check_paths(default_targets())
     detail = "\n".join(v.format(REPO_ROOT) for v in violations)
     assert violations == [], f"주석 규약 위반 {len(violations)}\n{detail}"

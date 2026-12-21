@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from repo_scan_cache import share_repo_scan, tracked_paths
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -14,8 +15,12 @@ from check_identifiers import count_file, count_paths, display_name  # noqa: E40
 
 
 @pytest.mark.slow
-def test_the_repo_has_no_non_ascii_identifiers() -> None:
-    counts = count_paths([REPO_ROOT / name for name in ("src", "tests", "tools")])
+def test_the_repo_has_no_non_ascii_identifiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    share_repo_scan(monkeypatch)
+    roots = [REPO_ROOT / name for name in ("src", "tests", "tools")]
+    tracked = tracked_paths()
+    targets = roots if tracked is None else [p for p in tracked if any(p.is_relative_to(r) for r in roots)]
+    counts = count_paths(targets)
     assert counts == {}, f"비ASCII 식별자가 남았다: {counts}"
 
 

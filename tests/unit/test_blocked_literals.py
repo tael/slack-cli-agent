@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from repo_scan_cache import share_repo_scan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -36,7 +37,8 @@ def _rules(line: str) -> set[str]:
 
 
 @pytest.mark.slow
-def test_repo_matches_the_baseline() -> None:
+def test_repo_matches_the_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
+    share_repo_scan(monkeypatch)
     problems = compare(measure_tree(REPO_ROOT), load(BASELINE))
     assert problems == [], "\n".join(problems)
 
