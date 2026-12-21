@@ -14,6 +14,7 @@ with the hooks and no upstream.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -58,11 +59,15 @@ def _git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def _checkouts(tmp_path: Path) -> tuple[Path, Path, str]:
-    """A dev clone carrying this script, and an ops clone on a branch one local commit ahead."""
-    origin = tmp_path / "origin.git"
+def _build_template(root: Path) -> str:
+    """origin, a dev clone carrying the scripts, and an ops clone on a branch one local commit ahead."""
+    (root / ".gitconfig").write_text(
+        "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n",
+        encoding="utf-8",
+    )
+    origin = root / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, timeout=60)
-    dev = tmp_path / "dev"
+    dev = root / "dev"
     subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, timeout=60)
     (dev / "scripts").mkdir()
     (dev / "scripts" / "deploy.sh").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
@@ -72,13 +77,42 @@ def _checkouts(tmp_path: Path) -> tuple[Path, Path, str]:
     _git(dev, "commit", "-q", "-m", "c1")
     _git(dev, "push", "-q", "origin", "HEAD:main")
     trunk = _git(dev, "rev-parse", "HEAD")
-    ops = tmp_path / "ops"
+    ops = root / "ops"
     subprocess.run(["git", "clone", "-q", str(origin), str(ops)], check=True, timeout=60)
     _git(ops, "checkout", "-q", "-b", "deploy")
     (ops / "local.txt").write_text("x", encoding="utf-8")
     _git(ops, "add", ".")
     _git(ops, "commit", "-q", "-m", "ops only")
-    return dev, ops, trunk
+    return trunk
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
+    root = tmp_path_factory.mktemp("deploy-template")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(root))
+        patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        trunk = _build_template(root)
+    return root, trunk
+
+
+_TEMPLATE: list[tuple[Path, str]] = []
+
+
+@pytest.fixture(autouse=True)
+def _use_template(template: tuple[Path, str]) -> None:
+    """Expose the module template to _checkouts without threading it through every test."""
+    _TEMPLATE[:] = [template]
+
+
+def _checkouts(tmp_path: Path) -> tuple[Path, Path, str]:
+    """A dev clone carrying this script, and an ops clone on a branch one local commit ahead."""
+    root, trunk = _TEMPLATE[0]
+    shutil.copytree(root, tmp_path, symlinks=True, dirs_exist_ok=True)
+    for repo in ("dev", "ops"):
+        config = tmp_path / repo / ".git" / "config"
+        config.write_text(config.read_text(encoding="utf-8").replace(str(root), str(tmp_path)), encoding="utf-8")
+    return tmp_path / "dev", tmp_path / "ops", trunk
 
 
 def _deploy(

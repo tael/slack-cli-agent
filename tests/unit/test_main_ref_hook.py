@@ -49,21 +49,41 @@ def _commit(repo: Path, name: str) -> str:
     return _git(repo, "rev-parse", "HEAD").stdout.strip()
 
 
+def _build_template(root: Path) -> str:
+    """origin, a pusher clone and an ops clone with the hook armed and no upstream on main."""
+    origin = root / "origin.git"
+    _git(root, "init", "-q", "--bare", "-b", "main", str(origin))
+    pusher = root / "pusher"
+    _git(root, "clone", "-q", str(origin), str(pusher))
+    first = _commit(pusher, "first")
+    _git(pusher, "push", "-q", "origin", "main")
+    ops = root / "ops"
+    _git(root, "clone", "-q", str(origin), str(ops))
+    _git(ops, "branch", "--unset-upstream", "main")
+    hooks = root / "hooks"
+    hooks.mkdir()
+    shutil.copy2(HOOK, hooks / "reference-transaction")
+    _git(ops, "config", "core.hooksPath", str(hooks))
+    return first
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
+    root = tmp_path_factory.mktemp("hook-template")
+    return root, _build_template(root)
+
+
 class Setup:
-    def __init__(self, root: Path) -> None:
-        origin = root / "origin.git"
-        _git(root, "init", "-q", "--bare", "-b", "main", str(origin))
+    def __init__(self, root: Path, source: tuple[Path, str]) -> None:
+        template_root, self.first = source
+        shutil.copytree(template_root, root, symlinks=True, dirs_exist_ok=True)
+        for repo in ("pusher", "ops"):
+            config = root / repo / ".git" / "config"
+            config.write_text(
+                config.read_text(encoding="utf-8").replace(str(template_root), str(root)), encoding="utf-8"
+            )
         self.pusher = root / "pusher"
-        _git(root, "clone", "-q", str(origin), str(self.pusher))
-        self.first = _commit(self.pusher, "first")
-        _git(self.pusher, "push", "-q", "origin", "main")
         self.ops = root / "ops"
-        _git(root, "clone", "-q", str(origin), str(self.ops))
-        _git(self.ops, "branch", "--unset-upstream", "main")
-        hooks = root / "hooks"
-        hooks.mkdir()
-        shutil.copy2(HOOK, hooks / "reference-transaction")
-        _git(self.ops, "config", "core.hooksPath", str(hooks))
 
     def publish(self, name: str) -> str:
         sha = _commit(self.pusher, name)
@@ -76,8 +96,8 @@ class Setup:
 
 
 @pytest.fixture
-def setup(tmp_path: Path) -> Setup:
-    return Setup(tmp_path)
+def setup(tmp_path: Path, template: tuple[Path, str]) -> Setup:
+    return Setup(tmp_path, template)
 
 
 def test_the_hook_is_executable() -> None:

@@ -98,11 +98,18 @@ def _run(argv: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.Compl
 UV_ARGV_LOGGER = '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "$UV_CALL_LOG"\n'
 
 
+_DIRECT_CALLS: dict[tuple[str, ...], list[str]] = {}
+
+
 def _direct(tmp_path: Path, name: str, *args: str) -> list[str]:
-    bindir, log = _recording_uv(tmp_path)
-    done = _run([str(CHECKS), name, *args], cwd=REPO_ROOT, env=_env(bindir, log))
-    assert done.returncode == 0, done.stdout + done.stderr
-    return _calls(log)
+    """What checks.sh issues for a subcommand; the answer is fixed, so each one runs once per process."""
+    key = (name, *args)
+    if key not in _DIRECT_CALLS:
+        bindir, log = _recording_uv(tmp_path)
+        done = _run([str(CHECKS), name, *args], cwd=REPO_ROOT, env=_env(bindir, log))
+        assert done.returncode == 0, done.stdout + done.stderr
+        _DIRECT_CALLS[key] = _calls(log)
+    return list(_DIRECT_CALLS[key])
 
 
 def _static_gates(tmp_path: Path) -> list[str]:

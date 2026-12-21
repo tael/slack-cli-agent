@@ -6,6 +6,7 @@ alone when a rollback is pinned or it holds a commit origin/main lacks."""
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,14 +21,14 @@ def _git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def _setup(tmp_path: Path) -> tuple[Path, Path, str, str]:
-    """An ops clone one commit behind origin/main, and a bot installed from it."""
-    (tmp_path / ".gitconfig").write_text(
+def _build_template(root: Path) -> tuple[str, str]:
+    """origin, a dev clone and an ops clone that is one commit behind origin/main."""
+    (root / ".gitconfig").write_text(
         "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n", encoding="utf-8"
     )
-    origin = tmp_path / "origin.git"
+    origin = root / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True, timeout=60)
-    dev = tmp_path / "dev"
+    dev = root / "dev"
     subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True, timeout=60)
     (dev / "scripts").mkdir()
     (dev / "scripts" / "autosync.sh").write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
@@ -35,13 +36,41 @@ def _setup(tmp_path: Path) -> tuple[Path, Path, str, str]:
     _git(dev, "commit", "-q", "-m", "c1")
     _git(dev, "push", "-q", "origin", "HEAD:main")
     old = _git(dev, "rev-parse", "HEAD")
-    ops = tmp_path / "ops"
-    subprocess.run(["git", "clone", "-q", str(origin), str(ops)], check=True, timeout=60)
+    subprocess.run(["git", "clone", "-q", str(origin), str(root / "ops")], check=True, timeout=60)
     (dev / "next.txt").write_text("y", encoding="utf-8")
     _git(dev, "add", ".")
     _git(dev, "commit", "-q", "-m", "c2")
     _git(dev, "push", "-q", "origin", "HEAD:main")
-    new = _git(dev, "rev-parse", "HEAD")
+    return old, _git(dev, "rev-parse", "HEAD")
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str, str]:
+    root = tmp_path_factory.mktemp("autosync-template")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(root))
+        patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        old, new = _build_template(root)
+    return root, old, new
+
+
+_TEMPLATE: list[tuple[Path, str, str]] = []
+
+
+@pytest.fixture(autouse=True)
+def _use_template(template: tuple[Path, str, str]) -> None:
+    """Expose the module template to _setup without threading it through every test."""
+    _TEMPLATE[:] = [template]
+
+
+def _setup(tmp_path: Path) -> tuple[Path, Path, str, str]:
+    """An ops clone one commit behind origin/main, and a bot installed from it."""
+    root, old, new = _TEMPLATE[0]
+    shutil.copytree(root, tmp_path, symlinks=True, dirs_exist_ok=True)
+    for repo in ("dev", "ops"):
+        config = tmp_path / repo / ".git" / "config"
+        config.write_text(config.read_text(encoding="utf-8").replace(str(root), str(tmp_path)), encoding="utf-8")
+    ops = tmp_path / "ops"
     bot = tmp_path / ".bot"
     (bot / "venv" / "bin").mkdir(parents=True)
     python = bot / "venv" / "bin" / "python"
