@@ -7,7 +7,7 @@ and the checkers then read repo files and parse source through this cache.
 from __future__ import annotations
 
 import ast
-import subprocess
+from collections.abc import Callable
 from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
@@ -20,14 +20,16 @@ _original_read_text = Path.read_text
 _original_parse = ast.parse
 
 
+#: check_comments.tracked_files as it was before any patch, captured on first use.
+_UNPATCHED_TRACKED: dict[str, Callable[[], list[Path] | None]] = {}
+
+
 @lru_cache(maxsize=1)
 def _git_tracked() -> tuple[str, ...] | None:
-    done = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=60
-    )
-    if done.returncode != 0:
+    paths = _UNPATCHED_TRACKED["check_comments"]()
+    if paths is None:
         return None
-    return tuple(name for name in done.stdout.split("\0") if name)
+    return tuple(path.relative_to(REPO_ROOT).as_posix() for path in paths)
 
 
 def tracked_paths() -> list[Path] | None:
@@ -71,6 +73,7 @@ def share_repo_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     import check_blocked_literals
     import check_comments
 
+    _UNPATCHED_TRACKED.setdefault("check_comments", check_comments.tracked_files)
     monkeypatch.setattr(Path, "read_text", _cached_read_text)
     monkeypatch.setattr(ast, "parse", _cached_parse)
     monkeypatch.setattr(check_comments, "tracked_files", tracked_paths)
