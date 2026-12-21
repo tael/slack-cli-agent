@@ -33,6 +33,11 @@
 - 설치물·운영물 경계: [docs/packaging-boundary.md](docs/packaging-boundary.md)
 - 이 파일의 줄 수 상한은 150줄이다. 상세 규칙은 위 문서에 쓰고 여기에는 색인만 둔다
 
+## 핫 파일
+
+- `.github/hot-files.txt` 의 파일을 건드린 PR 에는 `hot-file` 라벨이 자동으로 붙는다. 같은 핫 파일을 건드리는 다른 열린 hot-file PR 이 있으면 그 PR 이 머지될 때까지 기다린 뒤 rebase 한다
+- 같은 핫 파일에 대한 작은 수정은 PR 하나로 묶는다
+
 ## 코드 규약
 
 - 사용자 대면 문자열, 로그, 예외 메시지는 한국어로 쓴다
