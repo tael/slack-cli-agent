@@ -21,6 +21,7 @@ import logging
 import math
 import re
 import subprocess
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -68,12 +69,20 @@ class GenerationTotal:
     cache_read_tokens: int
 
 
+_NO_ROWS_NOTE = "랭퓨즈에 이 요청 구간의 기록이 없습니다"
+
+
 @dataclass(frozen=True)
 class TraceLookup:
     """A trace read, or the one-line reason there is none."""
 
     trace: LangfuseTrace | None
     unavailable: str = ""
+
+    @property
+    def empty(self) -> bool:
+        """The query ran fine and matched nothing, so a later read may find rows."""
+        return self.trace is None and self.unavailable == _NO_ROWS_NOTE
 
 
 @dataclass(frozen=True)
@@ -108,6 +117,14 @@ class LangfuseTrace:
 #: engine's own clock, which drifts from the request bounds by fractions of a
 #: second; a cut exactly at the boundary drops the first call.
 _CLOCK_SKEW_MARGIN_SEC = 2.0
+
+#: How long a report waits for the trace to land. The report is built while the
+#: session is still closing, and the hook that ships the turn to Langfuse runs
+#: on that same close, a few seconds later.
+INGEST_WAIT_SEC = 20.0
+
+#: Pause between re-reads while waiting for the trace to land.
+INGEST_POLL_SEC = 2.0
 
 #: Rows kept per SELECT. A session has a handful of subagents, tool names and
 #: scopes; the cap only bounds a runaway result.
@@ -204,8 +221,10 @@ class LangfuseTraceReader:
         enabled: bool = False,
         command: Sequence[str] = DEFAULT_QUERY_COMMAND,
         timeout_sec: float = 10.0,
+        ingest_wait_sec: float = 0.0,
     ) -> None:
         self._enabled = enabled
+        self._ingest_wait_sec = ingest_wait_sec
         self._command = tuple(command)
         self._timeout_sec = timeout_sec
 
@@ -219,6 +238,17 @@ class LangfuseTraceReader:
             return TraceLookup(None, "랭퓨즈 조회가 꺼져 있습니다(langfuse_trace_enabled 가 거짓)")
         if not session_id:
             return TraceLookup(None, "세션 id 가 없어 랭퓨즈를 조회하지 못했습니다")
+        found = self._lookup_once(session_id, since_ts, until_ts)
+        waited = 0.0
+        while found.empty and waited < self._ingest_wait_sec:
+            _pause(INGEST_POLL_SEC)
+            waited += INGEST_POLL_SEC
+            found = self._lookup_once(session_id, since_ts, until_ts)
+        if found.empty:
+            log.info("랭퓨즈에 이 세션 구간의 기록이 없다 %s", session_id[:8])
+        return found
+
+    def _lookup_once(self, session_id: str, since_ts: float, until_ts: float) -> TraceLookup:
         query = _QUERY
         params = [
             f"--param_session={session_id}",
@@ -247,8 +277,7 @@ class LangfuseTraceReader:
             return TraceLookup(None, f"랭퓨즈 조회 명령이 종료 코드 {done.returncode} 로 끝났습니다")
         trace = self._parse(done.stdout)
         if trace is None:
-            log.info("랭퓨즈에 이 세션 구간의 기록이 없다 %s", session_id[:8])
-            return TraceLookup(None, "랭퓨즈에 이 요청 구간의 기록이 없습니다")
+            return TraceLookup(None, _NO_ROWS_NOTE)
         return TraceLookup(trace)
 
     @classmethod
@@ -257,6 +286,7 @@ class LangfuseTraceReader:
             enabled=settings.langfuse_trace_enabled,
             command=settings.langfuse_query_command or DEFAULT_QUERY_COMMAND,
             timeout_sec=settings.langfuse_query_timeout_sec,
+            ingest_wait_sec=INGEST_WAIT_SEC,
         )
 
     @staticmethod
@@ -301,6 +331,10 @@ class LangfuseTraceReader:
 
 
 _SECTION_MIN_CELLS = {"SUB": 9, "TOOL": 6, "GEN": 6}
+
+
+def _pause(seconds: float) -> None:
+    time.sleep(seconds)
 
 
 def _finite(cell: str) -> float:

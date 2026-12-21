@@ -9,12 +9,16 @@ from slack_cli_agent.observability.langfuse_trace import LangfuseTraceReader
 _GOOD_TOOL = "TOOL\t메인\tAgent\t8\t897\t183"
 
 
-def _run_with(monkeypatch, stdout: str = "", stderr: str = "", returncode: int = 0):
+def _run_with(
+    monkeypatch, stdout: str = "", stderr: str = "", returncode: int = 0,
+    outputs: list[str] | None = None,
+):
     calls: list[list[str]] = []
 
     def fake(args, **kwargs):
         calls.append(list(args))
-        return subprocess.CompletedProcess(args, returncode, stdout, stderr)
+        out = outputs[min(len(calls), len(outputs)) - 1] if outputs else stdout
+        return subprocess.CompletedProcess(args, returncode, out, stderr)
 
     monkeypatch.setattr(subprocess, "run", fake)
     return calls
@@ -73,3 +77,43 @@ def test_server_limits_stay_below_client_timeout(monkeypatch) -> None:
     limit = next(w for w in words if w.startswith("--max_execution_time="))
     assert int(limit.split("=")[1]) < 10
     assert any(w.startswith("--max_memory_usage=") for w in words)
+
+
+def test_trace_that_lands_after_first_read_is_found(monkeypatch) -> None:
+    calls = _run_with(monkeypatch, outputs=["", "", _GOOD_TOOL])
+    pauses: list[float] = []
+    monkeypatch.setattr(langfuse_trace, "_pause", pauses.append)
+    reader = LangfuseTraceReader(enabled=True, ingest_wait_sec=4.0)
+    found = reader.lookup("sess", 0, 10)
+    assert found.trace is not None
+    assert len(calls) == 3
+    assert pauses == [langfuse_trace.INGEST_POLL_SEC] * 2
+
+
+def test_empty_result_gives_up_after_the_wait(monkeypatch) -> None:
+    calls = _run_with(monkeypatch, outputs=[""])
+    pauses: list[float] = []
+    monkeypatch.setattr(langfuse_trace, "_pause", pauses.append)
+    reader = LangfuseTraceReader(enabled=True, ingest_wait_sec=6.0)
+    found = reader.lookup("sess", 0, 10)
+    assert found.trace is None
+    assert "기록이 없습니다" in found.unavailable
+    assert len(calls) == 4
+    assert sum(pauses) == 3 * langfuse_trace.INGEST_POLL_SEC
+
+
+def test_failed_query_is_not_retried(monkeypatch) -> None:
+    calls = _run_with(monkeypatch, stderr="boom", returncode=1)
+    pauses: list[float] = []
+    monkeypatch.setattr(langfuse_trace, "_pause", pauses.append)
+    reader = LangfuseTraceReader(enabled=True, ingest_wait_sec=10.0)
+    assert reader.lookup("sess", 0, 10).trace is None
+    assert len(calls) == 1
+    assert pauses == []
+
+
+def test_settings_enable_the_ingest_wait() -> None:
+    from slack_cli_agent.config.settings import RuntimeSettings
+
+    reader = LangfuseTraceReader.from_settings(RuntimeSettings(langfuse_trace_enabled=True))
+    assert reader._ingest_wait_sec == langfuse_trace.INGEST_WAIT_SEC
