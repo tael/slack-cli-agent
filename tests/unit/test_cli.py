@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from cli_boot_support import no_git_probe_at_boot  # noqa: F401
+from cli_boot_support import no_git_probe_at_boot as no_git_probe_at_boot
 from preflight_support import passing_suite
 
 from slack_cli_agent.cli import (
