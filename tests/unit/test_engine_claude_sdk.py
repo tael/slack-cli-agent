@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib
 import json
 import os
 import sys
@@ -93,6 +94,12 @@ def _run(engine: ClaudeEngine, script: str, tmp_path: Path, timeout: float = 30.
     transport = SdkTransport(engine.result_is_final)
     done = transport.run(_cmd(script), str(tmp_path), timeout, kw.pop("env", {"PATH": "/usr/bin:/bin"}), **kw)
     return engine.parse(done.stdout, done.stderr, done.returncode), done
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _bridge_imported() -> None:
+    """Import the SDK bridge once so no test pays the cold import inside its call phase."""
+    importlib.import_module("slack_cli_agent.engine.claude_sdk_bridge")
 
 
 @pytest.fixture
