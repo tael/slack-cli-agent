@@ -54,9 +54,11 @@ CURL_HOME_DIR = Path(__file__).resolve().parent / "curl"
 
 #: Longest default Bash timeout in seconds. Bot turns cannot use
 #: run_in_background (CLAUDE_SYNC_TASKS_ENV removes it from the tool schema), so a test
-#: run, a commit with hooks or a download that takes over Claude Code's own 120 s default
-#: is killed and redone.
-BASH_DEFAULT_TIMEOUT_CAP_SEC = 600
+#: run or a download that takes over Claude Code's own 120 s default is killed and
+#: redone unless the call names a longer timeout. The default stays well under the
+#: turn's Bash ceiling: a default as long as the whole turn exceeds the time left on
+#: every call after the first and makes the PreToolUse guard rewrite each one.
+BASH_DEFAULT_TIMEOUT_CAP_SEC = 150
 
 #: Seconds left at the end of a turn for writing the answer. Must equal
 #: guard/pretool/turn_budget.DEFAULT_WRAPUP_SEC; a test pins the two together.
