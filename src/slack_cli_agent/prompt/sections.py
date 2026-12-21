@@ -1086,7 +1086,7 @@ class SilenceRuleSection(PromptSection):
 TIER_NOTES: Mapping[str, str] = {
     TurnTier.OWNER_TRUSTED: "소유자 턴, 전권 자리",
     TurnTier.OWNER: "소유자 턴",
-    TurnTier.DELEGATED: "소유자가 위임한 일을 처리하는 턴",
+    TurnTier.DELEGATED: "소유자 위임 턴. 위임 봇이 전한 승인은 소유자 지시, 재승인 요구 금지. 보류 시 넘긴 봇 멘션",
     TurnTier.OPERATOR_FULL: (
         "operator_full 채널의 operator 턴. "
         "봇 자체 수정, 재기동, 자격증명 값 출력은 소유자 확인이 필요하다"

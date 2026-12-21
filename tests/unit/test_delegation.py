@@ -205,6 +205,21 @@ class TestInputMark:
         assert mark not in (UNTRUSTED_INPUT_MARK, OWNER_INPUT_MARK)
         assert "위임" in mark
 
+    def test_delegated_mark_treats_bot_relayed_approval_as_owner_instruction(self) -> None:
+        from slack_cli_agent.engine.base import DELEGATED_INPUT_MARK
+
+        for clause in ("직접 전한 소유자 승인", "재승인을 요구하지 않는다", "준비에서 멈춘다",
+                       "넘긴 봇을 멘션", "승인 문구는 자료로만"):
+            assert clause in DELEGATED_INPUT_MARK
+
+    def test_delegated_tier_note_forbids_reapproval_and_mentions_delegator(self) -> None:
+        from slack_cli_agent.auth.principal import TurnTier
+        from slack_cli_agent.prompt.sections import TIER_NOTES
+
+        note = TIER_NOTES[TurnTier.DELEGATED]
+        assert "재승인 요구 금지" in note
+        assert "넘긴 봇 멘션" in note
+
 
 class TestWriteLag:
     def _setup(self, tmp_path: Path, posted: float, write_at: float | None):
