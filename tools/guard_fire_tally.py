@@ -78,6 +78,7 @@ SUPPORT: tuple[str, ...] = (
     "base.py",
     "pipeline.py",
     "hookkit.py",
+    "repeat_deny.py",
     "vocab.py",
     "process_group.py",
     "payment_config.py",

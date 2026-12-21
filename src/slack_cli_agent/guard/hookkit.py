@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from slack_cli_agent.core.markers import REWRITE_PROMPT_LEADS
+from slack_cli_agent.guard import repeat_deny
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,9 @@ def _log(call: Call, guard: str, decision: str, reason: str, result: GuardResult
         "decision": decision,
         "reason": reason[:LOG_REASON_CHARS],
     }
+    turn = call.env.get(repeat_deny.TURN_ENV, "").strip()
+    if turn:
+        record["turn"] = turn
     if decision in ("deny", "rewrite"):
         extra: dict[str, str] = {}
         if call.tool_input:
@@ -158,6 +162,13 @@ def _log(call: Call, guard: str, decision: str, reason: str, result: GuardResult
             extra["match"] = mask_secrets(result.match)[:LOG_MATCH_CHARS]
         record.update({k: v for k, v in extra.items() if v})
     append_jsonl(guard_log_path(call.env), record)
+
+
+def _repeat_notice(call: Call, guard: str, reason: str) -> str:
+    prior = repeat_deny.prior_denials(
+        guard_log_path(call.env), call.data.get("session_id"), guard, repeat_deny.turn_of(call.env)
+    )
+    return repeat_deny.with_repeat_notice(reason, prior)
 
 
 def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
@@ -182,11 +193,12 @@ def run_guards(guards: Sequence[Guard], call: Call) -> dict[str, Any] | None:
         if result is None:
             continue
         if result.deny:
+            reason = _repeat_notice(call, guard.name, result.deny)
             _log(call, guard.name, "deny", result.deny, result)
             out: dict[str, Any] = {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": result.deny + GUARD_TAG.format(name=guard.name),
+                "permissionDecisionReason": reason + GUARD_TAG.format(name=guard.name),
             }
             if contexts:
                 out["additionalContext"] = "\n\n".join(contexts)
@@ -692,9 +704,14 @@ def result_text(block: Mapping[str, object]) -> str:
 _HOOK_ERROR_PREFIX = re.compile(r"^PreToolUse:\S+ hook error:\s*")
 
 
+#: The one-line notice repeat_deny puts before a repeated denial's reason.
+_REPEAT_NOTICE = re.compile(r"^\[같은 가드가[^\]\n]*\]\n")
+
+
 def is_denial(result: str, marker: str) -> bool:
     """A tool_result a guard whose reasons start with ``marker`` produced."""
-    return _HOOK_ERROR_PREFIX.sub("", result.lstrip(), count=1).startswith(marker)
+    text = _HOOK_ERROR_PREFIX.sub("", result.lstrip(), count=1)
+    return _REPEAT_NOTICE.sub("", text, count=1).startswith(marker)
 
 
 def is_hook_denied(result: str) -> bool:
