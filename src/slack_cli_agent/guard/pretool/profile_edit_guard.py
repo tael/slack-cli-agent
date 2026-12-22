@@ -48,12 +48,12 @@ _PROGRAM = re.compile(r"slack[-_]cli[-_]agent|profile_cli")
 
 #: The program as something an interpreter body would run. A directory name
 #: (`cd /work/slack-cli-agent && ...`, `cwd='/x/slack-cli-agent'`) is only a
-#: path segment: behind a path prefix it counts only when an argument follows
-#: it (an installed binary) or `profile` follows as the next list item.
+#: path segment: behind a path prefix it counts only under `bin/` with an
+#: argument after it, or when `profile` follows as the next list item.
 _NAME = r"(?:slack[-_]cli[-_]agent|profile_cli)"
 _PROGRAM_INVOKED = re.compile(
     r"(?<![/\w.*-])" + _NAME + r"(?![\w/*-])"
-    r"|" + _NAME + r"\s+[^\s&|;<>]"
+    r"|(?<=bin/)" + _NAME + r"\s+[^\s&|;<>]"
     r"|" + _NAME + r"[\s'\",\[\]]{0,6}profile\b"
 )
 

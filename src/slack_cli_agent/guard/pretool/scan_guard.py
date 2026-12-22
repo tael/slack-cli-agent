@@ -95,6 +95,8 @@ def protected(path: str) -> bool:
 
 def risk(path: str) -> tuple[str, int] | None:
     """(kind, allowed maxdepth) when `path` is a risky scan root, else None."""
+    if not path.strip().strip("'\""):
+        return None
     p = norm(path)
     for exempt in TCC_EXEMPT_PATHS:
         if p == exempt or p.startswith(exempt + "/"):

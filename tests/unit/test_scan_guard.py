@@ -178,6 +178,18 @@ def test_relative_path_resolves_only_dot_form_relative_to_cd() -> None:
 CHROME = f"{scan_guard.HOME}/Library/Application Support/Google/Chrome"
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        'rg -c "" /work/logs/worker.log >/dev/null',
+        "rg -e '' /work/logs/worker.log",
+        'grep -r "" /work/logs',
+    ],
+)
+def test_empty_argument_is_not_the_filesystem_root(command: str) -> None:
+    assert scan_guard.check_segment(command) is None
+
+
 @pytest.mark.parametrize("prog", ["echo", "printf '%s\\n'", "basename", "dirname"])
 def test_text_only_command_may_name_a_protected_path(prog: str) -> None:
     result, _ = run_hook(scan_guard.HOOK_SCRIPT, _bash(f"{prog} '{CHROME}'"))

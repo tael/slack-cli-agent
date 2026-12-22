@@ -182,6 +182,13 @@ _PATH_SEGMENT_COMMANDS.append(
 )
 
 
+_PATH_SEGMENT_COMMANDS += [
+    "git -C /work/Jobs/slack-cli-agent log --oneline; python3 -I -c 'print(1)'",
+    "ls /work/Jobs/slack-cli-agent 2>/dev/null; python3 -c 'print(1)'",
+    "grep -rn x /work/src/slack_cli_agent --include=*.py; python3 -c 'print(1)'",
+]
+
+
 @pytest.mark.parametrize("command", _PATH_SEGMENT_COMMANDS)
 def test_program_name_only_as_path_segment_is_not_an_invocation(command: str) -> None:
     assert _decide(command, _OTHER) is None
