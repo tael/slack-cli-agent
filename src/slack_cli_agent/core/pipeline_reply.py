@@ -319,7 +319,7 @@ class ReplyStageMixin(OriginProbeMixin, FinishReviewStageMixin, FinishOutcomeMix
         return owns_top_level(
             owner=principal.trust is TrustLevel.OWNER and not principal.delegated,
             from_bot=bool(ctx.from_bot), ts=ctx.ts, thread_ts=ctx.thread_ts,
-            answer_top_level=bool(config and config.answer_top_level),
+            answer_top_level=config is None or config.answer_top_level,
         )
 
     def _rerun_owner_top_level_silence(

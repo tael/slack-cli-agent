@@ -247,8 +247,8 @@ class ChannelConfig:
                 str(user): tuple(str(tool) for tool in (tools or ()))
                 for user, tools in (data.get("user_tools") or {}).items()
             },
-            answer_unaddressed=bool(data.get("answer_unaddressed", True)),
-            answer_top_level=bool(data.get("answer_top_level", True)),
+            answer_unaddressed=data.get("answer_unaddressed") is None or bool(data["answer_unaddressed"]),
+            answer_top_level=data.get("answer_top_level") is None or bool(data["answer_top_level"]),
             peer_turn_limit=_peer_turn_limit(data.get("peer_turn_limit")),
             stats_footer=bool(data.get("stats_footer", False)),
             model_footer=bool(data.get("model_footer", True)),

@@ -54,20 +54,21 @@ class ResponsePolicy:
     def considers(self, config: ChannelConfig | None) -> bool:
         """Whether this channel answers at all without being named.
 
-        An unregistered channel (config is None) never does.
+        An unregistered channel (config is None) takes the default, on. Who
+        may be answered there is the access check's call, not this one's.
         """
-        return bool(config and config.answer_unaddressed)
+        return config is None or config.answer_unaddressed
 
     def answers_top_level(self, config: ChannelConfig | None) -> bool:
         """Whether this channel answers a mention-less *top-level* message
         (not a thread reply). A separate key from `answer_unaddressed`: that
         one releases thread replies, this one the top-level feed, so a team
         channel can open one without the other. An
-        unregistered channel (config is None) never does. The caller still
+        unregistered channel (config is None) takes the default, on. The caller still
         rules out a self-mention (app_mention owns those) and a message
         naming another bot before acting on this.
         """
-        return bool(config and config.answer_top_level)
+        return config is None or config.answer_top_level
 
     def answers(
         self,

@@ -23,8 +23,12 @@ def channel(**overrides: object) -> ChannelConfig:
 
 
 class TestConsiders:
-    def test_an_unregistered_channel_is_not_a_target(self, policy: ResponsePolicy) -> None:
-        assert policy.considers(None) is False
+    def test_an_unregistered_channel_takes_the_default(self, policy: ResponsePolicy) -> None:
+        assert policy.considers(None) is True
+
+    def test_null_counts_as_unset(self, policy: ResponsePolicy) -> None:
+        assert policy.considers(channel(answer_unaddressed=None)) is True
+        assert policy.answers_top_level(channel(answer_top_level=None)) is True
 
     def test_answer_unaddressed_off_means_not_target(
         self, policy: ResponsePolicy
@@ -39,8 +43,8 @@ class TestConsiders:
 
 
 class TestAnswersTopLevel:
-    def test_an_unregistered_channel_is_not_a_target_for_top_level_posts(self, policy: ResponsePolicy) -> None:
-        assert policy.answers_top_level(None) is False
+    def test_an_unregistered_channel_takes_the_default_for_top_level_posts(self, policy: ResponsePolicy) -> None:
+        assert policy.answers_top_level(None) is True
 
     def test_answer_top_level_off_means_not_target(self, policy: ResponsePolicy) -> None:
         assert policy.answers_top_level(channel(answer_top_level=False)) is False

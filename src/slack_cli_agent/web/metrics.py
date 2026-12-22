@@ -933,7 +933,7 @@ class MetricsCollector:
                 "model_inherited": not model,
                 "effort": (conf.effort if conf and conf.effort else DEFAULT_EFFORT),
                 "effort_inherited": not (conf and conf.effort),
-                "answer_unaddressed": bool(conf and conf.answer_unaddressed),
+                "answer_unaddressed": conf is None or conf.answer_unaddressed,
                 "rich": bool(conf and conf.rich),
                 "light_context": bool(conf and conf.light_context),
                 "session_scope": conf.session_scope if conf else "thread",

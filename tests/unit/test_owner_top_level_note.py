@@ -95,6 +95,10 @@ def test_owner_top_level_post_is_flagged(tmp_path: Path) -> None:
     assert _flag(tmp_path, OPEN, user="UOWNER", **TOP)
 
 
+def test_owner_top_level_post_without_channel_config_is_flagged(tmp_path: Path) -> None:
+    assert _flag(tmp_path, None, user="UOWNER", **TOP)
+
+
 @pytest.mark.parametrize(
     ("config", "ctx_args"),
     [
@@ -102,9 +106,8 @@ def test_owner_top_level_post_is_flagged(tmp_path: Path) -> None:
         (OPEN, {"user": "U_OTHER", **TOP}),
         (OPEN, {"user": "UOWNER", "from_bot": True, **TOP}),
         (ChannelConfig(channel_id="C1", name="c1", answer_top_level=False), {"user": "UOWNER", **TOP}),
-        (None, {"user": "UOWNER", **TOP}),
     ],
-    ids=["thread_reply", "other_asker", "bot_message", "top_level_off", "no_channel_config"],
+    ids=["thread_reply", "other_asker", "bot_message", "top_level_off"],
 )
 def test_other_turns_are_not_flagged(tmp_path: Path, config: ChannelConfig | None, ctx_args: dict[str, Any]) -> None:
     assert not _flag(tmp_path, config, **ctx_args)

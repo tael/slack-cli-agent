@@ -1213,7 +1213,7 @@ class TestEventListener:
                  "text": "<@U_BOT> 다시 봐줘"}
         assert listener.from_message(event) is None
 
-    def test_a_thread_reply_in_an_unregistered_channel_is_accepted_only_if_the_name_is_called(
+    def test_a_thread_reply_in_an_unregistered_channel_the_bot_never_joined_is_left_alone(
         self, gate: ResponseGate
     ) -> None:
         registry = ChannelRegistry(Path("/nonexistent.json"))

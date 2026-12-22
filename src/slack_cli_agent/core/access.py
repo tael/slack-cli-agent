@@ -97,11 +97,14 @@ class RequestAccess:
         principal = self._policy.principal_for(channel, user)
         return principal.trust is TrustLevel.OWNER or principal.is_controller
 
-    def register_owner_channel(self, channel: str, user: str, thread_ts: str) -> None:
+    def register_owner_channel(self, channel: str, user: str, thread_ts: str, *, unaddressed: bool = False) -> None:
         """Registers the channel the owner just called in, so other people can
         use the bot there too. DMs are left out: every DM would otherwise land
         in the channel file, and a DM needs no registration to work.
+        Only a mention registers, since registering opens the channel to others.
         """
+        if unaddressed:
+            return
         principal = self._policy.principal_for(channel, user)
         if principal.trust is not TrustLevel.OWNER or principal.is_direct_message:
             return

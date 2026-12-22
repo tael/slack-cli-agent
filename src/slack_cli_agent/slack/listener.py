@@ -351,11 +351,16 @@ class EventListener:
             return None
 
         joined, bot_asked, peer_talk, _root_self = self._thread_state(channel, thread_ts)
+        # In an unregistered channel nothing is written for anyone but the owner:
+        # the bot may have joined the thread only to refuse a stranger.
+        may_mark = config is not None or (
+            bool(self._owner_user_id) and event.get("user") == self._owner_user_id
+        )
         # A reply to this bot's own question still belongs to it even if an
         # earlier turn addressed a peer.
         if peer_talk and not bot_asked:
             self._audit_skip(IncidentKind.PEER_SKIPPED, event, bot_asked)
-            if joined:
+            if joined and may_mark:
                 self._silent_mark(event)
             return None
         has_files = bool(event.get("files"))
@@ -368,7 +373,7 @@ class EventListener:
                 self._audit_skip(IncidentKind.GATE_SKIPPED, event, bot_asked)
                 # Marked only when the vocabulary filter itself drops the
                 # message, not on the other refusals here.
-                if not self._gate.worth_answering(text, bot_asked, has_files=has_files):
+                if may_mark and not self._gate.worth_answering(text, bot_asked, has_files=has_files):
                     self._silent_mark(event)
             return None
 

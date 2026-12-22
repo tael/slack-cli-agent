@@ -782,7 +782,7 @@ class TestPerChannelRow:
         rows = {r["channel"]: r for r in collector.collect(days=7)["channels"]}
         assert rows["C1"]["listed"] is True
         assert rows["C1"]["name"] == "일번 채널"
-        assert rows["C9"]["listed"] is False
+        assert (rows["C9"]["listed"], rows["C9"]["answer_unaddressed"]) == (False, True)
 
     def test_advisor_channel_shows_executor_model(self, tmp_path: Path) -> None:
         """Advisor channels run every request on the executor model, so showing the channel model would mislead."""

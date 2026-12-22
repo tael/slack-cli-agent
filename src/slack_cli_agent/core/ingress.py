@@ -305,7 +305,7 @@ class IngressService:
                 return
 
             # After admin dispatch: a command alone does not register the channel.
-            self._access.register_owner_channel(ctx.channel, ctx.user, ctx.thread_ts)
+            self._access.register_owner_channel(ctx.channel, ctx.user, ctx.thread_ts, unaddressed=ctx.unaddressed)
 
             request = ctx
             standby: bool | None = None

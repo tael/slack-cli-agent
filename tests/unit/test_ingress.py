@@ -247,8 +247,8 @@ class TestQueueing:
         queue = FakeJobQueue()
         ingress = make_ingress(listener=listener, queue=queue, admin_router=admin_router, tmp_path=tmp_path)
 
-        # A channel message with no mention and no thread parent makes from_message return None.
-        ingress.handle_message({"channel": "C1", "user": "U1", "ts": "1.0", "text": "그냥 잡담"})
+        # A post opening with someone else's mention makes from_message return None.
+        ingress.handle_message({"channel": "C1", "user": "U1", "ts": "1.0", "text": "<@U9> 그냥 잡담"})
 
         assert queue.enqueued == []
 
