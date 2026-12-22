@@ -26,7 +26,13 @@ from slack_cli_agent.storage.atomic_file import write_text_atomic
 REQUEST = "세 가지를 알려줘"
 TURN = "C1:1.5"
 PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": "plan"}
-WORKER_INPUT = {"subagent_type": "lookup", "prompt": "범위: a.json 목표: 값 확인 종료: 찾으면 멈춘다"}
+WORKER_INPUT = {
+    "subagent_type": "lookup",
+    "prompt": "범위: a.json 목표: 값 확인 종료: 찾으면 멈춘다",
+    "target": "a.json",
+    "stop_condition": "찾으면 멈춘다",
+    "output_format": "한 줄",
+}
 
 
 @pytest.fixture(autouse=True)
