@@ -21,12 +21,12 @@ from pathlib import Path
 
 try:
     from slack_cli_agent.guard import hookkit, plan_agent
-    from slack_cli_agent.guard.pretool import plan_gate
+    from slack_cli_agent.guard.pretool import agent_schema_guard, plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from slack_cli_agent.guard import hookkit, plan_agent
-    from slack_cli_agent.guard.pretool import plan_gate
+    from slack_cli_agent.guard.pretool import agent_schema_guard, plan_gate
     from slack_cli_agent.guard.pretool.delegation_guard import request_records
 
 HOOK_SCRIPT = Path(__file__).resolve()
@@ -58,7 +58,9 @@ REASON = (
 
 
 def has_target(prompt: str) -> bool:
-    """True when the prompt names a file target or a search term."""
+    """True when the prompt has a ``target:`` line, names a file target or a search term."""
+    if agent_schema_guard.labelled(prompt, "target"):
+        return True
     for match in _FILE.finditer(prompt):
         if not _VERSION.fullmatch(match.group(0)):
             return True
@@ -66,7 +68,7 @@ def has_target(prompt: str) -> bool:
 
 
 def has_stop(prompt: str) -> bool:
-    return bool(_STOP.search(prompt))
+    return agent_schema_guard.labelled(prompt, "stop_condition") or bool(_STOP.search(prompt))
 
 
 def missing_parts(prompt: str) -> list[str]:

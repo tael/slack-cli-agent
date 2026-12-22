@@ -151,3 +151,22 @@ def test_delegation_note_teaches_the_target_and_stop_condition_brief_guard_check
     assert "종료 조건" in note and "검색어" in note
     example = "찾으면 멈춘다. 조회 5회 이내"
     assert note.count(example) == 1 and brief_guard.has_stop(example)
+
+
+LABELLED_BRIEF = (
+    "목표 : 멘션이 붙는 경로를 찾는다\n"
+    "target: 신지 봇 멘션 처리 경로\n"
+    "stop_condition: 첫 사례 확인\n"
+    "output_format: 결론 한 줄, 근거 위치"
+)
+
+
+@pytest.mark.parametrize("worker", ["probe", "analyst", "lookup"])
+def test_brief_with_schema_field_lines_is_not_denied_for_missing_keywords(tmp_path: Path, worker: str) -> None:
+    assert brief_guard.missing_parts(LABELLED_BRIEF) == []
+    assert _Turn(tmp_path).check(worker, LABELLED_BRIEF) is None
+
+
+def test_empty_schema_field_lines_still_count_as_missing() -> None:
+    assert not brief_guard.has_stop("stop_condition:\n")
+    assert not brief_guard.has_target("target:\n")

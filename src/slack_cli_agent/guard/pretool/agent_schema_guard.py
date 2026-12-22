@@ -34,15 +34,22 @@ INVESTIGATORS = frozenset({"probe", "analyst", "lookup"})
 REQUIRED_FIELDS = ("target", "stop_condition", "output_format")
 #: One-line example shared with flow_delegation_note.md; a unit test keeps both in sync.
 LABEL_EXAMPLE = ", ".join(f"{f}:" for f in REQUIRED_FIELDS)
+#: Fill-in line per field, shown for the fields a call lacks.
+TEMPLATE_LINES = {
+    "target": "target: <읽을 파일 경로(:줄 범위) 또는 grep 할 `검색어`>",
+    "stop_condition": "stop_condition: <찾으면 멈춘다. 조회 N회 이내>",
+    "output_format": "output_format: <결론 한 줄, 근거 위치>",
+}
 
 
-def _labelled(prompt: str, field: str) -> bool:
-    return bool(re.search(rf"(?im)^\s*[-*]?\s*{field}\s*[:=]\s*\S", prompt))
+def labelled(prompt: str, field: str) -> bool:
+    """True when the prompt has a ``field:`` line with a real value (not an unfilled ``<...>`` placeholder)."""
+    return bool(re.search(rf"(?im)^\s*[-*]?\s*{field}\s*[:=]\s*(?!<)\S", prompt))
 
 
 def missing_fields(tool_input: dict[str, object]) -> list[str]:
     prompt = str(tool_input.get("prompt") or "")
-    return [f for f in REQUIRED_FIELDS if not str(tool_input.get(f) or "").strip() and not _labelled(prompt, f)]
+    return [f for f in REQUIRED_FIELDS if not str(tool_input.get(f) or "").strip() and not labelled(prompt, f)]
 
 
 def reason(missing: list[str]) -> str:
@@ -51,11 +58,15 @@ def reason(missing: list[str]) -> str:
         "tool": "Agent",
         "missing": missing,
         "required": list(REQUIRED_FIELDS),
+        "template": [TEMPLATE_LINES[f] for f in missing],
     }
     return (
         MARKER + " Agent 호출에 필수 필드가 없다. target(읽을 파일·검색어), stop_condition(멈추는 조건), "
         "output_format(반환 형식)을 입력에 채워 같은 호출을 다시 낸다. "
-        f"지시문에 {LABEL_EXAMPLE} 줄을 적어도 된다. " + json.dumps(payload, ensure_ascii=False)
+        f"지시문에 {LABEL_EXAMPLE} 줄을 적어도 된다. 빠진 항목의 양식 :\n"
+        + "\n".join(TEMPLATE_LINES[f] for f in missing)
+        + "\n"
+        + json.dumps(payload, ensure_ascii=False)
     )
 
 

@@ -66,3 +66,31 @@ def test_delegation_note_lists_guard_required_fields():
     assert g.LABEL_EXAMPLE in note
     assert all(f"{f}:" in note for f in g.REQUIRED_FIELDS)
     assert g.LABEL_EXAMPLE in g.reason(["target"])
+
+
+def test_denial_carries_a_template_for_exactly_the_missing_fields() -> None:
+    result = _check("probe", {"prompt": "신지 봇의 멘션 경로를 조사해 줘"})
+    assert result is not None and result.match == "target,stop_condition,output_format"
+    payload = json.loads(result.deny[result.deny.index("{") :])
+    assert payload["template"] == [agent_schema_guard.TEMPLATE_LINES[f] for f in agent_schema_guard.REQUIRED_FIELDS]
+    assert all(line in result.deny for line in agent_schema_guard.TEMPLATE_LINES.values())
+
+    partial = _check("probe", {**FULL, "stop_condition": ""})
+    assert partial is not None and json.loads(partial.deny[partial.deny.index("{") :])["template"] == [
+        agent_schema_guard.TEMPLATE_LINES["stop_condition"]
+    ]
+
+
+def test_second_call_filled_from_the_template_passes() -> None:
+    first = _check("analyst", {"prompt": "멘션 경로 조사"})
+    assert first is not None
+    filled = "멘션 경로 조사\n" + "\n".join(
+        line.replace("<", "").replace(">", "") for line in agent_schema_guard.TEMPLATE_LINES.values()
+    )
+    assert _check("analyst", {"prompt": filled}) is None
+
+
+def test_unfilled_template_placeholders_do_not_count() -> None:
+    prompt = "\n".join(agent_schema_guard.TEMPLATE_LINES.values())
+    result = _check("probe", {"prompt": prompt})
+    assert result is not None and result.match == "target,stop_condition,output_format"
