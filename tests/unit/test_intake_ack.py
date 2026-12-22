@@ -29,6 +29,10 @@ def _write(path: Path, plan: dict[str, Any]) -> None:
     path.write_text(json.dumps(plan), encoding="utf-8")
 
 
+#: Long enough not to read as a short reaction, which gets no ack.
+REQUEST = "다음 주 일정을 정리해줘"
+
+
 class Poster:
     def __init__(self, *, delay: float = 0.0, fail: bool = False) -> None:
         self.texts: list[str] = []
@@ -363,7 +367,7 @@ class TestPipeline:
 
     def test_enabled_posts_to_same_thread_before_answer_and_leaves_in_row(self, tmp_path: Path) -> None:
         pipeline, deps, calls, order = self._pipeline(tmp_path, on=True, plan=_plan())
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         texts = [p["text"] for p in deps["publisher"].posted]
         assert texts[0] == ACK and "답변입니다" in texts[-1] and len(texts) == 2
         assert order.index(ACK) < order.index("engine_done")
@@ -374,7 +378,7 @@ class TestPipeline:
 
     def test_a_turn_that_cannot_delegate_has_no_plan_and_so_no_ack(self, tmp_path: Path) -> None:
         pipeline, deps, calls, _ = self._pipeline(tmp_path, on=True, plan=_plan(), delegates=False)
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         assert len(deps["publisher"].posted) == 1 and calls == []
         assert not [key for key in deps["audit"].records[0] if key.startswith("ack_")]
 
@@ -388,12 +392,12 @@ class TestPipeline:
                 return "claude"
 
         pipeline._engine = _Fallback()
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         assert calls and {c[0] for c in calls} == {"claude"}
 
     def test_when_off_there_is_no_post_no_row_field_and_no_plan_lookup(self, tmp_path: Path) -> None:
         pipeline, deps, calls, _ = self._pipeline(tmp_path, on=False, plan=_plan())
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         assert len(deps["publisher"].posted) == 1
         assert not [key for key in deps["audit"].records[0] if key.startswith("ack_")]
         assert calls == []
@@ -402,28 +406,28 @@ class TestPipeline:
         pipeline, deps, calls, _ = self._pipeline(
             tmp_path, on=True, plan=_plan(), channel=ChannelConfig(channel_id="C1", intake_ack=False),
         )
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         assert len(deps["publisher"].posted) == 1 and calls == []
 
     def test_if_the_response_finishes_first_the_reason_stays_in_the_row(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, plan=_plan(), engine_delay=0.0, after=5.0)
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         rec = deps["audit"].records[0]
         assert len(deps["publisher"].posted) == 1
         assert rec["ack_posted"] is False and rec["ack_skip_reason"] == "answer_before_threshold"
 
     def test_no_plan_means_no_post_and_leaves_reason(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, plan=None)
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         assert len(deps["publisher"].posted) == 1
         assert deps["audit"].records[0]["ack_skip_reason"] == "no_plan_file"
 
     def test_the_previous_requests_ack_field_does_not_leak_into_the_next_request_row(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = self._pipeline(tmp_path, on=True, plan=_plan(), engine_delay=0.0, after=5.0)
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         pipeline._intake_ack = False
         deps["runner"]._responses.append(ok_response())
-        pipeline.handle(make_ctx(user="UOWNER", ts="1700000002.000100", thread_ts="1700000002.000100"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST, ts="1700000002.000100", thread_ts="1700000002.000100"))
         first, second = deps["audit"].records
         assert "ack_posted" in first and not [key for key in second if key.startswith("ack_")]
 
@@ -517,7 +521,7 @@ class TestQuestionDeletion:
     def test_if_cleared_at_pipeline_answer_time_leaves_neither_answer_nor_ack(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, plan=_plan())
         pipeline._origin_alive = _Alive(live_calls=1)  # alive at ack time, gone by answer time
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         pub = deps["publisher"]
         assert [p["text"] for p in pub.posted] == [ACK]
         assert pub.deleted == [("C1", "1700000000.000900")]
@@ -527,7 +531,7 @@ class TestQuestionDeletion:
     def test_pipeline_alive_leaves_both_ack_and_answer(self, tmp_path: Path) -> None:
         pipeline, deps, _, _ = TestPipeline()._pipeline(tmp_path, on=True, plan=_plan())
         pipeline._origin_alive = _Alive(live_calls=99)
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text=REQUEST))
         pub = deps["publisher"]
         _wait_for(lambda: len(pub.posted) >= 2)
         assert len(pub.posted) == 2 and pub.posted[0]["text"] == ACK and pub.deleted == []

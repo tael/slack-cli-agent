@@ -29,8 +29,12 @@ from slack_cli_agent.core.fast_ack_wiring import ack_claims_for, fast_ack_for
 from slack_cli_agent.core.pipeline_ack import AckTarget
 from slack_cli_agent.core.spawn import InlineTaskSpawner
 from slack_cli_agent.engine.runner import EngineRunner
+from slack_cli_agent.guard.plan_short import FEEDBACK, SHORT_CALL_ENV
 from slack_cli_agent.slack.gate import ResponseGate
 from slack_cli_agent.slack.listener import EventListener
+
+#: Long enough not to read as a short reaction, which gets no ack.
+REQUEST = "다음 주 일정을 정리해줘"
 
 
 @pytest.fixture
@@ -123,23 +127,36 @@ class TestApplicabilityMatchesTheWorker:
         self, tmp_path: Path, knobs: dict[str, Any], channel: ChannelConfig | None, user: str,
     ) -> None:
         pipeline, _deps = _pipeline(tmp_path, {"C1": channel} if channel else None, **knobs)
-        ctx = make_ctx(user=user)
+        ctx = make_ctx(user=user, text=REQUEST)
         basis = pipeline._turn_basis(ctx)
         worker_side = pipeline._intake_ack_applies(basis.tier, basis.config, basis.delegation)
         assert (pipeline.ack_target(ctx) is not None) is worker_side
 
     def test_the_default_setup_has_a_target_and_it_posts_like_the_worker(self, tmp_path: Path) -> None:
         pipeline, deps = _pipeline(tmp_path, None)
-        ctx = make_ctx(user="UOWNER")
+        ctx = make_ctx(user="UOWNER", text=REQUEST)
         target = pipeline.ack_target(ctx)
         assert target is not None
         target.post("확인할게요")
         assert deps["publisher"].posted[-1]["text"] == "확인할게요"
         assert deps["publisher"].posted[-1]["thread_ts"] == ctx.thread_ts
 
+    @pytest.mark.parametrize(("text", "acked"), [("느려", False), ("고마워", False), ("배포해", True), ("왜?", True)])
+    def test_a_short_reaction_gets_no_interim_ack(self, tmp_path: Path, text: str, acked: bool) -> None:
+        pipeline, _deps = _pipeline(tmp_path, None)
+        ctx = make_ctx(user="UOWNER", text=text)
+        assert (pipeline.ack_target(ctx) is not None) is acked
+        basis = pipeline._turn_basis(ctx)
+        env = {SHORT_CALL_ENV: FEEDBACK} if not acked else {}
+        turn = SimpleNamespace(
+            ctx=ctx, config=basis.config, tier=basis.tier, delegation=basis.delegation, start=0.0,
+            tools=basis.tools, workdir=tmp_path, request=SimpleNamespace(engine_env=env, session_id=""),
+        )
+        assert (pipeline._intake_ack_watcher(turn) is not None) is acked
+
     def test_building_the_target_posts_and_reads_nothing(self, tmp_path: Path) -> None:
         pipeline, deps = _pipeline(tmp_path, None)
-        assert pipeline.ack_target(make_ctx(user="UOWNER")) is not None
+        assert pipeline.ack_target(make_ctx(user="UOWNER", text=REQUEST)) is not None
         assert deps["publisher"].posted == [] and deps["audit"].records == []
 
 

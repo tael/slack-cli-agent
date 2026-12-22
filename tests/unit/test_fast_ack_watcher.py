@@ -159,7 +159,9 @@ class TestWorkerPipeline:
         pipeline, deps = build_pipeline(responses=[ok_response()], tmp_path=tmp_path)
         plan = _plan(tmp_path)
         claims = AckClaims(tmp_path / "claims")
-        ctx = make_ctx(user="UOWNER", ts="1700000001.000100", thread_ts="1700000001.000100")
+        ctx = make_ctx(
+            user="UOWNER", text="다음 주 일정을 정리해줘", ts="1700000001.000100", thread_ts="1700000001.000100",
+        )
         if haiku_posted:
             _haiku_posted(claims.for_request(ctx.channel, ctx.ts), ts="150.2")
         pipeline._plan_gate_responses = 3

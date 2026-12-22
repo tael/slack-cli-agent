@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from ..auth.policy import turn_tier
 from ..config.channel import channel_is_rich, reply_is_flat
 from ..guard.plan_agent import PRESTART_ENV
+from ..guard.plan_short import short_call
 from .intake_ack import AckFiles, IntakeAck
 from .pipeline_ports import MessageDeleter
 
@@ -86,6 +87,7 @@ class IntakeAckStageMixin:
         ) -> ToolSelection: ...
 
         def _can_delegate(self, tools: ToolSelection) -> bool: ...
+        def _short_call_kind(self, ctx: RequestContext) -> str: ...
 
         def _turn_plan_sources(self, tools: ToolSelection) -> list[str]: ...
 
@@ -115,7 +117,7 @@ class IntakeAckStageMixin:
         Reads and posts nothing, so it can run in a process that only receives events.
         """
         basis = self._turn_basis(ctx)
-        if not self._intake_ack_applies(basis.tier, basis.config, basis.delegation):
+        if self._short_call_kind(ctx) or not self._intake_ack_applies(basis.tier, basis.config, basis.delegation):
             return None
         rich = channel_is_rich(basis.config)
         flat = reply_is_flat(basis.config, ctx.ts, ctx.thread_ts)
@@ -125,7 +127,7 @@ class IntakeAckStageMixin:
     def _intake_ack_watcher(self, turn: _Turn) -> IntakeAck | None:
         """The ack watcher for this request, or None when it does not apply."""
         ctx, config, tier, delegation = turn.ctx, turn.config, turn.tier, turn.delegation
-        if not self._intake_ack_applies(tier, config, delegation):
+        if short_call(turn.request.engine_env) or not self._intake_ack_applies(tier, config, delegation):
             return None
         checker = self._origin_alive
         engine, request = self._engine, turn.request

@@ -228,7 +228,7 @@ class TestPipelineWiring:
         runner.run = writes_ack
         from test_pipeline import make_ctx
 
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text="다음 주 일정을 정리해줘"))
         texts = [p["text"] for p in deps["publisher"].posted]
         assert texts[0] == ACK_TEXT and len(texts) == 2
         assert deps["audit"].records[0]["ack_source"] == "main"
@@ -238,7 +238,7 @@ class TestPipelineWiring:
         from test_pipeline import make_ctx
 
         pipeline, _, _ = self._pipeline(tmp_path, main_ack=False)
-        pipeline.handle(make_ctx(user="UOWNER"))
+        pipeline.handle(make_ctx(user="UOWNER", text="다음 주 일정을 정리해줘"))
         assert pipeline._composer.contexts[-1].main_ack is False
 
     @pytest.mark.parametrize("main_ack,engine,channel_on,expected", [
