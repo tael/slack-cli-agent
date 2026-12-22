@@ -275,11 +275,14 @@ def _load_tool() -> Any:
 
 
 def _request(n: int, shadow: bool) -> dict[str, Any]:
-    workflow = "gemini" if shadow else ""
+    workflow = GEMINI_WORKER if shadow else ""
     return {"kind": "request", "channel": "C1", "message_ts": f"{n}.0", "route_shadow_workflow": workflow}
 
 
 class TestHitRateTool:
+    def test_shadow_name_matches_router(self) -> None:
+        assert _load_tool().SHADOW_WORKFLOW == GEMINI_WORKER
+
     def test_counts_served_and_fallback_by_turn_id(self) -> None:
         tool = _load_tool()
         audit = [_request(i, True) for i in range(4)] + [_request(9, False)]

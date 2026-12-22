@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-SHADOW_WORKFLOW = "gemini"
+SHADOW_WORKFLOW = "gemini-worker"
 MIN_SERVED_RATE = 0.7
 MAX_FALLBACK_RATE = 0.2
 MIN_SHADOW_TURNS = 20
