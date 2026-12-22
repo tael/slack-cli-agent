@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 from test_plan_agent import PLAN
 
+from slack_cli_agent.core.plan_prestart import TIMEOUT_SEC
+from slack_cli_agent.engine.guard_hooks import GUARD_DISPATCH_TIMEOUT_SEC
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_prestart as pp
@@ -23,6 +25,7 @@ from slack_cli_agent.guard.pretool import plan_gate as pg
 from slack_cli_agent.observability import guard_deny_notify as notify
 from slack_cli_agent.storage.atomic_file import write_text_atomic
 
+OLD_PRESTART_LIMIT_SEC = 20.0
 REQUEST = "세 가지를 알려줘"
 TURN = "C1:1.5"
 PLANNER_INPUT = {"subagent_type": "planner", "description": "계획", "prompt": "plan"}
@@ -56,6 +59,19 @@ def result_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "prestart.json"
     monkeypatch.setenv(pa.PRESTART_ENV, str(path))
     return path
+
+
+class _VirtualClock:
+    """Sleeping moves time forward without waiting."""
+
+    def __init__(self) -> None:
+        self.offset = 0.0
+
+    def time(self) -> float:
+        return time.time() + self.offset
+
+    def sleep(self, seconds: float) -> None:
+        self.offset += seconds
 
 
 def _result(path: Path, status: str = "ok", **extra: Any) -> None:
@@ -244,6 +260,44 @@ class TestGate:
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and not result.deny
         assert _record(transcript)["prestart_status"] == "timeout"
+
+    def test_a_plan_finishing_past_the_old_limit_is_delivered_to_the_gate(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        finish_after = 25.0
+        assert finish_after > OLD_PRESTART_LIMIT_SEC
+
+        class SlowPlanClock(_VirtualClock):
+            def sleep(self, seconds: float) -> None:
+                super().sleep(seconds)
+                if self.offset >= finish_after:
+                    _result(result_path, elapsed_sec=finish_after, timeout_sec=TIMEOUT_SEC)
+
+        monkeypatch.setattr(pp, "time", SlowPlanClock())
+        _pending(transcript)
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and not result.deny
+        assert result.updated_input is not None and result.updated_input["prompt"] == pp.PLANNER_NOOP_PROMPT
+        record = _record(transcript)
+        assert record["status"] == "ok" and record["delivery"] == "gate"
+        assert finish_after <= record["wait_sec"] < finish_after + 1
+
+    def test_a_plan_that_outlasts_the_new_limit_still_falls_back_to_the_serial_planner(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        clock = _VirtualClock()
+        monkeypatch.setattr(pp, "time", clock)
+        _pending(transcript)
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and not result.deny and result.updated_input is not None
+        assert result.updated_input["prompt"] == REQUEST
+        assert TIMEOUT_SEC <= clock.offset <= pp.MAX_WAIT_SEC
+        assert _record(transcript)["prestart_status"] == "timeout"
+
+    def test_the_gate_waits_longer_than_the_bot_runs_and_less_than_the_hook_allows(self) -> None:
+        assert TIMEOUT_SEC + pp.WAIT_GRACE_SEC <= pp.MAX_WAIT_SEC < GUARD_DISPATCH_TIMEOUT_SEC
 
     def test_another_turns_result_is_ignored(self, transcript: str, result_path: Path) -> None:
         _pending(transcript)

@@ -20,7 +20,7 @@ from test_engine_agents import _request
 from slack_cli_agent.core.errors import ConfigError
 from slack_cli_agent.core.oneshot_claude import OneShotClaude, OneShotResult, claude_executable
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
-from slack_cli_agent.core.plan_prestart import PlanPrestart, parse_outcome, planner_call
+from slack_cli_agent.core.plan_prestart import TIMEOUT_SEC, PlanPrestart, parse_outcome, planner_call
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.engine.tool_selection import ToolSelection
 from slack_cli_agent.guard import plan_agent as pa
@@ -234,6 +234,15 @@ class TestPlanPrestart:
         with self._make(tmp_path, FakeRunner(hold=True)) as prestart:
             assert json.loads(prestart.path.read_text())["status"] == hook.RUNNING
             assert (hook.read({hook.ENV: str(prestart.path), "TURN_ID": TURN}) or {})["status"] == hook.RUNNING
+
+    def test_a_call_longer_than_the_old_limit_is_delivered_without_a_kill(self, tmp_path: Path) -> None:
+        slow = OneShotResult(stdout=_stdout(), returncode=0, elapsed_sec=25.0)
+        runner = FakeRunner(slow)
+        with self._make(tmp_path, runner) as prestart:
+            _wait_for(lambda: json.loads(prestart.path.read_text())["status"] == "ok")
+            record = json.loads(prestart.path.read_text())
+            assert not runner.killed.is_set()
+        assert record["elapsed_sec"] == 25.0 and record["timeout_sec"] == TIMEOUT_SEC > 25.0
 
     def test_leaving_kills_a_running_call_and_removes_the_files(self, tmp_path: Path) -> None:
         runner = FakeRunner(hold=True)

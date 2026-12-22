@@ -46,7 +46,7 @@ RULE_ID = "plan_delivered"
 CLAIM_SUFFIX = ".claimed"
 #: Longest a gate call waits for a running result, past the bot's own limit.
 WAIT_GRACE_SEC = 2.0
-MAX_WAIT_SEC = 25.0
+MAX_WAIT_SEC = 45.0
 POLL_SEC = 0.2
 #: How long a call that lost the claim waits for the winner to finish writing.
 LOSER_WAIT_SEC = 2.0

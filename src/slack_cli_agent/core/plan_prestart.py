@@ -29,7 +29,7 @@ from .oneshot_claude import OneShotResult
 log = logging.getLogger(__name__)
 
 #: Past this the plan no longer beats a serial planner call by much.
-TIMEOUT_SEC = 20.0
+TIMEOUT_SEC = 40.0
 JOIN_SEC = 2.0
 
 
