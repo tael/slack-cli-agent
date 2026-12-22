@@ -58,7 +58,6 @@
 
 - 작업 추적은 bd(beads). 상세는 `bd prime`
 - 커밋과 푸시는 지시가 있을 때만 한다
-- 푸시 전 게이트는 `.venv` 하나로만 unit 을 돌린다. 다른 판은 돌리지 않는다
 
 ## Non-Interactive Shell Commands
 
