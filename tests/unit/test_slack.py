@@ -167,6 +167,7 @@ class TestHistoryReader:
     ) -> None:
         client = FakeWebClient()
         client.queue_history({"ok": True, "messages": []})
+        client.queue_history({"ok": True, "messages": [{"ts": "1"}]})
         client.queue_history({"ok": True, "messages": [{"ts": "1", "text": "hi"}]})
         clock = FakeClock()
         reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
@@ -180,10 +181,10 @@ class TestHistoryReader:
     ) -> None:
         """An all-empty windowed read is shaped like a 7-decimal oldest, so unavailability must be explicit."""
         client = FakeWebClient()
-        for _ in range(settings.history_read_tries):
-            client.queue_history({"ok": True, "messages": []})
-        # Unwindowed confirm read: a message newer than oldest=100 really exists
+        client.queue_history({"ok": True, "messages": []})
         client.queue_history({"ok": True, "messages": [{"ts": "150.000000"}]})
+        for _ in range(settings.history_read_tries - 1):
+            client.queue_history({"ok": True, "messages": []})
         clock = FakeClock()
         reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
         with pytest.raises(HistoryUnavailable):
@@ -194,8 +195,7 @@ class TestHistoryReader:
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
-        for _ in range(settings.history_read_tries):
-            client.queue_history({"ok": True, "messages": []})
+        client.queue_history({"ok": True, "messages": []})
         client.queue_history({"ok": True, "messages": [{"ts": "50.000000"}]})
         clock = FakeClock()
         reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
@@ -221,8 +221,7 @@ class TestHistoryReader:
     ) -> None:
         """A channel whose latest message predates the window used to be reported as undecidable."""
         client = FakeWebClient()
-        for _ in range(settings.history_read_tries):
-            client.queue_history({"ok": True, "messages": []})
+        client.queue_history({"ok": True, "messages": []})
         client.queue_history({"ok": True, "messages": [{"ts": "1792637775.380219"}]})
         clock = FakeClock()
         reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
@@ -233,9 +232,10 @@ class TestHistoryReader:
         self, settings: RuntimeSettings
     ) -> None:
         client = FakeWebClient()
-        for _ in range(settings.history_read_tries):
-            client.queue_history({"ok": True, "messages": []})
+        client.queue_history({"ok": True, "messages": []})
         client.queue_history({"ok": True, "messages": [{"ts": "1794220000.000000"}]})
+        for _ in range(settings.history_read_tries - 1):
+            client.queue_history({"ok": True, "messages": []})
         clock = FakeClock()
         reader = HistoryReader(client, settings, clock=clock.time, sleep=clock.sleep)
         with pytest.raises(HistoryUnavailable):

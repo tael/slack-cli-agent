@@ -12,7 +12,7 @@ import pytest
 from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
-from slack_cli_agent.guard import plan_short, plan_start
+from slack_cli_agent.guard import finish_hook, pending_ledger, plan_short, plan_start
 from slack_cli_agent.guard.finish_checks import Turn, gave_up, unable_unlooked
 
 NAMES = ("신지",)
@@ -112,3 +112,44 @@ def test_prestart_skipped_for_short_call(flag: dict[str, str], expected: bool) -
 def test_the_flag_reaches_the_hooks_through_the_engine_environment() -> None:
     env = ClaudeEnvironmentPolicy("bot").build({plan_short.SHORT_CALL_ENV: plan_short.FEEDBACK})
     assert env[plan_short.SHORT_CALL_ENV] == plan_short.FEEDBACK
+
+
+BLOCKED_ANSWER = (
+    "느린 것 맞음. 이번 \"느려\"는 짧은 피드백으로 분류돼 조회 없이 바로 답하는 것으로, "
+    "#717이 운영에 반영된 것으로 추정함(버전과 #715 상태는 다시 조회하지 않았음).\n\n[[RECIPIENT:ASKER]]"
+)
+LEFT_ITEMS = ("- 아직 안 된 것 : #715(이어받기 때 재계획 생략)는 머지 전임.",)
+
+
+def _stop(tmp_path, monkeypatch, flag: str, capsys) -> str:
+    for key, value in {
+        "TURN_TIER": "owner_trusted", "FINISH_HOOK_STATE_DIR": str(tmp_path),
+        plan_short.SHORT_CALL_ENV: flag, "SCA_FINISH_VERIFY": "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+    pending_ledger.write(tmp_path, "s1", LEFT_ITEMS)
+    transcript = tmp_path / "t.jsonl"
+    rows = [{"type": "user", "uuid": "u1", "message": {"content": "느려"}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": BLOCKED_ANSWER}]}}]
+    transcript.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
+    payload = {"session_id": "s1", "transcript_path": str(transcript), "last_assistant_message": BLOCKED_ANSWER}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload, ensure_ascii=False)))
+    finish_hook.main(["finish_hook"])
+    return capsys.readouterr().out
+
+
+def test_stop_allows_the_feedback_reply_and_keeps_the_open_items(tmp_path, monkeypatch, capsys) -> None:
+    assert _stop(tmp_path, monkeypatch, plan_short.FEEDBACK, capsys) == ""
+    assert pending_ledger.read(tmp_path, "s1") == LEFT_ITEMS
+
+
+@pytest.mark.parametrize("flag", ["", plan_short.CALL])
+def test_stop_still_blocks_the_same_reply_on_other_turns(tmp_path, monkeypatch, capsys, flag: str) -> None:
+    reason = json.loads(_stop(tmp_path, monkeypatch, flag, capsys))["reason"]
+    assert "확인이나 다음 단계를 사람에게 미뤘다" in reason
+    assert LEFT_ITEMS[0] in reason
+
+
+@pytest.mark.parametrize("text", ["꺼줘", "왜?"])
+def test_directives_and_questions_are_not_feedback(text: str) -> None:
+    assert plan_short.kind(text, NAMES) == ""

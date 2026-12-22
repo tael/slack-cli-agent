@@ -55,14 +55,15 @@ class HistoryReader:
                 self._sleep(min_interval - gap)
             self._last_call = self._clock()
 
-    def _latest_is_before(self, channel: str, oldest: str) -> bool:
-        """True only when the channel's newest message is confirmed older
-        than `oldest`. An empty or failed probe stays undecidable."""
+    def _nothing_after(self, channel: str, oldest: str) -> bool:
+        """True only when the channel's newest message is confirmed not newer
+        than `oldest`, which the window excludes. An empty or failed probe
+        stays undecidable."""
         self.wait_history_slot()
         try:
             res = self._client.conversations_history(channel=channel, limit=1)
             msgs = res.get("messages") or []
-            return bool(msgs) and float(msgs[0].get("ts") or 0) < float(oldest)
+            return bool(msgs) and float(msgs[0].get("ts") or 0) <= float(oldest)
         except (*SLACK_REPLY_ERRORS, ValueError):  # a failed probe keeps the old "can't tell"
             return False
 
@@ -100,9 +101,9 @@ class HistoryReader:
         repeated empty reads, so an actually-empty history and
         "couldn't tell" are distinguishable by type.
 
-        Repeated empty reads are checked against a probe read before
-        being called unjudgeable, so a channel that simply has nothing
-        in the window returns an empty list.
+        The first empty read is checked against a probe read, so a
+        channel that simply has nothing in the window returns an empty
+        list without the retries and their pauses.
         """
         empty = 0
         tries = self._settings.history_read_tries
@@ -111,13 +112,13 @@ class HistoryReader:
             if msgs:
                 return msgs
             empty += 1
+            # Ask for the newest message without `oldest` -- that sidesteps the
+            # malformed-oldest glitch the retry guards against. If nothing is
+            # newer than the window start, the empty read was true.
+            if attempt == 0 and self._nothing_after(channel, oldest):
+                return []
             if attempt < tries - 1:
                 self._sleep(self._settings.history_read_pause_sec)
-        # Ask for the newest message without `oldest` -- that sidesteps the
-        # malformed-oldest glitch this retry guards against. If it is older
-        # than the window, the empty read was true.
-        if self._latest_is_before(channel, oldest):
-            return []
         raise HistoryUnavailable(
             f"{channel} 기록이 {empty}번 내리 비어 있다. 없다고 단정하지 않는다."
         )

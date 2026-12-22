@@ -77,6 +77,8 @@ class Turn:
     plan_retried: bool = False
     #: The message only called or greeted the bot: there is no target to look up again.
     short_call: bool = False
+    #: The message only complained or reacted: no check or open item is owed on this turn.
+    feedback: bool = False
 
 
 @dataclass(frozen=True)
@@ -218,7 +220,7 @@ def deferred(turn: Turn, env: Mapping[str, str] | None = None) -> str | None:
     to act.
     """
     answer = turn.answer
-    if not answer:
+    if turn.feedback or not answer:
         return None
     lines = [
         _QUOTED.sub("", line) for line in answer.splitlines() if line.strip() and not _TAG_LINE.match(line)
@@ -548,7 +550,7 @@ def ledger_unworked(turn: Turn) -> str | None:
     """The open items, if the previous answer left work open and this owner
     turn ends without doing any of it (writing a rule or note file is not
     doing the work, so such a call does not count)."""
-    if not turn.is_owner_turn or not turn.pending_ledger or _ledger.has_ask(turn.answer):
+    if turn.feedback or not turn.is_owner_turn or not turn.pending_ledger or _ledger.has_ask(turn.answer):
         return None
     if any(_is_work(call) for call in turn.tool_calls):
         return None

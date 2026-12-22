@@ -83,7 +83,7 @@ from slack_cli_agent.guard.finish_review import (
     turn_from_transcript_rows,
     verify_claim_keys,
 )
-from slack_cli_agent.guard.plan_short import short_call
+from slack_cli_agent.guard.plan_short import feedback_turn, short_call
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
 from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
@@ -531,8 +531,10 @@ def _record_shipped_ledger(
     payload: Mapping[str, Any], turn: Turn, state_dir: Path | None,
     verifier: ModelClaimVerifier | None, verify_model: str,
 ) -> None:
-    """Ledger the shipped owner answer and spawn the left-item judge when the verifier did not settle it."""
-    if not (turn.is_owner_turn and turn.has_transcript and pending_ledger.enabled()):
+    """Ledger the shipped owner answer and spawn the left-item judge when the verifier did not settle it.
+
+    A feedback reply works on nothing, so the earlier open items stay as they are."""
+    if turn.feedback or not (turn.is_owner_turn and turn.has_transcript and pending_ledger.enabled()):
         return
     session_id = payload.get("session_id")
     shipped = payload.get("last_assistant_message") or turn.answer or ""
@@ -614,6 +616,7 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     turn = replace(
         turn,
         short_call=short_call(os.environ),
+        feedback=feedback_turn(os.environ),
         is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
         plan_retried=bool(transcript_path) and plan_gate_injected_path(transcript_path).exists()
         and plan_retried(_read_plan(transcript_path), turn.tool_calls),

@@ -83,11 +83,12 @@ def test_read_history_returns_list_on_success() -> None:
 def test_read_history_returns_none_when_unavailable_not_exception() -> None:
     client = FakeWebClient()
     settings = RuntimeSettings()
-    # Fill tries empty responses; the confirmation read returns an in-range message,
+    # Every window read is empty while the confirm read returns an in-range message,
     # so the real reader raises HistoryUnavailable.
-    for _ in range(settings.history_read_tries):
-        client.queue_history({"ok": True, "messages": []})
+    client.queue_history({"ok": True, "messages": []})
     client.queue_history({"ok": True, "messages": [{"ts": "1700000500.000000"}]})
+    for _ in range(settings.history_read_tries - 1):
+        client.queue_history({"ok": True, "messages": []})
     port = _make_port(client)
 
     result = port.read_history("C123", 1700000000.0, 10)
@@ -99,9 +100,10 @@ def test_read_history_returns_empty_list_for_a_quiet_channel() -> None:
     """A quiet channel yields [], not None: None would put it in endless catch-up retries."""
     client = FakeWebClient()
     settings = RuntimeSettings()
-    for _ in range(settings.history_read_tries):
-        client.queue_history({"ok": True, "messages": []})
+    client.queue_history({"ok": True, "messages": []})
     client.queue_history({"ok": True, "messages": [{"ts": "1600000000.000000"}]})
+    for _ in range(settings.history_read_tries - 1):
+        client.queue_history({"ok": True, "messages": []})
     port = _make_port(client)
 
     assert port.read_history("C123", 1700000000.0, 10) == []

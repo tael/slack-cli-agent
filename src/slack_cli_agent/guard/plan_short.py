@@ -81,6 +81,11 @@ def short_call(env: Mapping[str, str] | None = None) -> bool:
     return (env if env is not None else os.environ).get(SHORT_CALL_ENV) in (CALL, FEEDBACK)
 
 
+def feedback_turn(env: Mapping[str, str] | None = None) -> bool:
+    """A reaction, not a call or greeting: the answer owes no lookup or follow-up work."""
+    return (env if env is not None else os.environ).get(SHORT_CALL_ENV) == FEEDBACK
+
+
 def begin(plan: Path, stale: Iterable[Path], write: Callable[[Path, dict[str, Any]], None]) -> bool:
     """Drop the previous turn's files; on a short call, record the plan and return True."""
     for path in (plan, *stale):
