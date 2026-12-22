@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 from test_worker import FakeHandler, ctx, make_worker
 
-from slack_cli_agent.core.context import RequestContext
+from slack_cli_agent.core.context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from slack_cli_agent.core.ingress import IngressService
 from slack_cli_agent.core.ports import HandleOutcome
 from slack_cli_agent.observability.e2e_timing import INTERVAL_KEYS, e2e_audit, pickup_wait_sec
@@ -103,6 +103,15 @@ class TestPickupWait:
 
     def test_bad_ts_is_none(self) -> None:
         assert pickup_wait_sec(_ctx(ts="x"), 1003.0) is None
+
+    @pytest.mark.parametrize("key", [AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY])
+    def test_continuation_counts_from_enqueue_not_origin_ts(self, key: str) -> None:
+        ctx = replace(_ctx(ts="1000.0", enqueued_at=1200.0), extra={key: {"n": 1}})
+        assert pickup_wait_sec(ctx, 1203.0) == pytest.approx(3.0)
+
+    def test_continuation_without_enqueue_stamp_is_none(self) -> None:
+        ctx = replace(_ctx(ts="1000.0"), extra={AUTO_RESUME_KEY: {"n": 1}})
+        assert pickup_wait_sec(ctx, 1203.0) is None
 
 
 def test_context_json_round_trip_keeps_intake_stamps_and_reads_old_payloads() -> None:

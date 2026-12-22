@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..core.context import RequestContext
+from ..core.context import AUTO_RESUME_KEY, WATCH_FOLLOWUP_KEY, RequestContext
 from .stage_marks import StageMarks
 
 #: The stage the engine call ends on; every stage after it is post-engine work.
@@ -43,11 +43,22 @@ INTERVAL_KEYS = (
 
 
 def pickup_wait_sec(ctx: RequestContext, start: float) -> float | None:
-    """Message posted to handler start. Unlike the top-level
-    queue_wait_sec, which only a requeued request carries, every request
-    has this wait, and leaving it out reads as 0."""
+    """Wait before the handler started: message post to start. Unlike the
+    top-level queue_wait_sec, which only a requeued request carries, every
+    request has this wait, and leaving it out reads as 0.
+
+    A continuation turn's ts is synthetic, anchored on the original message, so
+    counting from it would book the earlier turns' run time as queue wait. It
+    is counted from the job's enqueue time instead, and is None without one.
+    """
+    extra = ctx.extra or {}
+    anchor: str | float | None = ctx.ts
+    if extra.get(AUTO_RESUME_KEY) or extra.get(WATCH_FOLLOWUP_KEY):
+        anchor = ctx.enqueued_at
+    if anchor is None:
+        return None
     try:
-        return max(0.0, start - float(ctx.ts))
+        return max(0.0, start - float(anchor))
     except (TypeError, ValueError):
         return None
 

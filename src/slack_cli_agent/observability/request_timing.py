@@ -79,7 +79,8 @@ class RequestTiming:
       booked once, to the slowest kind open (subagent, then MCP, then tool).
     - hook_sec: hook run time as the engine reported it.
     - finish_review_sec: everything after the finish review's Stop hook sent
-      the model back, i.e. the rewrite rounds.
+      the model back, i.e. the rewrite rounds, less any wait on a subagent
+      call, which goes to subagent_sec.
     - completion_wait_sec / exit_wait_sec / terminate_sec: the interactive
       transport's tail after the last Stop hook, as it measured it: waiting
       out the block grace, waiting for /exit to end the process, and the
@@ -285,7 +286,8 @@ def count_tool_round_trips(window: Sequence[TimingEvent]) -> tuple[int | None, i
 
 def _bucket_for(open_calls: dict[str, str], in_review: bool) -> str:
     if in_review:
-        return "finish_review_sec"
+        # A worker the rewrite waits on is subagent time, not review time.
+        return "subagent_sec" if "subagent_sec" in open_calls.values() else "finish_review_sec"
     if not open_calls:
         return "model_api_sec"
     kinds = set(open_calls.values())

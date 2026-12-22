@@ -70,6 +70,25 @@ class Test_TimeSplitting:
             _ev(281, "assistant"),
         ]
 
+    def test_subagent_wait_after_a_rewrite_is_subagent_time(self) -> None:
+        events = [
+            _ev(10, "api_request"),
+            _ev(20, "assistant"),
+            _ev(21, "stop_block"),
+            _ev(21, "api_request"),
+            _ev(25, "tool_use", tool_uses=(("w", "Agent"),)),
+            _ev(85, "tool_result", tool_results=("w",)),
+            _ev(85, "api_request"),
+            _ev(95, "tool_use", tool_uses=(("t", "Bash"),)),
+            _ev(100, "tool_result", tool_results=("t",)),
+            _ev(110, "assistant"),
+        ]
+        timing = attribute(events, start=0, engine_start=0, engine_end=110)
+        assert timing.subagent_sec == pytest.approx(60)
+        # The model turns and the plain tool call around the worker stay review time.
+        assert timing.finish_review_sec == pytest.approx(4 + 10 + 5 + 10)
+        assert timing.parts_sum == pytest.approx(110)
+
     def test_item_sum_equals_elapsed(self) -> None:
         timing = attribute(
             self._full_request(), start=100, engine_start=110, engine_end=290, end=292,
