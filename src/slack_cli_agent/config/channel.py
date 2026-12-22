@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 #: from_dict() both need them.
 DEFAULT_RICH = True
 DEFAULT_PROGRESS = True
+DEFAULT_PROGRESS_CARD = False
 
 DM_SLUG = "dm"
 
@@ -61,7 +62,8 @@ KNOWN_KEYS = frozenset(
         "session_scope",
         "disclose_mechanism", "full_authority", "operator_full", "skills",
         "light_context", "rich", "chat",
-        "progress", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer", "intake_ack",
+        "progress", "progress_card", "bot_mentions", "code_first", "peer_turn_limit", "stats_footer", "model_footer",
+        "intake_ack",
         "user_tools", "tool_enforcement",
         "operators", "operator_bots", "airflow_admins", "extra_tools",
         "observe_only", "allowed_senders", "event_log", "trusted_delegate_bots", "mid_turn_steering",
@@ -186,6 +188,10 @@ class ChannelConfig:
     progress: bool = DEFAULT_PROGRESS
     """Whether to show progress for long-running work. A channel that wants a
     quiet thread turns it off."""
+    progress_card: bool = DEFAULT_PROGRESS_CARD
+    """Whether progress also posts the step card next to the agent status. Off
+    by default and independent of `progress`: the status line and the log hook
+    stay on, only the card message is skipped."""
     bot_mentions: bool = False
     """Whether this bot may call another bot by mention. Off by default: a
     mention another bot posts wakes this one, so two bots naming each other
@@ -270,6 +276,7 @@ class ChannelConfig:
             chat=str(data.get("chat") or CHAT_DEFAULT),
             tool_enforcement=enforcement,
             progress=bool(data.get("progress", DEFAULT_PROGRESS)),
+            progress_card=bool(data.get("progress_card", DEFAULT_PROGRESS_CARD)),
             bot_mentions=bool(data.get("bot_mentions", False)),
             code_first=bool(data.get("code_first", False)),
             observe_only=bool(data.get("observe_only", False)),

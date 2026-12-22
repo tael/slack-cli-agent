@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -10,7 +11,7 @@ from ...engine.claude_interactive.exit_handoff import COST_BACKFILL
 from ...jobs.queue import SqliteJobQueue
 from ...observability.audit import COST_BACKFILL_KIND, AuditLog
 from ...observability.eta import EtaHistory
-from ...observability.progress import ProgressCoordinator
+from ...observability.progress import ProgressCoordinator, ProgressSink, channel_progress_card_enabled
 from ...prompt.linked_threads import LinkedThreadNote
 from ...render.blocks import BlockBuilder
 from ...render.markdown import MarkdownConverter
@@ -110,33 +111,31 @@ class SlackPortsWiring:
         """Progress display, built for every bot. Which channels actually get
         one is the `progress` flag in channels.json, read per request.
 
-        The agent status and the task card show together; the rewrite sink
-        replaces the card, so a workspace that rejects task_card still gets
-        the plain step lines."""
+        The agent status shows whenever progress is on. The task card is a
+        separate `progress_card` channel setting, off by default; when on, the
+        rewrite sink replaces the card, so a workspace that rejects task_card
+        still gets the plain step lines."""
         app = self._app
+
+        def card_factory(channel: str, thread_ts: str) -> Callable[[], ProgressSink]:
+            # The finished card stays with its steps expanded; its title names
+            # it the step record, not a second answer.
+            return lambda: FallbackProgressSink(
+                lambda: SlackTaskCardProgressSink(app._client, channel, thread_ts, app._profile.display_name),
+                lambda: SlackProgressSink(app._client, channel, thread_ts, app._profile.display_name),
+            )
+
+        def sink_factory(channel: str, thread_ts: str, _user: str) -> ProgressSink:
+            with_card = channel_progress_card_enabled(app._channels.get(channel))
+            return StatusWithCardProgressSink(
+                lambda: SlackAgentStatusProgressSink(app._client, channel, thread_ts),
+                card_factory(channel, thread_ts) if with_card else None,
+            )
 
         def build() -> ProgressCoordinator:
             return ProgressCoordinator(
                 settings=app._settings,
-                sink_factory=lambda channel, thread_ts, _user: StatusWithCardProgressSink(
-                    lambda: SlackAgentStatusProgressSink(app._client, channel, thread_ts),
-                    lambda: FallbackProgressSink(
-                        # The finished card stays with its steps expanded; its
-                        # title names it the step record, not a second answer.
-                        lambda: SlackTaskCardProgressSink(
-                            app._client,
-                            channel,
-                            thread_ts,
-                            app._profile.display_name,
-                        ),
-                        lambda: SlackProgressSink(
-                            app._client,
-                            channel,
-                            thread_ts,
-                            app._profile.display_name,
-                        ),
-                    ),
-                ),
+                sink_factory=sink_factory,
                 log_dir=app._profile.paths.progress,
                 audit=app.audit().record,
             ).with_eta_history(EtaHistory(app._profile.paths.audit_log))

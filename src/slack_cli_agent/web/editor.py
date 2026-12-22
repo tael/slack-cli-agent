@@ -85,6 +85,7 @@ class ChannelEditor:
             "rich": config.rich,
             "chat": config.chat,
             "progress": config.progress,
+            "progress_card": config.progress_card,
         }
         entry.update(config.extra)
         return entry

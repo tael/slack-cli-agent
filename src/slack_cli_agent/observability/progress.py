@@ -300,6 +300,14 @@ def channel_progress_enabled(config: ChannelConfig | None) -> bool:
     return bool(config.progress)
 
 
+def channel_progress_card_enabled(config: ChannelConfig | None) -> bool:
+    """Whether the step card is posted. Read from its own key, so a channel
+    that sets progress=true still gets no card unless it asks for one."""
+    if config is None:
+        return ChannelConfig(channel_id="").progress_card
+    return bool(config.progress_card)
+
+
 class AuditPort(Protocol):
     """AuditLog.record's shape. Optional -- progress runs without one."""
 

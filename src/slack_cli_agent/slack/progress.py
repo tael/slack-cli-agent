@@ -463,7 +463,8 @@ class StatusWithCardProgressSink:
     """Agent status and the step card shown together.
 
     The status line says the bot is working; the card, built by card_factory,
-    carries the step lines. A status that cannot be set is dropped for the
+    carries the step lines. A None card_factory means no card: the status
+    alone shows the request is running. A status that cannot be set is dropped for the
     rest of the request and the card carries on alone, so losing the agent
     feature costs the status line and nothing else. card_factory's own
     fallback (card to plain lines) is left to the sink it returns.
@@ -472,7 +473,7 @@ class StatusWithCardProgressSink:
     def __init__(
         self,
         status_factory: Callable[[], ProgressSink],
-        card_factory: Callable[[], ProgressSink],
+        card_factory: Callable[[], ProgressSink] | None,
     ) -> None:
         self._status: ProgressSink | None
         try:
@@ -480,7 +481,7 @@ class StatusWithCardProgressSink:
         except _SINK_ERRORS as exc:  # see ProgressSink
             log.debug("에이전트 상태를 쓸 수 없다, 카드만 연다 : %s", exc)
             self._status = None
-        self._card = card_factory()
+        self._card: ProgressSink | None = card_factory() if card_factory is not None else None
 
     def open(self, text: str) -> None:
         if self._status is not None:
@@ -489,16 +490,20 @@ class StatusWithCardProgressSink:
             except _SINK_ERRORS as exc:
                 log.info("에이전트 상태 실패, 카드만 쓴다 : %s", exc)
                 self._status = None
-        self._card.open(text)
+        if self._card is not None:
+            self._card.open(text)
 
     def append(self, lines: Sequence[str]) -> None:
-        self._card.append(lines)
+        if self._card is not None:
+            self._card.append(lines)
 
     def fail(self) -> None:
-        fail_sink(self._card)
+        if self._card is not None:
+            fail_sink(self._card)
 
     def set_eta(self, text: str, *, final: bool = False) -> None:
-        set_sink_eta(self._card, text, final=final)
+        if self._card is not None:
+            set_sink_eta(self._card, text, final=final)
 
     def close(self) -> None:
         # Both are closed even if the first raises: a status left on or a card
@@ -507,4 +512,5 @@ class StatusWithCardProgressSink:
             if self._status is not None:
                 self._status.close()
         finally:
-            self._card.close()
+            if self._card is not None:
+                self._card.close()
