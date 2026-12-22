@@ -118,8 +118,8 @@ class WarmStageMixin:
         from ..session.manager import SYSTEM_PROMPT_RESET_REASON, THRESHOLD_RESET_REASON
 
         ctx, decision = turn.ctx, turn.decision
-        meta_turn = meta_turn_for(ctx, decision)
-        if not meta_turn:
+        meta_mode = meta_turn_for(ctx, decision)
+        if meta_mode != "block":
             turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts_for(
                 ctx, turn.principal, turn.tier, turn.key, decision, turn.channel_mode, turn.channel_slug, turn.rich,
                 turn.chat_level, turn.delegation,
@@ -133,7 +133,7 @@ class WarmStageMixin:
             prompt = f"{THRESHOLD_RESET_NOTE}\n\n{prompt}"
         elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
             prompt = f"{SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
-        if meta_turn:
+        if meta_mode in ("warn", "block"):
             prompt = f"{META_TURN_NOTE}\n\n{prompt}"
         turn.request = self._compose_request(turn, prompt)
         turn.stages.mark("compose")

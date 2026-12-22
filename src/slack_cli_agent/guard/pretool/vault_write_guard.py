@@ -4,9 +4,11 @@ A concept question is answered from lookups. Writing a knowledge note in the
 same turn adds worker calls to the critical path of the reply, so the note
 waits for an explicit save request in the current utterance.
 
-Denied: an Agent call whose subagent_type is `vault` while the current request
+Judged: an Agent call whose subagent_type is `vault` while the current request
 holds no save wording. Everything else passes, and so does a call whose
-request cannot be read from the transcript.
+request cannot be read from the transcript. The verdict follows
+SCA_VAULT_WRITE_GUARD_MODE: shadow (default) only logs, warn adds context,
+block denies.
 
 Never fails the tool call -- every path ends in exit 0.
 """
@@ -15,6 +17,8 @@ from __future__ import annotations
 
 import re
 import sys
+import time
+from collections.abc import Mapping
 from pathlib import Path
 
 try:
@@ -45,6 +49,40 @@ REASON = (
 )
 
 
+MODE_ENV = "SCA_VAULT_WRITE_GUARD_MODE"
+MODES = ("shadow", "warn", "block")
+DEFAULT_MODE = "shadow"
+LOG_UTTERANCE_CHARS = 80
+LOG_PATTERN_CHARS = 80
+
+WARN_CONTEXT = (
+    MARKER + " 이번 요청에 노트로 저장하라는 말이 없는데 vault 작업자를 불렀다. 개념 질문은 조회 결과로 "
+    "바로 답하고, 저장 요청이 오면 그때 vault 에 맡긴다."
+)
+
+
+def guard_mode(env: Mapping[str, str]) -> str:
+    """Unset or unknown values fall back to the default, never to block."""
+    value = (env.get(MODE_ENV) or "").strip().lower()
+    return value if value in MODES else DEFAULT_MODE
+
+
+def _log_verdict(call: hookkit.Call, mode: str, matched: bool, request: str) -> None:
+    hookkit.append_jsonl(
+        hookkit.guard_log_path(call.env),
+        {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "session": call.data.get("session_id"),
+            "guard": NAME,
+            "tool": call.tool_name,
+            "decision": mode,
+            "matched": matched,
+            "pattern": _SAVE.pattern[:LOG_PATTERN_CHARS],
+            "utterance": hookkit.mask_secrets(request)[:LOG_UTTERANCE_CHARS],
+        },
+    )
+
+
 def wants_save(request: str) -> bool:
     return bool(_SAVE.search(request))
 
@@ -66,7 +104,13 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     request = current_request(call)
     if request is None or wants_save(request):
         return None
-    return hookkit.GuardResult(deny=REASON, rule_id="no_save_request", match=call.tool_name)
+    mode = guard_mode(call.env)
+    if mode == "block":
+        return hookkit.GuardResult(deny=REASON, rule_id="no_save_request", match=call.tool_name)
+    _log_verdict(call, mode, True, request)
+    if mode == "warn":
+        return hookkit.GuardResult(context=WARN_CONTEXT, rule_id="no_save_request", match=call.tool_name)
+    return None
 
 
 def main(argv: list[str]) -> int:

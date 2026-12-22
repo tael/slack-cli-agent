@@ -468,8 +468,8 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
         engine_name = self._engine.serving_name()
         decision = self._sessions.resolve(key, engine_name, tier, fingerprint, legacy_session_names(self._engine))
         stages.mark("session_resolve")
-        meta_turn = meta_turn_for(ctx, decision)  # after the fingerprint: tools are not part of it
-        tools = ToolSelection.forbid_all() if meta_turn else tools
+        meta_mode = meta_turn_for(ctx, decision, log=True)  # after the fingerprint: tools are not part of it
+        tools = ToolSelection.forbid_all() if meta_mode == "block" else tools
         # Minted before the turn so the prompt can name the exact result file.
         # Leaving the name to the engine lets two watches share one file, and
         # then the check turn has no file to look at.

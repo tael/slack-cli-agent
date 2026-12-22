@@ -2,13 +2,20 @@
 
 Such a turn (a reproach or feedback on how the last answer was reached) needs
 no lookup: the earlier turn in the thread already holds everything the answer
-can say. The pipeline runs it with no tools, in one engine call.
+can say. SCA_META_TURN_MODE picks what a match does: shadow (default) only
+logs, warn adds the note and keeps the tools, block runs it with no tools in
+one engine call.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import time
+from collections.abc import Mapping
 from typing import Any
+
+from ..guard import hookkit
 
 #: Longer text carries a task of its own, so it never counts as a comment.
 META_TURN_MAX_CHARS = 40
@@ -37,13 +44,54 @@ META_TURN_NOTE = (
 )
 
 
-def is_meta_turn(text: str) -> bool:
+MODE_ENV = "SCA_META_TURN_MODE"
+MODES = ("shadow", "warn", "block")
+DEFAULT_MODE = "shadow"
+LOG_UTTERANCE_CHARS = 80
+
+
+def meta_turn_mode(env: Mapping[str, str] | None = None) -> str:
+    """Unset or unknown values fall back to the default, never to block."""
+    value = ((os.environ if env is None else env).get(MODE_ENV) or "").strip().lower()
+    return value if value in MODES else DEFAULT_MODE
+
+
+def matched_pattern(text: str) -> str | None:
     body = _MENTION_RE.sub("", text).strip()
     if not body or len(body) > META_TURN_MAX_CHARS or _NON_COMMENT_RE.search(body):
-        return False
-    return any(pattern.search(body) for pattern in _COMMENT_RES)
+        return None
+    return next((pattern.pattern for pattern in _COMMENT_RES if pattern.search(body)), None)
 
 
-def meta_turn_for(ctx: Any, decision: Any) -> bool:
-    """A human comment inside an ongoing thread; the first message of a thread never counts."""
-    return not ctx.from_bot and (decision.resume or ctx.thread_ts != ctx.ts) and is_meta_turn(ctx.text)
+def is_meta_turn(text: str) -> bool:
+    return matched_pattern(text) is not None
+
+
+def meta_turn_for(ctx: Any, decision: Any, *, log: bool = False) -> str | None:
+    """The mode when a human comment inside an ongoing thread matches, else None.
+
+    The first message of a thread never counts. With log=True a match is also
+    appended to the guard log.
+    """
+    if ctx.from_bot or not (decision.resume or ctx.thread_ts != ctx.ts) or not is_meta_turn(ctx.text):
+        return None
+    mode = meta_turn_mode()
+    if log:
+        log_meta_turn(ctx, mode)
+    return mode
+
+
+def log_meta_turn(ctx: Any, mode: str, env: Mapping[str, str] | None = None) -> None:
+    """Append the verdict to the guard log; a write error is ignored."""
+    env = os.environ if env is None else env
+    hookkit.append_jsonl(
+        hookkit.guard_log_path(env),
+        {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "guard": "meta_turn",
+            "decision": mode,
+            "matched": True,
+            "pattern": matched_pattern(ctx.text),
+            "utterance": hookkit.mask_secrets(ctx.text)[:LOG_UTTERANCE_CHARS],
+        },
+    )
