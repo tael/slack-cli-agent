@@ -165,3 +165,51 @@ def test_filled_template_also_passes_brief_guard() -> None:
 
     prompt = "범위 : src/a.py:10-40\n반환 형식 : 결론 한 줄\n종료 기한 : 찾으면 멈춘다. 조회 5회 이내"
     assert brief_guard.missing_parts(prompt) == []
+
+
+ANALYST_PAREN_LABEL = """범위 : 원문 docs/prompting.txt 와 docs/blog.txt, 설정 config/channels.json.
+목표 : 공식 권장과 이 봇의 현재 설정이 어디서 맞고 어긋나는지 찾는다.
+금지 : 파일 수정, 비밀값 출력.
+종료 조건 : 원문 두 개를 끝까지 읽고 설정 파일을 대조하면 멈춘다. 도구 15회, 8분 이내.
+반환 형식 (항목당 한 줄, 영향 큰 순 6개 이내) : 권장 원문 | 현재 설정 값과 파일:줄 | 맞음·어긋남.
+"""
+PROBE_BARE_RETURN = """범위: 세션 기록 jsonl 과 state 디렉터리의 로그. 기간은 지난 7일. 홈 전체는 훑지 않는다.
+목표: 최근 작업에서 외부 모델을 실제로 호출했는지 판정한다.
+금지: 쓰기, 재기동, 외부 발송 금지.
+반환(항목당 한 줄): 일자별 호출 건수와 성공·실패 / 호출마다 시각과 용도 / 집계 정의 / 실패한 조회.
+종료 조건: 위 항목이 채워지면 멈춘다. 조회 15회 이내, 5분 이내.
+"""
+ANALYST_SCOPE_RETURN = """범위: skills/gemini/SKILL.md, config/profile.json. 검색어: gemini, agy.
+목표: 규칙이 어디에 어떤 조건으로 적혀 있는지 확인한다.
+반환(항목당 한 줄): 규칙이 적힌 파일:줄과 원문 / 설치 여부와 버전 / 실패한 조회.
+종료 조건: 위 항목이 채워지면 멈춘다. 조회 10회 이내.
+"""
+VAULT_BRIEF = "담을 것: 결론 한 줄. 출처: 대화 기록. 저장 위치는 Topics 아래."
+
+
+@pytest.mark.parametrize(
+    ("worker", "brief"),
+    [("analyst", ANALYST_PAREN_LABEL), ("probe", PROBE_BARE_RETURN), ("analyst", ANALYST_SCOPE_RETURN)],
+)
+def test_observed_briefs_with_return_label_variants_pass(worker: str, brief: str) -> None:
+    assert agent_schema_guard.missing_fields({"subagent_type": worker, "prompt": brief}) == []
+    assert _check(worker, {"prompt": brief}) is None
+
+
+@pytest.mark.parametrize(
+    ("worker", "brief"),
+    [("analyst", ANALYST_PAREN_LABEL), ("probe", PROBE_BARE_RETURN), ("analyst", ANALYST_SCOPE_RETURN)],
+)
+def test_observed_briefs_without_the_return_line_are_still_denied(worker: str, brief: str) -> None:
+    kept = [line for line in brief.splitlines() if not line.startswith("반환")]
+    result = _check(worker, {"prompt": "\n".join(kept)})
+    assert result is not None and result.match == "output_format"
+
+
+def test_vault_worker_is_outside_the_guard() -> None:
+    assert _check("vault", {"prompt": VAULT_BRIEF}) is None
+
+
+def test_paren_note_must_still_be_followed_by_a_value() -> None:
+    brief = ANALYST_PAREN_LABEL.replace("맞음·어긋남.", "").replace(" 권장 원문 | 현재 설정 값과 파일:줄 | ", "")
+    assert agent_schema_guard.missing_fields({"subagent_type": "analyst", "prompt": brief}) == ["output_format"]

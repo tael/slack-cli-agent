@@ -54,8 +54,8 @@ STOP_PATTERN = re.compile(
 )
 
 
-#: Optional word between a label and its colon.
-_LABEL_SUFFIX = r"(?:\s*(?:형식|조건|기한))?"
+#: Optional word and optional parenthetical note between a label and its colon.
+_LABEL_SUFFIX = r"(?:\s*(?:형식|조건|기한))?(?:\s*[(（][^)）\n]*[)）])?"
 
 
 def _label_line(prompt: str, label: str) -> bool:
