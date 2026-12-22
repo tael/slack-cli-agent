@@ -45,7 +45,7 @@ class VerifyingWebClient(WebClient):
             if found is not None:
                 log.warning("연결 오류 뒤 이미 올라간 글을 확인해 다시 보내지 않는다 : ts=%s", found["ts"])
                 return {"ok": True, "channel": payload.get("channel"), "ts": found["ts"], "message": found}
-            log.warning("연결 오류 뒤 글이 올라가지 않아 한 번 다시 보낸다 : channel=%s", payload.get("channel"))
+            log.warning("연결 오류 뒤 올라간 글을 찾지 못해 한 번 다시 보낸다 : channel=%s", payload.get("channel"))
             return super().api_call(api_method, **kwargs)
 
     def _find_own_post(self, payload: dict[str, Any], started: float) -> dict[str, Any] | None:

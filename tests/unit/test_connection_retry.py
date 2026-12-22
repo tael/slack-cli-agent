@@ -1,4 +1,4 @@
-"""Connection resets are resent a bounded number of times, writes only when unsent."""
+"""Connection resets are resent a bounded number of times; a reset post is checked first."""
 
 from __future__ import annotations
 
@@ -104,6 +104,7 @@ def test_reset_thread_post_is_looked_up_in_the_thread(monkeypatch: pytest.Monkey
 
     assert reply["ts"] == "5.5"
     assert transport.sends("conversations.replies") == 1
+    assert transport.sends("conversations.history") == 0
     assert transport.sends("chat.postMessage") == 1
 
 
@@ -118,6 +119,7 @@ def test_reset_post_not_found_is_resent_once(monkeypatch: pytest.MonkeyPatch, ca
         reply = client.chat_postMessage(channel="C1", text="hi")
 
     assert reply["ts"] == "9.9"
+    assert transport.sends("conversations.history") == 1
     assert transport.sends("chat.postMessage") == 2
 
 
