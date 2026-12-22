@@ -156,9 +156,7 @@ class TestGate:
         assert ps.prompt_path(transcript).exists() and ps.context_path(transcript).exists()
 
     def test_the_three_planner_call_strings_carry_a_description(self) -> None:
-        from slack_cli_agent.guard import plan_prestart as pp
-
-        for text in (pa.PLANNER_FIRST_LINE, pp.PRESTART_FIRST_LINE, gate.PLANNER_CALL):
+        for text in (pa.PLANNER_FIRST_LINE, gate.PLANNER_CALL):
             assert f'description="{pa.PLANNER_CALL_DESCRIPTION}"' in text
         assert pa.PLANNER_CALL_DESCRIPTION == "계획"
 

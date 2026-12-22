@@ -8,7 +8,9 @@ the plan to the main session once:
 - at the first planner or worker call, when it is not: the call waits for the
   file, settles the plan and lets the call through with the plan as context.
 
-A failed, late or missing result leaves today's serial planner call in place.
+A failed or missing result leaves today's serial planner call in place. A plan
+still running LATE_SEC after the planner started is dropped: the main goes on
+without a plan and no planner call is run in its place.
 Standard library only (plus the sibling hook modules).
 """
 
@@ -40,12 +42,16 @@ RUNNING = "running"
 SOURCE = "prestart"
 DELIVERY_PROMPT = "prompt"
 DELIVERY_GATE = "gate"
+DELIVERY_LATE = "late"
+LATE_STATUS = "late"
 #: Start of the context that carries the plan; the escape cap counts only plan_agent_gate.MARKER.
 DELIVERED_MARKER = "[계획 도착]"
 RULE_ID = "plan_delivered"
 CLAIM_SUFFIX = ".claimed"
-#: Longest a gate call waits for a running result, past the bot's own limit.
-WAIT_GRACE_SEC = 2.0
+#: A plan still running this long after the planner started is dropped and the main goes on without it.
+#: Chosen from the planner durations of the turns after the bot limit became 40s: about three in four
+#: finish within it, and a wait beyond it costs more than the plan saves.
+LATE_SEC = 25.0
 MAX_WAIT_SEC = 45.0
 #: Longest the prompt-submit hook waits for a running result; under that hook's own timeout.
 PROMPT_MAX_WAIT_SEC = 38.0
@@ -53,13 +59,6 @@ POLL_SEC = 0.2
 #: How long a call that lost the claim waits for the winner to finish writing.
 LOSER_WAIT_SEC = 2.0
 
-PRESTART_FIRST_LINE = (
-    f'- 유형이 short 가 아닌 요청이면 첫 도구로 Agent(subagent_type="{plan_agent.PLANNER_NAME}", '
-    f'description="{plan_agent.PLANNER_CALL_DESCRIPTION}", '
-    f'prompt="{plan_agent.PLACEHOLDER_PROMPT}") 를 한 번 부르고 돌아온 작업 순서대로 진행한다. '
-    f'prompt 에는 "{plan_agent.PLACEHOLDER_PROMPT}" 한 단어만 넣는다. 요청은 이미 전달돼 있어 다시 쓰지 않는다. '
-    "short 요청은 planner 와 작업자 없이 바로 답한다"
-)
 DELIVERED_REASON = (
     DELIVERED_MARKER + " 이 요청의 계획은 이미 만들어져 있다. "
     "아래 계획대로 진행한다. planner 를 다시 부르지 않는다.\n\n"
@@ -74,6 +73,10 @@ DELIVERED_SHORT_REASON = (
 )
 DELIVERED_ELSEWHERE_REASON = (
     DELIVERED_MARKER + " 이 요청의 계획은 같은 응답의 다른 호출로 전달됐다. 그 계획대로 진행한다."
+)
+NO_PLAN_LINE = (
+    DELIVERED_MARKER + " 이 요청의 계획이 늦어 계획 없이 진행한다. "
+    "planner 를 부르지 않고 요청을 바로 처리한다. 작업자는 필요하면 바로 부를 수 있다."
 )
 #: Replaces a planner call's prompt once the plan is delivered, so the planner does no second run.
 PLANNER_NOOP_PROMPT = "이 요청의 계획은 이미 전달됐다. 도구를 쓰지 말고 '계획 전달됨' 한 줄만 답한다."
@@ -189,7 +192,7 @@ def prompt_context(data: Mapping[str, Any], env: Mapping[str, str] | None = None
     if result.get("status") == RUNNING:
         finished, waited = wait_running(source, result, PROMPT_MAX_WAIT_SEC)
         if finished is None:
-            return PRESTART_FIRST_LINE
+            return _drop_late(source, transcript)
         result = finished
     if result.get("status") != "ok" or not isinstance(result.get("plan"), dict) or not claim(source, DELIVERY_PROMPT):
         with contextlib.suppress(Exception):
@@ -201,6 +204,18 @@ def prompt_context(data: Mapping[str, Any], env: Mapping[str, str] | None = None
         return serial
 
 
+def _drop_late(env: Mapping[str, str], transcript: str) -> str:
+    """Give up on the running plan: settle the request as skipped and tell the main to go on without it."""
+    if not claim(env, DELIVERY_LATE) and claimed_by(env) not in ("", DELIVERY_LATE):
+        return plan_agent.PLANNER_FIRST_LINE.strip()
+    with contextlib.suppress(Exception):
+        _note(transcript, {"status": LATE_STATUS, "elapsed_sec": None})
+        ps = plan_agent._plan_start()
+        pending = plan_gate._read_plan(ps.plan_path(transcript), time.time()) or {}
+        ps._write_json(ps.plan_path(transcript), {**pending, "status": "skipped", "finished_at": time.time()})
+    return NO_PLAN_LINE
+
+
 def wait_running(
     env: Mapping[str, str], result: dict[str, Any], max_wait_sec: float = MAX_WAIT_SEC, on_wait: Any = None,
 ) -> tuple[dict[str, Any] | None, float]:
@@ -208,8 +223,7 @@ def wait_running(
     started = time.time()
     if result.get("status") != RUNNING:
         return result, 0.0
-    limit = float(result.get("started_at") or started) + float(result.get("timeout_sec") or 0) + WAIT_GRACE_SEC
-    deadline = min(limit, started + max_wait_sec)
+    deadline = min(float(result.get("started_at") or started) + LATE_SEC, started + max_wait_sec)
     if on_wait is not None:
         on_wait()
     while time.time() < deadline:
@@ -236,6 +250,14 @@ def delivered_result(call: hookkit.Call, context: str) -> hookkit.GuardResult:
     return hookkit.GuardResult(context=context, updated_input=updated, rule_id=RULE_ID, match=f"tool={call.tool_name}")
 
 
+def _no_plan_result(call: hookkit.Call) -> hookkit.GuardResult:
+    """Pass the call without a plan; a planner call is made a no-op so no serial planner runs."""
+    result = delivered_result(call, NO_PLAN_LINE)
+    return hookkit.GuardResult(
+        context=result.context, updated_input=result.updated_input, rule_id="plan_dropped_late", match=result.match,
+    )
+
+
 def _delivered_elsewhere(call: hookkit.Call, transcript: str) -> hookkit.GuardResult | None:
     """A call that lost the claim to a parallel call of the same response: it waits for the plan file to settle."""
     deadline = time.time() + LOSER_WAIT_SEC
@@ -255,12 +277,15 @@ def deliver_at_gate(call: hookkit.Call, transcript: str) -> hookkit.GuardResult 
     result = read(env)
     if result is None:
         return None
-    if claimed_by(env) == DELIVERY_GATE:
+    kind = claimed_by(env)
+    if kind == DELIVERY_GATE:
         return _delivered_elsewhere(call, transcript)
+    if kind == DELIVERY_LATE:
+        return _no_plan_result(call)
     finished, waited = _wait_for_result(call, result)
     if finished is None:
-        _note(transcript, {"status": "timeout", "elapsed_sec": None})
-        return None
+        _drop_late(env, transcript)
+        return _no_plan_result(call)
     if finished.get("status") != "ok" or not isinstance(finished.get("plan"), dict):
         _note(transcript, finished)
         return None

@@ -48,7 +48,7 @@ MAX_SESSIONS_KEPT = 1000
 MAX_DAYS_KEPT = 14
 NOTIFY_DECISIONS = frozenset({"deny", "error"})
 #: A deny that only carries a plan to the main session; not a refusal anyone should read.
-SILENT_RULE_IDS = frozenset({"plan_delivered"})
+SILENT_RULE_IDS = frozenset({"plan_delivered", "plan_dropped_late"})
 #: Marks a line the cap cut, so a sentence that stops mid-thought is not read
 #: as the whole reason.
 CUT_MARK = " …(생략)"

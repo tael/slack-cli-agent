@@ -129,16 +129,18 @@ class TestPromptSubmit:
         assert record["prestart_elapsed_sec"] == 9.9 and record["finished_at"] > 0
         assert not ps.prompt_path(transcript).exists()
 
-    def test_a_running_plan_that_outlasts_the_prompt_wait_gets_the_placeholder_line(
+    def test_a_running_plan_that_outlasts_the_late_limit_goes_on_without_a_plan_at_prompt_submit(
         self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         clock = _VirtualClock()
         monkeypatch.setattr(pp, "time", clock)
         _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
         out = _submit(transcript, capsys, monkeypatch)
-        assert pp.PRESTART_FIRST_LINE in out and 'prompt="plan"' in out
-        assert pp.PROMPT_MAX_WAIT_SEC <= clock.offset < pp.PROMPT_MAX_WAIT_SEC + 1
-        assert _record(transcript)["status"] == "pending"
+        assert out == pp.NO_PLAN_LINE
+        assert pp.LATE_SEC - 0.01 <= clock.offset < pp.LATE_SEC + 1
+        record = _record(transcript)
+        assert record["status"] == "skipped" and record["prestart_status"] == pp.LATE_STATUS
+        assert pp.claimed_by({pa.PRESTART_ENV: str(result_path)}) == pp.DELIVERY_LATE
 
     def test_a_running_plan_that_finishes_during_the_wait_is_delivered_without_a_planner_call(
         self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
@@ -155,7 +157,7 @@ class TestPromptSubmit:
         _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
         out = _submit(transcript, capsys, monkeypatch)
         assert out.startswith(pg.INJECT_HEAD)
-        assert pp.PRESTART_FIRST_LINE not in out and pa.PLANNER_FIRST_LINE.strip() not in out
+        assert pp.NO_PLAN_LINE not in out and pa.PLANNER_FIRST_LINE.strip() not in out
         record = _record(transcript)
         assert record["status"] == "ok" and record["delivery"] == "prompt"
         assert finish_after <= record["wait_sec"] < finish_after + 1
@@ -306,12 +308,12 @@ class TestGate:
         _result(result_path, pp.RUNNING, timeout_sec=20.0, started_at=1000.0)
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and not result.deny
-        assert _record(transcript)["prestart_status"] == "timeout"
+        assert _record(transcript)["prestart_status"] == pp.LATE_STATUS
 
     def test_a_plan_finishing_past_the_old_limit_is_delivered_to_the_gate(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        finish_after = 25.0
+        finish_after = 22.0
         assert finish_after > OLD_PRESTART_LIMIT_SEC
 
         class SlowPlanClock(_VirtualClock):
@@ -330,7 +332,7 @@ class TestGate:
         assert record["status"] == "ok" and record["delivery"] == "gate"
         assert finish_after <= record["wait_sec"] < finish_after + 1
 
-    def test_a_plan_that_outlasts_the_new_limit_still_falls_back_to_the_serial_planner(
+    def test_a_plan_later_than_the_limit_lets_the_planner_call_through_as_a_no_op(
         self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         clock = _VirtualClock()
@@ -339,12 +341,46 @@ class TestGate:
         _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
         result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
         assert result is not None and not result.deny and result.updated_input is not None
-        assert result.updated_input["prompt"] == REQUEST
-        assert TIMEOUT_SEC <= clock.offset <= pp.MAX_WAIT_SEC
-        assert _record(transcript)["prestart_status"] == "timeout"
+        assert result.updated_input["prompt"] == pp.PLANNER_NOOP_PROMPT
+        assert result.context == pp.NO_PLAN_LINE and result.rule_id == "plan_dropped_late"
+        assert pp.LATE_SEC - 0.01 <= clock.offset < pp.LATE_SEC + 1
+        assert _record(transcript)["prestart_status"] == pp.LATE_STATUS
 
-    def test_the_gate_waits_longer_than_the_bot_runs_and_less_than_the_hook_allows(self) -> None:
-        assert TIMEOUT_SEC + pp.WAIT_GRACE_SEC <= pp.MAX_WAIT_SEC < GUARD_DISPATCH_TIMEOUT_SEC
+    def test_a_worker_call_after_the_plan_was_dropped_passes_without_waiting(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        clock = _VirtualClock()
+        monkeypatch.setattr(pp, "time", clock)
+        _pending(transcript)
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
+        assert gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT))) is not None
+        waited = clock.offset
+        worker = gate.check(_call(transcript, "Agent", {"subagent_type": "worker", "prompt": REQUEST}))
+        assert worker is not None and not worker.deny and worker.updated_input is None
+        assert worker.context == pp.NO_PLAN_LINE and clock.offset == waited
+
+    def test_a_plan_that_finishes_just_inside_the_limit_is_still_delivered(
+        self, transcript: str, result_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        finish_after = pp.LATE_SEC - 1
+
+        class EdgeClock(_VirtualClock):
+            def sleep(self, seconds: float) -> None:
+                super().sleep(seconds)
+                if self.offset >= finish_after:
+                    _result(result_path, elapsed_sec=finish_after, timeout_sec=TIMEOUT_SEC)
+
+        monkeypatch.setattr(pp, "time", EdgeClock())
+        _pending(transcript)
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
+        result = gate.check(_call(transcript, "Agent", dict(PLANNER_INPUT)))
+        assert result is not None and result.context != pp.NO_PLAN_LINE
+        assert _record(transcript)["delivery"] == "gate"
+
+    def test_the_late_limit_fits_the_bot_limit_and_both_hook_waits(self) -> None:
+        assert pp.LATE_SEC <= TIMEOUT_SEC
+        assert pp.LATE_SEC <= pp.PROMPT_MAX_WAIT_SEC < GUARD_DISPATCH_TIMEOUT_SEC
+        assert pp.LATE_SEC <= pp.MAX_WAIT_SEC < GUARD_DISPATCH_TIMEOUT_SEC
 
     def test_another_turns_result_is_ignored(self, transcript: str, result_path: Path) -> None:
         _pending(transcript)
