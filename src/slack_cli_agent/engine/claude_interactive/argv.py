@@ -116,12 +116,13 @@ TEAM_HINT = (
     "(subagent_type 은 선택), 결과는 팀원 메시지로 돌아온다."
 )
 APPEND_PROMPT_FLAG = "--append-system-prompt"
+SYSTEM_PROMPT_FLAGS = (APPEND_PROMPT_FLAG, "--system-prompt")
 
 
 def _with_team_hint(argv: list[str], head_len: int) -> None:
-    """Appends TEAM_HINT to the --append-system-prompt value, when the -p argv has one."""
+    """Appends TEAM_HINT to the system prompt value (either flag), when the -p argv has one."""
     for index in range(head_len - 1):
-        if argv[index] == APPEND_PROMPT_FLAG:
+        if argv[index] in SYSTEM_PROMPT_FLAGS:
             argv[index + 1] = f"{argv[index + 1]}\n{TEAM_HINT}"
             return
 

@@ -26,7 +26,7 @@ GOLDEN_ARGV_HEAD = [
     "--settings",
 ]
 GOLDEN_ARGV_TAIL = [
-    "--append-system-prompt", "시스템 지침", "--session-id", "11111111-1111-1111-1111-111111111111", "--", "안녕",
+    "--system-prompt", "시스템 지침", "--session-id", "11111111-1111-1111-1111-111111111111", "--", "안녕",
 ]
 GOLDEN_SETTINGS = {
     "hooks": {

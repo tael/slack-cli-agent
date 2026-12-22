@@ -110,6 +110,11 @@ class TestSystemPromptSplit:
         assert cmd[cmd.index("--system-prompt") + 1] == "s"
         assert "--append-system-prompt" not in cmd
 
-    def test_default_keeps_append(self, tmp_path):
-        cmd = ClaudeEngine(_profile(tmp_path), RuntimeSettings()).build_command(_request(tmp_path))
+    def test_split_off_keeps_append(self, tmp_path):
+        off = RuntimeSettings().override({"system_prompt_split": False})
+        cmd = ClaudeEngine(_profile(tmp_path), off).build_command(_request(tmp_path))
         assert "--append-system-prompt" in cmd and "--system-prompt" not in cmd
+
+    def test_default_uses_system_prompt_flag(self, tmp_path):
+        cmd = ClaudeEngine(_profile(tmp_path), RuntimeSettings()).build_command(_request(tmp_path))
+        assert "--system-prompt" in cmd and "--append-system-prompt" not in cmd

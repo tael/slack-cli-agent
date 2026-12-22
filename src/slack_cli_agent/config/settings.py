@@ -198,8 +198,9 @@ class RuntimeSettings:
     #: Pass the system prompt with --system-prompt and put a cache boundary
     #: between the fixed sections and the per-speaker / per-request ones.
     #: Claude Code then caches the fixed part on its own, but it also drops
-    #: Claude Code's default instructions.
-    system_prompt_split: bool = False
+    #: Claude Code's default instructions. Engines that do not honour the
+    #: marker get the prompt with it removed.
+    system_prompt_split: bool = True
 
     #: With the request header, keep the rule sections that follow the channel's
     #: configuration (mode prompt, goal, ask, work style, flow, watch, advisor) in the system

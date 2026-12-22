@@ -132,7 +132,7 @@ class TestDeclarationMatchesActualCommand:
         return len(sent_item.encode("utf-8"))
 
     def test_claude_sum_equals_actual_command(self, tmp_path: Path) -> None:
-        engine, flag = ClaudeEngine(claude_profile(tmp_path), SETTINGS), ("--append-system-prompt",)
+        engine, flag = ClaudeEngine(claude_profile(tmp_path), SETTINGS), ("--system-prompt",)
         turn_request = request(
             system_prompt="지침", prompt="본문", session_id="s1", readable_dirs=(tmp_path,),
         )

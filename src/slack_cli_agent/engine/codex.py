@@ -45,6 +45,7 @@ from typing import Any, ClassVar
 from ..auth.tools import SKILL_TOOL
 from ..config.profile import EngineSpec, McpServerSpec
 from ..core.errors import ConfigError
+from ..prompt.cache_boundary import strip_cache_boundary
 from .base import (
     Engine,
     EngineRequest,
@@ -362,7 +363,7 @@ class CodexEngine(Engine):
         cmd += ["-c", f"model_reasoning_effort={self._toml_string(self.resolve_effort(request))}"]
         cmd += self._mcp_config(request, sandbox)[0]
         if not request.resume:
-            instructions = request.system_prompt + self._session_path_note(request)
+            instructions = strip_cache_boundary(request.system_prompt) + self._session_path_note(request)
             if instructions:
                 cmd += ["-c", f"developer_instructions={self._toml_string(instructions)}"]
 

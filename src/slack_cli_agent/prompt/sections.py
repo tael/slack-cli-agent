@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..auth.principal import Principal, TrustLevel, TurnTier
+from .cache_boundary import CACHE_BOUNDARY
 from .code_terms import CODE_TERM_NOTE
 from .knowledge import KNOWLEDGE_FIXED, KNOWLEDGE_FIXED_COMMON
 from .owner_rules import OWNER_SELF_RESOLVE as OWNER_SELF_RESOLVE
@@ -1011,12 +1012,6 @@ class PresentPeopleSection(PromptSection):
             "누가 답해야 할 일이면 이름으로 그렇게 말한다. 사람에게 <@ID> 멘션을 쓰지 않는다.",
         ]
         return "\n".join(lines)
-
-
-#: Claude Code's marker between the cached and the per-turn part of a custom
-#: system prompt. Honoured only with --system-prompt; with
-#: --append-system-prompt the marker reaches the model as plain text.
-CACHE_BOUNDARY = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 
 
 class CacheBoundarySection(PromptSection):
