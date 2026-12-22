@@ -15,6 +15,7 @@ from ..guard.plan_agent import PRESTART_ENV
 from ..guard.pretool.plan_gate import GUIDANCE_ENV
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
 from ..prompt.sections import is_silent
+from .meta_turn import META_TURN_NOTE, meta_turn_for
 from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
 from .pipeline_ports import GuidanceComposer
 from .plan_prestart import new_result_path
@@ -117,10 +118,12 @@ class WarmStageMixin:
         from ..session.manager import SYSTEM_PROMPT_RESET_REASON, THRESHOLD_RESET_REASON
 
         ctx, decision = turn.ctx, turn.decision
-        turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts_for(
-            ctx, turn.principal, turn.tier, turn.key, decision, turn.channel_mode, turn.channel_slug, turn.rich,
-            turn.chat_level, turn.delegation,
-        )
+        meta_turn = meta_turn_for(ctx, decision)
+        if not meta_turn:
+            turn.excerpts, turn.excerpt_paths, turn.retrieval_audit = self._excerpts_for(
+                ctx, turn.principal, turn.tier, turn.key, decision, turn.channel_mode, turn.channel_slug, turn.rich,
+                turn.chat_level, turn.delegation,
+            )
         turn.stages.mark("retrieval")
         prompt = self._build_prompt(ctx, turn.scope, decision)
         turn.stages.mark("build_prompt")
@@ -130,6 +133,8 @@ class WarmStageMixin:
             prompt = f"{THRESHOLD_RESET_NOTE}\n\n{prompt}"
         elif decision.reset_reason == SYSTEM_PROMPT_RESET_REASON:
             prompt = f"{SYSTEM_PROMPT_RESET_NOTE}\n\n{prompt}"
+        if meta_turn:
+            prompt = f"{META_TURN_NOTE}\n\n{prompt}"
         turn.request = self._compose_request(turn, prompt)
         turn.stages.mark("compose")
         return turn

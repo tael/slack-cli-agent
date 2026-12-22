@@ -1,6 +1,6 @@
 {
   "src/slack_cli_agent/core/application.py": 1013,
-  "src/slack_cli_agent/core/pipeline.py": 1606,
+  "src/slack_cli_agent/core/pipeline.py": 1605,
   "src/slack_cli_agent/engine/claude.py": 1055,
   "src/slack_cli_agent/engine/transcript.py": 1157,
   "src/slack_cli_agent/guard/finish_review.py": 1377,
