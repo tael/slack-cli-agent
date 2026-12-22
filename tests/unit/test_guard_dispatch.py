@@ -28,7 +28,7 @@ EXPECTED_ORDER = [
     "turn_budget", "agent_cap", "restart_guard", "profile_edit_guard", "payment_secret_guard", "credential_read_guard",
     "install_guard", "scan_guard",
     "sleep_poll_guard",
-    "wide_grep_guard", "wrapper_bypass_guard",
+    "wide_grep_guard", "wrapper_bypass_guard", "glob_nomatch_guard",
     "commit_bypass_guard", "serial_read_guard", "vault_write_guard",
     "plan_scope_guard", "plan_agent_gate", "plan_gate", "delegation_guard",
     "agent_schema_guard", "brief_guard",
@@ -36,7 +36,7 @@ EXPECTED_ORDER = [
     "repeat_guard", "browser_route_guard", "vendor_path_guard", "fetch_blocked_domain_guard",
     "fetch_repeat_guard",
 ]
-BASH_ONLY = {"restart_guard"} | set(EXPECTED_ORDER[8:13])
+BASH_ONLY = {"restart_guard"} | set(EXPECTED_ORDER[8:14])
 
 RESTART = {"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "launchctl kickstart -k gui/501/x"}}
 

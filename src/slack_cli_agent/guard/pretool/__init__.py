@@ -3,7 +3,7 @@
 engine/claude.py registers one hook, ``<sys.executable> dispatch.HOOK_SCRIPT``,
 through claude's ``--settings``. The dispatcher runs every guard in-process
 in dispatch.ORDER: turn_budget, restart_guard, install_guard, scan_guard,
-sleep_poll_guard, wide_grep_guard and wrapper_bypass_guard for Bash calls
+sleep_poll_guard, wide_grep_guard, wrapper_bypass_guard and glob_nomatch_guard for Bash calls
 only, then
 credential_read_guard, serial_read_guard, plan_gate, delegation_guard, the plan_steps gate,
 repeat_guard, browser_route_guard, vendor_path_guard,
