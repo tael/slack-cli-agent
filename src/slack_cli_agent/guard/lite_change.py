@@ -42,7 +42,8 @@ CHANGE_WORKER_LIMIT = 1
 REQUEST_MARKER = "\n[요청]\n"
 PLANNER_SECTION = (
     "[단건 설정 변경] 요청이 아래 허용 파일 하나의 값을 바꾸라는 단건 변경(키 1-3개)이고 원인 조사를 묻지 않았으면 "
-    "type 을 lite 로 하고 change 에 {{\"target\": 파일 id}} 를 적는다. 원인을 물었거나 허용 파일이 아니거나 "
+    "type 을 lite 로 하고 change 에 {{\"target\": 파일 id}} 를 적는다. "
+    "원인을 물었거나 조회·확인만 요청했거나 허용 파일이 아니거나 "
     "파일이 둘 이상이면 change 를 쓰지 않는다. branches 는 비우거나 변경과 검증을 한 갈래로 적는다\n"
     "[허용 파일]\n{files}\n"
 )
@@ -72,6 +73,11 @@ DIRECT_REASON_TAIL = (
 BLOCK_REASON = (
     "[단건 변경 검증] 대상 파일을 고친 뒤 같은 파일을 다시 읽고 계획에 적힌 로더 파싱 명령을 실행해 "
     f"{VERIFY_OK_TOKEN} 가 출력된 것을 확인한 다음 답한다. 확인하지 못했으면 못 한 부분을 그대로 적는다"
+)
+
+#: A request that asks for a value change carries one of these; a pure lookup carries none.
+_CHANGE_CUE = re.compile(
+    r"바꿔|바꾸|바꿀|바꾼|바뀌|변경|수정|고쳐|고치|켜|꺼|끄|끌|올려|내려|추가|제거|지정|교체|전환|적용|설정해|설정을|설정으로"
 )
 
 _PYTHON_HEAD = re.compile(r"^\s*(?:\S*/)?python[\d.]*\s+-c\s")
@@ -171,12 +177,21 @@ def change_target(plan: Mapping[str, Any] | None, env: Mapping[str, str] | None 
     return targets(env).get(change_id(plan)) if is_change_plan(plan) else None
 
 
-def settle(plan: dict[str, Any], record: dict[str, Any], env: Mapping[str, str] | None = None) -> None:
-    """Keeps the plan's change field only when the path is open, the plan is lite and the id is allowlisted."""
+def asks_for_change(request: str) -> bool:
+    return bool(_CHANGE_CUE.search(request))
+
+
+def settle(
+    plan: dict[str, Any], record: dict[str, Any], env: Mapping[str, str] | None = None, request: str = "",
+) -> None:
+    """Keeps the plan's change field only when the path is open, the plan is lite, the id is allowlisted
+    and the request (when known) asks for a change rather than a lookup."""
     if "change" not in plan:
         return
     if plan.get("type") != "lite":
         reason = "유형"
+    elif request and not asks_for_change(request):
+        reason = "변경 요청 아님"
     elif not change_open(env):
         reason = "스위치 꺼짐"
     elif change_id(plan) not in targets(env):

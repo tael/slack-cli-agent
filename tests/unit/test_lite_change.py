@@ -156,6 +156,49 @@ class TestSettle:
         assert record["type"] == "branch" and record["lite_shadow"] is True
 
 
+LOOKUP_REQUEST = "sca 저장소 origin/main 최근 커밋 3개 제목만 알려줘"
+LOOKUP_BRIEF = "sca 저장소에서 git log origin/main -3 --format=%s 를 실행해 제목 3개를 최신순으로 반환하라"
+
+
+class TestReadOnlyLookupIsNotAChange:
+    """A planner that tags a lookup with change.target must not get the lookup's worker denied."""
+
+    def _lookup_plan(self) -> dict[str, Any]:
+        return {
+            "type": "lite", "change": {"target": "channels.json"},
+            "intent": "sca 저장소의 origin/main 최근 커밋 3개의 제목만 조회한다",
+            "branches": [{"goal": "최근 커밋 3개 제목을 가져온다", "delegate": "handoff", "depends_on": []}],
+        }
+
+    def test_lookup_request_drops_the_change_field(self, target: Path) -> None:
+        record = self._lookup_plan()
+        lite.settle_type(record, record, LOOKUP_REQUEST, _env(target))
+        assert "change" not in record and record["lite_change_dropped"] == "변경 요청 아님"
+        assert record["type"] == "branch"
+
+    def test_lookup_worker_brief_without_a_path_is_allowed(self, transcript: str, target: Path) -> None:
+        record = self._lookup_plan()
+        lite.settle_type(record, record, LOOKUP_REQUEST, _env(target))
+        lite.plan_file(transcript).write_text(json.dumps({**record, "status": "ok"}), encoding="utf-8")
+        call = _call(transcript, _env(target), "Agent", subagent_type="handoff", prompt=LOOKUP_BRIEF)
+        assert plan_scope_guard.check(call) is None
+
+    def test_real_change_request_keeps_the_field_and_still_needs_the_path(
+        self, transcript: str, target: Path,
+    ) -> None:
+        record: dict[str, Any] = {"type": "lite", "change": {"target": "channels.json"}}
+        lite.settle_type(record, record, "채널 모델을 opus 로 바꿔줘", _env(target))
+        assert record["change"] == {"target": "channels.json"}
+        lite.plan_file(transcript).write_text(json.dumps({**record, "status": "ok"}), encoding="utf-8")
+        env = _env(target)
+        thin = _call(transcript, env, "Agent", subagent_type="handoff", prompt="채널 모델을 opus 로 바꿔라")
+        result = plan_scope_guard.check(thin)
+        assert result is not None and "대상 파일 경로" in str(result.deny)
+        brief = f"{target} 의 model 을 opus 로"
+        named = _call(transcript, env, "Agent", subagent_type="handoff", prompt=brief)
+        assert plan_scope_guard.check(named) is None
+
+
 class TestCounterAndGuard:
     def test_target_read_edit_reread_and_verify_pass_without_promotion(self, transcript: str, target: Path) -> None:
         env, path = _env(target), str(target)

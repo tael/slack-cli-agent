@@ -148,7 +148,7 @@ def settle_type(
     A forbidden word or numbered asks demote it to branch. While the gate is closed the
     verdict is only recorded (lite_shadow) and the real path runs as branch.
     """
-    lite_change.settle(plan, record, env)
+    lite_change.settle(plan, record, env, request)
     if plan.get("type") != "lite":
         return
     if reason := forbidden_reason(request):
