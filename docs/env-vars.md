@@ -58,6 +58,7 @@
 | `SCA_TURN_GUIDANCE` | 이번 턴 요청이 고른 when: 지침의 이름과 답 형식(JSON). 계획 입력과 종료 훅 판정이 읽음 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_agent.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_PRESTART` | 봇이 미리 쓴 플래너 결과 파일 경로. 없으면 기능이 꺼진 것 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/plan_prestart.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_agent.py`, `src/slack_cli_agent/guard/plan_prestart.py` |
 | `SCA_PLAN_REFINE` | combined 면 플래너가 계획 전에 요청을 다듬는다 | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
+| `SCA_PLAN_SHORT_CALL` | 파이프라인이 이름 호출·인사뿐인 턴에 1 로 싣는다. 훅이 읽어 planner 와 재조회 차단을 건너뛴다 | `src/slack_cli_agent/guard/plan_short.py` |
 | `SCA_PLAN_SKILLS` | 단계가 지명할 수 있는 스킬 이름·설명 JSON | `src/slack_cli_agent/config/settings.py`, `src/slack_cli_agent/core/pipeline_deps.py`, `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py`, `src/slack_cli_agent/guard/plan_steps.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_SKILL_NAMES` | 봇의 스킬 이름. 스킬 갈래를 실행하는 워커로 보내는 데 쓴다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/pretool/plan_gate.py` |
 | `SCA_PLAN_SOURCES` | 이 턴이 가진 도구 이름 JSON 목록. 플래너가 쓴다 | `src/slack_cli_agent/engine/environment.py`, `src/slack_cli_agent/guard/plan_start.py` |
