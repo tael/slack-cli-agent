@@ -82,6 +82,15 @@ class TestDefaults:
             assert copy.is_symlink(), copy.name
             assert copy.resolve() == (assets / copy.name).resolve()
 
+    def test_workers_that_open_skills_point_to_the_skill_tool_base_directory(self) -> None:
+        """A brief may tell a worker to glob a skills dir; plugin skills live elsewhere."""
+        table = default_agents()
+        openers = [n for n, d in table.items() if "Skill 도구로 그 스킬을 먼저 열고" in d.prompt]
+        assert {"handoff", "executor"} <= set(openers)
+        for name in openers:
+            assert "base directory" in table[name].prompt, name
+            assert "plugins/synced" in table[name].prompt, name
+
     def test_profile_agents_item_wins_per_name(self) -> None:
         own = {"description": "내 조회", "prompt": "내 지시", "model": "haiku"}
         table = _table(_profile(agents={"lookup": own, "extra": own}))

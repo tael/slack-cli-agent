@@ -176,6 +176,12 @@ _PATH_SEGMENT_COMMANDS = [
 ]
 
 
+_PATH_SEGMENT_COMMANDS.append(
+    "python3 -c \"import os;print(os.getcwd())\"; cat /venv/lib/python3*/site-packages/*slack_cli_agent*.pth "
+    "/venv/lib/python3*/site-packages/_editable*slack* 2>/dev/null | head -5"
+)
+
+
 @pytest.mark.parametrize("command", _PATH_SEGMENT_COMMANDS)
 def test_program_name_only_as_path_segment_is_not_an_invocation(command: str) -> None:
     assert _decide(command, _OTHER) is None

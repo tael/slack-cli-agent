@@ -52,7 +52,7 @@ _PROGRAM = re.compile(r"slack[-_]cli[-_]agent|profile_cli")
 #: it (an installed binary) or `profile` follows as the next list item.
 _NAME = r"(?:slack[-_]cli[-_]agent|profile_cli)"
 _PROGRAM_INVOKED = re.compile(
-    r"(?<![/\w.-])" + _NAME + r"(?![\w/-])"
+    r"(?<![/\w.*-])" + _NAME + r"(?![\w/*-])"
     r"|" + _NAME + r"\s+[^\s&|;<>]"
     r"|" + _NAME + r"[\s'\",\[\]]{0,6}profile\b"
 )
