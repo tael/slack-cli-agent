@@ -47,6 +47,8 @@ CLAIM_SUFFIX = ".claimed"
 #: Longest a gate call waits for a running result, past the bot's own limit.
 WAIT_GRACE_SEC = 2.0
 MAX_WAIT_SEC = 45.0
+#: Longest the prompt-submit hook waits for a running result; under that hook's own timeout.
+PROMPT_MAX_WAIT_SEC = 38.0
 POLL_SEC = 0.2
 #: How long a call that lost the claim waits for the winner to finish writing.
 LOSER_WAIT_SEC = 2.0
@@ -183,34 +185,45 @@ def prompt_context(data: Mapping[str, Any], env: Mapping[str, str] | None = None
     if result is None:
         return serial
     transcript = str(data["transcript_path"])
+    waited = 0.0
     if result.get("status") == RUNNING:
-        return PRESTART_FIRST_LINE
+        finished, waited = wait_running(source, result, PROMPT_MAX_WAIT_SEC)
+        if finished is None:
+            return PRESTART_FIRST_LINE
+        result = finished
     if result.get("status") != "ok" or not isinstance(result.get("plan"), dict) or not claim(source, DELIVERY_PROMPT):
         with contextlib.suppress(Exception):
             _note(transcript, result)
         return serial
     try:
-        return settle(transcript, result, delivery=DELIVERY_PROMPT, wait_sec=0.0)
+        return settle(transcript, result, delivery=DELIVERY_PROMPT, wait_sec=waited)
     except Exception:  # noqa: BLE001 - the serial planner call takes over
         return serial
 
 
-def _wait_for_result(call: hookkit.Call, result: dict[str, Any]) -> tuple[dict[str, Any] | None, float]:
+def wait_running(
+    env: Mapping[str, str], result: dict[str, Any], max_wait_sec: float = MAX_WAIT_SEC, on_wait: Any = None,
+) -> tuple[dict[str, Any] | None, float]:
     """The finished result and the seconds waited; None when it never finished in time."""
     started = time.time()
     if result.get("status") != RUNNING:
         return result, 0.0
     limit = float(result.get("started_at") or started) + float(result.get("timeout_sec") or 0) + WAIT_GRACE_SEC
-    deadline = min(limit, started + MAX_WAIT_SEC)
-    call.forget_records()
+    deadline = min(limit, started + max_wait_sec)
+    if on_wait is not None:
+        on_wait()
     while time.time() < deadline:
         time.sleep(POLL_SEC)
-        current = read(call.env)
+        current = read(env)
         if current is None:
             return None, time.time() - started
         if current.get("status") != RUNNING:
             return current, time.time() - started
     return None, time.time() - started
+
+
+def _wait_for_result(call: hookkit.Call, result: dict[str, Any]) -> tuple[dict[str, Any] | None, float]:
+    return wait_running(call.env, result, on_wait=call.forget_records)
 
 
 def delivered_result(call: hookkit.Call, context: str) -> hookkit.GuardResult:

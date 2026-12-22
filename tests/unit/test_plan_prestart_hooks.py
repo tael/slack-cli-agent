@@ -14,7 +14,7 @@ import pytest
 from test_plan_agent import PLAN
 
 from slack_cli_agent.core.plan_prestart import TIMEOUT_SEC
-from slack_cli_agent.engine.guard_hooks import GUARD_DISPATCH_TIMEOUT_SEC
+from slack_cli_agent.engine.guard_hooks import GUARD_DISPATCH_TIMEOUT_SEC, guard_hook_settings
 from slack_cli_agent.guard import hookkit
 from slack_cli_agent.guard import plan_agent as pa
 from slack_cli_agent.guard import plan_prestart as pp
@@ -95,6 +95,11 @@ def _record(transcript: str) -> dict[str, Any]:
     return json.loads(ps.plan_path(transcript).read_text(encoding="utf-8"))
 
 
+def ps_hook_timeout() -> int:
+    hooks = guard_hook_settings()["hooks"]["UserPromptSubmit"][0]["hooks"]
+    return int(hooks[0]["timeout"])
+
+
 def _pending(transcript: str) -> None:
     Path(transcript).parent.mkdir(parents=True, exist_ok=True)
     ps.prompt_path(transcript).write_text(REQUEST, encoding="utf-8")
@@ -124,13 +129,55 @@ class TestPromptSubmit:
         assert record["prestart_elapsed_sec"] == 9.9 and record["finished_at"] > 0
         assert not ps.prompt_path(transcript).exists()
 
-    def test_a_running_plan_gets_the_placeholder_line(
+    def test_a_running_plan_that_outlasts_the_prompt_wait_gets_the_placeholder_line(
         self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        _result(result_path, pp.RUNNING)
+        clock = _VirtualClock()
+        monkeypatch.setattr(pp, "time", clock)
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
         out = _submit(transcript, capsys, monkeypatch)
         assert pp.PRESTART_FIRST_LINE in out and 'prompt="plan"' in out
+        assert pp.PROMPT_MAX_WAIT_SEC <= clock.offset < pp.PROMPT_MAX_WAIT_SEC + 1
         assert _record(transcript)["status"] == "pending"
+
+    def test_a_running_plan_that_finishes_during_the_wait_is_delivered_without_a_planner_call(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        finish_after = 6.0
+
+        class FinishingClock(_VirtualClock):
+            def sleep(self, seconds: float) -> None:
+                super().sleep(seconds)
+                if self.offset >= finish_after:
+                    _result(result_path, elapsed_sec=finish_after, timeout_sec=TIMEOUT_SEC)
+
+        monkeypatch.setattr(pp, "time", FinishingClock())
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
+        out = _submit(transcript, capsys, monkeypatch)
+        assert out.startswith(pg.INJECT_HEAD)
+        assert pp.PRESTART_FIRST_LINE not in out and pa.PLANNER_FIRST_LINE.strip() not in out
+        record = _record(transcript)
+        assert record["status"] == "ok" and record["delivery"] == "prompt"
+        assert finish_after <= record["wait_sec"] < finish_after + 1
+
+    def test_a_lite_plan_that_finishes_during_the_wait_tells_the_main_not_to_plan(
+        self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        class FinishingClock(_VirtualClock):
+            def sleep(self, seconds: float) -> None:
+                super().sleep(seconds)
+                record = json.loads(json.dumps({**PLAN, "type": "lite", "branches": [PLAN["branches"][0]]}))
+                _result(result_path, plan=record)
+
+        monkeypatch.setenv("SCA_LITE_OPEN", "1")
+        monkeypatch.setattr(pp, "time", FinishingClock())
+        _result(result_path, pp.RUNNING, timeout_sec=TIMEOUT_SEC)
+        out = _submit(transcript, capsys, monkeypatch)
+        assert out == pp.LITE_LINE
+        assert _record(transcript)["delivery"] == "prompt"
+
+    def test_the_prompt_wait_stays_under_the_prompt_hook_timeout(self) -> None:
+        assert ps_hook_timeout() > pp.PROMPT_MAX_WAIT_SEC
 
     def test_a_failed_plan_falls_back_to_the_serial_line_and_is_noted(
         self, transcript: str, result_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
