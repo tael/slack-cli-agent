@@ -5,6 +5,10 @@ worker calls (the planner is not counted), elapsed time since the plan (or
 the human message) started, tokens of the main, or tokens of its workers.
 The reason tells the main to finish with direct reads.
 
+The last slice of each token cap is a finishing reserve: once usage enters
+it, new workers are denied with an instruction to write the final answer
+now, so the answer is not cut by the hard cap mid-work.
+
 Three tiers, picked per request: the single-change lite plan, the fast path
 (a one-line concept question, see guard/query_route) and the deep path
 (everything else, a loose hard cap).
@@ -68,6 +72,9 @@ MAX_ELAPSED_SEC = CHANGE_CAPS.elapsed_sec
 MAX_MAIN_TOKENS = CHANGE_CAPS.main_tokens
 MAX_SUB_TOKENS = CHANGE_CAPS.sub_tokens
 
+#: Share of a token cap held back for the final answer.
+FINISH_RESERVE_RATIO = 0.2
+
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 REASON = (
@@ -75,6 +82,17 @@ REASON = (
     "지금까지 받은 결과와 직접 조회(Read, Grep, Bash)로 마무리하고 답한다. "
     "끝내지 못한 일은 답 끝에 [[CONTINUE]] 한 줄을 붙여 다음 턴으로 넘긴다."
 )
+
+FINISH_REASON = (
+    MARKER + " 이번 요청은 {cap}이 마무리 예약 구간({detail})에 들어서 작업자를 새로 시작하지 않는다. "
+    "더 조사하지 말고 지금까지 받은 결과만으로 최종 답을 바로 쓴다. "
+    "확인하지 못한 부분은 답에 미확인으로 적는다."
+)
+
+
+def finish_reserve(cap: int) -> int:
+    """Tokens of ``cap`` kept for writing the final answer."""
+    return int(cap * FINISH_RESERVE_RATIO)
 
 
 def capped_plan(plan: Mapping[str, Any] | None) -> bool:
@@ -193,22 +211,27 @@ def pick_caps(plan: Mapping[str, Any] | None, records: Sequence[Mapping[str, Any
 def exceeded(
     plan: Mapping[str, Any] | None, records: Sequence[Mapping[str, Any]], tool_use_id: str | None, now: float,
     caps: Caps | None = None,
-) -> tuple[str, str] | None:
-    """(cap name, detail) of the first cap the request is over, or None."""
+) -> tuple[str, str, bool] | None:
+    """(cap name, detail, in finishing reserve) of the first cap the request
+    is over or has entered the reserve of, or None. Hard caps win."""
     caps = caps or pick_caps(plan, records)
     window = request_window(records)
     calls = agent_calls_before(hookkit.responses_since_prompt(records, MARKER), tool_use_id)
     if calls >= caps.calls:
-        return "작업자 호출", f"{calls}회 호출, 상한 {caps.calls}회"
+        return "작업자 호출", f"{calls}회 호출, 상한 {caps.calls}회", False
     started = request_started(plan, records)
     if started is not None and now - started > caps.elapsed_sec:
-        return "경과 시간", f"{int(now - started)}초 경과, 상한 {caps.elapsed_sec}초"
+        return "경과 시간", f"{int(now - started)}초 경과, 상한 {caps.elapsed_sec}초", False
     main = main_tokens(window)
     if main > caps.main_tokens:
-        return "메인 토큰", f"{main}토큰 사용, 상한 {caps.main_tokens}"
+        return "메인 토큰", f"{main}토큰 사용, 상한 {caps.main_tokens}", False
     sub = sub_tokens(window)
     if sub > caps.sub_tokens:
-        return "작업자 토큰", f"{sub}토큰 사용, 상한 {caps.sub_tokens}"
+        return "작업자 토큰", f"{sub}토큰 사용, 상한 {caps.sub_tokens}", False
+    if main > caps.main_tokens - finish_reserve(caps.main_tokens):
+        return "메인 토큰", f"{main}토큰 사용, 상한 {caps.main_tokens}", True
+    if sub > caps.sub_tokens - finish_reserve(caps.sub_tokens):
+        return "작업자 토큰", f"{sub}토큰 사용, 상한 {caps.sub_tokens}", True
     return None
 
 
@@ -227,8 +250,9 @@ def check(call: hookkit.Call) -> hookkit.GuardResult | None:
     found = exceeded(plan, records, call.data.get("tool_use_id"), time.time())
     if found is None:
         return None
-    cap, detail = found
-    return hookkit.GuardResult(deny=REASON.format(cap=cap, detail=detail), rule_id="agent_cap", match=cap)
+    cap, detail, in_reserve = found
+    reason = (FINISH_REASON if in_reserve else REASON).format(cap=cap, detail=detail)
+    return hookkit.GuardResult(deny=reason, rule_id="agent_cap", match=cap)
 
 
 def main(argv: list[str]) -> int:

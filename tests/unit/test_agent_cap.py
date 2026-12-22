@@ -169,6 +169,43 @@ class TestOtherCaps:
         assert "작업자 토큰" in result.deny
 
 
+class TestFinishReserve:
+    def _reserve_start(self, cap: int) -> int:
+        return cap - agent_cap.finish_reserve(cap)
+
+    def test_below_the_reserve_threshold_passes(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.main_usage(self._reserve_start(agent_cap.MAX_MAIN_TOKENS))
+        assert turn.check() is None
+
+    def test_main_tokens_inside_the_reserve_deny_with_a_finish_instruction(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.main_usage(self._reserve_start(agent_cap.MAX_MAIN_TOKENS) + 1)
+        result = turn.check()
+        assert result is not None
+        assert "최종 답을 바로 쓴다" in result.deny
+        assert "[[CONTINUE]]" not in result.deny
+
+    def test_sub_tokens_inside_the_reserve_deny_with_a_finish_instruction(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.agent(sub_tokens=self._reserve_start(agent_cap.MAX_SUB_TOKENS) + 1)
+        result = turn.check()
+        assert result is not None
+        assert "최종 답을 바로 쓴다" in result.deny
+
+    def test_over_the_hard_cap_keeps_the_hard_reason(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.main_usage(agent_cap.MAX_MAIN_TOKENS + 1)
+        result = turn.check()
+        assert result is not None
+        assert "[[CONTINUE]]" in result.deny
+
+    def test_the_final_answer_path_is_not_blocked(self, tmp_path: Path) -> None:
+        turn = _Turn(tmp_path, _plan())
+        turn.main_usage(agent_cap.MAX_MAIN_TOKENS + 1)
+        assert turn.check(tool_name="Read") is None
+
+
 class TestScope:
     def test_a_plan_without_change_is_untouched(self, tmp_path: Path) -> None:
         plan = _plan()
