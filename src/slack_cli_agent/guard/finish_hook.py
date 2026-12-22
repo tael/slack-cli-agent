@@ -83,6 +83,7 @@ from slack_cli_agent.guard.finish_review import (
     turn_from_transcript_rows,
     verify_claim_keys,
 )
+from slack_cli_agent.guard.plan_short import short_call
 from slack_cli_agent.guard.pretool.plan_gate import injected_path as plan_gate_injected_path
 from slack_cli_agent.guard.pretool.plan_gate import output_reminder, turn_guidance
 from slack_cli_agent.storage.stop_outcome import OUTCOME_ALLOW, OUTCOME_BLOCK, OUTCOME_DEFER, record_outcome
@@ -612,6 +613,7 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     state_dir = _state_dir(payload)
     turn = replace(
         turn,
+        short_call=short_call(os.environ),
         is_full_authority=(os.environ.get("TURN_TIER") or "").strip() == "owner_trusted",
         plan_retried=bool(transcript_path) and plan_gate_injected_path(transcript_path).exists()
         and plan_retried(_read_plan(transcript_path), turn.tool_calls),

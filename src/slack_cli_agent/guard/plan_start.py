@@ -40,7 +40,7 @@ except ImportError:  # pragma: no cover - run straight from a source checkout
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from slack_cli_agent.guard.process_group import run_in_group
 from slack_cli_agent.config.planner_workers import FANOUT_RULE, MEANS_RULE, SOURCE_RULE, WORKER_ROLES, selectable
-from slack_cli_agent.guard import lite_change
+from slack_cli_agent.guard import lite_change, plan_short
 
 HOOK_SCRIPT = Path(__file__).resolve()
 
@@ -670,9 +670,9 @@ def start(data: dict[str, Any]) -> str:
         return "no_input"
     if prompt.lstrip().startswith("<task-notification>"):
         return "notification"
-    for stale in (plan_path(transcript), injected_path(transcript), context_path(transcript)):
-        stale.unlink(missing_ok=True)
-    Path(transcript).parent.mkdir(parents=True, exist_ok=True)
+    # A short call ends here, before the planner reads any context.
+    if plan_short.begin(plan_path(transcript), (injected_path(transcript), context_path(transcript)), _write_json):
+        return "short"
     prompt = strip_request_header(prompt)
     prompt_path(transcript).write_text(prompt[-PROMPT_TAIL_CHARS:], encoding="utf-8")
     if workflow_candidates() or refine_mode() or intake_enabled():  # context readers only

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..guard.plan_agent import PRESTART_ENV, recorded_status
+from ..guard.plan_short import short_call
 from ..guard.plan_start import (
     DEFAULT_MODEL,
     PLAN_MODEL_ENV,
@@ -49,7 +50,7 @@ class PlanStageMixin:
         """The option is on, the turn is a delegating one on the plan flow and its main is claude."""
         return bool(
             self._plan_prestart and PLAN_GATE_ENV in engine_env and AGENT_DELEGATION_ENV in engine_env
-            and self._engine.serving_name() == PRESTART_ENGINE
+            and self._engine.serving_name() == PRESTART_ENGINE and not short_call(engine_env)
         )
 
     def _plan_prestart_stage(self, turn: _Turn) -> AbstractContextManager[Any]:

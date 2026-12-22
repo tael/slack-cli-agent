@@ -89,6 +89,7 @@ SUPPORT: tuple[str, ...] = (
     "plan_agent.py",
     "plan_prestart.py",
     "plan_start.py",
+    "plan_short.py",
     "finish_checks.py",
     "review_rules.py",
     "lite_change.py",

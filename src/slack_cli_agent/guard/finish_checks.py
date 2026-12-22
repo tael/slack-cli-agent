@@ -75,6 +75,8 @@ class Turn:
     #: The injected plan's retry step ran: the main handed a failed branch back
     #: to a worker. Its report of the paths still blocked is what the plan asks for.
     plan_retried: bool = False
+    #: The message only called or greeted the bot: there is no target to look up again.
+    short_call: bool = False
 
 
 @dataclass(frozen=True)
@@ -582,6 +584,8 @@ def _is_new_instruction(request: str, items: tuple[str, ...]) -> bool:
 def gave_up(turn: Turn) -> str | None:
     """The offending phrase, if the answer admits a lookup failed and the
     same tool wasn't called again this turn to try a different way in."""
+    if turn.short_call:
+        return None
     answer = turn.answer
     if not answer:
         return None
@@ -677,7 +681,7 @@ def unable_unlooked(turn: Turn) -> str | None:
     One tool call of any kind passes: whether that lookup was the right one
     is other judgments' concern. A silent reply is exempt."""
     answer = turn.answer
-    if not answer or turn.tool_calls or "[[침묵]]" in answer:
+    if turn.short_call or not answer or turn.tool_calls or "[[침묵]]" in answer:
         return None
     for line in answer.splitlines():
         if _TAG_LINE.match(line):
