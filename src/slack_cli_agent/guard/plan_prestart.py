@@ -49,8 +49,6 @@ DELIVERED_MARKER = "[계획 도착]"
 RULE_ID = "plan_delivered"
 CLAIM_SUFFIX = ".claimed"
 #: A plan still running this long after the planner started is dropped and the main goes on without it.
-#: Chosen from the planner durations of the turns after the bot limit became 40s: about three in four
-#: finish within it, and a wait beyond it costs more than the plan saves.
 LATE_SEC = 25.0
 MAX_WAIT_SEC = 45.0
 #: Longest the prompt-submit hook waits for a running result; under that hook's own timeout.
