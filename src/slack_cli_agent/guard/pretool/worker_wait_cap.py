@@ -47,8 +47,9 @@ READ_ONLY_TYPES = frozenset({"lookup", "analyst", "probe", "verifier", "advisor"
 NESTED_ENVS = ("SCA_VERIFY_NESTED",)
 
 REASON = (
-    MARKER + " 이 작업자는 {elapsed}초째 일하고 있어 상한 {cap}초를 넘었다. 도구를 더 부르지 않는다. "
-    "지금까지 얻은 결과만으로 바로 반환하고, 끝내지 못한 항목은 반환에 미확인으로 적는다."
+    MARKER + " 이 작업자는 {elapsed}초째 일하고 있어 상한 {cap}초를 넘었다. 이 실행에 정해진 시간 상한이고 "
+    "호출한 쪽이 결과를 기다리고 있다. 이 뒤의 도구 호출은 도구를 바꿔도 모두 거부된다. 다시 시도하지 말고 "
+    "지금까지 얻은 결과만으로 바로 반환한다. 끝내지 못한 항목은 반환에 미확인으로 적는다."
 )
 
 
