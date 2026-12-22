@@ -635,7 +635,8 @@ def _review_stop(payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
     prior_drafts = _strings(state.get("drafts"))
 
     verify_on, verify_model = resolve_verify_settings(os.environ)
-    verifier = ModelClaimVerifier(model=verify_model, ask_left=turn.is_owner_turn) if verify_on else None
+    ask_left = turn.is_owner_turn and not turn.feedback
+    verifier = ModelClaimVerifier(model=verify_model, ask_left=ask_left) if verify_on else None
     # The figurative corrector runs on this same draft while the judges run.
     figurative = None
     with contextlib.suppress(Exception):

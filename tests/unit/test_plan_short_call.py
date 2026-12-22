@@ -13,7 +13,7 @@ from slack_cli_agent.core.pipeline_env import EngineEnvMixin
 from slack_cli_agent.core.pipeline_plan_prestart import PlanStageMixin
 from slack_cli_agent.engine.environment import ClaudeEnvironmentPolicy
 from slack_cli_agent.guard import finish_hook, pending_ledger, plan_short, plan_start
-from slack_cli_agent.guard.finish_checks import Turn, gave_up, unable_unlooked
+from slack_cli_agent.guard.finish_checks import Turn, gave_up, left_pending, unable_unlooked
 
 NAMES = ("신지",)
 ANSWER = "확인 못 함. 이 효과 측정부터 할지, 다른 일을 먼저 할지 말해 주면 됨."
@@ -148,6 +148,15 @@ def test_stop_still_blocks_the_same_reply_on_other_turns(tmp_path, monkeypatch, 
     reason = json.loads(_stop(tmp_path, monkeypatch, flag, capsys))["reason"]
     assert "확인이나 다음 단계를 사람에게 미뤘다" in reason
     assert LEFT_ITEMS[0] in reason
+
+
+ASKS_FOR_TARGET = "느린 건 바로 고쳐야 함. 어느 작업이 느렸는지 알려주면 그 턴 기록으로 원인 확인하겠음."
+
+
+@pytest.mark.parametrize(("feedback", "blocked"), [(True, False), (False, True)])
+def test_left_work_is_not_owed_on_a_feedback_turn(feedback: bool, blocked: bool) -> None:
+    turn = Turn(answer=ASKS_FOR_TARGET, is_owner_turn=True, feedback=feedback)
+    assert (left_pending(turn) is not None) is blocked
 
 
 @pytest.mark.parametrize("text", ["꺼줘", "왜?"])

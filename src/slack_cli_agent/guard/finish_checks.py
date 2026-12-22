@@ -528,7 +528,7 @@ def handed_off(answer: str) -> bool:
 def left_pending(turn: Turn) -> str | None:
     """The phrase, if an owner turn's answer leaves work open or hands a
     reversible decision back without parking it (see `handed_off`)."""
-    if not turn.is_owner_turn or not turn.answer or handed_off(turn.answer):
+    if turn.feedback or not turn.is_owner_turn or not turn.answer or handed_off(turn.answer):
         return None
     return _ledger.left_hit(turn.answer)
 
