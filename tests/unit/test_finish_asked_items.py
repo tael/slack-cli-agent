@@ -108,13 +108,18 @@ def _runner(stdout: str):
     return run
 
 
+def _result(*rows: tuple[int, bool]) -> str:
+    results = [{"n": n, "value": "v", "asked": asked} for n, asked in rows]
+    return json.dumps({"type": "result", "structured_output": {"results": results}})
+
+
 @pytest.mark.parametrize(("stdout", "expected"), [
-    ('{"asked": [2]}', ["둘"]),
-    ('{"asked": []}', []),
+    (_result((1, False), (2, True)), ["둘"]),
+    (_result((1, False), (2, False)), []),
+    (_result((1, False)), ["둘"]),
     ("no json", None),
-    ('{"other": 1}', None),
-    ('{"asked": ["x"]}', None),
+    ('{"type": "result", "structured_output": {"other": 1}}', None),
 ])
-def test_judge_reads_the_line_numbers(stdout: str, expected: list[str] | None):
+def test_judge_reads_the_verdict_per_line(stdout: str, expected: list[str] | None):
     judge = asked_check.AskedJudge(runner=_runner(stdout), executable="claude", env={})
     assert judge("질문", ["하나", "둘"]) == expected

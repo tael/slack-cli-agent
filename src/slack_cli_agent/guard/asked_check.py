@@ -14,6 +14,7 @@ import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from slack_cli_agent.guard import review_rules as rules
 from slack_cli_agent.guard.finish_checks import _QUOTED, _TAG_LINE, Turn, _current_request
@@ -24,18 +25,29 @@ from slack_cli_agent.guard.finish_review import (
     _run_killable,
     guidance_for,
 )
-from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV
+from slack_cli_agent.guard.plan_start import ONE_SHOT_JUDGE_ENV, result_event
 
 RULE = "gave_up"
 ASKED_DEFAULT_MODEL = "haiku"
 _LINE_CHARS = 200
 _PROMPT = (
     "[질문] 은 사용자가 봇에게 보낸 요청이고, [문장] 은 봇의 답에서 어떤 값을 확인하지 못했다고 쓴 문장이다.\n"
-    "문장마다 확인하지 못했다는 그 값이 [질문] 이 알려 달라고 한 항목인지 본다. 질문의 낱말이 문장에 있다는 "
-    "것만으로는 항목이 아니다. 봇이 스스로 덧붙인 주변 정보(질문하지 않은 효과 측정, 후속 동작 기록, 원인, "
-    "교차 확인)는 항목이 아니다. 질문만으로 가릴 수 없으면 항목으로 본다.\n"
-    'JSON 한 개만 답한다. 형식 {"asked": [항목인 문장의 번호]}. 없으면 빈 배열.\n\n'
+    "문장마다 먼저 value 에 확인하지 못했다는 값이 무엇인지 짧게 적고, asked 에 [질문] 이 알려 달라고 한 "
+    "값인지 적는다.\n"
+    "- asked true: 질문이 직접 요청한 값이다. 요청한 대상의 상태, 목록, 여부, 남은 것이 여기에 든다\n"
+    "- asked false: 봇이 스스로 덧붙인 값이다. 질문에 없는 효과나 수치의 측정, 배포 뒤 실제 동작 기록, 원인, "
+    "교차 확인이 그 예다. 질문의 낱말이 문장에 있어도 묻는 값이 다르면 false 다\n"
+    "질문만으로 가릴 수 없으면 true 다. 문장 하나에 값이 여럿이고 하나라도 요청한 값이면 true 다.\n\n"
 )
+_SCHEMA = {
+    "type": "object",
+    "properties": {"results": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"n": {"type": "integer"}, "value": {"type": "string"}, "asked": {"type": "boolean"}},
+        "required": ["n", "value", "asked"],
+    }}},
+    "required": ["results"],
+}
 
 
 def unverified_lines(turn: Turn) -> list[str]:
@@ -78,7 +90,8 @@ class AskedJudge:
         try:
             proc = self._runner(
                 [exe, "-p", "--model", self.model, "--tools", "", "--strict-mcp-config",
-                 "--mcp-config", '{"mcpServers":{}}', "--setting-sources", ""],
+                 "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+                 "--output-format", "json", "--json-schema", json.dumps(_SCHEMA)],
                 input=f"{_PROMPT}[질문]\n{request}\n\n[문장]\n{listed}",
                 capture_output=True, text=True, timeout=self.timeout,
                 env={**self._env, **ONE_SHOT_JUDGE_ENV, VERIFY_NESTED_ENV: "1"},
@@ -88,16 +101,19 @@ class AskedJudge:
             return None
         finally:
             self.elapsed = round(time.monotonic() - started, 1)
-        out = proc.stdout or ""
+        outer = result_event(proc.stdout or "")
         try:
-            numbers = json.loads(out[out.find("{") : out.rfind("}") + 1])["asked"]
-            if not isinstance(numbers, list) or not all(isinstance(n, int) for n in numbers):
-                raise TypeError("asked")
-        except (ValueError, KeyError, TypeError):
+            if outer is None:
+                raise ValueError("no result")
+            payload: Any = outer.get("structured_output") if "structured_output" in outer else outer
+            verdicts = {row["n"]: row["asked"] for row in payload["results"]}
+            # A line without a verdict counts as asked.
+            asked = [line for n, line in enumerate(lines, 1) if verdicts.get(n) is not False]
+        except (ValueError, KeyError, TypeError, AttributeError):
             self.status = "error:bad_json"
             return None
         self.status = "ok"
-        return [line for n, line in enumerate(lines, 1) if n in numbers]
+        return asked
 
 
 def narrow(findings: Sequence[Finding], asked: Sequence[str] | None) -> list[Finding]:
