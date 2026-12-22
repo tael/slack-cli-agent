@@ -15,7 +15,7 @@ from .agent_definition import ADVISOR_NAME, AGENT_NAME_RE
 from .agent_definition import AgentDefinition as AgentDefinition
 from .default_agents import default_agents
 from .paths import StatePaths
-from .research_routing import gemini_research
+from .research_routing import research_route
 from .secret_ref import resolve_mapping
 
 EXAMPLE_SUFFIX = ".example.json"
@@ -796,7 +796,7 @@ class Profile:
                 if name in self.agents:
                     continue
                 definition = self._for_this_bot(definition)
-                if name == LOOKUP_NAME and (research := gemini_research(self, research_engine_types)) is not None:
+                if name == LOOKUP_NAME and (research := research_route(self, research_engine_types)) is not None:
                     definition = replace(definition, prompt=definition.prompt + research.clause())
                 merged[name] = definition
         merged.update({name: self._with_slots_filled(definition) for name, definition in self.agents.items()})

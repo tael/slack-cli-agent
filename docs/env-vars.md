@@ -10,7 +10,7 @@
 
 | 이름 | 용도 | 읽는 위치 |
 |---|---|---|
-| `SCA_AGY_BINARY` | agy 실행 파일 경로. 없으면 /opt/homebrew/bin/agy | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
+| `SCA_AGY_BINARY` | agy 실행 파일 경로. 없으면 /opt/homebrew/bin/agy | `src/slack_cli_agent/config/gemini_worker.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_AGY_MAX_CHARS` | agy-run 출력 문자 수 상한 | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_AGY_TIMEOUT_SEC` | agy-run 타임아웃 초 | `src/slack_cli_agent/engine/agy_run.py`, `src/slack_cli_agent/engine/environment.py` |
 | `SCA_ENGINE_RUN_AS` | 엔진 자식을 실행할 사용자 이름. 러너가 붙이고 실행 지점이 떼어 낸다. 엔진 자식에는 넘기지 않는다 | `src/slack_cli_agent/engine/isolation.py` |

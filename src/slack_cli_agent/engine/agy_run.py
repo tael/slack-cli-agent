@@ -20,15 +20,15 @@ from pathlib import Path
 from typing import Any, ClassVar, TextIO
 
 from ..cli_base import CliCommand
+from ..config.gemini_worker import AGY_BINARY, AGY_BINARY_ENV
 from ..core.jsonsafe import dump_json
 from ..reliability.restart import TURN_ID_ENV
 
-AGY_BINARY = "/opt/homebrew/bin/agy"
 DEFAULT_TIMEOUT_SEC = 120
 DEFAULT_MAX_CHARS = 20_000
 TIMEOUT_ENV = "SCA_AGY_TIMEOUT_SEC"
 MAX_CHARS_ENV = "SCA_AGY_MAX_CHARS"
-BINARY_ENV = "SCA_AGY_BINARY"
+BINARY_ENV = AGY_BINARY_ENV
 STATE_DIR_ENV = "SCA_STATE_DIR"
 
 FALLBACK_EXIT = 75

@@ -1,8 +1,9 @@
 """Optional Gemini-first routing for the lookup worker.
 
-Active only when the profile has a gemini engine whose binary resolves on
-this host. Nothing here names a model or path: they all come from the
-engine spec, the engine options or the environment.
+With a gemini engine whose binary resolves on this host the note names that
+binary, model and effort, all taken from the engine spec, the engine options
+or the environment. Without one the note names the agy-run wrapper instead,
+when the agy binary resolves, so the route does not depend on the engine type.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+from .gemini_worker import AGY_BINARY, AGY_BINARY_ENV
 
 if TYPE_CHECKING:
     from .profile import EngineSpec, Profile
@@ -24,17 +27,32 @@ DEFAULT_EFFORT = "low"
 
 _OFF = frozenset({"0", "false", "no", "off"})
 
-CLAUSE_TEMPLATE = """
+_CASES = """- 먼저 Gemini 로 한 번 조회하는 경우 : 공개 웹 조사, 유튜브·영상 요약, 아주 긴 PDF·서증 문서 요약, 교차검증
+- 비밀값, 개인정보, 내부 파일 내용은 질문에 넣지 않는다. 그런 요청은 Gemini 를 거치지 않는다
+- 실패, 타임아웃, 빈 결과, 쿼터 오류면 WebSearch, WebFetch 로 진행한다. 같은 조회를 다시 보내지 않는다
+- 답에 쓰는 URL 은 WebFetch 로 한 번 확인한다. 확인하지 못한 URL 은 미확인이라고 적는다
+"""
+
+ENGINE_CLAUSE_TEMPLATE = """
 
 ## 공개 웹 조사는 Gemini 먼저
 
-- 공개 웹 조사, 유튜브·영상 요약, 긴 공개 문서 요약은 먼저 Bash 로 아래 형태의 조회를 한 번 한다
+- 아래 형태의 조회를 Bash 로 한다
   `cd /tmp && {binary} --output-format json --model {model} --effort {effort} --print-timeout 300s -p "<질문>"`
-- 실패, 타임아웃, 빈 결과, 쿼터 오류면 WebSearch, WebFetch 로 진행한다. 같은 조회를 다시 보내지 않는다
-- 비밀값, 개인정보, 내부 파일 내용은 질문에 넣지 않는다
-- 답에 쓰는 URL 은 WebFetch 로 한 번 확인한다. 확인하지 못한 URL 은 미확인이라고 적는다
-- 위 명령은 Bash 를 curl 로 제한한 앞 절의 예외다. 이 바이너리 외 다른 명령은 그대로 쓰지 않는다
+""" + _CASES + """- 위 명령은 Bash 를 curl 로 제한한 앞 절의 예외다. 이 바이너리 외 다른 명령은 그대로 쓰지 않는다
 """
+
+WRAPPER_CLAUSE_TEMPLATE = """
+
+## 공개 웹 조사는 Gemini 먼저
+
+- 아래 형태의 조회를 Bash 로 한다
+  `{wrapper} '<질문>'`
+""" + _CASES + """- 위 래퍼는 Bash 를 curl 로 제한한 앞 절의 예외다
+- 래퍼 출력에 `GEMINI_FALLBACK` 줄이 있으면 WebSearch, WebFetch 로 진행한다
+"""
+
+WRAPPER_COMMAND = "slack-cli-agent agy-run"
 
 
 @dataclass(frozen=True)
@@ -44,13 +62,36 @@ class ResearchGemini:
     effort: str
 
     def clause(self) -> str:
-        return CLAUSE_TEMPLATE.format(binary=self.binary, model=self.model, effort=self.effort)
+        return ENGINE_CLAUSE_TEMPLATE.format(binary=self.binary, model=self.model, effort=self.effort)
+
+
+@dataclass(frozen=True)
+class ResearchWrapper:
+    def clause(self) -> str:
+        return WRAPPER_CLAUSE_TEMPLATE.format(wrapper=WRAPPER_COMMAND)
+
+
+def research_route(
+    profile: Profile, research_engine_types: frozenset[str], env: Mapping[str, str] | None = None,
+) -> ResearchGemini | ResearchWrapper | None:
+    """The research note for lookup: the engine route, else the agy-run wrapper, else None."""
+    source = os.environ if env is None else env
+    if str(source.get(DISABLE_ENV, "")).strip().lower() in _OFF:
+        return None
+    engine = gemini_research(profile, research_engine_types, env)
+    if engine is not None:
+        return engine
+    return ResearchWrapper() if _agy_resolves(source) else None
+
+
+def _agy_resolves(source: Mapping[str, str]) -> bool:
+    return bool(shutil.which(_text(source.get(AGY_BINARY_ENV)) or AGY_BINARY))
 
 
 def gemini_research(
     profile: Profile, research_engine_types: frozenset[str], env: Mapping[str, str] | None = None,
 ) -> ResearchGemini | None:
-    """The research route for lookup, or None when no engine of `research_engine_types` is usable here."""
+    """The engine route for lookup, or None when no engine of `research_engine_types` is usable here."""
     source = os.environ if env is None else env
     if str(source.get(DISABLE_ENV, "")).strip().lower() in _OFF:
         return None

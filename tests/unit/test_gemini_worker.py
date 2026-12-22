@@ -88,7 +88,7 @@ class TestRun:
         stdout = json.dumps({"event": "result", "result": {"response": "요약"}})
         code, out, seen = self._run(monkeypatch, tmp_path, _Done(stdout))
         assert (code, out.strip()) == (0, "요약")
-        assert seen["timeout"] == agy_run.DEFAULT_TIMEOUT_SEC and seen["cmd"][0] == agy_run.AGY_BINARY
+        assert seen["timeout"] == agy_run.DEFAULT_TIMEOUT_SEC and seen["cmd"][0] == gemini_worker.AGY_BINARY
 
     def test_timeout_env_and_output_cap(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         code, out, seen = self._run(

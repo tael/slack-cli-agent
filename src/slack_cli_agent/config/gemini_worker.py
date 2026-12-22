@@ -7,6 +7,8 @@ from collections.abc import Mapping
 
 ENABLED_ENV = "SCA_GEMINI_WORKER"
 WORKER_NAME = "gemini"
+AGY_BINARY = "/opt/homebrew/bin/agy"
+AGY_BINARY_ENV = "SCA_AGY_BINARY"
 
 _ON = frozenset({"1", "true", "yes", "on"})
 
