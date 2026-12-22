@@ -72,7 +72,7 @@ from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
-from .context import RequestContext, is_continuation
+from .context import RequestContext
 from .errors import ConfigError, PartialPostError
 from .failure_notice import failure_notice
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
@@ -81,7 +81,7 @@ from .markers import is_closing_reply, take_nowatch_tag, take_recipient_tag
 from .mcp_routing import encode_servers, select_mcp_servers
 from .meta_turn import meta_turn_for
 from .pipeline_ack import IntakeAckStageMixin
-from .pipeline_compose import compose_turn_prompt
+from .pipeline_compose import compose_turn_prompt, continued
 from .pipeline_deps import (
     AckOptions,
     PeopleLookups,
@@ -1190,7 +1190,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             request_header=with_header, excerpts=turn.excerpts if with_header else "",
             session_header=with_header and (not resumed or not keeps_opening),
         )
-        return compose_turn_prompt(self._composer, composition_ctx, turn.retrieval_audit)
+        return compose_turn_prompt(self._composer, continued(composition_ctx, turn.ctx, resumed), turn.retrieval_audit)
 
     def _instruction_fingerprint(
         self,
@@ -1290,7 +1290,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             turn_tier=tier,
             turn_reads_only=reach[0],
             turn_acting_tools=reach[1],
-            delegation=delegation, continuation=is_continuation(ctx),
+            delegation=delegation,
             workers=self._worker_names() if delegation else (),
             plan_agent=delegation and self._plan_flow_on(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from ..prompt.composer import PromptComposer
 from ..prompt.sections import CompositionContext
+from .context import RequestContext, is_continuation
 from .pipeline_ports import MovedKnowledgeComposer, RequestHeaderComposer
 
 
@@ -41,3 +43,10 @@ def compose_turn_prompt(
     if isinstance(composer, RequestHeaderComposer) and isinstance(composer, MovedKnowledgeComposer):
         knowledge = "\n\n".join(part for part in (knowledge, composer.moved_knowledge(ctx)) if part)
     return text, {**report.as_audit_dict(), **retrieval_audit}, header, knowledge
+
+
+def continued(composition: CompositionContext, ctx: RequestContext, resumed: bool) -> CompositionContext:
+    """An auto-resume turn on its own session is told to go on, not to plan again."""
+    if not (resumed and is_continuation(ctx)):
+        return composition
+    return replace(composition, continuation=True, plan_agent=False)

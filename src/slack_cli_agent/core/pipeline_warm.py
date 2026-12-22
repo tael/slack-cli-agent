@@ -15,6 +15,7 @@ from ..guard.plan_agent import PRESTART_ENV
 from ..guard.pretool.plan_gate import GUIDANCE_ENV
 from ..prompt.retrieval import IndexCache, RetrievalConfig, start_warm
 from ..prompt.sections import is_silent
+from .context import is_continuation
 from .meta_turn import META_TURN_NOTE, meta_turn_for
 from .pipeline_notes import SYSTEM_PROMPT_RESET_NOTE, THRESHOLD_RESET_NOTE, tier_note_retarget, with_request_header
 from .pipeline_ports import GuidanceComposer
@@ -37,6 +38,7 @@ class WarmStageMixin:
         def _compose_system_prompt(self, turn: _Turn, *, resumed: bool) -> tuple[str, dict[str, Any], str, str]: ...
 
         def _composition_context(self, *args: Any, **kwargs: Any) -> Any: ...
+        def _plan_gate_env(self, *args: Any, **kwargs: Any) -> dict[str, str]: ...
 
         def _plan_prestart_applies(self, engine_env: Mapping[str, str]) -> bool: ...
 
@@ -93,6 +95,9 @@ class WarmStageMixin:
     def _engine_env_with_guidance(self, turn: _Turn) -> dict[str, str]:
         """The turn's engine env plus the `when:` guidance this request picked, for the plan hooks."""
         env = {k: v for k, v in turn.request.engine_env.items() if k != GUIDANCE_ENV}
+        if not turn.decision.resume and is_continuation(turn.ctx):
+            # The retry opened a new session, which holds none of the earlier plan.
+            env.update(self._plan_gate_env(turn.tier, turn.config, turn.tools, (turn.ctx, False)))
         if not isinstance(self._composer, GuidanceComposer):
             return env
         ctx = self._composition_context(

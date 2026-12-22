@@ -223,10 +223,14 @@ class EngineEnvMixin:
         self, tier: str, config: ChannelConfig | None, tools: ToolSelection | None,
         routed: tuple[RequestContext, bool] | None,
     ) -> bool:
-        """A continuation turn goes on under the plan of the turn it continues: no gate, no planner call."""
+        """A continuation that resumes its session goes on under the earlier plan: no gate, no planner call.
+
+        A new session holds none of that work, so it plans as any turn does. A step ledger keeps the
+        flow on: its approval gate follows the turn that wrote it.
+        """
         if tools is None or not self._can_delegate(tools) or not self._plan_flow_on(tier, config):
             return False
-        return routed is None or not is_continuation(routed[0])
+        return self._plan_steps or routed is None or not (routed[1] and is_continuation(routed[0]))
 
     def _plan_gate_env(
         self,
