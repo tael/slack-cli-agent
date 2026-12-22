@@ -23,10 +23,12 @@ def test_429_is_resent_up_to_twice() -> None:
     assert rate[0].max_retry_count == 2
 
 
-def test_default_connection_error_retry_is_left() -> None:
+def test_one_bounded_connection_retry_handler() -> None:
     client = web_client("xoxb-test")
 
-    assert any(isinstance(h, ConnectionErrorRetryHandler) for h in client.retry_handlers)
+    conn = [h for h in client.retry_handlers if isinstance(h, ConnectionErrorRetryHandler)]
+    assert len(conn) == 1
+    assert conn[0].max_retry_count == 2
 
 
 def test_passes_token_and_header() -> None:
