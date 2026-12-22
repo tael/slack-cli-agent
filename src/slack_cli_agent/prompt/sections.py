@@ -152,10 +152,10 @@ class CompositionContext:
     #: (lookup, analyst) can be called (ToolSelection.can_delegate). Drives the
     #: delegation lines of FlowSection; part of the instruction fingerprint.
     delegation: bool = False
-    #: Subagent names the profile registers. FlowSection drops delegation
-    #: lines naming any other; () keeps them all.
+    #: Subagent names the profile registers; FlowSection drops delegation lines naming others, () keeps all.
     workers: tuple[str, ...] = ()
     plan_agent: bool = False
+    continuation: bool = False
     #: This turn posts the main model's `ACK:` line as its intake ack (pipeline._main_ack_applies).
     main_ack: bool = False
     chat_level: str = "normal"

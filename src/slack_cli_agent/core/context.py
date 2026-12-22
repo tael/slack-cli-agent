@@ -94,6 +94,11 @@ class RequestContext:
         return cls(**data)
 
 
+def is_continuation(ctx: RequestContext) -> bool:
+    """An auto-resume turn: it carries on work an earlier turn of the thread planned and started."""
+    return bool((ctx.extra or {}).get(AUTO_RESUME_KEY))
+
+
 def reaction_target(ctx: RequestContext) -> str:
     """The message a request's reaction belongs on: a resume step marks its origin."""
     step = (ctx.extra or {}).get(AUTO_RESUME_KEY)

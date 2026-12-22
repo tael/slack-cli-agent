@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .flow_sections import FlowSection, MainAckSection
+from .flow_sections import ContinuationSection, FlowSection, MainAckSection
 from .knowledge import (
     KNOWLEDGE_SELECTED,
     LEARN_MARK,
@@ -107,7 +107,7 @@ _SESSION_SECTIONS = (
 )
 #: Sections whose text follows this one message, so a resumed turn needs the
 #: current value: the header of every turn carries them.
-_TURN_SECTIONS = (TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection)
+_TURN_SECTIONS = (TurnTierSection, SilenceRuleSection, AskerSection, PresentPeopleSection, ContinuationSection)
 
 
 #: What hoisting keeps out of the header's reach: ReviewFormatSection follows one message
@@ -280,7 +280,8 @@ class SystemPromptComposer:
         prompt cache) every turn: the message text (it picks the triggered
         knowledge documents and, through the tools it unlocks, the tier
         note's reach), who is present, the asker's name and mention,
-        attachments, the unaddressed flag, the thread ts and the watch run id.
+        attachments, the unaddressed flag, the thread ts, the watch run id and
+        whether this is an auto-resume turn.
         What stays is what a conversation keeps from turn to turn: the
         persona, mode, format, authority and tier text, the fixed knowledge
         documents (the channel's own ones included, though they travel in the
@@ -291,7 +292,7 @@ class SystemPromptComposer:
         """
         stable = replace(
             ctx, prompt="", thread_ts="", asker_name="", asker_id="", unaddressed=False, owner_top_level=False,
-            watch_run_id="", turn_reads_only=False, turn_acting_tools=(),
+            watch_run_id="", continuation=False, turn_reads_only=False, turn_acting_tools=(),
             people=(), files=(), missed_files=0, request_excerpts="",
         )
         text, _ = self.compose_with_report(stable)

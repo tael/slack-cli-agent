@@ -71,7 +71,7 @@ class FlowSection(PromptSection):
         self._enabled = enabled
 
     def applies_to(self, ctx: CompositionContext) -> bool:
-        return self._enabled and flow_applies(
+        return self._enabled and not ctx.continuation and flow_applies(
             ctx.turn_tier, chat=ctx.is_chat, aside=ctx.aside or ctx.watch_check,
         )
 
@@ -111,3 +111,24 @@ class MainAckSection(PromptSection):
 
     def render(self, ctx: CompositionContext) -> str:
         return ctx._library_or_raise().text("MAIN_ACK_NOTE")
+
+
+#: What an auto-resume turn is told in place of the flow note: no new plan, no repeated delegation.
+CONTINUATION_NOTE = (
+    "\n\n이번 턴은 직전 턴이 남긴 일을 이어받는 자동 이어받기 턴이다.\n"
+    "- 계획을 새로 세우지 않는다. planner 를 부르지 않는다\n"
+    "- 직전 턴에서 이미 끝난 조회·위임 결과는 이 대화 위에 있다. "
+    "같은 작업자나 같은 조회를 다시 시작하지 않고 그 결과를 그대로 쓴다\n"
+    "- 남은 일은 직전 답이 미룬 항목과 아직 끝나지 않은 갈래다. 하나도 빠뜨리지 않고 그것만 한다\n"
+    "- 끝나면 직전 턴 결과와 이번 결과를 합쳐 최종 답 하나로 낸다\n"
+)
+
+
+class ContinuationSection(PromptSection):
+    """CONTINUATION_NOTE, given only on an auto-resume turn."""
+
+    def applies_to(self, ctx: CompositionContext) -> bool:
+        return ctx.continuation
+
+    def render(self, ctx: CompositionContext) -> str:
+        return CONTINUATION_NOTE

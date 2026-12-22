@@ -34,7 +34,7 @@ from ...guard.pipeline import GuardPipeline
 from ...guard.rewrite import RewriteLossGuard
 from ...guard.watch import WatchPromiseGuard
 from ...prompt.composer import PromptComposer, SystemPromptComposer
-from ...prompt.flow_sections import FlowSection, MainAckSection
+from ...prompt.flow_sections import ContinuationSection, FlowSection, MainAckSection
 from ...prompt.knowledge import KnowledgeLoader
 from ...prompt.library import PromptLibrary
 from ...prompt.retrieval import RetrievalConfig
@@ -113,6 +113,7 @@ class PromptWiring:
             CacheBoundarySection(enabled=app._settings.system_prompt_split),
             # The tier note's reach follows the tools this message unlocked.
             TurnTierSection(),
+            ContinuationSection(),
             WatchBackgroundSection(),
             AskerSection(peer_bot_ids=app._profile.controller_user_ids),
             PresentPeopleSection(),

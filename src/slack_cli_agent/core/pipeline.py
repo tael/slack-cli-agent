@@ -72,7 +72,7 @@ from ..slack.transcript import CurrentMessage, recent_for_turn_later
 from .audit_execution_path import engine_tail_sec, execution_audit_fields
 from .auto_resume import AutoResume, ResumeSignal, take_resume_signal
 from .auto_resume import audit_fields as auto_resume_audit_fields
-from .context import RequestContext
+from .context import RequestContext, is_continuation
 from .errors import ConfigError, PartialPostError
 from .failure_notice import failure_notice
 from .handoff_claim import find_handoff_claim, handoff_claim_unbacked
@@ -1290,7 +1290,7 @@ class RequestPipeline(EngineEnvMixin, ReplyStageMixin, IntakeAckStageMixin, Plan
             turn_tier=tier,
             turn_reads_only=reach[0],
             turn_acting_tools=reach[1],
-            delegation=delegation,
+            delegation=delegation, continuation=is_continuation(ctx),
             workers=self._worker_names() if delegation else (),
             plan_agent=delegation and self._plan_flow_on(tier, config),
             main_ack=self._main_ack_applies(tier, config, delegation),
