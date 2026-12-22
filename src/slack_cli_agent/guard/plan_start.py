@@ -670,7 +670,6 @@ def start(data: dict[str, Any]) -> str:
         return "no_input"
     if prompt.lstrip().startswith("<task-notification>"):
         return "notification"
-    # A short call ends here, before the planner reads any context.
     if plan_short.begin(plan_path(transcript), (injected_path(transcript), context_path(transcript)), _write_json):
         return "short"
     prompt = strip_request_header(prompt)
@@ -1024,6 +1023,7 @@ def main(argv: list[str]) -> int:
             if start(data) == "agent":
                 # By name: plan_agent and plan_prestart reach this module back (import cycle otherwise).
                 parts.append(importlib.import_module("slack_cli_agent.guard.plan_agent").prompt_context(data))
+            parts.append(plan_short.context())
         context = "\n\n".join(p for p in parts if p)
         if context:
             print(json.dumps({

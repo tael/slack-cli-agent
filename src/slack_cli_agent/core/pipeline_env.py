@@ -25,7 +25,8 @@ from ..guard.finish_review import PLAN_CHECK_ENV, PLAN_OUTPUT_CHECK_ENV, PLAN_OU
 from ..guard.lite import LITE_OPEN_ENV
 from ..guard.lite_change import OWNER_TIERS
 from ..guard.payment_config import ENV as PAYMENT_GUARD_ENV
-from ..guard.plan_short import SHORT_CALL_ENV, is_call_only
+from ..guard.plan_short import SHORT_CALL_ENV
+from ..guard.plan_short import kind as short_kind
 from ..guard.plan_start import INTAKE_ENV as PLAN_INTAKE_ENV
 from ..guard.plan_start import INTAKE_SCHEMA_ENV as PLAN_INTAKE_SCHEMA_ENV
 from ..guard.plan_start import REFINE_ENV as PLAN_REFINE_ENV
@@ -273,13 +274,15 @@ class EngineEnvMixin:
         return env
 
     def _short_call_env(self, routed: tuple[RequestContext, bool] | None) -> dict[str, str]:
-        return {SHORT_CALL_ENV: "1"} if routed is not None and self._is_short_call(routed[0]) else {}
+        kind = self._short_call_kind(routed[0]) if routed is not None else ""
+        return {SHORT_CALL_ENV: kind} if kind else {}
 
-    def _is_short_call(self, ctx: RequestContext) -> bool:
-        """A bare call or greeting, unless it may answer the bot's pending question or carries files."""
-        if ctx.files or not is_call_only(ctx.text, self._call_names):
-            return False
-        return self._awaiting is None or not self._awaiting.is_awaiting(ctx.channel, ctx.thread_ts)
+    def _short_call_kind(self, ctx: RequestContext) -> str:
+        """"" keeps the planner, as does a message that may answer the bot's pending question or carries files."""
+        kind = "" if ctx.files else short_kind(ctx.text, self._call_names)
+        if not kind or self._awaiting is None:
+            return kind
+        return "" if self._awaiting.is_awaiting(ctx.channel, ctx.thread_ts) else kind
 
     def _plan_sources(self, tools: ToolSelection | None, skills: list[dict[str, str]]) -> list[str]:
         """Tool names then skill names, without repeats."""
