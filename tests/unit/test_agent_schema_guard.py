@@ -213,3 +213,9 @@ def test_vault_worker_is_outside_the_guard() -> None:
 def test_paren_note_must_still_be_followed_by_a_value() -> None:
     brief = ANALYST_PAREN_LABEL.replace("맞음·어긋남.", "").replace(" 권장 원문 | 현재 설정 값과 파일:줄 | ", "")
     assert agent_schema_guard.missing_fields({"subagent_type": "analyst", "prompt": brief}) == ["output_format"]
+
+
+@pytest.mark.parametrize("label", ["조회 대상", "대상"])
+def test_target_label_named_by_the_brief_guard_denial_passes(label: str) -> None:
+    prompt = f"{label}: /tmp/work 바로 아래 항목 목록\n반환 형식: 파일 수 한 줄\n종료 조건: 값을 얻으면 멈춘다"
+    assert _check("lookup", {"prompt": prompt}) is None

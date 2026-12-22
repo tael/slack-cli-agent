@@ -44,7 +44,7 @@ TEMPLATE_LINES = {
 
 #: Korean brief-template labels accepted in place of each field's English label.
 KOREAN_LABELS = {
-    "target": ("범위",),
+    "target": ("범위", "조회 대상", "대상"),
     "stop_condition": ("조회", "종료"),
     "output_format": ("반환",),
 }
