@@ -42,14 +42,43 @@ TEMPLATE_LINES = {
 }
 
 
+#: Korean brief-template labels accepted in place of each field's English label.
+KOREAN_LABELS = {
+    "target": ("범위",),
+    "stop_condition": ("조회", "종료"),
+    "output_format": ("반환",),
+}
+#: Stop on first hit, or a numeric limit on calls.
+STOP_PATTERN = re.compile(
+    r"멈춘|멈추|중단|그만|확인되면|찾으면|나오면|(?:최대|상한|이내)\s*\d+\s*(?:회|번)|\d+\s*(?:회|번)\s*(?:이내|까지|만)"
+)
+
+
+def _label_line(prompt: str, label: str) -> bool:
+    """True when ``label`` starts a line or a ``" / "`` segment and has a real value (not a ``<...>`` placeholder)."""
+    return bool(re.search(rf"(?im)(?:^|\s/\s)\s*[-*]?\s*{label}\s*[:=：]\s*(?!<)\S", prompt))
+
+
+def has_stop_words(prompt: str) -> bool:
+    """True when the prompt states a stop rule outside ``<...>`` placeholders."""
+    return bool(STOP_PATTERN.search(re.sub(r"<[^>\n]*>", "", prompt)))
+
+
 def labelled(prompt: str, field: str) -> bool:
-    """True when the prompt has a ``field:`` line with a real value (not an unfilled ``<...>`` placeholder)."""
-    return bool(re.search(rf"(?im)^\s*[-*]?\s*{field}\s*[:=]\s*(?!<)\S", prompt))
+    """True when the prompt has an English ``field:`` label with a real value."""
+    return _label_line(prompt, field)
+
+
+def satisfied(prompt: str, field: str) -> bool:
+    """True when the prompt supplies ``field`` by its English label or a Korean brief-template equivalent."""
+    if any(_label_line(prompt, label) for label in (field, *KOREAN_LABELS.get(field, ()))):
+        return True
+    return field == "stop_condition" and has_stop_words(prompt)
 
 
 def missing_fields(tool_input: dict[str, object]) -> list[str]:
     prompt = str(tool_input.get("prompt") or "")
-    return [f for f in REQUIRED_FIELDS if not str(tool_input.get(f) or "").strip() and not labelled(prompt, f)]
+    return [f for f in REQUIRED_FIELDS if not str(tool_input.get(f) or "").strip() and not satisfied(prompt, f)]
 
 
 def reason(missing: list[str]) -> str:

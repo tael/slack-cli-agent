@@ -94,3 +94,29 @@ def test_unfilled_template_placeholders_do_not_count() -> None:
     prompt = "\n".join(agent_schema_guard.TEMPLATE_LINES.values())
     result = _check("probe", {"prompt": prompt})
     assert result is not None and result.match == "target,stop_condition,output_format"
+
+
+KOREAN_BRIEF = (
+    "범위: `modelUsage` / 목표: 이번 턴의 실제 modelUsage 모델명을 확인한다 / 금지: 외부 쓰기 금지 / "
+    "반환: 모델명 한 줄 / 조회: 범위의 파일 경로(알면 :줄 범위)나 검색어만 읽고, "
+    "반환 항목을 찾으면 멈춘다. 조회 5회 이내"
+)
+
+
+def test_korean_brief_template_passes() -> None:
+    assert _check("probe", {"prompt": KOREAN_BRIEF}) is None
+
+
+def test_korean_brief_without_return_lists_only_output_format() -> None:
+    prompt = KOREAN_BRIEF.replace("반환: 모델명 한 줄 / ", "").replace("반환 항목을", "항목을")
+    result = _check("probe", {"prompt": prompt})
+    assert result is not None and result.match == "output_format"
+
+
+def test_korean_label_with_placeholder_value_is_missing() -> None:
+    result = _check("probe", {"prompt": "범위: <경로> / 반환: <형식> / 조회: 찾으면 멈춘다"})
+    assert result is not None and result.match == "target,output_format"
+
+
+def test_english_field_lines_still_pass_inline() -> None:
+    assert _check("probe", {"prompt": "target: a.py / stop_condition: 5회 이내 / output_format: 한 줄"}) is None

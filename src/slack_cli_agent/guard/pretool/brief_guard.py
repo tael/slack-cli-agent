@@ -43,10 +43,6 @@ INVESTIGATORS = frozenset({"probe", "analyst", "lookup"})
 _FILE = re.compile(r"[\w.~/-]*[\w-]\.[A-Za-z][A-Za-z0-9]{0,5}(?::\d+(?:-\d+)?)?(?![\w/])")
 #: A search term in backticks or quotes.
 _TERM = re.compile(r"`[^`\n]{2,}`|\"[^\"\n]{2,}\"|'[^'\n]{2,}'")
-#: Stop on first hit, or a numeric limit on calls.
-_STOP = re.compile(
-    r"멈춘|멈추|중단|그만|확인되면|찾으면|나오면|(?:최대|상한|이내)\s*\d+\s*(?:회|번)|\d+\s*(?:회|번)\s*(?:이내|까지|만)"
-)
 _VERSION = re.compile(r"\d+\.\d+")
 _PLAN_HINTS = 3
 
@@ -68,7 +64,7 @@ def has_target(prompt: str) -> bool:
 
 
 def has_stop(prompt: str) -> bool:
-    return agent_schema_guard.labelled(prompt, "stop_condition") or bool(_STOP.search(prompt))
+    return agent_schema_guard.labelled(prompt, "stop_condition") or agent_schema_guard.has_stop_words(prompt)
 
 
 def missing_parts(prompt: str) -> list[str]:
