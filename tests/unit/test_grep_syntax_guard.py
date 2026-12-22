@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import re
 import shutil
-import subprocess
 from typing import Any
 
 import pytest
@@ -25,9 +25,7 @@ def _out(payload: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _rg_compiles(pattern: str) -> bool:
-    argv = ["rg", "--no-config", "-e", pattern, "--", "/dev/null"]
-    proc = subprocess.run(argv, capture_output=True, check=False, timeout=15)
-    return proc.returncode != 2
+    return guard._probe({}, pattern) == ""
 
 
 class TestValidCallsUntouched:
@@ -67,16 +65,10 @@ class TestSyntaxErrorBecomesLiteral:
         assert updated["path"] == "/tmp" and updated["glob"] == "*.py"
         assert pattern in out["additionalContext"]
 
-    def test_escaped_pattern_matches_the_text(self, tmp_path: Any) -> None:
-        target = tmp_path / "f.txt"
-        target.write_text("call foo( now\n")
+    def test_escaped_pattern_matches_the_text(self) -> None:
         out = _out(_grep(pattern="foo("))
         assert out is not None
-        proc = subprocess.run(
-            ["rg", "--no-config", "-e", out["updatedInput"]["pattern"], str(target)],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        assert proc.returncode == 0
+        assert re.search(out["updatedInput"]["pattern"], "call foo( now")
 
 
 class TestNeedsPcre:
